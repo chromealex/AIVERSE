@@ -87,7 +87,7 @@ struct Part {
     SheetShape sheet{};
     float taper=.7f, bend=0, warp=0, edgePower=2, cooling=0;
     float thermalKelvin=0; // 0 preserves authored RGB emission; otherwise tint by local heat
-    float thermalGain=0, reactionContrast=0;
+    float thermalGain=0, reactionContrast=0, rootFade=0; // thermal emission only
     uint32_t seed=0, minDetail=0;
     uint32_t maskBits=0; // references Definition::masks by index
     bool valid() const {
@@ -102,7 +102,7 @@ struct Part {
             (shape==PartShape::Ellipsoid||shape==PartShape::TaperedColumn||shape==PartShape::Sheet||shape==PartShape::Plume)&&sheet.valid()&&
             volume::between(taper,0,.95f)&&volume::between(bend,0,2)&&volume::between(warp,0,1)&&
             volume::between(edgePower,.25f,8)&&volume::between(cooling,0,1)&&
-            (thermalKelvin==0||volume::between(thermalKelvin,650,4000))&&volume::between(thermalGain,0,64)&&volume::between(reactionContrast,0,1);
+            (thermalKelvin==0||volume::between(thermalKelvin,650,4000))&&volume::between(thermalGain,0,64)&&volume::between(reactionContrast,0,1)&&volume::between(rootFade,0,1);
     }
     bool age(float t,float& a) const {
         if(t<start)return false;
@@ -241,7 +241,8 @@ private:
             out.emission=out.emission+f.emission*w;
             if(f.thermalKelvin>0){
                 const float kelvin=650+(f.thermalKelvin-650)*heat;
-                out.emission=out.emission+thermalTint(kelvin)*(w*f.thermalGain*heat*heat);
+                const float root=1-f.rootFade*(1-sheetSmooth(h*3.5f));
+                out.emission=out.emission+thermalTint(kelvin)*(w*f.thermalGain*heat*heat*root);
             }
             out.velocity=out.velocity+(def_.drift+(f.drift+f.acceleration*a)*def_.scale)* (w*def_.timeScale);
             weight+=w;
