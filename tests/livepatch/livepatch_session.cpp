@@ -1,4 +1,5 @@
 #include "engine/livepatch/LivePatchSession.h"
+#include "engine/livepatch/PausedFrame.h"
 #include "engine/livepatch/LivePatchSettingsAdapter.h"
 #include <cstdlib>
 #include <iostream>
@@ -99,5 +100,15 @@ int main(){
     check(s.rollback(fresh,patch.patchId)==R::RollbackFailed&&!s.resumeAllowed());
     check(s.accept(fresh,patch.patchId)==R::Ok);
     check(s.close(fresh)==R::Ok);
+    const aiverse::markup::FrameKey before{7,18,1280,720},after{7,19,1280,720};
+    check(matchesPausedRefresh(before,after,b.tick,b.tick));
+    check(matchesPausedRefresh(before,after,0,0));
+    check(!matchesPausedRefresh(before,before,b.tick,b.tick));
+    check(!matchesPausedRefresh(before,after,b.tick,b.tick+1));
+    check(!matchesPausedRefresh(before,after,{},b.tick));
+    auto other=after;++other.epoch;
+    check(!matchesPausedRefresh(before,other,b.tick,b.tick));
+    other=after;++other.width;
+    check(!matchesPausedRefresh(before,other,b.tick,b.tick));
     std::cout<<"LivePatch transaction checks passed\n";
 }
