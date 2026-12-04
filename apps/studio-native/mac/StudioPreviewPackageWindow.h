@@ -4,6 +4,7 @@
 #import <AppKit/AppKit.h>
 #import <WebKit/WebKit.h>
 #include "apps/studio-native/StudioHost.h"
+#include "apps/studio-native/StudioPreviewPackagePage.h"
 
 @interface StudioPreviewPackageWindow : NSObject <NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandler, WKURLSchemeHandler> {
     aiverse::studio::StudioHost* host_;
@@ -28,9 +29,7 @@
     host_=host;
     // The host's fixed document prefix precedes all package markup. No
     // local-file scheme, persistent browser profile or main-shell scripts.
-    const std::string page=R"HTML(<!doctype html><html><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; font-src data:">
-<meta name="viewport" content="width=device-width,initial-scale=1"></head><body>)HTML"+body+"</body></html>";
+    const auto page=aiverse::studio::previewPackagePage(body);
     page_=[NSData dataWithBytes:page.data() length:page.size()];
     WKWebViewConfiguration* configuration=[WKWebViewConfiguration new];
     configuration.websiteDataStore=[WKWebsiteDataStore nonPersistentDataStore];
@@ -38,11 +37,7 @@
     configuration.preferences.javaScriptCanOpenWindowsAutomatically=NO;
     [configuration setURLSchemeHandler:self forURLScheme:@"aiverse-preview-package"];
     // Expose only immutable grant metadata, never the project root/owner.
-    aiverse::Json config=aiverse::Json::object(),maps=aiverse::Json::array();
-    for(const auto& map:grant.maps)maps.push(aiverse::Json::string(map));
-    config.set("maps",std::move(maps));
-    config.set("picking",aiverse::Json::fromBool(grant.picking));
-    const auto source="Object.defineProperty(window,'__aiversePreviewGrant',{value:Object.freeze("+config.dump(-1)+"),writable:false,configurable:false});";
+    const auto source=aiverse::studio::previewPackageGrantScript(grant);
     NSString* script=[[NSString alloc] initWithBytes:source.data() length:source.size() encoding:NSUTF8StringEncoding];
     if(!script)throw std::runtime_error("Invalid package preview grant encoding");
     [configuration.userContentController addUserScript:[[WKUserScript alloc] initWithSource:script
