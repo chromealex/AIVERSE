@@ -49,4 +49,15 @@ int main(){
     column.parts[0].taper=1;check(!f.compile(column));
     check(f.sample({0,0,0},1,0,s)&&s.emission.x>0);
     check(thermalTint(2400).y>thermalTint(1000).y);
+    SheetShape flat;flat.folds=0;flat.breakup=0;flat.thickness=.1f;
+    check(flat.valid());
+    check(sheetSupport(0,0,0,1,0,.7f,flat,0)>.5f);
+    check(sheetSupport(0,0,.5f,1,0,.7f,flat,0)==0);
+    check(sheetSupport(0,1,0,1,0,.7f,flat,0)==0);
+    flat.yaw=1.5707963f;
+    check(sheetSupport(.5f,0,0,1,0,.7f,flat,0)==0);
+    check(sheetSupport(0,0,.4f,1,0,.7f,flat,0)>0);
+    flat.thickness=0;check(!flat.valid());
+    check(sheetNoise(-1.25f,2.7f,3.8f)==sheetNoise(-1.25f,2.7f,3.8f));
+    check(f.compile(examples::fire()));
 }
