@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Partial: opt-in 16-bin GPU-oriented ray scheduler source, CPU mirror, shared functional/hybrid HDR integration; default disabled pending native validation. Camera-adaptive detail and mobile integration pending.",
+      "note": "Partial: opt-in camera-local screen-space quality selection with tier hysteresis, smooth budget curve and explicit mobile caps, wired into functional/hybrid draw; fixed-bin GPU scheduler source remains disabled by default. Fractional octave/part blending, measured hardware selection, graph/scene integration and native GPU acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -75,7 +75,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Standalone CPU mirror: 11425 assertions over 2772 ray plans; 3840-ray benchmark versus 1024-step reference, fixed/clipped vs bins4 energy L1 .255168/.156661 at 64 steps, .112515/.066580 at 128. Native GPU source not compiled or executed, full engine/CTest/A05s not run.",
+      "note": "Standalone CPU screen quality helper and preview with exact three changed Git blobs verified: 8212 assertions PASS; 242/81/30 pixel previews selected tier 3/1/0 with 64/29/18 primary steps. Native fixture registered but not run. No push or PR workflow runs for source HEAD 44608ef8 when checked; full engine/MSL/GLSL/GPU/A05s not run.",
       "evidence": []
     },
     "handoff": {
@@ -116,7 +116,9 @@
     "tests/spectrafx_functional_ray_plan_test.h",
     "engine/fx/SpectraFunctionalRayBins.h",
     "examples/spectrafx/functional_fire_bins.cpp",
-    "tests/spectrafx_functional_ray_bins_test.h"
+    "tests/spectrafx_functional_ray_bins_test.h",
+    "engine/fx/SpectraFunctionalScreenQuality.h",
+    "tests/spectrafx_functional_screen_quality_test.h"
   ],
   "traits": {
     "editable": true,
