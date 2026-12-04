@@ -19,7 +19,8 @@ class GtkStudio final : public StudioSurfacePlatform {
 public:
     GtkStudio(GtkOverlay* overlay, GtkWindow* window, WebKitWebView* web, const std::string& root)
         : StudioSurfacePlatform(overlay), window_(window), mainOverlay_(overlay),
-          bridge_(web,[this](std::string message){ host_.handleMessage(message); }), host_(*this,root,false),
+          bridge_(web,[this,web](std::string message){host_.handleMessage(message,reinterpret_cast<std::uintptr_t>(web));},
+                  [this,web]{host_.closePreviewWebView(reinterpret_cast<std::uintptr_t>(web));}), host_(*this,root,false),
           pointer_(widget(StudioSurface::Scene), host_, [this](double u, double v) { openSceneMenu(u, v); }),
           gamePointer_(widget(StudioSurface::Game), [this](const platform::Event& event){ host_.gameEvent(event); }) {
         for (auto surface : {StudioSurface::Character, StudioSurface::Appearance, StudioSurface::Nature,
@@ -31,6 +32,7 @@ public:
         stopBackgroundWork();
         while (!floats_.empty()) {
             auto& panel = floats_.begin()->second;
+            host_.closePreviewWebView(panel.bridge->identity());
             releaseSurfaces(panel.overlay);
             g_signal_handlers_disconnect_by_data(panel.window,this);
             gtk_widget_destroy(GTK_WIDGET(panel.window));
@@ -132,12 +134,12 @@ private:
             if (pointer && gdk_device_get_window_at_position(pointer,nullptr,nullptr)) return false;
         }
         auto* web=WEBKIT_WEB_VIEW(webkit_web_view_new());
-        auto bridge=std::make_unique<StudioWebBridge>(web,[this,key](std::string message) {
+        auto bridge=std::make_unique<StudioWebBridge>(web,[this,key,web](std::string message) {
             auto* previous=current_;
             current_=&floats_.at(key);
-            host_.handleMessage(message);
+            host_.handleMessage(message,reinterpret_cast<std::uintptr_t>(web));
             current_=previous;
-        });
+        },[this,web]{host_.closePreviewWebView(reinterpret_cast<std::uintptr_t>(web));});
         if (!bridge->registered()) { g_object_ref_sink(web);g_object_unref(web);throw std::runtime_error("Floating bridge unavailable"); }
         auto* win=GTK_WINDOW(gtk_window_new(GTK_WINDOW_TOPLEVEL));
         gtk_window_set_title(win,title.empty()?"AIVERSE Studio":title.c_str());
@@ -187,6 +189,7 @@ private:
             for (auto it=self.floats_.begin();it!=self.floats_.end();++it) {
                 if (GTK_WIDGET(it->second.window)!=widget) continue;
                 const auto key=it->first;
+                self.host_.closePreviewWebView(it->second.bridge->identity());
                 self.releaseSurfaces(it->second.overlay);
                 self.floats_.erase(it);
                 self.host_.sendEvent("window.floatClosed",key);

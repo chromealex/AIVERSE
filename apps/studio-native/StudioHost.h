@@ -10,6 +10,7 @@
 #include "apps/studio-native/StudioViewportLayout.h"
 #include "apps/studio-native/StudioRenderThread.h"
 #include "apps/studio-native/StudioPreviewRenderer.h"
+#include "apps/studio-native/StudioPreviewWebOwners.h"
 #include "engine/data/Json.h"
 #include "StudioWizardDictation.h"
 #include "engine/platform/Platform.h"
@@ -128,7 +129,9 @@ public:
     // Frame tick (~60 Hz) from the shell's timer.
     void tick();
     // A bridge message from a trusted web view (JSON text, at most 1 MB).
-    void handleMessage(const std::string& json);
+    void handleMessage(const std::string& json,StudioPreviewWebOwners::View sender=0);
+    // Shell calls before native WebView navigation, destruction or redock.
+    void closePreviewWebView(StudioPreviewWebOwners::View sender);
     // The main web view finished loading: the --project / last project opens now (the UI can show the splash).
     void webReady();
     void setPendingProject(const std::string& path) { pendingProject_ = path; }
@@ -243,6 +246,7 @@ private:
     void ensurePreviewRenderer();
     bool retirePreviewRenderer();
     void schedulePreviewService();
+    bool handlePreviewBridge(const Json& req,StudioPreviewWebOwners::View sender);
     struct PreviewBinding {
         PreviewId owner;
         PreviewCamera camera;
@@ -336,6 +340,7 @@ private:
     std::unique_ptr<StudioPreviewRenderer> previewRenderer_; // same render owner, no drawable
     std::atomic<bool> previewNeedsService_{false};
     std::map<PreviewId,PreviewBinding> previewBindings_; // UI thread only
+    StudioPreviewWebOwners previewWebOwners_;
     bool textureGraphWork_=false;
     std::string textureGraphScope_,textureGraphError_;
     std::mutex renderIoMutex_;                         // guards renderInputs_ / renderOutputs_

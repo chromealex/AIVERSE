@@ -1,0 +1,8 @@
+# Studio independent preview — Stage 3a trusted WebView bridge
+
+Base eb2293b0, branch feature/studio-preview-sessions.
+
+- Native bridge methods studio.previewSession.open/update/reload/submit/poll/close. Each mount gets a unique native-only owner and session bound to the actual sender WebView. No owner accepted from JSON; session and ticket IDs are decimal strings, independent of fixed-point JSON number limits. Poll drains only that mount's owner, not other panels. Camera is explicit x/y/z/distance/yaw/pitch/ortho; optional map is project-relative. Submit is bounded to 512 per side and 384*384 pixels; one PNG data URL per poll with encoded payload cap. No browser-side filesystem access or use of the main Scene drawable.
+- Mac WKWebView, Windows WebView2 and GTK WebKit shell pass sender identity. Navigation, floating window destruction, Mac/GTK content process termination retire the view's sessions. Project switch/shutdown clear bindings. Windows process-failure event still needs explicit integration; trusted window close/navigation is covered in code.
+- This is trusted Studio-shell routing, NOT authentication of mutually untrusted extensions sharing one JavaScript realm. Hospital plugin-enabled host is on a different branch and its package-scoped authorization must be integrated before exposing this API to external extension code. No Hospital pin change.
+- Registered portable studio_preview_web_owners regression. Native compilation, shell navigation/close tests, linked GPU acceptance and actual PNG transport not run. Next: typed HTML5 client and reusable viewport, explicit ticket/generation handling, picking, package-level authorization, MCP/skill registration. No main merge.

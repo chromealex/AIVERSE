@@ -826,6 +826,7 @@ public:
         case WM_DESTROY: {
             const std::string key = pane->key;
             const bool tell = !s->closingFloats_;
+            if(s->core_&&pane->web)s->core_->closePreviewWebView(reinterpret_cast<std::uintptr_t>(pane->web.p));
             if (pane->controller) pane->controller->Close();
             pane->web.reset();
             pane->controller.reset();
@@ -980,9 +981,12 @@ private:
                 return S_OK;
             }), &token);
         web_->add_NavigationStarting(makeCallback<ICoreWebView2NavigationStartingEventHandler, ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs*>(
-            IID_ICoreWebView2NavigationStartingEventHandler, [this](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
+            IID_ICoreWebView2NavigationStartingEventHandler, [this](ICoreWebView2* sender, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
                 LPWSTR uri = nullptr;
-                if (SUCCEEDED(args->get_Uri(&uri)) && !trusted(takeString(uri))) args->put_Cancel(TRUE);
+                if (SUCCEEDED(args->get_Uri(&uri))) {
+                    if(!trusted(takeString(uri)))args->put_Cancel(TRUE);
+                    else if(core_)core_->closePreviewWebView(reinterpret_cast<std::uintptr_t>(sender));
+                }
                 return S_OK;
             }), &token);
         web_->add_NewWindowRequested(makeCallback<ICoreWebView2NewWindowRequestedEventHandler, ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs*>(
@@ -1062,7 +1066,7 @@ private:
         const std::string body = takeString(json);
         if (!core_ || body.size() > 1024 * 1024) return;
         currentWeb_ = sender;
-        core_->handleMessage(body);
+        core_->handleMessage(body,reinterpret_cast<std::uintptr_t>(sender));
         currentWeb_ = nullptr;
     }
     HWND windowForWeb(ICoreWebView2* web) const {
@@ -1167,9 +1171,12 @@ private:
                 return S_OK;
             }), &token);
         pane->web->add_NavigationStarting(makeCallback<ICoreWebView2NavigationStartingEventHandler, ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs*>(
-            IID_ICoreWebView2NavigationStartingEventHandler, [this](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
+            IID_ICoreWebView2NavigationStartingEventHandler, [this](ICoreWebView2* sender, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
                 LPWSTR uri = nullptr;
-                if (SUCCEEDED(args->get_Uri(&uri)) && !trusted(takeString(uri))) args->put_Cancel(TRUE);
+                if (SUCCEEDED(args->get_Uri(&uri))) {
+                    if(!trusted(takeString(uri)))args->put_Cancel(TRUE);
+                    else if(core_)core_->closePreviewWebView(reinterpret_cast<std::uintptr_t>(sender));
+                }
                 return S_OK;
             }), &token);
         pane->web->add_NewWindowRequested(makeCallback<ICoreWebView2NewWindowRequestedEventHandler, ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs*>(

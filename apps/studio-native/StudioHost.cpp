@@ -646,6 +646,7 @@ void StudioHost::closePreviewOwner(PreviewId owner){
     std::erase_if(previewBindings_,[&](const auto& item){return item.second.owner==owner;});
 }
 bool StudioHost::retirePreviewRenderer(){
+    previewWebOwners_.clear();
     previewBindings_.clear();
     if(!previewRenderer_)return true;
     return onScene([&]{
@@ -5662,12 +5663,109 @@ void StudioHost::afterSessionReply(const Json& req, const Json& reply) {
     if (documentChangingMethods().count(method) || (method=="studio.projectRule" && req["params"].has("value")) || ((method == "studio.op" || method == "studio.contextAction") && reply["result"].getBool("changed")))
         sendEvent("document.changed", "");
 }
-void StudioHost::handleMessage(const std::string& json) {
+void StudioHost::closePreviewWebView(StudioPreviewWebOwners::View sender){
+    for(auto id:previewWebOwners_.sessions(sender)){
+        const auto owner=previewWebOwners_.require(sender,id);
+        try{closePreviewOwner(owner);}
+        catch(const std::exception& e){platform_.log(std::string("Preview WebView retirement: ")+e.what());}
+        previewWebOwners_.erase(sender,id);
+    }
+}
+bool StudioHost::handlePreviewBridge(const Json& req,StudioPreviewWebOwners::View sender){
+    const auto method=req.getStr("method");
+    if(method.rfind("studio.previewSession.",0)!=0)return false;
+    const auto& p=req["params"];
+    const auto& requestId=req["id"];
+    if(!requestId.isNumber())return true;
+    try{
+        if(!sender||!p.isObject()||p.has("owner"))
+            throw std::invalid_argument("Preview requires a trusted native WebView");
+        const auto action=method.substr(std::string("studio.previewSession.").size());
+        auto readId=[&](const char* key)->PreviewId{
+            const auto v=p.getStr(key);
+            if(!p[key].isString()||v.empty()||v.size()>16||v.find_first_not_of("0123456789")!=std::string::npos)
+                throw std::invalid_argument("Invalid preview session id");
+            const auto id=std::stoull(v);
+            if(!id||id>9007199254740991ULL)throw std::invalid_argument("Invalid preview session id");
+            return id;
+        };
+        auto camera=[&]{
+            const auto& c=p["camera"];
+            if(!c.isObject())throw std::invalid_argument("Preview camera required");
+            PreviewCamera out;
+            auto number=[&](const char* key){
+                if(!c[key].isNumber())throw std::invalid_argument("Invalid preview camera field");
+                const auto n=c[key].toDouble();
+                if(!std::isfinite(n)||std::abs(n)>1000000)throw std::invalid_argument("Invalid preview camera extent");
+                return n;
+            };
+            out.x=number("x");out.y=number("y");out.z=number("z");out.distance=number("distance");
+            out.yaw=number("yaw");out.pitch=number("pitch");
+            if(c["ortho"].type()!=Json::Type::Bool)throw std::invalid_argument("Invalid preview projection");
+            out.ortho=c.getBool("ortho");
+            return out;
+        };
+        Json result=Json::object();
+        if(action=="open"){
+            if(p.has("map")&&!p["map"].isString())throw std::invalid_argument("Preview map must be project-relative text");
+            const auto viewCamera=camera();
+            const auto owner=previewWebOwners_.allocate(sender);
+            const auto id=openPreviewSession(owner,viewCamera,p.getStr("map"));
+            try{previewWebOwners_.bind(sender,id,owner);}
+            catch(...){closePreviewOwner(owner);throw;}
+            result.set("session",Json::string(std::to_string(id)));
+        }else{
+            const auto id=readId("session");
+            const auto owner=previewWebOwners_.require(sender,id);
+            if(action=="update")updatePreviewSession(owner,id,camera());
+            else if(action=="reload")reloadPreviewSession(owner,id);
+            else if(action=="close"){
+                closePreviewSession(owner,id);
+                previewWebOwners_.erase(sender,id);
+            }else if(action=="submit"){
+                const auto dimension=[&](const char* key){
+                    const auto n=p[key].toDouble();
+                    if(!p[key].isNumber()||!std::isfinite(n)||n<2||n>512||std::floor(n)!=n)
+                        throw std::invalid_argument("Preview bridge dimensions must be integer 2..512");
+                    return int(n);
+                };
+                const int w=dimension("width"),h=dimension("height");
+                // Limit the encoded reply to one bounded image per request.
+                if(w*h>384*384)throw std::invalid_argument("Preview bridge pixel budget exceeded");
+                const auto ticket=submitPreviewFrame(owner,id,w,h);
+                result.set("accepted",Json::fromBool(ticket.has_value()));
+                if(ticket)result.set("ticket",Json::string(std::to_string(*ticket)));
+            }else if(action=="poll"){
+                auto frames=pollPreviewFrames(owner);
+                result.set("ready",Json::fromBool(!frames.empty()));
+                if(!frames.empty()){
+                    auto& frame=frames.front();
+                    result.set("ticket",Json::string(std::to_string(frame.frame.ticket)));
+                    result.set("generation",Json::string(std::to_string(frame.frame.generation)));
+                    result.set("error",Json::string(frame.error));
+                    if(frame.error.empty()){
+                        const auto png=encodePng(frame.pixels.rgba,frame.pixels.width,frame.pixels.height);
+                        if(png.empty()||png.size()>750*1024)
+                            throw std::runtime_error("Preview PNG encoding failed or exceeded reply budget");
+                        result.set("width",Json::number(int64_t(frame.pixels.width)));
+                        result.set("height",Json::number(int64_t(frame.pixels.height)));
+                        result.set("url",Json::string("data:image/png;base64,"+editor::base64Encode(png)));
+                    }
+                }
+            }else throw std::invalid_argument("Unknown preview session action");
+        }
+        Json reply=Json::object();reply.set("id",requestId);reply.set("result",std::move(result));
+        sendReply(reply);
+    }catch(const std::exception& e){sendError(requestId,e.what());}
+    return true;
+}
+void StudioHost::handleMessage(const std::string& json,StudioPreviewWebOwners::View sender) {
     if (json.size() > 1024 * 1024) return;
     Json req;
     try { req = Json::parse(json); }
     catch (const std::exception& e) { platform_.log(std::string("AIVERSE bridge: bad message: ") + e.what()); return; }
     try {
+        if(handlePreviewBridge(req,sender))return;
         if (handleHostMethod(req)) return;
         const std::string method = req.getStr("method");
         if (method == "studio.contextAction" || method == "studio.contextMenu")

@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 2b planet/primitive preparation, linked GPU fixture and explicit submission/retirement phases committed; native validation and bridge outstanding.",
+      "note": "Stage 3a trusted WebView preview RPC and ownership binding committed; reusable HTML5 viewport, package authentication and native acceptance outstanding.",
       "evidence": []
     },
     "architecture": {
@@ -22,7 +22,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Strict native preview uses shared planet preload and built-in primitive material path; native integration and GPU acceptance not run.",
+      "note": "Native owner-bound WebView methods registered; extension package authorization not yet integrated.",
       "evidence": [
         "apps/studio-native/StudioPreviewRenderer.h",
         "apps/studio-native/StudioPreviewRenderer.cpp",
@@ -32,7 +32,8 @@
         "apps/editor/core/PreviewMapReadScope.h",
         "apps/editor/core/MapDoc.cpp",
         "apps/studio-native/StudioPreviewAssetAudit.h",
-        "apps/studio-native/StudioScene.cpp"
+        "apps/studio-native/StudioScene.cpp",
+        "apps/studio-native/StudioPreviewWebOwners.h"
       ]
     },
     "skill": {
@@ -47,7 +48,7 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "Planned; no runtime acceptance yet.",
+      "note": "Trusted shell preview methods implemented; HTML5 viewport and runtime acceptance pending.",
       "evidence": []
     },
     "inspector": {
@@ -92,7 +93,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 1 and 2a focused ownership/readback tests passed previously; updated stage 2b ownership test passed GCC/Clang Release with exact Git blob identity. Full Studio/native GPU checks not run. Stage 2b scheduler/delivery standalone tests passed GCC and Clang Release (4 executions; 7 exact Git blob hashes). Map read scope standalone test passed GCC/Clang Release with three exact blob hashes; no MapDoc/native link or GPU acceptance. Portable asset audit fixture passed GCC/Clang Release with three exact blob hashes; no linked Studio or GPU acceptance. Portable asset versions fixture passed GCC 14.2 and Clang 17 Release with three exact blob hashes; no linked Studio or GPU acceptance. Planet/primitive native integration not run. Linked studio_preview_gpu acceptance registered for Metal/Linux Vulkan; not built or run. GPU fixture expanded with post-submission close, stale texture rejection and surviving camera; native execution NOT RUN.",
+      "note": "Stage 1 and 2a focused ownership/readback tests passed previously; updated stage 2b ownership test passed GCC/Clang Release with exact Git blob identity. Full Studio/native GPU checks not run. Stage 2b scheduler/delivery standalone tests passed GCC and Clang Release (4 executions; 7 exact Git blob hashes). Map read scope standalone test passed GCC/Clang Release with three exact blob hashes; no MapDoc/native link or GPU acceptance. Portable asset audit fixture passed GCC/Clang Release with three exact blob hashes; no linked Studio or GPU acceptance. Portable asset versions fixture passed GCC 14.2 and Clang 17 Release with three exact blob hashes; no linked Studio or GPU acceptance. Planet/primitive native integration not run. Linked studio_preview_gpu acceptance registered for Metal/Linux Vulkan; not built or run. GPU fixture expanded with post-submission close, stale texture rejection and surviving camera; native execution NOT RUN. Portable WebView owner regression registered; execution not recorded.",
       "evidence": [
         "apps/studio-native/tests/StudioPreviewReadbackTests.cpp",
         "docs/agent-handoffs/studio-preview-sessions-stage1.md",
@@ -103,7 +104,8 @@
         "apps/studio-native/tests/StudioPreviewMapReadScopeTests.cpp",
         "apps/studio-native/tests/StudioPreviewAssetAuditTests.cpp",
         "apps/studio-native/tests/StudioPreviewAssetVersionsTests.cpp",
-        "apps/studio-native/tests/StudioPreviewSessionsGpuTests.cpp"
+        "apps/studio-native/tests/StudioPreviewSessionsGpuTests.cpp",
+        "apps/studio-native/tests/StudioPreviewWebOwnersTests.cpp"
       ]
     },
     "handoff": {
@@ -118,7 +120,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage2b-asset-audit.md",
         "docs/agent-handoffs/studio-preview-sessions-stage2b-asset-versions.md",
         "docs/agent-handoffs/studio-preview-sessions-stage2b-planet-primitives.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage2b-gpu-lifecycle.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage2b-gpu-lifecycle.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage3a-web-bridge.md"
       ]
     },
     "documentation": {
@@ -168,7 +171,14 @@
     "docs/agent-handoffs/studio-preview-sessions-stage2b-asset-versions.md",
     "docs/agent-handoffs/studio-preview-sessions-stage2b-planet-primitives.md",
     "apps/studio-native/tests/StudioPreviewSessionsGpuTests.cpp",
-    "docs/agent-handoffs/studio-preview-sessions-stage2b-gpu-lifecycle.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage2b-gpu-lifecycle.md",
+    "apps/studio-native/StudioPreviewWebOwners.h",
+    "apps/studio-native/tests/StudioPreviewWebOwnersTests.cpp",
+    "docs/agent-handoffs/studio-preview-sessions-stage3a-web-bridge.md",
+    "apps/studio-native/mac/Main.mm",
+    "apps/studio-native/win/Main.cpp",
+    "apps/studio-native/linux/Main.cpp",
+    "apps/studio-native/linux/StudioWebBridge.h"
   ],
   "traits": {
     "editable": false,
@@ -180,7 +190,14 @@
     "skills": [],
     "mcp_tools": [],
     "studio_panels": [],
-    "studio_methods": []
+    "studio_methods": [
+      "studio.previewSession.open",
+      "studio.previewSession.update",
+      "studio.previewSession.reload",
+      "studio.previewSession.submit",
+      "studio.previewSession.poll",
+      "studio.previewSession.close"
+    ]
   },
   "test_reports": []
 }

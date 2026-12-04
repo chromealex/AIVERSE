@@ -1137,6 +1137,7 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
     NSString* panel=studioFloatPanel(window,floatWindows_);
     if (!panel) return;
     WKWebView* web=floatWebs_[panel];
+    core_->closePreviewWebView(reinterpret_cast<std::uintptr_t>((__bridge void*)web));
     // A Scene/Game view hosted by this window goes back to the main window, hidden
     // until the main WebView reports its rect again.
     if (viewport_.window==window) {
@@ -1385,9 +1386,11 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
 }
 - (void)webView:(WKWebView*)view didStartProvisionalNavigation:(WKNavigation*)navigation {
     (void)navigation;
+    if(core_)core_->closePreviewWebView(reinterpret_cast<std::uintptr_t>((__bridge void*)view));
     if (dictationWeb_ == view) { core_->cancelWizardDictation(); dictationWeb_ = nil; }
 }
 - (void)webViewWebContentProcessDidTerminate:(WKWebView*)view {
+    if(core_)core_->closePreviewWebView(reinterpret_cast<std::uintptr_t>((__bridge void*)view));
     if (dictationWeb_ == view) { core_->cancelWizardDictation(); dictationWeb_ = nil; }
     NSLog(@"[studio-web] WebKit content process terminated");
 }
@@ -1410,7 +1413,8 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
     NSData* data=[NSJSONSerialization dataWithJSONObject:message.body options:0 error:&error];
     if (error || !data || data.length>1024*1024) return;
     currentWeb_=message.webView;
-    core_->handleMessage(std::string((const char*)data.bytes,(size_t)data.length));
+    core_->handleMessage(std::string((const char*)data.bytes,(size_t)data.length),
+                         reinterpret_cast<std::uintptr_t>((__bridge void*)message.webView));
     currentWeb_=nil;
 }
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)app { (void)app; return YES; }
