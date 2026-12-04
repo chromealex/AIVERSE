@@ -114,6 +114,9 @@ public:
         if(opaqueReadback_&&opaqueReadback_->ready()) {
             if(auto map=opaqueReadback_->take(key_))acceptPixelOwnership(std::move(*map));
             opaqueReadback_.reset();
+        } else if(opaqueReadback_&&std::chrono::steady_clock::now()-requested_>std::chrono::seconds(5)) {
+            // Callback owns its result; dropping the UI reference never frees an in-flight texture.
+            opaqueReadback_.reset();
         }
         layer_.newFrame(dt);
         draw();
