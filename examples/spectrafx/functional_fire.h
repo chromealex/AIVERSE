@@ -5,7 +5,7 @@
 namespace aiverse::spectra::functional::examples {
 inline Definition fire(){
     Definition d;
-    d.transport={.19f,3.8f,2.4f,.78f,.66f,.49f,.65f};
+    d.transport={.19f,3.8f,2.4f,.78f,.66f,.49f,.65f,.72f};
     // Independent compact roots with asynchronous envelopes. No common luminous slab.
     constexpr float3 roots[]={{-.20f,.105f,-.08f},{.16f,.14f,.10f},{.01f,.095f,-.18f},{.02f,.16f,.17f}};
     for(uint32_t i=0;i<4;++i){
