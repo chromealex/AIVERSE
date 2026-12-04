@@ -510,3 +510,41 @@ Full native build/CTest, MSL/GLSL compile, GPU, Studio, GLES/A05s NOT RUN.
 Camera-adaptive detail and better integration remain pending. Next:
 test higher-resolution reference and per-ray occupied-interval sampling,
 avoid blindly reducing steps on mobile; validate GPU shader variants.
+
+## Stage 3N — occupied-interval CPU ray integration (partial)
+
+SpectraFunctionalRayPlan.h consumes a compiled GpuProgram, intersects each
+active optical part's conservative box with the ray, adds the shared
+transport displacement, and sweeps sorted endpoints. It merges overlapping
+intervals without double-counting distance and reserves one primary sample
+per occupied segment; remaining samples are apportioned by weighted length.
+Hot intervals receive an optional 1..16 weight. Too many intervals fall
+back to one covering interval rather than dropping support. Empty rays
+need zero primary samples. marchPlanned reuses Field::march and composites
+segments front-to-back. The caller must pair the compiled program, Field,
+time, tier and ray; arbitrary mutable or mismatched plans are not certified.
+The planner does not bound quadrature error; masks remain in Field. No
+camera-adaptive LOD, GPU dispatch changes or extra GPU storage in this stage.
+
+Standalone CPU comparison (functional_fire_adaptive.cpp) used 3840 rays,
+three times, axis-aligned view, tier 3, extinction 3.8, no lighting, and
+1024 midpoint samples in four 256-step intervals as reference (not exact
+ground truth). 245 rays had no candidate box; conservative occupied length
+fraction .909412. Relative L1 RGB-sum error fixed / weighted (4):
+32 .427144/.364481; 64 .255168/.186548; 128 .112515/.076503;
+256 .039246/.020296. Missed bright rays fixed/weighted: 21/15, 6/3,
+2/0, 0/0. Budget applies to primary samples, not shadow samples or
+planner cost. 64 weighted does not match 256 fixed quality.
+18 standalone planner contract assertions PASS, including overlap, gaps,
+fallback, depth clipping, transport padding and invalid plan rejection.
+Native fixture now calls same helper, but full fixture not run.
+Exact local planner/GPU data/Field/benchmark/preview blobs matched branch;
+standalone compiled with minimal math/volume-helper subset, g++ -std=c++17
+-O3 -Wall -Wextra -Werror (preview -fopenmp). Four 128x160 stills and
+six 96x120 frames via CPU marcher with side lighting. Preview arg 9:
+0=uniform, 1..16=weighted, e.g.
+./functional_fire_preview 2.1 .3 frame.ppm 128 1 .72 2 64 4.
+Full CMake/CTest, shaders, native GPU, GLES/A05s and performance NOT RUN.
+Next: tighter hot support intervals, inexpensive GPU-friendly bounded
+planner rather than per-pixel full CPU sort, shader/device verification
+and measured mobile quality. No main merge or visual acceptance.
