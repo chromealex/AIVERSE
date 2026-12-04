@@ -26,7 +26,8 @@
     "engine/render/NereidSurfaceResident.h",
     "engine/render/CameraModelSnapshot.h",
     "tests/render/camera_model_snapshot.cpp",
-    "docs/agent-handoffs/nereid-range-culling-2026-12-04.md"
+    "docs/agent-handoffs/nereid-range-culling-2026-12-04.md",
+    "engine/render/NereidRangeBounds.h"
   ],
   "traits": {
     "editable": false,
@@ -37,7 +38,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Retain low-shadow GLES optimization, CPU-only capture/mesh telemetry and skip redundant per-tile CPU current sampling when a valid local flow binding supplies velocity and foam intensity.",
+      "note": "Retain low-shadow GLES optimization, CPU-only capture/mesh telemetry and skip redundant per-tile CPU current sampling when a valid local flow binding supplies velocity and foam intensity. Carry exact mesh-local index-range bounds into per-view translucent water draws and retained camera packets.",
       "evidence": [
         "engine/render/Shaders.h",
         "engine/render/NereidWaveShaders.h",
@@ -47,7 +48,10 @@
         "apps/renderbench/Bench.h",
         "engine/render/NereidFlowBinding.h",
         "engine/world/NereidWaterScene.h",
-        "tests/ecs_nereid_renderer_contract_test.cpp"
+        "tests/ecs_nereid_renderer_contract_test.cpp",
+        "engine/render/NereidRangeBounds.h",
+        "engine/render/NereidSurfaceResident.h",
+        "engine/render/CameraModelSnapshot.h"
       ]
     },
     "architecture": {
@@ -60,10 +64,12 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "No ABI or uniform layout changes. Existing Renderer3D and NEREID calls select the optimized program.",
+      "note": "Existing draw call sites keep default unknown bounds. Resident ring packets carry optional bounds and a native diagnostic toggle. No GPU uniform layout or serialized format change.",
       "evidence": [
         "engine/render/Renderer3D.cpp",
-        "engine/render/NereidWaterRenderer.h"
+        "engine/render/NereidWaterRenderer.h",
+        "engine/render/Renderer3D.h",
+        "engine/render/CameraModelSnapshot.h"
       ]
     },
     "skill": {
@@ -100,7 +106,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Plan conservative per-view culling for existing infinite ring ranges, preserving full camera packet capture and reflection selection. Native A/B and FPS pending.",
+      "note": "Per-camera conservative rejection and renderbench A/B are implemented; no measured FPS gain. Existing far annulus bounds may remain visible.",
       "evidence": [
         "docs/nereid/ocean-lod.md"
       ]

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Real native GPU acceptance: NEREID open-sea LOD over a large world.
-Usage: python3 verify_nereid_ocean_lod.py <renderbench> <output> [runs] [--capture-control]
+Usage: python3 verify_nereid_ocean_lod.py <renderbench> <output> [runs] [--capture-control] [--range-culling-ab]
 Variants: legacy 256 m patch (default), legacy 6 km uniform tiled patch, 6 km
 stitched LOD rings, and no water (reference). Cameras sit ~3.9 km from the
 origin: a low camera just before a legacy patch-cell switch, a high camera and
@@ -163,14 +163,54 @@ def self_test_capture_control():
     print('PASS capture-only control validation (synthetic data)')
 
 
+def validate_range_culling(enabled, disabled):
+    def counts(row):
+        keys = ('nereidTranslucentDrawn', 'nereidTranslucentCulled', 'nereidTranslucentSkipped')
+        values = tuple(row.get(k) for k in keys)
+        return values if all(type(v) is int and v >= 0 for v in values) else None
+    if not enabled or len(enabled) != len(disabled):
+        return False
+    for a, b in zip(enabled, disabled):
+        x, y = counts(a), counts(b)
+        if x is None or y is None:
+            return False
+        if not (a.get('opaqueSceneCapture') is True and b.get('opaqueSceneCapture') is True and
+                a.get('nereidCaptureOnlyDiagnostic') is False and
+                b.get('nereidCaptureOnlyDiagnostic') is False and
+                x[2] == y[2] == y[1] == 0 and y[0] > 0 and
+                x[0] + x[1] == y[0] and x[0] > 0):
+            return False
+    return True
+
+
+def self_test_range_culling():
+    def row(drawn, culled, skipped=0):
+        return dict(opaqueSceneCapture=True, nereidCaptureOnlyDiagnostic=False,
+                    nereidTranslucentDrawn=drawn, nereidTranslucentCulled=culled,
+                    nereidTranslucentSkipped=skipped)
+    baseline = [row(23, 0)]
+    assert validate_range_culling([row(15, 8)], baseline)
+    assert validate_range_culling([row(23, 0)], baseline)
+    assert not validate_range_culling([row(15, 7)], baseline)
+    assert not validate_range_culling([row(15, 8, 1)], baseline)
+    assert not validate_range_culling([row(0, 23)], baseline)
+    assert not validate_range_culling([row(15, 8)], [row(23, 1)])
+    assert not validate_range_culling([row(15, True)], baseline)
+    assert not validate_range_culling([{}], baseline)
+    assert not validate_range_culling([], baseline)
+    print('PASS range-culling counter validation (synthetic data)')
+
+
 def main():
     if sys.argv[1:] == ['--self-test']:
         self_test_cpu_sections()
         self_test_capture_control()
+        self_test_range_culling()
         return
     args = sys.argv[1:]
     capture_control = '--capture-control' in args
-    args = [a for a in args if a != '--capture-control']
+    range_ab = '--range-culling-ab' in args
+    args = [a for a in args if a not in ('--capture-control', '--range-culling-ab')]
     if len(args) not in (2, 3):
         raise SystemExit(__doc__)
     binary, out = Path(args[0]).resolve(), Path(args[1]).resolve()
@@ -208,7 +248,7 @@ def main():
                           lod='medium', rippleTileGrid=4),
     }
 
-    def render(name, surface, cam, eye=None, samples=30, model=None, capture_only=False):
+    def render(name, surface, cam, eye=None, samples=30, model=None, capture_only=False, no_culling=False):
         scene = json.loads(json.dumps(base))
         if model is not None:
             scene['model'] = str(model)
@@ -223,7 +263,8 @@ def main():
             rc = subprocess.run([str(binary), '--scene', str(out/(name+'.scene.json')), '--output', str(out/(name+'.json')),
                                  '--capture', str(out/(name+'.ppm')), '--warmup', '10', '--samples', str(samples),
                                  '--camera', str(cam), '--freeze-time', '0', '--profile', 'low'] +
-                                (['--nereid-capture-only'] if capture_only else []),
+                                (['--nereid-capture-only'] if capture_only else []) +
+                                (['--nereid-no-range-culling'] if no_culling else []),
                                 env=env, stdout=log, stderr=subprocess.STDOUT, timeout=300).returncode
         rep = json.loads((out/(name+'.json')).read_text())
         text = (out/(name+'.log')).read_text()
@@ -234,6 +275,7 @@ def main():
     results = {}
     images = {}
     controls = {}
+    range_comparisons = {}
     for ci, cam in enumerate(cameras):
         for vn, surf in variants.items():
             rows = []
@@ -289,6 +331,33 @@ def main():
                 comparisons.append(metrics)
             controls[cam['name']] = comparisons
         print('CAPTURE CONTROL (whole-frame timings; not exact GPU pass cost)', controls, flush=True)
+    if range_ab:
+        reduced = False
+        for ci, cam in enumerate(cameras):
+            pairs = []
+            for run in range(runs):
+                rows, captures = {}, {}
+                # Alternate order to limit warm-up/thermal bias.
+                for enabled in ([True, False] if run % 2 == 0 else [False, True]):
+                    label = 'on' if enabled else 'off'
+                    rep, captures[label] = render(f'range-{cam["name"]}-{run}-{label}',
+                        variants['rings6000'], ci, no_culling=not enabled)
+                    rows[label] = rep['frames']
+                    assert len(rows[label]) == 30 and all(f['camera'] == cam['name'] for f in rows[label])
+                assert validate_range_culling(rows['on'], rows['off']), (cam['name'], run)
+                assert captures['on'] == captures['off'], ('range culling changed fixed-time pixels', cam['name'], run)
+                reduced |= any(f['nereidTranslucentCulled'] > 0 for f in rows['on'])
+                def metrics(frames):
+                    return dict(drawn=[f['nereidTranslucentDrawn'] for f in frames],
+                                culled=[f['nereidTranslucentCulled'] for f in frames],
+                                cpuFrameMs=statistics.median(f['cpuFrameMs'] for f in frames),
+                                gpuFrameMs=statistics.median(f['gpuMs'] for f in frames)
+                                    if all(type(f.get('gpuMs')) in (int, float) and
+                                           math.isfinite(f['gpuMs']) and f['gpuMs'] >= 0 for f in frames) else None)
+                pairs.append(dict(enabled=metrics(rows['on']), disabled=metrics(rows['off']), pixelExact=True))
+            range_comparisons[cam['name']] = pairs
+        assert reduced, 'no existing ocean range rejected in the three-camera A/B fixture'
+        print('RANGE CULLING A/B (fixed-time pixels equal)', range_comparisons, flush=True)
     # Ring rebuild popping: move the camera 0.4 m across a 32 m snap boundary vs
     # 0.4 m inside one cell; the crossing must not change the image more.
     step = 32.0
@@ -342,7 +411,7 @@ def main():
                      transparentMeshesCpuMs=r['cpuTransparentMeshesMs']) for r in rows]
     print('CPU encoding attribution (not GPU time)', telemetry, flush=True)
     (out/'ocean-lod-results.json').write_text(json.dumps({'binary': binary.name, 'submerged': submerged, 'runs': runs, 'cameras': cameras,
-        'cpuEncodingAttribution': telemetry, 'captureControl': controls,
+        'cpuEncodingAttribution': telemetry, 'captureControl': controls, 'rangeCullingAB': range_comparisons,
         'results': results, 'ringRebuildImageChange': pops, 'verdict': verdict}, indent=2))
     assert all(verdict.values()), verdict
     print('PASS', verdict)

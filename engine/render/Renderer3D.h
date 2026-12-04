@@ -26,7 +26,7 @@
 #include "ReflectionProbes.h"
 #include "Math3D.h"
 #include "NereidFlowBinding.h"
-#include "ConservativeClipAabb.h"
+#include "NereidRangeBounds.h"
 #include "PrismaMotionTextureInput.h"
 #include "LumaWeaveAoMotionRaster.h"
 #include "HybridAoReceiverRegion.h"
