@@ -1,0 +1,53 @@
+{
+  "players": [
+    {
+      "name": "North"
+    },
+    {
+      "name": "South"
+    },
+    {
+      "name": "Observer"
+    }
+  ],
+  "provinces": [
+    {
+      "id": "north",
+      "owner": 1,
+      "adj": [
+        "south"
+      ]
+    },
+    {
+      "id": "south",
+      "owner": 2,
+      "adj": [
+        "observer"
+      ]
+    },
+    {
+      "id": "observer",
+      "owner": 3
+    }
+  ],
+  "armies": [],
+  "diplomacy": {
+    "schema": 1,
+    "aiPlayers": [
+      1,
+      2
+    ],
+    "pairs": [
+      {
+        "a": 1,
+        "b": 2,
+        "relation": 500
+      },
+      {
+        "a": 2,
+        "b": 3,
+        "relation": 1000
+      }
+    ]
+  }
+}

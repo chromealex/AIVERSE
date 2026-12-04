@@ -12,6 +12,7 @@
 #include <vector>
 #include "engine/core/Fixed.h"
 #include "engine/data/Json.h"
+#include "engine/game/StrategicDiplomacy.h"
 
 namespace aiverse::strategic {
 
@@ -62,6 +63,7 @@ public:
     const std::vector<Army>& armies() const { return armies_; }
     const std::vector<BattleReport>& battles() const { return battles_; }
     Fixed treasury(int player, int res) const;
+    bool mayEnterProvince(int player,int province) const;
 
     // battles: "auto" (default) or "simulate"; simulate runs GameCore with bots for at most `battleSeconds`
     std::string battleMode = "auto";
@@ -77,9 +79,11 @@ private:
     Fixed strength(const Army& a) const;
     int armyIndexAt(int province, int ownerNot) const;   // a hostile army there, -1 none
     void checkWinner();
+    bool advanceDiplomacy(int round);
     int typeIndex(const std::string& id) const;
 
     Json rules_;
+    std::optional<CampaignDiplomacy> diplomacy_;
     std::vector<std::string> resources_;
     std::vector<std::string> playerNames_;
     std::vector<Province> provinces_;

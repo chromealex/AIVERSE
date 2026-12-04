@@ -12,6 +12,7 @@
     "apps/editor/core/GraphOps.h",
     "apps/editor/core/ProjectDocumentJournal.h",
     "apps/editor/core/ProjectFileEdits.h",
+    "apps/editor/core/StrategicOps.cpp",
     "apps/editor/core/StudioPlayTools.cpp",
     "apps/editor/core/Workspace.cpp",
     "apps/editor/core/Workspace.h",
@@ -50,6 +51,7 @@
     "docs/agent-handoffs/universal-ai-stage11e-20261204.md",
     "docs/agent-handoffs/universal-ai-stage12a-20261204.md",
     "docs/agent-handoffs/universal-ai-stage12b-20261204.md",
+    "docs/agent-handoffs/universal-ai-stage12c-20261204.md",
     "docs/agent-handoffs/universal-ai-stage2-20261204.md",
     "docs/agent-handoffs/universal-ai-stage3-20261204.md",
     "docs/agent-handoffs/universal-ai-stage4-20261204.md",
@@ -81,6 +83,7 @@
     "docs/evidence/universal-ai-stage8b-owner-queries-20261204.md",
     "docs/evidence/universal-ai-stage8c-pacing-20261204.md",
     "docs/features/universal-ai.json",
+    "docs/game-format.md",
     "docs/genre-mechanics-roadmap.md",
     "docs/handoff/studio-html5/universal-ai-stage7a-20261204.md",
     "docs/handoff/studio-html5/universal-ai-stage7b-20261204.md",
@@ -91,8 +94,14 @@
     "engine/game/Encounters.cpp",
     "engine/game/Encounters.h",
     "engine/game/GameCore.cpp",
+    "engine/game/Strategic.cpp",
+    "engine/game/Strategic.h",
+    "engine/game/StrategicDiplomacy.h",
     "engine/game/Units.cpp",
     "engine/game/disabled/Encounters.cpp",
+    "engine/mechanics/AiSocialPolicy.h",
+    "engine/mechanics/AiTreatyPolicy.h",
+    "engine/mechanics/Diplomacy.h",
     "engine/mechanics/EncounterPacing.h",
     "engine/sim/Simulation.cpp",
     "engine/sim/Simulation.h",
@@ -104,6 +113,7 @@
     "examples/libraries/behavior/model.json",
     "examples/libraries/behavior/planning.json",
     "examples/libraries/behavior/shared-planning.json",
+    "examples/libraries/behavior/strategic-diplomacy.json",
     "examples/native/universal_ai/README.md",
     "examples/native/universal_ai/ai-models/waypoints.json",
     "examples/native/universal_ai/game.json",
@@ -163,6 +173,7 @@
     "libraries/include/aiverselib/BehaviorSocialEcs.h",
     "libraries/include/aiverselib/BehaviorTraceEcs.h",
     "libraries/include/aiverselib/BehaviorTreaty.h",
+    "libraries/include/aiverselib/mechanics/Diplomacy.h",
     "skills/ai/aiverse-behavior/SKILL.md",
     "skills/catalog.json",
     "skills/gameplay/aiverse-boss-encounters/SKILL.md",
@@ -190,6 +201,7 @@
     "tests/libraries/behavior_treaty_tests.cpp",
     "tests/libraries/behavior_wave_pacing_tests.cpp",
     "tests/libraries/behavior_waypoint_policy_tests.cpp",
+    "tests/strategic_ai_diplomacy_test.cpp",
     "tests/tools/behavior_schema_test.py",
     "tests/vfx_graph_ops_test.cpp",
     "tools/ai/behavior_main.cpp",
@@ -206,12 +218,12 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "All twelve policy areas have first implementations; shared runtime, authored settings, Studio/MCP, native owner adapters and existing-file AI graph replacement history source added. Reversible creation, execution tracing, actual production bindings and acceptance pending. Native bounded trace instrumentation added; ECS/Studio transport pending. One-shot ECS trace capture and local inspector/MCP source wired; graph overlay and breakpoints pending. Graph-linked trace overlay and detached event navigation source added; live breakpoints pending. Local one-shot node breakpoint and completed-tick host pause source added; acceptance pending. Reversible native Studio AI first-creation history source added; standalone history and acceptance pending. Shared CPU standalone history owner and Studio draft reconciliation source added; production binding and acceptance pending. Shared GameCore order receipt adapter and opt-in autonomous waypoint capture source added. Owner-backed Gather discovery and bounded reservation lease lifecycle source added. Exact one-trip Gather and shared resource competition laboratory source added. Owner event cursor, explicit dataset export and detached offline training source added; Director/treaty content integration pending. Shared encounter and bilateral GameCore alliance owner delivery plus native laboratory source added; strategic rich treaty owner integration pending. Frozen model publication and setup-time pinning source added; native acceptance pending. Pinned Learned ECS actor in waypoint laboratory added.",
+      "note": "All twelve policy areas have first implementations; shared runtime, authored settings, Studio/MCP, native owner adapters and existing-file AI graph replacement history source added. Reversible creation, execution tracing, actual production bindings and acceptance pending. Native bounded trace instrumentation added; ECS/Studio transport pending. One-shot ECS trace capture and local inspector/MCP source wired; graph overlay and breakpoints pending. Graph-linked trace overlay and detached event navigation source added; live breakpoints pending. Local one-shot node breakpoint and completed-tick host pause source added; acceptance pending. Reversible native Studio AI first-creation history source added; standalone history and acceptance pending. Shared CPU standalone history owner and Studio draft reconciliation source added; production binding and acceptance pending. Shared GameCore order receipt adapter and opt-in autonomous waypoint capture source added. Owner-backed Gather discovery and bounded reservation lease lifecycle source added. Exact one-trip Gather and shared resource competition laboratory source added. Owner event cursor, explicit dataset export and detached offline training source added; Director/treaty content integration pending. Shared encounter and bilateral GameCore alliance owner delivery plus native laboratory source added; strategic rich treaty owner integration pending. Frozen model publication and setup-time pinning source added; native acceptance pending. Pinned Learned ECS actor in waypoint laboratory added. StrategicGame opt-in peace/non-aggression via shared policy and actual movement gate; richer treaty effects and native acceptance remain open.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "Pending full AI block implementation and verification.",
+      "note": "Pending full AI block implementation and verification. Pure diplomacy/AI treaty and social policy implementation moved below library facades; strategic owner uses engine mechanics only; layer check NOT RUN.",
       "evidence": []
     },
     "native_api": {
@@ -271,12 +283,12 @@
     },
     "examples": {
       "status": "not_run",
-      "note": "Waypoint Laboratory project source and native module added, with actual GameCore regression registered. No verified playable build, movement run, captures or web demonstration yet. Waypoint demo uses shared order adapter and optional confirmed-action capture. Gather scene and playable acceptance pending. Shared Gather interaction bridge source added; actual playable interaction lab pending. Three-planner Gather Laboratory source added with real deposit event goal; expected 90 ore not measured. Gather Lab consumes actual authorized depot events through persisted cursor. Director & Alliance Laboratory source added; real gameplay, rest threshold and alliance acceptance not measured. Fourth waypoint actor uses actual learned-channel dispatch; synthetic training fixture and matching pinned model included; native run pending.",
+      "note": "Waypoint Laboratory project source and native module added, with actual GameCore regression registered. No verified playable build, movement run, captures or web demonstration yet. Waypoint demo uses shared order adapter and optional confirmed-action capture. Gather scene and playable acceptance pending. Shared Gather interaction bridge source added; actual playable interaction lab pending. Three-planner Gather Laboratory source added with real deposit event goal; expected 90 ore not measured. Gather Lab consumes actual authorized depot events through persisted cursor. Director & Alliance Laboratory source added; real gameplay, rest threshold and alliance acceptance not measured. Fourth waypoint actor uses actual learned-channel dispatch; synthetic training fixture and matching pinned model included; native run pending. Strategic diplomacy example added; actual campaign run NOT RUN.",
       "evidence": []
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 9a tests deferred at explicit owner request. Prior focused evidence remains historical; no new native/Studio/MCP/Mac acceptance. Stage 9b trace tests and compilation NOT RUN. Stage 9c native/TS/MCP tests NOT RUN. Stage 9d compile and tests NOT RUN. Stage 9e compilation and tests NOT RUN. Stage 10a native/Studio/MCP/recovery tests NOT RUN. Stage 10b compile, package, native/TS/MCP/recovery tests NOT RUN. Stage 11a native and capture acceptance NOT RUN. Stage 11b native and interaction acceptance NOT RUN. Stage 11c build and gameplay acceptance NOT RUN. Stage 11d native, UI and MCP verification NOT RUN. Stage 11e compile and native gameplay acceptance NOT RUN. Stage 12a compile/verification NOT RUN; previous HEAD CI queued, container checkout DNS failed. Stage 12b extended waypoint fixture NOT RUN; parent CI queued, earlier CI cancelled.",
+      "note": "Stage 9a tests deferred at explicit owner request. Prior focused evidence remains historical; no new native/Studio/MCP/Mac acceptance. Stage 9b trace tests and compilation NOT RUN. Stage 9c native/TS/MCP tests NOT RUN. Stage 9d compile and tests NOT RUN. Stage 9e compilation and tests NOT RUN. Stage 10a native/Studio/MCP/recovery tests NOT RUN. Stage 10b compile, package, native/TS/MCP/recovery tests NOT RUN. Stage 11a native and capture acceptance NOT RUN. Stage 11b native and interaction acceptance NOT RUN. Stage 11c build and gameplay acceptance NOT RUN. Stage 11d native, UI and MCP verification NOT RUN. Stage 11e compile and native gameplay acceptance NOT RUN. Stage 12a compile/verification NOT RUN; previous HEAD CI queued, container checkout DNS failed. Stage 12b extended waypoint fixture NOT RUN; parent CI queued, earlier CI cancelled. Stage 12c strategic campaign fixture registered, NOT RUN.",
       "evidence": [
         "docs/evidence/universal-ai-stage1-policy-20261204.md",
         "docs/evidence/universal-ai-stage2-policy-20261204.md",
@@ -294,7 +306,7 @@
     },
     "handoff": {
       "status": "pass",
-      "note": "Stage 12b pinned learned policy gameplay handoff added; acceptance deferred.",
+      "note": "Stage 12c strategic diplomacy handoff added; acceptance deferred.",
       "evidence": [
         "docs/agent-handoffs/universal-ai-stage1-20261204.md",
         "docs/agent-handoffs/universal-ai-stage2-20261204.md",
@@ -321,7 +333,8 @@
         "docs/agent-handoffs/universal-ai-stage11d-20261204.md",
         "docs/agent-handoffs/universal-ai-stage11e-20261204.md",
         "docs/agent-handoffs/universal-ai-stage12a-20261204.md",
-        "docs/agent-handoffs/universal-ai-stage12b-20261204.md"
+        "docs/agent-handoffs/universal-ai-stage12b-20261204.md",
+        "docs/agent-handoffs/universal-ai-stage12c-20261204.md"
       ]
     },
     "documentation": {
@@ -342,7 +355,8 @@
         "docs/agent-handoffs/universal-ai-stage11d-20261204.md",
         "docs/agent-handoffs/universal-ai-stage11e-20261204.md",
         "docs/agent-handoffs/universal-ai-stage12a-20261204.md",
-        "docs/agent-handoffs/universal-ai-stage12b-20261204.md"
+        "docs/agent-handoffs/universal-ai-stage12b-20261204.md",
+        "docs/agent-handoffs/universal-ai-stage12c-20261204.md"
       ]
     },
     "publishing": {

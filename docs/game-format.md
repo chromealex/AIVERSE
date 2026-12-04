@@ -1653,6 +1653,8 @@ Bots send their fighters at the nearest enemy once per turn and end the turn whe
   (`move` / `recruit` / `end_turn`), `strategic_bots` (bots play N turns; `battle`: auto | simulate),
   `strategic_battle_map` (the RTS map of a battle, to play by hand), `strategic_save`.
 
+Optional campaign diplomacy: add `"diplomacy":{"schema":1,"aiPlayers":[1,2],"pairs":[{"a":1,"b":2,"relation":500}]}`. Only explicitly listed active AI factions negotiate; at most one accepted treaty at the round boundary, using the shared bilateral policy and actual army counts. Initial pairs may specify `war: 0` for an authored war. Signed non-aggression and active peace truces block entry into protected territory and armies (including bot moves and battle preview); no automatic consent from other players. Trade, open borders, treaty cancellation and dynamic relation modifiers are not wired to this campaign owner. State is included in campaign JSON/checksum; existing campaigns without the block are unchanged. Example: `examples/libraries/behavior/strategic-diplomacy.json` (load with strategic_load; use end_turn through one full round).
+
 ### Free 3D flight (Homeworld)
 
 `"altitude": {"min": 0, "max": 30, "climb": 3, "start": 10}` on an air type: the unit keeps its own height, climbs or

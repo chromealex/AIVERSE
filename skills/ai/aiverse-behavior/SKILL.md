@@ -191,3 +191,7 @@ Desktop aiversemcp builds shared CPU Asset History with `AIVERSE_MCP_ASSET_HISTO
 ## Pinned learned policy gameplay (stage 12b, source)
 
 Waypoint Laboratory includes a fourth Learned ECS actor, sharing budget and GameCore order delivery. Model evaluates both passable destination actions; the route owner independently enforces milestone order. Runtime diagnostics show model hash, features and eligibility. Sample model derives from two synthetic authored examples, not measured gameplay capture. Copy published model/hash into immutable native setup to activate on restart. Teacher capture excludes learned predictions. Native acceptance NOT RUN.
+
+## Strategic campaign diplomacy (stage 12c, source)
+
+Optional StrategicGame diplomacy block (schema 1, aiPlayers, pairs) invokes shared bilateral treaty ranking and canonical stepDiplomacy once at each round wrap; only active explicitly autonomous factions, actual army counts, at most one treaty per round. Peace truce and non-aggression protect provinces and armies from conquest and bot movement. No trade/open-border effects, forced human acceptance, second clock or second relationship store. Pure policies extracted to engine/mechanics with existing library forwarding headers to preserve architecture. Campaign JSON/checksum retains state. Native CTest NOT RUN.

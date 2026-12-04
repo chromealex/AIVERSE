@@ -33,6 +33,7 @@ Json summary(const StrategicGame& g) {
     r.set("owners", owners);
     r.set("armies", Json::number(int64_t(g.armies().size())));
     r.set("battles", Json::number(int64_t(g.battles().size())));
+    const auto state=g.toJson();if(state.has("diplomacy"))r.set("diplomacy",state["diplomacy"]);
     r.set("summary", str("Ход " + std::to_string(g.turn()) + ", ходит игрок " + std::to_string(g.current()) +
                          (g.winner() ? ", победил игрок " + std::to_string(g.winner()) : "")));
     return r;
@@ -122,6 +123,7 @@ void registerStrategicOps(Workspace& ws) {
             const strategic::Army* d = nullptr;
             for (auto& x : g.armies()) if (x.id == int(p.getInt("army"))) a = &x;
             if (!a) throw std::runtime_error("no such army");
+            if(!g.mayEnterProvince(a->owner,to))throw std::runtime_error("province or army protected by diplomacy");
             for (auto& x : g.armies()) if (x.at == to && x.owner != a->owner) d = &x;
             if (!d) throw std::runtime_error("no enemy army there");
             Json r = Json::object();

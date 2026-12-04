@@ -468,6 +468,11 @@ include(engine/game/native/Build.cmake)
 file(GLOB AIVERSE_MECH_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/engine/game/Mech*.cpp)
 target_sources(aiverse_game PRIVATE ${AIVERSE_MECH_SOURCES} engine/game/Save.cpp engine/game/Campaign.cpp   # + save states, campaigns
     engine/game/Strategic.cpp)   # strategic map: provinces, armies, battles on GameCore
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_strategic_ai_diplomacy_test tests/strategic_ai_diplomacy_test.cpp)
+    target_link_libraries(aiverse_strategic_ai_diplomacy_test PRIVATE aiverse_game)
+    add_test(NAME strategic_ai_diplomacy COMMAND aiverse_strategic_ai_diplomacy_test)
+endif()
 # Optional simulation systems of packaged clients (packaging.engineModules, tools/aiversebuild).
 # A system that runs only when its rules block is present can be left out: OFF compiles the adapter
 # `stub` (engine/game/disabled/) instead of its sources; the adapter keeps the system inactive and
