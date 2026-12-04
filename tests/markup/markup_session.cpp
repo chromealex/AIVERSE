@@ -16,6 +16,31 @@ int main() {
     const float nan = std::numeric_limits<float>::quiet_NaN();
     check(!validPoint({nan, .5f}));
 
+    using A = PauseGate::Action;
+    PauseGate gate;
+    check(gate.enter(1, false, false) == A::Rejected); // remote session
+    check(gate.enter(1, true, false) == A::Pause);
+    check(gate.blocksGameplayInput() && !gate.canDraw(1, true));
+    check(!gate.frameReady(a, true)); // no pause acknowledgement yet
+    check(gate.pauseConfirmed(2, true) == A::Rejected);
+    check(gate.pauseConfirmed(1, false) == A::Rejected);
+    check(gate.pauseConfirmed(1, true) == A::Capture);
+    check(!gate.frameReady(b, true) && !gate.frameReady(a, false));
+    check(gate.frameReady(a, true) && gate.canDraw(1, true));
+    check(!gate.canDraw(1, false) && !gate.canDraw(2, true));
+    check(gate.leave(1, true) == A::Resume);
+    check(!gate.resumeConfirmed(1, true));
+    check(gate.resumeConfirmed(1, false) && !gate.blocksGameplayInput());
+    check(gate.enter(1, true, true) == A::Capture); // preexisting pause
+    check(gate.frameReady(a, true));
+    check(gate.leave(1, true) == A::None);
+    check(gate.enter(1, true, false) == A::Pause);
+    check(gate.leave(1, false) == A::Rejected); // outstanding pause request
+    check(gate.pauseRejected(1));
+    check(gate.enter(1, true, false) == A::Pause);
+    gate.runtimeReplaced();
+    check(gate.leave(1, true) == A::Rejected && !gate.blocksGameplayInput());
+
     Session s;
     check(!s.beginFrame({}));
     check(s.beginFrame(a));
