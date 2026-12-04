@@ -273,7 +273,7 @@ inline std::optional<std::string> agentClipboardText(const Annotation& a,
     out << "\nCommit: " << (ctx.commit.empty() ? "unknown" : ctx.commit)
         << "\nCoordinates: normalized image space, top-left origin. "
            "Annotated screenshot is a separate attachment; if absent, request it if needed.\n"
-           "GPU depth/ID picking and component diagnostics: unavailable.\n";
+           "Component diagnostics: unavailable. GPU pixel ownership: see appended report if present; otherwise unavailable.\n";
     const auto* scene=ctx.scene && validSceneContext(*ctx.scene,a.frame) ? ctx.scene : nullptr;
     if(scene) {
         const auto vector=[&](const std::array<float,3>& v) {
