@@ -23,9 +23,24 @@ float4 gasAt(float3 p,float4 domain,int n FIELD_ARG){
 }
 #endif
 #if defined(FUNCTIONAL_VOLUME) || defined(HYBRID_VOLUME)
-float4 functionalAt(float3 p FIELD_ARG);
+float4 functionalAt(float3 p,float3 maskPos FIELD_ARG);
 #endif
 #ifdef HYBRID_VOLUME
+float3 velocityCell(int3 p,int n FIELD_ARG){
+    uint i=indexOf(p,n);
+    return solid[i]!=0u?float3(0.0f):cells[i].velocity.xyz;
+}
+float3 gasVelocityAt(float3 p,float4 domain,int n FIELD_ARG){
+    float3 q=(p-domain.xyz)/domain.w;
+    if(OUTSIDE(q,n))return float3(0.0f);
+    q=clamp(q-float3(0.5f),float3(0.0f),float3(float(n-1)));
+    int3 b=min(int3(q),int3(n-2));float3 f=q-float3(b);
+    float3 a=mix(velocityCell(b,n FIELD_PASS),velocityCell(b+int3(1,0,0),n FIELD_PASS),f.x);
+    float3 c=mix(velocityCell(b+int3(0,1,0),n FIELD_PASS),velocityCell(b+int3(1,1,0),n FIELD_PASS),f.x);
+    float3 d=mix(velocityCell(b+int3(0,0,1),n FIELD_PASS),velocityCell(b+int3(1,0,1),n FIELD_PASS),f.x);
+    float3 e=mix(velocityCell(b+int3(0,1,1),n FIELD_PASS),velocityCell(b+int3(1,1,1),n FIELD_PASS),f.x);
+    return mix(mix(a,c,f.y),mix(d,e,f.y),f.z);
+}
 float flameDetailFactor(float3 p);
 float4 fieldAt(float3 p,float4 domain,int n FIELD_ARG){
     float4 gd=PART_DATA[2],weights=PART_DATA[3],controls=PART_DATA[4],fire=PART_DATA[5];
@@ -33,13 +48,24 @@ float4 fieldAt(float3 p,float4 domain,int n FIELD_ARG){
     // Analytic emission can be restricted to the currently hot simulated gas.
     // The grid remains the source of authority; no writeback into the solver.
     float gate=mix(1.0f,smoothstep(0.0f,max(0.001f,controls.w),max(0.0f,gas.y-controls.z)),controls.y);
-    float4 fn=functionalAt(p FIELD_PASS);
-    float heat=max(0.0f,gas.y-controls.z)*fire.w*flameDetailFactor(p);
+    float4 flow=PART_DATA[6];
+    float4 fn=float4(0.0f);
+    if(PART_DATA[0].x>0.0f&&gate>0.0f&&(weights.w>0.0f||controls.x>0.0f)){
+        float3 offset=float3(0.0f);
+        if(flow.x>0.0f&&flow.y>0.0f){
+            offset=gasVelocityAt(p,gd,int(weights.x) FIELD_PASS)*flow.x;
+            offset*=min(1.0f,flow.y/max(1e-6f,length(offset)));
+        }
+        // Visual backtrace only, not a time-integrated velocity solution.
+        fn=functionalAt(p-offset,p FIELD_PASS);
+    }
+    float heat=max(0.0f,gas.y-controls.z)*fire.w;
+    heat=heat>0.0f&&weights.z>0.0f?heat*flameDetailFactor(p):0.0f;
     return float4(gas.x*weights.y+fn.x*weights.w*gate,
                   fire.xyz*(heat*weights.z)+fn.yzw*(controls.x*gate));
 }
 #elif defined(FUNCTIONAL_VOLUME)
-float4 fieldAt(float3 p,float4 domain,int n FIELD_ARG){return functionalAt(p FIELD_PASS);}
+float4 fieldAt(float3 p,float4 domain,int n FIELD_ARG){return functionalAt(p,p FIELD_PASS);}
 #else
 float4 fieldAt(float3 p,float4 domain,int n FIELD_ARG){return gasAt(p,domain,n FIELD_PASS);}
 #endif
@@ -251,7 +277,7 @@ inline std::string functionalVariant(std::string source,bool metal,bool hybrid=f
     }
     const auto pos=source.find("float smokeDetailFactor(");
     if(pos!=std::string::npos)source.insert(pos,kFunctionalSampler);
-    return std::string(hybrid?"#define HYBRID_VOLUME 1\n#define PART_DATA parts\n#define MASK_DATA masks\n#define PART_BASE 6u\n":"#define FUNCTIONAL_VOLUME 1\n#define PART_DATA cells\n#define MASK_DATA solid\n#define PART_BASE 2u\n")+source;
+    return std::string(hybrid?"#define HYBRID_VOLUME 1\n#define PART_DATA parts\n#define MASK_DATA masks\n#define PART_BASE 7u\n":"#define FUNCTIONAL_VOLUME 1\n#define PART_DATA cells\n#define MASK_DATA solid\n#define PART_BASE 2u\n")+source;
 }
 inline const std::string kFunctionalMetalSource=functionalVariant(kMetalSource,true);
 inline const std::string kFunctionalGLSLSource=functionalVariant(kGLSLSource,false);
