@@ -1,5 +1,6 @@
 #pragma once
 #include <aiverselib/BehaviorSmartObjects.h>
+#include <aiverselib/BehaviorBudgetEcs.h>
 #include "engine/sim/Simulation.h"
 #include <stdexcept>
 #include <string>
@@ -79,6 +80,7 @@ void addAiEnvironmentSystem(Simulation& sim,std::string name,Provider provider) 
             AiEnvironmentResultComponent out{current.tick()};
             const auto* in=read.tryGetConst<AiEnvironmentQueryComponent>(e);
             if (in && in->definition &&
+                consumeAiChannel(world,e,current.tick(),AiChannel::Environment,in->budget) &&
                 rankEnvironment({},in->config,in->budget,1).status==AiQueryStatus::Complete) {
                 if (const auto sample=provider(read,e,*in,current.tick())) {
                     const auto ranked=rankEnvironment(*sample,in->config,in->budget,1);
@@ -108,7 +110,8 @@ void addAiInfluenceSystem(Simulation& sim,std::string name,Provider provider) {
             if (!read.alive(e)) continue;
             AiInfluenceResultComponent out{current.tick()};
             const auto* in=read.tryGetConst<AiInfluenceQueryComponent>(e);
-            if (in && in->definition && in->cell && in->budget && in->budget<=65536) {
+            if (in && in->definition && in->cell && in->budget && in->budget<=65536 &&
+                consumeAiChannel(world,e,current.tick(),AiChannel::Influence,in->budget+4096)) {
                 if (const auto sample=provider(read,e,*in,current.tick())) {
                     const auto field=buildInfluence(sample->sources,sample->links,in->budget);
                     out.status=field.status;
@@ -144,7 +147,9 @@ systems::ReserveResult claimEcsSmartSlot(const World& world,Entity actor,Entity 
     const auto* c=world.tryGetConst<AiSmartSlotComponent>(slot);
     if (!world.alive(actor) || !c || !world.alive(c->object) || c->capacityKey<=0)
         return systems::ReserveResult::Invalid;
-    const AiSmartSlot descriptor{c->capacityKey,c->object.packed(),c->action,
+    // packed zero is a valid Entity (index 0, generation 0). The policy
+    // uses positive object IDs, so encode the handle plus one.
+    const AiSmartSlot descriptor{c->capacityKey,c->object.packed()+1,c->action,
         {static_cast<std::uint64_t>(c->capacityKey),c->tags,0,0,0,true}};
     return claimSmartObject(book,capacity,descriptor,ticket,owner,
         [&](std::int64_t actorId,std::uint64_t,std::uint64_t action) {
