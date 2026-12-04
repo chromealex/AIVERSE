@@ -130,9 +130,8 @@ std::vector<StudioPreviewRenderer::Output> StudioPreviewRenderer::collect(){
                                               frame.document.project,job.source.rules);
                 if(!job.scene->previewAssetError().empty())
                     throw std::runtime_error(job.scene->previewAssetError());
-                const auto load=job.scene->modelLoadProgress();
-                if(load.done<load.total && std::chrono::steady_clock::now()<job.deadline)continue;
-                if(load.done<load.total)throw std::runtime_error("Preview models did not finish loading");
+                if(job.scene->previewAssetsPending()&&std::chrono::steady_clock::now()<job.deadline)continue;
+                if(job.scene->previewAssetsPending())throw std::runtime_error("Preview assets did not finish loading");
                 job.scene->setPostPreview(frame.document.project,job.source.gamePost,
                     job.source.map->data.extra["postfx"],render::PrismaQuality::High,true);
                 editor::SceneScreenshotOptions options;

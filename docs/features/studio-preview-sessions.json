@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 2b dependency metadata invalidation and stale-frame rejection committed; full dependency coverage, GPU acceptance and bridge remain incomplete.",
+      "note": "Stage 2b strict planet preparation and built-in primitive material path committed; full dependency coverage, GPU acceptance and bridge remain incomplete.",
       "evidence": []
     },
     "architecture": {
@@ -22,7 +22,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Trusted native preview has bounded delivery and detached maps; strict external model/material audit added, planetary strict preload not supported yet.",
+      "note": "Strict native preview uses shared planet preload and built-in primitive material path; native integration and GPU acceptance not run.",
       "evidence": [
         "apps/studio-native/StudioPreviewRenderer.h",
         "apps/studio-native/StudioPreviewRenderer.cpp",
@@ -92,7 +92,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 1 and 2a focused ownership/readback tests passed previously; updated stage 2b ownership test passed GCC/Clang Release with exact Git blob identity. Full Studio/native GPU checks not run. Stage 2b scheduler/delivery standalone tests passed GCC and Clang Release (4 executions; 7 exact Git blob hashes). Map read scope standalone test passed GCC/Clang Release with three exact blob hashes; no MapDoc/native link or GPU acceptance. Portable asset audit fixture passed GCC/Clang Release with three exact blob hashes; no linked Studio or GPU acceptance. Portable asset versions fixture passed GCC 14.2 and Clang 17 Release with three exact blob hashes; no linked Studio or GPU acceptance.",
+      "note": "Stage 1 and 2a focused ownership/readback tests passed previously; updated stage 2b ownership test passed GCC/Clang Release with exact Git blob identity. Full Studio/native GPU checks not run. Stage 2b scheduler/delivery standalone tests passed GCC and Clang Release (4 executions; 7 exact Git blob hashes). Map read scope standalone test passed GCC/Clang Release with three exact blob hashes; no MapDoc/native link or GPU acceptance. Portable asset audit fixture passed GCC/Clang Release with three exact blob hashes; no linked Studio or GPU acceptance. Portable asset versions fixture passed GCC 14.2 and Clang 17 Release with three exact blob hashes; no linked Studio or GPU acceptance. Planet/primitive native integration not run.",
       "evidence": [
         "apps/studio-native/tests/StudioPreviewReadbackTests.cpp",
         "docs/agent-handoffs/studio-preview-sessions-stage1.md",
@@ -115,7 +115,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage2b-scheduler.md",
         "docs/agent-handoffs/studio-preview-sessions-stage2b-map-source.md",
         "docs/agent-handoffs/studio-preview-sessions-stage2b-asset-audit.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage2b-asset-versions.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage2b-asset-versions.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage2b-planet-primitives.md"
       ]
     },
     "documentation": {
@@ -162,7 +163,8 @@
     "docs/agent-handoffs/studio-preview-sessions-stage2b-asset-audit.md",
     "apps/studio-native/StudioPreviewAssetVersions.h",
     "apps/studio-native/tests/StudioPreviewAssetVersionsTests.cpp",
-    "docs/agent-handoffs/studio-preview-sessions-stage2b-asset-versions.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage2b-asset-versions.md",
+    "docs/agent-handoffs/studio-preview-sessions-stage2b-planet-primitives.md"
   ],
   "traits": {
     "editable": false,

@@ -1081,6 +1081,69 @@ void StudioScene::syncDocumentModels(
         return bool(input) || input.eof();
     };
     std::set<std::string> overridden;
+    // Shared override application for file-backed and built-in models.
+    const auto applyOverrides=[&](render::Model& model,const std::string& path,const std::string& id,
+                                  const Json& overrides,const render::float4* defaultColor=nullptr){
+        if(defaultColor||(overrides.isObject() && overrides.size())) {
+            // Model pointer: a hot-reloaded file gets a new Model and must re-resolve.
+            const std::string signature=path+"|"+std::to_string(reinterpret_cast<uintptr_t>(&model))+"|"+overrides.dump(-1);
+            auto& cached=instanceMaterials_[id];
+            if(strictPreviewAssets_||cached.signature!=signature || cached.materials.size()<model.materials.size()) {
+                cached.signature=signature;
+                cached.materials=model.materials;
+                if(defaultColor)for(auto& material:cached.materials)material.baseColor=*defaultColor;
+                Json authored=Json::object();authored.set("materials",overrides);
+                const auto warn=[&](const std::string& reason){failAsset(id,reason);};
+                const auto plan=view::AppearanceChoiceAuthoring::resolve(model,authored,warn);
+                for(size_t i=0;i<plan.materialLayers.size() && i<cached.materials.size();++i)
+                    for(const auto& layer:plan.materialLayers[i])
+                        view::AppearanceAuthoringService::applyMaterial(cached.materials[i],materialLibrary_,layer,
+                            [&](const std::string& source)->int{
+                                const auto load=[&]()->int{
+                                if(source.empty()||source.rfind("content/",0)!=0||source.size()>512||
+                                   source.find('\\')!=std::string::npos||source.find(':')!=std::string::npos||
+                                   source.find('\0')!=std::string::npos||!contentOk)return -1;
+                                if(strictPreviewAssets_&&!previewAssetVersions_.observe(project,source)){
+                                    failAsset(source,"Texture generation changed or path is unsafe");return -1;
+                                }
+                                for(size_t j=0;j<model.images.size();++j)
+                                    if(!runtimeGraphImage(model.images[j])&&model.images[j].name==source&&model.images[j].tex.valid())return int(j);
+                                const fs::path relative(source);
+                                fs::path file=project;
+                                std::error_code ec;
+                                for(const auto& part:relative){
+                                    if(part.empty()||part=="."||part=="..")return -1;
+                                    file/=part;const auto st=fs::symlink_status(file,ec);
+                                    if(ec||fs::is_symlink(st))return -1;
+                                }
+                                // Bound encoded bytes and retained slots for project material textures.
+                                const auto ext=file.extension();
+                                const bool colour=ext==".png"||ext==".jpg"||ext==".jpeg"||ext==".tga";
+                                if(!colour&&file.extension()!=".exr"&&file.extension()!=".hdr"&&file.extension()!=".dds"&&file.extension()!=".ktx2")return -1;
+                                if(!fs::is_regular_file(file,ec)||ec)return -1;
+                                const auto bytes=fs::file_size(file,ec);
+                                if(ec||!bytes||bytes>32u*1024u*1024u)return -1;
+                                size_t resident=0;
+                                for(const auto& image:model.images)if(image.tex.valid()&&image.width>0&&image.height>0)
+                                    resident+=size_t(image.width)*size_t(image.height)*8u;
+                                std::string encoded(size_t(bytes),'\0');std::ifstream stream(file,std::ios::binary);
+                                if(!stream.read(encoded.data(),std::streamsize(encoded.size()))||stream.peek()!=std::char_traits<char>::eof())return -1;
+                                render::Image image;image.name=source;
+                                if(!render::decodeMaterialImage(encoded,image)||(!colour&&!image.importedLinearRadiance&&!image.compressed)||
+                                   resident>64u*1024u*1024u||size_t(image.width)*size_t(image.height)*8u>64u*1024u*1024u-resident)return -1;
+                                const auto slot=render::addImage(*device_,model,std::move(image));
+                                if(slot>=0)renderer_.invalidateModelCachesFor(&model);
+                                return slot;
+                                };
+                                const int slot=load();
+                                if(slot<0&&!source.empty())failAsset(source,"Material texture unavailable");
+                                return slot;
+                            },warn);
+            }
+            for(const auto& mat:cached.materials)auditMaterial(id,model,mat);
+            overridden.insert(id);
+        }
+    };
     // One filesystem check per unique model path per sync: hundreds of entities
     // share one file and the project may live on a slow external disk.
     std::map<std::string,std::optional<fs::file_time_type>> checkedFiles;
@@ -1093,7 +1156,7 @@ void StudioScene::syncDocumentModels(
        if(planetMode_){
            if(!planetPreview_)continue;
            const auto it=planetPreview_->modelFrames.find(proxy.id);
-           if(it==planetPreview_->modelFrames.end())continue;
+           if(it==planetPreview_->modelFrames.end()){failAsset(proxy.id,"Planet model transform unavailable");continue;}
            planetFrame=&it->second;
        }
        if(entity.extra["components"].has("NereidWater"))continue;
@@ -1104,6 +1167,28 @@ void StudioScene::syncDocumentModels(
            if(raw.isString())path=raw.str();
            else if(raw.isArray()&&raw.size()){const auto& first=raw[size_t(0)];path=first.isString()?first.str():first.getStr("file");}
        }
+        // Strict independent preview draws authored primitives as real Models.
+        // This keeps their PBR materials out of the flat proxy/lighting mesh.
+        const auto& staticModel=entity.extra["components"]["StaticModel"];
+        if(strictPreviewAssets_&&(path=="builtin:cube"||path=="builtin:sphere"||
+                                   (path.empty()&&staticModel.isObject()))){
+            if(modelInstances_.size()>=2000){failAsset(proxy.id,"Model instance limit reached");break;}
+            const bool sphere=path=="builtin:sphere";
+            auto* primitive=builtinPrimitive(sphere);
+            if(!primitive){failAsset(proxy.id,"Built-in primitive GPU upload failed");continue;}
+            render::mat4 world=render::mat4::translate(proxy.center)*render::mat4::rotateY(proxy.yaw)*
+                render::mat4::scale(proxy.half*2.f);
+            if(planetFrame)world=*planetFrame*render::mat4::translate({0,.5f,0});
+            else if(editor::authoredEntity(entity))world=editor::authoredModelMatrix(entity)*
+                render::mat4::translate({0,proxy.half.y,0})*render::mat4::scale(proxy.half*2.f);
+            const auto& overrides=staticModel["materials"];
+            if(!overrides.isNull()&&!overrides.isObject()){
+                failAsset(proxy.id,"Primitive material overrides must be an object");continue;
+            }
+            applyOverrides(*primitive,sphere?"builtin:sphere":"builtin:cube",proxy.id,overrides,&proxy.color);
+            modelInstances_.push_back({proxy.id,primitive,world});
+            continue;
+        }
         // RTS types without a model file are drawn by the game as built-in procedural
         // shapes: show the same shape here instead of a grey box.
         if (path.empty() && !raw.isString() && !raw.isArray() && rules["types"].has(entity.type) &&
@@ -1240,65 +1325,7 @@ void StudioScene::syncDocumentModels(
         // Anchor model to the same authored entity location as its proxy.
         // The source file's own node transforms are applied by drawModel and picker.
         const Json& overrides=entity.extra["components"]["StaticModel"]["materials"];
-        if(overrides.isObject() && overrides.size()) {
-            // Model pointer: a hot-reloaded file gets a new Model and must re-resolve.
-            const std::string signature=path+"|"+std::to_string(reinterpret_cast<uintptr_t>(found->second.get()))+"|"+overrides.dump(-1);
-            auto& cached=instanceMaterials_[proxy.id];
-            if(strictPreviewAssets_||cached.signature!=signature || cached.materials.size()<found->second->materials.size()) {
-                cached.signature=signature;
-                cached.materials=found->second->materials;
-                Json authored=Json::object();authored.set("materials",overrides);
-                const auto warn=[&](const std::string& reason){failAsset(proxy.id,reason);};
-                const auto plan=view::AppearanceChoiceAuthoring::resolve(*found->second,authored,warn);
-                for(size_t i=0;i<plan.materialLayers.size() && i<cached.materials.size();++i)
-                    for(const auto& layer:plan.materialLayers[i])
-                        view::AppearanceAuthoringService::applyMaterial(cached.materials[i],materialLibrary_,layer,
-                            [&](const std::string& source)->int{
-                                const auto load=[&]()->int{
-                                if(source.empty()||source.rfind("content/",0)!=0||source.size()>512||
-                                   source.find('\\')!=std::string::npos||source.find(':')!=std::string::npos||
-                                   source.find('\0')!=std::string::npos||!contentOk)return -1;
-                                if(strictPreviewAssets_&&!previewAssetVersions_.observe(project,source)){
-                                    failAsset(source,"Texture generation changed or path is unsafe");return -1;
-                                }
-                                auto& model=*found->second;
-                                for(size_t j=0;j<model.images.size();++j)
-                                    if(!runtimeGraphImage(model.images[j])&&model.images[j].name==source&&model.images[j].tex.valid())return int(j);
-                                const fs::path relative(source);
-                                fs::path file=project;
-                                std::error_code ec;
-                                for(const auto& part:relative){
-                                    if(part.empty()||part=="."||part=="..")return -1;
-                                    file/=part;const auto st=fs::symlink_status(file,ec);
-                                    if(ec||fs::is_symlink(st))return -1;
-                                }
-                                // Bound encoded bytes and retained slots for project material textures.
-                                const auto ext=file.extension();
-                                const bool colour=ext==".png"||ext==".jpg"||ext==".jpeg"||ext==".tga";
-                                if(!colour&&file.extension()!=".exr"&&file.extension()!=".hdr"&&file.extension()!=".dds"&&file.extension()!=".ktx2")return -1;
-                                if(!fs::is_regular_file(file,ec)||ec)return -1;
-                                const auto bytes=fs::file_size(file,ec);
-                                if(ec||!bytes||bytes>32u*1024u*1024u)return -1;
-                                size_t resident=0;
-                                for(const auto& image:model.images)if(image.tex.valid()&&image.width>0&&image.height>0)
-                                    resident+=size_t(image.width)*size_t(image.height)*8u;
-                                std::string encoded(size_t(bytes),'\0');std::ifstream stream(file,std::ios::binary);
-                                if(!stream.read(encoded.data(),std::streamsize(encoded.size()))||stream.peek()!=std::char_traits<char>::eof())return -1;
-                                render::Image image;image.name=source;
-                                if(!render::decodeMaterialImage(encoded,image)||(!colour&&!image.importedLinearRadiance&&!image.compressed)||
-                                   resident>64u*1024u*1024u||size_t(image.width)*size_t(image.height)*8u>64u*1024u*1024u-resident)return -1;
-                                const auto slot=render::addImage(*device_,model,std::move(image));
-                                if(slot>=0)renderer_.invalidateModelCachesFor(&model);
-                                return slot;
-                                };
-                                const int slot=load();
-                                if(slot<0&&!source.empty())failAsset(source,"Material texture unavailable");
-                                return slot;
-                            },warn);
-            }
-            for(const auto& mat:cached.materials)auditMaterial(proxy.id,*found->second,mat);
-            overridden.insert(proxy.id);
-        }
+        applyOverrides(*found->second,path,proxy.id,overrides);
         modelInstances_.push_back({proxy.id,found->second.get(),
            planetFrame?*planetFrame:editor::authoredEntity(entity)?editor::authoredModelMatrix(entity):
            render::mat4::translate({proxy.center.x,proxy.center.y-proxy.half.y,proxy.center.z})*
@@ -1789,7 +1816,15 @@ void StudioScene::syncPlanetForestModels(const editor::MapDoc& doc,const std::st
     const auto dir=catalog.getStr("botanicalTextures");
     constexpr size_t budget=192u*1024u*1024u;
     // Generate at most one new model per Scene frame. Shared renderer owns LOD and batching.
-    const auto read=studioForestTextureReader(projectPath);
+    const auto readSource=studioForestTextureReader(projectPath);
+    const auto read=[&](const std::string& name,std::string& bytes){
+        if(strictPreviewAssets_&&!previewAssetVersions_.observe(projectPath,"content/"+name)){
+            previewAssetAudit_.fail(name,"ARBOR texture changed or is unsafe");return false;
+        }
+        const bool ok=readSource(name,bytes);
+        if(strictPreviewAssets_&&!ok)previewAssetAudit_.fail(name,"ARBOR texture unavailable");
+        return ok;
+    };
     for(const auto id:logsNeeded){
         if(planetForestLogModels_.count(id)||planetForestRejectedLogs_.count(id))continue;
         if(planetForestLogModels_.size()>=16||planetForestModelBytes_>=budget){planetForestRejectedLogs_.insert(id);continue;}
@@ -3891,11 +3926,17 @@ void StudioScene::readMapOutput() {
 
 void StudioScene::preloadSceneModels(const editor::MapDoc& doc, bool fpsProject, float levelHeight,
                                      const std::string& projectPath, const Json& rules) {
+    previewPlanetPending_=false;
     if (doc.data.planet()) {
-        loadProgress_ = {0, 0, {}};
-        modelsPending_ = false;
-        previewAssetAudit_.begin();
-        if(strictPreviewAssets_)previewAssetAudit_.fail("planet","Strict planetary asset preload is not implemented");
+        if(strictPreviewAssets_){
+            previewAssetAudit_.begin();
+            int body=-1;
+            if(!preparePlanetPreview(doc,"",projectPath,rules,body))previewPlanetPending_=true;
+        }else{
+            loadProgress_={0,0,{}};
+            modelsPending_=false;
+            previewAssetAudit_.begin();
+        }
         return;
     }
     proxies_ = studioDocumentProxies(doc, fpsProject, levelHeight);
@@ -5332,16 +5373,16 @@ void StudioScene::drawPlanetGravityHandles(const render::Camera& view,int width,
     }
 }
 
-void StudioScene::framePlanet(int width,int height,const editor::MapDoc& doc,const std::string& selectedId,
-                              const std::string& projectPath,const Json& rules){
+bool StudioScene::preparePlanetPreview(const editor::MapDoc& doc,const std::string& selectedId,
+                                       const std::string& projectPath,const Json& rules,int& body){
     const bool entering=!planetMode_;
     if(entering){
-        if(!lightingRuntime_.shutdown(*device_,renderer_)||!device_->waitForResourceIdle())return;
+        if(!lightingRuntime_.shutdown(*device_,renderer_)||!device_->waitForResourceIdle())return false;
         clearDocumentModels();sceneCacheValid_=false;cameraInitialized_=false;
         if(lightingModel_){renderer_.invalidateModelCachesFor(lightingModel_.get());releaseModel(*device_,*lightingModel_);lightingModel_.reset();}
         planetMode_=true;planetMapPath_.clear();clearTransformPreview();
     }
-    int body=-1;
+    body=-1;
     const auto explicitBody=planetSceneBodyOverride(projectPath,doc.path);
     if(!explicitBody.empty()){
         body=doc.data.findBody(explicitBody);
@@ -5358,7 +5399,7 @@ void StudioScene::framePlanet(int width,int height,const editor::MapDoc& doc,con
         planetPreview_->bodyId!=doc.data.bodies[size_t(body)].id;
     const bool changedDocument=changedBody||planetRevision_!=doc.revision;
     if(changedDocument){
-        if(!device_->waitForResourceIdle())return;
+        if(!device_->waitForResourceIdle())return false;
         clearLivePlanetTerrain();
         auto next=StudioPlanetPreview::build(doc,body,baseTerrainView_,planetTerrainLook_.get());
         Mesh replacement;
@@ -5393,6 +5434,34 @@ void StudioScene::framePlanet(int width,int height,const editor::MapDoc& doc,con
     const bool useLiveTerrain=syncLivePlanetTerrain(doc,projectPath)&&planetTerrain_.vb.valid()&&planetTerrain_.ib.valid();
     planetLiveTerrainVisible_=useLiveTerrain;
     syncPlanetForestModels(doc,projectPath);
+    if(strictPreviewAssets_){
+        previewPlanetPending_=planetForestModelsPending_||modelsPending_||loadProgress_.done<loadProgress_.total;
+        if(!planetPreview_||!planetTerrain_.vb.valid()||!planetTerrain_.ib.valid())
+            previewAssetAudit_.fail("planet","Surface geometry unavailable");
+        if(planetForestOverlays_.invalid||planetForestOverlays_.missingProfile||planetForestOverlays_.rejected||planetForestOverlays_.truncated)
+            previewAssetAudit_.fail("ARBOR","Invalid, missing or truncated authored forest placements");
+        if(!planetForestRejectedModels_.empty()||!planetForestRejectedRoots_.empty()||!planetForestRejectedLogs_.empty())
+            previewAssetAudit_.fail("ARBOR","Prototype budget or upload rejection");
+        if(!planetForestModelsPending_)for(const auto& plant:planetForestOverlays_.picks)
+            if(!planetForestModels_.count(plant.species))
+                previewAssetAudit_.fail("ARBOR","Required authored prototype missing");
+        for(const auto& [id,model]:planetForestModels_)if(model)
+            for(size_t i=0;i<model->images.size();++i)
+                previewAssetAudit_.texture("ARBOR "+std::to_string(id),int(i),model->images);
+    }
+    return true;
+}
+void StudioScene::framePlanet(int width,int height,const editor::MapDoc& doc,const std::string& selectedId,
+                              const std::string& projectPath,const Json& rules){
+    int body=-1;
+    if(!preparePlanetPreview(doc,selectedId,projectPath,rules,body))return;
+    if(strictPreviewAssets_&&previewAssetsPending()){
+        previewAssetAudit_.fail("planet","Assets became pending during capture");
+        return;
+    }
+    if(strictPreviewAssets_&&!previewAssetError().empty())return;
+    const auto selected=studioMapEntityIndex(selectedId,doc);
+    const bool useLiveTerrain=planetLiveTerrainVisible_;
     if(!cameraInitialized_){
         camera_.target={};camera_.distance=planetPreview_?std::max(2.f,planetPreview_->extent*3.f):16.f;
         camera_.yaw=.55f;camera_.pitch=.35f;camera_.ortho=false;tween_.active=false;cameraInitialized_=true;

@@ -454,6 +454,9 @@ public:
     // continues to permit proxies while assets are being edited.
     void requirePreviewAssets(bool enabled){strictPreviewAssets_=enabled;}
     const std::string& previewAssetError()const{return previewAssetAudit_.error();}
+    bool previewAssetsPending()const{
+        return modelsPending_||previewPlanetPending_||loadProgress_.done<loadProgress_.total;
+    }
     const StudioPreviewAssetVersions& previewAssetVersions()const{return previewAssetVersions_;}
     // Editor selection state supplied by the host before each frame: extra selected
     // ids (outlined), hidden ids (not drawn, not picked), locked ids (not picked), hover.
@@ -674,6 +677,8 @@ private:
     std::string planetDragId_;
     uint64_t planetTransformRevision_=0;
     Json planetDragOriginal_,planetDragPlacement_;
+    bool preparePlanetPreview(const editor::MapDoc& doc,const std::string& selectedId,
+                              const std::string& projectPath,const Json& rules,int& body);
     void framePlanet(int width,int height,const editor::MapDoc& doc,const std::string& selectedId,
                      const std::string& projectPath,const Json& rules);
     std::string planetModelProject_;
@@ -762,7 +767,7 @@ private:
     // triangle picking. The draw list and hit list share the exact instances.
     std::map<std::string,std::unique_ptr<render::Model>> documentModels_;
     std::set<std::string> rejectedDocumentModels_;
-    bool strictPreviewAssets_=false;
+    bool strictPreviewAssets_=false,previewPlanetPending_=false;
     StudioPreviewAssetAudit previewAssetAudit_;
     StudioPreviewAssetVersions previewAssetVersions_;
     std::map<std::string,std::filesystem::file_time_type> documentModelTimes_;
