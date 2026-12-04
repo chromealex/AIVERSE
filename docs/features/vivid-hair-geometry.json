@@ -17,6 +17,8 @@
     "docs/evidence/vivid-hair-geometry-host.txt",
     "docs/evidence/vivid-hair-geometry-mac.json",
     "docs/evidence/vivid-hair-geometry-mac.log.txt",
+    "docs/evidence/vivid-hair-motion-mac.json",
+    "docs/evidence/vivid-hair-motion-mac.log.txt",
     "docs/features/adaptive-exercises.json",
     "docs/features/anima-rig.json",
     "docs/features/anima.json",
@@ -218,13 +220,14 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Native materials, Studio, web and persistence checks.",
+      "note": "Native materials, Studio, web and persistence checks. Rechecked with VIVID hair motion.",
       "evidence": [
         "tests/vivid/human_appearance.cpp",
         "apps/studio-web/tests/vividHeads.tsx",
         "docs/evidence/vivid-hair-geometry-mac.log.txt",
         "docs/evidence/vivid-hair-geometry-host.txt",
-        "tests/vivid/hair_geometry.py"
+        "tests/vivid/hair_geometry.py",
+        "docs/evidence/vivid-hair-motion-mac.log.txt"
       ]
     },
     "handoff": {
@@ -272,6 +275,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-hair-geometry-mac.json"
+    "docs/evidence/vivid-hair-motion-mac.json"
   ]
 }

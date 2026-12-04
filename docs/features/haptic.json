@@ -27,6 +27,8 @@
     "docs/evidence/vivid-actors-mac.log.txt",
     "docs/evidence/vivid-hair-geometry-mac.json",
     "docs/evidence/vivid-hair-geometry-mac.log.txt",
+    "docs/evidence/vivid-hair-motion-mac.json",
+    "docs/evidence/vivid-hair-motion-mac.log.txt",
     "docs/evidence/vivid-heads-mac.json",
     "docs/evidence/vivid-heads-mac.log.txt",
     "docs/evidence/vivid-portrait-detail-mac.json",
@@ -225,7 +227,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Drift, speed, GPU divergence, repeated load, mock actuator faults, capture and playback. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update. Rechecked with the VIVID skin update. Rechecked with the VIVID head library. Rechecked with the VIVID actor library. Rechecked with portrait material changes. Rechecked with the fitted hair archives.",
+      "note": "Drift, speed, GPU divergence, repeated load, mock actuator faults, capture and playback. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update. Rechecked with the VIVID skin update. Rechecked with the VIVID head library. Rechecked with the VIVID actor library. Rechecked with portrait material changes. Rechecked with the fitted hair archives. Rechecked with VIVID hair motion.",
       "evidence": [
         "tests/modeling/soft_body.cpp",
         "apps/studio-web/tests/softBodyLab.tsx",
@@ -240,7 +242,8 @@
         "docs/evidence/vivid-heads-mac.log.txt",
         "docs/evidence/vivid-actors-mac.log.txt",
         "docs/evidence/vivid-portrait-detail-mac.log.txt",
-        "docs/evidence/vivid-hair-geometry-mac.log.txt"
+        "docs/evidence/vivid-hair-geometry-mac.log.txt",
+        "docs/evidence/vivid-hair-motion-mac.log.txt"
       ]
     },
     "handoff": {
@@ -283,6 +286,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-hair-geometry-mac.json"
+    "docs/evidence/vivid-hair-motion-mac.json"
   ]
 }
