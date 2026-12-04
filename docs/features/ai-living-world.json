@@ -39,7 +39,8 @@
     "apps/studio-web/tests/aiRuntimeSettings.test.mjs",
     "tests/libraries/behavior_admission_tests.cpp",
     "tests/libraries/behavior_data_tests.cpp",
-    "tests/tools/behavior_schema_test.py"
+    "tests/tools/behavior_schema_test.py",
+    "docs/agent-handoffs/ai-living-world-stage5b-20261205.md"
   ],
   "traits": {
     "editable": true,
@@ -125,13 +126,14 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 5a paired receipt owner integration and remaining work documented.",
+      "note": "Stage 5b shared advisory credit and planner binding handoff records source and pending acceptance.",
       "evidence": [
         "docs/agent-handoffs/ai-living-world-stage1-20261205.md",
         "docs/agent-handoffs/ai-living-world-stage2-20261205.md",
         "docs/agent-handoffs/ai-living-world-stage3-20261205.md",
         "docs/agent-handoffs/ai-living-world-stage4-20261205.md",
-        "docs/agent-handoffs/ai-living-world-stage5a-20261205.md"
+        "docs/agent-handoffs/ai-living-world-stage5a-20261205.md",
+        "docs/agent-handoffs/ai-living-world-stage5b-20261205.md"
       ]
     },
     "documentation": {
@@ -142,7 +144,8 @@
         "docs/agent-handoffs/ai-living-world-stage2-20261205.md",
         "docs/agent-handoffs/ai-living-world-stage3-20261205.md",
         "docs/agent-handoffs/ai-living-world-stage4-20261205.md",
-        "docs/agent-handoffs/ai-living-world-stage5a-20261205.md"
+        "docs/agent-handoffs/ai-living-world-stage5a-20261205.md",
+        "docs/agent-handoffs/ai-living-world-stage5b-20261205.md"
       ]
     },
     "publishing": {
