@@ -39,6 +39,18 @@ float sheetBand(float3 n,float time,float seed,float taper,float4 s,float rise,u
     if(band>=1.0f)return 0.0f;
     return smooth01(1.0f-band)*smooth01((1.0f-abs(q))*4.0f)*smooth01(h*12.0f)*smooth01((1.0f-h)*5.0f)*coverage;
 }
+float billowSupport(float3 p,float time,float seed,float warp,uint detail){
+    float base=max(0.0f,1.0f-dot(p,p));
+    if(base<=0.0f||warp<=0.0f||detail==0u)return base;
+    float t=time*0.85f;
+    float3 q=p*2.7f+float3(seed,-t,0);
+    float3 d=p+warp*0.25f*(2.0f*float3(sheetNoise(q),sheetNoise(q+float3(17,5,13)),sheetNoise(q+float3(7,19,3)))-float3(1));
+    float n=sheetNoise(d*3.5f+float3(seed,-t,0));
+    if(detail>=2u)n=0.7f*n+0.3f*sheetNoise(d*7.9f+float3(seed,-t*2.0f,0));
+    if(detail>=3u)n=0.85f*n+0.15f*sheetNoise(d*17.1f+float3(seed,-t*4.0f,0));
+    float carved=smooth01((base-warp*0.8f*(1.0f-n))*3.0f);
+    return base*((1.0f-warp)+warp*carved);
+}
 float3 thermalTint(float k){
     if(k<=1000.0f)return mix(float3(0.12f,0.001f,0),float3(1,0.035f,0.002f),clamp((k-650.0f)/350.0f,0.0f,1.0f));
     if(k<=1600.0f)return mix(float3(1,0.035f,0.002f),float3(1,0.29f,0.025f),(k-1000.0f)/600.0f);
@@ -84,7 +96,7 @@ float4 functionalAt(float3 p,float3 maskPos FIELD_ARG){
             }
             float width=1.0f-m.x*h;
             support=max(0.0f,1.0f-(n.x*n.x+n.z*n.z)/(width*width))*clamp(4.0f*h,0.0f,1.0f)*clamp(6.0f*(1.0f-h),0.0f,1.0f);
-        }else support=max(0.0f,1.0f-dot(n,n));
+        }else support=billowSupport(n,time,seed,m.z,detail);
         if(support<=0.0f)continue;
         float weight=pow(support,m.w)*r.w*global;
         if(v.y>0.0f&&detail>0u){
@@ -95,7 +107,7 @@ float4 functionalAt(float3 p,float3 maskPos FIELD_ARG){
             weight*=max(0.0f,1.0f-v.y*(1.0f-support)*clamp((0.55f-noise)*2.0f,0.0f,1.0f));
         }
         weight*=maskWeight(maskPos,uint(flags.x),mc FIELD_PASS);
-        float heat=max(0.0f,1.0f-e.w*h);
+        float heat=max(0.0f,1.0f-e.w*h)*(1.0f-flags.w*(1.0f-smooth01(support)));
         float3 emission=e.xyz;
         if(o.z>0.0f)emission+=thermalTint(650.0f+(o.z-650.0f)*heat)*(o.w*heat*heat);
         result+=float4(o.x,emission)*weight;
