@@ -11,7 +11,8 @@
     "docs/agents/feature-policy.json",
     "engine/render/Shaders.h",
     "tests/render/sun_shadow_slope_glsl_test.cpp",
-    "engine/render/NereidWaveShaders.h"
+    "engine/render/NereidWaveShaders.h",
+    "tests/render/nereid_gles_parity.cpp"
   ],
   "traits": {
     "editable": false,

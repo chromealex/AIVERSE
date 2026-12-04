@@ -4561,3 +4561,7 @@ Baseline 018000ea8b0abf3ac7aeb33e9187388ad1cfb561. GLES single-compare requires 
 Low-shadow trace exclusion alone measured 68.1–68.7 ms median, down from 71.7 ms. Next isolate tiles without current or ripple contributions. Keep waves and depth optics. Require dynamic tiles, diagnostics and unavailable optional pipelines to retain the complete shader.
 
 The optional wave-only program gave 67.9–68.4 ms vs 68.1–68.7 ms without it. This alone is insufficient to justify a new program. Probe statically indexed wave terms in the mobile variant, keeping all six inputs and their order, before selecting changes for integration.
+
+## 2026-12-04 • Fixed frame GLES validation
+
+Compare production GLSL before and after the six-term change in an offscreen GLES3 context. Use a real GPU, identical uniforms and textures, fixed time, mobile shadows, optical depth and moving water. Exercise both HDR and LDR. Require meaningful nonuniform pictures and independent time variation. Keep the GPU speed experiment separate from the published baseline until the comparison and integrated gate pass.
