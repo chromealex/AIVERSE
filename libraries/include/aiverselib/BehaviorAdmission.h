@@ -53,6 +53,7 @@ inline bool consumeAiGrant(AiChannelGrant& grant,const AiSharedBudgetConfig& c,
 // The same action gate handles proposals of any channel without narrowing
 // stable 64-bit offer/action IDs. One attempted commit per actor/revision/tick.
 struct AiActionRevision {std::uint32_t tick{};std::uint64_t revision{};};
+struct AiDispatchStamp {std::uint32_t tick{};std::uint64_t revision{};bool consumed{};};
 struct AiChannelProposal {
     AiChannel channel{AiChannel::Planning};
     std::uint64_t action{};
@@ -60,13 +61,13 @@ struct AiChannelProposal {
 };
 enum class AiChannelAdmission : std::uint8_t { Accepted, Stale, Duplicate, Refused };
 template<class Commit>
-AiChannelAdmission admitAiChannelProposal(AiActionRevision& last,bool& consumed,
+AiChannelAdmission admitAiChannelProposal(AiDispatchStamp& stamp,
     const AiChannelProposal& p,AiActionRevision current,Commit commit) {
     if (!aiChannelBit(p.channel) || !p.action || p.observed.tick!=current.tick ||
         p.observed.revision!=current.revision) return AiChannelAdmission::Stale;
-    if (consumed && (current.tick<=last.tick || current.revision<=last.revision))
+    if (stamp.consumed && (current.tick<=stamp.tick || current.revision<=stamp.revision))
         return AiChannelAdmission::Duplicate;
-    last=current;consumed=true;
+    stamp={current.tick,current.revision,true};
     return commit(p.channel,p.action)?AiChannelAdmission::Accepted:AiChannelAdmission::Refused;
 }
 
