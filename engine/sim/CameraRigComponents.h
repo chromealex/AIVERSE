@@ -11,7 +11,7 @@ namespace aiverse {
 //                 yaw = turn around the heading (radians);
 //   FirstPerson - eyes at target + offset (offset turns with the target), looking along the target's +Z,
 //                 yaw / pitch added on top.
-enum class CameraRigMode : uint8_t { Static, LookAt, Follow, Orbit, Rail, Chase, FirstPerson };
+enum class CameraRigMode : uint8_t { Static, LookAt, Follow, Orbit, Rail, Chase, FirstPerson, Shoulder };
 struct CameraRigComponent {
     CameraRigMode mode=CameraRigMode::Static;
     Entity target=kNullEntity;                // stable generation checked target

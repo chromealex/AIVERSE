@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "lens-shoulder": {"requires": [], "roadmap": {"system": "lens", "id": "lens-shoulder"}, "api_paths": ["engine/render/CameraShoulder.h"]},
     "lens-openxr": {"requires": [], "roadmap": {"system": "lens", "id": "lens-openxr"}, "api_paths": ["engine/render/OpenXrStereo.h"]},
     "studio-windows-gl": {"requires": [], "roadmap": {"system": "studio", "id": "studio-windows-gl"}, "api_paths": ["engine/gfx/gl/WglWindow.h"]},
     "studio-windows-drop": {"requires": [], "roadmap": {"system": "studio", "id": "studio-windows-drop"}, "api_paths": ["apps/studio-native/win/Main.cpp"]},

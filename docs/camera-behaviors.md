@@ -12,6 +12,20 @@ camera block it writes and starts from a named preset; there are no per-game cam
 | first person | rules / map `"camera": {"firstPerson": {...}}` | Eyes with mouse look: sensitivity (and while aiming), pitch limit, lens |
 | sphere orbit | planet maps (`engine/render/CameraSphereOrbit.h`) | Orbit over a sphere's surface, zooming out to the whole sphere and the system; parallel-transported heading (no poles), smooth focus changes, a view frame with the focus at the origin |
 
+## Shoulder camera
+
+Set `"camera":{"shoulder":{"enabled":true,"distance":4.5,"offset":0.6,"height":1.6,"radius":0.25}}`
+in the character rules or map. The camera follows the player's view angles and shows
+the local character. Set `left` to true to switch sides. A side probe and a backwards
+probe use the map collision geometry. If less than `minDistance` is free, the view
+returns to eye level and hides the body. Moving obstacles participate only if the
+host includes them in the probe.
+
+In Studio select **Shoulder** on a targeted LENS rig. Offset X is signed (negative
+for the left shoulder), offset Y controls height. Distance, yaw and pitch use the
+existing rig fields. Native hosts can supply a view-relative obstacle query through
+`CameraRigEvaluator::shoulderSweep`. With no query the rig follows its target freely.
+
 ## Presets
 
 `engine/render/CameraPresets.h` holds the named presets as JSON. A block names one and overrides any key:

@@ -4,6 +4,7 @@
 #include "engine/net/authority/Session.h"
 #include "engine/actor/Project.h"
 #include "engine/render/CameraBehavior.h"
+#include "engine/render/CameraShoulder.h"
 #include "RoyaleHud.h"
 #include "HostedActorClient.h"
 #include "engine/ui/RaceHud.h"
@@ -210,6 +211,8 @@ struct App {
     double flash=0,hitFlash=0;
     double accumulated=0;bool listen=false;
     render::CameraLook look;render::CameraChaseSettings chase;
+    render::CameraShoulder shoulder;
+    uint32_t shoulderLife=0;
     net::authority::Snapshot previousSnapshot,received;uint32_t lastSnapshotTick=0;double snapshotAge=0;
 
     // Data-driven semantic mapping: games may replace this context with their own JSON assets.
@@ -329,6 +332,7 @@ struct App {
             return block;};
         look.settings=render::cameraLookFrom(cameraBlock("firstPerson"));
         chase=render::cameraChaseFrom(cameraBlock("chase"));
+        shoulder=render::CameraShoulder::from(cameraBlock("shoulder"));
         renderer.init(device);renderer.setShadowQuality(render::ShadowQuality::Low);
         if(!fxScene.init(device,
              [this](const std::string& p,std::string& out) {
@@ -650,7 +654,7 @@ struct App {
         }
         std::set<uint8_t> presentSlots;
         for (const auto& remote:actors) {
-            if (remote.slot==local.slot) continue;
+            if (remote.slot==local.slot && !shoulder.enabled) continue;
             presentSlots.insert(remote.slot);
             Entity e;
             const auto found=characterEntities.find(remote.slot);
@@ -697,7 +701,12 @@ struct App {
             if(respawn || remote.health<=0 || remote.vehicle)traversal={};
             if(config.locomotion && remote.health>0 && !remote.vehicle) {
                 using Pose=net::authority::TraversalPose;
-                const auto pose=client->snapshot().traversal[remote.slot];
+                auto pose=client->snapshot().traversal[remote.slot];
+                if(remote.slot==local.slot) {
+                    using Mode=lib::mechanics::LocomotionMode;
+                    const auto mode=client->predictedLocomotion().state.mode;
+                    pose=mode==Mode::WallRun?Pose::WallRun:mode==Mode::Grapple?Pose::Grapple:Pose::None;
+                }
                 traversal.update(pose==Pose::WallRun?Traversal::Move::WallRun:
                                  pose==Pose::Grapple?Traversal::Move::Grapple:Traversal::Move::Normal,
                                  visual(remote.velocity),float(dt));
@@ -1013,6 +1022,26 @@ struct App {
         auto localEye=visual(world::relativeTo(eye,origin,32));
         auto cameraLook=look;cameraLook.pitch+=float(actor.recoil.toDouble());
         auto cam=cameraLook.camera(localEye);
+        bool showLocalBody=false;
+        if(actor.life!=shoulderLife || actor.vehicle || actor.health<=0)shoulder.reset();
+        shoulderLife=actor.life;
+        if(shoulder.enabled && !actor.vehicle && actor.health>0) {
+            namespace boom=lib::gameplay::camera;
+            const auto translation=Vec3{}-world::relativeTo(Vec3{},origin,32);
+            const auto probe=[&](boom::V3 start,boom::V3 direction,float distance,float radius) {
+                const auto fixed=[](float n){return Fixed::fromRaw(int64_t(std::llround(double(n)*Fixed::kOne)));};
+                const Vec3 p{fixed(start.x),fixed(start.y),fixed(start.z)};
+                const Vec3 d{fixed(direction.x*distance),fixed(direction.y*distance),fixed(direction.z*distance)};
+                const auto r=fixed(radius);
+                const auto hit=geometry.cast(translation+p,d,{r,r,r});
+                return hit.hit?distance*float(hit.fraction.toDouble()):distance;
+            };
+            const auto standingHeight=shoulder.profile.height;
+            shoulder.profile.height=std::min(standingHeight,float((eye.y-actor.pos.y).toDouble()));
+            showLocalBody=shoulder.evaluate(visual(world::relativeTo(actor.pos,origin,32)),
+                                            look.yaw,look.pitch,float(dt),probe,cam);
+            shoulder.profile.height=standingHeight;
+        }
         if(traversalLife!=actor.life || actor.health<=0 || actor.vehicle || !config.locomotion)
             localTraversal={};
         traversalLife=actor.life;
@@ -1091,12 +1120,13 @@ struct App {
         ::aiverse::view::ScenePacketBatch remotePackets;
         remotePackets.reserve(client->snapshot().characters.size());
         for(const auto& remote:client->snapshot().characters)
-            if(remote.slot!=actor.slot &&
+            if((remote.slot!=actor.slot || (showLocalBody && remote.life==actor.life)) &&
                (remote.health>0 || showRemoteDeathMontage(remote))) {
             auto position=visual(world::relativeTo(remote.pos,origin,32));
             for(const auto& old:previousSnapshot.characters)if(old.slot==remote.slot&&old.life==remote.life&&old.health>0) {
                 auto before=visual(world::relativeTo(old.pos,origin,32));position=before+(position-before)*interpolation;break;
             }
+            if(remote.slot==actor.slot)position=visual(world::relativeTo(actor.pos,origin,32));
             bool animated=false;
             if(characterModel) {
                 const auto found=characterEntities.find(remote.slot);
@@ -1112,7 +1142,8 @@ struct App {
                         draw.geometry=characterAppearance->geometry;
                     }
                     draw.persistentId=uint64_t(remote.slot);
-                    const float yaw=float(remote.yaw.toDouble()*6.283185307179586);
+                    const float yaw=remote.slot==actor.slot?look.yaw*6.28318530718f:
+                        float(remote.yaw.toDouble()*6.283185307179586);
                     draw.world=render::mat4::translate(position+render::float3{0,characterHeightOffset,0})
                         *render::mat4::rotateY(yaw)
                         *render::mat4::scale({characterScale,characterScale,characterScale});

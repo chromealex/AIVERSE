@@ -1075,10 +1075,11 @@
         {
           "status": "in-progress",
           "target": null,
+          "id": "lens-shoulder",
           "title": "Камера от третьего лица для персонажей",
           "titleEn": "Third-person camera for characters",
-          "text": "Для камеры за плечом готовы расчёт расстояния и обход препятствий. Осталось связать её с управлением персонажем в клиенте FPS и проверить прицел.",
-          "textEn": "The shoulder camera supports distance control and obstacle avoidance. Integration with FPS character controls and crosshair alignment remain open."
+          "text": "Камера за плечом следует за персонажем и приближается к нему у препятствий. В Studio добавлен выбор стороны через смещение камеры. Проверка в игре продолжается.",
+          "textEn": "The shoulder camera follows the character and moves closer near obstacles. A signed offset in Studio selects the side. In-game validation is pending."
         },
         {
           "status": "in-progress",
