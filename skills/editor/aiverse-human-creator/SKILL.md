@@ -189,3 +189,5 @@ In Studio, review VividActors mouth lighting with the same look in Talk, paused 
 For textured VividHeads and VividActors check the LidMargin primitive and vivid-lid.png together. Keep its native PBR material unmapped. Check both loops through a blink and squint on actors. Clay intentionally omits this layer.
 
 Review wet-eye response with neutral and dramatic lighting in front and three-quarter views. VividHead uses the paired clear shell normals when present on the library eye atlas. The shared optical eye shader filters highlights with the normal footprint. Use eyes.lidShadow for socket falloff on library heads and check blink closure separately in native playback.
+
+For packs with relaxed lids run tests/vivid/head_library.py ARCHIVE --lids --relaxed. Compare Iris and Yuna at rest, each unilateral blink and the bilateral apex. The additive blink is shared within each family. Check for overlap on narrow eyes and inspect the eye-wide control separately.

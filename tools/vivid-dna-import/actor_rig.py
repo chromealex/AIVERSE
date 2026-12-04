@@ -5,23 +5,45 @@ import re
 import numpy as np
 
 
-def expressions(data, neutral, base):
+def expression_unit(data, base, name):
+    delta = np.zeros_like(base)
+    for group in ("african","asian","caucasian"):
+        for row in data[f"expression/units/{group}/{name}"].splitlines():
+            if row and not row.startswith("#"):
+                i, *xyz = row.split()
+                delta[int(i)] += np.asarray(xyz,float)/3
+    # Keep the shared neck seam stationary even for wide jaw opening.
+    return delta*np.clip((base[:,1:2]-6.1)/.18,0,1)
+
+
+def fit_resting_lids(data, vertices, base):
+    """Settle wide lids along their authored closure path, in hm08 decimetres."""
+    blink = {}
+    for side, upper, lower in (("Left",[6784,6785,6838],[6825,6828,6831]),
+                               ("Right",[0,1,54],[41,44,47])):
+        closure = expression_unit(data, base, "eye-"+side.lower()+"-closure")
+        travel = closure[lower,1]-closure[upper,1]
+        gaps = vertices[:,upper,1]-vertices[:,lower,1]
+        # Preserve narrower eyes. Retain a quarter of the variation above
+        # 7.5 mm so that wider identities remain distinct in a blend.
+        rest = .75*np.maximum(gaps[:,0]-.075,0)/travel[0]
+        vertices += rest[:,None,None]*closure
+        # One additive target per side serves every identity in the family.
+        # Seat the widest central sample with 0.15 mm overlap at full weight.
+        weight = np.max((gaps+.0015)/travel-rest[:,None])
+        blink["eyeBlink"+side] = closure*weight
+    return blink
+
+
+def expressions(data, neutral, base, blink):
     """Preserve original target order, then add the preview's ARKit channels."""
     units = {}
     def unit(name):
         if name not in units:
-            delta = np.zeros_like(neutral)
-            for group in ("african","asian","caucasian"):
-                for row in data[f"expression/units/{group}/{name}"].splitlines():
-                    if row and not row.startswith("#"):
-                        i, *xyz = row.split()
-                        delta[int(i)] += np.asarray(xyz,float)/3
-            # Keep the shared neck seam stationary even for wide jaw opening.
-            delta *= np.clip((base[:,1:2]-6.1)/.18,0,1)
-            units[name] = delta
+            units[name] = expression_unit(data,base,name)
         return units[name]
 
-    deltas = {"eyeBlinkLeft":unit("eye-left-closure"),"eyeBlinkRight":unit("eye-right-closure")}
+    deltas = dict(blink)
     for channel, source in (("mouthSmile","mouth-corner-puller"),("mouthStretch","mouth-retraction"),
                             ("mouthLowerDown","mouth-depression"),("mouthPress","mouth-compression"),
                             ("mouthUpperUp","mouth-elevation"),("mouthFrown","mouth-depression-retraction")):

@@ -14,7 +14,8 @@
     "В обоих пакетах сгладили контур головы и сузили пряди. У новых портретов мягче блик и граница радужки. У сохранённых образов остаются прежние настройки глаз.",
     "В новых пакетах отдельные волоски бровей и ресниц сужаются к кончикам. Густоту нижних ресниц уменьшили. При смене лица пигмент бровей следует за пресетом, пока вы не измените его вручную.",
     "У новых портретов светлее белки глаз. В разделе «Глаза» настройте красноту у нижнего века и в уголках.",
-    "В обновлённых пакетах у века появился тонкий объёмный край. В VividActors он движется вместе с кожей при моргании, улыбке и прищуре."
+    "В обновлённых пакетах у века появился тонкий объёмный край. В VividActors он движется вместе с кожей при моргании, улыбке и прищуре.",
+    "В покое верхние веки Ирис и Амы прикрывают больше радужки. У Юны и Омара сохранилась прежняя форма глаз. Движение при моргании стало короче."
   ],
   "bodyEn": [
     "Use Eyes to shade the upper iris and sclera while retaining corneal highlights.",
@@ -22,7 +23,8 @@
     "Both packs have smoother head contours and narrower hair cards. New portraits use softer reflections and iris edges. Existing looks keep their eye settings.",
     "New packs use tapered brow and lash fibres with sparser lower lashes. Brow pigment follows the base portrait while it matches the previous preset.",
     "New portraits have lighter sclerae. Use Eyes to adjust redness along the lower lid and at the corners.",
-    "Updated packs include a curved lid margin. In VividActors it follows the skin through blinks, smiles and squints."
+    "Updated packs include a curved lid margin. In VividActors it follows the skin through blinks, smiles and squints.",
+    "At rest the upper lids cover more of the iris on Iris and Ama. Yuna and Omar retain their original aperture. Blinks travel a shorter distance."
   ],
   "verified": "Проверили оба архива и сравнили портреты при одинаковом освещении в Studio на Metal.",
   "verifiedEn": "Checked both archives and compared portraits under matching Studio lighting on Metal.",

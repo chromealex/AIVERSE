@@ -169,7 +169,37 @@ def check_lids(doc, binary, seen, clay):
     print("Two lid loops follow all 56 skin anchors across",len(part["targets"]),"targets")
 
 
-def check(path, lids=False):
+def check_aperture(mesh, doc, binary, actor):
+    face = mesh["primitives"][0]
+    def y(attributes, i):
+        acc = doc["accessors"][attributes["POSITION"]]
+        view = doc["bufferViews"][acc["bufferView"]]
+        offset = view.get("byteOffset",0)+acc.get("byteOffset",0)+i*view.get("byteStride",12)
+        return 1000*struct.unpack_from("<f",binary,offset+4)[0]
+
+    targets = dict(zip(mesh["extras"]["targetNames"],face["targets"],strict=True))
+    for side, pairs in (("Left",[(2337,2378),(2338,2381),(2391,2384)]),
+                        ("Right",[(0,41),(1,44),(54,47)])):
+        centres = []
+        for name, identity in list(targets.items())[:7]:
+            for upper,lower in pairs:
+                def gap(attrs):
+                    return y(attrs,upper)-y(attrs,lower)
+                rest = gap(face["attributes"])+gap(identity)
+                assert 6.5 < rest < 8.65, (name,side,rest)
+                if actor:
+                    closed = rest+gap(targets["eyeBlink"+side])
+                    assert -1.65 < closed < -.10, (name,side,closed)
+                    other = "Right" if side=="Left" else "Left"
+                    assert abs(gap(targets["eyeBlink"+other])) < 1e-5
+                if upper==pairs[0][0]:
+                    centres.append(rest)
+        assert 7 < min(centres) < 7.3 and 7.75 < max(centres) < 8.1
+        assert len(set(round(v,2) for v in centres))>=6
+        print(side,"central apertures (mm)",[round(v,2) for v in centres])
+
+
+def check(path, lids=False, relaxed=False):
     with zipfile.ZipFile(path) as z:
         assert z.testzip() is None
         files = set(z.namelist())
@@ -202,6 +232,8 @@ def check(path, lids=False):
                 assert z.getinfo(prefix+buf["uri"]).file_size == buf["byteLength"]
                 for image in doc["images"]:
                     assert prefix+image["uri"] in files
+                if relaxed and variant=="clay":
+                    check_aperture(mesh,doc,binary,actor)
                 if lids:
                     check_lids(doc,binary,seen,variant=="clay")
                 if actor:
@@ -218,4 +250,4 @@ def check(path, lids=False):
 
 
 if __name__ == "__main__":
-    check(sys.argv[1], "--lids" in sys.argv[2:])
+    check(sys.argv[1], "--lids" in sys.argv[2:], "--relaxed" in sys.argv[2:])

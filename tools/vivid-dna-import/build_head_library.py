@@ -220,6 +220,8 @@ def build(folder, data, assets, sex, recipes, actors=False):
     base, uv, ids, faces = obj(data["3dobjs/base.obj"], True)
     names = [row[0] for row in recipes]
     vertices = np.stack([shape(base, data, sex.lower(), row) for row in recipes])
+    from actor_rig import fit_resting_lids
+    blink = fit_resting_lids(data, vertices, base)
     # Align by the eye joints. Keep different head proportions, including cranial height.
     eyes = vertices[:,[13610,13618]].mean(axis=1)
     channels = ["VIVID_ID_"+n for n in names]
@@ -232,7 +234,7 @@ def build(folder, data, assets, sex, recipes, actors=False):
         common = vertices.mean(axis=0)
         t = np.clip((base[:,1:2]-6.15)/.55,0,1)
         vertices = common+(vertices-eyes[:,None,:]+eyes.mean(axis=0)-common)*t*t*(3-2*t)
-        extra, poses = expressions(data, vertices[0], base)
+        extra, poses = expressions(data, vertices[0], base, blink)
         vertices = np.concatenate([vertices, poses])
         channels += extra
         eyes = eyes.mean(axis=0)[None,:]
