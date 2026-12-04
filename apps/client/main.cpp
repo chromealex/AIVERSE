@@ -110,7 +110,6 @@ int aiverseMain(int argc, char** argv) {
     cb.event = [](const Event& e) {
         if (!markup.event(e)) boot.event(e);
     };
-    cb.afterFrame = [](gfx::Device& d) {markup.afterFrame(d);};
     cb.shutdown = [] {
         if (markupDevice) markup.shutdown(*markupDevice);
         boot.shutdown();
