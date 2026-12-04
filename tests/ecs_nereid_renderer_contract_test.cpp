@@ -23,6 +23,33 @@ struct WaterTestDevice final:FakeDevice {
     bool gpuHealthy()const override{return true;}
 };
 int main() {
+    {
+        lib::nereid::WaterSurfaceMesh mesh;
+        mesh.vertices={{2,0,0},{3,0,0},{2,0,.5f},{-20,50,0}};
+        mesh.indices={0,1,2};
+        lib::nereid::WaterTileRange tile;tile.indexCount=3;
+        const auto bounds=render::nereidIndexedRangeBounds(mesh,tile);
+        check(bounds.valid&&bounds.lo.x==2.f&&bounds.hi.x==3.f&&bounds.hi.y==0.f,
+              "indexed bounds must exclude unrelated vertices");
+        const auto identity=render::mat4::identity();
+        check(!render::nereidRangeVisible(bounds,identity,identity,false),"outside right plane");
+        check(render::nereidRangeVisible(bounds,render::mat4::translate({-2,0,0}),identity,false),
+              "translated range visible");
+        check(render::nereidRangeVisible(bounds,identity,render::mat4::translate({-2,0,0}),false),
+              "secondary camera independently retains range");
+        auto edge=bounds;edge.lo.x=1.f;edge.hi.x=2.f;
+        check(render::nereidRangeVisible(edge,identity,identity,false),"boundary touching must survive");
+        auto near=bounds;near.lo={0,0,-.8f};near.hi={.1f,.1f,-.2f};
+        check(render::nereidRangeVisible(near,identity,identity,false),"GL negative clip depth visible");
+        check(!render::nereidRangeVisible(near,identity,identity,true),"zero-to-one near plane");
+        check(render::nereidRangeVisible(bounds,render::mat4::scale({2,1,1}),identity,false),
+              "unsupported model transform retains draw");
+        tile.indexCount=4;
+        check(!render::nereidIndexedRangeBounds(mesh,tile).valid,"invalid index range");
+        check(render::nereidRangeVisible({},identity,identity,true),"unknown bounds retain draw");
+        auto invalid=bounds;invalid.lo.x=std::numeric_limits<float>::quiet_NaN();
+        check(render::nereidRangeVisible(invalid,identity,identity,false),"NaN bounds retain draw");
+    }
     lib::nereid::WaterSurfaceVertex shore;
     shore.shore=1.f;
     lib::nereid::WaterSurfaceVertex deep;

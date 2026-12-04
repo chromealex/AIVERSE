@@ -3,6 +3,7 @@
 // contains the full collapsed outer edge pair and never splits a triangle.
 #pragma once
 #include "engine/render/GeometryClipmapDrawData.h"
+#include "ConservativeClipAabb.h"
 #include <tuple>
 
 namespace aiverse::render {
@@ -116,21 +117,6 @@ inline bool geometryClipmapBlockVisible(const GeometryClipmapLevel& level,
                         metres(level.originZcm-origin.z+int64_t(block.maxZ)*level.spacingCm)};
     const auto vertical=[&](int32_t cm){return double(float(cm)*0.01f-float(origin.y)*0.01f);};
     const double ys[2]={vertical(draw.minHeightCm),vertical(draw.maxHeightCm)};
-    std::array<bool,6> allOutside{true,true,true,true,true,true};
-    for(double x:xs)for(double y:ys)for(double z:zs) {
-        const double p[4]={x,y,z,1.0};
-        double clip[4]{},scale=1.0;
-        for(unsigned row=0;row<4;++row)for(unsigned col=0;col<4;++col) {
-            const double term=double(vp[col*4+row])*p[col];
-            clip[row]+=term;scale+=std::abs(term);
-        }
-        if(!std::isfinite(scale))return true;
-        const double eps=scale*2e-6+1e-5;
-        const double w=clip[3];
-        const double dist[6]={w+clip[0],w-clip[0],w+clip[1],w-clip[1],
-                              zeroToOne?clip[2]:w+clip[2],w-clip[2]};
-        for(size_t i=0;i<6;++i)allOutside[i]=allOutside[i]&&dist[i]<-eps;
-    }
-    return std::none_of(allOutside.begin(),allOutside.end(),[](bool v){return v;});
+    return conservativeClipAabbVisible(xs,ys,zs,vp.data(),zeroToOne);
 }
 } // namespace aiverse::render

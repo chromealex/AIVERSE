@@ -171,6 +171,25 @@ inline size_t nereidMeshBufferBytes(const lib::nereid::WaterSurfaceMesh& mesh) {
     return vb>SIZE_MAX-ib?SIZE_MAX:vb+ib;
 }
 
+// Bounds are derived from exact uploaded indices, including grade offsets.
+inline NereidRangeBounds nereidIndexedRangeBounds(
+        const lib::nereid::WaterSurfaceMesh& mesh,
+        const lib::nereid::WaterTileRange& tile) {
+    NereidRangeBounds result;
+    if(!tile.indexCount || size_t(tile.firstIndex)>mesh.indices.size() ||
+       size_t(tile.indexCount)>mesh.indices.size()-size_t(tile.firstIndex))return result;
+    for(size_t i=tile.firstIndex;i<size_t(tile.firstIndex)+tile.indexCount;++i) {
+        const auto index=mesh.indices[i];
+        if(index>=mesh.vertices.size())return {};
+        const auto& v=mesh.vertices[index];
+        const float3 p{v.x,v.y,v.z};
+        if(!std::isfinite(p.x)||!std::isfinite(p.y)||!std::isfinite(p.z))return {};
+        if(!result.valid){result.lo=result.hi=p;result.valid=true;}
+        else {result.lo=min3(result.lo,p);result.hi=max3(result.hi,p);}
+    }
+    return result;
+}
+
 class NereidSurfaceResident final {
 public:
     NereidSurfaceResident()=default;
@@ -231,6 +250,11 @@ public:
         releaseNereidWaterSurface(device,mesh_);
         mesh_=replacement;
         tiles_=prepared.cpu.tiles;
+        rangeBounds_.clear();
+        if(prepared.key.infinite&&prepared.key.oceanRings){
+            rangeBounds_.reserve(tiles_.size());
+            for(const auto& tile:tiles_)rangeBounds_.push_back(nereidIndexedRangeBounds(prepared.cpu,tile));
+        }
         key_=prepared.key;
         resident_=true;
         return NereidSurfaceUpdate::Uploaded;
@@ -263,10 +287,18 @@ public:
                   const std::array<float4,16>& ripples={},
                   const std::array<float4,16>& wakeShapes={},
                   float4 wind={},float4 hydraulics={},NereidFlowBinding flow={})const {
-        if(resident_ && tile.indexCount>0)
+        if(resident_ && tile.indexCount>0) {
+            NereidRangeBounds bounds;
+            if(rangeBounds_.size()==tiles_.size()&&!rangeBounds_.empty()){
+                const auto it=std::lower_bound(tiles_.begin(),tiles_.end(),tile.firstIndex,
+                    [](const auto& a,uint32_t first){return a.firstIndex<first;});
+                if(it!=tiles_.end()&&it->firstIndex==tile.firstIndex&&it->indexCount==tile.indexCount)
+                    bounds=rangeBounds_[size_t(it-tiles_.begin())];
+            }
             drawNereidWaterSurface(renderer,mesh_,key_.style,transform,
                                    ripples,tile.firstIndex,tile.indexCount,
-                                   wakeShapes,wind,hydraulics,std::move(flow));
+                                   wakeShapes,wind,hydraulics,std::move(flow),bounds);
+        }
     }
     void draw(Renderer3D& renderer,const mat4& transform=mat4::identity(),
               const std::array<float4,16>& ripples={},
@@ -279,6 +311,7 @@ public:
     void release(gfx::Device& device) {
         releaseNereidWaterSurface(device,mesh_);
         tiles_.clear();
+        rangeBounds_.clear();
         resident_=false;
         key_={};
     }
@@ -289,6 +322,7 @@ public:
 private:
     Mesh mesh_{};
     std::vector<lib::nereid::WaterTileRange> tiles_;
+    std::vector<NereidRangeBounds> rangeBounds_;
     NereidSurfaceKey key_{};
     bool resident_=false;
 };

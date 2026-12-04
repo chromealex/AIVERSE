@@ -26,6 +26,7 @@
 #include "ReflectionProbes.h"
 #include "Math3D.h"
 #include "NereidFlowBinding.h"
+#include "ConservativeClipAabb.h"
 #include "PrismaMotionTextureInput.h"
 #include "LumaWeaveAoMotionRaster.h"
 #include "HybridAoReceiverRegion.h"
@@ -627,6 +628,7 @@ struct CameraGeometryCommand {
     uint32_t firstIndex=0,indexCount=0;
     float4 selection{};
     NereidFlowBinding waterFlow{};
+    NereidRangeBounds waterBounds{};
 };
 
 class Renderer3D {
@@ -887,7 +889,7 @@ public:
                               const std::array<float4,16>& wakeShapes={},
                               float4 wind={},float4 hydraulics={},
                                float4 rapidColor={0.84f,0.93f,0.94f,1.f},
-                               NereidFlowBinding flow={});
+                               NereidFlowBinding flow={},NereidRangeBounds bounds={});
     // Editor Scene only: render selected geometry into a depth-tested mask
     // and composite its exterior silhouette in screen pixels.
     void setSceneSelectionOutline(bool enabled) { sceneSelectionOutline_ = enabled; }
@@ -1779,7 +1781,9 @@ public:
     // Diagnostic only: retain water capture demand, skip only translucent NEREID
     // mesh draws in the main view. Never enable for a gameplay or visual capture.
     void setNereidCaptureOnlyDiagnostic(bool on) { nereidCaptureOnlyDiagnostic_=on; }
-    struct NereidCaptureControlStats { uint32_t drawn=0, skipped=0; };
+    // Native diagnostic A/B: disable only conservative range rejection.
+    void setNereidRangeCullingEnabled(bool on) { nereidRangeCullingEnabled_=on; }
+    struct NereidCaptureControlStats { uint32_t drawn=0, skipped=0, culled=0; };
     NereidCaptureControlStats nereidCaptureControlStats() const { return nereidCaptureControlStats_; }
 
     // Hardware ray tracing scene (engine/render/RtScene.h). Off by default: no allocation and no
@@ -2396,6 +2400,7 @@ private:
         float4 waterRapidColor{};
         uint32_t waterFirstIndex=0,waterIndexCount=0;
         NereidFlowBinding waterFlow{};
+        NereidRangeBounds waterBounds{};
     };
     struct ModelItem {
         const Model* model; const Primitive* prim; const Material* mat;
@@ -2756,6 +2761,7 @@ private:
     bool traceWanted_ = true;
     bool ssrThisFrame_ = false;
     bool nereidCaptureOnlyDiagnostic_=false;
+    bool nereidRangeCullingEnabled_=true;
     NereidCaptureControlStats nereidCaptureControlStats_{};
     // NEREID: only the selected water plane can sample this frame's planar RTT.
     // Reset every beginScene; secondary elevations use SSR/environment only.

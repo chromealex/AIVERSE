@@ -146,6 +146,7 @@ int main(){
     water.wakes[2]={5.f,6.f,7.f,8.f};
     water.wind={9.f,10.f,11.f,12.f};
     water.firstIndex=10;water.indexCount=22;
+    water.waterBounds={{1,2,3},{4,5,6},true};
     mixed.recordGeometry(water);
     CameraGeometryCommand selection;
     selection.kind=CameraGeometryCommand::Kind::Selection;
@@ -159,6 +160,7 @@ int main(){
             AIVERSE_TEST_CHECK(packet.wakes[2].z==7.f);
             AIVERSE_TEST_CHECK(packet.wind.x==9.f);
             AIVERSE_TEST_CHECK(packet.firstIndex==10&&packet.indexCount==22);
+            AIVERSE_TEST_CHECK(packet.waterBounds.valid&&packet.waterBounds.lo.x==1.f&&packet.waterBounds.hi.z==6.f);
         } else {
             AIVERSE_TEST_CHECK(packet.kind==CameraGeometryCommand::Kind::Selection);
             AIVERSE_TEST_CHECK(packet.selection.y==.5f);

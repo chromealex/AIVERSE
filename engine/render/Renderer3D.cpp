@@ -935,7 +935,7 @@ void Renderer3D::drawNereidRippleMesh(const Mesh& mesh,const mat4& model,
         const std::array<float4,16>& ripples,
         uint32_t firstIndex,uint32_t indexCount,
         const std::array<float4,16>& wakeShapes,float4 wind,
-        float4 hydraulics,float4 rapidColor,NereidFlowBinding flow) {
+        float4 hydraulics,float4 rapidColor,NereidFlowBinding flow,NereidRangeBounds bounds) {
     if(!flow.validForReplay())return;
     drawMesh(mesh,model,color,kDrawNoCastShadow|kDrawWaterSurface,
              specular,refraction);
@@ -948,6 +948,7 @@ void Renderer3D::drawNereidRippleMesh(const Mesh& mesh,const mat4& model,
         packet.ripples=ripples;packet.wakes=wakeShapes;packet.wind=wind;
         packet.hydraulics=hydraulics;packet.rapidColor=rapidColor;
         packet.waterFlow=flow;
+        packet.waterBounds=bounds;
         packet.firstIndex=firstIndex;packet.indexCount=indexCount;
         geometryPacketTap_(packet);
     }
@@ -958,6 +959,7 @@ void Renderer3D::drawNereidRippleMesh(const Mesh& mesh,const mat4& model,
         items_.back().waterHydraulics=hydraulics;
         items_.back().waterRapidColor=rapidColor;
         items_.back().waterFlow=std::move(flow);
+        items_.back().waterBounds=bounds;
         items_.back().waterFirstIndex=firstIndex;
         items_.back().waterIndexCount=indexCount;
     }
@@ -3433,6 +3435,13 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     for (auto& it : items_) {
         if (it.color.w >= 0.99f) continue;
         const bool water=(it.flags&kDrawWaterSurface)!=0;
+        // Per-view decision AFTER packet capture. Reflections, residency and
+        // retained secondary camera geometry are not filtered here.
+        if (water && nereidRangeCullingEnabled_ &&
+            !nereidRangeVisible(it.waterBounds,it.model,viewProj_,clipDepthZeroToOne())) {
+            if(it.waterFlow.validForReplay())++nereidCaptureControlStats_.culled;
+            continue;
+        }
         if (water && nereidCaptureOnlyDiagnostic_) {
             if (it.waterFlow.validForReplay()) ++nereidCaptureControlStats_.skipped;
             continue;
