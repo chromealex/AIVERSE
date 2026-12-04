@@ -32,6 +32,9 @@ struct NereidRippleAtlasStats {
     RippleSchedulerDecision scheduler{};
     uint32_t schedulerUniqueQueries=0,schedulerEligibleRows=0,schedulerDispatchRows=0;
     RippleSchedulerLoad schedulerLoad{};
+    bool feedbackEnabled=false;
+    uint32_t feedbackCpuSamples=0,feedbackGpuSamples=0,feedbackPending=0;
+    double feedbackCpuMs=0,feedbackGpuCostMs=0;
 };
 class NereidRippleAtlas {
     using Key=std::vector<std::array<uint32_t,8>>;

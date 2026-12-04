@@ -1546,9 +1546,9 @@ public:
     GetTimerFn glesGet_=nullptr;
     TimerReadyFn glesReady_=nullptr;
     TimerResultFn glesResult_=nullptr;
-    struct GlesTimed {uint64_t tag;GLuint query;bool valid=true;};
+    struct GlesTimed {uint64_t tag;GLuint query;bool valid=true;bool scope=false;};
     std::vector<GlesTimed> glesTimed_;
-    bool glesTimerEnabled_=false,glesTimerActive_=false,glesTimerFault_=false;
+    bool glesTimerEnabled_=false,glesTimerActive_=false,glesTimerFault_=false,glesScopeActive_=false;
     void initGlesTimer(){
         glesGen_=reinterpret_cast<GenTimerFn>(eglGetProcAddress("glGenQueriesEXT"));
         glesDelete_=reinterpret_cast<DeleteTimerFn>(eglGetProcAddress("glDeleteQueriesEXT"));
@@ -1575,7 +1575,7 @@ public:
         if(!ok||disjoint)invalidateGlesTimers();
         return ok&&!disjoint;
     }
-    bool timeGpuFrame(uint64_t tag) override {
+    bool beginGlesTimer(uint64_t tag,bool scope){
         if(!glesTimerEnabled_||glesTimerFault_||!frameActive_||inPass_||
            !gpuHealthy()||glesTimerActive_||glesTimed_.size()>=64)return false;
         drainPendingGlErrors();if(!gpuHealthy())return false;
@@ -1586,21 +1586,25 @@ public:
         if(!glesTimerCheck()||!q){if(q)glesDelete_(1,&q);return false;}
         glesBegin_(kElapsedExt,q);
         if(!glesTimerCheck()){glesDelete_(1,&q);return false;}
-        glesTimed_.push_back({tag,q,true});glesTimerActive_=true;return true;
+        glesTimed_.push_back({tag,q,true,scope});glesTimerActive_=true;glesScopeActive_=scope;return true;
     }
+    bool timeGpuFrame(uint64_t tag) override{return beginGlesTimer(tag,false);}
+    bool beginGpuScope(uint64_t tag) override{return beginGlesTimer(tag,true);}
+    void endGpuScope() override{if(glesScopeActive_)endGlesTimer();}
     void endGlesTimer(){
         if(!glesTimerActive_)return;
-        glesEnd_(kElapsedExt);glesTimerActive_=false;
+        glesEnd_(kElapsedExt);glesTimerActive_=false;glesScopeActive_=false;
         (void)glesTimerCheck();
     }
-    std::vector<GpuTiming> takeGpuTimings() override {
+    std::vector<GpuTiming> takeGlesTimings(bool scope){
         std::vector<GpuTiming> out;
         if(!glesTimerEnabled_||glesTimerActive_||glesTimed_.empty())return out;
         // Never block waiting for a query. An invalid interval still returns
         // its original tag so subscribers do not hang on missing evidence.
         if(!glesTimerFault_)(void)checkGlesDisjoint();
         for(size_t i=0;i<glesTimed_.size();){
-            auto& t=glesTimed_[i];GLuint ready=0;GLuint64 ns=0;
+            auto& t=glesTimed_[i];if(t.scope!=scope){++i;continue;}
+            GLuint ready=0;GLuint64 ns=0;
             if(t.valid&&!glesTimerFault_){
                 glesReady_(t.query,kAvailableExt,&ready);
                 if(glesTimerCheck()&&!ready){++i;continue;}
@@ -1619,6 +1623,8 @@ public:
             for(auto& t:out){t.valid=false;t.milliseconds=0;}
         return out;
     }
+    std::vector<GpuTiming> takeGpuTimings() override{return takeGlesTimings(false);}
+    std::vector<GpuTiming> takeGpuScopeTimings() override{return takeGlesTimings(true);}
 #endif
 #if defined(__APPLE__) || defined(_WIN32)
     // Desktop GL33 can measure one bounded region using the native elapsed

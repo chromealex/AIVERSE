@@ -34,6 +34,7 @@
 #include "NereidRippleGpuCull.h"
 #include "NereidRippleGpuSelection.h"
 #include "NereidRippleScheduler.h"
+#include "NereidRippleFeedback.h"
 #include "PrismaMotionTextureInput.h"
 #include "LumaWeaveAoMotionRaster.h"
 #include "HybridAoReceiverRegion.h"
@@ -2552,6 +2553,7 @@ private:
     void destroyRippleAtlasPoolAfterIdle();
     void prepareRippleGpuCull(uint32_t eventCount);
     void prepareRippleGpuSelection();
+    void pollRippleFeedback();
     void materializeDeferredRipplePackets(bool preserveGpuRows);
     void materializeDeferredRipplePacket(DrawItem& item);
     void runMacroLocalTiles(const MacroOpaqueTileContext& context);
@@ -2674,7 +2676,10 @@ private:
     bool rippleSelectionRequested_=false,rippleSelectionShader_=false;
     RippleSchedulerMode rippleSchedulerMode_=RippleSchedulerMode::Auto;
     RippleSchedulerLoad rippleSchedulerLoad_{};
-    bool rippleSchedulerAccepted_=false;
+    bool rippleSchedulerAccepted_=false,rippleFeedbackEnabled_=false;
+    RippleFeedbackHistory rippleFeedback_{};
+    struct RippleFeedbackPending {uint64_t tag=0,epoch=0;RippleFeedbackKey key{};double cpuEncodeMs=0;};
+    std::vector<RippleFeedbackPending> rippleFeedbackPending_;
     gfx::ComputeHandle rippleSelectionKernel_{};
     struct RippleSelectionSlot {gfx::BufferHandle events{},rows{};gfx::TextureHandle source{},selected{};uint64_t fence=0;};
     std::array<RippleSelectionSlot,NereidRippleAtlas::poolSlots> rippleSelectionSlots_{};

@@ -16,6 +16,7 @@ on:
       - codex/nereid-gpu-ripple-selection-dec04
       - codex/nereid-lazy-ripple-fallback-dec04
       - codex/nereid-ripple-scheduler-dec04
+      - codex/nereid-ripple-feedback-dec04
     paths:
       - '.github/workflows/nereid-gles-capture.yml'
       - 'tools/nereid/validate-gles-capture.sh'
@@ -30,6 +31,7 @@ on:
       - 'tests/render/nereid_ripple_index.cpp'
       - 'tests/render/nereid_ripple_atlas.cpp'
       - 'tests/render/nereid_ripple_scheduler.cpp'
+      - 'tests/render/nereid_ripple_feedback.cpp'
       - 'tests/render/nereid_gles_ripple_gpu_cull.cpp'
       - 'tests/render/nereid_gles_ripple_selection.cpp'
       - 'tests/ecs_nereid_review_fixes_test.cpp'

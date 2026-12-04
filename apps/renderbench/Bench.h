@@ -2097,6 +2097,12 @@ struct Bench {
             r.set("nereidRippleSchedulerDispatchRows",Json::number(int64_t(rippleAtlas.schedulerDispatchRows)));
             r.set("nereidRippleSchedulerCandidatePairs",Json::number(int64_t(rippleAtlas.scheduler.candidatePairs)));
             r.set("nereidRippleSchedulerEstimatedBytes",Json::number(int64_t(rippleAtlas.scheduler.uploadBytes)));
+            r.set("nereidRippleFeedbackEnabled",Json::fromBool(rippleAtlas.feedbackEnabled));
+            r.set("nereidRippleFeedbackCpuSamples",Json::number(int64_t(rippleAtlas.feedbackCpuSamples)));
+            r.set("nereidRippleFeedbackGpuSamples",Json::number(int64_t(rippleAtlas.feedbackGpuSamples)));
+            r.set("nereidRippleFeedbackPending",Json::number(int64_t(rippleAtlas.feedbackPending)));
+            if(rippleAtlas.feedbackCpuSamples)r.set("nereidRippleFeedbackCpuMs",Json::number(rippleAtlas.feedbackCpuMs));
+            if(rippleAtlas.feedbackGpuSamples)r.set("nereidRippleFeedbackGpuCostMs",Json::number(rippleAtlas.feedbackGpuCostMs));
             if(RippleSchedulerLoad::known(rippleAtlas.schedulerLoad.cpu))
                 r.set("nereidRippleSchedulerCpuLoad",Json::number(double(rippleAtlas.schedulerLoad.cpu)));
             if(RippleSchedulerLoad::known(rippleAtlas.schedulerLoad.gpu))

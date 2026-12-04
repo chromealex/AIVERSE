@@ -8,7 +8,8 @@ namespace aiverse::render {
 enum class RippleSchedulerMode {Off,Auto,Adaptive,ForceGpu,Invalid};
 enum class RippleSchedulerReason {
     Off,Invalid,AwaitingAcceptance,Unavailable,NoWork,NoSlot,Limit,
-    GpuPressure,SmallWorkload,TransferCost,AdaptiveGpu,ForcedGpu,DispatchFailed
+    GpuPressure,SmallWorkload,TransferCost,AdaptiveGpu,ForcedGpu,DispatchFailed,
+    FeedbackCpuProbe,FeedbackGpuProbe,FeedbackCpu,FeedbackGpu
 };
 inline RippleSchedulerMode parseRippleSchedulerMode(std::string_view s){
     if(s.empty()||s=="auto")return RippleSchedulerMode::Auto;
@@ -100,6 +101,10 @@ inline const char* rippleSchedulerReasonName(RippleSchedulerReason r){
         case R::AdaptiveGpu:return "adaptive-gpu";
         case R::ForcedGpu:return "forced-gpu";
         case R::DispatchFailed:return "dispatch-fallback";
+        case R::FeedbackCpuProbe:return "feedback-cpu-probe";
+        case R::FeedbackGpuProbe:return "feedback-gpu-probe";
+        case R::FeedbackCpu:return "feedback-cpu";
+        case R::FeedbackGpu:return "feedback-gpu";
     }
     return "unknown";
 }
