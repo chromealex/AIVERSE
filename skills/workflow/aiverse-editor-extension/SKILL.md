@@ -21,7 +21,7 @@ description: Extend HTML5 Studio with dockable panels, project Lua widgets, inde
 ## Physical input ownership
 
 - Route all physical Scene and independent preview input through the existing native InputFlow contexts. Shells and web adapters forward physical samples and modifier snapshots; do not resolve Q/W/E/R, duplicate/delete, brush shortcuts or Escape in React or OS handlers.
-- Preserve the ordered Scene pointer/key queue, native cancellation on focus loss or overflow, and `viewport.tool` as the native-to-UI tool notification. Toolbar clicks remain explicit UI commands. Do not let global shortcuts duplicate Scene actions.
+- Preserve the ordered Scene pointer/key/touch queue, native cancellation on focus loss or overflow, and `viewport.tool` as the native-to-UI tool notification. Touch owns physical navigation until release/cancel; retire pad acquisition on entry and require a neutral sample after touch. Toolbar clicks remain explicit UI commands. Do not let global shortcuts duplicate Scene actions.
 - Run the registered `studio_scene_input_source_contract`, `studio_scene_shortcut_input`, `studio_scene_edit_input`, `studio_scene_navigation_input` and `studio_preview_input` tests. Source guards complement, not replace, native device, Undo and GPU acceptance. Keep the unified test runner as the user-facing entry point.
 
 Game UI uses `skills/ui/aiverse-game-screens`. This recipe uses the existing Studio host and adds no runtime library.

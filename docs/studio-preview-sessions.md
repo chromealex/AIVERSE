@@ -219,3 +219,7 @@ Native fallback source/controller transitions now reset acquisition at the exact
 ## Scene input regression gate (Stage 5i)
 
 The legacy source contract now checks physical Q/W/E/R mappings in Scene InputFlow, host action dispatch, serialized composite key/pointer edges, explicit global Duplicate deferral and native toolbar notification. The source contract is registered as `studio_scene_input_source_contract` (EDITOR;INPUT) in CTest, so the existing unified runner reaches it. These guards do not prove native runtime behavior. The editor-extension skill documents the single-owner contract. Native builds, CTest, hardware and GPU acceptance remain pending.
+
+## Exclusive touch ownership (Stage 5j)
+
+Touch begin/move/end use the composite Scene ordered edge queue; cancellation or overflow retires local touch IDs with native capture. The native Scene rejects competing physical camera samples and shortcut down edges while touch is active, except Escape cancellation; key-up may release an existing pivot. Entering touch retires pad acquisition and held navigation time. Neutral pad acquisition is forbidden during touch, so a held pad cannot resume motion/focus after the gesture. Wheel/keyboard/direct physical camera samples cannot move an authored capture. Programmatic camera commands remain unchanged. Runtime, native builds, TypeScript and device acceptance pending.

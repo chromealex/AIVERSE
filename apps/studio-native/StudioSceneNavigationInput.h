@@ -133,6 +133,8 @@ public:
         if(t.phase==P::Cancel){deviceAdapter_.cancelTouch();contacts_.clear();return out;}
         if(t.phase==P::Begin){
             if(contacts_.size()>=2||!contacts_.insert(t.id).second)return out;
+            // Retire pad acquisition even if it is not sampled during touch.
+            if(contacts_.size()==1){cancelPad();heldMs_=0;}
         }else if(!contacts_.contains(t.id))return out;
         deviceAdapter_.onEvent(t.event());
         if(t.phase==P::End)contacts_.erase(t.id);
@@ -162,6 +164,8 @@ public:
         using namespace scene_input;
         if(!p.valid()||!std::isfinite(seconds)||seconds<0||seconds>.1f)
             throw std::invalid_argument("Invalid Scene gamepad sample");
+        // Require fresh neutral acquisition after the touch owner releases.
+        if(touchActive()){cancelPad();return {};}
         p.feed(deviceFlow_,padReady_);
         bool focus=false;
         for(const auto& e:deviceFlow_.update(seconds))
@@ -178,6 +182,7 @@ public:
     }
     Actions resolve(const Sample& s){
         using namespace scene_input;
+        if(touchActive()){heldMs_=0;return {};}
         // A sample is a complete physical snapshot. No held state leaks between
         // native pointer/key events and web ticks; timed gestures are owned elsewhere.
         flow_.cancelAll();flow_.clearContexts();

@@ -105,5 +105,31 @@ int main(){
     AIVERSE_TEST_CHECK(!magnify.resolveMagnify(.2).handled());
     magnify.cancelMotion();
     AIVERSE_TEST_CHECK(magnify.resolveMagnify(.2).zoom>0);
+    // Touch retires a previously acquired pad, even without polling it.
+    I exclusive;
+    pad={};pad.connected=true;
+    exclusive.resolvePad(pad,.05f,false);
+    pad.axes[1]=-1;
+    AIVERSE_TEST_CHECK(exclusive.resolvePad(pad,.05f,false).move.z>0);
+    exclusive.resolveTouch({P::Begin,1,100,100},false,false);
+    s={};s.step=1;s.keys[size_t(I::Key::Up)]=true;s.wheel=5;
+    AIVERSE_TEST_CHECK(!exclusive.resolve(s).handled());
+    exclusive.resolveTouch({P::End,1,100,100},false,false);
+    AIVERSE_TEST_CHECK(!exclusive.resolvePad(pad,.05f,false).handled());
+    pad.axes[1]=0;
+    AIVERSE_TEST_CHECK(!exclusive.resolvePad(pad,.05f,false).handled());
+    pad.axes[1]=-1;
+    AIVERSE_TEST_CHECK(exclusive.resolvePad(pad,.05f,false).move.z>0);
+    exclusive.resolveTouch({P::Begin,2,100,100},false,false);
+    pad.axes[1]=0;
+    AIVERSE_TEST_CHECK(!exclusive.resolvePad(pad,.05f,false).handled());
+    pad.axes[1]=-1;pad.buttons[3]=1;
+    AIVERSE_TEST_CHECK(!exclusive.resolvePad(pad,.05f,false).handled());
+    exclusive.resolveTouch({P::End,2,100,100},false,false);
+    AIVERSE_TEST_CHECK(!exclusive.resolvePad(pad,.05f,false).handled());
+    pad={};pad.connected=true;exclusive.resolvePad(pad,.05f,false);
+    pad.buttons[3]=1;
+    AIVERSE_TEST_CHECK(exclusive.resolvePad(pad,.05f,false).focus);
+    AIVERSE_TEST_CHECK(!exclusive.resolvePad(pad,.05f,false).focus);
     std::cout<<"Scene navigation InputFlow PASS\n";
 }

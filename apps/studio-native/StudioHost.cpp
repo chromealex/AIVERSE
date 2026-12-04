@@ -4076,7 +4076,7 @@ void StudioHost::sceneMagnify(double magnification){
     applySceneNavigationActions(sceneNavigation_.resolveMagnify(magnification));
 }
 void StudioHost::sceneWheel(double amount) {
-    if(sceneNavigation_.touchActive()||!std::isfinite(amount)||std::abs(amount)>1000)return;
+    if(sceneEditInput_.held()||sceneNavigation_.touchActive()||!std::isfinite(amount)||std::abs(amount)>1000)return;
     StudioSceneNavigationInput::Sample sample;sample.wheel=float(amount);applySceneNavigation(sample);
 }
 bool StudioHost::sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, unsigned buttons,bool repeat,bool edgeOnly) {
@@ -4121,6 +4121,12 @@ bool StudioHost::sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, u
         default:break;
     }
     if(physical==PK::Unknown)return false;
+    // Touch owns Scene input until release/cancel. Key-up can still release
+    // a previously held pivot; Escape is the only down edge that can intervene.
+    if(down&&sceneNavigation_.touchActive()){
+        if(physical==PK::Escape&&!repeat)cancelScenePointer();
+        return true;
+    }
     StudioSceneShortcutInput::Sample shortcut;
     shortcut.key=physical;shortcut.down=down;shortcut.repeat=repeat;
     shortcut.shift=mods.shift;shortcut.ctrl=mods.ctrl;shortcut.alt=mods.alt;shortcut.command=mods.command;
@@ -4782,7 +4788,7 @@ Json StudioHost::viewportInput(const Json& input) {
             }
             sample.webTick=true;sample.elapsedMs=float(ms);
         }else throw std::invalid_argument("Unknown Scene physical device");
-        if(sceneEditInput_.held()&&device=="keyboard")return ok();
+        if(sceneEditInput_.held()||sceneNavigation_.touchActive())return ok();
         const float oldSpeed=sceneNavigation_.flySpeed();
         applySceneNavigation(sample);
         result.set("flySpeed",Json::number(double(sceneNavigation_.flySpeed()),3));

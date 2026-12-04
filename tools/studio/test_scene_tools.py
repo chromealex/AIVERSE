@@ -57,6 +57,21 @@ class SceneToolsContract(unittest.TestCase):
         self.assertIn('[data-scene-input="true"]', app[guard:dispatch])
         self.assertIn("return;", app[guard:dispatch])
 
+    def test_touch_excludes_competing_physical_input(self):
+        web = read("apps/studio-web/src/components/ViewportPlaceholder.tsx")
+        host = read("apps/studio-native/StudioHost.cpp")
+        nav = read("apps/studio-native/StudioSceneNavigationInput.h")
+        self.assertIn("queuePointer({kind:'cameraDevice',device:'touch'", web)
+        self.assertIn("touchIds.current.clear();drag.current=null;", web)
+        self.assertIn("if(touchIds.current.size){keys.clear();lastTick=0;return;}", web)
+        gate = host.index("if(down&&sceneNavigation_.touchActive())")
+        self.assertLess(gate, host.index("sceneShortcuts_.resolve(shortcut)", gate))
+        self.assertIn("if(physical==PK::Escape&&!repeat)cancelScenePointer();", host)
+        self.assertIn("if(sceneEditInput_.held()||sceneNavigation_.touchActive())return ok();", host)
+        self.assertIn("if(contacts_.size()==1){cancelPad();heldMs_=0;}", nav)
+        self.assertIn("if(touchActive()){cancelPad();return {};}", nav)
+        self.assertIn("if(touchActive()){heldMs_=0;return {};}", nav)
+
 class WebRobustnessContract(unittest.TestCase):
     def test_property_field_hooks_before_early_returns(self):
         src = read("apps/studio-web/src/components/PropertyField.tsx")

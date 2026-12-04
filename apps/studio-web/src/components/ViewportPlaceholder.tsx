@@ -10,7 +10,8 @@ import {
   type SceneCameraState
 } from '../panels/sceneCamera';
 
-type ScenePointerRequest=Extract<Parameters<typeof invoke<'studio.viewportInput'>>[1],{kind:'scenePointer'|'sceneKey'}>;
+type ScenePointerRequest=Extract<Parameters<typeof invoke<'studio.viewportInput'>>[1],
+  {kind:'scenePointer'|'sceneKey'}|{kind:'cameraDevice';device:'touch'}>;
 type PhysicalModifiers={buttons:number;alt:boolean;command:boolean;ctrl:boolean;shift:boolean};
 const DEFAULT_NAV_KEYS=['W','S','A','D','E','Q','F'];
 // Unity also moves the Scene camera with arrow keys without flythrough mode.
@@ -131,7 +132,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
         try{await invoke('studio.viewportInput',sample);}
         catch(error){
           console.warn(error);pointerQueue.current=[];
-          drag.current=null;flying.current=false;physicalButtons.current=0;setNavigationActive(false);
+          touchIds.current.clear();drag.current=null;flying.current=false;physicalButtons.current=0;setNavigationActive(false);
           if(!('cancel' in sample))await invoke('studio.viewportInput',{kind:'scenePointer',cancel:true}).catch(console.warn);
         }
       }
@@ -140,7 +141,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
   const queuePointer=(sample:ScenePointerRequest)=>{
     if('cancel' in sample||pointerQueue.current.length>=128){
       pointerQueue.current=[{kind:'scenePointer',cancel:true}];
-      drag.current=null;flying.current=false;physicalButtons.current=0;setNavigationActive(false);
+      touchIds.current.clear();drag.current=null;flying.current=false;physicalButtons.current=0;setNavigationActive(false);
     }else pointerQueue.current.push(sample);
     void drainPointers();
   };
@@ -197,6 +198,9 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
       event.preventDefault();event.stopPropagation();
       if(key==='home')autoIso.current=false;
       if(key==='escape'&&event.repeat)return;
+      if(key==='escape'&&touchIds.current.size){
+        keys.clear();queuePointer({kind:'scenePointer',cancel:true});return;
+      }
       if(key==='escape'){
         keys.clear();
         // Cancel not-yet-dispatched pointer updates before the key reaches
@@ -206,7 +210,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
         setNavigationActive(false);
       }
       edge(event,true,key);
-      if(!event.metaKey&&!event.ctrlKey&&!event.altKey&&(/^[a-z]$/.test(key)||ARROW_KEYS.has(key)))
+      if(!touchIds.current.size&&!event.metaKey&&!event.ctrlKey&&!event.altKey&&(/^[a-z]$/.test(key)||ARROW_KEYS.has(key)))
         keys.add(key);
     };
     const keyup=(event:KeyboardEvent)=>{
@@ -221,6 +225,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
     const tick=(now:number)=>{
       frame=requestAnimationFrame(tick);
       if (!focused() || document.hidden || !document.hasFocus()) {if(keys.size||drag.current||touchIds.current.size||padIndex.current!==null)blur();return;}
+      if(touchIds.current.size){keys.clear();lastTick=0;return;}
       if(keys.size===0){lastTick=0;return;}
       // Fly keys stop as soon as the right button is released; arrows always move.
       const moving=[...keys].filter(key=>ARROW_KEYS.has(key)||(flying.current&&effectiveKeys.current?.slice(0,6).includes(key)));
@@ -282,7 +287,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
   const touchSample=(event:React.PointerEvent<HTMLElement>,phase:StudioPreviewTouch['phase'])=>{
     const rect=event.currentTarget.getBoundingClientRect();
     const bound=(v:number)=>Math.max(-32768,Math.min(32768,v));
-    void send({kind:'cameraDevice',device:'touch',touch:{phase,id:event.pointerId,x:bound(event.clientX-rect.left),y:bound(event.clientY-rect.top)}});
+    queuePointer({kind:'cameraDevice',device:'touch',touch:{phase,id:event.pointerId,x:bound(event.clientX-rect.left),y:bound(event.clientY-rect.top)}});
   };
   const physical=(event:{buttons:number;altKey:boolean;metaKey:boolean;ctrlKey:boolean;shiftKey:boolean}):PhysicalModifiers=>({
     buttons:event.buttons&7,alt:event.altKey,command:event.metaKey,ctrl:event.ctrlKey,shift:event.shiftKey
@@ -297,7 +302,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
   };
   function cancelPointer(event:React.PointerEvent<HTMLElement>){
     if(event.pointerType==='touch'){
-      if(touchIds.current.has(event.pointerId)){touchIds.current.clear();void send({kind:'cameraDevice',cancel:true});setNavigationActive(false);}
+      if(touchIds.current.has(event.pointerId))queuePointer({kind:'scenePointer',cancel:true});
       return;
     }
     if(drag.current?.id===event.pointerId)queuePointer({kind:'scenePointer',cancel:true});
@@ -312,7 +317,8 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
     onPointerDown={event=>{
       if(!composite()||!active||!gpuReady)return;
       if(event.pointerType==='touch'){
-        if(drag.current||pointerBusy.current||pointerQueue.current.length||touchIds.current.size>=2||touchIds.current.has(event.pointerId))return;
+        if(drag.current||touchIds.current.size>=2||touchIds.current.has(event.pointerId)||
+          (!touchIds.current.size&&(pointerBusy.current||pointerQueue.current.length)))return;
         event.preventDefault();event.currentTarget.focus({preventScroll:true});event.currentTarget.setPointerCapture(event.pointerId);
         touchIds.current.add(event.pointerId);setNavigationActive(true);touchSample(event,'begin');return;
       }
