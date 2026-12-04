@@ -7,7 +7,21 @@ import sys
 import zipfile
 
 
-def check(pack):
+def check_root_tile(data):
+    # Run with --atlas in the generator environment. Plain archive checks
+    # remain available without image dependencies.
+    from io import BytesIO
+    from PIL import Image
+    with Image.open(BytesIO(data)) as image:
+        alpha = image.getchannel("A")
+        assert alpha.crop((768,0,1024,55)).getextrema()==(0,0)
+        assert alpha.crop((768,60,1024,174)).getextrema()[1]<107
+        assert alpha.crop((845,460,947,550)).getextrema()[0]>140
+        assert alpha.crop((0,60,768,174)).getextrema()[1]>200
+        assert alpha.crop((0,1022,1024,1024)).getextrema()[1]<64
+
+
+def check(pack, atlas_check=False):
     with zipfile.ZipFile(pack) as archive:
         actors = "VividActors/LICENSE.txt" in archive.namelist()
         root = "VividActors" if actors else "VividHeads"
@@ -17,6 +31,8 @@ def check(pack):
             assert len(binary) < 128*1024**2
             atlas = archive.read(folder+"vivid-strands.png")
             assert struct.unpack_from(">II", atlas, 16) == (1024,1024) and atlas[25] == 6
+            if atlas_check:
+                check_root_tile(atlas)
             shapes = set()
             for style in ("bare","clay","bob","short","curls","long","waves"):
                 name = "clay" if style == "clay" else identity+"-"+style
@@ -44,14 +60,26 @@ def check(pack):
                 assert 4000 < count < 30000
                 # Exclude the scalp, hairline and wisps. The remaining strip
                 # vertices are paired across each lock in model metres.
-                start = 19*81 + 2*(288*6 + 156*7)
+                start = 19*81 + 2*(480*6 + 156*7)
                 assert count > start and (count-start)%2 == 0
+                # Edge locks should emerge from the skin and layer over the
+                # recessed cap. Check paired roots, not the card's outside edge.
+                ring = xyz[18*81:19*81]
+                roots = [tuple((a+b)*.5 for a,b in zip(xyz[i],xyz[i+1]))
+                         for i in range(19*81,19*81+480*12,12)]
+                offsets = [min(math.dist(v,r) for r in ring) for v in roots]
+                assert .002 < statistics.median(offsets) < .012
+                assert max(offsets)<.035
+                assert all(math.dist(xyz[i],xyz[i+1])<math.dist(xyz[i+4],xyz[i+5])
+                           for i in range(19*81,19*81+480*12,12))
                 widths = [math.dist(xyz[i],xyz[i+1]) for i in range(start,count,2)]
                 limit = {"short":.005,"curls":.008}.get(style,.011)
                 assert .001 < statistics.median(widths) < limit, (family,style)
                 assert all(math.isfinite(i) for v in xyz for i in v)
                 coords = read(attr["TEXCOORD_0"],"2f")
                 assert all(0 <= i <= 1 for uv in coords for i in uv)
+                assert all(.75<u<1 for u,_ in coords[19*81:19*81+480*12])
+                assert all(0<u<.75 for u,_ in coords[19*81+480*12:])
                 assert all(.94<v<.96 for _,v in coords[:18*81])
                 assert all(.99<v<1 for _,v in coords[18*81:19*81])
                 tangents = read(attr["TANGENT"],"4f")
@@ -80,7 +108,7 @@ def check(pack):
                         names = [doc["nodes"][j]["name"] for j in skin["joints"]]
                         assert len(names)==70 and head in used and len(used)>12
                         assert all(names[j].startswith("VividLock_") for j in used if j!=head)
-                        assert all(j[0]==head for j in bindings[:19*81])
+                        assert all(j[0]==head for j in bindings[:start])
                     else:
                         assert used=={head}
                 shapes.add(tuple(xyz[-32:]))
@@ -89,4 +117,4 @@ def check(pack):
 
 
 if __name__ == "__main__":
-    check(sys.argv[1])
+    check(sys.argv[1], "--atlas" in sys.argv[2:])

@@ -5,7 +5,7 @@ import HumanCreatorPanel from '../src/panels/generated/HumanCreatorPanel';
 import {headRecipe} from '../src/panels/headLibrary';
 
 const sleep=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
-export async function comparePortraits(node:HTMLElement, reference:string, capture:(id:string)=>Promise<void>){
+export async function comparePortraits(node:HTMLElement, reference:string, capture:(id:string)=>Promise<void>, hairOnly=false){
   const snapshot=await invoke('studio.snapshot',{});
   const files=(await invoke('studio.assets',{})).files;
   const actors=[
@@ -13,6 +13,10 @@ export async function comparePortraits(node:HTMLElement, reference:string, captu
     {id:'ama',...headRecipe('Female','ama','iris',0,'curls',true)},
     {id:'luca',...headRecipe('Male','luca','ren',0,'short',true)},
   ];
+  if(hairOnly)actors.push(
+    {id:'bob',...headRecipe('Female','iris','ama',0,'bob',true)},
+    {id:'long',...headRecipe('Female','yuna','ama',0,'long',true)},
+  );
   const models=reference?[{id:'ada',path:'MedicalAda/model.glb',face:null,
     look:(await invoke('studio.humanAppearanceLoad',{name:reference})).look},...actors]:actors;
   node.classList.add('studio-page');
@@ -47,6 +51,7 @@ export async function comparePortraits(node:HTMLElement, reference:string, captu
       await capture(id+'-'+angle);
     }
     await invoke('studio.viewportInput',{surface:'character',kind:'orbit',dx:Math.PI/2/.007,dy:0});
+    if(hairOnly)continue;
     await pose('smile');await sleep(450);await capture(id+'-smile');
     await invoke('studio.viewportInput',{surface:'character',kind:'orbit',dx:-Math.PI/4/.007,dy:0});
     await sleep(420);await capture(id+'-smile-45');

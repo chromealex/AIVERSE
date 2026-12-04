@@ -2175,6 +2175,10 @@ without audio alignment. See tests/vivid/REFERENCE.md for the local comparison.
 
 Use the [Creator workflow](vivid-creator.md) to apply the actor defaults to an existing look. The optional scalar `hair.diffuseDetail` in [0, 1] defaults to zero. Positive values select diffuse colour cards and scale the pigment with painted luminance. They disable root lookup from red, so root shading and ombré no longer have a spatial gradient. Packed attribute atlases take precedence. The eye UV adjustment is scoped to library heads and the Eyes material. Always evaluate identity edits on the pristine mesh.
 
+### VIVID actor and bust hairlines
+
+All five fitted hairstyles use 480 short root cards. Their fourth texture tile fades from transparent roots into a continuous core. The other three tiles supply longer locks. The recessed cap, roots and flyaways remain on the head joint while long actor locks retain the existing chains. Update the geometry and vivid-strands.png together. In the generator environment run `python3.12 -B tests/vivid/hair_geometry.py ARCHIVE.zip --atlas` on both packs. See tests/vivid/REFERENCE.md for the five-style Studio check.
+
 ### VIVID actor hair motion
 
 HumanGroomRuntime::stepAttached accepts contiguous equal-sized curves in animated model metres, bounded time and optional capsule contacts. Use one dedicated runtime per preview, pass fresh rest samples from the current pose each frame and rebind on generation or clip change. ActorHair maps eight bundles of six VividLock_ children to a private nodeWorld copy after body edits. It uses the existing Verlet constraints without gameplay ECS writes. In Studio long and waves have moving tips. Other styles and older assets retain the previous skin. The generator exports longitudinal glTF tangents for the existing hair lobes in GLSL and Metal. No new shader variant or simulation data is saved in a look.

@@ -1,0 +1,17 @@
+2026-12-04 Apple M3 Ultra, Studio Debug Metal, local fixture
+roots.x2x7jw/VividActors.zip SHA256 fb1dceb9701e41f35ed8b20fdd6a53a6848df62f03e6568eaf90c5793f7087f9
+roots.x2x7jw/VividHeads.zip SHA256 a79ac1cfb5dff6bb02cf8c539beb03687fb9e327533512ba6a9d90a79dfaffc1
+Run vmx8nfoqu --hair. Five actor hairstyles, three angles, 15 original native PNGs.
+Compared against vmx8n0jfn and trials vmx8nbc7q and vmx8ndqab.
+Luca profile temple ROI x=[310,499), y=[174,278). Seven of eight adjacent pixels
+over 35 values brighter than the center (Pillow L). Isolated dark pixels in order
+baseline 0, first trial 50, second 39, final 22. A diagnostic, not a quality score.
+The old solid edge is broken up. Speckles, broad highlights and clumped ends remain.
+Run vmx8ngs13. 204 native PNGs, nine local sparse timestamped clips, no retouch.
+Load ms {'iris': 5031, 'ama': 3246, 'luca': 3305}. Peak sampled Studio RSS 1674080 KiB excluding WebKit helpers.
+Short speech timing windows exclude snapshot requests. Concurrent package/site work possible.
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.66 18.23 2.35 3.12
+ama 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.6 17.65 0.79 3.08
+luca 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.69 18.16 2.12 2.1
+
+No Unreal parity claim, full-rate video or bust viewport test this iteration.

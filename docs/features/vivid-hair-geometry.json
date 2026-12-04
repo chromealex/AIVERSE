@@ -4,6 +4,8 @@
   "owner": "vivid",
   "changed_paths": [
     "apps/studio-web/tests/vividHeads.tsx",
+    "apps/studio-web/tests/vividReference.mjs",
+    "apps/studio-web/tests/vividReference.tsx",
     "docs/agent-handoffs/vivid-hair-geometry-initial.md",
     "docs/agent-handoffs/vivid.md",
     "docs/agents/feature-policy.json",
@@ -29,6 +31,7 @@
     "docs/evidence/vivid-hair-motion-mac.log.txt",
     "docs/evidence/vivid-portrait-realism-mac.json",
     "docs/evidence/vivid-portrait-realism-mac.log.txt",
+    "docs/evidence/vivid-roots-host.txt",
     "docs/evidence/vivid-skin-detail-mac.json",
     "docs/evidence/vivid-skin-detail-mac.log.txt",
     "docs/evidence/vivid-transition-mac.json",
@@ -84,7 +87,9 @@
     "docs/features/xray.json",
     "docs/handoff/studio-html5/vivid-hair-geometry.md",
     "docs/vivid-creator.md",
+    "docs/vivid.md",
     "skills/editor/aiverse-human-creator/SKILL.md",
+    "tests/vivid/REFERENCE.md",
     "tests/vivid/hair_geometry.py",
     "tools/vivid-dna-import/HEADS-LICENSE.txt",
     "tools/vivid-dna-import/README.md",
@@ -100,7 +105,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Fitted hair geometry and generated diffuse atlas for five styles.",
+      "note": "Fitted hair geometry and generated diffuse atlas for five styles. Recess the scalp beneath tapered roots and vary lock direction and density around the temples and part.",
       "evidence": [
         "tools/vivid-dna-import/hair_geometry.py",
         "tools/vivid-dna-import/build_head_library.py",
@@ -158,7 +163,9 @@
         "apps/studio-web/tests/vividHeads.tsx",
         "docs/evidence/vivid-hair-geometry-host.txt",
         "apps/studio-web/src/panels/HumanPortraitLibrary.tsx",
-        "tests/vivid/hair_geometry.py"
+        "tests/vivid/hair_geometry.py",
+        "docs/evidence/vivid-roots-host.txt",
+        "apps/studio-web/tests/vividReference.tsx"
       ]
     },
     "inspector": {
@@ -195,7 +202,8 @@
       "evidence": [
         "docs/evidence/vivid-hair-geometry-mac.log.txt",
         "docs/evidence/vivid-hair-geometry-host.txt",
-        "tests/vivid/human_appearance.cpp"
+        "tests/vivid/human_appearance.cpp",
+        "docs/evidence/vivid-roots-host.txt"
       ]
     },
     "platforms": {
@@ -248,7 +256,8 @@
         "docs/evidence/vivid-face-motion-mac.log.txt",
         "docs/evidence/vivid-cheek-mac.log.txt",
         "docs/evidence/vivid-transition-mac.log.txt",
-        "docs/evidence/vivid-fold-mac.log.txt"
+        "docs/evidence/vivid-fold-mac.log.txt",
+        "docs/evidence/vivid-roots-host.txt"
       ]
     },
     "handoff": {

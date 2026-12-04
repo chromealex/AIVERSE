@@ -10,16 +10,18 @@
   "summaryEn": "See the new hairlines, locks and silhouettes on Iris, Ama and Luca.",
   "body": [
     "Обновите VividActors или VividHeads в проекте и сохраните файлы .meta. Откройте пресеты в Character Creator.",
-    "Сравните каре и волны у Ирис. Добавьте вторую форму головы и измените её вес. Корни волос следуют за изменениями черепа."
+    "Сравните каре и волны у Ирис. Добавьте вторую форму головы и измените её вес. Корни волос следуют за изменениями черепа.",
+    "Посмотрите на виски в профиль. Тонкие пряди закрывают край основания причёски. У длинных волос пряди расходятся к плечам."
   ],
   "bodyEn": [
     "Update VividActors or VividHeads while retaining project metadata. Open Character Creator presets.",
-    "Compare the bob and waves on Iris. Blend a second identity and watch the roots follow the changing scalp."
+    "Compare the bob and waves on Iris. Blend a second identity and watch the roots follow the changing scalp.",
+    "Check the temples in profile. Fine roots cover the cap edge, and long locks separate towards the shoulders."
   ],
   "verified": "Сравнили портреты в Studio на Metal и проверили архивы обеих библиотек.",
   "verifiedEn": "Compared Studio portraits on Metal and checked both library archives.",
-  "limits": "Длинные пряди закреплены на голове и могут пересекать одежду при движении.",
-  "limitsEn": "Long locks follow the head rigidly and may intersect clothing during movement.",
+  "limits": "На крупных планах ещё видны отдельные тёмные точки у корней. Длинные пряди могут пересекать одежду при движении.",
+  "limitsEn": "Some root speckles remain visible in close-ups. Long locks can intersect clothing during motion.",
   "links": [
     {
       "label": "VIVID Creator",
