@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "strata-frame-diagnostics": {"requires": [], "roadmap": {"system": "strata", "id": "strata-webgl-comparison"}, "api_paths": ["engine/render/StrataFrameStats.h"]},
     "planet-wave-sync": {"requires": [], "roadmap": {"system": "planets", "id": "planet-wave-sync"}, "api_paths": ["engine/world/nereid/NereidSphereSwell.h"]},
     "planet-current-drift": {"requires": [], "roadmap": {"system": "planets", "id": "planet-current-drift"}, "api_paths": ["engine/world/nereid/NereidSphereDrift.h"]},
     "building-lift-cabin": {"requires": [], "roadmap": {"system": "world", "id": "building-lift-cabin"}, "api_paths": ["engine/buildings/BuildingLiftPresentation.h"]},

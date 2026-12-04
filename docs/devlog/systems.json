@@ -851,6 +851,7 @@
         {
           "status": "done",
           "target": null,
+          "id": "strata-webgl-comparison",
           "title": "Проверка WebGL и сравнение с Vulkan и GLES",
           "titleEn": "WebGL validation and comparison with Vulkan and GLES",
           "text": "На Galaxy A05s в Chrome проверили замок с 732 тысячами треугольников. Для сравнения с GLES и Vulkan использовали тот же ракурс. В отдельном пролёте камера прошла весь маршрут без переключения на резервный режим.",

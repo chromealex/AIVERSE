@@ -3,6 +3,7 @@
   "id": "strata-frame-diagnostics",
   "owner": "STRATA",
   "changed_paths": [
+    "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/strata.md",
     "engine/render/StrataFrameStats.h",
