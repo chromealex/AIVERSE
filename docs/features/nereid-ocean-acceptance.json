@@ -164,7 +164,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "64 copied fallback policy and 32 combined gate scenarios (UBSan), 20001-value weight sweep, 72 isolated EGL optical readback pairs and guarded source parity checks passed. Repository compile/CTest, full-lit shader, device, catalog/compliance and Mac gates not run.",
+      "note": "64 copied fallback policy and 32 combined gate scenarios (UBSan), 20001-value weight sweep, 72 isolated EGL optical readback pairs and guarded source parity checks passed. Repository compile/CTest, full-lit shader, device, catalog/compliance and Mac gates not run. Additional independent copied C++20 UBSan harness passed 1024 paired policy combinations, 64 fallback combinations and 30003 numeric weights.",
       "evidence": [
         "docs/agent-handoffs/nereid-optics-lod-2026-12-04.md",
         "docs/evidence/nereid-mobile-wave-20261204.log.txt"
