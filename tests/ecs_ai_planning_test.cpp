@@ -23,6 +23,12 @@ public:
         world.add<Tag>(agent);
         world.add<AiPlanningInputComponent>(agent,AiPlanningInputComponent{7,0,{4,0}});
         world.add<AiPlanningIntentComponent>(agent);
+        world.add<AiDispatchComponent>(agent);
+        sim.addSystem("test.observe",[](Simulation& current) {
+            auto* inputs=current.world().prepareExistingWrite<AiPlanningInputComponent>();
+            if (!inputs) return;
+            for (std::size_t i=0;i<inputs->size();++i) inputs->dataAt(i).sampleTick=current.tick();
+        });
         const std::vector<AiAction> actions{{1,1,{},1,0},{2,1,{1,0},2,1},{3,1,{2,0},4,0}};
         addAiPlanningSystem(sim,"ai.plan",{{7,actions,32,128}});
         // A separate command owner commits the action to the same facts owner.
@@ -30,21 +36,27 @@ public:
         sim.addSystem("test.commit",[](Simulation& current) {
             World& w=current.world();
             const World& read=w;
-            auto* inputs=w.prepareExistingWrite<AiPlanningInputComponent>();
-            if (!inputs) return;
-            for (std::size_t i=0;i<inputs->size();++i) {
-                const auto e=inputs->entityAt(i);
+            std::vector<Entity> actors;
+            read.eachExistingConst<AiPlanningInputComponent>([&](Entity e,const auto&){actors.push_back(e);});
+            for (const auto e:actors) {
                 const auto* intent=read.tryGetConst<AiPlanningIntentComponent>(e);
-                if (!intent || intent->tick!=current.tick() ||
-                    intent->status!=AiPlanStatus::Found) continue;
-                auto& input=inputs->dataAt(i);
-                if (intent->definition!=input.definition) continue;
-                switch(intent->action) {
-                case 1: input.facts|=1;break;
-                case 2: if (input.facts&1) input.facts=(input.facts|2)&~AiFacts{1};break;
-                case 3: if (input.facts&2) input.facts|=4;break;
-                default:break;
-                }
+                if (!intent || !intent->action || intent->tick!=current.tick()) continue;
+                const auto commit=[&](Entity actor,std::uint32_t action) {
+                    auto* input=w.tryGet<AiPlanningInputComponent>(actor);
+                    if (!input) return false;
+                    switch(action) {
+                    case 1: input->facts|=1;break;
+                    case 2: if (!(input->facts&1)) return false;
+                        input->facts=(input->facts|2)&~AiFacts{1};break;
+                    case 3: if (!(input->facts&2)) return false;
+                        input->facts|=4;break;
+                    default:return false;
+                    }
+                    ++input->revision;
+                    return true;
+                };
+                AIVERSE_TEST_CHECK(dispatchAiIntent(w,e,current.tick(),commit)==AiDispatchStatus::Accepted);
+                AIVERSE_TEST_CHECK(dispatchAiIntent(w,e,current.tick(),commit)==AiDispatchStatus::Stale);
             }
         });
     }
