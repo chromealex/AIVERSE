@@ -1,0 +1,81 @@
+#include <aiverselib/BehaviorEcs.h>
+#include "tests/AlwaysCheck.h"
+#include <array>
+#include <iostream>
+#include <memory>
+
+using namespace aiverse;
+using namespace aiverse::lib;
+struct RuntimeHost final:GameModule {
+    explicit RuntimeHost(bool altered=false):altered_(altered){}
+    std::array<Entity,3> agents{};
+    std::string name() const override {return "shared-ai-mixed-runtime";}
+    void setup(Simulation& sim,const Json&,const Json&) override {
+        registerAiPlanningComponents(sim);
+        auto& world=sim.world();
+        for (std::uint32_t i=0;i<agents.size();++i) {
+            agents[i]=world.create();
+            world.add<AiPlanningInputComponent>(agents[i],AiPlanningInputComponent{i+1,0,{1,0}});
+            world.add<AiPlanningIntentComponent>(agents[i]);
+            world.add<AiDispatchComponent>(agents[i]);
+        }
+        const std::vector<AiAction> actions{{1,altered_?2u:1u,{},1,0}};
+        AiPlanningDefinition g{1,actions,16,16},h{2,actions,16,16},b{3,actions,16,16};
+        h.kind=AiPlannerKind::Htn;h.root=10;h.methods={{1,10,{}, {1}}};
+        b.kind=AiPlannerKind::Tree;b.nodes={{AiNodeKind::Intent,0,0,1,{}}};
+        sim.addSystem("test.sample",[](Simulation& current){
+            auto* p=current.world().prepareExistingWrite<AiPlanningInputComponent>();
+            if (!p) return;
+            for (std::size_t i=0;i<p->size();++i) p->dataAt(i).sampleTick=current.tick();
+        });
+        // Exactly one planning visit per tick across all three definitions.
+        addAiPlanningSystem(sim,"ai.plan",{g,h,b},16);
+    }
+    void applyCommand(Simulation&,const Command&) override {}
+    void hashState(Simulation&,Hasher&) override {}
+    bool serializeState(Simulation&,Archive& a) override {return a.ok();}
+    int result(Simulation&) override {return 0;}
+private:
+    bool altered_;
+};
+static std::unique_ptr<Simulation> make(bool altered=false) {
+    auto s=std::make_unique<Simulation>(SimConfig{73,20,0,true},std::make_unique<RuntimeHost>(altered));
+    s->setup(Json::object(),Json::object());return s;
+}
+static std::uint64_t exercise(bool cow) {
+    auto s=make();auto& host=static_cast<RuntimeHost&>(s->module());
+    auto& w=s->world();const World& read=w;
+    if (cow) w.enableCowSnapshots(true);
+    auto step=[&](std::uint32_t index){
+        const auto tick=s->tick();s->step();
+        const auto* schedule=read.resourceConst<AiPlanningSchedule>();
+        AIVERSE_TEST_CHECK(schedule && schedule->lastTick==tick &&
+            schedule->reservedCredits==16 && schedule->cursor.last==host.agents[index].packed());
+        const auto* p=read.tryGetConst<AiPlanningIntentComponent>(host.agents[index]);
+        AIVERSE_TEST_CHECK(p && p->tick==tick && p->action==1 && p->status==AiPlanStatus::Found);
+        unsigned calls=0;
+        const auto commit=[&](Entity e,std::uint32_t action){
+            ++calls;return e==host.agents[index] && action==1;
+        };
+        AIVERSE_TEST_CHECK(dispatchAiIntent(w,host.agents[(index+1)%3],tick,commit)==AiDispatchStatus::Stale);
+        AIVERSE_TEST_CHECK(dispatchAiIntent(w,host.agents[index],tick,commit)==AiDispatchStatus::Accepted);
+        AIVERSE_TEST_CHECK(dispatchAiIntent(w,host.agents[index],tick,commit)==AiDispatchStatus::Duplicate);
+        AIVERSE_TEST_CHECK(calls==1);
+    };
+    step(0);
+    SimSnapshot snap;s->saveState(snap);
+    const auto bytes=s->serialize();const auto digest=s->checksum();
+    AIVERSE_TEST_CHECK(!bytes.empty());
+    const auto finish=[&](){step(1);step(2);return s->checksum();};
+    const auto expected=finish();
+    s->loadState(snap);AIVERSE_TEST_CHECK(s->checksum()==digest && finish()==expected);
+    std::string error;AIVERSE_TEST_CHECK(s->deserialize(bytes,&error));
+    AIVERSE_TEST_CHECK(s->checksum()==digest && finish()==expected);
+    auto other=make(true);const auto before=other->checksum();
+    AIVERSE_TEST_CHECK(!other->deserialize(bytes,&error) && other->checksum()==before);
+    return expected;
+}
+int main(){
+    AIVERSE_TEST_CHECK(exercise(false)==exercise(true));
+    std::cout<<"PASS mixed GOAP/HTN/BT runtime, budget, dispatch, COW and definition identity\n";
+}
