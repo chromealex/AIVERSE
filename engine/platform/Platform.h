@@ -182,7 +182,7 @@ void setClipboardText(const std::string& s);
 #if !defined(NDEBUG)
 // Development image clipboard. PNG is encoded by the caller; unsupported
 // hosts return false without replacing existing clipboard content.
-#if defined(__APPLE__) || defined(_WIN32)
+#if defined(__APPLE__) || defined(_WIN32) || defined(__ANDROID__)
 bool setClipboardPng(const std::vector<uint8_t>& png);
 #else
 inline bool setClipboardPng(const std::vector<uint8_t>&) { return false; }
