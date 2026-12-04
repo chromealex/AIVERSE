@@ -4565,3 +4565,7 @@ The optional wave-only program gave 67.9–68.4 ms vs 68.1–68.7 ms without it.
 ## 2026-12-04 • Fixed frame GLES validation
 
 Compare production GLSL before and after the six-term change in an offscreen GLES3 context. Use a real GPU, identical uniforms and textures, fixed time, mobile shadows, optical depth and moving water. Exercise both HDR and LDR. Require meaningful nonuniform pictures and independent time variation. Keep the GPU speed experiment separate from the published baseline until the comparison and integrated gate pass.
+
+## 2026-12-04 • Final APK repeats
+
+Compared to the published branch, the final candidate retains only low-quality trace exclusion and constant indexing of all six terms. Two runs on Galaxy A05s returned 15.2/15.3/15.2 and 14.9/14.9/14.9 fps in the last three five-second windows. The first launch included compilation stalls and the first window was 1.2 fps. Removed test APK. The original game data and Java payload match. Keep the roadmap in progress. Test files tests/render/nereid_gles_parity.cpp and tests/render/sun_shadow_slope_glsl_test.cpp. No new render backend, settings, mesh or ABI.

@@ -104,6 +104,14 @@ until after four five-second intervals, the last three intervals measured
 This measures the cost of enabling the entire ocean pass in this scene.
 It does not isolate the cost of the rings from shading and scene capture.
 
+The updated OpenGL ES shader keeps the six wave trains in the same order.
+It uses constant indices and omits terrain and reflection ray tracing when
+the selected shadow quality already disables both. Refraction still samples
+opaque colour and depth. On the same phone the last three five-second windows
+of two runs measured 15.2, 15.3, 15.2 and 14.9, 14.9, 14.9 fps. These figures
+exclude loading and shader preparation. At fixed times, 48 RGBA8 comparisons
+with the previous shader and 48 with the full shader matched exactly.
+
 ## Files
 
 `engine/world/nereid/NereidWaterSurfaceMesh.h` (ring mesh and policy),
