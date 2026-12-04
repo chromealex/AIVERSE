@@ -3490,6 +3490,14 @@
           "text": "Построение поверхности объекта из примитивов, текстур плотности и шума.",
           "textEn": "Build an object surface from primitives, density textures and noise.",
           "id": "modeling-volume-csg"
+        },
+        {
+          "status": "in-progress",
+          "title": "Импорт моделей Forma",
+          "titleEn": "Forma model import",
+          "text": "Перенос деталей и материалов из Forma в редактируемый документ модели.",
+          "textEn": "Import Forma parts and materials into an editable model document.",
+          "id": "forma-modeling"
         }
       ],
       "enablesEn": [

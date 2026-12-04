@@ -242,6 +242,11 @@
         "engine/render/Model.h"
       ]
     },
+    "forma-modeling": {
+      "requires": [],
+      "roadmap": {"system": "studio", "id": "forma-modeling"},
+      "api_paths": ["tools/models/forma.py"]
+    },
     "modeling-volume-csg": {
       "requires": [],
       "roadmap": {
