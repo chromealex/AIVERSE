@@ -111,7 +111,9 @@ private:
             const auto upper=gas->origin+float3{1,1,1}*(gas->cellSize*float(gas->dimension));
             if(program.count==0){program.lo=gas->origin;program.hi=upper;program.minFeature=gas->cellSize;}
             else{
-                program.lo=render::min3(program.lo,gas->origin);program.hi=render::max3(program.hi,upper);
+                const float pad=hybrid.flowSeconds>0?hybrid.maxFlowOffset:0;
+                const float3 padding{pad,pad,pad};
+                program.lo=render::min3(program.lo-padding,gas->origin);program.hi=render::max3(program.hi+padding,upper);
                 program.minFeature=std::min(program.minFeature,gas->cellSize);
             }
         }
@@ -122,8 +124,8 @@ private:
         if(!budget_)budget_=d.acquireGpuAllocationBudget();
         if(!budget_)return fail("Functional volume ledger unavailable");
         // Header followed by contiguous std430/Metal float4 records.
-        std::array<render::float4,6+functional::kMaxParts*8> packed{};
-        const size_t headerCount=gas?6u:2u;
+        std::array<render::float4,7+functional::kMaxParts*8> packed{};
+        const size_t headerCount=gas?7u:2u;
         packed[0]={float(program.count),float(program.maskCount),float(program.globalMaskBits),program.time};
         packed[1]={float(program.detail),size.x,size.y,size.z};
         if(gas){
@@ -131,6 +133,7 @@ private:
             packed[3]={float(gas->dimension),hybrid.gasDensity,hybrid.gasEmission,hybrid.functionDensity};
             packed[4]={hybrid.functionEmission,hybrid.heatCoupling,material.emissionThreshold,hybrid.heatWidth};
             packed[5]={material.fireColor.x,material.fireColor.y,material.fireColor.z,material.emission};
+            packed[6]={hybrid.flowSeconds,hybrid.maxFlowOffset,0,0};
         }
         std::memcpy(static_cast<void*>(packed.data()+headerCount),program.parts.data(),program.count*sizeof(functional::GpuPart));
         const size_t partBytes=headerCount*sizeof(render::float4)+program.count*sizeof(functional::GpuPart);
@@ -217,7 +220,7 @@ private:
         ++dispatches_;return target_;
     }
 private:
-    static constexpr size_t kPartCapacity=6*sizeof(render::float4)+functional::kMaxParts*sizeof(functional::GpuPart);
+    static constexpr size_t kPartCapacity=7*sizeof(render::float4)+functional::kMaxParts*sizeof(functional::GpuPart);
     static constexpr size_t kMaskCapacity=functional::kMaxMasks*sizeof(functional::GpuMask);
     static constexpr size_t kSlotBytes=kPartCapacity+kMaskCapacity;
     struct FunctionalSlot {gfx::BufferHandle parts{},masks{};uint64_t fence=0;};
