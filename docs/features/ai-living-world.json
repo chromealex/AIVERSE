@@ -9,7 +9,8 @@
     "tests/libraries/CMakeLists.txt",
     "skills/ai/aiverse-behavior/SKILL.md",
     "libraries/catalog.json",
-    "docs/genre-mechanics-roadmap.md"
+    "docs/genre-mechanics-roadmap.md",
+    "docs/agent-handoffs/ai-living-world-stage1-20261205.md"
   ],
   "traits": {
     "editable": true,
@@ -95,13 +96,17 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 1 source handoff to follow.",
-      "evidence": []
+      "note": "Stage 1 handoff records implementation SHA and pending acceptance.",
+      "evidence": [
+        "docs/agent-handoffs/ai-living-world-stage1-20261205.md"
+      ]
     },
     "documentation": {
       "status": "not_run",
-      "note": "Planned living-world extension; no acceptance claimed.",
-      "evidence": []
+      "note": "Stage 1 API and ownership documented; complete authored data and UI docs pending.",
+      "evidence": [
+        "docs/agent-handoffs/ai-living-world-stage1-20261205.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
