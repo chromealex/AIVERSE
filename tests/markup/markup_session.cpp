@@ -1,5 +1,6 @@
 #include "engine/markup/MarkupSession.h"
 #include "engine/markup/MarkupImage.h"
+#include "engine/markup/MarkupPixelPicking.h"
 #include "engine/render/CameraPng.h"
 #include <cstdlib>
 #include <limits>
@@ -130,5 +131,52 @@ int main() {
     scene.serial=a.serial;
     scene.candidates[0].screen.x=nan;
     check(!validSceneContext(scene,a));
+    // Synthetic exact-size ID attachments; not a claim of GPU execution.
+    const FrameKey pixelFrame{8,77,32,32};
+    PixelOwnership ownership;
+    ownership.frame=pixelFrame;
+    ownership.coverage=PixelCoverage::OpaqueOnly;
+    const PixelOwner p1{4,(std::uint64_t(2)<<32)|42},p2{4,(std::uint64_t(3)<<32)|42};
+    ownership.owners={p1,p2,p1}; // multiple draw tokens, same ECS owner
+    ownership.rgba.resize(32*32*4);
+    ownership.depth.assign(32*32,.4f);
+    const auto setPixel=[&](int x,int y,std::uint32_t token) {
+        const auto bytes=encodePixelToken(token);
+        std::copy(bytes.begin(),bytes.end(),ownership.rgba.begin()+(y*32+x)*4);
+    };
+    setPixel(4,4,1);setPixel(5,4,3);setPixel(7,7,2);
+    setPixel(8,8,UINT32_MAX);setPixel(30,30,2);
+    ownership.depth[4*32+4]=.2f;
+    ownership.depth[4*32+5]=.7f;
+    check(pixelToken(encodePixelToken(0x89abcdefu).data())==0x89abcdefu);
+    std::uint64_t work=100000;
+    const Stroke area{Tool::Rectangle,{{0,0},{.5f,.5f}}};
+    const auto region=inspectPixelRegion(ownership,pixelFrame,area,work);
+    check(region && region->pixels==256 && region->nonEcs==252 && region->unresolved==1);
+    check(region->hits.size()==2 && region->hits[0].owner==p1 && region->hits[0].pixels==2);
+    check(region->hits[0].depthPixels==2 && region->hits[0].minDepth==.2f && region->hits[0].maxDepth==.7f);
+    check(region->hits[1].owner==p2 && region->hits[1].pixels==1);
+    auto staleKey=pixelFrame;++staleKey.serial;
+    check(!inspectPixelRegion(ownership,staleKey,area,work));
+    auto staleEpoch=pixelFrame;++staleEpoch.epoch;
+    check(!inspectPixelRegion(ownership,staleEpoch,area,work));
+    const auto ellipse=inspectPixelRegion(ownership,pixelFrame,{Tool::Ellipse,{{0,0},{.5f,.5f}}},work);
+    check(ellipse && ellipse->pixels<256 && ellipse->pixels>0);
+    const auto polygon=inspectPixelRegion(ownership,pixelFrame,{Tool::Pen,{{0,0},{.5f,0},{0,.5f},{0,0}}},work);
+    check(polygon && polygon->shape==RegionPixelReport::Shape::Polygon && polygon->pixels<256);
+    const auto open=inspectPixelRegion(ownership,pixelFrame,{Tool::Pen,{{0,0},{.5f,.5f}}},work);
+    check(open && open->shape==RegionPixelReport::Shape::OpenPenBounds);
+    const auto arrow=inspectPixelRegion(ownership,pixelFrame,{Tool::Arrow,{{0,0},{.25f,.25f}}},work);
+    check(arrow && arrow->shape==RegionPixelReport::Shape::ArrowTip && arrow->pixels>0);
+    const auto report=pixelOwnershipReport({pixelFrame,{area},"test"},ownership);
+    check(report && report->find("generation=2")!=std::string::npos && report->find("opaque only")!=std::string::npos);
+    std::uint64_t tiny=1;
+    const auto rejected=inspectPixelRegion(ownership,pixelFrame,area,tiny);
+    check(rejected && rejected->budgetExceeded && rejected->hits.empty());
+    setPixel(9,9,99);
+    const auto invalid=inspectPixelRegion(ownership,pixelFrame,area,work);
+    check(invalid && invalid->invalidToken && invalid->hits.empty());
+    ownership.depth.pop_back();
+    check(!validPixelOwnership(ownership,pixelFrame));
     std::cout << "MARKUP session checks passed\n";
 }
