@@ -125,13 +125,13 @@
     },
     {
       "id": "behavior",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "layer": "simulation",
       "status": "cpp-foundation",
       "source": "libraries/include/aiverselib/Behavior.h",
       "skill": "skills/ai/aiverse-behavior/SKILL.md",
-      "summary": "Shared-budget GOAP/HTN/BT, context, adaptive/social AI, authored graphs and accepted-command training capture",
-      "notes": "All twelve policy areas have first implementations. Optional shared ECS budget routes seven decision channels, with one common command gate and accepted-command capture. Focused admission/capture tests passed exact-blob GCC/Clang/sanitizers. Native all-channel fixture, real owner wiring, Studio/MCP and full acceptance remain unverified.",
+      "summary": "Shared-budget GOAP/HTN/BT, adaptive/social AI, authored runtime settings and accepted-command training capture",
+      "notes": "All twelve policy areas have first implementations. Authored optional shared-budget/capture settings and explicit native setup; Studio graph and settings source, shared graph facade and dedicated MCP authoring. Focused prior policy and isolated TS settings checks passed; native/Studio/MCP and full acceptance remain unverified.",
       "verifiedPlatforms": [],
       "cmakeTarget": "AIVERSE::lib_behavior",
       "runtime": "header",
@@ -163,7 +163,8 @@
         "libraries/include/aiverselib/BehaviorDecisionEcs.h",
         "libraries/include/aiverselib/BehaviorCapture.h",
         "libraries/include/aiverselib/BehaviorCaptureEcs.h",
-        "libraries/include/aiverselib/BehaviorPerception.h"
+        "libraries/include/aiverselib/BehaviorPerception.h",
+        "libraries/include/aiverselib/BehaviorAuthoredEcs.h"
       ]
     },
     {
