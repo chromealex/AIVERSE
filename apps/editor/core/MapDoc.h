@@ -131,6 +131,7 @@ bool singlePlayerPlayable(const MapData& d, const Json& rulesJson);
 // map) instead of an inline "corners" array; smaller maps keep the inline array.
 constexpr size_t kInlineCornersMax = 257 * 257;
 
+class PreviewMapReadScope;
 class MapDoc {
 public:
     MapData data;
@@ -231,7 +232,7 @@ private:
     void ensureLayers();
     struct HistoryEntry {MapData data;uint64_t id=0;std::string label;};
     bool loadImpl(const std::string& file,std::string* err,bool restoreHistory,
-                  class PreviewMapReadScope* preview=nullptr);
+                  PreviewMapReadScope* preview=nullptr);
     void restoreHistoryCheckpoint();
     std::shared_ptr<void> beginHistorySave(const std::string& file);
     void saveHistoryCheckpoint();
