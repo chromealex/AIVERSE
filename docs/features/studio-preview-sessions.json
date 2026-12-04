@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 2b strict planet preparation and built-in primitive material path committed; full dependency coverage, GPU acceptance and bridge remain incomplete.",
+      "note": "Stage 2b planet/primitive preparation, linked GPU fixture and explicit submission/retirement phases committed; native validation and bridge outstanding.",
       "evidence": []
     },
     "architecture": {
@@ -92,7 +92,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 1 and 2a focused ownership/readback tests passed previously; updated stage 2b ownership test passed GCC/Clang Release with exact Git blob identity. Full Studio/native GPU checks not run. Stage 2b scheduler/delivery standalone tests passed GCC and Clang Release (4 executions; 7 exact Git blob hashes). Map read scope standalone test passed GCC/Clang Release with three exact blob hashes; no MapDoc/native link or GPU acceptance. Portable asset audit fixture passed GCC/Clang Release with three exact blob hashes; no linked Studio or GPU acceptance. Portable asset versions fixture passed GCC 14.2 and Clang 17 Release with three exact blob hashes; no linked Studio or GPU acceptance. Planet/primitive native integration not run. Linked studio_preview_gpu acceptance registered for Metal/Linux Vulkan; not built or run.",
+      "note": "Stage 1 and 2a focused ownership/readback tests passed previously; updated stage 2b ownership test passed GCC/Clang Release with exact Git blob identity. Full Studio/native GPU checks not run. Stage 2b scheduler/delivery standalone tests passed GCC and Clang Release (4 executions; 7 exact Git blob hashes). Map read scope standalone test passed GCC/Clang Release with three exact blob hashes; no MapDoc/native link or GPU acceptance. Portable asset audit fixture passed GCC/Clang Release with three exact blob hashes; no linked Studio or GPU acceptance. Portable asset versions fixture passed GCC 14.2 and Clang 17 Release with three exact blob hashes; no linked Studio or GPU acceptance. Planet/primitive native integration not run. Linked studio_preview_gpu acceptance registered for Metal/Linux Vulkan; not built or run. GPU fixture expanded with post-submission close, stale texture rejection and surviving camera; native execution NOT RUN.",
       "evidence": [
         "apps/studio-native/tests/StudioPreviewReadbackTests.cpp",
         "docs/agent-handoffs/studio-preview-sessions-stage1.md",
@@ -117,7 +117,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage2b-map-source.md",
         "docs/agent-handoffs/studio-preview-sessions-stage2b-asset-audit.md",
         "docs/agent-handoffs/studio-preview-sessions-stage2b-asset-versions.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage2b-planet-primitives.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage2b-planet-primitives.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage2b-gpu-lifecycle.md"
       ]
     },
     "documentation": {
@@ -166,7 +167,8 @@
     "apps/studio-native/tests/StudioPreviewAssetVersionsTests.cpp",
     "docs/agent-handoffs/studio-preview-sessions-stage2b-asset-versions.md",
     "docs/agent-handoffs/studio-preview-sessions-stage2b-planet-primitives.md",
-    "apps/studio-native/tests/StudioPreviewSessionsGpuTests.cpp"
+    "apps/studio-native/tests/StudioPreviewSessionsGpuTests.cpp",
+    "docs/agent-handoffs/studio-preview-sessions-stage2b-gpu-lifecycle.md"
   ],
   "traits": {
     "editable": false,

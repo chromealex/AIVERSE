@@ -6,7 +6,9 @@
 #if !defined(__APPLE__)
 #include "engine/gfx/vulkan/Vulkan.h"
 #endif
+#include <array>
 #include <chrono>
+#include <utility>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -69,11 +71,11 @@ editor::DocEntity primitive(const char* id,float x,const char* json){
     editor::DocEntity entity;entity.id=id;entity.type="object";entity.x=x;entity.z=4;
     entity.extra=Json::parse(json);return entity;
 }
-void writeTexture(const fs::path& file){
-    // 2x2 uncompressed, 24-bit top-origin TGA, constant red.
+void writeTexture(const fs::path& file,bool blue=false){
+    // 2x2 uncompressed, 24-bit top-origin TGA, constant red or blue.
     std::array<unsigned char,30> bytes{};
     bytes[2]=2;bytes[12]=2;bytes[14]=2;bytes[16]=24;bytes[17]=32;
-    for(size_t i=18;i<bytes.size();i+=3)bytes[i+2]=255;
+    for(size_t i=18;i<bytes.size();i+=3)bytes[i+(blue?0:2)]=255;
     std::ofstream out(file,std::ios::binary);
     out.write(reinterpret_cast<const char*>(bytes.data()),std::streamsize(bytes.size()));
     require(bool(out),"Failed to write texture fixture");
@@ -127,16 +129,37 @@ int aiverseMain(int argc,char** argv){
         require(dominant(second.pixels.rgba,1)>128,"Green sphere absent from camera B");
         require(first.pixels.rgba!=second.pixels.rgba,"Camera outputs identical");
 
+        // A successful queued frame must not leak pixels after an external
+        // texture edit. The replacement is deliberately the same byte size.
+        ta=renderer.submit(11,a,160,160,source);require(bool(ta),"Texture resubmit rejected");settle(renderer);
+        const auto texturePath=root/"content"/"red.tga";
+        const auto oldStamp=fs::last_write_time(texturePath);
+        writeTexture(texturePath,true);
+        fs::last_write_time(texturePath,oldStamp+std::chrono::seconds(5));
+        const auto stale=take(renderer,11,*ta);
+        require(!stale.error.empty()&&stale.pixels.rgba.empty(),"Stale texture pixels published");
+        ta=renderer.submit(11,a,160,160,source);require(bool(ta),"Texture reload rejected");settle(renderer);
+        const auto reloaded=take(renderer,11,*ta);verifyPixels(reloaded);
+        require(dominant(reloaded.pixels.rgba,2)>128,"Blue replacement texture absent");
+        require(reloaded.pixels.rgba!=first.pixels.rgba,"Texture reload did not change pixels");
+
         // A ready result becomes stale when the camera generation changes.
         ta=renderer.submit(11,a,160,160,source);require(bool(ta),"Resubmit rejected");settle(renderer);
         renderer.update(11,a,source.document,right);
         require(renderer.take(11).empty(),"Old camera pixels published");
         ta=renderer.submit(11,a,160,160,source);require(bool(ta),"Updated camera rejected");
         renderer.service();
-        const bool observedOutstanding=renderer.inFlightCount()>0;
+        require(renderer.submittedCount()==1&&renderer.inFlightCount()==1,
+                "Close fixture must reach post-submission, pre-retirement state");
         renderer.close(11,a);settle(renderer);
         require(renderer.take(11).empty(),"Closed session published a frame");
-        std::cout<<"close after service: outstanding ticket observed="<<observedOutstanding<<"\n";
+        require(renderer.submittedCount()==0,"Closed ticket retained after retirement");
+        // The surviving owner must still be able to render its own camera.
+        tb=renderer.submit(22,b,160,160,source);require(bool(tb),"Surviving owner rejected");
+        settle(renderer);
+        const auto surviving=take(renderer,22,*tb);verifyPixels(surviving);
+        require(surviving.frame.camera==right&&dominant(surviving.pixels.rgba,1)>128,
+                "Closing camera A disturbed camera B");
         renderer.closeOwner(22);settle(renderer);
 
         // Authored planet terrain uses the real shared surface preparation.
@@ -174,6 +197,8 @@ int aiverseMain(int argc,char** argv){
             const fs::path output=argv[1];fs::create_directories(output);
             require(render::cameraWritePngRgba8((output/"preview-a.png").string(),160,160,first.pixels.rgba)&&
                     render::cameraWritePngRgba8((output/"preview-b.png").string(),160,160,second.pixels.rgba)&&
+                    render::cameraWritePngRgba8((output/"preview-reloaded.png").string(),160,160,reloaded.pixels.rgba)&&
+                    render::cameraWritePngRgba8((output/"preview-surviving.png").string(),160,160,surviving.pixels.rgba)&&
                     render::cameraWritePngRgba8((output/"preview-planet.png").string(),160,160,globeFrame.pixels.rgba),"Evidence write failed");
         }
         std::cout<<"Studio independent native GPU preview PASS\n";return 0;

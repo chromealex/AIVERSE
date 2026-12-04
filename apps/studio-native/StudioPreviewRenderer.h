@@ -59,6 +59,8 @@ public:
     // alive: GPU retirement is not proven. No new submissions after shutdown.
     bool shutdown();
     size_t inFlightCount()const{return sessions_.inFlightCount();}
+    // Submitted tickets not yet retired; this is not a GPU fence.
+    size_t submittedCount()const;
 private:
     std::vector<Output> collect();
     struct Slot;

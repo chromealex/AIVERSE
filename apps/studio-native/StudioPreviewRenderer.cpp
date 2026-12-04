@@ -76,6 +76,11 @@ std::optional<StudioPreviewRenderer::Id> StudioPreviewRenderer::submit(Id owner,
 void StudioPreviewRenderer::service(){
     for(auto& output:collect())delivery_.publish(sessions_,std::move(output));
 }
+size_t StudioPreviewRenderer::submittedCount()const{
+    size_t count=0;
+    for(const auto& slot:slots_)if(slot->frame&&slot->submitted)++count;
+    return count;
+}
 bool StudioPreviewRenderer::needsService()const{
     if(stopping_)return false;
     for(const auto& slot:slots_)
@@ -150,6 +155,10 @@ std::vector<StudioPreviewRenderer::Output> StudioPreviewRenderer::collect(){
                 });
                 if(!job.scene->previewAssetError().empty())
                     throw std::runtime_error(job.scene->previewAssetError());
+                // Leave retirement to the next service call, including on an
+                // RHI that delivers the readback synchronously. Both slots can
+                // submit before either performs the resource-idle wait.
+                continue;
             }catch(const std::exception& e){job.error=e.what();if(job.scene)job.scene->cancelMapCapture();}
         }
         if(job.submitted&&!job.readback->ready()&&job.error.empty()){
