@@ -34,7 +34,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 4: HMAC-authenticated short-lived proposal, same-frame local Material preview and terminal receipt through shared Debug client. PBR scalar owner, exact revision and rollback wired; real GPU/native acceptance pending.",
+      "note": "Stage 5: common authenticated Texture proposals now select bounded procedural graph adapter, asynchronous preparation and cancellation, existing preview/accept/rollback and receipts. No new transport; GPU backend limitations and deployment remain.",
       "evidence": []
     },
     "architecture": {
