@@ -4294,7 +4294,8 @@
           "date": "2026-11-25"
         },
         {
-          "status": "planned",
+          "id": "locomotion-map-contacts",
+          "status": "in-progress",
           "target": null,
           "title": "Уступы и вода на картах FPS",
           "titleEn": "Ledges and water in FPS maps",
