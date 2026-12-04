@@ -10,7 +10,10 @@
     "engine/render/LocalFogData.h",
     "engine/render/Prisma.cpp",
     "tests/render/local_fog.cpp",
-    "skills/visuals/aiverse-prisma/references/atmosphere.md"
+    "skills/visuals/aiverse-prisma/references/atmosphere.md",
+    "docs/handoffs/prisma-stage-project-local-fog.md",
+    "docs/evidence/prisma-local-fog-project.json",
+    "docs/evidence/prisma-local-fog-project.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -20,93 +23,115 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending project loading checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Shared project configuration, parser checks and native captures recorded in the stage handoff.",
+      "evidence": [
+        "docs/handoffs/prisma-stage-project-local-fog.md"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending project loading checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Shared project configuration, parser checks and native captures recorded in the stage handoff.",
+      "evidence": [
+        "docs/handoffs/prisma-stage-project-local-fog.md"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending project loading checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Shared project configuration, parser checks and native captures recorded in the stage handoff.",
+      "evidence": [
+        "docs/handoffs/prisma-stage-project-local-fog.md"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending project loading checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Shared project configuration, parser checks and native captures recorded in the stage handoff.",
+      "evidence": [
+        "docs/handoffs/prisma-stage-project-local-fog.md"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending project loading checks.",
+      "status": "not_applicable",
+      "note": "Optional renderer configuration without new graph, simulation, panel or operation.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending project loading checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Shared project configuration, parser checks and native captures recorded in the stage handoff.",
+      "evidence": [
+        "docs/handoffs/prisma-stage-project-local-fog.md"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending project loading checks.",
+      "status": "not_applicable",
+      "note": "Optional renderer configuration without new graph, simulation, panel or operation.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending project loading checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Shared project configuration, parser checks and native captures recorded in the stage handoff.",
+      "evidence": [
+        "docs/handoffs/prisma-stage-project-local-fog.md"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending project loading checks.",
+      "status": "not_applicable",
+      "note": "Optional renderer configuration without new graph, simulation, panel or operation.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending project loading checks.",
+      "note": "Cross-platform, performance and publication gates pending.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending project loading checks.",
+      "note": "Cross-platform, performance and publication gates pending.",
       "evidence": []
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending project loading checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Shared project configuration, parser checks and native captures recorded in the stage handoff.",
+      "evidence": [
+        "docs/handoffs/prisma-stage-project-local-fog.md"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending project loading checks.",
+      "status": "not_applicable",
+      "note": "Optional renderer configuration without new graph, simulation, panel or operation.",
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending project loading checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Shared project configuration, parser checks and native captures recorded in the stage handoff.",
+      "evidence": [
+        "docs/handoffs/prisma-stage-project-local-fog.md"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending project loading checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Shared project configuration, parser checks and native captures recorded in the stage handoff.",
+      "evidence": [
+        "docs/evidence/prisma-local-fog-project.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending project loading checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Shared project configuration, parser checks and native captures recorded in the stage handoff.",
+      "evidence": [
+        "docs/handoffs/prisma-stage-project-local-fog.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending project loading checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Shared project configuration, parser checks and native captures recorded in the stage handoff.",
+      "evidence": [
+        "docs/handoffs/prisma-stage-project-local-fog.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Pending project loading checks.",
+      "note": "Cross-platform, performance and publication gates pending.",
       "evidence": []
     }
   },
@@ -115,8 +140,14 @@
       "aiverse-prisma"
     ],
     "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "studio_panels": [
+      "scene"
+    ],
+    "studio_methods": [
+      "studio.viewportRect"
+    ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/prisma-local-fog-project.json"
+  ]
 }
