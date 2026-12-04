@@ -471,3 +471,42 @@ updated, not executed. Full CMake/CTest, MSL/GLSL compile, GPU, Studio,
 camera-adaptive microdetail, GLES and A05s measurement not run/implemented.
 Next: native verification and sampling convergence, more irregular
 reaction geometry, camera-adaptive detail and mobile integration.
+
+## Stage 3M — optional 3D reaction network and convergence diagnostic (partial)
+
+Part::isoNetwork (0..1, default 0) blends an additional advected scalar
+ridge field with IsoFront and adds cavity erosion. Tier zero and network
+zero preserve the prior formula. It remains a compact visual field, not
+a physical chemistry or topological connectivity solver. GPU sheet0.x
+is shape-specific for IsoFront, no change to 128-byte part stride.
+The alternative fireNetwork() preset modifies only isoNetwork (.65)
+on the five IsoFront parts; 13 parts total. fireIso() remains the A/B
+reference. Preview argument 7 selects 0=sheet, 1=iso, 2=network (default),
+argument 8 selects 1..256 midpoint steps.
+Example: ./functional_fire_preview 2.1 .3 frame.ppm 96 1 .72 2 192.
+
+Local exact hashes for optics, Field, fire preset and preview matched
+GitHub. Standalone C++ build with the previous minimal math/volume-helper
+subset, g++ -std=c++17 -O3 -fopenmp -Wall -Wextra -Werror.
+Independent -O2 probe: 2322432 samples, 28625 occupied, 30672 changed;
+finite conservative support, tier-zero parity, valid 13-part preset,
+ground mask and atomic invalid edit PASS. Native fixture source updated,
+not executed. Two 96x120 A/B stills, six 80x100 animation frames generated
+with actual Field::march and identical camera/exposure/lighting.
+
+New examples/spectrafx/functional_fire_convergence.cpp (compiled -O3)
+reports emission/absorption-only CPU midpoint convergence for 3840 rays
+on a 32x40 grid at 3 times (1.8,2.1,2.4), axis-aligned view, tier 3,
+extinction 3.8, reference 256 steps. Relative L1 errors in integrated RGB
+sum, relative L1 alpha and missed bright rays (reference RGB sum > .02,
+candidate < .001):
+32: .436337 / .021932 / 20
+64: .260661 / .008746 / 5
+128: .132354 / .003294 / 1
+192: .072920 / .001603 / 0.
+Reference is not ground truth and excludes lighting. These are CPU
+quadrature errors, not GPU quality or FPS. Visual result remains stylized.
+Full native build/CTest, MSL/GLSL compile, GPU, Studio, GLES/A05s NOT RUN.
+Camera-adaptive detail and better integration remain pending. Next:
+test higher-resolution reference and per-ray occupied-interval sampling,
+avoid blindly reducing steps on mobile; validate GPU shader variants.
