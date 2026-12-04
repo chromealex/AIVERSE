@@ -3,6 +3,7 @@
   "id": "warcraft3-world",
   "owner": "Warcraft III import",
   "changed_paths": [
+    "tests/tests.cpp",
     "engine/view/game/GameTerrain.cpp",
     "engine/view/game/GameTerrainRender.cpp",
     "engine/view/game/GameTerrainRender.h",

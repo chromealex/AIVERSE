@@ -1,5 +1,7 @@
 """Synthetic transposed W3E/WPM coverage for native world installation."""
 import base64
+import json
+import tempfile
 from pathlib import Path
 import sys
 import unittest
@@ -16,6 +18,32 @@ def fixture(width=6, height=4):
 
 
 class NativeWorld(unittest.TestCase):
+    def test_install_with_bound_native_vegetation(self):
+        from test_warcraft3_stage3 import make_project
+        from install_scene import plan, install
+        with tempfile.TemporaryDirectory() as tmp:
+            project, extracted = make_project(Path(tmp), with_model=False)
+            terrain_file = extracted / 'terrain.json'
+            terrain = json.loads(terrain_file.read_text())
+            for vertex in terrain['verticesRowMajorBottomLeft']:
+                vertex[1] = 512
+                vertex[2] |= 64
+            terrain_file.write_text(json.dumps(terrain))
+            names = {'doodad:ATtr': 'existing', 'unit:hfoo': 'existing', 'unit:uDNR': 'existing'}
+            payloads, copies, report = plan(project, extracted, native_world=True,
+                                            type_map=names, strict=True)
+            self.assertEqual(report['boundCount'], 3)
+            install(project, payloads, copies)
+            game = json.loads((project / 'game.json').read_text())
+            registered, = game['maps']
+            scene = json.loads((project / registered['file']).read_text())
+            self.assertEqual(scene['size'], [4, 5])
+            self.assertEqual(scene['terrain']['rows'], ['~~~~'] * 5)
+            self.assertEqual(scene['terrainWaterSource'], 'nereidWater')
+            lake, = scene['nereidWater']['surfaces']
+            self.assertEqual(lake['surfaceY'], 4)
+            self.assertEqual([e['type'] for e in scene['entities']], ['existing'] * 3)
+
     def test_rectangular_shallows(self):
         scene, terrain = fixture()
         flags = bytearray(6*4*16)
