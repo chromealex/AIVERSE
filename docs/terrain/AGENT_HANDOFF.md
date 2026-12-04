@@ -4487,3 +4487,7 @@ See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k10.md` (parent `cf
 ## Geometry Clipmap integration branch — stage 6c7k11a
 
 See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k11a.md` (parent `935ee6a651e36645b232ecdf6d9ad3a902e3c8fc`). Standalone MACRO3 direct ray path authored; continuous/composite terrain relief and displaced receivers remain open. Full build/CTest/catalog/native GPU NOT RUN.
+
+## Mobile terrain lighting, 2026-12-04
+
+See docs/agent-handoffs/strata-mobile-light-2026-12-04.md for revision 32394a90a7b1694433dc00c8a526f9dd7311f33d, affected paths, compatibility, measured Android performance and remaining checks.
