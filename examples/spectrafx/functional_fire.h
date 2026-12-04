@@ -15,18 +15,19 @@ inline Definition fire(){
     for(uint32_t i=0;i<9;++i){
         Part tongue;
         const float angle=float(i)*2.39996323f;
-        const float height=.42f+.08f*float(i%5);
-        tongue.center={.12f*std::cos(angle),height,.12f*std::sin(angle)};
-        tongue.radius={.19f+.035f*float(i%3),height,.19f+.035f*float(i%3)};
+        const float height=.38f+.105f*float(i%5);
+        const float spread=.10f+.04f*float(i%3);
+        tongue.center={spread*std::cos(angle),height,spread*std::sin(angle)};
+        tongue.radius={.22f+.035f*float(i%3),height,.22f+.035f*float(i%3)};
         tongue.shape=PartShape::Sheet;
         tongue.sheet={std::remainder(angle,6.28318530718f),.18f,.58f,1.f,3.8f+.17f*float(i%3)};
         tongue.taper=.83f;tongue.edgePower=.8f;
-        tongue.cooling=.43f;
+        tongue.cooling=.49f;
         tongue.start=float(i)*.055f;tongue.duration=.75f+float(i%4)*.13f;
         tongue.period=tongue.duration;
         tongue.strength={.2f,1,.2f,.25f};tongue.size={.75f,1.1f,.75f,.45f};
-        tongue.temperature=8;tongue.density=.12f;tongue.thermalKelvin=2600;
-        tongue.thermalGain=52;tongue.reactionContrast=.42f;tongue.noise=.85f;tongue.frequency=3.5f;tongue.seed=43+i*37;
+        tongue.temperature=8;tongue.density=.12f;tongue.thermalKelvin=2350;
+        tongue.thermalGain=42;tongue.reactionContrast=.46f;tongue.noise=.85f;tongue.frequency=3.5f;tongue.seed=43+i*37;
         tongue.minDetail=i>=6?1:0;
         d.parts[d.count++]=tongue;
     }
