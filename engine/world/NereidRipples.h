@@ -73,12 +73,12 @@ public:
     }
     render::NereidRippleSelectionQuery selectionQuery(
         std::shared_ptr<const render::NereidRippleSelectionSource> source,uint64_t waterId,
-        double originX,double originZ,double minX,double maxX,double minZ,double maxZ)const{
+        double originX,double originZ,double minX,double maxX,double minZ,double maxZ,size_t maxPacket=16)const{
         render::NereidRippleSelectionQuery q;
         q.source=std::move(source);
         const auto body=render::rippleSelectionBody(waterId);
         q.row.bounds={float(minX-originX),float(minZ-originZ),float(maxX-originX),float(maxZ-originZ)};
-        q.row.bodyBudget={body[0],body[1],uint32_t(packetBudget_),1};
+        q.row.bodyBudget={body[0],body[1],uint32_t(std::min(packetBudget_,std::clamp(maxPacket,size_t(1),size_t(16)))),1};
         q.exactBounds={minX,minZ,maxX,maxZ};
         return q.valid()?q:render::NereidRippleSelectionQuery{};
     }
@@ -135,7 +135,7 @@ public:
     // proximity to the tile centre. Work per tile is bounded by 256 pulses.
     NereidRippleShaderPacket shaderPacketForTile(
             uint64_t waterId,double originX,double originZ,
-            double minX,double maxX,double minZ,double maxZ) const {
+            double minX,double maxX,double minZ,double maxZ,size_t maxPacket=16) const {
         NereidRippleShaderPacket result{};
         queryStats_={};
         if(waterId==0 || !(minX<=maxX && minZ<=maxZ))return result;
@@ -177,7 +177,7 @@ public:
             queryStats_.inspected=ripples_.size();
             for(size_t i=0;i<ripples_.size();++i)visit(i);
         }
-        const auto count=std::min(packetBudget_,used);
+        const auto count=std::min({packetBudget_,used,std::clamp(maxPacket,size_t(1),size_t(16))});
         queryStats_.exactCandidates=used;queryStats_.selected=count;
         std::partial_sort(candidates.begin(),candidates.begin()+count,candidates.begin()+used,[](const auto& a,const auto& b) {
             return a.distance==b.distance?a.index<b.index:a.distance<b.distance;

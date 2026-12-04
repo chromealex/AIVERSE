@@ -545,9 +545,10 @@ void LightSystem::setClouds(float coverage, float strength, float scale, float o
     u_.sky[0] = coverage > 0.0f ? std::clamp(strength, 0.0f, 1.0f) : 0.0f;
 }
 
-bool LightSystem::beginReflection(int viewW, int viewH, float3 clear) {
+bool LightSystem::beginReflection(int viewW, int viewH, float3 clear,int divisor) {
     if (!reflectionsWanted() || viewW <= 0 || viewH <= 0) return false;
-    const int w = std::max(viewW / 2, 16), h = std::max(viewH / 2, 16);
+    divisor=std::clamp(divisor,2,4);
+    const int w = std::max(viewW / divisor, 16), h = std::max(viewH / divisor, 16);
     if(w!=reflW_ || h!=reflH_ || !reflColor_.valid() ||
        !reflDepth_.valid() || reflectionLinear_!=linearScene_) {
         gfx::TextureDesc td;

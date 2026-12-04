@@ -48,6 +48,7 @@ for spec in \
     'aiverse_nereid_ripple_atlas_test:nereid_ripple_atlas' \
     'aiverse_nereid_ripple_scheduler_test:nereid_ripple_scheduler' \
     'aiverse_nereid_ripple_feedback_test:nereid_ripple_feedback' \
+    'aiverse_nereid_water_governor_test:nereid_water_governor' \
     'aiverse_nereid_gles_ripple_gpu_cull_test:nereid_gles_ripple_gpu_cull' \
     'aiverse_nereid_gles_ripple_selection_test:nereid_gles_ripple_selection' \
     'aiverse_ecs_nereid_review_fixes_test:ecs_nereid_review_fixes_test' \

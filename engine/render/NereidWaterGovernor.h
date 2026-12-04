@@ -1,0 +1,86 @@
+// Presentation-only, host-owned frame budget; no ECS or RHI dependency.
+#pragma once
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+namespace aiverse::render {
+enum class NereidWaterTier:uint8_t {Full,Moderate,Reduced,Minimum};
+struct NereidWaterBudget {
+    NereidWaterTier tier=NereidWaterTier::Full;
+    float lodDistanceScale=1.f,footprintScale=1.f;
+    uint32_t distantRippleBudget=16,reflectionDivisor=2;
+};
+inline constexpr NereidWaterBudget nereidWaterBudget(NereidWaterTier tier){
+    switch(tier){
+        case NereidWaterTier::Moderate:return {tier,.85f,1.25f,12,2};
+        case NereidWaterTier::Reduced:return {tier,.70f,1.5f,8,3};
+        case NereidWaterTier::Minimum:return {tier,.55f,2.f,4,4};
+        default:return {};
+    }
+}
+inline constexpr float nereidWaterMarker(NereidWaterTier tier){
+    switch(tier){
+        case NereidWaterTier::Moderate:return .3125f;
+        case NereidWaterTier::Reduced:return .375f;
+        case NereidWaterTier::Minimum:return .4375f;
+        default:return .25f;
+    }
+}
+inline uint32_t nereidDistantRippleBudget(NereidWaterBudget budget,double x,double z,
+        double minX,double maxX,double minZ,double maxZ){
+    if(!std::isfinite(x)||!std::isfinite(z)||!std::isfinite(minX)||!std::isfinite(maxX)||
+       !std::isfinite(minZ)||!std::isfinite(maxZ)||minX>maxX||minZ>maxZ)return 16;
+    const double dx=std::max({minX-x,0.0,x-maxX}),dz=std::max({minZ-z,0.0,z-maxZ});
+    return std::hypot(dx,dz)<=24.0?16:budget.distantRippleBudget;
+}
+struct NereidWaterFrameSample {
+    uint64_t serial=0,revision=0;
+    double cpuMs=-1,gpuMs=-1;
+    bool waterVisible=false;
+};
+class NereidWaterGovernor {
+    int fps_=0;
+    NereidWaterTier tier_=NereidWaterTier::Full;
+    uint64_t revision_=1,lastSerial_=0;
+    unsigned over_=0,under_=0,dwell_=0;
+    double filteredMs_=0;
+public:
+    bool enabled()const{return fps_>=15&&fps_<=240;}
+    int targetFps()const{return fps_;}
+    uint64_t revision()const{return revision_;}
+    double filteredMs()const{return filteredMs_;}
+    NereidWaterBudget budget()const{return nereidWaterBudget(tier_);}
+    void setTargetFps(int fps){
+        if(fps<15||fps>240)fps=0;
+        if(fps==fps_)return;
+        fps_=fps;tier_=NereidWaterTier::Full;++revision_;
+        over_=under_=dwell_=0;filteredMs_=0;lastSerial_=0;
+    }
+    static bool validMs(double ms){return std::isfinite(ms)&&ms>0&&ms<=1000;}
+    bool observe(NereidWaterFrameSample sample){
+        if(!enabled()||!sample.serial||sample.serial<=lastSerial_||sample.revision!=revision_)return false;
+        lastSerial_=sample.serial;
+        if(!sample.waterVisible||(!validMs(sample.cpuMs)&&!validMs(sample.gpuMs))){
+            over_=under_=0;return false;
+        }
+        // CPU and GPU can overlap. Use max, not their sum or fake utilization.
+        const double cost=std::max(validMs(sample.cpuMs)?sample.cpuMs:0.0,
+                                   validMs(sample.gpuMs)?sample.gpuMs:0.0);
+        filteredMs_=filteredMs_>0?filteredMs_*.85+cost*.15:cost;
+        const double target=1000.0/fps_;
+        if(filteredMs_>target*1.08){over_=std::min(over_+1,60u);under_=0;}
+        else if(filteredMs_<target*.80){under_=std::min(under_+1,60u);over_=0;}
+        else over_=under_=0;
+        dwell_=std::min(dwell_+1,60u);
+        auto next=tier_;
+        if(dwell_>=12&&over_>=6&&tier_!=NereidWaterTier::Minimum)
+            next=NereidWaterTier(uint8_t(tier_)+1);
+        else if(dwell_>=12&&under_>=45&&tier_!=NereidWaterTier::Full)
+            next=NereidWaterTier(uint8_t(tier_)-1);
+        if(next==tier_)return false;
+        tier_=next;++revision_;over_=under_=dwell_=0;filteredMs_=0;
+        return true;
+    }
+};
+}

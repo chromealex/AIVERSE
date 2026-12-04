@@ -503,6 +503,9 @@ struct Bench {
     float3 macroShadowAnchor{}; bool macroShadowAnchored=false;
     std::vector<std::string> cameraNames;
     std::map<uint64_t,size_t> tags;
+    std::map<int,render::NereidWaterGovernor> waterGovernors;
+    struct WaterGovernorPending {int camera=0;render::NereidWaterFrameSample sample{};};
+    std::map<uint64_t,WaterGovernorPending> waterGovernorPending;
     gfx::PassDesc output;
     std::function<void(gfx::Device::CaptureFn)> readOutput;
     int width=1280,height=720,view=0,frame=0,drain=0,sequenceCaptures=0,timeOfDayView=-1;
@@ -1675,6 +1678,11 @@ struct Bench {
             if(auto it=tags.find(t.tag);it!=tags.end()) {
                 rows.at(it->second).set("gpuMs",
                     t.valid?Json::number(t.milliseconds,6):Json());
+                if(auto p=waterGovernorPending.find(t.tag);p!=waterGovernorPending.end()){
+                    auto sample=p->second.sample;sample.gpuMs=t.valid?t.milliseconds:-1.0;
+                    if(auto g=waterGovernors.find(p->second.camera);g!=waterGovernors.end())g->second.observe(sample);
+                    waterGovernorPending.erase(p);
+                }
                 tags.erase(it);lastProgress=Clock::now();
             }
     }
@@ -1875,6 +1883,12 @@ struct Bench {
             screen.setVolumetricLight(light);
         }
         water.configure(config);
+        auto& waterGovernor=waterGovernors[ci];
+        const auto targetFps=config.getInt("nereidGovernorFps",0);
+        waterGovernor.setTargetFps(targetFps>=15&&targetFps<=240?int(targetFps):0);
+        const auto waterTier=waterGovernor.budget().tier;
+        const auto waterRevision=waterGovernor.revision();
+        water.setWaterTier(waterTier);
         water.prepare(d,camera.eye());
         const float waterDelta=options.previewSeconds>0&&previousWaterPreviewTime>=0
             ?float(std::max(0.0,previewTime-previousWaterPreviewTime)):1.f/60.f;
@@ -1894,6 +1908,7 @@ struct Bench {
             ?post.renderSizeForOutput(width,height):std::pair{width,height};
         renderer.beginScene(options.profile=="hdr"
             ?post.jitteredCamera(camera,rw,rh):screen.jittered(camera,rw,rh),rw,rh);}
+        renderer.setNereidWaterTier(waterTier);
         if(config.has("macroMode"))
             renderer.setMacroAutoDetail(config.getStr("macroMode")=="auto");
         if(config.has("modelWindRig"))modelWindRig.apply(renderer,
@@ -2044,6 +2059,11 @@ struct Bench {
             if(readOutput)readOutput(cb);else d.captureNextFrame(cb);
         }
         d.endPass();if(ownsFrame)d.endFrame();const auto end=Clock::now();
+        if(waterGovernor.enabled()&&measuring&&ownsFrame){
+            render::NereidWaterFrameSample sample{thisTag,waterRevision,ms(start,end),-1.0,water.scene().drawStats().draws!=0};
+            if(timed&&waterGovernorPending.size()<64)waterGovernorPending.emplace(thisTag,WaterGovernorPending{ci,sample});
+            else if(!timed)waterGovernor.observe(sample);
+        }
         if(measuring){
             Json r=Json::object();r.set("camera",Json::string(cameraNames[size_t(ci)]));r.set("sample",Json::number(int64_t(frame-options.warmup)));
             r.set("cpuEncodeMs",Json::number(ms(encodeStart,encodeEnd),6));r.set("cpuFrameMs",Json::number(ms(start,end),6));
@@ -2097,6 +2117,14 @@ struct Bench {
             r.set("nereidRippleSchedulerDispatchRows",Json::number(int64_t(rippleAtlas.schedulerDispatchRows)));
             r.set("nereidRippleSchedulerCandidatePairs",Json::number(int64_t(rippleAtlas.scheduler.candidatePairs)));
             r.set("nereidRippleSchedulerEstimatedBytes",Json::number(int64_t(rippleAtlas.scheduler.uploadBytes)));
+            const auto& wb=renderer.nereidWaterGovernorBudget();
+            r.set("nereidGovernorFps",Json::number(int64_t(waterGovernor.targetFps())));
+            r.set("nereidGovernorTier",Json::number(int64_t(wb.tier)));
+            r.set("nereidGovernorGeometryScale",Json::number(double(wb.lodDistanceScale)));
+            r.set("nereidGovernorFootprintScale",Json::number(double(wb.footprintScale)));
+            r.set("nereidGovernorRippleBudget",Json::number(int64_t(wb.distantRippleBudget)));
+            r.set("nereidGovernorReflectionDivisor",Json::number(int64_t(wb.reflectionDivisor)));
+            r.set("nereidGovernorFilteredMs",Json::number(waterGovernor.filteredMs()));
             r.set("nereidRippleFeedbackEnabled",Json::fromBool(rippleAtlas.feedbackEnabled));
             r.set("nereidRippleFeedbackCpuSamples",Json::number(int64_t(rippleAtlas.feedbackCpuSamples)));
             r.set("nereidRippleFeedbackGpuSamples",Json::number(int64_t(rippleAtlas.feedbackGpuSamples)));

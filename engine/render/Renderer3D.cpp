@@ -573,7 +573,7 @@ void Renderer3D::setPresentationTime(float seconds) {
 }
 
 void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
-    rippleSchedulerLoad_={};
+    rippleSchedulerLoad_={};waterGovernorBudget_={};
     customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
     customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
     staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
@@ -3039,7 +3039,7 @@ bool Renderer3D::bindMeshDrawState(const DrawItem& it) {
     // Only the opt-in GLES low-shadow shader interprets the extra marker.
     if(markedWater && !(it.flags&kDrawNereidCascade) && it.waterBounds.valid &&
        it.waterIndexCount && it.color.w<0.99f && (nereidWaveLodActive()||nereidOpticsLodActive()))
-        u.params[0]-=0.25f;
+        u.params[0]-=nereidWaterMarker(waterGovernorBudget_.tier);
     u.params[1] = it.specular;
     u.params[2] = (it.flags & kDrawNoReceiveShadow) ? 0.f : 1.f;
     u.params[3] = it.emissive;

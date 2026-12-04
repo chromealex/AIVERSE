@@ -953,8 +953,13 @@ void main() {
     // The marker is uniform for a draw, so derivatives run before any
     // fragment-dependent branches. Only tiled ring packets receive it.
     float waveFootprint=0.0;
-    if(u_params.x==-1.25 || u_params.x==-2.25)
-        waveFootprint=nereidWaveFootprint(v_wpos.xz,length(u_camPos.xyz-v_wpos));
+    // Exact fractional draw tags leave reflection/cascade thresholds intact.
+    float governorMarker=fract(-u_params.x);
+    bool governorWater=(u_params.x>-2.5&&u_params.x<-0.5)&&
+        (governorMarker==0.25||governorMarker==0.3125||governorMarker==0.375||governorMarker==0.4375);
+    float governorScale=governorMarker==0.3125?1.25:(governorMarker==0.375?1.5:(governorMarker==0.4375?2.0:1.0));
+    if(governorWater)
+        waveFootprint=nereidWaveFootprint(v_wpos.xz,length(u_camPos.xyz-v_wpos))*governorScale;
 #endif
 #if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD)
     // Preserve resolved shoreline coverage and optical absorption.
@@ -1002,13 +1007,13 @@ void main() {
     // Uniform ring marker; evaluate derivatives before divergent foam branches.
     // Bound both advected phases, including gradients of spatial currents.
     float rapidCellsPerPixel=0.0;
-    if(u_params.x==-1.25 || u_params.x==-2.25){
+    if(governorWater){
         highp vec2 rapidP0=v_wpos.xz-waterFlow.xy*currentTime0;
         highp vec2 rapidP1=v_wpos.xz-waterFlow.xy*currentTime1;
         float px0=max(length(dFdx(rapidP0)),length(dFdy(rapidP0)));
         float px1=max(length(dFdx(rapidP1)),length(dFdy(rapidP1)));
         float gate=smoothstep(24.0,64.0,length(u_camPos.xyz-v_wpos));
-        float cells=max(px0,px1)*abs(u_waterHydraulics.w)*1.3*gate;
+        float cells=max(px0,px1)*abs(u_waterHydraulics.w)*1.3*gate*governorScale;
         if(!isnan(cells)&&!isinf(cells))rapidCellsPerPixel=cells;
     }
 #endif

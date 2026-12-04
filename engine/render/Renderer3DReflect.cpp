@@ -37,6 +37,7 @@ void Renderer3D::renderReflection() {
     if (!water) return;
     const float planeY = water->model.transformPoint((water->mesh->boundsMin + water->mesh->boundsMax) * 0.5f).y;
     const int w = sceneW_ > 0 ? sceneW_ : dev_->framebufferWidth(), h = sceneH_ > 0 ? sceneH_ : dev_->framebufferHeight();
+    const int divisor=(water->flags&kDrawWaterSurface)?int(waterGovernorBudget_.reflectionDivisor):2;
 
     // mirror across y = planeY; flipping clip-space x as well keeps the triangle winding (back-face
     // culling stays valid), the shader flips u back
@@ -51,10 +52,10 @@ void Renderer3D::renderReflection() {
     // Dispatch STRATA before lights.beginReflection starts the GPU pass;
     // Renderer3D owns every later material binding and indexed draw.
     prepareStrataAuxiliaryGpuPackets(
-        GpuIndexedPass::PlanarReflection,viewProj_,w,h);
+        GpuIndexedPass::PlanarReflection,viewProj_,divisor==2?w:std::max(w/divisor,16),divisor==2?h:std::max(h/divisor,16));
 
     const float3 sky = (lighting.fogColor + lighting.skyColor) * 0.5f;
-    if (lights.beginReflection(w, h, sky)) {
+    if (lights.beginReflection(w, h, sky,divisor)) {
         reflectionPlaneY_ = planeY;
         reflectionPlaneValid_ = true;
         dev_->setPipeline(litPipe_);

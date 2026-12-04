@@ -360,7 +360,7 @@ public:
     }
     static lib::nereid::WaterSurfaceLod selectedLod(
             const NereidSceneSurface& s,const Vec3* observer,
-            std::optional<lib::nereid::WaterSurfaceLod> previous=std::nullopt) {
+            std::optional<lib::nereid::WaterSurfaceLod> previous=std::nullopt,float governorScale=1.f) {
         using L=lib::nereid::WaterSurfaceLod;
         if(!s.autoLod || !observer)return s.mesh.lod;
         if(!s.useGeometry && s.body.footprint==lib::nereid::WaterFootprint::Infinite)
@@ -394,9 +394,10 @@ public:
         // Schmitt trigger around each boundary avoids uploads while the
         // camera jitters within a narrow range. From Far, require crossing
         // the lower threshold; from Near, require crossing the upper one.
-        const double h=s.lodHysteresis;
-        const double mid=double(s.mediumDistance),far=double(s.farDistance);
         const double d=std::sqrt(sq);
+        const double scale=d<=24.0||!std::isfinite(governorScale)?1.0:double(std::clamp(governorScale,.55f,1.f));
+        const double h=s.lodHysteresis*scale;
+        const double mid=double(s.mediumDistance)*scale,far=double(s.farDistance)*scale;
         if(previous==L::Near) {
             if(d<=mid+h)return L::Near;
             return d>far+h?L::Far:L::Medium;
@@ -482,6 +483,8 @@ public:
             opts.originZ=source.body.center.z.toDouble();
         }
     }
+    // Shared residency: host chooses one tier before preparing geometry.
+    void setWaterTier(render::NereidWaterTier tier){waterBudget_=render::nereidWaterBudget(tier);}
     void update(gfx::Device& device,const Vec3* observer=nullptr,
             const std::function<Vec3(uint64_t,Vec3,Vec3)>& resolveFlow={},
             uint64_t flowResolverRevision=0) {
@@ -510,7 +513,7 @@ public:
             auto& slot=slots_[i];
             if(!slot.visible)continue;
             auto opts=slot.source.mesh;
-            opts.lod=selectedLod(slot.source,observer,slot.selectedLod);
+            opts.lod=selectedLod(slot.source,observer,slot.selectedLod,waterBudget_.lodDistanceScale);
             slot.selectedLod=opts.lod;
             if(observer) {
                 opts.cameraX64=observer->x.toDouble();
@@ -657,6 +660,7 @@ public:
         const double worldOriginZ=double(origin.z)*double(cellSize);
         const double worldOriginY=double(origin.y)*double(cellSize);
         drawStats_={};
+        const auto& viewBudget=renderer.nereidWaterGovernorBudget();
         const auto rippleSource=ripples&&renderer.nereidRippleSelectionRequested()?
             ripples->selectionSource(worldOriginX,worldOriginZ):std::shared_ptr<const render::NereidRippleSelectionSource>{};
         const auto recordRippleQuery=[&](){
@@ -727,15 +731,17 @@ public:
                 for(const auto& tile:slot.gpu->tiles()) {
                     if(tile.indexCount){++drawStats_.draws;drawStats_.triangles+=tile.indexCount/3;}
                     if(!tile.materialSampleContinues || !sampled) {
+                        const size_t maxPacket=observer_?render::nereidDistantRippleBudget(viewBudget,observer_->x.toDouble(),observer_->z.toDouble(),
+                            tile.minX,tile.maxX,tile.minZ,tile.maxZ):16;
                         selection=rippleSource?ripples->selectionQuery(rippleSource,slot.source.id,worldOriginX,worldOriginZ,
-                            tile.minX,tile.maxX,tile.minZ,tile.maxZ):render::NereidRippleSelectionQuery{};
+                            tile.minX,tile.maxX,tile.minZ,tile.maxZ,maxPacket):render::NereidRippleSelectionQuery{};
                         selection.deferred=selection.canDefer()&&slot.source.style.opacity<0.99f;
                         if(selection.deferred){
                             packet={};++drawStats_.rippleDeferredQueries;
                         }else{
                             packet=ripples?ripples->shaderPacketForTile(
                                 slot.source.id,worldOriginX,worldOriginZ,
-                                tile.minX,tile.maxX,tile.minZ,tile.maxZ):NereidRippleShaderPacket{};
+                                tile.minX,tile.maxX,tile.minZ,tile.maxZ,maxPacket):NereidRippleShaderPacket{};
                             recordRippleQuery();
                         }
                         wind=windField?windField->sample(tile.centerX,tile.centerZ).shaderUniform():
@@ -797,6 +803,7 @@ public:
         return count;
     }
 private:
+    render::NereidWaterBudget waterBudget_{};
     render::NereidFlowTextureCache flowTextures_;
     size_t nextFlow_=0;
     std::vector<Slot> slots_;

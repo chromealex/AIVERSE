@@ -35,6 +35,7 @@
 #include "NereidRippleGpuSelection.h"
 #include "NereidRippleScheduler.h"
 #include "NereidRippleFeedback.h"
+#include "NereidWaterGovernor.h"
 #include "PrismaMotionTextureInput.h"
 #include "LumaWeaveAoMotionRaster.h"
 #include "HybridAoReceiverRegion.h"
@@ -1808,6 +1809,9 @@ public:
     // Optional measured host load for the current view. Set after beginScene;
     // missing/invalid samples remain unknown, not fabricated utilization.
     void setNereidRippleSchedulerLoad(RippleSchedulerLoad load){rippleSchedulerLoad_=load;}
+    // Host applies one immutable quality tier after beginScene, per view.
+    void setNereidWaterTier(NereidWaterTier tier){waterGovernorBudget_=nereidWaterBudget(tier);}
+    const NereidWaterBudget& nereidWaterGovernorBudget()const{return waterGovernorBudget_;}
     // Soft resident-cache budget, applied on the next successful capture.
     // Zero retains only the current full-size pair; retired GPU memory is separate.
     void setSceneCaptureCacheBudget(uint64_t bytes) { sceneCaptureCacheBudget_=bytes; }
@@ -2676,6 +2680,7 @@ private:
     bool rippleSelectionRequested_=false,rippleSelectionShader_=false;
     RippleSchedulerMode rippleSchedulerMode_=RippleSchedulerMode::Auto;
     RippleSchedulerLoad rippleSchedulerLoad_{};
+    NereidWaterBudget waterGovernorBudget_{};
     bool rippleSchedulerAccepted_=false,rippleFeedbackEnabled_=false;
     RippleFeedbackHistory rippleFeedback_{};
     struct RippleFeedbackPending {uint64_t tag=0,epoch=0;RippleFeedbackKey key{};double cpuEncodeMs=0;};

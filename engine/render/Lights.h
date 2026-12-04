@@ -215,7 +215,7 @@ public:
     void setWaterReflections(bool on) { reflectOn_ = on; }
     bool waterReflections() const { return reflectOn_; }
     bool reflectionsWanted() const { return reflectOn_ && quality_ == LightQuality::High && dev_; }
-    bool beginReflection(int viewW, int viewH, float3 clearColor);   // opens the pass (half res)
+    bool beginReflection(int viewW, int viewH, float3 clearColor,int divisor=2); // opens scaled pass
     void endReflection();
     // Diagnostic only: read the *actual planar reflection RTT* after
     // Renderer3D::render() finishes. Fails rather than substitute screen

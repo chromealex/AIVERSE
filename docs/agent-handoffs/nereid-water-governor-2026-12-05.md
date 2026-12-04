@@ -1,0 +1,9 @@
+# NEREID global water governor — 2026-12-05
+
+Base d606a0cb98c5cdd361712f3b8c9b629211197f4f; branch codex/nereid-water-governor-dec05.
+
+Implemented four-tier host-owned water budget policy and actual renderer/scene consumers. Geometry: scales existing finite automatic distance thresholds (original policy within 24m, infinite or authored fixed LOD unchanged). Ripple: per distant tile/material group CPU and GPU selection cap, near/unknown protected, no field mutation. Shader: exact fractional tags extend existing admitted GLSL wave/optics footprint scaling, near gate and full-resolution capture remain; Metal and unsupported shader paths unchanged. Reflections: tagged planar pass target divisor 2/3/4, fresh content, existing retirement; legacy untagged reflection unchanged. No global material/shadow/PRISMA quality changes. Host decides shared residency tier and applies per-view renderer tier. Renderbench optional config nereidGovernorFps 15..240 feeds measured owned-frame CPU wall and asynchronous matching GPU benchmark times (CPU-only if unavailable); per-camera state, revision and serial rejection, default disabled. Uses max(CPU,GPU), EWMA, hysteresis, bounded dwell and slow recovery. Whole-scene costs can originate outside water; no guaranteed target FPS. No new auto approvals; existing experiment switches required for shader filtering.
+
+Added standalone governor CTest and focused CI registration. Actual verification: source inspection and connector push only until standalone/native tests run. Native rendering, visual transitions, memory churn and physical FPS pending; no merge to main.
+
+Changed: engine/render/{NereidWaterGovernor.h,Renderer3D.h,Renderer3D.cpp,Renderer3DReflect.cpp,Lights.h,Lights.cpp,Shaders.h}, engine/world/{NereidRipples.h,NereidWaterScene.h,NereidManifestHost.h}, apps/renderbench/Bench.h, tests/render/nereid_water_governor.cpp, CMakeLists.txt, CI/runner, ocean-lod documentation and this handoff.
