@@ -7,6 +7,10 @@
     "apps/editor/core/AiGraphOps.h",
     "apps/editor/core/GraphOps.h",
     "apps/editor/core/Workspace.cpp",
+    "apps/editor/core/Workspace.h",
+    "apps/studio-native/StudioAgentHistoryPolicy.h",
+    "apps/studio-native/StudioAssetTransfers.cpp",
+    "apps/studio-native/StudioAssetTransfers.h",
     "apps/studio-native/StudioRuntimeInspect.h",
     "apps/studio-native/StudioSession.cpp",
     "apps/studio-native/StudioTools.h",
@@ -36,6 +40,7 @@
     "docs/agent-handoffs/universal-ai-stage8a-20261204.md",
     "docs/agent-handoffs/universal-ai-stage8b-20261204.md",
     "docs/agent-handoffs/universal-ai-stage8c-20261204.md",
+    "docs/agent-handoffs/universal-ai-stage9a-20261204.md",
     "docs/ecs-mechanic-composition.md",
     "docs/encounters.md",
     "docs/evidence/universal-ai-stage1-policy-20261204.md",
@@ -54,6 +59,7 @@
     "docs/handoff/studio-html5/universal-ai-stage7a-20261204.md",
     "docs/handoff/studio-html5/universal-ai-stage7b-20261204.md",
     "docs/handoff/studio-html5/universal-ai-stage7c-20261204.md",
+    "docs/handoff/studio-html5/universal-ai-stage9a-20261204.md",
     "docs/schemas/ai-authoring.schema.json",
     "engine/game/Encounters.cpp",
     "engine/game/Encounters.h",
@@ -140,7 +146,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "All twelve policy areas have first implementations; shared runtime, authored settings, Studio/MCP, runtime diagnostics, waypoint demo, owner-backed perception/reservation queries, opt-in encounter pacing and treaty-only adapters added. Actual production host/content integration, graph history, execution tracing and full acceptance pending.",
+      "note": "All twelve policy areas have first implementations; shared runtime, authored settings, Studio/MCP, native owner adapters and existing-file AI graph replacement history source added. Reversible creation, execution tracing, actual production bindings and acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -160,12 +166,12 @@
     },
     "mcp": {
       "status": "not_run",
-      "note": "Dedicated AI operations and sixth domain in common graph facade registered; built-server stdio and registry audit NOT RUN.",
+      "note": "Linked Studio AI graph replacements use same native publisher. Standalone headless writes remain guarded without Studio history. Built-server/linked acceptance NOT RUN.",
       "evidence": []
     },
     "studio": {
       "status": "not_run",
-      "note": "AI Graph visual controls and Runtime Inspector diagnostics source integrated. Isolated TS suites pass; full Studio/WebView NOT RUN.",
+      "note": "AI Graph visual controls, settings, diagnostics and existing saved graph replacement history source integrated. Creation/headless history and full Studio/WebView acceptance incomplete.",
       "evidence": []
     },
     "inspector": {
@@ -180,7 +186,7 @@
     },
     "graphs": {
       "status": "not_run",
-      "note": "GOAP/HTN visual structure edits and BT leaf/link edits use native validation; isolated adapter checks passed; live graph trace and saved asset history incomplete.",
+      "note": "Existing-file native Studio AI graph replacement uses shared Asset History checkpoint and coordinator. Creation/standalone headless writes not reversible here; graph execution tracing pending.",
       "evidence": []
     },
     "performance": {
@@ -210,7 +216,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 8c isolated GCC 14.2, Clang 17 and Clang ASan/UBSan wave pacing tests PASS (3 runs, two matching Git blobs; rerun successful). CI runs 47401093322 (stage 8b) and 47404081755 (stage 8c docs commit) layer dependency jobs PASS, remaining jobs cancelled. Treaty, full native, Studio/MCP and merged-tree Mac acceptance NOT RUN.",
+      "note": "Stage 9a tests deferred at explicit owner request. Prior focused evidence remains historical; no new native/Studio/MCP/Mac acceptance.",
       "evidence": [
         "docs/evidence/universal-ai-stage1-policy-20261204.md",
         "docs/evidence/universal-ai-stage2-policy-20261204.md",
@@ -228,7 +234,7 @@
     },
     "handoff": {
       "status": "pass",
-      "note": "Stages 1 through 8c handoffs record exact commits, evidence and limitations.",
+      "note": "Stages 1 through 9a handoffs record exact commits, evidence and limitations.",
       "evidence": [
         "docs/agent-handoffs/universal-ai-stage1-20261204.md",
         "docs/agent-handoffs/universal-ai-stage2-20261204.md",
@@ -241,14 +247,15 @@
         "docs/agent-handoffs/universal-ai-stage7c-20261204.md",
         "docs/agent-handoffs/universal-ai-stage8a-20261204.md",
         "docs/agent-handoffs/universal-ai-stage8b-20261204.md",
-        "docs/agent-handoffs/universal-ai-stage8c-20261204.md"
+        "docs/agent-handoffs/universal-ai-stage8c-20261204.md",
+        "docs/agent-handoffs/universal-ai-stage9a-20261204.md"
       ]
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stages 1 through 8c docs updated; full block documentation incomplete.",
+      "note": "Stages 1 through 9a docs updated; full block documentation incomplete.",
       "evidence": [
-        "docs/agent-handoffs/universal-ai-stage8c-20261204.md",
+        "docs/agent-handoffs/universal-ai-stage9a-20261204.md",
         "docs/ecs-mechanic-composition.md"
       ]
     },
