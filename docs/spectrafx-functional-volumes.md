@@ -46,3 +46,17 @@ preset at two angles; it omits full Field noise/mask processing and smoke.
 The image is still too bright at the base, and is not accepted as realistic.
 Next: improve thickness and breakup, add scattering/lighting and render
 the complete native field. GPU/device, full CMake and CTest remain NOT RUN.
+
+## Stage 2C — shared volume renderer integration direction
+
+Analytic fields now include torn finite-width fronts and an optional bounded
+CPU scattering reference. Desktop CTest fixture is registered. The existing
+GpuVolumeRenderer and SpectraVolumeRenderShaders remain unchanged at this
+stage. Next, extend their shared ray integration to accept a functional field
+sampler as an alternative to the existing GpuGasGrid sampler. Reuse existing
+depth clipping, HDR composition, RHI allocation lifetime, scene lighting,
+quality and scene ownership; no second GPU volume renderer or gas solver.
+Retain existing gas path and assets; validate both source types and hybrid
+composition. CPU reference lighting is for validation, not a second production
+lighting model. Exact-source build, CTest, native capture and A05s measurement
+are not verified at this checkpoint.
