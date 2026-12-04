@@ -6,6 +6,7 @@
 #include <aiverselib/BehaviorModelBinding.h>
 #include <aiverselib/BehaviorLivingWorldEcs.h>
 #include <aiverselib/BehaviorPredictionEcs.h>
+#include <aiverselib/BehaviorDialogueEcs.h>
 #include "engine/data/Json.h"
 
 namespace aiverse::lib {
@@ -123,6 +124,22 @@ inline Json inspectAiRuntime(const Simulation& sim,Entity e) {
             item.set("downsidePermille",number(v.downsidePermille));ranked.push(std::move(item));
         }
         row.set("ranked",std::move(ranked));out.set("prediction",std::move(row));
+    }
+    if(const auto* c=w.tryGetConst<AiDialogueComponent>(e)){
+        present=true;Json row=Json::object();row.set("valid",flag(validAiDialogue(*c)));
+        row.set("sampled",flag(c->sampled));row.set("status",number(static_cast<std::uint8_t>(c->result.status)));
+        row.set("work",number(c->result.work));row.set("revision",exact(c->revision));
+        if(c->sampled){
+            stamp(row,c->tick);row.set("conversation",exact(c->conversation));row.set("turn",exact(c->turn));
+            row.set("listenerPacked",exact(c->listener.packed()));row.set("listenerAlive",flag(w.alive(c->listener)));
+        }
+        row.set("revisionMatches",flag(participant&&participant->revision==c->revision));
+        // Trusted local diagnostics expose only choice ID and score, not
+        // actual dialogue text or the speaker's disclosure mask.
+        if(validAiDialogue(*c)&&c->result.status==AiDialogueStatus::Chosen){
+            row.set("choice",exact(c->result.choice));row.set("score",exact(c->result.score));
+        }
+        out.set("dialogue",std::move(row));
     }
     if (const auto* p=w.tryGetConst<AiPlanningInputComponent>(e)) {
         present=true;Json row=Json::object();

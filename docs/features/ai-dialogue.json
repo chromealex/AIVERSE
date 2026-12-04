@@ -26,7 +26,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Stage 1 contextual dialogue ranking, disclosure admission, persistent proposal, shared command gate and optional Narrative Graphs Choose adapter implemented at source level.",
       "evidence": []
     },
     "architecture": {
@@ -46,22 +46,22 @@
     },
     "mcp": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Existing ai_graph operations accept optional Dialogue cap. No dedicated live dialogue command or authoring operation.",
       "evidence": []
     },
     "studio": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Existing AI runtime settings expose optional Dialogue cap and read-only proposal diagnostics; contextual option authoring UI pending.",
       "evidence": []
     },
     "inspector": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Native and Studio read-only proposal status, listener, conversation, turn, choice ID and score. No dialogue text or disclosure mask exposed by this new projection.",
       "evidence": []
     },
     "persistence": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "ai.dialogue.proposal v1 and shared budget v4 with v1–v3 decoders; verification deferred.",
       "evidence": []
     },
     "graphs": {
@@ -81,7 +81,7 @@
     },
     "dependencies": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Optional narrative adapter composes existing NarrativeScenes API; no automatic narrative setup or duplicate scene owner.",
       "evidence": []
     },
     "headless": {
@@ -96,7 +96,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "User explicitly deferred testing; no new tests or compilation run.",
       "evidence": []
     },
     "handoff": {

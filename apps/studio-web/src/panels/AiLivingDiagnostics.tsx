@@ -12,8 +12,8 @@ function Values({labels,values}:{labels:string[];values:unknown}){
  return <dl className="studio-runtime__fields">{labels.map((n,i)=><div key={n}><dt>{n}</dt><dd>{text(values[i])} / 1000</dd></div>)}</dl>;
 }
 export default function AiLivingDiagnostics({data}:{data:Record<string,unknown>}){
- const memory=object(data.episodicMemory),person=object(data.personality),group=object(data.groupPlan),lod=object(data.decisionLod),goal=object(data.planningInput),proposal=object(data.planningProposal),budget=object(data.sharedBudget),prediction=object(data.prediction),learning=object(data.onlineLearning);
- if(!memory&&!person&&!group&&!lod&&!prediction&&!learning)return null;
+ const memory=object(data.episodicMemory),person=object(data.personality),group=object(data.groupPlan),lod=object(data.decisionLod),goal=object(data.planningInput),proposal=object(data.planningProposal),budget=object(data.sharedBudget),prediction=object(data.prediction),learning=object(data.onlineLearning),dialogue=object(data.dialogue);
+ if(!memory&&!person&&!group&&!lod&&!prediction&&!learning&&!dialogue)return null;
  return <StudioSection title="Living World (read only)">
   {person&&<details open><summary>Personality and current affect</summary>
    {person.valid!==true?<StudioAlert tone="warning">Invalid native profile state.</StudioAlert>:<><Values labels={names} values={person.traits}/><Values labels={emotions} values={person.affect}/></>}
@@ -51,6 +51,10 @@ export default function AiLivingDiagnostics({data}:{data:Record<string,unknown>}
    {learning.valid===true&&Array.isArray(learning.values)&&learning.values.slice(0,128).map((v,i)=>{const p=object(v);return p?<details key={i}><summary>Context {text(p.context)} · action {text(p.action)}</summary>
     <dl className="studio-runtime__fields">{['visits','rewardMilli','lastReceipt'].map(k=><div key={k}><dt>{k}</dt><dd>{text(p[k])}</dd></div>)}</dl>
    </details>:null;})}
+  </details>}
+  {dialogue&&<details open><summary>Dialogue · {dialogue.sampled===true?(['Invalid','Budget exceeded','No eligible choice','Choice proposed'][Number(dialogue.status)]??'Unknown'):'Not sampled'}</summary>
+   <StudioAlert>Contextual narrative proposal, not a confirmed spoken line. {dialogue.lastCompletedTick===true&&dialogue.revisionMatches===true?'Last completed tick.':'Historical or unsampled result.'}</StudioAlert>
+   <dl className="studio-runtime__fields">{['conversation','turn','listenerPacked','listenerAlive','choice','score','tick','work'].map(k=><div key={k}><dt>{k}</dt><dd>{text(dialogue[k])}</dd></div>)}</dl>
   </details>}
   {budget&&<dl className="studio-runtime__fields"><div><dt>Global reserved credits</dt><dd>{text(budget.reservedCredits)} / {text(budget.tickCredits)}</dd></div><div><dt>Global grants</dt><dd>{text(budget.grants)}</dd></div></dl>}
  </StudioSection>;
