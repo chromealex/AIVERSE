@@ -416,6 +416,12 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME ecs_cross_genre_mechanics_test
         COMMAND aiverse_ecs_cross_genre_mechanics_test)
 endif()
+# Shared AI planning acceptance (native independent ECS hosts).
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_ecs_ai_planning_test tests/ecs_ai_planning_test.cpp)
+    target_link_libraries(aiverse_ecs_ai_planning_test PRIVATE aiverse_engine AIVERSE::lib_behavior)
+    add_test(NAME ecs_ai_planning_test COMMAND aiverse_ecs_ai_planning_test)
+endif()
 include(engine/game/native/Build.cmake)
 # agent-mech: mechanics of the top-100 strategy games plan (stances, transports, ...)
 file(GLOB AIVERSE_MECH_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/engine/game/Mech*.cpp)
