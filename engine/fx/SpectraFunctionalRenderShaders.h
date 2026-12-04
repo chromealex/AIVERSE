@@ -18,11 +18,17 @@ float sheetNoise(float3 p){
                 mix(float(sheetHash(b+int3(0,1,1))),float(sheetHash(b+int3(1,1,1))),f.x),f.y);
     return mix(a,c,f.z)*(1.0f/16777215.0f);
 }
-float sheetBand(float3 n,float time,float seed,float taper,float4 s,float rise,float twist,uint detail){
+float sheetBand(float3 n,float time,float seed,float taper,float4 s,float rise,float twist,uint detail,float vortex){
     float h=0.5f*(n.y+1.0f),w=1.0f-taper*h;
+    float t=time*rise,adv=h*3.4f-t*0.75f;
     float angle=s.x+twist*h*h*(0.8f+0.2f*sin(time*0.9f+seed));
+    if(vortex>0.0f&&detail>0u){
+        float radial=n.x*n.x+n.z*n.z;
+        float roll=2.0f*sheetNoise(float3(radial*1.7f+seed,adv*1.6f,t*0.23f))-1.0f;
+        angle+=vortex*1.65f*smooth01(h*2.5f)*roll;
+    }
     float cs=cos(angle),sn=sin(angle);
-    float u=cs*n.x+sn*n.z,v=-sn*n.x+cs*n.z,t=time*rise,adv=h*3.4f-t*0.75f;
+    float u=cs*n.x+sn*n.z,v=-sn*n.x+cs*n.z;
     float q=(u-0.24f*h*(2.0f*sheetNoise(float3(seed,adv,0))-1.0f))/w;
     if(abs(q)>=1.0f)return 0.0f;
     float fold=s.z*(0.35f+0.65f*h)*(2.0f*sheetNoise(float3(q*1.6f+seed,adv,0.31f*t))-1.0f);
@@ -35,6 +41,10 @@ float sheetBand(float3 n,float time,float seed,float taper,float4 s,float rise,f
         float fine=detail>1u?sheetNoise(float3(q*8.2f+seed,adv*6.4f,2.1f+t*0.5f)):0.5f;
         float cut=smooth01((0.75f*pattern+0.25f*fine-0.43f)*5.0f);
         coverage=max(0.0f,1.0f-tear*1.65f*cut);thin=1.0f-0.65f*tear*cut;
+    }
+    if(vortex>0.0f&&detail>0u){
+        float grain=sheetNoise(float3(q*4.3f+seed,adv*4.1f,t*0.37f));
+        thin*=1.0f-vortex*0.58f*smooth01((grain-0.15f)*1.5f);
     }
     float band=abs(v-fold)/(s.y*(1.0f-0.5f*h)*thin);
     if(band>=1.0f)return 0.0f;
@@ -86,7 +96,7 @@ float4 functionalAt(float3 p,float3 maskPos FIELD_ARG){
         float4 o=PART_DATA[b+2u],e=PART_DATA[b+3u],m=PART_DATA[b+4u];
         float4 s=PART_DATA[b+5u],v=PART_DATA[b+6u];
         float h=0.5f*(n.y+1.0f),seed=v.w,support=0.0f;
-        if(c.w>1.5f)support=sheetBand(n,time,seed,m.x,s,v.x,m.y,detail);
+        if(c.w>1.5f)support=sheetBand(n,time,seed,m.x,s,v.x,m.y,detail,m.z);
         else if(c.w>0.5f){
             float phase=seed+h*5.2f-time*4.2f;
             n.x-=m.y*h*sin(phase);n.z-=m.y*h*cos(phase*0.83f);
