@@ -93,6 +93,17 @@ In two 1280 × 800 Studio captures the water reached the shore without gaps
 on all 520 sampled rows. The rightmost quarter of the image, entirely above
 water, matched pixel for pixel. This checks one stepped terrain profile.
 
+### Android rendering
+
+On Galaxy A05s (OpenGL ES, 1200 × 540), the same camera viewed a valley with
+a river. An infinite ocean at elevation 2 m covered the valley floor while
+the roofs remained visible. The control omitted only the ocean. Both scenes
+used the same native library and application code. With captures deferred
+until after four five-second intervals, the last three intervals measured
+56.5, 56.3 and 56.0 fps without the ocean and 14.0, 13.9 and 14.0 fps with it.
+This measures the cost of enabling the entire ocean pass in this scene.
+It does not isolate the cost of the rings from shading and scene capture.
+
 ## Files
 
 `engine/world/nereid/NereidWaterSurfaceMesh.h` (ring mesh and policy),
