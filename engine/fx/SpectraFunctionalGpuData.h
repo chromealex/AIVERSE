@@ -87,7 +87,7 @@ inline bool compileGpuProgram(const Definition& d,float seconds,uint32_t detail,
         dst.optical={f.density,f.rootFade,f.thermalKelvin,f.thermalGain};
         dst.emission={f.emission.x,f.emission.y,f.emission.z,f.cooling};
         dst.motion={f.taper,f.shape==PartShape::Sheet?f.sheet.twist:f.bend,f.warp,f.edgePower};
-        dst.sheet0={f.sheet.yaw,f.sheet.thickness,f.sheet.folds,f.sheet.breakup};
+        dst.sheet0={f.shape==PartShape::Plume?f.sheet.twist:f.sheet.yaw,f.sheet.thickness,f.sheet.folds,f.sheet.breakup};
         dst.sheet1={f.sheet.rise,f.noise,f.frequency,float(f.seed%4096u)*.173f};
         dst.flags={float(f.maskBits&~d.globalMaskBits),ex,ez,f.reactionContrast};
     }
