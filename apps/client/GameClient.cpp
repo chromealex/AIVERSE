@@ -1787,6 +1787,9 @@ bool GameClient::hostPaused() const {
     return hostCanControl() && (hostPaused_ || screen_ == Screen::Paused || topDownPaused());
 }
 bool GameClient::hostCanStep() const {
+#if !defined(NDEBUG)
+    if(pausedPresentation_||pausedPresentationFault_)return false;
+#endif
     return hostCanControl() && hostPaused_ && screen_ == Screen::Playing && !topDownPaused();
 }
 bool GameClient::hostCheckpoint(bool restore) {
@@ -1811,6 +1814,9 @@ bool GameClient::setHostSpeed(double speed) {
     hostSpeed_=speed;return true;
 }
 bool GameClient::setHostPaused(bool paused) {
+#if !defined(NDEBUG)
+    if(!paused&&(pausedPresentation_||pausedPresentationFault_))return false;
+#endif
     if (!hostCanControl()) return false;
     if (!paused) pendingHostSteps_ = 0;
     hostPaused_ = paused;
@@ -1937,13 +1943,53 @@ void GameClient::captureMarkupContext(const render::Camera& camera,std::uint64_t
 }
 #endif
 
+#if !defined(NDEBUG)
+bool GameClient::canRenderPausedPresentation() const {
+    // Use only an already published local scene, never a replay/network
+    // session, map-load or hosted target transition.
+    return !pausedPresentation_&&!pausedPresentationFault_&&hostPaused()&&
+        sim_&&!playback_&&!mapJustLoaded_&&!hostColor_.valid()&&
+        scene_.tick==sim_->tick()&&!std::getenv("AIVERSE_CAM_FLY");
+}
+bool GameClient::renderPausedPresentation(gfx::Device& dev) {
+    if(!canRenderPausedPresentation()||!dev.gpuHealthy())return false;
+    auto* const owner=sim_.get();
+    const auto tick=owner->tick();
+    constexpr std::size_t MaxCheckpointBytes=64u*1024u*1024u;
+    std::string before;
+    try {before=owner->serialize();}
+    catch(...) {return false;}
+    if(before.empty()||before.size()>MaxCheckpointBytes)return false;
+    pendingHostSteps_=0;
+    pausedPresentation_=true;
+    struct Reset {bool& flag;~Reset(){flag=false;}} reset{pausedPresentation_};
+    try {
+        frame(dev,0.);
+        // Serialization covers the authoritative command queue and RNG as
+        // well as tick/world. A mismatch is a recovery fault, not a result.
+        if(sim_.get()==owner&&hostPaused()&&owner->tick()==tick&&
+           owner->serialize()==before&&dev.gpuHealthy())return true;
+    } catch(...) {
+        // A caller may not resume or capture a partially executed preview.
+    }
+    pausedPresentationFault_=true;
+    std::fputs("[livepatch] paused presentation invariant failed; restart or verified recovery required\n",stderr);
+    return false;
+}
+#endif
+
 void GameClient::frame(gfx::Device& dev, double dt) {
+#if !defined(NDEBUG)
+    const bool presentationOnly=pausedPresentation_;
+#else
+    constexpr bool presentationOnly=false;
+#endif
 #if !defined(NDEBUG)
     const bool markupContextRequested=markupContextRequested_;
     const auto markupContextEpoch=markupContextEpoch_;
     markupContextRequested_=false;markupContextEpoch_=0;
 #endif
-    if (campaignCamera_ && (screen_ != Screen::Playing || !possessedUnit().valid() || !rules_.possession.firstPerson)) {
+    if (!presentationOnly && campaignCamera_ && (screen_ != Screen::Playing || !possessedUnit().valid() || !rules_.possession.firstPerson)) {
         cam_ = *campaignCamera_;
         campaignCamera_.reset();
         platform::setPointerLock(false);
@@ -1951,8 +1997,8 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     cursorEdge_ = {};
     g_stages.start();
     lensCameras_.collectRetiredTargets();
-    const bool hostFrozen = hostCanControl() && hostPaused_;
-    const bool singleStep = hostFrozen && hostCanStep() && pendingHostSteps_ > 0;
+    const bool hostFrozen = presentationOnly || (hostCanControl() && hostPaused_);
+    const bool singleStep = !presentationOnly && hostFrozen && hostCanStep() && pendingHostSteps_ > 0;
     if (singleStep) --pendingHostSteps_;
     else pendingHostSteps_ = 0;
     if (hostFrozen) dt = 0;
@@ -1997,10 +2043,12 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         return;
     }
     if (!worldScene_ || !sim_ || planet()) horizonFrameTiming_.discard();
-    if (mapJustLoaded_) { dt = 0; mapJustLoaded_ = false; }
-    if (sim_ && screen_ == Screen::Playing) updateBackgroundLoading();
+    if (!presentationOnly && mapJustLoaded_) { dt = 0; mapJustLoaded_ = false; }
+    if (!presentationOnly && sim_ && screen_ == Screen::Playing) updateBackgroundLoading();
     const double backgroundMs = std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-frameStarted).count();
     double worldMs = 0;
+    float alpha = 0;
+    if (!presentationOnly) {
     time_ += dt;
     updateGamepad(float(dt));   // pad input as mouse / key events + camera pan (ClientGamepad.cpp)
     inputShortcuts_.setTopDownEnabled(screen_==Screen::Playing && topDownActive());
@@ -2018,7 +2066,6 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         if(topDownActive())topDownTimedActions(timed);
         else if(!regionSwipe_.enabled && !planet())applyRtsActions(timed);
     }
-    float alpha = 0;
     bool netAdvanced = false;
     updateNet(dt, netAdvanced);   // online: the network session drives the sim, even behind the pause menu
     if (netAdvanced && sim_) {
@@ -2115,8 +2162,9 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             }
         }
     }
+    }
     g_stages.lap(0);   // sim (and everything before it)
-    if (sim_) {
+    if (!presentationOnly && sim_) {
         sceneFromSim(*sim_, scene_, alpha, spectator_ ? 0 : human_);
         scene_.paintLayers = viewScripts_.paintLayers();
         scene_.entityFx = viewScripts_.entityFx();
@@ -2134,7 +2182,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     }
 
     g_stages.lap(1);   // scene
-    if (sim_ && ensureLocalAssets()) {
+    if (!presentationOnly && sim_ && ensureLocalAssets()) {
         // Asset-loading output has no active 3D presentation camera.
         prisma_.retireUnregisteredViews({});
         r3d_.retireUnregisteredObjectMotionViews({});
@@ -2143,9 +2191,12 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         return;
     }
 
-    luaTick(dt);   // game.on("update", fn) in UI scripts
-    updateAudio(dt);
+    if(!presentationOnly) {
+        luaTick(dt);   // game.on("update", fn) in UI scripts
+        updateAudio(dt);
+    }
     overlay_.newFrame(dt);
+    if(!presentationOnly) {
     drawGamepadCursor();
     regionSwipe_.configure(manifest_);
     if (sim_ && regionSwipe_.enabled) {
@@ -2157,6 +2208,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     updateUi();
     renderSelectionPortrait();
     spine_.render(float(dt));   // Spine views into their textures (outside the main pass)
+    }
     g_stages.lap(2);   // ui update
     gfx::PassDesc pass;
     pass.colorTarget = hostColor_;
@@ -2168,13 +2220,13 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     render::LightSystem::PreparedFrame lensLightingSnapshot;
     if (sim_) {
         if (planet()) { // orbit camera -> view-world Camera; space is black
-            cam_ = view_.updatePlanetCamera(scene_.seconds, float(dt), fbH());
+            if(!presentationOnly)cam_ = view_.updatePlanetCamera(scene_.seconds, float(dt), fbH());
             pass.clearColor[0] = pass.clearColor[1] = pass.clearColor[2] = 0.0f;
         }
         // Apply view.set_camera before streaming, culling and drawing so the
         // world and view.to_screen use the same camera in this frame.
-        runViewScripts(screen_ == Screen::Playing ? float(dt) : 0.0f);
-        if (worldScene_ && !planet()) {   // load / unload chunks for where the camera looks (GPU uploads: before the scene pass)
+        if(!presentationOnly)runViewScripts(screen_ == Screen::Playing ? float(dt) : 0.0f);
+        if (!presentationOnly && worldScene_ && !planet()) {   // load / unload chunks for where the camera looks (GPU uploads: before the scene pass)
             horizonFrameTiming_.begin(dev,worldScene_.get());
             const Vec3 focus{Fixed::fromInt(int64_t(cam_.target.x)), Fixed{}, Fixed::fromInt(int64_t(cam_.target.z))};
             const auto worldStarted=std::chrono::steady_clock::now();
@@ -2230,11 +2282,13 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         fx_.setPlanetView(planet() ? &view_ : nullptr);
         const auto graphViewProj=renderCam.proj(float(renderW)/float(std::max(1,int(renderH))),
                                               dev.info().clipDepthZeroToOne)*renderCam.view();
+        if(!presentationOnly) {
         fx_.prepareGraphGpuFrame(*sim_,scene_,renderCam,graphViewProj,int(renderW),int(renderH),
             screen_ == Screen::Playing || screen_ == Screen::Over ? float(dt) : 0.f);
         fx_.prepareGpuFrame(screen_ == Screen::Playing || screen_ == Screen::Over
                                 ? float(std::clamp(dt,0.0,0.1)) : 0.0f,shakenCam);
-        if (view_.strataDebugInset() && !mapLoading_) {
+        }
+        if (!presentationOnly && view_.strataDebugInset() && !mapLoading_) {
             if (!insetR3d_ || insetW_ != int(renderW) || insetH_ != int(renderH)) {
                 if (insetColor_.valid()) dev.destroyTexture(insetColor_);
                 if (insetDepth_.valid()) dev.destroyTexture(insetDepth_);
@@ -2271,7 +2325,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         // Game and Editor Play use the SAME GameClient visual cave owner.
         // GPU preparation occurs outside the renderer pass and never runs
         // from a deterministic Simulation tick or worker thread.
-        if(cavernsVisual_ && !planet()) {
+        if(!presentationOnly && cavernsVisual_ && !planet()) {
             const auto eyecm=terraweave::caverns::PointCm{
                 int64_t(std::llround(double(cam_.target.x)*100.)),
                 cavernsVisual_->suggestedFocusYcm(),
@@ -2349,13 +2403,14 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         if(markupContextRequested)
             captureMarkupContext(renderCam,dev.frameSerial(),float(renderW),float(renderH));
 #endif
-        pendingPings_.clear();
-        pendingOrders_.clear();
+        if(!presentationOnly){pendingPings_.clear();pendingOrders_.clear();}
         g_stages.lap(3);   // view
+        if(!presentationOnly) {
         for (auto& fe : view_.fieldView().takeEffects()) fx_.playEffect(fe.name, fe.pos.x, fe.pos.y + 0.2f, fe.pos.z);   // grid field particles
         natureUpdate(screen_ == Screen::Playing || screen_ == Screen::Over ? float(dt) : 0.0f);
         fx_.update(*sim_, scene_, shakenCam, r3d_.viewProj(),renderW,renderH,
                    screen_ == Screen::Playing || screen_ == Screen::Over ? float(dt) : 0.0f);
+        }
         fx_.drawModels(r3d_);
         fx_.drawChainBeams(r3d_, shakenCam);
         fx_.addLights(r3d_.lights);   // particle lights ("light" module)
@@ -2425,7 +2480,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     ui_.setTarget(hostColor_, hostDepth_);   // linear UI blending reopens this pass
     static const bool hideUi = [] { const char* e = std::getenv("AIVERSE_GEOMETRY_ONLY"); return e && *e && *e != '0'; }();
     if (!hideUi || !sim_) ui_.render();
-    if (cursors_.enabled() && !platform::isTouchDevice())
+    if (!presentationOnly && cursors_.enabled() && !platform::isTouchDevice())
         cursors_.show(platform::pointerLocked() ? std::string{} : cursorState(), time_);
     dev.endPass();
     g_stages.lap(6);   // hud
@@ -2433,7 +2488,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     // A separate offscreen path after the already presented scene/UI pass.
     // Never replay GameView::draw: its animation, event and appearance updates
     // are stateful, even with MotionWeave's universal View adapter.
-    if(lensCamerasActive_ && sim_ && !mapLoading_ && dev.gpuHealthy() &&
+    if(!presentationOnly && lensCamerasActive_ && sim_ && !mapLoading_ && dev.gpuHealthy() &&
        view_.visualFrameReadyFor(mod().state(*sim_).grid,time_)) {
         // Use the actual multi-owner committed epoch, never an unrelated
         // client counter. Failed primary updates cannot be replayed by RT.
@@ -2488,7 +2543,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     }
     // CPU includes full client callback work (not clamped simulation dt);
     // GPU completion is matched later through the tagged gfx query.
-    horizonFrameTiming_.finish(worldScene_.get(),frameStarted);
+    if(!presentationOnly)horizonFrameTiming_.finish(worldScene_.get(),frameStarted);
     if (std::getenv("AIVERSE_STREAM_TRACE") && sim_ && !mapLoading_) {
         static auto previous = frameStarted;
         const double interval = std::chrono::duration<double,std::milli>(frameStarted-previous).count(); previous=frameStarted;
