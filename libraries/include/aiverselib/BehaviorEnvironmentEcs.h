@@ -141,6 +141,39 @@ inline void io(Archive& a,AiSmartSlotComponent& c) {
 inline void registerAiSmartSlotComponent(Simulation& sim) {
     sim.registerPersistentComponent<AiSmartSlotComponent>("ai.smart-slot",1);
 }
+// Read-only discovery of explicitly supplied, generation-safe slot entities.
+// The interaction/visibility owner admits each live object before requesting
+// path and utility measurements. The capacity owner supplies its existing
+// reservation book; discovery creates neither tickets nor ECS components.
+template<class Authorize,class Measure>
+AiQueryResult queryEcsSmartSlots(const World& world,Entity actor,
+    std::span<const Entity> candidates,const systems::ReservationBook& book,
+    const systems::Quantities& capacity,const AiQueryConfig& config,
+    std::size_t budget,std::size_t top,std::size_t ticketBudget,
+    Authorize authorize,Measure measure) {
+    if (!world.alive(actor) || !budget || budget>65536 || !top || top>1024 ||
+        !ticketBudget || ticketBudget>1048576 ||
+        rankEnvironment({},config,budget,top).status!=AiQueryStatus::Complete) return {};
+    if (candidates.size()>budget || (!candidates.empty() &&
+        book.tickets.size()>ticketBudget/candidates.size()))
+        return {AiQueryStatus::BudgetExceeded,{}};
+    std::vector<Entity> ordered(candidates.begin(),candidates.end());
+    std::sort(ordered.begin(),ordered.end(),[](auto a,auto b){return a.packed()<b.packed();});
+    if (std::adjacent_find(ordered.begin(),ordered.end())!=ordered.end()) return {};
+    std::vector<AiSmartSlot> slots;
+    slots.reserve(ordered.size());
+    for (auto slot:ordered) {
+        const auto* c=world.tryGetConst<AiSmartSlotComponent>(slot);
+        if (!c || !world.alive(c->object)) continue;
+        if (!authorize(actor,slot,c->object,c->action)) continue;
+        if (c->capacityKey<=0 || !c->action) return {};
+        const auto sample=measure(actor,slot,c->object);
+        if (!sample || sample->id!=static_cast<std::uint64_t>(c->capacityKey) ||
+            sample->tags!=c->tags) return {};
+        slots.push_back({c->capacityKey,c->object.packed()+1,c->action,*sample});
+    }
+    return queryAvailableSmartObjects(slots,book,capacity,config,budget,top,ticketBudget);
+}
 // Caller resolves actor identity, supplies a canonical ticket, and passes the
 // existing reservation book/capacities. No persistent duplicate of bookings.
 template<class Authorize>
