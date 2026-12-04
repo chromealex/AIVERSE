@@ -25,6 +25,8 @@ inline constexpr AppearanceField appearanceFields[]={
  {"skin.vividLips","VIVID lip tone",0,1,0},
  {"skin.wrinkles","Fine crease contrast",0,1,0},
  {"mouth.enamel","Enamel brightness",.35f,1.2f,.9f},{"mouth.wetness","Tongue and gum moisture",0,1,.5f},
+ {"eyes.lidShadow","Upper lid shadow",0,1,0},
+ {"brows.fibreDetail","Brow strand detail",0,1,0},
  {"eyes.scleraDetail","Sclera texture detail",0,1,.35f},
  {"skin.roughness","Skin roughness",.15f,1,.62f},
  {"skin.oiliness","Oiliness",0,1,.06f},{"skin.wetness","Wetness",0,1,0},

@@ -21,7 +21,7 @@ with tempfile.TemporaryDirectory() as tmp:
     shaped = dict(name="Sculpt", base="Portrait", modelGuid=guid, face=face, values={"body.hipDepth":1.1})
     actor = dict(name="Actor", modelGuid=guid, face=dict(face, meshes=["VividHead"]),
                  materials={"Skin":"skin","Eyes":"eyes","Outfit":"cloth","Hair":"hair"},
-                 values={"eyes.bakedIris":0, "eyes.pupilSize":.044, "eyes.tearFilm":.79, "eyes.irisTexture":.94,
+                 values={"eyes.bakedIris":0, "eyes.pupilSize":.05, "eyes.lidShadow":.83, "brows.fibreDetail":.88, "eyes.tearFilm":.79, "eyes.irisTexture":.94,
                          "eyes.corneaIor":1.376, "eyes.depth":.006, "skin.pores":.46,"skin.complexion":.58,"skin.vividLips":.64, "hair.variation":.42, "hair.diffuseDetail":.9})
     calls = [("human_look_schema", {}), ("human_look_save", look),
              ("human_look_save", dict(look, overwrite=True, hairstyle="../bad")),

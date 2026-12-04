@@ -21,18 +21,29 @@ def atlas(path):
     for i in range(4):
         density = np.zeros((960, 256))
         light = np.zeros_like(density)
-        for _ in range(86):
+        for _ in range(104):
             u = rng.uniform(-108, 108)
             wave = rng.uniform(0, 2*PI)
             center = 128 + u*(1-.22*y) + 6*np.sin(wave+6*y) + rng.uniform(-14,14)*y
-            tip = rng.uniform(.74, 1.03)
-            width = rng.uniform(1.2, 3.6)*np.clip((tip-y)*6, 0, 1)
+            # Break up the silhouette while keeping enough density in the
+            # centre for a stable mip chain. Stagger roots and individual tips.
+            tip = rng.uniform(.59, 1.01)
+            root = rng.uniform(-.12, .055)
+            taper = np.clip((tip-y)*5,0,1)*np.clip((y-root)*14,0,1)
+            width = rng.uniform(1.05, 2.6)*taper*(1-.46*(abs(u)/108)**3)
             coverage = np.clip(width - abs(x-center), 0, 1)
             density += coverage
-            light += coverage*rng.uniform(35, 143)
+            light += coverage*rng.uniform(28, 155)*(.65+.35*np.minimum(1,4*y))
         brightness = light/np.maximum(density, .01)
         image[:960, i*256:(i+1)*256] = np.stack(
             [brightness, brightness*.67, brightness*.45, 255*np.minimum(density, 1)], axis=-1)
+    # Reserve a padded ramp below the filaments for the final scalp ring.
+    # Small coherent variations keep the edge from reading as a solid band.
+    row = np.arange(64)[:,None]
+    phase = 2*PI*np.arange(1024)[None,:]/1024
+    boundary = 38+3*np.sin(43*phase)+2*np.sin(87*phase)
+    fade = np.clip((boundary-row)/26+.5,0,1)
+    image[960:,:,3] = np.rint(255*fade*fade*(3-2*fade)).astype(np.uint8)
     Image.fromarray(image).save(path)
 
 
@@ -83,13 +94,16 @@ class Scalp:
     def mesh(self, style, bust, drape=None):
         rng = np.random.default_rng(430 + STYLES.index(style))
         a = np.linspace(0,2*PI,81)[None,:]
-        p = np.linspace(.001,1,19)[:,None]*(hairline(a)-.075)
+        p = np.linspace(.001,1,19)[:,None]*(hairline(a)+.013+.009*np.sin(23*a))
         cap = self.sample(a,p) + .002*direction(a,p)
         rows = np.arange(18)[:,None]*81 + np.arange(80)
         faces = [np.stack([rows, rows+81, rows+1, rows+1, rows+81, rows+82],axis=-1).reshape(-1,3)]
         points = [cap.reshape(len(cap),-1,3)]
         tangents = [unit(np.gradient(cap[0],axis=0)).reshape(-1,3)]
-        uv = [np.full((19*81,2), [.5,.97])]
+        scalp_uv = np.full((19,81,2), [.5, .952])
+        scalp_uv[:,:,0] = np.linspace(.001,.999,81)
+        scalp_uv[-1,:,1] = .995
+        uv = [scalp_uv.reshape(-1,2)]
 
         sections = [np.full(19*81,-1)]
         def cards(path, out, width, twist, loose=False):
@@ -113,7 +127,10 @@ class Scalp:
             across = unit(np.cross(tangent,out))
             turn = twist[...,None]
             across = np.cos(turn)*across + np.sin(turn)*np.cross(tangent,across)
-            edge = width[...,None]*(1-.70*t**3)*across
+            # Taper both ends so a root at the hairline cannot expose a
+            # rectangular leading edge, even in the opaque coverage pass.
+            root = .08+.92*np.minimum(1,t*steps*.65)
+            edge = width[...,None]*root*(1-.82*t**2)*across
             start = sum(len(item) for item in uv)
             points.append(np.stack([path-edge,path+edge],axis=3).reshape(len(cap),-1,3))
             base = rng.integers(4,size=(n,1,1))
@@ -125,17 +142,17 @@ class Scalp:
         # Fine swept-back edge locks break the regular border at the temples.
         a = np.linspace(-PI,PI,288,endpoint=False)[:,None]
         t = np.linspace(0,1,6)[None,:]
-        p = hairline(a)+rng.uniform(-.065,.037,a.shape)-t*rng.uniform(.18,.4,a.shape)
+        p = hairline(a)+rng.uniform(-.078,.004,a.shape)-t*rng.uniform(.18,.4,a.shape)
         a = a + .09*t*np.sin(a*2)
         out = direction(a,p)
-        cards(self.sample(a,p)+out*(.001+.005*t[...,None]),out,
-              rng.uniform(.00065,.0022,a.shape),.2*np.sin(a*12+t))
+        cards(self.sample(a,p)+out*(-.0006+.007*t[...,None]),out,
+              rng.uniform(.00045,.0013,a.shape),.2*np.sin(a*12+t))
 
         # Wisps follow the surface before lifting away.
         wisps = np.random.default_rng(89)
         a = wisps.uniform(-PI,PI,(156,1))
         t = np.linspace(0,1,7)[None,:]
-        p = hairline(a)*wisps.uniform(.32,1.02,a.shape)-t*wisps.uniform(.12,.48,a.shape)
+        p = hairline(a)*wisps.uniform(.32,.985,a.shape)-t*wisps.uniform(.12,.48,a.shape)
         a = a+wisps.uniform(-.18,.18,a.shape)*t
         out = direction(a,p)
         lift = .001+wisps.uniform(.006,.017,(len(a),1))*np.sin(2.1*t)
@@ -144,9 +161,9 @@ class Scalp:
 
         if style in ("short","curls"):
             curl = style=="curls"
-            n = 570 if curl else 465
+            n = 716 if curl else 620
             a = rng.uniform(-PI,PI,(n,1))
-            p = hairline(a)*np.sqrt(rng.uniform(.001,1,(n,1)))
+            p = (hairline(a)-.038)*np.sqrt(rng.uniform(.001,1,(n,1)))
             t = np.linspace(0,1,15 if curl else 8)[None,:]
             phase = rng.uniform(0,2*PI,a.shape)
             if curl:
@@ -163,16 +180,19 @@ class Scalp:
                 lift = np.maximum(lift,.002)
             out = direction(u,v)
             cards(self.sample(u,v)+lift[...,None]*out,out,
-                  rng.uniform(.004,.009,a.shape) if curl else rng.uniform(.002,.006,a.shape),.44*np.sin(phase+5*t))
+                  rng.uniform(.0023,.0061,a.shape) if curl else rng.uniform(.0013,.0041,a.shape),.44*np.sin(phase+5*t))
         else:
-            n = 250
+            n = 337
             side = rng.choice([-1,1],(n,1))
-            part = rng.uniform(-1.76,.94,(n,1))
+            part = rng.uniform(-1.76,.89,(n,1))
             phase = rng.uniform(0,2*PI,(n,1))
             t = np.linspace(0,1,21)[None,:]
             s = np.minimum(t/.49,1)
             angle = s*1.53
-            x = side*np.sin(angle)*np.cos(part*.56)
+            # Offset the part and let narrow locks cross the centre at the
+            # root. A common x=0 starting plane creates a straight visible seam.
+            parting = .085+.028*np.sin(5*part)+rng.uniform(-.041,.041,part.shape)
+            x = side*np.sin(angle)*np.cos(part*.56)+(parting-.043*side)*(1-s)**3
             z = np.sin(part)*(1-.52*s**2)
             y = np.cos(part)*np.cos(angle)
             u = np.arctan2(x,z)
@@ -189,7 +209,7 @@ class Scalp:
                 path[...,0] += side*(.011+.014*np.sin(12*fall+phase*.22))*np.minimum(1,fall*5)
                 path[...,2] += .012*np.cos(12*fall+phase*.25)*np.minimum(1,fall*5)
                 path[...,2] += .023*fall*np.maximum(0,np.sin(part))
-            cards(path,out,rng.uniform(.005,.012,(n,1)),.35*np.sin(phase+6*t),loose=True)
+            cards(path,out,rng.uniform(.003,.0085,(n,1)),.35*np.sin(phase+6*t),loose=True)
             # Continue the layers down the back. The side locks alone leave
             # an empty wedge between the neck and the silhouette in front view.
             a = np.linspace(1.55,2*PI-1.55,108)[:,None]
@@ -205,7 +225,7 @@ class Scalp:
             path[...,0] *= 1-.14*fall**2
             if style=="waves":
                 path[...,0] += .009*np.sin(11*fall+phase*.4)*fall
-            cards(path,out,rng.uniform(.006,.011,a.shape),.23*np.sin(phase+4*t),loose=True)
+            cards(path,out,rng.uniform(.004,.009,a.shape),.23*np.sin(phase+4*t),loose=True)
         xyz = np.concatenate(points,axis=1)
         tangent = np.concatenate(tangents)
         tangent[np.linalg.norm(tangent,axis=1)<.5] = (0,-1,0)

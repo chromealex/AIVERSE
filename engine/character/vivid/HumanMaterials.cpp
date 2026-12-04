@@ -543,6 +543,16 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
             color=mix(pigment,c(.48f),smooth(.98f-gray,1.02f-gray,seed));
             if(gray==0)color=pigment;
             if(gray==1)color=c(.48f);
+            if(library && name=="Brows" && role=="brows" && value("brows.fibreDetail")>0) {
+                // Some authored brows contain only alpha. Preserve those strands
+                // even when the RGB channels are black, and thin sparse edges.
+                const auto strength=c(value("brows.fibreDetail"));
+                const auto ink=add(mul(alpha,c(.68f)),mul(smooth(0,.027f,seed),c(.32f)));
+                const auto tone=add(c(.47f),mul(ink,c(.83f)));
+                color=mul(color,mix(c(1),tone,strength));
+                alpha=mix(alpha,mul(alpha,smooth(.12f,.91f,alpha)),strength);
+                if(m.alpha==render::AlphaMode::Mask)m.alphaCutoff=.44f;
+            }
             alpha=g.scalarOp("clamp",mul(alpha,c(look.get(role+".coverage"))));
             if(!bakeSize){m.shading=render::ShadingModel::Hair;m.humanProfile={.08f,.65f};}
         } else if(role=="hair") {
@@ -643,6 +653,15 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
             const auto painted=mul(input,sub(c(1),mul(mul(smooth(ir-value("eyes.limbusWidth")*2.f,ir,radius),
                                                           sub(c(1),smooth(ir,ir+value("eyes.limbusWidth")*2.f,radius))),c(value("eyes.limbus")*.6f))));
             color=mix(color,painted,c(value("eyes.bakedIris")));
+            if(library && name=="Eyes" && value("eyes.lidShadow")>0) {
+                // Soft ocular occlusion beneath the upper lid. Positive V points
+                // down on both canonicalised islands. Leave corneal glints free.
+                const auto delta=sub(uv,center);
+                const auto x=g.scalarOp("red",delta),y=g.scalarOp("green",delta);
+                const auto arch=sub(y,mul(mul(x,x),c(1.8f)));
+                const auto shade=mix(c(.28f),c(1),smooth(-.081f,.023f,arch));
+                color=mul(color,mix(c(1),shade,c(value("eyes.lidShadow"))));
+            }
         }
         m.roughness=rough;
         // SG_SURFACE assigns roughness after PBR sampling. Leave that output

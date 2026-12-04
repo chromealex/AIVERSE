@@ -2178,3 +2178,7 @@ The optional VIVID libraries share one procedural 4096² tangent normal map and 
 ### Library eyes and preset transfer
 
 Textured headRecipe presets use the editable eye graph. Shared VividHead eye UVs use a pupil-centred angular noise field, limbal band and a roughness strip at the lower rim driven by eyes.tearFilm. The existing eye shader supplies cornea refraction and reflected lights. Painted eyes and non-library materials retain their original path. New full-body libraries include VividEye_l and VividEye_r under head. humanPreviewClip adds conjugate rotations only with faceIdle enabled. The bind-space pivots are shared across identities. This is idle motion without a tracking target. The optional patient panel loads modelGuid and face from project presets, preserving blend weights during edits. No patient data is required by VIVID.
+
+### Portrait refinement
+
+VividHead materials Eyes and Brows support eyes.lidShadow and brows.fibreDetail in [0,1], both defaulting to zero. The first attenuates diffuse colour beneath a UV-space lid arch before optical highlights. The second uses coverage and texture brightness together so alpha-only and coloured brow cards both retain detail. Other imports keep their original look. Hair generation staggers roots, varies tip taper and overlaps locks at an off-centre part. Regenerate both libraries together. The existing texture layout and joint semantics remain unchanged.

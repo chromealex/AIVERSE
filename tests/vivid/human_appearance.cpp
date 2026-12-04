@@ -49,12 +49,33 @@ void test() {
             return m.images.back().rgba;
         };
         const auto iris=pixels(eyes);
+        eyes.values["eyes.lidShadow"]=.83f;
+        const auto shaded=pixels(eyes);
+        const auto upper=4*(40*64+18),lower=4*(49*64+18);
+        expect(shaded.at(upper)<iris.at(upper) && shaded.at(lower)==iris.at(lower),"Eye shadow orientation");
+        eyes.values.erase("eyes.lidShadow");
         eyes.values["eyes.pupilSize"]=.065f;
         expect(iris!=pixels(eyes),"Library pupil ignored");
         eyes.values["eyes.bakedIris"]=1.f;
         const auto painted=pixels(eyes);
         eyes.values["eyes.pupilSize"]=.022f;
         expect(painted==pixels(eyes),"Painted iris changed on legacy asset");
+    }
+    {
+        auto brow=[](const char* mesh,float detail) {
+            render::Model m;
+            m.meshes.resize(1);m.meshes[0].name=mesh;
+            m.materials.resize(1);m.materials[0].name="Brows";m.materials[0].baseTex=0;
+            m.images.resize(1);m.images[0].width=2;m.images[0].height=1;
+            m.images[0].rgba={0,0,0,95,0,0,0,255};
+            HumanAppearance look;
+            look.materials["Brows"]="brows";look.values["brows.fibreDetail"]=detail;
+            bakeHumanAppearance(m,look,16);
+            return m.images.back().rgba;
+        };
+        const auto plain=brow("VividHead",0),fine=brow("VividHead",1);
+        expect(fine[3]<plain[3] && fine[7]==255 && fine[0]<fine[4],"Alpha-only brow fibres");
+        expect(brow("Imported",1)==plain,"Brow adjustment leaked to imported face");
     }
     {
         HumanAppearance hair;

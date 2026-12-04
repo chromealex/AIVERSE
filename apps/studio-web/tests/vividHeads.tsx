@@ -53,7 +53,7 @@ export async function exerciseHeads(node:HTMLElement,actors=false){
           const saved=await invoke('studio.humanAppearanceLoad',{name});
           if(!matches(saved.face?.identities))throw Error('Lost identity');
           if(!blend && style!=='clay') {
-            for(const key of ['skin.complexion','skin.vividLips','skin.normal','skin.scatterMm','eyes.irisTexture','eyes.pupilSize','eyes.tearFilm','eyes.corneaIor']){
+            for(const key of ['skin.complexion','skin.vividLips','skin.normal','skin.scatterMm','eyes.lidShadow','brows.fibreDetail','eyes.irisTexture','eyes.pupilSize','eyes.tearFilm','eyes.corneaIor']){
               const value=saved.look.values[key];
               if(!(value>0) || Math.abs(value-r.look.values[key])>.00001)throw Error('Lost '+key);
             }

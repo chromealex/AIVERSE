@@ -204,13 +204,14 @@ test('clothed actors use the same identities, their own rig and authored eye atl
  assert.ok(a.look.values['eyes.irisB'] > a.look.values['eyes.irisR']);
  const other=headRecipe('Female','ama','iris',0,'bare');
  assert.equal(other.look.materials.Eyes,'eyes');
+ assert.ok(other.look.values['brows.coverage'] > a.look.values['brows.coverage']);
  assert.ok(other.look.values['eyes.irisB'] < other.look.values['eyes.irisR']);
  assert.equal(a.look.values['eyes.centerV'],.703);
  assert.equal(a.look.values['hair.diffuseDetail'],.9);
- assert.equal(a.look.values['hair.shineWidth'],.34);
- assert.equal(a.look.values['hair.shine'],.29);
+ assert.equal(a.look.values['hair.shineWidth'],.43);
+ assert.equal(a.look.values['hair.shine'],.18);
  const bust=headRecipe('Female','iris','ama',.5,'bare');
- for(const key of ['skin.complexion','skin.vividLips','skin.normal','skin.scatterMm']){
+ for(const key of ['skin.complexion','skin.vividLips','skin.normal','skin.scatterMm','eyes.lidShadow','brows.fibreDetail']){
    assert.ok(bust.look.values[key]>0);
    assert.equal(bust.look.values[key],a.look.values[key]);
  }

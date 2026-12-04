@@ -10,11 +10,17 @@ export type Family = keyof typeof headFamilies;
 export type Style = keyof typeof headStyles;
 // Linear RGB, keyed to the source eye colours of the portrait library.
 export function irisDefaults(id: string) {
-  const [r, g, b] = id === 'iris' ? [.087, .195, .265]
-    : ['leila', 'luca'].includes(id) ? [.122, .173, .092]
+  const [r, g, b] = id === 'iris' ? [.075, .132, .165]
+    : ['leila', 'luca'].includes(id) ? [.10, .132, .073]
     : ['zuri', 'sol', 'arjun'].includes(id) ? [.21, .102, .035]
     : id === 'mateo' ? [.15, .18, .19] : [.101, .042, .017];
   return { 'eyes.irisR': r, 'eyes.irisG': g, 'eyes.irisB': b };
+}
+
+// Match the varying source alpha densities of eyebrow001, 007 and 009.
+export function browCoverage(id: string) {
+  return ['iris', 'yuna', 'luca', 'ren'].includes(id) ? .74
+    : ['zuri', 'leila', 'sol', 'kofi', 'omar', 'mateo'].includes(id) ? 1.08 : .94;
 }
 
 export function headRecipe(family: Family, first: string, second: string, mix: number, style: Style, actor = false) {
@@ -30,10 +36,12 @@ export function headRecipe(family: Family, first: string, second: string, mix: n
     if (style !== 'bare') look.materials.Hair = 'hair';
     look.values = {
       ...irisDefaults(first),
+      'brows.coverage': browCoverage(first), 'brows.melanin': .60, 'brows.fibreDetail': .88,
+      'lashes.coverage': .68, 'lashes.cutoff': .55, 'eyes.lidShadow': .83,
       'eyes.bakedIris': 0, 'eyes.roughness': .21, 'eyes.tearFilm': .79, 'eyes.corneaIor': 1.376,
       'eyes.depth': .006, 'eyes.limbus': .68, 'eyes.leftU': .294, 'eyes.centerV': .703,
-      'eyes.irisSize': .105, 'eyes.limbusWidth': .013, 'eyes.pupilSize': .044,
-      'eyes.irisTexture': .94, 'eyes.scleraDetail': .22, 'eyes.scleraLightness': .39,
+      'eyes.irisSize': .105, 'eyes.limbusWidth': .013, 'eyes.pupilSize': .050,
+      'eyes.irisTexture': .94, 'eyes.scleraDetail': .22, 'eyes.scleraLightness': .32,
       'skin.roughness': .67, 'skin.pores': .70, 'skin.wrinkles': .16, 'skin.normal': .83,
       'skin.exposure': -.34, 'skin.saturation': .96, 'skin.complexion': .58, 'skin.vividLips': .64,
       'skin.scatter': .78, 'skin.scatterMm': 1.45, 'skin.hemoglobin': .57,
@@ -45,9 +53,8 @@ export function headRecipe(family: Family, first: string, second: string, mix: n
     if (style !== 'clay') {
       look.values = {
         ...look.values,
-        'brows.coverage': .82, 'brows.melanin': .52,
         'hair.diffuseDetail': .9, 'hair.variation': .55, 'hair.rootDarkening': 0, 'hair.highlights': 0,
-        'hair.shine': .29, 'hair.shineWidth': .34, 'hair.roughness': .52, 'hair.cutoff': .36,
+        'hair.shine': .18, 'hair.shineWidth': .43, 'hair.roughness': .61, 'hair.cutoff': .42,
       };
     }
   }

@@ -1,6 +1,7 @@
 """Validate fitted hair in a freshly built VividHeads or VividActors ZIP."""
 import json
 import math
+import statistics
 import struct
 import sys
 import zipfile
@@ -41,8 +42,18 @@ def check(pack):
                 xyz = read(attr["POSITION"],"3f")
                 count = len(xyz)
                 assert 4000 < count < 30000
+                # Exclude the scalp, hairline and wisps. The remaining strip
+                # vertices are paired across each lock in model metres.
+                start = 19*81 + 2*(288*6 + 156*7)
+                assert count > start and (count-start)%2 == 0
+                widths = [math.dist(xyz[i],xyz[i+1]) for i in range(start,count,2)]
+                limit = {"short":.005,"curls":.008}.get(style,.011)
+                assert .001 < statistics.median(widths) < limit, (family,style)
                 assert all(math.isfinite(i) for v in xyz for i in v)
-                assert all(0 <= i <= 1 for uv in read(attr["TEXCOORD_0"],"2f") for i in uv)
+                coords = read(attr["TEXCOORD_0"],"2f")
+                assert all(0 <= i <= 1 for uv in coords for i in uv)
+                assert all(.94<v<.96 for _,v in coords[:18*81])
+                assert all(.99<v<1 for _,v in coords[18*81:19*81])
                 tangents = read(attr["TANGENT"],"4f")
                 assert len(tangents)==count
                 for tangent,normal in zip(tangents,read(attr["NORMAL"],"3f")):

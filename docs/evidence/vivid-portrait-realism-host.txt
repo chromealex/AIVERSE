@@ -1,0 +1,15 @@
+VIVID portrait review · Studio Debug · M3 Ultra / Metal · 2026-12-04
+Base images docs/devlog/media/2026-12-04-vivid-creator-finish. New images docs/devlog/media/2026-12-04-vivid-portrait-realism. Same face camera and neutral rig. No image retouching.
+Generated from pinned inputs in /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/heads/fade.JNUYU1
+VividActors.zip 1002ff4eb4aca6098a7461c2b1cc2b0899fba9df5bd7dd9400ee4365c77df59c
+VividHeads.zip 5eb51882b439f123ec2d691b5b166f582b5b1c4f1f8b177229576cf586dedcc7
+Compared with finish.gCNLOu. Female actor bind position pairs excluding scalp, hairline and wisps. Median card widths in millimetres and total hair vertices including cap.
+short 6.29 -> 2.85, 14619 -> 17099
+curls 10.47 -> 5.32, 24279 -> 28659
+waves 13.51 -> 7.57, 20703 -> 24357
+long 14.04 -> 7.59, 20703 -> 24357
+bob 13.50 -> 7.57, 20703 -> 24357
+The measurements refer to textured strips, not individual hairs. The opaque scalp and cutout layers remain approximations. The lid shadow is UV-bound. No clinical, cross-GPU or photorealism certification.
+Three 15-case runs, no Metal pipeline failures. Inspected Iris waves, Ama curls and Luca short. First pass 1796364578764 exposed squared roots. Second 1796364680936 with tapered roots still showed spikes. Final 1796364807122 with a feathered scalp eliminated the comb edge on these views. Some of the underlying cap remains visible at the forehead, particularly under curls. The gaze is less bright but remains stylised.
+Timing from button click to observed native runtimeReady. Thumbnail timings include a deliberate 750 ms delay. Caches were not flushed.
+PASS ["iris_full_ready_ms=3203","ActorQA_1796364807122_iris_waves_full","iris_full_png_ms=4927","iris_face_ready_ms=54","ActorQA_1796364807122_iris_waves_face","iris_face_png_ms=1782","iris_walk_ready_ms=145","ActorQA_1796364807122_iris_waves_walk","iris_walk_png_ms=1888","iris_torso_ready_ms=53","ActorQA_1796364807122_iris_waves_torso","iris_torso_png_ms=1802","ama_face_ready_ms=2345","ActorQA_1796364807122_ama_curls_face","ama_face_png_ms=4101","ama_face_ready_ms=1354","ActorQA_1796364807122_ama_mix_face","ama_face_png_ms=3126","iris_face_ready_ms=2541","ActorQA_1796364807122_iris_bob_face","iris_face_png_ms=4325","yuna_face_ready_ms=2444","ActorQA_1796364807122_yuna_long_face","yuna_face_png_ms=4240","yuna_walk_ready_ms=53","ActorQA_1796364807122_yuna_long_walk","yuna_walk_png_ms=1855","luca_full_ready_ms=2274","ActorQA_1796364807122_luca_short_full","luca_full_png_ms=4086","luca_t_pose_ready_ms=54","ActorQA_1796364807122_luca_short_t_pose","luca_t_pose_png_ms=1877","luca_walk_ready_ms=53","ActorQA_1796364807122_luca_short_walk","luca_walk_png_ms=1885","luca_face_ready_ms=54","ActorQA_1796364807122_luca_short_face","luca_face_png_ms=1892","ren_portrait_ready_ms=1450","ActorQA_1796364807122_ren_bare_portrait","ren_portrait_png_ms=3307","luca_torso_ready_ms=1838","ActorQA_1796364807122_luca_short_torso","luca_torso_png_ms=3708"]
