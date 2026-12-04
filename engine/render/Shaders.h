@@ -6,6 +6,7 @@
 //   + hemisphere ambient (sky/ground) + rim + distance fog + ACES tonemap, lighting in linear space.
 #pragma once
 #include "LightShaders.h"
+#include "NereidWakeBudgetShaders.h"
 #include "NereidWaveShaders.h"   // NEREID wave model (planes and spheres)   // AIVERSE_GLSL_LIGHTS / AIVERSE_MSL_LIGHTS: dynamic point lights (U2, tex1)
 
 namespace aiverse::render::shaders {
@@ -895,6 +896,7 @@ float shadowFactor(vec3 n) { return u_params.z < 0.5 ? 1.0 : min(shadowCascadeAt
 )"
     AIVERSE_GLSL_NEREID_WAVES
     AIVERSE_GLSL_NEREID_WAVE_LOD_FUNCTIONS
+    AIVERSE_GLSL_NEREID_WAKE_BUDGET
     R"(
 float nereidRapidField(vec2 transported,vec2 flow,float scale,float detail) {
     vec2 dir=flow/max(length(flow),.001);
@@ -1140,11 +1142,18 @@ void main() {
                         float wakeFoam=0.0;
                         int tapCount=u_waterRapidColor.a>1.5?16:(u_waterRapidColor.a>0.5?8:4);
 #if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD)
+#if !defined(AIVERSE_NEREID_WAKE_BUDGET_DISABLED)
+                        vec2 wakeBudgetBlend=nereidWakeBudgetBlend(waveFootprint,tapCount);
+#endif
                         if(speed>0.01 && opticsWakeWeight>0.0)for(int tap=0;tap<16;++tap){
 #else
                         if(speed>0.01)for(int tap=0;tap<16;++tap){
 #endif
                             if(tap>=tapCount)break;
+#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD) && !defined(AIVERSE_NEREID_WAKE_BUDGET_DISABLED)
+                            float tapWeight=nereidWakeTapWeight(tap,tapCount,wakeBudgetBlend);
+                            if(tapWeight<=0.0)continue; // before projection and depth fetch
+#endif
                             float tail=float(tap)/float(tapCount-1);
                             float reach=0.2+1.4*tail;
                             vec3 probe=v_wpos-vec3(currentDir.x,0.0,currentDir.y)*reach;
@@ -1163,7 +1172,11 @@ void main() {
                             float crossDistance=abs(dot(hit.xz-v_wpos.xz,vec2(-currentDir.y,currentDir.x)));
                             float tailWidth=0.55*(1.0-reach*0.4);
                             float taper=1.0-smoothstep(tailWidth*0.3,tailWidth,crossDistance);
+#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD) && !defined(AIVERSE_NEREID_WAKE_BUDGET_DISABLED)
+                            wakeFoam+=obstacle*taper*(0.70-0.50*tail)*tapWeight;
+#else
                             wakeFoam+=obstacle*taper*(0.70-0.50*tail);
+#endif
                         }
 #if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD)
                         contactFoam=max(contactFoam,clamp(wakeFoam*1.2/float(tapCount),0.0,0.6)*opticsWakeWeight);
