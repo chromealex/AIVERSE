@@ -3296,6 +3296,15 @@
       ],
       "roadmap": [
         {
+          "id": "studio-preview-sessions",
+          "title": "Независимые нативные preview-сессии",
+          "titleEn": "Independent native preview sessions",
+          "text": "Изолированное владение камерой, документом, кадрами и выбором объектов для расширений Studio.",
+          "textEn": "Isolated camera, document, frame and object selection ownership for Studio extensions.",
+          "status": "in-progress",
+          "target": null
+        },
+        {
           "id": "studio-windows-session-end",
           "status": "done",
           "date": "2026-12-02",

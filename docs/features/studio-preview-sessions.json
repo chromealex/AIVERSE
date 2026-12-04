@@ -1,0 +1,115 @@
+{
+  "schema": 1,
+  "id": "studio-preview-sessions",
+  "owner": "studio",
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Planned; no runtime acceptance yet.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Planned; no runtime acceptance yet.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Planned; no runtime acceptance yet.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Planned; no runtime acceptance yet.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Planned; no runtime acceptance yet.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Planned; no runtime acceptance yet.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Planned; no runtime acceptance yet.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Transient editor preview ownership only; no simulation state, graph authoring or gameplay runtime.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Transient editor preview ownership only; no simulation state, graph authoring or gameplay runtime.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Planned; no runtime acceptance yet.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Planned; no runtime acceptance yet.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Planned; no runtime acceptance yet.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Transient editor preview ownership only; no simulation state, graph authoring or gameplay runtime.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Planned; no runtime acceptance yet.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Planned; no runtime acceptance yet.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Planned; no runtime acceptance yet.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Planned; no runtime acceptance yet.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Planned; no runtime acceptance yet.",
+      "evidence": []
+    }
+  },
+  "changed_paths": [
+    "docs/features/studio-preview-sessions.json",
+    "docs/agent-handoffs/studio-preview-sessions-plan.md",
+    "docs/devlog/systems.json"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": false
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
