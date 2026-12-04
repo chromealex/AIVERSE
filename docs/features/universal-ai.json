@@ -34,6 +34,7 @@
     "docs/agent-handoffs/universal-ai-stage7b-20261204.md",
     "docs/agent-handoffs/universal-ai-stage7c-20261204.md",
     "docs/agent-handoffs/universal-ai-stage8a-20261204.md",
+    "docs/agent-handoffs/universal-ai-stage8b-20261204.md",
     "docs/ecs-mechanic-composition.md",
     "docs/evidence/universal-ai-stage1-policy-20261204.md",
     "docs/evidence/universal-ai-stage2-policy-20261204.md",
@@ -45,11 +46,13 @@
     "docs/evidence/universal-ai-stage7b-settings-20261204.md",
     "docs/evidence/universal-ai-stage7c-editing-20261204.md",
     "docs/evidence/universal-ai-stage8a-waypoints-20261204.md",
+    "docs/evidence/universal-ai-stage8b-owner-queries-20261204.md",
     "docs/genre-mechanics-roadmap.md",
     "docs/handoff/studio-html5/universal-ai-stage7a-20261204.md",
     "docs/handoff/studio-html5/universal-ai-stage7b-20261204.md",
     "docs/handoff/studio-html5/universal-ai-stage7c-20261204.md",
     "docs/schemas/ai-authoring.schema.json",
+    "engine/systems/Reservations.h",
     "examples/libraries/behavior/README.md",
     "examples/libraries/behavior/dataset.json",
     "examples/libraries/behavior/director.json",
@@ -89,6 +92,7 @@
     "libraries/include/aiverselib/BehaviorSocialEcs.h",
     "skills/ai/aiverse-behavior/SKILL.md",
     "skills/catalog.json",
+    "skills/gameplay/aiverse-reservations/SKILL.md",
     "tests/ai_graph_mcp_test.py",
     "tests/ecs_ai_adaptive_test.cpp",
     "tests/ecs_ai_context_test.cpp",
@@ -103,6 +107,7 @@
     "tests/libraries/behavior_cli.cmake",
     "tests/libraries/behavior_context_tests.cpp",
     "tests/libraries/behavior_data_tests.cpp",
+    "tests/libraries/behavior_owner_query_tests.cpp",
     "tests/libraries/behavior_planning_tests.cpp",
     "tests/libraries/behavior_runtime_tests.cpp",
     "tests/libraries/behavior_waypoint_policy_tests.cpp",
@@ -120,7 +125,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "All twelve policy areas have first implementations; shared runtime, authored settings, editor/MCP source, existing runtime diagnostics and a project-local native GameCore movement demonstration are added. Other production gameplay bindings, history, execution tracing and full acceptance pending.",
+      "note": "All twelve policy areas have first implementations; shared runtime, authored settings, editor/MCP source, runtime diagnostics, waypoint demo and owner-backed fresh perception/capacity-aware discovery added. Production navigation/interaction/encounter/diplomacy bindings, graph history, execution tracing and acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -130,12 +135,12 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Prior focused policy evidence and stage 6 admission/capture tests passed; all-channel/native integration NOT RUN.",
+      "note": "Owner-backed current perception and canonical canReserve query APIs verified in isolation; ECS adapter and actual host binding NOT RUN.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Behavior 0.10.0 catalog and skill metadata updated; full generator/check NOT RUN.",
+      "note": "Behavior 0.11.0 and reservations 0.2.0 catalog and existing skills updated; full generator/check NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -190,7 +195,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 8a exact-source isolated task-progress policy passed GCC 14.2, Clang 17 and Clang ASan/UBSan; two matching blob hashes. Real GameCore, full C++, Studio/MCP and Mac gates NOT RUN.",
+      "note": "Stage 8b exact-source GCC/Clang/ASan+UBSan PASS (3 runs, six matching blobs, 252 capacity parity combinations). Prior stage-8a CI architecture layer PASS, remaining jobs cancelled. Current native/ECS, full CTest, Studio/MCP and Mac acceptance NOT RUN.",
       "evidence": [
         "docs/evidence/universal-ai-stage1-policy-20261204.md",
         "docs/evidence/universal-ai-stage2-policy-20261204.md",
@@ -201,12 +206,13 @@
         "docs/evidence/universal-ai-stage7-graph-20261204.md",
         "docs/evidence/universal-ai-stage7b-settings-20261204.md",
         "docs/evidence/universal-ai-stage7c-editing-20261204.md",
-        "docs/evidence/universal-ai-stage8a-waypoints-20261204.md"
+        "docs/evidence/universal-ai-stage8a-waypoints-20261204.md",
+        "docs/evidence/universal-ai-stage8b-owner-queries-20261204.md"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Stages 1 through 8a handoffs record exact commits, evidence and limitations.",
+      "note": "Stages 1 through 8b handoffs record exact commits, evidence and limitations.",
       "evidence": [
         "docs/agent-handoffs/universal-ai-stage1-20261204.md",
         "docs/agent-handoffs/universal-ai-stage2-20261204.md",
@@ -217,16 +223,16 @@
         "docs/agent-handoffs/universal-ai-stage7a-20261204.md",
         "docs/agent-handoffs/universal-ai-stage7b-20261204.md",
         "docs/agent-handoffs/universal-ai-stage7c-20261204.md",
-        "docs/agent-handoffs/universal-ai-stage8a-20261204.md"
+        "docs/agent-handoffs/universal-ai-stage8a-20261204.md",
+        "docs/agent-handoffs/universal-ai-stage8b-20261204.md"
       ]
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stages 1 through 8a docs and native example README updated; full block documentation incomplete.",
+      "note": "Stages 1 through 8b docs and native example README updated; full block documentation incomplete.",
       "evidence": [
-        "docs/agent-handoffs/universal-ai-stage8a-20261204.md",
-        "docs/ecs-mechanic-composition.md",
-        "examples/native/universal_ai/README.md"
+        "docs/agent-handoffs/universal-ai-stage8b-20261204.md",
+        "docs/ecs-mechanic-composition.md"
       ]
     },
     "publishing": {
@@ -237,7 +243,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-behavior"
+      "aiverse-behavior",
+      "aiverse-reservations"
     ],
     "mcp_tools": [
       "ai_graph_list",
