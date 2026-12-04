@@ -4,7 +4,7 @@
 #if !defined(NDEBUG)
 #include "engine/markup/MarkupSession.h"
 #include "engine/livepatch/PausedFrame.h"
-#if defined(__ANDROID__) && defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(AIVERSE_BRIDGE_ORIGIN)
 #include "engine/agent_bridge/DeviceClient.h"
 #endif
 #include "engine/markup/MarkupImage.h"
@@ -157,7 +157,7 @@ public:
             return false;
         }
         if(refreshRequested_)return false;
-#if defined(__ANDROID__) && defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(AIVERSE_BRIDGE_ORIGIN)
         bridge_.update(key_,authority_.tick());
 #endif
         pollRefresh(dev);
@@ -206,7 +206,7 @@ public:
 
      void shutdown(gfx::Device& dev) {
         shot_.reset();gate_.runtimeReplaced();session_.invalidate();pixelOwnership_.reset();opaqueReadback_.reset();
-#if defined(__ANDROID__) && defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(AIVERSE_BRIDGE_ORIGIN)
         bridge_.disconnect();pairingCode_.fill(0);
 #endif
         if (dev.waitIdle()) {
@@ -277,7 +277,7 @@ private:
         authority_.clearInput();
         platform::setPointerLock(false);
         comment_.fill(0);status_.clear();key_={};
-#if defined(__ANDROID__) && defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(AIVERSE_BRIDGE_ORIGIN)
         pairingCode_.fill(0);
 #endif
         tool_=markup::Tool::Pen;
@@ -297,7 +297,7 @@ private:
             }
         } else if (action==markup::PauseGate::Action::Rejected) gate_.runtimeReplaced();
         if (textInput_) {platform::stopTextInput();textInput_=false;}
-#if defined(__ANDROID__) && defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(AIVERSE_BRIDGE_ORIGIN)
         pairingCode_.fill(0);
 #endif
         authority_.clearInput();
@@ -306,7 +306,7 @@ private:
         std::vector<std::uint8_t>().swap(original_);
         sceneContext_.reset();pixelOwnership_.reset();opaqueReadback_.reset();
         refreshRequested_=false;refreshShot_.reset();previewKey_={};showPreview_=false;
-#if defined(__ANDROID__) && defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(AIVERSE_BRIDGE_ORIGIN)
         bridge_.forgetFrame();
 #endif
     }
@@ -343,7 +343,7 @@ private:
         status_="Refreshed presentation at unchanged simulation tick.";
     }
     std::optional<std::string> taskText(const markup::Annotation& a) const {
-#if defined(__ANDROID__) && defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(AIVERSE_BRIDGE_ORIGIN)
         auto text=markup::agentClipboardText(a,{key_,tick_,AIVERSE_BRIDGE_BUILD,mapIndex_,sceneContext_?&*sceneContext_:nullptr});
 #else
         auto text=markup::agentClipboardText(a,{key_,tick_,{},mapIndex_,sceneContext_?&*sceneContext_:nullptr});
@@ -428,7 +428,7 @@ private:
             "GPU opaque ownership: unavailable; projected candidates only");
         const auto avail=ImGui::GetContentRegionAvail();
         float controls=platform::isTouchDevice()?325.f:265.f;
-#if defined(__ANDROID__) && defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(AIVERSE_BRIDGE_ORIGIN)
         controls+=100.f;
 #endif
         const float h=std::max(1.f,avail.y-controls-platform::softKeyboardHeight());
@@ -470,7 +470,7 @@ private:
         bool active=ImGui::IsItemActive();
         auto textMin=ImGui::GetItemRectMin(),textMax=ImGui::GetItemRectMax();
         session_.setComment(key_,comment_.data());
-#if defined(__ANDROID__) && defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(AIVERSE_BRIDGE_ORIGIN)
         if(ImGui::CollapsingHeader("Agent Bridge",ImGuiTreeNodeFlags_DefaultOpen)) {
             if(!bridge_.paired()) {
                 ImGui::InputText("##pairing",pairingCode_.data(),pairingCode_.size(),ImGuiInputTextFlags_Password);
@@ -537,7 +537,7 @@ private:
         if (close) leave();
     }
     Authority authority_;
-#if defined(__ANDROID__) && defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(AIVERSE_BRIDGE_ORIGIN)
     agent_bridge::DeviceClient bridge_;
     std::array<char,33> pairingCode_{};
 #endif
