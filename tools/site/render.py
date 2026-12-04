@@ -804,6 +804,40 @@ box.hidden=false;}}).catch(function(){}).then(function(){document.querySelectorA
 </script>"""
 
 
+def catalog_tabs(ctx, current):
+    t = ctx.T
+    links = []
+    for page, title in [('catalog', t['pluginPage']['packages']), ('plugins', t['catNames']['plugins'])]:
+        active = ' aria-current="page"' if page == current else ''
+        links.append(f'<a href="{page}.html"{active}>{esc(title)}</a>')
+    return f'<nav class="catalog-tabs" aria-label="{esc(t["navCatalog"])}">{"".join(links)}</nav>'
+
+
+def plugins_page(plugins, cfg, ctx):
+    t = ctx.T
+    p = t['pluginPage']
+    cards = []
+    for plugin in plugins:
+        pid = plugin['id']
+        latest = esc(plugin['repository']) + '/releases/latest'
+        actions = [f'<div class="cat-actions"><a class="btn btn-line" href="{latest}">{esc(p["release"])} ↗</a></div>']
+        cards.append(
+            f'<article class="cat-card plugin-card" id="{pid}">'
+            f'<a class="plugin-preview" href="{esc(ctx.media(plugin["preview"]))}">'
+            f'<img src="{esc(ctx.media(plugin["preview"]))}" alt="{esc(plugin["name"])}"></a>'
+            f'<div class="cat-body"><h2>{esc(plugin["name"])}</h2><p class="cat-summary">{esc(p[pid])}</p>'
+            f'{"".join(actions)}<p class="cat-summary">Python 3.9+ · {esc(p[pid+"-note"])}</p>'
+            f'<small class="cat-ver">{esc(plugin.get("credit",""))}</small></div></article>')
+    return (f'<section class="dl-hero plugin-hero"><div><p class="eyebrow">{esc(t["navCatalog"])}</p>'
+            f'<h1>{esc(t["catNames"]["plugins"])}</h1><p>{esc(p["lead"])}</p></div></section>'
+            + catalog_tabs(ctx, 'plugins')
+            + f'<div data-plugin-index="{esc(json.dumps(cfg, ensure_ascii=False))}">' + ''.join(cards) + '</div>'
+            + f'<section class="plugin-guide"><h2>{esc(t["catHowTitle"])}</h2>'
+              f'<ol class="cat-steps"><li>{esc(p["open"])}</li><li>{esc(p["install"])}</li></ol>'
+              f'<details class="cat-more"><summary>ZIP · macOS</summary><p>{esc(p["manual"])}</p>'
+              f'<pre><code>python3 package.py install</code></pre></details></section>')
+
+
 def catalog_page(cfg, ctx):
     """Package catalog: the cards are filled in the browser from AIVERSE-PACKAGES index.json."""
     T = ctx.T
@@ -811,6 +845,7 @@ def catalog_page(cfg, ctx):
             f'<p>{T["catLead"]}</p></div>'
             f'<div class="dl-stats"><div><strong class="cat-n">—</strong><span>{T["catCount"]}</span></div>'
             f'<div><strong class="cat-c">—</strong><span>{T["catCategories"]}</span></div></div></section>'
+            f'{catalog_tabs(ctx, "catalog")}'
             f'<div class="cat-bar"><div class="dl-filters cat-filters" role="group" aria-label="{T["catFilter"]}">'
             f'<button class="filter" type="button" data-cat="" aria-pressed="true">{T["catAll"]}</button></div>'
             f'<label class="dl-search cat-search"><span aria-hidden="true">⌕</span>'

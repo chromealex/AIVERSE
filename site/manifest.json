@@ -13,6 +13,15 @@
     "repo": "https://github.com/chromealex/AIVERSE-PACKAGES",
     "index": "https://raw.githubusercontent.com/chromealex/AIVERSE-PACKAGES/main/index.json"
   },
+  "studioPlugins": [
+    {
+      "id": "medical-sdk",
+      "name": "Medical SDK",
+      "repository": "https://github.com/chromealex/AIVERSE-SDK-Medical",
+      "credit": "BodyParts3D © The Database Center for Life Science · CC BY 4.0",
+      "preview": "docs/devlog/media/2026-12-03-build-studio-plugin-manager/medical-cutaway.png"
+    }
+  ],
   "webDemos": {
     "planet-swell": {
       "THIRD_PARTY_NOTICES.txt": "3e431f723db8998c2fec7ad710195e47b12dfd554ceba55897cb10aff5a4c289",
