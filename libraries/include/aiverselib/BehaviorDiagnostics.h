@@ -2,6 +2,7 @@
 #include <aiverselib/BehaviorDecisionEcs.h>
 #include <aiverselib/BehaviorBlackboardEcs.h>
 #include <aiverselib/BehaviorCaptureEcs.h>
+#include <aiverselib/BehaviorInteractionEcs.h>
 #include "engine/data/Json.h"
 
 namespace aiverse::lib {
@@ -123,6 +124,17 @@ inline Json inspectAiRuntime(const Simulation& sim,Entity e) {
         row.set("valid",flag(p->choice.valid));row.set("offer",exact(p->choice.offer));
         row.set("minimumSurplus",exact(p->choice.minimumSurplus));row.set("totalSurplus",exact(p->choice.totalSurplus));
         out.set("negotiationProposal",std::move(row));
+    }
+    // Optional project-owned resource, not created by inspection.
+    if(const auto* scope=w.resourceConst<AiInteractionLeaseScope>()){
+        for(const auto& l:scope->leases)if(l.ref.actor==e){
+            Json row=Json::object();row.set("ticket",exact(l.ref.ticket));row.set("capacityKey",exact(l.ref.capacityKey));
+            row.set("slotPacked",exact(l.ref.slot.packed()));row.set("objectPacked",exact(l.object.packed()));
+            row.set("action",exact(l.action));row.set("revision",exact(l.revision));
+            row.set("acquiredTick",number(l.acquiredTick));row.set("expiresAt",number(l.expiresAt));
+            row.set("objectAlive",flag(w.alive(l.object)));row.set("slotAlive",flag(w.alive(l.ref.slot)));
+            out.set("interactionLease",std::move(row));present=true;break;
+        }
     }
     if(const auto* capture=w.resourceConst<AiTrainingCapture>()){
         Json row=Json::object();row.set("capacity",number(capture->capacity));

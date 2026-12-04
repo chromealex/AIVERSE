@@ -25,6 +25,29 @@ inline bool aiGameOrderIdle(const World& world,Entity actor) {
     const auto* mobile=world.tryGetConst<game::Mobile>(actor);
     return orders&&mobile&&orders->queue.empty()&&!mobile->moving;
 }
+// Current canonical resource admission, shared by observation and delivery.
+// Never use remembered visibility as permission to interact.
+inline bool aiGameGatherTarget(game::GameCore& owner,Simulation& sim,Entity actor,
+    std::uint8_t player,Entity target) {
+    if(!aiGameOrderActor(owner,sim,actor,player)||target==actor)return false;
+    const World& w=sim.world();
+    if(!w.alive(target))return false;
+    const auto* u=w.tryGetConst<game::Unit>(actor);
+    const auto* node=w.tryGetConst<game::Unit>(target);
+    const auto* stock=w.tryGetConst<game::ResourceStock>(target);
+    const auto* transform=w.tryGetConst<Transform>(target);
+    const auto* targetOwner=w.tryGetConst<Owner>(target);
+    const auto* state=w.resourceConst<game::GameState>();
+    if(!u||!node||!stock||!transform||!targetOwner||!state||state->grid.surf||
+       node->hp.raw<=0||node->type>=owner.rules().types.size()||
+       (node->flags&game::kUnitOffMap)||w.tryGetConst<game::Construction>(target)||
+       stock->res<0||std::size_t(stock->res)>=owner.rules().resources.size()||
+       (!stock->infinite&&stock->amount.raw<=0))return false;
+    if(owner.rules().types[node->type].ownerOnly&&targetOwner->player!=player)return false;
+    const auto& gather=owner.rules().types[u->type].gathers;
+    if(std::none_of(gather.begin(),gather.end(),[&](const auto& g){return g.res==stock->res;}))return false;
+    return owner.isVisible(sim,player,transform->pos);
+}
 enum class AiGameOrderKind : std::uint8_t {Move,Gather};
 struct AiGameOrder {
     AiGameOrderKind kind{AiGameOrderKind::Move};
@@ -76,12 +99,10 @@ AiGameOrderDelivery dispatchAiGameOrder(game::GameCore& owner,Simulation& sim,En
             if(proposed->target.valid()||!state->grid.passableAt(point,type.pathLayer))return false;
             cmd.type=game::kCmdMove;cmd.point=point;break;
         case AiGameOrderKind::Gather:{
-            if(!read.alive(proposed->target)||type.gathers.empty())return false;
-            const auto* stock=read.tryGetConst<game::ResourceStock>(proposed->target);
+            if(!aiGameGatherTarget(owner,sim,e,player,proposed->target))return false;
             const auto* transform=read.tryGetConst<Transform>(proposed->target);
-            if(!stock||!transform||stock->res<0||(!stock->infinite&&stock->amount.raw<=0))return false;
+            if(!transform)return false;
             point=transform->pos;point.y=Fixed{};
-            if(!owner.isVisible(sim,player,point))return false;
             expected=game::OrderType::Gather;cmd.type=game::kCmdGather;cmd.target=proposed->target;cmd.point=point;break;
         }
         default:return false;
