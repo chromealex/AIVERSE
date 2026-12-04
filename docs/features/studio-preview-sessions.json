@@ -10,13 +10,18 @@
     },
     "architecture": {
       "status": "not_run",
-      "note": "Planned; no runtime acceptance yet.",
-      "evidence": []
+      "note": "Session ownership and frame retirement core implemented; host/GPU ownership still needs integration review.",
+      "evidence": [
+        "apps/studio-native/StudioPreviewSessions.h",
+        "apps/studio-native/tests/StudioPreviewSessionsTests.cpp"
+      ]
     },
     "native_api": {
       "status": "not_run",
-      "note": "Planned; no runtime acceptance yet.",
-      "evidence": []
+      "note": "C++ session API exists; native renderer and extension bridge not connected.",
+      "evidence": [
+        "apps/studio-native/StudioPreviewSessions.h"
+      ]
     },
     "skill": {
       "status": "not_run",
@@ -75,8 +80,10 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Planned; no runtime acceptance yet.",
-      "evidence": []
+      "note": "Standalone focused C++ check passed locally; full checkout CMake/CTest and native host acceptance not run.",
+      "evidence": [
+        "apps/studio-native/tests/StudioPreviewSessionsTests.cpp"
+      ]
     },
     "handoff": {
       "status": "not_run",
@@ -97,7 +104,10 @@
   "changed_paths": [
     "docs/features/studio-preview-sessions.json",
     "docs/agent-handoffs/studio-preview-sessions-plan.md",
-    "docs/devlog/systems.json"
+    "docs/devlog/systems.json",
+    "apps/studio-native/StudioPreviewSessions.h",
+    "apps/studio-native/tests/StudioPreviewSessionsTests.cpp",
+    "apps/studio-native/CMakeLists.txt"
   ],
   "traits": {
     "editable": false,
