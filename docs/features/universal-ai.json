@@ -56,6 +56,7 @@
     "docs/agent-handoffs/universal-ai-stage13a-20261204.md",
     "docs/agent-handoffs/universal-ai-stage13d-20261204.md",
     "docs/agent-handoffs/universal-ai-stage14a-20261204.md",
+    "docs/agent-handoffs/universal-ai-stage14b-20261204.md",
     "docs/agent-handoffs/universal-ai-stage2-20261204.md",
     "docs/agent-handoffs/universal-ai-stage3-20261204.md",
     "docs/agent-handoffs/universal-ai-stage4-20261204.md",
@@ -102,6 +103,7 @@
     "engine/game/Strategic.cpp",
     "engine/game/Strategic.h",
     "engine/game/StrategicDiplomacy.h",
+    "engine/game/StrategicTreatyEconomy.h",
     "engine/game/Units.cpp",
     "engine/game/disabled/Encounters.cpp",
     "engine/mechanics/AiSocialPolicy.h",
@@ -225,7 +227,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "All twelve policy areas have first implementations; shared runtime, authored settings, Studio/MCP, native owner adapters and existing-file AI graph replacement history source added. Reversible creation, execution tracing, actual production bindings and acceptance pending. Native bounded trace instrumentation added; ECS/Studio transport pending. One-shot ECS trace capture and local inspector/MCP source wired; graph overlay and breakpoints pending. Graph-linked trace overlay and detached event navigation source added; live breakpoints pending. Local one-shot node breakpoint and completed-tick host pause source added; acceptance pending. Reversible native Studio AI first-creation history source added; standalone history and acceptance pending. Shared CPU standalone history owner and Studio draft reconciliation source added; production binding and acceptance pending. Shared GameCore order receipt adapter and opt-in autonomous waypoint capture source added. Owner-backed Gather discovery and bounded reservation lease lifecycle source added. Exact one-trip Gather and shared resource competition laboratory source added. Owner event cursor, explicit dataset export and detached offline training source added; Director/treaty content integration pending. Shared encounter and bilateral GameCore alliance owner delivery plus native laboratory source added; strategic rich treaty owner integration pending. Frozen model publication and setup-time pinning source added; native acceptance pending. Pinned Learned ECS actor in waypoint laboratory added. StrategicGame opt-in peace/non-aggression via shared policy and actual movement gate; richer treaty effects and native acceptance remain open. Stage 14a completes source campaign effects of all five symmetric treaty types, explicit request/consent/termination, trade yield, passage and defensive war. General item exchange/vassalage not supported by this adapter; acceptance deferred.",
+      "note": "All twelve policy areas have first implementations; shared runtime, authored settings, Studio/MCP, native owner adapters and existing-file AI graph replacement history source added. Reversible creation, execution tracing, actual production bindings and acceptance pending. Native bounded trace instrumentation added; ECS/Studio transport pending. One-shot ECS trace capture and local inspector/MCP source wired; graph overlay and breakpoints pending. Graph-linked trace overlay and detached event navigation source added; live breakpoints pending. Local one-shot node breakpoint and completed-tick host pause source added; acceptance pending. Reversible native Studio AI first-creation history source added; standalone history and acceptance pending. Shared CPU standalone history owner and Studio draft reconciliation source added; production binding and acceptance pending. Shared GameCore order receipt adapter and opt-in autonomous waypoint capture source added. Owner-backed Gather discovery and bounded reservation lease lifecycle source added. Exact one-trip Gather and shared resource competition laboratory source added. Owner event cursor, explicit dataset export and detached offline training source added; Director/treaty content integration pending. Shared encounter and bilateral GameCore alliance owner delivery plus native laboratory source added; strategic rich treaty owner integration pending. Frozen model publication and setup-time pinning source added; native acceptance pending. Pinned Learned ECS actor in waypoint laboratory added. StrategicGame opt-in peace/non-aggression via shared policy and actual movement gate; richer treaty effects and native acceptance remain open. Stage 14a completes source campaign effects of all five symmetric treaty types, explicit request/consent/termination, trade yield, passage and defensive war. General item exchange/vassalage not supported by this adapter; acceptance deferred. Stage 14b resource deal/tribute settlement integrated with existing campaign treasury and directional vassal metadata; no debt, chains or annexation. Studio authoring remains.",
       "evidence": []
     },
     "architecture": {
@@ -245,7 +247,7 @@
     },
     "mcp": {
       "status": "not_run",
-      "note": "Linked Studio AI graph replacements use same native publisher. Standalone headless writes remain guarded without Studio history. Built-server/linked acceptance NOT RUN. Optional traceAction in studio_runtime_inspect; linked acceptance NOT RUN. Local breakpoint controls in studio_runtime_inspect; linked acceptance NOT RUN. Shared standalone history source enabled by default where SQLite available; minimal fallback fences tracked writes; registry/built acceptance NOT RUN. studio_runtime_ai_dataset and ai_policy_train added; built acceptance NOT RUN. ai_model_list/get/validate/set use shared Asset History; built acceptance NOT RUN. strategic_diplomacy current-seat operation and registry audit requirement added; built acceptance NOT RUN.",
+      "note": "Linked Studio AI graph replacements use same native publisher. Standalone headless writes remain guarded without Studio history. Built-server/linked acceptance NOT RUN. Optional traceAction in studio_runtime_inspect; linked acceptance NOT RUN. Local breakpoint controls in studio_runtime_inspect; linked acceptance NOT RUN. Shared standalone history source enabled by default where SQLite available; minimal fallback fences tracked writes; registry/built acceptance NOT RUN. studio_runtime_ai_dataset and ai_policy_train added; built acceptance NOT RUN. ai_model_list/get/validate/set use shared Asset History; built acceptance NOT RUN. strategic_diplomacy current-seat operation and registry audit requirement added; built acceptance NOT RUN. strategic_diplomacy adds deal/endDeal and vassal terms; verification deferred.",
       "evidence": []
     },
     "studio": {
@@ -260,7 +262,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Opt-in registered wave-pacing resource and prior persistent AI schemas. Actual binary save/load/COW owner delivery fixtures NOT RUN. Exact campaign modifiers, consent queue, treaty/truce dates and receipts persisted; roundtrip NOT RUN.",
+      "note": "Opt-in registered wave-pacing resource and prior persistent AI schemas. Actual binary save/load/COW owner delivery fixtures NOT RUN. Exact campaign modifiers, consent queue, treaty/truce dates and receipts persisted; roundtrip NOT RUN. Campaign payment terms, obligations, hierarchy and receipts source persisted; verification deferred.",
       "evidence": []
     },
     "graphs": {
@@ -295,7 +297,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 9a tests deferred at explicit owner request. Prior focused evidence remains historical; no new native/Studio/MCP/Mac acceptance. Stage 9b trace tests and compilation NOT RUN. Stage 9c native/TS/MCP tests NOT RUN. Stage 9d compile and tests NOT RUN. Stage 9e compilation and tests NOT RUN. Stage 10a native/Studio/MCP/recovery tests NOT RUN. Stage 10b compile, package, native/TS/MCP/recovery tests NOT RUN. Stage 11a native and capture acceptance NOT RUN. Stage 11b native and interaction acceptance NOT RUN. Stage 11c build and gameplay acceptance NOT RUN. Stage 11d native, UI and MCP verification NOT RUN. Stage 11e compile and native gameplay acceptance NOT RUN. Stage 12a compile/verification NOT RUN; previous HEAD CI queued, container checkout DNS failed. Stage 12b extended waypoint fixture NOT RUN; parent CI queued, earlier CI cancelled. Stage 12c strategic campaign fixture registered, NOT RUN. Stage 13a: parent layer dependencies PASS (47419009450/145342465887); new breakpoint/Gather/UI tests registered, NOT RUN; local Git DNS blocked. Stage 13d: c0d5fa7d public library contracts FAILED linking missing aiverse_engine (run 47420012876/job 145345936502). Standalone header-interface fix; minimal CMake reproduction PASS after fix, exact pure trace GCC/Clang/sanitizer PASS; full fixed CI NOT RUN. Stage 14a feature-first change, compile and tests NOT RUN.",
+      "note": "Stage 9a tests deferred at explicit owner request. Prior focused evidence remains historical; no new native/Studio/MCP/Mac acceptance. Stage 9b trace tests and compilation NOT RUN. Stage 9c native/TS/MCP tests NOT RUN. Stage 9d compile and tests NOT RUN. Stage 9e compilation and tests NOT RUN. Stage 10a native/Studio/MCP/recovery tests NOT RUN. Stage 10b compile, package, native/TS/MCP/recovery tests NOT RUN. Stage 11a native and capture acceptance NOT RUN. Stage 11b native and interaction acceptance NOT RUN. Stage 11c build and gameplay acceptance NOT RUN. Stage 11d native, UI and MCP verification NOT RUN. Stage 11e compile and native gameplay acceptance NOT RUN. Stage 12a compile/verification NOT RUN; previous HEAD CI queued, container checkout DNS failed. Stage 12b extended waypoint fixture NOT RUN; parent CI queued, earlier CI cancelled. Stage 12c strategic campaign fixture registered, NOT RUN. Stage 13a: parent layer dependencies PASS (47419009450/145342465887); new breakpoint/Gather/UI tests registered, NOT RUN; local Git DNS blocked. Stage 13d: c0d5fa7d public library contracts FAILED linking missing aiverse_engine (run 47420012876/job 145345936502). Standalone header-interface fix; minimal CMake reproduction PASS after fix, exact pure trace GCC/Clang/sanitizer PASS; full fixed CI NOT RUN. Stage 14a feature-first change, compile and tests NOT RUN. Stage 14b feature-first; compilation/tests NOT RUN.",
       "evidence": [
         "docs/evidence/universal-ai-stage1-policy-20261204.md",
         "docs/evidence/universal-ai-stage2-policy-20261204.md",
@@ -314,7 +316,7 @@
     },
     "handoff": {
       "status": "pass",
-      "note": "Stage 14a strategic treaty lifecycle handoff added.",
+      "note": "Stage 14b resource deals and tribute handoff added.",
       "evidence": [
         "docs/agent-handoffs/universal-ai-stage1-20261204.md",
         "docs/agent-handoffs/universal-ai-stage2-20261204.md",
@@ -345,7 +347,8 @@
         "docs/agent-handoffs/universal-ai-stage12c-20261204.md",
         "docs/agent-handoffs/universal-ai-stage13a-20261204.md",
         "docs/agent-handoffs/universal-ai-stage13d-20261204.md",
-        "docs/agent-handoffs/universal-ai-stage14a-20261204.md"
+        "docs/agent-handoffs/universal-ai-stage14a-20261204.md",
+        "docs/agent-handoffs/universal-ai-stage14b-20261204.md"
       ]
     },
     "documentation": {
@@ -370,7 +373,8 @@
         "docs/agent-handoffs/universal-ai-stage12c-20261204.md",
         "docs/agent-handoffs/universal-ai-stage13a-20261204.md",
         "docs/agent-handoffs/universal-ai-stage13d-20261204.md",
-        "docs/agent-handoffs/universal-ai-stage14a-20261204.md"
+        "docs/agent-handoffs/universal-ai-stage14a-20261204.md",
+        "docs/agent-handoffs/universal-ai-stage14b-20261204.md"
       ]
     },
     "publishing": {

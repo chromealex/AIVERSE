@@ -28,3 +28,7 @@ Behavior's `BehaviorTreaty.h` uses this package's existing dealUtility and prepa
 ## Strategic campaign owner (stage 14a, source)
 
 StrategicGame optionally binds the shared policy once per campaign round. Five symmetric treaties have owner effects: conquest protection, peaceful passage, border-connected commerce income and defensive alliance. Explicit current-seat requests and recipient consent use strategic_diplomacy; no implicit human acceptance. Break/war enforce minimum terms and truces, exact reputation modifiers persist in campaign JSON. Shared defensive war clears incompatible treaties and does not override an active truce. General goods transfer and vassalage are separate scope. Native verification pending.
+
+## Campaign payments (stage 14b, source)
+
+Campaign owner validates all gross debits against treasury snapshots, commits bilateral transfers atomically only on accepted deal, persists recurring obligations and receipts. Directional vassal offer requires recurring subject-to-overlord tribute and single-level hierarchy. Shared diplomacy policy still owns treaty state; canonical break/war removes obligations. Native acceptance deferred.

@@ -207,3 +207,7 @@ The tests/libraries tree has no aiverse_engine target. Use its existing AIVERSE:
 ## Strategic treaty lifecycle (stage 14a, source)
 
 All five symmetric AI treaty types can reach the campaign owner. Open borders/alliance are peaceful transit without capture; trade pacts pay authored border-connected commerce income once per round; peace truce/non-aggression protect conquest. Current-seat strategic_diplomacy queues explicit offer, accept, reject, cancel, break and war. Human consent is explicit, and autonomous turns are restricted to aiPlayers. At most one ready request per round, with minimum term/truce guards and canonical reputation decay. Campaign JSON persists exact modifiers, requests and receipts. No per-item resource exchange or vassalage in this symmetric adapter. Native acceptance NOT RUN.
+
+## Campaign economic treaties (stage 14b, source)
+
+StrategicGame owns atomic resource deals (one-off and up to 100 installments), actual treasury transfers, cancellation and directional vassal tribute. Existing obligations settle at round opening; new signing uses shared diplomacy utility and explicit consent. Ordinary default ends the contract, tribute default records failure and retries next round; canonical war/break removes obligations. Flat single-overlord hierarchy and exact saved terms. No debt/annexation/automatic vassal war. Native acceptance deferred.

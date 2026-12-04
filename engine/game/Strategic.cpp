@@ -137,6 +137,7 @@ StrategicGame StrategicGame::create(const Json& def, const Json& rules, uint64_t
     g.nextArmy_ = std::max(g.nextArmy_, int(def.getInt("nextArmy", 1)));
     if(def.has("diplomacy")){
         g.diplomacy_=CampaignDiplomacy::read(def["diplomacy"],int(np)-1,g.turn_);
+        if(!g.diplomacy_->validResources(g.resources_))fail("diplomacy","unknown payment resource");
         for(const auto& [res,amount]:g.diplomacy_->tradeIncome){
             (void)amount;(void)resIndex("diplomacy.tradeIncome",res);
         }
@@ -450,7 +451,7 @@ bool StrategicGame::diplomaticOrder(int player,const Json& order,std::string* er
     if(winner_||player!=current_||!diplomacy_){
         setErr(err,"diplomacy requires the current seat of an active diplomatic campaign");return false;
     }
-    if(!diplomacy_->request(player,order,uint32_t(turn_),diplomacyFacts(),tradeRoutes())){
+    if(!diplomacy_->request(player,order,uint32_t(turn_),diplomacyFacts(),tradeRoutes(),resources_,treasury_)){
         setErr(err,"diplomatic request not permitted, expired, or conflicts with current terms");return false;
     }
     return true;
@@ -459,8 +460,8 @@ bool StrategicGame::advanceDiplomacy(int round){
     if(!diplomacy_)return true;
     const auto facts=diplomacyFacts();const auto routes=tradeRoutes();
     auto next=*diplomacy_;
-    if(!next.advance(uint32_t(round),facts,routes))return false;
     auto money=treasury_;
+    if(!next.advance(uint32_t(round),facts,routes,resources_,money))return false;
     // Symmetric, authored commerce income once per connected pact per round;
     // not a payment taken from the other faction's wallet. No route, no income.
     for(const auto& pair:routes){

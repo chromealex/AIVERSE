@@ -84,11 +84,11 @@ void registerStrategicOps(Workspace& ws) {
             return r;
         }});
     ws.registerOp({"strategic_diplomacy",
-        "Queue an explicit campaign treaty order for the current seat. Actions offer, accept, reject, cancel, break, war; offer/break require treaty peace, nonAggression, openBorders, tradePact or alliance. One ready request commits at round wrap. Consent must come from the recipient; no caller-supplied forceAccept.",
-        Json::parse(R"({"type":"object","properties":{"player":{"type":"integer"},"action":{"type":"string","enum":["offer","accept","reject","cancel","break","war"]},"other":{"type":"integer"},"treaty":{"type":"string","enum":["peace","nonAggression","openBorders","tradePact","alliance"]}},"required":["action","other"],"additionalProperties":false})"),
+        "Queue an explicit campaign treaty order for the current seat. Actions offer, accept, reject, cancel, break, war, deal, endDeal; offer/break support peace, nonAggression, openBorders, tradePact, alliance or vassal. Deal items specify giver, resource, amount and perRound; duration counts installments including signing. Vassal offer requires subject-to-lord recurring tribute items. One ready request commits at round wrap. Consent must come from the recipient; no caller-supplied forceAccept.",
+        Json::parse(R"({"type":"object","properties":{"player":{"type":"integer"},"action":{"type":"string","enum":["offer","accept","reject","cancel","break","war","deal","endDeal"]},"other":{"type":"integer"},"treaty":{"type":"string","enum":["peace","nonAggression","openBorders","tradePact","alliance","vassal"]},"duration":{"type":"integer","minimum":0,"maximum":100},"items":{"type":"array","maxItems":32,"items":{"type":"object","properties":{"giver":{"type":"integer"},"resource":{"type":"string"},"amount":{"type":"integer","minimum":0,"maximum":1000000},"perRound":{"type":"integer","minimum":0,"maximum":1000000}},"required":["giver","resource"],"additionalProperties":false}}},"required":["action","other"],"additionalProperties":false})"),
         [&ws](const Json& p){
             StrategicGame& g=game(ws);
-            strategic::CampaignDiplomacy::keys(p,{"player","action","other","treaty"});
+            strategic::CampaignDiplomacy::keys(p,{"player","action","other","treaty","items","duration"});
             const int player=p.has("player")?int(strategic::CampaignDiplomacy::integer(p["player"],1,16)):g.current();
             auto order=p;order.erase("player");std::string err;
             if(!g.diplomaticOrder(player,order,&err))throw std::runtime_error(err);
