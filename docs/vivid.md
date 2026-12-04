@@ -2166,3 +2166,7 @@ The expression channels are eyeBlinkLeft/Right and mouthSmileLeft/Right.
 ### VividActors portrait materials
 
 Use the [Creator workflow](vivid-creator.md) to apply the actor defaults to an existing look. The optional scalar `hair.diffuseDetail` in [0, 1] defaults to zero. Positive values select diffuse colour cards and scale the pigment with painted luminance. They disable root lookup from red, so root shading and ombré no longer have a spatial gradient. Packed attribute atlases take precedence. The eye UV adjustment is scoped to library heads and the Eyes material. Always evaluate identity edits on the pristine mesh.
+
+### VIVID actor hair motion
+
+HumanGroomRuntime::stepAttached accepts contiguous equal-sized curves in animated model metres, bounded time and optional capsule contacts. Use one dedicated runtime per preview, pass fresh rest samples from the current pose each frame and rebind on generation or clip change. ActorHair maps eight bundles of six VividLock_ children to a private nodeWorld copy after body edits. It uses the existing Verlet constraints without gameplay ECS writes. In Studio long and waves have moving tips. Other styles and older assets retain the previous skin. The generator exports longitudinal glTF tangents for the existing hair lobes in GLSL and Metal. No new shader variant or simulation data is saved in a look.

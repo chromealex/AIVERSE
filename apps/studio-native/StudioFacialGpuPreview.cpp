@@ -401,7 +401,12 @@ bool StudioFacialGpuPreview::submit(
     int requestedClip=previewClipBase_+animation.poseIndex()*2+(animation.faceIdle?1:0);
     if(!animation.clip.empty())
         for(size_t i=0;i<model_->clips.size();++i)if(model_->clips[i].name==animation.clip){requestedClip=int(i);break;}
-    if(activePreviewClip_!=requestedClip){vivid::playHumanPreview(animator_,requestedClip,animation.playing);activePreviewClip_=requestedClip;}
+    const bool clipChanged=activePreviewClip_!=requestedClip;
+    if(clipChanged) {
+        vivid::playHumanPreview(animator_,requestedClip,animation.playing);
+        activePreviewClip_=requestedClip;
+        actorHair_.bind(*model_);
+    }
     animator_.setSpeed(0,animation.speed);
     animator_.update(animation.playing?frameDt:0.f);
     animator_.evaluate(pose_); // one parent writer, bind/clip pose once
@@ -423,6 +428,10 @@ bool StudioFacialGpuPreview::submit(
     if(binding.appearance()) {
         try {vivid::applyHumanBody(*model_,*binding.appearance(),nodeWorld_);}
         catch(const std::exception& ex){error=ex.what();return false;}
+    }
+    if(!actorHair_.apply(nodeWorld_,clipChanged?1.f/60.f:animation.playing?std::min(frameDt,.05f):0.f)) {
+        error="Invalid animated hair guides or shoulder pose";
+        return false;
     }
     const auto a=model_->boundsMin,b=model_->boundsMax;
     const float dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;

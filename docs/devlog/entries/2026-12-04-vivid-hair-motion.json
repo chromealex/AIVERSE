@@ -1,0 +1,51 @@
+{
+  "id": "2026-12-04-vivid-hair-motion",
+  "date": "2026-12-04",
+  "system": "vivid",
+  "branch": "feature/medical_sdk",
+  "status": "done",
+  "title": "Движение длинных волос в VIVID",
+  "titleEn": "Long hair in motion in VIVID",
+  "summary": "При ходьбе пряди следуют за поворотом головы и огибают плечи.",
+  "summaryEn": "Locks follow the head and respond to the shoulders while walking.",
+  "body": [
+    "Обновите VividActors и выберите Ирис с волнистыми волосами или Юну с длинными. Включите ходьбу в разделе «Поза и свет».",
+    "На виде «Торс» проверьте посадку волос у плеч. Поверните свет, чтобы увидеть блик вдоль прядей."
+  ],
+  "bodyEn": [
+    "Update VividActors and select Iris with waves or Yuna with long hair. Play the walk in Pose and Light.",
+    "Use the torso camera to check the tips near the shoulders. Rotate the light to inspect highlights along the locks."
+  ],
+  "verified": "Проверили движение и паузу в нативных тестах и сняли персонажей в Studio на Metal.",
+  "verifiedEn": "Tested motion and pause in native tests and captured the actors in Studio on Metal.",
+  "limits": "В Studio рассчитываются восемь групп прядей. На резких поворотах волосы могут пересекать одежду.",
+  "limitsEn": "Studio simulates eight bundles. Sharp turns may still cause clothing intersections.",
+  "links": [
+    {
+      "label": "VIVID Creator",
+      "href": "docs/vivid-creator.md"
+    }
+  ],
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-hair-motion/iris_waves_torso.png",
+      "caption": "Укладка у плеч Ирис",
+      "captionEn": "Iris and shoulder fit"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-hair-motion/iris_waves_face.png",
+      "caption": "Направление блика на волнах",
+      "captionEn": "Highlights along the waves"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-hair-motion/luca_short_face.png",
+      "caption": "Линия роста у Луки",
+      "captionEn": "Luca and the short hairline"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-hair-motion/yuna_long_walk.png",
+      "caption": "Юна во время ходьбы",
+      "captionEn": "Yuna walking"
+    }
+  ]
+}

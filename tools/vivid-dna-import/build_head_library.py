@@ -121,7 +121,7 @@ class Geometry:
         self.accessors.append(item)
         return index
 
-    def mesh(self, xyz, uv, ids, faces):
+    def mesh(self, xyz, uv, ids, faces, tangent=None):
         # Compute normals across UV splits, then split only for texture coordinates.
         aligned = xyz[:,ids,:]
         a,b,c = (aligned[:,faces[:,k]] for k in range(3))
@@ -134,6 +134,13 @@ class Geometry:
         normals /= np.maximum(np.linalg.norm(normals,axis=2,keepdims=True),1e-12)
         origin = aligned[0]
         attrs = dict(POSITION=self.store(origin), NORMAL=self.store(normals[0]), TEXCOORD_0=self.store(uv,"VEC2"))
+        if tangent is not None:
+            normal = normals[0]
+            along = tangent-normal*(normal*tangent).sum(axis=1,keepdims=True)
+            small = np.linalg.norm(along,axis=1)<1e-6
+            along[small] = np.cross(normal[small],np.eye(3)[np.argmin(abs(normal[small]),axis=1)])
+            along /= np.maximum(np.linalg.norm(along,axis=1,keepdims=True),1e-12)
+            attrs["TANGENT"] = self.store(np.column_stack([along,np.ones(len(along))]),"VEC4")
         targets = [dict(POSITION=self.store(points-origin), NORMAL=self.store(normal-normals[0]))
                    for points,normal in zip(aligned,normals)]
         return dict(attributes=attrs,indices=self.store(faces.flatten(),"SCALAR"),targets=targets)
@@ -205,9 +212,12 @@ def build(folder, data, assets, sex, recipes, actors=False):
     scalp = Scalp(head-offset, ids[faces])
     atlas(folder/"vivid-strands.png")
     for key in STYLES:
-        locks, tex, idx, tri = scalp.mesh(key, bust=not actors)
-        parts[key] = geometry.mesh(locks+offset,tex,idx,tri)
-        if rig:
+        locks, tex, idx, tri, tangent, sections = scalp.mesh(
+            key, bust=not actors, drape=rig.drape if rig and key in ("long","waves") else None)
+        parts[key] = geometry.mesh(locks+offset,tex,idx,tri,tangent)
+        if rig and key in ("long","waves"):
+            rig.bind_locks(parts[key],locks[0]+offset,offset,sections)
+        elif rig:
             rig.bind(parts[key],idx,rigid=True)
     (folder/"heads.bin").write_bytes(geometry.data)
 
@@ -251,7 +261,7 @@ def build(folder, data, assets, sex, recipes, actors=False):
                    buffers=[dict(uri="heads.bin",byteLength=len(geometry.data))],
                    bufferViews=geometry.views,accessors=geometry.accessors)
         if rig:
-            rig.attach(doc,body)
+            rig.attach(doc,body,filename.endswith(("-waves","-long")))
         if images:
             doc.update(images=images,textures=[dict(source=i) for i in range(len(images))])
         (folder/(filename+".gltf")).write_text(json.dumps(doc,separators=(",",":"))+"\n")

@@ -32,7 +32,7 @@ export function headRecipe(family: Family, first: string, second: string, mix: n
         'eyes.depth': .006, 'eyes.limbus': .52, 'eyes.leftU': .294, 'eyes.centerV': .703,
         'eyes.irisSize': .105, 'eyes.limbusWidth': .009,
         'hair.diffuseDetail': .9, 'hair.variation': .55, 'hair.rootDarkening': 0, 'hair.highlights': 0,
-        'hair.shine': .16, 'hair.roughness': .56, 'hair.cutoff': .42,
+        'hair.shine': .29, 'hair.shineWidth': .34, 'hair.roughness': .52, 'hair.cutoff': .36,
       };
     }
   }

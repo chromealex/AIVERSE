@@ -1228,7 +1228,7 @@
           "date": "2026-11-21"
         },
         {
-          "id": "vivid-hair-motion", "status": "in-progress", "date": "2026-12-04",
+          "id": "vivid-hair-motion", "status": "done", "date": "2026-12-04",
           "title": "Движение и освещение волос VIVID", "titleEn": "VIVID hair motion and lighting",
           "text": "Смягчить линию роста волос, направить блики вдоль прядей и учитывать плечи при движении.",
           "textEn": "Feather the hairline, orient highlights along locks and account for shoulder contact."

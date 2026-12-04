@@ -242,3 +242,5 @@ regenerate external vertex-index/LOD sidecars after import topology changes.
 ### Optional VIVID hair cards
 
 Run build_head_library.py with Python 3.11+, NumPy and Pillow. See docs/vivid-creator.md for pinned inputs and content paths. The offline builder samples skin triangles in eye-relative metres, propagates barycentric weights through the shape targets and generates a seeded RGBA atlas and five hairstyles. The renderer uses the existing Hair material. These assets do not require a groom runtime. Run tests/vivid/head_library.py and tests/vivid/hair_geometry.py on each ZIP.
+
+Long and waves on actors have 20 body joints plus 48 VividLock_ nodes. Preserve node names, hierarchy, skin weights and bind matrices when exporting. The head remains the parent of all guide nodes. Studio writes the animated guide translations in its private render pose. All five styles export longitudinal TANGENT vectors. Rebuild complete asset folders, including heads.bin, before previewing.

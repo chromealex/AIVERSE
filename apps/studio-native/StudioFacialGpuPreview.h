@@ -4,6 +4,7 @@
 #pragma once
 #include "apps/studio-native/StudioFacialPreviewBinding.h"
 #include "engine/character/vivid/HumanCreatorWorkbench.h"
+#include "engine/character/vivid/ActorHair.h"
 #include "engine/character/vivid/MetaHumanAdapter.h"
 #include "engine/render/RenderDeviceLifetime.h"
 #include "engine/render/ModelAssetProvider.h"
@@ -93,6 +94,7 @@ private:
     lib::animation::FacialPreviewSession facial_;
     render::Animator animator_; // ONLY parent pose evaluator in this preview
     render::Pose pose_;
+    vivid::ActorHair actorHair_;
     int previewClipBase_=-1,activePreviewClip_=-1;
     std::vector<render::mat4> nodeWorld_;
     std::string projectRoot_,guid_;

@@ -43,6 +43,11 @@ def check(pack):
                 assert 4000 < count < 30000
                 assert all(math.isfinite(i) for v in xyz for i in v)
                 assert all(0 <= i <= 1 for uv in read(attr["TEXCOORD_0"],"2f") for i in uv)
+                tangents = read(attr["TANGENT"],"4f")
+                assert len(tangents)==count
+                for tangent,normal in zip(tangents,read(attr["NORMAL"],"3f")):
+                    assert abs(math.hypot(*tangent[:3])-1)<1e-4 and tangent[3]==1
+                    assert abs(sum(a*b for a,b in zip(tangent,normal)))<1e-4
                 indices = read(part["indices"],"I")
                 assert len(indices)%3 == 0 and max(indices)[0] < count
                 assert len(part["targets"]) == (11 if actors else 7)
@@ -55,8 +60,16 @@ def check(pack):
                 if actors:
                     skin = doc["skins"][0]
                     head = next(i for i,j in enumerate(skin["joints"]) if doc["nodes"][j]["name"]=="head")
-                    assert all(j[0]==head for j in read(attr["JOINTS_0"],"4H"))
-                    assert all(w==(1,0,0,0) for w in read(attr["WEIGHTS_0"],"4f"))
+                    bindings = read(attr["JOINTS_0"],"4H")
+                    weights = read(attr["WEIGHTS_0"],"4f")
+                    used = {j for js,ws in zip(bindings,weights) for j,w in zip(js,ws) if w>0}
+                    if style in ("long","waves"):
+                        names = [doc["nodes"][j]["name"] for j in skin["joints"]]
+                        assert len(names)==68 and head in used and len(used)>12
+                        assert all(names[j].startswith("VividLock_") for j in used if j!=head)
+                        assert all(j[0]==head for j in bindings[:19*81])
+                    else:
+                        assert used=={head}
                 shapes.add(tuple(xyz[-32:]))
             assert len(shapes)==5
             print(root, family, "five distinct fitted styles, bare and clay verified")

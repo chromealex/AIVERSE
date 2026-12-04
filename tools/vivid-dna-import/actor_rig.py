@@ -63,6 +63,8 @@ class Rig:
             m = np.eye(4)
             m[3,:3] = -center  # glTF column-major
             inverse.append(m.flatten())
+        self.inverse = inverse
+        self.head_center = centers["head"]
         self.skin = dict(skeleton=0,joints=list(range(len(keep))),
                          inverseBindMatrices=geometry.store(np.array(inverse),"MAT4"))
         self.weights = np.zeros((len(rest),len(keep)))
@@ -94,10 +96,60 @@ class Rig:
         attrs["JOINTS_0"] = self.geometry.store(joints,"VEC4",joints=True)
         attrs["WEIGHTS_0"] = self.geometry.store(weights/total,"VEC4")
 
-    def attach(self, doc, body):
+    @staticmethod
+    def drape(positions, sections):
+        # Route the rest shape in front of or behind the shoulder before
+        # dynamics. A guide through the capsule axis has no stable exit side.
+        y, z = positions[...,1], positions[...,2]
+        t = np.clip((-y-.071)/.098,0,1)
+        front = sections%4>=2
+        surface = np.where(front,np.maximum(z,-.008),np.minimum(z,-.174))
+        z += np.where(sections>=0,t*t*(3-2*t)*(surface-z),0)
+
+    def bind_locks(self, part, xyz, eye, sections):
+        # Eight sections around the neck, with six samples from ear to tip.
+        # Blend height continuously. Keep scalp and all roots on the head.
+        y = xyz[:,1]-eye[1]
+        bundle = np.maximum(0,sections)
+        height = np.where(sections<0,0,np.clip((-y-.043)/.043,0,5))
+        segment = np.minimum(height.astype(int),4)
+        u = height-segment
+        w = np.zeros((len(y),4))
+        w[:,0], w[:,1] = 1-u, u
+        joints = np.zeros_like(w,dtype=int)
+        joints[:,0] = len(self.nodes)+bundle*6+segment
+        joints[:,1] = joints[:,0]+1
+        joints[height==0,0] = self.index["head"]
+        attrs = part["attributes"]
+        attrs["JOINTS_0"] = self.geometry.store(joints,"VEC4",joints=True)
+        attrs["WEIGHTS_0"] = self.geometry.store(w,"VEC4")
+        if hasattr(self,"lock_nodes"):
+            return
+        self.lock_nodes = []
+        matrices = list(self.inverse)
+        for j in range(8):
+            for k in range(6):
+                local = np.array([(.09 if j<4 else -.09),-.043-.043*k,-.093+.044*(j%4)])
+                self.drape(local,j)
+                point = eye+local
+                self.lock_nodes.append(dict(name=f"VividLock_{j*6+k}",
+                    translation=(point-self.head_center).tolist()))
+                inverse = np.eye(4)
+                inverse[3,:3] = -point
+                matrices.append(inverse.flatten())
+        self.lock_skin = dict(skeleton=0,joints=list(range(len(matrices))),
+                              inverseBindMatrices=self.geometry.store(np.array(matrices),"MAT4"))
+
+    def attach(self, doc, body, moving=False):
+        nodes = list(self.nodes)
+        if moving:
+            head = self.index["head"]
+            children = nodes[head].get("children",[])+list(range(len(nodes),len(nodes)+len(self.lock_nodes)))
+            nodes[head] = dict(nodes[head],children=children)
+            nodes += self.lock_nodes
         doc["meshes"].append(dict(name="VividBody",primitives=body))
-        n = len(self.nodes)
-        doc["nodes"] = self.nodes+[dict(name="root",children=[0]),dict(name="Portrait",mesh=0,skin=0),
+        n = len(nodes)
+        doc["nodes"] = nodes+[dict(name="root",children=[0]),dict(name="Portrait",mesh=0,skin=0),
                                   dict(name="Body",mesh=1,skin=0)]
-        doc["skins"] = [self.skin]
+        doc["skins"] = [self.lock_skin if moving else self.skin]
         doc["scenes"][0]["nodes"] = [n,n+1,n+2]

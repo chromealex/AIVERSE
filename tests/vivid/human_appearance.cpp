@@ -1,4 +1,5 @@
 #include "engine/character/vivid/HumanPreview.h"
+#include "engine/character/vivid/ActorHair.h"
 #include "engine/character/vivid/HumanAppearance.h"
 #include "engine/character/vivid/VividPresentationSettings.h"
 #include "engine/character/vivid/VividRendererQuality.h"
@@ -441,6 +442,46 @@ void test() {
                "low-quality human preview groom must use mobile material");
         expect(dna.toJson()==baseline,
                "selecting VIVID material quality modified versioned DNA");
+    }
+    {
+        render::Model model;
+        ActorHair cards;
+        expect(!cards.bind(model),"unknown rig must not activate hair");
+        model.nodes.resize(53);
+        model.nodes[0].name="head";
+        std::vector<render::mat4> pose(53);
+        for(int i=0;i<48;++i) {
+            auto& node=model.nodes[i+1];
+            node.name="VividLock_"+std::to_string(i);
+            node.parent=0;
+            pose[i+1]=render::mat4::translate({.09f,.215f-.043f*(i%6),.015f});
+        }
+        int k=49;
+        for(auto name:{"clavicle_l","upperarm_l","clavicle_r","upperarm_r"}) {
+            model.nodes[k].name=name;
+            pose[k]=render::mat4::translate({(k<51?1.f:-1.f)*(k%2?.02f:.15f),0,0});
+            ++k;
+        }
+        auto reference=pose;
+        expect(cards.bind(model)&&cards.apply(pose,1.f/60.f),"animated actor hair binding");
+        expect(pose[1].m[14]==reference[1].m[14]&&pose[6].m[14]>.04f,"actor roots and shoulder response");
+        auto frozen=reference;
+        expect(cards.apply(frozen,0)&&frozen[6].m[14]==pose[6].m[14],"paused hair drift");
+        expect(!cards.apply(std::span<render::mat4>(pose).first(10),.01f),"incomplete skeleton accepted");
+    }
+    // Animated cards retain inertia, pin roots and clear moving shoulders.
+    {
+        HumanGroomRuntime hair;
+        std::array<render::float3,3> points{{{0,.1f,0},{0,.05f,0},{0,0,0}}};
+        std::array<GroomCapsule,1> shoulder{{{{-.1f,0,0},{.1f,0,0},.03f}}};
+        expect(hair.stepAttached(.016f,points,3,shoulder),"attached guide step");
+        auto tip=hair.guides()[0].position.back();
+        expect(std::hypot(tip.y,tip.z)>=.02999f,"shoulder clearance");
+        for(auto& v:points)v.x+=.01f;
+        expect(hair.stepAttached(.016f,points,3,shoulder),"moving head");
+        expect(hair.guides()[0].position[0].x==.01f && hair.guides()[0].position[2].x<.01f,"pinned root and tip inertia");
+        shoulder[0].radius=std::numeric_limits<float>::quiet_NaN();
+        expect(!hair.stepAttached(.016f,points,3,shoulder),"invalid capsule accepted");
     }
     // Regression: custom head proportions must use an ellipsoid collision
     // matching generated roots, not a hard-coded sphere in world units.

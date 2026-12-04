@@ -1,0 +1,18 @@
+VIVID hair motion · 2026-12-04 · feature/medical_sdk
+Native Studio Debug, WKWebView and Metal on macOS Apple M3 Ultra. Fixture project.
+Built aiverse_studio, aiverse_vivid_human_appearance_tests, aiverse_vivid_human_figure_tests,
+aiverse_vivid_human_hair_fringe_tests, aiversemcp, aiverse_studio_human_appearance_session_tests.
+Focused vivid_human_appearance passed including ActorHair::bind/apply, pause, pinned roots,
+tip inertia, shoulder clearance, invalid capsule and incomplete pose.
+Python 3.12 builder with pinned source inputs and NumPy/Pillow on KINGSTON.
+Directory /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/heads/motion.KJQXu2
+VividActors.zip 114 MiB 744fa22881a528538d01e12c6faea683104555c6bf03b97cf25723f40af03177
+VividHeads.zip 92 MiB 19d83554d87675ef55590b06eb3a9009c529bfc1b3088d9366ea257df9acd1ed
+Both ZIPs passed tests/vivid/hair_geometry.py and tests/vivid/head_library.py.
+The initial motion.bFFY4L build passed automation but visually failed with spikes at the shoulder.
+Updated the rest drape for paths and guide nodes. Rebuilt both packages and repeated exerciseHeads
+in actor mode. Visually checked Iris, Yuna and Luca at 256px. Fine hairs can alias. Shoulder
+capsules approximate clothing. No standalone bust UI test or FPS claim. Readiness polling includes
+same-actor selections and PNG latency includes a deliberate camera settling interval.
+PASS ["iris_full_ready_ms=2417","ActorQA_1796361520957_iris_waves_full","iris_full_png_ms=4141","iris_face_ready_ms=56","ActorQA_1796361520957_iris_waves_face","iris_face_png_ms=1790","iris_walk_ready_ms=128","ActorQA_1796361520957_iris_waves_walk","iris_walk_png_ms=1875","iris_torso_ready_ms=55","ActorQA_1796361520957_iris_waves_torso","iris_torso_png_ms=1812","ama_face_ready_ms=1816","ActorQA_1796361520957_ama_curls_face","ama_face_png_ms=3654","ama_face_ready_ms=2068","ActorQA_1796361520957_ama_mix_face","ama_face_png_ms=3837","iris_face_ready_ms=1780","ActorQA_1796361520957_iris_bob_face","iris_face_png_ms=3570","yuna_face_ready_ms=1894","ActorQA_1796361520957_yuna_long_face","yuna_face_png_ms=3699","yuna_walk_ready_ms=55","ActorQA_1796361520957_yuna_long_walk","yuna_walk_png_ms=1863","luca_full_ready_ms=1347","ActorQA_1796361520957_luca_short_full","luca_full_png_ms=3163","luca_t_pose_ready_ms=53","ActorQA_1796361520957_luca_short_t_pose","luca_t_pose_png_ms=1874","luca_walk_ready_ms=53","ActorQA_1796361520957_luca_short_walk","luca_walk_png_ms=1883","luca_face_ready_ms=54","ActorQA_1796361520957_luca_short_face","luca_face_png_ms=1899","ren_portrait_ready_ms=1001","ActorQA_1796361520957_ren_bare_portrait","ren_portrait_png_ms=2856","luca_torso_ready_ms=1167","ActorQA_1796361520957_luca_short_torso","luca_torso_png_ms=3027"]
+[metal-assets] libraries=0 sourceMisses=50 pipelines=62 pipelineFailures=0 archive=0 strict=0 runtimeCache=off

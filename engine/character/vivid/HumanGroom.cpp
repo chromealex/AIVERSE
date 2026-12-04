@@ -406,6 +406,7 @@ void HumanGroomRuntime::generate(const HumanDNA& dna,GroomQuality quality) {
 void HumanGroomRuntime::generate(const HumanDNA& dna,GroomQuality quality,const GroomShape& shape) {
     dna.validate();
     if(!shape.valid())throw std::invalid_argument("VIVID groom: invalid shape (unitsPerMeter 0.1..100, card half width 0.5..50 mm)");
+    attached_=false;
     const float metre=shape.unitsPerMeter;
     cardHalfWidth_=shape.cardHalfWidthMeters*metre;
     const auto& g=dna.groom;
@@ -482,8 +483,59 @@ void HumanGroomRuntime::generate(const HumanDNA& dna,GroomQuality quality,const 
     particleWorkspace_.reset();
     segmentWorkspace_.reset();
 }
-bool HumanGroomRuntime::step(float dt,render::float3 wind) {
+bool HumanGroomRuntime::stepAttached(float dt,std::span<const render::float3> rest,
+        std::size_t points,std::span<const GroomCapsule> contacts) {
     using namespace render;
+    if(!std::isfinite(dt)||dt<0||dt>.05f||points<2||points>32||rest.empty()||
+       rest.size()%points||rest.size()/points>128||contacts.size()>16)return false;
+    for(const auto& c:contacts)
+        if(!good(c.a)||!good(c.b)||!std::isfinite(c.radius)||c.radius<=0||c.radius>1)return false;
+    for(size_t i=0;i<rest.size();++i)
+        if(!good(rest[i])||(i%points && length(rest[i]-rest[i-1])<1e-6f))return false;
+    // This mode owns a separate presentation instance. Authored rest points
+    // move with the current pose while particles retain inertia in model space.
+    if(!attached_ || guides_.size()!=rest.size()/points || segments_!=points-1) {
+        *this=HumanGroomRuntime{};
+        attached_=true;
+        segments_=points-1;
+        guides_.resize(rest.size()/points);
+        gravity_=.34f;
+        damping_=.21f;
+    }
+    for(size_t i=0;i<guides_.size();++i) {
+        auto& g=guides_[i];
+        auto curve=rest.subspan(i*points,points);
+        const bool reset=g.position.empty()||length(g.root-curve[0])>.12f;
+        g.root=curve[0];
+        g.rest.assign(curve.begin(),curve.end());
+        if(reset)g.previous=g.position=g.rest;
+        g.position[0]=g.previous[0]=g.root;
+    }
+    return integrate(dt,{},contacts);
+}
+
+bool HumanGroomRuntime::step(float dt,render::float3 wind) {
+    return !attached_ && integrate(dt,wind,{});
+}
+
+bool HumanGroomRuntime::integrate(float dt,render::float3 wind,std::span<const GroomCapsule> contacts) {
+    using namespace render;
+    auto collide=[&](float3 p,const GroomGuide& guide) {
+        if(!attached_)return resolveCollision(p,guide);
+        for(const auto& c:contacts) {
+            const auto axis=c.b-c.a;
+            const auto closest=c.a+axis*std::clamp(dot(p-c.a,axis)/std::max(dot(axis,axis),1e-12f),0.f,1.f);
+            const auto offset=p-closest;
+            const float distance=length(offset);
+            if(distance<c.radius) {
+                auto normal=distance>1e-6f?offset*(1.f/distance):float3{0,0,1};
+                if(distance<=1e-6f && length(axis)>1e-6f)
+                    normal=cardSide(normalize(axis));
+                p=closest+normal*c.radius;
+            }
+        }
+        return p;
+    };
     if(!std::isfinite(dt)||dt<0||dt>0.05f||!good(wind))return false;
     if(dt==0||guides_.empty())return true;
     const auto start=std::chrono::steady_clock::now();
@@ -501,7 +553,7 @@ bool HumanGroomRuntime::step(float dt,render::float3 wind) {
         for(std::size_t j=1;j<guide.position.size();++j) {
             const auto p=guide.position[j];
             const auto velocity=(p-guide.previous[j])*friction;
-            const auto shapePull=(guide.rest[j]-p)*(stiffness_*3.0f);
+            const auto shapePull=(guide.rest[j]-p)*(attached_?145.f:stiffness_*3.0f);
             // Bound a single Verlet displacement under violent wind or a
             // stale previous frame. This avoids tunnelling across the scalp
             // while retaining the authored rest-length constraint.
@@ -524,13 +576,13 @@ bool HumanGroomRuntime::step(float dt,render::float3 wind) {
                     if(j>1)guide.position[j-1]+=displacement*0.30f;
                     guide.position[j]=guide.position[j]-displacement*(j==1?1.0f:0.70f);
                 }
-                guide.position[j]=resolveCollision(guide.position[j],guide);
+                guide.position[j]=collide(guide.position[j],guide);
             }
         }
         // Final contact pass after segment constraints have converged.
         for(std::size_t j=1;j<guide.position.size();++j) {
             const auto before=guide.position[j];
-            guide.position[j]=resolveCollision(before,guide);
+            guide.position[j]=collide(before,guide);
             // Collisions are inelastic at this coarse LOD: discard velocity
             // normal to the surface rather than bounce out next frame.
             if(length(guide.position[j]-before)>1e-5f)
@@ -597,7 +649,7 @@ bool HumanGroomRuntime::step(float dt,render::float3 wind) {
         for(auto& guide:guides_)
             for(std::size_t j=1;j<guide.position.size();++j) {
                 const auto before=guide.position[j];
-                guide.position[j]=resolveCollision(before,guide);
+                guide.position[j]=collide(before,guide);
                 if(length(guide.position[j]-before)>1e-6f)
                     guide.previous[j]=guide.position[j];
             }
