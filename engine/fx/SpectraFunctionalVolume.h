@@ -196,11 +196,11 @@ private:
             float support=0;
             if(f.shape==PartShape::TaperedColumn){
                 // Anchored curving centreline; travelling phase rather than independent flicker.
-                const float phase=seed+h*5.2f-a*4.2f;
+                const float phase=seed+h*5.2f-t*4.2f;
                 n.x-=f.bend*h*std::sin(phase);
                 n.z-=f.bend*h*std::cos(phase*.83f);
                 if(f.warp>0&&detail>0){
-                    const float3 wp{n.x*1.7f+seed,n.y*3.1f-a*2.7f,n.z*1.7f};
+                    const float3 wp{n.x*1.7f+seed,n.y*3.1f-t*2.7f,n.z*1.7f};
                     const float amp=f.warp*h;
                     n.x-=amp*(2*volume::volumeNoise(wp)-1);
                     n.z-=amp*(2*volume::volumeNoise(wp+float3{19,7,3})-1);
@@ -216,7 +216,7 @@ private:
             if(support<=0)continue;
             float w=std::pow(support,f.edgePower)*strength;
             if(f.noise>0&&detail>0){
-                const auto np=n*f.frequency+float3{seed,seed*.73f-a*2.7f,seed*.31f};
+                const auto np=n*f.frequency+float3{seed,seed*.73f-t*2.7f,seed*.31f};
                 float v=volume::volumeNoise(np);
                 if(detail>=2)v=.7f*v+.3f*volume::volumeNoise(np*2.1f);
                 if(detail>=3)v=.85f*v+.15f*volume::volumeNoise(np*4.3f);
