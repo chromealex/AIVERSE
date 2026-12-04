@@ -1228,6 +1228,12 @@
           "date": "2026-11-21"
         },
         {
+          "id": "vivid-face-motion", "status": "in-progress", "date": "2026-12-04",
+          "title": "Артикуляция и мимика VIVID", "titleEn": "VIVID speech and expression",
+          "text": "Сравнить портреты в Studio и добавить актёрам движения губ, челюсти и бровей.",
+          "textEn": "Compare Studio portraits and animate actor lips, jaw and brows."
+        },
+        {
           "id": "vivid-portrait-realism", "status": "done", "date": "2026-12-04",
           "title": "Детали портретов VIVID", "titleEn": "VIVID portrait refinements",
           "text": "Смягчить контуры прядей и бровей, добавить тень верхнего века.",
