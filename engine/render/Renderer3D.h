@@ -741,6 +741,8 @@ public:
     bool mobileShadowFilter() const { return mobileShadowFilter_; }
     // Recheck at encoding time. A prepared view can outlive its lighting settings.
     bool mobileSingleCompare() const;
+    // True only when the optional program exists and the current quality permits it.
+    bool nereidWaveLodActive() const { return mobileWaveLod_ && mobileBlendPipe_.valid() && mobileSingleCompare(); }
     // Mobile Low: hosts draw units without casting into the shadow map (contact blobs instead).
     // AIVERSE_UNIT_SHADOWS=1 keeps them casting.
     bool blobUnitShadows() const {

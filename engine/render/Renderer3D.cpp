@@ -134,8 +134,12 @@ bool Renderer3D::init(gfx::Device& dev) {
                     return false;
                 };
                 const char* waveLod=std::getenv("AIVERSE_NEREID_WAVE_LOD");
-                mobileWaveLod_=waveLod&&std::strcmp(waveLod,"1")==0&&tryMobile(true);
-                if(!mobileWaveLod_)tryMobile(false);
+                const bool requested=waveLod&&std::strcmp(waveLod,"1")==0;
+                mobileWaveLod_=requested&&tryMobile(true);
+                if(!mobileWaveLod_){
+                    if(requested)std::fprintf(stderr,"[nereid] wave LOD experiment unavailable; using ordinary shader\n");
+                    tryMobile(false);
+                }
             }
 
             gfx::PipelineDesc sp;
@@ -2621,8 +2625,7 @@ bool Renderer3D::bindMeshDrawState(const DrawItem& it) {
     // Fractional tags retain the original reflection/cascade thresholds.
     // Only the opt-in GLES low-shadow shader interprets the extra marker.
     if(markedWater && !(it.flags&kDrawNereidCascade) && it.waterBounds.valid &&
-       it.waterIndexCount && it.color.w<0.99f && mobileWaveLod_ &&
-       mobileBlendPipe_.valid() && mobileSingleCompare())
+       it.waterIndexCount && it.color.w<0.99f && nereidWaveLodActive())
         u.params[0]-=0.25f;
     u.params[1] = it.specular;
     u.params[2] = (it.flags & kDrawNoReceiveShadow) ? 0.f : 1.f;

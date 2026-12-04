@@ -2062,6 +2062,7 @@ struct Bench {
             r.set("nereidTranslucentEncodedDraws",Json::number(int64_t(waterControl.encodedDraws)));
             r.set("nereidTranslucentEncodedTriangles",Json::number(int64_t(waterControl.encodedTriangles)));
             r.set("nereidRangeBatchingEnabled",Json::fromBool(options.nereidRangeBatching));
+            r.set("nereidWaveLodProgramActive",Json::fromBool(renderer.nereidWaveLodActive()));
             r.set("cpuCaptureBeginMs",sectionMs("main.captureBegin"));
             r.set("cpuCaptureReplayMs",sectionMs("main.captureReplay"));
             r.set("cpuCaptureRestoreMs",sectionMs("main.captureRestore"));
