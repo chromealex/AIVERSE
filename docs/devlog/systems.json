@@ -3705,33 +3705,30 @@
         },
         {
           "id": "ios-minimum",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-03",
-          "target": null,
-          "title": "Установить единый минимум iOS 15 для приложения и библиотек",
-          "titleEn": "Align iOS preset and app deployment targets at 15.0",
-          "text": "Установить единый минимум iOS 15 для приложения и библиотек.",
-          "textEn": "Align iOS preset and app deployment targets at 15.0."
+          "title": "Единый минимум iOS 15",
+          "titleEn": "iOS 15 deployment target",
+          "text": "Приложение и библиотеки собираются с одной минимальной версией iOS 15.0.",
+          "textEn": "The app and its libraries now target iOS 15.0 together."
         },
         {
           "id": "android-bench-windows",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-03",
-          "target": null,
-          "title": "Запускать android-bench на Windows и с шаблоном skirmish",
-          "titleEn": "Run android-bench on Windows and with the skirmish template",
-          "text": "Запускать android-bench на Windows и с шаблоном skirmish.",
-          "textEn": "Run android-bench on Windows and with the skirmish template."
+          "title": "Тесты Android из Windows",
+          "titleEn": "Android benchmarks on Windows",
+          "text": "Скрипт android-bench работает в Git Bash. По умолчанию он запускает шаблон skirmish и позволяет выбрать подключённое устройство.",
+          "textEn": "Run android-bench from Git Bash, select a connected device and use the default skirmish template."
         },
         {
           "id": "aiversebuild-android-job-limit",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-03",
-          "target": null,
-          "title": "Ограничить параллельную сборку Android по памяти",
-          "titleEn": "Limit parallel Android compile jobs by memory",
-          "text": "Ограничить параллельную сборку Android по памяти.",
-          "textEn": "Limit parallel Android compile jobs by memory."
+          "title": "Сборка Android с учётом объёма памяти",
+          "titleEn": "Memory-aware Android builds",
+          "text": "При сборке Android число одновременных задач компиляции зависит от доступной памяти. Его можно задать вручную через --jobs.",
+          "textEn": "Android builds choose a compile job limit based on memory. Use --jobs to override it."
         },
         {
           "id": "voxel-headless-grid-options",
@@ -3922,23 +3919,21 @@
         },
         {
           "id": "web-frame-upload-gl-errors",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-03",
-          "target": null,
-          "title": "Не вызывать glGetError на покадровых загрузках в WebGL",
-          "titleEn": "Skip glGetError on per-frame GL uploads on WebGL",
-          "text": "Не вызывать glGetError на покадровых загрузках в WebGL.",
-          "textEn": "Skip glGetError on per-frame GL uploads on WebGL."
+          "title": "Покадровая загрузка текстур в WebGL",
+          "titleEn": "Per-frame WebGL texture uploads",
+          "text": "Обычные обновления текстур обходятся без синхронного запроса glGetError. При выделении памяти и проверяемом обновлении области ошибки по-прежнему отслеживаются.",
+          "textEn": "Routine texture updates skip synchronous glGetError calls. Allocation and checked region uploads still report errors."
         },
         {
           "id": "web-gpu-name",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-03",
-          "target": null,
-          "title": "Читать настоящее имя GPU в WebGL",
-          "titleEn": "Read the real GPU name on WebGL",
-          "text": "Читать настоящее имя GPU в WebGL.",
-          "textEn": "Read the real GPU name on WebGL."
+          "title": "Определение GPU в WebGL",
+          "titleEn": "GPU identification in WebGL",
+          "text": "Если браузер открывает название видеочипа, движок учитывает его при выборе качества на сенсорных устройствах. Если модель скрыта, используется стандартное имя браузера.",
+          "textEn": "When the browser exposes the GPU model, the engine uses it to choose graphics quality on touch devices. Otherwise it keeps the standard renderer name."
         },
         {
           "id": "web-recovery-terrain",
@@ -3952,13 +3947,12 @@
         },
         {
           "id": "web-touch-at-start",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-03",
-          "target": null,
-          "title": "Определять телефон и планшет при старте веб-сборки",
-          "titleEn": "Detect phones and tablets at web start",
-          "text": "Определять телефон и планшет при старте веб-сборки.",
-          "textEn": "Detect phones and tablets at web start."
+          "title": "Сенсорный ввод при запуске веб-игры",
+          "titleEn": "Touch detection at web startup",
+          "text": "Игра определяет сенсорное управление до первого кадра. Ноутбук с сенсорным экраном и мышью как основным указателем сохраняет настройки для компьютера.",
+          "textEn": "The game detects touch input before the first frame. A touchscreen laptop with a mouse as its primary pointer keeps desktop settings."
         },
         {
           "id": "modelview-key-routing",
