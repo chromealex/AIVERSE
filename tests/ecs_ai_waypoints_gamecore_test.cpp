@@ -105,6 +105,14 @@ int main(int argc,char** argv){
     // Real collective route: group-matched lanes, personal goal selection,
     // a physical first-arrival barrier and canonical GameCore movement.
     auto living=make(collectiveRules,map,true),livingPeer=make(collectiveRules,map);
+    const auto& initial=static_cast<const World&>(living->world());
+    const auto* authoredPerson=initial.tryGetConst<lib::AiPersonalityComponent>(actor(*living,0));
+    const auto* authoredMemory=initial.tryGetConst<lib::AiMemoryComponent>(actor(*living,0));
+    AIVERSE_TEST_CHECK(authoredPerson&&authoredPerson->personality.traits[0]==900&&authoredMemory&&authoredMemory->memory.config.capacity==32);
+    auto missing=collectiveRules;
+    missing.member("nativeModules").at(0).member("config").member("actors").at(0).set("profile",Json::number(std::int64_t(99)));
+    bool missingRefused=false;try{(void)make(missing,map);}catch(const std::exception&){missingRefused=true;}
+    AIVERSE_TEST_CHECK(missingRefused);
     bool sawDifferentGoals=false,sawBarrier=false,sawCold=false;
     for(int tick=0;tick<600;++tick){
         living->step();livingPeer->step();

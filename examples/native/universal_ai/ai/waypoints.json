@@ -145,5 +145,58 @@
         }
       ]
     }
+  ],
+  "livingProfiles": [
+    {
+      "id": 1,
+      "traits": [
+        900,
+        500,
+        100,
+        500,
+        500,
+        500
+      ],
+      "recoveryPerTick": 1,
+      "memory": {
+        "capacity": 32,
+        "decayInterval": 1000,
+        "decayPerInterval": 1
+      }
+    },
+    {
+      "id": 2,
+      "traits": [
+        100,
+        500,
+        900,
+        500,
+        500,
+        520
+      ],
+      "recoveryPerTick": 1,
+      "memory": {
+        "capacity": 32,
+        "decayInterval": 1000,
+        "decayPerInterval": 1
+      }
+    },
+    {
+      "id": 3,
+      "traits": [
+        900,
+        500,
+        100,
+        500,
+        500,
+        540
+      ],
+      "recoveryPerTick": 1,
+      "memory": {
+        "capacity": 32,
+        "decayInterval": 1000,
+        "decayPerInterval": 1
+      }
+    }
   ]
 }

@@ -2,6 +2,7 @@
 #include "WaypointModule.h"
 #include "engine/game/GameCore.h"
 #include <aiverselib/BehaviorLivingWorldEcs.h>
+#include <aiverselib/BehaviorData.h>
 #include <aiverselib/BehaviorGameOrders.h>
 #include <array>
 #include <vector>
@@ -16,6 +17,7 @@ struct Binding {
     std::uint32_t definition{};
     std::array<Vec3,2> points{};
     bool learned{};
+    std::optional<AiAuthoredLivingProfile> profile{};
 };
 struct CollectiveRoute {
     Entity group{kNullEntity},observer{kNullEntity};

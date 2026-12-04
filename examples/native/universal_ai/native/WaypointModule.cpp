@@ -67,7 +67,7 @@ public:
         if (rows.empty()) throw std::invalid_argument("No waypoint actors");
         for (std::size_t i=0;i<rows.size();++i) {
             const auto& row=rows[i];const auto p=at("waypoints.actors",i);
-            keys(row,p,{"placedIndex","owner","definition","points","learned"});
+            keys(row,p,{"placedIndex","owner","definition","points","learned","profile"});
             if(row.has("learned")&&row["learned"].type()!=Json::Type::Bool)fail(p,"learned must be boolean");
             const bool learned=row.getBool("learned");
             if(learned&&(!hasLearned||row.has("definition")))fail(p,"learned actor requires pinned model and no planner definition");
@@ -91,6 +91,13 @@ public:
                     fail(q,"destination is blocked");
             }
             if (b.points[0]==b.points[1]) fail(p,"distinct destinations required");
+            if(row.has("profile")){
+                const auto id=field(row,p,"profile");
+                const auto found=std::find_if(authored.livingProfiles.begin(),authored.livingProfiles.end(),
+                    [&](const auto& profile){return profile.id==id;});
+                if(found==authored.livingProfiles.end())fail(p+".profile","unknown Living World profile");
+                b.profile=*found;
+            }
             bindings.push_back(b);
         }
         std::sort(bindings.begin(),bindings.end(),[](auto a,auto b){return a.actor.packed()<b.actor.packed();});
@@ -196,6 +203,11 @@ public:
             w.add<RouteProgress>(b.actor);
             w.add<AiMemoryComponent>(b.actor);
             w.add<AiPersonalityComponent>(b.actor);
+            if(b.profile){
+                w.get<AiMemoryComponent>(b.actor).memory.config=b.profile->memory;
+                auto& person=w.get<AiPersonalityComponent>(b.actor).personality;
+                person.traits=b.profile->traits;person.recoveryPerTick=b.profile->recoveryPerTick;
+            }
             const bool member=grouped(collective,b);
             if(collective.group!=kNullEntity)w.add<AiDecisionLodComponent>(b.actor);
             if(member){
@@ -203,9 +215,11 @@ public:
                 const auto index=static_cast<std::size_t>(std::find_if(collective.members.begin(),collective.members.end(),
                     [&](const auto& m){return m.actor==b.actor;})-collective.members.begin());
                 auto& traits=w.get<AiPersonalityComponent>(b.actor).personality.traits;
-                traits[static_cast<std::size_t>(AiTrait::Caution)]=index%2==0?900:100;
-                traits[static_cast<std::size_t>(AiTrait::Ambition)]=index%2==0?100:900;
-                traits[static_cast<std::size_t>(AiTrait::Discipline)]=static_cast<std::uint16_t>(500+index*20);
+                if(!b.profile){
+                    traits[static_cast<std::size_t>(AiTrait::Caution)]=index%2==0?900:100;
+                    traits[static_cast<std::size_t>(AiTrait::Ambition)]=index%2==0?100:900;
+                    traits[static_cast<std::size_t>(AiTrait::Discipline)]=static_cast<std::uint16_t>(500+index*20);
+                }
             }
             w.add<AiBudgetParticipant>(b.actor,AiBudgetParticipant{aiChannelBit(b.learned?AiChannel::Learned:AiChannel::Planning)|
                 (member?aiChannelBit(AiChannel::Motivation):0u)});
