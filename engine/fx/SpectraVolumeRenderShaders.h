@@ -83,7 +83,7 @@ float3 volumeUpper(float4 domain,int n FIELD_ARG){
 float2 intersectBox(float3 eye,float3 dir,float3 lo,float3 hi,float cap){
     float a=0.0f,b=cap;
     for(int k=0;k<3;++k){
-        if(abs(dir[k])<1e-7f){if(eye[k]<lo[k]||eye[k]>hi[k])return float2(1.0f,-1.0f);}
+        if(dir[k]==0.0f){if(eye[k]<lo[k]||eye[k]>hi[k])return float2(1.0f,-1.0f);}
         else{
             float x=(lo[k]-eye[k])/dir[k],y=(hi[k]-eye[k])/dir[k];
             a=max(a,min(x,y));b=min(b,max(x,y));
@@ -91,6 +91,46 @@ float2 intersectBox(float3 eye,float3 dir,float3 lo,float3 hi,float cap){
     }
     return float2(a,b);
 }
+#if defined(FUNCTIONAL_VOLUME) || defined(HYBRID_VOLUME)
+uint rayBinMask(float2 interval,float2 hit){
+    if(interval.y<=interval.x||hit.y<=hit.x)return 0u;
+    float scale=16.0f/(hit.y-hit.x);
+    uint first=uint(clamp(floor((interval.x-hit.x)*scale),0.0f,15.0f));
+    uint last=uint(clamp(floor((interval.y-hit.x)*scale),0.0f,15.0f));
+    return ((1u<<(last+1u))-1u)&~((1u<<first)-1u);
+}
+// Two masks, bounded scans; no per-pixel sort, arrays or voxel payload.
+uint2 rayOccupancy(float3 eye,float3 dir,float2 hit FIELD_ARG){
+    uint occupied=0u,hot=0u;
+    float4 frame=PART_DATA[TRANSPORT_BASE],flow=PART_DATA[TRANSPORT_BASE+1u];
+    float pad=PART_DATA[1].x>0.0f?flow.x*frame.w:0.0f;
+    float3 padding=float3(pad,0.0f,pad);
+#ifdef HYBRID_VOLUME
+    float4 gd=PART_DATA[2],weights=PART_DATA[3],controls=PART_DATA[4],backtrace=PART_DATA[6];
+    padding+=float3(backtrace.x>0.0f?backtrace.y:0.0f);
+    if(weights.y>0.0f||weights.z>0.0f){
+        float2 gasHit=intersectBox(eye,dir,gd.xyz,gd.xyz+float3(gd.w*weights.x),hit.y);
+        gasHit.x=max(gasHit.x,hit.x);
+        uint mask=rayBinMask(gasHit,hit);occupied|=mask;
+        if(weights.z>0.0f)hot|=mask;
+    }
+#endif
+    for(uint i=0u;i<uint(PART_DATA[0].x);++i){
+        uint b=PART_BASE+i*8u;
+        float4 c=PART_DATA[b],r=PART_DATA[b+1u],o=PART_DATA[b+2u],e=PART_DATA[b+3u],flags=PART_DATA[b+7u];
+        bool luminous=(o.z>0.0f&&o.w>0.0f)||max(max(e.x,e.y),e.z)>0.0f;
+        if(!luminous&&o.x<=0.0f)continue;
+        float3 extent=r.xyz*float3(flags.y,1.0f,flags.z)+padding;
+        float2 h=intersectBox(eye,dir,c.xyz-extent,c.xyz+extent,hit.y);h.x=max(h.x,hit.x);
+        uint mask=rayBinMask(h,hit);occupied|=mask;if(luminous)hot|=mask;
+    }
+    return uint2(occupied,hot);
+}
+uint rayWeight(uint2 masks,uint bin,uint hotWeight){
+    uint bit=1u<<bin;
+    return (masks.x&bit)==0u?0u:((masks.y&bit)!=0u?hotWeight:1u);
+}
+#endif
 float phase(float cosine,float g){
     float v=max(0.001f,1.0f+g*g-2.0f*g*cosine);
     return (1.0f-g*g)/(12.5663706f*v*sqrt(v));
@@ -194,8 +234,42 @@ KERNEL_BEGIN
     float ds=(hit.y-hit.x)/float(steps),trans=1.0f;
     float jitter=(volumeHash(float3(float(id.x),float(id.y),0.0f))-0.5f)*0.7f;
     float3 radiance=float3(0.0f);
+#if defined(FUNCTIONAL_VOLUME) || defined(HYBRID_VOLUME)
+    bool adaptive=u.controls.x>=1.0f;
+    uint2 masks=uint2(0u);uint hotWeight=uint(clamp(u.controls.x,1.0f,8.0f));
+    uint runs=0u,total=0u,prefix=0u,previous=0u,bin=0u,left=0u,runSteps=0u;
+    float runStart=hit.x,runDs=ds;
+    if(adaptive){
+        masks=rayOccupancy(eye,dir,hit FIELD_PASS);
+        if(masks.x==0u){WRITE_COLOR(id,background);return;}
+        uint last=0u;
+        for(uint k=0u;k<16u;++k){uint w=rayWeight(masks,k,hotWeight);total+=w;if(w>0u&&w!=last)++runs;last=w;}
+        adaptive=runs>0u&&runs<=steps;
+    }
+#endif
     for(uint i=0u;i<steps&&trans>0.0001f;++i){
-        float3 p=eye+dir*(hit.x+(float(i)+0.5f+jitter)*ds);
+        float sampleT=hit.x+(float(i)+0.5f+jitter)*ds;
+        float sampleDs=ds;
+#if defined(FUNCTIONAL_VOLUME) || defined(HYBRID_VOLUME)
+        if(adaptive){
+            if(left==0u){
+                while(bin<16u&&rayWeight(masks,bin,hotWeight)==0u)++bin;
+                if(bin>=16u)break;
+                uint start=bin,w=rayWeight(masks,bin,hotWeight);
+                do{++bin;}while(bin<16u&&rayWeight(masks,bin,hotWeight)==w);
+                prefix+=(bin-start)*w;
+                uint cumulative=(steps-runs)*prefix/total;
+                runSteps=1u+cumulative-previous;previous=cumulative;left=runSteps;
+                float cell=(hit.y-hit.x)/16.0f;
+                runStart=hit.x+cell*float(start);
+                float runEnd=bin==16u?hit.y:hit.x+cell*float(bin);
+                runDs=(runEnd-runStart)/float(runSteps);
+            }
+            sampleT=runStart+(float(runSteps-left)+0.5f+jitter)*runDs;
+            sampleDs=runDs;--left;
+        }
+#endif
+        float3 p=eye+dir*sampleT;
         MediumField medium=fieldAt(p,u.domain,n FIELD_PASS);
         float4 field=medium.optical;
         float sigma=max(0.0f,field.x)*u.smoke.w*smokeDetailFactor(p-u.detailOffset.xyz,u.limits.z);
@@ -207,9 +281,9 @@ KERNEL_BEGIN
         float3 emitted=u.fire.xyz*heat;
         if(sigma<=0.0f&&heat<=0.0f)continue;
 #endif
-        float tr=exp(-sigma*ds),opacity=1.0f-tr;
+        float tr=exp(-sigma*sampleDs),opacity=1.0f-tr;
         float scatterRatio=field.x>0.0f?clamp(medium.scatter/field.x,0.0f,1.0f):0.0f;
-        float integral=sigma>1e-5f?opacity/sigma:ds;
+        float integral=sigma>1e-5f?opacity/sigma:sampleDs;
         float3 incident=float3(u.controls.y);
         if(sigma>0.0f&&u.sun.w>0.0f){
             float atten=shadow(p,u.sun.xyz,u.controls.z,u.domain,n,uint(u.limits.x),u.smoke.w,u.limits.z,u.detailOffset.xyz FIELD_PASS);
@@ -223,7 +297,7 @@ KERNEL_BEGIN
             float atten=shadow(p,lightDir,dist,u.domain,n,uint(u.limits.x),u.smoke.w,u.limits.z,u.detailOffset.xyz FIELD_PASS);
             incident+=u.pointColor[l].xyz*(u.pointColor[l].w*falloff*phase(dot(dir,lightDir),u.controls.w)*volumeLightVisibility(atten,u.camera.w));
         }
-        float ember=max(0.0f,emberSample(p)-0.999f)*1000.0f*u.limits.w*min(1.0f,max(0.0f,field.x))*ds;
+        float ember=max(0.0f,emberSample(p)-0.999f)*1000.0f*u.limits.w*min(1.0f,max(0.0f,field.x))*sampleDs;
         radiance+=trans*(u.smoke.xyz*incident*(opacity*scatterRatio)+emitted*integral+float3(8.0f,1.4f,0.15f)*ember);
         trans*=tr;
     }
@@ -249,6 +323,7 @@ inline const std::string kGLSLSource=std::string(R"GLSL(layout(local_size_x=64,l
 #define float4x4 mat4
 #define int3 ivec3
 #define uint4 uvec4
+#define uint2 uvec2
 struct Cell {float4 velocity;float4 fields;};
 layout(rgba16f,set=0,binding=0) uniform writeonly image2D target;
 layout(set=0,binding=5) uniform sampler2D scene;
