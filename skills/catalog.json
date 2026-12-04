@@ -380,11 +380,12 @@
       "package": "behavior",
       "path": "skills/ai/aiverse-behavior/SKILL.md",
       "domain": "gameplay",
-      "summary": "Scheduled GOAP/HTN/BT, context, adaptive/social AI, strict authored graphs and frozen model training",
+      "summary": "Shared-budget GOAP/HTN/BT, context, adaptive/social AI, authored graphs and accepted-command training capture",
       "side": "simulation",
       "runtime": "header",
       "target": "AIVERSE::lib_behavior",
       "dependencies": [
+        "aiverse-ai-perception",
         "aiverse-reservations",
         "aiverse-work-budget"
       ],
