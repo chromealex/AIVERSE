@@ -5956,6 +5956,9 @@ if(TARGET aiverse_editor_core)
 endif()
 
 if(AIVERSE_BUILD_TESTS AND TARGET aiversemcp AND Python3_EXECUTABLE)
+    add_test(NAME locomotion_map_mcp COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/fps/locomotion_mcp.py $<TARGET_FILE:aiversemcp>)
+    set_tests_properties(locomotion_map_mcp PROPERTIES TIMEOUT 120 LABELS "EDITOR")
     add_test(NAME studio_animation_preview COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/animation/preview_session.py
         $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})

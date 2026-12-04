@@ -328,6 +328,7 @@ void Server::broadcast() {
 Client::Client(const Json& rules,const Json& map,std::unique_ptr<Conn> conn,world::AssetReader reader):config_(actor::readConfig(rules)),conn_(std::move(conn)),content_(contentId(rules,map)) {
     Simulation local({1,config_.tickRate,0},std::make_unique<game::GameCore>());local.setup(rules,map);
     collision_=actor::host(local).collision();
+    locomotionMap_=actor::host(local).locomotionMap();
     if(map["world"].getBool("async")){if(!reader)throw JsonError("world: client content reader required");streamedCollision_=std::make_unique<world::CollisionStream>(map["world"],std::move(reader),collision_);predicted_.pos=world::worldVector(map["spawns"][0],100000_fx);}
 }
 void Client::updateStreaming() {
@@ -344,7 +345,7 @@ void Client::predict(const actor::Input& input) {
     if(streamedCollision_&&!streamedCollision_->covers({predicted_.pos-extent,predicted_.pos+extent}))return;
     if(latest_.royale.enabled&&latest_.royale.divePhase!=3)return;   // skydive is server-driven: keep the authoritative pose
     if(predicted_.vehicle)return;   // a seated actor rides with its vehicle: the server drives the pose
-    if(config_.locomotion)actor::moveActorModes(predicted_,predictedLocomotion_,input,config_.motor,*config_.locomotion,collision_,Fixed::fromRatio(1,config_.tickRate),config_.worldLimit);
+    if(config_.locomotion)actor::moveActorModes(predicted_,predictedLocomotion_,input,config_.motor,*config_.locomotion,collision_,Fixed::fromRatio(1,config_.tickRate),config_.worldLimit,locomotionMap_.get());
     else actor::moveActor(predicted_,input,config_.motor,collision_,Fixed::fromRatio(1,config_.tickRate),config_.worldLimit);
 }
 void Client::poll(uint64_t now) {

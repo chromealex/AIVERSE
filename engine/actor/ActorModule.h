@@ -125,6 +125,7 @@ public:
     bool validatePortableWorld(const World&,uint32_t tick)const;
 
     const world::SpatialWorld& collision() const { return collision_; }
+    const std::shared_ptr<const world::LocomotionMap>& locomotionMap() const { return locomotionMap_; }
     void setContentReader(world::AssetReader);
     bool readyToStep(Simulation&) override;
     const world::AsyncChunkStream::Status* streamingStatus()const{return streamedCollision_?&streamedCollision_->status():nullptr;}
@@ -273,6 +274,7 @@ private:
 
     Config config_;
     world::SpatialWorld collision_;
+    std::shared_ptr<const world::LocomotionMap> locomotionMap_;
     std::vector<Vec3> spawns_;
     std::vector<bool> bots_;
     uint64_t contentHash_=0;

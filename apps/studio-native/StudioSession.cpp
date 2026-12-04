@@ -729,6 +729,7 @@ Json StudioSession::inspectorFor(const std::string& entityId) const {
                             const auto label=std::string(bound==std::string("min")?"Minimum ":"Maximum ")+"XYZ"[axis];
                             fields.push(numericProp(key.c_str(),label.c_str(),data[bound][axis]));
                         }
+                        fields.push(prop("ledge","Allow ledge grab","boolean",Json::fromBool(data.getBool("ledge"))));
                         auto box=component(descriptor.id,descriptor.title,fields);
                         box.set("scope",graphDocumentScope());
                         components.push(std::move(box));
@@ -6134,6 +6135,12 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                        box["min"].size()!=3 || box["max"].size()!=3)
                         throw std::runtime_error("Select an editable axis-aligned box.");
                     for(const auto& [key,value]:values.members()){
+                        if(key=="ledge"){
+                            if(value.type()!=Json::Type::Bool)throw std::runtime_error("Expected a ledge checkbox value.");
+                            if(values.getBool("ledge"))box.set("ledge",value);
+                            else box.erase("ledge");
+                            continue;
+                        }
                         const auto axis=key.size()==4?std::string_view("XYZ").find(key.back()):std::string_view::npos;
                         const auto bound=key.substr(0,3);
                         if((bound!="min" && bound!="max") || axis==std::string_view::npos || !value.isNumber())
