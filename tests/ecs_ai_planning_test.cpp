@@ -6,8 +6,10 @@
 
 using namespace aiverse;
 using namespace aiverse::lib;
-struct ExplorerTag {};
-struct WorkerTag {};
+struct ExplorerTag {std::uint32_t marker{1};};
+struct WorkerTag {std::uint32_t marker{1};};
+inline void io(Archive& a,ExplorerTag& tag){a(tag.marker);}
+inline void io(Archive& a,WorkerTag& tag){a(tag.marker);}
 template<class Tag>
 class Host final: public GameModule {
 public:
@@ -15,6 +17,7 @@ public:
     std::string name() const override { return "shared-ai-planning-test"; }
     void setup(Simulation& sim,const Json&,const Json&) override {
         registerAiPlanningComponents(sim);
+        sim.registerPersistentComponent<Tag>("test.role",1);
         auto& world=sim.world();
         agent=world.create();
         world.add<Tag>(agent);
@@ -59,7 +62,8 @@ std::uint64_t exercise(bool cow) {
     if (cow) sim.world().enableCowSnapshots(true);
     sim.step();
     const auto& read=static_cast<const World&>(sim.world());
-    AIVERSE_TEST_CHECK(read.tryGetConst<AiPlanningInputComponent>(host->agent)->facts==1);
+    const auto* initial=read.tryGetConst<AiPlanningInputComponent>(host->agent);
+    AIVERSE_TEST_CHECK(initial && initial->facts==1);
     SimSnapshot snap;sim.saveState(snap);
     const auto serialized=sim.serialize();
     const auto checksum=sim.checksum();
@@ -69,6 +73,8 @@ std::uint64_t exercise(bool cow) {
         const auto* input=read.tryGetConst<AiPlanningInputComponent>(host->agent);
         const auto* result=read.tryGetConst<AiPlanningIntentComponent>(host->agent);
         AIVERSE_TEST_CHECK(input && input->facts==6);
+        const auto* tag=read.tryGetConst<Tag>(host->agent);
+        AIVERSE_TEST_CHECK(tag && tag->marker==1);
         AIVERSE_TEST_CHECK(result && result->status==AiPlanStatus::Found && result->action==0);
         return sim.checksum();
     };
