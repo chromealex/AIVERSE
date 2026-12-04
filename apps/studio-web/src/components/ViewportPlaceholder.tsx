@@ -12,7 +12,7 @@ import {
 
 type DragMode = 'navigation' | 'select' | 'handle';
 type PhysicalModifiers={buttons:number;alt:boolean;command:boolean;ctrl:boolean;shift:boolean};
-const FLY_KEYS = new Set(['w', 'a', 's', 'd', 'q', 'e']);
+const DEFAULT_NAV_KEYS=['W','S','A','D','E','Q','F'];
 // Unity also moves the Scene camera with arrow keys without flythrough mode.
 const ARROW_KEYS=new Set(['arrowup','arrowdown','arrowleft','arrowright']);
 
@@ -28,6 +28,17 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
   const flying = useRef(false);
   const handleInFlight = useRef(false);
   const physicalButtons=useRef(0);
+  const [navigationKeys,setNavigationKeys]=useState<string[]>(DEFAULT_NAV_KEYS);
+  const effectiveKeys=useRef<string[]|null>(null);
+  useEffect(()=>{
+    if(!nativeConnected()||!active)return;
+    let alive=true;
+    void invoke('studio.sceneInput.get',{}).then(result=>{
+      const keys=result.bindings.map(b=>b.key);
+      if(alive&&keys.length===7){effectiveKeys.current=keys.map(k=>k.toLowerCase());setNavigationKeys(keys);}
+    }).catch(console.warn);
+    return()=>{alive=false;effectiveKeys.current=null;};
+  },[active]);
   const autoIso = useRef(false);
   const [flySpeed, setFlySpeed] = useState(1);
   const [speedVisible, setSpeedVisible] = useState(false);
@@ -156,12 +167,15 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
         return;
       }
       if (event.altKey) return;
-      if (!flying.current && !event.repeat && !event.shiftKey && SCENE_TOOL_KEYS[key]) {
+      const mapped=effectiveKeys.current;
+      if(key===mapped?.[6]&&!event.repeat&&(!flying.current||event.shiftKey)){
+        event.preventDefault();void keyboard([key],0,event.shiftKey);
+      } else if (!flying.current && !event.repeat && !event.shiftKey && SCENE_TOOL_KEYS[key]) {
         event.preventDefault();
         window.dispatchEvent(new CustomEvent('studio:scene-tool', { detail: SCENE_TOOL_KEYS[key] }));
-      } else if ((key==='f'||key==='home') && !event.repeat) {
+      } else if (key==='home' && !event.repeat) {
         event.preventDefault();if(key==='home')autoIso.current=false;void keyboard([key],0,event.shiftKey);
-      } else if ((flying.current && FLY_KEYS.has(key)) || ARROW_KEYS.has(key)) {
+      } else if ((flying.current && mapped?.slice(0,6).includes(key)) || ARROW_KEYS.has(key)) {
         event.preventDefault();keys.add(key);
       }
     };
@@ -363,8 +377,8 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
         }).catch(console.warn);
     }}>
     {navigationReady && <div className="studio-scene-nav-help" aria-hidden="true">
-      {navigationActive?(flying.current?'Flythrough · WASD move · Q/E down/up · Shift faster · Wheel speed':'Navigating Scene')
-        :'RMB fly (WASD/QE) · Alt+LMB orbit · MMB / Alt+Cmd+LMB pan · Wheel / Alt+RMB zoom · F focus'}
+      {navigationActive?(flying.current?'Flythrough · '+navigationKeys.slice(0,6).join('/')+' · Shift faster · Wheel speed':'Navigating Scene')
+        :'RMB fly ('+navigationKeys.slice(0,6).join('/')+') · Alt+LMB orbit · MMB / Alt+Cmd+LMB pan · Wheel / Alt+RMB zoom · '+navigationKeys[6]+' focus'}
     </div>}
     {navigationReady && speedVisible && <div className="studio-scene-fly-speed" role="status">
       Camera speed ×{flySpeed.toFixed(flySpeed < 1 ? 2 : 1)}</div>}

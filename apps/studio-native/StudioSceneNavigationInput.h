@@ -1,6 +1,7 @@
 #pragma once
 #include "engine/platform/input/InputFlowCore.h"
 #include "engine/platform/Platform.h"
+#include "engine/platform/EnhancedInputConfig.h"
 #include <array>
 #include <algorithm>
 #include <cmath>
@@ -13,6 +14,8 @@ namespace scene_input = aiverse::lib::gameplay::inputflow;
 class StudioSceneNavigationInput {
 public:
     using Key=platform::Key;
+    static constexpr std::array<Key,7> keyboardDefaults{Key::W,Key::S,Key::A,Key::D,Key::E,Key::Q,Key::F};
+    static constexpr std::array<uint64_t,7> keyboardIds{101,102,103,104,105,106,107};
     struct Sample {
         unsigned buttons=0; // platform bit order: left=1, right=2, middle=4
         bool alt=false,command=false,ctrl=false,shift=false;
@@ -42,19 +45,21 @@ public:
         key("Alt",Key::LeftAlt);key("Ctrl",Key::LeftCtrl);key("Command",Key::LeftSuper);key("Shift",Key::LeftShift);
         const std::vector<Trigger> plain{Trigger::notChord("Alt"),Trigger::notChord("Ctrl"),Trigger::notChord("Command")};
         auto gates=plain;gates.push_back(Trigger::notChord("Right"));gates.push_back(Trigger::notChord("Shift"));
-        base.bind("Focus",{Device::Keyboard,int(Key::F)},{},gates);
+        base.bind("Focus",{Device::Keyboard,int(Key::F)},{},gates);base.mappings.back().id=107;
         gates=plain;gates.push_back(Trigger::chord("Shift"));
-        base.bind("FrameAll",{Device::Keyboard,int(Key::F)},{},gates);
+        base.bind("FrameAll",{Device::Keyboard,int(Key::F)},{},gates);base.mappings.back().id=108;
         base.bind("Reset",{Device::Keyboard,int(Key::Home)},{},plain);
         Modifier z;z.kind=ModifierKind::Swizzle;z.swizzle={1,2,0};
         auto fly=plain;fly.push_back(Trigger::chord("Right"));
         auto move=[&](Key k,std::vector<Modifier> mods,std::vector<Trigger> conditions){base.bind("Move",{Device::Keyboard,int(k)},mods,conditions);};
         move(Key::Right,{},plain);move(Key::Left,{Modifier::negate()},plain);
         move(Key::Up,{z},plain);move(Key::Down,{Modifier::negate(),z},plain);
-        move(Key::D,{},fly);move(Key::A,{Modifier::negate()},fly);
-        move(Key::E,{Modifier::swapXY()},fly);move(Key::Q,{Modifier::negate(),Modifier::swapXY()},fly);
-        move(Key::W,{z},fly);move(Key::S,{Modifier::negate(),z},fly);
+        move(Key::D,{},fly);base.mappings.back().id=104;move(Key::A,{Modifier::negate()},fly);base.mappings.back().id=103;
+        move(Key::E,{Modifier::swapXY()},fly);base.mappings.back().id=105;move(Key::Q,{Modifier::negate(),Modifier::swapXY()},fly);base.mappings.back().id=106;
+        move(Key::W,{z},fly);base.mappings.back().id=101;move(Key::S,{Modifier::negate(),z},fly);base.mappings.back().id=102;
         base.bind("Zoom",{Device::MouseWheel,1});
+        // Reserve stable IDs for the fixed, non-remappable mappings too.
+        uint64_t fixed=1;for(auto& mapping:base.mappings)if(!mapping.id)mapping.id=fixed++;
         install(std::move(base));
         InputContext webWheel{"SceneWebWheel"};
         webWheel.bind("FlySpeed",{Device::MouseWheel,1},{},{Trigger::chord("Right"),Trigger::notChord("Alt")});
@@ -80,6 +85,21 @@ public:
             }
             install(std::move(ctx));
         }
+    }
+    const std::array<Key,7>& keyboardBindings()const{return keys_;}
+    bool applyKeyboardBindings(const std::array<Key,7>& keys){
+        using namespace scene_input;
+        std::set<Key> unique;
+        for(auto key:keys)if(key<Key::A||key>Key::Z||!unique.insert(key).second)return false;
+        // A single saved navigation profile supplies both consumers. Scene
+        // maps its own context IDs; Shift+Focus follows the same key.
+        platform::enhanced_config::Profile profile;
+        for(size_t i=0;i<keys.size();++i)
+            profile.rebindings.push_back({"SceneCommon",keyboardIds[i],{Device::Keyboard,int(keys[i]),0}});
+        profile.rebindings.push_back({"SceneCommon",108,{Device::Keyboard,int(keys[6]),0}});
+        auto staged=StudioSceneNavigationInput{}.flow_;
+        if(!platform::enhanced_config::applyProfile(staged,profile))return false;
+        flow_=std::move(staged);keys_=keys;cancelMotion();return true;
     }
     float flySpeed()const{return flySpeed_;}
     void cancelMotion(){heldMs_=0;flow_.cancelAll();}
@@ -121,6 +141,7 @@ public:
 private:
     scene_input::InputFlow flow_;
     float flySpeed_=1,heldMs_=0;
+    std::array<Key,7> keys_=keyboardDefaults;
     void define(scene_input::InputAction a){if(!flow_.defineAction(std::move(a)))throw std::logic_error("Scene input action");}
     void install(scene_input::InputContext c){if(!flow_.registerContext(std::move(c)))throw std::logic_error("Scene input context");}
     scene_input::Value value(const char* n)const{auto* s=flow_.state(n);return s&&s->active?s->value:scene_input::Value{};}

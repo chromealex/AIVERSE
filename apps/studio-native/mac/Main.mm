@@ -653,7 +653,13 @@ static NSString* studioDraggedAsset(id<NSDraggingInfo> sender) {
     switch (event.keyCode) {
         case 0: key=K::A; break; case 1: key=K::S; break; case 2: key=K::D; break; case 3: key=K::F; break;
         case 12: key=K::Q; break; case 13: key=K::W; break; case 14: key=K::E; break; case 15: key=K::R; break;
-        case 9: key=K::V; break; case 123: key=K::Left; break; case 124: key=K::Right; break;
+        case 9: key=K::V; break; case 11: key=K::B; break; case 8: key=K::C; break;
+        case 5: key=K::G; break; case 4: key=K::H; break; case 34: key=K::I; break;
+        case 38: key=K::J; break; case 40: key=K::K; break; case 37: key=K::L; break;
+        case 46: key=K::M; break; case 45: key=K::N; break; case 31: key=K::O; break;
+        case 35: key=K::P; break; case 17: key=K::T; break; case 32: key=K::U; break;
+        case 7: key=K::X; break; case 16: key=K::Y; break; case 6: key=K::Z; break;
+        case 123: key=K::Left; break; case 124: key=K::Right; break;
         case 125: key=K::Down; break; case 126: key=K::Up; break; case 115: key=K::Home; break;
         case 51: case 117: key=K::Delete; break; case 53: key=K::Escape; break;
         case 33: key=K::BracketLeft; break; case 30: key=K::BracketRight; break;

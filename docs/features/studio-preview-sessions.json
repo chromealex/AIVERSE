@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 4c main Scene camera physical InputFlow native/composite routes implemented; focus and wheel bounds hardened; authored tool input and native/TS/GPU acceptance pending.",
+      "note": "Stage 4d shared Scene/Preview keyboard profile and effective Scene hints authored; native/TS acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -192,7 +192,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage3x-web-touch-pad.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3y-device-consumers.md",
         "docs/agent-handoffs/studio-preview-sessions-stage4a-native-scene-input.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage4b-html-scene-input.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage4b-html-scene-input.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage4c-scene-input-cancellation.md"
       ]
     },
     "documentation": {
@@ -317,7 +318,8 @@
     "docs/agent-handoffs/studio-preview-sessions-stage3y-device-consumers.md",
     "docs/agent-handoffs/studio-preview-sessions-stage4a-native-scene-input.md",
     "apps/studio-web/src/components/ViewportPlaceholder.tsx",
-    "docs/agent-handoffs/studio-preview-sessions-stage4b-html-scene-input.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage4b-html-scene-input.md",
+    "docs/agent-handoffs/studio-preview-sessions-stage4c-scene-input-cancellation.md"
   ],
   "traits": {
     "editable": false,

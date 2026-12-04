@@ -99,7 +99,7 @@ public:
 
 // Pointer / keyboard input of the Scene view in a shell-neutral form (Unity Scene view mapping, see sceneInput*).
 struct StudioSceneMods { bool shift = false, ctrl = false, alt = false, command = false; }; // command: Cmd on macOS, Ctrl on Windows
-enum class StudioSceneKey { Other, A, D, E, F, Q, R, S, V, W, Left, Right, Up, Down, Home, Delete, Escape, BracketLeft, BracketRight };
+enum class StudioSceneKey { Other, A, D, E, F, Q, R, S, V, W, Left, Right, Up, Down, Home, Delete, Escape, BracketLeft, BracketRight, B, C, G, H, I, J, K, L, M, N, O, P, T, U, X, Y, Z };
 
 class StudioBuildingPanelPreview;
 class StudioHost {

@@ -80,9 +80,8 @@ bool loadPreviewInputProfile(StudioPreviewInput& input){
         return platform::enhanced_config::loadProfileFile(path,profile)&&input.applyKeyboardProfile(profile);
     }catch(const std::exception&){return false;}
 }
-Json previewInputSettings(const StudioPreviewInput& input,bool invalid=false){
+Json navigationInputSettings(const std::array<platform::Key,7>& keys,bool invalid=false){
     Json result=Json::object(),bindings=Json::array();
-    const auto keys=input.keyboardBindings();
     for(size_t i=0;i<keys.size();++i){
         Json row=Json::object();
         row.set("id",Json::number(int64_t(StudioPreviewInput::keyboardIds[i])));
@@ -94,6 +93,7 @@ Json previewInputSettings(const StudioPreviewInput& input,bool invalid=false){
     result.set("invalidProfile",Json::fromBool(invalid));
     return result;
 }
+Json previewInputSettings(const StudioPreviewInput& input,bool invalid=false){return navigationInputSettings(input.keyboardBindings(),invalid);}
 void appendBytes(void* context, void* data, int size) {
     auto* out = static_cast<std::string*>(context);
     out->append(static_cast<const char*>(data), size_t(size));
@@ -155,6 +155,11 @@ const std::set<std::string>& documentChangingMethods() {
 
 StudioHost::StudioHost(StudioHostPlatform& platform, const std::string& engineRoot, bool htmlComposite)
     : platform_(platform), engineRoot_(engineRoot), htmlComposite_(htmlComposite) {
+    // Snapshot the shared local navigation profile for this Studio process.
+    StudioPreviewInput navigationDefaults;
+    if(!loadPreviewInputProfile(navigationDefaults))platform_.log("Invalid Studio navigation profile; using defaults");
+    if(!sceneNavigation_.applyKeyboardBindings(navigationDefaults.keyboardBindings()))
+        throw std::logic_error("Invalid Scene navigation defaults");
     // The project opens asynchronously after the UI loads (splash and progress).
     session_ = std::make_unique<StudioSession>(engineRoot, std::string());
     session_->workspace().registerOp({"view_wind","Control forest and nature in the private PHYSIS viewport.",
@@ -3962,7 +3967,6 @@ bool StudioHost::sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, b
     // Delete / Command+D act on the whole Scene selection (one undo step).
     if (key == K::Delete && plain) { selectionAction("studio.entitiesDelete"); return true; }
     if (key == K::D && mods.command && !mods.alt && !mods.shift) { selectionAction("studio.entitiesDuplicate"); return true; }
-    if (key == K::V && plain && !mods.shift) { setPivotSnap(true); return true; } // hold V: snap to pivots
     // Scene brush: [ / ] resize it, Esc puts it down.
     if (brushArmed() && plain) {
         if (key == K::BracketLeft) { brushAdjust(0.8, false); return true; }
@@ -3973,10 +3977,33 @@ bool StudioHost::sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, b
     using PK=platform::Key;
     PK physical=PK::Unknown;
     switch(key){
-        case K::A:physical=PK::A;break;case K::D:physical=PK::D;break;
-        case K::E:physical=PK::E;break;case K::F:physical=PK::F;break;
-        case K::Q:physical=PK::Q;break;case K::S:physical=PK::S;break;
-        case K::W:physical=PK::W;break;case K::Left:physical=PK::Left;break;
+        case K::A:physical=PK::A;break;
+        case K::B:physical=PK::B;break;
+        case K::C:physical=PK::C;break;
+        case K::D:physical=PK::D;break;
+        case K::E:physical=PK::E;break;
+        case K::F:physical=PK::F;break;
+        case K::G:physical=PK::G;break;
+        case K::H:physical=PK::H;break;
+        case K::I:physical=PK::I;break;
+        case K::J:physical=PK::J;break;
+        case K::K:physical=PK::K;break;
+        case K::L:physical=PK::L;break;
+        case K::M:physical=PK::M;break;
+        case K::N:physical=PK::N;break;
+        case K::O:physical=PK::O;break;
+        case K::P:physical=PK::P;break;
+        case K::Q:physical=PK::Q;break;
+        case K::R:physical=PK::R;break;
+        case K::S:physical=PK::S;break;
+        case K::T:physical=PK::T;break;
+        case K::U:physical=PK::U;break;
+        case K::V:physical=PK::V;break;
+        case K::W:physical=PK::W;break;
+        case K::X:physical=PK::X;break;
+        case K::Y:physical=PK::Y;break;
+        case K::Z:physical=PK::Z;break;
+        case K::Left:physical=PK::Left;break;
         case K::Right:physical=PK::Right;break;case K::Up:physical=PK::Up;break;
         case K::Down:physical=PK::Down;break;case K::Home:physical=PK::Home;break;
         default:break;
@@ -3988,6 +4015,8 @@ bool StudioHost::sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, b
         if(applySceneNavigation(sample))return true;
     }
     if (!rightHeld) {
+        // Configured Focus takes precedence over an overlapping editor tool key.
+        if(key==K::V&&!mods.shift){setPivotSnap(true);return true;}
         // Authored tool shortcuts retain their existing priority and behavior.
         switch (key) {
             case K::Q: setTool(0); return true;
@@ -4799,6 +4828,9 @@ bool StudioHost::handleHostMethod(const Json& req) {
         sendReply(reply);
         return true;
     };
+    if(method=="studio.sceneInput.get")return answer([&]{
+        return navigationInputSettings(sceneNavigation_.keyboardBindings());
+    });
     if(method=="studio.previewInput.get")return answer([&]{
         StudioPreviewInput input;
         const bool valid=loadPreviewInputProfile(input);
@@ -4823,8 +4855,8 @@ bool StudioHost::handleHostMethod(const Json& req) {
             throw std::invalid_argument("Preview keys must be distinct");
         if(!platform::enhanced_config::saveProfileFile(previewInputProfilePath(),profile))
             throw std::runtime_error("Could not save Studio preview input profile");
-        // Apply on new/reopened sessions only. Never reinterpret queued
-        // physical presses using new mappings in an existing session.
+        // Apply to reopened previews and on next Studio process startup.
+        // Never reinterpret queued physical presses in an existing context.
         return previewInputSettings(input);
     });
     if(method=="studio.previewPackage.openInstalled")return answer([&]{return openInstalledPreviewPackage(params);});

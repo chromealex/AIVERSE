@@ -35,5 +35,19 @@ int main(){
     s={};s.webWheel=true;s.ctrl=true;s.wheel=8192;AIVERSE_TEST_CHECK(input.resolve(s).zoom==-1000);
     input.cancelMotion();
     AIVERSE_TEST_CHECK(!input.resolve({}).handled());
+    I remapped,isolated;
+    auto keys=I::keyboardDefaults;keys[0]=I::Key::I;keys[6]=I::Key::G;
+    AIVERSE_TEST_CHECK(remapped.applyKeyboardBindings(keys));
+    AIVERSE_TEST_CHECK(remapped.keyboardBindings()==keys);
+    s={};s.step=1;s.buttons=2;s.keys[size_t(I::Key::I)]=true;
+    AIVERSE_TEST_CHECK(remapped.resolve(s).move.z==1&&!isolated.resolve(s).handled());
+    s.buttons=0;AIVERSE_TEST_CHECK(!remapped.resolve(s).handled());
+    s={};s.keys[size_t(I::Key::G)]=true;
+    AIVERSE_TEST_CHECK(remapped.resolve(s).focus&&!isolated.resolve(s).focus);
+    s.shift=true;AIVERSE_TEST_CHECK(remapped.resolve(s).frameAll);
+    keys[0]=keys[1];AIVERSE_TEST_CHECK(!remapped.applyKeyboardBindings(keys));
+    AIVERSE_TEST_CHECK(remapped.keyboardBindings()[0]==I::Key::I);
+    AIVERSE_TEST_CHECK(remapped.applyKeyboardBindings(I::keyboardDefaults));
+    AIVERSE_TEST_CHECK(remapped.keyboardBindings()==I::keyboardDefaults);
     std::cout<<"Scene navigation InputFlow PASS\n";
 }

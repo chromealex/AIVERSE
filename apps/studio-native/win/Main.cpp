@@ -1422,7 +1422,25 @@ private:
             switch (wp) {
             case 'A': key = K::A; break; case 'D': key = K::D; break; case 'E': key = K::E; break; case 'F': key = K::F; break;
             case 'Q': key = K::Q; break; case 'R': key = K::R; break; case 'S': key = K::S; break; case 'V': key = K::V; break;
-            case 'W': key = K::W; break; case VK_LEFT: key = K::Left; break; case VK_RIGHT: key = K::Right; break;
+            case 'W': key = K::W; break;
+            case 'B': key = K::B; break;
+            case 'C': key = K::C; break;
+            case 'G': key = K::G; break;
+            case 'H': key = K::H; break;
+            case 'I': key = K::I; break;
+            case 'J': key = K::J; break;
+            case 'K': key = K::K; break;
+            case 'L': key = K::L; break;
+            case 'M': key = K::M; break;
+            case 'N': key = K::N; break;
+            case 'O': key = K::O; break;
+            case 'P': key = K::P; break;
+            case 'T': key = K::T; break;
+            case 'U': key = K::U; break;
+            case 'X': key = K::X; break;
+            case 'Y': key = K::Y; break;
+            case 'Z': key = K::Z; break;
+            case VK_LEFT: key = K::Left; break; case VK_RIGHT: key = K::Right; break;
             case VK_UP: key = K::Up; break; case VK_DOWN: key = K::Down; break; case VK_HOME: key = K::Home; break;
             case VK_DELETE: case VK_BACK: key = K::Delete; break; case VK_ESCAPE: key = K::Escape; break;
             case VK_OEM_4: key = K::BracketLeft; break; case VK_OEM_6: key = K::BracketRight; break;
