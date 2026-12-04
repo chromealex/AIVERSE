@@ -1,4 +1,5 @@
 #include "engine/livepatch/MaterialPatch.h"
+#include "engine/livepatch/TextureGraphPatch.h"
 #include "engine/agent_bridge/ProposalAuth.h"
 #include <cstdlib>
 #include <iostream>
@@ -51,5 +52,43 @@ int main(){
     check(s.rollback(barrier,p.envelope.patchId)==Result::Ok);
     check(current.identity.version==6&&current.values.roughness==.2f&&s.resumeAllowed());
     check(!adapter.prepare(p.envelope,p.payload)); // stale appearance revision
+    // Synthetic owner proves the async transaction ordering, not GPU execution.
+    const std::string graphText=R"({"publication":"12","version":"6","graph":{"version":1,"size":16,"nodes":[{"id":"c","op":"color","inputs":[],"properties":{"value":[0.2,0.3,0.4]}}],"outputs":{"color":"c"}}})";
+    auto graphBytes=std::vector<std::uint8_t>(graphText.begin(),graphText.end());
+    check(parseTextureCandidate(graphBytes,2).has_value());
+    auto invalidGraph=graphText;
+    invalidGraph.replace(invalidGraph.find("\"op\":\"color\""),12,"\"op\":\"imageAsset\"");
+    check(!parseTextureCandidate(std::vector<std::uint8_t>(invalidGraph.begin(),invalidGraph.end()),2));
+    int polls=0,publications=0,rollbacks=0,releases=0;
+    TextureGraphAdapter graphAdapter([&](MaterialAddress,const TextureCandidate&){
+        return std::make_unique<TexturePreparation>(
+            [&]{return ++polls>=2?Preparation::Ready:Preparation::Pending;},
+            [&]{++publications;return Mutation::Done;},
+            [&]{++rollbacks;return Mutation::Done;},
+            [&]{++releases;});
+    });
+    AuthenticatedProposal graphProposal{{scope,std::string(32,'1'),{},2,42,Kind::Texture,"material:1:0:2"},
+        std::string(32,'e'),{},now+90,graphBytes};
+    auto sign=[&](AuthenticatedProposal& proposal) {
+        const auto digest=aiverse::pack::sha256(proposal.payload.data(),proposal.payload.size());
+        proposal.envelope.payloadSha256=aiverse::pack::toHex(digest.data(),digest.size());
+        const auto signature=aiverse::meta::enc::hmacSha256(token,proposalAuthMessage(proposal));
+        proposal.mac=aiverse::pack::toHex(signature.data(),signature.size());
+    };
+    sign(graphProposal);
+    ProposalVerifier graphVerifier(graphProposal,token);
+    check(s.stage(barrier,graphProposal.envelope,graphProposal.payload,graphVerifier,graphAdapter)==Result::Ok);
+    check(s.preview(barrier,graphProposal.envelope.patchId)==Result::Preparing);
+    check(publications==0&&!s.resumeAllowed()&&s.phase()==Phase::Staged);
+    check(s.preview(barrier,graphProposal.envelope.patchId)==Result::Ok);
+    check(publications==1&&releases==0&&s.phase()==Phase::Preview);
+    check(s.rollback(barrier,graphProposal.envelope.patchId)==Result::Ok);
+    check(rollbacks==1&&releases==1&&s.resumeAllowed()&&s.revision()==4);
+    graphProposal.envelope.patchId=std::string(32,'2');graphProposal.envelope.baseRevision=4;
+    sign(graphProposal);polls=0;
+    check(s.stage(barrier,graphProposal.envelope,graphProposal.payload,graphVerifier,graphAdapter)==Result::Ok);
+    check(s.preview(barrier,graphProposal.envelope.patchId)==Result::Preparing);
+    check(s.discard(barrier,graphProposal.envelope.patchId)==Result::Ok);
+    check(publications==1&&rollbacks==1&&releases==2&&s.resumeAllowed());
     std::cout<<"LivePatch material adapter checks passed\n";
 }
