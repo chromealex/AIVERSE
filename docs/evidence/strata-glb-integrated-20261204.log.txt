@@ -47,16 +47,9 @@
 [ OK ] models_mdl_preserves_additive_layers
 
 814 checks, 0 failed
-Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/lightbake-dec03/main-quick
-Test project /Volumes/KINGSTON/AIVERSE-builds/lightbake-dec03/main-quick
-    Start 305: strata_cooked
-1/2 Test #305: strata_cooked ....................   Passed    0.56 sec
-    Start 313: strata_debug_view
-2/2 Test #313: strata_debug_view ................   Passed    0.73 sec
-
-100% tests passed, 0 tests failed out of 2
-
-Total Test time (real) =   1.33 sec
+key in this process:  c313b936f77adbca c2cc534a3cdb4375 0df6ff6530d2a0c2 0d9e1c53507b23a3 22bfeb325e6f8e35 bc69286e473ee5e5 fc046c617dd7550e
+key in child process: c313b936f77adbca c2cc534a3cdb4375 0df6ff6530d2a0c2 0d9e1c53507b23a3 22bfeb325e6f8e35 bc69286e473ee5e5 fc046c617dd7550e
+strata_cooked: OK
 GLSL slope bound before first use: OK
 MSL slope bound before first use: OK
 Unlit bypass and shared finish: OK
