@@ -100,8 +100,8 @@ inline bool consumeAiChannel(World& world,Entity e,std::uint32_t tick,
     AiChannel channel,std::uint32_t credits) {
     const World& read=world;
     const auto* existing=read.resourceConst<AiSharedBudget>();
-    if (!existing) return true;
     const auto* p=read.tryGetConst<AiBudgetParticipant>(e);
+    if (!existing) return p==nullptr;
     const auto* g=findAiGrant(*existing,e);
     if (!existing->initialized || existing->tick!=tick || !p || p->sampleTick!=tick ||
         !g || p->revision!=g->revision || !(p->channels&aiChannelBit(channel))) return false;
