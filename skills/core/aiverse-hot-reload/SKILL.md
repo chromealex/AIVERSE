@@ -25,3 +25,7 @@ declared dependencies are selected. See `skills/catalog.json` for dependency and
 ## LivePatch — paused debug sessions
 
 Read `docs/livepatch.md`, `engine/livepatch/LivePatchSession.h` and `engine/livepatch/LivePatchSettingsAdapter.h` before connecting an owner. Reuse its existing settings/resource publication and rollback. Require a verified build/project/session/epoch, tick, base revision, authenticated payload and explicit local preview/accept/rollback. Do not mount arbitrary remote packs, execute untrusted code or resume a preview with unresolved rollback. This stage supplies a portable coordinator and typed settings adapter only; no runtime listener, UI or actual GPU resource integration is verified.
+
+### LivePatch CPU/GPU Auto
+
+Reuse `engine/livepatch/TextureAuto.h`, the existing Texture Graph evaluator and `AppearanceAssetRegistry::publishCpuTextureGraphSnapshot`. Do not add a separate image cache. Choose the resident GPU path only for eligible healthy devices and sufficient work; otherwise use bounded CPU generation. Drain failed GPU preparation before CPU fallback, never fallback after publication or indeterminate mutation. Preserve exact owner/version, prior Material pins, pause and explicit acceptance/rollback. Baseline Web has no worker guarantee. Stage 5 source added; platform tests and catalog verification not run.
