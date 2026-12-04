@@ -4,6 +4,7 @@
 #if !defined(NDEBUG) && defined(AIVERSE_BRIDGE_ORIGIN)
 #include "engine/data/Json.h"
 #include "engine/livepatch/LivePatchSession.h"
+#include "ProposalAuth.h"
 #include "engine/pack/http/HttpRequest.h"
 #include "engine/pack/Sha256.h"
 #include "engine/meta/Encoding.h"
@@ -15,7 +16,7 @@
 
 namespace aiverse::agent_bridge {
 class DeviceClient {
-    enum class Op { Pair, Feedback, Poll, Proposal };
+    enum class Op { Pair, Feedback, Poll, Proposal, Receipt };
     struct Reply {
         std::mutex lock;
         bool done=false;
@@ -27,6 +28,23 @@ public:
     const std::string& status()const noexcept{return status_;}
     std::size_t queued()const noexcept{return queued_;}
     bool proposalReady()const noexcept{return proposal_.has_value();}
+    std::string proposalId()const {return proposal_?proposal_->envelope.patchId:std::string{};}
+    livepatch::Scope scope(std::uint64_t epoch)const {return {AIVERSE_BRIDGE_BUILD,AIVERSE_BRIDGE_PROJECT,session_,epoch};}
+    livepatch::Result stageProposal(livepatch::Session& session,const livepatch::Barrier& barrier,livepatch::Adapter& adapter) {
+        if(!proposal_||barrier.scope!=scope(barrier.scope.runtimeEpoch)||proposal_->feedback!=lastFeedback_)
+            return livepatch::Result::Unauthorized;
+        ProposalVerifier verifier(*proposal_,token_);
+        return session.stage(barrier,proposal_->envelope,proposal_->payload,verifier,adapter);
+    }
+    void finishProposal(std::string id,std::string status) {
+        proposal_.reset();proposalDescription_.clear();queuedId_.clear();queued_=0;
+        // Retry terminal receipt on subsequent update; no simulation mutation
+        // depends on network success. Receipt is only device-reported evidence.
+        Json j=Json::object();j.set("patch_id",Json::string(std::move(id)));
+        j.set("status",Json::string(std::move(status)));j.set("receipt",Json::string("Local LivePatch transaction resolved"));
+        pendingReceipt_=std::move(j);nextReceipt_={};
+    }
+    bool receiptPending()const noexcept{return pendingReceipt_.has_value();}
     const std::string& proposalDescription()const noexcept{return proposalDescription_;}
     const std::string& lastFeedback()const noexcept{return lastFeedback_;}
     bool pair(std::string code) {
@@ -40,12 +58,12 @@ public:
         // Drop the UI's reference only. The worker owns its result; late
         // callbacks cannot pair or mutate this replacement local session.
         reply_.reset();token_.clear();session_.clear();lastFeedback_.clear();
-        queued_=0;proposal_.reset();proposalDescription_.clear();queuedId_.clear();status_="Disconnected. New pairing requires a new development session.";
+        queued_=0;proposal_.reset();pendingReceipt_.reset();proposalDescription_.clear();queuedId_.clear();status_="Disconnected. New pairing requires a new development session.";
     }
     bool send(markup::FrameKey key,std::uint64_t tick,const std::string& task,
               const std::vector<std::uint8_t>& original,const std::vector<std::uint8_t>& marked) {
         constexpr std::size_t maxImage=8u*1024u*1024u;
-        if(!paired()||busy()||!key.valid()||key.epoch>INT64_MAX||key.serial>INT64_MAX||
+        if(!paired()||busy()||receiptPending()||!key.valid()||key.epoch>INT64_MAX||key.serial>INT64_MAX||
            tick>INT64_MAX||task.empty()||task.size()>128u*1024u||original.empty()||marked.empty()||
            original.size()>maxImage||marked.size()>maxImage)return false;
         // Deterministic retry ID: digest of exact frame and payload in this
@@ -70,7 +88,7 @@ public:
         sentKey_={};sentTick_=0;queued_=0;queuedId_.clear();proposal_.reset();proposalDescription_.clear();
     }
     bool fetchProposal(markup::FrameKey key,std::optional<std::uint64_t> tick) {
-        if(!paired()||busy()||queuedId_.empty()||!sameFeedback(key,tick))return false;
+        if(!paired()||busy()||receiptPending()||queuedId_.empty()||!sameFeedback(key,tick))return false;
         Json j=Json::object();j.set("patch_id",Json::string(queuedId_));
         expectedPatch_=queuedId_;
         return request(Op::Proposal,"/v1/patch",j);
@@ -102,6 +120,10 @@ public:
                 } else if(op_==Op::Feedback) {
                     if(result.getStr("feedback_id")!=expectedFeedback_)throw std::runtime_error("receipt");
                     lastFeedback_=expectedFeedback_;status_="Feedback received by bridge. Agent must read it.";
+                } else if(op_==Op::Receipt) {
+                    if(!pendingReceipt_||result.getStr("patch_id")!=pendingReceipt_->getStr("patch_id")||
+                       result.getStr("status")!=pendingReceipt_->getStr("status"))throw std::runtime_error("receipt");
+                    pendingReceipt_.reset();status_="Local result reported to bridge.";
                 } else if(op_==Op::Poll) {
                     if(!result.isArray()||result.size()>128)throw std::runtime_error("queue");
                     queued_=0;queuedId_.clear();
@@ -126,29 +148,35 @@ public:
                        env.getStr("patchId")!=expectedPatch_||
                        !livepatch::logicalTarget(env.getStr("target"))||
                        !livepatch::hexId(env.getStr("payloadSha256"),64))throw std::runtime_error("scope");
-                    const auto kind=env.getStr("kind");
-                    if(kind!="PresentationSettings"&&kind!="Material"&&kind!="Texture"&&
-                       kind!="ShaderGraph"&&kind!="Animation"&&kind!="Effect"&&kind!="Ui")
-                        throw std::runtime_error("kind");
+                    const auto kind=parseKind(env.getStr("kind"));
+                    if(!kind)throw std::runtime_error("kind");
                     const auto encoded=result.getStr("payload");
                     if(encoded.empty()||encoded.size()>((livepatch::Session::MaxPayload+2)/3)*4)
                         throw std::runtime_error("size");
                     auto bytes=meta::enc::unbase64(encoded);
                     if(!bytes||bytes->empty()||bytes->size()>livepatch::Session::MaxPayload)
                         throw std::runtime_error("payload");
-                    const auto hash=pack::sha256(bytes->data(),bytes->size());
-                    if(pack::toHex(hash.data(),hash.size())!=env.getStr("payloadSha256"))
-                        throw std::runtime_error("digest");
-                    // Quarantined bytes only. No verified signature, owner
-                    // preparation, staging, local approval or application.
-                    proposal_=std::move(*bytes);
-                    proposalDescription_=kind+" / "+env.getStr("target");
-                    status_="Proposal downloaded; application unavailable until verified LivePatch adapter.";
+                    const auto expires=result.getInt("expires",0);
+                    const auto now=std::time(nullptr);
+                    if(expires<=0||now<=0)throw std::runtime_error("clock");
+                    AuthenticatedProposal p{
+                        {this->scope(current.epoch),expectedPatch_,env.getStr("payloadSha256"),
+                         0,*tick,*kind,env.getStr("target")},
+                        lastFeedback_,result.getStr("mac"),std::uint64_t(expires),std::move(*bytes)};
+                    if(!verifyProposal(p,token_,std::uint64_t(now)))throw std::runtime_error("authentication");
+                    proposalDescription_=std::string(kindName(*kind))+" / "+p.envelope.target;
+                    proposal_=std::move(p);
+                    status_="Authenticated proposal ready for local preview.";
                 }
             }catch(...) {status_="Invalid bridge reply; no changes applied.";}
         }
         const auto now=std::chrono::steady_clock::now();
-        if(paired()&&sameFeedback(current,tick)&&!lastFeedback_.empty()&&!busy()&&now>=nextPoll_) {
+        if(paired()&&pendingReceipt_&&!busy()&&now>=nextReceipt_) {
+            nextReceipt_=now+std::chrono::seconds(5);
+            request(Op::Receipt,"/v1/receipt",*pendingReceipt_);
+            return;
+        }
+        if(paired()&&sameFeedback(current,tick)&&!lastFeedback_.empty()&&!busy()&&!pendingReceipt_&&!proposal_&&now>=nextPoll_) {
             nextPoll_=now+std::chrono::seconds(5);
             request(Op::Poll,"/v1/patches",Json::object());
         }
@@ -181,7 +209,9 @@ private:
     markup::FrameKey sentKey_{};
     std::uint64_t sentTick_=0;
     std::string queuedId_,expectedPatch_,proposalDescription_;
-    std::optional<std::vector<std::uint8_t>> proposal_;
+    std::optional<AuthenticatedProposal> proposal_;
+    std::optional<Json> pendingReceipt_;
+    std::chrono::steady_clock::time_point nextReceipt_{};
     std::chrono::steady_clock::time_point nextPoll_{};
 };
 } // namespace aiverse::agent_bridge
