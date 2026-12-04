@@ -617,3 +617,49 @@ Native fixture registered, not executed. Full CMake/CTest, MSL/GLSL,
 GPU/Studio/GLES/A05s NOT RUN. No FPS, smooth visual transition or measured
 GPU selection claim. Next: native shader acceptance, cross-tier blending
 or filtered continuous detail, GPU timing-driven quality controller.
+
+## Stage 3Q — continuous optical LOD (partial)
+
+ScreenQualityPolicy::continuous (default false) selects continuous detail
+0..3 through stateless smoothstep ramps around each screen-size threshold,
+with transition=.20 relative half-width. Discrete hysteresis remains the
+default separate policy; continuous selection does not use history.
+The decision returns detailLevel and ceil(detailLevel) as its upper tier.
+CPU sampleContinuous/marchContinuous blend adjacent optical samples
+(density, scattering density, emission, temperature and velocity) before
+the ray integral; integer levels use one unchanged evaluation. CPU shadow
+detail remains capped at 1. marchPlannedContinuous uses the same coefficients.
+Parts that only exist at the higher tier fade in via interpolation.
+
+GPU compileGpuProgramContinuous packs conservative upper-tier bounds and
+all active upper-tier parts, stores fractional detail in existing header
+x, and encodes minDetail in bits 16..17 of flags.x; low 16 bits retain the
+part mask. Shared GPU sampler evaluates lower and upper tiers with the
+original masks, then blends optical/scatter fields. GPU ray bins use the
+upper bounds; gas path remains unchanged. Hybrid gas remains a single
+contribution, not blended twice. No GPU record or uniform size growth.
+Fractional evaluation can cost two field evaluations per primary sample
+(and GPU shadow sample); this is a reference cross-tier blend, not cheap
+per-octave filtering. Sample positions/budget can still change with
+projection; full rendered-image continuity is not guaranteed. Default
+continuous is disabled even for mobile; opt in only after measured cost.
+
+Local exact hashes for six changed files (Field, packed data, screen policy,
+ray planner, preview, continuous test header) matched branch. Standalone
+minimal math/volume-helper subset, g++ C++17 -O2/-O3 -Wall -Wextra -Werror
+(preview -fopenmp). 154226 continuous assertions PASS (36504 position/time/
+adjacent-tier combinations, optical midpoint, endpoints, masks, packing,
+caps and planned budget); previous screen contracts 8212 and ray planners
+11443 PASS. Native fixture registered but not executed. Three 96x120 stills
+at forced levels 0/.5/1, t=2.1, yaw .3, side-lit, mobile policy 57 primary/
+2 shadow steps; seven 80x100 frames at fixed level ramp 0..1, 64 primary/
+5 shadow steps, reverse loop. Actual CPU Field::marchContinuous. Same
+camera and time within each comparison. Preview:
+./functional_fire_preview 2.1 .3 frame.ppm 96 1 .72 2 64 4 1 3 1 .5
+Argument 11=3 enables continuous mobile, optional arg 13 forces level.
+Control capture after final logging-only change was byte-identical.
+Source HEAD 1c576ad0 had no push or PR workflow runs when checked.
+Native build/CTest, MSL/GLSL compile, GPU parity, Studio, GLES/A05s NOT RUN.
+Next: native shader validation, actual GPU timing controller using
+measured completed timestamps, optimize blending to avoid double field
+cost, graph/scene and mobile integration. No visual acceptance.
