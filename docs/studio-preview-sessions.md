@@ -147,3 +147,7 @@ Optional `touch:{phase,id,x,y}` carries local CSS pixel contacts through the exi
 The shared React viewport forwards at most two physical touch contacts and polls the first connected standard-layout browser gamepad only while its viewport owns document focus. A pad switch sends a disconnect sample before acquisition. Touch pointer capture loss cancels the gesture. Browser Gamepad API availability is not guaranteed by native WebViews; no fallback to another input resolver.
 
 Hospital's development consumer now forwards the same optional device samples: https://github.com/chromealex/AIVERSE-SDK-Hospital/commit/cbd679d9e1eced845ca03134c65df04f8aa4a997. Mixed mouse/touch gestures cannot select via the other device while a touch is held. Keyboard profile bindings remain configurable; touch/gamepad defaults remain fixed. Hardware availability, latency, and native GPU tests are not certified.
+
+## Main Scene navigation (Stage 4a)
+
+Native macOS/Windows Scene navigation now routes physical mouse/keyboard/wheel snapshots through StudioSceneNavigationInput (canonical InputFlow context). Existing StudioScene camera methods retain their original sensitivities and special globe behavior. Authored tool capture, selection and editing remain with StudioHost, unchanged. Native key steps retain OS repeat behavior; continuous HTML5 camera routing is a separate next stage. No gameplay or preview session mapping changes. Tests authored, not executed.

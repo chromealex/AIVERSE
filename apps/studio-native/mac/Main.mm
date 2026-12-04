@@ -627,10 +627,21 @@ static NSString* studioDraggedAsset(id<NSDraggingInfo> sender) {
 }
 - (void)rightMouseDragged:(NSEvent*)event {
     if (sceneMenuPress_ || ![self core]) return;
-    if (event.modifierFlags & NSEventModifierFlagOption) [self core]->zoom((event.deltaX+event.deltaY)*0.6);
-    else [self core]->look(event.deltaX,event.deltaY);
+    const auto f=event.modifierFlags;studio::StudioSceneMods mods;
+    mods.alt=(f & NSEventModifierFlagOption)!=0;mods.command=(f & NSEventModifierFlagCommand)!=0;
+    mods.ctrl=(f & NSEventModifierFlagControl)!=0;mods.shift=(f & NSEventModifierFlagShift)!=0;
+    const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
+    [self core]->sceneMouse(1,1,p.x,p.y,event.deltaX,event.deltaY,[self w],[self h],mods);
 }
-- (void)otherMouseDragged:(NSEvent*)event { if (auto* core=[self core]) core->pan(event.deltaX,event.deltaY); }
+- (void)otherMouseDragged:(NSEvent*)event {
+    if(auto* core=[self core]){
+        const auto f=event.modifierFlags;studio::StudioSceneMods mods;
+        mods.alt=(f & NSEventModifierFlagOption)!=0;mods.command=(f & NSEventModifierFlagCommand)!=0;
+        mods.ctrl=(f & NSEventModifierFlagControl)!=0;mods.shift=(f & NSEventModifierFlagShift)!=0;
+        const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
+        core->sceneMouse(1,2,p.x,p.y,event.deltaX,event.deltaY,[self w],[self h],mods);
+    }
+}
 - (void)keyUp:(NSEvent*)event {
     if (event.keyCode==9 && [self core]) { [self core]->setPivotSnap(false); return; }
     [super keyUp:event];
@@ -659,7 +670,7 @@ static NSString* studioDraggedAsset(id<NSDraggingInfo> sender) {
 }
 - (void)scrollWheel:(NSEvent*)event {
     const CGFloat wheel = event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 0.12 : 1.0);
-    if (auto* core=[self core]) core->zoom(wheel);
+    if (auto* core=[self core]) core->sceneWheel(wheel);
 }
 @end
 

@@ -13,6 +13,7 @@
 #include "apps/studio-native/StudioPreviewWebOwners.h"
 #include "apps/studio-native/StudioPreviewPackageScopes.h"
 #include "apps/studio-native/StudioPreviewInput.h"
+#include "apps/studio-native/StudioSceneNavigationInput.h"
 #include "engine/data/Json.h"
 #include "StudioWizardDictation.h"
 #include "engine/platform/Platform.h"
@@ -206,6 +207,7 @@ public:
     // button 0 left, 1 right, 2 middle. phase 0 press, 1 drag/move, 2 release. Deltas in points.
     void sceneMouse(int phase, int button, double x, double y, double dx, double dy, double w, double h, StudioSceneMods mods);
     void sceneWheel(double amount);
+    void sceneCameraPointer(int button,double dx,double dy,StudioSceneMods mods,bool hand=false,bool globe=false);
     // True when handled. rightHeld: flythrough (WASD/QE fly while RMB is held).
     bool sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, bool rightHeld);
 
@@ -311,6 +313,8 @@ private:
     void pollAgentRequests();
     Json assetThumbnail(const std::string& path);
     Json viewportInput(const Json& input);
+    bool applySceneNavigation(StudioSceneNavigationInput::Sample sample);
+    StudioSceneNavigationInput sceneNavigation_;
     Json dispatchSpectraPreview(const Json& params);
     uint64_t spectraDispatchSequence_=0,spectraDispatchFailed_=0;
     uint64_t packageProjectEpoch_=0;

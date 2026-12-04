@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 3y React and Hospital touch/standard browser gamepad physical adapters implemented; hardware/native/TS acceptance pending.",
+      "note": "Stage 4a native main Scene navigation InputFlow resolver authored; HTML5 routing and acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -149,7 +149,8 @@
         "apps/studio-native/tests/StudioPreviewWebOwnersTests.cpp",
         "apps/studio-native/tests/StudioPreviewPackageScopesTests.cpp",
         "apps/studio-native/tests/StudioInstalledPreviewPackageTests.cpp",
-        "apps/studio-native/tests/StudioPreviewInputTests.cpp"
+        "apps/studio-native/tests/StudioPreviewInputTests.cpp",
+        "apps/studio-native/tests/StudioSceneNavigationInputTests.cpp"
       ]
     },
     "handoff": {
@@ -188,7 +189,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage3u-inputflow-profiles.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3v-effective-input-bindings.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3w-touch-pad.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage3x-web-touch-pad.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage3x-web-touch-pad.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage3y-device-consumers.md"
       ]
     },
     "documentation": {
@@ -307,7 +309,10 @@
     "docs/agent-handoffs/studio-preview-sessions-stage3u-inputflow-profiles.md",
     "docs/agent-handoffs/studio-preview-sessions-stage3v-effective-input-bindings.md",
     "docs/agent-handoffs/studio-preview-sessions-stage3w-touch-pad.md",
-    "docs/agent-handoffs/studio-preview-sessions-stage3x-web-touch-pad.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage3x-web-touch-pad.md",
+    "apps/studio-native/StudioSceneNavigationInput.h",
+    "apps/studio-native/tests/StudioSceneNavigationInputTests.cpp",
+    "docs/agent-handoffs/studio-preview-sessions-stage3y-device-consumers.md"
   ],
   "traits": {
     "editable": false,

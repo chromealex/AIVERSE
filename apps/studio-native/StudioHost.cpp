@@ -3781,6 +3781,26 @@ void StudioHost::importDroppedFiles(const std::vector<fs::path>& files, const st
 // ---------------------------------------------------------------- neutral Scene input
 // Unity Scene view mapping, shared with the HTML composite path (apps/studio-web/src/panels/sceneCamera.ts):
 // LMB select (drag: marquee), Alt+LMB orbit, Alt+Command+LMB / MMB pan, RMB flythrough (WASD/QE), Alt+RMB zoom.
+bool StudioHost::applySceneNavigation(StudioSceneNavigationInput::Sample sample){
+    const auto a=sceneNavigation_.resolve(sample);
+    if(a.pan.actuated())pan(a.pan.x,a.pan.y);
+    if(a.orbit.actuated())orbit(a.orbit.x,a.orbit.y);
+    if(a.look.actuated())look(a.look.x,a.look.y);
+    if(a.zoom!=0)zoom(a.zoom);
+    if(a.move.actuated())moveCamera(a.move.x,a.move.y,a.move.z);
+    if(a.focus)focusSelection();
+    if(a.frameAll)frameAll();
+    if(a.reset)resetView();
+    return a.handled();
+}
+void StudioHost::sceneCameraPointer(int button,double dx,double dy,StudioSceneMods mods,bool hand,bool globe){
+    if(button<0||button>2||!finite({dx,dy})||std::abs(dx)>1000||std::abs(dy)>1000)return;
+    StudioSceneNavigationInput::Sample sample;
+    sample.buttons=1u<<button;sample.dx=float(dx);sample.dy=float(dy);
+    sample.alt=mods.alt;sample.command=mods.command;sample.ctrl=mods.ctrl;sample.shift=mods.shift;
+    sample.hand=hand;sample.globe=globe;
+    applySceneNavigation(sample);
+}
 void StudioHost::sceneMouse(int phase, int button, double x, double y, double dx, double dy, double w, double h, StudioSceneMods mods) {
     // Embedded VFX preview is *not* the game map. Its pointer input controls
     // its isolated camera only; never pick, sculpt, paint, select, drag or
@@ -3788,12 +3808,12 @@ void StudioHost::sceneMouse(int phase, int button, double x, double y, double dx
     auto& m = mouse_;
     if(preview_&&onScene([&]{return preview_->caveGlobeRequested();})){
         // Globe coordinates are never passed to flat entity/terrain tools.
-        if(button==1){if(phase==1){if(mods.alt)zoom((dx+dy)*.6);else orbit(dx,dy);}return;}
+        if(button==1){if(phase==1)sceneCameraPointer(button,dx,dy,mods,false,true);return;}
         if(button!=0)return;
         if(phase==0){m={};m.active=true;m.pressX=x;m.pressY=y;return;}
         if(phase==1){
             if(m.active&&(m.dragged||std::hypot(x-m.pressX,y-m.pressY)>=5.)){
-                m.dragged=true;orbit(dx,dy);
+                m.dragged=true;sceneCameraPointer(button,dx,dy,mods,false,true);
             }
             return;
         }
@@ -3810,10 +3830,10 @@ void StudioHost::sceneMouse(int phase, int button, double x, double y, double dx
         return;
     }
     if (button == 1) { // right: look, Alt zooms
-        if (phase == 1) { if (mods.alt) zoom((dx + dy) * 0.6); else look(dx, dy); }
+        if (phase == 1) sceneCameraPointer(button,dx,dy,mods);
         return;
     }
-    if (button == 2) { if (phase == 1) pan(dx, dy); return; }
+    if (button == 2) { if (phase == 1) sceneCameraPointer(button,dx,dy,mods); return; }
     if (phase == 0) {
         if(!projectLoading_&&session_->strokeCancel())sendEvent("document.changed", "");
         m = {};
@@ -3871,7 +3891,7 @@ void StudioHost::sceneMouse(int phase, int button, double x, double y, double dx
         if (m.stroke) { terrainStroke(1, x, y, w, h, mods.shift); return; }
         if (m.move) { m.dragged = true; moveUpdate(x, y, w, h, mods.ctrl || mods.command); return; }
         // Hand tool (Q): plain LMB drag pans the view.
-        if (!mods.alt && tool() == 0) { m.dragged = true; pan(dx, dy); return; }
+        if (!mods.alt && tool() == 0) { m.dragged = true; sceneCameraPointer(button,dx,dy,mods,true); return; }
         if (!mods.alt) {
             if (!m.marquee && std::hypot(x - m.pressX, y - m.pressY) < 5.0) return;
             m.marquee = true; m.dragged = true;
@@ -3879,7 +3899,7 @@ void StudioHost::sceneMouse(int phase, int button, double x, double y, double dx
             return;
         }
         m.dragged = true;
-        if (mods.command) pan(dx, dy); else orbit(dx, dy);
+        sceneCameraPointer(button,dx,dy,mods);
         return;
     }
     // release
@@ -3919,7 +3939,10 @@ void StudioHost::sceneMouse(int phase, int button, double x, double y, double dx
     if (!forestPlantArm_.isObject()&&gizmoAt(x, y, w, h)) return;
     select(x, y, w, h, mode);
 }
-void StudioHost::sceneWheel(double amount) { zoom(amount); }
+void StudioHost::sceneWheel(double amount) {
+    if(!std::isfinite(amount)||std::abs(amount)>1000)return;
+    StudioSceneNavigationInput::Sample sample;sample.wheel=float(amount);applySceneNavigation(sample);
+}
 bool StudioHost::sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, bool rightHeld) {
     using K = StudioSceneKey;
     if (!down) {
@@ -3935,12 +3958,10 @@ bool StudioHost::sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, b
         wpDrag_={};mouse_={};rebuildOverlay();
         return true; // cancel with no authored MapDoc edit
     }
-    const double scale = mods.shift ? 3.0 : 1.0;
     const bool plain = !mods.ctrl && !mods.alt && !mods.command;
     // Delete / Command+D act on the whole Scene selection (one undo step).
     if (key == K::Delete && plain) { selectionAction("studio.entitiesDelete"); return true; }
     if (key == K::D && mods.command && !mods.alt && !mods.shift) { selectionAction("studio.entitiesDuplicate"); return true; }
-    if (key == K::F && mods.shift && plain) { frameAll(); return true; }          // Shift+F: frame everything
     if (key == K::V && plain && !mods.shift) { setPivotSnap(true); return true; } // hold V: snap to pivots
     // Scene brush: [ / ] resize it, Esc puts it down.
     if (brushArmed() && plain) {
@@ -3949,17 +3970,25 @@ bool StudioHost::sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, b
         if (key == K::Escape) { brushAdjust(1.0, true); return true; }
     }
     if (!plain) return false;
-    switch (key) {
-        case K::Up: moveCamera(0, 0, scale); return true;
-        case K::Down: moveCamera(0, 0, -scale); return true;
-        case K::Left: moveCamera(-scale, 0, 0); return true;
-        case K::Right: moveCamera(scale, 0, 0); return true;
-        case K::Home: resetView(); return true;
-        case K::F: if (!rightHeld) { focusSelection(); return true; } break;
-        default: break;
+    using PK=platform::Key;
+    PK physical=PK::Unknown;
+    switch(key){
+        case K::A:physical=PK::A;break;case K::D:physical=PK::D;break;
+        case K::E:physical=PK::E;break;case K::F:physical=PK::F;break;
+        case K::Q:physical=PK::Q;break;case K::S:physical=PK::S;break;
+        case K::W:physical=PK::W;break;case K::Left:physical=PK::Left;break;
+        case K::Right:physical=PK::Right;break;case K::Up:physical=PK::Up;break;
+        case K::Down:physical=PK::Down;break;case K::Home:physical=PK::Home;break;
+        default:break;
+    }
+    if(physical!=PK::Unknown){
+        StudioSceneNavigationInput::Sample sample;
+        sample.keys[size_t(physical)]=true;sample.buttons=rightHeld?2u:0u;
+        sample.shift=mods.shift;sample.alt=mods.alt;sample.ctrl=mods.ctrl;sample.command=mods.command;sample.step=1;
+        if(applySceneNavigation(sample))return true;
     }
     if (!rightHeld) {
-        // Q/W/E/R pick the Hand / Move / Rotate / Scale tool.
+        // Authored tool shortcuts retain their existing priority and behavior.
         switch (key) {
             case K::Q: setTool(0); return true;
             case K::W: setTool(1); return true;
@@ -3968,15 +3997,7 @@ bool StudioHost::sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, b
             default: return false;
         }
     }
-    switch (key) {
-        case K::W: moveCamera(0, 0, scale); return true;
-        case K::S: moveCamera(0, 0, -scale); return true;
-        case K::A: moveCamera(-scale, 0, 0); return true;
-        case K::D: moveCamera(scale, 0, 0); return true;
-        case K::Q: moveCamera(0, -scale, 0); return true;
-        case K::E: moveCamera(0, scale, 0); return true;
-        default: return false;
-    }
+    return false;
 }
 
 // ---------------------------------------------------------------- bridge
