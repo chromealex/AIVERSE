@@ -3842,7 +3842,7 @@ void StudioHost::sceneCameraPointer(int button,double dx,double dy,StudioSceneMo
 }
 void StudioHost::cancelScenePointer(){
     const auto st=mouse_;
-    sceneEditInput_.cancel();sceneEditEpoch_.clear();mouse_={};sceneNavigation_.cancelMotion();
+    sceneEditInput_.cancel();sceneShortcuts_.cancel();setPivotSnap(false);sceneEditEpoch_.clear();mouse_={};sceneNavigation_.cancelMotion();
     if(projectLoading_||!session_)return;
     if(session_->strokeCancel())sendEvent("document.changed","");
     if(st.playerStart&&pickingArea_)finishScenePick(Json::object());
@@ -4023,34 +4023,11 @@ void StudioHost::sceneWheel(double amount) {
     if(!std::isfinite(amount)||std::abs(amount)>1000)return;
     StudioSceneNavigationInput::Sample sample;sample.wheel=float(amount);applySceneNavigation(sample);
 }
-bool StudioHost::sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, unsigned buttons) {
-    const bool rightHeld=(buttons&(1u<<sceneNavigation_.deviceBindings().lookButton()))!=0;
-    using K = StudioSceneKey;
-    if (!down) {
-        if (key == K::V) { setPivotSnap(false); return true; }
-        return false;
-    }
-    if(key==K::Escape&&sceneEditInput_.held()){cancelScenePointer();return true;}
-    if(key==K::Escape&&!scenePickerToken_.empty()){finishScenePick(Json::object());mouse_={};return true;}
-    if(key==K::Escape&&forestPlantArm_.isObject()){
-        forestPlantArm_=Json{};mouse_={};if(preview_)onScene([&]{preview_->setForestDragPreview(Json{});});Json out=Json::object();out.set("cancelled",Json::fromBool(true));sendEventPayload("planetForest.planted",out);return true;
-    }
-    if(key==K::Escape&&wpDrag_.active){
-        if(preview_)onScene([&]{preview_->cancelPlanetRegionDrag();preview_->cancelPlanetGravityDrag();});
-        wpDrag_={};mouse_={};rebuildOverlay();
-        return true; // cancel with no authored MapDoc edit
-    }
-    const bool plain = !mods.ctrl && !mods.alt && !mods.command;
-    // Delete / Command+D act on the whole Scene selection (one undo step).
-    if (key == K::Delete && plain) { selectionAction("studio.entitiesDelete"); return true; }
-    if (key == K::D && mods.command && !mods.alt && !mods.shift) { selectionAction("studio.entitiesDuplicate"); return true; }
-    // Scene brush: [ / ] resize it, Esc puts it down.
-    if (brushArmed() && plain) {
-        if (key == K::BracketLeft) { brushAdjust(0.8, false); return true; }
-        if (key == K::BracketRight) { brushAdjust(1.25, false); return true; }
-        if (key == K::Escape) { brushAdjust(1.0, true); return true; }
-    }
-    if (!plain) return false;
+bool StudioHost::sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, unsigned buttons,bool repeat,bool edgeOnly) {
+    if(projectLoading_||!preview_)return false;
+    using K=StudioSceneKey;
+    using A=StudioSceneShortcutInput::Action;
+    const bool fly=(buttons&(1u<<sceneNavigation_.deviceBindings().lookButton()))!=0;
     using PK=platform::Key;
     PK physical=PK::Unknown;
     switch(key){
@@ -4083,27 +4060,53 @@ bool StudioHost::sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, u
         case K::Left:physical=PK::Left;break;
         case K::Right:physical=PK::Right;break;case K::Up:physical=PK::Up;break;
         case K::Down:physical=PK::Down;break;case K::Home:physical=PK::Home;break;
+        case K::Delete:physical=PK::Delete;break;case K::Escape:physical=PK::Escape;break;
+        case K::BracketLeft:physical=PK::LeftBracket;break;case K::BracketRight:physical=PK::RightBracket;break;
         default:break;
     }
-    if(physical!=PK::Unknown){
-        StudioSceneNavigationInput::Sample sample;
-        sample.keys[size_t(physical)]=true;sample.buttons=buttons&7u;
-        sample.shift=mods.shift;sample.alt=mods.alt;sample.ctrl=mods.ctrl;sample.command=mods.command;sample.step=1;
-        if(applySceneNavigation(sample))return true;
+    if(physical==PK::Unknown)return false;
+    StudioSceneShortcutInput::Sample shortcut;
+    shortcut.key=physical;shortcut.down=down;shortcut.repeat=repeat;
+    shortcut.shift=mods.shift;shortcut.ctrl=mods.ctrl;shortcut.alt=mods.alt;shortcut.command=mods.command;
+    shortcut.fly=fly;shortcut.brush=brushArmed();shortcut.captured=sceneEditInput_.held();
+    shortcut.focusKey=physical==sceneNavigation_.keyboardBindings()[6];
+    const auto action=sceneShortcuts_.resolve(shortcut);
+    if(action==A::PivotOff){setPivotSnap(false);return true;}
+    if(!down)return false;
+    if(action==A::Cancel||action==A::BrushDisarm){
+        if(sceneEditInput_.held()){cancelScenePointer();return true;}
+        if(!scenePickerToken_.empty()){finishScenePick(Json::object());mouse_={};return true;}
+        if(forestPlantArm_.isObject()){
+            forestPlantArm_=Json{};mouse_={};onScene([&]{preview_->setForestDragPreview(Json{});});
+            Json out=Json::object();out.set("cancelled",Json::fromBool(true));sendEventPayload("planetForest.planted",out);return true;
+        }
+        if(wpDrag_.active){cancelScenePointer();return true;}
+        if(action==A::BrushDisarm){brushAdjust(1.0,true);return true;}
+        return false;
     }
-    if (!rightHeld) {
-        // Configured Focus takes precedence over an overlapping editor tool key.
-        if(key==K::V&&!mods.shift){setPivotSnap(true);return true;}
-        // Authored tool shortcuts retain their existing priority and behavior.
-        switch (key) {
-            case K::Q: setTool(0); return true;
-            case K::W: setTool(1); return true;
-            case K::E: setTool(2); return true;
-            case K::R: setTool(3); return true;
-            default: return false;
+    // Never mutate an authored map from the isolated FX camera.
+    if(onScene([&]{return preview_->spectraDockMode();})){
+        if(action!=A::None)return true;
+    }else{
+        switch(action){
+            case A::Delete:selectionAction("studio.entitiesDelete");return true;
+            case A::Duplicate:selectionAction("studio.entitiesDuplicate");return true;
+            case A::Hand:setTool(0);return true;
+            case A::Move:setTool(1);return true;
+            case A::Rotate:setTool(2);return true;
+            case A::Scale:setTool(3);return true;
+            case A::PivotOn:setPivotSnap(true);return true;
+            case A::BrushSmaller:brushAdjust(.8,false);return true;
+            case A::BrushLarger:brushAdjust(1.25,false);return true;
+            default:break;
         }
     }
-    return false;
+    if(sceneEditInput_.held())return false;
+    StudioSceneNavigationInput::Sample sample;
+    sample.keys[size_t(physical)]=true;sample.buttons=buttons&7u;
+    sample.shift=mods.shift;sample.alt=mods.alt;sample.ctrl=mods.ctrl;sample.command=mods.command;
+    sample.step=edgeOnly?0:1;
+    return applySceneNavigation(sample);
 }
 
 // ---------------------------------------------------------------- bridge

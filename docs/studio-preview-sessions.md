@@ -191,3 +191,7 @@ StudioSceneEditInput owns persistent primary press/update/release and edit admis
 ## Composite authored pointer adapter (Stage 5b)
 
 HTML5 Scene forwards physical down/move/up events and modifier snapshots through scenePointer. Native SceneEdit InputFlow resolves click/drag and captured tool transactions; the browser no longer issues physical pick, handle or road/area gesture commands. A serialized bounded 128-sample FIFO preserves press/release order; overflow or failed request cancels capture rather than dropping an edge. Hover is opportunistic. Explicit programmatic legacy pick/handle APIs remain compatible. macOS window focus loss cancels Scene pointer capture. Native and TypeScript tests not executed.
+
+## Scene shortcut InputFlow (Stage 5c)
+
+Native Scene keyboard shortcuts use the local SceneShortcuts action context: Q/W/E/R tools, V hold-to-snap, delete, duplicate, brush radius and Escape. Authored capture and configured Focus/Fly gate shortcuts; destructive repeats are suppressed when repeat metadata is supplied. Host retains cancellation priority and existing transaction methods. macOS forwards key up/down and repeat; Windows forwards repeat flag. GTK repeat detection and composite keyboard adapter remain next steps. Native tests authored, not run.

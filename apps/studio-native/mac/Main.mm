@@ -646,11 +646,7 @@ static NSString* studioDraggedAsset(id<NSDraggingInfo> sender) {
         core->sceneMouse(1,2,p.x,p.y,event.deltaX,event.deltaY,[self w],[self h],mods);
     }
 }
-- (void)keyUp:(NSEvent*)event {
-    if (event.keyCode==9 && [self core]) { [self core]->setPivotSnap(false); return; }
-    [super keyUp:event];
-}
-- (void)keyDown:(NSEvent*)event {
+- (BOOL)forwardSceneKey:(NSEvent*)event down:(BOOL)down {
     // Physical key codes (ANSI positions): shortcuts work with any keyboard layout.
     using K=studio::StudioSceneKey;
     K key=K::Other;
@@ -675,9 +671,10 @@ static NSString* studioDraggedAsset(id<NSDraggingInfo> sender) {
     mods.alt=(f & NSEventModifierFlagOption)!=0; mods.command=(f & NSEventModifierFlagCommand)!=0;
     // WASD/QE fly only while the right button is held; arrows always move.
     const unsigned buttons=unsigned([NSEvent pressedMouseButtons])&7u;
-    if (key!=K::Other && [self core] && [self core]->sceneKey(key,true,mods,buttons)) return;
-    [super keyDown:event];
+    return key!=K::Other && [self core] && [self core]->sceneKey(key,down,mods,buttons,event.isARepeat);
 }
+- (void)keyDown:(NSEvent*)event { if(![self forwardSceneKey:event down:YES])[super keyDown:event]; }
+- (void)keyUp:(NSEvent*)event { if(![self forwardSceneKey:event down:NO])[super keyUp:event]; }
 - (void)scrollWheel:(NSEvent*)event {
     const CGFloat wheel = event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 0.12 : 1.0);
     if (auto* core=[self core]) core->sceneWheel(wheel);

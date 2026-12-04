@@ -15,6 +15,7 @@
 #include "apps/studio-native/StudioPreviewInput.h"
 #include "apps/studio-native/StudioSceneNavigationInput.h"
 #include "apps/studio-native/StudioSceneEditInput.h"
+#include "apps/studio-native/StudioSceneShortcutInput.h"
 #include "engine/data/Json.h"
 #include "StudioWizardDictation.h"
 #include "engine/platform/Platform.h"
@@ -212,7 +213,7 @@ public:
     void sceneWheel(double amount);
     void sceneCameraPointer(int button,double dx,double dy,StudioSceneMods mods,bool hand=false,bool globe=false);
     // True when handled. rightHeld: flythrough (WASD/QE fly while RMB is held).
-    bool sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, unsigned buttons);
+    bool sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, unsigned buttons, bool repeat=false, bool edgeOnly=false);
 
     // Game view.
     void gameEvent(const platform::Event& event);
@@ -321,6 +322,7 @@ private:
     bool applySceneNavigationActions(const StudioSceneNavigationInput::Actions& actions);
     StudioSceneNavigationInput sceneNavigation_;
     StudioSceneEditInput sceneEditInput_;
+    StudioSceneShortcutInput sceneShortcuts_;
     std::string sceneEditEpoch_;
     double scenePadTime_=0;
     int scenePadIndex_=-1;
