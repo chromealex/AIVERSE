@@ -17,19 +17,21 @@ public:
         bool hand=false,globe=false;
         std::array<bool,size_t(Key::Count)> keys{};
         float dx=0,dy=0,wheel=0,step=0;
+        bool webWheel=false,webTick=false;
+        float elapsedMs=0;
     };
     struct Actions {
         scene_input::Value pan,orbit,look,move;
         float zoom=0;
-        bool focus=false,frameAll=false,reset=false;
+        bool focus=false,frameAll=false,reset=false,speedChanged=false;
         bool handled()const{return pan.actuated()||orbit.actuated()||look.actuated()||move.actuated()||
-            zoom!=0||focus||frameAll||reset;}
+            zoom!=0||focus||frameAll||reset||speedChanged;}
     };
     StudioSceneNavigationInput(){
         using namespace scene_input;
         for(auto n:{"Left","Right","Middle","Alt","Command","Ctrl","Shift","Focus","FrameAll","Reset"})define({n,ValueType::Boolean});
         for(auto n:{"Pan","Orbit","Look"})define({n,ValueType::Axis2D});
-        define({"Zoom",ValueType::Axis1D});
+        define({"Zoom",ValueType::Axis1D});define({"FlySpeed",ValueType::Axis1D});
         define({"Move",ValueType::Axis3D});
         InputContext base{"SceneCommon"};
         auto btn=[&](const char* n,int code){base.bind(n,{Device::MouseButton,code},{},{},false);};
@@ -39,7 +41,7 @@ public:
         const std::vector<Trigger> plain{Trigger::notChord("Alt"),Trigger::notChord("Ctrl"),Trigger::notChord("Command")};
         auto gates=plain;gates.push_back(Trigger::notChord("Right"));gates.push_back(Trigger::notChord("Shift"));
         base.bind("Focus",{Device::Keyboard,int(Key::F)},{},gates);
-        gates.back()=Trigger::chord("Shift");
+        gates=plain;gates.push_back(Trigger::chord("Shift"));
         base.bind("FrameAll",{Device::Keyboard,int(Key::F)},{},gates);
         base.bind("Reset",{Device::Keyboard,int(Key::Home)},{},plain);
         Modifier z;z.kind=ModifierKind::Swizzle;z.swizzle={1,2,0};
@@ -52,6 +54,9 @@ public:
         move(Key::W,{z},fly);move(Key::S,{Modifier::negate(),z},fly);
         base.bind("Zoom",{Device::MouseWheel,1});
         install(std::move(base));
+        InputContext webWheel{"SceneWebWheel"};
+        webWheel.bind("FlySpeed",{Device::MouseWheel,1},{},{Trigger::chord("Right"),Trigger::notChord("Alt")});
+        install(std::move(webWheel));
         for(const auto* name:{"SceneMap","SceneHand","SceneGlobe"}){
             InputContext ctx{name};
             auto axes=[&](const char* action,std::vector<Trigger> conditions){
@@ -74,6 +79,8 @@ public:
             install(std::move(ctx));
         }
     }
+    float flySpeed()const{return flySpeed_;}
+    void cancelMotion(){heldMs_=0;flow_.cancelAll();}
     Actions resolve(const Sample& s){
         using namespace scene_input;
         // A sample is a complete physical snapshot. No held state leaks between
@@ -81,6 +88,7 @@ public:
         flow_.cancelAll();flow_.clearContexts();
         flow_.activateContext("SceneCommon");
         flow_.activateContext(s.globe?"SceneGlobe":s.hand?"SceneHand":"SceneMap");
+        if(s.webWheel)flow_.activateContext("SceneWebWheel",10);
         for(size_t i=1;i<s.keys.size();++i)if(s.keys[i])flow_.setControl({Device::Keyboard,int(i)},1);
         for(int i=0;i<3;++i)if(s.buttons&(1u<<i))flow_.setControl({Device::MouseButton,i},1);
         if(s.alt)flow_.setControl({Device::Keyboard,int(Key::LeftAlt)},1);
@@ -90,13 +98,27 @@ public:
         flow_.addDelta({Device::MouseAxis,0},s.dx);flow_.addDelta({Device::MouseAxis,1},s.dy);
         flow_.addDelta({Device::MouseWheel,1},s.wheel);
         flow_.update(0);
-        auto move=value("Move");const float scale=s.step*(value("Shift").actuated()?3.f:1.f);
+        auto move=value("Move");
+        float step=s.step;
+        if(s.webTick){
+            if(move.actuated())heldMs_=std::min(2000.f,heldMs_+s.elapsedMs);
+            else heldMs_=0;
+            step=std::min(3.f,s.elapsedMs/33.333f)*flySpeed_*(1.f+heldMs_/1000.f);
+        }
+        const float scale=step*(value("Shift").actuated()?3.f:1.f);
         move.x=std::clamp(move.x*scale,-50.f,50.f);move.y=std::clamp(move.y*scale,-50.f,50.f);move.z=std::clamp(move.z*scale,-50.f,50.f);
-        return {value("Pan"),value("Orbit"),value("Look"),move,value("Zoom").x,
-            value("Focus").actuated(),value("FrameAll").actuated(),value("Reset").actuated()};
+        const auto speed=value("FlySpeed");
+        if(speed.actuated()){
+            const float steps=std::clamp(-speed.x/100.f,-10.f,10.f);
+            flySpeed_=std::clamp(std::round(flySpeed_*std::pow(1.25f,steps)*1000.f)/1000.f,.05f,20.f);
+        }
+        const float zoom=value("Zoom").x*(s.webWheel?(s.ctrl?-.6f:-.12f):1.f);
+        return {value("Pan"),value("Orbit"),value("Look"),move,zoom,
+            value("Focus").actuated(),value("FrameAll").actuated(),value("Reset").actuated(),speed.actuated()};
     }
 private:
     scene_input::InputFlow flow_;
+    float flySpeed_=1,heldMs_=0;
     void define(scene_input::InputAction a){if(!flow_.defineAction(std::move(a)))throw std::logic_error("Scene input action");}
     void install(scene_input::InputContext c){if(!flow_.registerContext(std::move(c)))throw std::logic_error("Scene input context");}
     scene_input::Value value(const char* n)const{auto* s=flow_.state(n);return s&&s->active?s->value:scene_input::Value{};}

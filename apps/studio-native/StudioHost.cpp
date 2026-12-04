@@ -4495,6 +4495,54 @@ Json StudioHost::viewportInput(const Json& input) {
     };
     auto ok = [&] { result.set("ok", Json::fromBool(true)); return result; };
     auto realBool = [&](const char* k) { return input[k].boolean(false) == input[k].boolean(true); };
+    if(kind=="cameraPhysical"){
+        if(projectLoading_)throw std::runtime_error("Scene input unavailable during project load");
+        if(input.getBool("cancel")){sceneNavigation_.cancelMotion();return ok();}
+        StudioSceneNavigationInput::Sample sample;
+        const auto& buttons=input["buttons"];
+        const double mask=buttons.toDouble();
+        if(!buttons.isNumber()||!std::isfinite(mask)||std::floor(mask)!=mask||mask<0||mask>7)
+            throw std::invalid_argument("Invalid Scene physical buttons");
+        sample.buttons=unsigned(mask);
+        for(const auto* name:{"alt","command","ctrl","shift"})if(!realBool(name))
+            throw std::invalid_argument("Invalid Scene physical modifiers");
+        sample.alt=input.getBool("alt");sample.command=input.getBool("command");sample.ctrl=input.getBool("ctrl");sample.shift=input.getBool("shift");
+        const auto device=input.getStr("device");
+        sample.globe=onScene([&]{return preview_->caveGlobeRequested();});
+        if(device=="pointer"){
+            auto [dx,dy]=delta("dx","dy",1000,"Invalid Scene physical motion");
+            sample.dx=float(dx);sample.dy=float(dy);
+            sample.hand=tool()==0;
+        }else if(device=="wheel"){
+            const double wheel=input["wheel"].toDouble();
+            if(!input["wheel"].isNumber()||!std::isfinite(wheel)||std::abs(wheel)>8192)
+                throw std::invalid_argument("Invalid Scene wheel");
+            sample.webWheel=true;sample.wheel=float(wheel);
+        }else if(device=="keyboard"){
+            const auto& keys=input["keys"];
+            const double ms=input["elapsedMs"].toDouble();
+            if(!keys.isArray()||keys.size()>16||!input["elapsedMs"].isNumber()||!std::isfinite(ms)||ms<0||ms>100)
+                throw std::invalid_argument("Invalid Scene keyboard sample");
+            using K=platform::Key;
+            for(const auto& item:keys.items()){
+                if(!item.isString())throw std::invalid_argument("Invalid Scene key");
+                const auto k=item.str();K key=K::Unknown;
+                if(k.size()==1&&k[0]>='a'&&k[0]<='z')key=K(int(K::A)+k[0]-'a');
+                else if(k=="arrowup")key=K::Up;else if(k=="arrowdown")key=K::Down;
+                else if(k=="arrowleft")key=K::Left;else if(k=="arrowright")key=K::Right;
+                else if(k=="home")key=K::Home;
+                if(key==K::Unknown)throw std::invalid_argument("Unknown Scene key");
+                sample.keys[size_t(key)]=true;
+            }
+            sample.webTick=true;sample.elapsedMs=float(ms);
+        }else throw std::invalid_argument("Unknown Scene physical device");
+        const float oldSpeed=sceneNavigation_.flySpeed();
+        applySceneNavigation(sample);
+        result.set("flySpeed",Json::number(double(sceneNavigation_.flySpeed()),3));
+        result.set("speedChanged",Json::fromBool(sceneNavigation_.flySpeed()!=oldSpeed));
+        return ok();
+    }
+    // Explicit programmatic camera commands remain for existing tools/agents.
     if (kind == "orbit") { auto [dx, dy] = delta("dx", "dy", 1000, "Invalid orbit delta"); orbit(dx, dy); return ok(); }
     if (kind == "look") { auto [dx, dy] = delta("dx", "dy", 1000, "Invalid look delta"); look(dx, dy); return ok(); }
     if (kind == "pan") { auto [dx, dy] = delta("dx", "dy", 1000, "Invalid pan delta"); pan(dx, dy); return ok(); }

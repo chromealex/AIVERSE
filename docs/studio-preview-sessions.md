@@ -151,3 +151,7 @@ Hospital's development consumer now forwards the same optional device samples: h
 ## Main Scene navigation (Stage 4a)
 
 Native macOS/Windows Scene navigation now routes physical mouse/keyboard/wheel snapshots through StudioSceneNavigationInput (canonical InputFlow context). Existing StudioScene camera methods retain their original sensitivities and special globe behavior. Authored tool capture, selection and editing remain with StudioHost, unchanged. Native key steps retain OS repeat behavior; continuous HTML5 camera routing is a separate next stage. No gameplay or preview session mapping changes. Tests authored, not executed.
+
+## HTML5 main Scene camera (Stage 4b)
+
+The composite viewport sends physical button/modifier snapshots, mouse deltas, physical wheel units and held keyboard codes to `studio.viewportInput(kind=cameraPhysical)`. Native InputFlow chooses navigation, focus/reset and fly speed; existing native camera math and auto-iso toolbar commands are retained. The host resolves fly acceleration and wheel speed. DOM retains authored tool capture, road/area/pick and gizmo routing; these are not yet fully migrated. Programmatic camera commands remain for existing tools. Native/TypeScript tests not executed.

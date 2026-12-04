@@ -6,27 +6,28 @@ import { SCENE_TOOL_KEYS } from './SceneToolbar';
 import SceneAxisGizmo from './SceneAxisGizmo';
 import { dockDragActive, forgetViewportRect, viewportRectChanged, visibleViewport, watchDockDrag, watchOverlays } from '../nativeOverlay';
 import {
-  DEFAULT_SCENE_CAMERA, dragZoomAmount, flyStep, isSceneCameraState, navigationFor, stepFlySpeed,
-  type SceneCameraState, type SceneNavigation
+  DEFAULT_SCENE_CAMERA, isSceneCameraState,
+  type SceneCameraState
 } from '../panels/sceneCamera';
 
-type DragMode = Exclude<SceneNavigation, 'select'> | 'select' | 'handle';
+type DragMode = 'navigation' | 'select' | 'handle';
+type PhysicalModifiers={buttons:number;alt:boolean;command:boolean;ctrl:boolean;shift:boolean};
 const FLY_KEYS = new Set(['w', 'a', 's', 'd', 'q', 'e']);
 // Unity also moves the Scene camera with arrow keys without flythrough mode.
-const ARROW_KEYS: Record<string, string> = { arrowup: 'w', arrowdown: 's', arrowleft: 'a', arrowright: 'd' };
+const ARROW_KEYS=new Set(['arrowup','arrowdown','arrowleft','arrowright']);
 
 /** Layout source of truth for a real native GPU surface. Never streams raster frames to JS. */
 export default function ViewportPlaceholder({ title, active, onSceneMenu }: { title: string; active: boolean; onSceneMenu: (event: React.MouseEvent) => void }) {
   const element = useRef<HTMLElement>(null);
   const drag = useRef<{ x: number; y: number; startX: number; startY: number; moved: boolean; mode: DragMode; button: number } | null>(null);
-  const pendingDelta = useRef<{ x: number; y: number; raf: number; mode: Exclude<DragMode, 'select' | 'handle'> }>({ x: 0, y: 0, raf: 0, mode: 'orbit' });
+  const pendingDelta=useRef<{x:number;y:number;raf:number;physical:PhysicalModifiers|null}>({x:0,y:0,raf:0,physical:null});
   const roadToken=useRef('');
   const roadPointer=useRef<{id:number;token:string;x:number;y:number;moved:boolean}|null>(null);
   const areaToken=useRef('');
   const areaPointer=useRef<{id:number;token:string}|null>(null);
   const flying = useRef(false);
   const handleInFlight = useRef(false);
-  const flySpeedRef = useRef(1);
+  const physicalButtons=useRef(0);
   const autoIso = useRef(false);
   const [flySpeed, setFlySpeed] = useState(1);
   const [speedVisible, setSpeedVisible] = useState(false);
@@ -121,7 +122,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
     autoIso.current = false;
   }, [send]);
   const showSpeed = (speed: number) => {
-    flySpeedRef.current = speed; setFlySpeed(speed); setSpeedVisible(true);
+    setFlySpeed(speed); setSpeedVisible(true);
     window.clearTimeout(speedTimer.current);
     speedTimer.current = window.setTimeout(() => setSpeedVisible(false), 1200);
   };
@@ -136,10 +137,10 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
     let boost=false;
     let frame=0;
     let lastTick=0;
-    let heldSince=0;
     let inFlight=false;
     const focused=()=>!!element.current?.matches(':focus-within');
-    const clear=()=>{keys.clear();boost=false;lastTick=0;heldSince=0;};
+    const clear=()=>{keys.clear();boost=false;lastTick=0;void send({kind:'cameraPhysical',cancel:true});};
+    const keyboard=(codes:string[],elapsedMs:number,shift:boolean)=>send({kind:'cameraPhysical',device:'keyboard',buttons:physicalButtons.current,alt:false,command:false,ctrl:false,shift,keys:codes,elapsedMs});
     const keydown=(event:KeyboardEvent)=>{
       if (!focused() || event.metaKey || event.ctrlKey) return;
       const target=event.target;
@@ -156,39 +157,33 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
       if (!flying.current && !event.repeat && !event.shiftKey && SCENE_TOOL_KEYS[key]) {
         event.preventDefault();
         window.dispatchEvent(new CustomEvent('studio:scene-tool', { detail: SCENE_TOOL_KEYS[key] }));
-      } else if (key==='f' && !event.repeat && !flying.current) {
-        event.preventDefault(); void send({kind:'focus'});
-      } else if (key==='home' && !event.repeat) {
-        event.preventDefault(); autoIso.current=false; void send({kind:'reset'});
-      } else if ((flying.current && FLY_KEYS.has(key)) || ARROW_KEYS[key]) {
-        event.preventDefault();
-        if (keys.size===0) heldSince=performance.now();
-        keys.add(key);
+      } else if ((key==='f'||key==='home') && !event.repeat) {
+        event.preventDefault();if(key==='home')autoIso.current=false;void keyboard([key],0,event.shiftKey);
+      } else if ((flying.current && FLY_KEYS.has(key)) || ARROW_KEYS.has(key)) {
+        event.preventDefault();keys.add(key);
       }
     };
     const keyup=(event:KeyboardEvent)=>{
       const key=shortcutKey(event);
       keys.delete(key);
       boost=event.shiftKey;
-      if (keys.size===0) heldSince=0;
+      if(keys.size===0)void keyboard([],0,boost);
     };
     const blur=()=>clear();
     const visibility=()=>{if(document.hidden)clear();};
     const tick=(now:number)=>{
       frame=requestAnimationFrame(tick);
-      if (!focused() || document.hidden || keys.size===0) {lastTick=0;return;}
+      if (!focused() || document.hidden || !document.hasFocus()) {if(keys.size)clear();return;}
+      if(keys.size===0){lastTick=0;return;}
       // Fly keys stop as soon as the right button is released; arrows always move.
-      if (!flying.current) for (const key of [...keys]) if (!ARROW_KEYS[key]) keys.delete(key);
-      if (keys.size===0) {heldSince=0;return;}
-      const directions=new Set([...keys].map(key=>ARROW_KEYS[key] ?? key));
+      if (!flying.current) for (const key of [...keys]) if (!ARROW_KEYS.has(key)) keys.delete(key);
+      if (keys.size===0) {void keyboard([],0,boost);return;}
       if (lastTick && now-lastTick<32) return;
       const elapsed=lastTick?Math.min(80,now-lastTick):33;
       lastTick=now;
       if(inFlight)return;
-      const step=flyStep(directions,{elapsedMs:elapsed,heldMs:heldSince?now-heldSince:0,speed:flySpeedRef.current,boost});
-      if (!step.right && !step.up && !step.forward) return;
       inFlight=true;
-      void send({kind:'move',...step}).finally(()=>{inFlight=false;});
+      void keyboard([...keys],elapsed,boost).finally(()=>{inFlight=false;});
     };
     window.addEventListener('keydown',keydown);
     window.addEventListener('keyup',keyup);
@@ -205,30 +200,28 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
     };
   },[active,native,gpuReady,send]);
   const composite = () => native && document.documentElement.classList.contains('native-composite');
-  const sendDelta = (dx: number, dy: number, mode: Exclude<DragMode, 'select' | 'handle'>) => {
-    const state = pendingDelta.current;
-    if (state.mode !== mode && (state.x || state.y)) {
-      const x=state.x,y=state.y; state.x=state.y=0;
-      void flushDelta(state.mode,x,y);
-    }
-    state.mode = mode;
-    state.x += dx;
-    state.y += dy;
-    if (state.raf) return;
-    state.raf = requestAnimationFrame(() => {
-      state.raf = 0;
-      const x = state.x, y = state.y;
-      state.x = state.y = 0;
-      if (x !== 0 || y !== 0) void flushDelta(state.mode, x, y);
-    });
+  const physical=(event:{buttons:number;altKey:boolean;metaKey:boolean;ctrlKey:boolean;shiftKey:boolean}):PhysicalModifiers=>({
+    buttons:event.buttons&7,alt:event.altKey,command:event.metaKey,ctrl:event.ctrlKey,shift:event.shiftKey
+  });
+  const flushDelta=()=>{
+    const state=pendingDelta.current;
+    if(state.raf)cancelAnimationFrame(state.raf);
+    state.raf=0;const {x,y,physical:sample}=state;state.x=state.y=0;state.physical=null;
+    if(sample&&(x||y))void send({kind:'cameraPhysical',device:'pointer',...sample,
+      dx:Math.max(-999,Math.min(999,x)),dy:Math.max(-999,Math.min(999,y))});
   };
-  const flushDelta = (mode: Exclude<DragMode, 'select' | 'handle'>, x: number, y: number) =>
-    mode === 'zoom' ? send({ kind: 'zoom', amount: Math.max(-900, Math.min(900, dragZoomAmount(x, y))) })
-      : send({ kind: mode, dx: Math.max(-999, Math.min(999, x)), dy: Math.max(-999, Math.min(999, y)) });
-  const endDrag = () => {
-    drag.current=null;
-    flying.current=false;
+  const sendDelta=(dx:number,dy:number,sample:PhysicalModifiers)=>{
+    const state=pendingDelta.current;
+    if(state.physical&&JSON.stringify(state.physical)!==JSON.stringify(sample))flushDelta();
+    state.physical=sample;state.x+=dx;state.y+=dy;
+    if(!state.raf)state.raf=requestAnimationFrame(flushDelta);
+  };
+  const endDrag=(cancel=false)=>{
+    if(cancel){const p=pendingDelta.current;if(p.raf)cancelAnimationFrame(p.raf);p.raf=0;p.x=p.y=0;p.physical=null;}
+    else flushDelta();
+    drag.current=null;flying.current=false;physicalButtons.current=0;
     setNavigationActive(false);
+    void send({kind:'cameraPhysical',cancel:true});
   };
   function sendAreaPointer(event:React.PointerEvent<HTMLElement>,token:string,phase:'down'|'drag'|'up'){
     const bounds=event.currentTarget.getBoundingClientRect();
@@ -243,7 +236,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
       areaPointer.current=null;
       void invoke('studio.areaPick',{token:area.token,armed:false}).catch(console.warn);
     }
-    endDrag();
+    if(drag.current)endDrag(true);
   }
   const navigationReady = native && active && gpuReady;
   return <section ref={element} className={'viewport' + (native && active && gpuReady ? ' viewport-native' : '')}
@@ -266,10 +259,13 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
         void sendAreaPointer(event,areaToken.current,'down');
         return;
       }
-      const mode=navigationFor(event.button,{alt:event.altKey,meta:event.metaKey});
-      if (!mode) return;
+      if(event.button<0||event.button>2)return;
+      // DOM only separates camera capture from authored tools; InputFlow
+      // resolves the actual camera action from button/modifier samples.
+      const mode:DragMode=event.button===0&&!event.altKey?'select':'navigation';
+      physicalButtons.current=event.buttons&7;
       if (mode!=='select') leaveAutoIso();
-      if (mode==='look') flying.current=true;
+      if (event.button===2&&!event.altKey) flying.current=true;
       drag.current = { x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY,
         moved: false, mode, button:event.button };
       if (mode==='select') {
@@ -310,7 +306,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
         void invoke('studio.viewportInput',{kind:'handle',phase:'drag',x:event.clientX-bounds.left,
           y:event.clientY-bounds.top,width:bounds.width,height:bounds.height,invertSnap:event.ctrlKey||event.metaKey})
           .catch(console.warn).finally(()=>{handleInFlight.current=false;});
-      } else if (state.moved && state.mode!=='select') sendDelta(dx,dy,state.mode);
+      } else if (state.moved && state.mode==='navigation') sendDelta(dx,dy,physical(event));
     }}
     onPointerUp={event => {
       const road=roadPointer.current;
@@ -355,10 +351,12 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
     onLostPointerCapture={cancelPointer}
     onWheel={event => {
       if (!composite() || !active || !gpuReady) return;
-      if (flying.current) { showSpeed(stepFlySpeed(flySpeedRef.current, event.deltaY)); return; }
-      // Trackpad pinch arrives as ctrl+wheel in WebKit.
-      const amount=-event.deltaY*(event.ctrlKey?0.6:0.12);
-      void send({kind:'zoom',amount:Math.max(-900,Math.min(900,amount))});
+      // Normalize physical wheel units; InputFlow decides zoom vs fly speed.
+      const wheel=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?event.currentTarget.clientHeight:1);
+      void invoke('studio.viewportInput',{kind:'cameraPhysical',device:'wheel',...physical(event),buttons:physicalButtons.current,
+        wheel:Math.max(-8192,Math.min(8192,wheel))}).then(result=>{
+          if(result.speedChanged&&typeof result.flySpeed==='number')showSpeed(result.flySpeed);
+        }).catch(console.warn);
     }}>
     {navigationReady && <div className="studio-scene-nav-help" aria-hidden="true">
       {navigationActive?(flying.current?'Flythrough · WASD move · Q/E down/up · Shift faster · Wheel speed':'Navigating Scene')

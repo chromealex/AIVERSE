@@ -24,5 +24,14 @@ int main(){
     s.shift=true;AIVERSE_TEST_CHECK(input.resolve(s).frameAll&&!input.resolve(s).focus);
     s={};s.keys[size_t(I::Key::Home)]=true;AIVERSE_TEST_CHECK(input.resolve(s).reset);
     AIVERSE_TEST_CHECK(!input.resolve({}).handled());
+    s={};s.webWheel=true;s.wheel=-100;s.buttons=2;
+    const auto speed=input.resolve(s);
+    AIVERSE_TEST_CHECK(speed.speedChanged&&speed.zoom==0&&input.flySpeed()>1);
+    s.buttons=0;const auto wheel=input.resolve(s);
+    AIVERSE_TEST_CHECK(wheel.zoom>0&&!wheel.speedChanged);
+    s={};s.webTick=true;s.elapsedMs=33;s.buttons=2;s.keys[size_t(I::Key::W)]=true;
+    AIVERSE_TEST_CHECK(input.resolve(s).move.z>1);
+    input.cancelMotion();
+    AIVERSE_TEST_CHECK(!input.resolve({}).handled());
     std::cout<<"Scene navigation InputFlow PASS\n";
 }
