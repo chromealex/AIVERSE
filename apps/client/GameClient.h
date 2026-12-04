@@ -49,6 +49,7 @@
 #if !defined(NDEBUG)
 #include "engine/markup/MarkupSession.h"
 #include "engine/livepatch/MaterialPatch.h"
+#include "engine/livepatch/TextureGraphPatch.h"
 #endif
 #include "engine/render/RenderDeviceLifetime.h"
 #include "engine/render/graph/TextureGraphGpuOwner.h"
@@ -266,7 +267,7 @@ public:
     bool canRenderPausedPresentation() const;
     bool renderPausedPresentation(gfx::Device& dev);
     bool pausedPresentationFault() const noexcept {return pausedPresentationFault_;}
-    std::unique_ptr<livepatch::Adapter> makeLivePatchMaterialAdapter();
+    std::unique_ptr<livepatch::Adapter> makeLivePatchMaterialAdapter(livepatch::Kind kind);
     std::string livePatchMaterialContext(const markup::Annotation&,const markup::SceneContext*) const;
     void requestMarkupContext(std::uint64_t epoch) {
         markupContextRequested_=true;markupContextEpoch_=epoch;markupContext_.reset();
@@ -291,6 +292,9 @@ private:
         std::vector<std::span<const render::Material>>& roots)const;
 #if !defined(NDEBUG)
     bool pausedPresentation_=false,pausedPresentationFault_=false;
+    bool livePatchTextureActive_=false;
+    std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchTexture(
+        livepatch::MaterialAddress,const livepatch::TextureCandidate&);
     bool markupContextRequested_=false;
     std::uint64_t markupContextEpoch_=0;
     std::optional<markup::SceneContext> markupContext_;
