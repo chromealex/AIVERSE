@@ -24,7 +24,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 1 bounded episodic memory policy and opt-in ECS adapter source added; remaining living-world capabilities and acceptance pending. Stage 2 planned: authored personality traits, bounded event-driven affect, memory-informed goal ranking; no new needs or planner owner.",
+      "note": "Stages 1–2: bounded episodic memory, personality/affect and memory-informed advisory goal ranking with opt-in ECS adapters implemented at source level. Host bindings and acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -59,7 +59,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Persistent ai.episodic_memory v1 source; native archive/COW/replay verification pending.",
+      "note": "Persistent ai.episodic_memory v1 source; native archive/COW/replay verification pending. Persistent ai.personality v1 added; archive/COW/replay verification pending.",
       "evidence": []
     },
     "graphs": {
@@ -94,7 +94,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Policy fixture registered; compilation and tests not yet run.",
+      "note": "Policy fixture registered; compilation and tests not yet run. Stage 2 policy fixture registered, NOT RUN.",
       "evidence": []
     },
     "handoff": {
