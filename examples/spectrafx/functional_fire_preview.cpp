@@ -12,7 +12,10 @@ int main(int argc,char** argv){
     const char* path=argc>3?argv[3]:"functional_fire.ppm";
     const int w=argc>4?std::atoi(argv[4]):256,h=w*5/4;
     if(w<32||w>1024||!std::isfinite(t)||!std::isfinite(yaw))return 2;
-    Field field;if(!field.compile(examples::fire()))return 3;
+    auto preset=examples::fire();
+    // Optional optical A/B: zero reproduces previous scattering treatment.
+    if(argc>6)preset.transport.sootAbsorption=std::atof(argv[6]);
+    Field field;if(!field.compile(preset))return 3;
     Lighting light;light.ambient={.10f,.11f,.14f};light.pointPosition={0,.25f,0};
     light.pointColor={1,.36f,.08f};light.pointIntensity=3.0f;light.pointRadius=1.7f;
     light.albedo=.7f;light.anisotropy=.12f;light.shadowSteps=3;
