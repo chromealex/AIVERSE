@@ -45,6 +45,16 @@ inline Json inspectAiRuntime(const Simulation& sim,Entity e) {
         }
         out.set("participant",std::move(row));
     }
+    if (const auto* lod=w.tryGetConst<AiDecisionLodComponent>(e)) {
+        present=true;Json row=Json::object();const auto& c=lod->cadence;
+        row.set("tier",number(static_cast<std::uint8_t>(c.tier)));
+        row.set("period",number(c.period));row.set("sampled",flag(c.sampled));
+        row.set("promotionPending",flag(c.promoted));
+        if (c.sampled) stamp(row,c.sampleTick);
+        if (c.granted) row.set("lastGrantTick",number(c.lastGrantTick));
+        row.set("valid",flag(validAiDecisionLod(c)));
+        out.set("decisionLod",std::move(row));
+    }
     if (shared) {
         Json row=Json::object();
         row.set("tickCredits",number(shared->config.tickCredits));

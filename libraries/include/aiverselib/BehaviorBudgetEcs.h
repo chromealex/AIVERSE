@@ -1,6 +1,7 @@
 #pragma once
 #include <aiverselib/BehaviorAdmission.h>
 #include <aiverselib/BehaviorRuntime.h>
+#include <aiverselib/BehaviorSimulationLodEcs.h>
 #include "engine/sim/Simulation.h"
 #include <stdexcept>
 #include <string>
@@ -75,8 +76,10 @@ inline void installAiSharedBudget(Simulation& sim,std::string name,AiSharedBudge
         if (read.countExisting<AiBudgetParticipant>()>1000000) return;
         std::vector<std::uint64_t> ids;
         read.eachExistingConst<AiBudgetParticipant>([&](Entity e,const auto& p) {
-            if (read.alive(e) && p.sampleTick==current.tick() &&
-                p.channels && !(p.channels&~aiAllChannels)) ids.push_back(e.packed());
+            if (!read.alive(e) || p.sampleTick!=current.tick() ||
+                !p.channels || (p.channels&~aiAllChannels)) return;
+            const auto* lod=read.tryGetConst<AiDecisionLodComponent>(e);
+            if (!lod || aiDecisionDue(lod->cadence,current.tick())) ids.push_back(e.packed());
         });
         std::sort(ids.begin(),ids.end());
         auto visits=scheduleAiVisits(ids,s->cursor,config.tickCredits,credits,config.desiredPeriod);
@@ -84,7 +87,11 @@ inline void installAiSharedBudget(Simulation& sim,std::string name,AiSharedBudge
         std::sort(visits.ids.begin(),visits.ids.end());
         for (auto id:visits.ids) {
             const auto* p=read.tryGetConst<AiBudgetParticipant>(Entity::fromPacked(id));
-            if (p) s->grants.push_back({{id,p->channels,0},p->revision});
+            if (p) {
+                s->grants.push_back({{id,p->channels,0},p->revision});
+                if (auto* lod=world.tryGet<AiDecisionLodComponent>(Entity::fromPacked(id)))
+                    (void)noteAiDecisionGrant(lod->cadence,current.tick());
+            }
         }
         s->reservedCredits=static_cast<std::uint32_t>(s->grants.size())*credits;
     });

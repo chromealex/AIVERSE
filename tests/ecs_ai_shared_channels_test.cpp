@@ -192,10 +192,70 @@ static std::uint64_t exercise(const AiAuthoredPlanning& authored,bool cow) {
     AIVERSE_TEST_CHECK(sim.checksum()==digest && finish()==expected);
     return expected;
 }
+
+struct SharedLodHost final:GameModule {
+    std::array<Entity,2> actors{};
+    std::string name() const override{return "shared-ai-lod-fixture";}
+    void setup(Simulation& sim,const Json&,const Json&) override {
+        registerAiDecisionLodComponent(sim);
+        auto& world=sim.world();
+        for (auto& actor:actors) actor=world.create();
+        world.add<AiDecisionLodComponent>(actors[1]);
+        sim.addSystem("test.lod.observe",[agents=actors](Simulation& current){
+            auto& w=current.world();
+            for(auto e:agents) {
+                auto& p=w.get<AiBudgetParticipant>(e);
+                p.sampleTick=current.tick();p.revision=std::uint64_t(current.tick())+1;
+            }
+            world::SimulationLodConfig c;c.enabled=true;
+            AIVERSE_TEST_CHECK(sampleAiDecisionLod(current,agents[1],c,100,2,current.tick()==4));
+        });
+        AiSharedBudgetConfig config;config.tickCredits=1;config.caps.fill(0);config.caps[0]=1;
+        installAiSharedBudget(sim,"test.lod.budget",config);
+        for(auto e:actors) world.add<AiBudgetParticipant>(e,AiBudgetParticipant{aiChannelBit(AiChannel::Planning)});
+        sim.addSystem("test.lod.check",[agents=actors](Simulation& current){
+            const auto& w=static_cast<const World&>(current.world());
+            const auto* b=w.resourceConst<AiSharedBudget>();
+            AIVERSE_TEST_CHECK(b && b->grants.size()==1 && b->reservedCredits==1);
+            const auto tick=current.tick();
+            const auto expected=(tick==1 || tick==4)?agents[1]:agents[0];
+            AIVERSE_TEST_CHECK(b->grants[0].value.entity==expected.packed());
+            AIVERSE_TEST_CHECK(consumeAiChannel(current.world(),expected,tick,AiChannel::Planning,1));
+            const auto* lod=w.tryGetConst<AiDecisionLodComponent>(agents[1]);
+            if (tick==1 || tick==4) AIVERSE_TEST_CHECK(lod && lod->cadence.lastGrantTick==tick);
+        });
+    }
+    void applyCommand(Simulation&,const Command&) override{}
+    void hashState(Simulation&,Hasher&) override{}
+    bool serializeState(Simulation&,Archive& a) override{return a.ok();}
+    int result(Simulation&) override{return 0;}
+};
+static std::uint64_t exerciseLod(bool cow) {
+    Simulation sim(SimConfig{73,20,0,true},std::make_unique<SharedLodHost>());
+    sim.setup(Json::object(),Json::object());
+    if(cow) sim.world().enableCowSnapshots(true);
+    sim.step();sim.step();
+    const auto& host=static_cast<const SharedLodHost&>(sim.module());
+    const auto digest=sim.checksum();
+    const auto projection=inspectAiRuntime(sim,host.actors[1]);
+    AIVERSE_TEST_CHECK(projection["decisionLod"].getInt("lastGrantTick")==1 &&
+        projection["decisionLod"].getInt("period")==16 && sim.checksum()==digest);
+    SimSnapshot snap;sim.saveState(snap);
+    const auto bytes=sim.serialize();
+    AIVERSE_TEST_CHECK(!bytes.empty());
+    const auto finish=[&](){for(int i=0;i<4;++i)sim.step();return sim.checksum();};
+    const auto expected=finish();
+    sim.loadState(snap);AIVERSE_TEST_CHECK(sim.checksum()==digest && finish()==expected);
+    std::string error;AIVERSE_TEST_CHECK(sim.deserialize(bytes,&error));
+    AIVERSE_TEST_CHECK(sim.checksum()==digest && finish()==expected);
+    return expected;
+}
+
 int main(int argc,char** argv){
     AIVERSE_TEST_CHECK(argc==2);
     const auto authored=readAiPlanning(Json::parseFile(argv[1]));
     AIVERSE_TEST_CHECK(authored.sharedBudget && authored.capture && authored.tickCredits==9121);
     AIVERSE_TEST_CHECK(exercise(authored,false)==exercise(authored,true));
+    AIVERSE_TEST_CHECK(exerciseLod(false)==exerciseLod(true));
     std::cout<<"PASS shared AI channels, global credits, accepted receipts, binary restore and COW\n";
 }
