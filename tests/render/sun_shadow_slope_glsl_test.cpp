@@ -33,6 +33,23 @@ int main() {
     using namespace aiverse::render::shaders;
     bool ok = bounded("GLSL", AIVERSE_GLSL_SHADOW, "if (slope > slopeLimit) gradient *= slopeLimit / slope;");
     ok = bounded("MSL", AIVERSE_MSL_SHADOW, "if (slope > slopeLimit) gradient *= slopeLimit / slope;") && ok;
+    // Both backends must evaluate material graphs and auxiliary outputs before
+    // bypassing lighting, then finish emission, fog and alpha for both branches.
+    auto unlit = [](const std::string& src, const std::string& uv) {
+        const auto graph = src.find("// SG_SURFACE");
+        const auto capture = src.find("#if defined(LUMAWEAVE_MATERIAL)", graph);
+        const auto branch = src.find("if (" + uv + ".y > 0.5 && " + uv + ".y < 1.5) {", capture);
+        const auto fixed = src.find("col = ", branch);
+        const auto lit = src.find("} else {", fixed);
+        const auto sun = src.find("float ndl =", capture);
+        const auto finish = src.find("col += emis", capture);
+        return graph < capture && capture < branch && branch < fixed && fixed < lit &&
+               lit < sun && sun < finish && finish < src.find("rtsToneScene(col", finish) &&
+               src.find("rtsToneScene(col", finish) != std::string::npos;
+    };
+    const bool bypass = unlit(kModelFS, "m_uv1") && unlit(kModelMSL, "m.uv1");
+    std::printf("Unlit bypass and shared finish: %s\n", bypass ? "OK" : "FAILED");
+    ok = bypass && ok;
     glslang::InitializeProcess();
     const std::string defs = "#define AIVERSE_INST 28\n#define AIVERSE_Q 2\n";
     ok = compile("model FS GLSL 330 core", "#version 330 core\n" + aiverse::gfx::colorShaderPrefix(false, false) + defs + kModelFS,
@@ -55,6 +72,9 @@ int main() {
     has("GLSL lit uses the far cascade", kLitFS, "shadowCascadeAt(v_wpos, n, 0.0)");
     has("MSL lit binds texture 24", kLitMSL, "depth2d<float> tex24 [[texture(24)]]");
     has("GLSL far cascade is Vulkan-only", AIVERSE_GLSL_SHADOW, "#ifdef AIVERSE_VULKAN\nuniform highp sampler2D tex24;");
+    ok = compile("mobile low quality alpha mask", "#version 300 es\nprecision highp float;\nprecision highp int;\n" +
+                 aiverse::gfx::colorShaderPrefix(false, false) +
+                 "#define AIVERSE_INST 28\n#define AIVERSE_Q 0\n#define ALPHAMASK 1\n" + kModelFS, 300, EEsProfile) && ok;
     glslang::FinalizeProcess();
     return ok ? 0 : 1;
 }

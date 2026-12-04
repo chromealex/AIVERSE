@@ -487,6 +487,11 @@ void main() {
     o_color=vec4(clamp(base.rgb,vec3(0.0),vec3(1.0)),clamp(metallic,0.0,1.0));
     return;
 #endif
+    // Unlit still uses graph outputs, fixed shading and the common colour finish.
+    vec3 col;
+    if (m_uv1.y > 0.5 && m_uv1.y < 1.5) {
+        col = m_light.w > 0.5 ? base.rgb * (m_uv1.z + m_uv1.w * clamp(dot(normalize(v_nrm), m_light.xyz), 0.0, 1.0)) : base.rgb;
+    } else {
     ao *= mod(m_misc.w,8.0) > 1.5 ? (mod(m_misc.w,8.0) > 3.5 && !gl_FrontFacing ? v_col.r : v_col.a) : 1.0;   // +4: back-face AO in red
     if (eyeR > 0.0) ao *= mix(1.0, 0.6, smoothstep(1.4, 2.4, eyeR));   // eyeball toward the lids and corners
     rough = clamp(rough, 0.045, 1.0);
@@ -628,7 +633,7 @@ void main() {
 #else
     ambSpec *= giOcc;
 #endif
-    vec3 col = diff * (amb * ao + direct) + sun * spec * sh + ambSpec * ao;
+    col = diff * (amb * ao + direct) + sun * spec * sh + ambSpec * ao;
 #if defined(DYNAMIC_GI)
     // Add INDIRECT diffuse only: no extra sun, specular or baked base.
     col += diff * dynamicGiAt(v_wpos,n) * ao;
@@ -771,7 +776,7 @@ void main() {
         float ndvGeo = clamp(abs(dot(normalize(v_nrm), V)), 0.0, 1.0);
         col += amb * ao * sheenColor * pow(1.0 - ndvGeo, 4.0) * 0.25;
     }
-    if (m_uv1.y > 0.5 && m_uv1.y < 1.5) col = m_light.w > 0.5 ? base.rgb * (m_uv1.z + m_uv1.w * clamp(dot(normalize(v_nrm), m_light.xyz), 0.0, 1.0)) : base.rgb;
+    } // lit material
     uint flashRGB = uint(max(v_lod.w - 1.0, 0.0));
     vec3 flashColor = v_lod.w > 0.0 ? vec3((flashRGB >> 16u) & 255u, (flashRGB >> 8u) & 255u, flashRGB & 255u) / 255.0 : vec3(1.0, 0.85, 0.7);
     col += emis * (1.0 + nightGlow()) + v_team.a * flashColor + edge * vec3(1.0, 0.45, 0.12) * 3.0 + v_team.rgb * (v_draw.w * teamW);
@@ -1372,6 +1377,11 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
     if(m.uv1.y > 0.5 && m.uv1.y < 1.5) discard_fragment(); // unlit only; VIVID skin/eye/hair stay
     return float4(clamp(base.rgb,float3(0.0),float3(1.0)),clamp(metallic,0.0f,1.0f));
 #endif
+    // Unlit still uses graph outputs, fixed shading and the common colour finish.
+    float3 col;
+    if (m.uv1.y > 0.5 && m.uv1.y < 1.5) {
+        col = m.light.w > 0.5 ? base.rgb * (m.uv1.z + m.uv1.w * clamp(dot(normalize(in.nrm), m.light.xyz), 0.0, 1.0)) : base.rgb;
+    } else {
     ao *= fmod(m.misc.w,8.0f) > 1.5 ? (fmod(m.misc.w,8.0f) > 3.5 && !frontFacing ? in.col.r : in.col.a) : 1.0;   // +4: back-face AO in red
     if (eyeR > 0.0f) ao *= mix(1.0f, 0.6f, smoothstep(1.4f, 2.4f, eyeR));
     rough = clamp(rough, 0.045, 1.0);
@@ -1503,7 +1513,7 @@ inline const char* kModelMSLPart2 =
 #else
     ambSpec *= giOcc;
 #endif
-    float3 col = diff * (amb * ao + direct) + sun * spec * sh + ambSpec * ao;
+    col = diff * (amb * ao + direct) + sun * spec * sh + ambSpec * ao;
 #if defined(DYNAMIC_GI)
     col += diff * dynamicGiAt(DYNAMIC_GI_TEXTURE,dgi,in.wpos,n) * ao;
 #endif
@@ -1631,7 +1641,7 @@ inline const char* kModelMSLPart2 =
         float ndvGeo = clamp(abs(dot(normalize(in.nrm), V)), 0.0, 1.0);
         col += amb * ao * sheenColor * pow(1.0 - ndvGeo, 4.0) * 0.25;
     }
-    if (m.uv1.y > 0.5 && m.uv1.y < 1.5) col = m.light.w > 0.5 ? base.rgb * (m.uv1.z + m.uv1.w * clamp(dot(normalize(in.nrm), m.light.xyz), 0.0, 1.0)) : base.rgb;
+    } // lit material
     uint flashRGB = uint(max(in.lod.w - 1.0, 0.0));
     float3 flashColor = in.lod.w > 0.0 ? float3((flashRGB >> 16u) & 255u, (flashRGB >> 8u) & 255u, flashRGB & 255u) / 255.0 : float3(1.0, 0.85, 0.7);
     col += emis * (1.0 + lu.info.w) + in.team.a * flashColor + edge * float3(1.0, 0.45, 0.12) * 3.0 + in.team.rgb * (in.draw.w * teamW);

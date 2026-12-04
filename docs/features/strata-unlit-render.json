@@ -1,0 +1,119 @@
+{
+  "schema": 1,
+  "id": "strata-unlit-render",
+  "owner": "STRATA",
+  "changed_paths": [
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/strata.md",
+    "engine/render/ModelShaders.h",
+    "tests/render/sun_shadow_slope_glsl_test.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Pending paired shader validation.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Pending paired shader validation.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Pending paired shader validation.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Pending paired shader validation.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "No new operation. Existing material settings stay authoritative.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "No new control or panel.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "ShadingModel::Unlit already exists.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No asset or serialization change.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Pending paired shader validation.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending paired shader validation.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Pending paired shader validation.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending paired shader validation.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Fragment shading runs on the GPU only.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending paired shader validation.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Pending paired shader validation.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Pending paired shader validation.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Pending paired shader validation.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Performance-only change with no intended visual difference. No new demo or feature surface.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-strata"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

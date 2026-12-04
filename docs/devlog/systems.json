@@ -869,10 +869,11 @@
         {
           "status": "planned",
           "target": null,
+          "id": "strata-default-enable",
           "title": "Включение по умолчанию",
-          "text": "Архив замка на Galaxy A05s загрузился без перестроения. В Chrome со STRATA кадр занял в среднем 616 мс, без неё — 582 мс. Перед включением по умолчанию нужно сократить время кадра и проверить пиковое потребление памяти.",
+          "text": "Цель для исходной модели замка на Galaxy A05s — не менее 30 кадров/с. Архив замка на Galaxy A05s загрузился без перестроения. В Chrome со STRATA кадр занял в среднем 616 мс, без неё — 582 мс. Перед включением по умолчанию нужно сократить время кадра и проверить пиковое потребление памяти.",
           "titleEn": "On by default",
-          "textEn": "The Galaxy A05s loaded the castle archive without rebuilding it. Chrome averaged 616 ms per frame with STRATA and 582 ms without it. Frame cost and peak memory still need work before enabling it by default."
+          "textEn": "The target is at least 30 fps on Galaxy A05s with the original castle model. The Galaxy A05s loaded the castle archive without rebuilding it. Chrome averaged 616 ms per frame with STRATA and 582 ms without it. Frame cost and peak memory still need work before enabling it by default."
         }
       ],
       "taglineEn": "Virtualized geometry",
