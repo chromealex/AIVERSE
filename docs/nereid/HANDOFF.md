@@ -4589,3 +4589,13 @@ Head c2994521c4db17ce34ac589342699f328395df2c
 - tools/importers/warcraft3/native_world.py
 
 terrainWaterSource=nereidWater selects the validated map block in GameView::setTerrainDetail(Json), including both staged rebuild paths. Old maps keep cell layout. No changes to simulation or origins. Mac clang++ C++20 x86_64 linked game_water_nereid_test with existing debug libraries and passed, GameTerrain.cpp and GameTerrainRender.cpp passed syntax checks, 29 importer unittests passed. The ongoing quick suite predates this change. Next verify installation, gameplay rendering and repeat merged quick.
+
+## Installation and publication coverage • 2026-12-04
+
+Head 450be52793feedfae5c7a6060aec265f38d5747f
+
+- docs/features/warcraft3-world.json
+- tests/tests.cpp
+- tests/tools/test_warcraft3_native_world.py
+
+Python unittest discovery test_warcraft3*.py passed 30/30 including strict binding, plan, install and reopening a registered 4 by 5 map. New native terrain publication case awaits rebuild of aiverse_tests after the current Mac quick. Tests and manifest only, no compatibility change. Next run terrain_map_water_authored_level_is_atomic_and_clears_on_switch.
