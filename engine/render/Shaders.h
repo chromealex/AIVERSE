@@ -872,8 +872,21 @@ layout(location = 2) in vec4 a_col;
 out vec3 v_nrm;
 out vec3 v_wpos;
 out vec4 v_col;
+vec2 nereidDiscMorphPosition(vec2 p,float factor){
+    if(dot(p,p)==0.0)return p;
+    const float step=0.09817477042468103;
+    float sector=floor(atan(p.y,p.x)/step);
+    bool odd=mod(sector,2.0)!=0.0;
+    float e=(sector+(odd?1.0:0.0))*step;
+    float o=(sector+(odd?0.0:1.0))*step;
+    float radial=abs(cos(e)*p.y-sin(e)*p.x)/sin(step);
+    return p-vec2(cos(o),sin(o))*radial*(1.0-cos(step))*factor;
+}
 void main() {
-    vec4 wp = u_model * vec4(a_pos, 1.0);
+    vec3 local=a_pos;
+    if(u_params.z>=2.0&&u_params.z<=3.0)
+        local.xz=nereidDiscMorphPosition(local.xz,u_params.z-2.0);
+    vec4 wp = u_model * vec4(local, 1.0);
     v_wpos = wp.xyz;
     v_nrm = mat3(u_model) * a_nrm;
     v_col = a_col;
@@ -1440,9 +1453,22 @@ inline const char* kLitMSL =
     R"(
 struct VIn { float3 pos [[attribute(0)]]; float3 nrm [[attribute(1)]]; float4 col [[attribute(2)]]; };
 struct VOut { float4 pos [[position]]; float3 nrm; float3 wpos; float4 col; };
+static float2 nereidDiscMorphPosition(float2 p,float factor){
+    if(dot(p,p)==0.0)return p;
+    const float step=0.09817477042468103f;
+    float sector=floor(atan2(p.y,p.x)/step);
+    bool odd=(int(sector)%2)!=0;
+    float e=(sector+(odd?1.0f:0.0f))*step;
+    float o=(sector+(odd?0.0f:1.0f))*step;
+    float radial=abs(cos(e)*p.y-sin(e)*p.x)/sin(step);
+    return p-float2(cos(o),sin(o))*radial*(1.0f-cos(step))*factor;
+}
 vertex VOut vs_main(VIn in [[stage_in]], constant U0& u [[buffer(1)]], constant U1& f [[buffer(2)]]) {
     VOut o;
-    float4 wp = u.model * float4(in.pos, 1.0);
+    float3 local=in.pos;
+    if(u.params.z>=2.0f&&u.params.z<=3.0f)
+        local.xz=nereidDiscMorphPosition(local.xz,u.params.z-2.0f);
+    float4 wp = u.model * float4(local, 1.0);
     o.wpos = wp.xyz;
     o.nrm = (u.model * float4(in.nrm, 0.0)).xyz;
     o.col = in.col;

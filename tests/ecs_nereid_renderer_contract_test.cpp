@@ -603,6 +603,12 @@ int main() {
             const auto morphed=buildWaterSurfaceMesh(disc,nullptr,opt);
             check(morphed.indices==fine.indices&&morphed.vertices.size()==fine.vertices.size(),
                   "disc morph preserves topology");
+            for(size_t i=0;i<fine.vertices.size();++i){
+                const auto& src=fine.vertices[i];const auto& dst=morphed.vertices[i];
+                const auto gpu=discGpuMorphPosition(src.x,src.z,discGpuMorphFactor(step));
+                check(std::abs(gpu.first-dst.x)<.0001f&&std::abs(gpu.second-dst.z)<.0001f,
+                      "GPU analytic reference matches CPU positions including subdivided edges");
+            }
             check(morphed.vertices[1].x==fine.vertices[1].x&&
                   morphed.vertices[1].z==fine.vertices[1].z&&
                   morphed.vertices[2].x<=previous,"disc nested corners fixed, odd midpoint contracts");

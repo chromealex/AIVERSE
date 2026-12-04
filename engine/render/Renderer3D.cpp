@@ -1014,8 +1014,10 @@ void Renderer3D::drawNereidRippleMesh(const Mesh& mesh,const mat4& model,
         const std::array<float4,16>& ripples,
         uint32_t firstIndex,uint32_t indexCount,
         const std::array<float4,16>& wakeShapes,float4 wind,
-        float4 hydraulics,float4 rapidColor,NereidFlowBinding flow,NereidRangeBounds bounds,NereidRippleSelectionQuery rippleSelection) {
+        float4 hydraulics,float4 rapidColor,NereidFlowBinding flow,NereidRangeBounds bounds,NereidRippleSelectionQuery rippleSelection,float discMorph) {
     if(!flow.validForReplay())return;
+    discMorph=std::isfinite(discMorph)?std::clamp(discMorph,0.f,1.f):0.f;
+    if(color.w>=.99f||indexCount||firstIndex||bounds.valid)discMorph=0.f;
     if(rippleSelection.deferred&&!rippleSelection.canDefer())rippleSelection.deferred=false;
     drawMesh(mesh,model,color,kDrawNoCastShadow|kDrawWaterSurface,
              specular,refraction);
@@ -1030,6 +1032,7 @@ void Renderer3D::drawNereidRippleMesh(const Mesh& mesh,const mat4& model,
         packet.waterFlow=flow;
         packet.waterBounds=bounds;
         packet.rippleSelection=rippleSelection;
+        packet.waterDiscMorph=discMorph;
         packet.firstIndex=firstIndex;packet.indexCount=indexCount;
         geometryPacketTap_(packet);
     }
@@ -1042,6 +1045,7 @@ void Renderer3D::drawNereidRippleMesh(const Mesh& mesh,const mat4& model,
         items_.back().waterFlow=std::move(flow);
         items_.back().waterBounds=bounds;
         items_.back().rippleSelection=std::move(rippleSelection);
+        items_.back().waterDiscMorph=discMorph;
         items_.back().waterFirstIndex=firstIndex;
         items_.back().waterIndexCount=indexCount;
         // Opaque draws and hosts without the optional program cannot defer.
@@ -3042,6 +3046,11 @@ bool Renderer3D::bindMeshDrawState(const DrawItem& it) {
         u.params[0]-=nereidWaterMarker(waterGovernorBudget_);
     u.params[1] = it.specular;
     u.params[2] = (it.flags & kDrawNoReceiveShadow) ? 0.f : 1.f;
+    // Lit U0 receive-shadow lane is a threshold, not a multiplier.
+    // 2..3 explicitly tags the centered fine disc vertex transform while
+    // preserving receive-shadow semantics and the compact/legacy ABI.
+    if(markedWater&&it.waterDiscMorph>0.f&&u.params[2]>.5f)
+        u.params[2]=2.f+it.waterDiscMorph;
     u.params[3] = it.emissive;
     std::memcpy(u.waterRipples,it.waterRipples.data(),sizeof u.waterRipples);
     std::memcpy(u.waterWakeShapes,it.waterWakeShapes.data(),sizeof u.waterWakeShapes);

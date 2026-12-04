@@ -639,6 +639,7 @@ struct CameraGeometryCommand {
     NereidFlowBinding waterFlow{};
     NereidRangeBounds waterBounds{};
     NereidRippleSelectionQuery rippleSelection{};
+    float waterDiscMorph=0.f;
 };
 
 class Renderer3D {
@@ -913,7 +914,7 @@ public:
                               float4 wind={},float4 hydraulics={},
                                float4 rapidColor={0.84f,0.93f,0.94f,1.f},
                                NereidFlowBinding flow={},NereidRangeBounds bounds={},
-                               NereidRippleSelectionQuery rippleSelection={});
+                               NereidRippleSelectionQuery rippleSelection={},float discMorph=0.f);
     // Editor Scene only: render selected geometry into a depth-tested mask
     // and composite its exterior silhouette in screen pixels.
     void setSceneSelectionOutline(bool enabled) { sceneSelectionOutline_ = enabled; }
@@ -2449,6 +2450,7 @@ private:
         NereidFlowBinding waterFlow{};
         NereidRangeBounds waterBounds{};
         NereidRippleSelectionQuery rippleSelection{};
+        float waterDiscMorph=0.f;
     };
     struct ModelItem {
         const Model* model; const Primitive* prim; const Material* mat;

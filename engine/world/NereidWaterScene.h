@@ -154,7 +154,7 @@ struct NereidSceneStats {
     uint32_t uploadsAttempted=0;
     size_t estimatedBytesAdmitted=0; // legacy metric name: now exact VB+IB array bytes
     size_t preparedBytes=0, budgetDeferred=0;
-    size_t discGeomorphUploads=0;
+    size_t discGeomorphUploads=0,discGpuMorphSteps=0;
     size_t asyncPreparing=0, asyncDiscarded=0, stagingReservedBytes=0;
     size_t flowBuilds=0,flowUploads=0,flowPending=0,flowKnownBytes=0;
 };
@@ -488,6 +488,7 @@ public:
     void setWaterTier(render::NereidWaterTier tier){waterBudget_=render::nereidWaterBudget(tier);}
     void setWaterBudget(const render::NereidWaterBudget& budget){waterBudget_=budget;}
     void setDiscGeomorphEnabled(bool enabled){discGeomorphEnabled_=enabled;}
+    void setDiscGpuGeomorphEnabled(bool enabled){discGpuGeomorphEnabled_=enabled;}
     void update(gfx::Device& device,const Vec3* observer=nullptr,
             const std::function<Vec3(uint64_t,Vec3,Vec3)>& resolveFlow={},
             uint64_t flowResolverRevision=0) {
@@ -519,16 +520,20 @@ public:
             opts.lod=selectedLod(slot.source,observer,slot.selectedLod,waterBudget_.lodDistanceScale);
             slot.selectedLod=opts.lod; // hysteresis tracks requested, not transient LOD
             opts.discGeomorphStep=0;
+            uint8_t gpuDiscStep=0;
             // Keep normal paths for fixed LOD, authored geometry, grades,
             // ocean rings, insufficient subdivision budget and source edits.
-            if(discGeomorphEnabled_&&slot.source.autoLod&&observer&&
+            if((discGeomorphEnabled_||discGpuGeomorphEnabled_)&&slot.source.autoLod&&observer&&
                 slot.source.body.footprint==lib::nereid::WaterFootprint::Disc&&
                 (!slot.source.useGeometry||!slot.source.geometry.enabled)&&
                 !opts.useGrade&&opts.maxVertices>=lib::nereid::kDiscGeomorphMinVertices&&
                 slot.gpu->resident()&&slot.gpu->key().sourceRevision==slot.revision){
                 const auto& key=slot.gpu->key();
-                const auto next=lib::nereid::nextDiscGeomorphLod(key.lod,key.discGeomorphStep,opts.lod);
-                opts.lod=next.lod;opts.discGeomorphStep=next.step;
+                const auto residentStep=std::max(key.discGeomorphStep,slot.gpu->gpuDiscStep());
+                const auto next=lib::nereid::nextDiscGeomorphLod(key.lod,residentStep,opts.lod);
+                opts.lod=next.lod;
+                if(discGpuGeomorphEnabled_)gpuDiscStep=next.step;
+                else opts.discGeomorphStep=next.step;
             }
             if(observer) {
                 opts.cameraX64=observer->x.toDouble();
@@ -542,6 +547,7 @@ public:
             if(!slot.gpu->needsUpdate(slot.source.body,geometry,
                                       slot.revision,opts,slot.source.style)) {
                 slot.gpu->setDrawStyle(slot.source.style);
+                if(slot.gpu->setGpuDiscStep(gpuDiscStep))++stats_.discGpuMorphSteps;
                 slot.prepared.reset();continue;
             }
             ++stats_.pending;
@@ -619,6 +625,7 @@ public:
                 // An async mesh may carry old draw-only parameters, but
                 // identical baked vertex tint (checked via upload key).
                 slot.gpu->setDrawStyle(slot.source.style);
+                if(slot.gpu->setGpuDiscStep(gpuDiscStep))++stats_.discGpuMorphSteps;
                 slot.prepared.reset();
             }
             nextUpload_=(i+1)%slots_.size();
@@ -827,7 +834,7 @@ public:
     }
 private:
     render::NereidWaterBudget waterBudget_{};
-    bool discGeomorphEnabled_=false;
+    bool discGeomorphEnabled_=false,discGpuGeomorphEnabled_=false;
     render::NereidFlowTextureCache flowTextures_;
     size_t nextFlow_=0;
     std::vector<Slot> slots_;

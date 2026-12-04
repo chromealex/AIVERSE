@@ -257,6 +257,7 @@ public:
             for(const auto& tile:tiles_)rangeBounds_.push_back(nereidIndexedRangeBounds(prepared.cpu,tile));
         }
         key_=prepared.key;
+        gpuDiscStep_=0;
         resident_=true;
         return NereidSurfaceUpdate::Uploaded;
     }
@@ -282,6 +283,16 @@ public:
         return true;
     }
 
+    // Only the scene's admitted ungraded, centered, complete Near Disc
+    // path calls this. The immutable upload key always describes the VB.
+    uint8_t gpuDiscStep()const{return gpuDiscStep_;}
+    bool setGpuDiscStep(uint8_t step){
+        if(step>lib::nereid::kDiscGeomorphSteps)return false;
+        if(step&&(!resident_||key_.infinite||key_.useGrade||
+            key_.lod!=lib::nereid::WaterSurfaceLod::Near||key_.discGeomorphStep||
+            mesh_.indexCount!=3072||!tiles_.empty()))return false;
+        const bool changed=gpuDiscStep_!=step;gpuDiscStep_=step;return changed;
+    }
     const std::vector<lib::nereid::WaterTileRange>& tiles()const{return tiles_;}
     void drawTile(Renderer3D& renderer,const mat4& transform,
                   const lib::nereid::WaterTileRange& tile,
@@ -307,13 +318,14 @@ public:
               float4 wind={},float4 hydraulics={},NereidFlowBinding flow={}) const {
         if(resident_)drawNereidWaterSurface(renderer,mesh_,key_.style,
                                           transform,ripples,0,0,wakeShapes,
-                                          wind,hydraulics,std::move(flow));
+                                          wind,hydraulics,std::move(flow),{},{},lib::nereid::discGpuMorphFactor(gpuDiscStep_));
     }
     void release(gfx::Device& device) {
         releaseNereidWaterSurface(device,mesh_);
         tiles_.clear();
         rangeBounds_.clear();
         resident_=false;
+        gpuDiscStep_=0;
         key_={};
     }
     bool resident() const {return resident_;}
@@ -326,6 +338,7 @@ private:
     std::vector<NereidRangeBounds> rangeBounds_;
     NereidSurfaceKey key_{};
     bool resident_=false;
+    uint8_t gpuDiscStep_=0;
 };
 
 } // namespace aiverse::render

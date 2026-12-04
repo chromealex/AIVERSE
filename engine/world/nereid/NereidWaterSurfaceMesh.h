@@ -37,6 +37,25 @@ inline constexpr DiscGeomorphLod nextDiscGeomorphLod(
 }
 // Presentation-only detail policy; Medium preserves the existing look.
 enum class WaterRapidDetail : uint8_t { Low=0, Medium=1, High=2 };
+// CPU reference of the GPU analytic mapping. The barycentric coefficient of
+// the odd corner is reconstructed from the fine fan wedge, so subdivided
+// vertices move exactly with their parents, without extra vertex attributes.
+inline std::pair<float,float> discGpuMorphPosition(float x,float z,float factor){
+    if(factor<=0.f||(x==0.f&&z==0.f))return {x,z};
+    constexpr float angle=0.09817477042468103f;
+    const float a=std::atan2(z,x);
+    const int sector=int(std::floor(a/angle));
+    const bool odd=sector%2!=0;
+    const float evenAngle=float(odd?sector+1:sector)*angle;
+    const float oddAngle=float(odd?sector:sector+1)*angle;
+    const float radial=std::max(0.f,std::abs(std::cos(evenAngle)*z-std::sin(evenAngle)*x)/std::sin(angle));
+    const float delta=radial*(1.f-std::cos(angle))*std::clamp(factor,0.f,1.f);
+    return {x-delta*std::cos(oddAngle),z-delta*std::sin(oddAngle)};
+}
+inline constexpr float discGpuMorphFactor(uint8_t step){
+    const float u=float(step>kDiscGeomorphSteps?kDiscGeomorphSteps:step)/kDiscGeomorphSteps;
+    return u*u*(3.f-2.f*u);
+}
 struct WaterSurfaceMeshOptions {
     WaterSurfaceLod lod=WaterSurfaceLod::Medium;
     float cameraX=0, cameraZ=0;
