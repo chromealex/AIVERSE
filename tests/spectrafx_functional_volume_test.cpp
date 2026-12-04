@@ -2,12 +2,14 @@
 #include "engine/fx/SpectraFunctionalGpuData.h"
 #include "engine/fx/SpectraVolumeRenderShaders.h"
 #include "tests/spectrafx_functional_ray_plan_test.h"
+#include "tests/spectrafx_functional_ray_bins_test.h"
 #include <cmath>
 #include <cstdlib>
 using namespace aiverse::spectra::functional;
 static void check(bool b){if(!b)std::abort();}
 int main(){
     aiverse::spectra::functional::tests::rayPlanContracts(check);
+    aiverse::spectra::functional::tests::rayBinContracts(check);
     Definition d; Part p; p.center={0,0,0};p.radius={1,1,1};
     p.start=1;p.duration=2;p.period=3;p.density=2;p.temperature=3;p.emission={4,2,1};
     p.strength={0,1,0,.5f};d.parts[d.count++]=p;
