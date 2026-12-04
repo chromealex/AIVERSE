@@ -21,7 +21,7 @@ public:
         std::function<bool()> controllable, paused;
         std::function<bool(bool)> setPaused;
         std::function<std::optional<std::uint64_t>()> tick;
-        std::function<void()> clearInput;
+        std::function<void()> clearInput, restoreInput;
     };
     void bind(Authority a) { authority_=std::move(a); }
 
@@ -38,7 +38,8 @@ public:
         if (toggle || (e.type==E::KeyDown && e.key==platform::Key::Escape && !e.repeat)) {
             leave(); return true;
         }
-        if (e.type==E::FocusLost && key_.valid()) session_.cancelStroke(key_);
+        if (e.type==E::FocusLost) {focused_=false;if (key_.valid()) session_.cancelStroke(key_);}
+        if (e.type==E::FocusGained) focused_=true;
         if (initialized_) {ContextScope scope;layer_.handleEvent(e);}
         // Keep gameplay pointer, keyboard, touch and text events isolated.
         return e.type!=E::QuitRequested && e.type!=E::OpenFile;
@@ -186,6 +187,7 @@ private:
                 authority_.setPaused(false);gate_.runtimeReplaced();return;
             }
         }
+        focused_=true;
         authority_.clearInput();
         platform::setPointerLock(false);
         comment_.fill(0);status_.clear();key_={};
@@ -202,6 +204,7 @@ private:
         } else if (action==markup::PauseGate::Action::Rejected) gate_.runtimeReplaced();
         if (textInput_) {platform::stopTextInput();textInput_=false;}
         authority_.clearInput();
+        if (focused_ && authority_.restoreInput) authority_.restoreInput();
         shot_.reset();session_.invalidate();key_={};cleanupPending_=true;
     }
     static void stroke(ImDrawList* dl,const markup::Stroke& s,ImVec2 origin,ImVec2 size) {
@@ -301,7 +304,7 @@ private:
     std::chrono::steady_clock::time_point requested_;
     gfx::TextureHandle texture_;
     render::ImGuiLayer layer_;
-    bool initialized_=false,layerCreated_=false,textInput_=false,cleanupPending_=false;
+    bool initialized_=false,layerCreated_=false,textInput_=false,cleanupPending_=false,focused_=true;
     std::array<char,markup::Session::MaxCommentBytes+1> comment_{};
     std::string status_;
 };
