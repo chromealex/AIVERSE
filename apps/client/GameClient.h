@@ -48,6 +48,7 @@
 #include "engine/render/CameraModelSnapshot.h"
 #if !defined(NDEBUG)
 #include "engine/markup/MarkupSession.h"
+#include "engine/livepatch/MaterialPatch.h"
 #endif
 #include "engine/render/RenderDeviceLifetime.h"
 #include "engine/render/graph/TextureGraphGpuOwner.h"
@@ -265,6 +266,8 @@ public:
     bool canRenderPausedPresentation() const;
     bool renderPausedPresentation(gfx::Device& dev);
     bool pausedPresentationFault() const noexcept {return pausedPresentationFault_;}
+    std::unique_ptr<livepatch::Adapter> makeLivePatchMaterialAdapter();
+    std::string livePatchMaterialContext(const markup::Annotation&,const markup::SceneContext*) const;
     void requestMarkupContext(std::uint64_t epoch) {
         markupContextRequested_=true;markupContextEpoch_=epoch;markupContext_.reset();
     }
