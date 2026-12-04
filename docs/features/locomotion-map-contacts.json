@@ -71,7 +71,7 @@
       "note": "Registry and real actor_get/actor_set validation, undo, redo and reopen passed.",
       "evidence": [
         "tests/fps/locomotion_mcp.py",
-        "docs/evidence/roadmap-combined-20261204.json"
+        "docs/evidence/roadmap-metal-combined-20261204.json"
       ]
     },
     "studio": {
@@ -87,7 +87,7 @@
       "note": "Box Collider checkbox is generated through scoped component properties. Invalid values rejected.",
       "evidence": [
         "apps/studio-native/tests/StudioSessionTests.cpp",
-        "docs/evidence/roadmap-combined-20261204.json"
+        "docs/evidence/roadmap-metal-combined-20261204.json"
       ]
     },
     "persistence": {
@@ -95,7 +95,7 @@
       "note": "COW rollback and serialized mid-grab and swimming states matched on replay. No new replicated fields.",
       "evidence": [
         "tests/fps/locomotion.inc",
-        "docs/evidence/roadmap-combined-20261204.json"
+        "docs/evidence/roadmap-metal-combined-20261204.json"
       ]
     },
     "graphs": {
@@ -108,7 +108,7 @@
       "note": "Queries are opt-in and reuse map compilation, at most four additional casts per airborne tick and up to 64 authored surfaces. No claim about frame rate.",
       "evidence": [
         "engine/world/LocomotionMap.h",
-        "docs/evidence/roadmap-combined-20261204.json"
+        "docs/evidence/roadmap-metal-combined-20261204.json"
       ]
     },
     "platforms": {
@@ -132,7 +132,7 @@
       "note": "Headless loopback prediction, authoritative save and restore and authored contact checks passed.",
       "evidence": [
         "tests/fps/locomotion.inc",
-        "docs/evidence/roadmap-combined-20261204.json"
+        "docs/evidence/roadmap-metal-combined-20261204.json"
       ]
     },
     "examples": {
@@ -146,7 +146,7 @@
       "status": "pass",
       "note": "Seven targeted CTests, Studio scene contacts and MCP registry checks passed.",
       "evidence": [
-        "docs/evidence/roadmap-combined-20261204.json",
+        "docs/evidence/roadmap-metal-combined-20261204.json",
         "docs/agent-handoffs/locomotion-map-contacts-2026-12-04.md"
       ]
     },
@@ -189,6 +189,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/roadmap-combined-20261204.json"
+    "docs/evidence/roadmap-metal-combined-20261204.json"
   ]
 }

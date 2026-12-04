@@ -107,7 +107,7 @@
       "status": "pass",
       "note": "Web packaging tests, generated site scan and interactive browser checks on three demos.",
       "evidence": [
-        "docs/evidence/roadmap-combined-20261204.json",
+        "docs/evidence/roadmap-metal-combined-20261204.json",
         "docs/agent-handoffs/web-demo-portable-2026-12-04.md"
       ]
     },
@@ -132,7 +132,7 @@
       "note": "Local generated artifacts verified under nested demo URLs. Release follows the integrated gate.",
       "evidence": [
         "site/manifest.json",
-        "docs/evidence/roadmap-combined-20261204.json",
+        "docs/evidence/roadmap-metal-combined-20261204.json",
         "docs/agent-handoffs/web-demo-portable-2026-12-04.md"
       ]
     }
@@ -144,6 +144,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/roadmap-combined-20261204.json"
+    "docs/evidence/roadmap-metal-combined-20261204.json"
   ]
 }
