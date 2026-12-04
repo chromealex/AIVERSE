@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { StudioSnapshot, StudioRuntimePage, StudioRuntimeEntity, StudioRuntimeOwnership, StudioRuntimeEditField, StudioAiTrace } from '../../types';
+import type { StudioSnapshot, StudioRuntimePage, StudioRuntimeEntity, StudioRuntimeOwnership, StudioRuntimeEditField, StudioAiTrace, StudioAiDataset } from '../../types';
 import {invoke,nativeConnected} from '../../bridge';
-import {StudioPanel,StudioSection,StudioBadge,StudioAlert,StudioEmptyState,StudioField,StudioInput,StudioButton,StudioListRow} from '../../ui';
+import {StudioPanel,StudioSection,StudioBadge,StudioAlert,StudioEmptyState,StudioField,StudioInput,StudioButton,StudioListRow,StudioTextarea} from '../../ui';
 import './RuntimePanel.css';
 
 function Value({value,depth=0,follow}:{value:unknown;depth?:number;follow:(ref:string)=>void}) {
@@ -65,6 +65,35 @@ function AiTraceView({trace}:{trace:StudioAiTrace|undefined}){
     <span>{events.length?offset+1:0}–{Math.min(offset+40,events.length)} / {events.length}</span>
     <StudioButton disabled={offset+40>=events.length} onClick={()=>setOffset(offset+40)}>Next</StudioButton></div>
   </div>;
+}
+function AiDatasetExport({projectPath,epoch,tick}:{projectPath:string;epoch:string;tick:number}){
+  const [snapshot,setSnapshot]=useState<StudioAiDataset|null>(null);
+  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[copied,setCopied]=useState(false);
+  const live=useRef(true),lock=useRef(false);
+  useEffect(()=>{live.current=true;return()=>{live.current=false}},[]);
+  const request=async()=>{
+    if(lock.current)return;
+    lock.current=true;setBusy(true);setError('');setCopied(false);
+    try{
+      const data=await invoke('studio.gameAiDataset',{expectedProject:projectPath,epoch,expectedTick:tick});
+      if(data.epoch!==epoch||data.tick!==tick)throw new Error('Dataset scope changed');
+      if(live.current)setSnapshot(data);
+    }catch(e){if(live.current){setError(String(e));setSnapshot(null);}}
+    finally{lock.current=false;if(live.current)setBusy(false);}
+  };
+  const payload=snapshot?.dataset&&snapshot.seedModel?JSON.stringify({dataset:snapshot.dataset,model:snapshot.seedModel},null,2):'';
+  return <StudioSection title="AI training dataset">
+    <small>Session-wide, owner-opted-in accepted action samples. Pause the local game before export. Seed model is untrained; training happens offline.</small>
+    <StudioButton disabled={busy} onClick={()=>void request()}>Read training dataset</StudioButton>
+    {error&&<StudioAlert tone="danger">{error}</StudioAlert>}
+    {snapshot&&<StudioAlert>{snapshot.available?`Snapshot tick ${snapshot.tick}: ${snapshot.count??0}/${snapshot.capacity??0} samples. ${snapshot.reason??''}`:snapshot.reason??'Capture unavailable'}</StudioAlert>}
+    {payload&&<>
+      <StudioButton onClick={()=>{void navigator.clipboard.writeText(payload).then(()=>{if(live.current)setCopied(true)}).catch(()=>{if(live.current)setError('Clipboard unavailable; select and copy the JSON below.')});}}>Copy dataset and seed</StudioButton>
+      {copied&&<small>Copied detached export.</small>}
+      <StudioTextarea aria-label="Exported AI dataset and seed model" value={payload} readOnly rows={8}/>
+      <small>Pass model and dataset to ai_policy_train with epochs (1–16) and rate (1–100). The export is not installed into the game.</small>
+    </>}
+  </StudioSection>;
 }
 type Selection={epoch:string;ref:string};
 function Ownership({value}:{value:StudioRuntimeOwnership|undefined}){
@@ -139,6 +168,7 @@ function RuntimeBody({projectPath}:{projectPath:string}) {
     <div className="au-stack">
       {error && <StudioAlert tone="danger">{error}</StudioAlert>}
       {!projectPath?<StudioEmptyState title="Open a project"/>:!connected?<StudioEmptyState title="Native Studio required"/>:!page?.active?<StudioEmptyState title={page?"No running match":"No runtime snapshot"} description="Start a local game in Game to inspect its live entities and components."/>:<>
+        <AiDatasetExport key={page.epoch} projectPath={projectPath} epoch={page.epoch} tick={page.tick}/>
         <StudioField label="Search live entities" htmlFor={uid+"-search"} hint="t:type, p:owner, c:component, #index, ref:runtime-ref, sid:stable-id, cell:x,y,z (ownership)">
           <StudioInput id={uid+"-search"} type="search" value={query} maxLength={256} onChange={e=>{setQuery(e.target.value);setOffset(0);}}/>
         </StudioField>

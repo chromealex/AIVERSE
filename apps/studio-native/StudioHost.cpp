@@ -4352,6 +4352,17 @@ void StudioHost::clearPlayReviews() {
 }
 
 Json StudioHost::localPlayOperation(const std::string& method, const Json& params, Json& reviewSlot) {
+    if(method=="studio.gameAiDataset"){
+        const auto& project=session_->workspace().project.dir;
+        if(!game_||project.empty()||params.getStr("expectedProject")!=project||
+           game_->launchPlan().project!=project||!params["epoch"].isString()||
+           !params["expectedTick"].isNumber())
+            throw std::runtime_error("AI dataset project or request changed");
+        const auto tick=params["expectedTick"].toDouble();
+        if(!(tick>=0&&tick<=4294967295.0)||std::floor(tick)!=tick)
+            throw std::runtime_error("Invalid AI dataset tick");
+        return game_->aiDataset(params.getStr("epoch"),static_cast<uint32_t>(tick));
+    }
     if (method == "studio.gameProfile") {
         const auto& project=session_->workspace().project.dir;
         if(project.empty()||params.getStr("expectedProject")!=project)
@@ -5093,7 +5104,7 @@ bool StudioHost::handleHostMethod(const Json& req) {
     });
     if (method == "studio.viewportInput") return answer([&] { return viewportInput(params); });
     if (method == "studio.gameSelectEntity" || method == "studio.gameEntities" || method == "studio.gameInspect" || method == "studio.gameRegions" ||
-        method == "studio.gameProfile" || method == "studio.gameEdit" ||
+        method == "studio.gameProfile" || method == "studio.gameEdit" || method == "studio.gameAiDataset" ||
         method == "studio.previewPlayChanges" || method == "studio.keepPlayChanges") {
         return answer([&] {
             auto result = localPlayOperation(method, params, playReview_);

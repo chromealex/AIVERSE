@@ -37,7 +37,7 @@ inline const std::vector<StudioToolGroup>& studioToolGroups() {
         {"effects", {"fx_list", "fx_templates", "fx_get", "fx_set", "fx_bind", "fx_delete"}},
         {"lightbake", {"lightbake_get", "lightbake_set", "lightbake_clear", "lightbake_atlas_preview"}},
         {"shader_graph", {"shader_graph_create","shader_graph_apply"}},
-        {"ai_graph", {"ai_graph_list","ai_graph_get","ai_graph_validate","ai_graph_catalog","ai_graph_set","ai_graph_history_status","ai_graph_history_step"}},
+        {"ai_graph", {"ai_graph_list","ai_graph_get","ai_graph_validate","ai_graph_catalog","ai_graph_set","ai_graph_history_status","ai_graph_history_step","ai_policy_train"}},
         {"static_geometry", {"geometry_instances_list","geometry_strata_set"}},
         {"models", {"asset_list", "model_info", "material_techniques_get", "material_techniques_set", "geometry_catalog", "geometry_analyze", "strata_capabilities", "strata_model_analyze", "geometry_proxy_analyze", "geometry_proxy_bake", "geometry_proxy_lod"}},
         {"scripts", {"script_api", "script_list", "script_read", "script_write", "script_check"}},
@@ -93,7 +93,7 @@ inline bool studioToolAllowed(const std::string& op) {
 // document refresh.
 inline bool studioToolReadOnly(const std::string& op) {
     if(op=="animation_graph_edit"||op=="animation_graph_preview"||op=="animation_ragdoll_generate"||op=="animation_root_motion_generate")return true;
-    if(op=="editor_select")return true;
+    if(op=="editor_select"||op=="ai_policy_train")return true;
     if(op=="building_graph_diagnostics" || op=="view_postfx")return true;
     if (op == "feature_readiness_query" || op == "feature_readiness_refresh") return true; // engine report only, no project mutation
     if (op == "texture_graph_preview" || op == "texture_graph_image_asset" || op == "texture_graph_catalog" || op == "texture_graph_templates" || op == "texture_graph_cache") return true;

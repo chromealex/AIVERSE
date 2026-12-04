@@ -10,7 +10,7 @@ inline bool studioSceneViewAgentOperation(const std::string& op){
 inline const char* studioAgentHistoryPolicy(const std::string& op){
     static const std::set<std::string> reads={
         "world_entity","world_entities","world_regions_status",
-        "geometry_stats","editor_windows","play_status","studio_runtime_entities","studio_runtime_inspect","studio_runtime_regions","studio_play_review_preview",
+        "geometry_stats","editor_windows","play_status","studio_runtime_entities","studio_runtime_inspect","studio_runtime_regions","studio_runtime_ai_dataset","studio_play_review_preview",
         "animation_editor","overlay_preview","overlay_plan_preview","overlay_placement_preview",
         "lightbake_status","lightbake_get","mcp_registry","simulation_budget_plan","game_info","rules_get","rules_list",
         "region_list","map_list","map_info","map_ascii","map_get","map_validate","entity_list","planet_forest_get",
@@ -21,7 +21,7 @@ inline const char* studioAgentHistoryPolicy(const std::string& op){
         "studio_asset_trash_restore_review","studio_asset_trash_cleanup_review",
         "studio_agent_history_list","studio_agent_batch_preview",
         "studio_owner_history","studio_asset_history_reset_review",
-        "ai_graph_list","ai_graph_get","ai_graph_catalog","ai_graph_validate","ai_graph_history_status"
+        "ai_graph_list","ai_graph_get","ai_graph_catalog","ai_graph_validate","ai_graph_history_status","ai_policy_train"
     };
     static const std::set<std::string> map={
         "map_set","map_area","map_heightfield","map_resize","map_mirror","terrain_paint","terrain_level",

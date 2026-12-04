@@ -101,6 +101,31 @@ inline void projectGuard(const Workspace& ws,const Json& p) {
 
 inline void registerAiGraphOps(Workspace& ws) {
     using namespace ai_graph_ops;
+    ws.registerOp({"ai_policy_train","Train a detached frozen integer policy from an explicit dataset offline. Returns model JSON and training-set match counts; never writes files or changes a running model.",
+        Json::parse(R"({"type":"object","properties":{"model":{"type":"object"},"dataset":{"type":"object"},"epochs":{"type":"integer","minimum":1,"maximum":16},"rate":{"type":"integer","minimum":1,"maximum":100}},"required":["model","dataset","epochs","rate"],"additionalProperties":false})"),
+        [](const Json& p){
+            using namespace lib;
+            ai_data::keys(p,"train",{"model","dataset","epochs","rate"});
+            if(p.dump(-1).size()>1024u*1024u)throw std::runtime_error("AI training request exceeds 1 MiB");
+            const auto seed=readAiModel(ai_data::required(p,"train","model"));
+            const auto rows=readAiDataset(ai_data::required(p,"train","dataset"),seed);
+            const auto epochs=ai_data::field(p,"train","epochs",1,16);
+            const auto rate=ai_data::field(p,"train","rate",1,100);
+            const auto trained=trainAiImitation(seed,rows,epochs,static_cast<std::int32_t>(rate));
+            if(!trained)throw std::runtime_error("AI offline training failed validation");
+            const auto matches=[&](const AiFrozenPolicy& model){
+                std::size_t n=0;
+                for(const auto& row:rows)
+                    if(chooseLearnedAction(model,row.features,[](auto){return true;})==row.demonstrated)++n;
+                return Json::number(static_cast<std::int64_t>(n));
+            };
+            Json out=Json::object();out.set("ok",Json::fromBool(true));
+            out.set("model",writeAiModel(*trained));
+            out.set("samples",Json::number(static_cast<std::int64_t>(rows.size())));
+            out.set("beforeMatches",matches(seed));out.set("afterMatches",matches(*trained));
+            out.set("scope",Json::string("Training set only; not held-out evaluation or successful gameplay"));
+            return out;
+        }});
     ws.registerOp({"ai_graph_list","List AI planning assets in the current project; includes project lifetime for guarded writes.",
         Json::parse(R"({"type":"object","additionalProperties":false})"),[&ws](const Json&){
             const auto dir=directory(ws);std::vector<std::string> names;

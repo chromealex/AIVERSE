@@ -4,6 +4,7 @@
 #include "engine/world/TerraWeaveForestDeadwood.h"
 #include "engine/physis/Physis.h"
 #include "apps/studio-native/StudioGameSurface.h"
+#include <aiverselib/BehaviorCaptureEcs.h>
 #include "apps/studio-native/StudioPlanetWorldProcesses.h"
 #include "apps/studio-native/StudioPlanetLiveSnapshot.h"
 #include "apps/studio-native/StudioPlanetForestSnapshot.h"
@@ -447,6 +448,17 @@ Json StudioGameSurface::regions() const {
     out.set("epoch",Json::string(std::to_string(runtimeEpoch_)));
     out.set("tick",Json::number(int64_t(sim?sim->tick():0)));
     return out;
+}
+Json StudioGameSurface::aiDataset(const std::string& epoch,uint32_t expectedTick) const {
+    // Match scope and exact completed-tick barrier; no remote/replay/actor
+    // host data and no capture from a manually edited debugging session.
+    if(actor_||!host_->canDebug()||!canStep()||runtimeDebugEdited_)
+        throw std::runtime_error("Export requires an unedited paused local non-replay match");
+    const auto* sim=liveSimulation();
+    if(!sim||epoch!=std::to_string(runtimeEpoch_)||expectedTick!=sim->tick())
+        throw std::runtime_error("AI dataset session or tick changed; refresh after pausing");
+    auto out=lib::exportAiTrainingCapture(*sim);
+    out.set("epoch",Json::string(epoch));return out;
 }
 Json StudioGameSurface::profile(const std::string& action,uint32_t steps) {
     Json out=Json::object();

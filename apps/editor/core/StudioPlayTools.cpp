@@ -36,6 +36,9 @@ void registerStudioPlayTools(Workspace& workspace, const StudioPlayHandler& hand
     add("studio_runtime_inspect", "studio.gameInspect",
         "Inspect an exact entity reference at its current session epoch. Optional traceAction captures or inspects actual AI evaluation. Break arms a one-shot identity-checked breakpoint; continue/step use the existing local pause owner. Break requires breakDefinition, breakHash, breakKind and breakId.",
         R"({"type":"object","properties":{"expectedProject":{"type":"string"},"epoch":{"type":"string"},"ref":{"type":"string"},"traceAction":{"type":"string","enum":["start","status","stop","break","continue","step"]},"breakDefinition":{"type":"integer","minimum":1,"maximum":4294967295},"breakHash":{"type":"string"},"breakKind":{"type":"string","enum":["tree-enter","goap-action-queued","htn-task","htn-method-chosen"]},"breakId":{"type":"integer","minimum":0,"maximum":4294967295}},"required":["expectedProject","epoch","ref"],"additionalProperties":false})");
+    add("studio_runtime_ai_dataset", "studio.gameAiDataset",
+        "Export a detached explicitly enabled training capture from an unedited paused local match. Returns JSON dataset and an untrained zero-weight seed; no files or live model changes.",
+        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"epoch":{"type":"string"},"expectedTick":{"type":"integer","minimum":0,"maximum":4294967295}},"required":["expectedProject","epoch","expectedTick"],"additionalProperties":false})");
     add("studio_runtime_regions", "studio.gameRegions",
         "Inspect the local match region and cadence snapshot.",
         R"({"type":"object","properties":{"expectedProject":{"type":"string"}},"required":["expectedProject"],"additionalProperties":false})");

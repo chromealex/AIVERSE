@@ -1,5 +1,6 @@
 #include "GatherModule.h"
 #include <aiverselib/BehaviorAuthoredEcs.h>
+#include <aiverselib/BehaviorOwnerEvents.h>
 #include <array>
 #include <set>
 
@@ -89,8 +90,10 @@ public:
         registerAiSmartSlotComponent(sim);
         sim.registerPersistentResource<GatherBook>("demo.ai.gather.book",1);
         sim.registerPersistentResource<AiInteractionLeaseScope>("demo.ai.gather.leases",1);
+        sim.registerPersistentResource<AiOwnerEventCursor>("demo.ai.gather.deposit-cursor",1);
         sim.registerPersistentComponent<GatherProgress>("demo.ai.gather.progress",1);
         world.setResource<GatherBook>();world.setResource<AiInteractionLeaseScope>();
+        world.setResource<AiOwnerEventCursor>();
         for(const auto& s:slots){
             // One real resource entity doubles as its single authored slot.
             world.add<AiSmartSlotComponent>(s.object,AiSmartSlotComponent{s.object,s.key,gatherAction,1});
@@ -128,6 +131,20 @@ public:
             const auto cleanup=reconcileAiGameGatherSlots(game,current,book->book,*scope,256,permit);
             if(!cleanup.valid)throw std::runtime_error("Gather lease reconciliation failed");
             const auto tick=current.tick();
+            auto* cursor=w.resource<AiOwnerEventCursor>();
+            if(!cursor)throw std::runtime_error("Gather event cursor missing");
+            const auto deposits=consumeAiOwnerEvents(current,*cursor,4096,
+                [&](const World& r,const SimEvent& ev)->std::optional<AiOwnerEvent>{
+                    if(ev.type!=g::kEvGathered||ev.player!=seat||ev.b!=base||ev.value!=resource||
+                       !r.alive(ev.a)||!r.alive(base)||
+                       std::none_of(agents.begin(),agents.end(),[&](const auto& a){return a.actor==ev.a;}))return {};
+                    const auto* actorOwner=r.tryGetConst<Owner>(ev.a);
+                    const auto* depotOwner=r.tryGetConst<Owner>(base);
+                    if(!actorOwner||!depotOwner||actorOwner->player!=seat||depotOwner->player!=seat)return {};
+                    return AiOwnerEvent{1,ev.a,base,ev.value};
+                });
+            if(deposits.status!=AiOwnerEventStatus::Complete)
+                throw std::runtime_error("Gather event stage repeated or event budget exceeded");
             for(const auto& a:agents){
                 auto* p=w.tryGet<GatherProgress>(a.actor);
                 auto* input=w.tryGet<AiPlanningInputComponent>(a.actor);
@@ -139,8 +156,8 @@ public:
                 const auto* orders=read.tryGetConst<g::Orders>(a.actor);
                 if(!cargo||!orders)continue;
                 if(p->inFlight){
-                    const bool deposited=std::any_of(current.events().begin(),current.events().end(),[&](const auto& ev){
-                        return ev.type==g::kEvGathered&&ev.player==seat&&ev.a==a.actor&&ev.b==base&&ev.value==resource;
+                    const bool deposited=std::any_of(deposits.rows.begin(),deposits.rows.end(),[&](const auto& row){
+                        return row.event.actor==a.actor&&row.event.kind==1;
                     });
                     if(deposited){
                         if(p->delivered<deliveryGoal)++p->delivered;

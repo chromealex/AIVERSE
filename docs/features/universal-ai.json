@@ -45,6 +45,7 @@
     "docs/agent-handoffs/universal-ai-stage11a-20261204.md",
     "docs/agent-handoffs/universal-ai-stage11b-20261204.md",
     "docs/agent-handoffs/universal-ai-stage11c-20261204.md",
+    "docs/agent-handoffs/universal-ai-stage11d-20261204.md",
     "docs/agent-handoffs/universal-ai-stage2-20261204.md",
     "docs/agent-handoffs/universal-ai-stage3-20261204.md",
     "docs/agent-handoffs/universal-ai-stage4-20261204.md",
@@ -136,6 +137,7 @@
     "libraries/include/aiverselib/BehaviorHtn.h",
     "libraries/include/aiverselib/BehaviorIdentity.h",
     "libraries/include/aiverselib/BehaviorInteractionEcs.h",
+    "libraries/include/aiverselib/BehaviorOwnerEvents.h",
     "libraries/include/aiverselib/BehaviorPerception.h",
     "libraries/include/aiverselib/BehaviorPlanning.h",
     "libraries/include/aiverselib/BehaviorRuntime.h",
@@ -187,7 +189,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "All twelve policy areas have first implementations; shared runtime, authored settings, Studio/MCP, native owner adapters and existing-file AI graph replacement history source added. Reversible creation, execution tracing, actual production bindings and acceptance pending. Native bounded trace instrumentation added; ECS/Studio transport pending. One-shot ECS trace capture and local inspector/MCP source wired; graph overlay and breakpoints pending. Graph-linked trace overlay and detached event navigation source added; live breakpoints pending. Local one-shot node breakpoint and completed-tick host pause source added; acceptance pending. Reversible native Studio AI first-creation history source added; standalone history and acceptance pending. Shared CPU standalone history owner and Studio draft reconciliation source added; production binding and acceptance pending. Shared GameCore order receipt adapter and opt-in autonomous waypoint capture source added. Owner-backed Gather discovery and bounded reservation lease lifecycle source added. Exact one-trip Gather and shared resource competition laboratory source added.",
+      "note": "All twelve policy areas have first implementations; shared runtime, authored settings, Studio/MCP, native owner adapters and existing-file AI graph replacement history source added. Reversible creation, execution tracing, actual production bindings and acceptance pending. Native bounded trace instrumentation added; ECS/Studio transport pending. One-shot ECS trace capture and local inspector/MCP source wired; graph overlay and breakpoints pending. Graph-linked trace overlay and detached event navigation source added; live breakpoints pending. Local one-shot node breakpoint and completed-tick host pause source added; acceptance pending. Reversible native Studio AI first-creation history source added; standalone history and acceptance pending. Shared CPU standalone history owner and Studio draft reconciliation source added; production binding and acceptance pending. Shared GameCore order receipt adapter and opt-in autonomous waypoint capture source added. Owner-backed Gather discovery and bounded reservation lease lifecycle source added. Exact one-trip Gather and shared resource competition laboratory source added. Owner event cursor, explicit dataset export and detached offline training source added; Director/treaty content integration pending.",
       "evidence": []
     },
     "architecture": {
@@ -197,7 +199,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Owner-backed wave gate and treaty quote/revalidation adapter added. Isolated wave pacing tests passed; treaty test and native owner delivery fixtures NOT RUN. Explicit planar Move/Gather delivery and exact order receipt API added; native compilation NOT RUN. Explicit current visibility/resource admission, reservation scope and Gather slot delivery API added; compile NOT RUN. Existing order owner supports explicit one-trip exact-node Gather; native compile NOT RUN.",
+      "note": "Owner-backed wave gate and treaty quote/revalidation adapter added. Isolated wave pacing tests passed; treaty test and native owner delivery fixtures NOT RUN. Explicit planar Move/Gather delivery and exact order receipt API added; native compilation NOT RUN. Explicit current visibility/resource admission, reservation scope and Gather slot delivery API added; compile NOT RUN. Existing order owner supports explicit one-trip exact-node Gather; native compile NOT RUN. Bounded owner event projection and training export APIs added; compile NOT RUN.",
       "evidence": []
     },
     "skill": {
@@ -207,7 +209,7 @@
     },
     "mcp": {
       "status": "not_run",
-      "note": "Linked Studio AI graph replacements use same native publisher. Standalone headless writes remain guarded without Studio history. Built-server/linked acceptance NOT RUN. Optional traceAction in studio_runtime_inspect; linked acceptance NOT RUN. Local breakpoint controls in studio_runtime_inspect; linked acceptance NOT RUN. Shared standalone history source enabled by default where SQLite available; minimal fallback fences tracked writes; registry/built acceptance NOT RUN.",
+      "note": "Linked Studio AI graph replacements use same native publisher. Standalone headless writes remain guarded without Studio history. Built-server/linked acceptance NOT RUN. Optional traceAction in studio_runtime_inspect; linked acceptance NOT RUN. Local breakpoint controls in studio_runtime_inspect; linked acceptance NOT RUN. Shared standalone history source enabled by default where SQLite available; minimal fallback fences tracked writes; registry/built acceptance NOT RUN. studio_runtime_ai_dataset and ai_policy_train added; built acceptance NOT RUN.",
       "evidence": []
     },
     "studio": {
@@ -217,7 +219,7 @@
     },
     "inspector": {
       "status": "not_run",
-      "note": "Read-only AI ECS owner projection through existing gameInspect; native fixture and hosted inspection NOT RUN. Training capture summary exposed via existing AI diagnostics. Optional project interaction lease reference exposed.",
+      "note": "Read-only AI ECS owner projection through existing gameInspect; native fixture and hosted inspection NOT RUN. Training capture summary exposed via existing AI diagnostics. Optional project interaction lease reference exposed. Local paused dataset export and copyable JSON added in Runtime panel.",
       "evidence": []
     },
     "persistence": {
@@ -252,12 +254,12 @@
     },
     "examples": {
       "status": "not_run",
-      "note": "Waypoint Laboratory project source and native module added, with actual GameCore regression registered. No verified playable build, movement run, captures or web demonstration yet. Waypoint demo uses shared order adapter and optional confirmed-action capture. Gather scene and playable acceptance pending. Shared Gather interaction bridge source added; actual playable interaction lab pending. Three-planner Gather Laboratory source added with real deposit event goal; expected 90 ore not measured.",
+      "note": "Waypoint Laboratory project source and native module added, with actual GameCore regression registered. No verified playable build, movement run, captures or web demonstration yet. Waypoint demo uses shared order adapter and optional confirmed-action capture. Gather scene and playable acceptance pending. Shared Gather interaction bridge source added; actual playable interaction lab pending. Three-planner Gather Laboratory source added with real deposit event goal; expected 90 ore not measured. Gather Lab consumes actual authorized depot events through persisted cursor.",
       "evidence": []
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 9a tests deferred at explicit owner request. Prior focused evidence remains historical; no new native/Studio/MCP/Mac acceptance. Stage 9b trace tests and compilation NOT RUN. Stage 9c native/TS/MCP tests NOT RUN. Stage 9d compile and tests NOT RUN. Stage 9e compilation and tests NOT RUN. Stage 10a native/Studio/MCP/recovery tests NOT RUN. Stage 10b compile, package, native/TS/MCP/recovery tests NOT RUN. Stage 11a native and capture acceptance NOT RUN. Stage 11b native and interaction acceptance NOT RUN. Stage 11c build and gameplay acceptance NOT RUN.",
+      "note": "Stage 9a tests deferred at explicit owner request. Prior focused evidence remains historical; no new native/Studio/MCP/Mac acceptance. Stage 9b trace tests and compilation NOT RUN. Stage 9c native/TS/MCP tests NOT RUN. Stage 9d compile and tests NOT RUN. Stage 9e compilation and tests NOT RUN. Stage 10a native/Studio/MCP/recovery tests NOT RUN. Stage 10b compile, package, native/TS/MCP/recovery tests NOT RUN. Stage 11a native and capture acceptance NOT RUN. Stage 11b native and interaction acceptance NOT RUN. Stage 11c build and gameplay acceptance NOT RUN. Stage 11d native, UI and MCP verification NOT RUN.",
       "evidence": [
         "docs/evidence/universal-ai-stage1-policy-20261204.md",
         "docs/evidence/universal-ai-stage2-policy-20261204.md",
@@ -275,7 +277,7 @@
     },
     "handoff": {
       "status": "pass",
-      "note": "Stage 11c Gather Laboratory handoff added; acceptance deferred.",
+      "note": "Stage 11d owner events and offline learning export handoff added; acceptance deferred.",
       "evidence": [
         "docs/agent-handoffs/universal-ai-stage1-20261204.md",
         "docs/agent-handoffs/universal-ai-stage2-20261204.md",
@@ -298,7 +300,8 @@
         "docs/agent-handoffs/universal-ai-stage10b-20261204.md",
         "docs/agent-handoffs/universal-ai-stage11a-20261204.md",
         "docs/agent-handoffs/universal-ai-stage11b-20261204.md",
-        "docs/agent-handoffs/universal-ai-stage11c-20261204.md"
+        "docs/agent-handoffs/universal-ai-stage11c-20261204.md",
+        "docs/agent-handoffs/universal-ai-stage11d-20261204.md"
       ]
     },
     "documentation": {
@@ -315,7 +318,8 @@
         "docs/agent-handoffs/universal-ai-stage10b-20261204.md",
         "docs/agent-handoffs/universal-ai-stage11a-20261204.md",
         "docs/agent-handoffs/universal-ai-stage11b-20261204.md",
-        "docs/agent-handoffs/universal-ai-stage11c-20261204.md"
+        "docs/agent-handoffs/universal-ai-stage11c-20261204.md",
+        "docs/agent-handoffs/universal-ai-stage11d-20261204.md"
       ]
     },
     "publishing": {
