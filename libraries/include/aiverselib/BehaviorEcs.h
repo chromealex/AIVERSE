@@ -1,5 +1,5 @@
 #pragma once
-#include <aiverselib/BehaviorRuntime.h>
+#include <aiverselib/BehaviorBudgetEcs.h>
 #include "engine/sim/Simulation.h"
 #include <algorithm>
 #include <cstdint>
@@ -117,7 +117,9 @@ inline void addAiPlanningSystem(Simulation& sim,std::string name,
             throw std::invalid_argument("invalid AI planning definition");
         credits=std::max(credits,static_cast<std::uint32_t>(d.workBudget));
     }
-    if (credits>tickCredits) throw std::invalid_argument("AI visit exceeds tick budget");
+    const auto* shared=sim.world().resourceConst<AiSharedBudget>();
+    if (credits>tickCredits || (shared && credits>shared->config.caps[static_cast<std::size_t>(AiChannel::Planning)]))
+        throw std::invalid_argument("AI visit exceeds tick budget");
     const auto identity=aiDefinitionHash(definitions);
     sim.world().setResource<AiPlanningSchedule>(AiPlanningSchedule{{},tickCredits,credits,desiredPeriod,identity});
     sim.addPersistentLoadValidator("ai.planning.identity",
@@ -139,21 +141,38 @@ inline void addAiPlanningSystem(Simulation& sim,std::string name,
             (schedule->initialized && current.tick()<=schedule->lastTick)) return;
         const World& read=world;
         std::vector<std::uint64_t> ids;
-        if (read.countExisting<AiPlanningIntentComponent>()>1000000) return;
-        read.eachExistingConst<AiPlanningIntentComponent>([&](Entity e,const auto&) {
-            if (read.tryGetConst<AiPlanningInputComponent>(e)) ids.push_back(e.packed());
-        });
-        std::sort(ids.begin(),ids.end());
-        auto visits=scheduleAiVisits(ids,schedule->cursor,tickCredits,credits,desiredPeriod);
-        if (!visits.valid) return;
-        schedule->reservedCredits=visits.reservedCredits;
+        const auto* sharedBudget=read.resourceConst<AiSharedBudget>();
+        const bool sharedMode=sharedBudget!=nullptr;
+        schedule->reservedCredits=0;
+        if (sharedMode) {
+            if (sharedBudget->initialized && sharedBudget->tick==current.tick()) {
+                for (const auto& g:sharedBudget->grants)
+                    if (g.value.allowed&aiChannelBit(AiChannel::Planning)) ids.push_back(g.value.entity);
+            }
+        } else {
+            if (read.countExisting<AiPlanningIntentComponent>()>1000000) return;
+            read.eachExistingConst<AiPlanningIntentComponent>([&](Entity e,const auto&) {
+                if (read.tryGetConst<AiPlanningInputComponent>(e)) ids.push_back(e.packed());
+            });
+            std::sort(ids.begin(),ids.end());
+            auto visits=scheduleAiVisits(ids,schedule->cursor,tickCredits,credits,desiredPeriod);
+            if (!visits.valid) return;
+            ids=std::move(visits.ids);
+            schedule->reservedCredits=visits.reservedCredits;
+        }
         schedule->lastTick=current.tick();schedule->initialized=true;
         auto* outputs=world.prepareExistingWrite<AiPlanningIntentComponent>();
         if (!outputs) return;
-        for (auto id:visits.ids) {
+        for (auto id:ids) {
             const auto entity=Entity::fromPacked(id);
             const auto* input=read.tryGetConst<AiPlanningInputComponent>(entity);
-            if (!input) continue;
+            if (!input || !outputs->tryGet(entity.index)) continue;
+            if (sharedMode) {
+                const auto* participant=read.tryGetConst<AiBudgetParticipant>(entity);
+                if (!participant || participant->revision!=input->revision ||
+                    !consumeAiChannel(world,entity,current.tick(),AiChannel::Planning,credits)) continue;
+                schedule->reservedCredits+=credits;
+            }
             AiPlanningIntentComponent result{};
             result.tick=current.tick();result.definition=input->definition;result.revision=input->revision;
             if (input->sampleTick==current.tick()) {
@@ -180,6 +199,10 @@ AiDispatchStatus dispatchAiIntent(Simulation& sim,Entity actor,Commit commit) {
     const World& read=world;
     const auto* input=read.tryGetConst<AiPlanningInputComponent>(actor);
     const auto* intent=read.tryGetConst<AiPlanningIntentComponent>(actor);
+    const auto* shared=read.resourceConst<AiSharedBudget>();
+    const auto* participant=read.tryGetConst<AiBudgetParticipant>(actor);
+    if (shared && (!participant || !input || participant->revision!=input->revision ||
+        !evaluatedAiChannel(read,actor,tick,AiChannel::Planning))) return AiDispatchStatus::Stale;
     if (!input || !intent || input->sampleTick!=tick ||
         intent->status!=AiPlanStatus::Found || intent->waiting ||
         !validAiFeedback(input->feedback) ||
