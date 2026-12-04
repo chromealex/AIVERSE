@@ -4,6 +4,9 @@
 #if !defined(NDEBUG)
 #include "engine/markup/MarkupSession.h"
 #include "engine/livepatch/PausedFrame.h"
+#if defined(__ANDROID__) && defined(AIVERSE_BRIDGE_ORIGIN)
+#include "engine/agent_bridge/DeviceClient.h"
+#endif
 #include "engine/markup/MarkupImage.h"
 #include "engine/markup/MarkupPixelPicking.h"
 #include "engine/markup/MarkupOpaqueCapture.h"
@@ -154,6 +157,9 @@ public:
             return false;
         }
         if(refreshRequested_)return false;
+#if defined(__ANDROID__) && defined(AIVERSE_BRIDGE_ORIGIN)
+        bridge_.update(true);
+#endif
         pollRefresh(dev);
         if(opaqueReadback_&&opaqueReadback_->ready()) {
             if(auto map=opaqueReadback_->take(key_))acceptPixelOwnership(std::move(*map));
@@ -200,6 +206,9 @@ public:
 
      void shutdown(gfx::Device& dev) {
         shot_.reset();gate_.runtimeReplaced();session_.invalidate();pixelOwnership_.reset();opaqueReadback_.reset();
+#if defined(__ANDROID__) && defined(AIVERSE_BRIDGE_ORIGIN)
+        bridge_.disconnect();pairingCode_.fill(0);
+#endif
         if (dev.waitIdle()) {
             if (texture_.valid()) dev.destroyTexture(texture_);
             if (previewTexture_.valid()) dev.destroyTexture(previewTexture_);
@@ -268,6 +277,9 @@ private:
         authority_.clearInput();
         platform::setPointerLock(false);
         comment_.fill(0);status_.clear();key_={};
+#if defined(__ANDROID__) && defined(AIVERSE_BRIDGE_ORIGIN)
+        pairingCode_.fill(0);
+#endif
         tool_=markup::Tool::Pen;
     }
     void leave() {
@@ -285,6 +297,9 @@ private:
             }
         } else if (action==markup::PauseGate::Action::Rejected) gate_.runtimeReplaced();
         if (textInput_) {platform::stopTextInput();textInput_=false;}
+#if defined(__ANDROID__) && defined(AIVERSE_BRIDGE_ORIGIN)
+        pairingCode_.fill(0);
+#endif
         authority_.clearInput();
         if (focused_ && authority_.restoreInput) authority_.restoreInput();
         shot_.reset();session_.invalidate();key_={};cleanupPending_=true;
@@ -325,7 +340,11 @@ private:
         status_="Refreshed presentation at unchanged simulation tick.";
     }
     std::optional<std::string> taskText(const markup::Annotation& a) const {
+#if defined(__ANDROID__) && defined(AIVERSE_BRIDGE_ORIGIN)
+        auto text=markup::agentClipboardText(a,{key_,tick_,AIVERSE_BRIDGE_BUILD,mapIndex_,sceneContext_?&*sceneContext_:nullptr});
+#else
         auto text=markup::agentClipboardText(a,{key_,tick_,{},mapIndex_,sceneContext_?&*sceneContext_:nullptr});
+#endif
         if(text && pixelOwnership_) {
             if(auto report=markup::pixelOwnershipReport(a,*pixelOwnership_)) {
                 *text+="\nOpaque replay checked against main depth; transparency, HUD and equal-depth ownership are not certified.\n";
@@ -399,13 +418,16 @@ private:
         ImGui::SetNextWindowPos(ImVec2(0,0));
         ImGui::SetNextWindowSize(display);
         ImGui::Begin("MARKUP##debug",nullptr,ImGuiWindowFlags_NoDecoration|
-            ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoScrollbar);
+            ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoSavedSettings);
         ImGui::TextUnformatted("MARKUP | PAUSED");
         ImGui::TextUnformatted(opaqueReadback_?"GPU opaque ownership: pending":
             pixelOwnership_?"GPU opaque ownership: available (not final colour)":
             "GPU opaque ownership: unavailable; projected candidates only");
         const auto avail=ImGui::GetContentRegionAvail();
-        const float controls=platform::isTouchDevice()?325.f:265.f;
+        float controls=platform::isTouchDevice()?325.f:265.f;
+#if defined(__ANDROID__) && defined(AIVERSE_BRIDGE_ORIGIN)
+        controls+=100.f;
+#endif
         const float h=std::max(1.f,avail.y-controls-platform::softKeyboardHeight());
         const float scale=std::max(0.001f,std::min(avail.x/float(key_.width),h/float(key_.height)));
         const ImVec2 size(float(key_.width)*scale,float(key_.height)*scale);
@@ -442,15 +464,44 @@ private:
         toolButton("Oval",markup::Tool::Ellipse);toolButton("Arrow",markup::Tool::Arrow);
         if (ImGui::Button("Undo")) session_.undo(key_);
         ImGui::InputTextMultiline("##comment",comment_.data(),comment_.size(),ImVec2(-1,55));
-        const bool active=ImGui::IsItemActive();
+        bool active=ImGui::IsItemActive();
+        auto textMin=ImGui::GetItemRectMin(),textMax=ImGui::GetItemRectMax();
+        session_.setComment(key_,comment_.data());
+#if defined(__ANDROID__) && defined(AIVERSE_BRIDGE_ORIGIN)
+        if(ImGui::CollapsingHeader("Agent Bridge",ImGuiTreeNodeFlags_DefaultOpen)) {
+            if(!bridge_.paired()) {
+                ImGui::InputText("##pairing",pairingCode_.data(),pairingCode_.size(),ImGuiInputTextFlags_Password);
+                if(ImGui::IsItemActive()) {
+                    active=true;textMin=ImGui::GetItemRectMin();textMax=ImGui::GetItemRectMax();
+                }
+                if(ImGui::Button("Pair device")&&!bridge_.busy()) {
+                    if(bridge_.pair(pairingCode_.data()))pairingCode_.fill(0);
+                    else status_="Enter the 32-character pairing code from your agent.";
+                }
+            } else {
+                if(ImGui::Button("Send to Agent")&&!bridge_.busy()) {
+                    // This is the explicit user consent to upload both images
+                    // and the technical task; no automatic upload on drawing.
+                    auto a=session_.snapshot(key_);
+                    std::vector<std::uint8_t> clean,marked;
+                    if(!a||!tick_||authority_.tick()!=tick_)status_="Complete a mark and comment on this paused frame.";
+                    else if(auto task=taskText(*a);task&&encodeImage({},clean)&&encodeImage(a->strokes,marked)) {
+                        if(!bridge_.send(key_,*tick_,*task,clean,marked))
+                            status_="Feedback submission refused; check connection and size.";
+                    } else status_="Feedback encoding failed.";
+                }
+                ImGui::SameLine();
+                if(ImGui::Button("Disconnect")&&!bridge_.busy())bridge_.disconnect();
+                ImGui::Text("Queued proposals for last feedback: %zu",bridge_.queued());
+            }
+            ImGui::TextWrapped("%s",bridge_.status().c_str());
+        }
+#endif
         if (platform::isTouchDevice() && active!=textInput_) {
-            if (active) {
-                const auto p0=ImGui::GetItemRectMin(),p1=ImGui::GetItemRectMax();
-                platform::startTextInput({p0.x,p0.y,p1.x-p0.x,p1.y-p0.y});
-            } else platform::stopTextInput();
+            if (active) platform::startTextInput({textMin.x,textMin.y,textMax.x-textMin.x,textMax.y-textMin.y});
+            else platform::stopTextInput();
             textInput_=active;
         }
-        session_.setComment(key_,comment_.data());
         if (ImGui::Button("Copy for agent")) {
             auto a=session_.snapshot(key_);
             if (a) {
@@ -477,6 +528,10 @@ private:
         if (close) leave();
     }
     Authority authority_;
+#if defined(__ANDROID__) && defined(AIVERSE_BRIDGE_ORIGIN)
+    agent_bridge::DeviceClient bridge_;
+    std::array<char,33> pairingCode_{};
+#endif
     markup::PauseGate gate_;
     markup::Session session_;
     markup::FrameKey key_;
