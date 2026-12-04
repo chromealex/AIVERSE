@@ -93,6 +93,10 @@ Authenticated Kind Texture now selects the shared asynchronous Texture Graph ada
 
 No protocol or plugin changes. The same authenticated Texture proposal uses the shared capability/work heuristic, native GPU generation or CPU evaluation, and falls back on a drained pre-publication GPU failure. CPU uploads reuse the appearance image transaction and original pins. Baseline Web without threads evaluates on an owner callback and may briefly stall UI. Actual upload/rollback and device acceptance on all six platforms remain unverified. See LivePatch Stage 5.
 
+## Stage 7 — ready-made image payloads
+
+The same authenticated Texture proposal accepts LPIMG1 binary PBR image sets in addition to procedural JSON. Use tools/agent_bridge/pack_texture.py in the matching source checkout to create payload bytes or --base64 output for livepatch_propose. Device receives image bytes, not local file paths. Initial support is equal square 8..1024 opaque PNG maps (JPEG only color/emissive), with aggregate encoded and decoded budgets. See LivePatch Stage 6 for canonical framing and target identity. The generated plugin skill advertises the packer. No new transport, public plugin, deployment or platform acceptance. 
+
 ## Verification
 
 python3 tests/agent_bridge/test_store.py
