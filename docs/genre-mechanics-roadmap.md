@@ -328,3 +328,6 @@ Fictional game intelligence: bounded per-observer evidence assessment, conflicti
 
 ## Universal AI — Organization — IN PROGRESS (2026-12-05)
 Persistent organization governance with explicit hierarchical offices, vacancies, appointment and succession proposals, scoped delegation and canonical command authorization. Offices are not transform parents or task reservations. Reuse shared blackboard membership, group matching and task owners, bounded shared Organization credits, stable generation-safe references and revision fences. Feature-first, acceptance deferred. Manifest: [ai-organization](features/ai-organization.json).
+
+## Universal AI — Cultural Evolution — IN PROGRESS (2026-12-05)
+Fictional group practices: persistent bounded norm strengths, verified outcome feedback, adoption/retirement hysteresis, trusted cultural exchange and explicit next-generation teaching. Existing blackboard membership and SOCIETY knowledge/contact permissions remain authoritative. Cultural preferences inform existing motivation, not permissions or biological traits. Shared Culture advisory credits, deterministic lifecycle. Feature-first, acceptance deferred. Manifest: [ai-cultural-evolution](features/ai-cultural-evolution.json).
