@@ -15,6 +15,20 @@
     "    return normalize(n - (wave.xyz - up * along) * (slope / max(radius, 0.001)));\n" \
     "}\n"
 
+#define AIVERSE_GLSL_NEREID_WAVE_TABLE \
+    "    const vec4 wv[6] = vec4[6](vec4(0.951,0.309,0.61,0.060),vec4(-0.454,0.891,0.97,0.045),vec4(0.588,-0.809,1.63,0.036),vec4(-0.978,-0.208,2.71,0.026),vec4(0.139,0.990,4.37,0.018),vec4(0.743,0.669,6.91,0.012));\n"
+
+#define AIVERSE_GLSL_NEREID_PHASE_WARP \
+    "    float phaseWarp=0.65*sin(p.x*0.37+sin(p.y*0.29))+0.4*sin(p.y*0.53-p.x*0.19);\n"
+
+#define AIVERSE_GLSL_NEREID_GRADIENT_NOISE \
+    "    vec2 q=p*.9+vec2(intrinsicTime*.11,-intrinsicTime*.07);\n" \
+    "    if(tagged)q+=vec2(sin(p.y*.37+p.x*.17),cos(p.x*.43-p.y*.23))*1.7;\n" \
+    "    vec2 qi=floor(q),qf=fract(q),qu=qf*qf*(3.0-2.0*qf);\n" \
+    "    float h00=fract(sin(dot(qi,vec2(127.1,311.7)))*43758.5),h10=fract(sin(dot(qi+vec2(1,0),vec2(127.1,311.7)))*43758.5);\n" \
+    "    float h01=fract(sin(dot(qi+vec2(0,1),vec2(127.1,311.7)))*43758.5),h11=fract(sin(dot(qi+vec2(1,1),vec2(127.1,311.7)))*43758.5);\n" \
+    "    vec2 dn=vec2(mix(h10-h00,h11-h01,qu.y),mix(h01-h00,h11-h10,qu.x))*6.0*qf*(1.0-qf);\n"
+
 #define AIVERSE_GLSL_NEREID_WAVES \
     "float nereidNoise(vec2 p) {\n" \
     "    vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);\n" \
@@ -25,8 +39,8 @@
     "    return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);\n" \
     "}\n" \
     "vec2 nereidWaveGradient(vec2 p,float intrinsicTime,bool tagged) {\n" \
-    "    float phaseWarp=0.65*sin(p.x*0.37+sin(p.y*0.29))+0.4*sin(p.y*0.53-p.x*0.19);\n" \
-    "    const vec4 wv[6] = vec4[6](vec4(0.951,0.309,0.61,0.060),vec4(-0.454,0.891,0.97,0.045),vec4(0.588,-0.809,1.63,0.036),vec4(-0.978,-0.208,2.71,0.026),vec4(0.139,0.990,4.37,0.018),vec4(0.743,0.669,6.91,0.012));\n" \
+    AIVERSE_GLSL_NEREID_PHASE_WARP \
+    AIVERSE_GLSL_NEREID_WAVE_TABLE \
     "    vec2 g=vec2(0.0);\n" \
     "    #define NEREID_TERM(i) { float ph=dot(p,wv[i].xy)*wv[i].z+intrinsicTime*sqrt(wv[i].z)*1.3+(tagged?phaseWarp:0.0); g+=wv[i].xy*(wv[i].z*wv[i].w*cos(ph)); }\n" \
     "#ifdef AIVERSE_MOBILE_SINGLE_COMPARE\n" \
@@ -37,12 +51,7 @@
     "    for(int i=0;i<6;++i) NEREID_TERM(i)\n" \
     "#endif\n" \
     "    #undef NEREID_TERM\n" \
-    "    vec2 q=p*.9+vec2(intrinsicTime*.11,-intrinsicTime*.07);\n" \
-    "    if(tagged)q+=vec2(sin(p.y*.37+p.x*.17),cos(p.x*.43-p.y*.23))*1.7;\n" \
-    "    vec2 qi=floor(q),qf=fract(q),qu=qf*qf*(3.0-2.0*qf);\n" \
-    "    float h00=fract(sin(dot(qi,vec2(127.1,311.7)))*43758.5),h10=fract(sin(dot(qi+vec2(1,0),vec2(127.1,311.7)))*43758.5);\n" \
-    "    float h01=fract(sin(dot(qi+vec2(0,1),vec2(127.1,311.7)))*43758.5),h11=fract(sin(dot(qi+vec2(1,1),vec2(127.1,311.7)))*43758.5);\n" \
-    "    vec2 dn=vec2(mix(h10-h00,h11-h01,qu.y),mix(h01-h00,h11-h10,qu.x))*6.0*qf*(1.0-qf);\n" \
+    AIVERSE_GLSL_NEREID_GRADIENT_NOISE \
     "    return g+dn*.09;\n" \
     "}\n" \
     "float nereidMacroPatch(vec2 p,float intrinsicTime) {\n" \
@@ -67,6 +76,35 @@
     "    vec2 drift = vec2(t * .21, -t * .17);\n" \
     "    return nereidNoise(q.zy * 2.3 + drift) * w.x + nereidNoise(q.xz * 2.3 + drift) * w.y + nereidNoise(q.xy * 2.3 + drift) * w.z;\n" \
     "}\n"
+
+#define AIVERSE_GLSL_NEREID_WAVE_LOD_FUNCTIONS \
+    "#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_WAVE_LOD)\n" \
+    "// Experimental footprint filter: angular phase change in radians/pixel.\n" \
+    "float nereidWaveFootprint(vec2 worldXZ,float distanceToEye) {\n" \
+    "    float pixel=max(length(dFdx(worldXZ)),length(dFdy(worldXZ)));\n" \
+    "    if(isnan(pixel)||isinf(pixel)||isnan(distanceToEye)||isinf(distanceToEye))return 0.0;\n" \
+    "    return pixel*smoothstep(24.0,64.0,distanceToEye);\n" \
+    "}\n" \
+    "vec2 nereidWaveGradientLod(vec2 p,float intrinsicTime,bool tagged,float footprint) {\n" \
+    "    // All bands have weight one at <=0.1 m/pixel. Keep the exact near path.\n" \
+    "    if(footprint<=0.1)return nereidWaveGradient(p,intrinsicTime,tagged);\n" \
+    "    vec2 g=vec2(0.0);\n" \
+    "    if(footprint<4.0) {\n" \
+    AIVERSE_GLSL_NEREID_PHASE_WARP \
+    AIVERSE_GLSL_NEREID_WAVE_TABLE \
+    "        #define NEREID_FILTER_TERM(i) { float weight=1.0-smoothstep(0.7,2.4,wv[i].z*footprint); if(weight>0.0){float ph=dot(p,wv[i].xy)*wv[i].z+intrinsicTime*sqrt(wv[i].z)*1.3+(tagged?phaseWarp:0.0); g+=wv[i].xy*(wv[i].z*wv[i].w*cos(ph))*weight;} }\n" \
+    "        NEREID_FILTER_TERM(0) NEREID_FILTER_TERM(1) NEREID_FILTER_TERM(2)\n" \
+    "        NEREID_FILTER_TERM(3) NEREID_FILTER_TERM(4) NEREID_FILTER_TERM(5)\n" \
+    "        #undef NEREID_FILTER_TERM\n" \
+    "    }\n" \
+    "    float noiseWeight=1.0-smoothstep(0.35,1.1,footprint);\n" \
+    "    if(noiseWeight>0.0) {\n" \
+    AIVERSE_GLSL_NEREID_GRADIENT_NOISE \
+    "        g+=dn*(0.09*noiseWeight);\n" \
+    "    }\n" \
+    "    return g;\n" \
+    "}\n" \
+    "#endif\n"
 
 #define AIVERSE_MSL_NEREID_WAVES \
     "static float nereidNoise(float2 p) {\n" \

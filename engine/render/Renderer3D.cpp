@@ -116,14 +116,26 @@ bool Renderer3D::init(gfx::Device& dev) {
             litBlendPipe_ = dev.createPipeline(mp);
             if (dev.info().backend == gfx::Backend::GLES3 && !diagnosticMode) {
                 // Optional sibling of the ordinary transparent mesh pipeline.
-                const std::string fs = std::string("#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n") + ls.glslFragment;
-                ls.glslFragment = fs.c_str();
-                ls.requireLinkedProgram = true;
-                mobileBlendShader_ = dev.createShader(ls);
-                if (mobileBlendShader_.valid()) {
-                    mp.shader = mobileBlendShader_;
-                    mobileBlendPipe_ = dev.createPipeline(mp);
-                }
+                const auto tryMobile=[&](bool waveLod) {
+                    const std::string fs=std::string("#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n")+
+                        (waveLod?"#define AIVERSE_NEREID_WAVE_LOD 1\n":"")+ls.glslFragment;
+                    auto desc=ls;
+                    desc.glslFragment=fs.c_str();
+                    desc.requireLinkedProgram=true;
+                    mobileBlendShader_=dev.createShader(desc);
+                    if(mobileBlendShader_.valid()){
+                        mp.shader=mobileBlendShader_;
+                        mobileBlendPipe_=dev.createPipeline(mp);
+                    }
+                    if(mobileBlendPipe_.valid())return true;
+                    // Startup transaction: no draws have used this shader.
+                    if(mobileBlendShader_.valid())dev.destroyShader(mobileBlendShader_);
+                    mobileBlendShader_={};
+                    return false;
+                };
+                const char* waveLod=std::getenv("AIVERSE_NEREID_WAVE_LOD");
+                mobileWaveLod_=waveLod&&std::strcmp(waveLod,"1")==0&&tryMobile(true);
+                if(!mobileWaveLod_)tryMobile(false);
             }
 
             gfx::PipelineDesc sp;
@@ -384,6 +396,7 @@ void Renderer3D::shutdown() {
         if(s.valid())dev_->destroyShader(s);
     litPipe_=litBlendPipe_=mobileBlendPipe_=shadowPipe_=linePipe_=triPipe_={};
     litShader_=mobileBlendShader_=shadowShader_=colorShader_={};
+    mobileWaveLod_=false;
     shadowSize_=0;
     if(targetRetirement_ && !targetRetirement_->drain())
         throw std::runtime_error(
@@ -2605,6 +2618,12 @@ bool Renderer3D::bindMeshDrawState(const DrawItem& it) {
                   ((it.flags & kDrawNereidCascade) ? -3.f :
                    (otherPlane ? -2.f : -1.f)) :
                   ((it.flags & kDrawUnlit) ? 1.f : 0.f);
+    // Fractional tags retain the original reflection/cascade thresholds.
+    // Only the opt-in GLES low-shadow shader interprets the extra marker.
+    if(markedWater && !(it.flags&kDrawNereidCascade) && it.waterBounds.valid &&
+       it.waterIndexCount && it.color.w<0.99f && mobileWaveLod_ &&
+       mobileBlendPipe_.valid() && mobileSingleCompare())
+        u.params[0]-=0.25f;
     u.params[1] = it.specular;
     u.params[2] = (it.flags & kDrawNoReceiveShadow) ? 0.f : 1.f;
     u.params[3] = it.emissive;

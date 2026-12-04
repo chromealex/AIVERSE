@@ -2615,6 +2615,7 @@ private:
     gfx::ShaderHandle litShader_, shadowShader_, colorShader_;
     gfx::ShaderHandle mobileBlendShader_;
     gfx::PipelineHandle mobileBlendPipe_;
+    bool mobileWaveLod_=false;
     std::array<gfx::ShaderHandle,3> macroTileMeshShaders_{};
     std::array<gfx::PipelineHandle,3> macroTileMeshPipes_{};
     bool macroTileMeshAttempted_=false;

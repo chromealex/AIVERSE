@@ -894,6 +894,7 @@ float shadowFactor(vec3 n) { return u_params.z < 0.5 ? 1.0 : min(shadowCascadeAt
 
 )"
     AIVERSE_GLSL_NEREID_WAVES
+    AIVERSE_GLSL_NEREID_WAVE_LOD_FUNCTIONS
     R"(
 float nereidRapidField(vec2 transported,vec2 flow,float scale,float detail) {
     vec2 dir=flow/max(length(flow),.001);
@@ -908,6 +909,13 @@ float nereidRapidField(vec2 transported,vec2 flow,float scale,float detail) {
     return field;
 }
 void main() {
+#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_WAVE_LOD)
+    // The marker is uniform for a draw, so derivatives run before any
+    // fragment-dependent branches. Only tiled ring packets receive it.
+    float waveFootprint=0.0;
+    if(u_params.x==-1.25 || u_params.x==-2.25)
+        waveFootprint=nereidWaveFootprint(v_wpos.xz,length(u_camPos.xyz-v_wpos));
+#endif
     // Studio draw-call visualizer bypasses all PBR, shadows and texture shading.
     if (u_params.x > 9.5) {
         int mode = int(u_params.x - 10.0 + 0.5);
@@ -962,8 +970,13 @@ void main() {
         // wave phases would send highlights sideways even when flow is fixed.
         float intrinsicTime=(u_params.x < -0.5 && length(waterFlow.xy)>0.001)?0.0:wt;
         float fade=clamp(1.0-length(u_camPos.xyz-v_wpos)/160.0,.3,1.0);
+#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_WAVE_LOD)
+        vec2 g=nereidWaveGradientLod(p,intrinsicTime,u_params.x < -.5,waveFootprint);
+        if(boundedCurrent)g=mix(g,nereidWaveGradientLod(p1,intrinsicTime,u_params.x < -.5,waveFootprint),currentBlend);
+#else
         vec2 g=nereidWaveGradient(p,intrinsicTime,u_params.x < -.5);
         if(boundedCurrent)g=mix(g,nereidWaveGradient(p1,intrinsicTime,u_params.x < -.5),currentBlend);
+#endif
         float windSpeed=length(u_waterWind.xy);
         float gust=(0.4+0.6*clamp(u_waterWind.z,0.0,1.0))*windCoupling;
         float windSlope=clamp(windSpeed*0.006,0.0,0.32)*gust;
