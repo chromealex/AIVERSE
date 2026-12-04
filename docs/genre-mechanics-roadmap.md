@@ -319,3 +319,6 @@ Deterministic bounded contextual bandit adaptation from verified accepted-action
 
 ## Universal AI — Dialogue — IN PROGRESS (2026-12-05)
 Contextual localized narrative choice selection from personal memory, personality, affect, owner-authorized relationships and SOCIETY knowledge. Knowledge and disclosure admission separate; existing Narrative Graphs remains sole scene/effect owner. One shared Dialogue credit and existing command gate, revision-fenced conversation turn, no generated text or duplicated dialogue state. Feature-first, acceptance deferred. Manifest: [ai-dialogue](features/ai-dialogue.json).
+
+## Universal AI — Emergent Story — IN PROGRESS (2026-12-05)
+Generate context-dependent story opportunities by correlating verified owner events, author-defined trigger chains, observed relationship and episodic-memory context. Bounded history, deterministic ranking, cooldown and replay fences, existing shared AI budget and command gate. Narrative Graphs and Quest Journal remain sole execution/progression owners. Feature-first, acceptance deferred. Manifest: [ai-emergent-story](features/ai-emergent-story.json).
