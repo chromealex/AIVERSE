@@ -147,10 +147,11 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Shared RT scene contract and Metal runtime full/hybrid reflection traces completed.",
+      "note": "Shared RT scene contract and Metal runtime full/hybrid reflection traces completed.\n2026-12-04 Mac CPU recheck. Material and instance tables passed and the scene suite passed 144 checks. Earlier GPU reports retained as historical evidence.",
       "evidence": [
         "docs/evidence/museum-runtime-verified-20261202.json",
-        "docs/evidence/museum-final-20261202/measurements.json"
+        "docs/evidence/museum-final-20261202/measurements.json",
+        "docs/evidence/museum-combined-owners-20261202.json"
       ]
     },
     "handoff": {
@@ -194,6 +195,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/museum-combined-owners-20261202.json"
+    "docs/evidence/roadmap-rt-owners-20261204.json"
   ]
 }

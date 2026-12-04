@@ -145,11 +145,12 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Linux x86_64 clang 18 Release, Mesa 25.2.8 lavapipe (software VK_KHR_ray_query), SHA 2f9797edb: rt_scene_contract 104/104, rt_shader_compile 0 failures, rt_vulkan_accel 73/73 (incl. BLAS refit), rt_renderer_vulkan 25/25 (Renderer3D: object behind the camera and out of frustum hit by a backward ray t=5, registered object, stable rows, BLAS reuse), vulkan_backend with and without RT, RT tests SKIP 77 with AIVERSE_VK_RAYTRACING=0, renderbench debug views. Metal, aiverse_tests and the Mac quick gate NOT RUN.",
+      "note": "Linux x86_64 clang 18 Release, Mesa 25.2.8 lavapipe (software VK_KHR_ray_query), SHA 2f9797edb: rt_scene_contract 104/104, rt_shader_compile 0 failures, rt_vulkan_accel 73/73 (incl. BLAS refit), rt_renderer_vulkan 25/25 (Renderer3D: object behind the camera and out of frustum hit by a backward ray t=5, registered object, stable rows, BLAS reuse), vulkan_backend with and without RT, RT tests SKIP 77 with AIVERSE_VK_RAYTRACING=0, renderbench debug views. Metal, aiverse_tests and the Mac quick gate NOT RUN.\n2026-12-04 Mac CPU recheck. Material and instance tables passed and the scene suite passed 144 checks. Earlier GPU reports retained as historical evidence.",
       "evidence": [
         "docs/evidence/rt-accel-stage11-linux-vulkan-20261129.json",
         "docs/evidence/rt-accel-stage11-linux-vulkan-20261129.log.txt",
-        "docs/evidence/rt-accel-linux-vulkan-20261129.json"
+        "docs/evidence/rt-accel-linux-vulkan-20261129.json",
+        "docs/evidence/museum-combined-owners-20261202.json"
       ]
     },
     "handoff": {
@@ -187,6 +188,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/museum-combined-owners-20261202.json"
+    "docs/evidence/roadmap-rt-owners-20261204.json"
   ]
 }
