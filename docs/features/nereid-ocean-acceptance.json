@@ -33,7 +33,9 @@
     "docs/agent-handoffs/nereid-ring-sectors-2026-12-04.md",
     "engine/render/NereidRangeBatch.h",
     "docs/agent-handoffs/nereid-range-batching-2026-12-04.md",
-    "docs/agent-handoffs/nereid-wave-lod-2026-12-04.md"
+    "docs/agent-handoffs/nereid-wave-lod-2026-12-04.md",
+    "skills/gameplay/aiverse-nereid-water/SKILL.md",
+    "docs/agent-handoffs/nereid-auto-wave-lod-policy-2026-12-04.md"
   ],
   "traits": {
     "editable": false,
@@ -87,9 +89,12 @@
       ]
     },
     "skill": {
-      "status": "not_applicable",
-      "note": "Internal GLES specialization. Existing skill behavior and authoring interfaces are unchanged.",
-      "evidence": []
+      "status": "pass",
+      "note": "Canonical NEREID skill records user-required automatic GPU-tier and screen-space wave LOD, diagnostic-only overrides, fallback and native acceptance prerequisites; implementation remains experimental.",
+      "evidence": [
+        "skills/gameplay/aiverse-nereid-water/SKILL.md",
+        "docs/agent-handoffs/nereid-auto-wave-lod-policy-2026-12-04.md"
+      ]
     },
     "mcp": {
       "status": "not_applicable",
@@ -120,7 +125,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Isolated GLES gradient filtering verified on software renderer; physical-device timing and final-scene visual quality pending. Default stays full quality.",
+      "note": "Isolated GLES gradient filtering verified on software renderer; physical-device timing and final-scene visual quality pending. Default stays full quality. Automatic GPU-tier selection is a required follow-up after real-device acceptance; manual flags are diagnostic only in the target design.",
       "evidence": [
         "docs/agent-handoffs/nereid-wave-lod-2026-12-04.md",
         "docs/nereid/ocean-lod.md"
@@ -164,7 +169,8 @@
       "note": "Separate stage handoff records source, actual isolated verification, limitations and required native checks.",
       "evidence": [
         "docs/agent-handoffs/nereid-wave-lod-2026-12-04.md",
-        "docs/nereid/HANDOFF.md"
+        "docs/nereid/HANDOFF.md",
+        "docs/agent-handoffs/nereid-auto-wave-lod-policy-2026-12-04.md"
       ]
     },
     "documentation": {

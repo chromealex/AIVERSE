@@ -4597,3 +4597,7 @@ Source 8327e8e874b26b39cb1537b978b0cdfc859ff457. Main translucent NEREID pass co
 ## 2026-12-04 • Experimental mobile screen-space wave LOD
 
 Source a44d76e26a2af32cb45e264a85fd9345e5768aa1. Explicit AIVERSE_NEREID_WAVE_LOD=1 requests GLES low-shadow ring-wave filtering, default unchanged. Shared legacy GLSL expansion and MSL verified byte-identical; numerical sweep of 10001 footprint values and 21 isolated GLSL gradient readback comparisons on actual Mesa EGL/llvmpipe passed. Near/unmarked exact; distant marked changes expected. Full production lit shader, physical device, performance and Mac gate not run. See [stage handoff](../agent-handoffs/nereid-wave-lod-2026-12-04.md). Roadmap stays in progress.
+
+## 2026-12-04 • Automatic Shader LOD policy (user requirement)
+
+Canonical NEREID skill now requires automatic GPU-tier and per-camera screen-space wave detail selection, diagnostic-only overrides, fallback and real-device acceptance before default promotion. Current GLES candidate remains opt-in; no runtime change in this documentation stage. See [policy handoff](../agent-handoffs/nereid-auto-wave-lod-policy-2026-12-04.md).
