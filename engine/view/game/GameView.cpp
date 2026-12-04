@@ -584,7 +584,10 @@ bool GameView::init(gfx::Device& dev, const Rules& rules, FileReader reader) {
             strataDebugInset_ = !full && !half;
             geometryScene_.setStrataDebugSuppressed(strataDebugInset_);
         }
-        try { geometryScene_.loadTransactional(dev,incomingGeometry,read_); }
+        try {
+            geometryScene_.loadTransactional(dev,incomingGeometry,read_);
+            resetStrataDiagnostics();
+        }
         catch(const std::exception& e) {
             // A rejected replacement never empties the current geometry scene.
             warnings_.push_back(e.what());
@@ -592,6 +595,7 @@ bool GameView::init(gfx::Device& dev, const Rules& rules, FileReader reader) {
     } else if(incomingGeometryWarning.empty()) {
         // No descriptor was configured: explicitly remove old geometry.
         geometryScene_.clear(dev);
+        resetStrataDiagnostics();
     }
 
     // Publish the same materials snapshot parsed before sprite staging.
@@ -693,6 +697,7 @@ void GameView::shutdown(gfx::Device& dev) {
         pendingShoreRecovery_.reset();
     }
     geometryScene_.shutdown(dev);
+    resetStrataDiagnostics();
     // IMPORTANT: detach borrowed Model, graph, skin pose and material
     // references before the cache can release their CPU/GPU storage.
     // The lease stays live until the host successfully completes teardown.
@@ -1896,12 +1901,10 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     // routing plus this frame's renderer counters. Diagnostic only.
     if (geometryScene_.instanceCount()>0) {
         static const bool strataLog=[]{const char* e=std::getenv("AIVERSE_STRATA_LOG");return e&&*e&&*e!='0';}();
-        static unsigned strataFrames=0;static uint64_t lastDraws=0,lastClusters=0,lastFallbacks=0,lastTris=0;
-        static double tris=0,calls=0,shadowTris=0;
+        auto& stats=strataFrames_;
+        const auto now=std::chrono::steady_clock::now();
         {   // per-frame numbers for the corner panel (drawStrataHud)
-            static auto prev=std::chrono::steady_clock::now();
-            const auto now=std::chrono::steady_clock::now();
-            const double ms=std::chrono::duration<double,std::milli>(now-prev).count();prev=now;
+            const double ms=stats.observe(now);
             const auto& g=geometryScene_.stats();
             strataHud_.tris=double(g.strataPortableTriangles-strataHudLastTris_);
             strataHudLastTris_=g.strataPortableTriangles;
@@ -1911,14 +1914,12 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
         }
         if(strataLog){
             r.setProfiling(true); // triangle counters below need the renderer profile (from the next frame on)
-            tris+=renderedTris_;calls+=renderedDraws_;
-            shadowTris+=renderedShadowTris_;
-            if(++strataFrames==300){
-                // wall-clock average over the 300 frames (includes vsync waits)
-                static auto lastWall=std::chrono::steady_clock::now();
-                const auto nowWall=std::chrono::steady_clock::now();
-                const double frameMs=std::chrono::duration<double,std::milli>(nowWall-lastWall).count()/300.0;
-                lastWall=nowWall;
+            stats.tris+=renderedTris_;
+            stats.calls+=renderedDraws_;
+            stats.shadowTris+=renderedShadowTris_;
+            if(const auto interval=stats.logFrame(now)){
+                const double frameMs=*interval;
+                constexpr double samples=render::strata::FrameStats::window;
                 const auto& g=geometryScene_.stats();
                 char line[768];
                 std::snprintf(line,sizeof line,
@@ -1928,19 +1929,19 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
                     int(geometryScene_.strataPortableRenderingEnabled()),geometryScene_.instanceCount(),
                     unsigned(g.strataSources),unsigned(g.strataPortableSources),unsigned(g.strataAutoStrataSources),
                     unsigned(g.strataAutoLodSources),unsigned(g.strataFailures),
-                    double(g.strataPortableDraws-lastDraws)/300.0,double(g.strataPortableClusters-lastClusters)/300.0,
-                    double(g.strataPortableFallbacks-lastFallbacks)/300.0,tris/300.0,shadowTris/300.0,calls/300.0,
+                    double(g.strataPortableDraws-stats.lastDraws)/samples,double(g.strataPortableClusters-stats.lastClusters)/samples,
+                    double(g.strataPortableFallbacks-stats.lastFallbacks)/samples,stats.tris/samples,stats.shadowTris/samples,stats.calls/samples,
                     unsigned(g.strataCookedSources),unsigned(g.strataCookStaleSources),unsigned(g.strataCookWrittenSources),
                     double(g.strataStageMs),double(g.strataCookedLoadMs),double(g.strataBuildMs),
-                    double(g.strataPortableTriangles-lastTris)/300.0,frameMs,frameMs>0?1000.0/frameMs:0.0,double(g.strataErrorScale),processResidentMB(),
+                    double(g.strataPortableTriangles-stats.lastTris)/samples,frameMs,frameMs>0?1000.0/frameMs:0.0,double(g.strataErrorScale),processResidentMB(),
                     double(g.strataIndexBytes-std::min(g.strataIndexBytes,g.strataArchivedCpuIndexBytesFreed)+g.strataCompressedCpuIndexBytes+g.strataNodes*52ull+g.strataMeshlets*20ull)/1048576.0,double(g.strataSelectionGpuBytes)/1048576.0);
 #if defined(__ANDROID__)
                 __android_log_print(ANDROID_LOG_INFO,"AIVERSE","%s",line);
 #else
                 std::fprintf(stderr,"%s\n",line);
 #endif
-                lastDraws=g.strataPortableDraws;lastClusters=g.strataPortableClusters;lastTris=g.strataPortableTriangles;lastFallbacks=g.strataPortableFallbacks;
-                strataFrames=0;tris=calls=shadowTris=0;
+                stats.lastDraws=g.strataPortableDraws;stats.lastClusters=g.strataPortableClusters;stats.lastTris=g.strataPortableTriangles;stats.lastFallbacks=g.strataPortableFallbacks;
+                stats.tris=stats.calls=stats.shadowTris=0;
             }
         }
     }

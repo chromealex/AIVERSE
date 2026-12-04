@@ -849,12 +849,14 @@
           "textEn": "With 20 million source triangles, a 60k budget and 1200 × 540 output, GLES reached 59.9 fps stationary and 58.4 fps in motion. Vulkan reached 48 fps."
         },
         {
-          "status": "in-progress",
+          "status": "done",
           "target": null,
+          "id": "strata-webgl-comparison",
           "title": "Проверка WebGL и сравнение с Vulkan и GLES",
           "titleEn": "WebGL validation and comparison with Vulkan and GLES",
-          "text": "Для сравнения с GLES и Vulkan осталось повторить тот же пролёт камеры в браузере на Galaxy A05s.",
-          "textEn": "The same camera flight still needs to run in a browser on the Galaxy A05s for comparison with GLES and Vulkan."
+          "text": "На Galaxy A05s в Chrome проверили замок с 732 тысячами треугольников. Для сравнения с GLES и Vulkan использовали тот же ракурс. В отдельном пролёте камера прошла весь маршрут без переключения на резервный режим.",
+          "textEn": "Chrome on Galaxy A05s rendered a 732,000-triangle castle at the same viewpoint as the GLES and Vulkan tests. A separate camera flight completed without falling back to legacy rendering.",
+          "date": "2026-12-04"
         },
         {
           "status": "done",
@@ -868,9 +870,9 @@
           "status": "planned",
           "target": null,
           "title": "Включение по умолчанию",
-          "text": "Перед включением нужно сократить время подготовки сцены и подтвердить выигрыш по времени кадра.",
+          "text": "Архив замка на Galaxy A05s загрузился без перестроения. В Chrome со STRATA кадр занял в среднем 616 мс, без неё — 582 мс. Перед включением по умолчанию нужно сократить время кадра и проверить пиковое потребление памяти.",
           "titleEn": "On by default",
-          "textEn": "Reduce scene preparation time and verify frame-time gains before enabling STRATA by default."
+          "textEn": "The Galaxy A05s loaded the castle archive without rebuilding it. Chrome averaged 616 ms per frame with STRATA and 582 ms without it. Frame cost and peak memory still need work before enabling it by default."
         }
       ],
       "taglineEn": "Virtualized geometry",

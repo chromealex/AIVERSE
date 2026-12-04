@@ -1,0 +1,56 @@
+off ['0.00', '574.30', '585.95', '584.38'] mean of last 900 frames 581.54
+on ['0.00', '618.87', '613.10', '617.16'] mean of last 900 frames 616.38
+flight ['677.58', '681.40', '624.51', '592.90'] mean of last 900 frames 632.94
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/lightbake-dec03
+Test project /Volumes/KINGSTON/AIVERSE-builds/lightbake-dec03
+    Start 313: strata_debug_view
+1/1 Test #313: strata_debug_view ................   Passed    0.81 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Total Test time (real) =   0.88 sec
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/lightbake-dec03/main-quick
+Test project /Volumes/KINGSTON/AIVERSE-builds/lightbake-dec03/main-quick
+      Start  44: strata_auto_select
+ 1/18 Test  #44: strata_auto_select ...............   Passed    0.05 sec
+      Start 302: strata_builder
+ 2/18 Test #302: strata_builder ...................   Passed    0.20 sec
+      Start 303: strata_seams
+ 3/18 Test #303: strata_seams .....................   Passed    0.11 sec
+      Start 304: strata_model_adapter
+ 4/18 Test #304: strata_model_adapter .............   Passed    0.14 sec
+      Start 305: strata_cooked
+ 5/18 Test #305: strata_cooked ....................   Passed    0.58 sec
+      Start 306: strata_source_seams
+ 6/18 Test #306: strata_source_seams ..............   Passed    0.08 sec
+      Start 307: strata_view
+ 7/18 Test #307: strata_view ......................   Passed    0.05 sec
+      Start 308: strata_lod_benchmark
+ 8/18 Test #308: strata_lod_benchmark .............   Passed    0.04 sec
+      Start 309: strata_gpu_scene
+ 9/18 Test #309: strata_gpu_scene .................   Passed    0.10 sec
+      Start 310: strata_gpu_culling
+10/18 Test #310: strata_gpu_culling ...............   Passed    0.56 sec
+      Start 311: strata_render_routing
+11/18 Test #311: strata_render_routing ............   Passed    0.10 sec
+      Start 312: strata_portable
+12/18 Test #312: strata_portable ..................   Passed    0.15 sec
+      Start 313: strata_debug_view
+13/18 Test #313: strata_debug_view ................   Passed    0.10 sec
+      Start 314: strata_index_residency
+14/18 Test #314: strata_index_residency ...........   Passed    0.05 sec
+      Start 315: strata_index_pages
+15/18 Test #315: strata_index_pages ...............   Passed    0.05 sec
+      Start 316: strata_disk_pages
+16/18 Test #316: strata_disk_pages ................   Passed    0.06 sec
+      Start 317: strata_streaming_coordinator
+17/18 Test #317: strata_streaming_coordinator .....   Passed    0.05 sec
+      Start 486: strata_editor
+18/18 Test #486: strata_editor ....................   Passed    0.61 sec
+
+100% tests passed, 0 tests failed out of 18
+
+Total Test time (real) =   3.12 sec
+Validated 310 skills and isolated library mappings
+0 error(s), 0 warning(s)
+123 entries, 0 errors

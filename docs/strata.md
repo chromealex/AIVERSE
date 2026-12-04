@@ -1,11 +1,9 @@
 # Strata — AIVERSE virtual geometry
 
-Status (2026-11-22): **integrated into main; experimental and opt-in, with
-CPU planning, streaming, portable indexed rendering and gated Vulkan GPU
-selection/indirect routing implemented. Real-hardware acceptance ran on Metal
-(native arm64), GLES 3.2 and Vulkan (Android): pictures, draw calls and frame
-times match the LOD path; synchronous staging and memory keep STRATA OFF by
-default — see [Hardware acceptance and default-on decision](#hardware-acceptance-and-default-on-decision-2026-11-22).**
+STRATA is experimental and opt-in. A prepared hierarchy avoids rebuilding the
+geometry at startup. Frame cost and memory use still depend on the model and
+device. See the [Galaxy A05s comparison](#galaxy-a05s-webgl-2) and
+[default-on criteria](#default-on-criteria-and-decision).
 
 ## Current implementation and verification
 
@@ -13,7 +11,7 @@ default — see [Hardware acceptance and default-on decision](#hardware-acceptan
 | --- | --- | --- |
 | Builder, source seams, LOD planning | Rigid opaque source adaptation, hierarchy and source seam certification, per-view CPU selection and hysteresis | CPU fixtures pass; certificates do not prove lossy visual quality |
 | Residency and disk streaming | Budgeted index pages, root fallback, asynchronous disk reads and shared multi-world coordination | CPU/recording lifecycle, corrupt-archive and budget tests pass, including repeated runs; hardware residency-pressure orbit remains open |
-| Portable rendering | CPU-selected frontiers, compacted per primitive into one draw per material, submitted through the existing Renderer3D and original source vertex buffers | Metal lossless fixtures 6/6 on native arm64; 732 k triangle castle on Metal, GLES 3.2 and Vulkan (Adreno 610) matches the LOD path in pixels, draw calls and frame time (2026-11-22); WebGL and macOS Vulkan not runnable on the acceptance Mac |
+| Portable rendering | CPU-selected frontiers, compacted per primitive into one draw per material, submitted through the existing Renderer3D and original source vertex buffers | Metal lossless fixtures 6/6 on native arm64; 732 k triangle castle on Metal, GLES 3.2 and Vulkan (Adreno 610) matches the LOD path in pixels, draw calls and frame time (2026-11-22); WebGL 2 retested on Galaxy A05s below. macOS Vulkan remains unverified |
 | GPU selection and temporal state | Metal/Vulkan compute culling and bounded GPU temporal histories | Actual Metal selection and three-frame temporal fixtures pass; Vulkan runtime requires its own real device gate |
 | Vulkan GPU indirect rendering | Explicitly gated per-material/instance/pass packets consumed by Renderer3D | Recording contracts and GLSL/SPIR-V compilation pass; real Vulkan compute/indirect/temporal and raster/depth/reflection acceptance is not certified |
 | Production readiness | Experimental flags and manual parity gates stay OFF by default | Native arm64 and device acceptance done 2026-11-22; default-on blocked by synchronous staging (37 s desktop, ~6.5 min phone) and memory (criteria below); spot-shadow, lossy seam ROI and hardware pressure/popping still open |
@@ -67,6 +65,38 @@ rebuild takes; format 1 files still load when the signature matches.
 - Tests: `tests/render/strata_cooked.cpp` (key equal in a child process with another cwd and env, golden
   signature, cook then load = 0 rebuilt, stale reason + refresh, corrupt/version/format-1 files).
 
+## Galaxy A05s WebGL 2
+
+Chrome 158 on the Galaxy A05s rendered the same 732,376-triangle Loarre
+castle and River Valley map used for the earlier Android runs. The fixed
+camera used target (32, 40), distance 26, pitch 38° and yaw 200°. The
+prepared hierarchy loaded in 315 ms with no runtime rebuild. The first
+map frame took 28.1 s with STRATA and 39.7 s without it in these two runs.
+These are individual launches, so caching and device temperature may affect
+the comparison.
+
+| Renderer | Mean frame interval with STRATA | Without STRATA |
+| --- | ---: | ---: |
+| Chrome WebGL 2 | 616.4 ms | 581.5 ms |
+| Android GLES 3.2 | 155.0 ms | 153.7 ms |
+| Android Vulkan | 176.0 ms | 185.1 ms |
+
+Each browser run covered 1,200 frames. The table uses the last 900 because
+the earlier logger started its clock too late for the first sample. The
+native rows are the November measurements below, using their original
+1,200-frame method. These runs used different builds and presentation
+surfaces. Compare modes within a row. On this browser workload fewer
+triangles did not improve the frame interval.
+
+A separate WebGL 2 flight moved from `32,40,26,38,200` to
+`32,40,62,53,255` over 900 frames and held the final view for 300 more.
+The model used the prepared hierarchy throughout, with no fallback draws.
+The earlier native measurements only cover the fixed view.
+
+Set `AIVERSE_STRATA_LOG=1` to log every 300 frames. Each view now starts
+its clock on the first observation. The first result covers 299 intervals,
+then each window covers 300. Replacing the scene resets the measurements.
+
 ## Hardware acceptance and default-on decision (2026-11-22)
 
 Real-hardware run of the portable STRATA path against the LOD/instancing path
@@ -81,7 +111,7 @@ Real-hardware run of the portable STRATA path against the LOD/instancing path
 | GLES 3.2 | Samsung Galaxy A05s (SM-A057F), Adreno 610, Android 15, USB | Ran: castle game scene, STRATA on/off |
 | Vulkan | same Android device (Adreno 610 Vulkan driver) | Ran: castle game scene, STRATA on/off |
 | Vulkan on macOS | — | **Not possible on this Mac**: no Vulkan loader and no MoltenVK (`vulkaninfo`, `libvulkan*.dylib`, `libMoltenVK.dylib`, Vulkan SDK absent). The engine now looks for `libvulkan.1.dylib` / `libMoltenVK.dylib` and enables `VK_KHR_portability_enumeration` / `VK_KHR_portability_subset` when present (unverified until the LunarG SDK or `brew install molten-vk vulkan-loader` is installed). The macOS game client creates only a Metal device; a `VK_EXT_metal_surface` window path does not exist, so only the headless Vulkan tests could use MoltenVK. `strata_vulkan_kernel` reports `SKIP no device: Vulkan: loader not found` (exit 77); `strata_vulkan_compile` passes. |
-| WebGL2 | — | Not tested. The Emscripten SDK was unavailable. |
+| WebGL2 | Galaxy A05s | Tested separately in December. See the comparison above. |
 
 Earlier QA binaries were x86_64 under Rosetta because `/usr/local/bin/cmake`
 is an x86_64 binary and the compilers it starts pick the x86_64 slice.
@@ -194,7 +224,7 @@ Criteria 1 and 5 fail, so **STRATA stays OFF by default** (only scenes with
 - **Small triangle savings at these views** (−2…−8 %): tune the selection
   error (`hysteresis 0.1`, `shadowErrorScale 8`) against the LOD chain; the
   benefit is expected on far views of very dense unique meshes (Sponza-class).
-- **Vulkan on macOS and WebGL** not runnable on the acceptance Mac (above).
+- **Vulkan on macOS** was unavailable in this run.
 
 ## Scope and ownership
 Strata is a genre-independent **presentation** system for rigid, opaque geometry.
