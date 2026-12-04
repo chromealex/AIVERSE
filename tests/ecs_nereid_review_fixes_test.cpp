@@ -316,7 +316,44 @@ static void floodSystemStepsInPlace(){
     AIVERSE_TEST_CHECK(volumes()==after);
 }
 
+static void rippleIndexPacketParity(){
+    world::NereidRippleField field;
+    std::vector<nw::WaterPresentationEvent> events;
+    for(unsigned i=0;i<256;++i){
+        nw::WaterPresentationEvent e;
+        e.source=Entity{i+10,1};
+        e.event.water=Entity{4+i%4,1};
+        e.event.kind=i%2?nw::WaterInteractionKind::SurfaceWake:nw::WaterInteractionKind::Enter;
+        e.event.position={Fixed::fromInt(int(i%32)*12),Fixed{},Fixed::fromInt(int(i/32)*15)};
+        e.event.radius=Fixed::fromInt(2+i%8);
+        e.event.strength=Fixed::fromInt(4);
+        e.event.tick=1;
+        e.movementDirection={Fixed::fromInt(1),Fixed{}};
+        events.push_back(e);
+    }
+    field.ingest(events,1);
+    auto compare=[&](){
+        for(unsigned body=4;body<8;++body)for(int x=-5;x<400;x+=11)for(int z=-5;z<130;z+=19){
+            field.setSpatialIndexEnabled(false);
+            auto a=field.shaderPacketForTile(Entity{body,1}.packed()+1,100,50,x,x+15,z,z+20);
+            field.setSpatialIndexEnabled(true);
+            auto b=field.shaderPacketForTile(Entity{body,1}.packed()+1,100,50,x,x+15,z,z+20);
+            for(size_t i=0;i<16;++i){
+                const auto eq=[](auto l,auto r){return l.x==r.x&&l.y==r.y&&l.z==r.z&&l.w==r.w;};
+                AIVERSE_TEST_CHECK(eq(a.rings[i],b.rings[i])&&eq(a.shapes[i],b.shapes[i]));
+            }
+        }
+    };
+    compare();field.advance(.2f);compare();
+    field.applyVisualWind(.2f,15.f,4.f,.8f,1.f);compare();
+    field.setLimit(32);compare();
+    field.setShaderPacketBudget(4);
+    auto p=field.shaderPacket(Entity{4,1}.packed()+1,0,0,0,0);
+    for(size_t i=4;i<16;++i)AIVERSE_TEST_CHECK(p.rings[i].w==0.f);
+    field.clear();compare();
+}
 int main(){
+    rippleIndexPacketParity();
     rockIsNotErodible();
     partialObstructionPassesWater();
     floodFlowHasVelocityUnits();

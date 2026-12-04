@@ -9,6 +9,7 @@ on:
       - codex/nereid-wake-budget-dec04
       - codex/nereid-foam-lod-dec04
       - codex/nereid-ripple-lod-dec04
+      - codex/nereid-ripple-index-dec04
     paths:
       - '.github/workflows/nereid-gles-capture.yml'
       - 'tools/nereid/validate-gles-capture.sh'
@@ -20,6 +21,9 @@ on:
       - 'tests/render/nereid_gles_wake_budget.cpp'
       - 'tests/render/nereid_gles_foam_lod.cpp'
       - 'tests/render/nereid_gles_ripple_lod.cpp'
+      - 'tests/render/nereid_ripple_index.cpp'
+      - 'tests/ecs_nereid_review_fixes_test.cpp'
+      - 'engine/world/Nereid*'
       - 'tests/render/scene_capture_cache_policy.cpp'
       - 'tests/render/verify_nereid_ocean_lod.py'
       - 'tests/ecs_nereid_renderer_contract_test.cpp'

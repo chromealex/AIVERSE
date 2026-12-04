@@ -3241,6 +3241,10 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_compile_features(aiverse_scene_capture_cache_policy_test PRIVATE cxx_std_20)
     add_test(NAME scene_capture_cache_policy COMMAND aiverse_scene_capture_cache_policy_test)
     set_tests_properties(scene_capture_cache_policy PROPERTIES LABELS "NEREID;Render;CPU")
+    add_executable(aiverse_nereid_ripple_index_test tests/render/nereid_ripple_index.cpp)
+    target_include_directories(aiverse_nereid_ripple_index_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_nereid_ripple_index_test PRIVATE cxx_std_20)
+    add_test(NAME nereid_ripple_index COMMAND aiverse_nereid_ripple_index_test)
     # NEREID stage 7C: Renderer3D source/GLSL/MSL bridge contract.
     add_executable(aiverse_ecs_nereid_renderer_contract_test
         tests/ecs_nereid_renderer_contract_test.cpp)

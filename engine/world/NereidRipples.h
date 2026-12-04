@@ -4,6 +4,7 @@
 #pragma once
 #include "engine/render/Renderer3D.h"
 #include "engine/world/NereidWindPresentation.h"
+#include "engine/world/NereidRippleIndex.h"
 #include "engine/world/nereid/NereidInteractionPresentation.h"
 #include <algorithm>
 #include <array>
@@ -24,6 +25,11 @@ struct NereidRipple {
     float directionX=0,directionZ=0; // normalized movement for directional wakes
 };
 
+struct NereidRippleQueryStats {
+    size_t inspected=0,exactCandidates=0,selected=0;
+    bool indexed=false,rebuild=false;
+};
+
 struct NereidRippleShaderPacket {
     std::array<render::float4,16> rings{};
     std::array<render::float4,16> shapes{};
@@ -34,10 +40,17 @@ struct NereidRippleShaderPacket {
 class NereidRippleField {
 public:
     static constexpr size_t kMaxRipples=256;
-    void clear() {ripples_.clear();lastTick_=0;hasTick_=false;}
+    void clear() {ripples_.clear();lastTick_=0;hasTick_=false;indexDirty_=true;}
+    // Presentation quality only; default retains the original 16-slot ABI.
+    void setShaderPacketBudget(size_t count){packetBudget_=std::clamp(count,size_t(1),size_t(16));}
+    size_t shaderPacketBudget()const{return packetBudget_;}
+    void setSpatialIndexEnabled(bool enabled){indexEnabled_=enabled;}
+    const NereidRippleQueryStats& lastQueryStats()const{return queryStats_;}
     void setLimit(size_t max) {limit_=std::clamp(max,size_t(1),kMaxRipples);
-        if(ripples_.size()>limit_)
+        if(ripples_.size()>limit_){
             ripples_.erase(ripples_.begin(),ripples_.begin()+std::ptrdiff_t(ripples_.size()-limit_));
+            indexDirty_=true;
+        }
     }
     size_t size()const{return ripples_.size();}
     const std::vector<NereidRipple>& ripples()const{return ripples_;}
@@ -48,6 +61,8 @@ public:
             uint64_t waterId,double originX,double originZ,
             double targetX,double targetZ) const {
         NereidRippleShaderPacket result{};
+        queryStats_={};
+        queryStats_.inspected=ripples_.size();
         struct Candidate {double distanceSquared=0;size_t index=0;};
         std::vector<Candidate> candidates;
         candidates.reserve(ripples_.size());
@@ -62,11 +77,13 @@ public:
             // each ring spatially against the actual pixel position.
             candidates.push_back({d2,i});
         }
-        std::sort(candidates.begin(),candidates.end(),[](auto a,auto b) {
+        const auto count=std::min(packetBudget_,candidates.size());
+        queryStats_.exactCandidates=candidates.size();queryStats_.selected=count;
+        std::partial_sort(candidates.begin(),candidates.begin()+count,candidates.end(),[](auto a,auto b) {
             if(a.distanceSquared==b.distanceSquared)return a.index<b.index;
             return a.distanceSquared<b.distanceSquared;
         });
-        for(size_t i=0;i<std::min(size_t(16),candidates.size());++i) {
+        for(size_t i=0;i<count;++i) {
             const auto& r=ripples_[candidates[i].index];
             const float fade=std::clamp(1.f-r.age/r.lifetime,0.f,1.f);
             const float radius=r.initialRadius+r.speed*r.age;
@@ -90,14 +107,15 @@ public:
             uint64_t waterId,double originX,double originZ,
             double minX,double maxX,double minZ,double maxZ) const {
         NereidRippleShaderPacket result{};
+        queryStats_={};
         if(waterId==0 || !(minX<=maxX && minZ<=maxZ))return result;
         struct Candidate {double distance=0;size_t index=0;};
-        std::vector<Candidate> candidates;
-        candidates.reserve(ripples_.size());
+        std::array<Candidate,kMaxRipples> candidates{};
+        size_t used=0;
         const double centerX=(minX+maxX)*0.5,centerZ=(minZ+maxZ)*0.5;
-        for(size_t i=0;i<ripples_.size();++i) {
+        const auto visit=[&](size_t i){
             const auto& r=ripples_[i];
-            if(r.waterId==UINT64_MAX || waterId!=r.waterId+1)continue;
+            if(r.waterId==UINT64_MAX || waterId!=r.waterId+1)return;
             const double dx=std::max({minX-r.x,0.0,r.x-maxX});
             const double dz=std::max({minZ-r.z,0.0,r.z-maxZ});
             const double nearest=std::hypot(dx,dz);
@@ -115,14 +133,26 @@ public:
                 outer=(ring+band)/kWakeAlong;
                 inner=(ring-band)/kWakeTransverse;
             }
-            if(nearest>outer || farthest<inner)continue;
+            if(nearest>outer || farthest<inner)return;
             const double dist=std::abs(std::hypot(r.x-centerX,r.z-centerZ)-ring);
-            candidates.push_back({dist,i});
+            candidates[used++]={dist,i};
+        };
+        // Small event sets avoid rebuilding an index. Indexed results retain
+        // exact legacy annulus checks and tie-breaking regardless of visit order.
+        if(indexEnabled_&&ripples_.size()>=16){
+            if(indexDirty_){rebuildIndex();queryStats_.rebuild=true;}
+            queryStats_.indexed=index_.query(waterId,minX,maxX,minZ,maxZ,visit,queryStats_.inspected);
         }
-        std::sort(candidates.begin(),candidates.end(),[](const auto& a,const auto& b) {
+        if(!queryStats_.indexed){
+            queryStats_.inspected=ripples_.size();
+            for(size_t i=0;i<ripples_.size();++i)visit(i);
+        }
+        const auto count=std::min(packetBudget_,used);
+        queryStats_.exactCandidates=used;queryStats_.selected=count;
+        std::partial_sort(candidates.begin(),candidates.begin()+count,candidates.begin()+used,[](const auto& a,const auto& b) {
             return a.distance==b.distance?a.index<b.index:a.distance<b.distance;
         });
-        for(size_t i=0;i<std::min(size_t(16),candidates.size());++i) {
+        for(size_t i=0;i<count;++i) {
             const auto& r=ripples_[candidates[i].index];
             const float fade=std::clamp(1.f-r.age/r.lifetime,0.f,1.f);
             result.rings[i]={float(r.x-originX),float(r.z-originZ),
@@ -146,7 +176,7 @@ public:
     void ingest(const std::vector<lib::nereid::WaterPresentationEvent>& events,
                 uint32_t completedTick,EventCallback&& onEvent) {
         if(hasTick_ && completedTick==lastTick_)return;
-        if(hasTick_ && completedTick<lastTick_)ripples_.clear();
+        if(hasTick_ && completedTick<lastTick_){ripples_.clear();indexDirty_=true;}
         lastTick_=completedTick;hasTick_=true;
         for(const auto& item:events) {
             const auto& e=item.event;
@@ -180,6 +210,7 @@ public:
             }
             if(ripples_.size()>=limit_)ripples_.erase(ripples_.begin());
             ripples_.push_back(r);
+            indexDirty_=true;
         }
     }
     void ingest(const std::vector<lib::nereid::WaterPresentationEvent>& events,
@@ -190,6 +221,7 @@ public:
     template<class ResolveCurrent>
     void advance(float deltaSeconds,ResolveCurrent&& current) {
         if(!std::isfinite(deltaSeconds) || deltaSeconds<=0)return;
+        indexDirty_=true;
         const double dt=double(std::min(deltaSeconds,0.25f));
         for(auto& r:ripples_) {
             r.age+=float(dt);
@@ -210,6 +242,7 @@ public:
     template<class SampleWind>
     void applyVisualWind(float deltaSeconds,SampleWind&& sample) {
         if(!std::isfinite(deltaSeconds) || deltaSeconds<=0)return;
+        indexDirty_=true;
         const double dt=std::min(double(deltaSeconds),0.25);
         for(auto& r:ripples_) {
             const auto wind=sample(r.x,r.z);
@@ -268,6 +301,27 @@ private:
         return r.kind==lib::nereid::WaterInteractionKind::SurfaceWake &&
                (r.directionX!=0 || r.directionZ!=0);
     }
+    void rebuildIndex()const{
+        std::vector<NereidRippleIndexEntry> entries;
+        entries.reserve(ripples_.size());
+        for(size_t i=0;i<ripples_.size();++i){
+            const auto& r=ripples_[i];if(r.waterId==UINT64_MAX)continue;
+            const double ring=double(r.initialRadius)+double(r.speed)*double(r.age);
+            const double outer=(ring+2.5)/(isDirectionalWake(r)?kWakeAlong:1.0);
+            // Expand by a small coordinate-dependent guard so rounding of the
+            // broad AABB cannot exclude a boundary accepted by the exact test.
+            const double guard=8*std::numeric_limits<double>::epsilon()*
+                std::max({1.0,std::abs(r.x),std::abs(r.z),outer});
+            const double extent=outer+guard;
+            entries.push_back({r.waterId+1,r.x-extent,r.x+extent,r.z-extent,r.z+extent,i});
+        }
+        index_.rebuild(std::move(entries));indexDirty_=false;
+    }
+    mutable NereidRippleIndex index_;
+    mutable NereidRippleQueryStats queryStats_{};
+    mutable bool indexDirty_=true;
+    bool indexEnabled_=true;
+    size_t packetBudget_=16;
     std::vector<NereidRipple> ripples_;
     size_t limit_=kMaxRipples;
     uint32_t lastTick_=0;

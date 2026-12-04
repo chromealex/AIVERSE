@@ -2165,6 +2165,12 @@ struct Bench {
                 const auto& wd=water.scene().drawStats();const auto& ws=water.scene().stats();
                 r.set("nereidWaterDraws",Json::number(int64_t(wd.draws)));
                 r.set("nereidWaterTriangles",Json::number(int64_t(wd.triangles)));
+                r.set("nereidRippleQueries",Json::number(int64_t(wd.rippleQueries)));
+                r.set("nereidRippleInspected",Json::number(int64_t(wd.rippleInspected)));
+                r.set("nereidRippleCandidates",Json::number(int64_t(wd.rippleCandidates)));
+                r.set("nereidRippleSelected",Json::number(int64_t(wd.rippleSelected)));
+                r.set("nereidRippleIndexedQueries",Json::number(int64_t(wd.rippleIndexedQueries)));
+                r.set("nereidRippleIndexRebuilds",Json::number(int64_t(wd.rippleIndexRebuilds)));
                 r.set("nereidWaterResident",Json::number(int64_t(ws.resident)));
                 r.set("nereidWaterUploads",Json::number(int64_t(ws.uploadsAttempted)));
             }

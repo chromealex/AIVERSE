@@ -160,6 +160,7 @@ struct NereidSceneStats {
 // What the last draw() queued: water draw calls and triangles (camera pass).
 struct NereidSceneDrawStats {
     size_t surfaces=0,draws=0,triangles=0;
+    size_t rippleQueries=0,rippleInspected=0,rippleCandidates=0,rippleSelected=0,rippleIndexedQueries=0,rippleIndexRebuilds=0;
 };
 
 class NereidWaterScene final {
@@ -655,6 +656,16 @@ public:
         const double worldOriginZ=double(origin.z)*double(cellSize);
         const double worldOriginY=double(origin.y)*double(cellSize);
         drawStats_={};
+        const auto recordRippleQuery=[&](){
+            if(!ripples)return;
+            const auto& q=ripples->lastQueryStats();
+            ++drawStats_.rippleQueries;
+            drawStats_.rippleInspected+=q.inspected;
+            drawStats_.rippleCandidates+=q.exactCandidates;
+            drawStats_.rippleSelected+=q.selected;
+            drawStats_.rippleIndexedQueries+=q.indexed;
+            drawStats_.rippleIndexRebuilds+=q.rebuild;
+        };
         for(const auto& slot:slots_) {
             if(!slot.visible || !slot.gpu->resident())continue;
             ++drawStats_.surfaces;
@@ -715,6 +726,7 @@ public:
                         packet=ripples?ripples->shaderPacketForTile(
                             slot.source.id,worldOriginX,worldOriginZ,
                             tile.minX,tile.maxX,tile.minZ,tile.maxZ):NereidRippleShaderPacket{};
+                        recordRippleQuery();
                         wind=windField?windField->sample(tile.centerX,tile.centerZ).shaderUniform():
                             render::float4{};
                         whitewater=whitewaterAt(tile.centerX,tile.centerZ);
@@ -731,6 +743,7 @@ public:
                     const double targetZ=observer_?observer_->z.toDouble():basis.originZ;
                     packet=ripples->shaderPacket(
                         slot.source.id,worldOriginX,worldOriginZ,targetX,targetZ);
+                    recordRippleQuery();
                 }
                 const double windX=observer_?observer_->x.toDouble():basis.originX;
                 const double windZ=observer_?observer_->z.toDouble():basis.originZ;
