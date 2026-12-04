@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 2b external-model/material diagnostics and fail-closed readback committed; complete asset coverage, native GPU acceptance and bridge remain incomplete.",
+      "note": "Stage 2b dependency metadata invalidation and stale-frame rejection committed; full dependency coverage, GPU acceptance and bridge remain incomplete.",
       "evidence": []
     },
     "architecture": {
@@ -16,7 +16,8 @@
         "apps/studio-native/tests/StudioPreviewSessionsTests.cpp",
         "apps/studio-native/StudioHost.cpp",
         "apps/studio-native/StudioPreviewDelivery.h",
-        "apps/studio-native/StudioRenderThread.h"
+        "apps/studio-native/StudioRenderThread.h",
+        "apps/studio-native/StudioPreviewAssetVersions.h"
       ]
     },
     "native_api": {
@@ -91,7 +92,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 1 and 2a focused ownership/readback tests passed previously; updated stage 2b ownership test passed GCC/Clang Release with exact Git blob identity. Full Studio/native GPU checks not run. Stage 2b scheduler/delivery standalone tests passed GCC and Clang Release (4 executions; 7 exact Git blob hashes). Map read scope standalone test passed GCC/Clang Release with three exact blob hashes; no MapDoc/native link or GPU acceptance. Portable asset audit fixture passed GCC/Clang Release with three exact blob hashes; no linked Studio or GPU acceptance.",
+      "note": "Stage 1 and 2a focused ownership/readback tests passed previously; updated stage 2b ownership test passed GCC/Clang Release with exact Git blob identity. Full Studio/native GPU checks not run. Stage 2b scheduler/delivery standalone tests passed GCC and Clang Release (4 executions; 7 exact Git blob hashes). Map read scope standalone test passed GCC/Clang Release with three exact blob hashes; no MapDoc/native link or GPU acceptance. Portable asset audit fixture passed GCC/Clang Release with three exact blob hashes; no linked Studio or GPU acceptance. Portable asset versions fixture registered; execution not recorded yet.",
       "evidence": [
         "apps/studio-native/tests/StudioPreviewReadbackTests.cpp",
         "docs/agent-handoffs/studio-preview-sessions-stage1.md",
@@ -100,7 +101,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage2b-host.md",
         "apps/studio-native/tests/StudioRenderThreadTests.cpp",
         "apps/studio-native/tests/StudioPreviewMapReadScopeTests.cpp",
-        "apps/studio-native/tests/StudioPreviewAssetAuditTests.cpp"
+        "apps/studio-native/tests/StudioPreviewAssetAuditTests.cpp",
+        "apps/studio-native/tests/StudioPreviewAssetVersionsTests.cpp"
       ]
     },
     "handoff": {
@@ -112,7 +114,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage2b-host.md",
         "docs/agent-handoffs/studio-preview-sessions-stage2b-scheduler.md",
         "docs/agent-handoffs/studio-preview-sessions-stage2b-map-source.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage2b-asset-audit.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage2b-asset-audit.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage2b-asset-versions.md"
       ]
     },
     "documentation": {
@@ -156,7 +159,10 @@
     "docs/agent-handoffs/studio-preview-sessions-stage2b-map-source.md",
     "apps/studio-native/StudioPreviewAssetAudit.h",
     "apps/studio-native/tests/StudioPreviewAssetAuditTests.cpp",
-    "docs/agent-handoffs/studio-preview-sessions-stage2b-asset-audit.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage2b-asset-audit.md",
+    "apps/studio-native/StudioPreviewAssetVersions.h",
+    "apps/studio-native/tests/StudioPreviewAssetVersionsTests.cpp",
+    "docs/agent-handoffs/studio-preview-sessions-stage2b-asset-versions.md"
   ],
   "traits": {
     "editable": false,

@@ -1030,6 +1030,9 @@ void StudioScene::syncDocumentModels(
     {
         // materials.json drives Mesh Renderer material overrides in the preview.
         const fs::path libraryPath=project/"materials.json";
+        if(strictPreviewAssets_&&!previewAssetVersions_.observe(project,"materials.json")){
+            failAsset("materials.json","Asset generation changed or path is unsafe");return;
+        }
         std::error_code timeError;
         const auto modified=fs::last_write_time(libraryPath,timeError);
         if(libraryPath.string()!=materialLibraryPath_ || (!timeError && modified!=materialLibraryTime_)) {
@@ -1039,7 +1042,12 @@ void StudioScene::syncDocumentModels(
             std::ifstream input(libraryPath,std::ios::binary);
             if(input) {
                 const std::string text((std::istreambuf_iterator<char>(input)),std::istreambuf_iterator<char>());
-                try { const Json parsed=view::materialLibraryFromIndex(Json::parse(text),[&](const std::string& path,std::string& bytes){return readPreviewAsset(project,path,bytes);}); if(parsed.isObject())materialLibrary_=parsed; }
+                try { const Json parsed=view::materialLibraryFromIndex(Json::parse(text),[&](const std::string& path,std::string& bytes){
+                    if(strictPreviewAssets_&&!previewAssetVersions_.observe(project,path)){
+                        failAsset(path,"Material dependency changed or is unsafe");return false;
+                    }
+                    return readPreviewAsset(project,path,bytes);
+                }); if(parsed.isObject())materialLibrary_=parsed; }
                 catch(const std::exception& e) {failAsset("materials.json",e.what());}
             }
             instanceMaterials_.clear();
@@ -1047,8 +1055,11 @@ void StudioScene::syncDocumentModels(
     }
     // Model loaders may request .bin, textures, MTL beside the model.
     // Resolve each request with the same root/symlink checks.
-    auto read=[root](const std::string& name,std::string& out)->bool {
+    auto read=[&,root](const std::string& name,std::string& out)->bool {
         if (name.rfind("content/",0)!=0 || name.size()>512) return false;
+        if(strictPreviewAssets_&&!previewAssetVersions_.observe(project,name)){
+            failAsset(name,"Model dependency changed or is unsafe");return false;
+        }
         const fs::path rel(name.substr(8));
         if (rel.empty() || rel.is_absolute()) return false;
         fs::path file=root;
@@ -1129,6 +1140,10 @@ void StudioScene::syncDocumentModels(
         }
         auto checked=checkedFiles.find(path);
         if (checked==checkedFiles.end()) {
+            if(strictPreviewAssets_&&(!previewAssetVersions_.observe(project,path)||
+                                     !previewAssetVersions_.observe(project,path+".wind.json"))){
+                failAsset(path,"Model generation changed or path is unsafe");continue;
+            }
             // nullopt: rejected path (outside content/, symlink, missing file).
             std::optional<fs::file_time_type> result;
             const fs::path relativePath(path.substr(8));
@@ -1243,6 +1258,9 @@ void StudioScene::syncDocumentModels(
                                 if(source.empty()||source.rfind("content/",0)!=0||source.size()>512||
                                    source.find('\\')!=std::string::npos||source.find(':')!=std::string::npos||
                                    source.find('\0')!=std::string::npos||!contentOk)return -1;
+                                if(strictPreviewAssets_&&!previewAssetVersions_.observe(project,source)){
+                                    failAsset(source,"Texture generation changed or path is unsafe");return -1;
+                                }
                                 auto& model=*found->second;
                                 for(size_t j=0;j<model.images.size();++j)
                                     if(!runtimeGraphImage(model.images[j])&&model.images[j].name==source&&model.images[j].tex.valid())return int(j);
@@ -3413,9 +3431,14 @@ void StudioScene::finishReplayTransaction() {
 void StudioScene::setPostPreview(const std::string& project,const Json& game,const Json& map,PrismaQuality quality,bool visible) {
     const bool projectChanged=postProject_!=project;
     if (projectChanged) {
-        post_.setImageLoader([project](const std::string& path,int& w,int& h,std::vector<uint8_t>& pixels){
+        post_.setImageLoader([this,project](const std::string& path,int& w,int& h,std::vector<uint8_t>& pixels){
+            if(strictPreviewAssets_&&!previewAssetVersions_.observe(project,path)){
+                previewAssetAudit_.fail(path,"PostFX dependency changed or is unsafe");return false;
+            }
             std::string bytes;
-            return readPreviewAsset(project,path,bytes) && render::decodeImage(bytes,w,h,pixels);
+            const bool ok=readPreviewAsset(project,path,bytes) && render::decodeImage(bytes,w,h,pixels);
+            if(!ok&&strictPreviewAssets_)previewAssetAudit_.fail(path,"PostFX texture unavailable");
+            return ok;
         });
     }
     if (projectChanged || game!=gamePostSettings_ || map!=mapPostSettings_) {

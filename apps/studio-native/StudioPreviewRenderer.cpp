@@ -18,7 +18,7 @@ struct StudioPreviewRenderer::Slot {
     std::shared_ptr<StudioPreviewReadback> readback;
     std::chrono::steady_clock::time_point deadline;
     std::string error;
-    bool submitted=false;
+    bool submitted=false,prepared=false;
 };
 StudioPreviewRenderer::StudioPreviewRenderer(DeviceFactory factory):factory_(std::move(factory)){
     if(!factory_)throw std::invalid_argument("Preview device factory required");
@@ -68,7 +68,7 @@ std::optional<StudioPreviewRenderer::Id> StudioPreviewRenderer::submit(Id owner,
     job.frame=std::move(frame);
     job.source=std::move(source);
     job.error.clear();
-    job.submitted=false;
+    job.submitted=false;job.prepared=false;
     job.deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
     job.readback=std::move(readback);
     return job.frame->ticket;
@@ -84,7 +84,12 @@ bool StudioPreviewRenderer::needsService()const{
 }
 std::vector<StudioPreviewRenderer::Output> StudioPreviewRenderer::take(Id owner){
     if(stopping_)return {};
-    return delivery_.take(sessions_,owner);
+    auto outputs=delivery_.take(sessions_,owner);
+    for(auto& output:outputs)if(output.error.empty()&&!output.assets.current()){
+        output.pixels={};
+        output.error="Preview assets changed before delivery; request another frame";
+    }
+    return outputs;
 }
 std::vector<StudioPreviewRenderer::Output> StudioPreviewRenderer::collect(){
     std::vector<Output> outputs;
@@ -96,7 +101,10 @@ std::vector<StudioPreviewRenderer::Output> StudioPreviewRenderer::collect(){
         auto& frame=*job.frame;
         if(!job.submitted&&job.error.empty()){
             try{
-                if(job.scene&&(job.cachedDocument!=frame.document||job.cachedSession!=frame.session||
+                const bool changed=job.scene&&!job.scene->previewAssetVersions().current();
+                if(changed&&job.prepared)
+                    throw std::runtime_error("Preview assets changed while loading; request another frame");
+                if(job.scene&&(changed||job.cachedDocument!=frame.document||job.cachedSession!=frame.session||
                               job.cachedRules!=job.source.rules||job.cachedGamePost!=job.source.gamePost||
                               job.cachedFps!=job.source.fpsProject||job.cachedLevelHeight!=job.source.levelHeight)){
                     if(!job.scene->previewResourcesIdle()){
@@ -117,6 +125,7 @@ std::vector<StudioPreviewRenderer::Output> StudioPreviewRenderer::collect(){
                     job.cachedFps=job.source.fpsProject;job.cachedLevelHeight=job.source.levelHeight;
                 }
                 // The normal map model streamer is shared, not reimplemented.
+                job.prepared=true;
                 job.scene->preloadSceneModels(*job.source.map,job.source.fpsProject,job.source.levelHeight,
                                               frame.document.project,job.source.rules);
                 if(!job.scene->previewAssetError().empty())
@@ -155,9 +164,12 @@ std::vector<StudioPreviewRenderer::Output> StudioPreviewRenderer::collect(){
         // submitted. Never release the ticket until the queue is retired.
         if(job.scene&&!job.scene->previewResourcesIdle())continue;
         auto pixels=job.readback->take();
+        if(job.error.empty()&&job.scene&&!job.scene->previewAssetVersions().current())
+            job.error="Preview assets changed during rendering; request another frame";
         if(job.error.empty()&&(!pixels||pixels->rgba.empty()))job.error="Native preview returned no pixels";
         if(sessions_.finish(frame.ticket))
-            outputs.push_back({frame,job.error.empty()&&pixels?std::move(*pixels):StudioPreviewReadback::Result{},job.error});
+            outputs.push_back({frame,job.error.empty()&&pixels?std::move(*pixels):StudioPreviewReadback::Result{},job.error,
+                               job.error.empty()&&job.scene?job.scene->previewAssetVersions():StudioPreviewAssetVersions{}});
         job.frame.reset();job.source={};job.readback.reset();
         if(!job.error.empty()){job.scene.reset();job.cachedDocument.reset();job.cachedSession=0;}
         job.error.clear();job.submitted=false;

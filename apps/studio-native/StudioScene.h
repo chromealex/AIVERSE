@@ -10,6 +10,7 @@
 #include "apps/studio-native/StudioNatureLayers.h"
 #include "apps/studio-native/StudioSceneDocument.h"
 #include "apps/studio-native/StudioPreviewAssetAudit.h"
+#include "apps/studio-native/StudioPreviewAssetVersions.h"
 #include "engine/fx/SpectraSdfFileIO.h"
 #include <chrono>
 #include <memory>
@@ -453,6 +454,7 @@ public:
     // continues to permit proxies while assets are being edited.
     void requirePreviewAssets(bool enabled){strictPreviewAssets_=enabled;}
     const std::string& previewAssetError()const{return previewAssetAudit_.error();}
+    const StudioPreviewAssetVersions& previewAssetVersions()const{return previewAssetVersions_;}
     // Editor selection state supplied by the host before each frame: extra selected
     // ids (outlined), hidden ids (not drawn, not picked), locked ids (not picked), hover.
     void setEditorState(std::set<std::string> selection, std::set<std::string> hidden,
@@ -762,6 +764,7 @@ private:
     std::set<std::string> rejectedDocumentModels_;
     bool strictPreviewAssets_=false;
     StudioPreviewAssetAudit previewAssetAudit_;
+    StudioPreviewAssetVersions previewAssetVersions_;
     std::map<std::string,std::filesystem::file_time_type> documentModelTimes_;
     std::vector<StudioModelPickInstance> modelInstances_;
     std::optional<editor::TerrainTileSurface> terrainTileSurface_;

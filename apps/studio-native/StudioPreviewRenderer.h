@@ -2,6 +2,7 @@
 #include "StudioPreviewSessions.h"
 #include "StudioPreviewReadback.h"
 #include "StudioPreviewDelivery.h"
+#include "StudioPreviewAssetVersions.h"
 #include "engine/data/Json.h"
 #include <array>
 #include <functional>
@@ -32,6 +33,8 @@ public:
         StudioPreviewSessions::Frame frame;
         StudioPreviewReadback::Result pixels;
         std::string error;
+        // Metadata of the actual dependencies used for these pixels.
+        StudioPreviewAssetVersions assets;
     };
     explicit StudioPreviewRenderer(DeviceFactory factory);
     ~StudioPreviewRenderer();
