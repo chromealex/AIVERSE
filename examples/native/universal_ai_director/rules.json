@@ -1,0 +1,116 @@
+{
+  "victory": {
+    "mode": "survive",
+    "seconds": 300
+  },
+  "fogOfWar": {
+    "mode": "none"
+  },
+  "ai": {
+    "controller": "scripted"
+  },
+  "diplomacy": true,
+  "encounters": {
+    "wavePacing": {
+      "maxRestTicks": 60
+    }
+  },
+  "nativeModules": [
+    {
+      "id": "ai_director_lab",
+      "config": {
+        "director": {
+          "schema": 1,
+          "interval": 10,
+          "cooldown": 80,
+          "restAt": 650,
+          "challengeAt": 200
+        },
+        "negotiators": {
+          "participantUtility": 100,
+          "allyUtility": 100
+        },
+        "challengeType": "challenger",
+        "spawnCell": [
+          20,
+          10
+        ]
+      }
+    }
+  ],
+  "types": {
+    "observer": {
+      "name": "Observer",
+      "health": {
+        "max": 1000
+      },
+      "view": {
+        "shape": "tower",
+        "scale": 0.5
+      }
+    },
+    "participant": {
+      "name": "Participant",
+      "health": {
+        "max": 200
+      },
+      "move": {
+        "speed": 3,
+        "radius": 0.4
+      },
+      "sight": 12,
+      "weapons": [
+        {
+          "damage": 20,
+          "range": 3,
+          "cooldown": 1
+        }
+      ],
+      "view": {
+        "shape": "soldier",
+        "scale": 1
+      }
+    },
+    "ally": {
+      "name": "Independent ally",
+      "health": {
+        "max": 200
+      },
+      "view": {
+        "shape": "tower",
+        "scale": 1
+      }
+    },
+    "opponent": {
+      "name": "Encounter anchor",
+      "health": {
+        "max": 1000
+      },
+      "view": {
+        "shape": "tower",
+        "scale": 1
+      }
+    },
+    "challenger": {
+      "name": "Challenge unit",
+      "health": {
+        "max": 60
+      },
+      "move": {
+        "speed": 3,
+        "radius": 0.4
+      },
+      "weapons": [
+        {
+          "damage": 8,
+          "range": 1.5,
+          "cooldown": 1
+        }
+      ],
+      "view": {
+        "shape": "soldier",
+        "scale": 0.8
+      }
+    }
+  }
+}
