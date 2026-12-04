@@ -158,7 +158,7 @@ public:
         }
         if(refreshRequested_)return false;
 #if defined(__ANDROID__) && defined(AIVERSE_BRIDGE_ORIGIN)
-        bridge_.update(true);
+        bridge_.update(key_,authority_.tick());
 #endif
         pollRefresh(dev);
         if(opaqueReadback_&&opaqueReadback_->ready()) {
@@ -493,6 +493,12 @@ private:
                 ImGui::SameLine();
                 if(ImGui::Button("Disconnect")&&!bridge_.busy())bridge_.disconnect();
                 ImGui::Text("Queued proposals for last feedback: %zu",bridge_.queued());
+                if(bridge_.queued()&&!bridge_.busy()&&ImGui::Button("Download proposal"))
+                    bridge_.fetchProposal(key_,authority_.tick());
+                if(bridge_.proposalReady()) {
+                    ImGui::TextWrapped("Quarantined proposal: %s",bridge_.proposalDescription().c_str());
+                    ImGui::TextUnformatted("Not applied. Waiting for verified LivePatch adapter.");
+                }
             }
             ImGui::TextWrapped("%s",bridge_.status().c_str());
         }
