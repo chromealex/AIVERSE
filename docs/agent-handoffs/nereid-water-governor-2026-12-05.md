@@ -7,3 +7,7 @@ Implemented four-tier host-owned water budget policy and actual renderer/scene c
 Added standalone governor CTest and focused CI registration. Actual verification: source inspection and connector push only until standalone/native tests run. Native rendering, visual transitions, memory churn and physical FPS pending; no merge to main.
 
 Changed: engine/render/{NereidWaterGovernor.h,Renderer3D.h,Renderer3D.cpp,Renderer3DReflect.cpp,Lights.h,Lights.cpp,Shaders.h}, engine/world/{NereidRipples.h,NereidWaterScene.h,NereidManifestHost.h}, apps/renderbench/Bench.h, tests/render/nereid_water_governor.cpp, CMakeLists.txt, CI/runner, ocean-lod documentation and this handoff.
+
+## Executed standalone verification
+
+Copied the exact committed policy header and test into an isolated container directory. Git blob hashes matched GitHub (`d6b4617f903a38900038db499fb86c5cf84eb839`, `917e1d6148ae1c51291f2fb551ffeee4b3eac432`). Compiled using `c++ -std=c++20 -Wall -Wextra -Werror -fsanitize=undefined` and ran successfully: `PASS NEREID water governor: frame budget, hysteresis, stale samples, near guard`. This is actual standalone policy execution, not a full native renderer build, GLSL test, or physical GPU FPS measurement. Native CI run 47425801673 covers implementation commit 85ef4da33938e5a912f2c72778eb4cf2bd0f9890. Documentation-only follow-up does not alter source or trigger the path-filtered workflow.
