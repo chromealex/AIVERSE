@@ -23,15 +23,16 @@ struct ScreenQualityDecision {uint32_t tier=0,steps=0,shadowSteps=0;float pixels
 inline float projectedVolumePixels(float3 lo,float3 hi,const render::mat4& vp,
                                    uint32_t width,uint32_t height,float3 relativeOrigin={}){
     const float conservative=4.f*float(std::max(width,height));
+    const float uncertain=std::max(conservative,32768.f);
     if(!width||!height||!volume::bounded(lo,1e7f)||!volume::bounded(hi,1e7f)||
-       hi.x<lo.x||hi.y<lo.y||hi.z<lo.z||!volume::bounded(relativeOrigin,1e7f))return conservative;
+       hi.x<lo.x||hi.y<lo.y||hi.z<lo.z||!volume::bounded(relativeOrigin,1e7f))return uncertain;
     float minX=1e30f,minY=1e30f,maxX=-1e30f,maxY=-1e30f;
     for(unsigned i=0;i<8;++i){
         const float3 p=float3{(i&1)?hi.x:lo.x,(i&2)?hi.y:lo.y,(i&4)?hi.z:lo.z}-relativeOrigin;
         const auto q=vp*render::float4{p.x,p.y,p.z,1};
-        if(!std::isfinite(q.x)||!std::isfinite(q.y)||!std::isfinite(q.w)||q.w<=1e-5f)return conservative;
+        if(!std::isfinite(q.x)||!std::isfinite(q.y)||!std::isfinite(q.w)||q.w<=1e-5f)return uncertain;
         const float x=q.x/q.w,y=q.y/q.w;
-        if(!std::isfinite(x)||!std::isfinite(y))return conservative;
+        if(!std::isfinite(x)||!std::isfinite(y))return uncertain;
         minX=std::min(minX,x);maxX=std::max(maxX,x);minY=std::min(minY,y);maxY=std::max(maxY,y);
     }
     return std::min(conservative,std::max((maxX-minX)*.5f*width,(maxY-minY)*.5f*height));
