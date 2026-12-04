@@ -117,8 +117,21 @@ int main(){
     using namespace aiverse::spectra::volume::render_shaders;
     check(kFunctionalMetalSource.find("device const float4* cells [[buffer(0)]]")!=std::string::npos);
     check(kFunctionalGLSLSource.find("float4 cells[];")!=std::string::npos);
-    check(kFunctionalGLSLSource.find("float4 functionalAt(float3 p FIELD_ARG){")!=std::string::npos);
+    check(kFunctionalGLSLSource.find("float4 functionalAt(float3 p,float3 maskPos FIELD_ARG){")!=std::string::npos);
     check(kGLSLSource.find("Cell cells[];")!=std::string::npos);
     check(kFunctionalGLSLSource.find("volumeUpper(u.domain,n FIELD_PASS)")!=std::string::npos);
     check(kFunctionalMetalSource.find("abs(n.x)>=flags.y")!=std::string::npos);
+    HybridSettings hybrid;
+    check(hybrid.valid());
+    hybrid.heatCoupling=1.1f;check(!hybrid.valid());hybrid.heatCoupling=1;
+    hybrid.flowSeconds=-.1f;check(!hybrid.valid());hybrid.flowSeconds=.07f;
+    hybrid.maxFlowOffset=2.1f;check(!hybrid.valid());hybrid.maxFlowOffset=.16f;
+    hybrid.gasDensity=0;hybrid.gasEmission=0;check(hybrid.valid());
+    check(kHybridMetalSource.find("device const float4* parts [[buffer(2)]]")!=std::string::npos);
+    check(kHybridMetalSource.find("device const float4* masks [[buffer(3)]]")!=std::string::npos);
+    check(kHybridGLSLSource.find("binding=14) readonly buffer Parts")!=std::string::npos);
+    check(kHybridGLSLSource.find("binding=15) readonly buffer Masks")!=std::string::npos);
+    check(kHybridGLSLSource.find("#define PART_BASE 7u")!=std::string::npos);
+    check(kHybridGLSLSource.find("functionalAt(p-offset,p FIELD_PASS)")!=std::string::npos);
+    check(kHybridGLSLSource.find("maskWeight(maskPos")!=std::string::npos);
 }
