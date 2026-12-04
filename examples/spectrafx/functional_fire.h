@@ -9,7 +9,7 @@ inline Definition fire(){
     Part core;
     core.center={0,.12f,0};core.radius={.34f,.19f,.32f};
     core.duration=2;core.period=2;core.strength={.75f,1,.75f,.45f};
-    core.density=.32f;core.temperature=8;core.thermalKelvin=2050;core.thermalGain=8;
+    core.density=.32f;core.temperature=8;core.thermalKelvin=2050;core.thermalGain=2.5f;
     core.noise=.5f;core.seed=17;core.edgePower=1;
     d.parts[d.count++]=core;
     for(uint32_t i=0;i<9;++i){
@@ -21,12 +21,12 @@ inline Definition fire(){
         tongue.shape=PartShape::Sheet;
         tongue.sheet={std::remainder(angle,6.28318530718f),.22f,.48f,.9f,3.8f+.17f*float(i%3)};
         tongue.taper=.83f;tongue.edgePower=.8f;
-        tongue.cooling=.48f;
+        tongue.cooling=.63f;
         tongue.start=float(i)*.055f;tongue.duration=.75f+float(i%4)*.13f;
         tongue.period=tongue.duration;
         tongue.strength={.2f,1,.2f,.25f};tongue.size={.75f,1.1f,.75f,.45f};
-        tongue.temperature=8;tongue.density=.12f;tongue.thermalKelvin=2400;
-        tongue.thermalGain=36;tongue.noise=.85f;tongue.frequency=3.5f;tongue.seed=43+i*37;
+        tongue.temperature=8;tongue.density=.12f;tongue.thermalKelvin=2150;
+        tongue.thermalGain=24;tongue.noise=.85f;tongue.frequency=3.5f;tongue.seed=43+i*37;
         tongue.minDetail=i>=6?1:0;
         d.parts[d.count++]=tongue;
     }
