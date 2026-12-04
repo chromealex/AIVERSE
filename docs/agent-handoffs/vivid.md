@@ -4069,3 +4069,106 @@ Paths
 - tools/vivid-dna-import/actor_rig.py
 - tools/vivid-dna-import/build_head_library.py
 - tools/vivid-dna-import/hair_geometry.py
+
+## 2026-12-04 · Skin detail · feature/medical_sdk
+
+Base 7335aa2d4 with origin/main already included. Registration 3a727b9a4.
+Tested implementation 91c6f45215cfc8a28d6a4ec3cbd53070a170d8b9. Uses HumanAppearance, the existing PBR and
+subsurface profile, the shared material graph and the optional pack builder.
+
+| Area | Status | Remaining work |
+| --- | --- | --- |
+| Relief and sheen | 4096² normals, 2048² linear roughness per group | Profile residency, inspect closer camera distances |
+| Colour and lips | Persisted complexion, library lip tint, procedural lip folds | Shared UV shape and shared pore field per group |
+| Studio | Two 15-case actor runs and native face snapshots on Metal | Standalone bust visuals and other GPUs unverified |
+| Loading | Variable under concurrent disk activity | Profile idle cold and repeat runs separately |
+
+The first statistical check included neutral atlas padding. It now measures the
+nose patch in both axes and validates neutral padding separately. Both packs passed.
+Archive locations, hashes and both timings are in docs/evidence/vivid-skin-detail-host.txt.
+Luca walk ranged from 23.248 s to 0.260 s. Other switches reached 18.720 s on repeat.
+See docs/evidence/vivid-skin-detail-mac.json and docs/evidence/vivid-skin-detail-mac.log.txt. Passed 51 CTests, 332 web tests, 55 Studio Python tests, MCP, 168 mapped variants and localized site checks in nine languages.
+Supplementary native checks reuse cached executables. No merged-tree gate, main
+integration, release or deployment. Next measure texture residency and close-up quality.
+
+Paths
+- apps/studio-web/src/panels/HumanHeadLibrary.tsx
+- apps/studio-web/src/panels/generated/HumanCreatorPanel.tsx
+- apps/studio-web/src/panels/headLibrary.ts
+- apps/studio-web/tests/humanCreatorSchema.test.mjs
+- apps/studio-web/tests/vividHeads.tsx
+- docs/agent-handoffs/vivid-skin-detail-initial.md
+- docs/agent-handoffs/vivid.md
+- docs/agents/feature-policy.json
+- docs/devlog/entries/2026-12-04-vivid-skin-detail.json
+- docs/devlog/media/2026-12-04-vivid-skin-detail/ama.png
+- docs/devlog/media/2026-12-04-vivid-skin-detail/iris.png
+- docs/devlog/media/2026-12-04-vivid-skin-detail/luca.png
+- docs/devlog/systems.json
+- docs/evidence/vivid-skin-detail-host.txt
+- docs/evidence/vivid-skin-detail-mac.json
+- docs/evidence/vivid-skin-detail-mac.log.txt
+- docs/features/adaptive-exercises.json
+- docs/features/anima-rig.json
+- docs/features/anima.json
+- docs/features/annotate.json
+- docs/features/atlas.json
+- docs/features/body-mirror.json
+- docs/features/body-tracking.json
+- docs/features/checkpoint.json
+- docs/features/chronos.json
+- docs/features/clinical-scenarios.json
+- docs/features/coordinate-frames.json
+- docs/features/debrief.json
+- docs/features/fusion.json
+- docs/features/haptic.json
+- docs/features/hospital-flow.json
+- docs/features/hospital.json
+- docs/features/kinetica.json
+- docs/features/measure.json
+- docs/features/medical-import.json
+- docs/features/medical-sdk-plugin.json
+- docs/features/medical-synthetic.json
+- docs/features/motion-compare.json
+- docs/features/multi-sensor.json
+- docs/features/neuron.json
+- docs/features/physical-units.json
+- docs/features/progress-replay.json
+- docs/features/pulse.json
+- docs/features/range-balance.json
+- docs/features/section.json
+- docs/features/segment.json
+- docs/features/sensor.json
+- docs/features/simulation-lab.json
+- docs/features/studio-plugin-manager.json
+- docs/features/time-series.json
+- docs/features/timebranch.json
+- docs/features/tissue-materials.json
+- docs/features/tissue.json
+- docs/features/virtual-patient.json
+- docs/features/vital.json
+- docs/features/vivid-actors.json
+- docs/features/vivid-hair-geometry.json
+- docs/features/vivid-hair-motion.json
+- docs/features/vivid-heads.json
+- docs/features/vivid-portrait-detail.json
+- docs/features/vivid-portrait.json
+- docs/features/vivid-shape.json
+- docs/features/vivid-skin-detail.json
+- docs/features/vivid-skin.json
+- docs/features/volume-renderer.json
+- docs/features/volume.json
+- docs/features/xray.json
+- docs/handoff/studio-html5/vivid-skin-detail.md
+- docs/vivid-creator.md
+- docs/vivid.md
+- engine/character/vivid/HumanAppearance.h
+- engine/character/vivid/HumanAppearanceBake.h
+- engine/character/vivid/HumanMaterials.cpp
+- skills/editor/aiverse-human-creator/SKILL.md
+- tests/vivid/human_appearance.cpp
+- tests/vivid/portrait_mcp.py
+- tests/vivid/skin_surface.py
+- tools/vivid-dna-import/README.md
+- tools/vivid-dna-import/build_head_library.py
+- tools/vivid-dna-import/skin_surface.py

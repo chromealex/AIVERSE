@@ -20,6 +20,8 @@
     "docs/evidence/vivid-hair-motion-host.txt",
     "docs/evidence/vivid-hair-motion-mac.json",
     "docs/evidence/vivid-hair-motion-mac.log.txt",
+    "docs/evidence/vivid-skin-detail-mac.json",
+    "docs/evidence/vivid-skin-detail-mac.log.txt",
     "docs/features/adaptive-exercises.json",
     "docs/features/anima-rig.json",
     "docs/features/anima.json",
@@ -221,12 +223,13 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Runtime, actor binding and both optional packs.",
+      "note": "Runtime, actor binding and both optional packs. Rechecked with VIVID skin detail.",
       "evidence": [
         "tests/vivid/human_appearance.cpp",
         "tests/vivid/hair_geometry.py",
         "docs/evidence/vivid-hair-motion-host.txt",
-        "docs/evidence/vivid-hair-motion-mac.log.txt"
+        "docs/evidence/vivid-hair-motion-mac.log.txt",
+        "docs/evidence/vivid-skin-detail-mac.log.txt"
       ]
     },
     "handoff": {
@@ -274,6 +277,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-hair-motion-mac.json"
+    "docs/evidence/vivid-skin-detail-mac.json"
   ]
 }

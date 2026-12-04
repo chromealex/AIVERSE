@@ -43,6 +43,8 @@
     "docs/evidence/vivid-portrait-mac.log.txt",
     "docs/evidence/vivid-shape-mac.json",
     "docs/evidence/vivid-shape-mac.log.txt",
+    "docs/evidence/vivid-skin-detail-mac.json",
+    "docs/evidence/vivid-skin-detail-mac.log.txt",
     "docs/evidence/vivid-skin-mac.json",
     "docs/evidence/vivid-skin-mac.log.txt",
     "docs/features/adaptive-exercises.json",
@@ -237,7 +239,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Trajectory restore, scheduled signal, offline replay, trust and assessment. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update. Rechecked with the VIVID skin update. Rechecked with the VIVID head library. Rechecked with the VIVID actor library. Rechecked with portrait material changes. Rechecked with the fitted hair archives. Rechecked with VIVID hair motion.",
+      "note": "Trajectory restore, scheduled signal, offline replay, trust and assessment. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update. Rechecked with the VIVID skin update. Rechecked with the VIVID head library. Rechecked with the VIVID actor library. Rechecked with portrait material changes. Rechecked with the fitted hair archives. Rechecked with VIVID hair motion. Rechecked with VIVID skin detail.",
       "evidence": [
         "tests/modeling/patient.cpp",
         "apps/studio-web/tests/patientLab.tsx",
@@ -251,7 +253,8 @@
         "docs/evidence/vivid-actors-mac.log.txt",
         "docs/evidence/vivid-portrait-detail-mac.log.txt",
         "docs/evidence/vivid-hair-geometry-mac.log.txt",
-        "docs/evidence/vivid-hair-motion-mac.log.txt"
+        "docs/evidence/vivid-hair-motion-mac.log.txt",
+        "docs/evidence/vivid-skin-detail-mac.log.txt"
       ]
     },
     "handoff": {
@@ -308,6 +311,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-hair-motion-mac.json"
+    "docs/evidence/vivid-skin-detail-mac.json"
   ]
 }

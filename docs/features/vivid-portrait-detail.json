@@ -26,6 +26,8 @@
     "docs/evidence/vivid-portrait-detail-host.txt",
     "docs/evidence/vivid-portrait-detail-mac.json",
     "docs/evidence/vivid-portrait-detail-mac.log.txt",
+    "docs/evidence/vivid-skin-detail-mac.json",
+    "docs/evidence/vivid-skin-detail-mac.log.txt",
     "docs/features/adaptive-exercises.json",
     "docs/features/anima-rig.json",
     "docs/features/anima.json",
@@ -225,7 +227,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Native materials, Studio, web and persistence checks. Rechecked with the fitted hair archives. Rechecked with VIVID hair motion.",
+      "note": "Native materials, Studio, web and persistence checks. Rechecked with the fitted hair archives. Rechecked with VIVID hair motion. Rechecked with VIVID skin detail.",
       "evidence": [
         "tests/vivid/human_appearance.cpp",
         "apps/studio-web/tests/vividHeads.tsx",
@@ -233,7 +235,8 @@
         "docs/evidence/vivid-portrait-detail-host.txt",
         "tests/vivid/human_face_shape.cpp",
         "docs/evidence/vivid-hair-geometry-mac.log.txt",
-        "docs/evidence/vivid-hair-motion-mac.log.txt"
+        "docs/evidence/vivid-hair-motion-mac.log.txt",
+        "docs/evidence/vivid-skin-detail-mac.log.txt"
       ]
     },
     "handoff": {
@@ -281,6 +284,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-hair-motion-mac.json"
+    "docs/evidence/vivid-skin-detail-mac.json"
   ]
 }

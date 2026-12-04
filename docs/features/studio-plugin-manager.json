@@ -55,6 +55,8 @@
     "docs/evidence/vivid-portrait-mac.log.txt",
     "docs/evidence/vivid-shape-mac.json",
     "docs/evidence/vivid-shape-mac.log.txt",
+    "docs/evidence/vivid-skin-detail-mac.json",
+    "docs/evidence/vivid-skin-detail-mac.log.txt",
     "docs/evidence/vivid-skin-mac.json",
     "docs/evidence/vivid-skin-mac.log.txt",
     "docs/features/anima-rig.json",
@@ -230,7 +232,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Desktop, installation and rollback fixtures, site checks and SDK regressions. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update. Rechecked with the VIVID skin update. Rechecked with the VIVID head library. Rechecked with the VIVID actor library. Rechecked with portrait material changes. Rechecked with the fitted hair archives. Rechecked with VIVID hair motion.",
+      "note": "Desktop, installation and rollback fixtures, site checks and SDK regressions. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update. Rechecked with the VIVID skin update. Rechecked with the VIVID head library. Rechecked with the VIVID actor library. Rechecked with portrait material changes. Rechecked with the fitted hair archives. Rechecked with VIVID hair motion. Rechecked with VIVID skin detail.",
       "evidence": [
         "tests/studio_plugin_manager.py",
         "apps/studio-web/tests/pluginManager.tsx",
@@ -250,7 +252,8 @@
         "docs/evidence/vivid-actors-mac.log.txt",
         "docs/evidence/vivid-portrait-detail-mac.log.txt",
         "docs/evidence/vivid-hair-geometry-mac.log.txt",
-        "docs/evidence/vivid-hair-motion-mac.log.txt"
+        "docs/evidence/vivid-hair-motion-mac.log.txt",
+        "docs/evidence/vivid-skin-detail-mac.log.txt"
       ]
     },
     "handoff": {
@@ -294,6 +297,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-hair-motion-mac.json"
+    "docs/evidence/vivid-skin-detail-mac.json"
   ]
 }
