@@ -61,6 +61,13 @@ int main() {
     check(!s.setComment(a, std::string(Session::MaxCommentBytes + 1, 'x')));
     auto packet = s.snapshot(a);
     check(packet && packet->comment == "Fix shoreline");
+    const auto copied = agentClipboardText(*packet, {a, 123, std::string(40, 'a')});
+    check(copied && copied->find("Fix shoreline") != std::string::npos);
+    check(copied->find("Tick: 123") != std::string::npos);
+    check(copied->find("Region 1 (ellipse)") != std::string::npos);
+    check(!agentClipboardText(*packet, {b, 123, {}}));
+    check(!agentClipboardText(*packet, {a, {}, "invalid"}));
+    check(agentClipboardText(*packet, {a, {}, {}})->find("Tick: unknown") != std::string::npos);
     check(s.beginFrame(a) && s.strokes().size() == 1);
     check(s.undo(a) && !s.snapshot(a));
     check(packet->strokes.size() == 1);
