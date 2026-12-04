@@ -446,6 +446,13 @@ public:
         float roughness{},metallic{};
     };
     std::optional<ScalarPbrState> scalarPbrState(size_t type,size_t choice,size_t material) const;
+    // Retains original material generation pins for the lifetime of a
+    // preview. Host must keep the original model owner alive and re-resolve
+    // exact publication on restore; never restore into a replacement model.
+    std::optional<render::Material> livePatchMaterialCopy(size_t type,size_t choice,
+        const view::LiveAppearanceMaterialTarget& target) const;
+    bool restoreLivePatchMaterial(size_t type,size_t choice,
+        const view::LiveAppearanceMaterialTarget& target,const render::Material& original);
     bool publishScalarPbr(size_t type,size_t choice,const view::LiveAppearanceMaterialTarget& target,
                           const std::array<float,3>& color,float roughness,float metallic);
 #endif
