@@ -82,17 +82,19 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 1 focused tests recorded; stage 2 native build, CTest and GPU tests not run.",
+      "note": "Stage 1 standalone ownership test and stage 2a standalone readback test passed GCC/Clang; initial stage 2a Clang failure corrected. Full Studio/native GPU checks not run.",
       "evidence": [
         "apps/studio-native/tests/StudioPreviewReadbackTests.cpp",
-        "docs/agent-handoffs/studio-preview-sessions-stage1.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage1.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage2a.md"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Stage 1 handoff records implementation SHA, actual standalone tests and remaining integration gates.",
+      "note": "Stage 1 and 2a handoffs record exact implementation SHAs, focused results and unverified gates.",
       "evidence": [
-        "docs/agent-handoffs/studio-preview-sessions-stage1.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage1.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage2a.md"
       ]
     },
     "documentation": {
@@ -120,7 +122,8 @@
     "apps/editor/core/SceneScreenshotOptions.h",
     "apps/studio-native/StudioPreviewRenderer.h",
     "apps/studio-native/StudioPreviewRenderer.cpp",
-    "apps/studio-native/tests/StudioPreviewReadbackTests.cpp"
+    "apps/studio-native/tests/StudioPreviewReadbackTests.cpp",
+    "docs/agent-handoffs/studio-preview-sessions-stage2a.md"
   ],
   "traits": {
     "editable": false,
