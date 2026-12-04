@@ -1248,8 +1248,8 @@
         {
           "id": "vivid-skin-detail", "status": "done", "date": "2026-12-04",
           "title": "Микрорельеф кожи VIVID", "titleEn": "VIVID skin microdetail",
-          "text": "Добавить рельеф пор, вариации тона, рассеивание света и фактуру губ в портретах.",
-          "textEn": "Add pore relief, complexion variation, light scattering and lip texture to portraits."
+          "text": "Создать индивидуальные карты пор, складок и шероховатости для 14 портретов. Сохранить фактуру при уменьшении.",
+          "textEn": "Generate individual pore, crease and roughness maps for 14 portraits and preserve detail at reduced scale."
         },
         {
           "id": "vivid-hair-motion", "status": "done", "date": "2026-12-04",

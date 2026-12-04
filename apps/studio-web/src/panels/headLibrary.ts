@@ -51,7 +51,7 @@ export function headRecipe(family: Family, first: string, second: string, mix: n
       'eyes.depth': .009, 'eyes.limbus': .51, 'eyes.leftU': .294, 'eyes.centerV': .703,
       'eyes.irisSize': .102, 'eyes.limbusWidth': .020, 'eyes.pupilSize': .038,
       'eyes.irisTexture': .94, 'eyes.scleraDetail': .39, 'eyes.scleraLightness': .38,
-      'skin.roughness': .67, 'skin.pores': .70, 'skin.wrinkles': .16, 'skin.normal': .83,
+      'skin.roughness': .67, 'skin.pores': .70, 'skin.wrinkles': .16, 'skin.normal': 1.1,
       'skin.exposure': -.34, 'skin.saturation': .96, 'skin.complexion': .58, 'skin.vividLips': .64,
       'skin.scatter': .78, 'skin.scatterMm': 1.45, 'skin.hemoglobin': .57,
       'skin.transmission': .009, 'skin.freckles': .12, 'skin.freckleDensity': .64,

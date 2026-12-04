@@ -10,16 +10,18 @@
   "summaryEn": "Pores, fine lip creases and regional differences in sheen now respond to lighting.",
   "body": [
     "Обновите библиотеку VividActors или VividHeads. В Character Creator выберите текстурированный портрет.",
-    "На вкладке «Кожа» настройте неоднородность тона, рельеф и оттенок губ. Поверните свет, чтобы проверить блики на носу и щеках."
+    "На вкладке «Кожа» настройте неоднородность тона, рельеф и оттенок губ. Поверните свет, чтобы проверить блики на носу и щеках.",
+    "У 14 портретов теперь свой рисунок пор и тонких складок. При смене причёски он сохраняется."
   ],
   "bodyEn": [
     "Update VividActors or VividHeads and select a textured portrait in Character Creator.",
-    "Adjust complexion, normal strength and lip tint in Skin. Rotate the light to inspect highlights on the nose and cheeks."
+    "Adjust complexion, normal strength and lip tint in Skin. Rotate the light to inspect highlights on the nose and cheeks.",
+    "All 14 portraits have individual pores and fine creases that persist across hairstyle changes."
   ],
   "verified": "Проверили карты в обоих архивах и сохранение настроек в Studio на Metal.",
   "verifiedEn": "Checked maps in both archives and saved looks in Studio on Metal.",
-  "limits": "Портреты одной группы используют общую карту рельефа. Результат зависит от качества рендера.",
-  "limitsEn": "Each group shares its surface maps. Results depend on rendering quality.",
+  "limits": "При смешивании лиц сохраняется фактура основного портрета. Карты влияют на освещение поверхности, силуэт остаётся прежним.",
+  "limitsEn": "Blended faces use the primary portrait’s maps. The maps affect surface lighting and preserve the silhouette.",
   "links": [
     {
       "label": "VIVID Creator",

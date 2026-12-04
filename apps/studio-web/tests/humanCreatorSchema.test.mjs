@@ -228,6 +228,7 @@ test('clothed actors use the same identities, their own rig and authored eye atl
  assert.ok(other.look.values['eyes.irisB'] < other.look.values['eyes.irisR']);
  assert.equal(a.look.values['eyes.centerV'],.703);
  assert.equal(a.look.values['hair.diffuseDetail'],.9);
+ assert.equal(a.look.values['skin.normal'],1.1);
  assert.equal(a.look.values['hair.shineWidth'],.32);
  assert.equal(a.look.values['hair.shine'],.15);
  assert.ok(a.look.values['eyes.pupilSize'] < .4*a.look.values['eyes.irisSize']);

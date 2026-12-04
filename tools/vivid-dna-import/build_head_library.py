@@ -268,7 +268,7 @@ def build(folder, data, assets, sex, recipes, actors=False):
     # scalp for the seven identities. Share one zero accessor per hairstyle.
     scalp = Scalp(head[:len(names)]-offset, ids[faces])
     atlas(folder/"vivid-strands.png")
-    skin_surface.generate(folder, 241 if sex=="Female" else 242)
+    surfaces = {row[0]: skin_surface.generate(folder, row[0], row[2]) for row in recipes}
     for key in STYLES:
         locks, tex, idx, tri, tangent, sections = scalp.mesh(
             key, bust=not actors, drape=rig.drape if rig and key in ("long","waves") else None)
@@ -302,10 +302,11 @@ def build(folder, data, assets, sex, recipes, actors=False):
                 # Occlusion inside the mouth, including the mixed enamel/gum map.
                 pbr["baseColorFactor"] = [.40,.34,.30,1] if name=="Teeth" else [.25,.17,.16,1]
             if name == "Skin":
-                mat["normalTexture"] = {"index":len(images),"scale":.83}
-                images.append(dict(uri=skin_surface.NORMAL))
+                normal_map, surface_map = surfaces[filename.split("-")[0]]
+                mat["normalTexture"] = {"index":len(images),"scale":1.1}
+                images.append(dict(uri=normal_map))
                 pbr["metallicRoughnessTexture"] = {"index":len(images)}
-                images.append(dict(uri=skin_surface.SURFACE))
+                images.append(dict(uri=surface_map))
             if name == "Eyes":
                 # The outer cornea uses a transparent patch in the eye atlas.
                 mat.update(alphaMode="MASK",alphaCutoff=.5)

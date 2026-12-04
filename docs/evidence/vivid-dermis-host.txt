@@ -1,0 +1,27 @@
+2026-12-04 Apple M3 Ultra, Debug Metal, VividActors dermis.oC7Z87.
+Studio native closeups 678x576, neutral and dramatic at 0/45/90 degrees.
+vmx8pwg6w baseline, vmx8q8gq5 intermediate with excessive pits on the nose,
+vmx8qa6j5 final with narrower, shallower follicles. Compare Ama at neutral 45
+and Iris at neutral 0. Pores visible under grazing light, subtler on outer cheeks.
+Individual seeded normal and roughness maps for the base identity. Fixed UV masks,
+no scan, dynamic wrinkle simulation or map interpolation across blended faces.
+No parity claim, shipping benchmark, mobile test or public release.
+vmx8qaw3h stopped by free-space guard. Retry vmx8qco2m after removing intermediate ZIPs.
+Speech timing excludes readback
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.7 17.17 1.05 3.42
+ama 148 frames, median interval, p95, median submit and last completed GPU (ms) 16.69 18.16 0.83 3.37
+luca 148 frames, median interval, p95, median submit and last completed GPU (ms) 16.63 17.77 0.89 2.84
+
+vmx8pwg6w load ms {'iris': 6267, 'ama': 3607, 'luca': 3685}, sampled peak studio RSS KiB 1708960 excluding helpers.
+vmx8q8gq5 load ms {'iris': 5458, 'ama': 3812, 'luca': 3619}, sampled peak studio RSS KiB 1780416 excluding helpers.
+vmx8qa6j5 load ms {'iris': 5603, 'ama': 5268, 'luca': 3641}, sampled peak studio RSS KiB 1689952 excluding helpers.
+vmx8qco2m load ms {'iris': 7478, 'ama': 3918, 'luca': 3705}, sampled peak studio RSS KiB 2131760 excluding helpers.
+vmx8qco2m-ama-live-idle 678 576 120 frames, median/max ms 16.733 48.113 duration to last frame 2.131851
+vmx8qco2m-ama-live-smile 678 576 120 frames, median/max ms 16.677 49.061 duration to last frame 2.032142
+vmx8qco2m-ama-live-talk 678 576 120 frames, median/max ms 16.666 34.889 duration to last frame 2.048256
+vmx8qco2m-iris-live-idle 678 576 120 frames, median/max ms 16.701 34.315 duration to last frame 2.281912
+vmx8qco2m-iris-live-smile 678 576 120 frames, median/max ms 16.726 46.457 duration to last frame 2.19594
+vmx8qco2m-iris-live-talk 678 576 120 frames, median/max ms 16.698 34.44 duration to last frame 2.332947
+vmx8qco2m-luca-live-idle 678 576 120 frames, median/max ms 16.663 49.0 duration to last frame 2.032095
+vmx8qco2m-luca-live-smile 678 576 120 frames, median/max ms 16.665 48.506 duration to last frame 2.098371
+vmx8qco2m-luca-live-talk 678 576 120 frames, median/max ms 16.669 34.436 duration to last frame 2.098401

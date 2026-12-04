@@ -1,12 +1,14 @@
 """Procedural tangent normals and roughness on the pinned MakeHuman UV layout."""
+import hashlib
+
 import numpy as np
 from PIL import Image
 
-NORMAL = "vivid-skin-normal.png"
-SURFACE = "vivid-skin-roughness.png"
-
-
-def generate(folder, seed):
+def generate(folder, identity, age):
+    # Stable across library type, hairstyle, recipe order and Python processes.
+    seed = int.from_bytes(hashlib.sha256(identity.encode()).digest()[:8], "little")
+    normal_name = f"{identity}-skin-normal.png"
+    surface_name = f"{identity}-skin-roughness.png"
     # Only allocate floating-point layers for the face island. The atlas is
     # shared with the body, which must retain neutral normals and unit factors.
     size = 4096
@@ -38,24 +40,63 @@ def generate(folder, seed):
     cheeks = oval(.865,.038,.033,.026)+oval(.865,-.038,.033,.026)
     lids = oval(.836,.035,.014,.022)+oval(.836,-.035,.014,.022)
     lips = oval(.906,0,.016,.024)
-    # Pore pits and a softer grain vary in scale and depth across the face.
+    chin = oval(.937,0,.021,.031)
+    # Scatter elliptical follicles at subpixel positions. The raised rim and
+    # broader pits survive averaging across a 2x2 or 4x4 footprint.
+    def follicles(count, radius):
+        cx = rng.uniform(0,width,count)
+        cy = rng.uniform(0,height,count)
+        rx = rng.uniform(.68,1.32,count)*radius
+        ry = rx*rng.uniform(.64,1.12,count)
+        depth = rng.uniform(.35,1.,count)
+        pits = np.zeros_like(x)
+        reach = int(3*radius)+1
+        for i in range(-reach,reach+1):
+            ix = cx.astype(int)+i
+            dx = ((ix-cx)/rx)**2
+            for j in range(-reach,reach+1):
+                iy = cy.astype(int)+j
+                r = dx+((iy-cy)/ry)**2
+                mask = (ix>=0)&(ix<width)&(iy>=0)&(iy<height)&(r<8)
+                q = r[mask]
+                np.add.at(pits,(iy[mask],ix[mask]),depth[mask]*(1-.68*q)*np.exp(-q))
+        return np.clip(pits,-.22,1)
+
     grain = field(3)
-    pits = np.clip(field(2)-.75,0,2)
-    relief = (.042*grain-.17*pits+.031*field(8))*(1+.5*nose+.23*cheeks-.55*lids)
+    pits = follicles(61000,1.12)+.56*follicles(10500,1.9)
+    strength = (1+.12*nose+.22*cheeks+.10*chin-.65*lids)*rng.uniform(.92,1.08)
+    relief = (.062*grain-.35*pits+.063*field(7)+.041*field(14))*strength
+    # Interrupted fine lines track the brow and arc below the lower lids.
+    warp = 1.4*field(23)+.48*field(7)
+    fade = np.clip(.72+.42*field(34),0,1)
+    lines = np.zeros_like(x)
+    for centre in (.789,.798,.805):
+        dist = (u-centre+2.1*v*v)*size + warp + rng.uniform(-4,4)
+        lines += forehead*np.exp(-(dist/2.1)**2)
+    eye = np.abs(v)-.034
+    lower = oval(.851,.035,.013,.023)+oval(.851,-.035,.013,.023)
+    for centre in (.849,.854):
+        dist = (u-centre+14*eye*eye)*size + .58*warp
+        lines += lower*np.exp(-(dist/1.65)**2)
+    relief -= (.13+.52*age)*fade*lines
     # Vermilion folds follow the short axis of the lips and curve at the corners.
     creases = np.sin((v*size+1.6*field(18)+v*(u-.906)*18000)*.94)
-    lip_height = .055*grain-.16*np.maximum(creases,0)**3
+    lip_height = .065*grain-.25*np.maximum(creases,0)**3
     relief = face*((1-lips)*relief+lips*lip_height)
     dv, du = np.gradient(relief)
+    # Limit steep outliers without flattening the rest of the relief.
+    scale = np.maximum(1,np.hypot(du,dv)/.86)
+    du, dv = du/scale, dv/scale
     normal = np.stack([-du,-dv,np.ones_like(du)],axis=-1)
     normal /= np.linalg.norm(normal,axis=-1,keepdims=True)
     encoded = np.rint((normal+1)*127.5).astype(np.uint8)
     atlas = Image.new("RGB",(size,size),(128,128,255))
     atlas.paste(Image.fromarray(encoded),(x0,y0))
-    atlas.save(folder/NORMAL)
+    atlas.save(folder/normal_name)
 
     # glTF metallic-roughness is linear. Preserve the scalar roughness control.
     factor = .96-.13*nose-.07*forehead-.22*lips+.024*grain+.025*field(22)
+    factor += (1-lips)*(.075*pits+.036*field(6)+.032*lines)
     roughness = 1+face*(np.clip(factor,.62,1)-1)
     packed = np.zeros((height,width,3),dtype=np.uint8)
     packed[:,:,0] = 255
@@ -63,4 +104,5 @@ def generate(folder, seed):
     atlas = Image.new("RGB",(size//2,size//2),(255,255,0))
     atlas.paste(Image.fromarray(packed).resize((width//2,height//2), Image.Resampling.BOX),
                 (x0//2,y0//2))
-    atlas.save(folder/SURFACE)
+    atlas.save(folder/surface_name)
+    return normal_name, surface_name
