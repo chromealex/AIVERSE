@@ -1,6 +1,7 @@
 """Check the published layout, downloads and existing symbol against the site sources."""
 from pathlib import Path
 from zipfile import ZipFile
+from xml.etree import ElementTree as ET
 import re
 import sys
 
@@ -41,6 +42,14 @@ def check_member(pack, name, source):
 
 
 with ZipFile(out / 'brand/AIVERSE.zip') as pack:
+    for layout in ('symbol', 'wordmark', 'independent'):
+        for surface in ('light', 'dark'):
+            name = f'AIVERSE/Plugins/{layout}-on-{surface}.svg'
+            svg = ET.fromstring(pack.read(name))
+            assert svg.find(".//*[@id='plugin-name']").text == 'Orbit', name
+            assert ('for AIVERSE ENGINE' in ''.join(svg.itertext())) == (layout == 'independent')
+    assert pack.read('AIVERSE/Plugins/Font/Unbounded.ttf')[:4] == bytes([0, 1, 0, 0])
+    assert b'SIL OPEN FONT LICENSE' in pack.read('AIVERSE/Plugins/Font/OFL.txt')
     assert pack.testzip() is None
     check_member(pack, 'symbol.svg', site / 'favicon.svg')
     for name in ['wordmark.svg', 'wordmark-light.svg', 'AIVERSE-EN.pdf', 'AIVERSE-RU.pdf']:

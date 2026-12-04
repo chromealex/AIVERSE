@@ -42,6 +42,10 @@ python3 tools/pkg/aiverse_pkg.py --json skill <skill-id> --project <project>   #
 
 1. Branch in AIVERSE-PACKAGES, folder `<category>/<id>/` (categories: templates, materials, textures,
    models, audio, vfx, ui, scripts, plugins, tools).
+   For plugins, follow [plugin branding](../../../docs/plugins.md#writing-a-plugin) and pages 6–7 of the
+   [AIVERSE brand guide](https://chromealex.github.io/AIVERSE/brand/AIVERSE-EN.pdf).
+   Use the [SVG templates](https://chromealex.github.io/AIVERSE/brand/AIVERSE.zip) for the logo,
+   README header and cover. Check both backgrounds and keep the required preview of the actual plugin.
 2. `aiverse.package.json` (catalog repository: docs/manifest.md): id, version, kind, category, English `title`/`summary`
    (translations `title-ru`, `summary-de`, …), SPDX licence, `minEngine`, `provides`, `install`.
 3. `README.md` and 1..6 previews (real engine frames or the asset itself; 640..2400 px, <= 1 MB).

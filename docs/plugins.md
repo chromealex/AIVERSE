@@ -377,6 +377,20 @@ opens Pay Station and answers `pending`; with `statusUrl` the result after the w
 
 ## Writing a plugin
 
+When developing a plugin, follow the AIVERSE brand guide ([English](../site/brand/AIVERSE-EN.pdf),
+[Русский](../site/brand/AIVERSE-RU.pdf), pages 6–7). Open `AIVERSE/Plugins/` in the
+[brand pack](../site/brand/AIVERSE.zip) and choose the SVG for the intended background.
+
+- **Catalogue or panel** — use `symbol` for the AIVERSE symbol beside the plugin name.
+- **README or cover** — use `wordmark` for AIVERSE, a slash and the plugin name.
+- **Plugin with its own identity** — use `independent` with the plugin’s own symbol, name and
+  the line “for AIVERSE ENGINE”.
+
+Install the supplied Unbounded font. Replace the sample name Orbit with the display name and
+replace the sample planet if using the independent layout. Keep the AIVERSE artwork intact.
+For long names widen the SVG viewBox. Check spacing and contrast at the intended size on light and
+dark backgrounds. The display name does not change the plugin identifier in `plugin.json`.
+
 Folder `plugins/<name>/` (engine-wide) or `<project>/plugins/<name>/` (one game), with
 `plugin.json` and the sources:
 
