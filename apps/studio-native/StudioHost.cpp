@@ -19,6 +19,9 @@
 #include "engine/game/Script.h"
 #include "apps/editor/core/StudioPlayTools.h"
 #include "apps/studio-native/StudioHost.h"
+#if defined(AIVERSE_WITH_VULKAN)
+#include "engine/gfx/vulkan/Vulkan.h"
+#endif
 #include "engine/sim/SimulationStepTiming.h"
 #include "StudioLightBakeFiles.h"
 #include "apps/editor/core/AnimationPreviewSession.h"
@@ -509,6 +512,88 @@ void StudioHost::cancelSpectraCapture() {
     auto shot=std::move(fxShot_);
     if(shot){std::lock_guard<std::mutex> lock(shot->mutex);shot->cancelled=true;}
 }
+void StudioHost::ensurePreviewRenderer(){
+    if(!*alive_||projectLoading_||session_->workspace().project.dir.empty())
+        throw std::runtime_error("Preview requires an open project");
+    if(!renderThread_){
+        const char* threaded=std::getenv("AIVERSE_STUDIO_RENDER_THREAD");
+        renderThread_=std::make_unique<StudioRenderThread>(
+            [this]{renderSceneFrame();},!(threaded&&std::string(threaded)=="0"));
+    }
+    onScene([&]{platform_.sceneThreadScope([&]{
+        if(!previewRenderer_)previewRenderer_=std::make_unique<StudioPreviewRenderer>([]()->std::unique_ptr<gfx::Device>{
+#if defined(__APPLE__)
+            return gfx::createMetalDevice(nullptr);
+#elif defined(AIVERSE_WITH_VULKAN)
+            std::string error;
+            auto device=gfx::createVulkanDevice(gfx::VulkanWindow{},&error);
+            if(!device)throw std::runtime_error("Studio preview offscreen Vulkan: "+error);
+            return device;
+#else
+            throw std::runtime_error("Studio preview offscreen backend unavailable");
+#endif
+        });
+    });});
+}
+StudioPreviewRenderer::Snapshot StudioHost::capturePreviewSnapshot(){
+    if(!*alive_||projectLoading_)throw std::runtime_error("Preview project unavailable");
+    const auto& ws=session_->workspace();
+    const auto document=session_->sceneDocument();
+    if(document.project.empty()||document.path.empty()||document.historyEpoch.empty()||
+       document.project!=ws.project.dir||document.path!=ws.map.path||document.revision!=ws.map.revision)
+        throw std::runtime_error("Preview requires a current map document");
+    auto map=std::make_shared<editor::MapDoc>();
+    map->data=ws.map.data;map->path=ws.map.path;map->revision=ws.map.revision;
+    return {document,std::move(map),ws.project.rulesJson,ws.project.manifest["postfx"],
+            ws.map.data.worldSpace,float(ws.project.rules.levelHeight.toDouble())};
+}
+StudioHost::PreviewId StudioHost::openPreviewSession(PreviewId owner,const PreviewCamera& camera){
+    ensurePreviewRenderer();
+    auto source=capturePreviewSnapshot();
+    return onScene([&]{return previewRenderer_->open(owner,source.document,camera);});
+}
+void StudioHost::updatePreviewSession(PreviewId owner,PreviewId session,const PreviewCamera& camera){
+    if(!previewRenderer_)throw std::runtime_error("No preview renderer");
+    const auto source=capturePreviewSnapshot();
+    onScene([&]{previewRenderer_->update(owner,session,source.document,camera);});
+}
+std::optional<StudioHost::PreviewId> StudioHost::submitPreviewFrame(PreviewId owner,PreviewId session,int width,int height){
+    if(!previewRenderer_)throw std::runtime_error("No preview renderer");
+    auto source=capturePreviewSnapshot();
+    return onScene([&]{
+        std::optional<PreviewId> ticket;
+        platform_.sceneThreadScope([&]{ticket=previewRenderer_->submit(owner,session,width,height,std::move(source));});
+        return ticket;
+    });
+}
+std::vector<StudioPreviewRenderer::Output> StudioHost::pollPreviewFrames(){
+    if(!previewRenderer_||projectLoading_||!*alive_)return {};
+    const auto document=session_->sceneDocument();
+    return onScene([&]{
+        std::vector<StudioPreviewRenderer::Output> frames;
+        platform_.sceneThreadScope([&]{frames=previewRenderer_->poll();});
+        std::erase_if(frames,[&](const auto& frame){return frame.frame.document!=document;});
+        return frames;
+    });
+}
+void StudioHost::closePreviewSession(PreviewId owner,PreviewId session){
+    if(!previewRenderer_)throw std::runtime_error("No preview renderer");
+    onScene([&]{platform_.sceneThreadScope([&]{previewRenderer_->close(owner,session);});});
+}
+void StudioHost::closePreviewOwner(PreviewId owner){
+    if(previewRenderer_)onScene([&]{platform_.sceneThreadScope([&]{previewRenderer_->closeOwner(owner);});});
+}
+bool StudioHost::retirePreviewRenderer(){
+    if(!previewRenderer_)return true;
+    return onScene([&]{
+        bool safe=false;
+        platform_.sceneThreadScope([&]{
+            safe=previewRenderer_->shutdown();
+            if(safe)previewRenderer_.reset();
+        });
+        return safe;
+    });
+}
 void StudioHost::shutdown() {
     wizardDictation_.cancel();
     *alive_ = false;
@@ -528,6 +613,18 @@ void StudioHost::shutdown() {
     wpCustomPivot_=false;
     wpDrag_={};
     game_.reset(); // hosted client and its device retire before the native surface
+    if(previewRenderer_){
+        // Normal close/project switch has already proved retirement.
+        // Forced shutdown is the last resort; destructor quarantines unsafe
+        // slots on the owner rather than freeing their GPU resources.
+        bool safe=false;
+        try{safe=retirePreviewRenderer();}catch(const std::exception& e){platform_.log(e.what());}
+        if(!safe){
+            platform_.log("Studio preview GPU retirement failed during forced shutdown");
+            try{onScene([&]{platform_.sceneThreadScope([&]{previewRenderer_.reset();});});}
+            catch(...){(void)previewRenderer_.release();}
+        }
+    }
     if (renderThread_) {
         // The Scene and its GPU resources are released on their owner thread, then the thread stops.
         try { renderThread_->invoke([&] { natureSurface_.renderer.reset(); gpuEmitterSurface_.renderer.reset(); effectFileSurface_.renderer.reset(); lightingSurface_.renderer.reset(); lensSurface_.renderer.reset(); attachmentSurface_.renderer.reset(); sourceModelSurface_.renderer.reset(); importedClipSurface_.renderer.reset(); animationGraphSurface_.renderer.reset(); animationRigSurface_.renderer.reset(); appearanceSurface_.renderer.reset(); characterSurface_.renderer.reset(); facialRigSurface_.renderer.reset(); materialSurface_.renderer.reset(); shaderSurface_.renderer.reset(); fxPreview_.reset(); preview_.reset(); }); } catch (const std::exception&) {}
@@ -685,6 +782,13 @@ void StudioHost::openProject(const std::string& path, int64_t requestId) {
         auto& remote=editor::physis_remote::link();
         if(remote.attached() || remote.authenticating())remote.disconnect();
     }
+    try{
+        if(!retirePreviewRenderer())throw std::runtime_error("Preview GPU retirement blocks project switch; retry");
+    }catch(const std::exception& e){
+        if(requestId>=0)sendError(Json::number(requestId),e.what());
+        else platform_.log(e.what());
+        return;
+    }
     projectLoading_ = true;
     ++packageProjectEpoch_;
     cancelSpectraCapture(); // invalidate old project callbacks before opening
@@ -742,8 +846,14 @@ void StudioHost::openProject(const std::string& path, int64_t requestId) {
 }
 bool StudioHost::confirmClose() {
     const auto& ws = session_->workspace();
-    if (!ws.map.dirty && !ws.project.rulesDirty && !ws.project.manifestDirty) return true;
-    return platform_.confirmDiscardChanges("Discard unsaved changes?", "Save the current document first to keep your changes.", "Discard Changes");
+    if ((ws.map.dirty||ws.project.rulesDirty||ws.project.manifestDirty)&&
+        !platform_.confirmDiscardChanges("Discard unsaved changes?", "Save the current document first to keep your changes.", "Discard Changes"))
+        return false;
+    try{
+        if(retirePreviewRenderer())return true;
+        platform_.log("Preview GPU retirement blocks window close; retry");
+    }catch(const std::exception& e){platform_.log(e.what());}
+    return false;
 }
 
 // ---------------------------------------------------------------- tick

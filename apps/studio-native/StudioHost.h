@@ -9,6 +9,7 @@
 #include "apps/studio-native/StudioGameSurface.h"
 #include "apps/studio-native/StudioViewportLayout.h"
 #include "apps/studio-native/StudioRenderThread.h"
+#include "apps/studio-native/StudioPreviewRenderer.h"
 #include "engine/data/Json.h"
 #include "StudioWizardDictation.h"
 #include "engine/platform/Platform.h"
@@ -99,6 +100,17 @@ public:
     // Runs fn on the Scene render thread between its frames and waits (inline when there is none yet).
     // Shells use it for Scene surface changes, e.g. resizing the drawable.
     void runOnSceneThread(const std::function<void()>& fn) { if (renderThread_) renderThread_->invoke(fn); else fn(); }
+    // Trusted native host API, UI-thread calls only. No JSON bridge yet.
+    // The source is the current authored map copied on the UI thread;
+    // a caller cannot supply a path, loader, rules or owner from JSON.
+    using PreviewId=StudioPreviewRenderer::Id;
+    using PreviewCamera=StudioPreviewRenderer::Camera;
+    PreviewId openPreviewSession(PreviewId owner,const PreviewCamera& camera);
+    void updatePreviewSession(PreviewId owner,PreviewId session,const PreviewCamera& camera);
+    std::optional<PreviewId> submitPreviewFrame(PreviewId owner,PreviewId session,int width,int height);
+    std::vector<StudioPreviewRenderer::Output> pollPreviewFrames();
+    void closePreviewSession(PreviewId owner,PreviewId session);
+    void closePreviewOwner(PreviewId owner);
     // Separate dedicated FX drawable; both GPU Scenes have the same owner
     // thread, but independent devices/swapchains and camera lifetimes.
     bool humanPick(StudioSurface surface,double x,double y,double w,double h);
@@ -225,6 +237,9 @@ private:
     StudioScene* activeHumanRenderer();
     void tickAssetPreview(StudioSurface surface);
     void ensureScene();
+    void ensurePreviewRenderer();
+    bool retirePreviewRenderer();
+    StudioPreviewRenderer::Snapshot capturePreviewSnapshot();
     Json textureGraphGpu(editor::Workspace& ws,const Json& params);
     void tickTextureGraph(const std::string& project);
     void tickFx();                     // UI thread: independent native FX surface
@@ -306,6 +321,7 @@ private:
     AssetSurface& assetSurface(StudioSurface surface);
     std::unique_ptr<StudioScene> fxPreview_;           // separate GPU drawable + isolated camera; same owner render thread
     std::unique_ptr<StudioRenderThread> renderThread_;
+    std::unique_ptr<StudioPreviewRenderer> previewRenderer_; // same render owner, no drawable
     bool textureGraphWork_=false;
     std::string textureGraphScope_,textureGraphError_;
     std::mutex renderIoMutex_;                         // guards renderInputs_ / renderOutputs_

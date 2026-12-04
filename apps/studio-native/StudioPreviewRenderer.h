@@ -41,6 +41,9 @@ public:
     // Returns a ticket only if the global and per-session budgets allow it.
     std::optional<Id> submit(Id owner,Id session,int width,int height,Snapshot source);
     std::vector<Output> poll();
+    // Discard invalidated tickets without starting new work. Retry on the
+    // render owner if a device cannot yet confirm retirement.
+    void retireInvalidated();
     void close(Id owner,Id session);
     void closeOwner(Id owner);
     void closeProject(const std::string& project);

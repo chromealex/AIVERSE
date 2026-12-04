@@ -10,6 +10,9 @@ struct StudioPreviewRenderer::Slot {
     std::unique_ptr<StudioScene> scene;
     std::optional<StudioSceneDocument> cachedDocument;
     Id cachedSession=0;
+    Json cachedRules,cachedGamePost;
+    bool cachedFps=false;
+    float cachedLevelHeight=0;
     std::optional<StudioPreviewSessions::Frame> frame;
     Snapshot source;
     std::shared_ptr<StudioPreviewReadback> readback;
@@ -41,6 +44,7 @@ std::optional<StudioPreviewRenderer::Id> StudioPreviewRenderer::submit(Id owner,
     if(width<2||height<2||!source.map||source.map->path!=source.document.path||
        source.map->revision!=source.document.revision||!std::isfinite(source.levelHeight)||source.levelHeight<=0)
         throw std::invalid_argument("Invalid native preview snapshot");
+    retireInvalidated();
     auto slot=std::find_if(slots_.begin(),slots_.end(),[&](const auto& s){return !s->frame&&s->cachedSession==session;});
     if(slot==slots_.end())slot=std::find_if(slots_.begin(),slots_.end(),[](const auto& s){return !s->frame;});
     if(slot==slots_.end())return std::nullopt;
@@ -63,14 +67,21 @@ std::optional<StudioPreviewRenderer::Id> StudioPreviewRenderer::submit(Id owner,
 std::vector<StudioPreviewRenderer::Output> StudioPreviewRenderer::poll(){
     std::vector<Output> outputs;
     if(stopping_)return outputs;
+    retireInvalidated();
     for(auto& slot:slots_){
         auto& job=*slot;
-        if(!job.frame)continue;
+        if(!job.frame||!sessions_.isCurrent(job.frame->ticket))continue;
         auto& frame=*job.frame;
         if(!job.submitted&&job.error.empty()){
             try{
-                if(job.scene&&(job.cachedDocument!=frame.document||job.cachedSession!=frame.session)){
-                    if(!job.scene->previewResourcesIdle())continue;
+                if(job.scene&&(job.cachedDocument!=frame.document||job.cachedSession!=frame.session||
+                              job.cachedRules!=job.source.rules||job.cachedGamePost!=job.source.gamePost||
+                              job.cachedFps!=job.source.fpsProject||job.cachedLevelHeight!=job.source.levelHeight)){
+                    if(!job.scene->previewResourcesIdle()){
+                        if(std::chrono::steady_clock::now()>=job.deadline)
+                            job.error="Native preview context retirement timed out";
+                        continue;
+                    }
                     job.scene.reset();job.cachedDocument.reset();job.cachedSession=0;
                 }
                 if(!job.scene){
@@ -79,6 +90,8 @@ std::vector<StudioPreviewRenderer::Output> StudioPreviewRenderer::poll(){
                         throw std::runtime_error("Native offscreen preview unavailable");
                     job.scene=std::make_unique<StudioScene>(std::move(device));
                     job.cachedDocument=frame.document;job.cachedSession=frame.session;
+                    job.cachedRules=job.source.rules;job.cachedGamePost=job.source.gamePost;
+                    job.cachedFps=job.source.fpsProject;job.cachedLevelHeight=job.source.levelHeight;
                 }
                 // The normal map model streamer is shared, not reimplemented.
                 job.scene->preloadSceneModels(*job.source.map,job.source.fpsProject,job.source.levelHeight,
@@ -124,9 +137,27 @@ std::vector<StudioPreviewRenderer::Output> StudioPreviewRenderer::poll(){
     }
     return outputs;
 }
-void StudioPreviewRenderer::close(Id owner,Id session){sessions_.close(owner,session);}
-void StudioPreviewRenderer::closeOwner(Id owner){sessions_.closeOwner(owner);}
-void StudioPreviewRenderer::closeProject(const std::string& project){sessions_.closeProject(project);}
+void StudioPreviewRenderer::retireInvalidated(){
+    for(auto& slot:slots_){
+        auto& job=*slot;
+        const bool stale=job.frame&&!sessions_.isCurrent(job.frame->ticket);
+        const bool closed=job.cachedSession&&!sessions_.hasSession(job.cachedSession);
+        if(!stale&&!closed)continue;
+        // A slot can still contain the idle cache of a different session.
+        // Do not discard its current, valid ticket on that account.
+        if(job.frame&&!stale)continue;
+        if(job.scene){
+            job.scene->cancelMapCapture();
+            if(!job.scene->previewResourcesIdle())continue;
+        }
+        if(job.frame)sessions_.finish(job.frame->ticket);
+        // Keep a cache only for a still-open session with no cancelled work.
+        job=Slot{};
+    }
+}
+void StudioPreviewRenderer::close(Id owner,Id session){sessions_.close(owner,session);retireInvalidated();}
+void StudioPreviewRenderer::closeOwner(Id owner){sessions_.closeOwner(owner);retireInvalidated();}
+void StudioPreviewRenderer::closeProject(const std::string& project){sessions_.closeProject(project);retireInvalidated();}
 bool StudioPreviewRenderer::shutdown(){
     stopping_=true;
     // Do not schedule new draws on shutdown. Retire already recorded work;

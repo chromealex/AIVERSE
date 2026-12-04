@@ -15,10 +15,12 @@ int main(){
     AIVERSE_TEST_CHECK(rejected([&]{p.begin(1,one,2048,2048);}));
     auto f=p.begin(1,one,1024,768),g=p.begin(2,two,1024,768);
     AIVERSE_TEST_CHECK(f&&g&&f->camera==a&&g->camera==b);
+    AIVERSE_TEST_CHECK(p.hasSession(one)&&p.isCurrent(f->ticket)&&p.isCurrent(g->ticket));
     AIVERSE_TEST_CHECK(!p.begin(1,one,100,100));
     auto three=p.open(1,doc,a);
     AIVERSE_TEST_CHECK(!p.begin(1,three,100,100));
     a.x=2;p.update(1,one,doc,a);
+    AIVERSE_TEST_CHECK(!p.isCurrent(f->ticket)&&p.hasSession(one)&&p.inFlightCount()==2);
     AIVERSE_TEST_CHECK(!p.finish(f->ticket));
     AIVERSE_TEST_CHECK(p.finish(g->ticket));
     AIVERSE_TEST_CHECK(!p.finish(g->ticket));
@@ -30,6 +32,7 @@ int main(){
     AIVERSE_TEST_CHECK(newer&&newer->document.revision==2);
     p.closeOwner(1);
     AIVERSE_TEST_CHECK(p.sessionCount()==1&&p.inFlightCount()==1);
+    AIVERSE_TEST_CHECK(!p.hasSession(one)&&!p.isCurrent(newer->ticket));
     AIVERSE_TEST_CHECK(!p.finish(newer->ticket));
     auto last=p.begin(2,two,100,100);
     AIVERSE_TEST_CHECK(last&&last->camera==b&&last->document.revision==1);
