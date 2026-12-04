@@ -4,6 +4,7 @@
 #include "SpectraFunctionalSheet.h"
 #include "SpectraFunctionalOptics.h"
 #include "SpectraFunctionalLighting.h"
+#include "SpectraFunctionalTransport.h"
 #include <array>
 #include <cmath>
 
@@ -117,6 +118,7 @@ struct Definition {
     float scale=1, timeScale=1, timeOffset=0;
     Curve strength{};
     float envelopeDuration=1;
+    Transport transport{};
     std::array<Part,kMaxParts> parts{};
     size_t count=0;
     std::array<Mask,kMaxMasks> masks{};
@@ -126,7 +128,7 @@ struct Definition {
         if(!volume::bounded(origin,1e6f)||!volume::bounded(drift,100)||
            !volume::between(scale,.01f,100)||!volume::between(timeScale,.001f,16)||
            !volume::between(timeOffset,0,kMaxTime)||!strength.valid()||
-           !volume::between(envelopeDuration,.001f,kMaxTime)||count>kMaxParts||maskCount>kMaxMasks)return false;
+           !volume::between(envelopeDuration,.001f,kMaxTime)||count>kMaxParts||maskCount>kMaxMasks||!transport.valid())return false;
         const uint32_t allowed=(uint32_t(1)<<maskCount)-1u;
         if(globalMaskBits&~allowed)return false;
         for(size_t i=0;i<maskCount;++i)if(!masks[i].valid())return false;
@@ -181,9 +183,13 @@ private:
     Sample evaluate(float3 world,float seconds,uint32_t detail)const{
         Sample out;
         const float t=seconds*def_.timeScale+def_.timeOffset;
-        const auto p=(world-def_.origin-def_.drift*t)*(1.f/def_.scale);
-        const float global=def_.strength.at(t/def_.envelopeDuration)*maskWeight(p,t,def_.globalMaskBits);
+        const auto maskPos=(world-def_.origin-def_.drift*t)*(1.f/def_.scale);
+        const auto p=transportPoint(maskPos,t,def_.transport,detail);
+        const float global=def_.strength.at(t/def_.envelopeDuration)*maskWeight(maskPos,t,def_.globalMaskBits);
         if(global<=0)return out;
+        const float coupling=def_.transport.coupling;
+        const float burn=burnFraction(p,t,def_.transport,detail);
+        const float cooling=1-burn;
         float weight=0;
         for(size_t i=0;i<def_.count;++i){
             const Part& f=def_.parts[i];
@@ -235,15 +241,17 @@ private:
                 const float erosion=f.noise*(1-support)*std::clamp((.55f-v)*2,0.f,1.f);
                 w*=std::max(0.f,1-erosion);
             }
-            w*=maskWeight(p,t,f.maskBits&~def_.globalMaskBits);
-            out.density+=f.density*w;
+            w*=maskWeight(maskPos,t,f.maskBits&~def_.globalMaskBits);
+            const bool hot=f.thermalKelvin>0&&f.thermalGain>0;
+            const bool dark=!hot&&f.emission.x==0&&f.emission.y==0&&f.emission.z==0;
+            out.density+=w*(f.density*(dark?1-coupling*burn:1)+(hot?def_.transport.sootYield*coupling*cooling:0));
             const float heat=reactionHeat(std::max(0.f,1-f.cooling*h),support,f.reactionContrast);
             out.temperature+=f.temperature*w*heat;
             out.emission=out.emission+f.emission*w;
             if(f.thermalKelvin>0){
                 const float kelvin=650+(f.thermalKelvin-650)*heat;
                 const float root=1-f.rootFade*(1-sheetSmooth(h*3.5f));
-                out.emission=out.emission+thermalTint(kelvin)*(w*f.thermalGain*heat*heat*root);
+                out.emission=out.emission+thermalTint(kelvin)*(w*f.thermalGain*heat*heat*root*(1-coupling*cooling));
             }
             out.velocity=out.velocity+(def_.drift+(f.drift+f.acceleration*a)*def_.scale)* (w*def_.timeScale);
             weight+=w;
