@@ -23,3 +23,25 @@ python3.12 -B tests/vivid/reference_report.py "$LOG" --encode "$RUN_JSON"
 Compare two `--hair` runs from the same 678 × 576 viewport with `python3.12 -B tests/vivid/hair_samples.py BEFORE.json AFTER.json` in the generator environment. This reports isolated dark samples with at least seven neighbours brighter by more than 35 grayscale levels in fixed rectangles. Inspect framing, density and highlights separately. The first actor can shift slightly while loading. A lower count alone does not establish visual quality.
 
 For 24 idle samples per actor use `python3.12 -B tests/vivid/hair_samples.py --idle BEFORE.json AFTER.json` with two full runs. This measures isolated dots across sampled poses. It does not measure frame-to-frame flicker at native playback speed.
+
+## Consecutive Metal frames
+
+Run the same harness with `--sequence` as the third argument from apps/studio-web.
+The fixture must contain VividActors and the checkout must include tests/vivid/portrait_sequence.py.
+Install ffmpeg and ffprobe with libx264 support. Use a stable viewport up to 524288 pixels,
+for example 678 × 576. Keep at least 512 MiB free before each burst. Allow 240 MiB for the readback buffer and space for one RGBA
+stream plus nine MP4 files. Each run writes unique filenames. The harness removes
+its temporary RGBA stream only after checking every decoded presentation time.
+The MP4 uses lossy H.264 4:4:4 with no retouching or interpolated frames. Use PNG
+mode for pixel comparisons.
+
+The host accepts a sequence request only for the fixture selected at launch by the
+harness. It waits for Metal after each submitted frame, records the RHI serial
+and CPU frame start in microseconds, and writes the burst after 120 frames.
+The .frames table contains serial, timestamp, width and height. Recheck with
+`python3.12 -B tests/vivid/portrait_sequence.py /path/to/RUN-*.frames`.
+A continuous serial sequence proves that no submitted frames were skipped. It
+does not prove stable pacing, unique poses or a blink in every short idle window.
+Use the separate talk timing window for normal preview frame times. Peak RSS
+includes capture buffers. The smile commands run on the web clock, so compare
+their visible onset and return before comparing frame indices between runs.

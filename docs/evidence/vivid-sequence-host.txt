@@ -1,0 +1,41 @@
+2026-12-04 Apple M3 Ultra, Studio Debug Metal, isolated VividActors fixture, run vmx8oaku4.
+120 consecutive RHI serials in each clip, 1080 frames. ffprobe PTS checked against CPU frame starts.
+Times include readback during bursts. Normal playback metrics below exclude all readbacks.
+Load ms {'iris': 4998, 'ama': 3315, 'luca': 3180}. Peak sampled RSS 1899504 KiB including burst buffer, excluding WebKit.
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.47 18.21 2.57 3.2
+ama 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.48 18.24 1.8 3.0
+luca 148 frames, median interval, p95, median submit and last completed GPU (ms) 16.63 18.22 1.81 2.04
+
+vmx8oaku4-ama-live-idle 678 576 120 frames, median/max ms 16.643 32.025 duration to last frame 1.997462
+vmx8oaku4-ama-live-smile 678 576 120 frames, median/max ms 16.665 48.368 duration to last frame 2.048375
+vmx8oaku4-ama-live-talk 678 576 120 frames, median/max ms 16.643 31.362 duration to last frame 1.997839
+vmx8oaku4-iris-live-idle 678 576 120 frames, median/max ms 16.696 49.207 duration to last frame 2.183656
+vmx8oaku4-iris-live-smile 678 576 120 frames, median/max ms 16.681 34.168 duration to last frame 2.015055
+vmx8oaku4-iris-live-talk 678 576 120 frames, median/max ms 16.666 34.297 duration to last frame 2.048004
+vmx8oaku4-luca-live-idle 678 576 120 frames, median/max ms 16.61 50.952 duration to last frame 2.016365
+vmx8oaku4-luca-live-smile 678 576 120 frames, median/max ms 16.636 31.608 duration to last frame 1.997691
+vmx8oaku4-luca-live-talk 678 576 120 frames, median/max ms 16.654 50.728 duration to last frame 2.030766
+
+Inspection of speech samples shows grey incisors even when lips part widely, including Iris frames 50-60 and Luca frame 0.
+Smile onset and return visible. Idle windows too short to verify full eyelid closure for every character.
+Local H.264 4:4:4 videos, no retouch or interpolation. No target-device or parity claim.
+Initial vmx8o9ipo timed out writing the first temporary stream. Removed the partial stream,
+added disk space preflight and extended the sequence timeout before this complete run.
+108b02911f57721833bdc4bfcac65057366e41c338d90873ca87c3a6748d9e16  vmx8oaku4-ama-live-idle.frames
+41a73029d89faf3ab43d300dcb57c600803d36061db075e698ff22d5ef130a83  vmx8oaku4-ama-live-idle.mp4
+e2290159346c954044a1f20988d8af2afd9f4a6f9867ec11813d9cf2f2589347  vmx8oaku4-ama-live-smile.frames
+393c3f5b346e11c1d528c1975dfafac728611ebe7cfd1cf34f1cd843c390848b  vmx8oaku4-ama-live-smile.mp4
+b589a2f38a4a8e8031b750c71f36a84ec116a805a48433cc1b389d7f0a41a092  vmx8oaku4-ama-live-talk.frames
+1705dc68cad6b3bbc8cfb570f20587b9887f4804f4772991c32c6ef2410ffd90  vmx8oaku4-ama-live-talk.mp4
+4dc9a02be33b2e633d4fafe33046d105d2f4d4643731d17568f104f87acbe237  vmx8oaku4-iris-live-idle.frames
+dd60e5d6ecd371b209121a9e75bd44c34893e3d1ae51a9d61f3fc65f37de14a8  vmx8oaku4-iris-live-idle.mp4
+447b39286682323eadaf4eca92eb9f57078596c805cd9bc7f7cb8b8682a58245  vmx8oaku4-iris-live-smile.frames
+846ff7d8a43e8a860eaf43498ff297cc95ff8ab900d1360dc22fb9912fc233c7  vmx8oaku4-iris-live-smile.mp4
+a42a14343474d2e7ed9b6a0efda45fac4e671770fffb7024e679b41949b1f6da  vmx8oaku4-iris-live-talk.frames
+7adb0cb304abf6103f64fa0102210dc4a7560655f30eef9c55fc8f03d00866e6  vmx8oaku4-iris-live-talk.mp4
+0406f55f13cb89fdc85c09134975f14dc8c769045b1809e873c3067cb4c5a07a  vmx8oaku4-luca-live-idle.frames
+0a6b689e994c9fb5334e52b8f10a26e93420f1564ab99956876ae66cf66be606  vmx8oaku4-luca-live-idle.mp4
+63eb51378a4aead29429f3d925a7a5c9655d86fbd41f0826a984baeed1f42668  vmx8oaku4-luca-live-smile.frames
+c519cedfd5f53176e8512999c9e0005406b1b27c2fe357d952aaa8084d7159e8  vmx8oaku4-luca-live-smile.mp4
+c15f9209c5a310c2379beb543d2a70d7d7f5335514029ef8c4bd88daf47980c3  vmx8oaku4-luca-live-talk.frames
+7e77bd36dd88ce8b3673691b9a8e4f64c412728542c58eaf3a637ed19b327d49  vmx8oaku4-luca-live-talk.mp4

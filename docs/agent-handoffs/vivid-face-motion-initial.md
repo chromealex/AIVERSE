@@ -6,3 +6,5 @@ Follow-up at 1b3803607. Complete the missing cheekSquint channels in VividActors
 Transition follow-up at 160c9a7ef. Preserve direct paused selection and speech sampling. Blend from the current face when interrupted, animate mouth and cheeks with a small offset, reset on model change. Verify cadence, recovery, identity and real Studio sequences.
 
 Follow-up at c52f3f3af. Add localized facial refinement and expression-driven cheek and lid relief to the optional VividActors package. Preserve neutral vertex positions, UV seams and rig bindings. Check topology, motion, runtime cost and native portraits against vmx8mmoox.
+
+Follow-up at 58919f89b. Capture bounded sequences from the isolated character viewport, validate RHI serials and frame times, compare idle, smile and live speech on three actors. Keep capture costs separate.

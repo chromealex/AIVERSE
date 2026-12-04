@@ -4015,7 +4015,9 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
             renderer_.resolvePostFx();
             device_->endPass();
             const bool compiling=actor && renderer_.hasPendingModelPipelineJobs();
-            if(!thumbnailPath_.empty() && submitted && synced && !compiling) {
+            if(portraitSequence_.active()) {
+                portraitSequence_.request(*device_,facialBinding.guid(),submitted && synced && !compiling,frameStart);
+            } else if(!thumbnailPath_.empty() && submitted && synced && !compiling) {
                 // Square crop of the upper middle (the head in the face
                 // camera), box-filtered down to 256 px.
                 device_->captureNextFrame([path=std::move(thumbnailPath_),crop=thumbnailCrop_](int w,int h,std::vector<uint8_t> rgba) {
@@ -4047,6 +4049,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
                 thumbnailPath_.clear();
             }
             device_->endFrame();
+            if(portraitSequence_.active())portraitSequence_.drain(*device_);
             facialReady_=submitted && synced && !compiling;
             static const bool timings=std::getenv("AIVERSE_VIVID_TIMINGS")!=nullptr;
             if(timings && facialReady_ && elapsed>0) {

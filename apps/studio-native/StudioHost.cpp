@@ -1063,6 +1063,12 @@ void StudioHost::pollAgentRequests() {
             p.set("view", Json::string(view));
             (void)request("studio.humanCamera", p);
         }
+        if(r.getBool("sequence")) {
+            const auto* fixture=std::getenv("AIVERSE_VIVID_SEQUENCE_FIXTURE");
+            if(!fixture || root!=fs::path(fixture) || root.filename()!="fixture")return;
+            onScene([&] { activeHumanRenderer()->capturePortraitSequence((out/id).string()); });
+            return;
+        }
         onScene([&] { activeHumanRenderer()->captureFacialThumbnail((out / (id + ".png")).string(), false); });
     } catch (const std::exception&) {}
 }

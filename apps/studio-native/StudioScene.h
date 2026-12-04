@@ -1,4 +1,5 @@
 #include <tuple>
+#include "StudioPortraitSequence.h"
 #include "engine/bake/CapturedBake.h"
 // macOS-only native preview: AIVERSE gfx::Device + Renderer3D over a CAMetalLayer.
 // No ImGui, no CPU texture readback, no dependency on UI component hierarchy.
@@ -347,6 +348,9 @@ public:
                     std::string* error=nullptr) const noexcept;
     // Next shown character frame → square PNG around the head (preset cards).
     // crop=false: whole viewport (agent snapshots), at most 1280 px wide.
+    void capturePortraitSequence(const std::string& base){
+        if(device_)portraitSequence_.start(*device_,base,facialFramedGuid_);
+    }
     void captureFacialThumbnail(std::string path,bool crop=true){thumbnailPath_=std::move(path);thumbnailCrop_=crop;}
     // Assets panel thumbnails: a content model rendered offscreen (one per frame) and written as a PNG.
     // Finished assets (written or failed) are reported once by takeFinishedThumbnails().
@@ -735,6 +739,7 @@ private:
     std::string spectraProject_;
     std::chrono::steady_clock::time_point facialFrameStart_{};
     std::string facialFramedGuid_; // character the camera was last framed on
+    StudioPortraitSequence portraitSequence_;
     std::string thumbnailPath_;   // pending preset thumbnail capture
     bool thumbnailCrop_=true;
     uint64_t facialCameraSerial_=0; // last applied character-editor camera view

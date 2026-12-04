@@ -1,12 +1,12 @@
 // Run from an isolated Studio web checkout. Never target a user's active project.
 import {createServer} from 'vite';
 import {spawn,execFileSync} from 'node:child_process';
-import {readFileSync,writeFileSync,existsSync,mkdirSync,renameSync,statSync} from 'node:fs';
+import {readFileSync,writeFileSync,existsSync,mkdirSync,renameSync,statSync,statfsSync,unlinkSync} from 'node:fs';
 import {join,dirname} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 
 const [app,project,ref='']=process.argv.slice(2);
-const hairOnly=ref==='--hair';
+const hairOnly=ref==='--hair',sequence=ref==='--sequence';
 if(!app||!project?.endsWith('/fixture/Fixture.aiverse')||!existsSync(project))throw Error('Expected Studio binary and isolated fixture/Fixture.aiverse');
 const folder=join(dirname(project),'.aiverse');
 const run='v'+Date.now().toString(36);
@@ -30,10 +30,10 @@ const server=await createServer({server:{host:'127.0.0.1',port:4173,strictPort:t
             await new Promise(r=>setTimeout(r,250));
             let snapshot;try{snapshot=await invoke('studio.snapshot',{})}catch{continue}
             if(snapshot.project?.path!==${JSON.stringify(dirname(project))})continue;
-            return comparePortraits(document.querySelector('#root'),${JSON.stringify(hairOnly?'':ref)},async id=>{
+            return comparePortraits(document.querySelector('#root'),${JSON.stringify(hairOnly||sequence?'':ref)},async id=>{
               const response=await fetch('/capture/'+id,{method:'POST',headers:{'X-Vivid-Run':'${run}'}});
               if(!response.ok)throw Error(await response.text());
-            },${JSON.stringify(hairOnly)});
+            },${JSON.stringify(hairOnly)},${JSON.stringify(sequence)});
           }
           throw Error('Fixture not open');
         }
@@ -50,17 +50,27 @@ const server=await createServer({server:{host:'127.0.0.1',port:4173,strictPort:t
         if(/^\/capture\/(ada|iris|ama|luca)-timing-(start|end)$/.test(url)){
           console.log(url.slice(9));res.end('ok');return;
         }
-        if(!/^\/capture\/(ada|iris|ama|luca|bob|long)-(0|45|90|smile|smile-45|transition-\d{1,2}|idle-\d{1,2}|talk-\d{1,2})$/.test(url))return next();
+        const burst=sequence && /^\/capture\/(iris|ama|luca)-live-(talk|idle|smile)$/.test(url);
+        if(!burst && !/^\/capture\/(ada|iris|ama|luca|bob|long)-(0|45|90|smile|smile-45|transition-\d{1,2}|idle-\d{1,2}|talk-\d{1,2})$/.test(url))return next();
         const id=run+'-'+url.slice(9);
+        if(burst){
+          const {bavail,bsize}=statfsSync(folder);
+          if(bavail*bsize<512*1024*1024)throw Error('Need 512 MiB free before each sequence');
+        }
         if(existsSync(request))throw Error('Snapshot queue busy');
-        writeFileSync(request+'.'+run,JSON.stringify({id}),{flag:'wx'});
+        writeFileSync(request+'.'+run,JSON.stringify({id,sequence:burst}),{flag:'wx'});
         renameSync(request+'.'+run,request);
-        const file=join(out,id+'.png'),start=performance.now();
+        const file=join(out,id+(burst?'.frames':'.png')),start=performance.now();
         for(;;){
           if(existsSync(join(out,id+'.error')))throw Error('Native capture rejected '+id);
-          if(existsSync(file)&&statSync(file).size>12&&readFileSync(file).subarray(-8,-4).toString()==='IEND')break;
-          if(performance.now()-start>10000)throw Error('Capture timeout '+id);
+          if(burst && existsSync(file))break;
+          if(!burst && existsSync(file)&&statSync(file).size>12&&readFileSync(file).subarray(-8,-4).toString()==='IEND')break;
+          if(performance.now()-start>(burst?90000:10000))throw Error('Capture timeout '+id);
           await sleep(15);
+        }
+        if(burst){
+          execFileSync('python3.12',['-B','../../tests/vivid/portrait_sequence.py',file,'--encode'],{stdio:'inherit'});
+          unlinkSync(join(out,id+'.rgba'));
         }
         records.push({id,ms:performance.now()});
         if(!id.includes('-talk-')&&!id.includes('-idle-'))console.log(id);
@@ -71,13 +81,13 @@ const server=await createServer({server:{host:'127.0.0.1',port:4173,strictPort:t
 }]});
 try{
   await server.listen();console.log(run);
-  child=spawn(app,['--dev','--project',project],{stdio:'inherit',env:{...process.env,AIVERSE_VIVID_TIMINGS:'1'}});
+  child=spawn(app,['--dev','--project',project],{stdio:'inherit',env:{...process.env,...(sequence?{AIVERSE_VIVID_SEQUENCE_FIXTURE:dirname(project)}:{}),AIVERSE_VIVID_TIMINGS:'1'}});
   for(let i=0;i<2000&&!done;i++){
     await sleep(250);
     if(child.exitCode!==null||child.signalCode)throw Error('Studio exited');
     peak=Math.max(peak,Number(execFileSync('ps',['-o','rss=','-p',String(child.pid)],{encoding:'utf8'})));
   }
-  if(!done||done.error||records.length!==(hairOnly?15:ref?272:204))throw Error(done?.error||'Incomplete run');
+  if(!done||done.error||records.length!==(sequence?9:hairOnly?15:ref?272:204))throw Error(done?.error||'Incomplete run');
   writeFileSync(join(out,run+'.json'),JSON.stringify({...done,peakRssKiB:peak,records},null,2));
   console.log('PASS',run,done.load,peak);
 }finally{child?.kill();await server.close()}
