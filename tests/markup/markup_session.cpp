@@ -1,4 +1,6 @@
 #include "engine/markup/MarkupSession.h"
+#include "engine/markup/MarkupImage.h"
+#include "engine/render/CameraPng.h"
 #include <cstdlib>
 #include <limits>
 #include <iostream>
@@ -91,5 +93,23 @@ int main() {
     check(!s.snapshot(a));
     s.invalidate();
     check(!s.matches(b));
+    const FrameKey small{3, 5, 64, 32};
+    const std::vector<std::uint8_t> pixels(64*32*4, 17);
+    auto clean=attachmentImage(small,pixels,{},32);
+    check(clean && clean->width==32 && clean->height==16);
+    check(clean->rgba[0]==17 && clean->rgba[3]==255);
+    const std::vector<Stroke> marks{{Tool::Pen,{{0,.5f},{1,.5f}}}};
+    auto marked=attachmentImage(small,pixels,marks,64);
+    check(marked && marked->rgba[(16*64+32)*4]==255);
+    check(marked->rgba[0]==17 && pixels[0]==17 && pixels[(16*64+32)*4]==17);
+    check(!attachmentImage(small,pixels,{{Tool::Arrow,{{0,0},{nan,1}}}}));
+    check(!attachmentImage(small,std::span<const std::uint8_t>{},marks));
+    for(auto tool:{Tool::Rectangle,Tool::Ellipse,Tool::Arrow})
+        check(attachmentImage(small,pixels,{{tool,{{.2f,.2f},{.8f,.8f}}}}).has_value());
+    std::vector<std::uint8_t> png;
+    check(aiverse::render::cameraEncodePngRgba8(marked->width,marked->height,marked->rgba,png));
+    check(png.size()>8 && png[0]==137 && png[1]==80 && png[2]==78 && png[3]==71);
+    const auto mapped=agentClipboardText(*packet,{a,123,{},7});
+    check(mapped && mapped->find("Map index: 7")!=std::string::npos);
     std::cout << "MARKUP session checks passed\n";
 }
