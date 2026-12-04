@@ -27,6 +27,8 @@
     "docs/evidence/vivid-creator-finish-mac.json",
     "docs/evidence/vivid-creator-finish-mac.log.txt",
     "docs/evidence/vivid-dermis-host.txt",
+    "docs/evidence/vivid-dermis-mac.json",
+    "docs/evidence/vivid-dermis-mac.log.txt",
     "docs/evidence/vivid-enamel-mac.json",
     "docs/evidence/vivid-enamel-mac.log.txt",
     "docs/evidence/vivid-face-motion-mac.json",
@@ -247,7 +249,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Appearance graph, MCP and both asset packs. Rechecked with VIVID eyes and character transfer. Rechecked with VIVID portrait refinements. Rechecked with VIVID speech. Check individual normal and roughness maps, mip detail and all style bindings.",
+      "note": "Appearance graph, MCP and both asset packs. Rechecked with VIVID eyes and character transfer. Rechecked with VIVID portrait refinements. Rechecked with VIVID speech. Check individual normal and roughness maps, mip detail and all style bindings. Verified matching pairs across libraries, individual map bindings, 4x sampling, lighting sweeps and 9 motion clips.",
       "evidence": [
         "tests/vivid/human_appearance.cpp",
         "tests/vivid/skin_surface.py",
@@ -265,7 +267,8 @@
         "docs/evidence/vivid-enamel-mac.log.txt",
         "docs/evidence/vivid-aperture-mac.log.txt",
         "docs/evidence/vivid-cornea-mac.log.txt",
-        "docs/evidence/vivid-contour-mac.log.txt"
+        "docs/evidence/vivid-contour-mac.log.txt",
+        "docs/evidence/vivid-dermis-mac.log.txt"
       ]
     },
     "handoff": {
@@ -313,6 +316,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-contour-mac.json"
+    "docs/evidence/vivid-dermis-mac.json"
   ]
 }

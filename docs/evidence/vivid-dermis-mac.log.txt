@@ -1,0 +1,1515 @@
+PASS WKWebView StudioSession discovery, ANIMA, pose, VITAL, exam, undo/redo, reopen, spacing {"widths":[{"width":240,"count":17,"min":8},{"width":300,"count":17,"min":8},{"width":356,"count":17,"min":8},{"width":360,"count":17,"min":8},{"width":361,"count":17,"min":8},{"width":475,"count":17,"min":8},{"width":670,"count":17,"min":8},{"width":671,"count":17,"min":8},{"width":920,"count":17,"min":8},{"width":1400,"count":17,"min":8}],"score":3,"otherTabs":4}
+2026-12-03 macOS 15.6 arm64 Apple M3 Ultra, development WKWebView, isolated Studio project
+Standalone window control exclusion checked for every header child, including at 356, 360 and 361 CSS px.
+XR hardware NOT RUN. xcrun devicectl list devices found 0 Vision Pro entries.
+adb devices -l returned 0 devices. system_profiler SPUSBDataType found 0 matching XR devices.
+Chrome via native stdio MCP, exerciseAtlas score 3/3, 10 widths, 17 controls, min 8 px.
+aiverse_anatomy_test
+Anatomy localization, links, hidden measurements and LOD identity passed
+        1.61 real         1.50 user         0.05 sys
+           211550208  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               12371  page reclaims
+                 819  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                1728  involuntary context switches
+         19956721524  instructions retired
+          5588810479  cycles elapsed
+           127764992  peak memory footprint
+aiverse_anatomy_rig_test
+MotionWeave pose, VIVID proportions, breathing and bilateral bindings passed
+        0.62 real         0.55 user         0.02 sys
+            88195072  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                4736  page reclaims
+                 883  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                 743  involuntary context switches
+          7341503301  instructions retired
+          2098892549  cycles elapsed
+            53512576  peak memory footprint
+aiverse_vital_test
+VITAL timed responses, random seek and recording replay passed
+        0.04 real         0.03 user         0.00 sys
+             6602752  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                 558  page reclaims
+                  80  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                  93  involuntary context switches
+           414423943  instructions retired
+           127646807  cycles elapsed
+             2556928  peak memory footprint
+aiverse_anatomy_atlas_test
+Reopened exam, score recomputation and synthetic stereo rays passed. No hardware submission.
+        0.47 real         0.41 user         0.02 sys
+            81739776  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                4336  page reclaims
+                 888  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                 652  involuntary context switches
+          5365564323  instructions retired
+          1561650608  cycles elapsed
+            59837056  peak memory footprint
+PASS WKWebView StudioSession discovery, GPU parity, mask, undo/redo, NIfTI, comparison, reopen, spacing {"widths":[{"width":240,"count":16,"min":8},{"width":300,"count":16,"min":8},{"width":475,"count":16,"min":8},{"width":476,"count":16,"min":8},{"width":670,"count":16,"min":8},{"width":671,"count":16,"min":8},{"width":920,"count":16,"min":8},{"width":1400,"count":16,"min":8}],"covered":4935,"meanError":0.03970706434580103}
+aiverse_volume_test
+Verified volume formats, block edges, LODs, series, cache eviction and corrupted data
+        0.15 real         0.13 user         0.00 sys
+            18628608  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                1309  page reclaims
+                  61  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                 167  involuntary context switches
+          1962836711  instructions retired
+           501251466  cycles elapsed
+            12372352  peak memory footprint
+aiverse_volume_renderer_test
+Volume projection, linked physical cursor, mesh depth, interpolation and overlays passed
+        0.09 real         0.07 user         0.00 sys
+             6291456  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                 555  page reclaims
+                  68  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                 144  involuntary context switches
+           939970574  instructions retired
+           302495709  cycles elapsed
+             2491584  peak memory footprint
+aiverse_medical_import_test
+DICOM grouping, signed samples, rejected stacks and NIfTI geometry passed
+        0.02 real         0.01 user         0.00 sys
+             5881856  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                 527  page reclaims
+                  69  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                  66  involuntary context switches
+           137072696  instructions retired
+            50877392  cycles elapsed
+             1983360  peak memory footprint
+aiverse_volume_segmentation_test
+Mask edit, history, surface, calibrated export and suggestion review passed
+        0.02 real         0.00 user         0.00 sys
+             5898240  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                 520  page reclaims
+                  76  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                  76  involuntary context switches
+           134819997  instructions retired
+            49459287  cycles elapsed
+             1885056  peak memory footprint
+aiverse_volume_registration_test
+Translation, rotation, pivot, residuals and ambiguous registration passed
+        0.02 real         0.00 user         0.00 sys
+             5685248  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                 523  page reclaims
+                  60  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                  80  involuntary context switches
+           129453409  instructions retired
+            48264077  cycles elapsed
+             1934208  peak memory footprint
+aiverse_volume_comparison_test
+Chronology, common support, size, localized change and quantitative export passed
+        0.02 real         0.00 user         0.00 sys
+             5914624  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                 525  page reclaims
+                  72  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                  66  involuntary context switches
+           133630948  instructions retired
+            49602503  cycles elapsed
+             1966976  peak memory footprint
+PASS WKWebView StudioSession discovery, branch divergence, step, bookmark, export, rewind, restore, event [{"width":240,"count":24,"min":8},{"width":300,"count":24,"min":8},{"width":360,"count":24,"min":8},{"width":670,"count":24,"min":8},{"width":671,"count":24,"min":8},{"width":920,"count":24,"min":8},{"width":1400,"count":24,"min":8}]
+Timeline checkpoint, replay, isolation, clock, archive and journal passed
+        0.02 real         0.01 user         0.00 sys
+             2949120  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                 309  page reclaims
+                  84  page faults
+                   0  swaps
+                   0  block input operations
+                   2  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                 105  involuntary context switches
+           163733148  instructions retired
+            57117409  cycles elapsed
+             1377024  peak memory footprint
+PASS macOS WKWebView / StudioSession / WebGL2: modeling discovery, demo creation, 420 mm, Slide anchor movement, isolate, revision 2 save/readback, restore, undo, redo {"pixels":[{"time":0,"projected":256,"lastPixel":256,"cap":[255,143,59,255]},{"time":1,"projected":274.65626453910994,"lastPixel":274,"cap":[255,143,59,255]}],"spacing":{"width":1432,"count":33,"min":8},"series":{"width":1440,"count":7,"min":8}}
+Inspector dimensions, topology, clipping, shell restoration and pose anchors passed
+        0.16 real         0.13 user         0.00 sys
+            38797312  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                2502  page reclaims
+                 108  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                 221  involuntary context switches
+          1795057375  instructions retired
+           530394825  cycles elapsed
+            25004032  peak memory footprint
+PASS {"atlas":{"widths":[{"width":240,"count":17,"min":8},{"width":300,"count":17,"min":8},{"width":356,"count":17,"min":8},{"width":360,"count":17,"min":8},{"width":361,"count":17,"min":8},{"width":475,"count":17,"min":8},{"width":670,"count":17,"min":8},{"width":671,"count":17,"min":8},{"width":920,"count":17,"min":8},{"width":1400,"count":17,"min":8}],"score":3,"otherTabs":4},"viewer":{"widths":[{"width":240,"count":16,"min":8},{"width":300,"count":16,"min":8},{"width":475,"count":16,"min":8},{"width":476,"count":16,"min":8},{"width":670,"count":16,"min":8},{"width":671,"count":16,"min":8},{"width":920,"count":16,"min":8},{"width":1400,"count":16,"min":8}],"covered":4935,"meanError":0.03970706434580103}}
+PASS "Base Studio without SDK"
+macOS 15.6 arm64, WKWebView development host, real studio.ops plus ModelGraphPanel.
+Archive used in installed run, SHA-256 2160cfd71dbb6044c1e7d12ba7ea5656dd7b60b0ce261f8cafe764f6ff8ecb7a
+2026-12-03 · macOS arm64, AiverseStudioHTML5 debug WKWebView, isolated test profile
+apps/studio-web/tests/pluginManager.tsx in four fresh processes. Release download from GitHub. Local 1.1.0 fixture reuses module with test metadata.
+install PASS {"installed":"1.0.0","target":"darwin-arm64","latest":"1.0.0","source":"GitHub · chromealex/AIVERSE","size":7509775,"cached":true,"update":false,"warning":"","active":""}
+update PASS {"installed":"1.1.0","target":"darwin-arm64","latest":"1.1.0","source":"isolated test catalog","size":7509762,"cached":true,"update":false,"warning":"","active":"1.0.0"}
+remove PASS {"installed":"","target":"darwin-arm64","latest":"1.1.0","source":"isolated test catalog","size":7509762,"cached":true,"update":false,"warning":"","active":"1.1.0"}
+clean PASS {"installed":"","target":"darwin-arm64","latest":"1.1.0","source":"isolated test catalog","size":7509762,"cached":true,"update":false,"warning":"","active":""}
+Playwright Chrome + Python 3.12 installer using system CA on Mac. 260 px panel width, 10 px vertical gap between wrapped actions.
+Site build: 9 languages, 747 pages. Opened catalog -> plugins. Chrome at 360, 1024 and 1440 px across all locales with SHA-256 expanded: no document overflow. ZIP and tag, hash, localization and images verified by tests/studio_plugin_site.py.
+Installed /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/tmp/tmpgo221bte/plugins/medical-sdk Restart Studio and MCP.
+Installed /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/tmp/tmpgo221bte/plugins/medical-sdk Restart Studio and MCP.
+Removed /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/tmp/tmpgo221bte/plugins/medical-sdk Restart Studio and MCP.
+PASS download, offline install, checksums, rollback, crash recovery, update, downgrade refusal, removal, GitHub tags
+AIVERSE_BUILD_MEDICAL_SDK:BOOL=OFF
+2026-12-03 · Apple M3 Ultra, macOS arm64 · isolated Studio debug WKWebView · Medical SDK 1.0.0 → 1.1.0 via local catalog
+Installed ZIP, apps/studio-web/tests/motionLab.tsx: mirror, frame 55 loss, frame 60 recovery, sync, kinetics, calibration, undo/redo, reopen JSON, playback and field gaps.
+PASS {"gap":8,"playbackObservedMs":83,"recordingBytes":50828,"analysis":"Analysis round trip · 114.0 ms"}
+One software observation from Play to first observed range change. No physical device latency measured.
+Playwright Chrome using anatomy_atlas_preview via native MCP and WebGL. Inspected raised arm from front and back, intermediate pose at oblique angle. Residual shoulder crease. Teaching skin is approximate.
+Camera and USB inventory did not identify a usable test instrument. No device acceptance claimed.
+f91baa01caf471a0d9353fa154a49c06fd52a9d8252befec82c88f5ed351b32c  /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/motion-v11/MedicalSDK-macOS-arm64.zip
+2026-12-03 · macOS arm64, M3 Ultra · AiverseStudioHTML5 debug WKWebView · isolated profile
+Updated 1.1.0 to 1.2.0 with Plugin Manager using a local release catalog. Installed production panel in native Studio test harness.
+apps/studio-web/tests/rehabLab.tsx · 2x tempo, balance, hard stop at 80 degrees, undo, insert rest, redo, annotate, export, delete, reopen and paired cursor at 4 s / 2 s.
+PASS {"workbookBytes":102255,"gap":8,"widths":[1180,300,240]}
+Chrome 1320 x 960 with native MCP and installed plugin. Captured Compare, Balance, Exercise, History. Virtual data only.
+29a231bfee12dc995d6a2119bfd03be206856a754cfe7a4008d741271d8ddf04  /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/rehab-v12/MedicalSDK-macOS-arm64.zip
+At 4.00 s the normalized reference cursor reads 2.00 s and RMS 0.0 mm. Elapsed mode reads 4.00 s, angle difference 87.1 degrees and RMS 125.0 mm.
+Rehab: speed vs pose, measurements, limits, gaps, adaptive sequence and progress replay passed
+Motion: 81 frames, 8 streams, deterministic replay, IK, confidence, calibration, COM, force and sync passed
+        0.99 real         0.90 user         0.03 sys
+            96616448  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                6965  page reclaims
+                 894  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                1105  involuntary context switches
+         10779594626  instructions retired
+          3384380609  cycles elapsed
+            71027328  peak memory footprint
+2026-12-03 · macOS arm64 · Apple M3 Ultra · Medical SDK 1.3.0
+After all development, cmake -S . -B <KINGSTON>/debug, then focused builds.
+Initial make target unknown before regenerating the existing Makefiles. Regenerated and built successfully.
+aiverse_soft_body_test (CPU, mock sink, watchdog timeout, write failure, stale latch, invalid calibration, two synthetic JSON formats, deterministic replay, contact):
+cells=2 maxDriftPct=0.859684 peakSpeed=0.104697 peakN=8.93599 minRatio=0.863751
+cells=4 maxDriftPct=0.534046 peakSpeed=0.0322707 peakN=1.73879 minRatio=0.646241
+aiverse_soft_body_test --metal (all nodes, all ticks, Metal compute and readback):
+cells=2 maxDriftPct=0.859678 peakSpeed=0.104696 peakN=8.936 minRatio=0.863751 gpuMaxMm=3.9e-05
+cells=4 maxDriftPct=0.534046 peakSpeed=0.0322708 peakN=1.73879 minRatio=0.646241 gpuMaxMm=3.43e-05
+Probe reaction depends strongly on resolution. Compare materials at fixed resolution only.
+Then aiverse_soft_body_test --rokoko right, real right Smartgloves II only, 127.0.0.1:14053, LZ4, two seconds, replay identical:
+right samples=61 tracked=61 angle=7.26833..33.835 peakN=0.542291
+No raw packets persisted. The value in N is simulated. No actuator, physical force or vibration verification.
+9/9 focused CTest checks including five Cloth tests, plugin lifecycle, MCP, CPU and GPU.
+Updated 1.2.0 to 1.3.0 in an isolated profile. WKWebView dev harness with installed production plugin, apps/studio-web/tests/softBodyLab.tsx
+PASS {"documentBytes":349,"gap":8,"widths":[1180,300,240]}
+All five tabs, disconnect, undo, JSON import/export, AITS1, Metal compare, layers and reference.
+Chrome with installed extension and native MCP, fixture project at 1320x960. Screenshot sample.png. Only console error was the harness favicon 404.
+[gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+[metal-assets] libraries=0 sourceMisses=0 pipelines=0 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+cells=2 maxDriftPct=0.859678 peakSpeed=0.104696 peakN=8.936 minRatio=0.863751 gpuMaxMm=3.9e-05
+[gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+[metal-assets] libraries=0 sourceMisses=0 pipelines=0 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+cells=4 maxDriftPct=0.534046 peakSpeed=0.0322708 peakN=1.73879 minRatio=0.646241 gpuMaxMm=3.43e-05
+        0.42 real         0.30 user         0.02 sys
+            32686080  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                2272  page reclaims
+                 110  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  16  voluntary context switches
+                1073  involuntary context switches
+          3347977380  instructions retired
+          1189335131  cycles elapsed
+           328321280  peak memory footprint
+Female: verified 43 glTF files, 7 targets each
+Male: verified 43 glTF files, 7 targets each
+a79ac1cfb5dff6bb02cf8c539beb03687fb9e327533512ba6a9d90a79dfaffc1  /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/heads/roots.x2x7jw/VividHeads.zip
+Female: verified 43 glTF files, 38 targets each
+Male: verified 43 glTF files, 38 targets each
+fb1dceb9701e41f35ed8b20fdd6a53a6848df62f03e6568eaf90c5793f7087f9  /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/heads/roots.x2x7jw/VividActors.zip
+VividActors Female five distinct fitted styles, bare and clay verified
+VividActors Male five distinct fitted styles, bare and clay verified
+VividHeads Female five distinct fitted styles, bare and clay verified
+VividHeads Male five distinct fitted styles, bare and clay verified
+VividActors Female 42 mapped skin variants, unit normals and regional roughness passed
+VividActors Male 42 mapped skin variants, unit normals and regional roughness passed
+VividHeads Female 42 mapped skin variants, unit normals and regional roughness passed
+VividHeads Male 42 mapped skin variants, unit normals and regional roughness passed
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.87 17.97 2.55 3.14
+ama 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.63 17.55 2.08 2.97
+luca 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.7 18.03 2.13 1.99
+Female face 4521 -> 13911 vertices, 8608 -> 27280 triangles. Verified seven identity surfaces and six unilateral fold channels.
+Male face 4521 -> 13911 vertices, 8608 -> 27280 triangles. Verified seven identity surfaces and six unilateral fold channels.
+32 linked GLSL 330 / GLES 300 model LOD variants passed
+luca-90 (310, 174, 499, 278) isolated dark pixels 22 -> 0 mean grayscale 52.5 -> 53.07
+iris-0 (265, 103, 417, 166) isolated dark pixels 25 -> 0 mean grayscale 109.54 -> 88.65
+ama-0 (260, 143, 420, 194) isolated dark pixels 0 -> 0 mean grayscale 40.9 -> 39.04
+iris-0 (92, 414, 230, 571) isolated dark pixels 30 -> 0 mean grayscale 85.23 -> 86.83
+iris (266, 91, 416, 177) vmx8ngs13 min median max 13 21.0 36
+iris (266, 91, 416, 177) vmx8nv4ws min median max 0 0.0 1
+iris (92, 414, 230, 571) vmx8ngs13 min median max 18 30.0 53
+iris (92, 414, 230, 571) vmx8nv4ws min median max 0 0.0 1
+luca (264, 133, 415, 217) vmx8ngs13 min median max 7 13.0 20
+luca (264, 133, 415, 217) vmx8nv4ws min median max 0 0.0 0
+...
+----------------------------------------------------------------------
+Ran 3 tests in 0.086s
+
+OK
+fixture 16 16 120 frames, median/max ms 16.668 16.668 duration to last frame 1.983373
+fixture 16 16 120 frames, median/max ms 16.668 16.668 duration to last frame 1.983373
+vmx8oaku4-ama-live-idle 678 576 120 frames, median/max ms 16.643 32.025 duration to last frame 1.997462
+vmx8oaku4-ama-live-smile 678 576 120 frames, median/max ms 16.665 48.368 duration to last frame 2.048375
+vmx8oaku4-ama-live-talk 678 576 120 frames, median/max ms 16.643 31.362 duration to last frame 1.997839
+vmx8oaku4-iris-live-idle 678 576 120 frames, median/max ms 16.696 49.207 duration to last frame 2.183656
+vmx8oaku4-iris-live-smile 678 576 120 frames, median/max ms 16.681 34.168 duration to last frame 2.015055
+vmx8oaku4-iris-live-talk 678 576 120 frames, median/max ms 16.666 34.297 duration to last frame 2.048004
+vmx8oaku4-luca-live-idle 678 576 120 frames, median/max ms 16.61 50.952 duration to last frame 2.016365
+vmx8oaku4-luca-live-smile 678 576 120 frames, median/max ms 16.636 31.608 duration to last frame 1.997691
+vmx8oaku4-luca-live-talk 678 576 120 frames, median/max ms 16.654 50.728 duration to last frame 2.030766
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.47 18.21 2.57 3.2
+ama 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.48 18.24 1.8 3.0
+luca 148 frames, median interval, p95, median submit and last completed GPU (ms) 16.63 18.22 1.81 2.04
+vmx8okoz4-ama-live-idle 678 576 120 frames, median/max ms 16.683 49.733 duration to last frame 2.016031
+vmx8okoz4-ama-live-smile 678 576 120 frames, median/max ms 16.646 34.326 duration to last frame 2.064749
+vmx8okoz4-ama-live-talk 678 576 120 frames, median/max ms 16.66 33.112 duration to last frame 2.016009
+vmx8okoz4-iris-live-idle 678 576 120 frames, median/max ms 16.692 34.878 duration to last frame 2.064276
+vmx8okoz4-iris-live-smile 678 576 120 frames, median/max ms 16.667 53.943 duration to last frame 2.068802
+vmx8okoz4-iris-live-talk 678 576 120 frames, median/max ms 16.674 34.381 duration to last frame 2.047933
+vmx8okoz4-luca-live-idle 678 576 120 frames, median/max ms 16.666 49.263 duration to last frame 2.016179
+vmx8okoz4-luca-live-smile 678 576 120 frames, median/max ms 16.665 49.281 duration to last frame 2.03197
+vmx8okoz4-luca-live-talk 678 576 120 frames, median/max ms 16.649 31.84 duration to last frame 1.998543
+vmx8on58z-ama-live-blink 678 576 120 frames, median/max ms 16.673 33.875 duration to last frame 2.048178
+vmx8on58z-iris-live-blink 678 576 120 frames, median/max ms 16.704 50.244 duration to last frame 2.031484
+vmx8on58z-luca-live-blink 678 576 120 frames, median/max ms 16.667 32.927 duration to last frame 1.999336
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.63 18.34 2.44 3.0
+ama 148 frames, median interval, p95, median submit and last completed GPU (ms) 16.65 18.18 2.17 2.6
+luca 148 frames, median interval, p95, median submit and last completed GPU (ms) 16.66 17.85 1.85 2.07
+vmx8oyx3a-ama-live-idle 678 576 120 frames, median/max ms 16.643 33.864 duration to last frame 1.999091
+vmx8oyx3a-ama-live-smile 678 576 120 frames, median/max ms 16.683 34.216 duration to last frame 2.031354
+vmx8oyx3a-ama-live-talk 678 576 120 frames, median/max ms 16.674 49.456 duration to last frame 2.0483
+vmx8oyx3a-iris-live-idle 678 576 120 frames, median/max ms 16.657 33.264 duration to last frame 2.014149
+vmx8oyx3a-iris-live-smile 678 576 120 frames, median/max ms 16.709 61.113 duration to last frame 2.178171
+vmx8oyx3a-iris-live-talk 678 576 120 frames, median/max ms 16.667 33.384 duration to last frame 2.014604
+vmx8oyx3a-luca-live-idle 678 576 120 frames, median/max ms 16.726 50.997 duration to last frame 2.05003
+vmx8oyx3a-luca-live-smile 678 576 120 frames, median/max ms 16.633 33.525 duration to last frame 1.999055
+vmx8oyx3a-luca-live-talk 678 576 120 frames, median/max ms 16.656 33.038 duration to last frame 1.998786
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.66 18.09 2.76 3.12
+ama 147 frames, median interval, p95, median submit and last completed GPU (ms) 16.66 18.13 1.64 2.73
+luca 148 frames, median interval, p95, median submit and last completed GPU (ms) 16.68 18.22 1.87 2.07
+vmx8pg0hx-ama-live-idle 678 576 120 frames, median/max ms 16.699 48.621 duration to last frame 2.065353
+vmx8pg0hx-ama-live-smile 678 576 120 frames, median/max ms 16.663 50.654 duration to last frame 2.016467
+vmx8pg0hx-ama-live-talk 678 576 120 frames, median/max ms 16.662 51.039 duration to last frame 2.048188
+vmx8pg0hx-iris-live-idle 678 576 120 frames, median/max ms 16.648 32.969 duration to last frame 1.998705
+vmx8pg0hx-iris-live-smile 678 576 120 frames, median/max ms 16.664 34.25 duration to last frame 2.031914
+vmx8pg0hx-iris-live-talk 678 576 120 frames, median/max ms 16.659 32.484 duration to last frame 2.014833
+vmx8pg0hx-luca-live-idle 678 576 120 frames, median/max ms 16.677 51.01 duration to last frame 2.032231
+vmx8pg0hx-luca-live-smile 678 576 120 frames, median/max ms 16.673 48.206 duration to last frame 2.0152
+vmx8pg0hx-luca-live-talk 678 576 120 frames, median/max ms 16.676 33.372 duration to last frame 1.99877
+vmx8pho2n-ama-live-blink 678 576 120 frames, median/max ms 16.647 34.366 duration to last frame 2.015125
+vmx8pho2n-iris-live-blink 678 576 120 frames, median/max ms 16.658 33.992 duration to last frame 2.083284
+vmx8pho2n-luca-live-blink 678 576 120 frames, median/max ms 16.691 32.475 duration to last frame 1.99841
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.66 18.17 1.08 2.94
+ama 115 frames, median interval, p95, median submit and last completed GPU (ms) 16.65 17.94 0.9 3.09
+luca 131 frames, median interval, p95, median submit and last completed GPU (ms) 16.66 17.6 0.9 2.05
+Female: verified 43 glTF files, 38 targets each
+Male: verified 43 glTF files, 38 targets each
+VividActors Female head vertices 13911 -> 22345 triangles 27280 -> 43942 boundary, identity area and original morph samples verified
+VividActors Male head vertices 13911 -> 22345 triangles 27280 -> 43942 boundary, identity area and original morph samples verified
+Female bob median card width 3.18 mm
+Female short median card width 1.46 mm
+Female curls median card width 2.58 mm
+Female long median card width 3.06 mm
+Female waves median card width 3.18 mm
+VividActors Female five distinct fitted styles, bare and clay verified
+Male bob median card width 3.18 mm
+Male short median card width 1.46 mm
+Male curls median card width 2.58 mm
+Male long median card width 3.06 mm
+Male waves median card width 3.18 mm
+VividActors Male five distinct fitted styles, bare and clay verified
+VividActors Female 42 mapped skin variants, unit normals and regional roughness passed
+VividActors Male 42 mapped skin variants, unit normals and regional roughness passed
+a03fb35da3050371a610b57f71eaea5fc35815114560a31f99d800222cd4c117  /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/heads/contour.9D3m4f/VividActors.zip
+Female: verified 43 glTF files, 7 targets each
+Male: verified 43 glTF files, 7 targets each
+VividHeads Female head vertices 4521 -> 14501 triangles 8608 -> 28310 boundary, identity area and original morph samples verified
+VividHeads Male head vertices 4521 -> 14501 triangles 8608 -> 28310 boundary, identity area and original morph samples verified
+Female bob median card width 3.18 mm
+Female short median card width 1.46 mm
+Female curls median card width 2.58 mm
+Female long median card width 3.06 mm
+Female waves median card width 3.18 mm
+VividHeads Female five distinct fitted styles, bare and clay verified
+Male bob median card width 3.18 mm
+Male short median card width 1.46 mm
+Male curls median card width 2.58 mm
+Male long median card width 3.06 mm
+Male waves median card width 3.18 mm
+VividHeads Male five distinct fitted styles, bare and clay verified
+VividHeads Female 42 mapped skin variants, unit normals and regional roughness passed
+VividHeads Male 42 mapped skin variants, unit normals and regional roughness passed
+24864bd16f718d256e500f52d32104dcbbb2cabff40db4ff8ebe1db64a5c4653  /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/heads/contour.9D3m4f/VividHeads.zip
+vmx8pxzgu-ama-live-idle 678 576 120 frames, median/max ms 16.669 49.16 duration to last frame 2.066138
+vmx8pxzgu-ama-live-smile 678 576 120 frames, median/max ms 16.673 49.703 duration to last frame 2.032839
+vmx8pxzgu-ama-live-talk 678 576 120 frames, median/max ms 16.665 34.148 duration to last frame 2.065948
+vmx8pxzgu-iris-live-idle 678 576 120 frames, median/max ms 16.675 49.574 duration to last frame 2.04932
+vmx8pxzgu-iris-live-smile 678 576 120 frames, median/max ms 16.658 49.903 duration to last frame 2.13271
+vmx8pxzgu-iris-live-talk 678 576 120 frames, median/max ms 16.696 93.616 duration to last frame 2.469189
+vmx8pxzgu-luca-live-idle 678 576 120 frames, median/max ms 16.653 49.084 duration to last frame 2.032298
+vmx8pxzgu-luca-live-smile 678 576 120 frames, median/max ms 16.666 49.024 duration to last frame 2.032633
+vmx8pxzgu-luca-live-talk 678 576 120 frames, median/max ms 16.652 33.076 duration to last frame 2.015927
+vmx8pzbyu-ama-live-blink 678 576 120 frames, median/max ms 16.673 33.594 duration to last frame 2.016358
+vmx8pzbyu-iris-live-blink 678 576 120 frames, median/max ms 16.753 32.939 duration to last frame 2.212954
+vmx8pzbyu-luca-live-blink 678 576 120 frames, median/max ms 16.698 53.621 duration to last frame 2.182641
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.65 17.1 1.03 2.97
+ama 129 frames, median interval, p95, median submit and last completed GPU (ms) 16.7 17.22 0.91 3.27
+luca 131 frames, median interval, p95, median submit and last completed GPU (ms) 16.68 17.32 0.89 2.81
+Female: verified 43 glTF files, 38 targets each
+Male: verified 43 glTF files, 38 targets each
+VividActors Female head vertices 13911 -> 22345 triangles 27280 -> 43942 boundary, identity area and original morph samples verified
+VividActors Male head vertices 13911 -> 22345 triangles 27280 -> 43942 boundary, identity area and original morph samples verified
+Female bob median card width 3.18 mm
+Female short median card width 1.46 mm
+Female curls median card width 2.58 mm
+Female long median card width 3.06 mm
+Female waves median card width 3.18 mm
+VividActors Female five distinct fitted styles, bare and clay verified
+Male bob median card width 3.18 mm
+Male short median card width 1.46 mm
+Male curls median card width 2.58 mm
+Male long median card width 3.06 mm
+Male waves median card width 3.18 mm
+VividActors Male five distinct fitted styles, bare and clay verified
+ama 4x nose and cheek slope deviation 0.0235 0.0266
+iris 4x nose and cheek slope deviation 0.0227 0.0247
+leila 4x nose and cheek slope deviation 0.0245 0.0244
+mira 4x nose and cheek slope deviation 0.025 0.026
+sol 4x nose and cheek slope deviation 0.0209 0.0245
+yuna 4x nose and cheek slope deviation 0.025 0.0244
+zuri 4x nose and cheek slope deviation 0.0205 0.024
+VividActors Female 42 mapped skin variants, unit normals and regional roughness passed
+arjun 4x nose and cheek slope deviation 0.0236 0.0255
+dawit 4x nose and cheek slope deviation 0.0255 0.024
+kofi 4x nose and cheek slope deviation 0.0234 0.0245
+luca 4x nose and cheek slope deviation 0.0237 0.0253
+mateo 4x nose and cheek slope deviation 0.0204 0.0222
+omar 4x nose and cheek slope deviation 0.0247 0.0281
+ren 4x nose and cheek slope deviation 0.0251 0.0258
+VividActors Male 42 mapped skin variants, unit normals and regional roughness passed
+74bcdc7b5f2827e6e47cb1bbbe4c3a5d798d3903060c564a2b78c6afa0723876  /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/heads/dermis.oC7Z87/VividActors.zip
+Female: verified 43 glTF files, 7 targets each
+Male: verified 43 glTF files, 7 targets each
+VividHeads Female head vertices 4521 -> 14501 triangles 8608 -> 28310 boundary, identity area and original morph samples verified
+VividHeads Male head vertices 4521 -> 14501 triangles 8608 -> 28310 boundary, identity area and original morph samples verified
+Female bob median card width 3.18 mm
+Female short median card width 1.46 mm
+Female curls median card width 2.58 mm
+Female long median card width 3.06 mm
+Female waves median card width 3.18 mm
+VividHeads Female five distinct fitted styles, bare and clay verified
+Male bob median card width 3.18 mm
+Male short median card width 1.46 mm
+Male curls median card width 2.58 mm
+Male long median card width 3.06 mm
+Male waves median card width 3.18 mm
+VividHeads Male five distinct fitted styles, bare and clay verified
+ama 4x nose and cheek slope deviation 0.0235 0.0266
+iris 4x nose and cheek slope deviation 0.0227 0.0247
+leila 4x nose and cheek slope deviation 0.0245 0.0244
+mira 4x nose and cheek slope deviation 0.025 0.026
+sol 4x nose and cheek slope deviation 0.0209 0.0245
+yuna 4x nose and cheek slope deviation 0.025 0.0244
+zuri 4x nose and cheek slope deviation 0.0205 0.024
+VividHeads Female 42 mapped skin variants, unit normals and regional roughness passed
+arjun 4x nose and cheek slope deviation 0.0236 0.0255
+dawit 4x nose and cheek slope deviation 0.0255 0.024
+kofi 4x nose and cheek slope deviation 0.0234 0.0245
+luca 4x nose and cheek slope deviation 0.0237 0.0253
+mateo 4x nose and cheek slope deviation 0.0204 0.0222
+omar 4x nose and cheek slope deviation 0.0247 0.0281
+ren 4x nose and cheek slope deviation 0.0251 0.0258
+VividHeads Male 42 mapped skin variants, unit normals and regional roughness passed
+1eae74c52f52b59117765f88b78789ddceab2826903bd3b0fe36d7ee599785e8  /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/heads/dermis.oC7Z87/VividHeads.zip
+ama 4x nose and cheek slope deviation 0.0235 0.0266
+iris 4x nose and cheek slope deviation 0.0227 0.0247
+leila 4x nose and cheek slope deviation 0.0245 0.0244
+mira 4x nose and cheek slope deviation 0.025 0.026
+sol 4x nose and cheek slope deviation 0.0209 0.0245
+yuna 4x nose and cheek slope deviation 0.025 0.0244
+zuri 4x nose and cheek slope deviation 0.0205 0.024
+VividActors Female 42 mapped skin variants, unit normals and regional roughness passed
+arjun 4x nose and cheek slope deviation 0.0236 0.0255
+dawit 4x nose and cheek slope deviation 0.0255 0.024
+kofi 4x nose and cheek slope deviation 0.0234 0.0245
+luca 4x nose and cheek slope deviation 0.0237 0.0253
+mateo 4x nose and cheek slope deviation 0.0204 0.0222
+omar 4x nose and cheek slope deviation 0.0247 0.0281
+ren 4x nose and cheek slope deviation 0.0251 0.0258
+VividActors Male 42 mapped skin variants, unit normals and regional roughness passed
+14 matching skin map pairs in both packs
+vmx8qco2m-ama-live-idle 678 576 120 frames, median/max ms 16.733 48.113 duration to last frame 2.131851
+vmx8qco2m-ama-live-smile 678 576 120 frames, median/max ms 16.677 49.061 duration to last frame 2.032142
+vmx8qco2m-ama-live-talk 678 576 120 frames, median/max ms 16.666 34.889 duration to last frame 2.048256
+vmx8qco2m-iris-live-idle 678 576 120 frames, median/max ms 16.701 34.315 duration to last frame 2.281912
+vmx8qco2m-iris-live-smile 678 576 120 frames, median/max ms 16.726 46.457 duration to last frame 2.19594
+vmx8qco2m-iris-live-talk 678 576 120 frames, median/max ms 16.698 34.44 duration to last frame 2.332947
+vmx8qco2m-luca-live-idle 678 576 120 frames, median/max ms 16.663 49.0 duration to last frame 2.032095
+vmx8qco2m-luca-live-smile 678 576 120 frames, median/max ms 16.665 48.506 duration to last frame 2.098371
+vmx8qco2m-luca-live-talk 678 576 120 frames, median/max ms 16.669 34.436 duration to last frame 2.098401
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.7 17.17 1.05 3.42
+ama 148 frames, median interval, p95, median submit and last completed GPU (ms) 16.69 18.16 0.83 3.37
+luca 148 frames, median interval, p95, median submit and last completed GPU (ms) 16.63 17.77 0.89 2.84
+2026-12-04 Apple M3 Ultra, Debug Metal, VividActors dermis.oC7Z87.
+Studio native closeups 678x576, neutral and dramatic at 0/45/90 degrees.
+vmx8pwg6w baseline, vmx8q8gq5 intermediate with excessive pits on the nose,
+vmx8qa6j5 final with narrower, shallower follicles. Compare Ama at neutral 45
+and Iris at neutral 0. Pores visible under grazing light, subtler on outer cheeks.
+Individual seeded normal and roughness maps for the base identity. Fixed UV masks,
+no scan, dynamic wrinkle simulation or map interpolation across blended faces.
+No parity claim, shipping benchmark, mobile test or public release.
+vmx8qaw3h stopped by free-space guard. Retry vmx8qco2m after removing intermediate ZIPs.
+Speech timing excludes readback
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.7 17.17 1.05 3.42
+ama 148 frames, median interval, p95, median submit and last completed GPU (ms) 16.69 18.16 0.83 3.37
+luca 148 frames, median interval, p95, median submit and last completed GPU (ms) 16.63 17.77 0.89 2.84
+
+vmx8pwg6w load ms {'iris': 6267, 'ama': 3607, 'luca': 3685}, sampled peak studio RSS KiB 1708960 excluding helpers.
+vmx8q8gq5 load ms {'iris': 5458, 'ama': 3812, 'luca': 3619}, sampled peak studio RSS KiB 1780416 excluding helpers.
+vmx8qa6j5 load ms {'iris': 5603, 'ama': 5268, 'luca': 3641}, sampled peak studio RSS KiB 1689952 excluding helpers.
+vmx8qco2m load ms {'iris': 7478, 'ama': 3918, 'luca': 3705}, sampled peak studio RSS KiB 2131760 excluding helpers.
+vmx8qco2m-ama-live-idle 678 576 120 frames, median/max ms 16.733 48.113 duration to last frame 2.131851
+vmx8qco2m-ama-live-smile 678 576 120 frames, median/max ms 16.677 49.061 duration to last frame 2.032142
+vmx8qco2m-ama-live-talk 678 576 120 frames, median/max ms 16.666 34.889 duration to last frame 2.048256
+vmx8qco2m-iris-live-idle 678 576 120 frames, median/max ms 16.701 34.315 duration to last frame 2.281912
+vmx8qco2m-iris-live-smile 678 576 120 frames, median/max ms 16.726 46.457 duration to last frame 2.19594
+vmx8qco2m-iris-live-talk 678 576 120 frames, median/max ms 16.698 34.44 duration to last frame 2.332947
+vmx8qco2m-luca-live-idle 678 576 120 frames, median/max ms 16.663 49.0 duration to last frame 2.032095
+vmx8qco2m-luca-live-smile 678 576 120 frames, median/max ms 16.665 48.506 duration to last frame 2.098371
+vmx8qco2m-luca-live-talk 678 576 120 frames, median/max ms 16.669 34.436 duration to last frame 2.098401
+2026-12-04 Apple M3 Ultra, Debug Metal, VividActors contour.9D3m4f.
+Archive baseline roots.x2x7jw. Same original head attributes and morph samples at retained indices.
+Actors 27280 -> 43942 triangles, busts 8608 -> 28310. Neck boundary preserved.
+Baseline female strip medians in mm short 2.66, curls 4.16, long 5.42, bob 5.79, waves 5.88.
+Median strip widths in mm short 1.46, curls 2.58, long 3.06, bob and waves 3.18.
+These measure alpha-mapped hair cards, not individual fibres.
+Native 678x576. Compare vmx8peih5 to vmx8pwg6w, neutral and dramatic at 0/45/90.
+Intermediate vmx8prwyk and vmx8psn74 exposed sharp wavy bends. Final vmx8px58i has relaxed paths.
+Iris now grey-blue with smaller pupils and less prominent reflections. Slight pose drift between shots.
+Lower lashes still clump. Strips can still be distinguished at the temples and shoulders.
+No parity claim, shipping performance result, mobile test or public release.
+Speech timing excludes readback
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.65 17.1 1.03 2.97
+ama 129 frames, median interval, p95, median submit and last completed GPU (ms) 16.7 17.22 0.91 3.27
+luca 131 frames, median interval, p95, median submit and last completed GPU (ms) 16.68 17.32 0.89 2.81
+
+vmx8pwg6w load ms {'iris': 6267, 'ama': 3607, 'luca': 3685}, sampled peak studio RSS KiB 1708960 excluding helpers.
+vmx8px58i load ms {'iris': 6535, 'ama': 3453, 'luca': 3741, 'bob': 4159, 'long': 3576}, sampled peak studio RSS KiB 1823408 excluding helpers.
+vmx8pxzgu load ms {'iris': 5320, 'ama': 3449, 'luca': 3507}, sampled peak studio RSS KiB 2033824 excluding helpers.
+vmx8pxzgu-ama-live-idle 678 576 120 frames, median/max ms 16.669 49.16 duration to last frame 2.066138
+vmx8pxzgu-ama-live-smile 678 576 120 frames, median/max ms 16.673 49.703 duration to last frame 2.032839
+vmx8pxzgu-ama-live-talk 678 576 120 frames, median/max ms 16.665 34.148 duration to last frame 2.065948
+vmx8pxzgu-iris-live-idle 678 576 120 frames, median/max ms 16.675 49.574 duration to last frame 2.04932
+vmx8pxzgu-iris-live-smile 678 576 120 frames, median/max ms 16.658 49.903 duration to last frame 2.13271
+vmx8pxzgu-iris-live-talk 678 576 120 frames, median/max ms 16.696 93.616 duration to last frame 2.469189
+vmx8pxzgu-luca-live-idle 678 576 120 frames, median/max ms 16.653 49.084 duration to last frame 2.032298
+vmx8pxzgu-luca-live-smile 678 576 120 frames, median/max ms 16.666 49.024 duration to last frame 2.032633
+vmx8pxzgu-luca-live-talk 678 576 120 frames, median/max ms 16.652 33.076 duration to last frame 2.015927
+vmx8pzbyu load ms {'iris': 5464, 'ama': 8074, 'luca': 3536}, sampled peak studio RSS KiB 1907968 excluding helpers.
+vmx8pzbyu-ama-live-blink 678 576 120 frames, median/max ms 16.673 33.594 duration to last frame 2.016358
+vmx8pzbyu-iris-live-blink 678 576 120 frames, median/max ms 16.753 32.939 duration to last frame 2.212954
+vmx8pzbyu-luca-live-blink 678 576 120 frames, median/max ms 16.698 53.621 duration to last frame 2.182641
+2026-12-04 Apple M3 Ultra, Debug Metal, VividActors roots.x2x7jw.
+--eyes native 678x576 at 0.32 normalized distance. Before vmx8p719l, normal-only vmx8pad6q, final vmx8peih5.
+Each set spans frontal, 45 and 90 degrees for Iris, Ama and Luca in neutral and dramatic light.
+Iris shifted slightly in the final run. Front-facing Ama and Luca aligned for the recorded samples.
+Pillow L median within 4 pixels of pupil centre, peak within 11 pixels. Before / normal-only / final.
+Ama (254,278) 32/123 32/136 6/195, (429,278) 32/132 33/142 6/193.
+Luca (256,312) 31/99 32/149 6/146, (428,313) 32/154 33/120 6/138.
+The pupil darkened, highlights are more localized. Lateral reflection on Ama at 45 degrees remains strong.
+Lashes still clump. Eye socket shading uses atlas coordinates. No physical lid contact certification.
+The first run with the new shader had a 1387.3 ms slow render frame in gbufferModels.
+vmx8pfc1f rejected on Ama (portrait changed or frame skipped), excluded. Separate successful retry vmx8pho2n.
+No archive change, mobile GPU acceptance or visual parity claim. Imported eye response not visually benchmarked.
+Sampled every third blink frame. Lids close and reopen on all three portraits.
+The logged speech intervals span 2.50/1.93/2.20 seconds including the first boundary frame.
+These short samples do not establish sustained frame rates.
+Speech timing excludes readback
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.66 18.17 1.08 2.94
+ama 115 frames, median interval, p95, median submit and last completed GPU (ms) 16.65 17.94 0.9 3.09
+luca 131 frames, median interval, p95, median submit and last completed GPU (ms) 16.66 17.6 0.9 2.05
+
+vmx8p719l load ms {'iris': 5354, 'ama': 3458, 'luca': 3206}, sampled peak studio RSS KiB 1588608 excluding helpers.
+vmx8pad6q load ms {'iris': 5174, 'ama': 3347, 'luca': 3243}, sampled peak studio RSS KiB 1580480 excluding helpers.
+vmx8peih5 load ms {'iris': 9688, 'ama': 4472, 'luca': 3731}, sampled peak studio RSS KiB 1554896 excluding helpers.
+vmx8pg0hx load ms {'iris': 5136, 'ama': 4737, 'luca': 3320}, sampled peak studio RSS KiB 1912736 excluding helpers.
+vmx8pg0hx-ama-live-idle 678 576 120 frames, median/max ms 16.699 48.621 duration to last frame 2.065353
+vmx8pg0hx-ama-live-smile 678 576 120 frames, median/max ms 16.663 50.654 duration to last frame 2.016467
+vmx8pg0hx-ama-live-talk 678 576 120 frames, median/max ms 16.662 51.039 duration to last frame 2.048188
+vmx8pg0hx-iris-live-idle 678 576 120 frames, median/max ms 16.648 32.969 duration to last frame 1.998705
+vmx8pg0hx-iris-live-smile 678 576 120 frames, median/max ms 16.664 34.25 duration to last frame 2.031914
+vmx8pg0hx-iris-live-talk 678 576 120 frames, median/max ms 16.659 32.484 duration to last frame 2.014833
+vmx8pg0hx-luca-live-idle 678 576 120 frames, median/max ms 16.677 51.01 duration to last frame 2.032231
+vmx8pg0hx-luca-live-smile 678 576 120 frames, median/max ms 16.673 48.206 duration to last frame 2.0152
+vmx8pg0hx-luca-live-talk 678 576 120 frames, median/max ms 16.676 33.372 duration to last frame 1.99877
+vmx8pho2n load ms {'iris': 5153, 'ama': 3401, 'luca': 3291}, sampled peak studio RSS KiB 1709120 excluding helpers.
+vmx8pho2n-ama-live-blink 678 576 120 frames, median/max ms 16.647 34.366 duration to last frame 2.015125
+vmx8pho2n-iris-live-blink 678 576 120 frames, median/max ms 16.658 33.992 duration to last frame 2.083284
+vmx8pho2n-luca-live-blink 678 576 120 frames, median/max ms 16.691 32.475 duration to last frame 1.99841
+2026-12-04 Apple M3 Ultra Metal, Studio Debug, VividActors roots.x2x7jw, frontal 678x576.
+vmx8oyx3a load ms {'iris': 5083, 'ama': 3416, 'luca': 3191}. Sampled peak RSS 2017552 KiB including burst buffer, excluding WebKit helpers.
+Previous vmx8okoz4 versus current vmx8oyx3a, H.264 4:4:4. Viewed every tenth speech frame.
+Manually selected narrow then wide samples. Actor, run, zero-based frame, centre y, RGB medians.
+FFmpeg RGB24 crop 24x3 at (320,y-1). Phase and breathing vary. These are local observations,
+not calibrated radiometry. Luca 10 shows reduced incisor brightness, frame 0 remains close.
+iris vmx8okoz4 100 340 [151, 142, 138]
+iris vmx8okoz4 0 374 [148, 142, 138]
+iris vmx8oyx3a 80 361 [107, 99, 94]
+iris vmx8oyx3a 50 384 [157, 151, 145]
+ama vmx8okoz4 80 401 [136, 131, 127]
+ama vmx8okoz4 50 427 [144, 138, 134]
+ama vmx8oyx3a 100 405 [93, 87, 82]
+ama vmx8oyx3a 70 429 [130, 123, 120]
+luca vmx8okoz4 10 414 [146, 141, 139]
+luca vmx8okoz4 0 411 [138, 135, 132]
+luca vmx8oyx3a 10 414 [112, 106, 101]
+luca vmx8oyx3a 0 411 [137, 134, 128]
+Archive seam heights across the 14 generated identities, before skinning and manual edits,
+Ee 2.36–4.87 mm and Aa 15.01–17.52 mm. Approximate pose shading only in Studio.
+No exported dynamic light, geometry replacement, public release or MetaHuman parity claim.
+Speech timing excludes readback
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.66 18.09 2.76 3.12
+ama 147 frames, median interval, p95, median submit and last completed GPU (ms) 16.66 18.13 1.64 2.73
+luca 148 frames, median interval, p95, median submit and last completed GPU (ms) 16.68 18.22 1.87 2.07
+
+vmx8oyx3a-ama-live-idle 678 576 120 frames, median/max ms 16.643 33.864 duration to last frame 1.999091
+vmx8oyx3a-ama-live-smile 678 576 120 frames, median/max ms 16.683 34.216 duration to last frame 2.031354
+vmx8oyx3a-ama-live-talk 678 576 120 frames, median/max ms 16.674 49.456 duration to last frame 2.0483
+vmx8oyx3a-iris-live-idle 678 576 120 frames, median/max ms 16.657 33.264 duration to last frame 2.014149
+vmx8oyx3a-iris-live-smile 678 576 120 frames, median/max ms 16.709 61.113 duration to last frame 2.178171
+vmx8oyx3a-iris-live-talk 678 576 120 frames, median/max ms 16.667 33.384 duration to last frame 2.014604
+vmx8oyx3a-luca-live-idle 678 576 120 frames, median/max ms 16.726 50.997 duration to last frame 2.05003
+vmx8oyx3a-luca-live-smile 678 576 120 frames, median/max ms 16.633 33.525 duration to last frame 1.999055
+vmx8oyx3a-luca-live-talk 678 576 120 frames, median/max ms 16.656 33.038 duration to last frame 1.998786
+
+adf2736d41f1b8912e4db7e4bb3bab4eca41a2bf8325748cd0d8601d228ab54b  vmx8oyx3a-ama-live-idle.frames
+f881a688798f7447bad7deb24407e61a82127b217e678cc0abe6490312ca3d5b  vmx8oyx3a-ama-live-idle.mp4
+01271a9efd70d41c49af04949362edeeb810d42d3c954fa47f3539cb7b3b0d17  vmx8oyx3a-ama-live-smile.frames
+28b8bc1f068bc36a90832c3deec4184b765b82eb5f351b43ac0d08ffd0da4e95  vmx8oyx3a-ama-live-smile.mp4
+fa2da1b68d37f21037a9e0708eee60a9383978b3302d71c8bb445e59ed5fc975  vmx8oyx3a-ama-live-talk.frames
+865d8b2cddc45d5fcebf0907b370baa39b4b143341f24d3ff091520307c9db72  vmx8oyx3a-ama-live-talk.mp4
+71e447608c3615ea6c4f8eebdd68ca93c743d06591a9824b35fa5f26b5988ca5  vmx8oyx3a-iris-live-idle.frames
+aa4046d230b5be66df10e31f780b7652e443e3432cbdeab211ef2b2164b4feca  vmx8oyx3a-iris-live-idle.mp4
+d550ce3458248e54bf53e7e741536f94458e4bb710ead6abae2b0154bfbff86c  vmx8oyx3a-iris-live-smile.frames
+7013a70e1ec556215363079fe7c27f5256d1b36b848bfd028b7dd7ce5eaa82a6  vmx8oyx3a-iris-live-smile.mp4
+8df007e1a89a1c41363a49a361a2e342e9e78611ff6ea707e9baa6d385afc23c  vmx8oyx3a-iris-live-talk.frames
+cb023009a7dddd1f8ddc6e2b48942e18ba5ccfbf10b359cb10428fd617f0ba3e  vmx8oyx3a-iris-live-talk.mp4
+e54a0fc85299cbb087301c7e245b182e3c0316ae9858a9cc0f3c5a0bc4064b8f  vmx8oyx3a-luca-live-idle.frames
+82a7ce9d32ffcd45e249f58dae598ec1df1dc99321d7e51c6349009bdce1195a  vmx8oyx3a-luca-live-idle.mp4
+328b5b8b19a03e63ca8599e234fe9eb80674b694c64d5546f442610e7441d339  vmx8oyx3a-luca-live-smile.frames
+177e56f0ee0f3163daf205130d7cbbaee344edf3cbb7279845271925a15cd58b  vmx8oyx3a-luca-live-smile.mp4
+d19222c05891737f9af172c621331a9d424ca9752a71dadf614d22a347e0bc1f  vmx8oyx3a-luca-live-talk.frames
+946dfcafa67a3c1cb6a08ddb66a62b8f4d8a4e2f1a0611b67b130e41bdce2697  vmx8oyx3a-luca-live-talk.mp4
+2026-12-04 Studio Debug, Apple M3 Ultra Metal. Existing VividActors roots.x2x7jw.
+Native look roles from headRecipe. Previous run vmx8oaku4 and current vmx8okoz4,
+neutral studio, frontal 678x576. H.264 4:4:4, no retouch or interpolation.
+Inspected every tenth speech frame. Compare Ama 50 and Luca 0 across runs,
+Iris previous 50 vs current 0. Incisors are lighter with dark interdental detail.
+Speech phase and breathing differ. Enamel is still bright through narrow gaps,
+tongue highlights are broad and cavity light is independent of jaw opening.
+Colour threshold is specific to this mixed atlas. Custom imported teeth retain their tint.
+Blink series vmx8on58z recorded at speed 1. Visible closure and reopening on Iris
+(around frames 90-93), Ama (94-95) and Luca (83-85). Ama's lids meet slightly
+asynchronously. These frontal samples do not establish geometric contact at all angles.
+No new ZIP, real-time parity or release claim.
+Normal speech timing without readback
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.63 18.34 2.44 3.0
+ama 148 frames, median interval, p95, median submit and last completed GPU (ms) 16.65 18.18 2.17 2.6
+luca 148 frames, median interval, p95, median submit and last completed GPU (ms) 16.66 17.85 1.85 2.07
+
+vmx8okoz4 load ms {'iris': 5869, 'ama': 3313, 'luca': 3208}. Peak sampled RSS 2041296 KiB including capture buffers, excluding WebKit.
+vmx8okoz4-ama-live-idle 678 576 120 frames, median/max ms 16.683 49.733 duration to last frame 2.016031
+vmx8okoz4-ama-live-smile 678 576 120 frames, median/max ms 16.646 34.326 duration to last frame 2.064749
+vmx8okoz4-ama-live-talk 678 576 120 frames, median/max ms 16.66 33.112 duration to last frame 2.016009
+vmx8okoz4-iris-live-idle 678 576 120 frames, median/max ms 16.692 34.878 duration to last frame 2.064276
+vmx8okoz4-iris-live-smile 678 576 120 frames, median/max ms 16.667 53.943 duration to last frame 2.068802
+vmx8okoz4-iris-live-talk 678 576 120 frames, median/max ms 16.674 34.381 duration to last frame 2.047933
+vmx8okoz4-luca-live-idle 678 576 120 frames, median/max ms 16.666 49.263 duration to last frame 2.016179
+vmx8okoz4-luca-live-smile 678 576 120 frames, median/max ms 16.665 49.281 duration to last frame 2.03197
+vmx8okoz4-luca-live-talk 678 576 120 frames, median/max ms 16.649 31.84 duration to last frame 1.998543
+6bbf6099569032117badaf2a7608d858bb605d7e41b8f47296d391b3e48a45fd  vmx8okoz4-ama-live-idle.frames
+3210e38bb881a2ce20194764fe09e6d9cfbcb7b72592ab8f89fefdaa392c4e49  vmx8okoz4-ama-live-idle.mp4
+1c12b152ac3575ab7feb4d61b2ce4f868ead6a65bc4a9d3afb4e0adcd33df115  vmx8okoz4-ama-live-smile.frames
+f355a1249ca79b9e9ed4754cb79d48d2777e9262940f21e9b62fb49f60e40964  vmx8okoz4-ama-live-smile.mp4
+9bc569fd145264f99e2584d55bf8e5c86556824eed4c0e099012034add54a921  vmx8okoz4-ama-live-talk.frames
+48d8c56ebfbee529c58df7cf17f497906a97878a6b464eb0173b23d8d9c1d161  vmx8okoz4-ama-live-talk.mp4
+e9ca1534095b27365dd0a41ef1fd18f3189ad7999026e5bd68cdcc4a392ed57c  vmx8okoz4-iris-live-idle.frames
+8df3c240092de05dcd10f940bed28bc531f93528242638a69aada5160e472e8b  vmx8okoz4-iris-live-idle.mp4
+a4a644b60395cd5cbc1f1bdd72ef8c3741c8062ff5b9efc0bf7699e49dc40906  vmx8okoz4-iris-live-smile.frames
+397b24078450e9c451873d164b832c9eaacb9430c88e959dd9047e057ab81879  vmx8okoz4-iris-live-smile.mp4
+ffb1eb3de9890211ca0ca064b0af1d3f1bc6c80edb400603b121b84316ba3b2c  vmx8okoz4-iris-live-talk.frames
+b0fdbd7468abceb9d361252f94819ddb230f07e250aa84fa51631105181e381a  vmx8okoz4-iris-live-talk.mp4
+e4077bbac116ff37cb60fe3e86498a3e1040f1fbcf97ffdf26aba353e34f3ea5  vmx8okoz4-luca-live-idle.frames
+2d282312b3e0e569d49c7232d4d746ff7405e550388c75f06c98570d1ca9db3f  vmx8okoz4-luca-live-idle.mp4
+472cff57e7a37c159e8df2c99ea4167c51b1d36e704c8acd8a0bb14e3cf468fc  vmx8okoz4-luca-live-smile.frames
+f2af6a8c3ddff9b7e402e40f1e2d2bb28add6b6225a51282635dfb563d8601f3  vmx8okoz4-luca-live-smile.mp4
+03b33cf9829684e8d39908e8b49b20ac128b3ea13e2ee56c4996feca96b805bb  vmx8okoz4-luca-live-talk.frames
+3f033fccf96f715c1c81819e705ec73e7502069d9111b8584a698f3792ab0766  vmx8okoz4-luca-live-talk.mp4
+vmx8on58z load ms {'iris': 5021, 'ama': 3260, 'luca': 3196}. Peak sampled RSS 1844752 KiB including capture buffers, excluding WebKit.
+vmx8on58z-ama-live-blink 678 576 120 frames, median/max ms 16.673 33.875 duration to last frame 2.048178
+vmx8on58z-iris-live-blink 678 576 120 frames, median/max ms 16.704 50.244 duration to last frame 2.031484
+vmx8on58z-luca-live-blink 678 576 120 frames, median/max ms 16.667 32.927 duration to last frame 1.999336
+b0724c4c0f907bfe39adbd88aaed2fc8c843097633696afc72f71d4930b39201  vmx8on58z-ama-live-blink.frames
+399b7bb4f38e524fb0c058882905e20857883ed5e412719bbe19775b7d9771c6  vmx8on58z-ama-live-blink.mp4
+e2ab9c0628a645daf679106cc17f0123dc33f4825b52ff7c7fc2d548ce7ed979  vmx8on58z-iris-live-blink.frames
+93d248ab56911a658df07b0d00ebd345a2bc64ad177a2bb2220ef934e99c8cf5  vmx8on58z-iris-live-blink.mp4
+c9a2c68d8b3758f01e3b93a9ba3301f5b0c0236b6e7d35f807d4c2aedc2164ef  vmx8on58z-luca-live-blink.frames
+eb578c5596305473200f282d3ae646d832b0b47a55b8dd14b3217b65fec4b949  vmx8on58z-luca-live-blink.mp4
+2026-12-04 Apple M3 Ultra, Studio Debug Metal, isolated VividActors fixture, run vmx8oaku4.
+120 consecutive RHI serials in each clip, 1080 frames. ffprobe PTS checked against CPU frame starts.
+Times include readback during bursts. Normal playback metrics below exclude all readbacks.
+Load ms {'iris': 4998, 'ama': 3315, 'luca': 3180}. Peak sampled RSS 1899504 KiB including burst buffer, excluding WebKit.
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.47 18.21 2.57 3.2
+ama 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.48 18.24 1.8 3.0
+luca 148 frames, median interval, p95, median submit and last completed GPU (ms) 16.63 18.22 1.81 2.04
+
+vmx8oaku4-ama-live-idle 678 576 120 frames, median/max ms 16.643 32.025 duration to last frame 1.997462
+vmx8oaku4-ama-live-smile 678 576 120 frames, median/max ms 16.665 48.368 duration to last frame 2.048375
+vmx8oaku4-ama-live-talk 678 576 120 frames, median/max ms 16.643 31.362 duration to last frame 1.997839
+vmx8oaku4-iris-live-idle 678 576 120 frames, median/max ms 16.696 49.207 duration to last frame 2.183656
+vmx8oaku4-iris-live-smile 678 576 120 frames, median/max ms 16.681 34.168 duration to last frame 2.015055
+vmx8oaku4-iris-live-talk 678 576 120 frames, median/max ms 16.666 34.297 duration to last frame 2.048004
+vmx8oaku4-luca-live-idle 678 576 120 frames, median/max ms 16.61 50.952 duration to last frame 2.016365
+vmx8oaku4-luca-live-smile 678 576 120 frames, median/max ms 16.636 31.608 duration to last frame 1.997691
+vmx8oaku4-luca-live-talk 678 576 120 frames, median/max ms 16.654 50.728 duration to last frame 2.030766
+
+Inspection of speech samples shows grey incisors even when lips part widely, including Iris frames 50-60 and Luca frame 0.
+Smile onset and return visible. Idle windows too short to verify full eyelid closure for every character.
+Local H.264 4:4:4 videos, no retouch or interpolation. No target-device or parity claim.
+Initial vmx8o9ipo timed out writing the first temporary stream. Removed the partial stream,
+added disk space preflight and extended the sequence timeout before this complete run.
+108b02911f57721833bdc4bfcac65057366e41c338d90873ca87c3a6748d9e16  vmx8oaku4-ama-live-idle.frames
+41a73029d89faf3ab43d300dcb57c600803d36061db075e698ff22d5ef130a83  vmx8oaku4-ama-live-idle.mp4
+e2290159346c954044a1f20988d8af2afd9f4a6f9867ec11813d9cf2f2589347  vmx8oaku4-ama-live-smile.frames
+393c3f5b346e11c1d528c1975dfafac728611ebe7cfd1cf34f1cd843c390848b  vmx8oaku4-ama-live-smile.mp4
+b589a2f38a4a8e8031b750c71f36a84ec116a805a48433cc1b389d7f0a41a092  vmx8oaku4-ama-live-talk.frames
+1705dc68cad6b3bbc8cfb570f20587b9887f4804f4772991c32c6ef2410ffd90  vmx8oaku4-ama-live-talk.mp4
+4dc9a02be33b2e633d4fafe33046d105d2f4d4643731d17568f104f87acbe237  vmx8oaku4-iris-live-idle.frames
+dd60e5d6ecd371b209121a9e75bd44c34893e3d1ae51a9d61f3fc65f37de14a8  vmx8oaku4-iris-live-idle.mp4
+447b39286682323eadaf4eca92eb9f57078596c805cd9bc7f7cb8b8682a58245  vmx8oaku4-iris-live-smile.frames
+846ff7d8a43e8a860eaf43498ff297cc95ff8ab900d1360dc22fb9912fc233c7  vmx8oaku4-iris-live-smile.mp4
+a42a14343474d2e7ed9b6a0efda45fac4e671770fffb7024e679b41949b1f6da  vmx8oaku4-iris-live-talk.frames
+7adb0cb304abf6103f64fa0102210dc4a7560655f30eef9c55fc8f03d00866e6  vmx8oaku4-iris-live-talk.mp4
+0406f55f13cb89fdc85c09134975f14dc8c769045b1809e873c3067cb4c5a07a  vmx8oaku4-luca-live-idle.frames
+0a6b689e994c9fb5334e52b8f10a26e93420f1564ab99956876ae66cf66be606  vmx8oaku4-luca-live-idle.mp4
+63eb51378a4aead29429f3d925a7a5c9655d86fbd41f0826a984baeed1f42668  vmx8oaku4-luca-live-smile.frames
+c519cedfd5f53176e8512999c9e0005406b1b27c2fe357d952aaa8084d7159e8  vmx8oaku4-luca-live-smile.mp4
+c15f9209c5a310c2379beb543d2a70d7d7f5335514029ef8c4bd88daf47980c3  vmx8oaku4-luca-live-talk.frames
+7e77bd36dd88ce8b3673691b9a8e4f64c412728542c58eaf3a637ed19b327d49  vmx8oaku4-luca-live-talk.mp4
+2026-12-04 Apple M3 Ultra, Studio Debug Metal, local fixture, existing VividActors roots.x2x7jw.
+vmx8ntz4u 15 unmodified PNGs. Compared with vmx8nfoqu. Five actor hairstyles, three angles.
+Luca profile 22 to 0 isolated dark samples. Iris ends 30 to 0, forehead 25 to 0.
+First actor framing shifted between runs. See tests/vivid/REFERENCE.md for limitations.
+Inspection found fewer speckles, thinner tips and some lost flyaways. Broad locks remain.
+First run Iris load 8722 ms with a 1260.9 ms slow render frame. No sustained performance claim.
+vmx8nv4ws 204 native PNGs, nine sparse timestamped clips. Compared with vmx8ngs13.
+Load ms {'iris': 5156, 'ama': 3287, 'luca': 3226}. Peak sampled Studio RSS 1622048 KiB excluding WebKit helpers.
+Short live speech windows exclude readback.
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.87 17.97 2.55 3.14
+ama 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.63 17.55 2.08 2.97
+luca 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.7 18.03 2.13 1.99
+Linked 32 GLSL 330 and GLES 300 permutations. Runtime inspected on Metal only.
+No full-rate capture, device GLES acceptance, new archive or MetaHuman parity claim.
+2026-12-04 Apple M3 Ultra, Studio Debug Metal, local fixture
+roots.x2x7jw/VividActors.zip SHA256 fb1dceb9701e41f35ed8b20fdd6a53a6848df62f03e6568eaf90c5793f7087f9
+roots.x2x7jw/VividHeads.zip SHA256 a79ac1cfb5dff6bb02cf8c539beb03687fb9e327533512ba6a9d90a79dfaffc1
+Run vmx8nfoqu --hair. Five actor hairstyles, three angles, 15 original native PNGs.
+Compared against vmx8n0jfn and trials vmx8nbc7q and vmx8ndqab.
+Luca profile temple ROI x=[310,499), y=[174,278). Seven of eight adjacent pixels
+over 35 values brighter than the center (Pillow L). Isolated dark pixels in order
+baseline 0, first trial 50, second 39, final 22. A diagnostic, not a quality score.
+The old solid edge is broken up. Speckles, broad highlights and clumped ends remain.
+Run vmx8ngs13. 204 native PNGs, nine local sparse timestamped clips, no retouch.
+Load ms {'iris': 5031, 'ama': 3246, 'luca': 3305}. Peak sampled Studio RSS 1674080 KiB excluding WebKit helpers.
+Short speech timing windows exclude snapshot requests. Concurrent package/site work possible.
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.66 18.23 2.35 3.12
+ama 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.6 17.65 0.79 3.08
+luca 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.69 18.16 2.12 2.1
+
+No Unreal parity claim, full-rate video or bust viewport test this iteration.
+2026-12-04 Apple M3 Ultra, Studio Debug Metal. Local run vmx8n0jfn.
+Final VividActors fold.mMOR1T/VividActors.zip SHA256 d8e7f1fb4a9280bb1c52d078c4638d5a66dc95f19eee96f03ac0b725dc376f24
+Load ms {'iris': 5358, 'ama': 3236, 'luca': 3160}, sampled peak Studio RSS 1634928 KiB excluding helpers.
+Previous run vmx8mmoox sampled 1491088 KiB. Whole-process change, not an isolated asset measurement.
+Speech with no PNG requests during timing windows
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.65 18.04 2.8 3.43
+ama 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.61 18.07 2.31 3.18
+luca 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.36 18.23 2.38 2.0
+
+204 original snapshots. ffprobe confirmed three 21-sample quarter-speed smile sequences,
+three 24-sample idle and three 18-sample speech clips. Sparse timestamps, no interpolation.
+Inspected Iris, Ama and Luca. Compare vmx8mmoox with vmx8n0jfn under neutral light.
+At a max RGB difference over 8/255, Ama frontal neutral changed 0 pixels, smile 232.
+Luca frontal neutral changed 4, smile 167. Iris framing drifted, no pixel match claim.
+The cheek crease is visible in three-quarter view. Lower lid relief is subtle.
+Trial vmx8mxqxj had steep local changes on compressed triangles. The final builder
+checks added relief against the matching posed surface on all 14 source identities
+for smile, laugh and squint. Underlying pose compression remains. Arbitrary mixtures
+and extreme custom edits are not exhaustively tested. Shared profiles, no MH parity.
+2026-12-04 Studio Debug / Metal Apple M3 Ultra, local fixture vmx8mmoox
+204 original native snapshots, no Ada in this run. VividActors cheek.nEKP5y unchanged.
+Load ms {'iris': 5077, 'ama': 3206, 'luca': 2897}, sampled Studio peak RSS 1491088 KiB excluding helpers.
+Live speech timing windows without readback. Iris and Ama recorded while other build targets were compiling.
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.66 18.22 0.98 3.29
+ama 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.66 17.93 0.81 2.92
+luca 150 frames, median interval, p95, median submit and last completed GPU (ms) 16.56 18.15 2.17 1.94
+
+The three local quarter-speed smile sequences include a paused neutral, ten samples after
+selecting smile and ten after returning to idle. ffprobe measured 21 frames each,
+Iris 8.12 s, Ama 10.08 s and Luca 8.36 s. Three idle clips have 24 frames each and
+three speech clips have 18 each. VFR preserves sparse capture timestamps. No interpolation.
+Inspected intermediate poses, cheek lift and recovery on all three actors. The head also moves
+as the underlying relaxed clip advances, so absolute pixel drift is not a morph error metric.
+Exact recovery, interrupted changes, speed and pause use native channel-level tests.
+No full-rate recording, animated skin wrinkles or visual parity claim.
+2026-12-04 Studio Debug / Metal Apple M3 Ultra. Local fixture vmx8malh2.
+141 unmodified snapshots using tests/vivid/REFERENCE.md, no Ada this run.
+Load ms {'iris': 4771, 'ama': 3068, 'luca': 2988}, peak sampled Studio RSS 1485936 KiB excluding helpers.
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.86 18.19 2.33 3.32
+ama 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.65 18.11 2.13 2.92
+luca 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.61 18.23 2.03 1.97
+
+Compared with vmx8lyjct, identical neutral attributes and first 36 position and normal targets
+by glTF accessor content on both families (22761 attribute and morph entries per family).
+The two appended cheek targets leave the teeth, tongue, eyeballs and opposite cheek fixed.
+Inspected 0 and 45 degree smiles on Iris, Ama and Luca. Subtle cheek lift and lid narrowing.
+At maximum absolute RGB difference above 8/255 vs previous capture, Ama and Luca neutral
+frames have zero changed pixels, smiles 2757 and 3208 respectively. Iris was loaded
+first instead of after Ada, framing varied. No paired pixel claim for Iris.
+This is a static smile. No continuous smile transition, expression wrinkle maps or parity claim.
+Luca's smile looks tight. Hairline and gaze remain artificial.
+VividActors cheek.nEKP5y/VividActors.zip SHA256 9f2ae04ba7fc8bea5c137f656f9764ce048c59993de09e0c0c1ca3f0b555ff8b
+2026-12-04 Studio Debug / Metal, local fixture, run vmx8lyjct
+See tests/vivid/REFERENCE.md. Same framing controls and light, distinct head proportions.
+184 native PNGs. Three VIVID actors plus local MetaHuman Ada export rendered in Studio.
+Observed load ms {'ada': 11327, 'iris': 3911, 'ama': 3034, 'luca': 2889}. Studio sampled peak 1819568 KiB across the run, WebKit helpers excluded.
+ada 23 frames, median interval, p95, median submit and last completed GPU (ms) 99.94 114.85 97.8 3.95
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.67 18.1 2.78 3.31
+ama 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.65 18.2 2.26 2.8
+luca 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.65 18.22 2.13 1.93
+
+Each speech interval excludes snapshot requests. One short run with warm caches possible.
+ffprobe read 18 talk and 24 idle frames per VIVID actor. Sparse timestamped clips, no interpolation.
+Iris idle 15 shows closed eyelids, talk 1 shows parted lips and teeth. Smile has little cheek response.
+Earlier failures included a female lip mask, upper tooth motion and a clipped ear in profile.
+After fixes Luca 90 shows the full ear. The cyclorama edge remains visible.
+Visible gaps include rigid hair masses, hard hairline, dark teeth, staring eyes, coarse skin and silhouette.
+No audio alignment, no Unreal comparison or parity claim. Reference assets stay local.
+VividActors speech.mN42er/VividActors.zip SHA256 99f9078db85765c689b39ac1260b628539746a8fdee7b1dd5131bc3bcf9b4a6c
+VIVID portrait review · Studio Debug · M3 Ultra / Metal · 2026-12-04
+Base images docs/devlog/media/2026-12-04-vivid-creator-finish. New images docs/devlog/media/2026-12-04-vivid-portrait-realism. Same face camera and neutral rig. No image retouching.
+Generated from pinned inputs in /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/heads/fade.JNUYU1
+VividActors.zip 1002ff4eb4aca6098a7461c2b1cc2b0899fba9df5bd7dd9400ee4365c77df59c
+VividHeads.zip 5eb51882b439f123ec2d691b5b166f582b5b1c4f1f8b177229576cf586dedcc7
+Compared with finish.gCNLOu. Female actor bind position pairs excluding scalp, hairline and wisps. Median card widths in millimetres and total hair vertices including cap.
+short 6.29 -> 2.85, 14619 -> 17099
+curls 10.47 -> 5.32, 24279 -> 28659
+waves 13.51 -> 7.57, 20703 -> 24357
+long 14.04 -> 7.59, 20703 -> 24357
+bob 13.50 -> 7.57, 20703 -> 24357
+The measurements refer to textured strips, not individual hairs. The opaque scalp and cutout layers remain approximations. The lid shadow is UV-bound. No clinical, cross-GPU or photorealism certification.
+Three 15-case runs, no Metal pipeline failures. Inspected Iris waves, Ama curls and Luca short. First pass 1796364578764 exposed squared roots. Second 1796364680936 with tapered roots still showed spikes. Final 1796364807122 with a feathered scalp eliminated the comb edge on these views. Some of the underlying cap remains visible at the forehead, particularly under curls. The gaze is less bright but remains stylised.
+Timing from button click to observed native runtimeReady. Thumbnail timings include a deliberate 750 ms delay. Caches were not flushed.
+PASS ["iris_full_ready_ms=3203","ActorQA_1796364807122_iris_waves_full","iris_full_png_ms=4927","iris_face_ready_ms=54","ActorQA_1796364807122_iris_waves_face","iris_face_png_ms=1782","iris_walk_ready_ms=145","ActorQA_1796364807122_iris_waves_walk","iris_walk_png_ms=1888","iris_torso_ready_ms=53","ActorQA_1796364807122_iris_waves_torso","iris_torso_png_ms=1802","ama_face_ready_ms=2345","ActorQA_1796364807122_ama_curls_face","ama_face_png_ms=4101","ama_face_ready_ms=1354","ActorQA_1796364807122_ama_mix_face","ama_face_png_ms=3126","iris_face_ready_ms=2541","ActorQA_1796364807122_iris_bob_face","iris_face_png_ms=4325","yuna_face_ready_ms=2444","ActorQA_1796364807122_yuna_long_face","yuna_face_png_ms=4240","yuna_walk_ready_ms=53","ActorQA_1796364807122_yuna_long_walk","yuna_walk_png_ms=1855","luca_full_ready_ms=2274","ActorQA_1796364807122_luca_short_full","luca_full_png_ms=4086","luca_t_pose_ready_ms=54","ActorQA_1796364807122_luca_short_t_pose","luca_t_pose_png_ms=1877","luca_walk_ready_ms=53","ActorQA_1796364807122_luca_short_walk","luca_walk_png_ms=1885","luca_face_ready_ms=54","ActorQA_1796364807122_luca_short_face","luca_face_png_ms=1892","ren_portrait_ready_ms=1450","ActorQA_1796364807122_ren_bare_portrait","ren_portrait_png_ms=3307","luca_torso_ready_ms=1838","ActorQA_1796364807122_luca_short_torso","luca_torso_png_ms=3708"]
+VIVID skin detail · 2026-12-04 · feature/medical_sdk
+Native Studio Debug, WKWebView on Apple M3 Ultra, Metal. Fixture project.
+Built the appearance, figure, hair fringe, MetaHuman adapter, wardrobe, patient and Studio appearance session tests, Studio and aiversemcp. Targeted vivid_human_appearance passed, including the legacy UV guard and mapped skin bake.
+Pinned NumPy/Pillow content builder, two shared surface maps per family.
+Artifacts under /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/heads/skin-detail.eN8RbG
+VividActors.zip 138ca266ef9039ecb47e66cecdfac428cf5189d60ce6ad06c636ad7b9f5a7e29
+VividHeads.zip 3d2065180261a38a84c3a3c75a1e26344798a6813a5fd51e7840c7328c593968
+An initial test incorrectly included neutral padding when measuring pore relief. The corrected test measures a fixed nose patch in both tangent axes and checks the neutral background separately. Both archives passed, including roughness ordering, normal length and all 168 mapped variants.
+Real full frames from native character-snapshot, neutral lighting, face camera, run 1796362485069. Inspected Iris, Ama, Yuna and Luca. Individual pores are hard to resolve at this framing. No standalone bust preview, other GPU or clinical validation claim.
+Studio actor harness saves, reloads and captures 15 looks. From show click to preview readiness, including same-actor selections. First run overlapped linking, repeat after native build while the site builder was active. Luca walk readiness 23248 ms and 260 ms. Repeat Ama mix 18720 ms. High variability, cause not isolated. The PNG time includes a settling interval. No cold cache or FPS claim.
+
+PASS ["iris_full_ready_ms=4262","ActorQA_1796362485069_iris_waves_full","iris_full_png_ms=5984","iris_face_ready_ms=119","ActorQA_1796362485069_iris_waves_face","iris_face_png_ms=1924","iris_walk_ready_ms=130","ActorQA_1796362485069_iris_waves_walk","iris_walk_png_ms=1871","iris_torso_ready_ms=410","ActorQA_1796362485069_iris_waves_torso","iris_torso_png_ms=2305","ama_face_ready_ms=3027","ActorQA_1796362485069_ama_curls_face","ama_face_png_ms=4928","ama_face_ready_ms=1449","ActorQA_1796362485069_ama_mix_face","ama_face_png_ms=3252","iris_face_ready_ms=2591","ActorQA_1796362485069_iris_bob_face","iris_face_png_ms=4379","yuna_face_ready_ms=2389","ActorQA_1796362485069_yuna_long_face","yuna_face_png_ms=4191","yuna_walk_ready_ms=54","ActorQA_1796362485069_yuna_long_walk","yuna_walk_png_ms=1861","luca_full_ready_ms=2081","ActorQA_1796362485069_luca_short_full","luca_full_png_ms=3905","luca_t_pose_ready_ms=10364","ActorQA_1796362485069_luca_short_t_pose","luca_t_pose_png_ms=14209","luca_walk_ready_ms=23248","ActorQA_1796362485069_luca_short_walk","luca_walk_png_ms=25972","luca_face_ready_ms=3363","ActorQA_1796362485069_luca_short_face","luca_face_png_ms=5205","ren_portrait_ready_ms=4011","ActorQA_1796362485069_ren_bare_portrait","ren_portrait_png_ms=6105","luca_torso_ready_ms=1879","ActorQA_1796362485069_luca_short_torso","luca_torso_png_ms=3763"]
+[metal-assets] libraries=0 sourceMisses=50 pipelines=62 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+
+PASS ["iris_full_ready_ms=10288","ActorQA_1796362606320_iris_waves_full","iris_full_png_ms=12093","iris_face_ready_ms=1135","ActorQA_1796362606320_iris_waves_face","iris_face_png_ms=3150","iris_walk_ready_ms=6722","ActorQA_1796362606320_iris_waves_walk","iris_walk_png_ms=8528","iris_torso_ready_ms=2976","ActorQA_1796362606320_iris_waves_torso","iris_torso_png_ms=5371","ama_face_ready_ms=9245","ActorQA_1796362606320_ama_curls_face","ama_face_png_ms=12527","ama_face_ready_ms=18720","ActorQA_1796362606320_ama_mix_face","ama_face_png_ms=22550","iris_face_ready_ms=2517","ActorQA_1796362606320_iris_bob_face","iris_face_png_ms=9067","yuna_face_ready_ms=3287","ActorQA_1796362606320_yuna_long_face","yuna_face_png_ms=5621","yuna_walk_ready_ms=410","ActorQA_1796362606320_yuna_long_walk","yuna_walk_png_ms=2235","luca_full_ready_ms=2189","ActorQA_1796362606320_luca_short_full","luca_full_png_ms=4130","luca_t_pose_ready_ms=437","ActorQA_1796362606320_luca_short_t_pose","luca_t_pose_png_ms=2276","luca_walk_ready_ms=260","ActorQA_1796362606320_luca_short_walk","luca_walk_png_ms=2867","luca_face_ready_ms=97","ActorQA_1796362606320_luca_short_face","luca_face_png_ms=1944","ren_portrait_ready_ms=2004","ActorQA_1796362606320_ren_bare_portrait","ren_portrait_png_ms=3892","luca_torso_ready_ms=1638","ActorQA_1796362606320_luca_short_torso","luca_torso_png_ms=3505"]
+[metal-assets] libraries=0 sourceMisses=50 pipelines=62 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+VIVID hair motion · 2026-12-04 · feature/medical_sdk
+Native Studio Debug, WKWebView and Metal on macOS Apple M3 Ultra. Fixture project.
+Built aiverse_studio, aiverse_vivid_human_appearance_tests, aiverse_vivid_human_figure_tests,
+aiverse_vivid_human_hair_fringe_tests, aiversemcp, aiverse_studio_human_appearance_session_tests.
+Focused vivid_human_appearance passed including ActorHair::bind/apply, pause, pinned roots,
+tip inertia, shoulder clearance, invalid capsule and incomplete pose.
+Python 3.12 builder with pinned source inputs and NumPy/Pillow on KINGSTON.
+Directory /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/heads/motion.KJQXu2
+VividActors.zip 114 MiB 744fa22881a528538d01e12c6faea683104555c6bf03b97cf25723f40af03177
+VividHeads.zip 92 MiB 19d83554d87675ef55590b06eb3a9009c529bfc1b3088d9366ea257df9acd1ed
+Both ZIPs passed tests/vivid/hair_geometry.py and tests/vivid/head_library.py.
+The initial motion.bFFY4L build passed automation but visually failed with spikes at the shoulder.
+Updated the rest drape for paths and guide nodes. Rebuilt both packages and repeated exerciseHeads
+in actor mode. Visually checked Iris, Yuna and Luca at 256px. Fine hairs can alias. Shoulder
+capsules approximate clothing. No standalone bust UI test or FPS claim. Readiness polling includes
+same-actor selections and PNG latency includes a deliberate camera settling interval.
+PASS ["iris_full_ready_ms=2417","ActorQA_1796361520957_iris_waves_full","iris_full_png_ms=4141","iris_face_ready_ms=56","ActorQA_1796361520957_iris_waves_face","iris_face_png_ms=1790","iris_walk_ready_ms=128","ActorQA_1796361520957_iris_waves_walk","iris_walk_png_ms=1875","iris_torso_ready_ms=55","ActorQA_1796361520957_iris_waves_torso","iris_torso_png_ms=1812","ama_face_ready_ms=1816","ActorQA_1796361520957_ama_curls_face","ama_face_png_ms=3654","ama_face_ready_ms=2068","ActorQA_1796361520957_ama_mix_face","ama_face_png_ms=3837","iris_face_ready_ms=1780","ActorQA_1796361520957_iris_bob_face","iris_face_png_ms=3570","yuna_face_ready_ms=1894","ActorQA_1796361520957_yuna_long_face","yuna_face_png_ms=3699","yuna_walk_ready_ms=55","ActorQA_1796361520957_yuna_long_walk","yuna_walk_png_ms=1863","luca_full_ready_ms=1347","ActorQA_1796361520957_luca_short_full","luca_full_png_ms=3163","luca_t_pose_ready_ms=53","ActorQA_1796361520957_luca_short_t_pose","luca_t_pose_png_ms=1874","luca_walk_ready_ms=53","ActorQA_1796361520957_luca_short_walk","luca_walk_png_ms=1883","luca_face_ready_ms=54","ActorQA_1796361520957_luca_short_face","luca_face_png_ms=1899","ren_portrait_ready_ms=1001","ActorQA_1796361520957_ren_bare_portrait","ren_portrait_png_ms=2856","luca_torso_ready_ms=1167","ActorQA_1796361520957_luca_short_torso","luca_torso_png_ms=3027"]
+[metal-assets] libraries=0 sourceMisses=50 pipelines=62 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+VIVID hair geometry 2026-12-04, macOS arm64 / Apple M3 Ultra
+Native Studio Debug with WKWebView and Metal. Cached host 06da38369, revised test page and new content in the isolated Fixture project.
+Rebuilt both packs from the pinned source and asset checksums using Python 3.12, NumPy 2.5.5 and Pillow 13.0.0.
+Artifacts in /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/heads/locks.KIWgA6
+VividActors.zip cddd107a348c17a7636e9e4ccfabb3771d6c44d2925e1169981b6caca2868399
+VividHeads.zip 97abe287b9727889217d799da906ec748832c55e6928bc5d38e5a9972b3ac512
+Approximate shared heads.bin size per family increased from 7.3 to 30 MiB for actors. Bust buffer 18 MiB. No steady-state FPS or cold cache claim.
+Earlier generator attempts rejected rays beyond the nape and mismatched array dimensions. Limited the angular domain and explicitly broadcast the angles. The second preview had a hollow space behind the neck, corrected with rear cards.
+Final run of apps/studio-web/tests/vividHeads.tsx in actor mode. Neutral lighting, 256 px native captures, identity readback, 12 scenarios.
+Short hair still has a stepped front edge. Rigid head attachment can intersect clothing. No strand simulation.
+PASS ["iris_full_ready_ms=2208","ActorQA_1796337154105_iris_waves_full","iris_full_png_ms=3925","iris_face_ready_ms=53","ActorQA_1796337154105_iris_waves_face","iris_face_png_ms=1782","ama_face_ready_ms=1771","ActorQA_1796337154105_ama_curls_face","ama_face_png_ms=3512","ama_face_ready_ms=1332","ActorQA_1796337154105_ama_mix_face","ama_face_png_ms=3082","iris_face_ready_ms=1735","ActorQA_1796337154105_iris_bob_face","iris_face_png_ms=3500","yuna_face_ready_ms=1679","ActorQA_1796337154105_yuna_long_face","yuna_face_png_ms=3456","luca_full_ready_ms=1280","ActorQA_1796337154105_luca_short_full","luca_full_png_ms=3067","luca_t_pose_ready_ms=53","ActorQA_1796337154105_luca_short_t_pose","luca_t_pose_png_ms=1845","luca_walk_ready_ms=53","ActorQA_1796337154105_luca_short_walk","luca_walk_png_ms=1861","luca_face_ready_ms=53","ActorQA_1796337154105_luca_short_face","luca_face_png_ms=1871","ren_portrait_ready_ms=980","ActorQA_1796337154105_ren_bare_portrait","ren_portrait_png_ms=2807","luca_torso_ready_ms=1167","ActorQA_1796337154105_luca_short_torso","luca_torso_png_ms=3001"]
+[metal-assets] libraries=0 sourceMisses=50 pipelines=62 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+VIVID portrait detail · 2026-12-04 · feature/medical_sdk
+Apple M3 Ultra, macOS arm64, Debug, native Studio HTML5 / WKWebView and Metal.
+Project Fixture.aiverse, unchanged VividActors archive, neutral light, real viewport thumbnails.
+Baseline from 4700ea117 with timing probe. First revised process overlapped other target builds.
+Repeat after focused targets completed. No purge of OS, driver or storage caches.
+User action to observed ready in ms. Same-selection rows can be ready already.
+The PNG column includes save, reload, camera and lighting setup and an explicit 750 ms wait.
+The baseline was affected by highly variable storage latency. Single runs are not a benchmark.
+First-load acceleration is not established. Existing geometry still shows card edges on curls.
+The material changes remove bright flecks and reduce brow gaps in the Iris capture.
+
+Baseline
+iris_full_ready_ms=3149 ActorQA_1796335834626_iris_waves_full iris_full_png_ms=4871
+iris_face_ready_ms=302 ActorQA_1796335834626_iris_waves_face iris_face_png_ms=2033
+ama_face_ready_ms=3026 ActorQA_1796335834626_ama_curls_face ama_face_png_ms=4769
+ama_face_ready_ms=1872 ActorQA_1796335834626_ama_mix_face ama_face_png_ms=4050
+luca_full_ready_ms=6647 ActorQA_1796335834626_luca_short_full luca_full_png_ms=8411
+luca_t_pose_ready_ms=14511 ActorQA_1796335834626_luca_short_t_pose luca_t_pose_png_ms=16531
+luca_walk_ready_ms=4397 ActorQA_1796335834626_luca_short_walk luca_walk_png_ms=7823
+luca_face_ready_ms=54 ActorQA_1796335834626_luca_short_face luca_face_png_ms=1844
+ren_portrait_ready_ms=32629 ActorQA_1796335834626_ren_bare_portrait ren_portrait_png_ms=34665
+luca_torso_ready_ms=2078 ActorQA_1796335834626_luca_short_torso luca_torso_png_ms=3898
+[metal-assets] libraries=0 sourceMisses=44 pipelines=50 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+
+Revised
+iris_full_ready_ms=5266 ActorQA_1796336258366_iris_waves_full iris_full_png_ms=7937
+iris_face_ready_ms=58 ActorQA_1796336258366_iris_waves_face iris_face_png_ms=1784
+ama_face_ready_ms=1874 ActorQA_1796336258366_ama_curls_face ama_face_png_ms=3613
+ama_face_ready_ms=1324 ActorQA_1796336258366_ama_mix_face ama_face_png_ms=3068
+luca_full_ready_ms=1483 ActorQA_1796336258366_luca_short_full luca_full_png_ms=3269
+luca_t_pose_ready_ms=551 ActorQA_1796336258366_luca_short_t_pose luca_t_pose_png_ms=2326
+luca_walk_ready_ms=57 ActorQA_1796336258366_luca_short_walk luca_walk_png_ms=1843
+luca_face_ready_ms=59 ActorQA_1796336258366_luca_short_face luca_face_png_ms=1852
+ren_portrait_ready_ms=1055 ActorQA_1796336258366_ren_bare_portrait ren_portrait_png_ms=2855
+luca_torso_ready_ms=1376 ActorQA_1796336258366_luca_short_torso luca_torso_png_ms=3186
+[metal-assets] libraries=0 sourceMisses=50 pipelines=62 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+
+Repeat
+iris_full_ready_ms=2660 ActorQA_1796336450872_iris_waves_full iris_full_png_ms=4371
+iris_face_ready_ms=314 ActorQA_1796336450872_iris_waves_face iris_face_png_ms=2032
+ama_face_ready_ms=1821 ActorQA_1796336450872_ama_curls_face ama_face_png_ms=3559
+ama_face_ready_ms=1542 ActorQA_1796336450872_ama_mix_face ama_face_png_ms=3288
+luca_full_ready_ms=1614 ActorQA_1796336450872_luca_short_full luca_full_png_ms=3366
+luca_t_pose_ready_ms=205 ActorQA_1796336450872_luca_short_t_pose luca_t_pose_png_ms=1970
+luca_walk_ready_ms=54 ActorQA_1796336450872_luca_short_walk luca_walk_png_ms=1886
+luca_face_ready_ms=226 ActorQA_1796336450872_luca_short_face luca_face_png_ms=2009
+ren_portrait_ready_ms=1166 ActorQA_1796336450872_ren_bare_portrait ren_portrait_png_ms=2960
+luca_torso_ready_ms=1251 ActorQA_1796336450872_luca_short_torso luca_torso_png_ms=3042
+[metal-assets] libraries=0 sourceMisses=50 pipelines=62 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+
+Focused CTest vivid_human_appearance and vivid_face_shape passed. Studio probe saved and reopened 10 looks per run. Local site built in nine languages and localized catalog checks passed. No deployment.
+2026-12-04 · feature/medical_sdk · Apple M3 Ultra · WKWebView + Metal
+Build tree on KINGSTON. Rebuilt Studio and the face shape target after sync with main 34658b521.
+ZIP VividActors.zip 116893322 bytes SHA256 a88e63babd1d79b63c610070714b4569919c37275a7eb43d7c87d50a264a0eff
+Python 3.12 and NumPy. Generator verifies the two pinned source archives. Validator checked both 43-file groups and the old head pack.
+Initial run ActorQA_1796334017567 on the previous native host showed clipped shoes. Devlog uses the first face and torso captures. Adjusted the full-body camera and added an in-place MotionWeave walk.
+New host exerciseHeads(node,true) ActorQA_1796335091021 passed. See docs/evidence/vivid-actors for all nine distinct native captures. Inspected full, face, torso, relaxed, T-pose, walk, portrait smile and 50/50 blend. Checked nine saved documents and reloads, outfit role and 50/50 weights. Sculpted the waves model. 50 Metal pipelines, zero pipeline failures.
+Slow frames on first loads including 4681.9 ms in render/resolve during concurrent builds. No sustained frame rate or isolated benchmark. Visible card edges and occasional scalp gaps, no strand or cloth dynamics. Only Mac Metal exercised.
+Initial MCP test compared the save-only summary with a read response. Corrected to check success and persisted modelGuid, face and look. Rerun passed.
+Local site 9 languages, 747 pages, 139 entries, 324 media files. Plugin catalog assertions passed for nine locales. No publication.
+2026-12-04 · feature/medical_sdk · Apple M3 Ultra · WKWebView and Metal · isolated QA project on KINGSTON
+Built Studio, face shape, appearance, wardrobe, hair fringe, MetaHuman adapter, MCP, medical plugin, patient and Studio session targets.
+Generated two seven-target groups with build_head_library.py and NumPy. Source digests checked by generator.
+ZIP f66ab85b40f8a582e55d2c8d6c529a32ef477fbb7146a650bb153e3db09c6360  VividHeads.zip  95260320 bytes
+unzip -tq passed. tests/vivid/head_library.py validated 43+43 glTF documents and references.
+First native run rejected index-only LOD aliases. Fixed shared spans and added a regression. Corrected opaque cornea, uneven neck rim and long hair framing after inspection. Waited for asset indexing in the harness.
+vivid_face_shape CTest 1/1 passed in 0.42 s. Native Studio exerciseHeads run HeadQA_1796332993139 passed, pipelines=34 pipelineFailures=0.
+Save and load with fixed lighting and idle disabled. 14 neutral portraits, Ama/Iris 50/50, five hairstyles, Kofi without hair geometry. Applied nose, eyelid and lip edits to Leila with waves.
+See docs/devlog/media/2026-12-04-vivid-heads and docs/evidence/vivid-heads. Neutral captures use one skin material and grey eyes.
+No sustained frame-rate claim. Shader warm-up stalls observed during initial runs. Static cropped heads with hair cards. No scan fidelity, body, animation or cross-family blending.
+Local site build with existing demo binaries: 9 languages, 747 pages, 133 entries, 300 media files. Plugin site assertions passed in all 9 languages.
+Devlog neutral portraits are from the earlier successful run HeadQA_1796332862907. Remaining captures come from the final run. The last React camera callback dependency change was made after the host mirror was staged.
+2026-12-03/04 · feature/medical_sdk · Mac Apple M3 Ultra · WKWebView and Metal
+cmake --build "$B/debug" --parallel 6 --target aiverse_vivid_human_appearance_tests aiverse_vivid_face_shape_tests aiverse_vivid_human_wardrobe_tests aiverse_studio_session_tests aiverse_vivid_metahuman_adapter_tests aiverse_vivid_human_hair_fringe_tests aiverse_medical_sdk aiversemcp aiverse_studio aiverse_studio_human_appearance_session_tests aiverse_patient_test
+Build on KINGSTON. Native appearance CTest 1/1 in 1.59 seconds, including repeat CPU bake, full makeup, alpha and invalid seeds.
+Standalone aiversemcp portrait_mcp.py passed, including seed 173 and fractional seed rollback.
+UI build initially failed on macOS because TS and TSX module names differed only by case.
+Renamed the panel to HumanPortraitLibrary, rebuilt and passed 327/327 web tests.
+Local project-supplied Ada model. Original v1 profile PatientQA_1796323114558. No source GLB distributed.
+Native tests/vividSkin.tsx save/read/apply, tab layout, live New pattern, six captures.
+PASS SkinQA_1796331286503_0..5. Repeated with ten swatches and spacing checks.
+PASS SkinQA_1796331677298_0..5, 65 Metal pipelines with zero failures.
+Native tests/vividLibrary.tsx selected seven regions and clicked all fourteen portraits, checked applied face, skin, iris, hair, saved and captured.
+PASS LibraryQA_1796331445543_0..13, 181 Metal pipelines with zero failures.
+Visible shoulder clipping in Ren (11) was removed by changing the global height edit to a local chin adjustment.
+PASS LibraryQA_1796331644857_11, separately inspected corrected portrait.
+Observed slow frames during library switching in debug, including 5111.4 ms (main.gbufferModels 3333.6 ms) and 4403.5 ms. No real-time claim.
+Site initially rejected the published lift-cabin HTML digest. Used exact HEAD HTML blobs for lift-cabin and ui-model-view and published binaries, all validated against site manifest. 9 locales, 747 pages, 132 entries, 294 media. Localized plugin pages passed.
+One source model, fixed haircut and lighting. No calibration, hardware parity or other platform acceptance.
+2026-12-03 · feature/medical_sdk · macOS 15.6 Apple M3 Ultra, Metal
+Local KINGSTON fixture, project-supplied Ada. The GLB remains local.
+cmake --build "$B/debug" --parallel 6 --target aiverse_vivid_face_shape_tests aiverse_vivid_human_wardrobe_tests aiverse_studio_session_tests aiverse_vivid_human_appearance_tests aiverse_vivid_metahuman_adapter_tests aiverse_vivid_human_hair_fringe_tests aiverse_medical_sdk aiversemcp aiverse_studio aiverse_studio_human_appearance_session_tests aiverse_patient_test
+First Studio session test compile failed with a duplicate local variable face. Scoped the preset test separately.
+Rebuilt aiverse_studio_human_appearance_session_tests and aiverse_patient_test.
+Focused CTest 5/5 in 2.08 s (appearance, wardrobe, face shape, MetaHuman adapter and fringe).
+Focused CTest 2/2 in 2.50 s (medical_patient and studio_human_appearance_session).
+python3.12 -B tests/vivid/portrait_mcp.py "$B/debug/aiversemcp" . passed including invalid face, base and readback.
+Web build and plugin UI build, 324/324 web tests.
+Native WKWebView and Metal, apps/studio-web/tests/vividShape.tsx, original v1 PatientQA_1796323114558.
+PASS ["ShapeQA_1796330276790_0","ShapeQA_1796330276790_1","ShapeQA_1796330276790_2","ShapeQA_1796330276790_3","ShapeQA_1796330276790_4","ShapeQA_1796330276790_5"]
+Captured after save, load and apply via Studio bridge. Neutral and edited front, profile and torso in order.
+Opened body and face tabs. Measured nose slider layout at 248px and 380px in WKWebView.
+[metal-assets] libraries=0 sourceMisses=48 pipelines=55 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+Backdrop edge visible on rotated shots. No sustained frame-time or clothing collision acceptance.
+No second model, other platforms, interactive LOD transition or cross-project GUID remapping verified.
+2026-12-03 · macOS 15.6 · Apple M3 Ultra, 96 GiB · feature/medical_sdk
+Native fixture at KINGSTON/AIVERSE-builds/medical-sdk/fixture, local museum Ada GLB and old v1 look.
+No source mesh, character package, or project assets shipped with the plugin.
+cmake --build "$B/debug" --parallel 6 --target aiverse_vivid_human_appearance_tests aiverse_vivid_metahuman_adapter_tests aiverse_vivid_human_hair_fringe_tests aiverse_medical_sdk aiversemcp aiverse_studio aiverse_studio_human_appearance_session_tests aiverse_patient_test
+Also built aiverse_vivid_human_wardrobe_tests. Focused CTest 7/7 (28.70 s), wardrobe 1/1.
+python3.12 -B tests/vivid/portrait_mcp.py "$B/debug/aiversemcp" .
+VIVID portrait schema, legacy roles, save, invalid overwrite and reopen passed.
+Studio --dev local WKWebView, Vite, real native project bridge and Metal viewport.
+apps/studio-web/tests/vividPortrait.tsx exercisePortrait with legacy PatientQA_1796323114558.
+First capture was undersampled in a small preview. Increased the preview and repeated using Studio page layout.
+Final 7 captures under docs/devlog/media/2026-12-03-vivid-portrait. Same camera and neutral lighting for indices 0–3.
+Original manual fraction 0.7518, automatic 34 years 0, automatic 70 years 0.8, locked 34 years 0.7518.
+A byte-identical PNG check failed. After PNG decoding the manual and locked captures differed by one level in
+70 color samples out of 256 x 256 x 3. The saved values differed only by portrait.lockGray.
+Also inspected side light, profile with automatic LOD disabled and smile. Visible edge of studio background in profile.
+No claim of animated LOD parity or flicker-free motion. Slots tested with fixture materials and synthetic unit inputs.
+A second licensed hairstyle with a matching skeleton was unavailable for visual swap verification.
+No dedicated tongue, teeth or gum close-up. Their mappings and material application were tested in code.
+Local ad hoc signed package 1.5.1 updated an isolated 1.5.0 installation. SHA-256 d6b1dc57e976cdb180e61f78a9f49b28aa82f5f2a4812facc8c82d040001724f.
+apps/studio-web/tests/patientLab.tsx exercisePatient with the installed extension.
+Large gallery originally hid the character viewport. A vertically scrolling gallery then failed the 300 px gap check.
+Changed to a horizontal strip and scrolled the active model into view. Rebuilt and installed the final ZIP.
+PASS {"rendered":true,"documentBytes":1784,"gap":8,"widths":[1180,300,240]}
+No Metal pipeline failures reported. Slow render/resolve frames included 3972.8 ms during the patient run.
+No real-time performance or photorealism claim. Tested Studio only on Apple Silicon.
+2026-12-03 · macOS arm64 · M3 Ultra · feature/medical_sdk
+Initial stage 8 host evidence is recorded in medical-patient-host.txt at 4d592d2d255217a32f7632a8d1c456ba2e3cad29. The candidate was withheld for the VIVID revision.
+After development, the new rejection test first used a const JSON accessor. Changed to member() and rebuilt the native test. New checks verify round-trip appearance data and rejection of invalid names, face and look. Focused CTest passed 5/5 including MCP and lifecycle.
+The first real camera capture framed the entire character. Moved face framing after the first Metal frame and repeated the test.
+Packaged ZIP 7942415 bytes, SHA-256 f13610b672efba2f71469ba4d8584a2438759efa058a863be8e96cf5903e852f, isolated upgrade from 1.3.0.
+WKWebView dev Studio loading the installed extension. apps/studio-web/tests/patientLab.tsx with project fixture content/MedicalAda/model.glb and appearance.json from the local museum test assets. No source character files in the plugin.
+PASS {"rendered":true,"documentBytes":1784,"gap":8,"widths":[1180,300,240]}
+VIVID generated look and blended face, native runtimeReady, saved and visually inspected 256x256 thumbnail in medical-patient-vivid.png. Switched to live 3D, waited for GPU readiness, chose the first question, checked VIVID smile mode, undid and returned to portrait. First frame slow under build load (4463 ms). No sustained frame-rate claim. No clinical validation.
+All seven tabs, 47-sample PULSE restore, NEURON arrival, authoring, exam, two branches and local file replay. Chrome 1320x960 with production plugin plus native MCP captured sample, graph and map. Repeated offline playback with 20868 samples. Browser console favicon unavailable.
+Site built 747 pages in nine locales. Localized plugin catalog tests passed for all nine.
+Medical SDK 1.5.0 | Hospital Lab | 2026-12-03
+macOS 15.6 arm64, Apple M3 Ultra, 96 GiB unified memory. Isolated plugin home on KINGSTON.
+All four parts of stage 9 were developed before testing.
+cmake --build "$B/debug" --target aiverse_hospital_test aiverse_medical_sdk --parallel 6
+/usr/bin/time -l ./aiverse_hospital_test
+First priority assertion conflated 10 s exclusive lift boarding with 5 s service. Split the fixture to check both.
+A subsequent native run took 0.46 s elapsed, 14729216 bytes maximum RSS for the entire executable.
+Included accessible detour, blocked access, shifts, evacuation and 10 distinct placements x 2 common arrival logs,
+deterministic replay and a peak of 1000 simultaneous arrivals with 999 waiting. No real-time FPS inference.
+Signed the stripped module ad hoc and verified it with codesign --verify.
+Installed 1.4.0 then updated to 1.5.0 through manager.py with a local catalog.
+tests/modeling/anatomy_atlas_mcp.py using installed module and native MCP
+SYNTHETIC 11 visible joints, 564 person pixels, PNG/EXR/COCO alignment verified
+Atlas discovery, bilingual lookup, visibility, rig, VITAL, invalid progress and exam reopen passed
+Studio --dev WKWebView with tests/hospitalLab.tsx using the fixture project and installed module
+PASS {"gap":8,"widths":[1180,300,240],"tabs":5}
+Playwright Chrome with real plugin and local MCP bridge, route closure, undo, flow, comparison, capture
+Save all channels downloaded frame-6.json without an error. Native WebView download support unverified.
+Screenshots in docs/devlog/media/2026-12-03-world-medical-hospital/.
+Reference VIVID geometry, CPU rasterization, simulated movement and illustrative clearances.
+No real patient data or equipment control. No clinical or building safety validation.
+HOSPITAL: detour, lift clearance, stairs, closure and invalid topology
+FLOW: priority, shift, cancellation, evacuation, resource balance
+SIMULATION LAB: 10 placements, 2 shared inputs, 1000 simultaneous arrivals
+        0.24 real         0.21 user         0.00 sys
+            13975552  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                 974  page reclaims
+                 121  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                 297  involuntary context switches
+          2494765965  instructions retired
+           798601619  cycles elapsed
+             9258304  peak memory footprint
+PULSE 81 rows, 10 restores. NEURON [{"tick":4,"node":"brain"},{"tick":16,"node":"cord"},{"tick":31,"node":"heart"},{"tick":39,"node":"lung.L"}] branches 5/5 and 0/5. Offline PCM 50 jaw frames.
+        0.23 real         0.17 user         0.01 sys
+            55066624  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                2762  page reclaims
+                 841  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                 345  involuntary context switches
+          2327644076  instructions retired
+           709894408  cycles elapsed
+            33474752  peak memory footprint
+Installed /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/tmp/motion-lifecycle.ltLhkI/medical-sdk Restart Studio and MCP.
+1.5.1 /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/tmp/motion-lifecycle.ltLhkI/medical-sdk
+registered=508, required_families=19
+PASS macro: macro_material_templates, macro_surface_validate, macro_surface_save, texture_graph_get, texture_graph_bake_set, texture_graph_material_variant, material_apply
+PASS core: open_game, map_validate
+PASS scene: scene_entity_list, scene_component_set
+PASS camera: lens_scene_get, lens_camera_set
+PASS animation: animation_graph_list, animation_graph_set
+PASS terrain: terrain_sculpt, terrain_material, terraweave_meadow_get, terraweave_meadow_set
+PASS planet_forest: planet_forest_get, planet_forest_set, planet_forest_plant, planet_forest_move, planet_forest_remove
+PASS lighting: light_list, scene_light_create, lightbake_get, lightbake_set, lightbake_bake, lightbake_status
+PASS physis: physis_get, physis_set
+PASS spectrafx: fx_graph_list, fx_graph_set
+PASS postfx: postfx_get
+PASS geometry: modeling_inspector_preview, geometry_catalog, strata_capabilities
+PASS human: human_schema, human_create, human_look_schema, human_look_save, human_look_get
+PASS building: building_graph_diagnostics, building_list_styles, building_generate, bridge_generate
+PASS graphs: graph_catalog, graph_list, graph_get, graph_node_catalog, graph_validate, graph_edit, graph_save, graph_diagnostics, graph_dependencies, graph_property_schema, graph_asset_dependencies, graph_runtime_capabilities, graph_runtime_probe, graph_live_snapshot, graph_live_watch, graph_live_profile, graph_gpu_profile, graph_debug_session, texture_graph_catalog, texture_graph_list, texture_graph_get, texture_graph_validate, texture_graph_set, texture_graph_preview, texture_graph_bake, texture_graph_templates, texture_graph_bake_set, texture_graph_cache, texture_graph_publications_get, texture_graph_publication_finalize, texture_graph_publication_quarantine, texture_graph_quarantine_get, texture_graph_quarantine_restore, texture_graph_publication_resume, texture_graph_material_variant, texture_graph_gpu_preview
+PASS mcp: mcp_registry, feature_readiness_get, feature_readiness_query, feature_readiness_status_get, feature_readiness_refresh
+PASS simulation: simulation_budget_plan, time_series_preview, scenario_timeline_preview
+PASS studio_planet_view: studio_planet_forest_live, studio_planet_scene_get, studio_planet_scene_body_set, studio_planet_scene_camera_set
+PASS studio_assets: studio_asset_history, studio_asset_catalog, studio_asset_meta_patch, studio_asset_folder_create, studio_asset_dependencies, studio_asset_recovery_storage, studio_asset_trash_list, studio_asset_trash_restore_review, studio_asset_trash_restore, studio_asset_delete, studio_asset_recovery_quota_set, studio_asset_trash_cleanup_review, studio_asset_move_preview, studio_asset_move_commit, studio_agent_history_list, studio_agent_history_step, studio_agent_batch_preview, studio_agent_batch_apply, studio_history_capabilities, studio_owner_history, studio_owner_history_step, studio_save_documents, studio_asset_history_reset_review
+PASS Studio linked-only metadata and standalone refusal
+PASS tools/list == mcp_registry (count, names, guiOnly metadata)
+FEATURE {"declared_status": "pass", "id": "atlas", "missing": [], "registration": "registered", "runtime_verification": "not_run", "tools": ["anatomy_atlas_preview"]}
+FEATURE {"declared_status": "pass", "id": "hospital", "missing": [], "registration": "registered", "runtime_verification": "not_run", "tools": ["anatomy_atlas_preview"]}
+FEATURE {"declared_status": "pass", "id": "medical-import", "missing": [], "registration": "registered", "runtime_verification": "not_run", "tools": ["medical_viewer_preview"]}
+FEATURE {"declared_status": "pass", "id": "medical-sdk-plugin", "missing": [], "registration": "registered", "runtime_verification": "not_run", "tools": ["anatomy_atlas_preview", "medical_viewer_preview"]}
+FEATURE {"declared_status": "pass", "id": "medical-synthetic", "missing": [], "registration": "registered", "runtime_verification": "not_run", "tools": ["anatomy_atlas_preview"]}
+FEATURE {"declared_status": "pass", "id": "studio-plugin-manager", "missing": [], "registration": "registered", "runtime_verification": "not_run", "tools": ["studio_plugins_status"]}
+NOTE: authoring and GPU validation still need dedicated per-system tests.
+Removed /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/tmp/motion-lifecycle.ltLhkI/medical-sdk Restart Studio and MCP.
+registered=506, required_families=19
+PASS macro: macro_material_templates, macro_surface_validate, macro_surface_save, texture_graph_get, texture_graph_bake_set, texture_graph_material_variant, material_apply
+PASS core: open_game, map_validate
+PASS scene: scene_entity_list, scene_component_set
+PASS camera: lens_scene_get, lens_camera_set
+PASS animation: animation_graph_list, animation_graph_set
+PASS terrain: terrain_sculpt, terrain_material, terraweave_meadow_get, terraweave_meadow_set
+PASS planet_forest: planet_forest_get, planet_forest_set, planet_forest_plant, planet_forest_move, planet_forest_remove
+PASS lighting: light_list, scene_light_create, lightbake_get, lightbake_set, lightbake_bake, lightbake_status
+PASS physis: physis_get, physis_set
+PASS spectrafx: fx_graph_list, fx_graph_set
+PASS postfx: postfx_get
+PASS geometry: modeling_inspector_preview, geometry_catalog, strata_capabilities
+PASS human: human_schema, human_create, human_look_schema, human_look_save, human_look_get
+PASS building: building_graph_diagnostics, building_list_styles, building_generate, bridge_generate
+PASS graphs: graph_catalog, graph_list, graph_get, graph_node_catalog, graph_validate, graph_edit, graph_save, graph_diagnostics, graph_dependencies, graph_property_schema, graph_asset_dependencies, graph_runtime_capabilities, graph_runtime_probe, graph_live_snapshot, graph_live_watch, graph_live_profile, graph_gpu_profile, graph_debug_session, texture_graph_catalog, texture_graph_list, texture_graph_get, texture_graph_validate, texture_graph_set, texture_graph_preview, texture_graph_bake, texture_graph_templates, texture_graph_bake_set, texture_graph_cache, texture_graph_publications_get, texture_graph_publication_finalize, texture_graph_publication_quarantine, texture_graph_quarantine_get, texture_graph_quarantine_restore, texture_graph_publication_resume, texture_graph_material_variant, texture_graph_gpu_preview
+PASS mcp: mcp_registry, feature_readiness_get, feature_readiness_query, feature_readiness_status_get, feature_readiness_refresh
+PASS simulation: simulation_budget_plan, time_series_preview, scenario_timeline_preview
+PASS studio_planet_view: studio_planet_forest_live, studio_planet_scene_get, studio_planet_scene_body_set, studio_planet_scene_camera_set
+PASS studio_assets: studio_asset_history, studio_asset_catalog, studio_asset_meta_patch, studio_asset_folder_create, studio_asset_dependencies, studio_asset_recovery_storage, studio_asset_trash_list, studio_asset_trash_restore_review, studio_asset_trash_restore, studio_asset_delete, studio_asset_recovery_quota_set, studio_asset_trash_cleanup_review, studio_asset_move_preview, studio_asset_move_commit, studio_agent_history_list, studio_agent_history_step, studio_agent_batch_preview, studio_agent_batch_apply, studio_history_capabilities, studio_owner_history, studio_owner_history_step, studio_save_documents, studio_asset_history_reset_review
+PASS Studio linked-only metadata and standalone refusal
+PASS tools/list == mcp_registry (count, names, guiOnly metadata)
+NOTE: authoring and GPU validation still need dedicated per-system tests.
+d6b1dc57e976cdb180e61f78a9f49b28aa82f5f2a4812facc8c82d040001724f  /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/portrait-v151/MedicalSDK-macOS-arm64.zip
+VIVID groom 8192 sparse x2 CPU ms=159.98 particleEntries=8192 segmentCells=220707 segmentPairs=0
+VIVID human appearance/groom PASS
+        0.97 real         0.91 user         0.02 sys
+            53379072  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                3278  page reclaims
+                 193  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                1105  involuntary context switches
+         11421557984  instructions retired
+          3370447509  cycles elapsed
+            32410048  peak memory footprint
+face shape, topology, scan fit and photo depth checks PASS
+        0.02 real         0.01 user         0.00 sys
+             6701056  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                 646  page reclaims
+                   2  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                  38  involuntary context switches
+           211454121  instructions retired
+            66567316  cycles elapsed
+             1999744  peak memory footprint
+VIVID portrait schema, legacy roles, save, invalid overwrite and reopen passed
+VIVID package material roles passed
+AIVERSE tests | commit=f7069bfcb | build=/Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug | report=/Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug/test-reports/20261204-083934-61463
+
+========== ctest ==========
+Command: ctest --test-dir /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug --build-config Debug --no-tests=error --output-on-failure --parallel 3 --output-junit /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug/test-reports/20261204-083934-61463/ctest.xml -R \^\(vivid_human_figure\|vivid_face_shape\|vivid_human_appearance\|vivid_metahuman_adapter\|vivid_human_hair_fringe\|studio_human_appearance_session\|vivid_human_wardrobe\|medical_hospital\|camera_scene_asset\|camera_scheduler\|camera_model_snapshot\|lens_ops\|camera_lens_physics\|camera_rail_path\|camera_exr\|lens_metal_frame\|library_genre\|medical_patient\|medical_soft_body\|medical_soft_body_metal\|cloth_runtime\|cloth_gpu\|cloth_lod\|cloth_render\|cloth_sleep\|medical_motion\|anatomy_catalog\|anatomy_rig\|anatomy_vital\|anatomy_atlas\|anatomy_atlas_mcp\|volume_blocks\|volume_renderer\|medical_import\|volume_segmentation\|volume_registration\|volume_comparison\|medical_viewer_mcp\|medical_plugin_lifecycle\|studio_plugin_manager\|scenario_timeline\|scenario_timeline_mcp\|ecs_native_persistence_test\|physical_units\|coordinate_frames\|time_series\|time_series_mcp\|studio_session\|model_inspector\|model_inspector_mcp\|modeling_authoring\)\$
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug
+Test project /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug
+      Start 699: studio_session
+      Start 323: anatomy_atlas_mcp
+      Start 324: medical_viewer_mcp
+ 1/51 Test #324: medical_viewer_mcp ................   Passed    7.07 sec
+      Start 322: medical_plugin_lifecycle
+ 2/51 Test #322: medical_plugin_lifecycle ..........   Passed    5.42 sec
+      Start 657: cloth_runtime
+ 3/51 Test #323: anatomy_atlas_mcp .................   Passed   14.95 sec
+      Start 417: lens_metal_frame
+ 4/51 Test #417: lens_metal_frame ..................   Passed    2.09 sec
+      Start 267: library_genre
+ 5/51 Test #657: cloth_runtime .....................   Passed    6.75 sec
+      Start 669: studio_human_appearance_session
+ 6/51 Test #267: library_genre .....................   Passed    3.54 sec
+      Start 659: cloth_lod
+ 7/51 Test #669: studio_human_appearance_session ...   Passed    3.73 sec
+      Start 325: model_inspector_mcp
+ 8/51 Test #659: cloth_lod .........................   Passed    3.26 sec
+      Start 321: studio_plugin_manager
+ 9/51 Test #325: model_inspector_mcp ...............   Passed    1.96 sec
+      Start 326: modeling_authoring
+10/51 Test #321: studio_plugin_manager .............   Passed    1.97 sec
+      Start 505: lens_ops
+11/51 Test #505: lens_ops ..........................   Passed    0.89 sec
+      Start 314: anatomy_catalog
+12/51 Test #699: studio_session ....................   Passed   27.00 sec
+      Start 308: medical_soft_body
+13/51 Test #326: modeling_authoring ................   Passed    2.41 sec
+      Start 310: medical_motion
+14/51 Test #308: medical_soft_body .................   Passed    0.92 sec
+      Start 182: scenario_timeline_mcp
+15/51 Test #314: anatomy_catalog ...................   Passed    1.57 sec
+      Start  49: vivid_human_appearance
+16/51 Test #310: medical_motion ....................   Passed    0.95 sec
+      Start 629: vivid_human_figure
+17/51 Test #629: vivid_human_figure ................   Passed    0.36 sec
+      Start 157: camera_lens_physics
+18/51 Test #157: camera_lens_physics ...............   Passed    0.02 sec
+      Start 624: vivid_metahuman_adapter
+19/51 Test #182: scenario_timeline_mcp .............   Passed    0.97 sec
+      Start 313: anatomy_rig
+20/51 Test #624: vivid_metahuman_adapter ...........   Passed    0.26 sec
+      Start 309: medical_soft_body_metal
+21/51 Test  #49: vivid_human_appearance ............   Passed    0.95 sec
+      Start 558: vivid_human_wardrobe
+22/51 Test #558: vivid_human_wardrobe ..............   Passed    0.18 sec
+      Start 311: anatomy_atlas
+23/51 Test #309: medical_soft_body_metal ...........   Passed    0.47 sec
+      Start 245: ecs_native_persistence_test
+24/51 Test #245: ecs_native_persistence_test .......   Passed    0.03 sec
+      Start 306: medical_hospital
+25/51 Test #313: anatomy_rig .......................   Passed    0.58 sec
+      Start 183: time_series_mcp
+26/51 Test #306: medical_hospital ..................   Passed    0.23 sec
+      Start 156: camera_scene_asset
+27/51 Test #156: camera_scene_asset ................   Passed    0.02 sec
+      Start   3: time_series
+28/51 Test   #3: time_series .......................   Passed    0.05 sec
+      Start 627: vivid_human_hair_fringe
+29/51 Test #627: vivid_human_hair_fringe ...........   Passed    0.08 sec
+      Start 307: medical_patient
+30/51 Test #311: anatomy_atlas .....................   Passed    0.43 sec
+      Start 658: cloth_sleep
+31/51 Test #183: time_series_mcp ...................   Passed    0.37 sec
+      Start 320: model_inspector
+32/51 Test #658: cloth_sleep .......................   Passed    0.11 sec
+      Start 243: volume_blocks
+33/51 Test #320: model_inspector ...................   Passed    0.15 sec
+      Start 660: cloth_gpu
+34/51 Test #307: medical_patient ...................   Passed    0.19 sec
+      Start 164: camera_model_snapshot
+35/51 Test #164: camera_model_snapshot .............   Passed    0.01 sec
+      Start 319: volume_renderer
+36/51 Test #660: cloth_gpu .........................   Passed    0.03 sec
+      Start 661: cloth_render
+37/51 Test #661: cloth_render ......................   Passed    0.01 sec
+      Start 244: scenario_timeline
+38/51 Test #244: scenario_timeline .................   Passed    0.01 sec
+      Start 147: camera_scheduler
+39/51 Test #147: camera_scheduler ..................   Passed    0.01 sec
+      Start 312: anatomy_vital
+40/51 Test #243: volume_blocks .....................   Passed    0.14 sec
+      Start 151: camera_rail_path
+41/51 Test #151: camera_rail_path ..................   Passed    0.01 sec
+      Start   2: coordinate_frames
+42/51 Test #319: volume_renderer ...................   Passed    0.08 sec
+      Start 559: vivid_face_shape
+43/51 Test #312: anatomy_vital .....................   Passed    0.03 sec
+      Start 152: camera_exr
+44/51 Test #152: camera_exr ........................   Passed    0.01 sec
+      Start 315: volume_segmentation
+45/51 Test   #2: coordinate_frames .................   Passed    0.03 sec
+      Start   1: physical_units
+46/51 Test #559: vivid_face_shape ..................   Passed    0.02 sec
+      Start 317: volume_comparison
+47/51 Test #315: volume_segmentation ...............   Passed    0.01 sec
+      Start 318: medical_import
+48/51 Test   #1: physical_units ....................   Passed    0.01 sec
+      Start 316: volume_registration
+49/51 Test #317: volume_comparison .................   Passed    0.01 sec
+50/51 Test #316: volume_registration ...............   Passed    0.01 sec
+51/51 Test #318: medical_import ....................   Passed    0.01 sec
+
+100% tests passed, 0 tests failed out of 51
+
+Label Time Summary:
+EDITOR    =  30.73 sec*proc (2 tests)
+GPU       =   2.09 sec*proc (1 test)
+LENS      =   2.09 sec*proc (1 test)
+Metal     =   2.09 sec*proc (1 test)
+
+Total Test time (real) =  30.17 sec
+PASS ctest
+
+========== SUMMARY ==========
+Passed stages: 1 | Failed stages: 0
+Logs: /Volumes/KINGSTON/AIVERSE-builds/medical-sdk/debug/test-reports/20261204-083934-61463
+PASS: all selected test stages
+Two rates, clock offsets, 1003 replay positions, gaps, exact import and 65536 samples passed
+Physical units: 12 dimensions, 30 symbols, reference conversions and bounds passed
+289 oblique round trips, worst error 5 Q16 steps. Frame mapping, bounds and transactional history passed.
+Validated 310 skills and isolated library mappings
+Validated 162 catalog entries
+Skill routing, ownership and dependency validation passed
+Skill audit multiline registration regression passed
+147 entries, 0 errors
+PASS localized plugin pages, navigation, preview, release URL and hash: 9
+
+> @aiverse/studio-web@0.1.0 typecheck
+> tsc --noEmit
+
+
+> @aiverse/studio-web@0.1.0 build:medical
+> vite build --config medical.config.ts
+
+vite v7.3.8 building client environment for production...
+transforming...
+✓ 1628 modules transformed.
+rendering chunks...
+computing gzip size...
+medical-dist/panel.css   23.58 kB │ gzip:   5.02 kB
+medical-dist/panel.js   724.33 kB │ gzip: 220.08 kB
+✓ built in 1.27s
+
+> @aiverse/studio-web@0.1.0 build
+> tsc --noEmit && vite build
+
+vite v7.3.8 building client environment for production...
+transforming...
+✓ 1975 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                          2.29 kB │ gzip:   1.08 kB
+dist/assets/sky-storm-BQB4hRNS.jpg      14.77 kB
+dist/assets/mark-D12d3ouS.png           23.01 kB
+dist/assets/sky-day-CwNvmNJ_.jpg        27.81 kB
+dist/assets/sky-dawn-CPkS8XPJ.jpg       43.49 kB
+dist/assets/sky-golden-S5uHUIjB.jpg     48.32 kB
+dist/assets/sky-dusk-Dp3AnNGr.jpg      102.83 kB
+dist/assets/index-CqU40AgJ.css         300.79 kB │ gzip:  52.55 kB
+dist/assets/index-DR1HJ3Cl.js        1,912.33 kB │ gzip: 574.56 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 2.98s
+.......................................................
+----------------------------------------------------------------------
+Ran 55 tests in 0.181s
+
+OK
+No medical panels in base web assets
+# tests 42
+# pass 42
+# fail 0
+# skipped 0
+# tests 63
+# pass 63
+# fail 0
+# skipped 0
+# tests 9
+# pass 9
+# fail 0
+# skipped 0
+# tests 9
+# pass 9
+# fail 0
+# skipped 0
+# tests 15
+# pass 15
+# fail 0
+# skipped 0
+# tests 115
+# pass 115
+# fail 0
+# skipped 0
+# tests 13
+# pass 13
+# fail 0
+# skipped 0
+# tests 15
+# pass 15
+# fail 0
+# skipped 0
+# tests 4
+# pass 4
+# fail 0
+# skipped 0
+# tests 7
+# pass 7
+# fail 0
+# skipped 0
+# tests 11
+# pass 11
+# fail 0
+# skipped 0
+# tests 28
+# pass 28
+# fail 0
+# skipped 0
+# tests 4
+# pass 4
+# fail 0
+# skipped 0
