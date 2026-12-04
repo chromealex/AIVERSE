@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 3w touch and standard browser gamepad InputFlow actions authored; consumer adapters and native acceptance pending.",
+      "note": "Stage 3x React viewport forwards touch and standard browser gamepad physical samples; Hospital adapter pending; native acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -186,7 +186,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage3s-web-picking.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3t-inputflow-selection-consumers.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3u-inputflow-profiles.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage3v-effective-input-bindings.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage3v-effective-input-bindings.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage3w-touch-pad.md"
       ]
     },
     "documentation": {
@@ -303,7 +304,8 @@
     "apps/studio-web/src/panels/PreviewInputSettings.tsx",
     "apps/studio-web/src/panels/ProjectToolPanels.tsx",
     "docs/agent-handoffs/studio-preview-sessions-stage3u-inputflow-profiles.md",
-    "docs/agent-handoffs/studio-preview-sessions-stage3v-effective-input-bindings.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage3v-effective-input-bindings.md",
+    "docs/agent-handoffs/studio-preview-sessions-stage3w-touch-pad.md"
   ],
   "traits": {
     "editable": false,

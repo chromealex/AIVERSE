@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useImperativeHandle, type PointerEvent, type Ref } from 'react';
 import { invoke, nativeConnected } from '../bridge';
-import type { StudioPreviewCamera, StudioPreviewPick, StudioPreviewInputSample } from '../types';
+import type { StudioPreviewCamera, StudioPreviewPick, StudioPreviewInputSample, StudioPreviewTouch, StudioPreviewPad } from '../types';
 import { previewCamera, previewExtent, previewPickPoint, focusPreview, previewMotionMs, previewIdleMs, previewPollDelay } from './nativePreviewLogic';
 import './NativePreviewViewport.css';
 
@@ -32,6 +32,8 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
   const keys=useRef(new Set<string>());
   const inputQueue=useRef<StudioPreviewInputSample[]>([]);
   const buttons=useRef(0);
+  const touches=useRef(new Set<number>());
+  const padIndex=useRef<number|null>(null);
   const initialRevision=useRef(cameraRevision);
   const displayed=useRef<{session:string;ticket:string;generation:string;width:number;height:number;version:number}|null>(null);
   const hovered=useRef(false);
@@ -59,14 +61,14 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
   },[]);
   useEffect(()=>{
     displayed.current=null;setPicked('');setInspection(null);setImage('');setBindingKeys([]);
-    inputQueue.current=[];keys.current.clear();buttons.current=0;drag.current=null;
+    inputQueue.current=[];keys.current.clear();buttons.current=0;drag.current=null;touches.current.clear();padIndex.current=null;
     if(!project||!visible)return;
     if(!nativeConnected()){setStatus('Native Studio required');return;}
     let stopped=false,session='',ticket:string|undefined,submittedVersion=-1,appliedVersion=-1;
     let imageKey:string|undefined,lastFrameAt=-Infinity,retryAt=0;
     let timer:ReturnType<typeof setTimeout>|undefined;
     const close=(id:string)=>{void invoke('studio.previewSession.close',{session:id}).catch(()=>{});};
-    const stop=()=>{stopped=true;displayed.current=null;inputQueue.current=[];keys.current.clear();buttons.current=0;drag.current=null;if(timer!==undefined)clearTimeout(timer);if(session){close(session);session='';}};
+    const stop=()=>{stopped=true;displayed.current=null;inputQueue.current=[];keys.current.clear();buttons.current=0;drag.current=null;touches.current.clear();padIndex.current=null;if(timer!==undefined)clearTimeout(timer);if(session){close(session);session='';}};
     const moving=()=>performance.now()-lastMotion.current<previewMotionMs;
     const schedule=(pending=false)=>{if(!stopped)timer=setTimeout(()=>void step(),previewPollDelay(pending,moving()));};
     const step=async()=>{
@@ -173,7 +175,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
 
   const change=(c:StudioPreviewCamera)=>{
     if((Object.keys(c) as (keyof StudioPreviewCamera)[]).every(k=>c[k]===camera.current[k]))return;
-    inputQueue.current=[];
+    // Preserve queued release/cancel samples during programmatic camera updates.
     camera.current=c;cameraVersion.current++;lastMotion.current=performance.now();
     setPicked('');setOrtho(c.ortho);
   };
@@ -195,7 +197,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
     if(cameraRevision!==undefined)change(previewCamera(initialCamera));
   },[cameraRevision,initialCamera]);
   // DOM adapter only: retain physical state, never map it to camera actions.
-  const enqueue=(dx=0,dy=0,wheel=0,seconds=0,shift=false,pick?:StudioPreviewInputSample['pick'])=>{
+  const enqueue=(dx=0,dy=0,wheel=0,seconds=0,shift=false,pick?:StudioPreviewInputSample['pick'],touch?:StudioPreviewTouch,pad?:StudioPreviewPad)=>{
     if(!visible)return;
     const physical=[...keys.current];
     if(shift&&!physical.includes('ShiftLeft')&&!physical.includes('ShiftRight'))physical.push('ShiftLeft');
@@ -204,11 +206,11 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
     if(q.length>=64){cancelInput();return;} // do not lose press/release edges
     q.push({cancel:false,buttons:buttons.current,keys:physical,dx:clamp(dx,4096),dy:clamp(dy,4096),
       wheel:clamp(wheel,8192),height:Math.max(2,Math.min(16384,area.current?.clientHeight??2)),
-      seconds:Math.max(0,Math.min(.1,seconds)),pick});
-    if(dx||dy||wheel||seconds)lastMotion.current=performance.now();
+      seconds:Math.max(0,Math.min(.1,seconds)),pick,touch,pad});
+    if(dx||dy||wheel||touch?.phase==='move'||(seconds&&keys.current.size)||pad?.axes?.some(v=>Math.abs(v)>.15)||pad?.buttons?.some(v=>v>.15))lastMotion.current=performance.now();
   };
   const cancelInput=()=>{
-    keys.current.clear();buttons.current=0;drag.current=null;
+    keys.current.clear();buttons.current=0;drag.current=null;touches.current.clear();padIndex.current=null;
     inputQueue.current=[{cancel:true}];
   };
   useEffect(()=>{
@@ -226,7 +228,20 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
     let last=performance.now();
     const timer=setInterval(()=>{
       const now=performance.now(),dt=(now-last)/1000;last=now;
-      if(document.activeElement===node&&!document.hidden&&keys.current.size)enqueue(0,0,0,dt);
+      if(document.activeElement!==node||document.hidden||!document.hasFocus())return;
+      // Poll the browser's standard physical layout only for the focused
+      // viewport; do not call the engine's native gamepad backend again.
+      let pad:Gamepad|undefined;
+      try{
+        pad=Array.from(navigator.getGamepads?.()??[]).find((p):p is Gamepad=>!!p&&p.connected&&p.mapping==='standard'&&p.axes.length>=4&&p.buttons.length>=17);
+      }catch{ /* WebViews can disable the API. */ }
+      if(padIndex.current!==null&&padIndex.current!==pad?.index){
+        padIndex.current=null;enqueue(0,0,0,0,false,undefined,undefined,{connected:false});
+      }
+      if(pad){
+        padIndex.current=pad.index;
+        enqueue(0,0,0,dt,false,undefined,undefined,{connected:true,axes:pad.axes.slice(0,4),buttons:pad.buttons.slice(0,17).map(b=>b.value)});
+      }else if(keys.current.size)enqueue(0,0,0,dt);
     },50);
     return()=>{cancelInput();clearInterval(timer);node.removeEventListener('keydown',down);node.removeEventListener('keyup',up);
       node.removeEventListener('blur',cancelInput);window.removeEventListener('blur',cancelInput);document.removeEventListener('visibilitychange',cancelInput);};
@@ -240,7 +255,18 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
     const point=previewPickPoint(x-rect.left,y-rect.top,rect.width,rect.height,shown.width,shown.height);
     return point?{ticket:shown.ticket,generation:shown.generation,...point}:undefined;
   };
+  const touchSample=(e:PointerEvent<HTMLDivElement>,phase:StudioPreviewTouch['phase']):StudioPreviewTouch=>{
+    const rect=e.currentTarget.getBoundingClientRect();
+    const bound=(v:number)=>Math.max(-32768,Math.min(32768,v));
+    return {phase,id:e.pointerId,x:bound(e.clientX-rect.left),y:bound(e.clientY-rect.top)};
+  };
   const down=(e:PointerEvent<HTMLDivElement>)=>{
+    if(e.pointerType==='touch'){
+      if(touches.current.size>=2||touches.current.has(e.pointerId))return;
+      e.preventDefault();e.currentTarget.focus({preventScroll:true});e.currentTarget.setPointerCapture(e.pointerId);
+      touches.current.add(e.pointerId);
+      enqueue(0,0,0,0,false,undefined,touchSample(e,'begin'));return;
+    }
     if(e.button!==0&&e.button!==1&&e.button!==2)return;
     e.preventDefault();e.currentTarget.focus({preventScroll:true});e.currentTarget.setPointerCapture(e.pointerId);
     buttons.current=e.buttons&7;
@@ -248,6 +274,10 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
     enqueue(0,0,0,0,e.shiftKey);
   };
   const move=(e:PointerEvent<HTMLDivElement>)=>{
+    if(e.pointerType==='touch'){
+      if(touches.current.has(e.pointerId))enqueue(0,0,0,0,false,undefined,touchSample(e,'move'));
+      return;
+    }
     const d=drag.current;if(!d||d.id!==e.pointerId)return;
     const dx=e.clientX-d.x,dy=e.clientY-d.y;
     buttons.current=e.buttons&7;
@@ -255,6 +285,11 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
     enqueue(dx,dy,0,0,e.shiftKey);
   };
   const end=(e:PointerEvent<HTMLDivElement>)=>{
+    if(e.pointerType==='touch'){
+      if(!touches.current.delete(e.pointerId))return;
+      if(e.type!=='pointerup'){cancelInput();return;}
+      enqueue(0,0,0,0,false,framePoint(e.clientX,e.clientY),touchSample(e,'end'));return;
+    }
     const d=drag.current;if(d?.id!==e.pointerId)return;drag.current=null;
     buttons.current=e.buttons&7;
     if(e.type!=='pointerup'){cancelInput();return;}
@@ -280,7 +315,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
       {image&&<img src={image} alt={title} draggable={false}/>}
       {status&&<span className="native-preview__status" role="status">{status}</span>}
     </div>
-    <small className="native-preview__hint">Click: pick · Left: orbit/pan (ortho) · Middle/Shift: pan · Right: look · {bindingKeys.length===7?bindingKeys.slice(0,4).join('/')+' / '+bindingKeys[4]+'/'+bindingKeys[5]+': fly':'Fly: configured keys'} · Wheel: zoom{picked?' · '+picked:''}</small>
+    <small className="native-preview__hint">Click: pick · Left: orbit/pan (ortho) · Middle/Shift: pan · Right: look · {bindingKeys.length===7?bindingKeys.slice(0,4).join('/')+' / '+bindingKeys[4]+'/'+bindingKeys[5]+': fly':'Fly: configured keys'} · Wheel: zoom · Touch: drag / pinch · Standard pad: sticks / triggers{picked?' · '+picked:''}</small>
     {inspection&&<details className="native-preview__inspector" open>
       <summary>Preview selection · {inspection.entityId||inspection.objectId}</summary>
       {inspection.inspector&&<dl>
