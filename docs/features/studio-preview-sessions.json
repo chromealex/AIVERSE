@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 3n first read-only Hospital SDK consumer implemented on separate SDK branch; manager dependency integration and runtime acceptance outstanding.",
+      "note": "Stage 3o owner-scoped InputFlow native preview endpoint; consumer migration and native acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -40,7 +40,8 @@
         "apps/studio-native/StudioPreviewPackagePage.h",
         "apps/studio-native/linux/StudioPreviewPackageWindow.h",
         "apps/studio-native/win/StudioPreviewPackageWindow.inc",
-        "apps/editor/core/StudioInstalledPreviewPackage.h"
+        "apps/editor/core/StudioInstalledPreviewPackage.h",
+        "apps/studio-native/StudioPreviewInput.h"
       ]
     },
     "skill": {
@@ -147,7 +148,8 @@
         "apps/studio-native/tests/StudioPreviewSessionsGpuTests.cpp",
         "apps/studio-native/tests/StudioPreviewWebOwnersTests.cpp",
         "apps/studio-native/tests/StudioPreviewPackageScopesTests.cpp",
-        "apps/studio-native/tests/StudioInstalledPreviewPackageTests.cpp"
+        "apps/studio-native/tests/StudioInstalledPreviewPackageTests.cpp",
+        "apps/studio-native/tests/StudioPreviewInputTests.cpp"
       ]
     },
     "handoff": {
@@ -281,7 +283,9 @@
     "apps/editor/core/StudioInstalledPreviewPackage.h",
     "apps/studio-native/tests/StudioInstalledPreviewPackageTests.cpp",
     "docs/agent-handoffs/studio-preview-sessions-stage3m-installed-package.md",
-    "docs/agent-handoffs/studio-preview-sessions-stage3n-hospital-consumer.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage3n-hospital-consumer.md",
+    "apps/studio-native/StudioPreviewInput.h",
+    "apps/studio-native/tests/StudioPreviewInputTests.cpp"
   ],
   "traits": {
     "editable": false,
@@ -304,7 +308,8 @@
       "studio.previewSession.submit",
       "studio.previewSession.poll",
       "studio.previewSession.close",
-      "studio.previewSession.pick"
+      "studio.previewSession.pick",
+      "studio.previewSession.input"
     ]
   },
   "test_reports": []

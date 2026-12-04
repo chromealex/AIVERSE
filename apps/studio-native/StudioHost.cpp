@@ -5808,6 +5808,43 @@ StudioHost::PreviewCamera readPreviewCamera(const Json& p){
             return out;
 }
 
+platform::Key previewDomKey(const std::string& code){
+    using K=platform::Key;
+    if(code.size()==4&&code.rfind("Key",0)==0&&code[3]>='A'&&code[3]<='Z')return K(int(K::A)+code[3]-'A');
+    if(code=="ShiftLeft")return K::LeftShift;
+    if(code=="ShiftRight")return K::RightShift;
+    return K::Unknown;
+}
+std::vector<StudioPreviewInput::Sample> readPreviewInput(const Json& p){
+    const auto& samples=p["samples"];
+    if(samples.type()!=Json::Type::Array||samples.size()>64)throw std::invalid_argument("Invalid preview input batch");
+    std::vector<StudioPreviewInput::Sample> out;
+    for(const auto& item:samples.items()){
+        if(!item.isObject()||item["cancel"].type()!=Json::Type::Bool)throw std::invalid_argument("Invalid preview input sample");
+        StudioPreviewInput::Sample s;s.cancel=item.getBool("cancel");
+        if(s.cancel){out.push_back(s);continue;}
+        auto number=[&](const char* k){if(!item[k].isNumber())throw std::invalid_argument("Invalid preview input field");return item[k].toDouble();};
+        const double buttons=number("buttons");
+        if(!std::isfinite(buttons)||buttons<0||buttons>7||std::floor(buttons)!=buttons)throw std::invalid_argument("Invalid preview buttons");
+        s.buttons=unsigned(buttons);s.dx=number("dx");s.dy=number("dy");s.wheel=number("wheel");s.height=number("height");s.seconds=number("seconds");
+        const auto& keys=item["keys"];
+        if(keys.type()!=Json::Type::Array||keys.size()>32)throw std::invalid_argument("Invalid preview input keys");
+        for(const auto& key:keys.items()){
+            if(!key.isString())throw std::invalid_argument("Invalid preview key");
+            const auto code=previewDomKey(key.str());
+            if(code==platform::Key::Unknown)throw std::invalid_argument("Unsupported preview key");
+            s.keys[size_t(code)]=true;
+        }
+        out.push_back(s);
+    }
+    return out;
+}
+Json previewCameraJson(const StudioHost::PreviewCamera& c){
+    Json j=Json::object();
+    for(const auto& [key,v]:std::initializer_list<std::pair<const char*,double>>{
+        {"x",c.x},{"y",c.y},{"z",c.z},{"distance",c.distance},{"yaw",c.yaw},{"pitch",c.pitch}})j.set(key,Json::number(v,6));
+    j.set("ortho",Json::fromBool(c.ortho));return j;
+}
 }
 StudioHost::PreviewId StudioHost::previewAgentOwner(uint64_t connection){
     if(!connection||connection>=(uint64_t{1}<<62))throw std::invalid_argument("Invalid preview agent identity");
@@ -5839,7 +5876,17 @@ Json StudioHost::runPreviewAgent(uint64_t connection,const Json& p){
 Json StudioHost::dispatchPreviewOperation(PreviewId owner,PreviewId id,const std::string& action,const Json& p,bool web){
     requirePreviewBinding(owner,id);
     Json result=Json::object();
-            if(action=="update")updatePreviewSession(owner,id,readPreviewCamera(p));
+            if(action=="update"){updatePreviewSession(owner,id,readPreviewCamera(p));requirePreviewBinding(owner,id).input.cancel();}
+            else if(action=="input"){
+                if(!web)throw std::invalid_argument("Preview device input requires its owning WebView");
+                auto& binding=requirePreviewBinding(owner,id);
+                const auto previous=binding.camera;
+                const auto next=binding.input.apply(previous,readPreviewInput(p));
+                if(next.camera!=previous)updatePreviewSession(owner,id,next.camera);
+                result.set("camera",previewCameraJson(next.camera));
+                result.set("changed",Json::fromBool(next.camera!=previous));
+                result.set("focus",Json::fromBool(next.focus));
+            }
             else if(action=="reload")reloadPreviewSession(owner,id);
             else if(action=="close"){
                 closePreviewSession(owner,id);

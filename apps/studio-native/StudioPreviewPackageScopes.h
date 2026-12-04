@@ -48,7 +48,7 @@ public:
     }
     void check(View view,const std::string& project,const std::string& action)const{
         const auto& g=require(view,project);
-        if(action=="open"||action=="update"||action=="reload"||
+        if(action=="open"||action=="update"||action=="input"||action=="reload"||
            action=="submit"||action=="poll"||action=="close")return;
         if(action=="pick"&&g.picking)return;
         throw std::invalid_argument("Package preview capability denied");

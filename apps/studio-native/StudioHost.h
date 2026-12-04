@@ -12,6 +12,7 @@
 #include "apps/studio-native/StudioPreviewRenderer.h"
 #include "apps/studio-native/StudioPreviewWebOwners.h"
 #include "apps/studio-native/StudioPreviewPackageScopes.h"
+#include "apps/studio-native/StudioPreviewInput.h"
 #include "engine/data/Json.h"
 #include "StudioWizardDictation.h"
 #include "engine/platform/Platform.h"
@@ -280,6 +281,7 @@ private:
         StudioPreviewRenderer::Snapshot source;
         std::string extensionWidget;
         std::chrono::steady_clock::time_point lastWebSubmit{};
+        StudioPreviewInput input{};
     };
     StudioPreviewRenderer::Snapshot capturePreviewSnapshot(const std::string& relativeMap={});
     PreviewBinding& requirePreviewBinding(PreviewId owner,PreviewId session);

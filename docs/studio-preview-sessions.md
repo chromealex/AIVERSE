@@ -52,7 +52,8 @@ WebView uses studio.previewSession.<action>; the authenticated aiversemcp tool i
 | Action | Required input in addition to session (except open/closeAll) | Output |
 |---|---|---|
 | open | camera, optional map; WebView optionally extensionWidget | session |
-| update | camera | empty result |
+| update | camera (programmatic setter) | empty result |
+| input (WebView only) | samples (0..64 physical snapshots) | camera, changed, focus |
 | reload | none | empty result |
 | submit | width, height | accepted, optional ticket |
 | poll | optional displayedTicket and knownImage | ready, pending, current, and frame data when ready |
@@ -120,3 +121,7 @@ python3 tools/skills/audit.py --strict --skills aiverse-editor-extension
 ```
 
 Also build and test apps/studio-web. Native GPU fixture is registered for macOS Metal and Linux Vulkan Studio builds; actual GPU test execution, Windows GPU acceptance, dedicated SDK view integration, authored forest pixel parity, UI interaction, disconnect tests and performance measurements still outstanding. Inspect actual captures and prove two simultaneous cameras, stale pixels rejection, camera/selection isolation, close-in-flight and project retirement. Do not treat successful catalog/registry validation as native/GPU acceptance.
+
+## Preview InputFlow
+
+C++ per-session InputFlow resolves navigation. DOM adapters submit physical snapshots (`cancel`, `buttons` DOM mask 0..7, `keys` DOM codes KeyA..KeyZ and ShiftLeft/Right, `dx`, `dy`, `wheel` CSS pixels, `height` CSS pixels, `seconds` 0..0.1). Cancellation needs only `cancel:true`. Other samples require every field. Call input after previous frame retirement and before next submission. Programmatic update remains supported. Picking still uses the existing frame-scoped RPC; physical picking migration and profile UI remain pending. No MCP device injection, no authored changes.

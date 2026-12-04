@@ -20,6 +20,7 @@ int main(){
     }
     policy.authorize(1,grant);
     policy.check(1,project,"open");
+    policy.check(1,project,"input");
     policy.checkOpen(1,project,"maps/a.json",false,owners);
     AIVERSE_TEST_CHECK(reject([&]{policy.checkOpen(1,project,"",false,owners);}));
     AIVERSE_TEST_CHECK(reject([&]{policy.checkOpen(1,project,"maps/private.json",false,owners);}));
