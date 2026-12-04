@@ -1358,6 +1358,24 @@ void authoredEntityWorkflow() {
        AIVERSE_TEST_CHECK(editor::authoredRotationDegrees(entity())[0]==15 && editor::authoredScale3(entity())[1]==2);
        AIVERSE_TEST_CHECK(!call("studio.undo").has("error"));
        AIVERSE_TEST_CHECK(editor::authoredRotationDegrees(entity())[0]==0 && editor::authoredScale3(entity())[1]==1);
+       // A Scene transform carries the displayed revision; stale release
+       // must not consume the redo branch or change any map data.
+       auto& doc=session.workspace().map;
+       const auto beforeTransform=doc.toJson();
+       const auto undoBefore=doc.undoDepth(),redoBefore=doc.redoDepth();
+       const auto revision=doc.revision;
+       const auto transform=[&](uint64_t expected){
+           const std::string args=R"({"entityId":"entity:@second","componentId":"Transform","values":{"rotationX":30,"scaleY":3},"expectedRevision":)"+std::to_string(expected)+"}";
+           return call("studio.setProperties",args.c_str());
+       };
+       AIVERSE_TEST_CHECK(transform(revision+1).has("error"));
+       AIVERSE_TEST_CHECK(doc.toJson()==beforeTransform&&doc.undoDepth()==undoBefore&&doc.redoDepth()==redoBefore);
+       AIVERSE_TEST_CHECK(!transform(doc.revision).has("error"));
+       AIVERSE_TEST_CHECK(doc.undoDepth()==undoBefore+1);
+       const auto afterTransform=doc.toJson();
+       AIVERSE_TEST_CHECK(!call("studio.undo").has("error")&&doc.toJson()==beforeTransform);
+       AIVERSE_TEST_CHECK(!call("studio.redo").has("error")&&doc.toJson()==afterTransform);
+       AIVERSE_TEST_CHECK(!call("studio.undo").has("error")&&doc.toJson()==beforeTransform);
        const auto before=entity().extra.dump();
        AIVERSE_TEST_CHECK(call("studio.setProperties",R"({"entityId":"entity:@second","componentId":"Transform","values":{"rotationX":15,"scaleY":0}})").has("error"));
        AIVERSE_TEST_CHECK(entity().extra.dump()==before);

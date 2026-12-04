@@ -2371,7 +2371,9 @@ void StudioHost::failScene(const std::string& message) {
     sendEvent("viewport.error", message);
     readyEmitted_ = false;
     placement_.visible = false;
-    if(!projectLoading_&&session_->strokeCancel())sendEvent("document.changed", "");mouse_={};
+    // Reset all physical capture owners even when the renderer has failed.
+    try{cancelScenePointer();}
+    catch(const std::exception&){ /* The failed renderer is retired below. */ }
     {
         ViewportRect hidden;
         NativeViewportPlacement none;
@@ -2450,11 +2452,18 @@ bool StudioHost::gizmoAt(double x, double y, double w, double h) {
     return true;
 }
 bool StudioHost::moveBegin(double x, double y, double w, double h) {
-    if (projectLoading_ || !scenePickerToken_.empty()) return false;
-    return preview_ && onScene([&] { return preview_->beginTransformDrag(float(x), float(y), float(w), float(h)); });
+    if (projectLoading_ || !session_ || !preview_ || !scenePickerToken_.empty() ||
+        !transformDragScope_.empty()) return false;
+    const auto scope=session_->graphDocumentScope().dump(-1);
+    if(!onScene([&] { return preview_->beginTransformDrag(float(x), float(y), float(w), float(h)); }))return false;
+    transformDragScope_=scope;
+    return true;
 }
 void StudioHost::moveUpdate(double x, double y, double w, double h, bool invertSnap) {
-    if (!preview_) return;
+    if(transformDragScope_.empty())return;
+    if(projectLoading_||!session_||!preview_||transformDragScope_!=session_->graphDocumentScope().dump(-1)){
+        cancelScenePointer();return;
+    }
     const std::string caption = onScene([&] {
         preview_->updateTransformDrag(float(x), float(y), float(w), float(h), invertSnap);
         return preview_->transformCaption();
@@ -2462,14 +2471,17 @@ void StudioHost::moveUpdate(double x, double y, double w, double h, bool invertS
     if (caption != lastActionCaption_) { lastActionCaption_ = caption; sendEvent("viewport.action", caption); }
 }
 void StudioHost::moveEnd() {
-    if (projectLoading_) { if (preview_) onScene([&] { preview_->clearTransformPreview(); }); return; }
-    if (!preview_) return;
+    if(transformDragScope_.empty())return; // orphan or duplicate release
+    if(projectLoading_||!session_||!preview_||transformDragScope_!=session_->graphDocumentScope().dump(-1)){
+        cancelScenePointer();return;
+    }
+    transformDragScope_.clear(); // consume once before dispatching any edit
     const auto commit = onScene([&] { return preview_->endTransformDrag(); });
     lastActionCaption_.clear();
     sendEvent("viewport.action", "");
-    if(commit&&commit->expectedRevision&&
-       (*commit->expectedRevision!=session_->workspace().map.revision||
-        session_->lockedIds().contains(commit->id)||session_->hiddenIds().contains(commit->id))){
+    if(commit&&(!commit->expectedRevision||
+       *commit->expectedRevision!=session_->workspace().map.revision||
+       session_->lockedIds().contains(commit->id)||session_->hiddenIds().contains(commit->id))){
         onScene([&]{preview_->clearTransformPreview();});return;
     }
     if(commit&&commit->surfacePlacement.isObject()){
@@ -2618,7 +2630,7 @@ bool StudioHost::updateBrushCursor(double x, double y, double w, double h) {
 }
 void StudioHost::brushAdjust(double factor, bool disarm) {
     if(projectLoading_)return;
-    if(disarm&&session_->strokeCancel()){mouse_={};sendEvent("document.changed", "");}
+    if(disarm&&session_->strokeActive())cancelScenePointer();
     const auto& b = session_->sceneBrush();
     Json params = Json::object();
     if (disarm) params.set("armed", Json::fromBool(false));
@@ -3876,6 +3888,8 @@ void StudioHost::sceneCameraPointer(int button,double dx,double dy,StudioSceneMo
 }
 void StudioHost::cancelScenePointer(){
     const auto st=mouse_;
+    const bool transformActive=!transformDragScope_.empty();
+    transformDragScope_.clear();
     sceneEditInput_.cancel();sceneShortcuts_.cancel();sceneEditEpoch_.clear();mouse_={};sceneNavigation_.cancelMotion();
     if(projectLoading_||!session_)return;
     setPivotSnap(false);
@@ -3886,12 +3900,12 @@ void StudioHost::cancelScenePointer(){
         splineCache_=session_->splineEdit().empty()?Json{}:session_->splineHandles();
     }
     if(preview_)onScene([&]{
-        if(st.move)preview_->clearTransformPreview();
+        if(st.move||transformActive)preview_->clearTransformPreview();
         if(st.marquee)preview_->setMarquee(false);
         if(st.forest)preview_->setForestDragPreview(Json{});
         if(wpDrag_.active){preview_->cancelPlanetRegionDrag();preview_->cancelPlanetGravityDrag();}
     });
-    if(st.move){lastActionCaption_.clear();sendEvent("viewport.action","");}
+    if(st.move||transformActive){lastActionCaption_.clear();sendEvent("viewport.action","");}
     wpDrag_={};
     if(st.spline||st.worldProcess||st.marquee||st.forest)rebuildOverlay();
 }

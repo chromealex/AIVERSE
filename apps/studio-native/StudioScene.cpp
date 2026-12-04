@@ -2823,7 +2823,8 @@ bool StudioScene::beginTransformDrag(float x,float y,float width,float height) {
     float3 axes[3];handleAxes(axes);
     const auto h=axisHandles(view,selectedPivot_,axes,width,height);
     TransformDrag d;d.axis=axis;d.tool=tool_;d.id=selectedId_;d.pivot=selectedPivot_;
-    if(selectedOrientedCollider_)d.expectedRevision=terrainRevision_;
+    // Every authored transform is based on the displayed map revision.
+    d.expectedRevision=terrainRevision_;
     for(int a=0;a<3;++a)d.axes[a]=axes[a];
     d.dir=axis<3?axes[axis]:float3{1,1,1};d.lengthPx=h.lengthPx;d.worldLength=h.worldLength;
     d.startX=x;d.value=tool_==TransformTool::Scale?1.0f:0.0f;

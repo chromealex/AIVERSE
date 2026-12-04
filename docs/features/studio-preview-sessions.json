@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 5j touch ownership hardening authored; native/HTML5/hardware acceptance pending.",
+      "note": "Stage 5k transform capture document/revision fence and cancellation hardening authored; native/Undo acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -134,7 +134,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 1 and 2a focused ownership/readback tests passed previously; updated stage 2b ownership test passed GCC/Clang Release with exact Git blob identity. Full Studio/native GPU checks not run. Stage 2b scheduler/delivery standalone tests passed GCC and Clang Release (4 executions; 7 exact Git blob hashes). Map read scope standalone test passed GCC/Clang Release with three exact blob hashes; no MapDoc/native link or GPU acceptance. Portable asset audit fixture passed GCC/Clang Release with three exact blob hashes; no linked Studio or GPU acceptance. Portable asset versions fixture passed GCC 14.2 and Clang 17 Release with three exact blob hashes; no linked Studio or GPU acceptance. Planet/primitive native integration not run. Linked studio_preview_gpu acceptance registered for Metal/Linux Vulkan; not built or run. GPU fixture expanded with post-submission close, stale texture rejection and surviving camera; native execution NOT RUN. Portable WebView owner regression registered; execution not recorded. Native GPU fixture extended for owner/frame picking; not run. Package scope policy fixture registered; not run. Installed preview admission fixture registered; not run. Stage 3o-3q InputFlow preview navigation/owner-isolation regression authored, not run. Stage 3r-3t selection gesture regression authored; native execution NOT RUN. Hospital inline JS syntax only checked. Stage 3w–3y touch/pinch/tap/pad/ownership/move lifetime regression cases authored; NOT RUN. Hospital inline JavaScript syntax checked only. Stage 4a–4c studio_scene_navigation_input regression authored; NOT RUN. Stage 4e–4g device rebind/rejection regression source authored; NOT RUN. Hospital inline JavaScript syntax checked only. Stage 4h–4j main Scene touch/pad, remap, neutral acquisition and native layout regression source authored; NOT RUN. Stage 5c–5e shortcut regression source authored; NOT RUN. Stage 5f–5h native touch/magnification and pad source-transition regression sources authored; NOT RUN. Hospital inline JavaScript syntax parsed. Stage 5i migrated obsolete Scene source guards to native InputFlow ownership and registered them with CTest; Python/CTest/native execution NOT RUN. Stage 5j touch/pad reacquisition and physical input ownership regression sources added; native and Python execution NOT RUN.",
+      "note": "Stage 1 and 2a focused ownership/readback tests passed previously; updated stage 2b ownership test passed GCC/Clang Release with exact Git blob identity. Full Studio/native GPU checks not run. Stage 2b scheduler/delivery standalone tests passed GCC and Clang Release (4 executions; 7 exact Git blob hashes). Map read scope standalone test passed GCC/Clang Release with three exact blob hashes; no MapDoc/native link or GPU acceptance. Portable asset audit fixture passed GCC/Clang Release with three exact blob hashes; no linked Studio or GPU acceptance. Portable asset versions fixture passed GCC 14.2 and Clang 17 Release with three exact blob hashes; no linked Studio or GPU acceptance. Planet/primitive native integration not run. Linked studio_preview_gpu acceptance registered for Metal/Linux Vulkan; not built or run. GPU fixture expanded with post-submission close, stale texture rejection and surviving camera; native execution NOT RUN. Portable WebView owner regression registered; execution not recorded. Native GPU fixture extended for owner/frame picking; not run. Package scope policy fixture registered; not run. Installed preview admission fixture registered; not run. Stage 3o-3q InputFlow preview navigation/owner-isolation regression authored, not run. Stage 3r-3t selection gesture regression authored; native execution NOT RUN. Hospital inline JS syntax only checked. Stage 3w–3y touch/pinch/tap/pad/ownership/move lifetime regression cases authored; NOT RUN. Hospital inline JavaScript syntax checked only. Stage 4a–4c studio_scene_navigation_input regression authored; NOT RUN. Stage 4e–4g device rebind/rejection regression source authored; NOT RUN. Hospital inline JavaScript syntax checked only. Stage 4h–4j main Scene touch/pad, remap, neutral acquisition and native layout regression source authored; NOT RUN. Stage 5c–5e shortcut regression source authored; NOT RUN. Stage 5f–5h native touch/magnification and pad source-transition regression sources authored; NOT RUN. Hospital inline JavaScript syntax parsed. Stage 5i migrated obsolete Scene source guards to native InputFlow ownership and registered them with CTest; Python/CTest/native execution NOT RUN. Stage 5j touch/pad reacquisition and physical input ownership regression sources added; native and Python execution NOT RUN. Stage 5k stale transform and single Undo/Redo regressions authored; native and Python execution NOT RUN.",
       "evidence": [
         "apps/studio-native/tests/StudioPreviewReadbackTests.cpp",
         "docs/agent-handoffs/studio-preview-sessions-stage1.md",
@@ -153,7 +153,8 @@
         "apps/studio-native/tests/StudioSceneNavigationInputTests.cpp",
         "apps/studio-native/tests/StudioSceneEditInputTests.cpp",
         "apps/studio-native/tests/StudioSceneShortcutInputTests.cpp",
-        "tools/studio/test_scene_tools.py"
+        "tools/studio/test_scene_tools.py",
+        "apps/studio-native/tests/StudioSessionTests.cpp"
       ]
     },
     "handoff": {
@@ -366,7 +367,8 @@
     "tools/studio/test_scene_tools.py",
     "docs/agent-handoffs/studio-preview-sessions-stage5h-native-pad-consumers.md",
     "docs/agent-handoffs/studio-preview-sessions-stage5i-input-source-gate.md",
-    "docs/agent-handoffs/studio-preview-sessions-stage5j-touch-ownership.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage5j-touch-ownership.md",
+    "apps/studio-native/tests/StudioSessionTests.cpp"
   ],
   "traits": {
     "editable": false,

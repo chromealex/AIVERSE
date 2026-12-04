@@ -72,6 +72,21 @@ class SceneToolsContract(unittest.TestCase):
         self.assertIn("if(touchActive()){cancelPad();return {};}", nav)
         self.assertIn("if(touchActive()){heldMs_=0;return {};}", nav)
 
+    def test_transform_capture_is_revision_fenced_and_consumed_once(self):
+        host = read("apps/studio-native/StudioHost.cpp")
+        scene = read("apps/studio-native/StudioScene.cpp")
+        begin = host[host.index("bool StudioHost::moveBegin("):host.index("void StudioHost::moveUpdate(")]
+        update = host[host.index("void StudioHost::moveUpdate("):host.index("void StudioHost::moveEnd(")]
+        end = host[host.index("void StudioHost::moveEnd("):host.index("void StudioHost::marquee(")]
+        self.assertIn("transformDragScope_=scope", begin)
+        self.assertIn("transformDragScope_!=session_->graphDocumentScope().dump(-1)", update)
+        self.assertIn("transformDragScope_!=session_->graphDocumentScope().dump(-1)", end)
+        self.assertLess(end.index("transformDragScope_.clear()"), end.index("preview_->endTransformDrag()"))
+        self.assertIn("if(commit&&(!commit->expectedRevision||", end)
+        self.assertIn("d.expectedRevision=terrainRevision_;", scene)
+        self.assertNotIn("if(selectedOrientedCollider_)d.expectedRevision", scene)
+        self.assertIn("if(st.move||transformActive)preview_->clearTransformPreview();", host)
+
 class WebRobustnessContract(unittest.TestCase):
     def test_property_field_hooks_before_early_returns(self):
         src = read("apps/studio-web/src/components/PropertyField.tsx")

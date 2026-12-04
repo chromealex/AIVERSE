@@ -327,6 +327,7 @@ private:
     StudioSceneEditInput sceneEditInput_;
     StudioSceneShortcutInput sceneShortcuts_;
     std::string sceneEditEpoch_;
+    std::string transformDragScope_; // native document identity and revision at capture
     double scenePadTime_=0;
     int scenePadIndex_=-1;
     int studioNativePadIndex_=-1;
