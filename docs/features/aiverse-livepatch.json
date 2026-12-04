@@ -14,6 +14,7 @@
     "engine/livepatch/LivePatchSettingsAdapter.h",
     "engine/livepatch/MaterialPatch.h",
     "engine/livepatch/PausedFrame.h",
+    "engine/livepatch/TextureGraphPatch.h",
     "engine/view/game/GameLook.cpp",
     "engine/view/game/GameView.h",
     "skills/core/aiverse-hot-reload/SKILL.md",
@@ -29,7 +30,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 3: typed scalar PBR material publication via existing GameView appearance snapshots, revision checked rollback and authenticated Agent Bridge preview integration. GPU/packaged acceptance and other owner adapters pending.",
+      "note": "Stage 4: asynchronous procedural Texture Graph preparation using existing GameClient GPU owner, pinned prior Material, exact snapshot publication/rollback, local cancel and MARKUP verified refresh. GPU capability and CPU fallback pending.",
       "evidence": []
     },
     "architecture": {
@@ -99,7 +100,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Portable livepatch_session and livepatch_material CTest fixtures registered; no compile or execution.",
+      "note": "Extended portable livepatch_material fixture for procedural graph schema, preparation readiness, cancellation and rollback; not compiled or run.",
       "evidence": []
     },
     "handoff": {
