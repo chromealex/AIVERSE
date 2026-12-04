@@ -8,9 +8,14 @@
     "docs/agent-bridge.md",
     "engine/agent_bridge/DeviceClient.h",
     "engine/pack/http/HttpAndroid.cpp",
+    "engine/pack/http/HttpApple.mm",
+    "engine/pack/http/HttpCurl.cpp",
     "engine/pack/http/HttpRequest.h",
+    "engine/pack/http/HttpWeb.cpp",
+    "engine/pack/http/HttpWin.cpp",
     "tests/agent_bridge/test_device_http.py",
     "tests/agent_bridge/test_store.py",
+    "tests/remote_tests.cpp",
     "tools/agent_bridge/device_http.py",
     "tools/agent_bridge/package_plugin.py",
     "tools/agent_bridge/requirements.txt",
@@ -27,7 +32,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 2 adds one-use session pairing, private device HTTP API, Android Debug packaging opt-in, MARKUP explicit send and current-frame proposal polling/download quarantine. Actual LivePatch owner publication and signed verification pending.",
+      "note": "Stage 3 extends shared Agent Bridge device client, MARKUP panel and opt-in build parameters to all six packaged platforms; platform-specific constrained HTTPS adapters and Web CORS allowlist implemented. Actual LivePatch owner publication and signed verification pending.",
       "evidence": []
     },
     "architecture": {
@@ -77,7 +82,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Android standalone Debug source integration only; no APK, Android device, HTTPS deployment or external chat acceptance. Other device hosts pending.",
+      "note": "Source integration for regular standalone Debug client on Android, iOS, macOS, Windows, Linux and Web. Native builds, browser/TLS gateway, all devices, Release exclusion and other host adapters unverified.",
       "evidence": []
     },
     "dependencies": {
@@ -97,7 +102,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Store pairing and loopback HTTP regression sources added; tests not run. git ls-remote failed DNS.",
+      "note": "Store/HTTP pairing and CORS fixtures plus existing platform HTTP test extended for redirect and response cap. Not run; checkout failed DNS.",
       "evidence": []
     },
     "handoff": {
