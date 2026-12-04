@@ -1,4 +1,4 @@
-// Metal/GLSL shared analytic field sampler. Buffer slots 0 and 1 contain
+// Metal/GLSL shared analytic field sampler. Pure mode slots 0/1, hybrid 2/3 contain
 // packed float4 records, not gas cells. Header: count, masks, global bits, time;
 // second vector: detail, tight world extent.xyz. Part stride 8 float4, mask stride 3 float4.
 #pragma once
@@ -49,7 +49,7 @@ float maskWeight(float3 p,uint bits,uint count FIELD_ARG){
     float weight=1.0f;
     for(uint i=0u;i<count&&bits!=0u;++i,bits>>=1u){
         if((bits&1u)==0u)continue;
-        float4 c=solid[i*3u],r=solid[i*3u+1u],a=solid[i*3u+2u];
+        float4 c=MASK_DATA[i*3u],r=MASK_DATA[i*3u+1u],a=MASK_DATA[i*3u+2u];
         float3 n=(p-c.xyz)/r.xyz;
         float distance=c.w>0.5f?max(max(abs(n.x),abs(n.y)),abs(n.z)):length(n);
         float coverage=r.w>0.0f?smooth01((1.0f-distance)/r.w):(distance<1.0f?1.0f:0.0f);
@@ -61,17 +61,17 @@ float maskWeight(float3 p,uint bits,uint count FIELD_ARG){
 }
 // x = density, yzw = authored scene-linear emissive source.
 float4 functionalAt(float3 p FIELD_ARG){
-    float4 header=cells[0];uint count=uint(header.x),mc=uint(header.y),detail=uint(cells[1].x);
+    float4 header=PART_DATA[0];uint count=uint(header.x),mc=uint(header.y),detail=uint(PART_DATA[1].x);
     float time=header.w,global=maskWeight(p,uint(header.z),mc FIELD_PASS);
     float4 result=float4(0.0f);
     if(global<=0.0f)return result;
     for(uint i=0u;i<count;++i){
-        uint b=2u+i*8u;
-        float4 c=cells[b],r=cells[b+1u],flags=cells[b+7u];
+        uint b=PART_BASE+i*8u;
+        float4 c=PART_DATA[b],r=PART_DATA[b+1u],flags=PART_DATA[b+7u];
         float3 n=(p-c.xyz)/r.xyz;
         if(abs(n.y)>=1.0f||abs(n.x)>=flags.y||abs(n.z)>=flags.z)continue;
-        float4 o=cells[b+2u],e=cells[b+3u],m=cells[b+4u];
-        float4 s=cells[b+5u],v=cells[b+6u];
+        float4 o=PART_DATA[b+2u],e=PART_DATA[b+3u],m=PART_DATA[b+4u];
+        float4 s=PART_DATA[b+5u],v=PART_DATA[b+6u];
         float h=0.5f*(n.y+1.0f),seed=v.w,support=0.0f;
         if(c.w>1.5f)support=sheetBand(n,time,seed,m.x,s,v.x,detail);
         else if(c.w>0.5f){
