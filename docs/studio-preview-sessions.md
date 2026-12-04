@@ -215,3 +215,7 @@ Focused Studio WebViews may request a native pad snapshot through the existing i
 ## Fallback source transfer and Hospital consumer (Stage 5h)
 
 Native fallback source/controller transitions now reset acquisition at the exact sample in the batch; held pad values cannot move the camera on keyboard-only samples. Entire batch validation precedes native polling. Hospital uses the same optional fallback marker (development implementation https://github.com/chromealex/AIVERSE-SDK-Hospital/commit/1c3eb81128c4db894d5e6e3f18aca9f735c68f66), without changing package capabilities or engine compatibility pin. Added source-transfer regression source. All native, TypeScript, actual hardware and GPU acceptance remain unverified. Hospital JavaScript syntax checked.
+
+## Scene input regression gate (Stage 5i)
+
+The legacy source contract now checks physical Q/W/E/R mappings in Scene InputFlow, host action dispatch, serialized composite key/pointer edges, explicit global Duplicate deferral and native toolbar notification. The source contract is registered as `studio_scene_input_source_contract` (EDITOR;INPUT) in CTest, so the existing unified runner reaches it. These guards do not prove native runtime behavior. The editor-extension skill documents the single-owner contract. Native builds, CTest, hardware and GPU acceptance remain pending.

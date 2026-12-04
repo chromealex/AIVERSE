@@ -1,4 +1,4 @@
-"""Source contracts for the Scene transform tools (stage 98)."""
+"""Source contracts for Scene transform tools and native InputFlow ownership."""
 import pathlib, unittest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 def read(p): return (ROOT / p).read_text(encoding="utf-8")
@@ -15,7 +15,15 @@ class SceneToolsContract(unittest.TestCase):
         shell = read("apps/studio-native/mac/Main.mm")
         host = read("apps/studio-native/StudioHost.cpp")
         self.assertIn("case 15: key=K::R", shell)
-        self.assertIn("case K::R: setTool(3)", host)
+        actions = read("apps/studio-native/StudioSceneShortcutInput.h")
+        for key, action, tool in (("Q", "Hand", 0), ("W", "Move", 1),
+                                  ("E", "Rotate", 2), ("R", "Scale", 3)):
+            self.assertIn(f'base.bind("{action}",{{Device::Keyboard,int(Key::{key})}}', actions)
+            self.assertIn(f"case A::{action}:setTool({tool});", host)
+            self.assertNotRegex(host, rf"case\s+K::{key}\s*:\s*setTool\(")
+        self.assertIn("sceneShortcuts_.resolve(shortcut)", host)
+        self.assertIn("event.isARepeat", shell)
+        self.assertIn("forwardSceneKey:event down:NO", shell)
         self.assertIn('request("studio.setProperties"', host, "a drag commits one undo step")
         self.assertIn('kind == "tool"', host)
         self.assertIn('"viewport.action"', host)
@@ -26,7 +34,28 @@ class SceneToolsContract(unittest.TestCase):
         bar = read("apps/studio-web/src/components/SceneToolbar.tsx")
         for key in ("'view'", "'move'", "'rotate'", "'scale'", "snapRotate", "gizmos"):
             self.assertIn(key, bar)
-        self.assertIn("SCENE_TOOL_KEYS", read("apps/studio-web/src/components/ViewportPlaceholder.tsx"))
+        web = read("apps/studio-web/src/components/ViewportPlaceholder.tsx")
+        self.assertNotIn("SCENE_TOOL_KEYS", web, "physical shortcuts are native InputFlow actions")
+        self.assertNotIn("studio:scene-tool", web)
+        self.assertIn("event !== 'viewport.tool'", bar)
+
+    def test_composite_input_has_one_ordered_edge_owner(self):
+        web = read("apps/studio-web/src/components/ViewportPlaceholder.tsx")
+        host = read("apps/studio-native/StudioHost.cpp")
+        app = read("apps/studio-web/src/App.tsx")
+        self.assertIn("queuePointer({kind:'sceneKey'", web)
+        self.assertIn("queuePointer({kind:'scenePointer',phase", web)
+        self.assertIn("await invoke('studio.viewportInput',sample)", web)
+        self.assertIn("pointerQueue.current.length>=128", web)
+        self.assertIn("queuePointer({kind:'scenePointer',cancel:true})", web)
+        self.assertIn('if(kind=="sceneKey")', host)
+        self.assertIn("sceneKey(code,input.getBool", host)
+        # The global listener must explicitly yield to the Scene before it
+        # dispatches Duplicate, independent of listener registration order.
+        guard = app.index("if(key==='d'&&event.target instanceof HTMLElement")
+        dispatch = app.index("detail: 'duplicate'", guard)
+        self.assertIn('[data-scene-input="true"]', app[guard:dispatch])
+        self.assertIn("return;", app[guard:dispatch])
 
 class WebRobustnessContract(unittest.TestCase):
     def test_property_field_hooks_before_early_returns(self):

@@ -18,4 +18,10 @@ description: Extend HTML5 Studio with dockable panels, project Lua widgets, inde
 - Preserve decimal-string session/ticket/generation IDs. Respect two global GPU slots, eight sessions and the Web/MCP frame budget. A notModified reply reuses only the exact previously retained image; use the new ticket for picking. Browser demo mode must report unavailability rather than invent pixels.
 - Validate the portable preview tests and linked GPU acceptance from the documented CTest commands; run the built MCP registry audit and real capture example. No runtime or visual parity claim before native acceptance. Existing CPU picking limitations and adaptive snapshot transport are documented.
 
+## Physical input ownership
+
+- Route all physical Scene and independent preview input through the existing native InputFlow contexts. Shells and web adapters forward physical samples and modifier snapshots; do not resolve Q/W/E/R, duplicate/delete, brush shortcuts or Escape in React or OS handlers.
+- Preserve the ordered Scene pointer/key queue, native cancellation on focus loss or overflow, and `viewport.tool` as the native-to-UI tool notification. Toolbar clicks remain explicit UI commands. Do not let global shortcuts duplicate Scene actions.
+- Run the registered `studio_scene_input_source_contract`, `studio_scene_shortcut_input`, `studio_scene_edit_input`, `studio_scene_navigation_input` and `studio_preview_input` tests. Source guards complement, not replace, native device, Undo and GPU acceptance. Keep the unified test runner as the user-facing entry point.
+
 Game UI uses `skills/ui/aiverse-game-screens`. This recipe uses the existing Studio host and adds no runtime library.
