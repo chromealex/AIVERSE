@@ -60,6 +60,8 @@
     "docs/evidence/vivid-header-mac.json",
     "docs/evidence/vivid-header-mac.log.txt",
     "docs/evidence/vivid-iris-fibres-host.txt",
+    "docs/evidence/vivid-iris-fibres-mac.json",
+    "docs/evidence/vivid-iris-fibres-mac.log.txt",
     "docs/evidence/vivid-lid-host.txt",
     "docs/evidence/vivid-lid-mac.json",
     "docs/evidence/vivid-lid-mac.log.txt",
@@ -302,7 +304,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Appearance graph, MCP and both asset packs. Rechecked with VIVID speech. Compare curved head refinement, thinner hair layers and eye defaults against the previous generated actors. Verified contour subdivision and morph preservation in both packs, strip widths, 33 final PNGs and 12 sequences. Verify coverage in each brow and eyelash island. Verified brow and lash alpha islands, 72 comparison frames and 12 motion clips. Check sclera shading, wet lower margins and import isolation. Verified local sclera tint, import isolation and redness opt out, 72 comparison frames and 12 motion clips. Check both eyelid loops and dynamic attachment. Verified both fitted margin strips and all skin attachment deltas, 72 comparison frames and 12 motion clips. Check resting aperture and blink travel. Verified central apertures and independent blink travel, 48 comparison frames and 12 motion clips. Validate individual brow maps across 14 identities and all hairstyles. Verified 14 unique brow maps and both UV islands, 72 comparison frames and 24 motion clips. Validate per-identity complexion, protected body texels and regional detail. Verified 42 matching skin maps, 48 comparison frames and 12 motion clips. Verify macOS title clearance at narrow and wide widths. Verified 24 native header layouts and both wide and narrow macOS captures. Validate bind-eye framing and profile rotation. Verified 96 profile and detail frames across pilot and final, and twelve final motion clips. Check scalp coverage and root widths in both archives. Verified both fitted-hair archives and 96 static portrait frames across pilot and final. Measure curl curvature and filtered lock separation. Measured all fourteen fitted curl shapes in both archives and collected 96 static frames across pilot and final. Verify corneal and scleral lobe filtering and lower lid contact. Verified lid contact, reflection filtering and 96 static frames across pilot and final. Verify radial pigment, scleral variation and opt-outs.",
+      "note": "Appearance graph, MCP and both asset packs. Rechecked with VIVID speech. Compare curved head refinement, thinner hair layers and eye defaults against the previous generated actors. Verified contour subdivision and morph preservation in both packs, strip widths, 33 final PNGs and 12 sequences. Verify coverage in each brow and eyelash island. Verified brow and lash alpha islands, 72 comparison frames and 12 motion clips. Check sclera shading, wet lower margins and import isolation. Verified local sclera tint, import isolation and redness opt out, 72 comparison frames and 12 motion clips. Check both eyelid loops and dynamic attachment. Verified both fitted margin strips and all skin attachment deltas, 72 comparison frames and 12 motion clips. Check resting aperture and blink travel. Verified central apertures and independent blink travel, 48 comparison frames and 12 motion clips. Validate individual brow maps across 14 identities and all hairstyles. Verified 14 unique brow maps and both UV islands, 72 comparison frames and 24 motion clips. Validate per-identity complexion, protected body texels and regional detail. Verified 42 matching skin maps, 48 comparison frames and 12 motion clips. Verify macOS title clearance at narrow and wide widths. Verified 24 native header layouts and both wide and narrow macOS captures. Validate bind-eye framing and profile rotation. Verified 96 profile and detail frames across pilot and final, and twelve final motion clips. Check scalp coverage and root widths in both archives. Verified both fitted-hair archives and 96 static portrait frames across pilot and final. Measure curl curvature and filtered lock separation. Measured all fourteen fitted curl shapes in both archives and collected 96 static frames across pilot and final. Verify corneal and scleral lobe filtering and lower lid contact. Verified lid contact, reflection filtering and 96 static frames across pilot and final. Verify radial pigment, scleral variation and opt-outs. Verified editable iris contrast, tint and opt-outs and 48 static portraits.",
       "evidence": [
         "tests/vivid/human_appearance.cpp",
         "tests/vivid/hair_geometry.py",
@@ -331,7 +333,8 @@
         "docs/evidence/vivid-framing-mac.log.txt",
         "docs/evidence/vivid-hairline-mac.log.txt",
         "docs/evidence/vivid-locks-mac.log.txt",
-        "docs/evidence/vivid-ocular-film-mac.log.txt"
+        "docs/evidence/vivid-ocular-film-mac.log.txt",
+        "docs/evidence/vivid-iris-fibres-mac.log.txt"
       ]
     },
     "handoff": {
@@ -379,6 +382,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-ocular-film-mac.json"
+    "docs/evidence/vivid-iris-fibres-mac.json"
   ]
 }

@@ -89,6 +89,8 @@
     "docs/evidence/vivid-header-mac.log.txt",
     "docs/evidence/vivid-heads-mac.json",
     "docs/evidence/vivid-heads-mac.log.txt",
+    "docs/evidence/vivid-iris-fibres-mac.json",
+    "docs/evidence/vivid-iris-fibres-mac.log.txt",
     "docs/evidence/vivid-lid-mac.json",
     "docs/evidence/vivid-lid-mac.log.txt",
     "docs/evidence/vivid-locks-mac.json",
@@ -352,7 +354,8 @@
         "docs/evidence/vivid-framing-mac.log.txt",
         "docs/evidence/vivid-hairline-mac.log.txt",
         "docs/evidence/vivid-locks-mac.log.txt",
-        "docs/evidence/vivid-ocular-film-mac.log.txt"
+        "docs/evidence/vivid-ocular-film-mac.log.txt",
+        "docs/evidence/vivid-iris-fibres-mac.log.txt"
       ]
     },
     "handoff": {
@@ -399,6 +402,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-ocular-film-mac.json"
+    "docs/evidence/vivid-iris-fibres-mac.json"
   ]
 }

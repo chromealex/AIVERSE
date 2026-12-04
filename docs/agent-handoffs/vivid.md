@@ -6447,3 +6447,87 @@ Paths
 - skills/editor/aiverse-human-creator/SKILL.md
 - tests/vivid/eye_reflection.py
 - tests/vivid/human_appearance.cpp
+
+## 2026-12-04 · VIVID static iris comparison
+
+Base 979f06937 includes origin/main 60da8ed2f. Tested implementation 53d7ea429defb5dee25f5c58955347f609b90dfa.
+See docs/evidence/vivid-iris-fibres-mac.json, docs/evidence/vivid-iris-fibres-mac.log.txt and docs/evidence/vivid-iris-fibres-host.txt.
+
+| Area | Evidence | Limitation |
+| --- | --- | --- |
+| Material | Layered radial noise with warm collarette following pupil and iris radii, scleral tint controlled by redness and detail. Export checks exercise texture/detail opt-outs, painted eye, pupil and alpha preservation. | Both library eyes share the canonical UV pattern. No new animation work. |
+| Studio | vmx8xn66e and vmx8xoj58, same locks.aCpGGC assets and eye camera. Local static-hair-study/IrisFibres.html and references/metahuman/VIVID-MetaHuman-IrisFibres.html checked at 36 settings each. | Imported Ada differs from Epic renders. |
+| Review | Pilot vmx8xjeul and vmx8xkmg6 had a regular ring and almost no scleral change. Final sclera patch mean absolute RGB change 1.28–1.58, pupil centres unchanged. Adjacent ring samples changed slightly more while total ring luminance deviation decreased. | Subtle at portrait distance. Hard lower lid silhouette and regular fibre spacing remain visible. |
+| Regression | 336 web, 51 CTest plus focused facial GPU test, 58 Python, 32 linked shader variants and fixed image probes. | No mobile, main gate or parity claim. |
+
+Continue static eye and skin work before facial animation.
+
+Paths
+- docs/agent-handoffs/vivid-portrait-realism-initial.md
+- docs/agent-handoffs/vivid.md
+- docs/devlog/entries/2026-12-04-vivid-portrait-realism.json
+- docs/devlog/media/2026-12-04-vivid-portrait-realism/ama.png
+- docs/devlog/media/2026-12-04-vivid-portrait-realism/iris.png
+- docs/devlog/media/2026-12-04-vivid-portrait-realism/luca.png
+- docs/devlog/systems.json
+- docs/evidence/vivid-iris-fibres-host.txt
+- docs/evidence/vivid-iris-fibres-mac.json
+- docs/evidence/vivid-iris-fibres-mac.log.txt
+- docs/features/adaptive-exercises.json
+- docs/features/anima-rig.json
+- docs/features/anima.json
+- docs/features/annotate.json
+- docs/features/atlas.json
+- docs/features/body-mirror.json
+- docs/features/body-tracking.json
+- docs/features/checkpoint.json
+- docs/features/chronos.json
+- docs/features/clinical-scenarios.json
+- docs/features/coordinate-frames.json
+- docs/features/debrief.json
+- docs/features/fusion.json
+- docs/features/haptic.json
+- docs/features/hospital-flow.json
+- docs/features/hospital.json
+- docs/features/kinetica.json
+- docs/features/measure.json
+- docs/features/medical-import.json
+- docs/features/medical-sdk-plugin.json
+- docs/features/medical-synthetic.json
+- docs/features/motion-compare.json
+- docs/features/multi-sensor.json
+- docs/features/neuron.json
+- docs/features/physical-units.json
+- docs/features/progress-replay.json
+- docs/features/pulse.json
+- docs/features/range-balance.json
+- docs/features/section.json
+- docs/features/segment.json
+- docs/features/sensor.json
+- docs/features/simulation-lab.json
+- docs/features/studio-plugin-manager.json
+- docs/features/time-series.json
+- docs/features/timebranch.json
+- docs/features/tissue-materials.json
+- docs/features/tissue.json
+- docs/features/virtual-patient.json
+- docs/features/vital.json
+- docs/features/vivid-actors.json
+- docs/features/vivid-creator-finish.json
+- docs/features/vivid-face-motion.json
+- docs/features/vivid-hair-geometry.json
+- docs/features/vivid-hair-motion.json
+- docs/features/vivid-heads.json
+- docs/features/vivid-portrait-detail.json
+- docs/features/vivid-portrait-realism.json
+- docs/features/vivid-portrait.json
+- docs/features/vivid-shape.json
+- docs/features/vivid-skin-detail.json
+- docs/features/vivid-skin.json
+- docs/features/volume-renderer.json
+- docs/features/volume.json
+- docs/features/xray.json
+- docs/vivid-creator.md
+- engine/character/vivid/HumanMaterials.cpp
+- skills/editor/aiverse-human-creator/SKILL.md
+- tests/vivid/human_appearance.cpp
