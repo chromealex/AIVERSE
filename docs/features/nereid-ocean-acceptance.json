@@ -92,7 +92,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "CPU fallback queries are bypassed for resident matching flow textures. Capture/replay and translucent submission diagnostics are available; physical-device timing remains pending.",
+      "note": "Redundant CPU current queries bypassed for resident matching flow texture; no measured FPS gain. CPU-only diagnostic ready; native performance verification pending.",
       "evidence": [
         "docs/nereid/ocean-lod.md"
       ]
@@ -124,16 +124,16 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Historical evidence only. New renderbench report and merged-tree gates pending.",
+      "note": "Extracted Python aggregation and isolated C++ policy with stub gfx/math types passed; repository CTest, native build and device/merged-tree checks not run.",
       "evidence": [
         "docs/evidence/nereid-mobile-wave-20261204.log.txt"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Recorded exact diagnostic source commits, source inspection and missing device/merged-tree verification.",
+      "note": "Recorded exact code commits, extracted offline test outcomes and pending full engine/device verification.",
       "evidence": [
-        "docs/agent-handoffs/nereid-fragment-profile-2026-12-04.md",
+        "docs/agent-handoffs/nereid-capture-flow-2026-12-04.md",
         "docs/nereid/HANDOFF.md"
       ]
     },

@@ -4573,3 +4573,7 @@ Compared to the published branch, the final candidate retains only low-quality t
 ## 2026-12-04 • Fragment timing harness (pending device run)
 
 Source bea4ef96bf79a68c3bb394266149bbf1c44dee3d, branch codex/nereid-fragment-profile-dec04, based on e171e29dcbd07ed2e21d6877d579ba1faf78cbf7. Existing opt-in GLES parity executable now has --profile with 60 synchronized-wall-time rows across coverage, optics, wakes, local current and shader encoding/comparison modes. No production code change; no device timing or Mac quick run. See [stage handoff](../agent-handoffs/nereid-fragment-profile-2026-12-04.md) for reproduction and limits. Next execute on the device and separately measure the live opaque capture.
+
+## 2026-12-04 • Capture CPU attribution and redundant flow queries
+
+Source abd0c7dcf959b427ed68fae927a75ca66efd077e on codex/nereid-fragment-profile-dec04. Added CPU-only section timings for opaque capture and transparent mesh submission, kept GPU encoder labels stable, and bypassed per-tile CPU current sampling when a matching flow texture supplies hydraulic XYZ. Retained fallback sampling and noise scale. Extracted Python aggregation and isolated C++ policy with stub graphics/math types passed; full engine build, CTest, GPU parity and performance not run. See [stage handoff](../agent-handoffs/nereid-capture-flow-2026-12-04.md). Roadmap stays in progress; next validate actual rendering and measure capture GPU cost.
