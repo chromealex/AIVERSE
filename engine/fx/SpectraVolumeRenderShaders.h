@@ -27,6 +27,13 @@ float4 fieldAt(float3 p,float4 domain,int n FIELD_ARG){
     return float4(mix(mix(a,c,f.y),mix(d,e,f.y),f.z),0.0f,0.0f);
 }
 #endif
+float3 volumeUpper(float4 domain,int n FIELD_ARG){
+#ifdef FUNCTIONAL_VOLUME
+    return domain.xyz+cells[1].yzw;
+#else
+    return domain.xyz+float3(domain.w*float(n));
+#endif
+}
 float2 intersectBox(float3 eye,float3 dir,float3 lo,float3 hi,float cap){
     float a=0.0f,b=cap;
     for(int k=0;k<3;++k){
@@ -67,7 +74,7 @@ float flameDetailFactor(float3 p){
 float emberSample(float3 p){return volumeHash(floor(p*8.0f));}
 float shadow(float3 p,float3 dir,float reach,float4 domain,int n,uint steps,float extinction,float detail,float3 detailOffset FIELD_ARG){
     if(steps==0u||reach<=0.0f)return 1.0f;
-    float2 hit=intersectBox(p,dir,domain.xyz,domain.xyz+float3(domain.w*float(n)),reach);
+    float2 hit=intersectBox(p,dir,domain.xyz,volumeUpper(domain,n FIELD_PASS),reach);
     if(hit.y<=hit.x)return 1.0f;
     float ds=(hit.y-hit.x)/float(steps),tau=0.0f;
     for(uint i=0u;i<steps;++i){
@@ -82,7 +89,7 @@ float shadow(float3 p,float3 dir,float reach,float4 domain,int n,uint steps,floa
 // self-shadow samples would print separate slices of the plume onto the floor.
 float receiverVisibility(float3 p,float3 dir,float reach,float4 domain,int n,uint quality,
                          float extinction,float detail,float3 offset FIELD_ARG){
-    float2 hit=intersectBox(p,dir,domain.xyz,domain.xyz+float3(domain.w*float(n)),reach);
+    float2 hit=intersectBox(p,dir,domain.xyz,volumeUpper(domain,n FIELD_PASS),reach);
     if(hit.y<=hit.x)return 1.0f;
     float segment=hit.y-hit.x;
     uint count=uint(clamp(ceil(segment/domain.w),1.0f,float(quality*16u)));
@@ -126,9 +133,14 @@ KERNEL_BEGIN
         float directShare=u.sun.w/(1.0f+u.controls.y+u.sun.w);
         background.rgb*=1.0f-directShare*(1.0f-visibility);
     }
-    float2 hit=intersectBox(eye,dir,u.domain.xyz,u.domain.xyz+float3(u.domain.w*float(n)),reach);
+    float2 hit=intersectBox(eye,dir,u.domain.xyz,volumeUpper(u.domain,n FIELD_PASS),reach);
     if(hit.y<=hit.x){WRITE_COLOR(id,background);return;}
-    uint steps=uint(clamp(ceil((hit.y-hit.x)/(u.domain.w*0.5f)),1.0f,float(u.meta.w)));
+    float stepLength=u.domain.w*0.5f;
+#ifdef FUNCTIONAL_VOLUME
+    // Feature scale is a sampling hint. The authored quality cap always wins.
+    stepLength=max(0.000001f,u.detailOffset.w*0.5f);
+#endif
+    uint steps=uint(clamp(ceil((hit.y-hit.x)/stepLength),1.0f,float(u.meta.w)));
     float ds=(hit.y-hit.x)/float(steps),trans=1.0f;
     float jitter=(volumeHash(float3(float(id.x),float(id.y),0.0f))-0.5f)*0.7f;
     float3 radiance=float3(0.0f);
