@@ -18,93 +18,109 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Awaiting clean Metal capture and owner review.",
-      "evidence": []
+      "status": "pass",
+      "note": "The Scene fixture exercises a rigid model with mixed opacity via view_screenshot on Metal.",
+      "evidence": [
+        "docs/handoff/studio-html5/rigid-transparency.md"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Awaiting clean Metal capture and owner review.",
-      "evidence": []
+      "status": "pass",
+      "note": "The Scene fixture exercises a rigid model with mixed opacity via view_screenshot on Metal.",
+      "evidence": [
+        "docs/handoff/studio-html5/rigid-transparency.md"
+      ]
     },
     "native_api": {
       "status": "not_run",
-      "note": "Awaiting clean Metal capture and owner review.",
+      "note": "Outside the focused Metal fixture. Integration checks pending.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Awaiting clean Metal capture and owner review.",
+      "note": "Outside the focused Metal fixture. Integration checks pending.",
       "evidence": []
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Awaiting clean Metal capture and owner review.",
-      "evidence": []
+      "status": "pass",
+      "note": "The Scene fixture exercises a rigid model with mixed opacity via view_screenshot on Metal.",
+      "evidence": [
+        "docs/handoff/studio-html5/rigid-transparency.md"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Awaiting clean Metal capture and owner review.",
-      "evidence": []
+      "status": "pass",
+      "note": "The Scene fixture exercises a rigid model with mixed opacity via view_screenshot on Metal.",
+      "evidence": [
+        "docs/handoff/studio-html5/rigid-transparency.md"
+      ]
     },
     "inspector": {
       "status": "not_run",
-      "note": "Awaiting clean Metal capture and owner review.",
+      "note": "Outside the focused Metal fixture. Integration checks pending.",
       "evidence": []
     },
     "persistence": {
       "status": "not_run",
-      "note": "Awaiting clean Metal capture and owner review.",
+      "note": "Outside the focused Metal fixture. Integration checks pending.",
       "evidence": []
     },
     "graphs": {
       "status": "not_run",
-      "note": "Awaiting clean Metal capture and owner review.",
+      "note": "Outside the focused Metal fixture. Integration checks pending.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "Awaiting clean Metal capture and owner review.",
+      "note": "Outside the focused Metal fixture. Integration checks pending.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Awaiting clean Metal capture and owner review.",
+      "note": "Outside the focused Metal fixture. Integration checks pending.",
       "evidence": []
     },
     "dependencies": {
       "status": "not_run",
-      "note": "Awaiting clean Metal capture and owner review.",
+      "note": "Outside the focused Metal fixture. Integration checks pending.",
       "evidence": []
     },
     "headless": {
       "status": "not_run",
-      "note": "Awaiting clean Metal capture and owner review.",
+      "note": "Outside the focused Metal fixture. Integration checks pending.",
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Awaiting clean Metal capture and owner review.",
-      "evidence": []
+      "status": "pass",
+      "note": "The Scene fixture exercises a rigid model with mixed opacity via view_screenshot on Metal.",
+      "evidence": [
+        "docs/handoff/studio-html5/rigid-transparency.md"
+      ]
     },
     "tests": {
       "status": "not_run",
-      "note": "Awaiting clean Metal capture and owner review.",
-      "evidence": []
+      "note": "Image probes passed manually. A clean recorded test report is pending.",
+      "evidence": [
+        "docs/handoff/studio-html5/rigid-transparency.md"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Awaiting clean Metal capture and owner review.",
-      "evidence": []
+      "status": "pass",
+      "note": "The Scene fixture exercises a rigid model with mixed opacity via view_screenshot on Metal.",
+      "evidence": [
+        "docs/handoff/studio-html5/rigid-transparency.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Awaiting clean Metal capture and owner review.",
-      "evidence": []
+      "status": "pass",
+      "note": "The Scene fixture exercises a rigid model with mixed opacity via view_screenshot on Metal.",
+      "evidence": [
+        "docs/handoff/studio-html5/rigid-transparency.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Awaiting clean Metal capture and owner review.",
+      "note": "Outside the focused Metal fixture. Integration checks pending.",
       "evidence": []
     }
   },
@@ -116,7 +132,9 @@
     "studio_panels": [
       "scene"
     ],
-    "studio_methods": []
+    "studio_methods": [
+      "studio.viewportRect"
+    ]
   },
   "test_reports": []
 }
