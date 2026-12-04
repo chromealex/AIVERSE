@@ -125,13 +125,13 @@
     },
     {
       "id": "behavior",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "layer": "simulation",
       "status": "cpp-foundation",
       "source": "libraries/include/aiverselib/Behavior.h",
       "skill": "skills/ai/aiverse-behavior/SKILL.md",
-      "summary": "FSM, utility, scheduled GOAP/HTN/BT, blackboards, smart slots, EQS, influence, adaptive director, social/negotiation and frozen learned policies",
-      "notes": "All twelve policy areas have first implementations. Unified scheduled GOAP/HTN/BT planning and revision dispatch pass focused exact-blob Linux checks. Native ECS adapters remain unverified. Global planning credits use existing recurring-work policy; other AI stages, real owner bindings, Studio/MCP and full acceptance remain incomplete.",
+      "summary": "Scheduled GOAP/HTN/BT, context, adaptive/social AI, strict authored graphs and frozen model training",
+      "notes": "All twelve policy areas have first implementations. Unified scheduled planning and context/adaptive policy cores have focused prior evidence. Strict JSON graph/model/dataset readers and offline tool use the existing engine Json parser. Schema preflight passed exact-blob tests; new C++ authoring and native ECS fixtures, Studio/MCP and full acceptance are not yet verified.",
       "verifiedPlatforms": [],
       "cmakeTarget": "AIVERSE::lib_behavior",
       "runtime": "header",
@@ -154,7 +154,9 @@
         "libraries/include/aiverselib/BehaviorSocialEcs.h",
         "libraries/include/aiverselib/world/SocietyEcs.h",
         "libraries/include/aiverselib/BehaviorRuntime.h",
-        "libraries/include/aiverselib/runtime/WorkBudget.h"
+        "libraries/include/aiverselib/runtime/WorkBudget.h",
+        "libraries/include/aiverselib/BehaviorData.h",
+        "docs/schemas/ai-authoring.schema.json"
       ]
     },
     {
