@@ -32,7 +32,8 @@
     "tests/ecs_nereid_ocean_lod_test.cpp",
     "docs/agent-handoffs/nereid-ring-sectors-2026-12-04.md",
     "engine/render/NereidRangeBatch.h",
-    "docs/agent-handoffs/nereid-range-batching-2026-12-04.md"
+    "docs/agent-handoffs/nereid-range-batching-2026-12-04.md",
+    "docs/agent-handoffs/nereid-wave-lod-2026-12-04.md"
   ],
   "traits": {
     "editable": false,
@@ -117,9 +118,8 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Main translucent range batching implemented; actual encoded draws and triangles separately reported. Device A/B and FPS pending.",
+      "note": "Experiment: opt-in GLES ring-water wave filtering by screen-space footprint and distance; full shader stays default. Require near parity and visual/performance evaluation on device.",
       "evidence": [
-        "docs/agent-handoffs/nereid-range-batching-2026-12-04.md",
         "docs/nereid/ocean-lod.md"
       ]
     },
