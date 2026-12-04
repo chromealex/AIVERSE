@@ -156,8 +156,8 @@ void test() {
         eyes.materials["Eyes"]="eyes";
         eyes.values={{"eyes.leftU",.294f},{"eyes.centerV",.703f},{"eyes.irisSize",.105f},
                      {"eyes.pupilSize",.022f},{"eyes.irisTexture",.94f}};
-        auto pixels=[](const HumanAppearance& look){
-            render::Model m;m.meshes.resize(1);m.meshes[0].name="VividHead";
+        auto pixels=[](const HumanAppearance& look,const char* mesh="VividHead"){
+            render::Model m;m.meshes.resize(1);m.meshes[0].name=mesh;
             m.materials.resize(1);m.materials[0].name="Eyes";
             bakeHumanAppearance(m,look,64);
             return m.images.back().rgba;
@@ -170,6 +170,20 @@ void test() {
         const auto corner=4*(45*64+31);
         expect(shaded.at(corner)<iris.at(corner),"Missing eye socket falloff");
         eyes.values.erase("eyes.lidShadow");
+        eyes.values["eyes.redness"]=.35f;
+        const auto warm=pixels(eyes),imported=pixels(eyes,"Imported");
+        const auto openWhite=4*(45*64+26),margin=4*(48*64+26);
+        expect(warm.at(margin)>warm.at(openWhite) && warm.at(margin+1)<warm.at(openWhite+1),
+               "Lower lid tint missing on the sclera");
+        expect(warm.at(corner)>warm.at(openWhite) && warm.at(corner+1)<warm.at(openWhite+1),
+               "Canthus tint missing");
+        expect(imported.at(corner)==imported.at(openWhite) && imported.at(margin+1)==imported.at(openWhite+1),
+               "Library contact tint leaked onto an import");
+        eyes.values["eyes.redness"]=0;
+        const auto clear=pixels(eyes);
+        expect(clear.at(corner)==clear.at(openWhite) && clear.at(margin+1)==clear.at(openWhite+1),
+               "Sclera redness opt out");
+        eyes.values.erase("eyes.redness");
         eyes.values["eyes.pupilSize"]=.065f;
         expect(iris!=pixels(eyes),"Library pupil ignored");
         eyes.values["eyes.bakedIris"]=1.f;

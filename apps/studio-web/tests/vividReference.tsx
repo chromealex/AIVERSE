@@ -64,6 +64,9 @@ export async function comparePortraits(node:HTMLElement, reference:string, captu
       // Start from the paused pose before speech advances the six-second loop.
       await invoke('studio.humanPreviewAnimation',{settings:{pose:'relaxed',faceIdle:true,
         playing:true,speed:1,automaticLod:false,clip:'',expression:'idle'}});
+      // Give the animation binding time to resync after enabling idle.
+      // Start well before the first blink and retain every frame in the burst.
+      await sleep(200);
       await capture(id+'-live-blink');
       await pose('idle');
       continue;

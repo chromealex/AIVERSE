@@ -234,6 +234,7 @@ test('clothed actors use the same identities, their own rig and authored eye atl
  assert.equal(a.look.values['hair.shineWidth'],.32);
  assert.equal(a.look.values['hair.shine'],.15);
  assert.ok(a.look.values['eyes.pupilSize'] < .4*a.look.values['eyes.irisSize']);
+ assert.ok(a.look.values['eyes.scleraLightness'] >= .5 && a.look.values['eyes.redness'] > .15);
  assert.ok(a.look.values['eyes.tearFilm'] < .55 && a.look.values['eyes.roughness'] >= .3);
  const bust=headRecipe('Female','iris','ama',.5,'bare');
  for(const key of ['skin.complexion','skin.vividLips','skin.normal','skin.scatterMm','eyes.lidShadow','brows.fibreDetail']){

@@ -633,7 +633,9 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
             // every exported iris map to one flat value).
             const auto texture=mix(c(1),g.ternary("clampRange",mul(detail,c(2)),c(.15f),c(2.2f)),c(value("eyes.irisTexture")));
             auto fibres=texture;
-            if(library && name=="Eyes" && value("eyes.bakedIris")<.5f) {
+            const bool editableEye=library && name=="Eyes" && value("eyes.bakedIris")<.5f;
+            std::string lidMargin;
+            if(editableEye) {
                 // Sample on the unit circle so striations follow the pupil at every radius.
                 // Keep the painted pupil out of the procedural iris when constricting it.
                 const auto delta=sub(uv,center);
@@ -648,6 +650,9 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
                 const auto x=g.scalarOp("red",delta),y=g.scalarOp("green",delta);
                 const auto v=add(y,mul(mul(x,x),c(1.65f)));
                 const auto rim=mul(smooth(.063f,.073f,v),sub(c(1),smooth(.073f,.082f,v)));
+                // A broader transition surrounds the narrow wet highlight.
+                // Fade it towards the pupil so the iris keeps its pigment.
+                lidMargin=mul(smooth(.040f,.076f,v),smooth(ir*.91f,ir*1.15f,radius));
                 const auto wet=mul(rim,c(value("eyes.tearFilm")));
                 surfaceRoughness=mix(c(rough),c(.08f),wet);
             }
@@ -655,7 +660,15 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
             color=mul(color,sub(c(1),mul(smooth(ir-value("eyes.limbusWidth"),ir,radius),c(value("eyes.limbus")))));
             const float light=value("eyes.scleraLightness"),red=value("eyes.redness");
             const auto white=g.color({light,light*(1-.3f*red),light*(1-.4f*red)});
-            const auto sclera=mix(white,mul(white,input),c(value("eyes.scleraDetail")));
+            auto sclera=mix(white,mul(white,input),c(value("eyes.scleraDetail")));
+            if(editableEye) {
+                // Local conjunctival tint rather than a uniform cast. The
+                // central exposed sclera stays brighter than the canthi.
+                const auto ends=smooth(ir*1.19f,ir*2.05f,radius);
+                const auto contact=mix(ends,c(1),lidMargin);
+                const auto tint=g.color({1.f+.36f*red,1.f-.77f*red,1.f-.63f*red});
+                sclera=mix(sclera,mul(sclera,tint),contact);
+            }
             color=mix(color,sclera,iris);
             color=mix(c(.003f),color,pupil);
             // Painted iris/sclera (baked MetaHuman eye maps): the texture itself, sampled through the
@@ -672,7 +685,9 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
                 const auto shade=mix(c(.17f),c(1),smooth(-.076f,.037f,arch));
                 // Fade the exposed sclera into the socket around both canthi.
                 // The margin starts outside the iris and follows its edited size.
-                const auto corners=mix(c(1),c(.47f),smooth(ir*1.06f,ir*1.95f,radius));
+                // The renderer already applies ambient occlusion at the
+                // corners. Keep the painted-eye response unchanged.
+                const auto corners=mix(c(1),c(editableEye ? .79f : .47f),smooth(ir*1.06f,ir*1.95f,radius));
                 color=mul(color,mix(c(1),mul(shade,corners),c(value("eyes.lidShadow"))));
             }
         }
