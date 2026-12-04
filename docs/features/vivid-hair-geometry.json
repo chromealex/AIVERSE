@@ -17,6 +17,8 @@
     "docs/devlog/media/2026-12-04-vivid-hair-geometry/luca_short_face.png",
     "docs/devlog/media/2026-12-04-vivid-hair-geometry/yuna_long_face.png",
     "docs/devlog/systems.json",
+    "docs/evidence/vivid-aperture-mac.json",
+    "docs/evidence/vivid-aperture-mac.log.txt",
     "docs/evidence/vivid-cheek-mac.json",
     "docs/evidence/vivid-cheek-mac.log.txt",
     "docs/evidence/vivid-creator-finish-mac.json",
@@ -283,7 +285,8 @@
         "tests/vivid/hair_samples.py",
         "docs/evidence/vivid-strand-filter-mac.log.txt",
         "docs/evidence/vivid-sequence-mac.log.txt",
-        "docs/evidence/vivid-enamel-mac.log.txt"
+        "docs/evidence/vivid-enamel-mac.log.txt",
+        "docs/evidence/vivid-aperture-mac.log.txt"
       ]
     },
     "handoff": {
@@ -331,6 +334,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-enamel-mac.json"
+    "docs/evidence/vivid-aperture-mac.json"
   ]
 }

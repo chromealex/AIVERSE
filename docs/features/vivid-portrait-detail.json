@@ -19,6 +19,8 @@
     "docs/devlog/media/2026-12-04-vivid-portrait-detail/iris-after.png",
     "docs/devlog/media/2026-12-04-vivid-portrait-detail/iris-before.png",
     "docs/devlog/systems.json",
+    "docs/evidence/vivid-aperture-mac.json",
+    "docs/evidence/vivid-aperture-mac.log.txt",
     "docs/evidence/vivid-cheek-mac.json",
     "docs/evidence/vivid-cheek-mac.log.txt",
     "docs/evidence/vivid-creator-finish-mac.json",
@@ -266,7 +268,8 @@
         "docs/evidence/vivid-roots-mac.log.txt",
         "docs/evidence/vivid-strand-filter-mac.log.txt",
         "docs/evidence/vivid-sequence-mac.log.txt",
-        "docs/evidence/vivid-enamel-mac.log.txt"
+        "docs/evidence/vivid-enamel-mac.log.txt",
+        "docs/evidence/vivid-aperture-mac.log.txt"
       ]
     },
     "handoff": {
@@ -314,6 +317,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-enamel-mac.json"
+    "docs/evidence/vivid-aperture-mac.json"
   ]
 }

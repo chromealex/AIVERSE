@@ -5091,3 +5091,86 @@ Paths
 - skills/editor/aiverse-human-creator/SKILL.md
 - tests/vivid/REFERENCE.md
 - tests/vivid/human_appearance.cpp
+
+## 2026-12-04 · VIVID mouth aperture · feature/medical_sdk
+
+Base 0145c7d6f includes origin/main 31d9b2211. Tested implementation 2a34620639e9cffd1c8b2f830ba86156cc1ba948.
+See docs/evidence/vivid-aperture-mac.json, docs/evidence/vivid-aperture-mac.log.txt and docs/evidence/vivid-aperture-host.txt.
+
+| Area | Verified | Remaining |
+| --- | --- | --- |
+| Native | ActorMouth binds three inner lip pairs before upload and after edits. Studio uses final local pose weights and instance materials. Original comparison bypasses shading. | The local gap approximates cavity light. No skeletal jaw measurement, export or runtime game integration. |
+| Metal | vmx8oyx3a vs vmx8okoz4. Narrow opening on Luca frame 10, RGB median 146/141/139 to 112/106/101. Wide frame 0 stayed close. | Hand-selected compressed samples, breathing and phase vary. No parity claim. |
+| Tests | 51 CTest cases, 335 web tests and 58 Python tests. Seam and pose checks on both archived families, nine clips with serial and timestamp verification. | No main gate, package change or release. |
+
+Next inspect the wet eye material under neutral and oblique light. Check overlapping highlights and eyelid occlusion on moving eyes from multiple angles.
+
+Paths
+- apps/studio-native/StudioFacialGpuPreview.cpp
+- apps/studio-native/StudioFacialGpuPreview.h
+- docs/agent-handoffs/vivid-face-motion-initial.md
+- docs/agent-handoffs/vivid.md
+- docs/devlog/entries/2026-12-04-vivid-face-motion.json
+- docs/devlog/systems.json
+- docs/evidence/vivid-aperture-host.txt
+- docs/evidence/vivid-aperture-mac.json
+- docs/evidence/vivid-aperture-mac.log.txt
+- docs/features/adaptive-exercises.json
+- docs/features/anima-rig.json
+- docs/features/anima.json
+- docs/features/annotate.json
+- docs/features/atlas.json
+- docs/features/body-mirror.json
+- docs/features/body-tracking.json
+- docs/features/checkpoint.json
+- docs/features/chronos.json
+- docs/features/clinical-scenarios.json
+- docs/features/coordinate-frames.json
+- docs/features/debrief.json
+- docs/features/fusion.json
+- docs/features/haptic.json
+- docs/features/hospital-flow.json
+- docs/features/hospital.json
+- docs/features/kinetica.json
+- docs/features/measure.json
+- docs/features/medical-import.json
+- docs/features/medical-sdk-plugin.json
+- docs/features/medical-synthetic.json
+- docs/features/motion-compare.json
+- docs/features/multi-sensor.json
+- docs/features/neuron.json
+- docs/features/physical-units.json
+- docs/features/progress-replay.json
+- docs/features/pulse.json
+- docs/features/range-balance.json
+- docs/features/section.json
+- docs/features/segment.json
+- docs/features/sensor.json
+- docs/features/simulation-lab.json
+- docs/features/studio-plugin-manager.json
+- docs/features/time-series.json
+- docs/features/timebranch.json
+- docs/features/tissue-materials.json
+- docs/features/tissue.json
+- docs/features/virtual-patient.json
+- docs/features/vital.json
+- docs/features/vivid-actors.json
+- docs/features/vivid-creator-finish.json
+- docs/features/vivid-face-motion.json
+- docs/features/vivid-hair-geometry.json
+- docs/features/vivid-hair-motion.json
+- docs/features/vivid-heads.json
+- docs/features/vivid-portrait-detail.json
+- docs/features/vivid-portrait-realism.json
+- docs/features/vivid-portrait.json
+- docs/features/vivid-shape.json
+- docs/features/vivid-skin-detail.json
+- docs/features/vivid-skin.json
+- docs/features/volume-renderer.json
+- docs/features/volume.json
+- docs/features/xray.json
+- docs/vivid-creator.md
+- engine/character/vivid/ActorMouth.h
+- skills/editor/aiverse-human-creator/SKILL.md
+- tests/vivid/head_library.py
+- tests/vivid/human_appearance.cpp

@@ -27,6 +27,8 @@
     "docs/devlog/media/2026-12-04-vivid-face-motion/transition-9.png",
     "docs/devlog/systems.json",
     "docs/evidence/vivid-aperture-host.txt",
+    "docs/evidence/vivid-aperture-mac.json",
+    "docs/evidence/vivid-aperture-mac.log.txt",
     "docs/evidence/vivid-cheek-host.txt",
     "docs/evidence/vivid-cheek-mac.json",
     "docs/evidence/vivid-cheek-mac.log.txt",
@@ -264,7 +266,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Visemes, native host and actor archive. Checked cheek lift, lower lid motion and unaffected attachments. Checked playback continuity, direct paused selection, cadence and recovery. Checked adaptive edge splits, neutral surface area, sided relief and compressed triangles. Check consecutive GPU serials and timestamped playback in the isolated portrait fixture. Verified 1080 Metal serials and exact MP4 frame times in nine clips. Verify generated mouth roles, enamel isolation and speech recordings. Verified oral role refresh, texture mask isolation, tongue wetness and 1440 native Metal frames. Check lip aperture samples, per-instance cavity response, reset and Metal recordings.",
+      "note": "Visemes, native host and actor archive. Checked cheek lift, lower lid motion and unaffected attachments. Checked playback continuity, direct paused selection, cadence and recovery. Checked adaptive edge splits, neutral surface area, sided relief and compressed triangles. Check consecutive GPU serials and timestamped playback in the isolated portrait fixture. Verified 1080 Metal serials and exact MP4 frame times in nine clips. Verify generated mouth roles, enamel isolation and speech recordings. Verified oral role refresh, texture mask isolation, tongue wetness and 1440 native Metal frames. Check lip aperture samples, per-instance cavity response, reset and Metal recordings. Verified lip seam UVs, narrow and wide separation, draw-local material changes and 1080 native Metal frames.",
       "evidence": [
         "tests/vivid/human_appearance.cpp",
         "tests/vivid/head_library.py",
@@ -279,7 +281,8 @@
         "docs/evidence/vivid-roots-mac.log.txt",
         "docs/evidence/vivid-strand-filter-mac.log.txt",
         "docs/evidence/vivid-sequence-mac.log.txt",
-        "docs/evidence/vivid-enamel-mac.log.txt"
+        "docs/evidence/vivid-enamel-mac.log.txt",
+        "docs/evidence/vivid-aperture-mac.log.txt"
       ]
     },
     "handoff": {
@@ -330,6 +333,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-enamel-mac.json"
+    "docs/evidence/vivid-aperture-mac.json"
   ]
 }
