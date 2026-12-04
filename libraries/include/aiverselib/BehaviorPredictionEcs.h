@@ -53,6 +53,7 @@ AiForecastStatus evaluateAiPrediction(Simulation& sim,Entity actor,std::uint64_t
     auto& w=sim.world();const World& read=w;
     const auto* p=read.tryGetConst<AiBudgetParticipant>(actor);
     if(!read.tryGetConst<AiPredictionComponent>(actor)||!p||p->sampleTick!=sim.tick()||
+        evaluatedAiChannel(read,actor,sim.tick(),AiChannel::Prediction)||
         p->revision!=revision||!read.resourceConst<AiSharedBudget>()||!budget||budget>131072||
         candidates.size()>aiForecastCandidateLimit||utilities.size()>aiForecastUtilityLimit||
         !consumeAiChannel(w,actor,sim.tick(),AiChannel::Prediction,budget))return AiForecastStatus::BudgetExceeded;

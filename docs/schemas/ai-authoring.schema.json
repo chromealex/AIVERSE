@@ -601,6 +601,11 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 131072
+        },
+        "counterfactual": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 131072
         }
       },
       "required": [
