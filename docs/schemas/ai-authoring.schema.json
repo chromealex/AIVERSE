@@ -576,6 +576,11 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 131072
+        },
+        "dialogue": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 131072
         }
       },
       "required": [
