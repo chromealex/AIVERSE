@@ -39,24 +39,27 @@ int main(int argc,char** argv){
         light.pointIntensity=2.1f;light.scatterFill=.15f;light.shadowSteps=5;
     }
     const float cs=std::cos(yaw),sn=std::sin(yaw);const V dir{sn,0,cs};
-    // Argument 11: manual=0, auto desktop=1, auto mobile cap=2. Arg 12: zoom-out.
+    // Argument 11: manual=0, auto desktop=1, auto mobile cap=2, continuous mobile=3. Arg 12: zoom-out.
     const int qualityMode=argc>11?std::atoi(argv[11]):0;
     const float zoom=argc>12?std::atof(argv[12]):1;
-    if(qualityMode<0||qualityMode>2||!aiverse::spectra::volume::between(zoom,.25f,16))return 2;
-    unsigned tier=3,budget=unsigned(steps);
+    if(qualityMode<0||qualityMode>3||!aiverse::spectra::volume::between(zoom,.25f,16))return 2;
+    float level=3;unsigned budget=unsigned(steps);
     if(qualityMode){
         if(!compileGpuProgram(preset,t,3,program))return 3;
         aiverse::render::mat4 vp;
         vp.at(0,0)=2*cs/(1.95f*zoom);vp.at(0,2)=-2*sn/(1.95f*zoom);
         vp.at(1,1)=2/(2.42f*zoom);vp.at(1,3)=-2*1.11f/(2.42f*zoom);
         const float pixels=projectedVolumePixels(program.lo,program.hi,vp,w,h);
-        auto policy=qualityMode==2?ScreenQualityPolicy::mobile():ScreenQualityPolicy{};
-        policy.enabled=true;ScreenQualityDecision q;
+        auto policy=qualityMode>=2?ScreenQualityPolicy::mobile():ScreenQualityPolicy{};
+        policy.enabled=true;policy.continuous=qualityMode==3;ScreenQualityDecision q;
         if(!chooseScreenQuality(policy,pixels,3,std::min(budget,128u),light.shadowSteps,{},q))return 3;
-        tier=q.tier;budget=q.steps;light.shadowSteps=q.shadowSteps;
-        std::cerr<<"pixels="<<q.pixels<<" tier="<<tier<<" steps="<<budget<<" shadows="<<q.shadowSteps<<"\n";
+        level=q.detailLevel;budget=q.steps;light.shadowSteps=q.shadowSteps;
+        std::cerr<<"pixels="<<q.pixels<<" detail="<<level<<" steps="<<budget<<" shadows="<<q.shadowSteps<<"\n";
     }
-    if(hotWeight>0&&!compileGpuProgram(preset,t,tier,program))return 3;
+    // Optional argument 13 forces a fractional level for controlled A/B captures.
+    if(argc>13)level=std::atof(argv[13]);
+    if(!aiverse::spectra::volume::between(level,0,3))return 2;
+    if(hotWeight>0&&!compileGpuProgramContinuous(preset,t,level,program))return 3;
     const auto ton=[](float x){x=std::max(0.f,x*.9f);x=x/(1+x);return static_cast<unsigned char>(std::clamp(std::pow(x,1/2.2f),0.f,1.f)*255);};
     std::vector<unsigned char> img(size_t(w)*h*3);int bad=0;
 #ifdef _OPENMP
@@ -67,8 +70,8 @@ int main(int argc,char** argv){
         const V eye{x*cs-1.1f*sn,y,-1.1f*cs-x*sn};
         aiverse::spectra::volume::RayResult ray;
         bool ok=false;
-        if(hotWeight>0){RayPlan plan;ok=(bins?planRayBins(program,eye,dir,0,2.2f,budget,unsigned(hotWeight),plan):planRay(program,eye,dir,0,2.2f,budget,hotWeight,plan))&&marchPlanned(field,plan,eye,dir,t,tier,3.8f,ray,light);}
-        else ok=field.march(eye,dir,0,2.2f,t,tier,budget,3.8f,ray,light);
+        if(hotWeight>0){RayPlan plan;ok=(bins?planRayBins(program,eye,dir,0,2.2f,budget,unsigned(hotWeight),plan):planRay(program,eye,dir,0,2.2f,budget,hotWeight,plan))&&marchPlannedContinuous(field,plan,eye,dir,t,level,3.8f,ray,light);}
+        else ok=field.marchContinuous(eye,dir,0,2.2f,t,level,budget,3.8f,ray,light);
         if(!ok){++bad;continue;}
         const float bg=.003f+.008f*std::exp(-x*x*3-std::max(y,0.f)*2);
         const auto color=ray.radiance+V{bg,bg,bg*1.15f}*(1-ray.alpha);
