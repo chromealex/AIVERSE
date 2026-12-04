@@ -289,6 +289,10 @@ public:
         NSWindow* window=shell_->gameViewport_.window ?: shell_->window_;
         return window.isKeyWindow && window.firstResponder==shell_->gameViewport_;
     }
+    bool sceneFocused() override {
+        NSWindow* window=shell_->viewport_.window;
+        return window && window.isKeyWindow && window.firstResponder==shell_->viewport_;
+    }
     bool placeSurface(studio::StudioSurface surface, const studio::ViewportRect& rect, studio::NativeViewportPlacement& out) override {
         return [shell_ placeSurface:surface rect:rect out:out];
     }

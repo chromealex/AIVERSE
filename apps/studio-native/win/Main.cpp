@@ -353,6 +353,11 @@ public:
         HWND host = GetParent(surfaces_[1]);
         return host && GetForegroundWindow() == host && GetFocus() == surfaces_[1];
     }
+    bool sceneFocused() override {
+        HWND scene=surfaces_[index(studio::StudioSurface::Scene)];
+        HWND host=GetParent(scene);
+        return host && GetForegroundWindow()==host && GetFocus()==scene;
+    }
     // The DOM rect is in CSS pixels (= DIPs, the web view is not zoomed); the child window takes physical pixels.
     bool placeSurface(studio::StudioSurface surface, const studio::ViewportRect& rect, studio::NativeViewportPlacement& out) override {
         HWND child = surfaces_[index(surface)];

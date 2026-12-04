@@ -179,3 +179,7 @@ The persistent SceneDevices context uses the existing InputFlowAdapter contact s
 ## Composite Scene device adapter (Stage 4i)
 
 HTML5 ViewportPlaceholder forwards up to two physical touch contacts with pointer capture and cancellation, and polls the first connected standard-layout browser pad only while the Scene owns document focus and no authored gesture is active. One outstanding pad sample; disconnect and controller replacement reset acquisition. Touch navigation never emits an authored edit or pick. InputFlow owns gesture/action resolution. Native WebView standard Gamepad API availability is not certified; native non-composite pad backend remains a separate integration. No runtime tests executed.
+
+## Native Scene gamepad ownership (Stage 4j)
+
+Non-composite macOS, Windows and GTK Scene now has an explicit native focus predicate. The Studio host polls the first connected native controller once per tick only when that Scene is focused, visible, has no authored capture and no Game host exists. A Game host conservatively retains backend polling ownership even when suspended. Composite Scene continues to use browser snapshots; the two paths never both poll native devices. Controller changes, focus/visibility loss and project retirement reset neutral acquisition. Native GamepadState converts through the same shared standard physical adapter. Native touch events and preview native-pad fallback remain outstanding. Hardware/compilation acceptance not executed.

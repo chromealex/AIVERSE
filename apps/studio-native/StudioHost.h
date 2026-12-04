@@ -61,6 +61,7 @@ public:
     // The Game view has keyboard focus (input goes to the game).
     virtual void humanReference(StudioSurface,const Json&) {}
     virtual bool gameFocused() = 0;
+    virtual bool sceneFocused() { return false; }
     virtual void captureStudioWindow(gfx::Device::CaptureFn done) = 0;
     // studio.viewportRect: move / show / hide the native view over the panel's DOM rect, in the web view that sent it.
     // Fill `out` (pixel size for the drawable). False: a stale report from a window that no longer hosts the view.
@@ -303,6 +304,7 @@ private:
     void rebuildOverlay();
     void publishCamera(const StudioScene::CameraState& camera);
     void tickGame();
+    void tickSceneGamepad();
     void restartGame();
     void pollScriptChanges();
     bool restartOnScriptChange_ = true;
@@ -316,6 +318,8 @@ private:
     bool applySceneNavigation(StudioSceneNavigationInput::Sample sample);
     bool applySceneNavigationActions(const StudioSceneNavigationInput::Actions& actions);
     StudioSceneNavigationInput sceneNavigation_;
+    double scenePadTime_=0;
+    int scenePadIndex_=-1;
     Json dispatchSpectraPreview(const Json& params);
     uint64_t spectraDispatchSequence_=0,spectraDispatchFailed_=0;
     uint64_t packageProjectEpoch_=0;

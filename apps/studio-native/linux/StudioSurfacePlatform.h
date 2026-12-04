@@ -59,6 +59,12 @@ public:
     }
 
     bool gameFocused() override { return gtk_widget_has_focus(widget(StudioSurface::Game)); }
+    bool sceneFocused() override {
+        auto* area=widget(StudioSurface::Scene);
+        if(!area||!gtk_widget_has_focus(area))return false;
+        auto* top=gtk_widget_get_toplevel(area);
+        return GTK_IS_WINDOW(top)&&gtk_window_is_active(GTK_WINDOW(top));
+    }
 
     bool confirmDiscardChanges(const std::string& title, const std::string& message,
                                const std::string& discardLabel) override {

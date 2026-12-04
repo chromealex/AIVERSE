@@ -928,7 +928,7 @@ void StudioHost::openProject(const std::string& path, int64_t requestId) {
         else platform_.log(e.what());
         return;
     }
-    sceneNavigation_.cancelMotion();
+    sceneNavigation_.cancelMotion();scenePadIndex_=-1;scenePadTime_=0;
     projectLoading_ = true;
     ++packageProjectEpoch_;
     cancelSpectraCapture(); // invalidate old project callbacks before opening
@@ -1032,7 +1032,7 @@ void StudioHost::gameEvent(const platform::Event& event) {
     if (game_ && platform_.surfaceDrawable(StudioSurface::Game)) game_->event(event);
 }
 void StudioHost::surfaceDetached(StudioSurface surface) {
-    if (surface == StudioSurface::Scene) { if(!projectLoading_&&session_->strokeCancel())sendEvent("document.changed", "");mouse_={};placement_ = {}; readyEmitted_ = false; }
+    if (surface == StudioSurface::Scene) { if(!projectLoading_&&session_->strokeCancel())sendEvent("document.changed", "");mouse_={};sceneNavigation_.cancelMotion();scenePadIndex_=-1;scenePadTime_=0;placement_ = {}; readyEmitted_ = false; }
     else if(surface>=StudioSurface::Material) {
         auto& asset=assetSurface(surface);
         asset.placement={};
@@ -1918,6 +1918,29 @@ Json StudioHost::lightBakeJob(const Json& params,const Json& settings) {
     return reply;
 }
 
+void StudioHost::tickSceneGamepad(){
+    // Composite Scene obtains standard snapshots from its focused WebView.
+    // The existing game client owns native polling whenever its host exists.
+    if(htmlComposite_)return;
+    if(game_||!preview_||!placement_.visible||!platform_.surfaceDrawable(StudioSurface::Scene)||
+       !platform_.sceneFocused()||mouse_.active||!splineDrag_.empty()||wpDrag_.active||
+       !scenePickerToken_.empty()||forestPlantArm_.isObject()){
+        sceneNavigation_.cancelPad();scenePadIndex_=-1;scenePadTime_=0;return;
+    }
+    const double now=platform_.now();
+    const float seconds=scenePadTime_>0?float(std::clamp(now-scenePadTime_,0.,.1)):0.f;
+    scenePadTime_=now;
+    // Exactly one native poll in this host tick; never alongside game_->frame.
+    platform::pollGamepads();
+    int index=-1;
+    for(int i=0;i<platform::kMaxGamepads;++i)if(platform::gamepad(i).connected){index=i;break;}
+    if(index!=scenePadIndex_){sceneNavigation_.cancelPad();scenePadIndex_=index;}
+    if(index<0)return;
+    const auto sample=StudioNavigationPad::fromNative(platform::gamepad(index));
+    if(!sample.valid()){sceneNavigation_.cancelPad();return;}
+    const bool globe=onScene([&]{return preview_->caveGlobeRequested();});
+    applySceneNavigationActions(sceneNavigation_.resolvePad(sample,seconds,globe));
+}
 void StudioHost::tick() {
     publishBuildingPanelFrame();
     if (projectLoading_) return; // the background thread owns the session right now
@@ -1956,6 +1979,7 @@ void StudioHost::tick() {
     reapPreviewProjects();
     // An empty workspace has a provisional MapDoc. Only render a loaded project.
     if (session_->workspace().project.dir.empty()) return;
+    tickSceneGamepad();
     // Extension gizmos (editor/extensions.lua scene_gizmos) a few times a second.
     if (preview_ && platform_.now() >= nextGizmoPoll_) {
         nextGizmoPoll_ = platform_.now() + 0.2;

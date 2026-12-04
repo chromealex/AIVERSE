@@ -89,5 +89,13 @@ int main(){
     pad.axes[3]=-1;AIVERSE_TEST_CHECK(devicesInput.resolvePad(pad,.05f,false).move.z>0);
     pad.axes[3]=0;pad.buttons[6]=1;AIVERSE_TEST_CHECK(devicesInput.resolvePad(pad,.05f,false).zoom>0);
     pad.buttons[6]=0;pad.buttons[2]=1;AIVERSE_TEST_CHECK(devicesInput.resolvePad(pad,.05f,false).focus);
+    aiverse::platform::GamepadState nativePad;
+    nativePad.connected=true;nativePad.axes[int(aiverse::platform::PadAxis::LY)]=-1;
+    nativePad.axes[int(aiverse::platform::PadAxis::LT)]=.5f;
+    nativePad.buttons[int(aiverse::platform::PadButton::Back)]=true;
+    const auto physicalPad=StudioNavigationPad::fromNative(nativePad);
+    AIVERSE_TEST_CHECK(physicalPad.connected&&physicalPad.axes[1]==-1&&physicalPad.buttons[6]==.5&&physicalPad.buttons[8]==1);
+    nativePad.connected=false;
+    AIVERSE_TEST_CHECK(!StudioNavigationPad::fromNative(nativePad).connected);
     std::cout<<"Scene navigation InputFlow PASS\n";
 }
