@@ -3,14 +3,20 @@
   "id": "universal-ai",
   "owner": "ai",
   "changed_paths": [
-    "libraries/include/aiverselib/Behavior.h",
-    "libraries/include/aiverselib/BehaviorPlanning.h",
-    "tests/libraries/behavior_planning_tests.cpp",
-    "tests/libraries/CMakeLists.txt",
-    "skills/ai/aiverse-behavior/SKILL.md",
-    "libraries/catalog.json",
+    "CMakeLists.txt",
+    "docs/agent-handoffs/universal-ai-stage1-20261204.md",
     "docs/ecs-mechanic-composition.md",
-    "docs/genre-mechanics-roadmap.md"
+    "docs/evidence/universal-ai-stage1-policy-20261204.md",
+    "docs/genre-mechanics-roadmap.md",
+    "libraries/catalog.json",
+    "libraries/include/aiverselib/BehaviorEcs.h",
+    "libraries/include/aiverselib/BehaviorHtn.h",
+    "libraries/include/aiverselib/BehaviorPlanning.h",
+    "skills/ai/aiverse-behavior/SKILL.md",
+    "skills/catalog.json",
+    "tests/ecs_ai_planning_test.cpp",
+    "tests/libraries/CMakeLists.txt",
+    "tests/libraries/behavior_planning_tests.cpp"
   ],
   "traits": {
     "editable": true,
@@ -21,7 +27,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending full AI block implementation and verification.",
+      "note": "Stage 1 policies and GOAP ECS adapter implemented; remaining AI block pending.",
       "evidence": []
     },
     "architecture": {
@@ -31,12 +37,12 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Pending full AI block implementation and verification.",
+      "note": "Pure policy API tested; native ECS integration NOT RUN.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Pending full AI block implementation and verification.",
+      "note": "Existing behavior skill and generated metadata projection updated; full generator/check NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -56,7 +62,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending full AI block implementation and verification.",
+      "note": "v1 GOAP ECS schemas and restore fixture added; integration NOT RUN.",
       "evidence": []
     },
     "graphs": {
@@ -66,7 +72,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending full AI block implementation and verification.",
+      "note": "Per-query bounds implemented; global scheduling and performance acceptance pending.",
       "evidence": []
     },
     "platforms": {
@@ -91,18 +97,25 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending full AI block implementation and verification.",
-      "evidence": []
+      "note": "Focused exact-blob Linux GCC, Clang and ASan/UBSan PASS; complete CTest, native and Mac gates NOT RUN.",
+      "evidence": [
+        "docs/evidence/universal-ai-stage1-policy-20261204.md"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending full AI block implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Stage 1 handoff records exact code commits, focused evidence and limitations.",
+      "evidence": [
+        "docs/agent-handoffs/universal-ai-stage1-20261204.md"
+      ]
     },
     "documentation": {
       "status": "not_run",
-      "note": "Pending full AI block implementation and verification.",
-      "evidence": []
+      "note": "Stage 1 docs updated, full block documentation incomplete.",
+      "evidence": [
+        "docs/agent-handoffs/universal-ai-stage1-20261204.md",
+        "docs/ecs-mechanic-composition.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
