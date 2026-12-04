@@ -2,6 +2,7 @@
 // buffer versioning inside a frame, textures, shadow compare, GLSL translation. Skips without a driver.
 #include "engine/gfx/vulkan/Vulkan.h"
 #include "tests/SpectraFxKernelParity.h"
+#include "engine/fx/SpectraFxGpuBillboardRenderer.h"
 #include "engine/gfx/vulkan/VkShaderCompiler.h"
 
 #include <cstdio>
@@ -166,6 +167,51 @@ int main() {
     }
     std::printf("%s\n", d.info().name.c_str());
     CHECK(d.info().backend == Backend::Vulkan && !d.info().clipDepthZeroToOne && !d.info().renderTargetFlipY);
+
+    if (d.supportsStorageTexture(PixelFormat::RGBA32F,TextureDimension::Texture2D)) {
+        // Compare actual sampled positions after the compute-to-vertex barrier.
+        // Independent frames keep both paths on the same offscreen back buffer.
+        using namespace aiverse::fx;
+        SpectraFxGpuBillboardRenderer renderer;
+        SpectraFxGpuEvolution gpu,cpu;
+        const auto seeds=spectra_parity::makeSeeds(256);
+        const auto env=spectra_parity::environment();
+        const bool ready=renderer.init(d) && gpu.init(d,seeds) && cpu.init(d,seeds,false,{},true);
+        CHECK(ready);
+        if (!ready) std::fprintf(stderr,"Billboard init: %s %s %s\n",renderer.lastError().c_str(),
+                                  gpu.lastError().c_str(),cpu.lastError().c_str());
+        if (ready) {
+            SpectraFxGpuBillboardRenderer::Appearance look;
+            look.additive=true;
+            look.color={1.f,.45f,.1f};
+            const auto vp=aiverse::render::mat4::ortho(-4,4,-4,4,-10,10,d.info().clipDepthZeroToOne);
+            auto draw=[&](SpectraFxGpuEvolution& simulation) {
+                return frame(d,[&] {
+                    CHECK(simulation.step(1.f/60,env));
+                    PassDesc pass{};
+                    pass.clearColor[0]=pass.clearColor[1]=pass.clearColor[2]=0;
+                    d.beginPass(pass);
+                    d.setViewport({0,0,W,H});
+                    CHECK(renderer.draw(simulation,vp,{1,0,0},{0,1,0},look));
+                    d.endPass();
+                });
+            };
+            for(int f=0;f<3;++f) {
+                const Image a=draw(gpu),b=draw(cpu);
+                CHECK(a.px.size()==W*H*4 && a.px.size()==b.px.size());
+                if(a.px.size()!=W*H*4 || b.px.size()!=a.px.size())break;
+                int lit=0,delta=0;
+                for(size_t i=0;i<a.px.size();i+=4) {
+                    lit+=a.px[i]>60;
+                    for(int c=0;c<3;++c)delta+=std::abs(int(a.px[i+c])-int(b.px[i+c]));
+                }
+                std::printf("SpectraFX frame %d: lit=%d meanRGB=%.6f\n",f,lit,delta/double(W*H*3));
+                CHECK(lit>100 && delta<W*H*3);
+            }
+        }
+        d.waitIdle();
+        renderer.release();gpu.shutdown();cpu.shutdown();
+    }
 
     {   // Texture resource inspector reports only living GPU allocations.
         TextureDesc inventoryDesc;

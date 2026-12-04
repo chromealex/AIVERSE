@@ -613,8 +613,9 @@ its previous backend selection policy.
 On an Apple M3 Ultra with Metal and a Galaxy A05s with Vulkan, the same
 4,096 slots ran for 180 frames with ground bounce and replacement births.
 The final 1,449 live slots matched the CPU reference individually, with
-a maximum position difference below 0.002 mm. This measures simulation
-state. It does not establish pixel parity for Vulkan billboards.
+a maximum position difference below 0.002 mm. On the Galaxy A05s, three pairs of 64 × 64 frames with 256 additive
+billboards also matched the CPU simulation pixel for pixel in RGB. Other
+blend modes, particle counts and devices can give different results.
 
 In a hybrid emitter asset, set `"spawn": {"shape":"disc","radius":0.4,"rate":60}`
 to spread births evenly across a disc perpendicular to the emission direction.
