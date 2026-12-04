@@ -116,10 +116,10 @@ export default function AiGraphPanel({project,epoch,playing,onSaved}:{
  });
  const save=()=>void run(async current=>{
   if(!name||!lifetime||playing)return;
-  await op('ai_graph_set',{name,text:draft,expected:original,expectedProjectLifetime:lifetime});
+  const saved=await op('ai_graph_set',{name,text:draft,expected:original,expectedProjectLifetime:lifetime});
   if(!current())return;
   await load(name,current);if(!current())return;
-  await refresh(current);if(current()){setStatus('Saved and read back from project. Runtime binding is separate.');onSaved();}
+  await refresh(current);if(current()){setStatus(saved.historyRecorded===true?'Saved. Undo/Redo is available in History → Assets.':'Saved and read back. No new saved-history entry.');onSaved();}
  });
  return <StudioPanel title="AI Graph" eyebrow="UNIVERSAL AI">
   {!project||!epoch||!nativeConnected()?<StudioEmptyState title="Open a native project" description="AI graph authoring requires the native Workspace bridge."/>:
@@ -130,6 +130,7 @@ export default function AiGraphPanel({project,epoch,playing,onSaved}:{
        <option value="">Select saved graph</option>{names.map(n=><option key={n} value={n}>{n}</option>)}
       </StudioSelect>
       <StudioButton size="sm" disabled={busy||dirty} onClick={()=>void run(refresh)}>Refresh</StudioButton>
+      <StudioButton size="sm" disabled={busy||dirty||!original} onClick={()=>void run(c=>load(name,c))}>Reload saved</StudioButton>
       <StudioButton size="sm" disabled={!canEdit||dirty} onClick={()=>{setName('');reset('',null);edit(initialGraph());}}>New graph</StudioButton>
      </div>
      <StudioField label="Asset name" htmlFor="ai-asset-name" hint="Letters, digits, underscore or hyphen.">
@@ -178,7 +179,7 @@ export default function AiGraphPanel({project,epoch,playing,onSaved}:{
      {model&&<AiRuntimeSettings graph={model.doc} disabled={!canEdit} onApply={editSettings}/>}
      <StudioSection title="Full authored document">
       <StudioTextarea aria-label="Full AI graph JSON" spellCheck={false} rows={16} disabled={!canEdit} value={draft} onChange={e=>edit(e.target.value)}/>
-      <StudioAlert>Undo/Redo applies to the unsaved draft. Saving uses the native original-document guard; saved-asset history and graph-linked live debugging are not yet integrated. Read stored AI decisions in the Runtime panel.</StudioAlert>
+      <StudioAlert>Draft Undo/Redo is local. Changes to existing saved graphs use History → Assets in native Studio; reload the saved graph after history navigation. First creation and standalone MCP saves are not reversible here. Read stored AI decisions in Runtime; graph-linked execution tracing is separate.</StudioAlert>
      </StudioSection>
     </>}
    </div>}
