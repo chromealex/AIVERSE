@@ -174,7 +174,9 @@ inline void addAiPlanningSystem(Simulation& sim,std::string name,
 // and verifies permissions, targets and live world state. It must not throw.
 // Unscheduled intents are old by construction, and cannot be dispatched.
 template<class Commit>
-AiDispatchStatus dispatchAiIntent(World& world,Entity actor,std::uint32_t tick,Commit commit) {
+AiDispatchStatus dispatchAiIntent(Simulation& sim,Entity actor,Commit commit) {
+    auto& world=sim.world();
+    const auto tick=sim.tick();
     const World& read=world;
     const auto* input=read.tryGetConst<AiPlanningInputComponent>(actor);
     const auto* intent=read.tryGetConst<AiPlanningIntentComponent>(actor);
