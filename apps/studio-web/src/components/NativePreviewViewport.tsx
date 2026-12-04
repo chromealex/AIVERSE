@@ -105,7 +105,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
         // pending status, not a local timeout that guesses GPU retirement.
         if(frame.pending){schedule(true);return;}
         ticket=undefined;
-          const version=cameraVersion.current;
+        const version=cameraVersion.current;
         if(appliedVersion!==version){
           const c={...camera.current};
           await invoke('studio.previewSession.update',{session:id,camera:c});

@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 3s trusted React preview forwards physical press/move/release and frame pick candidates; native gesture resolution; Hospital migration pending.",
+      "note": "Stage 3t native InputFlow Select and physical frame candidate migration complete in React and Hospital source; native compilation and GPU acceptance outstanding.",
       "evidence": []
     },
     "architecture": {
@@ -134,7 +134,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 1 and 2a focused ownership/readback tests passed previously; updated stage 2b ownership test passed GCC/Clang Release with exact Git blob identity. Full Studio/native GPU checks not run. Stage 2b scheduler/delivery standalone tests passed GCC and Clang Release (4 executions; 7 exact Git blob hashes). Map read scope standalone test passed GCC/Clang Release with three exact blob hashes; no MapDoc/native link or GPU acceptance. Portable asset audit fixture passed GCC/Clang Release with three exact blob hashes; no linked Studio or GPU acceptance. Portable asset versions fixture passed GCC 14.2 and Clang 17 Release with three exact blob hashes; no linked Studio or GPU acceptance. Planet/primitive native integration not run. Linked studio_preview_gpu acceptance registered for Metal/Linux Vulkan; not built or run. GPU fixture expanded with post-submission close, stale texture rejection and surviving camera; native execution NOT RUN. Portable WebView owner regression registered; execution not recorded. Native GPU fixture extended for owner/frame picking; not run. Package scope policy fixture registered; not run. Installed preview admission fixture registered; not run. Stage 3o-3q InputFlow preview navigation/owner-isolation regression authored, not run.",
+      "note": "Stage 1 and 2a focused ownership/readback tests passed previously; updated stage 2b ownership test passed GCC/Clang Release with exact Git blob identity. Full Studio/native GPU checks not run. Stage 2b scheduler/delivery standalone tests passed GCC and Clang Release (4 executions; 7 exact Git blob hashes). Map read scope standalone test passed GCC/Clang Release with three exact blob hashes; no MapDoc/native link or GPU acceptance. Portable asset audit fixture passed GCC/Clang Release with three exact blob hashes; no linked Studio or GPU acceptance. Portable asset versions fixture passed GCC 14.2 and Clang 17 Release with three exact blob hashes; no linked Studio or GPU acceptance. Planet/primitive native integration not run. Linked studio_preview_gpu acceptance registered for Metal/Linux Vulkan; not built or run. GPU fixture expanded with post-submission close, stale texture rejection and surviving camera; native execution NOT RUN. Portable WebView owner regression registered; execution not recorded. Native GPU fixture extended for owner/frame picking; not run. Package scope policy fixture registered; not run. Installed preview admission fixture registered; not run. Stage 3o-3q InputFlow preview navigation/owner-isolation regression authored, not run. Stage 3r-3t selection gesture regression authored; native execution NOT RUN. Hospital inline JS syntax only checked.",
       "evidence": [
         "apps/studio-native/tests/StudioPreviewReadbackTests.cpp",
         "docs/agent-handoffs/studio-preview-sessions-stage1.md",
@@ -182,7 +182,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage3o-inputflow.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3p-web-inputflow.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3q-inputflow-consumers.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage3r-inputflow-picking.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage3r-inputflow-picking.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage3s-web-picking.md"
       ]
     },
     "documentation": {
@@ -293,7 +294,8 @@
     "docs/agent-handoffs/studio-preview-sessions-stage3o-inputflow.md",
     "docs/agent-handoffs/studio-preview-sessions-stage3p-web-inputflow.md",
     "docs/agent-handoffs/studio-preview-sessions-stage3q-inputflow-consumers.md",
-    "docs/agent-handoffs/studio-preview-sessions-stage3r-inputflow-picking.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage3r-inputflow-picking.md",
+    "docs/agent-handoffs/studio-preview-sessions-stage3s-web-picking.md"
   ],
   "traits": {
     "editable": false,
