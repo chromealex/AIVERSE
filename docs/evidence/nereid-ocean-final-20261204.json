@@ -1,0 +1,11 @@
+{
+  "sha": "c27f2414f2206fe455b589dac12f4e9b7b7bb31c",
+  "argv": [
+    "bash",
+    "-ec",
+    "set -o pipefail\npython3.12 -B - <<MOBILE\nimport os, re, json, hashlib, zipfile\nfrom pathlib import Path\np=Path(os.environ[\"B\"])/\"ocean-android\"\na,b=[json.loads((p/n/\"maps/valley.json\").read_text()) for n in (\"project\",\"mobile-reference\")]\nsea=a[\"streamedWorld\"].pop(\"nereidWater\")[\"surfaces\"][0]\nassert a==b and sea[\"oceanLod\"]==\"rings\" and sea[\"oceanPatchRadius\"]==6000\nfor item in [\"classes.dex\",\"lib/arm64-v8a/libmain.so\"]:\n hashes=[]\n for name in [\"rings\",\"dry\"]:\n  with zipfile.ZipFile(p/(name+\"-release.apk\")) as z: hashes.append(hashlib.sha256(z.read(item)).hexdigest())\n assert hashes[0]==hashes[1]\n print(item, hashes[0])\nfor name in [\"dry\",\"wet\"]:\n s=(p/(name+\"-steady.log\")).read_text()\n assert \"render 1200x540\" in s and \"first map frame\" in s and \"GL frame error\" not in s\n fps=re.findall(r\"window backend=gles frames=\\d+ fps=([0-9.]+)\",s)\n assert len(fps)>=4\n print(name, fps, \"capture digest\",hashlib.sha256((p/(name+\"-steady.png\")).read_bytes()).hexdigest())\nMOBILE\n ctest --test-dir \"$Q\" -R \"^ecs_nereid_ocean_lod_test$\" --no-tests=error --output-on-failure | tail -6\npython3.12 -B tests/render/verify_nereid_ocean_lod.py \"$Q/aiverse_renderbench\" \"$B/ocean-record\" 1\npython3.12 -B tests/render/verify_nereid_studio_shore.py \"$B/contacts/apps/studio-native/AiverseStudioHTML5.app/Contents/MacOS/AiverseStudioHTML5\" \"$B/ocean-android/record\" "
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/nereid-ocean-final-20261204.log.txt",
+  "sha256": "dc8f86d0e8aa8bcf7a9c4abe0bbaaddae2741ecc0834d844a68364c54028a814"
+}

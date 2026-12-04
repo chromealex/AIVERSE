@@ -74,7 +74,7 @@
       "status": "pass",
       "note": "Completed controlled measurement only. The active ocean cost on Galaxy A05s remains unresolved and is documented in the roadmap.",
       "evidence": [
-        "docs/evidence/nereid-ocean-devices-20261204.log.txt"
+        "docs/evidence/nereid-ocean-final-20261204.log.txt"
       ]
     },
     "platforms": {
@@ -104,7 +104,7 @@
       "status": "pass",
       "note": "Repeated mesh CTest, seven Metal checks and Studio coast comparison. Matched APK binaries and checked device logs. Mobile frame rate is still open.",
       "evidence": [
-        "docs/evidence/nereid-ocean-devices-20261204.log.txt"
+        "docs/evidence/nereid-ocean-final-20261204.log.txt"
       ]
     },
     "handoff": {
@@ -134,6 +134,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/nereid-ocean-devices-20261204.json"
+    "docs/evidence/nereid-ocean-final-20261204.json"
   ]
 }
