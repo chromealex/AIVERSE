@@ -1,0 +1,164 @@
+Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-builds/lightbake-dec03
+Test project /Volumes/KINGSTON/AIVERSE-builds/lightbake-dec03
+    Start 640: studio_asset_transfers
+1/4 Test #640: studio_asset_transfers ...........   Passed   13.78 sec
+    Start 642: studio_asset_catalog
+2/4 Test #642: studio_asset_catalog .............   Passed    0.17 sec
+    Start 667: studio_session
+3/4 Test #667: studio_session ...................   Passed   10.76 sec
+    Start 669: studio_owner_history
+4/4 Test #669: studio_owner_history .............   Passed    0.05 sec
+
+100% tests passed, 0 tests failed out of 4
+
+Label Time Summary:
+EDITOR    =  24.76 sec*proc (4 tests)
+
+Total Test time (real) =  24.80 sec
+Indexed 4096 files in 32 folders
+Linked studio_owner_history 12.749 ms
+Linked studio_owner_history 13.9156 ms
+Linked studio_owner_history 0.048666 ms
+Linked studio_owner_history 14.8717 ms
+Linked studio_owner_history 0.100958 ms
+Linked studio_owner_history 15.1581 ms
+Linked studio_owner_history 13.1002 ms
+Linked studio_owner_history 0.080083 ms
+Linked studio_owner_history 13.9815 ms
+Linked studio_owner_history 13.653 ms
+Linked studio_owner_history 13.8901 ms
+Linked studio_owner_history 13.9035 ms
+Linked studio_owner_history 12.0657 ms
+Linked studio_owner_history 14.0351 ms
+Linked studio_owner_history 13.9806 ms
+Linked studio_owner_history 13.031 ms
+Linked studio_owner_history 13.9191 ms
+Linked studio_owner_history 13.5347 ms
+Linked studio_owner_history 13.9152 ms
+Linked studio_owner_history 13.2489 ms
+Linked studio_asset_catalog 120.807 ms
+Linked map_set 14.6684 ms
+Linked rules_set 49.8057 ms
+Linked studio_asset_history 0.087083 ms
+Linked studio_asset_meta_patch 892.966 ms
+Linked rules_set 50.6609 ms
+Linked studio_asset_history 13.7844 ms
+Linked studio_asset_folder_create 1039.85 ms
+Linked studio_history_capabilities 14.5725 ms
+Linked studio_asset_history 13.9354 ms
+Linked studio_asset_folder_create 1055.82 ms
+Linked studio_asset_history 13.9719 ms
+Linked studio_asset_move_preview 325.919 ms
+Linked studio_asset_move_commit 1289.75 ms
+Linked studio_asset_history 13.7441 ms
+Linked studio_agent_history_list 12.8249 ms
+Linked studio_agent_history_step 1017.38 ms
+Linked studio_agent_history_list 13.6929 ms
+Linked studio_agent_history_step 1011.02 ms
+Linked studio_asset_history 13.9853 ms
+Linked studio_asset_recovery_storage 13.4532 ms
+Linked studio_asset_trash_list 14.4216 ms
+Linked studio_asset_dependencies 262.112 ms
+Linked studio_asset_delete 1303.51 ms
+Linked studio_owner_history 15.2517 ms
+Linked studio_owner_history_step 870.795 ms
+Linked studio_owner_history 13.3562 ms
+Linked studio_owner_history_step 901.361 ms
+Linked studio_asset_trash_restore_review 137.239 ms
+Linked studio_asset_trash_restore 601.142 ms
+Linked studio_asset_recovery_quota_set 18.5086 ms
+Linked studio_owner_history 13.985 ms
+Studio large linked history PASS
+registered=502, required_families=19
+PASS macro: macro_material_templates, macro_surface_validate, macro_surface_save, texture_graph_get, texture_graph_bake_set, texture_graph_material_variant, material_apply
+PASS core: open_game, map_validate
+PASS scene: scene_entity_list, scene_component_set
+PASS camera: lens_scene_get, lens_camera_set
+PASS animation: animation_graph_list, animation_graph_set
+PASS terrain: terrain_sculpt, terrain_material, terraweave_meadow_get, terraweave_meadow_set
+PASS planet_forest: planet_forest_get, planet_forest_set, planet_forest_plant, planet_forest_move, planet_forest_remove
+PASS lighting: light_list, scene_light_create, lightbake_get, lightbake_set, lightbake_bake, lightbake_status
+PASS physis: physis_get, physis_set
+PASS spectrafx: fx_graph_list, fx_graph_set
+PASS postfx: postfx_get
+PASS geometry: geometry_catalog, strata_capabilities
+PASS human: human_schema, human_create
+PASS building: building_graph_diagnostics, building_list_styles, building_generate, bridge_generate
+PASS graphs: graph_catalog, graph_list, graph_get, graph_node_catalog, graph_validate, graph_edit, graph_save, graph_diagnostics, graph_dependencies, graph_property_schema, graph_asset_dependencies, graph_runtime_capabilities, graph_runtime_probe, graph_live_snapshot, graph_live_watch, graph_live_profile, graph_gpu_profile, graph_debug_session, texture_graph_catalog, texture_graph_list, texture_graph_get, texture_graph_validate, texture_graph_set, texture_graph_preview, texture_graph_bake, texture_graph_templates, texture_graph_bake_set, texture_graph_cache, texture_graph_publications_get, texture_graph_publication_finalize, texture_graph_publication_quarantine, texture_graph_quarantine_get, texture_graph_quarantine_restore, texture_graph_publication_resume, texture_graph_material_variant, texture_graph_gpu_preview
+PASS mcp: mcp_registry, feature_readiness_get, feature_readiness_query, feature_readiness_status_get, feature_readiness_refresh
+PASS simulation: simulation_budget_plan
+PASS studio_planet_view: studio_planet_forest_live, studio_planet_scene_get, studio_planet_scene_body_set, studio_planet_scene_camera_set
+PASS studio_assets: studio_asset_history, studio_asset_catalog, studio_asset_meta_patch, studio_asset_folder_create, studio_asset_dependencies, studio_asset_recovery_storage, studio_asset_trash_list, studio_asset_trash_restore_review, studio_asset_trash_restore, studio_asset_delete, studio_asset_recovery_quota_set, studio_asset_trash_cleanup_review, studio_asset_move_preview, studio_asset_move_commit, studio_agent_history_list, studio_agent_history_step, studio_agent_batch_preview, studio_agent_batch_apply, studio_history_capabilities, studio_owner_history, studio_owner_history_step, studio_save_documents, studio_asset_history_reset_review
+PASS Studio linked-only metadata and standalone refusal
+PASS tools/list == mcp_registry (count, names, guiOnly metadata)
+FEATURE {"declared_status": "pass", "id": "studio-document-history", "missing": [], "registration": "registered", "runtime_verification": "not_run", "tools": ["studio_owner_history", "studio_owner_history_step"]}
+NOTE: authoring and GPU validation still need dedicated per-system tests.
+Validated 310 skills and isolated library mappings
+0 error(s), 0 warning(s)
+123 entries, 0 errors
+................................................s......
+----------------------------------------------------------------------
+Ran 55 tests in 0.049s
+
+OK (skipped=1)
+
+> @aiverse/studio-web@0.1.0 typecheck
+> tsc --noEmit
+
+
+> @aiverse/studio-web@0.1.0 test:history
+> node --experimental-strip-types --test tests/historyLogic.test.mjs
+
+TAP version 13
+# Subtest: project navigation uses only owner-authorized direction and exact version
+ok 1 - project navigation uses only owner-authorized direction and exact version
+  ---
+  duration_ms: 1.496834
+  type: 'test'
+  ...
+# Subtest: missing, map, blocked, stale-unversioned and active stroke states cannot navigate project history
+ok 2 - missing, map, blocked, stale-unversioned and active stroke states cannot navigate project history
+  ---
+  duration_ms: 0.064875
+  type: 'test'
+  ...
+# Subtest: positions do not grant permissions when native owner refuses both directions
+ok 3 - positions do not grant permissions when native owner refuses both directions
+  ---
+  duration_ms: 0.04475
+  type: 'test'
+  ...
+# Subtest: asset history permissions are explicit and cannot be routed to project history
+ok 4 - asset history permissions are explicit and cannot be routed to project history
+  ---
+  duration_ms: 0.048584
+  type: 'test'
+  ...
+# Subtest: model and folder require an advertised pair for the exact direction and scope
+ok 5 - model and folder require an advertised pair for the exact direction and scope
+  ---
+  duration_ms: 0.121917
+  type: 'test'
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 5
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 111.904875
+# pass 42
+# pass 63
+# pass 9
+# pass 9
+# pass 15
+# pass 114
+# pass 13
+# pass 15
+# pass 4
+# pass 7
+# pass 11
+# pass 16
+# pass 5

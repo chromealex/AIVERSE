@@ -1,0 +1,11 @@
+{
+  "sha": "a0db57c49f22fe9b133537bf2e7044942c5799a5",
+  "argv": [
+    "bash",
+    "-ec",
+    "\nctest --test-dir \"$B\" -R \"^studio_(asset_transfers|owner_history|asset_catalog|session)$\" --no-tests=error --output-on-failure\nAIVERSE_AGENT_LINK_DIR=\"$B/pair-links\" \"$B/apps/studio-native/aiverse_studio_session_tests\" --asset-history-scale\npython3.12 -B tools/mcp/audit_registry.py \"$B/aiversemcp\" --engine \"$PWD\" --feature-manifest docs/features/studio-document-history.json\npython3.12 -B tools/skills/catalog.py check\npython3.12 -B tools/skills/audit.py --strict\npython3.12 -B tools/site/build.py check\npython3.12 -B -m unittest discover -s tools/studio -p \"test_*.py\"\ncd \"$B/web-src/apps/studio-web\"\nexport npm_config_cache=\"$B/npm-cache\"\nnpm run typecheck\nnpm run test:history\nnpm run test:web >\"$B/scale-web-verified.log\"\ngrep \"^# pass \" \"$B/scale-web-verified.log\"\n"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/studio-linked-scale-20261204.log.txt",
+  "sha256": "b08b386ba2f6259bfc065f491f47e8a1a35e8df193ae791a5d38dde62223ea3b"
+}

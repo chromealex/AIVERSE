@@ -215,5 +215,7 @@
       ]
     }
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/studio-linked-scale-20261204.json"
+  ]
 }
