@@ -1228,6 +1228,12 @@
           "date": "2026-11-21"
         },
         {
+          "id": "vivid-skin-detail", "status": "in-progress", "date": "2026-12-04",
+          "title": "Микрорельеф кожи VIVID", "titleEn": "VIVID skin microdetail",
+          "text": "Добавить рельеф пор, вариации тона, рассеивание света и фактуру губ в портретах.",
+          "textEn": "Add pore relief, complexion variation, light scattering and lip texture to portraits."
+        },
+        {
           "id": "vivid-hair-motion", "status": "done", "date": "2026-12-04",
           "title": "Движение и освещение волос VIVID", "titleEn": "VIVID hair motion and lighting",
           "text": "Смягчить линию роста волос, направить блики вдоль прядей и учитывать плечи при движении.",
