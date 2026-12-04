@@ -1974,6 +1974,20 @@ if(AIVERSE_BUILD_CLIENT)
         # Android game client is SHARED, not covered by the executable host scan.
         target_link_libraries(main PRIVATE AIVERSE::native_modules)
         target_link_libraries(main PRIVATE aiverse_game_audio)
+        if(AIVERSE_BRIDGE_ORIGIN OR AIVERSE_BRIDGE_BUILD OR AIVERSE_BRIDGE_PROJECT)
+            string(LENGTH "${AIVERSE_BRIDGE_BUILD}" bridge_build_len)
+            string(LENGTH "${AIVERSE_BRIDGE_PROJECT}" bridge_project_len)
+            if(NOT AIVERSE_BRIDGE_ORIGIN MATCHES "^https://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?$" OR
+               NOT AIVERSE_BRIDGE_BUILD MATCHES "^[0-9a-f]+$" OR NOT bridge_build_len EQUAL 40 OR
+               NOT AIVERSE_BRIDGE_PROJECT MATCHES "^[0-9a-f]+$" OR NOT bridge_project_len EQUAL 64)
+                message(FATAL_ERROR "Invalid Agent Bridge identity")
+            endif()
+            target_compile_definitions(main PRIVATE
+                "$<$<CONFIG:Debug>:AIVERSE_BRIDGE_ORIGIN=\"${AIVERSE_BRIDGE_ORIGIN}\">"
+                "$<$<CONFIG:Debug>:AIVERSE_BRIDGE_BUILD=\"${AIVERSE_BRIDGE_BUILD}\">"
+                "$<$<CONFIG:Debug>:AIVERSE_BRIDGE_PROJECT=\"${AIVERSE_BRIDGE_PROJECT}\">")
+            target_link_libraries(main PRIVATE "$<$<CONFIG:Debug>:aiverse_meta_codec>")
+        endif()
         # Keep ANativeActivity_onCreate from the glue library.
         set_target_properties(main PROPERTIES LINK_FLAGS "-u ANativeActivity_onCreate")
         aiverse_package_notices(main)
