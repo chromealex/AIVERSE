@@ -27,8 +27,12 @@ public:
         std::function<std::optional<std::uint64_t>()> tick;
         std::function<void()> clearInput, restoreInput;
         std::function<std::optional<std::uint64_t>()> mapIndex{};
+        std::function<std::optional<markup::SceneContext>()> takeSceneContext{};
     };
     void bind(Authority a) { authority_=std::move(a); }
+    bool wantsCapture() const noexcept {
+        return gate_.phase()==markup::PauseGate::Phase::AwaitFrame && !shot_;
+    }
 
     bool event(const platform::Event& e) {
         using E=platform::EventType;
@@ -88,6 +92,7 @@ public:
                     if (!texture_.valid()) { leave(); return false; }
                     if (!ensureLayer(dev)) { leave(); return false; }
                     key_=ready;session_.beginFrame(key_);
+                    if(sceneContext_ && !markup::validSceneContext(*sceneContext_,key_)) sceneContext_.reset();
                     original_=std::move(pixels);
                 } else if (std::chrono::steady_clock::now()-requested_>std::chrono::seconds(5)) {
                     leave();return false;
@@ -113,6 +118,7 @@ public:
         if (gate_.phase()!=markup::PauseGate::Phase::AwaitFrame || shot_ ||
             !authority_.paused()) return;
         tick_=authority_.tick();
+        sceneContext_=authority_.takeSceneContext ? authority_.takeSceneContext() : std::nullopt;
         mapIndex_=authority_.mapIndex ? authority_.mapIndex() : std::nullopt;
         auto shot=std::make_shared<Shot>();shot_=shot;
         requested_=std::chrono::steady_clock::now();
@@ -214,9 +220,10 @@ private:
         if (focused_ && authority_.restoreInput) authority_.restoreInput();
         shot_.reset();session_.invalidate();key_={};cleanupPending_=true;
         std::vector<std::uint8_t>().swap(original_);
+        sceneContext_.reset();
     }
     std::optional<std::string> taskText(const markup::Annotation& a) const {
-        return markup::agentClipboardText(a,{key_,tick_,{},mapIndex_});
+        return markup::agentClipboardText(a,{key_,tick_,{},mapIndex_,sceneContext_?&*sceneContext_:nullptr});
     }
     bool encodeImage(const std::vector<markup::Stroke>& strokes,std::vector<std::uint8_t>& png) const {
         auto image=markup::attachmentImage(key_,original_,strokes);
@@ -354,6 +361,7 @@ private:
     markup::Tool tool_=markup::Tool::Pen;
     std::uint64_t epoch_=0;
     std::optional<std::uint64_t> tick_,mapIndex_;
+    std::optional<markup::SceneContext> sceneContext_;
     std::vector<std::uint8_t> original_;
     std::shared_ptr<Shot> shot_;
     std::chrono::steady_clock::time_point requested_;
