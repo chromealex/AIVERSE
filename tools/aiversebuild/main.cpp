@@ -1335,6 +1335,7 @@ void buildLinux(const Game& g, Options& o) {
 void usage() {
     std::cout << "usage: aiversebuild --project <project dir or .aiverse> --target <macos|ios|android|web|windows|linux|all>\n"
                  "                [--engine <dir>] [--out <dir>] [--config Debug|Release] [--generate-only] [--team <AppleTeamID>] [--jobs N]\n"
+                 "                [--bridge-origin HTTPS_ORIGIN --bridge-build SHA --bridge-project HASH] (Android Debug only)\n"
                  "                [--no-pack] [--pack-level 1..22] [--no-atlas] [--audio auto|off|desktop|mobile|web]\n"
               "                [--plugins name,name]   (native plugins; default: game.json \"plugins\")\n"
                  "                [--split | --no-split] [--chunk-size 8MB] [--base-size 40MB] [--total-size 1GB] [--fill-base]\n"
