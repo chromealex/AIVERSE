@@ -67,7 +67,7 @@ struct Mask {
 };
 
 // Generic analytic support shapes, not an effect-specific renderer.
-enum class PartShape : uint8_t { Ellipsoid, TaperedColumn, Sheet, Plume, BranchSheet };
+enum class PartShape : uint8_t { Ellipsoid, TaperedColumn, Sheet, Plume, BranchSheet, IsoFront };
 // Approximate scene-linear warm thermal palette (not a calibrated Planck spectrum).
 inline float3 thermalTint(float kelvin){
     const auto mix=[](float3 a,float3 b,float t){return a+(b-a)*t;};
@@ -101,7 +101,7 @@ struct Part {
             strength.valid()&&size.valid()&&size.begin>=.01f&&size.peak>=.01f&&size.end>=.01f&&
             volume::between(density,0,64)&&volume::between(temperature,0,64)&&pos(emission,64)&&
             volume::between(noise,0,1)&&volume::between(frequency,.01f,100)&&minDetail<=3&&
-            (shape==PartShape::Ellipsoid||shape==PartShape::TaperedColumn||shape==PartShape::Sheet||shape==PartShape::Plume||shape==PartShape::BranchSheet)&&sheet.valid()&&
+            (shape==PartShape::Ellipsoid||shape==PartShape::TaperedColumn||shape==PartShape::Sheet||shape==PartShape::Plume||shape==PartShape::BranchSheet||shape==PartShape::IsoFront)&&sheet.valid()&&
             volume::between(taper,0,.95f)&&volume::between(bend,0,2)&&volume::between(warp,0,1)&&
             volume::between(edgePower,.25f,8)&&volume::between(cooling,0,1)&&
             (thermalKelvin==0||volume::between(thermalKelvin,650,4000))&&volume::between(thermalGain,0,64)&&volume::between(reactionContrast,0,1)&&volume::between(rootFade,0,1)&&volume::between(plumeEdge,0,1);
@@ -209,7 +209,9 @@ private:
             const float h=.5f*(n.y+1);
             const float seed=float(f.seed%4096u)*.173f;
             float support=0;
-            if(f.shape==PartShape::BranchSheet){
+            if(f.shape==PartShape::IsoFront){
+                support=isoFrontSupport(n.x,n.y,n.z,t,seed,f.taper,f.bend,f.warp,f.sheet,detail);
+            }else if(f.shape==PartShape::BranchSheet){
                 support=branchSupport(n.x,n.y,n.z,t,seed,f.taper,f.sheet,detail,f.warp);
             }else if(f.shape==PartShape::Sheet){
                 support=sheetSupport(n.x,n.y,n.z,t,seed,f.taper,f.sheet,detail,f.warp);
