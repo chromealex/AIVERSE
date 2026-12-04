@@ -106,8 +106,10 @@ struct Options {
             else if(k=="--rt-reflections")o.rtReflections=v;else if(k=="--rt-reflections-json")o.rtReflectionsJson=v;
             else throw std::runtime_error("unknown option: "+k);
         }
-        if(o.nereidCaptureOnly&&(o.walk||o.macroReview||!o.tourPath.empty()||!o.videoDir.empty()||o.profile!="low"))
-            throw std::runtime_error("--nereid-capture-only requires a stationary low-profile benchmark");
+        if(o.nereidCaptureOnly&&(o.walk||o.macroReview||!o.tourPath.empty()||!o.videoDir.empty()||
+            !o.captureSequence.empty()||!o.rtDebug.empty()||o.motionYaw!=0||o.previewSeconds!=0||
+            !std::isfinite(o.freezeTime)||o.freezeTime<0||o.profile!="low"))
+            throw std::runtime_error("--nereid-capture-only requires low profile, frozen time and a stationary camera");
         if(o.benchmarkTour&&(o.tourPath.empty()||!o.videoDir.empty()||o.previewSeconds>0))
             throw std::runtime_error("--benchmark-tour requires --tour without --video or --preview-seconds");
         if(!o.tourPath.empty())o.camera=0;
