@@ -32,6 +32,7 @@ public:
         std::optional<Touch> touch;
         std::optional<Pad> pad;
         bool nativePad=false; // host-only fallback request; never raw device data
+        bool resetPad=false;  // host-selected source/controller transition
     };
     struct Result {Camera camera;bool focus=false;std::optional<size_t> pickSample;};
     StudioPreviewInput():flow_(std::make_unique<pi::InputFlow>()),adapter_(*flow_){
@@ -153,8 +154,7 @@ public:
         adapter_.focusLost();contacts_.clear();padReady_=false;
         pointerHeld_=false;touchHeld_=false;multiTouch_=false;cancelSelection();travel_=touchTravel_=0;
     }
-    Result apply(Camera c,const std::vector<Sample>& samples){
-        using namespace pi;
+    static void validateSamples(const std::vector<Sample>& samples){
         if(samples.size()>64)throw std::invalid_argument("Preview input batch limit");
         for(const auto& s:samples)if(s.buttons>7||!bounded(s.dx,4096)||!bounded(s.dy,4096)||!bounded(s.wheel,8192)||
             !std::isfinite(s.height)||s.height<2||s.height>16384||!std::isfinite(s.seconds)||s.seconds<0||s.seconds>.1)
@@ -167,6 +167,10 @@ public:
                 for(auto button:s.pad->buttons)if(!std::isfinite(button)||button<0||button>1)throw std::invalid_argument("Invalid preview pad button");
             }
         }
+    }
+    Result apply(Camera c,const std::vector<Sample>& samples){
+        using namespace pi;
+        validateSamples(samples);
         flow_->deactivateContext(c.ortho?"PreviewPerspective":"PreviewOrtho");
         flow_->activateContext(c.ortho?"PreviewOrtho":"PreviewPerspective");
         const Camera initial=c;
@@ -179,6 +183,7 @@ public:
             flow_->addDelta({Device::MouseAxis,0},float(s.dx));flow_->addDelta({Device::MouseAxis,1},float(s.dy));
             flow_->addDelta({Device::MouseWheel,1},float(s.wheel));
             if(s.touch)feedTouch(*s.touch);
+            if(s.resetPad)cancelPad();
             if(s.pad)feedPad(*s.pad);
             bool selectStart=false,selectRelease=false,touchStart=false,touchRelease=false;
             for(const auto& event:flow_->update(float(s.seconds))){

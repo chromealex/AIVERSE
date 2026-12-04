@@ -335,7 +335,7 @@ private:
     PreviewId nativePadPreview_=0;
     int nativePadPreviewIndex_=-1;
     void refreshStudioNativePad();
-    StudioNavigationPad nativePreviewPad(PreviewId session,bool senderFocused);
+    StudioNavigationPad nativePreviewPad(PreviewId session,bool senderFocused,bool& resetPad);
     void releaseNativePreviewPad(PreviewId session=0);
     Json dispatchSpectraPreview(const Json& params);
     uint64_t spectraDispatchSequence_=0,spectraDispatchFailed_=0;

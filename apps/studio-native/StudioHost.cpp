@@ -1940,17 +1940,17 @@ void StudioHost::releaseNativePreviewPad(PreviewId session){
     if(auto it=previewBindings_.find(nativePadPreview_);it!=previewBindings_.end())it->second.input.cancelPad();
     nativePadPreview_=0;nativePadPreviewIndex_=-1;
 }
-StudioNavigationPad StudioHost::nativePreviewPad(PreviewId id,bool senderFocused){
+StudioNavigationPad StudioHost::nativePreviewPad(PreviewId id,bool senderFocused,bool& resetPad){
     if(!senderFocused||game_||projectLoading_||(!htmlComposite_&&platform_.sceneFocused())){
         releaseNativePreviewPad(id);return {};
     }
     if(nativePadPreview_!=id){
         releaseNativePreviewPad();nativePadPreview_=id;
-        previewBindings_.at(id).input.cancelPad();
+        resetPad=true;
     }
     refreshStudioNativePad();
     if(nativePadPreviewIndex_!=studioNativePadIndex_){
-        previewBindings_.at(id).input.cancelPad();nativePadPreviewIndex_=studioNativePadIndex_;
+        resetPad=true;nativePadPreviewIndex_=studioNativePadIndex_;
     }
     return studioNativePad_;
 }
@@ -6325,6 +6325,7 @@ Json StudioHost::dispatchPreviewOperation(PreviewId owner,PreviewId id,const std
                 auto& binding=requirePreviewBinding(owner,id);
                 const auto previous=binding.camera;
                 auto samples=readPreviewInput(p);
+                StudioPreviewInput::validateSamples(samples); // fail before acquiring/polling
                 // No raw native pad state is returned to JS. One poll sample
                 // per batch, with native foreground focus checked by the shell.
                 size_t lastNative=samples.size();
@@ -6333,10 +6334,10 @@ Json StudioHost::dispatchPreviewOperation(PreviewId owner,PreviewId id,const std
                     auto& sample=samples[i];
                     if(sample.cancel){releaseNativePreviewPad(id);binding.nativePadSource=false;continue;}
                     if(sample.nativePad&&i==lastNative){
-                        if(!binding.nativePadSource){binding.input.cancelPad();binding.nativePadSource=true;}
-                        sample.pad=nativePreviewPad(id,senderFocused);
+                        if(!binding.nativePadSource){sample.resetPad=true;binding.nativePadSource=true;}
+                        sample.pad=nativePreviewPad(id,senderFocused,sample.resetPad);
                     }else if(sample.pad){
-                        if(binding.nativePadSource){releaseNativePreviewPad(id);binding.input.cancelPad();binding.nativePadSource=false;}
+                        if(binding.nativePadSource){releaseNativePreviewPad(id);sample.resetPad=true;binding.nativePadSource=false;}
                     }
                 }
                 const auto next=binding.input.apply(previous,samples);

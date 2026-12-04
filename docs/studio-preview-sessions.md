@@ -211,3 +211,7 @@ Windows WM_POINTER touch contacts and GTK GDK_TOUCH events now feed the same nav
 ## Native gamepad fallback for independent previews (Stage 5g)
 
 Focused Studio WebViews may request a native pad snapshot through the existing input sample using `nativePad:true` when no standard browser controller is available. The host checks real native sender/window focus (not JSON claims), owner and package scope; native state never leaves C++, only resolved camera/action results. A single native preview session owns acquisition at a time; changes of source, session or controller reset the pad. Native polling is shared/throttled with non-composite Scene and disabled while a Game host exists. Browser gamepad samples remain supported. No new package privileges or raw device enumeration. Native runtime acceptance pending; Hospital UI opt-in follows separately.
+
+## Fallback source transfer and Hospital consumer (Stage 5h)
+
+Native fallback source/controller transitions now reset acquisition at the exact sample in the batch; held pad values cannot move the camera on keyboard-only samples. Entire batch validation precedes native polling. Hospital uses the same optional fallback marker (development implementation https://github.com/chromealex/AIVERSE-SDK-Hospital/commit/1c3eb81128c4db894d5e6e3f18aca9f735c68f66), without changing package capabilities or engine compatibility pin. Added source-transfer regression source. All native, TypeScript, actual hardware and GPU acceptance remain unverified. Hospital JavaScript syntax checked.

@@ -142,5 +142,16 @@ int main(){
     AIVERSE_TEST_CHECK(!remapDevices.applyNavigationProfile(I::navigationProfile(I::keyboardDefaults,duplicate)));
     AIVERSE_TEST_CHECK(remapDevices.applyNavigationProfile({}));
     AIVERSE_TEST_CHECK(remapDevices.deviceBindings()==StudioNavigationDevices{});
+    I sourceSwitch;
+    I::Sample neutralPad;neutralPad.seconds=.05;neutralPad.pad=I::Pad{};neutralPad.pad->connected=true;
+    I::Sample heldPad=neutralPad;heldPad.pad->axes[1]=-1;
+    AIVERSE_TEST_CHECK(sourceSwitch.apply(c,{neutralPad,heldPad}).camera.z<c.z);
+    // Source transfer must not inherit acquisition or move from a stale pad.
+    auto switched=heldPad;switched.resetPad=true;
+    AIVERSE_TEST_CHECK(sourceSwitch.apply(c,{neutralPad,switched}).camera==c);
+    AIVERSE_TEST_CHECK(sourceSwitch.apply(c,{heldPad}).camera==c);
+    AIVERSE_TEST_CHECK(sourceSwitch.apply(c,{neutralPad,heldPad}).camera.z<c.z);
+    I::Sample keyboardOnly;keyboardOnly.seconds=.1;
+    AIVERSE_TEST_CHECK(sourceSwitch.apply(c,{keyboardOnly}).camera==c);
     std::cout<<"Preview InputFlow PASS\n";
 }
