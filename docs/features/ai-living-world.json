@@ -13,7 +13,8 @@
     "docs/agent-handoffs/ai-living-world-stage1-20261205.md",
     "libraries/include/aiverselib/BehaviorPersonality.h",
     "libraries/include/aiverselib/BehaviorPersonalityEcs.h",
-    "tests/libraries/behavior_personality_tests.cpp"
+    "tests/libraries/behavior_personality_tests.cpp",
+    "docs/agent-handoffs/ai-living-world-stage2-20261205.md"
   ],
   "traits": {
     "editable": true,
@@ -99,16 +100,18 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 1 handoff records implementation SHA and pending acceptance.",
+      "note": "Stage 2 personality implementation SHA, ownership and next stage documented.",
       "evidence": [
-        "docs/agent-handoffs/ai-living-world-stage1-20261205.md"
+        "docs/agent-handoffs/ai-living-world-stage1-20261205.md",
+        "docs/agent-handoffs/ai-living-world-stage2-20261205.md"
       ]
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stage 1 API and ownership documented; complete authored data and UI docs pending.",
+      "note": "Stage 1–2 API/ownership documented; authored data and UI docs pending.",
       "evidence": [
-        "docs/agent-handoffs/ai-living-world-stage1-20261205.md"
+        "docs/agent-handoffs/ai-living-world-stage1-20261205.md",
+        "docs/agent-handoffs/ai-living-world-stage2-20261205.md"
       ]
     },
     "publishing": {
