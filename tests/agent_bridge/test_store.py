@@ -10,6 +10,7 @@ import unittest
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[2]/"tools"/"agent_bridge"))
 from store import Store, BridgeError, proposal_auth_message
 from package_plugin import package
+from pack_texture import packet
 
 # Header-only synthetic fixture; the mailbox does not decode PNG.
 IMAGE=base64.b64encode(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR"+
@@ -99,6 +100,25 @@ class BridgeTests(unittest.TestCase):
         self.store.revoke(self.one["session"])
         with self.assertRaises(BridgeError):
             self.store.redeem_pairing(grant["code"],"a"*40,"b"*64)
+
+    def test_imported_texture_packet(self):
+        image=base64.b64decode(IMAGE)
+        raw=packet("12","4",{"color":image,"ao":image})
+        self.assertTrue(raw.startswith(b"LPIMG1\n"))
+        n=int.from_bytes(raw[7:11],"little")
+        import json
+        header=json.loads(raw[11:11+n])
+        self.assertEqual(header["publication"],"12")
+        self.assertEqual([x["output"] for x in header["maps"]],["ao","color"])
+        self.assertEqual(raw[11+n:],image+image)
+        with self.assertRaises(ValueError): packet("01","4",{"color":image})
+        with self.assertRaises(ValueError): packet("12","4",{"../file":image})
+        with self.assertRaises(ValueError): packet("12","4",{"normal":b"\xff\xd8"+b"0"*8})
+        self.submit()
+        self.store.propose_patch(self.agent,self.fb,self.patch,"Texture","material:1:0:2",base64.b64encode(raw).decode())
+        proposal=self.store.get_patch(self.device,self.patch)
+        self.assertEqual(base64.b64decode(proposal["payload"]),raw)
+        self.assertEqual(proposal["envelope"]["payloadSha256"],hashlib.sha256(raw).hexdigest())
 
     def test_plugin(self):
         out=pathlib.Path(self.tmp.name)/"plugin"
