@@ -6,21 +6,18 @@
 *{box-sizing:border-box}body{margin:0;background:#07121c;color:#f1f6fa;font:16px system-ui,sans-serif;display:grid;min-height:100svh;place-items:center}main{width:min(1080px,100%);padding:clamp(14px,4vw,42px)}header,section,.controls,label,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}header{color:#8bded6;letter-spacing:.16em;font:bold 12px monospace}h1{font-size:clamp(26px,5vw,52px);letter-spacing:-.045em;margin:22px 0 8px;line-height:1.06}p{margin:0;color:#a8bbcb;max-width:70ch;font-size:15px;line-height:1.5}
 figure{margin:24px 0 14px;position:relative;overflow:hidden;border-radius:18px;background:radial-gradient(ellipse at 52% 60%,#21405b,#0b1a2b 80%);border:1px solid #2a4357}
 canvas{width:100%;height:clamp(270px,38vw,414px);display:block}
-#buoy{position:absolute;left:50%;width:26px;height:17px;transform:translate(-50%,-55%);background:linear-gradient(#ffc16a 0 42%,#fff 42% 57%,#e96a38 57%);border-radius:5px 5px 10px 10px;box-shadow:0 0 22px #ffaf4d66}
-#buoy:before{content:"";position:absolute;left:12px;width:2px;height:24px;top:-23px;background:#fff5dd}
-#buoy:after{content:"";position:absolute;left:10px;top:-26px;width:6px;height:6px;background:#ffb457;box-shadow:0 0 10px #ffb457;border-radius:50%}
-section{position:absolute;inset:16px 18px auto;font:13px monospace;color:#b6cadd}
+section{position:absolute;inset:16px 18px auto;font:13px monospace;color:white;text-shadow:0 1px 4px #001427,0 0 8px #001427}
 b{font:600 clamp(17px,3vw,25px) monospace;display:block;margin-top:4px;color:#ffbf76}section div:last-child{text-align:right}section div:last-child b{color:#73e8dd}
 .controls{padding:16px 0;gap:24px}button{background:#87eddb;color:#092427;border:none;border-radius:9px;min-height:44px;min-width:110px;font:600 15px system-ui;cursor:pointer}label{flex:1;flex-wrap:wrap;font-size:14px}input{width:100%;margin:0;accent-color:#79dbd0;cursor:pointer}output{font:14px monospace;color:#a9c3d5}footer{border-top:1px solid #233644;color:#91aaba;padding-top:14px;font:12px monospace;flex-wrap:wrap}
 @media(max-width:640px){.controls{flex-direction:column;align-items:stretch;gap:18px}section{inset:14px 12px auto;font-size:11px}figure{margin:18px 0 2px}header{font-size:11px}p{font-size:14px}}
 </style></head><body><main>
 <header><span>AIVERSE / NEREID</span><span>WEBGL 2</span></header>
 <h1 id="title">Planetary swell</h1>
-<p id="intro">The orange buoy follows the simulation. The water surface follows the shader. Pause and drag the time slider to compare them.</p>
-<figure><canvas></canvas><div id="buoy" hidden></div>
-<section><div><span id="phys">Buoy</span><b id="sample">…</b></div><div><span id="gpu">Surface</span><b id="surface">…</b></div></section></figure>
+<p id="intro">Pause and scrub through six seconds of ocean swell. Compare the buoy’s height with the wave height sent to the renderer.</p>
+<figure><canvas id="canvas"></canvas>
+<section><div><span id="phys">Buoy</span><b id="sample">…</b></div><div><span id="gpu">Wave</span><b id="surface">…</b></div></section></figure>
 <div class="controls"><button id="toggle" disabled>Pause</button>
 <label><span id="timeTitle">Time</span><output id="timeValue"></output><input id="time" type="range" min="0" max="360" value="0"></label>
 <label><span id="ampTitle">Amplitude</span><output id="ampValue"></output><input id="amp" type="range" min="0" max="200" step="5" value="130"></label></div>
 <footer><span id="state" role="status">Loading…</span><span id="radius">Radius 32 m</span></footer>
-</main><script src="viewer.js" type="module"></script></body></html>
+</main><script src="viewer.js"></script><script src="index.js"></script></body></html>
