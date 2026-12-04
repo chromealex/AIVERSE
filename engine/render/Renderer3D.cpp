@@ -687,6 +687,9 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     macroDetailDraws_={};macroThinDetailDraws_={};macroGranularDetailDraws_={};macroWindDetailDraws_={};macroTemporalStamp_={};macroTemporalIdentityStamp_={};macroRigidMotion_={};macroTemporalTracking_=false;macroPortableReplaySeen_=false;
     macroReceiverFrame_={};macroReceiverSources_.clear();macroReceiverMrtPass_=nullptr;
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
+#if !defined(NDEBUG)
+    markupOpaqueRequest_={};markupOpaqueResult_.reset();
+#endif
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
     macroOpaqueTileSampleFormat_=gfx::PixelFormat::RGBA16F;
@@ -755,6 +758,9 @@ void Renderer3D::discardSceneSubmission() noexcept {
     macroSurfaceRayMainPass_=false;macroSurfaceRayWidth_=macroSurfaceRayHeight_=0;
     macroReceiverFrame_={};macroReceiverSources_.clear();macroReceiverMrtPass_=nullptr;
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
+#if !defined(NDEBUG)
+    markupOpaqueRequest_={};markupOpaqueResult_.reset();
+#endif
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
     macroOpaqueTileSampleFormat_=gfx::PixelFormat::RGBA16F;
@@ -2774,6 +2780,100 @@ void Renderer3D::runMacroLocalTiles(const MacroOpaqueTileContext& ctx){
     macroLocalTileStats_.drawAttempts=macro::maxSelectedOpaqueReplayDraws-draws.remainingDraws;
 }
 
+#if !defined(NDEBUG)
+void Renderer3D::captureMarkupOpaque(const gfx::PassDesc& mainPass,int w,int h) {
+    const auto request=std::exchange(markupOpaqueRequest_,{});
+    if(!dev_||!targetRetirement_||!request.epoch||!request.world||
+       request.width!=w||request.height!=h||w<=0||h<=0||
+       std::size_t(w)*h>markup::OpaqueMetadataReadback::MaxCapturePixels||
+       !macroSelectedCommands_.complete())return;
+    const auto serial=dev_->frameSerial();
+    if(!serial||!dev_->gpuSubmissionFence())return;
+    const auto commands=macroSelectedCommands_.commands();
+    uint64_t cost=0;
+    if(!macro::selectedOpaqueReplayCost(*dev_,commands,cost)||cost>8192)return;
+    std::vector<markup::PixelOwner> owners;
+    std::map<std::uint64_t,std::uint32_t> tokens;
+    bool meshes=false;
+    for(const auto& command:commands) {
+        if(command.kind==macro::SelectedOpaqueKind::Mesh) {
+            if(!canBindMacroTileMesh(command))return;
+            meshes=true;continue;
+        }
+        // Every opaque occluder must have a certified binder. Do not
+        // publish hidden model owners when a custom/deformed draw is absent.
+        if(command.macroMode>=2||command.surfaceRay||!canBindMacroTileModel(command))return;
+        const auto& item=modelItems_[command.sourceSlot];
+        if(!item.markupEntity)continue;
+        if(std::uint32_t(*item.markupEntity)==UINT32_MAX)return;
+        if(tokens.count(*item.markupEntity))continue;
+        if(owners.size()>=markup::PixelOwnership::MaxOwners)return;
+        owners.push_back({request.world,*item.markupEntity});
+        tokens.emplace(*item.markupEntity,std::uint32_t(owners.size()));
+    }
+    if(owners.empty())return;
+    gfx::TextureInfo depth{};
+    if(!dev_->textureInfo(mainPass.depthTarget,depth)||depth.width!=w||depth.height!=h||
+       depth.format!=gfx::PixelFormat::Depth||depth.sampleCount!=1||!depth.depthReplay)return;
+
+    // Pause the already encoded opaque pass only, then resume its actual
+    // colour/depth targets without clearing. The optional pass has its own
+    // depth and metadata; it never composites into gameplay.
+    dev_->endPass();
+    struct Resume {
+        Renderer3D& r;gfx::PassDesc pass;int w,h;
+        ~Resume(){
+            r.currentPipe_={};r.lastItem_=nullptr;
+            pass.clearColorEnabled=false;pass.clearDepthEnabled=false;
+            r.dev_->beginPass(pass);r.dev_->setViewport({0,0,w,h});
+        }
+    } resume{*this,mainPass,w,h};
+    if(meshes&&!initMacroTileMeshPipelines())return;
+    gfx::TextureDesc desc;
+    desc.width=w;desc.height=h;desc.format=gfx::PixelFormat::RGBA32F;
+    desc.filter=gfx::Filter::Nearest;desc.renderTarget=true;desc.label="MARKUP opaque metadata";
+    auto meta=dev_->createTexture(desc);
+    desc.format=gfx::PixelFormat::Depth;desc.label="MARKUP opaque replay depth";
+    auto replayDepth=dev_->createTexture(desc);
+    struct Retire {
+        Renderer3D& r;gfx::TextureHandle meta,depth;
+        ~Retire(){r.retireRenderTargets(meta,depth);}
+    } retire{*this,meta,replayDepth};
+    if(!meta.valid()||!replayDepth.valid())return;
+    gfx::RenderTargetPassDesc pass;
+    pass.colorCount=1;pass.colors[0].texture=meta;
+    pass.colors[0].clearColor[0]=1.f;pass.colors[0].clearColor[1]=65535.f;
+    pass.colors[0].clearColor[2]=65535.f;pass.colors[0].clearColor[3]=1.f;
+    pass.depth.texture=replayDepth;pass.clearDepth=1.f;
+    if(!dev_->beginRenderTargets(pass))return;
+    bool encoded=false;
+    {
+        struct End {gfx::Device& d;~End(){d.endPass();}} end{*dev_};
+        dev_->setViewport({0,0,w,h});
+        macro::SelectedOpaqueReplayBudget budget{8192,true};
+        encoded=macro::replaySelectedOpaqueCommands(*dev_,commands,budget,
+            [&](gfx::Device&,const macro::SelectedOpaqueCommand& command) {
+                if(command.kind==macro::SelectedOpaqueKind::Mesh) {
+                    if(!macroTileMeshPipes_[0].valid()||!dev_->setPipelineChecked(macroTileMeshPipes_[0]))return false;
+                    macro::TileModelUniforms u;
+                    u.crop[0]=u.crop[1]=1.f;u.screen[2]=1.f;
+                    u.owner[0]=u.owner[1]=65535.f; // no certified ECS owner
+                    dev_->setUniforms(7,&u,sizeof u);
+                    const auto seed=ssrFrameSeed_;uploadFrameUniforms(false);ssrFrameSeed_=seed;
+                    bindShadowMap(0);lights.bind(2,1,2);bindTraceTextures();
+                    const bool ok=bindMeshDrawState(items_[command.sourceSlot]);
+                    currentPipe_={};lastItem_=nullptr;return ok&&dev_->gpuHealthy();
+                }
+                const auto& item=modelItems_[command.sourceSlot];
+                const auto token=item.markupEntity?tokens.find(*item.markupEntity):tokens.end();
+                return bindMarkupOpaqueModel(command,token==tokens.end()?UINT32_MAX:token->second);
+            });
+    }
+    if(encoded)markupOpaqueResult_=markup::OpaqueMetadataReadback::schedule(*dev_,
+        {request.epoch,serial,std::uint32_t(w),std::uint32_t(h)},std::move(owners),meta,mainPass.depthTarget);
+}
+#endif
+
 void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     automaticAoCaptureAllowed_=false;
     renderSections_.clear(); sectionName_ = nullptr;
@@ -3002,8 +3102,26 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         items_.empty()&&customOpaque_.empty()&&custom_.empty()&&
         tris_.empty()&&lines_.empty()&&planarMirrors_.empty()&&
         macro::temporalReceiverBudget(sw,sh,modelItems_.size());
-    if(tileInventory||rigidInventory||receiverInventory){
-        macroSelectedCommands_.begin(tileInventory?macro::maxSelectedOpaqueCommands:
+    bool markupInventory=false;
+#if !defined(NDEBUG)
+    // Refuse when arming the shared receipt could change native HiZ/LOD
+    // selection or interfere with another opaque replay consumer.
+    markupInventory=markupOpaqueRequest_.epoch&&markupOpaqueRequest_.world&&
+        markupOpaqueRequest_.width==sw&&markupOpaqueRequest_.height==sh&&
+        sw>0&&sh>0&&std::size_t(sw)*sh<=markup::OpaqueMetadataReadback::MaxCapturePixels&&
+        hdrFrame_&&mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
+        mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&
+        !tileInventory&&!rigidInventory&&!receiverInventory&&!macroOpaqueTilePass_&&
+        !macroTemporalTracking_&&!macroSurfaceRayEnabled_&&!capture&&
+        !drawCallDebug_&&studioDebugMode_==0&&!sceneSelectionOutline_&&
+        !dynamicGiAtlas_.valid()&&!modelEnvironment_.valid()&&!rtReflectionsFrame_&&
+        (!gpuModelCommandsReady_||(!gpuHiZEnabled_||!GpuDrawPolicy::current().hiZ))&&
+        (!gpuModelCommandsReady_||std::none_of(modelItems_.begin(),modelItems_.end(),
+            [](const ModelItem& item){return item.gpuLodFadeWidth>0;}))&&
+        (dev_->info().backend==gfx::Backend::Metal||dev_->info().backend==gfx::Backend::Vulkan);
+#endif
+    if(tileInventory||rigidInventory||receiverInventory||markupInventory){
+        macroSelectedCommands_.begin((tileInventory||markupInventory)?macro::maxSelectedOpaqueCommands:
             std::max(macro::maxRigidTemporalMembers,macro::maxTemporalReceiverSources));
         for(const auto& item:customOpaque_)if(!item.selected||!item.bind) {
             macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::CustomOpaque);break;
@@ -3287,6 +3405,10 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::Mirror);
     drawPlanarMirrorSurface();   // opaque: before translucent meshes, so glass in front stays on top
     const bool macroCommandsComplete=macroSelectedCommands_.seal();
+#if !defined(NDEBUG)
+    if(markupInventory&&macroCommandsComplete)captureMarkupOpaque(mainPass,sw,sh);
+    markupOpaqueRequest_={};
+#endif
     if(rigidInventory&&macroCommandsComplete&&!macroPortableReplaySeen_&&!macroTemporalStamp_.uncertain&&!macroTemporalStamp_.surfaceGraphMembers&&
        macroTemporalStamp_.count==modelItems_.size()&&
        macroTemporalStamp_.depthMembers==modelItems_.size()&&
