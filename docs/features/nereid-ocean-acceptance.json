@@ -19,7 +19,14 @@
     "engine/world/NereidWaterScene.h",
     "tests/ecs_nereid_renderer_contract_test.cpp",
     "docs/agent-handoffs/nereid-capture-flow-2026-12-04.md",
-    "docs/agent-handoffs/nereid-capture-control-2026-12-04.md"
+    "docs/agent-handoffs/nereid-capture-control-2026-12-04.md",
+    "engine/render/ConservativeClipAabb.h",
+    "engine/render/GeometryClipmapBlocks.h",
+    "engine/render/NereidWaterRenderer.h",
+    "engine/render/NereidSurfaceResident.h",
+    "engine/render/CameraModelSnapshot.h",
+    "tests/render/camera_model_snapshot.cpp",
+    "docs/agent-handoffs/nereid-range-culling-2026-12-04.md"
   ],
   "traits": {
     "editable": false,
@@ -93,10 +100,9 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Dry/capture-only/full-water controlled renderbench experiment implemented. Whole-frame differences are not exact GPU pass durations; physical device results pending.",
+      "note": "Plan conservative per-view culling for existing infinite ring ranges, preserving full camera packet capture and reflection selection. Native A/B and FPS pending.",
       "evidence": [
-        "docs/nereid/ocean-lod.md",
-        "docs/agent-handoffs/nereid-capture-control-2026-12-04.md"
+        "docs/nereid/ocean-lod.md"
       ]
     },
     "platforms": {
