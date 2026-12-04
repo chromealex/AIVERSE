@@ -46,15 +46,18 @@ public:
     GpuVolumeRenderer& operator=(const GpuVolumeRenderer&)=delete;
     ~GpuVolumeRenderer(){shutdown();}
     const std::string& error()const{return error_;}
-    size_t allocatedBytes()const{return charge_;}
+    size_t allocatedBytes()const{return charge_+functionalCharge_;}
+    uint64_t functionalUploads()const{return functionalUploads_;}
+    uint64_t functionalBusyRejects()const{return functionalBusyRejects_;}
     uint64_t dispatches()const{return dispatches_;}
     void shutdown(){
         if(device_){
             retireTarget();
+            retireFunctionalSlots();
             if(compute_.valid())device_->destroyCompute(compute_);
             if(functionalCompute_.valid())device_->destroyCompute(functionalCompute_);
         }
-        compute_={};functionalCompute_={};device_=nullptr;budget_.reset();dispatches_=0;
+        compute_={};functionalCompute_={};device_=nullptr;budget_.reset();dispatches_=0;functionalUploads_=0;functionalBusyRejects_=0;
     }
     // Called after opaque scene pass ends, before tone mapping. Return a
     // borrowed HDR texture valid until resize/shutdown; no readback. The
@@ -67,7 +70,7 @@ public:
         return drawView(d,view,f,scene,depth,material,settings,false,float(view.tick)*kTick);
     }
     // Analytic source variant; same HDR target, depth clipping and integration.
-    // First integration uses immutable frame snapshots, not a persistent upload ring.
+    // Fence-gated persistent storage slots; bounded and never wait in draw.
     gfx::TextureHandle drawFunctional(gfx::Device& d,const functional::Definition& definition,
             float seconds,uint32_t detail,const render::PostFrame& f,gfx::TextureHandle scene,
             gfx::TextureHandle depth,const Material& material,const RenderSettings& settings={}){
@@ -95,35 +98,26 @@ public:
         // Header followed by contiguous std430/Metal float4 records.
         std::array<render::float4,2+functional::kMaxParts*8> packed{};
         packed[0]={float(program.count),float(program.maskCount),float(program.globalMaskBits),program.time};
-        packed[1]={float(program.detail),0,0,0};
+        packed[1]={float(program.detail),size.x,size.y,size.z};
         std::memcpy(static_cast<void*>(packed.data()+2),program.parts.data(),program.count*sizeof(functional::GpuPart));
         const size_t partBytes=2*sizeof(render::float4)+program.count*sizeof(functional::GpuPart);
         const size_t maskBytes=std::max(size_t(1),size_t(program.maskCount))*sizeof(functional::GpuMask);
-        const size_t bytes=partBytes+maskBytes;
-        budget_->collect(d.gpuCompletedFence());
-        if(!budget_->reserve(bytes))return fail("Functional volume snapshot budget exhausted");
-        const auto make=[&](const void* data,size_t n,const char* label){
-            gfx::BufferDesc desc;desc.type=gfx::BufferType::Storage;desc.usage=gfx::Usage::Immutable;
-            desc.size=n;desc.data=data;desc.label=label;return d.createBuffer(desc);
-        };
-        const auto parts=make(packed.data(),partBytes,"SpectraFX functional parts");
-        const auto masks=make(program.masks.data(),maskBytes,"SpectraFX functional masks");
-        gfx::TextureHandle result{};
-        if(parts.valid()&&masks.valid()){
-            GpuVolumeView view{&d,parts,masks,program.lo,span/128.f,128,0};
-            Material optics=material;optics.smokeDetail=0;optics.emberIntensity=0;
-            result=drawView(d,view,f,scene,depth,optics,settings,true,seconds);
-        }else error_="Functional volume snapshot allocation failed";
-        // RHI destruction is fence-deferred for resources referenced by dispatch.
-        if(parts.valid())d.destroyBuffer(parts);
-        if(masks.valid())d.destroyBuffer(masks);
-        budget_->retire(bytes,d.gpuSubmissionFence());budget_->collect(d.gpuCompletedFence());
-        return result;
+        auto* slot=acquireFunctionalSlot();
+        if(!slot)return {};
+        // Mark before uploads: even a partially rejected upload may encode work.
+        slot->fence=d.gpuSubmissionFence();
+        if(!d.updateStorageBufferChecked(slot->parts,packed.data(),partBytes)||
+           !d.updateStorageBufferChecked(slot->masks,program.masks.data(),maskBytes))
+            return fail("Functional volume storage upload rejected");
+        ++functionalUploads_;
+        GpuVolumeView view{&d,slot->parts,slot->masks,program.lo,span/128.f,128,0};
+        Material optics=material;optics.smokeDetail=0;optics.emberIntensity=0;
+        return drawView(d,view,f,scene,depth,optics,settings,true,seconds,program.minFeature);
     }
 private:
     gfx::TextureHandle drawView(gfx::Device& d,const GpuVolumeView& view,const render::PostFrame& f,
             gfx::TextureHandle scene,gfx::TextureHandle depth,const Material& material,
-            const RenderSettings& settings,bool analytic,float seconds){
+            const RenderSettings& settings,bool analytic,float seconds,float feature=0){
         error_.clear();
         if(!supportsVolumeRender(d)||!d.gpuHealthy()||!d.canUpdateSharedBuffers()||!d.gpuSubmissionFence()||
            (device_&&device_!=&d)||!material.valid()||!settings.valid()||f.width<=0||f.height<=0||
@@ -151,7 +145,7 @@ private:
         u.smoke={material.smokeColor.x,material.smokeColor.y,material.smokeColor.z,material.extinction};
         u.fire={material.fireColor.x,material.fireColor.y,material.fireColor.z,material.emission};
         const auto offset=material.smokeDetailVelocity*seconds;
-        u.detailOffset={offset.x,offset.y,offset.z,0};
+        u.detailOffset={offset.x,offset.y,offset.z,feature};
         u.controls={material.emissionThreshold,settings.ambient,settings.shadowDistance,settings.anisotropy};
         const bool sunValid=render::length(f.lighting.sunDir)>1e-6f;
         const auto sun=sunValid?render::normalize(f.lighting.sunDir):float3{};
@@ -185,6 +179,47 @@ private:
         ++dispatches_;return target_;
     }
 private:
+    static constexpr size_t kPartCapacity=2*sizeof(render::float4)+functional::kMaxParts*sizeof(functional::GpuPart);
+    static constexpr size_t kMaskCapacity=functional::kMaxMasks*sizeof(functional::GpuMask);
+    static constexpr size_t kSlotBytes=kPartCapacity+kMaskCapacity;
+    struct FunctionalSlot {gfx::BufferHandle parts{},masks{};uint64_t fence=0;};
+    FunctionalSlot* acquireFunctionalSlot(){
+        const auto done=device_->gpuCompletedFence();
+        budget_->collect(done);
+        // Prefer allocated completed slots. Allocate at most three; never overwrite
+        // in-flight data or stall for a slot. Caller can reduce effect workload.
+        for(auto& slot:functionalSlots_)
+            if(slot.parts.valid()&&slot.masks.valid()&&(!slot.fence||slot.fence<=done))return &slot;
+        for(auto& slot:functionalSlots_){
+            if(slot.parts.valid()||slot.masks.valid())continue;
+            if(!budget_->reserve(kSlotBytes)){error_="Functional volume slot budget exhausted";return nullptr;}
+            const auto make=[&](size_t size,const char* label){
+                gfx::BufferDesc desc;desc.type=gfx::BufferType::Storage;desc.usage=gfx::Usage::Immutable;
+                desc.size=size;desc.label=label;return device_->createBuffer(desc);
+            };
+            slot.parts=make(kPartCapacity,"SpectraFX functional parts persistent");
+            slot.masks=make(kMaskCapacity,"SpectraFX functional masks persistent");
+            if(!slot.parts.valid()||!slot.masks.valid()){
+                if(slot.parts.valid())device_->destroyBuffer(slot.parts);
+                if(slot.masks.valid())device_->destroyBuffer(slot.masks);
+                slot={};budget_->retire(kSlotBytes,device_->gpuSubmissionFence());
+                budget_->collect(done);error_="Functional volume slot allocation failed";return nullptr;
+            }
+            functionalCharge_+=kSlotBytes;return &slot;
+        }
+        ++functionalBusyRejects_;error_="Functional volume slots busy";return nullptr;
+    }
+    void retireFunctionalSlots(){
+        for(auto& slot:functionalSlots_){
+            if(slot.parts.valid())device_->destroyBuffer(slot.parts);
+            if(slot.masks.valid())device_->destroyBuffer(slot.masks);
+            if(slot.parts.valid()&&slot.masks.valid()&&budget_)
+                budget_->retire(kSlotBytes,slot.fence);
+            slot={};
+        }
+        if(budget_)budget_->collect(device_->gpuCompletedFence());
+        functionalCharge_=0;
+    }
     gfx::TextureHandle fail(const char* error){error_=error;return {};}
     bool ensureTarget(int w,int h){
         if(target_.valid()&&width_==w&&height_==h)return true;
@@ -208,7 +243,9 @@ private:
     gfx::ComputeHandle compute_{},functionalCompute_{};
     gfx::TextureHandle target_{};
     int width_=0,height_=0;
-    size_t charge_=0;
+    size_t charge_=0,functionalCharge_=0;
+    std::array<FunctionalSlot,3> functionalSlots_{};
+    uint64_t functionalUploads_=0,functionalBusyRejects_=0;
     uint64_t lastFence_=0,dispatches_=0;
     std::string error_;
 };
