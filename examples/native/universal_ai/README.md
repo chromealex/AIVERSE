@@ -56,3 +56,9 @@ registered but **NOT RUN** as of stage 8a. Isolated task-progress tests passed
 GCC, Clang and ASan/UBSan on exact committed sources. No verified screenshots,
 web build, actual navigation benchmark, combat/economy/diplomacy bindings or
 automatic training capture are claimed. See the stage handoff before use.
+
+## Optional accepted-command demonstrations (stage 11a)
+
+The waypoint module now uses the reusable `BehaviorGameOrders.h` adapter to the existing GameCore order owner. It validates an idle computer-controlled actor, current planning dispatch token, live destination and exact newly queued order. The shared planar adapter also supports visible, live resource-stock targets through the existing Gather command; it does not bypass command filters or implement navigation itself. Other command owners/surfaces must supply their own adapter.
+
+Capture is off in the shipped rules. To opt in for this autonomous lab only, set `authorizeCapture: true` beside `planning` in the native module config and add `"capture": {"capacity": 4096, "labels": [1,2]}` inside `planning`. Both must be present. Samples are pre-command route features with the confirmed action label, not arrival/success labels, player activity or an online learning model. Tick and sorted binding ordinal supply monotonic sample IDs for this exclusive capture owner. The existing persistent capture resource exposes count/capacity in Runtime AI diagnostics; use `writeAiDataset` with the matching offline model outside the sim. Build/run acceptance has not been performed for this stage.

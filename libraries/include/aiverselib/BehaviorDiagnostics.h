@@ -1,6 +1,7 @@
 #pragma once
 #include <aiverselib/BehaviorDecisionEcs.h>
 #include <aiverselib/BehaviorBlackboardEcs.h>
+#include <aiverselib/BehaviorCaptureEcs.h>
 #include "engine/data/Json.h"
 
 namespace aiverse::lib {
@@ -122,6 +123,13 @@ inline Json inspectAiRuntime(const Simulation& sim,Entity e) {
         row.set("valid",flag(p->choice.valid));row.set("offer",exact(p->choice.offer));
         row.set("minimumSurplus",exact(p->choice.minimumSurplus));row.set("totalSurplus",exact(p->choice.totalSurplus));
         out.set("negotiationProposal",std::move(row));
+    }
+    if(const auto* capture=w.resourceConst<AiTrainingCapture>()){
+        Json row=Json::object();row.set("capacity",number(capture->capacity));
+        row.set("samples",number(capture->samples.size()));
+        row.set("full",flag(capture->samples.size()==capture->capacity));
+        auto labels=Json::array();for(auto id:capture->labels)labels.push(number(id));
+        row.set("labels",std::move(labels));out.set("trainingCapture",std::move(row));
     }
     out.set("available",flag(present));
     out.set("scope",Json::string("Stored owner outputs and dispatch attempts; not a commit receipt or execution trace."));

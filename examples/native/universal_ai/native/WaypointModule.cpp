@@ -1,6 +1,7 @@
 #include "WaypointModule.h"
 #include "engine/game/GameCore.h"
 #include <aiverselib/BehaviorAuthoredEcs.h>
+#include <aiverselib/BehaviorGameOrders.h>
 #include <array>
 #include <set>
 
@@ -18,29 +19,24 @@ struct Binding {
 };
 
 bool eligible(g::GameCore& game,Simulation& sim,const Binding& b) {
-    const World& w=sim.world();
-    const auto* u=w.tryGetConst<g::Unit>(b.actor);
-    const auto* o=w.tryGetConst<Owner>(b.actor);
-    const auto* seat=sim.player(b.owner);
-    if (!seat || !seat->alive || seat->controller!=SeatController::Computer ||
-        !u || !o || o->player!=b.owner || u->hp.raw<=0 ||
-        u->type>=game.rules().types.size() ||
-        (u->flags&(g::kUnitOffMap|g::kUnitPossessed|g::kUnitFollower|g::kUnitUnderConstruction))) return false;
-    const auto* needs=w.tryGetConst<g::Needs>(b.actor);
-    return (!needs||!needs->leaving) && w.tryGetConst<g::Mobile>(b.actor) &&
-        w.tryGetConst<g::Orders>(b.actor) && w.tryGetConst<Transform>(b.actor);
+    return aiGameOrderActor(game,sim,b.actor,b.owner);
 }
 
 class Waypoints final:public g::NativeModule {
 public:
     void setup(g::GameCore& game,Simulation& sim,g::NativeState&,const Json& config) const override {
         using namespace ai_data;
-        keys(config,"waypoints",{"planning","actors"});
+        keys(config,"waypoints",{"planning","actors","authorizeCapture"});
         if (game.systems() || !game.rules().scriptedAI)
             throw std::invalid_argument("Waypoint demo requires the existing order capability and exclusive scripted AI seats");
         auto authored=readAiPlanning(required(config,"waypoints","planning"));
-        if (!authored.sharedBudget || authored.capture)
-            throw std::invalid_argument("Waypoint demo requires a shared budget and no recording configuration");
+        if (!authored.sharedBudget)
+            throw std::invalid_argument("Waypoint demo requires a shared budget");
+        if(config.has("authorizeCapture")&&config["authorizeCapture"].type()!=Json::Type::Bool)
+            throw std::invalid_argument("authorizeCapture must be boolean");
+        const bool capture=config.getBool("authorizeCapture");
+        if(bool(authored.capture)!=capture||(capture&&authored.capture->labels!=std::vector<std::uint32_t>{1,2}))
+            throw std::invalid_argument("Waypoint capture requires explicit authorization and labels 1,2");
         // Project-owned action vocabulary. Validate all three planners against
         // actual route milestone semantics, not just syntax.
         for (const auto& d:authored.definitions) {
@@ -111,7 +107,7 @@ public:
                 participant->revision=p.revision;participant->sampleTick=current.tick();
             }
         });
-        installAiAuthoredRuntime(sim,std::move(authored));
+        installAiAuthoredRuntime(sim,std::move(authored),capture);
         for (const auto& b:bindings) {
             auto& w=sim.world();
             w.add<RouteProgress>(b.actor);
@@ -120,30 +116,41 @@ public:
             w.add<AiPlanningIntentComponent>(b.actor);
             w.add<AiDispatchComponent>(b.actor);
         }
-        sim.addSystem("demo.ai.command",[bindings,&game](Simulation& current){
-            for (const auto& b:bindings) {
+        sim.addSystem("demo.ai.command",[bindings,&game,capture](Simulation& current){
+            for (std::size_t index=0;index<bindings.size();++index) {
+                const auto& b=bindings[index];
                 if (!eligible(game,current,b)) continue;
                 auto& w=current.world();const World& read=w;
                 const auto* progress=read.tryGetConst<RouteProgress>(b.actor);
                 const auto* orders=read.tryGetConst<g::Orders>(b.actor);
                 const auto* mobile=read.tryGetConst<g::Mobile>(b.actor);
                 if (!progress||progress->progress.visited>=2||!orders->queue.empty()||mobile->moving) continue;
-                const auto status=dispatchAiIntent(current,b.actor,[&](Entity actor,std::uint32_t action){
-                    if (actor!=b.actor || action!=ai_waypoint_demo::desiredAction(progress->progress)) return false;
-                    const auto point=b.points[action-1];
-                    const auto* unit=read.tryGetConst<g::Unit>(actor);
-                    const auto* state=read.resourceConst<g::GameState>();
-                    if (!unit||!state||!state->grid.passableAt(point,game.rules().types[unit->type].pathLayer)) return false;
-                    Command cmd;cmd.tick=current.tick();cmd.player=b.owner;cmd.type=g::kCmdMove;
-                    cmd.units={actor};cmd.point=point;
-                    // Deterministic internal command on every peer; never
-                    // submit through the external input/network sink.
-                    game.applyCommand(current,cmd);
-                    const auto* accepted=read.tryGetConst<g::Orders>(actor);
-                    return accepted && !accepted->queue.empty() &&
-                        accepted->queue.front().type==g::OrderType::Move &&
-                        accepted->queue.front().point.x==point.x && accepted->queue.front().point.z==point.z;
-                });
+                // Pre-action features derived solely from this authorized
+                // autonomous actor's task state, never from hidden opponents.
+                const auto visited=progress->progress.visited;
+                const auto desired=ai_waypoint_demo::desiredAction(progress->progress);
+                const AiFeatures features{visited==0?1000:0,visited==1?1000:0,0,0,0,0,0,0};
+                const auto delivery=dispatchAiGameOrder(game,current,b.actor,b.owner,
+                    [&](const World&,Entity actor,std::uint32_t action)->std::optional<AiGameOrder>{
+                        if(actor!=b.actor||action!=desired||action<1||action>2)return {};
+                        return AiGameOrder{AiGameOrderKind::Move,b.points[action-1],kNullEntity};
+                    },
+                    [&](const World&,Entity actor,std::uint32_t action,const AiGameOrder& command){
+                        return actor==b.actor&&action==desired&&command.kind==AiGameOrderKind::Move;
+                    });
+                const auto status=delivery.status;
+                if(capture&&delivery.receipt){
+                    // Exclusive demo capture owner. Sorted immutable binding
+                    // ordinal plus tick gives strictly increasing IDs; no
+                    // player ID, entity handle or personal data in samples.
+                    const AiTrainingSample sample{(std::uint64_t(current.tick())+1)*256+index,
+                        features,delivery.receipt->action};
+                    (void)recordCommittedAiSample(current,b.actor,current.tick(),sample,
+                        [&](const World& world,Entity actor,std::uint32_t tick,const AiTrainingSample& row){
+                            return row.demonstrated==delivery.receipt->action&&row.features==features&&
+                                verifyAiGameOrderReceipt(world,actor,tick,*delivery.receipt);
+                        });
+                }
                 if (status==AiDispatchStatus::Accepted||status==AiDispatchStatus::Refused) {
                     auto* updated=w.tryGet<RouteProgress>(b.actor);
                     if (!updated) continue;
