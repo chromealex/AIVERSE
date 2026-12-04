@@ -131,12 +131,12 @@ float isoFrontSupport(float3 p,float time,float seed,float taper,float bend,floa
     if(detail>0u)n=0.68f*n+0.32f*sheetNoise(float3(dx*4.7f+seed,adv*2.2f,dz*4.7f));
     if(detail>1u)n=0.82f*n+0.18f*sheetNoise(float3(dx*9.3f+seed,adv*4.3f,dz*9.3f));
     if(detail>2u)n=0.90f*n+0.10f*sheetNoise(float3(dx*19.1f+seed,adv*8.7f,dz*19.1f));
-    float field=1.0f-rr+warp*1.3f*(n-0.5f);
+    float field=1.0f-rr+warp*2.15f*(n-0.5f);
     float level=0.48f+0.12f*s.z*sin(adv*0.8f+seed);
     float thickness=s.y*(1.0f-0.45f*h);
     float band=smooth01(1.0f-abs(field-level)/thickness);
     float cut=detail>0u?s.w*smooth01((h-0.25f)*1.6f):0.0f;
-    float coverage=1.0f-cut*smooth01((0.48f-n)*4.0f);
+    float coverage=1.0f-cut*smooth01((0.60f-n)*4.0f);
     return band*smooth01((1.0f-rr)*5.0f)*smooth01(h*12.0f)*smooth01((1.0f-h)*5.0f)*coverage;
 }
 float3 thermalTint(float k){
