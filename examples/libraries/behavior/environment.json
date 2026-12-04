@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "requiredTags": "9223372036854775808",
+  "excludedTags": "4",
+  "maxPathCost": 1000,
+  "maxExposure": 1000,
+  "pathWeight": 1,
+  "exposureWeight": 2,
+  "utilityWeight": 3
+}
