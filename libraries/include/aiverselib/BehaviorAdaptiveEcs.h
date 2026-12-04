@@ -79,6 +79,7 @@ inline void addAiDirectorSystem(Simulation& sim,std::string name) {
         for (std::size_t i=0;i<outputs->size();++i) {
             const auto e=outputs->entityAt(i);
             if (!read.alive(e)) continue;
+            if (evaluatedAiChannel(read,e,current.tick(),AiChannel::Director)) continue;
             AiDirectorIntentComponent out{current.tick(),{},false};
             const auto* in=read.tryGetConst<AiDirectorInputComponent>(e);
             auto* state=states?states->tryGet(e.index):nullptr;
@@ -102,6 +103,7 @@ inline void addAiLearnedSystem(Simulation& sim,std::string name) {
         for (std::size_t i=0;i<outputs->size();++i) {
             const auto e=outputs->entityAt(i);
             if (!read.alive(e)) continue;
+            if (evaluatedAiChannel(read,e,current.tick(),AiChannel::Learned)) continue;
             AiLearnedIntentComponent out{current.tick(),0,false};
             const auto* in=read.tryGetConst<AiLearnedInputComponent>(e);
             if (in && in->ready && in->tick==current.tick() && validFeatures(in->features) &&
