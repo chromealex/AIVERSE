@@ -18,7 +18,12 @@
     "libraries/include/aiverselib/BehaviorGroup.h",
     "libraries/include/aiverselib/BehaviorGroupEcs.h",
     "tests/libraries/behavior_group_tests.cpp",
-    "docs/agent-handoffs/ai-living-world-stage3-20261205.md"
+    "docs/agent-handoffs/ai-living-world-stage3-20261205.md",
+    "libraries/include/aiverselib/BehaviorSimulationLod.h",
+    "libraries/include/aiverselib/BehaviorSimulationLodEcs.h",
+    "libraries/include/aiverselib/BehaviorBudgetEcs.h",
+    "tests/libraries/behavior_simulation_lod_tests.cpp",
+    "tests/ecs_ai_shared_channels_test.cpp"
   ],
   "traits": {
     "editable": true,
@@ -29,7 +34,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stages 1–3 source: episodic memory, personality/affect, advisory motivation, group leader election and complete bounded role matching with expiring shared ECS plans. Host bindings and acceptance pending.",
+      "note": "Stages 1–3 source: episodic memory, personality/affect, advisory motivation, group leader election and complete bounded role matching with expiring shared ECS plans. Host bindings and acceptance pending. Stage 4 planned: reuse canonical world simulationLod tiers and existing AI budget cursor, optional persistent decision cadence, due requests retained under saturation.",
       "evidence": []
     },
     "architecture": {

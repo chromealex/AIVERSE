@@ -300,3 +300,5 @@ Stacked on Universal AI until PR #309 is accepted. Stage 1: personal episodic me
 2026-12-05 Living World stage 2: personality traits, event-driven emotional state and memory-informed selection among owner-admitted goals. Existing needs, relationships and planners remain authoritative. Opt-in persistent ECS, deterministic integer policy, no live training or hidden world reads. In progress; native acceptance pending.
 
 2026-12-05 Living World stage 3: group coordinator election with hysteresis, bounded role matching and revision-fenced shared advisory plans on the existing blackboard group entity. Task/slot ownership remains canonical; no duplicated membership or reservations. Native acceptance pending.
+
+2026-12-05 Living World stage 4: optional AI decision cadence reuses world SimulationLodConfig and the existing shared-credit scheduler. Persistent grant history prevents missed phase starvation; owner-sampled distance and critical state, conservative hot fallback and promotion. No camera, no skipped gameplay lifecycle or duplicate scheduler. Runtime and performance acceptance pending.
