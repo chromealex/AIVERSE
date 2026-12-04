@@ -53,6 +53,8 @@
     "docs/evidence/studio-plugin-manager-mac.log.txt",
     "docs/evidence/vivid-actors-mac.json",
     "docs/evidence/vivid-actors-mac.log.txt",
+    "docs/evidence/vivid-creator-finish-mac.json",
+    "docs/evidence/vivid-creator-finish-mac.log.txt",
     "docs/evidence/vivid-hair-geometry-mac.json",
     "docs/evidence/vivid-hair-geometry-mac.log.txt",
     "docs/evidence/vivid-hair-motion-mac.json",
@@ -250,7 +252,7 @@
       ]
     },
     "tests": {
-      "note": "Focused regression and Studio suite. See logs for skips. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update. Rechecked with the VIVID skin update. Rechecked with the VIVID head library. Rechecked with the VIVID actor library. Rechecked with portrait material changes. Rechecked with the fitted hair archives. Rechecked with VIVID hair motion. Rechecked with VIVID skin detail.",
+      "note": "Focused regression and Studio suite. See logs for skips. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update. Rechecked with the VIVID skin update. Rechecked with the VIVID head library. Rechecked with the VIVID actor library. Rechecked with portrait material changes. Rechecked with the fitted hair archives. Rechecked with VIVID hair motion. Rechecked with VIVID skin detail. Rechecked with VIVID eyes and character transfer.",
       "status": "pass",
       "evidence": [
         "docs/evidence/anatomy-atlas-mac-serial.log.txt",
@@ -274,7 +276,8 @@
         "docs/evidence/vivid-portrait-detail-mac.log.txt",
         "docs/evidence/vivid-hair-geometry-mac.log.txt",
         "docs/evidence/vivid-hair-motion-mac.log.txt",
-        "docs/evidence/vivid-skin-detail-mac.log.txt"
+        "docs/evidence/vivid-skin-detail-mac.log.txt",
+        "docs/evidence/vivid-creator-finish-mac.log.txt"
       ]
     },
     "handoff": {
@@ -321,6 +324,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-skin-detail-mac.json"
+    "docs/evidence/vivid-creator-finish-mac.json"
   ]
 }

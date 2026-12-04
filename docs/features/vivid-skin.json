@@ -27,6 +27,8 @@
     "docs/devlog/systems.json",
     "docs/evidence/vivid-actors-mac.json",
     "docs/evidence/vivid-actors-mac.log.txt",
+    "docs/evidence/vivid-creator-finish-mac.json",
+    "docs/evidence/vivid-creator-finish-mac.log.txt",
     "docs/evidence/vivid-hair-geometry-mac.json",
     "docs/evidence/vivid-hair-geometry-mac.log.txt",
     "docs/evidence/vivid-hair-motion-mac.json",
@@ -239,7 +241,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Native materials, Studio, web and persistence checks. Rechecked with the VIVID head library. Rechecked with the VIVID actor library. Rechecked with portrait material changes. Rechecked with the fitted hair archives. Rechecked with VIVID hair motion. Rechecked with VIVID skin detail.",
+      "note": "Native materials, Studio, web and persistence checks. Rechecked with the VIVID head library. Rechecked with the VIVID actor library. Rechecked with portrait material changes. Rechecked with the fitted hair archives. Rechecked with VIVID hair motion. Rechecked with VIVID skin detail. Rechecked with VIVID eyes and character transfer.",
       "evidence": [
         "tests/vivid/human_appearance.cpp",
         "apps/studio-web/tests/vividSkin.tsx",
@@ -251,7 +253,8 @@
         "docs/evidence/vivid-portrait-detail-mac.log.txt",
         "docs/evidence/vivid-hair-geometry-mac.log.txt",
         "docs/evidence/vivid-hair-motion-mac.log.txt",
-        "docs/evidence/vivid-skin-detail-mac.log.txt"
+        "docs/evidence/vivid-skin-detail-mac.log.txt",
+        "docs/evidence/vivid-creator-finish-mac.log.txt"
       ]
     },
     "handoff": {
@@ -299,6 +302,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-skin-detail-mac.json"
+    "docs/evidence/vivid-creator-finish-mac.json"
   ]
 }

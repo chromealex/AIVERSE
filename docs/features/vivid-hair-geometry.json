@@ -14,6 +14,8 @@
     "docs/devlog/media/2026-12-04-vivid-hair-geometry/luca_short_face.png",
     "docs/devlog/media/2026-12-04-vivid-hair-geometry/yuna_long_face.png",
     "docs/devlog/systems.json",
+    "docs/evidence/vivid-creator-finish-mac.json",
+    "docs/evidence/vivid-creator-finish-mac.log.txt",
     "docs/evidence/vivid-hair-geometry-host.txt",
     "docs/evidence/vivid-hair-geometry-mac.json",
     "docs/evidence/vivid-hair-geometry-mac.log.txt",
@@ -222,7 +224,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Native materials, Studio, web and persistence checks. Rechecked with VIVID hair motion. Rechecked with VIVID skin detail.",
+      "note": "Native materials, Studio, web and persistence checks. Rechecked with VIVID hair motion. Rechecked with VIVID skin detail. Rechecked with VIVID eyes and character transfer.",
       "evidence": [
         "tests/vivid/human_appearance.cpp",
         "apps/studio-web/tests/vividHeads.tsx",
@@ -230,7 +232,8 @@
         "docs/evidence/vivid-hair-geometry-host.txt",
         "tests/vivid/hair_geometry.py",
         "docs/evidence/vivid-hair-motion-mac.log.txt",
-        "docs/evidence/vivid-skin-detail-mac.log.txt"
+        "docs/evidence/vivid-skin-detail-mac.log.txt",
+        "docs/evidence/vivid-creator-finish-mac.log.txt"
       ]
     },
     "handoff": {
@@ -278,6 +281,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-skin-detail-mac.json"
+    "docs/evidence/vivid-creator-finish-mac.json"
   ]
 }

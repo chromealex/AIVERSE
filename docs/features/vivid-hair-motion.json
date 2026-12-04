@@ -17,6 +17,8 @@
     "docs/devlog/media/2026-12-04-vivid-hair-motion/luca_short_face.png",
     "docs/devlog/media/2026-12-04-vivid-hair-motion/yuna_long_walk.png",
     "docs/devlog/systems.json",
+    "docs/evidence/vivid-creator-finish-mac.json",
+    "docs/evidence/vivid-creator-finish-mac.log.txt",
     "docs/evidence/vivid-hair-motion-host.txt",
     "docs/evidence/vivid-hair-motion-mac.json",
     "docs/evidence/vivid-hair-motion-mac.log.txt",
@@ -223,13 +225,14 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Runtime, actor binding and both optional packs. Rechecked with VIVID skin detail.",
+      "note": "Runtime, actor binding and both optional packs. Rechecked with VIVID skin detail. Rechecked with VIVID eyes and character transfer.",
       "evidence": [
         "tests/vivid/human_appearance.cpp",
         "tests/vivid/hair_geometry.py",
         "docs/evidence/vivid-hair-motion-host.txt",
         "docs/evidence/vivid-hair-motion-mac.log.txt",
-        "docs/evidence/vivid-skin-detail-mac.log.txt"
+        "docs/evidence/vivid-skin-detail-mac.log.txt",
+        "docs/evidence/vivid-creator-finish-mac.log.txt"
       ]
     },
     "handoff": {
@@ -277,6 +280,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-skin-detail-mac.json"
+    "docs/evidence/vivid-creator-finish-mac.json"
   ]
 }

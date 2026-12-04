@@ -19,6 +19,8 @@
     "docs/devlog/media/2026-12-04-vivid-portrait-detail/iris-after.png",
     "docs/devlog/media/2026-12-04-vivid-portrait-detail/iris-before.png",
     "docs/devlog/systems.json",
+    "docs/evidence/vivid-creator-finish-mac.json",
+    "docs/evidence/vivid-creator-finish-mac.log.txt",
     "docs/evidence/vivid-hair-geometry-mac.json",
     "docs/evidence/vivid-hair-geometry-mac.log.txt",
     "docs/evidence/vivid-hair-motion-mac.json",
@@ -227,7 +229,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Native materials, Studio, web and persistence checks. Rechecked with the fitted hair archives. Rechecked with VIVID hair motion. Rechecked with VIVID skin detail.",
+      "note": "Native materials, Studio, web and persistence checks. Rechecked with the fitted hair archives. Rechecked with VIVID hair motion. Rechecked with VIVID skin detail. Rechecked with VIVID eyes and character transfer.",
       "evidence": [
         "tests/vivid/human_appearance.cpp",
         "apps/studio-web/tests/vividHeads.tsx",
@@ -236,7 +238,8 @@
         "tests/vivid/human_face_shape.cpp",
         "docs/evidence/vivid-hair-geometry-mac.log.txt",
         "docs/evidence/vivid-hair-motion-mac.log.txt",
-        "docs/evidence/vivid-skin-detail-mac.log.txt"
+        "docs/evidence/vivid-skin-detail-mac.log.txt",
+        "docs/evidence/vivid-creator-finish-mac.log.txt"
       ]
     },
     "handoff": {
@@ -284,6 +287,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-skin-detail-mac.json"
+    "docs/evidence/vivid-creator-finish-mac.json"
   ]
 }

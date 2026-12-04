@@ -31,6 +31,8 @@
     "docs/evidence/vivid-actors/luca_short_t_pose.png",
     "docs/evidence/vivid-actors/luca_short_walk.png",
     "docs/evidence/vivid-actors/ren_bare_portrait.png",
+    "docs/evidence/vivid-creator-finish-mac.json",
+    "docs/evidence/vivid-creator-finish-mac.log.txt",
     "docs/evidence/vivid-hair-geometry-mac.json",
     "docs/evidence/vivid-hair-geometry-mac.log.txt",
     "docs/evidence/vivid-hair-motion-mac.json",
@@ -240,7 +242,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Native materials, Studio, web and persistence checks. Rechecked with portrait material changes. Rechecked with the fitted hair archives. Rechecked with VIVID hair motion. Rechecked with VIVID skin detail.",
+      "note": "Native materials, Studio, web and persistence checks. Rechecked with portrait material changes. Rechecked with the fitted hair archives. Rechecked with VIVID hair motion. Rechecked with VIVID skin detail. Rechecked with VIVID eyes and character transfer.",
       "evidence": [
         "tests/vivid/human_face_shape.cpp",
         "apps/studio-web/tests/vividHeads.tsx",
@@ -250,7 +252,8 @@
         "docs/evidence/vivid-portrait-detail-mac.log.txt",
         "docs/evidence/vivid-hair-geometry-mac.log.txt",
         "docs/evidence/vivid-hair-motion-mac.log.txt",
-        "docs/evidence/vivid-skin-detail-mac.log.txt"
+        "docs/evidence/vivid-skin-detail-mac.log.txt",
+        "docs/evidence/vivid-creator-finish-mac.log.txt"
       ]
     },
     "handoff": {
@@ -298,6 +301,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-skin-detail-mac.json"
+    "docs/evidence/vivid-creator-finish-mac.json"
   ]
 }

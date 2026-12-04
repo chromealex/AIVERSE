@@ -3,7 +3,89 @@
   "id": "vivid-creator-finish",
   "owner": "vivid",
   "changed_paths": [
-    "engine/character/vivid/HumanAppearance.h"
+    "apps/studio-native/StudioScene.cpp",
+    "apps/studio-web/src/medical-sdk/PatientCharacter.tsx",
+    "apps/studio-web/src/medical-sdk/patientAppearance.ts",
+    "apps/studio-web/src/panels/HumanHeadLibrary.tsx",
+    "apps/studio-web/src/panels/headLibrary.ts",
+    "apps/studio-web/tests/humanCreatorSchema.test.mjs",
+    "apps/studio-web/tests/vividHeads.tsx",
+    "docs/agent-handoffs/vivid-creator-finish-initial.md",
+    "docs/agent-handoffs/vivid.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-04-vivid-creator-finish.json",
+    "docs/devlog/media/2026-12-04-vivid-creator-finish/ama.png",
+    "docs/devlog/media/2026-12-04-vivid-creator-finish/iris.png",
+    "docs/devlog/media/2026-12-04-vivid-creator-finish/luca.png",
+    "docs/devlog/systems.json",
+    "docs/evidence/vivid-creator-finish-host.txt",
+    "docs/evidence/vivid-creator-finish-mac.json",
+    "docs/evidence/vivid-creator-finish-mac.log.txt",
+    "docs/features/adaptive-exercises.json",
+    "docs/features/anima-rig.json",
+    "docs/features/anima.json",
+    "docs/features/annotate.json",
+    "docs/features/atlas.json",
+    "docs/features/body-mirror.json",
+    "docs/features/body-tracking.json",
+    "docs/features/checkpoint.json",
+    "docs/features/chronos.json",
+    "docs/features/clinical-scenarios.json",
+    "docs/features/coordinate-frames.json",
+    "docs/features/debrief.json",
+    "docs/features/fusion.json",
+    "docs/features/haptic.json",
+    "docs/features/hospital-flow.json",
+    "docs/features/hospital.json",
+    "docs/features/kinetica.json",
+    "docs/features/measure.json",
+    "docs/features/medical-import.json",
+    "docs/features/medical-sdk-plugin.json",
+    "docs/features/medical-synthetic.json",
+    "docs/features/motion-compare.json",
+    "docs/features/multi-sensor.json",
+    "docs/features/neuron.json",
+    "docs/features/physical-units.json",
+    "docs/features/progress-replay.json",
+    "docs/features/pulse.json",
+    "docs/features/range-balance.json",
+    "docs/features/section.json",
+    "docs/features/segment.json",
+    "docs/features/sensor.json",
+    "docs/features/simulation-lab.json",
+    "docs/features/studio-plugin-manager.json",
+    "docs/features/time-series.json",
+    "docs/features/timebranch.json",
+    "docs/features/tissue-materials.json",
+    "docs/features/tissue.json",
+    "docs/features/virtual-patient.json",
+    "docs/features/vital.json",
+    "docs/features/vivid-actors.json",
+    "docs/features/vivid-creator-finish.json",
+    "docs/features/vivid-hair-geometry.json",
+    "docs/features/vivid-hair-motion.json",
+    "docs/features/vivid-heads.json",
+    "docs/features/vivid-portrait-detail.json",
+    "docs/features/vivid-portrait.json",
+    "docs/features/vivid-shape.json",
+    "docs/features/vivid-skin-detail.json",
+    "docs/features/vivid-skin.json",
+    "docs/features/volume-renderer.json",
+    "docs/features/volume.json",
+    "docs/features/xray.json",
+    "docs/handoff/studio-html5/vivid-shape.md",
+    "docs/vivid-creator.md",
+    "docs/vivid.md",
+    "engine/character/vivid/HumanAppearanceBake.h",
+    "engine/character/vivid/HumanMaterials.cpp",
+    "engine/character/vivid/HumanPreviewAnimation.h",
+    "skills/editor/aiverse-human-creator/SKILL.md",
+    "tests/vivid/hair_geometry.py",
+    "tests/vivid/head_library.py",
+    "tests/vivid/human_appearance.cpp",
+    "tests/vivid/portrait_mcp.py",
+    "tools/vivid-dna-import/actor_rig.py",
+    "tools/vivid-dna-import/build_head_library.py"
   ],
   "traits": {
     "editable": true,
@@ -13,101 +95,189 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Editable iris, pupil, ocular wetness and paired fixation tracks.",
+      "evidence": [
+        "engine/character/vivid/HumanAppearance.h",
+        "engine/character/vivid/HumanMaterials.cpp",
+        "engine/character/vivid/HumanAppearanceBake.h",
+        "apps/studio-web/src/panels/generated/HumanCreatorPanel.tsx",
+        "apps/studio-web/src/panels/headLibrary.ts",
+        "tools/vivid-dna-import/actor_rig.py",
+        "tools/vivid-dna-import/build_head_library.py",
+        "engine/character/vivid/HumanPreviewAnimation.h",
+        "apps/studio-web/src/medical-sdk/PatientCharacter.tsx"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing eye graph, shared animator and model-bound preset.",
+      "evidence": [
+        "engine/character/vivid/HumanMaterials.cpp",
+        "engine/character/vivid/HumanAppearanceBake.h",
+        "apps/studio-web/src/panels/generated/HumanCreatorPanel.tsx"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "HumanAppearance optical controls and humanPreviewClip gaze channels.",
+      "evidence": [
+        "engine/character/vivid/HumanAppearance.h",
+        "engine/character/vivid/HumanAppearanceBake.h",
+        "engine/character/vivid/HumanMaterials.cpp"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Actor roles and optional content workflow.",
+      "evidence": [
+        "skills/editor/aiverse-human-creator/SKILL.md",
+        "docs/evidence/vivid-creator-finish-mac.log.txt"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Schema, model-bound recipe, invalid edit, reopen and inheritance.",
+      "evidence": [
+        "apps/editor/core/HumanCreatorOps.cpp",
+        "tests/vivid/portrait_mcp.py",
+        "docs/evidence/vivid-creator-finish-mac.log.txt"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Portrait controls, profile save / reopen and native Metal previews.",
+      "evidence": [
+        "apps/studio-web/src/panels/generated/HumanCreatorPanel.tsx",
+        "apps/studio-web/tests/vividHeads.tsx",
+        "docs/evidence/vivid-creator-finish-host.txt"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Eyes sliders and portrait refresh for actors and busts.",
+      "evidence": [
+        "apps/studio-web/src/panels/generated/HumanCreatorPanel.tsx",
+        "apps/studio-web/src/panels/HumanHeadLibrary.tsx",
+        "docs/evidence/vivid-creator-finish-host.txt"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Iris and cornea controls survive save and reopen.",
+      "evidence": [
+        "tests/vivid/portrait_mcp.py",
+        "apps/studio-web/tests/vividHeads.tsx",
+        "docs/evidence/vivid-creator-finish-mac.log.txt"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Eye colour, reflected corneal light and wet rim.",
+      "evidence": [
+        "engine/render/ModelShaders.h",
+        "apps/studio-web/src/panels/headLibrary.ts",
+        "docs/evidence/vivid-creator-finish-host.txt"
+      ]
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Deduplicate ready selections and avoid rescanning assets on GUID changes.",
+      "evidence": [
+        "docs/evidence/vivid-creator-finish-host.txt",
+        "docs/evidence/vivid-creator-finish-mac.log.txt",
+        "tests/vivid/human_appearance.cpp"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Mac Studio and Metal. Other systems unverified.",
+      "evidence": [
+        "docs/evidence/vivid-creator-finish-host.txt",
+        "docs/evidence/vivid-creator-finish-mac.log.txt"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "NumPy and Pillow at package generation only. Existing runtime targets.",
+      "evidence": [
+        "engine/character/vivid/HumanAppearance.h",
+        "tools/vivid-dna-import/README.md",
+        "engine/character/vivid/CMakeLists.txt"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Pupil bake, painted mode compatibility and binocular gaze.",
+      "evidence": [
+        "tests/vivid/human_appearance.cpp",
+        "tests/vivid/head_library.py",
+        "docs/evidence/vivid-creator-finish-mac.log.txt"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Updated character and bust presets.",
+      "evidence": [
+        "docs/vivid-creator.md",
+        "apps/studio-web/src/panels/headLibrary.ts"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Appearance graph, MCP and both asset packs.",
+      "evidence": [
+        "tests/vivid/human_appearance.cpp",
+        "tests/vivid/head_library.py",
+        "docs/evidence/vivid-creator-finish-host.txt",
+        "docs/evidence/vivid-creator-finish-mac.log.txt"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Tested revision, remaining limits and next steps.",
+      "evidence": [
+        "docs/agent-handoffs/vivid.md",
+        "docs/handoff/studio-html5/vivid-shape.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Preset format and workflow.",
+      "evidence": [
+        "docs/vivid-creator.md",
+        "docs/handoff/studio-html5/vivid-shape.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native Metal captures and local site. No deployment.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-04-vivid-creator-finish.json",
+        "docs/devlog/media/2026-12-04-vivid-creator-finish/iris.png",
+        "tests/studio_plugin_site.py"
+      ]
     }
   },
   "integrations": {
-    "skills": [],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "skills": [
+      "aiverse-human-creator"
+    ],
+    "mcp_tools": [
+      "human_look_schema",
+      "human_look_save",
+      "human_look_get"
+    ],
+    "studio_panels": [
+      "human_creator"
+    ],
+    "studio_methods": [
+      "studio.humanAppearanceApply",
+      "studio.humanAppearanceSave",
+      "studio.humanAppearanceLoad"
+    ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/vivid-creator-finish-mac.json"
+  ]
 }

@@ -4172,3 +4172,111 @@ Paths
 - tools/vivid-dna-import/README.md
 - tools/vivid-dna-import/build_head_library.py
 - tools/vivid-dna-import/skin_surface.py
+
+## 2026-12-04 · Editable library eyes and identity transfer · feature/medical_sdk
+
+Base f9f93f828 includes origin/main ee432de23. Registration 70e8fea43.
+Tested implementation 51fa619065277b078f700bb295dfabc21be90cba. Existing HumanAppearance, eye BRDF and preview animator.
+No gameplay state or change to the ARKit channel order.
+
+| Area | Verified | Limitations |
+| --- | --- | --- |
+| Eye materials | Adjustable pupil and iris, wet lower rim, baked texture compatibility | Shared UV profile, no eyelid-driven meniscus |
+| Animation | Matched looping eye channels, idle off, two rigid eye joints per actor | Static busts, fixed bind pivots, no target tracking |
+| Content | 86 actors and 86 busts, geometry and skin checks | No external package publication |
+| Studio | Two 15-case WKWebView runs and five full captures each on M3 Ultra | Hair card edges, eyebrows and gaze need more art review |
+| Patient | Current selection import, preserved blend and project GUID, missing-model fallback | Local plugin installation and helper test only, no manual consultation |
+| Timing | Second run 3.107 s initial, 54 ms same selection without revision change | Different assets 1.885 to 4.563 s, uncontrolled disk caches |
+
+The offline pixel comparison first failed on unsupported division. Safe division now
+matches shader graph semantics and the regression passed. Both runs had zero Metal
+pipeline failures. See docs/evidence/vivid-creator-finish-host.txt for local hashes,
+timings and limitations. See docs/evidence/vivid-creator-finish-mac.json and docs/evidence/vivid-creator-finish-mac.log.txt. 51 CTest cases, 333 web tests and 55 Studio Python tests passed. The isolated site build produced 747 pages in nine locales.
+Supplementary checks reuse cached binaries. No merged-tree gate, main integration,
+release or deployment. Next profile cold model switches and inspect the wet rim
+and brow and lash coverage with oblique lighting on other GPUs.
+
+Paths
+- apps/studio-native/StudioScene.cpp
+- apps/studio-web/src/medical-sdk/PatientCharacter.tsx
+- apps/studio-web/src/medical-sdk/patientAppearance.ts
+- apps/studio-web/src/panels/HumanHeadLibrary.tsx
+- apps/studio-web/src/panels/headLibrary.ts
+- apps/studio-web/tests/humanCreatorSchema.test.mjs
+- apps/studio-web/tests/vividHeads.tsx
+- docs/agent-handoffs/vivid-creator-finish-initial.md
+- docs/agent-handoffs/vivid.md
+- docs/agents/feature-policy.json
+- docs/devlog/entries/2026-12-04-vivid-creator-finish.json
+- docs/devlog/media/2026-12-04-vivid-creator-finish/ama.png
+- docs/devlog/media/2026-12-04-vivid-creator-finish/iris.png
+- docs/devlog/media/2026-12-04-vivid-creator-finish/luca.png
+- docs/devlog/systems.json
+- docs/evidence/vivid-creator-finish-host.txt
+- docs/evidence/vivid-creator-finish-mac.json
+- docs/evidence/vivid-creator-finish-mac.log.txt
+- docs/features/adaptive-exercises.json
+- docs/features/anima-rig.json
+- docs/features/anima.json
+- docs/features/annotate.json
+- docs/features/atlas.json
+- docs/features/body-mirror.json
+- docs/features/body-tracking.json
+- docs/features/checkpoint.json
+- docs/features/chronos.json
+- docs/features/clinical-scenarios.json
+- docs/features/coordinate-frames.json
+- docs/features/debrief.json
+- docs/features/fusion.json
+- docs/features/haptic.json
+- docs/features/hospital-flow.json
+- docs/features/hospital.json
+- docs/features/kinetica.json
+- docs/features/measure.json
+- docs/features/medical-import.json
+- docs/features/medical-sdk-plugin.json
+- docs/features/medical-synthetic.json
+- docs/features/motion-compare.json
+- docs/features/multi-sensor.json
+- docs/features/neuron.json
+- docs/features/physical-units.json
+- docs/features/progress-replay.json
+- docs/features/pulse.json
+- docs/features/range-balance.json
+- docs/features/section.json
+- docs/features/segment.json
+- docs/features/sensor.json
+- docs/features/simulation-lab.json
+- docs/features/studio-plugin-manager.json
+- docs/features/time-series.json
+- docs/features/timebranch.json
+- docs/features/tissue-materials.json
+- docs/features/tissue.json
+- docs/features/virtual-patient.json
+- docs/features/vital.json
+- docs/features/vivid-actors.json
+- docs/features/vivid-creator-finish.json
+- docs/features/vivid-hair-geometry.json
+- docs/features/vivid-hair-motion.json
+- docs/features/vivid-heads.json
+- docs/features/vivid-portrait-detail.json
+- docs/features/vivid-portrait.json
+- docs/features/vivid-shape.json
+- docs/features/vivid-skin-detail.json
+- docs/features/vivid-skin.json
+- docs/features/volume-renderer.json
+- docs/features/volume.json
+- docs/features/xray.json
+- docs/handoff/studio-html5/vivid-shape.md
+- docs/vivid-creator.md
+- docs/vivid.md
+- engine/character/vivid/HumanAppearanceBake.h
+- engine/character/vivid/HumanMaterials.cpp
+- engine/character/vivid/HumanPreviewAnimation.h
+- skills/editor/aiverse-human-creator/SKILL.md
+- tests/vivid/hair_geometry.py
+- tests/vivid/head_library.py
+- tests/vivid/human_appearance.cpp
+- tests/vivid/portrait_mcp.py
+- tools/vivid-dna-import/actor_rig.py
+- tools/vivid-dna-import/build_head_library.py
