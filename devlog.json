@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-04T06:22:46+00:00",
+ "generated": "2026-12-04T08:55:06+00:00",
  "lang": "en",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -125,6 +125,31 @@
   }
  ],
  "entries": [
+  {
+   "id": "2026-12-04-studio-model-folder",
+   "date": "2026-12-04",
+   "system": "studio",
+   "status": "done",
+   "title": "Undo a model change and folder move together",
+   "summary": "After replacing a model and moving its folder, you can now undo both changes with one click in asset history.",
+   "body": [
+    "Open History and choose Assets. For adjacent model and folder edits, Undo model and folder restores the previous file and its original path. The single-step controls remain available.",
+    "Choose Redo model and folder to reapply both edits. The screenshots show Pack moving between the project content root and folder B."
+   ],
+   "verified": "Verified both directions, history after reopening and a narrow dock in Studio on Mac. Recovery stops if a texture has been edited externally.",
+   "limits": "Available in the editor for two adjacent changes involving one glTF or GLB model and one folder. Folder deletion is separate.",
+   "links": [],
+   "media": [
+    {
+     "src": "media/docs/devlog/media/2026-12-04-studio-model-folder/history-2.png",
+     "caption": "Before undo, Pack is inside B."
+    },
+    {
+     "src": "media/docs/devlog/media/2026-12-04-studio-model-folder/history-0.png",
+     "caption": "After undo, Pack is back at the root and both changes can be redone."
+    }
+   ]
+  },
   {
    "id": "2026-12-04-planets-swell",
    "date": "2026-12-04",
