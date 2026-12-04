@@ -1,0 +1,11 @@
+{
+  "sha": "47b74db03c14e43a7d986f55ba7e4cf753d77e42",
+  "argv": [
+    "sh",
+    "-ec",
+    "clang++ -std=c++20 -mmacosx-version-min=15.6 -I. tests/render/prisma_new_effects.cpp -L\"$BUILD_ROOT\" -laiverse_postfx_data -laiverse_shader_graph -laiverse_engine -o \"$TEST_OUT/ao-test\" && \"$TEST_OUT/ao-test\" && \"$PYTHON\" -B tests/studio_rigid_transparency.py \"$TEST_OUT/transparent/fixture.png\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/prisma-ao-resolve.log.txt",
+  "sha256": "58fdbf23bd7c59afcb9d4aab37f44c40c00b403d801a206bbef3354a8c10215c"
+}

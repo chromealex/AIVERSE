@@ -98,10 +98,10 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Image probes passed manually. A clean recorded test report is pending.",
+      "status": "pass",
+      "note": "Focused PRISMA checks and mixed material pixel probes on Mac.",
       "evidence": [
-        "docs/handoff/studio-html5/rigid-transparency.md"
+        "docs/evidence/prisma-ao-resolve.log.txt"
       ]
     },
     "handoff": {
@@ -136,5 +136,7 @@
       "studio.viewportRect"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/prisma-ao-resolve.json"
+  ]
 }

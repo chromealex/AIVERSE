@@ -21,93 +21,105 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native Metal scene and player ran the same two-pass PRISMA resolve. See measured limits.",
+      "evidence": [
+        "docs/handoffs/prisma-ao-resolve.md"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native Metal scene and player ran the same two-pass PRISMA resolve. See measured limits.",
+      "evidence": [
+        "docs/handoffs/prisma-ao-resolve.md"
+      ]
     },
     "native_api": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Not covered by the focused Metal and shader checks. Integration review pending.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Not covered by the focused Metal and shader checks. Integration review pending.",
       "evidence": []
     },
     "mcp": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Not covered by the focused Metal and shader checks. Integration review pending.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native Metal scene and player ran the same two-pass PRISMA resolve. See measured limits.",
+      "evidence": [
+        "docs/handoffs/prisma-ao-resolve.md"
+      ]
     },
     "inspector": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Not covered by the focused Metal and shader checks. Integration review pending.",
       "evidence": []
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Not covered by the focused Metal and shader checks. Integration review pending.",
       "evidence": []
     },
     "graphs": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Not covered by the focused Metal and shader checks. Integration review pending.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Not covered by the focused Metal and shader checks. Integration review pending.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Not covered by the focused Metal and shader checks. Integration review pending.",
       "evidence": []
     },
     "dependencies": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Not covered by the focused Metal and shader checks. Integration review pending.",
       "evidence": []
     },
     "headless": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Not covered by the focused Metal and shader checks. Integration review pending.",
       "evidence": []
     },
     "examples": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Not covered by the focused Metal and shader checks. Integration review pending.",
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Focused PRISMA checks and mixed material pixel probes on Mac.",
+      "evidence": [
+        "docs/evidence/prisma-ao-resolve.log.txt"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native Metal scene and player ran the same two-pass PRISMA resolve. See measured limits.",
+      "evidence": [
+        "docs/handoffs/prisma-ao-resolve.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native Metal scene and player ran the same two-pass PRISMA resolve. See measured limits.",
+      "evidence": [
+        "docs/handoffs/prisma-ao-resolve.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Not covered by the focused Metal and shader checks. Integration review pending.",
       "evidence": []
     }
   },
@@ -125,5 +137,7 @@
       "studio.viewportRect"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/prisma-ao-resolve.json"
+  ]
 }
