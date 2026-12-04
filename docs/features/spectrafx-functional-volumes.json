@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Partial: native timed functional field and corrugated finite-thickness sheet helper; GPU integration pending.",
+      "note": "Partial: analytic field, sheets, masks, CPU scattering reference. Shared GPU volume renderer integration pending.",
       "evidence": []
     },
     "architecture": {
@@ -75,7 +75,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Standalone local C++ sheet helper assertions passed; full repository fixture and CTest NOT RUN.",
+      "note": "Desktop CTest fixture registered; exact-source build and CTest results not verified.",
       "evidence": []
     },
     "handoff": {
@@ -100,7 +100,9 @@
     "examples/spectrafx/functional_fire.h",
     "tests/spectrafx_functional_volume_test.cpp",
     "skills/visuals/aiverse-spectrafx/SKILL.md",
-    "engine/fx/SpectraFunctionalSheet.h"
+    "engine/fx/SpectraFunctionalSheet.h",
+    "engine/fx/SpectraFunctionalLighting.h",
+    "CMakeLists.txt"
   ],
   "traits": {
     "editable": true,
