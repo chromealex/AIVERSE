@@ -341,3 +341,37 @@ ground mask passed. Two 128x160 stills (yaw .3/1.65, t=2.1) and six
 preset. The silhouette changes, but smoke and flames still look stylized.
 Native fixture source updated, not run; full engine build, CTest,
 MSL/GLSL compile, GPU, Studio, GLES and A05s NOT RUN.
+
+## Stage 3I — shared effect-local transport and cooling transition (partial)
+
+Definition::transport adds optional common horizontal displacement and a
+height/noise-dependent hot fraction, shared by all analytic parts. Original
+world/effect-local positions still control masks. Hot thermal parts lose
+emission and acquire additional scalar density as the hot fraction declines;
+nonemissive parts are attenuated in the hot zone. Explicit RGB emission
+is unchanged. This is a visual cooling/soot-density proxy, not conserved
+reaction chemistry, soot spectral absorption or persistent fluid transport.
+Default amplitude and coupling are zero; tier zero disables spatial warp.
+The existing hybrid gas velocity backtrace still applies ahead of the common
+analytic warp. The gas solver is unchanged.
+
+GPU program adds three float4 header rows (48 bytes per effect); pure
+header 5 rows, hybrid 10 rows. Existing 128-byte part stride remains.
+Conservative horizontal bounds include amplitude*effectScale. Existing
+hybrid gas header indices unchanged. Same shared HDR renderer and slots.
+Three slots now reserve at most 27360 logical bytes (9120 each), excluding
+gas, HDR target and RHI overhead. CPU/GPU formulas mirror each other in
+source; shader compilation and GPU parity are not verified.
+
+Local preview and assertion probe compiled with g++ -std=c++17
+-O3 -fopenmp / -O2, -Wall -Wextra -Werror, using the previous minimal
+math/volume-helper subset. Git blob hashes verified for Transport, Field
+and preset. Probe: 1968624 transport samples, bounded displacement,
+zero controls, thermal attenuation and increased density, 100 anchored
+mask checks, invalid edit and preset passed. Two 128x160 stills and six
+96x120 frames from actual Field::march with previous side-lit settings.
+Native fixture source updated but not executed. Full CMake/CTest,
+MSL/GLSL compile, GPU, Studio, GLES and A05s NOT RUN. Visual result still
+soft/stylized. Next: native shader validation, true soot absorption vs
+scattering, coherent flame structure and sampling convergence, existing
+graph/scene integration and mobile budget. No main merge or publish.
