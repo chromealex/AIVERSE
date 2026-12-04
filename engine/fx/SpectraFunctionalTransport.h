@@ -5,12 +5,12 @@
 namespace aiverse::spectra::functional {
 struct Transport {
     float amplitude=0,frequency=2.2f,rise=1.5f,coupling=0;
-    float transitionHeight=.7f,transitionWidth=.35f,sootYield=0;
+    float transitionHeight=.7f,transitionWidth=.35f,sootYield=0,sootAbsorption=0;
     bool valid()const{
         const auto range=[](float v,float lo,float hi){return std::isfinite(v)&&v>=lo&&v<=hi;};
         return range(amplitude,0,2)&&range(frequency,.01f,20)&&range(rise,0,12)&&
             range(coupling,0,1)&&range(transitionHeight,-1000,1000)&&
-            range(transitionWidth,.01f,1000)&&range(sootYield,0,4);
+            range(transitionWidth,.01f,1000)&&range(sootYield,0,4)&&range(sootAbsorption,0,1);
     }
 };
 // Protect integer lattice conversion for queries far outside the effect.
