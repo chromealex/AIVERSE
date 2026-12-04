@@ -1948,7 +1948,7 @@ bool GameClient::canRenderPausedPresentation() const {
     // Use only an already published local scene, never a replay/network
     // session, map-load or hosted target transition.
     return !pausedPresentation_&&!pausedPresentationFault_&&hostPaused()&&
-        sim_&&!playback_&&!mapJustLoaded_&&!hostColor_.valid()&&
+        sim_&&!playback_&&!mapJustLoaded_&&!hostColor_.valid()&&pendingHostSteps_==0&&
         scene_.tick==sim_->tick()&&!std::getenv("AIVERSE_CAM_FLY");
 }
 bool GameClient::renderPausedPresentation(gfx::Device& dev) {
