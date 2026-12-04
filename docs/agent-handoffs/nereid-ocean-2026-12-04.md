@@ -31,3 +31,21 @@ Built with NDK 27 arm64 API 26, C++20, static C++ runtime, EGL and GLESv3. Ran o
 ## 2026-12-04 • Measured GLES candidate
 
 Head 3e3225e3a611e05366bad291121e2cabb5fd1437. Paths docs/devlog/systems.json, docs/nereid/{ocean-lod,HANDOFF}.md and docs/features/nereid-ocean-acceptance.json. Report docs/evidence/nereid-mobile-wave-20261204.{json,log.txt}. CTest 3/3 (renderer contract, ocean mesh, flow map), 38 shader checks and the recorded physical device comparisons passed. The two final Android packages used identical content and Java as the original, matching shader sources were checked against the generated package source. Run two reached 14.9 fps after warmup. Do not claim 30 fps. No schema change. Next verify integrated build, site and Mac quick.
+
+## 2026-12-04 • GLES integration and live verification
+
+Tested 5eda1b5e85318d79ed2ba45097df7f52790a8a0e. Main squash
+28d2c65349432bebd1e2255d58c7cacf077d8899, identical tree
+1899a880ba4868b0e2d9c1e05b79deb587106bfa. Paths: engine/render/{Shaders.h,
+NereidWaveShaders.h}, tests/render/{nereid_gles_parity.cpp,sun_shadow_slope_glsl_test.cpp},
+docs/{devlog/systems.json,nereid/ocean-lod.md,nereid/HANDOFF.md,
+features/nereid-ocean-acceptance.json,evidence/nereid-mobile-wave-20261204.*}
+and this record. Mac quick 3/3 stages, 634 passed, 6 skipped, 0 failed in
+1079.44 s of CTest. Separate material_technique_frame, model_triplanar_frame,
+prisma_compositor_metal and lens_metal_frame passed. museum_range_assets and
+quake3_bsp_frame stayed skipped. No new packaging or project requirements.
+Pages 32b1a39d3 run 47378768013 succeeded. Early request during deployment
+still served the old page. Post-deployment RU/EN confirmed 247/41/8, updated
+GLES figures, footer-only brandbook, live engine demo hashes and both captures
+plus lift, UI model and museum files. Next: continue profiling mobile water
+and keep ocean acceptance open. This branch-only note changes no runtime.
