@@ -51,6 +51,7 @@ namespace aiverse::render::shaders {
     "#if !defined(AIVERSE_INST)\n#define AIVERSE_INST 1\n#endif\n" \
     "struct Inst { mat4 model; vec4 tint; vec4 team; vec4 draw; vec4 anim; vec4 lod; };\n" \
     "layout(std140) uniform U0 { Inst u_inst[AIVERSE_INST]; };\n" \
+    "#if defined(GL_ES) && defined(AIVERSE_OPAQUE_UNLIT) && AIVERSE_INST == 1\n#define AIVERSE_DRAW_UNIFORMS 1\n#endif\n" \
     AIVERSE_GLSL_MODEL_FRAME \
     "layout(std140) uniform U2 { vec4 m_base; vec4 m_emissive; vec4 m_pbr; vec4 m_misc; vec4 m_uv0; vec4 m_uv1; vec4 m_light; vec4 m_reveal; vec4 m_revealAxis; vec4 m_eyeOptics; };\n" \
     "#if defined(SKINNED)\n" \
@@ -155,10 +156,12 @@ out vec3 v_nrm;
 out vec2 v_uv;
 out vec4 v_col;
 out vec4 v_tan;
+#ifndef AIVERSE_DRAW_UNIFORMS
 flat out vec4 v_tint;
 flat out vec4 v_team;
 flat out vec4 v_draw;
 flat out vec4 v_lod;
+#endif
 #if defined(MATERIAL_PALETTE)
 flat out int v_material;
 #endif
@@ -191,7 +194,9 @@ void main() {
     v_material = int(a_weights.x * 255.0 + 0.5);
 #endif
 #endif
+#ifndef AIVERSE_DRAW_UNIFORMS
     v_tint = I.tint; v_team = I.team; v_draw = I.draw; v_lod = I.lod;
+#endif
 #if defined(LIGHTMAP)
     v_uv2 = vec2(a_lmuv.x + a_lmuv.y * 256.0, a_lmuv.z + a_lmuv.w * 256.0) * (1.0 / 65535.0) * I.anim.xy + I.anim.zw;
 #endif
@@ -233,10 +238,19 @@ in vec3 v_nrm;
 in vec2 v_uv;
 in vec4 v_col;
 in vec4 v_tan;
+// A single opaque Unlit draw already has these four constants in U0.
+// Batches must carry the selected instance through the vertex stage.
+#ifdef AIVERSE_DRAW_UNIFORMS
+#define v_tint u_inst[0].tint
+#define v_team u_inst[0].team
+#define v_draw u_inst[0].draw
+#define v_lod u_inst[0].lod
+#else
 flat in vec4 v_tint;
 flat in vec4 v_team;
 flat in vec4 v_draw;
 flat in vec4 v_lod;
+#endif
 #if defined(MATERIAL_PALETTE)
 flat in int v_material;
 #define PALETTE_BASE u_materials[v_material * 2]
