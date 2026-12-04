@@ -73,5 +73,8 @@ private:
 };
 
 std::unique_ptr<Device> createWglWindowDevice(HWND window);
+bool activateWglDevice(Device& device);
+// Destination is borrowed until this call returns. Never retain its GL name.
+bool blitWglColor(Device& device,TextureHandle source,GLuint destination,int width,int height);
 } // namespace aiverse::gfx
 #endif

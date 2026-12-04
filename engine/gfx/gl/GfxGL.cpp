@@ -2354,6 +2354,43 @@ public:
         passW_ = fbW_; passH_ = fbH_;
     }
 
+#if defined(_WIN32)
+    bool activateWgl() {
+        return info_.backend==Backend::GL33 && (window_ ? window_->activate() :
+            externalContext_ && externalContext_==wglGetCurrentContext());
+    }
+    bool blitExternal(TextureHandle source,GLuint destination,int width,int height) {
+        const auto* src=textures_.get(source.id);
+        if(!activateWgl() || !gpuHealthy() || !frameActive_ || inPass_ || !destination ||
+           !src || src->id==destination || !src->renderTarget || src->renderbuffer ||
+           src->fmt!=PixelFormat::RGBA8 || src->dimension!=TextureDimension::Texture2D ||
+           src->samples!=1 || src->w!=width || src->h!=height)return false;
+        drainPendingGlErrors();
+        const auto read=framebufferFor(source.id,0);
+        GLuint draw=0;
+        glGenFramebuffers(1,&draw);
+        if(!read || !draw) {
+            if(draw)glDeleteFramebuffers(1,&draw);
+            glBindFramebuffer(GL_FRAMEBUFFER,0);
+            invalidateGlState();
+            return false;
+        }
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,destination,0);
+        glDisable(GL_SCISSOR_TEST);
+        // LENS supplies display-encoded LDR bytes. Avoid a second sRGB encode.
+        glDisable(kGL_FRAMEBUFFER_SRGB);
+        const bool complete=glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE &&
+                            glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+        if(complete)glBlitFramebuffer(0,0,width,height,0,0,width,height,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER,0);
+        glDeleteFramebuffers(1,&draw);
+        glFlush();
+        invalidateGlState();
+        return complete && glGetError()==GL_NO_ERROR;
+    }
+#endif
     bool copyColor(TextureHandle from, TextureHandle to) override {
         activateWindow();
         auto* dst = textures_.get(to.id);
@@ -2694,6 +2731,7 @@ public:
 
 private:
 #if defined(_WIN32)
+    HGLRC externalContext_=wglGetCurrentContext();
     std::unique_ptr<WglWindow> window_;
 #endif
     void activateWindow() const {
@@ -2851,6 +2889,14 @@ public:
 } // namespace
 
 #if defined(_WIN32)
+bool activateWglDevice(Device& device) {
+    auto* gl=dynamic_cast<GLDevice*>(&device);
+    return gl && gl->activateWgl();
+}
+bool blitWglColor(Device& device,TextureHandle source,GLuint destination,int width,int height) {
+    auto* gl=dynamic_cast<GLDevice*>(&device);
+    return gl && gl->blitExternal(source,destination,width,height);
+}
 std::unique_ptr<Device> createWglWindowDevice(HWND window) {
     if(!window)throw std::invalid_argument("OpenGL view requires a child window");
     return std::make_unique<GLDevice>(std::make_unique<WglWindow>(window));

@@ -1042,10 +1042,11 @@
         },
         {
           "status": "in-progress",
+          "id": "lens-openxr",
           "title": "Стерео и OpenXR",
           "titleEn": "Stereo and OpenXR",
-          "text": "Стерео-пары из одной камеры и глаза по данным XR-рантайма (поза и углы обзора) отрисованы на Metal. Осталось подключить OpenXR: swapchain шлема, отправку кадра и репроекцию; на шлеме ещё не запускалось.",
-          "textEn": "Stereo pairs from one camera and eyes from XR runtime data (pose and field-of-view angles) are rendered on Metal. OpenXR is still to be connected: headset swapchain, frame submission and reprojection; nothing has run on a headset yet."
+          "text": "Стерео-пары из одной камеры и глаза по данным XR-рантайма (поза и углы обзора) отрисованы на Metal. Для Windows и OpenGL добавлена передача стереопары в OpenXR. Проверка на шлеме ещё не проведена.",
+          "textEn": "Stereo pairs from one camera and eyes from XR runtime data (pose and field-of-view angles) are rendered on Metal. Windows OpenGL can submit the stereo pair to OpenXR. Headset validation is pending."
         },
         {
           "status": "done",
