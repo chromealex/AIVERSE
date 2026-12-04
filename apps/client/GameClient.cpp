@@ -1944,6 +1944,55 @@ void GameClient::captureMarkupContext(const render::Camera& camera,std::uint64_t
 #endif
 
 #if !defined(NDEBUG)
+std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter() {
+    if(!canRenderPausedPresentation()||runtimeTextureTask_)return {};
+    return std::make_unique<livepatch::MaterialAdapter>(
+        [this](livepatch::MaterialAddress a)->std::optional<livepatch::MaterialState>{
+            if(!canRenderPausedPresentation()||runtimeTextureTask_)return {};
+            auto state=view_.scalarPbrState(a.type,a.choice,a.material);
+            if(!state)return {};
+            return livepatch::MaterialState{state->identity,{state->color,state->roughness,state->metallic}};
+        },
+        [this](livepatch::MaterialAddress a,view::LiveAppearanceMaterialTarget id,const livepatch::PbrValues& values){
+            if(!canRenderPausedPresentation()||runtimeTextureTask_)return livepatch::Mutation::Unchanged;
+            return view_.publishScalarPbr(a.type,a.choice,id,values.color,values.roughness,values.metallic)
+                ?livepatch::Mutation::Done:livepatch::Mutation::Unchanged;
+        });
+}
+std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,const markup::SceneContext* scene) const {
+    if(!scene||!markup::validSceneContext(*scene,a.frame)||!canRenderPausedPresentation()||runtimeTextureTask_)return {};
+    std::vector<std::uint32_t> types;
+    for(const auto& stroke:a.strokes) {
+        const auto box=markup::bounds(stroke);
+        if(!box)continue;
+        for(const auto& entity:scene->candidates) {
+            if(entity.screen.x<box->left||entity.screen.x>box->right||
+               entity.screen.y<box->top||entity.screen.y>box->bottom)continue;
+            if(std::find(types.begin(),types.end(),entity.type)==types.end()&&types.size()<8)
+                types.push_back(entity.type);
+        }
+    }
+    std::string out="\nLivePatch Material targets (resident shared type/choice appearance, not per-entity; projected candidates only):\n";
+    std::size_t count=0;
+    for(auto type:types)for(std::size_t choice=0;choice<4&&count<24;++choice)
+        for(std::size_t material=0;material<16&&count<24;++material) {
+            auto state=view_.scalarPbrState(type,choice,material);
+            if(!state)continue;
+            const auto& id=state->identity;
+            const livepatch::PbrValues v{state->color,state->roughness,state->metallic};
+            if(!livepatch::validPbr(v))continue;
+            Json payload=Json::object();payload.set("publication",Json::string(std::to_string(id.publication)));
+            payload.set("version",Json::string(std::to_string(id.version)));
+            Json color=Json::array();for(float x:v.color)color.push(Json::number(double(x),6));
+            payload.set("baseColor",std::move(color));payload.set("roughness",Json::number(double(v.roughness),6));
+            payload.set("metallic",Json::number(double(v.metallic),6));
+            out+="material:"+std::to_string(type)+":"+std::to_string(choice)+":"+std::to_string(material)+
+                " "+payload.dump(-1)+"\n";
+            ++count;
+        }
+    if(!count)return {};
+    return out;
+}
 bool GameClient::canRenderPausedPresentation() const {
     // Use only an already published local scene, never a replay/network
     // session, map-load or hosted target transition.
