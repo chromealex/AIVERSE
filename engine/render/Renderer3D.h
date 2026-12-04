@@ -33,6 +33,7 @@
 #include "NereidRippleAtlas.h"
 #include "NereidRippleGpuCull.h"
 #include "NereidRippleGpuSelection.h"
+#include "NereidRippleScheduler.h"
 #include "PrismaMotionTextureInput.h"
 #include "LumaWeaveAoMotionRaster.h"
 #include "HybridAoReceiverRegion.h"
@@ -1803,6 +1804,9 @@ public:
     const NereidCaptureTransferStats& nereidCaptureTransferStats() const { return captureTransferStats_; }
     const NereidRippleAtlasStats& nereidRippleAtlasStats()const{return rippleAtlasStats_;}
     bool nereidRippleSelectionRequested()const{return rippleSelectionShader_&&rippleAtlasPipe_.valid();}
+    // Optional measured host load for the current view. Set after beginScene;
+    // missing/invalid samples remain unknown, not fabricated utilization.
+    void setNereidRippleSchedulerLoad(RippleSchedulerLoad load){rippleSchedulerLoad_=load;}
     // Soft resident-cache budget, applied on the next successful capture.
     // Zero retains only the current full-size pair; retired GPU memory is separate.
     void setSceneCaptureCacheBudget(uint64_t bytes) { sceneCaptureCacheBudget_=bytes; }
@@ -2668,6 +2672,9 @@ private:
     std::array<RippleCullSlot, NereidRippleAtlas::poolSlots> rippleCullSlots_{};
     gfx::TextureHandle rippleCullMask_{};
     bool rippleSelectionRequested_=false,rippleSelectionShader_=false;
+    RippleSchedulerMode rippleSchedulerMode_=RippleSchedulerMode::Auto;
+    RippleSchedulerLoad rippleSchedulerLoad_{};
+    bool rippleSchedulerAccepted_=false;
     gfx::ComputeHandle rippleSelectionKernel_{};
     struct RippleSelectionSlot {gfx::BufferHandle events{},rows{};gfx::TextureHandle source{},selected{};uint64_t fence=0;};
     std::array<RippleSelectionSlot,NereidRippleAtlas::poolSlots> rippleSelectionSlots_{};

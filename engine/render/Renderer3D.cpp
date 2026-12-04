@@ -167,7 +167,9 @@ bool Renderer3D::init(gfx::Device& dev) {
 #ifndef __EMSCRIPTEN__
                 if(rippleAtlasRequested_&&mobileBlendPipe_.valid()&&dev.supports(gfx::PixelFormat::RGBA32F)&&dev.maxFragmentTextureSlots()>=8){
                     const char* selectionMode=std::getenv("AIVERSE_NEREID_RIPPLE_GPU_SELECTION");
-                    rippleSelectionRequested_=selectionMode&&std::strcmp(selectionMode,"1")==0;
+                    rippleSchedulerMode_=parseRippleSchedulerMode(selectionMode?selectionMode:"");
+                    rippleSchedulerAccepted_=rippleSchedulerAccepted(dev.info().name);
+                    rippleSelectionRequested_=rippleSchedulerRequestsProgram(rippleSchedulerMode_,rippleSchedulerAccepted_);
                     if(rippleSelectionRequested_)rippleSelectionKernel_=createNereidRippleSelection(dev);
                     rippleSelectionShader_=rippleSelectionKernel_.valid();
                     const char* cullMode=std::getenv("AIVERSE_NEREID_RIPPLE_GPU_CULL");
@@ -569,6 +571,7 @@ void Renderer3D::setPresentationTime(float seconds) {
 }
 
 void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
+    rippleSchedulerLoad_={};
     customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
     customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
     staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
@@ -2694,6 +2697,7 @@ void Renderer3D::destroyRippleAtlasPoolAfterIdle(){
     }
     if(rippleSelectionKernel_.valid())dev_->destroyCompute(rippleSelectionKernel_);
     rippleSelectionKernel_={};rippleSelectionRequested_=rippleSelectionShader_=false;
+    rippleSchedulerMode_=RippleSchedulerMode::Auto;rippleSchedulerAccepted_=false;rippleSchedulerLoad_={};
 }
 void Renderer3D::materializeDeferredRipplePacket(DrawItem& item){
     if(!item.rippleSelection.deferred)return;
@@ -2723,6 +2727,12 @@ void Renderer3D::prepareRippleAtlas(gfx::PixelFormat targetFormat){
     rippleAtlasStats_.gpuCullFallback=rippleGpuCullRequested_;
     rippleAtlasStats_.gpuSelectionRequested=rippleSelectionRequested_;
     rippleAtlasStats_.gpuSelectionFallback=rippleSelectionRequested_;
+    rippleAtlasStats_.schedulerMode=rippleSchedulerMode_;
+    rippleAtlasStats_.schedulerLoad=rippleSchedulerLoad_;
+    RippleSchedulerInput initial{};
+    initial.mode=rippleSchedulerMode_;initial.accepted=rippleSchedulerAccepted_;
+    initial.available=false;initial.load=rippleSchedulerLoad_;
+    rippleAtlasStats_.scheduler=chooseRippleScheduler(initial);
     for(auto texture:rippleAtlasPool_)if(texture.valid())
         rippleAtlasStats_.residentBytes+=uint64_t(NereidRippleAtlas::width)*NereidRippleAtlas::maxRows*sizeof(NereidRippleTexel);
     if(!rippleAtlasRequested_){materializeDeferredRipplePackets(false);return;}
@@ -2742,6 +2752,10 @@ void Renderer3D::prepareRippleAtlas(gfx::PixelFormat targetFormat){
         retireRippleAtlas();
         rippleAtlasStats_.cpuDeferredPackets=0;
         rippleAtlasStats_.gpuSelectionFallback=rippleSelectionRequested_;
+        if(rippleAtlasStats_.scheduler.gpu){
+            rippleAtlasStats_.scheduler.gpu=false;
+            rippleAtlasStats_.scheduler.reason=RippleSchedulerReason::DispatchFailed;
+        }
         rippleAtlasStats_.fallback=true;
     };
     NereidRippleAtlas atlas;
@@ -2826,10 +2840,29 @@ void Renderer3D::prepareRippleGpuSelection(){
         if(source!=query.source)continue; // a second scene source stays on CPU atlas
         rows[i]=query.row;admitted[i]=1;++selectedRows;
     }
-    if(!source||!selectedRows)return;
     RippleSelectionSlot* slot=nullptr;
     for(auto& s:rippleSelectionSlots_)if(!s.fence||(completed&&s.fence<=completed)){slot=&s;break;}
-    if(!slot)return;
+    // Count exact material-group queries, not repeated sectors. This is
+    // an estimate of useful CPU work avoided, not a timing measurement.
+    std::set<std::tuple<std::array<double,4>,std::array<uint32_t,4>>> unique;
+    for(size_t i=0;i<items_.size();++i)if(admitted[i]){
+        const auto& q=items_[i].rippleSelection;
+        unique.emplace(q.exactBounds,q.row.bodyBudget);
+    }
+    RippleSchedulerInput workload{};
+    workload.mode=rippleSchedulerMode_;workload.accepted=rippleSchedulerAccepted_;
+    workload.available=true;workload.slotAvailable=slot!=nullptr;
+    workload.events=source?uint32_t(source->events.size()):0;
+    workload.uniqueQueries=uint32_t(unique.size());workload.eligibleRows=selectedRows;
+    workload.dispatchRows=uint32_t(rows.size());workload.load=rippleSchedulerLoad_;
+    rippleAtlasStats_.scheduler=chooseRippleScheduler(workload);
+    rippleAtlasStats_.schedulerUniqueQueries=workload.uniqueQueries;
+    rippleAtlasStats_.schedulerEligibleRows=selectedRows;
+    rippleAtlasStats_.schedulerDispatchRows=workload.dispatchRows;
+    if(!rippleAtlasStats_.scheduler.gpu||!source||!slot)return;
+    // If any subsequent allocation/encode is refused, preserve its reason.
+    rippleAtlasStats_.scheduler.gpu=false;
+    rippleAtlasStats_.scheduler.reason=RippleSchedulerReason::DispatchFailed;
     auto allocBuffer=[&](gfx::BufferHandle& buffer,size_t size,const char* label){
         if(buffer.valid())return true;
         gfx::BufferDesc bd{};bd.type=gfx::BufferType::Storage;bd.usage=gfx::Usage::Dynamic;bd.size=size;bd.label=label;
@@ -2861,6 +2894,7 @@ void Renderer3D::prepareRippleGpuSelection(){
             uint32_t(rows.size()),uint32_t(source->events.size())))return;
     rippleSelectionTexture_=slot->selected;rippleSelectionSource_=slot->source;rippleSelectionRows_=std::move(admitted);
     rippleAtlasStats_.gpuSelectionEncoded=true;rippleAtlasStats_.gpuSelectionFallback=false;
+    rippleAtlasStats_.scheduler=chooseRippleScheduler(workload);
     rippleAtlasStats_.gpuSelectionRows=selectedRows;rippleAtlasStats_.gpuSelectionEvents=uint32_t(source->events.size());
 }
 void Renderer3D::prepareRippleGpuCull(uint32_t eventCount){
@@ -3848,6 +3882,8 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         materializeDeferredRipplePackets(false);retireRippleAtlas();
         rippleAtlasStats_.cpuDeferredPackets=0;
         rippleAtlasStats_.gpuSelectionFallback=true;rippleAtlasStats_.fallback=true;
+        rippleAtlasStats_.scheduler.gpu=false;
+        rippleAtlasStats_.scheduler.reason=RippleSchedulerReason::Unavailable;
     }
     bool any = false;
     const auto prepareBlend=[&] {

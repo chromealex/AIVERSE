@@ -2089,6 +2089,18 @@ struct Bench {
             r.set("nereidRippleGpuSelectionUploadBytes",Json::number(int64_t(rippleAtlas.gpuSelectionUploadBytes)));
             r.set("nereidRippleCpuDeferredPackets",Json::number(int64_t(rippleAtlas.cpuDeferredPackets)));
             r.set("nereidRippleCpuFallbackPackets",Json::number(int64_t(rippleAtlas.cpuFallbackPackets)));
+            r.set("nereidRippleSchedulerMode",Json::string(rippleSchedulerModeName(rippleAtlas.schedulerMode)));
+            r.set("nereidRippleSchedulerReason",Json::string(rippleSchedulerReasonName(rippleAtlas.scheduler.reason)));
+            r.set("nereidRippleSchedulerGpu",Json::fromBool(rippleAtlas.scheduler.gpu));
+            r.set("nereidRippleSchedulerUniqueQueries",Json::number(int64_t(rippleAtlas.schedulerUniqueQueries)));
+            r.set("nereidRippleSchedulerEligibleRows",Json::number(int64_t(rippleAtlas.schedulerEligibleRows)));
+            r.set("nereidRippleSchedulerDispatchRows",Json::number(int64_t(rippleAtlas.schedulerDispatchRows)));
+            r.set("nereidRippleSchedulerCandidatePairs",Json::number(int64_t(rippleAtlas.scheduler.candidatePairs)));
+            r.set("nereidRippleSchedulerEstimatedBytes",Json::number(int64_t(rippleAtlas.scheduler.uploadBytes)));
+            if(RippleSchedulerLoad::known(rippleAtlas.schedulerLoad.cpu))
+                r.set("nereidRippleSchedulerCpuLoad",Json::number(double(rippleAtlas.schedulerLoad.cpu)));
+            if(RippleSchedulerLoad::known(rippleAtlas.schedulerLoad.gpu))
+                r.set("nereidRippleSchedulerGpuLoad",Json::number(double(rippleAtlas.schedulerLoad.gpu)));
             r.set("nereidRippleAtlasUniformBytes",Json::number(int64_t(rippleAtlas.uniformBytes)));
             r.set("nereidRippleAtlasLegacyUniformBytes",Json::number(int64_t(rippleAtlas.legacyUniformBytes)));
             const auto captureTransfer=renderer.nereidCaptureTransferStats();

@@ -1,5 +1,6 @@
 // Compact per-view ripple packet storage, independent of graphics backend.
 #pragma once
+#include "NereidRippleScheduler.h"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -27,6 +28,10 @@ struct NereidRippleAtlasStats {
     uint32_t gpuSelectionRows=0,gpuSelectionEvents=0,gpuSelectionDraws=0;
     uint64_t gpuSelectionUploadBytes=0;
     uint32_t cpuDeferredPackets=0,cpuFallbackPackets=0;
+    RippleSchedulerMode schedulerMode=RippleSchedulerMode::Auto;
+    RippleSchedulerDecision scheduler{};
+    uint32_t schedulerUniqueQueries=0,schedulerEligibleRows=0,schedulerDispatchRows=0;
+    RippleSchedulerLoad schedulerLoad{};
 };
 class NereidRippleAtlas {
     using Key=std::vector<std::array<uint32_t,8>>;
