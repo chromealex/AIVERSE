@@ -36,3 +36,10 @@ Site preview built 738 pages across 9 languages, portability scan passed for
 Keep default enablement open for frame outliers, other assets and backends.
 
 2026-12-04: b480029ff6a9103be5df83c0757e7eca9a8a12db failed readiness because the performance field was still pending. Link the eight measured flights in docs/features/strata-unlit-render.json and rerun both checks. Evidence only, compatibility unchanged.
+
+2026-12-04: 4e0c712736889d0a642eb09677c9ed93d7cd0565 passed the feature gate but
+strict compliance identified six references to two shared headers. Updated
+docs/features/{cpu-renderer,direct3d-renderer,model-additive-blending,rt-accel,quake3-bsp}.json
+and docs/evidence/strata-shared-render-20261204.*. The eight rebuilt Mac checks
+passed with Metal validation. No asset-based BSP or Windows result claimed.
+No code change. Next rerun compliance and merged-tree quick.
