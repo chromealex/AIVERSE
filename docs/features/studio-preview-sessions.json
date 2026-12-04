@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 5d native and composite Scene keyboard shortcut InputFlow routes authored; native/TS/tool acceptance pending.",
+      "note": "Stage 5e Scene shortcuts native/composite routes and global duplicate ownership hardened; runtime acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -134,7 +134,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 1 and 2a focused ownership/readback tests passed previously; updated stage 2b ownership test passed GCC/Clang Release with exact Git blob identity. Full Studio/native GPU checks not run. Stage 2b scheduler/delivery standalone tests passed GCC and Clang Release (4 executions; 7 exact Git blob hashes). Map read scope standalone test passed GCC/Clang Release with three exact blob hashes; no MapDoc/native link or GPU acceptance. Portable asset audit fixture passed GCC/Clang Release with three exact blob hashes; no linked Studio or GPU acceptance. Portable asset versions fixture passed GCC 14.2 and Clang 17 Release with three exact blob hashes; no linked Studio or GPU acceptance. Planet/primitive native integration not run. Linked studio_preview_gpu acceptance registered for Metal/Linux Vulkan; not built or run. GPU fixture expanded with post-submission close, stale texture rejection and surviving camera; native execution NOT RUN. Portable WebView owner regression registered; execution not recorded. Native GPU fixture extended for owner/frame picking; not run. Package scope policy fixture registered; not run. Installed preview admission fixture registered; not run. Stage 3o-3q InputFlow preview navigation/owner-isolation regression authored, not run. Stage 3r-3t selection gesture regression authored; native execution NOT RUN. Hospital inline JS syntax only checked. Stage 3w–3y touch/pinch/tap/pad/ownership/move lifetime regression cases authored; NOT RUN. Hospital inline JavaScript syntax checked only. Stage 4a–4c studio_scene_navigation_input regression authored; NOT RUN. Stage 4e–4g device rebind/rejection regression source authored; NOT RUN. Hospital inline JavaScript syntax checked only. Stage 4h–4j main Scene touch/pad, remap, neutral acquisition and native layout regression source authored; NOT RUN.",
+      "note": "Stage 1 and 2a focused ownership/readback tests passed previously; updated stage 2b ownership test passed GCC/Clang Release with exact Git blob identity. Full Studio/native GPU checks not run. Stage 2b scheduler/delivery standalone tests passed GCC and Clang Release (4 executions; 7 exact Git blob hashes). Map read scope standalone test passed GCC/Clang Release with three exact blob hashes; no MapDoc/native link or GPU acceptance. Portable asset audit fixture passed GCC/Clang Release with three exact blob hashes; no linked Studio or GPU acceptance. Portable asset versions fixture passed GCC 14.2 and Clang 17 Release with three exact blob hashes; no linked Studio or GPU acceptance. Planet/primitive native integration not run. Linked studio_preview_gpu acceptance registered for Metal/Linux Vulkan; not built or run. GPU fixture expanded with post-submission close, stale texture rejection and surviving camera; native execution NOT RUN. Portable WebView owner regression registered; execution not recorded. Native GPU fixture extended for owner/frame picking; not run. Package scope policy fixture registered; not run. Installed preview admission fixture registered; not run. Stage 3o-3q InputFlow preview navigation/owner-isolation regression authored, not run. Stage 3r-3t selection gesture regression authored; native execution NOT RUN. Hospital inline JS syntax only checked. Stage 3w–3y touch/pinch/tap/pad/ownership/move lifetime regression cases authored; NOT RUN. Hospital inline JavaScript syntax checked only. Stage 4a–4c studio_scene_navigation_input regression authored; NOT RUN. Stage 4e–4g device rebind/rejection regression source authored; NOT RUN. Hospital inline JavaScript syntax checked only. Stage 4h–4j main Scene touch/pad, remap, neutral acquisition and native layout regression source authored; NOT RUN. Stage 5c–5e shortcut regression source authored; NOT RUN.",
       "evidence": [
         "apps/studio-native/tests/StudioPreviewReadbackTests.cpp",
         "docs/agent-handoffs/studio-preview-sessions-stage1.md",
@@ -205,7 +205,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage4j-native-scene-pad.md",
         "docs/agent-handoffs/studio-preview-sessions-stage5a-authored-input.md",
         "docs/agent-handoffs/studio-preview-sessions-stage5b-composite-authored-input.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage5c-shortcuts.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage5c-shortcuts.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage5d-composite-shortcuts.md"
       ]
     },
     "documentation": {
@@ -349,7 +350,9 @@
     "apps/studio-native/StudioSceneShortcutInput.h",
     "apps/studio-native/tests/StudioSceneShortcutInputTests.cpp",
     "docs/agent-handoffs/studio-preview-sessions-stage5b-composite-authored-input.md",
-    "docs/agent-handoffs/studio-preview-sessions-stage5c-shortcuts.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage5c-shortcuts.md",
+    "docs/agent-handoffs/studio-preview-sessions-stage5d-composite-shortcuts.md",
+    "apps/studio-web/src/App.tsx"
   ],
   "traits": {
     "editable": false,

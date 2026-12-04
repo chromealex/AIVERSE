@@ -19,5 +19,6 @@ int main(){
     s={};s.key=K::LeftBracket;s.brush=true;AIVERSE_TEST_CHECK(input.resolve(s)==A::BrushSmaller);
     s.key=K::Escape;AIVERSE_TEST_CHECK(input.resolve(s)==A::BrushDisarm);
     s.captured=true;AIVERSE_TEST_CHECK(input.resolve(s)==A::Cancel);
+    s.repeat=true;AIVERSE_TEST_CHECK(input.resolve(s)==A::None);
     input.cancel();return 0;
 }

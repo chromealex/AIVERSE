@@ -22,7 +22,6 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
   const drag=useRef<{id:number;button:number;x:number;y:number}|null>(null);
   const pointerQueue=useRef<ScenePointerRequest[]>([]);
   const pointerBusy=useRef(false);
-  const areaToken=useRef('');
   const flying = useRef(false);
   const physicalButtons=useRef(0);
   const touchIds=useRef(new Set<number>());
@@ -59,11 +58,6 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
   useEffect(() => {
     if (!native) return;
     return onNativeEvent((event, payload) => {
-      if(event==='area.armed' || event==='area.picked'){
-        const token=(payload as {token?:string})?.token;
-        if(token && event==='area.armed')areaToken.current=token;
-        else if(token===areaToken.current)areaToken.current='';
-      }
       if (event === 'viewport.ready') { setGpuReady(true); setGpuError(''); }
       if (event === 'viewport.camera' && isSceneCameraState(payload)) setCamera(payload);
       if (event === 'viewport.error') {
@@ -202,6 +196,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
       if(event.altKey&&key!=='escape')return;
       event.preventDefault();event.stopPropagation();
       if(key==='home')autoIso.current=false;
+      if(key==='escape'&&event.repeat)return;
       if(key==='escape'){
         keys.clear();
         // Cancel not-yet-dispatched pointer updates before the key reaches
@@ -311,6 +306,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
   return <section ref={element} className={'viewport' + (native && active && gpuReady ? ' viewport-native' : '')}
     aria-label={native && active ? 'Native Scene viewport' : 'Viewport placeholder'}
     tabIndex={0}
+    data-scene-input="true"
     style={{touchAction:'none'}}
     onContextMenu={event=>{ event.preventDefault(); if (native && active && event.shiftKey) onSceneMenu(event); }}
     onPointerDown={event=>{

@@ -347,8 +347,12 @@ export default function App() {
   }, []);
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey)) return;
+      if (event.defaultPrevented || !(event.metaKey || event.ctrlKey)) return;
       const key = shortcutKey(event);
+      // Scene owns duplicate through native InputFlow regardless of the
+      // registration order of window-level keyboard listeners.
+      if(key==='d'&&event.target instanceof HTMLElement&&event.target.closest('[data-scene-input="true"]')&&
+         !event.target.closest('input,textarea,select,[contenteditable="true"]'))return;
       // Global navigation works even while a request is in flight.
       if (key === 'k' && !event.altKey && !event.shiftKey) { event.preventDefault(); setPalette(current => current === null ? '' : null); return; }
       if (key === 'p') {

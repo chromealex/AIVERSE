@@ -63,7 +63,7 @@ public:
         if(s.key!=Key::Unknown)level(s.key,true);
         flow_.update(0);
         auto active=[&](const char* name){const auto* v=flow_.state(name);return v&&v->active&&v->value.actuated();};
-        if(active("Cancel"))return active("BrushDisarm")?Action::BrushDisarm:Action::Cancel;
+        if(active("Cancel"))return s.repeat?Action::None:active("BrushDisarm")?Action::BrushDisarm:Action::Cancel;
         if(active("Pivot")){if(pivot_)return Action::None;pivot_=true;return Action::PivotOn;}
         if(active("BrushSmaller"))return Action::BrushSmaller;
         if(active("BrushLarger"))return Action::BrushLarger;

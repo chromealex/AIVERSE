@@ -199,3 +199,7 @@ Native Scene keyboard shortcuts use the local SceneShortcuts action context: Q/W
 ## Composite Scene keyboard actions (Stage 5d)
 
 HTML5 forwards physical keyboard down/up/repeat and modifier/button snapshots via sceneKey in the same serialized queue as authored pointer events. Tool buttons remain explicit programmatic UI commands; physical shortcut selection is native only. Native toolbar events update UI state. Fly continuous ticks contain motion keys only and suppress one-shot actions; active authored capture blocks keyboard motion. GTK tracks held physical keycodes to identify repeats (platform synthetic release/repress behavior remains to verify). Escape clears unsent pointer motion and is resolved natively. Native/TypeScript/GPU acceptance pending.
+
+## Shortcut ownership hardening (Stage 5e)
+
+The global application duplicate handler explicitly yields to the focused Scene physical adapter, independent of listener ordering. Escape repeats cannot cascade into a second cancellation/disarm. Pivot snap clears on cancellation outside project-loading ownership. Existing global save/undo/redo and toolbar button commands remain programmatic UI operations. Native, TypeScript and GPU tests not executed.

@@ -3842,8 +3842,9 @@ void StudioHost::sceneCameraPointer(int button,double dx,double dy,StudioSceneMo
 }
 void StudioHost::cancelScenePointer(){
     const auto st=mouse_;
-    sceneEditInput_.cancel();sceneShortcuts_.cancel();setPivotSnap(false);sceneEditEpoch_.clear();mouse_={};sceneNavigation_.cancelMotion();
+    sceneEditInput_.cancel();sceneShortcuts_.cancel();sceneEditEpoch_.clear();mouse_={};sceneNavigation_.cancelMotion();
     if(projectLoading_||!session_)return;
+    setPivotSnap(false);
     if(session_->strokeCancel())sendEvent("document.changed","");
     if(st.playerStart&&pickingArea_)finishScenePick(Json::object());
     if(!splineDrag_.empty()){
