@@ -9,3 +9,9 @@ Next run the exact integrated Mac gate. Profile scene capture and water shading 
 ## 2026-12-04 • Registered acceptance evidence
 
 Head c27f2414f2206fe455b589dac12f4e9b7b7bb31c. The initial readiness check required an explicit roadmap link and dependency entry. Updated docs/agents/feature-policy.json, docs/devlog/systems.json and docs/features/nereid-ocean-acceptance.json. The earlier evidence became stale on these changes. Repeated the APK and map comparison, mesh CTest, seven native GPU checks and paired Studio captures on this head. Passed, 520 rows with zero land delta. See docs/evidence/nereid-ocean-final-20261204.{json,log.txt}. No runtime or content change. Next run compliance and the merged-tree Mac suite. Mobile performance remains open.
+
+## 2026-12-04 • Integrated visual checks and published measurements
+
+Accepted head 018000ea8b0abf3ac7aeb33e9187388ad1cfb561, main 8714126bc62c3a16ed3b4c3b5c02e572b9255856, identical tree 988c2972ee5d5de55926c7917559b5996301d008. Scope as listed in docs/features/nereid-ocean-acceptance.json plus the evidence and this handoff. Ready and compliance checks passed with zero errors. Mac quick passed 634/640 with six skips and no failures. Explicitly enabled material_technique_frame, model_triplanar_frame, prisma_compositor_metal and lens_metal_frame and all four passed separately. museum_range_assets and quake3_bsp_frame remained skipped.
+
+Pages commit 052a4b763, run 47371245188 succeeded. Live Russian and English roadmap counts 247/41/8. Confirmed the reported 56 to 14 fps change in both, brand guide only in the footer, engine ocean demo description, media and exact hashes for planet-swell, lift-cabin, ui-model-view and museum. The new tests and documentation have no runtime or save compatibility impact. Further GLES experiments remain separate. Next isolate water shading cost on low-end devices.
