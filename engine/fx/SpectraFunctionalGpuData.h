@@ -30,7 +30,7 @@ struct GpuProgram {
     std::array<GpuPart,kMaxParts> parts{};
     std::array<GpuMask,kMaxMasks> masks{};
     uint32_t count=0,maskCount=0,globalMaskBits=0,detail=0;
-    float time=0,globalStrength=0;
+    float time=0,globalStrength=0,detailLevel=0; // detail is conservative upper tier
     float3 lo{},hi{};
     render::float4 transportOrigin{},transportFlow{},transportReaction{};
     float minFeature=0; // conservative feature scale hint, not an error bound
@@ -41,7 +41,7 @@ inline bool compileGpuProgram(const Definition& d,float seconds,uint32_t detail,
     if(!d.valid()||!volume::between(seconds,0,kMaxTime)||detail>3)return false;
     GpuProgram p;
     const float t=seconds*d.timeScale+d.timeOffset;
-    p.time=t;p.detail=detail;p.globalStrength=d.strength.at(t/d.envelopeDuration);
+    p.time=t;p.detail=detail;p.detailLevel=float(detail);p.globalStrength=d.strength.at(t/d.envelopeDuration);
     p.globalMaskBits=d.globalMaskBits;p.maskCount=uint32_t(d.maskCount);
     const auto origin=d.origin+d.drift*t;
     p.transportOrigin={origin.x,origin.y,origin.z,d.scale};
@@ -96,7 +96,8 @@ inline bool compileGpuProgram(const Definition& d,float seconds,uint32_t detail,
         dst.motion={f.taper,(f.shape==PartShape::Sheet||f.shape==PartShape::BranchSheet)?f.sheet.twist:f.bend,f.warp,f.edgePower};
         dst.sheet0={f.shape==PartShape::Plume?f.sheet.twist:(f.shape==PartShape::IsoFront?f.isoNetwork:f.sheet.yaw),f.sheet.thickness,f.shape==PartShape::Plume?f.plumeEdge:f.sheet.folds,f.sheet.breakup};
         dst.sheet1={f.sheet.rise,f.noise,f.frequency,float(f.seed%4096u)*.173f};
-        dst.flags={float(f.maskBits&~d.globalMaskBits),ex,ez,f.reactionContrast};
+        // Low 16 bits are masks, next two are minDetail. Exact in float32.
+        dst.flags={float((f.maskBits&~d.globalMaskBits)|(f.minDetail<<16u)),ex,ez,f.reactionContrast};
     }
     if(p.count&&detail>0&&d.transport.amplitude>0){
         const float pad=d.transport.amplitude*d.scale;
@@ -104,5 +105,11 @@ inline bool compileGpuProgram(const Definition& d,float seconds,uint32_t detail,
         if(!volume::bounded(p.lo,1e7f)||!volume::bounded(p.hi,1e7f))return false;
     }
     out=p;return true;
+}
+// Pack the upper-tier union, with per-part minimum tier preserved.
+inline bool compileGpuProgramContinuous(const Definition& d,float seconds,float level,GpuProgram& out){
+    if(!volume::between(level,0,3))return false;
+    GpuProgram p;if(!compileGpuProgram(d,seconds,uint32_t(std::ceil(level)),p))return false;
+    p.detailLevel=level;out=p;return true;
 }
 } // namespace aiverse::spectra::functional
