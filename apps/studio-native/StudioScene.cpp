@@ -2381,11 +2381,19 @@ bool StudioScene::sculptPick(float x,float y,float width,float height,
 }
 std::string StudioScene::pick(float x, float y, float width, float height,
                                    const editor::MapDoc& map, bool fpsProject) const {
+    return pickWithCamera(viewCamera(),x,y,width,height,map,fpsProject);
+}
+std::optional<std::string> StudioScene::pickPreviewCapture(float x,float y,float width,float height,
+                                  const editor::MapDoc& map,bool fpsProject)const{
+    if(!strictPreviewAssets_||!previewCaptureCamera_)return std::nullopt;
+    return pickWithCamera(*previewCaptureCamera_,x,y,width,height,map,fpsProject);
+}
+std::string StudioScene::pickWithCamera(const render::Camera& view,float x,float y,float width,float height,
+                                        const editor::MapDoc& map,bool fpsProject)const{
     float3 origin{}, direction{};
     // Facial preview is an imported Model, not an object in the active map.
-    // Never route its clicks to unrelated MapDoc entities underneath.
-    if (materialMode_ || facialMode_ || buildingPreview_ || !cameraInitialized_ ||
-        !viewCamera().screenRay(x,y,width,height,origin,direction)) return {};
+    if(materialMode_||facialMode_||buildingPreview_||!cameraInitialized_||
+       !view.screenRay(x,y,width,height,origin,direction))return {};
     if(map.data.planet())return planetMode_&&planetPreview_&&planetMapPath_==map.path&&planetRevision_==map.revision?
         planetPreview_->pick(origin,direction,hidden_,locked_,modelInstances_,visiblePlanetTerrain()):std::string{};
     // Pick the oriented cube mesh that Renderer3D actually draws, not its
@@ -3878,6 +3886,7 @@ void StudioScene::renderMapOutput(const StudioSceneDocument& document,int width,
     }else{
         std::tie(width,height)=editor::SceneScreenshotOptions::boundedViewportSize(width,height);
     }
+    if(strictPreviewAssets_)previewCaptureCamera_.reset();
     captureOutput_=&request;
     lastFrameSignature_=0;
     try { draw(width,height); }
@@ -3921,7 +3930,10 @@ void StudioScene::setMapOutput(gfx::PassDesc& pass) const {
 void StudioScene::readMapOutput() {
     if(!captureOutput_)return;
     device_->endPass();
-    if(device_->captureTexture(captureColor_,captureOutput_->callback))captureOutput_->callback={};
+    if(device_->captureTexture(captureColor_,captureOutput_->callback)){
+        if(strictPreviewAssets_)previewCaptureCamera_=viewCamera();
+        captureOutput_->callback={};
+    }
 }
 
 void StudioScene::preloadSceneModels(const editor::MapDoc& doc, bool fpsProject, float levelHeight,

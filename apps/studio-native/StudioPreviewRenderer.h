@@ -49,6 +49,9 @@ public:
     void service();
     bool needsService()const;
     std::vector<Output> take(Id owner);
+    // Normalized top-left coordinates on a delivered, still-resident frame.
+    // A stale frame returns available=false, distinct from an empty hit.
+    Json pick(Id owner,Id session,Id ticket,Id generation,double u,double v)const;
     // Discard invalidated tickets without starting new work. Retry on the
     // render owner if a device cannot yet confirm retirement.
     void retireInvalidated();

@@ -18,3 +18,13 @@ export function orbitPreview(camera:StudioPreviewCamera,dx:number,dy:number):Stu
 export function zoomPreview(camera:StudioPreviewCamera,delta:number):StudioPreviewCamera{
   return previewCamera({...camera,distance:camera.distance*Math.exp(Math.max(-2,Math.min(2,delta*.0015)))});
 }
+
+// CSS object-fit:contain; letterbox bars do not identify rendered pixels.
+export function previewPickPoint(x:number,y:number,width:number,height:number,frameWidth:number,frameHeight:number):{u:number;v:number}|null{
+  if(![x,y,width,height,frameWidth,frameHeight].every(Number.isFinite)||
+     width<=0||height<=0||frameWidth<=0||frameHeight<=0)return null;
+  const scale=Math.min(width/frameWidth,height/frameHeight);
+  const w=frameWidth*scale,h=frameHeight*scale;
+  const u=(x-(width-w)/2)/w,v=(y-(height-h)/2)/h;
+  return u>=0&&u<1&&v>=0&&v<1?{u,v}:null;
+}

@@ -113,6 +113,7 @@ public:
     void updatePreviewSession(PreviewId owner,PreviewId session,const PreviewCamera& camera);
     std::optional<PreviewId> submitPreviewFrame(PreviewId owner,PreviewId session,int width,int height);
     std::vector<StudioPreviewRenderer::Output> pollPreviewFrames(PreviewId owner);
+    Json pickPreviewFrame(PreviewId owner,PreviewId session,PreviewId ticket,PreviewId generation,double u,double v);
     void closePreviewSession(PreviewId owner,PreviewId session);
     void closePreviewOwner(PreviewId owner);
     // Separate dedicated FX drawable; both GPU Scenes have the same owner

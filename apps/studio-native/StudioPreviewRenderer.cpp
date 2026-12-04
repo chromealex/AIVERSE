@@ -1,5 +1,6 @@
 #include "StudioPreviewRenderer.h"
 #include "StudioScene.h"
+#include "StudioDocumentIds.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -15,6 +16,13 @@ struct StudioPreviewRenderer::Slot {
     float cachedLevelHeight=0;
     std::optional<StudioPreviewSessions::Frame> frame;
     Snapshot source;
+    struct PickFrame {
+        StudioPreviewSessions::Frame frame;
+        std::shared_ptr<const editor::MapDoc> map;
+        bool fpsProject=false,delivered=false;
+    };
+    // Only two resident contexts, no independent geometry/GPU copies.
+    std::optional<PickFrame> pickFrame;
     std::shared_ptr<StudioPreviewReadback> readback;
     std::chrono::steady_clock::time_point deadline;
     std::string error;
@@ -90,11 +98,42 @@ bool StudioPreviewRenderer::needsService()const{
 std::vector<StudioPreviewRenderer::Output> StudioPreviewRenderer::take(Id owner){
     if(stopping_)return {};
     auto outputs=delivery_.take(sessions_,owner);
-    for(auto& output:outputs)if(output.error.empty()&&!output.assets.current()){
-        output.pixels={};
-        output.error="Preview assets changed before delivery; request another frame";
+    for(auto& output:outputs){
+        if(output.error.empty()&&!output.assets.current()){
+            output.pixels={};
+            output.error="Preview assets changed before delivery; request another frame";
+        }
+        for(auto& slot:slots_)if(slot->pickFrame&&slot->pickFrame->frame.ticket==output.frame.ticket){
+            if(output.error.empty())slot->pickFrame->delivered=true;
+            else slot->pickFrame.reset();
+        }
     }
     return outputs;
+}
+Json StudioPreviewRenderer::pick(Id owner,Id session,Id ticket,Id generation,double u,double v)const{
+    if(stopping_||!sessions_.owns(owner,session))throw std::invalid_argument("Unknown preview session");
+    if(!std::isfinite(u)||!std::isfinite(v)||u<0||u>=1||v<0||v>=1)
+        throw std::invalid_argument("Preview coordinates must be normalized in [0,1)");
+    Json result=Json::object();result.set("available",Json::fromBool(false));
+    result.set("hit",Json::fromBool(false));
+    for(const auto& slot:slots_){
+        if(!slot->scene||!slot->pickFrame)continue;
+        const auto& p=*slot->pickFrame;const auto& f=p.frame;
+        if(!p.delivered||f.session!=session||f.ticket!=ticket||f.generation!=generation||
+           !sessions_.isCurrent(f)||!p.map||!slot->scene->previewAssetVersions().current())continue;
+        const auto hit=slot->scene->pickPreviewCapture(float(u*f.width),float(v*f.height),
+                          float(f.width),float(f.height),*p.map,p.fpsProject);
+        if(!hit)return result;
+        result=studioMapPickResult(*hit,*p.map);
+        result.set("available",Json::fromBool(true));
+        result.set("hit",Json::fromBool(!hit->empty()));
+        result.set("ticket",Json::string(std::to_string(ticket)));
+        result.set("generation",Json::string(std::to_string(generation)));
+        result.set("map",Json::string(f.document.path));
+        result.set("revision",Json::string(std::to_string(f.document.revision)));
+        return result;
+    }
+    return result;
 }
 std::vector<StudioPreviewRenderer::Output> StudioPreviewRenderer::collect(){
     std::vector<Output> outputs;
@@ -106,6 +145,9 @@ std::vector<StudioPreviewRenderer::Output> StudioPreviewRenderer::collect(){
         auto& frame=*job.frame;
         if(!job.submitted&&job.error.empty()){
             try{
+                // Any subsequent preload can mutate the resident geometry.
+                // A previously delivered frame is no longer pickable.
+                job.pickFrame.reset();
                 const bool changed=job.scene&&!job.scene->previewAssetVersions().current();
                 if(changed&&job.prepared)
                     throw std::runtime_error("Preview assets changed while loading; request another frame");
@@ -175,9 +217,11 @@ std::vector<StudioPreviewRenderer::Output> StudioPreviewRenderer::collect(){
         if(job.error.empty()&&job.scene&&!job.scene->previewAssetVersions().current())
             job.error="Preview assets changed during rendering; request another frame";
         if(job.error.empty()&&(!pixels||pixels->rgba.empty()))job.error="Native preview returned no pixels";
-        if(sessions_.finish(frame.ticket))
+        if(sessions_.finish(frame.ticket)){
+            if(job.error.empty())job.pickFrame=Slot::PickFrame{frame,job.source.map,job.source.fpsProject,false};
             outputs.push_back({frame,job.error.empty()&&pixels?std::move(*pixels):StudioPreviewReadback::Result{},job.error,
                                job.error.empty()&&job.scene?job.scene->previewAssetVersions():StudioPreviewAssetVersions{}});
+        }
         job.frame.reset();job.source={};job.readback.reset();
         if(!job.error.empty()){job.scene.reset();job.cachedDocument.reset();job.cachedSession=0;}
         job.error.clear();job.submitted=false;
@@ -218,7 +262,7 @@ bool StudioPreviewRenderer::shutdown(){
             if(!slot->scene->previewResourcesIdle()){safe=false;continue;}
         }
         if(slot->frame){sessions_.finish(slot->frame->ticket);slot->frame.reset();}
-        slot->readback.reset();slot->source={};slot->scene.reset();slot->cachedDocument.reset();slot->cachedSession=0;
+        slot->readback.reset();slot->source={};slot->pickFrame.reset();slot->scene.reset();slot->cachedDocument.reset();slot->cachedSession=0;
     }
     return safe;
 }

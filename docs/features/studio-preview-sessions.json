@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 3b shared HTML5 viewport and project-local Lua preview widget committed; picking, package authorization, native and web acceptance remain outstanding.",
+      "note": "Stage 3c frame-scoped native picking and HTML5 local pick interaction committed; package auth and runtime acceptance outstanding.",
       "evidence": []
     },
     "architecture": {
@@ -48,7 +48,7 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "Typed WebView preview RPC and reusable HTML5 viewport in Lua Extensions panel implemented; native/web acceptance not run.",
+      "note": "Shared viewport and Lua widget support native frame-scoped picking; native/web acceptance not run.",
       "evidence": [
         "apps/studio-web/src/components/NativePreviewViewport.tsx",
         "apps/studio-web/src/panels/ExtensionsPanel.tsx",
@@ -57,8 +57,11 @@
     },
     "inspector": {
       "status": "not_run",
-      "note": "Planned; no runtime acceptance yet.",
-      "evidence": []
+      "note": "Read-only preview object identity returned; main Scene and inspector selection intentionally unchanged.",
+      "evidence": [
+        "apps/studio-native/StudioPreviewRenderer.cpp",
+        "apps/studio-web/src/components/NativePreviewViewport.tsx"
+      ]
     },
     "persistence": {
       "status": "not_applicable",
@@ -97,7 +100,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 1 and 2a focused ownership/readback tests passed previously; updated stage 2b ownership test passed GCC/Clang Release with exact Git blob identity. Full Studio/native GPU checks not run. Stage 2b scheduler/delivery standalone tests passed GCC and Clang Release (4 executions; 7 exact Git blob hashes). Map read scope standalone test passed GCC/Clang Release with three exact blob hashes; no MapDoc/native link or GPU acceptance. Portable asset audit fixture passed GCC/Clang Release with three exact blob hashes; no linked Studio or GPU acceptance. Portable asset versions fixture passed GCC 14.2 and Clang 17 Release with three exact blob hashes; no linked Studio or GPU acceptance. Planet/primitive native integration not run. Linked studio_preview_gpu acceptance registered for Metal/Linux Vulkan; not built or run. GPU fixture expanded with post-submission close, stale texture rejection and surviving camera; native execution NOT RUN. Portable WebView owner regression registered; execution not recorded.",
+      "note": "Stage 1 and 2a focused ownership/readback tests passed previously; updated stage 2b ownership test passed GCC/Clang Release with exact Git blob identity. Full Studio/native GPU checks not run. Stage 2b scheduler/delivery standalone tests passed GCC and Clang Release (4 executions; 7 exact Git blob hashes). Map read scope standalone test passed GCC/Clang Release with three exact blob hashes; no MapDoc/native link or GPU acceptance. Portable asset audit fixture passed GCC/Clang Release with three exact blob hashes; no linked Studio or GPU acceptance. Portable asset versions fixture passed GCC 14.2 and Clang 17 Release with three exact blob hashes; no linked Studio or GPU acceptance. Planet/primitive native integration not run. Linked studio_preview_gpu acceptance registered for Metal/Linux Vulkan; not built or run. GPU fixture expanded with post-submission close, stale texture rejection and surviving camera; native execution NOT RUN. Portable WebView owner regression registered; execution not recorded. Native GPU fixture extended for owner/frame picking; not run.",
       "evidence": [
         "apps/studio-native/tests/StudioPreviewReadbackTests.cpp",
         "docs/agent-handoffs/studio-preview-sessions-stage1.md",
@@ -126,7 +129,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage2b-planet-primitives.md",
         "docs/agent-handoffs/studio-preview-sessions-stage2b-gpu-lifecycle.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3a-web-bridge.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage3b-html5.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage3b-html5.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage3c-picking.md"
       ]
     },
     "documentation": {
@@ -191,7 +195,8 @@
     "apps/studio-web/src/components/nativePreviewLogic.ts",
     "apps/studio-web/src/components/NativePreviewViewport.tsx",
     "apps/studio-web/src/components/NativePreviewViewport.css",
-    "docs/agent-handoffs/studio-preview-sessions-stage3b-html5.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage3b-html5.md",
+    "docs/agent-handoffs/studio-preview-sessions-stage3c-picking.md"
   ],
   "traits": {
     "editable": false,
@@ -209,7 +214,8 @@
       "studio.previewSession.reload",
       "studio.previewSession.submit",
       "studio.previewSession.poll",
-      "studio.previewSession.close"
+      "studio.previewSession.close",
+      "studio.previewSession.pick"
     ]
   },
   "test_reports": []

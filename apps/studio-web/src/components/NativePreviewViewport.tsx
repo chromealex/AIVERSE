@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { invoke, nativeConnected } from '../bridge';
-import type { StudioPreviewCamera } from '../types';
-import { previewCamera, previewExtent, orbitPreview, zoomPreview } from './nativePreviewLogic';
+import type { StudioPreviewCamera, StudioPreviewPick } from '../types';
+import { previewCamera, previewExtent, orbitPreview, zoomPreview, previewPickPoint } from './nativePreviewLogic';
 import './NativePreviewViewport.css';
 
 export interface NativePreviewViewportProps {
@@ -9,15 +9,20 @@ export interface NativePreviewViewportProps {
   map?:string;
   title?:string;
   initialCamera?:Partial<StudioPreviewCamera>;
+  onPick?:(result:StudioPreviewPick)=>void;
 }
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e);
 /** Shared image-backed native viewport. No browser renderer or global Scene overlay. */
-export default function NativePreviewViewport({project,map='',title='3D preview',initialCamera}:NativePreviewViewportProps){
+export default function NativePreviewViewport({project,map='',title='3D preview',initialCamera,onPick}:NativePreviewViewportProps){
   const area=useRef<HTMLDivElement>(null);
   const camera=useRef(previewCamera(initialCamera));
   const cameraVersion=useRef(0);
   const extent=useRef({width:384,height:256});
-  const drag=useRef<{id:number;x:number;y:number}|null>(null);
+  const drag=useRef<{id:number;x:number;y:number;travel:number}|null>(null);
+  const displayed=useRef<{session:string;ticket:string;generation:string;width:number;height:number;version:number}|null>(null);
+  const hovered=useRef(false);
+  const pickSerial=useRef(0);
+  const [picked,setPicked]=useState('');
   const [visible,setVisible]=useState(false);
   const [image,setImage]=useState('');
   const [status,setStatus]=useState('Waiting for native preview');
@@ -35,13 +40,13 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
     return()=>{ro.disconnect();io.disconnect();document.removeEventListener('visibilitychange',visibility);};
   },[]);
   useEffect(()=>{
-    setImage('');
+    displayed.current=null;pickSerial.current++;setPicked('');setImage('');
     if(!project||!visible)return;
     if(!nativeConnected()){setStatus('Native Studio required');return;}
     let stopped=false,session='',ticket:string|undefined,submittedVersion=-1,appliedVersion=-1;
     let timer:ReturnType<typeof setTimeout>|undefined;
     const close=(id:string)=>{void invoke('studio.previewSession.close',{session:id}).catch(()=>{});};
-    const stop=()=>{stopped=true;if(timer!==undefined)clearTimeout(timer);if(session){close(session);session='';}};
+    const stop=()=>{stopped=true;displayed.current=null;pickSerial.current++;if(timer!==undefined)clearTimeout(timer);if(session){close(session);session='';}};
     const schedule=()=>{if(!stopped)timer=setTimeout(()=>void step(),180);};
     const step=async()=>{
       if(stopped||!session)return;
@@ -59,14 +64,22 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
         if(frame.ready&&frame.ticket===ticket){
           ticket=undefined;
           if(submittedVersion===cameraVersion.current){
-            if(frame.error){setImage('');setStatus(frame.error);}
-            else if(frame.url?.startsWith('data:image/png;base64,')){setImage(frame.url);setStatus('');}
-            else {setImage('');setStatus('Invalid native preview frame');}
+            if(frame.error){displayed.current=null;setImage('');setStatus(frame.error);}
+            else if(frame.url?.startsWith('data:image/png;base64,')&&frame.ticket&&frame.generation&&frame.width&&frame.height){
+              displayed.current={session:id,ticket:frame.ticket,generation:frame.generation,width:frame.width,height:frame.height,version:submittedVersion};
+              setImage(frame.url);setStatus('');
+            }
+            else {displayed.current=null;setImage('');setStatus('Invalid native preview frame');}
           }
         }
         // A dropped generation has no completion. Retrying submit is safe:
         // native backpressure rejects while an older ticket is outstanding.
-        if(appliedVersion===cameraVersion.current){
+        // Keep the displayed frame resident while the pointer is over it,
+        // unless its camera or extent needs a refresh. This is not a GPU lease:
+        // other sessions may evict it; native picking then returns unavailable.
+        const shown=displayed.current;
+        const needsFrame=!shown||shown.version!==appliedVersion||shown.width!==extent.current.width||shown.height!==extent.current.height;
+        if(appliedVersion===cameraVersion.current&&(!hovered.current||needsFrame)){
           const result=await invoke('studio.previewSession.submit',{session:id,...extent.current});
           if(stopped)return;
           if(result.accepted&&result.ticket){ticket=result.ticket;submittedVersion=appliedVersion;}
@@ -88,17 +101,37 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
     return()=>{window.removeEventListener('pagehide',stop);stop();};
   },[project,map,visible,revision]);
 
-  const change=(c:StudioPreviewCamera)=>{camera.current=c;cameraVersion.current++;setOrtho(c.ortho);};
+  const change=(c:StudioPreviewCamera)=>{camera.current=c;cameraVersion.current++;pickSerial.current++;setPicked('');setOrtho(c.ortho);};
+  const pick=async(x:number,y:number)=>{
+    const shown=displayed.current,node=area.current;
+    if(!shown||!node||shown.version!==cameraVersion.current)return;
+    const rect=node.getBoundingClientRect();
+    const point=previewPickPoint(x-rect.left,y-rect.top,rect.width,rect.height,shown.width,shown.height);
+    if(!point)return;
+    const serial=++pickSerial.current;
+    try{
+      const result=await invoke('studio.previewSession.pick',{session:shown.session,ticket:shown.ticket,generation:shown.generation,...point});
+      if(serial!==pickSerial.current||displayed.current!==shown)return;
+      if(!result.available){displayed.current=null;setPicked('Frame changed; click again after refresh');return;}
+      setPicked(result.hit?(result.entityId||result.objectId||'Object'):'No object');
+      onPick?.(result);
+    }catch(e){if(serial===pickSerial.current)setPicked(errorText(e));}
+  };
   const down=(e:PointerEvent<HTMLDivElement>)=>{
     if(e.button!==0)return;e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current={id:e.pointerId,x:e.clientX,y:e.clientY};
+    drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,travel:0};
   };
   const move=(e:PointerEvent<HTMLDivElement>)=>{
     const d=drag.current;if(!d||d.id!==e.pointerId)return;
-    change(orbitPreview(camera.current,e.clientX-d.x,e.clientY-d.y));
-    drag.current={id:d.id,x:e.clientX,y:e.clientY};
+    const dx=e.clientX-d.x,dy=e.clientY-d.y;
+    const travel=d.travel+Math.hypot(dx,dy);
+    if(travel>4)change(orbitPreview(camera.current,dx,dy));
+    drag.current={id:d.id,x:e.clientX,y:e.clientY,travel};
   };
-  const end=(e:PointerEvent<HTMLDivElement>)=>{if(drag.current?.id===e.pointerId)drag.current=null;};
+  const end=(e:PointerEvent<HTMLDivElement>)=>{
+    const d=drag.current;if(d?.id!==e.pointerId)return;drag.current=null;
+    if(e.type==='pointerup'&&d.travel+Math.hypot(e.clientX-d.x,e.clientY-d.y)<=4)void pick(e.clientX,e.clientY);
+  };
   useEffect(()=>{
     const node=area.current;if(!node)return;
     const wheel=(e:WheelEvent)=>{e.preventDefault();change(zoomPreview(camera.current,e.deltaY));};
@@ -112,10 +145,11 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
       <button type="button" className="au-button au-button--sm" onClick={()=>setRevision(v=>v+1)}>Reload</button>
     </div>
     <div ref={area} className="native-preview__area" onPointerDown={down} onPointerMove={move}
+      onPointerEnter={()=>{hovered.current=true;}} onPointerLeave={()=>{hovered.current=false;}}
       onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}>
       {image&&<img src={image} alt={title} draggable={false}/>}
       {status&&<span className="native-preview__status" role="status">{status}</span>}
     </div>
-    <small className="native-preview__hint">Drag to orbit · Scroll to zoom</small>
+    <small className="native-preview__hint">Click to pick · Drag to orbit · Scroll to zoom{picked?' · '+picked:''}</small>
   </section>;
 }

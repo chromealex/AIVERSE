@@ -128,6 +128,15 @@ int aiverseMain(int argc,char** argv){
         require(dominant(first.pixels.rgba,0)>128,"Red textured cube absent from camera A");
         require(dominant(second.pixels.rgba,1)>128,"Green sphere absent from camera B");
         require(first.pixels.rgba!=second.pixels.rgba,"Camera outputs identical");
+        const auto leftPick=renderer.pick(11,a,first.frame.ticket,first.frame.generation,.5,.5);
+        const auto rightPick=renderer.pick(22,b,second.frame.ticket,second.frame.generation,.5,.5);
+        require(leftPick.getBool("available")&&leftPick.getBool("hit")&&leftPick.getStr("entityId")=="red","Camera A picking mismatch");
+        require(rightPick.getBool("available")&&rightPick.getBool("hit")&&rightPick.getStr("entityId")=="green","Camera B picking mismatch");
+        bool denied=false;
+        try{(void)renderer.pick(22,a,first.frame.ticket,first.frame.generation,.5,.5);}
+        catch(const std::invalid_argument&){denied=true;}
+        require(denied,"Cross-owner pick admitted");
+        require(!renderer.pick(11,a,first.frame.ticket,first.frame.generation+1,.5,.5).getBool("available"),"Wrong pick generation admitted");
 
         // A successful queued frame must not leak pixels after an external
         // texture edit. The replacement is deliberately the same byte size.
@@ -147,6 +156,7 @@ int aiverseMain(int argc,char** argv){
         ta=renderer.submit(11,a,160,160,source);require(bool(ta),"Resubmit rejected");settle(renderer);
         renderer.update(11,a,source.document,right);
         require(renderer.take(11).empty(),"Old camera pixels published");
+        require(!renderer.pick(11,a,first.frame.ticket,first.frame.generation,.5,.5).getBool("available"),"Stale camera pick admitted");
         ta=renderer.submit(11,a,160,160,source);require(bool(ta),"Updated camera rejected");
         renderer.service();
         require(renderer.submittedCount()==1&&renderer.inFlightCount()==1,

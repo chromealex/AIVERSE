@@ -360,6 +360,10 @@ public:
     std::vector<std::string> takeFinishedThumbnails();
     std::string pick(float x, float y, float width, float height,
                      const editor::MapDoc& map, bool fpsProject) const;
+    // Only the most recently captured offscreen camera; does not change
+    // interactive camera state. Renderer validates ticket and source first.
+    std::optional<std::string> pickPreviewCapture(float x,float y,float width,float height,
+                         const editor::MapDoc& map,bool fpsProject)const;
     void orbit(float dx, float dy);
     void zoom(float wheel);
     void pan(float dx, float dy);
@@ -837,6 +841,9 @@ private:
     // Camera actually submitted/picked: clip planes follow distance, ortho keeps
     // its framing from `distance` while the eye stays inside the depth range.
     render::Camera viewCamera() const;
+    std::optional<render::Camera> previewCaptureCamera_;
+    std::string pickWithCamera(const render::Camera& view,float x,float y,float width,float height,
+                               const editor::MapDoc& map,bool fpsProject)const;
     bool orientationGizmo_ = false;
     TransformTool tool_ = TransformTool::Move;
     StudioRegionBorders regionBorders_;

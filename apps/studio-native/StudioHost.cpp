@@ -634,6 +634,11 @@ std::vector<StudioPreviewRenderer::Output> StudioHost::pollPreviewFrames(Preview
         if(binding.owner==owner)refreshPreviewBinding(id,binding);
     return onScene([&]{return previewRenderer_->take(owner);});
 }
+Json StudioHost::pickPreviewFrame(PreviewId owner,PreviewId session,PreviewId ticket,PreviewId generation,double u,double v){
+    auto& binding=requirePreviewBinding(owner,session);
+    refreshPreviewBinding(session,binding);
+    return onScene([&]{return previewRenderer_->pick(owner,session,ticket,generation,u,v);});
+}
 void StudioHost::closePreviewSession(PreviewId owner,PreviewId session){
     requirePreviewBinding(owner,session);
     onScene([&]{platform_.sceneThreadScope([&]{previewRenderer_->close(owner,session);});
@@ -5735,6 +5740,9 @@ bool StudioHost::handlePreviewBridge(const Json& req,StudioPreviewWebOwners::Vie
                 const auto ticket=submitPreviewFrame(owner,id,w,h);
                 result.set("accepted",Json::fromBool(ticket.has_value()));
                 if(ticket)result.set("ticket",Json::string(std::to_string(*ticket)));
+            }else if(action=="pick"){
+                if(!p["u"].isNumber()||!p["v"].isNumber())throw std::invalid_argument("Preview pick coordinates required");
+                result=pickPreviewFrame(owner,id,readId("ticket"),readId("generation"),p["u"].toDouble(),p["v"].toDouble());
             }else if(action=="poll"){
                 auto frames=pollPreviewFrames(owner);
                 result.set("ready",Json::fromBool(!frames.empty()));
