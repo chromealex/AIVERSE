@@ -1,12 +1,14 @@
 import base64
 import hashlib
+import hmac
+import time
 import pathlib
 import sys
 import tempfile
 import unittest
 
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[2]/"tools"/"agent_bridge"))
-from store import Store, BridgeError
+from store import Store, BridgeError, proposal_auth_message
 from package_plugin import package
 
 # Header-only synthetic fixture; the mailbox does not decode PNG.
@@ -40,6 +42,12 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(self.store.propose_patch(self.agent,self.fb,self.patch,"Material","material:wood",PAYLOAD)["status"],"queued")
         proposal=self.store.get_patch(self.device,self.patch)
         self.assertTrue(proposal["requires_local_approval"])
+        self.assertGreater(proposal["expires"],int(time.time()))
+        message=proposal_auth_message(self.fb,proposal["envelope"],proposal["expires"])
+        self.assertEqual(proposal["mac"],hmac.new(self.device.encode(),message,hashlib.sha256).hexdigest())
+        tampered=dict(proposal["envelope"],target="material:other")
+        self.assertNotEqual(proposal["mac"],hmac.new(self.device.encode(),
+            proposal_auth_message(self.fb,tampered,proposal["expires"]),hashlib.sha256).hexdigest())
         self.assertEqual(proposal["envelope"]["scope"]["sessionId"],self.one["session"])
         self.assertEqual(proposal["envelope"]["payloadSha256"],hashlib.sha256(b"material candidate").hexdigest())
         self.store.report_patch(self.device,self.patch,"accepted","verified locally")
