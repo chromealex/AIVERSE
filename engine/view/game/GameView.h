@@ -451,6 +451,9 @@ public:
     // exact publication on restore; never restore into a replacement model.
     std::optional<render::Material> livePatchMaterialCopy(size_t type,size_t choice,
         const view::LiveAppearanceMaterialTarget& target) const;
+    bool publishLivePatchCpuTextures(size_t type,size_t choice,
+        const view::LiveAppearanceMaterialTarget& target,const render::texture_graph::Program& program,
+        const std::vector<render::Image>& images,std::string_view generation);
     bool restoreLivePatchMaterial(size_t type,size_t choice,
         const view::LiveAppearanceMaterialTarget& target,const render::Material& original);
     bool publishScalarPbr(size_t type,size_t choice,const view::LiveAppearanceMaterialTarget& target,
