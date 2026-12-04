@@ -1,0 +1,11 @@
+{
+  "sha": "5b941a9f1a33faf1cd11f7ea2c8ec69659347fdc",
+  "argv": [
+    "bash",
+    "-ec",
+    "\nctest --test-dir \"$B\" -R \"^studio_(asset_transfers|owner_history|asset_catalog|session)$\" --no-tests=error --output-on-failure\nAIVERSE_AGENT_LINK_DIR=\"$B/pair-links\" \"$B/apps/studio-native/aiverse_studio_session_tests\" --model-folder\npython3.12 -B tools/mcp/audit_registry.py \"$B/aiversemcp\" --engine \"$PWD\" --feature-manifest docs/features/studio-model-folder-history.json\npython3.12 -B tools/skills/catalog.py check\npython3.12 -B tools/skills/audit.py --strict\npython3.12 -B tools/site/build.py check\npython3.12 -B -m unittest discover -s tools/studio -p \"test_*.py\"\ncd \"$B/web-src/apps/studio-web\"\nexport npm_config_cache=\"$B/npm-cache\"\nnpm run typecheck\nnpm run test:history\nnpm run test:web >\"$B/pair-web-verified.log\"\ngrep \"^# pass \" \"$B/pair-web-verified.log\"\n"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/studio-model-folder-20261204.log.txt",
+  "sha256": "404bb8fa45784e9bf272864e01643174342d1ba366bf3ad00012e0e2d5c1fa04"
+}

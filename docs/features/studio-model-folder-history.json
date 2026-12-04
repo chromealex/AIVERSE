@@ -3,19 +3,29 @@
   "id": "studio-model-folder-history",
   "owner": "Studio",
   "changed_paths": [
+    "apps/editor/core/Workspace.cpp",
     "apps/studio-native/StudioAssetTransfers.cpp",
     "apps/studio-native/StudioAssetTransfers.h",
-    "apps/studio-native/tests/StudioAssetTransferTests.cpp",
-    "skills/editor/studio-ui/SKILL.md",
-    "docs/devlog/systems.json",
-    "docs/agents/feature-policy.json",
-    "apps/editor/core/Workspace.cpp",
     "apps/studio-native/StudioSession.cpp",
+    "apps/studio-native/tests/StudioAssetTransferTests.cpp",
     "apps/studio-native/tests/StudioSessionTests.cpp",
     "apps/studio-web/src/panels/HistoryPanel.tsx",
     "apps/studio-web/src/panels/historyLogic.ts",
     "apps/studio-web/src/types.ts",
-    "apps/studio-web/tests/historyLogic.test.mjs"
+    "apps/studio-web/tests/historyLogic.test.mjs",
+    "docs/agent-handoffs/linux-egl-forest-2026-12-04.md",
+    "docs/agent-handoffs/studio-model-folder-initial-2026-12-04.md",
+    "docs/agent-handoffs/studio-model-folder-journal-2026-12-04.md",
+    "docs/agent-handoffs/studio-model-folder-panel-2026-12-04.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-04-studio-model-folder.json",
+    "docs/devlog/media/2026-12-04-studio-model-folder/history-0.png",
+    "docs/devlog/media/2026-12-04-studio-model-folder/history-2.png",
+    "docs/devlog/systems.json",
+    "docs/handoff/studio-html5/model-folder-journal-2026-12-04.md",
+    "docs/handoff/studio-html5/model-folder-panel-2026-12-04.md",
+    "docs/studio-model-folder-history.md",
+    "skills/editor/studio-ui/SKILL.md"
   ],
   "traits": {
     "editable": true,
@@ -25,94 +35,141 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Verify atomic navigation of nested model versions and folder moves.",
-      "evidence": []
+      "status": "pass",
+      "note": "Atomic glTF or GLB replacement and containing folder navigation, including interrupted exchanges.",
+      "evidence": [
+        "apps/studio-native/StudioAssetTransfers.cpp",
+        "apps/studio-native/tests/StudioAssetTransferTests.cpp"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Verify atomic navigation of nested model versions and folder moves.",
-      "evidence": []
+      "status": "pass",
+      "note": "The existing Studio asset history coordinator owns the journal and persistent cursor. UI supplies only direction, mode and version.",
+      "evidence": [
+        "apps/studio-native/StudioAssetTransfers.cpp",
+        "apps/studio-native/StudioSession.cpp"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Verify atomic navigation of nested model versions and folder moves.",
-      "evidence": []
+      "status": "pass",
+      "note": "Nested moves carry parent tree identities. Legacy journals stay readable.",
+      "evidence": [
+        "apps/studio-native/StudioAssetTransfers.h",
+        "apps/studio-native/StudioAssetTransfers.cpp"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Verify atomic navigation of nested model versions and folder moves.",
-      "evidence": []
+      "status": "pass",
+      "note": "Studio UI skill covers paired navigation and supported scope. Catalog and strict audit passed.",
+      "evidence": [
+        "skills/editor/studio-ui/SKILL.md"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Verify atomic navigation of nested model versions and folder moves.",
-      "evidence": []
+      "status": "pass",
+      "note": "Verified registry metadata and owner step on the authenticated native Studio link including confirmation and stale version refusal.",
+      "evidence": [
+        "apps/studio-native/tests/StudioSessionTests.cpp",
+        "docs/evidence/studio-model-folder-20261204.json"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Verify atomic navigation of nested model versions and folder moves.",
-      "evidence": []
+      "status": "pass",
+      "note": "Inspected real WKWebView and exercised Undo and Redo with the native bridge. Narrow dock verified.",
+      "evidence": [
+        "docs/agent-handoffs/studio-model-folder-panel-2026-12-04.md",
+        "apps/studio-web/src/panels/HistoryPanel.tsx"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Verify atomic navigation of nested model versions and folder moves.",
-      "evidence": []
+      "status": "pass",
+      "note": "Asset history advertises only adjacent eligible pairs. Existing property inspector is unchanged.",
+      "evidence": [
+        "apps/studio-web/src/panels/HistoryPanel.tsx",
+        "apps/studio-web/tests/historyLogic.test.mjs"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Verify atomic navigation of nested model versions and folder moves.",
-      "evidence": []
+      "status": "pass",
+      "note": "Tested reopen, cursor, five recovery phases and refusal after external sibling edits.",
+      "evidence": [
+        "apps/studio-native/tests/StudioAssetTransferTests.cpp",
+        "apps/studio-native/tests/StudioSessionTests.cpp"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Verify atomic navigation of nested model versions and folder moves.",
+      "status": "not_applicable",
+      "note": "History navigation is a file transaction. No graph nodes or graph execution participate.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Verify atomic navigation of nested model versions and folder moves.",
-      "evidence": []
+      "status": "pass",
+      "note": "Linear UI boundary check for two entries. Tree hashing streams payloads within existing tree and operation limits on explicit navigation only.",
+      "evidence": [
+        "apps/studio-native/StudioAssetTransfers.cpp",
+        "apps/studio-native/StudioSession.cpp"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Verify atomic navigation of nested model versions and folder moves.",
-      "evidence": []
+      "status": "pass",
+      "note": "macOS Release native Studio, Metal viewport and WKWebView verified. No Windows or Linux Studio claim.",
+      "evidence": [
+        "docs/agent-handoffs/studio-model-folder-panel-2026-12-04.md"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Verify atomic navigation of nested model versions and folder moves.",
-      "evidence": []
+      "status": "pass",
+      "note": "No additional packages. Existing filesystem, JSON, SQLite and StudioButton.",
+      "evidence": [
+        "apps/studio-native/StudioAssetTransfers.cpp",
+        "apps/studio-web/src/panels/HistoryPanel.tsx"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Verify atomic navigation of nested model versions and folder moves.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native asset and session tests exercised isolated temporary projects.",
+      "evidence": [
+        "docs/evidence/studio-model-folder-20261204.json"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Verify atomic navigation of nested model versions and folder moves.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native --model-folder-fixture and documented Pack folder example.",
+      "evidence": [
+        "apps/studio-native/tests/StudioSessionTests.cpp",
+        "docs/studio-model-folder-history.md"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Verify atomic navigation of nested model versions and folder moves.",
-      "evidence": []
+      "status": "pass",
+      "note": "Studio CTests, linked regression, UI contracts, typecheck, frontend tests and site checks.",
+      "evidence": [
+        "docs/evidence/studio-model-folder-20261204.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Verify atomic navigation of nested model versions and folder moves.",
-      "evidence": []
+      "status": "pass",
+      "note": "Separate native journal and user interface handoffs.",
+      "evidence": [
+        "docs/agent-handoffs/studio-model-folder-panel-2026-12-04.md",
+        "docs/agent-handoffs/studio-model-folder-journal-2026-12-04.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Verify atomic navigation of nested model versions and folder moves.",
-      "evidence": []
+      "status": "pass",
+      "note": "Describes paired versus single actions and limits.",
+      "evidence": [
+        "docs/studio-model-folder-history.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Verify atomic navigation of nested model versions and folder moves.",
-      "evidence": []
+      "status": "pass",
+      "note": "Editor feature illustrated by two native Studio window captures.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-04-studio-model-folder.json",
+        "docs/devlog/media/2026-12-04-studio-model-folder/history-0.png",
+        "docs/devlog/media/2026-12-04-studio-model-folder/history-2.png"
+      ]
     }
   },
   "integrations": {
@@ -136,5 +193,7 @@
       "studio_owner_history_step"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/studio-model-folder-20261204.json"
+  ]
 }
