@@ -1,5 +1,5 @@
 #include "engine/livepatch/MaterialPatch.h"
-#include "engine/livepatch/TextureGraphPatch.h"
+#include "engine/livepatch/TextureAuto.h"
 #include "engine/agent_bridge/ProposalAuth.h"
 #include <cstdlib>
 #include <iostream>
@@ -90,5 +90,31 @@ int main(){
     check(s.preview(barrier,graphProposal.envelope.patchId)==Result::Preparing);
     check(s.discard(barrier,graphProposal.envelope.patchId)==Result::Ok);
     check(publications==1&&rollbacks==1&&releases==2&&s.resumeAllowed());
+    check(chooseTextureRoute(true,true,16,1)==TextureRoute::Cpu);
+    check(chooseTextureRoute(true,true,256,2)==TextureRoute::Gpu);
+    check(chooseTextureRoute(true,false,256,2)==TextureRoute::Cpu);
+    check(chooseTextureRoute(false,true,256,2)==TextureRoute::Refused);
+    check(chooseTextureRoute(true,true,512,32)==TextureRoute::Refused);
+    check(chooseTextureRoute(true,true,0,1)==TextureRoute::Refused);
+    const auto graph=aiverse::Json::parse(R"({"version":1,"size":16,"nodes":[{"id":"c","op":"color","inputs":[],"properties":{"value":[0.2,0.3,0.4]}},{"id":"a","op":"constant","inputs":[],"properties":{"value":0.5}}],"outputs":{"color":"c","ao":"a"}})");
+    const auto set=evaluateCpuTextureSet(graph);
+    check(set.images.size()==2&&set.program.outputs.begin()->first=="ao");
+    check(set.images[0].width==16&&set.images[0].height==16&&set.images[0].rgba.size()==1024);
+    check(set.images[0].rgba[0]==128&&set.images[1].rgba[0]==51&&set.images[1].rgba[3]==255);
+    CpuTextureJob job;
+    check(job.start(graph));
+    auto wait=[&] {
+        const auto until=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+        auto state=Preparation::Pending;
+        while(state==Preparation::Pending&&std::chrono::steady_clock::now()<until) {
+            state=job.poll();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return state;
+    };
+    check(wait()==Preparation::Ready);
+    auto baked=job.take();check(baked&&baked->images[1].rgba==set.images[1].rgba);
+    check(!job.take());
+    check(job.start(graph));job.cancel();check(!job.take());
     std::cout<<"LivePatch material adapter checks passed\n";
 }
