@@ -1,0 +1,13 @@
+{
+  "name": "Universal AI: Waypoint Laboratory",
+  "id": "org.aiverse.universal_ai.waypoints",
+  "version": "1.0",
+  "module": "game",
+  "rules": "rules.json",
+  "maps": [
+    {
+      "file": "maps/waypoints.json",
+      "title": "Three planners, one movement owner"
+    }
+  ]
+}
