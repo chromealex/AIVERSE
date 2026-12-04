@@ -153,8 +153,8 @@
       ]
     },
     "tests": {
-      "status": "pass",
-      "note": "Imported-normal bit fixture, actual Galaxy logs, paired readbacks and shader permutation compiles. GLSL ES mobile shader combinations and 55 paired RGBA8 draws, 251 G-buffer checks.",
+      "status": "not_run",
+      "note": "Pending linked single-draw and batched shader checks and device verification.",
       "evidence": [
         "tests/render/sun_shadow_slope_glsl_test.cpp",
         "docs/evidence/strata-unlit-galaxy-20261204.jsonl",
@@ -166,7 +166,8 @@
         "docs/evidence/strata-mobile-galaxy-20261204.json",
         "docs/evidence/strata-mobile-light-20261204.json",
         "docs/evidence/planet-mobile-checks-20261204.json",
-        "docs/agent-handoffs/planet-mobile-integration-2026-12-04.md"
+        "docs/agent-handoffs/planet-mobile-integration-2026-12-04.md",
+        "docs/agent-handoffs/strata-single-draw-initial-2026-12-04.md"
       ]
     },
     "handoff": {
