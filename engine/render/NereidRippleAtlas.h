@@ -1,11 +1,15 @@
 // Compact per-view ripple packet storage, independent of graphics backend.
 #pragma once
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <cstring>
+#include <limits>
+#include <utility>
 #include <vector>
 
 namespace aiverse::render {
@@ -14,6 +18,8 @@ struct NereidRippleAtlasStats {
     bool requested=false,prepared=false,active=false,fallback=false;
     uint32_t events=0,uniquePackets=0,draws=0;
     uint64_t textureBytes=0,uniformBytes=0,legacyUniformBytes=0;
+    uint64_t residentBytes=0;
+    uint32_t allocations=0,reuses=0,unchangedHits=0,uploadRegions=0,poolBusy=0,uploadFailures=0;
 };
 class NereidRippleAtlas {
     using Key=std::vector<std::array<uint32_t,8>>;
@@ -22,6 +28,7 @@ class NereidRippleAtlas {
 public:
     static constexpr uint32_t width=256,maxEvents=4096,maxDrawItems=4096;
     static constexpr uint32_t legacyUniformBytes=672,compactUniformBytes=176;
+    static constexpr uint32_t maxRows=maxEvents*2/width,poolSlots=6;
     // Preserve original active-event order, exact float bits and associated
     // shape. Empty holes disappear; identical ordered packets share ranges.
     template<class V>
@@ -57,8 +64,56 @@ public:
     uint32_t height()const{return uint32_t((texels_.size()+width-1)/width);}
     // Upload once, before graphics encoders. Keep actual event count separate
     // from row padding; empty atlas is not submitted by the renderer.
+    const std::vector<std::array<float,4>>& texels()const{return texels_;}
     std::vector<std::array<float,4>> padded()const{
         auto data=texels_;data.resize(size_t(width)*height());return data;
     }
 };
+using NereidRippleTexel=std::array<float,4>;
+struct NereidRippleAtlasSpan {uint32_t x=0,y=0,width=0;};
+struct NereidRippleAtlasSlotState {
+    bool allocated=false,valid=false;
+    uint64_t fence=0;
+    std::vector<NereidRippleTexel> shadow;
+};
+inline bool rippleAtlasIdentical(const NereidRippleAtlasSlotState& slot,
+        const std::vector<NereidRippleTexel>& data){
+    return slot.allocated&&slot.valid&&slot.shadow.size()==data.size()&&
+        (data.empty()||std::memcmp(slot.shadow.data(),data.data(),data.size()*sizeof(data[0]))==0);
+}
+inline bool rippleAtlasWritable(const NereidRippleAtlasSlotState& slot,uint64_t completed){
+    return !slot.allocated||(!slot.fence||(completed&&slot.fence<=completed));
+}
+struct NereidRippleAtlasSelection {size_t slot=std::numeric_limits<size_t>::max();bool unchanged=false;};
+template<class Slots>
+NereidRippleAtlasSelection selectRippleAtlasSlot(const Slots& slots,
+        const std::vector<NereidRippleTexel>& data,uint64_t submission,uint64_t completed){
+    // No CPU frame-number heuristic. An identical immutable payload can be
+    // sampled by another view while still in flight, but never overwritten.
+    if(!submission||completed>=submission)return {};
+    for(size_t i=0;i<slots.size();++i)
+        if(rippleAtlasIdentical(slots[i],data))return {i,true};
+    for(size_t i=0;i<slots.size();++i)
+        if(slots[i].allocated&&rippleAtlasWritable(slots[i],completed))return {i,false};
+    for(size_t i=0;i<slots.size();++i)
+        if(!slots[i].allocated)return {i,false};
+    return {};
+}
+inline std::vector<NereidRippleAtlasSpan> rippleAtlasDirtySpans(
+        const NereidRippleAtlasSlotState& slot,const std::vector<NereidRippleTexel>& data){
+    std::vector<NereidRippleAtlasSpan> spans;
+    constexpr size_t width=NereidRippleAtlas::width;
+    for(size_t begin=0;begin<data.size();begin+=width){
+        const auto end=std::min(begin+width,data.size());
+        size_t first=end,last=begin;
+        for(size_t i=begin;i<end;++i){
+            if(!slot.valid||i>=slot.shadow.size()||
+               std::memcmp(&slot.shadow[i],&data[i],sizeof(data[i]))!=0){
+                first=std::min(first,i);last=i;
+            }
+        }
+        if(first!=end)spans.push_back({uint32_t(first-begin),uint32_t(begin/width),uint32_t(last-first+1)});
+    }
+    return spans;
+}
 }

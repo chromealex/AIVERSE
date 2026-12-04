@@ -2066,6 +2066,13 @@ struct Bench {
             r.set("nereidRippleAtlasUniquePackets",Json::number(int64_t(rippleAtlas.uniquePackets)));
             r.set("nereidRippleAtlasDraws",Json::number(int64_t(rippleAtlas.draws)));
             r.set("nereidRippleAtlasTextureBytes",Json::number(int64_t(rippleAtlas.textureBytes)));
+            r.set("nereidRippleAtlasResidentBytes",Json::number(int64_t(rippleAtlas.residentBytes)));
+            r.set("nereidRippleAtlasAllocations",Json::number(int64_t(rippleAtlas.allocations)));
+            r.set("nereidRippleAtlasReuses",Json::number(int64_t(rippleAtlas.reuses)));
+            r.set("nereidRippleAtlasUnchangedHits",Json::number(int64_t(rippleAtlas.unchangedHits)));
+            r.set("nereidRippleAtlasUploadRegions",Json::number(int64_t(rippleAtlas.uploadRegions)));
+            r.set("nereidRippleAtlasPoolBusy",Json::number(int64_t(rippleAtlas.poolBusy)));
+            r.set("nereidRippleAtlasUploadFailures",Json::number(int64_t(rippleAtlas.uploadFailures)));
             r.set("nereidRippleAtlasUniformBytes",Json::number(int64_t(rippleAtlas.uniformBytes)));
             r.set("nereidRippleAtlasLegacyUniformBytes",Json::number(int64_t(rippleAtlas.legacyUniformBytes)));
             const auto captureTransfer=renderer.nereidCaptureTransferStats();

@@ -436,7 +436,7 @@ void Renderer3D::shutdown() {
     for(auto p:macroTileMeshPipes_)if(p.valid())dev_->destroyPipeline(p);
     for(auto s:macroTileMeshShaders_)if(s.valid())dev_->destroyShader(s);
     macroTileMeshPipes_={};macroTileMeshShaders_={};macroTileMeshAttempted_=false;
-    retireRippleAtlas();
+    destroyRippleAtlasPoolAfterIdle();
     for (auto p : {litPipe_, litBlendPipe_, mobileBlendPipe_, rippleAtlasPipe_, shadowPipe_, linePipe_, triPipe_})
         if(p.valid())dev_->destroyPipeline(p);
     for (auto s : {litShader_, mobileBlendShader_, rippleAtlasShader_, shadowShader_, colorShader_})
@@ -2652,12 +2652,21 @@ void Renderer3D::closeSections() {
 }
 void Renderer3D::retireRippleAtlas(){
     rippleAtlasBinding_=false;
-    if(rippleAtlasTexture_.valid())retireRenderTargets(rippleAtlasTexture_);
     rippleAtlasTexture_={};rippleAtlasRanges_.clear();
+}
+void Renderer3D::destroyRippleAtlasPoolAfterIdle(){
+    retireRippleAtlas();
+    for(auto& texture:rippleAtlasPool_){
+        if(texture.valid())dev_->destroyTexture(texture);
+        texture={};
+    }
+    rippleAtlasPoolStates_={};
 }
 void Renderer3D::prepareRippleAtlas(gfx::PixelFormat targetFormat){
     retireRippleAtlas();
     rippleAtlasStats_={};rippleAtlasStats_.requested=rippleAtlasRequested_;
+    for(auto texture:rippleAtlasPool_)if(texture.valid())
+        rippleAtlasStats_.residentBytes+=uint64_t(NereidRippleAtlas::width)*NereidRippleAtlas::maxRows*sizeof(NereidRippleTexel);
     if(!rippleAtlasRequested_)return;
     if(!rippleAtlasPipe_.valid()||!mobileSingleCompare()||drawCallDebug_||studioDebugMode_!=0||
        items_.size()>NereidRippleAtlas::maxDrawItems||
@@ -2677,17 +2686,54 @@ void Renderer3D::prepareRippleAtlas(gfx::PixelFormat targetFormat){
         }
     }
     if(!atlas.eventCount()){rippleAtlasRanges_.clear();return;}
-    const auto pixels=atlas.padded();
-    gfx::TextureDesc td{};td.width=int(NereidRippleAtlas::width);td.height=int(atlas.height());
-    td.format=gfx::PixelFormat::RGBA32F;td.filter=gfx::Filter::Nearest;
-    td.data=pixels.data();td.label="NEREID immutable view ripple atlas";
-    rippleAtlasTexture_=dev_->createTexture(td);
-    if(!rippleAtlasTexture_.valid()){
-        rippleAtlasRanges_.clear();rippleAtlasStats_.fallback=true;return;
+    const auto submission=dev_->gpuSubmissionFence();
+    const auto completed=dev_->gpuCompletedFence();
+    const auto& pixels=atlas.texels();
+    const auto chosen=selectRippleAtlasSlot(rippleAtlasPoolStates_,pixels,submission,completed);
+    const auto fallback=[&](){rippleAtlasRanges_.clear();rippleAtlasStats_.fallback=true;};
+    if(!dev_->gpuHealthy()||chosen.slot>=rippleAtlasPool_.size()){
+        ++rippleAtlasStats_.poolBusy;fallback();return;
     }
+    auto& slot=rippleAtlasPoolStates_[chosen.slot];
+    auto& texture=rippleAtlasPool_[chosen.slot];
+    if(chosen.unchanged){
+        // Read-only sharing is safe even if a different camera in the
+        // current frame already sampled this exact immutable payload.
+        slot.fence=std::max(slot.fence,submission);
+        ++rippleAtlasStats_.unchangedHits;
+    }else{
+        if(!texture.valid()){
+            gfx::TextureDesc td{};td.width=int(NereidRippleAtlas::width);
+            td.height=int(NereidRippleAtlas::maxRows);
+            td.format=gfx::PixelFormat::RGBA32F;td.filter=gfx::Filter::Nearest;
+            td.label="NEREID persistent ripple atlas slot";
+            texture=dev_->createTexture(td);
+            if(!texture.valid()){fallback();return;}
+            slot.allocated=true;slot.valid=false;
+            ++rippleAtlasStats_.allocations;
+            rippleAtlasStats_.residentBytes+=uint64_t(td.width)*td.height*sizeof(NereidRippleTexel);
+        }else ++rippleAtlasStats_.reuses;
+        const auto spans=rippleAtlasDirtySpans(slot,pixels);
+        // Claim the submission BEFORE the first write. On a partial failure
+        // never publish the slot, never reuse until completion, and force a
+        // full upload of the next active prefix.
+        slot.fence=submission;slot.valid=false;
+        for(const auto& span:spans){
+            gfx::TextureUploadDesc upload{};
+            upload.x=int(span.x);upload.y=int(span.y);upload.width=int(span.width);upload.height=1;
+            upload.rowPitchBytes=int(span.width*sizeof(NereidRippleTexel));
+            upload.data=pixels.data()+size_t(span.y)*NereidRippleAtlas::width+span.x;
+            if(!dev_->updateTextureRegion(texture,upload)){
+                ++rippleAtlasStats_.uploadFailures;fallback();return;
+            }
+            ++rippleAtlasStats_.uploadRegions;
+            rippleAtlasStats_.textureBytes+=uint64_t(upload.rowPitchBytes);
+        }
+        slot.shadow=pixels;slot.valid=true;
+    }
+    rippleAtlasTexture_=texture;
     rippleAtlasStats_.prepared=true;rippleAtlasStats_.events=atlas.eventCount();
     rippleAtlasStats_.uniquePackets=atlas.uniquePackets();
-    rippleAtlasStats_.textureBytes=pixels.size()*sizeof(pixels[0]);
 }
 bool Renderer3D::bindMeshDrawState(const DrawItem& it) {
     if(!it.waterFlow.validForReplay())return false;
@@ -3658,7 +3704,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         }else encodeWater(it,0,1);
     }
     flushWater();
-    retireRippleAtlas(); // queue behind submitted work; no overwrite across cameras
+    retireRippleAtlas(); // slot fence protects immutable payload across views
     cpuSection("main.transparentModels");
     const uint32_t blendedStart = profile_.triangles[2];
     renderModels(2);

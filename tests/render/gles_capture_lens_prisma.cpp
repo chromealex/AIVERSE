@@ -134,8 +134,15 @@ Result run(gfx::Device& d,bool native,bool hdr,const Mesh& ground,const Mesh& wa
             r.render(pass,hdr?&post:nullptr);
             const auto atlasStats=r.nereidRippleAtlasStats();
             require(atlasStats.requested==atlas,"atlas override");
-            if(atlas)require(atlasStats.prepared&&atlasStats.active&&atlasStats.draws>0&&
-                atlasStats.events==2&&atlasStats.uniformBytes<atlasStats.legacyUniformBytes,"actual compact atlas route");
+            if(atlas){
+                require(atlasStats.prepared&&atlasStats.active&&atlasStats.draws>0&&
+                    atlasStats.events==2&&atlasStats.uniformBytes<atlasStats.legacyUniformBytes,"actual compact atlas route");
+                if(frame==0&&i==0)
+                    require(atlasStats.allocations==1&&atlasStats.textureBytes==64&&atlasStats.uploadRegions==1,
+                        "initial two-event prefix upload");
+                else require(atlasStats.allocations==0&&atlasStats.unchangedHits==1&&atlasStats.textureBytes==0,
+                    "same packet read-only camera/frame reuse");
+            }
             const auto stats=r.nereidCaptureTransferStats();
             require(stats.eligible&&stats.width==v.w&&stats.height==v.h,"full-size eligible capture");
             const bool newExtent=(frame==0&&i==0)||(frame==1&&i==1);

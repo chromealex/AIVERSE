@@ -11,6 +11,7 @@ on:
       - codex/nereid-ripple-lod-dec04
       - codex/nereid-ripple-index-dec04
       - codex/nereid-ripple-atlas-dec04
+      - codex/nereid-persistent-ripple-atlas-dec04
     paths:
       - '.github/workflows/nereid-gles-capture.yml'
       - 'tools/nereid/validate-gles-capture.sh'

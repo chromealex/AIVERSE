@@ -2538,7 +2538,8 @@ private:
     bool initMacroTileMeshPipelines();
     bool bindMeshDrawState(const DrawItem& item);
     void prepareRippleAtlas(gfx::PixelFormat targetFormat);
-    void retireRippleAtlas();
+    void retireRippleAtlas(); // release current view binding, not pooled storage
+    void destroyRippleAtlasPoolAfterIdle();
     void runMacroLocalTiles(const MacroOpaqueTileContext& context);
     void replayMacroTemporalReceivers(PostProcess& post,const gfx::PassDesc& mainPass,int w,int h);
     bool canSubmitStrataGpuPacket(const ModelItem& item,const GpuIndexedSelectionPacket& packet,int phase) const;
@@ -2646,6 +2647,8 @@ private:
     gfx::ShaderHandle rippleAtlasShader_;
     gfx::PipelineHandle rippleAtlasPipe_;
     gfx::TextureHandle rippleAtlasTexture_;
+    std::array<gfx::TextureHandle,NereidRippleAtlas::poolSlots> rippleAtlasPool_{};
+    std::array<NereidRippleAtlasSlotState,NereidRippleAtlas::poolSlots> rippleAtlasPoolStates_{};
     std::vector<NereidRippleAtlasRange> rippleAtlasRanges_;
     NereidRippleAtlasStats rippleAtlasStats_{};
     bool rippleAtlasRequested_=false,rippleAtlasBinding_=false;
