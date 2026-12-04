@@ -14,7 +14,9 @@
     "engine/livepatch/LivePatchSettingsAdapter.h",
     "engine/livepatch/MaterialPatch.h",
     "engine/livepatch/PausedFrame.h",
+    "engine/livepatch/TextureAuto.h",
     "engine/livepatch/TextureGraphPatch.h",
+    "engine/view/AppearanceAssetRegistry.h",
     "engine/view/game/GameLook.cpp",
     "engine/view/game/GameView.h",
     "skills/core/aiverse-hot-reload/SKILL.md",
@@ -30,7 +32,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 4: asynchronous procedural Texture Graph preparation using existing GameClient GPU owner, pinned prior Material, exact snapshot publication/rollback, local cancel and MARKUP verified refresh. GPU capability and CPU fallback pending.",
+      "note": "Stage 5: common cost/capability-based CPU/GPU texture generation with pre-publication fallback, bounded CPU job, same appearance transaction and rollback. Actual GPU/CPU upload and platform parity unverified.",
       "evidence": []
     },
     "architecture": {
@@ -45,7 +47,7 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "Existing HotReload skill extended; catalog validation not run.",
+      "note": "Existing HotReload skill documents CPU/GPU Auto; catalog verification pending.",
       "evidence": []
     },
     "mcp": {
@@ -100,7 +102,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Extended portable livepatch_material fixture for procedural graph schema, preparation readiness, cancellation and rollback; not compiled or run.",
+      "note": "livepatch_material extended for CPU route, output order, deterministic pixels, cancellation; CTest links existing graph implementation. Not compiled or run.",
       "evidence": []
     },
     "handoff": {
