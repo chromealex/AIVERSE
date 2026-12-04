@@ -1826,7 +1826,7 @@ bool StudioSession::pollAgentLink() {
         const std::string policy=studioAgentHistoryPolicy(name);
         const bool readOnly=policy=="read"||policy=="view"||policy=="runtime"||(name=="terraweave_caverns_paint"&&args.getStr("mode")=="get");
         // Known native asset no-ops do not invent an untracked mutation.
-        const bool nativeNoop=(name=="studio_asset_meta_patch"||
+        const bool nativeNoop=((name=="ai_graph_set"&&result.has("changed")&&!result.getBool("changed"))||name=="studio_asset_meta_patch"||
             (name=="studio_asset_move_commit"&&!result["files"].size()&&!result["issues"].size()))&&
             assetHistory_.version()==assetBefore&&!failed;
         const bool forestNoop=(name=="planet_forest_set"||name=="planet_forest_move")&&
