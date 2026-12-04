@@ -19,6 +19,7 @@ struct GpuProgram {
     uint32_t count=0,maskCount=0,globalMaskBits=0,detail=0;
     float time=0,globalStrength=0;
     float3 lo{},hi{};
+    float minFeature=0; // conservative feature scale hint, not an error bound
 };
 // Resolve the common transform and temporal envelopes once, outside ray marching.
 // Empty parts are omitted; bit indices of masks remain stable for the frame.
@@ -46,8 +47,19 @@ inline bool compileGpuProgram(const Definition& d,float seconds,uint32_t detail,
         if(strength<=0)continue;
         const auto center=origin+(f.center+f.drift*age+f.acceleration*(.5f*age*age))*d.scale;
         const auto r=f.radius*(f.size.at(u)*d.scale);
-        const float expand=f.shape==PartShape::Sheet?3.f:1+f.bend+f.warp;
-        const float3 extent{r.x*expand,r.y,r.z*expand};
+        // Rotated sheet support: bound u and v separately, then rotate
+        // their absolute extents back into normalized local X/Z.
+        float ex=1+f.bend+f.warp,ez=ex;
+        if(f.shape==PartShape::Sheet){
+            const float uBound=1.24f;
+            const float vBound=f.sheet.folds*(1.f+(detail>0?.55f:0.f)+(detail>1?.22f:0.f)+(detail>2?.09f:0.f))+f.sheet.thickness;
+            const float cs=std::abs(std::cos(f.sheet.yaw)),sn=std::abs(std::sin(f.sheet.yaw));
+            ex=cs*uBound+sn*vBound;ez=sn*uBound+cs*vBound;
+        }else if(f.shape==PartShape::Ellipsoid)ex=ez=1;
+        const float3 extent{r.x*ex,r.y,r.z*ez};
+        float feature=std::min({r.x,r.y,r.z});
+        if(f.shape==PartShape::Sheet)feature*=f.sheet.thickness*.5f;
+        p.minFeature=p.count?std::min(p.minFeature,feature):feature;
         if(!volume::bounded(center,1e7f)||!volume::bounded(extent,1e7f)||
            !volume::bounded(center-extent,1e7f)||!volume::bounded(center+extent,1e7f))return false;
         if(p.count==0){p.lo=center-extent;p.hi=center+extent;}
@@ -60,7 +72,7 @@ inline bool compileGpuProgram(const Definition& d,float seconds,uint32_t detail,
         dst.motion={f.taper,f.bend,f.warp,f.edgePower};
         dst.sheet0={f.sheet.yaw,f.sheet.thickness,f.sheet.folds,f.sheet.breakup};
         dst.sheet1={f.sheet.rise,f.noise,f.frequency,float(f.seed%4096u)*.173f};
-        dst.flags={float(f.maskBits&~d.globalMaskBits),0,0,0};
+        dst.flags={float(f.maskBits&~d.globalMaskBits),ex,ez,0};
     }
     out=p;return true;
 }
