@@ -10,7 +10,10 @@
     "engine/render/Shaders.h",
     "tests/render/nereid_gles_parity.cpp",
     "tests/render/sun_shadow_slope_glsl_test.cpp",
-    "docs/agent-handoffs/nereid-fragment-profile-2026-12-04.md"
+    "docs/agent-handoffs/nereid-fragment-profile-2026-12-04.md",
+    "engine/render/Renderer3D.cpp",
+    "apps/renderbench/Bench.h",
+    "tests/render/verify_nereid_ocean_lod.py"
   ],
   "traits": {
     "editable": false,
@@ -21,7 +24,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Use constant wave indices and omit unreachable ray paths only for the mobile low-shadow program.",
+      "note": "Previously implemented low-shadow GLES optimization remains; next extend existing render CPU section telemetry in renderbench.",
       "evidence": [
         "engine/render/Shaders.h",
         "engine/render/NereidWaveShaders.h"
@@ -77,7 +80,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Prior device evidence: 14.9–15.3 fps. New isolated fragment timing sweep is pending device execution; it does not time the production opaque capture.",
+      "note": "Pending device measurements. Add CPU section telemetry for opaque capture setup and replay plus transparent mesh submission; never label it GPU timing.",
       "evidence": [
         "docs/nereid/ocean-lod.md"
       ]
@@ -109,7 +112,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Historical device parity and CTests remain recorded. New diagnostic and merged-tree gates are not run on this branch.",
+      "note": "Historical evidence only. New renderbench report and merged-tree gates pending.",
       "evidence": [
         "docs/evidence/nereid-mobile-wave-20261204.log.txt"
       ]
