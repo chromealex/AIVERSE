@@ -2597,8 +2597,8 @@ private:
     uint64_t unleasedTargetOrphans_=0,unleasedTargetIdleFailures_=0;
     gfx::Device* dev_ = nullptr;
     gfx::ShaderHandle litShader_, shadowShader_, colorShader_;
-    gfx::ShaderHandle mobileBlendShader_, mobileWaveShader_;
-    gfx::PipelineHandle mobileBlendPipe_, mobileWavePipe_;
+    gfx::ShaderHandle mobileBlendShader_;
+    gfx::PipelineHandle mobileBlendPipe_;
     std::array<gfx::ShaderHandle,3> macroTileMeshShaders_{};
     std::array<gfx::PipelineHandle,3> macroTileMeshPipes_{};
     bool macroTileMeshAttempted_=false;

@@ -1,7 +1,6 @@
 #pragma once
 #include "engine/gfx/Gfx.h"
 #include "Math3D.h"
-#include <array>
 #include <atomic>
 #include <memory>
 namespace aiverse::render {
@@ -18,15 +17,4 @@ struct NereidFlowBinding {
         return texture.valid()&&rect.z>0&&rect.w>0&&validForReplay();
     }
 };
-
-// Wind and the six wave trains remain active. Only inputs proven to have
-// no contribution to advection, hydraulic foam or wakes can use this path.
-inline bool nereidNoCurrentOrRipples(const NereidFlowBinding& flow, float4 hydraulics,
-                                    const std::array<float4,16>& ripples) {
-    if (flow.texture.valid() || !flow.validForReplay() ||
-        hydraulics.x != 0 || hydraulics.y != 0 || hydraulics.z != 0) return false;
-    for (const auto& ripple : ripples)
-        if (ripple.w != 0) return false;
-    return true;
-}
 }

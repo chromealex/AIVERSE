@@ -11,10 +11,6 @@
     "docs/agents/feature-policy.json",
     "engine/render/Shaders.h",
     "tests/render/sun_shadow_slope_glsl_test.cpp",
-    "engine/render/Renderer3D.cpp",
-    "engine/render/Renderer3D.h",
-    "engine/render/NereidFlowBinding.h",
-    "tests/ecs_nereid_renderer_contract_test.cpp",
     "engine/render/NereidWaveShaders.h"
   ],
   "traits": {

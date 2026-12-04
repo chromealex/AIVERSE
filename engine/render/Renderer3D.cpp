@@ -122,13 +122,6 @@ bool Renderer3D::init(gfx::Device& dev) {
                 if (mobileBlendShader_.valid()) {
                     mp.shader = mobileBlendShader_;
                     mobileBlendPipe_ = dev.createPipeline(mp);
-                    const std::string waves = "#define AIVERSE_NEREID_NO_CURRENT_OR_RIPPLES 1\n" + fs;
-                    ls.glslFragment = waves.c_str();
-                    mobileWaveShader_ = dev.createShader(ls);
-                    if (mobileWaveShader_.valid()) {
-                        mp.shader = mobileWaveShader_;
-                        mobileWavePipe_ = dev.createPipeline(mp);
-                    }
                 }
             }
 
@@ -384,12 +377,12 @@ void Renderer3D::shutdown() {
     for(auto p:macroTileMeshPipes_)if(p.valid())dev_->destroyPipeline(p);
     for(auto s:macroTileMeshShaders_)if(s.valid())dev_->destroyShader(s);
     macroTileMeshPipes_={};macroTileMeshShaders_={};macroTileMeshAttempted_=false;
-    for (auto p : {litPipe_, litBlendPipe_, mobileBlendPipe_, mobileWavePipe_, shadowPipe_, linePipe_, triPipe_})
+    for (auto p : {litPipe_, litBlendPipe_, mobileBlendPipe_, shadowPipe_, linePipe_, triPipe_})
         if(p.valid())dev_->destroyPipeline(p);
-    for (auto s : {litShader_, mobileBlendShader_, mobileWaveShader_, shadowShader_, colorShader_})
+    for (auto s : {litShader_, mobileBlendShader_, shadowShader_, colorShader_})
         if(s.valid())dev_->destroyShader(s);
-    litPipe_=litBlendPipe_=mobileBlendPipe_=mobileWavePipe_=shadowPipe_=linePipe_=triPipe_={};
-    litShader_=mobileBlendShader_=mobileWaveShader_=shadowShader_=colorShader_={};
+    litPipe_=litBlendPipe_=mobileBlendPipe_=shadowPipe_=linePipe_=triPipe_={};
+    litShader_=mobileBlendShader_=shadowShader_=colorShader_={};
     shadowSize_=0;
     if(targetRetirement_ && !targetRetirement_->drain())
         throw std::runtime_error(
@@ -3422,18 +3415,12 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         }
     }
     // translucent meshes (water, ghosts) before overlays so that overlays (fog of war, markers) stay on top
-    gfx::PipelineHandle activeBlend{};
-    const bool mobile = mobileBlendPipe_.valid() && mobileSingleCompare();
+    bool any = false;
     for (auto& it : items_) {
         if (it.color.w >= 0.99f) continue;
-        const bool waves = mobile && mobileWavePipe_.valid() && (it.flags & kDrawWaterSurface) &&
-            !(it.flags & kDrawNereidCascade) && !studioDebugMode_ && !drawCallDebug_ &&
-            nereidNoCurrentOrRipples(it.waterFlow, it.waterHydraulics, it.waterRipples);
-        const auto pipe = waves ? mobileWavePipe_ : (mobile ? mobileBlendPipe_ : litBlendPipe_);
-        if (pipe != activeBlend) {
-            dev_->setPipeline(pipe);
-            uploadFrameUniforms(false); bindShadowMap(0); lights.bind(2, 1, 2); bindTraceTextures();
-            activeBlend = pipe;
+        if (!any) {
+            dev_->setPipeline(mobileBlendPipe_.valid() && mobileSingleCompare() ? mobileBlendPipe_ : litBlendPipe_);
+            uploadFrameUniforms(false); bindShadowMap(0); lights.bind(2, 1, 2); bindTraceTextures(); any = true;
         }
         drawItem(it);
     }

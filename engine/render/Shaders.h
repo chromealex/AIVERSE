@@ -928,17 +928,12 @@ void main() {
     if(u_params.x < -0.5){ vec3 diagnostic=base; o_color=vec4(diagnostic,1.0); return; }
 #endif
     vec3 n = normalize(v_nrm);
-#ifdef AIVERSE_NEREID_NO_CURRENT_OR_RIPPLES
-    const bool localCurrent=false;
-    const vec3 waterFlow=vec3(0.0);
-#else
     bool localCurrent=u_params.x < -.5 && u_waterFlowRect.z>0.0 && u_waterFlowRect.w>0.0;
     vec3 waterFlow=vec3(u_waterHydraulics.xy,u_waterHydraulics.z);
     if(localCurrent) {
         vec2 flowUV=(v_wpos.xz-u_waterFlowRect.xy)*u_waterFlowRect.zw;
         waterFlow=texture(tex6,flowUV).xyz;
     }
-#endif
 #if AIVERSE_NEREID_DIAGNOSTIC == 6
     if(u_params.x < -.5) { o_color=vec4(clamp(waterFlow.xy*.1+.5,0.0,1.0),clamp(length(waterFlow.xy)*.2,0.0,1.0),1.0); return; }
 #endif
@@ -1008,7 +1003,6 @@ void main() {
     if(u_params.x < -0.5) {
         vec2 grad = vec2(0.0);
         float rippleFoam = 0.0;
-#ifndef AIVERSE_NEREID_NO_CURRENT_OR_RIPPLES
         for(int i=0;i<16;++i) {
             vec4 ripple=u_waterRipples[i];
             if(ripple.w<=0.0)continue;
@@ -1037,7 +1031,6 @@ void main() {
                     (-radial*4.0*envelope*ripple.w);
             rippleFoam += envelope * ripple.w * 0.42;
         }
-#endif
         n=normalize(n+vec3(-grad.x,0.0,-grad.y));
         // Impact foam rides the ring rather than an overlay decal.
         base=mix(base,vec3(0.82,0.92,0.94),

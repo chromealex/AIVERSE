@@ -22,29 +22,7 @@ struct WaterTestDevice final:FakeDevice {
     bool waitForResourceIdle()override{return true;}
     bool gpuHealthy()const override{return true;}
 };
-static void checkWaveVariant() {
-    render::NereidFlowBinding binding;
-    std::array<render::float4,16> ripples{};
-    auto eligible=[&](render::float4 h={}) {
-        return render::nereidNoCurrentOrRipples(binding,h,ripples);
-    };
-    check(eligible({0,0,0,2}),"foam scale alone has no effect");
-    check(!eligible({.001f,0,0,0}) && !eligible({0,-.001f,0,0}) &&
-          !eligible({0,0,.1f,0}),"current and whitewater require full shading");
-    for(auto& r:ripples) {
-        r.w=.01f;
-        check(!eligible(),"every active ripple slot requires full shading");
-        r.w=0;
-    }
-    binding.texture={1};
-    check(!eligible(),"flow texture must keep the full shader");
-    binding.texture={};
-    binding.lifetime=std::make_shared<std::atomic<bool>>(false);
-    check(!eligible(),"retired flow snapshot cannot use the wave variant");
-}
-
 int main() {
-    checkWaveVariant();
     lib::nereid::WaterSurfaceVertex shore;
     shore.shore=1.f;
     lib::nereid::WaterSurfaceVertex deep;
