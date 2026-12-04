@@ -285,3 +285,33 @@ Field::march, fixed prior camera/exposure. Not native GPU or hybrid grid output.
 Visual quality remains stylized; smoke shading and reaction-front coherence
 still need improvement. Full native CMake/CTest, MSL/GLSL compile, GPU
 execution, Studio, GLES and A05s measurement NOT RUN. No merge or publication.
+
+## Stage 3G — rolling plume density and scattering fill (partial)
+
+Plume supports signed roll via SheetShape::twist. It rotates the internal
+advected noise domain and perturbs axial phase with radius, modulating large
+density lobes without expanding the support. Zero roll, zero warp and detail
+zero retain the previous plume function. The GPU packs plume roll in sheet0.x
+while sheets retain yaw; 128-byte part stride and existing bounds unchanged.
+CPU directional light and optional scatterFill now approximate extra volume
+lighting by remapping transmittance between T and T^(1/4). The existing GPU
+renderer uses RenderSettings::scatterFill in camera.w for sun/point volume
+lighting only; no receiver shadow remap, no uniform size change. Default
+zero preserves the single-scattering formula. This is an artistic bounded
+approximation, not a physical multiple-scattering solution or solved vortices.
+No new physical solver, texture, history or separate renderer.
+
+Preview argument 5 selects optional side-lit lighting (1), default 0 keeps
+previous settings: ./functional_fire_preview 2.1 .3 front.ppm 160 1.
+Camera/exposure unchanged. Opposite signed smoke rolls and density adjustment
+in the 20-part preset. Local exact changed blob hashes verified; preview
+compiled g++ -std=c++17 -O3 -fopenmp -Wall -Wextra -Werror with minimal
+math/volume-helper subset. Independent -O2 probe: 15002820 samples across
+five rolls, three bends, three warps and four tiers, 649320 occupied,
+259368 changed; finite/bounded support, zero-control parity, light fill
+bounds, directional attenuation, preset and ground mask passed. Three
+160x200 stills (old and new lighting at yaw .3 and new at yaw 1.65) and six
+96x120 frames from actual Field::march. Smoke still appears soft, flame
+stylized. No native GPU capture. No MSL or GLSL compiler present in this
+environment; full engine build, CTest, shader compilation, GPU, Studio,
+GLES and A05s measurement NOT RUN. Native fixture source updated only.
