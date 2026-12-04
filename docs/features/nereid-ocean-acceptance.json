@@ -30,7 +30,9 @@
     "engine/render/NereidRangeBounds.h",
     "engine/world/nereid/NereidWaterSurfaceMesh.h",
     "tests/ecs_nereid_ocean_lod_test.cpp",
-    "docs/agent-handoffs/nereid-ring-sectors-2026-12-04.md"
+    "docs/agent-handoffs/nereid-ring-sectors-2026-12-04.md",
+    "engine/render/NereidRangeBatch.h",
+    "docs/agent-handoffs/nereid-range-batching-2026-12-04.md"
   ],
   "traits": {
     "editable": false,
@@ -114,9 +116,8 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Sectorization preserves geometry and sample groups in isolated tests; 44 submitted ranges versus 23 before culling. Actual CPU/GPU draw tradeoff not measured.",
+      "note": "Plan adjacent visible range coalescing with exact material and resource identity; preserve source-range counters and measure actual encoded draw counts separately.",
       "evidence": [
-        "docs/agent-handoffs/nereid-ring-sectors-2026-12-04.md",
         "docs/nereid/ocean-lod.md"
       ]
     },
