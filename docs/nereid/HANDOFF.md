@@ -4589,3 +4589,7 @@ Source ee59906c506e2fb06cb43607d732dacce48ef533. Exact indexed bounds are cached
 ## 2026-12-04 • Outer ring sectors
 
 Source a6cba760ac7ce735bfdc7e0ae71b148b5f67859a. Tiled outer ocean rings partition into four strips sharing the original whole-ring ripple/wind/flow sample. Grid=1 remains a single draw. Exact resident indexed bounds are reused per camera; reactive mask replays actual index ranges rather than repeating the entire mesh per tile. Copied sector emitter isolated C++20 ASan/UBSan: 135 combinations plus budget rejection PASS, including 1e8 m origin. Default 6 km: 6689 vertices, 13248 triangles, 44 submitted ranges, 23 material sample groups. Full engine, CTest, GPU parity/performance and Mac quick not run. See [stage handoff](../agent-handoffs/nereid-ring-sectors-2026-12-04.md). Roadmap stays in progress.
+
+## 2026-12-04 • Adjacent visible range batching
+
+Source 8327e8e874b26b39cb1537b978b0cdfc859ff457. Main translucent NEREID pass coalesces consecutive surviving indexed ranges with exact state/lease compatibility; no gaps filled, no packet mutation. Stats retain source ranges and additionally report encoded draw/triangle counts; debug IDs bypass batching. Isolated copied header C++20 ASan/UBSan: 100000 randomized interval comparisons (41822 valid), five fixed interval and 12 state/lease checks PASS; copied Python A/B validator PASS. Native engine build, CTest, full script, GPU image parity and Mac gate not run. See [stage handoff](../agent-handoffs/nereid-range-batching-2026-12-04.md). Roadmap stays in progress.

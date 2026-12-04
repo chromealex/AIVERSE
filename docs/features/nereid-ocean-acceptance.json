@@ -43,7 +43,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Retain low-shadow GLES optimization, CPU-only capture/mesh telemetry and skip redundant per-tile CPU current sampling when a valid local flow binding supplies velocity and foam intensity. Carry exact mesh-local index-range bounds into per-view translucent water draws and retained camera packets. Outer rings use four contiguous index strips with the original per-ring material sample; reactive replay uses exact ranges.",
+      "note": "Retain low-shadow GLES optimization, CPU-only capture/mesh telemetry and skip redundant per-tile CPU current sampling when a valid local flow binding supplies velocity and foam intensity. Carry exact mesh-local index-range bounds into per-view translucent water draws and retained camera packets. Outer rings use four contiguous index strips with the original per-ring material sample; reactive replay uses exact ranges. Adjacent visible ranges with exact state now coalesce into one indexed draw without mutating source packets.",
       "evidence": [
         "engine/render/Shaders.h",
         "engine/render/NereidWaveShaders.h",
@@ -58,7 +58,8 @@
         "engine/render/NereidSurfaceResident.h",
         "engine/render/CameraModelSnapshot.h",
         "engine/world/nereid/NereidWaterSurfaceMesh.h",
-        "tests/ecs_nereid_ocean_lod_test.cpp"
+        "tests/ecs_nereid_ocean_lod_test.cpp",
+        "engine/render/NereidRangeBatch.h"
       ]
     },
     "architecture": {
@@ -116,14 +117,15 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Plan adjacent visible range coalescing with exact material and resource identity; preserve source-range counters and measure actual encoded draw counts separately.",
+      "note": "Main translucent range batching implemented; actual encoded draws and triangles separately reported. Device A/B and FPS pending.",
       "evidence": [
+        "docs/agent-handoffs/nereid-range-batching-2026-12-04.md",
         "docs/nereid/ocean-lod.md"
       ]
     },
     "platforms": {
       "status": "pass",
-      "note": "Historical Adreno 610 acceptance predates per-view range rejection and sectorization. Native GPU parity pending.",
+      "note": "Historical Adreno 610 acceptance predates culling, sectorization and batching. Native GPU parity pending.",
       "evidence": [
         "docs/nereid/ocean-lod.md",
         "tests/render/nereid_gles_parity.cpp"
@@ -148,17 +150,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Copied sector emitter isolated ASan/UBSan C++ harness passed 135 combinations and budget rejection. Repository compilation, CTest, reactive integration, GPU A/B and Mac gate not run.",
+      "note": "Copied helper C++20 ASan/UBSan harness passed 100000 randomized interval checks and fixed state cases; copied Python validator passed. Full repository compile, CTest, GPU A/B and Mac gate not run.",
       "evidence": [
-        "docs/agent-handoffs/nereid-ring-sectors-2026-12-04.md",
+        "docs/agent-handoffs/nereid-range-batching-2026-12-04.md",
         "docs/evidence/nereid-mobile-wave-20261204.log.txt"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Stage handoff records source, executed isolated topology checks, limitations and native validation required.",
+      "note": "Separate stage handoff records source, executed isolated checks and pending native validation.",
       "evidence": [
-        "docs/agent-handoffs/nereid-ring-sectors-2026-12-04.md",
+        "docs/agent-handoffs/nereid-range-batching-2026-12-04.md",
         "docs/nereid/HANDOFF.md"
       ]
     },
