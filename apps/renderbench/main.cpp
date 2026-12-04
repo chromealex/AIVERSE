@@ -98,6 +98,7 @@ int aiverseMain(int argc,char** argv) {
             }
             bench.walkEvent(e);bench.streaming.event(e);};
         cb.shutdown=[&]{if(splash.active)splash.boot.shutdown();bench.shutdown(*device);};
-        aiverse::platform::run(c,cb);return bench.failed?1:0;
+        const int platformResult=aiverse::platform::run(c,cb);
+        return platformResult!=0?platformResult:(bench.failed?1:0);
     }catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 1;}
 }

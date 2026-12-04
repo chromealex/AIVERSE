@@ -86,6 +86,10 @@ Result run(gfx::Device& d,bool native,bool hdr,const Mesh& ground,const Mesh& wa
     Renderer3D r;Prisma post;CameraRenderTargetPool targets;CameraModelSnapshot snapshot;
     require(r.init(d),"production renderer init",&d);
     r.setShadowQuality(ShadowQuality::Low);r.setMaterialQuality(MaterialQuality::Low);
+    // All A/B routes use the same mobile comparison program. Low quality
+    // alone does not enable its single-compare shadow filter.
+    r.setMobileShadowFilter(true);
+    require(r.mobileSingleCompare(),"explicit mobile single-compare route",&d);
     r.setTraceEnabled(false);r.setModelReflectionsEnabled(false);
     r.setNereidCaptureDemandDisabled(true);r.setNereidCaptureTransferDisabled(!native);
     r.setPresentationTime(0.f);r.lighting.fogDensity=0;
@@ -135,6 +139,10 @@ Result run(gfx::Device& d,bool native,bool hdr,const Mesh& ground,const Mesh& wa
             const auto atlasStats=r.nereidRippleAtlasStats();
             require(atlasStats.requested==atlas,"atlas override");
             if(atlas){
+                if(!atlasStats.prepared||!atlasStats.active||atlasStats.draws==0||atlasStats.events!=2)
+                    std::fprintf(stderr,"[nereid atlas] prepared=%d active=%d fallback=%d events=%u draws=%u busy=%u uploadFailures=%u error=%s\n",
+                        int(atlasStats.prepared),int(atlasStats.active),int(atlasStats.fallback),atlasStats.events,atlasStats.draws,
+                        atlasStats.poolBusy,atlasStats.uploadFailures,d.lastError().c_str());
                 require(atlasStats.prepared&&atlasStats.active&&atlasStats.draws>0&&
                     atlasStats.events==2&&atlasStats.uniformBytes<atlasStats.legacyUniformBytes,"actual compact atlas route");
                 if(frame==0&&i==0)
@@ -190,6 +198,9 @@ int main(){
     // Freeze candidate selection independently of external environment.
     setenv("AIVERSE_NEREID_CAPTURE_OPT","1",1);setenv("AIVERSE_NEREID_WAVE_LOD","0",1);
     setenv("AIVERSE_NEREID_OPTICS_LOD","0",1);unsetenv("AIVERSE_NEREID_DIAGNOSTIC");
+    unsetenv("AIVERSE_SHADOW_TAPS");
+    setenv("AIVERSE_NEREID_RIPPLE_GPU_SELECTION","0",1);
+    setenv("AIVERSE_NEREID_RIPPLE_GPU_CULL","0",1);
     setenv("AIVERSE_PRISMA_DOF","1",1);
     Context context;if(!context.init()){std::fprintf(stderr,"FAIL EGL ES3 context unavailable\n");return 2;}
     try{

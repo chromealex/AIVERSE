@@ -191,7 +191,11 @@ def main():
               "--capture",str(final),"--sequence",str(sequence),"--warmup","12","--samples","36",
               "--camera","0","--freeze-time","0","--profile","baseline",
               "--nereid-governor-validation",args.mode],env=env,stdout=stream,stderr=subprocess.STDOUT,timeout=300).returncode
-    require(rc==0,"native renderer failed; see render.log")
+    if rc!=0 or not report.is_file():
+        # Preserve the platform startup error instead of masking it with a
+        # later FileNotFoundError. Do not mistake exit 0 for a rendered scene.
+        print(log.read_text(errors="replace")[-4000:],file=sys.stderr)
+        raise ValueError(f"native renderer failed (exit={rc}, report={report.is_file()}); see render.log")
     data = json.loads(report.read_text())
     require(data.get("complete") and not data.get("error"),"incomplete native report")
     text = log.read_text()

@@ -69,7 +69,7 @@ jobs:
       - name: Install native EGL and GLES build dependencies
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q build-essential cmake ninja-build libx11-dev libegl-dev libgles-dev libgl1-mesa-dev libvulkan-dev mesa-vulkan-drivers libgl1-mesa-dri
+          sudo apt-get install -y -q build-essential cmake ninja-build libx11-dev libegl-dev libgles-dev libgl1-mesa-dev libvulkan-dev mesa-vulkan-drivers libgl1-mesa-dri xvfb xauth
       - name: Build and verify actual renderer and RHI
         run: bash tools/nereid/validate-gles-capture.sh
       - name: Preserve exact checkout and native acceptance evidence

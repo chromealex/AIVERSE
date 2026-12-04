@@ -75,7 +75,13 @@ for spec in \
 done
 # Compile the actual renderbench telemetry path, even if an earlier test failed.
 if run_stage build-renderbench cmake --build "$BUILD" --parallel "$JOBS" --target aiverse_renderbench; then
-    if ! run_stage governor-transition-capture python3 tests/render/verify_nereid_governor_transition.py "$BUILD/aiverse_renderbench" "$LOG/governor-transition" --mode fade; then failed=1; fi
+    # Unlike the direct EGL CTest fixtures, renderbench uses the native X11
+    # window/event loop. Mesa EGL must use X11 for this one subprocess.
+    if [[ -z "${DISPLAY:-}" ]]; then
+        if ! command -v xvfb-run >/dev/null; then
+            echo "renderbench visual gate requires Xvfb (or a real DISPLAY)" >&2; failed=1
+        elif ! run_stage governor-transition-capture xvfb-run -a env EGL_PLATFORM=x11 AIVERSE_GL=gles AIVERSE_GFX=gl python3 tests/render/verify_nereid_governor_transition.py "$BUILD/aiverse_renderbench" "$LOG/governor-transition" --mode fade; then failed=1; fi
+    elif ! run_stage governor-transition-capture env EGL_PLATFORM=x11 AIVERSE_GL=gles AIVERSE_GFX=gl python3 tests/render/verify_nereid_governor_transition.py "$BUILD/aiverse_renderbench" "$LOG/governor-transition" --mode fade; then failed=1; fi
 else
     failed=1
 fi

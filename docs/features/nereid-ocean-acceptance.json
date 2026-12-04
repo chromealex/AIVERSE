@@ -109,7 +109,9 @@
     "tests/render/scene_capture_cache_policy.cpp",
     "tests/render/verify_nereid_governor_transition.py",
     "tools/nereid/validate-gles-capture.sh",
-    "docs/agent-handoffs/nereid-governor-acceptance-2026-12-05.md"
+    "docs/agent-handoffs/nereid-governor-acceptance-2026-12-05.md",
+    "apps/renderbench/main.cpp",
+    "docs/agent-handoffs/nereid-native-regression-fixes-2026-12-05.md"
   ],
   "traits": {
     "editable": false,
@@ -251,13 +253,14 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Isolated Mesa software GLES native operation: six exact color and sampled depth pairs; copied C++20 UBSan policy: 64 device decisions, 16 range policies, 256 masks; copied Python transfer/demand validators passed. Full repository compile, CTest and native gates not run. GitHub standalone governor workflow 47434300973 on 56d9cf4b7aaab4a61ed78a7aac1648289a731237 succeeded: C++20 with warnings-as-errors and UBSan, and Python synthetic transition audit. Native GLES workflow 47434300851 still running at observation. The combined tests check remains not_run pending full gates.",
+      "note": "Isolated Mesa software GLES native operation: six exact color and sampled depth pairs; copied C++20 UBSan policy: 64 device decisions, 16 range policies, 256 masks; copied Python transfer/demand validators passed. Full repository compile, CTest and native gates not run. GitHub standalone governor workflow 47434300973 on 56d9cf4b7aaab4a61ed78a7aac1648289a731237 succeeded: C++20 with warnings-as-errors and UBSan, and Python synthetic transition audit. Native GLES workflow 47434300851 still running at observation. The combined tests check remains not_run pending full gates. Native GLES run 47434300851 on 56d9cf4b: renderer and renderbench builds PASS; 18/19 CTest pass, LENS compact atlas assertion failed, transition capture did not produce report. Repairs authored, revalidation pending. Isolated desktop GL shader transform feedback passed (not integrated renderer).",
       "evidence": [
         "docs/agent-handoffs/nereid-adaptive-capture-2026-12-04.md",
         "docs/evidence/nereid-mobile-wave-20261204.log.txt",
         "docs/agent-handoffs/nereid-governor-acceptance-2026-12-05.md",
         "tests/render/nereid_water_governor.cpp",
-        "tests/render/verify_nereid_governor_transition.py"
+        "tests/render/verify_nereid_governor_transition.py",
+        "docs/agent-handoffs/nereid-native-regression-fixes-2026-12-05.md"
       ]
     },
     "handoff": {
