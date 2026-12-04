@@ -48,6 +48,8 @@ for spec in \
     'aiverse_nereid_gles_refraction_reuse_test:nereid_gles_refraction_reuse' \
     'aiverse_nereid_gles_wake_budget_test:nereid_gles_wake_budget' \
     'aiverse_nereid_gles_refraction_reuse_test:nereid_gles_wake_budget_image' \
+    'aiverse_nereid_gles_foam_lod_test:nereid_gles_foam_lod' \
+    'aiverse_nereid_gles_refraction_reuse_test:nereid_gles_foam_lod_image' \
     'aiverse_ecs_nereid_renderer_contract_test:ecs_nereid_renderer_contract_test' \
     'aiverse_gles_capture_lens_prisma_test:gles_capture_lens_prisma'; do
     target="${spec%%:*}"

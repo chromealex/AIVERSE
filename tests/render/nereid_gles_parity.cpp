@@ -30,7 +30,7 @@ void require(bool ok, const char* message) {
 }
 
 GLuint program(bool hdr, bool mobile, bool hardware, const std::string& fragment,bool waveLod=false,bool opticsLod=false,
-               bool disableReuse=false,bool probeReuse=false,bool disableWakeBudget=false) {
+               bool disableReuse=false,bool probeReuse=false,bool disableWakeBudget=false,bool disableFoamLod=false) {
     const std::string prefix=std::string("#version 300 es\nprecision highp float;\nprecision highp int;\n")+
         (hardware ? "#define AIVERSE_HW_SHADOW 1\n" : "")+aiverse::gfx::colorShaderPrefix(false,hdr);
     GLuint p=glCreateProgram();
@@ -42,7 +42,8 @@ GLuint program(bool hdr, bool mobile, bool hardware, const std::string& fragment
             (opticsLod ? "#define AIVERSE_NEREID_OPTICS_LOD 1\n" : "")+
             (disableReuse ? "#define AIVERSE_NEREID_REFRACTION_REUSE_DISABLED 1\n" : "")+
             (probeReuse ? "#define AIVERSE_NEREID_REFRACTION_REUSE_PROBE 1\n" : "")+
-            (disableWakeBudget ? "#define AIVERSE_NEREID_WAKE_BUDGET_DISABLED 1\n" : "")+fragment);
+            (disableWakeBudget ? "#define AIVERSE_NEREID_WAKE_BUDGET_DISABLED 1\n" : "")+
+            (disableFoamLod ? "#define AIVERSE_NEREID_FOAM_LOD_DISABLED 1\n" : "")+fragment);
         const char* code=source.c_str();
         glShaderSource(shader,1,&code,nullptr);
         glCompileShader(shader);
@@ -155,7 +156,7 @@ void profileDraws(int mode) {
 }
 
 Image render(GLuint p,float time,int mode,bool profile=false,float scale=1.f,
-             float cameraHeight=8.f,float waterTag=-1.f,bool flip=false,float wakeDetail=2.f) {
+             float cameraHeight=8.f,float waterTag=-1.f,bool flip=false,float wakeDetail=2.f,float rapidScale=1.f) {
     // std140 offsets are vec4 slots in AIVERSE_GLSL_BLOCKS and AIVERSE_GLSL_LIGHTS.
     std::array<Vec,42> draw{};
     std::array<Vec,29> frame{};
@@ -170,7 +171,7 @@ Image render(GLuint p,float time,int mode,bool profile=false,float scale=1.f,
     if (mode>=2) {
         draw[6+15]={0,0,4,.55f};
         draw[22+15]={.8f,.6f,1.3f,1};
-        draw[39]={.9f,-.3f,.7f,1};
+        draw[39]={.9f,-.3f,.7f,rapidScale};
         draw[40]={.8f,.9f,1,wakeDetail};
     }
     if (mode==3) draw[41]={-12*scale,-8*scale,1.f/(24*scale),1.f/(16*scale)};
@@ -210,11 +211,12 @@ Image render(GLuint p,float time,int mode,bool profile=false,float scale=1.f,
 }
 
 int main(int argc,char** argv) {
-    require(argc<=2,"usage: nereid_gles_parity [reference-shader | --profile | --{wave,optics,combined}-lod[-profile] | --refraction-reuse | --wake-budget]");
+    require(argc<=2,"usage: nereid_gles_parity [reference-shader | --profile | --{wave,optics,combined}-lod[-profile] | --refraction-reuse | --wake-budget | --foam-lod]");
     const std::string option=argc==2?argv[1]:"";
     const bool profile=option=="--profile";
     const bool refractionReuse=option=="--refraction-reuse";
     const bool wakeBudget=option=="--wake-budget";
+    const bool foamLod=option=="--foam-lod";
     const bool combined=option=="--combined-lod"||option=="--combined-lod-profile";
     const bool waveLod=combined||option=="--wave-lod"||option=="--wave-lod-profile";
     const bool opticsLod=combined||option=="--optics-lod"||option=="--optics-lod-profile";
@@ -222,7 +224,7 @@ int main(int argc,char** argv) {
     const bool lod=waveLod||opticsLod;
     if (profile||lodProfile) { width=1200; height=540; }
     std::string reference=kLitFS;
-    if (argc==2 && !profile && !lod && !refractionReuse && !wakeBudget) {
+    if (argc==2 && !profile && !lod && !refractionReuse && !wakeBudget && !foamLod) {
         std::ifstream input(argv[1]);
         reference.assign(std::istreambuf_iterator<char>(input),{});
         require(!reference.empty(),"empty reference shader");
@@ -249,13 +251,32 @@ int main(int argc,char** argv) {
     glDisable(GL_DITHER);
     int worst=0;
     bool filteredDifference=false;
+    bool foamDifference=false;
     uint64_t freshSamples=0,reusedTexels=0,reusedPositions=0;
     for (bool hardware : {false,true}) for (bool hdr : {false,true}) {
         GLuint vbo=0, textures[7]={};
-        inputs(hardware,vbo,textures,opticsLod||refractionReuse||wakeBudget,refractionReuse||wakeBudget);
-        auto before=profile ? 0u : program(hdr,argc==2,hardware,reference,false,refractionReuse||wakeBudget,refractionReuse,false,wakeBudget);
-        auto after=program(hdr,true,hardware,kLitFS,waveLod,opticsLod||refractionReuse||wakeBudget);
-        if (wakeBudget) {
+        inputs(hardware,vbo,textures,opticsLod||refractionReuse||wakeBudget||foamLod,refractionReuse||wakeBudget||foamLod);
+        auto before=profile ? 0u : program(hdr,argc==2,hardware,reference,false,refractionReuse||wakeBudget||foamLod,refractionReuse,false,wakeBudget,foamLod);
+        auto after=program(hdr,true,hardware,kLitFS,waveLod,opticsLod||refractionReuse||wakeBudget||foamLod);
+        if (foamLod) {
+            for(float tag:{-1.f,-1.25f})for(float scale:{1.f,8.f,32.f,64.f})
+                for(float detail:{0.f,1.f,2.f})for(int mode:{2,3})
+                    for(float rapidScale:{0.5f,2.f}){
+                    const float cameraHeight=scale==1.f?8.f:200.f;
+                    auto a=render(before,1.5f,mode,false,scale,cameraHeight,tag,false,detail,rapidScale);
+                    auto b=render(after,1.5f,mode,false,scale,cameraHeight,tag,false,detail,rapidScale);
+                    if(tag==-1.f||scale==1.f)require(a==b,"near/unmarked foam drift");
+                    uint64_t sum=0;int peak=0;size_t alphaChanged=0;
+                    for(size_t i=0;i<a.size();++i){
+                        if(i%4==3){alphaChanged+=a[i]!=b[i];continue;}
+                        const int delta=std::abs(int(a[i])-int(b[i]));sum+=delta;peak=std::max(peak,delta);
+                    }
+                    if(scale==64.f&&tag==-1.25f)require(alphaChanged==0,"distant zero-distortion alpha drift");
+                    if(tag==-1.25f&&scale>1.f)foamDifference|=peak>0;
+                    std::printf("foam-lod hw=%d hdr=%d tag=%.2f scale=%.0f detail=%.0f mode=%d rapidScale=%.1f peak=%d mean=%.6f alphaChanged=%zu\n",
+                                hardware,hdr,tag,scale,detail,mode,rapidScale,peak,double(sum)/a.size(),alphaChanged);
+                }
+        } else if (wakeBudget) {
             for(float tag:{-1.f,-1.25f})for(float scale:{1.f,6.f,10.f,14.f,64.f})
                 for(float detail:{0.f,1.f,2.f})for(int mode:{2,3}){
                     const float cameraHeight=scale==1.f?8.f:200.f;
@@ -377,7 +398,10 @@ int main(int argc,char** argv) {
     eglDestroySurface(display,surface);
     eglDestroyContext(display,context);
     eglTerminate(display);
-    if (wakeBudget) {
+    if (foamLod) {
+        require(foamDifference,"foam fixture never exercised filtered RGB");
+        std::puts("PASS foam LOD full-shader near/unmarked and distant alpha gates (RGB review required)");
+    } else if (wakeBudget) {
         std::puts("PASS wake budget full-shader near/alpha parity (distant RGB differences require review)");
     } else if (refractionReuse) {
         require(freshSamples>0&&reusedTexels>0&&reusedPositions>0,"missing fresh/reused depth route coverage");

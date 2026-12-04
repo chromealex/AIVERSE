@@ -7,6 +7,7 @@
 #pragma once
 #include "LightShaders.h"
 #include "NereidWakeBudgetShaders.h"
+#include "NereidFoamLodShaders.h"
 #include "NereidWaveShaders.h"   // NEREID wave model (planes and spheres)   // AIVERSE_GLSL_LIGHTS / AIVERSE_MSL_LIGHTS: dynamic point lights (U2, tex1)
 
 namespace aiverse::render::shaders {
@@ -897,6 +898,7 @@ float shadowFactor(vec3 n) { return u_params.z < 0.5 ? 1.0 : min(shadowCascadeAt
     AIVERSE_GLSL_NEREID_WAVES
     AIVERSE_GLSL_NEREID_WAVE_LOD_FUNCTIONS
     AIVERSE_GLSL_NEREID_WAKE_BUDGET
+    AIVERSE_GLSL_NEREID_FOAM_LOD
     R"(
 float nereidRapidField(vec2 transported,vec2 flow,float scale,float detail) {
     vec2 dir=flow/max(length(flow),.001);
@@ -960,6 +962,20 @@ void main() {
     float currentTime0=boundedCurrent?phase*4.0:u_camPos.w;
     float currentTime1=boundedCurrent?fract(phase+.5)*4.0:currentTime0;
     float currentBlend=boundedCurrent?abs(phase*2.0-1.0):0.0;
+#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD) && !defined(AIVERSE_NEREID_FOAM_LOD_DISABLED)
+    // Uniform ring marker; evaluate derivatives before divergent foam branches.
+    // Bound both advected phases, including gradients of spatial currents.
+    float rapidCellsPerPixel=0.0;
+    if(u_params.x==-1.25 || u_params.x==-2.25){
+        highp vec2 rapidP0=v_wpos.xz-waterFlow.xy*currentTime0;
+        highp vec2 rapidP1=v_wpos.xz-waterFlow.xy*currentTime1;
+        float px0=max(length(dFdx(rapidP0)),length(dFdy(rapidP0)));
+        float px1=max(length(dFdx(rapidP1)),length(dFdy(rapidP1)));
+        float gate=smoothstep(24.0,64.0,length(u_camPos.xyz-v_wpos));
+        float cells=max(px0,px1)*abs(u_waterHydraulics.w)*1.3*gate;
+        if(!isnan(cells)&&!isinf(cells))rapidCellsPerPixel=cells;
+    }
+#endif
 
     // Open water (below the road film .045; rain pools keep their own look): six wave trains of different length
     // and heading (ratios that never line up) plus drifting value noise, fading out with distance so nothing
@@ -1015,9 +1031,24 @@ void main() {
         vec2 flow=waterFlow.xy;
         float speed=length(flow);
         vec2 dir=flow/max(speed,0.001),side=vec2(-dir.y,dir.x);
-        float field=nereidRapidField(v_wpos.xz-flow*currentTime0,flow,u_waterHydraulics.w,u_waterRapidColor.a);
-        if(boundedCurrent)field=mix(field,nereidRapidField(v_wpos.xz-flow*currentTime1,flow,u_waterHydraulics.w,u_waterRapidColor.a),currentBlend);
-        float foam=smoothstep(0.48,0.78,field)*waterFlow.z;
+        float field;
+        float foam;
+#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD) && !defined(AIVERSE_NEREID_FOAM_LOD_DISABLED)
+        if(rapidCellsPerPixel>0.10){
+            vec4 rapidWeights=nereidRapidBandWeights(rapidCellsPerPixel);
+            field=nereidRapidFieldFiltered(v_wpos.xz-flow*currentTime0,flow,u_waterHydraulics.w,u_waterRapidColor.a,rapidWeights);
+            if(boundedCurrent && rapidWeights.y>0.0)
+                field=mix(field,nereidRapidFieldFiltered(v_wpos.xz-flow*currentTime1,flow,u_waterHydraulics.w,u_waterRapidColor.a,rapidWeights),currentBlend);
+            float resolvedCoverage=smoothstep(0.48,0.78,field);
+            float coverage=mix(nereidRapidMeanCoverage(u_waterRapidColor.a),resolvedCoverage,rapidWeights.y);
+            foam=coverage*waterFlow.z;
+        }else
+#endif
+        {
+            field=nereidRapidField(v_wpos.xz-flow*currentTime0,flow,u_waterHydraulics.w,u_waterRapidColor.a);
+            if(boundedCurrent)field=mix(field,nereidRapidField(v_wpos.xz-flow*currentTime1,flow,u_waterHydraulics.w,u_waterRapidColor.a),currentBlend);
+            foam=smoothstep(0.48,0.78,field)*waterFlow.z;
+        }
         base=mix(base,u_waterRapidColor.rgb,clamp(foam*0.78,0.0,0.78));
         if(u_waterRapidColor.a>0.5)n=normalize(n+vec3(side.x*(field-0.5)*foam*0.17,0.0,side.y*(field-0.5)*foam*0.17));
     }

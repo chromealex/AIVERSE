@@ -7,6 +7,7 @@ on:
       - codex/nereid-capture-cache-dec04
       - codex/nereid-refraction-reuse-dec04
       - codex/nereid-wake-budget-dec04
+      - codex/nereid-foam-lod-dec04
     paths:
       - '.github/workflows/nereid-gles-capture.yml'
       - 'tools/nereid/validate-gles-capture.sh'
@@ -16,6 +17,7 @@ on:
       - 'tests/render/gles_capture*'
       - 'tests/render/nereid_gles_parity.cpp'
       - 'tests/render/nereid_gles_wake_budget.cpp'
+      - 'tests/render/nereid_gles_foam_lod.cpp'
       - 'tests/render/scene_capture_cache_policy.cpp'
       - 'tests/render/verify_nereid_ocean_lod.py'
       - 'tests/ecs_nereid_renderer_contract_test.cpp'
