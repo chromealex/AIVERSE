@@ -520,9 +520,9 @@
           "target": null,
           "id": "physis-fire-detail",
           "title": "Реалистичный огонь",
-          "text": "Наземный огонь и огненные вихри используют анимированное пламя. Вблизи ещё заметны края частиц. В работе искры, угли и детали пламени мельче ячейки PHYSIS.",
+          "text": "Наземный огонь и огненные вихри используют анимированное пламя. Дорабатываем тление углей, движение искр, детализацию пламени на мелкой сетке и границы кадров анимации.",
           "titleEn": "Realistic fire",
-          "textEn": "Ground fires and fire whirls use animated flames. Particle edges remain visible up close. Sparks, embers and flame detail finer than a PHYSIS cell are in progress."
+          "textEn": "Ground fires and fire whirls use animated flames. Work continues on cooling embers, spark motion, flame detail on small cells and filtering along animation frame edges."
         }
       ],
       "taglineEn": "A living environment: wind, fire, earth",

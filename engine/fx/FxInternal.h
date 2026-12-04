@@ -162,6 +162,7 @@ struct ParticleSystem::Impl {
         ScalarLut size;
         int frames = 1;
         float du = 1, dv = 1;          // one flipbook cell in UV
+        float insetU = 0, insetV = 0;  // signed half texel within subdivided axes
         // optional modules (FxEffect.h); `modules` false keeps the original per-particle path
         bool modules = false;
         spectra::program::Program particleProgram;

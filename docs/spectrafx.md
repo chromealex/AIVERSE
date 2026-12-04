@@ -3619,6 +3619,15 @@ volumes and viewport timing. Public graph-v1 assets remain supported.
 
 Stage 121 exposes requested/active GPU-owned preview allocation, actual backend label, estimated alive, physical capacity, logical bytes, compaction and denial counters, replay compatibility and backend-neutral MCP eligibility aliases. No runtime verification performed. Historical sections describe earlier stage snapshots, not the current backend support matrix.
 
+## Flipbook borders
+
+When the renderer reports texture dimensions, sprite particles sample
+from the first to the last texel centre on each subdivided axis of a
+flipbook. This prevents bilinear filtering from pulling in another frame
+at close range. A fixed or random row also works on a single-column sheet.
+Separate sprites keep their supplied UV rectangle. For distant views,
+author mip levels with padding between frames where necessary.
+
 ## Layered fire and smoke preview (2026-11-24)
 
 `examples/spectrafx/fire_smoke_v2.vfx.json` combines a GPU gas volume with

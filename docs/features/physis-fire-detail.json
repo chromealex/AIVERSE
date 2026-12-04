@@ -6,6 +6,10 @@
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/physis.md",
+    "engine/fx/FxInternal.h",
+    "engine/fx/FxRender.cpp",
+    "engine/fx/ParticleSystem.cpp",
+    "docs/spectrafx.md",
     "engine/world/PhysisNatureCues.h",
     "engine/world/PhysisNaturePresentation.h",
     "engine/world/PhysisTornadoCues.h",
@@ -111,7 +115,7 @@
     }
   },
   "integrations": {
-    "skills": ["aiverse-physis"],
+    "skills": ["aiverse-physis", "aiverse-spectrafx"],
     "mcp_tools": [],
     "studio_panels": [],
     "studio_methods": []

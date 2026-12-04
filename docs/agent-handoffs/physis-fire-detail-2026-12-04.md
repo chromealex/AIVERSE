@@ -12,3 +12,5 @@ simulation, saves and project effect override priority are preserved.
 Dense fields still coarsen. No post-change tests run per user sequencing.
 Next isolate flipbook frames during filtering. Later cover small cells,
 budget coarsening, effect parsing, override assets and real near/far frames.
+
+Next stage on 926a49ffaf737a5d73d6cc10b20f4fa3bf6b3729: isolate filtered atlas cells at emitter creation, leaving single sprites untouched.
