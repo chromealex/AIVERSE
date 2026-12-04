@@ -76,6 +76,8 @@
     "docs/evidence/vivid-locks-mac.log.txt",
     "docs/evidence/vivid-margin-mac.json",
     "docs/evidence/vivid-margin-mac.log.txt",
+    "docs/evidence/vivid-nasolabial-mac.json",
+    "docs/evidence/vivid-nasolabial-mac.log.txt",
     "docs/evidence/vivid-ocular-film-mac.json",
     "docs/evidence/vivid-ocular-film-mac.log.txt",
     "docs/evidence/vivid-portrait-detail-mac.json",
@@ -333,7 +335,8 @@
         "docs/evidence/vivid-locks-mac.log.txt",
         "docs/evidence/vivid-ocular-film-mac.log.txt",
         "docs/evidence/vivid-iris-fibres-mac.log.txt",
-        "docs/evidence/vivid-margin-mac.log.txt"
+        "docs/evidence/vivid-margin-mac.log.txt",
+        "docs/evidence/vivid-nasolabial-mac.log.txt"
       ]
     },
     "handoff": {
@@ -381,6 +384,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-margin-mac.json"
+    "docs/evidence/vivid-nasolabial-mac.json"
   ]
 }
