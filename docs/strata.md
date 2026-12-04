@@ -97,6 +97,20 @@ The glTF importer now uses separate multiply and add rounding for normal
 lengths on Clang and GCC. An older archive created with fused operations
 may need to be rebuilt once. Vertex changes still invalidate the archive.
 
+### Opaque Unlit models
+
+For individual opaque draws without extra effects, a dedicated shader
+also omits transparency and dissolve tests. In the same Android flight
+GLES reached 17.3 fps (63.12 ms p95) and Vulkan reached 9.1 fps
+(156.77 ms p95). Both rendered at 1200 × 540. Each run included 1,200
+frames and every frame exceeded 33 ms. Vulkan showed no measurable gain.
+The model, texture, shadow settings and selected geometry stayed the same.
+
+A separate landscape WebGL run averaged 10.48 fps in motion and
+12.18 fps at rest. Its aspect ratio differs from the earlier portrait
+measurements. A paired WebGL readback at 1169 × 540 found identical RGBA8
+values after each of the 11 draws with and without specialization.
+
 ### Baseline before the Unlit change
 
 Chrome 158 on the Galaxy A05s rendered the same 732,376-triangle Loarre

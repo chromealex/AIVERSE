@@ -20,11 +20,15 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending cross-platform glTF normal import check for the same prepared source.",
+      "status": "pass",
+      "note": "Both shader languages share the Unlit bypass and the single opaque variant. The glTF importer avoids contraction to keep cooked geometry portable.",
       "evidence": [
         "engine/render/ModelShaders.h",
-        "tests/render/sun_shadow_slope_glsl_test.cpp"
+        "tests/render/sun_shadow_slope_glsl_test.cpp",
+        "docs/agent-handoffs/strata-opaque-unlit-2026-12-04.md",
+        "docs/agent-handoffs/strata-import-rounding-2026-12-04.md",
+        "docs/evidence/strata-opaque-android-20261204.json",
+        "docs/evidence/strata-opaque-web-20261204.jsonl"
       ]
     },
     "architecture": {
@@ -82,18 +86,26 @@
     },
     "performance": {
       "status": "pass",
-      "note": "No new allocations, draw calls or uniforms. On Galaxy A05s WebGL the 900-frame route improved from 1.51 to 4.17 fps. The target and isolated memory measurement are open.",
+      "note": "Final GLES 17.3 fps and Vulkan 9.1 fps over 1200 frames. No extra per-frame storage. 30 fps remains open. Process PSS samples do not establish isolated peak memory.",
       "evidence": [
         "docs/evidence/strata-unlit-galaxy-20261204.jsonl",
-        "docs/strata.md"
+        "docs/strata.md",
+        "docs/agent-handoffs/strata-opaque-unlit-2026-12-04.md",
+        "docs/agent-handoffs/strata-import-rounding-2026-12-04.md",
+        "docs/evidence/strata-opaque-android-20261204.json",
+        "docs/evidence/strata-opaque-web-20261204.jsonl"
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending cross-platform glTF normal import check for the same prepared source.",
+      "status": "pass",
+      "note": "Galaxy A05s: two native GLES and Vulkan runs, WebGL flight and pixel parity. Metal compilation is separate from runtime acceptance.",
       "evidence": [
         "docs/evidence/strata-unlit-galaxy-20261204.jsonl",
-        "docs/agent-handoffs/strata-unlit-render-2026-12-04.md"
+        "docs/agent-handoffs/strata-unlit-render-2026-12-04.md",
+        "docs/agent-handoffs/strata-opaque-unlit-2026-12-04.md",
+        "docs/agent-handoffs/strata-import-rounding-2026-12-04.md",
+        "docs/evidence/strata-opaque-android-20261204.json",
+        "docs/evidence/strata-opaque-web-20261204.jsonl"
       ]
     },
     "dependencies": {
@@ -118,19 +130,27 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending cross-platform glTF normal import check for the same prepared source.",
+      "status": "pass",
+      "note": "Imported-normal bit fixture, actual Galaxy logs, paired readbacks and shader permutation compiles.",
       "evidence": [
         "tests/render/sun_shadow_slope_glsl_test.cpp",
         "docs/evidence/strata-unlit-galaxy-20261204.jsonl",
-        "docs/agent-handoffs/strata-unlit-render-2026-12-04.md"
+        "docs/agent-handoffs/strata-unlit-render-2026-12-04.md",
+        "docs/agent-handoffs/strata-opaque-unlit-2026-12-04.md",
+        "docs/agent-handoffs/strata-import-rounding-2026-12-04.md",
+        "docs/evidence/strata-opaque-android-20261204.json",
+        "docs/evidence/strata-opaque-web-20261204.jsonl"
       ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending cross-platform glTF normal import check for the same prepared source.",
+      "status": "pass",
+      "note": "Separate Unlit, glTF import and opaque variant records list commands and limitations.",
       "evidence": [
-        "docs/agent-handoffs/strata-unlit-render-2026-12-04.md"
+        "docs/agent-handoffs/strata-unlit-render-2026-12-04.md",
+        "docs/agent-handoffs/strata-opaque-unlit-2026-12-04.md",
+        "docs/agent-handoffs/strata-import-rounding-2026-12-04.md",
+        "docs/evidence/strata-opaque-android-20261204.json",
+        "docs/evidence/strata-opaque-web-20261204.jsonl"
       ]
     },
     "documentation": {
