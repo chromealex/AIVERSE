@@ -953,11 +953,13 @@ void main() {
     // The marker is uniform for a draw, so derivatives run before any
     // fragment-dependent branches. Only tiled ring packets receive it.
     float waveFootprint=0.0;
-    // Exact fractional draw tags leave reflection/cascade thresholds intact.
+    // Exact 1/256 fractional draw tags leave reflection/cascade thresholds intact.
     float governorMarker=fract(-u_params.x);
+    float governorCode=governorMarker*256.0;
     bool governorWater=(u_params.x>-2.5&&u_params.x<-0.5)&&
-        (governorMarker==0.25||governorMarker==0.3125||governorMarker==0.375||governorMarker==0.4375);
-    float governorScale=governorMarker==0.3125?1.25:(governorMarker==0.375?1.5:(governorMarker==0.4375?2.0:1.0));
+        governorCode>=64.0&&governorCode<=112.0&&governorCode==floor(governorCode);
+    float governorScale=governorMarker<=0.375?
+        1.0+(governorMarker-0.25)*4.0:1.5+(governorMarker-0.375)*8.0;
     if(governorWater)
         waveFootprint=nereidWaveFootprint(v_wpos.xz,length(u_camPos.xyz-v_wpos))*governorScale;
 #endif

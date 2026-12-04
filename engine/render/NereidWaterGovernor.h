@@ -29,6 +29,43 @@ inline constexpr float nereidWaterMarker(NereidWaterTier tier){
         default:return .25f;
     }
 }
+// Quantized exact binary marker keeps -1/-2 reflection and -3 cascade ABI.
+// Piecewise inverse of the shader mapping; endpoints match the old tier tags.
+inline float nereidWaterMarker(const NereidWaterBudget& b){
+    const float s=std::isfinite(b.footprintScale)?std::clamp(b.footprintScale,1.f,2.f):1.f;
+    const float marker=s<=1.5f?.25f+(s-1.f)*.25f:.375f+(s-1.5f)*.125f;
+    return std::round(marker*256.f)/256.f;
+}
+// Presentation-only transition. One advance per submitted view; deterministic
+// frame count, no simulation clock dependency or dual reflection residency.
+class NereidWaterTransition {
+    NereidWaterBudget current_{},start_{},goal_{};
+    unsigned frame_=12;
+public:
+    static constexpr unsigned durationFrames=12;
+    bool settled()const{return frame_>=durationFrames;}
+    const NereidWaterBudget& budget()const{return current_;}
+    void reset(){current_=start_=goal_={};frame_=durationFrames;}
+    const NereidWaterBudget& advance(NereidWaterTier target,bool enabled=true){
+        if(!enabled){reset();return current_;}
+        if(goal_.tier!=target){
+            start_=current_;goal_=nereidWaterBudget(target);frame_=0;
+        }
+        if(settled())return current_;
+        ++frame_;
+        const float u=float(frame_)/float(durationFrames);
+        const float k=u*u*(3.f-2.f*u);
+        current_.tier=target;
+        current_.lodDistanceScale=start_.lodDistanceScale+(goal_.lodDistanceScale-start_.lodDistanceScale)*k;
+        current_.footprintScale=start_.footprintScale+(goal_.footprintScale-start_.footprintScale)*k;
+        current_.distantRippleBudget=uint32_t(std::lround(float(start_.distantRippleBudget)+
+            (float(goal_.distantRippleBudget)-float(start_.distantRippleBudget))*u));
+        // Change resolution once, after the continuous filtering ramp.
+        current_.reflectionDivisor=start_.reflectionDivisor;
+        if(settled())current_=goal_;
+        return current_;
+    }
+};
 inline uint32_t nereidDistantRippleBudget(NereidWaterBudget budget,double x,double z,
         double minX,double maxX,double minZ,double maxZ){
     if(!std::isfinite(x)||!std::isfinite(z)||!std::isfinite(minX)||!std::isfinite(maxX)||

@@ -22,6 +22,7 @@ public:
         signature_=signature;
     }
     void setWaterTier(render::NereidWaterTier tier){scene_.setWaterTier(tier);}
+    void setWaterBudget(const render::NereidWaterBudget& budget){scene_.setWaterBudget(budget);}
     void prepare(gfx::Device& device,render::float3 camera) {
         const auto fixed=[](float v){
             if(!std::isfinite(v)||std::abs(v)>1000000.f)throw std::out_of_range("NEREID host camera");

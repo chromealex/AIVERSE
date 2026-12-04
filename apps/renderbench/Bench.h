@@ -504,6 +504,7 @@ struct Bench {
     std::vector<std::string> cameraNames;
     std::map<uint64_t,size_t> tags;
     std::map<int,render::NereidWaterGovernor> waterGovernors;
+    std::map<int,render::NereidWaterTransition> waterTransitions;
     render::NereidWaterSampleQueue waterGovernorPending;
     void consumeWaterGovernorSample(int camera,render::NereidWaterFrameSample sample){
         if(auto g=waterGovernors.find(camera);g!=waterGovernors.end())g->second.observe(sample);
@@ -1886,11 +1887,15 @@ struct Bench {
         water.configure(config);
         auto& waterGovernor=waterGovernors[ci];
         const auto targetFps=config.getInt("nereidGovernorFps",0);
+        const auto oldFps=waterGovernor.targetFps();
         waterGovernor.setTargetFps(targetFps>=15&&targetFps<=240?int(targetFps):0);
-        const auto waterTier=waterGovernor.budget().tier;
+        auto& waterTransition=waterTransitions[ci];
+        if(oldFps!=waterGovernor.targetFps())waterTransition.reset();
+        const auto waterBudget=waterTransition.advance(waterGovernor.budget().tier,waterGovernor.enabled());
+        const bool waterBudgetSettled=waterTransition.settled();
         const auto waterRevision=waterGovernor.revision();
         const auto waterFilteredMs=waterGovernor.filteredMs();
-        water.setWaterTier(waterTier);
+        water.setWaterBudget(waterBudget);
         water.prepare(d,camera.eye());
         const float waterDelta=options.previewSeconds>0&&previousWaterPreviewTime>=0
             ?float(std::max(0.0,previewTime-previousWaterPreviewTime)):1.f/60.f;
@@ -1910,7 +1915,7 @@ struct Bench {
             ?post.renderSizeForOutput(width,height):std::pair{width,height};
         renderer.beginScene(options.profile=="hdr"
             ?post.jitteredCamera(camera,rw,rh):screen.jittered(camera,rw,rh),rw,rh);}
-        renderer.setNereidWaterTier(waterTier);
+        renderer.setNereidWaterBudget(waterBudget);
         if(config.has("macroMode"))
             renderer.setMacroAutoDetail(config.getStr("macroMode")=="auto");
         if(config.has("modelWindRig"))modelWindRig.apply(renderer,
@@ -2065,7 +2070,8 @@ struct Bench {
         // Feed measured CPU wall time only; offline video stays deterministic.
         const bool waterPreview=options.previewSeconds>0&&!options.benchmarkTour&&
             options.videoDir.empty()&&!prewarming&&frame>=options.warmup&&view<int(cameras.size());
-        if(waterGovernor.enabled()&&(measuring||waterPreview)&&ownsFrame){
+        // Do not attribute a partially applied budget to its target tier.
+        if(waterGovernor.enabled()&&waterBudgetSettled&&(measuring||waterPreview)&&ownsFrame){
             render::NereidWaterFrameSample sample{thisTag,waterRevision,ms(start,end),-1.0,water.scene().drawStats().draws!=0};
             waterGovernorPending.submit(ci,sample,timed,[this](int camera,render::NereidWaterFrameSample s){
                 consumeWaterGovernorSample(camera,s);
@@ -2127,6 +2133,8 @@ struct Bench {
             const auto& wb=renderer.nereidWaterGovernorBudget();
             r.set("nereidGovernorFps",Json::number(int64_t(waterGovernor.targetFps())));
             r.set("nereidGovernorTier",Json::number(int64_t(wb.tier)));
+            r.set("nereidGovernorSettled",Json::fromBool(waterBudgetSettled));
+            r.set("nereidGovernorMarker",Json::number(double(render::nereidWaterMarker(wb)),8));
             r.set("nereidGovernorGeometryScale",Json::number(double(wb.lodDistanceScale)));
             r.set("nereidGovernorFootprintScale",Json::number(double(wb.footprintScale)));
             r.set("nereidGovernorRippleBudget",Json::number(int64_t(wb.distantRippleBudget)));

@@ -485,6 +485,7 @@ public:
     }
     // Shared residency: host chooses one tier before preparing geometry.
     void setWaterTier(render::NereidWaterTier tier){waterBudget_=render::nereidWaterBudget(tier);}
+    void setWaterBudget(const render::NereidWaterBudget& budget){waterBudget_=budget;}
     void update(gfx::Device& device,const Vec3* observer=nullptr,
             const std::function<Vec3(uint64_t,Vec3,Vec3)>& resolveFlow={},
             uint64_t flowResolverRevision=0) {

@@ -75,5 +75,29 @@ int main(){
     for(uint64_t i=5;i<=68;++i)check(q.resolve(i,-1),"remaining pending resolve");
     q.drain(receive);
     check(q.pending()==0&&delivered.size()==68&&delivered.back()==68,"no lost sample");
-    std::cout<<"PASS NEREID water governor: frame budget, hysteresis, stale samples, near guard\n";
+    NereidWaterTransition transition;
+    check(transition.settled(),"initial full settled");
+    auto prev=transition.budget();
+    for(unsigned i=1;i<=NereidWaterTransition::durationFrames;++i){
+        auto next=transition.advance(NereidWaterTier::Minimum);
+        check(next.footprintScale>=prev.footprintScale&&next.lodDistanceScale<=prev.lodDistanceScale
+            &&next.distantRippleBudget<=prev.distantRippleBudget,"monotonic degradation");
+        const auto marker=nereidWaterMarker(next);
+        check(marker>=.25f&&marker<=.4375f&&marker*256.f==std::floor(marker*256.f),"exact tag");
+        const float decoded=marker<=.375f?1.f+(marker-.25f)*4.f:1.5f+(marker-.375f)*8.f;
+        check(std::abs(decoded-next.footprintScale)<=.016f,"shader decode quantization");
+        check(next.reflectionDivisor==(i==NereidWaterTransition::durationFrames?4u:2u),"single delayed resize");
+        check(nereidDistantRippleBudget(next,0,0,-1,1,-1,1)==16,"near guard during transition");
+        prev=next;
+    }
+    check(transition.settled()&&prev.footprintScale==2.f&&prev.distantRippleBudget==4,"exact target");
+    auto recovering=transition.advance(NereidWaterTier::Full);
+    check(!transition.settled()&&recovering.footprintScale<2.f&&recovering.reflectionDivisor==4,"smooth reverse");
+    auto retarget=transition.advance(NereidWaterTier::Reduced);
+    check(std::abs(retarget.footprintScale-recovering.footprintScale)<.1f,"retarget continuous");
+    auto off=transition.advance(NereidWaterTier::Minimum,false);
+    check(transition.settled()&&off.tier==NereidWaterTier::Full&&off.footprintScale==1.f,"disabled restores exact full");
+    for(auto tier:{NereidWaterTier::Full,NereidWaterTier::Moderate,NereidWaterTier::Reduced,NereidWaterTier::Minimum})
+        check(nereidWaterMarker(nereidWaterBudget(tier))==nereidWaterMarker(tier),"legacy marker parity");
+    std::cout<<"PASS NEREID water governor: frame budget, hysteresis, ordered samples, transition, near guard\n";
 }

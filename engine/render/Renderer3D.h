@@ -1811,6 +1811,8 @@ public:
     void setNereidRippleSchedulerLoad(RippleSchedulerLoad load){rippleSchedulerLoad_=load;}
     // Host applies one immutable quality tier after beginScene, per view.
     void setNereidWaterTier(NereidWaterTier tier){waterGovernorBudget_=nereidWaterBudget(tier);}
+    // Host-provided per-view presentation budget, including transition values.
+    void setNereidWaterBudget(const NereidWaterBudget& budget){waterGovernorBudget_=budget;}
     const NereidWaterBudget& nereidWaterGovernorBudget()const{return waterGovernorBudget_;}
     // Soft resident-cache budget, applied on the next successful capture.
     // Zero retains only the current full-size pair; retired GPU memory is separate.

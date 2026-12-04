@@ -3039,7 +3039,7 @@ bool Renderer3D::bindMeshDrawState(const DrawItem& it) {
     // Only the opt-in GLES low-shadow shader interprets the extra marker.
     if(markedWater && !(it.flags&kDrawNereidCascade) && it.waterBounds.valid &&
        it.waterIndexCount && it.color.w<0.99f && (nereidWaveLodActive()||nereidOpticsLodActive()))
-        u.params[0]-=nereidWaterMarker(waterGovernorBudget_.tier);
+        u.params[0]-=nereidWaterMarker(waterGovernorBudget_);
     u.params[1] = it.specular;
     u.params[2] = (it.flags & kDrawNoReceiveShadow) ? 0.f : 1.f;
     u.params[3] = it.emissive;
