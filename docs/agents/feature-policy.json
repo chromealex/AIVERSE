@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "vivid-creator-finish": {"requires": ["vivid-skin-detail"], "roadmap": {"system": "vivid", "id": "vivid-creator-finish"}, "api_paths": ["engine/character/vivid/HumanAppearance.h"]},
     "vivid-skin-detail": {"requires": ["vivid-hair-motion"], "roadmap": {"system": "vivid", "id": "vivid-skin-detail"}, "api_paths": ["engine/character/vivid/HumanAppearance.h"]},
     "vivid-hair-motion": {"requires": ["vivid-hair-geometry"], "roadmap": {"system": "vivid", "id": "vivid-hair-motion"}, "api_paths": ["engine/character/vivid/HumanGroom.h"]},
     "vivid-hair-geometry": {"requires": ["vivid-portrait-detail"], "roadmap": {"system": "vivid", "id": "vivid-hair-geometry"}, "api_paths": ["engine/character/vivid/HumanAppearance.h"]},

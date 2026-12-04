@@ -1228,6 +1228,12 @@
           "date": "2026-11-21"
         },
         {
+          "id": "vivid-creator-finish", "status": "in-progress", "date": "2026-12-04",
+          "title": "Глаза и перенос внешности VIVID", "titleEn": "VIVID eyes and appearance transfer",
+          "text": "Настроить радужку, зрачок, влажность и движение глаз. Сохранять черты лица при переносе персонажа.",
+          "textEn": "Tune iris, pupil, wetness and eye motion. Preserve facial identity across creator and patient previews."
+        },
+        {
           "id": "vivid-skin-detail", "status": "done", "date": "2026-12-04",
           "title": "Микрорельеф кожи VIVID", "titleEn": "VIVID skin microdetail",
           "text": "Добавить рельеф пор, вариации тона, рассеивание света и фактуру губ в портретах.",
