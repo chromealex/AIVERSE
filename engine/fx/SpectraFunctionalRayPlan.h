@@ -51,14 +51,17 @@ inline bool planRay(const GpuProgram& p,float3 eye,float3 dir,float nearD,float 
 }
 // Reuse Field::march and composite ordered segments. Caller must pair the
 // plan with the same definition, time, detail, eye and direction.
-inline bool marchPlanned(const Field& f,const RayPlan& plan,float3 eye,float3 dir,float seconds,unsigned detail,float extinction,volume::RayResult& out,const Lighting& light={}){
-    if(!f.ready()||!light.valid()||!volume::bounded(eye,1e7f)||!volume::bounded(dir,1e6f)||render::length(dir)<1e-8f||!volume::between(seconds,0,kMaxTime)||detail>3||!volume::between(extinction,0,100)||plan.count>plan.segments.size())return false;
+inline bool marchPlannedContinuous(const Field& f,const RayPlan& plan,float3 eye,float3 dir,float seconds,float level,float extinction,volume::RayResult& out,const Lighting& light={}){
+    if(!f.ready()||!light.valid()||!volume::bounded(eye,1e7f)||!volume::bounded(dir,1e6f)||render::length(dir)<1e-8f||!volume::between(seconds,0,kMaxTime)||!volume::between(level,0,3)||!volume::between(extinction,0,100)||plan.count>plan.segments.size())return false;
     unsigned budget=0;float last=0;
     for(size_t i=0;i<plan.count;++i){const auto& s=plan.segments[i];if(!volume::between(s.lo,last,1e6f)||!volume::between(s.hi,s.lo,1e6f)||s.hi<=s.lo||!s.steps||s.steps>256||budget+s.steps>256)return false;budget+=s.steps;last=s.hi;}
     volume::RayResult result;float trans=1;
     for(size_t i=0;i<plan.count&&trans>1e-4f;++i){const auto& s=plan.segments[i];volume::RayResult r;
-        if(!f.march(eye,dir,s.lo,s.hi,seconds,detail,s.steps,extinction,r,light))return false;
+        if(!f.marchContinuous(eye,dir,s.lo,s.hi,seconds,level,s.steps,extinction,r,light))return false;
         result.radiance=result.radiance+r.radiance*trans;trans*=1-r.alpha;result.steps+=r.steps;}
     result.alpha=1-trans;out=result;return true;
+}
+inline bool marchPlanned(const Field& f,const RayPlan& plan,float3 eye,float3 dir,float seconds,unsigned detail,float extinction,volume::RayResult& out,const Lighting& light={}){
+    return marchPlannedContinuous(f,plan,eye,dir,seconds,float(detail),extinction,out,light);
 }
 } // namespace aiverse::spectra::functional
