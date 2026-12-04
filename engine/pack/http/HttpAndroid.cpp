@@ -86,7 +86,7 @@ namespace aiverse::pack {
 
 namespace {
 // Reads a java.io.InputStream (may be null) to the end.
-std::string readAll(JNIEnv* env, jobject in) {
+std::string readAll(JNIEnv* env, jobject in, std::size_t limit, bool& refused) {
     std::string out;
     if (!in) return out;
     jclass isCls = env->FindClass("java/io/InputStream");
@@ -95,7 +95,9 @@ std::string readAll(JNIEnv* env, jobject in) {
     for (;;) {
         jint n = env->CallIntMethod(in, readM, buf);
         if (env->ExceptionCheck() || n < 0) { env->ExceptionClear(); break; }
+        if(limit && std::size_t(n)>limit-out.size()) {refused=true;out.clear();break;}
         jbyte* p = env->GetByteArrayElements(buf, nullptr);
+        if(!p){env->ExceptionClear();refused=true;out.clear();break;}
         out.append(reinterpret_cast<const char*>(p), size_t(n));
         env->ReleaseByteArrayElements(buf, p, JNI_ABORT);
     }
@@ -135,6 +137,10 @@ bool httpRequest(const HttpCall& call, std::function<void(HttpReply)> done) {
             jobject conn = env->CallObjectMethod(u, env->GetMethodID(urlCls, "openConnection", "()Ljava/net/URLConnection;"));
             if (failed("openConnection")) return;
             jclass hc = env->FindClass("java/net/HttpURLConnection");
+            if(call.forbidRedirects) {
+                env->CallVoidMethod(conn,env->GetMethodID(hc,"setInstanceFollowRedirects","(Z)V"),jboolean(false));
+                if(failed("redirect policy"))return;
+            }
             env->CallVoidMethod(conn, env->GetMethodID(hc, "setConnectTimeout", "(I)V"), jint(call.timeoutMs));
             env->CallVoidMethod(conn, env->GetMethodID(hc, "setReadTimeout", "(I)V"), jint(call.timeoutMs));
             env->CallVoidMethod(conn, env->GetMethodID(hc, "setRequestMethod", "(Ljava/lang/String;)V"), env->NewStringUTF(call.method.c_str()));
@@ -164,7 +170,11 @@ bool httpRequest(const HttpCall& call, std::function<void(HttpReply)> done) {
             }
             jobject in = env->CallObjectMethod(conn, env->GetMethodID(hc, code >= 400 ? "getErrorStream" : "getInputStream", "()Ljava/io/InputStream;"));
             if (env->ExceptionCheck()) { env->ExceptionClear(); in = nullptr; }
-            r.body = readAll(env, in);
+            bool refused=false;
+            r.body = readAll(env, in, call.maxReplyBytes, refused);
+            if(refused){r.status=0;r.error="response limit exceeded";}
+            env->CallVoidMethod(conn,env->GetMethodID(hc,"disconnect","()V"));
+            env->ExceptionClear();
         }();
         env->PopLocalFrame(nullptr);
         g_vm->DetachCurrentThread();
