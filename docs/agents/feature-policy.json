@@ -1191,6 +1191,17 @@
       "api_paths": [
         "engine/livepatch/LivePatchSession.h"
       ]
+    },
+    "aiverse-agent-bridge": {
+      "requires": [],
+      "roadmap": {
+        "system": "studio",
+        "id": "aiverse-agent-bridge"
+      },
+      "api_paths": [
+        "tools/agent_bridge/store.py",
+        "tools/agent_bridge/server.py"
+      ]
     }
   },
   "claims": []
