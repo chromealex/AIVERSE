@@ -130,7 +130,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Plan independent adaptive optics experiment: smoothly fade unresolved contact wake and distortion, reuse exact undistorted depth at zero distortion. Preserve absorption, shoreline coverage, planar reflections; native approval separate from wave LOD.",
+      "note": "Adaptive optics and independent/combined acceptance gate implemented; validate all variants on physical GPU before promotion.",
       "evidence": [
         "docs/nereid/ocean-lod.md",
         "skills/gameplay/aiverse-nereid-water/SKILL.md"

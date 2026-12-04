@@ -33,6 +33,21 @@ int main() {
               "optics diagnostic request");
         check(!render::chooseNereidOpticsLodForDevice(M::ForceOn,false,false,"Adreno (TM) 610").requestProgram,
               "optics backend gate");
+        for(auto wm:{M::Auto,M::ForceOn})for(auto om:{M::Auto,M::ForceOn})
+            for(bool accepted:{false,true}){
+                auto wave=render::chooseNereidWaveLod(wm,true,false,true,true);
+                auto optics=render::chooseNereidWaveLod(om,true,false,true,true);
+                render::gateNereidCombinedLod(wave,optics,accepted);
+                const bool combined=accepted||(wm==M::ForceOn&&om==M::ForceOn);
+                check((wave.requestProgram&&optics.requestProgram)==combined,"combined approval gate");
+                if(!combined){
+                    check(wave.requestProgram==(om!=M::ForceOn),"force-on priority");
+                    check(optics.requestProgram==(om==M::ForceOn),"single candidate retained");
+                    check((wave.requestProgram?optics.reason:wave.reason)==R::CombinedAwaitingAcceptance,
+                          "combined block reason");
+                }
+            }
+        check(!render::nereidCombinedLodAccepted("Adreno (TM) 610"),"no combined native approval");
         for(unsigned request=0;request<4;++request)for(unsigned succeeds=0;succeeds<16;++succeeds){
             unsigned seen=0,calls=0;
             auto result=render::selectNereidMobileLodProgram(bool(request&1),bool(request&2),

@@ -10,7 +10,7 @@ namespace aiverse::render {
 enum class NereidWaveLodMode { Auto, ForceOn, ForceOff, Invalid };
 enum class NereidWaveLodReason {
     UnsupportedBackend, DiagnosticShader, ForcedOff, InvalidOverride,
-    FullQualityTier, AwaitingAcceptance, AutoAccepted, ForcedOn
+    FullQualityTier, AwaitingAcceptance, AutoAccepted, ForcedOn, CombinedAwaitingAcceptance
 };
 struct NereidWaveLodDecision {
     NereidWaveLodMode mode=NereidWaveLodMode::Auto;
@@ -60,6 +60,25 @@ inline NereidWaveLodDecision chooseNereidOpticsLodForDevice(NereidWaveLodMode mo
         if(!item.device.empty()&&!item.evidence.empty()&&item.device==device)accepted=true;
     return chooseNereidWaveLod(mode,gles,diagnostic,gfx::isWeakMobileGpu(device),accepted);
 }
+// Individual approval cannot authorize the combined program. Both explicit
+// ForceOn controls can still request it for a diagnostic acceptance run.
+inline constexpr std::array<NereidWaveLodApproval,0> kNereidCombinedLodApprovals{};
+inline bool nereidCombinedLodAccepted(std::string_view device) {
+    for(const auto& item:kNereidCombinedLodApprovals)
+        if(!item.device.empty()&&!item.evidence.empty()&&item.device==device)return true;
+    return false;
+}
+inline void gateNereidCombinedLod(NereidWaveLodDecision& wave,
+        NereidWaveLodDecision& optics,bool combinedAccepted) {
+    using M=NereidWaveLodMode;using R=NereidWaveLodReason;
+    if(!wave.requestProgram||!optics.requestProgram||combinedAccepted||
+       (wave.mode==M::ForceOn&&optics.mode==M::ForceOn))return;
+    // Prefer a diagnostic request over an automatic one. For two Auto
+    // requests retain wave LOD, the established first-priority variant.
+    auto& blocked=optics.mode==M::ForceOn?wave:optics;
+    blocked.requestProgram=false;
+    blocked.reason=R::CombinedAwaitingAcceptance;
+}
 struct NereidMobileLodSelection { bool wave=false,optics=false; };
 // At most one successful program is retained. If the combined candidate
 // fails, preserve an independently requested feature when possible.
@@ -90,6 +109,7 @@ inline const char* nereidWaveLodReasonName(NereidWaveLodReason reason) {
         case R::AwaitingAcceptance:return "awaiting-native-acceptance";
         case R::AutoAccepted:return "auto-accepted";
         case R::ForcedOn:return "forced-on";
+        case R::CombinedAwaitingAcceptance:return "awaiting-combined-acceptance";
     }
     return "unknown";
 }

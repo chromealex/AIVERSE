@@ -122,6 +122,8 @@ bool Renderer3D::init(gfx::Device& dev) {
             opticsLodDecision_=chooseNereidOpticsLodForDevice(
                 parseNereidWaveLodMode(opticsLod?opticsLod:""),
                 dev.info().backend==gfx::Backend::GLES3,diagnosticMode!=0,dev.info().name);
+            gateNereidCombinedLod(waveLodDecision_,opticsLodDecision_,
+                                  nereidCombinedLodAccepted(dev.info().name));
             if (dev.info().backend == gfx::Backend::GLES3 && !diagnosticMode) {
                 // Optional sibling of the ordinary transparent mesh pipeline.
                 const auto tryMobile=[&](bool waveLod,bool opticsLod) {
