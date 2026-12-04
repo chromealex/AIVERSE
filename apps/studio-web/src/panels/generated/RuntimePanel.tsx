@@ -3,6 +3,7 @@ import type { StudioSnapshot, StudioRuntimePage, StudioRuntimeEntity, StudioRunt
 import {invoke,nativeConnected} from '../../bridge';
 import {StudioPanel,StudioSection,StudioBadge,StudioAlert,StudioEmptyState,StudioField,StudioInput,StudioButton,StudioListRow,StudioTextarea} from '../../ui';
 import './RuntimePanel.css';
+import AiLivingDiagnostics from '../AiLivingDiagnostics';
 
 function Value({value,depth=0,follow}:{value:unknown;depth?:number;follow:(ref:string)=>void}) {
   if(value===null || typeof value!=='object')return <span>{String(value??'—')}</span>;
@@ -194,7 +195,8 @@ function RuntimeBody({projectPath}:{projectPath:string}) {
             {!detail.aiDiagnostics?<StudioEmptyState title="AI diagnostics unavailable in this native build"/>:
              !detail.aiDiagnostics.available?<StudioEmptyState title="No AI decision state on this entity"/>:<>
               <StudioAlert>{detail.aiDiagnostics.scope} Completed tick: {detail.aiDiagnostics.completedTick??"none"}.</StudioAlert>
-              <Value value={detail.aiDiagnostics} follow={choose}/>
+              <AiLivingDiagnostics data={detail.aiDiagnostics}/>
+              <details><summary>Raw native AI diagnostics</summary><Value value={detail.aiDiagnostics} follow={choose}/></details>
              </>}
           </StudioSection>
           <StudioSection title="AI execution trace">

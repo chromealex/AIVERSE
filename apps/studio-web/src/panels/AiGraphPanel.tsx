@@ -3,6 +3,7 @@ import {invoke,nativeConnected} from '../bridge';
 import {StudioAlert,StudioButton,StudioEmptyState,StudioField,StudioInput,StudioPanel,StudioSection,StudioSelect,StudioTextarea} from '../ui';
 import GraphCanvas from '../graphs/GraphCanvas';
 import AiRuntimeSettings from './AiRuntimeSettings';
+import AiLivingProfiles from './AiLivingProfiles';
 import AiModelPublication from './AiModelPublication';
 import StrategicDiplomacyPanel from './StrategicDiplomacyPanel';
 import AiGraphControls from './AiGraphControls';
@@ -209,6 +210,15 @@ export default function AiGraphPanel({project,epoch,assetHistoryVersion,playing,
   if(!aiObject(validated.graph))throw new Error('Native graph missing');
   edit(JSON.stringify(validated.graph,null,2));setStatus('Native-validated runtime settings added to draft.');
  });
+ const editLivingProfiles=(profiles:unknown[])=>void run(async current=>{
+  if(!canEdit||savedConflict)return;
+  const checked=await op('ai_graph_validate',{text:draft});if(!current())return;
+  if(!aiObject(checked.graph))throw new Error('Native graph missing');
+  const next={...checked.graph,livingProfiles:profiles};
+  const validated=await op('ai_graph_validate',{text:JSON.stringify(next)});if(!current())return;
+  if(!aiObject(validated.graph))throw new Error('Native graph missing');
+  edit(JSON.stringify(validated.graph,null,2));setStatus('Native-validated Living World profiles added to draft.');
+ });
  const validate=()=>void run(async current=>{
   await op('ai_graph_validate',{text:draft});if(current())setStatus('Native validation passed. No file written.');
  });
@@ -309,6 +319,7 @@ export default function AiGraphPanel({project,epoch,assetHistoryVersion,playing,
       <StudioAlert>BT child links, GOAP fact links and HTN subtask links are editable. Positions are local preview only.</StudioAlert>
      </StudioSection>
      {model&&<AiRuntimeSettings graph={model.doc} disabled={!canEdit} onApply={editSettings}/>}
+     {model&&<AiLivingProfiles graph={model.doc} disabled={!canEdit||!!savedConflict} onApply={editLivingProfiles}/>}
      <StudioSection title="Full authored document">
       <StudioTextarea aria-label="Full AI graph JSON" spellCheck={false} rows={16} disabled={!canEdit} value={draft} onChange={e=>edit(e.target.value)}/>
       <StudioAlert>Draft Undo/Redo is local. Changes to existing saved graphs use History → Assets in native Studio; reload the saved graph after history navigation. New graphs created in native Studio also use Asset History; Undo removes the graph and Redo restores it. Clean drafts synchronize after native history navigation; changed drafts are preserved and blocked from saving until reconciled. History-enabled standalone MCP shares the same persistent timeline. Runtime and AI Graph share an explicit one-shot trace. Graph overlay requires a matching native definition hash and an unedited saved draft.</StudioAlert>
