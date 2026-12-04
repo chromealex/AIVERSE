@@ -109,5 +109,17 @@ int main(int argc,char** argv) {
     invalidShared=sharedJson;
     invalidShared.member("capture").set("labels",Json::parse("[2,1]"));
     check(readAiPlanning(invalidShared).capture->labels==std::vector<std::uint32_t>{1,2});
+    auto profiles=canonical;
+    profiles.set("livingProfiles",Json::parse(R"([{"id":2,"traits":[900,500,100,500,500,520],"recoveryPerTick":1,"memory":{"capacity":32,"decayInterval":1000,"decayPerInterval":1}},{"id":1,"traits":[100,500,900,500,500,500],"recoveryPerTick":0,"memory":{"capacity":64,"decayInterval":4294967295,"decayPerInterval":0}}])"));
+    const auto living=readAiPlanning(profiles);
+    check(living.livingProfiles.size()==2&&living.livingProfiles[0].id==1&&living.livingProfiles[1].traits[0]==900);
+    const auto livingJson=writeAiPlanning(living);
+    check(writeAiPlanning(readAiPlanning(livingJson))==livingJson&&!canonical.has("livingProfiles"));
+    auto badProfile=profiles;badProfile.member("livingProfiles").at(1).set("id",Json::number(std::int64_t{2}));
+    rejects([&]{(void)readAiPlanning(badProfile);},"ai.livingProfiles");
+    badProfile=profiles;badProfile.member("livingProfiles").at(0).member("memory").set("capacity",Json::number(std::int64_t{65}));
+    rejects([&]{(void)readAiPlanning(badProfile);},".capacity");
+    badProfile=profiles;badProfile.member("livingProfiles").at(0).set("affect",Json::array());
+    rejects([&]{(void)readAiPlanning(badProfile);},".affect");
     std::cout<<"AI authoring and offline model roundtrip passed\n";
 }

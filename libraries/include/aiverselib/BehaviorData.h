@@ -3,6 +3,7 @@
 #include <aiverselib/BehaviorAdaptive.h>
 #include <aiverselib/BehaviorContext.h>
 #include <aiverselib/BehaviorCapture.h>
+#include <aiverselib/BehaviorPersonality.h>
 #include "engine/data/Json.h"
 #include <charconv>
 #include <initializer_list>
@@ -106,11 +107,51 @@ struct AiAuthoredCapture {
 };
 inline constexpr std::array<const char*,aiChannelCount> aiChannelNames{
     "planning","environment","influence","director","learned","social","negotiation","motivation","group"};
+// Reusable setup-time profiles contain configuration only, not observed
+// episodes, emotions, revisions or live entity references.
+struct AiAuthoredLivingProfile {
+    std::uint32_t id{};
+    AiMemoryConfig memory;
+    std::array<std::uint16_t,aiTraitCount> traits{500,500,500,500,500,500};
+    std::uint16_t recoveryPerTick=1;
+};
+inline bool validAiLivingProfile(const AiAuthoredLivingProfile& p) {
+    AiMemory m;m.config=p.memory;
+    AiPersonality person;person.traits=p.traits;person.recoveryPerTick=p.recoveryPerTick;
+    return p.id&&validAiMemory(m)&&validAiPersonality(person);
+}
+inline AiAuthoredLivingProfile readAiLivingProfile(const Json& j,const std::string& p) {
+    using namespace ai_data;
+    keys(j,p,{"id","traits","recoveryPerTick","memory"});
+    AiAuthoredLivingProfile out;out.id=field(j,p,"id");
+    const auto& traits=array(required(j,p,"traits"),p+".traits",aiTraitCount);
+    if(traits.size()!=aiTraitCount)fail(p+".traits","expected six traits");
+    for(std::size_t i=0;i<traits.size();++i)
+        out.traits[i]=static_cast<std::uint16_t>(u32(traits[i],at(p+".traits",i),0,1000));
+    out.recoveryPerTick=static_cast<std::uint16_t>(field(j,p,"recoveryPerTick",0,1000));
+    const auto& mem=required(j,p,"memory");keys(mem,p+".memory",{"capacity","decayInterval","decayPerInterval"});
+    out.memory.capacity=field(mem,p+".memory","capacity",1,aiEpisodeLimit);
+    out.memory.decayInterval=field(mem,p+".memory","decayInterval",1,UINT32_MAX);
+    out.memory.decayPerInterval=static_cast<std::uint16_t>(field(mem,p+".memory","decayPerInterval",0,1000));
+    if(!validAiLivingProfile(out))fail(p,"invalid profile");
+    return out;
+}
+inline Json writeAiLivingProfile(const AiAuthoredLivingProfile& p) {
+    using namespace ai_data;
+    if(!validAiLivingProfile(p))fail("ai.livingProfiles","invalid profile");
+    auto out=Json::object(),traits=Json::array(),memory=Json::object();
+    out.set("id",number(p.id));for(auto v:p.traits)traits.push(number(v));
+    out.set("traits",std::move(traits));out.set("recoveryPerTick",number(p.recoveryPerTick));
+    memory.set("capacity",number(p.memory.capacity));memory.set("decayInterval",number(p.memory.decayInterval));
+    memory.set("decayPerInterval",number(p.memory.decayPerInterval));out.set("memory",std::move(memory));
+    return out;
+}
 struct AiAuthoredPlanning {
     std::uint32_t tickCredits{65536},desiredPeriod{1};
     std::vector<AiPlanningDefinition> definitions;
     std::optional<AiSharedBudgetConfig> sharedBudget{};
     std::optional<AiAuthoredCapture> capture{};
+    std::vector<AiAuthoredLivingProfile> livingProfiles{};
 };
 inline void validateAiAuthoredSettings(const AiAuthoredPlanning& p) {
     using namespace ai_data;
@@ -126,6 +167,11 @@ inline void validateAiAuthoredSettings(const AiAuthoredPlanning& p) {
         if ((influence && influence<4097) || (learned && learned<32))
             fail("ai.sharedBudget","nonzero influence/learned caps must cover minimum adapter cost");
     }
+    if(p.livingProfiles.size()>256)fail("ai.livingProfiles","too many profiles");
+    std::set<std::uint32_t> profiles;
+    for(const auto& profile:p.livingProfiles)
+        if(!validAiLivingProfile(profile)||!profiles.insert(profile.id).second)
+            fail("ai.livingProfiles","invalid or duplicate profile ID");
     if (p.capture && !validAiCapture({p.capture->capacity,p.capture->labels,{}}))
         fail("ai.capture","invalid capacity or duplicate/unsorted labels");
 }
@@ -151,6 +197,11 @@ inline void readAiAuthoredSettings(const Json& j,AiAuthoredPlanning& out) {
         std::sort(c.labels.begin(),c.labels.end());
         out.capture=std::move(c);
     }
+    if(j.has("livingProfiles")){
+        const auto& rows=array(j["livingProfiles"],"ai.livingProfiles",256);
+        for(std::size_t i=0;i<rows.size();++i)out.livingProfiles.push_back(readAiLivingProfile(rows[i],at("ai.livingProfiles",i)));
+        std::sort(out.livingProfiles.begin(),out.livingProfiles.end(),[](const auto& a,const auto& b){return a.id<b.id;});
+    }
     validateAiAuthoredSettings(out);
 }
 inline void writeAiAuthoredSettings(const AiAuthoredPlanning& authored,Json& out) {
@@ -162,6 +213,10 @@ inline void writeAiAuthoredSettings(const AiAuthoredPlanning& authored,Json& out
             if(i<aiLegacyChannelCount || authored.sharedBudget->caps[i])
                 row.set(aiChannelNames[i],number(authored.sharedBudget->caps[i]));
         out.set("sharedBudget",std::move(row));
+    }
+    if(!authored.livingProfiles.empty()){
+        auto profiles=authored.livingProfiles;std::sort(profiles.begin(),profiles.end(),[](const auto& a,const auto& b){return a.id<b.id;});
+        auto rows=Json::array();for(const auto& p:profiles)rows.push(writeAiLivingProfile(p));out.set("livingProfiles",std::move(rows));
     }
     if (authored.capture) {
         auto row=Json::object(),labels=Json::array();
@@ -243,7 +298,7 @@ inline AiPlanningDefinition readAiDefinition(const Json& j,const std::string& p)
 inline AiAuthoredPlanning readAiPlanning(const Json& j) {
     using namespace ai_data;
     const std::string p="ai";
-    keys(j,p,{"schema","tickCredits","desiredPeriod","definitions","sharedBudget","capture"});version(j,p);
+    keys(j,p,{"schema","tickCredits","desiredPeriod","definitions","sharedBudget","capture","livingProfiles"});version(j,p);
     AiAuthoredPlanning out;
     if (j.has("tickCredits")) out.tickCredits=field(j,p,"tickCredits",1,16777216);
     if (j.has("desiredPeriod")) out.desiredPeriod=field(j,p,"desiredPeriod",1,65536);

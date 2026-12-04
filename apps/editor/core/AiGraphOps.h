@@ -201,12 +201,12 @@ inline void registerAiGraphOps(Workspace& ws) {
     ws.registerOp({"ai_graph_get","Read a validated AI planning asset and its original document for optimistic save.",
         Json::parse(R"({"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false})"),
         [&ws](const Json& p){return read(ws,p.getStr("name"));}});
-    ws.registerOp({"ai_graph_validate","Validate and canonicalize GOAP, HTN and BT definitions without writing or executing.",
+    ws.registerOp({"ai_graph_validate","Validate and canonicalize GOAP, HTN, BT and optional Living World setup profiles without writing or executing.",
         Json::parse(R"({"type":"object","properties":{"graph":{"type":"object"},"text":{"type":"string","maxLength":262144}},"oneOf":[{"required":["graph"]},{"required":["text"]}],"additionalProperties":false})"),
         [](const Json& p){return validate(candidate(p));}});
     ws.registerOp({"ai_graph_catalog","Discover native AI graph kinds and BT node kinds; runtime bindings are project-owned.",
         Json::parse(R"({"type":"object","additionalProperties":false})"),[](const Json&){
-            return Json::parse(R"({"ok":true,"schema":1,"kinds":["goap","htn","tree"],"nodeKinds":["sequence","selector","condition","intent"],"maxDefinitions":1024,"maxNodes":1024,"maxBytes":262144,"runtimeBinding":"explicit native project setup"})");
+            return Json::parse(R"({"ok":true,"schema":1,"kinds":["goap","htn","tree"],"nodeKinds":["sequence","selector","condition","intent"],"maxDefinitions":1024,"maxNodes":1024,"maxBytes":262144,"livingProfiles":{"maxProfiles":256,"traits":["caution","sociability","ambition","curiosity","compassion","discipline"],"setupOnly":true},"runtimeBinding":"explicit native project setup"})");
         }});
     ws.registerOp({"ai_graph_history_status","Read the shared Asset History cursor and whether its next undo/redo boundary is an AI graph. Never skips unrelated assets.",
         Json::parse(R"({"type":"object","additionalProperties":false})"),[&ws](const Json&){

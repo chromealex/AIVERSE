@@ -316,6 +316,13 @@
         },
         "capture": {
           "$ref": "#/$defs/capture"
+        },
+        "livingProfiles": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "$ref": "#/$defs/livingProfile"
+          }
         }
       },
       "required": [
@@ -599,6 +606,64 @@
       },
       "required": [
         "labels"
+      ]
+    },
+    "livingProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "traits": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "minItems": 6,
+          "maxItems": 6
+        },
+        "recoveryPerTick": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "memory": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "capacity": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64
+            },
+            "decayInterval": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295
+            },
+            "decayPerInterval": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            }
+          },
+          "required": [
+            "capacity",
+            "decayInterval",
+            "decayPerInterval"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "traits",
+        "recoveryPerTick",
+        "memory"
       ]
     }
   }
