@@ -21,7 +21,7 @@ inline std::optional<TextureCandidate> parseTextureCandidate(
         // parameter overrides in the first remote graph format.
         for(const auto& [key,value]:g.members()) {
             (void)value;
-            if(key!="size"&&key!="nodes"&&key!="outputs")return {};
+            if(key!="version"&&key!="size"&&key!="nodes"&&key!="outputs")return {};
         }
         if(!g["size"].isNumber()||g.getInt("size",0)<8||g.getInt("size",0)>512||
            !g["nodes"].isArray()||g["nodes"].size()==0||g["nodes"].size()>32||
@@ -38,12 +38,48 @@ inline std::optional<TextureCandidate> parseTextureCandidate(
         }
         for(const auto& [name,index]:program.outputs) {
             (void)index;
-            if(name!="baseColor"&&name!="normal"&&name!="metallicRoughness"&&
-               name!="occlusion"&&name!="emissive")return {};
+            if(name!="color"&&name!="normal"&&name!="metallicRoughness"&&
+               name!="ao"&&name!="emissive")return {};
         }
         return TextureCandidate{{publication,version,material},g};
     }catch(...){return {};}
 }
+// Owner callbacks are invoked on the same paused render thread. Release
+// cancels unadopted work through its existing owner, or releases rollback
+// pins after accept/rollback. It must not destroy in-flight GPU resources.
+class TexturePreparation final : public PreparedPatch {
+public:
+    using Poll=std::function<Preparation()>;
+    using Write=std::function<Mutation()>;
+    using Release=std::function<void()>;
+    TexturePreparation(Poll poll,Write publish,Write rollback,Release release)
+        :poll_(std::move(poll)),publish_(std::move(publish)),rollback_(std::move(rollback)),release_(std::move(release)){}
+    ~TexturePreparation()override {if(release_)try{release_();}catch(...){}}
+    Preparation poll()noexcept override {
+        if(applied_)return Preparation::Failed;
+        if(ready_)return Preparation::Ready;
+        try {
+            const auto r=poll_();
+            ready_=r==Preparation::Ready;
+            return r;
+        }catch(...){return Preparation::Failed;}
+    }
+    Mutation publish()noexcept override {
+        if(!ready_||applied_)return Mutation::Unchanged;
+        try {auto r=publish_();applied_=r==Mutation::Done;return r;}
+        catch(...){return Mutation::Indeterminate;}
+    }
+    Mutation rollback()noexcept override {
+        if(!applied_)return Mutation::Unchanged;
+        try {auto r=rollback_();if(r==Mutation::Done)applied_=false;return r;}
+        catch(...){return Mutation::Indeterminate;}
+    }
+private:
+    Poll poll_;
+    Write publish_,rollback_;
+    Release release_;
+    bool ready_=false,applied_=false;
+};
 // The host supplies the existing texture owner. The returned transaction
 // owns cancellation, polling, adoption and rollback of its candidate set.
 class TextureGraphAdapter final : public Adapter {
