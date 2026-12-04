@@ -40,6 +40,8 @@
     "docs/evidence/vivid-brow-mac.log.txt",
     "docs/evidence/vivid-cheek-mac.json",
     "docs/evidence/vivid-cheek-mac.log.txt",
+    "docs/evidence/vivid-complexion-mac.json",
+    "docs/evidence/vivid-complexion-mac.log.txt",
     "docs/evidence/vivid-contour-mac.json",
     "docs/evidence/vivid-contour-mac.log.txt",
     "docs/evidence/vivid-cornea-mac.json",
@@ -250,7 +252,8 @@
         "docs/evidence/vivid-sclera-mac.log.txt",
         "docs/evidence/vivid-lid-mac.log.txt",
         "docs/evidence/vivid-relaxed-mac.log.txt",
-        "docs/evidence/vivid-brow-mac.log.txt"
+        "docs/evidence/vivid-brow-mac.log.txt",
+        "docs/evidence/vivid-complexion-mac.log.txt"
       ]
     },
     "handoff": {
@@ -284,6 +287,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/vivid-brow-mac.json"
+    "docs/evidence/vivid-complexion-mac.json"
   ]
 }
