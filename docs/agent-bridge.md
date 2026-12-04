@@ -85,6 +85,10 @@ Device patch download now includes a two-minute HMAC-SHA256 receipt (canonical A
 
 The common MARKUP host now advertises bounded resident plain PBR material candidates, queues Preview patch at an owner safe point, automatically refreshes the paused image, enables Accept only after verified refresh, and supports Rollback. See docs/livepatch.md for exact target/payload. A terminal accepted/rejected/rolled_back/failed result is sent using the device credential and retried in memory, including after leaving MARKUP. Receipt loss does not change local state. Disconnect is refused while a preview or pending receipt is active. Only Material scalar parameters are supported; all other proposal kinds remain unbound. One preview per original capture; new capture for next edit. No actual deployment or hardware evidence.
 
+## Stage 5 — procedural texture proposals
+
+Authenticated Kind Texture now selects the shared asynchronous Texture Graph adapter on the existing appearance owner. See docs/livepatch.md Stage 4 for exact bounded payload and output format. Local Preview authorizes preparation; while pending the original material and pause remain, with Cancel preparation. Ready candidates publish only at the owner barrier, then the existing verified paused refresh and accept/rollback. No new transport or platform-specific client. Native GPU capability is required for this initial path; CPU fallback, arbitrary imported images and real multi-platform acceptance remain pending.
+
 ## Verification
 
 python3 tests/agent_bridge/test_store.py
