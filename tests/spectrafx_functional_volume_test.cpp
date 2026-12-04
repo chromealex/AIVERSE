@@ -211,6 +211,34 @@ int main(){
             if(value>0)check(std::abs(xx)<=bounds.y&&std::abs(zz)<=bounds.z);
         }
     }
-    check(kFunctionalMetalSource.find("plumeSupport(n,time,seed,m.x,m.y,m.z,v.x,detail)")!=std::string::npos);
+    check(kFunctionalMetalSource.find("plumeSupport(n,time,seed,m.x,m.y,m.z,v.x,detail,s.x)")!=std::string::npos);
     check(kHybridGLSLSource.find("float root=1.0f-o.y")!=std::string::npos);
+    for(float roll:{-2.5f,-1.f,0.f,1.f,2.5f}){
+        plume.parts[0].sheet.twist=roll;plume.parts[0].warp=1;plume.parts[0].bend=1;
+        for(unsigned tier=0;tier<=3;++tier){
+            check(compileGpuProgram(plume,1,tier,program)&&program.parts[0].sheet0.x==roll);
+            for(int y=-9;y<=9;y+=3)for(int z=-21;z<=21;++z)for(int x=-21;x<=21;++x){
+                const float xx=.1f*x,yy=.1f*y,zz=.1f*z;
+                const float value=plumeSupport(xx,yy,zz,2.1f,13,.78f,1,1,1.3f,tier,roll);
+                check(std::isfinite(value)&&value>=0&&value<=1.00001f);
+                if(value>0)check(std::abs(xx)<=2&&std::abs(zz)<=2);
+                if(tier==0||roll==0)
+                    check(value==plumeSupport(xx,yy,zz,2.1f,13,.78f,1,1,1.3f,tier));
+            }
+        }
+    }
+    for(unsigned i=0;i<=1000;++i){
+        const float tr=i/1000.f;
+        check(volumeLightVisibility(tr,0)==tr);
+        check(volumeLightVisibility(tr,.5f)>=tr&&volumeLightVisibility(tr,.5f)<=1);
+    }
+    Lighting sun;sun.sunDirection={0,1,0};sun.sunColor={1,1,1};sun.sunIntensity=1;
+    sun.sunReach=2;sun.shadowSteps=4;
+    check(sun.valid());
+    const auto direct=scatteringSource(sun,{0,0,0},{0,0,1},1,2,[](float3){return 1.f;});
+    sun.scatterFill=.3f;
+    const auto filled=scatteringSource(sun,{0,0,0},{0,0,1},1,2,[](float3){return 1.f;});
+    check(filled.x>direct.x&&direct.x>0);
+    sun.scatterFill=1.1f;check(!sun.valid());
+    check(kFunctionalGLSLSource.find("volumeLightVisibility(atten,u.camera.w)")!=std::string::npos);
 }
