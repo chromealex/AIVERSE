@@ -16,7 +16,7 @@ struct NereidSurfaceKey {
     lib::nereid::WaterSurfaceLod lod=lib::nereid::WaterSurfaceLod::Medium;
     float uvScale=0, foamWidth=0, oceanPatchRadius=0;
     uint32_t maxVertices=0;
-    uint8_t rippleTileGrid=1;
+    uint8_t rippleTileGrid=1,discGeomorphStep=0;
     double patchX=0,patchZ=0; // relevant for infinite ocean only
     double originX=0,originZ=0; // local vertex basis, retained with GPU mesh
     double originY=0;
@@ -85,6 +85,7 @@ inline NereidSurfaceKey makeNereidSurfaceKey(uint64_t revision,bool infinite,
     key.foamWidth=opts.foamWidth;
     key.maxVertices=opts.maxVertices;
     key.rippleTileGrid=opts.rippleTileGrid;
+    key.discGeomorphStep=opts.discGeomorphStep;
     key.style=style;
     if(infinite) {
         key.oceanPatchRadius=opts.oceanPatchRadius;
@@ -108,7 +109,7 @@ inline bool sameNereidSurfaceKey(const NereidSurfaceKey& a,
         a.infinite==b.infinite && a.lod==b.lod &&
         a.uvScale==b.uvScale && a.foamWidth==b.foamWidth &&
         a.maxVertices==b.maxVertices &&
-        a.rippleTileGrid==b.rippleTileGrid &&
+        a.rippleTileGrid==b.rippleTileGrid && a.discGeomorphStep==b.discGeomorphStep &&
         a.oceanPatchRadius==b.oceanPatchRadius &&
         a.oceanRings==b.oceanRings && a.oceanInnerCell==b.oceanInnerCell &&
         a.oceanInnerCells==b.oceanInnerCells &&

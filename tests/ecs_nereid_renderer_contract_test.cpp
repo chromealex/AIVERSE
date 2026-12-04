@@ -581,6 +581,66 @@ int main() {
     check(nextPatch.patchX==100000001.0 &&
           !render::sameNereidSurfaceKey(preciseKey,nextPatch),
           "crossing a one-metre distant-ocean cell must invalidate its GPU key");
+    // Opt-in radial geomorph: exact nested 64/32 contours, no new topology
+    // during the ramp, same local origin and upload identity per step.
+    {
+        using namespace lib::nereid;
+        using L=WaterSurfaceLod;
+        WaterBodyComponent disc;
+        disc.footprint=WaterFootprint::Disc;
+        disc.center.x=Fixed::fromInt(100000000);
+        disc.center.z=Fixed::fromInt(-100000000);
+        disc.radius=16_fx;disc.surfaceY=5_fx;disc.bottomY=0_fx;
+        WaterSurfaceMeshOptions opt;
+        opt.originX=disc.center.x.toDouble();opt.originZ=disc.center.z.toDouble();
+        opt.originY=disc.surfaceY.toDouble();opt.lod=L::Near;
+        const auto fine=buildWaterSurfaceMesh(disc,nullptr,opt);
+        check(fine.vertices.size()==kDiscGeomorphMinVertices&&fine.triangleCount()==1024,
+              "disc morph complete fine topology");
+        float previous=fine.vertices[2].x;
+        for(uint8_t step=1;step<=kDiscGeomorphSteps;++step){
+            opt.discGeomorphStep=step;
+            const auto morphed=buildWaterSurfaceMesh(disc,nullptr,opt);
+            check(morphed.indices==fine.indices&&morphed.vertices.size()==fine.vertices.size(),
+                  "disc morph preserves topology");
+            check(morphed.vertices[1].x==fine.vertices[1].x&&
+                  morphed.vertices[1].z==fine.vertices[1].z&&
+                  morphed.vertices[2].x<=previous,"disc nested corners fixed, odd midpoint contracts");
+            for(size_t i=0;i<morphed.indices.size();i+=3){
+                const auto& a=morphed.vertices[morphed.indices[i]];
+                const auto& b=morphed.vertices[morphed.indices[i+1]];
+                const auto& c=morphed.vertices[morphed.indices[i+2]];
+                check((b.z-a.z)*(c.x-a.x)-(b.x-a.x)*(c.z-a.z)>0.f,"morph triangle winding");
+            }
+            previous=morphed.vertices[2].x;
+        }
+        const auto collapsed=buildWaterSurfaceMesh(disc,nullptr,opt);
+        auto coarseOpt=opt;coarseOpt.discGeomorphStep=0;coarseOpt.lod=L::Medium;
+        const auto coarse=buildWaterSurfaceMesh(disc,nullptr,coarseOpt);
+        check(!coarse.empty(),"coarse disc fixture");
+        for(size_t i=0;i<32;++i){
+            const auto& a=coarse.vertices[i+1];
+            const auto& b=coarse.vertices[(i+1)%32+1];
+            const auto& even=collapsed.vertices[2*i+1];
+            const auto& odd=collapsed.vertices[2*i+2];
+            check(std::abs(even.x-a.x)<.0001f&&std::abs(even.z-a.z)<.0001f&&
+                  std::abs(odd.x-(a.x+b.x)*.5f)<.0001f&&
+                  std::abs(odd.z-(a.z+b.z)*.5f)<.0001f,"collapsed outline equals coarse contour");
+        }
+        check(!render::sameNereidSurfaceUploadKey(render::makeNereidSurfaceKey(5,false,opt),
+            render::makeNereidSurfaceKey(5,false,coarseOpt)),"morph step participates in residency");
+        auto key=nextDiscGeomorphLod(L::Medium,0,L::Near);
+        check(key.lod==L::Near&&key.step==kDiscGeomorphSteps,"refine starts on coarse boundary");
+        key=nextDiscGeomorphLod(key.lod,key.step,L::Near);
+        check(key.step==kDiscGeomorphSteps-1,"refine progresses from resident");
+        key=nextDiscGeomorphLod(key.lod,key.step,L::Medium);
+        check(key.step==kDiscGeomorphSteps,"reverse from actual resident");
+        key=nextDiscGeomorphLod(key.lod,key.step,L::Medium);
+        check(key.lod==L::Medium&&key.step==0,"coarsen commits actual coarse indices");
+        check(nextDiscGeomorphLod(L::Near,3,L::Far).lod==L::Far,"non-nested far fallback");
+        opt.maxVertices=kDiscGeomorphMinVertices-1;
+        check(buildWaterSurfaceMesh(disc,nullptr,opt).empty(),"insufficient morph topology refused");
+    }
     // Stage 16: high-altitude water uses a Y-local mesh basis.
     auto highBody=hugeBody;
     highBody.surfaceY=Fixed::fromInt(100000000);

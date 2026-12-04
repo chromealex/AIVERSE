@@ -1896,6 +1896,7 @@ struct Bench {
         const auto waterRevision=waterGovernor.revision();
         const auto waterFilteredMs=waterGovernor.filteredMs();
         water.setWaterBudget(waterBudget);
+        water.setDiscGeomorphEnabled(config.getBool("nereidDiscGeomorph",false));
         water.prepare(d,camera.eye());
         const float waterDelta=options.previewSeconds>0&&previousWaterPreviewTime>=0
             ?float(std::max(0.0,previewTime-previousWaterPreviewTime)):1.f/60.f;
@@ -2269,6 +2270,7 @@ struct Bench {
                 r.set("nereidRippleIndexRebuilds",Json::number(int64_t(wd.rippleIndexRebuilds)));
                 r.set("nereidWaterResident",Json::number(int64_t(ws.resident)));
                 r.set("nereidWaterUploads",Json::number(int64_t(ws.uploadsAttempted)));
+                r.set("nereidDiscGeomorphUploads",Json::number(int64_t(ws.discGeomorphUploads)));
             }
             if(options.benchmarkTour){
                 Json eye=Json::array();

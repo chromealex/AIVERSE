@@ -17,6 +17,24 @@
 namespace aiverse::lib::nereid {
 
 enum class WaterSurfaceLod : uint8_t { Near, Medium, Far };
+inline constexpr uint8_t kDiscGeomorphSteps=8;
+// Near's 64-segment fan after two complete midpoint subdivisions has
+// 1024 triangles and 256 boundary edges, hence 641 unique vertices.
+inline constexpr uint32_t kDiscGeomorphMinVertices=641;
+struct DiscGeomorphLod {WaterSurfaceLod lod;uint8_t step;};
+// Advance from the actual resident key, not an elapsed frame clock.
+// Step 0 is exact Near; step 8 has the exact Medium boundary with Near topology.
+inline constexpr DiscGeomorphLod nextDiscGeomorphLod(
+        WaterSurfaceLod resident,uint8_t step,WaterSurfaceLod desired){
+    using L=WaterSurfaceLod;
+    if(step>kDiscGeomorphSteps||desired==L::Far||resident==L::Far)return {desired,0};
+    if(resident==L::Medium&&desired==L::Near)return {L::Near,kDiscGeomorphSteps};
+    if(resident==L::Near){
+        if(desired==L::Near)return {L::Near,uint8_t(step?step-1:0)};
+        if(step<kDiscGeomorphSteps)return {L::Near,uint8_t(step+1)};
+    }
+    return {desired,0};
+}
 // Presentation-only detail policy; Medium preserves the existing look.
 enum class WaterRapidDetail : uint8_t { Low=0, Medium=1, High=2 };
 struct WaterSurfaceMeshOptions {
@@ -46,6 +64,7 @@ struct WaterSurfaceMeshOptions {
     bool oceanRings=false;
     float oceanInnerCell=0;       // metres; 0 = by lod: Near 2, Medium 4, Far 8
     uint16_t oceanInnerCells=16;  // half width of the inner square in cells; even, 4..64
+    uint8_t discGeomorphStep=0; // internal opt-in Near disc presentation key, not authored
 };
 struct WaterSurfaceVertex {
     float x=0,y=0,z=0,u=0,v=0,shore=0;
@@ -403,6 +422,10 @@ inline WaterSurfaceMesh buildWaterSurfaceMesh(
        options.oceanPatchRadius<=0 || options.maxVertices<4 ||
        options.rippleTileGrid<1 || options.rippleTileGrid>8 ||
        options.foamWidth<0)return mesh;
+    if(options.discGeomorphStep&&(options.discGeomorphStep>kDiscGeomorphSteps||
+        options.lod!=WaterSurfaceLod::Near||body.footprint!=WaterFootprint::Disc||
+        (geometry&&geometry->enabled)||options.useGrade||
+        options.maxVertices<kDiscGeomorphMinVertices))return {};
     const float y=float(body.surfaceY.toDouble()-options.originY);
     std::vector<std::pair<P,P>> boundary;
     auto addQuad=[&](P a,P b,P c,P d) {
@@ -533,7 +556,17 @@ inline WaterSurfaceMesh buildWaterSurfaceMesh(
             std::vector<P> ring;ring.reserve(size_t(segments));
             for(int i=0;i<segments;++i) {
                 const double t=tau*i/double(segments);
-                P p{x+r*std::cos(t),z+r*std::sin(t)};
+                double radial=r;
+                // Even vertices coincide with Medium's 32 corners. Odd
+                // vertices move radially to the midpoint of the coarse chord.
+                // Convex fan remains covered; midpoint subdivisions inherit
+                // the same contour and preserve triangle winding.
+                if(options.discGeomorphStep&&(i&1)){
+                    const double u=double(options.discGeomorphStep)/kDiscGeomorphSteps;
+                    const double k=u*u*(3.0-2.0*u);
+                    radial=r*(1.0+k*(std::cos(tau/double(segments))-1.0));
+                }
+                P p{x+radial*std::cos(t),z+radial*std::sin(t)};
                 ring.push_back(p);vertex(mesh,p,y,options.uvScale,options.originX,options.originZ);
             }
             for(int i=0;i<segments;++i) {
