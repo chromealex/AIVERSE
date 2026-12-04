@@ -1,0 +1,72 @@
+// Real GameCore + NativeModule + native order/movement owner, not a mock host.
+#include "examples/native/universal_ai/native/WaypointModule.h"
+#include "engine/game/GameCore.h"
+#include <aiverselib/BehaviorDiagnostics.h>
+#include "tests/AlwaysCheck.h"
+#include <iostream>
+#include <memory>
+#include <string>
+
+using namespace aiverse;
+namespace g=aiverse::game;
+using ai_waypoint_demo::RouteProgress;
+static std::unique_ptr<Simulation> make(const Json& rules,const Json& map,bool cow=false){
+    std::vector<g::NativeDefinition> defs{{"ai_waypoints",1,&createAiWaypoints}};
+    auto sim=std::make_unique<Simulation>(SimConfig{29,20,0,true},
+                                         std::make_unique<g::GameCore>(std::move(defs)));
+    sim->setup(rules,map);
+    if(cow) sim->world().enableCowSnapshots(true);
+    return sim;
+}
+static Entity actor(const Simulation& sim,std::size_t n){
+    return static_cast<const g::GameCore&>(sim.module()).mapPlaced().at(n+1);
+}
+static void checkFinished(const Simulation& sim){
+    const auto& w=sim.world();
+    for(std::size_t i=0;i<3;++i){
+        const auto e=actor(sim,i);
+        const auto* progress=w.tryGetConst<RouteProgress>(e);
+        const auto* tr=w.tryGetConst<Transform>(e);
+        const auto* input=w.tryGetConst<lib::AiPlanningInputComponent>(e);
+        const auto* orders=w.tryGetConst<g::Orders>(e);
+        AIVERSE_TEST_CHECK(progress&&progress->progress.visited==2&&progress->accepted>=2);
+        AIVERSE_TEST_CHECK(input&&input->facts==3&&orders&&orders->queue.empty());
+        const Vec3 goal{Fixed::fromRatio(61,2),Fixed{},Fixed::fromRatio(11+12*static_cast<int>(i),2)};
+        AIVERSE_TEST_CHECK(tr&&(tr->pos-goal).xz().length()<=Fixed::fromRatio(3,4));
+        const auto diag=lib::inspectAiRuntime(sim,e);
+        AIVERSE_TEST_CHECK(diag.getBool("available")&&diag["planningInput"].getStr("facts")=="3");
+    }
+}
+int main(int argc,char** argv){
+    AIVERSE_TEST_CHECK(argc==2);
+    const std::string root=argv[1];
+    const auto rules=Json::parseFile(root+"/rules.json");
+    const auto map=Json::parseFile(root+"/maps/waypoints.json");
+    auto sim=make(rules,map,true),peer=make(rules,map);
+    for(int i=0;i<60;++i){sim->step();peer->step();AIVERSE_TEST_CHECK(sim->checksum()==peer->checksum());}
+    AIVERSE_TEST_CHECK(sim->tick()==60);
+    AIVERSE_TEST_CHECK(sim->world().resourceConst<lib::AiSharedBudget>());
+    for(std::size_t i=0;i<3;++i){
+        const auto* p=static_cast<const World&>(sim->world()).tryGetConst<RouteProgress>(actor(*sim,i));
+        AIVERSE_TEST_CHECK(p&&p->accepted>=1);
+    }
+    SimSnapshot snap;sim->saveState(snap);
+    const auto bytes=sim->serialize();const auto before=sim->checksum();
+    AIVERSE_TEST_CHECK(!bytes.empty());
+    auto loaded=make(rules,map);std::string error;
+    AIVERSE_TEST_CHECK(loaded->deserialize(bytes,&error)&&loaded->checksum()==before);
+    for(int i=0;i<540;++i){
+        sim->step();peer->step();loaded->step();
+        AIVERSE_TEST_CHECK(sim->checksum()==peer->checksum()&&sim->checksum()==loaded->checksum());
+    }
+    checkFinished(*sim);const auto expected=sim->checksum();
+    sim->loadState(snap);AIVERSE_TEST_CHECK(sim->checksum()==before);
+    for(int i=0;i<540;++i)sim->step();
+    AIVERSE_TEST_CHECK(sim->checksum()==expected);checkFinished(*sim);
+    // The scenario must never take ownership of a human-controlled seat.
+    auto invalid=map;
+    invalid.member("players").at(1).set("controller",Json::string("human"));
+    bool refused=false;try{(void)make(rules,invalid);}catch(const std::exception&){refused=true;}
+    AIVERSE_TEST_CHECK(refused);
+    std::cout<<"PASS actual GameCore waypoint orders, three planners, deterministic peers, save and COW replay\n";
+}
