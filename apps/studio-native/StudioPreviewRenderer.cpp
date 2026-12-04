@@ -111,6 +111,7 @@ std::vector<StudioPreviewRenderer::Output> StudioPreviewRenderer::collect(){
                     if(!device||!device->supportsOffscreenFrames()||!device->gpuHealthy())
                         throw std::runtime_error("Native offscreen preview unavailable");
                     job.scene=std::make_unique<StudioScene>(std::move(device));
+                    job.scene->requirePreviewAssets(true);
                     job.cachedDocument=frame.document;job.cachedSession=frame.session;
                     job.cachedRules=job.source.rules;job.cachedGamePost=job.source.gamePost;
                     job.cachedFps=job.source.fpsProject;job.cachedLevelHeight=job.source.levelHeight;
@@ -118,6 +119,8 @@ std::vector<StudioPreviewRenderer::Output> StudioPreviewRenderer::collect(){
                 // The normal map model streamer is shared, not reimplemented.
                 job.scene->preloadSceneModels(*job.source.map,job.source.fpsProject,job.source.levelHeight,
                                               frame.document.project,job.source.rules);
+                if(!job.scene->previewAssetError().empty())
+                    throw std::runtime_error(job.scene->previewAssetError());
                 const auto load=job.scene->modelLoadProgress();
                 if(load.done<load.total && std::chrono::steady_clock::now()<job.deadline)continue;
                 if(load.done<load.total)throw std::runtime_error("Preview models did not finish loading");
@@ -137,6 +140,8 @@ std::vector<StudioPreviewRenderer::Output> StudioPreviewRenderer::collect(){
                     job.scene->frame(w,h,*job.source.map,job.source.fpsProject,"","",Json::object(),0,
                                      job.source.levelHeight,frame.document.project,job.source.rules);
                 });
+                if(!job.scene->previewAssetError().empty())
+                    throw std::runtime_error(job.scene->previewAssetError());
             }catch(const std::exception& e){job.error=e.what();if(job.scene)job.scene->cancelMapCapture();}
         }
         if(job.submitted&&!job.readback->ready()&&job.error.empty()){
@@ -152,7 +157,7 @@ std::vector<StudioPreviewRenderer::Output> StudioPreviewRenderer::collect(){
         auto pixels=job.readback->take();
         if(job.error.empty()&&(!pixels||pixels->rgba.empty()))job.error="Native preview returned no pixels";
         if(sessions_.finish(frame.ticket))
-            outputs.push_back({frame,pixels?std::move(*pixels):StudioPreviewReadback::Result{},job.error});
+            outputs.push_back({frame,job.error.empty()&&pixels?std::move(*pixels):StudioPreviewReadback::Result{},job.error});
         job.frame.reset();job.source={};job.readback.reset();
         if(!job.error.empty()){job.scene.reset();job.cachedDocument.reset();job.cachedSession=0;}
         job.error.clear();job.submitted=false;

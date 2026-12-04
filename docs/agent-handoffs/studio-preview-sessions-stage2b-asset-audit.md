@@ -1,0 +1,8 @@
+# Studio preview sessions — Stage 2b asset audit (partial)
+
+Base 0225283f, feature/studio-preview-sessions.
+
+- Independent StudioScene opts into strict external-model streamer diagnostics; ordinary Scene still shows proxies and counts rejected assets as completed for editor progress. Invalid/missing model paths, unsupported geometry, model upload errors and model/instance caps fail an independent preview. Material override resolution warns on missing slots/references and failed texture loads; resident referenced ordinary PBR, subsurface, MACRO and graph texture indices are checked. Strict mode re-resolves override layers each sync so a previous cached failure cannot silently disappear.
+- StudioPreviewRenderer checks the audit after preload and capture; an errored output never carries successful RGBA payloads. Normal asynchronous retirement rules remain unchanged.
+- Strict planetary preload is explicitly unsupported (ordinary planet Scene unchanged); do not claim planet preview compatibility until forest/terrain/model readiness has its own integration. Built-in primitive materials, imported formats that discard broken references before the audit, terrain/sky/post dependencies and external file-change tracking are not fully audited. No full render asset completeness or security sandbox claim.
+- Portable audit fixture registered as studio_preview_asset_audit; full linked Studio, native GPU, real frame comparisons and latency/memory acceptance not run. Next: linked detached-map and GPU acceptance, additional strict dependency coverage, then authenticated extension/HTML5 bridge and MCP/skills. No main merge or Hospital pin change.

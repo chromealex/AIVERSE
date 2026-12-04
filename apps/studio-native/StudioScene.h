@@ -9,6 +9,7 @@
 #include "apps/studio-native/StudioMapAreaBounds.h"
 #include "apps/studio-native/StudioNatureLayers.h"
 #include "apps/studio-native/StudioSceneDocument.h"
+#include "apps/studio-native/StudioPreviewAssetAudit.h"
 #include "engine/fx/SpectraSdfFileIO.h"
 #include <chrono>
 #include <memory>
@@ -448,6 +449,10 @@ public:
     // budget so the editor stays responsive; the host reports this as load progress.
     struct LoadProgress { int done = 0, total = 0; std::string current; };
     const LoadProgress& modelLoadProgress() const { return loadProgress_; }
+    // Opt-in for independent native preview only; the interactive Scene
+    // continues to permit proxies while assets are being edited.
+    void requirePreviewAssets(bool enabled){strictPreviewAssets_=enabled;}
+    const std::string& previewAssetError()const{return previewAssetAudit_.error();}
     // Editor selection state supplied by the host before each frame: extra selected
     // ids (outlined), hidden ids (not drawn, not picked), locked ids (not picked), hover.
     void setEditorState(std::set<std::string> selection, std::set<std::string> hidden,
@@ -755,6 +760,8 @@ private:
     // triangle picking. The draw list and hit list share the exact instances.
     std::map<std::string,std::unique_ptr<render::Model>> documentModels_;
     std::set<std::string> rejectedDocumentModels_;
+    bool strictPreviewAssets_=false;
+    StudioPreviewAssetAudit previewAssetAudit_;
     std::map<std::string,std::filesystem::file_time_type> documentModelTimes_;
     std::vector<StudioModelPickInstance> modelInstances_;
     std::optional<editor::TerrainTileSurface> terrainTileSurface_;

@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 2b scheduler and detached project-map source committed; strict render asset completeness, native acceptance and bridge remain incomplete.",
+      "note": "Stage 2b external-model/material diagnostics and fail-closed readback committed; complete asset coverage, native GPU acceptance and bridge remain incomplete.",
       "evidence": []
     },
     "architecture": {
@@ -21,7 +21,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Trusted native host supports current/alternate map, explicit reload, rules invalidation and owner delivery; native GPU acceptance outstanding.",
+      "note": "Trusted native preview has bounded delivery and detached maps; strict external model/material audit added, planetary strict preload not supported yet.",
       "evidence": [
         "apps/studio-native/StudioPreviewRenderer.h",
         "apps/studio-native/StudioPreviewRenderer.cpp",
@@ -29,7 +29,9 @@
         "apps/studio-native/StudioHost.h",
         "apps/studio-native/StudioHost.cpp",
         "apps/editor/core/PreviewMapReadScope.h",
-        "apps/editor/core/MapDoc.cpp"
+        "apps/editor/core/MapDoc.cpp",
+        "apps/studio-native/StudioPreviewAssetAudit.h",
+        "apps/studio-native/StudioScene.cpp"
       ]
     },
     "skill": {
@@ -89,7 +91,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 1 and 2a focused ownership/readback tests passed previously; updated stage 2b ownership test passed GCC/Clang Release with exact Git blob identity. Full Studio/native GPU checks not run. Stage 2b scheduler/delivery standalone tests passed GCC and Clang Release (4 executions; 7 exact Git blob hashes). Map read scope standalone test passed GCC/Clang Release with three exact blob hashes; no MapDoc/native link or GPU acceptance.",
+      "note": "Stage 1 and 2a focused ownership/readback tests passed previously; updated stage 2b ownership test passed GCC/Clang Release with exact Git blob identity. Full Studio/native GPU checks not run. Stage 2b scheduler/delivery standalone tests passed GCC and Clang Release (4 executions; 7 exact Git blob hashes). Map read scope standalone test passed GCC/Clang Release with three exact blob hashes; no MapDoc/native link or GPU acceptance. Portable asset audit fixture registered; execution not recorded yet.",
       "evidence": [
         "apps/studio-native/tests/StudioPreviewReadbackTests.cpp",
         "docs/agent-handoffs/studio-preview-sessions-stage1.md",
@@ -97,7 +99,8 @@
         "apps/studio-native/tests/StudioPreviewSessionsTests.cpp",
         "docs/agent-handoffs/studio-preview-sessions-stage2b-host.md",
         "apps/studio-native/tests/StudioRenderThreadTests.cpp",
-        "apps/studio-native/tests/StudioPreviewMapReadScopeTests.cpp"
+        "apps/studio-native/tests/StudioPreviewMapReadScopeTests.cpp",
+        "apps/studio-native/tests/StudioPreviewAssetAuditTests.cpp"
       ]
     },
     "handoff": {
@@ -108,7 +111,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage2a.md",
         "docs/agent-handoffs/studio-preview-sessions-stage2b-host.md",
         "docs/agent-handoffs/studio-preview-sessions-stage2b-scheduler.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage2b-map-source.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage2b-map-source.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage2b-asset-audit.md"
       ]
     },
     "documentation": {
@@ -149,7 +153,10 @@
     "apps/editor/core/MapDoc.cpp",
     "apps/editor/core/PreviewMapReadScope.h",
     "apps/studio-native/tests/StudioPreviewMapReadScopeTests.cpp",
-    "docs/agent-handoffs/studio-preview-sessions-stage2b-map-source.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage2b-map-source.md",
+    "apps/studio-native/StudioPreviewAssetAudit.h",
+    "apps/studio-native/tests/StudioPreviewAssetAuditTests.cpp",
+    "docs/agent-handoffs/studio-preview-sessions-stage2b-asset-audit.md"
   ],
   "traits": {
     "editable": false,

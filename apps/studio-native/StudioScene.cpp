@@ -1002,7 +1002,18 @@ void StudioScene::syncDocumentModels(
     modelInstances_.clear();
     terrainTileSurface_.reset();
     instanceTeams_.clear();
-    if (projectPath.empty()) { loadProgress_={}; modelsPending_=false; return; }
+    previewAssetAudit_.begin();
+    const auto failAsset=[&](const std::string& name,const std::string& why){
+        if(strictPreviewAssets_)previewAssetAudit_.fail(name,why);
+    };
+    const auto auditMaterial=[&](const std::string& name,const render::Model& model,const render::Material& mat){
+        if(!strictPreviewAssets_)return;
+        for(int index:{mat.baseTex,mat.mrTex,mat.normalTex,mat.occlusionTex,mat.emissiveTex,mat.teamTex,
+                       mat.subsurface.thicknessTex,mat.macro.heightTex})
+            previewAssetAudit_.texture(name,index,model.images);
+        for(int index:mat.graphTextures)previewAssetAudit_.texture(name,index,model.images);
+    };
+    if (projectPath.empty()) { loadProgress_={}; modelsPending_=false;failAsset("project","Missing project root");return; }
     // Streaming budget: always load at least one new model per frame, then stop
     // after ~30 ms; the rest load on the following frames (progress is reported).
     const auto loadStart=std::chrono::steady_clock::now();
@@ -1029,7 +1040,7 @@ void StudioScene::syncDocumentModels(
             if(input) {
                 const std::string text((std::istreambuf_iterator<char>(input)),std::istreambuf_iterator<char>());
                 try { const Json parsed=view::materialLibraryFromIndex(Json::parse(text),[&](const std::string& path,std::string& bytes){return readPreviewAsset(project,path,bytes);}); if(parsed.isObject())materialLibrary_=parsed; }
-                catch(const std::exception&) {}
+                catch(const std::exception& e) {failAsset("materials.json",e.what());}
             }
             instanceMaterials_.clear();
         }
@@ -1088,8 +1099,8 @@ void StudioScene::syncDocumentModels(
             !entity.extra["components"].has("StaticModel")) {
             const Json& type=rules["types"][entity.type];
             const render::Model* shape=rtsShapeModel(type,projectPath);
-            if (!shape) continue;
-            if (modelInstances_.size()>=2000) break;
+            if (!shape) {failAsset(proxy.id,"Procedural model unavailable");continue;}
+            if (modelInstances_.size()>=2000) {failAsset(proxy.id,"Model instance limit reached");break;}
             const float k=float(std::clamp(view["scale"].isNumber() ? view["scale"].toDouble() : 1.0,.05,50.0));
             const bool structure=type.has("structure") && !type["structure"].isNull() && type["structure"].boolean(true);
             render::mat4 scale=render::mat4::scale({k,k,k});
@@ -1109,7 +1120,13 @@ void StudioScene::syncDocumentModels(
             continue;
         }
         // Never load project-root arbitrary files or external paths.
-        if (!contentOk || path.rfind("content/",0)!=0 || path.size()>512) continue;
+        // Empty and built-in assets are handled by the ordinary proxy/primitive
+        // draw path, not by the external model streamer.
+        if (!contentOk || path.rfind("content/",0)!=0 || path.size()>512) {
+            if(!path.empty()&&path!="builtin:cube"&&path!="builtin:sphere")
+                failAsset(path,"Model path is outside supported project content");
+            continue;
+        }
         auto checked=checkedFiles.find(path);
         if (checked==checkedFiles.end()) {
             // nullopt: rejected path (outside content/, symlink, missing file).
@@ -1139,8 +1156,8 @@ void StudioScene::syncDocumentModels(
             }
             checked=checkedFiles.emplace(path,result).first;
         }
-        if (!checked->second) continue;
-        if (modelInstances_.size()>=2000) break;
+        if (!checked->second) {failAsset(path,"Model is missing or unsafe");continue;}
+        if (modelInstances_.size()>=2000) {failAsset(path,"Model instance limit reached");break;}
         active.insert(path);
         const auto modified=*checked->second;
         const auto previousTime=documentModelTimes_.find(path);
@@ -1155,7 +1172,7 @@ void StudioScene::syncDocumentModels(
         }
         documentModelTimes_[path]=modified;
         if (!documentModels_.count(path) && !rejectedDocumentModels_.count(path)) {
-            if (documentModels_.size()>=512) continue;
+            if (documentModels_.size()>=512) {failAsset(path,"Model cache limit reached");continue;}
             if (loadedThisFrame>0 && std::chrono::steady_clock::now()-loadStart>std::chrono::milliseconds(30)) { pending=true; continue; }
             ++loadedThisFrame;lastLoaded=path;
             try {
@@ -1163,6 +1180,7 @@ void StudioScene::syncDocumentModels(
                 if (!model || model->skinned() || model->vertices.empty() ||
                     model->indices.empty()) {
                     rejectedDocumentModels_.insert(path);
+                    failAsset(path,"Unsupported skinned or empty model");
                     continue;
                 }
                 bool deformable=false;
@@ -1177,6 +1195,7 @@ void StudioScene::syncDocumentModels(
                 if (deformable || nonOpaque ||
                     model->vertices.size()>1000000 || model->indices.size()>3000000) {
                     rejectedDocumentModels_.insert(path);
+                    failAsset(path,"Unsupported deformable, blended or oversized model");
                     continue;
                 }
                 model->batching.autoLod=false;
@@ -1186,18 +1205,23 @@ void StudioScene::syncDocumentModels(
                 if (!render::uploadModel(*device_,*model,true)) {
                     releasePreviewModel(*model);
                     rejectedDocumentModels_.insert(path);
+                    failAsset(path,"GPU model upload failed");
                     continue;
                 }
                 documentModels_.emplace(path,std::move(model));
-            } catch (const std::exception&) {
-                // Invalid resource stays a visible proxy rather than hiding
-                // the map object or pretending a model was rendered.
+            } catch (const std::exception& e) {
+                // Invalid resource stays a visible proxy in the interactive Scene.
+                failAsset(path,e.what());
                 rejectedDocumentModels_.insert(path);
                 continue;
             }
         }
         auto found=documentModels_.find(path);
-        if (found==documentModels_.end()) continue;
+        if (found==documentModels_.end()) {
+            if(rejectedDocumentModels_.count(path))failAsset(path,"Model was rejected");
+            continue;
+        }
+        for(const auto& mat:found->second->materials)auditMaterial(path,*found->second,mat);
         // Anchor model to the same authored entity location as its proxy.
         // The source file's own node transforms are applied by drawModel and picker.
         const Json& overrides=entity.extra["components"]["StaticModel"]["materials"];
@@ -1205,15 +1229,17 @@ void StudioScene::syncDocumentModels(
             // Model pointer: a hot-reloaded file gets a new Model and must re-resolve.
             const std::string signature=path+"|"+std::to_string(reinterpret_cast<uintptr_t>(found->second.get()))+"|"+overrides.dump(-1);
             auto& cached=instanceMaterials_[proxy.id];
-            if(cached.signature!=signature || cached.materials.size()<found->second->materials.size()) {
+            if(strictPreviewAssets_||cached.signature!=signature || cached.materials.size()<found->second->materials.size()) {
                 cached.signature=signature;
                 cached.materials=found->second->materials;
                 Json authored=Json::object();authored.set("materials",overrides);
-                const auto plan=view::AppearanceChoiceAuthoring::resolve(*found->second,authored);
+                const auto warn=[&](const std::string& reason){failAsset(proxy.id,reason);};
+                const auto plan=view::AppearanceChoiceAuthoring::resolve(*found->second,authored,warn);
                 for(size_t i=0;i<plan.materialLayers.size() && i<cached.materials.size();++i)
                     for(const auto& layer:plan.materialLayers[i])
                         view::AppearanceAuthoringService::applyMaterial(cached.materials[i],materialLibrary_,layer,
                             [&](const std::string& source)->int{
+                                const auto load=[&]()->int{
                                 if(source.empty()||source.rfind("content/",0)!=0||source.size()>512||
                                    source.find('\\')!=std::string::npos||source.find(':')!=std::string::npos||
                                    source.find('\0')!=std::string::npos||!contentOk)return -1;
@@ -1246,8 +1272,13 @@ void StudioScene::syncDocumentModels(
                                 const auto slot=render::addImage(*device_,model,std::move(image));
                                 if(slot>=0)renderer_.invalidateModelCachesFor(&model);
                                 return slot;
-                            });
+                                };
+                                const int slot=load();
+                                if(slot<0&&!source.empty())failAsset(source,"Material texture unavailable");
+                                return slot;
+                            },warn);
             }
+            for(const auto& mat:cached.materials)auditMaterial(proxy.id,*found->second,mat);
             overridden.insert(proxy.id);
         }
         modelInstances_.push_back({proxy.id,found->second.get(),
@@ -3840,6 +3871,8 @@ void StudioScene::preloadSceneModels(const editor::MapDoc& doc, bool fpsProject,
     if (doc.data.planet()) {
         loadProgress_ = {0, 0, {}};
         modelsPending_ = false;
+        previewAssetAudit_.begin();
+        if(strictPreviewAssets_)previewAssetAudit_.fail("planet","Strict planetary asset preload is not implemented");
         return;
     }
     proxies_ = studioDocumentProxies(doc, fpsProject, levelHeight);
