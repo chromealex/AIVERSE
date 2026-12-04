@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Partial: opt-in continuous adjacent-tier optical field blending in CPU and shared functional/hybrid GPU shader source, camera-local screen-space ramps and upper-tier packed bounds; fixed-bin scheduler optional. Measured GPU timing controller, optimized octave interpolation, graph/scene integration and native GPU acceptance pending.",
+      "note": "Partial: opt-in completed GPU scope timing governor and bounded per-view router client wired into shared functional/hybrid draw; fixed-bin scheduler and continuous LOD remain optional. Native GPU execution, timing availability, optimized octave interpolation, graph/scene integration and A05s measurement pending.",
       "evidence": []
     },
     "architecture": {
@@ -20,7 +20,7 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "note": "Skill usage and limitations updated for Stage 3R. Full repository skill catalog regenerate/check not run.",
       "evidence": []
     },
     "mcp": {
@@ -75,7 +75,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Standalone CPU minimal dependency subset: 154226 continuous LOD assertions across 36504 position/time/tier combinations plus policy and budget checks; previous screen quality 8212 and ray plan/bin 11443 assertions PASS. Six exact local changed Git blobs matched (Field, GpuData, screen policy, ray plan, preview, test). GPU shader sources not compiled or executed, no push/PR CI for source HEAD 1c576ad0.",
+      "note": "Standalone C++20 with exact controller, scope client, existing GpuTimingRouter and contract test blobs: 8126 assertions PASS on deterministic fake backend; exact CPU trace and preview source blobs verified. No native fixture execution or full build, no push/PR workflow runs for source HEAD 9a5481bc when checked. No measured GPU performance.",
       "evidence": []
     },
     "handoff": {
@@ -119,7 +119,11 @@
     "tests/spectrafx_functional_ray_bins_test.h",
     "engine/fx/SpectraFunctionalScreenQuality.h",
     "tests/spectrafx_functional_screen_quality_test.h",
-    "tests/spectrafx_functional_continuous_quality_test.h"
+    "tests/spectrafx_functional_continuous_quality_test.h",
+    "engine/fx/SpectraFunctionalTimingQuality.h",
+    "engine/fx/SpectraFunctionalScopeQuality.h",
+    "tests/spectrafx_functional_timing_quality_test.h",
+    "examples/spectrafx/functional_timing_quality_trace.cpp"
   ],
   "traits": {
     "editable": true,
