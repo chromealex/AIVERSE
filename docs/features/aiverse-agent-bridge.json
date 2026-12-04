@@ -3,10 +3,12 @@
   "id": "aiverse-agent-bridge",
   "owner": "studio",
   "changed_paths": [
-    "tools/agent_bridge/store.py",
-    "tools/agent_bridge/server.py",
+    "docs/agent-bridge.md",
     "tests/agent_bridge/test_store.py",
-    "docs/agent-bridge.md"
+    "tools/agent_bridge/package_plugin.py",
+    "tools/agent_bridge/requirements.txt",
+    "tools/agent_bridge/server.py",
+    "tools/agent_bridge/store.py"
   ],
   "traits": {
     "editable": true,
@@ -17,7 +19,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Stage 1 SQLite session mailbox, local bundle import, MCP stdio/HTTP source adapter and portable private plugin generator. Native device pairing/transport, OAuth and real LivePatch publication remain pending.",
       "evidence": []
     },
     "architecture": {
@@ -37,7 +39,7 @@
     },
     "mcp": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Separate MCP service tool declarations added; no live tools/list/call or platform acceptance.",
       "evidence": []
     },
     "studio": {
@@ -67,12 +69,12 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Source only; no deployed endpoint or ChatGPT/Claude/Codex installation verified.",
       "evidence": []
     },
     "dependencies": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Optional host MCP SDK pinned; transitive lock/license and installed SDK verification pending.",
       "evidence": []
     },
     "headless": {
@@ -87,7 +89,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Python fixture added; not run (GitHub DNS inaccessible in local execution environment).",
       "evidence": []
     },
     "handoff": {
@@ -108,7 +110,17 @@
   },
   "integrations": {
     "skills": [],
-    "mcp_tools": [],
+    "mcp_tools": [
+      "bridge_session",
+      "markup_list_feedback",
+      "markup_get_feedback",
+      "markup_get_screenshot",
+      "livepatch_propose",
+      "livepatch_list_results",
+      "device_submit_feedback",
+      "device_get_patch",
+      "device_report_patch"
+    ],
     "studio_panels": [],
     "studio_methods": []
   },
