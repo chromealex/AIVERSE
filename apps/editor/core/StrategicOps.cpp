@@ -46,6 +46,14 @@ void installCampaign(Workspace& ws,StrategicGame g){
 }
 Json loadCampaignDefinition(Workspace& ws,const Json& p){
     if(ws.project.dir.empty())throw std::runtime_error("Open a project first");
+    if(p.has("text")){
+        if(!p["text"].isString())throw std::runtime_error("Expected campaign JSON text");
+        const auto text=p.getStr("text");
+        if(text.size()>8u*1024u*1024u)throw std::runtime_error("Campaign JSON exceeds 8 MiB");
+        const auto def=Json::parse(text);
+        if(!def.isObject())throw std::runtime_error("Expected campaign object");
+        return def;
+    }
     if(p["def"].isObject())return p["def"];
     const auto file=p.getStr("file","strategic.json");
     if(!file.ends_with(".json"))throw std::runtime_error("Expected project-relative campaign JSON");
@@ -60,7 +68,10 @@ Json campaignView(Workspace& ws){
     out.set("available",Json::fromBool(s!=nullptr));
     if(s){
         const auto& g=s->game;
-        out.set("state",g.toJson());out.set("diplomacy",g.diplomacyView());
+        const auto state=g.toJson();
+        // The native serializer retains exact integer lexemes. Never rebuild a save from a JS projection.
+        out.set("saveText",str(state.dump(2)));
+        out.set("state",state);out.set("diplomacy",g.diplomacyView());
         out.set("canBotPlay",Json::fromBool(g.canBotPlay(g.current())));
     }
     return out;
@@ -98,21 +109,23 @@ void registerStrategicOps(Workspace& ws) {
         Json::parse("{}"),[&ws](const Json&){return campaignView(ws);}});
     ws.registerOp({"strategic_campaign_apply",
         "Apply an explicit campaign operation against the reviewed state token. Load file/inline, queue diplomacy, end current turn or play one authorized bot turn. No project file write or live Play mutation.",
-        Json::parse(R"({"type":"object","properties":{"expectedToken":{"type":"string"},"confirmed":{"type":"boolean"},"action":{"type":"string","enum":["load","diplomacy","endTurn","botTurn"]},"file":{"type":"string"},"def":{"type":"object"},"order":{"type":"object"}},"required":["expectedToken","confirmed","action"],"additionalProperties":false})"),
+        Json::parse(R"({"type":"object","properties":{"expectedToken":{"type":"string"},"confirmed":{"type":"boolean"},"action":{"type":"string","enum":["load","diplomacy","endTurn","botTurn"]},"file":{"type":"string"},"def":{"type":"object"},"text":{"type":"string","description":"Exact native campaign JSON text; preserves 64-bit integers"},"order":{"type":"object"}},"required":["expectedToken","confirmed","action"],"additionalProperties":false})"),
         [&ws](const Json& p){
             using strategic::CampaignDiplomacy;
-            CampaignDiplomacy::keys(p,{"expectedToken","confirmed","action","file","def","order"});
+            CampaignDiplomacy::keys(p,{"expectedToken","confirmed","action","file","def","text","order"});
             if(ws.project.dir.empty()||p["confirmed"].type()!=Json::Type::Bool||!p.getBool("confirmed")||
                p.getStr("expectedToken")!=campaignToken(ws))throw std::runtime_error("Campaign changed; refresh and review before applying");
             const auto action=p.getStr("action");
             if(action=="load"){
-                if(p.has("order")||(p.has("file")==p.has("def"))||
-                   (p.has("file")&&!p["file"].isString())||(p.has("def")&&!p["def"].isObject()))
+                const int sources=int(p.has("file"))+int(p.has("def"))+int(p.has("text"));
+                if(p.has("order")||sources!=1||
+                   (p.has("file")&&!p["file"].isString())||(p.has("def")&&!p["def"].isObject())||
+                   (p.has("text")&&!p["text"].isString()))
                     throw std::runtime_error("Select exactly one campaign source");
                 const auto def=loadCampaignDefinition(ws,p);
                 installCampaign(ws,StrategicGame::create(def,ws.project.rulesJson));
             }else{
-                if(p.has("file")||p.has("def")||(p.has("order")!=(action=="diplomacy")))
+                if(p.has("file")||p.has("def")||p.has("text")||(p.has("order")!=(action=="diplomacy")))
                     throw std::runtime_error("Unexpected campaign operation parameters");
                 auto staged=game(ws);
                 std::string error;const auto player=staged.current();

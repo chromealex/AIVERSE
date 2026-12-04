@@ -59,6 +59,7 @@
     "docs/agent-handoffs/universal-ai-stage14a-20261204.md",
     "docs/agent-handoffs/universal-ai-stage14b-20261204.md",
     "docs/agent-handoffs/universal-ai-stage14c-20261204.md",
+    "docs/agent-handoffs/universal-ai-stage15a-20261205.md",
     "docs/agent-handoffs/universal-ai-stage2-20261204.md",
     "docs/agent-handoffs/universal-ai-stage3-20261204.md",
     "docs/agent-handoffs/universal-ai-stage4-20261204.md",
@@ -254,7 +255,7 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "AI Graph visual controls, settings, diagnostics and existing saved graph replacement history source integrated. Creation/headless history and full Studio/WebView acceptance incomplete. Explicit one-shot capture and event pagination added to Runtime; not built. Live selection and matching trace overlay integrated; full native/WebView NOT RUN. AI Graph break/continue/step controls added; native/WebView NOT RUN. Native creation now records Asset History; full UI/recovery acceptance NOT RUN. Asset version-driven graph refresh and dirty-draft conflict fence added; native/WebView NOT RUN. Frozen model training/publication controls added; WebView NOT RUN. Stage 14c adds native-token-fenced Campaign diplomacy tab in AI Graph; actual WebView acceptance NOT RUN.",
+      "note": "AI Graph visual controls, settings, diagnostics and existing saved graph replacement history source integrated. Creation/headless history and full Studio/WebView acceptance incomplete. Explicit one-shot capture and event pagination added to Runtime; not built. Live selection and matching trace overlay integrated; full native/WebView NOT RUN. AI Graph break/continue/step controls added; native/WebView NOT RUN. Native creation now records Asset History; full UI/recovery acceptance NOT RUN. Asset version-driven graph refresh and dirty-draft conflict fence added; native/WebView NOT RUN. Frozen model training/publication controls added; WebView NOT RUN. Stage 14c adds native-token-fenced Campaign diplomacy tab in AI Graph; actual WebView acceptance NOT RUN. Stage 15a: exact native save text and scoped panel remount; regression source added, native/TS/WebView verification NOT RUN.",
       "evidence": []
     },
     "inspector": {
@@ -264,7 +265,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Opt-in registered wave-pacing resource and prior persistent AI schemas. Actual binary save/load/COW owner delivery fixtures NOT RUN. Exact campaign modifiers, consent queue, treaty/truce dates and receipts persisted; roundtrip NOT RUN. Campaign payment terms, obligations, hierarchy and receipts source persisted; verification deferred.",
+      "note": "Opt-in registered wave-pacing resource and prior persistent AI schemas. Actual binary save/load/COW owner delivery fixtures NOT RUN. Exact campaign modifiers, consent queue, treaty/truce dates and receipts persisted; roundtrip NOT RUN. Campaign payment terms, obligations, hierarchy and receipts source persisted; verification deferred. Stage 15a: exact native save text and scoped panel remount; regression source added, native/TS/WebView verification NOT RUN.",
       "evidence": []
     },
     "graphs": {
@@ -299,7 +300,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 9a tests deferred at explicit owner request. Prior focused evidence remains historical; no new native/Studio/MCP/Mac acceptance. Stage 9b trace tests and compilation NOT RUN. Stage 9c native/TS/MCP tests NOT RUN. Stage 9d compile and tests NOT RUN. Stage 9e compilation and tests NOT RUN. Stage 10a native/Studio/MCP/recovery tests NOT RUN. Stage 10b compile, package, native/TS/MCP/recovery tests NOT RUN. Stage 11a native and capture acceptance NOT RUN. Stage 11b native and interaction acceptance NOT RUN. Stage 11c build and gameplay acceptance NOT RUN. Stage 11d native, UI and MCP verification NOT RUN. Stage 11e compile and native gameplay acceptance NOT RUN. Stage 12a compile/verification NOT RUN; previous HEAD CI queued, container checkout DNS failed. Stage 12b extended waypoint fixture NOT RUN; parent CI queued, earlier CI cancelled. Stage 12c strategic campaign fixture registered, NOT RUN. Stage 13a: parent layer dependencies PASS (47419009450/145342465887); new breakpoint/Gather/UI tests registered, NOT RUN; local Git DNS blocked. Stage 13d: c0d5fa7d public library contracts FAILED linking missing aiverse_engine (run 47420012876/job 145345936502). Standalone header-interface fix; minimal CMake reproduction PASS after fix, exact pure trace GCC/Clang/sanitizer PASS; full fixed CI NOT RUN. Stage 14a feature-first change, compile and tests NOT RUN. Stage 14b feature-first; compilation/tests NOT RUN. Stage 14c feature-first; compilation/tests NOT RUN.",
+      "note": "Stage 9a tests deferred at explicit owner request. Prior focused evidence remains historical; no new native/Studio/MCP/Mac acceptance. Stage 9b trace tests and compilation NOT RUN. Stage 9c native/TS/MCP tests NOT RUN. Stage 9d compile and tests NOT RUN. Stage 9e compilation and tests NOT RUN. Stage 10a native/Studio/MCP/recovery tests NOT RUN. Stage 10b compile, package, native/TS/MCP/recovery tests NOT RUN. Stage 11a native and capture acceptance NOT RUN. Stage 11b native and interaction acceptance NOT RUN. Stage 11c build and gameplay acceptance NOT RUN. Stage 11d native, UI and MCP verification NOT RUN. Stage 11e compile and native gameplay acceptance NOT RUN. Stage 12a compile/verification NOT RUN; previous HEAD CI queued, container checkout DNS failed. Stage 12b extended waypoint fixture NOT RUN; parent CI queued, earlier CI cancelled. Stage 12c strategic campaign fixture registered, NOT RUN. Stage 13a: parent layer dependencies PASS (47419009450/145342465887); new breakpoint/Gather/UI tests registered, NOT RUN; local Git DNS blocked. Stage 13d: c0d5fa7d public library contracts FAILED linking missing aiverse_engine (run 47420012876/job 145345936502). Standalone header-interface fix; minimal CMake reproduction PASS after fix, exact pure trace GCC/Clang/sanitizer PASS; full fixed CI NOT RUN. Stage 14a feature-first change, compile and tests NOT RUN. Stage 14b feature-first; compilation/tests NOT RUN. Stage 14c feature-first; compilation/tests NOT RUN. Stage 15a: exact native save text and scoped panel remount; regression source added, native/TS/WebView verification NOT RUN.",
       "evidence": [
         "docs/evidence/universal-ai-stage1-policy-20261204.md",
         "docs/evidence/universal-ai-stage2-policy-20261204.md",
@@ -318,7 +319,7 @@
     },
     "handoff": {
       "status": "pass",
-      "note": "Stage 14c functional scope and remaining QA gate recorded.",
+      "note": "Stage 15a precision and project scope fix documented.",
       "evidence": [
         "docs/agent-handoffs/universal-ai-stage1-20261204.md",
         "docs/agent-handoffs/universal-ai-stage2-20261204.md",
@@ -351,7 +352,8 @@
         "docs/agent-handoffs/universal-ai-stage13d-20261204.md",
         "docs/agent-handoffs/universal-ai-stage14a-20261204.md",
         "docs/agent-handoffs/universal-ai-stage14b-20261204.md",
-        "docs/agent-handoffs/universal-ai-stage14c-20261204.md"
+        "docs/agent-handoffs/universal-ai-stage14c-20261204.md",
+        "docs/agent-handoffs/universal-ai-stage15a-20261205.md"
       ]
     },
     "documentation": {
@@ -378,7 +380,8 @@
         "docs/agent-handoffs/universal-ai-stage13d-20261204.md",
         "docs/agent-handoffs/universal-ai-stage14a-20261204.md",
         "docs/agent-handoffs/universal-ai-stage14b-20261204.md",
-        "docs/agent-handoffs/universal-ai-stage14c-20261204.md"
+        "docs/agent-handoffs/universal-ai-stage14c-20261204.md",
+        "docs/agent-handoffs/universal-ai-stage15a-20261205.md"
       ]
     },
     "publishing": {

@@ -226,7 +226,7 @@ export default function AiGraphPanel({project,epoch,assetHistoryVersion,playing,
      <StudioButton variant={workspace==='graph'?'primary':'secondary'} onClick={()=>setWorkspace('graph')}>AI graphs & models</StudioButton>
      <StudioButton variant={workspace==='campaign'?'primary':'secondary'} onClick={()=>setWorkspace('campaign')}>Campaign diplomacy</StudioButton>
     </div>
-    {workspace==='campaign'?<StrategicDiplomacyPanel project={project} epoch={epoch} playing={playing}/>:<div className="au-stack">
+    {workspace==='campaign'?<StrategicDiplomacyPanel key={JSON.stringify([project,epoch])} project={project} epoch={epoch} playing={playing}/>:<div className="au-stack">
     <StudioSection title="Project assets">
      <div className="au-row" style={{flexWrap:'wrap'}}>
       <StudioSelect aria-label="Saved AI graph" value={original?name:''} disabled={busy||dirty} onChange={e=>{const value=e.target.value;if(value)void run(c=>load(value,c));}}>

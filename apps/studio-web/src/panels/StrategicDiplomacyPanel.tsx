@@ -13,11 +13,11 @@ const treatyKinds=['peace','nonAggression','openBorders','tradePact','alliance',
 const eventNames=['Signed','Broken','War declared','Peace made','Rejected','Accepted'];
 type Action='offer'|'accept'|'reject'|'cancel'|'break'|'war'|'deal'|'endDeal';
 type Payment={giver:number;resource:string;amount:string;perRound:string};
-type Campaign={token:string;available:boolean;state:AiObject;diplomacy:AiObject;canBotPlay:boolean};
+type Campaign={token:string;available:boolean;state:AiObject;diplomacy:AiObject;saveText:string;canBotPlay:boolean};
 function parseCampaign(v:unknown):Campaign{
  if(!aiObject(v)||v.ok!==true||typeof v.token!=='string'||typeof v.available!=='boolean')throw new Error('Invalid campaign response');
- if(v.available&&(!aiObject(v.state)||!aiObject(v.diplomacy)))throw new Error('Missing campaign state');
- return {token:v.token,available:v.available,state:obj(v.state),diplomacy:obj(v.diplomacy),canBotPlay:v.canBotPlay===true};
+ if(v.available&&(!aiObject(v.state)||!aiObject(v.diplomacy)||typeof v.saveText!=='string'))throw new Error('Missing campaign state');
+ return {token:v.token,available:v.available,state:obj(v.state),diplomacy:obj(v.diplomacy),saveText:t(v.saveText),canBotPlay:v.canBotPlay===true};
 }
 const whole=(s:string,max:number)=>{if(!/^(0|[1-9][0-9]*)$/.test(s)||Number(s)>max)throw new Error('Invalid integer payment or duration');return Number(s);};
 export default function StrategicDiplomacyPanel({project,epoch,playing}:{project:string;epoch:string;playing:boolean}){
@@ -93,13 +93,13 @@ export default function StrategicDiplomacyPanel({project,epoch,playing}:{project
     <StudioField label="Campaign definition or exported save"><StudioTextarea rows={7} value={definition} disabled={busy||playing} onChange={e=>{setDefinition(e.target.value);setReplace(false);}}/></StudioField>}
    {campaign?.available&&<label><input type="checkbox" checked={replace} onChange={e=>setReplace(e.target.checked)} disabled={busy||playing}/> Replace current campaign session (export first if needed)</label>}
    <StudioButton disabled={!campaign||busy||playing||(campaign.available&&!replace)||(source==='file'?!file.trim():!definition.trim())}
-    onClick={()=>{if(source==='file')apply('load',{file});else{try{const def:unknown=JSON.parse(definition);if(!aiObject(def))throw new Error('Expected campaign object');apply('load',{def});}catch(e){setError(e instanceof Error?e.message:String(e));}}}}>Load campaign</StudioButton>
+    onClick={()=>{if(source==='file')apply('load',{file});else apply('load',{text:definition});}}>Load campaign</StudioButton>
    {campaign?.available&&<>
     <div className="au-row" style={{flexWrap:'wrap'}}><strong>Round {round} · {name(current)}</strong>{winner>0&&<span>Winner: {name(winner)}</span>}</div>
     <div className="au-row" style={{flexWrap:'wrap'}}>
      <StudioButton disabled={busy||playing||!!winner} onClick={()=>apply('endTurn')}>End current turn</StudioButton>
      <StudioButton disabled={busy||playing||!!winner||!campaign.canBotPlay} onClick={()=>apply('botTurn')}>Play one AI turn</StudioButton>
-     <StudioButton disabled={busy} onClick={()=>setExportText(JSON.stringify(state,null,2))}>Export save JSON</StudioButton>
+     <StudioButton disabled={busy} onClick={()=>setExportText(campaign.saveText)}>Export save JSON</StudioButton>
     </div>
     {!!exportText&&<StudioField label="Canonical campaign save (copy to a JSON file)"><StudioTextarea readOnly rows={8} value={exportText}/></StudioField>}
    </>}

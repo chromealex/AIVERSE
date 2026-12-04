@@ -15,6 +15,12 @@ int main(){
     const auto save=g.toJson();const auto& pairs=save["diplomacy"]["pairs"];
     AIVERSE_TEST_CHECK(pairs[0].getInt("nonAggression")==2&&!pairs[1].has("nonAggression"));
     AIVERSE_TEST_CHECK(!g.mayEnterProvince(1,1)&&!g.move(1,1,1)&&g.battles().empty());
+    // Text exported by the native owner must keep integers beyond JS safe integer range.
+    auto wideDef=def;wideDef.set("seed",Json::number(int64_t(9007199254740993LL)));
+    const auto wide=StrategicGame::create(wideDef,rules);
+    const auto wideText=wide.toJson().dump(2);
+    AIVERSE_TEST_CHECK(Json::parse(wideText).getInt("seed")==9007199254740993LL);
+    AIVERSE_TEST_CHECK(StrategicGame::fromJson(Json::parse(wideText),rules).checksum()==wide.checksum());
     auto restored=StrategicGame::fromJson(save,rules);
     AIVERSE_TEST_CHECK(restored.checksum()==g.checksum()&&!restored.mayEnterProvince(1,1));
     auto legacy=def;legacy.erase("diplomacy");
