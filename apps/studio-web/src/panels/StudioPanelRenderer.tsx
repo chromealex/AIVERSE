@@ -245,7 +245,7 @@ export function renderStudioPanel(panel: StudioPanel, ctx: StudioPanelContext): 
       case 'simulation_profiler': return <SimulationProfilerPanel snapshot={snapshot}/>;
       case 'world_persistence': return <WorldPersistencePanel projectPath={snapshot?.project.path ?? ''}/>;
       case 'project_data': return <ProjectDataPanel snapshot={snapshot}/>;
-      case 'plugin_manager': return <PluginManagerPanel/>;
+      case 'plugin_manager': return <PluginManagerPanel key={snapshot?.project.path} projectPath={snapshot?.project.path ?? ''}/>;
       // AI_PANEL_CASES: add new panel renderers above this line.
       case 'game': return <GamePanel {...ctx}/>;
       case 'animation': return <AnimationTimeline key={snapshot?.project.path} route={ctx.animationRoute} snapshot={snapshot} showPanel={ctx.showPanel}/>;

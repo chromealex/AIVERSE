@@ -124,6 +124,17 @@ def manage(action):
         else:
             sdk.check(backup)
             backup.rename(target)
+    if action == "removeDependent":
+        child = root / "hospital-sdk"
+        owned = {"plugin.module", "plugin.json", "panel.js", "panel.css"}
+        if (child.is_symlink() or not child.is_dir() or {p.name for p in child.iterdir()} != owned
+                or any(p.is_symlink() or not p.is_file() for p in child.iterdir())
+                or json.loads((child / "plugin.json").read_text())["id"] != child.name):
+            raise ValueError("Unrecognized files in dependent package")
+        # Retire only this package. A running process keeps its mapped module until restart.
+        with tempfile.TemporaryDirectory(dir=root) as temp:
+            child.rename(Path(temp) / child.name)
+        return manage("status")
     if action == "remove":
         sdk.remove()
     installed = ""
@@ -179,7 +190,7 @@ if __name__ == "__main__":
                 and Path("/etc/ssl/cert.pem").is_file()):
             os.environ.setdefault("SSL_CERT_FILE", "/etc/ssl/cert.pem")
         _, flag, action = sys.argv
-        if flag != "--json" or action not in ("status", "refresh", "download", "install", "update", "remove"):
+        if flag != "--json" or action not in ("status", "refresh", "download", "install", "update", "remove", "removeDependent"):
             raise ValueError("Invalid plugin operation")
         lock = contextlib.nullcontext() if action == "status" else exclusive(sdk.home())
         with lock, contextlib.redirect_stdout(io.StringIO()):

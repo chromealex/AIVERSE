@@ -3,16 +3,18 @@ import { Activity, Download, RefreshCw, Trash2 } from 'lucide-react';
 import { invoke, nativeConnected } from '../../bridge';
 import type { StudioParams, StudioResult } from '../../types';
 import { StudioPanel, StudioSection, StudioBadge, StudioAlert, StudioButton } from '../../ui';
+import {discover,StudioExtension} from '../../StudioExtension';
 import './PluginManagerPanel.css';
 
 type Action = StudioParams['studio.pluginManager']['action'];
 type Status = StudioResult['studio.pluginManager'];
 const progress: Record<Action,string> = {
   status:'Reading plugins…', refresh:'Checking releases…', download:'Downloading and verifying…',
-  install:'Installing…', update:'Updating…', remove:'Removing…'
+  install:'Installing…', update:'Updating…', remove:'Removing…', removeDependent:'Removing dependent package…'
 };
 
-export default function PluginManagerPanel() {
+export default function PluginManagerPanel({projectPath=''}:{projectPath?:string}={}) {
+  const [plugin,setPlugin]=useState<Awaited<ReturnType<typeof discover>>>();
   const [state,setState] = useState<Status>();
   const [busy,setBusy] = useState<Action>();
   const [error,setError] = useState('');
@@ -28,6 +30,7 @@ export default function PluginManagerPanel() {
       const next = await invoke('studio.pluginManager',{action});
       setState(next);
       if (action === 'refresh' && !next.update && next.latest) setMessage('No newer release found.');
+      if (action === 'removeDependent') setMessage('Hospital SDK removed. Restart Studio and MCP. Projects and Medical SDK are unchanged.');
       if (action === 'remove') setMessage('Medical SDK removed. Project files are unchanged.');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -36,6 +39,11 @@ export default function PluginManagerPanel() {
   useEffect(() => { if (nativeConnected()) void run('status'); },[]);
   const s = state;
   const restart = s && s.installed !== (s.active || '');
+  const item=s?.dependent;
+  if(plugin) return <div style={{height:'100%',display:'grid',gridTemplateRows:'auto minmax(0,1fr)'}}>
+    <StudioButton size="sm" onClick={()=>setPlugin(undefined)}>‹ Plugin Manager</StudioButton>
+    <StudioExtension plugin={plugin} slot="package" projectPath={projectPath}/>
+  </div>;
   return <StudioPanel title="Plugin Manager" className="plugin-manager" data-mac-window={mac || undefined}
     eyebrow="STUDIO" subtitle="Installed for this user across all projects">
     <div className="pm-stack">
@@ -45,6 +53,14 @@ export default function PluginManagerPanel() {
           <span role="status">{busy ? progress[busy] : message}</span>
         </div>}
       {error && <StudioAlert tone="danger" title="Plugin operation failed">{error}</StudioAlert>}
+      {item && <StudioSection title={item.name}>
+        <div className="pm-stack"><span>{item.active} · Requires {item.requires}</span>
+          {item.active ? <StudioButton variant="primary" disabled={!projectPath}
+            onClick={()=>discover('modeling',item.id,projectPath).then(setPlugin).catch(e=>setError(String(e)))}>
+            {projectPath?'Open '+item.name:'Open a project first'}</StudioButton> : <StudioAlert>{item.reason}</StudioAlert>}
+          <StudioButton disabled={!!busy} onClick={()=>{if(window.confirm('Remove '+item.name+'? Project files will be kept.')) void run('removeDependent')}}>Remove {item.name}</StudioButton>
+        </div>
+      </StudioSection>}
       {s && <StudioSection title="Medical SDK">
         <div className="pm-stack" aria-busy={!!busy}>
           <div className="pm-row"><Activity size={20} className="pm-icon"/>

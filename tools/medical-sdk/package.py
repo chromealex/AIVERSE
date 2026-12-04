@@ -128,6 +128,8 @@ def install(source, *, expected_version=None, replace_version=None):
 
 
 def remove():
+    if (home() / "hospital-sdk").exists():
+        raise ValueError("Hospital SDK requires Medical SDK. Remove Hospital SDK first.")
     target = home() / ID
     if not target.exists():
         print("Not installed")

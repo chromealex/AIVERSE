@@ -2,16 +2,16 @@ import {useEffect,useRef,useState} from 'react';
 import {invoke,nativeConnected} from './bridge';
 import type {GraphObject} from './graphs/nativeGraphAdapters';
 
-export type ExtensionProps={projectPath:string}&({slot:'modeling'|'simulation_profiler'}|{
+export type ExtensionProps={projectPath:string}&({slot:'modeling'|'simulation_profiler'|'package'}|{
   slot:'inspector';inspector:{name:string;doc:GraphObject;edit:(doc:GraphObject)=>void;op:(name:string,params:GraphObject)=>Promise<unknown>}
 });
 type Mount={update:(props:ExtensionProps)=>void;dispose:()=>void};
 type Extension={demo:GraphObject;mount:(node:HTMLElement,call:typeof invoke)=>Mount};
 let pending:Promise<Extension|undefined>|undefined;
 
-async function discover(panel:string):Promise<Extension|undefined>{
+export async function discover(panel:string,extensionId?:string,expectedProject?:string):Promise<Extension|undefined>{
   // Only the native host may supply an installed package, never a project document.
-  const {extension}=await invoke('studio.ops',{panel,includeExtension:true});
+  const {extension}=await invoke('studio.ops',{panel,includeExtension:true,extensionId,expectedProject});
   if(!extension)return;
   const url=URL.createObjectURL(new Blob([extension.script],{type:'text/javascript'}));
   try{

@@ -3,7 +3,19 @@
   "id": "studio-plugin-dependencies",
   "owner": "build",
   "changed_paths": [
-    "apps/editor/core/StudioPlugin.cpp"
+    "apps/editor/core/StudioPlugin.cpp",
+    "apps/editor/core/StudioPlugin.h",
+    "apps/studio-native/StudioSession.cpp",
+    "apps/studio-web/src/StudioExtension.tsx",
+    "apps/studio-web/src/panels/StudioPanelRenderer.tsx",
+    "apps/studio-web/src/panels/generated/PluginManagerPanel.tsx",
+    "apps/studio-web/src/types.ts",
+    "docs/agent-handoffs/studio-plugin-dependencies-initial.md",
+    "docs/devlog/systems.json",
+    "docs/features/studio-plugin-dependencies.json",
+    "docs/handoff/studio-html5/dependent-packages.md",
+    "tools/medical-sdk/manager.py",
+    "tools/medical-sdk/package.py"
   ],
   "traits": {
     "editable": true,
@@ -104,10 +116,20 @@
     }
   },
   "integrations": {
-    "skills": [],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "skills": [
+      "aiverse-packages"
+    ],
+    "mcp_tools": [
+      "studio_plugins_status"
+    ],
+    "studio_panels": [
+      "plugin_manager"
+    ],
+    "studio_methods": [
+      "studio.pluginManager",
+      "studio.ops",
+      "studio.op"
+    ]
   },
   "test_reports": []
 }

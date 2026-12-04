@@ -4256,6 +4256,15 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             reply.set("result",std::move(out));
         } else if (method == "studio.ops") {
             // Tool panel (Terrain, Roads, PostFX, ...): its Workspace ops with their JSON schemas.
+            if(params.has("extensionId")) {
+                if(ws_.project.dir.empty() || params.getStr("expectedProject")!=ws_.project.dir)
+                    throw std::runtime_error("Open the selected project first");
+                auto panel=editor::dependentStudioPanel(params.getStr("extensionId"));
+                auto out=Json::object();
+                out.set("extension",std::move(panel));
+                out.set("ops",Json::array());
+                reply.set("result",std::move(out));
+            } else {
             const StudioToolGroup* group=studioToolGroup(params.getStr("panel"));
             if (!group) throw std::runtime_error("Unknown tool panel");
             Json ops=Json::array();
@@ -4276,11 +4285,14 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                 out.set("extension",std::move(web));
             }
             reply.set("result",std::move(out));
-        } else if (method == "studio.op") {
+        } } else if (method == "studio.op") {
             const std::string op=params.getStr("op");
             if(params.has("expectedDocumentRevision") && params.getStr("expectedDocumentRevision")!=std::to_string(ws_.map.revision))
                 throw std::runtime_error("Map changed. Review the current values before applying.");
-            if (!studioToolAllowed(op)) throw std::runtime_error("This operation is not available in Studio panels: "+op);
+            const bool extensionOp=editor::dependentStudioOp(op);
+            if(extensionOp && params.getStr("expectedProject")!=ws_.project.dir)
+                throw std::runtime_error("Extension project changed");
+            if (!extensionOp && !studioToolAllowed(op)) throw std::runtime_error("This operation is not available in Studio panels: "+op);
             if(params.has("expectedDocumentEpoch") && params.getStr("expectedDocumentEpoch")!=std::to_string(graphDocumentEpoch_))
                 throw std::runtime_error("Graph document reopened; refresh the panel");
             if(params.has("expectedProject") && params.getStr("expectedProject")!=ws_.project.dir)
@@ -4321,7 +4333,7 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             if(op=="terraweave_caverns_paint"&&!result.has("error"))result.set("mapRevisionText",str(std::to_string(ws_.map.revision)));
             if (result.has("error")) throw std::runtime_error(result.getStr("error"));
             const bool dirty=ws_.map.dirty||ws_.project.rulesDirty||ws_.project.manifestDirty;
-            const bool readOnly=studioToolReadOnly(op)||(op=="terraweave_caverns_paint"&&(input.getStr("mode")=="get"||!result.getBool("changed",true)));
+            const bool readOnly=extensionOp||studioToolReadOnly(op)||(op=="terraweave_caverns_paint"&&(input.getStr("mode")=="get"||!result.getBool("changed",true)));
             const bool changed=!readOnly||ws_.map.undoDepth()!=depth||dirty!=wasDirty;
             if (ws_.map.data.entities.size()!=entityCount) { clearSelection(); dropOrdinalFlags(); }
             Json out=Json::object();
