@@ -20,7 +20,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Planned living-world extension; no acceptance claimed.",
+      "note": "Stage 1 bounded episodic memory policy and opt-in ECS adapter source added; remaining living-world capabilities and acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -55,7 +55,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Planned living-world extension; no acceptance claimed.",
+      "note": "Persistent ai.episodic_memory v1 source; native archive/COW/replay verification pending.",
       "evidence": []
     },
     "graphs": {
@@ -90,12 +90,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Planned living-world extension; no acceptance claimed.",
+      "note": "Policy fixture registered; compilation and tests not yet run.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Planned living-world extension; no acceptance claimed.",
+      "note": "Stage 1 source handoff to follow.",
       "evidence": []
     },
     "documentation": {

@@ -215,3 +215,7 @@ StrategicGame owns atomic resource deals (one-off and up to 100 installments), a
 ## Campaign diplomacy Studio (stage 14c, source)
 
 AI Graph → Campaign diplomacy uses the existing native StrategicGame session via strategic_campaign_state/apply. Exact project-lifetime/state token and explicit confirmation fence changes. Inspect effective relations, treasury, terms, contracts and payment receipts; queue current-seat orders, end turn or play one allowed AI turn. Canonical save JSON export is explicit and does not write files. No live Play or separate diplomacy simulation. Scoped feature freeze; compile and full QA pending.
+
+## Living World — episodic memory (stage 1, source)
+
+`BehaviorMemory.h` owns only personal historical episodes, not current Perception data, SOCIETY topic masks, trust or world truth. Owner supplies authorized experienced/witnessed/reported events with monotonically increasing IDs per observer. Bounded capacity (1–64), integer decay, deterministic retention and subject/topic recall, revision CAS and persistent event watermark prevent replay of evicted events. Reported episodes preserve source ID and confidence; no automatic rumor propagation. `BehaviorMemoryEcs.h` registers opt-in `ai.episodic_memory` v1 and exposes authoritative owner recording/read-only recall; no world scan. Historical IDs are not permission or live entity references. Native owner bindings, Studio/MCP, shared budget integration and acceptance remain pending. Run `library_behavior_memory` for policy regression.
