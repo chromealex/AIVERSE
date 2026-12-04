@@ -1,0 +1,17 @@
+2026-12-04 VIVID static comparison. Studio Debug Apple M3 Ultra Metal, original 678x576.
+Same eye camera and scene, neutral and dramatic light, 0/45/90 and 0/-16/30 degrees.
+Prior vmx8up80e and vmx8uqejf. First pass vmx8ve2e0 and vmx8vfs2d left a comb-like gap at Luca's temple.
+Final hairline.Z4dTis. 720 four-point root strips in place of 480 six-point strips. Same number of vertices.
+Luca neutral 90 degree profile. PIL luminance in x=[428,508), y=[105,199), skin threshold 105, jump >60.
+Intermediate pixel count measures local coverage only. It does not measure likeness to Epic.
+vmx8up80e intermediate pixels [45,105) 362 median first skin row 176.0 large jumps 0
+vmx8ve2e0 intermediate pixels [45,105) 923 median first skin row 156.0 large jumps 0
+vmx8vk556 intermediate pixels [45,105) 696 median first skin row 156.0 large jumps 0
+vmx8vk556 load ms {'ada': 17143, 'iris': 4864, 'ama': 4240, 'luca': 3836} peak sampled Studio RSS KiB 1859216
+vmx8vlfcu load ms {'ada': 11986, 'iris': 5105, 'ama': 4277, 'luca': 3988} peak sampled Studio RSS KiB 1932496
+profiles iris last 30 reported frames before first capture, median interval/submit/completed GPU ms 16.882 0.996 3.361
+profiles ama last 30 reported frames before first capture, median interval/submit/completed GPU ms 16.863 0.966 2.651
+profiles luca last 30 reported frames before first capture, median interval/submit/completed GPU ms 16.728 0.927 2.13
+match iris last 30 reported frames before first capture, median interval/submit/completed GPU ms 16.462 1.075 3.48
+match ama last 30 reported frames before first capture, median interval/submit/completed GPU ms 16.655 1.131 2.139
+match luca last 30 reported frames before first capture, median interval/submit/completed GPU ms 16.566 1.052 2.104

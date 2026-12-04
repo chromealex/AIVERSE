@@ -19,7 +19,8 @@
     "У 14 портретов появились индивидуальные брови. У переносицы волоски направлены вверх, к виску становятся реже. Рисунок сохраняется при смене причёски.",
     "У каждого лица своя карта оттенков кожи. На щеках и переносице появились небольшие различия цвета, на лбу — прерывистые складки. Рельеф пор на носу стал мягче.",
     "В отдельном окне Character Creator на macOS заголовок располагается справа от системных кнопок. В узкой панели он переносится под них.",
-    "Вид «Лицо» учитывает положение глаз, рост и пропорции тела. Общие ракурсы в анфас, три четверти и профиль позволяют сравнивать форму головы при одном масштабе."
+    "Вид «Лицо» учитывает положение глаз, рост и пропорции тела. Общие ракурсы в анфас, три четверти и профиль позволяют сравнивать форму головы при одном масштабе.",
+    "В обновлённых VividActors и VividHeads пряди у висков стали тоньше. Плотность волос у лба снижается постепенно."
   ],
   "bodyEn": [
     "Use Eyes to shade the upper iris and sclera while retaining corneal highlights.",
@@ -32,7 +33,8 @@
     "Each of the 14 portraits has a distinct brow pattern. Hairs rise at the bridge and thin toward the temple. Switching hairstyle preserves the pattern.",
     "Individual face maps add colour variation over the cheeks and bridge of the nose. Forehead creases break up along the brow and pore relief is softer on the nose.",
     "The standalone Character Creator header clears macOS window controls and moves below them in narrow panels.",
-    "Face view frames both eyes after body proportion edits. The paired Studio captures show the front, three-quarter and profile views at a common eye scale."
+    "Face view frames both eyes after body proportion edits. The paired Studio captures show the front, three-quarter and profile views at a common eye scale.",
+    "Updated VividActors and VividHeads use finer temple locks and a gradual reduction in density near the forehead."
   ],
   "verified": "Проверили оба архива и сравнили портреты при одинаковом освещении в Studio на Metal.",
   "verifiedEn": "Checked both archives and compared portraits under matching Studio lighting on Metal.",

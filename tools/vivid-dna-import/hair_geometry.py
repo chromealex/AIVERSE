@@ -147,17 +147,21 @@ def atlas(path):
     density = (.75*core+.25*fiber)*opacity**1.45
     image[:960,768:,3] = np.rint(255*density).astype(np.uint8)
     image[:960,768:,:3] = np.maximum(image[:960,768:,:3],[62,42,31])
-    # Reserve a padded ramp below the filaments for the final scalp ring.
+    # Reserve a padded ramp below the filaments for the two outer scalp rings.
     # Small coherent variations keep the edge from reading as a solid band.
     row = np.arange(64)[:,None]
     phase = 2*PI*np.arange(1024)[None,:]/1024
-    # Keep a dense interior but vary follicle coverage across the final ring.
+    # Keep a dense interior but vary follicle coverage across the outer rings.
     # The frequencies wrap at the nape and remain coherent through mip levels.
     boundary = (32+5*np.sin(43*phase)+4*np.sin(87*phase)
                 +7*np.sin(193*phase+row*.08)+4*np.sin(311*phase-row*.13))
     pigment = 1+.22*np.sin(117*phase+row*.075)+.15*np.cos(59*phase-row*.04)
     image[960:,:,:3] = np.rint(pigment[...,None]*[67,43,32]).astype(np.uint8)
-    fade = np.clip((boundary-row)/43+.5,0,1)
+    # The blended pass reaches full opacity at alpha .42. Keep most
+    # of the transition below that threshold, with narrow tilted streaks.
+    streak = .5+.5*np.sin(373*phase+row*.32+2*np.sin(31*phase))
+    fade = np.clip((54-row+.48*(boundary-32))/40,0,1)
+    fade = fade**1.85 * (1-(1-fade)*.72*streak)
     image[960:,:,3] = np.rint(255*fade*fade*(3-2*fade)).astype(np.uint8)
     Image.fromarray(image).save(path)
 
@@ -213,7 +217,7 @@ class Scalp:
         # Sink its last edge towards the skin to avoid a raised horizontal lip.
         ring = np.linspace(.001,1,19)[:,None]
         temple = np.exp(-((np.cos(a)-.17)/.57)**2)
-        inset = .022+.011*temple+.009*np.sin(19*a)+.006*np.sin(29*a)
+        inset = .031+.018*temple+.009*np.sin(19*a)+.006*np.sin(29*a)
         p = ring*(hairline(a)-inset)
         cap = self.sample(a,p) + (.00145-.0013*ring[...,None]**14)*direction(a,p)
         rows = np.arange(18)[:,None]*81 + np.arange(80)
@@ -222,6 +226,7 @@ class Scalp:
         tangents = [unit(np.gradient(cap[0],axis=0)).reshape(-1,3)]
         scalp_uv = np.full((19,81,2), [.5, .952])
         scalp_uv[:,:,0] = np.linspace(.001,.999,81)
+        scalp_uv[-2,:,1] = .968
         scalp_uv[-1,:,1] = .995
         uv = [scalp_uv.reshape(-1,2)]
 
@@ -267,13 +272,16 @@ class Scalp:
         # Staggered tapered roots extend from skin onto the cap. Blend the
         # front sweep into flatter temple hair and shorter nape hairs.
         roots = np.random.default_rng(724+STYLES.index(style))
-        a = np.linspace(-PI,PI,480,endpoint=False)[:,None]+roots.uniform(-.005,.005,(480,1))
-        t = np.linspace(0,1,6)[None,:]
+        # More independent follicles within the same vertex budget. Bias
+        # density towards the forehead and stagger the first visible segment.
+        a = np.linspace(-PI,PI,720,endpoint=False)[:,None]+roots.uniform(-.006,.006,(720,1))
+        a -= .24*np.sin(a)
+        t = np.linspace(0,1,4)[None,:]
         front = np.clip((np.cos(a)-.2)/.72,0,1)
         temple = np.exp(-((np.cos(a)-.17)/.49)**2)
-        scatter = roots.uniform(-.033,.023,a.shape)+.007*np.sin(37*a)+.005*np.sin(61*a)
-        scatter += .029*temple*np.exp(-((abs(a)-1.25)/.105)**2)
-        reach = roots.uniform(.103,.21,a.shape)+.027*front
+        scatter = roots.uniform(-.077,.016,a.shape)+.007*np.sin(37*a)+.005*np.sin(61*a)
+        scatter += .012*temple*np.exp(-((abs(a)-1.25)/.105)**2)
+        reach = roots.uniform(.095,.188,a.shape)+.018*front
         p = hairline(a)+scatter-t*reach
         sweep = .115*np.sin(a)+.04*np.sin(7*a)
         if style=="short":
@@ -282,10 +290,10 @@ class Scalp:
             sweep += .09*np.sin(33*a)
         else:
             sweep += .165*front*np.tanh((a-.08)*6)
-        u = a + t*(sweep+roots.uniform(-.046,.046,a.shape))
+        u = a + t*(sweep+roots.uniform(-.071,.071,a.shape))
         out = direction(u,p)
-        lift = -.00032+roots.uniform(.0029,.0066,a.shape)*np.sin(2.12*t)
-        width = roots.uniform(.00053,.00150,a.shape)
+        lift = -.00014+roots.uniform(.0017,.0044,a.shape)*np.sin(1.84*t)
+        width = roots.uniform(.00019,.00052,a.shape)
         cards(self.sample(u,p)+out*lift[...,None],out,width,.28*np.sin(a*12+3*t),root_tile=True)
 
         # Wisps follow the surface before lifting away.
@@ -303,7 +311,7 @@ class Scalp:
             curl = style=="curls"
             n = 780 if curl else 1120
             a = rng.uniform(-PI,PI,(n,1))
-            p = (hairline(a)-.084)*np.sqrt(rng.uniform(.001,1,(n,1)))
+            p = (hairline(a)-.12-.036*np.exp(-((np.cos(a)-.17)/.49)**2))*np.sqrt(rng.uniform(.001,1,(n,1)))
             t = np.linspace(0,1,13 if curl else 8)[None,:]
             phase = rng.uniform(0,2*PI,a.shape)
             if curl:
@@ -335,8 +343,12 @@ class Scalp:
             # root. A common x=0 starting plane creates a straight visible seam.
             parting = .085+.028*np.sin(5*part)+rng.uniform(-.041,.041,part.shape)
             x = side*np.sin(angle)*np.cos(part*.56)+(parting-.043*side)*(1-s)**3
-            z = np.sin(part)*(1-.52*s**2)
-            y = np.cos(part)*np.cos(angle)
+            # Pull the leading layer back from the forehead and break the
+            # uniform arc of the locks crossing the temple.
+            leading = np.clip((part-.48)/.41,0,1)
+            bend = leading*(.093+.044*np.sin(phase+5*s)+.07*s)
+            z = np.sin(part-bend)*(1-.52*s**2)
+            y = np.cos(part-bend)*np.cos(angle)
             u = np.arctan2(x,z)
             v = np.arctan2(np.hypot(x,z),y)
             out = direction(u,v)
@@ -356,7 +368,8 @@ class Scalp:
                 path[...,0] += side*(.011+.014*np.sin(12*fall+phase*.65))*np.minimum(1,fall*5)
                 path[...,2] += .012*np.cos(12*fall+phase*.65)*np.minimum(1,fall*5)
                 path[...,2] += .023*fall*np.maximum(0,np.sin(part))
-            cards(path,out,rng.uniform(.0011,.00365,(n,1)),.48*np.sin(phase+6*t),loose=True)
+            width = rng.uniform(.0011,.00365,(n,1))*(1-.66*leading**2*(1-fall))
+            cards(path,out,width,.48*np.sin(phase+6*t),loose=True)
             # Continue the layers down the back. The side locks alone leave
             # an empty wedge between the neck and the silhouette in front view.
             a = np.linspace(1.55,2*PI-1.55,108)[:,None]

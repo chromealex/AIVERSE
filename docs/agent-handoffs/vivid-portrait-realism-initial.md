@@ -18,3 +18,5 @@ Base 88cbcf30e with origin/main 386f44a1d. Compare regional complexion, interrup
 Base 2750a63c5. Reproduce the macOS window control overlap on Character Creator. Verify the standalone header, empty project and docked shell at narrow and wide widths in Studio.
 
 Base 05f5e2f32 with origin/main 66e9ad6f9. Use the bind eye pair to frame the native face view on explicit request. Verify paired VIVID and imported portraits at 0, 45 and 90 degrees, fallback and no camera tracking during animation.
+
+Base cac38b766 with origin/main 66e9ad6f9. Separate fine tapered roots from the dense scalp across two rings. Compare still portraits against vmx8up80e and vmx8uqejf before any motion work.

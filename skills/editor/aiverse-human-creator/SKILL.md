@@ -5,6 +5,8 @@ description: Author VIVID digital humans and Character Creator looks (skin, eyes
 
 # VIVID Human Creator
 
+Keep the fitted hair mesh and vivid-strands.png from the same build. Check the two-ring hairline in profile under neutral and side light before evaluating the full portrait.
+
 Use this skill when a user asks to create, change or review a digital human / character face, skin,
 eyes or hair in an AIVERSE game, or asks about the Studio "Human Creator" window.
 

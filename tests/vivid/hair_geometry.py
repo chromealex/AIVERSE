@@ -7,7 +7,7 @@ import sys
 import zipfile
 
 
-def check_root_tile(data):
+def check_root_tile(data, hairline=False):
     # Run with --atlas in the generator environment. Plain archive checks
     # remain available without image dependencies.
     from io import BytesIO
@@ -19,6 +19,13 @@ def check_root_tile(data):
         assert alpha.crop((845,460,947,550)).getextrema()[0]>140
         assert alpha.crop((0,60,768,174)).getextrema()[1]>200
         assert alpha.crop((0,1022,1024,1024)).getextrema()[1]<64
+        if hairline:
+            # Measure the actual atlas rows sampled by the three outer rings.
+            inner, middle, edge = [alpha.crop((0,y,1024,y+1)).tobytes()
+                                   for y in (974,991,1018)]
+            assert statistics.median(inner)>200 and max(edge)<16
+            assert 5<statistics.median(middle)<107 and max(middle)-min(middle)>35
+            assert all(a>=b>=c for a,b,c in zip(inner,middle,edge))
 
 
 def check_fibres(archive, folder, individual):
@@ -79,7 +86,7 @@ def check_fibres(archive, folder, individual):
             print(folder,filename,"filtered alpha",means)
 
 
-def check(pack, atlas_check=False, fine=False, fibres=False, individual=False):
+def check(pack, atlas_check=False, fine=False, fibres=False, individual=False, hairline=False):
     with zipfile.ZipFile(pack) as archive:
         actors = "VividActors/LICENSE.txt" in archive.namelist()
         root = "VividActors" if actors else "VividHeads"
@@ -89,8 +96,8 @@ def check(pack, atlas_check=False, fine=False, fibres=False, individual=False):
             assert len(binary) < 128*1024**2
             atlas = archive.read(folder+"vivid-strands.png")
             assert struct.unpack_from(">II", atlas, 16) == (1024,1024) and atlas[25] == 6
-            if atlas_check:
-                check_root_tile(atlas)
+            if atlas_check or hairline:
+                check_root_tile(atlas, hairline)
             if fibres or individual:
                 check_fibres(archive,folder,individual)
             shapes = set()
@@ -120,18 +127,23 @@ def check(pack, atlas_check=False, fine=False, fibres=False, individual=False):
                 assert 4000 < count < 30000
                 # Exclude the scalp, hairline and wisps. The remaining strip
                 # vertices are paired across each lock in model metres.
-                start = 19*81 + 2*(480*6 + 156*7)
+                coords = read(attr["TEXCOORD_0"],"2f")
+                feathered = coords[17*81][1]>.96
+                strands, steps = (720,4) if feathered else (480,6)
+                stride = 2*steps
+                end = 19*81 + strands*stride
+                start = end + 2*156*7
                 assert count > start and (count-start)%2 == 0
                 # Edge locks should emerge from the skin and layer over the
                 # recessed cap. Check paired roots, not the card's outside edge.
                 ring = xyz[18*81:19*81]
                 roots = [tuple((a+b)*.5 for a,b in zip(xyz[i],xyz[i+1]))
-                         for i in range(19*81,19*81+480*12,12)]
+                         for i in range(19*81,end,stride)]
                 offsets = [min(math.dist(v,r) for r in ring) for v in roots]
                 assert .002 < statistics.median(offsets) < .012
                 assert max(offsets)<.035
                 assert all(math.dist(xyz[i],xyz[i+1])<math.dist(xyz[i+4],xyz[i+5])
-                           for i in range(19*81,19*81+480*12,12))
+                           for i in range(19*81,end,stride))
                 widths = [math.dist(xyz[i],xyz[i+1]) for i in range(start,count,2)]
                 limit = {"short":.005,"curls":.008}.get(style,.011)
                 assert .001 < statistics.median(widths) < limit, (family,style)
@@ -140,11 +152,19 @@ def check(pack, atlas_check=False, fine=False, fibres=False, individual=False):
                     assert median < {"short":.002,"curls":.003}.get(style,.0036),(style,median)
                     print(f"{family} {style} median card width {median*1000:.2f} mm")
                 assert all(math.isfinite(i) for v in xyz for i in v)
-                coords = read(attr["TEXCOORD_0"],"2f")
                 assert all(0 <= i <= 1 for uv in coords for i in uv)
-                assert all(.75<u<1 for u,_ in coords[19*81:19*81+480*12])
-                assert all(0<u<.75 for u,_ in coords[19*81+480*12:])
-                assert all(.94<v<.96 for _,v in coords[:18*81])
+                assert all(.75<u<1 for u,_ in coords[19*81:end])
+                assert all(abs(coords[i][1]-.006)<1e-5 and abs(coords[i+stride-1][1]-.929)<1e-5
+                           for i in range(19*81,end,stride))
+                assert all(0<u<.75 for u,_ in coords[end:])
+                assert all(.94<v<.96 for _,v in coords[:17*81])
+                middle = coords[17*81:18*81]
+                if hairline or feathered:
+                    assert all(.967<v<.969 for _,v in middle)
+                    widths = [math.dist(xyz[i],xyz[i+1]) for i in range(19*81+2,end,stride)]
+                    assert .00033<statistics.median(widths)<.00065 and max(widths)<.0012
+                else:
+                    assert all(.94<v<.96 for _,v in middle)
                 assert all(.99<v<1 for _,v in coords[18*81:19*81])
                 tangents = read(attr["TANGENT"],"4f")
                 assert len(tangents)==count
@@ -209,7 +229,7 @@ def compare_brows(pack, previous, busts):
 
 if __name__ == "__main__":
     check(sys.argv[1], "--atlas" in sys.argv[2:], "--fine" in sys.argv[2:], "--fibres" in sys.argv[2:],
-          "--brows" in sys.argv[2:])
+          "--brows" in sys.argv[2:], "--hairline" in sys.argv[2:])
     if "--compare-brows" in sys.argv:
         i = sys.argv.index("--compare-brows")
         compare_brows(sys.argv[1],sys.argv[i+1],sys.argv[i+2])
