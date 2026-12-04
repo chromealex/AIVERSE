@@ -679,8 +679,8 @@
           "id": "nereid-ocean-acceptance",
           "title": "Приёмка LOD океана для больших миров",
           "titleEn": "Ocean LOD acceptance for large worlds",
-          "text": "Проверили вид из-под воды и стыки с берегом в редакторе. На Galaxy A05s в сцене с океаном радиусом 6 км после прогрева получили 14,9–15,3 кадра/с вместо 14 при 1200 × 540. Без океана та же сцена даёт 56 кадров/с. Следующий этап — раздельное измерение затрат шейдинга воды и захвата сцены.",
-          "textEn": "Underwater views and shoreline joins passed review in the native renderer and editor. With a 6 km ocean, the 1200 × 540 Galaxy A05s scene now runs at 14.9–15.3 fps after warmup, up from 14 fps. The same scene without the ocean runs at 56 fps. Next isolate water shading from scene capture costs."
+          "text": "Проверили вид из-под воды и стыки с берегом в редакторе. На Galaxy A05s в сцене с океаном радиусом 6 км после прогрева получили 14,9–15,3 кадра/с вместо 14 при 1200 × 540. Без океана та же сцена даёт 56 кадров/с. В рабочей ветке добавлены отсечение, объединение диапазонов и экспериментальный Shader LOD. Следующий этап — автоматический выбор по классу GPU с допуском после реальной приёмки. Новые показатели FPS ещё не измерены.",
+          "textEn": "Underwater views and shoreline joins passed review in the native renderer and editor. With a 6 km ocean, the 1200 × 540 Galaxy A05s scene now runs at 14.9–15.3 fps after warmup, up from 14 fps. The same scene without the ocean runs at 56 fps. The working branch adds range culling, batching and experimental Shader LOD. Next implement automatic GPU-tier selection with a native acceptance gate. New FPS measurements are pending."
         },
         {
           "status": "done",

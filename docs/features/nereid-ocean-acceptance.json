@@ -35,7 +35,9 @@
     "docs/agent-handoffs/nereid-range-batching-2026-12-04.md",
     "docs/agent-handoffs/nereid-wave-lod-2026-12-04.md",
     "skills/gameplay/aiverse-nereid-water/SKILL.md",
-    "docs/agent-handoffs/nereid-auto-wave-lod-policy-2026-12-04.md"
+    "docs/agent-handoffs/nereid-auto-wave-lod-policy-2026-12-04.md",
+    "engine/render/NereidWaveLodPolicy.h",
+    "docs/agent-handoffs/nereid-auto-wave-lod-selection-2026-12-04.md"
   ],
   "traits": {
     "editable": false,
@@ -125,10 +127,10 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Isolated GLES gradient filtering verified on software renderer; physical-device timing and final-scene visual quality pending. Default stays full quality. Automatic GPU-tier selection is a required follow-up after real-device acceptance; manual flags are diagnostic only in the target design.",
+      "note": "Implement Auto/ForceOn/ForceOff startup policy using shared GPU tier and explicit device acceptance evidence. Auto must retain full detail on unvalidated devices.",
       "evidence": [
-        "docs/agent-handoffs/nereid-wave-lod-2026-12-04.md",
-        "docs/nereid/ocean-lod.md"
+        "docs/nereid/ocean-lod.md",
+        "skills/gameplay/aiverse-nereid-water/SKILL.md"
       ]
     },
     "platforms": {
@@ -187,7 +189,9 @@
     }
   },
   "integrations": {
-    "skills": [],
+    "skills": [
+      "aiverse-nereid-water"
+    ],
     "mcp_tools": [],
     "studio_panels": [],
     "studio_methods": []
