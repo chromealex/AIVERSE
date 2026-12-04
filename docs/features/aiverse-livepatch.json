@@ -3,10 +3,12 @@
   "id": "aiverse-livepatch",
   "owner": "studio",
   "changed_paths": [
-    "engine/livepatch/LivePatchSession.h",
-    "tests/livepatch/livepatch_session.cpp",
+    "CMakeLists.txt",
     "docs/livepatch.md",
-    "CMakeLists.txt"
+    "engine/livepatch/LivePatchSession.h",
+    "engine/livepatch/LivePatchSettingsAdapter.h",
+    "skills/core/aiverse-hot-reload/SKILL.md",
+    "tests/livepatch/livepatch_session.cpp"
   ],
   "traits": {
     "editable": true,
@@ -17,7 +19,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Portable paused-session transaction coordinator and reversible typed HotReload settings adapter implemented; packaged client, MARKUP, remote authentication/transport and resource-owner integration pending.",
       "evidence": []
     },
     "architecture": {
@@ -32,7 +34,7 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Existing HotReload skill extended; catalog validation not run.",
       "evidence": []
     },
     "mcp": {
@@ -67,7 +69,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Portable source only; no packaged Debug/Release or hardware acceptance.",
       "evidence": []
     },
     "dependencies": {
@@ -87,7 +89,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "CTest livepatch_session registered; not compiled or run.",
       "evidence": []
     },
     "handoff": {
@@ -107,7 +109,9 @@
     }
   },
   "integrations": {
-    "skills": [],
+    "skills": [
+      "aiverse-hot-reload"
+    ],
     "mcp_tools": [],
     "studio_panels": [],
     "studio_methods": []
