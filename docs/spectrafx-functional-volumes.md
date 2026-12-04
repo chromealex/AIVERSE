@@ -315,3 +315,29 @@ bounds, directional attenuation, preset and ground mask passed. Three
 stylized. No native GPU capture. No MSL or GLSL compiler present in this
 environment; full engine build, CTest, shader compilation, GPU, Studio,
 GLES and A05s measurement NOT RUN. Native fixture source updated only.
+
+## Stage 3H — animated plume silhouette (partial)
+
+Part::plumeEdge (0..1, default 0) deforms the actual outer radius with advected
+angular noise at up to three scales. Unit-circle coordinates avoid an atan2
+seam; a smooth radial fade preserves the centerline. The width multiplier
+is bounded in [0.35,1.65], and CPU and packed GPU horizontal bounds include
+0.65*edge in normalized units when detail > 0. Tier zero and edge zero
+retain the previous plume formula. The GPU uses shape-specific sheet0.z
+(no change to 128-byte part stride); signed roll remains sheet0.x. Masks
+and common gas/functional/hybrid renderer remain unchanged.
+The preset enables edge=.95 on its two smoke plumes and adjusts edge power
+from 1.25 to .85. This is bounded visual turbulence, not physical fluid
+vorticity. GPU source updated but not compiled or executed.
+
+Local changed CPU blobs verified against branch. Standalone preview
+compiled g++ -std=c++17 -O3 -fopenmp -Wall -Wextra -Werror using existing
+minimal math/volume-helper subset. Independent -O2 probe: 4252500 samples
+across three edge values, three bends, three signed rolls and four detail
+tiers; 78194 changed, 7861 newly occupied outside previous support.
+Finite bounded support, zero-control parity, invalid edit, preset and
+ground mask passed. Two 128x160 stills (yaw .3/1.65, t=2.1) and six
+96x120 frames (t=1.8+i*.12) produced via Field::march with previous side-lit
+preset. The silhouette changes, but smoke and flames still look stylized.
+Native fixture source updated, not run; full engine build, CTest,
+MSL/GLSL compile, GPU, Studio, GLES and A05s NOT RUN.
