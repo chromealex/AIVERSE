@@ -5873,7 +5873,7 @@ Json StudioHost::runPreviewAgent(uint64_t connection,const Json& p){
     }
     return dispatchPreviewOperation(owner,readPreviewId(p,"session"),action,p,false);
 }
-Json StudioHost::dispatchPreviewOperation(PreviewId owner,PreviewId id,const std::string& action,const Json& p,bool web){
+Json StudioHost::dispatchPreviewOperation(PreviewId owner,PreviewId id,const std::string& action,const Json& p,bool web,bool allowInputPick){
     requirePreviewBinding(owner,id);
     Json result=Json::object();
             if(action=="update")updatePreviewSession(owner,id,readPreviewCamera(p));
@@ -5886,6 +5886,21 @@ Json StudioHost::dispatchPreviewOperation(PreviewId owner,PreviewId id,const std
                 result.set("camera",previewCameraJson(next.camera));
                 result.set("changed",Json::fromBool(next.camera!=previous));
                 result.set("focus",Json::fromBool(next.focus));
+                if(next.pickSample){
+                    const auto& candidate=p["samples"][*next.pickSample]["pick"];
+                    if(candidate.isObject()){
+                        if(!allowInputPick)result.set("pickDenied",Json::fromBool(true));
+                        else{
+                            if(!candidate["u"].isNumber()||!candidate["v"].isNumber())
+                                throw std::invalid_argument("Preview pick coordinates required");
+                            const double u=candidate["u"].toDouble(),v=candidate["v"].toDouble();
+                            if(!std::isfinite(u)||!std::isfinite(v)||u<0||u>=1||v<0||v>=1)
+                                throw std::invalid_argument("Invalid preview pick coordinates");
+                            auto hit=pickPreviewFrame(owner,id,readPreviewId(candidate,"ticket"),readPreviewId(candidate,"generation"),u,v);
+                            result.set("pick",std::move(hit));
+                        }
+                    }
+                }
             }
             else if(action=="reload")reloadPreviewSession(owner,id);
             else if(action=="close"){
@@ -5989,7 +6004,10 @@ bool StudioHost::handlePreviewBridge(const Json& req,StudioPreviewWebOwners::Vie
         }else{
             const auto id=readPreviewId(p,"session");
             const auto owner=previewWebOwners_.require(sender,id);
-            result=dispatchPreviewOperation(owner,id,action,p,true);
+            const bool allowInputPick=!package||previewPackageScopes_.require(sender,session_->workspace().project.dir).picking;
+            result=dispatchPreviewOperation(owner,id,action,p,true,allowInputPick);
+            if(package&&action=="input"&&result["pick"].getBool("available"))
+                result.member("pick").set("map",Json::string(requirePreviewBinding(owner,id).relativeMap));
             if(action=="close")previewWebOwners_.erase(sender,id);
             if(package&&action=="pick"&&result.getBool("available"))
                 result.set("map",Json::string(requirePreviewBinding(owner,id).relativeMap));

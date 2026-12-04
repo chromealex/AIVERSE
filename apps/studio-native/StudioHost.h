@@ -270,7 +270,7 @@ private:
     bool handlePreviewBridge(const Json& req,StudioPreviewWebOwners::View sender,
                              const std::function<void(const Json&)>& reply={});
     Json runPreviewAgent(uint64_t connection,const Json& params);
-    Json dispatchPreviewOperation(PreviewId owner,PreviewId session,const std::string& action,const Json& params,bool web);
+    Json dispatchPreviewOperation(PreviewId owner,PreviewId session,const std::string& action,const Json& params,bool web,bool allowInputPick=false);
     static PreviewId previewAgentOwner(uint64_t connection);
     void reapPreviewProjects();
     uint64_t previewProjectLifetime_=0;

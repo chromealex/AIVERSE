@@ -4,6 +4,7 @@
 #include "engine/platform/Platform.h"
 #include <array>
 #include <vector>
+#include <optional>
 #include <stdexcept>
 namespace aiverse::studio {
 namespace pi = aiverse::lib::gameplay::inputflow;
@@ -18,15 +19,18 @@ public:
         double dx=0,dy=0,wheel=0,height=2,seconds=0;
         bool cancel=false;
     };
-    struct Result {Camera camera;bool focus=false;};
+    struct Result {Camera camera;bool focus=false;std::optional<size_t> pickSample;};
     StudioPreviewInput(){
         using namespace pi;
-        for(const auto* n:{"Left","Right","Middle","Shift","Focus"})def({n,ValueType::Boolean});
-        for(const auto* n:{"Pan","Orbit","Look"})def({n,ValueType::Axis2D});
+        for(const auto* n:{"Left","Right","Middle","Shift","Focus","Select"})def({n,ValueType::Boolean});
+        for(const auto* n:{"Pan","Orbit","Look","PointerMotion"})def({n,ValueType::Axis2D});
         def({"Zoom",ValueType::Axis1D});
         def({"Move",ValueType::Axis3D,{Modifier::normalize()}});
         InputContext common{"PreviewControls"};
         common.bind("Left",{Device::MouseButton,0},{},{},false);
+        common.bind("Select",{Device::MouseButton,0},{},{Trigger::released()},false);
+        common.bind("PointerMotion",{Device::MouseAxis,0},{},{},false);
+        common.bind("PointerMotion",{Device::MouseAxis,1},{Modifier::swapXY()},{},false);
         common.bind("Right",{Device::MouseButton,1},{},{},false);
         common.bind("Middle",{Device::MouseButton,2},{},{},false);
         for(auto k:{Key::LeftShift,Key::RightShift})common.bind("Shift",{Device::Keyboard,int(k)},{},{},false);
@@ -58,7 +62,7 @@ public:
         }
         flow_.activateContext("PreviewControls");
     }
-    void cancel(){flow_.cancelAll();}
+    void cancel(){flow_.cancelAll();pointerHeld_=false;selectArmed_=false;travel_=0;}
     Result apply(Camera c,const std::vector<Sample>& samples){
         using namespace pi;
         if(samples.size()>64)throw std::invalid_argument("Preview input batch limit");
@@ -67,16 +71,34 @@ public:
             throw std::invalid_argument("Invalid preview input sample");
         flow_.deactivateContext(c.ortho?"PreviewPerspective":"PreviewOrtho");
         flow_.activateContext(c.ortho?"PreviewOrtho":"PreviewPerspective");
-        bool focus=false;
-        for(const auto& s:samples){
-            if(s.cancel){cancel();focus=false;continue;}
+        const Camera initial=c;
+        bool focus=false;std::optional<size_t> pickSample;
+        for(size_t i=0;i<samples.size();++i){
+            const auto& s=samples[i];
+            if(s.cancel){cancel();focus=false;pickSample.reset();continue;}
             for(size_t i=1;i<s.keys.size();++i)flow_.setControl({Device::Keyboard,int(i)},s.keys[i]?1.f:0.f);
             for(int i=0;i<3;++i)flow_.setControl({Device::MouseButton,i},(s.buttons&(1u<<i))?1.f:0.f);
             flow_.addDelta({Device::MouseAxis,0},float(s.dx));flow_.addDelta({Device::MouseAxis,1},float(s.dy));
             flow_.addDelta({Device::MouseWheel,1},float(s.wheel));
-            for(const auto& event:flow_.update(float(s.seconds)))
+            bool selectStart=false,selectRelease=false;
+            for(const auto& event:flow_.update(float(s.seconds))){
                 if(event.action=="Focus"&&event.phase==Phase::Triggered)focus=true;
-            const auto pan=value("Pan"),orbit=value("Orbit"),look=value("Look"),move=value("Move"),zoom=value("Zoom");
+                if(event.action=="Select"&&event.phase==Phase::Started)selectStart=true;
+                if(event.action=="Select"&&event.phase==Phase::Triggered)selectRelease=true;
+            }
+            const bool left=value("Left").actuated(),middle=value("Middle").actuated(),right=value("Right").actuated();
+            const bool held=left||middle||right,shift=value("Shift").actuated();
+            const auto motion=value("PointerMotion");
+            if(held&&!pointerHeld_)travel_=0;
+            if(held||pointerHeld_)travel_=std::min(5.,travel_+std::hypot(double(motion.x),double(motion.y)));
+            if(selectStart)selectArmed_=left&&!middle&&!right&&!shift&&travel_<=4;
+            if(shift||middle||right||travel_>4)selectArmed_=false;
+            if(selectRelease){if(selectArmed_)pickSample=i;selectArmed_=false;}
+            const bool dragging=held&&travel_>4;
+            pointerHeld_=held;
+            if(!held)travel_=0;
+            const auto pan=dragging?value("Pan"):pi::Value{},orbit=dragging?value("Orbit"):pi::Value{},
+                look=dragging?value("Look"):pi::Value{},move=value("Move"),zoom=value("Zoom");
             if(look.actuated()){
                 const auto old=offset(c);c.yaw=wrap(c.yaw-look.x*.35);c.pitch=std::clamp(c.pitch+look.y*.35,-89.,89.);
                 const auto now=offset(c);c.x+=old[0]-now[0];c.y+=old[1]-now[1];c.z+=old[2]-now[2];
@@ -94,10 +116,15 @@ public:
             if(zoom.actuated())c.distance=std::clamp(c.distance*std::exp(std::clamp(zoom.x*.0015,-2.,2.)),.1,1e6);
             c.x=std::clamp(c.x,-1e6,1e6);c.y=std::clamp(c.y,-1e6,1e6);c.z=std::clamp(c.z,-1e6,1e6);
         }
-        return {c,focus};
+        // A click is valid only on the exact camera that was displayed. Any
+        // navigation or focus in this batch invalidates the candidate.
+        if(c!=initial||focus)pickSample.reset();
+        return {c,focus,pickSample};
     }
 private:
     pi::InputFlow flow_;
+    bool pointerHeld_=false,selectArmed_=false;
+    double travel_=0;
     static constexpr double rad=3.14159265358979323846/180;
     void def(pi::InputAction a){if(!flow_.defineAction(std::move(a)))throw std::logic_error("Preview input action");}
     void install(pi::InputContext c){if(!flow_.registerContext(std::move(c)))throw std::logic_error("Preview input context");}

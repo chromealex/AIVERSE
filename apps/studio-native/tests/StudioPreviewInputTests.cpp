@@ -29,5 +29,22 @@ int main(){
     s={};s.dx=5000;bool rejected=false;
     try{a.apply(c,{s});}catch(const std::invalid_argument&){rejected=true;}
     AIVERSE_TEST_CHECK(rejected);
+    I click,other;
+    I::Sample press;press.buttons=1;press.height=400;
+    I::Sample release;release.height=400;
+    AIVERSE_TEST_CHECK(!click.apply(c,{press}).pickSample);
+    AIVERSE_TEST_CHECK(!other.apply(c,{release}).pickSample);
+    const auto picked=click.apply(c,{release});
+    AIVERSE_TEST_CHECK(picked.pickSample&&*picked.pickSample==0&&picked.camera==c);
+    auto tiny=press;tiny.dx=2;
+    const auto tap=click.apply(c,{press,tiny,release});
+    AIVERSE_TEST_CHECK(tap.pickSample&&*tap.pickSample==2&&tap.camera==c);
+    auto large=press;large.dx=8;
+    AIVERSE_TEST_CHECK(!click.apply(c,{press,large,release}).pickSample);
+    AIVERSE_TEST_CHECK(!click.apply(c,{press,clear,release}).pickSample);
+    auto shift=press;shift.keys[size_t(I::Key::LeftShift)]=true;
+    AIVERSE_TEST_CHECK(!click.apply(c,{shift,release}).pickSample);
+    auto wheel=release;wheel.wheel=100;
+    AIVERSE_TEST_CHECK(!click.apply(c,{press,release,wheel}).pickSample);
     std::cout<<"Preview InputFlow PASS\n";
 }

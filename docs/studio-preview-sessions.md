@@ -53,7 +53,7 @@ WebView uses studio.previewSession.<action>; the authenticated aiversemcp tool i
 |---|---|---|
 | open | camera, optional map; WebView optionally extensionWidget | session |
 | update | camera (programmatic setter) | empty result |
-| input (WebView only) | samples (0..64 physical snapshots) | camera, changed, focus |
+| input (WebView only) | samples (0..64 physical snapshots), optional per-sample pick candidate | camera, changed, focus, optional pick/pickDenied |
 | reload | none | empty result |
 | submit | width, height | accepted, optional ticket |
 | poll | optional displayedTicket and knownImage | ready, pending, current, and frame data when ready |
@@ -127,3 +127,7 @@ Also build and test apps/studio-web. Native GPU fixture is registered for macOS 
 C++ per-session InputFlow resolves navigation. DOM adapters submit physical snapshots (`cancel`, `buttons` DOM mask 0..7, `keys` DOM codes KeyA..KeyZ and ShiftLeft/Right, `dx`, `dy`, `wheel` CSS pixels, `height` CSS pixels, `seconds` 0..0.1). Cancellation needs only `cancel:true`. Other samples require every field. Call input after previous frame retirement and before next submission. Programmatic update remains supported. Picking still uses the existing frame-scoped RPC; physical picking migration and profile UI remain pending. No MCP device injection, no authored changes.
 
 Both the shared React viewport and Hospital SDK development panel now use the native endpoint for navigation; no fallback to browser camera motion. Keyboard Focus uses a one-shot Triggered event, not the sticky held state. Explicit camera updates preserve physical input state until the next sample/cancellation. The package dependency pin is deliberately unchanged pending combined acceptance.
+
+### Physical selection (Stage 3r)
+
+InputFlow Select release is resolved by the per-session controller. PointerMotion measures cumulative slop (4 CSS px); drags, Shift/middle/right chords, cancellation and navigation/focus in the same batch suppress picking. A DOM release may attach a `pick` candidate `{ticket,generation,u,v}` describing the exact displayed frame, not a selection command. Only the native Select action invokes the existing owner/frame scoped pick; installed packages still require the native picking grant. The direct pick RPC remains available for explicit programmatic inspection. Consumer migration and native tests pending.

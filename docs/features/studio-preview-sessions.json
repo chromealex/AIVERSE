@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 3q trusted React and Hospital SDK preview consumers migrated to native InputFlow; native compile, browser/GPU and manager acceptance outstanding.",
+      "note": "Stage 3r native InputFlow selection gesture and permission-gated frame picking authored; consumer migration and native acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -180,7 +180,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage3m-installed-package.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3n-hospital-consumer.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3o-inputflow.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage3p-web-inputflow.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage3p-web-inputflow.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage3q-inputflow-consumers.md"
       ]
     },
     "documentation": {
@@ -289,7 +290,8 @@
     "apps/studio-native/StudioPreviewInput.h",
     "apps/studio-native/tests/StudioPreviewInputTests.cpp",
     "docs/agent-handoffs/studio-preview-sessions-stage3o-inputflow.md",
-    "docs/agent-handoffs/studio-preview-sessions-stage3p-web-inputflow.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage3p-web-inputflow.md",
+    "docs/agent-handoffs/studio-preview-sessions-stage3q-inputflow-consumers.md"
   ],
   "traits": {
     "editable": false,
