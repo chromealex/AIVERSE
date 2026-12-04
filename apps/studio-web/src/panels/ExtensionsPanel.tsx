@@ -19,6 +19,20 @@ export default function ExtensionsPanel({ snapshot, commitSnapshot, showPanel }:
   const [values, setValues] = useState<Record<string, string | number | boolean>>({});
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
+  const [packageId,setPackageId]=useState('');
+  const [packageMaps,setPackageMaps]=useState('');
+  const [packagePicking,setPackagePicking]=useState(false);
+  const [packageBusy,setPackageBusy]=useState(false);
+  useEffect(()=>{setPackageMaps('');setPackagePicking(false);},[path]);
+  const openPackage=async()=>{
+    setPackageBusy(true);setError('');setStatus('');
+    try{
+      const result=await invoke('studio.previewPackage.openInstalled',{
+        package:packageId.trim(),expectedProject:path,
+        maps:packageMaps.split('\n').map(s=>s.trim()).filter(Boolean),picking:packagePicking});
+      setStatus(result.opened?'SDK preview window requested: '+result.package+' '+result.version:'SDK preview cancelled');
+    }catch(e){setError(message(e));}finally{setPackageBusy(false);}
+  };
   const read = useCallback(() => void invoke('studio.extensions', {}).then(r => { setExt(r); setError(''); }).catch(e => setError(message(e))), []);
   useEffect(() => { if (path) read(); }, [path, snapshot, read]);
   const lua = useLuaMenu(commitSnapshot, showPanel, setStatus, setError, read);
@@ -76,13 +90,21 @@ export default function ExtensionsPanel({ snapshot, commitSnapshot, showPanel }:
       {!ext?.exists && <button type="button" className="au-button au-button--sm" onClick={() => void create()}><FilePlus2 size={13}/>Create example</button>}
       <button type="button" className="au-button au-button--icon au-button--ghost au-button--sm" title="Reload" onClick={read}><RefreshCw size={13}/></button>
     </div>
-    {(error || ext?.error) && <div className="tool__error" role="alert">Lua: {error || ext?.error}</div>}
+    {(error || ext?.error) && <div className="tool__error" role="alert">{error || ext?.error}</div>}
     {status && <div className="ptp__status is-ok" role="status">{status}</div>}
     {lua.popup}
     <div className="ptp__scroll" onContextMenu={event => {
       const element = (event.target as Element).closest<HTMLElement>('[data-lua-widget]')?.dataset.luaWidget;
       if (element) void lua.open(event, 'lua.widget', element);
     }}>
+      <details className="ext__group">
+        <summary>Installed SDK preview</summary>
+        <p className="ptp__hint">Open a compatible installed package in a separate window. Approve only the saved maps it should see.</p>
+        <label className="ptp__row"><span>Package ID</span><input className="au-input" value={packageId} placeholder="installed-package-id" onChange={e=>setPackageId(e.currentTarget.value)}/></label>
+        <label className="ptp__row"><span>Saved maps</span><textarea className="au-input" value={packageMaps} placeholder="maps/scene.json" rows={3} onChange={e=>setPackageMaps(e.currentTarget.value)}/></label>
+        <label className="ptp__check"><input type="checkbox" checked={packagePicking} onChange={e=>setPackagePicking(e.currentTarget.checked)}/>Allow picking and read-only Inspector</label>
+        <button type="button" className="au-button au-button--sm" disabled={packageBusy||!packageId.trim()||!packageMaps.trim()} onClick={()=>void openPackage()}>Review and open SDK preview</button>
+      </details>
       {!ext?.exists && <p className="ptp__hint">A project can add its own editor panel: editor/extensions.lua defines window(ctx) (widgets), on_action / on_change (commands) and scene_gizmos(ctx) (Scene shapes). Lua runs sandboxed and edits the editor only through commands.</p>}
       {(ext?.widgets ?? []).map((w, i) => widget(w, String(i), i))}
       {!!ext?.gizmos?.length && <p className="ptp__hint">{ext.gizmos.length} Scene gizmo{ext.gizmos.length > 1 ? 's' : ''} drawn</p>}

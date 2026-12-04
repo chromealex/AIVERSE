@@ -1,4 +1,5 @@
 #include "StudioMapBlocks.h"
+#include "apps/editor/core/StudioInstalledPreviewPackage.h"
 #include "engine/pack/Sha256.h"
 #include "StudioHierarchyGroups.h"
 #include "StudioOverlayPlan.h"
@@ -4689,6 +4690,7 @@ bool StudioHost::handleHostMethod(const Json& req) {
         sendReply(reply);
         return true;
     };
+    if(method=="studio.previewPackage.openInstalled")return answer([&]{return openInstalledPreviewPackage(params);});
     if(method=="studio.animationRuntime")return answer([&]{
         auto& ws=session_->workspace();
         if(params.getStr("project")!=ws.project.dir)throw std::runtime_error("Play-test project changed");
@@ -5686,6 +5688,56 @@ void StudioHost::afterSessionReply(const Json& req, const Json& reply) {
     if(method=="studio.assetMetaPatch"||method=="studio.assetHistoryStep"||method=="studio.assetTransferCommit"||method=="studio.assetDelete"||method=="studio.assetFolderCreate"||method=="studio.assetTrashApply"||method=="studio.assetHistoryResetApply"||method=="studio.agentBatchApply"||(method=="studio.agentHistoryStep"&&req["params"].getStr("scope")=="assets"))sendEvent("assets.changed", "");
     if (documentChangingMethods().count(method) || (method=="studio.projectRule" && req["params"].has("value")) || ((method == "studio.op" || method == "studio.contextAction") && reply["result"].getBool("changed")))
         sendEvent("document.changed", "");
+}
+Json StudioHost::openInstalledPreviewPackage(const Json& params){
+    if(!*alive_||projectLoading_||!params.isObject()||!params["package"].isString()||
+       !params["expectedProject"].isString()||!params["maps"].isArray()||
+       params["picking"].type()!=Json::Type::Bool||params.size()!=4)
+        throw std::invalid_argument("Invalid installed preview request");
+    const auto& ws=session_->workspace();
+    const auto project=ws.project.dir;
+    const auto lifetime=ws.projectLifetime();
+    if(project.empty()||params.getStr("expectedProject")!=project)
+        throw std::invalid_argument("Installed preview project changed");
+    const auto& requested=params["maps"];
+    if(!requested.size()||requested.size()>StudioPreviewPackageScopes::maxMaps)
+        throw std::invalid_argument("Approve between one and 32 saved maps");
+    StudioPreviewPackageScopes::Grant grant{params.getStr("package"),project,{},params.getBool("picking")};
+    editor::PreviewMapReadScope reader(project);
+    std::string list;
+    for(const auto& item:requested.items()){
+        if(!item.isString())throw std::invalid_argument("Invalid approved map");
+        const auto map=item.str();
+        const auto rel=editor::PreviewMapReadScope::relative(map);
+        if(rel.generic_string()!=map||!grant.maps.insert(map).second)
+            throw std::invalid_argument("Duplicate or noncanonical approved map");
+        for(unsigned char c:map)if(c<32||c==127)throw std::invalid_argument("Invalid map name");
+        (void)reader.mapPath(map); // verify actual saved file before prompting
+        list+="\n  "+map;
+    }
+    const auto installed=editor::readInstalledStudioPreviewPackage(editor::studioInstalledPluginRoot(),grant.package);
+    if(grant.picking&&!installed.picking)throw std::invalid_argument("Package does not declare picking capability");
+    // No persistent authorization and no package-provided project/permission
+    // grant. The native user confirmation binds the exact captured HTML bytes.
+    const auto description="Open installed SDK "+installed.id+" "+installed.version+
+        "\nProject: "+project+"\nRead-only saved maps:"+list+
+        "\nPicking / Inspector: "+(grant.picking?"allowed":"denied")+
+        "\nHTML SHA-256: "+installed.bodyDigest+
+        "\nOpen only if you trust this installation. The package can read the approved rendered maps. No authored edits.";
+    Json out=Json::object();
+    if(!platform_.confirmDiscardChanges("Allow installed SDK preview?",description,"Open Preview")){
+        out.set("opened",Json::fromBool(false));return out;
+    }
+    if(!*alive_||projectLoading_||session_->workspace().projectLifetime()!=lifetime||
+       session_->workspace().project.dir!=project)
+        throw std::runtime_error("Project changed during preview approval");
+    const auto checked=editor::readInstalledStudioPreviewPackage(editor::studioInstalledPluginRoot(),grant.package);
+    if(checked.manifestDigest!=installed.manifestDigest||checked.bodyDigest!=installed.bodyDigest)
+        throw std::runtime_error("Package changed during approval; review again");
+    openPreviewPackageWindow(grant,installed.body);
+    out.set("opened",Json::fromBool(true));out.set("package",Json::string(installed.id));
+    out.set("version",Json::string(installed.version));
+    return out;
 }
 void StudioHost::openPreviewPackageWindow(const StudioPreviewPackageScopes::Grant& grant,const std::string& verifiedBody){
     if(!*alive_||projectLoading_||grant.project!=session_->workspace().project.dir||

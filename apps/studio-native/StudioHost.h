@@ -149,6 +149,7 @@ public:
     void forgetDestroyedPreviewPackageView(StudioPreviewWebOwners::View sender);
     // Native loader entry only; not a browser or MCP method.
     void openPreviewPackageWindow(const StudioPreviewPackageScopes::Grant& grant,const std::string& verifiedBody);
+    Json openInstalledPreviewPackage(const Json& params);
     void handlePackagePreviewMessage(const std::string& json,StudioPreviewWebOwners::View sender,
                                      const std::function<void(const Json&)>& reply);
     // The main web view finished loading: the --project / last project opens now (the UI can show the splash).

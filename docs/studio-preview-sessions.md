@@ -76,11 +76,32 @@ python3 examples/studio-preview/capture.py --mcp "$MCP" --engine "$ENGINE" \
 
 ## External installed SDKs: integration boundary
 
-The native-only StudioPreviewPackageScopes policy has explicit package/project/saved-map grants, optional picking, bounded sessions and fail-closed revocation. A dedicated WebView must be reserved before any script runs, granted only by the verified package loader, and retired on navigation/disconnect/project close. Never forward main-shell broadcasts or arbitrary Studio RPC to a restricted view. Native plugin modules and JS sharing the trusted shell are not isolated by this policy. The existing external installed SDK loader is NOT yet connected to dedicated package WebViews. No package sandbox or Hospital SDK compatibility claim is made; do not update its engine.lock before integration and acceptance.
+The native-only StudioPreviewPackageScopes policy has explicit package/project/saved-map grants, optional picking, bounded sessions and fail-closed revocation. A dedicated WebView must be reserved before any script runs, granted only by the verified package loader, and retired on navigation/disconnect/project close. Never forward main-shell broadcasts or arbitrary Studio RPC to a restricted view. Native plugin modules and JS sharing the trusted shell are not isolated by this policy. The preview host can now open an installed package that declares the additive preview contract below. The older Medical native loader and package manager live on a separate host branch and are not yet integrated with this branch. No package sandbox or Hospital SDK compatibility claim is made; do not update its engine.lock before integration and acceptance.
+
+## Installed package preview admission
+
+The Extensions panel includes Installed SDK preview. Enter an installed package ID, one or more exact saved map paths (one per line), and optionally allow picking. Native approval is required for every open; review package/version, project, maps, HTML digest and capability. The loader reads the existing per-user StudioPlugins directory (AIVERSE_STUDIO_PLUGIN_HOME override), never a project-relative executable or URL. It expects an additive declaration in the existing installed plugin.json:
+
+```json
+{
+  "id": "example-sdk",
+  "version": "1.0.0",
+  "preview": {
+    "abi": "aiverse-studio-preview-1",
+    "entry": "preview.html",
+    "picking": false
+  },
+  "files": {
+    "preview.html": "<sha256 of exact preview.html bytes>"
+  }
+}
+```
+
+This is the preview admission subset, not a complete manager/release manifest. The entry is a self-contained HTML body fragment (inline CSS/JS and data images); native wrapper supplies the document/CSP and the advisory grant. Existing native SDK ABI and other file hashes remain the manager's responsibility. The current published Medical/Hospital packages do not provide this entry. No new installer, package downloads, native code loading or publisher-signature claim. A package update must be approved anew; already open windows use the captured bytes and native grant until closed/project retirement.
 
 ## Dedicated macOS, Linux and Windows package windows (partial)
 
-Native host API now has openPreviewPackageWindow(grant,verifiedBody). The macOS shell creates an independent WKWebView and Linux uses a dedicated ephemeral WebKitGTK context. Both register the grant before loading the shared in-memory document and route only direct preview replies. It is not exposed as a shell or MCP command. An installed SDK loader must validate package bytes and explicit approved grant before invoking this API. Windows uses a separate WebView2 environment and profile directory, a synthetic HTTPS document intercepted in memory, direct per-view replies and no shell folder mapping. Profile files may remain until browser exit or later cleanup; it is not an ephemeral profile. Initialization checks project lifetime before granting access. All three native adapters require runtime acceptance.
+Native host API now has openPreviewPackageWindow(grant,verifiedBody). The macOS shell creates an independent WKWebView and Linux uses a dedicated ephemeral WebKitGTK context. Both register the grant before loading the shared in-memory document and route only direct preview replies. It is not exposed as a shell or MCP command. The installed preview reader and native confirmation provide the approved grant and verified HTML bytes before invoking this API. Windows uses a separate WebView2 environment and profile directory, a synthetic HTTPS document intercepted in memory, direct per-view replies and no shell folder mapping. Profile files may remain until browser exit or later cleanup; it is not an ephemeral profile. Initialization checks project lifetime before granting access. All three native adapters require runtime acceptance.
 
 For a real manual macOS/Linux/Windows smoke check, set AIVERSE_STUDIO_PREVIEW_PACKAGE_FIXTURE_MAP to an existing project-relative saved map before launching Studio. The built-in fixture will mount one dedicated window when the project loads, request an actual PNG and expose a shell-denial button. Close it and verify GPU retirement. No external package bytes are loaded by the fixture. The native fixture has not been run.
 

@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 3l dedicated package WebView adapters for macOS/Linux/Windows committed; installed SDK loader and runtime acceptance outstanding.",
+      "note": "Stage 3m installed SDK preview admission and native approval UI committed; manager/SDK release integration and runtime acceptance outstanding.",
       "evidence": []
     },
     "architecture": {
@@ -22,7 +22,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Native grant + dedicated macOS/Linux window entry and direct-reply-only restricted dispatch implemented; installed loader not wired and native compilation not run.",
+      "note": "Read-only installed preview manifest/body verification and explicit map/picking approval wired to dedicated desktop windows; runtime acceptance not run.",
       "evidence": [
         "apps/studio-native/StudioPreviewRenderer.h",
         "apps/studio-native/StudioPreviewRenderer.cpp",
@@ -39,7 +39,8 @@
         "apps/studio-native/mac/Main.mm",
         "apps/studio-native/StudioPreviewPackagePage.h",
         "apps/studio-native/linux/StudioPreviewPackageWindow.h",
-        "apps/studio-native/win/StudioPreviewPackageWindow.inc"
+        "apps/studio-native/win/StudioPreviewPackageWindow.inc",
+        "apps/editor/core/StudioInstalledPreviewPackage.h"
       ]
     },
     "skill": {
@@ -65,11 +66,12 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "Independent viewport camera orbit/pan/look/WASD/focus and trusted camera controller implemented; native/web acceptance not run.",
+      "note": "Extensions panel exposes compatible installed SDK preview approval; actual manager integration and native/web acceptance pending.",
       "evidence": [
         "apps/studio-web/src/components/NativePreviewViewport.tsx",
         "apps/studio-web/src/panels/ExtensionsPanel.tsx",
-        "apps/studio-web/src/components/nativePreviewLogic.ts"
+        "apps/studio-web/src/components/nativePreviewLogic.ts",
+        "apps/studio-web/src/panels/ExtensionsPanel.tsx"
       ]
     },
     "inspector": {
@@ -131,7 +133,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 1 and 2a focused ownership/readback tests passed previously; updated stage 2b ownership test passed GCC/Clang Release with exact Git blob identity. Full Studio/native GPU checks not run. Stage 2b scheduler/delivery standalone tests passed GCC and Clang Release (4 executions; 7 exact Git blob hashes). Map read scope standalone test passed GCC/Clang Release with three exact blob hashes; no MapDoc/native link or GPU acceptance. Portable asset audit fixture passed GCC/Clang Release with three exact blob hashes; no linked Studio or GPU acceptance. Portable asset versions fixture passed GCC 14.2 and Clang 17 Release with three exact blob hashes; no linked Studio or GPU acceptance. Planet/primitive native integration not run. Linked studio_preview_gpu acceptance registered for Metal/Linux Vulkan; not built or run. GPU fixture expanded with post-submission close, stale texture rejection and surviving camera; native execution NOT RUN. Portable WebView owner regression registered; execution not recorded. Native GPU fixture extended for owner/frame picking; not run. Package scope policy fixture registered; not run.",
+      "note": "Stage 1 and 2a focused ownership/readback tests passed previously; updated stage 2b ownership test passed GCC/Clang Release with exact Git blob identity. Full Studio/native GPU checks not run. Stage 2b scheduler/delivery standalone tests passed GCC and Clang Release (4 executions; 7 exact Git blob hashes). Map read scope standalone test passed GCC/Clang Release with three exact blob hashes; no MapDoc/native link or GPU acceptance. Portable asset audit fixture passed GCC/Clang Release with three exact blob hashes; no linked Studio or GPU acceptance. Portable asset versions fixture passed GCC 14.2 and Clang 17 Release with three exact blob hashes; no linked Studio or GPU acceptance. Planet/primitive native integration not run. Linked studio_preview_gpu acceptance registered for Metal/Linux Vulkan; not built or run. GPU fixture expanded with post-submission close, stale texture rejection and surviving camera; native execution NOT RUN. Portable WebView owner regression registered; execution not recorded. Native GPU fixture extended for owner/frame picking; not run. Package scope policy fixture registered; not run. Installed preview admission fixture registered; not run.",
       "evidence": [
         "apps/studio-native/tests/StudioPreviewReadbackTests.cpp",
         "docs/agent-handoffs/studio-preview-sessions-stage1.md",
@@ -144,7 +146,8 @@
         "apps/studio-native/tests/StudioPreviewAssetVersionsTests.cpp",
         "apps/studio-native/tests/StudioPreviewSessionsGpuTests.cpp",
         "apps/studio-native/tests/StudioPreviewWebOwnersTests.cpp",
-        "apps/studio-native/tests/StudioPreviewPackageScopesTests.cpp"
+        "apps/studio-native/tests/StudioPreviewPackageScopesTests.cpp",
+        "apps/studio-native/tests/StudioInstalledPreviewPackageTests.cpp"
       ]
     },
     "handoff": {
@@ -171,7 +174,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage3i-sdk-docs.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3j-dedicated-webview.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3k-linux-webview.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage3l-windows-webview.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage3l-windows-webview.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage3m-installed-package.md"
       ]
     },
     "documentation": {
@@ -272,7 +276,10 @@
     "apps/studio-native/linux/StudioPreviewPackageWindow.h",
     "docs/agent-handoffs/studio-preview-sessions-stage3k-linux-webview.md",
     "apps/studio-native/win/StudioPreviewPackageWindow.inc",
-    "docs/agent-handoffs/studio-preview-sessions-stage3l-windows-webview.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage3l-windows-webview.md",
+    "apps/editor/core/StudioInstalledPreviewPackage.h",
+    "apps/studio-native/tests/StudioInstalledPreviewPackageTests.cpp",
+    "docs/agent-handoffs/studio-preview-sessions-stage3m-installed-package.md"
   ],
   "traits": {
     "editable": false,
