@@ -5,8 +5,10 @@
   "changed_paths": [
     "CMakeLists.txt",
     "apps/client/MarkupDebugHost.h",
+    "apps/client/main.cpp",
     "docs/agent-bridge.md",
     "engine/agent_bridge/DeviceClient.h",
+    "engine/agent_bridge/ProposalAuth.h",
     "engine/pack/http/HttpAndroid.cpp",
     "engine/pack/http/HttpApple.mm",
     "engine/pack/http/HttpCurl.cpp",
@@ -32,7 +34,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 3 extends shared Agent Bridge device client, MARKUP panel and opt-in build parameters to all six packaged platforms; platform-specific constrained HTTPS adapters and Web CORS allowlist implemented. Actual LivePatch owner publication and signed verification pending.",
+      "note": "Stage 4: HMAC-authenticated short-lived proposal, same-frame local Material preview and terminal receipt through shared Debug client. PBR scalar owner, exact revision and rollback wired; real GPU/native acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -102,7 +104,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Store/HTTP pairing and CORS fixtures plus existing platform HTTP test extended for redirect and response cap. Not run; checkout failed DNS.",
+      "note": "Server MAC and portable material adapter fixtures added; no native, Python or hardware tests run.",
       "evidence": []
     },
     "handoff": {
