@@ -120,6 +120,7 @@ def main():
     create.add_argument("--ttl", type=int, default=3600)
     revoke = sub.add_parser("revoke-session")
     revoke.add_argument("session")
+    sub.add_parser("purge-expired")
     serve = sub.add_parser("serve")
     serve.add_argument("--transport", choices=["stdio", "streamable-http"], default="stdio")
     serve.add_argument("--public-url", help="Externally configured HTTPS MCP endpoint")
@@ -133,6 +134,8 @@ def main():
         print(json.dumps(store.create_session(args.build,args.project,args.ttl)))
     elif args.action == "revoke-session":
         store.revoke(args.session)
+    elif args.action == "purge-expired":
+        print(json.dumps({"purged":store.purge_expired()}))
     elif args.transport == "stdio":
         token = os.environ.get("AIVERSE_BRIDGE_TOKEN")
         build_server(store,local_token=token).run(transport="stdio")
