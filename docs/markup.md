@@ -62,6 +62,18 @@ Region queries aggregate actual pixel tokens by owner, deduplicate multiple draw
 
 Renderer integration next: reuse actual encoded main-color command provenance and depth/visibility ownership, not ModelDraw persistentId (attachment IDs are not necessarily entity IDs). Existing VIVID SculptGpuIdPass is selected-mesh/triangle-specific, not complete scene coverage. Preserve depth and alpha semantics, STRATA selected LOD/ICB and instanced owner identity, terrain and vegetation, deformed streams, and custom draws; unsupported surfaces must remain unresolved rather than exposing hidden owners. For a first bounded opaque producer, require genuine same-view proof and report incomplete coverage. Validate native screenshot/ID/depth parity, post-process resolution mapping and readback on actual backends. 
 
+## Stage 3B: renderer-owned native opaque replay
+
+The standalone Debug host requests a one-shot renderer result for the same paused primary frame as its tagged screenshot. GameView model packets carry explicit optional generational ECS identity; Renderer3D copies it into the current ModelItem (including static packet cache hits). Do not use persistentId as an ECS ID. A local world scope ID (1, qualified by capture epoch) is currently supplied by GameClient; multi-world/native hosts must provide their actual world identity later. Other model producers without a certified entity identity remain unresolved.
+
+Renderer3D reuses its sealed actual selected-opaque command inventory and native-centre metadata shader/binding from the MACRO replay architecture. It does not rerun GameView::draw or select another LOD. A bounded full-resolution offscreen pass with identity crop and independent depth replays the original selected commands, including supported ordinary model/mesh binders and compatible selected GPU arguments. Model owner tokens are dense, mesh/unbound tokens are unresolved. The original opaque color/depth pass resumes with LOAD; no ID data is composited into gameplay.
+
+The first producer is deliberately opt-in/Debug-only, Metal/Vulkan, single-sample stored HDR opaque targets at the exact screenshot resolution, maximum 2,304,000 pixels and 8192 replay draws. It refuses incompatible MACRO/temporal/HiZ/GPU LOD fade routes rather than changing them, and requires complete command inventory and compatible binders for every opaque occluder. Custom terrain, unsupported deformation, material/instance-palette routes, mirrors, analytic displacement and other unsupported sources may cause the entire replay to be unavailable. No claim of support for all STRATA/ICB modes, foliage, skinned characters, terrain or GLES. Ordinary screenshot and projected origin candidates remain usable when the optional producer declines.
+
+The native shader emits float32 depth and exact low/high token words. Asynchronous metadata and actual main opaque depth readback uses existing RHI; GPU targets retire through the renderer's existing fenced owner. CPU decoder assigns an owner only where depth agrees exactly and token/state is valid. Mismatches, background and unbound sources remain unresolved. Opaque-only results are explicitly not final presented-color ownership: transparency, HUD, postfx and equal-depth tie ownership are not certified. Full matching capture epoch, serial and dimensions are mandatory. The UI shows pending/available/unavailable; pending evidence is abandoned from UI after five seconds, without freeing callback-owned state. Copy and save append results if ready.
+
+CTest target `aiverse_markup_session_tests` / `markup_session` now registers the portable model, image and synthetic metadata/depth fixtures. It does not execute a real renderer. Native compile, Metal/Vulkan validation, visual parity, Android APK and external clipboard checks are NOT RUN. The producer is source implementation only.
+
 ## Next stages
 
 1. Bind to the existing native frame capture APIs (`StudioGameSurface::captureNextFrame`, `gfx::Device::captureNextFrameTagged`). Acquire a genuine frame and its matching epoch/serial on the render owner, reject unsupported readback and resize races. Capture arbitration must not overwrite an existing capture request. Use PauseGate and require confirmed authoritative pause before capture and throughout annotation. Remote sessions without pause authority are rejected. Use Studio's native surface occlusion/reflow mechanism when showing the interactive overlay. Do not invent a rendered frame.
@@ -79,4 +91,4 @@ c++ -std=c++20 -Wall -Wextra -Werror -I. tests/markup/markup_session.cpp -o "$BU
 "$BUILD_ROOT/markup_session"
 ```
 
-This fixture is not yet registered in root CMake/CTest. No compilation or hardware test has been performed for this stage.
+The portable fixture is registered in CMake/CTest as markup_session. No compilation or hardware test has been performed for Stage 3B.
