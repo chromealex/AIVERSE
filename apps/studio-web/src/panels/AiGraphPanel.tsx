@@ -4,7 +4,7 @@ import {StudioAlert,StudioButton,StudioEmptyState,StudioField,StudioInput,Studio
 import GraphCanvas from '../graphs/GraphCanvas';
 import {DraftHistory} from '../graphs/graphFramework';
 import type {PortRef} from '../graphs/graphGeometry';
-import {aiObject,aiDefinitions,projectAiDefinition,replaceAiEntry,connectAiTree} from '../graphs/aiGraphProjection';
+import {aiObject,aiDefinitions,projectAiDefinition,replaceAiEntry,connectAiTree,appendAiTreeLeaf,deleteAiTreeLeaf} from '../graphs/aiGraphProjection';
 import type {AiObject} from '../graphs/aiGraphProjection';
 
 const initialGraph=()=>JSON.stringify({schema:1,tickCredits:128,desiredPeriod:1,definitions:[
@@ -75,8 +75,10 @@ export default function AiGraphPanel({project,epoch,playing,onSaved}:{
    const at=defs.findIndex(d=>d.id===activeId);
    if(at<0)throw new Error('Definition no longer present');
    const next={...checked.graph,definitions:defs.map((d,i)=>i===at?change(d):d)};
-   edit(JSON.stringify(next,null,2));setDefinition(at);
-   setStatus('Draft edited. Validate before saving.');
+   const validated=await op('ai_graph_validate',{text:JSON.stringify(next)});if(!current())return;
+   if(!aiObject(validated.graph))throw new Error('Native graph missing');
+   edit(JSON.stringify(validated.graph,null,2));setDefinition(at);setSelected('');setPositions({});
+   setStatus('Native-validated draft edited; no file written.');
   });
  };
  const connect=(from:PortRef,to:PortRef)=>{
@@ -125,10 +127,21 @@ export default function AiGraphPanel({project,epoch,playing,onSaved}:{
       </StudioSelect>
       {view.notice&&<StudioAlert tone="warning">{view.notice}</StudioAlert>}
       {visible.nodes.length>0&&<GraphCanvas view={visible} selected={selected} label="AI planning graph" enhancedNavigation
-       disabled={busy} readOnly={playing||model?.active?.kind!=='tree'} pendingOutput={pending}
+       disabled={busy} readOnly={playing} pendingOutput={pending}
        onOutput={setPending} onInput={to=>{if(pending)connect(pending,to);}} onConnect={connect}
        onCancel={()=>setPending(null)} onSelect={setSelected}
        onMove={(id,x,y)=>setPositions(p=>({...p,[id]:{x,y}}))}/>}
+      {entry&&model?.active?.kind==='tree'&&<div className="au-row" style={{flexWrap:'wrap'}}>
+       {(entry.kind==='sequence'||entry.kind==='selector')&&<>
+        <StudioButton size="sm" disabled={!canEdit} onClick={()=>editDefinition(d=>appendAiTreeLeaf(d,selected,{kind:'condition',condition:{yes:'0',no:'0'}}))}>Add condition</StudioButton>
+        <StudioButton size="sm" disabled={!canEdit||!Array.isArray(model.active.actions)||!model.active.actions.length} onClick={()=>editDefinition(d=>{
+         const actions=Array.isArray(d.actions)?d.actions:[];const a=actions[0];
+         if(!aiObject(a)||typeof a.id!=='number')throw new Error('Define an action first');
+         return appendAiTreeLeaf(d,selected,{kind:'intent',action:a.id});
+        })}>Add intent</StudioButton>
+       </>}
+       {(entry.kind==='condition'||entry.kind==='intent')&&selected!=='node:0'&&<StudioButton size="sm" variant="danger" disabled={!canEdit} onClick={()=>editDefinition(d=>deleteAiTreeLeaf(d,selected))}>Delete leaf</StudioButton>}
+      </div>}
       {entry&&<StudioField label={'Selected entry: '+selected}>
        <StudioTextarea aria-label="Selected entry JSON" rows={6} disabled={!canEdit} value={entryText} onChange={e=>setEntryText(e.target.value)}/>
        <StudioButton size="sm" disabled={!canEdit} onClick={()=>editDefinition(d=>replaceAiEntry(d,selected,parsed(entryText)))}>Apply entry draft</StudioButton>
