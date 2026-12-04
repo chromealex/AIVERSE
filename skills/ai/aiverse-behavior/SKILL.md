@@ -10,7 +10,7 @@ Resolve paths relative to the engine root. Read `libraries/catalog.json`,
 
 ## Select and integrate
 
-- Layer: **simulation**. Current coverage: FSM transitions, utility selection, bounded GOAP and HTN policies, reactive behavior trees.
+- Layer: **simulation**. Current coverage: FSM, utility, bounded GOAP/HTN/BT, shared blackboard, smart slot, environment and influence policies.
 - Read `libraries/include/aiverselib/Behavior.h` as the current API authority. No Lua implementation is required.
 - Save current NativeState explicitly. Definitions are immutable. Utility ties choose smaller ID. GOAP/HTN searches and BT evaluation are side-effect-free; the ECS command owner revalidates and commits proposed actions.
 - Call `aiverse_native_module(...)` in the external game native/CMakeLists.txt, then `target_link_libraries(aiverse_native_<id> PRIVATE AIVERSE::libraries)`. Include `<aiverselib/Behavior.h>`. The engine defines the target before loading game modules; do not add a second libraries subdirectory.
@@ -48,3 +48,14 @@ declared dependencies are selected. See `skills/catalog.json` for dependency and
 - `<aiverselib/BehaviorEcs.h>`: optional GOAP adapter; link engine simulation as well as behavior. During setup call `registerAiPlanningComponents` and `addAiPlanningSystem`; register after observation and before validated command dispatch. Input and output have v1 persistent schemas. Bind immutable definitions to the project content identity. The system never commits an action or maintains another facts owner. No per-genre branching.
 
 Focused policy tests: `library_behavior_planning`. Native integration fixture: `ecs_ai_planning_test` (NOT RUN). Manifest: `docs/features/universal-ai.json`. Full AI graph editing, HTN/BT ECS binding, blackboard, global work scheduling and other AI capabilities remain in progress.
+
+## AI context API (0.4.0, integration in progress)
+
+- `BehaviorContext.h`: bounded 128-key shared integer blackboard, revision CAS, explicit exclusive expiry, monotonic revisions. Store only decision-specific facts; read existing perception, inventory, diplomacy and SOCIETY owners instead of mirroring their mutable state.
+- `rankEnvironment`: integer tags/reachability, path cost, exposure and utility filters/weights; stable ID breaks ties, malformed/duplicate candidates and over-budget input refuse without partial results. The owner generates candidates, evaluates visibility, navigation, LOS and other expensive tests before passing the complete snapshot. Do not query hidden information.
+- `buildInfluence`: positive/negative source strengths with linear attenuation over owner-supplied graph distances. Stable cell/source IDs, explicit link cap, duplicate rejection and integer sums. Missing link = zero contribution. Does not implement another path solver. Use scoped authorized samples, and do not treat absent cells as confirmed safe territory.
+- `BehaviorSmartObjects.h`: rank slot descriptors and claim the live slot through existing `systems::reserve`; use `systems::release` for reusable capacity. Never maintain a second booking book or consume a reusable seat. The command owner must revalidate permission, live actor/object, spatial access, canonical capacity keys, owner identity and ticket; release on destruction/cancellation.
+- `BehaviorBlackboardEcs.h`: optional v1 persistent blackboard/ref components, generation-safe lookup, authorized revision-checked writes and tick expiry. Read only through a valid ECS reference; authorization callbacks must not mutate the world.
+- `BehaviorEnvironmentEcs.h`: opt-in v1 query/response components for EQS and a scalar influence sample, fresh tick output (missing sample invalidates stale output), deterministic read-only provider callbacks, live ECS smart slot entity and object validation. Full shared field cache belongs to the provider; no implicit allocation or reservation lifecycle manager.
+
+Focused exact-blob regression: `library_behavior_context` source passed isolated GCC, Clang and ASan/UBSan. Native `ecs_ai_context_test` registered, NOT RUN. Full ECS runtime, graph/data authoring, real provider bindings, command permissions, performance, reservation cleanup and full block acceptance remain open. See `docs/agent-handoffs/universal-ai-stage2-20261204.md`.
