@@ -151,4 +151,27 @@ int main(){
     optical.parts[0].reactionContrast=1.01f;check(!f.compile(optical));
     check(kHybridGLSLSource.find("billowSupport(n,time,seed,m.z,detail)")!=std::string::npos);
     check(kFunctionalMetalSource.find("flags.w*(1.0f-smooth01(support))")!=std::string::npos);
+    check(kFunctionalMetalSource.find("sheetBand(n,time,seed,m.x,s,v.x,m.y,detail)")!=std::string::npos);
+    Definition twisted;
+    Part curled;curled.shape=PartShape::Sheet;curled.duration=4;curled.strength={1,1,1,.5f};
+    curled.radius={.3f,.6f,.2f};curled.sheet={.73f,.8f,.8f,1.f,4.f};
+    twisted.parts[twisted.count++]=curled;
+    for(float twist:{-2.5f,-1.25f,0.f,1.25f,2.5f}){
+        twisted.parts[0].sheet.twist=twist;
+        for(uint32_t tier=0;tier<=3;++tier){
+            check(compileGpuProgram(twisted,1,tier,program)&&program.count==1);
+            check(program.parts[0].motion.y==twist);
+            const auto bounds=program.parts[0].flags;
+            for(int y=-9;y<=9;y+=3)for(int z=-26;z<=26;++z)for(int x=-26;x<=26;++x){
+                const float xx=.1f*float(x),yy=.1f*float(y),zz=.1f*float(z);
+                const float s=sheetSupport(xx,yy,zz,1,0,curled.taper,twisted.parts[0].sheet,tier);
+                check(std::isfinite(s)&&s>=0&&s<=1.00001f);
+                if(s>0)check(std::abs(xx)<=bounds.y&&std::abs(zz)<=bounds.z);
+            }
+        }
+    }
+    twisted.parts[0].sheet.twist=2.51f;check(!compileGpuProgram(twisted,1,3,program));
+    const auto clustered=examples::fire();
+    check(clustered.count==28&&clustered.valid()&&f.compile(clustered));
+    check(f.sample({0,-.05f,0},2.1f,3,s)&&s.density==0);
 }
