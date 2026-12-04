@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Real native GPU acceptance: NEREID open-sea LOD over a large world.
-Usage: python3 verify_nereid_ocean_lod.py <renderbench> <output> [runs] [--capture-control] [--range-culling-ab] [--range-batching-ab]
+Usage: python3 verify_nereid_ocean_lod.py <renderbench> <output> [runs] [--capture-control] [--range-culling-ab] [--range-batching-ab] [--capture-transfer-ab]
 Variants: legacy 256 m patch (default), legacy 6 km uniform tiled patch, 6 km
 stitched LOD rings, and no water (reference). Cameras sit ~3.9 km from the
 origin: a low camera just before a legacy patch-cell switch, a high camera and
@@ -240,18 +240,71 @@ def self_test_range_batching():
     print('PASS range-batching counter validation (synthetic data)')
 
 
+def validate_capture_transfer(native, shader):
+    if not native or len(native) != len(shader):
+        return False
+    for a, b in zip(native, shader):
+        for row in (a, b):
+            if not (row.get('opaqueSceneCapture') is True and
+                    row.get('nereidCaptureOptEligible') is True and
+                    row.get('nereidCaptureOptMode') == 'force-on' and
+                    row.get('nereidCaptureOnlyDiagnostic') is False):
+                return False
+            if any(type(row.get(k)) is not int or row[k] <= 0
+                   for k in ('nereidCaptureWidth', 'nereidCaptureHeight', 'nereidTranslucentDrawn')):
+                return False
+            if type(row.get('nereidCaptureRejectedDemandRanges')) is not int or row['nereidCaptureRejectedDemandRanges'] != 0:
+                return False
+        if not (a.get('nereidCaptureTransferAttempted') is True and
+                a.get('nereidCaptureNativeCopied') is True and
+                a.get('nereidCaptureShaderRestored') is False and
+                b.get('nereidCaptureTransferAttempted') is False and
+                b.get('nereidCaptureNativeCopied') is False and
+                b.get('nereidCaptureShaderRestored') is True):
+            return False
+        for key in ('nereidCaptureWidth', 'nereidCaptureHeight', 'nereidTranslucentDrawn',
+                    'nereidTranslucentCulled', 'nereidTranslucentEncodedTriangles'):
+            if type(a.get(key)) is not int or type(b.get(key)) is not int or a[key] != b[key]:
+                return False
+    return True
+
+
+def self_test_capture_transfer():
+    def row(native):
+        return dict(opaqueSceneCapture=True, nereidCaptureOptEligible=True,
+                    nereidCaptureOptMode='force-on', nereidCaptureOnlyDiagnostic=False,
+                    nereidCaptureWidth=960, nereidCaptureHeight=540,
+                    nereidCaptureTransferAttempted=native, nereidCaptureNativeCopied=native,
+                    nereidCaptureShaderRestored=not native, nereidCaptureRejectedDemandRanges=0,
+                    nereidTranslucentDrawn=15, nereidTranslucentCulled=8,
+                    nereidTranslucentEncodedTriangles=2000)
+    a, b = row(True), row(False)
+    assert validate_capture_transfer([a], [b])
+    assert not validate_capture_transfer([], [])
+    for k, v in [('nereidCaptureNativeCopied', False), ('nereidCaptureTransferAttempted', False),
+                 ('nereidCaptureShaderRestored', True), ('nereidCaptureOptEligible', False),
+                 ('nereidCaptureWidth', 480), ('nereidCaptureRejectedDemandRanges', 1),
+                 ('nereidTranslucentDrawn', 14), ('nereidCaptureOptMode', 'auto'),
+                 ('nereidTranslucentEncodedTriangles', 1999)]:
+        assert not validate_capture_transfer([dict(a, **{k:v})], [b])
+    assert not validate_capture_transfer([a], [a])
+    print('PASS capture-transfer counter validation (synthetic data)')
+
+
 def main():
     if sys.argv[1:] == ['--self-test']:
         self_test_cpu_sections()
         self_test_capture_control()
         self_test_range_culling()
         self_test_range_batching()
+        self_test_capture_transfer()
         return
     args = sys.argv[1:]
     capture_control = '--capture-control' in args
     range_ab = '--range-culling-ab' in args
     batch_ab = '--range-batching-ab' in args
-    args = [a for a in args if a not in ('--capture-control', '--range-culling-ab', '--range-batching-ab')]
+    transfer_ab = '--capture-transfer-ab' in args
+    args = [a for a in args if a not in ('--capture-control', '--range-culling-ab', '--range-batching-ab', '--capture-transfer-ab')]
     if len(args) not in (2, 3):
         raise SystemExit(__doc__)
     binary, out = Path(args[0]).resolve(), Path(args[1]).resolve()
@@ -289,7 +342,7 @@ def main():
                           lod='medium', rippleTileGrid=4),
     }
 
-    def render(name, surface, cam, eye=None, samples=30, model=None, capture_only=False, no_culling=False, no_batching=False):
+    def render(name, surface, cam, eye=None, samples=30, model=None, capture_only=False, no_culling=False, no_batching=False, transfer=None):
         scene = json.loads(json.dumps(base))
         if model is not None:
             scene['model'] = str(model)
@@ -300,13 +353,20 @@ def main():
             scene['cameras'][cam]['target'] = eye[1]
         (out/(name+'.scene.json')).write_text(json.dumps(scene))
         env = dict(os.environ); env.pop('AIVERSE_NEREID_DIAGNOSTIC', None); env.pop('AIVERSE_BENCH_QUICK', None)
+        # Isolate this fixture from any external LOD experiment or prior
+        # capture policy. Only the transfer-specific runs force it on.
+        env['AIVERSE_NEREID_CAPTURE_OPT'] = '1' if transfer is not None else '0'
+        env['AIVERSE_NEREID_WAVE_LOD'] = '0'
+        env['AIVERSE_NEREID_OPTICS_LOD'] = '0'
         with (out/(name+'.log')).open('w') as log:
             rc = subprocess.run([str(binary), '--scene', str(out/(name+'.scene.json')), '--output', str(out/(name+'.json')),
                                  '--capture', str(out/(name+'.ppm')), '--warmup', '10', '--samples', str(samples),
                                  '--camera', str(cam), '--freeze-time', '0', '--profile', 'low'] +
                                 (['--nereid-capture-only'] if capture_only else []) +
                                 (['--nereid-no-range-culling'] if no_culling else []) +
-                                (['--nereid-no-range-batching'] if no_batching else []),
+                                (['--nereid-no-range-batching'] if no_batching else []) +
+                                (['--nereid-no-capture-demand-culling'] if transfer is not None else []) +
+                                (['--nereid-no-native-capture-transfer'] if transfer is False else []),
                                 env=env, stdout=log, stderr=subprocess.STDOUT, timeout=300).returncode
         rep = json.loads((out/(name+'.json')).read_text())
         text = (out/(name+'.log')).read_text()
@@ -319,6 +379,7 @@ def main():
     controls = {}
     range_comparisons = {}
     batch_comparisons = {}
+    transfer_comparisons = {}
     for ci, cam in enumerate(cameras):
         for vn, surf in variants.items():
             rows = []
@@ -429,6 +490,32 @@ def main():
             batch_comparisons[cam['name']] = pairs
         assert reduced, 'no adjacent visible ranges coalesced in the three-camera A/B fixture'
         print('RANGE BATCHING A/B (fixed-time pixels equal)', batch_comparisons, flush=True)
+    if transfer_ab:
+        for ci, cam in enumerate(cameras):
+            pairs = []
+            for run in range(runs):
+                rows, captures = {}, {}
+                for native in ([True, False] if run % 2 == 0 else [False, True]):
+                    label = 'native' if native else 'shader'
+                    rep, captures[label] = render(f'transfer-{cam["name"]}-{run}-{label}',
+                        variants['rings6000'], ci, transfer=native)
+                    rows[label] = rep['frames']
+                    assert len(rows[label]) == 30 and all(f['camera'] == cam['name'] for f in rows[label])
+                assert validate_capture_transfer(rows['native'], rows['shader']), ('native transfer unsupported, fell back, or changed geometry', cam['name'], run)
+                # Full-frame equality is an acceptance gate, not presumed
+                # from same-format attachment copy semantics.
+                delta = mean_diff(captures['native'], captures['shader'])
+                assert captures['native'] == captures['shader'], ('native transfer changed fixed-time pixels', cam['name'], run, delta)
+                def metrics(frames):
+                    gpu = [f.get('gpuMs') for f in frames]
+                    return dict(cpuFrameMs=statistics.median(f['cpuFrameMs'] for f in frames),
+                                gpuFrameMs=statistics.median(gpu)
+                                    if all(type(v) in (float,int) and math.isfinite(v) and v >= 0 for v in gpu) else None,
+                                cpuSections=cpu_section_medians(frames),
+                                drawCalls=[f['drawCalls'] for f in frames])
+                pairs.append(dict(native=metrics(rows['native']), shader=metrics(rows['shader']), pixelExact=True))
+            transfer_comparisons[cam['name']] = pairs
+        print('CAPTURE TRANSFER A/B (fixed-time pixels equal)', transfer_comparisons, flush=True)
     # Ring rebuild popping: move the camera 0.4 m across a 32 m snap boundary vs
     # 0.4 m inside one cell; the crossing must not change the image more.
     step = 32.0
@@ -482,7 +569,7 @@ def main():
                      transparentMeshesCpuMs=r['cpuTransparentMeshesMs']) for r in rows]
     print('CPU encoding attribution (not GPU time)', telemetry, flush=True)
     (out/'ocean-lod-results.json').write_text(json.dumps({'binary': binary.name, 'submerged': submerged, 'runs': runs, 'cameras': cameras,
-        'cpuEncodingAttribution': telemetry, 'captureControl': controls, 'rangeCullingAB': range_comparisons, 'rangeBatchingAB': batch_comparisons,
+        'cpuEncodingAttribution': telemetry, 'captureControl': controls, 'rangeCullingAB': range_comparisons, 'rangeBatchingAB': batch_comparisons, 'captureTransferAB': transfer_comparisons,
         'results': results, 'ringRebuildImageChange': pops, 'verdict': verdict}, indent=2))
     assert all(verdict.values()), verdict
     print('PASS', verdict)

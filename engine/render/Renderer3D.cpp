@@ -3041,8 +3041,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         if(!(it.color.w<0.99f && (nereidOptics || legacySsr)))continue;
         if(captureOptimization&&!captureDemandDisabled_&&nereidOptics&&!legacySsr&&
            !nereidCaptureRangeDemand(nereidRangeCullingEnabled_,nereidCaptureOnlyDiagnostic_,
-               it.waterBounds.valid,nereidRangeVisible(it.waterBounds,it.model,viewProj_,clipDepthZeroToOne()),
-               it.waterFlow.validForReplay())){
+               it.waterBounds.valid,nereidRangeVisible(it.waterBounds,it.model,viewProj_,clipDepthZeroToOne()))){
             ++captureTransferStats_.rejectedDemandRanges;continue;
         }
         capture=true;break;

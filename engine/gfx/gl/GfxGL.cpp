@@ -2368,7 +2368,7 @@ public:
         const auto attachment=[&](const GLTexture* t) {
             return t->renderTarget&&!t->renderbuffer&&!t->storage&&!t->compare&&
                 !t->compressed&&!t->mips&&t->levels==1&&t->samples==1&&
-                t->dimension==TextureDimension::Texture2D&&
+                t->dimension==TextureDimension::Texture2D&&t->target==GL_TEXTURE_2D&&
                 t->w==sc->w&&t->h==sc->h&&t->w>0&&t->h>0;
         };
         if(!attachment(sc)||!attachment(sd)||!attachment(dc)||!attachment(dd)||

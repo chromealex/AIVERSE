@@ -15,8 +15,7 @@ inline NereidWaveLodDecision chooseNereidCaptureForDevice(NereidWaveLodMode mode
 // A demand rejection must be based on the same per-view conservative
 // visibility as the color pass. Unknown bounds always keep the capture.
 inline bool nereidCaptureRangeDemand(bool cullingEnabled,bool captureOnly,
-        bool boundsKnown,bool visible,bool replayValid) {
-    if(!replayValid)return false;
+        bool boundsKnown,bool visible) {
     return !cullingEnabled||captureOnly||!boundsKnown||visible;
 }
 struct NereidCaptureTransferStats {

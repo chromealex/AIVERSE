@@ -28,9 +28,9 @@ struct WaterTestDevice final:FakeDevice {
 int main() {
     {
         for(bool cull:{false,true})for(bool diagnostic:{false,true})
-            for(bool known:{false,true})for(bool visible:{false,true})for(bool live:{false,true})
-                check(render::nereidCaptureRangeDemand(cull,diagnostic,known,visible,live)==
-                      (live&&(!cull||diagnostic||!known||visible)),"capture visibility demand");
+            for(bool known:{false,true})for(bool visible:{false,true})
+                check(render::nereidCaptureRangeDemand(cull,diagnostic,known,visible)==
+                      (!cull||diagnostic||!known||visible),"capture visibility demand");
         using M=render::NereidWaveLodMode;using R=render::NereidWaveLodReason;
         check(render::chooseNereidCaptureForDevice(M::Auto,true,false,"Adreno (TM) 610").reason==
               R::AwaitingAcceptance,"capture requires independent native approval");
