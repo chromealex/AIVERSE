@@ -28,6 +28,7 @@
 #include "NereidFlowBinding.h"
 #include "NereidRangeBounds.h"
 #include "NereidWaveLodPolicy.h"
+#include "NereidCapturePolicy.h"
 #include "PrismaMotionTextureInput.h"
 #include "LumaWeaveAoMotionRaster.h"
 #include "HybridAoReceiverRegion.h"
@@ -1792,6 +1793,11 @@ public:
     // Inside a custom lit draw (terrain): bind the height field for AIVERSE_*_TRACE_AT(slot).
     void bindTrace(int textureSlot);
     bool ssrActive() const { return ssrThisFrame_; }       // the scene targets are bound this frame (water SSR)
+    const NereidWaveLodDecision& nereidCaptureDecision() const { return captureDecision_; }
+    const NereidCaptureTransferStats& nereidCaptureTransferStats() const { return captureTransferStats_; }
+    // Independent diagnostic switches permit transfer-only or demand-only A/B.
+    void setNereidCaptureTransferDisabled(bool off) { captureTransferDisabled_=off; }
+    void setNereidCaptureDemandDisabled(bool off) { captureDemandDisabled_=off; }
     // Diagnostic only: retain water capture demand, skip only translucent NEREID
     // mesh draws in the main view. Never enable for a gameplay or visual capture.
     void setNereidCaptureOnlyDiagnostic(bool on) { nereidCaptureOnlyDiagnostic_=on; }
@@ -2611,7 +2617,7 @@ private:
     bool initTrace();
     void shutdownTrace();
     bool beginSceneCapture(int w, int h);   // SSR: opens the opaque pass into the scene targets
-    void endSceneCapture(const gfx::PassDesc& mainPass, int w, int h);   // blits colour + depth into the main pass
+    void endSceneCapture(const gfx::PassDesc& mainPass, int w, int h,bool nativeTransfer=false);
     void bindSceneTextures(int colorSlot, int depthSlot);   // after the capture: the scene targets, else placeholders
     void bindTraceTextures();                                // lit pipeline: tex3 height, tex4/tex5 scene
 
@@ -2830,6 +2836,9 @@ private:
     HeightField heightField_;
     struct SceneTarget { int w = 0, h = 0; bool hdr = false; gfx::TextureHandle color, depth; uint64_t lastUse = 0; };
     std::vector<SceneTarget> sceneTargets_;   // one per view size (editor: Scene + Game views)
+    NereidWaveLodDecision captureDecision_{};
+    NereidCaptureTransferStats captureTransferStats_{};
+    bool captureTransferDisabled_=false,captureDemandDisabled_=false;
     gfx::TextureHandle sceneColor_, sceneDepth_;   // this frame's capture
     gfx::TextureHandle dummyDepth_, dummyHeight_;
     double graphEpoch_ = -1;

@@ -124,6 +124,10 @@ bool Renderer3D::init(gfx::Device& dev) {
                 dev.info().backend==gfx::Backend::GLES3,diagnosticMode!=0,dev.info().name);
             gateNereidCombinedLod(waveLodDecision_,opticsLodDecision_,
                                   nereidCombinedLodAccepted(dev.info().name));
+            const char* captureMode=std::getenv("AIVERSE_NEREID_CAPTURE_OPT");
+            captureDecision_=chooseNereidCaptureForDevice(
+                parseNereidWaveLodMode(captureMode?captureMode:""),
+                dev.info().backend==gfx::Backend::GLES3,diagnosticMode!=0,dev.info().name);
             if (dev.info().backend == gfx::Backend::GLES3 && !diagnosticMode) {
                 // Optional sibling of the ordinary transparent mesh pipeline.
                 const auto tryMobile=[&](bool waveLod,bool opticsLod) {
@@ -413,7 +417,7 @@ void Renderer3D::shutdown() {
     litPipe_=litBlendPipe_=mobileBlendPipe_=shadowPipe_=linePipe_=triPipe_={};
     litShader_=mobileBlendShader_=shadowShader_=colorShader_={};
     mobileWaveLod_=mobileOpticsLod_=false;
-    waveLodDecision_={};opticsLodDecision_={};
+    waveLodDecision_={};opticsLodDecision_={};captureDecision_={};captureTransferStats_={};
     shadowSize_=0;
     if(targetRetirement_ && !targetRetirement_->drain())
         throw std::runtime_error(
@@ -692,6 +696,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     camFwd_ = normalize(cam.target - camPos_);
     cam_ = cam;
     ssrThisFrame_ = false;
+    captureTransferStats_={};
     macroSlabCaptureReady_=false;macroSlabDraws_=0;
     reflectionPlaneValid_ = false;
     reflectionPlaneY_ = 0.f;
@@ -3013,11 +3018,34 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         !drawCallDebug_&&studioDebugMode_==0&&geometryMainView_&&!auxiliaryModelPass_&&
         std::any_of(modelItems_.begin(),modelItems_.end(),[this](const ModelItem& it){return macroSlabCandidate(it);});
     capture|=slabDemand;
+    // The full-size opaque capture is also the main scene source. Limit
+    // the experiment to matching offscreen targets and water-only demand;
+    // never alter SSR, MACRO or a partially loaded main pass.
+    gfx::TextureInfo captureDstColor{},captureDstDepth{};
+    const bool captureOptimization=captureDecision_.requestProgram&&mobileSingleCompare()&&
+        !capture&&!traceActive()&&!macroOpaqueTilePass_&&!drawCallDebug_&&studioDebugMode_==0&&
+        !sceneSelectionOutline_&&mainPass.clearColorEnabled&&mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&
+        mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
+        dev_->textureInfo(mainPass.colorTarget,captureDstColor)&&
+        dev_->textureInfo(mainPass.depthTarget,captureDstDepth)&&
+        captureDstColor.width==sw&&captureDstColor.height==sh&&
+        captureDstDepth.width==sw&&captureDstDepth.height==sh&&
+        captureDstColor.sampleCount==1&&captureDstDepth.sampleCount==1&&captureDstDepth.depthReplay&&
+        captureDstColor.format==(hdrFrame_?gfx::PixelFormat::RGBA16F:gfx::PixelFormat::RGBA8)&&
+        captureDstDepth.format==gfx::PixelFormat::Depth;
+    captureTransferStats_.eligible=captureOptimization;
     for (const auto& it : items_) {
         const bool nereidOptics=(it.flags & kDrawWaterSurface) &&
             (it.emissive>0.001f || it.color.x>0.001f || it.color.y>0.001f || it.color.z>0.001f);
         const bool legacySsr=traceActive() && it.specular>=0.85f && !(it.flags & kDrawUnlit);
-        if(it.color.w<0.99f && (nereidOptics || legacySsr)){capture=true;break;}
+        if(!(it.color.w<0.99f && (nereidOptics || legacySsr)))continue;
+        if(captureOptimization&&!captureDemandDisabled_&&nereidOptics&&!legacySsr&&
+           !nereidCaptureRangeDemand(nereidRangeCullingEnabled_,nereidCaptureOnlyDiagnostic_,
+               it.waterBounds.valid,nereidRangeVisible(it.waterBounds,it.model,viewProj_,clipDepthZeroToOne()),
+               it.waterFlow.validForReplay())){
+            ++captureTransferStats_.rejectedDemandRanges;continue;
+        }
+        capture=true;break;
     }
     section("main.opaque");
     // Record only the actual main opaque encoder, not preparation or
@@ -3320,7 +3348,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     }
     if (capture) {
         section("main.captureReplay");
-        endSceneCapture(mainPass, sw, sh); dev_->setViewport({0, 0, sw, sh});
+        endSceneCapture(mainPass, sw, sh,captureOptimization&&!captureTransferDisabled_); dev_->setViewport({0, 0, sw, sh});
         // CPU attribution only: the GPU encoder opened by the replay can
         // also contain later draws, so its timeline is not a copy-only timer.
         cpuSection("main.captureRestore");

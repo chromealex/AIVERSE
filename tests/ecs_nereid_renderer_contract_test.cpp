@@ -11,6 +11,7 @@
 #include "engine/render/NereidWaterReflectionPolicy.h"
 #include "engine/render/NereidRangeBatch.h"
 #include "engine/render/NereidWaveLodPolicy.h"
+#include "engine/render/NereidCapturePolicy.h"
 #include "tests/cloth/FakeDevice.h"
 #include <iostream>
 #include <limits>
@@ -25,6 +26,21 @@ struct WaterTestDevice final:FakeDevice {
     bool gpuHealthy()const override{return true;}
 };
 int main() {
+    {
+        for(bool cull:{false,true})for(bool diagnostic:{false,true})
+            for(bool known:{false,true})for(bool visible:{false,true})for(bool live:{false,true})
+                check(render::nereidCaptureRangeDemand(cull,diagnostic,known,visible,live)==
+                      (live&&(!cull||diagnostic||!known||visible)),"capture visibility demand");
+        using M=render::NereidWaveLodMode;using R=render::NereidWaveLodReason;
+        check(render::chooseNereidCaptureForDevice(M::Auto,true,false,"Adreno (TM) 610").reason==
+              R::AwaitingAcceptance,"capture requires independent native approval");
+        check(render::chooseNereidCaptureForDevice(M::ForceOn,true,false,"Adreno (TM) 610").requestProgram,
+              "capture diagnostic candidate");
+        check(!render::chooseNereidCaptureForDevice(M::ForceOn,false,false,"Adreno (TM) 610").requestProgram,
+              "capture backend restriction");
+        check(!render::chooseNereidCaptureForDevice(M::ForceOn,true,true,"Adreno (TM) 610").requestProgram,
+              "capture inspection restriction");
+    }
     {
         using M=render::NereidWaveLodMode;using R=render::NereidWaveLodReason;
         check(render::chooseNereidOpticsLodForDevice(M::Auto,true,false,"Adreno (TM) 610").reason==

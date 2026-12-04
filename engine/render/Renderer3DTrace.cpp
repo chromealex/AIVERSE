@@ -134,10 +134,24 @@ bool Renderer3D::beginSceneCapture(int w, int h) {
     return true;
 }
 
-void Renderer3D::endSceneCapture(const gfx::PassDesc& mainPass, int w, int h) {
+void Renderer3D::endSceneCapture(const gfx::PassDesc& mainPass, int w, int h,bool nativeTransfer) {
     dev_->endPass();
     ssrThisFrame_ = true;
+    captureTransferStats_.width=w;captureTransferStats_.height=h;
     gfx::PassDesc mp = mainPass;
+    if(nativeTransfer){
+        captureTransferStats_.attempted=true;
+        if(dev_->copyColorDepth(sceneColor_,sceneDepth_,mainPass.colorTarget,mainPass.depthTarget)){
+            captureTransferStats_.nativeCopied=true;
+            mp.clearColorEnabled=false;mp.clearDepthEnabled=false;
+            dev_->beginPass(mp);
+            dev_->setViewport({0,0,w,h});
+            return;
+        }
+        // A failed native transfer may have partially modified the target.
+        // The ordinary fullscreen path overwrites all color and clears depth.
+    }
+    captureTransferStats_.shaderRestored=true;
     mp.clearColorEnabled = false;   // the blit covers the whole target (colour and depth)
     mp.clearDepthEnabled = true;
     dev_->beginPass(mp);

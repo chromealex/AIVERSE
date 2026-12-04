@@ -2346,6 +2346,58 @@ public:
         return true;
     }
 
+    bool copyColorDepth(TextureHandle srcColor,TextureHandle srcDepth,
+                        TextureHandle dstColor,TextureHandle dstDepth) override {
+        // GLES offscreen only. No default framebuffer/MSAA, conversion,
+        // mip/layer selection, compute visibility or attachment feedback.
+        if(info_.backend!=Backend::GLES3||info_.renderTargetFlipY||
+           !frameActive_||inPass_||!gpuHealthy()||srgbWrite_)return false;
+#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+        if(compute_.active())return false;
+#endif
+        const TextureHandle handles[]={srcColor,srcDepth,dstColor,dstDepth};
+        for(int i=0;i<4;++i){
+            if(!handles[i].valid())return false;
+            for(int j=0;j<i;++j)if(handles[i]==handles[j])return false;
+        }
+        const auto* sc=textures_.get(srcColor.id);
+        const auto* sd=textures_.get(srcDepth.id);
+        const auto* dc=textures_.get(dstColor.id);
+        const auto* dd=textures_.get(dstDepth.id);
+        if(!sc||!sd||!dc||!dd)return false;
+        const auto attachment=[&](const GLTexture* t) {
+            return t->renderTarget&&!t->renderbuffer&&!t->storage&&!t->compare&&
+                !t->compressed&&!t->mips&&t->levels==1&&t->samples==1&&
+                t->dimension==TextureDimension::Texture2D&&
+                t->w==sc->w&&t->h==sc->h&&t->w>0&&t->h>0;
+        };
+        if(!attachment(sc)||!attachment(sd)||!attachment(dc)||!attachment(dd)||
+           (sc->fmt!=PixelFormat::RGBA8&&sc->fmt!=PixelFormat::RGBA16F)||
+           sc->fmt!=dc->fmt||sd->fmt!=PixelFormat::Depth||dd->fmt!=PixelFormat::Depth)
+            return false;
+        drainPendingGlErrors();if(!gpuHealthy())return false;
+        const GLuint readFbo=framebufferFor(srcColor.id,srcDepth.id);
+        const GLuint drawFbo=framebufferFor(dstColor.id,dstDepth.id);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,readFbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,drawFbo);
+        glDisable(GL_SCISSOR_TEST);
+        const bool complete=readFbo&&drawFbo&&
+            glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE&&
+            glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+        const auto setupError=glGetError();
+        if(complete&&setupError==GL_NO_ERROR)
+            glBlitFramebuffer(0,0,sc->w,sc->h,0,0,sc->w,sc->h,
+                              GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT,GL_NEAREST);
+        const auto copyError=glGetError();
+        if(setupError==0x0507||copyError==0x0507)gpuTimelineFailed_=true;
+        glBindFramebuffer(GL_FRAMEBUFFER,0);
+        invalidateGlState();
+        if(!complete||setupError!=GL_NO_ERROR||copyError!=GL_NO_ERROR){
+            error_="GL exact color/depth copy failed";return false;
+        }
+        return true;
+    }
+
     void setViewport(const Rect& r) override { glViewport(r.x, passH_ - (r.y + r.h), r.w, r.h); }
     void setScissor(const Rect& r) override {
         if (r.w <= 0 || r.h <= 0) { glDisable(GL_SCISSOR_TEST); return; }
