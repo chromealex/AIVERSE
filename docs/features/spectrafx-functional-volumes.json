@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Partial: analytic field, sheets, masks, CPU scattering reference. Shared GPU volume renderer integration pending.",
+      "note": "Partial: analytic field, timed GPU program and functional sampler variant of shared HDR renderer. Native RHI execution and graph/scene integration pending.",
       "evidence": []
     },
     "architecture": {
@@ -75,7 +75,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Desktop CTest fixture registered; exact-source build and CTest results not verified.",
+      "note": "Desktop CTest fixture registered and expanded for packed program and shader variant contracts. Exact-source build, shader compilation, CTest and GPU execution not run.",
       "evidence": []
     },
     "handoff": {
@@ -102,7 +102,11 @@
     "skills/visuals/aiverse-spectrafx/SKILL.md",
     "engine/fx/SpectraFunctionalSheet.h",
     "engine/fx/SpectraFunctionalLighting.h",
-    "CMakeLists.txt"
+    "CMakeLists.txt",
+    "engine/fx/SpectraFunctionalGpuData.h",
+    "engine/fx/SpectraFunctionalRenderShaders.h",
+    "engine/fx/SpectraGpuVolumeRenderer.h",
+    "engine/fx/SpectraVolumeRenderShaders.h"
   ],
   "traits": {
     "editable": true,
