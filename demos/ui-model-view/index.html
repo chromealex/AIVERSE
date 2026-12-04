@@ -51,9 +51,9 @@ function setMode(mode){Module._control(mode);display(mode===1)}
 byId("toggle").onclick=()=>setMode(running?0:1);
 byId("step").onclick=()=>setMode(2);
 byId("reset").onclick=()=>setMode(3);
-var Module={locateFile:function(p){return p+"?v=8f54310a3327"},canvas:canvas,onAbort:()=>{statusLine.textContent=t("Cannot start","Ошибка запуска")}};
+var Module={locateFile:function(p){return p+"?v=94f5e00c4dcc"},canvas:canvas,onAbort:()=>{statusLine.textContent=t("Cannot start","Ошибка запуска")}};
 window.onerror=()=>{statusLine.textContent=t("Loading failed","Ошибка загрузки")};
 canvas.addEventListener("webglcontextlost",()=>{statusLine.textContent=t("WebGL unavailable","WebGL недоступен")});
 </script>
-<script src="index.js?v=8f54310a3327"></script>
+<script src="index.js?v=94f5e00c4dcc"></script>
 </html>

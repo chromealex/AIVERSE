@@ -52,9 +52,9 @@ window.liftStatus=(phase,floor,paused)=>{
 byId("low").onclick=()=>Module._control(0);
 byId("high").onclick=()=>Module._control(1);
 byId("toggle").onclick=()=>Module._control(2);
-var Module={locateFile:function(p){return p+"?v=b2a499e1024b"},canvas:canvas,onAbort:()=>{statusLine.textContent=t("Cannot start","Ошибка запуска")}};
+var Module={locateFile:function(p){return p+"?v=03177483ba78"},canvas:canvas,onAbort:()=>{statusLine.textContent=t("Cannot start","Ошибка запуска")}};
 window.onerror=()=>{statusLine.textContent=t("Loading failed","Ошибка загрузки")};
 canvas.addEventListener("webglcontextlost",()=>{statusLine.textContent=t("WebGL unavailable","WebGL недоступен")});
 </script>
-<script src="index.js?v=b2a499e1024b"></script>
+<script src="index.js?v=03177483ba78"></script>
 </html>
