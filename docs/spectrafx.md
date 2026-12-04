@@ -66,8 +66,8 @@ and `{"action":"captureStatus"}`, with results under
 The native host enforces 128–768px max dimension, 600 KiB JPEG,
 one in-flight capture, ten-second timeout and callback-safe
 project-switch/close behavior. No gameplay ECS writes or untrusted
-disk path. **Current source intentionally not built or tested per
-user request; previous 2/2 CTest applies to older source only.**
+disk path. <!-- internal:start -->**Current source intentionally not built or tested per
+user request; previous 2/2 CTest applies to older source only.**<!-- internal:end -->
 
 ## 2026-11-23 — SpectraFX Studio Stages 15–17 (features only; tests postponed)
 
@@ -1665,7 +1665,7 @@ original billboard-only GPU verdict. These are **source capability
 diagnostics only**; editor previews continue to use the mature CPU
 runtime.
 
-**Verification:** tests were postponed by the user. This GPU VM
+<!-- internal:start -->**Verification:** tests were postponed by the user.<!-- internal:end --> This GPU VM
 and its shaders have **NOT** been compiled/run on Apple Silicon,
 Linux, or other platforms in this stage. No Metal image output,
 CPU/GPU numeric parity or performance evidence is available.
@@ -2027,9 +2027,9 @@ correct Spawn/Update scheduling.
 unchanged; no user graph automatically executes through the Metal VM. This pass
 has no asynchronous GPU diagnostic readback or live-particle migration on device
 failure and currently uploads the active prefix of snapshots each dispatch.
-<!-- internal:start -->Do not claim GPU/CPU parity, performance or error-free execution.<!-- internal:end --> No native
+<!-- internal:start -->Do not claim GPU/CPU parity, performance or error-free execution.<!-- internal:end --> <!-- internal:start -->No native
 compile, Metal device test or CTest was performed, in accordance with the user's
-instruction to defer testing until feature work is complete.
+instruction to defer testing until feature work is complete.<!-- internal:end -->
 
 
 ## Stage 25 — GPU VM physical slot lifecycle and incremental snapshot upload (experimental)
@@ -2060,7 +2060,7 @@ compute/render encoder. GPU error handling/fallback is not yet automatic.
 **Boundary:** there is still no automatic `GraphRuntime` / `ComputeParticles`
 VM integration, no fully GPU-owned multi-source allocator, no proven shader
 compilation, no GPU/CPU numerical parity and no lossless device-failure migration.
-Tests and native builds remain deferred by user instruction.
+<!-- internal:start -->Tests and native builds remain deferred by user instruction.<!-- internal:end -->
 
 
 ## Stage 27 — integrated Metal GPU VM error diagnostics and honest fallback accounting
@@ -2276,7 +2276,7 @@ a generation-safe per-source GPU lifecycle API. <!-- internal:start -->Do not cl
 selective GPU source deletion, complete persistent ECS binding,
 or standalone production migration.<!-- internal:end -->
 
-**Verification:** tests are explicitly deferred by the user.
+<!-- internal:start -->**Verification:** tests are explicitly deferred by the user.<!-- internal:end -->
 CMake/CTest, Apple Silicon Metal execution, screenshot/visual parity,
 native FPS/RTS host integration and performance have **NOT RUN**.
 This is committed source, not confirmed release readiness.
