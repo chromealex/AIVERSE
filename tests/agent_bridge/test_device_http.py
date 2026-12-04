@@ -1,0 +1,65 @@
+import http.client
+import json
+import pathlib
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import HTTPServer
+
+sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[2]/"tools"/"agent_bridge"))
+from device_http import DeviceHandler
+from store import Store
+from test_store import IMAGE, PAYLOAD
+
+
+class DeviceHttpTests(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.store=Store(pathlib.Path(tmp.name)/"bridge.sqlite")
+        self.scope=self.store.create_session("a"*40,"b"*64)
+        self.server=HTTPServer(("127.0.0.1",0),DeviceHandler)
+        self.server.store=self.store
+        worker=threading.Thread(target=self.server.serve_forever,daemon=True)
+        worker.start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(worker.join,5)
+        self.addCleanup(self.server.shutdown)
+
+    def post(self,path,data,token=None):
+        headers={"Content-Type":"application/json"}
+        if token: headers["Authorization"]="Bearer "+token
+        conn=http.client.HTTPConnection("127.0.0.1",self.server.server_port,timeout=5)
+        try:
+            conn.request("POST",path,body=json.dumps(data).encode(),headers=headers)
+            r=conn.getresponse()
+            return r.status,json.loads(r.read())
+        finally:
+            conn.close()
+
+    def test_device_roundtrip(self):
+        agent=self.scope["agent_token"]
+        grant=self.store.create_pairing(agent)
+        pair={"code":grant["code"],"build":"a"*40,"project":"b"*64}
+        status,response=self.post("/v1/pair",pair)
+        self.assertEqual(status,200)
+        token=response["device_token"]
+        self.assertEqual(self.post("/v1/pair",pair)[0],400)
+        feedback={"feedback_id":"1"*32,"epoch":1,"serial":7,"tick":42,
+                  "revision":0,"task":"fix","original":IMAGE,"marked":IMAGE}
+        self.assertEqual(self.post("/v1/feedback",feedback,agent)[0],400)
+        self.assertEqual(self.post("/v1/feedback",feedback,token)[0],200)
+        self.store.propose_patch(agent,"1"*32,"2"*32,"Material","material:wood",PAYLOAD)
+        self.assertEqual(self.post("/v1/patches",{},token)[1][0]["status"],"queued")
+        status,proposal=self.post("/v1/patch",{"patch_id":"2"*32},token)
+        self.assertEqual(status,200)
+        self.assertEqual(proposal["feedback_id"],"1"*32)
+        self.assertTrue(proposal["requires_local_approval"])
+        self.assertEqual(self.post("/v1/patch",{"patch_id":"2"*32},agent)[0],400)
+        self.store.revoke(self.scope["session"])
+        self.assertEqual(self.post("/v1/patches",{},token)[0],400)
+
+
+if __name__=="__main__":
+    unittest.main()
