@@ -375,4 +375,7 @@ int main(){
         networkChanged+=old!=now;
     }
     check(networkChanged>0);
+    check(kFunctionalMetalSource.find("functionalTierAt(p,maskPos,lower+1u FIELD_PASS)")!=std::string::npos);
+    check(kHybridGLSLSource.find("partFlags&65535u")!=std::string::npos);
+    check(kFunctionalGLSLSource.find("if((partFlags>>16u)>detail)continue;")!=std::string::npos);
 }
