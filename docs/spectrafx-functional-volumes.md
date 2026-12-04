@@ -154,3 +154,42 @@ Exact-source build, CTest, GPU shader compilation and execution, scene/graph,
 Studio and Android GLES/A05s performance NOT RUN. Next: verify current
 native gas/functional/hybrid paths and buffer retirement, improve sampling
 and flame contrast, asset/graph and scene integration, mobile path.
+
+## Stage 3C — local optical contrast and compact billows (partial)
+
+Optional Part::reactionContrast modulates thermal emission by the local
+front support rather than only axial cooling. Zero preserves the existing
+height-only profile. The GPU part's formerly reserved flags.w carries
+the new value; the 128-byte part stride and buffer capacities do not change.
+Ellipsoid warp now optionally erodes the interior using advected multiscale
+coherent noise; it stays inside the original ellipsoid, preserving the
+conservative packed bounds. Warp zero and detail tier zero retain the
+unmodified ellipsoid. This is a procedural visual model, not a reaction
+kinetics solver. CPU and shared Metal/GLSL sampler formulas updated.
+The authored fire has varied heights/root positions, hot thin fronts and
+carved smoke. Existing gas solver remains unchanged.
+
+Reproducible CPU preview source: examples/spectrafx/functional_fire_preview.cpp.
+From repo root, for a standalone header-only probe:
+`c++ -std=c++17 -O3 -I. examples/spectrafx/functional_fire_preview.cpp -o functional_fire_preview`
+(add -fopenmp where available).
+`./functional_fire_preview 2.1 0.3 front.ppm 256`
+and `./functional_fire_preview 2.1 1.65 side.ppm 256`.
+Arguments: seconds, yaw radians, PPM path, image width. Uses Field::march,
+192 steps, optical extinction 3.8, ambient and one point light, and simple
+display mapping. Not the native HDR GPU pipeline and not a hybrid gas capture.
+
+Local verification: exact Git blob hashes checked for Field, sheet,
+lighting, optics, preset and preview source. Built with
+g++ -std=c++17 -O3 -fopenmp -Wall -Wextra -Werror using minimal local
+copies of the necessary Math3D and SpectraVolumeGrid helper definitions,
+because the full repository checkout is not available in the execution
+environment. A separate local assertion executable passed 62,500
+billow positions/tiers plus temperature contrast, valid preset, atomic
+invalid edit and anchored ground-mask checks. Two 256x320 stills and
+12 144x180 animation frames rendered. Images shared in chat, not committed.
+Native CMake/CTest, MSL/GLSL compilation, actual GPU, hybrid visual
+parity and A05s performance NOT RUN. The base is still overly uniform
+and bright; realism remains unaccepted. Next: remove synchronous
+root appearance and improve smoke structure; verify native shaders and
+integrate assets/scene/editor, then measure mobile.
