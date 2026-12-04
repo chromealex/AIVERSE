@@ -62,6 +62,17 @@ struct Mask {
     }
 };
 
+// Generic analytic support shapes, not an effect-specific renderer.
+enum class PartShape : uint8_t { Ellipsoid, TaperedColumn };
+// Approximate scene-linear warm thermal palette (not a calibrated Planck spectrum).
+inline float3 thermalTint(float kelvin){
+    const auto mix=[](float3 a,float3 b,float t){return a+(b-a)*t;};
+    if(kelvin<=1000)return mix({.12f,.001f,0},{1,.035f,.002f},std::clamp((kelvin-650)/350,0.f,1.f));
+    if(kelvin<=1600)return mix({1,.035f,.002f},{1,.29f,.025f},(kelvin-1000)/600);
+    if(kelvin<=2400)return mix({1,.29f,.025f},{1,.75f,.36f},(kelvin-1600)/800);
+    return mix({1,.75f,.36f},{1,1,1},std::clamp((kelvin-2400)/1600,0.f,1.f));
+}
+
 struct Part {
     float3 center{}, radius{1,1,1}, drift{}, acceleration{};
     float start=0, duration=1, period=0; // 0 = one-shot; otherwise repeat, with optional gap
@@ -69,6 +80,10 @@ struct Part {
     float density=0, temperature=0;
     float3 emission{}; // scene-linear radiance per world unit, not temperature in kelvin
     float noise=0, frequency=3;
+    PartShape shape=PartShape::Ellipsoid;
+    float taper=.7f, bend=0, warp=0, edgePower=2, cooling=0;
+    float thermalKelvin=0; // 0 preserves authored RGB emission; otherwise tint by local heat
+    float thermalGain=0;
     uint32_t seed=0, minDetail=0;
     uint32_t maskBits=0; // references Definition::masks by index
     bool valid() const {
@@ -79,7 +94,11 @@ struct Part {
             (period==0||volume::between(period,duration,kMaxTime))&&
             strength.valid()&&size.valid()&&size.begin>=.01f&&size.peak>=.01f&&size.end>=.01f&&
             volume::between(density,0,64)&&volume::between(temperature,0,64)&&pos(emission,64)&&
-            volume::between(noise,0,1)&&volume::between(frequency,.01f,100)&&minDetail<=3;
+            volume::between(noise,0,1)&&volume::between(frequency,.01f,100)&&minDetail<=3&&
+            (shape==PartShape::Ellipsoid||shape==PartShape::TaperedColumn)&&
+            volume::between(taper,0,.95f)&&volume::between(bend,0,2)&&volume::between(warp,0,1)&&
+            volume::between(edgePower,.25f,8)&&volume::between(cooling,0,1)&&
+            (thermalKelvin==0||volume::between(thermalKelvin,650,4000))&&volume::between(thermalGain,0,64);
     }
     bool age(float t,float& a) const {
         if(t<start)return false;
@@ -167,24 +186,53 @@ private:
             if(strength<=0)continue;
             const auto q=p-f.center-f.drift*a-f.acceleration*(.5f*a*a);
             const float3 r=f.radius*sz;
-            // Compact ellipsoid support: cheap rejection before noise.
-            if(std::abs(q.x)>=r.x||std::abs(q.y)>=r.y||std::abs(q.z)>=r.z)continue;
-            const float3 n{q.x/r.x,q.y/r.y,q.z/r.z};
-            const float rr=n.x*n.x+n.y*n.y+n.z*n.z;
-            if(rr>=1)continue;
-            float w=(1-rr)*(1-rr)*strength;
+            // Cheap conservative local bounds precede the deformation/noise.
+            if(std::abs(q.y)>=r.y)continue;
+            const float expand=1+f.bend+f.warp;
+            if(std::abs(q.x)>=r.x*expand||std::abs(q.z)>=r.z*expand)continue;
+            float3 n{q.x/r.x,q.y/r.y,q.z/r.z};
+            const float h=.5f*(n.y+1);
+            const float seed=float(f.seed%4096u)*.173f;
+            float support=0;
+            if(f.shape==PartShape::TaperedColumn){
+                // Anchored curving centreline; travelling phase rather than independent flicker.
+                const float phase=seed+h*5.2f-a*4.2f;
+                n.x-=f.bend*h*std::sin(phase);
+                n.z-=f.bend*h*std::cos(phase*.83f);
+                if(f.warp>0&&detail>0){
+                    const float3 wp{n.x*1.7f+seed,n.y*3.1f-a*2.7f,n.z*1.7f};
+                    const float amp=f.warp*h;
+                    n.x-=amp*(2*volume::volumeNoise(wp)-1);
+                    n.z-=amp*(2*volume::volumeNoise(wp+float3{19,7,3})-1);
+                }
+                const float width=1-f.taper*h;
+                const float radial=(n.x*n.x+n.z*n.z)/(width*width);
+                const float axial=std::clamp(4*h,0.f,1.f)*std::clamp(6*(1-h),0.f,1.f);
+                support=std::max(0.f,1-radial)*axial;
+            }else{
+                const float rr=n.x*n.x+n.y*n.y+n.z*n.z;
+                support=std::max(0.f,1-rr);
+            }
+            if(support<=0)continue;
+            float w=std::pow(support,f.edgePower)*strength;
             if(f.noise>0&&detail>0){
-                const float seed=float(f.seed%4096u)*.173f;
-                const auto np=n*f.frequency+float3{seed,seed*.73f-a*.7f,seed*.31f};
+                const auto np=n*f.frequency+float3{seed,seed*.73f-a*2.7f,seed*.31f};
                 float v=volume::volumeNoise(np);
                 if(detail>=2)v=.7f*v+.3f*volume::volumeNoise(np*2.1f);
                 if(detail>=3)v=.85f*v+.15f*volume::volumeNoise(np*4.3f);
-                w*=1-f.noise+f.noise*std::clamp(v*1.6f,0.f,1.f);
+                // Erode weak regions near the surface, preserve the hot connected core.
+                const float erosion=f.noise*(1-support)*std::clamp((.55f-v)*2,0.f,1.f);
+                w*=std::max(0.f,1-erosion);
             }
             w*=maskWeight(p,t,f.maskBits&~def_.globalMaskBits);
             out.density+=f.density*w;
-            out.temperature+=f.temperature*w;
+            const float heat=std::max(0.f,1-f.cooling*h);
+            out.temperature+=f.temperature*w*heat;
             out.emission=out.emission+f.emission*w;
+            if(f.thermalKelvin>0){
+                const float kelvin=650+(f.thermalKelvin-650)*heat;
+                out.emission=out.emission+thermalTint(kelvin)*(w*f.thermalGain*heat*heat);
+            }
             out.velocity=out.velocity+(def_.drift+(f.drift+f.acceleration*a)*def_.scale)* (w*def_.timeScale);
             weight+=w;
         }
