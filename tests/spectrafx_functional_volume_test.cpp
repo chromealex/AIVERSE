@@ -60,4 +60,16 @@ int main(){
     flat.thickness=0;check(!flat.valid());
     check(sheetNoise(-1.25f,2.7f,3.8f)==sheetNoise(-1.25f,2.7f,3.8f));
     check(f.compile(examples::fire()));
+    Lighting light;
+    light.pointPosition={0,1,0};light.pointColor={1,1,1};
+    light.pointIntensity=2;light.pointRadius=3;light.shadowSteps=8;
+    check(light.valid());
+    const auto unshadowed=scatteringSource(light,{0,0,0},{0,0,1},1,2,[](float3){return 0.f;});
+    const auto shadowed=scatteringSource(light,{0,0,0},{0,0,1},1,2,[](float3){return 1.f;});
+    check(unshadowed.x>shadowed.x&&shadowed.x>0);
+    check(scatteringSource(light,{0,0,0},{0,0,1},0,2,[](float3){return 1.f;}).x==0);
+    check(f.march({0,.5f,-2},{0,0,1},0,4,2,1,64,2,ray,light));
+    check(std::isfinite(ray.radiance.x)&&ray.radiance.x>=0);
+    light.shadowSteps=17;
+    check(!f.march({0,.5f,-2},{0,0,1},0,4,2,1,64,2,ray,light));
 }
