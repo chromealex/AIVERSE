@@ -68,6 +68,8 @@
     "docs/evidence/vivid-actors-mac.log.txt",
     "docs/evidence/vivid-creator-finish-mac.json",
     "docs/evidence/vivid-creator-finish-mac.log.txt",
+    "docs/evidence/vivid-face-motion-mac.json",
+    "docs/evidence/vivid-face-motion-mac.log.txt",
     "docs/evidence/vivid-hair-geometry-mac.json",
     "docs/evidence/vivid-hair-geometry-mac.log.txt",
     "docs/evidence/vivid-hair-motion-mac.json",
@@ -236,7 +238,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Five native CTests, three optimized UBSan runs and 319 web tests passed. One Python UI check skipped. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update. Rechecked with the VIVID skin update. Rechecked with the VIVID head library. Rechecked with the VIVID actor library. Rechecked with portrait material changes. Rechecked with the fitted hair archives. Rechecked with VIVID hair motion. Rechecked with VIVID skin detail. Rechecked with VIVID eyes and character transfer. Rechecked with VIVID portrait refinements.",
+      "note": "Five native CTests, three optimized UBSan runs and 319 web tests passed. One Python UI check skipped. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update. Rechecked with the VIVID skin update. Rechecked with the VIVID head library. Rechecked with the VIVID actor library. Rechecked with portrait material changes. Rechecked with the fitted hair archives. Rechecked with VIVID hair motion. Rechecked with VIVID skin detail. Rechecked with VIVID eyes and character transfer. Rechecked with VIVID portrait refinements. Rechecked with VIVID speech.",
       "evidence": [
         "tests/time_series_test.cpp",
         "docs/evidence/inspector-mac.log.txt",
@@ -264,7 +266,8 @@
         "docs/evidence/vivid-hair-motion-mac.log.txt",
         "docs/evidence/vivid-skin-detail-mac.log.txt",
         "docs/evidence/vivid-creator-finish-mac.log.txt",
-        "docs/evidence/vivid-portrait-realism-mac.log.txt"
+        "docs/evidence/vivid-portrait-realism-mac.log.txt",
+        "docs/evidence/vivid-face-motion-mac.log.txt"
       ]
     },
     "handoff": {
@@ -309,6 +312,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-portrait-realism-mac.json"
+    "docs/evidence/vivid-face-motion-mac.json"
   ]
 }

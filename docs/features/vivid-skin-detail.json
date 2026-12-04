@@ -18,6 +18,8 @@
     "docs/devlog/systems.json",
     "docs/evidence/vivid-creator-finish-mac.json",
     "docs/evidence/vivid-creator-finish-mac.log.txt",
+    "docs/evidence/vivid-face-motion-mac.json",
+    "docs/evidence/vivid-face-motion-mac.log.txt",
     "docs/evidence/vivid-portrait-realism-mac.json",
     "docs/evidence/vivid-portrait-realism-mac.log.txt",
     "docs/evidence/vivid-skin-detail-host.txt",
@@ -224,14 +226,15 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Appearance graph, MCP and both asset packs. Rechecked with VIVID eyes and character transfer. Rechecked with VIVID portrait refinements.",
+      "note": "Appearance graph, MCP and both asset packs. Rechecked with VIVID eyes and character transfer. Rechecked with VIVID portrait refinements. Rechecked with VIVID speech.",
       "evidence": [
         "tests/vivid/human_appearance.cpp",
         "tests/vivid/skin_surface.py",
         "docs/evidence/vivid-skin-detail-host.txt",
         "docs/evidence/vivid-skin-detail-mac.log.txt",
         "docs/evidence/vivid-creator-finish-mac.log.txt",
-        "docs/evidence/vivid-portrait-realism-mac.log.txt"
+        "docs/evidence/vivid-portrait-realism-mac.log.txt",
+        "docs/evidence/vivid-face-motion-mac.log.txt"
       ]
     },
     "handoff": {
@@ -279,6 +282,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-portrait-realism-mac.json"
+    "docs/evidence/vivid-face-motion-mac.json"
   ]
 }
