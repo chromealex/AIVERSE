@@ -38,6 +38,8 @@
     "docs/evidence/vivid-skin-detail-mac.json",
     "docs/evidence/vivid-skin-detail-mac.log.txt",
     "docs/evidence/vivid-strand-filter-host.txt",
+    "docs/evidence/vivid-strand-filter-mac.json",
+    "docs/evidence/vivid-strand-filter-mac.log.txt",
     "docs/evidence/vivid-transition-mac.json",
     "docs/evidence/vivid-transition-mac.log.txt",
     "docs/features/adaptive-exercises.json",
@@ -255,7 +257,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Native materials, Studio, web and persistence checks. Rechecked with VIVID hair motion. Rechecked with VIVID skin detail. Rechecked with VIVID eyes and character transfer. Rechecked with VIVID portrait refinements. Rechecked with VIVID speech. Checked root tile opacity, root offsets, taper and rigid scalp binding on both archives.",
+      "note": "Native materials, Studio, web and persistence checks. Rechecked with VIVID hair motion. Rechecked with VIVID skin detail. Rechecked with VIVID eyes and character transfer. Rechecked with VIVID portrait refinements. Rechecked with VIVID speech. Checked root tile opacity, root offsets, taper and rigid scalp binding on both archives. Checked footprint filtering, paired pass sync, shader variants and Studio samples.",
       "evidence": [
         "tests/vivid/human_appearance.cpp",
         "apps/studio-web/tests/vividHeads.tsx",
@@ -274,7 +276,8 @@
         "docs/evidence/vivid-roots-mac.log.txt",
         "tests/vivid/human_hair_fringe.cpp",
         "docs/evidence/vivid-strand-filter-host.txt",
-        "tests/vivid/hair_samples.py"
+        "tests/vivid/hair_samples.py",
+        "docs/evidence/vivid-strand-filter-mac.log.txt"
       ]
     },
     "handoff": {
@@ -322,6 +325,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-roots-mac.json"
+    "docs/evidence/vivid-strand-filter-mac.json"
   ]
 }

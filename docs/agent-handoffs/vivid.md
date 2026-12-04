@@ -4831,3 +4831,93 @@ Paths
 - tests/vivid/REFERENCE.md
 - tests/vivid/hair_geometry.py
 - tools/vivid-dna-import/hair_geometry.py
+
+## 2026-12-04 · VIVID strand filtering · feature/medical_sdk
+
+Base f443b7721 includes origin/main 31d9b2211. Tested implementation 85e9b87e34105c22c03fc96145e53e176f5489c9.
+See docs/evidence/vivid-strand-filter-mac.json, docs/evidence/vivid-strand-filter-mac.log.txt and docs/evidence/vivid-strand-filter-host.txt.
+
+| Area | Verified | Remaining |
+| --- | --- | --- |
+| VividHead in Studio | Paired fitted atlas mask and fringe use +6 and the same coverage function. Authored layout and procedural modes stay separate. | Very fine flyaways fade. Broad clumps and eye shading remain visible. |
+| Studio Metal | vmx8ntz4u five styles at three angles, vmx8nv4ws 204 motion and reference frames. Original actor ZIP from roots.x2x7jw. | Sparse timing only. No full-rate video, public release or visual parity claim. |
+| Tests | 51 CTest cases, 333 web tests and 55 Python tests. 32 linked GLSL 330 / GLES 300 shader permutations. Localized catalog passed nine languages. | No main gate or on-device GLES render. |
+
+Next capture a real consecutive-frame sequence from the isolated native viewport. Review gaze, hair tips, lid contact and lip closures at playback speed.
+
+Paths
+- apps/studio-native/StudioFacialGpuPreview.cpp
+- docs/agent-handoffs/vivid-hair-geometry-initial.md
+- docs/agent-handoffs/vivid.md
+- docs/devlog/entries/2026-12-04-vivid-hair-geometry.json
+- docs/devlog/media/2026-12-04-vivid-hair-geometry/ama_curls_face.png
+- docs/devlog/media/2026-12-04-vivid-hair-geometry/iris_bob_face.png
+- docs/devlog/media/2026-12-04-vivid-hair-geometry/iris_waves_face.png
+- docs/devlog/media/2026-12-04-vivid-hair-geometry/luca_short_face.png
+- docs/devlog/media/2026-12-04-vivid-hair-geometry/yuna_long_face.png
+- docs/devlog/systems.json
+- docs/evidence/vivid-strand-filter-host.txt
+- docs/evidence/vivid-strand-filter-mac.json
+- docs/evidence/vivid-strand-filter-mac.log.txt
+- docs/features/adaptive-exercises.json
+- docs/features/anima-rig.json
+- docs/features/anima.json
+- docs/features/annotate.json
+- docs/features/atlas.json
+- docs/features/body-mirror.json
+- docs/features/body-tracking.json
+- docs/features/checkpoint.json
+- docs/features/chronos.json
+- docs/features/clinical-scenarios.json
+- docs/features/coordinate-frames.json
+- docs/features/debrief.json
+- docs/features/fusion.json
+- docs/features/haptic.json
+- docs/features/hospital-flow.json
+- docs/features/hospital.json
+- docs/features/kinetica.json
+- docs/features/measure.json
+- docs/features/medical-import.json
+- docs/features/medical-sdk-plugin.json
+- docs/features/medical-synthetic.json
+- docs/features/motion-compare.json
+- docs/features/multi-sensor.json
+- docs/features/neuron.json
+- docs/features/physical-units.json
+- docs/features/progress-replay.json
+- docs/features/pulse.json
+- docs/features/range-balance.json
+- docs/features/section.json
+- docs/features/segment.json
+- docs/features/sensor.json
+- docs/features/simulation-lab.json
+- docs/features/studio-plugin-manager.json
+- docs/features/time-series.json
+- docs/features/timebranch.json
+- docs/features/tissue-materials.json
+- docs/features/tissue.json
+- docs/features/virtual-patient.json
+- docs/features/vital.json
+- docs/features/vivid-actors.json
+- docs/features/vivid-creator-finish.json
+- docs/features/vivid-face-motion.json
+- docs/features/vivid-hair-geometry.json
+- docs/features/vivid-hair-motion.json
+- docs/features/vivid-heads.json
+- docs/features/vivid-portrait-detail.json
+- docs/features/vivid-portrait-realism.json
+- docs/features/vivid-portrait.json
+- docs/features/vivid-shape.json
+- docs/features/vivid-skin-detail.json
+- docs/features/vivid-skin.json
+- docs/features/volume-renderer.json
+- docs/features/volume.json
+- docs/features/xray.json
+- docs/vivid-creator.md
+- docs/vivid.md
+- engine/character/vivid/HumanHairFringe.h
+- engine/render/ModelShaders.h
+- skills/editor/aiverse-human-creator/SKILL.md
+- tests/vivid/REFERENCE.md
+- tests/vivid/hair_samples.py
+- tests/vivid/human_hair_fringe.cpp
