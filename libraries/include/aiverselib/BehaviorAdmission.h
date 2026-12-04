@@ -1,0 +1,73 @@
+#pragma once
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <optional>
+
+namespace aiverse::lib {
+
+// One admission per channel on each scheduled actor. Blackboard expiry and
+// SOCIETY propagation are mandatory lifecycle stages, not decision channels.
+enum class AiChannel : std::uint8_t { Planning, Environment, Influence, Director, Learned, Social, Negotiation, Count };
+inline constexpr std::size_t aiChannelCount=static_cast<std::size_t>(AiChannel::Count);
+inline constexpr std::uint32_t aiAllChannels=(std::uint32_t{1}<<aiChannelCount)-1;
+inline constexpr std::uint32_t aiChannelBit(AiChannel channel) {
+    const auto i=static_cast<std::uint8_t>(channel);
+    return i<aiChannelCount?std::uint32_t{1}<<i:0;
+}
+struct AiSharedBudgetConfig {
+    std::uint32_t tickCredits{65536},desiredPeriod{1};
+    std::array<std::uint32_t,aiChannelCount> caps{4096,256,4352,1,32,128,256};
+    bool operator==(const AiSharedBudgetConfig&) const=default;
+};
+// Uniform worst-case reservation: independent of which channels an actor
+// currently uses. This preserves fair turns under membership churn.
+inline std::optional<std::uint32_t> aiVisitCredits(const AiSharedBudgetConfig& c) {
+    if (!c.tickCredits || !c.desiredPeriod || c.desiredPeriod>65536) return {};
+    std::uint64_t total=0;
+    for (auto cap:c.caps) {
+        if (cap>131072) return {};
+        total+=cap;
+    }
+    if (!total || total>c.tickCredits) return {};
+    return static_cast<std::uint32_t>(total);
+}
+struct AiChannelGrant {
+    std::uint64_t entity{};
+    std::uint32_t allowed{},used{};
+};
+inline bool validAiGrant(const AiChannelGrant& g) {
+    return g.allowed && !(g.allowed&~aiAllChannels) && !(g.used&~g.allowed);
+}
+inline bool consumeAiGrant(AiChannelGrant& grant,const AiSharedBudgetConfig& c,
+                           AiChannel channel,std::uint32_t credits) {
+    const auto bit=aiChannelBit(channel);
+    if (!validAiGrant(grant) || !bit || !credits || !(grant.allowed&bit) ||
+        (grant.used&bit) || credits>c.caps[static_cast<std::size_t>(channel)])
+        return false;
+    grant.used|=bit;
+    return true;
+}
+
+// The same action gate handles proposals of any channel without narrowing
+// stable 64-bit offer/action IDs. One attempted commit per actor/revision/tick.
+struct AiActionRevision {std::uint32_t tick{};std::uint64_t revision{};};
+struct AiChannelProposal {
+    AiChannel channel{AiChannel::Planning};
+    std::uint64_t action{};
+    AiActionRevision observed{};
+};
+enum class AiChannelAdmission : std::uint8_t { Accepted, Stale, Duplicate, Refused };
+template<class Commit>
+AiChannelAdmission admitAiChannelProposal(AiActionRevision& last,bool& consumed,
+    const AiChannelProposal& p,AiActionRevision current,Commit commit) {
+    if (!aiChannelBit(p.channel) || !p.action || p.observed.tick!=current.tick ||
+        p.observed.revision!=current.revision) return AiChannelAdmission::Stale;
+    if (consumed && (current.tick<=last.tick || current.revision<=last.revision))
+        return AiChannelAdmission::Duplicate;
+    last=current;consumed=true;
+    return commit(p.channel,p.action)?AiChannelAdmission::Accepted:AiChannelAdmission::Refused;
+}
+
+} // namespace aiverse::lib
