@@ -169,3 +169,5 @@ The existing version-1 InputFlow profile now also stores grouped compatible devi
 ## Device profile settings (Stage 4f)
 
 Studio Input → Studio camera navigation now exposes compatible right/middle mouse swap, stick/trigger pair swaps and three distinct gamepad buttons. Main Scene native/HTML5 uses the same mouse profile; explicit physical Shift+RMB context menu remains unchanged. Open preview replies return effective `devices` alongside `bindings`, and both UI paths display the actual configured controls. Pad settings apply to independent preview sessions only until the main Scene pad adapter is implemented. No live rebind of in-flight gestures. Native and browser acceptance pending.
+
+Hospital now displays the same session-effective device bindings: https://github.com/chromealex/AIVERSE-SDK-Hospital/commit/ba335a65a0b23258955070aa9dea411e8da28320. Both consumers display mouse and gamepad hints without resolving actions locally. Native Scene gamepad/touch input and authored tool migration remain pending. Hardware and native acceptance not certified.

@@ -21,6 +21,7 @@ export interface NativePreviewViewportProps {
   controllerRef?:Ref<NativePreviewController>;
 }
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e);
+const padButtonNames=['A','B','X','Y','LB','RB','Back','Start','L3','R3','D-pad up','D-pad down','D-pad left','D-pad right','Guide'];
 /** Shared image-backed native viewport. No browser renderer or global Scene overlay. */
 export default function NativePreviewViewport({project,map='',title='3D preview',initialCamera,onPick,extensionWidget,cameraRevision,controllerRef}:NativePreviewViewportProps){
   const area=useRef<HTMLDivElement>(null);
@@ -317,7 +318,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
       {image&&<img src={image} alt={title} draggable={false}/>}
       {status&&<span className="native-preview__status" role="status">{status}</span>}
     </div>
-    <small className="native-preview__hint">Click: pick · Left: orbit/pan (ortho) · {deviceBindings?.swapMouse?'Right':'Middle'}/Shift: pan · {deviceBindings?.swapMouse?'Middle':'Right'}: look · {bindingKeys.length===7?bindingKeys.slice(0,4).join('/')+' / '+bindingKeys[4]+'/'+bindingKeys[5]+': fly':'Fly: configured keys'} · Wheel: zoom · Touch: drag / pinch · Pad: {deviceBindings?.swapSticks?'right move / left look':'left move / right look'}; {deviceBindings?.swapTriggers?'RT out / LT in':'LT out / RT in'}{picked?' · '+picked:''}</small>
+    <small className="native-preview__hint">Click: pick · Left: orbit/pan (ortho) · {deviceBindings?.swapMouse?'Right':'Middle'}/Shift: pan · {deviceBindings?.swapMouse?'Middle':'Right'}: look · {bindingKeys.length===7?bindingKeys.slice(0,4).join('/')+' / '+bindingKeys[4]+'/'+bindingKeys[5]+': fly':'Fly: configured keys'} · Wheel: zoom · Touch: drag / pinch · Pad: {deviceBindings?.swapSticks?'right move / left look':'left move / right look'}; {deviceBindings?.swapTriggers?'RT out / LT in':'LT out / RT in'}{deviceBindings?.padButtons.length===3?' · '+deviceBindings.padButtons.map((b,i)=>['Up','Down','Focus'][i]+' '+(padButtonNames[b]??'?')).join(' / '):''}{picked?' · '+picked:''}</small>
     {inspection&&<details className="native-preview__inspector" open>
       <summary>Preview selection · {inspection.entityId||inspection.objectId}</summary>
       {inspection.inspector&&<dl>
