@@ -103,7 +103,7 @@ editor::ProjectHistory::MovePlan studioQuarantineAsset(const std::filesystem::pa
     StudioBatchAssetPlan* staged=nullptr);
 void studioReplayAssetQuarantine(const std::filesystem::path& project,
     const editor::ProjectHistory::MovePlan& plan,bool deleted,const std::function<void()>& validateReferences={},StudioBatchAssetPlan* staged=nullptr);
-// Validate an existing AI document replacement as a native history entry.
+// Validate an AI document replacement or reversible first creation as a native history entry.
 // Returns false for non-AI paths; throws on unsafe AI path/invalid bytes.
 bool studioValidateAiGraphHistoryEdit(const std::filesystem::path& project,const editor::ProjectFileEdit& edit);
 // Persistent asset timeline, separate from the recovery payload store.

@@ -265,7 +265,7 @@ export default function AiGraphPanel({project,epoch,playing,liveSelection,onSave
      {model&&<AiRuntimeSettings graph={model.doc} disabled={!canEdit} onApply={editSettings}/>}
      <StudioSection title="Full authored document">
       <StudioTextarea aria-label="Full AI graph JSON" spellCheck={false} rows={16} disabled={!canEdit} value={draft} onChange={e=>edit(e.target.value)}/>
-      <StudioAlert>Draft Undo/Redo is local. Changes to existing saved graphs use History → Assets in native Studio; reload the saved graph after history navigation. First creation and standalone MCP saves are not reversible here. Runtime and AI Graph share an explicit one-shot trace. Graph overlay requires a matching native definition hash and an unedited saved draft.</StudioAlert>
+      <StudioAlert>Draft Undo/Redo is local. Changes to existing saved graphs use History → Assets in native Studio; reload the saved graph after history navigation. New graphs created in native Studio also use Asset History; Undo removes the graph and Redo restores it. Reload or choose the saved asset after navigation. Standalone MCP saves remain outside this history. Runtime and AI Graph share an explicit one-shot trace. Graph overlay requires a matching native definition hash and an unedited saved draft.</StudioAlert>
      </StudioSection>
     </>}
    </div>}

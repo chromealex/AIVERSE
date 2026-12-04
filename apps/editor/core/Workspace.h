@@ -109,8 +109,8 @@ public:
     // Host publishes a detached owner-thread snapshot; clear on world teardown.
     // No live world provider is installed by the headless workspace itself.
     std::function<Json(uint64_t)> buildingGraphDiagnosticsProvider;
-    // Optional native Studio asset owner. Existing-file replacements only;
-    // headless Workspace still uses the canonical graph transaction.
+    // Optional native Studio asset owner. Replacements and reversible
+    // first creation; headless Workspace uses the canonical graph transaction.
     std::function<void(const ProjectFileEdit&)> aiGraphReplacementPublisher;
     // Called by the host on the Workspace owner thread, with a detached monitor.
     void attachBuildingGraphMonitor(const std::shared_ptr<building::BuildingGraphMonitor>& monitor){

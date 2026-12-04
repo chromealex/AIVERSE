@@ -135,6 +135,9 @@ inline void registerAiGraphOps(Workspace& ws) {
                     ws.aiGraphReplacementPublisher(ProjectFileEdit{tx.target(),before,next});
                     recorded=true;
                 } else if(changed)tx.replace(next,maxBytes);
+            } else if(ws.aiGraphReplacementPublisher){
+                ws.aiGraphReplacementPublisher(ProjectFileEdit{tx.target(),{},next,{},0,false,true});
+                recorded=true;
             } else tx.replace(next,maxBytes);
             out.set("historyRecorded",Json::fromBool(recorded));
             out.set("changed",Json::fromBool(changed));

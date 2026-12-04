@@ -160,7 +160,7 @@ StudioSession::StudioSession(const std::string& engineRoot, const std::string& p
         if(!studioValidateAiGraphHistoryEdit(ws_.project.dir,edit))throw std::runtime_error("Invalid AI history document");
         if(edit.before==edit.after)return;
         auto next=assetHistory_;
-        next.record({edit},"AI graph · "+edit.path.filename().string());
+        next.record({edit},std::string(edit.reversiblePresence?"Create AI graph · ":"AI graph · ")+edit.path.filename().string());
         if(!next.canUndo()||next.next(false).files.size()!=1||
            next.next(false).files.front().path!=edit.path)
             throw std::runtime_error("AI graph history budget exceeded");
@@ -2258,6 +2258,8 @@ Json StudioSession::agentBatchPreview(bool redo) const{
                 const auto it=std::find_if(assetHistory_.steps().begin(),assetHistory_.steps().end(),[&](const auto& e){return e.id==id;});
                 if(it==assetHistory_.steps().end()||(!it->move&&it->files.size()!=1))
                     throw std::runtime_error("Unsupported asset history entry");
+                if(std::any_of(it->files.begin(),it->files.end(),[](const auto& f){return f.reversiblePresence;}))
+                    throw std::runtime_error("AI creation requires individual Asset History navigation");
             }
             links.push_back({scope,id});
         }
@@ -2296,6 +2298,8 @@ void StudioSession::applyAgentBatch(bool redo,const std::string& expectedToken){
         auto probe=assetHistory_;
         for(const auto& row:preview["steps"].items())if(row.getStr("scope")=="assets"){
             const auto& entry=probe.next(redo);
+            if(std::any_of(entry.files.begin(),entry.files.end(),[](const auto& f){return f.reversiblePresence;}))
+                throw std::runtime_error("AI creation requires individual Asset History navigation");
             orderedAssets.push_back(entry);
             if(!entry.move||entry.move->quarantine||entry.move->replacement||entry.move->created)ordinaryChain=false;
             probe.advance(redo);

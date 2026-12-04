@@ -134,6 +134,14 @@ private:
     int fd_=-1;
 #endif
 };
+inline bool aiGraphRelative(const std::string& relative){
+    const fs::path rel(relative);
+    const auto name=rel.stem().string();
+    return rel.parent_path()==fs::path("ai")&&rel.extension()==".json"&&
+        !name.empty()&&name.size()<=64&&
+        name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")==std::string::npos&&
+        relative=="ai/"+rel.filename().generic_string();
+}
 inline fs::path safeTarget(const fs::path& root,const std::string& relative,bool allowCreation=false){
     const fs::path rel(relative);
     if(relative.empty()||relative.size()>2048||rel.is_absolute()||rel.has_root_name()||
@@ -153,7 +161,7 @@ inline fs::path safeTarget(const fs::path& root,const std::string& relative,bool
         filename.substr(mapPrefix.size(),64).find_first_not_of("0123456789abcdef")==std::string::npos;
     if(allowCreation){
         const auto ext=rel.extension().string();
-        if(!rootMapCheckpoint && relative!=".aiverse-cache/asset-history.json"&&
+        if(!rootMapCheckpoint && !aiGraphRelative(relative) && relative!=".aiverse-cache/asset-history.json"&&
            !(relative.starts_with("scripts/")&&ext==".lua")&&
            (!relative.starts_with("maps/")||(ext!=".json"&&ext!=".r16"&&ext!=".splat")))
             throw std::runtime_error("Unsupported new save output");
@@ -195,6 +203,7 @@ public:
         std::set<fs::path> paths;size_t bytes=0;bool changed=false;
         Json rows=Json::array();
         for(const auto& edit:edits){
+            if(edit.reversiblePresence)throw std::runtime_error("Reversible presence requires coordinated asset history");
             if(!edit.tailDigest.empty()||edit.tailBytes)throw std::runtime_error("Streaming resource requires Studio move journal");
             const auto absolute=fs::absolute(edit.path).lexically_normal();
             const auto relative=absolute.lexically_relative(root_).generic_string();
