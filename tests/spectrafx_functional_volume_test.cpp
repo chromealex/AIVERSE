@@ -131,7 +131,7 @@ int main(){
     check(kHybridMetalSource.find("device const float4* masks [[buffer(3)]]")!=std::string::npos);
     check(kHybridGLSLSource.find("binding=14) readonly buffer Parts")!=std::string::npos);
     check(kHybridGLSLSource.find("binding=15) readonly buffer Masks")!=std::string::npos);
-    check(kHybridGLSLSource.find("#define PART_BASE 7u")!=std::string::npos);
+    check(kHybridGLSLSource.find("#define PART_BASE 10u")!=std::string::npos);
     check(kHybridGLSLSource.find("functionalAt(p-offset,p FIELD_PASS)")!=std::string::npos);
     check(kHybridGLSLSource.find("maskWeight(maskPos")!=std::string::npos);
     check(reactionHeat(.8f,0,0)==.8f);
@@ -260,4 +260,21 @@ int main(){
     }
     check(extended>0);
     plume.parts[0].plumeEdge=1.01f;check(!compileGpuProgram(plume,1,3,program));
+    Definition linked;Part heated;
+    heated.center={0,1,0};heated.radius={1,1,1};heated.duration=4;heated.strength={1,1,1,.5f};
+    heated.density=.2f;heated.thermalKelvin=2200;heated.thermalGain=6;
+    linked.parts[linked.count++]=heated;
+    check(f.compile(linked));Sample before,after;
+    check(f.sample({0,1.3f,0},1,0,before));
+    linked.transport.coupling=1;linked.transport.transitionHeight=.5f;linked.transport.sootYield=1;
+    check(f.compile(linked)&&f.sample({0,1.3f,0},1,0,after));
+    check(after.emission.x<before.emission.x&&after.density>before.density);
+    linked.transport.amplitude=.5f;
+    check(compileGpuProgram(linked,1,3,program)&&program.lo.x==-1.5f&&program.hi.x==1.5f);
+    check(program.transportFlow.x==.5f&&program.transportFlow.w==1);
+    check(compileGpuProgram(linked,1,0,program)&&program.lo.x==-1);
+    linked.transport.coupling=1.1f;check(!f.compile(linked));
+    check(kFunctionalGLSLSource.find("#define TRANSPORT_BASE 2u")!=std::string::npos);
+    check(kHybridGLSLSource.find("#define TRANSPORT_BASE 7u")!=std::string::npos);
+    check(kFunctionalGLSLSource.find("#define PART_BASE 5u")!=std::string::npos);
 }
