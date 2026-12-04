@@ -327,4 +327,28 @@ int main(){
     check(branchFire.valid()&&branchFire.count==20&&forkCount==8);
     check(kFunctionalMetalSource.find("return max(primary,secondary*split*gate)")!=std::string::npos);
     check(kHybridGLSLSource.find("branchSupport(n,time,seed,m.x,s,v.x,m.y,detail,m.z)")!=std::string::npos);
+    Definition iso;Part isoPart;isoPart.shape=PartShape::IsoFront;isoPart.duration=5;
+    isoPart.strength={1,1,1,.5f};isoPart.sheet.thickness=.18f;isoPart.sheet.folds=.68f;
+    isoPart.sheet.breakup=.78f;isoPart.sheet.rise=3.5f;
+    iso.parts[iso.count++]=isoPart;
+    size_t isoOccupied=0;
+    for(float bend:{0.f,1.f,2.f})for(float warp:{0.f,.5f,1.f})for(unsigned tier=0;tier<4;++tier){
+        iso.parts[0].bend=bend;iso.parts[0].warp=warp;
+        check(compileGpuProgram(iso,2.1f,tier,program)&&program.count==1);
+        check(program.parts[0].centerShape.w==5&&program.parts[0].motion.y==bend);
+        const auto bounds=program.parts[0].flags;
+        for(int y=-10;y<=10;y+=2)for(int z=-31;z<=31;z+=2)for(int x=-31;x<=31;x+=2){
+            const float xx=.1f*x,yy=.1f*y,zz=.1f*z;
+            const float v=isoFrontSupport(xx,yy,zz,2.1f,13,isoPart.taper,bend,warp,isoPart.sheet,tier);
+            check(std::isfinite(v)&&v>=0&&v<=1.00001f);
+            if(v>0){++isoOccupied;check(std::abs(xx)<=bounds.y+1e-5f&&std::abs(zz)<=bounds.z+1e-5f&&std::abs(yy)<1);}
+        }
+    }
+    check(isoOccupied>0);
+    const auto isoFire=examples::fireIso();size_t isoCount=0;
+    for(size_t j=0;j<isoFire.count;++j)if(isoFire.parts[j].shape==PartShape::IsoFront)++isoCount;
+    check(isoFire.valid()&&isoFire.count==13&&isoCount==5&&f.compile(isoFire));
+    check(f.sample({0,-.05f,0},2.1f,3,s)&&s.density==0);
+    check(kFunctionalMetalSource.find("isoFrontSupport(n,time,seed,m.x,m.y,m.z,s,v.x,detail)")!=std::string::npos);
+    check(kHybridGLSLSource.find("isoFrontSupport(n,time,seed,m.x,m.y,m.z,s,v.x,detail)")!=std::string::npos);
 }
