@@ -7,7 +7,8 @@
     "docs/devlog/systems.json",
     "docs/nereid/ocean-lod.md",
     "docs/nereid/HANDOFF.md",
-    "tests/render/verify_nereid_studio_shore.py"
+    "tests/render/verify_nereid_studio_shore.py",
+    "docs/agents/feature-policy.json"
   ],
   "traits": {
     "editable": false,

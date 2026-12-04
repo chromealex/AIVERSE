@@ -273,6 +273,11 @@
         "engine/world/TerraWeaveGrassSpeciesJson.h"
       ]
     },
+    "nereid-ocean-acceptance": {
+      "requires": [],
+      "roadmap": {"system": "nereid", "id": "nereid-ocean-acceptance"},
+      "api_paths": ["engine/world/NereidWaterScene.h"]
+    },
     "nereid-gcc13-arm64-build": {
       "requires": [],
       "roadmap": {
