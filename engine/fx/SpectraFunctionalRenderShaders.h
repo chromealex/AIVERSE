@@ -62,7 +62,7 @@ float billowSupport(float3 p,float time,float seed,float warp,uint detail){
     float carved=smooth01((base-warp*0.8f*(1.0f-n))*3.0f);
     return base*((1.0f-warp)+warp*carved);
 }
-float plumeSupport(float3 p,float time,float seed,float taper,float bend,float warp,float rise,uint detail){
+float plumeSupport(float3 p,float time,float seed,float taper,float bend,float warp,float rise,uint detail,float roll){
     if(abs(p.y)>=1.0f)return 0.0f;
     float h=0.5f*(p.y+1.0f),adv=h*4.5f-time*rise;
     float width=1.0f-taper*(1.0f-h)*(1.0f-h);
@@ -72,12 +72,23 @@ float plumeSupport(float3 p,float time,float seed,float taper,float bend,float w
     if(rr>=1.0f)return 0.0f;
     float base=(1.0f-rr)*smooth01(h*12.0f)*smooth01((1.0f-h)*3.2f);
     if(warp<=0.0f||detail==0u)return base;
-    float nx=dx/width,nz=dz/width;
-    float n=sheetNoise(float3(nx*2.8f+seed,adv,nz*2.8f));
-    if(detail>1u)n=0.65f*n+0.35f*sheetNoise(float3(nx*6.2f+seed,adv*2.1f,nz*6.2f));
-    if(detail>2u)n=0.8f*n+0.2f*sheetNoise(float3(nx*13.4f+seed,adv*4.6f,nz*13.4f));
+    float nx=dx/width,nz=dz/width,flow=adv,lobes=1.0f;
+    if(roll!=0.0f){
+        float angle=roll*(0.25f+0.75f*h)*(1.0f-0.65f*rr)*
+            (2.0f*sheetNoise(float3(seed+37.0f,adv*0.72f,7))-1.0f);
+        float cs=cos(angle),sn=sin(angle);
+        float rx=cs*nx+sn*nz,rz=-sn*nx+cs*nz;
+        nx=rx;nz=rz;
+        flow+=0.65f*roll*rr*(2.0f*sheetNoise(float3(seed+9.0f,adv*0.8f,3))-1.0f);
+        float coarse=sheetNoise(float3(nx*1.35f+seed,flow*0.8f,nz*1.35f));
+        float strength=min(1.0f,abs(roll));
+        lobes=1.0f-strength*0.75f*(1.0f-smooth01((coarse-0.18f)*1.8f));
+    }
+    float n=sheetNoise(float3(nx*2.8f+seed,flow,nz*2.8f));
+    if(detail>1u)n=0.65f*n+0.35f*sheetNoise(float3(nx*6.2f+seed,flow*2.1f,nz*6.2f));
+    if(detail>2u)n=0.8f*n+0.2f*sheetNoise(float3(nx*13.4f+seed,flow*4.6f,nz*13.4f));
     float carve=smooth01((base-warp*0.72f*(1.0f-n))*3.2f);
-    return base*((1.0f-warp*0.88f)+warp*0.88f*carve)*(0.72f+0.28f*n);
+    return base*((1.0f-warp*0.88f)+warp*0.88f*carve)*(0.72f+0.28f*n)*lobes;
 }
 float3 thermalTint(float k){
     if(k<=1000.0f)return mix(float3(0.12f,0.001f,0),float3(1,0.035f,0.002f),clamp((k-650.0f)/350.0f,0.0f,1.0f));
@@ -113,7 +124,7 @@ float4 functionalAt(float3 p,float3 maskPos FIELD_ARG){
         float4 o=PART_DATA[b+2u],e=PART_DATA[b+3u],m=PART_DATA[b+4u];
         float4 s=PART_DATA[b+5u],v=PART_DATA[b+6u];
         float h=0.5f*(n.y+1.0f),seed=v.w,support=0.0f;
-        if(c.w>2.5f)support=plumeSupport(n,time,seed,m.x,m.y,m.z,v.x,detail);
+        if(c.w>2.5f)support=plumeSupport(n,time,seed,m.x,m.y,m.z,v.x,detail,s.x);
         else if(c.w>1.5f)support=sheetBand(n,time,seed,m.x,s,v.x,m.y,detail,m.z);
         else if(c.w>0.5f){
             float phase=seed+h*5.2f-time*4.2f;
