@@ -77,9 +77,11 @@ inline bool compileGpuProgram(const Definition& d,float seconds,uint32_t detail,
             if(f.shape==PartShape::BranchSheet)ex=ez=ex+.48f;
         }else if(f.shape==PartShape::Ellipsoid)ex=ez=1;
         else if(f.shape==PartShape::Plume)ex=ez=1+f.bend+(detail>0?.65f*f.plumeEdge:0.f);
+        else if(f.shape==PartShape::IsoFront)ex=ez=1+f.bend;
         const float3 extent{r.x*ex,r.y,r.z*ez};
         float feature=std::min({r.x,r.y,r.z});
         if(f.shape==PartShape::Sheet||f.shape==PartShape::BranchSheet)feature*=f.sheet.thickness*.5f*(1.f-.65f*f.sheet.breakup)*(1.f-(detail>0?.58f*f.warp:0.f));
+        if(f.shape==PartShape::IsoFront)feature*=f.sheet.thickness*.55f/(4.f+8.f*f.warp); // heuristic, not SDF distance
         p.minFeature=p.count?std::min(p.minFeature,feature):feature;
         if(!volume::bounded(center,1e7f)||!volume::bounded(extent,1e7f)||
            !volume::bounded(center-extent,1e7f)||!volume::bounded(center+extent,1e7f))return false;
