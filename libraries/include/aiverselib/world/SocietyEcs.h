@@ -25,6 +25,14 @@ struct Contact {
     std::uint16_t trust=1000; // 0..1000; directed relationship
     bool enabled=true;
 };
+// Optional owner-authored topic scope; missing component preserves legacy
+// propagation. Opted-in source defaults to sharing nothing. No revocation of
+// knowledge previously received; only future propagation is filtered.
+struct DisclosureScope {Mask shareTopics=0,receiveTopics=~Mask{0};};
+inline void io(Archive& a,DisclosureScope& c){a(c.shareTopics,c.receiveTopics);}
+inline void registerDisclosurePersistence(Simulation& sim){
+    sim.registerPersistentComponent<DisclosureScope>("society.disclosure.scope",1);
+}
 struct Message {
     Entity source=kNullEntity;
     Mask topics=0;
@@ -104,7 +112,11 @@ inline bool advance(World& world,std::uint32_t tick){
         // 1000*1000 fits unsigned 32; trust is the *owner's* authored
         // relationship, not a derived persistent social graph elsewhere.
         if(std::uint32_t(contact.trust)*source.credibility<target.acceptance)continue;
-        next[b->second] |= published[a->second];
+        const auto* sourceScope=read.tryGetConst<DisclosureScope>(contact.source);
+        const auto* targetScope=read.tryGetConst<DisclosureScope>(contact.target);
+        const auto permitted=(sourceScope?sourceScope->shareTopics:~Mask{0}) &
+            (targetScope?targetScope->receiveTopics:~Mask{0});
+        next[b->second] |= published[a->second]&permitted;
     }
     if(!world.prepareExistingWrite<Person>())return false;
     for(std::size_t i=0;i<people.size();++i){
