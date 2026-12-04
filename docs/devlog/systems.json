@@ -3337,6 +3337,14 @@
       ],
       "roadmap": [
         {
+          "id": "aiverse-agent-bridge",
+          "title": "Agent Bridge — связь Debug-билдов с AI-агентами",
+          "titleEn": "Agent Bridge — connect Debug builds to AI agents",
+          "text": "Общие сессии, замечания MARKUP и доставка LivePatch через MCP и защищённый API.",
+          "textEn": "Shared sessions, MARKUP feedback and LivePatch delivery through MCP and authenticated API.",
+          "status": "in-progress"
+        },
+        {
           "id": "aiverse-livepatch",
           "title": "LivePatch — обновление запущенного Debug-билда",
           "titleEn": "LivePatch — update a running Debug build",
