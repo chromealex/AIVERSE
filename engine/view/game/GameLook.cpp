@@ -1126,6 +1126,41 @@ std::optional<GameView::ScalarPbrState> GameView::scalarPbrState(
     return ScalarPbrState{target->identity,{m.baseColor.x,m.baseColor.y,m.baseColor.z},m.roughness,m.metallic};
 }
 
+std::optional<render::Material> GameView::livePatchMaterialCopy(size_t type,size_t choice,
+        const view::LiveAppearanceMaterialTarget& target) const {
+    const auto state=scalarPbrState(type,choice,target.material);
+    if(!state||state->identity.publication!=target.publication||
+       state->identity.version!=target.version)return {};
+    const auto& live=looks_[type].models[choice];
+    const auto& materials=live.appearanceSnapshot?live.appearanceSnapshot->materials:live.materials;
+    return materials[target.material];
+}
+
+bool GameView::restoreLivePatchMaterial(size_t type,size_t choice,
+        const view::LiveAppearanceMaterialTarget& target,const render::Material& original) {
+    if(!livePatchMaterialCopy(type,choice,target)||!target.nextVersion())return false;
+    return applyGraphMaterial(type,choice,target,[&](auto& live,auto& mirror,auto& model,
+            auto& device,const auto& lease,auto&,std::string*) {
+        if(!live||live->model!=&model||!lease.validFor(device)||!device.gpuHealthy()||
+           !target.matches(live->modelPublicationGeneration,live->version,live->materials.size())||
+           &mirror==&model.materials)return false;
+        // A retained Material owns its existing procedural generation pins.
+        // Validate non-negative slots against this exact resident Model.
+        for(int index:{original.baseTex,original.mrTex,original.normalTex,original.occlusionTex,
+                      original.emissiveTex,original.teamTex})
+            if(index>=0&&(size_t(index)>=model.images.size()||
+                         model.images[size_t(index)].proceduralGraphRetired))return false;
+        auto next=std::make_shared<view::AppearanceAssetRegistry::Asset>(*live);
+        next->version=target.nextVersion();
+        next->materials[target.material]=original;
+        auto nextMirror=next->materials;
+        model.markMaterialChanged();
+        mirror.swap(nextMirror);
+        live=std::move(next);
+        return true;
+    });
+}
+
 bool GameView::publishScalarPbr(size_t type,size_t choice,const view::LiveAppearanceMaterialTarget& target,
         const std::array<float,3>& color,float roughness,float metallic) {
     const auto unit=[](float v){return std::isfinite(v)&&v>=0&&v<=1;};
