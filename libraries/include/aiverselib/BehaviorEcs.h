@@ -180,7 +180,9 @@ AiDispatchStatus dispatchAiIntent(World& world,Entity actor,std::uint32_t tick,C
     const auto* intent=read.tryGetConst<AiPlanningIntentComponent>(actor);
     if (!input || !intent || input->sampleTick!=tick ||
         intent->status!=AiPlanStatus::Found || intent->waiting ||
-        aiFeedback(input->feedback,intent->action)==AiActionFeedback::Active)
+        !validAiFeedback(input->feedback) ||
+        aiFeedback(input->feedback,intent->action)==AiActionFeedback::Active ||
+        aiFeedback(input->feedback,intent->action)==AiActionFeedback::Failure)
         return AiDispatchStatus::Stale;
     const AiIntentToken token{intent->tick,intent->definition,intent->action,intent->revision};
     const auto definition=input->definition;const auto revision=input->revision;
