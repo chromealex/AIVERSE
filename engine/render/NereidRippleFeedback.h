@@ -25,7 +25,7 @@ struct RippleFeedbackAverage {
 struct RippleFeedbackEntry {
     RippleFeedbackKey key{};
     RippleFeedbackAverage cpu,gpu;
-    uint64_t touched=0,lastSwitch=0,lastCpu=0,lastGpu=0;
+    uint64_t created=0,touched=0,lastSwitch=0,lastCpu=0,lastGpu=0;
     bool occupied=false,preferGpu=true;
     uint32_t decisions=0;
 };
@@ -49,7 +49,7 @@ class RippleFeedbackHistory {
             if(!e.occupied||e.touched<victim->touched)victim=&e;
         }
         *victim={};victim->occupied=true;victim->key=key;
-        victim->touched=epoch_;victim->lastSwitch=epoch_;return *victim;
+        victim->created=epoch_;victim->touched=epoch_;victim->lastSwitch=epoch_;return *victim;
     }
     RippleFeedbackEntry* find(RippleFeedbackKey key){
         for(auto& e:entries_)if(e.occupied&&e.key==key)return &e;
@@ -63,7 +63,7 @@ public:
     bool record(RippleFeedbackKey key,bool gpu,double ms,uint64_t observed){
         auto* e=find(key);
         if(!e||!validMs(ms)||observed>epoch_||epoch_-observed>maxAge||
-           observed<e->lastSwitch&&epoch_-e->touched>maxAge)return false;
+           observed<e->created||epoch_-e->touched>maxAge)return false;
         // Out-of-order completions must not replace newer observations.
         auto& last=gpu?e->lastGpu:e->lastCpu;
         if(observed<=last)return false;

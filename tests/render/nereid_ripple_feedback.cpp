@@ -36,6 +36,8 @@ int main(){
     // Bounded history evicts old workload keys.
     for(unsigned i=0;i<40;++i){h.advance();auto k=a;k.events=i+1;h.choose(k,base,true);}
     check(!h.record(a,true,1,h.epoch()),"old key evicted");
+    const auto abandoned=h.epoch();h.advance();h.choose(a,base,true);
+    check(!h.record(a,true,1,abandoned),"late sample from prior key generation rejected");
     h.clear();check(h.epoch()==0,"reset");
     std::cout<<"PASS ripple feedback: isolation, invalid samples, probes, preference, safety and expiry\n";
 }
