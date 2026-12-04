@@ -4,6 +4,7 @@
 #include "apps/editor/core/WorldInspect.h"
 #include "engine/world/WorldPersistenceDiagnostics.h"
 #include "engine/game/Script.h"
+#include <aiverselib/BehaviorDiagnostics.h>
 #include <map>
 #include <sstream>
 #include <charconv>
@@ -202,6 +203,7 @@ public:
         Json out=editor::inspectEntity(*sim,*mod,entity,Json::object());
         const World& w=sim->world();
         out.set("ownership",ownership(w,w.resourceConst<world::RegionEntityLedger>(),entity));
+        out.set("aiDiagnostics",lib::inspectAiRuntime(*sim,entity));
         out.set("ref",Json::string(std::to_string(packed)));out.set("epoch",Json::string(epoch));
         out.set("tick",Json::number(int64_t(sim->tick())));return out;
     }
