@@ -1898,6 +1898,7 @@ struct Bench {
         water.setWaterBudget(waterBudget);
         water.setDiscGeomorphEnabled(config.getBool("nereidDiscGeomorph",false));
         water.setDiscGpuGeomorphEnabled(config.getBool("nereidDiscGpuGeomorph",false));
+        water.setOceanFollowCameraEnabled(config.getBool("nereidOceanFollowCamera",false));
         water.prepare(d,camera.eye());
         const float waterDelta=options.previewSeconds>0&&previousWaterPreviewTime>=0
             ?float(std::max(0.0,previewTime-previousWaterPreviewTime)):1.f/60.f;
@@ -2273,6 +2274,8 @@ struct Bench {
                 r.set("nereidWaterUploads",Json::number(int64_t(ws.uploadsAttempted)));
                 r.set("nereidDiscGeomorphUploads",Json::number(int64_t(ws.discGeomorphUploads)));
                 r.set("nereidDiscGpuMorphSteps",Json::number(int64_t(ws.discGpuMorphSteps)));
+                r.set("nereidOceanFollowResidents",Json::number(int64_t(ws.oceanFollowResidents)));
+                r.set("nereidOceanFollowMeshUploads",Json::number(int64_t(ws.oceanFollowMeshUploads)));
             }
             if(options.benchmarkTour){
                 Json eye=Json::array();

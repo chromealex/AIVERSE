@@ -25,7 +25,7 @@ struct NereidSurfaceKey {
     bool useGrade=false;
     bool infinite=false;
     // Infinite ocean ring policy (patchX/Z is then the ring centre).
-    bool oceanRings=false;
+    bool oceanRings=false,oceanFollowCamera=false;
     float oceanInnerCell=0;
     uint16_t oceanInnerCells=0;
 };
@@ -70,9 +70,22 @@ inline double nereidOceanHalfExtent(const lib::nereid::WaterSurfaceMeshOptions& 
     return opts.oceanRings?lib::nereid::oceanRingExtent(opts):double(opts.oceanPatchRadius);
 }
 
+// A flat camera-follow ring mesh is independent of the actual observer.
+// Canonicalize both the upload key and CPU generator inputs; preserve Y.
+inline lib::nereid::WaterSurfaceMeshOptions nereidOceanTemplateOptions(
+        lib::nereid::WaterSurfaceMeshOptions opts,bool infinite){
+    opts.oceanFollowCamera=opts.oceanFollowCamera&&infinite&&opts.oceanRings&&!opts.useGrade;
+    if(opts.oceanFollowCamera){
+        opts.preciseCamera=true;
+        opts.cameraX=opts.cameraZ=0.f;
+        opts.cameraX64=opts.cameraZ64=opts.originX=opts.originZ=0.0;
+    }
+    return opts;
+}
 inline NereidSurfaceKey makeNereidSurfaceKey(uint64_t revision,bool infinite,
         lib::nereid::WaterSurfaceMeshOptions opts,
         lib::nereid::WaterSurfaceStyle style={}) {
+    opts=nereidOceanTemplateOptions(opts,infinite);
     NereidSurfaceKey key;
     key.sourceRevision=revision;
     key.grade=opts.grade;key.useGrade=opts.useGrade;
@@ -90,6 +103,7 @@ inline NereidSurfaceKey makeNereidSurfaceKey(uint64_t revision,bool infinite,
     if(infinite) {
         key.oceanPatchRadius=opts.oceanPatchRadius;
         key.oceanRings=opts.oceanRings;
+        key.oceanFollowCamera=opts.oceanFollowCamera;
         if(opts.oceanRings) {
             key.oceanInnerCell=float(lib::nereid::oceanRingInnerCell(opts));
             key.oceanInnerCells=opts.oceanInnerCells;
@@ -111,7 +125,7 @@ inline bool sameNereidSurfaceKey(const NereidSurfaceKey& a,
         a.maxVertices==b.maxVertices &&
         a.rippleTileGrid==b.rippleTileGrid && a.discGeomorphStep==b.discGeomorphStep &&
         a.oceanPatchRadius==b.oceanPatchRadius &&
-        a.oceanRings==b.oceanRings && a.oceanInnerCell==b.oceanInnerCell &&
+        a.oceanRings==b.oceanRings && a.oceanFollowCamera==b.oceanFollowCamera && a.oceanInnerCell==b.oceanInnerCell &&
         a.oceanInnerCells==b.oceanInnerCells &&
         a.patchX==b.patchX && a.patchZ==b.patchZ &&
         a.originX==b.originX && a.originZ==b.originZ &&
@@ -221,6 +235,7 @@ public:
         if(!body.enabled || !validNereidWaterStyle(style))return std::nullopt;
         const bool infinite=(!geometry || !geometry->enabled) &&
             body.footprint==lib::nereid::WaterFootprint::Infinite;
+        opts=nereidOceanTemplateOptions(opts,infinite);
         NereidPreparedSurface out;
         out.key=makeNereidSurfaceKey(sourceRevision,infinite,opts,style);
         if(infinite) {

@@ -647,6 +647,52 @@ int main() {
         opt.maxVertices=kDiscGeomorphMinVertices-1;
         check(buildWaterSurfaceMesh(disc,nullptr,opt).empty(),"insufficient morph topology refused");
     }
+    // Camera-follow ring template: same local VB/IB at distant world anchors,
+    // moved tile material regions, and no uploads on camera movement.
+    {
+        using namespace lib::nereid;
+        WaterSurfaceMeshOptions ring;
+        ring.oceanRings=true;ring.oceanFollowCamera=true;
+        ring.oceanInnerCell=4;ring.oceanInnerCells=8;ring.oceanPatchRadius=256;
+        ring.rippleTileGrid=2;ring.preciseCamera=true;
+        ring.cameraX64=100000000.25;ring.cameraZ64=-100000001.25;
+        ring.originX=100000000;ring.originZ=-100000000;
+        const auto first=render::NereidSurfaceResident::prepare(infiniteBody,nullptr,99,ring);
+        ring.cameraX64+=400;ring.cameraZ64-=700;ring.originX+=400;ring.originZ-=700;
+        const auto second=render::NereidSurfaceResident::prepare(infiniteBody,nullptr,99,ring);
+        check(first&&second&&first->key.oceanFollowCamera&&first->key.originX==0&&
+              first->key.originZ==0&&render::sameNereidSurfaceUploadKey(first->key,second->key)&&
+              first->cpu.indices==second->cpu.indices,"follow template key independent of camera");
+        check(first->cpu.vertices.size()==second->cpu.vertices.size()&&!first->cpu.tiles.empty(),"follow template topology");
+        for(size_t i=0;i<first->cpu.vertices.size();++i)
+            check(first->cpu.vertices[i].x==second->cpu.vertices[i].x&&
+                  first->cpu.vertices[i].z==second->cpu.vertices[i].z,"follow template local vertices");
+        const auto tile=first->cpu.tiles.front();
+        const auto shifted=translatedOceanTile(tile,100000000.25,-100000001.25);
+        check(shifted.firstIndex==tile.firstIndex&&shifted.indexCount==tile.indexCount&&
+              shifted.centerX-tile.centerX==100000000.25&&shifted.minZ-tile.minZ==-100000001.25,
+              "world tile translation preserves index range");
+        ring.oceanFollowCamera=false;
+        check(!render::sameNereidSurfaceUploadKey(first->key,render::makeNereidSurfaceKey(99,true,ring)),
+              "follow mode residency isolated");
+        WaterTestDevice device;
+        world::NereidWaterScene scene;
+        world::NereidSceneSurface sea;
+        sea.id=77;sea.body=infiniteBody;sea.mesh=ring;
+        scene.setSurfaces({sea});
+        scene.setOceanFollowCameraEnabled(true);
+        Vec3 eye{0_fx,6_fx,0_fx};
+        scene.update(device,&eye);
+        check(scene.stats().oceanFollowResidents==1&&scene.stats().oceanFollowMeshUploads==1,"first follow mesh upload");
+        eye.x=Fixed::fromInt(500);eye.z=Fixed::fromInt(-500);
+        scene.update(device,&eye);
+        check(scene.stats().oceanFollowResidents==1&&scene.stats().uploadsAttempted==0&&
+              scene.stats().oceanFollowMeshUploads==0,"camera crossing no ring VB/IB upload");
+        scene.setOceanFollowCameraEnabled(false);
+        scene.update(device,&eye);
+        check(scene.stats().uploadsAttempted==1&&scene.stats().oceanFollowResidents==0,"legacy fallback rebuild");
+        scene.shutdown(device);
+    }
     // Stage 16: high-altitude water uses a Y-local mesh basis.
     auto highBody=hugeBody;
     highBody.surfaceY=Fixed::fromInt(100000000);

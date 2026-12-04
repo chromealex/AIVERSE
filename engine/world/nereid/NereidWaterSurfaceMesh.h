@@ -84,6 +84,7 @@ struct WaterSurfaceMeshOptions {
     float oceanInnerCell=0;       // metres; 0 = by lod: Near 2, Medium 4, Far 8
     uint16_t oceanInnerCells=16;  // half width of the inner square in cells; even, 4..64
     uint8_t discGeomorphStep=0; // internal opt-in Near disc presentation key, not authored
+    bool oceanFollowCamera=false; // internal centered template residency, host-owned
 };
 struct WaterSurfaceVertex {
     float x=0,y=0,z=0,u=0,v=0,shore=0;
@@ -97,6 +98,12 @@ struct WaterTileRange {
     double minX=0,maxX=0,minZ=0,maxZ=0;
     bool materialSampleContinues=false; // reuse preceding contiguous ring sample
 };
+// Translate material sampling bounds independently of local geometry bounds.
+inline WaterTileRange translatedOceanTile(WaterTileRange tile,double x,double z){
+    tile.centerX+=x;tile.minX+=x;tile.maxX+=x;
+    tile.centerZ+=z;tile.minZ+=z;tile.maxZ+=z;
+    return tile;
+}
 struct WaterSurfaceMesh {
     std::vector<WaterSurfaceVertex> vertices;
     std::vector<uint32_t> indices;

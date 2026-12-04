@@ -155,6 +155,7 @@ struct NereidSceneStats {
     size_t estimatedBytesAdmitted=0; // legacy metric name: now exact VB+IB array bytes
     size_t preparedBytes=0, budgetDeferred=0;
     size_t discGeomorphUploads=0,discGpuMorphSteps=0;
+    size_t oceanFollowResidents=0,oceanFollowMeshUploads=0;
     size_t asyncPreparing=0, asyncDiscarded=0, stagingReservedBytes=0;
     size_t flowBuilds=0,flowUploads=0,flowPending=0,flowKnownBytes=0;
 };
@@ -177,6 +178,8 @@ class NereidWaterScene final {
         uint64_t flowRevision=1;
         uint64_t preparedFlowRevision=0,preparedFlowMeshRevision=0,preparedFlowResolverRevision=0;
         double flowAnchorX=0,flowAnchorZ=0;
+        double oceanFollowX=0,oceanFollowZ=0;
+        bool flowFollowCamera=false;
         std::shared_ptr<const render::NereidFlowTextureVersion> flow;
     };
 public:
@@ -230,6 +233,8 @@ public:
                 }
                 slot.flow=std::move(old.flow);
                 slot.flowAnchorX=old.flowAnchorX;slot.flowAnchorZ=old.flowAnchorZ;
+                slot.oceanFollowX=old.oceanFollowX;slot.oceanFollowZ=old.oceanFollowZ;
+                slot.flowFollowCamera=old.flowFollowCamera;
                 slot.preparedFlowRevision=old.preparedFlowRevision;
                 slot.preparedFlowMeshRevision=old.preparedFlowMeshRevision;
                 slot.preparedFlowResolverRevision=old.preparedFlowResolverRevision;
@@ -489,6 +494,7 @@ public:
     void setWaterBudget(const render::NereidWaterBudget& budget){waterBudget_=budget;}
     void setDiscGeomorphEnabled(bool enabled){discGeomorphEnabled_=enabled;}
     void setDiscGpuGeomorphEnabled(bool enabled){discGpuGeomorphEnabled_=enabled;}
+    void setOceanFollowCameraEnabled(bool enabled){oceanFollowCameraEnabled_=enabled;}
     void update(gfx::Device& device,const Vec3* observer=nullptr,
             const std::function<Vec3(uint64_t,Vec3,Vec3)>& resolveFlow={},
             uint64_t flowResolverRevision=0) {
@@ -504,6 +510,7 @@ public:
         if(slots_.empty()){nextUpload_=0;return;}
         for(auto& slot:slots_) {
             slot.visible=visibleFrom(slot.source,observer,visibilityRange_);
+            if(observer){slot.oceanFollowX=observer->x.toDouble();slot.oceanFollowZ=observer->z.toDouble();}
             if(slot.visible)++stats_.visible;
             if(!slot.source.body.enabled) {
                 slot.flow.reset();
@@ -542,8 +549,12 @@ public:
                 opts.cameraX=float(opts.cameraX64);
                 opts.cameraZ=float(opts.cameraZ64);
             }
-            applyWaterMeshBasis(opts,slot.source);
             const auto* geometry=slot.source.useGeometry?&slot.source.geometry:nullptr;
+            const bool ringOcean=(!geometry||!geometry->enabled)&&
+                slot.source.body.footprint==lib::nereid::WaterFootprint::Infinite;
+            opts.oceanFollowCamera=oceanFollowCameraEnabled_&&observer&&ringOcean&&opts.oceanRings&&!opts.useGrade;
+            applyWaterMeshBasis(opts,slot.source);
+            opts=render::nereidOceanTemplateOptions(opts,ringOcean);
             if(!slot.gpu->needsUpdate(slot.source.body,geometry,
                                       slot.revision,opts,slot.source.style)) {
                 slot.gpu->setDrawStyle(slot.source.style);
@@ -619,6 +630,8 @@ public:
             ++stats_.uploadsAttempted;
             stats_.estimatedBytesAdmitted+=bytes;
             const auto result=slot.gpu->uploadPrepared(device,*slot.prepared);
+            if(result==render::NereidSurfaceUpdate::Uploaded&&slot.prepared->key.oceanFollowCamera)
+                ++stats_.oceanFollowMeshUploads;
             if(result==render::NereidSurfaceUpdate::Uploaded&&slot.prepared->key.discGeomorphStep)
                 ++stats_.discGeomorphUploads;
             if(result!=render::NereidSurfaceUpdate::Failed) {
@@ -640,17 +653,24 @@ public:
             if(basis.sourceRevision!=slot.revision){++stats_.flowPending;continue;}
             const bool infinite=(!source.useGeometry||!source.geometry.enabled)&&
                 source.body.footprint==lib::nereid::WaterFootprint::Infinite;
-            const double anchorX=infinite?basis.originX:0,anchorZ=infinite?basis.originZ:0;
+            // Flow maps keep their own snapped WORLD anchor, independent
+            // of the canonical zero-centered mesh. Padding covers movement
+            // over a full snap cell without forcing a per-frame field upload.
+            const bool follow=basis.oceanFollowCamera;
+            if(follow)++stats_.oceanFollowResidents;
+            const double step=follow?double(basis.oceanInnerCell)*basis.oceanInnerCells*.5:0.0;
+            const double anchorX=follow?lib::nereid::oceanRingCentre(slot.oceanFollowX,step):(infinite?basis.originX:0);
+            const double anchorZ=follow?lib::nereid::oceanRingCentre(slot.oceanFollowZ,step):(infinite?basis.originZ:0);
             if(slot.flow&&slot.preparedFlowRevision==slot.flowRevision&&
                slot.preparedFlowMeshRevision==slot.revision&&
                slot.flow->resolvedTransfer==bool(resolveFlow)&&
                (!resolveFlow||(flowResolverRevision&&slot.preparedFlowResolverRevision==flowResolverRevision))&&
-               slot.flowAnchorX==anchorX&&slot.flowAnchorZ==anchorZ)continue;
+               slot.flowAnchorX==anchorX&&slot.flowAnchorZ==anchorZ&&slot.flowFollowCamera==follow)continue;
             if(stats_.flowBuilds>=maxUploadsPerFrame_){++stats_.flowPending;continue;}
             ++stats_.flowBuilds;nextFlow_=(index+1)%count;
             NereidFlowMapOptions options;
             if(infinite) {
-                const double radius=render::nereidOceanHalfExtent(source.mesh);
+                const double radius=render::nereidOceanHalfExtent(source.mesh)+(follow?step*.5:0.0);
                 const double centreX=render::nereidOceanMeshCentre64(anchorX,source.mesh);
                 const double centreZ=render::nereidOceanMeshCentre64(anchorZ,source.mesh);
                 options.infinitePatch=NereidFlowBounds{centreX-radius,centreZ-radius,centreX+radius,centreZ+radius};
@@ -667,6 +687,7 @@ public:
                 bool(resolveFlow),slot.flow,&created);
             if(replacement) {
                 slot.flow=std::move(replacement);slot.flowAnchorX=anchorX;slot.flowAnchorZ=anchorZ;
+                slot.flowFollowCamera=follow;
                 slot.preparedFlowRevision=slot.flowRevision;slot.preparedFlowMeshRevision=slot.revision;
                 slot.preparedFlowResolverRevision=flowResolverRevision;
                 if(created)++stats_.flowUploads;
@@ -703,13 +724,19 @@ public:
             const auto& basis=slot.gpu->key();
             // Legacy external confluence callbacks remain on their established
             // path until supplied to field preparation; never drop that input.
-            const auto flowBinding=slot.flow&&(!transferFlow||slot.flow->resolvedTransfer)&&
+            const bool follow=basis.oceanFollowCamera;
+            const double offsetX=follow?slot.oceanFollowX:0.0,offsetZ=follow?slot.oceanFollowZ:0.0;
+            const double step=follow?double(basis.oceanInnerCell)*basis.oceanInnerCells*.5:0.0;
+            const bool matchingFlow=slot.flowFollowCamera==follow&&(!follow||
+                (slot.flowAnchorX==lib::nereid::oceanRingCentre(offsetX,step)&&
+                 slot.flowAnchorZ==lib::nereid::oceanRingCentre(offsetZ,step)));
+            const auto flowBinding=slot.flow&&matchingFlow&&(!transferFlow||slot.flow->resolvedTransfer)&&
                 slot.preparedFlowMeshRevision==basis.sourceRevision?
                 slot.flow->binding(worldOriginX,worldOriginZ):render::NereidFlowBinding{};
             const auto transform=render::mat4::translate({
-                float(basis.originX-worldOriginX),
+                float(basis.originX+offsetX-worldOriginX),
                 float(basis.originY-worldOriginY),
-                float(basis.originZ-worldOriginZ)});
+                float(basis.originZ+offsetZ-worldOriginZ)});
             // A resident, matching flow texture already resolves current
             // and whitewater per fragment. Do not repeat fixed-point field
             // queries for every tile just to upload unused fallback values.
@@ -752,7 +779,8 @@ public:
                 render::NereidRippleSelectionQuery selection{};
                 render::float4 wind{},whitewater{};
                 bool sampled=false;
-                for(const auto& tile:slot.gpu->tiles()) {
+                for(const auto& residentTile:slot.gpu->tiles()) {
+                    const auto tile=follow?lib::nereid::translatedOceanTile(residentTile,offsetX,offsetZ):residentTile;
                     if(tile.indexCount){++drawStats_.draws;drawStats_.triangles+=tile.indexCount/3;}
                     if(!tile.materialSampleContinues || !sampled) {
                         const auto rippleBudget=observer_?render::nereidDistantRipplePresentationBudget(viewBudget,observer_->x.toDouble(),observer_->z.toDouble(),
@@ -779,7 +807,7 @@ public:
                         whitewater=whitewaterAt(tile.centerX,tile.centerZ);
                         sampled=true;
                     }
-                    slot.gpu->drawTile(renderer,transform,tile,
+                    slot.gpu->drawTile(renderer,transform,residentTile,
                                        packet.rings,packet.shapes,wind,
                                        whitewater,flowBinding,selection);
                 }
@@ -834,7 +862,7 @@ public:
     }
 private:
     render::NereidWaterBudget waterBudget_{};
-    bool discGeomorphEnabled_=false,discGpuGeomorphEnabled_=false;
+    bool discGeomorphEnabled_=false,discGpuGeomorphEnabled_=false,oceanFollowCameraEnabled_=false;
     render::NereidFlowTextureCache flowTextures_;
     size_t nextFlow_=0;
     std::vector<Slot> slots_;
