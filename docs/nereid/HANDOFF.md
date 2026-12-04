@@ -4553,3 +4553,11 @@ The exploratory Studio camera used degrees where radians were required and showe
 ## 2026-12-04 • Android scene comparison
 
 Initial APK launch entered the menu. Excluded its timing. Used map 0 in spectator mode with GLES for both comparisons. In the second pair captured the screen after four five-second windows, both displays at 0:20. Galaxy A05s SM-A057F, 1200 × 540, arm64 libmain.so SHA-256 prefix 1d266080a2b73d09, classes.dex 99105b64a2eaa6fc for both. Map streamedWorld.nereidWater used a 6 km ring ocean at Y=2 over the same valley with a river. Dry control omitted that block. Application windows 54.2/56.5/56.3/56.0 vs 14.5/14.0/13.9/14.0 fps. Roofs remained visible above the flooded ground. No performance acceptance. Earlier evidence at ea9bfcfef became stale after the mandatory update to this log. Record again after the roadmap change and use the separate agent handoff for subsequent evidence-only notes.
+
+## 2026-12-04 • Mobile shading investigation
+
+Baseline 018000ea8b0abf3ac7aeb33e9187388ad1cfb561. GLES single-compare requires low shadows, whereas terrain ray shadows and screen-space reflection tracing require high shadows. Evaluate removing statically unreachable work while retaining captured depth, refraction, all wave trains, ripple support and current advection. Use the original Android ocean pack, screen scale and camera. Compare against the production shader and discard any regression. Diagnostics use a different pipeline and are not production timings.
+
+Low-shadow trace exclusion alone measured 68.1–68.7 ms median, down from 71.7 ms. Next isolate tiles without current or ripple contributions. Keep waves and depth optics. Require dynamic tiles, diagnostics and unavailable optional pipelines to retain the complete shader.
+
+The optional wave-only program gave 67.9–68.4 ms vs 68.1–68.7 ms without it. This alone is insufficient to justify a new program. Probe statically indexed wave terms in the mobile variant, keeping all six inputs and their order, before selecting changes for integration.

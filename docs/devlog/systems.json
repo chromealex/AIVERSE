@@ -679,8 +679,8 @@
           "id": "nereid-ocean-acceptance",
           "title": "Приёмка LOD океана для больших миров",
           "titleEn": "Ocean LOD acceptance for large worlds",
-          "text": "Проверили вид из-под воды и стыки с берегом в редакторе. На Galaxy A05s океан радиусом 6 км отображается, но в тестовой сцене при 1200 × 540 частота падает с 56 до 14 кадров/с. Оптимизируем отрисовку воды.",
-          "textEn": "Underwater views and shoreline joins passed review in the native renderer and editor. On Galaxy A05s the 6 km ocean renders, but frame rate in the 1200 × 540 test scene drops from 56 to 14 fps. Water rendering still needs optimization."
+          "text": "Проверили вид из-под воды и стыки с берегом в редакторе. На Galaxy A05s океан радиусом 6 км отображается, но в тестовой сцене при 1200 × 540 частота падает с 56 до 14 кадров/с. Проверяем, как ускорить шейдер воды на мобильных GPU.",
+          "textEn": "Underwater views and shoreline joins passed review in the native renderer and editor. On Galaxy A05s the 6 km ocean renders, but frame rate in the 1200 × 540 test scene drops from 56 to 14 fps. Mobile water shading is being profiled."
         },
         {
           "status": "done",

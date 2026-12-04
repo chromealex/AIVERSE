@@ -28,10 +28,18 @@
     "    float phaseWarp=0.65*sin(p.x*0.37+sin(p.y*0.29))+0.4*sin(p.y*0.53-p.x*0.19);\n" \
     "    const vec4 wv[6] = vec4[6](vec4(0.951,0.309,0.61,0.060),vec4(-0.454,0.891,0.97,0.045),vec4(0.588,-0.809,1.63,0.036),vec4(-0.978,-0.208,2.71,0.026),vec4(0.139,0.990,4.37,0.018),vec4(0.743,0.669,6.91,0.012));\n" \
     "    vec2 g=vec2(0.0);\n" \
+    "#ifdef AIVERSE_MOBILE_SINGLE_COMPARE\n" \
+    "    // Constant subscripts let GLES fold each frequency and direction.\n" \
+    "    #define NEREID_TERM(i) { float ph=dot(p,wv[i].xy)*wv[i].z+intrinsicTime*sqrt(wv[i].z)*1.3+(tagged?phaseWarp:0.0); g+=wv[i].xy*(wv[i].z*wv[i].w*cos(ph)); }\n" \
+    "    NEREID_TERM(0) NEREID_TERM(1) NEREID_TERM(2)\n" \
+    "    NEREID_TERM(3) NEREID_TERM(4) NEREID_TERM(5)\n" \
+    "    #undef NEREID_TERM\n" \
+    "#else\n" \
     "    for(int i=0;i<6;++i) {\n" \
     "        float ph=dot(p,wv[i].xy)*wv[i].z+intrinsicTime*sqrt(wv[i].z)*1.3+(tagged?phaseWarp:0.0);\n" \
     "        g+=wv[i].xy*(wv[i].z*wv[i].w*cos(ph));\n" \
     "    }\n" \
+    "#endif\n" \
     "    vec2 q=p*.9+vec2(intrinsicTime*.11,-intrinsicTime*.07);\n" \
     "    if(tagged)q+=vec2(sin(p.y*.37+p.x*.17),cos(p.x*.43-p.y*.23))*1.7;\n" \
     "    vec2 qi=floor(q),qf=fract(q),qu=qf*qf*(3.0-2.0*qf);\n" \
