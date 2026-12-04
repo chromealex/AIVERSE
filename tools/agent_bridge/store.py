@@ -82,6 +82,8 @@ class Store:
                 CREATE TABLE IF NOT EXISTS bridge_tokens(
                     hash TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES bridge_sessions(id),
                     role TEXT NOT NULL CHECK(role IN ('agent','device')));
+                CREATE TABLE IF NOT EXISTS bridge_bound_device(
+                    session TEXT PRIMARY KEY REFERENCES bridge_sessions(id));
                 CREATE TABLE IF NOT EXISTS bridge_pairing(
                     hash TEXT PRIMARY KEY, session TEXT NOT NULL UNIQUE REFERENCES bridge_sessions(id),
                     expires INTEGER NOT NULL);
@@ -134,6 +136,10 @@ class Store:
         with self.transaction() as db:
             scope = self._scope(db, token, "agent")
             sid = scope["id"]
+            require(db.execute("SELECT 1 FROM bridge_bound_device WHERE session=?",(sid,)).fetchone() is None,
+                    "device already paired; create a fresh session")
+            require(db.execute("SELECT 1 FROM bridge_feedback WHERE session=?",(sid,)).fetchone() is None,
+                    "session already used; create a fresh session")
             expires = min(scope["expires"], int(time.time()) + 300)
             db.execute("DELETE FROM bridge_pairing WHERE session=?", (sid,))
             db.execute("INSERT INTO bridge_pairing VALUES(?,?,?)",
@@ -152,6 +158,11 @@ class Store:
                     and row["pairing_expires"]>now and row["build"]==build
                     and row["project"]==project,"pairing refused")
             sid=row["id"]
+            require(db.execute("SELECT 1 FROM bridge_bound_device WHERE session=?",(sid,)).fetchone() is None,
+                    "pairing refused")
+            require(db.execute("SELECT 1 FROM bridge_feedback WHERE session=?",(sid,)).fetchone() is None,
+                    "pairing refused")
+            db.execute("INSERT INTO bridge_bound_device VALUES(?)",(sid,))
             # Exactly one current device credential per development session.
             db.execute("DELETE FROM bridge_tokens WHERE session=? AND role='device'",(sid,))
             db.execute("INSERT INTO bridge_tokens VALUES(?,?,?)",(digest(token.encode()),sid,"device"))
@@ -169,7 +180,7 @@ class Store:
             ids = [r[0] for r in db.execute(
                 "SELECT id FROM bridge_sessions WHERE revoked=1 OR expires<=?",(int(time.time()),))]
             for sid in ids:
-                for table in ("bridge_patches","bridge_feedback","bridge_tokens","bridge_pairing"):
+                for table in ("bridge_patches","bridge_feedback","bridge_tokens","bridge_pairing","bridge_bound_device"):
                     db.execute("DELETE FROM "+table+" WHERE session=?",(sid,))
                 db.execute("DELETE FROM bridge_sessions WHERE id=?",(sid,))
             return len(ids)
