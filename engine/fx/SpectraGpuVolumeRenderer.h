@@ -144,7 +144,20 @@ private:
         auto* timing=timingClient_.prepare(d,settings.timingQualityKey,settings.timingQuality,uint32_t(f.width),uint32_t(f.height));
         if(timing){
             const auto limits=timing->governor.limits(effective.steps,effective.shadowSteps,selectedLevel);
-            effective.steps=limits.steps;effective.shadowSteps=limits.shadows;selectedLevel=limits.detail;
+            // The screen policy floor is explicit; never exceed its prior budget.
+            effective.steps=settings.screenQuality.enabled?
+                std::min(effective.steps,std::max(limits.steps,settings.screenQuality.minSteps)):limits.steps;
+            effective.shadowSteps=limits.shadows;
+            // Do not extinguish a pure effect solely because every active part
+            // requires a higher authored tier. Screen-space fade can still hide it.
+            float floorLevel=0;
+            if(!gas&&program.count){
+                uint32_t minimum=3;
+                for(uint32_t i=0;i<program.count;++i)
+                    minimum=std::min(minimum,uint32_t(program.parts[i].flags.x)>>16u);
+                floorLevel=float(minimum);
+            }
+            selectedLevel=std::min(selectedLevel,std::max(limits.detail,floorLevel));
         }
         if(selectedLevel!=float(detail)&&!functional::compileGpuProgramContinuous(definition,seconds,selectedLevel,program))
             return fail("Adaptive functional program rejected");
