@@ -67,6 +67,7 @@ struct EncMobDef {
 };
 struct EncounterRules {
     bool enabled = false;
+    uint32_t maxWaveRestTicks = 0; // opt-in ordinary-wave pacing, never affects boss windows
     std::vector<EncAttack> attacks;
     lg::TelegraphSet telegraphs;
     std::vector<EncBossDef> bosses;
@@ -143,7 +144,10 @@ public:
     // presentation / Lua
     lg::TelegraphView view(const EncCast& c, uint32_t tick) const;
     EncStatusKind statusKind(int status) const { return status >= 0 && size_t(status) < statusKinds_.size() ? statusKinds_[size_t(status)] : EncStatusKind::Other; }
-    bool wavesAllowed(Simulation& sim, uint8_t player) const;   // schedule gate for ordinary waves (Lua)
+    bool wavesAllowed(Simulation& sim, uint8_t player) const;   // schedule and pacing gate for ordinary waves (Lua)
+    // Trusted gameplay owner requests only; revalidate live participant. Rest starts next tick.
+    bool requestWaveRest(Simulation& sim,uint8_t player,uint32_t duration) const;
+    bool waveChallengeAllowed(Simulation& sim,uint8_t player) const;
 
     static EncounterRules parse(const Json& j, const Rules& rules, uint32_t tickRate);
 
