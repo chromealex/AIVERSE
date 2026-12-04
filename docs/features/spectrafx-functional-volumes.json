@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Partial: shared functional HDR sampler, tighter active bounds, adaptive feature-scale step hint, three persistent fence-gated upload slots. Graph/scene and hybrid integration pending.",
+      "note": "Partial: shared gas, functional and hybrid HDR source variants; bounded heat/velocity coupling and persistent upload slots. Graph/scene and mobile integration pending.",
       "evidence": []
     },
     "architecture": {
@@ -75,7 +75,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Desktop fixture extended with conservative packed bounds checks; separate local Python rotated-envelope math test passed 100000 cases. Exact-source build, CTest and GPU execution not run.",
+      "note": "Hybrid settings and buffer/stride shader contract fixture added. Eight source-level consistency checks passed; standalone approximate CPU hybrid preview generated. Exact-source build, CTest, shader compilation and GPU execution not run.",
       "evidence": []
     },
     "handoff": {
