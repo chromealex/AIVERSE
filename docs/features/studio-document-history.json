@@ -32,6 +32,7 @@
     "apps/studio-native/tests/StudioModelPickingTests.cpp",
     "apps/studio-native/tests/StudioMoveJournalTests.cpp",
     "apps/studio-native/tests/StudioOwnerHistoryTests.cpp",
+    "apps/studio-native/tests/StudioSessionTests.cpp",
     "apps/studio-web/src/components/AssetImportSettings.tsx",
     "apps/studio-web/src/components/AssetReferencePicker.tsx",
     "apps/studio-web/src/components/AssetTrashDialog.css",
