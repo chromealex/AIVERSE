@@ -72,6 +72,16 @@ Read `AGENTS.md`, `docs/nereid/ARCHITECTURE.md`,
   avoid changing unrelated Metal/planetary/legacy paths without their own
   acceptance.
 
+Adaptive optical detail follows the same automatic quality contract but has
+independent native acceptance evidence. Preserve the undistorted shore mask,
+absorption/depth tint, Fresnel and reflection; only unresolved contact wake,
+foam breakup and refraction distortion may fade smoothly. Do not equate
+approval of wave filtering with optical approval. Combined candidates need
+their own native visual and performance evidence. Diagnostic
+`AIVERSE_NEREID_OPTICS_LOD=auto|1|0` follows the same mode/fallback policy.
+Current optical candidate and combined variant are not physically validated;
+see `docs/nereid/ocean-lod.md`.
+
 **Implementation status:** the current GLES Low tiled-ring candidate in
 `engine/render/NereidWaveShaders.h`, `Shaders.h` and `Renderer3D.cpp` is
 still an experimental shader; `AIVERSE_NEREID_WAVE_LOD=1` forces it for A/B; its

@@ -1,7 +1,8 @@
 // Opt-in EGL test. Build with C++20, the repository include root, EGL and GLESv3.
 // An optional argument supplies a previously exported production kLitFS body.
 // --profile: synchronized fragment-only timing at 1200x540; no scene capture or FPS claim.
-// --wave-lod: fixed-time image comparison; --wave-lod-profile: also time both variants.
+// --wave-lod / --optics-lod / --combined-lod: fixed-time image comparisons.
+// Add -profile to also time both variants.
 #include "engine/gfx/ColorSpace.h"
 #include "engine/render/Shaders.h"
 #include <EGL/egl.h>
@@ -27,7 +28,7 @@ void require(bool ok, const char* message) {
     if (!ok) { std::fprintf(stderr,"FAIL: %s\n",message); std::exit(1); }
 }
 
-GLuint program(bool hdr, bool mobile, bool hardware, const std::string& fragment,bool waveLod=false) {
+GLuint program(bool hdr, bool mobile, bool hardware, const std::string& fragment,bool waveLod=false,bool opticsLod=false) {
     const std::string prefix=std::string("#version 300 es\nprecision highp float;\nprecision highp int;\n")+
         (hardware ? "#define AIVERSE_HW_SHADOW 1\n" : "")+aiverse::gfx::colorShaderPrefix(false,hdr);
     GLuint p=glCreateProgram();
@@ -35,7 +36,8 @@ GLuint program(bool hdr, bool mobile, bool hardware, const std::string& fragment
         GLuint shader=glCreateShader(type);
         const auto source=prefix+(type==GL_VERTEX_SHADER ? std::string(kLitVS) :
             std::string(mobile ? "#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n" : "")+
-            (waveLod ? "#define AIVERSE_NEREID_WAVE_LOD 1\n" : "")+fragment);
+            (waveLod ? "#define AIVERSE_NEREID_WAVE_LOD 1\n" : "")+
+            (opticsLod ? "#define AIVERSE_NEREID_OPTICS_LOD 1\n" : "")+fragment);
         const char* code=source.c_str();
         glShaderSource(shader,1,&code,nullptr);
         glCompileShader(shader);
@@ -188,11 +190,14 @@ Image render(GLuint p,float time,int mode,bool profile=false,float scale=1.f,
 }
 
 int main(int argc,char** argv) {
-    require(argc<=2,"usage: nereid_gles_parity [reference-shader | --profile | --wave-lod | --wave-lod-profile]");
+    require(argc<=2,"usage: nereid_gles_parity [reference-shader | --profile | --{wave,optics,combined}-lod[-profile]]");
     const std::string option=argc==2?argv[1]:"";
     const bool profile=option=="--profile";
-    const bool lodProfile=option=="--wave-lod-profile";
-    const bool lod=option=="--wave-lod"||lodProfile;
+    const bool combined=option=="--combined-lod"||option=="--combined-lod-profile";
+    const bool waveLod=combined||option=="--wave-lod"||option=="--wave-lod-profile";
+    const bool opticsLod=combined||option=="--optics-lod"||option=="--optics-lod-profile";
+    const bool lodProfile=option=="--wave-lod-profile"||option=="--optics-lod-profile"||option=="--combined-lod-profile";
+    const bool lod=waveLod||opticsLod;
     if (profile||lodProfile) { width=1200; height=540; }
     std::string reference=kLitFS;
     if (argc==2 && !profile && !lod) {
@@ -226,8 +231,9 @@ int main(int argc,char** argv) {
         GLuint vbo=0, textures[7]={};
         inputs(hardware,vbo,textures);
         auto before=profile ? 0u : program(hdr,argc==2,hardware,reference);
-        auto after=program(hdr,true,hardware,kLitFS,lod);
+        auto after=program(hdr,true,hardware,kLitFS,waveLod,opticsLod);
         if (lod) {
+            std::printf("LOD variant waves=%d optics=%d\n",waveLod,opticsLod);
             // Orthographic fixtures vary projected metres/pixel independently
             // of camera height. The far candidates retain identical geometry.
             for (float tag : {-1.f,-1.25f,-2.f,-2.25f}) {
@@ -250,7 +256,9 @@ int main(int argc,char** argv) {
                             if(i>=4&&i%4!=3&&b[i]!=b[i%4])variation=true;
                         }
                         require(variation,"uniform wave LOD candidate");
-                        if(!marked||scale==1.f)require(peak<=1,"near/unmarked wave LOD drift");
+                        // Optics-only cannot change a frame without a capture.
+                        if(!marked||scale==1.f||(!waveLod&&mode==0))
+                            require(peak<=1,"near/unmarked/no-optics LOD drift");
                         else filteredDifference|=peak>1;
                         std::printf("wave-lod hw=%d hdr=%d tag=%.2f scale=%.0f mode=%d t=%.1f peak=%d mean=%.6f\n",
                                     hardware,hdr,tag,scale,mode,time,peak,double(sum)/a.size());
@@ -313,8 +321,8 @@ int main(int argc,char** argv) {
     eglDestroyContext(display,context);
     eglTerminate(display);
     if (lod) {
-        require(filteredDifference,"wave LOD never changed the distant marked fixture");
-        std::puts("WAVE LOD COMPLETE (near/unmarked parity; distant quality review required)");
+        require(filteredDifference,"LOD never changed the distant marked fixture");
+        std::puts("LOD COMPLETE (near/unmarked parity; distant quality review required)");
     } else if (profile) std::puts("PROFILE COMPLETE (synthetic sync wall time; no scene capture)");
     else require(worst<=1,"more than one code value of drift");
 }
