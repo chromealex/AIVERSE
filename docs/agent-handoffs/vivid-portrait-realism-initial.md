@@ -10,3 +10,5 @@ Base 29f152245 with origin/main 0e4958465. Compare VIVID ocular shading against 
 Base 50bf31131. Fit the wet margin to the mirrored hm08 lid loops. Preserve shape and skin attachment across identities, blinks and squints. Compare matched native captures against vmx8req7n and the Epic reference.
 
 Base 73fe46732 with origin/main 386f44a1d. Compare resting aperture and full blink across 14 portraits against lid.Fr4w9C, vmx8runwe and Epic. Preserve narrower eyes and independent blink channels.
+
+Base 783826b14 with origin/main 386f44a1d. Compare individual eyebrow growth direction, density and taper with vmx8s9jef and Epic. Verify consistent maps across hairstyles and both packs, including mip coverage and mirrored UV islands.

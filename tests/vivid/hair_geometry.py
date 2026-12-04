@@ -21,10 +21,19 @@ def check_root_tile(data):
         assert alpha.crop((0,1022,1024,1024)).getextrema()[1]<64
 
 
-def check_fibres(archive, folder):
+def check_fibres(archive, folder, individual):
     from io import BytesIO
     from PIL import Image
     files = {"eyebrow001.png","eyebrow007.png","eyebrow009.png","eyelashes01.png"}
+    if individual:
+        profiles = {"001":("ama","mira","dawit","arjun"),
+                    "007":("zuri","leila","sol","kofi","omar","mateo"),
+                    "009":("iris","yuna","luca","ren")}
+        files = {f"{key}-brow{style}.png" for style,keys in profiles.items()
+                 for key in keys if folder+key+"-bare.gltf" in archive.namelist()}
+        assert len(files)==7
+        assert len({archive.read(folder+uri) for uri in files})==7
+        files.add("eyelashes01.png")
     used = set()
     for name in archive.namelist():
         if not name.startswith(folder) or not name.endswith(".gltf"):
@@ -39,6 +48,8 @@ def check_fibres(archive, folder):
             tex = mat["pbrMetallicRoughness"]["baseColorTexture"]["index"]
             uri = doc["images"][doc["textures"][tex]["source"]]["uri"]
             assert uri in files and (uri=="eyelashes01.png")== (role=="Lashes")
+            if individual and role=="Brows":
+                assert uri.split("-")[0]==name[len(folder):].split("-")[0]
             used.add(uri)
             roles.add(role)
         assert roles==(set() if name.endswith("/clay.gltf") else {"Brows","Lashes"})
@@ -55,7 +66,8 @@ def check_fibres(archive, folder):
                 "eyelashes01.png": [(50,20,300,140),(50,166,300,280),
                                     (212,295,421,390),(227,401,437,501)]}
             means = []
-            for box in regions[filename]:
+            profile = "eye"+filename.split("-")[1] if "-" in filename else filename
+            for box in regions[profile]:
                 region = alpha.resize((256,256), Image.Resampling.BOX).crop(tuple(v//2 for v in box))
                 hist = region.histogram()
                 count = sum(hist)
@@ -67,7 +79,7 @@ def check_fibres(archive, folder):
             print(folder,filename,"filtered alpha",means)
 
 
-def check(pack, atlas_check=False, fine=False, fibres=False):
+def check(pack, atlas_check=False, fine=False, fibres=False, individual=False):
     with zipfile.ZipFile(pack) as archive:
         actors = "VividActors/LICENSE.txt" in archive.namelist()
         root = "VividActors" if actors else "VividHeads"
@@ -79,8 +91,8 @@ def check(pack, atlas_check=False, fine=False, fibres=False):
             assert struct.unpack_from(">II", atlas, 16) == (1024,1024) and atlas[25] == 6
             if atlas_check:
                 check_root_tile(atlas)
-            if fibres:
-                check_fibres(archive,folder)
+            if fibres or individual:
+                check_fibres(archive,folder,individual)
             shapes = set()
             for style in ("bare","clay","bob","short","curls","long","waves"):
                 name = "clay" if style == "clay" else identity+"-"+style
@@ -168,5 +180,36 @@ def check(pack, atlas_check=False, fine=False, fibres=False):
             print(root, family, "five distinct fitted styles, bare and clay verified")
 
 
+def compare_brows(pack, previous, busts):
+    """Measure shaft separation relative to the shared maps, independent of lighting."""
+    from io import BytesIO
+    import numpy as np
+    from PIL import Image
+
+    def measure(data):
+        alpha = np.asarray(Image.open(BytesIO(data)))[:,:,3]/255
+        return alpha.sum(), (alpha>.7).sum(), np.abs(np.diff(alpha,axis=0)).sum()/alpha.sum()
+
+    with zipfile.ZipFile(pack) as actors, zipfile.ZipFile(previous) as old, zipfile.ZipFile(busts) as heads:
+        maps = [name for name in actors.namelist() if "-brow" in name and name.endswith(".png")]
+        assert len(maps)==14 and len({actors.read(name) for name in maps})==14
+        for family in ("Female","Male"):
+            for file in ("heads.bin","eyelashes01.png","vivid-strands.png"):
+                path = f"VividActors/{family}/{file}"
+                assert actors.read(path)==old.read(path),path
+        for name in sorted(maps):
+            data = actors.read(name)
+            assert data==heads.read(name.replace("VividActors/","VividHeads/"))
+            folder, file = name.rsplit("/",1)
+            shared = old.read(folder+"/eye"+file.split("-")[1])
+            coverage, dense, edges = np.divide(measure(data),measure(shared))
+            assert .6<coverage<1 and .5<dense<.9 and edges>1.1, name
+            print(name,"relative coverage, dense pixels and edge energy",np.round([coverage,dense,edges],3))
+
+
 if __name__ == "__main__":
-    check(sys.argv[1], "--atlas" in sys.argv[2:], "--fine" in sys.argv[2:], "--fibres" in sys.argv[2:])
+    check(sys.argv[1], "--atlas" in sys.argv[2:], "--fine" in sys.argv[2:], "--fibres" in sys.argv[2:],
+          "--brows" in sys.argv[2:])
+    if "--compare-brows" in sys.argv:
+        i = sys.argv.index("--compare-brows")
+        compare_brows(sys.argv[1],sys.argv[i+1],sys.argv[i+2])

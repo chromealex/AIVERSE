@@ -9,7 +9,7 @@ def unit(v):
     return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-10)
 
 
-def facial_fibres(folder):
+def facial_fibres(folder, brows):
     """Rasterize tapered hairs on the pinned brow and eyelid attachment UVs."""
     from PIL import Image, ImageDraw
 
@@ -17,7 +17,6 @@ def facial_fibres(folder):
     # the shaft and its tip before building the engine's texture mip chain.
     scale = 6
     t = np.linspace(0, 1, 17)
-    rng = np.random.default_rng(377)
     def strand(x, y, width, opacity):
         dx, dy = np.gradient(x), np.gradient(y)
         r = width*.5*(1-.94*t**2)*(.54+.46*np.minimum(1,5*t))*scale/np.maximum(.001, np.hypot(dx,dy))
@@ -32,31 +31,53 @@ def facial_fibres(folder):
 
     # Centreline and half-height from the inner brow to the tail. The lower
     # island runs in reverse, with a different vertical offset for each mesh.
-    for style, centre, radius, offset, count, width in (
-        (1,[218,194,182,178,181,200,239],[28,24,18,15,14,10,4],137,230,2.35),
-        (7,[256,244,242,243,242,243,251],[15,11,9,8,7,5,2],120,114,1.85),
-        (9,[253,221,206,207,211,227,250],[23,51,59,50,46,42,13],189,508,3.05)):
+    profiles = {
+        1: ([218,194,182,178,181,200,239],[28,24,18,15,14,10,4],137,375,1.16),
+        7: ([256,244,242,243,242,243,251],[15,11,9,8,7,5,2],120,190,.93),
+        9: ([253,221,206,207,211,227,250],[23,51,59,50,46,42,13],189,830,1.34),
+    }
+    for name, style in brows:
+        centre, radius, offset, count, width = profiles[style]
+        # Stable per identity across hairstyles, build order and actor/bust export.
+        rng = np.random.default_rng(list(name.encode("ascii")))
+        fullness = rng.uniform(.86,1.05)
+        arch = rng.uniform(-.20,.20)
+        sweep = rng.uniform(.85,1.13)
         mask = Image.new("L",(512*scale,)*2)
         pen = ImageDraw.Draw(mask)
         grid = np.linspace(24,484,len(centre))
         for side in range(2):
-            for _ in range(count):
-                root = rng.uniform(27,449)
-                lift = np.exp(-((root-32)/90)**2)
-                length = rng.uniform(30,88)*(1-.42*lift)
-                x = root+min(length,(465 if style==1 else 486)-root)*t
-                h = np.interp(x,grid,radius)
-                # Upright near the bridge, outward at the arch. Hairs along
-                # the upper edge grow back down into the middle layer.
-                base = rng.uniform(-.94,1.08)
-                tip = np.clip(.51*base + rng.uniform(-.59,.34) - .57*lift,-1,1)
-                bend = rng.uniform(.01,.15)
-                y = np.interp(x,grid,centre)+h*(base*(1-t)+tip*t-bend*np.sin(PI*t))
+            ridge = np.array(centre)+radius*np.array([0,0,.45,1,.7,.2,0])*(arch+rng.uniform(-.05,.05))
+            for i in range(count):
+                # Sparse fine hairs escape the silhouette. The denser core
+                # grows in two converging layers with a soft medial fan.
+                stray = i%11 == 0
+                root = rng.uniform(28,451)
+                lift = np.exp(-((root-34)/79)**2)
+                base = rng.uniform(-1.12,1.15) if stray else rng.uniform(-.88,.97)
+                length = rng.uniform(43,92)*sweep*(1-.79*lift)
+                # Vary the exit from the UV island. A fixed clamp stacks
+                # hundreds of tips along the same straight line at the tail.
+                end = rng.uniform(453,466 if style==1 else 482)
+                x = root+min(length,end-root)*t
+                h = np.interp(x,grid,radius)*fullness
+                # Start medial hairs lower so the fan has irregular tips
+                # instead of hitting a continuous upper boundary.
+                base += lift*(.38-.42*base)
+                tip = .58*base-.10-.72*lift+rng.normal(0,.26 if stray else .18)
+                tip = np.clip(tip,-1.12 if stray else -.94,.96)
+                bend = rng.uniform(.03,.16)
+                y = np.interp(x,grid,ridge)+h*(base*(1-t)+tip*t-bend*np.sin(PI*t))
                 if side:
                     x, y = 507-x, y+offset
-                strand(x,y,width*rng.uniform(.65,1.25),rng.uniform(183,255))
-        save(f"eyebrow{style:03}.png",(62,42,30))
+                fade = np.interp(root,[28,55,375,451],[.46,1,1,.32])
+                opacity = rng.uniform(78,161) if stray else rng.uniform(180,255)
+                strand(x,y,width*rng.uniform(.65,1.28),opacity*fade)
+        save(f"{name}-brow{style:03}.png",(62,42,30))
 
+    # Keep the original lash sequence independent of brow count and order.
+    rng = np.random.default_rng(377)
+    rng.bit_generator.advance(2*7*(230+114+508))
     mask = Image.new("L",(512*scale,)*2)
     pen = ImageDraw.Draw(mask)
     for side in range(2):

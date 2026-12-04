@@ -1,0 +1,45 @@
+2026-12-04 Apple M3 Ultra, Debug Metal. New archives taper.UxWQ7B.
+Studio --match 678x576, 0/-16/30 degrees neutral and dramatic. Same local Ada look.
+vmx8s9jef baseline, vmx8ssvfv final. Original source 783826b14.
+Pilot brow.Sn0Ewn vmx8snuwn, blink vmx8speov and motion vmx8sqj7c. Iris talk peaked at 1151.239 ms during concurrent packaging. Cause not established.
+14 portrait-specific textures on 3 UV layouts. Actor and bust maps match. Hair atlas, lash texture and actor heads.bin unchanged.
+Pilot showed a blunt tail on Luca. Final spaces the tips and fades the inner and outer roots.
+Local VIVID-MetaHuman-Brows.html with 42 Studio PNGs and Epic asset cmamvljro1dzt07n85fhht847.
+Compare Iris and Luca at the bridge. Flat brow attachments still lack the self-shadow visible in Epic.
+Blink closeups at .24, sequence at .58. Timing excludes readback.
+No mobile test, release, main gate or parity claim.
+iris 150 frames, median interval, p95, median submit and last completed GPU (ms) 16.67 17.12 0.98 3.35
+ama 148 frames, median interval, p95, median submit and last completed GPU (ms) 16.67 16.94 1.14 2.91
+luca 148 frames, median interval, p95, median submit and last completed GPU (ms) 16.66 16.96 1.01 2.8
+
+vmx8s9jef load ms {'ada': 11717, 'iris': 4601, 'ama': 3859, 'luca': 3704}, sampled peak studio RSS KiB 1947040 excluding helpers.
+vmx8snuwn load ms {'ada': 21986, 'iris': 6647, 'ama': 5143, 'luca': 4870}, sampled peak studio RSS KiB 1936896 excluding helpers.
+vmx8speov load ms {'iris': 5542, 'ama': 4370, 'luca': 4458}, sampled peak studio RSS KiB 1951632 excluding helpers.
+vmx8speov-ama-live-blink 678 576 120 frames, median/max ms 16.681 33.538 duration to last frame 2.01615
+vmx8speov-iris-live-blink 678 576 120 frames, median/max ms 16.658 50.261 duration to last frame 2.099332
+vmx8speov-luca-live-blink 678 576 120 frames, median/max ms 16.689 34.3 duration to last frame 2.181819
+vmx8sqj7c load ms {'iris': 6985, 'ama': 3938, 'luca': 3708}, sampled peak studio RSS KiB 2018624 excluding helpers.
+vmx8sqj7c-ama-live-idle 678 576 120 frames, median/max ms 16.668 17.067 duration to last frame 1.983149
+vmx8sqj7c-ama-live-smile 678 576 120 frames, median/max ms 16.66 33.536 duration to last frame 1.999395
+vmx8sqj7c-ama-live-talk 678 576 120 frames, median/max ms 16.671 33.441 duration to last frame 1.999488
+vmx8sqj7c-iris-live-idle 678 576 120 frames, median/max ms 16.684 34.274 duration to last frame 2.182825
+vmx8sqj7c-iris-live-smile 678 576 120 frames, median/max ms 16.685 34.36 duration to last frame 2.148846
+vmx8sqj7c-iris-live-talk 678 576 120 frames, median/max ms 17.161 1151.239 duration to last frame 4.082785
+vmx8sqj7c-luca-live-idle 678 576 120 frames, median/max ms 16.667 83.572 duration to last frame 2.104009
+vmx8sqj7c-luca-live-smile 678 576 120 frames, median/max ms 16.658 33.575 duration to last frame 2.03266
+vmx8sqj7c-luca-live-talk 678 576 120 frames, median/max ms 16.645 50.757 duration to last frame 2.049259
+vmx8ssvfv load ms {'ada': 11840, 'iris': 4562, 'ama': 3893, 'luca': 3791}, sampled peak studio RSS KiB 1867888 excluding helpers.
+vmx8stxwy load ms {'iris': 5524, 'ama': 3853, 'luca': 3622}, sampled peak studio RSS KiB 1915744 excluding helpers.
+vmx8stxwy-ama-live-blink 678 576 120 frames, median/max ms 16.645 32.847 duration to last frame 1.998945
+vmx8stxwy-iris-live-blink 678 576 120 frames, median/max ms 16.713 33.953 duration to last frame 2.015829
+vmx8stxwy-luca-live-blink 678 576 120 frames, median/max ms 16.672 32.479 duration to last frame 1.999139
+vmx8suzoa load ms {'iris': 5515, 'ama': 4234, 'luca': 3890}, sampled peak studio RSS KiB 2062848 excluding helpers.
+vmx8suzoa-ama-live-idle 678 576 120 frames, median/max ms 16.671 33.8 duration to last frame 2.032536
+vmx8suzoa-ama-live-smile 678 576 120 frames, median/max ms 16.665 17.119 duration to last frame 1.982302
+vmx8suzoa-ama-live-talk 678 576 120 frames, median/max ms 16.673 34.13 duration to last frame 2.048836
+vmx8suzoa-iris-live-idle 678 576 120 frames, median/max ms 16.692 53.532 duration to last frame 2.236527
+vmx8suzoa-iris-live-smile 678 576 120 frames, median/max ms 16.672 33.869 duration to last frame 2.04909
+vmx8suzoa-iris-live-talk 678 576 120 frames, median/max ms 16.679 34.114 duration to last frame 2.106744
+vmx8suzoa-luca-live-idle 678 576 120 frames, median/max ms 16.68 50.669 duration to last frame 2.049253
+vmx8suzoa-luca-live-smile 678 576 120 frames, median/max ms 16.66 50.687 duration to last frame 2.065823
+vmx8suzoa-luca-live-talk 678 576 120 frames, median/max ms 16.663 33.839 duration to last frame 2.115587

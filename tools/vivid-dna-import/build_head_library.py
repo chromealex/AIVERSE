@@ -328,7 +328,7 @@ def build(folder, data, assets, sex, recipes, actors=False):
     # scalp for the seven identities. Share one zero accessor per hairstyle.
     scalp = Scalp(head[:len(names)]-offset, ids[faces])
     atlas(folder/"vivid-strands.png")
-    facial_fibres(folder)
+    facial_fibres(folder, [(row[0],row[-2]) for row in recipes])
     surfaces = {row[0]: skin_surface.generate(folder, row[0], row[2]) for row in recipes}
     for key in STYLES:
         locks, tex, idx, tri, tangent, sections = scalp.mesh(
@@ -408,7 +408,7 @@ def build(folder, data, assets, sex, recipes, actors=False):
             return next(p for p in assets.namelist() if p.startswith(prefix+"/") and p.endswith(".png") and "normal" not in p)
         layers = [("Head","Skin",diffuse("skins/"+skin+"_"+sex.lower())),
                   ("Eyes","Eyes","eyes/materials/"+iris+"_eye.png"),
-                  (f"Brow{brow}","Brows",f"eyebrows/eyebrow{brow:03}/eyebrow{brow:03}.png"),
+                  (f"Brow{brow}","Brows",f"{row[0]}-brow{brow:03}.png"),
                   ("LidMargin","LidMargin","vivid-lid.png"),
                   ("Lashes","Lashes","eyelashes/eyelashes01/eyelashes01.png")]
         if rig:

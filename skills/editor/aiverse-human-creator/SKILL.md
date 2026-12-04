@@ -191,3 +191,5 @@ For textured VividHeads and VividActors check the LidMargin primitive and vivid-
 Review wet-eye response with neutral and dramatic lighting in front and three-quarter views. VividHead uses the paired clear shell normals when present on the library eye atlas. The shared optical eye shader filters highlights with the normal footprint. Use eyes.lidShadow for socket falloff on library heads and check blink closure separately in native playback.
 
 For packs with relaxed lids run tests/vivid/head_library.py ARCHIVE --lids --relaxed. Compare Iris and Yuna at rest, each unilateral blink and the bilateral apex. The additive blink is shared within each family. Check for overlap on narrow eyes and inspect the eye-wide control separately.
+
+For individual brows, use the matching glTF and <identity>-browNNN.png together. Preserve shared eyebrowNNN.png files referenced by older models. Switching hairstyle retains the identity texture. Blending geometry does not interpolate textures. Run tests/vivid/hair_geometry.py PACK --brows for both packs, then add --compare-brows PREVIOUS_ACTORS NEW_HEADS on the new actor pack to compare against shared maps.

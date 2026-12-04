@@ -19,6 +19,7 @@
     "docs/devlog/systems.json",
     "docs/evidence/vivid-aperture-mac.json",
     "docs/evidence/vivid-aperture-mac.log.txt",
+    "docs/evidence/vivid-brow-host.txt",
     "docs/evidence/vivid-cheek-mac.json",
     "docs/evidence/vivid-cheek-mac.log.txt",
     "docs/evidence/vivid-contour-host.txt",
@@ -263,7 +264,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Appearance graph, MCP and both asset packs. Rechecked with VIVID speech. Compare curved head refinement, thinner hair layers and eye defaults against the previous generated actors. Verified contour subdivision and morph preservation in both packs, strip widths, 33 final PNGs and 12 sequences. Verify coverage in each brow and eyelash island. Verified brow and lash alpha islands, 72 comparison frames and 12 motion clips. Check sclera shading, wet lower margins and import isolation. Verified local sclera tint, import isolation and redness opt out, 72 comparison frames and 12 motion clips. Check both eyelid loops and dynamic attachment. Verified both fitted margin strips and all skin attachment deltas, 72 comparison frames and 12 motion clips. Check resting aperture and blink travel. Verified central apertures and independent blink travel, 48 comparison frames and 12 motion clips.",
+      "note": "Appearance graph, MCP and both asset packs. Rechecked with VIVID speech. Compare curved head refinement, thinner hair layers and eye defaults against the previous generated actors. Verified contour subdivision and morph preservation in both packs, strip widths, 33 final PNGs and 12 sequences. Verify coverage in each brow and eyelash island. Verified brow and lash alpha islands, 72 comparison frames and 12 motion clips. Check sclera shading, wet lower margins and import isolation. Verified local sclera tint, import isolation and redness opt out, 72 comparison frames and 12 motion clips. Check both eyelid loops and dynamic attachment. Verified both fitted margin strips and all skin attachment deltas, 72 comparison frames and 12 motion clips. Check resting aperture and blink travel. Verified central apertures and independent blink travel, 48 comparison frames and 12 motion clips. Validate individual brow maps across 14 identities and all hairstyles.",
       "evidence": [
         "tests/vivid/human_appearance.cpp",
         "tests/vivid/hair_geometry.py",
