@@ -29,7 +29,8 @@
     "libraries/include/aiverselib/BehaviorLivingWorldEcs.h",
     "examples/native/universal_ai/native/WaypointModule.cpp",
     "tests/ecs_ai_waypoints_gamecore_test.cpp",
-    "examples/native/universal_ai/README.md"
+    "examples/native/universal_ai/README.md",
+    "docs/agent-handoffs/ai-living-world-stage5a-20261205.md"
   ],
   "traits": {
     "editable": true,
@@ -115,22 +116,24 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 4 decision LOD implementation SHA, ownership and next stage documented.",
+      "note": "Stage 5a paired receipt owner integration and remaining work documented.",
       "evidence": [
         "docs/agent-handoffs/ai-living-world-stage1-20261205.md",
         "docs/agent-handoffs/ai-living-world-stage2-20261205.md",
         "docs/agent-handoffs/ai-living-world-stage3-20261205.md",
-        "docs/agent-handoffs/ai-living-world-stage4-20261205.md"
+        "docs/agent-handoffs/ai-living-world-stage4-20261205.md",
+        "docs/agent-handoffs/ai-living-world-stage5a-20261205.md"
       ]
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stages 1–4 API/ownership documented; authored data and complete UI docs pending.",
+      "note": "Stages 1–5a API and ownership documented; authored data and complete Studio UI docs pending.",
       "evidence": [
         "docs/agent-handoffs/ai-living-world-stage1-20261205.md",
         "docs/agent-handoffs/ai-living-world-stage2-20261205.md",
         "docs/agent-handoffs/ai-living-world-stage3-20261205.md",
-        "docs/agent-handoffs/ai-living-world-stage4-20261205.md"
+        "docs/agent-handoffs/ai-living-world-stage4-20261205.md",
+        "docs/agent-handoffs/ai-living-world-stage5a-20261205.md"
       ]
     },
     "publishing": {
