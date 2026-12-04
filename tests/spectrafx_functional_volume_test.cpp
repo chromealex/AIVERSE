@@ -305,4 +305,26 @@ int main(){
     absorber.transport.sootAbsorption=1.1f;check(!absorbOptics.compile(absorber));
     check(kHybridGLSLSource.find("result.scatter=gas.x*weights.y+fn.scatter*weights.w*gate")!=std::string::npos);
     check(kFunctionalMetalSource.find("opacity*scatterRatio")!=std::string::npos);
+    Definition forked;
+    Part fork;fork.shape=PartShape::BranchSheet;fork.duration=4;fork.strength={1,1,1,.5f};
+    fork.sheet={.73f,.25f,.8f,1.f,4.f};fork.sheet.twist=1.5f;fork.warp=.8f;
+    forked.parts[forked.count++]=fork;
+    for(unsigned tier=0;tier<=3;++tier){
+        check(compileGpuProgram(forked,2.1f,tier,program)&&program.count==1);
+        check(program.parts[0].centerShape.w==4&&program.parts[0].motion.y==fork.sheet.twist);
+        const auto bounds=program.parts[0].flags;
+        const float stretch=.83f+.17f*sheetNoise(13+41,2.1f*fork.sheet.rise*.4f,5);
+        for(int y=-10;y<=10;++y)for(int z=-33;z<=33;++z)for(int x=-33;x<=33;++x){
+            const float xx=.1f*x,yy=.1f*y,zz=.1f*z,h=.5f*(yy+1);
+            const float value=branchSupport(xx,yy,zz,2.1f,13,fork.taper,fork.sheet,tier,fork.warp);
+            check(std::isfinite(value)&&value>=0&&value<=1.00001f);
+            if(value>0)check(std::abs(xx)<=bounds.y+1e-5f&&std::abs(zz)<=bounds.z+1e-5f&&std::abs(yy)<1);
+            if(h<=.28f)check(value==sheetSupport(xx,2*h/stretch-1,zz,2.1f,13,fork.taper,fork.sheet,tier,fork.warp));
+        }
+    }
+    const auto branchFire=examples::fire();size_t forkCount=0;
+    for(size_t j=0;j<branchFire.count;++j)if(branchFire.parts[j].shape==PartShape::BranchSheet)++forkCount;
+    check(branchFire.valid()&&branchFire.count==20&&forkCount==8);
+    check(kFunctionalMetalSource.find("return max(primary,secondary*split*gate)")!=std::string::npos);
+    check(kHybridGLSLSource.find("branchSupport(n,time,seed,m.x,s,v.x,m.y,detail,m.z)")!=std::string::npos);
 }
