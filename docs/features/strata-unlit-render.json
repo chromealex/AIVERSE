@@ -152,5 +152,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": ["docs/evidence/strata-unlit-20261204.json"]
 }
