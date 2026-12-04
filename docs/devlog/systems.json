@@ -2935,8 +2935,8 @@
           "date": "2026-12-04",
           "title": "Одни волны в симуляции и на экране",
           "titleEn": "One wave model for simulation and screen",
-          "text": "Корабль поднимается на гребне и опускается во впадине. NEREID рассчитывает высоту воды для плавучести, поверхности океана и положения корабля по одной модели.",
-          "textEn": "Ships rise on crests and fall into troughs. Buoyancy, ocean geometry and ship placement share the same NEREID swell model."
+          "text": "Корабль поднимается на гребне и опускается во впадине. В трёхмерном демо планету рисует AIVERSE, а NEREID задаёт высоту океана и положение буя.",
+          "textEn": "Ships rise on crests and fall into troughs. The 3D demo uses the AIVERSE planet renderer and NEREID to move the ocean and buoy together."
         }
       ],
       "includes": [

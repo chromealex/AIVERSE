@@ -166,13 +166,9 @@
       ]
     },
     "publishing": {
-      "status": "pass",
-      "note": "Bilingual entry with two captured frames and a hash-pinned web demo.",
-      "evidence": [
-        "docs/devlog/entries/2026-12-04-planets-swell.json",
-        "site/manifest.json",
-        "demos/planet-swell/check.cjs"
-      ]
+      "status": "not_run",
+      "note": "Native web host replacement pending first and repeat load checks.",
+      "evidence": []
     }
   },
   "integrations": {
