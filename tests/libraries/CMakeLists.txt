@@ -354,3 +354,23 @@ else()
     target_compile_options(aiverse_behavior_runtime_tests PRIVATE -Wall -Wextra -Werror -pedantic)
 endif()
 add_test(NAME library_behavior_runtime COMMAND aiverse_behavior_runtime_tests)
+
+# Data authoring and offline training link the real engine Json/Fixed sources.
+add_executable(aiverse_behavior_data_tests behavior_data_tests.cpp
+    ../../engine/data/Json.cpp ../../engine/core/Fixed.cpp)
+add_executable(aiverse_ai_tool ../../tools/ai/behavior_main.cpp
+    ../../engine/data/Json.cpp ../../engine/core/Fixed.cpp)
+foreach(target aiverse_behavior_data_tests aiverse_ai_tool)
+    target_link_libraries(${target} PRIVATE AIVERSE::lib_behavior)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /WX)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -pedantic)
+    endif()
+endforeach()
+add_test(NAME library_behavior_data COMMAND aiverse_behavior_data_tests
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../examples/libraries/behavior)
+add_test(NAME library_behavior_cli COMMAND ${CMAKE_COMMAND}
+    -DTOOL=$<TARGET_FILE:aiverse_ai_tool>
+    -DEXAMPLES=${CMAKE_CURRENT_SOURCE_DIR}/../../examples/libraries/behavior
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/behavior_cli.cmake)
