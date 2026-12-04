@@ -116,3 +116,41 @@ actual sheet support containment at each detail tier. Exact-source native
 build, CTest, shader compilation, GPU readback, image quality and A05s FPS
 NOT RUN. Next: GPU verification, hybrid sampling and scene/graph authoring,
 then mobile GLES backend and measured quality policy. No main merge.
+
+## Stage 3B.2 — hybrid field sampling (source, partial)
+
+Existing GpuVolumeRenderer::drawHybrid takes a published GpuGasGrid and
+a functional Definition. It borrows the grid's normal RHI view, preserves
+its physical solver, and binds the compact functional program alongside
+the grid. Metal/Vulkan variants use the common depth, lighting, shadow
+and ray integration body. Density and RGB emission are mixed before the
+single transmittance integration, not as two composited volumes. Separate
+gains for gas density/emission and analytic density/emission avoid mandatory
+double contribution. Heat coupling is configurable, as is a bounded visual
+velocity backtrace (default .07 seconds, max .16 world units). This is
+presentation-only deformation, not persistent advection or solver feedback.
+Global and local analytic masks remain at original unwarped sample coordinates.
+The ray AABB covers the union of the gas bounds and padded functional bounds.
+The old gas and pure functional paths remain available. Hybrid currently
+disables legacy gas smoke-detail/ember modulation to avoid applying it to
+both sources; existing separate gas mode is unchanged.
+
+Hybrid header is seven float4s (112 bytes) versus two for pure functional.
+Three reusable slots now reserve at most 27,216 logical bytes per renderer
+(9,072 each), excluding existing gas buffers, HDR texture and RHI overhead.
+Vulkan TextureResources ABI uses buffers 12..15, Metal slots 0..3.
+The program uses existing checked writes and fence protection.
+
+Eight source-level consistency checks verified matching bindings, header
+offsets, anchored masks, bounds padding and setting ranges; no shader compiler.
+An independent Python 48^3 semi-Lagrangian gas preview (93 ticks, approximate
+pressure) and C++ ray integration using the existing sheet/lighting helpers
+rendered 13 frames and two angles, with a second 13-frame run including
+bounded gas-velocity deformation. The preview does not execute the full
+engine field/solver or GPU shaders and uses artistic density/exposure settings.
+Images delivered in chat only; not native validation, not accepted realism.
+
+Exact-source build, CTest, GPU shader compilation and execution, scene/graph,
+Studio and Android GLES/A05s performance NOT RUN. Next: verify current
+native gas/functional/hybrid paths and buffer retirement, improve sampling
+and flame contrast, asset/graph and scene integration, mobile path.
