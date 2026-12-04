@@ -21,6 +21,8 @@
     "docs/evidence/vivid-creator-finish-host.txt",
     "docs/evidence/vivid-creator-finish-mac.json",
     "docs/evidence/vivid-creator-finish-mac.log.txt",
+    "docs/evidence/vivid-portrait-realism-mac.json",
+    "docs/evidence/vivid-portrait-realism-mac.log.txt",
     "docs/features/adaptive-exercises.json",
     "docs/features/anima-rig.json",
     "docs/features/anima.json",
@@ -225,12 +227,13 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Appearance graph, MCP and both asset packs.",
+      "note": "Appearance graph, MCP and both asset packs. Rechecked with VIVID portrait refinements.",
       "evidence": [
         "tests/vivid/human_appearance.cpp",
         "tests/vivid/head_library.py",
         "docs/evidence/vivid-creator-finish-host.txt",
-        "docs/evidence/vivid-creator-finish-mac.log.txt"
+        "docs/evidence/vivid-creator-finish-mac.log.txt",
+        "docs/evidence/vivid-portrait-realism-mac.log.txt"
       ]
     },
     "handoff": {
@@ -278,6 +281,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-creator-finish-mac.json"
+    "docs/evidence/vivid-portrait-realism-mac.json"
   ]
 }

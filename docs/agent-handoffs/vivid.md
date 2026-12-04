@@ -4280,3 +4280,101 @@ Paths
 - tests/vivid/portrait_mcp.py
 - tools/vivid-dna-import/actor_rig.py
 - tools/vivid-dna-import/build_head_library.py
+
+## 2026-12-04 · Hairline, eyebrows and upper eyelid · feature/medical_sdk
+
+Base 1763d9bc7 after merging origin/main e8e8e48f2, keeping both feature registrations.
+Registration 1211a2b43. Tested implementation 8f3f76bf5930cac42f13caabf3fbd662903310d1.
+
+| Area | Verified | Remaining limits |
+| --- | --- | --- |
+| Hair | Five styles in both packs, tapered roots and tips, off-centre overlapping part and scalp opacity ramp | Textured strips remain visible in close-ups |
+| Brows and eyes | Native bake, sparse brow coverage, unchanged imported models, shadow orientation and preset reopen | UV attenuation cannot follow independent lid motion |
+| Studio | Three 15-case Metal runs, comparing neutral face cameras to 41be94906 | Other platforms and standalone bust visuals unverified |
+
+The first visual review revealed square roots and faint brows. The second exposed
+a comb-like edge. The final pack uses the reserved atlas strip to feather the scalp.
+See docs/evidence/vivid-portrait-realism-host.txt for captures, timing and hashes.
+See docs/evidence/vivid-portrait-realism-mac.json and docs/evidence/vivid-portrait-realism-mac.log.txt. 51 native CTest cases, 333 web tests and 55 Studio Python tests passed. Local site build and all nine plugin locales passed.
+Additional tests reuse cached binaries. No merged-tree quick gate, release, main
+integration or publication. Next inspect temporal stability and profile close-up
+hair overdraw in motion on more GPUs.
+
+Paths
+- apps/studio-web/src/panels/HumanHeadLibrary.tsx
+- apps/studio-web/src/panels/headLibrary.ts
+- apps/studio-web/tests/humanCreatorSchema.test.mjs
+- apps/studio-web/tests/vividHeads.tsx
+- docs/agent-handoffs/vivid-portrait-realism-initial.md
+- docs/agent-handoffs/vivid.md
+- docs/agents/feature-policy.json
+- docs/devlog/entries/2026-12-04-vivid-portrait-realism.json
+- docs/devlog/media/2026-12-04-vivid-portrait-realism/ama.png
+- docs/devlog/media/2026-12-04-vivid-portrait-realism/iris.png
+- docs/devlog/media/2026-12-04-vivid-portrait-realism/luca.png
+- docs/devlog/systems.json
+- docs/evidence/vivid-portrait-realism-host.txt
+- docs/evidence/vivid-portrait-realism-mac.json
+- docs/evidence/vivid-portrait-realism-mac.log.txt
+- docs/features/adaptive-exercises.json
+- docs/features/anima-rig.json
+- docs/features/anima.json
+- docs/features/annotate.json
+- docs/features/atlas.json
+- docs/features/body-mirror.json
+- docs/features/body-tracking.json
+- docs/features/checkpoint.json
+- docs/features/chronos.json
+- docs/features/clinical-scenarios.json
+- docs/features/coordinate-frames.json
+- docs/features/debrief.json
+- docs/features/fusion.json
+- docs/features/haptic.json
+- docs/features/hospital-flow.json
+- docs/features/hospital.json
+- docs/features/kinetica.json
+- docs/features/measure.json
+- docs/features/medical-import.json
+- docs/features/medical-sdk-plugin.json
+- docs/features/medical-synthetic.json
+- docs/features/motion-compare.json
+- docs/features/multi-sensor.json
+- docs/features/neuron.json
+- docs/features/physical-units.json
+- docs/features/progress-replay.json
+- docs/features/pulse.json
+- docs/features/range-balance.json
+- docs/features/section.json
+- docs/features/segment.json
+- docs/features/sensor.json
+- docs/features/simulation-lab.json
+- docs/features/studio-plugin-manager.json
+- docs/features/time-series.json
+- docs/features/timebranch.json
+- docs/features/tissue-materials.json
+- docs/features/tissue.json
+- docs/features/virtual-patient.json
+- docs/features/vital.json
+- docs/features/vivid-actors.json
+- docs/features/vivid-creator-finish.json
+- docs/features/vivid-hair-geometry.json
+- docs/features/vivid-hair-motion.json
+- docs/features/vivid-heads.json
+- docs/features/vivid-portrait-detail.json
+- docs/features/vivid-portrait-realism.json
+- docs/features/vivid-portrait.json
+- docs/features/vivid-shape.json
+- docs/features/vivid-skin-detail.json
+- docs/features/vivid-skin.json
+- docs/features/volume-renderer.json
+- docs/features/volume.json
+- docs/features/xray.json
+- docs/vivid-creator.md
+- docs/vivid.md
+- engine/character/vivid/HumanAppearance.h
+- engine/character/vivid/HumanMaterials.cpp
+- skills/editor/aiverse-human-creator/SKILL.md
+- tests/vivid/hair_geometry.py
+- tests/vivid/human_appearance.cpp
+- tests/vivid/portrait_mcp.py
+- tools/vivid-dna-import/hair_geometry.py

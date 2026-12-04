@@ -21,6 +21,8 @@
     "docs/evidence/vivid-hair-geometry-mac.log.txt",
     "docs/evidence/vivid-hair-motion-mac.json",
     "docs/evidence/vivid-hair-motion-mac.log.txt",
+    "docs/evidence/vivid-portrait-realism-mac.json",
+    "docs/evidence/vivid-portrait-realism-mac.log.txt",
     "docs/evidence/vivid-skin-detail-mac.json",
     "docs/evidence/vivid-skin-detail-mac.log.txt",
     "docs/features/adaptive-exercises.json",
@@ -224,7 +226,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Native materials, Studio, web and persistence checks. Rechecked with VIVID hair motion. Rechecked with VIVID skin detail. Rechecked with VIVID eyes and character transfer.",
+      "note": "Native materials, Studio, web and persistence checks. Rechecked with VIVID hair motion. Rechecked with VIVID skin detail. Rechecked with VIVID eyes and character transfer. Rechecked with VIVID portrait refinements.",
       "evidence": [
         "tests/vivid/human_appearance.cpp",
         "apps/studio-web/tests/vividHeads.tsx",
@@ -233,7 +235,8 @@
         "tests/vivid/hair_geometry.py",
         "docs/evidence/vivid-hair-motion-mac.log.txt",
         "docs/evidence/vivid-skin-detail-mac.log.txt",
-        "docs/evidence/vivid-creator-finish-mac.log.txt"
+        "docs/evidence/vivid-creator-finish-mac.log.txt",
+        "docs/evidence/vivid-portrait-realism-mac.log.txt"
       ]
     },
     "handoff": {
@@ -281,6 +284,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-creator-finish-mac.json"
+    "docs/evidence/vivid-portrait-realism-mac.json"
   ]
 }
