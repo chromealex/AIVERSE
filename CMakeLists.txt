@@ -6223,6 +6223,14 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_PLATFORM STREQUAL "linux" AND AIVERSE_GLES_CA
     set_tests_properties(nereid_gles_ripple_gpu_cull PROPERTIES
         LABELS "NEREID;GLES;GPU" TIMEOUT 90 ENVIRONMENT "EGL_PLATFORM=surfaceless")
 
+    add_executable(aiverse_nereid_gles_ripple_selection_test tests/render/nereid_gles_ripple_selection.cpp engine/gfx/gl/GfxGL.cpp)
+    target_include_directories(aiverse_nereid_gles_ripple_selection_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_nereid_gles_ripple_selection_test PRIVATE aiverse_engine EGL GLESv2)
+    target_compile_features(aiverse_nereid_gles_ripple_selection_test PRIVATE cxx_std_20)
+    add_test(NAME nereid_gles_ripple_selection COMMAND aiverse_nereid_gles_ripple_selection_test)
+    set_tests_properties(nereid_gles_ripple_selection PROPERTIES
+        LABELS "NEREID;GLES;GPU" TIMEOUT 90 ENVIRONMENT "EGL_PLATFORM=surfaceless")
+
     add_executable(aiverse_gles_capture_lens_prisma_test tests/render/gles_capture_lens_prisma.cpp)
     target_include_directories(aiverse_gles_capture_lens_prisma_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(aiverse_gles_capture_lens_prisma_test PRIVATE aiverse_client_runtime EGL GLESv2)

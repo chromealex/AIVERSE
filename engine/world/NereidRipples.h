@@ -52,6 +52,34 @@ public:
             indexDirty_=true;
         }
     }
+    // Snapshot once per scene submission. Relative positions are computed
+    // in double before conversion. Invalid/extreme sources use CPU fallback.
+    std::shared_ptr<const render::NereidRippleSelectionSource> selectionSource(double originX,double originZ)const{
+        auto source=std::make_shared<render::NereidRippleSelectionSource>();
+        source->events.reserve(ripples_.size());
+        for(const auto& r:ripples_){
+            if(r.waterId==UINT64_MAX)continue;
+            render::NereidRippleSelectionEvent e;
+            const auto body=render::rippleSelectionBody(r.waterId+1);
+            const float fade=std::clamp(1.f-r.age/r.lifetime,0.f,1.f);
+            e.ring={float(r.x-originX),float(r.z-originZ),r.initialRadius+r.speed*r.age,
+                    std::min(r.amplitude*fade*0.12f,2.f)};
+            if(isDirectionalWake(r))e.shape={r.directionX,r.directionZ,float(kWakeTransverse),1.f};
+            e.body={body[0],body[1],0,0};source->events.push_back(e);
+        }
+        if(!render::validRippleSelectionSource(*source))return {};
+        return source;
+    }
+    render::NereidRippleSelectionQuery selectionQuery(
+        std::shared_ptr<const render::NereidRippleSelectionSource> source,uint64_t waterId,
+        double originX,double originZ,double minX,double maxX,double minZ,double maxZ)const{
+        render::NereidRippleSelectionQuery q;
+        q.source=std::move(source);
+        const auto body=render::rippleSelectionBody(waterId);
+        q.row.bounds={float(minX-originX),float(minZ-originZ),float(maxX-originX),float(maxZ-originZ)};
+        q.row.bodyBudget={body[0],body[1],uint32_t(packetBudget_),1};
+        return q.valid()?q:render::NereidRippleSelectionQuery{};
+    }
     size_t size()const{return ripples_.size();}
     const std::vector<NereidRipple>& ripples()const{return ripples_;}
     // Select at most sixteen nearest ripple rings for one water body.

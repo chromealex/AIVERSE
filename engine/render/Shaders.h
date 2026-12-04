@@ -901,6 +901,20 @@ uint nereidRippleDrawMask(){
     return n.x|(n.y<<4u)|(n.z<<8u)|(n.w<<12u);
 }
 #endif
+#ifdef AIVERSE_NEREID_RIPPLE_GPU_SELECTION
+uniform highp sampler2D tex8;
+uniform highp sampler2D tex9;
+int nereidSelectedRipple(int slot){
+    int row=int(u_rippleAtlasRange.w)-1;
+    int t=row*4+slot/4;
+    vec4 ids=texelFetch(tex8,ivec2(t%256,t/256),0);
+    return int(ids[slot%4])-1;
+}
+vec4 nereidRippleSourceFetch(int eventIndex,int part){
+    int t=eventIndex*2+part;
+    return texelFetch(tex9,ivec2(t%256,t/256),0);
+}
+#endif
 vec4 nereidRippleAtlasFetch(int eventIndex,int part){
     int texel=eventIndex*2+part;
     return texelFetch(tex7,ivec2(texel%256,texel/256),0);
@@ -1082,12 +1096,24 @@ void main() {
 #endif
         for(int i=0;i<16;++i) {
 #ifdef AIVERSE_NEREID_RIPPLE_ATLAS
-            if(i>=int(u_rippleAtlasRange.y))break;
-#ifdef AIVERSE_NEREID_RIPPLE_GPU_CULL
-            if((rippleDrawMask&(1u<<uint(i)))==0u)continue;
+            int rippleEvent;
+            vec4 ripple;
+#ifdef AIVERSE_NEREID_RIPPLE_GPU_SELECTION
+            bool gpuSelected=u_rippleAtlasRange.w>0.5;
+            if(gpuSelected){
+                rippleEvent=nereidSelectedRipple(i);
+                if(rippleEvent<0)break;
+                ripple=nereidRippleSourceFetch(rippleEvent,0);
+            }else
 #endif
-            int rippleEvent=int(u_rippleAtlasRange.x)+i;
-            vec4 ripple=nereidRippleAtlasFetch(rippleEvent,0);
+            {
+                if(i>=int(u_rippleAtlasRange.y))break;
+#ifdef AIVERSE_NEREID_RIPPLE_GPU_CULL
+                if((rippleDrawMask&(1u<<uint(i)))==0u)continue;
+#endif
+                rippleEvent=int(u_rippleAtlasRange.x)+i;
+                ripple=nereidRippleAtlasFetch(rippleEvent,0);
+            }
 #else
             vec4 ripple=u_waterRipples[i];
 #endif
@@ -1106,7 +1132,11 @@ void main() {
             vec2 gradientDirection=delta/max(distanceToCenter,0.001);
             float wakeMask=1.0;
 #ifdef AIVERSE_NEREID_RIPPLE_ATLAS
-            vec4 shape=nereidRippleAtlasFetch(rippleEvent,1);
+            vec4 shape;
+#ifdef AIVERSE_NEREID_RIPPLE_GPU_SELECTION
+            if(gpuSelected)shape=nereidRippleSourceFetch(rippleEvent,1);else
+#endif
+            shape=nereidRippleAtlasFetch(rippleEvent,1);
 #else
             vec4 shape=u_waterWakeShapes[i];
 #endif

@@ -286,7 +286,7 @@ public:
                   const lib::nereid::WaterTileRange& tile,
                   const std::array<float4,16>& ripples={},
                   const std::array<float4,16>& wakeShapes={},
-                  float4 wind={},float4 hydraulics={},NereidFlowBinding flow={})const {
+                  float4 wind={},float4 hydraulics={},NereidFlowBinding flow={},NereidRippleSelectionQuery rippleSelection={})const {
         if(resident_ && tile.indexCount>0) {
             NereidRangeBounds bounds;
             if(rangeBounds_.size()==tiles_.size()&&!rangeBounds_.empty()){
@@ -297,7 +297,7 @@ public:
             }
             drawNereidWaterSurface(renderer,mesh_,key_.style,transform,
                                    ripples,tile.firstIndex,tile.indexCount,
-                                   wakeShapes,wind,hydraulics,std::move(flow),bounds);
+                                   wakeShapes,wind,hydraulics,std::move(flow),bounds,std::move(rippleSelection));
         }
     }
     void draw(Renderer3D& renderer,const mat4& transform=mat4::identity(),

@@ -656,6 +656,8 @@ public:
         const double worldOriginZ=double(origin.z)*double(cellSize);
         const double worldOriginY=double(origin.y)*double(cellSize);
         drawStats_={};
+        const auto rippleSource=ripples&&renderer.nereidRippleSelectionRequested()?
+            ripples->selectionSource(worldOriginX,worldOriginZ):std::shared_ptr<const render::NereidRippleSelectionSource>{};
         const auto recordRippleQuery=[&](){
             if(!ripples)return;
             const auto& q=ripples->lastQueryStats();
@@ -718,6 +720,7 @@ public:
                 // share their original whole-ring material inputs; evaluate
                 // ripple selection, wind and fallback current once per group.
                 NereidRippleShaderPacket packet{};
+                render::NereidRippleSelectionQuery selection{};
                 render::float4 wind{},whitewater{};
                 bool sampled=false;
                 for(const auto& tile:slot.gpu->tiles()) {
@@ -727,6 +730,8 @@ public:
                             slot.source.id,worldOriginX,worldOriginZ,
                             tile.minX,tile.maxX,tile.minZ,tile.maxZ):NereidRippleShaderPacket{};
                         recordRippleQuery();
+                        selection=rippleSource?ripples->selectionQuery(rippleSource,slot.source.id,worldOriginX,worldOriginZ,
+                            tile.minX,tile.maxX,tile.minZ,tile.maxZ):render::NereidRippleSelectionQuery{};
                         wind=windField?windField->sample(tile.centerX,tile.centerZ).shaderUniform():
                             render::float4{};
                         whitewater=whitewaterAt(tile.centerX,tile.centerZ);
@@ -734,7 +739,7 @@ public:
                     }
                     slot.gpu->drawTile(renderer,transform,tile,
                                        packet.rings,packet.shapes,wind,
-                                       whitewater,flowBinding);
+                                       whitewater,flowBinding,selection);
                 }
             }else{
                 NereidRippleShaderPacket packet{};

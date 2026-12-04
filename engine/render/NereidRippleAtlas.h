@@ -23,6 +23,9 @@ struct NereidRippleAtlasStats {
     bool gpuCullRequested=false,gpuCullEncoded=false,gpuCullFallback=false;
     uint32_t gpuCullRows=0,gpuCullCertifiedRows=0;
     uint64_t gpuCullInputBytes=0,gpuCullResidentBytes=0;
+    bool gpuSelectionRequested=false,gpuSelectionEncoded=false,gpuSelectionFallback=false;
+    uint32_t gpuSelectionRows=0,gpuSelectionEvents=0,gpuSelectionDraws=0;
+    uint64_t gpuSelectionUploadBytes=0;
 };
 class NereidRippleAtlas {
     using Key=std::vector<std::array<uint32_t,8>>;

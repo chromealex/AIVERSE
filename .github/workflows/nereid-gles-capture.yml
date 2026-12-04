@@ -13,6 +13,7 @@ on:
       - codex/nereid-ripple-atlas-dec04
       - codex/nereid-persistent-ripple-atlas-dec04
       - codex/nereid-gpu-ripple-cull-dec04
+      - codex/nereid-gpu-ripple-selection-dec04
     paths:
       - '.github/workflows/nereid-gles-capture.yml'
       - 'tools/nereid/validate-gles-capture.sh'
@@ -27,6 +28,7 @@ on:
       - 'tests/render/nereid_ripple_index.cpp'
       - 'tests/render/nereid_ripple_atlas.cpp'
       - 'tests/render/nereid_gles_ripple_gpu_cull.cpp'
+      - 'tests/render/nereid_gles_ripple_selection.cpp'
       - 'tests/ecs_nereid_review_fixes_test.cpp'
       - 'engine/world/Nereid*'
       - 'tests/render/scene_capture_cache_policy.cpp'

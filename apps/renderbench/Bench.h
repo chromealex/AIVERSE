@@ -2080,6 +2080,13 @@ struct Bench {
             r.set("nereidRippleGpuCullCertifiedRows",Json::number(int64_t(rippleAtlas.gpuCullCertifiedRows)));
             r.set("nereidRippleGpuCullInputBytes",Json::number(int64_t(rippleAtlas.gpuCullInputBytes)));
             r.set("nereidRippleGpuCullResidentBytes",Json::number(int64_t(rippleAtlas.gpuCullResidentBytes)));
+            r.set("nereidRippleGpuSelectionRequested",Json::fromBool(rippleAtlas.gpuSelectionRequested));
+            r.set("nereidRippleGpuSelectionEncoded",Json::fromBool(rippleAtlas.gpuSelectionEncoded));
+            r.set("nereidRippleGpuSelectionFallback",Json::fromBool(rippleAtlas.gpuSelectionFallback));
+            r.set("nereidRippleGpuSelectionRows",Json::number(int64_t(rippleAtlas.gpuSelectionRows)));
+            r.set("nereidRippleGpuSelectionEvents",Json::number(int64_t(rippleAtlas.gpuSelectionEvents)));
+            r.set("nereidRippleGpuSelectionDraws",Json::number(int64_t(rippleAtlas.gpuSelectionDraws)));
+            r.set("nereidRippleGpuSelectionUploadBytes",Json::number(int64_t(rippleAtlas.gpuSelectionUploadBytes)));
             r.set("nereidRippleAtlasUniformBytes",Json::number(int64_t(rippleAtlas.uniformBytes)));
             r.set("nereidRippleAtlasLegacyUniformBytes",Json::number(int64_t(rippleAtlas.legacyUniformBytes)));
             const auto captureTransfer=renderer.nereidCaptureTransferStats();

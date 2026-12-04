@@ -166,17 +166,22 @@ bool Renderer3D::init(gfx::Device& dev) {
                 rippleAtlasRequested_=atlasMode&&std::strcmp(atlasMode,"1")==0;
 #ifndef __EMSCRIPTEN__
                 if(rippleAtlasRequested_&&mobileBlendPipe_.valid()&&dev.supports(gfx::PixelFormat::RGBA32F)&&dev.maxFragmentTextureSlots()>=8){
+                    const char* selectionMode=std::getenv("AIVERSE_NEREID_RIPPLE_GPU_SELECTION");
+                    rippleSelectionRequested_=selectionMode&&std::strcmp(selectionMode,"1")==0;
+                    if(rippleSelectionRequested_)rippleSelectionKernel_=createNereidRippleSelection(dev);
+                    rippleSelectionShader_=rippleSelectionKernel_.valid();
                     const char* cullMode=std::getenv("AIVERSE_NEREID_RIPPLE_GPU_CULL");
                     rippleGpuCullRequested_=cullMode&&std::strcmp(cullMode,"1")==0;
-                    if(rippleGpuCullRequested_)rippleGpuCullKernel_=createNereidRippleCull(dev);
+                    if(rippleGpuCullRequested_&&!rippleSelectionShader_)rippleGpuCullKernel_=createNereidRippleCull(dev);
                     rippleGpuCullShader_=rippleGpuCullKernel_.valid();
                     const std::string vs=std::string("#define AIVERSE_NEREID_RIPPLE_ATLAS 1\n")+ls.glslVertex;
                     const std::string fs=std::string("#define AIVERSE_NEREID_RIPPLE_ATLAS 1\n#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n")+
                         (rippleGpuCullShader_?"#define AIVERSE_NEREID_RIPPLE_GPU_CULL 1\n":"")+
+                        (rippleSelectionShader_?"#define AIVERSE_NEREID_RIPPLE_GPU_SELECTION 1\n":"")+
                         (mobileWaveLod_?"#define AIVERSE_NEREID_WAVE_LOD 1\n":"")+
                         (mobileOpticsLod_?"#define AIVERSE_NEREID_OPTICS_LOD 1\n":"")+ls.glslFragment;
                     auto desc=ls;desc.glslVertex=vs.c_str();desc.glslFragment=fs.c_str();
-                    desc.textureSlots=rippleGpuCullShader_?9:8;desc.requireLinkedProgram=true;desc.label="NEREID ripple atlas";
+                    desc.textureSlots=rippleSelectionShader_?10:(rippleGpuCullShader_?9:8);desc.requireLinkedProgram=true;desc.label="NEREID ripple atlas";
                     rippleAtlasShader_=dev.createShader(desc);
                     if(rippleAtlasShader_.valid()){
                         auto atlasPipe=mp;atlasPipe.shader=rippleAtlasShader_;
@@ -1004,7 +1009,7 @@ void Renderer3D::drawNereidRippleMesh(const Mesh& mesh,const mat4& model,
         const std::array<float4,16>& ripples,
         uint32_t firstIndex,uint32_t indexCount,
         const std::array<float4,16>& wakeShapes,float4 wind,
-        float4 hydraulics,float4 rapidColor,NereidFlowBinding flow,NereidRangeBounds bounds) {
+        float4 hydraulics,float4 rapidColor,NereidFlowBinding flow,NereidRangeBounds bounds,NereidRippleSelectionQuery rippleSelection) {
     if(!flow.validForReplay())return;
     drawMesh(mesh,model,color,kDrawNoCastShadow|kDrawWaterSurface,
              specular,refraction);
@@ -1018,6 +1023,7 @@ void Renderer3D::drawNereidRippleMesh(const Mesh& mesh,const mat4& model,
         packet.hydraulics=hydraulics;packet.rapidColor=rapidColor;
         packet.waterFlow=flow;
         packet.waterBounds=bounds;
+        packet.rippleSelection=rippleSelection;
         packet.firstIndex=firstIndex;packet.indexCount=indexCount;
         geometryPacketTap_(packet);
     }
@@ -1029,6 +1035,7 @@ void Renderer3D::drawNereidRippleMesh(const Mesh& mesh,const mat4& model,
         items_.back().waterRapidColor=rapidColor;
         items_.back().waterFlow=std::move(flow);
         items_.back().waterBounds=bounds;
+        items_.back().rippleSelection=std::move(rippleSelection);
         items_.back().waterFirstIndex=firstIndex;
         items_.back().waterIndexCount=indexCount;
     }
@@ -2658,6 +2665,7 @@ void Renderer3D::closeSections() {
 void Renderer3D::retireRippleAtlas(){
     rippleAtlasBinding_=false;
     rippleAtlasTexture_={};rippleCullMask_={};rippleAtlasRanges_.clear();
+    rippleSelectionTexture_={};rippleSelectionSource_={};rippleSelectionRows_.clear();
 }
 void Renderer3D::destroyRippleAtlasPoolAfterIdle(){
     retireRippleAtlas();
@@ -2673,12 +2681,23 @@ void Renderer3D::destroyRippleAtlasPoolAfterIdle(){
     }
     if(rippleGpuCullKernel_.valid())dev_->destroyCompute(rippleGpuCullKernel_);
     rippleGpuCullKernel_={};rippleGpuCullRequested_=rippleGpuCullShader_=false;
+    for(auto& slot:rippleSelectionSlots_){
+        if(slot.events.valid())dev_->destroyBuffer(slot.events);
+        if(slot.rows.valid())dev_->destroyBuffer(slot.rows);
+        if(slot.source.valid())dev_->destroyTexture(slot.source);
+        if(slot.selected.valid())dev_->destroyTexture(slot.selected);
+        slot={};
+    }
+    if(rippleSelectionKernel_.valid())dev_->destroyCompute(rippleSelectionKernel_);
+    rippleSelectionKernel_={};rippleSelectionRequested_=rippleSelectionShader_=false;
 }
 void Renderer3D::prepareRippleAtlas(gfx::PixelFormat targetFormat){
     retireRippleAtlas();
     rippleAtlasStats_={};rippleAtlasStats_.requested=rippleAtlasRequested_;
     rippleAtlasStats_.gpuCullRequested=rippleGpuCullRequested_;
     rippleAtlasStats_.gpuCullFallback=rippleGpuCullRequested_;
+    rippleAtlasStats_.gpuSelectionRequested=rippleSelectionRequested_;
+    rippleAtlasStats_.gpuSelectionFallback=rippleSelectionRequested_;
     for(auto texture:rippleAtlasPool_)if(texture.valid())
         rippleAtlasStats_.residentBytes+=uint64_t(NereidRippleAtlas::width)*NereidRippleAtlas::maxRows*sizeof(NereidRippleTexel);
     if(!rippleAtlasRequested_)return;
@@ -2748,7 +2767,60 @@ void Renderer3D::prepareRippleAtlas(gfx::PixelFormat targetFormat){
     rippleAtlasTexture_=texture;
     rippleAtlasStats_.prepared=true;rippleAtlasStats_.events=atlas.eventCount();
     rippleAtlasStats_.uniquePackets=atlas.uniquePackets();
-    prepareRippleGpuCull(atlas.eventCount());
+    if(rippleSelectionShader_)prepareRippleGpuSelection();
+    else prepareRippleGpuCull(atlas.eventCount());
+}
+void Renderer3D::prepareRippleGpuSelection(){
+    if(!rippleSelectionShader_||!dev_->gpuHealthy()||items_.empty()||items_.size()>kRippleSelectionMaxDraws)return;
+    const auto submission=dev_->gpuSubmissionFence(),completed=dev_->gpuCompletedFence();
+    if(!submission||completed>=submission)return;
+    std::shared_ptr<const NereidRippleSelectionSource> source;
+    std::vector<NereidRippleSelectionRow> rows(items_.size());
+    std::vector<uint8_t> admitted(items_.size());
+    uint32_t selectedRows=0;
+    for(size_t i=0;i<items_.size();++i){
+        const auto& it=items_[i];const auto& query=it.rippleSelection;
+        if(it.color.w>=.99f||!(it.flags&kDrawWaterSurface)||!it.waterFlow.validForReplay()||!query.valid())continue;
+        if(!source){if(!validRippleSelectionSource(*query.source))continue;source=query.source;}
+        if(source!=query.source)continue; // a second scene source stays on CPU atlas
+        rows[i]=query.row;admitted[i]=1;++selectedRows;
+    }
+    if(!source||!selectedRows)return;
+    RippleSelectionSlot* slot=nullptr;
+    for(auto& s:rippleSelectionSlots_)if(!s.fence||(completed&&s.fence<=completed)){slot=&s;break;}
+    if(!slot)return;
+    auto allocBuffer=[&](gfx::BufferHandle& buffer,size_t size,const char* label){
+        if(buffer.valid())return true;
+        gfx::BufferDesc bd{};bd.type=gfx::BufferType::Storage;bd.usage=gfx::Usage::Dynamic;bd.size=size;bd.label=label;
+        buffer=dev_->createBuffer(bd);return buffer.valid();
+    };
+    if(!allocBuffer(slot->events,kRippleSelectionMaxEvents*sizeof(NereidRippleSelectionEvent),"NEREID complete source events")||
+       !allocBuffer(slot->rows,kRippleSelectionMaxDraws*sizeof(NereidRippleSelectionRow),"NEREID selection queries"))return;
+    if(!slot->source.valid()){
+        gfx::TextureDesc td{};td.width=256;td.height=2;td.format=gfx::PixelFormat::RGBA32F;
+        td.filter=gfx::Filter::Nearest;td.label="NEREID source event data";slot->source=dev_->createTexture(td);
+        if(!slot->source.valid())return;
+    }
+    if(!slot->selected.valid()){
+        gfx::TextureDesc td{};td.width=kRippleSelectionWidth;td.height=kRippleSelectionRows;
+        td.format=gfx::PixelFormat::RGBA16F;td.filter=gfx::Filter::Nearest;td.storage=true;td.renderTarget=true;
+        td.label="NEREID GPU Top-K indices";slot->selected=dev_->createTexture(td);
+        if(!slot->selected.valid())return;
+    }
+    slot->fence=submission;
+    const auto eventBytes=source->events.size()*sizeof(NereidRippleSelectionEvent),rowBytes=rows.size()*sizeof(rows[0]);
+    if(!dev_->updateStorageBufferChecked(slot->events,source->events.data(),eventBytes)||
+       !dev_->updateStorageBufferChecked(slot->rows,rows.data(),rowBytes))return;
+    std::array<NereidRippleTexel,512> texels{};
+    for(size_t i=0;i<source->events.size();++i){texels[i*2]=source->events[i].ring;texels[i*2+1]=source->events[i].shape;}
+    gfx::TextureUploadDesc upload{};upload.width=256;upload.height=2;upload.rowPitchBytes=256*sizeof(NereidRippleTexel);upload.data=texels.data();
+    if(!dev_->updateTextureRegion(slot->source,upload))return;
+    rippleAtlasStats_.gpuSelectionUploadBytes=eventBytes+rowBytes+sizeof(texels);
+    if(!dispatchNereidRippleSelection(*dev_,rippleSelectionKernel_,slot->events,slot->rows,slot->selected,
+            uint32_t(rows.size()),uint32_t(source->events.size())))return;
+    rippleSelectionTexture_=slot->selected;rippleSelectionSource_=slot->source;rippleSelectionRows_=std::move(admitted);
+    rippleAtlasStats_.gpuSelectionEncoded=true;rippleAtlasStats_.gpuSelectionFallback=false;
+    rippleAtlasStats_.gpuSelectionRows=selectedRows;rippleAtlasStats_.gpuSelectionEvents=uint32_t(source->events.size());
 }
 void Renderer3D::prepareRippleGpuCull(uint32_t eventCount){
     if(!rippleGpuCullRequested_)return;
@@ -2863,6 +2935,14 @@ bool Renderer3D::bindMeshDrawState(const DrawItem& it) {
         if(rippleGpuCullShader_){
             compact.range[2]=rippleCullMask_.valid()?float(size_t(&it-items_.data())+1):0.f;
             dev_->setTexture(8,rippleCullMask_.valid()?rippleCullMask_:white_);
+        }
+        if(rippleSelectionShader_){
+            const auto row=size_t(&it-items_.data());
+            const bool selected=rippleSelectionTexture_.valid()&&row<rippleSelectionRows_.size()&&rippleSelectionRows_[row];
+            compact.range[3]=selected?float(row+1):0.f;
+            dev_->setTexture(8,rippleSelectionTexture_.valid()?rippleSelectionTexture_:white_);
+            dev_->setTexture(9,rippleSelectionSource_.valid()?rippleSelectionSource_:white_);
+            if(selected)++rippleAtlasStats_.gpuSelectionDraws;
         }
         std::memcpy(compact.waterWind,u.waterWind,sizeof u.waterWind);
         std::memcpy(compact.waterHydraulics,u.waterHydraulics,sizeof u.waterHydraulics);
@@ -3744,7 +3824,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // Only consecutive surviving ranges with exactly the same draw state
     // can share an indexed call. Keep debug draw IDs and all source packets.
     // Per-item GPU masks are not valid for merged geometry ranges.
-    const bool batchWater=nereidRangeBatchingEnabled_&&!rippleCullMask_.valid()&&!drawCallDebug_&&studioDebugMode_==0;
+    const bool batchWater=nereidRangeBatchingEnabled_&&!rippleCullMask_.valid()&&!rippleSelectionTexture_.valid()&&!drawCallDebug_&&studioDebugMode_==0;
     const DrawItem* pending=nullptr;
     uint32_t pendingCount=0,pendingRanges=0;
     const auto flushWater=[&] {

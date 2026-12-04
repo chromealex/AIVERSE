@@ -207,7 +207,7 @@ public:
                         *packet.mesh,packet.world,packet.tint,
                         packet.specular,packet.emissive,packet.ripples,
                         packet.firstIndex,packet.indexCount,packet.wakes,
-                        packet.wind,packet.hydraulics,packet.rapidColor,packet.waterFlow,packet.waterBounds);
+                        packet.wind,packet.hydraulics,packet.rapidColor,packet.waterFlow,packet.waterBounds,packet.rippleSelection);
                     break;
                 case CameraGeometryCommand::Kind::Selection:
                     if(packet.mesh)renderer.drawSelectionMesh(

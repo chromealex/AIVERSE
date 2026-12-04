@@ -32,6 +32,7 @@
 #include "SceneCaptureCachePolicy.h"
 #include "NereidRippleAtlas.h"
 #include "NereidRippleGpuCull.h"
+#include "NereidRippleGpuSelection.h"
 #include "PrismaMotionTextureInput.h"
 #include "LumaWeaveAoMotionRaster.h"
 #include "HybridAoReceiverRegion.h"
@@ -634,6 +635,7 @@ struct CameraGeometryCommand {
     float4 selection{};
     NereidFlowBinding waterFlow{};
     NereidRangeBounds waterBounds{};
+    NereidRippleSelectionQuery rippleSelection{};
 };
 
 class Renderer3D {
@@ -907,7 +909,8 @@ public:
                               const std::array<float4,16>& wakeShapes={},
                               float4 wind={},float4 hydraulics={},
                                float4 rapidColor={0.84f,0.93f,0.94f,1.f},
-                               NereidFlowBinding flow={},NereidRangeBounds bounds={});
+                               NereidFlowBinding flow={},NereidRangeBounds bounds={},
+                               NereidRippleSelectionQuery rippleSelection={});
     // Editor Scene only: render selected geometry into a depth-tested mask
     // and composite its exterior silhouette in screen pixels.
     void setSceneSelectionOutline(bool enabled) { sceneSelectionOutline_ = enabled; }
@@ -1799,6 +1802,7 @@ public:
     const NereidWaveLodDecision& nereidCaptureDecision() const { return captureDecision_; }
     const NereidCaptureTransferStats& nereidCaptureTransferStats() const { return captureTransferStats_; }
     const NereidRippleAtlasStats& nereidRippleAtlasStats()const{return rippleAtlasStats_;}
+    bool nereidRippleSelectionRequested()const{return rippleSelectionShader_&&rippleAtlasPipe_.valid();}
     // Soft resident-cache budget, applied on the next successful capture.
     // Zero retains only the current full-size pair; retired GPU memory is separate.
     void setSceneCaptureCacheBudget(uint64_t bytes) { sceneCaptureCacheBudget_=bytes; }
@@ -2433,6 +2437,7 @@ private:
         uint32_t waterFirstIndex=0,waterIndexCount=0;
         NereidFlowBinding waterFlow{};
         NereidRangeBounds waterBounds{};
+        NereidRippleSelectionQuery rippleSelection{};
     };
     struct ModelItem {
         const Model* model; const Primitive* prim; const Material* mat;
@@ -2542,6 +2547,7 @@ private:
     void retireRippleAtlas(); // release current view binding, not pooled storage
     void destroyRippleAtlasPoolAfterIdle();
     void prepareRippleGpuCull(uint32_t eventCount);
+    void prepareRippleGpuSelection();
     void runMacroLocalTiles(const MacroOpaqueTileContext& context);
     void replayMacroTemporalReceivers(PostProcess& post,const gfx::PassDesc& mainPass,int w,int h);
     bool canSubmitStrataGpuPacket(const ModelItem& item,const GpuIndexedSelectionPacket& packet,int phase) const;
@@ -2659,6 +2665,12 @@ private:
     struct RippleCullSlot {gfx::BufferHandle rows{};gfx::TextureHandle mask{};uint64_t fence=0;};
     std::array<RippleCullSlot, NereidRippleAtlas::poolSlots> rippleCullSlots_{};
     gfx::TextureHandle rippleCullMask_{};
+    bool rippleSelectionRequested_=false,rippleSelectionShader_=false;
+    gfx::ComputeHandle rippleSelectionKernel_{};
+    struct RippleSelectionSlot {gfx::BufferHandle events{},rows{};gfx::TextureHandle source{},selected{};uint64_t fence=0;};
+    std::array<RippleSelectionSlot,NereidRippleAtlas::poolSlots> rippleSelectionSlots_{};
+    gfx::TextureHandle rippleSelectionTexture_{},rippleSelectionSource_{};
+    std::vector<uint8_t> rippleSelectionRows_;
     bool mobileWaveLod_=false,mobileOpticsLod_=false;
     NereidWaveLodDecision waveLodDecision_{},opticsLodDecision_{};
     std::array<gfx::ShaderHandle,3> macroTileMeshShaders_{};
