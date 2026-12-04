@@ -14,7 +14,9 @@
     "apps/studio-web/src/panels/AiLivingDiagnostics.tsx",
     "libraries/catalog.json",
     "skills/ai/aiverse-behavior/SKILL.md",
-    "docs/genre-mechanics-roadmap.md"
+    "docs/genre-mechanics-roadmap.md",
+    "docs/agent-handoffs/ai-prediction-stage1-20261205.md",
+    "docs/features/ai-prediction.json"
   ],
   "traits": {
     "editable": true,
@@ -100,13 +102,17 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Prediction extension in development; feature-first workflow; acceptance deferred.",
-      "evidence": []
+      "note": "Stage 1 source and limitations documented; acceptance deferred.",
+      "evidence": [
+        "docs/agent-handoffs/ai-prediction-stage1-20261205.md"
+      ]
     },
     "documentation": {
       "status": "not_run",
       "note": "Prediction extension in development; feature-first workflow; acceptance deferred.",
-      "evidence": []
+      "evidence": [
+        "docs/agent-handoffs/ai-prediction-stage1-20261205.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
