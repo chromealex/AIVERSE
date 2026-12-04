@@ -33,6 +33,7 @@
     "docs/agent-handoffs/universal-ai-stage7a-20261204.md",
     "docs/agent-handoffs/universal-ai-stage7b-20261204.md",
     "docs/agent-handoffs/universal-ai-stage7c-20261204.md",
+    "docs/agent-handoffs/universal-ai-stage8a-20261204.md",
     "docs/ecs-mechanic-composition.md",
     "docs/evidence/universal-ai-stage1-policy-20261204.md",
     "docs/evidence/universal-ai-stage2-policy-20261204.md",
@@ -43,6 +44,7 @@
     "docs/evidence/universal-ai-stage7-graph-20261204.md",
     "docs/evidence/universal-ai-stage7b-settings-20261204.md",
     "docs/evidence/universal-ai-stage7c-editing-20261204.md",
+    "docs/evidence/universal-ai-stage8a-waypoints-20261204.md",
     "docs/genre-mechanics-roadmap.md",
     "docs/handoff/studio-html5/universal-ai-stage7a-20261204.md",
     "docs/handoff/studio-html5/universal-ai-stage7b-20261204.md",
@@ -55,6 +57,14 @@
     "examples/libraries/behavior/model.json",
     "examples/libraries/behavior/planning.json",
     "examples/libraries/behavior/shared-planning.json",
+    "examples/native/universal_ai/README.md",
+    "examples/native/universal_ai/game.json",
+    "examples/native/universal_ai/maps/waypoints.json",
+    "examples/native/universal_ai/native/CMakeLists.txt",
+    "examples/native/universal_ai/native/WaypointModule.cpp",
+    "examples/native/universal_ai/native/WaypointModule.h",
+    "examples/native/universal_ai/native/WaypointPolicy.h",
+    "examples/native/universal_ai/rules.json",
     "libraries/catalog.json",
     "libraries/include/aiverselib/BehaviorAdaptive.h",
     "libraries/include/aiverselib/BehaviorAdaptiveEcs.h",
@@ -85,6 +95,7 @@
     "tests/ecs_ai_planning_test.cpp",
     "tests/ecs_ai_runtime_test.cpp",
     "tests/ecs_ai_shared_channels_test.cpp",
+    "tests/ecs_ai_waypoints_gamecore_test.cpp",
     "tests/libraries/CMakeLists.txt",
     "tests/libraries/behavior_adaptive_tests.cpp",
     "tests/libraries/behavior_admission_tests.cpp",
@@ -94,6 +105,7 @@
     "tests/libraries/behavior_data_tests.cpp",
     "tests/libraries/behavior_planning_tests.cpp",
     "tests/libraries/behavior_runtime_tests.cpp",
+    "tests/libraries/behavior_waypoint_policy_tests.cpp",
     "tests/tools/behavior_schema_test.py",
     "tests/vfx_graph_ops_test.cpp",
     "tools/ai/behavior_main.cpp",
@@ -108,7 +120,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "All twelve policy areas have first implementations; shared runtime, authored settings, Studio/MCP, visual GOAP/HTN editing and read-only existing-runtime diagnostics added. Saved history, production game binding/demos, graph execution tracing and full acceptance pending.",
+      "note": "All twelve policy areas have first implementations; shared runtime, authored settings, editor/MCP source, existing runtime diagnostics and a project-local native GameCore movement demonstration are added. Other production gameplay bindings, history, execution tracing and full acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -143,7 +155,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Shared budget, participant and capture v1 persistent schemas added; binary save/load/COW fixture registered but NOT RUN.",
+      "note": "Existing persistent AI schemas plus project-local waypoint task progress registered; native GameCore save/load and COW regression NOT RUN.",
       "evidence": []
     },
     "graphs": {
@@ -173,12 +185,12 @@
     },
     "examples": {
       "status": "not_run",
-      "note": "Authored shared-planning fixture and native setup example added; actual native all-channel fixture NOT RUN.",
+      "note": "Waypoint Laboratory project source and native module added, with actual GameCore regression registered. No verified playable build, movement run, captures or web demonstration yet.",
       "evidence": []
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 7c strict isolated TS and 13/13 Node regression tests PASS; seven blob hashes match. Native diagnostics, full C++, Studio/MCP/Mac gates NOT RUN.",
+      "note": "Stage 8a exact-source isolated task-progress policy passed GCC 14.2, Clang 17 and Clang ASan/UBSan; two matching blob hashes. Real GameCore, full C++, Studio/MCP and Mac gates NOT RUN.",
       "evidence": [
         "docs/evidence/universal-ai-stage1-policy-20261204.md",
         "docs/evidence/universal-ai-stage2-policy-20261204.md",
@@ -188,12 +200,13 @@
         "docs/evidence/universal-ai-stage6-policy-20261204.md",
         "docs/evidence/universal-ai-stage7-graph-20261204.md",
         "docs/evidence/universal-ai-stage7b-settings-20261204.md",
-        "docs/evidence/universal-ai-stage7c-editing-20261204.md"
+        "docs/evidence/universal-ai-stage7c-editing-20261204.md",
+        "docs/evidence/universal-ai-stage8a-waypoints-20261204.md"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Stages 1 through 7c handoffs record exact commits, evidence and limitations.",
+      "note": "Stages 1 through 8a handoffs record exact commits, evidence and limitations.",
       "evidence": [
         "docs/agent-handoffs/universal-ai-stage1-20261204.md",
         "docs/agent-handoffs/universal-ai-stage2-20261204.md",
@@ -203,15 +216,17 @@
         "docs/agent-handoffs/universal-ai-stage6-20261204.md",
         "docs/agent-handoffs/universal-ai-stage7a-20261204.md",
         "docs/agent-handoffs/universal-ai-stage7b-20261204.md",
-        "docs/agent-handoffs/universal-ai-stage7c-20261204.md"
+        "docs/agent-handoffs/universal-ai-stage7c-20261204.md",
+        "docs/agent-handoffs/universal-ai-stage8a-20261204.md"
       ]
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stages 1 through 7c docs updated; full block documentation incomplete.",
+      "note": "Stages 1 through 8a docs and native example README updated; full block documentation incomplete.",
       "evidence": [
-        "docs/agent-handoffs/universal-ai-stage7c-20261204.md",
-        "docs/ecs-mechanic-composition.md"
+        "docs/agent-handoffs/universal-ai-stage8a-20261204.md",
+        "docs/ecs-mechanic-composition.md",
+        "examples/native/universal_ai/README.md"
       ]
     },
     "publishing": {
