@@ -39,6 +39,7 @@ public:
     StudioPreviewRenderer& operator=(const StudioPreviewRenderer&)=delete;
     Id open(Id owner,const StudioSceneDocument& document,const Camera& camera);
     void update(Id owner,Id session,const StudioSceneDocument& document,const Camera& camera);
+    void invalidate(Id owner,Id session);
     // Returns a ticket only if the global and per-session budgets allow it.
     std::optional<Id> submit(Id owner,Id session,int width,int height,Snapshot source);
     // Render-owner maintenance and owner-scoped delivery are separate.

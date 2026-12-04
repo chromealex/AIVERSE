@@ -535,31 +535,82 @@ void StudioHost::ensurePreviewRenderer(){
         });
     });});
 }
-StudioPreviewRenderer::Snapshot StudioHost::capturePreviewSnapshot(){
+StudioPreviewRenderer::Snapshot StudioHost::capturePreviewSnapshot(const std::string& relativeMap){
     if(!*alive_||projectLoading_)throw std::runtime_error("Preview project unavailable");
     const auto& ws=session_->workspace();
-    const auto document=session_->sceneDocument();
-    if(document.project.empty()||document.path.empty()||document.historyEpoch.empty()||
-       document.project!=ws.project.dir||document.path!=ws.map.path||document.revision!=ws.map.revision)
-        throw std::runtime_error("Preview requires a current map document");
-    auto map=std::make_shared<editor::MapDoc>();
-    map->data=ws.map.data;map->path=ws.map.path;map->revision=ws.map.revision;
+    auto document=session_->sceneDocument();
+    if(document.project.empty()||document.project!=ws.project.dir||!ws.project.rulesError.empty())
+        throw std::runtime_error("Preview requires valid project rules");
+    std::shared_ptr<const editor::MapDoc> map;
+    if(relativeMap.empty()){
+        if(document.path.empty()||document.historyEpoch.empty()||document.path!=ws.map.path||document.revision!=ws.map.revision)
+            throw std::runtime_error("Preview requires a current map document");
+        auto copy=std::make_shared<editor::MapDoc>();
+        copy->data=ws.map.data;copy->path=ws.map.path;copy->revision=ws.map.revision;
+        map=std::move(copy);
+    }else{
+        std::string issue;
+        map=editor::MapDoc::loadPreview(ws.project.dir,relativeMap,&issue);
+        if(!map)throw std::runtime_error("Preview map: "+issue);
+        document.path=map->path;document.historyEpoch=map->historyEpoch();document.revision=map->revision;
+    }
+    const bool worldSpace=map->data.worldSpace;
     return {document,std::move(map),ws.project.rulesJson,ws.project.manifest["postfx"],
-            ws.map.data.worldSpace,float(ws.project.rules.levelHeight.toDouble())};
+            worldSpace,float(ws.project.rules.levelHeight.toDouble())};
 }
-StudioHost::PreviewId StudioHost::openPreviewSession(PreviewId owner,const PreviewCamera& camera){
+StudioHost::PreviewBinding& StudioHost::requirePreviewBinding(PreviewId owner,PreviewId id){
+    auto it=previewBindings_.find(id);
+    if(!owner||it==previewBindings_.end()||it->second.owner!=owner)
+        throw std::invalid_argument("Unknown preview session");
+    return it->second;
+}
+void StudioHost::refreshPreviewBinding(PreviewId id,PreviewBinding& binding,bool reload){
+    if(!*alive_||projectLoading_)throw std::runtime_error("Preview project unavailable");
+    const auto& ws=session_->workspace();
+    if(binding.source.document.project!=ws.project.dir||!ws.project.rulesError.empty())
+        throw std::runtime_error("Preview project or rules unavailable");
+    auto next=binding.source;
+    if(reload||(binding.relativeMap.empty()&&next.document!=session_->sceneDocument()))
+        next=capturePreviewSnapshot(binding.relativeMap);
+    else{
+        next.rules=ws.project.rulesJson;
+        next.gamePost=ws.project.manifest["postfx"];
+        next.levelHeight=float(ws.project.rules.levelHeight.toDouble());
+    }
+    const bool settingsChanged=next.rules!=binding.source.rules||next.gamePost!=binding.source.gamePost||
+        next.levelHeight!=binding.source.levelHeight;
+    onScene([&]{
+        previewRenderer_->update(binding.owner,id,next.document,binding.camera);
+        if(settingsChanged)previewRenderer_->invalidate(binding.owner,id);
+        previewNeedsService_.store(previewRenderer_->needsService());
+    });
+    binding.source=std::move(next);
+}
+StudioHost::PreviewId StudioHost::openPreviewSession(PreviewId owner,const PreviewCamera& camera,const std::string& relativeMap){
+    if(!owner||previewBindings_.size()>=StudioPreviewSessions::maxSessions)
+        throw std::invalid_argument("Invalid or exhausted preview owner");
     ensurePreviewRenderer();
-    auto source=capturePreviewSnapshot();
-    return onScene([&]{return previewRenderer_->open(owner,source.document,camera);});
+    auto source=capturePreviewSnapshot(relativeMap);
+    const auto id=onScene([&]{return previewRenderer_->open(owner,source.document,camera);});
+    try{previewBindings_.emplace(id,PreviewBinding{owner,camera,relativeMap,std::move(source)});}
+    catch(...){onScene([&]{previewRenderer_->close(owner,id);});throw;}
+    return id;
+}
+void StudioHost::reloadPreviewSession(PreviewId owner,PreviewId session){
+    auto& binding=requirePreviewBinding(owner,session);
+    refreshPreviewBinding(session,binding,true);
 }
 void StudioHost::updatePreviewSession(PreviewId owner,PreviewId session,const PreviewCamera& camera){
-    if(!previewRenderer_)throw std::runtime_error("No preview renderer");
-    const auto source=capturePreviewSnapshot();
-    onScene([&]{previewRenderer_->update(owner,session,source.document,camera);});
+    auto& binding=requirePreviewBinding(owner,session);
+    const auto previous=binding.camera;
+    binding.camera=camera;
+    try{refreshPreviewBinding(session,binding);}
+    catch(...){binding.camera=previous;throw;}
 }
 std::optional<StudioHost::PreviewId> StudioHost::submitPreviewFrame(PreviewId owner,PreviewId session,int width,int height){
-    if(!previewRenderer_)throw std::runtime_error("No preview renderer");
-    auto source=capturePreviewSnapshot();
+    auto& binding=requirePreviewBinding(owner,session);
+    refreshPreviewBinding(session,binding);
+    auto source=binding.source;
     return onScene([&]{
         std::optional<PreviewId> ticket;
         platform_.sceneThreadScope([&]{ticket=previewRenderer_->submit(owner,session,width,height,std::move(source));});
@@ -577,24 +628,25 @@ void StudioHost::schedulePreviewService(){
 }
 std::vector<StudioPreviewRenderer::Output> StudioHost::pollPreviewFrames(PreviewId owner){
     if(!previewRenderer_||projectLoading_||!*alive_)return {};
-    const auto document=session_->sceneDocument();
-    return onScene([&]{
-        std::vector<StudioPreviewRenderer::Output> frames;
-        frames=previewRenderer_->take(owner);
-        std::erase_if(frames,[&](const auto& frame){return frame.frame.document!=document;});
-        return frames;
-    });
+    // Refresh before delivery so a rules-only change or authored map edit
+    // cannot publish a result for the previous source generation.
+    for(auto& [id,binding]:previewBindings_)
+        if(binding.owner==owner)refreshPreviewBinding(id,binding);
+    return onScene([&]{return previewRenderer_->take(owner);});
 }
 void StudioHost::closePreviewSession(PreviewId owner,PreviewId session){
-    if(!previewRenderer_)throw std::runtime_error("No preview renderer");
+    requirePreviewBinding(owner,session);
     onScene([&]{platform_.sceneThreadScope([&]{previewRenderer_->close(owner,session);});
         previewNeedsService_.store(previewRenderer_->needsService());});
+    previewBindings_.erase(session);
 }
 void StudioHost::closePreviewOwner(PreviewId owner){
     if(previewRenderer_)onScene([&]{platform_.sceneThreadScope([&]{previewRenderer_->closeOwner(owner);});
         previewNeedsService_.store(previewRenderer_->needsService());});
+    std::erase_if(previewBindings_,[&](const auto& item){return item.second.owner==owner;});
 }
 bool StudioHost::retirePreviewRenderer(){
+    previewBindings_.clear();
     if(!previewRenderer_)return true;
     return onScene([&]{
         bool safe=false;

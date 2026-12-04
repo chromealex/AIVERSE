@@ -101,11 +101,14 @@ public:
     // Shells use it for Scene surface changes, e.g. resizing the drawable.
     void runOnSceneThread(const std::function<void()>& fn) { if (renderThread_) renderThread_->invoke(fn); else fn(); }
     // Trusted native host API, UI-thread calls only. No JSON bridge yet.
-    // The source is the current authored map copied on the UI thread;
-    // a caller cannot supply a path, loader, rules or owner from JSON.
+    // Source is the authored map or a bounded saved map in the open project.
+    // No caller-supplied loader, arbitrary filesystem root, or JSON owner.
     using PreviewId=StudioPreviewRenderer::Id;
     using PreviewCamera=StudioPreviewRenderer::Camera;
-    PreviewId openPreviewSession(PreviewId owner,const PreviewCamera& camera);
+    PreviewId openPreviewSession(PreviewId owner,const PreviewCamera& camera,const std::string& relativeMap={});
+    // Re-read a saved alternate map explicitly; current-map sessions follow
+    // authored document revisions. Neither operation changes Workspace::map.
+    void reloadPreviewSession(PreviewId owner,PreviewId session);
     void updatePreviewSession(PreviewId owner,PreviewId session,const PreviewCamera& camera);
     std::optional<PreviewId> submitPreviewFrame(PreviewId owner,PreviewId session,int width,int height);
     std::vector<StudioPreviewRenderer::Output> pollPreviewFrames(PreviewId owner);
@@ -240,7 +243,15 @@ private:
     void ensurePreviewRenderer();
     bool retirePreviewRenderer();
     void schedulePreviewService();
-    StudioPreviewRenderer::Snapshot capturePreviewSnapshot();
+    struct PreviewBinding {
+        PreviewId owner;
+        PreviewCamera camera;
+        std::string relativeMap;
+        StudioPreviewRenderer::Snapshot source;
+    };
+    StudioPreviewRenderer::Snapshot capturePreviewSnapshot(const std::string& relativeMap={});
+    PreviewBinding& requirePreviewBinding(PreviewId owner,PreviewId session);
+    void refreshPreviewBinding(PreviewId id,PreviewBinding& binding,bool reload=false);
     Json textureGraphGpu(editor::Workspace& ws,const Json& params);
     void tickTextureGraph(const std::string& project);
     void tickFx();                     // UI thread: independent native FX surface
@@ -324,6 +335,7 @@ private:
     std::unique_ptr<StudioRenderThread> renderThread_;
     std::unique_ptr<StudioPreviewRenderer> previewRenderer_; // same render owner, no drawable
     std::atomic<bool> previewNeedsService_{false};
+    std::map<PreviewId,PreviewBinding> previewBindings_; // UI thread only
     bool textureGraphWork_=false;
     std::string textureGraphScope_,textureGraphError_;
     std::mutex renderIoMutex_;                         // guards renderInputs_ / renderOutputs_

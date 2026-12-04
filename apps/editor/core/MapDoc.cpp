@@ -1,5 +1,6 @@
 #include "apps/editor/core/DocumentLightIdentity.h"
 #include "MapDoc.h"
+#include "PreviewMapReadScope.h"
 #include "ProjectFileEdits.h"
 #include "engine/pack/Sha256.h"
 #include "TerrainOps.h"
@@ -126,18 +127,29 @@ std::string MapDoc::cornersFileName() const {
 }
 
 bool MapDoc::load(const std::string& file, std::string* err) {return loadImpl(file,err,true);}
-bool MapDoc::loadImpl(const std::string& file, std::string* err,bool restoreHistory) {
+std::shared_ptr<const MapDoc> MapDoc::loadPreview(const std::filesystem::path& project,
+                                                const std::string& relativeMap,std::string* err){
+    try{
+        PreviewMapReadScope scope(project);
+        auto map=std::make_shared<MapDoc>();
+        std::string issue;
+        if(!map->loadImpl(scope.mapPath(relativeMap).string(),&issue,false,&scope)||!issue.empty())
+            throw std::runtime_error(issue.empty()?"Preview map is incomplete":issue);
+        return map;
+    }catch(const std::exception& e){if(err)*err=e.what();return {};}
+}
+bool MapDoc::loadImpl(const std::string& file, std::string* err,bool restoreHistory,PreviewMapReadScope* preview) {
     try {
         namespace fs=std::filesystem;
         std::map<fs::path,std::string> hashes;
         bool complete=true;
         const auto absolute=[](const std::string& p){return fs::absolute(p).lexically_normal();};
-        const auto raw=readProjectFileBytes(absolute(file));
+        const auto raw=preview?preview->read(absolute(file)):readProjectFileBytes(absolute(file));
         hashes.emplace(absolute(file),mapFileHash(raw));
         Json j = Json::parse(raw);
         auto read = [&](const std::string& rel, std::string& out) {
-            const auto target=absolute(cornersPath(file,rel));
-            try{out=readProjectFileBytes(target);}
+            const auto target=preview?preview->sidecarPath(absolute(file),rel):absolute(cornersPath(file,rel));
+            try{out=preview?preview->read(target):readProjectFileBytes(target);}
             catch(const std::exception&){complete=false;return false;}
             const auto digest=mapFileHash(out);
             const auto [it,inserted]=hashes.emplace(target,digest);
@@ -168,6 +180,10 @@ bool MapDoc::loadImpl(const std::string& file, std::string* err,bool restoreHist
         }
         path = file;
         savedFileHashes_=std::move(hashes);savedFileBaselineValid_=complete&&(!err||err->empty());
+        if(preview&&!savedFileBaselineValid_){
+            if(err&&err->empty())*err="Incomplete preview map sidecars";
+            return false;
+        }
         if(restoreHistory)restoreHistoryCheckpoint();
         return true;
     } catch (const std::exception& e) {

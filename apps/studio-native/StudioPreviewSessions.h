@@ -37,6 +37,7 @@ public:
         if(s.document==document&&s.camera==camera)return;
         s.generation=nextId();s.document=document;s.camera=camera;
     }
+    void invalidate(Id owner,Id id){require(owner,id).generation=nextId();}
     std::optional<Frame> begin(Id owner,Id id,int width,int height) {
         auto& s=require(owner,id);
         if(width<1||height<1||width>2048||height>2048||int64_t(width)*height>2097152)

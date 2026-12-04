@@ -141,6 +141,9 @@ public:
     void reset(int w, int h);
     // load/save resolve terrain.cornersFile against the game folder (parent of maps/), see cornersPath()
     bool load(const std::string& file, std::string* err);
+    // Detached preview only: bounded project-relative reads, no history IO.
+    static std::shared_ptr<const MapDoc> loadPreview(const std::filesystem::path& project,
+                                                    const std::string& relativeMap,std::string* err);
     bool loadJson(const Json& j, std::string* err);
     bool save(const std::string& file, std::string* err);
     // Prepare map outputs on a detached owner; no live writes.
@@ -227,7 +230,8 @@ private:
     void mirror(bool point);
     void ensureLayers();
     struct HistoryEntry {MapData data;uint64_t id=0;std::string label;};
-    bool loadImpl(const std::string& file,std::string* err,bool restoreHistory);
+    bool loadImpl(const std::string& file,std::string* err,bool restoreHistory,
+                  class PreviewMapReadScope* preview=nullptr);
     void restoreHistoryCheckpoint();
     std::shared_ptr<void> beginHistorySave(const std::string& file);
     void saveHistoryCheckpoint();

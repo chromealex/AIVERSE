@@ -40,6 +40,11 @@ void StudioPreviewRenderer::update(Id owner,Id session,const StudioSceneDocument
     sessions_.update(owner,session,document,camera);
     delivery_.prune(sessions_);
 }
+void StudioPreviewRenderer::invalidate(Id owner,Id session){
+    if(stopping_)throw std::runtime_error("Preview renderer stopping");
+    sessions_.invalidate(owner,session);
+    delivery_.prune(sessions_);
+}
 std::optional<StudioPreviewRenderer::Id> StudioPreviewRenderer::submit(Id owner,Id session,int width,int height,Snapshot source){
     if(stopping_)throw std::runtime_error("Preview renderer stopping");
     if(width<2||height<2||!source.map||source.map->path!=source.document.path||
