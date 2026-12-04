@@ -27,7 +27,7 @@ inline float billowSupport(float x,float y,float z,float time,float seed,
 // Connected rising support: taper is expansion amount, bend bounds centreline
 // displacement, warp controls advected density breakup. No history or voxel storage.
 inline float plumeSupport(float x,float y,float z,float time,float seed,
-                          float taper,float bend,float warp,float rise,unsigned detail){
+                          float taper,float bend,float warp,float rise,unsigned detail,float roll=0){
     if(std::abs(y)>=1)return 0;
     const float h=.5f*(y+1),adv=h*4.5f-time*rise;
     const float width=1-taper*(1-h)*(1-h);
@@ -38,12 +38,25 @@ inline float plumeSupport(float x,float y,float z,float time,float seed,
     const float axial=sheetSmooth(h*12)*sheetSmooth((1-h)*3.2f);
     const float base=(1-rr)*axial;
     if(warp<=0||detail==0)return base;
-    const float nx=dx/width,nz=dz/width;
-    float n=sheetNoise(nx*2.8f+seed,adv,nz*2.8f);
-    if(detail>1)n=.65f*n+.35f*sheetNoise(nx*6.2f+seed,adv*2.1f,nz*6.2f);
-    if(detail>2)n=.8f*n+.2f*sheetNoise(nx*13.4f+seed,adv*4.6f,nz*13.4f);
+    float nx=dx/width,nz=dz/width,flow=adv,lobes=1;
+    if(roll!=0){
+        // Rotate the advected noise domain inside the compact support.
+        // Radial/axial phase differences produce large rolling lobes.
+        const float angle=roll*(.25f+.75f*h)*(1-.65f*rr)*
+            (2*sheetNoise(seed+37,adv*.72f,7)-1);
+        const float cs=std::cos(angle),sn=std::sin(angle);
+        const float rx=cs*nx+sn*nz,rz=-sn*nx+cs*nz;
+        nx=rx;nz=rz;
+        flow+=.65f*roll*rr*(2*sheetNoise(seed+9,adv*.8f,3)-1);
+        const float coarse=sheetNoise(nx*1.35f+seed,flow*.8f,nz*1.35f);
+        const float strength=std::min(1.f,std::abs(roll));
+        lobes=1-strength*.75f*(1-sheetSmooth((coarse-.18f)*1.8f));
+    }
+    float n=sheetNoise(nx*2.8f+seed,flow,nz*2.8f);
+    if(detail>1)n=.65f*n+.35f*sheetNoise(nx*6.2f+seed,flow*2.1f,nz*6.2f);
+    if(detail>2)n=.8f*n+.2f*sheetNoise(nx*13.4f+seed,flow*4.6f,nz*13.4f);
     const float carve=sheetSmooth((base-warp*.72f*(1-n))*3.2f);
     // Nonzero backbone within the support, with independently advecting lobes.
-    return base*((1-warp*.88f)+warp*.88f*carve)*(.72f+.28f*n);
+    return base*((1-warp*.88f)+warp*.88f*carve)*(.72f+.28f*n)*lobes;
 }
 } // namespace aiverse::spectra::functional
