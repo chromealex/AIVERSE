@@ -345,7 +345,7 @@ private:
     void finishPreviewAttempt(livepatch::Result r,const std::string& id,const livepatch::Barrier& barrier) {
         using R=livepatch::Result;
         if(r==R::Preparing) {
-            status_="Preparing textures on GPU; original material retained.";
+            status_="Preparing textures (CPU/GPU Auto); original material retained.";
         } else if(r==R::Ok) {
             patchPreviewCaptured_=false;showPreview_=false;patchUsed_=true;
             refreshRequested_=true;status_="Patch preview published; capturing paused frame.";
@@ -470,7 +470,7 @@ private:
         if(text&&authority_.materialContext) {
             *text+=authority_.materialContext(a,sceneContext_?&*sceneContext_:nullptr);
             *text+="\nSupported live correction: Material; target material:TYPE:CHOICE:INDEX; payload UTF-8 JSON with exact publication/version strings, baseColor (linear RGB), roughness and metallic in [0,1]. Shared appearance, not a per-entity edit.\n";
-            *text+="Supported texture correction: Texture; same material target; payload {publication,version,graph}. Texture Graph v1, size <=512, <=32 procedural nodes, outputs color, normal, metallicRoughness, ao, emissive. No external files or custom kernels. GPU backend must support resident generation.\n";
+            *text+="Supported texture correction: Texture; same material target; payload {publication,version,graph}. Texture Graph v1, size <=512, <=32 procedural nodes, outputs color, normal, metallicRoughness, ao, emissive. No external files or custom kernels. CPU/GPU Auto; supported procedural graphs can use CPU generation when resident GPU compute is unavailable.\n";
         }
 #endif
         return text;
