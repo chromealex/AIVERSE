@@ -3947,8 +3947,8 @@
           "target": null,
           "title": "Завершать процесс Android без удаления занятых GPU-ресурсов",
           "titleEn": "Keep GPU owners alive on failed Android exit barriers",
-          "text": "Завершать процесс Android без удаления занятых GPU-ресурсов.",
-          "textEn": "Keep GPU owners alive on failed Android exit barriers."
+          "text": "На Galaxy A05s с OpenGL ES и Vulkan проверили обычный выход и имитацию ошибки ожидания GPU. При ошибке игра завершает процесс, сохраняя занятые ресурсы до выхода. На Galaxy S7 это ещё предстоит проверить.",
+          "textEn": "On Galaxy A05s, OpenGL ES and Vulkan both passed normal shutdown and a simulated GPU wait failure. When the wait fails, the game keeps resources alive until the process exits. Galaxy S7 verification is still pending."
         },
         {
           "id": "gpu-lod-crossfade",
