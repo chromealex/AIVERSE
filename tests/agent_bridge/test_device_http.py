@@ -8,7 +8,7 @@ import unittest
 from http.server import HTTPServer
 
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[2]/"tools"/"agent_bridge"))
-from device_http import DeviceHandler
+from device_http import DeviceHandler, valid_web_origin
 from store import Store
 from test_store import IMAGE, PAYLOAD
 
@@ -37,6 +37,34 @@ class DeviceHttpTests(unittest.TestCase):
             return r.status,json.loads(r.read())
         finally:
             conn.close()
+
+    def test_browser_origin_and_preflight(self):
+        origin="https://game.example.invalid"
+        self.server.web_origins=frozenset({origin})
+        self.assertTrue(valid_web_origin(origin))
+        for bad in ("http://game.example.invalid", "https://game.example.invalid/path",
+                    "https://user@game.example.invalid", "*", "null"):
+            self.assertFalse(valid_web_origin(bad))
+        def req(method, headers, body=None):
+            conn=http.client.HTTPConnection("127.0.0.1",self.server.server_port,timeout=5)
+            try:
+                conn.request(method,"/v1/patches",body=body,headers=headers)
+                r=conn.getresponse()
+                result=(r.status,r.getheader("Access-Control-Allow-Origin"))
+                r.read()
+                return result
+            finally:
+                conn.close()
+        headers={"Origin":origin,"Access-Control-Request-Method":"POST",
+                 "Access-Control-Request-Headers":"authorization, content-type"}
+        self.assertEqual(req("OPTIONS",headers),(204,origin))
+        self.assertEqual(req("OPTIONS",{**headers,"Origin":"https://other.invalid"}),(403,None))
+        self.assertEqual(req("OPTIONS",{**headers,"Access-Control-Request-Method":"GET"}),(403,origin))
+        token=self.scope["device_token"]
+        post={"Origin":origin,"Content-Type":"application/json","Authorization":"Bearer "+token}
+        self.assertEqual(req("POST",post,"{}"),(200,origin))
+        self.assertEqual(req("POST",{**post,"Origin":"null"},"{}"),(403,None))
+        self.assertEqual(req("POST",{**post,"Authorization":"Bearer "+self.scope["agent_token"]},"{}"),(400,origin))
 
     def test_device_roundtrip(self):
         agent=self.scope["agent_token"]
