@@ -38,7 +38,12 @@
     "docs/agent-handoffs/nereid-auto-wave-lod-policy-2026-12-04.md",
     "engine/render/NereidWaveLodPolicy.h",
     "docs/agent-handoffs/nereid-auto-wave-lod-selection-2026-12-04.md",
-    "docs/agent-handoffs/nereid-optics-lod-2026-12-04.md"
+    "docs/agent-handoffs/nereid-optics-lod-2026-12-04.md",
+    "engine/gfx/Gfx.h",
+    "engine/gfx/gl/GfxGL.cpp",
+    "engine/render/Renderer3DTrace.cpp",
+    "engine/render/NereidCapturePolicy.h",
+    "docs/agent-handoffs/nereid-adaptive-capture-2026-12-04.md"
   ],
   "traits": {
     "editable": false,
@@ -131,9 +136,8 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Isolated optical shader comparisons and cache equivalence passed on software GLES; no real FPS or final image quality claim. Independent and combined automatic approvals pending.",
+      "note": "Plan full-resolution native color/depth copy for matching offscreen GLES attachments and separate conservative capture-demand rejection experiment. Do not downscale the opaque scene used to restore main color/depth. Native quality/performance acceptance pending.",
       "evidence": [
-        "docs/agent-handoffs/nereid-optics-lod-2026-12-04.md",
         "docs/nereid/ocean-lod.md"
       ]
     },
