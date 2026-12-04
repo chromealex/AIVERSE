@@ -1,0 +1,1 @@
+Studio asset history, 2026-12-04. Native planner 2a879ddb2cdc947ef0e899ecde1bc218224b537c. See [journal implementation, tests and next step](../../agent-handoffs/studio-model-folder-journal-2026-12-04.md).
