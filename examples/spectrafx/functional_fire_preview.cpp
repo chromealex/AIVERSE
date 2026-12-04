@@ -59,6 +59,8 @@ int main(int argc,char** argv){
     // Optional argument 13 forces a fractional level for controlled A/B captures.
     if(argc>13){level=std::atof(argv[13]);std::cerr<<"forced detail="<<level<<" steps="<<budget<<" shadows="<<light.shadowSteps<<"\n";}
     if(!aiverse::spectra::volume::between(level,0,3))return 2;
+    // Optional argument 14 caps shadow samples for controller trace captures.
+    if(argc>14){const int cap=std::atoi(argv[14]);if(cap<0||cap>16)return 2;light.shadowSteps=std::min(light.shadowSteps,unsigned(cap));}
     if(hotWeight>0&&!compileGpuProgramContinuous(preset,t,level,program))return 3;
     const auto ton=[](float x){x=std::max(0.f,x*.9f);x=x/(1+x);return static_cast<unsigned char>(std::clamp(std::pow(x,1/2.2f),0.f,1.f)*255);};
     std::vector<unsigned char> img(size_t(w)*h*3);int bad=0;
