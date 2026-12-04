@@ -69,11 +69,11 @@ inline bool compileGpuProgram(const Definition& d,float seconds,uint32_t detail,
             const float cs=std::abs(std::cos(f.sheet.yaw)),sn=std::abs(std::sin(f.sheet.yaw));
             ex=cs*uBound+sn*vBound;ez=sn*uBound+cs*vBound;
             // Twist changes orientation with height; circumscribed disk bounds all angles.
-            if(f.sheet.twist!=0)ex=ez=std::sqrt(uBound*uBound+vBound*vBound);
+            if(f.sheet.twist!=0||(f.warp>0&&detail>0))ex=ez=std::sqrt(uBound*uBound+vBound*vBound);
         }else if(f.shape==PartShape::Ellipsoid)ex=ez=1;
         const float3 extent{r.x*ex,r.y,r.z*ez};
         float feature=std::min({r.x,r.y,r.z});
-        if(f.shape==PartShape::Sheet)feature*=f.sheet.thickness*.5f;
+        if(f.shape==PartShape::Sheet)feature*=f.sheet.thickness*.5f*(1.f-.65f*f.sheet.breakup)*(1.f-(detail>0?.58f*f.warp:0.f));
         p.minFeature=p.count?std::min(p.minFeature,feature):feature;
         if(!volume::bounded(center,1e7f)||!volume::bounded(extent,1e7f)||
            !volume::bounded(center-extent,1e7f)||!volume::bounded(center+extent,1e7f))return false;
