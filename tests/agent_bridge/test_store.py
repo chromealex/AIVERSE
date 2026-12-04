@@ -61,6 +61,37 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(self.store.purge_expired(),1)
         self.assertEqual(self.store.identity(self.two["agent_token"])["role"],"agent")
 
+    def test_pairing_single_use_and_exact_build(self):
+        grant=self.store.create_pairing(self.agent)
+        with self.assertRaises(BridgeError):
+            self.store.create_pairing(self.device)
+        with self.assertRaises(BridgeError):
+            self.store.redeem_pairing(grant["code"],"c"*40,"b"*64)
+        with self.assertRaises(BridgeError):
+            self.store.redeem_pairing(grant["code"],"a"*40,"d"*64)
+        paired=self.store.redeem_pairing(grant["code"],"a"*40,"b"*64)
+        self.assertEqual(paired["session"],self.one["session"])
+        with self.assertRaises(BridgeError):
+            self.store.identity(self.device)
+        self.assertEqual(self.store.identity(paired["device_token"])["role"],"device")
+        with self.assertRaises(BridgeError):
+            self.store.redeem_pairing(grant["code"],"a"*40,"b"*64)
+        with self.assertRaises(BridgeError):
+            self.store.create_pairing(self.agent)
+        self.store.submit_feedback(paired["device_token"],self.fb,1,7,42,0,"fix",IMAGE,IMAGE)
+        self.assertEqual(self.store.list_feedback(self.agent)[0]["id"],self.fb)
+
+    def test_pairing_expiry_and_revocation(self):
+        grant=self.store.create_pairing(self.agent)
+        with self.store.transaction() as db:
+            db.execute("UPDATE bridge_pairing SET expires=0 WHERE session=?",(self.one["session"],))
+        with self.assertRaises(BridgeError):
+            self.store.redeem_pairing(grant["code"],"a"*40,"b"*64)
+        grant=self.store.create_pairing(self.agent)
+        self.store.revoke(self.one["session"])
+        with self.assertRaises(BridgeError):
+            self.store.redeem_pairing(grant["code"],"a"*40,"b"*64)
+
     def test_plugin(self):
         out=pathlib.Path(self.tmp.name)/"plugin"
         package("https://bridge.example.invalid/mcp",out)
