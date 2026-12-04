@@ -121,12 +121,38 @@ float maskWeight(float3 p,uint bits,uint count FIELD_ARG){
     }
     return weight;
 }
+float transportNoise(float3 p){
+    return sheetNoise(clamp(p,float3(-1e8f),float3(1e8f)));
+}
+float3 transportPoint(float3 p,float time,float4 flow,uint detail){
+    if(flow.x<=0.0f||detail==0u)return p;
+    float y=p.y*flow.y-time*flow.z,x=p.x*flow.y,z=p.z*flow.y;
+    float fade=smooth01(max(0.0f,p.y)*flow.y);
+    float dx=2.0f*transportNoise(float3(x*0.35f+11.0f,y,z*0.35f+3.0f))-1.0f;
+    float dz=2.0f*transportNoise(float3(x*0.35f+31.0f,y+7.0f,z*0.35f+17.0f))-1.0f;
+    return p-float3(flow.x*fade*dx,0.0f,flow.x*fade*dz);
+}
+float burnFraction(float3 p,float time,float4 flow,float4 reaction,uint detail){
+    if(flow.w<=0.0f)return 1.0f;
+    float shift=0.0f;
+    if(detail>0u)shift=(transportNoise(float3(p.x*flow.y+9.0f,p.y*flow.y-time*flow.z,p.z*flow.y+27.0f))-0.5f)*reaction.y;
+    return 1.0f-smooth01((p.y-reaction.x+shift)/reaction.y+0.5f);
+}
 // x = density, yzw = authored scene-linear emissive source.
 float4 functionalAt(float3 p,float3 maskPos FIELD_ARG){
     float4 header=PART_DATA[0];uint count=uint(header.x),mc=uint(header.y),detail=uint(PART_DATA[1].x);
     float time=header.w,global=maskWeight(maskPos,uint(header.z),mc FIELD_PASS);
     float4 result=float4(0.0f);
-    if(global<=0.0f)return result;
+    if(global<=0.0f||count==0u)return result;
+    float4 frame=PART_DATA[TRANSPORT_BASE],flow=PART_DATA[TRANSPORT_BASE+1u],reaction=PART_DATA[TRANSPORT_BASE+2u];
+    float burn=1.0f,cooling=0.0f;
+    if(flow.x>0.0f||flow.w>0.0f){
+        float3 local=(p-frame.xyz)/frame.w;
+        local=transportPoint(local,time,flow,detail);
+        if(flow.x>0.0f&&detail>0u)p=frame.xyz+local*frame.w;
+        burn=burnFraction(local,time,flow,reaction,detail);
+        cooling=1.0f-burn;
+    }
     for(uint i=0u;i<count;++i){
         uint b=PART_BASE+i*8u;
         float4 c=PART_DATA[b],r=PART_DATA[b+1u],flags=PART_DATA[b+7u];
@@ -162,9 +188,12 @@ float4 functionalAt(float3 p,float3 maskPos FIELD_ARG){
         float3 emission=e.xyz;
         if(o.z>0.0f){
             float root=1.0f-o.y*(1.0f-smooth01(h*3.5f));
-            emission+=thermalTint(650.0f+(o.z-650.0f)*heat)*(o.w*heat*heat*root);
+            emission+=thermalTint(650.0f+(o.z-650.0f)*heat)*(o.w*heat*heat*root*(1.0f-flow.w*cooling));
         }
-        result+=float4(o.x,emission)*weight;
+        bool hot=o.z>0.0f&&o.w>0.0f;
+        bool dark=!hot&&e.x==0.0f&&e.y==0.0f&&e.z==0.0f;
+        float density=o.x*(dark?1.0f-flow.w*burn:1.0f)+(hot?reaction.z*flow.w*cooling:0.0f);
+        result+=float4(density,emission)*weight;
     }
     return result;
 }
