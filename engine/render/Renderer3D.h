@@ -1783,7 +1783,12 @@ public:
     void setNereidCaptureOnlyDiagnostic(bool on) { nereidCaptureOnlyDiagnostic_=on; }
     // Native diagnostic A/B: disable only conservative range rejection.
     void setNereidRangeCullingEnabled(bool on) { nereidRangeCullingEnabled_=on; }
-    struct NereidCaptureControlStats { uint32_t drawn=0, skipped=0, culled=0; };
+    void setNereidRangeBatchingEnabled(bool on) { nereidRangeBatchingEnabled_=on; }
+    struct NereidCaptureControlStats {
+        uint32_t drawn=0, skipped=0, culled=0; // source ranges, not GPU draw count
+        uint32_t encodedDraws=0;
+        uint64_t encodedTriangles=0;
+    };
     NereidCaptureControlStats nereidCaptureControlStats() const { return nereidCaptureControlStats_; }
 
     // Hardware ray tracing scene (engine/render/RtScene.h). Off by default: no allocation and no
@@ -2762,6 +2767,7 @@ private:
     bool ssrThisFrame_ = false;
     bool nereidCaptureOnlyDiagnostic_=false;
     bool nereidRangeCullingEnabled_=true;
+    bool nereidRangeBatchingEnabled_=true;
     NereidCaptureControlStats nereidCaptureControlStats_{};
     // NEREID: only the selected water plane can sample this frame's planar RTT.
     // Reset every beginScene; secondary elevations use SSR/environment only.

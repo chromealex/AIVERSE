@@ -10,6 +10,7 @@
 #include "Renderer3DMotionShaders.h"
 #include "Renderer3DReactiveShaders.h"
 #include "NereidWaterReflectionPolicy.h"
+#include "NereidRangeBatch.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -3100,11 +3101,12 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     bindShadowMap(0);
     lights.bind(2, 1, 2);
     bindTraceTextures();
-    auto drawItem = [&](const DrawItem& it) {
+    auto drawItem = [&](const DrawItem& it,uint32_t mergedIndexCount=0) {
         if(!bindMeshDrawState(it))return;
         dev_->setVertexBuffer(it.mesh->vb);
         dev_->setIndexBuffer(it.mesh->ib);
-        const uint32_t drawCount=it.waterIndexCount?it.waterIndexCount:it.mesh->indexCount;
+        const uint32_t drawCount=mergedIndexCount?mergedIndexCount:
+            (it.waterIndexCount?it.waterIndexCount:it.mesh->indexCount);
         dev_->drawIndexed(drawCount,it.waterFirstIndex);
         if(macroSelectedCommands_.active()&&it.color.w>=.99f){
             macro::SelectedOpaqueCommand cmd;
@@ -3117,7 +3119,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         }
         ++drawCalls_;
         // drawItem is only used by the current camera's colour pass.
-        profile_.cameraMeshTriangles += uint64_t(it.waterIndexCount?it.waterIndexCount:it.mesh->indexCount) / 3;
+        profile_.cameraMeshTriangles += uint64_t(drawCount) / 3;
     };
     for (auto& it : items_) if (it.color.w >= 0.99f) drawItem(it);
     // The per-phase profile also includes reflection/SSR replay. Snapshot
@@ -3443,28 +3445,64 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // translucent meshes (water, ghosts) before overlays so that overlays (fog of war, markers) stay on top
     cpuSection("main.transparentMeshes");
     bool any = false;
+    const auto prepareBlend=[&] {
+        if(any)return;
+        dev_->setPipeline(mobileBlendPipe_.valid() && mobileSingleCompare() ? mobileBlendPipe_ : litBlendPipe_);
+        uploadFrameUniforms(false); bindShadowMap(0); lights.bind(2, 1, 2); bindTraceTextures(); any = true;
+    };
+    const auto encodeWater=[&](const DrawItem& item,uint32_t count,uint32_t sourceRanges) {
+        prepareBlend();
+        const auto before=drawCalls_;
+        drawItem(item,count);
+        if(drawCalls_!=before) {
+            nereidCaptureControlStats_.drawn+=sourceRanges;
+            ++nereidCaptureControlStats_.encodedDraws;
+            nereidCaptureControlStats_.encodedTriangles+=uint64_t(
+                count?count:(item.waterIndexCount?item.waterIndexCount:item.mesh->indexCount))/3;
+        }
+    };
+    // Only consecutive surviving ranges with exactly the same draw state
+    // can share an indexed call. Keep debug draw IDs and all source packets.
+    const bool batchWater=nereidRangeBatchingEnabled_&&!drawCallDebug_&&studioDebugMode_==0;
+    const DrawItem* pending=nullptr;
+    uint32_t pendingCount=0,pendingRanges=0;
+    const auto flushWater=[&] {
+        if(!pending)return;
+        encodeWater(*pending,pendingCount,pendingRanges);
+        pending=nullptr;pendingCount=pendingRanges=0;
+    };
     for (auto& it : items_) {
-        if (it.color.w >= 0.99f) continue;
+        if (it.color.w >= 0.99f) {flushWater();continue;}
         const bool water=(it.flags&kDrawWaterSurface)!=0;
         // Per-view decision AFTER packet capture. Reflections, residency and
         // retained secondary camera geometry are not filtered here.
         if (water && nereidRangeCullingEnabled_ &&
             !nereidRangeVisible(it.waterBounds,it.model,viewProj_,clipDepthZeroToOne())) {
+            flushWater();
             if(it.waterFlow.validForReplay())++nereidCaptureControlStats_.culled;
             continue;
         }
         if (water && nereidCaptureOnlyDiagnostic_) {
+            flushWater();
             if (it.waterFlow.validForReplay()) ++nereidCaptureControlStats_.skipped;
             continue;
         }
-        if (!any) {
-            dev_->setPipeline(mobileBlendPipe_.valid() && mobileSingleCompare() ? mobileBlendPipe_ : litBlendPipe_);
-            uploadFrameUniforms(false); bindShadowMap(0); lights.bind(2, 1, 2); bindTraceTextures(); any = true;
+        if(!water) {
+            flushWater();prepareBlend();drawItem(it);continue;
         }
-        const auto before=drawCalls_;
-        drawItem(it);
-        if (water && drawCalls_!=before) ++nereidCaptureControlStats_.drawn;
+        const bool candidate=batchWater&&it.waterBounds.valid&&it.waterIndexCount&&
+            it.waterFlow.validForReplay();
+        if(candidate&&pending&&sameNereidRangeState(*pending,it)&&
+           extendNereidIndexRange(pending->waterFirstIndex,pendingCount,
+                                 it.waterFirstIndex,it.waterIndexCount,it.mesh->indexCount)) {
+            ++pendingRanges;continue;
+        }
+        flushWater();
+        if(candidate) {
+            pending=&it;pendingCount=it.waterIndexCount;pendingRanges=1;
+        }else encodeWater(it,0,1);
     }
+    flushWater();
     cpuSection("main.transparentModels");
     const uint32_t blendedStart = profile_.triangles[2];
     renderModels(2);

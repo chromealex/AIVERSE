@@ -9,6 +9,7 @@
 #include "engine/render/PostFx.h"
 #include "engine/render/PostFxShaders.h"
 #include "engine/render/NereidWaterReflectionPolicy.h"
+#include "engine/render/NereidRangeBatch.h"
 #include "tests/cloth/FakeDevice.h"
 #include <iostream>
 #include <limits>
@@ -23,6 +24,23 @@ struct WaterTestDevice final:FakeDevice {
     bool gpuHealthy()const override{return true;}
 };
 int main() {
+    {
+        uint32_t count=6;
+        check(render::extendNereidIndexRange(3,count,9,12,30)&&count==18,
+              "contiguous ranges must merge");
+        check(!render::extendNereidIndexRange(3,count,24,3,30)&&count==18,
+              "culled gap must not merge");
+        check(!render::extendNereidIndexRange(3,count,18,3,30)&&count==18,
+              "overlap must not merge");
+        check(!render::extendNereidIndexRange(3,count,21,12,30)&&count==18,
+              "capacity violation must not merge");
+        check(!render::extendNereidIndexRange(3,count,21,1,30)&&count==18,
+              "partial triangle must not merge");
+        uint32_t huge=std::numeric_limits<uint32_t>::max()-3;
+        check(!render::extendNereidIndexRange(3,huge,
+                  std::numeric_limits<uint32_t>::max(),3,std::numeric_limits<uint32_t>::max()),
+              "index overflow must not merge");
+    }
     {
         lib::nereid::WaterSurfaceMesh mesh;
         mesh.vertices={{2,0,0},{3,0,0},{2,0,.5f},{-20,50,0}};
