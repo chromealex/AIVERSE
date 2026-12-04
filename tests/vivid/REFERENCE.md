@@ -63,3 +63,9 @@ produces a double hyphen before 16 in filenames. Compare Luca at −16° to the
 in the viewer. Check lower lash separation, brow direction and lid contact. Studio
 frames the imported head lower. Compare its cheek and mouth separately, and keep
 reference files local. Lighting and gaze differ from Epic's published render.
+
+Use `--blink-close` instead of `--blink` to inspect the lid margin at the same
+0.24 distance as `--match`. The camera settles before enabling idle. Check the
+first and last open poses, partial closure and the fully closed seam for both eyes.
+Run `python3 tests/vivid/head_library.py PACK.zip --lids` on both new archives to
+check the mesh loops and their attachment across all identity and expression targets.

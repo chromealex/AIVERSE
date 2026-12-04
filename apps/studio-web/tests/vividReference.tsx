@@ -5,7 +5,7 @@ import HumanCreatorPanel from '../src/panels/generated/HumanCreatorPanel';
 import {headRecipe} from '../src/panels/headLibrary';
 
 const sleep=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
-export async function comparePortraits(node:HTMLElement, reference:string, capture:(id:string)=>Promise<void>, hairOnly=false,sequence=false,blink=false,eyes=false,match=false){
+export async function comparePortraits(node:HTMLElement, reference:string, capture:(id:string)=>Promise<void>, hairOnly=false,sequence=false,blink=false,eyes=false,match=false,closeBlink=false){
   const snapshot=await invoke('studio.snapshot',{});
   const files=(await invoke('studio.assets',{})).files;
   const actors=[
@@ -61,6 +61,10 @@ export async function comparePortraits(node:HTMLElement, reference:string, captu
       continue;
     }
     if(blink){
+      if(closeBlink){
+        await invoke('studio.viewportInput',{surface:'character',kind:'zoom',amount:Math.log(.58/.24)/.035});
+        await sleep(420);
+      }
       // Start from the paused pose before speech advances the six-second loop.
       await invoke('studio.humanPreviewAnimation',{settings:{pose:'relaxed',faceIdle:true,
         playing:true,speed:1,automaticLod:false,clip:'',expression:'idle'}});

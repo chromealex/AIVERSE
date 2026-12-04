@@ -6,9 +6,9 @@ import {join,dirname} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 
 const [app,project,ref='',look='']=process.argv.slice(2);
-const match=ref==='--match';
+const match=ref==='--match',closeBlink=ref==='--blink-close';
 if(match&&!/^[a-zA-Z0-9_-]+$/.test(look))throw Error('Expected local reference look name after --match');
-const eyes=match||ref==='--eyes',hairOnly=ref==='--hair',blink=ref==='--blink',sequence=ref==='--sequence'||blink;
+const eyes=match||ref==='--eyes',hairOnly=ref==='--hair',blink=closeBlink||ref==='--blink',sequence=ref==='--sequence'||blink;
 if(!app||!project?.endsWith('/fixture/Fixture.aiverse')||!existsSync(project))throw Error('Expected Studio binary and isolated fixture/Fixture.aiverse');
 const folder=join(dirname(project),'.aiverse');
 const run='v'+Date.now().toString(36);
@@ -35,7 +35,7 @@ const server=await createServer({server:{host:'127.0.0.1',port:4173,strictPort:t
             return comparePortraits(document.querySelector('#root'),${JSON.stringify(match?look:eyes||hairOnly||sequence?'':ref)},async id=>{
               const response=await fetch('/capture/'+id,{method:'POST',headers:{'X-Vivid-Run':'${run}'}});
               if(!response.ok)throw Error(await response.text());
-            },${JSON.stringify(hairOnly)},${JSON.stringify(sequence)},${JSON.stringify(blink)},${JSON.stringify(eyes)},${JSON.stringify(match)});
+            },${JSON.stringify(hairOnly)},${JSON.stringify(sequence)},${JSON.stringify(blink)},${JSON.stringify(eyes)},${JSON.stringify(match)},${JSON.stringify(closeBlink)});
           }
           throw Error('Fixture not open');
         }

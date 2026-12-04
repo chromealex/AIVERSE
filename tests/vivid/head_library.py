@@ -1,5 +1,6 @@
 """Validate the optional VividHeads distribution without installing the pack."""
 import json
+import math
 import sys
 import struct
 import zipfile
@@ -108,7 +109,67 @@ def check_actor(doc, binary, seen):
     assert all(any(any(v) for v in read(t["POSITION"],"3f")) for t in face["targets"][7:])
 
 
-def check(path):
+def check_lids(doc, binary, seen, clay):
+    mesh = doc["meshes"][0]
+    margins = [p for p in mesh["primitives"] if doc["materials"][p["material"]]["name"]=="LidMargin"]
+    if clay:
+        assert not margins
+        return
+    part, = margins
+    mat = doc["materials"][part["material"]]
+    assert mat["alphaMode"]=="BLEND" and mat["doubleSided"]
+    pbr = mat["pbrMetallicRoughness"]
+    assert 0 < pbr["roughnessFactor"] < .4 and pbr["metallicFactor"]==0
+    tex = doc["textures"][pbr["baseColorTexture"]["index"]]
+    assert doc["images"][tex["source"]]["uri"]=="vivid-lid.png"
+    key = ("lid",part["attributes"]["POSITION"])
+    if key in seen:
+        return
+    seen.add(key)
+
+    def read(index, i, fmt="3f"):
+        acc = doc["accessors"][index]
+        assert 0<=i<acc["count"]
+        start = doc["bufferViews"][acc["bufferView"]]["byteOffset"]
+        return struct.unpack_from("<"+fmt,binary,start+i*struct.calcsize("<"+fmt))
+
+    face = mesh["primitives"][0]
+    # Independent split head indices, including both corners and central lids.
+    anchors = [2378,2381,2384,2387,3816,2390,2409,2406,2403,2400,2439,2397,2394,2391,
+               2338,2337,2343,2346,2349,2352,2355,2358,2361,2364,3814,2367,2370,2373,
+               41,44,47,50,1608,53,72,69,66,63,102,60,57,54,1,0,6,9,12,15,18,21,24,27,1606,30,33,36]
+    attrs = part["attributes"]
+    assert doc["accessors"][attrs["POSITION"]]["count"]==len(anchors)*6
+    assert doc["accessors"][part["indices"]]["count"]==len(anchors)*5*6
+    # Each eye is one strip with two continuous boundary loops. Verify
+    # the wrap at the last station and the opposite winding across the face.
+    triangles = [read(part["indices"],i,"I")[0] for i in range(len(anchors)*5*6)]
+    directed = set()
+    for i in range(0,len(triangles),3):
+        a,b,c = triangles[i:i+3]
+        assert len({a,b,c})==3 and a//168==b//168==c//168
+        for edge in ((a,b),(b,c),(c,a)):
+            assert edge not in directed
+            directed.add(edge)
+    boundary = [(a,b) for a,b in directed if (b,a) not in directed]
+    assert len(boundary)==112 and all(a%6==b%6 and a%6 in (0,5) for a,b in boundary)
+    assert (6,0) in directed and (168,174) in directed
+    for i,anchor in enumerate(anchors):
+        centre = read(face["attributes"]["POSITION"],anchor)
+        for j in range(i*6,i*6+6):
+            assert math.dist(read(attrs["POSITION"],j),centre)<.0011
+            if "skins" in doc:
+                for k,fmt in (("JOINTS_0","4H"),("WEIGHTS_0","4f")):
+                    assert read(attrs[k],j,fmt)==read(face["attributes"][k],anchor,fmt)
+            normal = read(attrs["NORMAL"],j)
+            for skin,edge in zip(face["targets"],part["targets"],strict=True):
+                assert math.dist(read(skin["POSITION"],anchor),read(edge["POSITION"],j))<1e-7
+                dn = read(edge["NORMAL"],j)
+                assert abs(math.hypot(*(a+b for a,b in zip(normal,dn)))-1)<1e-5
+    print("Two lid loops follow all 56 skin anchors across",len(part["targets"]),"targets")
+
+
+def check(path, lids=False):
     with zipfile.ZipFile(path) as z:
         assert z.testzip() is None
         files = set(z.namelist())
@@ -141,6 +202,8 @@ def check(path):
                 assert z.getinfo(prefix+buf["uri"]).file_size == buf["byteLength"]
                 for image in doc["images"]:
                     assert prefix+image["uri"] in files
+                if lids:
+                    check_lids(doc,binary,seen,variant=="clay")
                 if actor:
                     check_actor(doc,binary,seen)
                     if variant!="clay":
@@ -155,4 +218,4 @@ def check(path):
 
 
 if __name__ == "__main__":
-    check(sys.argv[1])
+    check(sys.argv[1], "--lids" in sys.argv[2:])

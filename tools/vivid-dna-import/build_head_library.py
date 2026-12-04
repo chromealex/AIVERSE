@@ -141,6 +141,10 @@ class Geometry:
         if bust_base is not None:
             from facial_folds import contour
             aligned,normals,uv,faces,_ = contour(aligned,normals,uv,faces,bust_base[ids])
+        if actor_face is not None or bust_base is not None:
+            # Skin relief can move lower-lid anchors during a squint. Retain
+            # only original samples from the final surface, before serialization.
+            self.face_anchors = aligned[:,:len(ids)].copy()
         origin = aligned[0]
         attrs = dict(POSITION=self.store(origin), NORMAL=self.store(normals[0]), TEXCOORD_0=self.store(uv,"VEC2"))
         if tangent is not None:
@@ -156,6 +160,59 @@ class Geometry:
         if actor_face is not None:
             rig.bind_weights(part,weights)
         return part
+
+
+def lid_margin(geometry, ids, base, rig, folder):
+    """Rounded wet edge carried by the eyelids, independent of eye rotation."""
+    from PIL import Image
+    # Paired hm08 loops on the cutaneous edge, starting below each pupil.
+    # Use source IDs so UV splitting and adaptive tessellation are irrelevant.
+    loops = np.array([
+        [6825,6828,6831,6834,11695,6837,6856,6853,6850,6847,6886,6844,6841,6838,
+         6785,6784,6790,6793,6796,6799,6802,6805,6808,6811,11693,6814,6817,6820],
+        [41,44,47,50,5080,53,72,69,66,63,102,60,57,54,1,0,6,9,12,15,18,21,24,27,5078,30,33,36]])
+    if not np.allclose(base[loops[0]]*[-1,1,1],base[loops[1]]):
+        raise ValueError("Unexpected eyelid topology")
+    # Keep offsets in the neutral frame. Recomputing a transverse direction
+    # from the closing slit can flip an entire row at full blink.
+    rim = base[loops]
+    tangent = np.roll(rim,-1,axis=1)-np.roll(rim,1,axis=1)
+    inward = np.stack((tangent[...,1],-tangent[...,0],np.zeros_like(tangent[...,0])),axis=2)
+    inward[1] *= -1
+    inward /= np.linalg.norm(inward,axis=2,keepdims=True)
+    u = np.arange(loops.shape[1])
+    inner = np.exp(-((u-7.6)/2.15)**2)
+    lower = np.clip((np.cos(2*np.pi*(u-1)/len(u))+.55)*1.3,0,1)
+    width = .59+.41*lower+.82*inner
+    # Cross-section in millimetres. Both edges recede into the skin.
+    along = np.array([-.51,-.29,-.10,.08,.20,.25])
+    depth = np.array([-.11,.045,.105,.08,-.05,-.33])
+    offsets = inward[:,:,None,:]*(width[:,None]*along)[None,:,:,None]
+    offsets[...,2] += depth
+    split = np.searchsorted(ids,loops)
+    if not np.array_equal(ids[split],loops):
+        raise ValueError("Missing lid anchor")
+    points = geometry.face_anchors[:,split,:][:,:,:,None,:] + .001*offsets
+    count = len(along)
+    grid = np.arange(loops.size*count).reshape(2,len(u),count)
+    a = grid[:,:,:-1].ravel()
+    b = np.roll(grid,-1,axis=1)[:,:,:-1].ravel()
+    faces = np.vstack((np.column_stack((a,a+1,b)),np.column_stack((a+1,b+1,b))))
+    mirror = faces[:,0]>=len(u)*count
+    faces[mirror] = faces[mirror,::-1]
+    # The centre of the strip is glossy. Pigment and opacity fade at the
+    # skin boundary. Warm the medial canthus and keep the upper rim in shade.
+    y,x = np.mgrid[:64,:128]/np.array([63,127])[:,None,None]
+    alpha = np.interp(y,[0,.24,.55,.82,1],[0,.17,.49,.56,0])
+    rgba = np.stack([.61+.17*x,.34+.085*x,.33+.08*x,alpha*(.49+.51*x)],axis=2)
+    Image.fromarray(np.rint(rgba*255).astype(np.uint8)).save(folder/"vivid-lid.png")
+    colour = np.clip(.11+.43*lower+.84*inner,.02,.98)
+    uv = np.stack(np.broadcast_arrays(colour[:,None],np.linspace(.01,.99,count)),axis=2)
+    part = geometry.mesh(points.reshape(len(points),-1,3),np.tile(uv.reshape(-1,2),(2,1)),
+                         grid.ravel(),faces)
+    if rig:
+        rig.bind(part,np.repeat(loops.ravel(),count))
+    return part
 
 
 def build(folder, data, assets, sex, recipes, actors=False):
@@ -258,6 +315,7 @@ def build(folder, data, assets, sex, recipes, actors=False):
         if rig:
             rig.bind(parts[name],idx,rigid=True)
     attachment("Eyes","eyes/high-poly/high-poly")
+    parts["LidMargin"] = lid_margin(geometry,ids,base,rig,folder)
     if rig:
         attachment("Teeth","teeth/teeth_base/teeth_base")
         attachment("Tongue","tongue/tongue01/tongue01")
@@ -311,6 +369,9 @@ def build(folder, data, assets, sex, recipes, actors=False):
             if name == "Eyes":
                 # The outer cornea uses a transparent patch in the eye atlas.
                 mat.update(alphaMode="MASK",alphaCutoff=.5)
+            if name == "LidMargin":
+                pbr["roughnessFactor"] = .32
+                mat.update(alphaMode="BLEND",doubleSided=True)
             if name in ("Brows","Lashes"):
                 mat.update(alphaMode="BLEND",doubleSided=True)
             if name == "Hair":
@@ -346,6 +407,7 @@ def build(folder, data, assets, sex, recipes, actors=False):
         layers = [("Head","Skin",diffuse("skins/"+skin+"_"+sex.lower())),
                   ("Eyes","Eyes","eyes/materials/"+iris+"_eye.png"),
                   (f"Brow{brow}","Brows",f"eyebrows/eyebrow{brow:03}/eyebrow{brow:03}.png"),
+                  ("LidMargin","LidMargin","vivid-lid.png"),
                   ("Lashes","Lashes","eyelashes/eyelashes01/eyelashes01.png")]
         if rig:
             layers += [("Teeth","Teeth","teeth/teeth_base/teeth.png"),

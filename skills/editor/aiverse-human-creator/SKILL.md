@@ -186,4 +186,6 @@ For textured full-body VividActors with Teeth and Tongue, use Teeth → teeth an
 
 In Studio, review VividActors mouth lighting with the same look in Talk, paused at both narrow and wide lip openings. ActorMouth samples three local lip gaps and applies draw-local attenuation. Original comparison, missing seam data and unbound materials bypass the effect. A static texture bake does not include pose-dependent cavity shading.
 
+For textured VividHeads and VividActors check the LidMargin primitive and vivid-lid.png together. Keep its native PBR material unmapped. Check both loops through a blink and squint on actors. Clay intentionally omits this layer.
+
 Review wet-eye response with neutral and dramatic lighting in front and three-quarter views. VividHead uses the paired clear shell normals when present on the library eye atlas. The shared optical eye shader filters highlights with the normal footprint. Use eyes.lidShadow for socket falloff on library heads and check blink closure separately in native playback.

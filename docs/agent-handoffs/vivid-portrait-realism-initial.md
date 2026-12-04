@@ -6,3 +6,5 @@ Follow-up at 299e9d798 after feedback on the faceted head, broad hair strips and
 Base 4ec72a7ba. Compare vmx8qm1r9 with the Epic reference. Generate finer individual brow and lash curves in the pinned UV layouts. Keep the existing attachment morphs and compare closeups plus blinking.
 
 Base 29f152245 with origin/main 0e4958465. Compare VIVID ocular shading against vmx8qthrf and Epic. Reduce compounded socket falloff, localize redness at the margins and evaluate wet-film response. Preserve painted and imported eye materials.
+
+Base 50bf31131. Fit the wet margin to the mirrored hm08 lid loops. Preserve shape and skin attachment across identities, blinks and squints. Compare matched native captures against vmx8req7n and the Epic reference.
