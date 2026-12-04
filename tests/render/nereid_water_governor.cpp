@@ -6,6 +6,16 @@
 using namespace aiverse::render;
 void check(bool v,const char* why){if(!v)throw std::runtime_error(why);}
 int main(){
+    using Owner=NereidWaterFrameOwner;
+    for(auto owner:{Owner::Unknown,Owner::Local,Owner::Platform})
+        for(unsigned mask=0;mask<128;++mask){
+            const bool measuring=mask&1,interactive=mask&2,prewarm=mask&4,
+                scripted=mask&8,offline=mask&16,enabled=mask&32,settled=mask&64;
+            const bool expected=(owner==Owner::Local||owner==Owner::Platform)&&
+                (measuring||interactive)&&!prewarm&&!scripted&&!offline&&enabled&&settled;
+            check(nereidWaterEvidenceEligible(owner,measuring,interactive,prewarm,
+                scripted,offline,enabled,settled)==expected,"host submission evidence eligibility");
+        }
     NereidWaterGovernor g;
     uint64_t seq=0;
     auto sample=[&](double cpu,double gpu,bool visible=true){

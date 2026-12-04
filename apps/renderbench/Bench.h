@@ -523,6 +523,7 @@ struct Bench {
     bool eachPending=false;std::vector<std::string> cameraTimeOfDay;std::string appliedTimeOfDay;
     std::optional<TimeOfDayState> startState;
     bool sequencePending=false, ownsFrame=true;
+    bool platformFrameActive=false; // scoped by the actual platform frame callback
     int drawableCaptureWidth=0,drawableCaptureHeight=0; // mobile drawable may exceed internal HDR size
     int videoFrames=0; // --video: frames written
     std::vector<float> walkFrameMs; // --walk: wall-clock time between frames
@@ -2091,14 +2092,18 @@ struct Bench {
             if(readOutput)readOutput(cb);else d.captureNextFrame(cb);
         }
         d.endPass();if(ownsFrame)d.endFrame();const auto end=Clock::now();
-        // Interactive owned-frame preview has no benchmark timing rows.
-        // Feed measured CPU wall time only; offline video stays deterministic.
+        // Platform::run owns begin/endFrame in the normal desktop/mobile
+        // host. Its callback still submits a real frame. CPU wall evidence
+        // covers Bench::draw, excluding platform presentation in that route.
         const bool waterPreview=options.previewSeconds>0&&!options.benchmarkTour&&
-            options.videoDir.empty()&&!prewarming&&frame>=options.warmup&&view<int(cameras.size());
-        // Do not attribute a partially applied budget to its target tier.
-        if(!waterValidation&&waterGovernor.enabled()&&waterBudgetSettled&&(measuring||waterPreview)&&ownsFrame){
+            frame>=options.warmup&&view<int(cameras.size());
+        const auto waterOwner=ownsFrame?render::NereidWaterFrameOwner::Local:
+            (platformFrameActive?render::NereidWaterFrameOwner::Platform:render::NereidWaterFrameOwner::Unknown);
+        bool waterEvidenceSubmitted=false;
+        if(render::nereidWaterEvidenceEligible(waterOwner,measuring,waterPreview,prewarming,
+            waterValidation,!options.videoDir.empty(),waterGovernor.enabled(),waterBudgetSettled)){
             render::NereidWaterFrameSample sample{thisTag,waterRevision,ms(start,end),-1.0,water.scene().drawStats().draws!=0};
-            waterGovernorPending.submit(ci,sample,timed,[this](int camera,render::NereidWaterFrameSample s){
+            waterEvidenceSubmitted=waterGovernorPending.submit(ci,sample,timed,[this](int camera,render::NereidWaterFrameSample s){
                 consumeWaterGovernorSample(camera,s);
             });
         }
@@ -2158,6 +2163,8 @@ struct Bench {
             const auto& wb=renderer.nereidWaterGovernorBudget();
             r.set("nereidGovernorFps",Json::number(int64_t(waterGovernor.targetFps())));
             r.set("nereidGovernorValidationForced",Json::fromBool(waterValidation));
+            r.set("nereidGovernorEvidenceSubmitted",Json::fromBool(waterEvidenceSubmitted));
+            r.set("nereidGovernorFrameOwner",Json::string(ownsFrame?"local":platformFrameActive?"platform":"unknown"));
             if(waterValidationCapture>=0)r.set("nereidValidationCaptureIndex",Json::number(int64_t(waterValidationCapture)));
             r.set("nereidGovernorTier",Json::number(int64_t(wb.tier)));
             r.set("nereidGovernorSettled",Json::fromBool(waterBudgetSettled));

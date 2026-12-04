@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - codex/nereid-water-governor-dec05
+      - codex/nereid-governor-platform-timing-dec05
     paths:
       - '.github/workflows/nereid-governor-policy.yml'
       - 'engine/render/NereidWaterGovernor.h'

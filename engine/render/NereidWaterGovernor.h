@@ -153,6 +153,17 @@ inline uint32_t nereidDistantRippleBudget(NereidWaterBudget budget,double x,doub
         double minX,double maxX,double minZ,double maxZ){
     return nereidDistantRipplePresentationBudget(budget,x,z,minX,maxX,minZ,maxZ).count;
 }
+// Frame ownership and evidence provenance are independent. The native
+// platform loop owns begin/endFrame, but its draw callback is a legitimate
+// submission. Unknown external callers, prewarm, scripted validation and
+// offline video must never train the adaptive controller.
+enum class NereidWaterFrameOwner:uint8_t {Unknown,Local,Platform};
+inline constexpr bool nereidWaterEvidenceEligible(NereidWaterFrameOwner owner,
+        bool measuring,bool interactive,bool prewarming,bool scripted,bool offline,
+        bool enabled,bool settled){
+    return owner!=NereidWaterFrameOwner::Unknown&&(measuring||interactive)&&
+        !prewarming&&!scripted&&!offline&&enabled&&settled;
+}
 struct NereidWaterFrameSample {
     uint64_t serial=0,revision=0;
     double cpuMs=-1,gpuMs=-1;
