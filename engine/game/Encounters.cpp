@@ -2,6 +2,7 @@
 // definitions, unit discovery, boss brains, mob behaviour -> RTS orders, telegraph resolution -> damage + statuses,
 // the encounter schedule, hashing and saving. Integer / Fixed maths only; loops in entity order or sorted vectors.
 #include "Encounters.h"
+#include "engine/mechanics/EncounterPacing.h"
 #include "Systems.h"
 #include "engine/mechanics/EncounterPersistence.h"
 #include "../core/Archive.h"
@@ -101,6 +102,14 @@ EncounterRules Encounters::parse(const Json& j, const Rules& rules, uint32_t rat
     EncounterRules R;
     if (!j.isObject()) return R;
     R.enabled = true;
+    if (j.has("wavePacing")) {
+        const auto& p=j["wavePacing"];
+        if (!p.isObject() || p.size()!=1 || !p["maxRestTicks"].isNumber()) fail("encounters.wavePacing","expected maxRestTicks");
+        const auto n=p.getInt("maxRestTicks");
+        if (n<1 || n>lg::waveRestMaxTicks || p["maxRestTicks"].fx()!=Fixed::fromInt(n))
+            fail("encounters.wavePacing.maxRestTicks","expected integer 1..36000");
+        R.maxWaveRestTicks=static_cast<uint32_t>(n);
+    }
     if (rate == 0) rate = 20;
     const size_t ntypes = rules.types.size();
     R.bossOfType.assign(ntypes, -1);
@@ -410,6 +419,18 @@ void Encounters::setup(Simulation& sim, GameHost& m, const Json& rulesJson, cons
     for (size_t p = 0; p < players.size() && p < 255; ++p)
         if (players[p].getBool("monsters", false)) monsters_.push_back(uint8_t(p + 1));
     sim.world().setResource<EncounterStore>();
+    if (R_.maxWaveRestTicks) {
+        sim.registerPersistentResource<lg::WavePacingState>("game.encounter.wave-pacing",1);
+        sim.world().setResource<lg::WavePacingState>(lg::WavePacingState{R_.maxWaveRestTicks,{}});
+        sim.addPersistentLoadValidator("game.encounter.wave-pacing.config",
+            [max=R_.maxWaveRestTicks](const World& world,std::string& reason){
+                const auto* p=world.resourceConst<lg::WavePacingState>();
+                if (!p || p->maxRestTicks!=max || !lg::validWavePacing(*p)) {
+                    reason="Encounter wave pacing configuration differs";return false;
+                }
+                return true;
+            });
+    }
 }
 
 void Encounters::hash(Simulation& sim, Hasher& h) const {
@@ -435,8 +456,31 @@ Fixed Encounters::speedMul(Simulation& sim, Entity e) const {
 }
 
 bool Encounters::wavesAllowed(Simulation& sim, uint8_t player) const {
-    EncounterStore* st = store(sim);
-    return !st || lg::ordinaryWavesAllowed(R_.schedule, st->schedule, sim.tick(), player);
+    if (!active()) return true;
+    const World& read=sim.world();
+    const auto* st=read.resourceConst<EncounterStore>();
+    if (st && !lg::ordinaryWavesAllowed(R_.schedule,st->schedule,sim.tick(),player)) return false;
+    if (!R_.maxWaveRestTicks) return true;
+    const auto* pacing=read.resourceConst<lg::WavePacingState>();
+    return pacing && pacing->maxRestTicks==R_.maxWaveRestTicks &&
+        !lg::waveRestActive(*pacing,player,sim.tick());
+}
+bool Encounters::requestWaveRest(Simulation& sim,uint8_t player,uint32_t duration) const {
+    const auto* seat=sim.player(player);
+    if (!active() || !R_.maxWaveRestTicks || !seat || !seat->alive || monsterPlayer(player)) return false;
+    const World& read=sim.world();
+    const auto* pacing=read.resourceConst<lg::WavePacingState>();
+    if (!pacing || pacing->maxRestTicks!=R_.maxWaveRestTicks) return false;
+    auto* write=sim.world().resource<lg::WavePacingState>();
+    return write && lg::beginWaveRest(*write,player,sim.tick(),duration);
+}
+bool Encounters::waveChallengeAllowed(Simulation& sim,uint8_t player) const {
+    const auto* seat=sim.player(player);
+    if (!active() || !R_.maxWaveRestTicks || !seat || !seat->alive || monsterPlayer(player)) return false;
+    const World& read=sim.world();
+    const auto* pacing=read.resourceConst<lg::WavePacingState>();
+    return pacing && pacing->maxRestTicks==R_.maxWaveRestTicks &&
+        !lg::waveRestPendingOrActive(*pacing,player,sim.tick()) && wavesAllowed(sim,player);
 }
 
 lg::TelegraphView Encounters::view(const EncCast& c, uint32_t tick) const { return lg::telegraphView(R_.telegraphs, c.t, tick); }
