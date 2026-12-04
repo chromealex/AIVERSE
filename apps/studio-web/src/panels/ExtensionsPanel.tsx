@@ -39,7 +39,7 @@ export default function ExtensionsPanel({ snapshot, commitSnapshot, showPanel }:
     const id = w.id ?? `item${index + 1}`, label = w.label ?? id;
     switch (w.kind) {
       case 'preview3d': return <NativePreviewViewport key={key} project={path} map={typeof w.map==='string'?w.map:''}
-        title={label} initialCamera={w.camera}/>;
+        title={label} initialCamera={w.camera} extensionWidget={id}/>;
       case 'label': return <p key={key} data-lua-widget={id} className="ext__label">{label}</p>;
       case 'help': return <p key={key} data-lua-widget={id} className="ptp__hint">{label}</p>;
       case 'separator': return <h4 key={key} data-lua-widget={id}>{label}</h4>;

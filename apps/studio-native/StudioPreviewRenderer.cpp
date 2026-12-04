@@ -131,7 +131,41 @@ Json StudioPreviewRenderer::pick(Id owner,Id session,Id ticket,Id generation,dou
         result.set("generation",Json::string(std::to_string(generation)));
         result.set("map",Json::string(f.document.path));
         result.set("revision",Json::string(std::to_string(f.document.revision)));
+        const int index=studioMapEntityIndex(*hit,*p.map);
+        if(index>=0){
+            const auto& entity=p.map->data.entities[size_t(index)];
+            Json info=Json::object();
+            info.set("type",Json::string(entity.type.substr(0,512)));
+            info.set("asset",Json::string(editor::authoredModelAsset(entity).substr(0,512)));
+            info.set("owner",Json::number(int64_t(entity.owner)));
+            info.set("x",Json::number(double(entity.x),6));info.set("z",Json::number(double(entity.z),6));
+            if(entity.at.isObject()){
+                info.set("body",Json::string(entity.at.getStr("body").substr(0,512)));
+                info.set("face",Json::number(entity.at.getInt("face",-1)));
+            }
+            Json components=Json::array();
+            for(const auto& [name,value]:entity.extra["components"].members()){
+                (void)value;
+                if(components.size()>=64)break;
+                components.push(Json::string(name.substr(0,128)));
+            }
+            info.set("components",std::move(components));
+            result.set("inspector",std::move(info));
+        }
         return result;
+    }
+    return result;
+}
+Json StudioPreviewRenderer::select(Id owner,Id session,Id ticket,Id generation,double u,double v){
+    auto result=pick(owner,session,ticket,generation,u,v);
+    if(!result.getBool("available"))return result;
+    for(const auto& slot:slots_)if(slot->pickFrame&&slot->pickFrame->frame.ticket==ticket){
+        if(!sessions_.select(owner,slot->pickFrame->frame,result.getStr("objectId"))){
+            Json stale=Json::object();stale.set("available",Json::fromBool(false));
+            stale.set("hit",Json::fromBool(false));return stale;
+        }
+        delivery_.prune(sessions_);
+        break;
     }
     return result;
 }
@@ -187,6 +221,7 @@ std::vector<StudioPreviewRenderer::Output> StudioPreviewRenderer::collect(){
                 options.distance=float(frame.camera.distance);options.yaw=float(frame.camera.yaw);options.pitch=float(frame.camera.pitch);
                 options.ortho=frame.camera.ortho;
                 const auto result=job.readback;
+                job.scene->setEditorState(frame.selection.empty()?std::set<std::string>{}:std::set<std::string>{frame.selection},{},{},"");
                 job.scene->requestMapCapture(frame.document,options,[result](int w,int h,std::vector<uint8_t> rgba){
                     result->complete(w,h,std::move(rgba));
                 });

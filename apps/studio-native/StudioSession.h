@@ -109,6 +109,9 @@ public:
     void setSceneFrameStats(double ms, uint64_t frames) { sceneFrameMs_=ms; sceneFrames_=frames; }
     // Scene overlay shapes from editor/extensions.lua scene_gizmos(ctx) (empty without a project or script).
     Json extensionGizmos() { return ws_.project.dir.empty() ? Json::array() : lua_.gizmos(ws_.project.dir,luaContext()); }
+    std::string previewExtensionPick(const std::string& widget,const Json& event){
+        return lua_.previewPick(ws_.project.dir,luaContext(),widget,event);
+    }
     bool agentScreenshotPending() const { return !agentShots_.empty(); }
     bool agentNatureScreenshotPending() const { return agentScreenshotPending() && agentShots_.front().window=="physis"; }
     bool agentWindowScreenshotPending() const { return agentScreenshotPending() && agentShots_.front().window=="all"; }

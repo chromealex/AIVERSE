@@ -64,6 +64,29 @@ public:
         lua_pop(L_, 1);
         return out;
     }
+    // Native-validated event; no returned editor command is dispatched.
+    std::string previewPick(const std::string& projectDir,const StudioLuaContext& ctx,
+                            const std::string& widget,const Json& event){
+        load(projectDir);
+        if(!error_.empty())throw std::runtime_error(error_);
+        if(!L_)return {};
+        lua_getglobal(L_,"on_preview_pick");
+        if(!lua_isfunction(L_,-1)){lua_pop(L_,1);return {};}
+        pushCtx(ctx);
+        lua_pushlstring(L_,widget.data(),widget.size());
+        lua_newtable(L_);
+        lua_pushboolean(L_,event.getBool("hit"));lua_setfield(L_,-2,"hit");
+        for(const auto* key:{"objectId","entityId","map","revision","ticket","generation"}){
+            const auto value=event.getStr(key);
+            lua_pushlstring(L_,value.data(),std::min<size_t>(value.size(),4096));lua_setfield(L_,-2,key);
+        }
+        lua_pushinteger(L_,event.getInt("index",-1));lua_setfield(L_,-2,"index");
+        if(!invoke(3,1))throw std::runtime_error(error_);
+        std::string result;
+        if(lua_type(L_,-1)==LUA_TSTRING){size_t n=0;const char* value=lua_tolstring(L_,-1,&n);result.assign(value,std::min<size_t>(n,1024));}
+        lua_pop(L_,1);
+        return result;
+    }
     Json contextMenu(const std::string& projectDir, const StudioLuaContext& ctx,
                      const std::string& window, const std::string& element, const std::string* actionId) {
         load(projectDir, "context_menus.lua");
@@ -120,6 +143,10 @@ public:
              "end\n"
              "function on_change(ctx, id, value)\n"
              "  if id == 'radius' then radius = value; return {command='status', text='Radius '..value} end\n"
+             "end\n"
+             "function on_preview_pick(ctx, id, hit)\n"
+             "  if hit.hit then return 'Preview selected '..hit.objectId end\n"
+             "  return 'Preview selection cleared'\n"
              "end\n"
              "function scene_gizmos(ctx)\n"
              "  local x, z = ctx.map_width / 2, ctx.map_height / 2   -- the middle of the map\n"

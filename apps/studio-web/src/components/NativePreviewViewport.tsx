@@ -10,10 +10,11 @@ export interface NativePreviewViewportProps {
   title?:string;
   initialCamera?:Partial<StudioPreviewCamera>;
   onPick?:(result:StudioPreviewPick)=>void;
+  extensionWidget?:string;
 }
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e);
 /** Shared image-backed native viewport. No browser renderer or global Scene overlay. */
-export default function NativePreviewViewport({project,map='',title='3D preview',initialCamera,onPick}:NativePreviewViewportProps){
+export default function NativePreviewViewport({project,map='',title='3D preview',initialCamera,onPick,extensionWidget}:NativePreviewViewportProps){
   const area=useRef<HTMLDivElement>(null);
   const camera=useRef(previewCamera(initialCamera));
   const cameraVersion=useRef(0);
@@ -23,6 +24,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
   const hovered=useRef(false);
   const pickSerial=useRef(0);
   const [picked,setPicked]=useState('');
+  const [inspection,setInspection]=useState<StudioPreviewPick|null>(null);
   const [visible,setVisible]=useState(false);
   const [image,setImage]=useState('');
   const [status,setStatus]=useState('Waiting for native preview');
@@ -40,7 +42,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
     return()=>{ro.disconnect();io.disconnect();document.removeEventListener('visibilitychange',visibility);};
   },[]);
   useEffect(()=>{
-    displayed.current=null;pickSerial.current++;setPicked('');setImage('');
+    displayed.current=null;pickSerial.current++;setPicked('');setInspection(null);setImage('');
     if(!project||!visible)return;
     if(!nativeConnected()){setStatus('Native Studio required');return;}
     let stopped=false,session='',ticket:string|undefined,submittedVersion=-1,appliedVersion=-1;
@@ -68,6 +70,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
             else if(frame.url?.startsWith('data:image/png;base64,')&&frame.ticket&&frame.generation&&frame.width&&frame.height){
               displayed.current={session:id,ticket:frame.ticket,generation:frame.generation,width:frame.width,height:frame.height,version:submittedVersion};
               setImage(frame.url);setStatus('');
+              setInspection(previous=>previous?.objectId===frame.selection?previous:null);
             }
             else {displayed.current=null;setImage('');setStatus('Invalid native preview frame');}
           }
@@ -91,7 +94,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
     void (async()=>{
       try{
         const version=cameraVersion.current;
-        const result=await invoke('studio.previewSession.open',{map:map||undefined,camera:{...camera.current}});
+        const result=await invoke('studio.previewSession.open',{map:map||undefined,camera:{...camera.current},extensionWidget});
         if(stopped){close(result.session);return;}
         session=result.session;appliedVersion=version;
         await step();
@@ -99,7 +102,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
     })();
     window.addEventListener('pagehide',stop);
     return()=>{window.removeEventListener('pagehide',stop);stop();};
-  },[project,map,visible,revision]);
+  },[project,map,visible,revision,extensionWidget]);
 
   const change=(c:StudioPreviewCamera)=>{camera.current=c;cameraVersion.current++;pickSerial.current++;setPicked('');setOrtho(c.ortho);};
   const pick=async(x:number,y:number)=>{
@@ -113,7 +116,9 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
       const result=await invoke('studio.previewSession.pick',{session:shown.session,ticket:shown.ticket,generation:shown.generation,...point});
       if(serial!==pickSerial.current||displayed.current!==shown)return;
       if(!result.available){displayed.current=null;setPicked('Frame changed; click again after refresh');return;}
-      setPicked(result.hit?(result.entityId||result.objectId||'Object'):'No object');
+      setPicked(result.extensionError||result.extensionStatus||(result.hit?(result.entityId||result.objectId||'Object'):'No object'));
+      setInspection(result.hit?result:null);
+      displayed.current=null; // request a new frame containing the native outline
       onPick?.(result);
     }catch(e){if(serial===pickSerial.current)setPicked(errorText(e));}
   };
@@ -151,5 +156,17 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
       {status&&<span className="native-preview__status" role="status">{status}</span>}
     </div>
     <small className="native-preview__hint">Click to pick · Drag to orbit · Scroll to zoom{picked?' · '+picked:''}</small>
+    {inspection&&<details className="native-preview__inspector" open>
+      <summary>Preview selection · {inspection.entityId||inspection.objectId}</summary>
+      {inspection.inspector&&<dl>
+        <dt>Type</dt><dd>{inspection.inspector.type}</dd>
+        <dt>Asset</dt><dd>{inspection.inspector.asset||'—'}</dd>
+        <dt>Owner</dt><dd>{inspection.inspector.owner}</dd>
+        <dt>Position</dt><dd>{inspection.inspector.x}, {inspection.inspector.z}</dd>
+        {inspection.inspector.body&&<><dt>Body / face</dt><dd>{inspection.inspector.body} / {inspection.inspector.face}</dd></>}
+        <dt>Components</dt><dd>{inspection.inspector.components.join(', ')||'—'}</dd>
+      </dl>}
+      <small>Read-only · revision {inspection.revision}</small>
+    </details>}
   </section>;
 }

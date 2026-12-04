@@ -791,6 +791,7 @@ private:
     void setMapOutput(gfx::PassDesc& pass) const;
     void readMapOutput();
     bool cleanMapOutput() const { return captureOutput_ && captureOutput_->options.clean; }
+    bool mapSelectionOutline()const{return !cleanMapOutput()||(strictPreviewAssets_&&!selection_.empty());}
     gfx::TextureHandle thumbColor_, thumbDepth_;
     std::map<std::string,std::unique_ptr<render::Model>> thumbModels_; // models not placed in the map
     void renderThumbnail();

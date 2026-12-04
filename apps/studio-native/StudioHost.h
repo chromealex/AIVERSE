@@ -253,6 +253,7 @@ private:
         PreviewCamera camera;
         std::string relativeMap;
         StudioPreviewRenderer::Snapshot source;
+        std::string extensionWidget;
     };
     StudioPreviewRenderer::Snapshot capturePreviewSnapshot(const std::string& relativeMap={});
     PreviewBinding& requirePreviewBinding(PreviewId owner,PreviewId session);

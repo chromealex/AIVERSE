@@ -22,29 +22,37 @@ public:
         StudioSceneDocument document;
         Camera camera;
         int width=0,height=0;
+        std::string selection;
     };
     static constexpr size_t maxSessions=8,maxFrames=2;
     Id open(Id owner,const StudioSceneDocument& document,const Camera& camera) {
         if(!owner || !valid(document) || !valid(camera) || sessions_.size()>=maxSessions)
             throw std::invalid_argument("Invalid or exhausted preview session");
         const Id id=nextId();
-        sessions_.emplace(id,Session{owner,nextId(),document,camera});
+        sessions_.emplace(id,Session{owner,nextId(),document,camera,{}});
         return id;
     }
     void update(Id owner,Id id,const StudioSceneDocument& document,const Camera& camera) {
         if(!valid(document)||!valid(camera))throw std::invalid_argument("Invalid preview state");
         auto& s=require(owner,id);
         if(s.document==document&&s.camera==camera)return;
+        if(s.document!=document)s.selection.clear();
         s.generation=nextId();s.document=document;s.camera=camera;
     }
-    void invalidate(Id owner,Id id){require(owner,id).generation=nextId();}
+    void invalidate(Id owner,Id id){auto& s=require(owner,id);s.selection.clear();s.generation=nextId();}
+    bool select(Id owner,const Frame& frame,const std::string& object){
+        auto& s=require(owner,frame.session);
+        if(!isCurrent(frame)||object.size()>4096)return false;
+        if(s.selection!=object){s.generation=nextId();s.selection=object;}
+        return true;
+    }
     std::optional<Frame> begin(Id owner,Id id,int width,int height) {
         auto& s=require(owner,id);
         if(width<1||height<1||width>2048||height>2048||int64_t(width)*height>2097152)
             throw std::invalid_argument("Invalid preview frame dimensions");
         if(frames_.size()>=maxFrames)return std::nullopt;
         for(const auto& [ticket,frame]:frames_)if(frame.session==id)return std::nullopt;
-        Frame frame{nextId(),id,s.generation,s.document,s.camera,width,height};
+        Frame frame{nextId(),id,s.generation,s.document,s.camera,width,height,s.selection};
         frames_.emplace(frame.ticket,frame);
         return frame;
     }
@@ -84,7 +92,7 @@ public:
     size_t sessionCount()const{return sessions_.size();}
     size_t inFlightCount()const{return frames_.size();}
 private:
-    struct Session {Id owner,generation;StudioSceneDocument document;Camera camera;};
+    struct Session {Id owner,generation;StudioSceneDocument document;Camera camera;std::string selection;};
     std::map<Id,Session> sessions_;
     std::map<Id,Frame> frames_;
     Session& require(Id owner,Id id) {

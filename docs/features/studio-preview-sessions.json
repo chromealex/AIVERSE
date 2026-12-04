@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 3c frame-scoped native picking and HTML5 local pick interaction committed; package auth and runtime acceptance outstanding.",
+      "note": "Stage 3d frame-scoped local selection, read-only inspector and project-local Lua event implemented; package authorization and full acceptance outstanding.",
       "evidence": []
     },
     "architecture": {
@@ -48,7 +48,7 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "Shared viewport and Lua widget support native frame-scoped picking; native/web acceptance not run.",
+      "note": "Native viewport selection and on_preview_pick callback wired; no runtime acceptance yet.",
       "evidence": [
         "apps/studio-web/src/components/NativePreviewViewport.tsx",
         "apps/studio-web/src/panels/ExtensionsPanel.tsx",
@@ -57,10 +57,12 @@
     },
     "inspector": {
       "status": "not_run",
-      "note": "Read-only preview object identity returned; main Scene and inspector selection intentionally unchanged.",
+      "note": "Read-only map-entity metadata and session-local selection outline implemented; native/web acceptance not run.",
       "evidence": [
         "apps/studio-native/StudioPreviewRenderer.cpp",
-        "apps/studio-web/src/components/NativePreviewViewport.tsx"
+        "apps/studio-web/src/components/NativePreviewViewport.tsx",
+        "apps/studio-native/StudioPreviewSessions.h",
+        "apps/studio-native/StudioLuaPanel.h"
       ]
     },
     "persistence": {
@@ -130,7 +132,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage2b-gpu-lifecycle.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3a-web-bridge.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3b-html5.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage3c-picking.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage3c-picking.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage3d-local-selection.md"
       ]
     },
     "documentation": {
@@ -196,7 +199,9 @@
     "apps/studio-web/src/components/NativePreviewViewport.tsx",
     "apps/studio-web/src/components/NativePreviewViewport.css",
     "docs/agent-handoffs/studio-preview-sessions-stage3b-html5.md",
-    "docs/agent-handoffs/studio-preview-sessions-stage3c-picking.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage3c-picking.md",
+    "docs/agent-handoffs/studio-preview-sessions-stage3d-local-selection.md",
+    "apps/studio-native/StudioSession.h"
   ],
   "traits": {
     "editable": false,

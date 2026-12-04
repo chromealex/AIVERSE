@@ -4686,7 +4686,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
         (!showTerrain||lightingModel_!=nullptr)&&!bakedScene;
     if(useLighting)lightingRuntime_.beginHybridAo(*device_,renderer_,post_,
         uint32_t(framebufferWidth),uint32_t(framebufferHeight),aoCoverage);
-    renderer_.setSceneSelectionOutline(!cleanMapOutput()); // editor-only depth-tested silhouette
+    renderer_.setSceneSelectionOutline(mapSelectionOutline()); // editor-only depth-tested silhouette
     {
         const double seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-windClock_).count();
         renderer_.setSceneWind(wind_.sceneWind(seconds));
@@ -4821,13 +4821,13 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
         // draws a PBR primitive Model; plain default cubes keep the cheap proxy path.
         if(!lightingModel_ && cached.primitive) {
             render::ModelDraw draw;draw.model=cached.primitive;draw.world=world;draw.materials=&cached.materials;
-            if(!cleanMapOutput() && (entity.id==selectedId||selection_.count(entity.id)))draw.outline={.25f,.62f,1.0f,.035f};
+            if(mapSelectionOutline() && (entity.id==selectedId||selection_.count(entity.id)))draw.outline={.25f,.62f,1.0f,.035f};
             else if(!cleanMapOutput() && entity.id==hover_)draw.outline={.62f,.8f,1.0f,.02f};
             renderer_.drawModel(draw);
             continue;
         }
         if(!lightingModel_ && !entity.light) {
-            if(!cleanMapOutput() && (entity.id==selectedId||selection_.count(entity.id))) renderer_.drawSelectionMesh(cube_,world,entity.color,{.25f,.62f,1.0f,1.0f});
+            if(mapSelectionOutline() && (entity.id==selectedId||selection_.count(entity.id))) renderer_.drawSelectionMesh(cube_,world,entity.color,{.25f,.62f,1.0f,1.0f});
             else if(!cleanMapOutput() && entity.id==hover_) renderer_.drawSelectionMesh(cube_,world,entity.color,{.62f,.8f,1.0f,.55f});
             else renderer_.drawMesh(cube_,world,entity.color,kDrawNoCastShadow);
         } else if(!cleanMapOutput() && entity.id==selectedId && entity.light) {
@@ -4855,7 +4855,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
             draw.materials=&custom->second.materials;
         if(graphPresentation_&&instance.model)draw.materials=graphPresentation_->materials(*instance.model,instance.id,draw.materials);
         if(auto team=instanceTeams_.find(instance.id);team!=instanceTeams_.end())draw.team=team->second;
-        if(!cleanMapOutput() && instance.id!=selectedId && selection_.count(instance.id))draw.outline={.25f,.62f,1.0f,.035f};
+        if(mapSelectionOutline() && instance.id!=selectedId && selection_.count(instance.id))draw.outline={.25f,.62f,1.0f,.035f};
         else if(!cleanMapOutput() && instance.id!=selectedId && instance.id==hover_)draw.outline={.62f,.8f,1.0f,.02f};
         if(instance.id==selectedId) {
             if(!cleanMapOutput())draw.outline={.25f,.62f,1.0f,.035f};
@@ -5521,7 +5521,7 @@ void StudioScene::framePlanet(int width,int height,const editor::MapDoc& doc,con
     }
     renderer_.setBakedLighting(bakedBody && bakedPlanet_ ? &sceneBake_->gpu : nullptr);
     const auto view=viewCamera();renderer_.beginScene(view,width,height);
-    renderer_.setSceneSelectionOutline(!cleanMapOutput());renderer_.lighting=Lighting{};renderer_.lighting.fogDensity=0;
+    renderer_.setSceneSelectionOutline(mapSelectionOutline());renderer_.lighting=Lighting{};renderer_.lighting.fogDensity=0;
     lightingStatus_="Planet authoring preview · rigid models and coarse surface";
     if(planetProcessOverlays_.invalidPhysis)lightingStatus_+=" · invalid PHYSIS fields";
     if(planetProcessOverlays_.truncated)lightingStatus_+=" · overlay budget reached";
@@ -5660,14 +5660,14 @@ void StudioScene::framePlanet(int width,int height,const editor::MapDoc& doc,con
                 draw.world=dragPreview()*instance.world;
             if(auto custom=instanceMaterials_.find(instance.id);custom!=instanceMaterials_.end())draw.materials=&custom->second.materials;
             if(auto team=instanceTeams_.find(instance.id);team!=instanceTeams_.end())draw.team=team->second;
-            if(!cleanMapOutput() && (instance.id==selectedId||selection_.count(instance.id)))draw.outline={.25f,.62f,1.f,.035f};
+            if(mapSelectionOutline() && (instance.id==selectedId||selection_.count(instance.id)))draw.outline={.25f,.62f,1.f,.035f};
             else if(!cleanMapOutput() && instance.id==hover_)draw.outline={.62f,.8f,1.f,.02f};
             renderer_.drawModel(draw);
         }
         for(const auto& marker:planetPreview_->markers){
             if(hidden_.count(marker.id)||renderedModels.count(marker.id))continue;
             const auto world=mat4::translate(marker.center)*mat4::scale(marker.half*2.f);
-            if(!cleanMapOutput() && (marker.id==selectedId||selection_.count(marker.id)))
+            if(mapSelectionOutline() && (marker.id==selectedId||selection_.count(marker.id)))
                 renderer_.drawSelectionMesh(cube_,world,marker.color,{.25f,.62f,1.f,1.f});
             else renderer_.drawMesh(cube_,world,marker.color,kDrawNoCastShadow);
         }
