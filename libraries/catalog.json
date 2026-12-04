@@ -125,19 +125,20 @@
     },
     {
       "id": "behavior",
-      "version": "0.11.0",
+      "version": "0.12.0",
       "layer": "simulation",
       "status": "cpp-foundation",
       "source": "libraries/include/aiverselib/Behavior.h",
       "skill": "skills/ai/aiverse-behavior/SKILL.md",
       "summary": "Shared-budget GOAP/HTN/BT, adaptive/social AI, authored runtime settings and accepted-command training capture",
-      "notes": "All twelve policy areas have first implementations; native authored runtime settings, shared budgets, Studio/MCP and diagnostics, waypoint demo and owner-backed current perception / capacity-aware smart discovery. Focused exact-source owner queries pass GCC/Clang/sanitizers; native/editor/MCP and full acceptance remain unverified.",
+      "notes": "All twelve policy areas have first implementations; native authored runtime settings, shared budgets, Studio/MCP and diagnostics, waypoint demo, owner-backed perception and slot discovery, optional encounter pacing and bilateral treaty command adapter. Focused wave pacing tests pass; treaty and native owner integration remain unverified.",
       "verifiedPlatforms": [],
       "cmakeTarget": "AIVERSE::lib_behavior",
       "runtime": "header",
       "linkDependencies": [],
       "packageDependencies": [
         "ai-perception",
+        "diplomacy",
         "reservations",
         "work-budget"
       ],
@@ -165,7 +166,8 @@
         "libraries/include/aiverselib/BehaviorCaptureEcs.h",
         "libraries/include/aiverselib/BehaviorPerception.h",
         "libraries/include/aiverselib/BehaviorAuthoredEcs.h",
-        "libraries/include/aiverselib/BehaviorDiagnostics.h"
+        "libraries/include/aiverselib/BehaviorDiagnostics.h",
+        "libraries/include/aiverselib/BehaviorTreaty.h"
       ]
     },
     {
@@ -2124,13 +2126,13 @@
     },
     {
       "id": "boss-encounters",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "layer": "simulation",
       "status": "cpp-subsystem",
       "source": "engine/mechanics/Telegraphs.h",
       "skill": "skills/gameplay/aiverse-boss-encounters/SKILL.md",
       "summary": "Telegraphed area attacks (windup/active/recovery, circle/cone/line/ring fixed-point hit tests, periodic and sweeping strikes, falloff, statuses on the strike tick, progress-telegraph view records and ground decals), slow/root/stun/burn status instances with stacking and immunity, boss phases by HP or time with range-band/sequence/weighted attack patterns, enrage and add waves, encounter windows with personal requests and archetype rotation, and mob wander/hunt/flee/leash/swarm behaviour",
-      "notes": "Read docs/mechanics-packages.md (boss-encounters) for exact coverage and authority boundaries. Decisions and outcomes only: the owner applies damage, moves bodies (steering, flow field or navmesh), places bosses/adds and renders the TelegraphView / StatusViewEvent records (TelegraphDecals.h -> GameGroundCanvas or view.draw_ground). Inside GameCore games the engine statuses stay authoritative (gameStatusRules maps the definitions). Fixed math, integer ticks, repeated/backwards ticks rejected, RNG only through the passed Random&. Persist states via genre::save/load (record kinds 112..119, 112..117 used), hash with encounterHash and bind encounterDataHash. aiverse_encounter validates data and runs the headless hero-vs-boss reference fight.",
+      "notes": "Read docs/mechanics-packages.md (boss-encounters) for exact coverage and authority boundaries. Decisions and outcomes only: the owner applies damage, moves bodies (steering, flow field or navmesh), places bosses/adds and renders the TelegraphView / StatusViewEvent records (TelegraphDecals.h -> GameGroundCanvas or view.draw_ground). Inside GameCore games the engine statuses stay authoritative (gameStatusRules maps the definitions). Fixed math, integer ticks, repeated/backwards ticks rejected, RNG only through the passed Random&. Persist states via genre::save/load (record kinds 112..119, 112..117 used), hash with encounterHash and bind encounterDataHash. aiverse_encounter validates data and runs the headless hero-vs-boss reference fight. Optional encounter wavePacing gates ordinary-wave admission for a bounded participant rest without modifying boss windows; focused policy tests passed, native integration NOT RUN.",
       "verifiedPlatforms": [],
       "cmakeTarget": "AIVERSE::lib_boss_encounters",
       "dependencies": [
@@ -2145,7 +2147,8 @@
         "engine/mechanics/Persistence.h",
         "examples/libraries/mechanics/boss-encounter.json",
         "tools/libraries/encounter_main.cpp",
-        "docs/mechanics-packages.md"
+        "docs/mechanics-packages.md",
+        "engine/mechanics/EncounterPacing.h"
       ],
       "runtime": "header",
       "linkDependencies": [
