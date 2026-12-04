@@ -1448,7 +1448,7 @@ void Renderer3D::renderCurrentFrameReactiveMask(
     // the reactive pass reuses those same GPU buffers and transforms.
     const auto meshReactiveEligible = [this](const DrawItem& item) {
         if(!item.mesh || !item.mesh->vb.valid() || !item.mesh->ib.valid() ||
-           !item.mesh->indexCount || item.color.w<=0.001f || item.color.w>=0.99f)
+           !item.mesh->indexCount || !(item.color.w>0.001f && item.color.w<0.99f))
             return false;
         if(!(item.flags&kDrawWaterSurface))return true;
         if(!item.waterFlow.validForReplay())return false;
