@@ -99,4 +99,12 @@ inline Definition fireIso(){
     }
     return d;
 }
+inline Definition fireNetwork(){
+    auto d=fireIso();
+    for(size_t i=0;i<d.count;++i){
+        auto& p=d.parts[i];
+        if(p.shape==PartShape::IsoFront)p.isoNetwork=.65f;
+    }
+    return d;
+}
 } // namespace aiverse::spectra::functional::examples
