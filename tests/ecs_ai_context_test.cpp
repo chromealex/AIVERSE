@@ -44,7 +44,8 @@ public:
                 const systems::MemoryConfig config{16,2};
                 AIVERSE_TEST_CHECK(systems::observe(memory,config,{2,0,0,0,0,tick}));
                 AIVERSE_TEST_CHECK(systems::observe(memory,config,{1,0,0,0,0,tick}));
-                const auto measured=sampleAiPerception(memory,config,tick,16,
+                const auto measured=sampleCurrentAiPerception(memory,config,tick,16,
+                    [](const systems::Observation& o){return o.entity==1 || o.entity==2;},
                     [](const systems::Observation& o)->std::optional<AiQueryCandidate>{
                         return AiQueryCandidate{static_cast<std::uint64_t>(o.entity),1,5,2,10,true};
                     });
@@ -83,10 +84,28 @@ std::uint64_t exercise(bool cow) {
     const auto admit=[&](Entity a,Entity slot,Entity object,std::int64_t id,std::uint64_t action){
         return a==host->agent && slot==host->slot && object==host->board && id==10 && action==7;
     };
+    const std::array<Entity,1> candidates{host->slot};
+    unsigned measurementCalls=0;
+    const auto visible=[&](Entity agent,Entity slot,Entity object,std::uint64_t action){
+        return agent==host->agent && slot==host->slot && object==host->board && action==7;
+    };
+    const auto measure=[&](Entity,Entity,Entity)->std::optional<AiQueryCandidate>{
+        ++measurementCalls;
+        return AiQueryCandidate{1,1,1,0,10,true};
+    };
+    const auto discover=[&](Entity agent){
+        return queryEcsSmartSlots(read,agent,candidates,book,capacity,{},1,1,4,visible,measure);
+    };
+    AIVERSE_TEST_CHECK(discover(host->peer).ranked.empty() && measurementCalls==0);
+    const auto free=discover(host->agent);
+    AIVERSE_TEST_CHECK(free.status==AiQueryStatus::Complete && free.ranked.size()==1 && free.ranked.front().id==1);
+    AIVERSE_TEST_CHECK(book.tickets.empty() && measurementCalls==1);
     using R=systems::ReserveResult;
     AIVERSE_TEST_CHECK(claimEcsSmartSlot(read,host->agent,host->slot,book,capacity,1,10,admit)==R::Ok);
     AIVERSE_TEST_CHECK(claimEcsSmartSlot(read,host->peer,host->slot,book,capacity,2,20,admit)==R::Invalid);
+    AIVERSE_TEST_CHECK(discover(host->agent).ranked.empty());
     AIVERSE_TEST_CHECK(systems::release(book,1,10)==R::Ok);
+    AIVERSE_TEST_CHECK(discover(host->agent).ranked.size()==1);
     sim.step();
     const auto* ranked=read.tryGetConst<AiEnvironmentResultComponent>(host->agent);
     AIVERSE_TEST_CHECK(ranked && ranked->status==AiQueryStatus::Complete && ranked->best==1 && ranked->score==3);
@@ -127,6 +146,9 @@ std::uint64_t exercise(bool cow) {
     AIVERSE_TEST_CHECK(!resolveBlackboard(read,host->peer));
     AIVERSE_TEST_CHECK(!writeSharedBlackboard(w,host->agent,0,1,{1,0},3,allowed));
     AIVERSE_TEST_CHECK(claimEcsSmartSlot(read,host->agent,host->slot,book,capacity,3,10,admit)==R::Invalid);
+    const auto beforeDiscover=measurementCalls;
+    const auto staleQuery=discover(host->agent);
+    AIVERSE_TEST_CHECK(staleQuery.status==AiQueryStatus::Complete && staleQuery.ranked.empty() && measurementCalls==beforeDiscover);
     const auto stale=cleanupAiSmartReservations(read,book,leases,1,keep);
     AIVERSE_TEST_CHECK(stale.valid && stale.released==1 && book.tickets.size()==1 && book.tickets.contains(4));
     const auto repeated=cleanupAiSmartReservations(read,book,leases,1,keep);
