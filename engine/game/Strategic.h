@@ -67,6 +67,7 @@ public:
     bool mayConquerProvince(int player,int province) const;
     bool diplomaticOrder(int player,const Json& order,std::string* err=nullptr);
     bool canBotPlay(int player) const;
+    Json diplomacyView() const;
 
     // battles: "auto" (default) or "simulate"; simulate runs GameCore with bots for at most `battleSeconds`
     std::string battleMode = "auto";

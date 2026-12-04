@@ -85,12 +85,14 @@ struct Change {
 struct Activity { double time = 0; std::string source, text; bool error = false; };
 
 class AnimationPreviewSessions;
+struct StrategicCampaignSession;
 class Workspace {
 public:
     using OpFn = std::function<Json(const Json& params)>;
     struct Op { std::string name, description; Json schema; OpFn fn; bool guiOnly = false; bool studioLinkOnly = false; };
 
     std::shared_ptr<AnimationPreviewSessions> animationPreviews;
+    std::shared_ptr<StrategicCampaignSession> strategicCampaign; // project-lifetime scoped owner
     Workspace();
     ~Workspace();
     std::string engineDir;        // engine checkout (templates/, docs/, aiversebuild)

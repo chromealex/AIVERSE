@@ -4304,9 +4304,9 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             if (op.rfind("feature_readiness_",0)!=0 && ws_.project.dir.empty()) throw std::runtime_error("Open a project first");
             if((op=="graph_debug_session"||op=="graph_runtime_probe"||op=="graph_live_snapshot"||op=="graph_live_watch"||op=="graph_live_profile"||op=="graph_gpu_profile") && params.getStr("expectedProject")!=ws_.project.dir)
                 throw std::runtime_error("Graph runtime project changed; reopen the panel");
-            if((op.starts_with("ai_graph_")||op.starts_with("ai_model_")||op=="ai_policy_train") && (params.getStr("expectedProject")!=ws_.project.dir ||
+            if((op.starts_with("ai_graph_")||op.starts_with("ai_model_")||op=="ai_policy_train"||op.starts_with("strategic_campaign_")) && (params.getStr("expectedProject")!=ws_.project.dir ||
                params.getStr("expectedDocumentEpoch")!=std::to_string(graphDocumentEpoch_)))
-                throw std::runtime_error("AI graph project/document changed; reopen the panel");
+                throw std::runtime_error("AI or campaign project/document changed; reopen the panel");
             if((op.starts_with("world_save_")||op.starts_with("world_job_")||op.starts_with("world_simulation_lod_"))&&params.getStr("expectedProject")!=ws_.project.dir)
                 throw std::runtime_error("World maintenance project changed; reopen the panel");
             if((op=="terraweave_caverns_paint"||op=="terraweave_caverns_pick") && (params.getStr("expectedProject")!=ws_.project.dir ||

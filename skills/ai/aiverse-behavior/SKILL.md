@@ -211,3 +211,7 @@ All five symmetric AI treaty types can reach the campaign owner. Open borders/al
 ## Campaign economic treaties (stage 14b, source)
 
 StrategicGame owns atomic resource deals (one-off and up to 100 installments), actual treasury transfers, cancellation and directional vassal tribute. Existing obligations settle at round opening; new signing uses shared diplomacy utility and explicit consent. Ordinary default ends the contract, tribute default records failure and retries next round; canonical war/break removes obligations. Flat single-overlord hierarchy and exact saved terms. No debt/annexation/automatic vassal war. Native acceptance deferred.
+
+## Campaign diplomacy Studio (stage 14c, source)
+
+AI Graph → Campaign diplomacy uses the existing native StrategicGame session via strategic_campaign_state/apply. Exact project-lifetime/state token and explicit confirmation fence changes. Inspect effective relations, treasury, terms, contracts and payment receipts; queue current-seat orders, end turn or play one allowed AI turn. Canonical save JSON export is explicit and does not write files. No live Play or separate diplomacy simulation. Scoped feature freeze; compile and full QA pending.

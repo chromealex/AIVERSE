@@ -1668,6 +1668,10 @@ Use the resource IDs declared in the project's rules; omit tradeIncome to disabl
 
 `action:"offer", treaty:"vassal"` is directional: the proposer is the overlord, recipient is the subject. Supply only recurring tribute items whose giver is the recipient, no duration or upfront amount. The subject must explicitly consent or its autonomous utility must accept. A subject may have one overlord; chains and cycles are excluded. Both retain separate armies and treasury, peaceful passage and conquest protection. Tribute settles until the canonical vassal treaty ends; a missed installment is recorded and retried on later rounds (no accumulated arrears or automatic annexation). Break or war removes the associated contract and direction. The campaign save/checksum includes exact terms, remaining installments, hierarchy and last payment receipts. This is a bounded campaign owner adapter, not general inventory trading or feudal hierarchy simulation.
 
+### Campaign diplomacy in Studio
+
+AI Graph → Campaign diplomacy opens the existing native campaign sandbox. Load a project-relative JSON file or paste an authored definition/export. It is not the live Play match. The owner returns the exact campaign token, effective relationship rows, native treaty permissions, treasury, pending offers, contracts, hierarchy and last round receipts. Explicit current-seat actions are fenced by project/document lifetime and reviewed campaign token. End Turn and Play One AI Turn advance through the native campaign owner. Export Save JSON returns the canonical state for copying to a file; it does not overwrite project files or enter Asset History. A campaign session cannot be reused after reopening a project. Standalone MCP can use `strategic_campaign_state` and `strategic_campaign_apply` with the same token; existing strategic operations still work and invalidate stale reviews.
+
 ### Free 3D flight (Homeworld)
 
 `"altitude": {"min": 0, "max": 30, "climb": 3, "start": 10}` on an air type: the unit keeps its own height, climbs or

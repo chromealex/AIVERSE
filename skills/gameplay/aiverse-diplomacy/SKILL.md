@@ -32,3 +32,7 @@ StrategicGame optionally binds the shared policy once per campaign round. Five s
 ## Campaign payments (stage 14b, source)
 
 Campaign owner validates all gross debits against treasury snapshots, commits bilateral transfers atomically only on accepted deal, persists recurring obligations and receipts. Directional vassal offer requires recurring subject-to-overlord tribute and single-level hierarchy. Shared diplomacy policy still owns treaty state; canonical break/war removes obligations. Native acceptance deferred.
+
+## Studio campaign sandbox (stage 14c, source)
+
+AI Graph → Campaign diplomacy exposes canonical campaign state and reviewed-token actions through strategic_campaign_state/apply. Local owner only; exact version/seat, no direct resource writes, explicit save JSON export. Built UI and native acceptance pending.

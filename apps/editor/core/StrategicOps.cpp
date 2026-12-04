@@ -8,6 +8,7 @@
 #include <memory>
 #include <stdexcept>
 #include "Workspace.h"
+#include "ProjectDocumentJournal.h"
 #include "engine/game/Strategic.h"
 
 namespace aiverse::editor {
@@ -15,13 +16,54 @@ namespace aiverse::editor {
 namespace fs = std::filesystem;
 using strategic::StrategicGame;
 
+struct StrategicCampaignSession {
+    std::string project;
+    uint64_t lifetime{},generation{};
+    StrategicGame game;
+};
 namespace {
 Json str(const std::string& s) { return Json::string(s); }
-std::map<const Workspace*, std::unique_ptr<StrategicGame>>& games() { static std::map<const Workspace*, std::unique_ptr<StrategicGame>> g; return g; }
+StrategicCampaignSession* campaign(Workspace& ws){
+    auto* s=ws.strategicCampaign.get();
+    return s&&s->project==ws.project.dir&&s->lifetime==ws.projectLifetime()?s:nullptr;
+}
 StrategicGame& game(Workspace& ws) {
-    auto it = games().find(&ws);
-    if (it == games().end() || !it->second) throw std::runtime_error("no strategic map loaded (strategic_load)");
-    return *it->second;
+    const auto s=campaign(ws);
+    if(!s)throw std::runtime_error("no strategic map loaded for this project lifetime (strategic_load)");
+    return s->game;
+}
+std::string campaignToken(Workspace& ws){
+    const auto* s=campaign(ws);
+    const auto prefix=std::to_string(ws.projectLifetime())+":";
+    return s?prefix+std::to_string(s->generation)+":"+std::to_string(s->game.checksum()):prefix+"absent";
+}
+void installCampaign(Workspace& ws,StrategicGame g){
+    const auto* old=campaign(ws);
+    if(old&&old->generation==UINT64_MAX)throw std::runtime_error("Campaign generation exhausted");
+    const auto generation=old?old->generation+1:1;
+    ws.strategicCampaign=std::make_shared<StrategicCampaignSession>(StrategicCampaignSession{
+        ws.project.dir,ws.projectLifetime(),generation,std::move(g)});
+}
+Json loadCampaignDefinition(Workspace& ws,const Json& p){
+    if(ws.project.dir.empty())throw std::runtime_error("Open a project first");
+    if(p["def"].isObject())return p["def"];
+    const auto file=p.getStr("file","strategic.json");
+    if(!file.ends_with(".json"))throw std::runtime_error("Expected project-relative campaign JSON");
+    const auto path=project_file_detail::safeTarget(fs::canonical(ws.project.dir),file);
+    if(fs::file_size(path)>8u*1024u*1024u)throw std::runtime_error("Campaign JSON exceeds 8 MiB");
+    return Json::parseFile(path.string());
+}
+Json campaignView(Workspace& ws){
+    auto out=Json::object();out.set("ok",Json::fromBool(true));
+    out.set("token",str(campaignToken(ws)));
+    const auto* s=campaign(ws);
+    out.set("available",Json::fromBool(s!=nullptr));
+    if(s){
+        const auto& g=s->game;
+        out.set("state",g.toJson());out.set("diplomacy",g.diplomacyView());
+        out.set("canBotPlay",Json::fromBool(g.canBotPlay(g.current())));
+    }
+    return out;
 }
 Json summary(const StrategicGame& g) {
     Json r = Json::object();
@@ -47,16 +89,46 @@ void registerStrategicOps(Workspace& ws) {
         "'file' (project-relative, e.g. strategic.json) or 'def' inline. Battles use the game's rules.json.",
         Json::parse(R"({"properties": {"file": {"type": "string"}, "def": {"type": "object"}, "seed": {"type": "integer"}}})"),
         [&ws](const Json& p) {
-            if (ws.project.dir.empty()) throw std::runtime_error("no game is open (open_game)");
-            Json def = p["def"];
-            if (!def.isObject()) {
-                const std::string f = p.getStr("file", "strategic.json");
-                const fs::path path = fs::path(ws.project.dir) / f;
-                if (!fs::exists(path)) throw std::runtime_error("file not found: " + f);
-                def = Json::parseFile(path.string());
-            }
-            games()[&ws] = std::make_unique<StrategicGame>(StrategicGame::create(def, ws.project.rulesJson, uint64_t(p.getInt("seed", 1))));
+            const auto def=loadCampaignDefinition(ws,p);
+            installCampaign(ws,StrategicGame::create(def,ws.project.rulesJson,uint64_t(p.getInt("seed",1))));
             return summary(game(ws));
+        }});
+    ws.registerOp({"strategic_campaign_state",
+        "Read current project-lifetime campaign, exact command token, canonical save JSON and detached diplomacy projection.",
+        Json::parse("{}"),[&ws](const Json&){return campaignView(ws);}});
+    ws.registerOp({"strategic_campaign_apply",
+        "Apply an explicit campaign operation against the reviewed state token. Load file/inline, queue diplomacy, end current turn or play one authorized bot turn. No project file write or live Play mutation.",
+        Json::parse(R"({"type":"object","properties":{"expectedToken":{"type":"string"},"confirmed":{"type":"boolean"},"action":{"type":"string","enum":["load","diplomacy","endTurn","botTurn"]},"file":{"type":"string"},"def":{"type":"object"},"order":{"type":"object"}},"required":["expectedToken","confirmed","action"],"additionalProperties":false})"),
+        [&ws](const Json& p){
+            using strategic::CampaignDiplomacy;
+            CampaignDiplomacy::keys(p,{"expectedToken","confirmed","action","file","def","order"});
+            if(ws.project.dir.empty()||p["confirmed"].type()!=Json::Type::Bool||!p.getBool("confirmed")||
+               p.getStr("expectedToken")!=campaignToken(ws))throw std::runtime_error("Campaign changed; refresh and review before applying");
+            const auto action=p.getStr("action");
+            if(action=="load"){
+                if(p.has("order")||(p.has("file")==p.has("def"))||
+                   (p.has("file")&&!p["file"].isString())||(p.has("def")&&!p["def"].isObject()))
+                    throw std::runtime_error("Select exactly one campaign source");
+                const auto def=loadCampaignDefinition(ws,p);
+                installCampaign(ws,StrategicGame::create(def,ws.project.rulesJson));
+            }else{
+                if(p.has("file")||p.has("def")||(p.has("order")!=(action=="diplomacy")))
+                    throw std::runtime_error("Unexpected campaign operation parameters");
+                auto staged=game(ws);
+                std::string error;const auto player=staged.current();
+                if(action=="diplomacy"){
+                    if(!staged.diplomaticOrder(player,p["order"],&error))throw std::runtime_error(error);
+                }else if(action=="endTurn"){
+                    if(!staged.endTurn(player,&error))throw std::runtime_error(error);
+                }else if(action=="botTurn"){
+                    if(!staged.canBotPlay(player))throw std::runtime_error("Current seat is not an autonomous faction");
+                    const auto round=staged.turn();staged.botTurn(player);
+                    if(staged.current()==player&&staged.turn()==round&&!staged.winner())
+                        throw std::runtime_error("Bot could not finish its turn");
+                }else throw std::runtime_error("Unknown campaign action");
+                installCampaign(ws,std::move(staged));
+            }
+            return campaignView(ws);
         }});
     ws.registerOp({"strategic_state", "The whole strategic state: provinces with owners, armies with units and strength, treasury, battle log.",
         Json::parse("{}"), [&ws](const Json&) { Json r = game(ws).toJson(); r.set("checksum", Json::number(int64_t(game(ws).checksum() & 0x7FFFFFFFFFFFull))); return r; }});
@@ -79,6 +151,7 @@ void registerStrategicOps(Workspace& ws) {
                 ok = g.endTurn(player, &err);
             } else throw std::runtime_error("give move, recruit or end_turn");
             if (!ok) throw std::runtime_error(err);
+            if(auto* s=campaign(ws);s&&s->generation!=UINT64_MAX)++s->generation;
             Json r = summary(g);
             if (g.battles().size() > battles) r.set("battle", g.toJson()["battles"][g.battles().size() - 1]);
             return r;
@@ -92,6 +165,7 @@ void registerStrategicOps(Workspace& ws) {
             const int player=p.has("player")?int(strategic::CampaignDiplomacy::integer(p["player"],1,16)):g.current();
             auto order=p;order.erase("player");std::string err;
             if(!g.diplomaticOrder(player,order,&err))throw std::runtime_error(err);
+            if(auto* s=campaign(ws);s&&s->generation!=UINT64_MAX)++s->generation;
             return summary(g);
         }});
     ws.registerOp({"strategic_bots",
@@ -115,6 +189,7 @@ void registerStrategicOps(Workspace& ws) {
                 const auto round=g.turn();g.botTurn(cur);
                 if(g.current()==cur&&g.turn()==round&&!g.winner())throw std::runtime_error("Strategic bot could not finish its turn");
             }
+            if(auto* s=campaign(ws);s&&s->generation!=UINT64_MAX)++s->generation;
             Json r = summary(g);
             Json bl = Json::array();
             Json all = g.toJson()["battles"];

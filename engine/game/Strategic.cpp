@@ -447,6 +447,44 @@ std::set<CampaignDiplomacy::Pair> StrategicGame::tradeRoutes() const {
         }
     return routes;
 }
+Json StrategicGame::diplomacyView() const {
+    auto out=Json::object();out.set("enabled",Json::fromBool(bool(diplomacy_)));
+    if(!diplomacy_)return out;
+    const auto facts=diplomacyFacts();const auto routes=tradeRoutes();
+    const dip::DiplomacyConfig config;
+    auto pairs=Json::array(),factions=Json::array(),resources=Json::array();
+    for(const auto& name:resources_)resources.push(Json::string(name));
+    for(const auto& [id,f]:facts){
+        auto row=Json::object();
+        row.set("id",Json::number(id));row.set("name",Json::string(playerNames_[size_t(id)]));
+        row.set("active",Json::fromBool(CampaignDiplomacy::active(facts,id)));
+        row.set("ai",Json::fromBool(f.ai));row.set("military",Json::number(f.military));
+        row.set("territory",Json::number(f.territory));row.set("economy",Json::number(f.economy));
+        factions.push(std::move(row));
+    }
+    for(const auto& [a,fa]:facts)for(const auto& [b,fb]:facts){
+        (void)fa;(void)fb;if(a>=b)continue;
+        auto row=Json::object(),treaties=Json::array();
+        row.set("a",Json::number(a));row.set("b",Json::number(b));
+        row.set("relation",Json::number(dip::relation(diplomacy_->state,config,a,b)));
+        row.set("route",Json::fromBool(routes.contains(dip::pairKey(a,b))));
+        row.set("protected",Json::fromBool(diplomacy_->protects(int(a),int(b),turn_)));
+        row.set("passage",Json::fromBool(diplomacy_->passage(int(a),int(b))));
+        row.set("canWar",Json::fromBool(diplomacy_->canWar(a,b,uint32_t(turn_))));
+        if(const auto it=diplomacy_->state.pairs.find(dip::pairKey(a,b));it!=diplomacy_->state.pairs.end()){
+            row.set("truceUntil",Json::number(int64_t(it->second.truceUntil)));
+            for(const auto& [t,round]:it->second.treaties){
+                auto term=Json::object();term.set("kind",Json::string(CampaignDiplomacy::treatyName(t)));
+                term.set("since",Json::number(int64_t(round)));
+                term.set("canBreak",Json::fromBool(diplomacy_->canBreak(a,b,t,uint32_t(turn_))));
+                treaties.push(std::move(term));
+            }
+        }
+        row.set("treaties",std::move(treaties));pairs.push(std::move(row));
+    }
+    out.set("factions",std::move(factions));out.set("resources",std::move(resources));
+    out.set("pairs",std::move(pairs));out.set("terms",diplomacy_->json());return out;
+}
 bool StrategicGame::diplomaticOrder(int player,const Json& order,std::string* err){
     if(winner_||player!=current_||!diplomacy_){
         setErr(err,"diplomacy requires the current seat of an active diplomatic campaign");return false;

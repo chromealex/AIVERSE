@@ -4,6 +4,7 @@ import {StudioAlert,StudioButton,StudioEmptyState,StudioField,StudioInput,Studio
 import GraphCanvas from '../graphs/GraphCanvas';
 import AiRuntimeSettings from './AiRuntimeSettings';
 import AiModelPublication from './AiModelPublication';
+import StrategicDiplomacyPanel from './StrategicDiplomacyPanel';
 import AiGraphControls from './AiGraphControls';
 import {editAiFact,appendHtnSubtask} from '../graphs/aiGraphEdits';
 import {applyAiSettings} from '../graphs/aiRuntimeSettings';
@@ -26,6 +27,7 @@ const reply=(value:unknown):AiObject=>{if(!aiObject(value)||value.ok!==true)thro
 export default function AiGraphPanel({project,epoch,assetHistoryVersion,playing,liveSelection,onSaved}:{
  project:string;epoch?:string;assetHistoryVersion?:string;playing:boolean;liveSelection?:LiveRef|null;onSaved:()=>void;
 }){
+ const [workspace,setWorkspace]=useState<'graph'|'campaign'>('graph');
  const [names,setNames]=useState<string[]>([]),[name,setName]=useState(''),[lifetime,setLifetime]=useState('');
  const [original,setOriginal]=useState<AiObject|null>(null),[baseline,setBaseline]=useState(''),[draft,setDraft]=useState('');
  const [definitionHashes,setDefinitionHashes]=useState<AiObject>({});
@@ -220,6 +222,11 @@ export default function AiGraphPanel({project,epoch,assetHistoryVersion,playing,
  return <StudioPanel title="AI Graph" eyebrow="UNIVERSAL AI">
   {!project||!epoch||!nativeConnected()?<StudioEmptyState title="Open a native project" description="AI graph authoring requires the native Workspace bridge."/>:
    <div className="au-stack">
+    <div className="au-row">
+     <StudioButton variant={workspace==='graph'?'primary':'secondary'} onClick={()=>setWorkspace('graph')}>AI graphs & models</StudioButton>
+     <StudioButton variant={workspace==='campaign'?'primary':'secondary'} onClick={()=>setWorkspace('campaign')}>Campaign diplomacy</StudioButton>
+    </div>
+    {workspace==='campaign'?<StrategicDiplomacyPanel project={project} epoch={epoch} playing={playing}/>:<div className="au-stack">
     <StudioSection title="Project assets">
      <div className="au-row" style={{flexWrap:'wrap'}}>
       <StudioSelect aria-label="Saved AI graph" value={original?name:''} disabled={busy||dirty} onChange={e=>{const value=e.target.value;if(value)void run(c=>load(value,c));}}>
@@ -307,6 +314,7 @@ export default function AiGraphPanel({project,epoch,assetHistoryVersion,playing,
       <StudioAlert>Draft Undo/Redo is local. Changes to existing saved graphs use History → Assets in native Studio; reload the saved graph after history navigation. New graphs created in native Studio also use Asset History; Undo removes the graph and Redo restores it. Clean drafts synchronize after native history navigation; changed drafts are preserved and blocked from saving until reconciled. History-enabled standalone MCP shares the same persistent timeline. Runtime and AI Graph share an explicit one-shot trace. Graph overlay requires a matching native definition hash and an unedited saved draft.</StudioAlert>
      </StudioSection>
     </>}
+   </div>}
    </div>}
  </StudioPanel>;
 }
