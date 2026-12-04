@@ -1,7 +1,7 @@
 #pragma once
-// Android debug transport only until the other HTTPS backends implement
-// the same constrained request guarantees. No game authority or auto apply.
-#if defined(__ANDROID__) && !defined(NDEBUG) && defined(AIVERSE_BRIDGE_ORIGIN)
+// Universal Debug-only client using the existing platform HTTPS transport.
+// No game authority or automatic application of downloaded proposals.
+#if !defined(NDEBUG) && defined(AIVERSE_BRIDGE_ORIGIN)
 #include "engine/data/Json.h"
 #include "engine/livepatch/LivePatchSession.h"
 #include "engine/pack/http/HttpRequest.h"
