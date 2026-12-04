@@ -5,24 +5,27 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Planned; no runtime acceptance yet.",
+      "note": "Stage 2b host API and backend factories committed; native acceptance and bridge remain incomplete.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "Session ownership and frame retirement core implemented; host/GPU ownership still needs integration review.",
+      "note": "Render-owner host integration, current-map snapshots and invalidated-slot retirement implemented; full GPU lifetime acceptance outstanding.",
       "evidence": [
         "apps/studio-native/StudioPreviewSessions.h",
-        "apps/studio-native/tests/StudioPreviewSessionsTests.cpp"
+        "apps/studio-native/tests/StudioPreviewSessionsTests.cpp",
+        "apps/studio-native/StudioHost.cpp"
       ]
     },
     "native_api": {
       "status": "not_run",
-      "note": "Independent native StudioScene render slots and readback service implemented; actual native GPU and host bridge not run.",
+      "note": "Trusted native host APIs use Metal/Vulkan offscreen factories; no extension bridge or native GPU acceptance yet.",
       "evidence": [
         "apps/studio-native/StudioPreviewRenderer.h",
         "apps/studio-native/StudioPreviewRenderer.cpp",
-        "apps/studio-native/StudioPreviewReadback.h"
+        "apps/studio-native/StudioPreviewReadback.h",
+        "apps/studio-native/StudioHost.h",
+        "apps/studio-native/StudioHost.cpp"
       ]
     },
     "skill": {
@@ -82,19 +85,22 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 1 standalone ownership test and stage 2a standalone readback test passed GCC/Clang; initial stage 2a Clang failure corrected. Full Studio/native GPU checks not run.",
+      "note": "Stage 1 and 2a focused ownership/readback tests passed previously; updated stage 2b ownership test passed GCC/Clang Release with exact Git blob identity. Full Studio/native GPU checks not run.",
       "evidence": [
         "apps/studio-native/tests/StudioPreviewReadbackTests.cpp",
         "docs/agent-handoffs/studio-preview-sessions-stage1.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage2a.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage2a.md",
+        "apps/studio-native/tests/StudioPreviewSessionsTests.cpp",
+        "docs/agent-handoffs/studio-preview-sessions-stage2b-host.md"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Stage 1 and 2a handoffs record exact implementation SHAs, focused results and unverified gates.",
+      "note": "Stage 1, 2a and partial 2b host handoffs record implementation SHAs and verification limits.",
       "evidence": [
         "docs/agent-handoffs/studio-preview-sessions-stage1.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage2a.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage2a.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage2b-host.md"
       ]
     },
     "documentation": {
@@ -123,7 +129,10 @@
     "apps/studio-native/StudioPreviewRenderer.h",
     "apps/studio-native/StudioPreviewRenderer.cpp",
     "apps/studio-native/tests/StudioPreviewReadbackTests.cpp",
-    "docs/agent-handoffs/studio-preview-sessions-stage2a.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage2a.md",
+    "apps/studio-native/StudioHost.h",
+    "apps/studio-native/StudioHost.cpp",
+    "docs/agent-handoffs/studio-preview-sessions-stage2b-host.md"
   ],
   "traits": {
     "editable": false,
