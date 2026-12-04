@@ -257,3 +257,7 @@ Game FX budgets (#152), in progress: configure combat events per frame and parti
 #144 — Animated model effects use the shared FX instance lifetime, native model assets, skeletal clips and material tracks.
 
 #125 Campaign first-person encounter in progress. Reuse possession commands and CameraLook. Campaign results, wounds, perception and integrated acceptance pending.
+
+## Universal AI block — IN PROGRESS (2026-12-04)
+
+Owner: shared behavior library and opt-in ECS systems, never a genre module. Extend existing FSM, utility, perception, navigation, tasks and reservation owners. Deliver in stages: (1) deterministic BT, GOAP, HTN and blackboard policies; (2) smart-object reservations, EQS and influence maps; (3) director/adaptive policy, social knowledge, negotiation and bounded offline learning; (4) typed ECS state, explicit scheduling and commands, JSON validation, Studio/MCP graph authoring, two independent native consumers, rollback/replay and platform acceptance. No main integration until the complete block and merged-tree Mac quick gate pass. Manifest: [universal-ai](features/universal-ai.json).
