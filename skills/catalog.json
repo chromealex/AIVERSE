@@ -380,12 +380,13 @@
       "package": "behavior",
       "path": "skills/ai/aiverse-behavior/SKILL.md",
       "domain": "gameplay",
-      "summary": "FSM, utility, bounded GOAP/HTN/BT, blackboards, smart slots, EQS, influence, adaptive director, social/negotiation and frozen learned policies",
+      "summary": "FSM, utility, scheduled GOAP/HTN/BT, blackboards, smart slots, EQS, influence, adaptive director, social/negotiation and frozen learned policies",
       "side": "simulation",
       "runtime": "header",
       "target": "AIVERSE::lib_behavior",
       "dependencies": [
-        "aiverse-reservations"
+        "aiverse-reservations",
+        "aiverse-work-budget"
       ],
       "backendDependencies": [],
       "requiresOwner": null,
