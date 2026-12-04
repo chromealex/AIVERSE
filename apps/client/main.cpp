@@ -113,10 +113,8 @@ int aiverseMain(int argc, char** argv) {
             if(markup.refreshRequested()) {
                 const bool verified=g_client->renderPausedPresentation(d);
                 markup.afterRefreshFrame(d,verified);
-                if(!verified) {
-                    gfx::PassDesc clear;
-                    d.beginPass(clear);d.endPass();
-                }
+                // On an invariant failure do not issue a second pass over an
+                // unknown encoder state. The original annotation remains.
                 return;
             }
             if(markup.wantsCapture()) g_client->requestMarkupContext(markup.captureEpoch());
