@@ -56,8 +56,9 @@ public:
             retireFunctionalSlots();
             if(compute_.valid())device_->destroyCompute(compute_);
             if(functionalCompute_.valid())device_->destroyCompute(functionalCompute_);
+            if(hybridCompute_.valid())device_->destroyCompute(hybridCompute_);
         }
-        compute_={};functionalCompute_={};device_=nullptr;budget_.reset();dispatches_=0;functionalUploads_=0;functionalBusyRejects_=0;
+        compute_={};functionalCompute_={};hybridCompute_={};device_=nullptr;budget_.reset();dispatches_=0;functionalUploads_=0;functionalBusyRejects_=0;
     }
     // Called after opaque scene pass ends, before tone mapping. Return a
     // borrowed HDR texture valid until resize/shutdown; no readback. The
@@ -74,6 +75,23 @@ public:
     gfx::TextureHandle drawFunctional(gfx::Device& d,const functional::Definition& definition,
             float seconds,uint32_t detail,const render::PostFrame& f,gfx::TextureHandle scene,
             gfx::TextureHandle depth,const Material& material,const RenderSettings& settings={}){
+        return drawAnalytic(d,definition,seconds,detail,f,scene,depth,material,settings,nullptr,{});
+    }
+    // Both density and emission fields contribute to one transmittance integral.
+    // The existing grid is borrowed; this does not change simulation authority.
+    gfx::TextureHandle drawHybrid(gfx::Device& d,GpuGasGrid& grid,const functional::Definition& definition,
+            float seconds,uint32_t detail,const render::PostFrame& f,gfx::TextureHandle scene,
+            gfx::TextureHandle depth,const Material& material,const RenderSettings& settings={},
+            const functional::HybridSettings& hybrid={}){
+        const auto gas=grid.view();
+        if(!gas.valid()||gas.device!=&d||!hybrid.valid())return fail("Invalid hybrid gas field or mixing settings");
+        return drawAnalytic(d,definition,seconds,detail,f,scene,depth,material,settings,&gas,hybrid);
+    }
+private:
+    gfx::TextureHandle drawAnalytic(gfx::Device& d,const functional::Definition& definition,
+            float seconds,uint32_t detail,const render::PostFrame& f,gfx::TextureHandle scene,
+            gfx::TextureHandle depth,const Material& material,const RenderSettings& settings,
+            const GpuVolumeView* gas,const functional::HybridSettings& hybrid){
         error_.clear();
         functional::GpuProgram program;
         if(!functional::compileGpuProgram(definition,seconds,detail,program)||!material.valid()||
@@ -88,7 +106,15 @@ public:
            sc.format!=gfx::PixelFormat::RGBA16F||dp.format!=gfx::PixelFormat::Depth||
            sc.width!=f.width||sc.height!=f.height||dp.width!=f.width||dp.height!=f.height)
             return fail("Functional volume requires matching separate HDR scene and depth textures");
-        if(program.count==0)return scene;
+        if(program.count==0&&!gas)return scene;
+        if(gas){
+            const auto upper=gas->origin+float3{1,1,1}*(gas->cellSize*float(gas->dimension));
+            if(program.count==0){program.lo=gas->origin;program.hi=upper;program.minFeature=gas->cellSize;}
+            else{
+                program.lo=render::min3(program.lo,gas->origin);program.hi=render::max3(program.hi,upper);
+                program.minFeature=std::min(program.minFeature,gas->cellSize);
+            }
+        }
         const auto size=program.hi-program.lo;
         const float span=std::max({size.x,size.y,size.z});
         if(!between(span,.000001f,2e7f))return fail("Invalid functional volume bounds");
@@ -96,11 +122,18 @@ public:
         if(!budget_)budget_=d.acquireGpuAllocationBudget();
         if(!budget_)return fail("Functional volume ledger unavailable");
         // Header followed by contiguous std430/Metal float4 records.
-        std::array<render::float4,2+functional::kMaxParts*8> packed{};
+        std::array<render::float4,6+functional::kMaxParts*8> packed{};
+        const size_t headerCount=gas?6u:2u;
         packed[0]={float(program.count),float(program.maskCount),float(program.globalMaskBits),program.time};
         packed[1]={float(program.detail),size.x,size.y,size.z};
-        std::memcpy(static_cast<void*>(packed.data()+2),program.parts.data(),program.count*sizeof(functional::GpuPart));
-        const size_t partBytes=2*sizeof(render::float4)+program.count*sizeof(functional::GpuPart);
+        if(gas){
+            packed[2]={gas->origin.x,gas->origin.y,gas->origin.z,gas->cellSize};
+            packed[3]={float(gas->dimension),hybrid.gasDensity,hybrid.gasEmission,hybrid.functionDensity};
+            packed[4]={hybrid.functionEmission,hybrid.heatCoupling,material.emissionThreshold,hybrid.heatWidth};
+            packed[5]={material.fireColor.x,material.fireColor.y,material.fireColor.z,material.emission};
+        }
+        std::memcpy(static_cast<void*>(packed.data()+headerCount),program.parts.data(),program.count*sizeof(functional::GpuPart));
+        const size_t partBytes=headerCount*sizeof(render::float4)+program.count*sizeof(functional::GpuPart);
         const size_t maskBytes=std::max(size_t(1),size_t(program.maskCount))*sizeof(functional::GpuMask);
         auto* slot=acquireFunctionalSlot();
         if(!slot)return {};
@@ -112,12 +145,12 @@ public:
         ++functionalUploads_;
         GpuVolumeView view{&d,slot->parts,slot->masks,program.lo,span/128.f,128,0};
         Material optics=material;optics.smokeDetail=0;optics.emberIntensity=0;
-        return drawView(d,view,f,scene,depth,optics,settings,true,seconds,program.minFeature);
+        return drawView(d,view,f,scene,depth,optics,settings,true,seconds,program.minFeature,gas);
     }
 private:
     gfx::TextureHandle drawView(gfx::Device& d,const GpuVolumeView& view,const render::PostFrame& f,
             gfx::TextureHandle scene,gfx::TextureHandle depth,const Material& material,
-            const RenderSettings& settings,bool analytic,float seconds,float feature=0){
+            const RenderSettings& settings,bool analytic,float seconds,float feature=0,const GpuVolumeView* gas=nullptr){
         error_.clear();
         if(!supportsVolumeRender(d)||!d.gpuHealthy()||!d.canUpdateSharedBuffers()||!d.gpuSubmissionFence()||
            (device_&&device_!=&d)||!material.valid()||!settings.valid()||f.width<=0||f.height<=0||
@@ -160,16 +193,21 @@ private:
         device_=&d;
         if(!budget_)budget_=d.acquireGpuAllocationBudget();
         if(!budget_)return fail("Volume render ledger unavailable");
-        auto& pipeline=analytic?functionalCompute_:compute_;
+        auto& pipeline=gas?hybridCompute_:(analytic?functionalCompute_:compute_);
         if(!pipeline.valid()){
-            if(analytic)pipeline=d.createCompute({render_shaders::kFunctionalMetalSource.c_str(),
+            if(gas)pipeline=d.createCompute({render_shaders::kHybridMetalSource.c_str(),
+                render_shaders::kHybridGLSLSource.c_str(),"SpectraFX hybrid volume HDR"});
+            else if(analytic)pipeline=d.createCompute({render_shaders::kFunctionalMetalSource.c_str(),
                 render_shaders::kFunctionalGLSLSource.c_str(),"SpectraFX functional volume HDR"});
             else pipeline=d.createCompute({render_shaders::kMetal,render_shaders::kGLSL,"SpectraFX world volume HDR"});
         }
         if(!pipeline.valid()||!ensureTarget(f.width,f.height))return fail("Volume render resource admission failed");
         if(!d.beginCompute(pipeline))return fail("Volume render compute begin failed");
         lastFence_=std::max(lastFence_,d.gpuSubmissionFence());
-        d.setComputeBuffer(0,view.cells);d.setComputeBuffer(1,view.solid);
+        if(gas){
+            d.setComputeBuffer(0,gas->cells);d.setComputeBuffer(1,gas->solid);
+            d.setComputeBuffer(2,view.cells);d.setComputeBuffer(3,view.solid);
+        }else{d.setComputeBuffer(0,view.cells);d.setComputeBuffer(1,view.solid);}
         const bool bound=d.bindComputeStorageTexture(0,target_);
         d.setComputeTexture(1,scene);d.setComputeTexture(2,depth);
         d.setComputeUniforms(&u,sizeof(u));
@@ -179,7 +217,7 @@ private:
         ++dispatches_;return target_;
     }
 private:
-    static constexpr size_t kPartCapacity=2*sizeof(render::float4)+functional::kMaxParts*sizeof(functional::GpuPart);
+    static constexpr size_t kPartCapacity=6*sizeof(render::float4)+functional::kMaxParts*sizeof(functional::GpuPart);
     static constexpr size_t kMaskCapacity=functional::kMaxMasks*sizeof(functional::GpuMask);
     static constexpr size_t kSlotBytes=kPartCapacity+kMaskCapacity;
     struct FunctionalSlot {gfx::BufferHandle parts{},masks{};uint64_t fence=0;};
@@ -240,7 +278,7 @@ private:
     }
     gfx::Device* device_=nullptr;
     std::shared_ptr<gfx::GpuAllocationBudget> budget_;
-    gfx::ComputeHandle compute_{},functionalCompute_{};
+    gfx::ComputeHandle compute_{},functionalCompute_{},hybridCompute_{};
     gfx::TextureHandle target_{};
     int width_=0,height_=0;
     size_t charge_=0,functionalCharge_=0;
