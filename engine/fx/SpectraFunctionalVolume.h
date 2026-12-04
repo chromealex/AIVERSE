@@ -2,6 +2,7 @@
 #pragma once
 #include "SpectraVolumeGrid.h"
 #include "SpectraFunctionalSheet.h"
+#include "SpectraFunctionalLighting.h"
 #include <array>
 #include <cmath>
 
@@ -148,11 +149,11 @@ public:
         out=evaluate(world,seconds,detail);return true;
     }
     // CPU reference emission/absorption with caller-provided ray interval.
-    // No lighting, acceleration structure, device allocation or GPU claim.
+    // Optional bounded single scattering; no acceleration structure or GPU claim.
     bool march(float3 eye,float3 direction,float nearDistance,float farDistance,
                float seconds,uint32_t detail,uint32_t steps,float extinction,
-               volume::RayResult& out) const {
-        if(!ready_||!volume::bounded(eye,1e7f)||!volume::bounded(direction,1e6f)||
+               volume::RayResult& out,const Lighting& light={}) const {
+        if(!light.valid()||!ready_||!volume::bounded(eye,1e7f)||!volume::bounded(direction,1e6f)||
            !volume::between(nearDistance,0,1e6f)||!volume::between(farDistance,nearDistance,1e6f)||
            !volume::between(seconds,0,kMaxTime)||detail>3||steps==0||steps>256||
            !volume::between(extinction,0,100)||render::length(direction)<1e-8f)return false;
@@ -162,11 +163,14 @@ public:
         if(ds<=0){out=result;return true;}
         float trans=1;
         for(uint32_t i=0;i<steps&&trans>1e-4f;++i){
-            const auto s=evaluate(eye+direction*(nearDistance+(float(i)+.5f)*ds),seconds,detail);
+            const auto p=eye+direction*(nearDistance+(float(i)+.5f)*ds);
+            const auto s=evaluate(p,seconds,detail);
             const float sigma=s.density*extinction;
             const float opacity=-std::expm1(-sigma*ds);
             const float integral=sigma>1e-6f?opacity/sigma:ds;
-            result.radiance=result.radiance+s.emission*(integral*trans);
+            const auto scatter=scatteringSource(light,p,direction,sigma,extinction,
+                [&](float3 q){return evaluate(q,seconds,std::min(detail,1u)).density;});
+            result.radiance=result.radiance+(s.emission+scatter)*(integral*trans);
             trans*=1-opacity;++result.steps;
         }
         result.alpha=1-trans;out=result;return true;
