@@ -84,3 +84,28 @@ export function connectAiTree(d:AiObject,from:string,to:string):AiObject {
  next[a]={...parent,children:[...children,b]};
  return {...d,nodes:next};
 }
+
+// Append a condition or intent leaf to an existing composite. Native validation
+// remains the authority for the selected action and resulting topology.
+export function appendAiTreeLeaf(d:AiObject,parentKey:string,leaf:AiObject):AiObject {
+ const parent=Number(parentKey.slice(5)),ns=rows(d.nodes);
+ if(d.kind!=='tree'||!/^node:[0-9]+$/.test(parentKey)||!ns[parent]||ns.length>=1024||
+    (ns[parent].kind!=='sequence'&&ns[parent].kind!=='selector')||
+    (leaf.kind!=='condition'&&leaf.kind!=='intent'))throw new Error('Select a composite and a valid leaf');
+ const next=ns.map((n,i)=>i===parent?{...n,children:[...(Array.isArray(n.children)?n.children:[]),ns.length]}:n);
+ return {...d,nodes:[...next,leaf]};
+}
+// Only non-root leaves can be removed. Remap every index and refuse leaving
+// their parent empty; deleting a subtree is an explicit full-document edit.
+export function deleteAiTreeLeaf(d:AiObject,key:string):AiObject {
+ const at=Number(key.slice(5)),ns=rows(d.nodes);
+ if(d.kind!=='tree'||!/^node:[0-9]+$/.test(key)||at===0||!ns[at]||
+    (ns[at].kind!=='condition'&&ns[at].kind!=='intent'))throw new Error('Select a non-root leaf');
+ const next=ns.filter((_,i)=>i!==at).map(n=>{
+  if(!Array.isArray(n.children))return n;
+  const children=n.children.filter(c=>c!==at).map(c=>typeof c==='number'&&c>at?c-1:c);
+  if(!children.length)throw new Error('Cannot leave a composite without children');
+  return {...n,children};
+ });
+ return {...d,nodes:next};
+}
