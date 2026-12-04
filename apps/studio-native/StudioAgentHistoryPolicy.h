@@ -20,7 +20,8 @@ inline const char* studioAgentHistoryPolicy(const std::string& op){
         "studio_asset_dependencies","studio_asset_recovery_storage","studio_asset_trash_list",
         "studio_asset_trash_restore_review","studio_asset_trash_cleanup_review",
         "studio_agent_history_list","studio_agent_batch_preview",
-        "studio_owner_history","studio_asset_history_reset_review"
+        "studio_owner_history","studio_asset_history_reset_review",
+        "ai_graph_list","ai_graph_get","ai_graph_catalog","ai_graph_validate"
     };
     static const std::set<std::string> map={
         "map_set","map_area","map_heightfield","map_resize","map_mirror","terrain_paint","terrain_level",
@@ -28,7 +29,7 @@ inline const char* studioAgentHistoryPolicy(const std::string& op){
         "road_toggle","player_set","player_remove","planet_forest_set","planet_forest_plant","planet_forest_move","planet_forest_remove"
     };
     static const std::set<std::string> project={"rules_set","rules_merge","rules_delete","set_manifest"};
-    static const std::set<std::string> assets={"studio_asset_meta_patch","studio_asset_folder_create","studio_asset_move_commit","studio_asset_delete"};
+    static const std::set<std::string> assets={"studio_asset_meta_patch","studio_asset_folder_create","studio_asset_move_commit","studio_asset_delete","ai_graph_set"};
     if(op=="studio_play_review_apply")return "map";
     if(op=="play_start"||op=="play_stop"||op=="studio_runtime_edit"||op=="studio_runtime_profile"||op=="physis_nature_preview")return "runtime";
     if(reads.count(op))return "read";
