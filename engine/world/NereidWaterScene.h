@@ -732,9 +732,13 @@ public:
                 for(const auto& tile:slot.gpu->tiles()) {
                     if(tile.indexCount){++drawStats_.draws;drawStats_.triangles+=tile.indexCount/3;}
                     if(!tile.materialSampleContinues || !sampled) {
-                        const size_t maxPacket=observer_?render::nereidDistantRippleBudget(viewBudget,observer_->x.toDouble(),observer_->z.toDouble(),
-                            tile.minX,tile.maxX,tile.minZ,tile.maxZ):16;
-                        selection=rippleSource?ripples->selectionQuery(rippleSource,slot.source.id,worldOriginX,worldOriginZ,
+                        const auto rippleBudget=observer_?render::nereidDistantRipplePresentationBudget(viewBudget,observer_->x.toDouble(),observer_->z.toDouble(),
+                            tile.minX,tile.maxX,tile.minZ,tile.maxZ):render::NereidRipplePresentationBudget{};
+                        const size_t maxPacket=rippleBudget.count;
+                        // GPU selection returns source indices, not weighted amplitudes.
+                        // A fractional rank uses the exact CPU packet path; integer
+                        // endpoints retain the existing deferred GPU selection.
+                        selection=rippleSource&&!rippleBudget.fading()?ripples->selectionQuery(rippleSource,slot.source.id,worldOriginX,worldOriginZ,
                             tile.minX,tile.maxX,tile.minZ,tile.maxZ,maxPacket):render::NereidRippleSelectionQuery{};
                         selection.deferred=selection.canDefer()&&slot.source.style.opacity<0.99f;
                         if(selection.deferred){
@@ -743,6 +747,8 @@ public:
                             packet=ripples?ripples->shaderPacketForTile(
                                 slot.source.id,worldOriginX,worldOriginZ,
                                 tile.minX,tile.maxX,tile.minZ,tile.maxZ,maxPacket):NereidRippleShaderPacket{};
+                            if(rippleBudget.fading())
+                                packet.rings[maxPacket-1].w*=rippleBudget.lastWeight;
                             recordRippleQuery();
                         }
                         wind=windField?windField->sample(tile.centerX,tile.centerZ).shaderUniform():

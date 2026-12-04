@@ -12,12 +12,13 @@ struct NereidWaterBudget {
     NereidWaterTier tier=NereidWaterTier::Full;
     float lodDistanceScale=1.f,footprintScale=1.f;
     uint32_t distantRippleBudget=16,reflectionDivisor=2;
+    float distantRippleCapacity=16.f; // fractional last-ranked event during transition
 };
 inline constexpr NereidWaterBudget nereidWaterBudget(NereidWaterTier tier){
     switch(tier){
-        case NereidWaterTier::Moderate:return {tier,.85f,1.25f,12,2};
-        case NereidWaterTier::Reduced:return {tier,.70f,1.5f,8,3};
-        case NereidWaterTier::Minimum:return {tier,.55f,2.f,4,4};
+        case NereidWaterTier::Moderate:return {tier,.85f,1.25f,12,2,12.f};
+        case NereidWaterTier::Reduced:return {tier,.70f,1.5f,8,3,8.f};
+        case NereidWaterTier::Minimum:return {tier,.55f,2.f,4,4,4.f};
         default:return {};
     }
 }
@@ -58,20 +59,41 @@ public:
         current_.tier=target;
         current_.lodDistanceScale=start_.lodDistanceScale+(goal_.lodDistanceScale-start_.lodDistanceScale)*k;
         current_.footprintScale=start_.footprintScale+(goal_.footprintScale-start_.footprintScale)*k;
-        current_.distantRippleBudget=uint32_t(std::lround(float(start_.distantRippleBudget)+
-            (float(goal_.distantRippleBudget)-float(start_.distantRippleBudget))*u));
+        current_.distantRippleCapacity=start_.distantRippleCapacity+
+            (goal_.distantRippleCapacity-start_.distantRippleCapacity)*u;
+        current_.distantRippleBudget=uint32_t(std::ceil(current_.distantRippleCapacity));
         // Change resolution once, after the continuous filtering ramp.
         current_.reflectionDivisor=start_.reflectionDivisor;
         if(settled())current_=goal_;
         return current_;
     }
 };
-inline uint32_t nereidDistantRippleBudget(NereidWaterBudget budget,double x,double z,
+struct NereidRipplePresentationBudget {
+    uint32_t count=16;
+    float lastWeight=1.f;
+    bool fading()const{return lastWeight<1.f;}
+};
+inline NereidRipplePresentationBudget nereidRipplePresentationBudget(float capacity){
+    if(!std::isfinite(capacity))return {};
+    capacity=std::clamp(capacity,1.f,16.f);
+    const auto count=uint32_t(std::ceil(capacity));
+    const float fraction=capacity-float(count-1);
+    // Zero derivative at rank admission/removal; full-strength older ranks.
+    return {count,fraction*fraction*(3.f-2.f*fraction)};
+}
+inline NereidRipplePresentationBudget nereidDistantRipplePresentationBudget(
+        const NereidWaterBudget& budget,double x,double z,
         double minX,double maxX,double minZ,double maxZ){
     if(!std::isfinite(x)||!std::isfinite(z)||!std::isfinite(minX)||!std::isfinite(maxX)||
-       !std::isfinite(minZ)||!std::isfinite(maxZ)||minX>maxX||minZ>maxZ)return 16;
+       !std::isfinite(minZ)||!std::isfinite(maxZ)||minX>maxX||minZ>maxZ)return {};
     const double dx=std::max({minX-x,0.0,x-maxX}),dz=std::max({minZ-z,0.0,z-maxZ});
-    return std::hypot(dx,dz)<=24.0?16:budget.distantRippleBudget;
+    if(std::hypot(dx,dz)<=24.0)return {};
+    // Respect explicit smaller integer caps as well as fractional transitions.
+    return nereidRipplePresentationBudget(std::min(budget.distantRippleCapacity,float(budget.distantRippleBudget)));
+}
+inline uint32_t nereidDistantRippleBudget(NereidWaterBudget budget,double x,double z,
+        double minX,double maxX,double minZ,double maxZ){
+    return nereidDistantRipplePresentationBudget(budget,x,z,minX,maxX,minZ,maxZ).count;
 }
 struct NereidWaterFrameSample {
     uint64_t serial=0,revision=0;

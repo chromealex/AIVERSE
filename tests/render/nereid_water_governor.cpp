@@ -99,5 +99,27 @@ int main(){
     check(transition.settled()&&off.tier==NereidWaterTier::Full&&off.footprintScale==1.f,"disabled restores exact full");
     for(auto tier:{NereidWaterTier::Full,NereidWaterTier::Moderate,NereidWaterTier::Reduced,NereidWaterTier::Minimum})
         check(nereidWaterMarker(nereidWaterBudget(tier))==nereidWaterMarker(tier),"legacy marker parity");
-    std::cout<<"PASS NEREID water governor: frame budget, hysteresis, ordered samples, transition, near guard\n";
+    NereidWaterTransition fadeTransition;
+    float priorCapacity=16.f;
+    bool fractional=false;
+    for(unsigned i=0;i<NereidWaterTransition::durationFrames;++i){
+        const auto next=fadeTransition.advance(NereidWaterTier::Moderate);
+        auto fade=nereidDistantRipplePresentationBudget(next,0,0,100,110,100,110);
+        check(next.distantRippleCapacity<=priorCapacity&&fade.count==next.distantRippleBudget,"continuous capacity cap");
+        check(fade.lastWeight>0.f&&fade.lastWeight<=1.f,"bounded last rank");
+        fractional|=fade.fading();
+        auto near=nereidDistantRipplePresentationBudget(next,0,0,-1,1,-1,1);
+        check(near.count==16&&!near.fading(),"near stays fully weighted");
+        priorCapacity=next.distantRippleCapacity;
+    }
+    check(fractional&&fadeTransition.settled(),"fractional rank frames exist");
+    auto half=nereidRipplePresentationBudget(12.5f);
+    check(half.count==13&&half.lastWeight==.5f,"half event");
+    check(nereidRipplePresentationBudget(12.f).count==12&&!nereidRipplePresentationBudget(12.f).fading(),"integer endpoint GPU eligible");
+    check(nereidRipplePresentationBudget(12.001f).lastWeight<.00001f,"admission starts near zero");
+    check(nereidRipplePresentationBudget(12.999f).lastWeight>.99999f,"admission ends near full");
+    check(nereidRipplePresentationBudget(std::numeric_limits<float>::quiet_NaN()).count==16,"invalid full fallback");
+    auto recoveringFade=fadeTransition.advance(NereidWaterTier::Full);
+    check(recoveringFade.distantRippleCapacity>12.f&&recoveringFade.distantRippleCapacity<13.f,"gradual recovery");
+    std::cout<<"PASS NEREID water governor: frame budget, hysteresis, ordered samples, transition, ripple fade, near guard\n";
 }

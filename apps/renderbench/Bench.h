@@ -2138,6 +2138,7 @@ struct Bench {
             r.set("nereidGovernorGeometryScale",Json::number(double(wb.lodDistanceScale)));
             r.set("nereidGovernorFootprintScale",Json::number(double(wb.footprintScale)));
             r.set("nereidGovernorRippleBudget",Json::number(int64_t(wb.distantRippleBudget)));
+            r.set("nereidGovernorRippleCapacity",Json::number(double(wb.distantRippleCapacity),6));
             r.set("nereidGovernorReflectionDivisor",Json::number(int64_t(wb.reflectionDivisor)));
             r.set("nereidGovernorFilteredMs",Json::number(waterFilteredMs));
             r.set("nereidRippleFeedbackEnabled",Json::fromBool(rippleAtlas.feedbackEnabled));
