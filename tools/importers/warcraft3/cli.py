@@ -38,6 +38,8 @@ def run(argv=None):
     ap.add_argument('--model-map', type=Path, help='rawcode/model mapping JSON')
     ap.add_argument('--assets-only', action='store_true', help='do not register a scene')
     ap.add_argument('--strict', action='store_true', help='abort on unknown formats or objects')
+    ap.add_argument('--native-world', action='store_true', help='convert water, paths and unit fields')
+    ap.add_argument('--type-map', type=Path, help='unit:CODE or doodad:CODE to native project type')
     args = ap.parse_args(argv)
     project = str(args.project.expanduser().resolve())
     first = _execute('import.py', ['--source', str(args.source.expanduser()), '--out', project] +
@@ -49,6 +51,10 @@ def run(argv=None):
         print(json.dumps({'ok': True, 'phase': 'assets', 'extract': first}, ensure_ascii=False))
         return 0
     cmd = ['--project', project, '--imported', str(first['target'])]
+    if args.native_world:
+        cmd.append('--native-world')
+    if args.type_map:
+        cmd.extend(['--type-map', str(args.type_map.expanduser())])
     if args.game_data:
         cmd.extend(['--game-data', str(args.game_data.expanduser())])
     if args.model_map:

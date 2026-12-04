@@ -3607,8 +3607,9 @@
           "date": "2026-11-23"
         },
         {
-          "status": "planned",
+          "status": "in-progress",
           "target": null,
+          "id": "warcraft3-world",
           "title": "Игровые правила, вода, растительность и проходимость Warcraft III",
           "titleEn": "Warcraft III gameplay rules, water, vegetation and pathing",
           "text": "Перенести поведение объектов и подключить данные карты к системам воды, растительности и навигации движка.",

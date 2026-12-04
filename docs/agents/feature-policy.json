@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "warcraft3-world": {"requires": [], "roadmap": {"system": "import", "id": "warcraft3-world"}, "api_paths": ["tools/importers/warcraft3/native_world.py"]},
     "traversal-presentation": {"requires": [], "roadmap": {"system": "gameplay", "id": "traversal-presentation"}, "api_paths": ["engine/animation/TraversalPresentation.h"]},
     "spectrafx-evolution-parity": {"requires": [], "roadmap": {"system": "spectrafx", "id": "spectrafx-evolution-parity"}, "api_paths": ["engine/fx/SpectraFxExecutionPolicy.h", "engine/fx/SpectraFxGpuEvolution.h"]},
     "physis-fire-detail": {"requires": [], "roadmap": {"system": "physis", "id": "physis-fire-detail"}, "api_paths": ["engine/world/PhysisNatureCues.h", "engine/world/PhysisNaturePresentation.h"]},
