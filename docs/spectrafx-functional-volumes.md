@@ -582,3 +582,38 @@ fixed-bin plan. Preview final argument 1 selects bins:
 Full engine/CTest, MSL/GLSL compile, native GPU, GLES/A05s NOT RUN.
 Next: native shader acceptance, fixed-bin GPU parity and timing, then
 screen-space detail selection; 64-step parity with 256 not achieved.
+
+## Stage 3P — camera-local screen-space quality (partial)
+
+SpectraFunctionalScreenQuality.h projects all eight corners of the conservative
+active AABB using the existing PostFrame view projection, including the
+camera-relative path. Uncertain/eye-plane projections keep maximum permitted
+quality, not visibility culling. Optional ScreenQualityPolicy chooses a
+discrete tier from projected extent thresholds (32,96,240 pixels), with
+15% caller-owned per-effect/per-view hysteresis. Smoothstep interpolates
+primary and shadow sample caps, rounded to integers. Defaults disabled;
+ScreenQualityPolicy::mobile() is an explicit preset (16..64 primary, <=2
+shadow), not measured hardware auto-selection. Caller limits always win.
+Existing Functional/Hybrid draw compiles the chosen tier, projects the
+conservative union including gas/backtrace for hybrid, and applies caps.
+Gas-only draw remains unchanged. No new GPU storage or uniform layout.
+The optional state pointer belongs to the caller; use distinct state for
+each effect/view and reset after camera cuts if desired. State changes on
+successful submission or successful empty result. No fractional octave or
+part blending: tier switching can still pop, even with hysteresis.
+
+Local standalone CPU preview and contract probe used exact final policy,
+test and preview Git blobs with minimal math/volume-helper subset.
+g++ C++17 -O2/-O3 -Wall -Wextra -Werror (preview -fopenmp).
+8212 assertions PASS: policy caps, monotonic budgets, hysteresis,
+perspective/ortho/relative projection and uncertain small viewport.
+128x160 CPU preview, frozen t=2.1, yaw .3, side-lit, mobile policy:
+zoom 1/3/8 -> projected 242.425/80.8083/30.3031 pixels,
+tier 3/1/0, primary 64/29/18, shadow 2/1/1. Eight zoom positions plus
+reverse GIF. Stateless preview demonstrates selection, not hysteresis.
+Example: ./functional_fire_preview 2.1 .3 frame.ppm 128 1 .72 2 128 4 1 2 3.
+Source HEAD 44608ef8 had no push/pull_request workflow runs when queried.
+Native fixture registered, not executed. Full CMake/CTest, MSL/GLSL,
+GPU/Studio/GLES/A05s NOT RUN. No FPS, smooth visual transition or measured
+GPU selection claim. Next: native shader acceptance, cross-tier blending
+or filtered continuous detail, GPU timing-driven quality controller.
