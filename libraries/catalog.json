@@ -125,18 +125,19 @@
     },
     {
       "id": "behavior",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "layer": "simulation",
       "status": "cpp-foundation",
       "source": "libraries/include/aiverselib/Behavior.h",
       "skill": "skills/ai/aiverse-behavior/SKILL.md",
-      "summary": "Scheduled GOAP/HTN/BT, context, adaptive/social AI, strict authored graphs and frozen model training",
-      "notes": "All twelve policy areas have first implementations. Unified scheduled planning and context/adaptive policy cores have focused prior evidence. Strict JSON graph/model/dataset readers and offline tool use the existing engine Json parser. Schema preflight passed exact-blob tests; new C++ authoring and native ECS fixtures, Studio/MCP and full acceptance are not yet verified.",
+      "summary": "Shared-budget GOAP/HTN/BT, context, adaptive/social AI, authored graphs and accepted-command training capture",
+      "notes": "All twelve policy areas have first implementations. Optional shared ECS budget routes seven decision channels, with one common command gate and accepted-command capture. Focused admission/capture tests passed exact-blob GCC/Clang/sanitizers. Native all-channel fixture, real owner wiring, Studio/MCP and full acceptance remain unverified.",
       "verifiedPlatforms": [],
       "cmakeTarget": "AIVERSE::lib_behavior",
       "runtime": "header",
       "linkDependencies": [],
       "packageDependencies": [
+        "ai-perception",
         "reservations",
         "work-budget"
       ],
@@ -156,7 +157,13 @@
         "libraries/include/aiverselib/BehaviorRuntime.h",
         "libraries/include/aiverselib/runtime/WorkBudget.h",
         "libraries/include/aiverselib/BehaviorData.h",
-        "docs/schemas/ai-authoring.schema.json"
+        "docs/schemas/ai-authoring.schema.json",
+        "libraries/include/aiverselib/BehaviorAdmission.h",
+        "libraries/include/aiverselib/BehaviorBudgetEcs.h",
+        "libraries/include/aiverselib/BehaviorDecisionEcs.h",
+        "libraries/include/aiverselib/BehaviorCapture.h",
+        "libraries/include/aiverselib/BehaviorCaptureEcs.h",
+        "libraries/include/aiverselib/BehaviorPerception.h"
       ]
     },
     {
