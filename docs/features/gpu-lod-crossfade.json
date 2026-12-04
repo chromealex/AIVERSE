@@ -236,12 +236,13 @@
         "docs/evidence/strata-instanced-adreno.json",
         "docs/evidence/strata-instanced-validation.json",
         "docs/evidence/strata-instanced-regression.json",
-        "docs/evidence/strata-instanced-bench.json"
+        "docs/evidence/strata-instanced-bench.json",
+        "docs/evidence/strata-gpu-roadmap-20261204.json"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Integration, device evidence, control medians and scope limits. Main 211700c46 delivered this scope. Recheck Metal, indexed Vulkan and editor persistence against the current shared headers.",
+      "note": "Integration, device evidence, control medians and scope limits. Main 211700c46 delivered this scope. Rechecked Metal, indexed Vulkan and editor persistence on the current shared headers.",
       "evidence": [
         "docs/agent-handoffs/strata-instanced-2026-12-04.md",
         "docs/evidence/strata-instanced-fixtures.json",
@@ -274,10 +275,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/strata-instanced-fixtures.json",
-    "docs/evidence/strata-instanced-adreno.json",
-    "docs/evidence/strata-instanced-validation.json",
-    "docs/evidence/strata-instanced-regression.json",
-    "docs/evidence/strata-instanced-bench.json"
+    "docs/evidence/strata-gpu-roadmap-20261204.json"
   ]
 }
