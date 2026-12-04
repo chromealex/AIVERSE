@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 3r native InputFlow selection gesture and permission-gated frame picking authored; consumer migration and native acceptance pending.",
+      "note": "Stage 3s trusted React preview forwards physical press/move/release and frame pick candidates; native gesture resolution; Hospital migration pending.",
       "evidence": []
     },
     "architecture": {
@@ -181,7 +181,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage3n-hospital-consumer.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3o-inputflow.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3p-web-inputflow.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage3q-inputflow-consumers.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage3q-inputflow-consumers.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage3r-inputflow-picking.md"
       ]
     },
     "documentation": {
@@ -291,7 +292,8 @@
     "apps/studio-native/tests/StudioPreviewInputTests.cpp",
     "docs/agent-handoffs/studio-preview-sessions-stage3o-inputflow.md",
     "docs/agent-handoffs/studio-preview-sessions-stage3p-web-inputflow.md",
-    "docs/agent-handoffs/studio-preview-sessions-stage3q-inputflow-consumers.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage3q-inputflow-consumers.md",
+    "docs/agent-handoffs/studio-preview-sessions-stage3r-inputflow-picking.md"
   ],
   "traits": {
     "editable": false,

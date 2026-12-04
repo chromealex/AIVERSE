@@ -5876,7 +5876,7 @@ Json StudioHost::runPreviewAgent(uint64_t connection,const Json& p){
 Json StudioHost::dispatchPreviewOperation(PreviewId owner,PreviewId id,const std::string& action,const Json& p,bool web,bool allowInputPick){
     requirePreviewBinding(owner,id);
     Json result=Json::object();
-            if(action=="update")updatePreviewSession(owner,id,readPreviewCamera(p));
+            if(action=="update"){updatePreviewSession(owner,id,readPreviewCamera(p));requirePreviewBinding(owner,id).input.cancelSelection();}
             else if(action=="input"){
                 if(!web)throw std::invalid_argument("Preview device input requires its owning WebView");
                 auto& binding=requirePreviewBinding(owner,id);

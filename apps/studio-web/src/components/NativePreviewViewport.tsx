@@ -28,16 +28,14 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
   const cameraVersion=useRef(0);
   const extent=useRef({width:384,height:256});
   const lastMotion=useRef(-Infinity);
-  const picking=useRef(false);
-  const drag=useRef<{id:number;x:number;y:number;travel:number;button:number}|null>(null);
+  const drag=useRef<{id:number;x:number;y:number}|null>(null);
   const keys=useRef(new Set<string>());
   const inputQueue=useRef<StudioPreviewInputSample[]>([]);
-  const inputBusy=useRef(false);
   const buttons=useRef(0);
   const initialRevision=useRef(cameraRevision);
   const displayed=useRef<{session:string;ticket:string;generation:string;width:number;height:number;version:number}|null>(null);
   const hovered=useRef(false);
-  const pickSerial=useRef(0);
+  const onPickRef=useRef(onPick);onPickRef.current=onPick;
   const [picked,setPicked]=useState('');
   const [inspection,setInspection]=useState<StudioPreviewPick|null>(null);
   const [visible,setVisible]=useState(false);
@@ -59,7 +57,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
     return()=>{ro.disconnect();io.disconnect();document.removeEventListener('visibilitychange',visibility);};
   },[]);
   useEffect(()=>{
-    displayed.current=null;pickSerial.current++;setPicked('');setInspection(null);setImage('');
+    displayed.current=null;setPicked('');setInspection(null);setImage('');
     inputQueue.current=[];keys.current.clear();buttons.current=0;drag.current=null;
     if(!project||!visible)return;
     if(!nativeConnected()){setStatus('Native Studio required');return;}
@@ -67,12 +65,11 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
     let imageKey:string|undefined,lastFrameAt=-Infinity,retryAt=0;
     let timer:ReturnType<typeof setTimeout>|undefined;
     const close=(id:string)=>{void invoke('studio.previewSession.close',{session:id}).catch(()=>{});};
-    const stop=()=>{stopped=true;displayed.current=null;pickSerial.current++;inputQueue.current=[];keys.current.clear();buttons.current=0;drag.current=null;if(timer!==undefined)clearTimeout(timer);if(session){close(session);session='';}};
+    const stop=()=>{stopped=true;displayed.current=null;inputQueue.current=[];keys.current.clear();buttons.current=0;drag.current=null;if(timer!==undefined)clearTimeout(timer);if(session){close(session);session='';}};
     const moving=()=>performance.now()-lastMotion.current<previewMotionMs;
     const schedule=(pending=false)=>{if(!stopped)timer=setTimeout(()=>void step(),previewPollDelay(pending,moving()));};
     const step=async()=>{
       if(stopped||!session)return;
-      if(picking.current){schedule(true);return;}
       const id=session;
       try{
         const before=displayed.current;
@@ -108,30 +105,38 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
         // pending status, not a local timeout that guesses GPU retirement.
         if(frame.pending){schedule(true);return;}
         ticket=undefined;
-        if(picking.current){schedule(true);return;}
-        const version=cameraVersion.current;
+          const version=cameraVersion.current;
         if(appliedVersion!==version){
           const c={...camera.current};
           await invoke('studio.previewSession.update',{session:id,camera:c});
           if(stopped)return;
           appliedVersion=version;
+          if(version!==cameraVersion.current){schedule();return;}
         }
         // Drain physical input only after native retirement. One owner-scoped
         // InputFlow resolves bindings, chords and camera motion on the host.
         if(inputQueue.current.length){
           const beforeInput=cameraVersion.current;
           const samples=inputQueue.current.splice(0,64);
-          inputBusy.current=true;
-          let result;
-          try{result=await invoke('studio.previewSession.input',{session:id,samples});}
-          finally{inputBusy.current=false;}
+          const result=await invoke('studio.previewSession.input',{session:id,samples});
           if(stopped)return;
           if(cameraVersion.current!==beforeInput){schedule();return;}
           if(result.changed){
-            camera.current=result.camera;cameraVersion.current++;pickSerial.current++;
+            camera.current=result.camera;cameraVersion.current++;
             setPicked('');setOrtho(result.camera.ortho);lastMotion.current=performance.now();
           }
           appliedVersion=cameraVersion.current;
+          if(result.pickDenied)setPicked('Picking not granted');
+          if(result.pick){
+            const hit=result.pick;
+            if(!hit.available){displayed.current=null;setPicked('Frame changed; click again after refresh');}
+            else{
+              setPicked(hit.extensionError||hit.extensionStatus||(hit.hit?(hit.entityId||hit.objectId||'Object'):'No object'));
+              setInspection(hit.hit?hit:null);
+              displayed.current=null;
+              onPickRef.current?.(hit);
+            }
+          }
           if(result.focus)focus();
           if(appliedVersion!==cameraVersion.current){schedule();return;}
         }
@@ -168,7 +173,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
     if((Object.keys(c) as (keyof StudioPreviewCamera)[]).every(k=>c[k]===camera.current[k]))return;
     inputQueue.current=[];
     camera.current=c;cameraVersion.current++;lastMotion.current=performance.now();
-    pickSerial.current++;setPicked('');setOrtho(c.ortho);
+    setPicked('');setOrtho(c.ortho);
   };
   const focus=()=>{
     const bounds=inspectionRef.current?.focus;
@@ -188,16 +193,16 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
     if(cameraRevision!==undefined)change(previewCamera(initialCamera));
   },[cameraRevision,initialCamera]);
   // DOM adapter only: retain physical state, never map it to camera actions.
-  const enqueue=(dx=0,dy=0,wheel=0,seconds=0,shift=false)=>{
+  const enqueue=(dx=0,dy=0,wheel=0,seconds=0,shift=false,pick?:StudioPreviewInputSample['pick'])=>{
     if(!visible)return;
     const physical=[...keys.current];
     if(shift&&!physical.includes('ShiftLeft')&&!physical.includes('ShiftRight'))physical.push('ShiftLeft');
     const clamp=(n:number,limit:number)=>Math.max(-limit,Math.min(limit,Number.isFinite(n)?n:0));
     const q=inputQueue.current;
-    if(q.length>=64)q.shift();
+    if(q.length>=64){cancelInput();return;} // do not lose press/release edges
     q.push({cancel:false,buttons:buttons.current,keys:physical,dx:clamp(dx,4096),dy:clamp(dy,4096),
       wheel:clamp(wheel,8192),height:Math.max(2,Math.min(16384,area.current?.clientHeight??2)),
-      seconds:Math.max(0,Math.min(.1,seconds))});
+      seconds:Math.max(0,Math.min(.1,seconds)),pick});
     if(dx||dy||wheel||seconds)lastMotion.current=performance.now();
   };
   const cancelInput=()=>{
@@ -224,44 +229,34 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
     return()=>{cancelInput();clearInterval(timer);node.removeEventListener('keydown',down);node.removeEventListener('keyup',up);
       node.removeEventListener('blur',cancelInput);window.removeEventListener('blur',cancelInput);document.removeEventListener('visibilitychange',cancelInput);};
   },[visible]);
-  const pick=async(x:number,y:number)=>{
+  // Geometry-only conversion of the actual displayed frame. Native InputFlow
+  // decides whether a release is Select; the DOM never resolves the action.
+  const framePoint=(x:number,y:number):StudioPreviewInputSample['pick']=>{
     const shown=displayed.current,node=area.current;
-    if(picking.current||inputBusy.current||inputQueue.current.some(s=>!s.cancel)||!shown||!node||shown.version!==cameraVersion.current)return;
+    if(!shown||!node||shown.version!==cameraVersion.current)return;
     const rect=node.getBoundingClientRect();
     const point=previewPickPoint(x-rect.left,y-rect.top,rect.width,rect.height,shown.width,shown.height);
-    if(!point)return;
-    const serial=++pickSerial.current;
-    picking.current=true;
-    try{
-      const result=await invoke('studio.previewSession.pick',{session:shown.session,ticket:shown.ticket,generation:shown.generation,...point});
-      if(serial!==pickSerial.current||displayed.current!==shown)return;
-      if(!result.available){displayed.current=null;setPicked('Frame changed; click again after refresh');return;}
-      setPicked(result.extensionError||result.extensionStatus||(result.hit?(result.entityId||result.objectId||'Object'):'No object'));
-      setInspection(result.hit?result:null);
-      displayed.current=null; // request a new frame containing the native outline
-      onPick?.(result);
-    }catch(e){if(serial===pickSerial.current)setPicked(errorText(e));}
-    finally{picking.current=false;}
+    return point?{ticket:shown.ticket,generation:shown.generation,...point}:undefined;
   };
   const down=(e:PointerEvent<HTMLDivElement>)=>{
     if(e.button!==0&&e.button!==1&&e.button!==2)return;
     e.preventDefault();e.currentTarget.focus({preventScroll:true});e.currentTarget.setPointerCapture(e.pointerId);
     buttons.current=e.buttons&7;
-    drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,travel:0,button:e.button};
+    drag.current={id:e.pointerId,x:e.clientX,y:e.clientY};
+    enqueue(0,0,0,0,e.shiftKey);
   };
   const move=(e:PointerEvent<HTMLDivElement>)=>{
     const d=drag.current;if(!d||d.id!==e.pointerId)return;
-    const dx=e.clientX-d.x,dy=e.clientY-d.y,travel=d.travel+Math.hypot(dx,dy);
+    const dx=e.clientX-d.x,dy=e.clientY-d.y;
     buttons.current=e.buttons&7;
-    if(travel>4)enqueue(dx,dy,0,0,e.shiftKey);
-    drag.current={...d,x:e.clientX,y:e.clientY,travel};
+    drag.current={...d,x:e.clientX,y:e.clientY};
+    enqueue(dx,dy,0,0,e.shiftKey);
   };
   const end=(e:PointerEvent<HTMLDivElement>)=>{
     const d=drag.current;if(d?.id!==e.pointerId)return;drag.current=null;
     buttons.current=e.buttons&7;
     if(e.type!=='pointerup'){cancelInput();return;}
-    if(d.button===0&&!e.shiftKey&&d.travel+Math.hypot(e.clientX-d.x,e.clientY-d.y)<=4)void pick(e.clientX,e.clientY);
-    else enqueue();
+    enqueue(e.clientX-d.x,e.clientY-d.y,0,0,e.shiftKey,framePoint(e.clientX,e.clientY));
   };
   useEffect(()=>{
     const node=area.current;if(!node||!visible)return;

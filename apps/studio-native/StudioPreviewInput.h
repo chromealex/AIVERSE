@@ -62,7 +62,8 @@ public:
         }
         flow_.activateContext("PreviewControls");
     }
-    void cancel(){flow_.cancelAll();pointerHeld_=false;selectArmed_=false;travel_=0;}
+    void cancelSelection(){selectArmed_=false;}
+    void cancel(){flow_.cancelAll();pointerHeld_=false;cancelSelection();travel_=0;}
     Result apply(Camera c,const std::vector<Sample>& samples){
         using namespace pi;
         if(samples.size()>64)throw std::invalid_argument("Preview input batch limit");
