@@ -134,6 +134,9 @@
   "coreMore": "詳しく見る →",
   "navCatalog": "カタログ",
   "pluginPage": {
+    "requires": "必要なプラグイン",
+    "development": "開発中",
+    "offline": "カタログを取得できないため、保存済みの内容を表示しています。",
     "manual": "Studio と MCP を終了し、ZIP の展開先でこのコマンドを実行します。プラグイン対応の Studio を再起動してください。",
     "packages": "パッケージ",
     "lead": "一度インストールすれば、すべての Studio プロジェクトで追加ツールを使えます。",

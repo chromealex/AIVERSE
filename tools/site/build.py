@@ -731,9 +731,12 @@ def cmd_build(args):
             layout, ctx, 'releases.html', T['relPageTitle'], T['relLead'],
             releases_page(rel_data, loc_entries, systems, ctx, manifest['repo']), nav='releases', script=rel_script),
             encoding='utf-8')
+        plugin_cfg = dict(index=manifest['catalog']['index'], lang=lang, labels=T['pluginPage'],
+                          download=T['catJs']['download'], empty=T['catJs']['none'])
+        plugin_js = '<script>' + (SITE / 'plugins.js').read_text(encoding='utf-8') + '</script>'
         (d / 'plugins.html').write_text(render_page(
             layout, ctx, 'plugins.html', T['catNames']['plugins'] + ' — AIVERSE', T['pluginPage']['lead'],
-            plugins_page(plugins, manifest['repo'], ctx), nav='catalog'), encoding='utf-8')
+            plugins_page(plugins, plugin_cfg, ctx), nav='catalog', script=plugin_js), encoding='utf-8')
         pages += 1
         cat = manifest['catalog']
         cat_cfg = {'index': cat['index'], 'lang': lang, 't': T['catJs'], 'cats': T['catNames'], 'kinds': T['catKinds']}

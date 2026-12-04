@@ -134,6 +134,9 @@
   "coreMore": "En savoir plus →",
   "navCatalog": "Catalogue",
   "pluginPage": {
+    "requires": "Nécessite",
+    "development": "En développement",
+    "offline": "Catalogue indisponible. Version enregistrée affichée.",
     "manual": "Fermez Studio et MCP, décompressez le ZIP et exécutez cette commande dans le dossier extrait. Relancez une version de Studio compatible avec les plugins.",
     "packages": "Paquets",
     "lead": "Installez des outils supplémentaires une seule fois pour tous vos projets Studio.",

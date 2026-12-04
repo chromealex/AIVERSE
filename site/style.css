@@ -670,6 +670,7 @@ a.badge-ink { color: var(--on-ink); }
 .catalog-tabs a { text-decoration: none; padding: 12px 16px; color: var(--muted); border-bottom: 3px solid transparent; font-weight: 600; }
 .catalog-tabs a:hover, .catalog-tabs [aria-current] { color: var(--ink); border-color: currentColor; }
 .cat-card.plugin-card { display: grid; grid-template-columns: 1.1fr 1fr; align-items: center; margin: 0 0 32px; }
+.cat-card.plugin-card.plugin-text { grid-template-columns: minmax(0,1fr); }
 .plugin-preview { background: #10161b; display: grid; align-content: center; height: 100%; }
 .plugin-preview img { display: block; width: 100%; }
 .plugin-card .cat-body { min-width: 0; padding: clamp(20px,3vw,48px); gap: 20px; }

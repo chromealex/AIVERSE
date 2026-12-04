@@ -134,6 +134,9 @@
   "coreMore": "Mehr erfahren →",
   "navCatalog": "Katalog",
   "pluginPage": {
+    "requires": "Benötigt",
+    "development": "In Entwicklung",
+    "offline": "Katalog nicht verfügbar. Gespeicherte Version wird angezeigt.",
     "manual": "Beende Studio und MCP. Entpacke das ZIP, führe diesen Befehl im entpackten Ordner aus und öffne Studio mit Plugin-Unterstützung erneut.",
     "packages": "Pakete",
     "lead": "Installiere zusätzliche Werkzeuge einmal für alle Studio-Projekte.",

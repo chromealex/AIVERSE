@@ -134,6 +134,9 @@
   "coreMore": "了解更多 →",
   "navCatalog": "资源目录",
   "pluginPage": {
+    "requires": "依赖",
+    "development": "开发中",
+    "offline": "目录不可用，正在显示已保存的版本。",
     "manual": "退出 Studio 和 MCP，解压 ZIP，在解压后的目录中执行此命令，再重新打开支持插件的 Studio。",
     "packages": "软件包",
     "lead": "安装一次，即可在所有 Studio 项目中使用扩展工具。",

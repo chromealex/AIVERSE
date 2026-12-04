@@ -134,6 +134,9 @@
   "coreMore": "Learn more →",
   "navCatalog": "Catalog",
   "pluginPage": {
+    "requires": "Requires",
+    "development": "In development",
+    "offline": "Catalog unavailable. Showing the saved version.",
     "manual": "For manual installation, quit Studio and MCP. Extract the ZIP, run this command in the extracted folder and reopen a plugin-enabled Studio build.",
     "packages": "Packages",
     "lead": "Add tools to Studio with a single installation for all your projects.",

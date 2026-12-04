@@ -134,6 +134,9 @@
   "coreMore": "자세히 보기 →",
   "navCatalog": "카탈로그",
   "pluginPage": {
+    "requires": "필요 항목",
+    "development": "개발 중",
+    "offline": "카탈로그에 연결할 수 없어 저장된 버전을 표시합니다.",
     "manual": "Studio와 MCP를 종료하고 ZIP 압축을 푼 폴더에서 이 명령을 실행하세요. 플러그인을 지원하는 Studio를 다시 여세요.",
     "packages": "패키지",
     "lead": "한 번 설치하면 모든 Studio 프로젝트에서 추가 도구를 사용할 수 있습니다.",
