@@ -1,5 +1,6 @@
 // TerraWeave automatic residency planner + tree trunk colliders (CPU only).
 #include "engine/world/TerraWeaveStreaming.h"
+#include "apps/editor/TerraWeaveForestTiles.h"
 #include "engine/world/TerraWeaveTreeColliders.h"
 #ifdef AIVERSE_TERRAWEAVE_TEST_WITH_PHYSICS
 #include "engine/world/TerraWeaveTreeCollidersBox3D.h"
@@ -213,7 +214,39 @@ void trunkColliders(){
 }
 }
 
+static void sceneWindow(){
+    editor::TerraWeaveForestTiles tiles;
+    TreeTrunkShapes shapes{{1,{20,500}}};
+    int calls=0;
+    auto load=[&](int x,int ground){
+        return tiles.load({x,0,-1},shapes,[&]{
+            ++calls;
+            FoliageInstance tree;
+            tree.key=42;
+            tree.speciesId=1;
+            tree.xCm=x*3200;
+            tree.heightCm=ground;
+            return editor::TerraWeaveForestTiles::Trees{tree};
+        }).size();
+    };
+    auto hit=[&](int x){
+        return tiles.spatial().cast({Fixed::fromInt(32*x-1),1_fx,0_fx},{2_fx,0_fx,0_fx});
+    };
+    tiles.retain(-1,-1,2);
+    assert(load(-1,0)==1 && load(0,0)==1 && hit(-1).hit);
+    const auto id=hit(0).id;
+    tiles.retain(2,-1,2);
+    assert(load(0,0)==1 && calls==2 && !hit(-1).hit && hit(0).id==id);
+    tiles.retain(17,-1,2);
+    assert(load(17,0)==1 && !hit(0).hit && hit(17).hit && tiles.resident()==1);
+    tiles.clear();
+    assert(!hit(17).hit && tiles.resident()==0);
+    assert(load(17,700)==1 && !hit(17).hit && calls==4);
+    assert(throws([&]{tiles.retain(0,0,9);}));
+}
+
 int main(){
+    sceneWindow();
     plannerBasics();
     plannerHysteresis();
     plannerMultiObserverAndBudget();

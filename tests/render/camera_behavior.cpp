@@ -2,6 +2,8 @@
 // run the same chase / look math. CPU only.
 #include "engine/render/CameraEdgeScroll.h"
 #include "engine/render/CameraRig.h"
+#include "engine/render/CameraShoulder.h"
+#include "engine/animation/TraversalPresentation.h"
 #include "engine/sim/CameraSceneAsset.h"
 #include <cmath>
 #include <cstdio>
@@ -61,6 +63,35 @@ static void designAspectCases() {
 }
 
 int main() {
+    {
+        render::Camera camera;
+        render::CameraShoulder shoulder;
+        check(!shoulder.evaluate({},0,0,.016f,{},camera),"disabled shoulder");
+        shoulder.enabled=true;
+        check(shoulder.evaluate({},0,0,.016f,{},camera),"unobstructed shoulder");
+        const float right=camera.target.x;
+        shoulder.left=true;
+        shoulder.reset();
+        check(shoulder.evaluate({},0,0,.016f,{},camera) && right*camera.target.x<0,"swap shoulder");
+        check(!shoulder.evaluate({},0,0,.016f,[](auto,auto,float,float){return .001f;},camera),
+              "avoid walls inside minimum boom length");
+        using Motion=lib::animation::TraversalPresentation;
+        Motion motion;
+        motion.update(Motion::Move::WallRun,{5,0,0},.1f);
+        check(motion.wall>.5f && motion.phase>0 && motion.pull==0,"wall run stride");
+        const float old=camera.fovY;
+        camera.ortho=false;
+        motion.applyCamera(camera);
+        check(camera.fovY>old,"running widens perspective");
+        motion.update(Motion::Move::Grapple,{0,5,0},.2f);
+        check(motion.pull>.9f && motion.lift>0 && motion.wall<.1f,"blend into ascent");
+        camera.useFrustumTangents=true;
+        const float stereo=camera.fovY;
+        motion.applyCamera(camera);
+        check(camera.fovY==stereo,"preserve stereo projection");
+        for(int i=0;i<10;++i)motion.update(Motion::Move::Normal,{},.1f);
+        check(!motion.wall && !motion.pull && !motion.phase,"settle after traversal");
+    }
     designAspectCases();
     edgeScrollCases();
     // presets: every one parses and the block's own keys win
