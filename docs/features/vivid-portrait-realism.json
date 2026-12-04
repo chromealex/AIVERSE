@@ -33,6 +33,8 @@
     "docs/evidence/vivid-face-motion-mac.json",
     "docs/evidence/vivid-face-motion-mac.log.txt",
     "docs/evidence/vivid-fibres-host.txt",
+    "docs/evidence/vivid-fibres-mac.json",
+    "docs/evidence/vivid-fibres-mac.log.txt",
     "docs/evidence/vivid-fold-mac.json",
     "docs/evidence/vivid-fold-mac.log.txt",
     "docs/evidence/vivid-portrait-realism-host.txt",
@@ -250,7 +252,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Appearance graph, MCP and both asset packs. Rechecked with VIVID speech. Compare curved head refinement, thinner hair layers and eye defaults against the previous generated actors. Verified contour subdivision and morph preservation in both packs, strip widths, 33 final PNGs and 12 sequences. Verify coverage in each brow and eyelash island.",
+      "note": "Appearance graph, MCP and both asset packs. Rechecked with VIVID speech. Compare curved head refinement, thinner hair layers and eye defaults against the previous generated actors. Verified contour subdivision and morph preservation in both packs, strip widths, 33 final PNGs and 12 sequences. Verify coverage in each brow and eyelash island. Verified brow and lash alpha islands, 72 comparison frames and 12 motion clips.",
       "evidence": [
         "tests/vivid/human_appearance.cpp",
         "tests/vivid/hair_geometry.py",
@@ -267,7 +269,8 @@
         "docs/evidence/vivid-aperture-mac.log.txt",
         "docs/evidence/vivid-cornea-mac.log.txt",
         "docs/evidence/vivid-contour-mac.log.txt",
-        "docs/evidence/vivid-dermis-mac.log.txt"
+        "docs/evidence/vivid-dermis-mac.log.txt",
+        "docs/evidence/vivid-fibres-mac.log.txt"
       ]
     },
     "handoff": {
@@ -315,6 +318,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-dermis-mac.json"
+    "docs/evidence/vivid-fibres-mac.json"
   ]
 }

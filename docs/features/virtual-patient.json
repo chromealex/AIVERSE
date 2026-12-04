@@ -47,6 +47,8 @@
     "docs/evidence/vivid-enamel-mac.log.txt",
     "docs/evidence/vivid-face-motion-mac.json",
     "docs/evidence/vivid-face-motion-mac.log.txt",
+    "docs/evidence/vivid-fibres-mac.json",
+    "docs/evidence/vivid-fibres-mac.log.txt",
     "docs/evidence/vivid-fold-mac.json",
     "docs/evidence/vivid-fold-mac.log.txt",
     "docs/evidence/vivid-hair-geometry-mac.json",
@@ -296,7 +298,8 @@
         "docs/evidence/vivid-aperture-mac.log.txt",
         "docs/evidence/vivid-cornea-mac.log.txt",
         "docs/evidence/vivid-contour-mac.log.txt",
-        "docs/evidence/vivid-dermis-mac.log.txt"
+        "docs/evidence/vivid-dermis-mac.log.txt",
+        "docs/evidence/vivid-fibres-mac.log.txt"
       ]
     },
     "handoff": {
@@ -353,6 +356,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-dermis-mac.json"
+    "docs/evidence/vivid-fibres-mac.json"
   ]
 }
