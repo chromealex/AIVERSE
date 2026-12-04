@@ -45,6 +45,7 @@ failed=0
 for spec in \
     'aiverse_scene_capture_cache_policy_test:scene_capture_cache_policy' \
     'aiverse_gles_capture_transfer_test:gles_capture_transfer' \
+    'aiverse_nereid_gles_refraction_reuse_test:nereid_gles_refraction_reuse' \
     'aiverse_ecs_nereid_renderer_contract_test:ecs_nereid_renderer_contract_test' \
     'aiverse_gles_capture_lens_prisma_test:gles_capture_lens_prisma'; do
     target="${spec%%:*}"

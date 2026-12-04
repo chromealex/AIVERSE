@@ -5,6 +5,7 @@ on:
     branches:
       - codex/nereid-fragment-profile-dec04
       - codex/nereid-capture-cache-dec04
+      - codex/nereid-refraction-reuse-dec04
     paths:
       - '.github/workflows/nereid-gles-capture.yml'
       - 'tools/nereid/validate-gles-capture.sh'
@@ -12,6 +13,7 @@ on:
       - 'engine/render/**'
       - 'apps/renderbench/**'
       - 'tests/render/gles_capture*'
+      - 'tests/render/nereid_gles_parity.cpp'
       - 'tests/render/scene_capture_cache_policy.cpp'
       - 'tests/render/verify_nereid_ocean_lod.py'
       - 'tests/ecs_nereid_renderer_contract_test.cpp'

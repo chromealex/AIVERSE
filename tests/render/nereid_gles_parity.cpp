@@ -3,6 +3,7 @@
 // --profile: synchronized fragment-only timing at 1200x540; no scene capture or FPS claim.
 // --wave-lod / --optics-lod / --combined-lod: fixed-time image comparisons.
 // Add -profile to also time both variants.
+// --refraction-reuse: exact same-optics A/B with real nearest depth and route probes.
 #include "engine/gfx/ColorSpace.h"
 #include "engine/render/Shaders.h"
 #include <EGL/egl.h>
@@ -28,7 +29,8 @@ void require(bool ok, const char* message) {
     if (!ok) { std::fprintf(stderr,"FAIL: %s\n",message); std::exit(1); }
 }
 
-GLuint program(bool hdr, bool mobile, bool hardware, const std::string& fragment,bool waveLod=false,bool opticsLod=false) {
+GLuint program(bool hdr, bool mobile, bool hardware, const std::string& fragment,bool waveLod=false,bool opticsLod=false,
+               bool disableReuse=false,bool probeReuse=false) {
     const std::string prefix=std::string("#version 300 es\nprecision highp float;\nprecision highp int;\n")+
         (hardware ? "#define AIVERSE_HW_SHADOW 1\n" : "")+aiverse::gfx::colorShaderPrefix(false,hdr);
     GLuint p=glCreateProgram();
@@ -37,7 +39,9 @@ GLuint program(bool hdr, bool mobile, bool hardware, const std::string& fragment
         const auto source=prefix+(type==GL_VERTEX_SHADER ? std::string(kLitVS) :
             std::string(mobile ? "#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n" : "")+
             (waveLod ? "#define AIVERSE_NEREID_WAVE_LOD 1\n" : "")+
-            (opticsLod ? "#define AIVERSE_NEREID_OPTICS_LOD 1\n" : "")+fragment);
+            (opticsLod ? "#define AIVERSE_NEREID_OPTICS_LOD 1\n" : "")+
+            (disableReuse ? "#define AIVERSE_NEREID_REFRACTION_REUSE_DISABLED 1\n" : "")+
+            (probeReuse ? "#define AIVERSE_NEREID_REFRACTION_REUSE_PROBE 1\n" : "")+fragment);
         const char* code=source.c_str();
         glShaderSource(shader,1,&code,nullptr);
         glCompileShader(shader);
@@ -60,13 +64,13 @@ GLuint program(bool hdr, bool mobile, bool hardware, const std::string& fragment
         glUniform1i(glGetUniformLocation(p,("tex"+std::to_string(i)).c_str()),i);
     for (int i=0;i<3;++i) {
         GLuint block=glGetUniformBlockIndex(p,("U"+std::to_string(i)).c_str());
-        require(block!=GL_INVALID_INDEX,"missing production uniform block");
+        if(block==GL_INVALID_INDEX){require(probeReuse,"missing production uniform block");continue;}
         glUniformBlockBinding(p,block,i);
     }
     return p;
 }
 
-void inputs(bool hardware, GLuint& vbo, GLuint (&textures)[7]) {
+void inputs(bool hardware, GLuint& vbo, GLuint (&textures)[7],bool nearestDepth=false,bool realDepth=false) {
     const float plane[]={-12,0,-8, 12,0,-8, -12,0,8, 12,0,8};
     glGenBuffers(1,&vbo);
     glBindBuffer(GL_ARRAY_BUFFER,vbo);
@@ -89,6 +93,21 @@ void inputs(bool hardware, GLuint& vbo, GLuint (&textures)[7]) {
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_COMPARE_FUNC,GL_LEQUAL);
             glTexImage2D(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT16,64,64,0,GL_DEPTH_COMPONENT,GL_UNSIGNED_SHORT,depth.data());
             continue;
+        }
+        if(i==5&&nearestDepth){
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+            if(realDepth){
+                std::array<uint32_t,64*64> depth{};
+                for(int y=0;y<64;++y)for(int x=0;x<64;++x){
+                    // Nonuniform depth, sharp submerged/land boundaries
+                    // and sky rejection; normalized 32-bit upload to Depth24.
+                    const unsigned d=(y/8)%4==3?255u:unsigned(112+2*x+(y%3));
+                    depth[size_t(y)*64+x]=uint32_t(uint64_t(d)*0xffffffffull/255u);
+                }
+                glTexImage2D(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT24,64,64,0,GL_DEPTH_COMPONENT,GL_UNSIGNED_INT,depth.data());
+                continue;
+            }
         }
         Image data(64*64*4);
         for (int y=0;y<64;++y) for (int x=0;x<64;++x) {
@@ -135,7 +154,7 @@ void profileDraws(int mode) {
 }
 
 Image render(GLuint p,float time,int mode,bool profile=false,float scale=1.f,
-             float cameraHeight=8.f,float waterTag=-1.f) {
+             float cameraHeight=8.f,float waterTag=-1.f,bool flip=false) {
     // std140 offsets are vec4 slots in AIVERSE_GLSL_BLOCKS and AIVERSE_GLSL_LIGHTS.
     std::array<Vec,42> draw{};
     std::array<Vec,29> frame{};
@@ -164,7 +183,7 @@ Image render(GLuint p,float time,int mode,bool profile=false,float scale=1.f,
     frame[15]={.13f,.15f,.2f,1};
     frame[16]={.2f,.4f,.6f,.001f};
     frame[17]={0,cameraHeight,4,time};
-    frame[18]={0,.5f,.5f,1.f/64};
+    frame[18]={flip?1.f:0.f,.5f,.5f,1.f/64};
     frame[19]={1,1,0,0};
     frame[22]={0,-1,0,mode>0 ? .25f : 0.f};
     lights[2]={.1f,.2f,.4f,.3f};
@@ -190,9 +209,10 @@ Image render(GLuint p,float time,int mode,bool profile=false,float scale=1.f,
 }
 
 int main(int argc,char** argv) {
-    require(argc<=2,"usage: nereid_gles_parity [reference-shader | --profile | --{wave,optics,combined}-lod[-profile]]");
+    require(argc<=2,"usage: nereid_gles_parity [reference-shader | --profile | --{wave,optics,combined}-lod[-profile] | --refraction-reuse]");
     const std::string option=argc==2?argv[1]:"";
     const bool profile=option=="--profile";
+    const bool refractionReuse=option=="--refraction-reuse";
     const bool combined=option=="--combined-lod"||option=="--combined-lod-profile";
     const bool waveLod=combined||option=="--wave-lod"||option=="--wave-lod-profile";
     const bool opticsLod=combined||option=="--optics-lod"||option=="--optics-lod-profile";
@@ -200,7 +220,7 @@ int main(int argc,char** argv) {
     const bool lod=waveLod||opticsLod;
     if (profile||lodProfile) { width=1200; height=540; }
     std::string reference=kLitFS;
-    if (argc==2 && !profile && !lod) {
+    if (argc==2 && !profile && !lod && !refractionReuse) {
         std::ifstream input(argv[1]);
         reference.assign(std::istreambuf_iterator<char>(input),{});
         require(!reference.empty(),"empty reference shader");
@@ -227,12 +247,31 @@ int main(int argc,char** argv) {
     glDisable(GL_DITHER);
     int worst=0;
     bool filteredDifference=false;
+    uint64_t freshSamples=0,reusedTexels=0,reusedPositions=0;
     for (bool hardware : {false,true}) for (bool hdr : {false,true}) {
         GLuint vbo=0, textures[7]={};
-        inputs(hardware,vbo,textures);
-        auto before=profile ? 0u : program(hdr,argc==2,hardware,reference);
-        auto after=program(hdr,true,hardware,kLitFS,waveLod,opticsLod);
-        if (lod) {
+        inputs(hardware,vbo,textures,opticsLod||refractionReuse,refractionReuse);
+        auto before=profile ? 0u : program(hdr,argc==2,hardware,reference,false,refractionReuse,refractionReuse);
+        auto after=program(hdr,true,hardware,kLitFS,waveLod,opticsLod||refractionReuse);
+        if (refractionReuse) {
+            auto probe=program(hdr,true,hardware,kLitFS,false,true,false,true);
+            for(float tag:{-1.f,-1.25f})for(float scale:{1.f,8.f,12.f,16.f,64.f})
+                for(bool flip:{false,true})for(int mode:{1,3}){
+                    const float cameraHeight=scale==1.f?8.f:200.f;
+                    auto a=render(before,1.5f,mode,false,scale,cameraHeight,tag,flip);
+                    auto b=render(after,1.5f,mode,false,scale,cameraHeight,tag,flip);
+                    require(a==b,"same-optics refraction reuse changed image");
+                    auto route=render(probe,1.5f,mode,false,scale,cameraHeight,tag,flip);
+                    for(size_t i=0;i<route.size();i+=4){
+                        freshSamples+=route[i]==255&&route[i+1]==0&&route[i+2]==0;
+                        reusedTexels+=route[i]==0&&route[i+1]==255&&route[i+2]==0;
+                        reusedPositions+=route[i]==0&&route[i+1]==0&&route[i+2]==255;
+                    }
+                    std::printf("refraction-reuse hw=%d hdr=%d tag=%.2f scale=%.0f flip=%d mode=%d exact\n",
+                                hardware,hdr,tag,scale,flip,mode);
+                }
+            glDeleteProgram(probe);
+        } else if (lod) {
             std::printf("LOD variant waves=%d optics=%d\n",waveLod,opticsLod);
             // Orthographic fixtures vary projected metres/pixel independently
             // of camera height. The far candidates retain identical geometry.
@@ -320,7 +359,12 @@ int main(int argc,char** argv) {
     eglDestroySurface(display,surface);
     eglDestroyContext(display,context);
     eglTerminate(display);
-    if (lod) {
+    if (refractionReuse) {
+        require(freshSamples>0&&reusedTexels>0&&reusedPositions>0,"missing fresh/reused depth route coverage");
+        std::printf("PASS refraction reuse exact images fresh=%llu texel=%llu position=%llu\n",
+            static_cast<unsigned long long>(freshSamples),static_cast<unsigned long long>(reusedTexels),
+            static_cast<unsigned long long>(reusedPositions));
+    } else if (lod) {
         require(filteredDifference,"LOD never changed the distant marked fixture");
         std::puts("LOD COMPLETE (near/unmarked parity; distant quality review required)");
     } else if (profile) std::puts("PROFILE COMPLETE (synthetic sync wall time; no scene capture)");

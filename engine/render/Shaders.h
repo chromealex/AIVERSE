@@ -1176,7 +1176,8 @@ void main() {
 #if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD)
             // At zero distortion reuse the exact same captured depth and
             // reconstructed position, including the sky rejection.
-            bool reuseShoreDepth=opticsDistortionWeight==0.0 && haveShoreDepth;
+            bool reuseShorePosition=opticsDistortionWeight==0.0 && haveShoreDepth;
+            bool reuseShoreDepth=reuseShorePosition;
             vec2 distorted=opticsDistortionWeight==0.0 ? screen :
                 screen + n.xz * (0.009 * u_params.w * clamp(albedo.a,0.0,1.0) * opticsDistortionWeight);
 #else
@@ -1187,9 +1188,36 @@ void main() {
                 vec2 sampleUV = u_shadow.x > 0.5 ?
                     vec2(distorted.x, 1.0 - distorted.y) : distorted;
 #if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD)
+#if !defined(AIVERSE_NEREID_REFRACTION_REUSE_DISABLED)
+                // Only the transitional optics LOD can reuse a nonzero
+                // displacement. The capture depth is nearest, single-level.
+                // Keep a conservative interior margin at texel boundaries.
+                // Never reuse the unprojected position for displaced UVs.
+                if(!reuseShorePosition && haveShoreDepth &&
+                   opticsDistortionWeight>0.0 && opticsDistortionWeight<1.0){
+                    ivec2 extent=textureSize(tex5,0);
+                    if(all(greaterThan(extent,ivec2(0))) && all(lessThanEqual(extent,ivec2(8192)))){
+                        highp vec2 a=ssrTexUv(screen)*vec2(extent);
+                        highp vec2 b=sampleUV*vec2(extent);
+                        highp vec2 fa=fract(a), fb=fract(b);
+                        reuseShoreDepth=all(equal(floor(a),floor(b))) &&
+                            all(greaterThan(fa,vec2(0.0625))) &&
+                            all(lessThan(fa,vec2(0.9375))) &&
+                            all(greaterThan(fb,vec2(0.0625))) &&
+                            all(lessThan(fb,vec2(0.9375)));
+                    }
+                }
+#endif
+#if defined(AIVERSE_NEREID_REFRACTION_REUSE_PROBE)
+                // Fixture-only route evidence: red=fresh, green=same texel,
+                // blue=identical UV/position. Never enabled by the renderer.
+                o_color=vec4(reuseShorePosition?vec3(0,0,1):
+                            (reuseShoreDepth?vec3(0,1,0):vec3(1,0,0)),1);
+                return;
+#endif
                 float sampledDepth=reuseShoreDepth?cachedShoreDepth:texture(tex5,sampleUV).r;
                 if (sampledDepth < 0.9999) {
-                    vec3 opaquePos=reuseShoreDepth?cachedShorePos:ssrUnproject(distorted,sampledDepth);
+                    vec3 opaquePos=reuseShorePosition?cachedShorePos:ssrUnproject(distorted,sampledDepth);
 #else
                 float sampledDepth = texture(tex5, sampleUV).r;
                 if (sampledDepth < 0.9999) {
@@ -1219,6 +1247,9 @@ void main() {
             }
         }
     }
+#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD) && defined(AIVERSE_NEREID_REFRACTION_REUSE_PROBE)
+    o_color=vec4(0,0,0,1); return; // no admitted optical sample
+#endif
     if(contactFoam>0.0){
 #if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD)
         float breakup=0.65; // mean of the existing sinusoidal breakup
