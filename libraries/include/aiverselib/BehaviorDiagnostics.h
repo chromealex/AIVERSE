@@ -3,6 +3,7 @@
 #include <aiverselib/BehaviorBlackboardEcs.h>
 #include <aiverselib/BehaviorCaptureEcs.h>
 #include <aiverselib/BehaviorInteractionEcs.h>
+#include <aiverselib/BehaviorModelBinding.h>
 #include "engine/data/Json.h"
 
 namespace aiverse::lib {
@@ -110,6 +111,16 @@ inline Json inspectAiRuntime(const Simulation& sim,Entity e) {
         present=true;auto row=Json::object();stamp(row,p->tick);
         row.set("accepted",flag(p->accepted));row.set("difficulty",number(p->decision.difficulty));
         row.set("cue",number(static_cast<std::uint8_t>(p->decision.cue)));out.set("directorProposal",std::move(row));
+    }
+    if(const auto* input=w.tryGetConst<AiLearnedInputComponent>(e)){
+        present=true;Json row=Json::object();stamp(row,input->tick);
+        row.set("ready",flag(input->ready));row.set("eligibleMask",number(input->eligibleMask));
+        row.set("modelPacked",exact(input->model.packed()));
+        auto features=Json::array();for(auto f:input->features)features.push(number(f));
+        row.set("features",std::move(features));
+        if(const auto* model=w.tryGetConst<AiFrozenPolicyComponent>(input->model);
+           model&&validFrozenPolicy(model->policy))row.set("modelHash",exact(aiFrozenModelHash(model->policy)));
+        out.set("learnedInput",std::move(row));
     }
     if (const auto* p=w.tryGetConst<AiLearnedIntentComponent>(e)) {
         present=true;auto row=Json::object();stamp(row,p->tick);

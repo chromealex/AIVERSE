@@ -15,14 +15,14 @@
       "config": {
         "planning": {
           "schema": 1,
-          "tickCredits": 128,
+          "tickCredits": 160,
           "desiredPeriod": 1,
           "sharedBudget": {
             "planning": 128,
             "environment": 0,
             "influence": 0,
             "director": 0,
-            "learned": 0,
+            "learned": 32,
             "social": 0,
             "negotiation": 0
           },
@@ -205,8 +205,57 @@
                 17
               ]
             ]
+          },
+          {
+            "placedIndex": 4,
+            "owner": 2,
+            "learned": true,
+            "points": [
+              [
+                15,
+                23
+              ],
+              [
+                30,
+                23
+              ]
+            ]
           }
-        ]
+        ],
+        "learnedModel": {
+          "model": {
+            "schema": 1,
+            "actions": [
+              {
+                "id": 1,
+                "weights": [
+                  0,
+                  -10000,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              {
+                "id": 2,
+                "weights": [
+                  0,
+                  10000,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ]
+              }
+            ]
+          },
+          "modelHash": "11890929224804131958"
+        }
       }
     }
   ],
@@ -253,6 +302,21 @@
     },
     "tree_agent": {
       "name": "Behavior Tree agent",
+      "health": {
+        "max": 100
+      },
+      "move": {
+        "speed": 4,
+        "radius": 0.25
+      },
+      "sight": 10,
+      "view": {
+        "shape": "soldier",
+        "scale": 0.8
+      }
+    },
+    "learned_agent": {
+      "name": "Frozen policy agent",
       "health": {
         "max": 100
       },

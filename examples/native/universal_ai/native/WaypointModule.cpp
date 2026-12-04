@@ -2,6 +2,7 @@
 #include "engine/game/GameCore.h"
 #include <aiverselib/BehaviorAuthoredEcs.h>
 #include <aiverselib/BehaviorGameOrders.h>
+#include <aiverselib/BehaviorModelBinding.h>
 #include <array>
 #include <set>
 
@@ -16,6 +17,7 @@ struct Binding {
     std::uint8_t owner{};
     std::uint32_t definition{};
     std::array<Vec3,2> points{};
+    bool learned{};
 };
 
 bool eligible(g::GameCore& game,Simulation& sim,const Binding& b) {
@@ -26,7 +28,7 @@ class Waypoints final:public g::NativeModule {
 public:
     void setup(g::GameCore& game,Simulation& sim,g::NativeState&,const Json& config) const override {
         using namespace ai_data;
-        keys(config,"waypoints",{"planning","actors","authorizeCapture"});
+        keys(config,"waypoints",{"planning","actors","authorizeCapture","learnedModel"});
         if (game.systems() || !game.rules().scriptedAI)
             throw std::invalid_argument("Waypoint demo requires the existing order capability and exclusive scripted AI seats");
         auto authored=readAiPlanning(required(config,"waypoints","planning"));
@@ -48,6 +50,13 @@ public:
                     throw std::invalid_argument("Waypoint planner must select the next actual milestone");
             }
         }
+        const bool hasLearned=config.has("learnedModel");
+        if(hasLearned){
+            keys(config["learnedModel"],"waypoints.learnedModel",{"model","modelHash"});
+            if(!config["learnedModel"]["modelHash"].isString()||
+               authored.sharedBudget->caps[static_cast<std::size_t>(AiChannel::Learned)]<32)
+                fail("waypoints.learnedModel","model hash and shared learned-channel budget required");
+        }
         const auto& grid=game.state(sim).grid;
         if (grid.surf) throw std::invalid_argument("Waypoint sample uses planar authored cells");
         std::vector<Binding> bindings;
@@ -56,12 +65,15 @@ public:
         if (rows.empty()) throw std::invalid_argument("No waypoint actors");
         for (std::size_t i=0;i<rows.size();++i) {
             const auto& row=rows[i];const auto p=at("waypoints.actors",i);
-            keys(row,p,{"placedIndex","owner","definition","points"});
+            keys(row,p,{"placedIndex","owner","definition","points","learned"});
+            if(row.has("learned")&&row["learned"].type()!=Json::Type::Bool)fail(p,"learned must be boolean");
+            const bool learned=row.getBool("learned");
+            if(learned&&(!hasLearned||row.has("definition")))fail(p,"learned actor requires pinned model and no planner definition");
             const auto index=field(row,p,"placedIndex",0,65535);
             if (index>=game.mapPlaced().size()) fail(p,"missing placed entity");
-            Binding b{game.mapPlaced()[index],static_cast<std::uint8_t>(field(row,p,"owner",1,255)),field(row,p,"definition"),{}};
+            Binding b{game.mapPlaced()[index],static_cast<std::uint8_t>(field(row,p,"owner",1,255)),learned?0u:field(row,p,"definition"),{},learned};
             if (!eligible(game,sim,b) || !seen.insert(b.actor.packed()).second ||
-                std::none_of(authored.definitions.begin(),authored.definitions.end(),[&](const auto& d){return d.id==b.definition;}))
+                (!learned&&std::none_of(authored.definitions.begin(),authored.definitions.end(),[&](const auto& d){return d.id==b.definition;})))
                 fail(p,"ineligible actor or unknown definition");
             const auto& points=array(required(row,p,"points"),p+".points",2);
             if (points.size()!=2) fail(p,"two destination cells required");
@@ -80,17 +92,29 @@ public:
             bindings.push_back(b);
         }
         std::sort(bindings.begin(),bindings.end(),[](auto a,auto b){return a.actor.packed()<b.actor.packed();});
+        if(hasLearned!=std::any_of(bindings.begin(),bindings.end(),[](const auto& b){return b.learned;}))
+            fail("waypoints","pinned model must have an explicit learned actor");
+        Entity model=kNullEntity;
+        if(hasLearned){
+            registerAiAdaptiveComponents(sim);
+            constexpr std::array<std::uint32_t,2> actions{1,2};
+            model=installPinnedAiModel(sim,"waypoints",required(config["learnedModel"],"waypoints.learnedModel","model"),
+                config["learnedModel"].getStr("modelHash"),actions);
+        }
         sim.registerPersistentComponent<RouteProgress>("demo.ai.route-progress",1);
         // All bindings are immutable, reconstructed from mapPlaced at setup;
         // native module config participates in GameCore's save/hash identity.
-        sim.addSystem("demo.ai.observe",[bindings,&game](Simulation& current){
+        sim.addSystem("demo.ai.observe",[bindings,model,&game](Simulation& current){
             auto& w=current.world();const World& read=w;
             for (const auto& b:bindings) {
                 auto* progress=w.tryGet<RouteProgress>(b.actor);
                 auto* input=w.tryGet<AiPlanningInputComponent>(b.actor);
+                auto* learned=w.tryGet<AiLearnedInputComponent>(b.actor);
                 auto* participant=w.tryGet<AiBudgetParticipant>(b.actor);
-                if (!progress||!input||!participant) continue;
-                input->sampleTick=UINT32_MAX;participant->sampleTick=UINT32_MAX;
+                if(!progress||!participant||(b.learned?!learned:!input))continue;
+                if(input)input->sampleTick=UINT32_MAX;
+                if(learned)*learned={model,{},current.tick(),0,false};
+                participant->sampleTick=UINT32_MAX;
                 if (!eligible(game,current,b)) continue;
                 const auto* orders=read.tryGetConst<g::Orders>(b.actor);
                 const auto* mobile=read.tryGetConst<g::Mobile>(b.actor);
@@ -102,8 +126,21 @@ public:
                 const auto* stamp=read.tryGetConst<AiDispatchComponent>(b.actor);
                 const bool consumed=stamp&&stamp->stamp.consumed&&stamp->stamp.revision==p.revision;
                 if (!ai_waypoint_demo::observe(p,true,idle,arrived,current.tick(),consumed)) continue;
-                input->facts=ai_waypoint_demo::facts(p);
-                input->revision=p.revision;input->sampleTick=current.tick();
+                if(b.learned){
+                    if(p.visited>=2)continue;
+                    const auto* unit=read.tryGetConst<g::Unit>(b.actor);
+                    const auto* state=read.resourceConst<g::GameState>();
+                    if(!unit||!state)continue;
+                    std::uint32_t mask=0;
+                    for(std::size_t i=0;i<b.points.size();++i)
+                        if(state->grid.passableAt(b.points[i],game.rules().types[unit->type].pathLayer))
+                            mask|=std::uint32_t{1}<<i;
+                    if(!mask)continue;
+                    *learned={model,{p.visited==0?1000:0,p.visited==1?1000:0,0,0,0,0,0,0},current.tick(),mask,true};
+                }else{
+                    input->facts=ai_waypoint_demo::facts(p);
+                    input->revision=p.revision;input->sampleTick=current.tick();
+                }
                 participant->revision=p.revision;participant->sampleTick=current.tick();
             }
         });
@@ -111,11 +148,17 @@ public:
         for (const auto& b:bindings) {
             auto& w=sim.world();
             w.add<RouteProgress>(b.actor);
-            w.add<AiBudgetParticipant>(b.actor,AiBudgetParticipant{aiChannelBit(AiChannel::Planning)});
-            w.add<AiPlanningInputComponent>(b.actor,AiPlanningInputComponent{b.definition,0,{3,0}});
-            w.add<AiPlanningIntentComponent>(b.actor);
+            w.add<AiBudgetParticipant>(b.actor,AiBudgetParticipant{aiChannelBit(b.learned?AiChannel::Learned:AiChannel::Planning)});
+            if(b.learned){
+                w.add<AiLearnedInputComponent>(b.actor,AiLearnedInputComponent{model});
+                w.add<AiLearnedIntentComponent>(b.actor);
+            }else{
+                w.add<AiPlanningInputComponent>(b.actor,AiPlanningInputComponent{b.definition,0,{3,0}});
+                w.add<AiPlanningIntentComponent>(b.actor);
+            }
             w.add<AiDispatchComponent>(b.actor);
         }
+        if(hasLearned)addAiLearnedSystem(sim,"ai.learned");
         sim.addSystem("demo.ai.command",[bindings,&game,capture](Simulation& current){
             for (std::size_t index=0;index<bindings.size();++index) {
                 const auto& b=bindings[index];
@@ -137,9 +180,10 @@ public:
                     },
                     [&](const World&,Entity actor,std::uint32_t action,const AiGameOrder& command){
                         return actor==b.actor&&action==desired&&command.kind==AiGameOrderKind::Move;
-                    });
+                    },b.learned?AiChannel::Learned:AiChannel::Planning);
                 const auto status=delivery.status;
-                if(capture&&delivery.receipt){
+                // Learned predictions are not teacher demonstrations.
+                if(capture&&!b.learned&&delivery.receipt){
                     // Exclusive demo capture owner. Sorted immutable binding
                     // ordinal plus tick gives strictly increasing IDs; no
                     // player ID, entity handle or personal data in samples.

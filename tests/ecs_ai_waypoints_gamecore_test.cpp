@@ -23,18 +23,22 @@ static Entity actor(const Simulation& sim,std::size_t n){
 }
 static void checkFinished(const Simulation& sim){
     const auto& w=sim.world();
-    for(std::size_t i=0;i<3;++i){
+    for(std::size_t i=0;i<4;++i){
         const auto e=actor(sim,i);
         const auto* progress=w.tryGetConst<RouteProgress>(e);
         const auto* tr=w.tryGetConst<Transform>(e);
         const auto* input=w.tryGetConst<lib::AiPlanningInputComponent>(e);
         const auto* orders=w.tryGetConst<g::Orders>(e);
         AIVERSE_TEST_CHECK(progress&&progress->progress.visited==2&&progress->accepted>=2);
-        AIVERSE_TEST_CHECK(input&&input->facts==3&&orders&&orders->queue.empty());
+        AIVERSE_TEST_CHECK(orders&&orders->queue.empty());
+        if(i<3)AIVERSE_TEST_CHECK(input&&input->facts==3);
+        else AIVERSE_TEST_CHECK(!input&&w.tryGetConst<lib::AiLearnedInputComponent>(e));
         const Vec3 goal{Fixed::fromRatio(61,2),Fixed{},Fixed::fromRatio(11+12*static_cast<int>(i),2)};
         AIVERSE_TEST_CHECK(tr&&(tr->pos-goal).xz().length()<=Fixed::fromRatio(3,4));
         const auto diag=lib::inspectAiRuntime(sim,e);
-        AIVERSE_TEST_CHECK(diag.getBool("available")&&diag["planningInput"].getStr("facts")=="3");
+        AIVERSE_TEST_CHECK(diag.getBool("available"));
+        if(i<3)AIVERSE_TEST_CHECK(diag["planningInput"].getStr("facts")=="3");
+        else AIVERSE_TEST_CHECK(diag["learnedInput"].getStr("modelHash")=="11890929224804131958");
     }
 }
 int main(int argc,char** argv){
@@ -46,7 +50,7 @@ int main(int argc,char** argv){
     for(int i=0;i<60;++i){sim->step();peer->step();AIVERSE_TEST_CHECK(sim->checksum()==peer->checksum());}
     AIVERSE_TEST_CHECK(sim->tick()==60);
     AIVERSE_TEST_CHECK(sim->world().resourceConst<lib::AiSharedBudget>());
-    for(std::size_t i=0;i<3;++i){
+    for(std::size_t i=0;i<4;++i){
         const auto* p=static_cast<const World&>(sim->world()).tryGetConst<RouteProgress>(actor(*sim,i));
         AIVERSE_TEST_CHECK(p&&p->accepted>=1);
     }
@@ -68,5 +72,5 @@ int main(int argc,char** argv){
     invalid.member("players").at(1).set("controller",Json::string("human"));
     bool refused=false;try{(void)make(rules,invalid);}catch(const std::exception&){refused=true;}
     AIVERSE_TEST_CHECK(refused);
-    std::cout<<"PASS actual GameCore waypoint orders, three planners, deterministic peers, save and COW replay\n";
+    std::cout<<"PASS actual GameCore waypoint orders, three planners and learned policy, deterministic peers, save and COW replay\n";
 }

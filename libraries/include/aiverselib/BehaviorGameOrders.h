@@ -2,7 +2,7 @@
 // Explicit adapter to the existing shared GameCore order capability.
 // Projects with another command owner use dispatchAiIntent directly. No
 // navigation solver, transform write, genre switch or external input injection.
-#include <aiverselib/BehaviorEcs.h>
+#include <aiverselib/BehaviorDecisionEcs.h>
 #include "engine/game/GameCore.h"
 
 namespace aiverse::lib {
@@ -75,16 +75,26 @@ struct AiGameOrderDelivery {
 // newly queued order, not successful movement, harvesting or arrival.
 template<class Resolve,class Authorize>
 AiGameOrderDelivery dispatchAiGameOrder(game::GameCore& owner,Simulation& sim,Entity actor,
-    std::uint8_t player,Resolve resolve,Authorize authorize) {
+    std::uint8_t player,Resolve resolve,Authorize authorize,AiChannel channel=AiChannel::Planning) {
     AiGameOrderDelivery out;
+    if(channel!=AiChannel::Planning&&channel!=AiChannel::Learned)return out;
     if(!aiGameOrderActor(owner,sim,actor,player)||!aiGameOrderIdle(sim.world(),actor))return out;
     const World& read=sim.world();
-    const auto* input=read.tryGetConst<AiPlanningInputComponent>(actor);
-    if(!input)return out;
-    const auto revision=input->revision;
+    std::uint64_t revision=0;
+    if(channel==AiChannel::Planning){
+        const auto* input=read.tryGetConst<AiPlanningInputComponent>(actor);
+        if(!input)return out;
+        revision=input->revision;
+    }else{
+        const auto* participant=read.tryGetConst<AiBudgetParticipant>(actor);
+        if(!participant)return out;
+        revision=participant->revision;
+    }
     const auto tick=sim.tick();
-    out.status=dispatchAiIntent(sim,actor,[&](Entity e,std::uint32_t action){
-        if(e!=actor||!aiGameOrderActor(owner,sim,e,player)||!aiGameOrderIdle(read,e))return false;
+    out.status=dispatchAiDecision(sim,actor,channel,[&](Entity e,AiChannel admitted,std::uint64_t id){
+        if(admitted!=channel||!id||id>UINT32_MAX||e!=actor||
+           !aiGameOrderActor(owner,sim,e,player)||!aiGameOrderIdle(read,e))return false;
+        const auto action=static_cast<std::uint32_t>(id);
         const auto proposed=resolve(read,e,action);
         if(!proposed||!authorize(read,e,action,*proposed))return false;
         const auto* unit=read.tryGetConst<game::Unit>(e);

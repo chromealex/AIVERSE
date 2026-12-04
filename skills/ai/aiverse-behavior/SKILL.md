@@ -187,3 +187,7 @@ Desktop aiversemcp builds shared CPU Asset History with `AIVERSE_MCP_ASSET_HISTO
 ## Frozen model publication (stage 12a, source implementation)
 
 `ai_model_list/get/validate/set` manage schema-1 models in exact `ai-models/<safe-name>.json`, separate from planning graphs. Explicit confirmed publication uses shared native/standalone Asset History and original CAS; no minimal-host untracked writes. History navigation operates at exact AI asset boundaries (kind graph/model). `BehaviorModelBinding.h` computes canonical model hash and `installPinnedAiModel` binds a validated document at setup after adaptive registration, requiring the exact expected hash and ordered action vocabulary; restored weights must equal the pinned model. No live mutation or file read in gameplay ticks. Studio AI Graph includes explicit offline training and publication controls. Native/TS/MCP verification NOT RUN.
+
+## Pinned learned policy gameplay (stage 12b, source)
+
+Waypoint Laboratory includes a fourth Learned ECS actor, sharing budget and GameCore order delivery. Model evaluates both passable destination actions; the route owner independently enforces milestone order. Runtime diagnostics show model hash, features and eligibility. Sample model derives from two synthetic authored examples, not measured gameplay capture. Copy published model/hash into immutable native setup to activate on restart. Teacher capture excludes learned predictions. Native acceptance NOT RUN.

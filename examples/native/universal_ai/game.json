@@ -7,7 +7,7 @@
   "maps": [
     {
       "file": "maps/waypoints.json",
-      "title": "Three planners, one movement owner"
+      "title": "Three planners and a frozen policy, one movement owner"
     }
   ]
 }
