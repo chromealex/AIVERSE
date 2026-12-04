@@ -3236,6 +3236,11 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_ecs_nereid_surface_mesh_test PRIVATE
         aiverse_engine AIVERSE::lib_nereid_water)
     add_test(NAME ecs_nereid_surface_mesh_test COMMAND aiverse_ecs_nereid_surface_mesh_test)
+    add_executable(aiverse_scene_capture_cache_policy_test tests/render/scene_capture_cache_policy.cpp)
+    target_include_directories(aiverse_scene_capture_cache_policy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_scene_capture_cache_policy_test PRIVATE cxx_std_20)
+    add_test(NAME scene_capture_cache_policy COMMAND aiverse_scene_capture_cache_policy_test)
+    set_tests_properties(scene_capture_cache_policy PROPERTIES LABELS "NEREID;Render;CPU")
     # NEREID stage 7C: Renderer3D source/GLSL/MSL bridge contract.
     add_executable(aiverse_ecs_nereid_renderer_contract_test
         tests/ecs_nereid_renderer_contract_test.cpp)

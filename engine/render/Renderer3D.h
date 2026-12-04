@@ -29,6 +29,7 @@
 #include "NereidRangeBounds.h"
 #include "NereidWaveLodPolicy.h"
 #include "NereidCapturePolicy.h"
+#include "SceneCaptureCachePolicy.h"
 #include "PrismaMotionTextureInput.h"
 #include "LumaWeaveAoMotionRaster.h"
 #include "HybridAoReceiverRegion.h"
@@ -1795,6 +1796,9 @@ public:
     bool ssrActive() const { return ssrThisFrame_; }       // the scene targets are bound this frame (water SSR)
     const NereidWaveLodDecision& nereidCaptureDecision() const { return captureDecision_; }
     const NereidCaptureTransferStats& nereidCaptureTransferStats() const { return captureTransferStats_; }
+    // Soft resident-cache budget, applied on the next successful capture.
+    // Zero retains only the current full-size pair; retired GPU memory is separate.
+    void setSceneCaptureCacheBudget(uint64_t bytes) { sceneCaptureCacheBudget_=bytes; }
     // Independent diagnostic switches permit transfer-only or demand-only A/B.
     void setNereidCaptureTransferDisabled(bool off) { captureTransferDisabled_=off; }
     void setNereidCaptureDemandDisabled(bool off) { captureDemandDisabled_=off; }
@@ -2835,7 +2839,8 @@ private:
     bool hdrFrame_ = false;
     HeightField heightField_;
     struct SceneTarget { int w = 0, h = 0; bool hdr = false; gfx::TextureHandle color, depth; uint64_t lastUse = 0; };
-    std::vector<SceneTarget> sceneTargets_;   // one per view size (editor: Scene + Game views)
+    std::vector<SceneTarget> sceneTargets_;   // keyed by size and HDR, shared by sequential views
+    uint64_t sceneCaptureCacheBudget_=kSceneCaptureCacheBudget;
     NereidWaveLodDecision captureDecision_{};
     NereidCaptureTransferStats captureTransferStats_{};
     bool captureTransferDisabled_=false,captureDemandDisabled_=false;

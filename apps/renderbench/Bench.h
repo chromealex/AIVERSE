@@ -2067,6 +2067,14 @@ struct Bench {
             r.set("nereidCaptureShaderRestored",Json::fromBool(captureTransfer.shaderRestored));
             r.set("nereidCaptureWidth",Json::number(int64_t(captureTransfer.width)));
             r.set("nereidCaptureHeight",Json::number(int64_t(captureTransfer.height)));
+            r.set("sceneCaptureCacheHit",Json::fromBool(captureTransfer.cacheHit));
+            r.set("sceneCaptureCacheAllocated",Json::fromBool(captureTransfer.cacheAllocated));
+            r.set("sceneCaptureCacheAllocationFailed",Json::fromBool(captureTransfer.cacheAllocationFailed));
+            r.set("sceneCaptureCacheEvicted",Json::number(int64_t(captureTransfer.cacheEvicted)));
+            r.set("sceneCaptureCacheLiveEntries",Json::number(int64_t(captureTransfer.cacheLiveEntries)));
+            r.set("sceneCaptureCacheEstimatedBytes",Json::number(double(captureTransfer.cacheEstimatedBytes)));
+            r.set("sceneCaptureCacheBudgetBytes",Json::number(double(captureTransfer.cacheBudgetBytes)));
+            r.set("sceneCaptureCacheOverBudget",Json::fromBool(captureTransfer.cacheOverBudget));
             r.set("nereidCaptureRejectedDemandRanges",Json::number(int64_t(captureTransfer.rejectedDemandRanges)));
             r.set("nereidCaptureOnlyDiagnostic",Json::fromBool(options.nereidCaptureOnly));
             const auto waterControl=renderer.nereidCaptureControlStats();

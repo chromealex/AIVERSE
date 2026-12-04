@@ -23,5 +23,8 @@ struct NereidCaptureTransferStats {
     uint32_t rejectedDemandRanges=0;
     bool eligible=false,attempted=false,nativeCopied=false,shaderRestored=false;
     int width=0,height=0;
+    bool cacheHit=false,cacheAllocated=false,cacheAllocationFailed=false,cacheOverBudget=false;
+    uint32_t cacheEvicted=0,cacheLiveEntries=0;
+    uint64_t cacheEstimatedBytes=0,cacheBudgetBytes=0;
 };
 }

@@ -96,17 +96,18 @@ void Renderer3D::bindSceneTextures(int colorSlot, int depthSlot) {
 bool Renderer3D::beginSceneCapture(int w, int h) {
     if (!blitPipe_.valid() || w <= 0 || h <= 0) return false;
     ++traceFrame_;
+    auto reportCache=[&](){
+        captureTransferStats_.cacheLiveEntries=uint32_t(sceneTargets_.size());
+        captureTransferStats_.cacheEstimatedBytes=sceneCaptureCacheBytes(sceneTargets_);
+        captureTransferStats_.cacheBudgetBytes=sceneCaptureCacheBudget_;
+        captureTransferStats_.cacheOverBudget=captureTransferStats_.cacheEstimatedBytes>sceneCaptureCacheBudget_;
+    };
     SceneTarget* t = nullptr;
     for (auto& s : sceneTargets_) if (s.w == w && s.h == h && s.hdr == hdrFrame_) { t = &s; break; }
+    captureTransferStats_.cacheHit=t!=nullptr;
     if (!t) {
-        // drop targets of sizes not used for a while (resized window); keep a few (editor views)
-        for (size_t i = 0; i < sceneTargets_.size();) {
-            if (traceFrame_ - sceneTargets_[i].lastUse > 120 || sceneTargets_.size() > 4) {
-                retireRenderTargets(sceneTargets_[i].color,
-                                    sceneTargets_[i].depth);
-                sceneTargets_.erase(sceneTargets_.begin() + long(i));
-            } else ++i;
-        }
+        // Acquire before eviction: a failed allocation must not discard
+        // previously valid sizes. Never reduce resolution to meet the budget.
         gfx::TextureDesc cd; cd.width = w; cd.height = h; cd.renderTarget = true; cd.filter = gfx::Filter::Linear; cd.label = "scene colour";
         gfx::TextureDesc dd; dd.width = w; dd.height = h; dd.format = gfx::PixelFormat::Depth; dd.renderTarget = true;
         dd.filter = gfx::Filter::Nearest; dd.label = "scene depth";
@@ -114,13 +115,26 @@ bool Renderer3D::beginSceneCapture(int w, int h) {
         SceneTarget n; n.hdr = hdrFrame_; n.w = w; n.h = h; n.color = dev_->createTexture(cd); n.depth = dev_->createTexture(dd);
         if(!n.color.valid() || !n.depth.valid()) {
             retireRenderTargets(n.color,n.depth);
-            return false; // keep old scene captures alive until their fence
+            captureTransferStats_.cacheAllocationFailed=true;reportCache();
+            return false; // keep previous resident captures
         }
         sceneTargets_.push_back(n);
         t = &sceneTargets_.back();
+        captureTransferStats_.cacheAllocated=true;
     }
     t->lastUse = traceFrame_;
     sceneColor_ = t->color; sceneDepth_ = t->depth;
+    // Keep handles, not the vector pointer: erasing an earlier LRU entry
+    // invalidates pointers. Retire only non-current targets via GPU fences.
+    for(;;){
+        const auto victim=chooseSceneCaptureEviction(sceneTargets_,traceFrame_,sceneCaptureCacheBudget_);
+        if(victim==kNoSceneCaptureEviction)break;
+        const auto old=sceneTargets_[victim];
+        retireRenderTargets(old.color,old.depth);
+        sceneTargets_.erase(sceneTargets_.begin()+long(victim));
+        ++captureTransferStats_.cacheEvicted;
+    }
+    reportCache();
     gfx::PassDesc p;
     p.colorTarget = sceneColor_;
     p.depthTarget = sceneDepth_;
