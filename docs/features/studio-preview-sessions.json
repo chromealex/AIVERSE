@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 3k dedicated macOS/Linux package views, shared page and direct-reply route committed; Windows, installed loader and runtime acceptance outstanding.",
+      "note": "Stage 3l dedicated package WebView adapters for macOS/Linux/Windows committed; installed SDK loader and runtime acceptance outstanding.",
       "evidence": []
     },
     "architecture": {
@@ -38,7 +38,8 @@
         "apps/studio-native/mac/StudioPreviewPackageWindow.h",
         "apps/studio-native/mac/Main.mm",
         "apps/studio-native/StudioPreviewPackagePage.h",
-        "apps/studio-native/linux/StudioPreviewPackageWindow.h"
+        "apps/studio-native/linux/StudioPreviewPackageWindow.h",
+        "apps/studio-native/win/StudioPreviewPackageWindow.inc"
       ]
     },
     "skill": {
@@ -102,10 +103,12 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Dedicated package view implemented on macOS and Linux; Windows unavailable; no native acceptance.",
+      "note": "Dedicated package view implementations in all three desktop shells; no native compilation/runtime acceptance for these adapters.",
       "evidence": [
         "apps/studio-native/mac/StudioPreviewPackageWindow.h",
-        "apps/studio-native/linux/StudioPreviewPackageWindow.h"
+        "apps/studio-native/linux/StudioPreviewPackageWindow.h",
+        "apps/studio-native/win/StudioPreviewPackageWindow.inc",
+        "apps/studio-native/win/Main.cpp"
       ]
     },
     "dependencies": {
@@ -167,7 +170,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage3h-mcp.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3i-sdk-docs.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3j-dedicated-webview.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage3k-linux-webview.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage3k-linux-webview.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage3l-windows-webview.md"
       ]
     },
     "documentation": {
@@ -266,7 +270,9 @@
     "docs/agent-handoffs/studio-preview-sessions-stage3j-dedicated-webview.md",
     "apps/studio-native/StudioPreviewPackagePage.h",
     "apps/studio-native/linux/StudioPreviewPackageWindow.h",
-    "docs/agent-handoffs/studio-preview-sessions-stage3k-linux-webview.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage3k-linux-webview.md",
+    "apps/studio-native/win/StudioPreviewPackageWindow.inc",
+    "docs/agent-handoffs/studio-preview-sessions-stage3l-windows-webview.md"
   ],
   "traits": {
     "editable": false,

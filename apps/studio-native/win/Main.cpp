@@ -4,6 +4,8 @@
 // injected at document creation gives it the window.webkit.messageHandlers.aiverse bridge it already uses.
 // Engine headers first: <windows.h> defines near / far / small / interface as macros.
 #include "apps/studio-native/StudioHost.h"
+#include "apps/studio-native/StudioPreviewPackagePage.h"
+#include <cstdlib>
 #include "apps/studio-native/StudioNetworkPlay.h"
 #include "apps/studio-native/StudioGameInput.h"
 #include "apps/editor/core/BuildTool.h"
@@ -133,6 +135,7 @@ private:
 template <class I, class... Args, class F> I* makeCallback(const IID& iid, F&& fn) {
     return new Callback<I, Args...>(iid, std::function<HRESULT(Args...)>(std::forward<F>(fn)));
 }
+#include "StudioPreviewPackageWindow.inc"
 // Same key rules as the page (floating.ts): a window id and the panel ids it is born with.
 bool floatKeyOk(const std::string& s) {
     if (s.empty() || s.size() > 40) return false;
@@ -264,10 +267,34 @@ public:
             DispatchMessageW(&msg);
         }
         stopBackgroundWork(); // the loop can also end without WM_DESTROY (WebView2 failure)
+        closePreviewPackageWindows();
         CoUninitialize();
         return int(msg.wParam);
     }
 
+    void openPreviewPackageWindow(const studio::StudioPreviewPackageScopes::Grant& grant,const std::string& body) override {
+        std::erase_if(packageWindows_,[](const auto& view){return view->closed();});
+        if(packageWindows_.size()>=studio::StudioPreviewPackageScopes::maxViews)
+            throw std::runtime_error("Package preview window budget exceeded");
+        auto view=std::make_shared<WinPreviewPackageWindow>(*core_,grant,body);
+        packageWindows_.push_back(view);
+        try{view->start(main_);}catch(...){view->close();throw;}
+    }
+    void closePreviewPackageWindows() override {
+        auto windows=std::move(packageWindows_);packageWindows_.clear();
+        for(auto& view:windows)view->close();
+    }
+    void tickPreviewPackageWindows(){
+        std::erase_if(packageWindows_,[](const auto& view){return view->closed();});
+        if(!core_||fixtureAttempted_||core_->projectLoading()||core_->session().workspace().project.dir.empty())return;
+        fixtureAttempted_=true;
+        if(const char* map=std::getenv("AIVERSE_STUDIO_PREVIEW_PACKAGE_FIXTURE_MAP");map&&*map){
+            try{
+                studio::StudioPreviewPackageScopes::Grant grant{"preview-fixture",core_->session().workspace().project.dir,{map},false};
+                core_->openPreviewPackageWindow(grant,studio::previewPackageFixtureBody());
+            }catch(const std::exception& e){logLine(std::string("Package preview fixture failed: ")+e.what());}
+        }
+    }
     // ------------------------------------------------------------ StudioHostPlatform
     void evaluateScript(const std::string& js, bool currentOnly) override {
         const std::wstring wide = widen(js);
@@ -550,6 +577,7 @@ public:
             if (wp == kTickTimer) {
                 if (s->size_.on) s->stepSize();
                 if (s->core_) s->core_->tick();
+                s->tickPreviewPackageWindows();
             }
             return 0;
         case kRunTask: {
@@ -1514,6 +1542,8 @@ private:
     uint32_t highSurrogate_ = 0;
     Com<ICoreWebView2Environment> env_;
     std::vector<std::unique_ptr<FloatPane>> floats_;
+    std::vector<std::shared_ptr<WinPreviewPackageWindow>> packageWindows_;
+    bool fixtureAttempted_=false;
     ICoreWebView2* currentWeb_ = nullptr;
     bool closingFloats_ = false;
     struct SizeDrag {
