@@ -34,7 +34,7 @@ struct NaturePresentationPolicy {
     float centerX = 0, centerZ = 0;
     float radiusMeters = 160;
     std::int32_t maxRegionCells = 96;
-    // Flame points: lattice spacing in metres; 0 = automatic (cell/6, >=1.5 m).
+    // Flame points: lattice spacing in metres; 0 = automatic (see below).
     float flameSpacingMeters = 0;
     float flameThreshold = 0.06f;   // interpolated fire needed for flames
     float smokeThreshold = 0.02f;   // smouldering smoke below the flame level
@@ -384,8 +384,11 @@ inline NaturePresentationFrame buildNaturePresentation(
 
     // Flame lattice. Only cells where fire (or a burning neighbour) can make
     // the interpolated value cross the smoke threshold are scanned.
-    float spacing = policy.flameSpacingMeters > 0 ? policy.flameSpacingMeters
-                                                  : std::max(1.5f, cs / 6.f);
+    // The old 1.5 m floor could skip a small burning cell entirely. Aim
+    // for three to six sites per axis before the existing budget coarsens
+    // the lattice. Keep authored spacing and the large-cell layout intact.
+    const float automatic = std::clamp(1.5f, cs / 6.f, cs / 3.f);
+    float spacing = policy.flameSpacingMeters > 0 ? policy.flameSpacingMeters : automatic;
     std::vector<std::uint8_t> hot(n, 0);
     std::size_t hotCells = 0;
     for (std::int32_t lz = 0; lz < f.height; ++lz)
