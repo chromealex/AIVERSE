@@ -4,10 +4,19 @@
   "owner": "modeling",
   "changed_paths": [
     "CMakeLists.txt",
+    "docs/agent-handoffs/forma-modeling-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-04-studio-forma.json",
+    "docs/devlog/media/2026-12-04-studio-forma/stand.png",
+    "docs/devlog/systems.json",
+    "docs/evidence/forma-inspector.png",
+    "docs/evidence/forma-reopened.png",
+    "docs/features/forma-modeling.json",
     "docs/modeling.md",
     "examples/modeling/stand.forma",
     "skills/visuals/aiverse-modeling/SKILL.md",
     "tests/modeling/forma_import.py",
+    "tests/modeling/stand.glb",
     "tools/models/forma.py"
   ],
   "traits": {
@@ -109,10 +118,23 @@
     }
   },
   "integrations": {
-    "skills": [],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "skills": [
+      "aiverse-modeling"
+    ],
+    "studio_panels": [
+      "modeling"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ],
+    "mcp_tools": [
+      "modeling_list",
+      "modeling_create",
+      "modeling_get",
+      "modeling_edit",
+      "modeling_export",
+      "modeling_undo"
+    ]
   },
   "test_reports": []
 }

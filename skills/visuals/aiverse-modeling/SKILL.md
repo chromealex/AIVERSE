@@ -28,3 +28,8 @@ For editable solid models, start with `examples/modeling/volume-csg.json`. In St
 ## Capture an imported model
 
 Run `aiverse_modelview --headless-capture cpu model.obj preview.png` to render a 512 × 512 bind-pose thumbnail with base color, vertex colors and the base texture. Windows builds also accept `d3d9`, `d3d11` and `d3d11-warp`. The command writes the PNG at the supplied path. See `docs/cpu-renderer.md` and `docs/direct3d.md` for backend limits.
+
+For a trusted Forma-Pipe script, run `python3 tools/models/forma.py examples/modeling/stand.forma <project> --forma <forma-cli> --modeling <aiverse_modeling>`.
+Read `modeling_get {name:"stand"}`, check the material bindings in Studio Geometry dependencies and inspect the exported GLB.
+Keep the Pipe file. Reimport with `--replace-revision N` only to replace the entire source at its current revision.
+See `docs/modeling.md` for the pinned external tool, mesh and PBR limits, and recovery.
