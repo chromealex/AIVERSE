@@ -4,18 +4,13 @@
 #include "SpectraFunctionalRenderShaders.h"
 namespace aiverse::spectra::volume::render_shaders {
 inline constexpr const char* kBody=R"VOL(
-#ifdef FUNCTIONAL_VOLUME
-float4 functionalAt(float3 p FIELD_ARG);
-float4 fieldAt(float3 p,float4 domain,int n FIELD_ARG){
-    return functionalAt(p FIELD_PASS);
-}
-#else
+#if !defined(FUNCTIONAL_VOLUME)
 uint indexOf(int3 p,int n){return uint((p.z*n+p.y)*n+p.x);}
 float2 at(int3 p,int n FIELD_ARG){
     uint i=indexOf(p,n);
     return solid[i]!=0u?float2(0.0f):cells[i].fields.xy;
 }
-float4 fieldAt(float3 p,float4 domain,int n FIELD_ARG){
+float4 gasAt(float3 p,float4 domain,int n FIELD_ARG){
     float3 q=(p-domain.xyz)/domain.w;
     if(OUTSIDE(q,n))return float4(0.0f);
     q=clamp(q-float3(0.5f),float3(0.0f),float3(float(n-1)));
@@ -27,9 +22,30 @@ float4 fieldAt(float3 p,float4 domain,int n FIELD_ARG){
     return float4(mix(mix(a,c,f.y),mix(d,e,f.y),f.z),0.0f,0.0f);
 }
 #endif
+#if defined(FUNCTIONAL_VOLUME) || defined(HYBRID_VOLUME)
+float4 functionalAt(float3 p FIELD_ARG);
+#endif
+#ifdef HYBRID_VOLUME
+float flameDetailFactor(float3 p);
+float4 fieldAt(float3 p,float4 domain,int n FIELD_ARG){
+    float4 gd=PART_DATA[2],weights=PART_DATA[3],controls=PART_DATA[4],fire=PART_DATA[5];
+    float4 gas=gasAt(p,gd,int(weights.x) FIELD_PASS);
+    // Analytic emission can be restricted to the currently hot simulated gas.
+    // The grid remains the source of authority; no writeback into the solver.
+    float gate=mix(1.0f,smoothstep(0.0f,max(0.001f,controls.w),max(0.0f,gas.y-controls.z)),controls.y);
+    float4 fn=functionalAt(p FIELD_PASS);
+    float heat=max(0.0f,gas.y-controls.z)*fire.w*flameDetailFactor(p);
+    return float4(gas.x*weights.y+fn.x*weights.w*gate,
+                  fire.xyz*(heat*weights.z)+fn.yzw*(controls.x*gate));
+}
+#elif defined(FUNCTIONAL_VOLUME)
+float4 fieldAt(float3 p,float4 domain,int n FIELD_ARG){return functionalAt(p FIELD_PASS);}
+#else
+float4 fieldAt(float3 p,float4 domain,int n FIELD_ARG){return gasAt(p,domain,n FIELD_PASS);}
+#endif
 float3 volumeUpper(float4 domain,int n FIELD_ARG){
-#ifdef FUNCTIONAL_VOLUME
-    return domain.xyz+cells[1].yzw;
+#if defined(FUNCTIONAL_VOLUME) || defined(HYBRID_VOLUME)
+    return domain.xyz+PART_DATA[1].yzw;
 #else
     return domain.xyz+float3(domain.w*float(n));
 #endif
@@ -136,7 +152,7 @@ KERNEL_BEGIN
     float2 hit=intersectBox(eye,dir,u.domain.xyz,volumeUpper(u.domain,n FIELD_PASS),reach);
     if(hit.y<=hit.x){WRITE_COLOR(id,background);return;}
     float stepLength=u.domain.w*0.5f;
-#ifdef FUNCTIONAL_VOLUME
+#if defined(FUNCTIONAL_VOLUME) || defined(HYBRID_VOLUME)
     // Feature scale is a sampling hint. The authored quality cap always wins.
     stepLength=max(0.000001f,u.detailOffset.w*0.5f);
 #endif
@@ -148,7 +164,7 @@ KERNEL_BEGIN
         float3 p=eye+dir*(hit.x+(float(i)+0.5f+jitter)*ds);
         float4 field=fieldAt(p,u.domain,n FIELD_PASS);
         float sigma=max(0.0f,field.x)*u.smoke.w*smokeDetailFactor(p-u.detailOffset.xyz,u.limits.z);
-#ifdef FUNCTIONAL_VOLUME
+#if defined(FUNCTIONAL_VOLUME) || defined(HYBRID_VOLUME)
         float3 emitted=field.yzw;
         if(sigma<=0.0f&&max(max(emitted.x,emitted.y),emitted.z)<=0.0f)continue;
 #else
@@ -213,12 +229,20 @@ layout(std140,set=0,binding=16) uniform Uniforms {float4x4 invVP;uint4 meta;floa
 #define KERNEL_BEGIN void main(){uvec2 id=gl_GlobalInvocationID.xy;
 )GLSL")+kBody;
 // Same ray marcher and resource slots; only the field source changes.
-inline std::string functionalVariant(std::string source,bool metal){
+inline std::string functionalVariant(std::string source,bool metal,bool hybrid=false){
     const auto replace=[&](const std::string& before,const std::string& after){
         const auto pos=source.find(before);
         if(pos!=std::string::npos)source.replace(pos,before.size(),after);
     };
-    if(metal){
+    if(hybrid){
+        if(metal){
+            replace("device const Cell* cells,device const uint* solid","device const Cell* cells,device const uint* solid,device const float4* parts,device const float4* masks");
+            replace("#define FIELD_PASS ,cells,solid","#define FIELD_PASS ,cells,solid,parts,masks");
+            replace("device const uint* solid [[buffer(1)]]","device const uint* solid [[buffer(1)]],device const float4* parts [[buffer(2)]],device const float4* masks [[buffer(3)]]");
+        }else{
+            replace("readonly buffer Mask {uint solid[];};","readonly buffer Mask {uint solid[];};\nlayout(std430,set=0,binding=14) readonly buffer Parts {float4 parts[];};\nlayout(std430,set=0,binding=15) readonly buffer Masks {float4 masks[];};");
+        }
+    }else if(metal){
         replace("device const Cell* cells,device const uint* solid","device const float4* cells,device const float4* solid");
         replace("device const Cell* cells [[buffer(0)]],device const uint* solid [[buffer(1)]]","device const float4* cells [[buffer(0)]],device const float4* solid [[buffer(1)]]");
     }else{
@@ -227,10 +251,12 @@ inline std::string functionalVariant(std::string source,bool metal){
     }
     const auto pos=source.find("float smokeDetailFactor(");
     if(pos!=std::string::npos)source.insert(pos,kFunctionalSampler);
-    return std::string("#define FUNCTIONAL_VOLUME 1\n")+source;
+    return std::string(hybrid?"#define HYBRID_VOLUME 1\n#define PART_DATA parts\n#define MASK_DATA masks\n#define PART_BASE 6u\n":"#define FUNCTIONAL_VOLUME 1\n#define PART_DATA cells\n#define MASK_DATA solid\n#define PART_BASE 2u\n")+source;
 }
 inline const std::string kFunctionalMetalSource=functionalVariant(kMetalSource,true);
 inline const std::string kFunctionalGLSLSource=functionalVariant(kGLSLSource,false);
+inline const std::string kHybridMetalSource=functionalVariant(kMetalSource,true,true);
+inline const std::string kHybridGLSLSource=functionalVariant(kGLSLSource,false,true);
 inline const char* const kMetal=kMetalSource.c_str();
 inline const char* const kGLSL=kGLSLSource.c_str();
 }
