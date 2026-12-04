@@ -1,0 +1,15 @@
+# SpectraFX Functional Volumes — in progress (2026-12-04)
+
+Base: e171e29dcbd07ed2e21d6877d579ba1faf78cbf7. Own feature branch, no main integration.
+Delivery record: docs/features/spectrafx-functional-volumes.json.
+
+Goal: compact, genre-neutral time-addressable visual fields, with a shared transform and timed local field functions; no compulsory atlas or dense grid. Fire is the first example, not a special engine path. Existing gas solver remains independent and reusable for hybrid presentation; PHYSIS remains gameplay authority; PRISMA owns postprocessing.
+
+Stages:
+1. Bounded native field evaluator, common transform, timed parts, repeat/clamp, analytic shapes, detail tiers, CPU ray reference and first fire example.
+2. Versioned asset codec/Graph v2 compiler; validated data and deterministic seeds; graph authoring and persistence; existing ECS SpectraSource integration.
+3. Shared RHI GPU renderer (Metal/Vulkan/GLES), interval/tile culling, half/quarter resolution, depth-aware composite, temperature emission.
+4. Studio/MCP edit, save/reopen, real captures, skill/catalog, Android A05s measurement and adaptive policy; no claimed frame-time until measured.
+5. Optional hybrid flow, wind history, procedural detail stability and multiple effect presets.
+
+Acceptance: bounded work/memory, time random-access, no atlas, compatible old graphs, validated bad input, CPU/GPU parity, native captures and physical Android profile. No ready or publishing status until required checks. Stage 1 is CPU reference only, not a replacement for a physically conservative fluid solver.
