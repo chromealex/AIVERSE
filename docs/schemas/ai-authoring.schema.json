@@ -571,6 +571,11 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 131072
+        },
+        "prediction": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 131072
         }
       },
       "required": [
