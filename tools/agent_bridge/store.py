@@ -82,6 +82,9 @@ class Store:
                 CREATE TABLE IF NOT EXISTS bridge_tokens(
                     hash TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES bridge_sessions(id),
                     role TEXT NOT NULL CHECK(role IN ('agent','device')));
+                CREATE TABLE IF NOT EXISTS bridge_pairing(
+                    hash TEXT PRIMARY KEY, session TEXT NOT NULL UNIQUE REFERENCES bridge_sessions(id),
+                    expires INTEGER NOT NULL);
                 CREATE TABLE IF NOT EXISTS bridge_feedback(
                     session TEXT NOT NULL REFERENCES bridge_sessions(id), id TEXT NOT NULL,
                     epoch INTEGER NOT NULL, serial INTEGER NOT NULL, tick INTEGER NOT NULL,
@@ -125,6 +128,37 @@ class Store:
                            [(digest(t.encode()), sid, r) for t, r in [(agent,"agent"),(device,"device")]])
         return {"session":sid, "agent_token":agent, "device_token":device, "expires":expires}
 
+    def create_pairing(self, token):
+        """Agent grants a short-lived single-use device pairing capability."""
+        code = secrets.token_hex(16)
+        with self.transaction() as db:
+            scope = self._scope(db, token, "agent")
+            sid = scope["id"]
+            expires = min(scope["expires"], int(time.time()) + 300)
+            db.execute("DELETE FROM bridge_pairing WHERE session=?", (sid,))
+            db.execute("INSERT INTO bridge_pairing VALUES(?,?,?)",
+                       (digest(code.encode()), sid, expires))
+            return {"code":code,"expires":expires,"session":sid}
+
+    def redeem_pairing(self, code, build, project):
+        require(hex_id(code,32) and hex_id(build,40) and hex_id(project,64),"pairing refused")
+        token = secrets.token_hex(32)
+        with self.transaction() as db:
+            row = db.execute("""SELECT s.*, p.expires AS pairing_expires FROM bridge_pairing p
+                JOIN bridge_sessions s ON s.id=p.session WHERE p.hash=?""",
+                (digest(code.encode()),)).fetchone()
+            now = int(time.time())
+            require(row is not None and not row["revoked"] and row["expires"]>now
+                    and row["pairing_expires"]>now and row["build"]==build
+                    and row["project"]==project,"pairing refused")
+            sid=row["id"]
+            # Exactly one current device credential per development session.
+            db.execute("DELETE FROM bridge_tokens WHERE session=? AND role='device'",(sid,))
+            db.execute("INSERT INTO bridge_tokens VALUES(?,?,?)",(digest(token.encode()),sid,"device"))
+            db.execute("DELETE FROM bridge_pairing WHERE session=?",(sid,))
+            return {"session":sid,"device_token":token,"expires":row["expires"],
+                    "build":build,"project":project}
+
     def revoke(self, sid):
         with self.transaction() as db:
             db.execute("UPDATE bridge_sessions SET revoked=1 WHERE id=?", (sid,))
@@ -135,7 +169,7 @@ class Store:
             ids = [r[0] for r in db.execute(
                 "SELECT id FROM bridge_sessions WHERE revoked=1 OR expires<=?",(int(time.time()),))]
             for sid in ids:
-                for table in ("bridge_patches","bridge_feedback","bridge_tokens"):
+                for table in ("bridge_patches","bridge_feedback","bridge_tokens","bridge_pairing"):
                     db.execute("DELETE FROM "+table+" WHERE session=?",(sid,))
                 db.execute("DELETE FROM bridge_sessions WHERE id=?",(sid,))
             return len(ids)
