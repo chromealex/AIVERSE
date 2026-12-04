@@ -125,22 +125,28 @@
     },
     {
       "id": "behavior",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "layer": "simulation",
       "status": "cpp-foundation",
       "source": "libraries/include/aiverselib/Behavior.h",
       "skill": "skills/ai/aiverse-behavior/SKILL.md",
-      "summary": "FSM transitions, utility selection, bounded GOAP and HTN planning, reactive behavior trees",
-      "notes": "Persist current state explicitly. Definitions are immutable. Utility ties choose smaller ID. GOAP, HTN and reactive BT pure policies have focused Linux GCC/Clang and sanitizer checks. Optional persistent GOAP ECS adapter is not yet integration-verified. Remaining universal AI block is in progress.",
+      "summary": "FSM and utility selection, bounded GOAP/HTN/BT, shared blackboards, smart object slots, EQS and influence ranking",
+      "notes": "Pure planning and context policies have focused Linux GCC/Clang and sanitizer checks. Optional persistent ECS planning, blackboard, query and smart-slot adapters are not yet native integration-verified. Smart slots reuse reservations; environment measurements and social knowledge belong to existing owners. Full AI block remains in progress.",
       "verifiedPlatforms": [],
       "cmakeTarget": "AIVERSE::lib_behavior",
       "runtime": "header",
       "linkDependencies": [],
-      "packageDependencies": [],
+      "packageDependencies": [
+        "reservations"
+      ],
       "dependencies": [
         "libraries/include/aiverselib/BehaviorPlanning.h",
         "libraries/include/aiverselib/BehaviorHtn.h",
-        "libraries/include/aiverselib/BehaviorEcs.h"
+        "libraries/include/aiverselib/BehaviorEcs.h",
+        "libraries/include/aiverselib/BehaviorContext.h",
+        "libraries/include/aiverselib/BehaviorSmartObjects.h",
+        "libraries/include/aiverselib/BehaviorBlackboardEcs.h",
+        "libraries/include/aiverselib/BehaviorEnvironmentEcs.h"
       ]
     },
     {
