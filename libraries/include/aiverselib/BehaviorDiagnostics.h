@@ -4,6 +4,7 @@
 #include <aiverselib/BehaviorCaptureEcs.h>
 #include <aiverselib/BehaviorInteractionEcs.h>
 #include <aiverselib/BehaviorModelBinding.h>
+#include <aiverselib/BehaviorLivingWorldEcs.h>
 #include "engine/data/Json.h"
 
 namespace aiverse::lib {
@@ -63,6 +64,50 @@ inline Json inspectAiRuntime(const Simulation& sim,Entity e) {
         row.set("initialized",flag(shared->initialized));
         if (shared->initialized) stamp(row,shared->tick);
         out.set("sharedBudget",std::move(row));
+    }
+    if (const auto* c=w.tryGetConst<AiMemoryComponent>(e)) {
+        present=true;Json row=Json::object();const auto& m=c->memory;
+        row.set("valid",flag(validAiMemory(m)));
+        row.set("revision",exact(m.revision));row.set("lastEvent",exact(m.lastEvent));
+        row.set("capacity",number(m.config.capacity));row.set("stored",number(m.episodes.size()));
+        auto episodes=Json::array();
+        if(validAiMemory(m))for(const auto& v:m.episodes){
+            Json item=Json::object();item.set("id",exact(v.id));item.set("subject",exact(v.subject));
+            item.set("source",exact(v.source));item.set("topic",number(v.topic));
+            item.set("occurredAt",exact(v.occurredAt));item.set("learnedAt",exact(v.learnedAt));
+            item.set("importance",number(v.importance));item.set("confidence",number(v.confidence));
+            item.set("effectiveConfidence",number(aiMemoryConfidence(v,m.config,tick)));
+            item.set("origin",number(static_cast<std::uint8_t>(v.origin)));
+            episodes.push(std::move(item));
+        }
+        row.set("episodes",std::move(episodes));out.set("episodicMemory",std::move(row));
+    }
+    if (const auto* c=w.tryGetConst<AiPersonalityComponent>(e)) {
+        present=true;Json row=Json::object();const auto& p=c->personality;
+        row.set("valid",flag(validAiPersonality(p)));row.set("revision",exact(p.revision));
+        row.set("lastEvent",exact(p.lastEvent));auto traits=Json::array(),affect=Json::array();
+        for(auto v:p.traits)traits.push(number(v));
+        if(const auto mood=aiAffectAt(p,tick))for(auto v:*mood)affect.push(number(v));
+        row.set("traits",std::move(traits));row.set("affect",std::move(affect));
+        out.set("personality",std::move(row));
+    }
+    if (const auto* ref=w.tryGetConst<AiBlackboardRefComponent>(e)) {
+        if (const auto* c=w.tryGetConst<AiGroupPlanComponent>(ref->board)) {
+            present=true;Json row=Json::object();const auto& p=c->plan;
+            row.set("revision",exact(p.revision));row.set("groupPacked",exact(ref->board.packed()));
+            const auto plan=readAiGroupPlan(sim,e);
+            row.set("current",flag(bool(plan)));
+            if(plan){
+                row.set("goal",exact(p.goal));row.set("leader",exact(p.leader));
+                row.set("expiresAt",exact(p.expiresAt));auto roles=Json::array();
+                for(const auto& v:p.assignments){
+                    Json item=Json::object();item.set("task",exact(v.task));item.set("member",exact(v.member));
+                    roles.push(std::move(item));
+                }
+                row.set("assignments",std::move(roles));
+            }
+            out.set("groupPlan",std::move(row));
+        }
     }
     if (const auto* p=w.tryGetConst<AiPlanningInputComponent>(e)) {
         present=true;Json row=Json::object();

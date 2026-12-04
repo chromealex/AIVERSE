@@ -3,6 +3,7 @@
 #include <aiverselib/BehaviorAuthoredEcs.h>
 #include <aiverselib/BehaviorGameOrders.h>
 #include <aiverselib/BehaviorModelBinding.h>
+#include <aiverselib/BehaviorLivingWorldEcs.h>
 #include <array>
 #include <set>
 
@@ -102,6 +103,8 @@ public:
                 config["learnedModel"].getStr("modelHash"),actions);
         }
         sim.registerPersistentComponent<RouteProgress>("demo.ai.route-progress",1);
+        registerAiMemoryComponent(sim);
+        registerAiPersonalityComponent(sim);
         // All bindings are immutable, reconstructed from mapPlaced at setup;
         // native module config participates in GameCore's save/hash identity.
         sim.addSystem("demo.ai.observe",[bindings,model,&game](Simulation& current){
@@ -148,6 +151,8 @@ public:
         for (const auto& b:bindings) {
             auto& w=sim.world();
             w.add<RouteProgress>(b.actor);
+            w.add<AiMemoryComponent>(b.actor);
+            w.add<AiPersonalityComponent>(b.actor);
             w.add<AiBudgetParticipant>(b.actor,AiBudgetParticipant{aiChannelBit(b.learned?AiChannel::Learned:AiChannel::Planning)});
             if(b.learned){
                 w.add<AiLearnedInputComponent>(b.actor,AiLearnedInputComponent{model});
@@ -182,6 +187,29 @@ public:
                         return actor==b.actor&&action==desired&&command.kind==AiGameOrderKind::Move;
                     },b.learned?AiChannel::Learned:AiChannel::Planning);
                 const auto status=delivery.status;
+                if(delivery.receipt){
+                    // Receipt means accepted route request, NOT arrival. The
+                    // project's topic 1 and joy impulse describe anticipation.
+                    const auto& receipt=*delivery.receipt;
+                    const auto* memory=read.tryGetConst<AiMemoryComponent>(b.actor);
+                    const auto* personality=read.tryGetConst<AiPersonalityComponent>(b.actor);
+                    if(memory&&personality){
+                        const AiLivingEvent event{
+                            {receipt.revision,receipt.action,0,receipt.tick,receipt.tick,1,100,1000,AiEpisodeOrigin::Experienced},
+                            {receipt.revision,{0,0,100,0},1000}};
+                        (void)recordAiLivingEvent(current,b.actor,memory->memory.revision,
+                            personality->personality.revision,event,
+                            [&](const World& snapshot,Entity actor,std::uint32_t tick,const AiLivingEvent& e){
+                                return verifyAiGameOrderReceipt(snapshot,actor,tick,receipt)&&
+                                    e.episode.id==receipt.revision&&e.episode.subject==receipt.action&&
+                                    e.episode.occurredAt==tick&&e.episode.topic==1&&
+                                    e.episode.source==0&&e.episode.importance==100&&
+                                    e.episode.confidence==1000&&e.episode.origin==AiEpisodeOrigin::Experienced&&
+                                    e.affect.id==receipt.revision&&e.affect.confidence==1000&&
+                                    e.affect.impulse==std::array<std::int16_t,aiAffectCount>{0,0,100,0};
+                            });
+                    }
+                }
                 // Learned predictions are not teacher demonstrations.
                 if(capture&&!b.learned&&delivery.receipt){
                     // Exclusive demo capture owner. Sorted immutable binding

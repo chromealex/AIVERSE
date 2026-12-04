@@ -37,11 +37,33 @@ static void checkFinished(const Simulation& sim){
         AIVERSE_TEST_CHECK(tr&&(tr->pos-goal).xz().length()<=Fixed::fromRatio(3,4));
         const auto diag=lib::inspectAiRuntime(sim,e);
         AIVERSE_TEST_CHECK(diag.getBool("available"));
+        const auto* memory=w.tryGetConst<lib::AiMemoryComponent>(e);
+        const auto* personality=w.tryGetConst<lib::AiPersonalityComponent>(e);
+        AIVERSE_TEST_CHECK(memory&&personality&&memory->memory.revision==progress->accepted&&
+            personality->personality.revision==progress->accepted&&
+            memory->memory.lastEvent==personality->personality.lastEvent);
+        AIVERSE_TEST_CHECK(memory->memory.episodes.size()>=2&&
+            diag["episodicMemory"].getBool("valid")&&diag["personality"].getBool("valid"));
         if(i<3)AIVERSE_TEST_CHECK(diag["planningInput"].getStr("facts")=="3");
         else AIVERSE_TEST_CHECK(diag["learnedInput"].getStr("modelHash")=="11890929224804131958");
     }
 }
+static void checkAtomicEvent(){
+    lib::AiMemory memory;lib::AiPersonality personality;
+    const lib::AiLivingEvent event{{1,42,0,5,5,1,100,1000,lib::AiEpisodeOrigin::Experienced},
+        {1,{0,0,100,0},1000}};
+    using R=lib::AiRememberResult;
+    AIVERSE_TEST_CHECK(lib::applyAiLivingEvent(memory,personality,0,1,event,5)==R::Invalid);
+    AIVERSE_TEST_CHECK(memory.revision==0&&memory.episodes.empty()&&personality.revision==0);
+    AIVERSE_TEST_CHECK(lib::applyAiLivingEvent(memory,personality,0,0,event,5)==R::Retained);
+    AIVERSE_TEST_CHECK(memory.revision==1&&personality.revision==1&&personality.affect[2]==100);
+    AIVERSE_TEST_CHECK(lib::applyAiLivingEvent(memory,personality,1,1,event,6)==R::Invalid);
+    auto bad=event;bad.episode.id=2;bad.affect.id=2;bad.affect.impulse[0]=1001;
+    AIVERSE_TEST_CHECK(lib::applyAiLivingEvent(memory,personality,1,1,bad,6)==R::Invalid);
+    AIVERSE_TEST_CHECK(memory.revision==1&&memory.episodes.size()==1&&personality.revision==1);
+}
 int main(int argc,char** argv){
+    checkAtomicEvent();
     AIVERSE_TEST_CHECK(argc==2);
     const std::string root=argv[1];
     const auto rules=Json::parseFile(root+"/rules.json");
