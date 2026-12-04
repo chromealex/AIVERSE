@@ -383,6 +383,24 @@ bool PortableSource::stage(gfx::Device& dev,const Model& source,
         dedicated=true;
     }
 
+    // Streamed index pages own a strict residency budget. Never pin an
+    // additional full hierarchy behind that budget.
+    if (!streaming && dev.supportsMeshletTables()) {
+        meshTables_.resize(asset.primitives.size());
+        for (size_t i=0;i<asset.primitives.size();++i) {
+            const auto& part=asset.primitives[i];
+            if (part.meshWords.empty() || part.meshGroups.size()!=part.geometry.nodes.size() ||
+                part.meshWords.size()>(kMaxIndexBytes-meshTableBytes_)/4) continue;
+            gfx::BufferDesc table{};
+            table.type=gfx::BufferType::Storage;
+            table.usage=gfx::Usage::Immutable;
+            table.size=part.meshWords.size()*4;
+            table.data=part.meshWords.data();
+            table.label="STRATA cooked mesh groups";
+            meshTables_[i]=dev.createBuffer(table);
+            if (meshTables_[i].valid()) meshTableBytes_+=table.size;
+        }
+    }
     device_=&dev;
     source_=&source;
     imageAliasProof_=std::move(proof);
@@ -593,7 +611,16 @@ bool PortableSource::prepareModel(
     }
     if(!compacting && sidecarSkipped_)
         return reject("compacted-only Strata source needs a compact buffer");
-    struct CompactRange { uint32_t first=0, count=0; };
+    auto meshRange=[&](size_t i,uint32_t n) {
+        if (i>=meshTables_.size() || !meshTables_[i].valid()) return gfx::MeshletRange{};
+        const auto span=asset_->primitives[i].meshGroups[n];
+        return gfx::MeshletRange{meshTables_[i],span.first,span.count};
+    };
+    auto extendMesh=[](gfx::MeshletRange& a,gfx::MeshletRange b) {
+        if (a.buffer.valid() && a.buffer==b.buffer && a.first+a.count==b.first) a.count+=b.count;
+        else a={}; // disjoint selection still uses the selected index stream
+    };
+    struct CompactRange { uint32_t first=0, count=0; gfx::MeshletRange groups{}; };
     std::vector<std::vector<CompactRange>> compactRanges;
     std::vector<std::pair<float3,float3>> compactBounds;
     uint64_t compactSignature=1469598103934665603ull;
@@ -713,9 +740,10 @@ bool PortableSource::prepareModel(
             if(compacting){
                 const uint32_t first=primitiveOffsets_[i]+node.firstIndex;
                 auto& list=compactRanges[i];
-                if(!list.empty() && list.back().first+list.back().count==first)
+                if(!list.empty() && list.back().first+list.back().count==first) {
                     list.back().count+=node.indexCount;
-                else list.push_back({first,node.indexCount});
+                    extendMesh(list.back().groups,meshRange(i,n));
+                } else list.push_back({first,node.indexCount,meshRange(i,n)});
                 const auto& b=g.bounds[n];
                 auto& [lo,hi]=compactBounds[i];
                 lo={std::min(lo.x,b.min[0]),std::min(lo.y,b.min[1]),std::min(lo.z,b.min[2])};
@@ -735,6 +763,7 @@ bool PortableSource::prepareModel(
                 prim.firstIndex=primitiveOffsets_[i]+node.firstIndex;
             }
             prim.indexCount=node.indexCount;
+            prim.meshletRange=meshRange(i,n);
             prim.shadowBatched=false;
             const auto& bounds=g.bounds[n];
             prim.boundsMin={bounds.min[0],bounds.min[1],bounds.min[2]};
@@ -746,6 +775,7 @@ bool PortableSource::prepareModel(
                out.back().firstIndex+out.back().indexCount==prim.firstIndex){
                 auto& last=out.back();
                 last.indexCount+=prim.indexCount;
+                extendMesh(last.meshletRange,prim.meshletRange);
                 last.boundsMin={std::min(last.boundsMin.x,prim.boundsMin.x),std::min(last.boundsMin.y,prim.boundsMin.y),std::min(last.boundsMin.z,prim.boundsMin.z)};
                 last.boundsMax={std::max(last.boundsMax.x,prim.boundsMax.x),std::max(last.boundsMax.y,prim.boundsMax.y),std::max(last.boundsMax.z,prim.boundsMax.z)};
             }else{
@@ -807,6 +837,8 @@ bool PortableSource::prepareModel(
             uint32_t count=0;
             for(const auto& r:compactRanges[i]){
                 if(!sameSelection&&!exactCapture)cpuIndices_.gather(r.first,r.count,out);
+                if (!count) prim.meshletRange=r.groups;
+                else extendMesh(prim.meshletRange,r.groups);
                 count+=r.count;
             }
             prim.firstIndex=cursor;
@@ -955,6 +987,9 @@ void PortableSource::shutdown(gfx::Device& dev){
         releaseAuxiliaryGeometryIndices(dev,pooledIndices_);
     if(dedicated_&&indexBuffer_.valid())
         dev.destroyBuffer(indexBuffer_);
+    for (auto table:meshTables_) if (table.valid()) dev.destroyBuffer(table);
+    meshTables_.clear();
+    meshTableBytes_=0;
     device_=nullptr;source_=nullptr;asset_=nullptr;indexBuffer_={};
     sourceVertexBuffer_={};sourceIndexBuffer_={};sourceFirstIndex_=0;
     pooledIndices_={};dedicated_=false;

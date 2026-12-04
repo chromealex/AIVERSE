@@ -522,19 +522,20 @@ void configureSceneStaging(strata::SceneStaging& staging,const Json& json,const 
     staging.setAllowPreparedRootLods(portable);
     staging.setTolerateSourceSeamDefects(portable);
     strata::CookIo io;
-    const std::string dir=json["strata"].getStr("cooked");
+    const std::string dir=json["strata"].getStr("cooked","strata-cooked");
     if(!dir.empty()&&read){
         io.read=[read,dir](const std::string& name,std::string& bytes){return read(dir+"/"+name,bytes);};
         io.readLocation=dir+"/";
     }
     io.writeDirectory=hostWriteDirectory;
-    if(const char* out=std::getenv("AIVERSE_STRATA_COOK_OUT");out&&*out)io.writeDirectory=out;
+    // Only explicit offline hosts can request builds. Gameplay never repairs archives.
+    io.cookedOnly = hostWriteDirectory.empty();
     // Cook progress goes to stderr as it happens: a stale cook means minutes of build.
     io.log=[](const std::string& line){std::fprintf(stderr,"%s\n",line.c_str());};
     staging.setCookIo(std::move(io));
 }
 bool strataEnabledByScene(const Json& json){
-    if(!json.has("strata")||!json["strata"].getBool("enabled"))return false;
+    if(!json.has("strata")||!json["strata"].getBool("enabled",json["strata"].has("cooked")))return false;
     const char* env=std::getenv("AIVERSE_STRATA");
     return !(env&&(std::string(env)=="off"||std::string(env)=="0"));
 }
@@ -614,19 +615,19 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
     strataPortableDevice_=&dev;
     models_=std::move(models);geometryEnabled_=surfacesEnabled_=cacheEnabled_=true;
     retainLumaCasterGeometry_=json.getBool("retainLumaCasterGeometry");
-    // Scene-authored STRATA opt-in (default OFF). AIVERSE_STRATA=off keeps
+    // Editor-cooked scenes default to STRATA unless explicitly disabled. AIVERSE_STRATA=off keeps
     // the legacy path for A/B. Applied before staging below.
     if(json.has("strata")) {
         const char* env=std::getenv("AIVERSE_STRATA");
         const bool off=env&&(std::string(env)=="off"||std::string(env)=="0");
-        strataPortableRenderingEnabled_=!off&&json["strata"].getBool("enabled");
+        strataPortableRenderingEnabled_=!off&&json["strata"].getBool("enabled",json["strata"].has("cooked"));
         strataMergeClusters_=json["strata"].getBool("mergeClusters",true);
         // 0 (default): the shadow pass uses the camera's cut. With a shadow view in the selection a shadow map
         // that covers the model at full resolution pinned STRATA to its finest clusters at any camera distance.
         strataShadowErrorScale_=float(json["strata"]["shadowErrorScale"].toDouble(0.0));
         strataAutoSelect_=json["strata"].getStr("select","auto")!="all";
         strataAutoMinTriangles_=uint64_t(std::max(0.0,json["strata"]["minTriangles"].toDouble(0.0)));
-        strataCookedDir_=json["strata"].getStr("cooked");
+        strataCookedDir_=json["strata"].getStr("cooked","strata-cooked");
         strataTriangleBudget_=uint64_t(std::max(0.0,json["strata"]["triangleBudget"].toDouble(0.0)));
         if(const char* b=std::getenv("AIVERSE_STRATA_TRI_BUDGET"); b&&*b)strataTriangleBudget_=uint64_t(std::max(0.0,std::atof(b)));
         strataBudgetScale_=1.f;strataBudgetLastTotal_=0;
@@ -769,19 +770,30 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
             const bool prestaged=prestagedIn && strataPortableRenderingEnabled_;
             strataStaging_ = prestaged ? std::move(prestagedIn) : std::make_shared<strata::SceneStaging>();
             stats_.strataPrestagedSources=prestaged ? strataStaging_->stats().stagedSources : 0;
-            if (!prestaged)
-                configureSceneStaging(*strataStaging_,json,read,strataCookWriteDir_,strataPortableRenderingEnabled_);
+            // A caller-supplied staging may use the editor's writable policy.
+            // Only inherit its completed results. Never retry failed worker IO here.
+            std::set<std::string> workerMisses;
+            if (prestaged)
+                for (const auto& record : strataStaging_->cookRecords())
+                    if (!strataStaging_->find(record.key)) workerMisses.insert(record.key);
+            configureSceneStaging(*strataStaging_,json,read,strataCookWriteDir_,strataPortableRenderingEnabled_);
             // Cooked STRATA (StrataCooked.h): configureSceneStaging reads the hierarchy
-            // built at cook time instead of building it now. AIVERSE_STRATA_COOK_OUT (a
-            // folder) or setStrataCookWriteDirectory makes this load write every source
-            // it builds there, to be shipped as strata.cooked.
+            // prepared by the editor. A miss uses the original model. Only an
+            // explicit offline cook destination enables the builder.
             std::set<const Model*> usedSources;
             for (const auto& instance : instances_)
                 if (!strataLodSources.count(instance.model))
                     usedSources.insert(instance.model);
             for (const auto& [file, model] : models_)
                 if (model && usedSources.count(model.get())) {
-                    strataStaging_->stage(file, *model);
+                    if ((workerMisses.count(file) || !strataStaging_->stage(file, *model)) &&
+                        strataPortableRenderingEnabled_) {
+                        if (stats_.strataAutoStrataSources) --stats_.strataAutoStrataSources;
+                        ++stats_.strataAutoLodSources;
+                        strataSelectDecisions_.push_back(file+": original model (no usable STRATA archive)");
+                        for (auto& instance : instances_)
+                            if (instance.model == model.get()) instance.strataRoute = false;
+                    }
                     // Debug-only copy BEFORE uploadModel releases vertices.
                     if (strataDebugGeometryCapture_ &&
                         strataStaging_->find(file)) {
@@ -1028,6 +1040,7 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
                 }
             }
         }
+        if (strataStaging_) strataStaging_->releaseMeshUploadData();
         (void)portableStart;
         stats_.strataPortableStageMs=float(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-portableStart).count());
         {

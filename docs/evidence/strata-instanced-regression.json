@@ -1,0 +1,13 @@
+{
+  "sha": "9f570c88605fcde2053ee892afa457390eb261dc",
+  "argv": [
+    "env",
+    "B=$B",
+    "bash",
+    "-ec",
+    "set -eu\nD=$B/../perf\nfor mode in mesh lod hiz lod-hiz;do\n /opt/homebrew/bin/python3.11 tools/strata/metal-hiz-scene.py \"$B\" --out \"$D/grouped/legacy-$mode\" --mode \"$mode\" --rounds 1 --segments 32\ndone\n"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/strata-instanced-regression.log.txt",
+  "sha256": "c219f4ff9f40a0d5a6a13d3ac5a1815142ea5ccb91a42adc72fce90c5d69a933"
+}

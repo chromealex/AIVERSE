@@ -288,6 +288,7 @@ struct Primitive {
     // Both remain -1 for independently authored/imported morph primitives.
     int morphAliasMesh = -1, morphAliasPrimitive = -1;
     bool lightmapUv = false;             // vertices carry lightmap UVs in `joints` (unskinned only, see ModelVertex)
+    gfx::MeshletRange meshletRange{}; // borrowed from the selected STRATA source
     bool shadowBatched = false;          // cast through MeshDef::shadowBatch instead of its own shadow draw
 };
 

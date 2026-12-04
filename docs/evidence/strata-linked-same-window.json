@@ -1,0 +1,13 @@
+{
+  "sha": "1ce3b1f327e990c5e4771d0bfb2a41af1846b58c",
+  "argv": [
+    "env",
+    "B=$B",
+    "bash",
+    "-ec",
+    "set -e\nD=$B/../perf\nP=/opt/homebrew/bin/python3.11\nfor n in 32;do\n for mode in hiz lod lod-hiz mesh;do\n  \"$P\" tools/strata/metal-hiz-scene.py \"$B\" --out \"$D/results-legacy/$mode-$n\" --mode \"$mode\" --rounds 3 --cycles 1 --segments \"$n\"\n done\ndone\n"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/strata-linked-same-window.log.txt",
+  "sha256": "1dbd8a9d582bb233eb826a7b65e8d1a69d0b4395a814d40ab0e742faf516ba98"
+}

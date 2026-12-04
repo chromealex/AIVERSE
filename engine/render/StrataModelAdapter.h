@@ -18,6 +18,9 @@ struct ModelPrimitiveAsset {
     uint32_t primitive = 0;
     uint32_t material = 0;
     Asset geometry; // owned CPU indices/meshlets/hierarchy
+    struct Span { uint32_t first=0, count=0; };
+    std::vector<Span> meshGroups; // one range per hierarchy node
+    std::vector<uint32_t> meshWords; // v3 upload-ready headers, remaps and triangles
 };
 
 struct ModelPrimitiveSkip {
@@ -76,6 +79,7 @@ struct CookIo {
     // Optional progress lines (loaded / stale, rebuilding / written), emitted
     // as they happen so a minutes-long rebuild is announced before it starts.
     std::function<void(const std::string& line)> log;
+    bool cookedOnly = false; // Game loads may decode but must never run the builder.
 };
 
 // Per-source outcome of the cooked read/write, for logs and reports.
@@ -83,7 +87,7 @@ struct CookRecord {
     enum class Status : uint8_t {
         Off,      // no cooked folder configured (and no cook pass)
         Loaded,   // hierarchy read from the cooked file, no build
-        Missing,  // cooked folder configured, file not found: built
+        Missing,  // cooked folder configured, file not found
         Stale,    // file found, key differs: built
         Rejected, // file found, unreadable (format/version/corrupt): built
         Built     // cook pass without a cooked folder: built
@@ -127,6 +131,11 @@ public:
     // AND pinned roots uploaded, and only without GPU metadata/diagnostic
     // consumers that require the full CPU index payload. Returns bytes
     // physically released from the staged STRATA asset (not Model buffers).
+    // GPU buffers own the payload once all models have been staged.
+    void releaseMeshUploadData() {
+        for (auto& [key,asset]:assets_)
+            for (auto& p:asset.primitives) std::vector<uint32_t>().swap(p.meshWords);
+    }
     size_t discardArchivedCpuIndices(const std::string& key);
     const ModelAsset* find(const std::string& key) const;
     const StagingStats& stats() const { return stats_; }

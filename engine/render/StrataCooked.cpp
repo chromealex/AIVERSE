@@ -1,5 +1,8 @@
 #include "StrataCooked.h"
 #include <cstdio>
+#include <algorithm>
+#include <array>
+#include <stdexcept>
 #include <cstring>
 #include <filesystem>
 #include <iomanip>
@@ -10,7 +13,7 @@ namespace aiverse::render::strata {
 namespace {
 
 constexpr char kMagic[8] = {'S', 'T', 'R', 'A', 'T', 'A', 'C', 'K'};
-constexpr uint32_t kVersion = 2;       // 2: + key components, build time, triangles
+constexpr uint32_t kVersion = 3; // v2 diagnostics plus ready-to-upload mesh groups
 // Bumped whenever the builder's output for the same input may change.
 constexpr uint64_t kBuilderEpoch = 0x5354524154410006ull; // 6: + coarse tail down to ~256 triangles
 
@@ -164,6 +167,120 @@ std::string cookedFilename(const std::string& sourceKey) {
     return r.str();
 }
 
+namespace {
+// Build only during export. Parent clusters also need remaps, since the
+// original leaf tables cannot represent a simplified LOD. Keep triangle order
+// and winding identical to indexed raster, even for degenerate triangles.
+// Match PortableSource traversal so the full leaf cut is one dispatch,
+// even for nonuniform trees. Node IDs remain stable in the span directory.
+std::vector<uint32_t> meshOrder(const Asset& g) {
+    std::vector<uint32_t> stack(g.roots.rbegin(),g.roots.rend()), order, parents;
+    order.reserve(g.nodes.size());
+    while (!stack.empty()) {
+        const auto id=stack.back();
+        stack.pop_back();
+        const auto& node=g.nodes.at(id);
+        (node.childCount ? parents : order).push_back(id);
+        for (uint32_t k=node.childCount;k;--k) stack.push_back(node.firstChild+k-1);
+    }
+    order.insert(order.end(),parents.begin(),parents.end());
+    return order;
+}
+void writeMeshGroups(Writer& w,const Asset& g) {
+    if (!validate(g.nodes,g.roots)) throw std::invalid_argument("invalid STRATA tree");
+    std::vector<ModelPrimitiveAsset::Span> spans(g.nodes.size());
+    std::vector<uint32_t> headers, payload;
+    std::array<uint32_t,64> vertices{};
+    std::array<uint32_t,124> triangles{};
+    for (auto nodeId:meshOrder(g)) {
+        const auto& n=g.nodes[nodeId];
+        if (n.indexCount%3 || uint64_t(n.firstIndex)+n.indexCount>g.indices.size())
+            throw std::invalid_argument("invalid STRATA export range");
+        const auto first=uint32_t(headers.size()/4);
+        uint32_t nv=0,nt=0;
+        auto flush=[&] {
+            if (!nt) return;
+            const auto offset=uint32_t(payload.size());
+            headers.insert(headers.end(),{offset,offset+nv,nv,nt});
+            payload.insert(payload.end(),vertices.begin(),vertices.begin()+nv);
+            payload.insert(payload.end(),triangles.begin(),triangles.begin()+nt);
+            nv=nt=0;
+        };
+        for (size_t j=0;j<n.indexCount;j+=3) {
+            if (nt==124) flush();
+            uint32_t packed=0,previous=nv;
+            for (unsigned k=0;k<3;) {
+                const uint32_t id=g.indices[size_t(n.firstIndex)+j+k];
+                auto index=uint32_t(std::find(vertices.begin(),vertices.begin()+nv,id)-vertices.begin());
+                if (index==nv) {
+                    if (nv==64) {
+                        nv=previous;
+                        flush();
+                        previous=0;
+                        packed=0;
+                        k=0; // restart this triangle in the new group
+                        continue;
+                    }
+                    vertices[nv++]=id;
+                }
+                packed|=index<<(8*k);
+                ++k;
+            }
+            triangles[nt++]=packed;
+        }
+        flush();
+        spans[nodeId]={first,uint32_t(headers.size()/4)-first};
+    }
+    if (headers.size()+payload.size()>UINT32_MAX) throw std::length_error("STRATA mesh table too large");
+    for (size_t i=0;i<headers.size();i+=4) {
+        headers[i]+=uint32_t(headers.size());
+        headers[i+1]+=uint32_t(headers.size());
+    }
+    w.vec(spans);
+    w.pod(uint64_t(headers.size()+payload.size()));
+    for (const auto* data:{&headers,&payload})
+        if (!data->empty()) w.out.append(reinterpret_cast<const char*>(data->data()),data->size()*4);
+}
+
+// Check address bounds AND exact reconstruction before exposing any data to
+// a shader. No remapping, splitting, simplification or repair during play.
+bool validMeshGroups(const ModelPrimitiveAsset& p,uint64_t vertexCount) {
+    const auto& words=p.meshWords;
+    const auto& g=p.geometry;
+    if (p.meshGroups.size()!=g.nodes.size()) return false;
+    size_t groups=0;
+    const auto order=meshOrder(g);
+    for (auto id:order) {
+        const auto span=p.meshGroups[id];
+        if (span.first!=groups || span.count>words.size()/4-groups) return false;
+        groups+=span.count;
+    }
+    size_t cursor=groups*4;
+    for (auto i:order) {
+        const auto& node=g.nodes[i];
+        const auto span=p.meshGroups[i];
+        size_t index=node.firstIndex,end=index+size_t(node.indexCount);
+        if (end>g.indices.size() || end<index) return false;
+        for (size_t j=0;j<span.count;++j) {
+            const auto* h=words.data()+4*(size_t(span.first)+j);
+            if (!h[2] || h[2]>64 || !h[3] || h[3]>124 || h[0]!=cursor ||
+                h[1]!=cursor+h[2] || words.size()-cursor<h[2]+h[3]) return false;
+            cursor+=h[2]+h[3];
+            for (unsigned v=0;v<h[2];++v) if (words[h[0]+v]>=vertexCount) return false;
+            for (unsigned t=0;t<h[3];++t) {
+                const uint32_t packed=words[h[1]+t];
+                for (unsigned k=0;k<3;++k) {
+                    const auto local=(packed>>(8*k))&255u;
+                    if (local>=h[2] || index>=end || words[h[0]+local]!=g.indices[index++]) return false;
+                }
+            }
+        }
+        if (index!=end) return false;
+    }
+    return cursor==words.size();
+}
+}
+
 std::string encodeCookedAsset(const ModelAsset& asset, const CookKey& key, float buildMs) {
     Writer w;
     w.out.append(kMagic, 8);
@@ -192,6 +309,9 @@ std::string encodeCookedAsset(const ModelAsset& asset, const CookKey& key, float
         w.vec(g.indices); w.pod(g.archivedIndexCount);
         w.vec(g.meshlets); w.vec(g.meshletVertices); w.vec(g.meshletTriangles);
     }
+    const auto tableStart=w.out.size();
+    for (const auto& p:asset.primitives) writeMeshGroups(w,p.geometry);
+    w.pod(uint64_t(w.out.size()-tableStart));
     w.out.append(kMagic, 8); // trailer: detects truncation
     return std::move(w.out);
 }
@@ -205,7 +325,7 @@ bool readHeader(Reader& r, const std::string& bytes, CookFileInfo& info, std::st
         return no(CookReject::Corrupt, "STRATA cooked asset is truncated");
     r.at = 8;
     if (!r.pod(info.version)) return no(CookReject::Corrupt, "corrupt STRATA cooked header");
-    if (info.version != 1 && info.version != kVersion) {
+    if (info.version < 1 || info.version > kVersion) {
         if (error) *error = "unsupported STRATA cooked format version " + std::to_string(info.version) +
                             " (this build reads 1.." + std::to_string(kVersion) + ")";
         if (reject) *reject = CookReject::Version;
@@ -281,6 +401,18 @@ bool decodeCookedAsset(const std::string& bytes, const CookKey& key,
         if (r.ok && (g.bounds.size() != g.nodes.size() || !validate(g.nodes, g.roots)))
             return corrupt("STRATA cooked hierarchy is invalid");
         next.primitives.push_back(std::move(p));
+    }
+    if (info.version>=3) {
+        const auto start=r.at;
+        for (auto& p:next.primitives) {
+            r.vec(p.meshGroups,p.geometry.nodes.size());
+            r.vec(p.meshWords,kBig);
+            if (!r.ok || !validMeshGroups(p,key.vertexCount))
+                return corrupt("invalid STRATA mesh table");
+        }
+        const auto length=r.at-start;
+        uint64_t expected=0;
+        if (!r.pod(expected) || expected!=length) return corrupt("invalid STRATA mesh table length");
     }
     if (!r.ok || r.at + 8 != bytes.size()) return corrupt("corrupt STRATA cooked asset");
     out = std::move(next);

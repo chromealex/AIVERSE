@@ -2970,12 +2970,23 @@ static void worldSceneInspectorProperties() {
         bounds.set("scope",scope);
         Json invalid=bounds;invalid.set("entityIds",Json::parse(R"(["collider:0","collider:999"])"));
         AIVERSE_TEST_CHECK(call("studio.setProperties",invalid).has("error")&&session.workspace().map.toJson()==expected);
+        auto invalidLedge=bounds;
+        invalidLedge.member("values").set("ledge",Json::string("yes"));
+        AIVERSE_TEST_CHECK(call("studio.setProperties",invalidLedge).has("error")&&session.workspace().map.toJson()==expected);
+        bounds.member("values").set("ledge",Json::fromBool(true));
         const auto boundsDepth=session.workspace().map.undoDepth();
         const auto applied=call("studio.setProperties",bounds);
         if(applied.has("error"))std::cerr<<applied.getStr("error")<<"\n";
         AIVERSE_TEST_CHECK(!applied.has("error")&&session.workspace().map.undoDepth()==boundsDepth+1);
         const auto edited=session.workspace().map.toJson();
         AIVERSE_TEST_CHECK(edited["colliders"][size_t(0)]["min"][size_t(0)].integer()==2&&edited["colliders"][size_t(0)]["max"][size_t(0)].integer()==5);
+        AIVERSE_TEST_CHECK(edited["colliders"][size_t(0)].getBool("ledge"));
+        const auto inspected=call("studio.inspect",Json::parse(R"({"entityId":"collider:0"})"));
+        bool grab=false;
+        for(const auto& component:inspected["result"]["components"].items())if(component.getStr("id")=="BoxCollider")
+            for(const auto& field:component["properties"].items())if(field.getStr("key")=="ledge")
+                grab=field.getBool("value")&&field.getBool("editable")&&field.getStr("type")=="boolean";
+        AIVERSE_TEST_CHECK(grab);
         AIVERSE_TEST_CHECK(call("studio.setProperties",bounds).has("error")&&session.workspace().map.toJson()==edited);
         bounds.set("scope",call("studio.snapshot")["result"]["graphDocument"]);
         AIVERSE_TEST_CHECK(!call("studio.setProperties",bounds).has("error")&&session.workspace().map.undoDepth()==boundsDepth+1);
@@ -3150,6 +3161,10 @@ int main(int argc, char** argv) {
         if(argc==2 && std::string(argv[1])=="--model-folder"){
             modelFolderHistoryContract();agentScopedHistoryContract();
             std::cout << "Studio paired asset history and linked navigation PASS\n";
+            return 0;
+        }
+        if(argc==2 && std::string(argv[1])=="--scene-contacts"){
+            worldSceneInspectorProperties();
             return 0;
         }
         if(argc==2 && std::string(argv[1])=="--planet-current"){

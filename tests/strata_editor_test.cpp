@@ -2,6 +2,8 @@
 #undef NDEBUG
 #endif
 #include "apps/editor/core/Workspace.h"
+#include "engine/render/StrataCooked.h"
+#include "engine/render/StrataDiskPages.h"
 #include <cassert>
 #include <filesystem>
 #include <fstream>
@@ -27,6 +29,26 @@ int main(){
     assert(!r.has("error")&&r.getInt("eligiblePrimitives",0)==1);
     assert(r.getInt("meshlets",0)>0&&r.getInt("auxiliaryIndexBytes",0)>0);
     assert(ws.map.revision==revision&&!ws.project.manifestDirty&&!ws.project.rulesDirty);
+    // The Studio object operation prepares the same archive used in a game.
+    const auto path=root/"geometry.json";
+    std::ofstream(path)<<R"({"version":1,"strata":{"streaming":{"enabled":true}},"instances":[{"id":"one","model":"model.gltf"}]})";
+    const auto force=Json::parse(R"({"id":"one","mode":"strata"})");
+    assert(!ws.call("geometry_strata_set",force,"editor").has("error"));
+    const auto scene=Json::parseFile(path.string());
+    assert(scene["strata"].getBool("enabled"));
+    auto archive=root/scene["strata"].getStr("cooked")/render::strata::cookedFilename("model.gltf");
+    assert(fs::file_size(archive)>0);
+    const auto pages=archive.parent_path()/render::strata::DiskIndexPages::archiveFilename("model.gltf");
+    assert(fs::file_size(pages)>0);
+    const auto stamp=fs::last_write_time(archive);
+    assert(!ws.call("geometry_strata_set",force,"editor").has("error"));
+    assert(stamp==fs::last_write_time(archive));
+    std::ofstream(path)<<R"({"version":1,"strata":{"enabled":false,"cooked":"never"},"instances":[{"id":"one","model":"model.gltf"}]})";
+    assert(!ws.call("geometry_strata_set",force,"editor").has("error"));
+    assert(!fs::exists(root/"never") && !Json::parseFile(path.string())["strata"].getBool("enabled"));
+    std::ofstream(path)<<R"({"version":1,"strata":{"cooked":"redirect"},"instances":[{"id":"one","model":"model.gltf"}]})";
+    fs::create_directory_symlink(root.parent_path(),root/"redirect");
+    assert(ws.call("geometry_strata_set",force,"editor").has("error"));
     gltf.set("materials",Json::parse(R"([{"alphaMode":"BLEND"}])"));save();
     r=ws.call("strata_model_analyze",p,"editor");
     assert(!r.has("error")&&r.getInt("eligiblePrimitives",-1)==0&&r["skipped"].size()==1);

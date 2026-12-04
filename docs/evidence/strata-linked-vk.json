@@ -1,0 +1,13 @@
+{
+  "sha": "cc5dd41d9a3d22277f29175facd9102fd9bed8c5",
+  "argv": [
+    "env",
+    "D=$B/android-hiz",
+    "bash",
+    "-ec",
+    "cmake --build \"$D/build\" --target mesh lod hiz -j6\n\ncd \"$D/build\"\nadb shell getprop ro.product.model\nfor name in hiz mesh lod; do adb push \"$name\" \"/data/local/tmp/strata-$name-1204\"; adb shell chmod 700 \"/data/local/tmp/strata-$name-1204\";done\nadb shell /data/local/tmp/strata-hiz-1204\nfor flag in 0 1; do adb shell AIVERSE_REQUIRE_GPU_LOD=1 AIVERSE_GPU_COMPACT_DRAW_RECORDS=$flag /data/local/tmp/strata-lod-1204;done\nadb shell /data/local/tmp/strata-mesh-1204\nadb shell /data/local/tmp/strata-mesh-1204 --fallback\nadb shell /data/local/tmp/strata-mesh-1204 --gpu || test $? -eq 77\nadb shell rm /data/local/tmp/strata-hiz-1204 /data/local/tmp/strata-mesh-1204 /data/local/tmp/strata-lod-1204"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/strata-linked-vk.log.txt",
+  "sha256": "4a84e04cd29538b50f189cf29c7a81051d052e63097ed44b4c27c33678eac9fb"
+}

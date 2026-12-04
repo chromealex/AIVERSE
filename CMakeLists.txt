@@ -1533,6 +1533,14 @@ if(AIVERSE_VULKAN)
     target_compile_definitions(aiverse_gfx_vulkan PUBLIC AIVERSE_WITH_VULKAN=1)
     target_link_libraries(aiverse_gfx_vulkan PRIVATE aiverse_glslang PUBLIC ${CMAKE_DL_LIBS})
     if(AIVERSE_BUILD_TESTS)   # offscreen device; skips without a Vulkan driver (CI: Mesa lavapipe)
+        add_executable(aiverse_vulkan_two_pass_hiz_tests tests/render/vulkan_two_pass_hiz.cpp)
+        target_link_libraries(aiverse_vulkan_two_pass_hiz_tests PRIVATE aiverse_gfx_vulkan aiverse_glslang)
+        add_test(NAME vulkan_two_pass_hiz COMMAND aiverse_vulkan_two_pass_hiz_tests)
+        set_tests_properties(vulkan_two_pass_hiz PROPERTIES SKIP_RETURN_CODE 77 LABELS "Render")
+        add_executable(aiverse_vulkan_lod_fade_tests tests/render/vulkan_lod_fade.cpp)
+        target_link_libraries(aiverse_vulkan_lod_fade_tests PRIVATE aiverse_gfx_vulkan aiverse_glslang)
+        add_test(NAME vulkan_lod_fade COMMAND aiverse_vulkan_lod_fade_tests)
+        set_tests_properties(vulkan_lod_fade PROPERTIES SKIP_RETURN_CODE 77 LABELS "Render")
         add_executable(aiverse_vulkan_tests tests/render/vulkan_tests.cpp)
         target_link_libraries(aiverse_vulkan_tests PRIVATE aiverse_gfx_vulkan)
         add_test(NAME vulkan_backend COMMAND aiverse_vulkan_tests)
@@ -4178,7 +4186,7 @@ if(AIVERSE_BUILD_STRATA)
         aiverse_strata_gpu_scene aiverse_strata_view)
     target_include_directories(aiverse_strata_render_routing PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
     if(TARGET aiverse_editor_core)
-        target_link_libraries(aiverse_editor_core PUBLIC aiverse_strata_model_adapter)
+        target_link_libraries(aiverse_editor_core PUBLIC aiverse_strata_model_adapter aiverse_strata_disk)
         target_compile_definitions(aiverse_editor_core PRIVATE AIVERSE_STRATA_EDITOR_ENABLED=1)
     endif()
     # GeometryScene is still the only instance owner. This option exposes
@@ -4291,6 +4299,18 @@ if(AIVERSE_BUILD_STRATA)
     # runtime. Keep it manual/opt-in: focused CPU/mocked CTests have no window.
     option(AIVERSE_STRATA_METAL_GPU_TESTS "Build actual Strata Metal GPU parity runner" OFF)
     if(AIVERSE_STRATA_METAL_GPU_TESTS AND AIVERSE_PLATFORM STREQUAL "macos")
+        add_executable(aiverse_metal_lod_fade tests/render/metal_lod_fade.mm)
+        target_include_directories(aiverse_metal_lod_fade PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_compile_options(aiverse_metal_lod_fade PRIVATE -fobjc-arc)
+        target_link_libraries(aiverse_metal_lod_fade PRIVATE "-framework Metal" "-framework Foundation")
+        add_test(NAME metal_lod_fade COMMAND aiverse_metal_lod_fade)
+        add_executable(aiverse_metal_two_pass_hiz tests/render/metal_two_pass_hiz.mm engine/gfx/metal/GfxMetal.mm)
+        target_include_directories(aiverse_metal_two_pass_hiz PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        set_source_files_properties(tests/render/metal_two_pass_hiz.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+        target_link_libraries(aiverse_metal_two_pass_hiz PRIVATE Threads::Threads
+            "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+        add_test(NAME strata_metal_two_pass_hiz COMMAND aiverse_metal_two_pass_hiz)
+        set_tests_properties(strata_metal_two_pass_hiz PROPERTIES LABELS "METAL;GPU;STRATA" TIMEOUT 60)
         add_executable(aiverse_strata_metal_parity
             tests/render/strata_metal_parity.cpp
             $<TARGET_OBJECTS:aiverse_runtime>)
@@ -4390,8 +4410,13 @@ if(AIVERSE_BUILD_RENDERBENCH AND (AIVERSE_DESKTOP OR IOS OR EMSCRIPTEN))
     execute_process(COMMAND git describe --always --dirty WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} OUTPUT_VARIABLE BENCH_REV OUTPUT_STRIP_TRAILING_WHITESPACE)
     add_executable(aiverse_renderbench apps/renderbench/main.cpp $<TARGET_OBJECTS:aiverse_runtime>)
     target_link_libraries(aiverse_renderbench PRIVATE aiverse_runtime aiverse_splash)   # --walk loading screen (BenchSplash.h)
+    # Web mounts engine assets in the virtual filesystem.
+    set(_bench_assets "${AIVERSE_ENGINE_ASSETS}")
+    if(EMSCRIPTEN)
+        set(_bench_assets "/content/engine")
+    endif()
     target_compile_definitions(aiverse_renderbench PRIVATE AIVERSE_BENCH_REVISION="${BENCH_REV}" AIVERSE_BENCH_BUILD="${CMAKE_BUILD_TYPE}"
-        AIVERSE_BENCH_ENGINE_ASSETS="${AIVERSE_ENGINE_ASSETS}")   # --walk control bar: engine UI font
+        AIVERSE_BENCH_ENGINE_ASSETS="${_bench_assets}")   # --walk control bar: engine UI font
     if(TARGET aiverse_physics)   # --walk: engine kinematic character over the scene geometry
         target_link_libraries(aiverse_renderbench PRIVATE AIVERSE::physics)
         target_compile_definitions(aiverse_renderbench PRIVATE AIVERSE_BENCH_WALK=1)
@@ -6106,6 +6131,9 @@ if(TARGET aiverse_editor_core)
 endif()
 
 if(AIVERSE_BUILD_TESTS AND TARGET aiversemcp AND Python3_EXECUTABLE)
+    add_test(NAME locomotion_map_mcp COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/fps/locomotion_mcp.py $<TARGET_FILE:aiversemcp>)
+    set_tests_properties(locomotion_map_mcp PROPERTIES TIMEOUT 120 LABELS "EDITOR")
     add_test(NAME studio_animation_preview COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/animation/preview_session.py
         $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})

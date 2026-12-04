@@ -884,7 +884,13 @@ in vec4 v_col;
 out vec4 o_color;
 uniform sampler2D tex6;
 
+// Renderer3D::mobileSingleCompare requires Low shadows. traceActive
+// requires High, so neither terrain rays nor reflection rays can run here.
+#ifdef AIVERSE_MOBILE_SINGLE_COMPARE
+float shadowFactor(vec3 n) { return u_params.z < 0.5 ? 1.0 : shadowCascadeAt(v_wpos, n, 0.0); }
+#else
 float shadowFactor(vec3 n) { return u_params.z < 0.5 ? 1.0 : min(shadowCascadeAt(v_wpos, n, 0.0), terrainShadow(v_wpos)); }
+#endif
 
 )"
     AIVERSE_GLSL_NEREID_WAVES
@@ -1053,6 +1059,7 @@ void main() {
     col = rtsToneScene(col, u_skyColor.w > 0.5); // ACES fit
     vec3 outc = waterReflect(rtsEncodeScene(col), v_wpos, n, V,
                              u_params.x < -1.5 ? 0.0 : u_params.y, u_params.x < -0.5);   // planar reflection (water, High)
+#ifndef AIVERSE_MOBILE_SINGLE_COMPARE
     if (u_params.y >= 0.85 && (v_wpos.y >= 0.04 || u_params.x < -0.5) && u_trace2.w > 0.5) {                     // screen-space reflection (trace tier)
         vec3 nn = u_params.x < -0.5 ? n : normalize(n + vec3(sin(v_wpos.z * 3.0 + l_cloud.x * 11.0), 0.0, sin(v_wpos.x * 2.6 - l_cloud.y * 9.0)) * 0.02);
         float hit;
@@ -1060,6 +1067,8 @@ void main() {
         float fres = (v_wpos.y < 0.04 ? 0.12 : 0.08) + 0.45 * pow(1.0 - max(dot(n, V), 0.0), 3.0);
         outc = mix(outc, mix(rtsEncodeScene(col), rc, fres), hit);
     }
+#endif
+    // Opaque depth and colour are still captured for NEREID at Low.
     float shoreCoverage=1.0;
     float contactFoam=0.0;
     float opticsWeight=0.0;

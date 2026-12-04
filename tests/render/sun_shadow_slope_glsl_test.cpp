@@ -30,6 +30,32 @@ static bool bounded(const char* label, const std::string& src, const char* clamp
     std::printf("%s slope bound before first use: %s\n", label, ok ? "OK" : "FAILED");
     return ok;
 }
+static bool linkModelES(int instances, bool opaque, int quality) {
+    using namespace aiverse::render::shaders;
+    const std::string prefix = "#version 300 es\nprecision highp float;\nprecision highp int;\n" +
+        aiverse::gfx::colorShaderPrefix(false, false) + "#define AIVERSE_INST " + std::to_string(instances) +
+        "\n#define AIVERSE_Q " + std::to_string(quality) + "\n" + (opaque ? "#define AIVERSE_OPAQUE_UNLIT 1\n" : "");
+    const std::string guard = std::string(opaque && instances == 1 ? "\n#ifndef" : "\n#ifdef") +
+        " AIVERSE_DRAW_UNIFORMS\n#error wrong model parameter path\n#endif\n";
+    glslang::TShader vs(EShLangVertex), fs(EShLangFragment);
+    glslang::TProgram program;
+    auto add = [&](glslang::TShader& shader, const char* source) {
+        const std::string text = prefix + source + guard;
+        const char* s = text.c_str();
+        shader.setStrings(&s, 1);
+        if (!shader.parse(GetDefaultResources(), 300, EEsProfile, false, true, EShMsgDefault)) {
+            std::puts(shader.getInfoLog());
+            return false;
+        }
+        program.addShader(&shader);
+        return true;
+    };
+    const bool ok = add(vs, kModelVS) && add(fs, kModelFS) && program.link(EShMsgDefault);
+    std::printf("GLES model link instances=%d opaqueUnlit=%d quality=%d %s\n%s",
+                instances, opaque, quality, ok ? "OK" : "FAILED", ok ? "" : program.getInfoLog());
+    return ok;
+}
+
 int main() {
     using namespace aiverse::render::shaders;
     bool ok = bounded("GLSL", AIVERSE_GLSL_SHADOW, "if (slope > slopeLimit) gradient *= slopeLimit / slope;");
@@ -77,6 +103,9 @@ int main() {
                  aiverse::gfx::colorShaderPrefix(false, false) +
                  "#define AIVERSE_INST 28\n#define AIVERSE_Q 0\n#define ALPHAMASK 1\n" + kModelFS, 300, EEsProfile) && ok;
     for (int q : {0, 1, 2}) {
+        ok = linkModelES(1, true, q) && ok;
+        ok = linkModelES(1, false, q) && ok;
+        ok = linkModelES(28, false, q) && ok;
         const std::string plain = "#define AIVERSE_INST 1\n#define AIVERSE_OPAQUE_UNLIT 1\n#define AIVERSE_Q " +
                                   std::to_string(q) + "\n" + kModelFS;
         ok = compile("opaque Unlit ES 300", "#version 300 es\nprecision highp float;\nprecision highp int;\n" +
@@ -91,6 +120,8 @@ int main() {
             "#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n";
         ok = compile("single compare model", es + defs + kModelFS, 300, EEsProfile) && ok;
         ok = compile("single compare lit", es + kLitFS, 300, EEsProfile) && ok;
+        ok = compile("single compare NEREID transmission", es +
+                     "#define AIVERSE_NEREID_DIAGNOSTIC 4\n" + kLitFS, 300, EEsProfile) && ok;
         ok = compile("single compare terrain", es + "#define TERRAIN_TIER 0\n#define TERRAIN_DETAIL 0\n" +
                      aiverse::game::shaders::kTerrainFS, 300, EEsProfile) && ok;
     }

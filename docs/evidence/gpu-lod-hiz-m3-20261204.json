@@ -1,0 +1,11 @@
+{
+  "sha": "4d21c51d0477afe7eff3b377ac0fd7fc9cc0a023",
+  "argv": [
+    "/bin/zsh",
+    "-ec",
+    "B=$BUILD_VOLUME/AIVERSE-builds/strata-gpu-fades; export TMPDIR=$B CLANG_MODULE_CACHE_PATH=$B/modules; flags=(-std=c++20 -arch arm64 -mmacosx-version-min=15.6 -DAIVERSE_STRATA_STAGING_ENABLED=1 -I. -Ithird_party/imgui -Ithird_party/meshoptimizer/src -Ithird_party/lua); clang++ $flags -fobjc-arc tests/render/metal_two_pass_hiz.mm engine/gfx/metal/GfxMetal.mm -framework Metal -framework QuartzCore -framework Foundation -o \"$B/pair\"; MTL_DEBUG_LAYER=1 \"$B/pair\"; clang++ $flags -fobjc-arc tests/render/metal_lod_fade.mm -framework Metal -framework Foundation -o \"$B/metal_lod_fade\"; MTL_DEBUG_LAYER=1 \"$B/metal_lod_fade\"; echo \"Renderer syntax with integration TextureInfo::sampleCount overlay\"; clang++ $flags -ivfsoverlay $B/vfs.json -fsyntax-only engine/render/Renderer3D.cpp engine/render/Renderer3DModels.cpp; echo PASS-syntax"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/gpu-lod-hiz-m3-20261204.log.txt",
+  "sha256": "c2a28ea391a553c571ecdeac7ac29922aa9de8c9da7be4879775b5e2f6fa7fd3"
+}

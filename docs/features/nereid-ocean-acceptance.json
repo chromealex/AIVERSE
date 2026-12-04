@@ -1,0 +1,145 @@
+{
+  "schema": 1,
+  "id": "nereid-ocean-acceptance",
+  "owner": "NEREID ocean LOD visual acceptance",
+  "changed_paths": [
+    "docs/devlog/systems.json",
+    "docs/nereid/HANDOFF.md",
+    "docs/nereid/ocean-lod.md",
+    "engine/render/NereidWaveShaders.h",
+    "engine/render/Shaders.h",
+    "tests/render/nereid_gles_parity.cpp",
+    "tests/render/sun_shadow_slope_glsl_test.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "runtime": true,
+    "visible": false,
+    "simulation": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Use constant wave indices and omit unreachable ray paths only for the mobile low-shadow program.",
+      "evidence": [
+        "engine/render/Shaders.h",
+        "engine/render/NereidWaveShaders.h"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "The existing GLES lit shader and low-shadow selector own the optimization.",
+      "evidence": [
+        "engine/render/Renderer3D.cpp",
+        "engine/render/Renderer3DTrace.cpp"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "No ABI or uniform layout changes. Existing Renderer3D and NEREID calls select the optimized program.",
+      "evidence": [
+        "engine/render/Renderer3D.cpp",
+        "engine/render/NereidWaterRenderer.h"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "Internal GLES specialization. Existing skill behavior and authoring interfaces are unchanged.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Internal GLES specialization. Existing mcp behavior and authoring interfaces are unchanged.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Internal GLES specialization. Existing studio behavior and authoring interfaces are unchanged.",
+      "evidence": [
+        "tests/render/verify_nereid_studio_shore.py"
+      ]
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Internal GLES specialization. Existing inspector behavior and authoring interfaces are unchanged.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Internal GLES specialization. Existing persistence behavior and authoring interfaces are unchanged.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Internal GLES specialization. Existing graphs behavior and authoring interfaces are unchanged.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "Measured 14.9 to 15.3 fps after warmup. The roadmap remains open for further optimization.",
+      "evidence": [
+        "docs/nereid/ocean-lod.md"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Adreno 610 fixed inputs and application runs. Existing Metal source unchanged.",
+      "evidence": [
+        "docs/nereid/ocean-lod.md",
+        "tests/render/nereid_gles_parity.cpp"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new production dependency. The device test links EGL and GLESv3.",
+      "evidence": [
+        "tests/render/nereid_gles_parity.cpp"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Internal GLES specialization. Existing headless behavior and authoring interfaces are unchanged.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "Internal GLES specialization. Existing examples behavior and authoring interfaces are unchanged.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Three CTests, 38 shader checks, 96 matching fixed-frame comparisons and two final application launches on Galaxy A05s.",
+      "evidence": [
+        "docs/evidence/nereid-mobile-wave-20261204.log.txt"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Recorded acceptance scope in the subsystem log.",
+      "evidence": [
+        "docs/nereid/HANDOFF.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Documented measured views and the repeatable comparison.",
+      "evidence": [
+        "docs/nereid/ocean-lod.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Internal GLES specialization. Existing publishing behavior and authoring interfaces are unchanged.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/nereid-mobile-wave-20261204.json"
+  ]
+}

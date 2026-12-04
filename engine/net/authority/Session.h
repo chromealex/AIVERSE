@@ -95,6 +95,7 @@ public:
 private:
     actor::Config config_;
     world::SpatialWorld collision_;
+    std::shared_ptr<const world::LocomotionMap> locomotionMap_;
     std::unique_ptr<Conn> conn_;
     Snapshot latest_;
     actor::CharacterSnapshot predicted_;

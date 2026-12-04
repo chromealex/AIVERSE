@@ -1,6 +1,9 @@
 // Metal backend (macOS, iOS). Compiled as Objective-C++ with ARC (-fobjc-arc).
 #include "../Gfx.h"
+#include "MetalIndirectInstances.h"
 #include "../ColorSpace.h"
+#include "MetalIndirectSlots.h"
+#include "MetalOrderedRuns.h"
 #include "../RayTracing.h"
 #include "../GpuIcbReceiverOwners.h"
 #include "../GpuIcbMacroContract.h"
@@ -105,7 +108,7 @@ struct MTTextureView { id<MTLTexture> tex; uint32_t parentId = 0; };
 struct MTTextureTable { id<MTLBuffer> buffer; std::vector<id<MTLTexture>> textures; uint32_t capacity = 0; };
 struct MTShader { id<MTLFunction> vs; id<MTLFunction> fs; std::string source; bool linear = false; };
 struct MTShaderCompilation { MTShader value; std::string error; std::atomic<bool> done{false}; };
-struct MTPipeline { id<MTLRenderPipelineState> state; id<MTLRenderPipelineState> icbPbrState; id<MTLArgumentEncoder> icbPbrEncoder; id<MTLDepthStencilState> depth; PipelineDesc desc; PipelineHandle hdr; ShaderHandle hdrShader; bool hdrFailed = false; bool icbDynamicGi = false; Device::ShaderJob hdrShaderJob; Device::PipelineJob hdrPipelineJob; };
+struct MTPipeline { id<MTLRenderPipelineState> meshState = nil; bool meshAttempted = false; uint32_t meshCapacity=0; id<MTLRenderPipelineState> state; id<MTLRenderPipelineState> icbPbrState; id<MTLArgumentEncoder> icbPbrEncoder; id<MTLDepthStencilState> depth; PipelineDesc desc; PipelineHandle hdr; ShaderHandle hdrShader; bool hdrFailed = false; bool icbDynamicGi = false; Device::ShaderJob hdrShaderJob; Device::PipelineJob hdrPipelineJob; };
 
 // Bounded GPU wait (rt/fixes-m3): waitUntilCompleted has no timeout, so a hung or faulted GPU (a kernel looping on
 // bad data) blocked the process forever. Polls the status up to AIVERSE_METAL_GPU_WAIT_SECONDS (default 60 s);
@@ -145,7 +148,7 @@ MTLVertexFormat toMTL(VertexFormat f) {
 
 #include "MetalRayTracing.h"   // BLAS/TLAS, compaction, refit (uses Pool above)
 
-class MetalDevice final : public Device {
+class MetalDevice final : public Device, public MetalIndirectEncoder, public MetalOrderedRuns {
 public:
     explicit MetalDevice(CAMetalLayer* layer) : layer_(layer) {
         device_ = layer.device ? layer.device : MTLCreateSystemDefaultDevice();
@@ -384,13 +387,12 @@ public:
         const bool sizeSupported = dimension == TextureDimension::Texture2D ||
                                    dimension == TextureDimension::Texture2DArray ||
                                    dimension == TextureDimension::Texture3D;
-        // SpectraFX evolution writes RGBA32F positions into a 2D
-        // storage texture. Other unverified float32 storage dimensions
-        // remain unsupported.
+        // SpectraFX writes RGBA32F positions and Hi-Z writes RG32F
+        // min/max pairs. Both are verified only for 2D textures.
         return supportsCompute() && sizeSupported &&
                (format == PixelFormat::RGBA8 ||
                 format == PixelFormat::RGBA16F ||
-                (format == PixelFormat::RGBA32F &&
+                ((format == PixelFormat::RGBA32F || format == PixelFormat::RG32F || format == PixelFormat::R32F) &&
                  dimension == TextureDimension::Texture2D));
     }
 
@@ -491,18 +493,47 @@ public:
         return {buffers_.add(b)};
     }
     id<MTLBuffer> current(MTBuffer& b) { return b.bufs[b.count == 1 ? 0 : int(frame_ % kFramesInFlight)]; }
+    // Queue-ordered blits need immutable source bytes until completion.
+    // One bounded page per in-flight frame covers a typical draw-record and
+    // instance upload. Tiny-only workloads never allocate the large pages.
+    struct StorageUploadPage {
+        id<MTLBuffer> buffer=nil;
+        size_t used=0;
+        uint64_t fence=0;
+    } storageUploads_[kFramesInFlight];
+    id<MTLBuffer> stageStorage(const void* data,size_t size,size_t& offset) {
+        constexpr size_t capacity=1280u*1024u;
+        offset=0;
+        auto& page=storageUploads_[frame_%kFramesInFlight];
+        if(cmd_ && size<=capacity && (page.buffer || size>=16384) &&
+           (page.fence==frame_ || page.fence<=gpuCompletedFence())){
+            if(page.fence!=frame_){page.fence=frame_;page.used=0;}
+            if(!page.buffer)
+                page.buffer=[device_ newBufferWithLength:capacity options:MTLResourceStorageModeShared];
+            if(page.buffer && size<=capacity-page.used){
+                offset=page.used;
+                std::memcpy(static_cast<uint8_t*>(page.buffer.contents)+offset,data,size);
+                page.used=(offset+size+15u)&~size_t(15);
+                return page.buffer;
+            }
+        }
+        // Outside frames, on overflow or while an old slot is still busy,
+        // let the retaining command buffer own a dedicated upload.
+        return [device_ newBufferWithBytes:data length:size options:MTLResourceStorageModeShared];
+    }
     bool uploadSharedStorage(BufferHandle h, const void* data, size_t size, size_t offset) {
         auto* b = buffers_.get(h.id);
         if (!b || !b->storage || !data || !size ||
             offset > b->size || size > b->size-offset || enc_ || compute_)
             return false;
-        id<MTLBuffer> upload = [device_ newBufferWithBytes:data length:size options:MTLResourceStorageModeShared];
+        size_t srcOffset=0;
+        id<MTLBuffer> upload=stageStorage(data,size,srcOffset);
         if (!upload) { error_ = "storage upload allocation failed"; gpuHealthy_->store(false); return false; }
         id<MTLCommandBuffer> cb = cmd_ ? cmd_ : [queue_ commandBuffer];
         if (!cb) { error_ = "storage command buffer allocation failed"; gpuHealthy_->store(false); return false; }
         id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
         if (!blit) { error_ = "storage blit encoder unavailable"; gpuHealthy_->store(false); return false; }
-        [blit copyFromBuffer:upload sourceOffset:0 toBuffer:b->bufs[0]
+        [blit copyFromBuffer:upload sourceOffset:srcOffset toBuffer:b->bufs[0]
           destinationOffset:offset size:size];
         [blit endEncoding];
         if (!cmd_) [cb commit];
@@ -520,8 +551,8 @@ public:
            offset>b->size || size>b->size-offset)return false;
         GpuTransferReservation charge(transientGpuBudget(),size);
         if(!charge){error_="Metal: GPU transfer budget exhausted";return false;}
-        id<MTLBuffer> upload=[device_ newBufferWithBytes:data length:size
-                                               options:MTLResourceStorageModeShared];
+        size_t srcOffset=0;
+        id<MTLBuffer> upload=stageStorage(data,size,srcOffset);
         if(!upload) {
             error_="checked SpectraFX storage upload allocation failed";
             gpuHealthy_->store(false);
@@ -532,7 +563,7 @@ public:
             error_="checked SpectraFX storage upload blit encoder unavailable";
             return false;
         }
-        [blit copyFromBuffer:upload sourceOffset:0
+        [blit copyFromBuffer:upload sourceOffset:srcOffset
                    toBuffer:b->bufs[0] destinationOffset:offset size:size];
         [blit endEncoding];charge.submitted(gpuSubmissionFence());
         return true;
@@ -1440,6 +1471,7 @@ public:
         }
         t.mips = generate && levels > 1;
         MTLSamplerDescriptor* sd = [MTLSamplerDescriptor new];
+        sd.supportArgumentBuffers = device_.argumentBuffersSupport >= MTLArgumentBuffersTier2;
         const bool float32Data = d.format == PixelFormat::RGBA32F ||
                                   d.format == PixelFormat::R32F ||
                                   d.format == PixelFormat::RG32F;
@@ -1636,6 +1668,7 @@ public:
             else { error_ = "Metal sampler: border clamp unavailable on this OS"; return {}; }
         }
         MTLSamplerDescriptor* sd = [MTLSamplerDescriptor new];
+        sd.supportArgumentBuffers = device_.argumentBuffersSupport >= MTLArgumentBuffersTier2;
         sd.minFilter = d.minFilter == Filter::Linear ?
                        MTLSamplerMinMagFilterLinear : MTLSamplerMinMagFilterNearest;
         sd.magFilter = d.magFilter == Filter::Linear ?
@@ -1690,7 +1723,7 @@ public:
     bool textureInfo(TextureHandle h, TextureInfo& out) const override {
         const auto* t = textures_.get(h.id);
         if (!t || !t->tex) return false;
-        out = {int(t->tex.width),int(t->tex.height),t->fmt};
+        out = {int(t->tex.width),int(t->tex.height),t->fmt,int(t->tex.sampleCount)};
         return true;
     }
     void destroyTexture(TextureHandle h) override {
@@ -1809,6 +1842,12 @@ public:
         // Only opt depth-only pipelines into ICB. PBR colour pipelines continue
         // through direct/instanced draws until shader textures use argument buffers.
         if (supportsMultiDrawIndirect() && s->fs == nil) pd.supportIndirectCommandBuffers = YES;
+        // Inherited commands can reuse a GPU-instance PSO directly when
+        // its fragment stage has no direct texture arguments.
+        if(s->source.find("#define GPU_INSTANCE_BUFFER 1")!=std::string::npos &&
+           s->source.find("#define AIVERSE_MODEL_SSR 1")==std::string::npos &&
+           device_.argumentBuffersSupport>=MTLArgumentBuffersTier2)
+            pd.supportIndirectCommandBuffers=YES;
         // GPU-created ICBs inherit the regular PBR parent pipeline. The
         // feature is explicitly opt-in and never affects production shaders.
         if (std::getenv("AIVERSE_GPU_ENCODED_ICB") &&
@@ -1869,7 +1908,8 @@ public:
         // ICB colour requires all sampled textures/samplers inside an argument
         // buffer. Preserve conventional pipelines; build this optional variant
         // only for rigid built-in model shaders, on explicit experimental opt-in.
-        if (!supportsMultiDrawIndirect() || !shader || !shader->fs ||
+        const bool ordered=shader && shader->source.find("#define GPU_INSTANCE_BUFFER 1")!=std::string::npos;
+        if ((!ordered && !supportsMultiDrawIndirect()) || !shader || !shader->fs ||
             pipeline.desc.depthOnly || shaderAssets_->strict() ||
             device_.argumentBuffersSupport < MTLArgumentBuffersTier2) return;
         const auto& src = shader->source;
@@ -2339,6 +2379,13 @@ public:
         // Reuse its ICB and uniform allocations, but never reuse one twice
         // within the same frame (different draws need different snapshots).
         indirectCursor_[frame_ % kFramesInFlight] = 0;
+        // Stop retaining scene geometry when a frame slot is retired, even
+        // when subsequent scenes do not issue ordered draws.
+        for(auto& batch:orderedPool_[frame_ % kFramesInFlight]){
+            batch.indices=nil;
+            batch.args=nil;
+        }
+        orderedCursor_=0;
         gpuEncodedIcbCursor_[frame_ % kFramesInFlight] = 0;
         uniformPage_=uniformOffset_=0;
         gpuIcbInstanceUploadedBytes_ = 0;
@@ -2903,7 +2950,24 @@ public:
     id<MTLSamplerState> boundSamplers_[16]={};
     id<MTLBuffer> boundVertexBuffer_=nil;
     size_t boundVertexOffset_=0;
-    void clearBindings(){for(auto& t:boundTextures_)t=nil;for(auto& s:boundSamplers_)s=nil;boundVertexBuffer_=nil;}
+    bool meshBound_ = false;
+    // Large MU0 blocks already live in a per-frame uniform page. Reuse its
+    // exact subrange at the mesh stage, including a partially filled batch.
+    id<MTLBuffer> meshUniforms_=nil;
+    size_t meshUniformOffset_=0, meshUniformBytes_=0;
+    const void* meshUniformSource_=nullptr;
+    id<MTLBuffer> meshVertices_ = nil, meshIndices_ = nil;
+    size_t meshVertexOffset_ = 0, meshIndexOffset_ = 0;
+    std::array<uint32_t,4> meshRange_{};
+    void clearBindings() {
+        meshUniforms_=nil;
+        meshUniformSource_=nullptr;
+        meshVertices_=nil;
+        meshIndices_=nil;
+        for (auto& t:boundTextures_) t=nil;
+        for (auto& s:boundSamplers_) s=nil;
+        boundVertexBuffer_=nil;
+    }
     void setBindingCacheEnabled(bool enabled) override {if(enabled!=bindingCacheEnabled_){bindingCacheEnabled_=enabled;clearBindings();}}
     bool supportsRenderTargetPasses() const override { return true; }
 
@@ -3161,6 +3225,7 @@ public:
             }
         }
         pipelineId_ = h.id;
+        meshBound_ = false;
         [enc_ setRenderPipelineState:p->state];
         [enc_ setDepthStencilState:p->depth];
         [enc_ setCullMode:p->desc.cull == CullMode::None ? MTLCullModeNone : p->desc.cull == CullMode::Back ? MTLCullModeBack : MTLCullModeFront];
@@ -3215,6 +3280,11 @@ public:
         if (captureIndirectUniforms_ && slot >= 0 && slot < 8)
             indirectUniformSnapshots_[slot].assign(static_cast<const uint8_t*>(data),
                                                    static_cast<const uint8_t*>(data) + size);
+        if (slot==0) {
+            meshUniformSource_=data;
+            meshUniformBytes_=size;
+            meshUniforms_=nil;
+        }
         if(size>4096 || gpuIcbUniformBinding_) {
             if(size>maxUniformBytes()) { error_="uniform block exceeds device limit"; return; }
             // Per-frame pages survive until this frame slot's GPU work has completed.
@@ -3227,19 +3297,154 @@ public:
             std::memcpy(static_cast<uint8_t*>(buffer.contents)+uniformOffset_,data,size);
             [enc_ setVertexBuffer:buffer offset:uniformOffset_ atIndex:NSUInteger(1+slot)];
             [enc_ setFragmentBuffer:buffer offset:uniformOffset_ atIndex:NSUInteger(1+slot)];
+            if (slot==0) {
+                meshUniforms_=buffer;
+                meshUniformOffset_=uniformOffset_;
+            }
             uniformOffset_=(uniformOffset_+size+255)&~size_t(255);
             return;
         }
         [enc_ setVertexBytes:data length:size atIndex:NSUInteger(1 + slot)];
         [enc_ setFragmentBytes:data length:size atIndex:NSUInteger(1 + slot)];
     }
+    // A mesh run can share the PSO until the next ordinary or inherited draw.
+    void restoreVertexPipeline(const MTPipeline* p) {
+        if (meshBound_) {
+            [enc_ setRenderPipelineState:p->state];
+            meshBound_ = false;
+        }
+    }
     MTLPrimitiveType prim() {
         auto* p = pipelines_.get(pipelineId_);
+        if (p) restoreVertexPipeline(p);
         return p && p->desc.primitive == Primitive::Lines ? MTLPrimitiveTypeLine : MTLPrimitiveTypeTriangle;
     }
     void draw(uint32_t count, uint32_t first) override {
         if (!enc_ || !pipelines_.get(pipelineId_)) return;
         [enc_ drawPrimitives:prim() vertexStart:first vertexCount:count];
+    }
+    bool supportsMeshletTables() const override {
+        if (@available(macOS 13.0, iOS 16.0, tvOS 16.0, *)) {
+            const char* mode=std::getenv("AIVERSE_METAL_MESH");
+            return !(mode && (!std::strcmp(mode,"off") || !std::strcmp(mode,"0"))) &&
+                ([device_ supportsFamily:MTLGPUFamilyApple7] || [device_ supportsFamily:MTLGPUFamilyMac2]);
+        }
+        return false;
+    }
+    uint64_t meshletTableDrawCount() const override { return meshTableDraws_; }
+    uint64_t meshDrawCount() const override { return meshDraws_; }
+    bool drawMeshTriangles(uint32_t count, uint32_t first, int32_t base,
+                           const void* constants, size_t bytes, MeshletRange groups={}) override {
+        return encodeMeshTriangles(count,first,base,constants,bytes,groups,nullptr,144,1);
+    }
+    bool drawCookedMeshInstances(uint32_t count,uint32_t first,int32_t base,
+            const void* draw,size_t bytes,MeshletRange groups,const float* instances,
+            size_t instanceBytes,uint32_t instanceCount) override {
+        if (!groups.buffer.valid() || !groups.count || !instances || instanceCount<2 ||
+            instanceBytes%144 || instanceCount>instanceBytes/144 || instanceBytes/144>256 ||
+            instances!=meshUniformSource_ || instanceBytes!=meshUniformBytes_ ||
+            (instanceBytes>4096 && !meshUniforms_)) return false;
+        return encodeMeshTriangles(count,first,base,draw,bytes,groups,instances,instanceBytes,instanceCount);
+    }
+    bool encodeMeshTriangles(uint32_t count,uint32_t first,int32_t base,
+            const void* constants,size_t bytes,MeshletRange groups,const float* instances,
+            size_t instanceBytes,uint32_t instanceCount) {
+        if (@available(macOS 13.0, iOS 16.0, tvOS 16.0, *)) {
+            auto* p=pipelines_.get(pipelineId_);
+            auto* vb=buffers_.get(vbId_);
+            auto* ib=buffers_.get(ibId_);
+            if (!enc_ || !p || !vb || !ib || !count || count%3 || base<0 ||
+                !constants || bytes!=368 || p->desc.stride!=60 ||
+                p->desc.indexType!=IndexType::UInt32 || p->desc.depthOnly ||
+                p->desc.colorAttachmentCount!=1 || p->desc.blend!=BlendMode::Opaque ||
+                !p->desc.colorWrite || p->desc.primitive!=Primitive::Triangles) return false;
+            if (!p->meshAttempted) {
+                p->meshAttempted=true;
+                if (!supportsMeshletTables()) return false;
+                auto* s=shaders_.get(p->desc.shader.id);
+                if (!s || !s->fs || s->source.find("// AIVERSE_RIGID_MESH_ENTRY")==std::string::npos) return false;
+                const auto capacity=uint32_t(instanceBytes/144);
+                // The shader body has a second, guarded default definition of
+                // AIVERSE_INST. Only the renderer's leading definition counts.
+                const auto def=s->source.find("#define AIVERSE_INST ");
+                const auto expected="#define AIVERSE_INST "+std::to_string(capacity)+"\n";
+                if (def==std::string::npos || s->source.compare(def,expected.size(),expected)!=0)
+                    return false;
+                p->meshCapacity=capacity;
+                const auto text=sourceSalt()+colorShaderPrefix(true,s->linear)+"#define AIVERSE_MESH_STAGE 1\n"+s->source;
+                NSError* error=nil;
+                id<MTLLibrary> lib=shaderAssets_->library(text);
+                if (!lib && !shaderAssets_->strict()) {
+                    auto opts=[MTLCompileOptions new];
+                    opts.languageVersion=MTLLanguageVersion3_0;
+                    lib=[device_ newLibraryWithSource:[NSString stringWithUTF8String:text.c_str()] options:opts error:&error];
+                }
+                auto mesh=[lib newFunctionWithName:@"mesh_main"];
+                auto fragment=[lib newFunctionWithName:@"fs_main"];
+                if (mesh && fragment) {
+                    auto regular=pipelineDescriptor(p->desc,s);
+                    auto desc=[MTLMeshRenderPipelineDescriptor new];
+                    desc.meshFunction=mesh;
+                    desc.fragmentFunction=fragment;
+                    desc.rasterSampleCount=regular.rasterSampleCount;
+                    desc.colorAttachments[0].pixelFormat=regular.colorAttachments[0].pixelFormat;
+                    desc.depthAttachmentPixelFormat=regular.depthAttachmentPixelFormat;
+                    desc.maxTotalThreadsPerMeshThreadgroup=32;
+                    p->meshState=[device_ newRenderPipelineStateWithMeshDescriptor:desc
+                        options:shaderAssets_->options() reflection:nil error:&error];
+                }
+                if (!p->meshState && error)
+                    std::fprintf(stderr,"[Metal mesh] %s\n",error.localizedDescription.UTF8String);
+            }
+            if (!p->meshState || p->meshCapacity!=instanceBytes/144) return false;
+            auto vertices=current(*vb), indices=current(*ib);
+            if (!vertices || !indices || vbOffset_>=vertices.length || ibOffset_>indices.length ||
+                uint64_t(first)+count>(indices.length-ibOffset_)/4) return false;
+            auto* table=groups.buffer.valid()?buffers_.get(groups.buffer.id):nullptr;
+            if (!table || !groups.count || uint64_t(groups.first)+groups.count>table->size/16 ||
+                uint64_t(groups.first)+groups.count>(uint64_t(UINT32_MAX)+1)/4)
+                groups={};
+            // Direct dispatch has no object stage. Grid X addresses the
+            // validated meshlet span and Y only the live instances.
+            if (instances && (!groups.count || uint64_t(groups.count)*instanceCount>UINT32_MAX)) return false;
+            if (groups.count) {
+                indices=current(*table);
+                if (!indices) return false;
+            }
+            const std::array<uint32_t,4> range{count,uint32_t(base),groups.first,groups.count};
+            const size_t offset = groups.count ? 0 : ibOffset_+size_t(first)*4;
+            const bool reuse = meshBound_ && bindingCacheEnabled_;
+            if (!reuse) [enc_ setRenderPipelineState:p->meshState];
+            if (!reuse || meshVertices_!=vertices || meshVertexOffset_!=vbOffset_) {
+                [enc_ setMeshBuffer:vertices offset:vbOffset_ atIndex:0];
+                meshVertices_=vertices;
+                meshVertexOffset_=vbOffset_;
+            }
+            if (!reuse || meshIndices_!=indices || meshIndexOffset_!=offset) {
+                [enc_ setMeshBuffer:indices offset:offset atIndex:1];
+                meshIndices_=indices;
+                meshIndexOffset_=offset;
+            }
+            [enc_ setMeshBytes:constants length:bytes atIndex:2];
+            if (instances) {
+                if (meshUniforms_) [enc_ setMeshBuffer:meshUniforms_ offset:meshUniformOffset_ atIndex:4];
+                else [enc_ setMeshBytes:instances length:instanceBytes atIndex:4];
+            }
+            if (!reuse || meshRange_!=range) {
+                [enc_ setMeshBytes:range.data() length:sizeof(range) atIndex:3];
+                meshRange_=range;
+            }
+            meshBound_=true;
+            // MeshVaryings reserves 64 vertices. Raw packets need three vertices per triangle.
+            constexpr size_t rawIndices = 63;
+            [enc_ drawMeshThreadgroups:MTLSizeMake(groups.count ? groups.count : (size_t(count)+rawIndices-1)/rawIndices,instanceCount,1)
+                threadsPerObjectThreadgroup:MTLSizeMake(1,1,1)
+                threadsPerMeshThreadgroup:MTLSizeMake(32,1,1)];
+            ++meshDraws_;
+            if (groups.count) ++meshTableDraws_;
+            return true;
+        }
+        return false;
     }
     void drawIndexed(uint32_t count, uint32_t firstIndex, int32_t baseVertex, uint32_t instances) override {
         auto* p = pipelines_.get(pipelineId_);
@@ -3989,7 +4194,8 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
             }
             declareIndirectRead(resources.pbrArgs, MTLRenderStageFragment);
             [enc_ setRenderPipelineState:icbPipeline];
-        }
+            meshBound_=false;
+        } else restoreVertexPipeline(pipeline);
         declareIndirectRead(current(*buffers_.get(ibId_)), MTLRenderStageVertex);
         declareIndirectRead(current(*buffers_.get(vbId_)), MTLRenderStageVertex);
         [enc_ executeCommandsInBuffer:resources.icb
@@ -4004,6 +4210,213 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
         // This is the plain Metal indirect-buffer path, not GPU-encoded ICB.
         // No unstable ICB feature flags or render-pass inheritance required.
         return supportsCompute();
+    }
+    // GPU builds the commands after depth classification. A frame slot
+    // cannot be reused before the normal Metal in-flight semaphore retires it.
+    struct OrderedBatch {
+        id<MTLIndirectCommandBuffer> commands=nil;
+        id<MTLBuffer> container=nil, args=nil, indices=nil;
+        std::array<id<MTLBuffer>,32> materials{};
+        id<MTLBuffer> executionRange=nil;
+        std::array<MetalOrderedRange,32> pages{};
+        size_t pageCount=0;
+        uint32_t materialMask=0;
+        size_t capacity=0, offset=0;
+        uint32_t count=0, ticket=0;
+        uint64_t frame=0;
+    };
+    std::vector<OrderedBatch> orderedPool_[kFramesInFlight];
+    size_t orderedCursor_=0;
+    uint32_t orderedSerial_=0;
+    id<MTLComputePipelineState> orderedPipeline_=nil;
+    id<MTLArgumentEncoder> orderedEncoder_=nil;
+    uint32_t prepareOrderedRuns(BufferHandle source,BufferHandle index,uint32_t first,
+                                uint32_t count,size_t offset,std::span<const MetalOrderedRange> pages) override {
+        if(pages.size()>32)return 0;
+        uint32_t prev=0;
+        for(auto page:pages){
+            if(!page.count || page.first<prev || page.first>=count || page.count>count-page.first)return 0;
+            prev=page.first+page.count;
+        }
+        const bool compact=!pages.empty();
+        auto* args=buffers_.get(source.id);
+        auto* ib=buffers_.get(index.id);
+        constexpr size_t stride=sizeof(DrawIndexedIndirectCommand);
+        if (!cmd_ || enc_ || compute_ || gpuIcbEncoder_ || !args || !ib ||
+            !count || count>65536 || !args->storage || (offset&15u) ||
+            (ib->type!=BufferType::Index && ib->type!=BufferType::Storage) ||
+            offset>args->size || args->size-offset<144 || first>offset/stride ||
+            count>offset/stride-first || ib->size/4>UINT32_MAX ||
+            !current(*args) || !current(*ib) || shaderAssets_->strict() ||
+            device_.argumentBuffersSupport<MTLArgumentBuffersTier2) return 0;
+        if (!orderedPipeline_) {
+            static constexpr auto sourceText=R"MSL(
+#include <metal_stdlib>
+#include <metal_command_buffer>
+using namespace metal;
+struct Draw { uint n, instances, first; int base; uint row; };
+struct Container { command_buffer commands [[id(0)]]; };
+kernel void encode_runs(device const Draw* args [[buffer(0)]],
+                        device uint* indices [[buffer(1)]],
+                        device Container* out [[buffer(2)]],
+                        constant uint4& p [[buffer(3)]],
+                        device uint2* range [[buffer(4)]],
+                        constant uint& compact [[buffer(5)]],
+                        constant uint2* pages [[buffer(6)]],
+                        uint group [[threadgroup_position_in_grid]],
+                        uint lane [[thread_index_in_threadgroup]]) {
+    uint i=compact ? lane : group*256+lane;
+    const uint2 page=compact ? pages[group] : uint2(0,p.y);
+    // Each lane owns a consecutive source interval. A single group computes
+    // the stable destination of every nonempty run without a CPU readback.
+    const uint width=compact ? (page.y+255)/256 : 1;
+    const uint start=page.x+i*width, end=min(start+width,page.x+page.y);
+    threadgroup uint counts[256];
+    uint dst=i;
+    if(compact){
+        uint live=0;
+        for(uint k=start;k<end;++k) {
+            Draw d=args[p.x+k];
+            live+=uint(d.n && d.instances && d.first<=p.z && d.n<=p.z-d.first &&
+                       d.base>=0 && d.row<=p.w && d.instances<=p.w-d.row);
+        }
+        counts[i]=live;
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        dst=page.x;
+        for(uint j=0;j<i;++j)dst+=counts[j];
+        if(i==255)range[group]=uint2(page.x,dst-page.x+live);
+    }
+    for(uint k=start;k<end;++k) {
+        Draw d=args[p.x+k];
+        const bool valid=d.n && d.instances && d.first<=p.z && d.n<=p.z-d.first &&
+                         d.base>=0 && d.row<=p.w && d.instances<=p.w-d.row;
+        if(!valid && compact)continue;
+        render_command cmd(out->commands,dst++);
+        cmd.reset();
+        if(valid)cmd.draw_indexed_primitives(primitive_type::triangle,d.n,indices+d.first,d.instances,d.base,d.row);
+    }
+}
+)MSL";
+            NSError* error=nil;
+            auto lib=[device_ newLibraryWithSource:[NSString stringWithUTF8String:sourceText] options:nil error:&error];
+            auto fn=[lib newFunctionWithName:@"encode_runs"];
+            if(!fn)return 0;
+            orderedEncoder_=[fn newArgumentEncoderWithBufferIndex:2];
+            if(!orderedEncoder_)return 0;
+            orderedPipeline_=[device_ newComputePipelineStateWithFunction:fn error:&error];
+            if(!orderedPipeline_)return 0;
+        }
+        auto& pool=orderedPool_[frame_%kFramesInFlight];
+        if(orderedCursor_>=65535)return 0;
+        if(orderedCursor_==pool.size())pool.emplace_back();
+        auto& batch=pool[orderedCursor_];
+        if(!batch.commands || batch.capacity<count) {
+            auto desc=[MTLIndirectCommandBufferDescriptor new];
+            desc.commandTypes=MTLIndirectCommandTypeDrawIndexed;
+            desc.inheritPipelineState=YES;
+            desc.inheritBuffers=YES;
+            batch.commands=[device_ newIndirectCommandBufferWithDescriptor:desc maxCommandCount:count
+                                                                   options:MTLResourceStorageModeShared];
+            if(!batch.commands)return 0;
+            batch.capacity=count;
+        }
+        if(!batch.container)batch.container=[device_ newBufferWithLength:orderedEncoder_.encodedLength
+                                                                  options:MTLResourceStorageModeShared];
+        if(!batch.container)return 0;
+        if(!batch.executionRange)batch.executionRange=[device_ newBufferWithLength:sizeof(batch.pages) options:MTLResourceStorageModePrivate];
+        if(!batch.executionRange || orderedPipeline_.maxTotalThreadsPerThreadgroup<256)return 0;
+        batch.pageCount=pages.size();
+        std::copy(pages.begin(),pages.end(),batch.pages.begin());
+        [orderedEncoder_ setArgumentBuffer:batch.container offset:0];
+        [orderedEncoder_ setIndirectCommandBuffer:batch.commands atIndex:0];
+        auto encoder=[cmd_ computeCommandEncoder];
+        if(!encoder)return 0;
+        batch.args=current(*args);
+        batch.indices=current(*ib);
+        const uint32_t params[]={first,count,uint32_t(ib->size/4),uint32_t((args->size-offset)/144)};
+        [encoder setComputePipelineState:orderedPipeline_];
+        [encoder setBuffer:batch.args offset:0 atIndex:0];
+        [encoder setBuffer:batch.indices offset:0 atIndex:1];
+        [encoder setBuffer:batch.container offset:0 atIndex:2];
+        [encoder setBytes:params length:sizeof(params) atIndex:3];
+        const uint32_t dense=compact;
+        [encoder setBuffer:batch.executionRange offset:0 atIndex:4];
+        [encoder setBytes:&dense length:sizeof(dense) atIndex:5];
+        [encoder setBytes:batch.pages.data() length:std::max(sizeof(MetalOrderedRange),pages.size_bytes()) atIndex:6];
+        [encoder useResource:batch.commands usage:MTLResourceUsageWrite];
+        [encoder dispatchThreadgroups:MTLSizeMake(compact?pages.size():(count+255)/256,1,1)
+                 threadsPerThreadgroup:MTLSizeMake(256,1,1)];
+        [encoder endEncoding];
+        batch.frame=frame_;batch.offset=offset;batch.count=count;
+        batch.materialMask=0;
+        batch.ticket=(++orderedSerial_<<16)|uint32_t(++orderedCursor_);
+        return batch.ticket;
+    }
+    bool drawOrderedRuns(uint32_t ticket,uint32_t first,uint32_t count) override {
+        const size_t n=(ticket&65535u)-1u;
+        auto* p=pipelines_.get(pipelineId_);
+        auto* ib=buffers_.get(ibId_);
+        if(!enc_ || !p || !ib || ibOffset_ || n>=orderedCursor_ ||
+           p->desc.indexType!=IndexType::UInt32 || p->desc.primitive!=Primitive::Triangles)return false;
+        auto& batch=orderedPool_[frame_%kFramesInFlight][n];
+        if(batch.frame!=frame_ || batch.ticket!=ticket || batch.indices!=current(*ib) ||
+           first>=batch.count || !count)return false;
+        if(count==UINT32_MAX)count=batch.count-first;
+        if(count>batch.count-first)return false;
+        size_t page=0;
+        if(batch.pageCount){
+            for(;page<batch.pageCount;++page)
+                if(batch.pages[page].first==first && batch.pages[page].count==count)break;
+            if(page==batch.pageCount)return false;
+        }
+        // Material textures on a classic Metal ICB use the existing argument
+        // buffer permutation. All other bindings come from the parent encoder.
+        const bool pbr=!p->state.supportIndirectCommandBuffers;
+        if(pbr) {
+            auto encoder=p->icbPbrEncoder;
+            constexpr int slots[]={0,1,2,3,4,5,6,9,10,11,12};
+            if(!p->icbPbrState || !encoder || p->icbDynamicGi)return false;
+            for(int slot:slots)if(!icbFragmentTextures_[slot]||!icbFragmentSamplers_[slot])return false;
+            // Each range has its own material snapshot. Repeated execution
+            // of one range may not overwrite an earlier in-flight binding.
+            const uint32_t bit=1u<<page;
+            const bool used=(batch.materialMask&bit)!=0;
+            id<MTLBuffer> table=used ? nil : batch.materials[page];
+            if(!table || table.length<encoder.encodedLength)
+                table=[device_ newBufferWithLength:encoder.encodedLength options:MTLResourceStorageModeShared];
+            if(!table)return false;
+            if(!used)batch.materials[page]=table;
+            batch.materialMask|=bit;
+            [encoder setArgumentBuffer:table offset:0];
+            for(int slot:slots){
+                [encoder setTexture:icbFragmentTextures_[slot] atIndex:slot*2];
+                [encoder setSamplerState:icbFragmentSamplers_[slot] atIndex:slot*2+1];
+                declareIndirectRead(icbFragmentTextures_[slot],MTLRenderStageFragment);
+            }
+            if(icbFragmentTextures_[24]){
+                [encoder setTexture:icbFragmentTextures_[24] atIndex:48];
+                declareIndirectRead(icbFragmentTextures_[24],MTLRenderStageFragment);
+            }
+            [enc_ setFragmentBuffer:table offset:0 atIndex:8];
+            [enc_ setRenderPipelineState:p->icbPbrState];
+            meshBound_=false;
+        }else restoreVertexPipeline(p);
+        [enc_ setVertexBuffer:batch.args offset:batch.offset atIndex:1];
+        declareIndirectRead(batch.indices,MTLRenderStageVertex);
+        if(batch.pageCount)
+            [enc_ executeCommandsInBuffer:batch.commands indirectBuffer:batch.executionRange
+                    indirectBufferOffset:page*sizeof(MTLIndirectCommandBufferExecutionRange)];
+        else
+            [enc_ executeCommandsInBuffer:batch.commands withRange:NSMakeRange(first,count)];
+        if(pbr)[enc_ setRenderPipelineState:p->state];
+        return true;
+    }
+    bool drawIndirectInstances(BufferHandle h,size_t command,size_t instances,size_t bytes) override {
+        auto* b=buffers_.get(h.id);
+        if(!enc_||!b||b->type!=BufferType::Storage||(instances&15u)||!bytes||
+           instances>b->size||bytes>b->size-instances||!current(*b))return false;
+        [enc_ setVertexBuffer:current(*b) offset:instances atIndex:1];
+        return drawIndexedGpuIndirect(h,command);
     }
     bool drawIndexedGpuIndirect(BufferHandle arguments, size_t offset) override {
         if (!enc_ || !pipelines_.get(pipelineId_) || !buffers_.get(ibId_)) return false;
@@ -4024,6 +4437,28 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
                  indexBufferOffset:ibOffset_
                     indirectBuffer:argumentBuffer
               indirectBufferOffset:offset];
+        return true;
+    }
+    bool drawIndirectSlots(BufferHandle arguments,const uint32_t* slots,size_t count) override {
+        const auto* pipeline=pipelines_.get(pipelineId_);
+        auto* args=buffers_.get(arguments.id);
+        auto* index=buffers_.get(ibId_);
+        if (!enc_ || !pipeline || !args || !index || !slots || !count ||
+            args->type!=BufferType::Storage || ibOffset_>index->size) return false;
+        constexpr size_t stride=sizeof(DrawIndexedIndirectCommand);
+        static_assert(stride%4==0);
+        const size_t capacity=args->size/stride;
+        for (size_t n=0;n<count;++n) if (slots[n]>=capacity) return false;
+        const id<MTLBuffer> argumentsBuffer=current(*args);
+        const id<MTLBuffer> indexBuffer=current(*index);
+        if (!argumentsBuffer || !indexBuffer) return false;
+        const auto indexType=pipeline->desc.indexType==IndexType::UInt32 ?
+            MTLIndexTypeUInt32 : MTLIndexTypeUInt16;
+        const auto topology=prim();
+        for (size_t n=0;n<count;++n)
+            [enc_ drawIndexedPrimitives:topology indexType:indexType indexBuffer:indexBuffer
+                      indexBufferOffset:ibOffset_ indirectBuffer:argumentsBuffer
+                   indirectBufferOffset:size_t(slots[n])*stride];
         return true;
     }
     bool drawIndexedIndirect(BufferHandle commands, size_t offset, uint32_t drawCount, uint32_t stride) override {
@@ -4288,6 +4723,7 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
         // With inherited pipeline state, each ICB command sees exactly the
         // same per-batch compatible pipeline; restore the ordinary state so
         // subsequent direct fallback draws behave identically.
+        restoreVertexPipeline(p);
         if (inheritCpuIcbPipeline)
             [enc_ setRenderPipelineState:indirectPipeline];
         [enc_ executeCommandsInBuffer:icb withRange:NSMakeRange(0, executeCount)];
@@ -4566,6 +5002,7 @@ private:
     id<MTLSamplerState> icbFragmentSamplers_[32] = {};
     Pool<MTShader> shaders_;
     Pool<MTPipeline> pipelines_;
+    uint64_t meshDraws_ = 0, meshTableDraws_ = 0;
     uint32_t pipelineId_ = 0, vbId_ = 0, ibId_ = 0;
     size_t vbOffset_ = 0, ibOffset_ = 0;
     std::vector<uint8_t> indirectUniformSnapshots_[8];

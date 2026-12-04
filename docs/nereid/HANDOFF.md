@@ -4524,3 +4524,48 @@ Implementation 532056cb7634cbca2beb5f6f333f2f2f5593ee41. Changed demos/planet-sw
 First Emscripten build hit an ambiguous remainder symbol. Renamed it and linked the AIVERSE web client libraries successfully. Headless Chrome WebGL 2 SwiftShader, 1120x810 cold and 375x770 repeat, passed 10 samples each, nonzero planet draws and triangles, pause image equality, scrub, zero and 2 m amplitude, resume and overflow checks. Maximum absolute difference 0.006 mm between fixed sample and SwellFrame calculation. Reviewed screenshots and disabled the optional atmosphere that intersected the crest, then rebuilt and repeated both passes successfully.
 
 Same URL and controls. Second value now describes renderer inputs, not GPU readback. No library, persistence, shader or Studio interface change. Next verify combined tree on Mac and check deployed demo.
+
+
+## 2026-12-04 — Character map contacts
+
+Implementation 4c93fb123cb8acb43e3bcccf744fe0123f601e2e. [Changed paths, verification, compatibility and next step](../agent-handoffs/locomotion-map-contacts-2026-12-04.md). Movement sanitizer tests passed. Studio and MCP acceptance pending.
+
+## 2026-12-04 • Runtime and authoring acceptance
+
+Roadmap update f82b75b4735942141728f52372c230ff10113bf1 in docs/devlog/systems.json on codex/locomotion-map-contacts-dec04. Runtime and editor files unchanged since 4c93fb123cb8acb43e3bcccf744fe0123f601e2e. No save, map default or protocol changes in this stage.
+
+- Debug ASan and UBSan CTest 7/7 passed: fps, authority_world_persistence, library_genre, ecs_nereid_river_grade_test, ecs_nereid_water_test, ecs_cross_genre_locomotion_test and locomotion_map_mcp. An initial direct library test invocation missed its required root argument. Reran with the correct CTest command successfully.
+- Real tools/list and mcp_registry audit matched all 502 tools in 20 required families. actor_get and actor_set tested with rollback on invalid input, Undo/Redo, save and reopen. Native aiverse_studio_session_tests --scene-contacts passed. Both tests/libraries/run.py and tests/libraries/native_consumer.py passed.
+- Built aiverse_studio. In the real macOS WebView and Metal scene (1440 × 900), Hierarchy selection showed Allow ledge grab off for the ground and on for the marked box. Unchecked it, observed unsaved state, pressed Cmd-Z, reselected, verified checked, Cmd-S saved with zero errors. Verified true on disk. Narrow dock and other operating systems not exercised.
+
+Next run the merged-tree quick gate, regenerate portable evidence and publish only on success.
+
+## 2026-12-04 • Ocean LOD acceptance scope
+
+Baseline 64f73028aa7d216999c13d27bb86d6d294db8970. Extend the existing renderbench regression with submerged markers, depth bounds and a snap boundary. Verify the same ring configuration in an Android WorldScene and inspect the terrain seam in the editor. No new authoring surface or simulation owner. Keep open until all views have evidence.
+
+## 2026-12-04 • Ocean LOD Metal and Studio
+
+Head ea9bfcfef7a643ae39ffc039aef4a019db326011. Paths tests/render/verify_nereid_{ocean_lod,studio_shore}.py, docs/nereid/{ocean-lod,HANDOFF}.md, docs/devlog/systems.json and docs/features/nereid-ocean-acceptance.json. Recorded docs/evidence/nereid-ocean-accept-20261204.{json,log.txt}.
+
+The exploratory Studio camera used degrees where radians were required and showed the underside. The first generated minimal project had no unit type and Studio rejected it. Corrected the camera and fixture. Repeated CTest ecs_nereid_ocean_lod_test passed, all seven renderbench checks passed on Metal, submerged crossing delta 0.3405/255. Paired Studio 1280 × 800 captures covered 520 sampled rows with no gaps and zero land delta. No engine, save, editor API or asset format changes. Next inspect Android GLES frames with the same 6 km rings and hold the roadmap open until confirmed.
+
+## 2026-12-04 • Android scene comparison
+
+Initial APK launch entered the menu. Excluded its timing. Used map 0 in spectator mode with GLES for both comparisons. In the second pair captured the screen after four five-second windows, both displays at 0:20. Galaxy A05s SM-A057F, 1200 × 540, arm64 libmain.so SHA-256 prefix 1d266080a2b73d09, classes.dex 99105b64a2eaa6fc for both. Map streamedWorld.nereidWater used a 6 km ring ocean at Y=2 over the same valley with a river. Dry control omitted that block. Application windows 54.2/56.5/56.3/56.0 vs 14.5/14.0/13.9/14.0 fps. Roofs remained visible above the flooded ground. No performance acceptance. Earlier evidence at ea9bfcfef became stale after the mandatory update to this log. Record again after the roadmap change and use the separate agent handoff for subsequent evidence-only notes.
+
+## 2026-12-04 • Mobile shading investigation
+
+Baseline 018000ea8b0abf3ac7aeb33e9187388ad1cfb561. GLES single-compare requires low shadows, whereas terrain ray shadows and screen-space reflection tracing require high shadows. Evaluate removing statically unreachable work while retaining captured depth, refraction, all wave trains, ripple support and current advection. Use the original Android ocean pack, screen scale and camera. Compare against the production shader and discard any regression. Diagnostics use a different pipeline and are not production timings.
+
+Low-shadow trace exclusion alone measured 68.1–68.7 ms median, down from 71.7 ms. Next isolate tiles without current or ripple contributions. Keep waves and depth optics. Require dynamic tiles, diagnostics and unavailable optional pipelines to retain the complete shader.
+
+The optional wave-only program gave 67.9–68.4 ms vs 68.1–68.7 ms without it. This alone is insufficient to justify a new program. Probe statically indexed wave terms in the mobile variant, keeping all six inputs and their order, before selecting changes for integration.
+
+## 2026-12-04 • Fixed frame GLES validation
+
+Compare production GLSL before and after the six-term change in an offscreen GLES3 context. Use a real GPU, identical uniforms and textures, fixed time, mobile shadows, optical depth and moving water. Exercise both HDR and LDR. Require meaningful nonuniform pictures and independent time variation. Keep the GPU speed experiment separate from the published baseline until the comparison and integrated gate pass.
+
+## 2026-12-04 • Final APK repeats
+
+Compared to the published branch, the final candidate retains only low-quality trace exclusion and constant indexing of all six terms. Two runs on Galaxy A05s returned 15.2/15.3/15.2 and 14.9/14.9/14.9 fps in the last three five-second windows. The first launch included compilation stalls and the first window was 1.2 fps. Removed test APK. The original game data and Java payload match. Keep the roadmap in progress. Test files tests/render/nereid_gles_parity.cpp and tests/render/sun_shadow_slope_glsl_test.cpp. No new render backend, settings, mesh or ABI.

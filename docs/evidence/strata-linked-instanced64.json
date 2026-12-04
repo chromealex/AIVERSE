@@ -1,0 +1,13 @@
+{
+  "sha": "f0cf43da4d12bbee00a6aeda7195a9fae3909c14",
+  "argv": [
+    "env",
+    "B=$B",
+    "bash",
+    "-ec",
+    "set -e\nD=$B/../perf\nP=/opt/homebrew/bin/python3.11\nfor n in 64;do\n for mode in hiz lod lod-hiz mesh;do\n  \"$P\" tools/strata/metal-hiz-scene.py \"$B\" --out \"$D/results-instanced/$mode-$n\" --mode \"$mode\" --instancing --rounds 3 --cycles 4 --segments \"$n\"\n done\ndone\n"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/strata-linked-instanced64.log.txt",
+  "sha256": "e544a1dbd9388c1e410f6648fe7030a1caf2328c917f3d449a4fbda8b5df6ca8"
+}

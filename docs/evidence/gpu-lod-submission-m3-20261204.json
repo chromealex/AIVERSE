@@ -1,0 +1,11 @@
+{
+  "sha": "0cba67cb7f6a7dc804e91539ee5715abc9e2017b",
+  "argv": [
+    "/bin/zsh",
+    "-ec",
+    "B=$BUILD_VOLUME/AIVERSE-builds/strata-gpu-fades; export TMPDIR=$B CLANG_MODULE_CACHE_PATH=$B/modules; clang++ -std=c++20 -arch arm64 -I. -fobjc-arc tests/render/metal_lod_fade.mm -framework Metal -framework Foundation -o \"$B/chain\"; MTL_DEBUG_LAYER=1 \"$B/chain\"; clang++ -std=c++20 -arch arm64 -I. -fobjc-arc tests/render/metal_two_pass_hiz.mm engine/gfx/metal/GfxMetal.mm -framework Metal -framework QuartzCore -framework Foundation -o \"$B/pairchain\"; MTL_DEBUG_LAYER=1 \"$B/pairchain\"; export ROUNDS=3; P=$BUILD_VOLUME/AIVERSE-builds/strata-metal-mesh/perf; /opt/homebrew/bin/python3.11 \"$P/variant.py\" lod engine/render/Renderer3DModels.cpp engine/render/Renderer3D.cpp; /opt/homebrew/bin/python3.11 \"$P/variant.py\" lod-hiz"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/gpu-lod-submission-m3-20261204.log.txt",
+  "sha256": "041951bac9f9b182263910ed56fbfe8ecb1cfd3a131de8a0d189e8a9d124891f"
+}

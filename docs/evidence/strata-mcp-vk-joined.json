@@ -1,0 +1,13 @@
+{
+  "sha": "7c55d4eabfeb15f00b671884f2d0c6dab43e8a45",
+  "argv": [
+    "env",
+    "B=$B",
+    "bash",
+    "-ec",
+    "/opt/homebrew/bin/python3.11 tests/strata_cook_mcp.py \"$B/aiversemcp\" \"$PWD\"; /opt/homebrew/bin/python3.11 tools/mcp/audit_registry.py \"$B/aiversemcp\" --engine .; export AIVERSE_VK_SPV_DIR=\"$B/record-spv\"; mkdir -p \"$AIVERSE_VK_SPV_DIR\"; \"$B/combined-vulkan\"; n=0; for f in \"$AIVERSE_VK_SPV_DIR\"/*.spv; do spirv-val --target-env vulkan1.1spv1.4 \"$f\"; n=$((n+1)); done; test \"$n\" = 8; echo \"spirv-val passed for $n modules\"; \"$B/combined-vulkan\" --gpu || test $? = 77"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/strata-mcp-vk-joined.log.txt",
+  "sha256": "f6ed6dec55c045a69a56ccb96c26ee2564b8ea8cc7fb21254ffe9117c6b7a940"
+}

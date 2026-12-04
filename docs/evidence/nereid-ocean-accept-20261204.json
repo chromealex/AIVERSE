@@ -1,0 +1,11 @@
+{
+  "sha": "ea9bfcfef7a643ae39ffc039aef4a019db326011",
+  "argv": [
+    "bash",
+    "-ec",
+    "set -o pipefail; ctest --test-dir \"$Q\" -R \"^ecs_nereid_ocean_lod_test$\" --no-tests=error --output-on-failure | tail -6\npython3.12 -B tests/render/verify_nereid_ocean_lod.py \"$Q/aiverse_renderbench\" \"$B/ocean-record\" 1\npython3.12 -B tests/render/verify_nereid_studio_shore.py \"$B/contacts/apps/studio-native/AiverseStudioHTML5.app/Contents/MacOS/AiverseStudioHTML5\" \"$B/ocean-android/record\" "
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/nereid-ocean-accept-20261204.log.txt",
+  "sha256": "9fb811d67beae8ea228e21f705b93130c2926c902ea7e0f1f99d0c93aedd6672"
+}

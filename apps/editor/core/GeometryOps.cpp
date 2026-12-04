@@ -2,12 +2,15 @@
 #include "Workspace.h"
 #ifdef AIVERSE_STRATA_EDITOR_ENABLED
 #include "engine/render/StrataModelAdapter.h"
+#include "engine/render/StrataCooked.h"
+#include "engine/render/StrataDiskPages.h"
+#include "engine/render/StrataAutoSelect.h"
 #endif
 #include "engine/render/GeometryScene.h"
 #include <filesystem>
 #include <fstream>
 #include <sstream>
-#include <set>
+#include <map>
 
 namespace aiverse::editor {
 namespace {
@@ -20,6 +23,72 @@ fs::path projectPath(const Workspace& ws,const std::string& relative){
     return target;
 }
 render::FileReader reader(const Workspace& ws){return [&ws](const std::string& file,std::string& out){const auto path=projectPath(ws,file);std::ifstream f(path,std::ios::binary);if(!f)return false;std::ostringstream s;s<<f.rdbuf();out=s.str();return true;};}
+// Same routing and upload preparation as GeometryScene. Only editor operations
+// may write archives. The game reads them through the project FileReader.
+using SceneModels=std::map<std::string,std::unique_ptr<render::Model>>;
+static void cookScene(Workspace& ws, Json& scene, SceneModels* validated=nullptr) {
+#ifdef AIVERSE_STRATA_EDITOR_ENABLED
+    if (scene["hlod"].getBool("enabled") || !scene["strata"].getBool("enabled",true)) return;
+    Json settings=scene.has("strata") ? scene["strata"] : Json::object();
+    const auto dir=settings.getStr("cooked","strata-cooked");
+    const auto root=projectPath(ws,dir);
+    render::StrataAutoSelectConfig cfg;
+    if (settings.getInt("minTriangles")>0) cfg.minTriangles=settings.getInt("minTriangles");
+    const auto read=reader(ws);
+    // Accumulate the routing policy once, even if a scene references a
+    // source thousands of times. The full save already validated its models.
+    struct Usage { size_t count=0,forced=0,disabled=0; bool geometry=false; };
+    std::map<std::string,Usage> usages;
+    for (const auto& i:scene["instances"].items()) {
+        auto& use=usages[i.getStr("model")];
+        ++use.count;
+        const auto policy=render::parseGeometryPolicy(i["geometry"]);
+        use.geometry |= policy.clusters || policy.shadowClusters || policy.occluder;
+        if (i["strata"].type()==Json::Type::Bool)
+            i["strata"].boolean()?++use.forced:++use.disabled;
+    }
+    size_t vertices=0;
+    for (const auto& [file,use]:usages) {
+        const auto& [count,forced,disabled,geometry]=use;
+        if (disabled==count) continue;
+        auto model=validated?std::move(validated->at(file)):render::loadModel(file,read);
+        if (!model || (vertices+=model->vertices.size())>2000000)
+            throw std::runtime_error("STRATA editor source budget exceeded");
+        const bool automatic=settings.getStr("select")=="all" ||
+            render::strataPreferred(render::strataSourceFacts(*model,count),cfg);
+        if (!forced && !automatic) continue;
+        if (geometry) render::prepareGeometry(*model);
+        if (!disabled && (automatic || forced==count)) render::strata::prepareStrataOnlySource(*model);
+        else render::prepareModelUpload(*model);
+        const auto archive=root/render::strata::cookedFilename(file);
+        if (fs::is_symlink(archive) || fs::is_symlink(archive.string()+".tmp"))
+            throw std::runtime_error("STRATA archive may not be a symlink");
+        render::strata::SceneStaging staging;
+        staging.setAllowPreparedRootLods(true);
+        staging.setTolerateSourceSeamDefects(true);
+        render::strata::CookIo io;
+        io.read=[&](const std::string& name,std::string& data){return read(dir+"/"+name,data);};
+        io.writeDirectory=root.string();
+        staging.setCookIo(std::move(io));
+        if (!staging.stage(file,*model)) continue; // ineligible sources keep their original model
+        const auto& record=staging.cookRecords().back();
+        if (!record.writeError.empty()) throw std::runtime_error(record.writeError);
+        const auto& stream=settings["streaming"];
+        if (stream.isObject() && stream.getBool("enabled",true) && stream.getBool("diskPages",true)) {
+            const auto pages=root/render::strata::DiskIndexPages::archiveFilename(file);
+            if (fs::is_symlink(pages) || fs::is_symlink(pages.string()+".tmp"))
+                throw std::runtime_error("STRATA page archive may not be a symlink");
+            if ((record.written || !fs::is_regular_file(pages)) && !staging.writeDiskArchives(root.string()))
+                throw std::runtime_error("Unable to publish STRATA disk pages for "+file);
+        }
+    }
+    settings.set("cooked",Json::string(dir));
+    settings.set("enabled",Json::fromBool(true));
+    scene.set("strata",settings);
+#else
+    (void)ws; (void)scene; (void)validated;
+#endif
+}
 Json ok(){Json j=Json::object();j.set("ok",Json::fromBool(true));return j;}
 }
 std::string configuredGeometryScene(const Workspace& ws){
@@ -40,8 +109,12 @@ void registerGeometryOps(Workspace& ws){
         auto r=Json::parse(R"({"ok":true,"analysis":"CPU import staging only","maxVertices":250000,"maxIndices":750000,"maxReadBytes":67108864,"changesRenderer":false,"gpuVerified":false,"documentation":"docs/strata.md","skill":"skills/visuals/aiverse-strata/SKILL.md"})");
 #ifdef AIVERSE_STRATA_EDITOR_ENABLED
         r.set("builderAvailable",Json::fromBool(true));
+        r.set("cookOnSave",Json::fromBool(true));
+        r.set("meshletTables",Json::fromBool(true));
 #else
         r.set("builderAvailable",Json::fromBool(false));
+        r.set("cookOnSave",Json::fromBool(false));
+        r.set("meshletTables",Json::fromBool(false));
 #endif
         return r;
     }});
@@ -118,14 +191,20 @@ void registerGeometryOps(Workspace& ws){
         render::GeometryScene::validate(p["scene"]);
         if(fs::is_symlink(fs::path(ws.project.dir)/"geometry.json.tmp"))throw std::runtime_error("geometry scene: temporary path is symlink");
         const auto file=projectPath(ws,"geometry.json"),tmp=projectPath(ws,"geometry.json.tmp");
-        const auto text=p["scene"].dump(2)+"\n";if(text.size()>2*1024*1024)throw std::runtime_error("geometry scene: exceeds 2 MiB");
+        Json scene=p["scene"];
+        auto text=scene.dump(2)+"\n";if(text.size()>2*1024*1024)throw std::runtime_error("geometry scene: exceeds 2 MiB");
         // Validate all referenced assets before committing the scene file.
-        std::set<std::string> seen; size_t vertices=0;
-        for(auto& i:p["scene"]["instances"].items())for(const auto& file:{i.getStr("model"),i["proxy"].getStr("model")})if(!file.empty()&&seen.insert(file).second){auto m=render::loadModel(file,reader(ws));
+        SceneModels validated; size_t vertices=0;
+        for(auto& i:p["scene"]["instances"].items())for(const auto& file:{i.getStr("model"),i["proxy"].getStr("model")})if(!file.empty()&&!validated.count(file)){
+            auto& m=validated[file];
+            m=render::loadModel(file,reader(ws));
             if(m->vertices.empty()||m->indices.empty())throw std::runtime_error("geometry scene: source has no triangles");
             vertices+=m->vertices.size();if(vertices>2000000)throw std::runtime_error("geometry scene: exceeds 2 million source vertices");
             if(!m->skins.empty()||!m->clips.empty())throw std::runtime_error("geometry scene: animated assets must remain entities");
             for(auto& mesh:m->meshes)for(auto& primitive:mesh.primitives)if(primitive.morphTargets)throw std::runtime_error("geometry scene: morph assets must remain entities");}
+        cookScene(ws,scene,&validated);
+        text=scene.dump(2)+"\n";
+        if(text.size()>2*1024*1024)throw std::runtime_error("geometry scene: exceeds 2 MiB");
         if(fs::is_symlink(tmp))throw std::runtime_error("geometry scene: temporary path is symlink");
         {std::ofstream f(tmp,std::ios::binary|std::ios::trunc);f<<text;f.close();if(!f)throw std::runtime_error("geometry scene: write failed");}fs::rename(tmp,file);
         if(!ws.map.data.worldSpace){Json q=Json::object();q.set("path",Json::string("geometryScene"));q.set("value",Json::string("geometry.json"));auto result=ws.call("set_manifest",q);if(result.has("error"))return result;}
@@ -182,6 +261,7 @@ void registerGeometryOps(Workspace& ws){
         if(!found)throw std::runtime_error("geometry_strata_set: no instance '"+id+"' in "+rel);
         scene.set("instances",instances);
         render::GeometryScene::validate(scene);
+        cookScene(ws,scene);
         const auto tmp=projectPath(ws,rel+".tmp");
         if(fs::is_symlink(tmp))throw std::runtime_error("geometry scene: temporary path is symlink");
         {std::ofstream f(tmp,std::ios::binary|std::ios::trunc);f<<scene.dump(1)<<"\n";f.close();if(!f)throw std::runtime_error("geometry scene: write failed");}

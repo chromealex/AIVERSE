@@ -262,6 +262,8 @@ void Renderer3D::shutdown() {
     if(programRetirement_ && !programRetirement_->drain())
         throw std::runtime_error(
             "Renderer3D shutdown: pending GPU shader/pipeline completion");
+    gpuHiZ_.releaseAfterIdle(*dev_);
+    gpuHiZEarly_={};gpuHiZReplay_.clear();gpuHiZRetests_=0;
     gpuModelCommands_.release(*dev_);
     persistentCull_.release(*dev_);
     if (shadowCompareView_.valid()) dev_->destroyTextureView(shadowCompareView_);
@@ -1254,8 +1256,11 @@ Renderer3D::ResidentMemoryStats Renderer3D::residentMemoryStats() const {
                  out.persistentUploadKnownBytes);
     addOwner(persistentCull_.ownedGpuMemoryStats(*dev_),
              out.persistentCullKnownBytes);
+    uint64_t hiZBytes=0;
+    addOwner(gpuHiZ_.memory(*dev_),hiZBytes);
     addOwner(gpuModelCommands_.ownedGpuMemoryStats(*dev_),
              out.gpuAuthoredKnownBytes);
+    out.gpuAuthoredKnownBytes=GpuOwnedMemoryCounter::saturatingAdd(out.gpuAuthoredKnownBytes,hiZBytes);
     // Exclusions: external asset Model meshes/textures, geometry upload
     // pools not directly owned by this renderer, transient Metal/GL
     // driver allocations, pipelines/shaders, and PRISMA-owned targets.
@@ -3004,6 +3009,51 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
             macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::CustomOpaque);break;
         }
     }
+    // Partition GPU-generated commands only on the ordinary offscreen
+    // opaque view. Other consumers retain the original immutable commands.
+    gpuHiZReplay_.clear();gpuHiZEarly_={};gpuHiZRetests_=0;
+    const auto hiZAttachments=[&] {
+        gfx::TextureInfo color{},depth{};
+        return dev_->textureInfo(mainPass.colorTarget,color) && dev_->textureInfo(mainPass.depthTarget,depth) &&
+            color.sampleCount==1 && depth.sampleCount==1 && depth.depthReplay && depth.format==gfx::PixelFormat::Depth &&
+            color.width==sw && color.height==sh && depth.width==sw && depth.height==sh;
+    };
+    const auto hiZInstances=[&]() -> std::span<const float> {
+        if(dev_->info().backend!=gfx::Backend::Metal)return {};
+        const uint32_t n=GpuTwoPassOcclusion::packable(gpuModelRecords_.size());
+        if(!n)return {};
+        // Skip the upload for LOD-only views and unrelated primitives.
+        // Final compatibility is checked against the actual sorted order.
+        constexpr auto size=GpuOcclusionSpan::batchSize;
+        bool possible=false;
+        for(size_t i=0;i+size<=gpuModelSlots_.size();++i){
+            const auto slot=gpuModelSlots_[i];
+            if(slot>=n||slot%size||gpuModelSlots_[i+size-1]!=slot+size-1)continue;
+            const auto& first=modelItems_[i];
+            if(!first.gpuLodAvailable && first.prim==modelItems_[i+size-1].prim &&
+               (first.flags&kDrawStatic)){possible=true;break;}
+        }
+        if(!possible)return {};
+        gpuIcbInstancesScratch_.resize(size_t(n)*36);
+        for(uint32_t i=0;i<gpuModelSlots_.size();++i){
+            const uint32_t slot=gpuModelSlots_[i];
+            if(slot<n&&!modelItems_[i].gpuLodAvailable)
+                packModelInstance(modelItems_[i],1,{1,1,1,1},gpuIcbInstancesScratch_.data()+slot*36);
+        }
+        return gpuIcbInstancesScratch_;
+    };
+    const bool hiZPrepared=gpuHiZEnabled_&&GpuDrawPolicy::current().hiZ&&gpuModelCommandsReady_&&
+        gpuEncodedBatches_.empty()&&!gpuAdaptiveInstancingFallback_&&
+        geometryMainView_&&!auxiliaryModelPass_&&
+        !capture&&!drawCallDebug_&&!studioDebugMode_&&!sceneSelectionOutline_&&
+        !macroSelectedCommands_.active()&&!macroOpaqueTilePass_&&!macroSurfaceRayEnabled_&&
+        mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
+        mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&sw>0&&sh>0&&hiZAttachments()&&
+        gpuHiZ_.begin(*dev_,gpuModelCommands_,gpuModelSubmission_,gpuModelRecords_.size(),
+                      viewProj_,uint32_t(sw),uint32_t(sh),hiZInstances());
+    auto* orderedLod=hiZPrepared ? gpuModelCommands_.lodRuns(gpuModelFrame_,gpuModelSubmission_) : nullptr;
+    const auto lodSource=hiZPrepared ? gpuHiZ_.early() : gfx::BufferHandle{};
+    if(orderedLod && lodSource.valid())prepareOrderedLod(*orderedLod,lodSource,lodSource,false);
     if(capture)capture=beginSceneCapture(sw,sh);
     if(capture)macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::SceneCapture);
     if (!capture) dev_->beginPass(mainPass);
@@ -3109,7 +3159,92 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         macroSurfaceRayWidth_,macroSurfaceRayHeight_,macroSurfaceRayMainPass_&&macroSurfaceRayAdaptive_):
         macro::fixedSurfaceRayLimits(rayCeiling);
     macroSurfaceRayBudget_.begin(rayCeiling,rayLimits);
+    const bool hiZPass=hiZPrepared&&!gbufferPass&&!surfaceGBufferStatus_.requested;
+    if(hiZPass){
+        gpuHiZEarly_=gpuHiZ_.early();
+        if(gpuHiZEarly_.valid())gpuHiZReplay_.reserve(gpuModelRecords_.size());
+    }
     renderModels(1);
+    gpuHiZEarly_={};
+    if(hiZPass){
+        dev_->endPass();
+        const auto deferred=gpuHiZ_.finish(*dev_,opaqueDepth);
+        if(orderedLod && orderedLod->submitted)
+            prepareOrderedLod(*orderedLod,deferred,lodSource,true);
+        auto resume=mainPass;resume.clearColorEnabled=false;resume.clearDepthEnabled=false;
+        dev_->beginPass(resume);dev_->setViewport({0,0,sw,sh});
+        uploadFrameUniforms(false);bindShadowMap(0);
+        currentPipe_={};lastItem_=nullptr;
+        // Re-bind only items whose early submission actually used the
+        // partition. The GPU zeroes non-candidates and still-hidden draws.
+        const auto original=gpuModelCommands_.output(gpuModelFrame_,gpuModelSubmission_);
+        for(size_t i=0;i<gpuHiZReplay_.size();){
+            const auto& span=gpuHiZReplay_[i];
+            if(span.mask==GpuOcclusionSpan::orderedMask){
+                ++i;
+                if(drawOrderedLod(*orderedLod,span.slot,true))continue;
+                // The late encoder can reject an entire run. Retry only the
+                // previously partitioned slots in the exact same order.
+                const auto& page=orderedLod->pages[span.slot];
+                for(const auto index:std::span(orderedLod->items).subspan(page.begin,page.end-page.begin)){
+                    const auto& item=modelItems_[index];
+                    const GpuOcclusionSpan retry{index,gpuModelSlots_[index],item.gpuLodPart ? 1u : 3u};
+                    GpuOcclusionSpan::Result sent{};
+                    if(drawModelBatch(&index,1,1,false)){
+                        sent=retry.submit(deferred,original,[&](auto args,size_t offset){
+                            return dev_->drawIndexedGpuIndirect(args,offset);
+                        });
+                        gpuHiZRetests_+=GpuOcclusionSpan::count(sent.partitioned);
+                        drawCalls_+=GpuOcclusionSpan::count(sent.issued);
+                        profile_.draws[1]+=GpuOcclusionSpan::count(sent.issued);
+                        lastItem_=&item;
+                    }
+                    if(sent.issued!=retry.mask){
+                        currentPipe_={};lastItem_=nullptr;
+                        drawModelBatch(&index,1,1);
+                    }
+                }
+                continue;
+            }
+            if (modelItems_[span.item].gpuLodFadeWidth>0) {
+                if (const size_t run=submitGpuLodRun({},std::span(gpuHiZReplay_).subspan(i),deferred,original)) {
+                    i+=run;
+                    continue;
+                }
+            }
+            ++i;
+            if(span.mask==GpuOcclusionSpan::batchMask){
+                uint32_t items[GpuOcclusionSpan::batchSize];
+                for(uint32_t k=0;k<GpuOcclusionSpan::batchSize;++k)items[k]=span.item+k;
+                if(drawModelBatch(items,GpuOcclusionSpan::batchSize,1,false,true) &&
+                   gpuHiZ_.drawPacked(*dev_,deferred,span.slot)){
+                    gpuHiZRetests_+=GpuOcclusionSpan::batchSize;
+                    ++drawCalls_;++profile_.draws[1];
+                    lastItem_=&modelItems_[span.item];
+                }else{
+                    currentPipe_={};lastItem_=nullptr;
+                    for(const auto item:items)drawModelBatch(&item,1,1);
+                }
+                continue;
+            }
+            GpuOcclusionSpan::Result result{};
+            if (drawModelBatch(&span.item,1,1,false)) {
+                result=span.submit(deferred,original,[&](auto args,size_t offset) {
+                    return dev_->drawIndexedGpuIndirect(args,offset);
+                });
+                gpuHiZRetests_+=GpuOcclusionSpan::count(result.partitioned);
+                drawCalls_+=GpuOcclusionSpan::count(result.issued);
+                profile_.draws[1]+=GpuOcclusionSpan::count(result.issued);
+                lastItem_=&modelItems_[span.item];
+            }
+            if(result.issued!=span.mask){
+                // Even the unpartitioned indirect route failed. An opaque
+                // CPU fallback cannot introduce holes or alpha overdraw.
+                currentPipe_={};lastItem_=nullptr;
+                drawModelBatch(&span.item,1,1);
+            }
+        }
+    }
     macroSurfaceRayMainPass_=false;
     macroReceiverMrtPass_=nullptr;
     const uint32_t opaqueEnd=profile_.triangles[1];

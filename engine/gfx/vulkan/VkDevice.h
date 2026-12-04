@@ -106,6 +106,7 @@ struct VTexture {
     int samples = 1; // multisampled render-only images cannot be bound as sampled textures
     TextureDimension dimension = TextureDimension::Texture2D;
     bool depth = false, renderTarget = false, generateMips = false, compressed = false, storage = false;
+    bool compareSampler = false;
     bool depthReadback = false; // exact D32 transfer-source usage was admitted
 };
 

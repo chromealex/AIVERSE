@@ -676,10 +676,11 @@
         {
           "status": "in-progress",
           "target": null,
+          "id": "nereid-ocean-acceptance",
           "title": "Приёмка LOD океана для больших миров",
           "titleEn": "Ocean LOD acceptance for large worlds",
-          "text": "Детализация океана меняется кольцами вокруг камеры. Осталось проверить вид из-под воды, стыки с рельефом в редакторе и изображение на мобильных GPU.",
-          "textEn": "Ocean detail changes in rings around the camera. Underwater views, terrain boundaries in the editor and mobile rendering still need review."
+          "text": "Проверили вид из-под воды и стыки с берегом в редакторе. На Galaxy A05s в сцене с океаном радиусом 6 км после прогрева получили 14,9–15,3 кадра/с вместо 14 при 1200 × 540. Без океана та же сцена даёт 56 кадров/с. Отрисовку воды нужно ускорить.",
+          "textEn": "Underwater views and shoreline joins passed review in the native renderer and editor. With a 6 km ocean, the 1200 × 540 Galaxy A05s scene now runs at 14.9–15.3 fps after warmup, up from 14 fps. The same scene without the ocean runs at 56 fps. Water rendering still needs optimization."
         },
         {
           "status": "done",
@@ -778,6 +779,22 @@
       ],
       "roadmap": [
         {
+          "id": "strata-metal-mesh",
+          "status": "in-progress",
+          "target": null,
+          "title": "Подготовка STRATA в редакторе и групповой запуск Mesh Shaders на Metal",
+          "titleEn": "Editor-cooked STRATA, meshlet reuse and instanced Metal mesh dispatch"
+        },
+        {
+          "id": "strata-two-pass-hiz",
+          "status": "in-progress",
+          "target": null,
+          "title": "Двухпроходное GPU-отсечение по глубине Hi-Z на Metal и Vulkan",
+          "titleEn": "Two-pass GPU occlusion with temporal Hi-Z on Metal and Vulkan",
+          "text": "Группировка видимых экземпляров LOD на GPU с сохранением порядка в обоих проходах Metal.",
+          "textEn": "Encode ordered visible LOD instances on the GPU in both Metal passes."
+        },
+        {
           "id": "impostor-mask-authoring",
           "status": "done",
           "title": "Выбор геометрии импостера по маске",
@@ -871,9 +888,9 @@
           "target": null,
           "id": "strata-default-enable",
           "title": "Включение по умолчанию",
-          "text": "На Galaxy A05s с исходным замком из 732 376 треугольников средняя частота в Android GLES выросла с 17,3 до 32,2–32,3 кадра/с. В первые пять секунд двух запусков получилось 24,1 и 27,8 кадра/с. Для включения по умолчанию ещё нужны стабильные 30 кадров/с на всём маршруте и замер пиковой памяти. В предыдущих тестах Vulkan показал 9,1 кадра/с, а Chrome в альбомной ориентации — 10,48 кадра/с в полёте.",
+          "text": "На Galaxy A05s исходный замок из 732 376 треугольников в Android GLES показал в среднем 33,8 и 34,3 кадра/с за 1 200 кадров после старта. В первые пять секунд — 30,1 и 28,6 кадра/с. Пиковая память процесса при загрузке составила около 1,20 ГиБ. Осталось добиться стабильных 30 кадров/с на всём маршруте и проверить бюджет памяти на остальных сценах. Предыдущие замеры Vulkan и Chrome в альбомной ориентации дали 9,1 и 10,48 кадра/с.",
           "titleEn": "On by default",
-          "textEn": "On Galaxy A05s, the original 732,376-triangle castle went from 17.3 to 32.2–32.3 fps on average in Android GLES. The first five seconds averaged 24.1 and 27.8 fps in two runs. Default enablement still needs sustained 30 fps on the full route and a peak memory measurement. Earlier tests reached 9.1 fps on Vulkan and 10.48 fps in flight in landscape Chrome."
+          "textEn": "On Galaxy A05s the original 732,376-triangle castle averaged 33.8 and 34.3 fps over 1,200 frames after startup in Android GLES. The first five seconds averaged 30.1 and 28.6 fps. Process memory peaked at about 1.20 GiB during loading. Sustained 30 fps over the whole route and memory checks on the other scenes remain open. Earlier runs reached 9.1 fps in Vulkan and 10.48 fps in landscape Chrome."
         }
       ],
       "taglineEn": "Virtualized geometry",
@@ -3928,6 +3945,7 @@
           "textEn": "Logical image loading reconstructs atlas entries, preserving minimap backgrounds in packaged builds."
         },
         {"id": "engine-brand-splash", "status": "done", "date": "2026-12-03", "title": "Заставка AIVERSE ENGINE при запуске", "titleEn": "AIVERSE ENGINE startup animation"},
+        {"id": "web-demo-portable", "status": "done", "date": "2026-12-04", "title": "Переносимые веб-демо", "titleEn": "Portable web demos", "text": "Лифт, 3D-модель в интерфейсе и музей загружают ресурсы из своих веб-пакетов. Демо можно разместить в подпапке сайта.", "textEn": "The lift, UI model viewer and museum load assets from their web packages, including when hosted in a subdirectory."},
         {"id": "site-brandbook", "status": "done", "text": "Брендбук и шаблоны логотипов для плагинов.", "textEn": "Brand guidelines and plugin logo templates.", "date": "2026-12-03", "title": "Брендбук и логотипы AIVERSE", "titleEn": "AIVERSE brand guide and logos"},
         {
           "id": "site-devlog-roadmap",
@@ -4072,6 +4090,15 @@
           "titleEn": "Keep GPU owners alive on failed Android exit barriers",
           "text": "Завершать процесс Android без удаления занятых GPU-ресурсов.",
           "textEn": "Keep GPU owners alive on failed Android exit barriers."
+        },
+        {
+          "id": "gpu-lod-crossfade",
+          "status": "in-progress",
+          "target": null,
+          "title": "Плавные переходы между уровнями детализации на GPU",
+          "titleEn": "GPU-driven dithered LOD transitions",
+          "text": "Объединить видимые GPU LOD в упорядоченные серии экземпляров на обоих проходах Hi-Z в Metal.",
+          "textEn": "Compact GPU-selected LOD ranges into ordered Metal instance runs on both Hi-Z passes."
         },
         {
           "id": "web-frame-upload-gl-errors",
@@ -4437,12 +4464,13 @@
           "date": "2026-11-25"
         },
         {
-          "status": "planned",
-          "target": null,
+          "id": "locomotion-map-contacts",
+          "status": "done",
+          "date": "2026-12-04",
           "title": "Уступы и вода на картах FPS",
           "titleEn": "Ledges and water in FPS maps",
-          "text": "Система движения поддерживает плавание и уступы. Осталось читать их разметку из карт FPS, как для лестниц.",
-          "textEn": "The movement system supports swimming and ledges. FPS maps still need to supply these tags as they do for ladders."
+          "text": "На картах с расширенным движением персонаж может ухватиться за отмеченный уступ, подтянуться или спрыгнуть. В водоёмах NEREID он переходит к плаванию и может нырять.",
+          "textEn": "With locomotion enabled, characters can grab marked ledges, climb up or let go. In NEREID water they can swim and dive."
         },
         {
           "id": "encounter-phase-determinism",

@@ -1,4 +1,5 @@
 #include "ActorModule.h"
+#include "engine/world/LocomotionMap.h"
 #include "engine/core/FixedMath.h"
 
 namespace aiverse::actor {
@@ -98,7 +99,7 @@ bool valid(const LocomotionBody& l){
 void hashLocomotionBody(Hasher& h,const LocomotionBody& l){
     lib::mechanics::hashLocomotion(h,l.state);h.v3(l.anchor);h.v3(l.groundNormal);h.u32(l.buttons);h.u32(l.life);h.u32(uint32_t(l.anchored)|uint32_t(l.ceiling)<<1);
 }
-void moveBodyModes(MotorBody& a,LocomotionBody& l,const Input& in,const MotorConfig& c,const lib::mechanics::LocomotionModeConfig& modes,const world::SpatialWorld& w,Fixed dt,Fixed limit) {
+void moveBodyModes(MotorBody& a,LocomotionBody& l,const Input& in,const MotorConfig& c,const lib::mechanics::LocomotionModeConfig& modes,const world::SpatialWorld& w,Fixed dt,Fixed limit,const world::LocomotionMap* contacts) {
     using namespace lib::mechanics;
     if(a.health<=0||a.vehicle||a.frozen)return;
     if(l.life!=a.life){l=LocomotionBody{};l.life=a.life;}   // a new life starts a new locomotion state
@@ -126,6 +127,20 @@ void moveBodyModes(MotorBody& a,LocomotionBody& l,const Input& in,const MotorCon
     li.dashPressed=(buttons&Dash)&&!(previous&Dash);
     li.jumpHeld=(buttons&Glide)!=0;
     auto& e=li.env;e.grounded=a.grounded;e.groundNormal=a.grounded?l.groundNormal:Vec3{Fixed{},1_fx,Fixed{}};e.ceiling=l.ceiling;
+    if(contacts){
+        contacts->sample(e,w,config,a.pos,c.radius);
+        if(crouch&&l.state.mode!=LocomotionMode::Ledge)e.ledge=false;
+        if(e.ledge){
+            li.grabPressed=in.action==Action::Interact;
+            li.dropPressed=crouch;
+            // Leave clearance for fixed-point rounding on the rise before sweeping forward.
+            if(l.state.mode==LocomotionMode::Ledge) e.ledgeHeight+=skin;
+        }
+        if(e.waterDepth>Fixed{}){
+            li.vertical=crouch?-1_fx:(buttons&Jump)?1_fx:0_fx;
+            if(l.state.mode==LocomotionMode::Swim)li.jumpPressed=li.jumpPressed&&!(previous&Jump);
+        }
+    }
     // Side walls: short probes along the wish and both sides of the horizontal velocity (wall slide / wall run).
     if(!a.grounded){
         const auto v=l.state.motion.velocity;Vec3 along{v.x,{},v.z};

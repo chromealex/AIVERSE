@@ -132,8 +132,8 @@ public:
     // the owner thread. Leaves any other source untouched (HLOD, geometry policies, auto/LOD routes).
     // Returns true when the source was prepared that way.
     static bool prepareStrataSourceOffThread(const Json& json,const std::string& file,Model& model);
-    // Worker-safe: the STRATA staging (cooked read, or the cluster build when the cook is missing or
-    // stale) of every source prepareStrataSourceOffThread prepared, with the cook folder and write
+    // Worker-safe archive reads. Missing or stale data stays on original geometry.
+    // Only offline hosts supply a non-empty cook destination. Use the same folder and write
     // directory loadImpl would use. Pass the result to loadPrepared: the owner thread then only
     // uploads. Returns null when the scene stages nothing off-thread (STRATA off, HLOD, auto select).
     static std::shared_ptr<strata::SceneStaging> stageStrataSourcesOffThread(
@@ -142,7 +142,7 @@ public:
     void loadPrepared(gfx::Device& dev,const Json& json,std::map<std::string,std::unique_ptr<Model>> models,size_t vertexBudget,const FileReader& reader,
                       std::shared_ptr<strata::SceneStaging> prestaged);
     // Write a cooked STRATA file for every source built at load (stale or missing cook): the next load
-    // reads it. Empty (default): no write. AIVERSE_STRATA_COOK_OUT overrides. Set before load.
+    // reads it. Empty (game default) disables both builds and writes. Set before load.
     void setStrataCookWriteDirectory(std::string directory){strataCookWriteDir_=std::move(directory);}
     const std::string& strataCookWriteDirectory() const {return strataCookWriteDir_;}
     // Per-source cooked read/write outcome of the last load (loaded / missing / stale + reason, times).

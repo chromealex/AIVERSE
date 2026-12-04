@@ -1,0 +1,14 @@
+2026-12-04 12:45:29.180 test[31758:11121157] Metal API Validation Enabled
+[gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+[metal-assets] libraries=0 sourceMisses=1 pipelines=1 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+frame 0: 0 green pixels
+frame 1: 0 green pixels
+frame 2: 45 green pixels
+frame 3: 0 green pixels
+frame 4: 45 green pixels
+frame 5: 0 green pixels
+frame 6: 1 green pixels
+frame 7: 0 green pixels
+frame 8: 1 green pixels
+PASS Metal Hi-Z: odd extents, cold start, occlusion, disocclusion, depth failure, bias, clip, inactive
+PASS-syntax

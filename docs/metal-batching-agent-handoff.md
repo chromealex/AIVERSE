@@ -566,3 +566,19 @@ work above never reached them. Not compiled or measured on a Mac by the assistan
 Check on the Mac: with `AIVERSE_FRAME_TRACE=1`, compare `[view-stages] objects`, `[view-objects]`
 and `[rts-view-cull]` against runs with the kill switches; pan the camera fast over shadows at a low
 sun, select/hover at screen edges, construction, deaths off screen, and secondary camera views.
+
+## GPU model LOD crossfade (2026-12-04, experimental)
+
+The Metal and Vulkan indirect paths accept rigid, static LOD chains with
+one compatible primitive per level. Automatic Metal selection requires
+model multi-draw enabled and a nonzero model LOD
+fade width. Leave GPU-encoded ICB, adaptive ICB and automatic batching off.
+The compute pass projects bounds, applies model LOD scale and the shared
+shadow floor, and chooses the two indirect commands and their complementary
+4x4 dither coverage. Both parts now participate in compatible Hi-Z passes. The CPU
+still prepares fallback state and shadows. Graphs, forced levels, other
+backends, deformation, encoded ICB instance tables and unverified variants
+retain existing paths. This does not alter STRATA cluster simplification.
+Build with AIVERSE_STRATA_METAL_GPU_TESTS=ON and run aiverse_metal_lod_fade.
+The test reads back a diagnostic 4x4 target. Runtime uses no such readback.
+A representative scene timing comparison and merged-tree gate remain open.

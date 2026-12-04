@@ -1,0 +1,13 @@
+{
+  "sha": "8e92526b506250a728e1419208804b292f5286bb",
+  "argv": [
+    "env",
+    "D=$B/../proof-vk",
+    "bash",
+    "-ec",
+    "export AIVERSE_VK_SPV_DIR=\"$D/final-spv\";\"$D/mesh\";count=0;for f in \"$D\"/final-spv/*.spv; do spirv-val --target-env vulkan1.1spv1.4 \"$f\";shasum -a 256 \"$f\";count=$((count+1));done;test $count = 12;echo \"PASS $count SPIR-V modules\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/strata-linked-spv.log.txt",
+  "sha256": "453af41121f1821c6951336fb1285f650bf1d090dfaf3970dad2528844ee1ddc"
+}

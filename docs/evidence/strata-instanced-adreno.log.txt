@@ -1,0 +1,37 @@
+-- Configuring done (0.4s)
+-- Generating done (0.2s)
+-- Build files have been written to: $BUILD_VOLUME/AIVERSE-builds/strata-metal-mesh/perf/instanced-android/build
+ninja: no work to do.
+SM-A057F
+vulkan_lod_fade: 1 file pushed, 0 skipped. 156.5 MB/s (40296024 bytes in 0.246s)
+[gfx] Vulkan: R8G8B8A8_USCALED vertex attributes unsupported, UByte4 inputs are read as UNORM and rescaled in the vertex shader
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+[gfx] Vulkan: R8G8B8A8_USCALED vertex attributes unsupported, UByte4 inputs are read as UNORM and rescaled in the vertex shader
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+PASS Vulkan LOD compute, model shader and dither probe compilation
+PASS Vulkan Adreno (TM) 610 / 1.1.128 grouped=0: 16 x 16 complementary pixels, pair tags, frustum rejection, pooled input
+PASS Vulkan LOD compute, model shader and dither probe compilation
+PASS Vulkan Adreno (TM) 610 / 1.1.128 grouped=1: 16 x 16 complementary pixels, pair tags, frustum rejection, pooled input
+[gfx] Vulkan: R8G8B8A8_USCALED vertex attributes unsupported, UByte4 inputs are read as UNORM and rescaled in the vertex shader
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+[gfx] Vulkan: R8G8B8A8_USCALED vertex attributes unsupported, UByte4 inputs are read as UNORM and rescaled in the vertex shader
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+PASS Vulkan LOD compute, model shader and dither probe compilation
+PASS Vulkan Adreno (TM) 610 / 1.1.128 grouped=0: 16 x 16 complementary pixels, pair tags, frustum rejection, pooled input
+PASS Vulkan LOD compute, model shader and dither probe compilation
+PASS Vulkan Adreno (TM) 610 / 1.1.128 grouped=1: 16 x 16 complementary pixels, pair tags, frustum rejection, pooled input
+vulkan_two_pass_hiz: 1 file pushed, 0 skipped. 146.6 MB/s (40121888 bytes in 0.261s)
+[gfx] Vulkan: R8G8B8A8_USCALED vertex attributes unsupported, UByte4 inputs are read as UNORM and rescaled in the vertex shader
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+PASS Vulkan Hi-Z shader compilation
+PASS Vulkan two-pass Hi-Z: 33x17, both middle LOD slots of four levels, hidden, disocclusion, bias, clip crossing, depth loss
+vulkan_tests: 1 file pushed, 0 skipped. 34.3 MB/s (40888272 bytes in 1.136s)
+[gfx] Vulkan: R8G8B8A8_USCALED vertex attributes unsupported, UByte4 inputs are read as UNORM and rescaled in the vertex shader
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+Vulkan Adreno (TM) 610 / 1.1.128
+dynamic buffer versions: 12/12 frames match
+Vulkan backend: 0 errors
+indexed_regression: 1 file pushed, 0 skipped. 155.1 MB/s (39944776 bytes in 0.246s)
+[gfx] Vulkan: R8G8B8A8_USCALED vertex attributes unsupported, UByte4 inputs are read as UNORM and rescaled in the vertex shader
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+PASS: Vulkan Adreno (TM) 610 / 1.1.128, four indexed frames identical (stream/table/invalid range)

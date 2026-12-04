@@ -1,0 +1,13 @@
+{
+  "sha": "7cdf10febc74f8b6e233b7ff6fa12908bc0c76de",
+  "argv": [
+    "env",
+    "B=$B",
+    "bash",
+    "-ec",
+    "cd \"$B\"; ./aiverse_strata_cooked_tests; AIVERSE_STRATA_RASTER_CAPTURE_PREFIX=\"$B/stage-on\" AIVERSE_REQUIRE_MESH=1 ./aiverse_strata_metal_portable_parity; AIVERSE_STRATA_RASTER_CAPTURE_PREFIX=\"$B/stage-off\" AIVERSE_METAL_MESH=off ./aiverse_strata_metal_portable_parity; cmp stage-on-strata-fine.ppm stage-off-strata-fine.ppm; cmp stage-on-strata-coarse.ppm stage-off-strata-coarse.ppm"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/strata-metal-mesh-m3.log.txt",
+  "sha256": "78cbd18f73f5b79de98c38cdec2d0c3f10b7d1701f0fa97c98aa0ba07867c755"
+}

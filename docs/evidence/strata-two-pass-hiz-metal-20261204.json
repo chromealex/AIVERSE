@@ -1,0 +1,11 @@
+{
+  "sha": "e6158f83c0d11934b171782fb4bb51bb367348e8",
+  "argv": [
+    "sh",
+    "-ec",
+    "clang++ -std=c++20 -arch arm64 -I. -fobjc-arc tests/render/metal_two_pass_hiz.mm engine/gfx/metal/GfxMetal.mm -framework Metal -framework QuartzCore -framework Foundation -o \"$B/test\" && MTL_DEBUG_LAYER=1 \"$B/test\" && clang++ -std=c++20 -arch arm64 -I. -Ithird_party/imgui -Ithird_party/lua -Ithird_party/meshoptimizer/src -DAIVERSE_STRATA_STAGING_ENABLED=1 -fsyntax-only engine/render/Renderer3D.cpp engine/render/Renderer3DModels.cpp && echo PASS-syntax"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/strata-two-pass-hiz-metal-20261204.log.txt",
+  "sha256": "07d214aadd0859c5eb14e225b4b7697531512e93fa04ceb88e067b4f59fe0a8f"
+}

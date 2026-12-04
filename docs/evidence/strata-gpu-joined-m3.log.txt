@@ -1,0 +1,145 @@
+UpdateCTestConfiguration  from :$B/DartConfiguration.tcl
+UpdateCTestConfiguration  from :$B/DartConfiguration.tcl
+Test project $B
+Constructing a list of tests
+Done constructing a list of tests
+Updating test list for fixtures
+Added 0 tests to meet fixture requirements
+Checking test dependency graph...
+Checking test dependency graph end
+test 42
+    Start  42: model_batching_policy
+
+42: Test command: $B/aiverse_model_batching_policy_tests
+42: Working Directory: $B
+42: Test timeout computed to be: 10000000
+42: engine model batching policy: PASS
+1/8 Test  #42: model_batching_policy ............   Passed    0.18 sec
+test 304
+    Start 304: strata_model_adapter
+
+304: Test command: $B/aiverse_strata_model_adapter_tests
+304: Working Directory: $B
+304: Test timeout computed to be: 10000000
+2/8 Test #304: strata_model_adapter .............   Passed    0.01 sec
+test 305
+    Start 305: strata_cooked
+
+305: Test command: $B/aiverse_strata_cooked_tests
+305: Working Directory: $B
+305: Test timeout computed to be: 10000000
+305: key in this process:  c313b936f77adbca c2cc534a3cdb4375 0df6ff6530d2a0c2 0d9e1c53507b23a3 22bfeb325e6f8e35 bc69286e473ee5e5 fc046c617dd7550e
+305: key in child process: c313b936f77adbca c2cc534a3cdb4375 0df6ff6530d2a0c2 0d9e1c53507b23a3 22bfeb325e6f8e35 bc69286e473ee5e5 fc046c617dd7550e
+305: strata_cooked: OK
+3/8 Test #305: strata_cooked ....................   Passed    0.11 sec
+test 312
+    Start 312: strata_portable
+
+312: Test command: $B/aiverse_strata_portable_tests
+312: Working Directory: $B
+312: Test timeout computed to be: 10000000
+4/8 Test #312: strata_portable ..................   Passed    0.00 sec
+test 316
+    Start 316: strata_disk_pages
+
+316: Test command: $B/aiverse_strata_disk_pages_tests
+316: Working Directory: $B
+316: Test timeout computed to be: 10000000
+5/8 Test #316: strata_disk_pages ................   Passed    0.01 sec
+test 318
+    Start 318: metal_lod_fade
+
+318: Test command: $B/aiverse_metal_lod_fade
+318: Working Directory: $B
+318: Test timeout computed to be: 10000000
+318: 2026-12-04 12:51:27.549 aiverse_metal_lod_fade[52545:11179307] Metal API Validation Enabled
+318: PASS Apple M3 Ultra: compute, compact, indirect raster, 8 x 16 complementary pixels
+6/8 Test #318: metal_lod_fade ...................   Passed    0.24 sec
+test 319
+    Start 319: strata_metal_two_pass_hiz
+
+319: Test command: $B/aiverse_metal_two_pass_hiz
+319: Working Directory: $B
+319: Test timeout computed to be: 60
+319: 2026-12-04 12:51:27.813 aiverse_metal_two_pass_hiz[52546:11179319] Metal API Validation Enabled
+319: [gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+319: [metal-assets] libraries=0 sourceMisses=1 pipelines=1 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+319: frame 0: 0 green pixels
+319: frame 1: 0 green pixels
+319: frame 2: 45 green pixels
+319: frame 3: 0 green pixels
+319: frame 4: 45 green pixels
+319: frame 5: 0 green pixels
+319: frame 6: 1 green pixels
+319: frame 7: 0 green pixels
+319: frame 8: 1 green pixels
+319: PASS Metal Hi-Z: odd extents, cold start, occlusion, disocclusion, depth failure, bias, clip, inactive
+7/8 Test #319: strata_metal_two_pass_hiz ........   Passed    0.32 sec
+test 488
+    Start 488: strata_editor
+
+488: Test command: $B/aiverse_strata_editor_test
+488: Working Directory: $B
+488: Test timeout computed to be: 10000000
+8/8 Test #488: strata_editor ....................   Passed    0.42 sec
+
+The following tests passed:
+	model_batching_policy
+	strata_model_adapter
+	strata_cooked
+	strata_portable
+	strata_disk_pages
+	metal_lod_fade
+	strata_metal_two_pass_hiz
+	strata_editor
+
+100% tests passed, 0 tests failed out of 8
+
+Label Time Summary:
+GPU       =   0.32 sec*proc (1 test)
+METAL     =   0.32 sec*proc (1 test)
+STRATA    =   0.32 sec*proc (1 test)
+
+Total Test time (real) =   1.33 sec
+2026-12-04 12:51:28.700 aiverse_strata_metal_portable_parity[52551:11179426] Metal API Validation Enabled
+[gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+STRATA cook quad.obj: loaded cache/strata-9fdc6ea39dcdd765.stratack (0.0 MB, 0.0 ms, 2 triangles)
+STRATA cook quad.obj: not found: cache/strata-9fdc6ea39dcdd765.stratack, using original model
+STRATA cook quad.obj: not a STRATA cooked asset, using original model
+[metal-assets] libraries=0 sourceMisses=12 pipelines=17 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+[strata-portable] capture requested mode=empty frame=4 shadow=0 opaque=0
+[strata-portable] capture received mode=empty callback_frame=4 bytes=1920000
+[strata-portable] capture requested mode=legacy frame=15 shadow=1 opaque=1
+[strata-portable] capture received mode=legacy callback_frame=16 bytes=1920000
+[strata-portable] capture requested mode=strata-fine frame=26 shadow=2 opaque=2
+[strata-portable] capture received mode=strata-fine callback_frame=26 bytes=1920000
+[strata-portable] capture requested mode=strata-coarse frame=37 shadow=1 opaque=1
+[strata-portable] capture received mode=strata-coarse callback_frame=37 bytes=1920000
+[strata-portable] Legacy/Fine changed_channels=0
+[strata-portable] Legacy/Coarse changed_channels=0
+[strata-portable] PASS: real Renderer3D legacy vs fine/coarse source-page pixel parity
+[strata-portable] PASS: sun shadow and main passes submitted through same renderer
+[strata-portable] PASS: exclusive one-ModelDraw-per-frame, no second GPU geometry pool
+[strata-portable] mesh draws=35
+[strata-portable] status=PASSED frames=44
+2026-12-04 12:51:32.477 aiverse_strata_metal_portable_parity[52583:11179761] Metal API Validation Enabled
+[gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+STRATA cook quad.obj: loaded cache/strata-9fdc6ea39dcdd765.stratack (0.0 MB, 0.0 ms, 2 triangles)
+STRATA cook quad.obj: not found: cache/strata-9fdc6ea39dcdd765.stratack, using original model
+STRATA cook quad.obj: not a STRATA cooked asset, using original model
+[metal-assets] libraries=0 sourceMisses=11 pipelines=16 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+[strata-portable] capture requested mode=empty frame=4 shadow=0 opaque=0
+[strata-portable] capture received mode=empty callback_frame=4 bytes=1920000
+[strata-portable] capture requested mode=legacy frame=15 shadow=1 opaque=1
+[strata-portable] capture received mode=legacy callback_frame=15 bytes=1920000
+[strata-portable] capture requested mode=strata-fine frame=26 shadow=2 opaque=2
+[strata-portable] capture received mode=strata-fine callback_frame=26 bytes=1920000
+[strata-portable] capture requested mode=strata-coarse frame=37 shadow=1 opaque=1
+[strata-portable] capture received mode=strata-coarse callback_frame=37 bytes=1920000
+[strata-portable] Legacy/Fine changed_channels=0
+[strata-portable] Legacy/Coarse changed_channels=0
+[strata-portable] PASS: real Renderer3D legacy vs fine/coarse source-page pixel parity
+[strata-portable] PASS: sun shadow and main passes submitted through same renderer
+[strata-portable] PASS: exclusive one-ModelDraw-per-frame, no second GPU geometry pool
+[strata-portable] mesh draws=0
+[strata-portable] status=PASSED frames=44

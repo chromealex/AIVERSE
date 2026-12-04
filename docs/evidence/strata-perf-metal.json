@@ -1,0 +1,13 @@
+{
+  "sha": "02b1ed8fd8e5499eb55f443d11feacf8bf8668a5",
+  "argv": [
+    "env",
+    "B=$B",
+    "bash",
+    "-ec",
+    "set -eu\nP=/opt/homebrew/bin/python3.11\nMTL_DEBUG_LAYER=1 ctest --test-dir \"$B\" --output-on-failure -V -R '^(strata_(model_adapter|cooked|disk_pages|portable|editor|metal_two_pass_hiz)|metal_lod_fade|model_batching_policy)$'\n(\n cd \"$B\"\n export MTL_DEBUG_LAYER=1\n AIVERSE_REQUIRE_MESH=1 AIVERSE_STRATA_RASTER_CAPTURE_PREFIX=\"$B/table-on\" ./aiverse_strata_metal_portable_parity\n AIVERSE_TEST_RAW_INDICES=1 AIVERSE_REQUIRE_MESH=1 AIVERSE_STRATA_RASTER_CAPTURE_PREFIX=\"$B/table-raw\" ./aiverse_strata_metal_portable_parity\n AIVERSE_METAL_MESH=off AIVERSE_STRATA_RASTER_CAPTURE_PREFIX=\"$B/table-off\" ./aiverse_strata_metal_portable_parity\n for mode in fine coarse;do\n   for type in off raw;do cmp \"table-on-strata-$mode.ppm\" \"table-$type-strata-$mode.ppm\";done\n   shasum -a 256 table-*-strata-$mode.ppm\n done\n)\n\"$P\" tests/strata_cook_mcp.py \"$B/aiversemcp\" \"$PWD\"\n\"$P\" tools/mcp/audit_registry.py \"$B/aiversemcp\" --engine .\n"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/strata-perf-metal.log.txt",
+  "sha256": "93602930e7d422a8e81a5e2c8f12e92a51efe62f383124c8770f5842064554c6"
+}

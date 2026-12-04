@@ -1,0 +1,3 @@
+ld: warning: object file ($B/libaiverse_engine.a[2](Fixed.cpp.o)) was built for newer 'macOS' version (15.6) than being linked (15.0)
+ld: warning: object file ($B/libaiverse_engine.a[4](Json.cpp.o)) was built for newer 'macOS' version (15.6) than being linked (15.0)
+rt_material_tables: PASS

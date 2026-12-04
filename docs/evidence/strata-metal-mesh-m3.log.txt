@@ -1,0 +1,43 @@
+key in this process:  c313b936f77adbca c2cc534a3cdb4375 0df6ff6530d2a0c2 0d9e1c53507b23a3 22bfeb325e6f8e35 bc69286e473ee5e5 fc046c617dd7550e
+key in child process: c313b936f77adbca c2cc534a3cdb4375 0df6ff6530d2a0c2 0d9e1c53507b23a3 22bfeb325e6f8e35 bc69286e473ee5e5 fc046c617dd7550e
+strata_cooked: OK
+[gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+STRATA cook quad.obj: loaded cache/strata-9fdc6ea39dcdd765.stratack (0.0 MB, 0.0 ms, 2 triangles)
+STRATA cook quad.obj: not found: cache/strata-9fdc6ea39dcdd765.stratack, using original model
+STRATA cook quad.obj: not a STRATA cooked asset, using original model
+[metal-assets] libraries=0 sourceMisses=12 pipelines=17 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+[strata-portable] capture requested mode=empty frame=4 shadow=0 opaque=0
+[strata-portable] capture received mode=empty callback_frame=5 bytes=1920000
+[strata-portable] capture requested mode=legacy frame=15 shadow=1 opaque=1
+[strata-portable] capture received mode=legacy callback_frame=16 bytes=1920000
+[strata-portable] capture requested mode=strata-fine frame=26 shadow=2 opaque=2
+[strata-portable] capture received mode=strata-fine callback_frame=26 bytes=1920000
+[strata-portable] capture requested mode=strata-coarse frame=37 shadow=1 opaque=1
+[strata-portable] capture received mode=strata-coarse callback_frame=37 bytes=1920000
+[strata-portable] Legacy/Fine changed_channels=0
+[strata-portable] Legacy/Coarse changed_channels=0
+[strata-portable] PASS: real Renderer3D legacy vs fine/coarse source-page pixel parity
+[strata-portable] PASS: sun shadow and main passes submitted through same renderer
+[strata-portable] PASS: exclusive one-ModelDraw-per-frame, no second GPU geometry pool
+[strata-portable] mesh draws=35
+[strata-portable] status=PASSED frames=44
+[gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+STRATA cook quad.obj: loaded cache/strata-9fdc6ea39dcdd765.stratack (0.0 MB, 0.0 ms, 2 triangles)
+STRATA cook quad.obj: not found: cache/strata-9fdc6ea39dcdd765.stratack, using original model
+STRATA cook quad.obj: not a STRATA cooked asset, using original model
+[metal-assets] libraries=0 sourceMisses=11 pipelines=16 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+[strata-portable] capture requested mode=empty frame=4 shadow=0 opaque=0
+[strata-portable] capture received mode=empty callback_frame=4 bytes=1920000
+[strata-portable] capture requested mode=legacy frame=15 shadow=1 opaque=1
+[strata-portable] capture received mode=legacy callback_frame=16 bytes=1920000
+[strata-portable] capture requested mode=strata-fine frame=26 shadow=2 opaque=2
+[strata-portable] capture received mode=strata-fine callback_frame=27 bytes=1920000
+[strata-portable] capture requested mode=strata-coarse frame=37 shadow=1 opaque=1
+[strata-portable] capture received mode=strata-coarse callback_frame=37 bytes=1920000
+[strata-portable] Legacy/Fine changed_channels=0
+[strata-portable] Legacy/Coarse changed_channels=0
+[strata-portable] PASS: real Renderer3D legacy vs fine/coarse source-page pixel parity
+[strata-portable] PASS: sun shadow and main passes submitted through same renderer
+[strata-portable] PASS: exclusive one-ModelDraw-per-frame, no second GPU geometry pool
+[strata-portable] mesh draws=0
+[strata-portable] status=PASSED frames=44

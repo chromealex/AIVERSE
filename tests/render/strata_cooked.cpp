@@ -187,6 +187,7 @@ int main(int argc, char** argv) {
         load.setTolerateSourceSeamDefects(true);
         std::vector<std::string> log;
         auto io = folderIo(dir, false);
+        io.cookedOnly = true;
         io.log = [&](const std::string& line) { log.push_back(line); };
         load.setCookIo(io);
         for (const auto& [name, model] : models) assert(load.stage(name, model));
@@ -198,6 +199,27 @@ int main(int argc, char** argv) {
         assert(rebuilt == 0);
         for (const auto& [name, model] : models) assert(load.find(name)->primitives.at(0).geometry.indices == builtIndices[name]);
         assert(log.size() == 3 && log[0].find(": loaded cooked/") != std::string::npos);
+    }
+    // Runtime never repairs a missing, stale or corrupt archive, even if
+    // the underlying filesystem is writable.
+    for (int mode=0; mode<4; ++mode) {
+        SceneStaging runtime;
+        runtime.setAllowPreparedRootLods(true);
+        runtime.setTolerateSourceSeamDefects(true);
+        auto io=folderIo(dir,false);
+        io.cookedOnly=true;
+        auto model=models.at("strata/a.gltf");
+        if (mode==0) io.read={};
+        if (mode==1) io.read=[](const auto&,std::string&){return false;};
+        if (mode==2) io.read=[](const auto&,std::string& s){s="bad";return true;};
+        if (mode==3) model.vertices[5].nrm={0,0.8f,0.6f};
+        runtime.setCookIo(io);
+        assert(!runtime.stage("strata/a.gltf",model));
+        assert(!runtime.find("strata/a.gltf"));
+        assert(runtime.stats().buildMs==0 && runtime.stats().cookedWrittenSources==0);
+        assert(runtime.cookRecords().size()==1);
+        assert(runtime.cookRecords()[0].status==(mode==3 ? CookRecord::Status::Stale :
+            mode==2 ? CookRecord::Status::Rejected : CookRecord::Status::Missing));
     }
     // 3. A changed source is stale with the reason and the last build time; a refresh rewrites it.
     {
@@ -244,7 +266,27 @@ int main(int argc, char** argv) {
         assert(why.find("version 9") != std::string::npos);
         assert(!decodeCookedAsset(std::string(64, 'x'), bkey, out, &why, &reject) && reject == CookReject::Format);
         // Format 1 (no key components): still loads when the signature matches.
-        std::string v1 = good;
+        uint64_t tail=0;
+        std::memcpy(&tail,good.data()+good.size()-16,8);
+        const size_t start=good.size()-16-tail;
+        std::string v1=good;
+        v1.erase(start,tail+8);
+        v1[8]=2;
+        assert(decodeCookedAsset(v1,bkey,out,&why,&reject) && out.primitives[0].meshWords.empty());
+        std::string bad=good;
+        uint64_t spans=0;
+        std::memcpy(&spans,bad.data()+start,8);
+        const size_t words=start+16+8*spans;
+        uint32_t triangles=0;
+        std::memcpy(&triangles,bad.data()+words+4,4);
+        bad.at(words+4*triangles)=char(255);
+        assert(!decodeCookedAsset(bad,bkey,out,&why,&reject) && reject==CookReject::Corrupt);
+        bad=good;
+        bad.at(words+8)=65;
+        assert(!decodeCookedAsset(bad,bkey,out,&why,&reject));
+        bad=good;
+        bad.at(words)^=1;
+        assert(!decodeCookedAsset(bad,bkey,out,&why,&reject));
         const size_t header = 8 + 4 + 8, extra = 8 * 8 + 4 + 8;
         v1.erase(header, extra);
         const uint32_t one = 1; std::memcpy(&v1[8], &one, 4);

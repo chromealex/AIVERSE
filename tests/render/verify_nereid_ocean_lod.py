@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Real native GPU acceptance: NEREID open-sea LOD over a large world.
-Usage: python3 verify_nereid_ocean_lod.py /absolute/renderbench /KINGSTON/output [runs]
+Usage: python3 verify_nereid_ocean_lod.py <renderbench> <output> [runs]
 Variants: legacy 256 m patch (default), legacy 6 km uniform tiled patch, 6 km
 stitched LOD rings, and no water (reference). Cameras sit ~3.9 km from the
 origin: a low camera just before a legacy patch-cell switch, a high camera and
@@ -62,6 +62,29 @@ def mean_diff(a, b):
     return sum(abs(x-y) for x, y in zip(a[2], b[2]))/len(a[2])
 
 
+def write_markers(path, island, boundary):
+    # Vertical panels straddle the surface. A uniform sky cannot demonstrate
+    # underwater contrast or catch a missing submerged geometry pass.
+    vertices, indices = [], []
+    for dx, bottom, dz, width, height in [(4, -8, -1, 2, 13), (6, -7, -5, 2, 10), (5, -6, 3, 1, 4)]:
+        i = len(vertices) // 3
+        for y, z in [(0, 0), (0, width), (height, width), (height, 0)]:
+            vertices.extend([boundary + dx, bottom + y, OZ + dz + z])
+        indices.extend([i, i+1, i+2, i, i+2, i+3])
+    model = json.loads(json.dumps(island))
+    raw = struct.pack(f'<{len(vertices)}f{len(indices)}H', *vertices, *indices)
+    model['buffers'] = [dict(byteLength=len(raw), uri='data:application/octet-stream;base64,' + base64.b64encode(raw).decode())]
+    split = len(vertices) * 4
+    model['bufferViews'] = [dict(buffer=0, byteLength=split), dict(buffer=0, byteOffset=split, byteLength=len(raw)-split)]
+    model['accessors'][0].update(count=len(vertices)//3, min=[min(vertices[i::3]) for i in range(3)],
+                                 max=[max(vertices[i::3]) for i in range(3)])
+    model['accessors'][1]['count'] = len(indices)
+    model['materials'] = [dict(doubleSided=True, pbrMetallicRoughness=dict(
+        baseColorFactor=[1, .75, .22, 1], metallicFactor=0, roughnessFactor=1))]
+    model['meshes'][0]['primitives'][0]['material'] = 0
+    path.write_text(json.dumps(model))
+
+
 def main():
     binary, out = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
     runs = int(sys.argv[3]) if len(sys.argv) > 3 else 3
@@ -96,8 +119,10 @@ def main():
                           lod='medium', rippleTileGrid=4),
     }
 
-    def render(name, surface, cam, eye=None, samples=30):
+    def render(name, surface, cam, eye=None, samples=30, model=None):
         scene = json.loads(json.dumps(base))
+        if model is not None:
+            scene['model'] = str(model)
         if surface is not None:
             scene['nereidWater'] = {'surfaces': [surface]}
         if eye is not None:
@@ -160,12 +185,34 @@ def main():
         pops[label] = round(mean_diff(imgs[0], imgs[1]), 4)
     print('ring rebuild image change', pops, flush=True)
     low, ring = results['low-cell-edge'], results['low-cell-edge']['rings6000']
+    markers = out/'markers.gltf'
+    write_markers(markers, gltf, x0)
+    views, submerged = {}, {}
+    for name, height, dx in [('dry', -4, 0), ('above', 2, 0), ('near', -.35, 0), ('deep', -4, 0),
+                             ('below', -205, 0), ('left', -4, -.2), ('right', -4, .2)]:
+        x = x0 + dx
+        eye = ([x, height, OZ], [x+16, height+5, OZ])
+        surface = None if name == 'dry' else variants['rings6000']
+        report, img = render('marker-'+name, surface, 0, eye, model=markers)
+        views[name] = img
+        submerged[name] = dict(active=report['cameraUnderwater'], blend=report['underwaterBlend'],
+                               redContrast=round(statistics.pstdev(img[2][::30]), 4))
+    submerged['crossingDelta'] = round(mean_diff(views['left'], views['right']), 4)
+    submerged['dryDelta'] = round(mean_diff(views['deep'], views['dry']), 4)
+    print('submerged views', submerged, flush=True)
     verdict = {
+        'outsideWaterClear': all(submerged[k]['active'] is False and submerged[k]['blend'] == 0
+                                 for k in ('above', 'dry', 'below')),
+        'submergedVolumeActive': all(submerged[k]['active'] is True and 0 < submerged[k]['blend'] <= 1
+                                      for k in ('deep', 'near', 'left', 'right')),
+        'markersAttenuated': submerged['dryDelta'] > 10 and
+                             0.5 < submerged['deep']['redContrast'] < submerged['near']['redContrast'],
+        'submergedRebuildNoPop': submerged['crossingDelta'] < 1.0,
         'ringsCoverAllCameras': all(results[c['name']]['rings6000']['oceanCoverageWithinRadius'] >= 0.99 for c in cameras),
         'ringTrianglesBounded': all(results[c['name']]['rings6000']['waterTriangles'] < 20000 for c in cameras),
         'ringRebuildNoPop': pops['crossing'] <= pops['inside']*1.5+0.5,
     }
-    (out/'ocean-lod-results.json').write_text(json.dumps({'binary': str(binary), 'runs': runs, 'cameras': cameras,
+    (out/'ocean-lod-results.json').write_text(json.dumps({'binary': binary.name, 'submerged': submerged, 'runs': runs, 'cameras': cameras,
         'results': results, 'ringRebuildImageChange': pops, 'verdict': verdict}, indent=2))
     assert all(verdict.values()), verdict
     print('PASS', verdict)

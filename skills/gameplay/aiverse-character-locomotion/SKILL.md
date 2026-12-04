@@ -19,6 +19,14 @@ declared dependencies are selected. See `skills/catalog.json` for dependency and
 
 ## Mode machine (slopes, ledges, ladders, swimming, climbing, mantle, dash, wall moves, grapple)
 
+For the actor host with `rules.locomotion`, mark an existing axis-aligned map box with
+`"ledge":true` and author pools as `NereidWater` components. See the examples in `docs/fps.md`.
+Studio exposes **Allow ledge grab** on Box Collider. For MCP use `actor_get`, change only the
+selected box in the returned map and call `actor_set` with the complete map. Read back before
+`map_save`. Use `world::LocomotionMap::read` once at map load and share immutable contact data with prediction.
+Do not mirror water bounds in actor rules. Check both paths with `aiverse_fps_tests --locomotion-only`.
+
+
 Include `engine/mechanics/LocomotionModes.h` (plus `genre/Persistence.h` for save/load). Use it
 instead of writing per-game ladder/ledge/swim/climb code; `stepMotion` remains the ground/air core.
 

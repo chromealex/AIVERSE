@@ -1,0 +1,214 @@
+// Opt-in EGL test. Build with C++20, the repository include root, EGL and GLESv3.
+// An optional argument supplies a previously exported production kLitFS body.
+#include "engine/gfx/ColorSpace.h"
+#include "engine/render/Shaders.h"
+#include <EGL/egl.h>
+#include <GLES3/gl3.h>
+#include <algorithm>
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <vector>
+
+namespace {
+constexpr int width=256, height=144;
+using Vec=std::array<float,4>;
+using Image=std::vector<unsigned char>;
+using namespace aiverse::render::shaders;
+void require(bool ok, const char* message) {
+    if (!ok) { std::fprintf(stderr,"FAIL: %s\n",message); std::exit(1); }
+}
+
+GLuint program(bool hdr, bool mobile, bool hardware, const std::string& fragment) {
+    const std::string prefix=std::string("#version 300 es\nprecision highp float;\nprecision highp int;\n")+
+        (hardware ? "#define AIVERSE_HW_SHADOW 1\n" : "")+aiverse::gfx::colorShaderPrefix(false,hdr);
+    GLuint p=glCreateProgram();
+    for (auto type : {GL_VERTEX_SHADER,GL_FRAGMENT_SHADER}) {
+        GLuint shader=glCreateShader(type);
+        const auto source=prefix+(type==GL_VERTEX_SHADER ? std::string(kLitVS) :
+            (mobile ? "#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n" : "")+fragment);
+        const char* code=source.c_str();
+        glShaderSource(shader,1,&code,nullptr);
+        glCompileShader(shader);
+        GLint ok=0;
+        glGetShaderiv(shader,GL_COMPILE_STATUS,&ok);
+        char log[4096]={};
+        if (!ok) glGetShaderInfoLog(shader,sizeof(log),nullptr,log);
+        require(ok,log);
+        glAttachShader(p,shader);
+        glDeleteShader(shader);
+    }
+    glLinkProgram(p);
+    GLint linked=0;
+    glGetProgramiv(p,GL_LINK_STATUS,&linked);
+    char log[4096]={};
+    if (!linked) glGetProgramInfoLog(p,sizeof(log),nullptr,log);
+    require(linked,log);
+    glUseProgram(p);
+    for (int i=0;i<7;++i)
+        glUniform1i(glGetUniformLocation(p,("tex"+std::to_string(i)).c_str()),i);
+    for (int i=0;i<3;++i) {
+        GLuint block=glGetUniformBlockIndex(p,("U"+std::to_string(i)).c_str());
+        require(block!=GL_INVALID_INDEX,"missing production uniform block");
+        glUniformBlockBinding(p,block,i);
+    }
+    return p;
+}
+
+void inputs(bool hardware, GLuint& vbo, GLuint (&textures)[7]) {
+    const float plane[]={-12,0,-8, 12,0,-8, -12,0,8, 12,0,8};
+    glGenBuffers(1,&vbo);
+    glBindBuffer(GL_ARRAY_BUFFER,vbo);
+    glBufferData(GL_ARRAY_BUFFER,sizeof(plane),plane,GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,0,nullptr);
+    glVertexAttrib3f(1,0,1,0);
+    glVertexAttrib4f(2,.14f,.48f,.66f,.94f);
+    glBindBuffer(GL_ARRAY_BUFFER,0);
+    glGenTextures(7,textures);
+    for (int i=0;i<7;++i) {
+        glActiveTexture(GL_TEXTURE0+i);
+        glBindTexture(GL_TEXTURE_2D,textures[i]);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        if (i==0 && hardware) {
+            std::array<unsigned short,64*64> depth{};
+            for (size_t j=0;j<depth.size();++j) depth[j]=static_cast<unsigned short>((j%64)*1024);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_COMPARE_MODE,GL_COMPARE_REF_TO_TEXTURE);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_COMPARE_FUNC,GL_LEQUAL);
+            glTexImage2D(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT16,64,64,0,GL_DEPTH_COMPONENT,GL_UNSIGNED_SHORT,depth.data());
+            continue;
+        }
+        Image data(64*64*4);
+        for (int y=0;y<64;++y) for (int x=0;x<64;++x) {
+            auto* pixel=data.data()+4*(64*y+x);
+            // Depth spans emergent land, foam and deep water. Flow varies in X and Z.
+            pixel[0]=i==5 ? 120+2*x : 4*x;
+            pixel[1]=4*y;
+            pixel[2]=i==6 ? x+y : 178;
+            pixel[3]=255;
+        }
+        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,64,64,0,GL_RGBA,GL_UNSIGNED_BYTE,data.data());
+    }
+}
+
+Image render(GLuint p,float time,int mode) {
+    // std140 offsets are vec4 slots in AIVERSE_GLSL_BLOCKS and AIVERSE_GLSL_LIGHTS.
+    std::array<Vec,42> draw{};
+    std::array<Vec,29> frame{};
+    std::array<Vec,83> lights{};
+    for (int i=0;i<4;++i) draw[i][i]=1;
+    draw[4]={.35f,.6f,.8f,.9f};
+    draw[5]={-1,.9f,1,.7f};
+    draw[38]={2,1,.4f,.6f};
+    if (mode>=2) {
+        draw[6+15]={0,0,4,.55f};
+        draw[22+15]={.8f,.6f,1.3f,1};
+        draw[39]={.9f,-.3f,.7f,1};
+        draw[40]={.8f,.9f,1,2};
+    }
+    if (mode==3) draw[41]={-12,-8,1.f/24,1.f/16};
+    // Orthographic XZ surface with matched inverse for depth reconstruction.
+    frame[0][0]=1.f/12; frame[1][2]=-1.f/8; frame[2][1]=1.f/8; frame[3][3]=1;
+    std::copy_n(frame.begin(),4,frame.begin()+4);
+    frame[8][0]=12; frame[9][2]=8; frame[10][1]=-8; frame[11][3]=1;
+    frame[12]={-.5f,.8f,-.3f,1};
+    frame[13]={1,.9f,.8f,1};
+    frame[14]={.55f,.65f,.8f,1};
+    frame[15]={.13f,.15f,.2f,1};
+    frame[16]={.2f,.4f,.6f,.001f};
+    frame[17]={0,8,4,time};
+    frame[18]={0,.5f,.5f,1.f/64};
+    frame[19]={1,1,0,0};
+    frame[22]={0,-1,0,mode ? .25f : 0.f};
+    lights[2]={.1f,.2f,.4f,.3f};
+    lights[3]={.4f,.5f,1.f/width,1.f/height};
+    GLuint buffers[3];
+    glGenBuffers(3,buffers);
+    auto upload=[&](int i,const auto& data) {
+        glBindBuffer(GL_UNIFORM_BUFFER,buffers[i]);
+        glBufferData(GL_UNIFORM_BUFFER,sizeof(data),data.data(),GL_STREAM_DRAW);
+        glBindBufferBase(GL_UNIFORM_BUFFER,i,buffers[i]);
+    };
+    upload(0,draw); upload(1,frame); upload(2,lights);
+    glUseProgram(p);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glDrawArrays(GL_TRIANGLE_STRIP,0,4);
+    Image image(width*height*4);
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,image.data());
+    require(glGetError()==GL_NO_ERROR,"GLES draw or readback");
+    glDeleteBuffers(3,buffers);
+    return image;
+}
+}
+
+int main(int argc,char** argv) {
+    std::string reference=kLitFS;
+    if (argc==2) {
+        std::ifstream input(argv[1]);
+        reference.assign(std::istreambuf_iterator<char>(input),{});
+        require(!reference.empty(),"empty reference shader");
+    }
+    auto display=eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    require(eglInitialize(display,nullptr,nullptr) && eglBindAPI(EGL_OPENGL_ES_API),"EGL display");
+    const EGLint attributes[]={EGL_SURFACE_TYPE,EGL_PBUFFER_BIT,EGL_RENDERABLE_TYPE,EGL_OPENGL_ES3_BIT,
+        EGL_RED_SIZE,8,EGL_GREEN_SIZE,8,EGL_BLUE_SIZE,8,EGL_ALPHA_SIZE,8,EGL_NONE};
+    EGLConfig config{};
+    EGLint count=0;
+    require(eglChooseConfig(display,attributes,&config,1,&count) && count==1,"EGL config");
+    const EGLint size[]={EGL_WIDTH,width,EGL_HEIGHT,height,EGL_NONE};
+    const EGLint version[]={EGL_CONTEXT_CLIENT_VERSION,3,EGL_NONE};
+    auto surface=eglCreatePbufferSurface(display,config,size);
+    auto context=eglCreateContext(display,config,EGL_NO_CONTEXT,version);
+    require(surface!=EGL_NO_SURFACE && context!=EGL_NO_CONTEXT &&
+            eglMakeCurrent(display,surface,surface,context),"EGL context");
+    std::printf("GPU %s\n",glGetString(GL_RENDERER));
+    glViewport(0,0,width,height);
+    glDisable(GL_DITHER);
+    int worst=0;
+    for (bool hardware : {false,true}) for (bool hdr : {false,true}) {
+        GLuint vbo=0, textures[7]={};
+        inputs(hardware,vbo,textures);
+        auto before=program(hdr,argc==2,hardware,reference);
+        auto after=program(hdr,true,hardware,kLitFS);
+        Image prior;
+        for (int mode=0;mode<4;++mode) {
+            Image earlier;
+            for (float t : {0.f,1.5f,4.5f}) {
+                auto a=render(before,t,mode), b=render(after,t,mode);
+                int peak=0;
+                long sum=0;
+                for (size_t i=0;i<a.size();++i) {
+                    int diff=std::abs(int(a[i])-int(b[i]));
+                    peak=std::max(peak,diff);
+                    sum+=diff;
+                }
+                bool spatialVariation=false;
+                for (size_t i=4;i<a.size();i+=4)
+                    if (a[i]!=a[0] || a[i+1]!=a[1] || a[i+2]!=a[2]) { spatialVariation=true; break; }
+                require(spatialVariation,"uniform frame");
+                require(earlier.empty() || earlier!=a,"no time variation");
+                if (t==0) {
+                    require(prior.empty() || prior!=a,"water input had no effect");
+                    prior=a;
+                }
+                earlier=a;
+                std::printf("hw=%d hdr=%d mode=%d t=%.1f peak=%d mean=%.6f\n",hardware,hdr,mode,t,peak,double(sum)/a.size());
+                worst=std::max(worst,peak);
+            }
+        }
+        glUseProgram(0);
+        glDeleteBuffers(1,&vbo);
+        glDeleteTextures(7,textures);
+        glDeleteProgram(before);
+        glDeleteProgram(after);
+    }
+    eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
+    eglDestroySurface(display,surface);
+    eglDestroyContext(display,context);
+    eglTerminate(display);
+    require(worst<=1,"more than one code value of drift");
+}

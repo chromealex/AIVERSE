@@ -55,6 +55,8 @@
     "time-series": {"requires": ["physical-units"], "roadmap": {"system": "physics", "id": "time-series"}, "api_paths": ["engine/core/TimeSeries.h"]},
     "coordinate-frames": {"requires": ["physical-units"], "roadmap": {"system": "physics", "id": "coordinate-frames"}, "api_paths": ["engine/core/CoordinateFrames.h"]},
     "physical-units": {"requires": [], "roadmap": {"system": "physics", "id": "physical-units"}, "api_paths": ["engine/core/PhysicalUnits.h"]},
+    "strata-metal-mesh": {"requires": [], "roadmap": {"system": "strata", "id": "strata-metal-mesh"}, "api_paths": ["engine/render/StrataModelAdapter.h"]},
+    "strata-two-pass-hiz": {"requires": [], "roadmap": {"system": "strata", "id": "strata-two-pass-hiz"}, "api_paths": ["engine/render/GpuTwoPassOcclusion.h"]},
     "strata-unlit-render": {"requires": [], "roadmap": {"system": "strata", "id": "strata-default-enable"}, "api_paths": []},
     "strata-frame-diagnostics": {"requires": [], "roadmap": {"system": "strata", "id": "strata-webgl-comparison"}, "api_paths": ["engine/render/StrataFrameStats.h"]},
     "planet-wave-sync": {"requires": [], "roadmap": {"system": "planets", "id": "planet-wave-sync"}, "api_paths": ["engine/world/nereid/NereidSphereSwell.h"]},
@@ -76,10 +78,12 @@
     "world-persistence-tools": {"requires": [], "roadmap": {"system": "world", "id": "world-persistence-tools"}, "api_paths": []},
     "world-authoritative-simulation-lod": {"requires": [], "roadmap": {"system": "world", "id": "world-authoritative-simulation-lod"}, "api_paths": ["engine/world/SimulationLod.h"]},
     "world-cold-component-advancement": {"requires": [], "roadmap": {"system": "world", "id": "world-cold-component-advancement"}, "api_paths": ["engine/world/RegionColdStore.h"]},
+    "locomotion-map-contacts": {"requires": [], "roadmap": {"system": "gameplay", "id": "locomotion-map-contacts"}, "api_paths": ["engine/world/LocomotionMap.h"]},
     "construction-shared-preview": {"requires": [], "roadmap": {"system": "gameplay", "id": "construction-shared-preview"}, "api_paths": ["engine/gameplay/ConstructionGrid.h"]},
     "engine-brand-splash": {"requires": [], "roadmap": {"system": "build", "id": "engine-brand-splash"}, "api_paths": []},
     "lightbake-extensions": {"requires": [], "roadmap": {"system": "lighting", "id": "lightbake-extensions"}, "api_paths": ["engine/bake/BakeScene.h", "engine/bake/CapturedBake.h", "engine/bake/StaticSurface.h", "engine/bake/LightmapData.h"]},
     "engine-release-320": {"requires": [], "roadmap": {"system": "build", "id": "engine-release-320"}, "api_paths": []},
+    "web-demo-portable": {"requires": [], "roadmap": {"system": "build", "id": "web-demo-portable"}, "api_paths": []},
     "site-brandbook": {"requires": [], "roadmap": {"system": "build", "id": "site-brandbook"}, "api_paths": []},
     "museum-macro": {"requires": ["macro-microgeometry", "terraweave-arbor-shoots", "arbor-bark-specimens"], "roadmap": {"system": "terraweave", "id": "museum-macro"}, "api_paths": []},
     "museum-shine": {"requires": ["luma-exact-moving-lights"], "roadmap": {"system": "render", "id": "museum-shine"}, "api_paths": []},
@@ -109,6 +113,7 @@
     "rt-shading-complete": {"requires": ["rt-reflections", "rt-denoise"], "roadmap": {"system": "render", "id": "rt-shading-complete"}, "api_paths": ["engine/render/RtReflections.h", "engine/render/RtReflectionShaders.h", "engine/render/QualityGovernor.h", "engine/gfx/GpuTier.h", "engine/render/PrismaData.h"]},
     "rt-dynamic-geometry": {"requires": ["rt-accel"], "roadmap": {"system": "render", "id": "rt-dynamic-geometry"}, "api_paths": ["engine/render/RtScene.h", "engine/render/RtDeform.h", "engine/render/Renderer3D.h"]},
     "rt-reflections": {"requires": ["rt-accel", "rt-materials-gbuffer"], "roadmap": {"system": "render", "id": "rt-reflections"}, "api_paths": ["engine/render/RtReflections.h", "engine/render/RtReflectionShaders.h", "engine/render/RtReflectionComposite.h", "engine/render/PrismaData.h", "engine/render/Renderer3D.h"]},
+    "gpu-lod-crossfade": {"requires": [], "roadmap": {"system": "render", "id": "gpu-lod-crossfade"}, "api_paths": ["engine/render/GpuSceneDrawCommands.h"]},
     "impostor-mask-authoring": {"requires": [], "roadmap": {"system": "strata", "id": "impostor-mask-authoring"}, "api_paths": ["engine/render/ImpostorMaskBounds.h", "tools/modeling/SurfaceProxy.h"]},
     "museum-oak-moss": {"requires": ["arbor-bark-specimens"], "roadmap": {"system": "terraweave", "id": "museum-oak-moss"}, "api_paths": []},
     "arbor-bark-specimens": {"requires": [], "roadmap": {"system": "terraweave", "id": "arbor-bark-specimens"}, "api_paths": []},
@@ -321,6 +326,11 @@
         "engine/world/TerraWeaveGrassSpecies.h",
         "engine/world/TerraWeaveGrassSpeciesJson.h"
       ]
+    },
+    "nereid-ocean-acceptance": {
+      "requires": [],
+      "roadmap": {"system": "nereid", "id": "nereid-ocean-acceptance"},
+      "api_paths": ["engine/world/NereidWaterScene.h"]
     },
     "nereid-gcc13-arm64-build": {
       "requires": [],
