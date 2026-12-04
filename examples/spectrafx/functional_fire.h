@@ -19,7 +19,7 @@ inline Definition fire(){
         tongue.center={.12f*std::cos(angle),height,.12f*std::sin(angle)};
         tongue.radius={.23f+.025f*float(i%3),height,.23f+.025f*float(i%3)};
         tongue.shape=PartShape::Sheet;
-        tongue.sheet={angle,.22f,.48f,.9f,3.8f+.17f*float(i%3)};
+        tongue.sheet={std::remainder(angle,6.28318530718f),.22f,.48f,.9f,3.8f+.17f*float(i%3)};
         tongue.taper=.83f;tongue.edgePower=.8f;
         tongue.cooling=.48f;
         tongue.start=float(i)*.055f;tongue.duration=.75f+float(i%4)*.13f;
