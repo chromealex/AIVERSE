@@ -1,5 +1,6 @@
 #pragma once
 #include <aiverselib/BehaviorAdaptive.h>
+#include <aiverselib/BehaviorBudgetEcs.h>
 #include "engine/sim/Simulation.h"
 #include <string>
 #include <utility>
@@ -81,7 +82,8 @@ inline void addAiDirectorSystem(Simulation& sim,std::string name) {
             AiDirectorIntentComponent out{current.tick(),{},false};
             const auto* in=read.tryGetConst<AiDirectorInputComponent>(e);
             auto* state=states?states->tryGet(e.index):nullptr;
-            if (state && in && in->ready && in->tick==current.tick()) {
+            if (state && in && in->ready && in->tick==current.tick() &&
+                consumeAiChannel(world,e,current.tick(),AiChannel::Director,1)) {
                 const auto decision=stepAiDirector(state->config,state->state,in->sample,current.tick());
                 if (decision) {out.decision=*decision;out.accepted=true;}
             }
@@ -102,7 +104,8 @@ inline void addAiLearnedSystem(Simulation& sim,std::string name) {
             if (!read.alive(e)) continue;
             AiLearnedIntentComponent out{current.tick(),0,false};
             const auto* in=read.tryGetConst<AiLearnedInputComponent>(e);
-            if (in && in->ready && in->tick==current.tick() && validFeatures(in->features)) {
+            if (in && in->ready && in->tick==current.tick() && validFeatures(in->features) &&
+                consumeAiChannel(world,e,current.tick(),AiChannel::Learned,32)) {
                 const auto* model=read.tryGetConst<AiFrozenPolicyComponent>(in->model);
                 if (model && validFrozenPolicy(model->policy)) {
                     const auto n=model->policy.actions.size();
