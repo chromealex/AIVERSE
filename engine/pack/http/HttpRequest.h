@@ -18,8 +18,8 @@ struct HttpCall {
     std::vector<std::pair<std::string, std::string>> headers;
     std::string body;
     uint32_t timeoutMs = 30000;
-    // Opt-in constrained request; currently implemented by Android only.
-    // Other backends must not be used by callers needing these guarantees.
+    // Opt-in constrained request across supported platform HTTP backends.
+    // Unsupported backends must refuse without starting the request.
     bool forbidRedirects = false;
     std::size_t maxReplyBytes = 0; // 0 preserves existing unconstrained API
 };
