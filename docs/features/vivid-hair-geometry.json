@@ -35,6 +35,8 @@
     "docs/evidence/vivid-roots-host.txt",
     "docs/evidence/vivid-roots-mac.json",
     "docs/evidence/vivid-roots-mac.log.txt",
+    "docs/evidence/vivid-sequence-mac.json",
+    "docs/evidence/vivid-sequence-mac.log.txt",
     "docs/evidence/vivid-skin-detail-mac.json",
     "docs/evidence/vivid-skin-detail-mac.log.txt",
     "docs/evidence/vivid-strand-filter-host.txt",
@@ -277,7 +279,8 @@
         "tests/vivid/human_hair_fringe.cpp",
         "docs/evidence/vivid-strand-filter-host.txt",
         "tests/vivid/hair_samples.py",
-        "docs/evidence/vivid-strand-filter-mac.log.txt"
+        "docs/evidence/vivid-strand-filter-mac.log.txt",
+        "docs/evidence/vivid-sequence-mac.log.txt"
       ]
     },
     "handoff": {
@@ -325,6 +328,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-strand-filter-mac.json"
+    "docs/evidence/vivid-sequence-mac.json"
   ]
 }

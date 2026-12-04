@@ -35,6 +35,8 @@
     "docs/evidence/vivid-roots-mac.json",
     "docs/evidence/vivid-roots-mac.log.txt",
     "docs/evidence/vivid-sequence-host.txt",
+    "docs/evidence/vivid-sequence-mac.json",
+    "docs/evidence/vivid-sequence-mac.log.txt",
     "docs/evidence/vivid-strand-filter-mac.json",
     "docs/evidence/vivid-strand-filter-mac.log.txt",
     "docs/evidence/vivid-transition-host.txt",
@@ -253,7 +255,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Visemes, native host and actor archive. Checked cheek lift, lower lid motion and unaffected attachments. Checked playback continuity, direct paused selection, cadence and recovery. Checked adaptive edge splits, neutral surface area, sided relief and compressed triangles. Check consecutive GPU serials and timestamped playback in the isolated portrait fixture.",
+      "note": "Visemes, native host and actor archive. Checked cheek lift, lower lid motion and unaffected attachments. Checked playback continuity, direct paused selection, cadence and recovery. Checked adaptive edge splits, neutral surface area, sided relief and compressed triangles. Check consecutive GPU serials and timestamped playback in the isolated portrait fixture. Verified 1080 Metal serials and exact MP4 frame times in nine clips.",
       "evidence": [
         "tests/vivid/human_appearance.cpp",
         "tests/vivid/head_library.py",
@@ -266,7 +268,8 @@
         "docs/evidence/vivid-fold-host.txt",
         "docs/evidence/vivid-fold-mac.log.txt",
         "docs/evidence/vivid-roots-mac.log.txt",
-        "docs/evidence/vivid-strand-filter-mac.log.txt"
+        "docs/evidence/vivid-strand-filter-mac.log.txt",
+        "docs/evidence/vivid-sequence-mac.log.txt"
       ]
     },
     "handoff": {
@@ -317,6 +320,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-strand-filter-mac.json"
+    "docs/evidence/vivid-sequence-mac.json"
   ]
 }

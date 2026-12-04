@@ -4921,3 +4921,87 @@ Paths
 - tests/vivid/REFERENCE.md
 - tests/vivid/hair_samples.py
 - tests/vivid/human_hair_fringe.cpp
+
+## 2026-12-04 · VIVID consecutive Metal frames · feature/medical_sdk
+
+Base 58919f89b includes origin/main 31d9b2211. Tested implementation dde5e0c889e71a84e57b5d2f0ba1d8092d5af89a.
+See docs/evidence/vivid-sequence-mac.json, docs/evidence/vivid-sequence-mac.log.txt and docs/evidence/vivid-sequence-host.txt.
+
+| Area | Verified | Remaining |
+| --- | --- | --- |
+| Native fixture | --sequence, 120 frame bursts on Iris, Ama and Luca for speech, idle and smile. Metal RHI serials contiguous, ffprobe timestamps matched. | Synchronous capture adds latency. Temporary stream needs 512 MiB free before each burst. |
+| Review | Local run vmx8oaku4. Cold load 3180–4998 ms. Non-recording median interval 16.47–16.63 ms. | Grey enamel under open lips. Incomplete blink assessment, no MetaHuman parity. First run timed out on disk write before extending the timeout and adding preflight. |
+| Tests | 51 CTest cases, 333 web tests and 58 Python tests. Capture round trip and negative cases included. | No main gate, public release or changes to actor ZIPs. |
+
+Next trace generated enamel color, material tint and cavity shading together. Compare upper incisors on all three actors with narrow and wide lip openings. Schedule explicit blink and gaze coverage.
+
+Paths
+- apps/studio-native/StudioHost.cpp
+- apps/studio-native/StudioPortraitSequence.h
+- apps/studio-native/StudioScene.cpp
+- apps/studio-native/StudioScene.h
+- apps/studio-web/tests/vividReference.mjs
+- apps/studio-web/tests/vividReference.tsx
+- docs/agent-handoffs/vivid-face-motion-initial.md
+- docs/agent-handoffs/vivid.md
+- docs/devlog/systems.json
+- docs/evidence/vivid-sequence-host.txt
+- docs/evidence/vivid-sequence-mac.json
+- docs/evidence/vivid-sequence-mac.log.txt
+- docs/features/adaptive-exercises.json
+- docs/features/anima-rig.json
+- docs/features/anima.json
+- docs/features/annotate.json
+- docs/features/atlas.json
+- docs/features/body-mirror.json
+- docs/features/body-tracking.json
+- docs/features/checkpoint.json
+- docs/features/chronos.json
+- docs/features/clinical-scenarios.json
+- docs/features/coordinate-frames.json
+- docs/features/debrief.json
+- docs/features/fusion.json
+- docs/features/haptic.json
+- docs/features/hospital-flow.json
+- docs/features/hospital.json
+- docs/features/kinetica.json
+- docs/features/measure.json
+- docs/features/medical-import.json
+- docs/features/medical-sdk-plugin.json
+- docs/features/medical-synthetic.json
+- docs/features/motion-compare.json
+- docs/features/multi-sensor.json
+- docs/features/neuron.json
+- docs/features/physical-units.json
+- docs/features/progress-replay.json
+- docs/features/pulse.json
+- docs/features/range-balance.json
+- docs/features/section.json
+- docs/features/segment.json
+- docs/features/sensor.json
+- docs/features/simulation-lab.json
+- docs/features/studio-plugin-manager.json
+- docs/features/time-series.json
+- docs/features/timebranch.json
+- docs/features/tissue-materials.json
+- docs/features/tissue.json
+- docs/features/virtual-patient.json
+- docs/features/vital.json
+- docs/features/vivid-actors.json
+- docs/features/vivid-creator-finish.json
+- docs/features/vivid-face-motion.json
+- docs/features/vivid-hair-geometry.json
+- docs/features/vivid-hair-motion.json
+- docs/features/vivid-heads.json
+- docs/features/vivid-portrait-detail.json
+- docs/features/vivid-portrait-realism.json
+- docs/features/vivid-portrait.json
+- docs/features/vivid-shape.json
+- docs/features/vivid-skin-detail.json
+- docs/features/vivid-skin.json
+- docs/features/volume-renderer.json
+- docs/features/volume.json
+- docs/features/xray.json
+- tests/vivid/REFERENCE.md
+- tests/vivid/portrait_sequence.py
+- tests/vivid/test_portrait_sequence.py
