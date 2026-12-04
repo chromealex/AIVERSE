@@ -87,6 +87,7 @@ struct Part {
     SheetShape sheet{};
     float taper=.7f, bend=0, warp=0, edgePower=2, cooling=0;
     float thermalKelvin=0; // 0 preserves authored RGB emission; otherwise tint by local heat
+    float plumeEdge=0; // optional bounded radial silhouette deformation
     float thermalGain=0, reactionContrast=0, rootFade=0; // thermal emission only
     uint32_t seed=0, minDetail=0;
     uint32_t maskBits=0; // references Definition::masks by index
@@ -102,7 +103,7 @@ struct Part {
             (shape==PartShape::Ellipsoid||shape==PartShape::TaperedColumn||shape==PartShape::Sheet||shape==PartShape::Plume)&&sheet.valid()&&
             volume::between(taper,0,.95f)&&volume::between(bend,0,2)&&volume::between(warp,0,1)&&
             volume::between(edgePower,.25f,8)&&volume::between(cooling,0,1)&&
-            (thermalKelvin==0||volume::between(thermalKelvin,650,4000))&&volume::between(thermalGain,0,64)&&volume::between(reactionContrast,0,1)&&volume::between(rootFade,0,1);
+            (thermalKelvin==0||volume::between(thermalKelvin,650,4000))&&volume::between(thermalGain,0,64)&&volume::between(reactionContrast,0,1)&&volume::between(rootFade,0,1)&&volume::between(plumeEdge,0,1);
     }
     bool age(float t,float& a) const {
         if(t<start)return false;
@@ -195,7 +196,7 @@ private:
             const float3 r=f.radius*sz;
             // Cheap conservative local bounds precede the deformation/noise.
             if(std::abs(q.y)>=r.y)continue;
-            const float expand=f.shape==PartShape::Sheet?3.f:1+f.bend+f.warp;
+            const float expand=f.shape==PartShape::Sheet?3.f:(f.shape==PartShape::Plume?1+f.bend+(detail>0?.65f*f.plumeEdge:0.f):1+f.bend+f.warp);
             if(std::abs(q.x)>=r.x*expand||std::abs(q.z)>=r.z*expand)continue;
             float3 n{q.x/r.x,q.y/r.y,q.z/r.z};
             const float h=.5f*(n.y+1);
@@ -204,7 +205,7 @@ private:
             if(f.shape==PartShape::Sheet){
                 support=sheetSupport(n.x,n.y,n.z,t,seed,f.taper,f.sheet,detail,f.warp);
             }else if(f.shape==PartShape::Plume){
-                support=plumeSupport(n.x,n.y,n.z,t,seed,f.taper,f.bend,f.warp,f.sheet.rise,detail,f.sheet.twist);
+                support=plumeSupport(n.x,n.y,n.z,t,seed,f.taper,f.bend,f.warp,f.sheet.rise,detail,f.sheet.twist,f.plumeEdge);
             }else if(f.shape==PartShape::TaperedColumn){
                 // Anchored curving centreline; travelling phase rather than independent flicker.
                 const float phase=seed+h*5.2f-t*4.2f;
