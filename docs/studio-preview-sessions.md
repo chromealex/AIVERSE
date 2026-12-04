@@ -195,3 +195,7 @@ HTML5 Scene forwards physical down/move/up events and modifier snapshots through
 ## Scene shortcut InputFlow (Stage 5c)
 
 Native Scene keyboard shortcuts use the local SceneShortcuts action context: Q/W/E/R tools, V hold-to-snap, delete, duplicate, brush radius and Escape. Authored capture and configured Focus/Fly gate shortcuts; destructive repeats are suppressed when repeat metadata is supplied. Host retains cancellation priority and existing transaction methods. macOS forwards key up/down and repeat; Windows forwards repeat flag. GTK repeat detection and composite keyboard adapter remain next steps. Native tests authored, not run.
+
+## Composite Scene keyboard actions (Stage 5d)
+
+HTML5 forwards physical keyboard down/up/repeat and modifier/button snapshots via sceneKey in the same serialized queue as authored pointer events. Tool buttons remain explicit programmatic UI commands; physical shortcut selection is native only. Native toolbar events update UI state. Fly continuous ticks contain motion keys only and suppress one-shot actions; active authored capture blocks keyboard motion. GTK tracks held physical keycodes to identify repeats (platform synthetic release/repress behavior remains to verify). Escape clears unsent pointer motion and is resolved natively. Native/TypeScript/GPU acceptance pending.

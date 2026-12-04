@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 5c native Scene keyboard shortcut InputFlow context authored; composite adapter and acceptance pending.",
+      "note": "Stage 5d native and composite Scene keyboard shortcut InputFlow routes authored; native/TS/tool acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -204,7 +204,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage4i-composite-scene-devices.md",
         "docs/agent-handoffs/studio-preview-sessions-stage4j-native-scene-pad.md",
         "docs/agent-handoffs/studio-preview-sessions-stage5a-authored-input.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage5b-composite-authored-input.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage5b-composite-authored-input.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage5c-shortcuts.md"
       ]
     },
     "documentation": {
@@ -347,7 +348,8 @@
     "docs/agent-handoffs/studio-preview-sessions-stage5a-authored-input.md",
     "apps/studio-native/StudioSceneShortcutInput.h",
     "apps/studio-native/tests/StudioSceneShortcutInputTests.cpp",
-    "docs/agent-handoffs/studio-preview-sessions-stage5b-composite-authored-input.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage5b-composite-authored-input.md",
+    "docs/agent-handoffs/studio-preview-sessions-stage5c-shortcuts.md"
   ],
   "traits": {
     "editable": false,

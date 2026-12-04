@@ -3,6 +3,7 @@
 #include <gtk/gtk.h>
 #include <functional>
 #include <utility>
+#include <set>
 
 namespace aiverse::studio {
 class StudioScenePointer {
@@ -105,10 +106,13 @@ private:
                     g_free(symbols);
                 }
             }
-            return key != StudioSceneKey::Other && host_.sceneKey(key, event->type == GDK_KEY_PRESS, mods, held_>=0?1u<<held_:0u);
+            const bool down=event->type==GDK_KEY_PRESS;
+            const bool repeat=down&&!heldKeys_.insert(event->key.hardware_keycode).second;
+            if(!down)heldKeys_.erase(event->key.hardware_keycode);
+            return key != StudioSceneKey::Other && host_.sceneKey(key,down,mods,held_>=0?1u<<held_:0u,repeat);
         }
         case GDK_FOCUS_CHANGE:
-            if (!event->focus_change.in) { host_.cancelScenePointer();held_=-1; }
+            if (!event->focus_change.in) { heldKeys_.clear();host_.cancelScenePointer();held_=-1; }
             return false;
         case GDK_BUTTON_PRESS:
         case GDK_BUTTON_RELEASE:
@@ -151,6 +155,7 @@ private:
     GtkWidget* area_;
     StudioHost& host_;
     std::function<void(double,double)> menu_;
+    std::set<guint16> heldKeys_;
     bool menuPress_ = false;
     gulong connection_;
     int held_ = -1;

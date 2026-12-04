@@ -164,13 +164,8 @@ export default function SceneToolbar({ enabled, projectPath = '', documentScope 
     push();
     return () => { live = false; window.clearTimeout(timer); };
   }, [enabled]);
-  // Q/W/E/R pressed in the native view, or in the HTML Scene (studio:scene-tool).
+  // Tool changes are resolved natively through Scene InputFlow.
   useEffect(() => {
-    const fromWeb = (event: Event) => {
-      const tool = (event as CustomEvent<SceneTool>).detail;
-      if (TOOLS.some(t => t.id === tool)) setState(current => { const next = { ...current, tool }; apply(next); return next; });
-    };
-    window.addEventListener('studio:scene-tool', fromWeb);
     const off = onNativeEvent((event, payload) => {
       if (event === 'viewport.natureLayers' && payload && typeof payload === 'object') {
         const patch:Partial<SceneToolState>={};
@@ -207,7 +202,7 @@ export default function SceneToolbar({ enabled, projectPath = '', documentScope 
         return next;
       });
     });
-    return () => { window.removeEventListener('studio:scene-tool', fromWeb); off(); };
+    return off;
   }, [apply]);
   const set = (patch: Partial<SceneToolState>) => apply({ ...state, ...patch });
   return <div className="scene-toolbar" role="toolbar" aria-label="Scene tools">

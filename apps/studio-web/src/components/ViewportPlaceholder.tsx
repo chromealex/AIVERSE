@@ -3,7 +3,6 @@ import { shortcutKey } from '../keyboard';
 import { Box } from 'lucide-react';
 import type { StudioPreviewTouch, StudioPreviewPad } from '../types';
 import { invoke, nativeConnected, onNativeEvent } from '../bridge';
-import { SCENE_TOOL_KEYS } from './SceneToolbar';
 import SceneAxisGizmo from './SceneAxisGizmo';
 import { dockDragActive, forgetViewportRect, viewportRectChanged, visibleViewport, watchDockDrag, watchOverlays } from '../nativeOverlay';
 import {
@@ -11,7 +10,7 @@ import {
   type SceneCameraState
 } from '../panels/sceneCamera';
 
-type ScenePointerRequest=Extract<Parameters<typeof invoke<'studio.viewportInput'>>[1],{kind:'scenePointer'}>;
+type ScenePointerRequest=Extract<Parameters<typeof invoke<'studio.viewportInput'>>[1],{kind:'scenePointer'|'sceneKey'}>;
 type PhysicalModifiers={buttons:number;alt:boolean;command:boolean;ctrl:boolean;shift:boolean};
 const DEFAULT_NAV_KEYS=['W','S','A','D','E','Q','F'];
 // Unity also moves the Scene camera with arrow keys without flythrough mode.
@@ -177,38 +176,49 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
     const clear=()=>{keys.clear();boost=alt=command=ctrl=false;lastTick=0;padIndex.current=null;touchIds.current.clear();void send({kind:'cameraPhysical',cancel:true});};
     const updateModifiers=(event:KeyboardEvent)=>{boost=event.shiftKey;alt=event.altKey;command=event.metaKey;ctrl=event.ctrlKey;};
     const keyboard=(codes:string[],elapsedMs:number,shift:boolean)=>send({kind:'cameraPhysical',device:'keyboard',buttons:physicalButtons.current,alt,command,ctrl,shift,keys:codes,elapsedMs});
+    const physicalKey=(event:KeyboardEvent)=>{
+      const key=shortcutKey(event);
+      if(event.code==='BracketLeft')return 'bracketleft';
+      if(event.code==='BracketRight')return 'bracketright';
+      return key;
+    };
+    const accepted=(key:string)=>/^[a-z]$/.test(key)||ARROW_KEYS.has(key)||
+      ['home','escape','delete','backspace','bracketleft','bracketright'].includes(key);
+    const edge=(event:KeyboardEvent,down:boolean,key:string)=>{
+      queuePointer({kind:'sceneKey',key,down,repeat:event.repeat,buttons:physicalButtons.current,
+        shift:event.shiftKey,ctrl:event.ctrlKey,alt:event.altKey,
+        command:event.metaKey||(!/Mac|iPhone|iPad|iPod/i.test(navigator.platform)&&event.ctrlKey)});
+    };
     const keydown=(event:KeyboardEvent)=>{
       if(!focused())return;
       updateModifiers(event);
-      if(event.metaKey||event.ctrlKey)return;
       const target=event.target;
-      if (target instanceof HTMLElement &&
-          target.closest('input, textarea, select, [contenteditable="true"]')) return;
-      const key=shortcutKey(event);
-      if(key==='escape' && areaToken.current){
-        event.preventDefault();
-        queuePointer({kind:'scenePointer',cancel:true});
-        void invoke('studio.areaPick',{token:areaToken.current,armed:false}).catch(console.warn);
-        return;
+      if(target instanceof HTMLElement&&target.closest('input,textarea,select,[contenteditable="true"]'))return;
+      const key=physicalKey(event);
+      if(!accepted(key))return;
+      // Preserve global menu shortcuts; only Scene-owned modifier combinations
+      // reach the native resolver. Physical Cmd/Ctrl+D belongs to Scene.
+      if((event.metaKey||event.ctrlKey)&&key!=='d'&&key!=='escape')return;
+      if(event.altKey&&key!=='escape')return;
+      event.preventDefault();event.stopPropagation();
+      if(key==='home')autoIso.current=false;
+      if(key==='escape'){
+        keys.clear();
+        // Cancel not-yet-dispatched pointer updates before the key reaches
+        // the host. The native action decides which captured tool to cancel.
+        pointerQueue.current=[];
+        drag.current=null;flying.current=false;physicalButtons.current=0;
+        setNavigationActive(false);
       }
-      if(key==='escape'&&drag.current){event.preventDefault();queuePointer({kind:'scenePointer',cancel:true});return;}
-      if (event.altKey) return;
-      const mapped=effectiveKeys.current;
-      if(key===mapped?.[6]&&!event.repeat&&(!flying.current||event.shiftKey)){
-        event.preventDefault();void keyboard([key],0,event.shiftKey);
-      } else if (!flying.current && !event.repeat && !event.shiftKey && SCENE_TOOL_KEYS[key]) {
-        event.preventDefault();
-        window.dispatchEvent(new CustomEvent('studio:scene-tool', { detail: SCENE_TOOL_KEYS[key] }));
-      } else if (key==='home' && !event.repeat) {
-        event.preventDefault();if(key==='home')autoIso.current=false;void keyboard([key],0,event.shiftKey);
-      } else if ((flying.current && mapped?.slice(0,6).includes(key)) || ARROW_KEYS.has(key)) {
-        event.preventDefault();keys.add(key);
-      }
+      edge(event,true,key);
+      if(!event.metaKey&&!event.ctrlKey&&!event.altKey&&(/^[a-z]$/.test(key)||ARROW_KEYS.has(key)))
+        keys.add(key);
     };
     const keyup=(event:KeyboardEvent)=>{
-      const key=shortcutKey(event);
+      const key=physicalKey(event);
       const removed=keys.delete(key);
       updateModifiers(event);
+      if(focused()&&accepted(key))edge(event,false,key);
       if(removed&&keys.size===0)void keyboard([],0,boost);
     };
     const blur=()=>{clear();queuePointer({kind:'scenePointer',cancel:true});};
@@ -218,14 +228,14 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
       if (!focused() || document.hidden || !document.hasFocus()) {if(keys.size||drag.current||touchIds.current.size||padIndex.current!==null)blur();return;}
       if(keys.size===0){lastTick=0;return;}
       // Fly keys stop as soon as the right button is released; arrows always move.
-      if (!flying.current) for (const key of [...keys]) if (!ARROW_KEYS.has(key)) keys.delete(key);
-      if (keys.size===0) {void keyboard([],0,boost);return;}
+      const moving=[...keys].filter(key=>ARROW_KEYS.has(key)||(flying.current&&effectiveKeys.current?.slice(0,6).includes(key)));
+      if(!moving.length){lastTick=0;return;}
       if (lastTick && now-lastTick<32) return;
       const elapsed=lastTick?Math.min(80,now-lastTick):33;
       lastTick=now;
-      if(inFlight)return;
+      if(inFlight||pointerBusy.current||pointerQueue.current.length)return;
       inFlight=true;
-      void keyboard([...keys],elapsed,boost).finally(()=>{inFlight=false;});
+      void keyboard(moving,elapsed,boost).finally(()=>{inFlight=false;});
     };
     window.addEventListener('keydown',keydown);
     window.addEventListener('keyup',keyup);

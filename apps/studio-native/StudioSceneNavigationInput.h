@@ -197,7 +197,7 @@ public:
         }
         const float zoom=std::clamp(value("Zoom").x*(s.webWheel?(s.ctrl?-.6f:-.12f):1.f),-1000.f,1000.f);
         return {value("Pan"),value("Orbit"),value("Look"),move,zoom,
-            value("Focus").actuated(),value("FrameAll").actuated(),value("Reset").actuated(),speed.actuated()};
+            !s.webTick&&value("Focus").actuated(),!s.webTick&&value("FrameAll").actuated(),!s.webTick&&value("Reset").actuated(),speed.actuated()};
     }
 private:
     scene_input::InputFlow flow_,deviceFlow_;

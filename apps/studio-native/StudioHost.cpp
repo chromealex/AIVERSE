@@ -4106,6 +4106,8 @@ bool StudioHost::sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, u
     sample.keys[size_t(physical)]=true;sample.buttons=buttons&7u;
     sample.shift=mods.shift;sample.alt=mods.alt;sample.ctrl=mods.ctrl;sample.command=mods.command;
     sample.step=edgeOnly?0:1;
+    if(repeat&&physical==sceneNavigation_.keyboardBindings()[6])return true;
+    if(repeat&&physical==PK::Home)return true;
     return applySceneNavigation(sample);
 }
 
@@ -4611,6 +4613,34 @@ Json StudioHost::viewportInput(const Json& input) {
     };
     auto ok = [&] { result.set("ok", Json::fromBool(true)); return result; };
     auto realBool = [&](const char* k) { return input[k].boolean(false) == input[k].boolean(true); };
+    if(kind=="sceneKey"){
+        if(projectLoading_)throw std::runtime_error("Scene input unavailable during project load");
+        for(auto k:{"shift","ctrl","alt","command","down","repeat"})if(!realBool(k))
+            throw std::invalid_argument("Invalid Scene key modifiers");
+        const auto key=input.getStr("key");
+        using K=StudioSceneKey;
+        K code=K::Other;
+        if(key.size()==1&&key[0]>='a'&&key[0]<='z'){
+            constexpr std::array<K,26> letters{K::A,K::B,K::C,K::D,K::E,K::F,K::G,K::H,K::I,K::J,K::K,K::L,K::M,
+                K::N,K::O,K::P,K::Q,K::R,K::S,K::T,K::U,K::V,K::W,K::X,K::Y,K::Z};
+            code=letters[size_t(key[0]-'a')];
+        }else if(key=="escape")code=K::Escape;
+        else if(key=="delete"||key=="backspace")code=K::Delete;
+        else if(key=="["||key=="bracketleft")code=K::BracketLeft;
+        else if(key=="]"||key=="bracketright")code=K::BracketRight;
+        else if(key=="home")code=K::Home;
+        else if(key=="arrowleft")code=K::Left;
+        else if(key=="arrowright")code=K::Right;
+        else if(key=="arrowup")code=K::Up;
+        else if(key=="arrowdown")code=K::Down;
+        if(code==K::Other)throw std::invalid_argument("Unknown Scene physical key");
+        const double buttons=input["buttons"].toDouble();
+        if(!input["buttons"].isNumber()||!std::isfinite(buttons)||std::floor(buttons)!=buttons||buttons<0||buttons>7)
+            throw std::invalid_argument("Invalid Scene key buttons");
+        StudioSceneMods mods{input.getBool("shift"),input.getBool("ctrl"),input.getBool("alt"),input.getBool("command")};
+        result.set("handled",Json::fromBool(sceneKey(code,input.getBool("down"),mods,unsigned(buttons),input.getBool("repeat"),true)));
+        return ok();
+    }
     if(kind=="scenePointer"){
         if(projectLoading_)throw std::runtime_error("Scene input unavailable during project load");
         const auto phase=input.getStr("phase");
@@ -4696,6 +4726,7 @@ Json StudioHost::viewportInput(const Json& input) {
             }
             sample.webTick=true;sample.elapsedMs=float(ms);
         }else throw std::invalid_argument("Unknown Scene physical device");
+        if(sceneEditInput_.held()&&device=="keyboard")return ok();
         const float oldSpeed=sceneNavigation_.flySpeed();
         applySceneNavigation(sample);
         result.set("flySpeed",Json::number(double(sceneNavigation_.flySpeed()),3));

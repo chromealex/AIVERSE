@@ -2,6 +2,8 @@
 #include "engine/platform/input/InputFlowCore.h"
 #include "engine/platform/Platform.h"
 #include <stdexcept>
+#include <array>
+#include <utility>
 namespace aiverse::studio {
 namespace shortcut_input=aiverse::lib::gameplay::inputflow;
 
