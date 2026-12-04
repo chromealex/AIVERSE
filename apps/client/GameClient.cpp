@@ -1983,33 +1983,81 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchTexture(
     const auto id=candidate.identity;
     auto* const owner=sim_.get();
     const auto tick=owner->tick();
-    auto request=std::make_shared<std::string>();
+    if(livePatchTextureGeneration_==UINT64_MAX)return {};
+    const auto generation="livepatch-cpu-"+std::to_string(id.publication)+"-"+
+        std::to_string(++livePatchTextureGeneration_);
+    const auto backend=dev_->info().backend;
+    const auto route=chooseTextureRoute(dev_->gpuHealthy(),
+        dev_->supportsCompute()&&(backend==gfx::Backend::Metal||backend==gfx::Backend::Vulkan),
+        std::size_t(candidate.graph.getInt("size",0)),candidate.graph["nodes"].size());
+    if(route==TextureRoute::Refused)return {};
+    struct Work {
+        TextureRoute route=TextureRoute::Refused;
+        std::string request;
+        bool cpuStarted=false,draining=false;
+    };
+    auto work=std::make_shared<Work>();work->route=route;
     auto safe=[this,owner,tick]{
         return livePatchTextureActive_&&sim_.get()==owner&&sim_->tick()==tick&&
-            canRenderPausedPresentation()&&dev_&&gpuDeviceLease_.validFor(*dev_);
+            canRenderPausedPresentation()&&dev_&&dev_->gpuHealthy()&&gpuDeviceLease_.validFor(*dev_);
     };
     auto targetCurrent=[this,a,id,safe] {
         if(!safe())return false;
         const auto current=view_.graphMaterialTarget(a.type,a.choice,a.material);
         return current&&current->identity.publication==id.publication&&current->identity.version==id.version;
     };
-    // Construct all callbacks before acquiring the owner slot.
+    auto cancelGpu=[this,work]{
+        if(work->request.empty())return;
+        const auto s=runtimeTextureGraph_.status();
+        if(s.getStr("request")==work->request&&!s.getBool("published")&&
+           (s.getStr("state")=="queued"||s.getStr("state")=="pending"||s.getStr("state")=="ready")) {
+            Json p=Json::object();p.set("request",Json::string(work->request));
+            runtimeTextureGraph_.cancel(p,runtimeTextureScope_);
+        }
+    };
+    // All callbacks remain on the presentation owner; CPU worker owns
+    // immutable graph data only. Fallback never follows a publication.
     auto transaction=std::make_unique<TexturePreparation>(
-        [this,request,targetCurrent]{
-            if(request->empty()||!targetCurrent())return Preparation::Failed;
-            runtimeTextureGraph_.tick(*dev_,runtimeTextureScope_);
-            const auto s=runtimeTextureGraph_.status();
-            if(s.getStr("request")!=*request||s.getStr("state")=="failed"||
-               s.getStr("state")=="cancelled")return Preparation::Failed;
-            return s.getBool("gpuTextureSetReady")?Preparation::Ready:Preparation::Pending;
+        [this,work,targetCurrent,cancelGpu,graph=candidate.graph]{
+            if(!targetCurrent())return Preparation::Failed;
+            if(work->route==TextureRoute::Gpu) {
+                runtimeTextureGraph_.tick(*dev_,runtimeTextureScope_);
+                const auto s=runtimeTextureGraph_.status();
+                if(s.getStr("request")!=work->request)return Preparation::Failed;
+                if(s.getBool("gpuTextureSetReady"))return Preparation::Ready;
+                if(s.getStr("state")!="failed"&&s.getStr("state")!="cancelled")
+                    return Preparation::Pending;
+                // Failed resident generation: drain owner before fallback.
+                cancelGpu();work->route=TextureRoute::Cpu;work->draining=true;
+            }
+            if(work->draining) {
+                runtimeTextureGraph_.tick(*dev_,runtimeTextureScope_);
+                const auto s=runtimeTextureGraph_.status();
+                if(s.getBool("busy")||s.getBool("gpuTextureSetReady"))return Preparation::Pending;
+                work->draining=false;
+            }
+            if(!work->cpuStarted) {
+                if(!livePatchCpuTexture_.start(graph))return Preparation::Failed;
+                work->cpuStarted=true;
+                return Preparation::Pending;
+            }
+            return livePatchCpuTexture_.poll();
         },
-        [this,a,id,request,targetCurrent]{
+        [this,a,id,work,generation,targetCurrent]{
             if(!targetCurrent())return Mutation::Unchanged;
+            if(work->route==TextureRoute::Cpu) {
+                auto set=livePatchCpuTexture_.take();
+                if(!set)return Mutation::Unchanged;
+                const bool ok=view_.publishLivePatchCpuTextures(a.type,a.choice,id,set->program,
+                    set->images,generation);
+                if(ok)runtimeTextureGraph_.invalidateOutputReuseReceipt();
+                return ok?Mutation::Done:Mutation::Unchanged;
+            }
             const auto s=runtimeTextureGraph_.status();
-            if(s.getStr("request")!=*request||!s.getBool("gpuTextureSetReady"))return Mutation::Unchanged;
+            if(s.getStr("request")!=work->request||!s.getBool("gpuTextureSetReady"))return Mutation::Unchanged;
             std::string why;
             return view_.applyCompletedGraphMaterial(a.type,a.choice,id,runtimeTextureGraph_,
-                runtimeTextureScope_,*request,&why)?Mutation::Done:Mutation::Unchanged;
+                runtimeTextureScope_,work->request,&why)?Mutation::Done:Mutation::Unchanged;
         },
         [this,a,id,safe,original=std::move(*original)]{
             if(!safe())return Mutation::Unchanged;
@@ -2018,31 +2066,31 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchTexture(
             if(ok)runtimeTextureGraph_.invalidateOutputReuseReceipt();
             return ok?Mutation::Done:Mutation::Unchanged;
         },
-        [this,request]{
+        [this,work,cancelGpu]{
             if(!livePatchTextureActive_)return;
-            try {
-                const auto s=runtimeTextureGraph_.status();
-                if(!request->empty()&&s.getStr("request")==*request&&!s.getBool("published")&&
-                   (s.getStr("state")=="queued"||s.getStr("state")=="pending"||s.getStr("state")=="ready")) {
-                    Json p=Json::object();p.set("request",Json::string(*request));
-                    runtimeTextureGraph_.cancel(p,runtimeTextureScope_);
-                }
-                // Owner's ordinary frame tick drains accepted GPU work.
-                // No direct destruction, no wait from this destructor.
-            }catch(...){pausedPresentationFault_=true;}
+            if(work->cpuStarted)livePatchCpuTexture_.cancel();
+            try {cancelGpu();}
+            catch(...){pausedPresentationFault_=true;}
             livePatchTextureActive_=false;
         });
     livePatchTextureActive_=true;
-    try {
-        ResidentMaterialOptions options;
-        options.acceptance=ResidentAcceptance::CpuReference;
-        options.timeoutMs=30000;
-        const auto result=runtimeTextureGraph_.startResidentMaterial(candidate.graph,Json::object(),
-            runtimeTextureScope_,gpuDeviceLease_,options,id);
-        *request=result.getStr("request");runtimeTextureRequest_=*request;
-        if(request->empty())return {};
-        return transaction;
-    }catch(...){return {};}
+    if(route==TextureRoute::Gpu) {
+        try {
+            ResidentMaterialOptions options;
+            options.acceptance=ResidentAcceptance::CpuReference;
+            options.timeoutMs=30000;
+            const auto result=runtimeTextureGraph_.startResidentMaterial(candidate.graph,Json::object(),
+                runtimeTextureScope_,gpuDeviceLease_,options,id);
+            work->request=result.getStr("request");runtimeTextureRequest_=work->request;
+            if(work->request.empty())return {};
+        }catch(...) {
+            // Do not guess ownership if start failed after scheduling work.
+            const auto s=runtimeTextureGraph_.status();
+            if(s.getBool("busy")||s.getBool("gpuTextureSetReady"))return {};
+            work->route=TextureRoute::Cpu;
+        }
+    }
+    return transaction;
 }
 std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,const markup::SceneContext* scene) const {
     if(!scene||!markup::validSceneContext(*scene,a.frame)||!canRenderPausedPresentation()||runtimeTextureTask_)return {};
