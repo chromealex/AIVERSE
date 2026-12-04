@@ -165,7 +165,7 @@ inline void addAiPlanningSystem(Simulation& sim,std::string name,
                 if (it!=definitions.end() && it->id==input->definition) {
                     const auto decision=trace&&trace->wants(id)?
                         trace->evaluate(*it,input->facts,input->goal,input->feedback,current.tick(),
-                            input->revision,identity,aiDefinitionHash(std::span<const AiPlanningDefinition>(&*it,1))):
+                            input->revision,identity,aiDefinitionHash(std::span<const AiPlanningDefinition>(&*it,1)),current):
                         evaluateAiDefinition(*it,input->facts,input->goal,input->feedback);
                     result.status=decision.status;result.cost=decision.cost;
                     result.action=decision.action;result.waiting=decision.waiting;

@@ -76,6 +76,7 @@ public:
     std::optional<size_t> currentMapIndex() const;
     std::string errorText() const;
     bool canControl() const;
+    bool canDebug() const;
     bool paused() const;
     bool canStep() const;
     bool setPaused(bool paused);

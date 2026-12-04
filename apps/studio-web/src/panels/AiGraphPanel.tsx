@@ -93,13 +93,13 @@ export default function AiGraphPanel({project,epoch,playing,liveSelection,onSave
   return()=>{live=false;window.clearInterval(timer);};
  },[traceScope,project,traceEpoch,traceRef]);
  useEffect(()=>{setTraceCursor(-1);},[traceScope,trace?.status,trace?.tick,trace?.definitionHash]);
- const commandTrace=async(action:'start'|'stop')=>{
+ const commandTrace=async(action:'start'|'stop'|'break'|'continue'|'step',breakpoint?:{breakDefinition:number;breakHash:string;breakKind:'tree-enter'|'goap-action-queued'|'htn-task'|'htn-method-chosen';breakId:number})=>{
   if(!traceScope||traceLock.current)return;
   traceLock.current=true;setTraceBusy(true);
   const token=++traceGeneration.current;
   setTraceState({scope:traceScope});setTraceCursor(-1);
   try{
-   const r=await invoke('studio.gameInspect',{expectedProject:project,epoch:traceEpoch,ref:traceRef,traceAction:action});
+   const r=await invoke('studio.gameInspect',{expectedProject:project,epoch:traceEpoch,ref:traceRef,traceAction:action,...breakpoint});
    if(traceScopeRef.current===traceScope&&token===traceGeneration.current){
     if(r.epoch!==traceEpoch||r.ref!==traceRef)throw new Error('Runtime trace scope changed');
     setTraceState({scope:traceScope,trace:r.aiTrace});
@@ -118,6 +118,14 @@ export default function AiGraphPanel({project,epoch,playing,liveSelection,onSave
   playing&&!dirty&&original?trace:undefined,model?.active,
   definitionHashes[String(model?.active?.id)],view.nodes.map(n=>n.id),traceCursor
  ),[playing,dirty,original,trace,model,definitionHashes,view,traceCursor]);
+ const bpHash=definitionHashes[String(model?.active?.id)];
+ const bpKind=model?.active?.kind==='tree'&&selected.startsWith('node:')?'tree-enter':
+  model?.active?.kind==='goap'&&selected.startsWith('action:')?'goap-action-queued':
+  model?.active?.kind==='htn'&&selected.startsWith('task:')?'htn-task':
+  model?.active?.kind==='htn'&&selected.startsWith('method:')?'htn-method-chosen':undefined;
+ const bpId=Number(selected.split(':')[1]);
+ const bp=bpKind&&typeof bpHash==='string'&&typeof model?.active?.id==='number'&&Number.isInteger(bpId)&&view.nodes.some(n=>n.id===selected)?
+  {breakDefinition:model.active.id,breakHash:bpHash,breakKind:bpKind,breakId:bpId}:undefined;
  const entry=(view.entries as Readonly<Record<string,AiObject>>)[selected];
  useEffect(()=>setEntryText(entry?JSON.stringify(entry,null,2):''),[entry]);
  const editDefinition=(change:(d:AiObject)=>AiObject)=>{
@@ -209,9 +217,14 @@ export default function AiGraphPanel({project,epoch,playing,liveSelection,onSave
        <div className="au-row" style={{flexWrap:'wrap'}}>
         <StudioButton size="sm" disabled={!traceScope||traceBusy||dirty||!original} onClick={()=>void commandTrace('start')}>Capture next evaluation</StudioButton>
         <StudioButton size="sm" disabled={!traceScope||traceBusy||!trace||['idle','unavailable'].includes(trace.status)} onClick={()=>void commandTrace('stop')}>Clear capture</StudioButton>
+        <StudioButton size="sm" disabled={!traceScope||traceBusy||dirty||!original||!bp||!trace?.breakpointSupported} onClick={()=>{if(bp)void commandTrace('break',bp);}}>Break on selected node</StudioButton>
+        <StudioButton size="sm" disabled={traceBusy||!trace?.breakpointPaused} onClick={()=>void commandTrace('continue')}>Continue</StudioButton>
+        <StudioButton size="sm" disabled={traceBusy||!trace?.breakpointPaused} onClick={()=>void commandTrace('step')}>Step one tick</StudioButton>
        </div>
        {traceError&&<StudioAlert tone="danger">{traceError}</StudioAlert>}
-       {trace?.status==='armed'&&<StudioAlert>Waiting for a scheduled planner evaluation. Resume Play or step the paused game.</StudioAlert>}
+       {trace?.status==='armed'&&<StudioAlert>{trace.breakpoint?'One-shot breakpoint armed: '+trace.breakpoint.kind+' #'+trace.breakpoint.id+'. Waiting for a matching evaluation.':'Waiting for a scheduled planner evaluation.'} Resume Play or step the paused game.</StudioAlert>}
+       {trace?.breakpoint?.hit&&<StudioAlert tone="success">Breakpoint hit: {trace.breakpoint.kind} #{trace.breakpoint.id}. {trace.breakpointPaused?'Paused at the completed tick.':'Historical hit; no active pause.'} The full tick, including owner command validation, completed. Arm again for another hit.</StudioAlert>}
+       <small>Breakpoints observe BT entry, GOAP queued candidate, HTN task visit or chosen method. They do not halt halfway through a planner or command. Continue consumes this one-shot hit; normal Game controls remain available.</small>
        {trace?.status==='expired'&&<StudioAlert>No evaluation captured within the planning window.</StudioAlert>}
        {trace?.status==='invalidated'&&<StudioAlert>Capture invalidated by restore or replacement.</StudioAlert>}
        {trace?.status==='captured'&&!overlay.matched&&<StudioAlert tone="warning">Trace definition #{trace.definition} does not match this saved definition/version. No nodes highlighted. Select the matching saved asset and definition; discard unsaved drafts first.</StudioAlert>}

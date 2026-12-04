@@ -4437,7 +4437,18 @@ Json StudioHost::localPlayOperation(const std::string& method, const Json& param
             params.getStr("expectedProject")!=session_->workspace().project.dir||
             game_->launchPlan().project!=session_->workspace().project.dir))
             throw std::runtime_error("AI trace project changed or invalid request");
-        return game_->inspect(params.getStr("epoch"), params.getStr("ref"),params.getStr("traceAction"));
+        const bool hasBreak=params.has("breakDefinition")||params.has("breakHash")||params.has("breakKind")||params.has("breakId");
+        const auto traceAction=params.getStr("traceAction");
+        if(hasBreak!=(traceAction=="break"))throw std::runtime_error("Incomplete or unexpected AI breakpoint configuration");
+        Json breakpoint;
+        if(hasBreak){
+            if(!params.has("breakDefinition")||!params.has("breakHash")||!params.has("breakKind")||!params.has("breakId"))
+                throw std::runtime_error("Incomplete AI breakpoint configuration");
+            breakpoint=Json::object();
+            breakpoint.set("definition",params["breakDefinition"]);breakpoint.set("definitionHash",params["breakHash"]);
+            breakpoint.set("kind",params["breakKind"]);breakpoint.set("id",params["breakId"]);
+        }
+        return game_->inspect(params.getStr("epoch"), params.getStr("ref"),traceAction,breakpoint);
     }
     if(method=="studio.previewPlayChanges"){
         reviewSlot=Json();

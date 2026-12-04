@@ -254,6 +254,7 @@ public:
     // Editor controls affect only the existing local simulation. Network/city
     // authority must keep advancing even when a local preview is paused.
     bool hostCanControl() const;
+    bool hostCanDebug() const;
     bool hostPaused() const;
     bool hostCanStep() const;
     size_t hostMapIndex() const{return mapIndex_;}

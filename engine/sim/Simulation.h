@@ -13,6 +13,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <stdexcept>
 #include <vector>
 #include "../core/ECS.h"
 #include "../core/Fixed.h"
@@ -199,15 +200,29 @@ public:
     // simulation owner thread. Returned readers must use detached snapshots.
     using DiagnosticReader=std::function<Json(uint64_t)>;
     using DiagnosticFactory=std::function<DiagnosticReader()>;
+    using ConfiguredDiagnosticFactory=std::function<DiagnosticReader(const Json&)>;
     bool registerDiagnosticSource(std::string name,DiagnosticFactory factory){
+        if(!factory)return false;
+        return registerConfiguredDiagnosticSource(std::move(name),[factory=std::move(factory)](const Json& config){
+            if(!config.isNull())throw std::invalid_argument("Diagnostic source does not accept configuration");
+            return factory();
+        });
+    }
+    bool registerConfiguredDiagnosticSource(std::string name,ConfiguredDiagnosticFactory factory){
         return !setupComplete_&&!name.empty()&&factory&&diagnosticSources_.emplace(std::move(name),std::move(factory)).second;
     }
-    DiagnosticReader openDiagnosticSource(const std::string& name){
+    DiagnosticReader openDiagnosticSource(const std::string& name,const Json& config={}){
         const auto it=diagnosticSources_.find(name);
-        return it==diagnosticSources_.end()?DiagnosticReader{}:it->second();
+        return it==diagnosticSources_.end()?DiagnosticReader{}:it->second(config);
+    }
+    // Owner-thread, non-authoritative pause request. Only an explicitly opted-in
+    // local host observes it. Never a readiness/command gate or persisted state.
+    void requestDiagnosticPause() noexcept {if(!hasCommandSink())diagnosticPauseRequested_=true;}
+    bool consumeDiagnosticPause() noexcept {
+        const bool requested=diagnosticPauseRequested_;diagnosticPauseRequested_=false;return requested;
     }
     // Advance by real time; returns number of ticks executed. Use alpha() for render interpolation.
-    int advance(double realSeconds, int maxTicks = 8);
+    int advance(double realSeconds, int maxTicks = 8,bool stopOnDiagnosticPause=false);
     double alpha() const { return accumulator_ * tickRate_; }
 
     uint64_t checksum();
@@ -300,7 +315,8 @@ private:
     std::vector<SystemFn> setupCompletedHooks_;
     std::vector<StepGate> stepGates_;
     std::map<uint16_t,SharedCommandHandler> sharedCommands_;
-    std::map<std::string,DiagnosticFactory> diagnosticSources_;
+    std::map<std::string,ConfiguredDiagnosticFactory> diagnosticSources_;
+    bool diagnosticPauseRequested_=false;
     bool setupComplete_=false;
     int64_t (*profClock_)() = nullptr;
     std::vector<int64_t> profNs_;

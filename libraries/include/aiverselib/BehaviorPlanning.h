@@ -29,12 +29,17 @@ struct AiTraceEvent {
     AiFacts facts{};
     std::uint64_t cost{};
 };
+// Match independently of retained event capacity: a late breakpoint is not lost.
+struct AiTraceMatch {AiTraceKind kind{};std::uint32_t id{};bool hit{};AiTraceEvent event{};};
 class AiTraceBuffer {
 public:
-    explicit AiTraceBuffer(std::span<AiTraceEvent> storage) noexcept:
-        storage_(storage.first(std::min<std::size_t>(storage.size(),4096))) {}
-    void reset() noexcept {size_=0;truncated_=false;}
+    explicit AiTraceBuffer(std::span<AiTraceEvent> storage,AiTraceMatch* match=nullptr) noexcept:
+        storage_(storage.first(std::min<std::size_t>(storage.size(),4096))),match_(match) {}
+    void reset() noexcept {size_=0;truncated_=false;if(match_){match_->hit=false;match_->event={};}}
     void push(AiTraceEvent event) noexcept {
+        if(match_&&!match_->hit&&event.kind==match_->kind&&event.id==match_->id){
+            match_->hit=true;match_->event=event;
+        }
         if(size_<storage_.size()) storage_[size_++]=event;
         else truncated_=true;
     }
@@ -42,6 +47,7 @@ public:
     bool truncated() const noexcept {return truncated_;}
 private:
     std::span<AiTraceEvent> storage_;
+    AiTraceMatch* match_{};
     std::size_t size_{};
     bool truncated_{};
 };

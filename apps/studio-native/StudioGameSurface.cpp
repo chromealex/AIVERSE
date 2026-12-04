@@ -550,27 +550,44 @@ Json StudioGameSurface::queryWorld(const editor::Workspace& ws,const Json& param
     }
     return editor::inspectWorldRow(*sim,*module,world,ws.project.rulesJson,&ws.map.data,params);
 }
-Json StudioGameSurface::inspect(const std::string& epoch,const std::string& ref,const std::string& traceAction) {
+Json StudioGameSurface::inspect(const std::string& epoch,const std::string& ref,const std::string& traceAction,const Json& breakpoint) {
     auto* sim=liveSimulation();
     Json out=inspector_.inspect(sim,std::to_string(runtimeEpoch_),epoch,ref);
     if(!traceAction.empty()){
-        if(traceAction!="start"&&traceAction!="status"&&traceAction!="stop")
+        if(traceAction!="start"&&traceAction!="status"&&traceAction!="stop"&&traceAction!="break"&&
+           traceAction!="continue"&&traceAction!="step")
             throw std::runtime_error("Invalid AI trace action");
+        if((traceAction=="break")!=!breakpoint.isNull())throw std::runtime_error("AI breakpoint fields require break action");
+        const bool localDebug=!actor_&&host_->canDebug();
         Json trace=Json::object();
         trace.set("available",Json::fromBool(false));
         trace.set("status",Json::string("unavailable"));
         if(canControl()&&sim){
             const auto entity=editor::worldEntity(std::stoull(out.getStr("ref")));
             if(aiTraceEpoch_!=epoch){aiTraceReader_={};aiTraceRef_.clear();aiTraceEpoch_.clear();}
-            if(traceAction=="start"){
-                aiTraceReader_=sim->openDiagnosticSource("ai.planning.trace");
-                aiTraceRef_=ref;aiTraceEpoch_=epoch;
-                if(!aiTraceReader_)throw std::runtime_error("AI planning trace is not installed in this runtime");
+            if(traceAction=="start"||traceAction=="break"){
+                if(traceAction=="break"&&!localDebug)throw std::runtime_error("AI breakpoints require a controllable local non-replay match");
+                if(traceAction=="break"){
+                    const auto* input=sim->world().tryGetConst<lib::AiPlanningInputComponent>(entity);
+                    if(!input||!breakpoint["definition"].isNumber()||breakpoint["definition"].toDouble()!=input->definition)
+                        throw std::runtime_error("AI breakpoint definition differs from current entity");
+                }
+                auto next=sim->openDiagnosticSource("ai.planning.trace",breakpoint);
+                if(!next)throw std::runtime_error("AI planning trace is not installed in this runtime");
+                aiTraceReader_=std::move(next);aiTraceRef_=ref;aiTraceEpoch_=epoch;
             }else if(traceAction=="stop"&&aiTraceRef_==ref){
                 aiTraceReader_={};aiTraceRef_.clear();aiTraceEpoch_.clear();
             }
             if(aiTraceReader_&&aiTraceRef_==ref)trace=aiTraceReader_(entity.packed());
             else {trace.set("status",Json::string("idle"));}
+            const bool stoppedAtHit=localDebug&&canStep()&&trace["breakpoint"].getBool("hit")&&
+                sim->tick()>0&&trace["tick"].isNumber()&&trace["tick"].toDouble()==sim->tick()-1;
+            if(traceAction=="continue"||traceAction=="step"){
+                if(!localDebug||!stoppedAtHit)throw std::runtime_error("AI breakpoint is not the current paused tick");
+                control(traceAction=="continue"?"resume":"step");
+            }
+            trace.set("breakpointSupported",Json::fromBool(localDebug));
+            trace.set("breakpointPaused",Json::fromBool(stoppedAtHit&&traceAction!="continue"&&traceAction!="step"));
         }else if(traceAction!="status")throw std::runtime_error("AI trace requires a controllable local match");
         out.set("aiTrace",std::move(trace));
     }

@@ -1783,6 +1783,9 @@ bool GameClient::hostCanControl() const {
     return !mapLoading_ && sim_ && !netMatch_ && !city_ &&
         (screen_ == Screen::Playing || screen_ == Screen::Paused);
 }
+bool GameClient::hostCanDebug() const {
+    return hostCanControl()&&!playback_&&!sim_->hasCommandSink();
+}
 bool GameClient::hostPaused() const {
     return hostCanControl() && (hostPaused_ || screen_ == Screen::Paused || topDownPaused());
 }
@@ -2066,9 +2069,12 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         else if (!netMatch_ && !topDownPaused() && (!hostFrozen || singleStep)) {   // single player: the escape preview pauses the match
             for (auto& b : bots_) b.update(*sim_);
             const double simSpeed = simulationSpeed();
+            const bool localDebug=hostCanDebug();
             if (singleStep) sim_->step();
-            else if (simSpeed == 1.0) sim_->advance(dt);
-            else sim_->advance(dt * simSpeed, int(8 * simSpeed + .5));   // testing: match time faster than real time
+            else if (simSpeed == 1.0) sim_->advance(dt,8,localDebug);
+            else sim_->advance(dt * simSpeed, int(8 * simSpeed + .5),localDebug);   // testing: match time faster than real time
+            // All systems/commands completed and tick advanced before this pause.
+            if(localDebug&&sim_->consumeDiagnosticPause()){hostPaused_=true;pendingHostSteps_=0;}
             alpha = float(sim_->alpha());
             processEvents();
             if (sim_->result() != 0) {

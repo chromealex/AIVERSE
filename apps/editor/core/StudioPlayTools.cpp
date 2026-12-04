@@ -34,8 +34,8 @@ void registerStudioPlayTools(Workspace& workspace, const StudioPlayHandler& hand
         "List a page of entities from the local Studio match.",
         R"({"type":"object","properties":{"expectedProject":{"type":"string"},"offset":{"type":"integer","minimum":0,"maximum":10000000},"limit":{"type":"integer","minimum":1,"maximum":100},"query":{"type":"string"}},"required":["expectedProject","offset","limit","query"],"additionalProperties":false})");
     add("studio_runtime_inspect", "studio.gameInspect",
-        "Inspect an exact entity reference at its current session epoch. Optional traceAction starts, reads or stops one bounded actual AI planner evaluation (local match only).",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"epoch":{"type":"string"},"ref":{"type":"string"},"traceAction":{"type":"string","enum":["start","status","stop"]}},"required":["expectedProject","epoch","ref"],"additionalProperties":false})");
+        "Inspect an exact entity reference at its current session epoch. Optional traceAction captures or inspects actual AI evaluation. Break arms a one-shot identity-checked breakpoint; continue/step use the existing local pause owner. Break requires breakDefinition, breakHash, breakKind and breakId.",
+        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"epoch":{"type":"string"},"ref":{"type":"string"},"traceAction":{"type":"string","enum":["start","status","stop","break","continue","step"]},"breakDefinition":{"type":"integer","minimum":1,"maximum":4294967295},"breakHash":{"type":"string"},"breakKind":{"type":"string","enum":["tree-enter","goap-action-queued","htn-task","htn-method-chosen"]},"breakId":{"type":"integer","minimum":0,"maximum":4294967295}},"required":["expectedProject","epoch","ref"],"additionalProperties":false})");
     add("studio_runtime_regions", "studio.gameRegions",
         "Inspect the local match region and cadence snapshot.",
         R"({"type":"object","properties":{"expectedProject":{"type":"string"}},"required":["expectedProject"],"additionalProperties":false})");

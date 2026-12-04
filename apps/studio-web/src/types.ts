@@ -180,7 +180,7 @@ export interface StudioRuntimeRow {ref:string; name:string; kind:string; owner:n
 export interface StudioRuntimePage {active:boolean; epoch:string; tick:number; rows:StudioRuntimeRow[]; total:number; groups?:{name:string; count:number}[]; groupCount?:number}
 export interface StudioRuntimeEditField {id:'hp'|'energy';title:string;raw:string;value:number;min:number;max:number}
 export interface StudioAiTraceEvent {kind:string;id:number;related:number;status:number;facts:string;cost:string}
-export interface StudioAiTrace {available:boolean;status:string;entityPacked?:string;tick?:number;revision?:string;definition?:number;definitionHash?:string;catalogHash?:string;plannerKind?:number;facts?:string;goalYes?:string;goalNo?:string;decision?:{status:number;action:number;cost:string;waiting:boolean};truncated?:boolean;events?:StudioAiTraceEvent[]}
+export interface StudioAiTrace {available:boolean;status:string;breakpointSupported?:boolean;breakpointPaused?:boolean;breakpoint?:{definition:number;definitionHash:string;kind:string;id:number;hit:boolean};entityPacked?:string;tick?:number;revision?:string;definition?:number;definitionHash?:string;catalogHash?:string;plannerKind?:number;facts?:string;goalYes?:string;goalNo?:string;decision?:{status:number;action:number;cost:string;waiting:boolean};truncated?:boolean;events?:StudioAiTraceEvent[]}
 export interface StudioRuntimeEntity {aiTrace?:StudioAiTrace;runtimeName?:string;typeName?:string;ref:string; epoch:string; tick:number; components:Record<string,unknown>; stats?:Record<string,unknown>;ownership?:StudioRuntimeOwnership;componentSchemas?:Record<string,unknown>;runtimeEditAvailable?:boolean;runtimeFields?:StudioRuntimeEditField[];runtimeDebugEdited?:boolean;aiDiagnostics?:{available:boolean;nextTick:number;completedTick?:number;scope:string;[key:string]:unknown}}
 export interface StudioGameDeviceChrome { corner:number; cutout?:{x:number;y:number;width:number;height:number;radius:number}; insets:{left:number;top:number;right:number;bottom:number} }
 export interface StudioGameDevice { id:string; landscape:boolean; safeArea:boolean; width:number; height:number; touch:boolean; chrome?:StudioGameDeviceChrome }
@@ -651,7 +651,7 @@ export interface StudioParams {
   'studio.gameRegions': {expectedProject:string};
   'studio.gameEntities': {offset:number;limit:number;query:string;expectedProject?:string;group?:number;path?:string[];collapsed?:string[]};
   'studio.gameSelectEntity': {epoch:string;ref:string;expectedProject:string;focus?:boolean;mode?:"replace"|"add"|"toggle"};
-  'studio.gameInspect': {epoch:string;ref:string;expectedProject?:string;traceAction?:'start'|'status'|'stop'};
+  'studio.gameInspect': {epoch:string;ref:string;expectedProject?:string;traceAction?:'start'|'status'|'stop'|'break'|'continue'|'step';breakDefinition?:number;breakHash?:string;breakKind?:'tree-enter'|'goap-action-queued'|'htn-task'|'htn-method-chosen';breakId?:number};
   'studio.gameEdit': {expectedProject:string;epoch:string;ref:string;expectedTick:number;field:StudioRuntimeEditField['id'];expectedRaw:string;value:string};
   'studio.gameDevices': Record<string,never>;
   'studio.gameDevice': Pick<StudioGameDevice,'id'|'landscape'|'safeArea'>;
