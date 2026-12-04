@@ -3,6 +3,7 @@
   "id": "studio-forest-stream",
   "owner": "TerraWeave",
   "changed_paths": [
+    "tests/terraweave_streaming_test.cpp",
     "apps/editor/TerraWeaveForestPreview.h",
     "apps/editor/TerraWeaveForestTiles.h",
     "apps/studio-native/StudioHost.cpp",

@@ -3,6 +3,7 @@
   "id": "traversal-presentation",
   "owner": "MotionWeave",
   "changed_paths": [
+    "tests/render/camera_behavior.cpp",
     "apps/fps/client.cpp",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",

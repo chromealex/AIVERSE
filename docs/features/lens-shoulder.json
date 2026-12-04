@@ -3,6 +3,7 @@
   "id": "lens-shoulder",
   "owner": "LENS",
   "changed_paths": [
+    "tests/render/camera_behavior.cpp",
     "apps/fps/client.cpp",
     "apps/studio-web/src/panels/LensCameraPanel.tsx",
     "docs/agents/feature-policy.json",
@@ -17,7 +18,7 @@
   ],
   "traits": {
     "editable": false,
-    "simulation": false,
+    "simulation": true,
     "visible": true,
     "runtime": true
   },

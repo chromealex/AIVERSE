@@ -1,5 +1,6 @@
 #include "OpenXrStereo.h"
 #include "engine/gfx/gl/WglWindow.h"
+#include <unknwn.h> // IUnknown in OpenXR Win32 extension declarations
 #define XR_USE_PLATFORM_WIN32
 #define XR_USE_GRAPHICS_API_OPENGL
 #include <openxr/openxr.h>
