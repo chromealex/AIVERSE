@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Partial: opt-in camera-local screen-space quality selection with tier hysteresis, smooth budget curve and explicit mobile caps, wired into functional/hybrid draw; fixed-bin GPU scheduler source remains disabled by default. Fractional octave/part blending, measured hardware selection, graph/scene integration and native GPU acceptance pending.",
+      "note": "Partial: opt-in continuous adjacent-tier optical field blending in CPU and shared functional/hybrid GPU shader source, camera-local screen-space ramps and upper-tier packed bounds; fixed-bin scheduler optional. Measured GPU timing controller, optimized octave interpolation, graph/scene integration and native GPU acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -75,7 +75,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Standalone CPU screen quality helper and preview with exact three changed Git blobs verified: 8212 assertions PASS; 242/81/30 pixel previews selected tier 3/1/0 with 64/29/18 primary steps. Native fixture registered but not run. No push or PR workflow runs for source HEAD 44608ef8 when checked; full engine/MSL/GLSL/GPU/A05s not run.",
+      "note": "Standalone CPU minimal dependency subset: 154226 continuous LOD assertions across 36504 position/time/tier combinations plus policy and budget checks; previous screen quality 8212 and ray plan/bin 11443 assertions PASS. Six exact local changed Git blobs matched (Field, GpuData, screen policy, ray plan, preview, test). GPU shader sources not compiled or executed, no push/PR CI for source HEAD 1c576ad0.",
       "evidence": []
     },
     "handoff": {
@@ -118,7 +118,8 @@
     "examples/spectrafx/functional_fire_bins.cpp",
     "tests/spectrafx_functional_ray_bins_test.h",
     "engine/fx/SpectraFunctionalScreenQuality.h",
-    "tests/spectrafx_functional_screen_quality_test.h"
+    "tests/spectrafx_functional_screen_quality_test.h",
+    "tests/spectrafx_functional_continuous_quality_test.h"
   ],
   "traits": {
     "editable": true,
