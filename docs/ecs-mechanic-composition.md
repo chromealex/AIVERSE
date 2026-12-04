@@ -370,3 +370,9 @@ Native Metal captures of imported projectile models cover straight, arc,
 ricochet and timed split paths in
 `docs/evidence/issues-projectile-metal-20261127`. These captures do not
 establish Windows, Vulkan or OpenGL acceptance.
+
+## AI planning stage (2026-12-04, in progress)
+
+`AIVERSE::lib_behavior` exposes deterministic side-effect-free GOAP, HTN and reactive BT policies. Existing FSM/utility API remains unchanged. The optional native `BehaviorEcs.h` adapter uses `AiPlanningInputComponent` (definition ID, facts, goal) and `AiPlanningIntentComponent` (tick, definition, first proposed action, outcome, cost). Register v1 persistence in setup and install the planning system after facts observation and before command validation. Definitions are immutable and must be bound to the project content identity. Intent dispatch, stale proposal rejection, real-world effects and facts updates belong to existing command/observation owners, not the planner. Never run action side effects inside speculative search.
+
+The pure policy suite was compiled and executed on Linux with GCC, Clang and ASan/UBSan. The native `ecs_ai_planning_test` fixture is registered for two independent hosts, binary state restore and deep/COW rollback; it has not yet been compiled or run. BT/HTN ECS binding, blackboard, scheduling, authoring, performance and platform gates remain incomplete. See the [feature manifest](features/universal-ai.json).
