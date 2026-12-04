@@ -543,8 +543,9 @@ void setClipboardText(const std::string& s) {
 #if !defined(NDEBUG)
 bool setClipboardPng(const std::vector<uint8_t>& png) {
     if (png.empty() || png.size()>16u*1024u*1024u) return false;
+    if (!g_app || !g_app->activity) return false;
     JNIEnv* env=gameThreadEnv();
-    if (!env || !g_app || !g_app->activity) return false;
+    if (!env) return false;
     if (env->PushLocalFrame(12)<0) {
         if (env->ExceptionCheck()) env->ExceptionClear();
         return false;
