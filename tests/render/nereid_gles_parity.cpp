@@ -1,6 +1,7 @@
 // Opt-in EGL test. Build with C++20, the repository include root, EGL and GLESv3.
 // An optional argument supplies a previously exported production kLitFS body.
 // --profile: synchronized fragment-only timing at 1200x540; no scene capture or FPS claim.
+// --wave-lod: fixed-time image comparison; --wave-lod-profile: also time both variants.
 #include "engine/gfx/ColorSpace.h"
 #include "engine/render/Shaders.h"
 #include <EGL/egl.h>
@@ -8,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -25,14 +27,15 @@ void require(bool ok, const char* message) {
     if (!ok) { std::fprintf(stderr,"FAIL: %s\n",message); std::exit(1); }
 }
 
-GLuint program(bool hdr, bool mobile, bool hardware, const std::string& fragment) {
+GLuint program(bool hdr, bool mobile, bool hardware, const std::string& fragment,bool waveLod=false) {
     const std::string prefix=std::string("#version 300 es\nprecision highp float;\nprecision highp int;\n")+
         (hardware ? "#define AIVERSE_HW_SHADOW 1\n" : "")+aiverse::gfx::colorShaderPrefix(false,hdr);
     GLuint p=glCreateProgram();
     for (auto type : {GL_VERTEX_SHADER,GL_FRAGMENT_SHADER}) {
         GLuint shader=glCreateShader(type);
         const auto source=prefix+(type==GL_VERTEX_SHADER ? std::string(kLitVS) :
-            (mobile ? "#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n" : "")+fragment);
+            std::string(mobile ? "#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n" : "")+
+            (waveLod ? "#define AIVERSE_NEREID_WAVE_LOD 1\n" : "")+fragment);
         const char* code=source.c_str();
         glShaderSource(shader,1,&code,nullptr);
         glCompileShader(shader);
@@ -129,14 +132,16 @@ void profileDraws(int mode) {
     glDisable(GL_SCISSOR_TEST);
 }
 
-Image render(GLuint p,float time,int mode,bool profile=false) {
+Image render(GLuint p,float time,int mode,bool profile=false,float scale=1.f,
+             float cameraHeight=8.f,float waterTag=-1.f) {
     // std140 offsets are vec4 slots in AIVERSE_GLSL_BLOCKS and AIVERSE_GLSL_LIGHTS.
     std::array<Vec,42> draw{};
     std::array<Vec,29> frame{};
     std::array<Vec,83> lights{};
     for (int i=0;i<4;++i) draw[i][i]=1;
+    draw[0][0]=draw[2][2]=scale;
     draw[4]={.35f,.6f,.8f,.9f};
-    draw[5]={-1,.9f,1,.7f};
+    draw[5]={waterTag,.9f,1,.7f};
     // Profile-only constant-color debug branch: submission/fill reference.
     if (mode<0) draw[5][0]=2.f;
     draw[38]={2,1,.4f,.6f};
@@ -146,17 +151,17 @@ Image render(GLuint p,float time,int mode,bool profile=false) {
         draw[39]={.9f,-.3f,.7f,1};
         draw[40]={.8f,.9f,1,2};
     }
-    if (mode==3) draw[41]={-12,-8,1.f/24,1.f/16};
+    if (mode==3) draw[41]={-12*scale,-8*scale,1.f/(24*scale),1.f/(16*scale)};
     // Orthographic XZ surface with matched inverse for depth reconstruction.
-    frame[0][0]=1.f/12; frame[1][2]=-1.f/8; frame[2][1]=1.f/8; frame[3][3]=1;
+    frame[0][0]=1.f/(12*scale); frame[1][2]=-1.f/8; frame[2][1]=1.f/(8*scale); frame[3][3]=1;
     std::copy_n(frame.begin(),4,frame.begin()+4);
-    frame[8][0]=12; frame[9][2]=8; frame[10][1]=-8; frame[11][3]=1;
+    frame[8][0]=12*scale; frame[9][2]=8*scale; frame[10][1]=-8; frame[11][3]=1;
     frame[12]={-.5f,.8f,-.3f,1};
     frame[13]={1,.9f,.8f,1};
     frame[14]={.55f,.65f,.8f,1};
     frame[15]={.13f,.15f,.2f,1};
     frame[16]={.2f,.4f,.6f,.001f};
-    frame[17]={0,8,4,time};
+    frame[17]={0,cameraHeight,4,time};
     frame[18]={0,.5f,.5f,1.f/64};
     frame[19]={1,1,0,0};
     frame[22]={0,-1,0,mode>0 ? .25f : 0.f};
@@ -183,11 +188,14 @@ Image render(GLuint p,float time,int mode,bool profile=false) {
 }
 
 int main(int argc,char** argv) {
-    require(argc<=2,"usage: nereid_gles_parity [reference-shader | --profile]");
-    const bool profile=argc==2 && std::string(argv[1])=="--profile";
-    if (profile) { width=1200; height=540; }
+    require(argc<=2,"usage: nereid_gles_parity [reference-shader | --profile | --wave-lod | --wave-lod-profile]");
+    const std::string option=argc==2?argv[1]:"";
+    const bool profile=option=="--profile";
+    const bool lodProfile=option=="--wave-lod-profile";
+    const bool lod=option=="--wave-lod"||lodProfile;
+    if (profile||lodProfile) { width=1200; height=540; }
     std::string reference=kLitFS;
-    if (argc==2 && !profile) {
+    if (argc==2 && !profile && !lod) {
         std::ifstream input(argv[1]);
         reference.assign(std::istreambuf_iterator<char>(input),{});
         require(!reference.empty(),"empty reference shader");
@@ -213,12 +221,43 @@ int main(int argc,char** argv) {
     glViewport(0,0,width,height);
     glDisable(GL_DITHER);
     int worst=0;
+    bool filteredDifference=false;
     for (bool hardware : {false,true}) for (bool hdr : {false,true}) {
         GLuint vbo=0, textures[7]={};
         inputs(hardware,vbo,textures);
         auto before=profile ? 0u : program(hdr,argc==2,hardware,reference);
-        auto after=program(hdr,true,hardware,kLitFS);
-        if (profile) {
+        auto after=program(hdr,true,hardware,kLitFS,lod);
+        if (lod) {
+            // Orthographic fixtures vary projected metres/pixel independently
+            // of camera height. The far candidates retain identical geometry.
+            for (float tag : {-1.f,-1.25f,-2.f,-2.25f}) {
+                const bool marked=tag==-1.25f||tag==-2.25f;
+                for (float scale : {1.f,64.f,256.f}) {
+                    const float cameraHeight=scale==1.f?8.f:200.f;
+                    for (int mode : {0,1,2,3}) for (float time : {0.f,1.5f,4.5f}) {
+                        // Limit timing to marked near/far endpoints, one fixed
+                        // time and two modes; the image sweep is always complete.
+                        const bool timed=lodProfile&&marked&&(scale!=64.f)&&time==1.5f&&(mode==1||mode==3);
+                        if(timed)std::printf("wave-lod timing variant=full hw=%d hdr=%d tag=%.2f scale=%.0f\n",hardware,hdr,tag,scale);
+                        auto a=render(before,time,mode,timed,scale,cameraHeight,tag);
+                        if(timed)std::printf("wave-lod timing variant=filtered hw=%d hdr=%d tag=%.2f scale=%.0f\n",hardware,hdr,tag,scale);
+                        auto b=render(after,time,mode,timed,scale,cameraHeight,tag);
+                        int peak=0;uint64_t sum=0;
+                        bool variation=false;
+                        for(size_t i=0;i<a.size();++i){
+                            const int diff=std::abs(int(a[i])-int(b[i]));
+                            peak=std::max(peak,diff);sum+=diff;
+                            if(i>=4&&i%4!=3&&b[i]!=b[i%4])variation=true;
+                        }
+                        require(variation,"uniform wave LOD candidate");
+                        if(!marked||scale==1.f)require(peak<=1,"near/unmarked wave LOD drift");
+                        else filteredDifference|=peak>1;
+                        std::printf("wave-lod hw=%d hdr=%d tag=%.2f scale=%.0f mode=%d t=%.1f peak=%d mean=%.6f\n",
+                                    hardware,hdr,tag,scale,mode,time,peak,double(sum)/a.size());
+                    }
+                }
+            }
+        } else if (profile) {
             std::printf("profile hw=%d hdr=%d target=%dx%d fixed_time=1.5 timer=sync_wall\n",
                         hardware,hdr,width,height);
             // -1 constant fill, 0 no opaque optics, 1 optics, 2 wakes,
@@ -273,6 +312,9 @@ int main(int argc,char** argv) {
     eglDestroySurface(display,surface);
     eglDestroyContext(display,context);
     eglTerminate(display);
-    if (profile) std::puts("PROFILE COMPLETE (synthetic sync wall time; no scene capture)");
+    if (lod) {
+        require(filteredDifference,"wave LOD never changed the distant marked fixture");
+        std::puts("WAVE LOD COMPLETE (near/unmarked parity; distant quality review required)");
+    } else if (profile) std::puts("PROFILE COMPLETE (synthetic sync wall time; no scene capture)");
     else require(worst<=1,"more than one code value of drift");
 }

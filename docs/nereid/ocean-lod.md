@@ -131,3 +131,7 @@ with the previous shader and 48 with the full shader matched exactly.
 ### Adjacent visible range batching
 
 Consecutive visible ranges with identical material and resource state may share an indexed draw after per-view rejection. Culled gaps are never filled. Source-range counts and encoded draw/triangle counts are separate. Renderbench `--nereid-no-range-batching` disables only this optimization; `--range-batching-ab` in the verification script compares fixed-time pixels and counters. GPU validation and performance measurements are pending.
+
+### Experimental GLES screen-space wave LOD
+
+`AIVERSE_NEREID_WAVE_LOD=1` at renderer startup requests an experimental low-shadow GLES program. Only tiled ring packets with exact range bounds receive its marker. It uses the unadvected world-XZ derivatives to estimate metres per pixel, smoothly enables filtering from 24 to 64 m distance, and attenuates the six existing wave bands at 0.7–2.4 radians/pixel. Fine procedural noise fades separately at 0.35–1.1 m/pixel. Near/unmarked water uses the full gradient; the default program, Metal and planetary water stay unchanged. Macro color patches, advection phases, wakes, optics and foam stay on the original path, though different distant normals can change reflected/refracted pixels. The footprint is approximate for strongly warped currents. The standalone GLES fixture accepts `--wave-lod` and `--wave-lod-profile`; review distant captures and timing before enabling by default. No device performance claim.
