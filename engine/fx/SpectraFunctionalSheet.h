@@ -32,14 +32,20 @@ inline float sheetNoise(float x,float y,float z){
 // x,z in normalized rotated local space; y in [-1,1]. The sheet is
 // an emissive band of finite thickness, not a billboard or a surface mesh.
 inline float sheetSupport(float x,float y,float z,float time,float phase,float taper,
-                          const SheetShape& s,unsigned detail){
+                          const SheetShape& s,unsigned detail,float vortex=0){
     if(std::abs(y)>=1)return 0;
     const float h=.5f*(y+1), w=1-taper*h;
-    const float angle=s.yaw+s.twist*h*h*(.8f+.2f*std::sin(time*.9f+phase));
+    const float t=time*s.rise,adv=h*3.4f-t*.75f;
+    // Rotation about the local vertical axis preserves radial extent.
+    // The local angular perturbation varies with radius, height and time.
+    float angle=s.yaw+s.twist*h*h*(.8f+.2f*std::sin(time*.9f+phase));
+    if(vortex>0&&detail>0){
+        const float radial=x*x+z*z;
+        const float roll=2*sheetNoise(radial*1.7f+phase,adv*1.6f,t*.23f)-1;
+        angle+=vortex*1.65f*sheetSmooth(h*2.5f)*roll;
+    }
     const float cs=std::cos(angle),sn=std::sin(angle);
     const float u=cs*x+sn*z,v=-sn*x+cs*z;
-    const float t=time*s.rise;
-    const float adv=h*3.4f-t*.75f;
     const float sway=.24f*h*(2*sheetNoise(phase,adv,0)-1);
     const float q=(u-sway)/w;
     if(std::abs(q)>=1)return 0;
@@ -58,6 +64,10 @@ inline float sheetSupport(float x,float y,float z,float time,float phase,float t
         const float cut=sheetSmooth((front-.43f)*5.f);
         coverage=std::max(0.f,1-tear*1.65f*cut);
         thin=1-.65f*tear*cut;
+    }
+    if(vortex>0&&detail>0){
+        const float grain=sheetNoise(q*4.3f+phase,adv*4.1f,t*.37f);
+        thin*=1-vortex*.58f*sheetSmooth((grain-.15f)*1.5f);
     }
     const float band=std::abs(v-fold)/(s.thickness*(1-.5f*h)*thin);
     if(band>=1)return 0;
