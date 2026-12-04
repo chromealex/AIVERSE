@@ -118,20 +118,22 @@ inline void registerAiGraphOps(Workspace& ws) {
             graph_asset::Transaction tx(file,ws.project.dir);
             const bool exists=tx.checkExpected(p,[&]{return load(file);});
             const auto next=out["graph"].dump(2)+"\n";
-            if (exists && ws.aiGraphReplacementPublisher) {
+            bool changed=true,recorded=false;
+            if (exists) {
                 const auto before=readProjectFileBytes(tx.target());
                 if (before.size()>maxBytes ||
                     !graph_asset::sameDocument(Json::parse(before),p["expected"]))
-                    throw std::runtime_error("AI graph changed before history publication");
-                ws.aiGraphReplacementPublisher(ProjectFileEdit{tx.target(),before,next});
-                out.set("historyRecorded",Json::fromBool(before!=next));
-            } else {
-                tx.replace(next,maxBytes);
-                out.set("historyRecorded",Json::fromBool(false));
-            }
-            out.set("changed",Json::fromBool(!exists || !graph_asset::sameDocument(p["expected"],out["graph"])));
+                    throw std::runtime_error("AI graph changed before publication");
+                changed=before!=next;
+                if (changed && ws.aiGraphReplacementPublisher) {
+                    ws.aiGraphReplacementPublisher(ProjectFileEdit{tx.target(),before,next});
+                    recorded=true;
+                } else if(changed)tx.replace(next,maxBytes);
+            } else tx.replace(next,maxBytes);
+            out.set("historyRecorded",Json::fromBool(recorded));
+            out.set("changed",Json::fromBool(changed));
             out.set("original",out["graph"]);out.set("name",p["name"]);
-            ws.note({Change::Project,0,0,-1,-1,-1,"AI graph saved"});
+            if(changed)ws.note({Change::Project,0,0,-1,-1,-1,"AI graph saved"});
             return out;
         }});
 }
