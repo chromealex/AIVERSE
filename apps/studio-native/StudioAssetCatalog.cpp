@@ -19,6 +19,7 @@
 #include <regex>
 #include <stdexcept>
 #include <system_error>
+#include <string_view>
 namespace fs=std::filesystem;
 namespace aiverse::studio {
 namespace {
@@ -247,10 +248,52 @@ void StudioAssetCatalog::rebuild(bool createMissing) {
                                      ". Resolve the .meta collision before rebuilding.");
     exec("BEGIN IMMEDIATE");
     try {
-        exec("DELETE FROM assets");
+        // Compare the complete scan with the cache under the same write transaction.
+        // Both streams use binary GUID order. Never trust timestamps or cached JSON.
+        std::vector<bool> unchanged(scanned.size());
+        std::vector<sqlite3_int64> obsolete;
+        {
+            Statement existing(db_,"SELECT rowid,guid,path,importer,directory,bytes,settings "
+                                   "FROM assets ORDER BY guid");
+            auto column=[&](int index)->std::string_view {
+                const auto* value=sqlite3_column_text(existing.stmt,index);
+                if(!value)return {};
+                return {reinterpret_cast<const char*>(value),
+                        static_cast<std::size_t>(sqlite3_column_bytes(existing.stmt,index))};
+            };
+            std::size_t i=0;
+            int rc;
+            while((rc=sqlite3_step(existing.stmt))==SQLITE_ROW){
+                const auto guid=column(1);
+                while(i<scanned.size() && scanned[i].guid<guid)++i;
+                if(i<scanned.size()){
+                    const auto& e=scanned[i];
+                    if(e.guid==guid && e.path==column(2) && e.importer==column(3) &&
+                       sqlite3_column_int64(existing.stmt,4)==(e.directory?1:0) &&
+                       sqlite3_column_int64(existing.stmt,5)==e.bytes &&
+                       e.settings.dump(-1)==column(6)){
+                        unchanged[i]=true;
+                        continue;
+                    }
+                }
+                obsolete.push_back(sqlite3_column_int64(existing.stmt,0));
+            }
+            sqlCheck(rc,db_,"Compare AssetIndex entries");
+        }
+        // Release all obsolete paths first so two GUIDs can exchange unique paths.
+        if(!obsolete.empty()){
+            Statement erase(db_,"DELETE FROM assets WHERE rowid=?1");
+            for(auto id:obsolete){
+                sqlite3_reset(erase.stmt);
+                sqlCheck(sqlite3_bind_int64(erase.stmt,1,id),db_,"Bind AssetIndex row");
+                sqlCheck(sqlite3_step(erase.stmt),db_,"Remove AssetIndex entry");
+            }
+        }
         Statement insert(db_,"INSERT INTO assets(guid,path,importer,directory,bytes,settings)"
                               "VALUES(?1,?2,?3,?4,?5,?6)");
-        for(const auto& e:scanned){
+        for(std::size_t i=0;i<scanned.size();++i){
+            if(unchanged[i])continue;
+            const auto& e=scanned[i];
             const std::string settings=e.settings.dump(-1);
             sqlite3_reset(insert.stmt);sqlite3_clear_bindings(insert.stmt);
             sqlite3_bind_text(insert.stmt,1,e.guid.c_str(),-1,SQLITE_TRANSIENT);
