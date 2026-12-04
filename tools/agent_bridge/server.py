@@ -4,8 +4,9 @@ import argparse
 import json
 import os
 from urllib.parse import urlsplit
+from pathlib import Path
 
-from store import Store, BridgeError
+from store import Store, BridgeError, MAX_CONTEXT, MAX_IMAGE, encode
 
 
 def https_url(value):
@@ -121,6 +122,11 @@ def main():
     revoke = sub.add_parser("revoke-session")
     revoke.add_argument("session")
     sub.add_parser("purge-expired")
+    upload = sub.add_parser("import-bundle",help="Local explicit import of an existing MARKUP bundle")
+    upload.add_argument("--bundle",required=True)
+    upload.add_argument("--feedback-id",required=True)
+    for field in ("epoch","serial","tick","revision"):
+        upload.add_argument("--"+field,type=int,required=True)
     serve = sub.add_parser("serve")
     serve.add_argument("--transport", choices=["stdio", "streamable-http"], default="stdio")
     serve.add_argument("--public-url", help="Externally configured HTTPS MCP endpoint")
@@ -136,6 +142,21 @@ def main():
         store.revoke(args.session)
     elif args.action == "purge-expired":
         print(json.dumps({"purged":store.purge_expired()}))
+    elif args.action == "import-bundle":
+        token=os.environ.get("AIVERSE_BRIDGE_TOKEN")
+        store.identity(token)
+        root=Path(args.bundle)
+        def read(name,limit):
+            with (root/name).open("rb") as f:
+                data=f.read(limit+1)
+            if len(data)>limit:
+                raise BridgeError("bundle file too large")
+            return data
+        task=read("task.txt",MAX_CONTEXT).decode("utf-8")
+        original=encode(read("original.png",MAX_IMAGE))
+        marked=encode(read("marked.png",MAX_IMAGE))
+        print(json.dumps(store.submit_feedback(token,args.feedback_id,args.epoch,args.serial,
+                                               args.tick,args.revision,task,original,marked)))
     elif args.transport == "stdio":
         token = os.environ.get("AIVERSE_BRIDGE_TOKEN")
         build_server(store,local_token=token).run(transport="stdio")
