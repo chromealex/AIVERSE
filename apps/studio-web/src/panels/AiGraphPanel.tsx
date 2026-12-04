@@ -175,7 +175,7 @@ export default function AiGraphPanel({project,epoch,playing,onSaved}:{
      {model&&<AiRuntimeSettings graph={model.doc} disabled={!canEdit} onApply={editSettings}/>}
      <StudioSection title="Full authored document">
       <StudioTextarea aria-label="Full AI graph JSON" spellCheck={false} rows={16} disabled={!canEdit} value={draft} onChange={e=>edit(e.target.value)}/>
-      <StudioAlert>Undo/Redo applies to the unsaved draft. Saving uses the native original-document guard; saved-asset history and live graph debugging are not yet integrated.</StudioAlert>
+      <StudioAlert>Undo/Redo applies to the unsaved draft. Saving uses the native original-document guard; saved-asset history and graph-linked live debugging are not yet integrated. Read stored AI decisions in the Runtime panel.</StudioAlert>
      </StudioSection>
     </>}
    </div>}
