@@ -1,0 +1,1 @@
+Studio, 2026-12-04. Test ef41bc93e3b476770441130a891502da1eeb96b7. [Linked asset performance baseline, paths and next step](../../agent-handoffs/studio-linked-history-scale-2026-12-04.md). No panel changes.

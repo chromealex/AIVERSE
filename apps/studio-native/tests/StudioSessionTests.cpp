@@ -547,12 +547,23 @@ void modelFolderHistoryContract(bool keepForStudio=false){
     }
     removeFixtureRoot(root);
 }
-void agentScopedHistoryContract(){
+void agentScopedHistoryContract(bool measureAssets=false){
     using namespace aiverse;namespace fs=std::filesystem;
     const auto root=fs::canonical(fs::temp_directory_path())/("studio-agent-scopes-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::create_directories(root/"content");
     fixtureFile(root/"game.json")<<R"({"name":"Fixture","module":"game","rules":"rules.json"})";
     fixtureFile(root/"rules.json")<<R"({"types":{"unit":{"health":{"max":100}}}})";
+    constexpr int payloads=4096;
+    if(measureAssets){
+        for(int i=0;i<payloads;++i){
+            const auto directory=root/"content"/("Library"+std::to_string(i/128));
+            if(i%128==0)fs::create_directories(directory);
+            fixtureFile(directory/("Item"+std::to_string(i)+".bin"))<<std::string(1024,'a'+i%26);
+        }
+        studio::StudioAssetCatalog index(root);index.rebuild();
+        AIVERSE_TEST_CHECK(index.all().size()==payloads+32);
+        std::cout<<"Indexed "<<payloads<<" files in 32 folders"<<std::endl;
+    }
     studio::StudioSession session(root.string(),root.string());
     auto call=[&](const char* text){return session.dispatch(Json::parse(text));};
     auto info=[&]{
@@ -578,8 +589,24 @@ void agentScopedHistoryContract(){
         Json request=Json::object(),params=Json::object();
         request.set("id",Json::number(int64_t(2)));request.set("method",Json::string("call"));
         params.set("name",Json::string(name));params.set("arguments",arguments);request.set("params",std::move(params));
-        return exchange(request);
+        const auto start=std::chrono::steady_clock::now();
+        auto result=exchange(request);
+        if(measureAssets&&!result.has("error")){
+            const auto elapsed=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+            std::cout<<"Linked "<<name<<" "<<elapsed<<" ms"<<std::endl;
+        }
+        return result;
     };
+    if(measureAssets){
+        Json query=Json::object();query.set("expectedProject",Json::string(session.workspace().project.dir));
+        for(int i=0;i<20;++i){
+            const auto owner=agent("studio_owner_history",query);
+            AIVERSE_TEST_CHECK(!owner.has("error")&&owner["assets"]["steps"].isArray());
+        }
+        query.set("offset",Json::number(int64_t(payloads)));query.set("limit",Json::number(int64_t(32)));
+        const auto page=agent("studio_asset_catalog",query);
+        AIVERSE_TEST_CHECK(page.getInt("total")==payloads+32&&page["items"].size()==32);
+    }
     // Mixed agent batch on all three owners. No file write occurs until
     // the complete staged plan has passed exact baseline validation.
     const auto texture=root/"content"/"BatchTexture.png";
@@ -3111,6 +3138,11 @@ static int runStudioSessionTests() {
 // Windows reports an uncaught exception only as 0xc0000409: print it first.
 int main(int argc, char** argv) {
     try {
+        if(argc==2 && std::string(argv[1])=="--asset-history-scale"){
+            agentScopedHistoryContract(true);
+            std::cout << "Studio large linked history PASS\n";
+            return 0;
+        }
         if(argc==2 && std::string(argv[1])=="--model-folder-fixture"){
             modelFolderHistoryContract(true);
             return 0;
