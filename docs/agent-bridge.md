@@ -34,7 +34,7 @@ Install the optional pinned host SDK from tools/agent_bridge/requirements.txt in
 - Event-driven wake-up is a separate host adapter for active agents supporting that capability. No polling/wake-up or conversation injection implemented. For normal chats, user asks to check the paired feedback.
 - Future native device pairing: short-lived pairing code, consent, runtime epoch, debug packaging, TLS, durable upload retries, polling and local patch verification. Do not reuse the existing game net protocol for an independent development service. Reuse MARKUP and LivePatch owners; no duplicate game authority. Add scoped event streaming and authenticated agent session leases before supporting multiple agent writers.
 
-## Stage 2 — paired Android Debug device
+## Stage 2 — paired Debug device (initial Android integration)
 
 The initial regular standalone Android game client can now be packaged with an explicit Bridge origin and nonsecret build/project identity:
 
@@ -58,10 +58,29 @@ Pairing: an agent calls bridge_create_pairing using its own session credential. 
 
 MARKUP sends task text and two PNGs only after the user presses Send to Agent. It uses the existing Android platform HTTPS stack, with redirects disabled and bounded reply sizes; worker results are transferred to the UI owner without borrowing the runtime. Stable feedback IDs support explicit retries. The current unbound LivePatch revision is zero. While the exact submitted frame and tick remain current, the client polls queue metadata every five seconds. Download proposal retrieves one pending proposal for that feedback, verifies build/project/session/epoch/tick/revision, typed logical target and SHA-256, then retains opaque bytes in memory as quarantine only. Close clears the frame-specific proposal. Nothing executes or automatically applies. Hash verification over TLS is not a signed envelope or LivePatch verifier; owner preparation, actual application, rollback and terminal receipts from the game remain future work.
 
-Other HTTPS backends do not implement these new request constraints; the device client is deliberately compiled for Android only. Agent clients remain provider-independent. The ordinary chat still must call MCP tools; no automatic chat wake-up, OAuth login or deployed connector/plugin yet.
+Stage 3 extends the same client and constraints to all six packaged platforms; see below. Agent clients remain provider-independent. The ordinary chat still must call MCP tools; no automatic chat wake-up, OAuth login or deployed connector/plugin yet.
+
+## Stage 3 — platform-neutral Debug integration
+
+The same `engine/agent_bridge/DeviceClient.h` and MARKUP panel are enabled in the regular standalone game host on macOS, iOS, Windows, Linux, Android and Web. No separate agent protocol or genre-specific implementation. The packager forwards the three nonsecret Bridge flags for every target (including all), clears cached flags when omitted, and preserves Debug in the generated Windows build script. CMake attaches them and the existing encoding library only for Debug. Other game hosts (actor/voxel/scene-only), Studio and actual LivePatch owner application remain separate integration work; scene-only configurations explicitly refuse the opt-in rather than pretend support. The source identity is still supplied by the packaging caller, not an attested binary hash.
+
+Each existing HTTPS backend implements the same opt-in no-redirect and bounded-response contract: Android HttpURLConnection, macOS/iOS ephemeral NSURLSession data delegate, Windows WinHTTP redirect policy, Linux libcurl write callback, Web streaming browser Fetch with redirect:error, AbortController and omitted credentials/cookies. Unsupported stacks return false rather than route to an insecure alternative. Browser support requires a secure hosting origin, streaming Fetch and a reachable TLS gateway. The Web client uses the same C++ DeviceClient; only the transport adapts to browser APIs.
+
+For Web, configure the exact trusted HTTPS game origins on the loopback device service:
+
+```sh
+python3 tools/agent_bridge/device_http.py --db "$BRIDGE_DB" --web-origin "$GAME_HTTPS_ORIGIN"
+aiversebuild --project "$PROJECT_ROOT" --target all --config Debug \\
+  --bridge-origin "$BRIDGE_HTTPS_ORIGIN" --bridge-build "$BUILD_SHA" \\
+  --bridge-project "$PROJECT_HASH"
+```
+
+The gateway forwards OPTIONS and POST and preserves the exact Origin, CORS response and Authorization headers. The device API accepts preflight only for known routes, POST and the permitted headers. No wildcard, null or HTTP origins. Native calls without Origin retain normal bearer authorization; CORS is not authentication. Never use public unrestricted reverse proxy deployment. Actual builds still require the appropriate platform toolchains; all is not a promise that a single host can build every target.
+
+Same feedback/receipt, pairing, pause, polling and quarantine semantics on each platform. No real signed patch execution or automatic chat wake-up. Existing capture/clipboard/GPU capabilities are separate; an unsupported screenshot or host must fail honestly, not send a guessed image.
 
 ## Verification
 
 python3 tests/agent_bridge/test_store.py
 
-Fixture covers role and session isolation, persistence, duplicate IDs, patch envelope/digest and receipt transitions, revocation/purge and credential-free package generation. Stage 2 adds pairing expiry/rotation/single-use and loopback device HTTP roundtrip fixtures (python3 tests/agent_bridge/test_device_http.py). Tests not run on this branch. SDK tools/list/call, real HTTPS gateway, actual chat installation, APK/device operation and LivePatch integration remain unverified. No readiness or publication claim.
+Fixture covers role and session isolation, persistence, duplicate IDs, patch envelope/digest and receipt transitions, revocation/purge and credential-free package generation. Stage 2 adds pairing expiry/rotation/single-use and loopback device HTTP roundtrip fixtures (python3 tests/agent_bridge/test_device_http.py). Stage 3 adds native constrained HTTP redirect/size fixtures and Web CORS allowlist/preflight fixtures. Tests not run on this branch. SDK tools/list/call, real HTTPS gateway, actual chat installation, all six platform builds/devices/browser, Release exclusion and LivePatch integration remain unverified. No readiness or publication claim.
