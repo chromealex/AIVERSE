@@ -143,6 +143,32 @@ if(AIVERSE_BUILD_TESTS)
         FAIL_REGULAR_EXPRESSION "Studio image codecs FAIL")
 endif()
 
+# Linked native preview acceptance on the same production Scene and RHI.
+if(AIVERSE_BUILD_TESTS AND (APPLE OR (AIVERSE_PLATFORM STREQUAL "linux" AND TARGET aiverse_gfx_vulkan)))
+    add_executable(aiverse_studio_preview_gpu_tests
+        tests/StudioPreviewSessionsGpuTests.cpp StudioPreviewRenderer.cpp StudioScene.cpp
+        StudioFacialGpuPreview.cpp StudioAssetCatalog.cpp)
+    target_include_directories(aiverse_studio_preview_gpu_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/third_party/box3d/include")
+    target_link_libraries(aiverse_studio_preview_gpu_tests PRIVATE aiverse_ui aiverse_audio
+        SQLite::SQLite3 aiverse_editor_core aiverse_runtime aiverse_fx aiverse_game_view
+        AIVERSE::vivid_human AIVERSE::libraries)
+    target_sources(aiverse_studio_preview_gpu_tests PRIVATE $<TARGET_OBJECTS:aiverse_runtime>)
+    if(APPLE)
+        target_link_libraries(aiverse_studio_preview_gpu_tests PRIVATE "-framework Cocoa")
+        set(_studio_preview_gpu_backend Metal)
+    else()
+        target_link_libraries(aiverse_studio_preview_gpu_tests PRIVATE aiverse_gfx_vulkan)
+        set(_studio_preview_gpu_backend Vulkan)
+    endif()
+    add_test(NAME studio_preview_gpu COMMAND aiverse_studio_preview_gpu_tests
+        "${CMAKE_CURRENT_BINARY_DIR}/preview-gpu-captures")
+    set_tests_properties(studio_preview_gpu PROPERTIES
+        LABELS "EDITOR;GPU;${_studio_preview_gpu_backend}" RUN_SERIAL TRUE TIMEOUT 360
+        PASS_REGULAR_EXPRESSION "Studio independent native GPU preview PASS"
+        FAIL_REGULAR_EXPRESSION "Studio independent native GPU preview FAIL")
+endif()
+
 if(AIVERSE_BUILD_TESTS AND APPLE)
     add_executable(aiverse_studio_building_topology_tests tests/StudioBuildingTopologyTests.cpp)
     target_include_directories(aiverse_studio_building_topology_tests PRIVATE "${PROJECT_SOURCE_DIR}")
