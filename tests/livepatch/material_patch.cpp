@@ -1,5 +1,6 @@
 #include "engine/livepatch/MaterialPatch.h"
 #include "engine/livepatch/TextureAuto.h"
+#include "engine/render/CameraPng.h"
 #include "engine/agent_bridge/ProposalAuth.h"
 #include <cstdlib>
 #include <iostream>
@@ -116,5 +117,40 @@ int main(){
     auto baked=job.take();check(baked&&baked->images[1].rgba==set.images[1].rgba);
     check(!job.take());
     check(job.start(graph));job.cancel();check(!job.take());
+    // Real PNG bytes from the existing encoder, decoded by the real
+    // bounded raster decoder; this does not exercise GPU upload.
+    std::vector<std::uint8_t> rgba(16*16*4,255),png;
+    rgba[0]=23;rgba[1]=45;rgba[2]=67;
+    check(aiverse::render::cameraEncodePngRgba8(16,16,rgba,png));
+    auto makePacket=[&](const std::string& header,const std::vector<std::uint8_t>& body) {
+        std::vector<std::uint8_t> out(ImportedTextureMagic.begin(),ImportedTextureMagic.end());
+        auto n=std::uint32_t(header.size());
+        for(unsigned shift=0;shift<32;shift+=8)out.push_back(std::uint8_t(n>>shift));
+        out.insert(out.end(),header.begin(),header.end());
+        out.insert(out.end(),body.begin(),body.end());return out;
+    };
+    const auto len=std::to_string(png.size());
+    const std::string header="{\"publication\":\"12\",\"version\":\"6\",\"maps\":[{\"output\":\"color\",\"bytes\":"+len+"}]}";
+    auto packet=makePacket(header,png);
+    auto imported=parseTextureCandidate(packet,2);
+    check(imported&&imported->imported&&imported->identity.material==2);
+    const auto decoded=decodeImportedTextureSet(*imported->imported);
+    check(decoded.program.size==16&&decoded.program.outputs.begin()->first=="color"&&decoded.images[0].rgba==rgba);
+    auto truncated=packet;truncated.pop_back();
+    check(!parseImportedTexture(truncated,2));
+    auto trailing=packet;trailing.push_back(0);
+    check(!parseImportedTexture(trailing,2));
+    const auto duplicateHeader="{\"publication\":\"12\",\"version\":\"6\",\"maps\":[{\"output\":\"color\",\"bytes\":"+len+"},{\"output\":\"color\",\"bytes\":"+len+"}]}";
+    auto doublePng=png;doublePng.insert(doublePng.end(),png.begin(),png.end());
+    check(!parseImportedTexture(makePacket(duplicateHeader,doublePng),2));
+    const auto badOutput="{\"publication\":\"12\",\"version\":\"6\",\"maps\":[{\"output\":\"../file\",\"bytes\":"+len+"}]}";
+    check(!parseImportedTexture(makePacket(badOutput,png),2));
+    rgba[3]=0;std::vector<std::uint8_t> alphaPng;
+    check(aiverse::render::cameraEncodePngRgba8(16,16,rgba,alphaPng));
+    auto alphaSource=*imported->imported;
+    alphaSource.maps[0].encoded.assign(reinterpret_cast<const char*>(alphaPng.data()),alphaPng.size());
+    bool rejected=false;
+    try{(void)decodeImportedTextureSet(alphaSource);}catch(const std::invalid_argument&){rejected=true;}
+    check(rejected);
     std::cout<<"LivePatch material adapter checks passed\n";
 }
