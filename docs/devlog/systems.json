@@ -3342,8 +3342,9 @@
           "textEn": "A tab can open in a separate WebView2 window and return to the dock. Studio restores the window on relaunch."
         },
         {
-          "status": "planned",
+          "status": "in-progress",
           "target": null,
+          "id": "studio-windows-drop",
           "title": "Перетаскивание файлов и ассетов на Windows",
           "titleEn": "Dragging files and assets on Windows",
           "text": "Из Проводника в Assets и из Assets в сцену.",

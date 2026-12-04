@@ -22,6 +22,7 @@
 #include "GameDeviceOverlay.h"
 #include "PrimaryButton.h"
 #include "SurfaceFocus.h"
+#include "SceneDropTarget.h"
 #include <dwmapi.h>
 #include <objbase.h>
 #include <shellapi.h>
@@ -180,6 +181,29 @@ constexpr wchar_t kBridgeShim[] =
     L"(function(){if(!window.chrome||!window.chrome.webview)return;"
     L"var h={postMessage:function(m){window.chrome.webview.postMessage(m);}};"
     L"window.webkit={messageHandlers:{aiverse:h}};"
+    LR"JS(
+    if(window===window.top){
+      function files(e){return e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files');}
+      function root(e){return e.target instanceof Element && e.target.closest('[data-content-drop-root]');}
+      window.addEventListener('dragover',e=>{
+        if(!files(e))return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect=root(e)?'copy':'none';
+      },true);
+      window.addEventListener('drop',e=>{
+        if(!files(e))return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const panel=root(e), items=Array.from(e.dataTransfer.files);
+        if(!panel || !items.length || items.length>64)return;
+        const target=e.target.closest('[data-content-drop-target]')||panel;
+        if(!panel.contains(target))return;
+        const folder=target.getAttribute('data-content-drop-target');
+        if(folder!==null && window.chrome.webview.postMessageWithAdditionalObjects)
+          window.chrome.webview.postMessageWithAdditionalObjects({studioFileDrop:folder},items);
+      },true);
+    }
+    )JS"
     L"document.documentElement&&document.documentElement.classList.add('studio-windows');})();";
 
 class WinShell;
@@ -189,12 +213,11 @@ class WinShell final : public studio::StudioHostPlatform {
 public:
     WinShell(std::string project, bool dev, int listenPort) : project_(std::move(project)), dev_(dev), listenPort_(listenPort) {}
 
+    ~WinShell() override {
+        if (sceneDrop_) RevokeDragDrop(surfaces_[index(studio::StudioSurface::Scene)]);
+    }
     int run() {
         HINSTANCE instance = GetModuleHandleW(nullptr);
-        if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE))) {
-            fatal("COM could not start");
-            return 1;
-        }
         WNDCLASSEXW wc{sizeof(wc)};
         wc.style = CS_HREDRAW | CS_VREDRAW;
         wc.lpfnWndProc = mainProc;
@@ -243,6 +266,17 @@ public:
         const std::string root = aiverse::platform::resolveEngineDir(AIVERSE_STUDIO_SOURCE_DIR,nullptr);
         aiverse::platform::setEngineAssetsDir(narrow((exeDir() / L"engine").c_str()));
         core_ = std::make_unique<studio::StudioHost>(*this, root, false);
+        HWND sceneWindow=surfaces_[index(studio::StudioSurface::Scene)];
+        auto* target=new studio::SceneDropTarget(sceneWindow,
+            [this](bool type,const std::wstring& value,POINT pt,SIZE size) {
+                if(!core_)return false;
+                const auto id=narrow(value.c_str());
+                return !id.empty() && (type ? core_->placeType(id,pt.x,pt.y,size.cx,size.cy)
+                                           : core_->placeAsset(id,pt.x,pt.y,size.cx,size.cy));
+            });
+        sceneDrop_=SUCCEEDED(RegisterDragDrop(sceneWindow,target));
+        target->Release();
+        if(!sceneDrop_)logLine("Scene drop target unavailable");
         if (listenPort_ && !core_->session().listenForAgent(listenPort_))
             throw std::runtime_error("Could not start the authenticated Studio agent listener");
         const std::string exe = exeDir().string();
@@ -264,7 +298,6 @@ public:
             DispatchMessageW(&msg);
         }
         stopBackgroundWork(); // the loop can also end without WM_DESTROY (WebView2 failure)
-        CoUninitialize();
         return int(msg.wParam);
     }
 
@@ -654,11 +687,15 @@ public:
         case WM_DESTROY:
             KillTimer(h, kTickTimer);
             s->stopBackgroundWork();
+            if(s->sceneDrop_) {
+                RevokeDragDrop(s->surfaces_[index(studio::StudioSurface::Scene)]);
+                s->sceneDrop_=false;
+            }
             // Hosted game and Scene release their GPU devices before the child windows go away.
             if (s->core_) s->core_->shutdown();
             if (s->controller_) s->controller_->Close();
             s->web_.reset();
-            s->controller_.reset(); // COM objects go before CoUninitialize
+            s->controller_.reset(); // Release the web controller while OLE is active
             PostQuitMessage(0);
             return 0;
         default: break;
@@ -948,8 +985,8 @@ private:
                 c2->put_DefaultBackgroundColor(dark);
             }
             Com<ICoreWebView2Controller4> c4;
-            // Files dropped from Explorer would navigate the UI away; Assets import goes through the dialog.
-            if (SUCCEEDED(controller_->QueryInterface(IID_ICoreWebView2Controller4, reinterpret_cast<void**>(c4.put())))) c4->put_AllowExternalDrop(FALSE);
+            // The bridge cancels default file navigation and forwards Assets drops only.
+            if (SUCCEEDED(controller_->QueryInterface(IID_ICoreWebView2Controller4, reinterpret_cast<void**>(c4.put())))) c4->put_AllowExternalDrop(TRUE);
         }
         Com<ICoreWebView2Settings> settings;
         if (SUCCEEDED(web_->get_Settings(settings.put()))) {
@@ -1061,6 +1098,37 @@ private:
         if (FAILED(args->get_WebMessageAsJson(&json))) return;
         const std::string body = takeString(json);
         if (!core_ || body.size() > 1024 * 1024) return;
+        // Only WebView2-supplied File objects can identify source files.
+        // JSON carries the destination folder, never a filesystem source.
+        if(body.find("\"studioFileDrop\"")!=std::string::npos) {
+            try {
+                const auto payload=Json::parse(body);
+                if(payload.has("studioFileDrop")) {
+                    if(!payload["studioFileDrop"].isString() || payload.size()!=1)return;
+                    Com<ICoreWebView2WebMessageReceivedEventArgs2> extended;
+                    Com<ICoreWebView2ObjectCollectionView> files;
+                    UINT32 count=0;
+                    if(FAILED(args->QueryInterface(IID_ICoreWebView2WebMessageReceivedEventArgs2,
+                        reinterpret_cast<void**>(extended.put()))) ||
+                       FAILED(extended->get_AdditionalObjects(files.put())) || !files ||
+                       FAILED(files->get_Count(&count)) || !count || count>64)return;
+                    std::vector<fs::path> sources;
+                    for(UINT32 i=0;i<count;++i) {
+                        Com<IUnknown> object;
+                        Com<ICoreWebView2File> file;
+                        LPWSTR path=nullptr;
+                        if(FAILED(files->GetValueAtIndex(i,object.put())) || !object ||
+                           FAILED(object->QueryInterface(IID_ICoreWebView2File,reinterpret_cast<void**>(file.put()))) ||
+                           FAILED(file->get_Path(&path)) || !path)return;
+                        std::unique_ptr<wchar_t,decltype(&CoTaskMemFree)> owned(path,&CoTaskMemFree);
+                        sources.emplace_back(owned.get());
+                        if(!sources.back().is_absolute())return;
+                    }
+                    core_->importDroppedFiles(sources,payload.getStr("studioFileDrop"));
+                    return;
+                }
+            } catch(const std::exception& e) { logLine(e.what());return; }
+        }
         currentWeb_ = sender;
         core_->handleMessage(body);
         currentWeb_ = nullptr;
@@ -1139,7 +1207,7 @@ private:
         }
         Com<ICoreWebView2Controller4> c4;
         if (SUCCEEDED(pane->controller->QueryInterface(IID_ICoreWebView2Controller4, reinterpret_cast<void**>(c4.put()))))
-            c4->put_AllowExternalDrop(FALSE);
+            c4->put_AllowExternalDrop(TRUE);
         Com<ICoreWebView2Settings> settings;
         if (pane->web && SUCCEEDED(pane->web->get_Settings(settings.put()))) {
             settings->put_AreDevToolsEnabled(dev_ ? TRUE : FALSE);
@@ -1487,6 +1555,7 @@ private:
     std::string project_;
     bool dev_ = false;
     int listenPort_ = 0;
+    bool sceneDrop_=false;
     studio::GameDeviceOverlay gameChrome_;
     HWND main_ = nullptr;
     HWND surfaces_[int(studio::StudioSurface::Count)] = {}; // Scene, Game, FX
@@ -1560,6 +1629,8 @@ int aiverseMain(int argc, char** argv) {
     LocalFree(wargv);
     (void)argc; (void)argv;
     try {
+        if (FAILED(OleInitialize(nullptr))) throw std::runtime_error("OLE could not start");
+        struct OleScope { ~OleScope(){OleUninitialize();} } ole;
         WinShell shell(project, dev, listenPort);
         gShell = &shell;
         const int code = shell.run();
