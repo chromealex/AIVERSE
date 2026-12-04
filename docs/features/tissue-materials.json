@@ -29,6 +29,8 @@
     "docs/evidence/vivid-cheek-mac.log.txt",
     "docs/evidence/vivid-creator-finish-mac.json",
     "docs/evidence/vivid-creator-finish-mac.log.txt",
+    "docs/evidence/vivid-enamel-mac.json",
+    "docs/evidence/vivid-enamel-mac.log.txt",
     "docs/evidence/vivid-face-motion-mac.json",
     "docs/evidence/vivid-face-motion-mac.log.txt",
     "docs/evidence/vivid-fold-mac.json",
@@ -273,7 +275,8 @@
         "docs/evidence/vivid-fold-mac.log.txt",
         "docs/evidence/vivid-roots-mac.log.txt",
         "docs/evidence/vivid-strand-filter-mac.log.txt",
-        "docs/evidence/vivid-sequence-mac.log.txt"
+        "docs/evidence/vivid-sequence-mac.log.txt",
+        "docs/evidence/vivid-enamel-mac.log.txt"
       ]
     },
     "handoff": {
@@ -316,6 +319,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-sequence-mac.json"
+    "docs/evidence/vivid-enamel-mac.json"
   ]
 }

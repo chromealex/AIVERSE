@@ -5005,3 +5005,89 @@ Paths
 - tests/vivid/REFERENCE.md
 - tests/vivid/portrait_sequence.py
 - tests/vivid/test_portrait_sequence.py
+
+## 2026-12-04 · VIVID enamel and tongue · feature/medical_sdk
+
+Base d1e21d145 includes origin/main 31d9b2211. Tested implementation 86edbe669e53b79636ee369b6383fc42811bf592.
+See docs/evidence/vivid-enamel-mac.json, docs/evidence/vivid-enamel-mac.log.txt and docs/evidence/vivid-enamel-host.txt.
+
+| Area | Verified | Remaining |
+| --- | --- | --- |
+| Actor presets | Bind Teeth and Tongue on textured VividActors. Explicit refresh preserves custom roles and mouth values. Verify gum and recess isolation in the native bake. | Legacy packages without mouth meshes need updated assets. Other maps require inspection. |
+| Metal | vmx8okoz4 compared with vmx8oaku4. Speech shows brighter incisors. vmx8on58z captures closure and reopening on three actors at speed one. | Tongue highlight broad, teeth too bright behind nearly closed lips. Ama lid timing differs slightly. |
+| Tests | 51 CTest cases, 335 web tests and 58 Python tests. 12 clips verified against native frame timestamps. | No new archive, main gate, release or parity claim. |
+
+Next vary cavity attenuation with current visible mouth opening, without mutating shared materials. Compare narrow and wide apertures in speech, check lid contact at oblique angles and refine corneal highlights.
+
+Paths
+- apps/studio-web/src/panels/HumanHeadLibrary.tsx
+- apps/studio-web/src/panels/headLibrary.ts
+- apps/studio-web/tests/humanCreatorSchema.test.mjs
+- apps/studio-web/tests/vividReference.mjs
+- apps/studio-web/tests/vividReference.tsx
+- docs/agent-handoffs/vivid-face-motion-initial.md
+- docs/agent-handoffs/vivid.md
+- docs/devlog/entries/2026-12-04-vivid-face-motion.json
+- docs/devlog/systems.json
+- docs/evidence/vivid-enamel-host.txt
+- docs/evidence/vivid-enamel-mac.json
+- docs/evidence/vivid-enamel-mac.log.txt
+- docs/features/adaptive-exercises.json
+- docs/features/anima-rig.json
+- docs/features/anima.json
+- docs/features/annotate.json
+- docs/features/atlas.json
+- docs/features/body-mirror.json
+- docs/features/body-tracking.json
+- docs/features/checkpoint.json
+- docs/features/chronos.json
+- docs/features/clinical-scenarios.json
+- docs/features/coordinate-frames.json
+- docs/features/debrief.json
+- docs/features/fusion.json
+- docs/features/haptic.json
+- docs/features/hospital-flow.json
+- docs/features/hospital.json
+- docs/features/kinetica.json
+- docs/features/measure.json
+- docs/features/medical-import.json
+- docs/features/medical-sdk-plugin.json
+- docs/features/medical-synthetic.json
+- docs/features/motion-compare.json
+- docs/features/multi-sensor.json
+- docs/features/neuron.json
+- docs/features/physical-units.json
+- docs/features/progress-replay.json
+- docs/features/pulse.json
+- docs/features/range-balance.json
+- docs/features/section.json
+- docs/features/segment.json
+- docs/features/sensor.json
+- docs/features/simulation-lab.json
+- docs/features/studio-plugin-manager.json
+- docs/features/time-series.json
+- docs/features/timebranch.json
+- docs/features/tissue-materials.json
+- docs/features/tissue.json
+- docs/features/virtual-patient.json
+- docs/features/vital.json
+- docs/features/vivid-actors.json
+- docs/features/vivid-creator-finish.json
+- docs/features/vivid-face-motion.json
+- docs/features/vivid-hair-geometry.json
+- docs/features/vivid-hair-motion.json
+- docs/features/vivid-heads.json
+- docs/features/vivid-portrait-detail.json
+- docs/features/vivid-portrait-realism.json
+- docs/features/vivid-portrait.json
+- docs/features/vivid-shape.json
+- docs/features/vivid-skin-detail.json
+- docs/features/vivid-skin.json
+- docs/features/volume-renderer.json
+- docs/features/volume.json
+- docs/features/xray.json
+- docs/vivid-creator.md
+- engine/character/vivid/HumanMaterials.cpp
+- skills/editor/aiverse-human-creator/SKILL.md
+- tests/vivid/REFERENCE.md
+- tests/vivid/human_appearance.cpp
