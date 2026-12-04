@@ -32,6 +32,16 @@ aiversebuild --target macos --project "$PROJECT_ROOT" --config Debug
 
 Open the actual packaged application, enter a local game, press F9, draw, type, copy, paste into a chat, then close; confirm the simulation tick does not advance in MARKUP and prior pause is restored. Repeat with a packaged Release and verify absence of the tool. Android/iOS touch activation and actual clipboard require device acceptance. These steps have NOT been run at this stage.
 
+## Stage 2B: marked image and local agent bundle
+
+The Debug overlay offers Copy for agent (plain text), Copy image (annotated PNG), and Save bundle. Paste the text and image separately into the receiving chat; no automatic upload. The original captured RGBA bytes are retained only during the annotation session. Attachment rasterization copies the image, draws all completed strokes in normalized coordinates, and limits the longer side to 1600 pixels by default. The original gameplay capture is not altered; both PNG attachments have the same scaled dimensions. Reuse the LENS CameraPng encoder. The actual local map index is included in the text when available.
+
+Save bundle writes task.txt, original.png and marked.png into a unique directory under the application's user-data markup folder, staging the directory before rename. This is local storage, not a transfer or a promise of externally accessible mobile files. The clipboard and filesystem writes happen only on explicit user action; no absolute private paths are inserted into the generated task. The comment and screenshot are user-authored/selected data and should be reviewed before sharing.
+
+Native PNG clipboard source adapters exist for macOS, Windows (registered PNG format), and iOS. Android, Linux and web return unsupported for image clipboard and offer Save bundle instead; text clipboard retains existing platform behavior. Receiving chat support and actual OS clipboard operations are unverified. Copy does not resume the simulation.
+
+No full application compile, CTest, hardware run or real screenshot performed. The existing session fixture includes raster bounds, source immutability, PNG signature, and map-index cases.
+
 ## Next stages
 
 1. Bind to the existing native frame capture APIs (`StudioGameSurface::captureNextFrame`, `gfx::Device::captureNextFrameTagged`). Acquire a genuine frame and its matching epoch/serial on the render owner, reject unsupported readback and resize races. Capture arbitration must not overwrite an existing capture request. Use PauseGate and require confirmed authoritative pause before capture and throughout annotation. Remote sessions without pause authority are rejected. Use Studio's native surface occlusion/reflow mechanism when showing the interactive overlay. Do not invent a rendered frame.
