@@ -62,6 +62,7 @@
 #include <iterator>
 #include <iostream>
 #include <map>
+#include <regex>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -106,6 +107,7 @@ constexpr char kPathSep = ':';
 struct Options {
     fs::path project, engine, out;
     std::string target, config = "Release", team;
+    std::string bridgeOrigin,bridgeBuild,bridgeProject; // nonsecret opt-in Debug identity
     bool generateOnly = false;
     bool estimate = false;    // --estimate: content packs and size-report.json only, no app build (editor Build window)
     bool checkEngineModules = false;
@@ -1129,7 +1131,9 @@ void buildAndroid(const Game& g, Options& o) {
     std::string orientation = g.orientation == "portrait" ? "sensorPortrait" : g.orientation == "any" ? "fullUser" : "sensorLandscape";
     aiverse::build::PluginSet plugins = pluginsFor(o, "android");
     const auto pluginText = aiverse::build::androidPlaceholders(plugins);
-    const std::string moduleArgs = engineModuleVars(o);
+    const std::string moduleArgs = engineModuleVars(o) +
+        (o.bridgeOrigin.empty()?std::string{}:" -DAIVERSE_BRIDGE_ORIGIN="+o.bridgeOrigin+
+         " -DAIVERSE_BRIDGE_BUILD="+o.bridgeBuild+" -DAIVERSE_BRIDGE_PROJECT="+o.bridgeProject);
     std::string gradleModules;
     for (size_t start = 0; start < moduleArgs.size();) {
         while (start < moduleArgs.size() && moduleArgs[start] == ' ') ++start;
@@ -1384,6 +1388,9 @@ int main(int argc, char** argv) {
         else if (a == "--out") o.out = next();
         else if (a == "--target") o.target = next();
         else if (a == "--config") o.config = next();
+        else if (a == "--bridge-origin") o.bridgeOrigin = next();
+        else if (a == "--bridge-build") o.bridgeBuild = next();
+        else if (a == "--bridge-project") o.bridgeProject = next();
         else if (a == "--team") o.team = next();
         else if (a == "--jobs") { o.jobs = unsigned(std::atoi(next().c_str())); o.jobsGiven = true; }
         else if (a == "--generate-only") o.generateOnly = true;
@@ -1439,6 +1446,14 @@ int main(int argc, char** argv) {
     if (ec || !fs::exists(o.engine / "engine" / "core" / "Fixed.h")) die("папка движка не найдена: " + o.engine.string());
     if (o.out.empty()) o.out = o.project / "Builds";   // inside the project (like Unity); never packed
     o.out = fs::absolute(o.out);
+    if(!o.bridgeOrigin.empty()||!o.bridgeBuild.empty()||!o.bridgeProject.empty()) {
+        if(o.config!="Debug"||o.target!="android"||
+           o.bridgeOrigin.size()>253||
+           !std::regex_match(o.bridgeOrigin,std::regex("https://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?"))||
+           !std::regex_match(o.bridgeBuild,std::regex("[0-9a-f]{40}"))||
+           !std::regex_match(o.bridgeProject,std::regex("[0-9a-f]{64}")))
+            die("Agent Bridge requires Android Debug, HTTPS origin, build SHA and project hash");
+    }
     if (o.config != "Debug" && o.config != "Release") die("--config должен быть Debug или Release");
     {   // intermediates moved to <out>/.temp: drop the old visible ones (caches written by earlier aiversebuild)
         std::error_code ec;
