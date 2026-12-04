@@ -1167,14 +1167,10 @@ void StudioScene::syncDocumentModels(
                 }
                 bool deformable=false;
                 for (const auto& mesh:model->meshes) deformable |= mesh.deformable;
-                // Rigid opaque/masked models render with their authored LODs.
-                // CPU picking uses base geometry; alpha holes/LOD silhouette
-                // are approximate until GPU ID/depth picking is available.
-                bool nonOpaque=false;
-                for(const auto& material:model->materials)
-                    nonOpaque |= render::alphaBlended(material.alpha) ||
-                                 material.transparent || material.baseColor.w<.999f;
-                if (deformable || nonOpaque ||
+                // Renderer3D sorts blended primitives separately, including panes
+                // sharing a rigid asset with an opaque frame. CPU picking still
+                // tests base triangles regardless of alpha or displayed LOD.
+                if (deformable ||
                     model->vertices.size()>1000000 || model->indices.size()>3000000) {
                     rejectedDocumentModels_.insert(path);
                     continue;

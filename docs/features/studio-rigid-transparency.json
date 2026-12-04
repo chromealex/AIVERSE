@@ -1,0 +1,122 @@
+{
+  "schema": 1,
+  "id": "studio-rigid-transparency",
+  "owner": "render",
+  "changed_paths": [
+    "apps/studio-native/StudioScene.cpp",
+    "docs/agent-handoffs/studio-rigid-transparency-initial.md",
+    "docs/devlog/systems.json",
+    "docs/features/studio-rigid-transparency.json",
+    "docs/handoff/studio-html5/rigid-transparency.md",
+    "tests/studio_rigid_transparency.py"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Awaiting clean Metal capture and owner review.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Awaiting clean Metal capture and owner review.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Awaiting clean Metal capture and owner review.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Awaiting clean Metal capture and owner review.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Awaiting clean Metal capture and owner review.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Awaiting clean Metal capture and owner review.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Awaiting clean Metal capture and owner review.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Awaiting clean Metal capture and owner review.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Awaiting clean Metal capture and owner review.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Awaiting clean Metal capture and owner review.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Awaiting clean Metal capture and owner review.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Awaiting clean Metal capture and owner review.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Awaiting clean Metal capture and owner review.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Awaiting clean Metal capture and owner review.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Awaiting clean Metal capture and owner review.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Awaiting clean Metal capture and owner review.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Awaiting clean Metal capture and owner review.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Awaiting clean Metal capture and owner review.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [
+      "view_screenshot"
+    ],
+    "studio_panels": [
+      "scene"
+    ],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
