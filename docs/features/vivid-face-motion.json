@@ -15,6 +15,9 @@
     "docs/devlog/media/2026-12-04-vivid-face-motion/iris.png",
     "docs/devlog/media/2026-12-04-vivid-face-motion/luca.png",
     "docs/devlog/systems.json",
+    "docs/evidence/vivid-cheek-host.txt",
+    "docs/evidence/vivid-cheek-mac.json",
+    "docs/evidence/vivid-cheek-mac.log.txt",
     "docs/evidence/vivid-face-motion-host.txt",
     "docs/evidence/vivid-face-motion-mac.json",
     "docs/evidence/vivid-face-motion-mac.log.txt",
@@ -83,8 +86,7 @@
     "tests/vivid/reference_report.py",
     "tools/vivid-dna-import/HEADS-LICENSE.txt",
     "tools/vivid-dna-import/actor_rig.py",
-    "tools/vivid-dna-import/build_head_library.py",
-    "docs/evidence/vivid-cheek-host.txt"
+    "tools/vivid-dna-import/build_head_library.py"
   ],
   "traits": {
     "editable": true,
@@ -181,7 +183,8 @@
       "evidence": [
         "docs/evidence/vivid-face-motion-host.txt",
         "docs/evidence/vivid-face-motion-mac.log.txt",
-        "tests/vivid/reference_report.py"
+        "tests/vivid/reference_report.py",
+        "docs/evidence/vivid-cheek-host.txt"
       ]
     },
     "platforms": {
@@ -220,12 +223,13 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Visemes, native host and actor archive.",
+      "note": "Visemes, native host and actor archive. Checked cheek lift, lower lid motion and unaffected attachments.",
       "evidence": [
         "tests/vivid/human_appearance.cpp",
         "tests/vivid/head_library.py",
         "docs/evidence/vivid-face-motion-host.txt",
-        "docs/evidence/vivid-face-motion-mac.log.txt"
+        "docs/evidence/vivid-face-motion-mac.log.txt",
+        "docs/evidence/vivid-cheek-mac.log.txt"
       ]
     },
     "handoff": {
@@ -276,6 +280,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-face-motion-mac.json"
+    "docs/evidence/vivid-cheek-mac.json"
   ]
 }

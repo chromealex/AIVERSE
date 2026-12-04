@@ -31,6 +31,8 @@
     "docs/evidence/vivid-actors/luca_short_t_pose.png",
     "docs/evidence/vivid-actors/luca_short_walk.png",
     "docs/evidence/vivid-actors/ren_bare_portrait.png",
+    "docs/evidence/vivid-cheek-mac.json",
+    "docs/evidence/vivid-cheek-mac.log.txt",
     "docs/evidence/vivid-creator-finish-mac.json",
     "docs/evidence/vivid-creator-finish-mac.log.txt",
     "docs/evidence/vivid-face-motion-mac.json",
@@ -259,7 +261,8 @@
         "docs/evidence/vivid-skin-detail-mac.log.txt",
         "docs/evidence/vivid-creator-finish-mac.log.txt",
         "docs/evidence/vivid-portrait-realism-mac.log.txt",
-        "docs/evidence/vivid-face-motion-mac.log.txt"
+        "docs/evidence/vivid-face-motion-mac.log.txt",
+        "docs/evidence/vivid-cheek-mac.log.txt"
       ]
     },
     "handoff": {
@@ -307,6 +310,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-face-motion-mac.json"
+    "docs/evidence/vivid-cheek-mac.json"
   ]
 }
