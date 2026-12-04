@@ -40,10 +40,10 @@ couldn't be compiled are listed in the commit message as unverified.
 ### Targeted local builds and reuse (all agents)
 
 - Before building, identify the changed CMake targets and the tests or consumer that actually exercise them. Build those targets and their test executables first with `cmake --build <build-dir> --target <targets> --parallel <N>`, then run the corresponding CTest selection. For a Studio change, build the Studio target and verify the relevant UI; for a headless simulation change, build the affected test targets and headless runner. Include every affected integration, not just the smallest library.
-- Keep one KINGSTON build tree per source worktree, generator, configuration, architecture and toolchain. Reuse it for subsequent local edits: CMake retains object files and static libraries and rebuilds changed dependencies. Do not share a CMake cache between worktrees, switch architecture/configuration in place, delete a useful tree merely to start a new stage, or treat a stale binary as evidence for changed source. Record the exact source SHA, command and result.
+- Keep one external build tree per source worktree, generator, configuration, architecture and toolchain. Reuse it for subsequent local edits: CMake retains object files and static libraries and rebuilds changed dependencies. Do not share a CMake cache between worktrees, switch architecture/configuration in place, delete a useful tree merely to start a new stage, or treat a stale binary as evidence for changed source. Record the exact source SHA, command and result.
 - On Apple Silicon, a separate `arm64`-only development tree can avoid the two-architecture compilation of the `macos` preset (`arm64;x86_64`). Use the required architecture matrix for platform acceptance and release checks; an `arm64` build alone does not prove `x86_64` works.
-- A compiler cache such as `ccache` may be enabled through `CMAKE_C_COMPILER_LAUNCHER` and `CMAKE_CXX_COMPILER_LAUNCHER` when installed. Put its cache on KINGSTON and verify it is actually used. It supplements the retained CMake objects; never rely on cache hits as test evidence.
-- Disable unrelated `AIVERSE_BUILD_*` options only in a dedicated focused-build tree. Keep required consumers and tests enabled for the verification being claimed. `./run-tests.sh --quick --build-dir /Volumes/KINGSTON/AIVERSE-builds/<branch>/all-tests` on the exact merged tree remains mandatory before `main`; focused builds and filtered CTest do not replace it.
+- A compiler cache such as `ccache` may be enabled through `CMAKE_C_COMPILER_LAUNCHER` and `CMAKE_CXX_COMPILER_LAUNCHER` when installed. Put its cache on the designated external drive and verify it is actually used. It supplements the retained CMake objects; never rely on cache hits as test evidence.
+- Disable unrelated `AIVERSE_BUILD_*` options only in a dedicated focused-build tree. Keep required consumers and tests enabled for the verification being claimed. `./run-tests.sh --quick --build-dir $BUILD_ROOT/<branch>/all-tests` on the exact merged tree remains mandatory before `main`; focused builds and filtered CTest do not replace it.
 
 ### HTML5 fast startup
 
@@ -55,18 +55,22 @@ Verify the served Release build in a browser with an empty cache, then revisit t
 
 ### Where build output goes (all agents)
 
-**Owner instruction (2026-11-20): all builds must run on KINGSTON.**
+**Owner instruction (2026-11-20): all builds must run on the designated external drive.**
 This overrides earlier local/worktree build examples and release paths in this file.
+Resolve the owner-designated external build volume privately from local configuration.
+Use `$BUILD_VOLUME` for its mount point and `$BUILD_ROOT` for the build directory on it.
+Keep actual values out of tracked files, shared commands and logs. Use compiler path mapping
+and relative output names to keep local paths out of distributable builds.
 
-- Use `/Volumes/KINGSTON/AIVERSE-builds/<worktree-or-task>/<configuration>` for
+- Use `$BUILD_ROOT/<worktree-or-task>/<configuration>` for
   CMake build trees, compiler intermediates, test reports, logs, packages and archives.
   Give concurrent tasks separate directories; never share a CMake cache between sources.
 - Pass an explicit external `-B` directory to CMake and `--build-dir` to test runners.
-  For frontend/package builds, also redirect generated output and build caches to KINGSTON.
-  Keep build temporary files on KINGSTON using a task-specific temporary directory.
-- Game/native-module builds and release packaging must also use KINGSTON-backed output.
+  For frontend/package builds, also redirect generated output and build caches to the designated external drive.
+  Keep build temporary files on the designated external drive using a task-specific temporary directory.
+- Game/native-module builds and release packaging must also use external-drive output.
   If a tool hard-codes a local output path, configure or adapt it before running it.
-- Check that `/Volumes/KINGSTON` is mounted and writable before starting. If unavailable,
+- Check that `$BUILD_VOLUME` is mounted and writable before starting. If unavailable,
   stop the build and report it; never silently fall back to the internal disk or `/tmp`.
 - Source repositories may stay in their existing locations. Existing build trees are not
   automatically relocated or deleted by this instruction; do not disrupt running builds.
@@ -86,12 +90,11 @@ because you do not have appropriate access privileges".
   before each double-click you make yourself.
 - Prefer editing launchers in place (`open(path, "r+")`, write, `truncate()`), which keeps
   the mode; never assume a rewritten script is still executable.
-- KINGSTON can remount under another name (`/Volumes/KINGSTON 1` after a reconnect). Keep
-  the drive root in one place per script (a variable or the link
-  `~/Projects/AIVERSE/build/kingston`), re-point it when the name changes, and give the
+- The designated drive can remount under another name. Keep
+  the drive root in `$BUILD_VOLUME`, update the local setting when it changes, and give the
   moved sources new CMake/package build directories: old caches keep the old path.
 
-Older guidance carried over from the VIVID branch (where it conflicts, the KINGSTON rule above wins):
+Older guidance carried over from the VIVID branch (where it conflicts, the external build rule above wins):
 
 **Never create builds in the shared engine checkout's `build/` folder** (the user's main
 checkout, `<repo>/build`). It is reserved for the user's own Mac build (`build/mac`), the
@@ -142,8 +145,8 @@ Native ECS/C++ regression tests are routinely built in `Release` with `NDEBUG`. 
 ## Build storage — user instruction 2026-11-20
 
 All further build outputs, compiler/module caches, shader binaries and temporary
-compiler files must reside on `/Volumes/KINGSTON`. This feature uses
-`/Volumes/KINGSTON/AIVERSE-builds/physical-sky-clouds/sky` and sibling `tmp` /
+compiler files must reside on `$BUILD_VOLUME`. This feature uses
+`$BUILD_ROOT/physical-sky-clouds/sky` and sibling `tmp` /
 `modules` directories. Set TMPDIR and CLANG_MODULE_CACHE_PATH there. Keep source
 worktrees intact; do not silently fall back to the internal drive if unmounted.
 
