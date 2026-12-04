@@ -34,7 +34,7 @@ public:
     };
     void bind(Authority a) { authority_=std::move(a); }
     // Optional real renderer evidence, delivered on the UI/render owner.
-    // The normal client does not yet produce an ID attachment.
+    // Native opaque replay results remain explicitly limited to opaque depth.
     bool acceptPixelOwnership(markup::PixelOwnership map) {
         if(!gate_.canDraw(epoch_,authority_.paused()) || !session_.matches(map.frame) ||
            !markup::validPixelOwnership(map,key_)) return false;
@@ -241,7 +241,10 @@ private:
     std::optional<std::string> taskText(const markup::Annotation& a) const {
         auto text=markup::agentClipboardText(a,{key_,tick_,{},mapIndex_,sceneContext_?&*sceneContext_:nullptr});
         if(text && pixelOwnership_) {
-            if(auto report=markup::pixelOwnershipReport(a,*pixelOwnership_)) *text+=*report;
+            if(auto report=markup::pixelOwnershipReport(a,*pixelOwnership_)) {
+                *text+="\nOpaque replay checked against main depth; transparency, HUD and equal-depth ownership are not certified.\n";
+                *text+=*report;
+            }
         }
         return text;
     }
@@ -312,6 +315,9 @@ private:
         ImGui::Begin("MARKUP##debug",nullptr,ImGuiWindowFlags_NoDecoration|
             ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoScrollbar);
         ImGui::TextUnformatted("MARKUP | PAUSED");
+        ImGui::TextUnformatted(opaqueReadback_?"GPU opaque ownership: pending":
+            pixelOwnership_?"GPU opaque ownership: available (not final colour)":
+            "GPU opaque ownership: unavailable; projected candidates only");
         const auto avail=ImGui::GetContentRegionAvail();
         const float controls=platform::isTouchDevice()?260.f:205.f;
         const float h=std::max(1.f,avail.y-controls-platform::softKeyboardHeight());
