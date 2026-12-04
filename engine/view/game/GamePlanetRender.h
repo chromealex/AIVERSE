@@ -19,6 +19,7 @@
 #include "../../render/TextureCache.h"
 #include "GameFog.h"
 #include "GamePlanet.h"
+#include "engine/world/nereid/NereidSwellFrame.h"
 #include "GamePlanetCamera.h"
 #include "GameTerrainRender.h"
 #include "engine/world/TerraWeaveCavernsPlanetBodyCut.h"
@@ -90,7 +91,8 @@ public:
     // a bounded number of missing GPU leaves per owner frame.
     bool prepareHybridAoCoverage(uint32_t primitiveBudget,uint32_t triangleBudget);
     // Queues everything; the lighting of `r` gets the star direction of `lightBody`.
-    void draw(render::Renderer3D& r, const render::SphereViewFrame& frame, double seconds, int lightBody, float planetBlend);
+    void draw(render::Renderer3D& r, const render::SphereViewFrame& frame, double seconds, int lightBody, float planetBlend,
+              const std::vector<lib::nereid::SwellFrame>& swells = {});
 
     struct Stats { int chunks = 0, drawn = 0, built = 0, culledHorizon = 0, culledFrustum = 0; uint64_t triangles = 0; double buildMs = 0; };
     const Stats& stats() const { return stats_; }

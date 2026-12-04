@@ -134,6 +134,11 @@ uint64_t sceneLeaseFingerprint(const GameScene& s) noexcept {
     for(const auto& road:s.roads) {
         h.pos(road.first);h.pos(road.second);
     }
+    h.scalar(s.planetSwells.size());
+    for (const auto& wave : s.planetSwells) {
+        h.scalar(wave.x); h.scalar(wave.y); h.scalar(wave.z);
+        h.scalar(wave.phase); h.scalar(wave.amplitude);
+    }
     h.scalar(s.planetForest.managedBodies.size());
     for(auto b:s.planetForest.managedBodies)h.scalar(b);
     h.scalar(s.planetForest.plants.size());
@@ -145,7 +150,7 @@ uint64_t sceneLeaseFingerprint(const GameScene& s) noexcept {
     h.scalar(s.objects.size());
     for(const auto& o:s.objects) {
         h.scalar(o.entity.packed());
-        h.scalar(o.type);h.scalar(o.garrison);
+        h.scalar(o.type);h.scalar(o.garrison);h.scalar(o.navalSwell);
         h.pos(o.pos);
     }
     h.scalar(s.lanes!=nullptr);
@@ -2111,6 +2116,7 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
     const Rules& R = m->rules();
     GameState& gs = m->state(sim);
     out.objects.clear();
+    out.planetSwells.clear();
     out.planetForest={};
     out.entityFrames.clear();
     out.roads.clear();

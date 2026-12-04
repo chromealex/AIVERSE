@@ -53,6 +53,20 @@ A step that would leave the water, cut a blocked corner or skip a cell is reject
 Choose a speed and tick rate that keep the displacement within one neighboring cell.
 Drift does not simulate tides or match wave crests to a rendered frame.
 
+### Ocean swell
+
+To give a planet a moving sea, add these fields to its body in `world.bodies`.
+
+```json
+{"seaLevel":4,"nereid":{"waves":{"amplitude":1.3,"period":6,"cycles":5,"direction":[1,0,0]}}}
+```
+
+The surface moves up to 1.3 metres above or below mean sea level every six seconds.
+The direction is local to the planet. Buoyancy, ocean vertices and naval placement
+use the last completed simulation step. Pausing freezes the swell. Small ripples
+in the shading do not move the hull. A coarse mesh interpolates between vertices,
+so short waves can look flatter than the point sample. Omit waves for calm water.
+
 ## 2. Cube-sphere surface
 
 Six faces, each an N x N cell grid (`faceSize` = N). Cell id = `face * N * N + y * N + x`.

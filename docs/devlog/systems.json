@@ -2927,12 +2927,13 @@
           "textEn": "Currents carry ships and floating debris across cube faces even when idle. Enable drift per sea. Blocked shore cells stop the drift."
         },
         {
-          "status": "planned",
-          "target": null,
+          "id": "planet-wave-sync",
+          "status": "done",
+          "date": "2026-12-04",
           "title": "Одни волны в симуляции и на экране",
           "titleEn": "One wave model for simulation and screen",
-          "text": "Плавучесть учитывает высоту волн. Чтобы корабль качался в такт видимым волнам, симуляции и рендеру нужна общая модель.",
-          "textEn": "Buoyancy uses wave height. Simulation and rendering still need a shared wave model so vessels follow visible crests."
+          "text": "Корабль поднимается на гребне и опускается во впадине. NEREID рассчитывает высоту воды для плавучести, поверхности океана и положения корабля по одной модели.",
+          "textEn": "Ships rise on crests and fall into troughs. Buoyancy, ocean geometry and ship placement share the same NEREID swell model."
         }
       ],
       "includes": [

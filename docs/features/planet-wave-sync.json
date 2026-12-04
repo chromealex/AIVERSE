@@ -1,0 +1,149 @@
+{
+  "schema": 1,
+  "id": "planet-wave-sync",
+  "owner": "NEREID",
+  "changed_paths": [
+    "apps/studio-native/tests/StudioSessionTests.cpp",
+    "demos/planet-swell/README.md",
+    "demos/planet-swell/check.cjs",
+    "demos/planet-swell/web/build.sh",
+    "demos/planet-swell/web/index.html",
+    "demos/planet-swell/web/swell.cpp",
+    "demos/planet-swell/web/viewer.js",
+    "docs/agent-handoffs/planet-wave-initial-2026-12-04.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-04-planets-swell.json",
+    "docs/devlog/media/2026-12-04-planets-swell/wave-270.jpg",
+    "docs/devlog/media/2026-12-04-planets-swell/wave-90.jpg",
+    "docs/devlog/systems.json",
+    "docs/nereid/HANDOFF.md",
+    "docs/planets.md",
+    "engine/render/NereidWaveShaders.h",
+    "engine/view/game/GamePlanetRender.cpp",
+    "engine/view/game/GamePlanetRender.h",
+    "engine/view/game/GamePlanetShaders.h",
+    "engine/view/game/GamePlanetView.cpp",
+    "engine/view/game/GameView.cpp",
+    "engine/view/game/GameView.h",
+    "engine/world/nereid/NereidSphereSwell.h",
+    "engine/world/nereid/NereidSwellFrame.h",
+    "site/manifest.json",
+    "skills/world/aiverse-planets/SKILL.md",
+    "tests/bake/metal_variants.mm",
+    "tests/ecs_nereid_sphere_water_test.cpp",
+    "tests/rts_authored_pose_test.cpp"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-planets"
+    ],
+    "mcp_tools": [
+      "map_set"
+    ],
+    "studio_panels": [
+      "inspector"
+    ],
+    "studio_methods": [
+      "studio.mapProperties"
+    ]
+  },
+  "test_reports": []
+}
