@@ -281,7 +281,7 @@ inline std::string functionalVariant(std::string source,bool metal,bool hybrid=f
     }
     const auto pos=source.find("float smokeDetailFactor(");
     if(pos!=std::string::npos)source.insert(pos,kFunctionalSampler);
-    return std::string(hybrid?"#define HYBRID_VOLUME 1\n#define PART_DATA parts\n#define MASK_DATA masks\n#define PART_BASE 7u\n":"#define FUNCTIONAL_VOLUME 1\n#define PART_DATA cells\n#define MASK_DATA solid\n#define PART_BASE 2u\n")+source;
+    return std::string(hybrid?"#define HYBRID_VOLUME 1\n#define PART_DATA parts\n#define MASK_DATA masks\n#define TRANSPORT_BASE 7u\n#define PART_BASE 10u\n":"#define FUNCTIONAL_VOLUME 1\n#define PART_DATA cells\n#define MASK_DATA solid\n#define TRANSPORT_BASE 2u\n#define PART_BASE 5u\n")+source;
 }
 inline const std::string kFunctionalMetalSource=functionalVariant(kMetalSource,true);
 inline const std::string kFunctionalGLSLSource=functionalVariant(kGLSLSource,false);
