@@ -30,6 +30,39 @@ inline CpuTextureSet evaluateCpuTextureSet(const Json& graph) {
     auto images=render::texture_graph::evaluateMany(program,targets);
     return {std::move(program),std::move(images)};
 }
+// The existing material binding API consumes only size and ordered
+// output names. For an imported set this is a binding descriptor, not
+// an executable/compiled graph. Never feed it into a graph evaluator.
+inline CpuTextureSet decodeImportedTextureSet(const ImportedTextureSet& source) {
+    CpuTextureSet set;
+    std::size_t pixels=0,encodedBytes=0;
+    if(source.maps.empty()||source.maps.size()>5)throw std::invalid_argument("invalid imported texture set");
+    for(const auto& map:source.maps) {
+        if(!importedOutput(map.output)||map.encoded.size()>MaxImportedTextureBytes-encodedBytes||
+           set.program.outputs.contains(map.output))
+            throw std::invalid_argument("invalid imported texture map");
+        encodedBytes+=map.encoded.size();
+        render::Image image;
+        if(!render::decodeTextureGraphRaster(map.encoded,
+                std::min<std::size_t>(1024u*1024u,MaxImportedTexturePixels-pixels),image)||
+           image.width!=image.height||image.width<8||image.width>1024||
+           (set.images.size()&&image.width!=set.program.size)||
+           image.rgba.size()!=std::size_t(image.width)*image.height*4)
+            throw std::invalid_argument("imported maps require equal square 8..1024 raster extent");
+        // Restrict initial upload to opaque pixels. Alpha coverage and
+        // changes to transparent/cutout material policy are separate work.
+        for(std::size_t i=3;i<image.rgba.size();i+=4)
+            if(image.rgba[i]!=255)throw std::invalid_argument("imported map alpha must be opaque");
+        if(!set.program.outputs.empty()&&map.output<=set.program.outputs.rbegin()->first)
+            throw std::invalid_argument("imported maps must be sorted");
+        pixels+=std::size_t(image.width)*image.height;
+        set.program.size=image.width;
+        set.program.outputs.emplace(map.output,set.images.size());
+        set.images.push_back(std::move(image));
+    }
+    return set;
+}
+
 // At most one outstanding CPU bake per host. Native worker owns only a
 // graph value and result; never the host, Model, ECS or graphics device.
 // Cancellation discards delivery, but the bounded computation may finish.
@@ -42,14 +75,23 @@ class CpuTextureJob {
     };
 public:
     bool start(const Json& graph) {
+        return startWork([graph]{return evaluateCpuTextureSet(graph);});
+    }
+    bool startImported(std::shared_ptr<const ImportedTextureSet> source) {
+        if(!source)return false;
+        return startWork([source=std::move(source)]{return decodeImportedTextureSet(*source);});
+    }
+private:
+    template<class Work>
+    bool startWork(Work compute) {
         if(state_) {
             std::lock_guard lock(state_->mutex);
             if(!state_->done)return false;
         }
         auto state=std::make_shared<Shared>();
-        auto work=[state,graph] {
+        auto work=[state,compute=std::move(compute)] {
             std::optional<CpuTextureSet> result;
-            try {result=evaluateCpuTextureSet(graph);}catch(...){}
+            try {result=compute();}catch(...){}
             std::lock_guard lock(state->mutex);
             if(!state->cancelled)state->result=std::move(result);
             state->done=true;
@@ -66,6 +108,7 @@ public:
 #endif
         return true;
     }
+public:
     Preparation poll() {
         if(!state_)return Preparation::Failed;
         if(std::chrono::steady_clock::now()>=deadline_){cancel();return Preparation::Failed;}
