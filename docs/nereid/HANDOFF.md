@@ -4569,3 +4569,7 @@ Compare production GLSL before and after the six-term change in an offscreen GLE
 ## 2026-12-04 • Final APK repeats
 
 Compared to the published branch, the final candidate retains only low-quality trace exclusion and constant indexing of all six terms. Two runs on Galaxy A05s returned 15.2/15.3/15.2 and 14.9/14.9/14.9 fps in the last three five-second windows. The first launch included compilation stalls and the first window was 1.2 fps. Removed test APK. The original game data and Java payload match. Keep the roadmap in progress. Test files tests/render/nereid_gles_parity.cpp and tests/render/sun_shadow_slope_glsl_test.cpp. No new render backend, settings, mesh or ABI.
+
+## 2026-12-04 • Fragment timing harness (pending device run)
+
+Source bea4ef96bf79a68c3bb394266149bbf1c44dee3d, branch codex/nereid-fragment-profile-dec04, based on e171e29dcbd07ed2e21d6877d579ba1faf78cbf7. Existing opt-in GLES parity executable now has --profile with 60 synchronized-wall-time rows across coverage, optics, wakes, local current and shader encoding/comparison modes. No production code change; no device timing or Mac quick run. See [stage handoff](../agent-handoffs/nereid-fragment-profile-2026-12-04.md) for reproduction and limits. Next execute on the device and separately measure the live opaque capture.

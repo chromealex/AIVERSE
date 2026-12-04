@@ -9,7 +9,8 @@
     "engine/render/NereidWaveShaders.h",
     "engine/render/Shaders.h",
     "tests/render/nereid_gles_parity.cpp",
-    "tests/render/sun_shadow_slope_glsl_test.cpp"
+    "tests/render/sun_shadow_slope_glsl_test.cpp",
+    "docs/agent-handoffs/nereid-fragment-profile-2026-12-04.md"
   ],
   "traits": {
     "editable": false,
@@ -114,9 +115,12 @@
       ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Fragment profiling stage handoff to be recorded after implementation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Recorded exact diagnostic source commits, source inspection and missing device/merged-tree verification.",
+      "evidence": [
+        "docs/agent-handoffs/nereid-fragment-profile-2026-12-04.md",
+        "docs/nereid/HANDOFF.md"
+      ]
     },
     "documentation": {
       "status": "pass",
