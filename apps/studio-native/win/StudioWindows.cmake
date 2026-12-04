@@ -1,11 +1,8 @@
 # Windows shell of the HTML5 Studio: Win32 window + WebView2 UI + Vulkan Scene / Game views (win/Main.cpp)
 # around the shared StudioHost. Included from apps/studio-native/CMakeLists.txt.
 #   Output: AiverseStudio.exe + WebView2Loader.dll + studio-web/ (the built UI) in one folder.
-#   Needs:  the Vulkan backend (AIVERSE_VULKAN, on by default on Windows), the Microsoft Edge WebView2 Runtime
-#           (part of Windows 11; Windows 10: https://go.microsoft.com/fwlink/p/?LinkId=2124703) and a Vulkan driver.
-if(NOT TARGET aiverse_gfx_vulkan)
-    message(FATAL_ERROR "The Windows Studio needs the Vulkan backend: configure with -DAIVERSE_VULKAN=ON")
-endif()
+#   Needs WebView2 and either a Vulkan driver or OpenGL 3.3 core.
+#   aiverse_runtime propagates the optional Vulkan target and its compile definition.
 include(FetchContent)
 
 # WebView2 SDK: headers + WebView2Loader.dll from the NuGet package (loaded at run time, so MSVC and MinGW link alike).
@@ -70,7 +67,7 @@ if(NOT MSVC)
     target_include_directories(aiverse_studio SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/win/mingw") # EventToken.h
 endif()
 target_link_libraries(aiverse_studio PRIVATE aiverse_hosted_client SQLite::SQLite3 aiverse_lua aiverse_editor_core aiverse_runtime
-    aiverse_fx aiverse_game_view aiverse_gfx_vulkan AIVERSE::vivid_human AIVERSE::libraries
+    aiverse_fx aiverse_game_view AIVERSE::vivid_human AIVERSE::libraries
     ole32 oleaut32 uuid shell32 shlwapi user32 gdi32 advapi32 dwmapi)
 target_sources(aiverse_studio PRIVATE $<TARGET_OBJECTS:aiverse_runtime>)
 target_compile_definitions(aiverse_studio PRIVATE AIVERSE_STUDIO_SOURCE_DIR="${PROJECT_SOURCE_DIR}" _WIN32_WINNT=0x0A00)

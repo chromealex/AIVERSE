@@ -6,7 +6,7 @@
 #if defined(AIVERSE_WITH_VULKAN)
 #include "../../gfx/vulkan/Vulkan.h"
 #endif
-#include "../../gfx/gl/GLApi.h"
+#include "../../gfx/gl/WglWindow.h"
 
 #include <shellapi.h>
 #include <algorithm>
@@ -196,26 +196,8 @@ LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 bool createGLContext() {
-    PIXELFORMATDESCRIPTOR pfd{};
-    pfd.nSize = sizeof pfd; pfd.nVersion = 1;
-    pfd.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
-    pfd.iPixelType = PFD_TYPE_RGBA; pfd.cColorBits = 32; pfd.cDepthBits = 24; pfd.cStencilBits = 8;
-    int pf = ChoosePixelFormat(g_hdc, &pfd);
-    if (!pf || !SetPixelFormat(g_hdc, pf, &pfd)) return false;
-    HGLRC legacy = wglCreateContext(g_hdc);
-    wglMakeCurrent(g_hdc, legacy);
-    using CreateCtxFn = HGLRC(WINAPI*)(HDC, HGLRC, const int*);
-    auto createCtx = reinterpret_cast<CreateCtxFn>(wglGetProcAddress("wglCreateContextAttribsARB"));
-    if (!createCtx) return false;
-    const int attrs[] = {0x2091 /*MAJOR*/, 3, 0x2092 /*MINOR*/, 3, 0x9126 /*PROFILE_MASK*/, 0x1 /*CORE*/, 0};
-    g_rc = createCtx(g_hdc, nullptr, attrs);
-    wglMakeCurrent(nullptr, nullptr);
-    wglDeleteContext(legacy);
-    if (!g_rc) return false;
-    wglMakeCurrent(g_hdc, g_rc);
-    using SwapFn = BOOL(WINAPI*)(int);
-    if (auto swap = reinterpret_cast<SwapFn>(wglGetProcAddress("wglSwapIntervalEXT"))) swap(1);
-    return gfx::loadGLFunctions();
+    g_rc = gfx::createWglCoreContext(g_hdc, 1);
+    return g_rc != nullptr;
 }
 } // namespace
 

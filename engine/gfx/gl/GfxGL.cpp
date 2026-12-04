@@ -2,6 +2,9 @@
 #include "../Gfx.h"
 #include "../ColorSpace.h"
 #include "GLApi.h"
+#if defined(_WIN32)
+#include "WglWindow.h"
+#endif
 #if defined(__EMSCRIPTEN__)
 #include <emscripten/html5.h>
 #include <emscripten.h>
@@ -28,7 +31,7 @@
 #include "GlesComputeRuntime.h"
 
 #if defined(AIVERSE_GL_LOADER)
-#define AIVERSE_GL_DEFINE(ret, name, args) PFN_##name name = nullptr;
+#define AIVERSE_GL_DEFINE(ret, name, args) thread_local PFN_##name name = nullptr;
 AIVERSE_GL_FUNCS(AIVERSE_GL_DEFINE)
 #undef AIVERSE_GL_DEFINE
 namespace aiverse::gfx {
@@ -194,6 +197,11 @@ constexpr bool kCheckFrameUploadErrors = true;
 
 class GLDevice final : public Device {
 public:
+#if defined(_WIN32)
+    explicit GLDevice(std::unique_ptr<WglWindow> window) : GLDevice(Backend::GL33) {
+        window_=std::move(window);
+    }
+#endif
     explicit GLDevice(Backend flavor) {
         info_.backend = flavor;
         info_.clipDepthZeroToOne = false;
@@ -286,6 +294,7 @@ public:
 #endif
     }
     bool waitForSubmittedGpuWork() override {
+        activateWindow();
 #if defined(__EMSCRIPTEN__)
         // WebGL2 cannot promise a portable synchronous GPU-idle barrier.
         // Retain quarantined textures until an explicit host-safe teardown.
@@ -336,6 +345,9 @@ public:
         }
     }
     ~GLDevice() override {
+#if defined(_WIN32)
+        if(window_ && !window_->activate()) return; // never delete names on a sibling context
+#endif
 #if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
         for(auto& read:computeReads_){if(read.sync)glDeleteSync(read.sync);if(read.staging)glDeleteBuffers(1,&read.staging);}
 #endif
@@ -422,6 +434,7 @@ public:
         }
     }
     bool waitIdle() override {
+        activateWindow();
         drainPendingGlErrors();
         glFinish();
         return glGetError()==GL_NO_ERROR;
@@ -444,6 +457,7 @@ public:
         return logical;
     }
     BufferHandle createBuffer(const BufferDesc& d) override {
+        activateWindow();
         if(!d.size||d.size>size_t(std::numeric_limits<GLsizeiptr>::max()))return {};
         drainPendingGlErrors();
         GLBuffer b;
@@ -481,6 +495,7 @@ public:
         return {buffers_.add(b)};
     }
     void updateBuffer(BufferHandle h, const void* data, size_t size, size_t offset) override {
+        activateWindow();
         auto* b = buffers_.get(h.id);
         if (!b||!data||!size||offset>SIZE_MAX-size||offset+size>size_t(std::numeric_limits<GLsizeiptr>::max())/2) return;
 #if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
@@ -507,6 +522,7 @@ public:
         return true;
     }
     void destroyBuffer(BufferHandle h) override {
+        activateWindow();
         if (auto* b = buffers_.get(h.id)) {
 #if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
             compute_.forgetBuffer(b->id);
@@ -771,6 +787,7 @@ public:
     }
 
     TextureHandle createTexture(const TextureDesc& d) override {
+        activateWindow();
         invalidateTextureUnits(); // binds through the active unit
         if (const TextureDescError e = validateTextureDesc(d); e != TextureDescError::None) {
             error_ = textureDescErrorString(e); return {};
@@ -971,6 +988,7 @@ public:
         return {textures_.add(t)};
     }
     void updateTexture(TextureHandle h, int x, int y, int w, int hh, const void* pixels, int rowPitch) override {
+        activateWindow();
         // Route the legacy void API through the validated, state-isolated
         // subresource uploader. Invalid requests become fail-closed and can
         // be diagnosed via lastError(), rather than corrupting shared GL state.
@@ -981,6 +999,7 @@ public:
             error_="GL: legacy Texture2D upload rejected";
     }
     bool updateTextureRegion(TextureHandle h, const TextureUploadDesc& u) override {
+        activateWindow();
         return uploadRegion(h,u,true);
     }
     bool uploadRegion(TextureHandle h, const TextureUploadDesc& u, bool checked) {
@@ -1132,6 +1151,7 @@ public:
     void destroyTextureView(TextureViewHandle h) override { views_.remove(h.id); }
 
     SamplerHandle createSampler(const SamplerDesc& s) override {
+        activateWindow();
         if (!validateSamplerDesc(s) ||
             (s.maxAnisotropy > 1.0f && !anisotropy_) ||
             (s.lodBias != 0.0f && info_.backend != Backend::GL33) ||
@@ -1193,12 +1213,14 @@ public:
         return {samplers_.add({sampler})};
     }
     void destroySampler(SamplerHandle h) override {
+        activateWindow();
         GLSampler* s = samplers_.get(h.id);
         if (!s) return;
         glDeleteSamplers(1, &s->native);
         samplers_.remove(h.id);
     }
     bool bindTextureView(int slot, TextureViewHandle viewHandle, SamplerHandle samplerHandle = {}) override {
+        activateWindow();
         if (slot < 0 || slot >= 16) return false;
         const GLTextureView* v = views_.get(viewHandle.id);
         if (!v) return false;
@@ -1224,6 +1246,7 @@ public:
         return true;
     }
     void destroyTexture(TextureHandle h) override {
+        activateWindow();
         invalidateTextureUnits(); // GL unbinds the name and may reuse it
         std::vector<uint32_t> children;
         views_.each([&](uint32_t id, GLTextureView& view) {
@@ -1393,6 +1416,7 @@ public:
         return s->program;
     }
     ShaderHandle createShader(const ShaderDesc& d) override {
+        activateWindow();
         if (!d.glslVertex || !d.glslFragment) { error_ = "shader has no GLSL source"; return {}; }
         GLShader s;
         s.vs = d.glslVertex; s.fs = d.glslFragment; s.prelude = glslPrelude_;
@@ -1402,6 +1426,7 @@ public:
         return {shaders_.add(std::move(s))};
     }
     void destroyShader(ShaderHandle h) override {
+        activateWindow();
         if (auto* s = shaders_.get(h.id)) {
             releaseShaderObjects(*s);
             if (s->program) glDeleteProgram(s->program);
@@ -1411,6 +1436,7 @@ public:
     }
 
     PipelineHandle createPipeline(const PipelineDesc& d) override {
+        activateWindow();
         if (d.colorAttachmentCount < 1 || d.colorAttachmentCount > kMaxRenderTargetColors) {
             error_ = "GL: pipeline color output count must be 1..4";
             return {};
@@ -1433,6 +1459,7 @@ public:
         return {pipelines_.add(GLPipeline{d, {}, {}, false})};
     }
     void destroyPipeline(PipelineHandle h) override {
+        activateWindow();
         if (auto* p = pipelines_.get(h.id)) {
             const auto variant = p->hdr; const auto shader = p->hdrShader;
             pipelines_.remove(h.id);
@@ -1473,6 +1500,7 @@ public:
     // itself. In deferred mode with KHR_parallel_shader_compile it only starts the build and reports Pending
     // until the driver is done, so loading screens can warm many programs without blocking on each one.
     PipelineColorWarmStatus warmPipelineColorStatus(PipelineHandle h, PixelFormat format) override {
+        activateWindow();
         auto* p = pipelines_.get(h.id);
         if (!p) { error_ = "warmup: invalid pipeline handle"; return PipelineColorWarmStatus::Failed; }
         if (format == PixelFormat::RGBA16F && hdr_ && !p->desc.depthOnly && p->desc.colorFormat != PixelFormat::RGBA16F) {
@@ -1502,12 +1530,14 @@ public:
     std::vector<TimedQuery> scopedQueries_;
     bool queryActive_ = false, scopeActive_ = false;
     bool timeGpuFrame(uint64_t tag) override {
+        activateWindow();
         if (info_.backend != Backend::GL33 || queryActive_ || scopeActive_ ||
             timedQueries_.size() >= 64) return false;
         GLuint q=0; glGenQueries(1,&q); glBeginQuery(GL_TIME_ELAPSED,q);
         timedQueries_.push_back({tag,q}); queryActive_=true; return true;
     }
     std::vector<GpuTiming> takeGpuTimings() override {
+        activateWindow();
         std::vector<GpuTiming> out;
         for (size_t i=0;i<timedQueries_.size();) {
             auto t=timedQueries_[i]; GLuint ready=0;
@@ -1525,6 +1555,7 @@ public:
     // GPU query. Do NOT use while a whole-frame GL_TIME_ELAPSED query runs:
     // OpenGL prohibits overlapping queries of the same target.
     bool beginGpuScope(uint64_t tag) override {
+        activateWindow();
         if (info_.backend != Backend::GL33 || !frameActive_ ||
             queryActive_ || scopeActive_ || scopedQueries_.size() >= 64)
             return false;
@@ -1537,12 +1568,14 @@ public:
         return true;
     }
     void endGpuScope() override {
+        activateWindow();
         if (!scopeActive_) return;
         glEndQuery(GL_TIME_ELAPSED);
         scopeActive_=false;
         glFlush(); // submit query progress without CPU/GPU synchronization
     }
     std::vector<GpuTiming> takeGpuScopeTimings() override {
+        activateWindow();
         std::vector<GpuTiming> out;
         for (size_t i=0;i<scopedQueries_.size();) {
             const auto q=scopedQueries_[i];
@@ -1560,12 +1593,14 @@ public:
     }
 #endif
     bool waitForResourceIdle() override {
+        activateWindow();
         // Fallback for unsupported/failed async sync objects.
         drainPendingGlErrors();
         glFinish();
         return glGetError()==GL_NO_ERROR;
     }
     uint64_t beginResourceRetirement() override {
+        activateWindow();
         // Fence is enqueued behind earlier GL commands on this context.
         // Submission must happen only at a host frame boundary.
         GLsync sync=glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0);
@@ -1579,6 +1614,7 @@ public:
         return resourceRetirementStatus(token)==ResourceRetirementStatus::Complete;
     }
     ResourceRetirementStatus resourceRetirementStatus(uint64_t token) override {
+        activateWindow();
         const auto it=retirementFences_.find(token);
         if(it==retirementFences_.end())return ResourceRetirementStatus::Failed;
         const GLenum status=glClientWaitSync(it->second,0,0);
@@ -1590,6 +1626,7 @@ public:
         return ResourceRetirementStatus::Failed; // GL_WAIT_FAILED
     }
     void endResourceRetirement(uint64_t token) override {
+        activateWindow();
         const auto it=retirementFences_.find(token);
         if(it==retirementFences_.end())return;
         const GLenum status=glClientWaitSync(it->second,0,0);
@@ -1599,6 +1636,7 @@ public:
         retirementFences_.erase(it);
     }
     void abandonRetirementTokenAfterIdle(uint64_t token) override {
+        activateWindow();
         // The host first completed glFinish successfully on this context.
         const auto it=retirementFences_.find(token);
         if(it==retirementFences_.end())return;
@@ -1606,6 +1644,7 @@ public:
         retirementFences_.erase(it);
     }
     void beginFrame(int w, int h) override {
+        activateWindow();
         pollCompletedGpuFences();
 #if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
         deliverComputeReads();
@@ -1636,7 +1675,14 @@ public:
 #endif
         glBindVertexArray(vao_);
     }
-    void endFrame() override { // swap is done by the platform layer (EGL/WGL/browser)
+    void endFrame() override {
+        activateWindow();
+        completeFrame();
+#if defined(_WIN32)
+        if(window_ && !window_->present())gpuTimelineFailed_=true;
+#endif
+    }
+    void completeFrame() { // external EGL/WGL/browser owners still swap themselves
 #if defined(__APPLE__) || defined(_WIN32)
         if (scopeActive_) endGpuScope();
         if (queryActive_) {glEndQuery(GL_TIME_ELAPSED);queryActive_=false;glFlush();}
@@ -1689,6 +1735,7 @@ public:
     }
     void captureNextFrame(CaptureFn fn) override { capture_ = std::move(fn); }
     bool captureTexture(TextureHandle source,CaptureFn fn) override {
+        activateWindow();
         // Explicit debug/export path: GL requires a synchronous glReadPixels.
         // Do not invoke it during ordinary frame rendering or from a worker.
         auto* tex=textures_.get(source.id);
@@ -1728,6 +1775,7 @@ public:
 
     bool readTextureAsync(TextureHandle h, TextureReadbackDesc request,
                           TextureReadFn callback) override {
+        activateWindow();
 #if defined(__EMSCRIPTEN__) && defined(AIVERSE_WEBGL_CONTEXT_ACCEPTANCE)
         // Opt-in acceptance-only, bounded synchronous WebGL2 GPU readback.
         // Browser WebGL2 does not permit portable mapping of a pack PBO.
@@ -1946,6 +1994,7 @@ public:
     bool supportsRenderTargetPasses() const override { return true; }
 
     bool beginRenderTargets(const RenderTargetPassDesc& desc) override {
+        activateWindow();
         if (!validateRenderTargetPassDesc(desc) || inPass_) {
             error_ = "GL: invalid or nested render target pass";
             return false;
@@ -2132,6 +2181,7 @@ public:
     // CPU BVH picker until a correct platform-specific delivery path exists.
     bool readTexturePixelAsync(TextureHandle h,int x,int y,
                                PixelReadFn callback) override {
+        activateWindow();
 #if defined(AIVERSE_GL_LOADER) || defined(__EMSCRIPTEN__)
         (void)h;(void)x;(void)y;(void)callback;
         return false;
@@ -2216,6 +2266,7 @@ public:
     }
 
     void beginPass(const PassDesc& d) override {
+        activateWindow();
         explicitPassColors_ = -1;
         explicitPassSamples_ = 0;
         scopedResolves_ = {};
@@ -2255,6 +2306,7 @@ public:
         pipelineId_ = 0;
     }
     void endPass() override {
+        activateWindow();
         // Resolve each color output independently. GL blits read from the
         // selected multisample color attachment into a temporary single-
         // sample framebuffer. This works on GL3.3, GLES3 and WebGL2 without
@@ -2303,6 +2355,7 @@ public:
     }
 
     bool copyColor(TextureHandle from, TextureHandle to) override {
+        activateWindow();
         auto* dst = textures_.get(to.id);
         if (!dst || dst->renderbuffer || (dst->fmt != PixelFormat::RGBA8&&dst->fmt!=PixelFormat::RGBA16F)) return false;
         const bool hdr=dst->fmt==PixelFormat::RGBA16F;
@@ -2640,6 +2693,14 @@ public:
     }
 
 private:
+#if defined(_WIN32)
+    std::unique_ptr<WglWindow> window_;
+#endif
+    void activateWindow() const {
+#if defined(_WIN32)
+        if(window_ && !window_->activate())throw std::runtime_error("Cannot activate the OpenGL view on this thread");
+#endif
+    }
     std::deque<std::pair<uint64_t,GLsync>> gpuFences_;
     uint64_t nextGpuToken_ = 1;
     uint64_t completedGpuToken_ = 0;
@@ -2789,6 +2850,12 @@ public:
 
 } // namespace
 
+#if defined(_WIN32)
+std::unique_ptr<Device> createWglWindowDevice(HWND window) {
+    if(!window)throw std::invalid_argument("OpenGL view requires a child window");
+    return std::make_unique<GLDevice>(std::make_unique<WglWindow>(window));
+}
+#endif
 std::unique_ptr<Device> createGLDevice(Backend flavor) { return std::make_unique<GLDevice>(flavor); }
 
 } // namespace aiverse::gfx

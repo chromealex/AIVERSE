@@ -3351,12 +3351,13 @@
           "textEn": "From Explorer into Assets and from Assets into the Scene."
         },
         {
-          "status": "planned",
+          "status": "in-progress",
           "target": null,
+          "id": "studio-windows-gl",
           "title": "Режим без Vulkan на Windows",
           "titleEn": "A mode without Vulkan on Windows",
-          "text": "Окна сцены и игры в Windows пока требуют Vulkan.",
-          "textEn": "Scene and Game views on Windows currently require Vulkan."
+          "text": "Для сцены и игры добавлен запуск через OpenGL 3.3, если Vulkan недоступен. Проверка на Windows продолжается.",
+          "textEn": "Scene and Game can fall back to OpenGL 3.3 when Vulkan is unavailable. Windows validation is pending."
         },
         {
           "status": "done",

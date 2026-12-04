@@ -1,4 +1,4 @@
-// AIVERSE Studio, Windows shell: Win32 window + WebView2 UI + native Vulkan Scene / Game views (child windows
+// AIVERSE Studio, Windows shell: Win32 window + WebView2 UI + native Vulkan or OpenGL Scene / Game views (child windows
 // over the DOM viewport rects, like the macOS Metal views). Everything that is not Win32 lives in
 // apps/studio-native/StudioHost (shared with mac/Main.mm). The web UI is the same build as on macOS: a script
 // injected at document creation gives it the window.webkit.messageHandlers.aiverse bridge it already uses.
@@ -10,7 +10,9 @@
 #include "apps/editor/core/ProjectFile.h"
 #include "apps/editor/core/FileAssoc.h"
 #include "engine/platform/EngineDir.h"
+#if defined(AIVERSE_WITH_VULKAN)
 #include "engine/gfx/vulkan/Vulkan.h"
+#endif
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -19,6 +21,7 @@
 #endif
 #include <windows.h>
 #include <windowsx.h>
+#include "engine/gfx/gl/WglWindow.h"
 #include "GameDeviceOverlay.h"
 #include "PrimaryButton.h"
 #include "SurfaceFocus.h"
@@ -310,14 +313,20 @@ public:
         for (const auto& pane : floats_) run(pane->web.p);
     }
     std::unique_ptr<aiverse::gfx::Device> createDevice(studio::StudioSurface surface) override {
-        aiverse::gfx::VulkanWindow window;
-        window.kind = aiverse::gfx::VulkanWindow::Kind::Win32;
-        window.display = GetModuleHandleW(nullptr);
-        window.window = uint64_t(uintptr_t(surfaces_[index(surface)]));
-        std::string error;
-        auto device = aiverse::gfx::createVulkanDevice(window, &error);
-        if (!device) throw std::runtime_error("Vulkan is required for the Studio views: " + (error.empty() ? std::string("no device") : error));
-        return device;
+        const HWND child=surfaces_[index(surface)];
+#if defined(AIVERSE_WITH_VULKAN)
+        if(GetEnvironmentVariableW(L"AIVERSE_STUDIO_OPENGL",nullptr,0)==0) {
+            aiverse::gfx::VulkanWindow window;
+            window.kind = aiverse::gfx::VulkanWindow::Kind::Win32;
+            window.display = GetModuleHandleW(nullptr);
+            window.window = uint64_t(uintptr_t(child));
+            std::string error;
+            auto device = aiverse::gfx::createVulkanDevice(window, &error);
+            if (device) return device;
+            logLine("Vulkan view unavailable, trying OpenGL 3.3: "+error);
+        }
+#endif
+        return aiverse::gfx::createWglWindowDevice(child);
     }
     bool surfaceDrawable(studio::StudioSurface surface) override {
         HWND child = surfaces_[index(surface)];
@@ -720,7 +729,7 @@ public:
         default: return DefWindowProcW(h, msg, wp, lp);
         }
     }
-    // Dedicated native Vulkan FX child. It may only orbit/zoom its own
+    // Dedicated native FX child. It may only orbit/zoom its own
     // particle camera; it never routes to Scene selection, brush or ECS.
     LRESULT characterInput(HWND h,UINT msg,WPARAM wp,LPARAM lp,studio::StudioSurface surface){
         POINT p{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};
