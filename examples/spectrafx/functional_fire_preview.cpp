@@ -1,6 +1,6 @@
 // Standalone CPU preview of the actual authored functional Field, not a GPU capture.
 #include "functional_fire.h"
-#include "engine/fx/SpectraFunctionalRayPlan.h"
+#include "engine/fx/SpectraFunctionalRayBins.h"
 #include <fstream>
 #include <vector>
 #include <cstdlib>
@@ -24,6 +24,8 @@ int main(int argc,char** argv){
     // Argument 9: zero uses uniform midpoint integration, 1..16 weights hot intervals.
     const float hotWeight=argc>9?std::atof(argv[9]):0;
     if(hotWeight!=0&&!aiverse::spectra::volume::between(hotWeight,1,16))return 2;
+    const bool bins=argc>10&&std::atoi(argv[10])==1;
+    if(bins&&(hotWeight<1||hotWeight>8||hotWeight!=std::floor(hotWeight)))return 2;
     GpuProgram program;if(hotWeight>0&&!compileGpuProgram(preset,t,3,program))return 3;
     Lighting light;light.ambient={.10f,.11f,.14f};light.pointPosition={0,.25f,0};
     light.pointColor={1,.36f,.08f};light.pointIntensity=3.0f;light.pointRadius=1.7f;
@@ -46,7 +48,7 @@ int main(int argc,char** argv){
         const V eye{x*cs-1.1f*sn,y,-1.1f*cs-x*sn};
         aiverse::spectra::volume::RayResult ray;
         bool ok=false;
-        if(hotWeight>0){RayPlan plan;ok=planRay(program,eye,dir,0,2.2f,uint32_t(steps),hotWeight,plan)&&marchPlanned(field,plan,eye,dir,t,3,3.8f,ray,light);}
+        if(hotWeight>0){RayPlan plan;ok=(bins?planRayBins(program,eye,dir,0,2.2f,uint32_t(steps),unsigned(hotWeight),plan):planRay(program,eye,dir,0,2.2f,uint32_t(steps),hotWeight,plan))&&marchPlanned(field,plan,eye,dir,t,3,3.8f,ray,light);}
         else ok=field.march(eye,dir,0,2.2f,t,3,uint32_t(steps),3.8f,ray,light);
         if(!ok){++bad;continue;}
         const float bg=.003f+.008f*std::exp(-x*x*3-std::max(y,0.f)*2);
