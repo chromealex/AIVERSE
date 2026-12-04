@@ -15,7 +15,7 @@
 
 namespace aiverse::agent_bridge {
 class DeviceClient {
-    enum class Op { Pair, Feedback, Poll };
+    enum class Op { Pair, Feedback, Poll, Proposal };
     struct Reply {
         std::mutex lock;
         bool done=false;
@@ -26,6 +26,8 @@ public:
     bool busy()const noexcept{return bool(reply_);}
     const std::string& status()const noexcept{return status_;}
     std::size_t queued()const noexcept{return queued_;}
+    bool proposalReady()const noexcept{return proposal_.has_value();}
+    const std::string& proposalDescription()const noexcept{return proposalDescription_;}
     const std::string& lastFeedback()const noexcept{return lastFeedback_;}
     bool pair(std::string code) {
         if(paired()||busy()||!livepatch::hexId(code,32))return false;
@@ -38,7 +40,7 @@ public:
         // Drop the UI's reference only. The worker owns its result; late
         // callbacks cannot pair or mutate this replacement local session.
         reply_.reset();token_.clear();session_.clear();lastFeedback_.clear();
-        queued_=0;status_="Disconnected. New pairing requires a new development session.";
+        queued_=0;proposal_.reset();proposalDescription_.clear();queuedId_.clear();status_="Disconnected. New pairing requires a new development session.";
     }
     bool send(markup::FrameKey key,std::uint64_t tick,const std::string& task,
               const std::vector<std::uint8_t>& original,const std::vector<std::uint8_t>& marked) {
@@ -61,9 +63,19 @@ public:
         const auto bytes=hash.finish();
         expectedFeedback_=pack::toHex(bytes.data(),16);
         j.set("feedback_id",Json::string(expectedFeedback_));
+        sentKey_=key;sentTick_=tick;proposal_.reset();queuedId_.clear();queued_=0;lastFeedback_.clear();
         return request(Op::Feedback,"/v1/feedback",j);
     }
-    void update(bool pollAllowed) {
+    bool fetchProposal(markup::FrameKey key,std::optional<std::uint64_t> tick) {
+        if(!paired()||busy()||queuedId_.empty()||!sameFeedback(key,tick))return false;
+        Json j=Json::object();j.set("patch_id",Json::string(queuedId_));
+        expectedPatch_=queuedId_;
+        return request(Op::Proposal,"/v1/patch",j);
+    }
+    void update(markup::FrameKey current,std::optional<std::uint64_t> tick) {
+        if(!sameFeedback(current,tick)) {
+            proposal_.reset();proposalDescription_.clear();queued_=0;queuedId_.clear();
+        }
         if(reply_) {
             pack::HttpReply r;
             {
@@ -87,22 +99,60 @@ public:
                 } else if(op_==Op::Feedback) {
                     if(result.getStr("feedback_id")!=expectedFeedback_)throw std::runtime_error("receipt");
                     lastFeedback_=expectedFeedback_;status_="Feedback received by bridge. Agent must read it.";
-                } else {
+                } else if(op_==Op::Poll) {
                     if(!result.isArray()||result.size()>128)throw std::runtime_error("queue");
-                    queued_=0;
-                    for(const auto& item:result.items())
-                        if(item.getStr("feedback")==lastFeedback_&&!lastFeedback_.empty()&&
-                           item.getStr("status")=="queued")++queued_;
+                    queued_=0;queuedId_.clear();
+                    if(sameFeedback(current,tick))
+                        for(const auto& item:result.items())
+                            if(item.getStr("feedback")==lastFeedback_&&!lastFeedback_.empty()&&
+                               item.getStr("status")=="queued"&&livepatch::hexId(item.getStr("id"),32)) {
+                                ++queued_;
+                                if(queuedId_.empty())queuedId_=item.getStr("id");
+                            }
+                } else {
+                    if(!sameFeedback(current,tick))throw std::runtime_error("stale frame");
+                    const auto& env=result["envelope"];
+                    const auto& scope=env["scope"];
+                    if(result.getStr("status")!="proposal_only"||!result.getBool("requires_local_approval")||
+                       scope.getStr("buildSha")!=AIVERSE_BRIDGE_BUILD||
+                       scope.getStr("projectHash")!=AIVERSE_BRIDGE_PROJECT||
+                       scope.getStr("sessionId")!=session_||
+                       scope.getInt("runtimeEpoch",-1)!=int64_t(current.epoch)||
+                       env.getInt("tick",-1)!=int64_t(*tick)||env.getInt("baseRevision",-1)!=0||
+                       env.getStr("patchId")!=expectedPatch_||
+                       !livepatch::logicalTarget(env.getStr("target"))||
+                       !livepatch::hexId(env.getStr("payloadSha256"),64))throw std::runtime_error("scope");
+                    const auto kind=env.getStr("kind");
+                    if(kind!="PresentationSettings"&&kind!="Material"&&kind!="Texture"&&
+                       kind!="ShaderGraph"&&kind!="Animation"&&kind!="Effect"&&kind!="Ui")
+                        throw std::runtime_error("kind");
+                    const auto encoded=result.getStr("payload");
+                    if(encoded.empty()||encoded.size()>((livepatch::Session::MaxPayload+2)/3)*4)
+                        throw std::runtime_error("size");
+                    auto bytes=meta::enc::unbase64(encoded);
+                    if(!bytes||bytes->empty()||bytes->size()>livepatch::Session::MaxPayload)
+                        throw std::runtime_error("payload");
+                    const auto hash=pack::sha256(bytes->data(),bytes->size());
+                    if(pack::toHex(hash.data(),hash.size())!=env.getStr("payloadSha256"))
+                        throw std::runtime_error("digest");
+                    // Quarantined bytes only. No verified signature, owner
+                    // preparation, staging, local approval or application.
+                    proposal_=std::move(*bytes);
+                    proposalDescription_=kind+" / "+env.getStr("target");
+                    status_="Proposal downloaded; application unavailable until verified LivePatch adapter.";
                 }
             }catch(...) {status_="Invalid bridge reply; no changes applied.";}
         }
         const auto now=std::chrono::steady_clock::now();
-        if(pollAllowed&&paired()&&!lastFeedback_.empty()&&!busy()&&now>=nextPoll_) {
+        if(paired()&&sameFeedback(current,tick)&&!lastFeedback_.empty()&&!busy()&&now>=nextPoll_) {
             nextPoll_=now+std::chrono::seconds(5);
             request(Op::Poll,"/v1/patches",Json::object());
         }
     }
 private:
+    bool sameFeedback(markup::FrameKey current,std::optional<std::uint64_t> tick)const noexcept {
+        return current.valid()&&current==sentKey_&&tick&&*tick==sentTick_;
+    }
     bool request(Op op,const char* route,const Json& data) {
         if(busy())return false;
         pack::HttpCall call;
@@ -110,7 +160,7 @@ private:
         call.headers.emplace_back("Content-Type","application/json");
         if(op!=Op::Pair)call.headers.emplace_back("Authorization","Bearer "+token_);
         call.body=data.dump(-1);call.timeoutMs=15000;
-        call.forbidRedirects=true;call.maxReplyBytes=2u*1024u*1024u;
+        call.forbidRedirects=true;call.maxReplyBytes=op==Op::Proposal?24u*1024u*1024u:2u*1024u*1024u;
         auto slot=std::make_shared<Reply>();
         if(!pack::httpRequest(call,[slot](pack::HttpReply result){
             std::lock_guard guard(slot->lock);
@@ -124,6 +174,10 @@ private:
     std::shared_ptr<Reply> reply_;
     std::string session_,token_,status_="Not paired.",expectedFeedback_,lastFeedback_;
     std::size_t queued_=0;
+    markup::FrameKey sentKey_{};
+    std::uint64_t sentTick_=0;
+    std::string queuedId_,expectedPatch_,proposalDescription_;
+    std::optional<std::vector<std::uint8_t>> proposal_;
     std::chrono::steady_clock::time_point nextPoll_{};
 };
 } // namespace aiverse::agent_bridge
