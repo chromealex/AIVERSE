@@ -1,4 +1,4 @@
-export const AI_CHANNELS=['planning','environment','influence','director','learned','social','negotiation','motivation','group','prediction','dialogue','story','intelligence','organization'] as const;
+export const AI_CHANNELS=['planning','environment','influence','director','learned','social','negotiation','motivation','group','prediction','dialogue','story','intelligence','organization','culture'] as const;
 export type AiChannelName=typeof AI_CHANNELS[number];
 export interface AiSettingsDraft {
  tickCredits:string; desiredPeriod:string; shared:boolean;
@@ -46,6 +46,7 @@ export function applyAiSettings(graph:Graph,draft:AiSettingsDraft):Graph {
   if(!caps.story)delete saved.story;
   if(!caps.intelligence)delete saved.intelligence;
   if(!caps.organization)delete saved.organization;
+  if(!caps.culture)delete saved.culture;
   next.sharedBudget=saved;
  }
  if(draft.capture){

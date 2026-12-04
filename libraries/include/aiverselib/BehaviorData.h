@@ -106,7 +106,7 @@ struct AiAuthoredCapture {
     std::vector<std::uint32_t> labels;
 };
 inline constexpr std::array<const char*,aiChannelCount> aiChannelNames{
-    "planning","environment","influence","director","learned","social","negotiation","motivation","group","prediction","dialogue","story","intelligence","organization"};
+    "planning","environment","influence","director","learned","social","negotiation","motivation","group","prediction","dialogue","story","intelligence","organization","culture"};
 // Reusable setup-time profiles contain configuration only, not observed
 // episodes, emotions, revisions or live entity references.
 struct AiAuthoredLivingProfile {
@@ -179,7 +179,7 @@ inline void readAiAuthoredSettings(const Json& j,AiAuthoredPlanning& out) {
     using namespace ai_data;
     if (j.has("sharedBudget")) {
         const auto& v=j["sharedBudget"];const std::string p="ai.sharedBudget";
-        keys(v,p,{"planning","environment","influence","director","learned","social","negotiation","motivation","group","prediction","dialogue","story","intelligence","organization"});
+        keys(v,p,{"planning","environment","influence","director","learned","social","negotiation","motivation","group","prediction","dialogue","story","intelligence","organization","culture"});
         AiSharedBudgetConfig c;
         c.tickCredits=out.tickCredits;c.desiredPeriod=out.desiredPeriod;
         for (std::size_t i=0;i<aiChannelNames.size();++i)

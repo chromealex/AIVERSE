@@ -60,7 +60,7 @@ inline void installAiSharedBudget(Simulation& sim,std::string name,AiSharedBudge
     if (!credits || sim.world().resourceConst<AiSharedBudget>())
         throw std::invalid_argument("invalid or duplicate shared AI budget");
     sim.registerPersistentComponent<AiBudgetParticipant>("ai.budget.participant",1);
-    sim.registerPersistentResource<AiSharedBudget>("ai.budget.shared",7);
+    sim.registerPersistentResource<AiSharedBudget>("ai.budget.shared",8);
     sim.registerPersistentResourceMigration<AiSharedBudget>("ai.budget.shared",1,
         [](Archive& a,AiSharedBudget& s){ioAiSharedBudget(a,s,aiLegacyChannelCount);});
     sim.registerPersistentResourceMigration<AiSharedBudget>("ai.budget.shared",2,
@@ -73,6 +73,8 @@ inline void installAiSharedBudget(Simulation& sim,std::string name,AiSharedBudge
         [](Archive& a,AiSharedBudget& s){ioAiSharedBudget(a,s,12);});
     sim.registerPersistentResourceMigration<AiSharedBudget>("ai.budget.shared",6,
         [](Archive& a,AiSharedBudget& s){ioAiSharedBudget(a,s,13);});
+    sim.registerPersistentResourceMigration<AiSharedBudget>("ai.budget.shared",7,
+        [](Archive& a,AiSharedBudget& s){ioAiSharedBudget(a,s,14);});
     AiSharedBudget initial{};initial.config=config;
     sim.world().setResource<AiSharedBudget>(std::move(initial));
     sim.addPersistentLoadValidator("ai.budget.config",

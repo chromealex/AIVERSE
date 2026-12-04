@@ -596,6 +596,11 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 131072
+        },
+        "culture": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 131072
         }
       },
       "required": [
