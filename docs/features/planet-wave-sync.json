@@ -41,94 +41,138 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
-      "evidence": []
+      "status": "pass",
+      "note": "Shared swell frame drives ocean displacement and ship elevation.",
+      "evidence": [
+        "engine/world/nereid/NereidSphereSwell.h",
+        "engine/view/game/GamePlanetView.cpp",
+        "engine/view/game/GamePlanetShaders.h"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
-      "evidence": []
+      "status": "pass",
+      "note": "Read-only body frame derived from the last fixed NEREID phase, without another simulation clock.",
+      "evidence": [
+        "engine/world/nereid/NereidSphereSwell.h"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
-      "evidence": []
+      "status": "pass",
+      "note": "sphereSwellFrame and collectSphereSwells adapt the existing ECS water component.",
+      "evidence": [
+        "engine/world/nereid/NereidSphereSwell.h"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
-      "evidence": []
+      "status": "pass",
+      "note": "Planet authoring instructions cover wave settings and pause inspection. Catalog validated.",
+      "evidence": [
+        "skills/world/aiverse-planets/SKILL.md"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
-      "evidence": []
+      "status": "pass",
+      "note": "Registered map_set updates waves on one body. Registry audited.",
+      "evidence": [
+        "apps/studio-native/tests/StudioSessionTests.cpp",
+        "docs/evidence/planet-wave-20261204.json"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native session round-trips body fields and undo.",
+      "evidence": [
+        "apps/studio-native/tests/StudioSessionTests.cpp"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
-      "evidence": []
+      "status": "pass",
+      "note": "studio.mapProperties returns the wave metadata used in the body inspector.",
+      "evidence": [
+        "apps/studio-native/tests/StudioSessionTests.cpp"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing water components retain their wire format. Rollback restores the sampled phase.",
+      "evidence": [
+        "tests/ecs_nereid_sphere_water_test.cpp"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
+      "status": "not_applicable",
+      "note": "No node or graph assets. Existing body metadata and water components supply all inputs.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
-      "evidence": []
+      "status": "pass",
+      "note": "No frame array on maps without wave components. Five floats per body with no GPU readback during gameplay.",
+      "evidence": [
+        "engine/world/nereid/NereidSphereSwell.h",
+        "engine/world/nereid/NereidSwellFrame.h"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
-      "evidence": []
+      "status": "pass",
+      "note": "Mac Debug Metal, Release Studio and browser WebGL 2 via SwiftShader passed. Other platforms unverified.",
+      "evidence": [
+        "docs/evidence/planet-wave-20261204.json"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
-      "evidence": []
+      "status": "pass",
+      "note": "Uses existing water, fixed math and portable shader types. No new runtime dependencies.",
+      "evidence": [
+        "engine/world/nereid/NereidSphereSwell.h",
+        "engine/render/NereidWaveShaders.h"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
-      "evidence": []
+      "status": "pass",
+      "note": "Sphere and authored naval unit tests ran in CTest.",
+      "evidence": [
+        "docs/evidence/planet-wave-20261204.json",
+        "tests/rts_authored_pose_test.cpp"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
-      "evidence": []
+      "status": "pass",
+      "note": "Map settings and interactive WebGL section with CPU and GPU heights.",
+      "evidence": [
+        "docs/planets.md",
+        "demos/planet-swell/README.md"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
-      "evidence": []
+      "status": "pass",
+      "note": "Three CTests, Studio, registry, browser and publishing checks.",
+      "evidence": [
+        "docs/evidence/planet-wave-20261204.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
-      "evidence": []
+      "status": "pass",
+      "note": "Dated implementation and acceptance records.",
+      "evidence": [
+        "docs/agent-handoffs/planet-wave-2026-12-04.md",
+        "docs/nereid/HANDOFF.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
-      "evidence": []
+      "status": "pass",
+      "note": "Map example with phase and interpolation limits.",
+      "evidence": [
+        "docs/planets.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Verify sea level and vessel placement from the last NEREID simulation sample.",
-      "evidence": []
+      "status": "pass",
+      "note": "Bilingual entry with two captured frames and a hash-pinned web demo.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-04-planets-swell.json",
+        "site/manifest.json",
+        "demos/planet-swell/check.cjs"
+      ]
     }
   },
   "integrations": {
@@ -145,5 +189,7 @@
       "studio.mapProperties"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/planet-wave-20261204.json"
+  ]
 }
