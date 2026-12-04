@@ -1459,7 +1459,9 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
     if (error || !data || data.length>1024*1024) return;
     currentWeb_=message.webView;
     core_->handleMessage(std::string((const char*)data.bytes,(size_t)data.length),
-                         reinterpret_cast<std::uintptr_t>((__bridge void*)message.webView));
+                         reinterpret_cast<std::uintptr_t>((__bridge void*)message.webView),
+                         message.webView.window.isKeyWindow&&[message.webView.window.firstResponder isKindOfClass:[NSView class]]&&
+                         [(NSView*)message.webView.window.firstResponder isDescendantOf:message.webView]);
     currentWeb_=nil;
 }
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)app { (void)app; return YES; }

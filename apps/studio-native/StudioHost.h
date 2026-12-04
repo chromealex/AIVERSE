@@ -143,7 +143,7 @@ public:
     // Frame tick (~60 Hz) from the shell's timer.
     void tick();
     // A bridge message from a trusted web view (JSON text, at most 1 MB).
-    void handleMessage(const std::string& json,StudioPreviewWebOwners::View sender=0);
+    void handleMessage(const std::string& json,StudioPreviewWebOwners::View sender=0,bool senderFocused=false);
     // Shell calls before native WebView navigation, destruction or redock.
     void closePreviewWebView(StudioPreviewWebOwners::View sender);
     // Native package loader integration seam, UI thread only. Reserve before
@@ -156,7 +156,7 @@ public:
     void openPreviewPackageWindow(const StudioPreviewPackageScopes::Grant& grant,const std::string& verifiedBody);
     Json openInstalledPreviewPackage(const Json& params);
     void handlePackagePreviewMessage(const std::string& json,StudioPreviewWebOwners::View sender,
-                                     const std::function<void(const Json&)>& reply);
+                                     const std::function<void(const Json&)>& reply,bool senderFocused=false);
     // The main web view finished loading: the --project / last project opens now (the UI can show the splash).
     void webReady();
     void setPendingProject(const std::string& path) { pendingProject_ = path; }
@@ -276,9 +276,9 @@ private:
     bool retirePreviewRenderer();
     void schedulePreviewService();
     bool handlePreviewBridge(const Json& req,StudioPreviewWebOwners::View sender,
-                             const std::function<void(const Json&)>& reply={});
+                             const std::function<void(const Json&)>& reply={},bool senderFocused=false);
     Json runPreviewAgent(uint64_t connection,const Json& params);
-    Json dispatchPreviewOperation(PreviewId owner,PreviewId session,const std::string& action,const Json& params,bool web,bool allowInputPick=false);
+    Json dispatchPreviewOperation(PreviewId owner,PreviewId session,const std::string& action,const Json& params,bool web,bool allowInputPick=false,bool senderFocused=false);
     static PreviewId previewAgentOwner(uint64_t connection);
     void reapPreviewProjects();
     uint64_t previewProjectLifetime_=0;
@@ -290,6 +290,7 @@ private:
         std::string extensionWidget;
         std::chrono::steady_clock::time_point lastWebSubmit{};
         StudioPreviewInput input{};
+        bool nativePadSource=false;
     };
     StudioPreviewRenderer::Snapshot capturePreviewSnapshot(const std::string& relativeMap={});
     PreviewBinding& requirePreviewBinding(PreviewId owner,PreviewId session);
@@ -328,6 +329,14 @@ private:
     std::string sceneEditEpoch_;
     double scenePadTime_=0;
     int scenePadIndex_=-1;
+    int studioNativePadIndex_=-1;
+    double studioNativePadPolled_=-1;
+    StudioNavigationPad studioNativePad_{};
+    PreviewId nativePadPreview_=0;
+    int nativePadPreviewIndex_=-1;
+    void refreshStudioNativePad();
+    StudioNavigationPad nativePreviewPad(PreviewId session,bool senderFocused);
+    void releaseNativePreviewPad(PreviewId session=0);
     Json dispatchSpectraPreview(const Json& params);
     uint64_t spectraDispatchSequence_=0,spectraDispatchFailed_=0;
     uint64_t packageProjectEpoch_=0;

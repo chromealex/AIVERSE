@@ -31,6 +31,7 @@ public:
         bool cancel=false;
         std::optional<Touch> touch;
         std::optional<Pad> pad;
+        bool nativePad=false; // host-only fallback request; never raw device data
     };
     struct Result {Camera camera;bool focus=false;std::optional<size_t> pickSample;};
     StudioPreviewInput():flow_(std::make_unique<pi::InputFlow>()),adapter_(*flow_){
@@ -146,6 +147,7 @@ public:
         if(!platform::enhanced_config::applyProfile(staged,profile))return false;
         *flow_=std::move(staged);devices_=decoder.devices;cancel();return true;
     }
+    void cancelPad(){Pad{}.feed(*flow_,padReady_);}
     void cancelSelection(){selectArmed_=false;touchArmed_=false;}
     void cancel(){
         adapter_.focusLost();contacts_.clear();padReady_=false;
@@ -217,7 +219,7 @@ public:
             if(touchDragging){pan+=value("TouchPan");orbit+=value("TouchOrbit");}
             const auto touchZoom=value("TouchZoom");
             zoom.x+=touchZoom.x*3.f;
-            const auto padLook=value("PadLook"),padMove=value("PadMove"),padZoom=value("PadZoom");
+            const auto padLook=s.pad?value("PadLook"):pi::Value{},padMove=s.pad?value("PadMove"):pi::Value{},padZoom=s.pad?value("PadZoom"):pi::Value{};
             look.x+=padLook.x*float(s.seconds)*300.f;
             look.y+=padLook.y*float(s.seconds)*300.f;
             move+=padMove;

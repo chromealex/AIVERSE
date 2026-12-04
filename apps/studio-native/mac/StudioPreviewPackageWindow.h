@@ -127,6 +127,7 @@
             const auto code="window.__aiverseReceive && window.__aiverseReceive("+reply.dump(-1)+");";
             NSString* js=[[NSString alloc] initWithBytes:code.data() length:code.size() encoding:NSUTF8StringEncoding];
             if(js)[target evaluateJavaScript:js completionHandler:nil];
-        });
+        },target.window.isKeyWindow&&[target.window.firstResponder isKindOfClass:[NSView class]]&&
+           [(NSView*)target.window.firstResponder isDescendantOf:target]);
 }
 @end

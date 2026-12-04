@@ -707,17 +707,20 @@ void StudioHost::closePreviewSession(PreviewId owner,PreviewId session){
     requirePreviewBinding(owner,session);
     onScene([&]{platform_.sceneThreadScope([&]{previewRenderer_->close(owner,session);});
         previewNeedsService_.store(previewRenderer_->needsService());});
+    releaseNativePreviewPad(session);
     previewBindings_.erase(session);
 }
 void StudioHost::closePreviewOwner(PreviewId owner){
     if(previewRenderer_)onScene([&]{platform_.sceneThreadScope([&]{previewRenderer_->closeOwner(owner);});
         previewNeedsService_.store(previewRenderer_->needsService());});
+    if(auto it=previewBindings_.find(nativePadPreview_);it!=previewBindings_.end()&&it->second.owner==owner)releaseNativePreviewPad();
     std::erase_if(previewBindings_,[&](const auto& item){return item.second.owner==owner;});
 }
 bool StudioHost::retirePreviewRenderer(){
     previewPackageScopes_.revokeAll();
     platform_.closePreviewPackageWindows();
     previewWebOwners_.clear();
+    releaseNativePreviewPad();studioNativePad_={};studioNativePadIndex_=-1;studioNativePadPolled_=-1;
     previewBindings_.clear();
     if(!previewRenderer_)return true;
     return onScene([&]{
@@ -1918,6 +1921,39 @@ Json StudioHost::lightBakeJob(const Json& params,const Json& settings) {
     return reply;
 }
 
+void StudioHost::refreshStudioNativePad(){
+    // One throttled native poll shared by editor consumers, never alongside
+    // the game client, which owns its own backend polling.
+    if(game_){studioNativePad_={};studioNativePadIndex_=-1;studioNativePadPolled_=-1;return;}
+    const double now=platform_.now();
+    if(studioNativePadPolled_>=0&&now>=studioNativePadPolled_&&now-studioNativePadPolled_<.032)return;
+    studioNativePadPolled_=now;
+    platform::pollGamepads();
+    studioNativePadIndex_=-1;studioNativePad_={};
+    for(int i=0;i<platform::kMaxGamepads;++i)if(platform::gamepad(i).connected){
+        studioNativePadIndex_=i;studioNativePad_=StudioNavigationPad::fromNative(platform::gamepad(i));break;
+    }
+    if(!studioNativePad_.valid()){studioNativePadIndex_=-1;studioNativePad_={};}
+}
+void StudioHost::releaseNativePreviewPad(PreviewId session){
+    if(session&&session!=nativePadPreview_)return;
+    if(auto it=previewBindings_.find(nativePadPreview_);it!=previewBindings_.end())it->second.input.cancelPad();
+    nativePadPreview_=0;nativePadPreviewIndex_=-1;
+}
+StudioNavigationPad StudioHost::nativePreviewPad(PreviewId id,bool senderFocused){
+    if(!senderFocused||game_||projectLoading_||(!htmlComposite_&&platform_.sceneFocused())){
+        releaseNativePreviewPad(id);return {};
+    }
+    if(nativePadPreview_!=id){
+        releaseNativePreviewPad();nativePadPreview_=id;
+        previewBindings_.at(id).input.cancelPad();
+    }
+    refreshStudioNativePad();
+    if(nativePadPreviewIndex_!=studioNativePadIndex_){
+        previewBindings_.at(id).input.cancelPad();nativePadPreviewIndex_=studioNativePadIndex_;
+    }
+    return studioNativePad_;
+}
 void StudioHost::tickSceneGamepad(){
     // Composite Scene obtains standard snapshots from its focused WebView.
     // The existing game client owns native polling whenever its host exists.
@@ -1930,14 +1966,12 @@ void StudioHost::tickSceneGamepad(){
     const double now=platform_.now();
     const float seconds=scenePadTime_>0?float(std::clamp(now-scenePadTime_,0.,.1)):0.f;
     scenePadTime_=now;
-    // Exactly one native poll in this host tick; never alongside game_->frame.
-    platform::pollGamepads();
-    int index=-1;
-    for(int i=0;i<platform::kMaxGamepads;++i)if(platform::gamepad(i).connected){index=i;break;}
+    releaseNativePreviewPad();
+    refreshStudioNativePad();
+    const int index=studioNativePadIndex_;
     if(index!=scenePadIndex_){sceneNavigation_.cancelPad();scenePadIndex_=index;}
     if(index<0)return;
-    const auto sample=StudioNavigationPad::fromNative(platform::gamepad(index));
-    if(!sample.valid()){sceneNavigation_.cancelPad();return;}
+    const auto sample=studioNativePad_;
     const bool globe=onScene([&]{return preview_->caveGlobeRequested();});
     applySceneNavigationActions(sceneNavigation_.resolvePad(sample,seconds,globe));
 }
@@ -6115,12 +6149,12 @@ void StudioHost::openPreviewPackageWindow(const StudioPreviewPackageScopes::Gran
     platform_.openPreviewPackageWindow(grant,verifiedBody);
 }
 void StudioHost::handlePackagePreviewMessage(const std::string& json,StudioPreviewWebOwners::View sender,
-                                             const std::function<void(const Json&)>& reply){
+                                             const std::function<void(const Json&)>& reply,bool senderFocused){
     // No implicit currentWeb, broadcast or ordinary shell fallback.
     if(!reply||!previewPackageScopes_.restricted(sender)||json.size()>1024*1024)return;
     Json req;
     try{req=Json::parse(json);}catch(...){return;}
-    if(handlePreviewBridge(req,sender,reply))return;
+    if(handlePreviewBridge(req,sender,reply,senderFocused))return;
     if(req["id"].isNumber()){
         Json error=Json::object();error.set("id",req["id"]);
         error.set("error",Json::string("Package view cannot invoke Studio shell operations"));
@@ -6221,6 +6255,10 @@ std::vector<StudioPreviewInput::Sample> readPreviewInput(const Json& p){
                 throw std::invalid_argument("Invalid preview touch ID");
             touch.id=int64_t(id);touch.x=t["x"].toDouble();touch.y=t["y"].toDouble();s.touch=touch;
         }
+        if(item.has("nativePad")){
+            if(item["nativePad"].type()!=Json::Type::Bool||item.has("pad"))throw std::invalid_argument("Invalid native pad request");
+            s.nativePad=item.getBool("nativePad");
+        }
         if(item.has("pad")){
             const auto& p=item["pad"];
             if(!p.isObject()||p["connected"].type()!=Json::Type::Bool)throw std::invalid_argument("Invalid preview pad");
@@ -6278,7 +6316,7 @@ Json StudioHost::runPreviewAgent(uint64_t connection,const Json& p){
     }
     return dispatchPreviewOperation(owner,readPreviewId(p,"session"),action,p,false);
 }
-Json StudioHost::dispatchPreviewOperation(PreviewId owner,PreviewId id,const std::string& action,const Json& p,bool web,bool allowInputPick){
+Json StudioHost::dispatchPreviewOperation(PreviewId owner,PreviewId id,const std::string& action,const Json& p,bool web,bool allowInputPick,bool senderFocused){
     requirePreviewBinding(owner,id);
     Json result=Json::object();
             if(action=="update"){updatePreviewSession(owner,id,readPreviewCamera(p));requirePreviewBinding(owner,id).input.cancelSelection();}
@@ -6286,7 +6324,22 @@ Json StudioHost::dispatchPreviewOperation(PreviewId owner,PreviewId id,const std
                 if(!web)throw std::invalid_argument("Preview device input requires its owning WebView");
                 auto& binding=requirePreviewBinding(owner,id);
                 const auto previous=binding.camera;
-                const auto next=binding.input.apply(previous,readPreviewInput(p));
+                auto samples=readPreviewInput(p);
+                // No raw native pad state is returned to JS. One poll sample
+                // per batch, with native foreground focus checked by the shell.
+                size_t lastNative=samples.size();
+                for(size_t i=0;i<samples.size();++i)if(samples[i].nativePad)lastNative=i;
+                for(size_t i=0;i<samples.size();++i){
+                    auto& sample=samples[i];
+                    if(sample.cancel){releaseNativePreviewPad(id);binding.nativePadSource=false;continue;}
+                    if(sample.nativePad&&i==lastNative){
+                        if(!binding.nativePadSource){binding.input.cancelPad();binding.nativePadSource=true;}
+                        sample.pad=nativePreviewPad(id,senderFocused);
+                    }else if(sample.pad){
+                        if(binding.nativePadSource){releaseNativePreviewPad(id);binding.input.cancelPad();binding.nativePadSource=false;}
+                    }
+                }
+                const auto next=binding.input.apply(previous,samples);
                 if(next.camera!=previous)updatePreviewSession(owner,id,next.camera);
                 result.set("camera",previewCameraJson(next.camera));
                 result.set("changed",Json::fromBool(next.camera!=previous));
@@ -6378,7 +6431,7 @@ Json StudioHost::dispatchPreviewOperation(PreviewId owner,PreviewId id,const std
     return result;
 }
 bool StudioHost::handlePreviewBridge(const Json& req,StudioPreviewWebOwners::View sender,
-                                      const std::function<void(const Json&)>& directReply){
+                                      const std::function<void(const Json&)>& directReply,bool senderFocused){
     const auto method=req.getStr("method");
     if(method.rfind("studio.previewSession.",0)!=0)return false;
     const auto& p=req["params"];
@@ -6415,7 +6468,7 @@ bool StudioHost::handlePreviewBridge(const Json& req,StudioPreviewWebOwners::Vie
             const auto id=readPreviewId(p,"session");
             const auto owner=previewWebOwners_.require(sender,id);
             const bool allowInputPick=!package||previewPackageScopes_.require(sender,session_->workspace().project.dir).picking;
-            result=dispatchPreviewOperation(owner,id,action,p,true,allowInputPick);
+            result=dispatchPreviewOperation(owner,id,action,p,true,allowInputPick,senderFocused);
             if(package&&action=="input"&&result["pick"].getBool("available"))
                 result.member("pick").set("map",Json::string(requirePreviewBinding(owner,id).relativeMap));
             if(action=="close")previewWebOwners_.erase(sender,id);
@@ -6432,7 +6485,7 @@ bool StudioHost::handlePreviewBridge(const Json& req,StudioPreviewWebOwners::Vie
     }
     return true;
 }
-void StudioHost::handleMessage(const std::string& json,StudioPreviewWebOwners::View sender) {
+void StudioHost::handleMessage(const std::string& json,StudioPreviewWebOwners::View sender,bool senderFocused) {
     if (json.size() > 1024 * 1024) return;
     Json req;
     try { req = Json::parse(json); }
@@ -6441,7 +6494,7 @@ void StudioHost::handleMessage(const std::string& json,StudioPreviewWebOwners::V
         // Reserved views must use the dedicated direct-reply entry point,
         // never the shell route even when the grant is revoked.
         if(previewPackageScopes_.restricted(sender))return;
-        if(handlePreviewBridge(req,sender))return;
+        if(handlePreviewBridge(req,sender,{},senderFocused))return;
         if (handleHostMethod(req)) return;
         const std::string method = req.getStr("method");
         if (method == "studio.contextAction" || method == "studio.contextMenu")

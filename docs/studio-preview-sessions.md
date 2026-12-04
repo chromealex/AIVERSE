@@ -207,3 +207,7 @@ The global application duplicate handler explicitly yields to the focused Scene 
 ## Native touch adapters (Stage 5f)
 
 Windows WM_POINTER touch contacts and GTK GDK_TOUCH events now feed the same navigation-only Scene touch resolver as composite HTML5; synthetic touchscreen mouse promotion is blocked to prevent authored edits. Contact limits, cancellation, focus and existing authored capture guard are retained. AppKit magnification events are routed as a physical TrackpadMagnify InputFlow action (trackpad gesture, not a macOS touchscreen). Native device/hardware compilation and acceptance remain pending. No new gameplay mappings.
+
+## Native gamepad fallback for independent previews (Stage 5g)
+
+Focused Studio WebViews may request a native pad snapshot through the existing input sample using `nativePad:true` when no standard browser controller is available. The host checks real native sender/window focus (not JSON claims), owner and package scope; native state never leaves C++, only resolved camera/action results. A single native preview session owns acquisition at a time; changes of source, session or controller reset the pad. Native polling is shared/throttled with non-composite Scene and disabled while a Game host exists. Browser gamepad samples remain supported. No new package privileges or raw device enumeration. Native runtime acceptance pending; Hospital UI opt-in follows separately.

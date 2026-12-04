@@ -200,7 +200,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
     if(cameraRevision!==undefined)change(previewCamera(initialCamera));
   },[cameraRevision,initialCamera]);
   // DOM adapter only: retain physical state, never map it to camera actions.
-  const enqueue=(dx=0,dy=0,wheel=0,seconds=0,shift=false,pick?:StudioPreviewInputSample['pick'],touch?:StudioPreviewTouch,pad?:StudioPreviewPad)=>{
+  const enqueue=(dx=0,dy=0,wheel=0,seconds=0,shift=false,pick?:StudioPreviewInputSample['pick'],touch?:StudioPreviewTouch,pad?:StudioPreviewPad,nativePad=false)=>{
     if(!visible)return;
     const physical=[...keys.current];
     if(shift&&!physical.includes('ShiftLeft')&&!physical.includes('ShiftRight'))physical.push('ShiftLeft');
@@ -209,7 +209,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
     if(q.length>=64){cancelInput();return;} // do not lose press/release edges
     q.push({cancel:false,buttons:buttons.current,keys:physical,dx:clamp(dx,4096),dy:clamp(dy,4096),
       wheel:clamp(wheel,8192),height:Math.max(2,Math.min(16384,area.current?.clientHeight??2)),
-      seconds:Math.max(0,Math.min(.1,seconds)),pick,touch,pad});
+      seconds:Math.max(0,Math.min(.1,seconds)),pick,touch,pad,nativePad:nativePad||undefined});
     if(dx||dy||wheel||touch?.phase==='move'||(seconds&&keys.current.size)||pad?.axes?.some(v=>Math.abs(v)>.15)||pad?.buttons?.some(v=>v>.15))lastMotion.current=performance.now();
   };
   const cancelInput=()=>{
@@ -244,7 +244,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
       if(pad){
         padIndex.current=pad.index;
         enqueue(0,0,0,dt,false,undefined,undefined,{connected:true,axes:pad.axes.slice(0,4),buttons:pad.buttons.slice(0,17).map(b=>b.value)});
-      }else if(keys.current.size)enqueue(0,0,0,dt);
+      }else if(!inputQueue.current.some(s=>s.nativePad))enqueue(0,0,0,dt,false,undefined,undefined,undefined,true);
     },50);
     return()=>{cancelInput();clearInterval(timer);node.removeEventListener('keydown',down);node.removeEventListener('keyup',up);
       node.removeEventListener('blur',cancelInput);window.removeEventListener('blur',cancelInput);document.removeEventListener('visibilitychange',cancelInput);};

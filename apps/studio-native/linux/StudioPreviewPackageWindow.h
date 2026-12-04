@@ -161,7 +161,7 @@ private:
                     if(self->closed_||!self->web_)return;
                     const auto code="window.__aiverseReceive && window.__aiverseReceive("+reply.dump(-1)+");";
                     webkit_web_view_evaluate_javascript(self->web_,code.c_str(),code.size(),nullptr,nullptr,nullptr,nullptr,nullptr);
-                });
+                },self->window_&&gtk_window_is_active(self->window_)&&gtk_widget_has_focus(GTK_WIDGET(self->web_)));
         }catch(const std::exception& e){g_warning("Package preview dispatch: %s",e.what());}
         g_free(json);
     }

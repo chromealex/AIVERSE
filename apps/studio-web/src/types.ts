@@ -269,7 +269,7 @@ export interface RuntimeAnimationRow {
 export interface StudioPreviewCamera {x:number;y:number;z:number;distance:number;yaw:number;pitch:number;ortho:boolean}
 export interface StudioPreviewTouch {phase:'begin'|'move'|'end'|'cancel';id:number;x:number;y:number}
 export interface StudioPreviewPad {connected:boolean;axes?:number[];buttons?:number[]}
-export interface StudioPreviewInputSample {cancel:boolean;buttons?:number;keys?:string[];dx?:number;dy?:number;wheel?:number;height?:number;seconds?:number;touch?:StudioPreviewTouch;pad?:StudioPreviewPad;pick?:{ticket:string;generation:string;u:number;v:number}}
+export interface StudioPreviewInputSample {cancel:boolean;buttons?:number;keys?:string[];dx?:number;dy?:number;wheel?:number;height?:number;seconds?:number;touch?:StudioPreviewTouch;pad?:StudioPreviewPad;nativePad?:boolean;pick?:{ticket:string;generation:string;u:number;v:number}}
 export interface StudioPreviewFrame {ready:boolean;pending?:boolean;current?:boolean;ticket?:string;generation?:string;selection?:string;error?:string;width?:number;height?:number;url?:string;imageKey?:string;notModified?:boolean}
 export interface StudioPreviewPick {available:boolean;hit:boolean;objectId?:string;entityId?:string;index?:number;map?:string;revision?:string;ticket?:string;generation?:string;extensionStatus?:string;extensionError?:string;focus?:{x:number;y:number;z:number;radius:number};inspector?:{type:string;asset:string;owner:number;x:number;z:number;body?:string;face?:number;components:string[]}}
 export interface StudioNavigationDevices {swapMouse:boolean;swapSticks:boolean;swapTriggers:boolean;padButtons:number[]}

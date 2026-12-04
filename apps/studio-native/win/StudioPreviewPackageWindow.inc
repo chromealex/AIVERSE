@@ -234,7 +234,7 @@ private:
                     const auto code=widen("window.__aiverseReceive && window.__aiverseReceive("+reply.dump(-1)+");");
                     web_->ExecuteScript(code.c_str(),nullptr);
                 }
-            });
+            },hwnd_&&GetForegroundWindow()==hwnd_);
         }catch(const std::exception& e){logLine(std::string("Package preview dispatch: ")+e.what());}
     }
 };

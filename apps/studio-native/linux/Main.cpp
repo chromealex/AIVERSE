@@ -17,11 +17,17 @@
 #include <regex>
 
 namespace aiverse::studio {
+static bool previewWebFocused(WebKitWebView* web){
+    auto* widget=GTK_WIDGET(web);auto* top=gtk_widget_get_toplevel(widget);
+    if(!GTK_IS_WINDOW(top)||!gtk_window_is_active(GTK_WINDOW(top)))return false;
+    auto* focus=gtk_window_get_focus(GTK_WINDOW(top));
+    return focus&&(focus==widget||gtk_widget_is_ancestor(focus,widget));
+}
 class GtkStudio final : public StudioSurfacePlatform {
 public:
     GtkStudio(GtkOverlay* overlay, GtkWindow* window, WebKitWebView* web, const std::string& root)
         : StudioSurfacePlatform(overlay), window_(window), mainOverlay_(overlay),
-          bridge_(web,[this,web](std::string message){host_.handleMessage(message,reinterpret_cast<std::uintptr_t>(web));},
+          bridge_(web,[this,web](std::string message){host_.handleMessage(message,reinterpret_cast<std::uintptr_t>(web),previewWebFocused(web));},
                   [this,web]{host_.closePreviewWebView(reinterpret_cast<std::uintptr_t>(web));}), host_(*this,root,false),
           pointer_(widget(StudioSurface::Scene), host_, [this](double u, double v) { openSceneMenu(u, v); }),
           gamePointer_(widget(StudioSurface::Game), [this](const platform::Event& event){ host_.gameEvent(event); }) {
@@ -161,7 +167,7 @@ private:
         auto bridge=std::make_unique<StudioWebBridge>(web,[this,key,web](std::string message) {
             auto* previous=current_;
             current_=&floats_.at(key);
-            host_.handleMessage(message,reinterpret_cast<std::uintptr_t>(web));
+            host_.handleMessage(message,reinterpret_cast<std::uintptr_t>(web),previewWebFocused(web));
             current_=previous;
         },[this,web]{host_.closePreviewWebView(reinterpret_cast<std::uintptr_t>(web));});
         if (!bridge->registered()) { g_object_ref_sink(web);g_object_unref(web);throw std::runtime_error("Floating bridge unavailable"); }

@@ -1100,7 +1100,12 @@ private:
         const std::string body = takeString(json);
         if (!core_ || body.size() > 1024 * 1024) return;
         currentWeb_ = sender;
-        core_->handleMessage(body,reinterpret_cast<std::uintptr_t>(sender));
+        HWND host=windowForWeb(sender);
+        GUITHREADINFO focusInfo{sizeof(focusInfo)};
+        bool focused=GetForegroundWindow()==host&&GetGUIThreadInfo(0,&focusInfo)&&focusInfo.hwndFocus&&
+            (focusInfo.hwndFocus==host||IsChild(host,focusInfo.hwndFocus));
+        for(auto surface:surfaces_)if(surface&&(focusInfo.hwndFocus==surface||IsChild(surface,focusInfo.hwndFocus)))focused=false;
+        core_->handleMessage(body,reinterpret_cast<std::uintptr_t>(sender),focused);
         currentWeb_ = nullptr;
     }
     HWND windowForWeb(ICoreWebView2* web) const {
