@@ -4,6 +4,7 @@
 #if !defined(NDEBUG)
 #include "engine/markup/MarkupSession.h"
 #include "engine/markup/MarkupImage.h"
+#include "engine/markup/MarkupPixelPicking.h"
 #include "engine/render/CameraPng.h"
 #include <filesystem>
 #include <fstream>
@@ -30,6 +31,13 @@ public:
         std::function<std::optional<markup::SceneContext>()> takeSceneContext{};
     };
     void bind(Authority a) { authority_=std::move(a); }
+    // Optional real renderer evidence, delivered on the UI/render owner.
+    // The normal client does not yet produce an ID attachment.
+    bool acceptPixelOwnership(markup::PixelOwnership map) {
+        if(!gate_.canDraw(epoch_,authority_.paused()) || !session_.matches(map.frame) ||
+           !markup::validPixelOwnership(map,key_)) return false;
+        pixelOwnership_=std::move(map);return true;
+    }
     bool wantsCapture() const noexcept {
         return gate_.phase()==markup::PauseGate::Phase::AwaitFrame && !shot_;
     }
@@ -136,7 +144,7 @@ public:
     }
 
      void shutdown(gfx::Device& dev) {
-        shot_.reset();gate_.runtimeReplaced();session_.invalidate();
+        shot_.reset();gate_.runtimeReplaced();session_.invalidate();pixelOwnership_.reset();
         if (dev.waitIdle()) {
             if (texture_.valid()) dev.destroyTexture(texture_);
             if (layerCreated_) layer_.shutdown();
@@ -220,10 +228,14 @@ private:
         if (focused_ && authority_.restoreInput) authority_.restoreInput();
         shot_.reset();session_.invalidate();key_={};cleanupPending_=true;
         std::vector<std::uint8_t>().swap(original_);
-        sceneContext_.reset();
+        sceneContext_.reset();pixelOwnership_.reset();
     }
     std::optional<std::string> taskText(const markup::Annotation& a) const {
-        return markup::agentClipboardText(a,{key_,tick_,{},mapIndex_,sceneContext_?&*sceneContext_:nullptr});
+        auto text=markup::agentClipboardText(a,{key_,tick_,{},mapIndex_,sceneContext_?&*sceneContext_:nullptr});
+        if(text && pixelOwnership_) {
+            if(auto report=markup::pixelOwnershipReport(a,*pixelOwnership_)) *text+=*report;
+        }
+        return text;
     }
     bool encodeImage(const std::vector<markup::Stroke>& strokes,std::vector<std::uint8_t>& png) const {
         auto image=markup::attachmentImage(key_,original_,strokes);
@@ -362,6 +374,7 @@ private:
     std::uint64_t epoch_=0;
     std::optional<std::uint64_t> tick_,mapIndex_;
     std::optional<markup::SceneContext> sceneContext_;
+    std::optional<markup::PixelOwnership> pixelOwnership_;
     std::vector<std::uint8_t> original_;
     std::shared_ptr<Shot> shot_;
     std::chrono::steady_clock::time_point requested_;
