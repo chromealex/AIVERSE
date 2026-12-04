@@ -16,6 +16,13 @@ int main(int argc,char** argv){
     Lighting light;light.ambient={.10f,.11f,.14f};light.pointPosition={0,.25f,0};
     light.pointColor={1,.36f,.08f};light.pointIntensity=3.0f;light.pointRadius=1.7f;
     light.albedo=.7f;light.anisotropy=.12f;light.shadowSteps=3;
+    // Optional side-lit reference, keep previous lighting as the default.
+    if(argc>5&&std::atoi(argv[5])==1){
+        light.ambient={.024f,.026f,.035f};
+        light.sunDirection={-.75f,.45f,-.35f};light.sunColor={.72f,.80f,1.f};
+        light.sunIntensity=.48f;light.sunReach=1.35f;
+        light.pointIntensity=2.1f;light.scatterFill=.15f;light.shadowSteps=5;
+    }
     const float cs=std::cos(yaw),sn=std::sin(yaw);const V dir{sn,0,cs};
     const auto ton=[](float x){x=std::max(0.f,x*.9f);x=x/(1+x);return static_cast<unsigned char>(std::clamp(std::pow(x,1/2.2f),0.f,1.f)*255);};
     std::vector<unsigned char> img(size_t(w)*h*3);int bad=0;
