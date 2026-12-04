@@ -3,8 +3,11 @@
   "id": "web-demo-portable",
   "owner": "build",
   "changed_paths": [
+    "CMakeLists.txt",
     "demos/lift-cabin/build.sh",
+    "demos/lift-cabin/check.cjs",
     "demos/ui-model-view/build.sh",
+    "docs/agent-handoffs/web-demo-portable-initial.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "site/manifest.json",

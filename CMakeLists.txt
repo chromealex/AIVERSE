@@ -4235,8 +4235,13 @@ if(AIVERSE_BUILD_RENDERBENCH AND (AIVERSE_DESKTOP OR IOS OR EMSCRIPTEN))
     execute_process(COMMAND git describe --always --dirty WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} OUTPUT_VARIABLE BENCH_REV OUTPUT_STRIP_TRAILING_WHITESPACE)
     add_executable(aiverse_renderbench apps/renderbench/main.cpp $<TARGET_OBJECTS:aiverse_runtime>)
     target_link_libraries(aiverse_renderbench PRIVATE aiverse_runtime aiverse_splash)   # --walk loading screen (BenchSplash.h)
+    # Web mounts engine assets in the virtual filesystem.
+    set(_bench_assets "${AIVERSE_ENGINE_ASSETS}")
+    if(EMSCRIPTEN)
+        set(_bench_assets "/content/engine")
+    endif()
     target_compile_definitions(aiverse_renderbench PRIVATE AIVERSE_BENCH_REVISION="${BENCH_REV}" AIVERSE_BENCH_BUILD="${CMAKE_BUILD_TYPE}"
-        AIVERSE_BENCH_ENGINE_ASSETS="${AIVERSE_ENGINE_ASSETS}")   # --walk control bar: engine UI font
+        AIVERSE_BENCH_ENGINE_ASSETS="${_bench_assets}")   # --walk control bar: engine UI font
     if(TARGET aiverse_physics)   # --walk: engine kinematic character over the scene geometry
         target_link_libraries(aiverse_renderbench PRIVATE AIVERSE::physics)
         target_compile_definitions(aiverse_renderbench PRIVATE AIVERSE_BENCH_WALK=1)
