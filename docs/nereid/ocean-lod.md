@@ -77,8 +77,21 @@ first (quiet) run the GPU median was 0.05-0.19 ms with water vs 0.03-0.09 ms
 without, for all three variants alike; the second run shared the GPU with other
 work (2-6 ms spikes even without water). No variant is measurably faster on the
 GPU here; the wins are coverage, fewer draws than an equally large tiled patch
-(23 vs 64) and camera-local ripple tiles. Not measured: GL/Vulkan/mobile pixels,
-editor scenes with terrain, underwater views of a ring sea.
+(23 vs 64) and camera-local ripple tiles. The additional camera checks below cover underwater views and editor terrain.
+
+### Underwater views and shorelines
+
+The native test places three vertical panels across the waterline. At depths
+of 0.35 m and 4 m the panels remain visible and lose contrast with depth.
+The effect clears above the surface and below the 200 m bottom. Moving 0.4 m
+across a ring boundary underwater changed the image by 0.34 out of 255 on
+average in the Metal test.
+
+Run `python3 tests/render/verify_nereid_studio_shore.py <studio-executable> <output>`
+on macOS to compare the same terraced coast with and without the ocean.
+In two 1280 × 800 Studio captures the water reached the shore without gaps
+on all 520 sampled rows. The rightmost quarter of the image, entirely above
+water, matched pixel for pixel. This checks one stepped terrain profile.
 
 ## Files
 

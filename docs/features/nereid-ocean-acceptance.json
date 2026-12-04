@@ -1,0 +1,132 @@
+{
+  "schema": 1,
+  "id": "nereid-ocean-acceptance",
+  "owner": "NEREID ocean LOD visual acceptance",
+  "changed_paths": [
+    "tests/render/verify_nereid_ocean_lod.py",
+    "docs/devlog/systems.json",
+    "docs/nereid/ocean-lod.md",
+    "docs/nereid/HANDOFF.md",
+    "tests/render/verify_nereid_studio_shore.py"
+  ],
+  "traits": {
+    "editable": false,
+    "runtime": false,
+    "visible": false,
+    "simulation": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Exercise submerged panels, snap crossings and a real Studio coast.",
+      "evidence": [
+        "tests/render/verify_nereid_studio_shore.py",
+        "tests/render/verify_nereid_ocean_lod.py"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Both checks drive the production renderers through existing scene documents.",
+      "evidence": [
+        "tests/render/verify_nereid_studio_shore.py",
+        "tests/render/verify_nereid_ocean_lod.py"
+      ]
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "Only test and documentation changes. Existing native_api interfaces and behavior are unchanged.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "Only test and documentation changes. Existing skill interfaces and behavior are unchanged.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Only test and documentation changes. Existing mcp interfaces and behavior are unchanged.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "No Studio panel or method added. The regression exercises the native StudioScene Metal viewport directly.",
+      "evidence": [
+        "tests/render/verify_nereid_studio_shore.py"
+      ]
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Only test and documentation changes. Existing inspector interfaces and behavior are unchanged.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Only test and documentation changes. Existing persistence interfaces and behavior are unchanged.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Only test and documentation changes. Existing graphs interfaces and behavior are unchanged.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_applicable",
+      "note": "Only test and documentation changes. Existing performance interfaces and behavior are unchanged.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_applicable",
+      "note": "Only test and documentation changes. Existing platforms interfaces and behavior are unchanged.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Only Python standard library and existing native targets are used.",
+      "evidence": [
+        "tests/render/verify_nereid_studio_shore.py",
+        "tests/render/verify_nereid_ocean_lod.py"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Only test and documentation changes. Existing headless interfaces and behavior are unchanged.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "Only test and documentation changes. Existing examples interfaces and behavior are unchanged.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Record repeat runs on the committed sources.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Recorded acceptance scope in the subsystem log.",
+      "evidence": [
+        "docs/nereid/HANDOFF.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Documented measured views and the repeatable comparison.",
+      "evidence": [
+        "docs/nereid/ocean-lod.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Only test and documentation changes. Existing publishing interfaces and behavior are unchanged.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

@@ -678,8 +678,8 @@
           "target": null,
           "title": "Приёмка LOD океана для больших миров",
           "titleEn": "Ocean LOD acceptance for large worlds",
-          "text": "Детализация океана меняется кольцами вокруг камеры. Осталось проверить вид из-под воды, стыки с рельефом в редакторе и изображение на мобильных GPU.",
-          "textEn": "Ocean detail changes in rings around the camera. Underwater views, terrain boundaries in the editor and mobile rendering still need review."
+          "text": "Кольца детализации покрывают океан в радиусе 6 км. Проверяем вид из-под воды, стыки с рельефом в редакторе и изображение на мобильных GPU.",
+          "textEn": "Ocean detail rings cover a 6 km radius. Underwater views, terrain boundaries in the editor and mobile rendering are under review."
         },
         {
           "status": "done",

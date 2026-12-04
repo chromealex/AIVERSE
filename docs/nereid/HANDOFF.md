@@ -4539,3 +4539,7 @@ Roadmap update f82b75b4735942141728f52372c230ff10113bf1 in docs/devlog/systems.j
 - Built aiverse_studio. In the real macOS WebView and Metal scene (1440 × 900), Hierarchy selection showed Allow ledge grab off for the ground and on for the marked box. Unchecked it, observed unsaved state, pressed Cmd-Z, reselected, verified checked, Cmd-S saved with zero errors. Verified true on disk. Narrow dock and other operating systems not exercised.
 
 Next run the merged-tree quick gate, regenerate portable evidence and publish only on success.
+
+## 2026-12-04 • Ocean LOD acceptance scope
+
+Baseline 64f73028aa7d216999c13d27bb86d6d294db8970. Extend the existing renderbench regression with submerged markers, depth bounds and a snap boundary. Verify the same ring configuration in an Android WorldScene and inspect the terrain seam in the editor. No new authoring surface or simulation owner. Keep open until all views have evidence.
