@@ -125,19 +125,20 @@
     },
     {
       "id": "behavior",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "layer": "simulation",
       "status": "cpp-foundation",
       "source": "libraries/include/aiverselib/Behavior.h",
       "skill": "skills/ai/aiverse-behavior/SKILL.md",
-      "summary": "FSM, utility, bounded GOAP/HTN/BT, blackboards, smart slots, EQS, influence, adaptive director, social/negotiation and frozen learned policies",
-      "notes": "All twelve universal AI policy areas have bounded first implementations with focused Linux GCC/Clang and sanitizer checks. Optional persistent ECS planning, context, adaptive and social adapters remain native-unverified. SOCIETY owns knowledge, reservations own slots, diplomacy/economy own offers, learned models are frozen during simulation. Full AI block remains in progress.",
+      "summary": "FSM, utility, scheduled GOAP/HTN/BT, blackboards, smart slots, EQS, influence, adaptive director, social/negotiation and frozen learned policies",
+      "notes": "All twelve policy areas have first implementations. Unified scheduled GOAP/HTN/BT planning and revision dispatch pass focused exact-blob Linux checks. Native ECS adapters remain unverified. Global planning credits use existing recurring-work policy; other AI stages, real owner bindings, Studio/MCP and full acceptance remain incomplete.",
       "verifiedPlatforms": [],
       "cmakeTarget": "AIVERSE::lib_behavior",
       "runtime": "header",
       "linkDependencies": [],
       "packageDependencies": [
-        "reservations"
+        "reservations",
+        "work-budget"
       ],
       "dependencies": [
         "libraries/include/aiverselib/BehaviorPlanning.h",
@@ -151,7 +152,9 @@
         "libraries/include/aiverselib/BehaviorSocial.h",
         "libraries/include/aiverselib/BehaviorAdaptiveEcs.h",
         "libraries/include/aiverselib/BehaviorSocialEcs.h",
-        "libraries/include/aiverselib/world/SocietyEcs.h"
+        "libraries/include/aiverselib/world/SocietyEcs.h",
+        "libraries/include/aiverselib/BehaviorRuntime.h",
+        "libraries/include/aiverselib/runtime/WorkBudget.h"
       ]
     },
     {
