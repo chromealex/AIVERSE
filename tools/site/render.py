@@ -813,23 +813,14 @@ def catalog_tabs(ctx, current):
     return f'<nav class="catalog-tabs" aria-label="{esc(t["navCatalog"])}">{"".join(links)}</nav>'
 
 
-def plugins_page(plugins, repo, ctx):
+def plugins_page(plugins, cfg, ctx):
     t = ctx.T
     p = t['pluginPage']
     cards = []
     for plugin in plugins:
         pid = plugin['id']
-        actions = []
-        for target, build in plugin['builds'].items():
-            version = build['version']
-            tag = f'plugin-{pid}-v{version}'
-            url = f'{repo}/releases/download/{tag}/{build["archive"]}'
-            actions.append(
-                f'<div class="cat-meta"><strong>{esc(plugin["platforms"][target])}</strong>'
-                f'<span class="cat-ver">v{version} · {build["size"]/1048576:.1f} MB</span></div>'
-                f'<div class="cat-actions"><a class="btn btn-ink" href="{esc(url)}">{esc(t["catJs"]["download"])} ZIP ↓</a>'
-                f'<a class="btn btn-line" href="{esc(repo)}/releases/tag/{tag}">{esc(p["release"])} ↗</a></div>'
-                f'<details class="cat-more"><summary>SHA-256</summary><code>{build["sha256"]}</code></details>')
+        latest = esc(plugin['repository']) + '/releases/latest'
+        actions = [f'<div class="cat-actions"><a class="btn btn-line" href="{latest}">{esc(p["release"])} ↗</a></div>']
         cards.append(
             f'<article class="cat-card plugin-card" id="{pid}">'
             f'<a class="plugin-preview" href="{esc(ctx.media(plugin["preview"]))}">'
@@ -839,7 +830,8 @@ def plugins_page(plugins, repo, ctx):
             f'<small class="cat-ver">{esc(plugin.get("credit",""))}</small></div></article>')
     return (f'<section class="dl-hero plugin-hero"><div><p class="eyebrow">{esc(t["navCatalog"])}</p>'
             f'<h1>{esc(t["catNames"]["plugins"])}</h1><p>{esc(p["lead"])}</p></div></section>'
-            + catalog_tabs(ctx, 'plugins') + ''.join(cards)
+            + catalog_tabs(ctx, 'plugins')
+            + f'<div data-plugin-index="{esc(json.dumps(cfg, ensure_ascii=False))}">' + ''.join(cards) + '</div>'
             + f'<section class="plugin-guide"><h2>{esc(t["catHowTitle"])}</h2>'
               f'<ol class="cat-steps"><li>{esc(p["open"])}</li><li>{esc(p["install"])}</li></ol>'
               f'<details class="cat-more"><summary>ZIP · macOS</summary><p>{esc(p["manual"])}</p>'

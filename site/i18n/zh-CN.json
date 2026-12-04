@@ -1,6 +1,6 @@
 {
   "brandTitle": "品牌指南",
-  "brandLead": "下载 AIVERSE 字标、标志和图标，了解留白、配色和字体的使用规范。",
+  "brandLead": "下载 AIVERSE 字标、标志和图标，了解留白、配色和字体的使用规范。指南包含插件标志示例，ZIP 文件内有六个可编辑的 SVG 模板。",
   "brandDownload": "下载指南",
   "brandPack": "下载标志包",
   "brandWord": "字标",
@@ -134,6 +134,9 @@
   "coreMore": "了解更多 →",
   "navCatalog": "资源目录",
   "pluginPage": {
+    "requires": "依赖",
+    "development": "开发中",
+    "offline": "目录不可用，正在显示已保存的版本。",
     "manual": "退出 Studio 和 MCP，解压 ZIP，在解压后的目录中执行此命令，再重新打开支持插件的 Studio。",
     "packages": "软件包",
     "lead": "安装一次，即可在所有 Studio 项目中使用扩展工具。",

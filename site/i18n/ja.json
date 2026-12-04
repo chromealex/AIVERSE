@@ -1,6 +1,6 @@
 {
   "brandTitle": "ブランドガイド",
-  "brandLead": "AIVERSE のロゴタイプ、シンボル、アイコンをダウンロードできます。余白、配色、書体の使い方もご覧ください。",
+  "brandLead": "AIVERSE のロゴタイプ、シンボル、アイコンをダウンロードできます。ガイドにはプラグインのロゴ例を、ZIP には編集可能な SVG テンプレートを6点収録しています。",
   "brandDownload": "ガイドをダウンロード",
   "brandPack": "ロゴ一式",
   "brandWord": "ロゴタイプ",
@@ -134,6 +134,9 @@
   "coreMore": "詳しく見る →",
   "navCatalog": "カタログ",
   "pluginPage": {
+    "requires": "必要なプラグイン",
+    "development": "開発中",
+    "offline": "カタログを取得できないため、保存済みの内容を表示しています。",
     "manual": "Studio と MCP を終了し、ZIP の展開先でこのコマンドを実行します。プラグイン対応の Studio を再起動してください。",
     "packages": "パッケージ",
     "lead": "一度インストールすれば、すべての Studio プロジェクトで追加ツールを使えます。",

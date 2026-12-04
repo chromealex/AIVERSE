@@ -4,13 +4,16 @@ Read this file completely before changing anything. The linked contracts are bin
 
 ## Universal rules
 
+- **Local path privacy, always.** Never disclose the user’s drive names, mount points, account names, absolute local paths or private directory structure in any output. This applies to replies, instructions, source, documentation, examples, commands shown to users, commits, PRs, issues, logs, test evidence, handoffs, screenshots, metadata, source maps, binaries, archives and published sites. Resolve paths privately at execution time. Use repository-relative paths, public URLs or unexpanded variables such as `$BUILD_ROOT` when communicating. This rule overrides conflicting examples anywhere in the repository.
+- Before sharing, committing, pushing or publishing, inspect the diff, generated files and archive contents for private paths, including embedded strings and visual captures. Remove leaks at the source, regenerate and recheck affected output. Never quote a discovered private path, even when reporting an error.
+
 - NO GENRE SPLIT — EVER. All capabilities are shared engine/library code; legacy modules are adapters only. Simulation state is ECS, with one authority, deterministic ticks and explicit dependencies. Every scene object is an Entity.
 - Reuse existing owners, libraries, skills and native APIs before implementing. Never introduce a competing solver or game-specific code into the engine.
 - Own branch/worktree, sync main, preserve other agents' work; no force push or pruning another worktree. At most five active capability areas; finish or hand back before starting another.
 - Integrate each completed feature or integration branch into `main` with a squash: one final commit per branch, including its code, tests, docs and handoffs. Keep the branch's stage commits and handoff history intact; do not rewrite or force-push it. Never use a regular merge commit or fast-forward that brings the branch's individual commits into `main`.
 - Before implementation update roadmap, feature delivery record and feature manifest. After every stage commit a separate handoff with exact SHA, paths, real test evidence and next step, including failed stages.
-- Never claim unrun tests passed. The merged-tree Mac quick gate remains mandatory before main. Build outputs and caches go to /Volumes/KINGSTON; no silent fallback on Mac.
-- For local verification, build the smallest targets that exercise the changed code, then run the relevant tests. Reuse a compatible build tree on KINGSTON so unchanged objects and libraries stay compiled. Follow the target-selection and cache rules in [Build and testing](docs/agents/contracts/build-testing.md); focused checks do not replace the merged-tree Mac quick gate.
+- Never claim unrun tests passed. The merged-tree Mac quick gate remains mandatory before main. Build outputs and caches go to $BUILD_VOLUME; no silent fallback on Mac.
+- For local verification, build the smallest targets that exercise the changed code, then run the relevant tests. Reuse a compatible build tree on the designated external drive so unchanged objects and libraries stay compiled. Follow the target-selection and cache rules in [Build and testing](docs/agents/contracts/build-testing.md); focused checks do not replace the merged-tree Mac quick gate.
 - Default HTML5 builds to [fast startup](docs/agents/contracts/build-testing.md#html5-fast-startup). Verify the first interactive screen on a cold and a repeat visit.
 - Every applicable feature exposes native API, skill, MCP and Studio, with appropriate persistence, tests and examples. Visible features require real captures and web demos subject to the publishing contract.
 - Current release: 3.2.0 released; next 3.3.0. MAIN integrator owns release tags and publication.
@@ -26,6 +29,7 @@ Read every row marked **always**, plus all relevant conditional rows (cross-subs
 | Always: parallel ownership, handoff, Git | [Workflow](docs/agents/contracts/workflow-parallel.md) |
 | Always: build, tests, packaging | [Build and testing](docs/agents/contracts/build-testing.md) |
 | Always: release, roadmap, site, README | [Release and site](docs/agents/contracts/release-site.md) |
+| Creating or updating engine plugins, including catalog packages | Follow [plugin branding](docs/plugins.md#writing-a-plugin) and the [brand guide](site/brand/AIVERSE-EN.pdf) (pp. 6–7) for logos, README headers and covers. Use the [SVG templates](site/brand/AIVERSE.zip) and check both themes. Create and maintain [plugin READMEs in all supported languages](docs/plugins.md#plugin-readme-languages) together in one commit. |
 | New capability, library, meta or skill | [Reuse and skills](docs/agents/contracts/reuse-skills.md) |
 | World, terrain, water, weather, physics | [World ownership](docs/agents/contracts/world-ownership.md) |
 | Rendering, GPU, post-processing or VFX | [Render ownership](docs/agents/contracts/render-contract.md) |

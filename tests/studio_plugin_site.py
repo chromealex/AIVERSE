@@ -1,14 +1,11 @@
-"""Check the rendered site against the exact catalog shipped in Studio."""
+"""Check live discovery and the offline fallback in every language."""
 import json
 from pathlib import Path
 import sys
 
 root = Path(__file__).resolve().parents[1]
 out = Path(sys.argv[1])
-catalog = json.loads((root / "tools/medical-sdk/catalog.json").read_text())
-build = catalog["builds"]["darwin-arm64"]
-tag = "plugin-medical-sdk-v" + build["version"]
-release = "https://github.com/chromealex/AIVERSE/releases/"
+release = "https://github.com/chromealex/AIVERSE-SDK-Medical/releases/"
 languages = list((root / "site/i18n").glob("*.json"))
 for file in languages:
     labels = json.loads(file.read_text())
@@ -18,8 +15,10 @@ for file in languages:
     assert 'href="plugins.html">' + labels["catNames"]["plugins"] in listing
     assert 'href="catalog.html">' + labels["pluginPage"]["packages"] in page
     assert 'href="plugins.html" aria-current="page"' in page
-    assert release + "download/" + tag + "/" + build["archive"] in page
-    assert release + "tag/" + tag in page and build["sha256"] in page
+    assert 'data-plugin-index=' in page and 'AIVERSE-PACKAGES/main/index.json' in page
+    assert 'fetch(cfg.index' in page and 'index.plugins.map' in page
+    assert release + "latest" in page and 'releases/download/v1.' not in page
+    assert 'b.sha256' in page and "b.url !== repo" in page
     assert "python3 package.py install" in page and "Window → Plugin Manager" in page
     image = page.split('class="plugin-preview" href="')[1].split('"')[0]
     assert image.endswith("/medical-cutaway.png") and "BodyParts3D" in page

@@ -1,6 +1,6 @@
 {
   "brandTitle": "Charte graphique",
-  "brandLead": "Téléchargez le logo, le symbole et les icônes AIVERSE. La charte précise les marges, les couleurs et les polices.",
+  "brandLead": "Téléchargez le logo, le symbole et les icônes AIVERSE. La charte présente les logos des extensions. Le ZIP contient six modèles SVG modifiables.",
   "brandDownload": "Télécharger la charte",
   "brandPack": "Pack de logos",
   "brandWord": "Logotype",
@@ -134,6 +134,9 @@
   "coreMore": "En savoir plus →",
   "navCatalog": "Catalogue",
   "pluginPage": {
+    "requires": "Nécessite",
+    "development": "En développement",
+    "offline": "Catalogue indisponible. Version enregistrée affichée.",
     "manual": "Fermez Studio et MCP, décompressez le ZIP et exécutez cette commande dans le dossier extrait. Relancez une version de Studio compatible avec les plugins.",
     "packages": "Paquets",
     "lead": "Installez des outils supplémentaires une seule fois pour tous vos projets Studio.",

@@ -1,6 +1,6 @@
 {
   "brandTitle": "Manual da marca",
-  "brandLead": "Baixe o logotipo, o símbolo e os ícones do AIVERSE. Consulte as orientações sobre margens, cores e tipografia.",
+  "brandLead": "Baixe o logotipo, o símbolo e os ícones do AIVERSE. O guia inclui exemplos de logotipos de plugins. O ZIP contém seis modelos SVG editáveis.",
   "brandDownload": "Baixar manual",
   "brandPack": "Pacote de logos",
   "brandWord": "Logotipo",
@@ -134,6 +134,9 @@
   "coreMore": "Saiba mais →",
   "navCatalog": "Catálogo",
   "pluginPage": {
+    "requires": "Requer",
+    "development": "Em desenvolvimento",
+    "offline": "Catálogo indisponível. Exibindo a versão salva.",
     "manual": "Feche o Studio e o MCP. Extraia o ZIP, execute este comando na pasta extraída e reabra uma versão do Studio com suporte a plugins.",
     "packages": "Pacotes",
     "lead": "Instale ferramentas adicionais uma vez para todos os projetos do Studio.",
