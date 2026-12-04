@@ -129,6 +129,13 @@ function RuntimeBody({projectPath}:{projectPath:string}) {
             {detail.ownership?.stableId&&<StudioButton onClick={()=>{setQuery('sid:'+detail.ownership!.stableId);setOffset(0)}}>Find by stable ID</StudioButton>}
             {detail.ownership?.cell&&detail.ownership.state==='live-record'&&<StudioButton onClick={()=>{setQuery('cell:'+detail.ownership!.cell!.join(','));setOffset(0)}}>Find entities in ownership cell</StudioButton>}
           </StudioSection>
+          <StudioSection title="AI diagnostics (read only)">
+            {!detail.aiDiagnostics?<StudioEmptyState title="AI diagnostics unavailable in this native build"/>:
+             !detail.aiDiagnostics.available?<StudioEmptyState title="No AI decision state on this entity"/>:<>
+              <StudioAlert>{detail.aiDiagnostics.scope} Completed tick: {detail.aiDiagnostics.completedTick??"none"}.</StudioAlert>
+              <Value value={detail.aiDiagnostics} follow={choose}/>
+             </>}
+          </StudioSection>
           <StudioSection title="Runtime edits">
             <StudioAlert tone="warning">Temporary local debugging only. Does not edit the scene or record replay commands. Stop or restart discards this session's changes.</StudioAlert>
             {detail.runtimeDebugEdited&&<StudioBadge tone="warning">Session modified outside replay</StudioBadge>}
