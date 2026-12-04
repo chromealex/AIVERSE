@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "minimum": 100,
+  "maximum": 900,
+  "target": 500,
+  "deadband": 50,
+  "slew": 25,
+  "restAt": 800,
+  "challengeAt": 200,
+  "interval": 10,
+  "cooldown": 60
+}
