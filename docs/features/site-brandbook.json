@@ -55,7 +55,7 @@
     },
     "skill": {
       "status": "pass",
-      "note": "Package authoring and root instructions route plugin authors to the brand guide.",
+      "note": "Plugin authors must use the brand guide and ship all supported README languages.",
       "evidence": [
         "skills/workflow/aiverse-packages/SKILL.md",
         "AGENTS.md"
@@ -153,7 +153,9 @@
     }
   },
   "integrations": {
-    "skills": [],
+    "skills": [
+      "aiverse-packages"
+    ],
     "mcp_tools": [],
     "studio_panels": [],
     "studio_methods": []

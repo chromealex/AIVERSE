@@ -26,7 +26,7 @@ Read every row marked **always**, plus all relevant conditional rows (cross-subs
 | Always: parallel ownership, handoff, Git | [Workflow](docs/agents/contracts/workflow-parallel.md) |
 | Always: build, tests, packaging | [Build and testing](docs/agents/contracts/build-testing.md) |
 | Always: release, roadmap, site, README | [Release and site](docs/agents/contracts/release-site.md) |
-| Creating or updating engine plugins, including catalog packages | Follow [plugin branding](docs/plugins.md#writing-a-plugin) and the [brand guide](site/brand/AIVERSE-EN.pdf) (pp. 6–7) for logos, README headers and covers. Use the [SVG templates](site/brand/AIVERSE.zip) and check both themes. |
+| Creating or updating engine plugins, including catalog packages | Follow [plugin branding](docs/plugins.md#writing-a-plugin) and the [brand guide](site/brand/AIVERSE-EN.pdf) (pp. 6–7) for logos, README headers and covers. Use the [SVG templates](site/brand/AIVERSE.zip) and check both themes. Create and maintain [plugin READMEs in all supported languages](docs/plugins.md#plugin-readme-languages) together in one commit. |
 | New capability, library, meta or skill | [Reuse and skills](docs/agents/contracts/reuse-skills.md) |
 | World, terrain, water, weather, physics | [World ownership](docs/agents/contracts/world-ownership.md) |
 | Rendering, GPU, post-processing or VFX | [Render ownership](docs/agents/contracts/render-contract.md) |

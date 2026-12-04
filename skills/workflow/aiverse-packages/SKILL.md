@@ -49,6 +49,9 @@ python3 tools/pkg/aiverse_pkg.py --json skill <skill-id> --project <project>   #
 2. `aiverse.package.json` (catalog repository: docs/manifest.md): id, version, kind, category, English `title`/`summary`
    (translations `title-ru`, `summary-de`, …), SPDX licence, `minEngine`, `provides`, `install`.
 3. `README.md` and 1..6 previews (real engine frames or the asset itself; 640..2400 px, <= 1 MB).
+   For plugins, ship [all README languages](../../../docs/plugins.md#plugin-readme-languages) in one commit.
+   Use English `README.md` and `README.<lang>.md` for ru, zh-CN, ja, ko, es, pt-BR, de and fr.
+   Check each translation, the language links and images against the English version before opening the PR.
 4. Payload: `files/` (<= 25 MB), or `archive` (https zip from the catalog repository's tools/catalog.py archive), or `source`
    (`{repo, commit, path}` of a public GitHub repository).
 5. in the catalog repository, python3 tools/catalog.py check -> 0 errors; open a pull request. Only the owner merges; the
