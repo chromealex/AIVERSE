@@ -67,18 +67,19 @@ inline bool compileGpuProgram(const Definition& d,float seconds,uint32_t detail,
         // Rotated sheet support: bound u and v separately, then rotate
         // their absolute extents back into normalized local X/Z.
         float ex=1+f.bend+f.warp,ez=ex;
-        if(f.shape==PartShape::Sheet){
+        if(f.shape==PartShape::Sheet||f.shape==PartShape::BranchSheet){
             const float uBound=1.24f;
             const float vBound=f.sheet.folds*(1.f+(detail>0?.55f:0.f)+(detail>1?.22f:0.f)+(detail>2?.09f:0.f))+f.sheet.thickness;
             const float cs=std::abs(std::cos(f.sheet.yaw)),sn=std::abs(std::sin(f.sheet.yaw));
             ex=cs*uBound+sn*vBound;ez=sn*uBound+cs*vBound;
             // Twist changes orientation with height; circumscribed disk bounds all angles.
-            if(f.sheet.twist!=0||(f.warp>0&&detail>0))ex=ez=std::sqrt(uBound*uBound+vBound*vBound);
+            if(f.sheet.twist!=0||(f.warp>0&&detail>0)||f.shape==PartShape::BranchSheet)ex=ez=std::sqrt(uBound*uBound+vBound*vBound);
+            if(f.shape==PartShape::BranchSheet)ex=ez=ex+.48f;
         }else if(f.shape==PartShape::Ellipsoid)ex=ez=1;
         else if(f.shape==PartShape::Plume)ex=ez=1+f.bend+(detail>0?.65f*f.plumeEdge:0.f);
         const float3 extent{r.x*ex,r.y,r.z*ez};
         float feature=std::min({r.x,r.y,r.z});
-        if(f.shape==PartShape::Sheet)feature*=f.sheet.thickness*.5f*(1.f-.65f*f.sheet.breakup)*(1.f-(detail>0?.58f*f.warp:0.f));
+        if(f.shape==PartShape::Sheet||f.shape==PartShape::BranchSheet)feature*=f.sheet.thickness*.5f*(1.f-.65f*f.sheet.breakup)*(1.f-(detail>0?.58f*f.warp:0.f));
         p.minFeature=p.count?std::min(p.minFeature,feature):feature;
         if(!volume::bounded(center,1e7f)||!volume::bounded(extent,1e7f)||
            !volume::bounded(center-extent,1e7f)||!volume::bounded(center+extent,1e7f))return false;
@@ -90,7 +91,7 @@ inline bool compileGpuProgram(const Definition& d,float seconds,uint32_t detail,
         // The render sampler uses optical.y for root fade; CPU temperature remains in Part.
         dst.optical={f.density,f.rootFade,f.thermalKelvin,f.thermalGain};
         dst.emission={f.emission.x,f.emission.y,f.emission.z,f.cooling};
-        dst.motion={f.taper,f.shape==PartShape::Sheet?f.sheet.twist:f.bend,f.warp,f.edgePower};
+        dst.motion={f.taper,(f.shape==PartShape::Sheet||f.shape==PartShape::BranchSheet)?f.sheet.twist:f.bend,f.warp,f.edgePower};
         dst.sheet0={f.shape==PartShape::Plume?f.sheet.twist:f.sheet.yaw,f.sheet.thickness,f.shape==PartShape::Plume?f.plumeEdge:f.sheet.folds,f.sheet.breakup};
         dst.sheet1={f.sheet.rise,f.noise,f.frequency,float(f.seed%4096u)*.173f};
         dst.flags={float(f.maskBits&~d.globalMaskBits),ex,ez,f.reactionContrast};
