@@ -13,3 +13,5 @@ The jobs failed on macro_appearance_shaders and macro_analytic. The x64 GCC
 runner received a shutdown signal. Windows also reported aiverse_battle_tests
 and Android reported app death on emulator. This verification is for the listed
 tests only. No platform implementation changes.
+
+At 6cd4b0fe8 the combined readiness check refused the pending Linux manifest. Rechecked both CI jobs against the main SHA and recorded docs/evidence/linux-egl-forest-20261204.json, its log and docs/features/linux-egl-forest.json. Next repeat both manifest checks and Mac quick.

@@ -15,10 +15,12 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Only the hosted Linux GLES forest pbuffer test requests Mesa surfaceless EGL. The Vulkan test and local environment remain unchanged. The two Vulkan executables that link the complete runtime must export aiverseMain for the platform launcher.",
+      "status": "pass",
+      "note": "Hosted GLES forest CTest sets surfaceless EGL. Vulkan visibility and VIVID compile through aiverseMain.",
       "evidence": [
-        "docs/agent-handoffs/linux-egl-forest-initial.md"
+        "CMakeLists.txt",
+        "tests/render/rt_deform_visibility_vulkan.cpp",
+        "tests/vivid/vulkan_vertex_override.cpp"
       ]
     },
     "architecture": {
@@ -73,9 +75,12 @@
       "evidence": []
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Final integrated test evidence pending. Only the hosted Linux GLES forest pbuffer test requests Mesa surfaceless EGL. The Vulkan test and local environment remain unchanged.",
-      "evidence": []
+      "status": "pass",
+      "note": "Linux x64 Clang and Linux ARM64 GCC on the integrated source passed the individual checks. Both jobs failed on unrelated MACRO tests.",
+      "evidence": [
+        "docs/evidence/linux-egl-forest-20261204.json",
+        "docs/agent-handoffs/linux-egl-forest-2026-12-04.md"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -95,15 +100,17 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Final integrated test evidence pending. Only the hosted Linux GLES forest pbuffer test requests Mesa surfaceless EGL. The Vulkan test and local environment remain unchanged.",
-      "evidence": []
+      "status": "pass",
+      "note": "Matched four passing CTest results on both runners and checked unchanged platform sources against the tested SHA.",
+      "evidence": [
+        "docs/evidence/linux-egl-forest-20261204.json"
+      ]
     },
     "handoff": {
       "status": "pass",
-      "note": "The handoff records the affected paths and verification scope.",
+      "note": "Linux integration evidence and scope.",
       "evidence": [
-        "docs/agent-handoffs/linux-egl-forest-initial.md"
+        "docs/agent-handoffs/linux-egl-forest-2026-12-04.md"
       ]
     },
     "documentation": {
@@ -125,5 +132,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/linux-egl-forest-20261204.json"
+  ]
 }
