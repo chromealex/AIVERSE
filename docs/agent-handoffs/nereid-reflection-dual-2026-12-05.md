@@ -1,0 +1,11 @@
+# NEREID dual fresh reflection transition — 2026-12-05
+
+Base 2d4e19538e4cd6dc8bbd43410fbfe840e69af387; branch codex/nereid-water-governor-dec05.
+
+Opt-in `nereidReflectionDual: true`, `nereidReflectionDualMaxMiB: 16` (1..64). Host only proposes two targets when last tier change had a valid GPU sample and filtered whole-frame cost <=55% of target budget. Renderer further requires Metal, spare fragment sampler, linked/warmed dedicated blend pipeline, no ripple atlas/diagnostic route, healthy device, conservative known pair estimate <= configured bytes and <=2 pending target retirements. Otherwise single fresh RTT fade remains. This is intentionally conservative, not an automatic approval for other backends.
+
+Two actual mirrored passes in the current view, secondary first then primary, each with existing STRATA selection and renderer draws. No previous-camera image. Per-view secondary readiness, shader mixes the two planar results with smoothstep weight, no extra UBO bytes; isolated sampler 7 and optional pipeline. Existing targets swapped at midpoint when compatible; secondary retired outside transition. Known owned allocation counters include secondary pair, bench reports requested/encoded/bytes/weight. Allocation failure falls back to single target when possible. Budget covers two active texture pairs using conservative 16 bytes/pixel, not driver allocations or transient/retired target memory. No promise of target FPS, no guarantee of exact performance.
+
+Standalone policy regressions added (headroom, memory estimate, mix continuity, endpoint). Native build, Metal shader/pixel parity, dual pass STRATA/halo behavior and real GPU profiling remain unexecuted here. GLES and Vulkan use existing single fade; no additional sampler in their default shaders. No main merge.
+
+Changed: engine/render/NereidWaterGovernor.h, engine/render/Lights.h, engine/render/Lights.cpp, engine/render/LightShaders.h, engine/render/Shaders.h, engine/render/Renderer3D.h, engine/render/Renderer3D.cpp, engine/render/Renderer3DReflect.cpp, apps/renderbench/Bench.h, tests/render/nereid_water_governor.cpp, this handoff. Next: run native/Metal acceptance, verify continuous moving-camera captures and per-frame pair retirement, then assess further backend admission.

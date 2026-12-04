@@ -1502,6 +1502,9 @@ fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], cons
                         texture2d<float> tex4 [[texture(4)]], sampler s4 [[sampler(4)]],
                         depth2d<float> tex5 [[texture(5)]], sampler s5 [[sampler(5)]],
                         texture2d<float> tex6 [[texture(6)]], sampler s6 [[sampler(6)]],
+#ifdef AIVERSE_NEREID_DUAL_REFLECTION
+                        texture2d<float> tex7 [[texture(7)]], sampler s7 [[sampler(7)]],
+#endif
                         depth2d<float> tex24 [[texture(24)]]) {
     if (u.params.x > 9.5) {
         int mode = int(u.params.x - 10.0 + .5);
@@ -1641,6 +1644,13 @@ fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], cons
     col = rtsToneScene(col, f.skyColor.w > 0.5);
     float3 outc = waterReflect(l, tex2, s2, in.pos.xy, rtsEncodeScene(col),
                                in.wpos, n, V, u.params.x < -1.5 ? 0.0 : u.params.y, u.params.x < -0.5);
+#ifdef AIVERSE_NEREID_DUAL_REFLECTION
+    if(u.params.x < -0.5 && l.interiorInfo.z>0.0){
+        float3 second=waterReflect(l,tex7,s7,in.pos.xy,rtsEncodeScene(col),
+            in.wpos,n,V,u.params.x < -1.5 ? 0.0 : u.params.y,true);
+        outc=mix(outc,second,clamp(l.interiorInfo.z,0.0,1.0));
+    }
+#endif
     if (u.params.y >= 0.85 && (in.wpos.y >= 0.04 || u.params.x < -0.5) && f.trace2.w > 0.5) {
         float3 nn = u.params.x < -0.5 ? n : normalize(n + float3(sin(in.wpos.z * 3.0 + l.cloud.x * 11.0), 0.0, sin(in.wpos.x * 2.6 - l.cloud.y * 9.0)) * 0.02);
         float hit;

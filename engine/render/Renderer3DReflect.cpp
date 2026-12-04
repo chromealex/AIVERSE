@@ -14,7 +14,7 @@ struct DrawUniformsR { float model[16]; float color[4]; float params[4]; float w
 } // namespace
 
 void Renderer3D::renderReflection() {
-    if (!lights.reflectionsWanted()) return;
+    if (!lights.reflectionsWanted()){lights.releaseNereidSecondaryReflection();return;}
     const auto t0 = std::chrono::steady_clock::now();
     // Prefer explicit NEREID water over unrelated translucent glossy surfaces
     // (glass can also have specular > 0.85). For old RTS maps, preserve the
@@ -34,7 +34,7 @@ void Renderer3D::renderReflection() {
                 !(it.flags & kDrawUnlit)) {water = &it;break;}
         }
     }
-    if (!water) return;
+    if (!water){lights.releaseNereidSecondaryReflection();return;}
     const float planeY = water->model.transformPoint((water->mesh->boundsMin + water->mesh->boundsMax) * 0.5f).y;
     const int w = sceneW_ > 0 ? sceneW_ : dev_->framebufferWidth(), h = sceneH_ > 0 ? sceneH_ : dev_->framebufferHeight();
     const bool tagged=(water->flags&kDrawWaterSurface)!=0;
@@ -50,14 +50,20 @@ void Renderer3D::renderReflection() {
     const float3 savedCam = camPos_;
     viewProj_ = mat4::scale({-1, 1, 1}) * viewProj_ * mirror;
     camPos_ = {camPos_.x, 2 * planeY - camPos_.y, camPos_.z};
-    // Actual mirrored camera and target dimensions are only known HERE.
-    // Dispatch STRATA before lights.beginReflection starts the GPU pass;
-    // Renderer3D owns every later material binding and indexed draw.
-    prepareStrataAuxiliaryGpuPackets(
-        GpuIndexedPass::PlanarReflection,viewProj_,divisor==2?w:std::max(w/divisor,16),divisor==2?h:std::max(h/divisor,16));
-
     const float3 sky = (lighting.fogColor + lighting.skyColor) * 0.5f;
-    if (lights.beginReflection(w, h, sky,divisor)) {
+    const unsigned second=waterGovernorBudget_.reflectionSecondaryDivisor;
+    const auto pairBytes=nereidReflectionPairBytes(w,h,unsigned(divisor),second);
+    const bool dual=tagged&&nereidDualReflectionPipelineReady_&&second>=2&&second<=4&&
+        pairBytes<=waterGovernorBudget_.reflectionPairMaxBytes&&pendingTargetRetirements()<=2;
+    if(dual)lights.orientNereidReflectionPair(w,h,divisor,int(second));
+    else lights.releaseNereidSecondaryReflection();
+    const auto renderTarget=[&](int targetDivisor,bool secondary){
+        // Re-select STRATA for each actual mirrored target before its encoder.
+        prepareStrataAuxiliaryGpuPackets(GpuIndexedPass::PlanarReflection,viewProj_,
+            targetDivisor==2?w:std::max(w/targetDivisor,16),targetDivisor==2?h:std::max(h/targetDivisor,16));
+        const bool opened=secondary?lights.beginNereidSecondaryReflection(w,h,sky,targetDivisor):
+            lights.beginReflection(w,h,sky,targetDivisor);
+        if(!opened)return false;
         reflectionPlaneY_ = planeY;
         reflectionPlaneValid_ = true;
         dev_->setPipeline(litPipe_);
@@ -90,8 +96,14 @@ void Renderer3D::renderReflection() {
         renderModels(1);
         auxiliaryModelPass_ = false; geometryMainView_ = true;
         lights.drawHalos(viewProj_, false);   // lights glitter in the water; no ground decals
-        lights.endReflection();
-    }
+        if(secondary)lights.endNereidSecondaryReflection();else lights.endReflection();
+        return dev_->gpuHealthy();
+    };
+    const bool secondaryOk=dual&&renderTarget(int(second),true);
+    const bool primaryOk=renderTarget(divisor,false);
+    if(secondaryOk&&primaryOk)lights.activateNereidDualReflection(waterGovernorBudget_.reflectionSecondaryWeight,pairBytes);
+    else if(dual)lights.releaseNereidSecondaryReflection();
+    reflectionPlaneValid_=primaryOk;
     viewProj_ = savedVP;
     camPos_ = savedCam;
     lights.noteReflectionTime(std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count());

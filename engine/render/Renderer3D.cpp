@@ -451,13 +451,14 @@ void Renderer3D::shutdown() {
     for(auto s:macroTileMeshShaders_)if(s.valid())dev_->destroyShader(s);
     macroTileMeshPipes_={};macroTileMeshShaders_={};macroTileMeshAttempted_=false;
     destroyRippleAtlasPoolAfterIdle();
-    for (auto p : {litPipe_, litBlendPipe_, mobileBlendPipe_, rippleAtlasPipe_, shadowPipe_, linePipe_, triPipe_})
+    for (auto p : {litPipe_, litBlendPipe_, mobileBlendPipe_, rippleAtlasPipe_, nereidDualReflectionPipe_, shadowPipe_, linePipe_, triPipe_})
         if(p.valid())dev_->destroyPipeline(p);
-    for (auto s : {litShader_, mobileBlendShader_, rippleAtlasShader_, shadowShader_, colorShader_})
+    for (auto s : {litShader_, mobileBlendShader_, rippleAtlasShader_, nereidDualReflectionShader_, shadowShader_, colorShader_})
         if(s.valid())dev_->destroyShader(s);
     litPipe_=litBlendPipe_=mobileBlendPipe_=shadowPipe_=linePipe_=triPipe_={};
     litShader_=mobileBlendShader_=shadowShader_=colorShader_={};
     rippleAtlasShader_={};rippleAtlasPipe_={};rippleAtlasRequested_=false;rippleAtlasStats_={};
+    nereidDualReflectionShader_={};nereidDualReflectionPipe_={};nereidDualReflectionAttempted_=nereidDualReflectionPipelineReady_=false;
     mobileWaveLod_=mobileOpticsLod_=false;
     waveLodDecision_={};opticsLodDecision_={};captureDecision_={};captureTransferStats_={};
     shadowSize_=0;
@@ -2743,6 +2744,29 @@ void Renderer3D::pollRippleFeedback(){
         rippleFeedbackPending_.erase(rippleFeedbackPending_.begin()+i);
     }
 }
+bool Renderer3D::prepareNereidDualReflectionPipeline(gfx::PixelFormat format){
+    if(!waterGovernorBudget_.reflectionSecondaryDivisor||!dev_->gpuHealthy()||
+       dev_->info().backend!=gfx::Backend::Metal||dev_->maxFragmentTextureSlots()<8||
+       rippleAtlasRequested_||drawCallDebug_||studioDebugMode_!=0||std::getenv("AIVERSE_NEREID_DIAGNOSTIC"))return false;
+    if(!nereidDualReflectionAttempted_){
+        nereidDualReflectionAttempted_=true;
+        const std::string prefix="#define AIVERSE_NEREID_DUAL_REFLECTION 1\n";
+        const std::string fs=prefix+shaders::kLitFS,msl=prefix+shaders::kLitMSL;
+        gfx::ShaderDesc desc;desc.glslVertex=shaders::kLitVS;desc.glslFragment=fs.c_str();desc.msl=msl.c_str();
+        desc.uniformSlots=3;desc.textureSlots=8;desc.requireLinkedProgram=true;desc.label="NEREID dual fresh reflection";
+        nereidDualReflectionShader_=dev_->createShader(desc);
+        if(nereidDualReflectionShader_.valid()){
+            gfx::PipelineDesc mp;mp.shader=nereidDualReflectionShader_;
+            mp.attrs[0]={0,gfx::VertexFormat::Float3,0};mp.attrs[1]={1,gfx::VertexFormat::Float3,12};
+            mp.attrs[2]={2,gfx::VertexFormat::UByte4N,24};mp.attrCount=3;mp.stride=sizeof(MeshVertex);
+            mp.indexType=gfx::IndexType::UInt32;mp.blend=gfx::BlendMode::Alpha;mp.depthWrite=false;
+            nereidDualReflectionPipe_=dev_->createPipeline(mp);
+            if(!nereidDualReflectionPipe_.valid()){dev_->destroyShader(nereidDualReflectionShader_);nereidDualReflectionShader_={};}
+        }
+    }
+    return nereidDualReflectionPipe_.valid()&&
+        dev_->warmPipelineColorStatus(nereidDualReflectionPipe_,format)==gfx::Device::PipelineColorWarmStatus::Ready;
+}
 void Renderer3D::prepareRippleAtlas(gfx::PixelFormat targetFormat){
     retireRippleAtlas();
     rippleAtlasStats_={};rippleAtlasStats_.requested=rippleAtlasRequested_;
@@ -3384,6 +3408,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     if(mainPass.colorTarget.valid()&&dev_->textureInfo(mainPass.colorTarget,rippleTargetInfo))
         rippleTargetFormat=rippleTargetInfo.format;
     prepareRippleAtlas(rippleTargetFormat); // before any main-view encoder opens
+    nereidDualReflectionPipelineReady_=prepareNereidDualReflectionPipeline(rippleTargetFormat);
     macroTemporalTracking_=hdrFrame_&&post_->temporalColorResolve();
     // scenePass resets view-local RT data. Republish for the early opaque
     // consumer; the final lighting snapshot is still published at frame end.
@@ -3959,9 +3984,12 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         if(any)return;
         rippleAtlasBinding_=rippleAtlasTexture_.valid()&&mobileSingleCompare();
         rippleAtlasStats_.active=rippleAtlasBinding_;
-        dev_->setPipeline(rippleAtlasBinding_?rippleAtlasPipe_:
-            (mobileBlendPipe_.valid() && mobileSingleCompare() ? mobileBlendPipe_ : litBlendPipe_));
-        uploadFrameUniforms(false); bindShadowMap(0); lights.bind(2, 1, 2); bindTraceTextures(); any = true;
+        const bool dual=nereidDualReflectionPipelineReady_&&lights.nereidDualReflectionReady()&&!rippleAtlasBinding_;
+        dev_->setPipeline(dual?nereidDualReflectionPipe_:(rippleAtlasBinding_?rippleAtlasPipe_:
+            (mobileBlendPipe_.valid() && mobileSingleCompare() ? mobileBlendPipe_ : litBlendPipe_)));
+        uploadFrameUniforms(false); bindShadowMap(0); lights.bind(2, 1, 2); bindTraceTextures();
+        if(dual)lights.bindNereidSecondaryReflection(7);
+        any = true;
     };
     const auto encodeWater=[&](const DrawItem& item,uint32_t count,uint32_t sourceRanges) {
         prepareBlend();

@@ -1891,8 +1891,11 @@ struct Bench {
         waterGovernor.setTargetFps(targetFps>=15&&targetFps<=240?int(targetFps):0);
         auto& waterTransition=waterTransitions[ci];
         if(oldFps!=waterGovernor.targetFps())waterTransition.reset();
+        const bool dualRequested=config.getBool("nereidReflectionDual",false);
+        const auto dualMiB=std::clamp<int64_t>(config.getInt("nereidReflectionDualMaxMiB",16),1,64);
+        const uint64_t dualBytes=dualRequested&&waterGovernor.dualReflectionHeadroom()?uint64_t(dualMiB)*1024u*1024u:0;
         const auto waterBudget=waterTransition.advance(waterGovernor.budget().tier,waterGovernor.enabled(),
-            config.getBool("nereidReflectionFade",false));
+            config.getBool("nereidReflectionFade",false)||dualRequested,dualBytes);
         const bool waterBudgetSettled=waterTransition.settled();
         const auto waterRevision=waterGovernor.revision();
         const auto waterFilteredMs=waterGovernor.filteredMs();
@@ -2145,6 +2148,10 @@ struct Bench {
             r.set("nereidGovernorRippleCapacity",Json::number(double(wb.distantRippleCapacity),6));
             r.set("nereidGovernorReflectionDivisor",Json::number(int64_t(wb.reflectionDivisor)));
             r.set("nereidGovernorReflectionWeight",Json::number(double(wb.reflectionWeight),6));
+            r.set("nereidReflectionDualRequested",Json::fromBool(wb.reflectionSecondaryDivisor!=0));
+            r.set("nereidReflectionDualEncoded",Json::fromBool(renderer.lights.stats().nereidDualReflection));
+            r.set("nereidReflectionDualPairBytes",Json::number(int64_t(renderer.lights.stats().nereidReflectionPairBytes)));
+            r.set("nereidReflectionDualSecondaryWeight",Json::number(double(wb.reflectionSecondaryWeight),6));
             r.set("nereidGovernorReflectionActualWidth",Json::number(int64_t(renderer.lights.stats().reflW)));
             r.set("nereidGovernorReflectionActualHeight",Json::number(int64_t(renderer.lights.stats().reflH)));
             r.set("nereidGovernorFilteredMs",Json::number(waterFilteredMs));

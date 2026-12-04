@@ -150,5 +150,20 @@ int main(){
     reflectionTransition.advance(NereidWaterTier::Minimum,true,true);
     auto reset=reflectionTransition.advance(NereidWaterTier::Full,false,true);
     check(reset.reflectionWeight==1.f&&reset.reflectionDivisor==2&&reflectionTransition.settled(),"disable exact reset");
-    std::cout<<"PASS NEREID water governor: frame budget, hysteresis, ordered samples, transition, ripple fade, reflection fade, near guard\n";
+    check(nereidReflectionPairBytes(1920,1080,2,4)==uint64_t(960*540+480*270)*16,"dual allocation estimate");
+    check(nereidReflectionPairBytes(1920,1080,2,2)==UINT64_MAX,"duplicate divisor denied");
+    check(nereidDualReflectionHeadroom(60,8,true)&&!nereidDualReflectionHeadroom(60,10,true)&&
+          !nereidDualReflectionHeadroom(60,8,false),"measured GPU headroom only");
+    NereidWaterTransition dualTransition;
+    float newWeight=0.f;
+    for(unsigned i=1;i<=NereidWaterTransition::durationFrames;++i){
+        auto next=dualTransition.advance(NereidWaterTier::Reduced,true,true,16*1024*1024);
+        if(i<12){
+            check(next.reflectionSecondaryDivisor==(i<6?3u:2u),"secondary follows opposite target");
+            const float weight=i<6?next.reflectionSecondaryWeight:1.f-next.reflectionSecondaryWeight;
+            check(weight>=newWeight&&weight<1.f,"continuous dual blend across primary swap");newWeight=weight;
+        }else check(!next.reflectionSecondaryDivisor&&next.reflectionWeight==1.f,"secondary released at endpoint");
+    }
+    check(dualTransition.settled(),"dual transition settled");
+    std::cout<<"PASS NEREID water governor: frame budget, hysteresis, ordered samples, transition, ripple fade, reflection fade, dual admission, near guard\n";
 }

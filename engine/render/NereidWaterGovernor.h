@@ -13,7 +13,10 @@ struct NereidWaterBudget {
     float lodDistanceScale=1.f,footprintScale=1.f;
     uint32_t distantRippleBudget=16,reflectionDivisor=2;
     float distantRippleCapacity=16.f; // fractional last-ranked event during transition
-    float reflectionWeight=1.f; // planar contribution only
+    float reflectionWeight=1.f; // fallback single-target planar contribution
+    unsigned reflectionSecondaryDivisor=0;
+    float reflectionSecondaryWeight=0.f;
+    uint64_t reflectionPairMaxBytes=0;
 };
 inline constexpr NereidWaterBudget nereidWaterBudget(NereidWaterTier tier){
     switch(tier){
@@ -37,6 +40,15 @@ inline float nereidWaterMarker(const NereidWaterBudget& b){
     const float s=std::isfinite(b.footprintScale)?std::clamp(b.footprintScale,1.f,2.f):1.f;
     const float marker=s<=1.5f?.25f+(s-1.f)*.25f:.375f+(s-1.5f)*.125f;
     return std::round(marker*256.f)/256.f;
+}
+// Conservative known allocation estimate: each color+depth pair <=16 bytes/pixel.
+inline uint64_t nereidReflectionPairBytes(int w,int h,unsigned a,unsigned b){
+    if(w<=0||h<=0||w>32768||h>32768||a<2||a>4||b<2||b>4||a==b)return UINT64_MAX;
+    auto pixels=[&](unsigned d){return uint64_t(std::max(w/int(d),16))*uint64_t(std::max(h/int(d),16));};
+    return (pixels(a)+pixels(b))*16u;
+}
+inline bool nereidDualReflectionHeadroom(int fps,double cost,bool gpuMeasured){
+    return gpuMeasured&&fps>=15&&fps<=240&&std::isfinite(cost)&&cost>0&&cost<=1000.0/fps*.55;
 }
 // Single fresh RTT transition: lower the planar contribution, resize at
 // zero, then restore it. No previous-camera image or secondary target.
@@ -72,7 +84,7 @@ public:
     bool settled()const{return frame_>=durationFrames&&reflectionFade_.settled();}
     const NereidWaterBudget& budget()const{return current_;}
     void reset(){current_=start_=goal_={};frame_=durationFrames;reflectionFade_.reset();}
-    const NereidWaterBudget& advance(NereidWaterTier target,bool enabled=true,bool fadeReflection=false){
+    const NereidWaterBudget& advance(NereidWaterTier target,bool enabled=true,bool fadeReflection=false,uint64_t dualMaxBytes=0){
         if(!enabled){reset();return current_;}
         if(goal_.tier!=target){
             start_=current_;goal_=nereidWaterBudget(target);frame_=0;
@@ -91,7 +103,7 @@ public:
         current_.reflectionDivisor=start_.reflectionDivisor;
         if(frame_>=durationFrames)current_=goal_;
         }
-        if(fadeReflection){
+        if(fadeReflection||dualMaxBytes){
             reflectionFade_.advance(goal_.reflectionDivisor);
             current_.reflectionDivisor=reflectionFade_.divisor();
             current_.reflectionWeight=reflectionFade_.weight();
@@ -99,6 +111,17 @@ public:
             if(frame_>=durationFrames)current_.reflectionDivisor=goal_.reflectionDivisor;
             reflectionFade_.reset(current_.reflectionDivisor);
             current_.reflectionWeight=1.f;
+        }
+        current_.reflectionSecondaryDivisor=0;
+        current_.reflectionSecondaryWeight=0.f;
+        current_.reflectionPairMaxBytes=0;
+        if(dualMaxBytes&&frame_<durationFrames&&start_.reflectionDivisor!=goal_.reflectionDivisor){
+            const float u=float(frame_)/durationFrames;
+            const float mix=u*u*(3.f-2.f*u);
+            const bool primaryOld=current_.reflectionDivisor==start_.reflectionDivisor;
+            current_.reflectionSecondaryDivisor=primaryOld?goal_.reflectionDivisor:start_.reflectionDivisor;
+            current_.reflectionSecondaryWeight=primaryOld?mix:1.f-mix;
+            current_.reflectionPairMaxBytes=dualMaxBytes;
         }
         return current_;
     }
@@ -140,18 +163,20 @@ class NereidWaterGovernor {
     NereidWaterTier tier_=NereidWaterTier::Full;
     uint64_t revision_=1,lastSerial_=0;
     unsigned over_=0,under_=0,dwell_=0;
-    double filteredMs_=0;
+    double filteredMs_=0,transitionSourceMs_=0;
+    bool transitionGpuMeasured_=false;
 public:
     bool enabled()const{return fps_>=15&&fps_<=240;}
     int targetFps()const{return fps_;}
     uint64_t revision()const{return revision_;}
     double filteredMs()const{return filteredMs_;}
+    bool dualReflectionHeadroom()const{return nereidDualReflectionHeadroom(fps_,transitionSourceMs_,transitionGpuMeasured_);}
     NereidWaterBudget budget()const{return nereidWaterBudget(tier_);}
     void setTargetFps(int fps){
         if(fps<15||fps>240)fps=0;
         if(fps==fps_)return;
         fps_=fps;tier_=NereidWaterTier::Full;++revision_;
-        over_=under_=dwell_=0;filteredMs_=0;lastSerial_=0;
+        over_=under_=dwell_=0;filteredMs_=transitionSourceMs_=0;transitionGpuMeasured_=false;lastSerial_=0;
     }
     static bool validMs(double ms){return std::isfinite(ms)&&ms>0&&ms<=1000;}
     bool observe(NereidWaterFrameSample sample){
@@ -176,6 +201,7 @@ public:
         else if(dwell_>=12&&under_>=45&&tier_!=NereidWaterTier::Full)
             next=NereidWaterTier(uint8_t(tier_)-1);
         if(next==tier_)return false;
+        transitionSourceMs_=filteredMs_;transitionGpuMeasured_=validMs(sample.gpuMs);
         tier_=next;++revision_;over_=under_=dwell_=0;filteredMs_=0;
         return true;
     }

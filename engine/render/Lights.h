@@ -90,6 +90,8 @@ struct LightStats {
     int lights = 0, perPixel = 0, mapQuads = 0, halos = 0, beams = 0, decals = 0;
     int mapSize = 0, reflW = 0, reflH = 0;
     bool mapDrawn = false, reflection = false;
+    bool nereidDualReflection=false;
+    uint64_t nereidReflectionPairBytes=0;
     float mapMs = 0, reflMs = 0;
 };
 
@@ -219,6 +221,14 @@ public:
     void endReflection();
     // Per prepared view; only resolved-normal (tagged NEREID) water reads it.
     void setNereidReflectionWeight(float weight);
+    void releaseNereidSecondaryReflection();
+    void orientNereidReflectionPair(int viewW,int viewH,int primaryDivisor,int secondaryDivisor);
+    bool beginNereidSecondaryReflection(int viewW,int viewH,float3 clear,int divisor);
+    void endNereidSecondaryReflection();
+    void activateNereidDualReflection(float secondaryWeight,uint64_t pairBytes);
+    bool nereidDualReflectionReady()const{return reflReady_&&secondaryReady_&&stats_.nereidDualReflection;}
+    void bindNereidSecondaryReflection(int slot);
+
     // Diagnostic only: read the *actual planar reflection RTT* after
     // Renderer3D::render() finishes. Fails rather than substitute screen
     // pixels when the LDR reflection target is not current/available.
@@ -279,12 +289,14 @@ private:
     gfx::BufferHandle beamVB_;
     gfx::BufferHandle decalVB_;
     bool contact_ = true;
-    gfx::TextureHandle reflColor_, reflDepth_;
-    int reflW_ = 0, reflH_ = 0;
+    gfx::TextureHandle reflColor_, reflDepth_,secondaryReflColor_,secondaryReflDepth_;
+    int reflW_ = 0, reflH_ = 0,secondaryReflW_=0,secondaryReflH_=0;
     float viewW_ = 1, viewH_ = 1;
     bool linearScene_ = false, reflectionLinear_ = false;
     bool reflectOn_ = true, reflReady_ = false;
-    float nereidReflectionSuppression_=0.f;
+    float nereidReflectionSuppression_=0.f,secondaryMix_=0.f;
+    bool secondaryLinear_=false,secondaryReady_=false;
+    void swapReflectionTargets();
     gfx::TextureHandle staticGrid_;
     float4 gridOrigin_{},gridSize_{};
     LightUniforms u_{};

@@ -2668,6 +2668,10 @@ private:
     gfx::ShaderHandle litShader_, shadowShader_, colorShader_;
     gfx::ShaderHandle mobileBlendShader_;
     gfx::PipelineHandle mobileBlendPipe_;
+    gfx::ShaderHandle nereidDualReflectionShader_;
+    gfx::PipelineHandle nereidDualReflectionPipe_;
+    bool nereidDualReflectionAttempted_=false,nereidDualReflectionPipelineReady_=false;
+    bool prepareNereidDualReflectionPipeline(gfx::PixelFormat format);
     gfx::ShaderHandle rippleAtlasShader_;
     gfx::PipelineHandle rippleAtlasPipe_;
     gfx::TextureHandle rippleAtlasTexture_;
