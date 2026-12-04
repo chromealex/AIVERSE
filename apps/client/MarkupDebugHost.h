@@ -38,7 +38,7 @@ public:
         std::function<bool()> canRefreshPresentation{}, presentationFault{};
         std::function<bool()> resumeAllowed{};
 #if defined(AIVERSE_BRIDGE_ORIGIN)
-        std::function<std::unique_ptr<livepatch::Adapter>()> materialAdapter{};
+        std::function<std::unique_ptr<livepatch::Adapter>(livepatch::Kind)> materialAdapter{};
         std::function<std::string(const markup::Annotation&,const markup::SceneContext*)> materialContext{};
 #endif
     };
@@ -333,7 +333,7 @@ private:
 #endif
     }
 #if defined(AIVERSE_BRIDGE_ORIGIN)
-    enum class PatchAction {None,Preview,Accept,Rollback,Reject};
+    enum class PatchAction {None,Preview,Accept,Rollback,Reject,CancelPreparation};
     livepatch::Barrier patchBarrier() const {
         return {bridge_.scope(epoch_),tick_.value_or(0),
             authority_.controllable&&authority_.controllable(),
@@ -342,18 +342,49 @@ private:
                 gate_.canDraw(epoch_,true)&&authority_.canRefreshPresentation&&
                 authority_.canRefreshPresentation()};
     }
+    void finishPreviewAttempt(livepatch::Result r,const std::string& id,const livepatch::Barrier& barrier) {
+        using R=livepatch::Result;
+        if(r==R::Preparing) {
+            status_="Preparing textures on GPU; original material retained.";
+        } else if(r==R::Ok) {
+            patchPreviewCaptured_=false;showPreview_=false;patchUsed_=true;
+            refreshRequested_=true;status_="Patch preview published; capturing paused frame.";
+        } else if(r==R::PublishFailed||r==R::PrepareFailed) {
+            bridge_.finishProposal(id,"failed");patchUsed_=true;
+            status_="Patch preparation/publication refused; original retained.";
+        } else {
+            if(patchSession_.phase()==livepatch::Phase::Staged)
+                (void)patchSession_.discard(barrier,id);
+            status_="LivePatch publication refused or unresolved.";
+        }
+    }
     void processPatchAction() {
         using R=livepatch::Result;
         const auto action=std::exchange(patchAction_,PatchAction::None);
-        if(action==PatchAction::None)return;
         // Only this pre-render owner hook can mutate the appearance.
         const auto barrier=patchBarrier();
+        if(action==PatchAction::None) {
+            if(patchSession_.phase()==livepatch::Phase::Staged&&patchSession_.staged()) {
+                const auto id=patchSession_.staged()->patchId;
+                const auto r=patchSession_.preview(barrier,id);
+                finishPreviewAttempt(r,id,barrier);
+            }
+            return;
+        }
+        if(action==PatchAction::CancelPreparation) {
+            if(patchSession_.discard(barrier,patchActionId_)==R::Ok) {
+                bridge_.finishProposal(patchActionId_,"rejected");patchUsed_=true;
+                status_="Texture preparation cancelled; original material retained.";
+            } else status_="Preparation cancellation refused.";
+            return;
+        }
         if(action==PatchAction::Preview) {
             if(patchUsed_||refreshShot_||refreshRequested_||!bridge_.proposalReady()||bridge_.proposalId()!=patchActionId_||
                !authority_.materialAdapter||!barrier.ownerSafePoint){
                 status_="Preview refused: current paused owner unavailable.";return;
             }
-            auto adapter=authority_.materialAdapter();
+            const auto kind=bridge_.proposalKind();
+            auto adapter=kind?authority_.materialAdapter(*kind):nullptr;
             if(!adapter){status_="Material owner busy.";return;}
             if(!patchSessionOpen_) {
                 if(patchSession_.open(barrier)!=R::Ok){status_="LivePatch scope refused.";return;}
@@ -362,19 +393,7 @@ private:
             const auto stage=bridge_.stageProposal(patchSession_,barrier,*adapter);
             if(stage!=R::Ok){status_="Patch refused (unsupported, expired or stale material revision).";return;}
             const auto r=patchSession_.preview(barrier,patchActionId_);
-            if(r==R::Ok){
-                patchPreviewCaptured_=false;showPreview_=false;patchUsed_=true;
-                refreshRequested_=true;status_="Material preview published; capturing paused frame.";
-            } else if(r==R::PublishFailed) {
-                bridge_.finishProposal(patchActionId_,"failed");patchUsed_=true;
-                status_="Material publication refused; original retained.";
-            } else {
-                // A failed barrier after staging must not strand the
-                // prepared object when nothing was published.
-                if(patchSession_.phase()==livepatch::Phase::Staged)
-                    (void)patchSession_.discard(barrier,patchActionId_);
-                status_="LivePatch publication refused or unresolved.";
-            }
+            finishPreviewAttempt(r,patchActionId_,barrier);
             return;
         }
         if(action==PatchAction::Reject) {
@@ -451,6 +470,7 @@ private:
         if(text&&authority_.materialContext) {
             *text+=authority_.materialContext(a,sceneContext_?&*sceneContext_:nullptr);
             *text+="\nSupported live correction: Material; target material:TYPE:CHOICE:INDEX; payload UTF-8 JSON with exact publication/version strings, baseColor (linear RGB), roughness and metallic in [0,1]. Shared appearance, not a per-entity edit.\n";
+            *text+="Supported texture correction: Texture; same material target; payload {publication,version,graph}. Texture Graph v1, size <=512, <=32 procedural nodes, outputs color, normal, metallicRoughness, ao, emissive. No external files or custom kernels. GPU backend must support resident generation.\n";
         }
 #endif
         return text;
@@ -550,7 +570,11 @@ private:
             for (const auto& s:session_.strokes()) stroke(dl,s,origin,size);
             if (session_.activeStroke()) stroke(dl,*session_.activeStroke(),origin,size);
         }
-        if(ImGui::Button("Refresh paused frame")&&!refreshShot_&&!session_.activeStroke()) {
+        if(ImGui::Button("Refresh paused frame")&&!refreshShot_&&!session_.activeStroke()
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+           &&patchSession_.phase()!=livepatch::Phase::Staged&&patchAction_==PatchAction::None
+#endif
+          ) {
             if(authority_.canRefreshPresentation&&authority_.canRefreshPresentation())refreshRequested_=true;
             else status_="Paused presentation refresh unavailable in this session.";
         }
@@ -605,6 +629,12 @@ private:
                     }
                     ImGui::SameLine();if(ImGui::Button("Reject")) {
                         patchAction_=PatchAction::Reject;patchActionId_=bridge_.proposalId();
+                    }
+                }
+                if(patchSession_.phase()==livepatch::Phase::Staged&&patchSession_.staged()) {
+                    ImGui::TextUnformatted("Preparing resource patch; game paused.");
+                    if(ImGui::Button("Cancel preparation")) {
+                        patchAction_=PatchAction::CancelPreparation;patchActionId_=patchSession_.staged()->patchId;
                     }
                 }
                 if(patchSession_.phase()==livepatch::Phase::Preview&&patchSession_.staged()) {
