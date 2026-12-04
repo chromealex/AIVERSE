@@ -3,12 +3,14 @@
   "id": "aiverse-markup",
   "owner": "studio",
   "changed_paths": [
+    "CMakeLists.txt",
     "apps/client/GameClient.cpp",
     "apps/client/GameClient.h",
     "apps/client/MarkupDebugHost.h",
     "apps/client/main.cpp",
     "docs/markup.md",
     "engine/markup/MarkupImage.h",
+    "engine/markup/MarkupOpaqueCapture.h",
     "engine/markup/MarkupPixelPicking.h",
     "engine/markup/MarkupPixelReadback.h",
     "engine/markup/MarkupSession.h",
@@ -17,6 +19,10 @@
     "engine/platform/ios/PlatformIOS.mm",
     "engine/platform/macos/PlatformMac.mm",
     "engine/platform/windows/PlatformWin32.cpp",
+    "engine/render/Renderer3D.cpp",
+    "engine/render/Renderer3D.h",
+    "engine/render/Renderer3DModels.cpp",
+    "engine/view/game/GameViewDraw.cpp",
     "platform/android/template/app/src/debug/AndroidManifest.xml",
     "platform/android/template/app/src/debug/java/com/aiverse/platform/MarkupClipboardProvider.java",
     "tests/markup/markup_session.cpp"
@@ -30,7 +36,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Standalone Debug annotation/clipboard, frame-tagged projected candidates, shared pixel ownership region decoder, async native ID/depth readback adapter and export acceptance API. Full-scene renderer ID attachment producer is not connected; exact runtime GPU picking, components, other hosts and Studio remain pending.",
+      "note": "Standalone Debug annotation/clipboard, frame-tagged scene context, bounded renderer-native opaque metadata replay wired to the primary game capture. Only eligible Metal/Vulkan scenes, full matching native resolution and supported opaque command roster; unsupported geometry and post-processing coverage remain pending. No runtime verification.",
       "evidence": []
     },
     "architecture": {
@@ -80,7 +86,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Source only: PNG clipboard adapters for macOS/iOS/Windows/Android; Linux/Web bundle fallback. APK variant exclusion and real OS paste not verified.",
+      "note": "Source only: PNG clipboard adapters for macOS/iOS/Windows/Android; Linux/Web fallback. Native opaque replay restricted to compatible Metal/Vulkan paths. No packaged or hardware acceptance.",
       "evidence": []
     },
     "dependencies": {
@@ -100,7 +106,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Session, raster/PNG, frame context, candidate filtering and synthetic ID/depth region fixture added; not compiled or run.",
+      "note": "Session, raster/PNG, frame context, synthetic ID/depth and native metadata decoder fixture registered in CTest; not compiled or run.",
       "evidence": []
     },
     "handoff": {
