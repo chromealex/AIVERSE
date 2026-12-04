@@ -27,12 +27,25 @@ inline float billowSupport(float x,float y,float z,float time,float seed,
 // Connected rising support: taper is expansion amount, bend bounds centreline
 // displacement, warp controls advected density breakup. No history or voxel storage.
 inline float plumeSupport(float x,float y,float z,float time,float seed,
-                          float taper,float bend,float warp,float rise,unsigned detail,float roll=0){
+                          float taper,float bend,float warp,float rise,unsigned detail,float roll=0,float edge=0){
     if(std::abs(y)>=1)return 0;
     const float h=.5f*(y+1),adv=h*4.5f-time*rise;
-    const float width=1-taper*(1-h)*(1-h);
+    float width=1-taper*(1-h)*(1-h);
     const float dx=x-bend*h*h*(2*sheetNoise(seed,adv*.52f,1)-1);
     const float dz=z-bend*h*h*(2*sheetNoise(seed+19,adv*.52f,4)-1);
+    // Advect a bounded angular silhouette. Sample on a circle instead of
+    // atan2 to avoid an angular seam. The central backbone is unaffected.
+    if(edge>0&&detail>0){
+        const float radial=std::sqrt(dx*dx+dz*dz);
+        const float ax=dx/std::max(radial,1e-5f),az=dz/std::max(radial,1e-5f);
+        const float angle=roll*(.4f+.6f*h)*std::sin(adv*.65f+seed);
+        const float cs=std::cos(angle),sn=std::sin(angle);
+        const float u=cs*ax+sn*az,v=-sn*ax+cs*az;
+        float lobe=2*sheetNoise(u*1.7f+seed,adv*1.45f,v*1.7f)-1;
+        if(detail>1)lobe=.72f*lobe+.28f*(2*sheetNoise(u*4.3f+seed,adv*3.1f,v*4.3f)-1);
+        if(detail>2)lobe=.86f*lobe+.14f*(2*sheetNoise(u*9.1f+seed,adv*6.3f,v*9.1f)-1);
+        width*=1+edge*.65f*sheetSmooth(h*4)*sheetSmooth(radial/(width*.35f))*lobe;
+    }
     const float rr=(dx*dx+dz*dz)/(width*width);
     if(rr>=1)return 0;
     const float axial=sheetSmooth(h*12)*sheetSmooth((1-h)*3.2f);
