@@ -14,7 +14,11 @@
     "engine/render/Renderer3D.cpp",
     "apps/renderbench/Bench.h",
     "tests/render/verify_nereid_ocean_lod.py",
-    "engine/render/Renderer3D.h"
+    "engine/render/Renderer3D.h",
+    "engine/render/NereidFlowBinding.h",
+    "engine/world/NereidWaterScene.h",
+    "tests/ecs_nereid_renderer_contract_test.cpp",
+    "docs/agent-handoffs/nereid-capture-flow-2026-12-04.md"
   ],
   "traits": {
     "editable": false,
@@ -85,7 +89,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending device measurements. Add CPU section telemetry for opaque capture setup and replay plus transparent mesh submission; never label it GPU timing.",
+      "note": "CPU section telemetry and lazy fallback current sampling planned; device frame timing not yet verified.",
       "evidence": [
         "docs/nereid/ocean-lod.md"
       ]
