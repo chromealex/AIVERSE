@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Partial: shared gas, functional and hybrid HDR source variants; bounded heat/velocity coupling, persistent upload slots, optical contrast, compact billow erosion, signed sheet twist and localized angular vortex/thickness modulation. Graph/scene and mobile integration pending.",
+      "note": "Partial: shared gas, functional and hybrid HDR source variants; continuous analytic plume, root thermal attenuation, localized vortex/thickness modulation, bounded heat/velocity coupling and persistent upload slots. Graph/scene and mobile integration pending.",
       "evidence": []
     },
     "architecture": {
@@ -75,7 +75,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Standalone CPU preview and support probe using exact branch Field/sheet/preset/preview blobs against minimal dependency subset: 1179780 samples, 57561 occupied, five signed twists, three vortex strengths, four detail tiers; bounds/preset/mask checks passed. Full native build, CTest, GPU/shader execution not run.",
+      "note": "Standalone C++ CPU preview and probe using exact branch Field/optics/sheet/preset/preview blobs against minimal dependency subset: 3000564 plume samples, 130140 occupied, conservative bounds, thermal root fade independence and invalid edit/preset/mask checks passed. Full native build, CTest, shader and GPU execution not run.",
       "evidence": []
     },
     "handoff": {
