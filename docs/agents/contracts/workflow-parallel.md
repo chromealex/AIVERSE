@@ -13,7 +13,7 @@ The status of every capability area is `docs/genre-implementation.json` (`planne
   formatting and layered prestige; V1 suspension/surface grip; W1 seamless region transitions; then the other
   `partial` areas; `planned` areas only on the owner's request.
 - **Main gate:** nothing enters `main` without a green `./run-tests.sh --quick` on the Mac
-  (`--build-dir /Volumes/KINGSTON/AIVERSE-builds/<branch>`) on the merged tree; the handoff records the SHA, the
+  (`--build-dir $BUILD_ROOT/<branch>`) on the merged tree; the handoff records the SHA, the
   pass count and every failure with its owner. A failure inherited from `main` is named, not hidden.
 - **Squash into `main`:** after resolving conflicts and passing the main gate on the exact combined tree,
   integrate each completed feature or integration branch as one commit in `main` (`git merge --squash` followed

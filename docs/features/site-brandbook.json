@@ -6,10 +6,6 @@
     "AGENTS.md",
     "docs/agent-handoffs/site-brandbook-plugins.md",
     "docs/devlog/systems.json",
-    "docs/evidence/site-brandbook-plugin-languages-20261204.json",
-    "docs/evidence/site-brandbook-plugin-languages-20261204.log.txt",
-    "docs/evidence/site-brandbook-plugins-20261204.json",
-    "docs/evidence/site-brandbook-plugins-20261204.log.txt",
     "docs/features/site-brandbook.json",
     "docs/packages.md",
     "docs/plugins.md",
@@ -122,12 +118,9 @@
       ]
     },
     "tests": {
-      "status": "pass",
-      "note": "Locale and archive checks include plugin templates.",
-      "evidence": [
-        "docs/evidence/site-brandbook-plugin-languages-20261204.json",
-        "tests/site_brandbook.py"
-      ]
+      "status": "not_run",
+      "note": "Repeat with portable evidence command.",
+      "evidence": []
     },
     "handoff": {
       "status": "pass",
@@ -149,7 +142,6 @@
       "status": "pass",
       "note": "729 pages generated and verified with pinned demos.",
       "evidence": [
-        "docs/evidence/site-brandbook-plugin-languages-20261204.json",
         "docs/agent-handoffs/site-brandbook-plugins.md"
       ]
     }
@@ -162,7 +154,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/site-brandbook-plugin-languages-20261204.json"
-  ]
+  "test_reports": []
 }
