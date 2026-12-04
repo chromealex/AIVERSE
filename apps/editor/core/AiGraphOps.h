@@ -1,0 +1,117 @@
+// Native AI authoring owner; both Studio and MCP call these operations.
+#pragma once
+#include "Workspace.h"
+#include "GraphAssetTransaction.h"
+#include <aiverselib/BehaviorData.h>
+#include <filesystem>
+#include <fstream>
+#include <algorithm>
+#include <stdexcept>
+
+namespace aiverse::editor {
+namespace ai_graph_ops {
+namespace fs=std::filesystem;
+inline constexpr std::size_t maxBytes=256*1024;
+inline bool validName(const std::string& n) {
+    return !n.empty() && n.size()<=64 &&
+        n.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")==std::string::npos;
+}
+inline fs::path directory(const Workspace& ws) {
+    if (ws.project.dir.empty()) throw std::runtime_error("Open a project first");
+    auto dir=fs::weakly_canonical(ws.project.dir)/"ai";
+    const auto status=fs::symlink_status(dir);
+    if (fs::is_symlink(status) || (fs::exists(status)&&!fs::is_directory(status)))
+        throw std::runtime_error("Invalid AI asset directory");
+    return dir;
+}
+inline fs::path path(const Workspace& ws,const std::string& name) {
+    if (!validName(name)) throw std::runtime_error("AI graph name: 1..64 letters, digits, underscore or hyphen");
+    auto file=directory(ws)/(name+".json");
+    const auto status=fs::symlink_status(file);
+    if (fs::is_symlink(status) || (fs::exists(status)&&!fs::is_regular_file(status)))
+        throw std::runtime_error("AI graph must be a regular file");
+    return file;
+}
+inline Json load(const fs::path& file) {
+    if (!fs::is_regular_file(fs::symlink_status(file)) || fs::file_size(file)>maxBytes)
+        throw std::runtime_error("AI graph missing or exceeds 256 KiB");
+    std::ifstream in(file,std::ios::binary);
+    if (!in) throw std::runtime_error("Cannot read AI graph");
+    std::string bytes;
+    char chunk[4096];
+    while (in.read(chunk,sizeof(chunk))||in.gcount()) {
+        const auto n=static_cast<std::size_t>(in.gcount());
+        if (n>maxBytes-bytes.size()) throw std::runtime_error("AI graph exceeds 256 KiB");
+        bytes.append(chunk,n);
+    }
+    if (in.bad()||!in.eof()) throw std::runtime_error("Cannot read AI graph");
+    return Json::parse(bytes);
+}
+inline Json validate(const Json& graph) {
+    if (!graph.isObject() || graph.dump(-1).size()>maxBytes)
+        throw std::runtime_error("AI graph must be an object within 256 KiB");
+    const auto authored=lib::readAiPlanning(graph);
+    auto canonical=lib::writeAiPlanning(authored);
+    if (canonical.dump(2).size()+1>maxBytes) throw std::runtime_error("Canonical AI graph exceeds 256 KiB");
+    Json out=Json::object();out.set("ok",Json::fromBool(true));
+    out.set("graph",std::move(canonical));
+    out.set("definitions",Json::number(static_cast<int64_t>(authored.definitions.size())));
+    return out;
+}
+inline Json read(const Workspace& ws,const std::string& name) {
+    const auto original=load(path(ws,name));
+    auto out=validate(original);
+    // Exact semantic original for CAS; canonicalized draft is a separate field.
+    out.set("original",original);out.set("name",Json::string(name));return out;
+}
+inline void projectGuard(const Workspace& ws,const Json& p) {
+    if (!p["expectedProjectLifetime"].isString() ||
+        p.getStr("expectedProjectLifetime")!=std::to_string(ws.projectLifetime()))
+        throw std::runtime_error("AI project changed; reload graph list");
+}
+} // namespace ai_graph_ops
+
+inline void registerAiGraphOps(Workspace& ws) {
+    using namespace ai_graph_ops;
+    ws.registerOp({"ai_graph_list","List AI planning assets in the current project; includes project lifetime for guarded writes.",
+        Json::parse(R"({"type":"object","additionalProperties":false})"),[&ws](const Json&){
+            const auto dir=directory(ws);std::vector<std::string> names;
+            if (fs::exists(dir)) for (const auto& entry:fs::directory_iterator(dir)) {
+                if (entry.path().extension()==".json" && fs::is_regular_file(entry.symlink_status()) &&
+                    validName(entry.path().stem().string())) {
+                    if (names.size()>=1024) throw std::runtime_error("AI graph list exceeds 1024 assets");
+                    names.push_back(entry.path().stem().string());
+                }
+            }
+            std::sort(names.begin(),names.end());
+            auto out=Json::object(),rows=Json::array();
+            for (const auto& n:names) rows.push(Json::string(n));
+            out.set("ok",Json::fromBool(true));out.set("graphs",std::move(rows));
+            out.set("projectLifetime",Json::string(std::to_string(ws.projectLifetime())));return out;
+        }});
+    ws.registerOp({"ai_graph_get","Read a validated AI planning asset and its original document for optimistic save.",
+        Json::parse(R"({"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false})"),
+        [&ws](const Json& p){return read(ws,p.getStr("name"));}});
+    ws.registerOp({"ai_graph_validate","Validate and canonicalize GOAP, HTN and BT definitions without writing or executing.",
+        Json::parse(R"({"type":"object","properties":{"graph":{"type":"object"}},"required":["graph"],"additionalProperties":false})"),
+        [](const Json& p){return validate(p["graph"]);}});
+    ws.registerOp({"ai_graph_catalog","Discover native AI graph kinds and BT node kinds; runtime bindings are project-owned.",
+        Json::parse(R"({"type":"object","additionalProperties":false})"),[](const Json&){
+            return Json::parse(R"({"ok":true,"schema":1,"kinds":["goap","htn","tree"],"nodeKinds":["sequence","selector","condition","intent"],"maxDefinitions":1024,"maxNodes":1024,"maxBytes":262144,"runtimeBinding":"explicit native project setup"})");
+        }});
+    ws.registerOp({"ai_graph_set","Validate and save AI asset. Requires current project lifetime and original graph (null for create only). Does not apply to live simulation.",
+        Json::parse(R"({"type":"object","properties":{"name":{"type":"string"},"graph":{"type":"object"},"expected":{"type":["object","null"]},"expectedProjectLifetime":{"type":"string"}},"required":["name","graph","expected","expectedProjectLifetime"],"additionalProperties":false})"),
+        [&ws](const Json& p){
+            projectGuard(ws,p);
+            if (!p.has("expected")) throw std::runtime_error("Explicit original graph or null required");
+            auto out=validate(p["graph"]);
+            const auto file=path(ws,p.getStr("name"));
+            graph_asset::Transaction tx(file,ws.project.dir);
+            tx.checkExpected(p,[&]{return load(file);});
+            tx.replace(out["graph"].dump(2)+"\n",maxBytes);
+            out.set("original",out["graph"]);out.set("name",p["name"]);
+            ws.note({Change::Project,0,0,-1,-1,-1,"AI graph saved"});
+            return out;
+        }});
+}
+} // namespace aiverse::editor
