@@ -60,9 +60,9 @@ float maskWeight(float3 p,uint bits,uint count FIELD_ARG){
     return weight;
 }
 // x = density, yzw = authored scene-linear emissive source.
-float4 functionalAt(float3 p FIELD_ARG){
+float4 functionalAt(float3 p,float3 maskPos FIELD_ARG){
     float4 header=PART_DATA[0];uint count=uint(header.x),mc=uint(header.y),detail=uint(PART_DATA[1].x);
-    float time=header.w,global=maskWeight(p,uint(header.z),mc FIELD_PASS);
+    float time=header.w,global=maskWeight(maskPos,uint(header.z),mc FIELD_PASS);
     float4 result=float4(0.0f);
     if(global<=0.0f)return result;
     for(uint i=0u;i<count;++i){
@@ -94,7 +94,7 @@ float4 functionalAt(float3 p FIELD_ARG){
             if(detail>=3u)noise=0.85f*noise+0.15f*volumeNoise(np*4.3f);
             weight*=max(0.0f,1.0f-v.y*(1.0f-support)*clamp((0.55f-noise)*2.0f,0.0f,1.0f));
         }
-        weight*=maskWeight(p,uint(flags.x),mc FIELD_PASS);
+        weight*=maskWeight(maskPos,uint(flags.x),mc FIELD_PASS);
         float heat=max(0.0f,1.0f-e.w*h);
         float3 emission=e.xyz;
         if(o.z>0.0f)emission+=thermalTint(650.0f+(o.z-650.0f)*heat)*(o.w*heat*heat);
