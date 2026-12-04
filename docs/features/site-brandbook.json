@@ -161,8 +161,8 @@
       ]
     },
     "documentation": {
-      "status": "pass",
-      "note": "English and Russian guides include spacing, palette, type and file formats.",
+      "status": "not_run",
+      "note": "Plugin layouts and editable SVG examples pending PDF and archive review.",
       "evidence": [
         "site/brand/AIVERSE-RU.pdf",
         "site/brand/AIVERSE-EN.pdf"
