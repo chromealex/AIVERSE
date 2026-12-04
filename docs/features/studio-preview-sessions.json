@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 3o owner-scoped InputFlow native preview endpoint; consumer migration and native acceptance pending.",
+      "note": "Stage 3p trusted web preview physical input migrated to native InputFlow; Hospital consumer and native acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -178,7 +178,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage3k-linux-webview.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3l-windows-webview.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3m-installed-package.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage3n-hospital-consumer.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage3n-hospital-consumer.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage3o-inputflow.md"
       ]
     },
     "documentation": {
@@ -285,7 +286,8 @@
     "docs/agent-handoffs/studio-preview-sessions-stage3m-installed-package.md",
     "docs/agent-handoffs/studio-preview-sessions-stage3n-hospital-consumer.md",
     "apps/studio-native/StudioPreviewInput.h",
-    "apps/studio-native/tests/StudioPreviewInputTests.cpp"
+    "apps/studio-native/tests/StudioPreviewInputTests.cpp",
+    "docs/agent-handoffs/studio-preview-sessions-stage3o-inputflow.md"
   ],
   "traits": {
     "editable": false,

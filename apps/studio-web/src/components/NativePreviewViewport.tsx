@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useImperativeHandle, type PointerEvent, type Ref } from 'react';
 import { invoke, nativeConnected } from '../bridge';
-import type { StudioPreviewCamera, StudioPreviewPick } from '../types';
-import { previewCamera, previewExtent, orbitPreview, zoomPreview, previewPickPoint, panPreview, movePreview, lookPreview, focusPreview, previewMotionMs, previewIdleMs, previewPollDelay } from './nativePreviewLogic';
+import type { StudioPreviewCamera, StudioPreviewPick, StudioPreviewInputSample } from '../types';
+import { previewCamera, previewExtent, previewPickPoint, focusPreview, previewMotionMs, previewIdleMs, previewPollDelay } from './nativePreviewLogic';
 import './NativePreviewViewport.css';
 
 export interface NativePreviewController {
@@ -29,8 +29,11 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
   const extent=useRef({width:384,height:256});
   const lastMotion=useRef(-Infinity);
   const picking=useRef(false);
-  const drag=useRef<{id:number;x:number;y:number;travel:number;mode:'orbit'|'pan'|'look'}|null>(null);
+  const drag=useRef<{id:number;x:number;y:number;travel:number;button:number}|null>(null);
   const keys=useRef(new Set<string>());
+  const inputQueue=useRef<StudioPreviewInputSample[]>([]);
+  const inputBusy=useRef(false);
+  const buttons=useRef(0);
   const initialRevision=useRef(cameraRevision);
   const displayed=useRef<{session:string;ticket:string;generation:string;width:number;height:number;version:number}|null>(null);
   const hovered=useRef(false);
@@ -57,13 +60,14 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
   },[]);
   useEffect(()=>{
     displayed.current=null;pickSerial.current++;setPicked('');setInspection(null);setImage('');
+    inputQueue.current=[];keys.current.clear();buttons.current=0;drag.current=null;
     if(!project||!visible)return;
     if(!nativeConnected()){setStatus('Native Studio required');return;}
     let stopped=false,session='',ticket:string|undefined,submittedVersion=-1,appliedVersion=-1;
     let imageKey:string|undefined,lastFrameAt=-Infinity,retryAt=0;
     let timer:ReturnType<typeof setTimeout>|undefined;
     const close=(id:string)=>{void invoke('studio.previewSession.close',{session:id}).catch(()=>{});};
-    const stop=()=>{stopped=true;displayed.current=null;pickSerial.current++;if(timer!==undefined)clearTimeout(timer);if(session){close(session);session='';}};
+    const stop=()=>{stopped=true;displayed.current=null;pickSerial.current++;inputQueue.current=[];keys.current.clear();buttons.current=0;drag.current=null;if(timer!==undefined)clearTimeout(timer);if(session){close(session);session='';}};
     const moving=()=>performance.now()-lastMotion.current<previewMotionMs;
     const schedule=(pending=false)=>{if(!stopped)timer=setTimeout(()=>void step(),previewPollDelay(pending,moving()));};
     const step=async()=>{
@@ -112,6 +116,25 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
           if(stopped)return;
           appliedVersion=version;
         }
+        // Drain physical input only after native retirement. One owner-scoped
+        // InputFlow resolves bindings, chords and camera motion on the host.
+        if(inputQueue.current.length){
+          const beforeInput=cameraVersion.current;
+          const samples=inputQueue.current.splice(0,64);
+          inputBusy.current=true;
+          let result;
+          try{result=await invoke('studio.previewSession.input',{session:id,samples});}
+          finally{inputBusy.current=false;}
+          if(stopped)return;
+          if(cameraVersion.current!==beforeInput){schedule();return;}
+          if(result.changed){
+            camera.current=result.camera;cameraVersion.current++;pickSerial.current++;
+            setPicked('');setOrtho(result.camera.ortho);lastMotion.current=performance.now();
+          }
+          appliedVersion=cameraVersion.current;
+          if(result.focus)focus();
+          if(appliedVersion!==cameraVersion.current){schedule();return;}
+        }
         const now=performance.now(),motion=moving();
         const desired=previewExtent(extent.current.width,extent.current.height,motion);
         const shown=displayed.current;
@@ -143,6 +166,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
 
   const change=(c:StudioPreviewCamera)=>{
     if((Object.keys(c) as (keyof StudioPreviewCamera)[]).every(k=>c[k]===camera.current[k]))return;
+    inputQueue.current=[];
     camera.current=c;cameraVersion.current++;lastMotion.current=performance.now();
     pickSerial.current++;setPicked('');setOrtho(c.ortho);
   };
@@ -163,35 +187,46 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
     initialRevision.current=cameraRevision;
     if(cameraRevision!==undefined)change(previewCamera(initialCamera));
   },[cameraRevision,initialCamera]);
+  // DOM adapter only: retain physical state, never map it to camera actions.
+  const enqueue=(dx=0,dy=0,wheel=0,seconds=0,shift=false)=>{
+    if(!visible)return;
+    const physical=[...keys.current];
+    if(shift&&!physical.includes('ShiftLeft')&&!physical.includes('ShiftRight'))physical.push('ShiftLeft');
+    const clamp=(n:number,limit:number)=>Math.max(-limit,Math.min(limit,Number.isFinite(n)?n:0));
+    const q=inputQueue.current;
+    if(q.length>=64)q.shift();
+    q.push({cancel:false,buttons:buttons.current,keys:physical,dx:clamp(dx,4096),dy:clamp(dy,4096),
+      wheel:clamp(wheel,8192),height:Math.max(2,Math.min(16384,area.current?.clientHeight??2)),
+      seconds:Math.max(0,Math.min(.1,seconds))});
+    if(dx||dy||wheel||seconds)lastMotion.current=performance.now();
+  };
+  const cancelInput=()=>{
+    keys.current.clear();buttons.current=0;drag.current=null;
+    inputQueue.current=[{cancel:true}];
+  };
   useEffect(()=>{
     const node=area.current;if(!node||!visible)return;
-    const allowed=new Set(['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','ShiftLeft','ShiftRight']);
-    const clear=()=>keys.current.clear();
+    const allowed=(code:string)=>/^Key[A-Z]$/.test(code)||code==='ShiftLeft'||code==='ShiftRight';
     const down=(e:KeyboardEvent)=>{
-      if(e.target!==node||e.ctrlKey||e.metaKey||e.altKey)return;
-      if(e.code==='KeyF'){e.preventDefault();if(!e.repeat)focus();return;}
-      if(allowed.has(e.code)){e.preventDefault();e.stopPropagation();keys.current.add(e.code);}
+      if(e.target!==node||e.ctrlKey||e.metaKey||e.altKey||!allowed(e.code))return;
+      e.preventDefault();e.stopPropagation();
+      if(!keys.current.has(e.code)){keys.current.add(e.code);enqueue();}
     };
-    const up=(e:KeyboardEvent)=>{if(keys.current.delete(e.code)){e.preventDefault();e.stopPropagation();}};
+    const up=(e:KeyboardEvent)=>{if(keys.current.delete(e.code)){e.preventDefault();e.stopPropagation();enqueue();}};
     node.addEventListener('keydown',down);node.addEventListener('keyup',up);
-    node.addEventListener('blur',clear);window.addEventListener('blur',clear);
-    document.addEventListener('visibilitychange',clear);
-    let handle=0,last=performance.now();
-    const tick=(now:number)=>{
-      const dt=(now-last)/1000;last=now;
-      const k=keys.current,axis=(a:string,b:string)=>Number(k.has(a))-Number(k.has(b));
-      const r=axis('KeyD','KeyA'),u=axis('KeyE','KeyQ'),f=axis('KeyW','KeyS');
-      if(document.activeElement===node&&!document.hidden&&(r||u||f))
-        change(movePreview(camera.current,r,u,f,dt,k.has('ShiftLeft')||k.has('ShiftRight')));
-      handle=requestAnimationFrame(tick);
-    };
-    handle=requestAnimationFrame(tick);
-    return()=>{clear();cancelAnimationFrame(handle);node.removeEventListener('keydown',down);node.removeEventListener('keyup',up);
-      node.removeEventListener('blur',clear);window.removeEventListener('blur',clear);document.removeEventListener('visibilitychange',clear);};
+    node.addEventListener('blur',cancelInput);window.addEventListener('blur',cancelInput);
+    document.addEventListener('visibilitychange',cancelInput);
+    let last=performance.now();
+    const timer=setInterval(()=>{
+      const now=performance.now(),dt=(now-last)/1000;last=now;
+      if(document.activeElement===node&&!document.hidden&&keys.current.size)enqueue(0,0,0,dt);
+    },50);
+    return()=>{cancelInput();clearInterval(timer);node.removeEventListener('keydown',down);node.removeEventListener('keyup',up);
+      node.removeEventListener('blur',cancelInput);window.removeEventListener('blur',cancelInput);document.removeEventListener('visibilitychange',cancelInput);};
   },[visible]);
   const pick=async(x:number,y:number)=>{
     const shown=displayed.current,node=area.current;
-    if(picking.current||!shown||!node||shown.version!==cameraVersion.current)return;
+    if(picking.current||inputBusy.current||inputQueue.current.some(s=>!s.cancel)||!shown||!node||shown.version!==cameraVersion.current)return;
     const rect=node.getBoundingClientRect();
     const point=previewPickPoint(x-rect.left,y-rect.top,rect.width,rect.height,shown.width,shown.height);
     if(!point)return;
@@ -211,30 +246,29 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
   const down=(e:PointerEvent<HTMLDivElement>)=>{
     if(e.button!==0&&e.button!==1&&e.button!==2)return;
     e.preventDefault();e.currentTarget.focus({preventScroll:true});e.currentTarget.setPointerCapture(e.pointerId);
-    const mode=e.button===1||e.shiftKey?'pan':e.button===2?'look':'orbit';
-    drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,travel:0,mode};
+    buttons.current=e.buttons&7;
+    drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,travel:0,button:e.button};
   };
   const move=(e:PointerEvent<HTMLDivElement>)=>{
     const d=drag.current;if(!d||d.id!==e.pointerId)return;
-    const dx=e.clientX-d.x,dy=e.clientY-d.y;
-    const travel=d.travel+Math.hypot(dx,dy);
-    if(travel>4){
-      if(d.mode==='pan')change(panPreview(camera.current,dx,dy,e.currentTarget.clientHeight));
-      else if(d.mode==='look')change(lookPreview(camera.current,dx,dy));
-      else change(orbitPreview(camera.current,dx,dy));
-    }
+    const dx=e.clientX-d.x,dy=e.clientY-d.y,travel=d.travel+Math.hypot(dx,dy);
+    buttons.current=e.buttons&7;
+    if(travel>4)enqueue(dx,dy,0,0,e.shiftKey);
     drag.current={...d,x:e.clientX,y:e.clientY,travel};
   };
   const end=(e:PointerEvent<HTMLDivElement>)=>{
     const d=drag.current;if(d?.id!==e.pointerId)return;drag.current=null;
-    if(e.type==='pointerup'&&d.mode==='orbit'&&d.travel+Math.hypot(e.clientX-d.x,e.clientY-d.y)<=4)void pick(e.clientX,e.clientY);
+    buttons.current=e.buttons&7;
+    if(e.type!=='pointerup'){cancelInput();return;}
+    if(d.button===0&&!e.shiftKey&&d.travel+Math.hypot(e.clientX-d.x,e.clientY-d.y)<=4)void pick(e.clientX,e.clientY);
+    else enqueue();
   };
   useEffect(()=>{
-    const node=area.current;if(!node)return;
-    const wheel=(e:WheelEvent)=>{e.preventDefault();change(zoomPreview(camera.current,e.deltaY));};
+    const node=area.current;if(!node||!visible)return;
+    const wheel=(e:WheelEvent)=>{e.preventDefault();enqueue(0,0,e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?node.clientHeight:1),0,e.shiftKey);};
     node.addEventListener('wheel',wheel,{passive:false});
     return()=>node.removeEventListener('wheel',wheel);
-  },[]);
+  },[visible]);
   return <section className="native-preview">
     <div className="native-preview__bar"><strong>{title}</strong>
       <button type="button" className="au-button au-button--sm" onClick={()=>change({...camera.current,ortho:!camera.current.ortho})}>{ortho?'Ortho':'Perspective'}</button>
@@ -249,7 +283,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
       {image&&<img src={image} alt={title} draggable={false}/>}
       {status&&<span className="native-preview__status" role="status">{status}</span>}
     </div>
-    <small className="native-preview__hint">Click: pick · Left: orbit · Middle/Shift: pan · Right: look · WASD/QE: fly · Wheel: zoom{picked?' · '+picked:''}</small>
+    <small className="native-preview__hint">Click: pick · Left: orbit/pan (ortho) · Middle/Shift: pan · Right: look · WASD/QE: fly · Wheel: zoom{picked?' · '+picked:''}</small>
     {inspection&&<details className="native-preview__inspector" open>
       <summary>Preview selection · {inspection.entityId||inspection.objectId}</summary>
       {inspection.inspector&&<dl>
