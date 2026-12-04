@@ -75,4 +75,26 @@ inline float sheetSupport(float x,float y,float z,float time,float phase,float t
     const float axial=sheetSmooth(h*12)*sheetSmooth((1-h)*5);
     return sheetSmooth(1-band)*edge*axial*coverage;
 }
+// A shared stem with two diverging sheets. The union is max, not additive:
+// the coincident stem must not double density or emissive energy.
+// Stretch remains within the authored vertical radius. Neck loss is a
+// procedural visibility transition, not a physical topology solver.
+inline float branchSupport(float x,float y,float z,float time,float seed,float taper,
+                           const SheetShape& s,unsigned detail,float vortex){
+    if(std::abs(y)>=1)return 0;
+    const float h=.5f*(y+1),adv=h*3.4f-time*s.rise*.75f;
+    const float split=sheetSmooth((h-.28f)*2.1f);
+    const float stretch=.83f+.17f*sheetNoise(seed+41,time*s.rise*.4f,5);
+    const float yy=2*h/stretch-1;
+    const float off=.48f*split*(.65f+.35f*sheetNoise(seed+13,adv,7));
+    const float sn=std::sin(s.yaw),cs=std::cos(s.yaw);
+    const float primary=sheetSupport(x+sn*off,yy,z-cs*off,time,seed,taper,s,detail,vortex);
+    if(split<=0||detail==0)return primary;
+    const float secondary=sheetSupport(x-sn*off,yy,z+cs*off,time,seed,taper,s,detail,vortex);
+    const float tear=sheetSmooth((h-.48f)*3.f);
+    const float neck=sheetSmooth(1-std::abs(h-.64f)*11.f);
+    const float pulse=sheetSmooth((sheetNoise(seed+71,adv*1.5f,3)-.45f)*3.f);
+    const float gate=1-s.breakup*pulse*std::max(neck,.55f*tear);
+    return std::max(primary,secondary*split*gate);
+}
 } // namespace aiverse::spectra::functional
