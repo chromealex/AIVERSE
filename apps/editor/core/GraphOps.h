@@ -3,6 +3,7 @@
 #include "Workspace.h"
 #include "MaterialOps.h"
 #include "GraphDraftEdits.h"
+#include <aiverselib/BehaviorData.h>
 #include "GraphAssetDependencies.h"
 #include "GraphRuntimeProbe.h"
 #include "GraphDebugSession.h"
@@ -25,12 +26,13 @@ struct Domain {
     const char* payload;
     const char* concurrency;
 };
-inline constexpr std::array<Domain,5> domains{{
+inline constexpr std::array<Domain,6> domains{{
     {"shader","shader_graph_list","shader_graph_get","shader_graph_validate","shader_graph_catalog","","shader_graph_set","graph","expected-or-create"},
     {"spectrafx","fx_graph_list","fx_graph_get","fx_graph_validate","fx_graph_node_catalog","fx_graph_edit","fx_graph_set","graph","expected-or-create"},
     {"motionweave","animation_graph_list","animation_graph_get","animation_graph_validate","","","animation_graph_set","graph","expected-document"},
     {"modeling","modeling_list","modeling_get","modeling_validate","modeling_catalog","","modeling_edit","document","expected-revision"},
-    {"texture","texture_graph_list","texture_graph_get","texture_graph_validate","texture_graph_catalog","","texture_graph_set","graph","expected-document"}
+    {"texture","texture_graph_list","texture_graph_get","texture_graph_validate","texture_graph_catalog","","texture_graph_set","graph","expected-document"},
+    {"ai","ai_graph_list","ai_graph_get","ai_graph_validate","ai_graph_catalog","","ai_graph_set","graph","expected-project-lifetime"}
 }};
 inline const Domain& domain(const Json& p) {
     for(const auto& d:domains)if(p.getStr("domain")==d.id)return d;
@@ -81,6 +83,29 @@ inline Json inspectDependencies(const Domain& d,const Json& source) {
     }else if(id=="shader"||id=="texture"){
         for(const auto& n:source["nodes"].items())for(const auto& input:n["inputs"].items())add(input.str(),n.getStr("id"),id=="texture"?"texture-input":"shader-input");
         for(const auto& [key,value]:source["outputs"].members())add(value.str(),"output:"+key,id=="texture"?"texture-output":"shader-output");
+    }else if(id=="ai"){
+        const auto authored=lib::readAiPlanning(source);
+        for(const auto& def:authored.definitions){
+            const auto prefix=std::to_string(def.id)+":";
+            const auto task=[&](auto n){return prefix+"task:"+std::to_string(n);};
+            const auto node=[&](auto n){return prefix+"node:"+std::to_string(n);};
+            const auto action=[&](auto n){return prefix+"action:"+std::to_string(n);};
+            if(def.kind==lib::AiPlannerKind::Tree){
+                for(size_t i=0;i<def.nodes.size();++i){
+                    const auto& n=def.nodes[i];
+                    if(n.kind==lib::AiNodeKind::Intent)add(node(i),action(n.intent),"intent-action");
+                    for(size_t k=n.first;k<size_t(n.first)+n.count;++k)add(node(i),node(def.edges[k]),"tree-child");
+                }
+            }else if(def.kind==lib::AiPlannerKind::Htn){
+                for(const auto& m:def.methods){const auto method=prefix+"method:"+std::to_string(m.id);add(task(m.task),method,"task-method");for(auto t:m.subtasks)add(method,task(t),"method-subtask");}
+            }else for(const auto& a:def.actions)for(unsigned bit=0;bit<64;++bit){
+                const auto mask=std::uint64_t{1}<<bit;const auto fact=prefix+"fact:"+std::to_string(bit);
+                if(a.requiresFacts.yes&mask)add(fact,action(a.id),"requires-yes");
+                if(a.requiresFacts.no&mask)add(fact,action(a.id),"requires-no");
+                if(a.set&mask)add(action(a.id),fact,"sets");
+                if(a.clear&mask)add(action(a.id),fact,"clears");
+            }
+        }
     }else if(id=="motionweave"){
         for(const auto& n:source["nodes"].items())for(auto key:{"a","b","input"})add(n.getStr(key),n.getStr("id"),"pose-input");
         for(const auto& s:source["states"].items()){
@@ -103,7 +128,7 @@ inline Json inspectDependencies(const Domain& d,const Json& source) {
 inline void registerGraphOps(Workspace& ws) {
     using namespace graph_ops;
     auto debugger=std::make_shared<graph_debug::Session>();
-    const auto schema=Json::parse(R"({"type":"object","properties":{"domain":{"type":"string","enum":["shader","spectrafx","motionweave","modeling","texture"]},"name":{"type":"string"},"node":{"type":"string"},"graph":{"type":"object"},"document":{"type":"object"},"expected":{"type":["object","null"]},"expectedRevision":{"type":"integer"},"overrides":{"type":"object"},"allowUnversionedWrite":{"type":"boolean"},"edit":{"type":"object"},"edits":{"type":"array","minItems":1,"maxItems":64,"items":{"type":"object"}}},"required":["domain"],"additionalProperties":false})");
+    const auto schema=Json::parse(R"({"type":"object","properties":{"domain":{"type":"string","enum":["shader","spectrafx","motionweave","modeling","texture","ai"]},"name":{"type":"string"},"node":{"type":"string"},"graph":{"type":"object"},"document":{"type":"object"},"expected":{"type":["object","null"]},"expectedRevision":{"type":"integer"},"expectedProjectLifetime":{"type":"string"},"overrides":{"type":"object"},"allowUnversionedWrite":{"type":"boolean"},"edit":{"type":"object"},"edits":{"type":"array","minItems":1,"maxItems":64,"items":{"type":"object"}}},"required":["domain"],"additionalProperties":false})");
     ws.registerOp({"graph_catalog","Discover actual registered graph domain operations, payload formats and save constraints.",Json::object(),[&ws](const Json&){
         Json r=Json::object(),items=Json::array();
         for(const auto& d:domains){
@@ -112,13 +137,14 @@ inline void registerGraphOps(Workspace& ws) {
             for(const auto& pair:std::array<std::pair<const char*,const char*>,6>{{{"list",d.list},{"get",d.get},{"validate",d.validate},{"nodeCatalog",d.catalog},{"edit",d.edit},{"save",d.save}}})
                 if(registered(ws,pair.second))ops.set(pair.first,Json::string(pair.second));
             const auto id=std::string(d.id);
-            const char* actions=id=="texture"?R"(["add","replaceNode","deleteNode","move","connect","disconnect","setOutput"])":id=="shader"?R"(["add","replaceNode","deleteNode","move","connect","disconnect","setOutput","setProperty"])":
+            const char* actions=id=="ai"?R"(["replaceDefinition","addDefinition","deleteDefinition"])":id=="texture"?R"(["add","replaceNode","deleteNode","move","connect","disconnect","setOutput"])":id=="shader"?R"(["add","replaceNode","deleteNode","move","connect","disconnect","setOutput","setProperty"])":
                 id=="motionweave"?R"(["add","replaceNode","deleteNode","rename","connect","move","addState","replaceState","setInitial","setOutput","addTransition","removeTransition","replaceTransition","setProperty"])":
                 id=="modeling"?R"(["put","remove","parameters","graph","replace","setProperty"])":R"(["new","upgrade","add","connect","disconnect","deleteNode","setProperty"])";
             const bool editable=registered(ws,d.validate)&&(id!="spectrafx"||registered(ws,d.edit));
             if(editable){ops.set("genericEdit",Json::string("graph_edit"));row.set("editActions",Json::parse(actions));row.set("maxBatch",Json::number(int64_t(64)));}
-            if(id!="texture")ops.set("propertySchema",Json::string("graph_property_schema"));
-            else{ops.set("preview",Json::string("texture_graph_preview"));ops.set("bake",Json::string("texture_graph_bake"));ops.set("bakeSet",Json::string("texture_graph_bake_set"));ops.set("templates",Json::string("texture_graph_templates"));ops.set("cache",Json::string("texture_graph_cache"));ops.set("materialVariant",Json::string("texture_graph_material_variant"));ops.set("propertySchema",Json::string("graph_property_schema"));}ops.set("assetDependencies",Json::string("graph_asset_dependencies"));
+            if(id=="ai"){row.set("note",Json::string("AI graph uses stable definition IDs; no runtime binding or live probe implied."));}
+            else if(id!="texture")ops.set("propertySchema",Json::string("graph_property_schema"));
+            else{ops.set("preview",Json::string("texture_graph_preview"));ops.set("bake",Json::string("texture_graph_bake"));ops.set("bakeSet",Json::string("texture_graph_bake_set"));ops.set("templates",Json::string("texture_graph_templates"));ops.set("cache",Json::string("texture_graph_cache"));ops.set("materialVariant",Json::string("texture_graph_material_variant"));ops.set("propertySchema",Json::string("graph_property_schema"));}if(id!="ai")ops.set("assetDependencies",Json::string("graph_asset_dependencies"));
             if(id=="motionweave"||id=="spectrafx")ops.set("runtimeProbe",Json::string("graph_runtime_probe"));
             row.set("operations",ops);items.push(row);
         }
@@ -132,7 +158,7 @@ inline void registerGraphOps(Workspace& ws) {
     ws.registerOp({"graph_dependencies","List explicit schema references from a candidate. No filesystem writes or runtime inference.",schema,[](const Json& p){const auto& d=domain(p);const auto q=candidate(d,p);return envelope(d,"graph_dependencies",inspectDependencies(d,q[d.payload]));}});
     ws.registerOp({"graph_property_schema","Describe supported typed node properties; SpectraFX returns native catalog defaults, not inferred constraints.",schema,[&ws](const Json& p){
         const auto& d=domain(p);auto q=candidate(d,p);auto source=q[d.payload];
-        
+        if(std::string(d.id)=="ai")throw std::invalid_argument("AI uses complete definition edits; call ai_graph_catalog");
         const auto& node=graph_draft::entry(source,"nodes",p.getStr("node"));
         Json result=Json::object();result.set("node",Json::string(node.getStr("id")));
         if(std::string(d.id)=="spectrafx"){result.set("catalog",invoke(ws,d.catalog,Json::object()));result.set("note",Json::string("Native defaults and ports; property validation belongs to fx_graph_edit and compiler."));}
@@ -140,7 +166,7 @@ inline void registerGraphOps(Workspace& ws) {
         else result.set("fields",graph_properties::schema(d.id,node));
         return envelope(d,"graph_property_schema",result);
     }});
-    ws.registerOp({"graph_asset_dependencies","Inspect literal asset references and embedded animation subgraph recursion; no writes.",schema,[&ws](const Json& p){const auto& d=domain(p);const auto q=candidate(d,p);return envelope(d,"graph_asset_dependencies",graph_dependencies::resolve(d.id,q[d.payload],ws.project.dir));}});
+    ws.registerOp({"graph_asset_dependencies","Inspect literal asset references and embedded animation subgraph recursion; no writes.",schema,[&ws](const Json& p){const auto& d=domain(p);const auto q=candidate(d,p);if(std::string(d.id)=="ai")throw std::invalid_argument("AI graph has no asset dependency resolver; use graph_dependencies");return envelope(d,"graph_asset_dependencies",graph_dependencies::resolve(d.id,q[d.payload],ws.project.dir));}});
     ws.registerOp({"graph_live_snapshot","Read actual native editor owner telemetry if the owner is registered; never starts or modifies play.",Json::parse(R"({"type":"object","properties":{"domain":{"type":"string","enum":["motionweave","spectrafx","shader","modeling","strata"]},"entity":{"type":"string"},"captureHistory":{"type":"boolean"}},"required":["domain"],"additionalProperties":false})"),[&ws](const Json& p){
         const auto id=p.getStr("domain");
         if(id!="motionweave"&&id!="spectrafx"&&id!="shader"&&id!="modeling"&&id!="strata")throw std::invalid_argument("unknown live domain");
@@ -242,7 +268,27 @@ inline void registerGraphOps(Workspace& ws) {
         if(source.dump(-1).size()>budget||edits.dump(-1).size()>budget)throw std::length_error("graph draft input exceeds size budget");
         const std::string id=d.id;
         for(const auto& e:edits.items())if(!e.isObject())throw std::invalid_argument("every draft command must be an object");
-        if(id=="modeling"){
+        if(id=="ai"){
+            (void)lib::readAiPlanning(source);
+            auto& defs=source.member("definitions").itemsMut();
+            for(const auto& e:edits.items()){
+                lib::ai_data::keys(e,"edit",{"action","definition","value"});
+                const auto operation=e.getStr("action");
+                const auto key=lib::ai_data::field(e,"edit","definition");
+                const auto found=std::find_if(defs.begin(),defs.end(),[&](const Json& v){return lib::ai_data::field(v,"definition","id")==key;});
+                if(operation=="deleteDefinition"){
+                    if(found==defs.end()||e.has("value"))throw std::invalid_argument("Missing definition or unexpected value");
+                    defs.erase(found);
+                }else if(operation=="replaceDefinition"||operation=="addDefinition"){
+                    const auto parsed=lib::readAiDefinition(e["value"],"edit.value");
+                    if(parsed.id!=key)throw std::invalid_argument("AI edit must preserve definition ID");
+                    if(operation=="addDefinition"){
+                        if(found!=defs.end()||defs.size()>=1024)throw std::invalid_argument("Duplicate or too many AI definitions");
+                        defs.push_back(e["value"]);
+                    }else{if(found==defs.end())throw std::invalid_argument("Definition missing");*found=e["value"];}
+                }else throw std::invalid_argument("Unsupported AI definition edit");
+            }
+        }else if(id=="modeling"){
             // Reuse native model document transaction; build/validate separately below.
             for(const auto& e:edits.items()){
                 if(e.getStr("op")=="setProperty")graph_properties::set("modeling",graph_draft::entry(source,"nodes",e.getStr("node")),e);
@@ -278,7 +324,11 @@ inline void registerGraphOps(Workspace& ws) {
     ws.registerOp({"graph_save","Explicit native save; respects domain revision contracts. No apply, bake or runtime execution.",schema,[&ws](const Json& p){
         const auto& d=domain(p);auto q=candidate(d,p);q.set("name",named(p)["name"]);
         const std::string guard=d.concurrency;
-        if(guard=="expected-or-create"){
+        if(guard=="expected-project-lifetime"){
+            if(!p["expectedProjectLifetime"].isString()||!p.has("expected")||(!p["expected"].isNull()&&!p["expected"].isObject()))
+                throw std::invalid_argument("AI save requires project lifetime and original graph (null for create)");
+            q.set("expectedProjectLifetime",p["expectedProjectLifetime"]);q.set("expected",p["expected"]);
+        }else if(guard=="expected-or-create"){
             if(p["expected"].isObject())q.set("expected",p["expected"]);
             else if(!p["expected"].isNull() || (!p.has("expected") && !p.getBool("allowUnversionedWrite")))
                 throw std::invalid_argument("expected original document or explicit create-only consent required");
