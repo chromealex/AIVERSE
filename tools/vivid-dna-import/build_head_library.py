@@ -122,7 +122,7 @@ class Geometry:
         self.accessors.append(item)
         return index
 
-    def mesh(self, xyz, uv, ids, faces, tangent=None):
+    def mesh(self, xyz, uv, ids, faces, tangent=None, *, actor_face=None):
         # Compute normals across UV splits, then split only for texture coordinates.
         aligned = xyz[:,ids,:]
         a,b,c = (aligned[:,faces[:,k]] for k in range(3))
@@ -133,6 +133,11 @@ class Geometry:
                 np.add.at(normals[n], ids[faces[:,k]], area[n])
         normals = normals[:,ids,:]
         normals /= np.maximum(np.linalg.norm(normals,axis=2,keepdims=True),1e-12)
+        if actor_face is not None:
+            from facial_folds import refine
+            rig, base, channels = actor_face
+            aligned,normals,uv,faces,weights = refine(
+                aligned,normals,uv,faces,base[ids],rig.weights[ids],channels)
         origin = aligned[0]
         attrs = dict(POSITION=self.store(origin), NORMAL=self.store(normals[0]), TEXCOORD_0=self.store(uv,"VEC2"))
         if tangent is not None:
@@ -144,7 +149,10 @@ class Geometry:
             attrs["TANGENT"] = self.store(np.column_stack([along,np.ones(len(along))]),"VEC4")
         targets = [dict(POSITION=self.store(points-origin), NORMAL=self.store(normal-normals[0]))
                    for points,normal in zip(aligned,normals)]
-        return dict(attributes=attrs,indices=self.store(faces.flatten(),"SCALAR"),targets=targets)
+        part = dict(attributes=attrs,indices=self.store(faces.flatten(),"SCALAR"),targets=targets)
+        if actor_face is not None:
+            rig.bind_weights(part,weights)
+        return part
 
 
 def build(folder, data, assets, sex, recipes, actors=False):
@@ -180,9 +188,9 @@ def build(folder, data, assets, sex, recipes, actors=False):
     rim = rim[base[rim,1]<6.1]
     if not actors:
         head[:,rim,1] = head[:,rim,1].min(axis=1,keepdims=True)-.002
-    parts = {"Head":geometry.mesh(head, uv, ids, faces)}
+    parts = {"Head":geometry.mesh(head, uv, ids, faces,
+                                  actor_face=(rig,base,channels) if rig else None)}
     if rig:
-        rig.bind(parts["Head"], ids)
         outfit = sex.lower()+"_casualsuit01"
         clothes = {"Outfit":outfit, "Shoes":"shoes01"}
         masked = set()

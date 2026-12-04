@@ -1,0 +1,19 @@
+2026-12-04 Apple M3 Ultra, Studio Debug Metal. Local run vmx8n0jfn.
+Final VividActors fold.mMOR1T/VividActors.zip SHA256 d8e7f1fb4a9280bb1c52d078c4638d5a66dc95f19eee96f03ac0b725dc376f24
+Load ms {'iris': 5358, 'ama': 3236, 'luca': 3160}, sampled peak Studio RSS 1634928 KiB excluding helpers.
+Previous run vmx8mmoox sampled 1491088 KiB. Whole-process change, not an isolated asset measurement.
+Speech with no PNG requests during timing windows
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.65 18.04 2.8 3.43
+ama 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.61 18.07 2.31 3.18
+luca 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.36 18.23 2.38 2.0
+
+204 original snapshots. ffprobe confirmed three 21-sample quarter-speed smile sequences,
+three 24-sample idle and three 18-sample speech clips. Sparse timestamps, no interpolation.
+Inspected Iris, Ama and Luca. Compare vmx8mmoox with vmx8n0jfn under neutral light.
+At a max RGB difference over 8/255, Ama frontal neutral changed 0 pixels, smile 232.
+Luca frontal neutral changed 4, smile 167. Iris framing drifted, no pixel match claim.
+The cheek crease is visible in three-quarter view. Lower lid relief is subtle.
+Trial vmx8mxqxj had steep local changes on compressed triangles. The final builder
+checks added relief against the matching posed surface on all 14 source identities
+for smile, laugh and squint. Underlying pose compression remains. Arbitrary mixtures
+and extreme custom edits are not exhaustively tested. Shared profiles, no MH parity.

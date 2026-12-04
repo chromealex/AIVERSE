@@ -144,6 +144,9 @@ class Rig:
                 w = (self.weights[a[:,:3].astype(int)]*a[:,3:6,None]).sum(axis=1)
         else:
             w = self.weights[ids]
+        self.bind_weights(part,w)
+
+    def bind_weights(self, part, w):
         joints = np.argsort(-w,axis=1,kind="stable")[:,:4]
         weights = np.maximum(np.take_along_axis(w,joints,axis=1),0)
         total = weights.sum(axis=1,keepdims=True)

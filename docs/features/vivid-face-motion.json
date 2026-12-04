@@ -27,6 +27,7 @@
     "docs/evidence/vivid-face-motion-host.txt",
     "docs/evidence/vivid-face-motion-mac.json",
     "docs/evidence/vivid-face-motion-mac.log.txt",
+    "docs/evidence/vivid-fold-host.txt",
     "docs/evidence/vivid-transition-host.txt",
     "docs/evidence/vivid-transition-mac.json",
     "docs/evidence/vivid-transition-mac.log.txt",
@@ -89,13 +90,15 @@
     "engine/character/vivid/HumanPreviewAnimation.h",
     "skills/editor/aiverse-human-creator/SKILL.md",
     "tests/vivid/REFERENCE.md",
+    "tests/vivid/facial_folds.py",
     "tests/vivid/hair_geometry.py",
     "tests/vivid/head_library.py",
     "tests/vivid/human_appearance.cpp",
     "tests/vivid/reference_report.py",
     "tools/vivid-dna-import/HEADS-LICENSE.txt",
     "tools/vivid-dna-import/actor_rig.py",
-    "tools/vivid-dna-import/build_head_library.py"
+    "tools/vivid-dna-import/build_head_library.py",
+    "tools/vivid-dna-import/facial_folds.py"
   ],
   "traits": {
     "editable": true,
@@ -106,7 +109,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Actor articulation including bilateral cheek and lower lid response, pose blending, mouth attachments, close-up camera and timing. Blend preview expressions through interrupted transitions and preserve paused inspection.",
+      "note": "Actor articulation including bilateral cheek and lower lid response, pose blending, mouth attachments, close-up camera and timing. Blend preview expressions through interrupted transitions and preserve paused inspection. Refine facial topology locally and blend cheek and lower-lid folds with expressions.",
       "evidence": [
         "engine/character/vivid/HumanPreviewAnimation.h",
         "tools/vivid-dna-import/build_head_library.py",
@@ -114,7 +117,8 @@
         "apps/studio-native/StudioScene.cpp",
         "apps/studio-web/src/panels/HumanPreviewAnimationControls.tsx",
         "apps/studio-native/StudioFacialGpuPreview.cpp",
-        "apps/studio-native/StudioFacialGpuPreview.h"
+        "apps/studio-native/StudioFacialGpuPreview.h",
+        "tools/vivid-dna-import/facial_folds.py"
       ]
     },
     "architecture": {
@@ -159,7 +163,8 @@
         "apps/studio-web/tests/vividReference.tsx",
         "docs/evidence/vivid-face-motion-host.txt",
         "docs/evidence/vivid-cheek-host.txt",
-        "docs/evidence/vivid-transition-host.txt"
+        "docs/evidence/vivid-transition-host.txt",
+        "docs/evidence/vivid-fold-host.txt"
       ]
     },
     "inspector": {
@@ -197,7 +202,8 @@
         "docs/evidence/vivid-face-motion-mac.log.txt",
         "tests/vivid/reference_report.py",
         "docs/evidence/vivid-cheek-host.txt",
-        "docs/evidence/vivid-transition-host.txt"
+        "docs/evidence/vivid-transition-host.txt",
+        "docs/evidence/vivid-fold-host.txt"
       ]
     },
     "platforms": {
@@ -244,7 +250,9 @@
         "docs/evidence/vivid-face-motion-mac.log.txt",
         "docs/evidence/vivid-cheek-mac.log.txt",
         "docs/evidence/vivid-transition-host.txt",
-        "docs/evidence/vivid-transition-mac.log.txt"
+        "docs/evidence/vivid-transition-mac.log.txt",
+        "tests/vivid/facial_folds.py",
+        "docs/evidence/vivid-fold-host.txt"
       ]
     },
     "handoff": {
