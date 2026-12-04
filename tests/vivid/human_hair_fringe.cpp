@@ -55,6 +55,24 @@ void fringes() {
     req(f.coverageFringe && f.alpha == render::AlphaMode::Blend && f.alphaCutoff == 0.4f && !f.castShadow && f.transparent,
         "fringe: blended, cutoff of its twin, no shadow");
     req(f.baseColor.x == 0.2f && f.shading == render::ShadingModel::Hair, "fringe follows the look of its source");
+    auto fitted = materials;
+    fitted[1].name = "Hair";
+    fitted[2].name = "Hair#vivid-fringe";
+    fitted[1].humanProfile = {.25f,.43f};
+    for (int i=0; i<2; ++i) {
+        req(syncHumanHairFringes(fitted,HairCardLayout::FittedQuarterAtlas)==1, "paired fitted cards");
+        req(fitted[1].humanProfile.x==6.25f && fitted[2].humanProfile.x==6.25f &&
+            fitted[1].humanProfile.y==.43f && fitted[2].coverageFringe, "footprint profile on both passes");
+    }
+    syncHumanHairFringes(fitted);
+    req(fitted[1].humanProfile.x==.25f, "authored layout restores shine");
+    fitted[1].humanProfile.x=2.25f;
+    syncHumanHairFringes(fitted,HairCardLayout::FittedQuarterAtlas);
+    req(fitted[2].humanProfile.x==2.25f, "procedural strips preserve coverage mode");
+    fitted[1].humanProfile.x=.25f;
+    fitted[1].alpha=render::AlphaMode::Blend;
+    syncHumanHairFringes(fitted,HairCardLayout::FittedQuarterAtlas);
+    req(fitted[1].humanProfile.x==.25f && !fitted[2].coverageFringe, "unpaired source stays unfiltered");
     // The GPU material state must tell the twins apart (a fringe never batches with its source).
     auto plain = f; plain.coverageFringe = false;
     req(render::gpuMaterialStateHash(m, f) != render::gpuMaterialStateHash(m, plain), "coverageFringe in the material hash");
@@ -104,7 +122,7 @@ void shaderParity() {
     // The SUBSURFACE permutation still finds its anchors in the VIVID-edited model shader (skin scattering).
     std::string fs = glsl, ms = msl;
     req(render::subsurface::injectGlsl(fs) && render::subsurface::injectMsl(ms), "subsurface injection anchors intact");
-    for (const char* key : {"vividHair(", "vividHairDiffuse(", "keyLight(", "caustic", "veinMask", "a2S", "m_misc.x < 0.0"}) {
+    for (const char* key : {"vividHair(", "vividHairDiffuse(", "cardFootprint", "fiberLight", "0.060625", "keyLight(", "caustic", "veinMask", "a2S", "m_misc.x < 0.0"}) {
         const std::string mslKey = std::string(key) == "m_misc.x < 0.0" ? "m.misc.x < 0.0" : key;
         req(glsl.find(key) != std::string::npos, "GLSL model shader lacks a VIVID term");
         req(msl.find(mslKey) != std::string::npos, "MSL model shader lacks a VIVID term (GLSL/MSL out of step)");

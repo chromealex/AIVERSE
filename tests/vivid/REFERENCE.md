@@ -19,3 +19,7 @@ From the repository root, summarize the log and optionally encode nine local VIV
 ```sh
 python3.12 -B tests/vivid/reference_report.py "$LOG" --encode "$RUN_JSON"
 ```
+
+Compare two `--hair` runs from the same 678 × 576 viewport with `python3.12 -B tests/vivid/hair_samples.py BEFORE.json AFTER.json` in the generator environment. This reports isolated dark samples with at least seven neighbours brighter by more than 35 grayscale levels in fixed rectangles. Inspect framing, density and highlights separately. The first actor can shift slightly while loading. A lower count alone does not establish visual quality.
+
+For 24 idle samples per actor use `python3.12 -B tests/vivid/hair_samples.py --idle BEFORE.json AFTER.json` with two full runs. This measures isolated dots across sampled poses. It does not measure frame-to-frame flicker at native playback speed.

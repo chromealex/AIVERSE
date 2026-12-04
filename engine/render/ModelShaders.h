@@ -407,7 +407,14 @@ void main() {
     // draw and its blended fringe (MU2 misc.x < 0) agree and distant strands fade instead of flickering.
     if (m_uv1.y > 3.5 && m_uv1.y < 4.5 && m_uv1.z > 1.5) {
         float cover;
-        if (m_uv1.z > 3.5) {
+        if (m_uv1.z > 5.5) {
+            // Fitted hair: the card spans 0.2425 in U. When it is narrower
+            // than four pixels, let the paired fringe take over gradually.
+            // The cap has its own continuous UVs below the strand tiles.
+            float cardFootprint = max(fwidth(v_uv.x), 0.0001);
+            float strandArea = min(1.0, 0.060625 / cardFootprint);
+            cover = mix(strandArea, 1.0, smoothstep(0.93, 0.95, v_uv.y));
+        } else if (m_uv1.z > 3.5) {
             float across = v_uv.x * 210.0, cell = floor(across), band = fract(v_uv.y * 6.0);
             float h = fract(sin(cell * 12.9898 + floor(v_uv.y * 6.0) * 4.1) * 43758.5453);
             float len = 0.35 + 0.5 * fract(h * 7.31), t = clamp((band - 0.08) / len, 0.0, 1.0);
@@ -755,6 +762,12 @@ void main() {
         vec3 strandT = normalize(v_tan.xyz);
         float width = clamp(m_uv1.w, 0.0, 1.0);
         float hairStrength = clamp(m_uv1.z - 2.0 * floor(m_uv1.z * 0.5), 0.0, 1.0);   // +2 / +4: procedural coverage modes
+        if (m_uv1.z > 5.5) {
+            // Preserve the atlas's longitudinal pigment variation in the
+            // reflection, too. Otherwise an entire ribbon glints uniformly.
+            float fiberLight = smoothstep(0.12, 0.62, tb.r);
+            hairStrength *= 0.42 + 0.58 * fiberLight;
+        }
         vec3 Lk; vec3 Ck = keyLight(v_wpos, n, Lk);
         col += diff * (sun * sh * (vividHairDiffuse(strandT, n, L) - ndl) + Ck * (vividHairDiffuse(strandT, n, Lk) - max(dot(n, Lk), 0.0)));
         col += (sun * sh * vividHair(strandT, n, L, V, base.rgb, width) + Ck * vividHair(strandT, n, Lk, V, base.rgb, width)) * hairStrength;
@@ -1299,7 +1312,14 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
     // Procedural hair-card coverage (2 strands, 4 lashes) shared by the alpha-tested draw and its fringe.
     if (m.uv1.y > 3.5 && m.uv1.y < 4.5 && m.uv1.z > 1.5) {
         float cover;
-        if (m.uv1.z > 3.5) {
+        if (m.uv1.z > 5.5) {
+            // Fitted hair: the card spans 0.2425 in U. When it is narrower
+            // than four pixels, let the paired fringe take over gradually.
+            // The cap has its own continuous UVs below the strand tiles.
+            float cardFootprint = max(fwidth(in.uv.x), 0.0001f);
+            float strandArea = min(1.0f, 0.060625f / cardFootprint);
+            cover = mix(strandArea, 1.0f, smoothstep(0.93f, 0.95f, in.uv.y));
+        } else if (m.uv1.z > 3.5) {
             float across = in.uv.x * 210.0f, cell = floor(across), band = fract(in.uv.y * 6.0f);
             float h = fract(sin(cell * 12.9898f + floor(in.uv.y * 6.0f) * 4.1f) * 43758.5453f);
             float len = 0.35f + 0.5f * fract(h * 7.31f), t = clamp((band - 0.08f) / len, 0.0f, 1.0f);
@@ -1616,6 +1636,12 @@ inline const char* kModelMSLPart2 =
         float3 strandT = normalize(in.tan.xyz);
         float width = clamp(m.uv1.w, 0.0f, 1.0f);
         float hairStrength = clamp(m.uv1.z - 2.0f * floor(m.uv1.z * 0.5f), 0.0f, 1.0f);
+        if (m.uv1.z > 5.5) {
+            // Preserve the atlas's longitudinal pigment variation in the
+            // reflection, too. Otherwise an entire ribbon glints uniformly.
+            float fiberLight = smoothstep(0.12f, 0.62f, tb.r);
+            hairStrength *= 0.42 + 0.58 * fiberLight;
+        }
         float3 Lk; float3 Ck = keyLight(lu, tex9, in.wpos, n, Lk);
         col += diff * (sun * sh * (vividHairDiffuse(strandT, n, L) - ndl) + Ck * (vividHairDiffuse(strandT, n, Lk) - max(dot(n, Lk), 0.0f)));
         col += (sun * sh * vividHair(strandT, n, L, V, base.rgb, width) + Ck * vividHair(strandT, n, Lk, V, base.rgb, width)) * hairStrength;

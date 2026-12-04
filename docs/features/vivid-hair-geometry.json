@@ -3,6 +3,7 @@
   "id": "vivid-hair-geometry",
   "owner": "vivid",
   "changed_paths": [
+    "apps/studio-native/StudioFacialGpuPreview.cpp",
     "apps/studio-web/tests/vividHeads.tsx",
     "apps/studio-web/tests/vividReference.mjs",
     "apps/studio-web/tests/vividReference.tsx",
@@ -36,6 +37,7 @@
     "docs/evidence/vivid-roots-mac.log.txt",
     "docs/evidence/vivid-skin-detail-mac.json",
     "docs/evidence/vivid-skin-detail-mac.log.txt",
+    "docs/evidence/vivid-strand-filter-host.txt",
     "docs/evidence/vivid-transition-mac.json",
     "docs/evidence/vivid-transition-mac.log.txt",
     "docs/features/adaptive-exercises.json",
@@ -90,9 +92,13 @@
     "docs/handoff/studio-html5/vivid-hair-geometry.md",
     "docs/vivid-creator.md",
     "docs/vivid.md",
+    "engine/character/vivid/HumanHairFringe.h",
+    "engine/render/ModelShaders.h",
     "skills/editor/aiverse-human-creator/SKILL.md",
     "tests/vivid/REFERENCE.md",
     "tests/vivid/hair_geometry.py",
+    "tests/vivid/hair_samples.py",
+    "tests/vivid/human_hair_fringe.cpp",
     "tools/vivid-dna-import/HEADS-LICENSE.txt",
     "tools/vivid-dna-import/README.md",
     "tools/vivid-dna-import/build_head_library.py",
@@ -107,7 +113,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Fitted hair geometry and generated diffuse atlas for five styles. Recess the scalp beneath tapered roots and vary lock direction and density around the temples and part.",
+      "note": "Fitted hair geometry and generated diffuse atlas for five styles. Recess the scalp beneath tapered roots and vary lock direction and density around the temples and part. Filter narrow paired cards in Studio by screen footprint and vary highlights across locks.",
       "evidence": [
         "tools/vivid-dna-import/hair_geometry.py",
         "tools/vivid-dna-import/build_head_library.py",
@@ -119,7 +125,10 @@
         "apps/studio-web/src/panels/HumanPortraitLibrary.tsx",
         "apps/studio-web/src/panels/headLibrary.ts",
         "apps/studio-native/StudioFacialGpuPreview.cpp",
-        "apps/studio-native/StudioScene.cpp"
+        "apps/studio-native/StudioScene.cpp",
+        "engine/render/ModelShaders.h",
+        "engine/character/vivid/HumanHairFringe.h",
+        "apps/studio-native/StudioFacialGpuPreview.cpp"
       ]
     },
     "architecture": {
@@ -167,7 +176,8 @@
         "apps/studio-web/src/panels/HumanPortraitLibrary.tsx",
         "tests/vivid/hair_geometry.py",
         "docs/evidence/vivid-roots-host.txt",
-        "apps/studio-web/tests/vividReference.tsx"
+        "apps/studio-web/tests/vividReference.tsx",
+        "docs/evidence/vivid-strand-filter-host.txt"
       ]
     },
     "inspector": {
@@ -205,7 +215,8 @@
         "docs/evidence/vivid-hair-geometry-mac.log.txt",
         "docs/evidence/vivid-hair-geometry-host.txt",
         "tests/vivid/human_appearance.cpp",
-        "docs/evidence/vivid-roots-host.txt"
+        "docs/evidence/vivid-roots-host.txt",
+        "docs/evidence/vivid-strand-filter-host.txt"
       ]
     },
     "platforms": {
@@ -260,7 +271,10 @@
         "docs/evidence/vivid-transition-mac.log.txt",
         "docs/evidence/vivid-fold-mac.log.txt",
         "docs/evidence/vivid-roots-host.txt",
-        "docs/evidence/vivid-roots-mac.log.txt"
+        "docs/evidence/vivid-roots-mac.log.txt",
+        "tests/vivid/human_hair_fringe.cpp",
+        "docs/evidence/vivid-strand-filter-host.txt",
+        "tests/vivid/hair_samples.py"
       ]
     },
     "handoff": {

@@ -1260,8 +1260,8 @@
         {
           "id": "vivid-hair-geometry", "status": "done", "date": "2026-12-04",
           "title": "Геометрия причёсок VIVID", "titleEn": "VIVID hair geometry",
-          "text": "Подогнать пряди к форме головы, добавить тонкие волоски на лбу и висках и разделить силуэты пяти причёсок.",
-          "textEn": "Fit locks to head shapes, soften the hairline and distinguish five styles."
+          "text": "Подогнать пряди к форме головы, добавить тонкие волоски на лбу и висках и разделить силуэты пяти причёсок и смягчить тонкие пряди на расстоянии.",
+          "textEn": "Fit five hairstyles to editable heads and filter thin strands using their projected width."
         },
         {
           "id": "vivid-portrait-detail", "status": "done", "date": "2026-12-04",

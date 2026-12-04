@@ -269,7 +269,7 @@ bool StudioFacialGpuPreview::sync(
         }
         if(binding.appearance())vivid::applyHumanAppearance(*prepared.model,*binding.appearance());
         if(binding.face() && binding.face()->isPortraitLibrary())
-            vivid::syncHumanHairFringes(prepared.model->materials);
+            vivid::syncHumanHairFringes(prepared.model->materials,vivid::HairCardLayout::FittedQuarterAtlas);
         if(!binding.appearanceOnly() && !newSession.configure(*prepared.model,binding.document(),
                                  binding.scalars(),ikTargets,error))
             throw std::runtime_error(error);
@@ -357,7 +357,8 @@ bool StudioFacialGpuPreview::editInPlace(gfx::Device& device,render::Renderer3D&
         if(lookChanged) {
             model_->materials=pristine_->materials;
             if(appearance)vivid::applyHumanAppearance(*model_,*appearance);
-            if(shape && shape->isPortraitLibrary())vivid::syncHumanHairFringes(model_->materials);
+            if(shape && shape->isPortraitLibrary())
+                vivid::syncHumanHairFringes(model_->materials,vivid::HairCardLayout::FittedQuarterAtlas);
             model_->markMaterialChanged();
             renderer.invalidateModelCachesFor(model_);
             appliedLook_=look;
