@@ -253,6 +253,9 @@ enum class OrderType : uint8_t { Move, AttackMove, Attack, Patrol, Gather, Retur
                                  Merge,      // walk to `target` and merge with it
                                  Reclaim };  // take the unit `target` apart for its cost (FieldOps.cpp)
 
+// Opt-in Gather order parameter for an exact resource node and one delivery.
+ // Stored in the existing Order.param field; ordinary auto-repeat is unchanged.
+inline constexpr int32_t kGatherOnceParam = -2;
 struct Order {
     OrderType type = OrderType::Move;
     Entity target = kNullEntity;

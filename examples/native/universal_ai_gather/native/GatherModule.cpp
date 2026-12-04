@@ -1,0 +1,227 @@
+#include "GatherModule.h"
+#include <aiverselib/BehaviorAuthoredEcs.h>
+#include <array>
+#include <set>
+
+namespace {
+using namespace aiverse;
+using namespace aiverse::lib;
+using namespace ai_gather_demo;
+namespace g=aiverse::game;
+constexpr std::uint32_t gatherAction=1,deliveryGoal=3;
+constexpr systems::MemoryConfig memoryConfig{16,40};
+struct Agent {Entity actor;std::uint32_t definition;};
+struct Slot {Entity object;std::int64_t key;};
+constexpr std::uint8_t seat=2;
+
+std::uint32_t after(std::uint32_t tick,std::uint32_t delay){
+    return tick>UINT32_MAX-delay?UINT32_MAX:tick+delay;
+}
+bool authorized(const World& world,Entity actor,Entity slot,Entity object,std::uint64_t action,
+                std::span<const Agent> agents,std::span<const Slot> slots){
+    return action==gatherAction&&slot==object&&world.alive(actor)&&world.alive(object)&&
+        std::any_of(agents.begin(),agents.end(),[&](const auto& a){return a.actor==actor;})&&
+        std::any_of(slots.begin(),slots.end(),[&](const auto& s){return s.object==object;});
+}
+class GatherLab final:public g::NativeModule {
+public:
+    void setup(g::GameCore& game,Simulation& sim,g::NativeState&,const Json& config)const override {
+        using namespace ai_data;
+        keys(config,"gatherLab",{"planning","actors","nodes","base"});
+        if(game.systems()||!game.rules().scriptedAI||game.state(sim).grid.surf)
+            throw std::invalid_argument("Gather Lab requires shared planar orders and exclusive scripted AI");
+        auto authored=readAiPlanning(required(config,"gatherLab","planning"));
+        if(!authored.sharedBudget||authored.capture)fail("gatherLab","shared planning budget required; capture disabled");
+        for(const auto& d:authored.definitions){
+            if(d.actions.size()!=1||d.actions.front().id!=gatherAction)
+                fail("gatherLab.planning","expected one Gather action");
+            for(const auto facts:{AiFacts{0},AiFacts{1}}){
+                const auto decision=evaluateAiDefinition(d,facts,{1,0},{});
+                if(decision.status!=AiPlanStatus::Found||decision.action!=(facts?0u:gatherAction))
+                    fail("gatherLab.planning","definition does not match delivery goal");
+            }
+        }
+        auto& world=sim.world();const World& read=world;
+        const auto placed=[&](std::uint32_t index){
+            if(index>=game.mapPlaced().size()||!read.alive(game.mapPlaced()[index]))
+                fail("gatherLab","invalid placed entity");
+            return game.mapPlaced()[index];
+        };
+        const auto base=placed(field(config,"gatherLab","base",0,65535));
+        const auto resource=game.rules().findResource("ore");
+        const auto* baseOwner=read.tryGetConst<Owner>(base);
+        const auto* baseUnit=read.tryGetConst<g::Unit>(base);
+        if(resource<0||resource>=32||!baseOwner||baseOwner->player!=seat||!baseUnit||
+           baseUnit->type>=game.rules().types.size()||
+           !(game.rules().types[baseUnit->type].dropoffMask&(1u<<resource))||
+           game.rules().resources[resource].kind!=g::ResourceKind::Stock)
+            fail("gatherLab.base","expected own stock resource dropoff");
+        std::vector<Agent> agents;std::vector<Slot> slots;std::set<std::uint64_t> seen{base.packed()};
+        const auto& actorRows=array(required(config,"gatherLab","actors"),"gatherLab.actors",16);
+        const auto& nodeRows=array(required(config,"gatherLab","nodes"),"gatherLab.nodes",16);
+        if(actorRows.empty()||nodeRows.empty())fail("gatherLab","actors and nodes required");
+        for(std::size_t i=0;i<actorRows.size();++i){
+            const auto p=at("gatherLab.actors",i);const auto& row=actorRows[i];
+            keys(row,p,{"placedIndex","definition"});
+            const auto e=placed(field(row,p,"placedIndex",0,65535));
+            const auto definition=field(row,p,"definition");
+            if(!aiGameOrderActor(game,sim,e,seat)||!read.tryGetConst<g::Cargo>(e)||
+               !seen.insert(e.packed()).second||std::none_of(authored.definitions.begin(),authored.definitions.end(),
+                   [&](const auto& d){return d.id==definition;}))fail(p,"ineligible or duplicate actor");
+            const auto* unit=read.tryGetConst<g::Unit>(e);
+            if(std::none_of(game.rules().types[unit->type].gathers.begin(),game.rules().types[unit->type].gathers.end(),
+                [&](const auto& def){return def.res==resource&&def.carry.raw>0;}))fail(p,"missing ore gather capability");
+            agents.push_back({e,definition});
+        }
+        for(std::size_t i=0;i<nodeRows.size();++i){
+            const auto e=placed(u32(nodeRows[i],at("gatherLab.nodes",i),0,65535));
+            const auto* stock=read.tryGetConst<g::ResourceStock>(e);
+            const auto* unit=read.tryGetConst<g::Unit>(e);
+            const auto* tr=read.tryGetConst<Transform>(e);
+            if(!seen.insert(e.packed()).second||!stock||stock->res!=resource||!unit||
+               unit->type>=game.rules().types.size()||!tr||!stock->infinite||
+               game.rules().types[unit->type].structure||game.rules().types[unit->type].dropoffMask)
+                fail("gatherLab.nodes","expected distinct nonblocking infinite stock nodes");
+            slots.push_back({e,static_cast<std::int64_t>(i+1)});
+        }
+        std::sort(agents.begin(),agents.end(),[](auto a,auto b){return a.actor.packed()<b.actor.packed();});
+        std::vector<Entity> candidates;systems::Quantities capacity;
+        registerAiSmartSlotComponent(sim);
+        sim.registerPersistentResource<GatherBook>("demo.ai.gather.book",1);
+        sim.registerPersistentResource<AiInteractionLeaseScope>("demo.ai.gather.leases",1);
+        sim.registerPersistentComponent<GatherProgress>("demo.ai.gather.progress",1);
+        world.setResource<GatherBook>();world.setResource<AiInteractionLeaseScope>();
+        for(const auto& s:slots){
+            // One real resource entity doubles as its single authored slot.
+            world.add<AiSmartSlotComponent>(s.object,AiSmartSlotComponent{s.object,s.key,gatherAction,1});
+            candidates.push_back(s.object);capacity.emplace(s.key,1);
+        }
+        sim.addPersistentLoadValidator("demo.ai.gather.scope",[capacity,agents,slots](const World& w,std::string& reason){
+            const auto* book=w.resourceConst<GatherBook>();const auto* scope=w.resourceConst<AiInteractionLeaseScope>();
+            if(!book||!scope||!aiInteractionScopeMatches(book->book,*scope)||
+               book->book.tickets.size()!=scope->leases.size()){
+                reason="Gather reservation scope differs";return false;
+            }
+            for(const auto& lease:scope->leases)
+                if(!aiInteractionTicketMatches(book->book,lease)||!capacity.contains(lease.ref.capacityKey)||
+                   std::none_of(agents.begin(),agents.end(),[&](const auto& a){return a.actor==lease.ref.actor;})||
+                   std::none_of(slots.begin(),slots.end(),[&](const auto& s){return s.object==lease.ref.slot&&
+                       s.object==lease.object&&s.key==lease.ref.capacityKey;})||lease.action!=gatherAction){
+                    reason="Gather lease outside authored scope";return false;
+                }
+            for(const auto& [key,amount]:capacity){
+                (void)amount;std::size_t used=0;
+                for(const auto& lease:scope->leases)if(lease.ref.capacityKey==key)++used;
+                if(used>1){reason="Gather slot capacity exceeded";return false;}
+            }
+            return true;
+        });
+        // GameCore orders, movement and visibility run before these native
+        // stages. Count only the real owner deposit event, never planner effects.
+        sim.addSystem("demo.ai.gather.observe",[agents,slots,candidates,capacity,base,resource,&game](Simulation& current){
+            auto& w=current.world();const World& read=w;
+            auto* book=w.resource<GatherBook>();auto* scope=w.resource<AiInteractionLeaseScope>();
+            if(!book||!scope)return;
+            const auto permit=[&](const World& r,Entity a,Entity slot,Entity object,std::uint64_t action){
+                return authorized(r,a,slot,object,action,agents,slots);
+            };
+            const auto cleanup=reconcileAiGameGatherSlots(game,current,book->book,*scope,256,permit);
+            if(!cleanup.valid)throw std::runtime_error("Gather lease reconciliation failed");
+            const auto tick=current.tick();
+            for(const auto& a:agents){
+                auto* p=w.tryGet<GatherProgress>(a.actor);
+                auto* input=w.tryGet<AiPlanningInputComponent>(a.actor);
+                auto* participant=w.tryGet<AiBudgetParticipant>(a.actor);
+                if(!p||!input||!participant)continue;
+                input->sampleTick=UINT32_MAX;participant->sampleTick=UINT32_MAX;p->candidateTick=UINT32_MAX;
+                if(!aiGameOrderActor(game,current,a.actor,seat))continue;
+                const auto* cargo=read.tryGetConst<g::Cargo>(a.actor);
+                const auto* orders=read.tryGetConst<g::Orders>(a.actor);
+                if(!cargo||!orders)continue;
+                if(p->inFlight){
+                    const bool deposited=std::any_of(current.events().begin(),current.events().end(),[&](const auto& ev){
+                        return ev.type==g::kEvGathered&&ev.player==seat&&ev.a==a.actor&&ev.b==base&&ev.value==resource;
+                    });
+                    if(deposited){
+                        if(p->delivered<deliveryGoal)++p->delivered;
+                        p->inFlight=false;p->retryAt=tick;
+                    }else if(orders->queue.empty()){
+                        p->inFlight=false;p->retryAt=after(tick,10);
+                    }else if(orders->queue.front().type==g::OrderType::Gather&&
+                        orders->queue.front().param==g::kGatherOnceParam&&
+                        std::none_of(scope->leases.begin(),scope->leases.end(),[&](const auto& l){return l.ref.actor==a.actor;})){
+                        // Expired or unauthorized exact Gather: use normal Stop.
+                        Command stop;stop.tick=tick;stop.player=seat;stop.type=g::kCmdStop;stop.units={a.actor};
+                        game.applyCommand(current,stop);
+                        p->retryAt=after(tick,10);continue;
+                    }else continue;
+                }
+                if(!aiGameOrderIdle(read,a.actor)||cargo->amount.raw>0||tick<p->retryAt)continue;
+                if(p->delivered>=deliveryGoal){
+                    input->facts=1;input->revision=p->revision;input->sampleTick=tick;
+                    participant->revision=p->revision;participant->sampleTick=tick;continue;
+                }
+                const auto* unit=read.tryGetConst<g::Unit>(a.actor);
+                const auto* tr=read.tryGetConst<Transform>(a.actor);
+                if(!unit||!tr)continue;
+                const auto& type=game.rules().types[unit->type];
+                auto& grid=game.state(current).grid;
+                const auto ranked=observeAiGameGatherSlots(game,current,a.actor,seat,gatherAction,candidates,
+                    p->memory,memoryConfig,book->book,capacity,AiQueryConfig{},16,1,4096,permit,
+                    [&](const World& r,Entity,Entity slot,Entity object)->std::optional<AiQueryCandidate>{
+                        const auto* desc=r.tryGetConst<AiSmartSlotComponent>(slot);
+                        const auto* target=r.tryGetConst<Transform>(object);
+                        if(!desc||!target)return {};
+                        std::vector<Vec3> path;
+                        const bool reachable=grid.findPath(tr->pos,target->pos,type.pathLayer,path,2048,
+                            g::MapGrid::clearanceFor(type.radius));
+                        // Actual owner path, not a second solver or Euclidean reachability.
+                        Fixed distance{};auto previous=tr->pos;
+                        for(const auto& point:path){distance+=(point-previous).xz().length();previous=point;}
+                        return AiQueryCandidate{static_cast<std::uint64_t>(desc->capacityKey),desc->tags,
+                            static_cast<std::int32_t>(std::clamp<std::int64_t>(distance.floorInt(),0,1000000)),0,0,reachable};
+                    });
+                if(ranked.status!=AiQueryStatus::Complete||ranked.ranked.empty()){p->retryAt=after(tick,10);continue;}
+                const auto best=std::find_if(slots.begin(),slots.end(),[&](const auto& s){return std::uint64_t(s.key)==ranked.ranked.front().id;});
+                if(best==slots.end())continue;
+                const auto* stamp=read.tryGetConst<AiDispatchComponent>(a.actor);
+                const bool consumed=stamp&&stamp->stamp.consumed&&stamp->stamp.revision==p->revision;
+                if(consumed||p->object!=best->object||p->key!=best->key){
+                    if(p->revision==UINT64_MAX)continue;
+                    ++p->revision;
+                }
+                p->object=best->object;p->slot=best->object;p->key=best->key;p->candidateTick=tick;
+                input->facts=0;input->revision=p->revision;input->sampleTick=tick;
+                participant->revision=p->revision;participant->sampleTick=tick;
+            }
+        });
+        installAiAuthoredRuntime(sim,std::move(authored));
+        for(const auto& a:agents){
+            world.add<GatherProgress>(a.actor);
+            world.add<AiBudgetParticipant>(a.actor,AiBudgetParticipant{aiChannelBit(AiChannel::Planning)});
+            world.add<AiPlanningInputComponent>(a.actor,AiPlanningInputComponent{a.definition,0,{1,0}});
+            world.add<AiPlanningIntentComponent>(a.actor);world.add<AiDispatchComponent>(a.actor);
+        }
+        sim.addSystem("demo.ai.gather.dispatch",[agents,slots,capacity,&game](Simulation& current){
+            auto& w=current.world();
+            auto* book=w.resource<GatherBook>();auto* scope=w.resource<AiInteractionLeaseScope>();
+            if(!book||!scope)return;
+            for(std::size_t i=0;i<agents.size();++i){
+                const auto& a=agents[i];auto* p=w.tryGet<GatherProgress>(a.actor);
+                if(!p||p->inFlight||p->delivered>=deliveryGoal||p->candidateTick!=current.tick())continue;
+                const auto ticket=static_cast<std::int64_t>((std::uint64_t(current.tick())+1)*256+i);
+                const auto result=dispatchAiGameGatherSlot(game,current,a.actor,seat,p->slot,p->key,p->object,
+                    gatherAction,ticket,1200,p->memory,book->book,capacity,*scope,
+                    [&](const World& r,Entity actor,Entity slot,Entity object,std::uint64_t action){
+                        return authorized(r,actor,slot,object,action,agents,slots);
+                    });
+                if(result.receipt){
+                    if(p->accepted!=UINT32_MAX)++p->accepted;
+                    p->inFlight=true;
+                }else if(result.status==AiDispatchStatus::Refused)p->retryAt=after(current.tick(),10);
+            }
+        });
+    }
+};
+}
+std::unique_ptr<aiverse::game::NativeModule> createAiGatherLab(){return std::make_unique<GatherLab>();}

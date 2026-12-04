@@ -1318,6 +1318,13 @@ void GameCore::applyCommand(Simulation& sim, const Command& cmd) {
             break;
         case kCmdGather:
             if (t.gathers.empty()) break;
+            if (cmd.param == kGatherOnceParam) {
+                // Never reinterpret a stale exact-node request as field gather
+                // or an arbitrary Return order.
+                if (!o.target.valid() || !w.has<ResourceStock>(o.target)) break;
+                o.type = OrderType::Gather; o.param = kGatherOnceParam;
+                issue(sim, e, o, queue); break;
+            }
             if (o.target.valid() && w.has<ResourceStock>(o.target)) { o.type = OrderType::Gather; issue(sim, e, o, queue); }
             else if (o.target.valid()) { o.type = OrderType::Return; issue(sim, e, o, queue); }
             else { o.type = OrderType::Gather; o.target = kNullEntity; o.param = -1; issue(sim, e, o, queue); } // field at point

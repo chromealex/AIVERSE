@@ -103,7 +103,8 @@ AiGameOrderDelivery dispatchAiGameOrder(game::GameCore& owner,Simulation& sim,En
             const auto* transform=read.tryGetConst<Transform>(proposed->target);
             if(!transform)return false;
             point=transform->pos;point.y=Fixed{};
-            expected=game::OrderType::Gather;cmd.type=game::kCmdGather;cmd.target=proposed->target;cmd.point=point;break;
+            expected=game::OrderType::Gather;cmd.type=game::kCmdGather;cmd.target=proposed->target;cmd.point=point;
+            cmd.param=game::kGatherOnceParam;break;
         }
         default:return false;
         }
@@ -114,7 +115,8 @@ AiGameOrderDelivery dispatchAiGameOrder(game::GameCore& owner,Simulation& sim,En
         const auto target=proposed->kind==AiGameOrderKind::Gather?proposed->target:kNullEntity;
         if(!read.alive(e)||!orders||orders->queue.size()!=1)return false;
         const auto& order=orders->queue.front();
-        if(order.type!=expected||order.target!=target||order.point!=point)return false;
+        if(order.type!=expected||order.target!=target||order.point!=point||
+           (expected==game::OrderType::Gather&&order.param!=game::kGatherOnceParam))return false;
         out.receipt=AiGameOrderReceipt{e,tick,action,revision,proposed->kind,target,point};
         return true;
     });
@@ -130,6 +132,7 @@ inline bool verifyAiGameOrderReceipt(const World& world,Entity actor,std::uint32
        !orders||orders->queue.size()!=1)return false;
     const auto& order=orders->queue.front();
     const auto type=receipt.kind==AiGameOrderKind::Move?game::OrderType::Move:game::OrderType::Gather;
-    return order.type==type&&order.target==receipt.target&&order.point==receipt.point;
+    return order.type==type&&order.target==receipt.target&&order.point==receipt.point&&
+        (type!=game::OrderType::Gather||order.param==game::kGatherOnceParam);
 }
 } // namespace aiverse::lib

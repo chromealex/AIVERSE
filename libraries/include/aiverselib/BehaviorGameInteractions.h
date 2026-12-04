@@ -120,7 +120,7 @@ AiSmartCleanupResult reconcileAiGameGatherSlots(game::GameCore& owner,Simulation
             const auto* o=w.tryGetConst<Owner>(l.ref.actor);
             const auto* orders=w.tryGetConst<game::Orders>(l.ref.actor);
             return o&&orders&&!orders->queue.empty()&&orders->queue.front().type==game::OrderType::Gather&&
-                orders->queue.front().target==l.object&&
+                orders->queue.front().target==l.object&&orders->queue.front().param==game::kGatherOnceParam&&
                 aiGameGatherTarget(owner,sim,l.ref.actor,o->player,l.object)&&
                 authorize(w,l.ref.actor,l.ref.slot,l.object,l.action);
         });

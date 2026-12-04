@@ -1,0 +1,104 @@
+{
+  "schema": 1,
+  "tickCredits": 128,
+  "desiredPeriod": 1,
+  "sharedBudget": {
+    "planning": 128,
+    "environment": 0,
+    "influence": 0,
+    "director": 0,
+    "learned": 0,
+    "social": 0,
+    "negotiation": 0
+  },
+  "definitions": [
+    {
+      "id": 1,
+      "kind": "goap",
+      "stateBudget": 32,
+      "workBudget": 128,
+      "actions": [
+        {
+          "id": 1,
+          "cost": 1,
+          "requires": {
+            "no": "1"
+          },
+          "set": "1"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "kind": "htn",
+      "stateBudget": 32,
+      "workBudget": 128,
+      "actions": [
+        {
+          "id": 1,
+          "cost": 1,
+          "requires": {
+            "no": "1"
+          },
+          "set": "1"
+        }
+      ],
+      "root": 100,
+      "methods": [
+        {
+          "id": 1,
+          "task": 100,
+          "requires": {
+            "yes": "1"
+          },
+          "subtasks": []
+        },
+        {
+          "id": 2,
+          "task": 100,
+          "requires": {
+            "no": "1"
+          },
+          "subtasks": [
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "kind": "tree",
+      "stateBudget": 32,
+      "workBudget": 128,
+      "actions": [
+        {
+          "id": 1,
+          "cost": 1,
+          "requires": {
+            "no": "1"
+          },
+          "set": "1"
+        }
+      ],
+      "nodes": [
+        {
+          "kind": "selector",
+          "children": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "condition",
+          "condition": {
+            "yes": "1"
+          }
+        },
+        {
+          "kind": "intent",
+          "action": 1
+        }
+      ]
+    }
+  ]
+}

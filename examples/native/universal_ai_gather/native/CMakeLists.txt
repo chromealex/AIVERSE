@@ -1,0 +1,2 @@
+aiverse_native_module(ID ai_gather_lab VERSION 1 ENTRY createAiGatherLab SOURCES GatherModule.cpp)
+aiverse_native_use_libraries(aiverse_native_ai_gather_lab behavior)

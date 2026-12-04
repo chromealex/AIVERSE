@@ -1,0 +1,13 @@
+{
+  "name": "Universal AI: Gather Laboratory",
+  "id": "org.aiverse.universal_ai.gather",
+  "version": "1.0",
+  "module": "game",
+  "rules": "rules.json",
+  "maps": [
+    {
+      "file": "maps/gather.json",
+      "title": "Three planners, two shared resource slots"
+    }
+  ]
+}
