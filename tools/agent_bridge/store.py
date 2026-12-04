@@ -1,6 +1,7 @@
 """Durable, provider-independent debug feedback mailbox. Not a game authority."""
 import base64
 import hashlib
+import hmac
 import json
 import re
 import secrets
@@ -65,6 +66,16 @@ def png(value):
 
 def digest(value):
     return hashlib.sha256(value).hexdigest()
+
+
+def proposal_auth_message(feedback_id, envelope, expires):
+    """Canonical ASCII fields. Device bearer is a session-scoped MAC key."""
+    s = envelope["scope"]
+    return "\n".join(("AIVERSE-BRIDGE-PROPOSAL-1", feedback_id, s["buildSha"],
+                      s["projectHash"], s["sessionId"], str(s["runtimeEpoch"]),
+                      envelope["patchId"], envelope["payloadSha256"],
+                      str(envelope["baseRevision"]), str(envelope["tick"]),
+                      envelope["kind"], envelope["target"], str(expires))).encode("ascii")
 
 
 def encode(value):
@@ -279,12 +290,16 @@ class Store:
 
     def get_patch(self, token, patch_id):
         with self.transaction() as db:
-            sid = self._scope(db,token,"device")["id"]
+            scope = self._scope(db,token,"device")
+            sid = scope["id"]
             row = db.execute("SELECT envelope,payload,status,feedback FROM bridge_patches WHERE session=? AND id=?",
                              (sid,patch_id)).fetchone()
             require(row is not None and row["status"]=="queued","patch not queued")
-            return {"feedback_id":row["feedback"],"envelope":json.loads(row["envelope"]),"payload":encode(row["payload"]),
-                    "status":"proposal_only","requires_local_approval":True}
+            envelope=json.loads(row["envelope"])
+            expires=min(scope["expires"],int(time.time())+120)
+            mac=hmac.new(token.encode("ascii"),proposal_auth_message(row["feedback"],envelope,expires),hashlib.sha256).hexdigest()
+            return {"feedback_id":row["feedback"],"envelope":envelope,"payload":encode(row["payload"]),
+                    "expires":expires,"mac":mac,"status":"proposal_only","requires_local_approval":True}
 
     def report_patch(self, token, patch_id, status, receipt):
         require(status in ("accepted","rejected","rolled_back","failed") and isinstance(receipt,str)
