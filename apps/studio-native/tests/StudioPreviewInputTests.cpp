@@ -10,6 +10,10 @@ int main(){
     AIVERSE_TEST_CHECK(orbit.yaw!=c.yaw&&orbit.pitch!=c.pitch&&orbit.x==c.x);
     const auto pan=b.apply(plan,{s}).camera;
     AIVERSE_TEST_CHECK(pan.yaw==plan.yaw&&pan.pitch==plan.pitch&&pan.x!=plan.x);
+    s.keys[size_t(I::Key::LeftShift)]=true;
+    const auto shifted=a.apply(c,{s}).camera;
+    AIVERSE_TEST_CHECK(shifted.x!=c.x&&shifted.yaw==c.yaw);
+    s.keys[size_t(I::Key::LeftShift)]=false;
     s.buttons=4;AIVERSE_TEST_CHECK(a.apply(c,{s}).camera.x!=c.x);
     s.buttons=2;AIVERSE_TEST_CHECK(a.apply(c,{s}).camera.yaw!=c.yaw);
     s={};s.wheel=100;AIVERSE_TEST_CHECK(a.apply(c,{s}).camera.distance>c.distance);
@@ -19,6 +23,7 @@ int main(){
     s.keys[size_t(I::Key::LeftShift)]=true;AIVERSE_TEST_CHECK(a.apply(c,{s}).camera.z<fly.z);
     s={};s.keys[size_t(I::Key::F)]=true;AIVERSE_TEST_CHECK(a.apply(c,{s}).focus);
     AIVERSE_TEST_CHECK(!a.apply(c,{s}).focus);
+    AIVERSE_TEST_CHECK(!b.apply(c,{}).focus);
     I::Sample clear;clear.cancel=true;AIVERSE_TEST_CHECK(a.apply(c,{clear}).camera==c);
     AIVERSE_TEST_CHECK(a.apply(c,{s}).focus);
     s={};s.dx=5000;bool rejected=false;

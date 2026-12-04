@@ -69,11 +69,13 @@ public:
         flow_.activateContext(c.ortho?"PreviewOrtho":"PreviewPerspective");
         bool focus=false;
         for(const auto& s:samples){
-            if(s.cancel){cancel();continue;}
+            if(s.cancel){cancel();focus=false;continue;}
             for(size_t i=1;i<s.keys.size();++i)flow_.setControl({Device::Keyboard,int(i)},s.keys[i]?1.f:0.f);
             for(int i=0;i<3;++i)flow_.setControl({Device::MouseButton,i},(s.buttons&(1u<<i))?1.f:0.f);
             flow_.addDelta({Device::MouseAxis,0},float(s.dx));flow_.addDelta({Device::MouseAxis,1},float(s.dy));
-            flow_.addDelta({Device::MouseWheel,1},float(s.wheel));flow_.update(float(s.seconds));
+            flow_.addDelta({Device::MouseWheel,1},float(s.wheel));
+            for(const auto& event:flow_.update(float(s.seconds)))
+                if(event.action=="Focus"&&event.phase==Phase::Triggered)focus=true;
             const auto pan=value("Pan"),orbit=value("Orbit"),look=value("Look"),move=value("Move"),zoom=value("Zoom");
             if(look.actuated()){
                 const auto old=offset(c);c.yaw=wrap(c.yaw-look.x*.35);c.pitch=std::clamp(c.pitch+look.y*.35,-89.,89.);
@@ -91,7 +93,6 @@ public:
             }
             if(zoom.actuated())c.distance=std::clamp(c.distance*std::exp(std::clamp(zoom.x*.0015,-2.,2.)),.1,1e6);
             c.x=std::clamp(c.x,-1e6,1e6);c.y=std::clamp(c.y,-1e6,1e6);c.z=std::clamp(c.z,-1e6,1e6);
-            const auto* state=flow_.state("Focus");focus=focus||(state&&state->triggered);
         }
         return {c,focus};
     }

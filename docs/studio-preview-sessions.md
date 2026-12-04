@@ -43,7 +43,7 @@ export function MapReview({project}: {project: string}) {
 }
 ```
 
-Actual frame pixels are shown inside the owning panel. Click selects locally; left drag orbits, middle/Shift drag pans, right drag looks around, wheel zooms, WASD/QE translates, Shift accelerates, F focuses selected bounds. Focus uses conservative rigid geometry bounds. Inspector is read-only. CPU picking approximates rigid geometry, not an exact rendered ID buffer; deformation, material alpha and LOD parity are not certified.
+Actual frame pixels are shown inside the owning panel. Click selects locally; native InputFlow maps left drag to orbit (perspective) or pan (orthographic), middle/Shift drag to pan, right drag to look, wheel to zoom, WASD/QE to translate, Shift to accelerate and F to focus selected bounds. Focus uses conservative rigid geometry bounds. Inspector is read-only. CPU picking approximates rigid geometry, not an exact rendered ID buffer; deformation, material alpha and LOD parity are not certified.
 
 ## Native bridge / MCP contract
 
@@ -125,3 +125,5 @@ Also build and test apps/studio-web. Native GPU fixture is registered for macOS 
 ## Preview InputFlow
 
 C++ per-session InputFlow resolves navigation. DOM adapters submit physical snapshots (`cancel`, `buttons` DOM mask 0..7, `keys` DOM codes KeyA..KeyZ and ShiftLeft/Right, `dx`, `dy`, `wheel` CSS pixels, `height` CSS pixels, `seconds` 0..0.1). Cancellation needs only `cancel:true`. Other samples require every field. Call input after previous frame retirement and before next submission. Programmatic update remains supported. Picking still uses the existing frame-scoped RPC; physical picking migration and profile UI remain pending. No MCP device injection, no authored changes.
+
+Both the shared React viewport and Hospital SDK development panel now use the native endpoint for navigation; no fallback to browser camera motion. Keyboard Focus uses a one-shot Triggered event, not the sticky held state. Explicit camera updates preserve physical input state until the next sample/cancellation. The package dependency pin is deliberately unchanged pending combined acceptance.
