@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 4h main Scene persistent touch/pad InputFlow context and shared pad adapter authored; consumers/acceptance pending.",
+      "note": "Stage 4i composite Scene touch/pad physical adapter and shared profile implemented; native fallback and acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -197,7 +197,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage4d-unified-keyboard-profile.md",
         "docs/agent-handoffs/studio-preview-sessions-stage4e-device-profile.md",
         "docs/agent-handoffs/studio-preview-sessions-stage4f-device-settings-ui.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage4g-device-profile-consumers.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage4g-device-profile-consumers.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage4h-scene-device-context.md"
       ]
     },
     "documentation": {
@@ -330,7 +331,8 @@
     "docs/agent-handoffs/studio-preview-sessions-stage4e-device-profile.md",
     "docs/agent-handoffs/studio-preview-sessions-stage4f-device-settings-ui.md",
     "apps/studio-native/StudioNavigationDeviceInput.h",
-    "docs/agent-handoffs/studio-preview-sessions-stage4g-device-profile-consumers.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage4g-device-profile-consumers.md",
+    "docs/agent-handoffs/studio-preview-sessions-stage4h-scene-device-context.md"
   ],
   "traits": {
     "editable": false,

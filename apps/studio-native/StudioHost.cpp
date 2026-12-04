@@ -61,6 +61,7 @@ namespace aiverse::studio {
 namespace fs = std::filesystem;
 
 namespace {
+std::vector<StudioPreviewInput::Sample> readPreviewInput(const Json& p);
 fs::path previewInputProfilePath(){
     // Editor-only user preferences, never a project/gameplay asset.
     const auto root=platform::userDataDir();

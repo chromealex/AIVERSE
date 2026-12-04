@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { shortcutKey } from '../keyboard';
 import { Box } from 'lucide-react';
+import type { StudioPreviewTouch, StudioPreviewPad } from '../types';
 import { invoke, nativeConnected, onNativeEvent } from '../bridge';
 import { SCENE_TOOL_KEYS } from './SceneToolbar';
 import SceneAxisGizmo from './SceneAxisGizmo';
@@ -28,6 +29,9 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
   const flying = useRef(false);
   const handleInFlight = useRef(false);
   const physicalButtons=useRef(0);
+  const touchIds=useRef(new Set<number>());
+  const padIndex=useRef<number|null>(null);
+  const padInFlight=useRef(false);
   const [navigationKeys,setNavigationKeys]=useState<string[]>(DEFAULT_NAV_KEYS);
   const effectiveKeys=useRef<string[]|null>(null);
   const [swapMouse,setSwapMouse]=useState(false);
@@ -153,7 +157,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
     let lastTick=0;
     let inFlight=false;
     const focused=()=>!!element.current?.matches(':focus-within');
-    const clear=()=>{keys.clear();boost=alt=command=ctrl=false;lastTick=0;void send({kind:'cameraPhysical',cancel:true});};
+    const clear=()=>{keys.clear();boost=alt=command=ctrl=false;lastTick=0;padIndex.current=null;touchIds.current.clear();void send({kind:'cameraPhysical',cancel:true});};
     const updateModifiers=(event:KeyboardEvent)=>{boost=event.shiftKey;alt=event.altKey;command=event.metaKey;ctrl=event.ctrlKey;};
     const keyboard=(codes:string[],elapsedMs:number,shift:boolean)=>send({kind:'cameraPhysical',device:'keyboard',buttons:physicalButtons.current,alt,command,ctrl,shift,keys:codes,elapsedMs});
     const keydown=(event:KeyboardEvent)=>{
@@ -192,7 +196,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
     const visibility=()=>{if(document.hidden)blur();};
     const tick=(now:number)=>{
       frame=requestAnimationFrame(tick);
-      if (!focused() || document.hidden || !document.hasFocus()) {if(keys.size||drag.current)blur();return;}
+      if (!focused() || document.hidden || !document.hasFocus()) {if(keys.size||drag.current||touchIds.current.size||padIndex.current!==null)blur();return;}
       if(keys.size===0){lastTick=0;return;}
       // Fly keys stop as soon as the right button is released; arrows always move.
       if (!flying.current) for (const key of [...keys]) if (!ARROW_KEYS.has(key)) keys.delete(key);
@@ -220,7 +224,43 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
       document.removeEventListener('visibilitychange',visibility);
     };
   },[active,native,gpuReady,send]);
+  // Browser pad ownership is restricted to the focused Scene.
+  useEffect(()=>{
+    if(!active||!native||!gpuReady||!document.documentElement.classList.contains('native-composite'))return;
+    let last=performance.now(),frame=0;
+    const poll=(now:number)=>{
+      frame=requestAnimationFrame(poll);
+      if(now-last<32)return;
+      const seconds=Math.min(.1,(now-last)/1000);last=now;
+      const node=element.current;
+      const owns=!!node&&document.activeElement===node&&!document.hidden&&document.hasFocus()&&
+        !drag.current&&!roadPointer.current&&!areaPointer.current&&!touchIds.current.size&&!dockDragActive();
+      let pad:Gamepad|undefined;
+      if(owns)try{
+        pad=Array.from(navigator.getGamepads?.()??[]).find((p):p is Gamepad=>!!p&&p.connected&&p.mapping==='standard'&&p.axes.length>=4&&p.buttons.length>=17);
+      }catch{ /* Native WebViews may disable the browser API. */ }
+      if(padInFlight.current)return;
+      const submit=(snapshot:StudioPreviewPad,dt:number)=>{
+        padInFlight.current=true;
+        void send({kind:'cameraDevice',device:'pad',pad:snapshot,seconds:dt}).finally(()=>{padInFlight.current=false;});
+      };
+      if(padIndex.current!==null&&padIndex.current!==pad?.index){
+        padIndex.current=null;submit({connected:false},0);return;
+      }
+      if(pad){
+        padIndex.current=pad.index;
+        submit({connected:true,axes:pad.axes.slice(0,4),buttons:pad.buttons.slice(0,17).map(b=>b.value)},seconds);
+      }
+    };
+    frame=requestAnimationFrame(poll);
+    return()=>{cancelAnimationFrame(frame);padIndex.current=null;touchIds.current.clear();void send({kind:'cameraDevice',cancel:true});};
+  },[active,native,gpuReady,send]);
   const composite = () => native && document.documentElement.classList.contains('native-composite');
+  const touchSample=(event:React.PointerEvent<HTMLElement>,phase:StudioPreviewTouch['phase'])=>{
+    const rect=event.currentTarget.getBoundingClientRect();
+    const bound=(v:number)=>Math.max(-32768,Math.min(32768,v));
+    void send({kind:'cameraDevice',device:'touch',touch:{phase,id:event.pointerId,x:bound(event.clientX-rect.left),y:bound(event.clientY-rect.top)}});
+  };
   const physical=(event:{buttons:number;altKey:boolean;metaKey:boolean;ctrlKey:boolean;shiftKey:boolean}):PhysicalModifiers=>({
     buttons:event.buttons&7,alt:event.altKey,command:event.metaKey,ctrl:event.ctrlKey,shift:event.shiftKey
   });
@@ -250,6 +290,10 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
       width:bounds.width,height:bounds.height});
   }
   function cancelPointer(event:React.PointerEvent<HTMLElement>){
+    if(event.pointerType==='touch'){
+      if(touchIds.current.has(event.pointerId)){touchIds.current.clear();void send({kind:'cameraDevice',cancel:true});setNavigationActive(false);}
+      return;
+    }
     if(roadPointer.current?.id===event.pointerId)roadPointer.current=null;
     const area=areaPointer.current;
     if(area){
@@ -263,9 +307,16 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
   return <section ref={element} className={'viewport' + (native && active && gpuReady ? ' viewport-native' : '')}
     aria-label={native && active ? 'Native Scene viewport' : 'Viewport placeholder'}
     tabIndex={0}
+    style={{touchAction:'none'}}
     onContextMenu={event=>{ event.preventDefault(); if (native && active && event.shiftKey) onSceneMenu(event); }}
     onPointerDown={event => {
       if (!composite() || !active || !gpuReady) return;
+      if(event.pointerType==='touch'){
+        if(drag.current||roadPointer.current||areaPointer.current||touchIds.current.size>=2||touchIds.current.has(event.pointerId))return;
+        event.preventDefault();event.currentTarget.focus({preventScroll:true});event.currentTarget.setPointerCapture(event.pointerId);
+        touchIds.current.add(event.pointerId);setNavigationActive(true);touchSample(event,'begin');return;
+      }
+      if(touchIds.current.size)return;
       if (event.button === 2 && event.shiftKey) return;
       event.currentTarget.focus();
       if(areaPointer.current || roadPointer.current || drag.current)return;
@@ -302,6 +353,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
       event.currentTarget.setPointerCapture(event.pointerId);
     }}
     onPointerMove={event => {
+      if(event.pointerType==='touch'){if(touchIds.current.has(event.pointerId))touchSample(event,'move');return;}
       const road=roadPointer.current;
       if(road && event.pointerId===road.id){
         if(Math.hypot(event.clientX-road.x,event.clientY-road.y)>=5)road.moved=true;
@@ -330,6 +382,12 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
       } else if (state.moved && state.mode==='navigation') sendDelta(dx,dy,physical(event));
     }}
     onPointerUp={event => {
+      if(event.pointerType==='touch'){
+        if(!touchIds.current.delete(event.pointerId))return;
+        touchSample(event,'end');if(!touchIds.current.size)setNavigationActive(false);
+        if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);
+        return;
+      }
       const road=roadPointer.current;
       if(road && event.pointerId===road.id && event.button===0){
         roadPointer.current=null;
@@ -371,7 +429,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
     onPointerCancel={cancelPointer}
     onLostPointerCapture={cancelPointer}
     onWheel={event => {
-      if (!composite() || !active || !gpuReady) return;
+      if (!composite() || !active || !gpuReady||touchIds.current.size) return;
       // Normalize physical wheel units; InputFlow decides zoom vs fly speed.
       const wheel=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?event.currentTarget.clientHeight:1);
       void invoke('studio.viewportInput',{kind:'cameraPhysical',device:'wheel',...physical(event),buttons:physicalButtons.current,
@@ -381,7 +439,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
     }}>
     {navigationReady && <div className="studio-scene-nav-help" aria-hidden="true">
       {navigationActive?(flying.current?'Flythrough · '+navigationKeys.slice(0,6).join('/')+' · Shift faster · Wheel speed':'Navigating Scene')
-        :(swapMouse?'MMB':'RMB')+' fly ('+navigationKeys.slice(0,6).join('/')+') · Alt+LMB orbit · '+(swapMouse?'RMB':'MMB')+' / Alt+Cmd+LMB pan · Wheel / Alt+'+(swapMouse?'MMB':'RMB')+' zoom · '+navigationKeys[6]+' focus'}
+        :(swapMouse?'MMB':'RMB')+' fly ('+navigationKeys.slice(0,6).join('/')+') · Alt+LMB orbit · '+(swapMouse?'RMB':'MMB')+' / Alt+Cmd+LMB pan · Wheel / Alt+'+(swapMouse?'MMB':'RMB')+' zoom · '+navigationKeys[6]+' focus · Touch: drag / pinch · Pad: camera'}
     </div>}
     {navigationReady && speedVisible && <div className="studio-scene-fly-speed" role="status">
       Camera speed ×{flySpeed.toFixed(flySpeed < 1 ? 2 : 1)}</div>}

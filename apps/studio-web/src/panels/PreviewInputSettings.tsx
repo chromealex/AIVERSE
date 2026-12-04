@@ -34,7 +34,7 @@ export default function PreviewInputSettings(){
   const duplicatePad=new Set(devices.padButtons).size!==devices.padButtons.length;
   return <details className="ptp__ctx" onToggle={e=>{if(e.currentTarget.open&&!info&&!busy&&nativeConnected())void load();}}>
     <summary>Studio camera navigation · local user profile</summary>
-    <p className="ptp__hint">Shared by Scene and native SDK/Studio previews, separate from gameplay. Scene uses the profile at Studio startup; previews use it on open. Focus overrides an overlapping Scene tool shortcut. Primary mouse selection and Shift+right-click context menu stay fixed. Gamepad bindings apply to preview sessions; main Scene gamepad routing is not yet available.</p>
+    <p className="ptp__hint">Shared by Scene and native SDK/Studio previews, separate from gameplay. Scene uses the profile at Studio startup; previews use it on open. Focus overrides an overlapping Scene tool shortcut. Primary mouse selection and Shift+right-click context menu stay fixed. Gamepad bindings apply to Scene and previews when the input device is available.</p>
     {!nativeConnected()?<p>Native Studio required.</p>:<>
       {info?.bindings.map((b,i)=><label className="ptp__row" key={b.id}><span>{b.label}</span>
         <select className="au-input" disabled={busy} value={keys[i]} onChange={e=>setKeys(old=>old.map((k,n)=>n===i?e.target.value:k))}>
@@ -47,7 +47,7 @@ export default function PreviewInputSettings(){
           <select className="au-input" disabled={busy} value={devices.swapMouse?'swap':'default'} onChange={e=>setDevices(old=>({...old,swapMouse:e.target.value==='swap'}))}>
             <option value="default">Right / Middle</option><option value="swap">Middle / Right</option>
           </select></label>
-        <h4>Gamepad · preview</h4>
+        <h4>Gamepad</h4>
         <label className="ptp__row"><span>Move / Look</span>
           <select className="au-input" disabled={busy} value={devices.swapSticks?'swap':'default'} onChange={e=>setDevices(old=>({...old,swapSticks:e.target.value==='swap'}))}>
             <option value="default">Left stick / Right stick</option><option value="swap">Right stick / Left stick</option>
