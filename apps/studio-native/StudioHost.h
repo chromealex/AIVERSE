@@ -11,6 +11,7 @@
 #include "apps/studio-native/StudioRenderThread.h"
 #include "apps/studio-native/StudioPreviewRenderer.h"
 #include "apps/studio-native/StudioPreviewWebOwners.h"
+#include "apps/studio-native/StudioPreviewPackageScopes.h"
 #include "engine/data/Json.h"
 #include "StudioWizardDictation.h"
 #include "engine/platform/Platform.h"
@@ -133,6 +134,12 @@ public:
     void handleMessage(const std::string& json,StudioPreviewWebOwners::View sender=0);
     // Shell calls before native WebView navigation, destruction or redock.
     void closePreviewWebView(StudioPreviewWebOwners::View sender);
+    // Native package loader integration seam, UI thread only. Reserve before
+    // exposing the dedicated view to script; grant only after installed-package
+    // verification and host policy. Never register the trusted shell here.
+    void reservePreviewPackageView(StudioPreviewWebOwners::View sender);
+    void authorizePreviewPackageView(StudioPreviewWebOwners::View sender,StudioPreviewPackageScopes::Grant grant);
+    void forgetDestroyedPreviewPackageView(StudioPreviewWebOwners::View sender);
     // The main web view finished loading: the --project / last project opens now (the UI can show the splash).
     void webReady();
     void setPendingProject(const std::string& path) { pendingProject_ = path; }
@@ -343,6 +350,7 @@ private:
     std::atomic<bool> previewNeedsService_{false};
     std::map<PreviewId,PreviewBinding> previewBindings_; // UI thread only
     StudioPreviewWebOwners previewWebOwners_;
+    StudioPreviewPackageScopes previewPackageScopes_;
     bool textureGraphWork_=false;
     std::string textureGraphScope_,textureGraphError_;
     std::mutex renderIoMutex_;                         // guards renderInputs_ / renderOutputs_

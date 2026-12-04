@@ -658,6 +658,7 @@ void StudioHost::closePreviewOwner(PreviewId owner){
     std::erase_if(previewBindings_,[&](const auto& item){return item.second.owner==owner;});
 }
 bool StudioHost::retirePreviewRenderer(){
+    previewPackageScopes_.revokeAll();
     previewWebOwners_.clear();
     previewBindings_.clear();
     if(!previewRenderer_)return true;
@@ -5675,7 +5676,23 @@ void StudioHost::afterSessionReply(const Json& req, const Json& reply) {
     if (documentChangingMethods().count(method) || (method=="studio.projectRule" && req["params"].has("value")) || ((method == "studio.op" || method == "studio.contextAction") && reply["result"].getBool("changed")))
         sendEvent("document.changed", "");
 }
+void StudioHost::reservePreviewPackageView(StudioPreviewWebOwners::View sender){
+    if(!previewWebOwners_.sessions(sender).empty())
+        throw std::invalid_argument("Package view must be reserved before any preview mounts");
+    previewPackageScopes_.reserve(sender);
+}
+void StudioHost::authorizePreviewPackageView(StudioPreviewWebOwners::View sender,StudioPreviewPackageScopes::Grant grant){
+    if(!*alive_||projectLoading_||grant.project!=session_->workspace().project.dir||
+       !previewWebOwners_.sessions(sender).empty())
+        throw std::invalid_argument("Package preview grant requires active project and empty dedicated view");
+    previewPackageScopes_.authorize(sender,std::move(grant));
+}
+void StudioHost::forgetDestroyedPreviewPackageView(StudioPreviewWebOwners::View sender){
+    closePreviewWebView(sender);
+    previewPackageScopes_.forgetDestroyed(sender);
+}
 void StudioHost::closePreviewWebView(StudioPreviewWebOwners::View sender){
+    previewPackageScopes_.revoke(sender);
     for(auto id:previewWebOwners_.sessions(sender)){
         const auto owner=previewWebOwners_.require(sender,id);
         try{closePreviewOwner(owner);}
@@ -5693,6 +5710,8 @@ bool StudioHost::handlePreviewBridge(const Json& req,StudioPreviewWebOwners::Vie
         if(!sender||!p.isObject()||p.has("owner"))
             throw std::invalid_argument("Preview requires a trusted native WebView");
         const auto action=method.substr(std::string("studio.previewSession.").size());
+        const bool package=previewPackageScopes_.restricted(sender);
+        if(package)previewPackageScopes_.check(sender,session_->workspace().project.dir,action);
         auto readId=[&](const char* key)->PreviewId{
             const auto v=p.getStr(key);
             if(!p[key].isString()||v.empty()||v.size()>16||v.find_first_not_of("0123456789")!=std::string::npos)
@@ -5723,6 +5742,8 @@ bool StudioHost::handlePreviewBridge(const Json& req,StudioPreviewWebOwners::Vie
             const auto widget=p.getStr("extensionWidget");
             if(p.has("extensionWidget")&&(!p["extensionWidget"].isString()||widget.empty()||widget.size()>128))
                 throw std::invalid_argument("Invalid preview extension widget");
+            if(package)previewPackageScopes_.checkOpen(sender,session_->workspace().project.dir,
+                    p.getStr("map"),p.has("extensionWidget"),previewWebOwners_);
             const auto viewCamera=camera();
             const auto owner=previewWebOwners_.allocate(sender);
             const auto id=openPreviewSession(owner,viewCamera,p.getStr("map"));
@@ -5755,6 +5776,8 @@ bool StudioHost::handlePreviewBridge(const Json& req,StudioPreviewWebOwners::Vie
             }else if(action=="pick"){
                 if(!p["u"].isNumber()||!p["v"].isNumber())throw std::invalid_argument("Preview pick coordinates required");
                 result=pickPreviewFrame(owner,id,readId("ticket"),readId("generation"),p["u"].toDouble(),p["v"].toDouble());
+                if(package&&result.getBool("available"))
+                    result.set("map",Json::string(requirePreviewBinding(owner,id).relativeMap));
             }else if(action=="poll"){
                 auto frames=pollPreviewFrames(owner);
                 result.set("ready",Json::fromBool(!frames.empty()));
@@ -5787,6 +5810,12 @@ void StudioHost::handleMessage(const std::string& json,StudioPreviewWebOwners::V
     catch (const std::exception& e) { platform_.log(std::string("AIVERSE bridge: bad message: ") + e.what()); return; }
     try {
         if(handlePreviewBridge(req,sender))return;
+        // A dedicated package view, including one whose grant has been
+        // revoked, cannot fall through to the ordinary Studio shell API.
+        if(previewPackageScopes_.restricted(sender)){
+            if(req["id"].isNumber())sendError(req["id"],"Package view cannot invoke Studio shell operations");
+            return;
+        }
         if (handleHostMethod(req)) return;
         const std::string method = req.getStr("method");
         if (method == "studio.contextAction" || method == "studio.contextMenu")
