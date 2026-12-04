@@ -60,8 +60,8 @@ inline Definition fire(){
         smoke.radius={.46f,1.12f,.40f};
         smoke.start=.12f*float(i);smoke.duration=4.2f+.47f*float(i);smoke.period=smoke.duration;
         smoke.strength={.8f,1,.8f,.42f};
-        smoke.taper=.78f;smoke.bend=1.15f;smoke.warp=1;smoke.sheet.rise=1.1f+.24f*float(i);
-        smoke.density=1.35f;smoke.temperature=.4f;smoke.edgePower=1.25f;
+        smoke.taper=.78f;smoke.bend=1.15f;smoke.warp=1;smoke.sheet.rise=1.1f+.24f*float(i);smoke.sheet.twist=i? -1.7f:2.1f;
+        smoke.density=1.8f;smoke.temperature=.4f;smoke.edgePower=1.25f;
         smoke.seed=213+i*107;smoke.minDetail=i?1:0;
         d.parts[d.count++]=smoke;
     }
