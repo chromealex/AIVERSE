@@ -87,7 +87,11 @@ The common MARKUP host now advertises bounded resident plain PBR material candid
 
 ## Stage 5 — procedural texture proposals
 
-Authenticated Kind Texture now selects the shared asynchronous Texture Graph adapter on the existing appearance owner. See docs/livepatch.md Stage 4 for exact bounded payload and output format. Local Preview authorizes preparation; while pending the original material and pause remain, with Cancel preparation. Ready candidates publish only at the owner barrier, then the existing verified paused refresh and accept/rollback. No new transport or platform-specific client. Native GPU capability is required for this initial path; CPU fallback, arbitrary imported images and real multi-platform acceptance remain pending.
+Authenticated Kind Texture now selects the shared asynchronous Texture Graph adapter on the existing appearance owner. See docs/livepatch.md Stage 4 for exact bounded payload and output format. Local Preview authorizes preparation; while pending the original material and pause remain, with Cancel preparation. Ready candidates publish only at the owner barrier, then the existing verified paused refresh and accept/rollback. No new transport or platform-specific client. Stage 6 adds CPU fallback; arbitrary imported images and real multi-platform acceptance remain pending.
+
+## Stage 6 — CPU/GPU Auto
+
+No protocol or plugin changes. The same authenticated Texture proposal uses the shared capability/work heuristic, native GPU generation or CPU evaluation, and falls back on a drained pre-publication GPU failure. CPU uploads reuse the appearance image transaction and original pins. Baseline Web without threads evaluates on an owner callback and may briefly stall UI. Actual upload/rollback and device acceptance on all six platforms remain unverified. See LivePatch Stage 5.
 
 ## Verification
 
