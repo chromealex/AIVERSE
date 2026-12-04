@@ -195,3 +195,5 @@ For packs with relaxed lids run tests/vivid/head_library.py ARCHIVE --lids --rel
 For individual brows, use the matching glTF and <identity>-browNNN.png together. Preserve shared eyebrowNNN.png files referenced by older models. Switching hairstyle retains the identity texture. Blending geometry does not interpolate textures. Run tests/vivid/hair_geometry.py PACK --brows for both packs, then add --compare-brows PREVIOUS_ACTORS NEW_HEADS on the new actor pack to compare against shared maps.
 
 For regional skin colour, keep the matching <identity>-skin-colour.png in sRGB and normal and roughness maps in linear space. In Studio compare forehead, nose and cheeks in neutral and dramatic light before tuning skin.complexion. The base atlas already includes local pigment. Preserve existing skin controls and custom looks.
+
+Request studio.humanCamera with view face after the preview is ready. VIVID actors and imports with FACIAL_L_Eye and FACIAL_R_Eye use the bind pair for framing. Do not apply a second import-specific zoom. Use tests/vivid/REFERENCE.md for paired profile and detail captures in an isolated fixture.

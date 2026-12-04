@@ -14,6 +14,45 @@
 namespace aiverse::studio {
 namespace fs=std::filesystem;
 
+static render::mat4 portraitTransform(const render::Model& model) {
+    const auto extent=model.boundsMax-model.boundsMin;
+    const auto center=(model.boundsMax+model.boundsMin)*.5f;
+    const float scale=2.f/std::max({extent.x,extent.y,extent.z,.0001f});
+    return render::mat4::scale({scale,scale,scale})*
+           render::mat4::translate({-center.x,-center.y,-center.z});
+}
+
+bool StudioFacialGpuPreview::frameEyes(const render::Model& model,render::Camera& camera,
+                                       const vivid::HumanAppearance* appearance) {
+    int left=model.findNode("VividEye_l"),right=model.findNode("VividEye_r");
+    if(left<0 || right<0) {
+        left=model.findNode("FACIAL_L_Eye");
+        right=model.findNode("FACIAL_R_Eye");
+    }
+    if(size_t(left)>=model.bindWorld.size() || size_t(right)>=model.bindWorld.size())return false;
+    const auto world=portraitTransform(model);
+    // Apply the same body edits as submit(), including leg length and height,
+    // but keep the bind pose independent of the selected clip and gaze.
+    auto nodes=model.bindWorld;
+    if(appearance) {
+        if(nodes.size()!=model.nodes.size())return false;
+        try {vivid::applyHumanBody(model,*appearance,nodes);}
+        catch(const std::invalid_argument&) {return false;}
+    }
+    const auto eye=[&](int i){return world.transformPoint(nodes[i].transformPoint({0,0,0}));};
+    const auto a=eye(left),b=eye(right);
+    const float span=render::length(a-b);
+    // Reject coincident helpers, implausible spacing and unconverted rig axes.
+    // The height of a full-body portrait is two preview units.
+    if(!(span>.035f && span<.16f && std::abs(a.x-b.x)>.85f*span &&
+         render::length(a)<1.6f && render::length(b)<1.6f))return false;
+    camera.target=(a+b)*.5f;
+    camera.target.y-=.2f*span;
+    camera.distance=8.f*span;
+    camera.pitch=0.f;
+    return true;
+}
+
 bool StudioFacialGpuPreview::readProjectFile(
         const fs::path& projectRoot,const std::string& key,
         std::string& bytes) {
@@ -441,19 +480,13 @@ bool StudioFacialGpuPreview::submit(
         error="Invalid animated hair guides or shoulder pose";
         return false;
     }
-    const auto a=model_->boundsMin,b=model_->boundsMax;
-    const float dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;
-    const float extent=std::max({dx,dy,dz,0.0001f});
-    const float scale=2.f/extent;
-    const render::float3 center{(a.x+b.x)*.5f,(a.y+b.y)*.5f,(a.z+b.z)*.5f};
     render::ModelDraw draw;
     draw.model=model_;
     draw.pose=&pose_;
     if(!binding.compareOriginal() && binding.appearance())
         draw.materials=mouth_.overrideFor(*model_,pose_,*binding.appearance());
     draw.nodeWorld=&nodeWorld_;
-    draw.world=render::mat4::scale({scale,scale,scale}) *
-               render::mat4::translate({-center.x,-center.y,-center.z});
+    draw.world=portraitTransform(*model_);
     drawWorld_=draw.world;framed_=true;
     renderer.drawModel(draw); // same native Renderer3D, no fake browser face
     if(binding.creatorMode() && hair_) {

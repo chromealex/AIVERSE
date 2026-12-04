@@ -3957,6 +3957,8 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
                 // portrait with the eyes while retaining the chin and hairline.
                 camera_.distance=v=="face"?(actor?.58f:.85f):v=="torso"?2.f:fullDistance;
                 camera_.pitch=v=="face"?.05f:.15f;camera_.yaw=0;camera_.ortho=false;tween_.active=false;
+                if(v=="face")StudioFacialGpuPreview::frameEyes(*facialGpu_.model(),camera_,
+                    facialBinding.appearance()?&*facialBinding.appearance():nullptr);
             }
             // World near=0.5 slices ears and shoulders at the portrait
             // distance of 0.58. Keep the compact depth range local to this pass.

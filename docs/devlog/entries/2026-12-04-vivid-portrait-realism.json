@@ -18,7 +18,8 @@
     "В покое верхние веки Ирис и Амы прикрывают больше радужки. У Юны и Омара сохранилась прежняя форма глаз. Движение при моргании стало короче.",
     "У 14 портретов появились индивидуальные брови. У переносицы волоски направлены вверх, к виску становятся реже. Рисунок сохраняется при смене причёски.",
     "У каждого лица своя карта оттенков кожи. На щеках и переносице появились небольшие различия цвета, на лбу — прерывистые складки. Рельеф пор на носу стал мягче.",
-    "В отдельном окне Character Creator на macOS заголовок располагается справа от системных кнопок. В узкой панели он переносится под них."
+    "В отдельном окне Character Creator на macOS заголовок располагается справа от системных кнопок. В узкой панели он переносится под них.",
+    "Вид «Лицо» учитывает положение глаз, рост и пропорции тела. Общие ракурсы в анфас, три четверти и профиль позволяют сравнивать форму головы при одном масштабе."
   ],
   "bodyEn": [
     "Use Eyes to shade the upper iris and sclera while retaining corneal highlights.",
@@ -30,7 +31,8 @@
     "At rest the upper lids cover more of the iris on Iris and Ama. Yuna and Omar retain their original aperture. Blinks travel a shorter distance.",
     "Each of the 14 portraits has a distinct brow pattern. Hairs rise at the bridge and thin toward the temple. Switching hairstyle preserves the pattern.",
     "Individual face maps add colour variation over the cheeks and bridge of the nose. Forehead creases break up along the brow and pore relief is softer on the nose.",
-    "The standalone Character Creator header clears macOS window controls and moves below them in narrow panels."
+    "The standalone Character Creator header clears macOS window controls and moves below them in narrow panels.",
+    "Face view frames both eyes after body proportion edits. The paired Studio captures show the front, three-quarter and profile views at a common eye scale."
   ],
   "verified": "Проверили оба архива и сравнили портреты при одинаковом освещении в Studio на Metal.",
   "verifiedEn": "Checked both archives and compared portraits under matching Studio lighting on Metal.",

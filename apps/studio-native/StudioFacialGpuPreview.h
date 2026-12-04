@@ -65,6 +65,10 @@ public:
     // Makeup placement in skin UV from the shown character's face geometry
     // (lips, cheeks, eyelids, chin); throws when no face/skin is available.
     Json alignMakeup(const StudioFacialPreviewBinding& binding) const;
+    // Explicit face framing only. Never follow animated joints during playback.
+    // Returns false without modifying the camera if no usable pair is present.
+    static bool frameEyes(const render::Model& model, render::Camera& camera,
+                          const vivid::HumanAppearance* appearance=nullptr);
     // Bind-pose height of the shown character in model units (metres for glTF).
     float baseHeight() const {return model_?model_->boundsMax.y-model_->boundsMin.y:0.f;}
     std::vector<std::string> clipNames() const {std::vector<std::string> out;if(model_)for(const auto& c:model_->clips)if(!c.name.starts_with("__vivid_preview_"))out.push_back(c.name);return out;}
