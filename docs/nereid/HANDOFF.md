@@ -4613,3 +4613,8 @@ Source 24e3a9b35fcedd54e856b60a1535006a0ca3ed5b. Independent optics candidate at
 ## 2026-12-04 • Full-resolution adaptive scene capture
 
 Source a0b197dac26fe7d34728a5ba38c7238de61de78f. Independently gated GLES Low native color+depth transfer retains full current-view resolution, with fullscreen fallback; optional conservative invisible-water capture demand rejection. GL texture metadata reports actual samples and renderbuffer readability. Six isolated Mesa GLES transfers (three sizes, RGBA8/RGBA16F and Depth24) preserved color bytes and sampled depth bits. Copied C++20 UBSan policy PASS: 64 device decisions, 16 range policies, 256 masks; copied Python A/B validators PASS. Full RHI/renderer build, native final-scene parity, CTest, physical FPS and Mac gate not run. Auto approval list empty. See [stage handoff](../agent-handoffs/nereid-adaptive-capture-2026-12-04.md). Roadmap stays in progress.
+
+
+## 2026-12-05 • Adaptive water governor acceptance checkpoint
+
+Code 56d9cf4b7aaab4a61ed78a7aac1648289a731237. GitHub standalone policy run [47434300973](https://github.com/chromealex/AIVERSE/actions/runs/47434300973) PASS: C++20 warnings-as-errors, UBSan, governor/ordered timing/transition/ripple/reflection policy and synthetic Python audit. Native GLES run [47434300851](https://github.com/chromealex/AIVERSE/actions/runs/47434300851) in progress at inspection; earlier superseded runs cancelled. No physical GPU, Metal or merged Mac acceptance claimed. Reconciled existing feature manifest changed-path coverage, left roadmap and full gates open. See [checkpoint](../agent-handoffs/nereid-governor-acceptance-2026-12-05.md). Documentation only; no native CI restart requested.
