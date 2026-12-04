@@ -80,15 +80,18 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Standalone focused C++ check passed locally; full checkout CMake/CTest and native host acceptance not run.",
+      "note": "Exact committed stage-1 core and test passed standalone GCC and Clang Linux Release checks; full checkout CMake/CTest and native host acceptance not run.",
       "evidence": [
-        "apps/studio-native/tests/StudioPreviewSessionsTests.cpp"
+        "apps/studio-native/tests/StudioPreviewSessionsTests.cpp",
+        "docs/agent-handoffs/studio-preview-sessions-stage1.md"
       ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Planned; no runtime acceptance yet.",
-      "evidence": []
+      "status": "pass",
+      "note": "Stage 1 handoff records implementation SHA, actual standalone tests and remaining integration gates.",
+      "evidence": [
+        "docs/agent-handoffs/studio-preview-sessions-stage1.md"
+      ]
     },
     "documentation": {
       "status": "not_run",
@@ -107,7 +110,8 @@
     "docs/devlog/systems.json",
     "apps/studio-native/StudioPreviewSessions.h",
     "apps/studio-native/tests/StudioPreviewSessionsTests.cpp",
-    "apps/studio-native/CMakeLists.txt"
+    "apps/studio-native/CMakeLists.txt",
+    "docs/agent-handoffs/studio-preview-sessions-stage1.md"
   ],
   "traits": {
     "editable": false,
