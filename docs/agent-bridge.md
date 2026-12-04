@@ -34,8 +34,34 @@ Install the optional pinned host SDK from tools/agent_bridge/requirements.txt in
 - Event-driven wake-up is a separate host adapter for active agents supporting that capability. No polling/wake-up or conversation injection implemented. For normal chats, user asks to check the paired feedback.
 - Future native device pairing: short-lived pairing code, consent, runtime epoch, debug packaging, TLS, durable upload retries, polling and local patch verification. Do not reuse the existing game net protocol for an independent development service. Reuse MARKUP and LivePatch owners; no duplicate game authority. Add scoped event streaming and authenticated agent session leases before supporting multiple agent writers.
 
+## Stage 2 — paired Android Debug device
+
+The initial regular standalone Android game client can now be packaged with an explicit Bridge origin and nonsecret build/project identity:
+
+```sh
+aiversebuild --project "$PROJECT_ROOT" --target android --config Debug \
+  --bridge-origin "$BRIDGE_HTTPS_ORIGIN" --bridge-build "$BUILD_SHA" \
+  --bridge-project "$PROJECT_HASH"
+```
+
+The packaging caller supplies and is responsible for matching the actual source SHA and project hash; these are configured identifiers, not a cryptographic attestation of the APK. The origin must be HTTPS with no path/query/credentials. Agent Bridge UI and device code are opt-in Android Debug compile definitions, not an ordinary Release client. Actor, voxel, scene-only and other native hosts are not integrated yet.
+
+For the private development gateway, run the MCP host and the separate device API over the same private database. The device API binds only loopback:
+
+```sh
+python3 tools/agent_bridge/device_http.py --db "$BRIDGE_DB"
+```
+
+A reviewed TLS gateway must route /mcp to the MCP process and /v1/pair, /v1/feedback, /v1/patches, /v1/patch and /v1/receipt to the loopback device service. Configure trusted HTTPS, no redirects, rate/time/body limits and no sensitive request logging before exposing it. No such deployment is supplied or running. The standard-library device service is an initial private prototype, not a hardened public server.
+
+Pairing: an agent calls bridge_create_pairing using its own session credential. The server issues a random 128-bit, five-minute, single-use pairing code scoped to the build/project. User enters it in MARKUP on the intended device. Redemption invalidates the legacy device credential and issues a new bearer credential in memory; no token baked into an APK, no token persisted. A paired or previously used session cannot be re-paired; create a fresh session after process restart/disconnect or a lost pairing response. The code is a secret capability; disclose it only to the intended operator. QR scanning is not implemented.
+
+MARKUP sends task text and two PNGs only after the user presses Send to Agent. It uses the existing Android platform HTTPS stack, with redirects disabled and bounded reply sizes; worker results are transferred to the UI owner without borrowing the runtime. Stable feedback IDs support explicit retries. The current unbound LivePatch revision is zero. While the exact submitted frame and tick remain current, the client polls queue metadata every five seconds. Download proposal retrieves one pending proposal for that feedback, verifies build/project/session/epoch/tick/revision, typed logical target and SHA-256, then retains opaque bytes in memory as quarantine only. Close clears the frame-specific proposal. Nothing executes or automatically applies. Hash verification over TLS is not a signed envelope or LivePatch verifier; owner preparation, actual application, rollback and terminal receipts from the game remain future work.
+
+Other HTTPS backends do not implement these new request constraints; the device client is deliberately compiled for Android only. Agent clients remain provider-independent. The ordinary chat still must call MCP tools; no automatic chat wake-up, OAuth login or deployed connector/plugin yet.
+
 ## Verification
 
 python3 tests/agent_bridge/test_store.py
 
-Fixture covers role and session isolation, persistence, duplicate IDs, patch envelope/digest and receipt transitions, revocation/purge and credential-free package generation. Tests not run on this branch. SDK tools/list/call, real HTTP/TLS/authorization, actual chat installation, native device feedback and LivePatch integration remain unverified. No readiness or publication claim.
+Fixture covers role and session isolation, persistence, duplicate IDs, patch envelope/digest and receipt transitions, revocation/purge and credential-free package generation. Stage 2 adds pairing expiry/rotation/single-use and loopback device HTTP roundtrip fixtures (python3 tests/agent_bridge/test_device_http.py). Tests not run on this branch. SDK tools/list/call, real HTTPS gateway, actual chat installation, APK/device operation and LivePatch integration remain unverified. No readiness or publication claim.
