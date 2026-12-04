@@ -107,9 +107,11 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Evaluate shader specialization with unchanged water, lighting and camera inputs.",
-      "evidence": []
+      "status": "pass",
+      "note": "Three CTests, 38 shader checks, 96 matching fixed-frame comparisons and two final application launches on Galaxy A05s.",
+      "evidence": [
+        "docs/evidence/nereid-mobile-wave-20261204.log.txt"
+      ]
     },
     "handoff": {
       "status": "pass",
@@ -137,5 +139,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/nereid-mobile-wave-20261204.json"
+  ]
 }

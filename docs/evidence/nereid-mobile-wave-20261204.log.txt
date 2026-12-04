@@ -1,0 +1,58 @@
+    Start 224: ecs_nereid_renderer_contract_test
+1/3 Test #224: ecs_nereid_renderer_contract_test ...   Passed    0.05 sec
+    Start 226: ecs_nereid_ocean_lod_test
+2/3 Test #226: ecs_nereid_ocean_lod_test ...........   Passed    0.57 sec
+    Start 479: nereid_flow_map
+3/3 Test #479: nereid_flow_map .....................   Passed    0.05 sec
+
+100% tests passed, 0 tests failed out of 3
+
+Total Test time (real) =   0.70 sec
+GLSL slope bound before first use: OK
+MSL slope bound before first use: OK
+Unlit bypass and shared finish: OK
+model FS GLSL 330 core: OK
+model FS GLSL ES 300: OK
+model FS GLSL 450: OK
+model FS GLSL 450 Vulkan (far cascade): OK
+GLSL model uses the far cascade: OK
+MSL model uses the far cascade: OK
+MSL model binds texture 24: OK
+MSL ICB model encodes texture 24: OK
+GLSL lit uses the far cascade: OK
+MSL lit binds texture 24: OK
+GLSL far cascade is Vulkan-only: OK
+mobile low quality alpha mask: OK
+GLES model link instances=1 opaqueUnlit=1 quality=0 OK
+GLES model link instances=1 opaqueUnlit=0 quality=0 OK
+GLES model link instances=28 opaqueUnlit=0 quality=0 OK
+opaque Unlit ES 300: OK
+opaque Unlit 450 HDR: OK
+GLES model link instances=1 opaqueUnlit=1 quality=1 OK
+GLES model link instances=1 opaqueUnlit=0 quality=1 OK
+GLES model link instances=28 opaqueUnlit=0 quality=1 OK
+opaque Unlit ES 300: OK
+opaque Unlit 450 HDR: OK
+GLES model link instances=1 opaqueUnlit=1 quality=2 OK
+GLES model link instances=1 opaqueUnlit=0 quality=2 OK
+GLES model link instances=28 opaqueUnlit=0 quality=2 OK
+opaque Unlit ES 300: OK
+opaque Unlit 450 HDR: OK
+single compare model: OK
+single compare lit: OK
+single compare NEREID transmission: OK
+single compare terrain: OK
+single compare model: OK
+single compare lit: OK
+single compare NEREID transmission: OK
+single compare terrain: OK
+actual 48 identical RGBA8 comparisons 78933f2178b7a20baabda037b97b1768ae1126d2d1878b02a6b7cfc1df3c5c24
+standard 48 identical RGBA8 comparisons 78933f2178b7a20baabda037b97b1768ae1126d2d1878b02a6b7cfc1df3c5c24
+classes.dex ['99105b64a2eaa6fc5ef6958ab90639f471f999a14575587555b58c79e40faa95', '99105b64a2eaa6fc5ef6958ab90639f471f999a14575587555b58c79e40faa95']
+assets/content/content.rpak ['99ea92056c25cadc876388d44dcdf2205ec906b27fc7593bf9296e2259df3e3a', '99ea92056c25cadc876388d44dcdf2205ec906b27fc7593bf9296e2259df3e3a']
+lib/arm64-v8a/libmain.so ['1d266080a2b73d09669cf4f7053411d779a0474e4d609c1368ab495b47c2c9f8', 'd733a47cc92a0ea446fd9b8de79dfb6d0b419cd621ffc20495384e5e9950c117']
+dry fps and frame median ms [('54.2', '17.27'), ('56.5', '17.55'), ('56.3', '17.73'), ('56.0', '17.81')] capture 14019c5cfcebf2615c20cdc1a9c1f54554835148d0a8f46793b2a10bf8585d6e
+wet fps and frame median ms [('14.5', '71.02'), ('14.0', '71.70'), ('13.9', '71.73'), ('14.0', '71.74')] capture 14f97ec074ed8821e8aaa36d22f32e58a53283f64758d0243d0fbc5494439387
+parityfinal1 fps and frame median ms [('1.2', '16.89'), ('13.5', '65.30'), ('12.8', '65.44'), ('15.2', '65.64'), ('15.3', '65.22'), ('15.2', '65.67')] capture b76dfcfe50b03142b5b532c1d81aca3a6685b079bf80278066e7ef7713bde9d2
+parityfinal2 fps and frame median ms [('15.3', '66.22'), ('15.0', '66.70'), ('14.9', '66.99'), ('14.9', '66.98'), ('14.9', '66.99'), ('14.9', '67.24')] capture a8b30f8513f88db1a2db30e00256d9ca23a53165e128be3d302d0bd7481942e0
+APK shader sources match tested tree
