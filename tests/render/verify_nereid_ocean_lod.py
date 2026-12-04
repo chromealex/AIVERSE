@@ -85,6 +85,28 @@ def write_markers(path, island, boundary):
     path.write_text(json.dumps(model))
 
 
+# CPU encoding attribution; missing data is not zero. Older renderbench
+# reports can still be inspected, but cannot certify this new diagnostic.
+CPU_SECTIONS = ('cpuCaptureBeginMs', 'cpuCaptureReplayMs', 'cpuCaptureRestoreMs',
+                'cpuCaptureSsrModelsMs', 'cpuOpaqueMeshesMs', 'cpuTransparentMeshesMs')
+
+
+def cpu_section_medians(frames):
+    result = {}
+    for key in CPU_SECTIONS:
+        values = [f.get(key) for f in frames]
+        if values and all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                          and math.isfinite(v) and v >= 0 for v in values):
+            result[key] = round(statistics.median(values), 6)
+        else:
+            result[key] = None
+    flags = [f.get('opaqueSceneCapture') for f in frames]
+    result['opaqueSceneCaptureFrames'] = sum(v is True for v in flags) if flags and all(
+        isinstance(v, bool) for v in flags) else None
+    result['frameCount'] = len(frames)
+    return result
+
+
 def main():
     binary, out = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
     runs = int(sys.argv[3]) if len(sys.argv) > 3 else 3
@@ -153,11 +175,13 @@ def main():
                              'gpuMs': statistics.median([f['gpuMs'] for f in frames if isinstance(f.get('gpuMs'), (int, float))] or [float('nan')]),
                              'drawCalls': frames[-1]['drawCalls'],
                              'waterDraws': frames[-1].get('nereidWaterDraws', 0),
-                             'waterTriangles': frames[-1].get('nereidWaterTriangles', 0)})
+                             'waterTriangles': frames[-1].get('nereidWaterTriangles', 0),
+                             'cpuSections': cpu_section_medians(frames)})
                 images[vn, ci] = img
             results.setdefault(cam['name'], {})[vn] = {
                 'waterTriangles': rows[-1]['waterTriangles'], 'waterDraws': rows[-1]['waterDraws'],
                 'drawCalls': rows[-1]['drawCalls'],
+                'cpuSectionsPerRun': [r['cpuSections'] for r in rows],
                 'cpuFrameMsMedianPerRun': [round(r['cpuFrameMs'], 3) for r in rows],
                 'gpuMsMedianPerRun': [None if math.isnan(r['gpuMs']) else round(r['gpuMs'], 3) for r in rows]}
             print(cam['name'], vn, results[cam['name']][vn], flush=True)
@@ -212,7 +236,20 @@ def main():
         'ringTrianglesBounded': all(results[c['name']]['rings6000']['waterTriangles'] < 20000 for c in cameras),
         'ringRebuildNoPop': pops['crossing'] <= pops['inside']*1.5+0.5,
     }
+    # Telemetry is informational, separate from the established visual gate.
+    # A missing metric in an older executable cannot be counted as a speedup.
+    telemetry = {}
+    for cam in cameras:
+        for vn in ('nowater', 'rings6000'):
+            rows = results[cam['name']][vn]['cpuSectionsPerRun']
+            telemetry[cam['name'] + '/' + vn] = [
+                dict(samples=r['frameCount'], captureFrames=r['opaqueSceneCaptureFrames'],
+                     captureBeginCpuMs=r['cpuCaptureBeginMs'], captureReplayCpuMs=r['cpuCaptureReplayMs'],
+                     captureRestoreCpuMs=r['cpuCaptureRestoreMs'],
+                     transparentMeshesCpuMs=r['cpuTransparentMeshesMs']) for r in rows]
+    print('CPU encoding attribution (not GPU time)', telemetry, flush=True)
     (out/'ocean-lod-results.json').write_text(json.dumps({'binary': binary.name, 'submerged': submerged, 'runs': runs, 'cameras': cameras,
+        'cpuEncodingAttribution': telemetry,
         'results': results, 'ringRebuildImageChange': pops, 'verdict': verdict}, indent=2))
     assert all(verdict.values()), verdict
     print('PASS', verdict)

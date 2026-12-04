@@ -2034,6 +2034,22 @@ struct Bench {
             Json r=Json::object();r.set("camera",Json::string(cameraNames[size_t(ci)]));r.set("sample",Json::number(int64_t(frame-options.warmup)));
             r.set("cpuEncodeMs",Json::number(ms(encodeStart,encodeEnd),6));r.set("cpuFrameMs",Json::number(ms(start,end),6));
             r.set("gpuMs",Json());r.set("drawCalls",Json::number(int64_t(renderer.drawCalls())));
+            // Renderer3D section timings are CPU wall time for encoding,
+            // including driver stalls, never per-pass GPU elapsed time.
+            // Absent sections remain null (e.g. no capture or SSR replay).
+            const auto sectionMs=[&](const char* name) {
+                double total=0; bool found=false;
+                for(const auto& part:renderer.renderSections())
+                    if(std::strcmp(part.name,name)==0){total+=part.ms;found=true;}
+                return found?Json::number(total,6):Json();
+            };
+            r.set("opaqueSceneCapture",Json::fromBool(renderer.ssrActive()));
+            r.set("cpuCaptureBeginMs",sectionMs("main.captureBegin"));
+            r.set("cpuCaptureReplayMs",sectionMs("main.captureReplay"));
+            r.set("cpuCaptureRestoreMs",sectionMs("main.captureRestore"));
+            r.set("cpuCaptureSsrModelsMs",sectionMs("main.captureSsrModels"));
+            r.set("cpuOpaqueMeshesMs",sectionMs("main.opaqueMeshes"));
+            r.set("cpuTransparentMeshesMs",sectionMs("main.transparentMeshes"));
             if(config.has("macroMode")){
                 const auto& tiers=renderer.macroDetailDraws();
                 Json detail=Json::array();
