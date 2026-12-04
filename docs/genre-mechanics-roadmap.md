@@ -331,3 +331,6 @@ Persistent organization governance with explicit hierarchical offices, vacancies
 
 ## Universal AI — Cultural Evolution — IN PROGRESS (2026-12-05)
 Fictional group practices: persistent bounded norm strengths, verified outcome feedback, adoption/retirement hysteresis, trusted cultural exchange and explicit next-generation teaching. Existing blackboard membership and SOCIETY knowledge/contact permissions remain authoritative. Cultural preferences inform existing motivation, not permissions or biological traits. Shared Culture advisory credits, deterministic lifecycle. Feature-first, acceptance deferred. Manifest: [ai-cultural-evolution](features/ai-cultural-evolution.json).
+
+## Universal AI — Counterfactual — IN PROGRESS (2026-12-05)
+Capture bounded pre-action forecast rankings from the authorized Prediction channel; bind an actual accepted action receipt and independently confirmed outcome; compare alternatives, forecast error, risk and hypothetical regret without live world rewinds, causal guarantees or fabricated learning rewards. Persistent bounded history, shared Counterfactual advisory credits, existing motivation utility adapter. Feature-first, acceptance deferred. Manifest: [ai-counterfactual](features/ai-counterfactual.json).
