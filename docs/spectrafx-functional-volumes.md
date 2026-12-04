@@ -663,3 +663,62 @@ Native build/CTest, MSL/GLSL compile, GPU parity, Studio, GLES/A05s NOT RUN.
 Next: native shader validation, actual GPU timing controller using
 measured completed timestamps, optimize blending to avoid double field
 cost, graph/scene and mobile integration. No visual acceptance.
+
+## Stage 3R — routed completed GPU scope quality feedback (partial)
+
+Optional RenderSettings::timingQuality and timingQualityKey enable a
+bounded render-owner ScopeQualityClient. A stable nonzero key identifies
+one effect/view; a renderer tracks at most eight contexts and at most
+one outstanding query per context. The existing Device
+GpuScopeTimingRouter owns the raw scope result stream. Start the scope
+outside the render pass immediately before beginCompute, end after
+endCompute, cancel rejected dispatches, release/reset tickets when a
+context/renderer retires. No new GPU storage, uniforms, readback or
+blocking wait. Whole-frame timing, CPU time and synthetic zero are never
+substituted. Unsupported/nested scope rejection, missing samples or
+context exhaustion retain available authored/screen limits (previous
+reductions are held for an existing context). Use one draw per key per
+submission fence for meaningful per-effect scope measurements.
+
+TimingQualityGovernor accepts positive finite valid completed samples
+with increasing submission fences, default maximum age 16 submission
+fences. EWMA .25; decrease after 2 consecutive accepted filtered samples
+above 112% of target, increase after 6 below 78%. Reset evidence on rung
+change, stale ticket or extent change; preserve reduced rung on resize.
+Five rungs 0..4, steps fractions 2/8,3/8,4/8,6/8,8/8; shadow caps
+0,1,2,4,8 and detail caps 0,1,2,3,3. Default target 2 ms per volume
+compute scope, not whole-frame FPS. Screen policy explicit minSteps
+floor and authored minimum active tier for a pure effect are preserved
+without exceeding selected screen limits. Timing feedback caps the
+requested screen detail; it does not rewrite screen hysteresis history.
+Quality jumps between discrete controller rungs; optimized fractional
+octave blending and true frame-time budgeting remain pending.
+Settings disabled by default; caller must opt in and own key lifecycle.
+Use releaseTimingQuality(key) outside active draw; diagnostic pointer
+timingQualityStats(key) is borrowed. Do not equate admission budget
+with guaranteed timing.
+
+Verification: exact Git blobs matched locally for
+SpectraFunctionalTimingQuality.h (4bfb2929), ScopeQuality (36fca11a),
+existing GpuTimingRouter.h (5d94a79b), test header (1a6e7895),
+trace example (31a4f7ca) and final preview (1a5f1a57).
+Standalone C++20 -O2 -Wall -Wextra -Werror, real router with deterministic
+fake backend, 8126 assertions PASS. Includes completed fence, duplicate,
+invalid/expired samples, recovery, caps, two independent contexts,
+legacy scope preservation, refusal, cancellation, resize and reset.
+Native fixture registers test header, not executed.
+Synthetic trace (48 rows, two-frame artificial latency, a sample per
+frame after latency; not the router's actual sampling cadence) runs
+4/2/1 ms input phases: budgets 64->48->32->24->16 on frames 4/6/8/10,
+holds through frame25, restores 24/32/48/64 on 26/32/38/44.
+Three 96x120 CPU Field::marchContinuous fixed-bin stills use same t=2.1,
+yaw=.3, side-lit optics; manually forced detail/steps/shadows
+3/64/2,2/32/2,0/16/0. Previous minimal math/volume-helper subset, not
+full native checkout. Final logging-only preview change byte-identical
+for rung0. No GPU capture or real load trace.
+Source HEAD 9a5481bc showed no push/PR workflow runs when queried.
+Native build/CTest, native Metal/Vulkan scope support, shaders, GPU
+execution, GLES/A05s, graph/Studio and skill catalog generation NOT RUN.
+Skill updated. No merge or publication. Next: native shader and timing
+acceptance, avoid two full evaluations in continuous LOD, integrate
+scene/graph/editor and measured mobile budgets.
