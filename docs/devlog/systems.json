@@ -1228,7 +1228,7 @@
           "date": "2026-11-21"
         },
         {
-          "id": "vivid-skin-detail", "status": "in-progress", "date": "2026-12-04",
+          "id": "vivid-skin-detail", "status": "done", "date": "2026-12-04",
           "title": "Микрорельеф кожи VIVID", "titleEn": "VIVID skin microdetail",
           "text": "Добавить рельеф пор, вариации тона, рассеивание света и фактуру губ в портретах.",
           "textEn": "Add pore relief, complexion variation, light scattering and lip texture to portraits."

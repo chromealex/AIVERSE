@@ -68,7 +68,7 @@ struct Nodes {
         if(high)graph.set("minQuality",Json::string("high"));
         auto outs=Json::object();
         outs.set("color",Json::string(output));
-        outs.set("roughness",Json::string(roughness));
+        if(!roughness.empty())outs.set("roughness",Json::string(roughness));
         graph.set("outputs",std::move(outs));
         return std::make_shared<const render::graph::Program>(
             render::graph::compile(graph,"material"));
@@ -398,7 +398,10 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
     for(const auto& [name,role]:look.materials)
         if(model.findMaterial(name)<0)throw std::invalid_argument("Appearance material missing: "+name);
     auto materials=model.materials;
+    const bool library=std::any_of(model.meshes.begin(),model.meshes.end(),
+        [](const auto& mesh){return mesh.name=="VividHead";});
     for(const auto& [name,role]:look.materials) {
+        const bool portrait=library && name=="Skin" && role=="skin";
         auto& m=materials[std::size_t(model.findMaterial(name))];
         const auto value=[&](const char* key){return look.get(key);};
         Nodes g;
@@ -491,6 +494,21 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
                 auto ellipse=[&](float u,float v,float w,float h){
                     const auto d=g.scalarOp("length3",mul(sub(uv,g.vec(u,v,0,1)),g.vec(1.f/w,1.f/h,0,0)));
                     return sub(c(1),smooth(.55f,1.f,d));};
+                // Preserve the source undertone. Warm and cool patches vary at
+                // two scales independently of the optional skin generator.
+                if(const float gain=value("skin.complexion");gain>0) {
+                    const auto patch=[&](float scale) {
+                        return sub(g.scalarOp("gradientNoise",mul(uv,c(scale))),c(.5f));
+                    };
+                    color=mul(color,add(c(1),mul(add(patch(26),mul(c(.5f),patch(87))),
+                        g.color({.24f*gain,-.13f*gain,-.17f*gain}))));
+                }
+                // In the shared VIVID atlas U increases down the face. Never
+                // paint lips at these coordinates on an unrelated import.
+                if(const float gain=value("skin.vividLips");portrait && gain>0) {
+                    const auto lips=ellipse(.906f,.51684f,.016f,.024f);
+                    color=mul(color,add(c(1),mul(lips,g.color({.15f*gain,-.34f*gain,-.24f*gain}))));
+                }
                 const float fu=value("makeup.faceU");
                 if(value("makeup.stubble")>0) {
                     const float sz=value("makeup.stubbleSize");
@@ -607,7 +625,12 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
             color=mix(color,painted,c(value("eyes.bakedIris")));
         }
         m.roughness=rough;
-        m.shaderGraph=g.finish(g.binary("setAlpha",g.scalarOp("clamp",color),alpha),c(rough));
+        // SG_SURFACE assigns roughness after PBR sampling. Leave that output
+        // unset for mapped skin so the native factor multiplies the atlas.
+        const bool mapped=portrait && m.mrTex>=0;
+        if(mapped && m.normalTex>=0)
+            m.normalScale=std::min(2.f,m.normalScale*(.35f+value("skin.pores")));
+        m.shaderGraph=g.finish(g.binary("setAlpha",g.scalarOp("clamp",color),alpha),mapped?std::string{}:c(rough));
         if(bakeSize)detail::bakeMaterial(model,m,g.graph,bakeSize);
     }
     model.materials=std::move(materials);

@@ -1,0 +1,46 @@
+{
+  "id": "2026-12-04-vivid-skin-detail",
+  "date": "2026-12-04",
+  "system": "vivid",
+  "branch": "feature/medical_sdk",
+  "status": "done",
+  "title": "Рельеф кожи и губ в VIVID",
+  "titleEn": "Skin and lip detail in VIVID",
+  "summary": "Поры, складки губ и локальные различия в блеске теперь реагируют на свет.",
+  "summaryEn": "Pores, fine lip creases and regional differences in sheen now respond to lighting.",
+  "body": [
+    "Обновите библиотеку VividActors или VividHeads. В Character Creator выберите текстурированный портрет.",
+    "На вкладке «Кожа» настройте неоднородность тона, рельеф и оттенок губ. Поверните свет, чтобы проверить блики на носу и щеках."
+  ],
+  "bodyEn": [
+    "Update VividActors or VividHeads and select a textured portrait in Character Creator.",
+    "Adjust complexion, normal strength and lip tint in Skin. Rotate the light to inspect highlights on the nose and cheeks."
+  ],
+  "verified": "Проверили карты в обоих архивах и сохранение настроек в Studio на Metal.",
+  "verifiedEn": "Checked maps in both archives and saved looks in Studio on Metal.",
+  "limits": "Портреты одной группы используют общую карту рельефа. Результат зависит от качества рендера.",
+  "limitsEn": "Each group shares its surface maps. Results depend on rendering quality.",
+  "links": [
+    {
+      "label": "VIVID Creator",
+      "href": "docs/vivid-creator.md"
+    }
+  ],
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-skin-detail/iris.png",
+      "caption": "Ирис при нейтральном свете",
+      "captionEn": "Iris under neutral light"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-skin-detail/ama.png",
+      "caption": "Ама при нейтральном свете",
+      "captionEn": "Ama under neutral light"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-skin-detail/luca.png",
+      "caption": "Лука при нейтральном свете",
+      "captionEn": "Luca under neutral light"
+    }
+  ]
+}

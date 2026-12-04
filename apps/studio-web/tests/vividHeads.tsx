@@ -50,6 +50,12 @@ export async function exerciseHeads(node:HTMLElement,actors=false){
           await invoke('studio.humanAppearanceSave',{name,modelGuid:r.preview.guid,look:r.look,face:r.face});
           const saved=await invoke('studio.humanAppearanceLoad',{name});
           if(!matches(saved.face?.identities))throw Error('Lost identity');
+          if(!blend && style!=='clay') {
+            for(const key of ['skin.complexion','skin.vividLips','skin.normal','skin.scatterMm']){
+              const value=saved.look.values[key];
+              if(!(value>0) || Math.abs(value-r.look.values[key])>.00001)throw Error('Lost '+key);
+            }
+          }
           break;
         }
         if(i===89)throw Error(id+' '+r.preview.reason+' '+node.innerText.slice(-200));
@@ -67,6 +73,9 @@ export async function exerciseHeads(node:HTMLElement,actors=false){
       }
       captures.push(name);
       if(actors)captures.push(id+'_'+view+'_png_ms='+Math.round(performance.now()-started));
+      // Allow the native character-snapshot request to read the same face
+      // before switching actors. Exclude this interval from thumbnail timing.
+      if(actors&&view==='face'&&!blend)await sleep(1800);
       if(style==='waves'&&(!actors||view==='face')){
         const info=await invoke('studio.humanAppearanceInfo',{});
         const face={...info.face!,values:{noseTip:.01,lidOpening:.003,upperLip:.002}};

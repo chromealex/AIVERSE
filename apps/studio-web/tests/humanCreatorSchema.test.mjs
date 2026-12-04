@@ -204,6 +204,12 @@ test('clothed actors use the same identities, their own rig and authored eye atl
  assert.equal(a.look.values['hair.diffuseDetail'],.9);
  assert.equal(a.look.values['hair.shineWidth'],.34);
  assert.equal(a.look.values['hair.shine'],.29);
+ const bust=headRecipe('Female','iris','ama',.5,'bare');
+ for(const key of ['skin.complexion','skin.vividLips','skin.normal','skin.scatterMm']){
+   assert.ok(bust.look.values[key]>0);
+   assert.equal(bust.look.values[key],a.look.values[key]);
+ }
+ assert.deepEqual(headRecipe('Female','iris','ama',0,'clay',true).look.values,{});
  assert.equal(headRecipe('Male','ren','luca',0,'clay',true).look.materials.Skin,undefined);
  assert.equal(headRecipe('Female','iris','ama',0,'bare').look.materials.Outfit,undefined);
 });

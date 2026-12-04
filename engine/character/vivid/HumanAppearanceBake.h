@@ -69,7 +69,7 @@ inline void bakeMaterial(render::Model& model,render::Material& material,const J
  }
  const int index=int(model.images.size());model.images.push_back(std::move(out));
  render::setImportedMaterialImage(material,&render::Material::baseTex,index);
- render::setImportedMaterialImage(material,&render::Material::mrTex,-1);
+ if(graph["outputs"].has("roughness"))render::setImportedMaterialImage(material,&render::Material::mrTex,-1);
  material.baseColor={1,1,1,1};material.shaderGraph.reset();
  for(auto& slot:material.graphTextures)slot=-1;
 }

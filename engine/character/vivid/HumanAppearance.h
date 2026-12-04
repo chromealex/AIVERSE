@@ -21,6 +21,8 @@ inline constexpr AppearanceField appearanceFields[]={
  {"skinGen.variation","Pigment variation",0,1,.4f},{"skinGen.flush","Local flush",0,1,.25f},
  {"skinGen.freckles","Generated freckles",0,1,.15f},{"skinGen.pores","Generated pores",0,1,.45f},
  {"skinGen.sheen","Surface sheen",0,1,.4f},
+ {"skin.complexion","Complexion variation",0,1,0},
+ {"skin.vividLips","VIVID lip tone",0,1,0},
  {"skin.wrinkles","Fine crease contrast",0,1,0},
  {"mouth.enamel","Enamel brightness",.35f,1.2f,.9f},{"mouth.wetness","Tongue and gum moisture",0,1,.5f},
  {"eyes.scleraDetail","Sclera texture detail",0,1,.35f},

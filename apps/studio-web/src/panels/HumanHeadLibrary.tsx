@@ -56,7 +56,7 @@ export default function HumanHeadLibrary({ h, onShow }: { h: HumanLookState; onS
     const source = Object.keys(files).find(path => files[path] === h.guid);
     const compatible = h.face?.meshes[0] === 'VividHead' && source?.split('/')[1] === family;
     const face = compatible ? { ...h.face!, identities: recipe.face.identities } : recipe.face;
-    const initialize = actor && style !== 'clay' && (!h.draft.materials.Skin || !h.draft.materials.Outfit);
+    const initialize = style !== 'clay' && (!h.draft.materials.Skin || (actor && !h.draft.materials.Outfit));
     const values = initialize ? { ...h.draft.values, ...recipe.look.values } : h.draft.values;
     const look = compatible ? { ...recipe.look, values } : recipe.look;
     const current = await invoke('studio.humanAppearanceInfo', {});
@@ -86,9 +86,9 @@ export default function HumanHeadLibrary({ h, onShow }: { h: HumanLookState; onS
       </StudioSelect>
       {!guid && <span className="hc-hint">В проекте отсутствует {recipe.path}</span>}
       <StudioButton variant="primary" disabled={!guid || !h.info || h.busy} onClick={show}>{actor ? 'Показать персонажа' : 'Показать голову'}</StudioButton>
-      {actor && style !== 'clay' && guid && guid === h.guid && h.face?.meshes[0] === 'VividHead' &&
+      {style !== 'clay' && guid && guid === h.guid && h.face?.meshes[0] === 'VividHead' &&
         <StudioButton disabled={h.busy || !h.info} onClick={applyDetail}
-          title="Применить настройки кожи, глаз, волос и бровей без изменения формы лица">Обновить материалы портрета</StudioButton>}
+          title={actor ? "Обновить кожу, глаза, волосы и брови без изменения формы лица" : "Обновить кожу без изменения формы лица"}>Обновить материалы портрета</StudioButton>}
     </div>
   </HcCard>;
 }

@@ -2170,3 +2170,7 @@ Use the [Creator workflow](vivid-creator.md) to apply the actor defaults to an e
 ### VIVID actor hair motion
 
 HumanGroomRuntime::stepAttached accepts contiguous equal-sized curves in animated model metres, bounded time and optional capsule contacts. Use one dedicated runtime per preview, pass fresh rest samples from the current pose each frame and rebind on generation or clip change. ActorHair maps eight bundles of six VividLock_ children to a private nodeWorld copy after body edits. It uses the existing Verlet constraints without gameplay ECS writes. In Studio long and waves have moving tips. Other styles and older assets retain the previous skin. The generator exports longitudinal glTF tangents for the existing hair lobes in GLSL and Metal. No new shader variant or simulation data is saved in a look.
+
+### Skin and lip surface detail
+
+The optional VIVID libraries share one procedural 4096² tangent normal map and one 2048² linear roughness map per group. The authored skin colour is retained. The native PBR factor multiplies roughness on mapped VividHead skin, including after appearance baking. Legacy unmapped skin retains its graph output. skin.complexion and skin.vividLips are optional normalised values with zero defaults. Only the VividHead Skin material uses the lip mask. The existing subsurface profile and two specular lobes respond to the new presets. This remains a real-time approximation with a shared pore pattern per group.

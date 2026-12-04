@@ -59,6 +59,21 @@ void test() {
             return model.images.back().rgba;
         };
         const auto original=pixels(skin);
+        auto profile=skin;
+        profile.values["skin.vividLips"]=1;
+        expect(pixels(profile)==original,"VIVID lips applied to arbitrary UVs");
+        profile.values["skin.complexion"]=.8f;
+        expect(pixels(profile)!=original,"complexion variation inactive");
+        render::Model portrait;portrait.meshes.resize(1);portrait.meshes[0].name="VividHead";
+        portrait.materials.resize(1);
+        portrait.materials[0].name="Skin";portrait.materials[0].mrTex=0;portrait.materials[0].normalTex=1;
+        profile.materials={{"Skin","skin"}};
+        profile.values["skin.pores"]=1;
+        applyHumanAppearance(portrait,profile);
+        expect(!portrait.materials[0].shaderGraph->outputs.count("roughness") &&
+               portrait.materials[0].normalScale>.8f,"mapped skin detail overridden");
+        bakeHumanAppearance(portrait,profile,64);
+        expect(portrait.materials[0].mrTex==0 && portrait.materials[0].normalTex==1,"skin bake lost surface maps");
         skin.values["skinGen.seed"]=65535;
         expect(original==pixels(skin),"inactive skin generator changed legacy pixels");
         skin.values["skinGen.amount"]=1;skin.values["skinGen.freckles"]=.9f;
@@ -78,6 +93,10 @@ void test() {
         for(auto k:{"makeup.lips","makeup.shadow","makeup.blush","makeup.stubble"})skin.values[k]=.7f;
         expect(pixels(skin)!=dark,"makeup missing from generated skin");
         render::Model m;m.materials.resize(1);m.materials[0].name="Face";m.materials[0].baseTex=0;
+        skin.values["skin.complexion"]=1;
+        skin.values["skin.vividLips"]=1;
+        m.meshes.resize(1);m.meshes[0].name="VividHead";
+        m.materials[0].name="Skin";skin.materials={{"Skin","skin"}};
         applyHumanAppearance(m,skin);
         expect(m.materials[0].shaderGraph->nodes<=192 && m.materials[0].baseTex==0,"layered skin graph");
         for(float seed:{-.1f,.5f,65536.f}) {

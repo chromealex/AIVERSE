@@ -19,14 +19,19 @@ export function headRecipe(family: Family, first: string, second: string, mix: n
   if (style !== 'clay') {
     look.materials = { Skin: 'skin', Brows: 'brows', Lashes: 'lashes' };
     if (style !== 'bare') look.materials.Hair = 'hair';
+    look.values = {
+      'skin.roughness': .67, 'skin.pores': .70, 'skin.wrinkles': .16, 'skin.normal': .83,
+      'skin.exposure': -.34, 'skin.saturation': .96, 'skin.complexion': .58, 'skin.vividLips': .64,
+      'skin.scatter': .78, 'skin.scatterMm': 1.45, 'skin.hemoglobin': .57,
+      'skin.transmission': .009, 'skin.freckles': .12, 'skin.freckleDensity': .64,
+    };
   }
   if (actor) {
     look.materials.Outfit = 'cloth';
     if (style !== 'clay') {
       look.materials.Eyes = 'eyes';
       look.values = {
-        'skin.roughness': .6, 'skin.pores': .72, 'skin.wrinkles': .18, 'skin.exposure': -.32,
-        'skin.saturation': .91, 'skin.scatter': .62, 'skin.freckles': .12, 'skin.freckleDensity': .64,
+        ...look.values,
         'brows.coverage': .82, 'brows.melanin': .52,
         'eyes.bakedIris': 1, 'eyes.roughness': .2, 'eyes.tearFilm': .72,
         'eyes.depth': .006, 'eyes.limbus': .52, 'eyes.leftU': .294, 'eyes.centerV': .703,

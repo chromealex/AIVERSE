@@ -9,6 +9,7 @@ import zipfile
 from pathlib import Path
 
 import numpy as np
+import skin_surface
 from hair_geometry import Scalp, STYLES, atlas
 
 BASE = "makehuman-a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data/"
@@ -211,6 +212,7 @@ def build(folder, data, assets, sex, recipes, actors=False):
         attachment(f"Brow{brow}",f"eyebrows/eyebrow{brow:03}/eyebrow{brow:03}")
     scalp = Scalp(head-offset, ids[faces])
     atlas(folder/"vivid-strands.png")
+    skin_surface.generate(folder, 241 if sex=="Female" else 242)
     for key in STYLES:
         locks, tex, idx, tri, tangent, sections = scalp.mesh(
             key, bust=not actors, drape=rig.drape if rig and key in ("long","waves") else None)
@@ -237,6 +239,11 @@ def build(folder, data, assets, sex, recipes, actors=False):
             else:
                 pbr["baseColorFactor"] = [.38,.38,.38,1]
             mat = dict(name=name,pbrMetallicRoughness=pbr)
+            if name == "Skin":
+                mat["normalTexture"] = {"index":len(images),"scale":.83}
+                images.append(dict(uri=skin_surface.NORMAL))
+                pbr["metallicRoughnessTexture"] = {"index":len(images)}
+                images.append(dict(uri=skin_surface.SURFACE))
             if name == "Eyes":
                 # The outer cornea uses a transparent patch in the eye atlas.
                 mat.update(alphaMode="MASK",alphaCutoff=.5)

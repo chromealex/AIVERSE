@@ -56,13 +56,20 @@ const bodyLabels: Record<string, string> = {
   chestDepth: 'Глубина грудной клетки', waistDepth: 'Глубина талии', hipDepth: 'Глубина таза',
   head: 'Размер головы', legs: 'Длина ног', torso: 'Длина торса',
 };
+const surfaceLabels: Record<string, string> = {
+  'hair.diffuseDetail': 'Фактура прядей', 'skin.complexion': 'Неоднородность тона',
+  'skin.vividLips': 'Оттенок губ VIVID', 'skin.normal': 'Сила рельефа', 'skin.pores': 'Поры',
+  'skin.roughness': 'Шероховатость', 'skin.scatter': 'Рассеивание в коже',
+  'skin.scatterMm': 'Глубина рассеивания, мм', 'skin.wrinkles': 'Мелкие складки',
+};
 function LookSliders({ groups, h, live }: { groups: string[]; h: ReturnType<typeof useHumanLook>; live: boolean }) {
-  const fields = h.info?.schema.filter(f => groups.some(g => f.key.startsWith(g + '.'))) ?? [];
+  const fields = h.info?.schema.filter(f => groups.some(g => f.key.startsWith(g + '.')) &&
+    (f.key !== 'skin.vividLips' || h.face?.meshes.includes('VividHead'))) ?? [];
   if (!fields.length) return <p className="hc-empty">Выберите персонажа в «Пресетах» и загрузите его профиль.</p>;
   return <div className="hc-vsliders">{fields.map(f => {
     const value = h.draft.values[f.key] ?? f.initial; const changed = Math.abs(value - f.initial) > 1e-6;
     return <div key={f.key} className={'hc-vrow' + (changed ? ' hc-vrow--changed' : '')}>
-      <HcSlider id={'hl-' + f.key.replace('.', '-')} label={f.key === 'hair.diffuseDetail' ? 'Фактура прядей' : f.key.startsWith('body.') ? bodyLabels[f.key.slice(5)] ?? f.label : f.label} min={f.min} max={f.max} step={(f.max - f.min) > 10 ? 1 : .001}
+      <HcSlider id={'hl-' + f.key.replace('.', '-')} label={surfaceLabels[f.key] ?? (f.key.startsWith('body.') ? bodyLabels[f.key.slice(5)] ?? f.label : f.label)} min={f.min} max={f.max} step={(f.max - f.min) > 10 ? 1 : .001}
         value={value} disabled={h.busy} onChange={v => { const next = { ...h.draft, values: { ...h.draft.values, [f.key]: v } }; h.edit(next); if (live) h.live(next, h.face); }}/>
       <button type="button" className="hc-reset" title="Сбросить к исходному" aria-label={'Сбросить ' + f.label} disabled={!changed || h.busy}
         onClick={() => { const v = { ...h.draft.values }; delete v[f.key]; const next = { ...h.draft, values: v }; h.edit(next); if (live) h.live(next, h.face); }}>↺</button>
