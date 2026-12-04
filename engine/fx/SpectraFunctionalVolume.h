@@ -154,14 +154,25 @@ public:
         if(!ready_||!volume::bounded(world,1e7f)||!volume::between(seconds,0,kMaxTime)||detail>3)return false;
         out=evaluate(world,seconds,detail);return true;
     }
+    // Blend optical coefficients before integration, not two composited images.
+    // Integer levels take the exact existing single-tier path.
+    bool sampleContinuous(float3 world,float seconds,float level,Sample& out)const{
+        if(!ready_||!volume::bounded(world,1e7f)||!volume::between(seconds,0,kMaxTime)||!volume::between(level,0,3))return false;
+        out=evaluateContinuous(world,seconds,level);return true;
+    }
     // CPU reference emission/absorption with caller-provided ray interval.
     // Optional bounded single scattering; no acceleration structure or GPU claim.
     bool march(float3 eye,float3 direction,float nearDistance,float farDistance,
                float seconds,uint32_t detail,uint32_t steps,float extinction,
                volume::RayResult& out,const Lighting& light={}) const {
+        return marchContinuous(eye,direction,nearDistance,farDistance,seconds,float(detail),steps,extinction,out,light);
+    }
+    bool marchContinuous(float3 eye,float3 direction,float nearDistance,float farDistance,
+               float seconds,float level,uint32_t steps,float extinction,
+               volume::RayResult& out,const Lighting& light={}) const {
         if(!light.valid()||!ready_||!volume::bounded(eye,1e7f)||!volume::bounded(direction,1e6f)||
            !volume::between(nearDistance,0,1e6f)||!volume::between(farDistance,nearDistance,1e6f)||
-           !volume::between(seconds,0,kMaxTime)||detail>3||steps==0||steps>256||
+           !volume::between(seconds,0,kMaxTime)||!volume::between(level,0,3)||steps==0||steps>256||
            !volume::between(extinction,0,100)||render::length(direction)<1e-8f)return false;
         direction=render::normalize(direction);
         volume::RayResult result;
@@ -170,18 +181,32 @@ public:
         float trans=1;
         for(uint32_t i=0;i<steps&&trans>1e-4f;++i){
             const auto p=eye+direction*(nearDistance+(float(i)+.5f)*ds);
-            const auto s=evaluate(p,seconds,detail);
+            const auto s=evaluateContinuous(p,seconds,level);
             const float sigma=s.density*extinction;
             const float opacity=-std::expm1(-sigma*ds);
             const float integral=sigma>1e-6f?opacity/sigma:ds;
             const auto scatter=scatteringSource(light,p,direction,s.scatteringDensity*extinction,extinction,
-                [&](float3 q){return evaluate(q,seconds,std::min(detail,1u)).density;});
+                [&](float3 q){return evaluateContinuous(q,seconds,std::min(level,1.f)).density;});
             result.radiance=result.radiance+(s.emission+scatter)*(integral*trans);
             trans*=1-opacity;++result.steps;
         }
         result.alpha=1-trans;out=result;return true;
     }
 private:
+    Sample evaluateContinuous(float3 world,float seconds,float level)const{
+        const auto low=uint32_t(level);
+        const float blend=level-float(low);
+        const auto a=evaluate(world,seconds,low);
+        if(blend<=0)return a;
+        const auto b=evaluate(world,seconds,low+1);
+        Sample result;
+        result.density=a.density+(b.density-a.density)*blend;
+        result.scatteringDensity=a.scatteringDensity+(b.scatteringDensity-a.scatteringDensity)*blend;
+        result.temperature=a.temperature+(b.temperature-a.temperature)*blend;
+        result.emission=a.emission+(b.emission-a.emission)*blend;
+        result.velocity=a.velocity+(b.velocity-a.velocity)*blend;
+        return result;
+    }
     Sample evaluate(float3 world,float seconds,uint32_t detail)const{
         Sample out;
         const float t=seconds*def_.timeScale+def_.timeOffset;
