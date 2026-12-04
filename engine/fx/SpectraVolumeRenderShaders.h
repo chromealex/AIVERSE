@@ -91,6 +91,10 @@ float phase(float cosine,float g){
     float v=max(0.001f,1.0f+g*g-2.0f*g*cosine);
     return (1.0f-g*g)/(12.5663706f*v*sqrt(v));
 }
+float volumeLightVisibility(float trans,float fill){
+    float t=clamp(trans,0.0f,1.0f);
+    return mix(t,sqrt(sqrt(t)),fill);
+}
 float volumeHash(float3 q){
     float v=sin(dot(q,float3(12.9898f,78.233f,37.719f)))*43758.5453f;
     return fract(v);
@@ -203,7 +207,7 @@ KERNEL_BEGIN
         float3 incident=float3(u.controls.y);
         if(sigma>0.0f&&u.sun.w>0.0f){
             float atten=shadow(p,u.sun.xyz,u.controls.z,u.domain,n,uint(u.limits.x),u.smoke.w,u.limits.z,u.detailOffset.xyz FIELD_PASS);
-            incident+=u.sunColor.xyz*(u.sun.w*phase(dot(dir,u.sun.xyz),u.controls.w)*atten);
+            incident+=u.sunColor.xyz*(u.sun.w*phase(dot(dir,u.sun.xyz),u.controls.w)*volumeLightVisibility(atten,u.camera.w));
         }
         if(sigma>0.0f)for(uint l=0u;l<uint(u.limits.y);++l){
             float3 delta=u.pointPos[l].xyz-p;float dist=length(delta),radius=u.pointPos[l].w;
@@ -211,7 +215,7 @@ KERNEL_BEGIN
             float3 lightDir=delta/dist;
             float falloff=1.0f-dist/radius;falloff=falloff*falloff/(1.0f+dist*dist);
             float atten=shadow(p,lightDir,dist,u.domain,n,uint(u.limits.x),u.smoke.w,u.limits.z,u.detailOffset.xyz FIELD_PASS);
-            incident+=u.pointColor[l].xyz*(u.pointColor[l].w*falloff*phase(dot(dir,lightDir),u.controls.w)*atten);
+            incident+=u.pointColor[l].xyz*(u.pointColor[l].w*falloff*phase(dot(dir,lightDir),u.controls.w)*volumeLightVisibility(atten,u.camera.w));
         }
         float ember=max(0.0f,emberSample(p)-0.999f)*1000.0f*u.limits.w*min(1.0f,max(0.0f,field.x))*ds;
         radiance+=trans*(u.smoke.xyz*incident*opacity+emitted*integral+float3(8.0f,1.4f,0.15f)*ember);
