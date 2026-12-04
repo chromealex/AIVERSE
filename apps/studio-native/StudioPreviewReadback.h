@@ -18,7 +18,7 @@ public:
         if(result_||taken_)return;
         if(width!=width_||height!=height_||width<2||height<2||
            width>2048||height>2048||uint64_t(width)*height>2097152||
-           rgba.size()!=size_t(width)*height*4)result_.emplace();
+           rgba.size()!=size_t(width)*height*4)result_=Result{0,0,{}};
         else result_=Result{width,height,std::move(rgba)};
     }
     bool ready()const {std::lock_guard lock(mutex_);return result_.has_value();}

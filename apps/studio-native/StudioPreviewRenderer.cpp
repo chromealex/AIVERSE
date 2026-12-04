@@ -26,7 +26,7 @@ StudioPreviewRenderer::~StudioPreviewRenderer(){
     // cannot prove retirement, quarantine its scene rather than destroy
     // resources still referenced by submitted GPU work.
     try{if(shutdown())return;}catch(...){}
-    for(auto& slot:slots_)if(slot)(void)slot->scene.release();
+    for(auto& slot:slots_)if(slot&&slot->scene)(void)slot.release();
 }
 StudioPreviewRenderer::Id StudioPreviewRenderer::open(Id owner,const StudioSceneDocument& document,const Camera& camera){
     if(stopping_)throw std::runtime_error("Preview renderer stopping");
