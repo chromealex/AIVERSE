@@ -4,6 +4,8 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstddef>
+#include <map>
 namespace aiverse::render {
 enum class NereidWaterTier:uint8_t {Full,Moderate,Reduced,Minimum};
 struct NereidWaterBudget {
@@ -62,7 +64,8 @@ public:
         if(!enabled()||!sample.serial||sample.serial<=lastSerial_||sample.revision!=revision_)return false;
         lastSerial_=sample.serial;
         if(!sample.waterVisible||(!validMs(sample.cpuMs)&&!validMs(sample.gpuMs))){
-            over_=under_=0;return false;
+            // A visibility/measurement gap invalidates prior evidence, but not the applied tier.
+            over_=under_=dwell_=0;filteredMs_=0;return false;
         }
         // CPU and GPU can overlap. Use max, not their sum or fake utilization.
         const double cost=std::max(validMs(sample.cpuMs)?sample.cpuMs:0.0,
@@ -81,6 +84,39 @@ public:
         if(next==tier_)return false;
         tier_=next;++revision_;over_=under_=dwell_=0;filteredMs_=0;
         return true;
+    }
+};
+// Host-side ordered delivery for mixed CPU-only and asynchronous GPU frames.
+// Never block on a GPU query. Under queue pressure deliver the oldest CPU
+// evidence instead; late completion for an evicted sample is ignored.
+class NereidWaterSampleQueue {
+    struct Entry {int camera;NereidWaterFrameSample sample;bool waiting;};
+    std::map<uint64_t,Entry> entries_;
+    uint64_t lastSubmitted_=0;
+public:
+    static constexpr std::size_t capacity=64;
+    std::size_t pending()const{return entries_.size();}
+    template<class Consume> void drain(Consume&& consume){
+        while(!entries_.empty()&&!entries_.begin()->second.waiting){
+            auto e=entries_.begin()->second;entries_.erase(entries_.begin());
+            consume(e.camera,e.sample);
+        }
+    }
+    template<class Consume> bool submit(int camera,NereidWaterFrameSample sample,bool waiting,Consume&& consume){
+        if(!sample.serial||sample.serial<=lastSubmitted_)return false;
+        lastSubmitted_=sample.serial;
+        if(entries_.size()>=capacity){
+            entries_.begin()->second.waiting=false;
+            drain(consume);
+        }
+        entries_.emplace(sample.serial,Entry{camera,sample,waiting});
+        drain(consume);
+        return true;
+    }
+    bool resolve(uint64_t serial,double gpuMs){
+        auto it=entries_.find(serial);
+        if(it==entries_.end()||!it->second.waiting)return false;
+        it->second.sample.gpuMs=gpuMs;it->second.waiting=false;return true;
     }
 };
 }

@@ -2,6 +2,7 @@
 #include <iostream>
 #include <limits>
 #include <stdexcept>
+#include <vector>
 using namespace aiverse::render;
 void check(bool v,const char* why){if(!v)throw std::runtime_error(why);}
 int main(){
@@ -44,5 +45,35 @@ int main(){
     check(nereidDistantRippleBudget(b,0,0,100,110,100,110)==4,"distant tile budget");
     check(nereidDistantRippleBudget(b,0,0,2,1,1,2)==16,"unknown tile protected");
     g.setTargetFps(0);check(!g.enabled()&&g.budget().tier==NereidWaterTier::Full,"reset off");
+    g.setTargetFps(60);
+    for(int i=0;i<11;++i)sample(80,80);
+    sample(80,80,false);
+    check(g.filteredMs()==0,"visibility gap clears prior evidence");
+    for(int i=0;i<12;++i)sample(8,8);
+    check(g.budget().tier==NereidWaterTier::Full,"no stale degradation after gap");
+    NereidWaterSampleQueue q;
+    std::vector<uint64_t> delivered;
+    std::vector<int> cameras;
+    std::vector<double> gpu;
+    auto receive=[&](int camera,NereidWaterFrameSample s){
+        delivered.push_back(s.serial);cameras.push_back(camera);gpu.push_back(s.gpuMs);
+    };
+    q.submit(2,{1,1,7,-1,true},true,receive);
+    q.submit(2,{2,1,8,-1,true},false,receive);
+    q.submit(3,{3,1,9,-1,true},true,receive);
+    check(q.resolve(3,30),"out-of-order GPU arrival");
+    q.drain(receive);
+    check(delivered.empty(),"later evidence cannot overtake");
+    check(q.resolve(1,20),"first GPU arrival");
+    q.drain(receive);
+    check(delivered==std::vector<uint64_t>{1,2,3}&&cameras==std::vector<int>{2,2,3}
+        &&gpu==std::vector<double>{20,-1,30},"ordered mixed evidence and camera identity");
+    check(!q.resolve(1,99)&&!q.submit(2,{3,1,8,-1,true},false,receive),"duplicate rejected");
+    for(uint64_t i=4;i<=68;++i)q.submit(2,{i,1,8,-1,true},true,receive);
+    check(q.pending()==NereidWaterSampleQueue::capacity&&delivered.back()==4&&gpu.back()==-1,"bounded CPU fallback");
+    check(!q.resolve(4,99),"late completion after fallback ignored");
+    for(uint64_t i=5;i<=68;++i)check(q.resolve(i,-1),"remaining pending resolve");
+    q.drain(receive);
+    check(q.pending()==0&&delivered.size()==68&&delivered.back()==68,"no lost sample");
     std::cout<<"PASS NEREID water governor: frame budget, hysteresis, stale samples, near guard\n";
 }
