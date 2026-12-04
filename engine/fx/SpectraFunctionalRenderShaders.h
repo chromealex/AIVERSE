@@ -50,6 +50,24 @@ float sheetBand(float3 n,float time,float seed,float taper,float4 s,float rise,f
     if(band>=1.0f)return 0.0f;
     return smooth01(1.0f-band)*smooth01((1.0f-abs(q))*4.0f)*smooth01(h*12.0f)*smooth01((1.0f-h)*5.0f)*coverage;
 }
+float branchSupport(float3 n,float time,float seed,float taper,float4 s,float rise,float twist,uint detail,float vortex){
+    if(abs(n.y)>=1.0f)return 0.0f;
+    float h=0.5f*(n.y+1.0f),adv=h*3.4f-time*rise*0.75f;
+    float split=smooth01((h-0.28f)*2.1f);
+    float stretch=0.83f+0.17f*sheetNoise(float3(seed+41.0f,time*rise*0.4f,5));
+    float yy=2.0f*h/stretch-1.0f;
+    if(abs(yy)>=1.0f)return 0.0f;
+    float off=0.48f*split*(0.65f+0.35f*sheetNoise(float3(seed+13.0f,adv,7)));
+    float sn=sin(s.x),cs=cos(s.x);
+    float primary=sheetBand(float3(n.x+sn*off,yy,n.z-cs*off),time,seed,taper,s,rise,twist,detail,vortex);
+    if(split<=0.0f||detail==0u)return primary;
+    float secondary=sheetBand(float3(n.x-sn*off,yy,n.z+cs*off),time,seed,taper,s,rise,twist,detail,vortex);
+    float tear=smooth01((h-0.48f)*3.0f);
+    float neck=smooth01(1.0f-abs(h-0.64f)*11.0f);
+    float pulse=smooth01((sheetNoise(float3(seed+71.0f,adv*1.5f,3))-0.45f)*3.0f);
+    float gate=1.0f-s.w*pulse*max(neck,0.55f*tear);
+    return max(primary,secondary*split*gate);
+}
 float billowSupport(float3 p,float time,float seed,float warp,uint detail){
     float base=max(0.0f,1.0f-dot(p,p));
     if(base<=0.0f||warp<=0.0f||detail==0u)return base;
@@ -161,7 +179,8 @@ MediumField functionalAt(float3 p,float3 maskPos FIELD_ARG){
         float4 o=PART_DATA[b+2u],e=PART_DATA[b+3u],m=PART_DATA[b+4u];
         float4 s=PART_DATA[b+5u],v=PART_DATA[b+6u];
         float h=0.5f*(n.y+1.0f),seed=v.w,support=0.0f;
-        if(c.w>2.5f)support=plumeSupport(n,time,seed,m.x,m.y,m.z,v.x,detail,s.x,s.z);
+        if(c.w>3.5f)support=branchSupport(n,time,seed,m.x,s,v.x,m.y,detail,m.z);
+        else if(c.w>2.5f)support=plumeSupport(n,time,seed,m.x,m.y,m.z,v.x,detail,s.x,s.z);
         else if(c.w>1.5f)support=sheetBand(n,time,seed,m.x,s,v.x,m.y,detail,m.z);
         else if(c.w>0.5f){
             float phase=seed+h*5.2f-time*4.2f;
