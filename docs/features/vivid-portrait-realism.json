@@ -43,6 +43,8 @@
     "docs/evidence/vivid-roots-mac.json",
     "docs/evidence/vivid-roots-mac.log.txt",
     "docs/evidence/vivid-sclera-host.txt",
+    "docs/evidence/vivid-sclera-mac.json",
+    "docs/evidence/vivid-sclera-mac.log.txt",
     "docs/evidence/vivid-sequence-mac.json",
     "docs/evidence/vivid-sequence-mac.log.txt",
     "docs/evidence/vivid-strand-filter-mac.json",
@@ -253,7 +255,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Appearance graph, MCP and both asset packs. Rechecked with VIVID speech. Compare curved head refinement, thinner hair layers and eye defaults against the previous generated actors. Verified contour subdivision and morph preservation in both packs, strip widths, 33 final PNGs and 12 sequences. Verify coverage in each brow and eyelash island. Verified brow and lash alpha islands, 72 comparison frames and 12 motion clips. Check sclera shading, wet lower margins and import isolation.",
+      "note": "Appearance graph, MCP and both asset packs. Rechecked with VIVID speech. Compare curved head refinement, thinner hair layers and eye defaults against the previous generated actors. Verified contour subdivision and morph preservation in both packs, strip widths, 33 final PNGs and 12 sequences. Verify coverage in each brow and eyelash island. Verified brow and lash alpha islands, 72 comparison frames and 12 motion clips. Check sclera shading, wet lower margins and import isolation. Verified local sclera tint, import isolation and redness opt out, 72 comparison frames and 12 motion clips.",
       "evidence": [
         "tests/vivid/human_appearance.cpp",
         "tests/vivid/hair_geometry.py",
@@ -271,7 +273,8 @@
         "docs/evidence/vivid-cornea-mac.log.txt",
         "docs/evidence/vivid-contour-mac.log.txt",
         "docs/evidence/vivid-dermis-mac.log.txt",
-        "docs/evidence/vivid-fibres-mac.log.txt"
+        "docs/evidence/vivid-fibres-mac.log.txt",
+        "docs/evidence/vivid-sclera-mac.log.txt"
       ]
     },
     "handoff": {
@@ -319,6 +322,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-fibres-mac.json"
+    "docs/evidence/vivid-sclera-mac.json"
   ]
 }

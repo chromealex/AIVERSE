@@ -61,6 +61,8 @@
     "docs/evidence/vivid-portrait-realism-mac.log.txt",
     "docs/evidence/vivid-roots-mac.json",
     "docs/evidence/vivid-roots-mac.log.txt",
+    "docs/evidence/vivid-sclera-mac.json",
+    "docs/evidence/vivid-sclera-mac.log.txt",
     "docs/evidence/vivid-sequence-mac.json",
     "docs/evidence/vivid-sequence-mac.log.txt",
     "docs/evidence/vivid-skin-detail-mac.json",
@@ -295,7 +297,8 @@
         "docs/evidence/vivid-cornea-mac.log.txt",
         "docs/evidence/vivid-contour-mac.log.txt",
         "docs/evidence/vivid-dermis-mac.log.txt",
-        "docs/evidence/vivid-fibres-mac.log.txt"
+        "docs/evidence/vivid-fibres-mac.log.txt",
+        "docs/evidence/vivid-sclera-mac.log.txt"
       ]
     },
     "handoff": {
@@ -343,6 +346,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-fibres-mac.json"
+    "docs/evidence/vivid-sclera-mac.json"
   ]
 }
