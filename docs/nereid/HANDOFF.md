@@ -4581,3 +4581,7 @@ Source abd0c7dcf959b427ed68fae927a75ca66efd077e on codex/nereid-fragment-profile
 ## 2026-12-04 • Controlled opaque capture experiment
 
 Implementation cc52d2c3deec85822cda0ee37aef68158e48236c. Added a renderbench-only opt-in flag and per-frame water draw/skip counters; dry, capture-only and full water runs validate actual paths. No change to production render quality or shader. Copied Python counter-validation self-test passed. Native build, full script, GPU and Mac gate not run. See [stage handoff](../agent-handoffs/nereid-capture-control-2026-12-04.md). Whole-frame comparisons are indicative, not per-pass GPU timestamps; keep roadmap open.
+
+## 2026-12-04 • Conservative per-view ring range culling
+
+Source ee59906c506e2fb06cb43607d732dacce48ef533. Exact indexed bounds are cached on resident infinite ring uploads, forwarded by value through LENS geometry capture/replay and checked only in the main translucent pass against the current camera. The shared clipmap homogeneous test is reused. Capture demand and reflection selection remain unchanged; outer whole-ring ranges may remain visible. Isolated copied CPU math (stub mat4, ASan/UBSan, 100000 randomized boxes) and nine copied Python counter checks passed. Engine build, CTest, GPU A/B and Mac gate not run. See [stage handoff](../agent-handoffs/nereid-range-culling-2026-12-04.md). Roadmap stays in progress.

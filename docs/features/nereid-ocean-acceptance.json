@@ -56,10 +56,13 @@
     },
     "architecture": {
       "status": "pass",
-      "note": "The existing GLES lit shader and low-shadow selector own the optimization.",
+      "note": "Shared homogeneous clip rejection reused from clipmap; NEREID resident bounds are copied by value into LENS packets and tested per view after geometry capture.",
       "evidence": [
         "engine/render/Renderer3D.cpp",
-        "engine/render/Renderer3DTrace.cpp"
+        "engine/render/Renderer3DTrace.cpp",
+        "engine/render/ConservativeClipAabb.h",
+        "engine/render/NereidRangeBounds.h",
+        "engine/render/CameraModelSnapshot.h"
       ]
     },
     "native_api": {
@@ -108,12 +111,13 @@
       "status": "not_run",
       "note": "Per-camera conservative rejection and renderbench A/B are implemented; no measured FPS gain. Existing far annulus bounds may remain visible.",
       "evidence": [
-        "docs/nereid/ocean-lod.md"
+        "docs/nereid/ocean-lod.md",
+        "docs/agent-handoffs/nereid-range-culling-2026-12-04.md"
       ]
     },
     "platforms": {
       "status": "pass",
-      "note": "Adreno 610 fixed inputs and application runs. Existing Metal source unchanged.",
+      "note": "Historical Adreno 610 acceptance for previous shader candidate; new range rejection has not been exercised on native GPUs.",
       "evidence": [
         "docs/nereid/ocean-lod.md",
         "tests/render/nereid_gles_parity.cpp"
@@ -138,17 +142,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Copied Python capture validation self-test passed. Full repository self-test, C++ compile/link, native capture and Mac gate not run.",
+      "note": "Isolated copied C++ helpers with stub math, ASan/UBSan and 100000 randomized translated boxes passed; nine copied Python counter checks passed. Full repository compile, CTest, GPU A/B and Mac gate not run.",
       "evidence": [
-        "docs/evidence/nereid-mobile-wave-20261204.log.txt",
-        "docs/agent-handoffs/nereid-capture-control-2026-12-04.md"
+        "docs/agent-handoffs/nereid-range-culling-2026-12-04.md",
+        "docs/evidence/nereid-mobile-wave-20261204.log.txt"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Separate stage handoff documents commits, diagnostic boundaries, actual offline verification and pending gates.",
+      "note": "Stage handoff records source, isolated tests, exact limitations and required native checks.",
       "evidence": [
-        "docs/agent-handoffs/nereid-capture-control-2026-12-04.md",
+        "docs/agent-handoffs/nereid-range-culling-2026-12-04.md",
         "docs/nereid/HANDOFF.md"
       ]
     },
