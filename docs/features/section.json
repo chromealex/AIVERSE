@@ -98,6 +98,8 @@
     "docs/evidence/vivid-fibres-mac.log.txt",
     "docs/evidence/vivid-fold-mac.json",
     "docs/evidence/vivid-fold-mac.log.txt",
+    "docs/evidence/vivid-framing-mac.json",
+    "docs/evidence/vivid-framing-mac.log.txt",
     "docs/evidence/vivid-hair-geometry-mac.json",
     "docs/evidence/vivid-hair-geometry-mac.log.txt",
     "docs/evidence/vivid-hair-motion-mac.json",
@@ -337,7 +339,8 @@
         "docs/evidence/vivid-brow-mac.log.txt",
         "docs/evidence/vivid-complexion-mac.log.txt",
         "docs/evidence/vivid-header-mac.log.txt",
-        "docs/evidence/vivid-window-mac.log.txt"
+        "docs/evidence/vivid-window-mac.log.txt",
+        "docs/evidence/vivid-framing-mac.log.txt"
       ]
     },
     "handoff": {
@@ -385,6 +388,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-window-mac.json"
+    "docs/evidence/vivid-framing-mac.json"
   ]
 }
