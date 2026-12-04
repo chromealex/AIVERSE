@@ -33,7 +33,7 @@ struct WaterSurfaceMeshOptions {
     float foamWidth=3.0f;
     uint32_t maxVertices=65536;
     // Opt-in static tile ranges for large ocean/box surfaces. 1 = legacy.
-    uint8_t rippleTileGrid=1; // N x N tiles, N<=8 (max 64 indexed draws)
+    uint8_t rippleTileGrid=1; // N x N inner/box tiles, N<=8; rings add four ranges per outer level
     WaterRiverGradeComponent grade{};
     bool useGrade=false;
     // Opt-in nested LOD rings for Infinite oceans over large worlds; false
@@ -52,8 +52,12 @@ struct WaterSurfaceVertex {
 };
 struct WaterTileRange {
     uint32_t firstIndex=0,indexCount=0;
-    double centerX=0,centerZ=0; // world metres; precise relative-origin mapping
+    // World-space material sampling region. All four sectors of an outer
+    // ring retain the original whole-ring region, not their geometry AABB.
+    // The resident renderer derives the latter from actual indexed vertices.
+    double centerX=0,centerZ=0;
     double minX=0,maxX=0,minZ=0,maxZ=0;
+    bool materialSampleContinues=false; // reuse preceding contiguous ring sample
 };
 struct WaterSurfaceMesh {
     std::vector<WaterSurfaceVertex> vertices;
@@ -324,9 +328,10 @@ inline bool oceanRingMesh(WaterSurfaceMesh& mesh,const WaterSurfaceMeshOptions& 
     };
     const int grid=std::clamp(int(o.rippleTileGrid),1,8);
     auto beginTile=[&]{return uint32_t(mesh.indices.size());};
-    auto endTile=[&](uint32_t first,double x0,double x1,double z0,double z1) {
+    auto endTile=[&](uint32_t first,double x0,double x1,double z0,double z1,
+                     bool materialSampleContinues=false) {
         if(grid>1)mesh.tiles.push_back({first,uint32_t(mesh.indices.size())-first,
-            (x0+x1)*0.5,(z0+z1)*0.5,x0,x1,z0,z1});
+            (x0+x1)*0.5,(z0+z1)*0.5,x0,x1,z0,z1,materialSampleContinues});
     };
     // Level 0: 2k x 2k cells of h0, optionally split into grid x grid tiles.
     for(int tz=0;tz<grid;++tz)for(int tx=0;tx<grid;++tx) {
@@ -339,20 +344,36 @@ inline bool oceanRingMesh(WaterSurfaceMesh& mesh,const WaterSurfaceMeshOptions& 
     for(int level=1;level<levels;++level) {
         const int64_t s=int64_t(1)<<level;          // cell size, units of h0
         const int64_t inner=k*(s/2),outer=2*inner;  // half extents, units of h0
-        const uint32_t first=beginTile();
-        for(int64_t z0=-outer;z0<outer;z0+=s)for(int64_t x0=-outer;x0<outer;x0+=s) {
-            const int64_t x1=x0+s,z1=z0+s;
-            if(x0>=-inner && x1<=inner && z0>=-inner && z1<=inner)continue;
-            const bool spanZ=z0>=-inner && z1<=inner,spanX=x0>=-inner && x1<=inner;
-            int edge=-1;
-            if(spanZ && x1==-inner)edge=2;      // right edge x1 faces the finer level
-            else if(spanZ && x0==inner)edge=0;  // left edge x0
-            else if(spanX && z1==-inner)edge=1; // top edge z1
-            else if(spanX && z0==inner)edge=3;  // bottom edge z0
-            cell(x0,z0,s,edge);
+        // Four disjoint strips cover the annulus. North/south own the
+        // corners; west/east cover only the middle band. The cell emitter
+        // and shared lattice are unchanged, including the finer-edge fans.
+        const auto strip=[&](int64_t ax,int64_t bx,int64_t az,int64_t bz,
+                             bool reuseSample) {
+            const uint32_t first=beginTile();
+            for(int64_t z0=az;z0<bz;z0+=s)for(int64_t x0=ax;x0<bx;x0+=s) {
+                const int64_t x1=x0+s,z1=z0+s;
+                if(x0>=-inner && x1<=inner && z0>=-inner && z1<=inner)continue;
+                const bool spanZ=z0>=-inner && z1<=inner,spanX=x0>=-inner && x1<=inner;
+                int edge=-1;
+                if(spanZ && x1==-inner)edge=2;
+                else if(spanZ && x0==inner)edge=0;
+                else if(spanX && z1==-inner)edge=1;
+                else if(spanX && z0==inner)edge=3;
+                cell(x0,z0,s,edge);
+            }
+            // Preserve the exact old material region and centre for every
+            // strip; the first one owns the single per-ring sample.
+            endTile(first,cx-double(outer)*h0,cx+double(outer)*h0,
+                    cz-double(outer)*h0,cz+double(outer)*h0,reuseSample);
+        };
+        if(grid==1) {
+            strip(-outer,outer,-outer,outer,false); // original single draw
+        }else{
+            strip(-outer,outer,-outer,-inner,false);
+            strip(-outer,-inner,-inner,inner,true);
+            strip(inner,outer,-inner,inner,true);
+            strip(-outer,outer,inner,outer,true);
         }
-        endTile(first,cx-double(outer)*h0,cx+double(outer)*h0,
-                cz-double(outer)*h0,cz+double(outer)*h0);
     }
     return !overflow;
 }

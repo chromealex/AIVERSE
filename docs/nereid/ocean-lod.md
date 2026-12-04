@@ -39,7 +39,13 @@ around the camera; from altitude it disappears entirely (measured below).
   rebuild is one async CPU job + one upload per 32 m of travel. Vertices are
   relative to the snapped centre in double precision (exact 1e8 m from origin).
 - `rippleTileGrid > 1` splits the inner square into N x N draw ranges (ripple and
-  wind packets stay local to the camera) plus one range per ring; `1` = one draw.
+  wind packets stay local to the camera) plus four disjoint strips per outer
+  ring. The strips share the original whole-ring ripple, wind and fallback
+  current sample; their exact indexed geometry bounds are tested independently
+  per camera. `1` retains the original single draw. For N=4, L=8 there are
+  44 submitted ranges (16 + 4*7) before culling, compared with the historical
+  23 in the measurements below. Sectorization does not change vertex/triangle
+  counts or LOD stitching. Native GPU parity and performance are pending.
 - The flow field of the sea covers the ring extent (bounded 256 x 256 texels).
 - Default stays `"patch"`; nothing changes for existing scenes except the
   coverage fix above. Invalid ring settings or more than `maxVertices` fail closed.

@@ -1446,10 +1446,17 @@ void Renderer3D::renderCurrentFrameReactiveMask(
     // Water sheets and other immediate MeshVertex draws use DrawItem
     // rather than ModelItem. Their opacity is part of DrawItem::color;
     // the reactive pass reuses those same GPU buffers and transforms.
-    const auto meshReactiveEligible = [](const DrawItem& item) {
-        return item.mesh && item.mesh->vb.valid() &&
-            item.mesh->ib.valid() && item.mesh->indexCount &&
-            item.color.w > 0.001f && item.color.w < 0.99f;
+    const auto meshReactiveEligible = [this](const DrawItem& item) {
+        if(!item.mesh || !item.mesh->vb.valid() || !item.mesh->ib.valid() ||
+           !item.mesh->indexCount || item.color.w<=0.001f || item.color.w>=0.99f)
+            return false;
+        if(!(item.flags&kDrawWaterSurface))return true;
+        if(!item.waterFlow.validForReplay())return false;
+        if(item.waterIndexCount &&
+           (item.waterFirstIndex>item.mesh->indexCount ||
+            item.waterIndexCount>item.mesh->indexCount-item.waterFirstIndex))return false;
+        return !nereidRangeCullingEnabled_ ||
+            nereidRangeVisible(item.waterBounds,item.model,viewProj_,clipDepthZeroToOne());
     };
     bool meshReactiveNeeded = false;
     for (const auto& item : items_)
@@ -1763,7 +1770,11 @@ void Renderer3D::renderCurrentFrameReactiveMask(
                 dev_->setUniforms(0,&uniforms,sizeof uniforms);
                 dev_->setVertexBuffer(item.mesh->vb);
                 dev_->setIndexBuffer(item.mesh->ib);
-                dev_->drawIndexed(item.mesh->indexCount);
+                // A tiled NEREID mesh shares its VB/IB. Replaying the full
+                // mesh for every range would multiply coverage and work.
+                const bool ranged=(item.flags&kDrawWaterSurface)&&item.waterIndexCount;
+                dev_->drawIndexed(ranged?item.waterIndexCount:item.mesh->indexCount,
+                                  ranged?item.waterFirstIndex:0);
                 ++objectMotionStats_.reactiveMeshDraws;
             }
         }

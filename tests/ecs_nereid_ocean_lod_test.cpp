@@ -5,6 +5,8 @@
 // manifest switch, using the fixture tests/fixtures/nereid/ocean-large-world.json.
 #include "engine/render/NereidSurfaceResident.h"
 #include "engine/world/NereidWaterManifest.h"
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <fstream>
 #include <iostream>
@@ -55,6 +57,21 @@ static void checkWatertight(const n::WaterSurfaceMesh& m,const char* what) {
     }
     const double expected=(box.maxX-box.minX)*(box.maxZ-box.minZ);
     check(std::abs(area-expected)<=expected*1e-6,std::string(what)+": area does not match the covered square");
+}
+// Compare oriented triangles by their exact local coordinates rather than
+// vertex IDs (sector traversal may change the deterministic allocation order).
+static std::vector<std::array<float,9>> triangleGeometry(const n::WaterSurfaceMesh& m) {
+    std::vector<std::array<float,9>> out;
+    for(size_t i=0;i<m.indices.size();i+=3) {
+        std::array<float,9> t{};
+        for(size_t j=0;j<3;++j) {
+            const auto& v=m.vertices.at(m.indices[i+j]);
+            t[j*3]=v.x;t[j*3+1]=v.y;t[j*3+2]=v.z;
+        }
+        out.push_back(t);
+    }
+    std::sort(out.begin(),out.end());
+    return out;
 }
 static std::string readFile(const char* path) {
     std::ifstream in(path);
@@ -111,7 +128,7 @@ int main(int argc,char** argv) {
                  <<" vertices, half extent "<<n::oceanRingExtent(r)<<" m\n";
     }
     // Smaller and larger inner squares stay watertight; tiles partition indices.
-    for(uint16_t k:{4,8,32}) for(uint8_t grid:{1,4}) {
+    for(uint16_t k:{4,8,16,32}) for(uint8_t grid:{1,2,4,8}) {
         auto o=r;o.oceanInnerCells=k;o.rippleTileGrid=grid;o.oceanPatchRadius=2000;
         const auto key=render::makeNereidSurfaceKey(3,true,o);
         o.originX=key.patchX;o.originZ=key.patchZ;
@@ -123,7 +140,35 @@ int main(int argc,char** argv) {
             size_t covered=0;uint32_t next=0;
             for(const auto& t:p->cpu.tiles){check(t.firstIndex==next,"tile ranges must be contiguous");next+=t.indexCount;covered+=t.indexCount;}
             check(covered==p->cpu.indices.size(),"tiles must cover every index");
-            check(p->cpu.tiles.size()==size_t(grid)*grid+size_t(n::oceanRingLevels(o)-1),"tile count: inner grid + one per ring");
+            const size_t innerCount=size_t(grid)*grid;
+            check(p->cpu.tiles.size()==innerCount+4*size_t(n::oceanRingLevels(o)-1),
+                  "tile count: inner grid + four strips per ring");
+            auto untiled=o;untiled.rippleTileGrid=1;
+            const auto old=render::NereidSurfaceResident::prepare(sea,nullptr,3,untiled);
+            check(old&&triangleGeometry(p->cpu)==triangleGeometry(old->cpu),
+                  "sector partition must preserve every oriented triangle");
+            for(size_t i=0;i<innerCount;++i)
+                check(!p->cpu.tiles[i].materialSampleContinues,"inner tiles own samples");
+            for(size_t i=innerCount;i<p->cpu.tiles.size();i+=4) {
+                const auto& first=p->cpu.tiles[i];
+                const auto firstBounds=render::nereidIndexedRangeBounds(p->cpu,first);
+                check(firstBounds.valid&&!first.materialSampleContinues,"ring group first sector");
+                for(size_t j=0;j<4;++j) {
+                    const auto& t=p->cpu.tiles[i+j];
+                    const auto b=render::nereidIndexedRangeBounds(p->cpu,t);
+                    check(t.indexCount&&b.valid&&t.materialSampleContinues==(j!=0),
+                          "nonempty sector and material group");
+                    check(t.centerX==first.centerX&&t.centerZ==first.centerZ&&
+                          t.minX==first.minX&&t.maxX==first.maxX&&
+                          t.minZ==first.minZ&&t.maxZ==first.maxZ,
+                          "all sectors retain whole-ring material region");
+                    const double cx=first.centerX-o.originX,cz=first.centerZ-o.originZ;
+                    const double inner=(first.maxX-first.minX)*0.25;
+                    check(j==0?b.hi.z<=cz-inner:j==1?b.hi.x<=cx-inner:
+                          j==2?b.lo.x>=cx+inner:b.lo.z>=cz+inner,
+                          "sector indexed bounds must exclude the inner square");
+                }
+            }
         }
     }
 

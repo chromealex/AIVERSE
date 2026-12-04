@@ -703,19 +703,23 @@ public:
             };
 
             if(!slot.gpu->tiles().empty()) {
-                // One shared VB/IB, multiple disjoint index ranges; each tile
-                // can see up to 16 waves near its own portion of the ocean.
+                // One shared VB/IB, disjoint index ranges. Outer-ring sectors
+                // share their original whole-ring material inputs; evaluate
+                // ripple selection, wind and fallback current once per group.
+                NereidRippleShaderPacket packet{};
+                render::float4 wind{},whitewater{};
+                bool sampled=false;
                 for(const auto& tile:slot.gpu->tiles()) {
                     if(tile.indexCount){++drawStats_.draws;drawStats_.triangles+=tile.indexCount/3;}
-                    NereidRippleShaderPacket packet{};
-                    if(ripples)packet=ripples->shaderPacketForTile(
-                        slot.source.id,worldOriginX,worldOriginZ,
-                        tile.minX,tile.maxX,tile.minZ,tile.maxZ);
-                    const render::float4 wind=windField?
-                        windField->sample(tile.centerX,tile.centerZ).shaderUniform():
-                        render::float4{};
-                    const auto whitewater=whitewaterAt(
-                        tile.centerX,tile.centerZ);
+                    if(!tile.materialSampleContinues || !sampled) {
+                        packet=ripples?ripples->shaderPacketForTile(
+                            slot.source.id,worldOriginX,worldOriginZ,
+                            tile.minX,tile.maxX,tile.minZ,tile.maxZ):NereidRippleShaderPacket{};
+                        wind=windField?windField->sample(tile.centerX,tile.centerZ).shaderUniform():
+                            render::float4{};
+                        whitewater=whitewaterAt(tile.centerX,tile.centerZ);
+                        sampled=true;
+                    }
                     slot.gpu->drawTile(renderer,transform,tile,
                                        packet.rings,packet.shapes,wind,
                                        whitewater,flowBinding);
