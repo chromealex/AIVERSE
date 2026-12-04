@@ -9,6 +9,7 @@
 #include <array>
 #include <chrono>
 #include <cstdlib>
+#include <cstdio>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -28,7 +29,9 @@ public:
         using E=platform::EventType;
         const bool toggle=e.type==E::KeyDown && e.key==platform::Key::F9 && !e.repeat;
         if (!gate_.blocksGameplayInput()) {
-            if (!toggle) return false;
+            const bool touch=e.type==E::TouchBegin && platform::isTouchDevice() &&
+                touchButtonVisible() && containsTouchButton(e.x,e.y);
+            if (!toggle && !touch) return false;
             enter();
             return true;
         }
@@ -36,7 +39,7 @@ public:
             leave(); return true;
         }
         if (e.type==E::FocusLost && key_.valid()) session_.cancelStroke(key_);
-        if (initialized_) layer_.handleEvent(e);
+        if (initialized_) {ContextScope scope;layer_.handleEvent(e);}
         // Keep gameplay pointer, keyboard, touch and text events isolated.
         return e.type!=E::QuitRequested && e.type!=E::OpenFile;
     }
@@ -44,7 +47,15 @@ public:
     // Return true when the frozen image replaces normal gameplay rendering.
     // Called inside the platform frame but before any render pass.
     bool frame(gfx::Device& dev, double dt) {
-        if (!gate_.blocksGameplayInput()) return false;
+        if (!gate_.blocksGameplayInput()) {
+            if (texture_.valid() && cleanupPending_) {
+                cleanupPending_=false;
+                if (dev.waitForResourceIdle()) {dev.destroyTexture(texture_);texture_={};}
+                else std::fputs("[markup] GPU retirement unavailable; retry after next activation\n",stderr);
+            }
+            return false;
+        }
+        ContextScope scope;
         if (!authority_.controllable() || !authority_.paused()) {
             leave(); return false;
         }
@@ -69,10 +80,7 @@ public:
                     desc.data=pixels.data();desc.label="MARKUP frozen frame";
                     texture_=dev.createTexture(desc);
                     if (!texture_.valid()) { leave(); return false; }
-                    if (!initialized_) {
-                        initialized_=layer_.init(dev);
-                        if (!initialized_) { leave(); return false; }
-                    }
+                    if (!ensureLayer(dev)) { leave(); return false; }
                     key_=ready;session_.beginFrame(key_);
                 } else if (std::chrono::steady_clock::now()-requested_>std::chrono::seconds(5)) {
                     leave();return false;
@@ -91,6 +99,10 @@ public:
     // Schedule once after the paused game's ordinary render pass. Never
     // capture the MARKUP UI itself. Tagged serial is required.
     void afterGameFrame(gfx::Device& dev) {
+        if (!gate_.blocksGameplayInput()) {
+            if (touchButtonVisible()) drawTouchButton(dev);
+            return;
+        }
         if (gate_.phase()!=markup::PauseGate::Phase::AwaitFrame || shot_ ||
             !authority_.paused()) return;
         tick_=authority_.tick();
@@ -109,22 +121,51 @@ public:
         });
     }
 
-    // Called outside the GPU frame. Do not free an in-flight sampled texture.
-    void afterFrame(gfx::Device& dev) {
-        if (!gate_.blocksGameplayInput() && texture_.valid() && dev.waitIdle()) {
-            dev.destroyTexture(texture_);texture_={};
-        }
-    }
-    void shutdown(gfx::Device& dev) {
+     void shutdown(gfx::Device& dev) {
         shot_.reset();gate_.runtimeReplaced();session_.invalidate();
         if (dev.waitIdle()) {
             if (texture_.valid()) dev.destroyTexture(texture_);
-            if (initialized_) layer_.shutdown();
+            if (layerCreated_) layer_.shutdown();
         }
-        texture_={};initialized_=false;
+        texture_={};initialized_=false;layerCreated_=false;
     }
 
 private:
+    struct ContextScope {
+        ImGuiContext* previous=ImGui::GetCurrentContext();
+        ~ContextScope() {ImGui::SetCurrentContext(previous);}
+    };
+    bool ensureLayer(gfx::Device& dev) {
+        if (!layerCreated_) {layerCreated_=true;initialized_=layer_.init(dev);}
+        return initialized_;
+    }
+    bool touchButtonVisible() const {
+        return platform::isTouchDevice() && authority_.controllable &&
+            authority_.controllable() && !std::getenv("AIVERSE_SCREENSHOT") &&
+            !std::getenv("AIVERSE_EXIT_AFTER_FRAMES");
+    }
+    static markup::ViewRect touchButtonRect() {
+        const auto insets=platform::safeAreaInsets();
+        return {std::max(0.f,platform::windowWidth()-insets.right-120.f),
+                insets.top+8.f,112,42};
+    }
+    static bool containsTouchButton(float x,float y) {
+        return markup::imagePoint(touchButtonRect(),x,y).has_value();
+    }
+    void drawTouchButton(gfx::Device& dev) {
+        ContextScope scope;
+        if (!ensureLayer(dev)) return;
+        layer_.newFrame(1./60.);
+        const auto r=touchButtonRect();
+        const ImVec2 a(float(r.x),float(r.y)),b(float(r.x+r.width),float(r.y+r.height));
+        auto* dl=ImGui::GetForegroundDrawList();
+        dl->AddRectFilled(a,b,IM_COL32(32,32,36,225),6);
+        const auto size=ImGui::CalcTextSize("MARKUP");
+        dl->AddText(ImVec2(a.x+(float(r.width)-size.x)*.5f,
+                          a.y+(float(r.height)-size.y)*.5f),IM_COL32_WHITE,"MARKUP");
+        gfx::PassDesc pass;pass.clearColorEnabled=false;pass.clearDepthEnabled=false;
+        dev.beginPass(pass);layer_.render();dev.endPass();
+    }
     struct Shot {
         std::mutex mutex;
         bool done=false;
@@ -133,7 +174,8 @@ private:
     };
     void enter() {
         // Do not compete for the single readback slot with screenshot harnesses.
-        if (texture_.valid() || std::getenv("AIVERSE_SCREENSHOT") ||
+        if (texture_.valid()) {cleanupPending_=true;return;}
+        if (std::getenv("AIVERSE_SCREENSHOT") ||
             std::getenv("AIVERSE_EXIT_AFTER_FRAMES") || !authority_.controllable ||
             !authority_.controllable()) return;
         ++epoch_;
@@ -160,7 +202,7 @@ private:
         } else if (action==markup::PauseGate::Action::Rejected) gate_.runtimeReplaced();
         if (textInput_) {platform::stopTextInput();textInput_=false;}
         authority_.clearInput();
-        shot_.reset();session_.invalidate();key_={};
+        shot_.reset();session_.invalidate();key_={};cleanupPending_=true;
     }
     static void stroke(ImDrawList* dl,const markup::Stroke& s,ImVec2 origin,ImVec2 size) {
         if (s.points.empty()) return;
@@ -200,7 +242,8 @@ private:
             ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoScrollbar);
         ImGui::TextUnformatted("MARKUP | PAUSED");
         const auto avail=ImGui::GetContentRegionAvail();
-        const float h=std::max(1.f,avail.y-170.f-platform::softKeyboardHeight());
+        const float controls=platform::isTouchDevice()?220.f:170.f;
+        const float h=std::max(1.f,avail.y-controls-platform::softKeyboardHeight());
         const float scale=std::max(0.001f,std::min(avail.x/float(key_.width),h/float(key_.height)));
         const ImVec2 size(float(key_.width)*scale,float(key_.height)*scale);
         const auto cursor=ImGui::GetCursorScreenPos();
@@ -239,7 +282,7 @@ private:
             auto a=session_.snapshot(key_);
             if (a) {
                 const auto text=markup::agentClipboardText(*a,{key_,tick_,{}});
-                if (text) {platform::setClipboardText(*text);status_="Text copy requested. Paste in your chat.";}
+                if (text) {platform::setClipboardText(*text);status_=std::string(platform::name())=="linux" ? "Linux clipboard may be process-local; external paste is not verified." : "Text copy requested. Paste in your chat."; }
             } else status_="Draw a region and enter a comment first.";
         }
         ImGui::SameLine();const bool close=ImGui::Button("Close / resume");
@@ -258,7 +301,7 @@ private:
     std::chrono::steady_clock::time_point requested_;
     gfx::TextureHandle texture_;
     render::ImGuiLayer layer_;
-    bool initialized_=false,textInput_=false;
+    bool initialized_=false,layerCreated_=false,textInput_=false,cleanupPending_=false;
     std::array<char,markup::Session::MaxCommentBytes+1> comment_{};
     std::string status_;
 };
