@@ -82,7 +82,10 @@ export default function AiGraphPanel({project,epoch,playing,onSaved}:{
    const next={...checked.graph,definitions:defs.map((d,i)=>i===at?change(d):d)};
    const validated=await op('ai_graph_validate',{text:JSON.stringify(next)});if(!current())return;
    if(!aiObject(validated.graph))throw new Error('Native graph missing');
-   edit(JSON.stringify(validated.graph,null,2));setDefinition(at);setSelected('');setPositions({});
+   edit(JSON.stringify(validated.graph,null,2));setDefinition(at);
+   const updated=aiDefinitions(validated.graph)[at];
+   if(!updated||updated.kind==='tree'||!projectAiDefinition(updated).nodes.some(n=>n.id===selected))setSelected('');
+   setPositions({});
    setStatus('Native-validated draft edited; no file written.');
   });
  };
@@ -90,12 +93,12 @@ export default function AiGraphPanel({project,epoch,playing,onSaved}:{
   if(model?.active?.kind==='tree'&&from.port==='children'&&to.port==='parent')
    editDefinition(d=>connectAiTree(d,from.node,to.node));
   else if(model?.active?.kind==='goap'){
-   if(from.node.startsWith('fact:')&&to.node.startsWith('action:')&&(to.port==='yes'||to.port==='no')){
+   if(from.node.startsWith('fact:')&&to.node.startsWith('action:')&&(to.port==='yes'||to.port==='no')&&from.port===to.port){
     const port=to.port;editDefinition(d=>editAiFact(d,Number(to.node.slice(7)),Number(from.node.slice(5)),port,true));
-   }else if(from.node.startsWith('action:')&&to.node.startsWith('fact:')&&(from.port==='set'||from.port==='clear')){
+   }else if(from.node.startsWith('action:')&&to.node.startsWith('fact:')&&(from.port==='set'||from.port==='clear')&&from.port===to.port){
     const port=from.port;editDefinition(d=>editAiFact(d,Number(from.node.slice(7)),Number(to.node.slice(5)),port,true));
    }else setError('Connect a compatible fact relation.');
-  }else if(model?.active?.kind==='htn'&&from.node.startsWith('method:')&&to.node.startsWith('task:')&&from.port==='subtasks')
+  }else if(model?.active?.kind==='htn'&&from.node.startsWith('method:')&&to.node.startsWith('task:')&&from.port==='subtasks'&&to.port==='task')
    editDefinition(d=>appendHtnSubtask(d,Number(from.node.slice(7)),Number(to.node.slice(5))));
   else setError('Unsupported graph relation. Use the structure controls.');
  };
