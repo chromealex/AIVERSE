@@ -3,6 +3,7 @@
 // the game host; callers supply the existing local pause authority.
 #if !defined(NDEBUG)
 #include "engine/markup/MarkupSession.h"
+#include "engine/livepatch/PausedFrame.h"
 #include "engine/markup/MarkupImage.h"
 #include "engine/markup/MarkupPixelPicking.h"
 #include "engine/markup/MarkupOpaqueCapture.h"
@@ -306,8 +307,8 @@ private:
             return;
         }
         refreshShot_.reset();
-        if(!ready.valid()||ready.epoch!=key_.epoch||ready.serial<=key_.serial||
-           ready.width!=key_.width||ready.height!=key_.height||!tick_||authority_.tick()!=tick_) {
+        if(!livepatch::matchesPausedRefresh(key_,ready,tick_,authority_.tick())||
+           pixels.size()!=std::size_t(ready.width)*ready.height*4) {
             status_="Refresh frame rejected; original retained.";return;
         }
         if(previewTexture_.valid()&&!dev.waitForResourceIdle()) {
