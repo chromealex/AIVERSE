@@ -1,0 +1,73 @@
+import base64
+import hashlib
+import pathlib
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[2]/"tools"/"agent_bridge"))
+from store import Store, BridgeError
+from package_plugin import package
+
+# Header-only synthetic fixture; the mailbox does not decode PNG.
+IMAGE=base64.b64encode(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR"+
+                       (1).to_bytes(4,"big")*2+b"\x08\x06\x00\x00\x00"+b"\x00"*4).decode()
+PAYLOAD=base64.b64encode(b"material candidate").decode()
+
+
+class BridgeTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.db=pathlib.Path(self.tmp.name)/"bridge.sqlite"
+        self.store=Store(self.db)
+        self.one=self.store.create_session("a"*40,"b"*64)
+        self.two=self.store.create_session("c"*40,"d"*64)
+        self.agent=self.one["agent_token"]
+        self.device=self.one["device_token"]
+        self.fb="1"*32
+        self.patch="2"*32
+
+    def submit(self, token=None, task="fix"):
+        return self.store.submit_feedback(token or self.device,self.fb,1,7,42,0,task,IMAGE,IMAGE)
+
+    def test_roundtrip(self):
+        self.assertFalse(self.submit()["duplicate"])
+        self.assertTrue(self.submit()["duplicate"])
+        with self.assertRaises(BridgeError): self.submit(task="different")
+        self.assertEqual(self.store.list_feedback(self.agent)[0]["tick"],42)
+        self.assertEqual(self.store.get_feedback(self.agent,self.fb,"marked"),base64.b64decode(IMAGE))
+        self.assertEqual(self.store.propose_patch(self.agent,self.fb,self.patch,"Material","material:wood",PAYLOAD)["status"],"queued")
+        proposal=self.store.get_patch(self.device,self.patch)
+        self.assertTrue(proposal["requires_local_approval"])
+        self.assertEqual(proposal["envelope"]["scope"]["sessionId"],self.one["session"])
+        self.assertEqual(proposal["envelope"]["payloadSha256"],hashlib.sha256(b"material candidate").hexdigest())
+        self.store.report_patch(self.device,self.patch,"accepted","verified locally")
+        self.assertEqual(Store(self.db).list_patches(self.agent)[0]["status"],"accepted")
+        with self.assertRaises(BridgeError): self.store.report_patch(self.device,self.patch,"failed","changed")
+        with self.assertRaises(BridgeError): self.store.get_patch(self.device,self.patch)
+
+    def test_roles_and_sessions(self):
+        with self.assertRaises(BridgeError): self.submit(self.agent)
+        self.submit()
+        self.assertEqual(self.store.list_feedback(self.two["agent_token"]),[])
+        with self.assertRaises(BridgeError): self.store.get_feedback(self.two["agent_token"],self.fb)
+        with self.assertRaises(BridgeError): self.store.list_feedback(self.device)
+        with self.assertRaises(BridgeError): self.store.propose_patch(self.device,self.fb,self.patch,"Material","wood",PAYLOAD)
+        with self.assertRaises(BridgeError): self.store.propose_patch(self.agent,self.fb,self.patch,"NativeCode","wood",PAYLOAD)
+        with self.assertRaises(BridgeError): self.store.propose_patch(self.agent,self.fb,self.patch,"Material","../file",PAYLOAD)
+        self.store.revoke(self.one["session"])
+        with self.assertRaises(BridgeError): self.store.identity(self.agent)
+        self.assertEqual(self.store.purge_expired(),1)
+        self.assertEqual(self.store.identity(self.two["agent_token"])["role"],"agent")
+
+    def test_plugin(self):
+        out=pathlib.Path(self.tmp.name)/"plugin"
+        package("https://bridge.example.invalid/mcp",out)
+        self.assertIn("api_key",(out/"mcp.json").read_text())
+        self.assertNotIn(self.agent,(out/"mcp.json").read_text())
+        with self.assertRaises(ValueError): package("http://bridge.example.invalid/mcp",out/"bad")
+
+
+if __name__=="__main__":
+    unittest.main()
