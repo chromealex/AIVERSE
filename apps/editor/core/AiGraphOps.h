@@ -58,6 +58,15 @@ inline Json validate(const Json& graph) {
     out.set("definitions",Json::number(static_cast<int64_t>(authored.definitions.size())));
     return out;
 }
+inline Json candidate(const Json& p) {
+    if (p.has("graph")==p.has("text")) throw std::runtime_error("Provide exactly one graph object or JSON text");
+    if (p.has("text")) {
+        if (!p["text"].isString() || p.getStr("text").size()>maxBytes)
+            throw std::runtime_error("AI graph text exceeds 256 KiB or is not a string");
+        return Json::parse(p.getStr("text"));
+    }
+    return p["graph"];
+}
 inline Json read(const Workspace& ws,const std::string& name) {
     const auto original=load(path(ws,name));
     auto out=validate(original);
@@ -93,18 +102,18 @@ inline void registerAiGraphOps(Workspace& ws) {
         Json::parse(R"({"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false})"),
         [&ws](const Json& p){return read(ws,p.getStr("name"));}});
     ws.registerOp({"ai_graph_validate","Validate and canonicalize GOAP, HTN and BT definitions without writing or executing.",
-        Json::parse(R"({"type":"object","properties":{"graph":{"type":"object"}},"required":["graph"],"additionalProperties":false})"),
-        [](const Json& p){return validate(p["graph"]);}});
+        Json::parse(R"({"type":"object","properties":{"graph":{"type":"object"},"text":{"type":"string","maxLength":262144}},"oneOf":[{"required":["graph"]},{"required":["text"]}],"additionalProperties":false})"),
+        [](const Json& p){return validate(candidate(p));}});
     ws.registerOp({"ai_graph_catalog","Discover native AI graph kinds and BT node kinds; runtime bindings are project-owned.",
         Json::parse(R"({"type":"object","additionalProperties":false})"),[](const Json&){
             return Json::parse(R"({"ok":true,"schema":1,"kinds":["goap","htn","tree"],"nodeKinds":["sequence","selector","condition","intent"],"maxDefinitions":1024,"maxNodes":1024,"maxBytes":262144,"runtimeBinding":"explicit native project setup"})");
         }});
     ws.registerOp({"ai_graph_set","Validate and save AI asset. Requires current project lifetime and original graph (null for create only). Does not apply to live simulation.",
-        Json::parse(R"({"type":"object","properties":{"name":{"type":"string"},"graph":{"type":"object"},"expected":{"type":["object","null"]},"expectedProjectLifetime":{"type":"string"}},"required":["name","graph","expected","expectedProjectLifetime"],"additionalProperties":false})"),
+        Json::parse(R"({"type":"object","properties":{"name":{"type":"string"},"graph":{"type":"object"},"text":{"type":"string","maxLength":262144},"expected":{"type":["object","null"]},"expectedProjectLifetime":{"type":"string"}},"required":["name","expected","expectedProjectLifetime"],"oneOf":[{"required":["graph"]},{"required":["text"]}],"additionalProperties":false})"),
         [&ws](const Json& p){
             projectGuard(ws,p);
             if (!p.has("expected")) throw std::runtime_error("Explicit original graph or null required");
-            auto out=validate(p["graph"]);
+            auto out=validate(candidate(p));
             const auto file=path(ws,p.getStr("name"));
             graph_asset::Transaction tx(file,ws.project.dir);
             tx.checkExpected(p,[&]{return load(file);});
