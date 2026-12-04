@@ -334,3 +334,6 @@ Fictional group practices: persistent bounded norm strengths, verified outcome f
 
 ## Universal AI — Counterfactual — IN PROGRESS (2026-12-05)
 Capture bounded pre-action forecast rankings from the authorized Prediction channel; bind an actual accepted action receipt and independently confirmed outcome; compare alternatives, forecast error, risk and hypothetical regret without live world rewinds, causal guarantees or fabricated learning rewards. Persistent bounded history, shared Counterfactual advisory credits, existing motivation utility adapter. Feature-first, acceptance deferred. Manifest: [ai-counterfactual](features/ai-counterfactual.json).
+
+## Universal AI — Creativity — IN PROGRESS (2026-12-05)
+Generate diverse valid plans by bounded reuse of existing GOAP search under explicit action exclusions, validate full sequences, rank against prior confirmed plan usage and optional current Prediction advice. Existing authored action vocabulary, planning input and command owners remain authoritative. Persistent bounded usage and advisory results, optional shared Creativity credits. Feature-first, acceptance deferred. Manifest: [ai-creativity](features/ai-creativity.json).
