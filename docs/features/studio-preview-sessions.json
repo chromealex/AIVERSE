@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 5a primary Scene edit InputFlow gate, cancellation and physical bridge authored; composite adapter and acceptance pending.",
+      "note": "Stage 5b composite and native authored primary Scene gesture routing implemented; tool transaction acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -201,7 +201,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage4g-device-profile-consumers.md",
         "docs/agent-handoffs/studio-preview-sessions-stage4h-scene-device-context.md",
         "docs/agent-handoffs/studio-preview-sessions-stage4i-composite-scene-devices.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage4j-native-scene-pad.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage4j-native-scene-pad.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage5a-authored-input.md"
       ]
     },
     "documentation": {
@@ -340,7 +341,8 @@
     "apps/studio-native/linux/StudioSurfacePlatform.h",
     "apps/studio-native/StudioSceneEditInput.h",
     "apps/studio-native/tests/StudioSceneEditInputTests.cpp",
-    "docs/agent-handoffs/studio-preview-sessions-stage4j-native-scene-pad.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage4j-native-scene-pad.md",
+    "docs/agent-handoffs/studio-preview-sessions-stage5a-authored-input.md"
   ],
   "traits": {
     "editable": false,

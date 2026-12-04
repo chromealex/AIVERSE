@@ -4587,6 +4587,7 @@ Json StudioHost::viewportInput(const Json& input) {
     }
     Json result = Json::object();
     if(kind=="scenePointer"&&input["cancel"].type()==Json::Type::Bool&&input.getBool("cancel")){
+        if(!htmlComposite_)return result;
         cancelScenePointer();result.set("ok",Json::fromBool(true));return result;
     }
     if((kind=="cameraPhysical"||kind=="cameraDevice")&&input["cancel"].type()==Json::Type::Bool&&input.getBool("cancel")){

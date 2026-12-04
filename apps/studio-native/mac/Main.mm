@@ -1203,7 +1203,7 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
     if (currentWeb_==web) currentWeb_=nil;
     if (!closingFloats_) core_->sendEvent("window.floatClosed",panel.UTF8String);
 }
-- (void)windowDidResignKey:(NSNotification*)note { (void)note; core_->gameSuspend(); }
+- (void)windowDidResignKey:(NSNotification*)note { (void)note; core_->gameSuspend();core_->cancelScenePointer(); }
 - (void)tick {
     core_->tick();
     if (core_->projectLoading() || core_->session().workspace().project.dir.empty()) return;

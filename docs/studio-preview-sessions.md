@@ -187,3 +187,7 @@ Non-composite macOS, Windows and GTK Scene now has an explicit native focus pred
 ## Authored Scene primary gesture (Stage 5a)
 
 StudioSceneEditInput owns persistent primary press/update/release and edit admission through InputFlow, including selection modifiers and drag threshold. Existing host tool hit tests and transactional document operations remain unchanged. Brush, spline, world-process and transform capture start only on the resolved edit press; normal picking requires a resolved click. Explicit cancellation clears scratch state rather than committing a captured edit. Project/visibility retirement and capture loss cancel; FX dock cannot author the map. Composite physical scenePointer RPC is introduced, consumer migration pending. Native tests authored, not run.
+
+## Composite authored pointer adapter (Stage 5b)
+
+HTML5 Scene forwards physical down/move/up events and modifier snapshots through scenePointer. Native SceneEdit InputFlow resolves click/drag and captured tool transactions; the browser no longer issues physical pick, handle or road/area gesture commands. A serialized bounded 128-sample FIFO preserves press/release order; overflow or failed request cancels capture rather than dropping an edge. Hover is opportunistic. Explicit programmatic legacy pick/handle APIs remain compatible. macOS window focus loss cancels Scene pointer capture. Native and TypeScript tests not executed.
