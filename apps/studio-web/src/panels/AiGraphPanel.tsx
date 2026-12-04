@@ -2,6 +2,9 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import {invoke,nativeConnected} from '../bridge';
 import {StudioAlert,StudioButton,StudioEmptyState,StudioField,StudioInput,StudioPanel,StudioSection,StudioSelect,StudioTextarea} from '../ui';
 import GraphCanvas from '../graphs/GraphCanvas';
+import AiRuntimeSettings from './AiRuntimeSettings';
+import {applyAiSettings} from '../graphs/aiRuntimeSettings';
+import type {AiSettingsDraft} from '../graphs/aiRuntimeSettings';
 import {DraftHistory} from '../graphs/graphFramework';
 import type {PortRef} from '../graphs/graphGeometry';
 import {aiObject,aiDefinitions,projectAiDefinition,replaceAiEntry,connectAiTree,appendAiTreeLeaf,deleteAiTreeLeaf} from '../graphs/aiGraphProjection';
@@ -85,6 +88,15 @@ export default function AiGraphPanel({project,epoch,playing,onSaved}:{
   if(from.port!=='children'||to.port!=='parent')return;
   editDefinition(d=>connectAiTree(d,from.node,to.node));
  };
+ const editSettings=(settings:AiSettingsDraft)=>void run(async current=>{
+  if(!canEdit)return;
+  const checked=await op('ai_graph_validate',{text:draft});if(!current())return;
+  if(!aiObject(checked.graph))throw new Error('Native graph missing');
+  const next=applyAiSettings(checked.graph,settings);
+  const validated=await op('ai_graph_validate',{text:JSON.stringify(next)});if(!current())return;
+  if(!aiObject(validated.graph))throw new Error('Native graph missing');
+  edit(JSON.stringify(validated.graph,null,2));setStatus('Native-validated runtime settings added to draft.');
+ });
  const validate=()=>void run(async current=>{
   await op('ai_graph_validate',{text:draft});if(current())setStatus('Native validation passed. No file written.');
  });
@@ -148,6 +160,7 @@ export default function AiGraphPanel({project,epoch,playing,onSaved}:{
       </StudioField>}
       <StudioAlert>BT links are editable. GOAP fact and HTN decomposition links are derived from definitions. Positions are local preview only.</StudioAlert>
      </StudioSection>
+     {model&&<AiRuntimeSettings graph={model.doc} disabled={!canEdit} onApply={editSettings}/>}
      <StudioSection title="Full authored document">
       <StudioTextarea aria-label="Full AI graph JSON" spellCheck={false} rows={16} disabled={!canEdit} value={draft} onChange={e=>edit(e.target.value)}/>
       <StudioAlert>Undo/Redo applies to the unsaved draft. Saving uses the native original-document guard; saved-asset history and live graph debugging are not yet integrated.</StudioAlert>
