@@ -11,7 +11,7 @@ import zipfile
 
 ID = "medical-sdk"
 ABI = "aiverse-medical-1"
-VERSION = "1.5.2"
+VERSION = "1.5.3"
 TARGET = platform.system().lower() + "-" + platform.machine().lower()
 FILES = {"medical.module": 256 << 20, "panel.js": 4 << 20, "panel.css": 1 << 20, "NOTICE.md": 65536}
 
@@ -47,6 +47,16 @@ def check(directory):
     return info
 
 
+def check_portable(data, member):
+    """Catch build-machine paths, including those embedded by C/C++ __FILE__."""
+    roots = ["/" + part + "/" for part in ("Users", "Volumes", "home", "private/var/folders", "private/tmp")]
+    roots.append(chr(92) + "Users" + chr(92))
+    for prefix in roots:
+        for encoding in ("utf-8", "utf-16-le", "utf-16-be"):
+            if prefix.encode(encoding) in data:
+                raise ValueError("Local path in " + member + ". Rebuild with compiler prefix maps.")
+
+
 def build(module, web, output):
     files = {"medical.module": module, "panel.js": web / "panel.js", "panel.css": web / "panel.css",
              "NOTICE.md": Path(__file__).resolve().parents[1] / "modeling/assets/NOTICE.md"}
@@ -72,11 +82,18 @@ def build(module, web, output):
                 item = zipfile.ZipInfo(action + ".command")
                 item.external_attr = 0o100755 << 16
                 archive.writestr(item, '#!/bin/sh\ncd "$(dirname "$0")" || exit 1\nexec python3 package.py ' + action + '\n')
+    try:
+        with zipfile.ZipFile(output) as archive:
+            for member in archive.namelist():
+                check_portable(archive.read(member), member)
+    except ValueError:
+        output.unlink()
+        raise
     checksum = digest(output.read_bytes())
     item = dict(version=VERSION, archive=output.name, size=output.stat().st_size, sha256=checksum)
     catalog = dict(id=ID, abi=ABI, builds={TARGET: item})
     output.with_suffix(".catalog.json").write_text(json.dumps(catalog, indent=2) + "\n", encoding="utf-8")
-    print(output, checksum)
+    print(output.name, checksum)
 
 
 def install(source, *, expected_version=None, replace_version=None):
