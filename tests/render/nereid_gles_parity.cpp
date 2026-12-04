@@ -13,6 +13,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -121,7 +122,7 @@ void profileDraws(int mode) {
         for (auto& sample : ms) sample=measure();
         std::sort(ms.begin(),ms.end());
         require(glGetError()==GL_NO_ERROR,"profile draw");
-        std::printf("profile mode=%d coverage=%dx%d pixels=%d samples=%d sync_wall_ms_p50=%.6f p90=%.6f\\n",
+        std::printf("profile mode=%d coverage=%dx%d pixels=%d samples=%d sync_wall_ms_p50=%.6f p90=%.6f\n",
                     mode,w,h,w*h,samples,ms[samples/2],ms[(samples-1)*9/10]);
         std::fflush(stdout);
     }
@@ -218,20 +219,21 @@ int main(int argc,char** argv) {
         auto before=profile ? 0u : program(hdr,argc==2,hardware,reference);
         auto after=program(hdr,true,hardware,kLitFS);
         if (profile) {
-            std::printf("profile hw=%d hdr=%d target=%dx%d fixed_time=1.5 timer=sync_wall\\n",
+            std::printf("profile hw=%d hdr=%d target=%dx%d fixed_time=1.5 timer=sync_wall\n",
                         hardware,hdr,width,height);
             // -1 constant fill, 0 no opaque optics, 1 optics, 2 wakes,
             // 3 local current. All water cases use the production mobile shader.
+            Image prior;
             for (int mode=-1;mode<4;++mode) {
                 auto img=render(after,1.5f,mode,true);
-                if (mode>=0) {
-                    bool variation=false;
-                    for (size_t i=4;i<img.size();i+=4)
-                        if (img[i]!=img[0] || img[i+1]!=img[1] || img[i+2]!=img[2]) {
-                            variation=true; break;
-                        }
-                    require(variation,"uniform profile water frame");
-                }
+                bool variation=false;
+                for (size_t i=4;i<img.size();i+=4)
+                    if (img[i]!=img[0] || img[i+1]!=img[1] || img[i+2]!=img[2]) {
+                        variation=true; break;
+                    }
+                require(variation==(mode>=0),"unexpected profile frame variation");
+                require(prior.empty() || prior!=img,"profile input had no effect");
+                prior=std::move(img);
             }
         } else {
             Image prior;
