@@ -33,3 +33,16 @@ scene lighting; render the actual native field, compare video from two views
 against real fire, and measure GPU on the A05s. Do not equate the source
 changes with visual acceptance. No native build, CTest, GPU or visual
 verification performed in this stage.
+
+## Stage 2B — corrugated reaction-front supports
+
+Sheet is a generic PartShape with finite thickness, taper, orientation,
+advected multiscale coherent noise, edge attenuation and breakup. The
+existing common time/envelope and global/local masks still apply. The
+example uses nine individually oriented sheets. This is a procedural
+approximation, not a solved combustion front. A standalone C++ preview
+compiled the same sheet helper and ray-marched the flame-only approximate
+preset at two angles; it omits full Field noise/mask processing and smoke.
+The image is still too bright at the base, and is not accepted as realistic.
+Next: improve thickness and breakup, add scattering/lighting and render
+the complete native field. GPU/device, full CMake and CTest remain NOT RUN.
