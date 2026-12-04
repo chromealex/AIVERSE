@@ -146,6 +146,18 @@ public:
         out.zoom=std::clamp(deviceValue("TouchZoom").x*.12f,-1000.f,1000.f);
         return out;
     }
+    // AppKit provides an already-normalized magnification delta rather than
+    // absolute contact coordinates; route that physical gesture via InputFlow.
+    Actions resolveMagnify(double magnification){
+        if(!std::isfinite(magnification)||std::abs(magnification)>2)
+            throw std::invalid_argument("Invalid Scene magnification");
+        Actions out;
+        if(touchActive())return out;
+        deviceFlow_.addDelta({scene_input::Device::Touch,7,0},float(magnification));
+        deviceFlow_.update(0);
+        out.zoom=deviceValue("TrackpadMagnify").x*28.f;
+        return out;
+    }
     Actions resolvePad(const StudioNavigationPad& p,float seconds,bool globe){
         using namespace scene_input;
         if(!p.valid()||!std::isfinite(seconds)||seconds<0||seconds>.1f)
@@ -209,7 +221,7 @@ private:
         auto def=[&](InputAction a){if(!deviceFlow_.defineAction(std::move(a)))throw std::logic_error("Scene device action");};
         for(auto n:{"Finger0","Finger1","PadFocus"})def({n,ValueType::Boolean});
         for(auto n:{"TouchSingle","TouchPan","PadLook"})def({n,ValueType::Axis2D});
-        def({"TouchZoom",ValueType::Axis1D});def({"PadZoom",ValueType::Axis1D});
+        def({"TouchZoom",ValueType::Axis1D});def({"TrackpadMagnify",ValueType::Axis1D});def({"PadZoom",ValueType::Axis1D});
         def({"PadMove",ValueType::Axis3D,{Modifier::normalize()}});
         InputContext ctx{"SceneDevices"};
         for(int slot=0;slot<2;++slot){
@@ -222,6 +234,7 @@ private:
         ctx.bind("TouchPan",{Device::Touch,4,0});
         ctx.bind("TouchPan",{Device::Touch,5,0},{Modifier::swapXY()});
         ctx.bind("TouchZoom",{Device::Touch,3,0});
+        ctx.bind("TrackpadMagnify",{Device::Touch,7,0});
         bindStudioNavigationPad(ctx);
         if(!deviceFlow_.registerContext(std::move(ctx)))throw std::logic_error("Scene device context");
         deviceFlow_.activateContext("SceneDevices");

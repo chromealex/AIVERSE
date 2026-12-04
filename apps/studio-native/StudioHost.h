@@ -210,6 +210,8 @@ public:
     // button 0 left, 1 right, 2 middle. phase 0 press, 1 drag/move, 2 release. Deltas in points.
     void sceneMouse(int phase, int button, double x, double y, double dx, double dy, double w, double h, StudioSceneMods mods);
     void cancelScenePointer();
+    void sceneTouch(const StudioNavigationTouch& touch);
+    void sceneMagnify(double magnification);
     void sceneWheel(double amount);
     void sceneCameraPointer(int button,double dx,double dy,StudioSceneMods mods,bool hand=false,bool globe=false);
     // True when handled. rightHeld: flythrough (WASD/QE fly while RMB is held).

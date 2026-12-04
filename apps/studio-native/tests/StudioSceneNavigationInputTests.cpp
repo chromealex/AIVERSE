@@ -97,5 +97,13 @@ int main(){
     AIVERSE_TEST_CHECK(physicalPad.connected&&physicalPad.axes[1]==-1&&physicalPad.buttons[6]==.5&&physicalPad.buttons[8]==1);
     nativePad.connected=false;
     AIVERSE_TEST_CHECK(!StudioNavigationPad::fromNative(nativePad).connected);
+    I magnify;
+    AIVERSE_TEST_CHECK(magnify.resolveMagnify(.2).zoom>0);
+    AIVERSE_TEST_CHECK(magnify.resolveMagnify(-.2).zoom<0);
+    AIVERSE_TEST_CHECK(!magnify.resolveMagnify(0).handled());
+    magnify.resolveTouch({P::Begin,1,100,100},false,false);
+    AIVERSE_TEST_CHECK(!magnify.resolveMagnify(.2).handled());
+    magnify.cancelMotion();
+    AIVERSE_TEST_CHECK(magnify.resolveMagnify(.2).zoom>0);
     std::cout<<"Scene navigation InputFlow PASS\n";
 }

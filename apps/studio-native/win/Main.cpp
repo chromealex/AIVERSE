@@ -43,6 +43,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <set>
 
 #ifndef AIVERSE_STUDIO_SOURCE_DIR
 #define AIVERSE_STUDIO_SOURCE_DIR "."
@@ -1357,6 +1358,35 @@ private:
         double w = 0, hh = 0;
         viewSize(h, w, hh);
         auto at = [&](double& x, double& y) { x = GET_X_LPARAM(lp) / k; y = GET_Y_LPARAM(lp) / k; };
+        // WM_POINTER contacts are native touch, never synthetic LMB edits.
+#if defined(WM_POINTERDOWN)
+        if(msg==WM_POINTERDOWN||msg==WM_POINTERUPDATE||msg==WM_POINTERUP){
+            const UINT32 id=GET_POINTERID_WPARAM(wp);
+            POINTER_INPUT_TYPE type{};
+            if(!GetPointerType(id,&type)||type!=PT_TOUCH)return -1;
+            using P=studio::StudioNavigationTouch::Phase;
+            if(msg==WM_POINTERDOWN){
+                if(captured_>=0||sceneMenuPress_||sceneTouchIds_.size()>=2)return 0;
+                SetFocus(h);sceneTouchIds_.insert(id);
+            }else if(!sceneTouchIds_.contains(id))return 0;
+            POINTER_INFO info{};
+            if(!GetPointerInfo(id,&info)||(info.pointerFlags&POINTER_FLAG_CANCELED)){
+                sceneTouchIds_.clear();core_->sceneTouch({P::Cancel});return 0;
+            }
+            POINT point=info.ptPixelLocation;ScreenToClient(h,&point);
+            core_->sceneTouch({msg==WM_POINTERDOWN?P::Begin:msg==WM_POINTERUP?P::End:P::Move,
+                int64_t(id),double(point.x)/k,double(point.y)/k});
+            if(msg==WM_POINTERUP)sceneTouchIds_.erase(id);
+            return 0;
+        }
+        if(msg==WM_POINTERCAPTURECHANGED&&!sceneTouchIds_.empty()){
+            sceneTouchIds_.clear();core_->sceneTouch({studio::StudioNavigationTouch::Phase::Cancel});return 0;
+        }
+#endif
+        if(msg==WM_KILLFOCUS||msg==WM_CANCELMODE){
+            sceneTouchIds_.clear();core_->cancelScenePointer();captured_=-1;
+            if(GetCapture()==h)ReleaseCapture();
+        }
         int button = -1, phase = -1;
         switch (msg) {
         case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: button = 0; phase = 0; break;
@@ -1368,6 +1398,9 @@ private:
         case WM_MOUSEMOVE: button = captured_ >= 0 ? captured_ : 0; phase = 1; break;
         default: break;
         }
+        // Win32 promotes touchscreen contacts to mouse messages. Drop the
+        // documented touch signature, even after the final contact ended.
+        if(phase>=0&&((ULONG_PTR(GetMessageExtraInfo())&0xFFFFFF80u)==0xFF515780u||!sceneTouchIds_.empty()))return 0;
         if (phase == 0 && button == 1 && (wp & MK_SHIFT) && captured_ < 0) {
             SetFocus(h);
             SetCapture(h);
@@ -1556,6 +1589,7 @@ private:
     bool backgroundStopped_ = false;
     std::unique_ptr<studio::StudioHost> core_;
     int captured_ = -1;
+    std::set<UINT32> sceneTouchIds_;
     bool sceneMenuPress_ = false;
     bool tracking_ = false;
     bool natureClickPending_=false;

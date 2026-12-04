@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 5e Scene shortcuts native/composite routes and global duplicate ownership hardened; runtime acceptance pending.",
+      "note": "Stage 5f native Scene Windows/GTK touch and AppKit magnification adapters authored; native hardware/compilation acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -206,7 +206,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage5a-authored-input.md",
         "docs/agent-handoffs/studio-preview-sessions-stage5b-composite-authored-input.md",
         "docs/agent-handoffs/studio-preview-sessions-stage5c-shortcuts.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage5d-composite-shortcuts.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage5d-composite-shortcuts.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage5e-shortcut-ownership.md"
       ]
     },
     "documentation": {
@@ -352,7 +353,8 @@
     "docs/agent-handoffs/studio-preview-sessions-stage5b-composite-authored-input.md",
     "docs/agent-handoffs/studio-preview-sessions-stage5c-shortcuts.md",
     "docs/agent-handoffs/studio-preview-sessions-stage5d-composite-shortcuts.md",
-    "apps/studio-web/src/App.tsx"
+    "apps/studio-web/src/App.tsx",
+    "docs/agent-handoffs/studio-preview-sessions-stage5e-shortcut-ownership.md"
   ],
   "traits": {
     "editable": false,

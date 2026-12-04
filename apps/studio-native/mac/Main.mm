@@ -675,6 +675,9 @@ static NSString* studioDraggedAsset(id<NSDraggingInfo> sender) {
 }
 - (void)keyDown:(NSEvent*)event { if(![self forwardSceneKey:event down:YES])[super keyDown:event]; }
 - (void)keyUp:(NSEvent*)event { if(![self forwardSceneKey:event down:NO])[super keyUp:event]; }
+- (void)magnifyWithEvent:(NSEvent*)event {
+    if(auto* core=[self core])core->sceneMagnify(event.magnification);
+}
 - (void)scrollWheel:(NSEvent*)event {
     const CGFloat wheel = event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 0.12 : 1.0);
     if (auto* core=[self core]) core->sceneWheel(wheel);

@@ -3862,6 +3862,7 @@ void StudioHost::cancelScenePointer(){
     if(st.spline||st.worldProcess||st.marquee||st.forest)rebuildOverlay();
 }
 void StudioHost::sceneMouse(int phase, int button, double x, double y, double dx, double dy, double w, double h, StudioSceneMods mods) {
+    if(sceneNavigation_.touchActive())return;
     if(projectLoading_||!preview_||!session_||button<0||button>2||phase<0||phase>2||
        !finite({x,y,dx,dy,w,h})||w<2||h<2||w>20000||h>20000)return;
     const auto epoch=session_->graphDocumentScope().getStr("epoch");
@@ -4020,8 +4021,28 @@ void StudioHost::sceneMouse(int phase, int button, double x, double y, double dx
     if (!forestPlantArm_.isObject()&&gizmoAt(x, y, w, h)) return;
     select(x, y, w, h, mode);
 }
+void StudioHost::sceneTouch(const StudioNavigationTouch& touch){
+    if(touch.phase==StudioNavigationTouch::Phase::Cancel){
+        sceneNavigation_.cancelDevices();return;
+    }
+    if(projectLoading_||!preview_||!session_||!touch.valid()||
+       !placement_.visible||!platform_.surfaceDrawable(StudioSurface::Scene)||
+       sceneEditInput_.held()||mouse_.active||!splineDrag_.empty()||wpDrag_.active||
+       !scenePickerToken_.empty()||forestPlantArm_.isObject()){
+        sceneNavigation_.cancelDevices();return;
+    }
+    const auto mode=onScene([&]{return std::pair{preview_->cameraState().ortho,preview_->caveGlobeRequested()};});
+    applySceneNavigationActions(sceneNavigation_.resolveTouch(touch,mode.first,mode.second));
+}
+void StudioHost::sceneMagnify(double magnification){
+    if(projectLoading_||!preview_||!placement_.visible||!platform_.surfaceDrawable(StudioSurface::Scene)||
+       sceneEditInput_.held()||mouse_.active||!splineDrag_.empty()||wpDrag_.active||
+       !scenePickerToken_.empty()||forestPlantArm_.isObject()||
+       !std::isfinite(magnification)||std::abs(magnification)>2)return;
+    applySceneNavigationActions(sceneNavigation_.resolveMagnify(magnification));
+}
 void StudioHost::sceneWheel(double amount) {
-    if(!std::isfinite(amount)||std::abs(amount)>1000)return;
+    if(sceneNavigation_.touchActive()||!std::isfinite(amount)||std::abs(amount)>1000)return;
     StudioSceneNavigationInput::Sample sample;sample.wheel=float(amount);applySceneNavigation(sample);
 }
 bool StudioHost::sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, unsigned buttons,bool repeat,bool edgeOnly) {
@@ -4102,7 +4123,7 @@ bool StudioHost::sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, u
             default:break;
         }
     }
-    if(sceneEditInput_.held())return false;
+    if(sceneEditInput_.held()||sceneNavigation_.touchActive())return false;
     StudioSceneNavigationInput::Sample sample;
     sample.keys[size_t(physical)]=true;sample.buttons=buttons&7u;
     sample.shift=mods.shift;sample.alt=mods.alt;sample.ctrl=mods.ctrl;sample.command=mods.command;
@@ -4675,15 +4696,15 @@ Json StudioHost::viewportInput(const Json& input) {
         if(mouse_.active||!splineDrag_.empty()||wpDrag_.active||!scenePickerToken_.empty()||forestPlantArm_.isObject()){
             sceneNavigation_.cancelDevices();return ok();
         }
-        const auto mode=onScene([&]{return std::pair{preview_->cameraState().ortho,preview_->caveGlobeRequested()};});
         if(device=="touch"){
-            if(!parsed.touch)throw std::invalid_argument("Missing Scene touch");
-            applySceneNavigationActions(sceneNavigation_.resolveTouch(*parsed.touch,mode.first,mode.second));
+            if(!parsed.touch||!parsed.touch->valid())throw std::invalid_argument("Invalid Scene touch");
+            sceneTouch(*parsed.touch);
         }else{
             const auto seconds=input["seconds"].toDouble();
             if(!parsed.pad||!input["seconds"].isNumber()||!std::isfinite(seconds)||seconds<0||seconds>.1)
                 throw std::invalid_argument("Invalid Scene pad step");
-            applySceneNavigationActions(sceneNavigation_.resolvePad(*parsed.pad,float(seconds),mode.second));
+            const bool globe=onScene([&]{return preview_->caveGlobeRequested();});
+            applySceneNavigationActions(sceneNavigation_.resolvePad(*parsed.pad,float(seconds),globe));
         }
         return ok();
     }

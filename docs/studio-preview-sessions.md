@@ -203,3 +203,7 @@ HTML5 forwards physical keyboard down/up/repeat and modifier/button snapshots vi
 ## Shortcut ownership hardening (Stage 5e)
 
 The global application duplicate handler explicitly yields to the focused Scene physical adapter, independent of listener ordering. Escape repeats cannot cascade into a second cancellation/disarm. Pivot snap clears on cancellation outside project-loading ownership. Existing global save/undo/redo and toolbar button commands remain programmatic UI operations. Native, TypeScript and GPU tests not executed.
+
+## Native touch adapters (Stage 5f)
+
+Windows WM_POINTER touch contacts and GTK GDK_TOUCH events now feed the same navigation-only Scene touch resolver as composite HTML5; synthetic touchscreen mouse promotion is blocked to prevent authored edits. Contact limits, cancellation, focus and existing authored capture guard are retained. AppKit magnification events are routed as a physical TrackpadMagnify InputFlow action (trackpad gesture, not a macOS touchscreen). Native device/hardware compilation and acceptance remain pending. No new gameplay mappings.
