@@ -540,6 +540,48 @@ void setClipboardText(const std::string& s) {
     if (env->ExceptionCheck()) env->ExceptionClear();
     env->DeleteLocalRef(cls);
 }
+#if !defined(NDEBUG)
+bool setClipboardPng(const std::vector<uint8_t>& png) {
+    if (png.empty() || png.size()>16u*1024u*1024u) return false;
+    JNIEnv* env=gameThreadEnv();
+    if (!env || !g_app || !g_app->activity) return false;
+    if (env->PushLocalFrame(12)<0) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return false;
+    }
+    const auto copy=[&]() -> bool {
+        jobject act=g_app->activity->clazz;
+        if(!act)return false;
+        jclass activityClass=env->GetObjectClass(act);
+        if(!activityClass||env->ExceptionCheck())return false;
+        jmethodID getLoader=env->GetMethodID(activityClass,"getClassLoader","()Ljava/lang/ClassLoader;");
+        if(!getLoader||env->ExceptionCheck())return false;
+        jobject loader=env->CallObjectMethod(act,getLoader);
+        if(!loader||env->ExceptionCheck())return false;
+        jclass loaderClass=env->GetObjectClass(loader);
+        if(!loaderClass||env->ExceptionCheck())return false;
+        jmethodID loadClass=env->GetMethodID(loaderClass,"loadClass","(Ljava/lang/String;)Ljava/lang/Class;");
+        if(!loadClass||env->ExceptionCheck())return false;
+        jstring name=env->NewStringUTF("com.aiverse.platform.MarkupClipboardProvider");
+        if(!name||env->ExceptionCheck())return false;
+        auto provider=static_cast<jclass>(env->CallObjectMethod(loader,loadClass,name));
+        if(!provider||env->ExceptionCheck())return false;
+        jmethodID method=env->GetStaticMethodID(provider,"copyPng","(Landroid/content/Context;[B)Z");
+        if(!method||env->ExceptionCheck())return false;
+        jbyteArray bytes=env->NewByteArray(static_cast<jsize>(png.size()));
+        if(!bytes||env->ExceptionCheck())return false;
+        env->SetByteArrayRegion(bytes,0,static_cast<jsize>(png.size()),
+                                reinterpret_cast<const jbyte*>(png.data()));
+        if(env->ExceptionCheck())return false;
+        const jboolean ok=env->CallStaticBooleanMethod(provider,method,act,bytes);
+        return !env->ExceptionCheck() && ok==JNI_TRUE;
+    };
+    const bool success=copy();
+    if(env->ExceptionCheck())env->ExceptionClear();
+    env->PopLocalFrame(nullptr);
+    return success;
+}
+#endif
 bool openUrl(const std::string& url) {
     if (!detail::urlAllowed(url)) return false;
     JNIEnv* env = gameThreadEnv();
