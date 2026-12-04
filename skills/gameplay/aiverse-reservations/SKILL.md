@@ -22,3 +22,7 @@ examples and tests synchronized; describe exact coverage instead of claiming a f
 Build selection: `AIVERSE::lib_reservations`; native OBJECT modules call
 `aiverse_native_use_libraries(target reservations)`. Only this header library and its
 declared dependencies are selected. See `skills/catalog.json` for dependency and responsibility routing.
+
+## Read-only capacity discovery
+
+`systems::canReserve(book,stock,requested)` checks whether a **new** ticket can reserve the requested positive quantities from the owner's current total capacity (including outstanding reservations). It is side-effect-free and shares the admission predicate used by `reserve`. It does not allocate a ticket or guarantee later acceptance. Existing-ticket duplicate/conflict rules still belong to `reserve`; revalidate at the actual command barrier. AI callers can use `queryAvailableSmartObjects` with a bounded ticket scan. Focused new-ticket parity tests passed 252 small capacity combinations on GCC/Clang/ASan+UBSan; native integration not yet run.
