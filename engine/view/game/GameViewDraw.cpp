@@ -168,6 +168,9 @@ void GameView::drawObject(Renderer3D& r, EntityAnim& st, const SceneObject& o, f
     d.persistentId = o.persistentKey ? o.persistentKey :
         (o.entity.valid() ? o.entity.packed() : 0);
     d.model = show->model;
+#if !defined(NDEBUG)
+    if(o.entity.valid()&&!tintOverride)d.markupEntity=o.entity.packed();
+#endif
     if (!tintOverride && o.modelType() < actorRevealTypes_.size() && actorRevealTypes_[o.modelType()]) d.flags |= kDrawActorReveal;
     // Hot-reloaded choices pin an immutable published appearance snapshot.
     // The owning TypeLook keeps it alive across this synchronous submission.
