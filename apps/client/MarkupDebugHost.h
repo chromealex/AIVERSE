@@ -306,6 +306,9 @@ private:
         std::vector<std::uint8_t>().swap(original_);
         sceneContext_.reset();pixelOwnership_.reset();opaqueReadback_.reset();
         refreshRequested_=false;refreshShot_.reset();previewKey_={};showPreview_=false;
+#if defined(__ANDROID__) && defined(AIVERSE_BRIDGE_ORIGIN)
+        bridge_.forgetFrame();
+#endif
     }
     void pollRefresh(gfx::Device& dev) {
         if(!refreshShot_)return;
