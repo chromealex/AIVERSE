@@ -10,6 +10,7 @@
     "apps/client/main.cpp",
     "docs/livepatch.md",
     "engine/agent_bridge/ProposalAuth.h",
+    "engine/livepatch/ImportedTexturePatch.h",
     "engine/livepatch/LivePatchSession.h",
     "engine/livepatch/LivePatchSettingsAdapter.h",
     "engine/livepatch/MaterialPatch.h",
@@ -21,7 +22,8 @@
     "engine/view/game/GameView.h",
     "skills/core/aiverse-hot-reload/SKILL.md",
     "tests/livepatch/livepatch_session.cpp",
-    "tests/livepatch/material_patch.cpp"
+    "tests/livepatch/material_patch.cpp",
+    "tools/agent_bridge/pack_texture.py"
   ],
   "traits": {
     "editable": true,
@@ -32,7 +34,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 5: common cost/capability-based CPU/GPU texture generation with pre-publication fallback, bounded CPU job, same appearance transaction and rollback. Actual GPU/CPU upload and platform parity unverified.",
+      "note": "Stage 6: imported PNG/JPEG opaque PBR sets with bounded LPIMG1 framing, existing raster decoder and CPU publication/rollback owner. Procedural Auto retained. Actual upload/rollback and all platform acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -102,7 +104,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "livepatch_material extended for CPU route, output order, deterministic pixels, cancellation; CTest links existing graph implementation. Not compiled or run.",
+      "note": "livepatch_material extended for real PNG roundtrip, malformed framing, duplicate/output/alpha rejection; not compiled or run.",
       "evidence": []
     },
     "handoff": {
