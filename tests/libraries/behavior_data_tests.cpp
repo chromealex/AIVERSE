@@ -82,5 +82,24 @@ int main(int argc,char** argv) {
     const auto query=readAiQueryConfig(load("environment.json"));
     check(query.requiredTags==(std::uint64_t{1}<<63) && query.excludedTags==4);
     rejects([]{(void)readAiQueryConfig(Json::parse(R"({"schema":1,"requiredTags":"1","excludedTags":"1"})"));},"environment");
+    const auto shared=readAiPlanning(load("shared-planning.json"));
+    check(shared.sharedBudget && shared.capture && shared.tickCredits==9121);
+    check(aiVisitCredits(*shared.sharedBudget)==9121);
+    check(shared.capture->capacity==8 && shared.capture->labels==std::vector<std::uint32_t>{1,2});
+    const auto sharedJson=writeAiPlanning(shared);
+    check(writeAiPlanning(readAiPlanning(Json::parse(sharedJson.dump(-1))))==sharedJson);
+    check(!authored.sharedBudget && !authored.capture);
+    auto invalidShared=sharedJson;
+    invalidShared.member("sharedBudget").set("planning",Json::number(std::int64_t{127}));
+    rejects([&]{(void)readAiPlanning(invalidShared);},"ai.sharedBudget.planning");
+    invalidShared=sharedJson;
+    invalidShared.member("sharedBudget").set("environment",Json::number(std::int64_t{257}));
+    rejects([&]{(void)readAiPlanning(invalidShared);},"ai.sharedBudget");
+    invalidShared=sharedJson;
+    invalidShared.member("capture").set("labels",Json::parse("[1,1]"));
+    rejects([&]{(void)readAiPlanning(invalidShared);},"ai.capture");
+    invalidShared=sharedJson;
+    invalidShared.member("capture").set("labels",Json::parse("[2,1]"));
+    check(readAiPlanning(invalidShared).capture->labels==std::vector<std::uint32_t>{1,2});
     std::cout<<"AI authoring and offline model roundtrip passed\n";
 }
