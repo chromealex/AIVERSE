@@ -1,0 +1,54 @@
+name: NEREID native GLES capture acceptance
+
+on:
+  push:
+    branches:
+      - codex/nereid-fragment-profile-dec04
+    paths:
+      - '.github/workflows/nereid-gles-capture.yml'
+      - 'tools/nereid/validate-gles-capture.sh'
+      - 'engine/gfx/**'
+      - 'engine/render/**'
+      - 'apps/renderbench/**'
+      - 'tests/render/gles_capture*'
+      - 'tests/render/verify_nereid_ocean_lod.py'
+      - 'tests/ecs_nereid_renderer_contract_test.cpp'
+      - 'CMakeLists.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nereid-gles-capture-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-mesa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      EGL_PLATFORM: surfaceless
+      LIBGL_ALWAYS_SOFTWARE: '1'
+      AIVERSE_NEREID_GLES_JOBS: '3'
+      AIVERSE_NEREID_GLES_BUILD_DIR: build/nereid-gles-capture
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install native EGL and GLES build dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q build-essential cmake ninja-build libx11-dev libegl-dev libgles-dev libgl1-mesa-dev libvulkan-dev mesa-vulkan-drivers libgl1-mesa-dri
+      - name: Build and verify actual renderer and RHI
+        run: bash tools/nereid/validate-gles-capture.sh
+      - name: Preserve exact checkout and native acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nereid-gles-capture-${{ github.sha }}
+          if-no-files-found: warn
+          path: |
+            build/nereid-gles-capture/acceptance/
+            build/nereid-gles-capture/Testing/Temporary/
+            build/nereid-gles-capture/CMakeFiles/CMakeConfigureLog.yaml
