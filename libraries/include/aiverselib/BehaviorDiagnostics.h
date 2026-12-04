@@ -10,6 +10,7 @@
 #include <aiverselib/BehaviorEmergentStoryEcs.h>
 #include <aiverselib/BehaviorIntelligenceEcs.h>
 #include <aiverselib/BehaviorOrganizationEcs.h>
+#include <aiverselib/BehaviorCultureEcs.h>
 #include "engine/data/Json.h"
 
 namespace aiverse::lib {
@@ -209,6 +210,34 @@ inline Json inspectAiRuntime(const Simulation& sim,Entity e) {
         }
         row.set("offices",std::move(offices));row.set("delegations",std::move(delegations));
         out.set("organization",std::move(row));
+    }
+    Entity cultureGroup=e;
+    if(const auto* ref=w.tryGetConst<AiBlackboardRefComponent>(e);
+        ref&&aiGroupMember(w,ref->board,e)&&w.tryGetConst<AiCultureComponent>(ref->board))cultureGroup=ref->board;
+    if(const auto* c=w.tryGetConst<AiCultureComponent>(cultureGroup)){
+        present=true;Json row=Json::object();const auto& s=c->culture;
+        row.set("valid",flag(validAiCulture(s)));row.set("groupPacked",exact(cultureGroup.packed()));
+        row.set("revision",exact(s.revision));row.set("generation",number(s.generation));
+        row.set("lastReceipt",exact(s.lastReceipt));row.set("lastTick",number(s.lastTick));
+        row.set("learningRate",number(s.config.learningRate));row.set("exchangeRate",number(s.config.exchangeRate));
+        row.set("teachingRate",number(s.config.teachingRate));row.set("adoptAt",number(s.config.adoptAt));row.set("retireAt",number(s.config.retireAt));
+        auto norms=Json::array();
+        if(validAiCulture(s))for(const auto& n:s.norms){
+            Json item=Json::object();item.set("id",number(n.id));item.set("strength",number(n.strength));
+            item.set("adopted",flag(n.adopted));norms.push(std::move(item));
+        }
+        row.set("norms",std::move(norms));out.set("culture",std::move(row));
+    }
+    if(const auto* c=w.tryGetConst<AiCulturalLearnerComponent>(e)){
+        present=true;Json row=Json::object();const auto& l=c->learner;
+        row.set("valid",flag(validAiCulturalLearner(l)));row.set("revision",exact(l.revision));
+        row.set("generation",number(l.generation));row.set("lastReceipt",exact(l.lastReceipt));
+        auto prefs=Json::array();
+        if(validAiCulturalLearner(l))for(const auto& n:l.preferences){
+            Json item=Json::object();item.set("id",number(n.id));item.set("strength",number(n.strength));
+            item.set("adopted",flag(n.adopted));prefs.push(std::move(item));
+        }
+        row.set("preferences",std::move(prefs));out.set("culturalLearner",std::move(row));
     }
     if (const auto* p=w.tryGetConst<AiPlanningInputComponent>(e)) {
         present=true;Json row=Json::object();

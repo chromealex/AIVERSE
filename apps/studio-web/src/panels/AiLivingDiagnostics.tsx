@@ -12,8 +12,8 @@ function Values({labels,values}:{labels:string[];values:unknown}){
  return <dl className="studio-runtime__fields">{labels.map((n,i)=><div key={n}><dt>{n}</dt><dd>{text(values[i])} / 1000</dd></div>)}</dl>;
 }
 export default function AiLivingDiagnostics({data}:{data:Record<string,unknown>}){
- const memory=object(data.episodicMemory),person=object(data.personality),group=object(data.groupPlan),lod=object(data.decisionLod),goal=object(data.planningInput),proposal=object(data.planningProposal),budget=object(data.sharedBudget),prediction=object(data.prediction),learning=object(data.onlineLearning),dialogue=object(data.dialogue),story=object(data.emergentStory),intel=object(data.intelligence),organization=object(data.organization);
- if(!memory&&!person&&!group&&!lod&&!prediction&&!learning&&!dialogue&&!story&&!intel&&!organization)return null;
+ const memory=object(data.episodicMemory),person=object(data.personality),group=object(data.groupPlan),lod=object(data.decisionLod),goal=object(data.planningInput),proposal=object(data.planningProposal),budget=object(data.sharedBudget),prediction=object(data.prediction),learning=object(data.onlineLearning),dialogue=object(data.dialogue),story=object(data.emergentStory),intel=object(data.intelligence),organization=object(data.organization),culture=object(data.culture),culturalLearner=object(data.culturalLearner);
+ if(!memory&&!person&&!group&&!lod&&!prediction&&!learning&&!dialogue&&!story&&!intel&&!organization&&!culture&&!culturalLearner)return null;
  return <StudioSection title="Living World (read only)">
   {person&&<details open><summary>Personality and current affect</summary>
    {person.valid!==true?<StudioAlert tone="warning">Invalid native profile state.</StudioAlert>:<><Values labels={names} values={person.traits}/><Values labels={emotions} values={person.affect}/></>}
@@ -74,6 +74,14 @@ export default function AiLivingDiagnostics({data}:{data:Record<string,unknown>}
    {rows(organization.delegations).map((d,i)=><details key={i}><summary>Delegation {text(d.from)} → {text(d.to)} · {d.expired===true?'Expired':'Unexpired'}</summary>
     <dl className="studio-runtime__fields">{['permissions','expiresAt'].map(k=><div key={k}><dt>{k}</dt><dd>{text(d[k])}</dd></div>)}</dl>
    </details>)}
+  </details>}
+  {culture&&<details open><summary>Culture · generation {text(culture.generation)}</summary>
+   <StudioAlert>Authored gameplay practices, not permissions or immutable personality.</StudioAlert>
+   <dl className="studio-runtime__fields">{['groupPacked','revision','lastReceipt','learningRate','exchangeRate','teachingRate','adoptAt','retireAt'].map(k=><div key={k}><dt>{k}</dt><dd>{text(culture[k])}</dd></div>)}</dl>
+   {rows(culture.norms).map((n,i)=><div key={i}>Norm {text(n.id)} · {text(n.strength)} / 1000 · {n.adopted===true?'Adopted':'Not adopted'}</div>)}
+  </details>}
+  {culturalLearner&&<details open><summary>Learned cultural preferences · generation {text(culturalLearner.generation)}</summary>
+   {rows(culturalLearner.preferences).map((n,i)=><div key={i}>Norm {text(n.id)} · {text(n.strength)} / 1000 · {n.adopted===true?'Adopted':'Not adopted'}</div>)}
   </details>}
   {budget&&<dl className="studio-runtime__fields"><div><dt>Global reserved credits</dt><dd>{text(budget.reservedCredits)} / {text(budget.tickCredits)}</dd></div><div><dt>Global grants</dt><dd>{text(budget.grants)}</dd></div></dl>}
  </StudioSection>;
