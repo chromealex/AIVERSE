@@ -30,6 +30,7 @@
 #include "NereidWaveLodPolicy.h"
 #include "NereidCapturePolicy.h"
 #include "SceneCaptureCachePolicy.h"
+#include "NereidRippleAtlas.h"
 #include "PrismaMotionTextureInput.h"
 #include "LumaWeaveAoMotionRaster.h"
 #include "HybridAoReceiverRegion.h"
@@ -1796,6 +1797,7 @@ public:
     bool ssrActive() const { return ssrThisFrame_; }       // the scene targets are bound this frame (water SSR)
     const NereidWaveLodDecision& nereidCaptureDecision() const { return captureDecision_; }
     const NereidCaptureTransferStats& nereidCaptureTransferStats() const { return captureTransferStats_; }
+    const NereidRippleAtlasStats& nereidRippleAtlasStats()const{return rippleAtlasStats_;}
     // Soft resident-cache budget, applied on the next successful capture.
     // Zero retains only the current full-size pair; retired GPU memory is separate.
     void setSceneCaptureCacheBudget(uint64_t bytes) { sceneCaptureCacheBudget_=bytes; }
@@ -2535,6 +2537,8 @@ private:
                           const macro::SelectedOpaqueCommand& command);
     bool initMacroTileMeshPipelines();
     bool bindMeshDrawState(const DrawItem& item);
+    void prepareRippleAtlas(gfx::PixelFormat targetFormat);
+    void retireRippleAtlas();
     void runMacroLocalTiles(const MacroOpaqueTileContext& context);
     void replayMacroTemporalReceivers(PostProcess& post,const gfx::PassDesc& mainPass,int w,int h);
     bool canSubmitStrataGpuPacket(const ModelItem& item,const GpuIndexedSelectionPacket& packet,int phase) const;
@@ -2639,6 +2643,12 @@ private:
     gfx::ShaderHandle litShader_, shadowShader_, colorShader_;
     gfx::ShaderHandle mobileBlendShader_;
     gfx::PipelineHandle mobileBlendPipe_;
+    gfx::ShaderHandle rippleAtlasShader_;
+    gfx::PipelineHandle rippleAtlasPipe_;
+    gfx::TextureHandle rippleAtlasTexture_;
+    std::vector<NereidRippleAtlasRange> rippleAtlasRanges_;
+    NereidRippleAtlasStats rippleAtlasStats_{};
+    bool rippleAtlasRequested_=false,rippleAtlasBinding_=false;
     bool mobileWaveLod_=false,mobileOpticsLod_=false;
     NereidWaveLodDecision waveLodDecision_{},opticsLodDecision_{};
     std::array<gfx::ShaderHandle,3> macroTileMeshShaders_{};

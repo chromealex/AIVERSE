@@ -1,0 +1,9 @@
+# NEREID compact GPU ripple atlas — 2026-12-04
+
+Base 0585014855a6e4fd2ca35d2d3af8caff8df65c37, branch codex/nereid-ripple-atlas-dec04.
+
+Graphics RHI has no universal fragment SSBO binding. Implemented an opt-in portable sampled RGBA32F data texture path for native GLES mobile translucent meshes. Per-view CPU builder compacts active rings and shapes in original order, interns identical packet contents by exact float bits, returns offset/count. Maximum 4096 events and 4096 draw items; texture is 256 wide and at most 32 rows (128 KiB). Independent matching vertex+fragment U0 variant is 176 bytes instead of legacy 672 (496-byte raw payload saving). Slot 7 texelFetch reads exact event values. Legacy U0, LENS snapshot, opaque passes and other backends unchanged. Candidate requires AIVERSE_NEREID_RIPPLE_ATLAS=1, eligible mobile pipeline, RGBA32F and eight fragment slots, ready matching color pipeline. Invalid data/capacity/allocation falls back without dropping events. Per-view immutable texture retired via existing GPU fence owner after translucent mesh submission. No new ECS state or simulation dependency. Raw payload reduction is not net bandwidth or FPS evidence.
+
+Added pure packing CTest (holes/order/dedup/invalid input/overflow/row crossing) and extended real LENS/PRISMA gate to require actual compact route and compare exact RGB with uniform path in SDR/HDR. Renderbench reports actual route, events, unique packets and texture/uniform bytes. CI registered in separate branch. Actual validation: source inspection and commit only; native compilation, shader link, pixel parity and physical profiling pending. No main merge or default enable.
+
+Changed paths: engine/render/{NereidRippleAtlas.h,Renderer3D.h,Renderer3D.cpp,Shaders.h}, apps/renderbench/Bench.h, tests/render/{nereid_ripple_atlas.cpp,gles_capture_lens_prisma.cpp}, CMakeLists.txt, CI/runner, ocean-lod documentation and this handoff.

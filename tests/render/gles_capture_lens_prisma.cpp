@@ -81,7 +81,8 @@ void visible(const Image& a) {
         if(a.pixels[i]!=a.pixels[0]||a.pixels[i+1]!=a.pixels[1]||a.pixels[i+2]!=a.pixels[2])++n;
     require(n>100,"nonuniform scene");
 }
-Result run(gfx::Device& d,bool native,bool hdr,const Mesh& ground,const Mesh& water) {
+Result run(gfx::Device& d,bool native,bool hdr,const Mesh& ground,const Mesh& water,bool atlas=false) {
+    setenv("AIVERSE_NEREID_RIPPLE_ATLAS",atlas?"1":"0",1);
     Renderer3D r;Prisma post;CameraRenderTargetPool targets;CameraModelSnapshot snapshot;
     require(r.init(d),"production renderer init",&d);
     r.setShadowQuality(ShadowQuality::Low);r.setMaterialQuality(MaterialQuality::Low);
@@ -117,7 +118,10 @@ Result run(gfx::Device& d,bool native,bool hdr,const Mesh& ground,const Mesh& wa
             if(i==0){
                 CameraModelSnapshot::CaptureGuard guard(snapshot,r);
                 r.drawMesh(ground,mat4{}, {1,1,1,1},kDrawNoCastShadow);
-                r.drawNereidRippleMesh(water,mat4{}, {.15f,.45f,.65f,.7f}, .6f,.7f,{});
+                std::array<float4,16> rings{},shapes{};
+                rings[2]={-1.f,0.f,2.f,.4f};rings[15]={1.f,1.f,3.f,.3f};
+                shapes[15]={1.f,0.f,1.35f,1.f};
+                r.drawNereidRippleMesh(water,mat4{}, {.15f,.45f,.65f,.7f}, .6f,.7f,rings,0,0,shapes);
                 // An overlay behind the foreground box exercises restored
                 // opaque depth after the capture, not just color.
                 r.triangle({-3,.6f,-.2f},{3,.6f,-.2f},{0,2.4f,-.2f},rgba(255,230,30,200));
@@ -128,6 +132,10 @@ Result run(gfx::Device& d,bool native,bool hdr,const Mesh& ground,const Mesh& wa
             gfx::PassDesc pass;pass.colorTarget=target->color;pass.depthTarget=target->depth;
             if(hdr)post.setViewId(v.id);
             r.render(pass,hdr?&post:nullptr);
+            const auto atlasStats=r.nereidRippleAtlasStats();
+            require(atlasStats.requested==atlas,"atlas override");
+            if(atlas)require(atlasStats.prepared&&atlasStats.active&&atlasStats.draws>0&&
+                atlasStats.events==2&&atlasStats.uniformBytes<atlasStats.legacyUniformBytes,"actual compact atlas route");
             const auto stats=r.nereidCaptureTransferStats();
             require(stats.eligible&&stats.width==v.w&&stats.height==v.h,"full-size eligible capture");
             const bool newExtent=(frame==0&&i==0)||(frame==1&&i==1);
@@ -186,8 +194,11 @@ int main(){
         for(bool hdr:{false,true}){
             const auto shader=run(*d,false,hdr,ground,water);
             const auto native=run(*d,true,hdr,ground,water);
-            for(size_t f=0;f<2;++f)for(size_t i=0;i<3;++i)
+            const auto atlas=run(*d,true,hdr,ground,water,true);
+            for(size_t f=0;f<2;++f)for(size_t i=0;i<3;++i){
                 require(difference(shader.views[f][i],native.views[f][i])==0,"native/shader exact final RGB parity");
+                require(difference(native.views[f][i],atlas.views[f][i])==0,"compact ripple atlas final RGB parity");
+            }
         }
         release(*d,water);release(*d,ground);
         std::puts("PASS NEREID capture LENS replay/resize + PRISMA HDR DoF");return 0;

@@ -45,6 +45,7 @@ failed=0
 for spec in \
     'aiverse_scene_capture_cache_policy_test:scene_capture_cache_policy' \
     'aiverse_nereid_ripple_index_test:nereid_ripple_index' \
+    'aiverse_nereid_ripple_atlas_test:nereid_ripple_atlas' \
     'aiverse_ecs_nereid_review_fixes_test:ecs_nereid_review_fixes_test' \
     'aiverse_gles_capture_transfer_test:gles_capture_transfer' \
     'aiverse_nereid_gles_refraction_reuse_test:nereid_gles_refraction_reuse' \

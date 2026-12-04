@@ -27,6 +27,12 @@ namespace {
 constexpr float kPi = 3.14159265358979f;
 
 struct DrawUniforms { float model[16]; float color[4]; float params[4]; float waterRipples[64]; float waterWakeShapes[64]; float waterWind[4]; float waterHydraulics[4]; float waterRapidColor[4]; float waterFlowRect[4]; };
+struct CompactRippleDrawUniforms {
+    float model[16],color[4],params[4],range[4];
+    float waterWind[4],waterHydraulics[4],waterRapidColor[4],waterFlowRect[4];
+};
+static_assert(sizeof(DrawUniforms)==NereidRippleAtlas::legacyUniformBytes);
+static_assert(sizeof(CompactRippleDrawUniforms)==NereidRippleAtlas::compactUniformBytes);
 struct FrameUniforms {
     float viewProj[16];
     float lightViewProj[16];
@@ -156,6 +162,26 @@ bool Renderer3D::init(gfx::Device& dev) {
                     std::fprintf(stderr,"[nereid] wave LOD experiment unavailable; using full waves\n");
                 if(opticsLodDecision_.requestProgram&&!mobileOpticsLod_)
                     std::fprintf(stderr,"[nereid] optics LOD experiment unavailable; using full optics\n");
+                const char* atlasMode=std::getenv("AIVERSE_NEREID_RIPPLE_ATLAS");
+                rippleAtlasRequested_=atlasMode&&std::strcmp(atlasMode,"1")==0;
+#ifndef __EMSCRIPTEN__
+                if(rippleAtlasRequested_&&mobileBlendPipe_.valid()&&dev.supports(gfx::PixelFormat::RGBA32F)&&dev.maxFragmentTextureSlots()>=8){
+                    const std::string vs=std::string("#define AIVERSE_NEREID_RIPPLE_ATLAS 1\n")+ls.glslVertex;
+                    const std::string fs=std::string("#define AIVERSE_NEREID_RIPPLE_ATLAS 1\n#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n")+
+                        (mobileWaveLod_?"#define AIVERSE_NEREID_WAVE_LOD 1\n":"")+
+                        (mobileOpticsLod_?"#define AIVERSE_NEREID_OPTICS_LOD 1\n":"")+ls.glslFragment;
+                    auto desc=ls;desc.glslVertex=vs.c_str();desc.glslFragment=fs.c_str();
+                    desc.textureSlots=8;desc.requireLinkedProgram=true;desc.label="NEREID ripple atlas";
+                    rippleAtlasShader_=dev.createShader(desc);
+                    if(rippleAtlasShader_.valid()){
+                        auto atlasPipe=mp;atlasPipe.shader=rippleAtlasShader_;
+                        rippleAtlasPipe_=dev.createPipeline(atlasPipe);
+                    }
+                    if(!rippleAtlasPipe_.valid()&&rippleAtlasShader_.valid()){
+                        dev.destroyShader(rippleAtlasShader_);rippleAtlasShader_={};
+                    }
+                }
+#endif
             }
 
             gfx::PipelineDesc sp;
@@ -410,12 +436,14 @@ void Renderer3D::shutdown() {
     for(auto p:macroTileMeshPipes_)if(p.valid())dev_->destroyPipeline(p);
     for(auto s:macroTileMeshShaders_)if(s.valid())dev_->destroyShader(s);
     macroTileMeshPipes_={};macroTileMeshShaders_={};macroTileMeshAttempted_=false;
-    for (auto p : {litPipe_, litBlendPipe_, mobileBlendPipe_, shadowPipe_, linePipe_, triPipe_})
+    retireRippleAtlas();
+    for (auto p : {litPipe_, litBlendPipe_, mobileBlendPipe_, rippleAtlasPipe_, shadowPipe_, linePipe_, triPipe_})
         if(p.valid())dev_->destroyPipeline(p);
-    for (auto s : {litShader_, mobileBlendShader_, shadowShader_, colorShader_})
+    for (auto s : {litShader_, mobileBlendShader_, rippleAtlasShader_, shadowShader_, colorShader_})
         if(s.valid())dev_->destroyShader(s);
     litPipe_=litBlendPipe_=mobileBlendPipe_=shadowPipe_=linePipe_=triPipe_={};
     litShader_=mobileBlendShader_=shadowShader_=colorShader_={};
+    rippleAtlasShader_={};rippleAtlasPipe_={};rippleAtlasRequested_=false;rippleAtlasStats_={};
     mobileWaveLod_=mobileOpticsLod_=false;
     waveLodDecision_={};opticsLodDecision_={};captureDecision_={};captureTransferStats_={};
     shadowSize_=0;
@@ -2622,6 +2650,45 @@ void Renderer3D::closeSections() {
 #endif
     std::fprintf(timingStream, "[render] slow frame: %.1f ms CPU in render/resolve: %s\n", total, line.c_str());
 }
+void Renderer3D::retireRippleAtlas(){
+    rippleAtlasBinding_=false;
+    if(rippleAtlasTexture_.valid())retireRenderTargets(rippleAtlasTexture_);
+    rippleAtlasTexture_={};rippleAtlasRanges_.clear();
+}
+void Renderer3D::prepareRippleAtlas(gfx::PixelFormat targetFormat){
+    retireRippleAtlas();
+    rippleAtlasStats_={};rippleAtlasStats_.requested=rippleAtlasRequested_;
+    if(!rippleAtlasRequested_)return;
+    if(!rippleAtlasPipe_.valid()||!mobileSingleCompare()||drawCallDebug_||studioDebugMode_!=0||
+       items_.size()>NereidRippleAtlas::maxDrawItems||
+       (targetFormat!=gfx::PixelFormat::RGBA8&&targetFormat!=gfx::PixelFormat::RGBA16F)){
+        rippleAtlasStats_.fallback=true;return;
+    }
+    if(dev_->warmPipelineColorStatus(rippleAtlasPipe_,targetFormat)!=gfx::Device::PipelineColorWarmStatus::Ready){
+        rippleAtlasStats_.fallback=true;return;
+    }
+    NereidRippleAtlas atlas;
+    rippleAtlasRanges_.resize(items_.size());
+    for(size_t i=0;i<items_.size();++i){
+        const auto& it=items_[i];
+        if(it.color.w>=.99f||!(it.flags&kDrawWaterSurface)||!it.waterFlow.validForReplay())continue;
+        if(!atlas.append(it.waterRipples,it.waterWakeShapes,rippleAtlasRanges_[i])){
+            rippleAtlasRanges_.clear();rippleAtlasStats_.fallback=true;return;
+        }
+    }
+    if(!atlas.eventCount()){rippleAtlasRanges_.clear();return;}
+    const auto pixels=atlas.padded();
+    gfx::TextureDesc td{};td.width=int(NereidRippleAtlas::width);td.height=int(atlas.height());
+    td.format=gfx::PixelFormat::RGBA32F;td.filter=gfx::Filter::Nearest;
+    td.data=pixels.data();td.label="NEREID immutable view ripple atlas";
+    rippleAtlasTexture_=dev_->createTexture(td);
+    if(!rippleAtlasTexture_.valid()){
+        rippleAtlasRanges_.clear();rippleAtlasStats_.fallback=true;return;
+    }
+    rippleAtlasStats_.prepared=true;rippleAtlasStats_.events=atlas.eventCount();
+    rippleAtlasStats_.uniquePackets=atlas.uniquePackets();
+    rippleAtlasStats_.textureBytes=pixels.size()*sizeof(pixels[0]);
+}
 bool Renderer3D::bindMeshDrawState(const DrawItem& it) {
     if(!it.waterFlow.validForReplay())return false;
     DrawUniforms u{};
@@ -2665,7 +2732,23 @@ bool Renderer3D::bindMeshDrawState(const DrawItem& it) {
         u.color[0] = c.x; u.color[1] = c.y; u.color[2] = c.z; u.color[3] = 1.0f;
         u.params[0] = 2.0f; // solid diagnostic output in GLSL and Metal
     }
-    dev_->setUniforms(0, &u, sizeof u);
+    if(rippleAtlasBinding_){
+        CompactRippleDrawUniforms compact{};
+        std::memcpy(compact.model,u.model,sizeof u.model);
+        std::memcpy(compact.color,u.color,sizeof u.color);
+        std::memcpy(compact.params,u.params,sizeof u.params);
+        const auto range=rippleAtlasRanges_[size_t(&it-items_.data())];
+        compact.range[0]=float(range.first);compact.range[1]=float(range.count);
+        std::memcpy(compact.waterWind,u.waterWind,sizeof u.waterWind);
+        std::memcpy(compact.waterHydraulics,u.waterHydraulics,sizeof u.waterHydraulics);
+        std::memcpy(compact.waterRapidColor,u.waterRapidColor,sizeof u.waterRapidColor);
+        std::memcpy(compact.waterFlowRect,u.waterFlowRect,sizeof u.waterFlowRect);
+        dev_->setTexture(7,rippleAtlasTexture_);
+        dev_->setUniforms(0,&compact,sizeof compact);
+        ++rippleAtlasStats_.draws;
+        rippleAtlasStats_.uniformBytes+=sizeof compact;
+        rippleAtlasStats_.legacyUniformBytes+=sizeof u;
+    }else dev_->setUniforms(0, &u, sizeof u);
     return true;
 }
 
@@ -2947,6 +3030,11 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     const gfx::PassDesc mainPass = post_ ? post_->scenePass(screenPass, sw, sh) : screenPass;
     resolvedDepthSource_=post_?mainPass.depthTarget:gfx::TextureHandle{};
     hdrFrame_ = post_ && post_->linearScene();
+    gfx::TextureInfo rippleTargetInfo{};
+    auto rippleTargetFormat=hdrFrame_?gfx::PixelFormat::RGBA16F:gfx::PixelFormat::RGBA8;
+    if(mainPass.colorTarget.valid()&&dev_->textureInfo(mainPass.colorTarget,rippleTargetInfo))
+        rippleTargetFormat=rippleTargetInfo.format;
+    prepareRippleAtlas(rippleTargetFormat); // before any main-view encoder opens
     macroTemporalTracking_=hdrFrame_&&post_->temporalColorResolve();
     // scenePass resets view-local RT data. Republish for the early opaque
     // consumer; the final lighting snapshot is still published at frame end.
@@ -3511,7 +3599,10 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     bool any = false;
     const auto prepareBlend=[&] {
         if(any)return;
-        dev_->setPipeline(mobileBlendPipe_.valid() && mobileSingleCompare() ? mobileBlendPipe_ : litBlendPipe_);
+        rippleAtlasBinding_=rippleAtlasTexture_.valid()&&mobileSingleCompare();
+        rippleAtlasStats_.active=rippleAtlasBinding_;
+        dev_->setPipeline(rippleAtlasBinding_?rippleAtlasPipe_:
+            (mobileBlendPipe_.valid() && mobileSingleCompare() ? mobileBlendPipe_ : litBlendPipe_));
         uploadFrameUniforms(false); bindShadowMap(0); lights.bind(2, 1, 2); bindTraceTextures(); any = true;
     };
     const auto encodeWater=[&](const DrawItem& item,uint32_t count,uint32_t sourceRanges) {
@@ -3567,6 +3658,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         }else encodeWater(it,0,1);
     }
     flushWater();
+    retireRippleAtlas(); // queue behind submitted work; no overwrite across cameras
     cpuSection("main.transparentModels");
     const uint32_t blendedStart = profile_.triangles[2];
     renderModels(2);

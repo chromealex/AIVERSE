@@ -29,7 +29,11 @@ namespace aiverse::render::shaders {
     "  vec4 u_skyColor; vec4 u_groundColor; vec4 u_fog; vec4 u_camPos; vec4 u_shadow; vec4 u_quality;\n" \
     "  vec4 u_trace0; vec4 u_trace1; vec4 u_trace2; vec4 u_trace3; mat4 u_sunFarViewProj; vec4 u_sunFar; };\n"
 #define AIVERSE_GLSL_BLOCKS \
-    "layout(std140) uniform U0 { mat4 u_model; vec4 u_color; vec4 u_params; vec4 u_waterRipples[16]; vec4 u_waterWakeShapes[16]; vec4 u_waterWind; vec4 u_waterHydraulics; vec4 u_waterRapidColor; vec4 u_waterFlowRect; };\n" AIVERSE_GLSL_FRAME
+    "#ifdef AIVERSE_NEREID_RIPPLE_ATLAS\n" \
+    "layout(std140) uniform U0 { mat4 u_model; vec4 u_color; vec4 u_params; vec4 u_rippleAtlasRange; vec4 u_waterWind; vec4 u_waterHydraulics; vec4 u_waterRapidColor; vec4 u_waterFlowRect; };\n" \
+    "#else\n" \
+    "layout(std140) uniform U0 { mat4 u_model; vec4 u_color; vec4 u_params; vec4 u_waterRipples[16]; vec4 u_waterWakeShapes[16]; vec4 u_waterWind; vec4 u_waterHydraulics; vec4 u_waterRapidColor; vec4 u_waterFlowRect; };\n" \
+    "#endif\n" AIVERSE_GLSL_FRAME
 
 #define AIVERSE_MSL_FRAME \
     "struct U1 { float4x4 viewProj; float4x4 lightViewProj; float4x4 invViewProj; float4 sunDir; float4 sunColor;\n" \
@@ -886,6 +890,13 @@ in vec3 v_wpos;
 in vec4 v_col;
 out vec4 o_color;
 uniform sampler2D tex6;
+#ifdef AIVERSE_NEREID_RIPPLE_ATLAS
+uniform highp sampler2D tex7;
+vec4 nereidRippleAtlasFetch(int eventIndex,int part){
+    int texel=eventIndex*2+part;
+    return texelFetch(tex7,ivec2(texel%256,texel/256),0);
+}
+#endif
 
 // Renderer3D::mobileSingleCompare requires Low shadows. traceActive
 // requires High, so neither terrain rays nor reflection rays can run here.
@@ -1058,7 +1069,13 @@ void main() {
         vec2 grad = vec2(0.0);
         float rippleFoam = 0.0;
         for(int i=0;i<16;++i) {
+#ifdef AIVERSE_NEREID_RIPPLE_ATLAS
+            if(i>=int(u_rippleAtlasRange.y))break;
+            int rippleEvent=int(u_rippleAtlasRange.x)+i;
+            vec4 ripple=nereidRippleAtlasFetch(rippleEvent,0);
+#else
             vec4 ripple=u_waterRipples[i];
+#endif
             if(ripple.w<=0.0)continue;
 #if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD) && !defined(AIVERSE_NEREID_RIPPLE_LOD_DISABLED)
             float rippleVisibility=1.0;
@@ -1073,7 +1090,11 @@ void main() {
             float distanceToCenter=length(delta);
             vec2 gradientDirection=delta/max(distanceToCenter,0.001);
             float wakeMask=1.0;
+#ifdef AIVERSE_NEREID_RIPPLE_ATLAS
+            vec4 shape=nereidRippleAtlasFetch(rippleEvent,1);
+#else
             vec4 shape=u_waterWakeShapes[i];
+#endif
             if(shape.w>0.5) {
                 vec2 heading=normalize(shape.xy);
                 vec2 side=vec2(-heading.y,heading.x);

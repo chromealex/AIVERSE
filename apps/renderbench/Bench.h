@@ -2058,6 +2058,16 @@ struct Bench {
                 return found?Json::number(total,6):Json();
             };
             r.set("opaqueSceneCapture",Json::fromBool(renderer.ssrActive()));
+            const auto rippleAtlas=renderer.nereidRippleAtlasStats();
+            r.set("nereidRippleAtlasRequested",Json::fromBool(rippleAtlas.requested));
+            r.set("nereidRippleAtlasActive",Json::fromBool(rippleAtlas.active));
+            r.set("nereidRippleAtlasFallback",Json::fromBool(rippleAtlas.fallback));
+            r.set("nereidRippleAtlasEvents",Json::number(int64_t(rippleAtlas.events)));
+            r.set("nereidRippleAtlasUniquePackets",Json::number(int64_t(rippleAtlas.uniquePackets)));
+            r.set("nereidRippleAtlasDraws",Json::number(int64_t(rippleAtlas.draws)));
+            r.set("nereidRippleAtlasTextureBytes",Json::number(int64_t(rippleAtlas.textureBytes)));
+            r.set("nereidRippleAtlasUniformBytes",Json::number(int64_t(rippleAtlas.uniformBytes)));
+            r.set("nereidRippleAtlasLegacyUniformBytes",Json::number(int64_t(rippleAtlas.legacyUniformBytes)));
             const auto captureTransfer=renderer.nereidCaptureTransferStats();
             r.set("nereidCaptureOptMode",Json::string(nereidWaveLodModeName(renderer.nereidCaptureDecision().mode)));
             r.set("nereidCaptureOptReason",Json::string(nereidWaveLodReasonName(renderer.nereidCaptureDecision().reason)));
