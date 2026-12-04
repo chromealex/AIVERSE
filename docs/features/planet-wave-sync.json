@@ -155,7 +155,8 @@
       "note": "Dated implementation and acceptance records.",
       "evidence": [
         "docs/agent-handoffs/planet-wave-2026-12-04.md",
-        "docs/nereid/HANDOFF.md"
+        "docs/nereid/HANDOFF.md",
+        "docs/agent-handoffs/planet-swell-runtime-2026-12-04.md"
       ]
     },
     "documentation": {
@@ -166,9 +167,13 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Native web host replacement pending first and repeat load checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "AIVERSE web scene passed cold and repeat Chrome checks with rendered planet chunks and stable paused captures.",
+      "evidence": [
+        "docs/agent-handoffs/planet-swell-runtime-2026-12-04.md",
+        "demos/planet-swell/check.cjs",
+        "site/manifest.json"
+      ]
     }
   },
   "integrations": {
