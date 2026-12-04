@@ -3,6 +3,7 @@
 // persisted and checksummed; GameView turns it into the same world frame Studio shows.
 #include "engine/data/JsonCompose.h"
 #include "engine/game/GameCore.h"
+#include "engine/world/nereid/NereidSphereWater.h"
 #include "engine/view/game/GameView.h"
 #include <cmath>
 #include <iostream>
@@ -31,7 +32,40 @@ static Entity findAt(Simulation& sim, float x, float z) {
     return found;
 }
 // aiverse_runtime (renderer, platform) supplies main() and calls aiverseMain, like tests/deferred_loading.cpp.
+static void checkPlanetSeaPose() {
+    namespace nw = aiverse::lib::nereid;
+    const auto rules = Json::parse(R"({"victory":{"mode":"survive","seconds":300},
+        "types":{"boat":{"health":{"max":100},"move":{"speed":3,"layer":"naval"}}}})");
+    const auto map = Json::parse(R"({
+        "world":{"start":"sea","bodies":[{"id":"sea","kind":"planet","radius":64,"faceSize":16,
+          "seaLevel":4,"nereid":{"waves":{"amplitude":2,"period":4,"cycles":0}}}]},
+        "players":[{"start":{"body":"sea","face":0,"x":4,"y":4}},{"start":{"body":"sea","face":1,"x":4,"y":4}}],
+        "entities":[{"type":"boat","owner":1,"at":{"body":"sea","face":4,"x":8,"y":8}}]
+    })");
+    Simulation sim(SimConfig{7,20,0,true},std::make_unique<g::GameCore>());
+    sim.setup(rules,map);
+    const auto ship=static_cast<g::GameCore&>(sim.module()).mapPlaced().at(0);
+    g::GameScene frame;
+    for (int tick=0;tick<=60;++tick) {
+        sim.step();
+        if (tick!=20 && tick!=60) continue;
+        const auto before=sim.checksum();
+        g::sceneFromSim(sim,frame,1,0);
+        check(frame.planetSwells.size()==1,"missing body swell");
+        const auto& contact=sim.world().get<nw::WaterSphereContactComponent>(ship);
+        const float expected=float(contact.sample.surfaceRadius.toDouble())-68.f;
+        check(std::abs(expected-(tick==20?2.f:-2.f))<.001f,"wrong signed sea level");
+        bool found=false;
+        for (const auto& obj:frame.objects) if (obj.entity==ship) {
+            found=true;
+            check(std::abs(obj.navalSwell-expected)<.001f,"boat pose and water diverged");
+        }
+        check(found && before==sim.checksum(),"view mutated simulation or lost vessel");
+    }
+}
+
 int aiverseMain(int, char**) {
+    checkPlanetSeaPose();
     const std::string base = std::string(AIVERSE_TEMPLATES_DIR) + "/mushrooms/";
     // Plain map: no pose component registered, save format unchanged (v9).
     {

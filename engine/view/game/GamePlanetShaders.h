@@ -22,13 +22,13 @@ namespace aiverse::game::shaders {
 
 #define AIVERSE_PLANET_GLSL_U0 \
     "layout(std140) uniform U0 { mat4 p_model; vec4 p_morph; vec4 p_body; vec4 p_opts; vec4 p_scale; vec4 p_tint[4];\n" \
-    "  vec4 p_cliff; vec4 p_cliffTint; vec4 p_water; vec4 p_fog; vec4 p_fogColor; vec4 p_atmo; vec4 p_sun; vec4 p_bakeST; vec4 p_bakeInfo; vec4 p_detail; vec4 p_rock; };\n"
+    "  vec4 p_cliff; vec4 p_cliffTint; vec4 p_water; vec4 p_fog; vec4 p_fogColor; vec4 p_atmo; vec4 p_sun; vec4 p_bakeST; vec4 p_bakeInfo; vec4 p_detail; vec4 p_rock; vec4 p_wave; vec4 p_swell; };\n"
 #define AIVERSE_PLANET_MSL_U0 \
     "struct PU0 { float4x4 model; float4 morph; float4 body; float4 opts; float4 scale; float4 tint[4];\n" \
-    "  float4 cliff; float4 cliffTint; float4 water; float4 fog; float4 fogColor; float4 atmo; float4 sun; float4 bakeST; float4 bakeInfo; float4 detail; float4 rock; };\n"
+    "  float4 cliff; float4 cliffTint; float4 water; float4 fog; float4 fogColor; float4 atmo; float4 sun; float4 bakeST; float4 bakeInfo; float4 detail; float4 rock; float4 wave; float4 swell; };\n"
 
 inline const char* kPlanetVS =
-    AIVERSE_PLANET_GLSL_U0 AIVERSE_GLSL_FRAME
+    AIVERSE_PLANET_GLSL_U0 AIVERSE_NEREID_SWELL("vec3","vec4") AIVERSE_GLSL_FRAME
     R"(
 layout(location = 0) in vec3 a_pos;
 layout(location = 1) in vec3 a_nrm;
@@ -57,7 +57,9 @@ void main() {
     v_sea = length(wp - p_body.xyz) - p_morph.z;   // ground height above the sea (ocean: shoreline cut per pixel)
     if (p_morph.w > 0.5) { // ocean: the same chunk projected onto the sea sphere
         n = normalize(wp - p_body.xyz);
-        wp = p_body.xyz + n * p_morph.z;
+        float swell = nereidSwell(n, p_wave, p_swell.x);
+        v_sea -= swell;
+        wp = p_body.xyz + n * (p_morph.z + swell);
     }
     v_wpos = wp;
     v_nrm = n;
@@ -74,7 +76,7 @@ void main() {
 
 inline const char* kPlanetFS =
     "#ifndef PLANET_AO_REPLAY\n#define PLANET_AO_REPLAY 0\n#endif\n"
-    AIVERSE_PLANET_GLSL_U0 AIVERSE_GLSL_FRAME AIVERSE_GLSL_SHADOW AIVERSE_GLSL_LIGHTS AIVERSE_GLSL_NEREID_WAVES
+    AIVERSE_PLANET_GLSL_U0 AIVERSE_NEREID_SWELL("vec3","vec4") AIVERSE_GLSL_FRAME AIVERSE_GLSL_SHADOW AIVERSE_GLSL_LIGHTS AIVERSE_GLSL_NEREID_WAVES
     R"(
 uniform mediump sampler2D tex2;
 uniform sampler2D tex5;
@@ -146,6 +148,7 @@ void main() {
         vec3 q = v_wpos - p_body.xyz;
         float t = u_camPos.w;
         n = nereidSphereNormal(q, up, t, clamp(1.0 - length(u_camPos.xyz - v_wpos) / 160.0, 0.3, 1.0));
+        n = nereidSwellNormal(n, up, p_wave, p_swell.x, length(q));
         float depth = max(-v_sea, 0.0);
         vec3 shallow = min(p_water.rgb * vec3(0.55, 1.2, 1.1) + vec3(0.06, 0.12, 0.1), vec3(1.0));
         albedoS = mix(shallow, p_water.rgb, smoothstep(0.0, 2.5, depth)) * (0.86 + 0.2 * nereidSpherePatch(q, up, t));
@@ -208,7 +211,7 @@ void main() {
 )";
 
 inline const char* kPlanetMSL =
-    "#include <metal_stdlib>\nusing namespace metal;\n" AIVERSE_PLANET_MSL_U0 AIVERSE_MSL_FRAME AIVERSE_MSL_SHADOW AIVERSE_MSL_LIGHTS AIVERSE_MSL_NEREID_WAVES
+    "#include <metal_stdlib>\nusing namespace metal;\n" AIVERSE_PLANET_MSL_U0 AIVERSE_NEREID_SWELL("float3","float4") AIVERSE_MSL_FRAME AIVERSE_MSL_SHADOW AIVERSE_MSL_LIGHTS AIVERSE_MSL_NEREID_WAVES
     R"(
 struct VIn { float3 pos [[attribute(0)]]; float3 nrm [[attribute(1)]]; float4 col [[attribute(2)]]; float3 morph [[attribute(3)]];
              float2 uv [[attribute(4)]]; float4 splat [[attribute(5)]];
@@ -228,7 +231,9 @@ vertex VOut vs_main(VIn in [[stage_in]], constant PU0& u [[buffer(1)]], constant
     o.sea = length(wp - u.body.xyz) - u.morph.z;   // ground height above the sea (ocean: shoreline cut per pixel)
     if (u.morph.w > 0.5) {
         n = normalize(wp - u.body.xyz);
-        wp = u.body.xyz + n * u.morph.z;
+        float swell = nereidSwell(n, u.wave, u.swell.x);
+        o.sea -= swell;
+        wp = u.body.xyz + n * (u.morph.z + swell);
     }
     o.wpos = wp;
     o.nrm = n;
@@ -307,6 +312,7 @@ fragment float4 fs_main(
         float3 q = in.wpos - u.body.xyz;
         float t = f.camPos.w;
         n = nereidSphereNormal(q, up, t, clamp(1.0 - length(f.camPos.xyz - in.wpos) / 160.0, 0.3, 1.0));
+        n = nereidSwellNormal(n, up, u.wave, u.swell.x, length(q));
         float depth = max(-in.sea, 0.0);
         float3 shallow = min(u.water.rgb * float3(0.55, 1.2, 1.1) + float3(0.06, 0.12, 0.1), float3(1.0));
         albedoS = mix(shallow, u.water.rgb, smoothstep(0.0, 2.5, depth)) * (0.86 + 0.2 * nereidSpherePatch(q, up, t));

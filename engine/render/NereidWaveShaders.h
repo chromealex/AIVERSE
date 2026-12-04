@@ -2,6 +2,19 @@
 // sea of cube-sphere planets (GamePlanetShaders.h, sampled triplanar on the sphere). GLSL and MSL twins.
 #pragma once
 
+// Same body-local phase in both backends. Rotate the wave vector with the body.
+// Packed wave: xyz = turns along each axis, w = fractional time in turns.
+#define AIVERSE_NEREID_SWELL(V3,V4) \
+    "float nereidSwell(" V3 " up, " V4 " wave, float amplitude) {\n" \
+    "    return amplitude == 0.0 ? 0.0 : amplitude * sin(6.28318530718 * (wave.w + dot(wave.xyz, up)));\n" \
+    "}\n" \
+    V3 " nereidSwellNormal(" V3 " n, " V3 " up, " V4 " wave, float amplitude, float radius) {\n" \
+    "    if (amplitude == 0.0) return n;\n" \
+    "    float along = dot(wave.xyz, up);\n" \
+    "    float slope = 6.28318530718 * amplitude * cos(6.28318530718 * (wave.w + along));\n" \
+    "    return normalize(n - (wave.xyz - up * along) * (slope / max(radius, 0.001)));\n" \
+    "}\n"
+
 #define AIVERSE_GLSL_NEREID_WAVES \
     "float nereidNoise(vec2 p) {\n" \
     "    vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);\n" \

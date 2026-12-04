@@ -1,0 +1,11 @@
+{
+  "sha": "e71449bb58e1446048733037cacda392f2145c2c",
+  "argv": [
+    "bash",
+    "-ec",
+    "ctest --test-dir \"$Q\" -R \"^(ecs_nereid_sphere_water_test|rts_authored_pose_test|bake_metal_variants)$\" --no-tests=error --output-on-failure\n\"$B/apps/studio-native/aiverse_studio_session_tests\" --planet-current\nnode demos/planet-swell/check.cjs http://127.0.0.1:18758/ \"$B/output/playwright/swell\"\npython3.12 -B tools/mcp/audit_registry.py \"$B/aiversemcp\" --engine \"$PWD\"\npython3.12 -B tools/skills/catalog.py check\npython3.12 -B tools/skills/audit.py --strict\npython3.12 -B tools/site/build.py check\npython3.12 -B tests/site_web_demos.py\npython3.12 -B tests/site_brandbook.py \"$B/swell-site\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/planet-wave-20261204.log.txt",
+  "sha256": "ba2b692928dcee74c0f2a5567c6419a7aa071f7077205f59a3b60894134a0e30"
+}

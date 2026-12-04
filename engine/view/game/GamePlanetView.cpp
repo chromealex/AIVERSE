@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include "../../game/GameCore.h"
+#include "engine/world/nereid/NereidSphereSwell.h"
 #include "GameView.h"
 #include "engine/world/TerraWeavePlanetSnowSurface.h"
 #include "engine/view/View.h"
@@ -307,7 +308,11 @@ bool GameView::placeObject(const SceneObject& o, int& body, float3& ground, floa
     up = normalize(local);
     ground = s->surfacePoint(up);
     const float sea = planets_.world().bodies[size_t(body)].seaLevel;
-    if (sea > -1e8f && length(ground) < s->radius() + sea) ground = up * (s->radius() + sea);   // naval units float
+    if (sea > -1e8f && o.navalSwell != 0) {
+        // A large trough must not be treated as an orbit altitude.
+        ground = up * std::max(length(ground), s->radius() + sea + o.navalSwell);
+        local = ground;
+    } else if (sea > -1e8f && length(ground) < s->radius() + sea) ground = up * (s->radius() + sea);
     lift = std::max(0.0f, length(local) - length(ground));   // orbit layer above the ground (sim positions)
     if (lift < 0.6f) lift = 0;                                 // ground units: on the drawn surface
     // tangent frame: flat-map axes (x east = +a, z south = +b of the face grid) so flat facings keep working
@@ -410,7 +415,7 @@ void GameView::drawPlanets(Renderer3D& r, const GameScene& s, double time, const
        (planetCaveDraw_||!planetFlora_.instances().empty()||!s.planetForest.plants.empty()||fogOn))
         r.rejectAutomaticOpaqueAoSource();
     if(!aoCapture){
-        planets_.draw(r, pframe_, s.seconds, planetCam_.body(), blend);
+        planets_.draw(r, pframe_, s.seconds, planetCam_.body(), blend, s.planetSwells);
         drawPlanetCaves(r,pframe_,s.seconds);
     }
     if (dev_ && rules_ && planetGroundFx_.draw(*dev_, r, planets_, pframe_, s, time, vision, grid, groundFx_, *rules_)) {
@@ -434,7 +439,7 @@ void GameView::drawPlanets(Renderer3D& r, const GameScene& s, double time, const
         // Ground FX queues ordinary meshes; custom opaque terrain still
         // executes first. Capture and primary raster now borrow only the
         // post-edit buffer generation, never a freed pre-edit chunk.
-        planets_.draw(r, pframe_, s.seconds, planetCam_.body(), blend);
+        planets_.draw(r, pframe_, s.seconds, planetCam_.body(), blend, s.planetSwells);
         drawPlanetCaves(r,pframe_,s.seconds);
     }
     handleEvents(s);
@@ -697,6 +702,8 @@ void sceneFromSphere(Simulation& sim, GameCore& m, const Surface& S, GameScene& 
         out.planetForestMotion.clear();
     }
     const uint32_t tick = sim.tick();
+    lib::nereid::collectSphereSwells(w, tick, sim.dt(), S.bodies.size(),
+        [](int body) { return Surface::anchor(body); }, out.planetSwells);
     out.planetForestMotion.interpolate(out.planetForest,S,&sim,sim.stateRestoreSerial(),tick,viewer,alpha,
                                       viewer?playerVision:nullptr);
     w.each<Unit, Owner, Transform>([&](Entity e, Unit& u, Owner& o, Transform& t) {
@@ -724,6 +731,10 @@ void sceneFromSphere(Simulation& sim, GameCore& m, const Surface& S, GameScene& 
         int body;
         so.pos = local(t.prevPos, t.pos, body);
         so.body = int16_t(body);
+        if (ut.layer == kLayerNaval && size_t(body) < out.planetSwells.size()) {
+            const auto n = normalize(so.pos);
+            so.navalSwell = out.planetSwells[size_t(body)].offset(n.x, n.y, n.z);
+        }
         so.facing = toF(u.facing);
         so.hp = ut.maxHp.raw > 0 ? float((u.hp / ut.maxHp).toDouble()) : 1.0f;
         if (auto* c = w.tryGet<Construction>(e)) so.build = float(c->progress.toDouble());

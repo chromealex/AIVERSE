@@ -38,6 +38,7 @@ struct PU0 {
     float morph[4], body[4], opts[4], scale[4], tint[4][4], cliff[4], cliffTint[4], water[4], fog[4], fogColor[4], atmo[4], sun[4];
     float bakeST[4], bakeInfo[4];
     float detail[4], rock[4];   // detail look (PLANET_DETAIL): x cavity, y rock on slopes, zw slope range; rock rgb
+    float wave[4], swell[4];
 };
 struct SU0 { float inv[16]; float eye[4], star[4], starColor[4]; };
 struct AU0 { float model[16]; float body[4], shell[4], color[4], sun[4]; };
@@ -1091,7 +1092,11 @@ void PlanetRenderer::initSpace(gfx::Device& dev) {
     }
 }
 
-void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, double seconds, int lightBody, float planetBlend) {
+void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, double seconds, int lightBody, float planetBlend,
+                          const std::vector<lib::nereid::SwellFrame>& swells) {
+    const auto amplitude = [&](size_t body) {
+        return body < swells.size() ? swells[body].amplitude : 0.f;
+    };
     if (!dev_ || world_.empty() || snowFineDirty_) return;
     gfx::Device& dev = *dev_;
     const auto t0 = std::chrono::steady_clock::now();
@@ -1141,7 +1146,7 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
         const float camD = length(eye - C);
         const float projR = pb.radius / std::max(camD, 1.0f) * pxScale;   // body radius in pixels
         Body& b = bodies_[bi];
-        if (!exactAo&&b.snowLeaves.empty()&&!frustum.visibleSphere(C, pb.radius * 1.2f + 2)) continue;
+        if (!exactAo&&b.snowLeaves.empty()&&!frustum.visibleSphere(C, std::max(pb.radius * 1.2f + 2, pb.radius + pb.seaLevel + amplitude(bi)))) continue;
         if (pb.star()) { spheres.push_back({C, pb.radius, {pb.color.x * 1.6f, pb.color.y * 1.6f, pb.color.z * 1.5f, 1}, true}); continue; }
         if(!b.snowLeaves.empty()){
             bodyDraws->push_back({int(bi),C,pb.radius+pb.seaLevel,b.fog});
@@ -1150,8 +1155,8 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
             for(const auto& leaf:b.snowLeaves){
                 // No coarse parent/sphere/horizon fallback. Exact leaf
                 // frustum bounds also enclose the projected ocean mesh.
-                const bool water=sea>0.f&&leaf.minR<sea+1.2f;
-                const float extra=water?std::max(std::abs(sea-leaf.minR),std::abs(sea-leaf.maxR)):0.f;
+                const bool water=sea>0.f&&leaf.minR<sea+amplitude(bi)+1.2f;
+                const float extra=water?std::max(std::abs(sea-leaf.minR),std::abs(sea-leaf.maxR))+amplitude(bi):0.f;
                 if(!exactAo&&!frustum.visibleSphere(C+rot.transformDir(leaf.center),leaf.boundR+extra)){
                     ++stats_.culledFrustum;continue;
                 }
@@ -1189,7 +1194,7 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
             Chunk& c = b.chunks[size_t(ci)];
             // Generic View geometry bounds now own spherical horizon math;
             // the planet module still owns its own local frame and LOD tree.
-            const float seaRadius=pb.seaLevel>-1e8f?pb.radius+pb.seaLevel:0.f;
+            const float seaRadius=pb.seaLevel>-1e8f?pb.radius+pb.seaLevel+amplitude(bi):0.f;
             const bool mayHaveSea=seaRadius>0.f&&c.minR<seaRadius+1.2f;
             const float outer=mayHaveSea?std::max(c.maxR,seaRadius):c.maxR;
             const float bounds=c.boundR+(mayHaveSea?std::max(0.f,seaRadius-c.minR):0.f);
@@ -1253,6 +1258,11 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
         std::memcpy(u.model, rot.m, sizeof u.model);
         put(u.body, bd.center, pb.radius);
         u.morph[2] = bd.sea;
+        if (size_t(bd.body) < swells.size()) {
+            const auto& wave = swells[size_t(bd.body)];
+            put(u.wave, rot.transformDir({wave.x, wave.y, wave.z}), wave.phase);
+            u.swell[0] = wave.amplitude;
+        }
         const float3 L = star >= 0 && bd.body != star ? normalize(centers[size_t(star)] - bd.center) : sunDirFocus;
         put(u.sun, L, shadows && bd.body == lightBody ? 1.0f : 0.0f);
         // haze: atmosphere colour, thickness relative to the radius (none on airless moons)
@@ -1394,7 +1404,7 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
     for (auto& it : *items) {
         const auto& pb=world_.bodies[size_t(it.body)];
         const float minimum=it.snow?it.snow->minR:it.c->minR;
-        if(pb.seaLevel>-1e8f&&minimum<pb.radius+pb.seaLevel+1.2f)
+        if(pb.seaLevel>-1e8f&&minimum<pb.radius+pb.seaLevel+amplitude(size_t(it.body))+1.2f)
             oceanItems->push_back({it.c,it.morphStart,it.morphEnd,it.body,it.snow});
     }
     if (ocean.valid() && !oceanItems->empty()) {

@@ -818,7 +818,7 @@ void planetCurrentAuthoringWorkflow(){
         };
         const auto original=bodies();
         AIVERSE_TEST_CHECK(original.size()==2&&!original[0]["metadata"].has("nereid"));
-        const auto patch=Json::parse(R"({"path":"world.bodies[0].nereid","value":{"current":5,"drift":true}})");
+        const auto patch=Json::parse(R"({"path":"world.bodies[0].nereid","value":{"current":5,"drift":true,"waves":{"amplitude":1.3,"period":6,"cycles":5,"direction":[1,0,0]}}})");
         const auto result=session.workspace().call("map_set",patch);
         AIVERSE_TEST_CHECK(!result.has("error"));
         const auto changed=bodies();

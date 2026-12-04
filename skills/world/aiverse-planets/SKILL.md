@@ -31,6 +31,10 @@ Contract: `docs/planets.md`. A map without `world` / `generate` behaves exactly 
    entities `WaterProbeComponent` + `WaterSphereContactComponent` (+ buoyancy components) from a native module;
    depth, up and buoyancy are radial, the current flows east about the axis, `waves` adds a swell. Naval units get
    probes and splash / wake events automatically. Never write planet-only water code.
+   For ocean swell set `world.bodies[i].nereid.waves` via `map_set` with
+   `{"amplitude":1.3,"period":6,"cycles":5,"direction":[1,0,0]}`.
+   Keep sibling current fields. Inspect the selected body via `studio.mapProperties`.
+   Check that the ship rises and falls with the ocean and stays still on pause.
    For current transport set `nereid.drift` to true alongside `current` in the selected body.
    Use `map_set` on the body JSON and check the selected body's metadata in the Studio map inspector.
    Mobile naval units drift without a move order. Use `WaterDrifterComponent` on non-unit debris,

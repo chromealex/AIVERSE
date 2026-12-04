@@ -1,6 +1,7 @@
 // NEREID sphere water: radial sampling, currents, priority, buoyancy and save/restore in a host module.
 #include "engine/world/nereid/NereidNativeWater.h"
 #include "engine/world/nereid/NereidSphereDrift.h"
+#include "engine/world/nereid/NereidSphereSwell.h"
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -134,6 +135,53 @@ int main() {
             sim.setup(Json::object(), Json::object());
             std::string err;
             check(sim.deserialize(a, &err) && sim.checksum() == c1, "save/load");
+        }
+        {
+            auto mod = std::make_unique<Host>();
+            auto* host = mod.get();
+            Simulation sim(SimConfig{7, 20, 0, true}, std::move(mod));
+            sim.setup(Json::object(),Json::object());
+            auto& world = sim.world();
+            std::vector<nw::SwellFrame> frames;
+            auto read = [&] {
+                nw::collectSphereSwells(world,sim.tick(),sim.dt(),2,
+                    [](int i){return Vec3{Fixed::fromInt(1000+100*i),{}, {}};},frames);
+            };
+            read();
+            check(frames.empty(), "flat seas must not allocate a wave frame");
+            sim.step();
+            const auto sea = world.get<nw::WaterSphereContactComponent>(host->boat).sample.body;
+            nw::WaterSphereWavesComponent wave;
+            wave.amplitude=2_fx; wave.period=4_fx; wave.cycles=3_fx; wave.direction={2_fx,3_fx,-4_fx};
+            world.add<nw::WaterSphereWavesComponent>(sea,wave);
+            for (int i=0;i<80;++i) {
+                sim.step();
+                read();
+                check(frames.size()==2 && frames[1].amplitude==0,"swell leaked to moon");
+                const auto& contact=world.get<nw::WaterSphereContactComponent>(host->boat);
+                const auto& n=contact.sample.up;
+                const auto shown=frames[0].offset(float(n.x.toDouble()),float(n.y.toDouble()),float(n.z.toDouble()));
+                check(std::abs(shown-(contact.sample.surfaceRadius-80_fx).toDouble())<0.001,
+                      "vessel and sampled sea differ by a tick");
+                for (Vec3 up : {Vec3{1_fx,{},{}},Vec3{-1_fx,{},{}},Vec3{{},1_fx,{}},
+                                Vec3{{},-1_fx,{}},Vec3{{},{},1_fx},Vec3{{},{},-1_fx}}) {
+                    const Fixed ref=nw::sphereWaveOffset(&wave,up,sim.dt()*Fixed::fromInt(contact.sampledTick));
+                    check(std::abs(frames[0].offset(float(up.x.toDouble()),float(up.y.toDouble()),float(up.z.toDouble()))-
+                          ref.toDouble())<0.001,"cube face phase");
+                }
+            }
+            SimSnapshot paused; sim.saveState(paused);
+            const auto phase=frames[0].phase;
+            const auto hash=sim.checksum();
+            read();
+            check(frames[0].phase==phase&&sim.checksum()==hash,"presentation changed paused state");
+            sim.step(); read();
+            check(frames[0].phase!=phase,"phase did not advance");
+            sim.loadState(paused); read();
+            check(frames[0].phase==phase&&sim.checksum()==hash,"rollback retained future phase");
+            world.get<nw::WaterSphereComponent>(sea).enabled=false;
+            read();
+            check(frames[0].amplitude==0,"disabled water retained old swell");
         }
         std::cout << "nereid sphere water: ok\n";
         return 0;

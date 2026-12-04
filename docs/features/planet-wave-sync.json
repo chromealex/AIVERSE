@@ -1,0 +1,195 @@
+{
+  "schema": 1,
+  "id": "planet-wave-sync",
+  "owner": "NEREID",
+  "changed_paths": [
+    "apps/studio-native/tests/StudioSessionTests.cpp",
+    "demos/planet-swell/README.md",
+    "demos/planet-swell/check.cjs",
+    "demos/planet-swell/web/build.sh",
+    "demos/planet-swell/web/index.html",
+    "demos/planet-swell/web/swell.cpp",
+    "demos/planet-swell/web/viewer.js",
+    "docs/agent-handoffs/planet-wave-initial-2026-12-04.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-04-planets-swell.json",
+    "docs/devlog/media/2026-12-04-planets-swell/wave-270.jpg",
+    "docs/devlog/media/2026-12-04-planets-swell/wave-90.jpg",
+    "docs/devlog/systems.json",
+    "docs/nereid/HANDOFF.md",
+    "docs/planets.md",
+    "engine/render/NereidWaveShaders.h",
+    "engine/view/game/GamePlanetRender.cpp",
+    "engine/view/game/GamePlanetRender.h",
+    "engine/view/game/GamePlanetShaders.h",
+    "engine/view/game/GamePlanetView.cpp",
+    "engine/view/game/GameView.cpp",
+    "engine/view/game/GameView.h",
+    "engine/world/nereid/NereidSphereSwell.h",
+    "engine/world/nereid/NereidSwellFrame.h",
+    "site/manifest.json",
+    "skills/world/aiverse-planets/SKILL.md",
+    "tests/bake/metal_variants.mm",
+    "tests/ecs_nereid_sphere_water_test.cpp",
+    "tests/rts_authored_pose_test.cpp"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Shared swell frame drives ocean displacement and ship elevation.",
+      "evidence": [
+        "engine/world/nereid/NereidSphereSwell.h",
+        "engine/view/game/GamePlanetView.cpp",
+        "engine/view/game/GamePlanetShaders.h"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Read-only body frame derived from the last fixed NEREID phase, without another simulation clock.",
+      "evidence": [
+        "engine/world/nereid/NereidSphereSwell.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "sphereSwellFrame and collectSphereSwells adapt the existing ECS water component.",
+      "evidence": [
+        "engine/world/nereid/NereidSphereSwell.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Planet authoring instructions cover wave settings and pause inspection. Catalog validated.",
+      "evidence": [
+        "skills/world/aiverse-planets/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "pass",
+      "note": "Registered map_set updates waves on one body. Registry audited.",
+      "evidence": [
+        "apps/studio-native/tests/StudioSessionTests.cpp",
+        "docs/evidence/planet-wave-20261204.json"
+      ]
+    },
+    "studio": {
+      "status": "pass",
+      "note": "Native session round-trips body fields and undo.",
+      "evidence": [
+        "apps/studio-native/tests/StudioSessionTests.cpp"
+      ]
+    },
+    "inspector": {
+      "status": "pass",
+      "note": "studio.mapProperties returns the wave metadata used in the body inspector.",
+      "evidence": [
+        "apps/studio-native/tests/StudioSessionTests.cpp"
+      ]
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "Existing water components retain their wire format. Rollback restores the sampled phase.",
+      "evidence": [
+        "tests/ecs_nereid_sphere_water_test.cpp"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No node or graph assets. Existing body metadata and water components supply all inputs.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "No frame array on maps without wave components. Five floats per body with no GPU readback during gameplay.",
+      "evidence": [
+        "engine/world/nereid/NereidSphereSwell.h",
+        "engine/world/nereid/NereidSwellFrame.h"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Mac Debug Metal, Release Studio and browser WebGL 2 via SwiftShader passed. Other platforms unverified.",
+      "evidence": [
+        "docs/evidence/planet-wave-20261204.json"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Uses existing water, fixed math and portable shader types. No new runtime dependencies.",
+      "evidence": [
+        "engine/world/nereid/NereidSphereSwell.h",
+        "engine/render/NereidWaveShaders.h"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "Sphere and authored naval unit tests ran in CTest.",
+      "evidence": [
+        "docs/evidence/planet-wave-20261204.json",
+        "tests/rts_authored_pose_test.cpp"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Map settings and interactive WebGL section with CPU and GPU heights.",
+      "evidence": [
+        "docs/planets.md",
+        "demos/planet-swell/README.md"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Three CTests, Studio, registry, browser and publishing checks.",
+      "evidence": [
+        "docs/evidence/planet-wave-20261204.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Dated implementation and acceptance records.",
+      "evidence": [
+        "docs/agent-handoffs/planet-wave-2026-12-04.md",
+        "docs/nereid/HANDOFF.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Map example with phase and interpolation limits.",
+      "evidence": [
+        "docs/planets.md"
+      ]
+    },
+    "publishing": {
+      "status": "pass",
+      "note": "Bilingual entry with two captured frames and a hash-pinned web demo.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-04-planets-swell.json",
+        "site/manifest.json",
+        "demos/planet-swell/check.cjs"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-planets"
+    ],
+    "mcp_tools": [
+      "map_set"
+    ],
+    "studio_panels": [
+      "inspector"
+    ],
+    "studio_methods": [
+      "studio.mapProperties"
+    ]
+  },
+  "test_reports": [
+    "docs/evidence/planet-wave-20261204.json"
+  ]
+}

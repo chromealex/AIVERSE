@@ -112,6 +112,7 @@ struct SceneObject {
     // planets: body index and pos / facing / target body-local (origin = body centre); -1 = flat map
     // coordinates; kBodyTransit = between bodies: pos is the world position, facing the travel direction
     int16_t body = -1;
+    float navalSwell = 0; // body-local radial displacement, presentation only
     static constexpr int16_t kBodyTransit = -2;
     // Optional stable identity supplied by editor/native scene sources whose
     // SceneObject::entity is invalid. Zero uses ECS entity identity or transient.
@@ -153,6 +154,7 @@ struct GameScene {
     // view.entity_fx overrides (scale, opacity, colour) by entity; null = none (EntityFx.h)
     std::shared_ptr<EntityFxStore> entityFx;
     std::vector<SceneObject> objects;
+    std::vector<lib::nereid::SwellFrame> planetSwells;
     PlanetForestVisualSnapshot planetForest;
     PlanetForestMotionHistory planetForestMotion;
     std::map<uint64_t, render::mat4> entityFrames; // optional final frames supplied by a native presentation host
