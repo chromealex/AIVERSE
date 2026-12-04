@@ -492,6 +492,9 @@ namespace aiverse::render::shaders {
     "    bool outside = uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0 || d >= 1.0;\n" \
     "    nearCoord = vec3(uv, outside ? 1.0 : 0.0);\n" \
     "    // single tap (weak mobile GPUs): uniform branches before the derivatives, no receiver-plane gradient\n" \
+    "#ifdef AIVERSE_MOBILE_SINGLE_COMPARE\n" \
+    "    return outside ? 1.0 : sunCompare(uv, d);\n" \
+    "#endif\n" \
     "    if (u_quality.x < 0.9) return outside ? 1.0 : step(d, sunDepth(uv));\n" \
     "    if (u_quality.x < 2.0) return outside ? 1.0 : sunCompare(uv, d);\n" \
     "    vec2 dx = dFdx(uv), dy = dFdy(uv);\n" \

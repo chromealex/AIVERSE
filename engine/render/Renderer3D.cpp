@@ -113,6 +113,17 @@ bool Renderer3D::init(gfx::Device& dev) {
             litPipe_ = dev.createPipeline(mp);
             mp.blend = gfx::BlendMode::Alpha; mp.depthWrite = false;
             litBlendPipe_ = dev.createPipeline(mp);
+            if (dev.info().backend == gfx::Backend::GLES3 && !diagnosticMode) {
+                // Optional sibling of the ordinary transparent mesh pipeline.
+                const std::string fs = std::string("#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n") + ls.glslFragment;
+                ls.glslFragment = fs.c_str();
+                ls.requireLinkedProgram = true;
+                mobileBlendShader_ = dev.createShader(ls);
+                if (mobileBlendShader_.valid()) {
+                    mp.shader = mobileBlendShader_;
+                    mobileBlendPipe_ = dev.createPipeline(mp);
+                }
+            }
 
             gfx::PipelineDesc sp;
             sp.shader = shadowShader_;
@@ -364,12 +375,12 @@ void Renderer3D::shutdown() {
     for(auto p:macroTileMeshPipes_)if(p.valid())dev_->destroyPipeline(p);
     for(auto s:macroTileMeshShaders_)if(s.valid())dev_->destroyShader(s);
     macroTileMeshPipes_={};macroTileMeshShaders_={};macroTileMeshAttempted_=false;
-    for (auto p : {litPipe_, litBlendPipe_, shadowPipe_, linePipe_, triPipe_})
+    for (auto p : {litPipe_, litBlendPipe_, mobileBlendPipe_, shadowPipe_, linePipe_, triPipe_})
         if(p.valid())dev_->destroyPipeline(p);
-    for (auto s : {litShader_, shadowShader_, colorShader_})
+    for (auto s : {litShader_, mobileBlendShader_, shadowShader_, colorShader_})
         if(s.valid())dev_->destroyShader(s);
-    litPipe_=litBlendPipe_=shadowPipe_=linePipe_=triPipe_={};
-    litShader_=shadowShader_=colorShader_={};
+    litPipe_=litBlendPipe_=mobileBlendPipe_=shadowPipe_=linePipe_=triPipe_={};
+    litShader_=mobileBlendShader_=shadowShader_=colorShader_={};
     shadowSize_=0;
     if(targetRetirement_ && !targetRetirement_->drain())
         throw std::runtime_error(
@@ -1007,6 +1018,17 @@ void Renderer3D::circleXZ(float3 c, float r, uint32_t col, int seg, float y) {
     }
 }
 
+static float shadowTapOverride() {
+    static const float tapsOverride = [] { const char* e = std::getenv("AIVERSE_SHADOW_TAPS"); return e ? float(std::atof(e)) : 0.0f; }();
+    return tapsOverride;
+}
+
+bool Renderer3D::mobileSingleCompare() const {
+    return dev_ && dev_->info().backend == gfx::Backend::GLES3 &&
+        mobileShadowFilter_ && quality_ == ShadowQuality::Low &&
+        !(shadowTapOverride() > 0.f) && !lights.hasStaticLightGrid();
+}
+
 void Renderer3D::uploadFrameUniforms(bool forShadow,CustomSunFrame* snapshot) {
     FrameUniforms f{};
     std::memcpy(f.viewProj, viewProj_.m, sizeof f.viewProj);
@@ -1063,7 +1085,7 @@ void Renderer3D::uploadFrameUniforms(bool forShadow,CustomSunFrame* snapshot) {
         f.quality[0] = (quality_ == ShadowQuality::High ? 12.0f : 8.0f) + 0.75f;   // Shaders.h: fixed disk
     else if (mobileShadowFilter_ && quality_ == ShadowQuality::Low)
         f.quality[0] = 1.0f;   // one bilinear compare: Adreno 610 at 720p 65 -> 50 ms a frame against 4 taps
-    static const float tapsOverride = [] { const char* e = std::getenv("AIVERSE_SHADOW_TAPS"); return e ? float(std::atof(e)) : 0.0f; }();
+    const float tapsOverride = shadowTapOverride();
     if (tapsOverride > 0) f.quality[0] = tapsOverride;   // testing: 1 = one bilinear compare, 4 = fixed 4 taps, 8.75 = fixed 8-tap disk
     f.quality[1] = quality_ == ShadowQuality::Off || forShadow ? 0.0f : lighting.shadowContactHardening ? 2.0f : 1.0f;
     // Active reflection probes (count 0 while the probes themselves are captured: one bounce, no feedback).
@@ -3261,7 +3283,10 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     bool any = false;
     for (auto& it : items_) {
         if (it.color.w >= 0.99f) continue;
-        if (!any) { dev_->setPipeline(litBlendPipe_); uploadFrameUniforms(false); bindShadowMap(0); lights.bind(2, 1, 2); bindTraceTextures(); any = true; }
+        if (!any) {
+            dev_->setPipeline(mobileBlendPipe_.valid() && mobileSingleCompare() ? mobileBlendPipe_ : litBlendPipe_);
+            uploadFrameUniforms(false); bindShadowMap(0); lights.bind(2, 1, 2); bindTraceTextures(); any = true;
+        }
         drawItem(it);
     }
     const uint32_t blendedStart = profile_.triangles[2];

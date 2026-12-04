@@ -10,6 +10,7 @@
 #include "glslang/Public/ResourceLimits.h"
 #include "engine/gfx/ColorSpace.h"
 #include "engine/render/ModelShaders.h"
+#include "engine/view/game/GameTerrainShaders.h"
 #include "engine/render/Shaders.h"
 #include <cstdio>
 #include <string>
@@ -82,6 +83,16 @@ int main() {
                      aiverse::gfx::colorShaderPrefix(false, false) + plain, 300, EEsProfile) && ok;
         ok = compile("opaque Unlit 450 HDR", "#version 450\n" +
                      aiverse::gfx::colorShaderPrefix(false, true) + plain, 450, ECoreProfile) && ok;
+    }
+    for (bool hardware : {false, true}) {
+        const std::string es = std::string("#version 300 es\nprecision highp float;\nprecision highp int;\n") +
+            aiverse::gfx::colorShaderPrefix(false, false) +
+            (hardware ? "#define AIVERSE_HW_SHADOW 1\n" : "") +
+            "#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n";
+        ok = compile("single compare model", es + defs + kModelFS, 300, EEsProfile) && ok;
+        ok = compile("single compare lit", es + kLitFS, 300, EEsProfile) && ok;
+        ok = compile("single compare terrain", es + "#define TERRAIN_TIER 0\n#define TERRAIN_DETAIL 0\n" +
+                     aiverse::game::shaders::kTerrainFS, 300, EEsProfile) && ok;
     }
     glslang::FinalizeProcess();
     return ok ? 0 : 1;
