@@ -1,11 +1,13 @@
 // Opt-in EGL test. Build with C++20, the repository include root, EGL and GLESv3.
 // An optional argument supplies a previously exported production kLitFS body.
+// --profile: synchronized fragment-only timing at 1200x540; no scene capture or FPS claim.
 #include "engine/gfx/ColorSpace.h"
 #include "engine/render/Shaders.h"
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -14,7 +16,7 @@
 #include <vector>
 
 namespace {
-constexpr int width=256, height=144;
+int width=256, height=144;
 using Vec=std::array<float,4>;
 using Image=std::vector<unsigned char>;
 using namespace aiverse::render::shaders;
@@ -95,7 +97,38 @@ void inputs(bool hardware, GLuint& vbo, GLuint (&textures)[7]) {
     }
 }
 
-Image render(GLuint p,float time,int mode) {
+// Time the actual production fragment path on the same EGL surface and uniforms.
+// glFinish includes CPU submission/wait and driver overhead, not GPU timestamps.
+// Clearing and readback are outside the timed interval. Scissor changes coverage,
+// not the projection, texture sizes or uniform data.
+void profileDraws(int mode) {
+    using Clock=std::chrono::steady_clock;
+    constexpr int warmup=5, samples=21;
+    glEnable(GL_SCISSOR_TEST);
+    for (int divisor : {4,2,1}) {
+        const int w=width/divisor,h=height/divisor;
+        glScissor((width-w)/2,(height-h)/2,w,h);
+        auto measure=[]() {
+            glClear(GL_COLOR_BUFFER_BIT);
+            glFinish();
+            const auto start=Clock::now();
+            glDrawArrays(GL_TRIANGLE_STRIP,0,4);
+            glFinish();
+            return std::chrono::duration<double,std::milli>(Clock::now()-start).count();
+        };
+        for (int i=0;i<warmup;++i) (void)measure();
+        std::array<double,samples> ms{};
+        for (auto& sample : ms) sample=measure();
+        std::sort(ms.begin(),ms.end());
+        require(glGetError()==GL_NO_ERROR,"profile draw");
+        std::printf("profile mode=%d coverage=%dx%d pixels=%d samples=%d sync_wall_ms_p50=%.6f p90=%.6f\\n",
+                    mode,w,h,w*h,samples,ms[samples/2],ms[(samples-1)*9/10]);
+        std::fflush(stdout);
+    }
+    glDisable(GL_SCISSOR_TEST);
+}
+
+Image render(GLuint p,float time,int mode,bool profile=false) {
     // std140 offsets are vec4 slots in AIVERSE_GLSL_BLOCKS and AIVERSE_GLSL_LIGHTS.
     std::array<Vec,42> draw{};
     std::array<Vec,29> frame{};
@@ -103,6 +136,8 @@ Image render(GLuint p,float time,int mode) {
     for (int i=0;i<4;++i) draw[i][i]=1;
     draw[4]={.35f,.6f,.8f,.9f};
     draw[5]={-1,.9f,1,.7f};
+    // Profile-only constant-color debug branch: submission/fill reference.
+    if (mode<0) draw[5][0]=2.f;
     draw[38]={2,1,.4f,.6f};
     if (mode>=2) {
         draw[6+15]={0,0,4,.55f};
@@ -123,7 +158,7 @@ Image render(GLuint p,float time,int mode) {
     frame[17]={0,8,4,time};
     frame[18]={0,.5f,.5f,1.f/64};
     frame[19]={1,1,0,0};
-    frame[22]={0,-1,0,mode ? .25f : 0.f};
+    frame[22]={0,-1,0,mode>0 ? .25f : 0.f};
     lights[2]={.1f,.2f,.4f,.3f};
     lights[3]={.4f,.5f,1.f/width,1.f/height};
     GLuint buffers[3];
@@ -135,6 +170,7 @@ Image render(GLuint p,float time,int mode) {
     };
     upload(0,draw); upload(1,frame); upload(2,lights);
     glUseProgram(p);
+    if (profile) profileDraws(mode);
     glClear(GL_COLOR_BUFFER_BIT);
     glDrawArrays(GL_TRIANGLE_STRIP,0,4);
     Image image(width*height*4);
@@ -146,8 +182,11 @@ Image render(GLuint p,float time,int mode) {
 }
 
 int main(int argc,char** argv) {
+    require(argc<=2,"usage: nereid_gles_parity [reference-shader | --profile]");
+    const bool profile=argc==2 && std::string(argv[1])=="--profile";
+    if (profile) { width=1200; height=540; }
     std::string reference=kLitFS;
-    if (argc==2) {
+    if (argc==2 && !profile) {
         std::ifstream input(argv[1]);
         reference.assign(std::istreambuf_iterator<char>(input),{});
         require(!reference.empty(),"empty reference shader");
@@ -166,49 +205,72 @@ int main(int argc,char** argv) {
     require(surface!=EGL_NO_SURFACE && context!=EGL_NO_CONTEXT &&
             eglMakeCurrent(display,surface,surface,context),"EGL context");
     std::printf("GPU %s\n",glGetString(GL_RENDERER));
+    EGLint actualWidth=0,actualHeight=0;
+    require(eglQuerySurface(display,surface,EGL_WIDTH,&actualWidth) &&
+            eglQuerySurface(display,surface,EGL_HEIGHT,&actualHeight) &&
+            actualWidth==width && actualHeight==height,"EGL pbuffer dimensions");
     glViewport(0,0,width,height);
     glDisable(GL_DITHER);
     int worst=0;
     for (bool hardware : {false,true}) for (bool hdr : {false,true}) {
         GLuint vbo=0, textures[7]={};
         inputs(hardware,vbo,textures);
-        auto before=program(hdr,argc==2,hardware,reference);
+        auto before=profile ? 0u : program(hdr,argc==2,hardware,reference);
         auto after=program(hdr,true,hardware,kLitFS);
-        Image prior;
-        for (int mode=0;mode<4;++mode) {
-            Image earlier;
-            for (float t : {0.f,1.5f,4.5f}) {
-                auto a=render(before,t,mode), b=render(after,t,mode);
-                int peak=0;
-                long sum=0;
-                for (size_t i=0;i<a.size();++i) {
-                    int diff=std::abs(int(a[i])-int(b[i]));
-                    peak=std::max(peak,diff);
-                    sum+=diff;
+        if (profile) {
+            std::printf("profile hw=%d hdr=%d target=%dx%d fixed_time=1.5 timer=sync_wall\\n",
+                        hardware,hdr,width,height);
+            // -1 constant fill, 0 no opaque optics, 1 optics, 2 wakes,
+            // 3 local current. All water cases use the production mobile shader.
+            for (int mode=-1;mode<4;++mode) {
+                auto img=render(after,1.5f,mode,true);
+                if (mode>=0) {
+                    bool variation=false;
+                    for (size_t i=4;i<img.size();i+=4)
+                        if (img[i]!=img[0] || img[i+1]!=img[1] || img[i+2]!=img[2]) {
+                            variation=true; break;
+                        }
+                    require(variation,"uniform profile water frame");
                 }
-                bool spatialVariation=false;
-                for (size_t i=4;i<a.size();i+=4)
-                    if (a[i]!=a[0] || a[i+1]!=a[1] || a[i+2]!=a[2]) { spatialVariation=true; break; }
-                require(spatialVariation,"uniform frame");
-                require(earlier.empty() || earlier!=a,"no time variation");
-                if (t==0) {
-                    require(prior.empty() || prior!=a,"water input had no effect");
-                    prior=a;
+            }
+        } else {
+            Image prior;
+            for (int mode=0;mode<4;++mode) {
+                Image earlier;
+                for (float t : {0.f,1.5f,4.5f}) {
+                    auto a=render(before,t,mode), b=render(after,t,mode);
+                    int peak=0;
+                    long sum=0;
+                    for (size_t i=0;i<a.size();++i) {
+                        int diff=std::abs(int(a[i])-int(b[i]));
+                        peak=std::max(peak,diff);
+                        sum+=diff;
+                    }
+                    bool spatialVariation=false;
+                    for (size_t i=4;i<a.size();i+=4)
+                        if (a[i]!=a[0] || a[i+1]!=a[1] || a[i+2]!=a[2]) { spatialVariation=true; break; }
+                    require(spatialVariation,"uniform frame");
+                    require(earlier.empty() || earlier!=a,"no time variation");
+                    if (t==0) {
+                        require(prior.empty() || prior!=a,"water input had no effect");
+                        prior=a;
+                    }
+                    earlier=a;
+                    std::printf("hw=%d hdr=%d mode=%d t=%.1f peak=%d mean=%.6f\n",hardware,hdr,mode,t,peak,double(sum)/a.size());
+                    worst=std::max(worst,peak);
                 }
-                earlier=a;
-                std::printf("hw=%d hdr=%d mode=%d t=%.1f peak=%d mean=%.6f\n",hardware,hdr,mode,t,peak,double(sum)/a.size());
-                worst=std::max(worst,peak);
             }
         }
         glUseProgram(0);
         glDeleteBuffers(1,&vbo);
         glDeleteTextures(7,textures);
-        glDeleteProgram(before);
+        if (before) glDeleteProgram(before);
         glDeleteProgram(after);
     }
     eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
     eglDestroySurface(display,surface);
     eglDestroyContext(display,context);
     eglTerminate(display);
-    require(worst<=1,"more than one code value of drift");
+    if (profile) std::puts("PROFILE COMPLETE (synthetic sync wall time; no scene capture)");
+    else require(worst<=1,"more than one code value of drift");
 }
