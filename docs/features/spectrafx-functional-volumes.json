@@ -1,0 +1,119 @@
+{
+  "schema": 1,
+  "id": "spectrafx-functional-volumes",
+  "owner": "spectrafx",
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    }
+  },
+  "changed_paths": [
+    "engine/fx/SpectraFunctionalVolume.h",
+    "engine/fx/SpectraFX.h",
+    "examples/spectrafx/functional_fire.h",
+    "tests/spectrafx_functional_volume_test.cpp",
+    "skills/visuals/aiverse-spectrafx/SKILL.md"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-spectrafx"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
