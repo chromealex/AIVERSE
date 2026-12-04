@@ -1150,8 +1150,8 @@ void Workspace::registerCoreOps() {
     addLinked("studio_owner_history","Read linked Map, Project and Assets owner history, version tokens, dirty flags and save availability.",
         R"({"type":"object","properties":{"expectedProject":{"type":"string"}},"required":["expectedProject"],"additionalProperties":false})",
         [](const Json&)->Json{throw std::runtime_error("Requires an authenticated HTML5 Studio agent link");});
-    addLinked("studio_owner_history_step","Navigate one current native owner boundary. Requires exact owner version and confirmation; stop hosted agent first.",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"scope":{"type":"string","enum":["map","project","assets"]},"direction":{"type":"string","enum":["undo","redo"]},"expectedVersion":{"type":"string"},"confirmed":{"type":"boolean"}},"required":["expectedProject","scope","direction","expectedVersion","confirmed"],"additionalProperties":false})",
+    addLinked("studio_owner_history_step","Navigate one owner step or the advertised modelFolder pair in assets. Requires exact owner version and confirmation. Stop hosted agent first.",
+        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"scope":{"type":"string","enum":["map","project","assets"]},"direction":{"type":"string","enum":["undo","redo"]},"expectedVersion":{"type":"string"},"confirmed":{"type":"boolean"},"modelFolder":{"type":"boolean"}},"required":["expectedProject","scope","direction","expectedVersion","confirmed"],"additionalProperties":false})",
         [](const Json&)->Json{throw std::runtime_error("Requires an authenticated HTML5 Studio agent link");});
     addLinked("studio_save_documents","Save the currently named map and dirty Project documents with native atomic checkpoints. No Save As or arbitrary file path.",
         R"({"type":"object","properties":{"expectedProject":{"type":"string"},"expectedMap":{"type":"string"},"expectedOwnerVersion":{"type":"string"},"confirmed":{"type":"boolean"}},"required":["expectedProject","expectedMap","expectedOwnerVersion","confirmed"],"additionalProperties":false})",

@@ -45,11 +45,11 @@ export default function HistoryPanel({ snapshot, commitSnapshot }: {
     if (request.current || next === scope) return;
     setScope(next); setLoaded(null); setFailure(null);
   };
-  const navigate = async (position: number | HistoryDirection) => {
+  const navigate = async (position: number | HistoryDirection, modelFolder = false) => {
     if (request.current || !snapshot || !history || history.strokeActive) return;
     const source = snapshot;
     const params = scope !== 'map' && typeof position !== 'number'
-      ? historyStepParams(savedHistory, position, savedScope) : null;
+      ? historyStepParams(savedHistory, position, savedScope, modelFolder) : null;
     if (scope !== 'map' && !params) return;
     if (scope === 'map' && (typeof position !== 'number' || !history.version)) return;
     request.current = true; setPending(true); setFailure(null);
@@ -92,6 +92,13 @@ export default function HistoryPanel({ snapshot, commitSnapshot }: {
       <StudioButton size="sm" disabled={disabled || !historyStepParams(savedHistory, 'undo', savedScope)} onClick={() => void navigate('undo')}><Undo2 size={14}/>Undo</StudioButton>
       <StudioButton size="sm" disabled={disabled || !historyStepParams(savedHistory, 'redo', savedScope)} onClick={() => void navigate('redo')}><Redo2 size={14}/>Redo</StudioButton>
     </div>}
+    {scope === 'assets' && (['undo', 'redo'] as const).map(direction =>
+      historyStepParams(savedHistory, direction, 'assets', true) &&
+        <div key={direction} className="history__actions">
+          <StudioButton size="sm" disabled={disabled} onClick={() => void navigate(direction, true)}>
+            {direction === 'undo' ? 'Undo model and folder' : 'Redo model and folder'}
+          </StudioButton>
+        </div>)}
     {error && <StudioAlert tone="danger" className="history__alert" title="History unavailable or edit refused">{error}</StudioAlert>}
     {history?.strokeActive && <StudioAlert tone="warning" className="history__alert">Finish or cancel the active Scene stroke first.</StudioAlert>}
     {scope==='map'&&history?.persistenceWarning && <StudioAlert tone="warning" className="history__alert" title="Saved map history unavailable">{history.persistenceWarning}</StudioAlert>}

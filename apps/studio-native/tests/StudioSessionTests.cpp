@@ -450,6 +450,103 @@ void assetHistorySessionContract(){
     AIVERSE_TEST_CHECK(Json::parseFile((root/"content"/"Texture.png.meta").string())["settings"].getStr("compression")=="high");
     removeFixtureRoot(root);
 }
+void modelFolderHistoryContract(bool keepForStudio=false){
+    using namespace aiverse;namespace fs=std::filesystem;
+    const auto root=fs::canonical(fs::temp_directory_path())/("studio-pair-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const auto source=root/"content"/"Pack",dest=root/"content"/"B"/"Pack";
+    fs::create_directories(source);fs::create_directories(dest.parent_path());fs::create_directories(root/"incoming");
+    fixtureFile(root/"game.json")<<R"({"name":"History","module":"game","rules":"rules.json"})";
+    fixtureFile(root/"rules.json")<<R"({"types":{"unit":{"health":{"max":100}}}})";
+    const std::string old=R"({"asset":{"version":"2.0"}})";
+    const std::string newer=R"({"asset":{"version":"2.0"},"images":[{"uri":"Paint.png"}]})";
+    fixtureFile(source/"Mesh.gltf")<<old;fixtureFile(source/"Paint.png")<<"pixels";
+    fixtureFile(root/"incoming"/"Mesh.gltf")<<newer;
+    {
+        studio::StudioAssetCatalog catalog(root);catalog.rebuild();
+        editor::ProjectHistory history;
+        const auto record=[&](studio::StudioTransferPlan plan,const std::string& action){
+            studio::StudioBatchAssetPlan staged;
+            std::optional<editor::ProjectHistory::MovePlan> move;
+            (void)plan.apply(plan.token(),{{0,action}},{},&move,true,&staged);
+            AIVERSE_TEST_CHECK(move.has_value());
+            auto next=history;next.recordMove(std::move(*move),action);
+            studio::studioApplyHistoryBatch(root,staged.relocations,staged.documents,staged.movingResources,&history,&next);
+            history=std::move(next);catalog.rebuild(false);
+        };
+        record(studio::StudioTransferPlan::external(root,"Pack",{root/"incoming"/"Mesh.gltf"}),"replace");
+        record(studio::StudioTransferPlan::internal(root,"B",{"Pack"}),"import");
+    }
+    if(keepForStudio){
+        std::cout << root.string() << "\n";
+        return;
+    }
+    {
+        studio::StudioSession session(root.string(),root.string());
+        const auto history=[&](){return session.dispatch(Json::parse(R"({"id":1,"method":"studio.assetHistory","params":{}})"))["result"];};
+        const auto step=[&](std::string direction,std::string version,bool pair){
+            auto request=Json::parse(R"({"id":2,"method":"studio.assetHistoryStep","params":{}})");
+            auto& params=*request.find("params");params.set("direction",Json::string(direction));
+            params.set("expectedVersion",Json::string(version));params.set("modelFolder",Json::fromBool(pair));
+            return session.dispatch(request);
+        };
+        const auto initial=history();
+        AIVERSE_TEST_CHECK(initial.getBool("undoModelFolder")&&!initial.getBool("redoModelFolder"));
+        AIVERSE_TEST_CHECK(step("undo","stale",true).has("error")&&fs::exists(dest));
+        const auto undo=step("undo",initial.getStr("version"),true);
+        if(undo.has("error"))throw std::runtime_error(undo.getStr("error"));
+        AIVERSE_TEST_CHECK(history().getInt("position")==0&&editor::readProjectFileBytes(source/"Mesh.gltf")==old);
+        session.openProject(root.string());
+        const auto reopened=history();AIVERSE_TEST_CHECK(reopened.getBool("redoModelFolder"));
+        const auto redo=step("redo",reopened.getStr("version"),true);
+        if(redo.has("error"))throw std::runtime_error(redo.getStr("error"));
+        AIVERSE_TEST_CHECK(history().getInt("position")==2&&editor::readProjectFileBytes(dest/"Mesh.gltf")==newer);
+        AIVERSE_TEST_CHECK(!step("undo",history().getStr("version"),false).has("error"));
+        AIVERSE_TEST_CHECK(history().getInt("position")==1&&editor::readProjectFileBytes(source/"Mesh.gltf")==newer);
+        AIVERSE_TEST_CHECK(step("undo",history().getStr("version"),true).has("error"));
+        AIVERSE_TEST_CHECK(!step("redo",history().getStr("version"),false).has("error"));
+        // Repeat the pair through the same linked endpoint used by MCP.
+        {
+            const auto initial=session.dispatch(Json::parse(R"({"id":3,"method":"studio.agentInfo","params":{}})"))["result"];const int port=int(initial.getInt("port"));
+            std::string token;AIVERSE_TEST_CHECK(editor::net::readAgentToken(port,token));
+            editor::net::LineClient client;AIVERSE_TEST_CHECK(client.connect(port));
+            auto exchange=[&](const Json& request){
+                AIVERSE_TEST_CHECK(client.send(request.dump(-1)));
+                std::string line;
+                for(int i=0;i<100;++i){
+                    session.pollAgentLink();
+                    if(client.recv(line,10))return Json::parse(line)["result"];
+                    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                }
+                throw std::runtime_error("Agent link fixture timed out");
+            };
+            Json hello=Json::object();hello.set("id",Json::number(int64_t(1)));hello.set("method",Json::string("hello"));hello.set("token",Json::string(token));
+            AIVERSE_TEST_CHECK(exchange(hello).getBool("ok"));
+            auto agent=[&](const std::string& name,const Json& arguments){
+                Json request=Json::object(),params=Json::object();
+                request.set("id",Json::number(int64_t(2)));request.set("method",Json::string("call"));
+                params.set("name",Json::string(name));params.set("arguments",arguments);request.set("params",std::move(params));
+                return exchange(request);
+            };
+            Json owner=Json::object();owner.set("expectedProject",Json::string(session.workspace().project.dir));
+            Json request=owner;request.set("scope",Json::string("assets"));request.set("modelFolder",Json::fromBool(true));
+            request.set("direction",Json::string("undo"));
+            const auto current=agent("studio_owner_history",owner);
+            AIVERSE_TEST_CHECK(current["assets"].getBool("undoModelFolder"));
+            request.set("expectedVersion",current["assets"]["version"]);
+            AIVERSE_TEST_CHECK(agent("studio_owner_history_step",request).has("error"));
+            request.set("confirmed",Json::fromBool(true));
+            AIVERSE_TEST_CHECK(agent("studio_owner_history_step",request).getBool("ok"));
+            AIVERSE_TEST_CHECK(editor::readProjectFileBytes(source/"Mesh.gltf")==old);
+            request.set("direction",Json::string("redo"));
+            AIVERSE_TEST_CHECK(agent("studio_owner_history_step",request).has("error"));
+            const auto changed=agent("studio_owner_history",owner);
+            request.set("expectedVersion",changed["assets"]["version"]);
+            AIVERSE_TEST_CHECK(agent("studio_owner_history_step",request).getBool("ok")&&
+                editor::readProjectFileBytes(dest/"Mesh.gltf")==newer);
+        }
+    }
+    removeFixtureRoot(root);
+}
 void agentScopedHistoryContract(){
     using namespace aiverse;namespace fs=std::filesystem;
     const auto root=fs::canonical(fs::temp_directory_path())/("studio-agent-scopes-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -2990,7 +3087,7 @@ static int runStudioSessionTests() {
     planetWorldProcessAuthoringWorkflow();
     authoredEntityWorkflow();
     entityWorkflow();
-    regionOverviewContract();mapCompoundHistoryContract();mapHistoryPersistenceContract();projectFileEditContract();projectDocumentJournalContract();projectOwnerSaveContract();projectHistoryContract();projectHistoryPersistenceContract();projectHistoryBudgetContract();assetHistorySessionContract();agentScopedHistoryContract();projectFileRecoveryWorkflow();
+    regionOverviewContract();mapCompoundHistoryContract();mapHistoryPersistenceContract();projectFileEditContract();projectDocumentJournalContract();projectOwnerSaveContract();projectHistoryContract();projectHistoryPersistenceContract();projectHistoryBudgetContract();assetHistorySessionContract();modelFolderHistoryContract();agentScopedHistoryContract();projectFileRecoveryWorkflow();
     worldPersistenceWorkflow();
     caveGraphCaptureWorkflow();
     std::cout << "studio session contract PASS\n";
@@ -3000,6 +3097,15 @@ static int runStudioSessionTests() {
 // Windows reports an uncaught exception only as 0xc0000409: print it first.
 int main(int argc, char** argv) {
     try {
+        if(argc==2 && std::string(argv[1])=="--model-folder-fixture"){
+            modelFolderHistoryContract(true);
+            return 0;
+        }
+        if(argc==2 && std::string(argv[1])=="--model-folder"){
+            modelFolderHistoryContract();agentScopedHistoryContract();
+            std::cout << "Studio paired asset history and linked navigation PASS\n";
+            return 0;
+        }
         if(argc==2 && std::string(argv[1])=="--planet-current"){
             planetCurrentAuthoringWorkflow();
             std::cout << "Studio planet current PASS\n";

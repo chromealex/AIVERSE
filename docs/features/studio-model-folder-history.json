@@ -8,12 +8,19 @@
     "apps/studio-native/tests/StudioAssetTransferTests.cpp",
     "skills/editor/studio-ui/SKILL.md",
     "docs/devlog/systems.json",
-    "docs/agents/feature-policy.json"
+    "docs/agents/feature-policy.json",
+    "apps/editor/core/Workspace.cpp",
+    "apps/studio-native/StudioSession.cpp",
+    "apps/studio-native/tests/StudioSessionTests.cpp",
+    "apps/studio-web/src/panels/HistoryPanel.tsx",
+    "apps/studio-web/src/panels/historyLogic.ts",
+    "apps/studio-web/src/types.ts",
+    "apps/studio-web/tests/historyLogic.test.mjs"
   ],
   "traits": {
     "editable": true,
     "simulation": false,
-    "visible": false,
+    "visible": true,
     "runtime": false
   },
   "checks": {
@@ -114,7 +121,9 @@
     ],
     "studio_methods": [
       "studio.agentBatchPreview",
-      "studio.agentBatchApply"
+      "studio.agentBatchApply",
+      "studio.assetHistory",
+      "studio.assetHistoryStep"
     ],
     "studio_panels": [
       "history",
@@ -122,7 +131,9 @@
     ],
     "mcp_tools": [
       "studio_agent_batch_preview",
-      "studio_agent_batch_apply"
+      "studio_agent_batch_apply",
+      "studio_owner_history",
+      "studio_owner_history_step"
     ]
   },
   "test_reports": []

@@ -770,7 +770,7 @@ export interface StudioParams {
   'studio.projectHistory': Record<string,never>;
   'studio.projectHistoryStep': { direction: 'undo' | 'redo'; expectedVersion: string };
   'studio.assetHistory': Record<string,never>;
-  'studio.assetHistoryStep': { direction: 'undo' | 'redo'; expectedVersion: string };
+  'studio.assetHistoryStep': { direction: 'undo' | 'redo'; expectedVersion: string; modelFolder?: boolean };
   'studio.tileAtlas': {project:string; tileset:string};
   'studio.assetThumbnail': { path: string };
   'studio.assetUsage': { path?: string };
@@ -1241,7 +1241,7 @@ export type StudioAlignMode = 'minX' | 'centerX' | 'maxX' | 'minZ' | 'centerZ' |
 export interface StudioHistory { steps: Array<{ label: string; done: boolean }>; position: number; version?:string; scope?:'map'; strokeActive?:boolean; persistent?:boolean; persistenceWarning?:string }
 export interface StudioProjectHistory { scope:'project'; steps: StudioHistory['steps']; position:number; version:string; strokeActive:boolean; canUndo:boolean; canRedo:boolean; bytes:number; maxBytes:number; maxSteps:number; blockedReason?:string; persistent?:boolean; persistenceWarning?:string }
 
-export type StudioAssetHistory = Omit<StudioProjectHistory,'scope'> & {scope:'assets'};
+export type StudioAssetHistory = Omit<StudioProjectHistory,'scope'> & {scope:'assets'; undoModelFolder?:boolean; redoModelFolder?:boolean};
 
 export interface StudioPlanetForestMarker {id:string;type:string;placement:{body:string;face:number;x:number;y:number}}
 export interface StudioPlanetForestDocument {available:boolean;mapPath:string;revision:string;moduleEnabled:boolean;physicsRequested:boolean;override:boolean;forest:unknown;catalog:unknown;markers:StudioPlanetForestMarker[];presets?:string[];bodies?:string[]}
