@@ -1,0 +1,54 @@
+2026-12-04 Apple M3 Ultra Metal, Studio Debug, VividActors roots.x2x7jw, frontal 678x576.
+vmx8oyx3a load ms {'iris': 5083, 'ama': 3416, 'luca': 3191}. Sampled peak RSS 2017552 KiB including burst buffer, excluding WebKit helpers.
+Previous vmx8okoz4 versus current vmx8oyx3a, H.264 4:4:4. Viewed every tenth speech frame.
+Manually selected narrow then wide samples. Actor, run, zero-based frame, centre y, RGB medians.
+FFmpeg RGB24 crop 24x3 at (320,y-1). Phase and breathing vary. These are local observations,
+not calibrated radiometry. Luca 10 shows reduced incisor brightness, frame 0 remains close.
+iris vmx8okoz4 100 340 [151, 142, 138]
+iris vmx8okoz4 0 374 [148, 142, 138]
+iris vmx8oyx3a 80 361 [107, 99, 94]
+iris vmx8oyx3a 50 384 [157, 151, 145]
+ama vmx8okoz4 80 401 [136, 131, 127]
+ama vmx8okoz4 50 427 [144, 138, 134]
+ama vmx8oyx3a 100 405 [93, 87, 82]
+ama vmx8oyx3a 70 429 [130, 123, 120]
+luca vmx8okoz4 10 414 [146, 141, 139]
+luca vmx8okoz4 0 411 [138, 135, 132]
+luca vmx8oyx3a 10 414 [112, 106, 101]
+luca vmx8oyx3a 0 411 [137, 134, 128]
+Archive seam heights across the 14 generated identities, before skinning and manual edits,
+Ee 2.36–4.87 mm and Aa 15.01–17.52 mm. Approximate pose shading only in Studio.
+No exported dynamic light, geometry replacement, public release or MetaHuman parity claim.
+Speech timing excludes readback
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.66 18.09 2.76 3.12
+ama 147 frames, median interval, p95, median submit and last completed GPU (ms) 16.66 18.13 1.64 2.73
+luca 148 frames, median interval, p95, median submit and last completed GPU (ms) 16.68 18.22 1.87 2.07
+
+vmx8oyx3a-ama-live-idle 678 576 120 frames, median/max ms 16.643 33.864 duration to last frame 1.999091
+vmx8oyx3a-ama-live-smile 678 576 120 frames, median/max ms 16.683 34.216 duration to last frame 2.031354
+vmx8oyx3a-ama-live-talk 678 576 120 frames, median/max ms 16.674 49.456 duration to last frame 2.0483
+vmx8oyx3a-iris-live-idle 678 576 120 frames, median/max ms 16.657 33.264 duration to last frame 2.014149
+vmx8oyx3a-iris-live-smile 678 576 120 frames, median/max ms 16.709 61.113 duration to last frame 2.178171
+vmx8oyx3a-iris-live-talk 678 576 120 frames, median/max ms 16.667 33.384 duration to last frame 2.014604
+vmx8oyx3a-luca-live-idle 678 576 120 frames, median/max ms 16.726 50.997 duration to last frame 2.05003
+vmx8oyx3a-luca-live-smile 678 576 120 frames, median/max ms 16.633 33.525 duration to last frame 1.999055
+vmx8oyx3a-luca-live-talk 678 576 120 frames, median/max ms 16.656 33.038 duration to last frame 1.998786
+
+adf2736d41f1b8912e4db7e4bb3bab4eca41a2bf8325748cd0d8601d228ab54b  vmx8oyx3a-ama-live-idle.frames
+f881a688798f7447bad7deb24407e61a82127b217e678cc0abe6490312ca3d5b  vmx8oyx3a-ama-live-idle.mp4
+01271a9efd70d41c49af04949362edeeb810d42d3c954fa47f3539cb7b3b0d17  vmx8oyx3a-ama-live-smile.frames
+28b8bc1f068bc36a90832c3deec4184b765b82eb5f351b43ac0d08ffd0da4e95  vmx8oyx3a-ama-live-smile.mp4
+fa2da1b68d37f21037a9e0708eee60a9383978b3302d71c8bb445e59ed5fc975  vmx8oyx3a-ama-live-talk.frames
+865d8b2cddc45d5fcebf0907b370baa39b4b143341f24d3ff091520307c9db72  vmx8oyx3a-ama-live-talk.mp4
+71e447608c3615ea6c4f8eebdd68ca93c743d06591a9824b35fa5f26b5988ca5  vmx8oyx3a-iris-live-idle.frames
+aa4046d230b5be66df10e31f780b7652e443e3432cbdeab211ef2b2164b4feca  vmx8oyx3a-iris-live-idle.mp4
+d550ce3458248e54bf53e7e741536f94458e4bb710ead6abae2b0154bfbff86c  vmx8oyx3a-iris-live-smile.frames
+7013a70e1ec556215363079fe7c27f5256d1b36b848bfd028b7dd7ce5eaa82a6  vmx8oyx3a-iris-live-smile.mp4
+8df007e1a89a1c41363a49a361a2e342e9e78611ff6ea707e9baa6d385afc23c  vmx8oyx3a-iris-live-talk.frames
+cb023009a7dddd1f8ddc6e2b48942e18ba5ccfbf10b359cb10428fd617f0ba3e  vmx8oyx3a-iris-live-talk.mp4
+e54a0fc85299cbb087301c7e245b182e3c0316ae9858a9cc0f3c5a0bc4064b8f  vmx8oyx3a-luca-live-idle.frames
+82a7ce9d32ffcd45e249f58dae598ec1df1dc99321d7e51c6349009bdce1195a  vmx8oyx3a-luca-live-idle.mp4
+328b5b8b19a03e63ca8599e234fe9eb80674b694c64d5546f442610e7441d339  vmx8oyx3a-luca-live-smile.frames
+177e56f0ee0f3163daf205130d7cbbaee344edf3cbb7279845271925a15cd58b  vmx8oyx3a-luca-live-smile.mp4
+d19222c05891737f9af172c621331a9d424ca9752a71dadf614d22a347e0bc1f  vmx8oyx3a-luca-live-talk.frames
+946dfcafa67a3c1cb6a08ddb66a62b8f4d8a4e2f1a0611b67b130e41bdce2697  vmx8oyx3a-luca-live-talk.mp4

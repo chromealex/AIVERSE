@@ -59,6 +59,7 @@ bool StudioFacialGpuPreview::clear(
     pose_.clear();
     expressionTransition_={};
     nodeWorld_.clear();
+    mouth_={};
     metaRig_={};model_=nullptr;hair_=nullptr;framed_=false;pickSurface_={};pristine_.reset();appliedFace_=Json();appliedLook_=Json();appliedWardrobe_=Json();tryOnRevision_=0;tryOnGuid_.clear();hairKey_.clear();creatorRig_=vivid::RigAuthoring{};
     guid_.clear();projectRoot_.clear();modelKey_.clear();
     pendingSource_.clear();pendingProject_.clear();pendingGuid_.clear();
@@ -160,6 +161,7 @@ bool StudioFacialGpuPreview::sync(
                     facial_.clear();
                 });
             appearanceOnly_=true;facial_=lib::animation::FacialPreviewSession{};
+            mouth_={};
             model_=head;hair_=hair;
             modelKey_="studio-creator-head/"+serial;hairKey_=hair?"studio-creator-hair/"+serial:std::string();
             creatorRig_=creator.rigCorrections();
@@ -284,6 +286,8 @@ bool StudioFacialGpuPreview::sync(
                 // A partial artist rig can still display authored clips and static poses.
             }
         }
+        vivid::ActorMouth nextMouth;
+        nextMouth.bind(*prepared.model);
         const int previewBase=vivid::appendHumanPreviewClips(*prepared.model);
         // CPU decoding/preparation is complete; validate the rig BEFORE any
         // GPU publication. Fresh owner keys preserve last-good on failure.
@@ -307,6 +311,7 @@ bool StudioFacialGpuPreview::sync(
         appliedWardrobe_=binding.wardrobe();
         metaRig_=std::move(nextRig);
         appliedReload_=binding.reloadSerial();
+        mouth_=std::move(nextMouth);
         model_=published;
         modelKey_=key;
         facial_=std::move(newSession);
@@ -351,6 +356,7 @@ bool StudioFacialGpuPreview::editInPlace(gfx::Device& device,render::Renderer3D&
             model_->boundsMin=work.boundsMin;model_->boundsMax=work.boundsMax;
             model_->markGeometryChanged();
             renderer.invalidateModelCachesFor(model_);
+            mouth_.bind(work);
             pickSurface_=std::move(nextPick);
             appliedFace_=face;
         }
@@ -443,6 +449,8 @@ bool StudioFacialGpuPreview::submit(
     render::ModelDraw draw;
     draw.model=model_;
     draw.pose=&pose_;
+    if(!binding.compareOriginal() && binding.appearance())
+        draw.materials=mouth_.overrideFor(*model_,pose_,*binding.appearance());
     draw.nodeWorld=&nodeWorld_;
     draw.world=render::mat4::scale({scale,scale,scale}) *
                render::mat4::translate({-center.x,-center.y,-center.z});

@@ -10,3 +10,5 @@ Follow-up at c52f3f3af. Add localized facial refinement and expression-driven ch
 Follow-up at 58919f89b. Capture bounded sequences from the isolated character viewport, validate RHI serials and frame times, compare idle, smile and live speech on three actors. Keep capture costs separate.
 
 Follow-up at d1e21d145. Bind textured VividActors teeth and tongue controls, protect gums and deep occlusion on the mixed atlas, compare native speech against vmx8oaku4. Leave busts, clay, unbound older looks and imported material roles intact.
+
+Follow-up at 0145c7d6f. Measure animated inner lip gaps on the generated atlas before skinning, drive isolated draw overrides for bound oral materials, preserve compare and identity edits. Verify narrow and open poses against vmx8okoz4.

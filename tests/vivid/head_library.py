@@ -63,6 +63,30 @@ def check_actor(doc, binary, seen):
                 assert all(v==(0,0,0) for v in read(p["targets"][channel]["POSITION"],"3f")), material
     jaw = names.index("jawOpen")
     delta = read(face["targets"][jaw]["POSITION"],"3f")
+    if label == "mouth":
+        # Match the actual generated skin atlas, including both lateral gaps.
+        uv = read(face["attributes"]["TEXCOORD_0"],"2f")
+        anchors = ((.90502,.51683),(.91372,.51685),(.90530,.52300),
+                   (.91322,.52347),(.905237,.510648),(.913127,.510219))
+        vertices_uv = []
+        for u,v in anchors:
+            match, = (i for i,(x,y) in enumerate(uv) if (x-u)**2+(y-v)**2 < .00012**2)
+            vertices_uv.append(match)
+        def heights(target):
+            values = read(target,"3f")
+            return [values[i][1] for i in vertices_uv]
+        def channel_y(key):
+            return heights(face["targets"][names.index(key)]["POSITION"])
+        base = heights(face["attributes"]["POSITION"])
+        jaw_y, funnel = channel_y("jawOpen"), channel_y("mouthFunnel")
+        stretch = [l+r for l,r in zip(channel_y("mouthStretchLeft"),channel_y("mouthStretchRight"))]
+        for key in names[:7]:
+            rest = [a+b for a,b in zip(base,channel_y(key))]
+            def gap(jaw_weight,extra,weight):
+                y = [y0+.55*(jaw_weight*j+weight*x) for y0,j,x in zip(rest,jaw_y,extra)]
+                return sum(max(0,y[i]-y[i+1]) for i in (0,2,4))/3
+            narrow,wide = gap(.25,stretch,.7),gap(.95,funnel,.15)
+            assert 0 < narrow < .008 and .012 < wide < .024, (key,narrow,wide)
     # Pinned hm08 lip seam, split vertex IDs 474 (upper) and 493 (lower).
     # Aa uses 0.95 * 0.55 in applyHumanPreviewExpression.
     excursion = (delta[474][1]-delta[493][1])*.95*.55

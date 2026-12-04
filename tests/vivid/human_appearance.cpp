@@ -1,6 +1,7 @@
 #include "engine/character/vivid/HumanPreview.h"
 #include "engine/character/vivid/HumanPreviewAnimation.h"
 #include "engine/character/vivid/ActorHair.h"
+#include "engine/character/vivid/ActorMouth.h"
 #include "engine/character/vivid/HumanAppearance.h"
 #include "engine/character/vivid/VividPresentationSettings.h"
 #include "engine/character/vivid/VividRendererQuality.h"
@@ -84,6 +85,44 @@ void test() {
         if(a.values!=gaze.channels[1].values || a.times.back()!=gaze.duration ||
            !std::equal(a.values.begin(),a.values.begin()+4,a.values.end()-4) ||
            std::abs(a.values.at(9))<.01f)throw std::runtime_error("Binocular gaze loop");
+    }
+    {
+        render::Model m;m.nodes.resize(1);m.nodes[0].mesh=0;
+        m.materials.resize(3);
+        m.materials[0].name="Skin";m.materials[1].name="Teeth";m.materials[2].name="Tongue";
+        m.materials[1].baseColor={.4f,.34f,.3f,.75f};
+        m.meshes.resize(1);auto& mesh=m.meshes[0];mesh.name="VividHead";
+        mesh.primitives.resize(1);auto& part=mesh.primitives[0];
+        part.vertexCount=6;part.morphTargets=2;part.morphDeltas.resize(72);
+        m.vertices.resize(6);
+        const render::float2 uv[]={{.90502f,.51683f},{.91372f,.51685f},
+            {.90530f,.52300f},{.91322f,.52347f},{.905237f,.510648f},{.913127f,.510219f}};
+        for(int i=0;i<6;++i){
+            m.vertices[i].uv=uv[i];
+            if(i%2)part.morphDeltas[i*6+1]=-.032f;
+        }
+        part.morphDeltas[37]=-.012f; // close only the central seam
+        HumanAppearance look;look.materials={{"Teeth","teeth"},{"Tongue","oral"}};
+        ActorMouth mouth;mouth.bind(m);
+        std::vector<render::NodePose> pose(1);
+        expect(mouth.opening(pose)==0 && !mouth.overrideFor(m,{},look),"Invalid resting aperture");
+        const auto* shaded=mouth.overrideFor(m,pose,look);
+        expect(shaded && shaded->at(1).baseColor.x<.16f && shaded->at(2).baseColor.x<.3f &&
+               shaded->at(0).baseColor.x==1 && shaded->at(1).baseColor.w==.75f,"Closed mouth isolation");
+        pose[0].w[0]=.25f;pose[0].w[1]=1;
+        expect(std::abs(mouth.opening(pose)-.016f/3)<1e-6f,"Intersecting lips cancelled side gaps");
+        pose[0].w[0]=.5f;pose[0].w[1]=0;
+        shaded=mouth.overrideFor(m,pose,look);
+        expect(shaded && shaded->at(1).baseColor.x==.4f && m.materials[2].baseColor.x==1,"Shared mouth changed");
+        pose[0].w[0]=0;
+        look.materials.erase("Teeth");
+        expect(mouth.overrideFor(m,pose,look)->at(1).baseColor.x==.4f,"Unbound enamel tinted");
+        m.materials[0].roughness=.26f;m.markMaterialChanged();
+        expect(mouth.overrideFor(m,pose,look)->at(0).roughness==.26f,"Stale appearance override");
+        part.morphDeltas.clear();
+        expect(mouth.overrideFor(m,pose,look)!=nullptr,"Lost seam after upload");
+        mouth.bind(m);
+        expect(!mouth.overrideFor(m,pose,look),"Unmatched mesh retained old seam");
     }
     {
         auto enamel=[](const char* mesh,float level) {
