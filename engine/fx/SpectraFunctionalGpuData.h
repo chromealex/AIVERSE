@@ -46,7 +46,7 @@ inline bool compileGpuProgram(const Definition& d,float seconds,uint32_t detail,
     const auto origin=d.origin+d.drift*t;
     p.transportOrigin={origin.x,origin.y,origin.z,d.scale};
     p.transportFlow={d.transport.amplitude,d.transport.frequency,d.transport.rise,d.transport.coupling};
-    p.transportReaction={d.transport.transitionHeight,d.transport.transitionWidth,d.transport.sootYield,0};
+    p.transportReaction={d.transport.transitionHeight,d.transport.transitionWidth,d.transport.sootYield,d.transport.sootAbsorption};
     for(size_t i=0;i<d.maskCount;++i){
         const auto& m=d.masks[i];
         float age=t-m.start;
