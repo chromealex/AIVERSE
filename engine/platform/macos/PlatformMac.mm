@@ -415,6 +415,16 @@ void setClipboardText(const std::string& s) {
     [pb setString:[NSString stringWithUTF8String:s.c_str()] forType:NSPasteboardTypeString];
 }
 
+#if !defined(NDEBUG)
+bool setClipboardPng(const std::vector<uint8_t>& png) {
+    if (png.empty() || png.size()>32u*1024u*1024u) return false;
+    NSData* data=[NSData dataWithBytes:png.data() length:png.size()];
+    NSPasteboard* pb=[NSPasteboard generalPasteboard];
+    [pb clearContents];
+    return [pb setData:data forType:NSPasteboardTypePNG];
+}
+#endif
+
 int run(const AppConfig& cfg, AppCallbacks cb) {
     auto& S = state();
     S.cfg = cfg; S.cb = std::move(cb);
