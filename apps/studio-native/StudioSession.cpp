@@ -154,6 +154,20 @@ void prepareProjectMaterials(editor::Workspace& ws) {
 }
 StudioSession::StudioSession(const std::string& engineRoot, const std::string& project) {
     ws_.engineDir = engineRoot;
+    ws_.aiGraphReplacementPublisher=[this](const editor::ProjectFileEdit& edit){
+        if(stroking_)throw std::runtime_error("Finish the active Scene stroke first");
+        if(!assetHistoryPersistenceWarning_.empty())throw std::runtime_error("Resolve asset history warning before saving AI graph");
+        if(!studioValidateAiGraphHistoryEdit(ws_.project.dir,edit))throw std::runtime_error("Invalid AI history document");
+        if(edit.before==edit.after)return;
+        auto next=assetHistory_;
+        next.record({edit},"AI graph · "+edit.path.filename().string());
+        if(!next.canUndo()||next.next(false).files.size()!=1||
+           next.next(false).files.front().path!=edit.path)
+            throw std::runtime_error("AI graph history budget exceeded");
+        studioApplyHistoryBatch(ws_.project.dir,{}, {edit},{},&assetHistory_,&next);
+        assetHistory_=std::move(next);assetHistoryPersistenceWarning_.clear();
+        agentHistoryUnsafe_=true;
+    };
     ws_.setSpectraAssetCheckHandler([this](const Json& params){
         Json request=Json::object();request.set("method",str("studio.spectraAssetCheck"));
         request.set("params",params);request.set("id",num(0));
@@ -2378,7 +2392,8 @@ void StudioSession::applyAgentBatch(bool redo,const std::string& expectedToken){
             }else{
                 if(entry.files.size()!=1)throw std::runtime_error("Unsupported batch asset plan");
                 const auto edits=redo?entry.files:editor::reverseProjectFileEdits(entry.files);
-                catalog->validateMetadataEdit(edits.front());files.append(edits);
+                if(!studioValidateAiGraphHistoryEdit(ws_.project.dir,edits.front()))catalog->validateMetadataEdit(edits.front());
+                files.append(edits);
             }
             stagedAssets->advance(redo);
         }else throw std::runtime_error("Unknown batch owner");
@@ -3203,7 +3218,8 @@ Json StudioSession::dispatch(const Json& request) {
                     if(entry.files.size()!=1)throw std::runtime_error("Unsupported asset history entry");
                     const auto plan=redo?entry.files:editor::reverseProjectFileEdits(entry.files);
                     StudioAssetCatalog catalog(ws_.project.dir);
-                    catalog.validateMetadataEdit(plan.front());staged.documents=plan;
+                    if(!studioValidateAiGraphHistoryEdit(ws_.project.dir,plan.front()))catalog.validateMetadataEdit(plan.front());
+                    staged.documents=plan;
                 }
                 studioApplyHistoryBatch(ws_.project.dir,staged.relocations,staged.documents,staged.movingResources,
                     &assetHistory_,&next);
