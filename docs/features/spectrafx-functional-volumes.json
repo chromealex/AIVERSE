@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Partial: IsoFront optional 3D reaction network and cavities; shared gas/functional/hybrid HDR source variants. Camera-adaptive sampling, graph/scene and mobile integration pending.",
+      "note": "Partial: CPU reference occupied-interval ray planner using existing packed bounds, weighted sampling and hard primary budget. Native GPU planner, camera-adaptive detail, graph/scene and mobile integration pending.",
       "evidence": []
     },
     "architecture": {
@@ -75,7 +75,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Standalone C++ CPU build with four changed blob hashes verified and minimal dependency subset: 2322432 support samples (28625 occupied, 30672 changed), finite/conservative bounds, tier-zero parity, preset, ground mask and invalid edit PASS. Convergence diagnostic measured 3840 rays versus 256-step reference; relative emission L1 43.6337%, 26.0661%, 13.2354%, 7.2920% at 32/64/128/192 steps. Native fixture source updated, native build/CTest/GPU NOT RUN.",
+      "note": "Standalone CPU comparison with 3840 rays and 1024-step reference: at 64 steps fixed/weighted L1 emission .255168/.186548; at 128 .112515/.076503; 18 ray plan contracts PASS. Exact local planner, packed data, Field, benchmark and preview blobs checked. Full engine, CTest and GPU not run.",
       "evidence": []
     },
     "handoff": {
@@ -110,7 +110,10 @@
     "engine/fx/SpectraFunctionalOptics.h",
     "examples/spectrafx/functional_fire_preview.cpp",
     "engine/fx/SpectraFunctionalTransport.h",
-    "examples/spectrafx/functional_fire_convergence.cpp"
+    "examples/spectrafx/functional_fire_convergence.cpp",
+    "engine/fx/SpectraFunctionalRayPlan.h",
+    "examples/spectrafx/functional_fire_adaptive.cpp",
+    "tests/spectrafx_functional_ray_plan_test.h"
   ],
   "traits": {
     "editable": true,
