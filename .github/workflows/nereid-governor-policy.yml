@@ -1,0 +1,24 @@
+name: NEREID standalone governor policy
+on:
+  push:
+    branches:
+      - codex/nereid-water-governor-dec05
+    paths:
+      - '.github/workflows/nereid-governor-policy.yml'
+      - 'engine/render/NereidWaterGovernor.h'
+      - 'tests/render/nereid_water_governor.cpp'
+      - 'tests/render/verify_nereid_governor_transition.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and run exact standalone policy
+        run: |
+          c++ -std=c++20 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all -I. tests/render/nereid_water_governor.cpp -o /tmp/nereid-governor
+          /tmp/nereid-governor
+          python3 tests/render/verify_nereid_governor_transition.py --self-test

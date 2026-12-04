@@ -339,6 +339,9 @@ void LightSystem::begin(const Camera& cam, float aspect) {
     shadowLight_ = -1;
     reflReady_ = false;
     nereidReflectionSuppression_=0.f;secondaryMix_=0.f;secondaryReady_=false;
+    stats_.reflection=false;stats_.reflW=stats_.reflH=0;
+    stats_.nereidDualReflection=stats_.nereidReflectionPromoted=false;
+    stats_.nereidSecondaryW=stats_.nereidSecondaryH=0;stats_.nereidReflectionPairBytes=0;
     focus_ = cam.target;
     {
         const mat4 v = cam.view();   // rows 0/1 of the view matrix: camera right / up in world space
@@ -549,6 +552,7 @@ void LightSystem::setClouds(float coverage, float strength, float scale, float o
 }
 
 bool LightSystem::beginReflection(int viewW, int viewH, float3 clear,int divisor) {
+    reflReady_=false;
     if (!reflectionsWanted() || viewW <= 0 || viewH <= 0) return false;
     divisor=std::clamp(divisor,2,4);
     const int w = std::max(viewW / divisor, 16), h = std::max(viewH / divisor, 16);
@@ -599,8 +603,10 @@ void LightSystem::releaseNereidSecondaryReflection(){
     secondaryReflColor_=secondaryReflDepth_={};
     secondaryReflW_=secondaryReflH_=0;secondaryReady_=false;secondaryMix_=0.f;
     stats_.nereidDualReflection=false;stats_.nereidReflectionPairBytes=0;
+    stats_.nereidSecondaryW=stats_.nereidSecondaryH=0;
 }
 void LightSystem::orientNereidReflectionPair(int w,int h,int primary,int secondary){
+    if(primary<2||primary>4||secondary<2||secondary>4||primary==secondary||w<=0||h<=0)return;
     // At fade midpoint exchange existing allocations rather than reallocating.
     if(secondaryReflColor_.valid()&&secondaryReflDepth_.valid()&&secondaryLinear_==linearScene_&&
        secondaryReflW_==std::max(w/primary,16)&&secondaryReflH_==std::max(h/primary,16)&&
@@ -619,11 +625,23 @@ void LightSystem::endNereidSecondaryReflection(){
     swapReflectionTargets();
     reflReady_=false;
 }
+bool LightSystem::promoteNereidSecondaryReflection(){
+    if(!dev_||!dev_->gpuHealthy()||!secondaryReady_||
+       !secondaryReflColor_.valid()||!secondaryReflDepth_.valid())return false;
+    // The alternate was rendered during THIS view. A primary allocation
+    // failure must not discard that valid current-camera reflection.
+    swapReflectionTargets();
+    reflReady_=true;secondaryReady_=false;
+    stats_.reflection=true;stats_.reflW=reflW_;stats_.reflH=reflH_;
+    stats_.nereidReflectionPromoted=true;
+    return true;
+}
 void LightSystem::activateNereidDualReflection(float weight,uint64_t bytes){
     if(!reflReady_||!secondaryReady_||!dev_->gpuHealthy())return;
     secondaryMix_=std::clamp(weight,0.f,1.f);
     nereidReflectionSuppression_=0.f;
     stats_.nereidDualReflection=true;stats_.nereidReflectionPairBytes=bytes;
+    stats_.nereidSecondaryW=secondaryReflW_;stats_.nereidSecondaryH=secondaryReflH_;
 }
 void LightSystem::bindNereidSecondaryReflection(int slot){
     if(dev_)dev_->setTexture(slot,nereidDualReflectionReady()?secondaryReflColor_:black_);
@@ -633,8 +651,8 @@ void LightSystem::setNereidReflectionWeight(float weight){
 }
 void LightSystem::endReflection() {
     dev_->endPass();
-    reflReady_ = true;
-    stats_.reflection = true; stats_.reflW = reflW_; stats_.reflH = reflH_;
+    reflReady_ = dev_->gpuHealthy();
+    stats_.reflection = reflReady_; stats_.reflW = reflReady_?reflW_:0; stats_.reflH = reflReady_?reflH_:0;
 }
 
 bool LightSystem::requestPlanarReflectionColorReadback(

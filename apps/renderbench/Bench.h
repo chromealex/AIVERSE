@@ -73,6 +73,7 @@ struct Options {
     bool nereidRangeBatching=true;
     bool nereidCaptureTransferDisabled=false,nereidCaptureDemandDisabled=false;
     bool nereidCaptureOnly=false; // diagnostic: keep opaque capture, skip translucent NEREID
+    std::string nereidGovernorValidation; // test-only fixed tier schedule: fade|dual
     bool macroReview=false; // --macro-review: metric free-flight, presentation only
     bool walk=false; // --walk: first-person walking in a window until Esc (presentation only)
     // --walk loading screen (BenchSplash.h): --splash full|loading|off (default: full for the walk, loading with
@@ -105,6 +106,7 @@ struct Options {
             else if(k=="--splash-frames")o.splashFrames=v;
             else if(k=="--gfx"){if(v!="gl"&&v!="vulkan")throw std::runtime_error("--gfx: gl or vulkan");o.gfx=v;}
             else if(k=="--samples")o.samples=std::stoi(v);else if(k=="--camera")o.camera=std::stoi(v);
+            else if(k=="--nereid-governor-validation")o.nereidGovernorValidation=v;
             else if(k=="--rt-scene")o.rtScene=v;else if(k=="--rt-debug")o.rtDebug=v;
             else if(k=="--rt-reflections")o.rtReflections=v;else if(k=="--rt-reflections-json")o.rtReflectionsJson=v;
             else throw std::runtime_error("unknown option: "+k);
@@ -141,6 +143,12 @@ struct Options {
             throw std::runtime_error("--rt-reflections: off, ssr, hybrid or full");
         if(!std::isfinite(o.previewSeconds)||o.previewSeconds<0||o.previewSeconds>3600||!std::isfinite(o.motionSpeed)||std::abs(o.motionSpeed)>1)throw std::runtime_error("invalid preview duration/speed");
         if(o.previewSeconds>0&&(!o.captureSequence.empty()||o.camera<0))throw std::runtime_error("preview requires one camera and no sequence readback");
+        if(!o.nereidGovernorValidation.empty()&&
+           ((o.nereidGovernorValidation!="fade"&&o.nereidGovernorValidation!="dual")||
+            o.profile!="baseline"||o.camera<0||o.samples<36||o.freezeTime<0||
+            o.walk||o.macroReview||!o.tourPath.empty()||o.previewSeconds>0||o.motionYaw!=0||
+            !o.videoDir.empty()||o.nereidCaptureOnly||!o.rtDebug.empty()||o.rtDebugReflection))
+            throw std::runtime_error("--nereid-governor-validation fade|dual requires stationary baseline camera, frozen time, >=36 samples");
         return o;
     }
 };
@@ -1891,11 +1899,18 @@ struct Bench {
         waterGovernor.setTargetFps(targetFps>=15&&targetFps<=240?int(targetFps):0);
         auto& waterTransition=waterTransitions[ci];
         if(oldFps!=waterGovernor.targetFps())waterTransition.reset();
-        const bool dualRequested=config.getBool("nereidReflectionDual",false);
+        // Explicit validation drives the real presentation path without
+        // fabricating CPU/GPU timings or requiring a particular device speed.
+        const bool waterValidation=!options.nereidGovernorValidation.empty();
+        const int validationSample=frame-options.warmup;
+        const auto requestedWaterTier=waterValidation?
+            (view<int(cameras.size())&&validationSample>=4&&validationSample<20?
+                render::NereidWaterTier::Reduced:render::NereidWaterTier::Full):waterGovernor.budget().tier;
+        const bool dualRequested=waterValidation?options.nereidGovernorValidation=="dual":config.getBool("nereidReflectionDual",false);
         const auto dualMiB=std::clamp<int64_t>(config.getInt("nereidReflectionDualMaxMiB",16),1,64);
-        const uint64_t dualBytes=dualRequested&&waterGovernor.dualReflectionHeadroom()?uint64_t(dualMiB)*1024u*1024u:0;
-        const auto waterBudget=waterTransition.advance(waterGovernor.budget().tier,waterGovernor.enabled(),
-            config.getBool("nereidReflectionFade",false)||dualRequested,dualBytes);
+        const uint64_t dualBytes=dualRequested&&(waterValidation||waterGovernor.dualReflectionHeadroom())?uint64_t(dualMiB)*1024u*1024u:0;
+        const auto waterBudget=waterTransition.advance(requestedWaterTier,waterValidation||waterGovernor.enabled(),
+            waterValidation||config.getBool("nereidReflectionFade",false)||dualRequested,dualBytes);
         const bool waterBudgetSettled=waterTransition.settled();
         const auto waterRevision=waterGovernor.revision();
         const auto waterFilteredMs=waterGovernor.filteredMs();
@@ -2006,6 +2021,7 @@ struct Bench {
             settings.set("validationMotionYawPerFrame",Json::number(double(options.motionYaw),8));
             settings.set("validationFreezeTime",Json::number(double(options.freezeTime)));
             settings.set("validationSequenceCapture",Json::fromBool(!options.captureSequence.empty()));
+            settings.set("nereidGovernorValidation",Json::string(options.nereidGovernorValidation));
             settings.set("tourStart",Json::number(double(options.tourStart)));
             settings.set("previewSeconds",Json::number(double(options.previewSeconds)));
             settings.set("previewMotionRadiansPerSecond",Json::number(double(options.motionSpeed)));
@@ -2026,7 +2042,9 @@ struct Bench {
             };
             if(readOutput)readOutput(cb);else d.captureNextFrame(cb);
         }
+        int waterValidationCapture=-1;
         if(measuring&&!options.captureSequence.empty()&&!sequencePending&&sequenceCaptures<16) {
+            if(waterValidation)waterValidationCapture=sequenceCaptures;
             sequencePending=true;
             const auto path=std::filesystem::path(options.captureSequence)/(std::to_string(ci)+"-"+std::to_string(sequenceCaptures)+".ppm");
             auto cb=[this,path](int w,int h,std::vector<uint8_t> px){
@@ -2078,7 +2096,7 @@ struct Bench {
         const bool waterPreview=options.previewSeconds>0&&!options.benchmarkTour&&
             options.videoDir.empty()&&!prewarming&&frame>=options.warmup&&view<int(cameras.size());
         // Do not attribute a partially applied budget to its target tier.
-        if(waterGovernor.enabled()&&waterBudgetSettled&&(measuring||waterPreview)&&ownsFrame){
+        if(!waterValidation&&waterGovernor.enabled()&&waterBudgetSettled&&(measuring||waterPreview)&&ownsFrame){
             render::NereidWaterFrameSample sample{thisTag,waterRevision,ms(start,end),-1.0,water.scene().drawStats().draws!=0};
             waterGovernorPending.submit(ci,sample,timed,[this](int camera,render::NereidWaterFrameSample s){
                 consumeWaterGovernorSample(camera,s);
@@ -2139,6 +2157,8 @@ struct Bench {
             r.set("nereidRippleSchedulerEstimatedBytes",Json::number(int64_t(rippleAtlas.scheduler.uploadBytes)));
             const auto& wb=renderer.nereidWaterGovernorBudget();
             r.set("nereidGovernorFps",Json::number(int64_t(waterGovernor.targetFps())));
+            r.set("nereidGovernorValidationForced",Json::fromBool(waterValidation));
+            if(waterValidationCapture>=0)r.set("nereidValidationCaptureIndex",Json::number(int64_t(waterValidationCapture)));
             r.set("nereidGovernorTier",Json::number(int64_t(wb.tier)));
             r.set("nereidGovernorSettled",Json::fromBool(waterBudgetSettled));
             r.set("nereidGovernorMarker",Json::number(double(render::nereidWaterMarker(wb)),8));
@@ -2154,6 +2174,10 @@ struct Bench {
             r.set("nereidReflectionDualSecondaryWeight",Json::number(double(wb.reflectionSecondaryWeight),6));
             r.set("nereidGovernorReflectionActualWidth",Json::number(int64_t(renderer.lights.stats().reflW)));
             r.set("nereidGovernorReflectionActualHeight",Json::number(int64_t(renderer.lights.stats().reflH)));
+            r.set("nereidReflectionEncoded",Json::fromBool(renderer.lights.stats().reflection));
+            r.set("nereidReflectionPromoted",Json::fromBool(renderer.lights.stats().nereidReflectionPromoted));
+            r.set("nereidReflectionSecondaryWidth",Json::number(int64_t(renderer.lights.stats().nereidSecondaryW)));
+            r.set("nereidReflectionSecondaryHeight",Json::number(int64_t(renderer.lights.stats().nereidSecondaryH)));
             r.set("nereidGovernorFilteredMs",Json::number(waterFilteredMs));
             r.set("nereidRippleFeedbackEnabled",Json::fromBool(rippleAtlas.feedbackEnabled));
             r.set("nereidRippleFeedbackCpuSamples",Json::number(int64_t(rippleAtlas.feedbackCpuSamples)));

@@ -34,6 +34,7 @@ run_stage() {
 }
 
 run_stage python-self-test python3 tests/render/verify_nereid_ocean_lod.py --self-test
+run_stage governor-visual-self-test python3 tests/render/verify_nereid_governor_transition.py --self-test
 run_stage configure cmake -S . -B "$BUILD" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_TESTS=ON \
     -DAIVERSE_GLES_CAPTURE_GPU_TESTS=ON -DAIVERSE_BUILD_RENDERBENCH=ON \
@@ -73,7 +74,9 @@ for spec in \
     fi
 done
 # Compile the actual renderbench telemetry path, even if an earlier test failed.
-if ! run_stage build-renderbench cmake --build "$BUILD" --parallel "$JOBS" --target aiverse_renderbench; then
+if run_stage build-renderbench cmake --build "$BUILD" --parallel "$JOBS" --target aiverse_renderbench; then
+    if ! run_stage governor-transition-capture python3 tests/render/verify_nereid_governor_transition.py "$BUILD/aiverse_renderbench" "$LOG/governor-transition" --mode fade; then failed=1; fi
+else
     failed=1
 fi
 if ! run_stage skill-catalog python3 tools/skills/catalog.py check; then failed=1; fi

@@ -40,6 +40,8 @@ on:
       - 'engine/world/Nereid*'
       - 'tests/render/scene_capture_cache_policy.cpp'
       - 'tests/render/verify_nereid_ocean_lod.py'
+      - 'tests/render/verify_nereid_governor_transition.py'
+      - 'engine/world/nereid/**'
       - 'tests/ecs_nereid_renderer_contract_test.cpp'
       - 'CMakeLists.txt'
   workflow_dispatch:

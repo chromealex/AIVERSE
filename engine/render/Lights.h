@@ -90,7 +90,8 @@ struct LightStats {
     int lights = 0, perPixel = 0, mapQuads = 0, halos = 0, beams = 0, decals = 0;
     int mapSize = 0, reflW = 0, reflH = 0;
     bool mapDrawn = false, reflection = false;
-    bool nereidDualReflection=false;
+    bool nereidDualReflection=false,nereidReflectionPromoted=false;
+    int nereidSecondaryW=0,nereidSecondaryH=0;
     uint64_t nereidReflectionPairBytes=0;
     float mapMs = 0, reflMs = 0;
 };
@@ -225,6 +226,7 @@ public:
     void orientNereidReflectionPair(int viewW,int viewH,int primaryDivisor,int secondaryDivisor);
     bool beginNereidSecondaryReflection(int viewW,int viewH,float3 clear,int divisor);
     void endNereidSecondaryReflection();
+    bool promoteNereidSecondaryReflection();
     void activateNereidDualReflection(float secondaryWeight,uint64_t pairBytes);
     bool nereidDualReflectionReady()const{return reflReady_&&secondaryReady_&&stats_.nereidDualReflection;}
     void bindNereidSecondaryReflection(int slot);

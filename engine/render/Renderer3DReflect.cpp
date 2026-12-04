@@ -100,9 +100,12 @@ void Renderer3D::renderReflection() {
         return dev_->gpuHealthy();
     };
     const bool secondaryOk=dual&&renderTarget(int(second),true);
-    const bool primaryOk=renderTarget(divisor,false);
+    bool primaryOk=renderTarget(divisor,false);
     if(secondaryOk&&primaryOk)lights.activateNereidDualReflection(waterGovernorBudget_.reflectionSecondaryWeight,pairBytes);
-    else if(dual)lights.releaseNereidSecondaryReflection();
+    else if(dual){
+        if(!primaryOk&&secondaryOk)primaryOk=lights.promoteNereidSecondaryReflection();
+        lights.releaseNereidSecondaryReflection();
+    }
     reflectionPlaneValid_=primaryOk;
     viewProj_ = savedVP;
     camPos_ = savedCam;
