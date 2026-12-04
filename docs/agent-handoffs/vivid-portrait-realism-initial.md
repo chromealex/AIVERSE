@@ -24,3 +24,5 @@ Base cac38b766 with origin/main 66e9ad6f9. Separate fine tapered roots from the 
 Base 9ee101d66 with origin/main 66e9ad6f9. Improve angular curl paths and ribbon-like locks. Measure turning angles and filtered strand coverage. Compare stills against vmx8vk556 and vmx8vlfcu under the same lights.
 
 Base 05cdf7459 with origin/main 66e9ad6f9. Compare static eyes against vmx8w5cuk and vmx8w6f77. Filter the wet highlight by the corneal footprint and iris radius. Extend editable lid contact to the lower sclera. Verify baked and arbitrary eye layouts, shader parity and real Metal stills.
+
+Base 979f06937 after sync with origin/main 60da8ed2f. Compare close-up iris contrast and sclera against vmx8wpwaw and vmx8wrb7h. Keep library iris and sclera controls independent, verify CPU baking and Studio Metal under both lights.

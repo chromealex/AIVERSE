@@ -188,7 +188,28 @@ void test() {
         const auto clear=pixels(eyes);
         expect(clear.at(corner)==clear.at(openWhite) && clear.at(margin+1)==clear.at(openWhite+1),
                "Sclera redness opt out");
+        eyes.values["eyes.scleraDetail"]=0;
+        expect(clear==pixels(eyes),"Scleral tint should respect zero redness with a white source");
+        eyes.values["eyes.redness"]=.35f;
+        auto uniform=pixels(eyes);
+        eyes.values["eyes.scleraDetail"]=1;
+        auto varied=pixels(eyes);
+        expect(uniform!=varied,"Sclera detail must vary local tint");
+        eyes.values.erase("eyes.scleraDetail");
         eyes.values.erase("eyes.redness");
+        eyes.values["eyes.irisTexture"]=0;
+        const auto plain=pixels(eyes);
+        eyes.values["eyes.irisTexture"]=.94f;
+        int changed=0;
+        for(int y=0;y<64;++y)for(int x=0;x<64;++x) {
+            const float r=std::hypot((x+.5f)/64-.294f,(y+.5f)/64-.703f);
+            const auto at=4*(64*y+x);
+            if(r>.115f||r<.017f)
+                expect(plain[at]==iris[at],"Iris detail leaked into pupil or sclera");
+            if(r>.03f&&r<.09f&&std::abs(int(plain[at])-int(iris[at]))>5)++changed;
+            expect(plain[at+3]==iris[at+3],"Iris detail altered opacity");
+        }
+        expect(changed>30,"Iris fibres missing at low bake resolution");
         eyes.values["eyes.pupilSize"]=.065f;
         expect(iris!=pixels(eyes),"Library pupil ignored");
         eyes.values["eyes.bakedIris"]=1.f;

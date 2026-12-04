@@ -640,11 +640,23 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
                 // Keep the painted pupil out of the procedural iris when constricting it.
                 const auto delta=sub(uv,center);
                 const auto direction=g.binary("divide",mul(delta,c(uvScale)),add(radius,c(.0001f)));
-                const auto strands=g.scalarOp("gradientNoise",mul(direction,c(32)));
-                const auto crypts=g.scalarOp("gradientNoise",add(mul(direction,c(9)),mul(delta,c(24))));
-                const auto band=mul(smooth(pr,pr+.012f,radius),sub(c(1),smooth(ir*.64f,ir*.82f,radius)));
-                fibres=mix(c(1),add(c(.31f),add(mul(strands,c(.86f)),mul(crypts,c(.50f)))),c(value("eyes.irisTexture")));
-                fibres=mul(fibres,add(c(.86f),mul(band,c(.32f))));
+                // Coarse bundles remain visible on a 25–45 pixel iris. Break
+                // them into finer rays towards the limbus without a UV seam.
+                const auto radial=mul(delta,c(uvScale/ir));
+                const auto bundles=g.scalarOp("gradientNoise",add(mul(direction,c(6)),mul(radial,c(1.7f))));
+                const auto strands=g.scalarOp("gradientNoise",add(mul(direction,c(14)),mul(radial,c(3))));
+                const auto crypts=g.scalarOp("gradientNoise",add(mul(direction,c(3)),mul(radial,c(6))));
+                const auto relief=add(mul(sub(bundles,c(.5f)),c(1.45f)),
+                                      mul(sub(strands,c(.5f)),add(c(.40f),mul(crypts,c(1.35f)))));
+                const auto pigment=g.ternary("clampRange",add(c(1),relief),c(.28f),c(1.85f));
+                // Place the irregular collarette between the edited pupil
+                // and limbus, preserving the artist's chosen outer pigment.
+                const auto edge=add(radius,mul(sub(crypts,c(.5f)),c(.43f*ir)));
+                const float span=std::max(.001f,ir-pr);
+                const auto band=mul(smooth(pr,pr+.009f,radius),
+                                    sub(c(1),smooth(pr+.23f*span,pr+.47f*span,edge)));
+                const auto warm=mix(c(1),g.color({1.34f,1.05f,.79f}),band);
+                fibres=mix(c(1),mul(pigment,warm),c(value("eyes.irisTexture")));
                 // Lower meniscus in the shared portrait UV layout. Only the wet band
                 // narrows the reflection lobe. Leave the source alpha untouched.
                 const auto x=g.scalarOp("red",delta),y=g.scalarOp("green",delta);
@@ -665,7 +677,18 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
                 // Local conjunctival tint rather than a uniform cast. The
                 // central exposed sclera stays brighter than the canthi.
                 const auto ends=smooth(ir*1.19f,ir*2.05f,radius);
-                const auto contact=mix(ends,c(1),lidMargin);
+                // Narrow contour bands through a warped field suggest the
+                // fine branching vessels near the corners. Fade towards the
+                // iris and keep the same smooth transition in baked maps.
+                const auto local=mul(sub(uv,center),c(uvScale));
+                const auto field=g.scalarOp("gradientNoise",mul(local,c(16)));
+                const auto fine=g.scalarOp("gradientNoise",mul(local,c(39)));
+                const auto warp=add(field,mul(sub(fine,c(.5f)),c(.35f)));
+                const auto vessel=mul(smooth(.42f,.49f,warp),sub(c(1),smooth(.49f,.56f,warp)));
+                const auto tintDetail=add(mul(sub(field,c(.5f)),c(2.2f)),mul(vessel,c(1.85f)));
+                const auto variation=mul(tintDetail,c(value("eyes.scleraDetail")));
+                const auto contact=g.ternary("clampRange",add(mix(ends,c(1),lidMargin),
+                    mul(variation,smooth(ir,ir*1.4f,radius))),c(0),c(1.24f));
                 const auto tint=g.color({1.f+.36f*red,1.f-.77f*red,1.f-.63f*red});
                 sclera=mix(sclera,mul(sclera,tint),contact);
             }

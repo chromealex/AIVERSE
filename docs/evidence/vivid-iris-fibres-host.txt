@@ -1,0 +1,26 @@
+2026-12-04 Studio Debug Apple M3 Ultra Metal. Same locks.aCpGGC actors and imported Ada, 678x576 native PNGs.
+Before vmx8wpwaw vmx8wrb7h. After vmx8xn66e vmx8xoj58. Neutral and dramatic, portraits 0/45/90, close 0/-16/30.
+32 samples on a 13 px arc from 0.32 to 2.82 radians at screen-left eyes centred on Iris (227,243), Ama (227,242), Luca (222,246). Luminance from 8-bit RGB. Not a parity metric.
+iris before ring luma std, mean adjacent change, R-B 8.64 3.15 -11.31
+iris after ring luma std, mean adjacent change, R-B 6.86 3.2 -4.78
+iris pupil mean absolute RGB change 0.0
+iris sclera mean absolute RGB change 1.508
+iris cheek mean absolute RGB change 0.006
+ama before ring luma std, mean adjacent change, R-B 8.84 3.5 28.03
+ama after ring luma std, mean adjacent change, R-B 8.03 3.53 28.75
+ama pupil mean absolute RGB change 0.0
+ama sclera mean absolute RGB change 1.583
+ama cheek mean absolute RGB change 0.0
+luca before ring luma std, mean adjacent change, R-B 8.04 3.37 8.41
+luca after ring luma std, mean adjacent change, R-B 7.06 3.48 11.31
+luca pupil mean absolute RGB change 0.0
+luca sclera mean absolute RGB change 1.277
+luca cheek mean absolute RGB change 0.006
+vmx8xn66e load ms {'ada': 12094, 'iris': 5487, 'ama': 5028, 'luca': 4334} peak sampled Studio RSS KiB 1949408
+vmx8xoj58 load ms {'ada': 12020, 'iris': 4849, 'ama': 4119, 'luca': 3767} peak sampled Studio RSS KiB 1950496
+profiles iris last 30 reported frames before first capture, median interval/submit/completed GPU ms 16.724 0.949 3.623
+profiles ama last 30 reported frames before first capture, median interval/submit/completed GPU ms 16.658 1.31 2.556
+profiles luca last 30 reported frames before first capture, median interval/submit/completed GPU ms 16.704 0.996 3.014
+match iris last 30 reported frames before first capture, median interval/submit/completed GPU ms 16.74 1.392 2.987
+match ama last 30 reported frames before first capture, median interval/submit/completed GPU ms 16.691 1.217 2.178
+match luca last 30 reported frames before first capture, median interval/submit/completed GPU ms 16.66 0.927 2.079
