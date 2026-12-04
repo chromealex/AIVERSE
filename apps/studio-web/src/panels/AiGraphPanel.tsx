@@ -3,6 +3,8 @@ import {invoke,nativeConnected} from '../bridge';
 import {StudioAlert,StudioButton,StudioEmptyState,StudioField,StudioInput,StudioPanel,StudioSection,StudioSelect,StudioTextarea} from '../ui';
 import GraphCanvas from '../graphs/GraphCanvas';
 import AiRuntimeSettings from './AiRuntimeSettings';
+import AiGraphControls from './AiGraphControls';
+import {editAiFact,appendHtnSubtask} from '../graphs/aiGraphEdits';
 import {applyAiSettings} from '../graphs/aiRuntimeSettings';
 import type {AiSettingsDraft} from '../graphs/aiRuntimeSettings';
 import {DraftHistory} from '../graphs/graphFramework';
@@ -85,8 +87,17 @@ export default function AiGraphPanel({project,epoch,playing,onSaved}:{
   });
  };
  const connect=(from:PortRef,to:PortRef)=>{
-  if(from.port!=='children'||to.port!=='parent')return;
-  editDefinition(d=>connectAiTree(d,from.node,to.node));
+  if(model?.active?.kind==='tree'&&from.port==='children'&&to.port==='parent')
+   editDefinition(d=>connectAiTree(d,from.node,to.node));
+  else if(model?.active?.kind==='goap'){
+   if(from.node.startsWith('fact:')&&to.node.startsWith('action:')&&(to.port==='yes'||to.port==='no')){
+    const port=to.port;editDefinition(d=>editAiFact(d,Number(to.node.slice(7)),Number(from.node.slice(5)),port,true));
+   }else if(from.node.startsWith('action:')&&to.node.startsWith('fact:')&&(from.port==='set'||from.port==='clear')){
+    const port=from.port;editDefinition(d=>editAiFact(d,Number(from.node.slice(7)),Number(to.node.slice(5)),port,true));
+   }else setError('Connect a compatible fact relation.');
+  }else if(model?.active?.kind==='htn'&&from.node.startsWith('method:')&&to.node.startsWith('task:')&&from.port==='subtasks')
+   editDefinition(d=>appendHtnSubtask(d,Number(from.node.slice(7)),Number(to.node.slice(5))));
+  else setError('Unsupported graph relation. Use the structure controls.');
  };
  const editSettings=(settings:AiSettingsDraft)=>void run(async current=>{
   if(!canEdit)return;
@@ -158,7 +169,8 @@ export default function AiGraphPanel({project,epoch,playing,onSaved}:{
        <StudioTextarea aria-label="Selected entry JSON" rows={6} disabled={!canEdit} value={entryText} onChange={e=>setEntryText(e.target.value)}/>
        <StudioButton size="sm" disabled={!canEdit} onClick={()=>editDefinition(d=>replaceAiEntry(d,selected,parsed(entryText)))}>Apply entry draft</StudioButton>
       </StudioField>}
-      <StudioAlert>BT links are editable. GOAP fact and HTN decomposition links are derived from definitions. Positions are local preview only.</StudioAlert>
+      {model?.active&&(model.active.kind==='goap'||model.active.kind==='htn')&&<AiGraphControls definition={model.active} selected={selected} disabled={!canEdit} onEdit={editDefinition}/>}
+      <StudioAlert>BT child links, GOAP fact links and HTN subtask links are editable. Positions are local preview only.</StudioAlert>
      </StudioSection>
      {model&&<AiRuntimeSettings graph={model.doc} disabled={!canEdit} onApply={editSettings}/>}
      <StudioSection title="Full authored document">
