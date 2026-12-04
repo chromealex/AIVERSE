@@ -1776,6 +1776,11 @@ public:
     // Inside a custom lit draw (terrain): bind the height field for AIVERSE_*_TRACE_AT(slot).
     void bindTrace(int textureSlot);
     bool ssrActive() const { return ssrThisFrame_; }       // the scene targets are bound this frame (water SSR)
+    // Diagnostic only: retain water capture demand, skip only translucent NEREID
+    // mesh draws in the main view. Never enable for a gameplay or visual capture.
+    void setNereidCaptureOnlyDiagnostic(bool on) { nereidCaptureOnlyDiagnostic_=on; }
+    struct NereidCaptureControlStats { uint32_t drawn=0, skipped=0; };
+    NereidCaptureControlStats nereidCaptureControlStats() const { return nereidCaptureControlStats_; }
 
     // Hardware ray tracing scene (engine/render/RtScene.h). Off by default: no allocation and no
     // GPU work. On: every frame the rigid opaque/transparent/alpha-tested model primitives and
@@ -2750,6 +2755,8 @@ private:
     // trace tier
     bool traceWanted_ = true;
     bool ssrThisFrame_ = false;
+    bool nereidCaptureOnlyDiagnostic_=false;
+    NereidCaptureControlStats nereidCaptureControlStats_{};
     // NEREID: only the selected water plane can sample this frame's planar RTT.
     // Reset every beginScene; secondary elevations use SSR/environment only.
     bool reflectionPlaneValid_ = false;

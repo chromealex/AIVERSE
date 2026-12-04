@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Real native GPU acceptance: NEREID open-sea LOD over a large world.
-Usage: python3 verify_nereid_ocean_lod.py <renderbench> <output> [runs]
+Usage: python3 verify_nereid_ocean_lod.py <renderbench> <output> [runs] [--capture-control]
 Variants: legacy 256 m patch (default), legacy 6 km uniform tiled patch, 6 km
 stitched LOD rings, and no water (reference). Cameras sit ~3.9 km from the
 origin: a low camera just before a legacy patch-cell switch, a high camera and
@@ -129,12 +129,54 @@ def self_test_cpu_sections():
     print('PASS CPU section aggregation (synthetic data)')
 
 
+def validate_capture_control(dry, captured, wet):
+    # All measured frames must prove the intended path, not merely a requested flag.
+    def match(rows, capture, diagnostic, drawn, skipped):
+        return bool(rows) and all(
+            f.get('opaqueSceneCapture') is capture and
+            f.get('nereidCaptureOnlyDiagnostic') is diagnostic and
+            type(f.get('nereidTranslucentDrawn')) is int and
+            type(f.get('nereidTranslucentSkipped')) is int and
+            drawn(f['nereidTranslucentDrawn']) and skipped(f['nereidTranslucentSkipped'])
+            for f in rows)
+    zero, positive = lambda n: n == 0, lambda n: n > 0
+    return (len(dry) == len(captured) == len(wet) and
+            match(dry, False, False, zero, zero) and
+            match(captured, True, True, zero, positive) and
+            match(wet, True, False, positive, zero) and
+            all(c['nereidTranslucentSkipped'] == w['nereidTranslucentDrawn']
+                for c, w in zip(captured, wet)))
+
+
+def self_test_capture_control():
+    def row(capture, diagnostic, drawn, skipped):
+        return dict(opaqueSceneCapture=capture, nereidCaptureOnlyDiagnostic=diagnostic,
+                    nereidTranslucentDrawn=drawn, nereidTranslucentSkipped=skipped)
+    dry, captured, wet = [row(False, False, 0, 0)], [row(True, True, 0, 23)], [row(True, False, 23, 0)]
+    assert validate_capture_control(dry, captured, wet)
+    assert not validate_capture_control(dry, [], wet)
+    for bad in (row(False, True, 0, 23), row(True, False, 0, 23),
+                row(True, True, 1, 23), row(True, True, 0, 0),
+                row(True, True, 0, 22), row(True, True, False, 23), {}):
+        assert not validate_capture_control(dry, [bad], wet)
+    assert not validate_capture_control(dry, captured, wet + wet)
+    print('PASS capture-only control validation (synthetic data)')
+
+
 def main():
     if sys.argv[1:] == ['--self-test']:
         self_test_cpu_sections()
+        self_test_capture_control()
         return
-    binary, out = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
-    runs = int(sys.argv[3]) if len(sys.argv) > 3 else 3
+    args = sys.argv[1:]
+    capture_control = '--capture-control' in args
+    args = [a for a in args if a != '--capture-control']
+    if len(args) not in (2, 3):
+        raise SystemExit(__doc__)
+    binary, out = Path(args[0]).resolve(), Path(args[1]).resolve()
+    runs = int(args[2]) if len(args) > 2 else 3
+    if runs < 1:
+        raise SystemExit('runs must be positive')
     out.mkdir(parents=True, exist_ok=True)
     # Small island behind the start position: the bench needs a model.
     v = [OX-1500, 1, OZ-30, OX-1440, 1, OZ-30, OX-1440, 1, OZ+30, OX-1500, 1, OZ+30]
@@ -166,7 +208,7 @@ def main():
                           lod='medium', rippleTileGrid=4),
     }
 
-    def render(name, surface, cam, eye=None, samples=30, model=None):
+    def render(name, surface, cam, eye=None, samples=30, model=None, capture_only=False):
         scene = json.loads(json.dumps(base))
         if model is not None:
             scene['model'] = str(model)
@@ -180,7 +222,8 @@ def main():
         with (out/(name+'.log')).open('w') as log:
             rc = subprocess.run([str(binary), '--scene', str(out/(name+'.scene.json')), '--output', str(out/(name+'.json')),
                                  '--capture', str(out/(name+'.ppm')), '--warmup', '10', '--samples', str(samples),
-                                 '--camera', str(cam), '--freeze-time', '0', '--profile', 'low'],
+                                 '--camera', str(cam), '--freeze-time', '0', '--profile', 'low'] +
+                                (['--nereid-capture-only'] if capture_only else []),
                                 env=env, stdout=log, stderr=subprocess.STDOUT, timeout=300).returncode
         rep = json.loads((out/(name+'.json')).read_text())
         text = (out/(name+'.log')).read_text()
@@ -190,6 +233,7 @@ def main():
 
     results = {}
     images = {}
+    controls = {}
     for ci, cam in enumerate(cameras):
         for vn, surf in variants.items():
             rows = []
@@ -221,6 +265,30 @@ def main():
                 results[cam['name']][vn]['oceanCoverageWithinRadius'] = round(coverage(images[vn, ci], images['nowater', ci], inside), 4)
                 results[cam['name']][vn]['oceanCoverageToHorizon'] = round(coverage(images[vn, ci], images['nowater', ci], horizon), 4)
         print(cam['name'], 'coverage', {vn: (results[cam['name']][vn].get('oceanCoverageWithinRadius'), results[cam['name']][vn].get('oceanCoverageToHorizon')) for vn in variants}, flush=True)
+    if capture_control:
+        # Repeat independent launches, using the identical ring scene for the
+        # capture-only and wet case. Keep this experiment outside visual verdicts.
+        for ci, cam in enumerate(cameras):
+            comparisons = []
+            for run in range(runs):
+                cases = [('dry', None, False), ('capture', variants['rings6000'], True),
+                         ('wet', variants['rings6000'], False)]
+                # Rotate order across runs to reduce systematic warm/thermal bias.
+                cases = cases[run % 3:] + cases[:run % 3]
+                frames, metrics = {}, {}
+                for name, surface, only in cases:
+                    rep, img = render(f'control-{cam["name"]}-{run}-{name}', surface, ci, capture_only=only)
+                    frames[name] = rep['frames']
+                    assert len(frames[name]) == 30 and all(f['camera'] == cam['name'] for f in frames[name]), name
+                    gpu = [f.get('gpuMs') for f in frames[name]]
+                    metrics[name] = dict(cpuFrameMs=statistics.median(f['cpuFrameMs'] for f in frames[name]),
+                        gpuFrameMs=statistics.median(gpu) if all(type(v) in (float, int) and math.isfinite(v) and v >= 0 for v in gpu) else None,
+                        cpuSections=cpu_section_medians(frames[name]))
+                assert validate_capture_control(frames['dry'], frames['capture'], frames['wet']), (cam['name'], run)
+                # Full-frame deltas are indicative, not per-pass GPU timestamps.
+                comparisons.append(metrics)
+            controls[cam['name']] = comparisons
+        print('CAPTURE CONTROL (whole-frame timings; not exact GPU pass cost)', controls, flush=True)
     # Ring rebuild popping: move the camera 0.4 m across a 32 m snap boundary vs
     # 0.4 m inside one cell; the crossing must not change the image more.
     step = 32.0
@@ -274,7 +342,7 @@ def main():
                      transparentMeshesCpuMs=r['cpuTransparentMeshesMs']) for r in rows]
     print('CPU encoding attribution (not GPU time)', telemetry, flush=True)
     (out/'ocean-lod-results.json').write_text(json.dumps({'binary': binary.name, 'submerged': submerged, 'runs': runs, 'cameras': cameras,
-        'cpuEncodingAttribution': telemetry,
+        'cpuEncodingAttribution': telemetry, 'captureControl': controls,
         'results': results, 'ringRebuildImageChange': pops, 'verdict': verdict}, indent=2))
     assert all(verdict.values()), verdict
     print('PASS', verdict)

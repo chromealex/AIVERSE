@@ -2780,6 +2780,7 @@ void Renderer3D::runMacroLocalTiles(const MacroOpaqueTileContext& ctx){
 void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     automaticAoCaptureAllowed_=false;
     renderSections_.clear(); sectionName_ = nullptr;
+    nereidCaptureControlStats_={};
     if(dev_)checkGpuDevice(*dev_);
     drawCalls_ = 0;
     macroSlabCaptureReady_=false;macroSlabDraws_=0;
@@ -3431,11 +3432,18 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     bool any = false;
     for (auto& it : items_) {
         if (it.color.w >= 0.99f) continue;
+        const bool water=(it.flags&kDrawWaterSurface)!=0;
+        if (water && nereidCaptureOnlyDiagnostic_) {
+            if (it.waterFlow.validForReplay()) ++nereidCaptureControlStats_.skipped;
+            continue;
+        }
         if (!any) {
             dev_->setPipeline(mobileBlendPipe_.valid() && mobileSingleCompare() ? mobileBlendPipe_ : litBlendPipe_);
             uploadFrameUniforms(false); bindShadowMap(0); lights.bind(2, 1, 2); bindTraceTextures(); any = true;
         }
+        const auto before=drawCalls_;
         drawItem(it);
+        if (water && drawCalls_!=before) ++nereidCaptureControlStats_.drawn;
     }
     cpuSection("main.transparentModels");
     const uint32_t blendedStart = profile_.triangles[2];

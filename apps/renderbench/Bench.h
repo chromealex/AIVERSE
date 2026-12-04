@@ -69,6 +69,7 @@ struct Options {
     std::string gfx; // --gfx gl|vulkan: RHI backend on Windows / Linux (AIVERSE_GFX wins)
     std::string videoDir; float videoFps=30; // --video DIR: offline tour render, one PPM per frame at a fixed 1/fps step
     std::string captureSequence, captureEach; float motionYaw=0, freezeTime=-1, previewSeconds=0, motionSpeed=0.018f;
+    bool nereidCaptureOnly=false; // diagnostic: keep opaque capture, skip translucent NEREID
     bool macroReview=false; // --macro-review: metric free-flight, presentation only
     bool walk=false; // --walk: first-person walking in a window until Esc (presentation only)
     // --walk loading screen (BenchSplash.h): --splash full|loading|off (default: full for the walk, loading with
@@ -88,7 +89,7 @@ struct Options {
     static Options parse(int argc,const char* const* argv) {
         Options o;
         for(int i=1;i<argc;++i) {
-            std::string k=argv[i];if(k=="--benchmark-tour"){o.benchmarkTour=true;continue;}if(k=="--walk"){o.walk=true;continue;}if(k=="--macro-review"){o.macroReview=true;continue;}
+            std::string k=argv[i];if(k=="--benchmark-tour"){o.benchmarkTour=true;continue;}if(k=="--walk"){o.walk=true;continue;}if(k=="--macro-review"){o.macroReview=true;continue;}if(k=="--nereid-capture-only"){o.nereidCaptureOnly=true;continue;}
             if(i+1>=argc)throw std::runtime_error("missing option value: "+k);
             std::string v=argv[++i];
             if(k=="--read-light-cache")o.readLightCache=v;else if(k=="--write-light-cache")o.writeLightCache=v;else if(k=="--scene")o.scene=v;else if(k=="--output")o.output=v;else if(k=="--profile")o.profile=v;
@@ -105,6 +106,8 @@ struct Options {
             else if(k=="--rt-reflections")o.rtReflections=v;else if(k=="--rt-reflections-json")o.rtReflectionsJson=v;
             else throw std::runtime_error("unknown option: "+k);
         }
+        if(o.nereidCaptureOnly&&(o.walk||o.macroReview||!o.tourPath.empty()||!o.videoDir.empty()||o.profile!="low"))
+            throw std::runtime_error("--nereid-capture-only requires a stationary low-profile benchmark");
         if(o.benchmarkTour&&(o.tourPath.empty()||!o.videoDir.empty()||o.previewSeconds>0))
             throw std::runtime_error("--benchmark-tour requires --tour without --video or --preview-seconds");
         if(!o.tourPath.empty())o.camera=0;
@@ -1916,6 +1919,7 @@ struct Bench {
         submitScope.reset();
         auto renderScope=stalls.scopePtr("render");   // encode: culling, passes, RT, post
         auto pass=output;auto clear=clearColor;pass.clearColor[0]=clear.x;pass.clearColor[1]=clear.y;pass.clearColor[2]=clear.z;
+        renderer.setNereidCaptureOnlyDiagnostic(options.nereidCaptureOnly);
         renderer.render(pass,luma.enabled?static_cast<PostProcess*>(luma.pipeline.get()):options.profile=="full"?static_cast<PostProcess*>(&screen):static_cast<PostProcess*>(&post));
 #ifdef AIVERSE_BENCH_RANGE
         range.drawEffects(renderer);   // particles into the open scene pass, before post resolves it
@@ -2044,6 +2048,10 @@ struct Bench {
                 return found?Json::number(total,6):Json();
             };
             r.set("opaqueSceneCapture",Json::fromBool(renderer.ssrActive()));
+            r.set("nereidCaptureOnlyDiagnostic",Json::fromBool(options.nereidCaptureOnly));
+            const auto waterControl=renderer.nereidCaptureControlStats();
+            r.set("nereidTranslucentDrawn",Json::number(int64_t(waterControl.drawn)));
+            r.set("nereidTranslucentSkipped",Json::number(int64_t(waterControl.skipped)));
             r.set("cpuCaptureBeginMs",sectionMs("main.captureBegin"));
             r.set("cpuCaptureReplayMs",sectionMs("main.captureReplay"));
             r.set("cpuCaptureRestoreMs",sectionMs("main.captureRestore"));
