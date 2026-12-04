@@ -60,3 +60,30 @@ Retain existing gas path and assets; validate both source types and hybrid
 composition. CPU reference lighting is for validation, not a second production
 lighting model. Exact-source build, CTest, native capture and A05s measurement
 are not verified at this checkpoint.
+
+## Stage 3A — shared GPU volume sampler (source, partial)
+
+The existing volume::GpuVolumeRenderer now exposes drawFunctional with a
+functional::Definition, absolute seconds, detail tier, normal PostFrame,
+HDR scene/depth and existing Material/RenderSettings. compileGpuProgram
+resolves active lifetimes, strength, size, transforms and mask motion once
+per draw. It packs 128 bytes per active part, 48 bytes per mask plus a
+32-byte program header; no 3D field allocation. The initial renderer
+allocates immutable RHI storage snapshots per draw and retires their charge
+on the submission fence. A production persistent upload ring and GPU
+lifetime validation remain necessary. The renderer reuses the gas path's
+HDR output target, depth reconstruction, bounded ray loop, lighting and
+shadow integration; its second shader variant changes only field sampling
+and authored RGB emission. Old gas source still uses the original grid.
+Functional material detail and gas ember modulation are disabled to avoid
+double application of authored detail. The current ray interval is a
+conservative cube, not a tight per-part hierarchy. No hybrid mixing yet.
+
+Metal and Vulkan source variants only, subject to existing capability
+gate; GLES/Adreno mobile backend not added. No automatic ECS scene
+admission, serialized graph or Studio controls yet. Fixture source covers
+packing, activation, mask indices, detail filtering and shader source
+selection. Exact-source compilation, shader compilation, GPU readback,
+native visual acceptance and frame-time measurements NOT RUN. Next:
+compile/validate both variants, exercise real GPU with old gas path as a
+regression, add scene/graph source selection and adaptive GLES path.
