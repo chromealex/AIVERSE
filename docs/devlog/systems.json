@@ -3296,6 +3296,14 @@
       ],
       "roadmap": [
         {
+          "id": "aiverse-markup",
+          "title": "MARKUP — визуальные задачи агентам",
+          "titleEn": "MARKUP — visual feedback for agents",
+          "text": "Разметка игрового кадра с привязкой к контексту движка и передачей задач агенту.",
+          "textEn": "Annotate a game frame with engine context and hand off feedback to an agent.",
+          "status": "in-progress"
+        },
+        {
           "id": "studio-windows-session-end",
           "status": "done",
           "date": "2026-12-02",
