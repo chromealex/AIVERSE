@@ -14,6 +14,8 @@ MAX_CONTEXT = 128 * 1024
 MAX_FEEDBACK = 128
 MAX_PATCHES = 128
 MAX_SESSIONS = 128
+MAX_SESSION_BYTES = 64 * 1024 * 1024
+MAX_TOTAL_BYTES = 512 * 1024 * 1024
 PATCH_KINDS = {"PresentationSettings", "Material", "Texture", "ShaderGraph",
                "Animation", "Effect", "Ui"}
 
@@ -127,6 +129,24 @@ class Store:
         with self.transaction() as db:
             db.execute("UPDATE bridge_sessions SET revoked=1 WHERE id=?", (sid,))
 
+    def purge_expired(self):
+        """Operator-only deletion. Expiry never extends from activity."""
+        with self.transaction() as db:
+            ids = [r[0] for r in db.execute(
+                "SELECT id FROM bridge_sessions WHERE revoked=1 OR expires<=?",(int(time.time()),))]
+            for sid in ids:
+                for table in ("bridge_patches","bridge_feedback","bridge_tokens"):
+                    db.execute("DELETE FROM "+table+" WHERE session=?",(sid,))
+                db.execute("DELETE FROM bridge_sessions WHERE id=?",(sid,))
+            return len(ids)
+
+    def _check_bytes(self, db, sid, extra):
+        for session,limit in ((sid,MAX_SESSION_BYTES),(None,MAX_TOTAL_BYTES)):
+            where,args = (" WHERE session=?",(session,)) if session else ("",())
+            feedback = db.execute("SELECT COALESCE(SUM(length(original)+length(marked)+length(CAST(task AS BLOB))),0) FROM bridge_feedback"+where,args).fetchone()[0]
+            patches = db.execute("SELECT COALESCE(SUM(length(payload)+length(envelope)+length(CAST(receipt AS BLOB))),0) FROM bridge_patches"+where,args).fetchone()[0]
+            require(feedback+patches+extra<=limit,"mailbox storage quota reached")
+
     def _scope(self, db, token, role=None):
         require(hex_id(token, 64), "unauthorized")
         row = db.execute("""SELECT s.*, t.role FROM bridge_tokens t
@@ -145,6 +165,7 @@ class Store:
                 and epoch > 0 and serial > 0, "invalid frame identity")
         require(isinstance(task,str) and 0 < len(task.encode("utf-8")) <= MAX_CONTEXT, "invalid task")
         clean, annotated = png(original), png(marked)
+        require(clean[16:24]==annotated[16:24],"image dimensions differ")
         meta = json.dumps([epoch,serial,tick,revision,task,digest(clean),digest(annotated)],
                           ensure_ascii=False,separators=(",",":"))
         fingerprint = digest(meta.encode())
@@ -157,6 +178,7 @@ class Store:
                 return {"feedback_id":feedback_id,"duplicate":True}
             require(db.execute("SELECT COUNT(*) FROM bridge_feedback WHERE session=?",(sid,)).fetchone()[0]
                     < MAX_FEEDBACK, "feedback capacity reached")
+            self._check_bytes(db,sid,len(clean)+len(annotated)+len(task.encode("utf-8")))
             db.execute("INSERT INTO bridge_feedback VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                        (sid,feedback_id,epoch,serial,tick,revision,task,clean,annotated,fingerprint,int(time.time())))
             return {"feedback_id":feedback_id,"duplicate":False}
@@ -199,6 +221,7 @@ class Store:
                 return {"patch_id":patch_id,"status":prior["status"]}
             require(db.execute("SELECT COUNT(*) FROM bridge_patches WHERE session=?",(sid,)).fetchone()[0]
                     < MAX_PATCHES,"patch capacity reached")
+            self._check_bytes(db,sid,len(data)+len(encoded))
             db.execute("""INSERT INTO bridge_patches(session,id,feedback,envelope,payload,created)
                        VALUES(?,?,?,?,?,?)""",(sid,patch_id,feedback_id,encoded,data,int(time.time())))
             return {"patch_id":patch_id,"status":"queued"}
@@ -229,6 +252,7 @@ class Store:
             if row["status"]!="queued":
                 require(row["status"]==status and row["receipt"]==receipt,"terminal receipt conflict")
             else:
+                self._check_bytes(db,sid,len(receipt.encode("utf-8")))
                 db.execute("UPDATE bridge_patches SET status=?,receipt=? WHERE session=? AND id=?",
                            (status,receipt,sid,patch_id))
             return {"patch_id":patch_id,"status":status,"source":"device_reported"}
