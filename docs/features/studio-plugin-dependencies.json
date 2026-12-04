@@ -17,7 +17,9 @@
     "tools/medical-sdk/manager.py",
     "tools/medical-sdk/package.py",
     "skills/workflow/aiverse-editor-extension/SKILL.md",
-    "docs/agent-handoffs/studio-plugin-dependencies-h01.md"
+    "docs/agent-handoffs/studio-plugin-dependencies-h01.md",
+    "docs/evidence/studio-plugin-dependencies-h01.json",
+    "docs/evidence/studio-plugin-dependencies-h01.log.txt"
   ],
   "traits": {
     "editable": true,
@@ -27,93 +29,121 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Verified the dependent package workflow described in the H01 handoff.",
+      "evidence": [
+        "docs/agent-handoffs/studio-plugin-dependencies-h01.md"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Verified the dependent package workflow described in the H01 handoff.",
+      "evidence": [
+        "docs/agent-handoffs/studio-plugin-dependencies-h01.md"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Verified the dependent package workflow described in the H01 handoff.",
+      "evidence": [
+        "docs/agent-handoffs/studio-plugin-dependencies-h01.md"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Editor extension workflow documents dependency setup.",
+      "evidence": [
+        "docs/agent-handoffs/studio-plugin-dependencies-h01.md"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Four installation combinations checked in arm64 MCP.",
+      "evidence": [
+        "docs/agent-handoffs/studio-plugin-dependencies-h01.md"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Verified the dependent package workflow described in the H01 handoff.",
+      "evidence": [
+        "docs/agent-handoffs/studio-plugin-dependencies-h01.md"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Plugin Manager reports the dependency and removal state.",
+      "evidence": [
+        "docs/agent-handoffs/studio-plugin-dependencies-h01.md"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Offline package install, update and removal checked.",
+      "evidence": [
+        "docs/agent-handoffs/studio-plugin-dependencies-h01.md"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No graph provider or graph asset is introduced.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Pending integration and publication gates. See H01 handoff.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Pending integration and publication gates. See H01 handoff.",
       "evidence": []
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Verified the dependent package workflow described in the H01 handoff.",
+      "evidence": [
+        "docs/agent-handoffs/studio-plugin-dependencies-h01.md"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Verified the dependent package workflow described in the H01 handoff.",
+      "evidence": [
+        "docs/agent-handoffs/studio-plugin-dependencies-h01.md"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Verified the dependent package workflow described in the H01 handoff.",
+      "evidence": [
+        "docs/agent-handoffs/studio-plugin-dependencies-h01.md"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Package lifecycle test exited successfully.",
+      "evidence": [
+        "docs/evidence/studio-plugin-dependencies-h01.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Verified the dependent package workflow described in the H01 handoff.",
+      "evidence": [
+        "docs/agent-handoffs/studio-plugin-dependencies-h01.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Verified the dependent package workflow described in the H01 handoff.",
+      "evidence": [
+        "docs/agent-handoffs/studio-plugin-dependencies-h01.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Pending integration and publication gates. See H01 handoff.",
       "evidence": []
     }
   },
@@ -133,5 +163,7 @@
       "studio.op"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/studio-plugin-dependencies-h01.json"
+  ]
 }
