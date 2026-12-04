@@ -840,6 +840,20 @@ Model/GPU lifetime coupling are Stage 184 work. <!-- internal:start -->Details:
 [Stage 183 handoff](agent-handoffs/animation-stage183-studio-facial-native-preview-2026-11-20.md).<!-- internal:end -->
 No native CMake/CTest/Metal/Vulkan/GLES validation has been run.
 
+## Wall running and airborne traversal
+
+`lib::animation::TraversalPresentation` in `engine/animation/TraversalPresentation.h`
+blends the body pose and perspective field of view on entry and release. A
+wall run uses distance to drive the stride. During a pull, vertical velocity
+controls body pitch. The transform works with skinned characters and baked crowds.
+
+In a custom animation graph, blend the run cycle with `wallRun` and an airborne
+pose with `grapple` (both 0 to 1). Use `wallRunPhase` for normalized stride
+time and `grappleLift` for the signed vertical component. The local camera reads
+predicted movement. Other players see the confirmed pose. The simulation keeps
+its original movement and save format. Projects that enable locomotion need
+matching client and server versions for these pose updates.
+
 ## Verification, locomotion review and CPU cost (2026-11-22)
 
 The review is

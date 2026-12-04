@@ -20,6 +20,7 @@
 #include "engine/render/Renderer3D.h"
 #include "engine/fx/SpectraFxSceneHost.h"
 #include "engine/animation/MotionWeave.h"
+#include "engine/animation/TraversalPresentation.h"
 #include "libraries/include/aiverselib/animation/AnimationCrowdSystems.h"
 #include "engine/animation/AnimationBudgetPolicy.h"
 #include "libraries/include/aiverselib/animation/AnimationBackendPolicy.h"
@@ -174,6 +175,9 @@ struct App {
     ::aiverse::view::AppearanceAssetRegistry characterAppearanceRegistry;
     ::aiverse::view::AppearanceAssetRegistry::Snapshot characterAppearance;
     std::map<uint8_t,Entity> characterEntities;
+    using Traversal=lib::animation::TraversalPresentation;
+    Traversal localTraversal;
+    uint32_t traversalLife=0;
     std::map<uint8_t,uint32_t> characterLives;
     std::map<uint8_t,actor::view::ReplicatedAnimationActions> characterActions;
     std::map<std::string,std::shared_ptr<const motionweave::MontageDefinition>> characterMontages;
@@ -653,6 +657,7 @@ struct App {
             if (found==characterEntities.end()) {
                 e=characterPresentation.create();
                 characterEntities.emplace(remote.slot,e);
+                characterPresentation.add<Traversal>(e);
                 if(characterBakedCrowd) {
                     auto& crowd=characterPresentation.add<motionweave::AnimationCrowdComponent>(e);
                     crowd.model=characterModel.get();
@@ -688,6 +693,15 @@ struct App {
             const bool respawn=knownLife==characterLives.end() ||
                 knownLife->second!=remote.life;
             characterLives[remote.slot]=remote.life;
+            auto& traversal=characterPresentation.get<Traversal>(e);
+            if(respawn || remote.health<=0 || remote.vehicle)traversal={};
+            if(config.locomotion && remote.health>0 && !remote.vehicle) {
+                using Pose=net::authority::TraversalPose;
+                const auto pose=client->snapshot().traversal[remote.slot];
+                traversal.update(pose==Pose::WallRun?Traversal::Move::WallRun:
+                                 pose==Pose::Grapple?Traversal::Move::Grapple:Traversal::Move::Normal,
+                                 visual(remote.velocity),float(dt));
+            }
             // These are confirmed server snapshot counters. Repeated and
             // out-of-order snapshots cannot restart cosmetic montages.
             auto triggers=characterActions[remote.slot].observe({
@@ -715,6 +729,7 @@ struct App {
                 auto& inputs=characterPresentation.get<motionweave::AnimationInputsComponent>(e).overrides;
                 inputs.values.clear();
                 inputs.set("speed",speed);
+                if(config.locomotion)traversal.writeParameters(inputs);
                 inputs.set("moving",speed>.1f?1.f:0.f);
                 inputs.set("dead",remote.health<=0?1.f:0.f);
                 inputs.set("grounded",remote.grounded?1.f:0.f);
@@ -998,6 +1013,18 @@ struct App {
         auto localEye=visual(world::relativeTo(eye,origin,32));
         auto cameraLook=look;cameraLook.pitch+=float(actor.recoil.toDouble());
         auto cam=cameraLook.camera(localEye);
+        if(traversalLife!=actor.life || actor.health<=0 || actor.vehicle || !config.locomotion)
+            localTraversal={};
+        traversalLife=actor.life;
+        if(config.locomotion && actor.health>0 && !actor.vehicle) {
+            using Mode=lib::mechanics::LocomotionMode;
+            const auto& predicted=client->predictedLocomotion();
+            const auto mode=predicted.life==actor.life?predicted.state.mode:Mode::Ground;
+            localTraversal.update(mode==Mode::WallRun?Traversal::Move::WallRun:
+                                  mode==Mode::Grapple?Traversal::Move::Grapple:Traversal::Move::Normal,
+                                  visual(actor.velocity),float(dt));
+            localTraversal.applyCamera(cam);
+        }
         // Race: chase camera behind the driven car, interpolated between the last two snapshots.
         const actor::Vehicle* ride=nullptr;const actor::Vehicle* rideBefore=nullptr;
         if(actor.vehicle&&client->snapshot().race.enabled){
@@ -1089,6 +1116,10 @@ struct App {
                     draw.world=render::mat4::translate(position+render::float3{0,characterHeightOffset,0})
                         *render::mat4::rotateY(yaw)
                         *render::mat4::scale({characterScale,characterScale,characterScale});
+                    if(config.locomotion) {
+                        const auto& traversal=characterPresentation.get<Traversal>(found->second);
+                        if(traversal.wall>0 || traversal.pull>0)draw.world=draw.world*traversal.body();
+                    }
                     draw.team=remote.team==actor.team?render::float3{.1f,.5f,.9f}:render::float3{.9f,.2f,.1f};
                     const auto submitCharacter=[&](const render::ModelDraw& packetDraw) {
                         ::aiverse::view::Object packet;
@@ -1281,6 +1312,7 @@ struct App {
             characterModel.reset();
         }
         if(streamedScene)streamedScene->shutdown(device);
+        localTraversal={};traversalLife=0;
         server.reset();client.reset();
         staticGeometry.shutdown(device);
         if(hasRoads)roads.shutdown(device);

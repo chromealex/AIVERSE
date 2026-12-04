@@ -4306,8 +4306,9 @@
           "textEn": "Item affixes, a quest journal, wounds and disease, herds and taming, watercraft, diplomacy, hero matches, navigation links, structure destruction and more, from the registry checked against code."
         },
         {
-          "status": "planned",
+          "status": "in-progress",
           "target": null,
+          "id": "traversal-presentation",
           "title": "Анимации и камера новых движений",
           "titleEn": "Animation and camera for the new moves",
           "text": "Персонаж уже может бежать по стене и использовать крюк. Для этих движений нужны согласованные анимации и поведение камеры.",

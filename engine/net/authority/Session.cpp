@@ -21,12 +21,20 @@ bool validCharacter(const actor::CharacterSnapshot& a) {
         fxAbs(a.pos.x)<=100000_fx&&fxAbs(a.pos.y)<=100000_fx&&fxAbs(a.pos.z)<=100000_fx;
 }
 }
-uint64_t contentId(const Json& rules,const Json& map){Hasher h;h.str(rules.dump(-1));h.str(map.dump(-1));if(map["world"].getBool("async"))h.str("world-stream-v1");return h.value();}
+uint64_t contentId(const Json& rules,const Json& map){Hasher h;h.str(rules.dump(-1));h.str(map.dump(-1));if(map["world"].getBool("async"))h.str("world-stream-v1");
+    if(rules.has("locomotion") || rules["actor"].has("locomotion"))h.str("traversal-pose-v1");
+    return h.value();}
 Bytes encodeSnapshot(const Snapshot& snapshot) {
     std::string s;Archive a(&s);Message type=Message::Snapshot;header(a,type);
     auto copy=snapshot;uint32_t count=uint32_t(copy.characters.size());a(copy.tick,copy.ack,copy.localSlot,copy.winner,count);
     for(auto& character:copy.characters)a(character);
     a(copy.projectiles,copy.loot,copy.vehicles,copy.match,copy.round,copy.royale,copy.gear,copy.race);
+    // Sparse extension. An ordinary snapshot keeps its original bytes.
+    for(size_t i=1;i<copy.traversal.size();++i) {
+        if(copy.traversal[i]==TraversalPose::None)continue;
+        auto slot=uint8_t(i);
+        a(slot,copy.traversal[i]);
+    }
     return bytes(s);
 }
 bool decodeSnapshot(const Bytes& b,Snapshot& out) {
@@ -45,13 +53,26 @@ bool decodeSnapshot(const Bytes& b,Snapshot& out) {
     for(const auto& p:v.projectiles)if(p.kind>4||p.weapon>=4||p.owner>200||p.piercedCount>8||!position(p.pos))return false;
     for(const auto& l:v.loot)if(!position(l.pos)||l.count<1||l.count>20)return false;
     for(const auto& vehicle:v.vehicles)if(!position(vehicle.pos)||vehicle.driver>200||vehicle.health<0||vehicle.health>500)return false;
-    if(!own||a.remaining()!=0)return false;
+    previous=0;
+    auto visible=v.characters.begin();
+    while(a.remaining()) {
+        uint8_t slot=0;
+        TraversalPose pose{};
+        a(slot,pose);
+        if(!a.ok() || slot<=previous || slot==v.localSlot ||
+           (pose!=TraversalPose::WallRun && pose!=TraversalPose::Grapple))return false;
+        while(visible!=v.characters.end() && visible->slot<slot)++visible;
+        if(visible==v.characters.end() || visible->slot!=slot || visible->health<=0)return false;
+        v.traversal[slot]=pose;
+        previous=slot;
+    }
+    if(!own)return false;
     out=std::move(v);
     return true;
 }
 namespace {
 // kLocomotion: the receiver's own locomotion bytes, present only with rules `locomotion` (no bytes otherwise).
-constexpr uint32_t kGlobals=0,kActor=1u<<28,kProjectile=2u<<28,kLoot=3u<<28,kVehicle=4u<<28,kLocomotion=5u<<28,kIdMask=(1u<<28)-1;
+constexpr uint32_t kGlobals=0,kActor=1u<<28,kProjectile=2u<<28,kLoot=3u<<28,kVehicle=4u<<28,kLocomotion=5u<<28,kTraversal=6u<<28,kIdMask=(1u<<28)-1;
 template<class T> std::string record(T value){std::string out;Archive a(&out);a(value);return out;}
 }
 lib::delta::RecordSet snapshotRecords(const Snapshot& snapshot) {
@@ -61,6 +82,8 @@ lib::delta::RecordSet snapshotRecords(const Snapshot& snapshot) {
     for(const auto& p:c.projectiles)r[kProjectile|(p.id&kIdMask)]=record(p);
     for(const auto& l:c.loot)r[kLoot|(l.id&kIdMask)]=record(l);
     for(const auto& v:c.vehicles)r[kVehicle|(v.id&kIdMask)]=record(v);
+    for(uint32_t slot=1;slot<c.traversal.size();++slot)
+        if(c.traversal[slot]!=TraversalPose::None)r[kTraversal|slot]=record(c.traversal[slot]);
     if(!c.locomotion.empty())r[kLocomotion]=c.locomotion;
     return r;
 }
@@ -72,7 +95,13 @@ bool recordsSnapshot(const lib::delta::RecordSet& records,Snapshot& out) {
         if(id==kGlobals)continue;
         if(id==kLocomotion){actor::LocomotionBody l;Archive check(bytes);actor::io(check,l);if(!check.ok()||check.remaining()||!actor::valid(l))return false;locomotion=bytes;continue;}
         Archive a(bytes);auto kind=id&~kIdMask;
-        if(kind==kActor){actor::CharacterSnapshot x;a(x);v.characters.push_back(x);}
+        if(kind==kTraversal) {
+            const auto slot=id&kIdMask;
+            if(!slot || slot>=v.traversal.size())return false;
+            a(v.traversal[slot]);
+            if(v.traversal[slot]==TraversalPose::None)return false;
+        }
+        else if(kind==kActor){actor::CharacterSnapshot x;a(x);v.characters.push_back(x);}
         else if(kind==kProjectile){actor::Projectile x;a(x);v.projectiles.push_back(x);}
         else if(kind==kLoot){actor::Loot x;a(x);v.loot.push_back(x);}
         else if(kind==kVehicle){actor::Vehicle x;a(x);v.vehicles.push_back(x);}
@@ -311,6 +340,13 @@ void Server::broadcast() {
             if(id!=p.slot&&(actor.pos-own.pos).lengthSq()>radius*radius)continue;
             // Remote control intent is never replicated; spectators need their own authorization policy.
             if(id!=p.slot){actor.input={};actor.reserve=0;actor.ammo=0;for(int i=0;i<4;++i){actor.storedAmmo[i]=0;actor.storedReserve[i]=0;}actor.hits=0;actor.bag.clear();actor.money=0;actor.activeAction=actor::Action::None;actor.actionTarget=0;actor.actionUntil=0;}
+            if(module().config().locomotion && id!=p.slot && actor.health>0 && !actor.vehicle) {
+                if(const auto* body=module().locomotion(simulation_,actor.slot);body && body->life==actor.life) {
+                    using Mode=lib::mechanics::LocomotionMode;
+                    if(body->state.mode==Mode::WallRun)s.traversal[actor.slot]=TraversalPose::WallRun;
+                    if(body->state.mode==Mode::Grapple)s.traversal[actor.slot]=TraversalPose::Grapple;
+                }
+            }
             s.characters.push_back(actor);
         }
         const auto& state=module().state(simulation_);
