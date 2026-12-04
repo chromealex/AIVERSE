@@ -119,7 +119,7 @@ float plumeSupport(float3 p,float time,float seed,float taper,float bend,float w
     float carve=smooth01((base-warp*0.72f*(1.0f-n))*3.2f);
     return base*((1.0f-warp*0.88f)+warp*0.88f*carve)*(0.72f+0.28f*n)*lobes;
 }
-float isoFrontSupport(float3 p,float time,float seed,float taper,float bend,float warp,float4 s,float rise,uint detail){
+float isoFrontSupport(float3 p,float time,float seed,float taper,float bend,float warp,float4 s,float rise,uint detail,float network){
     if(abs(p.y)>=1.0f)return 0.0f;
     float h=0.5f*(p.y+1.0f),adv=h*4.6f-time*rise;
     float width=1.0f-0.85f*taper*h;
@@ -132,11 +132,21 @@ float isoFrontSupport(float3 p,float time,float seed,float taper,float bend,floa
     if(detail>1u)n=0.82f*n+0.18f*sheetNoise(float3(dx*9.3f+seed,adv*4.3f,dz*9.3f));
     if(detail>2u)n=0.90f*n+0.10f*sheetNoise(float3(dx*19.1f+seed,adv*8.7f,dz*19.1f));
     float field=1.0f-rr+warp*2.15f*(n-0.5f);
+    if(network>0.0f&&detail>0u){
+        float k=sheetNoise(float3(dx*3.1f+seed+27.0f,adv*1.35f+11.0f,dz*3.1f-7.0f));
+        float ridge=1.0f-2.0f*abs(k-0.5f);
+        float blend=network*smooth01(h*4.0f);
+        field=mix(field,0.27f*(1.0f-rr)+1.2f*(n-0.5f)+0.72f*(ridge-0.5f),blend);
+    }
     float level=0.48f+0.12f*s.z*sin(adv*0.8f+seed);
     float thickness=s.y*(1.0f-0.45f*h);
     float band=smooth01(1.0f-abs(field-level)/thickness);
     float cut=detail>0u?s.w*smooth01((h-0.25f)*1.6f):0.0f;
     float coverage=1.0f-cut*smooth01((0.60f-n)*4.0f);
+    if(network>0.0f&&detail>0u){
+        float cavity=sheetNoise(float3(dx*4.2f+seed+51.0f,adv*2.6f,dz*4.2f+19.0f));
+        coverage*=1.0f-network*smooth01(h*3.0f)*smooth01((0.34f-cavity)*5.0f);
+    }
     return band*smooth01((1.0f-rr)*5.0f)*smooth01(h*12.0f)*smooth01((1.0f-h)*5.0f)*coverage;
 }
 float3 thermalTint(float k){
@@ -199,7 +209,7 @@ MediumField functionalAt(float3 p,float3 maskPos FIELD_ARG){
         float4 o=PART_DATA[b+2u],e=PART_DATA[b+3u],m=PART_DATA[b+4u];
         float4 s=PART_DATA[b+5u],v=PART_DATA[b+6u];
         float h=0.5f*(n.y+1.0f),seed=v.w,support=0.0f;
-        if(c.w>4.5f)support=isoFrontSupport(n,time,seed,m.x,m.y,m.z,s,v.x,detail);
+        if(c.w>4.5f)support=isoFrontSupport(n,time,seed,m.x,m.y,m.z,s,v.x,detail,s.x);
         else if(c.w>3.5f)support=branchSupport(n,time,seed,m.x,s,v.x,m.y,detail,m.z);
         else if(c.w>2.5f)support=plumeSupport(n,time,seed,m.x,m.y,m.z,v.x,detail,s.x,s.z);
         else if(c.w>1.5f)support=sheetBand(n,time,seed,m.x,s,v.x,m.y,detail,m.z);
