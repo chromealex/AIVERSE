@@ -16,6 +16,9 @@ inline constexpr std::uint32_t aiChannelBit(AiChannel channel) {
     const auto i=static_cast<std::uint8_t>(channel);
     return i<aiChannelCount?std::uint32_t{1}<<i:0;
 }
+inline constexpr bool aiExecutableChannel(AiChannel channel) {
+    return aiChannelBit(channel) && channel!=AiChannel::Environment && channel!=AiChannel::Influence;
+}
 struct AiSharedBudgetConfig {
     std::uint32_t tickCredits{65536},desiredPeriod{1};
     std::array<std::uint32_t,aiChannelCount> caps{4096,256,4352,1,32,128,256};
@@ -43,7 +46,7 @@ inline bool validAiGrant(const AiChannelGrant& g) {
 inline bool consumeAiGrant(AiChannelGrant& grant,const AiSharedBudgetConfig& c,
                            AiChannel channel,std::uint32_t credits) {
     const auto bit=aiChannelBit(channel);
-    if (!validAiGrant(grant) || !bit || !credits || !(grant.allowed&bit) ||
+    if (!aiVisitCredits(c) || !validAiGrant(grant) || !bit || !credits || !(grant.allowed&bit) ||
         (grant.used&bit) || credits>c.caps[static_cast<std::size_t>(channel)])
         return false;
     grant.used|=bit;
@@ -63,7 +66,7 @@ enum class AiChannelAdmission : std::uint8_t { Accepted, Stale, Duplicate, Refus
 template<class Commit>
 AiChannelAdmission admitAiChannelProposal(AiDispatchStamp& stamp,
     const AiChannelProposal& p,AiActionRevision current,Commit commit) {
-    if (!aiChannelBit(p.channel) || !p.action || p.observed.tick!=current.tick ||
+    if (!aiExecutableChannel(p.channel) || !p.action || p.observed.tick!=current.tick ||
         p.observed.revision!=current.revision) return AiChannelAdmission::Stale;
     if (stamp.consumed && (current.tick<=stamp.tick || current.revision<=stamp.revision))
         return AiChannelAdmission::Duplicate;
