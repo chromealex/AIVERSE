@@ -203,6 +203,31 @@ In a separate pair of instrumented runs, peak RSS fell from 1,347 MiB to
 1,140 MiB. Memory use varies between launches. Frame intervals still
 exceed the 30 fps budget in parts of the flight.
 
+### Vertex fetch on Android GLES
+
+Large static STRATA meshes can store positions, normals, UVs, tangents,
+colors, joints and weights in separate regions of one GPU buffer. A pass
+that reads only positions advances by 12 bytes per vertex. The complete
+record still occupies 60 bytes. The cooker, index order, textures and
+detail selection stay the same. Skinned meshes, morphs, pooled buffers
+and editable geometry keep their usual layout.
+
+On the Galaxy A05s, four GPU comparisons with different starting vertices
+produced identical RGBA8 pixels. Alternating the two layouts on the same
+Loarre flight gave the following results.
+
+| Vertex layout | First 5 seconds | Next 1,200 frames | 95th percentile | Frames over 33.33 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Separate attributes | 32.7 fps | 38.2 fps | 31.06 ms | 28 |
+| Interleaved | 27.1 fps | 33.9 fps | 32.93 ms | 55 |
+| Separate attributes | 31.2 fps | 38.0 fps | 31.10 ms | 34 |
+
+Three subsequent Android GLES runs with automatic layout selection
+averaged 37.9, 38.0 and 37.8 fps over 1,200 frames. The first five seconds
+averaged 32.1, 30.7 and 32.2 fps. All 21 five-second windows cleared 30 fps,
+but 32, 27 and 30 individual frames respectively exceeded 33.33 ms.
+The slowest frame in those three 1,200-frame samples took 66.09 ms.
+
 ### Mobile forward lighting
 
 On Galaxy A05s, the renderer can use the same single shadow comparison

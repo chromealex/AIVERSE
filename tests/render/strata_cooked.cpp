@@ -7,6 +7,7 @@
 #undef NDEBUG
 #endif
 #include "engine/render/StrataCooked.h"
+#include "engine/render/ModelVertexPlanes.h"
 #include "engine/render/StrataModelAdapter.h"
 #include <bit>
 #include <cassert>
@@ -73,7 +74,46 @@ CookIo folderIo(const fs::path& dir, bool write) {
 }
 } // namespace
 
+static void vertexPlaneParity() {
+    constexpr auto planes = modelVertexPlanes;
+    constexpr size_t stride = sizeof(ModelVertex);
+    constexpr size_t offsets[] = {0, 12, 24, 32, 48, 52, 56, 60};
+    assert(!planes.valid(0) && !planes.valid(stride + 1));
+    auto invalid = planes;
+    invalid.offsets[2] = invalid.offsets[1];
+    assert(!invalid.valid(stride));
+    std::vector<unsigned char> source(stride * 1027), packed(source.size() + 2, 0xa5);
+    for (size_t i = 0; i < source.size(); ++i) source[i] = (i * 71 + i / 251) & 255;
+    assert(planes.valid(source.size()));
+    planes.pack(packed.data() + 1, source.data(), source.size());
+    assert(packed.front() == 0xa5 && packed.back() == 0xa5);
+    for (size_t a = 0; a < 7; ++a) {
+        const size_t width = offsets[a+1] - offsets[a];
+        for (size_t base : {0u, 1u, 513u, 1026u}) {
+            const size_t ptr = planes.address(source.size(), base * stride, offsets[a], width);
+            for (size_t i = base; i < source.size() / stride; ++i)
+                assert(!std::memcmp(packed.data() + 1 + ptr + (i-base)*width,
+                                    source.data() + i*stride + offsets[a], width));
+        }
+    }
+    Model model;
+    assert(!canSplitStaticVertices(model));
+    model.vertices.resize(18000);
+    assert(canSplitStaticVertices(model));
+    model.skins.resize(1);
+    assert(!canSplitStaticVertices(model));
+    model.skins.clear();
+    model.meshes.resize(1);
+    auto& prim = model.meshes.front().primitives.emplace_back();
+    prim.morphTargets = 1;
+    assert(!canSplitStaticVertices(model));
+    prim.morphTargets = 0;
+    prim.jointPalette.push_back(0);
+    assert(!canSplitStaticVertices(model));
+}
+
 int main(int argc, char** argv) {
+    vertexPlaneParity();
     // Same staging flags as GeometryScene's portable route.
     const auto key = cookKey(fixture(), {}, true, true);
     if (argc > 1 && !std::strcmp(argv[1], "--key")) { std::printf("%s\n", keyLine(key).c_str()); return 0; }

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <limits>
+#include "../VertexPlanes.h"
 #include <cstring>
 #include <cstdlib>
 #include <cstdio>
@@ -145,7 +146,7 @@ private:
     std::vector<T> items_; std::vector<uint8_t> alive_; std::vector<uint32_t> free_;
 };
 
-struct GLBuffer { GLuint id = 0; GLenum target = 0; size_t size = 0; Usage usage = Usage::Immutable; };
+struct GLBuffer { const VertexPlanes* planes = nullptr; GLuint id = 0; GLenum target = 0; size_t size = 0; Usage usage = Usage::Immutable; };
 struct GLTexture {
     GLuint id = 0;
     PixelFormat fmt = PixelFormat::RGBA8;
@@ -453,6 +454,25 @@ public:
         glBindBuffer(b.target, b.id);
         if (b.target == GL_ELEMENT_ARRAY_BUFFER) { gl_.elementKnown = true; gl_.elementBuffer = b.id; }
         const size_t physical=nativeBufferBytes(d.size);
+#if defined(__ANDROID__)
+        if (d.vertexPlanes && d.data && d.type == BufferType::Vertex &&
+            d.usage == Usage::Immutable && d.vertexPlanes->valid(d.size)) {
+            glBufferData(b.target, GLsizeiptr(physical), nullptr, GL_STATIC_DRAW);
+            if (glGetError() == GL_NO_ERROR) {
+                if (void* dst = glMapBufferRange(b.target, 0, GLsizeiptr(d.size),
+                                                 GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_BUFFER_BIT)) {
+                    d.vertexPlanes->pack(dst, d.data, d.size);
+                    if (glUnmapBuffer(b.target) && glGetError() == GL_NO_ERROR) {
+                        b.planes = d.vertexPlanes;
+                        attribsDirty_ = true;
+                        return {buffers_.add(b)};
+                    }
+                }
+            }
+            // Mapping is optional. Recreate conventional storage on failure.
+            drainPendingGlErrors();
+        }
+#endif
         glBufferData(b.target, GLsizeiptr(physical),physical==d.size?d.data:nullptr,
                      d.usage == Usage::Dynamic ? GL_DYNAMIC_DRAW : GL_STATIC_DRAW);
         if(physical!=d.size&&d.data)glBufferSubData(b.target,0,GLsizeiptr(d.size),d.data);
@@ -2580,7 +2600,11 @@ public:
             }
             if (a.location >= 32 || !gl_.attribsKnown || !(gl_.enabledAttribs & (1u << a.location)))
                 glEnableVertexAttribArray(a.location);
-            glVertexAttribPointer(a.location, n, type, norm, GLsizei(d.stride), reinterpret_cast<const void*>(base + a.offset));
+            const size_t width = n * (type == GL_FLOAT ? sizeof(float) : 1u);
+            const size_t offset = vb->planes ? vb->planes->address(vb->size, base, a.offset, width)
+                                             : base + a.offset;
+            glVertexAttribPointer(a.location, n, type, norm, GLsizei(vb->planes ? width : d.stride),
+                                  reinterpret_cast<const void*>(offset));
         }
         gl_.attribsKnown = true; gl_.enabledAttribs = wanted;
         gl_.layoutBuffer = vb->id; gl_.layoutBase = base; gl_.layoutStride = d.stride; gl_.layoutCount = d.attrCount;

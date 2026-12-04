@@ -239,6 +239,10 @@ struct BufferDesc {
     // GPU-safe version. Clients must only read the freshly written prefix.
     // This does NOT relax snapshotUpdates or in-flight GPU lifetime rules.
     bool discardOnUpdate = false;
+    // Optional static-lifetime hint for immutable vertex-fetch-only data.
+    // No raw updates, readback, copies or storage use. Pipelines must use
+    // whole fields of the declared record. Backends may ignore this hint.
+    const struct VertexPlanes* vertexPlanes = nullptr;
 };
 
 // Read-only diagnostics for one dynamic indexed-indirect buffer, accumulated
