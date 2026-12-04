@@ -3,6 +3,7 @@
 #include "apps/studio-native/StudioPlanetLiveSnapshot.h"
 #include "apps/studio-native/StudioPlanetAetherSnapshot.h"
 #include "apps/studio-native/StudioPlanetFractureSnapshot.h"
+#include "engine/world/nereid/NereidSphereDrift.h"
 #include "apps/studio-native/StudioPlanetMorphSnapshot.h"
 #include "apps/studio-native/StudioPlanetEchoSnapshot.h"
 #include "apps/studio-native/StudioPlanetCrowdSnapshot.h"
@@ -1923,6 +1924,76 @@ static void checkGameCorePlanetTerrainPersistence(){
     sim->loadState(rollback);
     AIVERSE_TEST_CHECK(sim->checksum()==initialHash&&w.resourceConst<g::GameState>()->surface==base);
 }
+static void checkPlanetCurrentDrift(){
+    namespace nw = aiverse::lib::nereid;
+    const auto create = [](bool enabled,int speed) {
+        const auto rules = Json::parse(R"({
+            "terrain":{"model":"heightfield"},"victory":{"mode":"survive","seconds":300},
+            "types":{"boat":{"health":{"max":100},"move":{"speed":3,"layer":"naval"}}}
+        })");
+        auto map = Json::parse(R"({
+            "world":{"start":"terra","bodies":[
+                {"id":"terra","kind":"planet","radius":64,"faceSize":32,"seaLevel":4,"nereid":{"conserveVolume":true}},
+                {"id":"moon","kind":"moon","radius":32,"faceSize":16,"seaLevel":4,"nereid":{"current":3,"conserveVolume":true}}]},
+            "players":[{"start":{"body":"terra","face":0,"x":8,"y":8}},{"start":{"body":"moon","face":0,"x":8,"y":8}}],
+            "entities":[{"type":"boat","owner":1,"at":{"body":"terra","face":4,"x":31,"y":16}}]
+        })");
+        auto& sea=map.member("world").member("bodies").at(0).member("nereid");
+        sea.set("current",Json::number(int64_t(speed)));
+        if(enabled)sea.set("drift",Json::fromBool(true));
+        auto sim=std::make_unique<Simulation>(SimConfig{1,20,0,true},std::make_unique<g::GameCore>());
+        sim->setup(rules,map);
+        return sim;
+    };
+    for (bool enabled : {false,true}) {
+        auto still=create(enabled,enabled?0:5);
+        const auto ship=placed(*still,0);
+        const auto initial=still->world().get<Transform>(ship).pos;
+        still->step();
+        AIVERSE_TEST_CHECK(still->world().get<Transform>(ship).pos==initial);
+    }
+    auto sim=create(true,5);
+    auto& w=sim->world();
+    const auto ship=placed(*sim,0);
+    const auto start=w.get<Transform>(ship).pos;
+    const auto center=g::Surface::anchor(0);
+    const auto makeDebris=[&](Vec3 pos){
+        const auto e=w.create();
+        w.add<Transform>(e,Transform{pos,pos,{}});
+        w.add<nw::WaterDrifterComponent>(e);
+        return e;
+    };
+    const auto debris=makeDebris(start);
+    const auto moonStart=g::Surface::anchor(1)+Vec3{{},{},Fixed::fromInt(35)};
+    const auto moon=makeDebris(moonStart);
+    const auto airStart=center+Vec3{{},{},Fixed::fromInt(70)};
+    const auto air=makeDebris(airStart);
+    const auto pos=[&](Entity e){return w.get<Transform>(e).pos;};
+    SimSnapshot snapshot;sim->saveState(snapshot);
+    sim->step();
+    const auto first=pos(ship);
+    AIVERSE_TEST_CHECK(first.x>start.x&&first.z<start.z&&first==pos(debris));
+    AIVERSE_TEST_CHECK(fxAbs((first-start).length()-Fixed::fromRatio(1,4))<Fixed::fromRatio(1,1000));
+    const auto bytes=sim->serialize();
+    auto peer=create(true,5);
+    AIVERSE_TEST_CHECK(peer->deserialize(bytes)&&peer->checksum()==sim->checksum());
+    for(int i=1;i<24;++i){sim->step();peer->step();}
+    AIVERSE_TEST_CHECK(peer->checksum()==sim->checksum());
+    const auto end=pos(ship);
+    AIVERSE_TEST_CHECK(end==pos(debris)&&end.x-center.x>end.z-center.z&&start.x-center.x<start.z-center.z);
+    AIVERSE_TEST_CHECK(fxAbs((end-center).length()-(start-center).length())<Fixed::fromRatio(1,1000));
+    AIVERSE_TEST_CHECK(pos(moon)==moonStart&&pos(air)==airStart);
+    const auto hash=sim->checksum();
+    sim->loadState(snapshot);
+    for(int i=0;i<24;++i)sim->step();
+    AIVERSE_TEST_CHECK(pos(ship)==end&&sim->checksum()==hash);
+    sim->loadState(snapshot);
+    auto& grid=w.resource<g::GameState>()->grid;
+    const int from=grid.cellOf(start);
+    for(int k=0;k<8;++k)grid.blocked[size_t(grid.surf->neighbor(from,k))]=1;
+    for(int i=0;i<24;++i)sim->step();
+    AIVERSE_TEST_CHECK(pos(ship)!=start&&grid.cellOf(pos(ship))==from&&pos(debris)==pos(ship));
+}
 static void checkScheduledPlanetBanks(){
     namespace nw=aiverse::lib::nereid;
     const std::string root=std::string(AIVERSE_SOURCE_DIR)+"/examples/native/world_processes/planet-demo";
@@ -2073,6 +2144,7 @@ int main(){
     checkPlanetLiveBudget();
     checkWorldProcessLiveOptions();
     checkAuthoredPlanetDemo();
+    checkPlanetCurrentDrift();
     checkScheduledPlanetBanks();
     checkGameCorePlanetTerrainPersistence();
     checkPlanetStudioDiagnostics();

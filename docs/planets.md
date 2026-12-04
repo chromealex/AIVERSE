@@ -36,6 +36,23 @@ A map either describes today's flat battlefield (implicitly one body of kind `pl
   and `WaterSphereContactComponent` get radial depth, the current and (with `WaterBuoyancyComponent`) buoyancy along
   the radial up; native modules add the probes. Maps without the key register nothing (saves and checksums unchanged).
 
+### Drift on a spherical sea
+
+To carry mobile ships with a current, set the body's `nereid` block, for example
+`{"current": 5, "axis": [0, 1, 0], "drift": true}`. The speed is in metres per second.
+Use water cells on the map. On a heightfield, the water surface must also be above the ground.
+The default is off. A negative speed reverses the current. Drift acts before the water probe
+is updated, including while a ship is idle. Airborne, transported and directly controlled
+units stay under their own movement systems. Only the pure naval layer participates.
+
+For loose debris, include `engine/world/nereid/NereidSphereDrift.h` and add
+`world.add<aiverse::lib::nereid::WaterDrifterComponent>(piece)` to a non-unit entity with a
+`Transform` in the water. Set `enabled = false` to anchor it. A drifter preserves its radial
+distance, so buoyancy and rigid-body drag should not also drive the same object.
+A step that would leave the water, cut a blocked corner or skip a cell is rejected.
+Choose a speed and tick rate that keep the displacement within one neighboring cell.
+Drift does not simulate tides or match wave crests to a rendered frame.
+
 ## 2. Cube-sphere surface
 
 Six faces, each an N x N cell grid (`faceSize` = N). Cell id = `face * N * N + y * N + x`.

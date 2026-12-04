@@ -1,0 +1,180 @@
+{
+  "schema": 1,
+  "id": "planet-current-drift",
+  "owner": "NEREID",
+  "changed_paths": [
+    "docs/agent-handoffs/planet-drift-initial-2026-12-03.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "engine/world/nereid/NereidSphereDrift.h",
+    "engine/game/Planets.cpp",
+    "tests/world_processes_gamecore_native_test.cpp",
+    "tests/ecs_nereid_sphere_water_test.cpp",
+    "skills/world/aiverse-planets/SKILL.md",
+    "docs/planets.md",
+    "apps/studio-native/tests/StudioSessionTests.cpp",
+    "docs/nereid/HANDOFF.md",
+    "docs/agent-handoffs/planet-drift-2026-12-04.md",
+    "docs/agent-handoffs/planet-drift-final-2026-12-04.md"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Opt-in currents advance ships and debris before probe refresh.",
+      "evidence": [
+        "engine/game/Planets.cpp",
+        "engine/world/nereid/NereidSphereDrift.h"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "NEREID owns flow. The host uses existing live terrain and grid adjacency.",
+      "evidence": [
+        "engine/game/Planets.cpp"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "advectSphereCurrent and the persistent WaterDrifterComponent are opt-in.",
+      "evidence": [
+        "engine/world/nereid/NereidSphereDrift.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Planet skill documents the toggle, actors and collision limits. Catalog and audit passed.",
+      "evidence": [
+        "skills/world/aiverse-planets/SKILL.md",
+        "docs/evidence/planet-drift-main-20261204.json"
+      ]
+    },
+    "mcp": {
+      "status": "pass",
+      "note": "Tested registered map_set handler with world.bodies[0].nereid and registry parity.",
+      "evidence": [
+        "apps/studio-native/tests/StudioSessionTests.cpp",
+        "docs/evidence/planet-drift-main-20261204.json"
+      ]
+    },
+    "studio": {
+      "status": "pass",
+      "note": "Native Studio session serializes changes and restores them on undo.",
+      "evidence": [
+        "apps/studio-native/tests/StudioSessionTests.cpp",
+        "docs/evidence/planet-drift-main-20261204.json"
+      ]
+    },
+    "inspector": {
+      "status": "pass",
+      "note": "Verified studio.mapProperties metadata used by the Celestial bodies inspector, including untouched moon. No new UI controls.",
+      "evidence": [
+        "apps/studio-native/tests/StudioSessionTests.cpp",
+        "apps/studio-web/src/panels/MapInspector.tsx"
+      ]
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "Snapshot rollback and peer deserialize retain movement and checksums.",
+      "evidence": [
+        "tests/world_processes_gamecore_native_test.cpp",
+        "docs/evidence/planet-drift-main-20261204.json"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph assets, nodes or graph execution. Existing body JSON and ECS components only.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "Six waterline directions over 100 ticks each. No heap in advection, at most six radial corrections, one adjacent cell. No GPU work or frame-rate claim.",
+      "evidence": [
+        "tests/ecs_nereid_sphere_water_test.cpp",
+        "engine/world/nereid/NereidSphereDrift.h",
+        "docs/evidence/planet-drift-main-20261204.json"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Apple Clang macOS Debug simulation tests and Release Studio passed. Other platforms unverified.",
+      "evidence": [
+        "docs/evidence/planet-drift-main-20261204.json"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Shared fixed arithmetic and existing water query, no third party dependencies.",
+      "evidence": [
+        "engine/world/nereid/NereidSphereDrift.h"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "Real GameCore fixture and NEREID numerical test both passed.",
+      "evidence": [
+        "tests/world_processes_gamecore_native_test.cpp",
+        "docs/evidence/planet-drift-main-20261204.json"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Map block, units and native debris example.",
+      "evidence": [
+        "docs/planets.md",
+        "tests/world_processes_gamecore_native_test.cpp"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Two CTests, Studio planet-current, registry, skills and site verification passed.",
+      "evidence": [
+        "docs/evidence/planet-drift-main-20261204.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Dated implementation and publication records.",
+      "evidence": [
+        "docs/agent-handoffs/planet-drift-final-2026-12-04.md",
+        "docs/agent-handoffs/planet-drift-2026-12-04.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Map and native usage plus one-cell limit.",
+      "evidence": [
+        "docs/planets.md"
+      ]
+    },
+    "publishing": {
+      "status": "pass",
+      "note": "Simulation change documented in both roadmap languages. No new renderer, model or visible editor controls.",
+      "evidence": [
+        "docs/devlog/systems.json"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-planets"
+    ],
+    "mcp_tools": [
+      "map_set"
+    ],
+    "studio_panels": [
+      "inspector"
+    ],
+    "studio_methods": [
+      "studio.mapProperties"
+    ]
+  },
+  "test_reports": [
+    "docs/evidence/planet-drift-main-20261204.json"
+  ]
+}

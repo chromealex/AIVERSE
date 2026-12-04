@@ -3015,12 +3015,13 @@
           "textEn": "Radial depth, current, waves, buoyancy and splashes."
         },
         {
-          "status": "planned",
-          "target": null,
+          "id": "planet-current-drift",
+          "status": "done",
+          "date": "2026-12-04",
           "title": "Дрейф по течению",
           "titleEn": "Drift with the current",
-          "text": "На сфере уже рассчитываются направление и скорость течения. Ещё нужно связать поток с движением кораблей и обломков.",
-          "textEn": "Spherical seas already provide current direction and speed. Ships and debris still need to respond to that flow."
+          "text": "Течение сносит корабли и плавающие обломки даже без команды движения. Дрейф включается для каждого моря отдельно. При переходе между гранями планеты объекты остаются на воде и не пересекают закрытый берег.",
+          "textEn": "Currents carry ships and floating debris across cube faces even when idle. Enable drift per sea. Blocked shore cells stop the drift."
         },
         {
           "status": "planned",
