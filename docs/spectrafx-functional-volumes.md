@@ -227,3 +227,34 @@ compilation, Metal/Vulkan, Studio, GLES and A05s measurement NOT RUN.
 Next: improve reaction-front structure and billow contrast, address the
 remaining bright base with localized emission/opacity, validate native
 shader variants and integrate the shared asset/graph/scene paths.
+
+## Stage 3E — local angular vortices and variable sheet thickness (partial)
+
+Sheet warp now optionally adds a radius-, height- and time-dependent angular
+perturbation, plus advected local thickness reduction. Tier zero and warp
+zero retain the previous sheet support. Angular deformation preserves radial
+extent; thinning never expands the original band. Packed sheet bounds use a
+circumscribed disk whenever rotation can vary; the sampling hint includes
+the maximum thinning from breakup and warp. The existing shape-specific
+motion.z lane carries warp; no additional GPU part bytes, simulation
+history, textures or renderer. CPU and shared GPU sampler source changed.
+This is visual deformation, not a physical vorticity solver.
+
+The preset enables independent vortex intensities, reduces root and sheet
+thermal gain, increases smoke density and softens its support exponent.
+Standalone CPU build used exact branch Field, sheet, preset and preview
+blobs (hashes checked) with minimal math/volume-helper dependency subset.
+g++ -std=c++17 -O3 -fopenmp -Wall -Wextra -Werror for preview;
+-O2 -Wall -Wextra -Werror for support assertions. 1179780 samples across
+five twists, three warp strengths and four tiers, 57561 occupied; finite
+support, conservative disk bounds, preset, validation and ground mask
+passed. Two 160x200 stills at t=2.1, yaw .3 and 1.65, plus six 96x120
+frames t=1.8+i*.12. Same previous preview camera/exposure. Image output
+uses actual CPU Field::march, not GPU or hybrid grid. Bright base and
+smooth smoke remain. Full CMake/CTest, native shader compilation, GPU,
+Studio, GLES and A05s measurement NOT RUN. The native fixture source was
+updated, not executed. No visual acceptance or main merge.
+
+Next: coherent connected turbulent plume, localized emissive contrast,
+thin-front sampling convergence, native GPU validation, asset/graph/scene
+integration and mobile performance measurement.
