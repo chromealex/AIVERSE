@@ -68,6 +68,8 @@ inline bool compileGpuProgram(const Definition& d,float seconds,uint32_t detail,
             const float vBound=f.sheet.folds*(1.f+(detail>0?.55f:0.f)+(detail>1?.22f:0.f)+(detail>2?.09f:0.f))+f.sheet.thickness;
             const float cs=std::abs(std::cos(f.sheet.yaw)),sn=std::abs(std::sin(f.sheet.yaw));
             ex=cs*uBound+sn*vBound;ez=sn*uBound+cs*vBound;
+            // Twist changes orientation with height; circumscribed disk bounds all angles.
+            if(f.sheet.twist!=0)ex=ez=std::sqrt(uBound*uBound+vBound*vBound);
         }else if(f.shape==PartShape::Ellipsoid)ex=ez=1;
         const float3 extent{r.x*ex,r.y,r.z*ez};
         float feature=std::min({r.x,r.y,r.z});
@@ -82,7 +84,7 @@ inline bool compileGpuProgram(const Definition& d,float seconds,uint32_t detail,
         dst.radiusStrength={r.x,r.y,r.z,strength};
         dst.optical={f.density,f.temperature,f.thermalKelvin,f.thermalGain};
         dst.emission={f.emission.x,f.emission.y,f.emission.z,f.cooling};
-        dst.motion={f.taper,f.bend,f.warp,f.edgePower};
+        dst.motion={f.taper,f.shape==PartShape::Sheet?f.sheet.twist:f.bend,f.warp,f.edgePower};
         dst.sheet0={f.sheet.yaw,f.sheet.thickness,f.sheet.folds,f.sheet.breakup};
         dst.sheet1={f.sheet.rise,f.noise,f.frequency,float(f.seed%4096u)*.173f};
         dst.flags={float(f.maskBits&~d.globalMaskBits),ex,ez,f.reactionContrast};
