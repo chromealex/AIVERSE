@@ -4601,3 +4601,7 @@ Source a44d76e26a2af32cb45e264a85fd9345e5768aa1. Explicit AIVERSE_NEREID_WAVE_LO
 ## 2026-12-04 • Automatic Shader LOD policy (user requirement)
 
 Canonical NEREID skill now requires automatic GPU-tier and per-camera screen-space wave detail selection, diagnostic-only overrides, fallback and real-device acceptance before default promotion. Current GLES candidate remains opt-in; no runtime change in this documentation stage. See [policy handoff](../agent-handoffs/nereid-auto-wave-lod-policy-2026-12-04.md).
+
+## 2026-12-04 • Automatic wave LOD selection
+
+Source b6126187309f7915615f0f2a3d0762621e27d27f. Auto/ForceOn/ForceOff uses shared weak-GPU classification, exact native device approval entries and existing runtime quality gates. Approval table intentionally empty pending native evidence. Separate reason/requested/status/active telemetry added. Copied C++20 policy harness with UBSan passed 64 decisions, 256 status combinations, 9 parser and 5 device/approval checks. Actual repository build, CTest, catalog and GPU/Mac gates not run. See [stage handoff](../agent-handoffs/nereid-auto-wave-lod-selection-2026-12-04.md). Roadmap stays in progress.
