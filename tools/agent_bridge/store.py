@@ -280,10 +280,10 @@ class Store:
     def get_patch(self, token, patch_id):
         with self.transaction() as db:
             sid = self._scope(db,token,"device")["id"]
-            row = db.execute("SELECT envelope,payload,status FROM bridge_patches WHERE session=? AND id=?",
+            row = db.execute("SELECT envelope,payload,status,feedback FROM bridge_patches WHERE session=? AND id=?",
                              (sid,patch_id)).fetchone()
             require(row is not None and row["status"]=="queued","patch not queued")
-            return {"envelope":json.loads(row["envelope"]),"payload":encode(row["payload"]),
+            return {"feedback_id":row["feedback"],"envelope":json.loads(row["envelope"]),"payload":encode(row["payload"]),
                     "status":"proposal_only","requires_local_approval":True}
 
     def report_patch(self, token, patch_id, status, receipt):
