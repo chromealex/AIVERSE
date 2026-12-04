@@ -125,8 +125,9 @@ private:
         if(!budget_)budget_=d.acquireGpuAllocationBudget();
         if(!budget_)return fail("Functional volume ledger unavailable");
         // Header followed by contiguous std430/Metal float4 records.
-        std::array<render::float4,7+functional::kMaxParts*8> packed{};
-        const size_t headerCount=gas?7u:2u;
+        std::array<render::float4,10+functional::kMaxParts*8> packed{};
+        const size_t transportBase=gas?7u:2u;
+        const size_t headerCount=transportBase+3u;
         packed[0]={float(program.count),float(program.maskCount),float(program.globalMaskBits),program.time};
         packed[1]={float(program.detail),size.x,size.y,size.z};
         if(gas){
@@ -136,6 +137,9 @@ private:
             packed[5]={material.fireColor.x,material.fireColor.y,material.fireColor.z,material.emission};
             packed[6]={hybrid.flowSeconds,hybrid.maxFlowOffset,0,0};
         }
+        packed[transportBase]=program.transportOrigin;
+        packed[transportBase+1]=program.transportFlow;
+        packed[transportBase+2]=program.transportReaction;
         std::memcpy(static_cast<void*>(packed.data()+headerCount),program.parts.data(),program.count*sizeof(functional::GpuPart));
         const size_t partBytes=headerCount*sizeof(render::float4)+program.count*sizeof(functional::GpuPart);
         const size_t maskBytes=std::max(size_t(1),size_t(program.maskCount))*sizeof(functional::GpuMask);
@@ -221,7 +225,7 @@ private:
         ++dispatches_;return target_;
     }
 private:
-    static constexpr size_t kPartCapacity=7*sizeof(render::float4)+functional::kMaxParts*sizeof(functional::GpuPart);
+    static constexpr size_t kPartCapacity=10*sizeof(render::float4)+functional::kMaxParts*sizeof(functional::GpuPart);
     static constexpr size_t kMaskCapacity=functional::kMaxMasks*sizeof(functional::GpuMask);
     static constexpr size_t kSlotBytes=kPartCapacity+kMaskCapacity;
     struct FunctionalSlot {gfx::BufferHandle parts{},masks{};uint64_t fence=0;};
