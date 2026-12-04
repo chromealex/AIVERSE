@@ -78,6 +78,12 @@ python3 examples/studio-preview/capture.py --mcp "$MCP" --engine "$ENGINE" \
 
 The native-only StudioPreviewPackageScopes policy has explicit package/project/saved-map grants, optional picking, bounded sessions and fail-closed revocation. A dedicated WebView must be reserved before any script runs, granted only by the verified package loader, and retired on navigation/disconnect/project close. Never forward main-shell broadcasts or arbitrary Studio RPC to a restricted view. Native plugin modules and JS sharing the trusted shell are not isolated by this policy. The existing external installed SDK loader is NOT yet connected to dedicated package WebViews. No package sandbox or Hospital SDK compatibility claim is made; do not update its engine.lock before integration and acceptance.
 
+## Dedicated macOS package window (partial)
+
+Native host API now has openPreviewPackageWindow(grant,verifiedBody). The macOS shell creates an independent WKWebView, registers the grant before loading the in-memory document and routes only direct preview replies. It is not exposed as a shell or MCP command. An installed SDK loader must validate package bytes and explicit approved grant before invoking this API. Windows/Linux dedicated window creation is not implemented.
+
+For a real manual macOS smoke check, set AIVERSE_STUDIO_PREVIEW_PACKAGE_FIXTURE_MAP to an existing project-relative saved map before launching Studio. The built-in fixture will mount one dedicated window when the project loads, request an actual PNG and expose a shell-denial button. Close it and verify GPU retirement. No external package bytes are loaded by the fixture. The native fixture has not been run.
+
 ## QA gate
 
 From a configured native Studio build tree:

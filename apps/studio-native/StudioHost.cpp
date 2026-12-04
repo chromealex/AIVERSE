@@ -665,6 +665,7 @@ void StudioHost::closePreviewOwner(PreviewId owner){
 }
 bool StudioHost::retirePreviewRenderer(){
     previewPackageScopes_.revokeAll();
+    platform_.closePreviewPackageWindows();
     previewWebOwners_.clear();
     previewBindings_.clear();
     if(!previewRenderer_)return true;
@@ -681,6 +682,8 @@ bool StudioHost::retirePreviewRenderer(){
 void StudioHost::shutdown() {
     wizardDictation_.cancel();
     *alive_ = false;
+    previewPackageScopes_.revokeAll();
+    platform_.closePreviewPackageWindows();
     retireBuildingPanelPreview();
     cancelSpectraCapture();
     if(session_) {
@@ -5684,6 +5687,25 @@ void StudioHost::afterSessionReply(const Json& req, const Json& reply) {
     if (documentChangingMethods().count(method) || (method=="studio.projectRule" && req["params"].has("value")) || ((method == "studio.op" || method == "studio.contextAction") && reply["result"].getBool("changed")))
         sendEvent("document.changed", "");
 }
+void StudioHost::openPreviewPackageWindow(const StudioPreviewPackageScopes::Grant& grant,const std::string& verifiedBody){
+    if(!*alive_||projectLoading_||grant.project!=session_->workspace().project.dir||
+       verifiedBody.empty()||verifiedBody.size()>4*1024*1024)
+        throw std::invalid_argument("Invalid native package preview window");
+    platform_.openPreviewPackageWindow(grant,verifiedBody);
+}
+void StudioHost::handlePackagePreviewMessage(const std::string& json,StudioPreviewWebOwners::View sender,
+                                             const std::function<void(const Json&)>& reply){
+    // No implicit currentWeb, broadcast or ordinary shell fallback.
+    if(!reply||!previewPackageScopes_.restricted(sender)||json.size()>1024*1024)return;
+    Json req;
+    try{req=Json::parse(json);}catch(...){return;}
+    if(handlePreviewBridge(req,sender,reply))return;
+    if(req["id"].isNumber()){
+        Json error=Json::object();error.set("id",req["id"]);
+        error.set("error",Json::string("Package view cannot invoke Studio shell operations"));
+        reply(error);
+    }
+}
 void StudioHost::reservePreviewPackageView(StudioPreviewWebOwners::View sender){
     if(!previewWebOwners_.sessions(sender).empty())
         throw std::invalid_argument("Package view must be reserved before any preview mounts");
@@ -5836,7 +5858,8 @@ Json StudioHost::dispatchPreviewOperation(PreviewId owner,PreviewId id,const std
 
     return result;
 }
-bool StudioHost::handlePreviewBridge(const Json& req,StudioPreviewWebOwners::View sender){
+bool StudioHost::handlePreviewBridge(const Json& req,StudioPreviewWebOwners::View sender,
+                                      const std::function<void(const Json&)>& directReply){
     const auto method=req.getStr("method");
     if(method.rfind("studio.previewSession.",0)!=0)return false;
     const auto& p=req["params"];
@@ -5873,8 +5896,13 @@ bool StudioHost::handlePreviewBridge(const Json& req,StudioPreviewWebOwners::Vie
                 result.set("map",Json::string(requirePreviewBinding(owner,id).relativeMap));
         }
         Json reply=Json::object();reply.set("id",requestId);reply.set("result",std::move(result));
-        sendReply(reply);
-    }catch(const std::exception& e){sendError(requestId,e.what());}
+        if(directReply)directReply(reply);else sendReply(reply);
+    }catch(const std::exception& e){
+        if(directReply){
+            Json error=Json::object();error.set("id",requestId);error.set("error",Json::string(e.what()));
+            directReply(error);
+        }else sendError(requestId,e.what());
+    }
     return true;
 }
 void StudioHost::handleMessage(const std::string& json,StudioPreviewWebOwners::View sender) {
@@ -5883,13 +5911,10 @@ void StudioHost::handleMessage(const std::string& json,StudioPreviewWebOwners::V
     try { req = Json::parse(json); }
     catch (const std::exception& e) { platform_.log(std::string("AIVERSE bridge: bad message: ") + e.what()); return; }
     try {
+        // Reserved views must use the dedicated direct-reply entry point,
+        // never the shell route even when the grant is revoked.
+        if(previewPackageScopes_.restricted(sender))return;
         if(handlePreviewBridge(req,sender))return;
-        // A dedicated package view, including one whose grant has been
-        // revoked, cannot fall through to the ordinary Studio shell API.
-        if(previewPackageScopes_.restricted(sender)){
-            if(req["id"].isNumber())sendError(req["id"],"Package view cannot invoke Studio shell operations");
-            return;
-        }
         if (handleHostMethod(req)) return;
         const std::string method = req.getStr("method");
         if (method == "studio.contextAction" || method == "studio.contextMenu")

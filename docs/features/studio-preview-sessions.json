@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 3i SDK contract, skill routing, examples and linked-only registry audit committed; isolated package loader and runtime acceptance outstanding.",
+      "note": "Stage 3j macOS dedicated preview WebView and direct-reply native loader seam committed; installed-package loader, other platforms and acceptance outstanding.",
       "evidence": []
     },
     "architecture": {
@@ -22,7 +22,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Native-only package grants and restricted-view dispatch added; no package loader binding or runtime verification yet.",
+      "note": "Native grant + dedicated macOS window entry and direct-reply-only restricted dispatch implemented; loader not wired and native compilation not run.",
       "evidence": [
         "apps/studio-native/StudioPreviewRenderer.h",
         "apps/studio-native/StudioPreviewRenderer.cpp",
@@ -34,7 +34,9 @@
         "apps/studio-native/StudioPreviewAssetAudit.h",
         "apps/studio-native/StudioScene.cpp",
         "apps/studio-native/StudioPreviewWebOwners.h",
-        "apps/studio-native/StudioPreviewPackageScopes.h"
+        "apps/studio-native/StudioPreviewPackageScopes.h",
+        "apps/studio-native/mac/StudioPreviewPackageWindow.h",
+        "apps/studio-native/mac/Main.mm"
       ]
     },
     "skill": {
@@ -98,8 +100,10 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Planned; no runtime acceptance yet.",
-      "evidence": []
+      "note": "Dedicated package view implemented on macOS only; Windows/Linux dedicated mount unavailable; no native acceptance.",
+      "evidence": [
+        "apps/studio-native/mac/StudioPreviewPackageWindow.h"
+      ]
     },
     "dependencies": {
       "status": "not_run",
@@ -158,7 +162,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage3f-package-policy.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3g-transport.md",
         "docs/agent-handoffs/studio-preview-sessions-stage3h-mcp.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage3i-sdk-docs.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage3i-sdk-docs.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage3j-dedicated-webview.md"
       ]
     },
     "documentation": {
@@ -252,7 +257,9 @@
     "docs/studio-preview-sessions.md",
     "examples/studio-preview/extensions.lua",
     "examples/studio-preview/capture.py",
-    "docs/agent-handoffs/studio-preview-sessions-stage3i-sdk-docs.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage3i-sdk-docs.md",
+    "apps/studio-native/mac/StudioPreviewPackageWindow.h",
+    "docs/agent-handoffs/studio-preview-sessions-stage3j-dedicated-webview.md"
   ],
   "traits": {
     "editable": false,

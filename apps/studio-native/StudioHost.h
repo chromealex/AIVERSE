@@ -42,6 +42,12 @@ public:
     virtual ~StudioHostPlatform() = default;
     // Web views. currentOnly: the web view whose message is being handled (all of them when there is none).
     virtual void evaluateScript(const std::string& js, bool currentOnly) = 0;
+    // Dedicated package view: native caller supplies verified HTML body bytes
+    // and a host-approved grant. No generic Studio shell bridge or broadcasts.
+    virtual void openPreviewPackageWindow(const StudioPreviewPackageScopes::Grant&,const std::string&){
+        throw std::runtime_error("Dedicated package preview windows unavailable on this platform");
+    }
+    virtual void closePreviewPackageWindows(){}
     // GPU devices for the native views (created lazily, the first time the view is shown). The Scene's device is
     // created ON THE SCENE RENDER THREAD (its GPU caches bind to that thread): use a handle captured beforehand,
     // never UI objects.
@@ -141,6 +147,10 @@ public:
     void reservePreviewPackageView(StudioPreviewWebOwners::View sender);
     void authorizePreviewPackageView(StudioPreviewWebOwners::View sender,StudioPreviewPackageScopes::Grant grant);
     void forgetDestroyedPreviewPackageView(StudioPreviewWebOwners::View sender);
+    // Native loader entry only; not a browser or MCP method.
+    void openPreviewPackageWindow(const StudioPreviewPackageScopes::Grant& grant,const std::string& verifiedBody);
+    void handlePackagePreviewMessage(const std::string& json,StudioPreviewWebOwners::View sender,
+                                     const std::function<void(const Json&)>& reply);
     // The main web view finished loading: the --project / last project opens now (the UI can show the splash).
     void webReady();
     void setPendingProject(const std::string& path) { pendingProject_ = path; }
@@ -255,7 +265,8 @@ private:
     void ensurePreviewRenderer();
     bool retirePreviewRenderer();
     void schedulePreviewService();
-    bool handlePreviewBridge(const Json& req,StudioPreviewWebOwners::View sender);
+    bool handlePreviewBridge(const Json& req,StudioPreviewWebOwners::View sender,
+                             const std::function<void(const Json&)>& reply={});
     Json runPreviewAgent(uint64_t connection,const Json& params);
     Json dispatchPreviewOperation(PreviewId owner,PreviewId session,const std::string& action,const Json& params,bool web);
     static PreviewId previewAgentOwner(uint64_t connection);
