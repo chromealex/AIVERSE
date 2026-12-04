@@ -20,3 +20,7 @@ Deterministic policy: Fixed/integer math, ascending ids, strictly increasing tic
 ## Limits
 
 No espionage or vassal tribute flows; the economic value of items comes from the owner.
+
+## AI treaty-only integration
+
+Behavior's `BehaviorTreaty.h` uses this package's existing dealUtility and prepares an ordinary DiploCommand::Propose at the owner's turn boundary, with exact offer/revision and bilateral AI authorization/utility revalidation. No forced accept, resources or directional treaty support. The existing owner advances stepDiplomacy once and verifies Accepted events; quoting does not mutate diplomacy. Native and treaty-specific policy acceptance NOT RUN.
