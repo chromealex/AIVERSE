@@ -25,7 +25,11 @@
     "tests/libraries/behavior_simulation_lod_tests.cpp",
     "tests/ecs_ai_shared_channels_test.cpp",
     "libraries/include/aiverselib/BehaviorDiagnostics.h",
-    "docs/agent-handoffs/ai-living-world-stage4-20261205.md"
+    "docs/agent-handoffs/ai-living-world-stage4-20261205.md",
+    "libraries/include/aiverselib/BehaviorLivingWorldEcs.h",
+    "examples/native/universal_ai/native/WaypointModule.cpp",
+    "tests/ecs_ai_waypoints_gamecore_test.cpp",
+    "examples/native/universal_ai/README.md"
   ],
   "traits": {
     "editable": true,
@@ -36,7 +40,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stages 1–4 source: episodic memory, personality/affect, advisory motivation, group election/role matching and shared-budget decision LOD. Real gameplay owner bindings and acceptance pending.",
+      "note": "Stages 1–4 source: episodic memory, personality/affect, advisory motivation, group election/role matching and shared-budget decision LOD. Real gameplay owner bindings and acceptance pending. Stage 5a planned: atomic paired episodic/affect recording on verified native GameCore receipts, existing demo and runtime inspection.",
       "evidence": []
     },
     "architecture": {

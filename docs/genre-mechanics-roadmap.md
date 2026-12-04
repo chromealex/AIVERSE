@@ -302,3 +302,5 @@ Stacked on Universal AI until PR #309 is accepted. Stage 1: personal episodic me
 2026-12-05 Living World stage 3: group coordinator election with hysteresis, bounded role matching and revision-fenced shared advisory plans on the existing blackboard group entity. Task/slot ownership remains canonical; no duplicated membership or reservations. Native acceptance pending.
 
 2026-12-05 Living World stage 4: optional AI decision cadence reuses world SimulationLodConfig and the existing shared-credit scheduler. Persistent grant history prevents missed phase starvation; owner-sampled distance and critical state, conservative hot fallback and promotion. No camera, no skipped gameplay lifecycle or duplicate scheduler. Runtime and performance acceptance pending.
+
+2026-12-05 Living World stage 5a: pair memory/affect intake at an actual native command receipt barrier, reuse the existing waypoint demonstration and runtime inspection. Next bind motivation/group work to existing shared budget and planner. No release readiness until full acceptance.
