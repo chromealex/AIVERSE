@@ -5,17 +5,25 @@
   "changed_paths": [
     "CMakeLists.txt",
     "docs/agent-handoffs/universal-ai-stage1-20261204.md",
+    "docs/agent-handoffs/universal-ai-stage2-20261204.md",
     "docs/ecs-mechanic-composition.md",
     "docs/evidence/universal-ai-stage1-policy-20261204.md",
+    "docs/evidence/universal-ai-stage2-policy-20261204.md",
     "docs/genre-mechanics-roadmap.md",
     "libraries/catalog.json",
+    "libraries/include/aiverselib/BehaviorBlackboardEcs.h",
+    "libraries/include/aiverselib/BehaviorContext.h",
     "libraries/include/aiverselib/BehaviorEcs.h",
+    "libraries/include/aiverselib/BehaviorEnvironmentEcs.h",
     "libraries/include/aiverselib/BehaviorHtn.h",
     "libraries/include/aiverselib/BehaviorPlanning.h",
+    "libraries/include/aiverselib/BehaviorSmartObjects.h",
     "skills/ai/aiverse-behavior/SKILL.md",
     "skills/catalog.json",
+    "tests/ecs_ai_context_test.cpp",
     "tests/ecs_ai_planning_test.cpp",
     "tests/libraries/CMakeLists.txt",
+    "tests/libraries/behavior_context_tests.cpp",
     "tests/libraries/behavior_planning_tests.cpp"
   ],
   "traits": {
@@ -27,7 +35,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 1 policies and GOAP ECS adapter implemented; remaining AI block pending.",
+      "note": "Stage 1 planning and stage 2 context policies + optional ECS adapters implemented; director/adaptive/social/negotiation/learning and full runtime integration remain.",
       "evidence": []
     },
     "architecture": {
@@ -37,12 +45,12 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Pure policy API tested; native ECS integration NOT RUN.",
+      "note": "Pure planning/context APIs tested; native ECS integration NOT RUN.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Existing behavior skill and generated metadata projection updated; full generator/check NOT RUN.",
+      "note": "Existing behavior skill and catalog projection updated; full generator/check NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -62,7 +70,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "v1 GOAP ECS schemas and restore fixture added; integration NOT RUN.",
+      "note": "v1 planning, shared board, query and slot ECS schemas and restore fixtures added; native integration NOT RUN.",
       "evidence": []
     },
     "graphs": {
@@ -97,23 +105,25 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Focused exact-blob Linux GCC, Clang and ASan/UBSan PASS; complete CTest, native and Mac gates NOT RUN.",
+      "note": "Focused exact-blob Linux GCC, Clang and ASan/UBSan PASS for context policies; complete CTest, native and Mac gates NOT RUN.",
       "evidence": [
-        "docs/evidence/universal-ai-stage1-policy-20261204.md"
+        "docs/evidence/universal-ai-stage1-policy-20261204.md",
+        "docs/evidence/universal-ai-stage2-policy-20261204.md"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Stage 1 handoff records exact code commits, focused evidence and limitations.",
+      "note": "Stages 1 and 2 handoffs record exact code commits, focused evidence and limitations.",
       "evidence": [
-        "docs/agent-handoffs/universal-ai-stage1-20261204.md"
+        "docs/agent-handoffs/universal-ai-stage1-20261204.md",
+        "docs/agent-handoffs/universal-ai-stage2-20261204.md"
       ]
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stage 1 docs updated, full block documentation incomplete.",
+      "note": "Stage 1 and 2 docs updated, full block documentation incomplete.",
       "evidence": [
-        "docs/agent-handoffs/universal-ai-stage1-20261204.md",
+        "docs/agent-handoffs/universal-ai-stage2-20261204.md",
         "docs/ecs-mechanic-composition.md"
       ]
     },
