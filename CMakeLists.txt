@@ -6195,6 +6195,18 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_PLATFORM STREQUAL "linux" AND AIVERSE_GLES_CA
     set_tests_properties(nereid_gles_foam_lod PROPERTIES
         LABELS "NEREID;GLES;GPU" TIMEOUT 90 ENVIRONMENT "EGL_PLATFORM=surfaceless")
 
+    add_test(NAME nereid_gles_ripple_lod_image COMMAND aiverse_nereid_gles_refraction_reuse_test --ripple-lod)
+    set_tests_properties(nereid_gles_ripple_lod_image PROPERTIES
+        LABELS "NEREID;GLES;GPU" TIMEOUT 300 RUN_SERIAL TRUE
+        ENVIRONMENT "EGL_PLATFORM=surfaceless")
+    add_executable(aiverse_nereid_gles_ripple_lod_test tests/render/nereid_gles_ripple_lod.cpp)
+    target_include_directories(aiverse_nereid_gles_ripple_lod_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_nereid_gles_ripple_lod_test PRIVATE EGL GLESv2)
+    target_compile_features(aiverse_nereid_gles_ripple_lod_test PRIVATE cxx_std_20)
+    add_test(NAME nereid_gles_ripple_lod COMMAND aiverse_nereid_gles_ripple_lod_test)
+    set_tests_properties(nereid_gles_ripple_lod PROPERTIES
+        LABELS "NEREID;GLES;GPU" TIMEOUT 90 ENVIRONMENT "EGL_PLATFORM=surfaceless")
+
     add_executable(aiverse_gles_capture_lens_prisma_test tests/render/gles_capture_lens_prisma.cpp)
     target_include_directories(aiverse_gles_capture_lens_prisma_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(aiverse_gles_capture_lens_prisma_test PRIVATE aiverse_client_runtime EGL GLESv2)

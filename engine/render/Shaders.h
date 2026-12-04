@@ -8,6 +8,7 @@
 #include "LightShaders.h"
 #include "NereidWakeBudgetShaders.h"
 #include "NereidFoamLodShaders.h"
+#include "NereidRippleLodShaders.h"
 #include "NereidWaveShaders.h"   // NEREID wave model (planes and spheres)   // AIVERSE_GLSL_LIGHTS / AIVERSE_MSL_LIGHTS: dynamic point lights (U2, tex1)
 
 namespace aiverse::render::shaders {
@@ -899,6 +900,7 @@ float shadowFactor(vec3 n) { return u_params.z < 0.5 ? 1.0 : min(shadowCascadeAt
     AIVERSE_GLSL_NEREID_WAVE_LOD_FUNCTIONS
     AIVERSE_GLSL_NEREID_WAKE_BUDGET
     AIVERSE_GLSL_NEREID_FOAM_LOD
+    AIVERSE_GLSL_NEREID_RIPPLE_LOD
     R"(
 float nereidRapidField(vec2 transported,vec2 flow,float scale,float detail) {
     vec2 dir=flow/max(length(flow),.001);
@@ -1058,6 +1060,15 @@ void main() {
         for(int i=0;i<16;++i) {
             vec4 ripple=u_waterRipples[i];
             if(ripple.w<=0.0)continue;
+#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD) && !defined(AIVERSE_NEREID_RIPPLE_LOD_DISABLED)
+            float rippleVisibility=1.0;
+            float rippleFootprint=0.0;
+            if(waveFootprint>0.1){
+                rippleVisibility=nereidRippleVisibility(waveFootprint,ripple.z);
+                if(rippleVisibility<=0.0)continue; // whole event is subpixel
+                rippleFootprint=waveFootprint*smoothstep(0.1,0.35,waveFootprint);
+            }
+#endif
             vec2 delta=v_wpos.xz-ripple.xy;
             float distanceToCenter=length(delta);
             vec2 gradientDirection=delta/max(distanceToCenter,0.001);
@@ -1069,6 +1080,9 @@ void main() {
                 float along=dot(delta,heading);
                 float across=dot(delta,side);
                 float transverse=max(shape.z,1.0);
+#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD) && !defined(AIVERSE_NEREID_RIPPLE_LOD_DISABLED)
+                rippleFootprint*=transverse;
+#endif
                 vec2 elliptical=vec2(along*0.75,across*transverse);
                 distanceToCenter=length(elliptical);
                 gradientDirection=(heading*(along*0.5625)+
@@ -1078,6 +1092,14 @@ void main() {
                     -along/max(ripple.z,0.001));
             }
             float radial=distanceToCenter-ripple.z;
+#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD) && !defined(AIVERSE_NEREID_RIPPLE_LOD_DISABLED)
+            if(rippleFootprint>0.0){
+                vec2 filtered=nereidRippleFilter(radial,min(rippleFootprint,4096.0),rippleVisibility)*wakeMask;
+                grad+=gradientDirection*(-radial*4.0*filtered.y*ripple.w);
+                rippleFoam+=filtered.x*ripple.w*0.42;
+                continue;
+            }
+#endif
             float envelope=exp(-radial*radial*2.0)*wakeMask;
             grad += gradientDirection *
                     (-radial*4.0*envelope*ripple.w);
