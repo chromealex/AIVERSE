@@ -9,6 +9,7 @@
 #include <utility>
 #include "../render/Math3D.h"
 #include "ParticleSystem.h"
+#include "FxSpawnBasis.h"
 
 namespace aiverse::fx {
 
@@ -22,6 +23,8 @@ struct SpectraFxGpuSpawnSettings {
     uint32_t seed=1;
     // Each frame's burst/rate emission is capped before GPU allocation.
     uint32_t maxSpawnsPerFrame=256;
+    FxShape shape=FxShape::Point;
+    float radius=0;
 };
 
 struct SpectraFxGpuSpawnStats {
@@ -32,6 +35,15 @@ class SpectraFxGpuSpawnScheduler {
 public:
     // Constructor does not perform actual GPU uploads.
     bool configure(const SpectraFxGpuSpawnSettings& settings) {
+        switch(settings.shape) {
+        case FxShape::Point:
+            if(settings.radius!=0) return false;
+            break;
+        case FxShape::Ring: case FxShape::Disc: case FxShape::Sphere:
+            if(!std::isfinite(settings.radius) || settings.radius<=0) return false;
+            break;
+        default: return false;
+        }
         if(!std::isfinite(settings.particlesPerSecond) ||
            !std::isfinite(settings.particlesPerMeter) ||
            !std::isfinite(settings.lifetime) || !std::isfinite(settings.speed) ||
@@ -97,6 +109,9 @@ public:
             const float inv=1/std::sqrt(lengthSquared);
             dir={direction.x*inv,direction.y*inv,direction.z*inv};
         }
+        render::float3 tangent{},bitangent{};
+        if(capped && (settings_.shape==FxShape::Disc || settings_.shape==FxShape::Ring))
+            detail::basisFrom(dir,tangent,bitangent);
         for(uint32_t i=0;i<capped;++i) {
             // Rate and burst spawn at the current location; distance-born
             // particles interpolate along the last movement segment.
@@ -106,6 +121,22 @@ public:
                 spawnPosition={start.x+(position.x-start.x)*t,
                                start.y+(position.y-start.y)*t,
                                start.z+(position.z-start.z)*t};
+            }
+            // Sample once before either backend receives the seed. Point
+            // effects consume exactly the original RNG sequence.
+            if(settings_.shape!=FxShape::Point) {
+                const float angle=6.283185307179586f*random01();
+                const float x=std::cos(angle),z=std::sin(angle);
+                if(settings_.shape==FxShape::Sphere) {
+                    const float y=2*random01()-1;
+                    const float ring=std::sqrt(std::max(0.0f,1-y*y));
+                    const float r=settings_.radius*std::cbrt(random01());
+                    spawnPosition=spawnPosition+render::float3{x*ring,y,z*ring}*r;
+                } else {
+                    const float r=settings_.shape==FxShape::Disc
+                        ? settings_.radius*std::sqrt(random01()) : settings_.radius;
+                    spawnPosition=spawnPosition+(tangent*x+bitangent*z)*r;
+                }
             }
             const float jitter=settings_.spread;
             const render::float3 velocity={

@@ -8,7 +8,11 @@
     "docs/spectrafx.md",
     "engine/fx/SpectraFxComputeShaders.h",
     "engine/fx/SpectraFxExecutionPolicy.h",
-    "engine/fx/SpectraFxGpuEvolution.h"
+    "engine/fx/SpectraFxGpuEvolution.h",
+    "engine/fx/FxInternal.h",
+    "engine/fx/FxSpawnBasis.h",
+    "engine/fx/SpectraFxGpuSpawnScheduler.h",
+    "engine/fx/SpectraFxGpuEmitterAsset.h"
   ],
   "traits": {
     "editable": false,

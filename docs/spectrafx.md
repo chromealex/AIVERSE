@@ -609,6 +609,14 @@ ground bounce. This requires compute and writable RGBA32F textures.
 Auto retains CPU playback on Vulkan. GPU depth sorting and impact feedback
 still require Metal. The separate legacy pool described above retains
 its previous backend selection policy.
+
+In a hybrid emitter asset, set `"spawn": {"shape":"disc","radius":0.4,"rate":60}`
+to spread births evenly across a disc perpendicular to the emission direction.
+Use `ring` for the perimeter or `sphere` for a uniform volume. These shapes
+require a positive radius in world units. The default `point` uses zero radius
+and preserves the original seeded sequence. The shared scheduler samples each
+position before dispatch, including births along an emitter's movement path.
+
 GLES3/GL33/WebGL2 do not run the compute kernel, so the existing CPU
 particle renderer is used instead. Do not report those platforms as
 GPU-supported. The dedicated test

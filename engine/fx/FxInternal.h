@@ -9,6 +9,7 @@
 #include <unordered_map>
 #include <vector>
 #include "ParticleSystem.h"
+#include "FxSpawnBasis.h"
 #include "SpectraParticleProgram.h"
 
 namespace aiverse::fx {
@@ -99,11 +100,6 @@ inline float speedFrac(const FxRange& range, float speed) {
 template <class T>
 T speedLut(const std::array<T, kLut>& lut, const FxRange& range, float speed) { return lut[lutIndex(speedFrac(range, speed))]; }
 
-inline void basisFrom(float3 n, float3& t, float3& b) {
-    float3 ref = std::fabs(n.y) < 0.99f ? float3{0, 1, 0} : float3{1, 0, 0};
-    t = render::normalize(render::cross(ref, n));
-    b = render::cross(n, t);
-}
 // v given with +Y as up, turned by the shortest rotation that takes +Y onto `up` (curved worlds)
 inline float3 upRotate(float3 up, float3 v) {
     const float c = up.y;
