@@ -380,7 +380,7 @@
       "package": "behavior",
       "path": "skills/ai/aiverse-behavior/SKILL.md",
       "domain": "gameplay",
-      "summary": "FSM and utility selection, bounded GOAP/HTN/BT, shared blackboards, smart object slots, EQS and influence ranking",
+      "summary": "FSM, utility, bounded GOAP/HTN/BT, blackboards, smart slots, EQS, influence, adaptive director, social/negotiation and frozen learned policies",
       "side": "simulation",
       "runtime": "header",
       "target": "AIVERSE::lib_behavior",
