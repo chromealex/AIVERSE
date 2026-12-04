@@ -42,7 +42,8 @@
     "tests/tools/behavior_schema_test.py",
     "docs/agent-handoffs/ai-living-world-stage5b-20261205.md",
     "examples/native/universal_ai/rules.json",
-    "examples/native/universal_ai/ai/waypoints.json"
+    "examples/native/universal_ai/ai/waypoints.json",
+    "examples/native/universal_ai/native/CollectiveRoute.h"
   ],
   "traits": {
     "editable": true,
