@@ -25,6 +25,8 @@
     "docs/evidence/vivid-cheek-mac.json",
     "docs/evidence/vivid-cheek-mac.log.txt",
     "docs/evidence/vivid-cornea-host.txt",
+    "docs/evidence/vivid-cornea-mac.json",
+    "docs/evidence/vivid-cornea-mac.log.txt",
     "docs/evidence/vivid-creator-finish-host.txt",
     "docs/evidence/vivid-creator-finish-mac.json",
     "docs/evidence/vivid-creator-finish-mac.log.txt",
@@ -252,7 +254,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Appearance graph, MCP and both asset packs. Rechecked with VIVID portrait refinements. Rechecked with VIVID speech. Compare corneal reflections on three actors in neutral and side light, inspect native blink motion and verify shader parity.",
+      "note": "Appearance graph, MCP and both asset packs. Rechecked with VIVID portrait refinements. Rechecked with VIVID speech. Compare corneal reflections on three actors in neutral and side light, inspect native blink motion and verify shader parity. Verified corneal projection, paired shaders, 54 native PNGs and motion samples.",
       "evidence": [
         "tests/vivid/human_appearance.cpp",
         "tests/vivid/head_library.py",
@@ -267,7 +269,8 @@
         "docs/evidence/vivid-strand-filter-mac.log.txt",
         "docs/evidence/vivid-sequence-mac.log.txt",
         "docs/evidence/vivid-enamel-mac.log.txt",
-        "docs/evidence/vivid-aperture-mac.log.txt"
+        "docs/evidence/vivid-aperture-mac.log.txt",
+        "docs/evidence/vivid-cornea-mac.log.txt"
       ]
     },
     "handoff": {
@@ -315,6 +318,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-aperture-mac.json"
+    "docs/evidence/vivid-cornea-mac.json"
   ]
 }

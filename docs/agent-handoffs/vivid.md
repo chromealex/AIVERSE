@@ -5174,3 +5174,92 @@ Paths
 - skills/editor/aiverse-human-creator/SKILL.md
 - tests/vivid/head_library.py
 - tests/vivid/human_appearance.cpp
+
+## 2026-12-04 · VIVID cornea and eyelid shading · feature/medical_sdk
+
+Base b7fb49f90 includes origin/main 31d9b2211. Tested implementation d7121de96ad933e3b8a597d15d12fd50477a2671.
+See docs/evidence/vivid-cornea-mac.json, docs/evidence/vivid-cornea-mac.log.txt and docs/evidence/vivid-cornea-host.txt.
+
+| Area | Verified | Remaining |
+| --- | --- | --- |
+| Native | Paired VividHead shell normals sampled on the recessed iris after identity blending. No vertex movement or change to source UVs by projection. | The outer dome and socket shadow are approximations. The shared wet-light response also changes other optical eyes. |
+| Metal | vmx8p719l baseline, vmx8pad6q projection only, vmx8peih5 final. Neutral and dramatic lighting at 0, 45 and 90 degrees. Motion vmx8pg0hx, blink vmx8pho2n. | First burst vmx8pfc1f rejected during Ama. Cold 1387.3 ms render frame. No imported eye capture or parity claim. |
+| Tests | 51 CTest cases, 335 web tests and 58 Python tests. 32 linked GLSL 330 / GLES 300 variants. | No main gate, on-device GLES render, package change or release. |
+
+Next address regular, thick groups of lower lashes and the overly bright lateral glint at oblique angles. Compare the moving lid edge with the licensed reference.
+
+Paths
+- apps/studio-web/tests/vividReference.mjs
+- apps/studio-web/tests/vividReference.tsx
+- docs/agent-handoffs/vivid-creator-finish-initial.md
+- docs/agent-handoffs/vivid.md
+- docs/devlog/entries/2026-12-04-vivid-creator-finish.json
+- docs/devlog/media/2026-12-04-vivid-creator-finish/ama.png
+- docs/devlog/media/2026-12-04-vivid-creator-finish/iris.png
+- docs/devlog/media/2026-12-04-vivid-creator-finish/luca.png
+- docs/devlog/systems.json
+- docs/evidence/vivid-cornea-host.txt
+- docs/evidence/vivid-cornea-mac.json
+- docs/evidence/vivid-cornea-mac.log.txt
+- docs/features/adaptive-exercises.json
+- docs/features/anima-rig.json
+- docs/features/anima.json
+- docs/features/annotate.json
+- docs/features/atlas.json
+- docs/features/body-mirror.json
+- docs/features/body-tracking.json
+- docs/features/checkpoint.json
+- docs/features/chronos.json
+- docs/features/clinical-scenarios.json
+- docs/features/coordinate-frames.json
+- docs/features/debrief.json
+- docs/features/fusion.json
+- docs/features/haptic.json
+- docs/features/hospital-flow.json
+- docs/features/hospital.json
+- docs/features/kinetica.json
+- docs/features/measure.json
+- docs/features/medical-import.json
+- docs/features/medical-sdk-plugin.json
+- docs/features/medical-synthetic.json
+- docs/features/motion-compare.json
+- docs/features/multi-sensor.json
+- docs/features/neuron.json
+- docs/features/physical-units.json
+- docs/features/progress-replay.json
+- docs/features/pulse.json
+- docs/features/range-balance.json
+- docs/features/section.json
+- docs/features/segment.json
+- docs/features/sensor.json
+- docs/features/simulation-lab.json
+- docs/features/studio-plugin-manager.json
+- docs/features/time-series.json
+- docs/features/timebranch.json
+- docs/features/tissue-materials.json
+- docs/features/tissue.json
+- docs/features/virtual-patient.json
+- docs/features/vital.json
+- docs/features/vivid-actors.json
+- docs/features/vivid-creator-finish.json
+- docs/features/vivid-face-motion.json
+- docs/features/vivid-hair-geometry.json
+- docs/features/vivid-hair-motion.json
+- docs/features/vivid-heads.json
+- docs/features/vivid-portrait-detail.json
+- docs/features/vivid-portrait-realism.json
+- docs/features/vivid-portrait.json
+- docs/features/vivid-shape.json
+- docs/features/vivid-skin-detail.json
+- docs/features/vivid-skin.json
+- docs/features/volume-renderer.json
+- docs/features/volume.json
+- docs/features/xray.json
+- docs/vivid-creator.md
+- engine/character/vivid/HumanFaceShape.cpp
+- engine/character/vivid/HumanMaterials.cpp
+- engine/render/ModelShaders.h
+- skills/editor/aiverse-human-creator/SKILL.md
+- tests/vivid/REFERENCE.md
+- tests/vivid/human_appearance.cpp
+- tests/vivid/human_face_shape.cpp
