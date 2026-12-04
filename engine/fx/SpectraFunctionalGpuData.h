@@ -18,10 +18,12 @@ static_assert(std::is_standard_layout_v<GpuPart> && std::is_standard_layout_v<Gp
 struct HybridSettings {
     float gasDensity=1,gasEmission=.2f,functionDensity=.25f,functionEmission=1;
     float heatCoupling=.65f,heatWidth=1;
+    float flowSeconds=.07f,maxFlowOffset=.16f; // bounded visual backtrace, world units
     bool valid()const{
         return volume::between(gasDensity,0,4)&&volume::between(gasEmission,0,4)&&
                volume::between(functionDensity,0,4)&&volume::between(functionEmission,0,4)&&
-               volume::between(heatCoupling,0,1)&&volume::between(heatWidth,.001f,64);
+               volume::between(heatCoupling,0,1)&&volume::between(heatWidth,.001f,64)&&
+               volume::between(flowSeconds,0,.25f)&&volume::between(maxFlowOffset,0,2);
     }
 };
 struct GpuProgram {
