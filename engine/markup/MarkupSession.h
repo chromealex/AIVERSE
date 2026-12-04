@@ -1,6 +1,7 @@
 #pragma once
 // Development-only annotation model. No renderer, ECS mutation, network or filesystem ownership.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -214,11 +215,40 @@ private:
 };
 // Portable clipboard text; screenshot data travels as a separate attachment.
 // Context is supplied by the native capture owner, never guessed by the UI.
+// Read-only presentation snapshot. Projected entity origins are candidates,
+// not proof of visible surface intersection or GPU depth ownership.
+struct ProjectedEntity {
+    std::uint64_t entity{}; // packed generational ECS reference
+    Point screen{};
+    std::array<float,3> position{}; // render-view space
+    std::uint32_t type{};
+};
+struct SceneContext {
+    std::uint64_t serial{};
+    std::array<float,3> cameraEye{}, cameraTarget{};
+    float fovY{};
+    bool orthographic{}, truncated{};
+    std::vector<ProjectedEntity> candidates;
+    static constexpr std::size_t MaxCandidates=8192;
+};
+inline bool finitePosition(const std::array<float,3>& p) noexcept {
+    return std::all_of(p.begin(),p.end(),[](float v){return std::isfinite(v);});
+}
+inline bool validSceneContext(const SceneContext& s,FrameKey key) noexcept {
+    if (!key.valid() || s.serial!=key.serial ||
+        s.candidates.size()>SceneContext::MaxCandidates ||
+        !finitePosition(s.cameraEye) || !finitePosition(s.cameraTarget) ||
+        !std::isfinite(s.fovY) || s.fovY<=0 || s.fovY>=3.141593f) return false;
+    return std::all_of(s.candidates.begin(),s.candidates.end(),[](const ProjectedEntity& e) {
+        return std::uint32_t(e.entity)!=UINT32_MAX && validPoint(e.screen) && finitePosition(e.position);
+    });
+}
 struct ClipboardContext {
     FrameKey frame;
     std::optional<std::uint64_t> tick;
     std::string commit; // optional full Git SHA, never a filesystem path
     std::optional<std::uint64_t> mapIndex{}; // actual local runtime map index, not a path
+    const SceneContext* scene=nullptr; // borrowed immutable snapshot, serial checked
 };
 inline std::optional<std::string> agentClipboardText(const Annotation& a,
                                                     const ClipboardContext& ctx) {
@@ -243,7 +273,21 @@ inline std::optional<std::string> agentClipboardText(const Annotation& a,
     out << "\nCommit: " << (ctx.commit.empty() ? "unknown" : ctx.commit)
         << "\nCoordinates: normalized image space, top-left origin. "
            "Annotated screenshot is a separate attachment; if absent, request it if needed.\n"
-           "ECS/camera/diagnostics: not included in this format version.\n";
+           "GPU depth/ID picking and component diagnostics: unavailable.\n";
+    const auto* scene=ctx.scene && validSceneContext(*ctx.scene,a.frame) ? ctx.scene : nullptr;
+    if(scene) {
+        const auto vector=[&](const std::array<float,3>& v) {
+            out << "(" << v[0] << "," << v[1] << "," << v[2] << ")";
+        };
+        out << "Camera render-view eye=";vector(scene->cameraEye);
+        out << " target=";vector(scene->cameraTarget);
+        out << " fovY(rad)=" << scene->fovY << " orthographic=" << scene->orthographic << "\n"
+            << "ECS candidates: projected object origins in region bounding boxes; "
+               "may include occluded objects and omit geometry with origins outside the mark. "
+               "IDs are runtime-local, not persistent document IDs.\n";
+        if(scene->truncated) out << "Candidate snapshot truncated.\n";
+    } else out << "Camera/ECS candidates: unavailable or frame serial mismatch.\n";
+    std::size_t emitted=0;
     for (std::size_t i = 0; i < a.strokes.size(); ++i) {
         const auto& s = a.strokes[i];
         const char* name = nullptr;
@@ -265,6 +309,21 @@ inline std::optional<std::string> agentClipboardText(const Annotation& a,
             out << " from=(" << s.points.front().x << "," << s.points.front().y
                 << ") to=(" << s.points.back().x << "," << s.points.back().y << ")";
         out << "\n";
+        if(scene) {
+            std::size_t count=0;
+            for(const auto& e:scene->candidates) {
+                if(e.screen.x<b->left || e.screen.x>b->right ||
+                   e.screen.y<b->top || e.screen.y>b->bottom) continue;
+                if(count>=32 || emitted>=128) {out << "  candidate list truncated\n";break;}
+                ++count;++emitted;
+                out << "  entity=" << e.entity << " index=" << std::uint32_t(e.entity)
+                    << " generation=" << std::uint32_t(e.entity>>32)
+                    << " typeIndex=" << e.type
+                    << " screen=(" << e.screen.x << "," << e.screen.y << ")"
+                    << " viewPosition=(" << e.position[0] << "," << e.position[1] << "," << e.position[2] << ")\n";
+            }
+            if(!count) out << "  no projected origins listed (not proof of empty geometry)\n";
+        }
     }
     out << "\nDeveloper comment:\n" << a.comment << "\n";
     return out.str();
