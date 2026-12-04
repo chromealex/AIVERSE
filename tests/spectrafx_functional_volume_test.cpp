@@ -89,6 +89,7 @@ int main(){
     check(program.parts[0].centerShape.y==5&&program.parts[0].radiusStrength.x==1);
     check(program.parts[0].flags.x==1&&program.masks[0].controls.y==1);
     check(program.lo.y==4&&program.hi.y==6);
+    check(program.parts[0].flags.y==1&&program.parts[0].flags.z==1&&program.minFeature==1);
     check(compileGpuProgram(packed,3.5f,0,program)&&program.count==0);
     packed.globalMaskBits=1;
     check(compileGpuProgram(packed,2,0,program)&&program.parts[0].flags.x==0);
@@ -96,9 +97,28 @@ int main(){
     check(compileGpuProgram(packed,2,1,program)&&program.count==0);
     check(compileGpuProgram(packed,2,2,program)&&program.count==1);
     check(compileGpuProgram(examples::fire(),2,3,program)&&program.count>0);
+    // Compare the conservative packed bounds with the actual CPU sheet support,
+    // including rotation, maximum folds, thickness and all detail tiers.
+    Definition wide;Part front;
+    front.shape=PartShape::Sheet;front.duration=4;front.strength={1,1,1,.5f};
+    front.radius={.3f,.6f,.2f};front.sheet={.73f,.8f,.8f,1.f,4.f};
+    wide.parts[wide.count++]=front;
+    for(uint32_t tier=0;tier<=3;++tier){
+        check(compileGpuProgram(wide,1,tier,program)&&program.count==1);
+        const auto bounds=program.parts[0].flags;
+        check(bounds.y>0&&bounds.y<3&&bounds.z>0&&bounds.z<3);
+        check(std::abs(program.minFeature-.08f)<1e-5f);
+        for(int y=-9;y<=9;y+=3)for(int z=-29;z<=29;++z)for(int x=-29;x<=29;++x){
+            const float xx=.1f*float(x),yy=.1f*float(y),zz=.1f*float(z);
+            if(sheetSupport(xx,yy,zz,1,0,front.taper,front.sheet,tier)>0)
+                check(std::abs(xx)<bounds.y&&std::abs(zz)<bounds.z);
+        }
+    }
     using namespace aiverse::spectra::volume::render_shaders;
     check(kFunctionalMetalSource.find("device const float4* cells [[buffer(0)]]")!=std::string::npos);
     check(kFunctionalGLSLSource.find("float4 cells[];")!=std::string::npos);
     check(kFunctionalGLSLSource.find("float4 functionalAt(float3 p FIELD_ARG){")!=std::string::npos);
     check(kGLSLSource.find("Cell cells[];")!=std::string::npos);
+    check(kFunctionalGLSLSource.find("volumeUpper(u.domain,n FIELD_PASS)")!=std::string::npos);
+    check(kFunctionalMetalSource.find("abs(n.x)>=flags.y")!=std::string::npos);
 }
