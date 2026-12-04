@@ -1361,6 +1361,7 @@
         {
           "status": "in-progress",
           "date": "2026-11-29",
+          "id": "planar-mirrors",
           "title": "Плоские зеркала на стенах и потолках",
           "titleEn": "Planar mirrors on walls and ceilings",
           "text": "На Mac с Metal в зеркале видны предметы перед ним, а объекты за стеной скрыты. Остаётся сравнить изображение на другом аппаратном GPU.",
