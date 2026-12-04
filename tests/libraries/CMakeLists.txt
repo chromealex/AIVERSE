@@ -317,3 +317,13 @@ else()
     target_compile_options(aiverse_enhanced_rts_input_tests PRIVATE -Wall -Wextra -Werror -pedantic)
 endif()
 add_test(NAME library_enhanced_rts_input COMMAND aiverse_enhanced_rts_input_tests)
+
+# Universal AI pure planning policies; full ECS acceptance is tracked separately.
+add_executable(aiverse_behavior_planning_tests behavior_planning_tests.cpp)
+target_link_libraries(aiverse_behavior_planning_tests PRIVATE AIVERSE::lib_behavior)
+if(MSVC)
+    target_compile_options(aiverse_behavior_planning_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(aiverse_behavior_planning_tests PRIVATE -Wall -Wextra -Werror -pedantic)
+endif()
+add_test(NAME library_behavior_planning COMMAND aiverse_behavior_planning_tests)
