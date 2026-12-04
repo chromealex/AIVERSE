@@ -37,4 +37,15 @@ for name, change in checks:
     bad = copy.deepcopy(examples[name])
     change(bad)
     assert not validators[name].is_valid(bad), name
-print("PASS: 5 valid samples; 16 malformed schema cases rejected")
+shared = json.loads((ROOT / "examples/libraries/behavior/shared-planning.json").read_text())
+validators["planning"].validate(shared)
+for change in (
+    lambda d: d["sharedBudget"].pop("planning"),
+    lambda d: d["sharedBudget"].update(learned=-1),
+    lambda d: d["capture"].update(labels=[1, 1]),
+    lambda d: d["capture"].update(capacity=4097),
+):
+    bad = copy.deepcopy(shared)
+    change(bad)
+    assert not validators["planning"].is_valid(bad)
+print("PASS: 6 valid samples; 20 malformed schema cases rejected")
