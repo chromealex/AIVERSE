@@ -4,9 +4,14 @@
   "owner": "studio",
   "changed_paths": [
     "CMakeLists.txt",
+    "apps/client/GameClient.cpp",
+    "apps/client/GameClient.h",
+    "apps/client/MarkupDebugHost.h",
+    "apps/client/main.cpp",
     "docs/livepatch.md",
     "engine/livepatch/LivePatchSession.h",
     "engine/livepatch/LivePatchSettingsAdapter.h",
+    "engine/livepatch/PausedFrame.h",
     "skills/core/aiverse-hot-reload/SKILL.md",
     "tests/livepatch/livepatch_session.cpp"
   ],
@@ -19,7 +24,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Portable paused-session transaction coordinator and reversible typed HotReload settings adapter implemented; packaged client, MARKUP, remote authentication/transport and resource-owner integration pending.",
+      "note": "Stage 2: one-shot Debug-only guarded paused presentation frame wired to MARKUP refresh with separate before/after texture. Existing HotReload coordinator is not yet bound to runtime; actual resource patching, authentication and relay pending.",
       "evidence": []
     },
     "architecture": {
@@ -69,7 +74,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Portable source only; no packaged Debug/Release or hardware acceptance.",
+      "note": "Source only: standalone Debug primary game client; excludes unsupported sessions; no packaged or hardware acceptance.",
       "evidence": []
     },
     "dependencies": {
@@ -89,7 +94,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "CTest livepatch_session registered; not compiled or run.",
+      "note": "Portable livepatch_session CTest covers transaction and paused-frame identity contract; not compiled or run. Native paused-render authority invariant and GPU acceptance unverified.",
       "evidence": []
     },
     "handoff": {
