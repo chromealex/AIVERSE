@@ -285,6 +285,10 @@ public:
         mapCapture_=MapCapture{document,options,std::move(callback)};
     }
     void cancelMapCapture() { mapCapture_.reset(); }
+    // Render-owner-only. Drive queued texture readbacks on a dedicated
+    // offscreen device without acquiring/presenting a native surface.
+    bool serviceMapCaptureReadback();
+    bool previewResourcesIdle();
     void renderMapOutput(const StudioSceneDocument& document,int width,int height,const std::function<void(int,int)>& draw);
     void captureNextFrame(gfx::Device::CaptureFn callback) { lastFrameSignature_=0; device_->captureNextFrame(std::move(callback)); }
     void setCaveGlobe(std::string body,const std::string& project,const std::string& map);

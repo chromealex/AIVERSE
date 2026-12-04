@@ -18,9 +18,11 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "C++ session API exists; native renderer and extension bridge not connected.",
+      "note": "Independent native StudioScene render slots and readback service implemented; actual native GPU and host bridge not run.",
       "evidence": [
-        "apps/studio-native/StudioPreviewSessions.h"
+        "apps/studio-native/StudioPreviewRenderer.h",
+        "apps/studio-native/StudioPreviewRenderer.cpp",
+        "apps/studio-native/StudioPreviewReadback.h"
       ]
     },
     "skill": {
@@ -80,9 +82,9 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Exact committed stage-1 core and test passed standalone GCC and Clang Linux Release checks; full checkout CMake/CTest and native host acceptance not run.",
+      "note": "Stage 1 focused tests recorded; stage 2 native build, CTest and GPU tests not run.",
       "evidence": [
-        "apps/studio-native/tests/StudioPreviewSessionsTests.cpp",
+        "apps/studio-native/tests/StudioPreviewReadbackTests.cpp",
         "docs/agent-handoffs/studio-preview-sessions-stage1.md"
       ]
     },
@@ -111,7 +113,14 @@
     "apps/studio-native/StudioPreviewSessions.h",
     "apps/studio-native/tests/StudioPreviewSessionsTests.cpp",
     "apps/studio-native/CMakeLists.txt",
-    "docs/agent-handoffs/studio-preview-sessions-stage1.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage1.md",
+    "apps/studio-native/StudioPreviewReadback.h",
+    "apps/studio-native/StudioScene.h",
+    "apps/studio-native/StudioScene.cpp",
+    "apps/editor/core/SceneScreenshotOptions.h",
+    "apps/studio-native/StudioPreviewRenderer.h",
+    "apps/studio-native/StudioPreviewRenderer.cpp",
+    "apps/studio-native/tests/StudioPreviewReadbackTests.cpp"
   ],
   "traits": {
     "editable": false,

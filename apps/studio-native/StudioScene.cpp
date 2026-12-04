@@ -3798,6 +3798,16 @@ void StudioScene::renderMapOutput(const StudioSceneDocument& document,int width,
     if(request.callback)request.callback(0,0,{});
 }
 
+bool StudioScene::serviceMapCaptureReadback() {
+    if(!device_||!device_->gpuHealthy()||!device_->supportsOffscreenFrames()||
+       !device_->beginOffscreenFrame())return false;
+    device_->endFrame();
+    return true;
+}
+bool StudioScene::previewResourcesIdle() {
+    return device_&&device_->waitForResourceIdle();
+}
+
 void StudioScene::beginMapOutput(int width,int height) {
     if(!captureOutput_){beginDeviceFrame(width,height);return;}
     if(width!=captureWidth_ || height!=captureHeight_ || !captureColor_.valid() || !captureDepth_.valid()){

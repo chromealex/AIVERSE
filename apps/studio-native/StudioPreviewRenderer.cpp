@@ -1,0 +1,146 @@
+#include "StudioPreviewRenderer.h"
+#include "StudioScene.h"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <stdexcept>
+
+namespace aiverse::studio {
+struct StudioPreviewRenderer::Slot {
+    std::unique_ptr<StudioScene> scene;
+    std::optional<StudioSceneDocument> cachedDocument;
+    Id cachedSession=0;
+    std::optional<StudioPreviewSessions::Frame> frame;
+    Snapshot source;
+    std::shared_ptr<StudioPreviewReadback> readback;
+    std::chrono::steady_clock::time_point deadline;
+    std::string error;
+    bool submitted=false;
+};
+StudioPreviewRenderer::StudioPreviewRenderer(DeviceFactory factory):factory_(std::move(factory)){
+    if(!factory_)throw std::invalid_argument("Preview device factory required");
+    for(auto& slot:slots_)slot=std::make_unique<Slot>();
+}
+StudioPreviewRenderer::~StudioPreviewRenderer(){
+    // The host normally calls shutdown on the render owner. If a device
+    // cannot prove retirement, quarantine its scene rather than destroy
+    // resources still referenced by submitted GPU work.
+    try{if(shutdown())return;}catch(...){}
+    for(auto& slot:slots_)if(slot)(void)slot->scene.release();
+}
+StudioPreviewRenderer::Id StudioPreviewRenderer::open(Id owner,const StudioSceneDocument& document,const Camera& camera){
+    if(stopping_)throw std::runtime_error("Preview renderer stopping");
+    return sessions_.open(owner,document,camera);
+}
+void StudioPreviewRenderer::update(Id owner,Id session,const StudioSceneDocument& document,const Camera& camera){
+    if(stopping_)throw std::runtime_error("Preview renderer stopping");
+    sessions_.update(owner,session,document,camera);
+}
+std::optional<StudioPreviewRenderer::Id> StudioPreviewRenderer::submit(Id owner,Id session,int width,int height,Snapshot source){
+    if(stopping_)throw std::runtime_error("Preview renderer stopping");
+    if(width<2||height<2||!source.map||source.map->path!=source.document.path||
+       source.map->revision!=source.document.revision||!std::isfinite(source.levelHeight)||source.levelHeight<=0)
+        throw std::invalid_argument("Invalid native preview snapshot");
+    auto slot=std::find_if(slots_.begin(),slots_.end(),[&](const auto& s){return !s->frame&&s->cachedSession==session;});
+    if(slot==slots_.end())slot=std::find_if(slots_.begin(),slots_.end(),[](const auto& s){return !s->frame;});
+    if(slot==slots_.end())return std::nullopt;
+    auto readback=std::make_shared<StudioPreviewReadback>(width,height);
+    auto frame=sessions_.begin(owner,session,width,height);
+    if(!frame)return std::nullopt;
+    if(frame->document!=source.document){
+        sessions_.finish(frame->ticket);
+        throw std::invalid_argument("Preview snapshot generation changed");
+    }
+    auto& job=**slot;
+    job.frame=std::move(frame);
+    job.source=std::move(source);
+    job.error.clear();
+    job.submitted=false;
+    job.deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+    job.readback=std::move(readback);
+    return job.frame->ticket;
+}
+std::vector<StudioPreviewRenderer::Output> StudioPreviewRenderer::poll(){
+    std::vector<Output> outputs;
+    if(stopping_)return outputs;
+    for(auto& slot:slots_){
+        auto& job=*slot;
+        if(!job.frame)continue;
+        auto& frame=*job.frame;
+        if(!job.submitted&&job.error.empty()){
+            try{
+                if(job.scene&&(job.cachedDocument!=frame.document||job.cachedSession!=frame.session)){
+                    if(!job.scene->previewResourcesIdle())continue;
+                    job.scene.reset();job.cachedDocument.reset();job.cachedSession=0;
+                }
+                if(!job.scene){
+                    auto device=factory_();
+                    if(!device||!device->supportsOffscreenFrames()||!device->gpuHealthy())
+                        throw std::runtime_error("Native offscreen preview unavailable");
+                    job.scene=std::make_unique<StudioScene>(std::move(device));
+                    job.cachedDocument=frame.document;job.cachedSession=frame.session;
+                }
+                // The normal map model streamer is shared, not reimplemented.
+                job.scene->preloadSceneModels(*job.source.map,job.source.fpsProject,job.source.levelHeight,
+                                              frame.document.project,job.source.rules);
+                const auto load=job.scene->modelLoadProgress();
+                if(load.done<load.total && std::chrono::steady_clock::now()<job.deadline)continue;
+                if(load.done<load.total)throw std::runtime_error("Preview models did not finish loading");
+                job.scene->setPostPreview(frame.document.project,job.source.gamePost,
+                    job.source.map->data.extra["postfx"],render::PrismaQuality::High,true);
+                editor::SceneScreenshotOptions options;
+                options.clean=true;options.width=frame.width;options.height=frame.height;
+                options.x=float(frame.camera.x);options.y=float(frame.camera.y);options.z=float(frame.camera.z);
+                options.distance=float(frame.camera.distance);options.yaw=float(frame.camera.yaw);options.pitch=float(frame.camera.pitch);
+                options.ortho=frame.camera.ortho;
+                const auto result=job.readback;
+                job.scene->requestMapCapture(frame.document,options,[result](int w,int h,std::vector<uint8_t> rgba){
+                    result->complete(w,h,std::move(rgba));
+                });
+                job.submitted=true;
+                job.scene->renderMapOutput(frame.document,frame.width,frame.height,[&](int w,int h){
+                    job.scene->frame(w,h,*job.source.map,job.source.fpsProject,"","",Json::object(),0,
+                                     job.source.levelHeight,frame.document.project,job.source.rules);
+                });
+            }catch(const std::exception& e){job.error=e.what();if(job.scene)job.scene->cancelMapCapture();}
+        }
+        if(job.submitted&&!job.readback->ready()&&job.error.empty()){
+            try{
+                if(std::chrono::steady_clock::now()>=job.deadline)job.error="Native preview readback timed out";
+                else if(!job.scene->serviceMapCaptureReadback())job.error="Native preview readback unavailable";
+            }catch(const std::exception& e){job.error=e.what();}
+        }
+        if(job.error.empty()&&!job.readback->ready())continue;
+        // A failure callback may be synchronous, even after commands were
+        // submitted. Never release the ticket until the queue is retired.
+        if(job.scene&&!job.scene->previewResourcesIdle())continue;
+        auto pixels=job.readback->take();
+        if(job.error.empty()&&(!pixels||pixels->rgba.empty()))job.error="Native preview returned no pixels";
+        if(sessions_.finish(frame.ticket))
+            outputs.push_back({frame,pixels?std::move(*pixels):StudioPreviewReadback::Result{},job.error});
+        job.frame.reset();job.source={};job.readback.reset();
+        if(!job.error.empty()){job.scene.reset();job.cachedDocument.reset();job.cachedSession=0;}
+        job.error.clear();job.submitted=false;
+    }
+    return outputs;
+}
+void StudioPreviewRenderer::close(Id owner,Id session){sessions_.close(owner,session);}
+void StudioPreviewRenderer::closeOwner(Id owner){sessions_.closeOwner(owner);}
+void StudioPreviewRenderer::closeProject(const std::string& project){sessions_.closeProject(project);}
+bool StudioPreviewRenderer::shutdown(){
+    stopping_=true;
+    // Do not schedule new draws on shutdown. Retire already recorded work;
+    // no callback captures this or the owning renderer.
+    bool safe=true;
+    for(auto& slot:slots_){
+        if(!slot)continue;
+        if(slot->scene){
+            slot->scene->cancelMapCapture();
+            if(!slot->scene->previewResourcesIdle()){safe=false;continue;}
+        }
+        if(slot->frame){sessions_.finish(slot->frame->ticket);slot->frame.reset();}
+        slot->readback.reset();slot->source={};slot->scene.reset();slot->cachedDocument.reset();slot->cachedSession=0;
+    }
+    return safe;
+}
+}

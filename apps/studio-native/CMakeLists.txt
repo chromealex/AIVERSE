@@ -6,7 +6,7 @@
 # Shared terrain preview headers expose Caverns collision value types.
 include_directories("${PROJECT_SOURCE_DIR}/third_party/box3d/include")
 set(AIVERSE_STUDIO_SOURCES StudioHost.cpp StudioScene.cpp StudioGameSurface.cpp StudioFacialGpuPreview.cpp
-    StudioSession.cpp StudioAssetCatalog.cpp StudioAssetTransfers.cpp)
+    StudioSession.cpp StudioAssetCatalog.cpp StudioAssetTransfers.cpp StudioPreviewRenderer.cpp)
 # GCC's Release optimizer can exceed the memory available for a single
 # translation unit in the project Studio build. Keep these large dispatch
 # and preview files buildable on an 8 GiB Linux host.
@@ -355,6 +355,12 @@ if(AIVERSE_BUILD_TESTS AND APPLE)
     target_include_directories(aiverse_studio_preview_sessions_tests PRIVATE "${PROJECT_SOURCE_DIR}")
     add_test(NAME studio_preview_sessions COMMAND aiverse_studio_preview_sessions_tests)
     set_tests_properties(studio_preview_sessions PROPERTIES LABELS "EDITOR")
+    add_executable(aiverse_studio_preview_readback_tests tests/StudioPreviewReadbackTests.cpp)
+    target_include_directories(aiverse_studio_preview_readback_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    find_package(Threads REQUIRED)
+    target_link_libraries(aiverse_studio_preview_readback_tests PRIVATE Threads::Threads)
+    add_test(NAME studio_preview_readback COMMAND aiverse_studio_preview_readback_tests)
+    set_tests_properties(studio_preview_readback PROPERTIES LABELS "EDITOR")
     add_executable(aiverse_studio_render_thread_tests tests/StudioRenderThreadTests.cpp)
     target_include_directories(aiverse_studio_render_thread_tests PRIVATE "${PROJECT_SOURCE_DIR}")
     find_package(Threads REQUIRED)
