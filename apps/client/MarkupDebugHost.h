@@ -349,7 +349,7 @@ private:
         // Only this pre-render owner hook can mutate the appearance.
         const auto barrier=patchBarrier();
         if(action==PatchAction::Preview) {
-            if(patchUsed_||!bridge_.proposalReady()||bridge_.proposalId()!=patchActionId_||
+            if(patchUsed_||refreshShot_||refreshRequested_||!bridge_.proposalReady()||bridge_.proposalId()!=patchActionId_||
                !authority_.materialAdapter||!barrier.ownerSafePoint){
                 status_="Preview refused: current paused owner unavailable.";return;
             }
@@ -368,7 +368,13 @@ private:
             } else if(r==R::PublishFailed) {
                 bridge_.finishProposal(patchActionId_,"failed");patchUsed_=true;
                 status_="Material publication refused; original retained.";
-            } else status_="LivePatch publication unresolved; resume blocked.";
+            } else {
+                // A failed barrier after staging must not strand the
+                // prepared object when nothing was published.
+                if(patchSession_.phase()==livepatch::Phase::Staged)
+                    (void)patchSession_.discard(barrier,patchActionId_);
+                status_="LivePatch publication refused or unresolved.";
+            }
             return;
         }
         if(action==PatchAction::Reject) {
@@ -522,7 +528,7 @@ private:
         const auto avail=ImGui::GetContentRegionAvail();
         float controls=platform::isTouchDevice()?325.f:265.f;
 #if defined(AIVERSE_BRIDGE_ORIGIN)
-        controls+=100.f;
+        controls+=160.f;
 #endif
         const float h=std::max(1.f,avail.y-controls-platform::softKeyboardHeight());
         const float scale=std::max(0.001f,std::min(avail.x/float(key_.width),h/float(key_.height)));
@@ -594,7 +600,7 @@ private:
                 if(bridge_.proposalReady()&&patchSession_.phase()==livepatch::Phase::Idle&&!patchUsed_) {
                     ImGui::TextWrapped("Proposal: %s",bridge_.proposalDescription().c_str());
                     ImGui::TextUnformatted("Shared material appearance; preview before accepting.");
-                    if(ImGui::Button("Preview patch")) {
+                    if(!refreshShot_&&!refreshRequested_&&ImGui::Button("Preview patch")) {
                         patchAction_=PatchAction::Preview;patchActionId_=bridge_.proposalId();
                     }
                     ImGui::SameLine();if(ImGui::Button("Reject")) {
