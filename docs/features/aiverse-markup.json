@@ -25,6 +25,7 @@
     "engine/view/game/GameViewDraw.cpp",
     "platform/android/template/app/src/debug/AndroidManifest.xml",
     "platform/android/template/app/src/debug/java/com/aiverse/platform/MarkupClipboardProvider.java",
+    "tests/markup/markup_opaque_native.cpp",
     "tests/markup/markup_session.cpp"
   ],
   "traits": {
@@ -36,7 +37,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Standalone Debug annotation/clipboard, frame-tagged scene context, bounded renderer-native opaque metadata replay wired to the primary game capture. Only eligible Metal/Vulkan scenes, full matching native resolution and supported opaque command roster; unsupported geometry and post-processing coverage remain pending. No runtime verification.",
+      "note": "Standalone Debug annotation/clipboard, frame-tagged scene context, bounded renderer-native opaque metadata replay wired to the primary game capture. Only eligible Metal/Vulkan scenes, full matching native resolution and supported opaque command roster; unsupported geometry and post-processing coverage remain pending. Renderer producer verified by the headless Metal fixture; no interactive client run.",
       "evidence": []
     },
     "architecture": {
@@ -86,7 +87,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Source only: PNG clipboard adapters for macOS/iOS/Windows/Android; Linux/Web fallback. Native opaque replay restricted to compatible Metal/Vulkan paths. No packaged or hardware acceptance.",
+      "note": "Native opaque replay verified headless on macOS Metal (Apple M3 Ultra) only. PNG clipboard adapters macOS/iOS/Windows/Android source only; Linux/Web fallback. Vulkan desktop variant registered (markup_opaque_vulkan) but not run; Android A05s pending. No packaged acceptance.",
       "evidence": []
     },
     "dependencies": {
@@ -106,8 +107,10 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Session, raster/PNG, frame context, synthetic ID/depth and native metadata decoder fixture registered in CTest; not compiled or run.",
-      "evidence": []
+      "note": "Mac (M3 Ultra, Debug arm64) at 20cc1cb53: markup_session and markup_opaque_metal passed (native Metal opaque replay: exact ID/depth/HDR colour parity, main-pass HDR/depth restore, stale capture, identity refresh, fallbacks, target retirement). Remaining feature tests (packaged Debug/Release client, Android/Vulkan device, clipboard) not run.",
+      "evidence": [
+        "docs/evidence/markup/stage4a-mac-20cc1cb53.log"
+      ]
     },
     "handoff": {
       "status": "not_run",
@@ -131,5 +134,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/markup/stage4a-mac-20cc1cb53.json"
+  ]
 }
