@@ -20,6 +20,9 @@ struct SceneScreenshotOptions {
     bool clean=false;
     int width=0,height=0;
     std::optional<float> x,y,z,distance,pitch,yaw;
+    // Internal preview session projection override; existing screenshot
+    // requests retain the authored viewport projection by default.
+    std::optional<bool> ortho;
 
     static SceneScreenshotOptions parse(const Json& args,bool scene) {
         SceneScreenshotOptions options;
@@ -62,6 +65,7 @@ struct SceneScreenshotOptions {
         constexpr float radians=0.01745329252f;
         if(pitch)base.pitch=std::clamp(*pitch,-89.f,89.f)*radians;
         if(yaw)base.yaw=*yaw*radians;
+        if(ortho)base.ortho=*ortho;
         return base;
     }
 };

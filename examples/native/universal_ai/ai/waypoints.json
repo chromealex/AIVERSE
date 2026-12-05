@@ -1,0 +1,204 @@
+{
+  "schema": 1,
+  "tickCredits": 8960,
+  "desiredPeriod": 1,
+  "sharedBudget": {
+    "planning": 128,
+    "environment": 0,
+    "influence": 0,
+    "director": 0,
+    "learned": 512,
+    "social": 0,
+    "negotiation": 0,
+    "motivation": 256,
+    "group": 256,
+    "prediction": 128,
+    "counterfactual": 512
+  },
+  "definitions": [
+    {
+      "id": 1,
+      "kind": "goap",
+      "stateBudget": 32,
+      "workBudget": 128,
+      "actions": [
+        {
+          "id": 1,
+          "cost": 1,
+          "requires": {
+            "no": "1"
+          },
+          "set": "1"
+        },
+        {
+          "id": 2,
+          "cost": 1,
+          "requires": {
+            "yes": "1",
+            "no": "2"
+          },
+          "set": "2"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "kind": "htn",
+      "stateBudget": 32,
+      "workBudget": 128,
+      "actions": [
+        {
+          "id": 1,
+          "cost": 1,
+          "requires": {
+            "no": "1"
+          },
+          "set": "1"
+        },
+        {
+          "id": 2,
+          "cost": 1,
+          "requires": {
+            "yes": "1",
+            "no": "2"
+          },
+          "set": "2"
+        }
+      ],
+      "root": 100,
+      "methods": [
+        {
+          "id": 1,
+          "task": 100,
+          "requires": {
+            "yes": "3"
+          },
+          "subtasks": []
+        },
+        {
+          "id": 2,
+          "task": 100,
+          "requires": {
+            "yes": "1",
+            "no": "2"
+          },
+          "subtasks": [
+            2
+          ]
+        },
+        {
+          "id": 3,
+          "task": 100,
+          "requires": {
+            "no": "1"
+          },
+          "subtasks": [
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "kind": "tree",
+      "stateBudget": 32,
+      "workBudget": 128,
+      "actions": [
+        {
+          "id": 1,
+          "cost": 1,
+          "requires": {
+            "no": "1"
+          },
+          "set": "1"
+        },
+        {
+          "id": 2,
+          "cost": 1,
+          "requires": {
+            "yes": "1",
+            "no": "2"
+          },
+          "set": "2"
+        }
+      ],
+      "nodes": [
+        {
+          "kind": "selector",
+          "children": [
+            1,
+            2,
+            3
+          ]
+        },
+        {
+          "kind": "condition",
+          "condition": {
+            "yes": "3"
+          }
+        },
+        {
+          "kind": "intent",
+          "action": 2
+        },
+        {
+          "kind": "intent",
+          "action": 1
+        }
+      ]
+    }
+  ],
+  "livingProfiles": [
+    {
+      "id": 1,
+      "traits": [
+        900,
+        500,
+        100,
+        500,
+        500,
+        500
+      ],
+      "recoveryPerTick": 1,
+      "memory": {
+        "capacity": 32,
+        "decayInterval": 1000,
+        "decayPerInterval": 1
+      }
+    },
+    {
+      "id": 2,
+      "traits": [
+        100,
+        500,
+        900,
+        500,
+        500,
+        520
+      ],
+      "recoveryPerTick": 1,
+      "memory": {
+        "capacity": 32,
+        "decayInterval": 1000,
+        "decayPerInterval": 1
+      }
+    },
+    {
+      "id": 3,
+      "traits": [
+        900,
+        500,
+        100,
+        500,
+        500,
+        540
+      ],
+      "recoveryPerTick": 1,
+      "memory": {
+        "capacity": 32,
+        "decayInterval": 1000,
+        "decayPerInterval": 1
+      }
+    }
+  ]
+}

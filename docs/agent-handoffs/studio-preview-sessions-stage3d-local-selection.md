@@ -1,0 +1,8 @@
+# Studio independent preview — Stage 3d local selection and Lua events
+
+Base d96cea4e, feature/studio-preview-sessions.
+
+- Session registry retains one selection id, captures it in each frame ticket; selection changes bump generation, document/rules invalidation clears it, camera-only changes retain it. Renderer select uses the existing delivered-frame picker, then updates the owner-bound session and prunes stale output. No arbitrary object ID is accepted from browser pick. Native clean capture enables only selected silhouette paths, not general editor gizmos; selection is passed to the private Scene. Main Scene selection/undo remains untouched.
+- Picking returns bounded read-only metadata for map entities (type, authored asset, owner, X/Z, optional planet body/face, component names). Non-map proxies return identity only. HTML5 panel shows a read-only selection summary and requests new outline frame. No component edits.
+- Lua widget can bind an extensionWidget id at open; successful native pick calls project-local on_preview_pick(ctx,id,hit), with server-derived hit identity, map/revision and ticket/generation. Optional return string is a local status, never an editor command. This is the existing trusted shell / project-local Lua API, not package-scoped authorization. Shared WebView code remains trusted. 
+- Native and TypeScript builds, selection-outline GPU acceptance, Lua event runtime and cross-window tests NOT RUN. Existing CPU picking limitations, combined lighting proxy outline limitations, package authorization, MCP/skills remain open. No main merge or Hospital pin change.

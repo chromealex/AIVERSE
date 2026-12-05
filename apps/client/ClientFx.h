@@ -23,8 +23,12 @@ public:
     void drawChainBeams(render::Renderer3D&, const render::Camera&) const {}
     void addLights(render::LightSystem&) {}
     void prepareGpuFrame(float, const render::Camera&) {}
+    bool prepareGpuLiveAppearanceFrame(){return true;}
+    bool gpuLiveAppearanceFrameReady()const{return true;}
+    void renderPreparedGraphPool(const render::Lighting&,render::Renderer3D*){}
     void prepareGraphGpuFrame(Simulation&,const game::GameScene&,const render::Camera&,const render::mat4&,int,int,float) {}
-    void contributeVolumes(render::Prisma&) {}
+    void contributeVolumes(render::Prisma&,uint64_t=0) {}
+    void retainVolumeViews(const std::vector<Entity>&) {}
     void renderGpu(const render::mat4&, const render::Camera&) {}
     void render(const render::Lighting&,render::Renderer3D* = nullptr) {}
     void renderPrepared(const render::Camera3D&, const render::mat4&, int, int, const render::Lighting&,render::Renderer3D* = nullptr) {}
@@ -78,6 +82,11 @@ public:
     // ("ability:<id>"). Call before startMatch with the composed rules JSON.
     void configureEntityEffects(const Json& rulesJson, const Json& map);
     const fx::SpectraFxEntityEffects& entityEffects() const { return entities_; }
+    // Register native functional definitions before collecting scene sources.
+    bool registerFunctionalVolume(const std::string& name,const spectra::functional::SceneFunctionalAsset& asset){return graphVolumes_.registerFunctionalAsset(name,asset);}
+    void unregisterFunctionalVolume(const std::string& name){graphVolumes_.unregisterFunctionalAsset(name);}
+    bool setFunctionalVolumeSettings(const spectra::volume::Material& material,const spectra::volume::RenderSettings& settings){return graphVolumes_.setFunctionalSettings(material,settings);}
+    const spectra::functional::SceneFunctionalStats& functionalVolumeStats()const{return graphVolumes_.functionalStats();}
     void stopMatch();
     // Planet maps: particles in the camera body's local space (GameView::planetFxSpace); call before update().
     void setPlanetView(const game::GameView* view);
@@ -94,11 +103,17 @@ public:
     // Opt-in SpectraFX GPU effects: call once before Renderer3D::beginScene,
     // inside beginFrame and outside all GPU render/compute passes.
     void prepareGpuFrame(float dt,const render::Camera& camera);
+    bool prepareGpuLiveAppearanceFrame(){return !gpuPlayback_||planet_||gpuPlayback_->prepareLiveAppearanceFrame();}
+    bool gpuLiveAppearanceFrameReady()const{return (!gpuPlayback_||planet_||gpuPlayback_->liveAppearanceFrameReady())&&graphVolumes_.liveAppearanceFrameReady()&&graphVolumetricParticles_.liveAppearanceFrameReady()&&graphPool_.liveAppearanceFrameReady()&&graphPoolPreviewReady_;}
+    void renderPreparedGraphPool(const render::Lighting& lighting,render::Renderer3D* renderer){
+        graphPoolPreviewReady_=!graphPool_.ready()||(!graphPoolResetPending_&&graphPool_.drawPrepared({lighting.fogColor,lighting.fogDensity},renderer));
+    }
     void prepareGraphGpuFrame(Simulation& sim,const game::GameScene& scene,
         const render::Camera& camera,const render::mat4& viewProj,int width,int height,float dt);
     // Draw GPU-owned billboards in the still open scene pass, after render().
     void renderGpu(const render::mat4& viewProj, const render::Camera& camera);
-    void contributeVolumes(render::Prisma& prisma);
+    void contributeVolumes(render::Prisma& prisma,uint64_t viewKey=0);
+    void retainVolumeViews(const std::vector<Entity>& views);
     // After Renderer3D::render(): draws into the still open main pass.
     void render(const render::Lighting& lighting,render::Renderer3D* renderer=nullptr);
     // Reorient and draw already updated particles for another LENS camera.
@@ -116,6 +131,73 @@ public:
     bool hasReactiveGeometry() const { return ps_.hasReactiveGeometry(); }
     void renderReactive(gfx::Device& dev, gfx::TextureHandle depth, int w, int h) { ps_.renderReactive(dev, depth, w, h); }
     fx::ParticleSystem& particles() { return ps_; }
+    const fx::ParticleSystem& particles() const { return ps_; }
+    std::vector<fx::LiveFxTarget> gpuLiveAppearanceTargets() const {
+        auto result=gpuPlayback_?gpuPlayback_->liveAppearanceTargets():std::vector<fx::LiveFxTarget>{};
+        if(!graphPoolResetPending_)for(auto& t:graphPool_.liveAppearanceTargets())result.push_back(std::move(t));
+        return result;
+    }
+    std::optional<fx::LiveFxTarget> gpuLiveAppearanceTarget(uint64_t publication) const {
+        if(gpuPlayback_)if(auto t=gpuPlayback_->liveAppearanceTarget(publication))return t;
+        return graphPoolResetPending_?std::nullopt:graphPool_.liveAppearanceTarget(publication);
+    }
+    bool publishGpuLiveAppearance(uint64_t publication,uint64_t version,const fx::LiveFxAppearance& value) {
+        if(gpuPlayback_&&gpuPlayback_->publishLiveAppearance(publication,version,value))return true;
+        return !graphPoolResetPending_&&graphPool_.publishLiveAppearance(publication,version,value);
+    }
+    std::vector<fx::LiveFxTarget> volumeLiveAppearanceTargets() const {return graphVolumes_.liveAppearanceTargets();}
+    std::optional<fx::LiveFxTarget> volumeLiveAppearanceTarget(uint64_t publication) const {
+        return graphVolumes_.liveAppearanceTarget(publication);
+    }
+    bool publishVolumeLiveAppearance(uint64_t publication,uint64_t version,const fx::LiveFxAppearance& value) {
+        return graphVolumes_.publishLiveAppearance(publication,version,value);
+    }
+    std::vector<fx::LiveFxTarget> volumeParticleLiveAppearanceTargets() const {return graphVolumetricParticles_.liveAppearanceTargets();}
+    std::optional<fx::LiveFxTarget> volumeParticleLiveAppearanceTarget(uint64_t publication) const {
+        return graphVolumetricParticles_.liveAppearanceTarget(publication);
+    }
+    bool publishVolumeParticleLiveAppearance(uint64_t publication,uint64_t version,const fx::LiveFxAppearance& value) {
+        return graphVolumetricParticles_.publishLiveAppearance(publication,version,value);
+    }
+    std::vector<fx::LiveGraphEmissionTarget> liveEmissionTargets()const{
+        return graphPoolResetPending_?std::vector<fx::LiveGraphEmissionTarget>{}:graphPool_.liveEmissionTargets();
+    }
+    std::optional<fx::LiveGraphEmissionTarget> liveEmissionTarget(uint64_t publication)const{
+        return graphPoolResetPending_?std::nullopt:graphPool_.liveEmissionTarget(publication);
+    }
+    bool publishLiveEmission(uint64_t publication,uint64_t version,const fx::LiveGraphEmission& value){
+        return !graphPoolResetPending_&&graphPool_.publishLiveEmission(publication,version,value);
+    }
+    std::vector<fx::LiveSpawnEmissionTarget> liveSpawnEmissionTargets()const{
+        return gpuPlayback_&&!planet_?gpuPlayback_->liveSpawnEmissionTargets():std::vector<fx::LiveSpawnEmissionTarget>{};
+    }
+    std::optional<fx::LiveSpawnEmissionTarget> liveSpawnEmissionTarget(uint64_t publication)const{
+        return gpuPlayback_&&!planet_?gpuPlayback_->liveSpawnEmissionTarget(publication):std::nullopt;
+    }
+    bool publishLiveSpawnEmission(uint64_t publication,uint64_t version,const fx::LiveSpawnEmission& value){
+        return gpuPlayback_&&!planet_&&gpuPlayback_->publishLiveSpawnEmission(publication,version,value);
+    }
+    std::vector<spectra::LivePoolProgramTarget> liveProgramTargets()const{
+        return graphPoolResetPending_?std::vector<spectra::LivePoolProgramTarget>{}:graphPool_.liveProgramTargets();
+    }
+    std::optional<spectra::LivePoolProgramTarget> liveProgramTarget(uint64_t publication)const{
+        return graphPoolResetPending_?std::nullopt:graphPool_.liveProgramTarget(publication);
+    }
+    bool publishLiveProgram(uint64_t publication,uint64_t version,const Json& program){
+        return !graphPoolResetPending_&&graphPool_.publishLiveProgram(publication,version,program);
+    }
+    bool rollbackLiveProgram(uint64_t publication,uint64_t version){
+        return !graphPoolResetPending_&&graphPool_.rollbackLiveProgram(publication,version);
+    }
+    std::vector<spectra::LivePoolGraphTarget> liveGraphTargets()const{
+        return graphPoolResetPending_?std::vector<spectra::LivePoolGraphTarget>{}:graphPool_.liveGraphTargets();
+    }
+    std::optional<spectra::LivePoolGraphTarget> liveGraphTarget(uint64_t publication)const{
+        return graphPoolResetPending_?std::nullopt:graphPool_.liveGraphTarget(publication);
+    }
+    bool publishLiveGraph(uint64_t publication,uint64_t version,const Json& graph,const Json& overrides){
+        return !graphPoolResetPending_&&graphPool_.publishLiveGraph(publication,version,graph,overrides);
+    }
     // This host owns particle GPU buffers/atlas AND separate sprite cache.
     // The particle batches only borrow sprite textures from this cache.
     render::GpuOwnedMemoryStats ownedGpuMemoryStats() const {
@@ -172,6 +254,7 @@ private:
     lib::mechanics::SpectraSourceMirror graphSourceMirror_;
     std::unique_ptr<lib::mechanics::SpectraPresentationSystem> graphSources_;
     std::map<std::string,std::string> graphSourceAssets_;
+    std::unordered_set<std::string> functionalFileAssets_;
     std::map<std::string,spectra::volume::Asset> graphVolumeAssets_;
     spectra::volume::SceneVolumeWorld graphVolumes_;
     std::map<std::string,Json> graphVolumetricParticleGraphs_;
@@ -183,6 +266,7 @@ private:
     std::unique_ptr<spectra::GpuEcsAttachmentPresenter> graphGpuSources_;
     std::map<std::string,spectra::InstanceParameterTable> graphGpuSchemas_;
     bool graphPoolOpen_=false,graphPoolResetPending_=false,graphSourcesPrepared_=false;
+    bool graphPoolPreviewReady_=true;
     uint64_t graphSourceEpoch_=1;
     uint64_t graphSourceTick_=0;
     bool graphSourceHaveTick_=false;

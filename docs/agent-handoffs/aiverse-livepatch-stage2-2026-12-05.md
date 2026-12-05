@@ -1,0 +1,15 @@
+# LivePatch Stage 2 — paused presentation refresh
+
+Branch: feature/aiverse-livepatch. Previous HEAD 88b4d9d690de492da787f9d95b6b359e4e5149ed.
+Implementation: 223e030b83ee343154fda849881abb5b9fcd24b9, f230e08c83b2b3f25efb8834371727cdd0b223a4 (GameClient presentation-only branch and state check); 89fa41070a7df06c3dc3ea16b7a4cf194b1e7fcb, 49be68ef33f5be26a4c470b72de5fc722a439e0f (MARKUP UI and standalone refresh); e91921f1ec5194c532ddf7092f2000673431c0d1, 09cdd3d4a4f8ce9f10a63498ce09e959153ce9ca (same-tick frame identity), ab277498371fa7e16a213a31a69a78f32646add0, cecf8072a5eb3e201a8b586083eb5a5a6ffb0ff3 (queued-step/failed-pass guards).
+Fixture 0a6a5cd95359c89861ca661617daee1fff0702d0; manifest a2e79a9cdc1d4df587c53d8b62b48c6f6e8105d8; docs 1f998d8775d06247b30088b77d51eb19e5bf865b.
+
+Changed paths: apps/client/{GameClient.h,GameClient.cpp,MarkupDebugHost.h,main.cpp}, engine/livepatch/PausedFrame.h, tests/livepatch/livepatch_session.cpp, docs/{livepatch.md,features/aiverse-livepatch.json}.
+
+Implemented Debug-only one-shot paused presentation on local already-prepared standalone scene. Guarded shared frame bypasses ordinary simulation/input/network/script/audio/PHYSIS/VFX updates and retains render/resource completion. Compare serialized authoritative state, same sim owner and tick before publishing screenshot; recovery fault blocks resume, step and issue. MARKUP refresh captures one fresh tagged GPU frame at the original tick, stores a separate texture and permits before/after toggle; no rebinding of old marks/metadata. While initial readback pending, no additional ordinary game frames. Resource retirement requires idle proof. Strict refresh key helper tested by source fixture only.
+
+Limits: initial capture still existing paused ordinary frame, not strict refresh path. Shared render code retains stateful presentation operations, temporal and resource updates; serialization comparison is a postcondition, not a proof of full module state or GPU encoder exception recovery. Unsupported local states refuse refresh, no automatic recovery restore. Optional transaction resume callback exists but unset in standalone adapter; Stage 1 session/authentication and actual resource mutation are not wired. No remote relay, no real patch or before/after patch evidence, no export of refreshed image. No full actor/voxel/Studio integration.
+
+Tests NOT RUN. Changes made via GitHub contents API; no local checkout/native compilation/CTest/device/capture acceptance/catalog verification. No main merge or publication. Native test must check tick, checksum, pending commands, actual rendered image, GPU lifetime and unsupported/fault paths.
+
+Next: connect a reversible real material/texture resource owner to Stage 1 transaction and this paused refresh; ensure owner preparation/publish/rollback and resource job polling do not advance simulation; bind actual session resume guard, retain preview until accept/rollback, compare original and changed frame. Then authenticated delivery and package validation. Read owner contracts and do not claim remote live patch until exercised.

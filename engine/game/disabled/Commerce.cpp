@@ -18,7 +18,7 @@ CommerceRules Commerce::parse(const Json& j, const std::vector<std::string>&, ui
     if (j.isObject()) missingModule();
     return {};
 }
-void Commerce::setup(Simulation&, GameCore& m, const Json& rulesJson, const Json&) {
+void Commerce::setup(Simulation&, GameHost& m, const Json& rulesJson, const Json&) {
     m_ = &m;
     if (rulesJson["commerce"].isObject()) missingModule();
 }

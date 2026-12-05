@@ -126,6 +126,8 @@ public:
         if (it != entries_.end() && it->second->initialized)
             it->second->post.setCompositorCameraInputs(inputs);
     }
+    // Borrow only for the current managed camera submission.
+    Prisma* prismaForView(Entity entity){auto it=entries_.find(entity.packed());return it!=entries_.end()&&it->second->initialized?&it->second->post:nullptr;}
     PostProcess* get(Entity entity) {
         auto it=entries_.find(entity.packed());
         if(it==entries_.end() || !it->second->initialized)return nullptr;

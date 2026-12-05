@@ -10,6 +10,8 @@
 #include "apps/studio-native/StudioMapAreaBounds.h"
 #include "apps/studio-native/StudioNatureLayers.h"
 #include "apps/studio-native/StudioSceneDocument.h"
+#include "apps/studio-native/StudioPreviewAssetAudit.h"
+#include "apps/studio-native/StudioPreviewAssetVersions.h"
 #include "engine/fx/SpectraSdfFileIO.h"
 #include <chrono>
 #include <memory>
@@ -286,6 +288,10 @@ public:
         mapCapture_=MapCapture{document,options,std::move(callback)};
     }
     void cancelMapCapture() { mapCapture_.reset(); }
+    // Render-owner-only. Drive queued texture readbacks on a dedicated
+    // offscreen device without acquiring/presenting a native surface.
+    bool serviceMapCaptureReadback();
+    bool previewResourcesIdle();
     void renderMapOutput(const StudioSceneDocument& document,int width,int height,const std::function<void(int,int)>& draw);
     void captureNextFrame(gfx::Device::CaptureFn callback) { lastFrameSignature_=0; device_->captureNextFrame(std::move(callback)); }
     void setCaveGlobe(std::string body,const std::string& project,const std::string& map);
@@ -358,6 +364,12 @@ public:
     std::vector<std::string> takeFinishedThumbnails();
     std::string pick(float x, float y, float width, float height,
                      const editor::MapDoc& map, bool fpsProject) const;
+    // Only the most recently captured offscreen camera; does not change
+    // interactive camera state. Renderer validates ticket and source first.
+    std::optional<std::string> pickPreviewCapture(float x,float y,float width,float height,
+                         const editor::MapDoc& map,bool fpsProject)const;
+    // Bounds of the last captured rigid instance or rendered document proxy.
+    std::optional<std::array<float,4>> previewFocusBounds(const std::string& id)const;
     void orbit(float dx, float dy);
     void zoom(float wheel);
     void pan(float dx, float dy);
@@ -448,6 +460,17 @@ public:
     // budget so the editor stays responsive; the host reports this as load progress.
     struct LoadProgress { int done = 0, total = 0; std::string current; };
     const LoadProgress& modelLoadProgress() const { return loadProgress_; }
+    // Opt-in for independent native preview only; the interactive Scene
+    // continues to permit proxies while assets are being edited.
+    void requirePreviewAssets(bool enabled){
+        strictPreviewAssets_=enabled;
+        if(enabled){camera_.minDistance=.1f;camera_.maxDistance=1000000.f;}
+    }
+    const std::string& previewAssetError()const{return previewAssetAudit_.error();}
+    bool previewAssetsPending()const{
+        return modelsPending_||previewPlanetPending_||loadProgress_.done<loadProgress_.total;
+    }
+    const StudioPreviewAssetVersions& previewAssetVersions()const{return previewAssetVersions_;}
     // Editor selection state supplied by the host before each frame: extra selected
     // ids (outlined), hidden ids (not drawn, not picked), locked ids (not picked), hover.
     void setEditorState(std::set<std::string> selection, std::set<std::string> hidden,
@@ -667,6 +690,8 @@ private:
     std::string planetDragId_;
     uint64_t planetTransformRevision_=0;
     Json planetDragOriginal_,planetDragPlacement_;
+    bool preparePlanetPreview(const editor::MapDoc& doc,const std::string& selectedId,
+                              const std::string& projectPath,const Json& rules,int& body);
     void framePlanet(int width,int height,const editor::MapDoc& doc,const std::string& selectedId,
                      const std::string& projectPath,const Json& rules);
     std::string planetModelProject_;
@@ -757,6 +782,9 @@ private:
     // triangle picking. The draw list and hit list share the exact instances.
     std::map<std::string,std::unique_ptr<render::Model>> documentModels_;
     std::set<std::string> rejectedDocumentModels_;
+    bool strictPreviewAssets_=false,previewPlanetPending_=false;
+    StudioPreviewAssetAudit previewAssetAudit_;
+    StudioPreviewAssetVersions previewAssetVersions_;
     std::map<std::string,std::filesystem::file_time_type> documentModelTimes_;
     std::vector<StudioModelPickInstance> modelInstances_;
     std::optional<editor::TerrainTileSurface> terrainTileSurface_;
@@ -774,6 +802,7 @@ private:
     void setMapOutput(gfx::PassDesc& pass) const;
     void readMapOutput();
     bool cleanMapOutput() const { return captureOutput_ && captureOutput_->options.clean; }
+    bool mapSelectionOutline()const{return !cleanMapOutput()||(strictPreviewAssets_&&!selection_.empty());}
     gfx::TextureHandle thumbColor_, thumbDepth_;
     std::map<std::string,std::unique_ptr<render::Model>> thumbModels_; // models not placed in the map
     void renderThumbnail();
@@ -824,6 +853,9 @@ private:
     // Camera actually submitted/picked: clip planes follow distance, ortho keeps
     // its framing from `distance` while the eye stays inside the depth range.
     render::Camera viewCamera() const;
+    std::optional<render::Camera> previewCaptureCamera_;
+    std::string pickWithCamera(const render::Camera& view,float x,float y,float width,float height,
+                               const editor::MapDoc& map,bool fpsProject)const;
     bool orientationGizmo_ = false;
     TransformTool tool_ = TransformTool::Move;
     StudioRegionBorders regionBorders_;

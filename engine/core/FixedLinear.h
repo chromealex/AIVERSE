@@ -84,7 +84,8 @@ template<size_t N> inline std::optional<FixedMatrix<N>> fxCholesky(const FixedMa
         if(i==j){if(v<pivotMin)return {};l.at(i,j)=fxSqrt(v);if(l.at(i,j)<pivotMin)return {};}
         else l.at(i,j)=v/l.at(j,j);
         if(!fxLinearBounded(l.at(i,j)))return {};
-    }return l;
+    }
+    return l;
 }
 template<size_t N> inline std::optional<Fixed> fxResidualInfinity(const FixedMatrix<N>& a,const std::array<Fixed,N>& x,const std::array<Fixed,N>& b){
     static_assert(N>=1&&N<=16);

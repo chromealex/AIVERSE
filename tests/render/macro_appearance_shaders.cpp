@@ -154,8 +154,8 @@ int main(){
 #if defined(AIVERSE_MACRO_GLSLANG)
         const auto vertex=defs+shaders::kModelVS;
         AIVERSE_TEST_CHECK(compileFragment("#version 300 es\nprecision highp float;\nprecision highp int;\n"+
-                               gfx::colorShaderPrefix(mrt!=0,false)+fragment,300,EEsProfile));
-        AIVERSE_TEST_CHECK(compileFragment("#version 330 core\n"+gfx::colorShaderPrefix(mrt!=0,false)+fragment,330,ECoreProfile));
+                               gfx::colorShaderPrefix(false,mrt!=0)+fragment,300,EEsProfile));
+        AIVERSE_TEST_CHECK(compileFragment("#version 330 core\n"+gfx::colorShaderPrefix(false,mrt!=0)+fragment,330,ECoreProfile));
         gfx::vk::SpirvProgram spv;
         const bool ok=gfx::vk::compileProgram(vertex,fragment,mrt!=0,spv);
         if(!ok)std::fprintf(stderr,"%s\n",spv.error.c_str());
@@ -176,8 +176,8 @@ int main(){
         AIVERSE_TEST_CHECK(!injectSlabTransmissionShaders(copy,copyMetal)&&copy==fragment&&copyMetal==mslBody);
 #if defined(AIVERSE_MACRO_GLSLANG)
         AIVERSE_TEST_CHECK(compileFragment("#version 300 es\nprecision highp float;\nprecision highp int;\n"+
-                               gfx::colorShaderPrefix(true,false)+fragment,300,EEsProfile));
-        AIVERSE_TEST_CHECK(compileFragment("#version 330 core\n"+gfx::colorShaderPrefix(true,false)+fragment,330,ECoreProfile));
+                               gfx::colorShaderPrefix(false,true)+fragment,300,EEsProfile));
+        AIVERSE_TEST_CHECK(compileFragment("#version 330 core\n"+gfx::colorShaderPrefix(false,true)+fragment,330,ECoreProfile));
         gfx::vk::SpirvProgram spv;
         AIVERSE_TEST_CHECK(gfx::vk::compileProgram(defs+shaders::kModelVS,fragment,true,spv));
 #endif
@@ -220,8 +220,8 @@ int main(){
                 AIVERSE_TEST_CHECK(originalVertex!=vertex&&originalFragment!=fragment&&originalMetal!=mslBody);
 #if defined(AIVERSE_MACRO_GLSLANG)
                 AIVERSE_TEST_CHECK(compileFragment("#version 300 es\nprecision highp float;\nprecision highp int;\n"+
-                    gfx::colorShaderPrefix(true,false)+fragment,300,EEsProfile));
-                AIVERSE_TEST_CHECK(compileFragment("#version 330 core\n"+gfx::colorShaderPrefix(true,false)+fragment,330,ECoreProfile));
+                    gfx::colorShaderPrefix(false,true)+fragment,300,EEsProfile));
+                AIVERSE_TEST_CHECK(compileFragment("#version 330 core\n"+gfx::colorShaderPrefix(false,true)+fragment,330,ECoreProfile));
                 gfx::vk::SpirvProgram tileSpv;
                 const bool tileOk=gfx::vk::compileProgram(vertex,fragment,true,tileSpv);
                 if(!tileOk)std::fprintf(stderr,"%s\n",tileSpv.error.c_str());
@@ -286,8 +286,8 @@ int main(){
         AIVERSE_TEST_CHECK(!injectTileModelShaders(vertex,fragment,mslBody,TileModelPass::NativeReceiver,mode));
 #if defined(AIVERSE_MACRO_GLSLANG)
         AIVERSE_TEST_CHECK(compileFragment("#version 300 es\nprecision highp float;\nprecision highp int;\n"+
-            gfx::colorShaderPrefix(true,false)+fragment,300,EEsProfile));
-        AIVERSE_TEST_CHECK(compileFragment("#version 330 core\n"+gfx::colorShaderPrefix(true,false)+fragment,330,ECoreProfile));
+            gfx::colorShaderPrefix(false,true)+fragment,300,EEsProfile));
+        AIVERSE_TEST_CHECK(compileFragment("#version 330 core\n"+gfx::colorShaderPrefix(false,true)+fragment,330,ECoreProfile));
         gfx::vk::SpirvProgram nativeSpv;
         const bool ok=gfx::vk::compileProgram(vertex,fragment,true,nativeSpv);
         if(!ok)std::fprintf(stderr,"%s\n",nativeSpv.error.c_str());
@@ -319,8 +319,8 @@ int main(){
         AIVERSE_TEST_CHECK(std::string(shaders::kLitMSL)==originalMetal);
 #if defined(AIVERSE_MACRO_GLSLANG)
         AIVERSE_TEST_CHECK(compileFragment("#version 300 es\nprecision highp float;\nprecision highp int;\n"+
-            gfx::colorShaderPrefix(true,false)+fragment,300,EEsProfile));
-        AIVERSE_TEST_CHECK(compileFragment("#version 330 core\n"+gfx::colorShaderPrefix(true,false)+fragment,330,ECoreProfile));
+            gfx::colorShaderPrefix(false,true)+fragment,300,EEsProfile));
+        AIVERSE_TEST_CHECK(compileFragment("#version 330 core\n"+gfx::colorShaderPrefix(false,true)+fragment,330,ECoreProfile));
         gfx::vk::SpirvProgram tileSpv;
         const bool ok=gfx::vk::compileProgram(vertex,fragment,true,tileSpv);
         if(!ok)std::fprintf(stderr,"%s\n",tileSpv.error.c_str());

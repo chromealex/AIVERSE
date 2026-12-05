@@ -1,0 +1,9 @@
+# Agent Bridge Stage 17 / LivePatch Stage 16 — coupled gas/particle optical appearance
+
+Branch feature/aiverse-agent-bridge. Base 1cd5dda413dd5a968e5640d79601abb7e5550773. No main merge.
+
+One volume-effect publication/version for eligible SceneVolumeWorld gas/particle pairs. VolumeInstance optical override drives both existing gas draw and dedicated procedural/volume-material particle draw; size=1, no mutation to drag/deposit, gas/particle state, clocks, emissions or resources. Procedural shader uses existing draw packet with explicit global-tint sentinel, not a pooled token. Both gas and particle contributions must encode successfully after preview/rollback before verified capture; pure gas now gates its draw too. Matching depth mode, published view/sort required. Unsupported, failed or unavailable pairs excluded. No per-component edit or physical resize in this stage.
+
+Changed: engine/fx/SpectraGpuParticles.h, engine/fx/SpectraGpuParticles.cpp, engine/fx/SpectraGpuShaders.h, engine/fx/SpectraGraphRuntime.h, engine/fx/SpectraSceneVolumeWorld.h, apps/client/ClientFx.h, apps/client/GameClient.cpp, apps/client/MarkupDebugHost.h, tests/livepatch/effect_patch.cpp, docs/livepatch.md, docs/agent-bridge.md, skills/core/aiverse-hot-reload/SKILL.md, docs/features/aiverse-livepatch.json, docs/features/aiverse-agent-bridge.json.
+
+Extended existing effect fixture for two-contribution verification gate, failed/omitted contribution and neutral rollback. Tests NOT RUN: no native compile, actual GPU coupling/deposition parity, shader acceptance, paused screenshot/rollback, six-platform or catalog verification. Next: reversible emission graph migration with compatible schema and existing particle state preservation; then PRISMA. Keep genre-neutral ownership and debug-only authenticated transport.

@@ -12,6 +12,9 @@
 #include "HostBoot.h"
 #include "engine/platform/EngineDir.h"
 #include "GameClient.h"
+#if !defined(NDEBUG)
+#include "MarkupDebugHost.h"
+#endif
 
 using namespace aiverse;
 using platform::Event;
@@ -82,6 +85,57 @@ int aiverseMain(int argc, char** argv) {
     cb.frame = [](gfx::Device& d, double dt) { boot.frame(d, dt); };
     cb.event = [](const Event& e) { boot.event(e); };
     cb.shutdown = [] { boot.shutdown(); };
+#if !defined(NDEBUG)
+    // Packaged Debug uses the same standalone entry point. No Studio bridge
+    // or development machine connection is necessary.
+    static MarkupDebugHost markup;
+    static gfx::Device* markupDevice=nullptr;
+    markup.bind({
+        [] {return !boot.booting() && g_client->hostCanControl();},
+        [] {return g_client->hostPaused();},
+        [](bool paused) {return g_client->setHostPaused(paused);},
+        []() -> std::optional<std::uint64_t> {
+            if (const auto* sim=g_client->simulation()) return std::uint64_t(sim->tick());
+            return {};
+        },
+        [] {Event clear;clear.type=platform::EventType::FocusLost;g_client->event(clear);},
+        [] {Event focus;focus.type=platform::EventType::FocusGained;g_client->event(focus);},
+        []() -> std::optional<std::uint64_t> { return g_client->hostCanControl() ? std::optional<std::uint64_t>(g_client->hostMapIndex()) : std::nullopt; },
+        [] { return g_client->takeMarkupContext(); },
+        [] { return g_client->takeMarkupOpaqueCapture(); },
+        [] { return g_client->canRenderPausedPresentation(); },
+        [] { return g_client->pausedPresentationFault(); },
+        {} // MARKUP owns and guards its own LivePatch session.
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        ,[](aiverse::livepatch::Kind kind) {return g_client->makeLivePatchMaterialAdapter(kind);}
+        ,[](const aiverse::markup::Annotation& a,const aiverse::markup::SceneContext* scene) {
+            return g_client->livePatchMaterialContext(a,scene);
+        }
+#endif
+    });
+    cb.frame = [](gfx::Device& d,double dt) {
+        markupDevice=&d;
+        if (!markup.frame(d,dt)) {
+            if(markup.refreshRequested()) {
+                const bool verified=g_client->renderPausedPresentation(d);
+                markup.afterRefreshFrame(d,verified);
+                // On an invariant failure do not issue a second pass over an
+                // unknown encoder state. The original annotation remains.
+                return;
+            }
+            if(markup.wantsCapture()) g_client->requestMarkupContext(markup.captureEpoch());
+            boot.frame(d,dt);
+            markup.afterGameFrame(d);
+        }
+    };
+    cb.event = [](const Event& e) {
+        if (!markup.event(e)) boot.event(e);
+    };
+    cb.shutdown = [] {
+        if (markupDevice) markup.shutdown(*markupDevice);
+        boot.shutdown();
+    };
+#endif
     // --howto: open "How to play"; --map N [--spectate]: jump straight into a match (CI screenshots, quick testing); --lang tag; --size WxH
     std::string previewScreen, previewParams, previewProfile, previewLua;
     static bool sizeFromArgs = false;
