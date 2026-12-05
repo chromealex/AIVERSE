@@ -3402,6 +3402,23 @@
       "packageDependencies": [
         "random"
       ]
+    },
+    {
+      "id": "devicelink",
+      "version": "0.1.0",
+      "layer": "simulation",
+      "status": "cpp-foundation",
+      "source": "libraries/include/aiverselib/devices/DeviceLink.h",
+      "skill": "skills/core/aiverse-devicelink/SKILL.md",
+      "summary": "Vendor-neutral wireless device ingestion: BLE advertising decoders, data-driven vendor and gateway profiles, deterministic room-level zones",
+      "notes": "Stage 1: iBeacon, Eddystone UID/TLM, BTHome v2, GATT heart rate, JSON frame and envelope profiles (generic bridge, Ruuvi documented formats, Minew draft unverified), ZoneTracker. Pure, no I/O. Linux GCC/Clang unit tests only; Mac and native project integration pending.",
+      "verifiedPlatforms": [],
+      "cmakeTarget": "AIVERSE::lib_devicelink",
+      "runtime": "header",
+      "linkDependencies": [
+        "aiverse_engine"
+      ],
+      "packageDependencies": []
     }
   ]
 }

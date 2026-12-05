@@ -1,0 +1,139 @@
+// 2D panel InputFlow transport for Studio Web panels and installed packages.
+// The DOM only captures and normalises device samples (buttons, position in
+// the element, wheel, key codes). The native host owner (studio.panelInput,
+// apps/studio-native/StudioPanelInput.h) resolves Select, Drag, Pan, Zoom,
+// Rotate, Delete, Cancel, Undo and Redo through InputFlow with the user's rebindings.
+// Never decide actions from physical buttons or keys here.
+
+export type PanelInputSample = {cancel:boolean;buttons?:number;x?:number;y?:number;wheel?:number;seconds?:number;keys?:string[]};
+export type PanelInputEvent = {kind:'select'|'dragStart'|'drag'|'dragEnd'|'dragCancel'|'pan'|'zoom'|'hover'|'rotate'|'delete'|'cancel'|'undo'|'redo'|'voice';
+  x:number;y:number;dx?:number;dy?:number;amount?:number;shift?:true;name?:string;slots?:Record<string,string>};
+// Voice (InputFlow Stage 67): the panel registers spoken commands; push-to-talk runs the OS recognizer in the native
+// host and the transcript returns only as 'voice' events resolved by InputFlow. No audio or text matching here.
+export type PanelVoiceCommand = {id:number;name:string;patterns:string[]};
+export type PanelVoiceReply = {supported:boolean;phase:'idle'|'starting'|'listening'|'finishing'|'done'|'canceled';
+  text?:string;error?:string;matched?:boolean;events:PanelInputEvent[]};
+export type PanelVoiceInvoke = (method:'studio.panelInput.voice',params:{panel:string;viewport:string;action:'grammar'|'start'|'poll'|'stop'|'cancel';
+  commands?:PanelVoiceCommand[];language?:string})=>Promise<PanelVoiceReply>;
+export type PanelInputInvoke = (method:'studio.panelInput',params:{panel:string;viewport:string;samples:PanelInputSample[]})=>
+  Promise<{events:PanelInputEvent[];focused?:false}>;
+export type PanelInputOptions = {
+  panel:string;               // stable owner ID, e.g. the package ID
+  viewport:string;            // one InputFlow context per drawing surface
+  onEvents:(events:PanelInputEvent[])=>void;
+  onError?:(error:unknown)=>void;
+};
+const MAX_BATCH=64;
+
+export class PanelInput {
+  private queue:PanelInputSample[]=[];
+  private running=false;
+  private held=new Set<string>();
+  private buttons=0;
+  private last=0;
+  constructor(private invoke:PanelInputInvoke,private options:PanelInputOptions){}
+  // Install capture listeners on one element; returns the detach function.
+  attach(element:HTMLElement|SVGElement){
+    if(element instanceof HTMLElement&&element.tabIndex<0)element.tabIndex=0;
+    const point=(e:PointerEvent|WheelEvent)=>{
+      const r=element.getBoundingClientRect();
+      return {x:e.clientX-r.left,y:e.clientY-r.top};
+    };
+    const pointer=(e:PointerEvent)=>{
+      if(e.pointerType==='touch'&&!e.isPrimary)return;
+      this.buttons=e.buttons&7;
+      this.push({cancel:false,buttons:this.buttons,...point(e),keys:[...this.held]});
+    };
+    const down=(e:PointerEvent)=>{
+      (element as HTMLElement).focus?.({preventScroll:true});
+      try{element.setPointerCapture(e.pointerId);}catch{/* detached element */}
+      if(e.button!==0)e.preventDefault();
+      pointer(e);
+    };
+    const wheel=(e:WheelEvent)=>{
+      e.preventDefault();
+      const scale=e.deltaMode===1?40:e.deltaMode===2?800:1;
+      this.push({cancel:false,buttons:this.buttons,...point(e),wheel:Math.max(-8192,Math.min(8192,e.deltaY*scale)),keys:[...this.held]});
+    };
+    const key=(down:boolean)=>(e:KeyboardEvent)=>{
+      // Text entry inside the panel keeps its keys.
+      const target=e.target as HTMLElement|null;
+      if(target&&target!==element&&(target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)))return;
+      // The focused panel owns its keys; the host decides what they mean.
+      if(down&&e.key!=='Tab')e.preventDefault();
+      if(down&&e.repeat)return;
+      if(down)this.held.add(e.code);else this.held.delete(e.code);
+      if(this.held.size>32){this.cancel();return;}
+      this.push({cancel:false,buttons:this.buttons,keys:[...this.held]});
+    };
+    const cancel=()=>this.cancel();
+    const menu=(e:Event)=>e.preventDefault();
+    const keyDown=key(true),keyUp=key(false);
+    const add=(type:string,fn:EventListener,opts?:AddEventListenerOptions)=>element.addEventListener(type,fn,opts);
+    add('pointerdown',down as EventListener);add('pointermove',pointer as EventListener);add('pointerup',pointer as EventListener);
+    add('pointercancel',cancel);add('lostpointercapture',(()=>{if(this.buttons)cancel();}) as EventListener);
+    add('wheel',wheel as EventListener,{passive:false});add('keydown',keyDown as EventListener);add('keyup',keyUp as EventListener);
+    add('blur',cancel);add('contextmenu',menu);
+    window.addEventListener('blur',cancel);
+    return ()=>{
+      element.removeEventListener('pointerdown',down as EventListener);element.removeEventListener('pointermove',pointer as EventListener);
+      element.removeEventListener('pointerup',pointer as EventListener);element.removeEventListener('pointercancel',cancel);
+      element.removeEventListener('wheel',wheel as EventListener);element.removeEventListener('keydown',keyDown as EventListener);
+      element.removeEventListener('keyup',keyUp as EventListener);element.removeEventListener('blur',cancel);
+      element.removeEventListener('contextmenu',menu);window.removeEventListener('blur',cancel);
+      this.cancel();
+    };
+  }
+  // Focus or capture lost: the host cancels a held gesture.
+  cancel(){
+    this.held.clear();this.buttons=0;
+    this.queue=[{cancel:true}];
+    this.drain();
+  }
+  private push(sample:PanelInputSample){
+    const now=performance.now();
+    sample.seconds=this.last?Math.min(1,Math.max(0,(now-this.last)/1000)):0;
+    this.last=now;
+    if(this.queue.length>=MAX_BATCH)this.queue=[{cancel:true}];
+    else this.queue.push(sample);
+    this.drain();
+  }
+  private async drain(){
+    if(this.running)return;
+    this.running=true;
+    try{
+      while(this.queue.length){
+        const samples=this.queue.splice(0,MAX_BATCH);
+        try{
+          const reply=await this.invoke('studio.panelInput',{panel:this.options.panel,viewport:this.options.viewport,samples});
+          if(reply.events.length)this.options.onEvents(reply.events);
+        }catch(error){this.options.onError?.(error);this.queue=[];this.held.clear();this.buttons=0;}
+      }
+    }finally{this.running=false;}
+  }
+}
+// Push-to-talk session for one panel viewport: grammar once, then start → poll until done (or cancel).
+export class PanelVoice {
+  private timer:ReturnType<typeof setTimeout>|undefined;
+  constructor(private invoke:PanelVoiceInvoke,private options:{panel:string;viewport:string;
+    onEvents:(events:PanelInputEvent[])=>void;onPhase?:(reply:PanelVoiceReply)=>void;onError?:(error:unknown)=>void}){}
+  private call(action:'grammar'|'start'|'poll'|'stop'|'cancel',extra:{commands?:PanelVoiceCommand[];language?:string}={}){
+    return this.invoke('studio.panelInput.voice',{panel:this.options.panel,viewport:this.options.viewport,action,...extra});
+  }
+  grammar(commands:PanelVoiceCommand[]){return this.call('grammar',{commands});}
+  async start(language='en'){
+    this.stopPolling();
+    try{this.handle(await this.call('start',{language}));}catch(error){this.options.onError?.(error);}
+  }
+  async stop(){try{this.handle(await this.call('stop'));}catch(error){this.options.onError?.(error);}}
+  async cancel(){this.stopPolling();try{this.options.onPhase?.(await this.call('cancel'));}catch(error){this.options.onError?.(error);}}
+  private handle(reply:PanelVoiceReply){
+    this.options.onPhase?.(reply);
+    if(reply.events.length)this.options.onEvents(reply.events);
+    if(reply.phase==='starting'||reply.phase==='listening'||reply.phase==='finishing')
+      this.timer=setTimeout(()=>{this.call('poll').then(r=>this.handle(r),e=>this.options.onError?.(e));},250);
+  }
+  private stopPolling(){if(this.timer)clearTimeout(this.timer);this.timer=undefined;}
+}
+export function createPanelVoice(invoke:PanelVoiceInvoke,options:ConstructorParameters<typeof PanelVoice>[1]){return new PanelVoice(invoke,options);}
+export function createPanelInput(invoke:PanelInputInvoke,options:PanelInputOptions){return new PanelInput(invoke,options);}

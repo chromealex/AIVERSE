@@ -2021,8 +2021,8 @@
           "status": "in-progress",
           "title": "Генерация цикла ходьбы по скелету",
           "titleEn": "Generate a walk cycle from a skeleton",
-          "text": "Генератор строит цикл по скелету. Движение из BVH перенесено на персонажа VIVID. Стык цикла теперь сглажен, а опорная стопа держится на месте: скольжение лодыжки упало с 3–6 до 0,1–0,4 см/с на четырёх клипах. Впереди кадры походки и проверка при повороте пути.",
-          "textEn": "The generator builds a walk from a rig. A BVH motion has been retargeted to a VIVID character. The loop seam is now blended and a planted foot stays put: ankle slip dropped from 3–6 to 0.1–0.4 cm/s on four clips. Frames of the walk and checks on a turning path are still ahead."
+          "text": "Генератор строит цикл по скелету. Движение из BVH перенесено на персонажа VIVID. Стык цикла теперь сглажен, а опорная стопа держится на месте: скольжение лодыжки упало с 3–6 до 0,1–0,4 см/с на четырёх клипах. Носок служит осью переката и не проваливается в пол, пятка при касании уходит в пол меньше. Кадры походки сняты на Mac. Впереди проверка при повороте пути и скольжение пятки в момент касания.",
+          "textEn": "The generator builds a walk from a rig. A BVH motion has been retargeted to a VIVID character. The loop seam is now blended and a planted foot stays put: ankle slip dropped from 3–6 to 0.1–0.4 cm/s on four clips. The toe is the pivot for the roll and no longer sinks into the floor, and the heel sinks less at heel strike. Frames of the walk were captured on a Mac. Still ahead: checks on a turning path and heel slide at heel strike."
         },
         {
           "status": "done",
@@ -2205,6 +2205,17 @@
     },
     {
       "id": "network",
+      "roadmap": [
+        {
+          "id": "devicelink",
+          "status": "in-progress",
+          "title": "DeviceLink: подключение любых беспроводных устройств",
+          "titleEn": "DeviceLink: connect any wireless device",
+          "text": "Метки, браслеты, датчики и шлюзы любых производителей подключаются через профили JSON: стандартные форматы iBeacon, Eddystone и BTHome встроены, комната устройства определяется по силе сигнала с защитой от дрожания.",
+          "textEn": "Tags, wristbands, sensors and gateways from any vendor connect through JSON profiles: iBeacon, Eddystone and BTHome are built in, and a device's room comes from signal strength with hysteresis.",
+          "date": "2026-12-05"
+        }
+      ],
       "name": "Сеть и сервер",
       "nameEn": "Networking and server",
       "doc": "docs/battle-net.md",
@@ -3296,6 +3307,15 @@
     {
       "id": "inputflow",
       "roadmap": [
+        {
+          "id": "inputflow-voice",
+          "status": "in-progress",
+          "title": "Голосовые команды в InputFlow",
+          "titleEn": "Voice commands in InputFlow",
+          "text": "Произнесённые команды становятся обычными действиями ввода: фразы со словами и числами на русском и английском, контексты, приоритеты и переназначение работают как для клавиш; без подтверждения рискованные действия не выполняются.",
+          "textEn": "Spoken commands become ordinary input actions: Russian and English phrases with words and numbers, while contexts, priorities and rebinding work as for keys; risky actions still need confirmation.",
+          "date": "2026-12-05"
+        },
         {"id": "museum-walk-controls", "status": "done", "title": "Управление прогулкой в музее", "titleEn": "Museum walk interactions", "date": "2026-12-02"},
         {
           "id": "museum-ios-quality",
@@ -3305,6 +3325,15 @@
           "text": "В музее на iPhone можно выбрать один из трёх уровней графики и переключаться между утром, днём, вечером и ночью. Выбранное качество сохраняется после перезапуска.",
           "textEn": "The iPhone museum offers three graphics quality levels and four times of day. The app remembers the selected quality across launches.",
           "date": "2026-12-04"
+        },
+        {
+          "id": "studio-panel-input",
+          "status": "in-progress",
+          "title": "Действия ввода для 2D-панелей Studio",
+          "titleEn": "InputFlow actions for 2D Studio panels",
+          "text": "Планы и схемы в панелях Studio и пакетов получают выбор, перетаскивание, панорамирование, масштаб, поворот, удаление и отмену через общий InputFlow с переназначением клавиш.",
+          "textEn": "Plans and schematics in Studio and package panels get select, drag, pan, zoom, rotate, delete and cancel through the shared InputFlow with rebindable keys.",
+          "date": "2026-12-05"
         }
       ],
       "name": "InputFlow",

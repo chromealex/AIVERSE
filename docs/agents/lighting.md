@@ -261,7 +261,7 @@ docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
   (net) steps. Handoff: `docs/agent-handoffs/quality-governor-absolute-materials-initial.md`.
 - **Resolution rung (2026-12-05, a05s-30fps, branch feature/a05s-30fps-dec05)**: after the floor tiers, the same governor
   steps the render resolution (`setResolutionSteps`, `kResolutionScales` 1 / 0.8 / 2/3 relative to the platform default;
-  host opt-in). It is the last step down and the first given back, and it goes back up only when the fill-bound estimate
+  host opt-in; the client enables it only with `AIVERSE_RESOLUTION_GOVERNOR=1` since its first A05s APK crashed on every launch). It is the last step down and the first given back, and it goes back up only when the fill-bound estimate
   at the larger size stays under the bound (no half-minute oscillation). A window 1.4x over the absolute bound takes it
   after one slow window and jumps to the level that brings the mean under the bound. The client enables it where
   `platform::setRenderScaleFactor` works (Android: window buffers / Vulkan swapchain, applied between frames, Resized
