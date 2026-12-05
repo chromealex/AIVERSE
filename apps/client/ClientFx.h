@@ -24,7 +24,8 @@ public:
     void addLights(render::LightSystem&) {}
     void prepareGpuFrame(float, const render::Camera&) {}
     void prepareGraphGpuFrame(Simulation&,const game::GameScene&,const render::Camera&,const render::mat4&,int,int,float) {}
-    void contributeVolumes(render::Prisma&) {}
+    void contributeVolumes(render::Prisma&,uint64_t=0) {}
+    void retainVolumeViews(const std::vector<Entity>&) {}
     void renderGpu(const render::mat4&, const render::Camera&) {}
     void render(const render::Lighting&,render::Renderer3D* = nullptr) {}
     void renderPrepared(const render::Camera3D&, const render::mat4&, int, int, const render::Lighting&,render::Renderer3D* = nullptr) {}
@@ -103,7 +104,8 @@ public:
         const render::Camera& camera,const render::mat4& viewProj,int width,int height,float dt);
     // Draw GPU-owned billboards in the still open scene pass, after render().
     void renderGpu(const render::mat4& viewProj, const render::Camera& camera);
-    void contributeVolumes(render::Prisma& prisma);
+    void contributeVolumes(render::Prisma& prisma,uint64_t viewKey=0);
+    void retainVolumeViews(const std::vector<Entity>& views);
     // After Renderer3D::render(): draws into the still open main pass.
     void render(const render::Lighting& lighting,render::Renderer3D* renderer=nullptr);
     // Reorient and draw already updated particles for another LENS camera.
