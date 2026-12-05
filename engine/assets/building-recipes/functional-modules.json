@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "description": "Runtime functional modules: a door, a vehicle gate, an operable (double-hung) window and a sliding roof, all closed at spawn and opened/closed during play.",
+  "width": 20,
+  "height": 8,
+  "depth": 14,
+  "seed": 11,
+  "features": [
+    {
+      "kind": "large-gate",
+      "side": "front",
+      "count": 1,
+      "width": 4,
+      "height": 3.5,
+      "open": 0,
+      "position": 6
+    },
+    {
+      "kind": "personnel-door",
+      "side": "front",
+      "count": 1,
+      "width": 1.2,
+      "height": 2.3,
+      "open": 0,
+      "position": 14
+    },
+    {
+      "kind": "window",
+      "side": "left",
+      "count": 1,
+      "width": 1.6,
+      "height": 1.4,
+      "sill": 0.9,
+      "open": 0,
+      "operable": true,
+      "position": 7
+    },
+    {
+      "kind": "sliding-roof",
+      "count": 1,
+      "width": 4,
+      "depth": 4,
+      "open": 0,
+      "position": 10,
+      "positionZ": 7
+    }
+  ]
+}

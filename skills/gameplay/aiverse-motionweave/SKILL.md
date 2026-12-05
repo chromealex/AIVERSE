@@ -31,6 +31,15 @@ Read `docs/motionweave.md`, `docs/animation-graphs.md`,
 **After each code stage**, commit a separate dated handoff entry listing
 SHA, changed files, API contracts, actual tests/NOT RUN, risks and next task.
 
+## Captured walk cycles (BVH)
+
+A captured walk becomes a looping root-motion clip for any humanoid with
+`render::retargetBvhWalkCycle` (`engine/render/BvhWalkCycle.h`; VIVID packages: `vivid::humanMocapWalk`). It
+closes the loop with a seam cross-fade, holds planted ankles and pivots on the toe after heel-off. Check a clip
+with `render::measureWalkLoop` (`engine/render/WalkLoopQuality.h`), which reports the seam jump, planted-foot slip,
+heel/toe skating and floor penetration, before and after any change. Hosts that turn the path use
+`render::BvhWalkStanceLock` at run time. See `docs/motionweave.md`, section "Captured walk cycle".
+
 ## Multithreading and backend selection
 
 To enable persistent multithreading in a native host:

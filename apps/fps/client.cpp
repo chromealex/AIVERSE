@@ -32,6 +32,8 @@
 #include "engine/render/GeometryScene.h"
 #include "engine/view/View.h"
 #include "engine/view/VehicleBodyPresentation.h"
+#include "engine/platform/Haptics.h"
+#include "engine/platform/HapticSources.h"
 #include "engine/view/AppearanceAuthoringService.h"
 #include "engine/view/AppearanceAssetRegistry.h"
 #include "engine/render/RenderDeviceLifetime.h"
@@ -59,6 +61,7 @@ namespace {
 render::float3 visual(Vec3 v){return {float(v.x.toDouble()),float(v.y.toDouble()),float(v.z.toDouble())};}
 struct App {
     Json rules,map;actor::Config config;
+    Json hapticsBlock;   // game.json "haptics" (engine/platform/HapticsData.h)
     std::unique_ptr<net::authority::Server> server;
     std::unique_ptr<net::authority::Client> client;
 #ifndef __EMSCRIPTEN__
@@ -243,6 +246,60 @@ struct App {
         userProfiles.setScope(platform::userDataDir(),projectRoot);
         if(!userProfiles.load(0,actions,&error))
             std::fprintf(stderr,"InputFlow profile ignored: %s\n",error.c_str());
+        configureHaptics();
+    }
+    // Haptic feedback (engine/platform/Haptics.h): project rules + the player's preference from the InputFlow
+    // profile. Sources are presentation copies: the local character's health / shots and, with a local
+    // authority, the driven vehicle's step telemetry. Never feeds the simulation.
+    platform::haptics::PlayerTracker hapticPlayer;
+    platform::haptics::VehicleTracker hapticVehicle;
+    uint32_t hapticVehicleId=0,hapticVehicleTick=0;double hapticVehicleDt=0;
+    void configureHaptics() {
+        namespace hp=platform::haptics;
+        hp::Config config=hp::defaultConfig();std::string error;
+        if(hapticsBlock.isObject()&&!hp::parseConfig(hapticsBlock,config,&error)){
+            std::fprintf(stderr,"game.json haptics: %s (built-in defaults used)\n",error.c_str());
+            config=hp::defaultConfig();
+        }
+        hp::system().configure(config);
+        hp::system().setSettings(userProfiles.hapticSettings(0));
+    }
+    void presentHaptics(double dt,const actor::CharacterSnapshot& actor) {
+        namespace hp=platform::haptics;
+        std::vector<hp::SourceEvent> events;
+        hapticPlayer.update(actor.health,actor.shots,actor.life,events);
+        const lib::mechanics::VehicleTelemetry* telemetry=nullptr;uint32_t tick=0;
+        if(server&&actor.vehicle){
+            const Simulation& sim=server->simulation();
+            const Entity e=server->module().vehicleEntity(sim,actor.vehicle);
+            if(e.valid())telemetry=server->module().vehicleTelemetry(e);
+            tick=sim.tick();
+        }
+        if(!telemetry){hapticVehicle.reset();hapticVehicleId=0;hapticVehicleDt=0;}
+        else {
+            if(hapticVehicleId!=actor.vehicle){hapticVehicle.reset();hapticVehicleId=actor.vehicle;hapticVehicleDt=0;hapticVehicleTick=tick;}
+            hapticVehicleDt+=dt;
+            if(tick!=hapticVehicleTick){   // telemetry changes once per tick: rates over the time since the last one
+                hapticVehicle.update(*telemetry,float(hapticVehicleDt),events);
+                hapticVehicleTick=tick;hapticVehicleDt=0;
+            }
+        }
+        for(const auto& e:events)hp::system().trigger(e.event,e.magnitude);
+        hp::system().update(float(dt));
+    }
+    void drawHapticSettings() {
+        namespace hp=platform::haptics;
+        hp::Settings s=hp::system().settings();
+        bool save=false;
+        save|=ImGui::Checkbox("Vibration",&s.enabled);ImGui::SameLine();
+        save|=ImGui::Checkbox("Gamepad",&s.gamepad);ImGui::SameLine();
+        save|=ImGui::Checkbox("Phone",&s.phone);
+        if(ImGui::SliderFloat("Vibration strength",&s.strength,0.0f,2.0f,"%.2f"))hp::system().setSettings(s);
+        save|=ImGui::IsItemDeactivatedAfterEdit();
+        if(save){
+            hp::system().setSettings(s);
+            if(userProfiles.setHaptics(0,s,&settingsError)){settingsError.clear();platform::syncUserData();}
+        }
     }
     // One transactional path for both single-player FPS and future couch co-op.
     bool rebindInput(const std::string& context,std::uint64_t id,ein::Control control,
@@ -273,6 +330,7 @@ struct App {
         if(ImGui::Combo("Binding conflicts",&policy,
                         "Allow duplicate\0Reject duplicate\0Swap keys\0\0"))
             rebindPolicy=ein::RebindPolicy(policy);
+        drawHapticSettings();
         if(!settingsError.empty())ImGui::TextWrapped("Input: %s",settingsError.c_str());
         const auto conflicts=actions.conflicts();
         if(!conflicts.empty() && ImGui::CollapsingHeader("Detected conflicts")) {
@@ -977,6 +1035,7 @@ struct App {
         horizonFrameTiming.begin(device,streamedScene.get());
         gui.newFrame(dt);
         auto actor=client->predicted();viewTime+=dt;
+        presentHaptics(std::clamp(dt,0.0,0.25),actor);
         updateCharacterAnimations(dt,actor);
         if(actor.reloadUntil&&!lastReload)audio.play("reload");
         lastReload=actor.reloadUntil;
@@ -1392,6 +1451,7 @@ void configureProject(App& app,const std::string& project,const actor::Project& 
     app.rules=data.rules;
     app.map=data.map;
     app.config=actor::readConfig(app.rules);
+    app.hapticsBlock=data.manifest["haptics"];
 }
 void openLocalAuthority(App& app) {
     app.server=std::make_unique<net::authority::Server>(app.rules,app.map,1,app.contentReader);

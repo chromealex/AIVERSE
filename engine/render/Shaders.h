@@ -994,12 +994,14 @@ void main() {
     float opticsBreakupWeight=1.0-smoothstep(0.35,1.1,waveFootprint);
 #endif
     // Studio draw-call visualizer bypasses all PBR, shadows and texture shading.
+#ifndef AIVERSE_NEREID_MOBILE_LITE
     if (u_params.x > 9.5) {
         int mode = int(u_params.x - 10.0 + 0.5);
         if (mode == 2) { o_color = vec4(normalize(v_nrm) * .5 + .5, 1.0); return; }
         if (mode == 4) { float d = clamp(length(u_camPos.xyz - v_wpos) / 100.0, 0.0, 1.0); o_color = vec4(vec3(d), 1.0); return; }
         if (mode == 9) { o_color = vec4(fract(abs(v_wpos) * .05), 1.0); return; }
     }
+#endif
     if (u_params.x > 1.5 && u_params.x < 9.5) { o_color = vec4(rtsEncodeScene(u_color.rgb), 1.0); return; }
     // NEREID tags repurpose u_color.rgb as optical coefficients; old
     // non-water draws preserve their tint without changing uniform layouts.
@@ -1013,7 +1015,14 @@ void main() {
     if(u_params.x < -0.5){ vec3 diagnostic=base; o_color=vec4(diagnostic,1.0); return; }
 #endif
     vec3 n = normalize(v_nrm);
+#ifdef AIVERSE_NEREID_MOBILE_LITE
+    // Lite NEREID program (Renderer3D::nereidMobileLiteEligible): only packets
+    // without a local flow texture, whitewater, cascade, contact wake or
+    // interior volume use it, so every removed branch was inactive there.
+    const bool localCurrent=false;
+#else
     bool localCurrent=u_params.x < -.5 && u_waterFlowRect.z>0.0 && u_waterFlowRect.w>0.0;
+#endif
     vec3 waterFlow=vec3(u_waterHydraulics.xy,u_waterHydraulics.z);
     if(localCurrent) {
         vec2 flowUV=(v_wpos.xz-u_waterFlowRect.xy)*u_waterFlowRect.zw;
@@ -1081,6 +1090,7 @@ void main() {
     // NEREID: vertical/stepped cascades remain on the shared water
     // material path but never sample the horizontal planar reflection.
     // Fast downstream streaks perturb their ribbon normals and tint.
+#ifndef AIVERSE_NEREID_MOBILE_LITE
     if(u_params.x < -2.5) {
         float waterfallTime=u_camPos.w;
         float streak=sin(v_wpos.y*8.0+v_wpos.x*1.8 -
@@ -1091,10 +1101,12 @@ void main() {
                            crossFlow*0.12));
         base *= 0.87+0.13*streak*streak;
     }
+#endif
     // NEREID opt-in whitewater: sample locally resolved X/Z river,
 )");
     source.append(R"(    // vortex and cascade-mouth currents from the presentation snapshot.
     // Local flow comes from the immutable NEREID field; zero intensity disables whitewater.
+#ifndef AIVERSE_NEREID_MOBILE_LITE
     if(u_params.x < -0.5 && waterFlow.z > 0.001 && n.y > 0.5) {
         vec2 flow=waterFlow.xy;
         float speed=length(flow);
@@ -1120,6 +1132,7 @@ void main() {
         base=mix(base,u_waterRapidColor.rgb,clamp(foam*0.78,0.0,0.78));
         if(u_waterRapidColor.a>0.5)n=normalize(n+vec3(side.x*(field-0.5)*foam*0.17,0.0,side.y*(field-0.5)*foam*0.17));
     }
+#endif
     if(u_params.x < -0.5) {
         vec2 grad = vec2(0.0);
         float rippleFoam = 0.0;
@@ -1149,7 +1162,12 @@ void main() {
 #else
             vec4 ripple=u_waterRipples[i];
 #endif
+#ifdef AIVERSE_NEREID_MOBILE_LITE
+            // Renderer3D packs the active events first for the lite program.
+            if(ripple.w<=0.0)break;
+#else
             if(ripple.w<=0.0)continue;
+#endif
 #if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD) && !defined(AIVERSE_NEREID_RIPPLE_LOD_DISABLED)
             float rippleVisibility=1.0;
             float rippleFootprint=0.0;
@@ -1216,7 +1234,12 @@ void main() {
     sh *= cloudShade(v_wpos);
     vec3 sun = rtsDecodeScene(u_sunColor.rgb) * u_sunDir.w;
     vec3 sky = rtsDecodeScene(u_skyColor.rgb), ground = rtsDecodeScene(u_groundColor.rgb);
+#ifdef AIVERSE_NEREID_MOBILE_LITE
+    // No interior volume: interiorSky() is exactly 1 and the light grid is off at Low.
+    const float ambientVisibility=1.0;vec3 local=dynamicLight(v_wpos,n,V,u_params.y);
+#else
     float ambientVisibility;vec3 local=dynamicLightAmbient(v_wpos,n,V,u_params.y,ambientVisibility);
+#endif
     vec3 amb = mix(ground, sky, n.y * 0.5 + 0.5)*ambientVisibility;
     vec3 H = normalize(L + V);
     float spec = pow(max(dot(n, H), 0.0), 40.0) * u_params.y;
@@ -1287,6 +1310,7 @@ void main() {
                     shoreCoverage=smoothstep(0.0,0.035,depth);
                     if(u_color.g>0.001 && depth>0.0 && depth<1000.0){
                         contactFoam=1.0-smoothstep(0.0,u_color.g,depth);
+#ifndef AIVERSE_NEREID_MOBILE_LITE
                         // Bounded overlapping upstream depth probes create a tapered downstream
                         // tail. No contact wake exists ahead of the obstacle/current.
                         float speed=length(waterFlow.xy);
@@ -1334,6 +1358,7 @@ void main() {
                         contactFoam=max(contactFoam,clamp(wakeFoam*1.2/float(tapCount),0.0,0.6)*opticsWakeWeight);
 #else
                         contactFoam=max(contactFoam,clamp(wakeFoam*1.2/float(tapCount),0.0,0.6));
+#endif
 #endif
                     }
                 }

@@ -128,6 +128,12 @@ Each capture records a bounded performance snapshot of the same paused frame (`e
 - Region contributors: the GPU pixel ownership report now lists, per entity, pixels, depth range and `opaqueDraws` (replayed opaque draw commands of that entity in the same frame).
 - Overdraw is not measured yet and is reported as such. The paused frame renders the same scene and view, not a gameplay-load sample.
 
+## Stage 9A: short clip
+
+Opt-in clip recording (F10 outside MARKUP, or **Record clip** in the panel; not in screenshot/exit-after-frames harnesses) keeps the last 4 seconds of presented frames in a ring (`engine/markup/MarkupClip.h`): sampled at most 15 fps through the existing tagged frame readback, box-downscaled on the CPU to at most 480 px on the longer side, each with device frame serial and simulation tick; at most 150 frames and 48 MiB, oldest evicted first. The clip readback never overlaps the MARKUP capture (single capture slot): MARKUP waits for an in-flight clip frame before requesting its own.
+
+Inside MARKUP the **Clip frame** slider shows any recorded frame (right end = live paused frame). Selecting a frame rebinds the annotation to that frame (marks on the previous frame are dropped) and exports carry its serial, tick and a "clip frame" note. Scene candidates, GPU ownership, repro and the performance frame belong to the live paused frame and are omitted for clip frames; LivePatch preview and paused refresh are only available on the live frame. Readback of every sampled frame costs GPU bandwidth; keep it off unless needed.
+
 ## Next stages
 
 1. Bind to the existing native frame capture APIs (`StudioGameSurface::captureNextFrame`, `gfx::Device::captureNextFrameTagged`). Acquire a genuine frame and its matching epoch/serial on the render owner, reject unsupported readback and resize races. Capture arbitration must not overwrite an existing capture request. Use PauseGate and require confirmed authoritative pause before capture and throughout annotation. Remote sessions without pause authority are rejected. Use Studio's native surface occlusion/reflow mechanism when showing the interactive overlay. Do not invent a rendered frame.

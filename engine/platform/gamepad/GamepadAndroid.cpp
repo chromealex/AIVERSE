@@ -68,6 +68,9 @@ bool androidGamepadEvent(const AInputEvent* ev) {
     return true;
 }
 
+// Haptics (HapticsAndroid.cpp): the Android input device id behind a slot, -1 when empty.
+int32_t androidGamepadDeviceId(int slot) { return slot >= 0 && slot < kMaxGamepads && g_live[slot].connected ? g_device[slot] : -1; }
+
 void pollGamepadBackend(GamepadState (&pads)[kMaxGamepads]) {
     for (int i = 0; i < kMaxGamepads; i++) {
         bool prev[int(PadButton::Count)];

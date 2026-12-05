@@ -4491,3 +4491,10 @@ See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k11a.md` (parent `9
 ## Mobile terrain lighting, 2026-12-04
 
 See docs/agent-handoffs/strata-mobile-light-2026-12-04.md for revision 32394a90a7b1694433dc00c8a526f9dd7311f33d, affected paths, compatibility, measured Android performance and remaining checks.
+
+## Stochastic tiling of terrain PBR maps (PRISMA), 2026-12-05
+
+See `docs/handoffs/prisma-stage-sediment-tiling-1.md`. Opt-in per palette slot
+(`TerrainMaterialSlot::stochasticTiling`, U2 `flags.z`): colour/AO/normal/roughness use the shared
+sub-tile lattice `engine/render/StochasticTileSampling.h`; height keeps the 4-tile detile taps, so
+relief, displacement, GI and CPU queries are unchanged. Default off.

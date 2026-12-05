@@ -6,6 +6,22 @@ if(NOT TARGET aiverse_native_modules)
     add_library(aiverse_native_modules INTERFACE)
     add_library(AIVERSE::native_modules ALIAS aiverse_native_modules)
 endif()
+# LivePatch Stage 35 (docs/livepatch.md): desktop Debug hot reload. Each project module is also built as a shared
+# library <build>/livepatch-modules/<id>.<ext> with the C ABI export (engine/game/NativeAbi.h), and host executables
+# export their symbols so the library resolves engine functions from the running host.
+option(AIVERSE_NATIVE_HOT_RELOAD "Desktop Debug: also build project native modules as hot-loadable shared libraries" OFF)
+function(aiverse_native_hot_library)
+    cmake_parse_arguments(H "" "TARGET;ID;OUTPUT_DIRECTORY" "SOURCES" ${ARGN})
+    add_library(${H_TARGET} MODULE ${H_SOURCES})
+    target_include_directories(${H_TARGET} PRIVATE "${AIVERSE_NATIVE_ENGINE_ROOT}")
+    target_compile_features(${H_TARGET} PRIVATE cxx_std_20)
+    target_compile_definitions(${H_TARGET} PRIVATE AIVERSE_NATIVE_HOT=1)
+    set_target_properties(${H_TARGET} PROPERTIES OUTPUT_NAME "${H_ID}" PREFIX "" POSITION_INDEPENDENT_CODE ON
+        CXX_VISIBILITY_PRESET hidden LIBRARY_OUTPUT_DIRECTORY "${H_OUTPUT_DIRECTORY}")
+    if(APPLE)
+        target_link_options(${H_TARGET} PRIVATE "LINKER:-undefined,dynamic_lookup")
+    endif()
+endfunction()
 # Native module authors call this from <project>/native/CMakeLists.txt.
 function(aiverse_native_module)
     cmake_parse_arguments(M "" "ID;VERSION;ENTRY" "SOURCES" ${ARGN})
@@ -26,6 +42,10 @@ function(aiverse_native_module)
     target_compile_features(aiverse_native_${M_ID} PRIVATE cxx_std_20)
     set_target_properties(aiverse_native_${M_ID} PROPERTIES POSITION_INDEPENDENT_CODE ON)
     target_sources(aiverse_native_modules INTERFACE $<TARGET_OBJECTS:aiverse_native_${M_ID}>)
+    if(AIVERSE_NATIVE_HOT_RELOAD AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
+        aiverse_native_hot_library(TARGET aiverse_native_${M_ID}_hot ID ${M_ID}
+            OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/livepatch-modules" SOURCES ${M_SOURCES})
+    endif()
     set_property(GLOBAL APPEND_STRING PROPERTY AIVERSE_NATIVE_DECLS
         "std::unique_ptr<aiverse::game::NativeModule> ${M_ENTRY}();\n")
     set_property(GLOBAL APPEND_STRING PROPERTY AIVERSE_NATIVE_DEFS
@@ -134,6 +154,9 @@ function(aiverse_native_link_hosts dir)
             foreach(h IN LISTS AIVERSE_NATIVE_HOSTS)
                 if(links AND h IN_LIST links)
                     target_link_libraries(${t} PRIVATE aiverse_native_modules)
+                    if(AIVERSE_NATIVE_HOT_RELOAD)
+                        set_target_properties(${t} PROPERTIES ENABLE_EXPORTS ON)
+                    endif()
                     break()
                 endif()
             endforeach()

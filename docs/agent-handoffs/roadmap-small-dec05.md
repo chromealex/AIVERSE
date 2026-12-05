@@ -62,3 +62,14 @@ GLSL tests, Metal hair stills, Studio panel run). The test checks stay not_run b
 - Job 54-roadmap-small-hair-fringe: vivid_human_hair_fringe on the Metal tree. Job 52 missed it; the target is
   aiverse_vivid_human_hair_fringe_tests in engine/character/vivid/CMakeLists.txt.
 Next: record the results of jobs 53 and 54 in museum-shine and museum-vivid-shading.
+
+## Stage 3 result: Mac jobs 53 and 54 (both RESULT 0)
+- Job 53 (5fae97c92, separate tree with -DAIVERSE_VULKAN=ON so the vendored glslang exists): all three targets built.
+  light_shaders_glsl, ssr_shader_compile and subsurface passed (3/3).
+- Job 54 (34131978c, Metal tree of job 52): vivid_human_hair_fringe passed (1/1).
+- Recorded in museum-shine (tests and platforms notes) and museum-vivid-shading (tests note); log extract appended to
+  docs/evidence/roadmap-small-dec05-mac.log.txt. Test checks stay not_run: there is no evidence.py report.
+- Roadmap unchanged: museum-shine still needs GL/Vulkan/Windows renders and performance; museum-vivid-shading still
+  needs Metal stills of the hair and eyes. Those are B2 device work, not S items.
+The S batch is complete. What is left of the work list in /home/claude/ops/roadmap-work.md is M/L or device work,
+dispatched by MAIN.

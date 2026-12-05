@@ -128,9 +128,10 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Metal (M3 Ultra) rendered; GL/Vulkan/Windows not rendered; GLSL compile tests not run.",
+      "note": "Metal (M3 Ultra) rendered. The GLSL and SPIR-V shader compile tests now pass on macOS (job 53, CPU compile only). GL, Vulkan and Windows renders not done.",
       "evidence": [
-        "docs/handoffs/museum-shine-2026-11-30.md"
+        "docs/handoffs/museum-shine-2026-11-30.md",
+        "docs/evidence/roadmap-small-dec05-mac.log.txt"
       ]
     },
     "dependencies": {
@@ -154,7 +155,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "interior_volumes, walk_controls and museum_range_content passed in Mac job 52 on 5fae97c92 (main f723e550b plus handoffs only), macOS arm64, Metal, Release. The GLSL compile tests (ssr_shader_compile, light_shaders_glsl) need the glslang target, which macOS builds only with AIVERSE_VULKAN=ON; they did not build in job 52 and are queued as job 53. No evidence.py report; Mac quick gate on this exact tree not run.",
+      "note": "On 5fae97c92 (main f723e550b plus handoffs only), macOS arm64, Release: interior_volumes, walk_controls and museum_range_content passed in Mac job 52 (Metal tree). ssr_shader_compile and light_shaders_glsl (GLSL ES 3.00, GLSL 3.30 and SPIR-V front ends, CPU only) passed in Mac job 53, a separate tree with AIVERSE_VULKAN=ON for the vendored glslang. No evidence.py report; Mac quick gate on this exact tree not run.",
       "evidence": [
         "docs/handoffs/museum-shine-2026-11-30.md",
         "docs/evidence/roadmap-small-dec05-mac.log.txt"

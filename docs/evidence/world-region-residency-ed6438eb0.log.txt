@@ -1,0 +1,56 @@
+Mac (AppleClang, Release), job 74-w1-regions-gate, HEAD ed6438eb0c0e4136db02084a5e596deb75df9bf7
+Build dir: $BUILD_ROOT/w1-regions
+Test project $BUILD_ROOT/w1-regions
+      Start 218: region_ecs_bridge_test
+ 1/17 Test #218: region_ecs_bridge_test ..............   Passed    0.21 sec
+      Start 521: world_persistence_mcp_stdio
+ 2/17 Test #521: world_persistence_mcp_stdio .........   Passed    7.17 sec
+      Start 569: region_entity_ledger_test
+ 3/17 Test #569: region_entity_ledger_test ...........   Passed    0.36 sec
+      Start 571: region_cold_store_test
+ 4/17 Test #571: region_cold_store_test ..............   Passed    0.21 sec
+      Start 574: actor_navigation_stream_gate_test
+ 5/17 Test #574: actor_navigation_stream_gate_test ...   Passed    1.98 sec
+      Start 575: vehicle_region_group_test
+ 6/17 Test #575: vehicle_region_group_test ...........   Passed    0.15 sec
+      Start 576: actor_vehicle_region_group_test
+ 7/17 Test #576: actor_vehicle_region_group_test .....   Passed    1.84 sec
+      Start 577: actor_region_position_test
+ 8/17 Test #577: actor_region_position_test ..........   Passed    2.00 sec
+      Start 578: actor_region_lifecycle_test
+ 9/17 Test #578: actor_region_lifecycle_test .........   Passed    1.86 sec
+      Start 579: actor_region_residency_test
+10/17 Test #579: actor_region_residency_test .........   Passed    8.30 sec
+      Start 580: actor_region_admission_test
+11/17 Test #580: actor_region_admission_test .........   Passed    1.89 sec
+      Start 581: race_region_respawn_gate_test
+12/17 Test #581: race_region_respawn_gate_test .......   Passed    0.17 sec
+      Start 582: region_dirty_queue_test
+13/17 Test #582: region_dirty_queue_test .............   Passed    0.16 sec
+      Start 662: fps
+14/17 Test #662: fps .................................   Passed    5.15 sec
+      Start 663: authority_world_persistence
+15/17 Test #663: authority_world_persistence .........   Passed    0.15 sec
+      Start 666: world_streaming
+16/17 Test #666: world_streaming .....................   Passed    0.18 sec
+      Start 667: world_async
+17/17 Test #667: world_async .........................   Passed    2.24 sec
+
+100% tests passed, 0 tests failed out of 17
+
+Label Time Summary:
+ECS            =  18.97 sec*proc (11 tests)
+MCP            =   7.17 sec*proc (1 test)
+NETWORK        =   4.02 sec*proc (3 tests)
+PERSISTENCE    =   7.32 sec*proc (2 tests)
+Vehicles       =  14.33 sec*proc (6 tests)
+World          =  26.46 sec*proc (14 tests)
+
+Total Test time (real) =  34.07 sec
+== residency detail
+static refused attempts: driving 0, warm-up 0, ticks
+static seamless drive: max parked 5, region wakes 5, park requests 4, refused ticks 0, final z 1503, bot armor 100
+streamed refused attempts: driving 0, warm-up 0, ticks
+streamed seamless drive: max parked 5, region wakes 5, park requests 4, refused ticks 0, final z 1504, bot armor 100
+actor_region_residency_test passed
+RESULT: 0

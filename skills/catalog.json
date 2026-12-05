@@ -1072,6 +1072,40 @@
       "contentPackages": []
     },
     {
+      "id": "aiverse-building-modules",
+      "package": null,
+      "path": "skills/world/aiverse-building-modules/SKILL.md",
+      "domain": "gameplay",
+      "summary": "Runtime open/close/toggle with speed of building doors, gates, operable windows and sliding roof as deterministic ECS state with collision, navigation, saves, replay and gameplay/AI events",
+      "side": "simulation",
+      "runtime": "none",
+      "target": null,
+      "dependencies": [
+        "aiverse-building-style"
+      ],
+      "backendDependencies": [],
+      "requiresOwner": null,
+      "source": "engine/buildings/BuildingModuleRuntime.h",
+      "keywords": [
+        "building",
+        "door",
+        "gate",
+        "window",
+        "roof",
+        "open",
+        "close",
+        "toggle",
+        "runtime",
+        "дверь",
+        "ворота",
+        "окно",
+        "крыша",
+        "открыть",
+        "закрыть"
+      ],
+      "contentPackages": []
+    },
+    {
       "id": "aiverse-building-post-apocalypse",
       "package": null,
       "path": "skills/world/aiverse-building-post-apocalypse/SKILL.md",
@@ -3335,6 +3369,36 @@
         "sokoban",
         "deadlock",
         "сокобан"
+      ],
+      "contentPackages": []
+    },
+    {
+      "id": "aiverse-haptics",
+      "package": null,
+      "path": "skills/ui/aiverse-haptics/SKILL.md",
+      "domain": "gameplay",
+      "summary": "Haptic feedback: gamepad rumble, phone and web vibration from physics contacts, vehicle telemetry, PHYSIS quakes, damage, shots and sim events; game.json haptics effects and rules, player strength/off in the InputFlow profile",
+      "side": "presentation",
+      "runtime": "none",
+      "target": null,
+      "dependencies": [],
+      "backendDependencies": [],
+      "requiresOwner": null,
+      "source": "engine/platform/Haptics.h",
+      "keywords": [
+        "haptic",
+        "haptics",
+        "vibration",
+        "rumble",
+        "force feedback",
+        "vibrate",
+        "gamepad",
+        "controller",
+        "phone",
+        "taptic",
+        "вибрация",
+        "тактильные",
+        "отдача"
       ],
       "contentPackages": []
     },

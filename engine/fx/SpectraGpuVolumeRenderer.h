@@ -394,7 +394,15 @@ private:
                 render_shaders::kFunctionalGLSLSource.c_str(),"SpectraFX functional volume HDR"});
             else pipeline=d.createCompute({render_shaders::kMetal,render_shaders::kGLSL,"SpectraFX world volume HDR"});
         }
-        if(!pipeline.valid()||!ensureTarget(f.width,f.height))return fail("Volume render resource admission failed");
+        if(!pipeline.valid()){
+            // Never silent: carry the backend compiler/pipeline diagnostic to the host.
+            std::string why=d.lastError();
+            if(why.size()>800)why.resize(800);
+            error_=std::string("Volume render pipeline unavailable (")+(batch?"batch":gas?"hybrid":analytic?"functional":"gas")+
+                   " variant)"+(why.empty()?std::string():": "+why);
+            return {};
+        }
+        if(!ensureTarget(f.width,f.height))return fail("Volume render target admission failed");
         const bool timingStarted=timingClient_.begin(d,timing);
         if(!d.beginCompute(pipeline)){
             if(timingStarted)timingClient_.end(d,timing,false);

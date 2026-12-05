@@ -1,8 +1,13 @@
 #include "engine/ui/RaceHud.h"
 #include "engine/platform/WindowSettings.h"
+#include "engine/platform/Haptics.h"
 #include "engine/render/PrismaVolumeData.h"
 #include "engine/render/PrismaDlss.h"
 #include "engine/game/InitialVars.h"
+#if !defined(NDEBUG)
+#include "engine/livepatch/NativeParity.h"
+#include "engine/pack/Sha256.h"
+#endif
 #include "engine/data/JsonCompose.h"
 // Generic RTS game client. Everything game-specific comes from the project's data (game.json,
 // rules.json, maps): the same executable plays a Warcraft-like, a Red-Alert-like or a
@@ -39,6 +44,9 @@
 #include "ClientSplash.h"
 #include "NoticeEvents.h"
 #include "GameClientMembers.h"
+#if AIVERSE_NATIVE_HOT_RELOAD
+#include "engine/game/NativeHotReload.h"
+#endif
 #include "engine/render/HybridAoSceneHost.h"
 #include "engine/render/RenderLightingSettings.h"
 #include "StartPlayers.h"
@@ -194,13 +202,16 @@ void GameClient::initStep(gfx::Device& dev, int step) {
         // GLES / WebGL: the client never sets a static light grid, so its GLSL stays out of every lit program
         // (LightShaders.h AIVERSE_NO_LIGHT_GRID). Galaxy S7 (Mali-T880): first map frame 66 s with it, 15 s
         // without; Galaxy J5 2017 lost the WebGL context during those builds. AIVERSE_LIGHT_GRID=1 keeps it.
-        if (dev.info().backend == gfx::Backend::GLES3 && std::getenv("AIVERSE_LIGHT_GRID") == nullptr) {
+        // Vulkan on a mobile GPU takes the same mobile GLSL path (Renderer3D::mobileGlslBackend): the Vulkan
+        // backend applies this prelude too. Galaxy A05s Vulkan ran at a quarter of the GLES rate without it.
+        const bool mobileGlsl = render::Renderer3D::mobileGlslBackend(dev);
+        if (mobileGlsl && std::getenv("AIVERSE_LIGHT_GRID") == nullptr) {
             glslPrelude += "#define AIVERSE_NO_LIGHT_GRID 1\n";
             r3d_->lights.setStaticLightGridShaders(false);
         }
         // Touch devices on GLES: hardware PCF for the sun shadow (Shaders.h AIVERSE_HW_SHADOW), set before any
         // lit pipeline exists. Adreno 610: the manual bilinear filter cost ~6 ms a frame at 540p.
-        if (platform::isTouchDevice() && dev.info().backend == gfx::Backend::GLES3) {
+        if (platform::isTouchDevice() && mobileGlsl) {
             const char* e = std::getenv("AIVERSE_HW_SHADOW");
 #if defined(__EMSCRIPTEN__)
             // WebGL: only with AIVERSE_HW_SHADOW=1. Chrome on ANGLE D3D11 draws no sun shadow with it, and
@@ -303,6 +314,64 @@ void GameClient::initAudio() {
         }
     }
     menuMusic();
+    loadHaptics();
+}
+
+void GameClient::loadHaptics() {
+    namespace hp = platform::haptics;
+    hp::Config config = hp::defaultConfig();
+    std::string err;
+    const Json& block = manifest_["haptics"];
+    if (block.isObject() && !hp::parseConfig(block, config, &err)) {
+        std::fprintf(stderr, "game.json haptics: %s (built-in defaults used)\n", err.c_str());
+        config = hp::defaultConfig();
+    }
+    hp::system().configure(config);
+    hapticSimRules_.clear();
+    for (size_t i = 0; i < config.rules.size(); ++i) {
+        const int kind = game::script::simEventType(config.rules[i].event);
+        if (kind >= 0) hapticSimRules_[uint16_t(kind)].push_back(i);
+    }
+    if (std::ifstream f(platform::userDataDir() + "/haptics.cfg"); f) {
+        try {
+            hp::Settings s;
+            if (hp::parseSettings(Json::parse(std::string(std::istreambuf_iterator<char>(f), {})), s, &err)) hp::system().setSettings(s);
+            else std::fprintf(stderr, "haptics.cfg: %s\n", err.c_str());
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "haptics.cfg: %s\n", e.what());
+        }
+    }
+    // Device acceptance (AIVERSE_HAPTICS_PROBE=1; Android: setprop debug.aiverse.env0): list the devices the
+    // backend sees and play the built-in explosion on all of them once.
+    if (const char* probe = std::getenv("AIVERSE_HAPTICS_PROBE"); probe && *probe && std::string(probe) != "0") {
+        auto& h = hp::system();
+        const auto devices = h.devices();
+        std::fprintf(stderr, "haptics: probe backend=%s devices=%zu enabled=%d strength=%.2f\n", hp::detail::backend().name,
+                     devices.size(), int(h.settings().enabled), double(h.settings().strength));
+        for (const auto& d : devices)
+            std::fprintf(stderr, "haptics: device %d %s '%s' dual=%d amplitude=%d\n", d.index, d.kind == hp::DeviceKind::Phone ? "phone" : "gamepad",
+                         d.name.c_str(), int(d.dualMotor), int(d.amplitude));
+        h.play("explosion", 1, hp::Target::All);
+        std::fprintf(stderr, "haptics: probe played explosion: phone patterns=%llu motor calls=%llu\n",
+                     (unsigned long long)h.stats().patternCalls, (unsigned long long)h.stats().motorCalls);
+    }
+}
+
+void GameClient::hapticSimEvent(const SimEvent& ev) {
+    const auto it = hapticSimRules_.find(ev.type);
+    if (it == hapticSimRules_.end() || !sim_ || spectator_) return;
+    auto& haptics = platform::haptics::system();
+    const World& w = sim_->world();
+    const bool mine = ev.player == human_;
+    const Owner* owner = ev.a.valid() && w.alive(ev.a) ? w.tryGetConst<Owner>(ev.a) : nullptr;   // const: no change notification
+    const bool target = owner && owner->player == human_;
+    for (size_t index : it->second) {
+        if (index >= haptics.config().rules.size()) continue;
+        const auto& r = haptics.config().rules[index];
+        if (r.who == "self" ? !mine : r.who == "target" ? !target : !(mine || target || mod().isVisible(*sim_, human_, ev.pos))) continue;
+        const float magnitude = r.magnitude == "value" ? float(ev.value) : r.magnitude == "fixed" ? float(double(ev.value) / 65536.0) : 1.f;
+        haptics.triggerRule(index, magnitude);
+    }
 }
 
 void GameClient::saveAudioSettings() {
@@ -386,6 +455,7 @@ void GameClient::toMenu() {
     hostCheckpoint_.clear();
     mapLoading_ = false; loadingTypes_.clear(); loadingSplash_.shutdown();
     sound_.detach();
+    platform::haptics::system().stopAll();
     natureStop();
     fx_->stopMatch();
     audio_.stopAll(0.2f, combatBuses());
@@ -982,7 +1052,14 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         if (!file) cityPrepare(rules, map);
         Hasher content;
         content.str(rules.dump()); content.str(map.dump());
-        if (file && !file->nativeReplay && content.value() != file->contentHash) throw std::runtime_error("Match rules or map changed");
+#if !defined(NDEBUG)
+        // LivePatch Stage 36: a relaunch restores into the rebuilt build, whose carried-over commit may change rules
+        // (a module's config); the save-state load below still checks the World it restores.
+        const bool relaunchRestore = livePatchRelaunchRestoring_;
+#else
+        constexpr bool relaunchRestore = false;
+#endif
+        if (file && !file->nativeReplay && !relaunchRestore && content.value() != file->contentHash) throw std::runtime_error("Match rules or map changed");
         candidate->setup(rules, map);
         std::vector<ComputerPlayer> restoredBots;
         if (file && !playback) {
@@ -1058,6 +1135,9 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         natureStart(map);
         configureBakedLighting(maps_[idx].file);
         quality_.reset(int(r3d_->shadowQuality()), int(r3d_->lights.quality()), int(r3d_->materialQuality()));
+        // resolution steps after the tiers where the platform can change the render size at run time (Android);
+        // every match starts at the device's default resolution
+        quality_.setResolutionSteps(platform::setRenderScaleFactor(1.0f) ? render::QualityGovernor::kResolutionLevels - 1 : 0);
     } catch (const std::exception& e) {
         error_ = e.what(); return false;
     }
@@ -1726,6 +1806,7 @@ void GameClient::processEvents() {
     const uint32_t confirmed = netMatch_ && net_ && net_->session()
         ? std::min(sim_->tick(), net_->session()->confirmedNext()) : 0;
     for (const auto& ev : noticeEvents_->drain(confirmed)) {
+        hapticSimEvent(ev);
         const auto shakes = shakeBindings_.find(ev.type);
         if (shakes != shakeBindings_.end() && (spectator_ || ev.player == human_ || mod().isVisible(*sim_, human_, ev.pos))) {
             const Unit* source = sim_->world().alive(ev.a) ? sim_->world().tryGet<Unit>(ev.a) : nullptr;
@@ -2023,6 +2104,122 @@ void GameClient::captureMarkupContext(const render::Camera& camera,std::uint64_t
 #endif
 
 #if !defined(NDEBUG)
+// LivePatch Stage 36 — "Rebuild and check from the same tick" on a device that never loads code.
+std::optional<std::string> GameClient::livePatchRelaunchBundle(const livepatch::Envelope& e,
+                                                               const std::vector<std::uint8_t>& payload,
+                                                               const std::string& buildSha,
+                                                               const std::string& projectHash,std::string& why) {
+    if(!hostCanDebug()||!hostPaused()||pendingHostSteps_!=0||pausedPresentation_||pausedPresentationFault_||mapLoading_) {
+        why="a local paused match is required";return std::nullopt;
+    }
+    if(e.kind!=livepatch::Kind::Logic){why="relaunch applies to Logic proposals";return std::nullopt;}
+    if(e.tick!=sim_->tick()){why="the proposal is for another tick";return std::nullopt;}
+    if(!livepatch::relaunchSnapshotPortable(*sim_,&why))return std::nullopt;
+    livepatch::RelaunchBundle b;
+    b.patchId=e.patchId;b.buildSha=buildSha;b.projectHash=projectHash;b.tick=sim_->tick();
+    b.checksum=sim_->checksum();b.stateChecksum=sim_->stateChecksum();
+    // Preview parity trace from this snapshot: the data equivalent runs N ticks on the authoritative simulation,
+    // then the snapshot is restored (the recorded reload is dropped, so the preview is never persisted).
+    int ticks=60;
+    if(const char* t=std::getenv("AIVERSE_LIVEPATCH_PARITY_TICKS");t&&*t)
+        ticks=std::clamp(std::atoi(t),1,int(livepatch::kParityMaxTicks));
+    std::string previewWhy;
+    const std::string body(payload.begin(),payload.end());
+    if(auto trace=livepatch::recordParityTrace(*sim_,uint32_t(ticks),livepatch::nativeStateProbes(*sim_),
+                                               livepatch::previewReload(e.target,body),&previewWhy)) {
+        const auto digest=pack::sha256(payload.data(),payload.size());
+        trace->target=e.target;trace->payloadSha256=pack::toHex(digest.data(),digest.size());
+        b.preview=std::move(*trace);
+    } else {
+        if(sim_->checksum()!=b.checksum){why="parity trace could not restore the paused state: "+previewWhy;return std::nullopt;}
+        std::fprintf(stderr,"livepatch: relaunch bundle without preview trace: %s\n",previewWhy.c_str());
+    }
+    // The save bytes are a regular match save (the restore path is the existing save-state load).
+    const std::string slot="livepatch-relaunch";
+    if(!writeMatchFile(slot,false)){why=error_;return std::nullopt;}
+    const auto path=std::filesystem::path(saveDir())/"matches"/(slot+MatchFiles::fileSuffix(false));
+    std::ifstream in(path,std::ios::binary);
+    b.save.assign(std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>());
+    in.close();
+    std::error_code ec;std::filesystem::remove(path,ec);
+    slotsDirty_=true;
+    auto bytes=livepatch::encodeRelaunch(b,&why);
+    // Stage 37: also keep it in this app's own user data (Web: IndexedDB through IDBFS; Android/iOS: app data that
+    // survives a reinstall of the same package), where the rebuilt build at the same origin/package restores it.
+    // The bridge upload stays the authoritative copy for the agent.
+    if(bytes) {
+        std::error_code ec;
+        const auto local=std::filesystem::path(platform::userDataDir())/"livepatch"/"relaunch.lprl";
+        std::filesystem::create_directories(local.parent_path(),ec);
+        std::ofstream out(local,std::ios::binary|std::ios::trunc);
+        out.write(bytes->data(),std::streamsize(bytes->size()));
+        out.close();
+        platform::syncUserData();
+    }
+    return bytes;
+}
+
+void GameClient::livePatchRelaunchStep() {
+    auto writeReport=[this](const Json& report) {
+        const auto text=report.dump(-1);
+        std::fprintf(stderr,"LIVEPATCH RELAUNCH PARITY %s\n",text.c_str());
+        std::error_code ec;
+        const auto out=std::filesystem::path(livePatchRelaunchPath_).parent_path()/"relaunch-parity.json";
+        std::filesystem::create_directories(out.parent_path(),ec);
+        std::ofstream file(out,std::ios::binary|std::ios::trunc);
+        file<<text<<"\n";
+        file.close();
+        platform::syncUserData();
+    };
+    if(!livePatchRelaunchChecked_) {
+        if(screen_!=Screen::Menu||mapLoading_||sim_||maps_.empty()||netMatch_||city_)return;
+        livePatchRelaunchChecked_=true;
+        const char* env=std::getenv("AIVERSE_LIVEPATCH_RELAUNCH");
+        livePatchRelaunchPath_=env&&*env?std::string(env):platform::userDataDir()+"/livepatch/relaunch.lprl";
+        std::error_code ec;
+        const auto size=std::filesystem::file_size(livePatchRelaunchPath_,ec);
+        if(ec)return;   // no relaunch requested
+        Json report=Json::object();
+        report.set("restored",Json::fromBool(false));
+        // Consumed once: a crash during restore must not loop.
+        auto done=livePatchRelaunchPath_+".done";
+        std::filesystem::remove(done,ec);
+        std::string bytes;
+        if(size<=livepatch::kRelaunchMaxSave+livepatch::kRelaunchMaxHeader+16) {
+            std::ifstream in(livePatchRelaunchPath_,std::ios::binary);
+            bytes.assign(std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>());
+        }
+        std::string why;
+        auto bundle=livepatch::decodeRelaunch(bytes,&why);
+        // Written by this very build (restarted before the rebuild): keep it for the rebuilt build.
+        if(bundle&&!livePatchBuild_.empty()&&bundle->buildSha==livePatchBuild_)return;
+        std::filesystem::rename(livePatchRelaunchPath_,done,ec);
+        if(!bundle){report.set("error",Json::string(why));writeReport(report);return;}
+        const std::string slot="livepatch-relaunch";
+        const auto dir=std::filesystem::path(saveDir())/"matches";
+        std::filesystem::create_directories(dir,ec);
+        {
+            std::ofstream out(dir/(slot+MatchFiles::fileSuffix(false)),std::ios::binary|std::ios::trunc);
+            out.write(bundle->save.data(),std::streamsize(bundle->save.size()));
+        }
+        livePatchRelaunchRestoring_=true;
+        const bool opened=openMatchFile(slot,false);
+        livePatchRelaunchRestoring_=false;
+        std::filesystem::remove(dir/(slot+MatchFiles::fileSuffix(false)),ec);
+        report.set("patchId",Json::string(bundle->patchId));
+        report.set("tick",Json::number(int64_t(bundle->tick)));
+        if(!opened||!sim_) {report.set("error",Json::string("save-state load refused: "+error_));writeReport(report);return;}
+        hostPaused_=true;pendingHostSteps_=0;
+        livePatchRelaunch_=std::move(*bundle);
+        return;
+    }
+    if(!livePatchRelaunch_||mapLoading_||!sim_)return;
+    hostPaused_=true;pendingHostSteps_=0;
+    Json report=livepatch::relaunchParity(*sim_,*livePatchRelaunch_,livepatch::nativeStateProbes(*sim_));
+    livePatchRelaunch_.reset();
+    writeReport(report);
+}
+
 std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(livepatch::Kind kind) {
     if(!canRenderPausedPresentation()||runtimeTextureTask_||livePatchAppearanceActive_)return {};
     if(kind==livepatch::Kind::Object) {
@@ -2034,6 +2231,33 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
                                 !pausedPresentation_&&!pausedPresentationFault_&&!hostColor_.valid();},
             [this](std::uint64_t tick,std::uint64_t checksum){
                 livePatchObjectExpected_.emplace(tick,checksum);livePatchObjectSceneDirty_=true;
+            }});
+    }
+    if(kind==livepatch::Kind::Logic) {
+        // Stage 33: live data reload (rules tuning, native module config) at the paused barrier, same host rules
+        // as object edits; the display copy of the rules follows the simulation's tuning.
+        auto* const owner=sim_.get();
+        if(!hostCanDebug())return {};
+        return std::make_unique<livepatch::LogicPatchAdapter>(livepatch::LogicPatchHost{owner,
+            [this,owner]{return sim_.get()==owner&&hostCanDebug()&&hostPaused()&&pendingHostSteps_==0&&
+                                !pausedPresentation_&&!pausedPresentationFault_&&!hostColor_.valid();},
+            [this,owner](std::uint64_t tick,std::uint64_t checksum,const std::string& target){
+                livePatchObjectExpected_.emplace(tick,checksum);livePatchObjectSceneDirty_=true;
+                if(target=="rules"&&sim_.get()==owner)
+                    game::copyRulesTuning(static_cast<GameCore&>(owner->module()).rules(),rules_);
+            },
+            [this,owner](const std::string& target){
+#if AIVERSE_NATIVE_HOT_RELOAD
+                // Stage 35: offer the module libraries the developer's build placed in the host-chosen folder
+                // (AIVERSE_LIVEPATCH_MODULES, default livepatch-modules under the working folder). Packets name a hash only.
+                if(target.rfind("code:",0)!=0||sim_.get()!=owner)return;
+                const char* dir=std::getenv("AIVERSE_LIVEPATCH_MODULES");
+                std::string why;
+                (void)game::offerNativeCodeFolder(static_cast<GameCore&>(owner->module()).native(),
+                    dir&&*dir?dir:"livepatch-modules",target.substr(5),&why);
+#else
+                (void)target;(void)owner;
+#endif
             }});
     }
     if(kind==livepatch::Kind::Model) {
@@ -2831,6 +3055,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     const bool markupContextRequested=markupContextRequested_;
     const auto markupContextEpoch=markupContextEpoch_;
     markupContextRequested_=false;markupContextEpoch_=0;
+    if(!presentationOnly)livePatchRelaunchStep();
 #endif
     if (!presentationOnly && campaignCamera_ && (screen_ != Screen::Playing || !possessedUnit().valid() || !rules_.possession.firstPerson)) {
         cam_ = *campaignCamera_;
@@ -2898,6 +3123,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     if (!presentationOnly) {
     time_ += dt;
     updateGamepad(float(dt));   // pad input as mouse / key events + camera pan (ClientGamepad.cpp)
+    platform::haptics::system().update(float(dt));   // haptic voices -> gamepad motors / phone (presentation only)
     inputShortcuts_.setTopDownEnabled(screen_==Screen::Playing && topDownActive());
     inputShortcuts_.setPlanetEnabled(screen_==Screen::Playing && planet());
     inputShortcuts_.setPossessionEnabled(screen_==Screen::Playing && possessedUnit().valid());
@@ -2975,9 +3201,10 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 r3d_->setMaterialQuality(render::MaterialQuality(quality_.materials()));
                 matQuality_ = boundMatQuality_ = quality_.materials();
             }
-            std::printf("[quality] %s: shadows %d lights %d materials %d (window %.1f ms, best %.1f ms, previous step %+.0f%%)\n",
+            if (quality_.resolutionSteps() > 0) platform::setRenderScaleFactor(quality_.resolutionScale());
+            std::printf("[quality] %s: shadows %d lights %d materials %d resolution %.3f (window %.1f ms, best %.1f ms, previous step %+.0f%%)\n",
                         quality_.lastChangeDown() ? "down" : "up", quality_.shadows(), quality_.lights(),
-                        quality_.materials(), double(quality_.windowMeanMs()), double(quality_.bestFrameMs()),
+                        quality_.materials(), double(quality_.resolutionScale()), double(quality_.windowMeanMs()), double(quality_.bestFrameMs()),
                         quality_.hasStepGain() ? double(quality_.lastStepGainPct()) : 0.0);
             std::fflush(stdout);
             // post effects follow: one tier down per applied governor step (back up with it), but keep the cheap look (low)

@@ -18,8 +18,8 @@
   ],
   "verified": "Запущено на Mac (Metal) в собранном Studio через MCP: две сессии одной карты с разными камерами вернули по кадру 512×288, основная сцена снята отдельно для сравнения.",
   "verifiedEn": "Run on a Mac (Metal) in the built Studio over MCP: two sessions of one map with different cameras each returned a 512×288 frame, and the main scene was captured separately for comparison.",
-  "limits": "Кадр сессии ограничен 384×384 пикселями по площади. Модели вне content/ предпросмотр отказывается грузить, хотя игра и основная сцена их принимают. Окна расширений в установленных пакетах, Windows и Linux на этом запуске не проверялись.",
-  "limitsEn": "A session frame is limited to 384×384 pixels of area. The preview refuses models outside content/, although the game and the main scene accept them. Extension windows in installed packages, Windows and Linux were not checked on this run.",
+  "limits": "Кадр сессии ограничен 384×384 пикселями по площади. Модели из папок проекта вроде models/ сессия теперь грузит так же, как игра; это проверено в тесте предпросмотра на Metal, но не в полном прогоне Studio. Окна расширений в установленных пакетах, Windows и Linux на этом запуске не проверялись.",
+  "limitsEn": "A session frame is limited to 384×384 pixels of area. A session now loads models from project folders such as models/ just like the game; this is checked in a preview test on Metal, not in a full Studio run. Extension windows in installed packages, Windows and Linux were not checked on this run.",
   "links": [
     {
       "title": "Studio preview capture example",

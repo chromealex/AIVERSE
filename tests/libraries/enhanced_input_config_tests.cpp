@@ -182,8 +182,22 @@ int main() {
     CHECK(reloaded.context("FPS")->mappings[0].control.code==alternateCode);
     CHECK(reloaded.context("FPS")->mappings[1].control.code==originalCode);
     CHECK(!nextRun.profile(0));
+    // Haptic preference rides in the same profile: saved, reloaded, kept by a bindings reset;
+    // a profile without it is written back without it; a bad value leaves the profile untouched.
+    aiverse::platform::haptics::Settings feel;feel.strength=0.4f;feel.phone=false;
+    CHECK(nextRun.setHaptics(1,feel,&err));
     CHECK(nextRun.reset(1,reloaded,p0,&err));
     CHECK(reloaded.context("FPS")->mappings[0].control.code==originalCode);
+    CHECK(nextRun.hapticSettings(1)==feel);
+    conf::UserProfiles thirdRun;
+    thirdRun.setScope(userRoot,"demo-project");
+    ei::InputFlow again=p0;
+    CHECK(thirdRun.load(1,again,&err)&&thirdRun.hapticSettings(1)==feel);
+    CHECK(thirdRun.hapticSettings(0)==aiverse::platform::haptics::Settings{});
+    CHECK(!conf::writeProfile(conf::Profile{}).has("haptics"));
+    conf::Profile kept;
+    CHECK(!conf::readProfile(aiverse::Json::parse(R"({"version":1,"rebindings":[],"haptics":{"strength":9}})"),kept,&err));
+    CHECK(err.find("strength")!=std::string::npos&&!kept.haptics);
     std::error_code cleanup;
     std::filesystem::remove_all(userRoot,cleanup);
     std::filesystem::remove(assetFile,cleanup);

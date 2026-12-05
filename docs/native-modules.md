@@ -9,7 +9,7 @@ fixture of the Lua API that remains. Porting recipe: [Porting gameplay Lua](#por
 
 C++ modules are statically linked into the game, editor, headless runner
 and server executables. Adding a module does not require changing the engine sources. After changing C++ a rebuild and
-restart are needed; DLL/dylib and hot reload are not used. The mechanism does not depend on a dynamic loader and is
+restart are needed; shipped builds never load DLL/dylib code (desktop Debug builds can opt in to hot reload, see below). The mechanism does not depend on a dynamic loader and is
 meant for iOS, Android and web as well.
 
 ## Quick start
@@ -62,6 +62,31 @@ arrive as integers or `Fixed::raw`. The write runs both live (at a paused tick b
 the same tick), so it must be deterministic, emit no events or commands and not use RNG. Built-in GameCore fields
 are registered first; a module cannot replace them. The persisted form of an accepted edit is still the
 project change (map/config/code), never the running build.
+
+### Live configuration reload (LivePatch, Debug builds)
+
+A module can let a running local Debug build replace its rules.json `config` object at a paused tick boundary
+(docs/livepatch.md, Stage 33, Logic target `native:<id>`): return true from `liveConfigSupported()` and implement
+`liveConfig(GameCore&, Simulation&, NativeState&, const Json& previous, const Json& next, bool migrate) const`.
+With migrate = true (the reload itself, live and in replay) validate `next` first and return false with
+NativeState unchanged, or move config-derived values into NativeState and return true. With migrate = false
+(rollback, save-state load) NativeState already matches: do not touch it, return true. Deterministic, no events,
+commands or RNG. `loadedConfiguration(id)` returns the new object afterwards. The persisted form is the
+rules.json change, carried over by the agent.
+
+### Generated modules (LivePatch logic edits)
+
+`tools/agent_bridge/native_module.py new --project DIR --id ID --param NAME:KIND=DEFAULT[:MIN]` writes
+`native/<id>/` and the rules.json entry for a new module with validated, live-reloadable parameters
+(docs/livepatch.md, Stage 34). Write the logic between the LOGIC markers; regeneration keeps it.
+
+### Hot reload on desktop Debug builds
+
+With `-DAIVERSE_NATIVE_HOT_RELOAD=ON` each module is also built as `<build>/livepatch-modules/<id>.<ext>`; a running
+desktop Debug client swaps to a rebuilt version through the LivePatch Logic target `code:<id>` (docs/livepatch.md,
+Stage 35). State stays in NativeState; implement `adoptState` when a new version renames or adds state values.
+Generated modules already contain the `AIVERSE_NATIVE_MODULE_EXPORT` entry. iOS, Android and Web never load code:
+they use the next build or the Stage 36 hot relaunch.
 
 ## Editor with project modules
 

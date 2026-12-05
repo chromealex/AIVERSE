@@ -28,6 +28,7 @@
 #include "NereidFlowBinding.h"
 #include "NereidRangeBounds.h"
 #include "NereidWaveLodPolicy.h"
+#include "NereidMobileLite.h"
 #include "NereidCapturePolicy.h"
 #include "SceneCaptureCachePolicy.h"
 #include "NereidRippleAtlas.h"
@@ -759,10 +760,19 @@ public:
     bool mobileShadowFilter() const { return mobileShadowFilter_; }
     // Recheck at encoding time. A prepared view can outlive its lighting settings.
     bool mobileSingleCompare() const;
+    // GLSL backends whose mobile shader path (single shadow compare, NEREID mobile water program) applies:
+    // GLES3, and Vulkan on a mobile GPU family (GpuTier.h isMobileGpu). Vulkan on the Galaxy A05s ran the
+    // desktop path (4-tap manual shadow filter, terrain shadow march) at a quarter of the GLES frame rate.
+    static bool mobileGlslBackend(const gfx::Device& dev);
     // True only when the optional program exists and the current quality permits it.
     bool nereidWaveLodActive() const { return mobileWaveLod_ && mobileBlendPipe_.valid() && mobileSingleCompare(); }
     const NereidWaveLodDecision& nereidWaveLodDecision() const { return waveLodDecision_; }
     bool nereidOpticsLodActive() const { return mobileOpticsLod_ && mobileBlendPipe_.valid() && mobileSingleCompare(); }
+    // NereidMobileLite.h: lite open-water program built (requested and compiled) / NEREID water draws encoded with it
+    // and with the full mobile program since startup (diagnostics, renderbench, logcat).
+    bool nereidMobileLiteReady() const { return mobileLitePipe_.valid(); }
+    uint64_t nereidMobileLiteDraws() const { return mobileLiteDraws_; }
+    uint64_t nereidMobileLiteFallbackDraws() const { return mobileLiteFallbackDraws_; }
     const NereidWaveLodDecision& nereidOpticsLodDecision() const { return opticsLodDecision_; }
     const char* nereidOpticsLodStatusName() const {
         return nereidWaveLodStatus(opticsLodDecision_,mobileOpticsLod_&&mobileBlendPipe_.valid(),
@@ -2688,6 +2698,11 @@ private:
     gfx::ShaderHandle litShader_, shadowShader_, colorShader_;
     gfx::ShaderHandle mobileBlendShader_;
     gfx::PipelineHandle mobileBlendPipe_;
+    // NereidMobileLite.h: exact lite sibling of mobileBlendPipe_ for open-water packets.
+    gfx::ShaderHandle mobileLiteShader_;
+    gfx::PipelineHandle mobileLitePipe_;
+    bool mobileLiteRequested_=false,packLiteRipples_=false,mobileLiteReported_=false;
+    uint64_t mobileLiteDraws_=0,mobileLiteFallbackDraws_=0;
     gfx::ShaderHandle nereidDualReflectionShader_;
     gfx::PipelineHandle nereidDualReflectionPipe_;
     bool nereidDualReflectionAttempted_=false,nereidDualReflectionPipelineReady_=false;

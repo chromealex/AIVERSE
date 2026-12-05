@@ -1,4 +1,5 @@
 #include "apps/studio-native/StudioPreviewAssetVersions.h"
+#include "apps/studio-native/StudioProjectAssetPath.h"
 #include "tests/TestCheck.h"
 #include <chrono>
 #include <fstream>
@@ -45,5 +46,18 @@ int main(){
     for(size_t i=0;i<bounded.maxDependencies;++i)
         AIVERSE_TEST_CHECK(bounded.observe(root,"content/missing-"+std::to_string(i)));
     AIVERSE_TEST_CHECK(!bounded.observe(root,"content/overflow")&&!bounded.current());
+    // Shared project model resolver: the game's roots (models/, content/), no escape.
+    fs::create_directories(root/"models");
+    std::ofstream(root/"models"/"unit.glb")<<"model";
+    std::ofstream(root/"content"/"model2.glb")<<"model";
+    AIVERSE_TEST_CHECK(studioProjectAssetPath(root,"models/unit.glb")==root/"models"/"unit.glb");
+    AIVERSE_TEST_CHECK(!studioProjectAssetPath(root,"content/model2.glb").empty());
+    AIVERSE_TEST_CHECK(studioProjectAssetPath(root,"models/missing.glb").empty());
+    AIVERSE_TEST_CHECK(studioProjectAssetPath(root,"models").empty());
+    for(const auto* name:{"../models/unit.glb","/models/unit.glb","models/../models/unit.glb","./models/unit.glb",
+                          "C:/models/unit.glb","models\\unit.glb",""})
+        AIVERSE_TEST_CHECK(!studioProjectAssetNameOk(name)&&studioProjectAssetPath(root,name).empty());
+    fs::create_directory_symlink(root/"models",root/"linked",error);
+    if(!error)AIVERSE_TEST_CHECK(studioProjectAssetPath(root,"linked/unit.glb").empty());
     std::cout<<"Studio preview asset versions PASS\n";
 }

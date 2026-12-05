@@ -35,6 +35,7 @@ import {
 } from './BuildingStarterTemplates';
 import { BuildingSurfacePreview, GraphFeatureEditor } from './BuildingSurfacePreview';
 import {BuildingLiveGraphMonitor} from '../../graphs/BuildingLiveGraphMonitor';
+import {BuildingRuntimeModulesView} from '../../graphs/BuildingRuntimeModulesView';
 import {BuildingMaterialDependenciesView} from '../../graphs/BuildingMaterialDependenciesView';
 import {BuildingStructureGraphView} from '../../graphs/BuildingStructureGraphView';
 import {BuildingCandidateGate,buildingDraftKey} from '../../graphs/buildingCandidateCapture';
@@ -1358,7 +1359,12 @@ export default function BuildingGeneratorPanel({
                   onChange={e=>setFeature(i,'safetyCage',e.target.checked)}/>
                 Safety hoops cage (starts at 2.4 m height)
               </label>}
-              {!['window','stairs','elevator','fire-escape','ladder'].includes(feature.kind)&&<StudioField label="Open (0–1)" htmlFor={"abg-feature-"+i+"-open"}>
+              {feature.kind==='window'&&<label className="abg__note">
+                <input type="checkbox" checked={feature.operable===true} disabled={busy}
+                  onChange={e=>setFeature(i,'operable',e.target.checked)}/>
+                Operable sash (opens and closes during play)
+              </label>}
+              {(!['window','stairs','elevator','fire-escape','ladder'].includes(feature.kind)||(feature.kind==='window'&&feature.operable===true))&&<StudioField label="Open (0–1)" htmlFor={"abg-feature-"+i+"-open"}>
                 <StudioInput id={"abg-feature-"+i+"-open"} type="number" min={0} max={1} step={0.1} value={String(feature.open)} disabled={busy}
                   onChange={e=>setFeature(i,'open',Number(e.target.value))}/>
               </StudioField>}
@@ -1544,6 +1550,8 @@ export default function BuildingGeneratorPanel({
       </StudioSection>}
       </div>
       <div className="abg__page au-stack" hidden={page!=='runtime'}>
+      <BuildingRuntimeModulesView key={'modules:'+(snapshot?.project.path??'')} style={style}
+        recipe={mode==='features'?(activeCandidate?.recipe??request(asNumber(seed))) as unknown as Record<string,unknown>:null} disabled={busy}/>
       <BuildingLiveGraphMonitor key={snapshot?.project.path??''}/>
       </div>
     </div>
