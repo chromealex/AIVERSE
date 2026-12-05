@@ -2602,6 +2602,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     effectReport.autoExposureHighlightRejection = 0;
     effectReport.autoExposureFrozen = false;
     effectReport.autoExposureRegionMetered = false;
+    effectReport.toneMappingEncoded = false;
     effectReport.manualExposureEncoded = false;
     effectReport.manualExposureEV = 0.0f;
     effectReport.autoExposureBoxMetered = false;
@@ -3172,19 +3173,18 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     // profile-authored manual mode; the old GPU auto flag is not required
     // when the user explicitly selected fixed HDR exposure.
     const auto manualOverride = viewManualExposure_.find(viewId_);
-    const bool manualSelected = hdrFrame_ && autoEffect &&
-        (manualOverride != viewManualExposure_.end()
-            ? manualOverride->second.enabled
-            : autoEffect->get("manualExposure") > 0.5f);
-    const float manualRawEV = manualSelected
-        ? (manualOverride != viewManualExposure_.end()
-            ? manualOverride->second.ev : autoEffect->get("manualEV"))
-        : 0.0f;
+    const bool inheritedManual=autoEffect&&(manualOverride!=viewManualExposure_.end()?
+        manualOverride->second.enabled:autoEffect->get("manualExposure")>0.5f);
+    const bool manualSelected=hdrFrame_&&autoEffect&&liveTuning_.outputManualMode(viewId_,inheritedManual);
+    const float inheritedEV=autoEffect?(manualOverride!=viewManualExposure_.end()?
+        manualOverride->second.ev:autoEffect->get("manualEV")):0.f;
+    const float manualRawEV=manualSelected?liveTuning_.outputManualEV(viewId_,inheritedEV):0.f;
     // Guard both JSON and native-mutated profiles: NaN/Inf must never
     // propagate into scene-linear color or produce invalid HDR pixels.
     const float manualEV = std::isfinite(manualRawEV)
         ? std::clamp(manualRawEV,-12.0f,12.0f) : 0.0f;
-    if (manualSelected) resetAutoExposure(viewId_);
+    const bool preserveManualHistory=manualSelected&&liveTuning_.hasManualOverride(viewId_);
+    if(manualSelected&&!preserveManualHistory)resetAutoExposure(viewId_);
     const char* autoFlag = std::getenv("AIVERSE_PRISMA_AUTO_EXPOSURE");
     const bool autoRequested = hdrFrame_ && autoEffect && !manualSelected &&
         autoFlag && std::strcmp(autoFlag, "1") == 0;
@@ -3193,9 +3193,10 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     // position may therefore use independent cinematic exposure controls.
     const auto freezeOverride = viewExposureFreeze_.find(viewId_);
     const bool freezeRequested = autoRequested &&
-        (freezeOverride != viewExposureFreeze_.end()
+        (liveTuning_.outputExposurePending(viewId_)||
+         (freezeOverride != viewExposureFreeze_.end()
             ? freezeOverride->second
-            : autoEffect->get("freezeExposure") > 0.5f);
+            : autoEffect->get("freezeExposure") > 0.5f));
     ExposureMeterRegion meterRegion{};
     if (autoEffect) {
         meterRegion.enabled = autoEffect->get("meterRegionEnabled") > 0.5f;
@@ -3382,7 +3383,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             exposureView.valid = false;
         }
         } // complete metering pyramid only
-    } else if (!automaticExposure.valid()) {
+    } else if (!automaticExposure.valid()&&!preserveManualHistory) {
         // No authored/usable meter this frame: preserve allocated storage,
         // but invalidate previous luminance for the next cold frame.
         resetAutoExposure(viewId_);
@@ -4802,7 +4803,8 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     put(u.gamma, 1, 1, 1, 0.5f);
     put(u.gain, 1, 1, 1, 0);
     put(u.grade0, 0, 1, 1, 8);
-    put(u.filt, hdrFrame_ ? 1.0f : 0.0f, f.lighting.tonemap ? 1.0f : 0.0f, 1, 1);
+    const bool liveToneMapping=liveTuning_.outputToneMapping(viewId_,f.lighting.tonemap);
+    put(u.filt, hdrFrame_ ? 1.0f : 0.0f, liveToneMapping ? 1.0f : 0.0f, 1, 1);
     for (auto* e : active) {
         switch (e->type) {
         case PrismaType::Pixelate: mask |= kPfPixelate; u.grade1[3] = std::max(1.0f, e->get("size")); break;
@@ -5243,6 +5245,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     // resolve for this stable view, not a hypothetical prepared shader or a
     // result from another viewport. GPU completion/pixel validity is unknown.
     const bool compositeEncoded = pipe.valid();
+    effectReport.toneMappingEncoded=hdrFrame_&&compositeEncoded&&liveToneMapping;
     const auto optIn = [](const char* key) { return prismaOptIn(key); };
     for (const auto& authored : settings_.effects) {
         EffectExecution state{};
@@ -5498,6 +5501,10 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         }
         effectReport.effects.push_back(std::move(state));
     }
+    const bool exposureEncoded=std::any_of(effectReport.effects.begin(),effectReport.effects.end(),[](const auto& state){
+        return state.type==PrismaType::AutoExposure&&state.requested&&state.encoded&&!state.degraded;
+    });
+    liveTuning_.completeOutput(viewId_,effectReport.hdr,compositeEncoded,liveToneMapping,exposureEncoded,manualSelected,manualEV);
     liveTuning_.complete(viewId_,settings_,effectReport.hdr,[&](PrismaType type){
         for(const auto& state:effectReport.effects)
             if(state.type==type)return state.requested&&state.encoded&&!state.degraded;

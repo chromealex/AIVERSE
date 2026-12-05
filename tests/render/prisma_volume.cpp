@@ -58,6 +58,27 @@ int main() {
         expect(!validPrismaLiveValues(PrismaType::ScreenSpaceReflections,Json::parse(R"({"surfaceGBuffer":0})")),"topology edit rejected");
         expect(!validPrismaLiveValues(PrismaType::AmbientOcclusion,Json::parse(R"({"intensity":0})")),"omitted AO rejected");
         expect(!validPrismaLiveValues(PrismaType::ColorGrade,Json::parse(R"({"filter":[1,1]})")),"malformed RGB rejected");
+        {
+            PrismaLiveTuning output;output.enable(3);auto current=profile;output.apply(3,current);
+            output.completeOutput(3,true,true,true,true,false,0);
+            const auto original=output.outputTarget();expect(bool(original),"HDR output target");
+            if(original){
+                const auto patch=Json::parse(R"({"manualExposure":true,"manualEV":2,"toneMapping":false})");
+                expect(output.publishOutput(original->publication,original->version,patch),"HDR output publish");
+                expect(!output.ready(),"output awaits composite receipt");
+                output.apply(4,current);expect(output.outputToneMapping(4,true),"other camera tone unaffected");
+                output.apply(3,current);expect(output.outputManualMode(3,false)&&output.outputManualEV(3,0)==2&&!output.outputToneMapping(3,true),"manual output overlay");
+                output.completeOutput(3,true,true,false,false,true,2);expect(!output.ready(),"missing exposure receipt");
+                output.apply(3,current);output.completeOutput(3,true,true,false,true,true,2);expect(output.ready(),"HDR receipt accepted");
+                expect(output.restoreOutput(original->publication,original->version+1,original->priorOverride),"HDR sparse rollback");
+                output.apply(3,current);expect(!output.outputManualMode(3,false)&&output.outputToneMapping(3,true)&&output.outputExposurePending(3),"restore inherited HDR output");
+                output.completeOutput(3,false,true,true,true,false,0);expect(!output.ready(),"SDR fallback not verified");
+                output.apply(3,current);output.completeOutput(3,true,true,true,true,false,0);expect(output.ready(),"HDR rollback verified");
+            }
+            expect(!validPrismaOutputValues(Json::parse(R"({"manualEV":13})")),"EV bound");
+            expect(!validPrismaOutputValues(Json::parse(R"({"toneMapping":1})")),"strict tone bool");
+            expect(livepatch::parsePrismaOutputAddress("prisma-output:19")==19&&!livepatch::parsePrismaOutputAddress("prisma-output:019"),"output address");
+        }
         expect(!livepatch::parsePrismaAddress("prisma:01")&&livepatch::parsePrismaAddress("prisma:19")==19,"strict PRISMA address");
         const std::string payload=R"({"publication":"19","version":"2","effect":"bloom","values":{"intensity":1.2}})";
         auto candidate=livepatch::parsePrismaCandidate(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(payload.data()),payload.size()));

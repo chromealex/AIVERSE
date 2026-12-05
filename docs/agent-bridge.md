@@ -178,3 +178,7 @@ Compatible graph-effect candidates may include deterministic sizeOverLife, color
 
 ## Stage 26 — PRISMA scalar/RGB proposals
 MARKUP exports primary-camera resident encoded post effects with exact publication/version, effect ID and allowed values. Existing authenticated PresentationSettings transaction, bounded partial values, sparse camera-volume overlay, encoded-pass preview/rollback gate. No resource or temporal policy changes. See LivePatch Stage 25; native acceptance pending.
+
+
+## Stage 27 — HDR output proposals
+MARKUP exports prisma-output:PUBLICATION with manual availability, toneMapping and exposure values from encoded HDR view. Existing authenticated transaction, shared revision, sparse rollback and HDR/exposure receipt. See LivePatch Stage 26. HDR format switching and graph migration pending.

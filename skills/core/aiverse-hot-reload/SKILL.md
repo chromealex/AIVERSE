@@ -109,3 +109,7 @@ Preserve CPU deterministic sizeOverLife/color 32-sample nearest LUT and FxRange 
 
 ### PRISMA view-local live tuning
 Use Kind PresentationSettings, prisma:PUBLICATION, exact {publication,version,effect,values}. Only encoded resident primary-view effects and bounded catalog-approved numeric/RGB fields. Apply sparse overlay after camera volumes, not setSettings/reset histories. Verify edited pass in next same-view resolve, restore prior sparse overlay on rollback. No HDR allocation mode, auto-exposure mode, shader/compositor graph, pass topology or resource paths. See LivePatch Stage 25; native acceptance/catalog verification pending.
+
+
+### PRISMA HDR output policy
+Use prisma-output:PUBLICATION and strict partial toneMapping/manualExposure/manualEV fields. Keep native/profile inheritance untouched; apply in HDR composite, preserve valid auto history during live manual override, reuse valid meter on pending return to auto. Require actual HDR composite and exposure receipt if edited. Do not equate operator toggle with HDR allocation switch. See LivePatch Stage 26; native acceptance/catalog verification pending.

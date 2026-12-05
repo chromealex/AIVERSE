@@ -84,6 +84,22 @@ inline Json prismaLiveValues(const PrismaEffect& effect){
     }
     return values;
 }
+inline bool validPrismaOutputValues(const Json& values,bool allowEmpty=false){
+    if(!values.isObject()||(!allowEmpty&&values.size()==0)||values.size()>3)return false;
+    for(const auto& [key,v]:values.members()){
+        if(key=="toneMapping"||key=="manualExposure"){
+            if(v.type()!=Json::Type::Bool)return false;
+        }else if(key=="manualEV"){
+            if(!v.isNumber()||!std::isfinite(v.toDouble())||v.toDouble()<-12||v.toDouble()>12)return false;
+        }else return false;
+    }
+    return true;
+}
+struct PrismaOutputLiveTarget {
+    uint64_t publication=0,version=0,view=0;
+    Json values,priorOverride;
+    bool manualAvailable=false;
+};
 struct PrismaLiveTarget {
     uint64_t publication=0,version=0,view=0;
     PrismaType type=PrismaType::ColorGrade;
@@ -100,17 +116,58 @@ public:
             if(serial_.compare_exchange_weak(n,n+1,std::memory_order_relaxed)){publication_=n+1;return;}
         }
     }
-    void reset()noexcept{publication_=0;version_=1;view_=0;applied_=false;overrides_.clear();observed_.clear();pending_.reset();}
+    void reset()noexcept{publication_=0;version_=1;view_=0;applied_=false;overrides_.clear();observed_.clear();pending_.reset();outputOverride_={};outputObserved_.reset();outputPending_=outputManualPending_=false;}
     void retireView(uint64_t view)noexcept{if(publication_&&view==view_)reset();}
-    void invalidateObservation()noexcept{observed_.clear();applied_=false;}
+    void invalidateObservation()noexcept{observed_.clear();outputObserved_.reset();applied_=false;}
     const std::vector<PrismaLiveTarget>& targets()const noexcept{return observed_;}
     std::optional<PrismaLiveTarget> target(uint64_t publication,PrismaType type)const{
         for(const auto& t:observed_)if(t.publication==publication&&t.version==version_&&t.type==type)return t;
         return {};
     }
+    const std::optional<PrismaOutputLiveTarget>& outputTarget()const noexcept{return outputObserved_;}
+    bool outputApplies(uint64_t view)const noexcept{return applied_&&publication_&&view==view_;}
+    bool hasManualOverride(uint64_t view)const noexcept{return outputApplies(view)&&(outputOverride_.has("manualExposure")||outputOverride_.has("manualEV"));}
+    bool outputManualMode(uint64_t view,bool inherited)const{
+        return outputApplies(view)&&outputOverride_.has("manualExposure")?outputOverride_.getBool("manualExposure"):inherited;
+    }
+    float outputManualEV(uint64_t view,float inherited)const{
+        return outputApplies(view)&&outputOverride_.has("manualEV")?float(outputOverride_["manualEV"].toDouble()):inherited;
+    }
+    bool outputToneMapping(uint64_t view,bool inherited)const{
+        return outputApplies(view)&&outputOverride_.has("toneMapping")?outputOverride_.getBool("toneMapping"):inherited;
+    }
+    bool outputExposurePending(uint64_t view)const noexcept{return outputApplies(view)&&outputManualPending_;}
+    bool publishOutput(uint64_t publication,uint64_t version,const Json& patch){
+        if(!outputObserved_||outputObserved_->publication!=publication||version_!=version||version>UINT64_MAX-2||
+           pending_||outputPending_||!validPrismaOutputValues(patch))return false;
+        const bool exposure=patch.has("manualExposure")||patch.has("manualEV");
+        if(exposure&&!outputObserved_->manualAvailable)return false;
+        const bool manual=patch.has("manualExposure")?patch.getBool("manualExposure"):outputObserved_->values.getBool("manualExposure");
+        if(patch.has("manualEV")&&!manual)return false;
+        Json next=outputOverride_.isObject()?outputOverride_:Json::object();
+        for(const auto& [key,v]:patch.members())next.set(key,v);
+        outputOverride_=std::move(next);++version_;outputPending_=true;outputManualPending_=exposure;
+        invalidateObservation();return true;
+    }
+    bool restoreOutput(uint64_t publication,uint64_t version,const Json& prior){
+        if(!publication||publication!=publication_||version!=version_||version==UINT64_MAX||!validPrismaOutputValues(prior,true))return false;
+        outputManualPending_=outputOverride_.has("manualExposure")||outputOverride_.has("manualEV")||prior.has("manualExposure")||prior.has("manualEV");
+        outputOverride_=prior;++version_;outputPending_=true;invalidateObservation();return true;
+    }
+    // Called after the actual HDR composite, before complete() closes the view.
+    void completeOutput(uint64_t view,bool hdr,bool composite,bool tone,bool manualAvailable,bool manual,float ev){
+        if(!outputApplies(view)||!hdr||!composite)return;
+        Json values=Json::object();values.set("toneMapping",Json::fromBool(tone));
+        if(manualAvailable){values.set("manualExposure",Json::fromBool(manual));values.set("manualEV",Json::number(double(ev),9));}
+        outputObserved_=PrismaOutputLiveTarget{publication_,version_,view_,std::move(values),
+            outputOverride_.isObject()?outputOverride_:Json::object(),manualAvailable};
+        if(outputPending_&&(!outputManualPending_||manualAvailable)){
+            outputPending_=outputManualPending_=false;
+        }
+    }
     bool publish(uint64_t publication,uint64_t version,PrismaType type,const Json& patch){
         const auto old=target(publication,type);
-        if(!old||old->version!=version||version>UINT64_MAX-2||pending_||
+        if(!old||old->version!=version||version>UINT64_MAX-2||pending_||outputPending_||
            !validPrismaLiveValues(type,patch))return false;
         Json next=old->priorOverride;
         for(const auto& [key,v]:patch.members())next.set(key,v);
@@ -129,7 +186,7 @@ public:
     void apply(uint64_t view,PrismaSettings& settings){
         applied_=false;
         if(!publication_||view!=view_)return;
-        observed_.clear();applied_=true;
+        observed_.clear();outputObserved_.reset();applied_=true;
         for(auto& effect:settings.effects){
             const auto it=overrides_.find(effect.type);
             if(it!=overrides_.end()&&!applyPrismaLiveValues(effect,it->second))applied_=false;
@@ -149,7 +206,7 @@ public:
             if(pending_&&*pending_==effect.type)pending_.reset();
         }
     }
-    bool ready()const noexcept{return !pending_;}
+    bool ready()const noexcept{return !pending_&&!outputPending_;}
 private:
     inline static std::atomic<uint64_t> serial_{0};
     uint64_t publication_=0,version_=1,view_=0;
@@ -157,5 +214,8 @@ private:
     std::map<PrismaType,Json> overrides_;
     std::vector<PrismaLiveTarget> observed_;
     std::optional<PrismaType> pending_;
+    Json outputOverride_;
+    std::optional<PrismaOutputLiveTarget> outputObserved_;
+    bool outputPending_=false,outputManualPending_=false;
 };
 } // namespace aiverse::render

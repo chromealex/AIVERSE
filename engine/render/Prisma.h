@@ -427,6 +427,8 @@ public:
     const PrismaSettings& baseSettings() const { return baseSettings_; }
     void enableLiveTuning(uint64_t view){liveTuning_.enable(view);}
     const PrismaLiveTuning& liveTuning()const noexcept{return liveTuning_;}
+    bool publishLiveOutput(uint64_t publication,uint64_t version,const Json& patch){return liveTuning_.publishOutput(publication,version,patch);}
+    bool restoreLiveOutput(uint64_t publication,uint64_t version,const Json& prior){return liveTuning_.restoreOutput(publication,version,prior);}
     bool publishLiveTuning(uint64_t publication,uint64_t version,PrismaType type,const Json& patch){
         return liveTuning_.publish(publication,version,type,patch);
     }
@@ -623,6 +625,7 @@ public:
         float autoExposureHighlightRejection = 0; // last encoded composite; zero if absent
         bool autoExposureFrozen = false; // valid 1x1 camera history reused, no meter passes
         bool autoExposureRegionMetered = false; // current scene metered with authored circle
+        bool toneMappingEncoded = false; // applied HDR output operator, not a GPU completion claim
         bool manualExposureEncoded = false; // fixed EV applied by final HDR composite
         float manualExposureEV = 0; // last applied EV, meaningful iff manualExposureEncoded
         bool autoExposureBoxMetered = false; // last encoded region meter used a box, not circle

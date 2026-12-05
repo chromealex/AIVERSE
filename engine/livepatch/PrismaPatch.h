@@ -5,13 +5,27 @@
 #include <functional>
 #include <charconv>
 namespace aiverse::livepatch {
-inline std::optional<uint64_t> parsePrismaAddress(std::string_view s)noexcept{
-    if(!s.starts_with("prisma:"))return {};
-    s.remove_prefix(7);
+inline std::optional<uint64_t> parsePrismaPublication(std::string_view s,std::string_view prefix)noexcept{
+    if(!s.starts_with(prefix))return {};
+    s.remove_prefix(prefix.size());
     if(s.empty()||s.front()=='0')return {};
     uint64_t id=0;const auto r=std::from_chars(s.data(),s.data()+s.size(),id);
     if(r.ec!=std::errc{}||r.ptr!=s.data()+s.size()||!id)return {};
     return id;
+}
+inline std::optional<uint64_t> parsePrismaAddress(std::string_view s)noexcept{return parsePrismaPublication(s,"prisma:");}
+inline std::optional<uint64_t> parsePrismaOutputAddress(std::string_view s)noexcept{return parsePrismaPublication(s,"prisma-output:");}
+struct PrismaOutputCandidate {uint64_t publication=0,version=0;Json values;};
+inline std::optional<PrismaOutputCandidate> parsePrismaOutputCandidate(std::span<const uint8_t> bytes){
+    if(bytes.empty()||bytes.size()>4096)return {};
+    try{
+        const auto j=Json::parse(std::string(reinterpret_cast<const char*>(bytes.data()),bytes.size()));
+        if(!j.isObject()||j.size()!=3)return {};
+        const auto publication=view::parseAppearanceIdentity(j.getStr("publication"));
+        const auto version=view::parseAppearanceIdentity(j.getStr("version"));
+        if(!publication||!version||version>UINT64_MAX-2||!render::validPrismaOutputValues(j["values"]))return {};
+        return PrismaOutputCandidate{publication,version,j["values"]};
+    }catch(...){return {};}
 }
 struct PrismaCandidate {
     uint64_t publication=0,version=0;
@@ -34,17 +48,24 @@ inline std::optional<PrismaCandidate> parsePrismaCandidate(std::span<const uint8
 class PrismaAdapter final:public Adapter{
 public:
     using Begin=std::function<std::unique_ptr<PreparedPatch>(const PrismaCandidate&)>;
-    explicit PrismaAdapter(Begin begin):begin_(std::move(begin)){}
+    using BeginOutput=std::function<std::unique_ptr<PreparedPatch>(const PrismaOutputCandidate&)>;
+    explicit PrismaAdapter(Begin begin,BeginOutput output={}):begin_(std::move(begin)),output_(std::move(output)){}
     bool supports(Kind kind,std::string_view target)const noexcept override{
-        return kind==Kind::PresentationSettings&&parsePrismaAddress(target).has_value();
+        return kind==Kind::PresentationSettings&&((begin_&&parsePrismaAddress(target).has_value())||(output_&&parsePrismaOutputAddress(target).has_value()));
     }
     std::unique_ptr<PreparedPatch> prepare(const Envelope& e,std::span<const uint8_t> bytes)override{
+        if(e.kind!=Kind::PresentationSettings)return {};
+        if(const auto id=parsePrismaOutputAddress(e.target);id){
+            const auto candidate=parsePrismaOutputCandidate(bytes);
+            if(!output_||!candidate||candidate->publication!=*id)return {};
+            return output_(*candidate);
+        }
         const auto id=parsePrismaAddress(e.target);
         if(e.kind!=Kind::PresentationSettings||!id||!begin_)return {};
         const auto candidate=parsePrismaCandidate(bytes);
         if(!candidate||candidate->publication!=*id)return {};
         return begin_(*candidate);
     }
-private:Begin begin_;
+private:Begin begin_;BeginOutput output_;
 };
 } // namespace aiverse::livepatch
