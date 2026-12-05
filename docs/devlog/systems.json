@@ -3016,6 +3016,28 @@
           "textEn": "Regions own entities by stable ID. Groups transfer atomically, and recovery preserves links between their members.",
           "status": "done",
           "date": "2026-11-25"
+        },
+        {
+          "id": "world-region-residency",
+          "status": "in-progress",
+          "title": "Бесшовные переходы между регионами большого мира",
+          "titleEn": "Seamless region transitions in a large persistent world",
+          "titleZhCN": "大型持久世界中的无缝区域切换",
+          "titleJa": "大規模な永続ワールドでのシームレスなリージョン移行",
+          "titleKo": "대규모 영구 월드의 끊김 없는 지역 전환",
+          "titleEs": "Transiciones de región sin cortes en un mundo persistente grande",
+          "titlePtBR": "Transições de região contínuas em um grande mundo persistente",
+          "titleDe": "Nahtlose Regionswechsel in einer großen persistenten Welt",
+          "titleFr": "Transitions de région sans coupure dans un grand monde persistant",
+          "text": "Когда рядом с регионом никого нет, его предметы и стоящий транспорт сохраняются и выгружаются, а при приближении игрока возвращаются в прежнем состоянии. Коллизия и боты подгружаются заранее, поэтому переезд через границы идёт без остановки.",
+          "textEn": "When nobody is near a region, its items and parked vehicles are saved and unloaded, and they return unchanged when a player approaches. Collision and bots load ahead of time, so driving across boundaries never stops the game.",
+          "textZhCN": "当区域附近没有人时，其中的物品和停放的载具会被保存并卸载；玩家靠近时它们会原样恢复。碰撞和机器人会提前加载，因此跨越边界行驶不会让游戏停顿。",
+          "textJa": "リージョンの近くに誰もいないとき、アイテムと停車中の車両は保存されてアンロードされ、プレイヤーが近づくと元の状態で戻ります。コリジョンとボットは先読みされるため、境界をまたいで走ってもゲームは止まりません。",
+          "textKo": "지역 근처에 아무도 없으면 아이템과 주차된 차량이 저장되고 언로드되며, 플레이어가 다가오면 그대로 돌아옵니다. 충돌과 봇은 미리 로드되므로 경계를 넘어 달려도 게임이 멈추지 않습니다.",
+          "textEs": "Cuando no hay nadie cerca de una región, sus objetos y vehículos aparcados se guardan y descargan, y vuelven sin cambios cuando se acerca un jugador. La colisión y los bots se cargan por adelantado, así que cruzar fronteras nunca detiene la partida.",
+          "textPtBR": "Quando ninguém está perto de uma região, seus itens e veículos estacionados são salvos e descarregados, e voltam inalterados quando um jogador se aproxima. Colisão e bots são carregados antecipadamente, então atravessar fronteiras nunca pausa o jogo.",
+          "textDe": "Ist niemand in der Nähe einer Region, werden ihre Gegenstände und abgestellten Fahrzeuge gespeichert und entladen; nähert sich ein Spieler, kehren sie unverändert zurück. Kollision und Bots werden vorab geladen, sodass das Überfahren von Grenzen das Spiel nie anhält.",
+          "textFr": "Quand personne n’est près d’une région, ses objets et véhicules garés sont sauvegardés et déchargés, puis reviennent à l’identique quand un joueur approche. La collision et les bots sont chargés à l’avance : traverser les frontières n’interrompt jamais la partie."
         }
       ],
       "core": true,
