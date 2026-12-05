@@ -1,6 +1,7 @@
 #include "GatherModule.h"
 #include "CommunityStory.h"
 #include "CommunityReports.h"
+#include "CommunityEvolution.h"
 #include <aiverselib/BehaviorAuthoredEcs.h>
 #include <aiverselib/BehaviorOwnerEvents.h>
 #include <array>
@@ -47,6 +48,8 @@ public:
             if(authored.sharedBudget->caps[static_cast<std::size_t>(AiChannel::Story)]<communityStoryCredits||
                authored.sharedBudget->caps[static_cast<std::size_t>(AiChannel::Dialogue)]<communityDialogueCredits)
                 fail("gatherLab.community","Story and Dialogue caps insufficient");
+            if(authored.sharedBudget->caps[static_cast<std::size_t>(AiChannel::Evolution)]<aiEvolutionCredits)
+                fail("gatherLab.community","Evolution cap insufficient");
         }
         for(const auto& d:authored.definitions){
             if(d.actions.size()!=1||d.actions.front().id!=gatherAction)
@@ -138,6 +141,7 @@ public:
             setupCommunity(sim,base,agents,slots);
             setupCommunityStory(sim,base);
             setupCommunityReports(sim,agents);
+            setupCommunityEvolution(sim,base,agents);
             for(const auto& a:agents)world.add<AiDialogueComponent>(a.actor);
         }
         const auto questDefs=communityQuestDefs();const auto narrative=communityNarrativeWorld();
@@ -196,12 +200,19 @@ public:
                         return row.event.actor==a.actor&&row.event.kind==1;
                     });
                     if(deposited){
-                        if(community.enabled)recordCommunityOutcome(game,current,base,a.actor,ordinal,*p,deposits,true);
+                        if(community.enabled){
+                            finishCommunityTrial(game,current,base,a.actor,ordinal,deposits,true);
+                            recordCommunityOutcome(game,current,base,a.actor,ordinal,*p,deposits,true);
+                        }
                         if(p->delivered<community.deliveries)++p->delivered;
                         p->inFlight=false;p->retryAt=tick;
                     }else if(orders->queue.empty()){
-                        if(community.enabled&&cargo->amount.raw==0)
-                            recordCommunityOutcome(game,current,base,a.actor,ordinal,*p,deposits,false);
+                        if(community.enabled){
+                            if(cargo->amount.raw==0){
+                                finishCommunityTrial(game,current,base,a.actor,ordinal,deposits,false);
+                                recordCommunityOutcome(game,current,base,a.actor,ordinal,*p,deposits,false);
+                            }else cancelCommunityTrial(current,a.actor);
+                        }
                         p->inFlight=false;p->retryAt=after(tick,10);
                     }else if(orders->queue.front().type==g::OrderType::Gather&&
                         orders->queue.front().param==g::kGatherOnceParam&&
@@ -227,6 +238,7 @@ public:
                 if(!unit||!tr)continue;
                 const auto& type=game.rules().types[unit->type];
                 auto& grid=game.state(current).grid;
+                if(community.enabled)beginCommunityTrial(game,current,base,agents,ordinal);
                 const auto ranked=observeAiGameGatherSlots(game,current,a.actor,seat,gatherAction,candidates,
                     p->memory,memoryConfig,book->book,capacity,AiQueryConfig{},16,1,4096,permit,
                     [&](const World& r,Entity,Entity slot,Entity object)->std::optional<AiQueryCandidate>{
@@ -242,7 +254,8 @@ public:
                         return AiQueryCandidate{static_cast<std::uint64_t>(desc->capacityKey),desc->tags,
                             static_cast<std::int32_t>(std::clamp<std::int64_t>(distance.floorInt(),0,1000000)),0,
                             community.enabled?(communitySlotUtility(r,base,a.actor,desc->capacityKey,tick)+
-                                communityReportUtility(r,a.actor,desc->capacityKey,tick)):0,reachable};
+                                communityReportUtility(r,a.actor,desc->capacityKey,tick)+
+                                communityEvolutionUtility(current,a.actor,desc->capacityKey)):0,reachable};
                     });
                 if(ranked.status!=AiQueryStatus::Complete||ranked.ranked.empty()){p->retryAt=after(tick,10);continue;}
                 const auto best=std::find_if(slots.begin(),slots.end(),[&](const auto& s){return std::uint64_t(s.key)==ranked.ranked.front().id;});
@@ -257,6 +270,7 @@ public:
                 input->facts=0;input->revision=p->revision;input->sampleTick=tick;
                 participant->revision=p->revision;participant->sampleTick=tick;
             }
+            if(community.enabled)sampleCommunityEvolution(game,current,base,agents);
         });
         if(community.enabled)sim.addSystem("demo.ai.community.knowledge",[agents,base,&game](Simulation& current){
             if(!society::advance(current.world(),current.tick()))throw std::runtime_error("Community SOCIETY stage failed");
@@ -267,10 +281,11 @@ public:
                 prepareCommunity(game,current,base,agents,community);
                 assessCommunityIntelligence(game,current,base,agents);
                 advanceCommunityStory(game,current,base,agents,questDefs,narrative);
+                advanceCommunityEvolution(game,current,base,agents);
             }
         });
         if(community.enabled){
-            world.add<AiBudgetParticipant>(base,AiBudgetParticipant{aiChannelBit(AiChannel::Organization)|aiChannelBit(AiChannel::Story)});
+            world.add<AiBudgetParticipant>(base,AiBudgetParticipant{aiChannelBit(AiChannel::Organization)|aiChannelBit(AiChannel::Story)|aiChannelBit(AiChannel::Evolution)});
             world.add<AiDispatchComponent>(base);
         }
         for(const auto& a:agents){
@@ -299,6 +314,10 @@ public:
                     if(p->accepted!=UINT32_MAX)++p->accepted;
                     p->inFlight=true;
                 }else if(result.status==AiDispatchStatus::Refused)p->retryAt=after(current.tick(),10);
+            }
+            if(community.enabled)for(const auto& a:agents){
+                const auto* p=w.tryGetConst<GatherProgress>(a.actor);
+                if(!p||!p->inFlight)cancelCommunityTrial(current,a.actor);
             }
         });
     }
