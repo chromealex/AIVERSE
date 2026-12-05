@@ -59,7 +59,7 @@
       <div class="worker">{{cw_genome3}}</div>
     </div>
     <div class="section">
-      <div class="section-title">QUEST JOURNAL · LATEST</div>
+      <div class="section-title">EVENT TIMELINE · LATEST</div>
       <div class="event" data-if="cw_event1 != ''">{{cw_event1}}</div>
       <div class="event" data-if="cw_event2 != ''">{{cw_event2}}</div>
       <div class="event" data-if="cw_event3 != ''">{{cw_event3}}</div>
