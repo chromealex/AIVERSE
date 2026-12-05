@@ -957,3 +957,70 @@ native GPU, timing, scene/Studio, GLES/A05s, skill catalog NOT RUN.
 No merge/publish. Next: native shader acceptance, scene entity admission,
 per-source quality history, compacted tile dispatch or measured GPU
 admission and actual mobile timing.
+
+## Stage 3W — bounded scene functional scheduling (partial)
+
+SceneFunctionalScheduler owns a native registry (up to 256 definitions)
+and complete visible presentation snapshots (up to 4096 sources).
+Stable identity plus effect/revision preserve age; changed effect/revision,
+detach/reappearance restart. Pose translation/uniform scale update without
+restart. Definitions are shared at registry level. Render-owner clock
+advances by min(dt,.1), clamps elapsed evaluation at kMaxTime (one day);
+no simulation authority. Failed/oversized snapshots clear active entries
+fail-closed. Registry survives snapshot clear and is explicitly unregistered.
+Cached authored-tier bounds are rebuilt after sync/positive tick,
+grouped by 32-unit world cells whose AABB contains all member bounds.
+Per-camera projection uses cells as a visible-priority broad phase,
+not definitive occlusion/shadow culling. Score considers authored
+priority, projected size, actual viewport coverage and distance; visible
+candidates rank before offscreen reserve contributors, stable identity
+breaks ties. Each camera still traverses/ranks cached candidates; no
+sublinear index or fairness claim. Offscreen source priorities are
+approximate; deferred sources retain age but contribute neither density
+nor shadows for that view. No overlapping multi-batch fallback.
+
+Stateless per-source screen LOD (enabled in scene default settings),
+respect authored level and common max selected primary/shadow request.
+At most one batch, 8 effects/128 parts/64 masks; invalid/inactive/
+deferred/admitted counts plus world-cell statistics. Timing controller
+may reduce shared counts, new batchMinPrimarySteps preserves explicit
+floor even when screen selection was already resolved by scene owner.
+Caller owns stable timingQualityKey; statistics are last composed view.
+Optional tile/ray-bin settings remain explicit. No new GPU storage ABI.
+
+SceneVolumeWorld reuses GpuVolumeRenderer::drawFunctionalBatch after
+existing gas composition and before depth-aware particles. Native
+ClientFx and StudioSpectraSources expose registerFunctionalVolume,
+unregisterFunctionalVolume, setFunctionalVolumeSettings and
+functionalVolumeStats. Their existing visible SpectraSource collection
+routes matching registered effect names before graph loading, with
+translation/uniform scale and revision. Native registration required;
+no JSON codec, graph authoring, inspector controls or parameter overrides.
+Overrides unsupported (sources with nonempty overrides skipped).
+Existing visibility, flat-map and client quality admission retained.
+LENS secondary-camera callback integration is not added here.
+Gas/functional overlap remains approximate across the two paths.
+No new ECS component or genre-specific systems.
+
+Verification: exact local scheduler c25f55c0, test 85ca01c8, preview
+e035c101, Batch 277411ae, BatchTiles 4516be97, ScreenQuality c2ad692a,
+GpuData a3a1b8ac, Field e7c8e84c and preset 6e5dc776 hashes.
+Standalone C++17 -O3 -Wall -Wextra -Werror with prior minimal
+Math3D/VolumeGrid subset; 64 scheduler assertions PASS (lifecycle,
+coverage, caps, deterministic selection, 4096 sources/two cameras,
+retained deferred age), 301170 batch/tile regression assertions PASS.
+Preview C++17 -O3 -fopenmp -Wall -Wextra -Werror: 4096 sources on
+64x64 world grid, 64 cells, each view 1 visible-priority cell,
+25 visible-priority sources, 8 admitted, 4088 deferred, 104 parts,
+8 masks, LOD2.5/64 primary/2 shadow. Distinct source sets, t=2.1.
+CPU cold plan 8.159 ms; mean of 50 cached camera plans .311 ms;
+excludes sync/advance, rendering and native submission, not GPU/FPS.
+Two 144x96 actual BatchField CPU captures with tile masks, map from
+selected.csv. Not native ECS/GPU rendering or photorealistic acceptance.
+
+Native fixture registered not executed. Full CMake/CTest, client/Studio
+compilation, native shader/device acceptance, LENS, GPU timing,
+GLES/A05s and skill catalog NOT RUN. No merge or publication.
+Next: functional asset codec/graph/Studio authoring, native acceptance,
+per-view keys/history, larger scene admission and fairness, measured
+mobile performance.
