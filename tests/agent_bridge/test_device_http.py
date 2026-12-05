@@ -85,6 +85,19 @@ class DeviceHttpTests(unittest.TestCase):
         self.assertEqual(proposal["feedback_id"],"1"*32)
         self.assertTrue(proposal["requires_local_approval"])
         self.assertEqual(self.post("/v1/patch",{"patch_id":"2"*32},agent)[0],400)
+        # Stage 36: owner options, relaunch upload and the receipt's optional "option" field.
+        import base64
+        from test_relaunch import bundle
+        self.store.propose_patch(agent,"1"*32,"3"*32,"Logic","native:pulse",PAYLOAD,["preview","relaunch"])
+        self.assertEqual(self.post("/v1/patch",{"patch_id":"3"*32},token)[1]["options"],["preview","relaunch"])
+        data=base64.b64encode(bundle("3"*32)).decode()
+        self.assertEqual(self.post("/v1/relaunch",{"patch_id":"3"*32,"bundle":data,"x":1},token)[0],400)
+        self.assertEqual(self.post("/v1/relaunch",{"patch_id":"3"*32,"bundle":data},agent)[0],400)
+        self.assertEqual(self.post("/v1/relaunch",{"patch_id":"3"*32,"bundle":data},token)[0],200)
+        receipt={"patch_id":"3"*32,"status":"relaunch","receipt":"bundle uploaded"}
+        self.assertEqual(self.post("/v1/receipt",receipt,token)[0],400)
+        status,result=self.post("/v1/receipt",dict(receipt,option="relaunch"),token)
+        self.assertEqual((status,result["option"]),(200,"relaunch"))
         self.store.revoke(self.scope["session"])
         self.assertEqual(self.post("/v1/patches",{},token)[0],400)
 

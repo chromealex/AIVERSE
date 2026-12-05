@@ -18,6 +18,7 @@ struct MatchFile {
 
 class MatchFiles {
 public:
+    static const char* fileSuffix(bool replay) { return suffix(replay); }   // LivePatch Stage 36 relaunch slot
     static bool validName(const std::string& name) {
         return !name.empty() && name.size() <= 64 && name.find_first_not_of(
             "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") == std::string::npos;

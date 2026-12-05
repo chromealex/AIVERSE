@@ -166,6 +166,12 @@ public:
     // payload {"code":"<hash>"} or {"code":"static"}). The instance must keep its library loaded (deleter).
     bool offerCode(const std::string& id, const std::string& hash, std::shared_ptr<NativeModule> instance,
                    std::string* why = nullptr);
+    // Loaded module ids in rules.json order (the index of each in NativeStore::modules).
+    std::vector<std::string> ids() const {
+        std::vector<std::string> out;
+        for (const auto& e : entries_) out.push_back(e.id);
+        return out;
+    }
     std::string activeCode(const std::string& id) const {
         for (const auto& e : entries_) if (e.id == id) return e.codeHash;
         return {};

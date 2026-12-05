@@ -40,6 +40,9 @@ public:
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         std::function<std::unique_ptr<livepatch::Adapter>(livepatch::Kind)> materialAdapter{};
         std::function<std::string(const markup::Annotation&,const markup::SceneContext*)> materialContext{};
+        // LivePatch Stage 36 (devices that never load code): writes the relaunch bundle of a Logic proposal at the
+        // paused tick (engine/livepatch/Relaunch.h), including the preview parity trace; nullopt + reason refuses.
+        std::function<std::optional<std::string>(const livepatch::Envelope&,const std::vector<std::uint8_t>&,std::string&)> relaunchBundle{};
 #endif
     };
     void bind(Authority a) { authority_=std::move(a); }
@@ -333,7 +336,9 @@ private:
 #endif
     }
 #if defined(AIVERSE_BRIDGE_ORIGIN)
-    enum class PatchAction {None,Preview,Accept,Rollback,Reject,CancelPreparation};
+    enum class PatchAction {None,Preview,Accept,Rollback,Reject,CancelPreparation,Relaunch};
+    // Stage 36: a receipt names the owner's choice when the proposal offered options.
+    std::string previewOption() const {return bridge_.offers("preview")?std::string("preview"):std::string();}
     livepatch::Barrier patchBarrier() const {
         return {bridge_.scope(epoch_),tick_.value_or(0),
             authority_.controllable&&authority_.controllable(),
@@ -350,7 +355,7 @@ private:
             patchPreviewCaptured_=false;showPreview_=false;patchUsed_=true;
             refreshRequested_=true;status_="Patch preview published; capturing paused frame.";
         } else if(r==R::PublishFailed||r==R::PrepareFailed) {
-            bridge_.finishProposal(id,"failed");patchUsed_=true;
+            bridge_.finishProposal(id,"failed",previewOption());patchUsed_=true;
             status_="Patch preparation/publication refused; original retained.";
         } else {
             if(patchSession_.phase()==livepatch::Phase::Staged)
@@ -396,6 +401,20 @@ private:
             finishPreviewAttempt(r,patchActionId_,barrier);
             return;
         }
+        if(action==PatchAction::Relaunch) {
+            // Rebuild and check from the same tick: nothing is staged or applied in this build.
+            if(patchUsed_||patchSession_.phase()!=livepatch::Phase::Idle||!bridge_.proposalReady()||
+               bridge_.proposalId()!=patchActionId_||!bridge_.offers("relaunch")||!authority_.relaunchBundle||
+               !barrier.ownerSafePoint||!bridge_.proposalEnvelope()||!bridge_.proposalPayload()) {
+                status_="Relaunch refused: paused owner or proposal unavailable.";return;
+            }
+            std::string why;
+            const auto bundle=authority_.relaunchBundle(*bridge_.proposalEnvelope(),*bridge_.proposalPayload(),why);
+            if(!bundle){status_="Relaunch bundle refused: "+why;return;}
+            if(!bridge_.uploadRelaunch(*bundle)){status_="Relaunch upload refused (size or bridge busy).";return;}
+            patchUsed_=true;status_="Uploading relaunch bundle...";
+            return;
+        }
         if(action==PatchAction::Reject) {
             if(patchSession_.phase()==livepatch::Phase::Idle&&bridge_.proposalId()==patchActionId_) {
                 bridge_.finishProposal(patchActionId_,"rejected");status_="Proposal rejected.";
@@ -408,11 +427,11 @@ private:
                 status_="Wait for a verified corrected frame before accepting.";return;
             }
             if(patchSession_.accept(barrier,patchActionId_)==R::Ok) {
-                bridge_.finishProposal(patchActionId_,"accepted");status_="Appearance accepted in running build.";
+                bridge_.finishProposal(patchActionId_,"accepted",previewOption());status_="Appearance accepted in running build.";
             } else status_="Accept refused; preview retained.";
         } else if(action==PatchAction::Rollback) {
             if(patchSession_.rollback(barrier,patchActionId_)==R::Ok) {
-                bridge_.finishProposal(patchActionId_,"rolled_back");
+                bridge_.finishProposal(patchActionId_,"rolled_back",previewOption());
                 patchPreviewCaptured_=false;showPreview_=false;
                 refreshRequested_=true;status_="Original appearance restored; refreshing frame.";
             } else status_="Rollback refused; resume blocked.";
@@ -634,9 +653,19 @@ private:
                     bridge_.fetchProposal(key_,authority_.tick());
                 if(bridge_.proposalReady()&&patchSession_.phase()==livepatch::Phase::Idle&&!patchUsed_) {
                     ImGui::TextWrapped("Proposal: %s",bridge_.proposalDescription().c_str());
-                    ImGui::TextUnformatted("Shared material or effect appearance; preview before accepting.");
-                    if(!refreshShot_&&!refreshRequested_&&ImGui::Button("Preview patch")) {
+                    const bool choice=!bridge_.proposalOptions().empty();
+                    if(!choice)ImGui::TextUnformatted("Shared material or effect appearance; preview before accepting.");
+                    else ImGui::TextWrapped("Logic edit: this build cannot load code. Check its data equivalent now "
+                        "(preview, never saved), or rebuild with the C++ change and check from this same tick.");
+                    if((!choice||bridge_.offers("preview"))&&!refreshShot_&&!refreshRequested_&&
+                       ImGui::Button(choice?"Check now (preview)":"Preview patch")) {
                         patchAction_=PatchAction::Preview;patchActionId_=bridge_.proposalId();
+                    }
+                    if(bridge_.offers("relaunch")&&authority_.relaunchBundle&&!refreshShot_&&!refreshRequested_) {
+                        if(choice&&bridge_.offers("preview"))ImGui::SameLine();
+                        if(ImGui::Button("Rebuild and check from this tick")) {
+                            patchAction_=PatchAction::Relaunch;patchActionId_=bridge_.proposalId();
+                        }
                     }
                     ImGui::SameLine();if(ImGui::Button("Reject")) {
                         patchAction_=PatchAction::Reject;patchActionId_=bridge_.proposalId();

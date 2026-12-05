@@ -111,6 +111,9 @@ int aiverseMain(int argc, char** argv) {
         ,[](const aiverse::markup::Annotation& a,const aiverse::markup::SceneContext* scene) {
             return g_client->livePatchMaterialContext(a,scene);
         }
+        ,[](const aiverse::livepatch::Envelope& e,const std::vector<std::uint8_t>& payload,std::string& why) {
+            return g_client->livePatchRelaunchBundle(e,payload,AIVERSE_BRIDGE_BUILD,AIVERSE_BRIDGE_PROJECT,why);
+        }
 #endif
     });
     cb.frame = [](gfx::Device& d,double dt) {

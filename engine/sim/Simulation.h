@@ -261,6 +261,10 @@ public:
     double alpha() const { return accumulator_ * tickRate_; }
 
     uint64_t checksum();
+    // LivePatch Stage 36: the same hash without the marks of reloaded live data (World, module state, players, RNG,
+    // tick). Compares a data/Lua preview with a rebuilt C++ build from the same snapshot (the preview's reload is a
+    // live data mark the rebuilt build never has).
+    uint64_t stateChecksum();
 
     // Rollback support. loadState() also drops executed commands recorded after the snapshot.
     void saveState(SimSnapshot& out);
@@ -332,7 +336,7 @@ public:
 
 private:
     bool deserializeArchive(Archive& archive, uint32_t version, std::string* err);
-    Hasher checksumHeader() const;
+    Hasher checksumHeader(bool liveDataMarks = true) const;
     struct System { std::string name; SystemFn fn; };
 
     SimConfig cfg_;

@@ -549,14 +549,14 @@ bool Simulation::deserializeArchive(Archive& a, uint32_t version, std::string* e
     return true;
 }
 
-Hasher Simulation::checksumHeader() const {
+Hasher Simulation::checksumHeader(bool liveDataMarks) const {
     Hasher h;
     h.u32(tick_);
     h.u64(rng_.state());
     for (auto& p : players_) { h.u32(p.slot); h.u32(p.team); h.u32(p.alive ? 1 : 0); }
     hashControllers(h, players_);
     // Reloaded live data (Stage 33) that differs from the setup state; nothing for games that never reloaded.
-    for (const auto& [target, slot] : liveData_)
+    if (liveDataMarks) for (const auto& [target, slot] : liveData_)
         if (slot.current != slot.base) { h.u32(0x4c444154); h.str(target); h.u64(slot.hash); }
     return h;
 }
@@ -600,6 +600,13 @@ bool Simulation::reinstallLiveDataFromLog() {
 
 uint64_t Simulation::checksum() {
     Hasher h = checksumHeader();
+    module_->hashState(*this, h);
+    persistentEcs_.hash(world_,h);
+    return h.value();
+}
+
+uint64_t Simulation::stateChecksum() {
+    Hasher h = checksumHeader(false);
     module_->hashState(*this, h);
     persistentEcs_.hash(world_,h);
     return h.value();

@@ -7198,6 +7198,17 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(livepatch_native PROPERTIES LABELS "LIVEPATCH")
 endif()
 
+# LivePatch Stage 36: mobile hot relaunch bundle and preview parity (old build v1 + data preview, rebuilt build v2).
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_livepatch_relaunch_tests tests/livepatch/relaunch.cpp
+        tests/livepatch/generated/PulseModule.cpp tests/livepatch/relaunch_v2_module.cpp)
+    target_include_directories(aiverse_livepatch_relaunch_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_compile_features(aiverse_livepatch_relaunch_tests PRIVATE cxx_std_20)
+    target_link_libraries(aiverse_livepatch_relaunch_tests PRIVATE aiverse_game aiverse_fps aiverse_meta_codec aiverse_pack)
+    add_test(NAME livepatch_relaunch COMMAND aiverse_livepatch_relaunch_tests)
+    set_tests_properties(livepatch_relaunch PROPERTIES LABELS "LIVEPATCH")
+endif()
+
 # LivePatch Stage 35: desktop shared-library hot reload of a generated native module (code:<id> live data target).
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
     aiverse_native_hot_library(TARGET aiverse_livepatch_pulse_v2 ID pulse
