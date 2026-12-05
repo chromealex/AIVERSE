@@ -1,4 +1,5 @@
 import InputKeyCapture from './InputKeyCapture';
+import PreviewInputSettings from './PreviewInputSettings';
 import { changeInputAction } from './inputActionReferences';
 import InputTriggers from './InputTriggers';
 import InputModifiers from './InputModifiers';
@@ -405,6 +406,7 @@ export function InputPanel(ctx: Ctx) {
     </div>
     {status && <div className={'ptp__status ' + (status.ok ? 'is-ok' : 'is-error')} role={status.ok ? 'status' : 'alert'}>{status.text}</div>}
     <div className="ptp__scroll">
+      <PreviewInputSettings/>
       {conflictReport?.asset === asset && conflictReport.project === path && <section aria-label="Control conflicts">
         <h4>Control conflicts ({conflictReport.total})</h4>
         {conflictReport.total === 0 ? <p>No shared controls in active contexts.</p> :

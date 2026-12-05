@@ -1,6 +1,6 @@
 ---
 name: aiverse-editor-extension
-description: Extend HTML5 Studio with dockable panels, project Lua widgets and world-tree grouping. Connect the UI to shared native operations and verify it in the desktop host.
+description: Extend HTML5 Studio with dockable panels, project Lua widgets, independent native preview viewports and world-tree grouping. Connect the UI to shared native operations and verify it in the desktop host.
 ---
 
 # HTML5 Studio windows and the world tree
@@ -9,5 +9,27 @@ description: Extend HTML5 Studio with dockable panels, project Lua widgets and w
 2. For a built-in window, add the panel ID and title in `apps/studio-web/src/nestedDock.ts`, assign its Window menu group in `windowGroups.ts` beside it, and render it in `panels/StudioPanelRenderer.tsx`. Use the shared Studio controls and dock layout. Render asset previews inside their owning panel.
 3. Keep document and engine edits in their native owners. Use the typed Studio bridge in `apps/studio-web/src/types.ts` and reuse the shared editor operations for MCP. For world-tree grouping, inspect `panels/HierarchyPanel.tsx`, the scene groupings in the Studio snapshot and `docs/editor-world-tree.md`.
 4. Run `npm run build` and `npm run test:dock` in `apps/studio-web`. Open a project in the desktop HTML Studio, select the panel from the Window menu and verify its actions in docked and detached layouts. Capture the working window; verify persistence for document edits.
+
+## Independent native preview windows
+
+- Read `docs/studio-preview-sessions.md` before building another renderer, camera owner or image transport. For trusted React panels compose `apps/studio-web/src/components/NativePreviewViewport.tsx`; for project-local Lua use the declarative preview3d widget in `examples/studio-preview/extensions.lua`. No native GPU pointers or filesystem roots cross the browser.
+- For an agent use `studio_preview_session` on an authenticated HTML5 Studio connection. Open with expectedProject, an explicit camera and optional project-relative saved map. Submit one bounded frame; poll until ready or dropped; pick with delivered ticket/generation and normalized top-left coordinates. Close all owned sessions on completion. The example `examples/studio-preview/capture.py` runs the real MCP executable and saves returned PNGs.
+- Keep the main Scene, map history, simulation and primary Inspector untouched. Never expose a caller-supplied owner or allow a package to select its own grants. The isolated package-view policy exists but the installed-package loader is not yet wired to it; do not claim sandboxed external SDK execution.
+- Preserve decimal-string session/ticket/generation IDs. Respect two global GPU slots, eight sessions and the Web/MCP frame budget. A notModified reply reuses only the exact previously retained image; use the new ticket for picking. Browser demo mode must report unavailability rather than invent pixels.
+- Validate the portable preview tests and linked GPU acceptance from the documented CTest commands; run the built MCP registry audit and real capture example. No runtime or visual parity claim before native acceptance. Existing CPU picking limitations and adaptive snapshot transport are documented.
+
+## Physical input ownership
+
+- Route all physical Scene and independent preview input through the existing native InputFlow contexts. Shells and web adapters forward physical samples and modifier snapshots; do not resolve Q/W/E/R, duplicate/delete, brush shortcuts or Escape in React or OS handlers.
+- Preserve the ordered Scene pointer/key/touch queue, native cancellation on focus loss or overflow, and `viewport.tool` as the native-to-UI tool notification. Touch owns physical navigation until release/cancel; retire pad acquisition on entry and require a neutral sample after touch. Toolbar clicks remain explicit UI commands. Do not let global shortcuts duplicate Scene actions.
+- Composite Scene leases expire after 4000 ms of inactivity; check on the native UI tick and before admission. Send lease-only heartbeats every 500 ms from the focused idle FIFO (including stationary capture), never acquire or replay from a heartbeat, and roll back using native capture cancellation on expiry.
+- Physical Scene RPC alone has a 1500 ms reply deadline; expire its pending entry, never replay the action, and best-effort cancel a known generation. Use `sceneInputDevices.ts` for local pressed-edge and neutral-pad state. Test late replies, both deadlines, owner recovery and actual hardware separately.
+- Use the shared dependency-light `apps/studio-web/src/sceneInputQueue.ts` transport adapter for composite Scene; do not duplicate lease or FIFO state in React. Run `studio_scene_input_queue` for deterministic deferred-bridge tests, and test actual DOM/device reset separately.
+- Recover rejected input via a fresh idle generation handshake only for the focused owning/idle WebView. Never replay the rejected physical sample; clear local DOM capture and held controls, require neutral pad acquisition, and inspect process counters in Studio camera navigation settings.
+- Composite physical input requires a native-issued capture generation and strictly increasing sequence. Serialize acquire, pointer/key/touch, wheel, pad and cancellation; renew on fresh gesture, discard rejected/stale samples without replay, and never acquire on a release or update.
+- Admit physical composite Scene input only from the focused native WebView owner; reject background preview input, retire capture on Game focus, and clear DOM capture on focusout. Fence transform selection/lock/visibility independently of map revision; legacy handle capture excludes physical camera devices.
+- Reconcile active capture after external Session/agent edits and before pointer updates. Brush-owned compound revision changes are not external edits. Identical tool snapshots must be idempotent; real tool or document transitions cancel capture through the native host.
+- Fence authored transform capture by native document identity and displayed revision; consume release once, reject stale/locked/hidden targets, and reuse the existing compound native property edit for one Undo step. Cancellation must retire both physical and legacy handle capture without an authored commit.
+- Run the registered `studio_scene_input_source_contract`, `studio_scene_shortcut_input`, `studio_scene_edit_input`, `studio_scene_navigation_input` and `studio_preview_input` tests. Source guards complement, not replace, native device, Undo and GPU acceptance. Keep the unified test runner as the user-facing entry point.
 
 Game UI uses `skills/ui/aiverse-game-screens`. This recipe uses the existing Studio host and adds no runtime library.
