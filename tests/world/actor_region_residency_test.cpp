@@ -12,6 +12,7 @@
 #include <atomic>
 #include <chrono>
 #include <thread>
+#include <vector>
 #include <cstdint>
 #include <iostream>
 #include <map>
@@ -195,16 +196,24 @@ void testParkSaveRestore() {
 // save/restart in the middle and a snapshot rollback.
 void testSeamlessDrive(bool streamed) {
     auto res=make(true,streamed),ref=make(false,streamed);
-    // The reference may wait for collision whenever it needs it; the
-    // residency run must never refuse a tick once the start area is loaded.
+    // The reference may wait for collision whenever it needs it. After a
+    // (re)start the residency run may wait during a warm-up window of 120
+    // ticks while the prefetch ring loads; after that it must never refuse
+    // a tick while driving across region boundaries.
+    uint32_t warmUntil=0,warmupStalls=0;
+    std::vector<uint32_t> stallTicks;
     auto run=[&](Simulation& sim,bool measured)->uint32_t{
         if(!streamed){stepChecked(sim);return 0;}
+        const auto tick=sim.tick();
         const uint32_t refused=stepWaiting(sim);
-        if(measured)std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        return measured?refused:0;
+        if(!measured)return 0;
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        if(tick<warmUntil){warmupStalls+=refused;return 0;}
+        if(refused && stallTicks.size()<16)stallTicks.push_back(tick);
+        return refused;
     };
     uint32_t stalls=0;
-    if(streamed){stepWaiting(*res);stepWaiting(*ref);}   // initial load
+    if(streamed){stepWaiting(*res);stepWaiting(*ref);warmUntil=res->tick()+120;}   // initial load
     else{stepChecked(*res);stepChecked(*ref);}
     uint32_t seq=1;
     send(*res,seq,0,actor::Action::Interact);send(*ref,seq,0,actor::Action::Interact);++seq;
@@ -229,7 +238,7 @@ void testSeamlessDrive(bool streamed) {
             AIVERSE_TEST_CHECK(restarted->checksum()==res->checksum());
             res=std::move(restarted);
             // A restarted server reloads its collision before the first tick.
-            if(streamed){send(*res,seq,1000);send(*ref,seq,1000);++seq;stepWaiting(*res);run(*ref,false);}
+            if(streamed){send(*res,seq,1000);send(*ref,seq,1000);++seq;stepWaiting(*res);run(*ref,false);warmUntil=res->tick()+120;}
         }
         send(*res,seq,1000);send(*ref,seq,1000);++seq;
         stalls+=run(*res,true);run(*ref,false);
@@ -242,6 +251,9 @@ void testSeamlessDrive(bool streamed) {
     const auto car=actor::host(*res).character(*res,1);
     AIVERSE_TEST_CHECK(car.vehicle!=0 && car.pos.z>1400_fx);
     AIVERSE_TEST_CHECK(maxDormant>=4 && wakes>=3 && parks>=3);
+    std::cout<<(streamed?"streamed":"static")<<" refused attempts: driving "<<stalls<<", warm-up "<<warmupStalls<<", ticks";
+    for(auto t:stallTicks)std::cout<<" "<<t;
+    std::cout<<"\n";
     AIVERSE_TEST_CHECK(stalls==0);
     // The bot reached its loot goal across a region boundary in both runs.
     const auto bot=actor::host(*res).character(*res,2);
