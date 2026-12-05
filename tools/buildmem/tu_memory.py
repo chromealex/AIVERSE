@@ -165,7 +165,17 @@ def summarize_trace(path, root):
     tot = {}
     sources = {}
     inst = {}
+    # Clang 17+ writes "Source" as async begin/end pairs ("b" / "e"), older clang as complete events.
+    open_src = {}
     for e in ev:
+        if e.get("ph") in ("b", "e") and e.get("name") == "Source":
+            key = (e.get("id"), e.get("tid"))
+            if e["ph"] == "b":
+                open_src.setdefault(key, []).append((e.get("ts", 0), e.get("args", {}).get("detail", "")))
+            elif open_src.get(key):
+                ts, d = open_src[key].pop()
+                sources[d] = max(sources.get(d, 0), (e.get("ts", 0) - ts) / 1e6)
+            continue
         if e.get("ph") != "X":
             continue
         name = e.get("name", "")
