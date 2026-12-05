@@ -25,97 +25,114 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Two stages in source: automatic flame spacing from cell/3 to cell/6 before existing budgets, site-local restart on scale change, medium+ cooling coals without extra light slots (engine/world/PhysisNature*.h, PhysisTornadoCues.h); and filtered flipbook cells with half-texel bounds per subdivided axis (engine/fx/FxInternal.h, FxRender.cpp, ParticleSystem.cpp, commit d9aaa3dc3). Open (S-3): pre-filtered mip bleed needs asset padding; handoff says implement remaining parity work before running tests.",
+      "evidence": [
+        "docs/agent-handoffs/physis-fire-detail-initial.md",
+        "docs/agent-handoffs/physis-fire-detail-2026-12-04.md"
+      ]
     },
     "architecture": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Simulation, overrides, particle and light ownership unchanged; fixed-tick simulation, saves and override priority preserved (handoff). No review recorded.",
+      "evidence": [
+        "docs/agent-handoffs/physis-fire-detail-initial.md",
+        "docs/agent-handoffs/physis-fire-detail-2026-12-04.md"
+      ]
     },
     "native_api": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Changes are inside existing PHYSIS presentation and SpectraFX paths; no native test run.",
+      "evidence": [
+        "engine/world/PhysisNaturePresentation.h"
+      ]
     },
     "skill": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "aiverse-physis and aiverse-spectrafx not updated for spacing, coals or flipbook borders.",
       "evidence": []
     },
     "mcp": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No MCP surface verified.",
       "evidence": []
     },
     "studio": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No Studio check.",
       "evidence": []
     },
     "inspector": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No inspector check.",
       "evidence": []
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Handoff states saves are preserved; not verified.",
       "evidence": []
     },
     "graphs": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No graph check.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Dense fields still coarsen under existing budgets; no measurement.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No platform run.",
       "evidence": []
     },
     "dependencies": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "feature-policy requires [] is unreviewed.",
       "evidence": []
     },
     "headless": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "tests/physis_nature_cues_test.cpp and physis_nature_presentation_test.cpp are in scope but were not run.",
       "evidence": []
     },
     "examples": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No example.",
       "evidence": []
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No recorded test report (tools/agents/evidence.py) exists for this feature. The handoff states no post-change tests were run per user sequencing. Later coverage named in the handoff: small cells, budget coarsening, effect parsing, override assets, nested/mirrored/one-texel cells, real near/far frames.",
       "evidence": []
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Handoffs record branch, head commits c934f8407 and d9aaa3dc3, changed files and open items, and state that no tests were run.",
+      "evidence": [
+        "docs/agent-handoffs/physis-fire-detail-initial.md",
+        "docs/agent-handoffs/physis-fire-detail-2026-12-04.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "docs/physis.md documents automatic flame spacing from one third of a cell and medium+ cooling coals; docs/spectrafx.md section \"Flipbook borders\" documents texel-centre sampling and mip padding.",
+      "evidence": [
+        "docs/physis.md",
+        "docs/spectrafx.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No near/far captures or web demo.",
       "evidence": []
     }
   },
   "integrations": {
-    "skills": ["aiverse-physis", "aiverse-spectrafx"],
+    "skills": [
+      "aiverse-physis",
+      "aiverse-spectrafx"
+    ],
     "mcp_tools": [],
     "studio_panels": [],
     "studio_methods": []
