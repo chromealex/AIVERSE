@@ -69,6 +69,7 @@ export default function SpectraGraphCanvas({graph,nodeIdPrefix,disabled=false,on
   const hasVolume=nodes.some(n=>n.type==='VolumeOutput');
   const functionalNode=graph.nodes.find(n=>n.type==='FunctionalVolumeOutput');
   const pureFunctional=!!functionalNode&&graph.nodes.length===1;
+  const hasParticleBranch=graph.nodes.some(n=>n.type!=='FunctionalVolumeOutput'&&!n.type.startsWith('Volume')||n.type==='VolumetricParticleOutput');
   useEffect(()=>{setVolumeProperty('');setVolumeValue('');},[selectedNode]);
   const dest=nodes.find(n=>n.id===to);
   const ports=catalog.find(x=>x.type===dest?.type)?.ports??[];
@@ -134,8 +135,8 @@ export default function SpectraGraphCanvas({graph,nodeIdPrefix,disabled=false,on
       <StudioButton size="sm" disabled={disabled||working}
         onClick={()=>{if(window.confirm('Replace current graph draft with a functional volume preset?'))void execute({action:'newFunctional',preset:functionalPreset});}}>New functional graph</StudioButton>
       {!functionalNode&&<StudioButton size="sm" disabled={disabled||working} onClick={()=>void execute({action:'addFunctional',preset:functionalPreset})}>Add functional branch</StudioButton>}
-      {pureFunctional&&<><StudioButton size="sm" disabled={disabled||working} onClick={()=>void execute({action:'addVolume',preset:functionalPreset==='cloud'?'fog':functionalPreset})}>Add gas branch</StudioButton>
-      <StudioButton size="sm" disabled={disabled||working} onClick={()=>void execute({action:'addParticleBranch'})}>Add particle branch</StudioButton></>}
+      {pureFunctional&&<StudioButton size="sm" disabled={disabled||working} onClick={()=>void execute({action:'addVolume',preset:functionalPreset==='cloud'?'fog':functionalPreset})}>Add gas branch</StudioButton>}
+      {functionalNode&&!hasParticleBranch&&<StudioButton size="sm" disabled={disabled||working} onClick={()=>void execute({action:'addParticleBranch'})}>Add particle branch</StudioButton>}
     </div>;
   const functionalInspector=functionalNode?<SpectraFunctionalInspector key={functionalNode.id} properties={functionalNode.properties} disabled={disabled||working}
       apply={async properties=>{
