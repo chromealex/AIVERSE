@@ -2,11 +2,11 @@
 // The DOM only captures and normalises device samples (buttons, position in
 // the element, wheel, key codes). The native host owner (studio.panelInput,
 // apps/studio-native/StudioPanelInput.h) resolves Select, Drag, Pan, Zoom,
-// Rotate, Delete and Cancel through InputFlow with the user's rebindings.
+// Rotate, Delete, Cancel, Undo and Redo through InputFlow with the user's rebindings.
 // Never decide actions from physical buttons or keys here.
 
 export type PanelInputSample = {cancel:boolean;buttons?:number;x?:number;y?:number;wheel?:number;seconds?:number;keys?:string[]};
-export type PanelInputEvent = {kind:'select'|'dragStart'|'drag'|'dragEnd'|'dragCancel'|'pan'|'zoom'|'hover'|'rotate'|'delete'|'cancel';
+export type PanelInputEvent = {kind:'select'|'dragStart'|'drag'|'dragEnd'|'dragCancel'|'pan'|'zoom'|'hover'|'rotate'|'delete'|'cancel'|'undo'|'redo';
   x:number;y:number;dx?:number;dy?:number;amount?:number;shift?:true};
 export type PanelInputInvoke = (method:'studio.panelInput',params:{panel:string;viewport:string;samples:PanelInputSample[]})=>
   Promise<{events:PanelInputEvent[];focused?:false}>;
@@ -54,6 +54,8 @@ export class PanelInput {
       // Text entry inside the panel keeps its keys.
       const target=e.target as HTMLElement|null;
       if(target&&target!==element&&(target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)))return;
+      // The focused panel owns its keys; the host decides what they mean.
+      if(down&&e.key!=='Tab')e.preventDefault();
       if(down&&e.repeat)return;
       if(down)this.held.add(e.code);else this.held.delete(e.code);
       if(this.held.size>32){this.cancel();return;}

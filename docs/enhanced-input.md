@@ -527,7 +527,8 @@ host method `studio.panelInput {panel, viewport, samples}`. The host keeps one I
 | `pan` | Middle chord with pointer motion |
 | `zoom` | Wheel, with the pointer position |
 | `hover` | Motion without buttons (coalesced per batch) |
-| `rotate`, `delete`, `cancel` | Rebindable keys (mapping IDs 101–104: R, Delete, Backspace, Escape) or Secondary release |
+| `rotate`, `delete`, `cancel` | Rebindable keys (mapping IDs 101–104: R, Delete, Backspace, Escape) or Secondary release; Rotate and Delete do not fire while Command (Ctrl or Cmd) is held |
+| `undo`, `redo` | Command+Z, Command+Shift+Z or Command+Y (mapping IDs 105–107, fixed in Stage 2) |
 
 Every event carries `shift` when a Shift key is held. A blurred WebView or a `{cancel:true}` sample cancels
 the gesture. `studio.panelInput.get` and `studio.panelInput.set {keys:[4 DOM codes]}` read and write the user

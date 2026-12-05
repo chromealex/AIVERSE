@@ -49,6 +49,17 @@ int main(){
         I::Sample up=at(1,1);up.keys[size_t(I::Key::LeftShift)]=true;
         auto s=in.apply({shift,up});AIVERSE_TEST_CHECK(s.size()==1&&s[0].kind=="select"&&s[0].shift);
     }
+    {   // Undo/Redo need Command (Ctrl or Cmd); Command+R is not Rotate.
+        I in;I::Sample z;z.keys[size_t(I::Key::LeftSuper)]=true;z.keys[size_t(I::Key::Z)]=true;
+        AIVERSE_TEST_CHECK((kinds(in.apply({z}))==V{"undo"}));
+        I::Sample none;AIVERSE_TEST_CHECK(in.apply({none}).empty());
+        I::Sample redo=z;redo.keys[size_t(I::Key::LeftShift)]=true;AIVERSE_TEST_CHECK((kinds(in.apply({redo}))==V{"redo"}));
+        I::Sample y;y.keys[size_t(I::Key::LeftCtrl)]=true;y.keys[size_t(I::Key::Y)]=true;
+        AIVERSE_TEST_CHECK((kinds(in.apply({none,y}))==V{"redo"}));
+        I::Sample plainZ;plainZ.keys[size_t(I::Key::Z)]=true;AIVERSE_TEST_CHECK(in.apply({none,plainZ}).empty());
+        I::Sample cmdR;cmdR.keys[size_t(I::Key::LeftCtrl)]=true;cmdR.keys[size_t(I::Key::R)]=true;
+        AIVERSE_TEST_CHECK(in.apply({none,cmdR}).empty());
+    }
     {   // Focus loss cancels a held drag and forgets the held button.
         I in;in.apply({at(0,0,1),at(10,0,1)});
         I::Sample lost;lost.cancel=true;

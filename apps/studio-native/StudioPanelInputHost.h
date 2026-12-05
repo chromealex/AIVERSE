@@ -23,7 +23,8 @@ public:
             if(n>=1&&n<=12)return K(int(K::F1)+n-1);
         }
         static const std::map<std::string,K> named{{"Escape",K::Escape},{"Backspace",K::Backspace},{"Delete",K::Delete},
-            {"Insert",K::Insert},{"ShiftLeft",K::LeftShift},{"ShiftRight",K::RightShift}};
+            {"Insert",K::Insert},{"ShiftLeft",K::LeftShift},{"ShiftRight",K::RightShift},
+            {"ControlLeft",K::LeftCtrl},{"ControlRight",K::RightCtrl},{"MetaLeft",K::LeftSuper},{"MetaRight",K::RightSuper}};
         const auto it=named.find(code);
         return it==named.end()?K::Unknown:it->second;
     }

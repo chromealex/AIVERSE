@@ -38,14 +38,14 @@ public:
         bool cancel=false;       // focus or capture lost
     };
     struct Event {
-        std::string kind;        // select, dragStart, drag, dragEnd, dragCancel, pan, zoom, hover, rotate, delete, cancel
+        std::string kind;        // select, dragStart, drag, dragEnd, dragCancel, pan, zoom, hover, rotate, delete, cancel, undo, redo
         double x=0,y=0,dx=0,dy=0,amount=0;
         bool shift=false;
         bool operator==(const Event&)const=default;
     };
     StudioPanelInput():flow_(std::make_unique<pfi::InputFlow>()),adapter_(*flow_){
         using namespace pfi;
-        for(const auto* n:{"Primary","Secondary","Middle","Shift","Rotate","Delete","Cancel","SecondaryRelease"})def({n,ValueType::Boolean});
+        for(const auto* n:{"Primary","Secondary","Middle","Shift","Command","Rotate","Delete","Cancel","SecondaryRelease","Undo","Redo"})def({n,ValueType::Boolean});
         for(const auto* n:{"PointerMotion","Pan"})def({n,ValueType::Axis2D});
         def({"Zoom",ValueType::Axis1D});
         InputContext c{context};
@@ -61,9 +61,18 @@ public:
         for(auto k:{Key::LeftShift,Key::RightShift}){
             c.bind("Shift",{Device::Keyboard,int(k)},{},{},false);c.mappings.back().id=k==Key::LeftShift?10:11;
         }
-        c.bind("Rotate",{Device::Keyboard,int(Key::R)},{},{Trigger::pressed()});c.mappings.back().id=101;
-        c.bind("Delete",{Device::Keyboard,int(Key::Delete)},{},{Trigger::pressed()});c.mappings.back().id=102;
-        c.bind("Delete",{Device::Keyboard,int(Key::Backspace)},{},{Trigger::pressed()});c.mappings.back().id=103;
+        // Command is Ctrl or the platform Super (Cmd) key; plain actions do not fire with it held.
+        const std::array<Key,4> command{Key::LeftCtrl,Key::RightCtrl,Key::LeftSuper,Key::RightSuper};
+        for(size_t i=0;i<command.size();++i){
+            c.bind("Command",{Device::Keyboard,int(command[i])},{},{},false);c.mappings.back().id=12+i;
+        }
+        const auto plain=[]{return std::vector<Trigger>{Trigger::pressed(),Trigger::notChord("Command")};};
+        c.bind("Rotate",{Device::Keyboard,int(Key::R)},{},plain());c.mappings.back().id=101;
+        c.bind("Delete",{Device::Keyboard,int(Key::Delete)},{},plain());c.mappings.back().id=102;
+        c.bind("Delete",{Device::Keyboard,int(Key::Backspace)},{},plain());c.mappings.back().id=103;
+        c.bind("Undo",{Device::Keyboard,int(Key::Z)},{},{Trigger::pressed(),Trigger::chord("Command"),Trigger::notChord("Shift")});c.mappings.back().id=105;
+        c.bind("Redo",{Device::Keyboard,int(Key::Z)},{},{Trigger::pressed(),Trigger::chord("Command"),Trigger::chord("Shift")});c.mappings.back().id=106;
+        c.bind("Redo",{Device::Keyboard,int(Key::Y)},{},{Trigger::pressed(),Trigger::chord("Command")});c.mappings.back().id=107;
         c.bind("Cancel",{Device::Keyboard,int(Key::Escape)},{},{Trigger::pressed()});c.mappings.back().id=104;
         if(!flow_->registerContext(std::move(c)))throw std::logic_error("Panel input context");
         flow_->activateContext(context);
@@ -136,13 +145,15 @@ public:
                 flow_->addDelta({Device::MouseAxis,0},float(dx));flow_->addDelta({Device::MouseAxis,1},float(dy));
             }
             flow_->addDelta({Device::MouseWheel,1},float(s.wheel));
-            bool rotate=false,remove=false,escape=false,secondaryUp=false;
+            bool rotate=false,remove=false,escape=false,secondaryUp=false,undo=false,redo=false;
             for(const auto& e:flow_->update(float(s.seconds))){
                 if(e.phase!=Phase::Triggered)continue;
                 if(e.action=="Rotate")rotate=true;
                 else if(e.action=="Delete")remove=true;
                 else if(e.action=="Cancel")escape=true;
                 else if(e.action=="SecondaryRelease")secondaryUp=true;
+                else if(e.action=="Undo")undo=true;
+                else if(e.action=="Redo")redo=true;
             }
             const bool shift=value("Shift").actuated();
             const bool primary=value("Primary").actuated(),middle=value("Middle").actuated(),secondary=value("Secondary").actuated();
@@ -173,6 +184,8 @@ public:
                 else emit("hover",lastX_,lastY_);
             }
             if(rotate)emit("rotate",lastX_,lastY_);
+            if(undo&&!dragging_)emit("undo",lastX_,lastY_);
+            if(redo&&!dragging_)emit("redo",lastX_,lastY_);
             if(remove&&!dragging_)emit("delete",lastX_,lastY_);
             if(escape||(secondaryUp&&!primary)){
                 if(dragging_){emit("dragCancel",lastX_,lastY_);dragging_=false;aborted_=true;}
