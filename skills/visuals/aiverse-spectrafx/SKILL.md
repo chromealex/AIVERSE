@@ -2116,3 +2116,23 @@ isolated pass time. Native GPU parity, timing availability, scene/Studio
 integration and A05s measurement remain NOT RUN. Standalone controller/router
 contract test with fake backend: 8126 assertions PASS. Native fixture source
 registered, not executed. See Stage 3R handoff; do not claim readiness.
+
+## Functional volumes — Stage 3S filtered continuous LOD (2026-12-05)
+
+`RenderSettings::filteredContinuousLod=true` opts into one field traversal
+for fractional LOD >=1 (continuous screen policy still needs to be enabled).
+The original two-tier optical interpolation remains the default/reference and
+is used below level 1 even when filtered mode is enabled. Experimental
+`filteredFirstTransition=true` together with filteredContinuousLod enables
+the approximation at all levels; do not enable by default. Fractional
+amplitudes activate noise octaves, transport, morphological deformation
+and higher-tier parts smoothly. CPU `Field::sampleFiltered` and
+`marchContinuous(...,light,true)` expose the approximation. Integer tiers
+share a single path. Conservative upper-tier bounds remain in force;
+existing 128-byte part stride, header mask bits 0..15 plus opt-in bit16.
+No new GPU buffers or duplicate renderer. Continuous morphology is not
+equivalent to optical crossfade, particularly at .5; normalized velocity
+need not interpolate continuously as a new support appears. Standalone
+473386 checks passed, CPU field sampling median approximately 1.93x
+faster at 1.5, 1.90x at 2.5. Native shader compilation, GPU performance,
+Studio and Android A05s NOT RUN. See Stage 3S handoff for exact metrics.
