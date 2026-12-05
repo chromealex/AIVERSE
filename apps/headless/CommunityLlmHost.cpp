@@ -1,6 +1,6 @@
 // Optional local authoritative host for the Gather Lab. No network listener,
 // no client command sink, no external inference during replay or ECS ticks.
-#include "examples/native/universal_ai_gather/native/CommunityStory.h"
+#include "examples/native/universal_ai_gather/native/CommunityLlmStrategy.h"
 #include <aiverselib/BehaviorLlmHostPump.h>
 #include <aiverselib/BehaviorLlmSpoolTransport.h>
 #include "engine/sim/Replay.h"
@@ -20,6 +20,21 @@ std::unique_ptr<Simulation> make(const std::string& rules,const std::string& map
     sim->setup(Json::parseFile(rules),Json::parseFile(map));return sim;
 }
 std::optional<std::string> describe(std::uint64_t catalog,bool option,std::uint32_t id){
+    if(catalog==communityStrategyCatalog){
+        if(option){
+            if(id==1)return "Prefer resource node 1 on a future legal unscored trip";
+            if(id==2)return "Prefer resource node 2 on a future legal unscored trip";
+            return {};
+        }
+        switch(id){
+        case 1:return "Speaker curiosity, 0 to 1000";
+        case 2:return "Retained firsthand successful deliveries at node 1";
+        case 3:return "Retained firsthand empty trips at node 1";
+        case 4:return "Retained firsthand successful deliveries at node 2";
+        case 5:return "Retained firsthand empty trips at node 2";
+        default:return {};
+        }
+    }
     if(catalog!=communityLlmCatalog)return {};
     if(option){
         switch(id){
@@ -75,7 +90,7 @@ int live(const std::string& rules,const std::string& map,const std::string& spoo
     const auto base=placed[1],speaker=workers[0],listener=workers[1];
     if(!sim->world().tryGetConst<AiLlmBridgeComponent>(speaker)||
        !sim->world().tryGetConst<CommunityStory>(base)||sim->hasCommandSink()||!sim->config().recordCommands)
-        throw std::invalid_argument("Enable community llmReplyTicks on the authored Gather Lab");
+        throw std::invalid_argument("Enable community llmReplyTicks or llmStrategyTicks on the authored Gather Lab");
     AiLlmSpoolTransport transport(spool,1,std::chrono::seconds(30));
     AiLlmHostPump pump(transport);if(!pump.reset(1))return 2;
     std::cout<<"Spool ready: "<<transport.directory()<<"\n"<<std::flush;
@@ -91,11 +106,12 @@ int live(const std::string& rules,const std::string& map,const std::string& spoo
             [&](const World& w,Entity actor,const AiLlmRequest& req){
                 const auto* person=w.tryGetConst<society::Person>(actor);
                 const auto* target=w.tryGetConst<society::Person>(listener);
-                return actor==speaker&&person&&target&&person->sampledTick==sim->tick()-1&&
-                    target->sampledTick==sim->tick()-1&&
-                    communityLlmMatches(w,base,actor,listener,req)&&
-                    communityWorker(static_cast<g::GameCore&>(sim->module()),*sim,base,actor)&&
-                    communityWorker(static_cast<g::GameCore&>(sim->module()),*sim,base,listener);
+                auto& game=static_cast<g::GameCore&>(sim->module());
+                if(actor!=speaker||!person||person->sampledTick!=sim->tick()-1||
+                   !communityWorker(game,*sim,base,actor))return false;
+                if(req.purpose==AiLlmPurpose::Strategy)return communityStrategyMatches(w,base,actor,req);
+                return req.purpose==AiLlmPurpose::Dialogue&&target&&target->sampledTick==sim->tick()-1&&
+                    communityLlmMatches(w,base,actor,listener,req)&&communityWorker(game,*sim,base,listener);
             },describe,[&](const Command& cmd){
                 // Local sole authority only, exact project command, recorded
                 // future tick. No arbitrary player-zero or socket ingress.
@@ -106,8 +122,9 @@ int live(const std::string& rules,const std::string& map,const std::string& spoo
             });
         submitted+=report.submitted;
         if(report.queued)std::cout<<"LLM request queued at tick "<<sim->tick()<<"\n"<<std::flush;
-        // Outside simulation only. Pace the bounded dialogue wait so a local
-        // provider has wall-clock time; the simulation still expires by tick.
+        // Outside simulation only. Pace pending inference in this demo host
+        // so an already moving worker continues at the configured 20 Hz.
+        // Never block a simulation tick on a provider result.
         const auto* c=sim->world().tryGetConst<AiLlmBridgeComponent>(speaker);
         if(c&&c->bridge.phase==AiLlmPhase::Waiting)
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
