@@ -141,7 +141,8 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
         try{
           if(!cancel&&(renew||!captureGeneration.current)){
             if(!start)continue; // a stale update/release never acquires ownership
-            const acquired=await invoke('studio.viewportInput',{kind:'sceneCaptureAcquire',captureGeneration:captureGeneration.current});
+            const previous=captureGeneration.current;
+            const acquired=await invoke('studio.viewportInput',{kind:'sceneCaptureAcquire',...(previous?{captureGeneration:previous}:{})});
             captureGeneration.current=acquired.ok?acquired.captureGeneration:undefined;
             captureSequence.current=0;
             if(!captureGeneration.current){
@@ -155,7 +156,11 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
           const generation=captureGeneration.current;
           const result=await invoke('studio.viewportInput',{...sample,captureGeneration:generation,
             captureSequence:String(++captureSequence.current)});
-          if(cancel||result.captureRejected||result.ok===false){
+          if(cancel){
+            // Cancellation was queued before any following fresh gesture.
+            // Retire its lease, but do not discard work enqueued after it.
+            captureGeneration.current=undefined;captureSequence.current=0;
+          }else if(result.captureRejected||result.ok===false){
             captureGeneration.current=undefined;captureSequence.current=0;
             if(epoch===queueEpoch.current){pointerQueue.current=[];resetPhysical();}
           }else if(epoch===queueEpoch.current&&result.speedChanged&&typeof result.flySpeed==='number')showSpeed(result.flySpeed);
@@ -166,7 +171,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
           if(generation)await invoke('studio.viewportInput',{kind:'scenePointer',cancel:true,
             captureGeneration:generation,captureSequence:String(++captureSequence.current)}).catch(console.warn);
           captureSequence.current=0;
-          if(epoch===queueEpoch.current){pointerQueue.current=[];resetPhysical();}
+          if(!cancel&&epoch===queueEpoch.current){pointerQueue.current=[];resetPhysical();}
         }
       }
     }finally{pointerBusy.current=false;}
@@ -239,6 +244,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
         keys.clear();
         // Cancel not-yet-dispatched pointer updates before the key reaches
         // the host. The native action decides which captured tool to cancel.
+        ++queueEpoch.current;
         pointerQueue.current=[];
         drag.current=null;flying.current=false;physicalButtons.current=0;
         setNavigationActive(false);

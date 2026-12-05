@@ -131,6 +131,12 @@ class SceneToolsContract(unittest.TestCase):
         self.assertIn("if(epoch!==queueEpoch.current||!captureGeneration.current)continue;", web)
         self.assertIn("captureSequence:String(++captureSequence.current)", web)
         self.assertIn("phase==='down',phase==='down'", web)
+        self.assertIn("...(previous?{captureGeneration:previous}:{})", web)
+        cancel = web.index("if(cancel){")
+        rejected = web.index("}else if(result.captureRejected||result.ok===false)", cancel)
+        self.assertNotIn("pointerQueue.current=[]", web[cancel:rejected])
+        self.assertNotIn("resetPhysical()", web[cancel:rejected])
+        self.assertIn("if(!cancel&&epoch===queueEpoch.current)", web)
 
 class WebRobustnessContract(unittest.TestCase):
     def test_property_field_hooks_before_early_returns(self):
