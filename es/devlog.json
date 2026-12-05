@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-05T11:05:55+00:00",
+ "generated": "2026-12-05T11:18:26+00:00",
  "lang": "es",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -163,6 +163,36 @@
     }
    ],
    "media": []
+  },
+  {
+   "id": "2026-12-05-gameplay-vehicle-suspension-visuals",
+   "date": "2026-12-05",
+   "system": "gameplay",
+   "status": "done",
+   "title": "Vehicle suspension is now visible: the body dives, rolls and rides up a kerb",
+   "summary": "A car with suspension no longer looks like a rigid box: the body dives under braking, squats under throttle and rolls in corners, and a wheel that runs onto a kerb rises with it.",
+   "body": [
+    "Wheel suspension was already simulated, but nothing showed it on screen. The view now takes the body pitch, roll and heave and each wheel's lift from the car state and draws them, smoothed between ticks. It works in the top-down mode and in first person; in Studio the car's child objects follow the body.",
+    "This is presentation only: the simulation and its checksums do not change, and replays and saves stay the same. To make a model's wheels move with the suspension, its wheel nodes get the suspension procedural animation with the wheel number."
+   ],
+   "verified": "The frames were captured on a Mac (Metal) in a test scene: a soft car brakes after accelerating with its front-right wheel on a 12 cm kerb; at the deepest point of the dive the nose is down 2.1° and the body rolls 2.9°. Driving and vehicle tests pass on Mac.",
+   "limits": "Only a test scene of simple blocks so far: no project has suspension enabled on a car yet, so there is no in-game frame. The first-person body draw was checked by building, not by running it; remote network clients do not receive the body pose yet. No tyre marks or surface dust. No web demo yet.",
+   "links": [
+    {
+     "title": "Driving",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/driving.md"
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/evidence/v1-visuals/v1-visuals-quarter.png",
+     "caption": "Braking: the suspended car's nose is down and its front-right wheel is on the kerb; a parked car stands beside it for comparison"
+    },
+    {
+     "src": "../media/docs/evidence/v1-visuals/v1-visuals-side.png",
+     "caption": "Side view of the same moment: the body pitches forward, the rear wheels hang in droop"
+    }
+   ]
   },
   {
    "id": "2026-12-05-gameplay-secret-state-transport",
