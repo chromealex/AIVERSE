@@ -780,19 +780,21 @@
       "roadmap": [
         {
           "id": "strata-metal-mesh",
-          "status": "in-progress",
-          "target": null,
+          "status": "done",
           "title": "Подготовка STRATA в редакторе и групповой запуск Mesh Shaders на Metal",
-          "titleEn": "Editor-cooked STRATA, meshlet reuse and instanced Metal mesh dispatch"
+          "titleEn": "Editor-cooked STRATA, meshlet reuse and instanced Metal mesh dispatch",
+          "date": "2026-12-04",
+          "text": "Редактор сохраняет подготовленные кластеры вместе со сценой. На Metal одинаковые объекты можно отрисовать одной группой. На M3 Ultra кадры с Mesh Shaders и обычной индексной отрисовкой совпали.",
+          "textEn": "The editor saves prepared clusters with the scene. Metal can draw repeated objects in groups. On M3 Ultra, mesh shader frames matched indexed rendering pixel for pixel."
         },
         {
           "id": "strata-two-pass-hiz",
-          "status": "in-progress",
-          "target": null,
+          "status": "done",
           "title": "Двухпроходное GPU-отсечение по глубине Hi-Z на Metal и Vulkan",
           "titleEn": "Two-pass GPU occlusion with temporal Hi-Z on Metal and Vulkan",
-          "text": "Группировка видимых экземпляров LOD на GPU с сохранением порядка в обоих проходах Metal.",
-          "textEn": "Encode ordered visible LOD instances on the GPU in both Metal passes."
+          "text": "Первый проход использует глубину прошлого кадра. Второй проверяет скрытые объекты ещё раз по текущему кадру. На Metal и Vulkan проверили появление объекта из-за преграды и потерю данных глубины.",
+          "textEn": "The first pass uses depth from the previous frame. The second rechecks hidden objects against current depth. Metal and Vulkan tests covered objects emerging from behind obstacles and missing depth data.",
+          "date": "2026-12-04"
         },
         {
           "id": "impostor-mask-authoring",
@@ -3950,12 +3952,12 @@
         },
         {
           "id": "gpu-lod-crossfade",
-          "status": "in-progress",
-          "target": null,
+          "status": "done",
           "title": "Плавные переходы между уровнями детализации на GPU",
           "titleEn": "GPU-driven dithered LOD transitions",
-          "text": "Объединить видимые GPU LOD в упорядоченные серии экземпляров на обоих проходах Hi-Z в Metal.",
-          "textEn": "Compact GPU-selected LOD ranges into ordered Metal instance runs on both Hi-Z passes."
+          "text": "При смене детализации две версии модели покрывают взаимодополняющие части одной маски. На Metal и Vulkan проверили переходы между четырьмя уровнями. Metal сохраняет порядок экземпляров при группировке в обоих проходах Hi-Z.",
+          "textEn": "During detail transitions, two versions of a model cover complementary pixels of the same mask. Tests on Metal and Vulkan covered four detail levels. Metal groups instances in order in both Hi-Z passes.",
+          "date": "2026-12-04"
         },
         {
           "id": "web-frame-upload-gl-errors",
