@@ -46,7 +46,7 @@ void Server::Impl::startMatch(Room& r) {
         }
     }
     for (uint32_t id : r.spectators) { Member mb; mb.clientId = id; m->members.push_back(std::move(mb)); }
-    if(cfg.systemInputFactory&&cfg.systemInputType&&cfg.systemInputType!=kSetSeatController){
+    if(cfg.systemInputFactory&&cfg.systemInputType&&cfg.systemInputType!=kSetSeatController&&cfg.systemInputType!=kLiveEditCommand){
         try{
             m->systemInput=cfg.systemInputFactory({r.id,r.gameId,r.map,r.settings,m->seed,m->players});
             if(m->systemInput){
@@ -231,7 +231,7 @@ void Server::Impl::onInputFrame(Client& c, Room& r, ByteReader& rd) {
     std::vector<Command> ok;
     for (auto& cmd : f.commands) {
         if (ok.size() >= 64) break;   // flood guard: nobody issues more per tick
-        if (!cmd.player || cmd.type==kSetSeatController || (cfg.systemInputType && cmd.type==cfg.systemInputType)) continue; // server-owned only
+        if (!cmd.player || cmd.type==kSetSeatController || cmd.type==kLiveEditCommand || (cfg.systemInputType && cmd.type==cfg.systemInputType)) continue; // server-owned only
         if(std::binary_search(M.systemOwnedSlots.begin(),M.systemOwnedSlots.end(),cmd.player))continue;
         if (std::find(m->slots.begin(), m->slots.end(), cmd.player) == m->slots.end()) continue; // not theirs
         if (r.hosted && !filterHostedCommand(r, *m, cmd, ok.size())) continue;

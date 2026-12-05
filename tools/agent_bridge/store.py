@@ -18,7 +18,7 @@ MAX_SESSIONS = 128
 MAX_SESSION_BYTES = 64 * 1024 * 1024
 MAX_TOTAL_BYTES = 512 * 1024 * 1024
 PATCH_KINDS = {"PresentationSettings", "Material", "Texture", "ShaderGraph",
-               "Animation", "Effect", "Ui"}
+               "Animation", "Effect", "Ui", "Object"}
 
 
 class BridgeError(ValueError):

@@ -95,6 +95,80 @@ bool Simulation::readyToStep(){
     return true;
 }
 
+bool Simulation::registerLiveEditField(LiveEditField field){
+    if(setupComplete_||!liveEditName(field.component)||!liveEditName(field.field)||!field.write||
+       liveEditField(field.component,field.field))return false;
+    liveEditFields_.push_back(std::move(field));return true;
+}
+bool Simulation::registerLiveEditSpawn(LiveEditSpawn spawn){
+    if(setupComplete_||!spawn||liveEditSpawn_)return false;
+    liveEditSpawn_=std::move(spawn);return true;
+}
+bool Simulation::registerLiveEditRemove(LiveEditRemove remove){
+    if(setupComplete_||!remove||liveEditRemove_)return false;
+    liveEditRemove_=std::move(remove);return true;
+}
+const LiveEditField* Simulation::liveEditField(const std::string& component,const std::string& field)const{
+    for(const auto& f:liveEditFields_)if(f.component==component&&f.field==field)return &f;
+    return nullptr;
+}
+LiveEditResult Simulation::checkLiveEdit(const LiveEdit& e)const{
+    switch(e.op){
+    case LiveEditOp::SetField:{
+        const auto* f=liveEditField(e.component,e.field);
+        if(!f)return LiveEditResult::UnknownField;
+        if(e.value.size()!=liveEditArity(f->kind))return LiveEditResult::Malformed;
+        return world_.alive(e.entity)?LiveEditResult::Ok:LiveEditResult::StaleEntity;
+    }
+    case LiveEditOp::Spawn:
+        if(!liveEditSpawn_)return LiveEditResult::UnknownField;
+        if(e.value.size()!=1||e.value[0]<0||e.value[0]>int64_t(players_.size()))return LiveEditResult::Malformed;
+        return LiveEditResult::Ok;
+    case LiveEditOp::Remove:
+        if(!liveEditRemove_)return LiveEditResult::UnknownField;
+        return world_.alive(e.entity)?LiveEditResult::Ok:LiveEditResult::StaleEntity;
+    }
+    return LiveEditResult::Malformed;
+}
+bool Simulation::runLiveEdit(const Command& cmd,Entity* spawned){
+    LiveEdit e;
+    if(!decodeLiveEdit(cmd,e)||checkLiveEdit(e)!=LiveEditResult::Ok)return false;
+    switch(e.op){
+    case LiveEditOp::SetField:
+        return liveEditField(e.component,e.field)->write(*this,e.entity,std::span<const int64_t>(e.value));
+    case LiveEditOp::Spawn:{
+        const Entity made=liveEditSpawn_(*this,e.component,uint8_t(e.value[0]),e.point);
+        if(spawned)*spawned=made;
+        return made.valid();
+    }
+    case LiveEditOp::Remove:
+        return liveEditRemove_(*this,e.entity);
+    }
+    return false;
+}
+LiveEditResult Simulation::applyLiveEdit(const LiveEdit& edit,Entity* spawned){
+    if(spawned)*spawned=kNullEntity;
+    if(!setupComplete_)return LiveEditResult::NotReady;
+    if(sink_)return LiveEditResult::Hosted;
+    if(const auto it=pending_.find(tick_);it!=pending_.end())
+        for(const auto& c:it->second)if(!c.player)return LiveEditResult::Busy;   // replay order must equal live order
+    Command c=encodeLiveEdit(edit);
+    LiveEdit decoded;
+    if(c.type!=kLiveEditCommand||!decodeLiveEdit(c,decoded))return LiveEditResult::Malformed;
+    if(const auto r=checkLiveEdit(decoded);r!=LiveEditResult::Ok)return r;
+    const auto seqIt=seqByPlayer_.find(0);
+    c.tick=tick_;
+    c.seq=(seqIt==seqByPlayer_.end()?0u:seqIt->second)+1u;
+    const auto eventCount=events_.size();
+    const bool ok=runLiveEdit(c,spawned);
+    events_.resize(eventCount);
+    if(!ok)return LiveEditResult::Refused;   // owners refuse before writing
+    seqByPlayer_[0]=c.seq;
+    world_.flush();
+    if(cfg_.recordCommands)executed_.push_back(std::move(c));
+    return LiveEditResult::Ok;
+}
+
 PlayerInfo* Simulation::player(uint8_t slot) {
     return slot >= 1 && slot <= players_.size() ? &players_[slot - 1] : nullptr;
 }
@@ -146,7 +220,12 @@ bool Simulation::stepWithInput(const std::function<void()>& prepareInput) {
         });
         for (auto& c : cmds) {
             const auto shared=sharedCommands_.find(c.type);
-            if(shared!=sharedCommands_.end())shared->second(*this,c);
+            if(c.type==kLiveEditCommand){
+                // Replay of a LivePatch object edit: same writer, same tick; never forwarded to the module,
+                // never from a player, never in a networked session; its events are dropped as in the live path.
+                if(!c.player&&!sink_){const auto n=events_.size();(void)runLiveEdit(c,nullptr);events_.resize(n);world_.flush();}
+            }
+            else if(shared!=sharedCommands_.end())shared->second(*this,c);
             else module_->applyCommand(*this, c);
             if (cfg_.recordCommands) executed_.push_back(std::move(c));
         }

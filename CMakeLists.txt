@@ -378,6 +378,7 @@ add_library(aiverse_game STATIC
     engine/game/Sphere.cpp
     engine/game/Surface.cpp
     engine/game/GameCore.cpp
+    engine/game/LiveEdits.cpp
     engine/game/Planets.cpp
     engine/game/Economy.cpp
     engine/game/Units.cpp
@@ -7136,6 +7137,16 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_livepatch_material_tests PRIVATE AIVERSE::texture_graph_gpu aiverse_shader_graph aiverse_engine aiverse_meta_codec aiverse_pack Threads::Threads)
     add_test(NAME livepatch_material COMMAND aiverse_livepatch_material_tests)
     set_tests_properties(livepatch_material PROPERTIES LABELS "LIVEPATCH;AGENT_BRIDGE")
+endif()
+
+# LivePatch Stage 31: authoritative object edits (recorded player-0 system command, exact rollback, replay).
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_livepatch_object_tests tests/livepatch/object_patch.cpp)
+    target_include_directories(aiverse_livepatch_object_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_compile_features(aiverse_livepatch_object_tests PRIVATE cxx_std_20)
+    target_link_libraries(aiverse_livepatch_object_tests PRIVATE aiverse_game aiverse_fps)
+    add_test(NAME livepatch_object COMMAND aiverse_livepatch_object_tests)
+    set_tests_properties(livepatch_object PROPERTIES LABELS "LIVEPATCH")
 endif()
 
 if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP)

@@ -327,6 +327,7 @@ public:
     void hashMechGlobal(Simulation& sim, Hasher& h);
     Fixed marketPrice(Simulation& sim, int res) const;
     void mechSetup(Simulation& sim, const Json& map);   // decks, prices, alliances (after setupMap)
+    void registerLiveEdits(Simulation& sim);   // LivePatch object-edit writers for built-in components (LiveEdits.cpp)
     void mechTunnelGather(Simulation& sim, Entity tunnel);   // pull the network's passengers into this exit
     bool applyMechEconomyCommand(Simulation& sim, const Command& cmd);   // market, trade, tribute, diplomacy, items
     void campaignAction(Simulation& sim, const TrigAction& a, const std::vector<uint8_t>& players, Entity unit, Vec3 at);

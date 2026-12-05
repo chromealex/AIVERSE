@@ -44,6 +44,18 @@ storage, create components, or persist edits. See
 [`docs/editor-native-ecs-inspector.md`](editor-native-ecs-inspector.md)
 for the full contract and example.
 
+### Live edits of native components (LivePatch, Debug builds)
+
+To let MARKUP edit a module component in a running local Debug build (docs/livepatch.md, Stage 31), declare
+the writable fields in `liveEditFields(std::vector<LiveEditDecl>&) const` (component, field, title,
+`LiveEditValue::Integer | Fixed | Vec3`) and implement
+`liveEditWrite(GameCore&, Simulation&, NativeState&, Entity, component, field, std::span<const int64_t>) const`.
+Validate first and return false with World and NativeState unchanged; write and return true otherwise. Values
+arrive as integers or `Fixed::raw`. The write runs both live (at a paused tick boundary) and in replay (start of
+the same tick), so it must be deterministic, emit no events or commands and not use RNG. Built-in GameCore fields
+are registered first; a module cannot replace them. The persisted form of an accepted edit is still the
+project change (map/config/code), never the running build.
+
 ## Editor with project modules
 
 On macOS, Windows and Linux, open **Build → Project C++ modules** in HTML Studio. The list shows each module required by the open project's rules and whether the running Studio contains it. Choose **Build Studio with project modules** to start a background build. Follow the output in the Build window. Choose **Show log file** to locate the active transcript in the engine's `logs/native-editor-*.log`.

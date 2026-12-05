@@ -194,3 +194,5 @@ MARKUP exports prisma-graph:PUBLICATION when the primary view encoded an authore
 
 ## Stage 30 — carry-over records and history thread
 Same store/session: accepted live patch → project patch (files + diff) → applied commit → carried-over build. MCP: livepatch_record_project_patch, livepatch_mark_project_patch, markup_history. Gameplay Lua, binaries and path escapes are refused as project patches; rollback leaves none. The MARKUP history thread reads markup_history. See LivePatch Stage 30.
+
+LivePatch Stage 31 adds proposal kind `Object` (authoritative object edits of a local paused Debug session: field set, spawn, remove; recorded as a replayable system command; exact snapshot rollback). Build payloads with tools/agent_bridge/pack_object.py. Hosted/network sessions refuse. See docs/livepatch.md Stage 31.
