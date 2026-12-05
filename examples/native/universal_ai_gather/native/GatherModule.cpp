@@ -41,6 +41,8 @@ public:
                 field(c,"gatherLab.community","delegationTicks",1,36000)};
             if(authored.sharedBudget->caps[static_cast<std::size_t>(AiChannel::Organization)]<communityOrganizationCredits)
                 fail("gatherLab.community","Organization cap >= 256 required");
+            if(authored.sharedBudget->caps[static_cast<std::size_t>(AiChannel::Intelligence)]<communityIntelligenceCredits)
+                fail("gatherLab.community","Intelligence cap >= 65 required");
         }
         for(const auto& d:authored.definitions){
             if(d.actions.size()!=1||d.actions.front().id!=gatherAction)
@@ -143,8 +145,7 @@ public:
             const auto tick=current.tick();
             auto* cursor=w.resource<AiOwnerEventCursor>();
             if(!cursor)throw std::runtime_error("Gather event cursor missing");
-            const auto deposits=consumeAiOwnerEvents(current,*cursor,4096,
-                [&](const World& r,const SimEvent& ev)->std::optional<AiOwnerEvent>{
+            const auto projectDeposit=[&](const World& r,const SimEvent& ev)->std::optional<AiOwnerEvent>{
                     if(ev.type!=g::kEvGathered||ev.player!=seat||ev.b!=base||ev.value!=resource||
                        !r.alive(ev.a)||!r.alive(base)||
                        std::none_of(agents.begin(),agents.end(),[&](const auto& a){return a.actor==ev.a;}))return {};
@@ -152,9 +153,19 @@ public:
                     const auto* depotOwner=r.tryGetConst<Owner>(base);
                     if(!actorOwner||!depotOwner||actorOwner->player!=seat||depotOwner->player!=seat)return {};
                     return AiOwnerEvent{1,ev.a,base,ev.value};
-                });
+                };
+            const auto deposits=consumeAiOwnerEvents(current,*cursor,4096,projectDeposit);
             if(deposits.status!=AiOwnerEventStatus::Complete)
                 throw std::runtime_error("Gather event stage repeated or event budget exceeded");
+            if(community.enabled&&communityDepot(read,base)){
+                // Independent canonical observer cursor, not a second event bus.
+                const auto story=collectAiStoryEvents(current,base,4096,projectDeposit,
+                    [&](const World&,const auto& row)->std::optional<AiStoryEvent>{
+                        return AiStoryEvent{0,row.event.actor.packed(),base.packed(),row.tick,1,1000};
+                    });
+                if(story!=AiOwnerEventStatus::Complete)
+                    throw std::runtime_error("Community story event collection failed");
+            }
             if(community.enabled)sampleCommunity(game,current,base);
             for(std::size_t ordinal=0;ordinal<agents.size();++ordinal){
                 const auto& a=agents[ordinal];
@@ -233,7 +244,10 @@ public:
             if(!society::advance(current.world(),current.tick()))throw std::runtime_error("Community SOCIETY stage failed");
         });
         installAiAuthoredRuntime(sim,std::move(authored),false,[agents,base,community,&game](Simulation& current){
-            if(community.enabled)prepareCommunity(game,current,base,agents,community);
+            if(community.enabled){
+                prepareCommunity(game,current,base,agents,community);
+                assessCommunityIntelligence(game,current,base,agents);
+            }
         });
         if(community.enabled){
             world.add<AiBudgetParticipant>(base,AiBudgetParticipant{aiChannelBit(AiChannel::Organization)});
@@ -241,7 +255,8 @@ public:
         }
         for(const auto& a:agents){
             world.add<GatherProgress>(a.actor);
-            world.add<AiBudgetParticipant>(a.actor,AiBudgetParticipant{aiChannelBit(AiChannel::Planning)});
+            world.add<AiBudgetParticipant>(a.actor,AiBudgetParticipant{aiChannelBit(AiChannel::Planning)|
+                (community.enabled?aiChannelBit(AiChannel::Intelligence):0u)});
             world.add<AiPlanningInputComponent>(a.actor,AiPlanningInputComponent{a.definition,0,{1,0}});
             world.add<AiPlanningIntentComponent>(a.actor);world.add<AiDispatchComponent>(a.actor);
         }
