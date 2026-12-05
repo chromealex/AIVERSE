@@ -49,7 +49,7 @@
       "status": "not_run",
       "note": "Python importer API (attach_world, plan/install with native_world) exercised by the recorded Python run; engine-side native terrain/water changes not tested.",
       "evidence": [
-        "docs/evidence/warcraft3-world-python-d298efd79.log.txt"
+        "docs/evidence/warcraft3-world-python-2ef1b0084.log.txt"
       ]
     },
     "skill": {
@@ -77,9 +77,9 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Installer writes game.json and the map file; covered for synthetic fixtures by the Python run, real native map load not verified.",
+      "note": "Installer writes game.json, rules include, map and resolve report; overflow and mid-install failure roll back to a byte-identical project (Python run 2ef1b0084). Engine load of the written map not yet verified (Mac job queued).",
       "evidence": [
-        "docs/evidence/warcraft3-world-python-d298efd79.log.txt"
+        "docs/evidence/warcraft3-world-python-2ef1b0084.log.txt"
       ]
     },
     "graphs": {
@@ -106,7 +106,7 @@
       "status": "not_run",
       "note": "Importer runs headless (Python run on d298efd79); engine headless map load not run.",
       "evidence": [
-        "docs/evidence/warcraft3-world-python-d298efd79.log.txt"
+        "docs/evidence/warcraft3-world-python-2ef1b0084.log.txt"
       ]
     },
     "examples": {
@@ -116,9 +116,10 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Recorded on d298efd79: python3 -m unittest discover -s tests/tools -p test_warcraft3_*.py, 30 tests OK (includes tests/tools/test_warcraft3_native_world.py: rectangular shallows, missing path and raised land, malformed input rejected before install, surface limit preserves scene, bound native vegetation). Not run: tests/tests.cpp and tests/game_water_nereid_test.cpp (C++, Mac build queue), real map load, rollback on overflow with real fixtures.",
+      "note": "Recorded on 2ef1b0084 (Linux): python3 -m unittest discover -s tests/tools -p test_warcraft3_*.py, 33 tests OK. New: binary rectangular W3E 7x5 + WPM 24x16 + doodad fixture through import.py and the native installer (rows orientation, one NEREID box, object in a no-walk cell lands on '#'); more than 64 surfaces leaves the project byte-identical through API and CLI while visual install still works; a failed game.json replace restores files and removes created folders. Not run yet: tests/tests.cpp; game_water_nereid_test map-file mode and aiverse_headless load of the generated map (Mac job 60-roadmap-features-w3-native queued).",
       "evidence": [
-        "docs/evidence/warcraft3-world-python-d298efd79.log.txt"
+        "docs/evidence/warcraft3-world-python-2ef1b0084.json",
+        "docs/evidence/warcraft3-world-python-2ef1b0084.log.txt"
       ]
     },
     "handoff": {
@@ -127,7 +128,8 @@
       "evidence": [
         "docs/agent-handoffs/warcraft3-world-initial.md",
         "docs/agent-handoffs/warcraft3-world-2026-12-04.md",
-        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md"
+        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md",
+        "docs/agent-handoffs/warcraft3-world-2026-12-05.md"
       ]
     },
     "documentation": {
@@ -153,6 +155,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/warcraft3-world-python-d298efd79.json"
+    "docs/evidence/warcraft3-world-python-2ef1b0084.json"
   ]
 }
