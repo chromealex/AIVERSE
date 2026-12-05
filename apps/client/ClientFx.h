@@ -78,6 +78,11 @@ public:
     // ("ability:<id>"). Call before startMatch with the composed rules JSON.
     void configureEntityEffects(const Json& rulesJson, const Json& map);
     const fx::SpectraFxEntityEffects& entityEffects() const { return entities_; }
+    // Register native functional definitions before collecting scene sources.
+    bool registerFunctionalVolume(const std::string& name,const spectra::functional::SceneFunctionalAsset& asset){return graphVolumes_.registerFunctionalAsset(name,asset);}
+    void unregisterFunctionalVolume(const std::string& name){graphVolumes_.unregisterFunctionalAsset(name);}
+    bool setFunctionalVolumeSettings(const spectra::volume::Material& material,const spectra::volume::RenderSettings& settings){return graphVolumes_.setFunctionalSettings(material,settings);}
+    const spectra::functional::SceneFunctionalStats& functionalVolumeStats()const{return graphVolumes_.functionalStats();}
     void stopMatch();
     // Planet maps: particles in the camera body's local space (GameView::planetFxSpace); call before update().
     void setPlanetView(const game::GameView* view);
