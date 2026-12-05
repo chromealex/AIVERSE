@@ -44,6 +44,8 @@ int main(int argc,char** argv){
     config.erase("community");
     config.member("planning").member("sharedBudget").erase("organization");
     config.member("planning").member("sharedBudget").erase("intelligence");
+    config.member("planning").member("sharedBudget").erase("story");
+    config.member("planning").member("sharedBudget").erase("dialogue");
     config.member("planning").set("tickCredits",Json::number(std::int64_t(128)));
     auto sim=make(rules,map,true),peer=make(rules,map,false);
     for(int i=0;i<80;++i){sim->step();peer->step();check(*sim,false);AIVERSE_TEST_CHECK(sim->checksum()==peer->checksum());}
