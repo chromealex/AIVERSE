@@ -5,6 +5,7 @@
 namespace aiverse::spectra::volume::render_shaders {
 inline constexpr const char* kFunctionalSampler=R"VOL(
 float smooth01(float x){x=clamp(x,0.0f,1.0f);return x*x*(3.0f-2.0f*x);}
+float detailFade(float detail,float octave){return clamp(detail-octave,0.0f,1.0f);}
 uint sheetHash(int3 p){
     uint n=uint(p.x)*73856093u ^ uint(p.y)*19349663u ^ uint(p.z)*83492791u;
     n^=n>>16u;n*=0x7feb352du;n^=n>>15u;n*=0x846ca68bu;n^=n>>16u;
@@ -18,39 +19,39 @@ float sheetNoise(float3 p){
                 mix(float(sheetHash(b+int3(0,1,1))),float(sheetHash(b+int3(1,1,1))),f.x),f.y);
     return mix(a,c,f.z)*(1.0f/16777215.0f);
 }
-float sheetBand(float3 n,float time,float seed,float taper,float4 s,float rise,float twist,uint detail,float vortex){
+float sheetBand(float3 n,float time,float seed,float taper,float4 s,float rise,float twist,float detail,float vortex){
     float h=0.5f*(n.y+1.0f),w=1.0f-taper*h;
     float t=time*rise,adv=h*3.4f-t*0.75f;
     float angle=s.x+twist*h*h*(0.8f+0.2f*sin(time*0.9f+seed));
-    if(vortex>0.0f&&detail>0u){
+    if(vortex>0.0f&&detail>0.0f){
         float radial=n.x*n.x+n.z*n.z;
         float roll=2.0f*sheetNoise(float3(radial*1.7f+seed,adv*1.6f,t*0.23f))-1.0f;
-        angle+=vortex*1.65f*smooth01(h*2.5f)*roll;
+        angle+=detailFade(detail,0.0f)*vortex*1.65f*smooth01(h*2.5f)*roll;
     }
     float cs=cos(angle),sn=sin(angle);
     float u=cs*n.x+sn*n.z,v=-sn*n.x+cs*n.z;
     float q=(u-0.24f*h*(2.0f*sheetNoise(float3(seed,adv,0))-1.0f))/w;
     if(abs(q)>=1.0f)return 0.0f;
     float fold=s.z*(0.35f+0.65f*h)*(2.0f*sheetNoise(float3(q*1.6f+seed,adv,0.31f*t))-1.0f);
-    if(detail>0u)fold+=s.z*0.55f*h*(2.0f*sheetNoise(float3(q*3.7f+seed,adv*2.7f,0.45f*t))-1.0f);
-    if(detail>1u)fold+=s.z*0.22f*h*(2.0f*sheetNoise(float3(q*8.1f+seed,adv*5.2f,0.57f*t))-1.0f);
-    if(detail>2u)fold+=s.z*0.09f*h*(2.0f*sheetNoise(float3(q*17.0f+seed,adv*11.0f,0.7f*t))-1.0f);
-    float tear=detail>0u?s.w*smooth01((h-0.16f)*1.5f):0.0f,coverage=1.0f,thin=1.0f;
+    if(detail>0.0f)fold+=detailFade(detail,0.0f)*s.z*0.55f*h*(2.0f*sheetNoise(float3(q*3.7f+seed,adv*2.7f,0.45f*t))-1.0f);
+    if(detail>1.0f)fold+=detailFade(detail,1.0f)*s.z*0.22f*h*(2.0f*sheetNoise(float3(q*8.1f+seed,adv*5.2f,0.57f*t))-1.0f);
+    if(detail>2.0f)fold+=detailFade(detail,2.0f)*s.z*0.09f*h*(2.0f*sheetNoise(float3(q*17.0f+seed,adv*11.0f,0.7f*t))-1.0f);
+    float tear=detailFade(detail,0.0f)*s.w*smooth01((h-0.16f)*1.5f),coverage=1.0f,thin=1.0f;
     if(tear>0.0f){
         float pattern=sheetNoise(float3(q*3.4f+seed,adv*3.2f,1.3f+t*0.3f));
-        float fine=detail>1u?sheetNoise(float3(q*8.2f+seed,adv*6.4f,2.1f+t*0.5f)):0.5f;
+        float fine=detail>1.0f?mix(0.5f,sheetNoise(float3(q*8.2f+seed,adv*6.4f,2.1f+t*0.5f)),detailFade(detail,1.0f)):0.5f;
         float cut=smooth01((0.75f*pattern+0.25f*fine-0.43f)*5.0f);
         coverage=max(0.0f,1.0f-tear*1.65f*cut);thin=1.0f-0.65f*tear*cut;
     }
-    if(vortex>0.0f&&detail>0u){
+    if(vortex>0.0f&&detail>0.0f){
         float grain=sheetNoise(float3(q*4.3f+seed,adv*4.1f,t*0.37f));
-        thin*=1.0f-vortex*0.58f*smooth01((grain-0.15f)*1.5f);
+        thin*=1.0f-detailFade(detail,0.0f)*vortex*0.58f*smooth01((grain-0.15f)*1.5f);
     }
     float band=abs(v-fold)/(s.y*(1.0f-0.5f*h)*thin);
     if(band>=1.0f)return 0.0f;
     return smooth01(1.0f-band)*smooth01((1.0f-abs(q))*4.0f)*smooth01(h*12.0f)*smooth01((1.0f-h)*5.0f)*coverage;
 }
-float branchSupport(float3 n,float time,float seed,float taper,float4 s,float rise,float twist,uint detail,float vortex){
+float branchSupport(float3 n,float time,float seed,float taper,float4 s,float rise,float twist,float detail,float vortex){
     if(abs(n.y)>=1.0f)return 0.0f;
     float h=0.5f*(n.y+1.0f),adv=h*3.4f-time*rise*0.75f;
     float split=smooth01((h-0.28f)*2.1f);
@@ -60,47 +61,47 @@ float branchSupport(float3 n,float time,float seed,float taper,float4 s,float ri
     float off=0.48f*split*(0.65f+0.35f*sheetNoise(float3(seed+13.0f,adv,7)));
     float sn=sin(s.x),cs=cos(s.x);
     float primary=sheetBand(float3(n.x+sn*off,yy,n.z-cs*off),time,seed,taper,s,rise,twist,detail,vortex);
-    if(split<=0.0f||detail==0u)return primary;
+    if(split<=0.0f||detail==0.0f)return primary;
     float secondary=sheetBand(float3(n.x-sn*off,yy,n.z+cs*off),time,seed,taper,s,rise,twist,detail,vortex);
     float tear=smooth01((h-0.48f)*3.0f);
     float neck=smooth01(1.0f-abs(h-0.64f)*11.0f);
     float pulse=smooth01((sheetNoise(float3(seed+71.0f,adv*1.5f,3))-0.45f)*3.0f);
     float gate=1.0f-s.w*pulse*max(neck,0.55f*tear);
-    return max(primary,secondary*split*gate);
+    return max(primary,secondary*split*gate*detailFade(detail,0.0f));
 }
-float billowSupport(float3 p,float time,float seed,float warp,uint detail){
+float billowSupport(float3 p,float time,float seed,float warp,float detail){
     float base=max(0.0f,1.0f-dot(p,p));
-    if(base<=0.0f||warp<=0.0f||detail==0u)return base;
+    if(base<=0.0f||warp<=0.0f||detail==0.0f)return base;
     float t=time*0.85f;
     float3 q=p*2.7f+float3(seed,-t,0);
     float3 d=p+warp*0.25f*(2.0f*float3(sheetNoise(q),sheetNoise(q+float3(17,5,13)),sheetNoise(q+float3(7,19,3)))-float3(1));
     float n=sheetNoise(d*3.5f+float3(seed,-t,0));
-    if(detail>=2u)n=0.7f*n+0.3f*sheetNoise(d*7.9f+float3(seed,-t*2.0f,0));
-    if(detail>=3u)n=0.85f*n+0.15f*sheetNoise(d*17.1f+float3(seed,-t*4.0f,0));
+    if(detail>1.0f)n=mix(n,sheetNoise(d*7.9f+float3(seed,-t*2.0f,0)),0.3f*detailFade(detail,1.0f));
+    if(detail>2.0f)n=mix(n,sheetNoise(d*17.1f+float3(seed,-t*4.0f,0)),0.15f*detailFade(detail,2.0f));
     float carved=smooth01((base-warp*0.8f*(1.0f-n))*3.0f);
-    return base*((1.0f-warp)+warp*carved);
+    return mix(base,base*((1.0f-warp)+warp*carved),detailFade(detail,0.0f));
 }
-float plumeSupport(float3 p,float time,float seed,float taper,float bend,float warp,float rise,uint detail,float roll,float edge){
+float plumeSupport(float3 p,float time,float seed,float taper,float bend,float warp,float rise,float detail,float roll,float edge){
     if(abs(p.y)>=1.0f)return 0.0f;
     float h=0.5f*(p.y+1.0f),adv=h*4.5f-time*rise;
     float width=1.0f-taper*(1.0f-h)*(1.0f-h);
     float dx=p.x-bend*h*h*(2.0f*sheetNoise(float3(seed,adv*0.52f,1))-1.0f);
     float dz=p.z-bend*h*h*(2.0f*sheetNoise(float3(seed+19.0f,adv*0.52f,4))-1.0f);
-    if(edge>0.0f&&detail>0u){
+    if(edge>0.0f&&detail>0.0f){
         float radial=sqrt(dx*dx+dz*dz);
         float ax=dx/max(radial,1e-5f),az=dz/max(radial,1e-5f);
         float angle=roll*(0.4f+0.6f*h)*sin(adv*0.65f+seed);
         float cs=cos(angle),sn=sin(angle);
         float u=cs*ax+sn*az,v=-sn*ax+cs*az;
         float lobe=2.0f*sheetNoise(float3(u*1.7f+seed,adv*1.45f,v*1.7f))-1.0f;
-        if(detail>1u)lobe=0.72f*lobe+0.28f*(2.0f*sheetNoise(float3(u*4.3f+seed,adv*3.1f,v*4.3f))-1.0f);
-        if(detail>2u)lobe=0.86f*lobe+0.14f*(2.0f*sheetNoise(float3(u*9.1f+seed,adv*6.3f,v*9.1f))-1.0f);
-        width*=1.0f+edge*0.65f*smooth01(h*4.0f)*smooth01(radial/(width*0.35f))*lobe;
+        if(detail>1.0f)lobe=mix(lobe,2.0f*sheetNoise(float3(u*4.3f+seed,adv*3.1f,v*4.3f))-1.0f,0.28f*detailFade(detail,1.0f));
+        if(detail>2.0f)lobe=mix(lobe,2.0f*sheetNoise(float3(u*9.1f+seed,adv*6.3f,v*9.1f))-1.0f,0.14f*detailFade(detail,2.0f));
+        width*=1.0f+detailFade(detail,0.0f)*edge*0.65f*smooth01(h*4.0f)*smooth01(radial/(width*0.35f))*lobe;
     }
     float rr=(dx*dx+dz*dz)/(width*width);
     if(rr>=1.0f)return 0.0f;
     float base=(1.0f-rr)*smooth01(h*12.0f)*smooth01((1.0f-h)*3.2f);
-    if(warp<=0.0f||detail==0u)return base;
+    if(warp<=0.0f||detail==0.0f)return base;
     float nx=dx/width,nz=dz/width,flow=adv,lobes=1.0f;
     if(roll!=0.0f){
         float angle=roll*(0.25f+0.75f*h)*(1.0f-0.65f*rr)*
@@ -114,12 +115,12 @@ float plumeSupport(float3 p,float time,float seed,float taper,float bend,float w
         lobes=1.0f-strength*0.75f*(1.0f-smooth01((coarse-0.18f)*1.8f));
     }
     float n=sheetNoise(float3(nx*2.8f+seed,flow,nz*2.8f));
-    if(detail>1u)n=0.65f*n+0.35f*sheetNoise(float3(nx*6.2f+seed,flow*2.1f,nz*6.2f));
-    if(detail>2u)n=0.8f*n+0.2f*sheetNoise(float3(nx*13.4f+seed,flow*4.6f,nz*13.4f));
+    if(detail>1.0f)n=mix(n,sheetNoise(float3(nx*6.2f+seed,flow*2.1f,nz*6.2f)),0.35f*detailFade(detail,1.0f));
+    if(detail>2.0f)n=mix(n,sheetNoise(float3(nx*13.4f+seed,flow*4.6f,nz*13.4f)),0.2f*detailFade(detail,2.0f));
     float carve=smooth01((base-warp*0.72f*(1.0f-n))*3.2f);
-    return base*((1.0f-warp*0.88f)+warp*0.88f*carve)*(0.72f+0.28f*n)*lobes;
+    return mix(base,base*((1.0f-warp*0.88f)+warp*0.88f*carve)*(0.72f+0.28f*n)*lobes,detailFade(detail,0.0f));
 }
-float isoFrontSupport(float3 p,float time,float seed,float taper,float bend,float warp,float4 s,float rise,uint detail,float network){
+float isoFrontSupport(float3 p,float time,float seed,float taper,float bend,float warp,float4 s,float rise,float detail,float network){
     if(abs(p.y)>=1.0f)return 0.0f;
     float h=0.5f*(p.y+1.0f),adv=h*4.6f-time*rise;
     float width=1.0f-0.85f*taper*h;
@@ -128,24 +129,24 @@ float isoFrontSupport(float3 p,float time,float seed,float taper,float bend,floa
     float rr=dx*dx+dz*dz;
     if(rr>=1.0f)return 0.0f;
     float n=sheetNoise(float3(dx*2.2f+seed,adv,dz*2.2f));
-    if(detail>0u)n=0.68f*n+0.32f*sheetNoise(float3(dx*4.7f+seed,adv*2.2f,dz*4.7f));
-    if(detail>1u)n=0.82f*n+0.18f*sheetNoise(float3(dx*9.3f+seed,adv*4.3f,dz*9.3f));
-    if(detail>2u)n=0.90f*n+0.10f*sheetNoise(float3(dx*19.1f+seed,adv*8.7f,dz*19.1f));
+    if(detail>0.0f)n=mix(n,sheetNoise(float3(dx*4.7f+seed,adv*2.2f,dz*4.7f)),0.32f*detailFade(detail,0.0f));
+    if(detail>1.0f)n=mix(n,sheetNoise(float3(dx*9.3f+seed,adv*4.3f,dz*9.3f)),0.18f*detailFade(detail,1.0f));
+    if(detail>2.0f)n=mix(n,sheetNoise(float3(dx*19.1f+seed,adv*8.7f,dz*19.1f)),0.10f*detailFade(detail,2.0f));
     float field=1.0f-rr+warp*2.15f*(n-0.5f);
-    if(network>0.0f&&detail>0u){
+    if(network>0.0f&&detail>0.0f){
         float k=sheetNoise(float3(dx*3.1f+seed+27.0f,adv*1.35f+11.0f,dz*3.1f-7.0f));
         float ridge=1.0f-2.0f*abs(k-0.5f);
-        float blend=network*smooth01(h*4.0f);
+        float blend=detailFade(detail,0.0f)*network*smooth01(h*4.0f);
         field=mix(field,0.27f*(1.0f-rr)+1.2f*(n-0.5f)+0.72f*(ridge-0.5f),blend);
     }
     float level=0.48f+0.12f*s.z*sin(adv*0.8f+seed);
     float thickness=s.y*(1.0f-0.45f*h);
     float band=smooth01(1.0f-abs(field-level)/thickness);
-    float cut=detail>0u?s.w*smooth01((h-0.25f)*1.6f):0.0f;
+    float cut=detailFade(detail,0.0f)*s.w*smooth01((h-0.25f)*1.6f);
     float coverage=1.0f-cut*smooth01((0.60f-n)*4.0f);
-    if(network>0.0f&&detail>0u){
+    if(network>0.0f&&detail>0.0f){
         float cavity=sheetNoise(float3(dx*4.2f+seed+51.0f,adv*2.6f,dz*4.2f+19.0f));
-        coverage*=1.0f-network*smooth01(h*3.0f)*smooth01((0.34f-cavity)*5.0f);
+        coverage*=1.0f-detailFade(detail,0.0f)*network*smooth01(h*3.0f)*smooth01((0.34f-cavity)*5.0f);
     }
     return band*smooth01((1.0f-rr)*5.0f)*smooth01(h*12.0f)*smooth01((1.0f-h)*5.0f)*coverage;
 }
@@ -172,24 +173,24 @@ float maskWeight(float3 p,uint bits,uint count FIELD_ARG){
 float transportNoise(float3 p){
     return sheetNoise(clamp(p,float3(-1e8f),float3(1e8f)));
 }
-float3 transportPoint(float3 p,float time,float4 flow,uint detail){
-    if(flow.x<=0.0f||detail==0u)return p;
+float3 transportPoint(float3 p,float time,float4 flow,float detail){
+    if(flow.x<=0.0f||detail==0.0f)return p;
     float y=p.y*flow.y-time*flow.z,x=p.x*flow.y,z=p.z*flow.y;
     float fade=smooth01(max(0.0f,p.y)*flow.y);
     float dx=2.0f*transportNoise(float3(x*0.35f+11.0f,y,z*0.35f+3.0f))-1.0f;
     float dz=2.0f*transportNoise(float3(x*0.35f+31.0f,y+7.0f,z*0.35f+17.0f))-1.0f;
-    return p-float3(flow.x*fade*dx,0.0f,flow.x*fade*dz);
+    return p-float3(detailFade(detail,0.0f)*flow.x*fade*dx,0.0f,detailFade(detail,0.0f)*flow.x*fade*dz);
 }
-float burnFraction(float3 p,float time,float4 flow,float4 reaction,uint detail){
+float burnFraction(float3 p,float time,float4 flow,float4 reaction,float detail){
     if(flow.w<=0.0f)return 1.0f;
     float shift=0.0f;
-    if(detail>0u)shift=(transportNoise(float3(p.x*flow.y+9.0f,p.y*flow.y-time*flow.z,p.z*flow.y+27.0f))-0.5f)*reaction.y;
+    if(detail>0.0f)shift=(transportNoise(float3(p.x*flow.y+9.0f,p.y*flow.y-time*flow.z,p.z*flow.y+27.0f))-0.5f)*reaction.y*detailFade(detail,0.0f);
     return 1.0f-smooth01((p.y-reaction.x+shift)/reaction.y+0.5f);
 }
 // x = density, yzw = authored scene-linear emissive source.
-MediumField functionalTierAt(float3 p,float3 maskPos,uint detail FIELD_ARG){
+MediumField functionalTierAt(float3 p,float3 maskPos,float detail FIELD_ARG){
     float4 header=PART_DATA[0];uint count=uint(header.x),mc=uint(header.y);
-    float time=header.w,global=maskWeight(maskPos,uint(header.z),mc FIELD_PASS);
+    float time=header.w,global=maskWeight(maskPos,uint(header.z)&65535u,mc FIELD_PASS);
     MediumField result;result.optical=float4(0.0f);result.scatter=0.0f;
     if(global<=0.0f||count==0u)return result;
     float4 frame=PART_DATA[TRANSPORT_BASE],flow=PART_DATA[TRANSPORT_BASE+1u],reaction=PART_DATA[TRANSPORT_BASE+2u];
@@ -197,7 +198,7 @@ MediumField functionalTierAt(float3 p,float3 maskPos,uint detail FIELD_ARG){
     if(flow.x>0.0f||flow.w>0.0f){
         float3 local=(p-frame.xyz)/frame.w;
         local=transportPoint(local,time,flow,detail);
-        if(flow.x>0.0f&&detail>0u)p=frame.xyz+local*frame.w;
+        if(flow.x>0.0f&&detail>0.0f)p=frame.xyz+local*frame.w;
         burn=burnFraction(local,time,flow,reaction,detail);
         cooling=1.0f-burn;
     }
@@ -205,7 +206,9 @@ MediumField functionalTierAt(float3 p,float3 maskPos,uint detail FIELD_ARG){
         uint b=PART_BASE+i*8u;
         float4 c=PART_DATA[b],r=PART_DATA[b+1u],flags=PART_DATA[b+7u];
         uint partFlags=uint(flags.x);
-        if((partFlags>>16u)>detail)continue;
+        uint minTier=partFlags>>16u;
+        float activation=minTier==0u?1.0f:detailFade(detail,float(minTier)-1.0f);
+        if(activation<=0.0f)continue;
         float3 n=(p-c.xyz)/r.xyz;
         if(abs(n.y)>=1.0f||abs(n.x)>=flags.y||abs(n.z)>=flags.z)continue;
         float4 o=PART_DATA[b+2u],e=PART_DATA[b+3u],m=PART_DATA[b+4u];
@@ -218,22 +221,22 @@ MediumField functionalTierAt(float3 p,float3 maskPos,uint detail FIELD_ARG){
         else if(c.w>0.5f){
             float phase=seed+h*5.2f-time*4.2f;
             n.x-=m.y*h*sin(phase);n.z-=m.y*h*cos(phase*0.83f);
-            if(m.z>0.0f&&detail>0u){
+            if(m.z>0.0f&&detail>0.0f){
                 float3 wp=float3(n.x*1.7f+seed,n.y*3.1f-time*2.7f,n.z*1.7f);
-                n.x-=m.z*h*(2.0f*volumeNoise(wp)-1.0f);
-                n.z-=m.z*h*(2.0f*volumeNoise(wp+float3(19,7,3))-1.0f);
+                n.x-=detailFade(detail,0.0f)*m.z*h*(2.0f*volumeNoise(wp)-1.0f);
+                n.z-=detailFade(detail,0.0f)*m.z*h*(2.0f*volumeNoise(wp+float3(19,7,3))-1.0f);
             }
             float width=1.0f-m.x*h;
             support=max(0.0f,1.0f-(n.x*n.x+n.z*n.z)/(width*width))*clamp(4.0f*h,0.0f,1.0f)*clamp(6.0f*(1.0f-h),0.0f,1.0f);
         }else support=billowSupport(n,time,seed,m.z,detail);
         if(support<=0.0f)continue;
-        float weight=pow(support,m.w)*r.w*global;
-        if(v.y>0.0f&&detail>0u){
+        float weight=pow(support,m.w)*r.w*global*activation;
+        if(v.y>0.0f&&detail>0.0f){
             float3 np=n*v.z+float3(seed,seed*0.73f-time*2.7f,seed*0.31f);
             float noise=volumeNoise(np);
-            if(detail>=2u)noise=0.7f*noise+0.3f*volumeNoise(np*2.1f);
-            if(detail>=3u)noise=0.85f*noise+0.15f*volumeNoise(np*4.3f);
-            weight*=max(0.0f,1.0f-v.y*(1.0f-support)*clamp((0.55f-noise)*2.0f,0.0f,1.0f));
+            if(detail>1.0f)noise=mix(noise,volumeNoise(np*2.1f),0.3f*detailFade(detail,1.0f));
+            if(detail>2.0f)noise=mix(noise,volumeNoise(np*4.3f),0.15f*detailFade(detail,2.0f));
+            weight*=max(0.0f,1.0f-detailFade(detail,0.0f)*v.y*(1.0f-support)*clamp((0.55f-noise)*2.0f,0.0f,1.0f));
         }
         weight*=maskWeight(maskPos,partFlags&65535u,mc FIELD_PASS);
         float heat=max(0.0f,1.0f-e.w*h)*(1.0f-flags.w*(1.0f-smooth01(support)));
@@ -255,10 +258,11 @@ MediumField functionalTierAt(float3 p,float3 maskPos,uint detail FIELD_ARG){
 }
 MediumField functionalAt(float3 p,float3 maskPos FIELD_ARG){
     float level=clamp(PART_DATA[1].x,0.0f,3.0f);
+    if((uint(PART_DATA[0].z)&65536u)!=0u)return functionalTierAt(p,maskPos,level FIELD_PASS);
     uint lower=uint(level);float blend=level-float(lower);
-    MediumField a=functionalTierAt(p,maskPos,lower FIELD_PASS);
+    MediumField a=functionalTierAt(p,maskPos,float(lower) FIELD_PASS);
     if(blend<=0.0f)return a;
-    MediumField b=functionalTierAt(p,maskPos,lower+1u FIELD_PASS);
+    MediumField b=functionalTierAt(p,maskPos,float(lower+1u) FIELD_PASS);
     MediumField result;result.optical=mix(a.optical,b.optical,blend);
     result.scatter=mix(a.scatter,b.scatter,blend);
     return result;
