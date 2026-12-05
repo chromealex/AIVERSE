@@ -509,3 +509,27 @@ CI is displayed as **AIVerse InputFlow targeted checks**, but the
 existing test target names remain unchanged for test-runner compatibility.
 
 **Canonical implementation types:** `aiverse::lib::gameplay::inputflow::InputFlow`, `aiverse::platform::InputFlowAdapter`, and `aiverse::platform::InputFlowUsers` are now the actual C++ class names. The older `enhanced::InputSystem`, `platform::EnhancedInputAdapter` and `platform::EnhancedInputUsers` remain type aliases for source compatibility. Headers and other host integration paths are not renamed to avoid disrupting existing projects.
+
+## 2D Studio Web panels (`studio.panelInput`)
+
+Plans, schematics and site maps drawn in HTML or SVG by Studio or by an installed package use one shared
+native owner, `apps/studio-native/StudioPanelInput.h`. The browser side, `createPanelInput` from the Studio UI
+library (`apps/studio-web/src/ui/panelInput.ts`, imported as `studio-ui`), only captures pointer, wheel and key
+codes on one element, converts the position to element pixels and forwards batches of at most 64 samples to the
+host method `studio.panelInput {panel, viewport, samples}`. The host keeps one InputFlow per
+(WebView, panel, viewport), at most 64 owners, and returns resolved events in order:
+
+| Event | InputFlow source (context `PanelControls`) |
+|---|---|
+| `select` | Primary press and release within 4 px |
+| `dragStart`, `drag`, `dragEnd` | Primary held beyond 4 px; `dragStart` reports the press point, `drag` the delta |
+| `dragCancel` | Cancel action, Secondary or Middle during a drag, focus or capture loss |
+| `pan` | Middle chord with pointer motion |
+| `zoom` | Wheel, with the pointer position |
+| `hover` | Motion without buttons (coalesced per batch) |
+| `rotate`, `delete`, `cancel` | Rebindable keys (mapping IDs 101–104: R, Delete, Backspace, Escape) or Secondary release |
+
+Every event carries `shift` when a Shift key is held. A blurred WebView or a `{cancel:true}` sample cancels
+the gesture. `studio.panelInput.get` and `studio.panelInput.set {keys:[4 DOM codes]}` read and write the user
+profile `studio-panel-input.json` beside the preview profile; changes apply to open panels and cancel held
+gestures. Panels map events to their own document edits; they never interpret physical buttons or keys.

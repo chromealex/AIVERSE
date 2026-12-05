@@ -3232,6 +3232,15 @@
           "text": "В музее на iPhone можно выбрать один из трёх уровней графики и переключаться между утром, днём, вечером и ночью. Выбранное качество сохраняется после перезапуска.",
           "textEn": "The iPhone museum offers three graphics quality levels and four times of day. The app remembers the selected quality across launches.",
           "date": "2026-12-04"
+        },
+        {
+          "id": "studio-panel-input",
+          "status": "in-progress",
+          "title": "Действия ввода для 2D-панелей Studio",
+          "titleEn": "InputFlow actions for 2D Studio panels",
+          "text": "Планы и схемы в панелях Studio и пакетов получают выбор, перетаскивание, панорамирование, масштаб, поворот, удаление и отмену через общий InputFlow с переназначением клавиш.",
+          "textEn": "Plans and schematics in Studio and package panels get select, drag, pan, zoom, rotate, delete and cancel through the shared InputFlow with rebindable keys.",
+          "date": "2026-12-05"
         }
       ],
       "name": "InputFlow",

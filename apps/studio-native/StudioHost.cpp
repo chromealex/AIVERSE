@@ -101,6 +101,38 @@ Json navigationInputSettings(const std::array<platform::Key,7>& keys,const Studi
     dev.set("padButtons",std::move(buttons));result.set("devices",std::move(dev));
     return result;
 }
+fs::path panelInputProfilePath(){
+    const auto root=platform::userDataDir();
+    if(root.empty())throw std::runtime_error("Studio input settings unavailable");
+    return fs::path(root)/"studio-panel-input.json";
+}
+// Missing file: defaults. Damaged or invalid file: defaults and false.
+bool loadPanelInputProfile(StudioPanelInputOwners& owners){
+    try{
+        const auto path=panelInputProfilePath();
+        std::error_code ec;
+        const bool exists=fs::exists(path,ec);
+        if(ec)return false;
+        if(!exists)return true;
+        const auto size=fs::file_size(path,ec);
+        if(ec||size>64*1024)return false;
+        StudioPanelInput::Profile profile;
+        return platform::enhanced_config::loadProfileFile(path,profile)&&owners.applyProfile(profile);
+    }catch(const std::exception&){return false;}
+}
+Json panelInputSettings(const std::array<platform::Key,4>& keys,bool invalid=false){
+    Json result=Json::object(),bindings=Json::array();
+    for(size_t i=0;i<keys.size();++i){
+        Json row=Json::object();
+        row.set("id",Json::number(int64_t(StudioPanelInput::keyboardIds[i])));
+        row.set("label",Json::string(StudioPanelInput::keyboardLabels[i]));
+        row.set("key",Json::string(StudioPanelInputOwners::domCode(keys[i])));
+        bindings.push(std::move(row));
+    }
+    result.set("bindings",std::move(bindings));
+    result.set("invalidProfile",Json::fromBool(invalid));
+    return result;
+}
 Json previewInputSettings(const StudioPreviewInput& input,bool invalid=false){return navigationInputSettings(input.keyboardBindings(),input.deviceBindings(),invalid);}
 void appendBytes(void* context, void* data, int size) {
     auto* out = static_cast<std::string*>(context);
@@ -5184,6 +5216,34 @@ bool StudioHost::handleHostMethod(const Json& req) {
         diagnostics.set("active",Json::fromBool(sceneInputGeneration_.owner()!=0));
         result.set("captureDiagnostics",std::move(diagnostics));return result;
     });
+    if(method=="studio.panelInput.get")return answer([&]{
+        StudioPanelInputOwners probe;
+        const bool valid=loadPanelInputProfile(probe);
+        StudioPanelInput input;
+        StudioPanelInput::Profile profile;
+        if(valid){
+            const auto path=panelInputProfilePath();std::error_code ec;
+            if(fs::exists(path,ec)&&platform::enhanced_config::loadProfileFile(path,profile))input.applyKeyboardProfile(profile);
+        }
+        return panelInputSettings(input.keyboardBindings(),!valid);
+    });
+    if(method=="studio.panelInput.set")return answer([&]{
+        const auto& keys=params["keys"];
+        if(!keys.isArray()||keys.size()!=StudioPanelInput::keyboardIds.size())
+            throw std::invalid_argument("Expected all four panel keys");
+        auto selected=StudioPanelInput::keyboardDefaults;
+        for(size_t i=0;i<selected.size();++i){
+            const auto key=keys[i].isString()?StudioPanelInputOwners::domKey(keys[i].str()):platform::Key::Unknown;
+            if(!StudioPanelInput::rebindable(key))throw std::invalid_argument("Unsupported panel key");
+            selected[i]=key;
+        }
+        const auto profile=StudioPanelInput::keyboardProfile(selected);
+        if(!panelInputOwners_.applyProfile(profile))throw std::invalid_argument("Panel keys must be distinct");
+        panelInputProfileLoaded_=true;
+        if(!platform::enhanced_config::saveProfileFile(panelInputProfilePath(),profile))
+            throw std::runtime_error("Could not save Studio panel input profile");
+        return panelInputSettings(selected);
+    });
     if(method=="studio.previewInput.get")return answer([&]{
         StudioPreviewInput input;
         const bool valid=loadPreviewInputProfile(input);
@@ -6736,6 +6796,21 @@ void StudioHost::handleMessage(const std::string& json,StudioPreviewWebOwners::V
                 }catch(...){cancelScenePointer();throw;}
                 return;
             }
+        }
+        if(req.getStr("method")=="studio.panelInput"){
+            // 2D panel InputFlow: the WebView only forwards normalised samples.
+            if(!panelInputProfileLoaded_){
+                panelInputProfileLoaded_=true;
+                if(!loadPanelInputProfile(panelInputOwners_))platform_.log("Invalid Studio panel input profile; using defaults");
+            }
+            if(!req["id"].isNumber())return;
+            try{
+                const bool focused=sender&&senderFocused&&!platform_.gameFocused();
+                Json reply=Json::object();reply.set("id",req["id"]);
+                reply.set("result",panelInputOwners_.handle(sender,focused,req["params"]));
+                sendReply(reply);
+            }catch(const std::exception& e){panelInputOwners_.cancelAll();sendError(req["id"],e.what());}
+            return;
         }
         if (handleHostMethod(req)) return;
         const std::string method = req.getStr("method");

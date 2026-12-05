@@ -13,6 +13,7 @@
 #include "apps/studio-native/StudioPreviewWebOwners.h"
 #include "apps/studio-native/StudioPreviewPackageScopes.h"
 #include "apps/studio-native/StudioPreviewInput.h"
+#include "apps/studio-native/StudioPanelInputHost.h"
 #include "apps/studio-native/StudioSceneNavigationInput.h"
 #include "apps/studio-native/StudioSceneEditInput.h"
 #include "apps/studio-native/StudioSceneShortcutInput.h"
@@ -408,6 +409,8 @@ private:
     std::map<PreviewId,PreviewBinding> previewBindings_; // UI thread only
     StudioPreviewWebOwners previewWebOwners_;
     StudioPreviewPackageScopes previewPackageScopes_;
+    StudioPanelInputOwners panelInputOwners_; // 2D Studio Web panels, one InputFlow per viewport
+    bool panelInputProfileLoaded_=false;
     bool textureGraphWork_=false;
     std::string textureGraphScope_,textureGraphError_;
     std::mutex renderIoMutex_;                         // guards renderInputs_ / renderOutputs_

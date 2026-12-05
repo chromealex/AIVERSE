@@ -983,3 +983,16 @@ de00861f91bae4579a1f2b698f798661877812fb updates docs/studio-html5-parity.md and
 ### Integrated native bounded conflict report
 
 b6e6f3b57a5f7151137574117e17a61a938c8eb9 adds docs/handoff/studio-html5/captures/mac-input-bounded-conflicts.png. The completed native rebuild is recorded in studio-input-conflicts-refresh.log on KINGSTON. The detached WKWebView queried 30 mappings over the native bridge and independently created 30 mappings via panel controls. Both checks verified 435 total conflicts with 256 returned/displayed rows. The visible table indicated truncation, and input/actions.json remained absent. Evidence: stats-mac-k2snfe2u/live.log. Continue remaining window acceptance and the integrated Mac quick gate.
+
+### Studio 2D panel InputFlow (studio-panel-input, Stage 1, 2026-12-05) — implemented, tests NOT RUN
+
+Goal: give Studio Web and package panels that draw 2D documents an InputFlow owner instead of raw DOM
+pointer handlers. Added `apps/studio-native/StudioPanelInput.h` (InputFlow context `PanelControls`, events
+select/dragStart/drag/dragEnd/dragCancel/pan/zoom/hover/rotate/delete/cancel, rebindable mapping IDs 101–104),
+`apps/studio-native/StudioPanelInputHost.h` (owners per WebView, panel and viewport; JSON and DOM codes;
+profile fan-out), host routes `studio.panelInput` and `studio.panelInput.get/set` in
+`apps/studio-native/StudioHost.cpp/.h`, `apps/studio-web/src/ui/panelInput.ts` (`createPanelInput`, transport
+only) with types in `apps/studio-web/src/types.ts`, CTest `studio_panel_input`
+(`apps/studio-native/tests/StudioPanelInputTests.cpp`). Checked: syntax-only C++ compile of the test and strict
+`tsc` of the transport. NOT RUN: CTest, Studio build, WKWebView use. Next: Mac job, then migrate the Hospital
+SDK plan editor onto it. Details: `docs/agent-handoffs/studio-panel-input-stage1.md`.

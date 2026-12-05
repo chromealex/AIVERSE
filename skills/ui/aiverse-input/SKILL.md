@@ -89,6 +89,7 @@ For new C++ games include `"engine/platform/input/InputFlowCore.h"` and use `aiv
 - `engine/platform/EnhancedInputConfig.h`: validated `Json` project mapping asset `readAsset/installAsset/writeAsset` and per-user `readProfile/applyProfile/writeProfile`. Includes engine `Json` (not standalone lib-only code).
 - FPS reference: `apps/fps/client.cpp` maps Action state/events to existing `fps::Input` network commands, without changing authoritative protocol.
 - For settings read `docs/gameplay-settings.md`; do not invent keys in `libraries/spec/gameplay.json`.
+- 2D Studio Web panels and package panels (plans, schematics, site maps): `createPanelInput` from `studio-ui` forwards DOM samples to `studio.panelInput`; `apps/studio-native/StudioPanelInput.h` resolves select/drag/pan/zoom/hover/rotate/delete/cancel. See `docs/enhanced-input.md` § 2D Studio Web panels. Do not attach raw pointer handlers that decide actions.
 
 ## Implementation workflow
 
