@@ -2,6 +2,10 @@
 // scene mutation, profile replacement, or temporal reset.
 #pragma once
 #include "PrismaData.h"
+#include "PrismaCompositor.h"
+#include <memory>
+#include <string>
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <limits>
@@ -140,6 +144,26 @@ struct PrismaHdrReceipt {
         return hdr==actual&&width==w&&height==h&&quality==q;
     }
 };
+// Post graph target: the view's encoded authored postfx Shader Graph effect
+// and/or fully encoded frame compositor. Replacement only; never adds or
+// removes a graph, effect, compositor or camera dependency.
+struct PrismaGraphLiveTarget {
+    uint64_t publication=0,version=0,view=0;
+    bool shaderGraph=false,compositor=false;
+    uint32_t compositeMask=0;          // final composite variant that encoded the graph
+    int compositorPasses=0;
+    std::vector<int> cameraInputs;     // dependency indices read by the current compositor
+    Json graph;                        // effective graph document (null without shaderGraph)
+    std::optional<Json> priorGraph;    // live override before the edit; empty = inherited
+    std::shared_ptr<const PrismaCompositor> priorCompositor; // null = inherited
+};
+inline std::vector<int> prismaCompositorCameraInputs(const PrismaCompositor& c){
+    std::vector<int> used;
+    for(PrismaGraphId i=1;i<c.graph().resources().size();++i)
+        if(c.graph().resources()[i].external&&c.cameraInput(i)>=0)used.push_back(c.cameraInput(i));
+    std::sort(used.begin(),used.end());used.erase(std::unique(used.begin(),used.end()),used.end());
+    return used;
+}
 struct PrismaOutputLiveTarget {
     uint64_t publication=0,version=0,view=0;
     Json values,priorOverride;
@@ -161,9 +185,9 @@ public:
             if(serial_.compare_exchange_weak(n,n+1,std::memory_order_relaxed)){publication_=n+1;return;}
         }
     }
-    void reset()noexcept{publication_=0;version_=1;view_=0;applied_=false;overrides_.clear();observed_.clear();pending_.reset();outputOverride_={};outputObserved_.reset();outputPending_=outputManualPending_=false;hdrOverride_.reset();hdrObserved_.reset();hdrPending_.reset();}
+    void reset()noexcept{publication_=0;version_=1;view_=0;applied_=false;overrides_.clear();observed_.clear();pending_.reset();outputOverride_={};outputObserved_.reset();outputPending_=outputManualPending_=false;hdrOverride_.reset();hdrObserved_.reset();hdrPending_.reset();graphOverride_.reset();graphOverrideKey_.clear();compositorOverride_.reset();graphObserved_.reset();graphPending_.reset();}
     void retireView(uint64_t view)noexcept{if(publication_&&view==view_)reset();}
-    void invalidateObservation()noexcept{observed_.clear();outputObserved_.reset();hdrObserved_.reset();applied_=false;}
+    void invalidateObservation()noexcept{observed_.clear();outputObserved_.reset();hdrObserved_.reset();graphObserved_.reset();applied_=false;}
     const std::vector<PrismaLiveTarget>& targets()const noexcept{return observed_;}
     std::optional<PrismaLiveTarget> target(uint64_t publication,PrismaType type)const{
         for(const auto& t:observed_)if(t.publication==publication&&t.version==version_&&t.type==type)return t;
@@ -208,7 +232,7 @@ public:
     bool outputExposurePending(uint64_t view)const noexcept{return outputApplies(view)&&outputManualPending_;}
     bool publishOutput(uint64_t publication,uint64_t version,const Json& patch){
         if(!outputObserved_||outputObserved_->publication!=publication||version_!=version||version>UINT64_MAX-2||
-           pending_||outputPending_||hdrPending_||!validPrismaOutputValues(patch))return false;
+           !ready()||!validPrismaOutputValues(patch))return false;
         const bool exposure=patch.has("manualExposure")||patch.has("manualEV");
         if(exposure&&!outputObserved_->manualAvailable)return false;
         const bool manual=patch.has("manualExposure")?patch.getBool("manualExposure"):outputObserved_->values.getBool("manualExposure");
@@ -236,7 +260,7 @@ public:
     }
     bool publish(uint64_t publication,uint64_t version,PrismaType type,const Json& patch){
         const auto old=target(publication,type);
-        if(!old||old->version!=version||version>UINT64_MAX-2||pending_||outputPending_||hdrPending_||
+        if(!old||old->version!=version||version>UINT64_MAX-2||!ready()||
            !validPrismaLiveValues(type,patch))return false;
         Json next=old->priorOverride;
         for(const auto& [key,v]:patch.members())next.set(key,v);
@@ -257,6 +281,10 @@ public:
         if(!publication_||view!=view_)return;
         observed_.clear();outputObserved_.reset();hdrObserved_.reset();applied_=true;
         if(hdrOverride_)settings.hdr=*hdrOverride_;
+        // Replace only an existing graph/compositor of the resolved profile.
+        if(graphOverride_)for(auto& effect:settings.effects)
+            if(effect.type==PrismaType::ShaderGraph)effect.shaderGraph=*graphOverride_;
+        if(compositorOverride_&&settings.compositor)settings.compositor=compositorOverride_;
         for(auto& effect:settings.effects){
             const auto it=overrides_.find(effect.type);
             if(it!=overrides_.end()&&!applyPrismaLiveValues(effect,it->second))applied_=false;
@@ -276,7 +304,63 @@ public:
             if(pending_&&*pending_==effect.type)pending_.reset();
         }
     }
-    bool ready()const noexcept{return !pending_&&!outputPending_&&!hdrPending_;}
+    bool ready()const noexcept{return !pending_&&!outputPending_&&!hdrPending_&&!graphPending_;}
+    const std::optional<PrismaGraphLiveTarget>& graphTarget()const noexcept{return graphObserved_;}
+    bool graphPending()const noexcept{return graphPending_.has_value();}
+    // Exactly one of graph/compositor. The candidate was already compiled by
+    // the existing graph::compile / PrismaCompositor::compile owners.
+    bool publishGraph(uint64_t publication,uint64_t version,const Json* graph,
+                      std::shared_ptr<const PrismaCompositor> compositor){
+        if(!graphObserved_||graphObserved_->publication!=publication||version_!=version||
+           version>UINT64_MAX-2||!ready()||bool(graph)==bool(compositor))return false;
+        if(graph){
+            if(!graphObserved_->shaderGraph||!graph->isObject())return false;
+            graphOverride_=*graph;graphOverrideKey_=graph->dump(-1);
+            graphPending_=GraphReceipt{true,graphOverrideKey_,nullptr,0};
+        }else{
+            if(!graphObserved_->compositor)return false;
+            const auto passes=compositor->commands().size();
+            compositorOverride_=std::move(compositor);
+            graphPending_=GraphReceipt{false,{},compositorOverride_.get(),passes};
+        }
+        ++version_;invalidateObservation();return true;
+    }
+    bool restoreGraph(uint64_t publication,uint64_t version,const PrismaGraphLiveTarget& prior,bool compositor){
+        if(!publication||publication!=publication_||prior.publication!=publication||prior.view!=view_||
+           version!=version_||version==UINT64_MAX)return false;
+        if(compositor){
+            compositorOverride_=prior.priorCompositor;
+            graphPending_=GraphReceipt{false,{},nullptr,0,true};
+        }else{
+            graphOverride_=prior.priorGraph;
+            graphOverrideKey_=graphOverride_?graphOverride_->dump(-1):std::string();
+            graphPending_=GraphReceipt{true,{},nullptr,0,true};
+        }
+        ++version_;invalidateObservation();return true;
+    }
+    // Call after the final composite and compositor of this view, before
+    // complete(). graphKey is the encoded graph text (empty when omitted).
+    void completeGraph(uint64_t view,const PrismaSettings& settings,bool graphEncoded,
+                       const std::string& graphKey,uint32_t mask,int compositorPasses){
+        if(!outputApplies(view))return;
+        const auto* graphEffect=settings.find(PrismaType::ShaderGraph);
+        const bool shader=graphEncoded&&graphEffect&&graphEffect->enabled&&!graphKey.empty();
+        const bool comp=settings.compositor&&compositorPasses>0&&
+            size_t(compositorPasses)==settings.compositor->commands().size();
+        if(graphPending_){
+            const auto& r=*graphPending_;
+            const bool ok=r.graph?(shader&&(r.restore?(!graphOverride_||graphKey==graphOverrideKey_):graphKey==r.key)):
+                (comp&&(r.restore?(!compositorOverride_||settings.compositor==compositorOverride_):
+                    (settings.compositor.get()==r.compositor&&size_t(compositorPasses)==r.passes)));
+            if(!ok)return;
+            graphPending_.reset();
+        }
+        if(!shader&&!comp)return;
+        PrismaGraphLiveTarget t{publication_,version_,view_,shader,comp,mask,comp?compositorPasses:0,{},
+            shader?graphEffect->shaderGraph:Json(),graphOverride_,compositorOverride_};
+        if(comp)t.cameraInputs=prismaCompositorCameraInputs(*settings.compositor);
+        graphObserved_=std::move(t);
+    }
 private:
     inline static std::atomic<uint64_t> serial_{0};
     uint64_t publication_=0,version_=1,view_=0;
@@ -290,5 +374,14 @@ private:
     std::optional<HdrMode> hdrOverride_;
     std::optional<PrismaHdrLiveTarget> hdrObserved_;
     std::optional<PrismaHdrReceipt> hdrPending_;
+    struct GraphReceipt {
+        bool graph=false;std::string key;const PrismaCompositor* compositor=nullptr;size_t passes=0;
+        bool restore=false;
+    };
+    std::optional<Json> graphOverride_;
+    std::string graphOverrideKey_;
+    std::shared_ptr<const PrismaCompositor> compositorOverride_;
+    std::optional<PrismaGraphLiveTarget> graphObserved_;
+    std::optional<GraphReceipt> graphPending_;
 };
 } // namespace aiverse::render

@@ -18,92 +18,108 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "WebView2 File-object transport (up to 64) for Explorer drops into Assets and an OLE target for asset and type drops on the native Scene (apps/studio-native/win/Main.cpp, SceneDropTarget.h). Model and rules payloads route to the same StudioHost handlers as on Mac. Not run on Windows.",
+      "evidence": [
+        "docs/agent-handoffs/studio-windows-drop-initial.md",
+        "docs/agent-handoffs/studio-windows-drop-2026-12-04.md",
+        "apps/studio-native/win/SceneDropTarget.h"
+      ]
     },
     "architecture": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Reuses existing Assets DOM attributes and StudioHost handlers; other GPU windows do not register as drop targets (handoff). No review recorded.",
+      "evidence": [
+        "docs/agent-handoffs/studio-windows-drop-initial.md",
+        "docs/agent-handoffs/studio-windows-drop-2026-12-04.md"
+      ]
     },
     "native_api": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No new public engine API; Windows host code only. Not verified.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "studio-ui skill not updated for Windows drops.",
       "evidence": []
     },
     "mcp": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No MCP surface verified.",
       "evidence": []
     },
     "studio": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Open: main/floating panel imports, file navigation cancellation, DPI scaling and Scene placement with undo on Windows.",
       "evidence": []
     },
     "inspector": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No inspector check.",
       "evidence": []
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Not verified.",
       "evidence": []
     },
     "graphs": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No graph check.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No measurement.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "roadmap-windows-qa handoff (head fadd8d058): x86_64-w64-mingw32-g++ -c compiled GfxGL.cpp, PlatformWin32.cpp and Studio win/Main.cpp with and without AIVERSE_WITH_VULKAN using WebView2 1.0.3485.44. Compile only; no link, no Windows session, no MSVC.",
+      "evidence": [
+        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md"
+      ]
     },
     "dependencies": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "WebView2 SDK (package SHA checked by CMake per the QA handoff). feature-policy requires [] is unreviewed.",
+      "evidence": [
+        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md"
+      ]
     },
     "headless": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No headless path verified.",
       "evidence": []
     },
     "examples": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No example.",
       "evidence": []
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No recorded test report (tools/agents/evidence.py) exists for this feature. The handoff ends with \"Tests not run. Combined verification follows the implementation batch at the user's request.\"",
       "evidence": []
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Handoffs record branch, base and head SHAs, changed files, scope and open items, and state that no tests were run.",
+      "evidence": [
+        "docs/agent-handoffs/studio-windows-drop-initial.md",
+        "docs/agent-handoffs/studio-windows-drop-2026-12-04.md",
+        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md",
+        "docs/handoff/studio-html5/windows-drop-2026-12-04.md"
+      ]
     },
     "documentation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Described only in handoffs (docs/handoff/studio-html5/windows-drop-2026-12-04.md); no docs page.",
       "evidence": []
     },
     "publishing": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No Windows captures.",
       "evidence": []
     }
   },

@@ -127,7 +127,7 @@ public:
                 continue;
             }
             Entry entry{source->effect,source->revision,source->position,
-                        source->depthAware,std::move(runtime)};
+                        source->depthAware,std::move(runtime),{},false};
             entry.appearance.activate();
             entries_.emplace(id,std::move(entry));
         }

@@ -21,92 +21,108 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Opt-in Studio flat Scene preview retains overlapping scatter tiles and publishes Arbor trunk bounds into an isolated SpatialWorld (apps/editor/TerraWeaveForestPreview.h, TerraWeaveForestTiles.h, StudioHost.cpp, StudioScene.cpp). Open: negative origins, revisits, terrain edits, disabling, camera casts, Studio timings.",
+      "evidence": [
+        "docs/agent-handoffs/studio-forest-stream-initial.md",
+        "docs/agent-handoffs/studio-forest-stream-2026-12-04.md",
+        "apps/editor/TerraWeaveForestPreview.h"
+      ]
     },
     "architecture": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Isolated SpatialWorld for editor queries only; save, gameplay, planet and world-space maps unchanged (handoff). No review recorded.",
+      "evidence": [
+        "docs/agent-handoffs/studio-forest-stream-initial.md",
+        "docs/agent-handoffs/studio-forest-stream-2026-12-04.md"
+      ]
     },
     "native_api": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Editor-side header apps/editor/TerraWeaveForestPreview.h; no native test run (tests/terraweave_streaming_test.cpp in scope, not run).",
+      "evidence": [
+        "apps/editor/TerraWeaveForestPreview.h"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "skills/world/aiverse-terra-vegetation/SKILL.md documents the retained preview tiles, trunk bounds in an isolated SpatialWorld, the forestTiles/forestTrunks/forestTrunkInSight report and that game hosts pin simulation tiles separately. Skill catalog check passed on d298efd79.",
+      "evidence": [
+        "skills/world/aiverse-terra-vegetation/SKILL.md",
+        "docs/evidence/feature-gate-skill-catalog-d298efd79.log.txt"
+      ]
     },
     "mcp": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No MCP surface verified.",
       "evidence": []
     },
     "studio": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Studio Scene preview behaviour not exercised; no capture.",
       "evidence": []
     },
     "inspector": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No inspector check.",
       "evidence": []
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Handoff states saves are unchanged; not verified.",
       "evidence": []
     },
     "graphs": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No graph check.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Studio timings are an open item; no measurement.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No platform run.",
       "evidence": []
     },
     "dependencies": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "feature-policy requires [] is unreviewed.",
       "evidence": []
     },
     "headless": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "tests/terraweave_streaming_test.cpp not run.",
       "evidence": []
     },
     "examples": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No example.",
       "evidence": []
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No recorded test report (tools/agents/evidence.py) exists for this feature. The handoff ends with \"Tests not run. Combined verification follows the implementation batch at the user's request.\"",
       "evidence": []
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Handoffs record branch, base and head SHAs, changed files, scope and open items, and state that no tests were run.",
+      "evidence": [
+        "docs/agent-handoffs/studio-forest-stream-initial.md",
+        "docs/agent-handoffs/studio-forest-stream-2026-12-04.md",
+        "docs/handoff/studio-html5/forest-stream-2026-12-04.md"
+      ]
     },
     "documentation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Described in the skill and handoffs only; no docs page updated.",
       "evidence": []
     },
     "publishing": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No screenshots or web demo.",
       "evidence": []
     }
   },

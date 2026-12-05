@@ -79,22 +79,25 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Build view pages 120 rows and searches the full log (handoff); no timing or memory measurement.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "macOS bundle verified (49-line size estimate, Copy full log matched 3103 bytes, failing estimate shown in Errors; docs/studio-html5-parity.md). Windows desktop verification is open.",
+      "evidence": [
+        "docs/studio-html5-parity.md",
+        "docs/evidence/studio-console-html5/build-output.png"
+      ]
     },
     "dependencies": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Uses Workspace and the existing build bridge; feature-policy prerequisites unreviewed.",
       "evidence": []
     },
     "headless": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Console headless session tests are cited under tests; no separate headless verification.",
       "evidence": []
     },
     "examples": {
@@ -127,7 +130,7 @@
     },
     "publishing": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No devlog/site entry for the Console build view.",
       "evidence": []
     }
   },
