@@ -1,7 +1,7 @@
 #pragma once
 // Host-side only: no networking, provider SDK or wall-clock access from
 // deterministic ECS. The application supplies its own transport.
-#include <aiverselib/BehaviorLlmBridge.h>
+#include <aiverselib/BehaviorLlmBridgeEcs.h>
 #include <aiverselib/BehaviorData.h>
 #include <string>
 #include <string_view>
@@ -55,5 +55,54 @@ inline std::optional<AiLlmReply> readAiLlmHostReply(const AiLlmRequest& request,
             (r.choice&&!std::binary_search(request.options.begin(),request.options.end(),r.choice)))return {};
         return r;
     }catch(const JsonError&){return {};}
+}
+// Host-only routing identity is deliberately not included in the provider
+// prompt. Invalidate the host session on load, rollback, project switch or
+// authority change, and cancel outstanding transport work. A result from a
+// different actor/session must never be rebound to a matching request ID.
+struct AiLlmHostJob {
+    std::uint64_t session{};
+    Entity actor{kNullEntity};
+    AiLlmRequest request;
+    std::string payload;
+};
+template<class Authorize,class Describe>
+std::optional<AiLlmHostJob> makeAiLlmHostJob(const Simulation& sim,Entity actor,
+    std::uint64_t session,Authorize authorize,Describe describe){
+    if(!session)return {};
+    const auto request=exportAiLlmRequest(sim,actor,authorize);
+    if(!request)return {};
+    auto payload=writeAiLlmHostRequest(*request,describe);
+    if(!payload)return {};
+    return AiLlmHostJob{session,actor,*request,std::move(*payload)};
+}
+// A local inference runtime, HTTP client or external worker implements this
+// host interface. No provider SDK, credentials or callback enters ECS.
+// The host supplies bounded queues, cancellation and deadlines and invokes
+// these methods outside simulation. Worker completion retains the exact job.
+struct AiLlmHostCompletion {AiLlmHostJob job;std::string reply;};
+class AiLlmHostTransport {
+public:
+    virtual ~AiLlmHostTransport()=default;
+    virtual bool enqueue(AiLlmHostJob job)=0;
+    virtual std::optional<AiLlmHostCompletion> poll()=0;
+    virtual void cancelSession(std::uint64_t session)=0;
+};
+// On the authoritative host's sim thread at a completed barrier, validate
+// current routing/session, permissions and exact request before creating a
+// recorded future input. Caller uses the existing authenticated input path,
+// not direct state mutation or a worker-thread Simulation::submit.
+template<class Authorize>
+std::optional<Command> routeAiLlmHostReply(const Simulation& sim,
+    const AiLlmHostCompletion& completion,std::uint64_t currentSession,
+    std::uint16_t type,std::uint32_t executionTick,Authorize authorize){
+    const auto& job=completion.job;
+    if(!currentSession||job.session!=currentSession||executionTick<=sim.tick()||
+        executionTick>=job.request.expiresTick)return {};
+    const auto current=exportAiLlmRequest(sim,job.actor,authorize);
+    if(!current||*current!=job.request)return {};
+    const auto reply=readAiLlmHostReply(*current,completion.reply);
+    if(!reply)return {};
+    return makeAiLlmReplyCommand(type,job.actor,*reply,executionTick);
 }
 } // namespace aiverse::lib

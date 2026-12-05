@@ -46,6 +46,7 @@ bool requestAiLlmAdvice(Simulation& sim,Entity actor,AiLlmRequest request,
     out->bridge=std::move(staged);return true;
 }
 // Detached request for a trusted host at a completed simulation barrier.
+// Host routing must keep actor/session identity separate from provider data.
 // Recheck egress permissions even if they changed after request creation.
 template<class Authorize>
 std::optional<AiLlmRequest> exportAiLlmRequest(const Simulation& sim,Entity actor,Authorize authorize){
