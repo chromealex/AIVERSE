@@ -178,7 +178,8 @@
         "community": {
           "deliveriesPerWorker": 12,
           "delegationTicks": 200,
-          "llmReplyTicks": 0
+          "llmReplyTicks": 0,
+          "llmStrategyTicks": 0
         }
       }
     }
