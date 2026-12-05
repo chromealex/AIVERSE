@@ -400,7 +400,10 @@ inline std::string formatNumber(const BigFloat& value, const NumberFormat& f = {
         if(keep == 0) {
             // Below the last place: rounds to 0 or to one unit of the last place.
             auto half = BigFloat::scaled(5, -int64_t(fraction) - 1);
-            if(half && x.compare(*half) >= 0) return sign + fixed(*BigFloat::scaled(1, -int64_t(fraction)), 1, fraction, f);
+            if(half && x.compare(*half) >= 0) {
+                BigFloat unit = *BigFloat::scaled(1, -int64_t(fraction));
+                return sign + fixed(unit, unit.exponent() + 1, fraction, f);
+            }
             return "0";
         }
         BigFloat r = x.rounded(keep);
