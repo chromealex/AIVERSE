@@ -13,6 +13,7 @@
 #include <aiverselib/BehaviorCultureEcs.h>
 #include <aiverselib/BehaviorCounterfactualEcs.h>
 #include <aiverselib/BehaviorCreativityEcs.h>
+#include <aiverselib/BehaviorLlmBridgeEcs.h>
 #include "engine/data/Json.h"
 
 namespace aiverse::lib {
@@ -289,6 +290,22 @@ inline Json inspectAiRuntime(const Simulation& sim,Entity e) {
             item.set("visits",number(p.visits));item.set("score",exact(p.score));plans.push(std::move(item));
         }
         row.set("plans",std::move(plans));out.set("creativity",std::move(row));
+    }
+    if(const auto* c=w.tryGetConst<AiLlmBridgeComponent>(e)){
+        present=true;Json row=Json::object();const auto& s=c->bridge;
+        row.set("valid",flag(validAiLlmBridge(s)));row.set("phase",number(static_cast<std::uint8_t>(s.phase)));
+        row.set("lastRequest",exact(s.lastRequest));row.set("nextRequestTick",number(s.nextRequestTick));
+        row.set("lastTick",number(s.lastTick));
+        if(validAiLlmBridge(s)&&(s.phase==AiLlmPhase::Waiting||s.phase==AiLlmPhase::Ready)){
+            row.set("purpose",number(static_cast<std::uint8_t>(s.request.purpose)));
+            row.set("issuedTick",number(s.request.issuedTick));row.set("expiresTick",number(s.request.expiresTick));
+            row.set("factCount",number(s.request.facts.size()));row.set("optionCount",number(s.request.options.size()));
+            row.set("revisionMatches",flag(participant&&participant->revision==s.request.revision));
+            if(s.phase==AiLlmPhase::Ready)row.set("replyTick",number(s.replyTick));
+        }
+        // Diagnostic projection deliberately omits payload, labels, facts,
+        // choices, provider configuration, credentials and response text.
+        out.set("llmBridge",std::move(row));
     }
     if (const auto* p=w.tryGetConst<AiPlanningInputComponent>(e)) {
         present=true;Json row=Json::object();
