@@ -3,8 +3,17 @@
   "id": "a05s-30fps",
   "owner": "render",
   "changed_paths": [
+    "CMakeLists.txt",
     "docs/agent-handoffs/a05s-30fps-initial.md",
-    "docs/features/a05s-30fps.json"
+    "docs/agents/feature-policy.json",
+    "docs/features/a05s-30fps.json",
+    "docs/nereid/ocean-lod.md",
+    "engine/render/NereidMobileLite.h",
+    "engine/render/Renderer3D.cpp",
+    "engine/render/Renderer3D.h",
+    "engine/render/Shaders.h",
+    "tests/render/nereid_gles_parity.cpp",
+    "tests/render/nereid_mobile_lite.cpp"
   ],
   "traits": {
     "editable": false,
@@ -15,8 +24,10 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
-      "evidence": []
+      "note": "Stage 1: exact lite NEREID mobile program for open-water packets (GLES Low). Further steps (render scale, governor water step) pending device numbers.",
+      "evidence": [
+        "engine/render/NereidMobileLite.h"
+      ]
     },
     "architecture": {
       "status": "not_run",
@@ -87,8 +98,11 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
-      "evidence": []
+      "note": "Container (llvmpipe EGL): nereid_gles_parity --mobile-lite PASS (1728 exact images), nereid_mobile_lite PASS. Mac CTest and device not run yet.",
+      "evidence": [
+        "tests/render/nereid_mobile_lite.cpp",
+        "tests/render/nereid_gles_parity.cpp"
+      ]
     },
     "handoff": {
       "status": "not_run",

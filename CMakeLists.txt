@@ -3384,6 +3384,10 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_include_directories(aiverse_nereid_water_governor_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(aiverse_nereid_water_governor_test PRIVATE cxx_std_20)
     add_test(NAME nereid_water_governor COMMAND aiverse_nereid_water_governor_test)
+    add_executable(aiverse_nereid_mobile_lite_test tests/render/nereid_mobile_lite.cpp)
+    target_include_directories(aiverse_nereid_mobile_lite_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_nereid_mobile_lite_test PRIVATE cxx_std_20)
+    add_test(NAME nereid_mobile_lite COMMAND aiverse_nereid_mobile_lite_test)
     add_executable(aiverse_shader_source_storage_test tests/render/shader_source_storage.cpp)
     target_include_directories(aiverse_shader_source_storage_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(aiverse_shader_source_storage_test PRIVATE cxx_std_20)
@@ -6405,6 +6409,10 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_PLATFORM STREQUAL "linux" AND AIVERSE_GLES_CA
         LABELS "NEREID;GLES;GPU" TIMEOUT 300 RUN_SERIAL TRUE
         ENVIRONMENT "EGL_PLATFORM=surfaceless")
 
+    add_test(NAME nereid_gles_mobile_lite_image COMMAND aiverse_nereid_gles_refraction_reuse_test --mobile-lite)
+    set_tests_properties(nereid_gles_mobile_lite_image PROPERTIES
+        LABELS "NEREID;GLES;GPU" TIMEOUT 300 RUN_SERIAL TRUE
+        ENVIRONMENT "EGL_PLATFORM=surfaceless")
     add_test(NAME nereid_gles_wake_budget_image COMMAND aiverse_nereid_gles_refraction_reuse_test --wake-budget)
     set_tests_properties(nereid_gles_wake_budget_image PROPERTIES
         LABELS "NEREID;GLES;GPU" TIMEOUT 300 RUN_SERIAL TRUE

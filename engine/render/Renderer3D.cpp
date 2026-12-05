@@ -162,6 +162,26 @@ bool Renderer3D::init(gfx::Device& dev) {
                     std::fprintf(stderr,"[nereid] wave LOD experiment unavailable; using full waves\n");
                 if(opticsLodDecision_.requestProgram&&!mobileOpticsLod_)
                     std::fprintf(stderr,"[nereid] optics LOD experiment unavailable; using full optics\n");
+                // Exact lite sibling for open-water packets (NereidMobileLite.h), same LOD defines.
+                const char* liteMode=std::getenv("AIVERSE_NEREID_MOBILE_LITE");
+                mobileLiteRequested_=nereidMobileLiteRequested(parseNereidMobileLiteMode(liteMode?liteMode:""),true,false);
+                if(mobileLiteRequested_&&mobileBlendPipe_.valid()){
+                    const std::string fs=std::string("#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n#define AIVERSE_NEREID_MOBILE_LITE 1\n")+
+                        (mobileWaveLod_?"#define AIVERSE_NEREID_WAVE_LOD 1\n":"")+
+                        (mobileOpticsLod_?"#define AIVERSE_NEREID_OPTICS_LOD 1\n":"")+ls.glslFragment;
+                    auto desc=ls;
+                    desc.glslFragment=fs.c_str();
+                    desc.requireLinkedProgram=true;
+                    desc.label="NEREID mobile lite";
+                    mobileLiteShader_=dev.createShader(desc);
+                    if(mobileLiteShader_.valid()){
+                        auto litePipe=mp;litePipe.shader=mobileLiteShader_;
+                        mobileLitePipe_=dev.createPipeline(litePipe);
+                    }
+                    if(!mobileLitePipe_.valid()&&mobileLiteShader_.valid()){dev.destroyShader(mobileLiteShader_);mobileLiteShader_={};}
+                    std::fprintf(stderr,mobileLitePipe_.valid()?"[nereid] mobile lite program ready (wave LOD %d, optics LOD %d)\n":
+                                 "[nereid] mobile lite program unavailable; using the mobile program\n",int(mobileWaveLod_),int(mobileOpticsLod_));
+                }
                 const char* atlasMode=std::getenv("AIVERSE_NEREID_RIPPLE_ATLAS");
                 rippleAtlasRequested_=atlasMode&&std::strcmp(atlasMode,"1")==0;
 #ifndef __EMSCRIPTEN__
@@ -451,10 +471,11 @@ void Renderer3D::shutdown() {
     for(auto s:macroTileMeshShaders_)if(s.valid())dev_->destroyShader(s);
     macroTileMeshPipes_={};macroTileMeshShaders_={};macroTileMeshAttempted_=false;
     destroyRippleAtlasPoolAfterIdle();
-    for (auto p : {litPipe_, litBlendPipe_, mobileBlendPipe_, rippleAtlasPipe_, nereidDualReflectionPipe_, shadowPipe_, linePipe_, triPipe_})
+    for (auto p : {litPipe_, litBlendPipe_, mobileBlendPipe_, mobileLitePipe_, rippleAtlasPipe_, nereidDualReflectionPipe_, shadowPipe_, linePipe_, triPipe_})
         if(p.valid())dev_->destroyPipeline(p);
-    for (auto s : {litShader_, mobileBlendShader_, rippleAtlasShader_, nereidDualReflectionShader_, shadowShader_, colorShader_})
+    for (auto s : {litShader_, mobileBlendShader_, mobileLiteShader_, rippleAtlasShader_, nereidDualReflectionShader_, shadowShader_, colorShader_})
         if(s.valid())dev_->destroyShader(s);
+    mobileLitePipe_={};mobileLiteShader_={};mobileLiteRequested_=packLiteRipples_=false;
     litPipe_=litBlendPipe_=mobileBlendPipe_=shadowPipe_=linePipe_=triPipe_={};
     litShader_=mobileBlendShader_=shadowShader_=colorShader_={};
     rippleAtlasShader_={};rippleAtlasPipe_={};rippleAtlasRequested_=false;rippleAtlasStats_={};
@@ -3084,6 +3105,8 @@ bool Renderer3D::bindMeshDrawState(const DrawItem& it) {
     u.params[3] = it.emissive;
     std::memcpy(u.waterRipples,it.waterRipples.data(),sizeof u.waterRipples);
     std::memcpy(u.waterWakeShapes,it.waterWakeShapes.data(),sizeof u.waterWakeShapes);
+    // The lite program stops at the first empty ripple slot (NereidMobileLite.h).
+    if(packLiteRipples_)nereidPackActiveRipples(u.waterRipples,u.waterWakeShapes);
     std::memcpy(u.waterWind,&it.waterWind,sizeof u.waterWind);
     std::memcpy(u.waterHydraulics,&it.waterHydraulics,
                 sizeof u.waterHydraulics);
@@ -4102,21 +4125,48 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         rippleAtlasStats_.scheduler.reason=RippleSchedulerReason::Unavailable;
     }
     bool any = false;
+    gfx::PipelineHandle blendPipe{},boundBlendPipe{};
     const auto prepareBlend=[&] {
         if(any)return;
         rippleAtlasBinding_=rippleAtlasTexture_.valid()&&mobileSingleCompare();
         rippleAtlasStats_.active=rippleAtlasBinding_;
         const bool dual=nereidDualReflectionPipelineReady_&&lights.nereidDualReflectionReady()&&!rippleAtlasBinding_;
-        dev_->setPipeline(dual?nereidDualReflectionPipe_:(rippleAtlasBinding_?rippleAtlasPipe_:
-            (mobileBlendPipe_.valid() && mobileSingleCompare() ? mobileBlendPipe_ : litBlendPipe_)));
+        blendPipe=dual?nereidDualReflectionPipe_:(rippleAtlasBinding_?rippleAtlasPipe_:
+            (mobileBlendPipe_.valid() && mobileSingleCompare() ? mobileBlendPipe_ : litBlendPipe_));
+        boundBlendPipe=blendPipe;
+        dev_->setPipeline(blendPipe);
         uploadFrameUniforms(false); bindShadowMap(0); lights.bind(2, 1, 2); bindTraceTextures();
         if(dual)lights.bindNereidSecondaryReflection(7);
         any = true;
     };
+    // Same uniform layout, texture slots and blend state: switching between the mobile and lite programs only
+    // changes the GL program (UBO bindings and texture units are global state).
+    const auto selectBlendPipe=[&](gfx::PipelineHandle pipe) {
+        if(pipe.id==boundBlendPipe.id)return;
+        dev_->setPipeline(pipe);boundBlendPipe=pipe;
+    };
+    const bool liteRoute=mobileLitePipe_.valid()&&mobileSingleCompare()&&!drawCallDebug_&&studioDebugMode_==0;
+    const bool liteInterior=!lights.interiorVolumes().empty();
     const auto encodeWater=[&](const DrawItem& item,uint32_t count,uint32_t sourceRanges) {
         prepareBlend();
         const auto before=drawCalls_;
+        bool lite=false;
+        if(liteRoute&&blendPipe.id==mobileBlendPipe_.id){
+            NereidMobileLitePacket packet;
+            packet.markedWater=(item.flags&kDrawWaterSurface)!=0;
+            packet.cascade=(item.flags&kDrawNereidCascade)!=0;
+            packet.localFlowTexture=item.waterFlow.available();
+            packet.interiorVolumes=liteInterior;
+            packet.rapidIntensity=item.waterHydraulics.z;
+            packet.currentX=item.waterHydraulics.x;packet.currentZ=item.waterHydraulics.y;
+            packet.foamDepth=item.color.y;
+            lite=nereidMobileLiteEligible(packet)&&item.color.w<0.99f;
+            lite?++mobileLiteDraws_:++mobileLiteFallbackDraws_;
+        }
+        if(blendPipe.id==mobileBlendPipe_.id)selectBlendPipe(lite?mobileLitePipe_:mobileBlendPipe_);
+        packLiteRipples_=lite;
         drawItem(item,count);
+        packLiteRipples_=false;
         if(drawCalls_!=before) {
             nereidCaptureControlStats_.drawn+=sourceRanges;
             ++nereidCaptureControlStats_.encodedDraws;
@@ -4152,7 +4202,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
             continue;
         }
         if(!water) {
-            flushWater();prepareBlend();drawItem(it);continue;
+            flushWater();prepareBlend();selectBlendPipe(blendPipe);drawItem(it);continue;
         }
         const bool candidate=batchWater&&it.waterBounds.valid&&it.waterIndexCount&&
             it.waterFlow.validForReplay();
@@ -4167,6 +4217,11 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         }else encodeWater(it,0,1);
     }
     flushWater();
+    if(mobileLitePipe_.valid()&&!mobileLiteReported_&&mobileLiteDraws_+mobileLiteFallbackDraws_>0){
+        mobileLiteReported_=true;   // once: which route the first NEREID water frame took
+        std::fprintf(stderr,"[nereid] mobile lite route: lite draws %llu, mobile draws %llu\n",
+                     static_cast<unsigned long long>(mobileLiteDraws_),static_cast<unsigned long long>(mobileLiteFallbackDraws_));
+    }
     retireRippleAtlas(); // slot fence protects immutable payload across views
     cpuSection("main.transparentModels");
     const uint32_t blendedStart = profile_.triangles[2];
