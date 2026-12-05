@@ -41,11 +41,13 @@
       ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "render::CameraShoulder and CameraRigEvaluator::shoulderSweep (skill). Appended rig mode keeps numeric IDs 0-6. Exercised only by the unrecorded Mac camera_behavior run below.",
+      "status": "pass",
+      "note": "render::CameraShoulder and CameraRigEvaluator::shoulderSweep (skill). Appended rig mode keeps numeric IDs 0-6. camera_behavior (which evaluates the disabled, unobstructed and left-side shoulder cases) passed in Mac job 52 on 5fae97c92 (main f723e550b plus handoffs only), macOS arm64, Metal, Release.",
       "evidence": [
         "engine/render/CameraShoulder.h",
-        "skills/gameplay/aiverse-follow-camera/SKILL.md"
+        "skills/gameplay/aiverse-follow-camera/SKILL.md",
+        "docs/evidence/roadmap-small-dec05-mac.log.txt",
+        "tests/render/camera_behavior.cpp"
       ]
     },
     "skill": {
@@ -92,9 +94,10 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Only the unrecorded Mac x86_64 camera_behavior run (handoff). Windows MinGW compiled other files of the batch, not this feature's runtime.",
+      "note": "macOS arm64: camera_behavior passed (Mac job 52 on 5fae97c92 (main f723e550b plus handoffs only), macOS arm64, Metal, Release). Windows, Linux, Android and the browser not exercised for this feature.",
       "evidence": [
-        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md"
+        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md",
+        "docs/evidence/roadmap-small-dec05-mac.log.txt"
       ]
     },
     "dependencies": {
@@ -116,9 +119,10 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "No recorded test report (tools/agents/evidence.py) exists for this feature. The handoff ends with \"Tests not run. Combined verification follows the implementation batch at the user's request.\" roadmap-windows-qa handoff reports Mac camera_behavior OK (ECS target facing +X, immediate wall clearance fallback, shoulder save/load) without a recorded report. Open (L-11): clearance on both sides, view switching, loss of the rig target.",
+      "note": "camera_behavior passed in Mac job 52 on 5fae97c92 (main f723e550b plus handoffs only), macOS arm64, Metal, Release (scrubbed log). No tools/agents/evidence.py report, because builds do not run in the container; the gate needs that report for PASS. Obstacle clearance on both sides, view switching and rig-target loss are not yet covered.",
       "evidence": [
-        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md"
+        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md",
+        "docs/evidence/roadmap-small-dec05-mac.log.txt"
       ]
     },
     "handoff": {
