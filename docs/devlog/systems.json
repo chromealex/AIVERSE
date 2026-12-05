@@ -3476,6 +3476,69 @@
           "status": "in-progress"
         },
         {
+          "id": "markup-repro-bundle",
+          "status": "in-progress",
+          "target": null,
+          "title": "Пакет воспроизведения для замечания MARKUP",
+          "titleEn": "MARKUP repro bundle",
+          "text": "К замечанию прикладываются снимок состояния ECS и журнал ввода, чтобы агент мог воспроизвести ситуацию из кадра.",
+          "textEn": "A feedback item carries an ECS state snapshot and an input log, so an agent can reproduce the situation in the frame."
+        },
+        {
+          "id": "markup-pixel-ownership",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP: чей это пиксель — интерфейс, прозрачность, постэффекты",
+          "titleEn": "MARKUP pixel ownership for UI, transparency and post effects",
+          "text": "Отмеченная область указывает не только на непрозрачные объекты, но и на элементы интерфейса, прозрачные материалы и вклад постобработки.",
+          "textEn": "A marked region points not only to opaque objects but also to UI elements, transparent materials and the post-processing contribution."
+        },
+        {
+          "id": "markup-performance-frame",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP: кадр производительности",
+          "titleEn": "MARKUP performance frame",
+          "text": "К замечанию можно приложить данные о времени кадра и нагрузке в момент захвата.",
+          "textEn": "A feedback item can include frame timing and load data from the moment of capture."
+        },
+        {
+          "id": "markup-clip",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP: короткий клип 3–5 секунд",
+          "titleEn": "MARKUP 3–5 second clip",
+          "text": "Вместе с кадром сохраняются несколько секунд перед ним, чтобы было видно, как возникла проблема.",
+          "textEn": "A few seconds before the frame are kept with it, so the feedback shows how the problem appeared."
+        },
+        {
+          "id": "markup-studio",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP в Studio",
+          "titleEn": "MARKUP in Studio",
+          "text": "Разметка кадров в окнах Game и Scene редактора Studio, а не только в собранном Debug-клиенте.",
+          "textEn": "Frame annotation in the Studio Game and Scene windows, not only in a packaged Debug client."
+        },
+        {
+          "id": "markup-history-issues",
+          "status": "in-progress",
+          "target": null,
+          "title": "История замечаний MARKUP и экспорт в GitHub",
+          "titleEn": "MARKUP feedback history and GitHub issue export",
+          "text": "Замечания собираются в ветку обсуждения с историей; любое можно выгрузить как задачу GitHub.",
+          "textEn": "Feedback items form a thread with history; any of them can be exported as a GitHub issue."
+        },
+        {
+          "id": "markup-redaction",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP: скрытие личных данных",
+          "titleEn": "MARKUP redaction",
+          "text": "Перед отправкой агенту или в GitHub из кадра, текста и вложений убираются личные данные.",
+          "textEn": "Private data is removed from the frame, text and attachments before they go to an agent or to GitHub."
+        },
+        {
           "id": "studio-preview-sessions",
           "title": "Независимые нативные preview-сессии",
           "titleEn": "Independent native preview sessions",
@@ -4199,6 +4262,15 @@
       "nameEn": "Rendering and materials",
       "doc": "docs/models.md",
       "roadmap": [
+        {
+          "id": "a05s-30fps",
+          "status": "in-progress",
+          "target": null,
+          "title": "Galaxy A05s: не меньше 30 кадров/с в каждой сцене",
+          "titleEn": "Galaxy A05s: 30 fps minimum in every scene",
+          "text": "Цель: каждая сцена держит на Galaxy A05s не меньше 30 кадров в секунду. Результаты замеров появятся здесь после проверки на устройстве.",
+          "textEn": "Goal: every scene holds at least 30 frames per second on a Galaxy A05s. Measurements will appear here after on-device checks."
+        },
         {
           "id": "gl-nonblocking-first-use-builds",
           "status": "done",
