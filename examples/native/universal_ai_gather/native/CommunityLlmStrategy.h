@@ -102,6 +102,10 @@ inline void advanceCommunityStrategy(g::GameCore& game,Simulation& sim,Entity ba
                         (!id||std::binary_search(request.options.begin(),request.options.end(),id));
                 });
             if(!choice)cancelCommunityStrategyRequest(sim,actor);
+            if(choice&&!*choice){
+                state=w.tryGet<CommunityLlmStrategy>(actor);
+                if(state)clearCommunityStrategyAdvice(*state);
+            }
             if(choice&&*choice&&tick<=UINT32_MAX-communityStrategyAdviceLifetime){
                 state=w.tryGet<CommunityLlmStrategy>(actor);
                 if(state){state->choice=*choice;state->expires=tick+communityStrategyAdviceLifetime;
@@ -117,7 +121,7 @@ inline void advanceCommunityStrategy(g::GameCore& game,Simulation& sim,Entity ba
     req->id=c->bridge.lastRequest+1;req->revision=p->revision;req->issuedTick=tick;req->expiresTick=tick+ttl;
     // At most one attempt per accepted trip, including rejected budgets.
     state->lastTrip=progress->accepted;
-    (void)requestAiLlmAdvice(sim,actor,*req,ttl,
+    (void)requestAiLlmAdvice(sim,actor,*req,1,
         [&](const World& snapshot,Entity who,const AiLlmRequest& request){
             return who==actor&&communityStrategyMatches(snapshot,base,who,request);
         });
