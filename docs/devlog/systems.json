@@ -2194,6 +2194,17 @@
     },
     {
       "id": "network",
+      "roadmap": [
+        {
+          "id": "devicelink",
+          "status": "in-progress",
+          "title": "DeviceLink: подключение любых беспроводных устройств",
+          "titleEn": "DeviceLink: connect any wireless device",
+          "text": "Метки, браслеты, датчики и шлюзы любых производителей подключаются через профили JSON: стандартные форматы iBeacon, Eddystone и BTHome встроены, комната устройства определяется по силе сигнала с защитой от дрожания.",
+          "textEn": "Tags, wristbands, sensors and gateways from any vendor connect through JSON profiles: iBeacon, Eddystone and BTHome are built in, and a device's room comes from signal strength with hysteresis.",
+          "date": "2026-12-05"
+        }
+      ],
       "name": "Сеть и сервер",
       "nameEn": "Networking and server",
       "doc": "docs/battle-net.md",
