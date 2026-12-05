@@ -1,5 +1,6 @@
 #include "GatherModule.h"
 #include "CommunityStory.h"
+#include "CommunityReports.h"
 #include <aiverselib/BehaviorAuthoredEcs.h>
 #include <aiverselib/BehaviorOwnerEvents.h>
 #include <array>
@@ -136,6 +137,7 @@ public:
         if(community.enabled){
             setupCommunity(sim,base,agents,slots);
             setupCommunityStory(sim,base);
+            setupCommunityReports(sim,agents);
             for(const auto& a:agents)world.add<AiDialogueComponent>(a.actor);
         }
         const auto questDefs=communityQuestDefs();const auto narrative=communityNarrativeWorld();
@@ -239,7 +241,8 @@ public:
                         for(const auto& point:path){distance+=(point-previous).xz().length();previous=point;}
                         return AiQueryCandidate{static_cast<std::uint64_t>(desc->capacityKey),desc->tags,
                             static_cast<std::int32_t>(std::clamp<std::int64_t>(distance.floorInt(),0,1000000)),0,
-                            community.enabled?communitySlotUtility(r,base,a.actor,desc->capacityKey,tick):0,reachable};
+                            community.enabled?(communitySlotUtility(r,base,a.actor,desc->capacityKey,tick)+
+                                communityReportUtility(r,a.actor,desc->capacityKey,tick)):0,reachable};
                     });
                 if(ranked.status!=AiQueryStatus::Complete||ranked.ranked.empty()){p->retryAt=after(tick,10);continue;}
                 const auto best=std::find_if(slots.begin(),slots.end(),[&](const auto& s){return std::uint64_t(s.key)==ranked.ranked.front().id;});
@@ -255,8 +258,9 @@ public:
                 participant->revision=p->revision;participant->sampleTick=tick;
             }
         });
-        if(community.enabled)sim.addSystem("demo.ai.community.knowledge",[](Simulation& current){
+        if(community.enabled)sim.addSystem("demo.ai.community.knowledge",[agents,base,&game](Simulation& current){
             if(!society::advance(current.world(),current.tick()))throw std::runtime_error("Community SOCIETY stage failed");
+            relayCommunityReports(game,current,base,agents);
         });
         installAiAuthoredRuntime(sim,std::move(authored),false,[agents,base,community,questDefs,narrative,&game](Simulation& current){
             if(community.enabled){
