@@ -56,6 +56,14 @@ inline uint64_t spatialCandidates(const SpatialIndex& grid,float3 p,unsigned cou
     if(q.x<0||q.y<0||q.z<0||q.x>grid.span.x||q.y>grid.span.y||q.z>grid.span.z)return full;
     return grid.cells[spatialCell(spatialAxis(p.x,grid.lo.x,grid.span.x),spatialAxis(p.y,grid.lo.y,grid.span.y),spatialAxis(p.z,grid.lo.z,grid.span.z))]&full;
 }
+inline unsigned spatialBitCount(uint64_t bits){unsigned n=0;while(bits){bits&=bits-1;++n;}return n;}
+// Conservative heuristic, not a measured GPU cost model. Small effects
+// and densely overlapping boxes are cheaper to leave on the original path.
+inline bool spatialIndexWorthwhile(const SpatialIndex& grid,unsigned count){
+    if(!grid.ready||count<24||count>kMaxParts)return false;
+    unsigned total=0;for(auto bits:grid.cells)total+=spatialBitCount(bits);
+    return total*2u<=count*kSpatialCells;
+}
 inline render::float4 packSpatialBits(uint64_t bits){
     return {float(bits&65535u),float((bits>>16u)&65535u),float((bits>>32u)&65535u),float((bits>>48u)&65535u)};
 }
