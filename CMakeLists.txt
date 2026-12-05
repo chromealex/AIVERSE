@@ -7120,6 +7120,26 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(markup_session PROPERTIES LABELS "MARKUP;RHI")
 endif()
 
+# MARKUP native opaque replay acceptance on the production Renderer3D/PRISMA.
+# The producer is Debug-only; a Release (NDEBUG) build exits 77 (skipped).
+if(AIVERSE_BUILD_TESTS AND AIVERSE_PLATFORM STREQUAL "macos")
+    add_executable(aiverse_markup_opaque_metal tests/markup/markup_opaque_native.cpp)
+    target_link_libraries(aiverse_markup_opaque_metal PRIVATE aiverse_client_runtime Threads::Threads)
+    add_test(NAME markup_opaque_metal COMMAND aiverse_markup_opaque_metal)
+    set_tests_properties(markup_opaque_metal PROPERTIES
+        LABELS "MARKUP;GPU;Metal;Renderer3D" SKIP_RETURN_CODE 77 TIMEOUT 180
+        ENVIRONMENT "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_MACRO_AUTO_DETAIL=0")
+endif()
+if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP AND NOT EMSCRIPTEN AND TARGET aiverse_gfx_vulkan)
+    add_executable(aiverse_markup_opaque_vulkan tests/markup/markup_opaque_native.cpp)
+    target_compile_definitions(aiverse_markup_opaque_vulkan PRIVATE AIVERSE_MARKUP_TEST_VULKAN=1)
+    target_link_libraries(aiverse_markup_opaque_vulkan PRIVATE aiverse_client_runtime aiverse_gfx_vulkan Threads::Threads)
+    add_test(NAME markup_opaque_vulkan COMMAND aiverse_markup_opaque_vulkan)
+    set_tests_properties(markup_opaque_vulkan PROPERTIES
+        LABELS "MARKUP;GPU;Vulkan;Renderer3D" SKIP_RETURN_CODE 77 TIMEOUT 180
+        ENVIRONMENT "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_MACRO_AUTO_DETAIL=0")
+endif()
+
 # Portable paused LivePatch transaction/HotReload adapter contract.
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_livepatch_session_tests tests/livepatch/livepatch_session.cpp)
