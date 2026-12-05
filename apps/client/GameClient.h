@@ -51,6 +51,7 @@
 #include "engine/livepatch/MaterialPatch.h"
 #include "engine/livepatch/TextureAuto.h"
 #include "engine/livepatch/ShaderGraphPatch.h"
+#include "engine/livepatch/EffectPatch.h"
 #endif
 #include "engine/render/RenderDeviceLifetime.h"
 #include "engine/render/graph/TextureGraphGpuOwner.h"
@@ -300,6 +301,7 @@ private:
         livepatch::MaterialAddress,const livepatch::TextureCandidate&);
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchShader(
         livepatch::MaterialAddress,const livepatch::ShaderCandidate&);
+    std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchEffect(int,const livepatch::EffectCandidate&);
     bool markupContextRequested_=false;
     std::uint64_t markupContextEpoch_=0;
     std::optional<markup::SceneContext> markupContext_;
