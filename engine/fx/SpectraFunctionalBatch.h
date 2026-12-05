@@ -7,9 +7,11 @@ namespace aiverse::spectra::functional {
 inline constexpr unsigned kBatchEffects=8,kBatchParts=128,kBatchMasks=64;
 inline constexpr unsigned kBatchRows=2+3*kBatchEffects+5*kBatchEffects+8*kBatchParts;
 inline constexpr unsigned kBatchMaskRows=3*kBatchMasks;
+inline constexpr unsigned kBatchTileAxis=16,kBatchTileCount=256,kBatchTileRows=64;
+inline constexpr unsigned kBatchCapacityRows=kBatchRows+kBatchTileRows;
 struct BatchSource {const Definition* definition=nullptr;float seconds=0,level=3;bool filtered=false;};
 struct BatchPacket {
-    std::array<render::float4,kBatchRows> parts{};
+    std::array<render::float4,kBatchCapacityRows> parts{};
     std::array<GpuMask,kBatchMasks> masks{};
     uint32_t count=0,partCount=0,maskCount=0,rowCount=0;
     float3 lo{},hi{};float minFeature=0;
