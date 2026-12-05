@@ -31,6 +31,7 @@
 #include "libraries/include/aiverselib/animation/AnimationPhaseTransfer.h"
 #include "engine/render/GeometryScene.h"
 #include "engine/view/View.h"
+#include "engine/view/VehicleBodyPresentation.h"
 #include "engine/view/AppearanceAuthoringService.h"
 #include "engine/view/AppearanceAssetRegistry.h"
 #include "engine/render/RenderDeviceLifetime.h"
@@ -1240,8 +1241,36 @@ struct App {
             if(client->snapshot().race.enabled){static const render::float4 palette[8]={{0.85f,0.2f,0.2f,1},{0.2f,0.45f,0.9f,1},{0.25f,0.75f,0.35f,1},{0.9f,0.55f,0.15f,1},{0.65f,0.3f,0.85f,1},{0.2f,0.75f,0.8f,1},{0.85f,0.85f,0.85f,1},{0.35f,0.35f,0.4f,1}};
                 color=v.driver==client->snapshot().localSlot?render::float4{0.95f,0.78f,0.2f,1}:palette[(v.driver+7)%8];}
             ::aiverse::view::MeshObject item;item.mesh=&cube;
-            item.world=render::mat4::translate(visual(world::relativeTo(v.pos,origin,32)))*render::mat4::rotateY(float(v.yaw.toDouble())*6.28318530718f)*render::mat4::scale({2,1.4f,4});
+            const render::float3 ground=visual(world::relativeTo(v.pos,origin,32));
+            const float yawRad=float(v.yaw.toDouble())*6.28318530718f;
+            const render::float3 forward{std::sin(yawRad),0,std::cos(yawRad)};
+            // V1 suspension (VehicleBodyPresentation.h): with a local authoritative server the typed vehicle's body
+            // pitches, rolls and drops, and each wheel follows its spring (kerbs included via the step telemetry).
+            // A remote client's snapshot carries no body state: the body stays level there (docs/fps.md).
+            ::aiverse::view::VehicleBodyPose body;const vehicles::VehicleType* bodyType=nullptr;
+            if(server){
+                const Simulation& sim=server->simulation();const auto& host=server->module();
+                const Entity e=host.vehicleEntity(sim,v.id);
+                if(const auto* drive=e.valid()?vehicles::driveOf(sim.world(),e):nullptr)
+                    if((bodyType=host.vehicleType(drive->type))){
+                        const auto* t=host.vehicleTelemetry(e);
+                        body=t?::aiverse::view::vehicleBodyPose(bodyType->def,drive->controller,*t) : ::aiverse::view::vehicleBodyPose(bodyType->def,drive->controller);
+                    }
+            }
+            const render::mat4 frame=::aiverse::view::vehicleBodyFrame(body,ground,forward,1);
+            // suspended types: a narrower body above the wheels so the wheels show beside it; others keep the plain box
+            item.world=body.active?frame*render::mat4::translate(ground)*render::mat4::rotateY(yawRad)*render::mat4::translate({0,0.45f,0})*render::mat4::scale({1.5f,0.95f,4})
+                                  :render::mat4::translate(ground)*render::mat4::rotateY(yawRad)*render::mat4::scale({2,1.4f,4});
             item.color=color;worldPackets.add(item);
+            if(body.active&&bodyType)for(uint8_t i=0;i<body.wheels;++i){
+                // wheel: a dark box at its hub (radius above the ground, rest place + spring lift), oriented with the body
+                const auto& wd=bodyType->def.wheeled.wheels[i];const float r=float(wd.radius.toDouble());
+                const auto hub=::aiverse::view::vehicleWheelHub(body,i,ground,forward,1,{float(wd.offset.x.toDouble()),r,float(wd.offset.z.toDouble())});
+                ::aiverse::view::MeshObject wheel;wheel.mesh=&cube;wheel.color={0.08f,0.08f,0.09f,1};
+                const render::mat4 tilt=frame*render::mat4::rotateY(yawRad);
+                wheel.world=render::mat4::translate(hub)*render::mat4::translate(-tilt.transformPoint({0,0,0}))*tilt*render::mat4::translate({0,-r,0})*render::mat4::scale({0.3f,2*r,2*r});
+                worldPackets.add(wheel);
+            }
         }
         for(const auto& projectile:client->snapshot().projectiles){
             if(projectile.kind==4){auto r=float(config.systems.smokeRadius.toDouble());box(projectile.pos-Vec3{{},config.systems.smokeRadius,{}},{r*2,r*2,r*2},{0.65f,0.68f,0.7f,1});}

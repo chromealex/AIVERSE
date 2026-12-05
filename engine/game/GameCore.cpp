@@ -192,6 +192,7 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     if (g.surf)   // planets: bodies above the cell threshold (MapHpaSphere.cpp)
         for (auto& t : rules_.types)
             if (t.speed.raw > 0 && !(t.layer & kLayerAir)) g.prepareHpaSphere(t.pathLayer);
+    registerLiveEdits(sim);   // before native modules: built-in component fields win
     native_.load(*this, sim, rulesJson, nativeDefinitions_);
 }
 

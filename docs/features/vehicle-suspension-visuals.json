@@ -1,0 +1,183 @@
+{
+  "schema": 1,
+  "id": "vehicle-suspension-visuals",
+  "owner": "mechanics",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/fps/client.cpp",
+    "docs/agent-handoffs/vehicle-suspension-visuals-2026-12-05.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/driving.md",
+    "docs/evidence/v1-visuals-mac-db02aaf65.json",
+    "docs/evidence/v1-visuals-mac-db02aaf65.log.txt",
+    "docs/evidence/v1-visuals/v1-visuals-quarter.png",
+    "docs/evidence/v1-visuals/v1-visuals-side.png",
+    "docs/features/vehicle-suspension-visuals.json",
+    "docs/fps.md",
+    "engine/actor/ActorModule.h",
+    "engine/actor/ActorVehicles.cpp",
+    "engine/render/Animation.cpp",
+    "engine/render/Animation.h",
+    "engine/view/VehicleBodyPresentation.h",
+    "engine/view/game/GameAnimate.cpp",
+    "engine/view/game/GameLook.cpp",
+    "engine/view/game/GameView.cpp",
+    "engine/view/game/GameView.h",
+    "engine/view/game/GameViewDraw.cpp",
+    "skills/gameplay/aiverse-driving/SKILL.md",
+    "tests/view/vehicle_body_capture.cpp",
+    "tests/view/vehicle_body_presentation.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Shared presentation helper turns VehicleState body motion (+ optional step telemetry) into a body frame (pitch/roll about cgHeight, drop = heave - static sag) and per-wheel hub lifts (compression - sag). Grid-map host view: SceneObject::vehicleBody interpolated per tick, applied in drawObject, contact obstacles and hierarchy bases; procedural 'suspension' moves wheel nodes. Actor host client: body box and four wheels from the local server's state and telemetry.",
+      "evidence": [
+        "engine/view/VehicleBodyPresentation.h",
+        "engine/view/game/GameViewDraw.cpp",
+        "engine/view/game/GameView.cpp",
+        "apps/fps/client.cpp"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Presentation only: reads VehicleState / VehicleTelemetry, never writes simulation state; the actor telemetry cache is filled by VehicleHost::stepped and is never saved, hashed or read by the simulation. One genre-neutral helper in engine/view used by both hosts and the fixture; reuses the existing procedural modifier system (new Suspension special) instead of a new animation path.",
+      "evidence": [
+        "engine/view/VehicleBodyPresentation.h",
+        "engine/actor/ActorModule.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "view::VehicleBodyPose, vehicleBodyPose (state / state+telemetry), lerp, vehicleBodyFrame, vehicleWheelHub; ActorHost::vehicleType / vehicleTelemetry; ProcAnim::Suspension with ProcInputs::wheelLift.",
+      "evidence": [
+        "engine/view/VehicleBodyPresentation.h",
+        "engine/actor/ActorModule.h",
+        "engine/render/Animation.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "aiverse-driving skill documents the automatic body motion and the 'suspension' procedural.",
+      "evidence": [
+        "skills/gameplay/aiverse-driving/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "No new editable setting: the body follows the existing wheeled.suspension rules; the 'suspension' procedural is an entry in existing view JSON edited by the existing project-file tools.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "No new authoring surface; Studio game preview uses the same GameView path (not separately verified).",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "The world inspector already shows pitch, roll and heave (vehicle-suspension-surfaces).",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No saved state: view tracks and the actor telemetry cache are presentation caches.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph domain.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Per suspended vehicle per frame: one pose (4-16 wheels, O(n) floats), one quaternion/matrix composition, one hash-map entry for the tick history; non-suspended objects pay one bool test. Static placement cache is bypassed only for suspended vehicles. Not measured.",
+      "evidence": [
+        "engine/view/VehicleBodyPresentation.h"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Built, tested and captured on macOS (Metal) only; Linux, Windows, Android and HTML5 not exercised.",
+      "evidence": [
+        "docs/evidence/v1-visuals-mac-db02aaf65.json",
+        "docs/evidence/v1-visuals-mac-db02aaf65.log.txt"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency: engine mechanics header + render Math3D.",
+      "evidence": [
+        "engine/view/VehicleBodyPresentation.h"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "vehicle_body_presentation runs without a graphics device (Mac job 45).",
+      "evidence": [
+        "tests/view/vehicle_body_presentation.cpp",
+        "docs/evidence/v1-visuals-mac-db02aaf65.json",
+        "docs/evidence/v1-visuals-mac-db02aaf65.log.txt"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Capture fixture aiverse_vehicle_body_capture ran on the Mac (deepest dive at tick 205: pitch -2.08 deg, roll -2.88 deg, FR wheel on a 12 cm kerb); JSON snippet in docs/driving.md.",
+      "evidence": [
+        "tests/view/vehicle_body_capture.cpp",
+        "docs/driving.md",
+        "docs/evidence/v1-visuals/v1-visuals-quarter.png",
+        "docs/evidence/v1-visuals/v1-visuals-side.png"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Mac queue job 45 (tested db02aaf65, RESULT 0): vehicle_body_presentation, rts_authored_pose_test, view_genre_boundary 3/3; fps 1/1; aiverse_tests driving 131 and vehicle 9103 checks, 0 failed; aiverse_client (AiverseGame with apps/fps/client.cpp) builds.",
+      "evidence": [
+        "tests/view/vehicle_body_presentation.cpp",
+        "docs/evidence/v1-visuals-mac-db02aaf65.json",
+        "docs/evidence/v1-visuals-mac-db02aaf65.log.txt"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Stage handoff with paths, test status and next steps.",
+      "evidence": [
+        "docs/agent-handoffs/vehicle-suspension-visuals-2026-12-05.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "docs/driving.md (Client and handling data) and docs/fps.md (typed vehicles) updated.",
+      "evidence": [
+        "docs/driving.md",
+        "docs/fps.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Real Metal captures of the fixture committed (three-quarter with a level reference car, side view). No site page / web demo and no AiverseGame project-map capture yet.",
+      "evidence": [
+        "docs/evidence/v1-visuals/v1-visuals-quarter.png",
+        "docs/evidence/v1-visuals/v1-visuals-side.png"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-driving"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/v1-visuals-mac-db02aaf65.json"
+  ]
+}

@@ -2,6 +2,7 @@
 #pragma once
 #include "../sim/Simulation.h"
 #include <optional>
+#include <span>
 
 struct lua_State;
 
@@ -52,6 +53,16 @@ public:
                                   const Json& /*value*/,
                                   const Json& /*currentExtra*/,
                                   Json& /*updatedExtra*/) const {
+        return false;
+    }
+    // Opt-in LivePatch object edits (engine/sim/LiveEdit.h, docs/livepatch.md Stage 31) of this module's own
+    // ECS component fields in a running Debug build. Declare the writable fields once (read at load, before the
+    // simulation setup completes); liveEditWrite validates first and returns false with World and NativeState
+    // unchanged, true after writing. Deterministic, no events, commands or RNG: it also runs during replay.
+    struct LiveEditDecl { std::string component, field, title; LiveEditValue kind = LiveEditValue::Fixed; };
+    virtual void liveEditFields(std::vector<LiveEditDecl>& /*out*/) const {}
+    virtual bool liveEditWrite(GameCore&, Simulation&, NativeState&, Entity, const std::string& /*component*/,
+                               const std::string& /*field*/, std::span<const int64_t> /*value*/) const {
         return false;
     }
     // ---- optional hooks into built-in mechanics: declare the implemented ones in hooks() (NativeHook bits); a
