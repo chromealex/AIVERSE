@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Partial: versioned functional asset codec, pure Graph v2 output, six native presets and graph edit/catalog routes; client/Studio file loading and Native Studio HDR preview source integrated. Specialized visual inspector, mixed graph, package closure/hot reload and native acceptance pending.",
+      "note": "Partial: dedicated functional Graph v2 inspector with preset creation, global/part/mask controls, editable smooth curves, local orthographic drag, authored activity estimate, atomic native apply and native preview status. Native dock reload/play/seek reused. Full React/native integration build and GPU execution pending.",
       "evidence": []
     },
     "architecture": {
@@ -20,7 +20,7 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "Skill usage and limitations updated for Stage 3X. Full skill catalog regenerate/check not run.",
+      "note": "Skill usage and limitations updated for Stage 3Y. Full skill catalog regenerate/check not run.",
       "evidence": []
     },
     "mcp": {
@@ -75,7 +75,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Standalone C++20 with exact repository Json.h/Json.cpp, functional asset/graph/preset/test headers and minimal math/volume/Fixed declarations: 1262504 assertions PASS, 631176 paired samples, 301234 scene/batch/tile regression assertions PASS. Six 128x128 CPU captures from serialized graphs; export matches generated file. Full native fixture, host builds and GPU NOT RUN.",
+      "note": "Exact TS model a081b22e and test 1aabd69f: standalone tsc strict noEmit PASS, Node 22 five suites PASS including 1048576 exhaustive mask-remap assertions. Exact native graph helper 0f08b2cd, test 12237e23 and Json.cpp 0b1ccb5b verified; standalone C++20 with prior minimal dependencies 1262511 assertions PASS. Two actual 128x128 CPU captures from original/edited graph, 1237 changed pixels. Full web build/native UI/CTest/GPU NOT RUN.",
       "evidence": []
     },
     "handoff": {
@@ -153,7 +153,15 @@
     "apps/studio-native/StudioSpectraPreview.h",
     "tests/spectrafx_functional_asset_test.h",
     "examples/spectrafx/functional_asset_preview.cpp",
-    "examples/spectrafx/functional_asset_export.cpp"
+    "examples/spectrafx/functional_asset_export.cpp",
+    "apps/studio-web/src/panels/spectraFunctionalModel.ts",
+    "apps/studio-web/src/panels/SpectraFunctionalInspector.tsx",
+    "apps/studio-web/src/panels/SpectraFunctionalInspector.css",
+    "apps/studio-web/src/panels/SpectraGraphCanvas.tsx",
+    "apps/studio-web/src/panels/SpectraNativePreview.tsx",
+    "apps/studio-web/src/types.ts",
+    "apps/studio-web/tests/spectraFunctionalModel.test.mjs",
+    "apps/studio-web/package.json"
   ],
   "traits": {
     "editable": true,
