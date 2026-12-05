@@ -93,3 +93,27 @@ audit or deterministic replay acceptance yet. The pump is an opt-in host
 API, not automatically installed in GameClient, server, Studio or Gather
 Lab. Stage 6e2 binds actual dialogue/strategy observations and bounded
 recorded ingress in an existing authoritative host, with local AI fallback.
+
+## Local authoritative community host (stage 6e2)
+Stage 6e2 source: opt-in real community dialogue uses a bounded curated snapshot (trust, sociability, authorized firsthand delivery-memory counts and legal authored choices), one pending request, stable observation revision, deterministic expiry and local dialogue fallback. Valid recorded reply biases existing Dialogue scoring; current permissions and Narrative owner still govern dispatch. Dedicated local authoritative headless host pumps Ollama spool outside simulation and submits only scoped future player-zero reply commands into the existing recorded stream; replay mode has no provider. Network server integration and acceptance pending.
+
+Default rules set community.llmReplyTicks=0. Copy rules.json to a new file beside it and set nativeModules[0].config.community.llmReplyTicks to 600 (30 simulated seconds at 20 Hz); do not change the file during recording/replay. The shipped planning cap llmBridge=128 and tickCredits=93964 already cover this optional feature. Use an installed local Ollama model. Build with AIVERSE_BUILD_HEADLESS=ON on macOS/Linux:
+
+```sh
+cmake --build BUILD_DIR --target aiverse_community_llm_host -j
+BUILD_DIR/aiverse_community_llm_host --live /absolute/path/rules-llm.json /absolute/path/maps/gather.json /private/path/fresh-spool /absolute/path/community.rpl 3000
+```
+
+In another terminal, after the host prints its spool path:
+
+```sh
+python3 tools/ai-llm-ollama-worker.py --spool /private/path/fresh-spool --model YOUR_INSTALLED_LOCAL_MODEL --timeout 20
+```
+
+After the run, use the same binary and original exact authored files:
+
+```sh
+BUILD_DIR/aiverse_community_llm_host --replay /absolute/path/community.rpl
+```
+
+The host paces only the waiting speaker's simulated deadline at 20 Hz and runs other periods without pacing. It is a standalone local demonstration with no socket listener and no command sink. Model startup should precede the run. The existing worker supports one structured choice, not arbitrary dialogue text. If unavailable, stale or abstaining, local Dialogue chooses; other NPCs continue normally. No actual run or replay verification yet. General authenticated network/server ingress, strategy advice, generated text, UI and provider performance remain pending.
