@@ -5,7 +5,7 @@ local show_links = true
 local planners = {[1]="GOAP", [2]="HTN", [3]="BT", [4]="GOAP + Creativity"}
 local affects = {"Fear", "Anger", "Joy", "Sadness"}
 local journals = {"Quest started", "Stage reached", "Objective progress", "Objective done",
-                  "Quest completed", "Quest failed", "Quest abandoned", "Quest migrated"}
+                  "Quest completed", "Quest failed", "Quest abandoned", "Quest migrated", "Resource delivered", "Dialogue choice committed"}
 local statuses = {"Active", "Completed", "Failed", "Abandoned"}
 
 local function set_label(i, visible, style, text, mood, speech)
