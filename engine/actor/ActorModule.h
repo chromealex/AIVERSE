@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <deque>
 #include <map>
+#include <set>
 #include "ActorSystems.h"
 #include "ActorComponents.h"
 #include "engine/world/CollisionStream.h"
@@ -235,6 +236,12 @@ private:
     void applyRegionMoves(Simulation&);
     void setupResidency(Simulation&,const Json&);
     void stepResidency(Simulation&);
+    // Parked regions within `ring` regions of an observer (character or
+    // projectile), in Cell order. Read-only; shared by the selector and the
+    // pre-tick collision residency request.
+    std::set<world::Cell> residencyWakeCells(const Simulation&,uint64_t ring)const;
+    static world::Bounds residencyCellBounds(world::Cell);
+    bool residencyCollisionReady(world::Cell)const;
     void tick(Simulation&);
     void shoot(Simulation&,CharacterRef);
     void spawnProjectile(Simulation&,Projectile);   // caller checks kMaxProjectiles

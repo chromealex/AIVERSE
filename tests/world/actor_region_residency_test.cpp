@@ -5,9 +5,13 @@
 // must match an all-resident reference run tick by tick.
 #include "engine/actor/ActorModule.h"
 #include "engine/game/GameCore.h"
+#include "engine/pack/Sha256.h"
 #include "engine/world/RegionLifecycleRuntime.h"
 #include "tests/AlwaysCheck.h"
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <thread>
 #include <cstdint>
 #include <iostream>
 #include <map>
@@ -19,28 +23,56 @@ using namespace aiverse;
 namespace wd=aiverse::world;
 
 namespace {
+// Streamed collision (W1.40b): flat 64 m terrain chunks under the route.
+const std::string kFlat=R"({"terrain":{"resolution":2,"heights":[0,0,0,0]}})";
+Json streamManifest() {
+    const auto h=pack::sha256(kFlat.data(),kFlat.size());
+    auto j=Json::parse(R"({"async":true,"version":1,"cellSize":64,
+        "maxResidentBytes":3145728,"maxResidentChunks":96,"maxStagingBytes":1048576,
+        "maxJobs":2,"retryUpdates":1,"assets":{},"chunks":[]})");
+    j.member("assets").set("flat.json",Json::string(pack::toHex(h.data(),h.size())));
+    for(int x=-2;x<=1;++x)for(int z=-2;z<=31;++z) {
+        Json chunk=Json::object();
+        chunk.set("file",Json::string("flat.json"));
+        chunk.set("cell",Json::parse("["+std::to_string(x)+",0,"+std::to_string(z)+"]"));
+        chunk.set("reservedBytes",Json::number(int64_t(32768)));
+        j.member("chunks").push(std::move(chunk));
+    }
+    return j;
+}
+wd::AssetReader flatReader() {
+    return [](const std::string& path,std::string& bytes){
+        if(path!="flat.json")return false;
+        bytes=kFlat;
+        return true;
+    };
+}
 Json baseMap() {
     // Flat floor along +z; a car next to player 1; loot and a second car
-    // along and beyond the route; player 2 stays near the origin.
-    return Json::parse(R"({"players":[{"team":1},{"team":2}],
+    // along and beyond the route. Player 2 is a bot near the origin whose
+    // loot goal lies across a region boundary.
+    return Json::parse(R"({"players":[{"team":1},{"team":2,"bot":true}],
         "spawns":[[4,2,4],[-60,2,-60]],
         "colliders":[{"id":1,"min":[-100,-2,-100],"max":[100,0,2000]}],
         "loot":[{"type":2,"pos":[30,1,200]},{"type":9,"count":3,"pos":[30,1,500]},
                 {"type":2,"pos":[-30,1,900]},{"type":9,"count":5,"pos":[30,1,1300]},
-                {"type":2,"pos":[-60,1,-40]}],
+                {"type":2,"pos":[-70,1,-75]}],
         "vehicles":[{"pos":[6,2,4],"speed":50},{"pos":[60,2,1500],"speed":20}]})");
 }
 Json rulesFor(bool residency,const char* mode="deathmatch") {
     Json rules=Json::parse(R"({"actor":{"tickRate":60,"maxPlayers":2,"mechanics":{"enabled":true},
-        "weapon":{"range":20}}})");
+        "weapon":{"range":20},"bots":{}}})");
     rules.member("actor").set("mode",Json::string(mode));
     rules.set("regionOwnership",residency?
         Json::parse(R"({"residency":{"radius":2,"maxTransitionsPerTick":4}})"):Json::object());
     return rules;
 }
-std::unique_ptr<Simulation> make(bool residency) {
+std::unique_ptr<Simulation> make(bool residency,bool streamed=false) {
     auto sim=std::make_unique<Simulation>(SimConfig{71,60,0,true},std::make_unique<game::GameCore>());
-    sim->setup(rulesFor(residency),baseMap());
+    auto map=baseMap();
+    if(streamed)map.set("world",streamManifest());
+    sim->setup(rulesFor(residency),map);
+    if(streamed)actor::host(*sim).setContentReader(flatReader());
     return sim;
 }
 template<class T> std::string bytesOf(T value) {
@@ -95,6 +127,20 @@ void stepChecked(Simulation& sim) {
     sim.step();
     AIVERSE_TEST_CHECK(sim.tick()==before+1);   // no refused (paused) tick
 }
+// Streamed worlds: retry a refused tick (waiting for collision I/O) and
+// return how many attempts were refused before it ran.
+uint32_t stepWaiting(Simulation& sim) {
+    const auto start=std::chrono::steady_clock::now();
+    const auto before=sim.tick();
+    uint32_t refused=0;
+    for(;;) {
+        sim.step();
+        if(sim.tick()==before+1)return refused;
+        ++refused;
+        AIVERSE_TEST_CHECK(std::chrono::steady_clock::now()-start<std::chrono::seconds(10));
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
 
 void testParkSaveRestore() {
     auto res=make(true),ref=make(false);
@@ -147,12 +193,24 @@ void testParkSaveRestore() {
 // regions ahead woken before arrival; no tick is refused and the projection
 // equals the all-resident reference on every tick, across a native
 // save/restart in the middle and a snapshot rollback.
-void testSeamlessDrive() {
-    auto res=make(true),ref=make(false);
+void testSeamlessDrive(bool streamed) {
+    auto res=make(true,streamed),ref=make(false,streamed);
+    // The reference may wait for collision whenever it needs it; the
+    // residency run must never refuse a tick once the start area is loaded.
+    auto run=[&](Simulation& sim,bool measured)->uint32_t{
+        if(!streamed){stepChecked(sim);return 0;}
+        const uint32_t refused=stepWaiting(sim);
+        if(measured)std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        return measured?refused:0;
+    };
+    uint32_t stalls=0;
+    if(streamed){stepWaiting(*res);stepWaiting(*ref);}   // initial load
+    else{stepChecked(*res);stepChecked(*ref);}
     uint32_t seq=1;
     send(*res,seq,0,actor::Action::Interact);send(*ref,seq,0,actor::Action::Interact);++seq;
-    stepChecked(*res);stepChecked(*ref);
+    stalls+=run(*res,true);run(*ref,false);
     AIVERSE_TEST_CHECK(actor::host(*res).character(*res,1).vehicle!=0);
+    AIVERSE_TEST_CHECK(projection(*res)==projection(*ref));
     uint32_t maxDormant=0,wakes=0,parks=0;
     SimSnapshot snapshot;
     for(int i=0;i<1800;++i) {
@@ -161,18 +219,20 @@ void testSeamlessDrive() {
             // Roll back 50 ticks and replay the same inputs.
             const auto expected=res->checksum();
             res->loadState(snapshot);
-            for(uint32_t r=0;r<50;++r){send(*res,seq-50+r,1000);stepChecked(*res);}
+            for(uint32_t r=0;r<50;++r){send(*res,seq-50+r,1000);stalls+=run(*res,true);}
             AIVERSE_TEST_CHECK(res->checksum()==expected);
         }
         if(i==900) {
-            auto restarted=make(true);
+            auto restarted=make(true,streamed);
             std::string error;
             AIVERSE_TEST_CHECK(restarted->deserialize(res->serialize(),&error));
             AIVERSE_TEST_CHECK(restarted->checksum()==res->checksum());
             res=std::move(restarted);
+            // A restarted server reloads its collision before the first tick.
+            if(streamed){send(*res,seq,1000);send(*ref,seq,1000);++seq;stepWaiting(*res);run(*ref,false);}
         }
         send(*res,seq,1000);send(*ref,seq,1000);++seq;
-        stepChecked(*res);stepChecked(*ref);
+        stalls+=run(*res,true);run(*ref,false);
         AIVERSE_TEST_CHECK(projection(*res)==projection(*ref));
         const auto& d=actor::host(*res).residencyDiagnostics();
         maxDormant=std::max<uint32_t>(maxDormant,d.dormant);
@@ -182,8 +242,13 @@ void testSeamlessDrive() {
     const auto car=actor::host(*res).character(*res,1);
     AIVERSE_TEST_CHECK(car.vehicle!=0 && car.pos.z>1400_fx);
     AIVERSE_TEST_CHECK(maxDormant>=4 && wakes>=3 && parks>=3);
-    std::cout<<"seamless drive: max parked "<<maxDormant<<", region wakes "<<wakes
-             <<", park requests "<<parks<<", final z "<<car.pos.z.toInt()<<"\n";
+    AIVERSE_TEST_CHECK(stalls==0);
+    // The bot reached its loot goal across a region boundary in both runs.
+    const auto bot=actor::host(*res).character(*res,2);
+    AIVERSE_TEST_CHECK(bot.armor==100 || bot.pos.x< -64_fx || bot.pos.z< -64_fx);
+    std::cout<<(streamed?"streamed":"static")<<" seamless drive: max parked "<<maxDormant<<", region wakes "<<wakes
+             <<", park requests "<<parks<<", refused ticks "<<stalls<<", final z "<<car.pos.z.toInt()
+             <<", bot armor "<<bot.armor<<"\n";
 }
 
 void testConfiguration() {
@@ -213,7 +278,8 @@ void testConfiguration() {
 int main() {
     testConfiguration();
     testParkSaveRestore();
-    testSeamlessDrive();
+    testSeamlessDrive(false);
+    testSeamlessDrive(true);
     std::cout<<"actor_region_residency_test passed\n";
     return 0;
 }

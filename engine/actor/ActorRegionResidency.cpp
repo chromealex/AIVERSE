@@ -37,6 +37,7 @@ void ActorHost::setupResidency(Simulation& sim,const Json& block) {
         fxMax(config_.systems.flashRadius,config_.systems.smokeRadius)));
     for(const auto& weapon:config_.weapons)reach=fxMax(reach,weapon.range);
     reach=fxMax(reach,fxMax(config_.melee.range,config_.melee.lockRange));
+    reach=fxMax(reach,25_fx);   // bot loot goals (ActorBots.cpp, 25 m) and decision LOD (2 regions)
     const int64_t reachCells=reach.toInt()/kRegionCell+2;
     residencyRadius_=uint32_t(std::min<int64_t>(std::max<int64_t>(radius,reachCells),1024));
     residencyBudget_=uint32_t(budget);
@@ -55,12 +56,46 @@ void ActorHost::setupResidency(Simulation& sim,const Json& block) {
     guarded.mayPark=[this](const Simulation& s,world::Cell,std::span<const Entity> members) {
         return residencyParkable(s.world(),members);
     };
-    guarded.mayWake=[](const Simulation&,world::Cell,std::span<const Entity>) {return true;};
+    // Wake only onto resident streamed collision (readyToStep pins it first).
+    guarded.mayWake=[this](const Simulation&,world::Cell cell,std::span<const Entity>) {
+        return residencyCollisionReady(cell);
+    };
     residencyController_=std::make_shared<const world::RegionDormancyController>(controller);
     residencyPolicy_=std::make_shared<const world::RegionLifecycleRuntime::GuardedPolicy>(guarded);
     // Selector first, then the shared queue drain, then gameplay systems.
     sim.addSystem("actor.regionResidency",[this](Simulation& s){stepResidency(s);});
     world::RegionLifecycleRuntime::installGuarded(sim,std::move(controller),std::move(guarded),residencyBudget_);
+}
+
+world::Bounds ActorHost::residencyCellBounds(world::Cell cell) {
+    const Vec3 min{Fixed::fromInt(int64_t(cell.x)*kRegionCell),Fixed::fromInt(int64_t(cell.y)*kRegionCell),
+                   Fixed::fromInt(int64_t(cell.z)*kRegionCell)};
+    const Fixed edge=Fixed::fromInt(kRegionCell)-Fixed::fromRatio(1,1000);
+    return {min,min+Vec3{edge,edge,edge}};
+}
+
+bool ActorHost::residencyCollisionReady(world::Cell cell) const {
+    if(!streamManifest_.getBool("async"))return true;
+    return streamedCollision_ && streamedCollision_->covers(residencyCellBounds(cell));
+}
+
+std::set<world::Cell> ActorHost::residencyWakeCells(const Simulation& sim,uint64_t ring) const {
+    std::set<world::Cell> result;
+    const World& view=sim.world();
+    const auto* ledger=view.resourceConst<world::RegionEntityLedger>();
+    if(!residencyRadius_ || !ledger)return result;
+    const world::SpatialWorld grid(kRegionCell);
+    std::vector<world::Cell> observers;
+    view.eachExistingConst<CharacterBody>([&](Entity,const CharacterBody& body){observers.push_back(grid.cell(body.pos));});
+    view.eachExistingConst<Projectile>([&](Entity,const Projectile& shot){observers.push_back(grid.cell(shot.pos));});
+    view.eachExistingConst<world::RegionDormant>([&](Entity e,const world::RegionDormant&) {
+        const auto* tag=view.tryGetConst<world::RegionStableIdentity>(e);
+        const auto* record=tag?ledger->find(tag->id):nullptr;
+        if(!record)return;
+        for(const auto& o:observers)
+            if(world::cellDistance(record->owner,o)<=ring){result.insert(record->owner);break;}
+    });
+    return result;
 }
 
 bool ActorHost::residencyParkable(const World& w,std::span<const Entity> members) const {
@@ -143,7 +178,11 @@ void ActorHost::stepResidency(Simulation& sim) {
     // (spawn, respawn, drop), is restored before any gameplay system runs.
     for(const auto& [cell,sleeping]:dormant) {
         const bool mixed=sleeping.size()!=members[cell].size();
-        if(!mixed && nearest(cell)>residencyRadius_)continue;
+        const bool near=nearest(cell)<=residencyRadius_;
+        if(!mixed && !near)continue;
+        // A far mixed region (e.g. a drop landing there) waits for its
+        // collision; regions near an observer are pinned in readyToStep.
+        if(!near && !residencyCollisionReady(cell))continue;
         auto* cold=ecs.resource<world::RegionColdStore>();
         ledger=view.resourceConst<world::RegionEntityLedger>();
         std::string error;

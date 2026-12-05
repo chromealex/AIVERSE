@@ -68,9 +68,26 @@ bool ActorHost::readyToStep(Simulation& sim) {
     // Collision assets must be present before deriving the bot navigation
     // meshes. Waiting happens before the authoritative tick consumes any
     // command, RNG or gameplay state (Simulation::step/readyToStep).
+    // Residency (W1.40b): a parked region about to wake needs its collision
+    // before the tick; regions ahead of movement and the next wake ring are
+    // prefetched, never waited for, so crossing a boundary does not pause.
+    std::vector<world::Bounds> prefetch;
+    if(residencyRadius_) {
+        for(const auto cell:residencyWakeCells(view,residencyRadius_))regions.push_back(residencyCellBounds(cell));
+        for(const auto cell:residencyWakeCells(view,uint64_t(residencyRadius_)+2))prefetch.push_back(residencyCellBounds(cell));
+        const Fixed ahead=Fixed::fromInt(1);   // one second of travel
+        forEachCharacter(view,[&](ConstCharacterRef actor){
+            Vec3 extent{radius,radius,radius};const Vec3 p=actor.pos+actor.velocity*ahead;
+            prefetch.push_back({p-extent,p+extent});
+        });
+        for(const auto& vehicle:cars){
+            Vec3 extent{radius,radius,radius};const Vec3 p=vehicle.pos+vehicle.velocity*ahead;
+            prefetch.push_back({p-extent,p+extent});
+        }
+    }
     if(!streamedCollision_->canFitRegions(regions,&collisionAdmissionError_))
         return false;
-    if(!streamedCollision_->prepareRegions(regions))return false;
+    if(!streamedCollision_->prepareRegions(regions,prefetch))return false;
     if(botHost_ && navigationCollisionRevision_!=streamedCollision_->revision()) {
         std::string error;
         if(!rebuildBotNavigation(&error)) {
