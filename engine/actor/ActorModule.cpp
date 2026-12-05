@@ -1,4 +1,5 @@
 #include "ActorModule.h"
+#include "engine/world/RegionResidencyConfig.h"
 #include "engine/world/LocomotionMap.h"
 #include "engine/mechanics/EcsWeaponLaunchSystems.h"
 #include <algorithm>
@@ -391,10 +392,7 @@ void ActorHost::setup(Simulation& sim,const Json& rules,const Json& map) {
         const Json& ownership=rules["regionOwnership"];
         if(!ownership.isObject())
             throw JsonError("regionOwnership: expected an object");
-        for(const auto& [key,value]:ownership.members()) {
-            (void)value;
-            if(key!="residency")throw JsonError("regionOwnership: unknown key "+key);
-        }
+        (void)world::readRegionResidency(ownership);   // shared key/range validation
         // residency installs the ledger, identity and cold state through the
         // shared RegionLifecycleRuntime; the plain block keeps its old schema.
         if(ownership.has("residency"))setupResidency(sim,ownership["residency"]);

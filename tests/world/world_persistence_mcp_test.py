@@ -52,6 +52,7 @@ with tempfile.TemporaryDirectory(prefix="aiverse-world-mcp-") as tmp:
         required={"world_save_"+s for s in ("list","create","status","page","checkpoint","backups","retention_preview","retention_apply","fork")}
         required|={"world_job_"+s for s in ("start","status","cancel","release")}
         required|={"world_simulation_lod_"+s for s in ("get","validate","set")}
+        required|={"world_region_residency_"+s for s in ("get","validate","set")}
         assert required<=names, required-names
         assert call("open_game",game=tmp).get("ok")
         assert call("world_save_list")["worlds"]==[]
@@ -89,6 +90,19 @@ with tempfile.TemporaryDirectory(prefix="aiverse-world-mcp-") as tmp:
         assert call("open_game",game=tmp).get("ok")
         saved=call("world_simulation_lod_get")
         assert saved["authored"] and {k:saved[k] for k in keys}==config
+        residency=call("world_region_residency_get")
+        assert not residency["enabled"] and residency["requiresRestart"],residency
+        rkeys=("enabled","radius","maxTransitionsPerTick")
+        rold={k:residency[k] for k in rkeys}
+        rconfig=dict(enabled=True,radius=3,maxTransitionsPerTick=2)
+        assert call("world_region_residency_validate",config=rconfig)==rconfig
+        for invalid in (dict(radius=0),dict(radius=65),dict(maxTransitionsPerTick=17),dict(speed=1),dict(enabled=1)):
+            call("world_region_residency_validate",error=True,config=invalid)
+        assert call("world_region_residency_set",expected=rold,config=rconfig)["ownership"]
+        call("world_region_residency_set",error=True,expected=rold,config=rold)
+        assert call("open_game",game=tmp).get("ok")
+        rsaved=call("world_region_residency_get")
+        assert rsaved["ownership"] and {k:rsaved[k] for k in rkeys}==rconfig,rsaved
         proc.stdin.close()
         assert proc.wait(timeout=10)==0
         print("World persistence MCP stdio: PASS")

@@ -4,6 +4,7 @@
 // Parking and waking use the shared RegionDormancyController and the
 // persisted RegionLifecycleRuntime queue: no second region solver.
 #include "ActorModule.h"
+#include "engine/world/RegionResidencyConfig.h"
 #include <algorithm>
 #include <map>
 #include <set>
@@ -17,19 +18,12 @@ constexpr int kRegionCell=32;   // the ActorHost ownership grid (synchronizeRegi
 }
 
 void ActorHost::setupResidency(Simulation& sim,const Json& block) {
-    if(!block.isObject())throw JsonError("regionOwnership.residency: expected an object");
-    for(const auto& [key,value]:block.members()) {
-        (void)value;
-        if(key!="radius" && key!="maxTransitionsPerTick")
-            throw JsonError("regionOwnership.residency: unknown key "+key);
-    }
+    const auto authored=world::readRegionResidencyBlock(block);
     // Round resets restore every map vehicle, including far parked ones.
     if(config_.mode=="bomb")
         throw JsonError("regionOwnership.residency: bomb rounds reset every vehicle; residency is not supported");
-    const int64_t radius=block.getInt("radius",2);
-    const int64_t budget=block.getInt("maxTransitionsPerTick",4);
-    if(radius<1 || radius>64)throw JsonError("regionOwnership.residency.radius: expected 1..64 regions");
-    if(budget<1 || budget>16)throw JsonError("regionOwnership.residency.maxTransitionsPerTick: expected 1..16");
+    const int64_t radius=authored.radius;
+    const int64_t budget=authored.maxTransitionsPerTick;
     // An observer must never reach a parked object: raise the radius to the
     // largest interaction reach (weapons, explosions, interaction, melee)
     // plus one region of travel margin. Parked regions are always beyond it.
