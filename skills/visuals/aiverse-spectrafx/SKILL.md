@@ -2279,3 +2279,29 @@ assertions PASS; six serialized-graph CPU previews. 301234 scene/batch/
 tile regression assertions PASS. Native client/Studio build, web inspector,
 GPU shader compile/device pixels, Android A05s, skill catalog NOT RUN.
 Do not claim production or photorealistic acceptance.
+
+## Functional volumes — Stage 3Y Studio authoring inspector (2026-12-05)
+
+In the existing SpectraFX Graph Nodes & Links panel, New functional graph
+creates one of six native presets. A pure FunctionalVolumeOutput graph
+opens SpectraFunctionalInspector instead of the generic node canvas.
+Global, Functions and Masks tabs edit the v1 asset draft. Add/duplicate/
+delete with 64/16 limits; mask deletion remaps global and per-part mask
+bits; shape, numeric, vector, boolean fields and mask reference toggles.
+Curve previews use the native three-value smoothstep envelope, with
+editable begin/peak/end/peakAt and peak slider. XY/XZ/ZY local support
+schematic supports center drag and zoom, radii via numeric fields;
+not a 3D density render or world transform gizmo. Authored activity
+slider estimates temporal/tier eligibility, not actual GPU workload.
+Apply validated changes uses fx_graph_edit replaceFunctionalProperties,
+native compileFunctionalGraph on a candidate, no mutation on rejection;
+normal graph history/save/draft paths still own publication.
+Reload / Auto-reload and existing native dock Play/Pause/Step/Seek
+show applied graph; no new renderer. Native status includes packed parts,
+masks, authored level and 96/2 preview primary/shadow caps, not GPU timing.
+Node 22 five model tests passed, including exhaustive 1048576 mask
+remaps; strict standalone TS model typecheck passed. Native standalone
+codec/transaction 1262511 assertions PASS with minimal dependencies.
+CPU edited-mask before/after render from serialized graph; not a Studio
+UI screenshot. Full Studio TS build, native host, GPU preview execution,
+A05s and skill catalog NOT RUN. See Stage 3Y handoff.
