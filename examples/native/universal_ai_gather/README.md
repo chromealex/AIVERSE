@@ -52,3 +52,27 @@ First delivery is excluded as warm-up. Three genomes, three samples each, nine s
 ### Stage 6d2: creative alternatives
 Stage 6d2 source: native GOAP worker uses authored two-action alternative definition with current owner-admitted node facts, shared Creativity credits and novelty/cost ranking. Current validated one-step creative plan is adopted at the existing Planning dispatch barrier. Logical planner actions map explicitly to the canonical physical Gather interaction; real reservation, permissions and GameCore order remain authoritative. Exact accepted trip identity persists and only a confirmed deposit records sequence completion. Scored evolutionary trials restrict facts to the genome-ranked node, with free exploration trips between trials. Acceptance deferred.
 Default GOAP worker binds definition 4, with node 1/2 logical actions costing 1/2 authored units. These are policy costs, not measured travel time. HTN/BT workers retain their prior definitions. Every fourth completed-delivery boundary leaves a free trip for all workers, including the initial warm-up. No forced alternative if only one legal slot is available. The runtime budget is 93,452 credits/tick, 23,363 per visit, including 2048 Creativity credits. Source and JSON consistency checked; native acceptance not run.
+
+## Local authoritative community host (stage 6e2)
+Stage 6e2 source: opt-in real community dialogue uses a bounded curated snapshot (trust, sociability, authorized firsthand delivery-memory counts and legal authored choices), one pending request, stable observation revision, deterministic expiry and local dialogue fallback. Valid recorded reply biases existing Dialogue scoring; current permissions and Narrative owner still govern dispatch. Dedicated local authoritative headless host pumps Ollama spool outside simulation and submits only scoped future player-zero reply commands into the existing recorded stream; replay mode has no provider. Network server integration and acceptance pending.
+
+Default rules set community.llmReplyTicks=0. Copy rules.json to a new file beside it and set nativeModules[0].config.community.llmReplyTicks to 600 (30 simulated seconds at 20 Hz); do not change the file during recording/replay. The shipped planning cap llmBridge=128 and tickCredits=93964 already cover this optional feature. Use an installed local Ollama model. Build with AIVERSE_BUILD_HEADLESS=ON on macOS/Linux:
+
+```sh
+cmake --build BUILD_DIR --target aiverse_community_llm_host -j
+BUILD_DIR/aiverse_community_llm_host --live /absolute/path/rules-llm.json /absolute/path/maps/gather.json /private/path/fresh-spool /absolute/path/community.rpl 3000
+```
+
+In another terminal, after the host prints its spool path:
+
+```sh
+python3 tools/ai-llm-ollama-worker.py --spool /private/path/fresh-spool --model YOUR_INSTALLED_LOCAL_MODEL --timeout 20
+```
+
+After the run, use the same binary and original exact authored files:
+
+```sh
+BUILD_DIR/aiverse_community_llm_host --replay /absolute/path/community.rpl
+```
+
+The host paces only the waiting speaker's simulated deadline at 20 Hz and runs other periods without pacing. It is a standalone local demonstration with no socket listener and no command sink. Model startup should precede the run. The existing worker supports one structured choice, not arbitrary dialogue text. If unavailable, stale or abstaining, local Dialogue chooses; other NPCs continue normally. No actual run or replay verification yet. General authenticated network/server ingress, strategy advice, generated text, UI and provider performance remain pending.
