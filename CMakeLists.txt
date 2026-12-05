@@ -5326,9 +5326,13 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_PLATFORM STREQUAL "macos")
     add_test(NAME spectrafx_metal_allocator COMMAND aiverse_spectrafx_metal_allocator_test)
     add_test(NAME spectrafx_metal_volumetric_scene
         COMMAND aiverse_spectrafx_metal_allocator_test --volumetric-scene)
+    add_test(NAME spectrafx_metal_functional_hybrid
+        COMMAND aiverse_spectrafx_metal_allocator_test --functional-hybrid)
     set_tests_properties(spectrafx_metal_allocator PROPERTIES
         LABELS "SpectraFX;MetalGPU;RHI" SKIP_RETURN_CODE 77 TIMEOUT 300)
     set_tests_properties(spectrafx_metal_volumetric_scene PROPERTIES
+        LABELS "SpectraFX;MetalGPU;Volumetrics" SKIP_RETURN_CODE 77 TIMEOUT 300)
+    set_tests_properties(spectrafx_metal_functional_hybrid PROPERTIES
         LABELS "SpectraFX;MetalGPU;Volumetrics" SKIP_RETURN_CODE 77 TIMEOUT 300)
 endif()
 
