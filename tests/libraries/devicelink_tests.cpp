@@ -71,14 +71,14 @@ int main(int argc, char **argv) {
 
     // Profiles from the shipped files.
     ProfileSet set;
-    for (auto f : {"generic-json.json", "ruuvi-gateway-http.json", "ruuvi-rawv2.json", "minew-gateway-json.json"})
+    for (auto f : {"generic-json.json", "ruuvi-gateway-http.json", "ruuvi-rawv2.json", "minew-gateway-json.json", "app-readings.json"})
         set.load(readJson(root + "/" + f));
-    CHECK(set.frames().size() == 1 && set.envelopes().size() == 3);
+    CHECK(set.frames().size() == 1 && set.envelopes().size() == 4);
     throws([&] { set.load(readJson(root + "/ruuvi-rawv2.json")); }); // duplicate ID
 
     // Ruuvi RAWv2 sample from the Ruuvi Gateway documentation.
     const auto ruuviAdv = hexBytes("0201061BFF99040513C85714C7CC00240008041CAB76F41C3CC6A5B9E0AD06");
-    Sighting s{"c6a5b9e0ad06", "gw1", -71, 1653633986000, ruuviAdv, ""};
+    Sighting s{"c6a5b9e0ad06", "gw1", -71, 1653633986000, ruuviAdv, "", "", {}};
     const auto r = set.decode(s);
     CHECK(r.profile == "ruuvi-rawv2" && r.device == "ruuvi-rawv2:c6a5b9e0ad06");
     CHECK(valueOf(r.values, Kind::TemperatureCenti) == 2532 && valueOf(r.values, Kind::HumidityCenti) == 5573);
@@ -113,6 +113,19 @@ int main(int argc, char **argv) {
     CHECK(isoMs("1970-01-01T00:00:00Z") == 0 && isoMs("2026-12-05T10:00:01.5Z") == isoMs("2026-12-05T10:00:01.500Z"));
     CHECK(!isoMs("2026-12-05T10:00:01+03:00"));
 
+    // Readings mode (watch or phone app): stable ID and measured values, no advertisement, no implied presence.
+    const auto app = Json::parse(R"({"readings":[{"device":"watch-7","heartRate":"88","sos":1,"battery":64,"timestamp":1700000000500,"via":"iphone-3"},
+      {"device":"watch-8","heartRate":71},{"heartRate":60},{"device":12345,"fall":1}]})");
+    const auto a = set.ingest("app", app, "bridge", 9, &rejected);
+    CHECK(a.size() == 3 && rejected == 1);
+    CHECK(a[0].device == "app:watch-7" && a[0].format == "values" && a[0].receiver == "iphone-3" && a[0].timeMs == 1700000000500);
+    CHECK(valueOf(a[0].values, Kind::HeartRate) == 88 && valueOf(a[0].values, Kind::Button) == 1 && valueOf(a[0].values, Kind::BatteryPercent) == 64);
+    CHECK(!hasKind(a[0].values, Kind::Presence));
+    CHECK(a[1].receiver == "bridge" && a[1].timeMs == 9 && a[1].values.size() == 1);
+    CHECK(a[2].device == "app:12345" && valueOf(a[2].values, Kind::Fall) == 1);
+    throws([] { EnvelopeProfile::parse(Json::parse(R"({"id":"e","kind":"envelope","envelope":{"device":"d","values":{"pulse":"p"}}})")); });
+    throws([] { EnvelopeProfile::parse(Json::parse(R"({"id":"e","kind":"envelope","envelope":{"device":"d","values":{"heartRate":"hr"},"advertisement":"raw"}})")); });
+
     // Profile validation: unknown keys, bad kinds and ranges are refused.
     throws([] { FrameProfile::parse(Json::parse(R"({"id":"x","kind":"frame","match":{"manufacturer":1},"fields":[{"kind":"pulse","offset":0}]})")); });
     throws([] { FrameProfile::parse(Json::parse(R"({"id":"x","kind":"frame","match":{"manufacturer":1,"service":2},"fields":[]})")); });
@@ -125,10 +138,10 @@ int main(int argc, char **argv) {
     ProfileSet custom;
     custom.load(Json::parse(R"({"profiles":[{"id":"demo-sos-tag","kind":"frame","vendor":"Example","match":{"manufacturer":65535,"prefix":"a108"},
       "identity":{"offset":4,"size":6},"fields":[{"kind":"button","offset":2,"mask":1,"skipZero":true},{"kind":"batteryPercent","offset":3}]}]})"));
-    auto tag = custom.decode({"112233445566", "gw", -60, 5, hexBytes("0201060dffffffa1080164112233445566"), ""});
+    auto tag = custom.decode({"112233445566", "gw", -60, 5, hexBytes("0201060dffffffa1080164112233445566"), "", "", {}});
     CHECK(tag.profile == "demo-sos-tag" && tag.device == "demo-sos-tag:112233445566");
     CHECK(valueOf(tag.values, Kind::Button) == 1 && valueOf(tag.values, Kind::BatteryPercent) == 100);
-    tag = custom.decode({"112233445566", "gw", -60, 5, hexBytes("0201060dffffffa1080064112233445566"), ""});
+    tag = custom.decode({"112233445566", "gw", -60, 5, hexBytes("0201060dffffffa1080064112233445566"), "", "", {}});
     CHECK(!hasKind(tag.values, Kind::Button));
 
     // Zones: first zone at once, hysteresis and dwell for a switch, lost after stale, replay identical.

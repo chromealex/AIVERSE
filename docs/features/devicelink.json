@@ -6,6 +6,7 @@
     "CMakeLists.txt",
     "docs/devicelink.md",
     "libraries/catalog.json",
+    "libraries/devices/profiles/app-readings.json",
     "libraries/devices/profiles/generic-json.json",
     "libraries/devices/profiles/minew-gateway-json.json",
     "libraries/devices/profiles/ruuvi-gateway-http.json",

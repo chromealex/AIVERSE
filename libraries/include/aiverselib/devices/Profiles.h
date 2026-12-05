@@ -139,6 +139,9 @@ struct Sighting {
     int64_t timeMs = 0;
     Bytes advertisement;
     std::string type; // vendor's own device type label, if the envelope has one
+    // Ready readings (watch or phone app, cloud API): a stable identity and values instead of an advertisement.
+    std::string identity;
+    std::vector<Value> values;
 };
 
 inline const Json &path(const Json &j, const std::string &p) {
@@ -227,6 +230,8 @@ struct EnvelopeProfile {
     std::string items, address, rssi, advertisement, time, timeUnit = "ms", receiver, batchReceiver, type;
     std::set<std::string> skipTypes;
     bool keyedByAddress = false; // items is an object whose keys are device addresses (Ruuvi style)
+    std::string device;                                   // readings mode: path to the device's stable ID
+    std::vector<std::pair<Kind, std::string>> valuePaths; // readings mode: kind -> path
 
     static EnvelopeProfile parse(const Json &j) {
         onlyKeys(j, {"id", "vendor", "model", "kind", "envelope", "notes"}, "envelope profile");
@@ -238,7 +243,7 @@ struct EnvelopeProfile {
         p.vendor = j.getStr("vendor");
         p.model = j.getStr("model");
         const auto &e = j["envelope"];
-        onlyKeys(e, {"items", "itemsKeyedByAddress", "address", "rssi", "advertisement", "time", "timeUnit", "receiver", "batchReceiver", "type", "skipTypes"}, where + " envelope");
+        onlyKeys(e, {"items", "itemsKeyedByAddress", "address", "rssi", "advertisement", "time", "timeUnit", "receiver", "batchReceiver", "type", "skipTypes", "device", "values"}, where + " envelope");
         p.items = e.getStr("items");
         p.address = e.getStr("address");
         p.rssi = e.getStr("rssi");
@@ -249,7 +254,20 @@ struct EnvelopeProfile {
         p.batchReceiver = e.getStr("batchReceiver");
         p.type = e.getStr("type");
         p.keyedByAddress = e.getBool("itemsKeyedByAddress");
-        require((p.keyedByAddress || !p.address.empty()) && !p.rssi.empty() && !p.advertisement.empty(), where + ": address, rssi and advertisement paths are required");
+        p.device = e.getStr("device");
+        if (!p.device.empty() || e.has("values")) {
+            // Readings mode: an app or service already decoded the device; no advertisement is involved.
+            require(!p.device.empty() && e["values"].isObject() && e["values"].size() > 0 && e["values"].size() <= 16,
+                    where + ": readings mode needs device and 1..16 values");
+            require(p.advertisement.empty() && p.address.empty() && !p.keyedByAddress, where + ": readings mode takes no address or advertisement");
+            for (auto &[k, v] : e["values"].members()) {
+                const auto kind = kindFromName(k);
+                require(kind.has_value() && v.isString() && !v.str().empty(), where + ": unknown value kind " + k);
+                p.valuePaths.emplace_back(*kind, v.str());
+            }
+        } else {
+            require((p.keyedByAddress || !p.address.empty()) && !p.rssi.empty() && !p.advertisement.empty(), where + ": address, rssi and advertisement paths are required");
+        }
         require(p.timeUnit == "ms" || p.timeUnit == "s" || p.timeUnit == "iso", where + ": timeUnit must be ms, s or iso");
         for (auto &t : e["skipTypes"].items()) p.skipTypes.insert(t.str());
         return p;
@@ -272,13 +290,24 @@ struct EnvelopeProfile {
             Sighting s;
             s.type = type.empty() ? std::string() : path(*x, type).str();
             if (!s.type.empty() && skipTypes.count(s.type)) continue;
-            s.address = normalizeAddress(key.empty() ? path(*x, address).str() : key);
-            const auto r = number(path(*x, rssi));
-            auto adv = fromHex(path(*x, advertisement).str());
-            if (s.address.size() != 12 || !r || !adv || adv->size() > 255) { ++bad; continue; }
-            s.rssi = int(*r);
-            if (s.rssi < -127 || s.rssi > 20) { ++bad; continue; }
-            s.advertisement = std::move(*adv);
+            if (!device.empty()) {
+                const auto &idJson = path(*x, device);
+                const auto idText = idJson.isString() ? idJson.str() : idJson.isNumber() ? std::to_string(idJson.integer(0)) : std::string();
+                if (idText.empty() || idText.size() > 96) { ++bad; continue; }
+                s.identity = id + ":" + idText;
+                for (auto &[kind, p] : valuePaths)
+                    if (const auto v = number(path(*x, p))) s.values.push_back({kind, *v});
+                if (!rssi.empty())
+                    if (const auto r = number(path(*x, rssi))) s.rssi = int(*r);
+            } else {
+                s.address = normalizeAddress(key.empty() ? path(*x, address).str() : key);
+                const auto r = number(path(*x, rssi));
+                auto adv = fromHex(path(*x, advertisement).str());
+                if (s.address.size() != 12 || !r || !adv || adv->size() > 255) { ++bad; continue; }
+                s.rssi = int(*r);
+                if (s.rssi < -127 || s.rssi > 20) { ++bad; continue; }
+                s.advertisement = std::move(*adv);
+            }
             // Receiver: per entry, else for the whole upload, else from the transport (MQTT topic, HTTP route).
             if (!receiver.empty()) s.receiver = normalizeReceiver(path(*x, receiver).str());
             if (s.receiver.empty() && !batchReceiver.empty()) s.receiver = normalizeReceiver(path(body, batchReceiver).str());

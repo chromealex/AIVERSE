@@ -59,6 +59,13 @@ public:
     // presence reading keyed by its address so unknown devices can be discovered and registered.
     Reading decode(const Sighting &s) const {
         Reading r{"", s.address, s.receiver, "", "", s.rssi, s.timeMs, {}};
+        if (!s.identity.empty()) {
+            // Ready readings from an app or service: no presence implied, the sender reports what it measured.
+            r.device = s.identity;
+            r.format = "values";
+            r.values = s.values;
+            return r;
+        }
         const auto ads = parseAd(s.advertisement);
         std::optional<Frame> f;
         for (auto &p : frames_)

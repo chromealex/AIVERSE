@@ -27,11 +27,19 @@ See [the skill](../skills/core/aiverse-devicelink/SKILL.md) for every key. Shipp
 | `generic-json` | envelope | AIVERSE bridge format: array of `mac`, `rssi`, `rawData`, `timestamp` (ms), `gateway` |
 | `ruuvi-gateway-http` | envelope | Ruuvi Gateway firmware documentation (time-stamped HTTP/MQTT format) |
 | `ruuvi-rawv2` | frame | RuuviTag data format 5; test vector from the Ruuvi documentation |
+| `app` | envelope (readings) | Watch or phone app and vendor clouds: stable `device` ID and measured values, e.g. Apple Watch through a companion app |
 | `minew-gateway-json` | envelope | **Draft.** Field names not confirmed; capture one upload from the gateway and adjust before use |
 
 To add a device: record one real upload, write the envelope profile (where the address, signal, advertisement
 and time are), then a frame profile for any vendor data (offsets, sizes, scale), and add the capture as a test
 vector. No code change is needed unless the gateway uses a binary upload format.
+
+## Ready readings
+
+Devices a gateway cannot hear (Apple Watch through a companion app, Wear OS, vendor clouds) post already
+measured values. An envelope in readings mode names `device` (stable ID, becomes `<profile>:<id>`) and `values`
+(kind → path) instead of address and advertisement. No presence is implied; room presence comes from a tag or the
+phone's own beacon ranging.
 
 ## Zones
 
