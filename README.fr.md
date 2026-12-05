@@ -96,7 +96,7 @@ travailler sur le jeu.
 
 | Problème | Comment AIVERSE le résout |
 |---|---|
-| **Les moteurs généralistes ne fournissent pas de gameplay.** Unity, Unreal et Godot offrent rendu et physique ; recherche de chemin pour des foules, combat avec combos et parades, IA ennemie, ordre des tours, règles de cartes, économie : chaque studio passe des mois à les écrire. | Les mécaniques sont les briques du moteur : modules RTS et FPS complets plus 161 bibliothèques déterministes pour les autres genres. Elles se configurent par les données et, quand cela ne suffit pas, s’étendent avec Lua ou le C++ propre au projet. |
+| **Les moteurs généralistes ne fournissent pas de gameplay.** Unity, Unreal et Godot offrent rendu et physique ; recherche de chemin pour des foules, combat avec combos et parades, IA ennemie, ordre des tours, règles de cartes, économie : chaque studio passe des mois à les écrire. | Les mécaniques sont les briques du moteur : modules RTS et FPS complets plus 161 bibliothèques déterministes pour les autres genres. Elles se configurent par les données et, quand cela ne suffit pas, s’étendent avec les modules C++ propres au projet ; Lua sert à la logique d’interface. |
 | **Les moteurs classiques sont peu pratiques pour les agents IA.** Scènes binaires, tout passe par une interface graphique, pas de retour rapide : l’agent travaille à l’aveugle. | Un projet est fait de fichiers texte lisibles. ~190 outils MCP couvrent cartes, règles, terrain, UI, effets, éclairage et builds. L’agent vérifie lui-même son travail : parties entre bots, scénarios avec contrôles réussi/échoué, matrices d’équilibrage, un linter de règles qui suggère « did you mean… », captures d’écran. |
 | **Le multijoueur, c’est des désynchronisations sans fin.** Un seul `float` suffit pour qu’une partie entre un iPhone et un Android diverge. | La simulation est identique au bit près partout : virgule fixe au lieu de flottants, générateur aléatoire propre, sommes de contrôle. La CI compare les parties sur Linux x64/ARM64, Windows et macOS à chaque push. Seules les commandes transitent sur le réseau ; il y a un lockstep avec rollback et un serveur avec matchmaking et verdict par replay. |
 | **Les GPU mobiles sont faibles, mais le jeu doit être beau.** | Chaque fonction coûteuse — ombres, particules, terrain, post-traitement — a des niveaux de qualité et s’adapte au GPU, des vieux Mali et Adreno jusqu’à Apple Silicon. |
@@ -161,9 +161,9 @@ construit cinq bâtiments et se bat avec une pioche.
 }
 ```
 
-Quand les données ne suffisent pas, il y a trois paliers : **déclencheurs** en JSON → **Lua** (un bac à
-sable avec mathématiques déterministes et rechargement à chaud) → **modules C++ natifs** propres au projet,
-qui branchent les bibliothèques ci-dessus. Le moteur lui-même ne change pas : les mécaniques n’y sont
+Quand les données ne suffisent pas, il y a deux paliers : **déclencheurs** en JSON → **modules C++ natifs**
+propres au projet, qui branchent les bibliothèques ci-dessus. La logique de jeu est en C++ ; **Lua** (un bac à
+sable avec mathématiques déterministes et rechargement à chaud) sert à la logique d’interface et aux aperçus en direct. Le moteur lui-même ne change pas : les mécaniques n’y sont
 ajoutées que sous une forme générale, jamais pour un jeu particulier.
 
 ---
@@ -181,7 +181,7 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 | Scène | carte `maps/*.json` : placement des objets, caméra, mode 2D ou 3D |
 | Prefab, prefabs imbriqués et variantes | type d’objet dans `rules.json` ; les champs sérialisés (`hp`, `speed`, `damage`, `fireRate`, …) deviennent des blocs de données |
 | ScriptableObject | données de règles |
-| Logique MonoBehaviour en C# | portée par l’agent : blocs de données → Lua → module C++ natif |
+| Logique MonoBehaviour en C# | portée par l’agent : blocs de données → module C++ natif |
 | Modèles, textures, matériaux, audio | copiés tels quels ; matériaux PBR, glTF/FBX/OBJ chargés directement |
 | Sprites et Tilemap | sprites d’atlas et cartes de tuiles |
 | ParticleSystem | `fx/*.json`, presque tous les modules sont pris en charge |

@@ -95,7 +95,7 @@ A AIVERSE entrega as próprias mecânicas — e permite que um agente trabalhe n
 
 | Problema | Como a AIVERSE resolve |
 |---|---|
-| **Engines de uso geral não trazem gameplay.** Unity, Unreal e Godot oferecem renderização e física; pathfinding para multidões, combate com combos e aparos, IA inimiga, ordem de turnos, regras de cartas, economia — cada estúdio passa meses escrevendo tudo isso. | As mecânicas são os blocos da engine: módulos completos de RTS e FPS e mais 161 bibliotecas determinísticas para outros gêneros. São configuradas com dados e, quando isso não basta, estendidas com Lua ou com o C++ do próprio projeto. |
+| **Engines de uso geral não trazem gameplay.** Unity, Unreal e Godot oferecem renderização e física; pathfinding para multidões, combate com combos e aparos, IA inimiga, ordem de turnos, regras de cartas, economia — cada estúdio passa meses escrevendo tudo isso. | As mecânicas são os blocos da engine: módulos completos de RTS e FPS e mais 161 bibliotecas determinísticas para outros gêneros. São configuradas com dados e, quando isso não basta, estendidas com módulos C++ do próprio projeto; Lua fica para a lógica de interface. |
 | **Engines clássicas são ruins para agentes de IA.** Cenas binárias, tudo por GUI, sem feedback rápido — o agente trabalha às cegas. | O projeto é feito de arquivos de texto legíveis. ~190 ferramentas MCP cobrem mapas, regras, terreno, UI, efeitos, iluminação e builds. O agente confere o próprio trabalho: partidas entre bots, cenários com verificação de aprovação/reprovação, matrizes de balanceamento, um linter de regras com dicas "did you mean…", capturas de tela. |
 | **Multiplayer significa dessincronização sem fim.** Basta um `float` para uma partida entre um iPhone e um Android sair de sincronia. | A simulação é idêntica bit a bit em todo lugar: ponto fixo em vez de ponto flutuante, gerador aleatório próprio, checksums. A CI compara partidas em Linux x64/ARM64, Windows e macOS a cada push. Só comandos trafegam pela rede; há lockstep com rollback e um servidor com matchmaking e veredito por replay. |
 | **GPUs móveis são fracas, mas o jogo precisa ser bonito.** | Todo recurso caro — sombras, partículas, terreno, pós-processamento — tem níveis de qualidade e se adapta à GPU, das antigas Mali e Adreno ao Apple Silicon. |
@@ -160,9 +160,9 @@ constrói cinco edificações e luta com uma picareta.
 }
 ```
 
-Quando os dados não bastam, há três degraus: **gatilhos** em JSON → **Lua** (um sandbox com matemática
-determinística e recarga a quente) → **módulos nativos em C++** do próprio projeto, que usam as
-bibliotecas acima. A engine em si não muda: mecânicas entram nela só de forma genérica, nunca para um jogo
+Quando os dados não bastam, há dois degraus: **gatilhos** em JSON → **módulos nativos em C++** do próprio
+projeto, que usam as bibliotecas acima. A lógica de jogo é C++; **Lua** (um sandbox com matemática
+determinística e recarga a quente) fica para a lógica de interface e pré-visualizações ao vivo. A engine em si não muda: mecânicas entram nela só de forma genérica, nunca para um jogo
 específico.
 
 ---
@@ -180,7 +180,7 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 | Cena | mapa `maps/*.json`: posicionamento de objetos, câmera, modo 2D ou 3D |
 | Prefab, prefabs aninhados e variantes | tipo de objeto em `rules.json`; campos serializados (`hp`, `speed`, `damage`, `fireRate`, …) viram blocos de dados |
 | ScriptableObject | dados de regras |
-| Lógica de MonoBehaviour em C# | portada pelo agente: blocos de dados → Lua → módulo nativo em C++ |
+| Lógica de MonoBehaviour em C# | portada pelo agente: blocos de dados → módulo nativo em C++ |
 | Modelos, texturas, materiais, áudio | copiados como estão; materiais PBR, glTF/FBX/OBJ carregam diretamente |
 | Sprites e Tilemap | sprites de atlas e mapas de tiles |
 | ParticleSystem | `fx/*.json`, quase todos os módulos são suportados |
