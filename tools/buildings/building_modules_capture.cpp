@@ -3,7 +3,7 @@
 // and at selected fixed ticks renders the static runtime shell plus the
 // AUTHORITATIVE leaf collider boxes of every door/gate/window/roof module
 // (BuildingDualLeafOwner::leafBounds at the committed permille) with the
-// headless Renderer3D path (Metal on macOS). Nothing is posed by hand.
+// headless Renderer3D path (CPU gfx device by default). Nothing is posed by hand.
 //
 // usage: aiverse_building_modules_capture <engine-root> <out-dir> [backend]
 #include "engine/buildings/BuildingModuleRuntime.h"
@@ -71,7 +71,7 @@ int main(int argc,char** argv){
     try{
         if(argc<3){std::fprintf(stderr,"usage: %s <engine-root> <out-dir> [backend]\n",argv[0]);return 2;}
         const fs::path root=argv[1],outDir=argv[2];
-        const std::string backend=argc>3?argv[3]:"metal";
+        const std::string backend=argc>3?argv[3]:"cpu"; // Renderer3D on the CPU gfx device (portable headless path)
         if(!render::headlessModelBackendAvailable(backend)){std::fprintf(stderr,"backend %s unavailable\n",backend.c_str());return 3;}
         fs::create_directories(outDir);
         BuildingModuleSandboxOptions o;

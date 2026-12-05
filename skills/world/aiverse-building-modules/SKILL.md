@@ -71,4 +71,4 @@ bool walk = runtime->canTraverse(sceneId, "entrance/1/0"); // committed + graph-
 `ctest -R building_functional_modules` (native sandbox: speeds, toggle, window, roof, collision, nav,
 events, obstruction stall, replay, snapshot restore, disk save/load mid-motion, v1 record migration);
 `python3 tools/mcp/test_building_modules_stdio.py <aiversemcp> <engine>`. Captures:
-`aiverse_building_modules_capture` renders authoritative frames (Metal) on the Mac.
+`aiverse_building_modules_capture` renders authoritative frames through the headless Renderer3D (CPU device).

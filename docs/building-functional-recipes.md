@@ -491,4 +491,4 @@ timeline, events, live view), and the "Operable sash" checkbox for windows.
 
 Tests: `building_functional_modules` (tests/building_modules_test.cpp),
 `tools/mcp/test_building_modules_stdio.py`; captures:
-`aiverse_building_modules_capture <engine> <out> metal`.
+`aiverse_building_modules_capture <engine> <out>` (headless Renderer3D, CPU device).
