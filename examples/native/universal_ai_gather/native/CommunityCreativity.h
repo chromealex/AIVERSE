@@ -89,7 +89,7 @@ inline void evaluateCommunityCreativity(g::GameCore& game,Simulation& sim,Entity
 // On a missing/stale advisory result the ordinary valid planner intent remains.
 template<class Slots>
 std::optional<std::uint32_t> selectCommunityCreativeAction(Simulation& sim,Entity actor,
-    const AiPlanningDefinition& definition,const Slots& slots){
+    const AiPlanningDefinition& definition,const Slots& slots,std::uint32_t preferred=0){
     auto& w=sim.world();const World& r=w;const auto tick=sim.tick();
     const auto* in=r.tryGetConst<AiPlanningInputComponent>(actor);
     const auto* intent=r.tryGetConst<AiPlanningIntentComponent>(actor);
@@ -107,6 +107,17 @@ std::optional<std::uint32_t> selectCommunityCreativeAction(Simulation& sim,Entit
            aiCreativeFirstAction(sim,actor,communityCreativeContext,model)==plan.actions.front()){
             action=plan.actions.front();
         }
+    }
+    // Recorded strategy is advisory and only chooses a currently generated
+    // legal creative plan. It never replaces a scored genome's selection.
+    if(preferred&&preferred<=2&&!currentAiEvolutionGenome(sim,actor)&&creative&&
+       creative->model==model&&creative->context==communityCreativeContext){
+        for(const auto& plan:creative->result.plans)
+            if(plan.actions.size()==1&&plan.actions.front()==preferred&&
+               validateAiCreativePlan(in->facts,in->goal,definition.actions,plan)&&
+               aiFeedback(in->feedback,preferred)==AiActionFeedback::Ready){
+                action=preferred;break;
+            }
     }
     if(!action||action>2||slots.size()!=2||!(in->facts&communityNodeFact(action))||
        !definition.actions[action-1].requiresFacts.matches(in->facts))return {};
