@@ -36,3 +36,14 @@ idle_numbers_mcp, meta_liveops).
   manifest's not_run checks only for what actually passed.
 - Remaining scope (not in this branch): tetration/hyper-operators, an in-game prestige UI widget,
   live Studio run of the Balance panel ops.
+
+## Mac verification (2026-12-05)
+- Job 12 (0454849bd/136f3a739): meta_liveops, prestige_layers passed; strategy_libraries failed — Full
+  notation rounding up to one unit of the last decimal place printed "1" instead of "0.01". Fixed in 31434baac.
+- Job 15 (31434baac): 3/3 library tests passed; idle_numbers_mcp failed because the server marks a
+  `"valid": false` result with isError. Test adjusted in 6d2b82fd5.
+- Job 16 (6d2b82fd5, macOS arm64 Release): strategy_libraries, prestige_layers, meta_liveops 3/3 passed,
+  idle_numbers_mcp 1/1 passed, audit_registry: tools/list == mcp_registry, both tools registered.
+  Scrubbed log: docs/evidence/idle-numbers-prestige-mac.log.txt.
+- Still not run: live native Studio Balance panel, non-Mac platforms; no evidence.py report (tests ran
+  on the Mac, not through evidence.py), so `check_feature.py --ready` stays partial by design.

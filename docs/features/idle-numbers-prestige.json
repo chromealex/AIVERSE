@@ -14,6 +14,7 @@
     "docs/agents/feature-policy.json",
     "docs/capability-status.json",
     "docs/devlog/systems.json",
+    "docs/evidence/idle-numbers-prestige-mac.log.txt",
     "docs/features/idle-numbers-prestige.json",
     "docs/strategy-libraries.md",
     "libraries/catalog.json",
@@ -38,11 +39,10 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "BigFloat + formatNumber in big-numbers 0.2.0; new prestige-layers package; read-only MCP ops. NOT RUN yet: queued on the Mac (container builds are disabled by owner instruction).",
+      "status": "pass",
+      "note": "Mac job 16 on 6d2b82fd5: strategy_libraries, prestige_layers, meta_liveops and idle_numbers_mcp passed.",
       "evidence": [
-        "libraries/include/aiverselib/strategy/BigNumber.h",
-        "libraries/include/aiverselib/mechanics/prestige/PrestigeLayers.h"
+        "docs/evidence/idle-numbers-prestige-mac.log.txt"
       ]
     },
     "architecture": {
@@ -71,16 +71,16 @@
       ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "number_format_preview and prestige_preview registered in editor core; stdio test tests/idle_numbers_mcp.py. NOT RUN yet: queued on the Mac (container builds are disabled by owner instruction).",
+      "status": "pass",
+      "note": "Built aiversemcp: idle_numbers_mcp stdio test passed; audit_registry: tools/list == mcp_registry, both tools registered (runtime_verification by the audit itself stays declared not_run).",
       "evidence": [
-        "apps/editor/core/NumberOps.cpp",
+        "docs/evidence/idle-numbers-prestige-mac.log.txt",
         "tests/idle_numbers_mcp.py"
       ]
     },
     "studio": {
       "status": "not_run",
-      "note": "Both ops added to the Studio Balance panel group (read-only by suffix). Live Studio run not done.",
+      "note": "Both ops are in the Studio Balance panel group (read-only by suffix); the same ops passed through the built MCP server. A live native Studio panel run has not been done.",
       "evidence": [
         "apps/studio-native/StudioTools.h"
       ]
@@ -91,10 +91,10 @@
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "BigFloat kind 11 in strategy/Persistence.h; prestige records with magic PRST, revision, canonical text, strict reload. Tests written. NOT RUN yet: queued on the Mac (container builds are disabled by owner instruction).",
+      "status": "pass",
+      "note": "prestige_layers save/load (revision, truncation, trailing bytes, layer-count mismatch, NativeState, JSON) and BigFloat kind-11 roundtrips in strategy_libraries passed on the Mac.",
       "evidence": [
-        "libraries/include/aiverselib/mechanics/prestige/Persistence.h",
+        "docs/evidence/idle-numbers-prestige-mac.log.txt",
         "tests/libraries/prestige_tests.cpp"
       ]
     },
@@ -111,9 +111,11 @@
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Integer-only code; MSVC-safe (no __int128, UTF-8 suffixes escaped). NOT RUN yet: queued on the Mac (container builds are disabled by owner instruction).",
-      "evidence": []
+      "status": "pass",
+      "note": "Executed on macOS arm64 only. Integer-only code with no platform branches; Windows/Linux/HTML5/Android builds not exercised.",
+      "evidence": [
+        "docs/evidence/idle-numbers-prestige-mac.log.txt"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -123,11 +125,10 @@
       ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Library tests and the MCP stdio test run without GUI. NOT RUN yet: queued on the Mac (container builds are disabled by owner instruction).",
+      "status": "pass",
+      "note": "All four tests ran headless (no GUI) on the Mac.",
       "evidence": [
-        "tests/libraries/prestige_tests.cpp",
-        "tests/idle_numbers_mcp.py"
+        "docs/evidence/idle-numbers-prestige-mac.log.txt"
       ]
     },
     "examples": {
@@ -139,9 +140,10 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "strategy_libraries (BigFloat, formatting), prestige_layers, idle_numbers_mcp. NOT RUN yet: queued on the Mac (container builds are disabled by owner instruction).",
+      "status": "pass",
+      "note": "strategy_libraries, prestige_layers, meta_liveops 3/3 and idle_numbers_mcp 1/1 passed on 6d2b82fd5 (macOS arm64 Release).",
       "evidence": [
+        "docs/evidence/idle-numbers-prestige-mac.log.txt",
         "tests/libraries/strategy_tests.cpp",
         "tests/libraries/prestige_tests.cpp",
         "tests/idle_numbers_mcp.py"
@@ -151,8 +153,8 @@
       "status": "pass",
       "note": "Initial and implementation handoffs.",
       "evidence": [
-        "docs/agent-handoffs/idle-numbers-prestige-initial.md",
-        "docs/agent-handoffs/idle-numbers-prestige-implementation.md"
+        "docs/agent-handoffs/idle-numbers-prestige-implementation.md",
+        "docs/agent-handoffs/idle-numbers-prestige-initial.md"
       ]
     },
     "documentation": {
