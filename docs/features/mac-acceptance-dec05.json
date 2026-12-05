@@ -75,9 +75,11 @@
       "evidence": []
     },
     "dependencies": {
-      "status": "not_applicable",
-      "note": "Test tooling only (a renderbench scene writer and capture measurer); no engine surface.",
-      "evidence": []
+      "status": "pass",
+      "note": "Python standard library only; imports the existing renderbench scene and energy tools.",
+      "evidence": [
+        "tools/renderbench/rt_subsurface_check.py"
+      ]
     },
     "headless": {
       "status": "not_run",
