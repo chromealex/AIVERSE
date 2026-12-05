@@ -1986,6 +1986,7 @@ void StudioHost::tickSceneGamepad(){
     applySceneNavigationActions(sceneNavigation_.resolvePad(sample,seconds,globe));
 }
 void StudioHost::tick() {
+    if(!projectLoading_)expireSceneInputLease();
     publishBuildingPanelFrame();
     if (projectLoading_) return; // the background thread owns the session right now
     schedulePreviewService();
@@ -3914,6 +3915,16 @@ void StudioHost::sceneCameraPointer(int button,double dx,double dy,StudioSceneMo
     sample.hand=hand;sample.globe=globe;
     applySceneNavigation(sample);
 }
+namespace {
+uint64_t sceneInputNowMs(){
+    using Clock=std::chrono::steady_clock;
+    static const auto epoch=Clock::now();
+    return uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-epoch).count());
+}
+}
+void StudioHost::expireSceneInputLease(){
+    if(sceneInputGeneration_.expire(sceneInputNowMs()))cancelScenePointer();
+}
 void StudioHost::cancelScenePointer(){
     sceneInputGeneration_.retire();
     const auto st=mouse_;
@@ -5124,6 +5135,7 @@ bool StudioHost::handleHostMethod(const Json& req) {
         count("rejected",c.rejected);count("ownerConflicts",c.ownerConflicts);count("stale",c.stale);
         count("reordered",c.reordered);count("unavailable",c.unavailable);count("malformed",c.malformed);
         count("overflows",c.overflows);count("recovered",c.recovered);
+        count("heartbeats",c.heartbeats);count("watchdogExpirations",c.watchdogExpirations);
         diagnostics.set("active",Json::fromBool(sceneInputGeneration_.owner()!=0));
         result.set("captureDiagnostics",std::move(diagnostics));return result;
     });
@@ -6587,8 +6599,12 @@ void StudioHost::handleMessage(const std::string& json,StudioPreviewWebOwners::V
         if(handlePreviewBridge(req,sender,{},senderFocused))return;
         if(htmlComposite_&&req.getStr("method")=="studio.viewportInput"){
             const auto& input=req["params"];const auto kind=input.getStr("kind");
-            const bool physical=kind=="scenePointer"||kind=="sceneKey"||kind=="cameraDevice"||kind=="cameraPhysical";
+            const bool heartbeat=kind=="sceneCaptureHeartbeat";
+            const bool physical=kind=="scenePointer"||kind=="sceneKey"||kind=="cameraDevice"||kind=="cameraPhysical"||heartbeat;
             if(physical||kind=="sceneCaptureAcquire"){
+                // Check on admission too: a late queued event must not renew
+                // an expired lease merely because a host tick was delayed.
+                if(!projectLoading_)expireSceneInputLease();
                 auto replyInput=[&](Json result){
                     Json reply=Json::object();reply.set("id",req["id"]);reply.set("result",std::move(result));sendReply(reply);
                 };
@@ -6633,25 +6649,33 @@ void StudioHost::handleMessage(const std::string& json,StudioPreviewWebOwners::V
                     // state. Owner transfer or unfinished capture must cancel.
                     if(sceneInputGeneration_.owner()!=sender||sceneCaptureActive()||sceneNavigation_.touchActive()||recover){
                         cancelScenePointer();
-                        const auto generation=sceneInputGeneration_.acquire(sender,0);
+                        const auto generation=sceneInputGeneration_.acquire(sender,0,sceneInputNowMs());
                         if(generation&&recover)sceneInputGeneration_.noteRecovery();
                         Json result=Json::object();result.set("captureGeneration",Json::string(std::to_string(generation)));
                         result.set("ok",Json::fromBool(generation!=0));replyInput(std::move(result));return;
                     }
-                    const auto generation=sceneInputGeneration_.acquire(sender,previous);
+                    const auto generation=sceneInputGeneration_.acquire(sender,previous,sceneInputNowMs());
                     Json result=Json::object();result.set("captureGeneration",Json::string(std::to_string(generation)));
                     result.set("ok",Json::fromBool(generation!=0));replyInput(std::move(result));return;
                 }
                 // Validate identity and ordering before cancellation or focus
                 // handling: an old blur/release cannot touch a new capture.
-                if(!sceneInputGeneration_.accept(sender,id("captureGeneration"),id("captureSequence"))){
+                if(heartbeat&&(cancel||input.size()!=3)){
+                    sceneInputGeneration_.reject(Reject::Malformed);rejected();return;
+                }
+                if(!sceneInputGeneration_.accept(sender,id("captureGeneration"),id("captureSequence"),sceneInputNowMs())){
                     rejected();return;
                 }
-                if(!focused||cancel){
+                if(!available||cancel){
                     if(cancel&&input["captureOverflow"].type()==Json::Type::Bool&&input.getBool("captureOverflow"))
                         sceneInputGeneration_.noteOverflow();
                     cancelScenePointer();
                     Json result=Json::object();result.set("ok",Json::fromBool(cancel));replyInput(std::move(result));return;
+                }
+                if(heartbeat){
+                    // No camera action, key state, edit, or native pad polling.
+                    sceneInputGeneration_.noteHeartbeat();
+                    Json result=Json::object();result.set("ok",Json::fromBool(true));replyInput(std::move(result));return;
                 }
                 const auto generation=sceneInputGeneration_.generation();
                 try{

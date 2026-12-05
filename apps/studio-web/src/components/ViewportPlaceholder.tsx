@@ -4,7 +4,7 @@ import { Box } from 'lucide-react';
 import type { StudioPreviewTouch, StudioPreviewPad } from '../types';
 import { invoke, nativeConnected, onNativeEvent } from '../bridge';
 import SceneAxisGizmo from './SceneAxisGizmo';
-import { SceneInputQueue } from '../sceneInputQueue';
+import { SceneInputQueue, SCENE_CAPTURE_HEARTBEAT_MS } from '../sceneInputQueue';
 import { ScenePressedEdges, ScenePadGate } from '../sceneInputDevices';
 import { dockDragActive, forgetViewportRect, viewportRectChanged, visibleViewport, watchDockDrag, watchOverlays } from '../nativeOverlay';
 import {
@@ -168,7 +168,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
     const keys=heldKeys.current;
     let boost=false,alt=false,command=false,ctrl=false;
     let frame=0;
-    let lastTick=0;
+    let lastTick=0,lastHeartbeat=0,wasFocused=false;
     const focused=()=>!!element.current?.matches(':focus-within');
     const clear=()=>{keys.clear();pressedEdges.current.clear();boost=alt=command=ctrl=false;lastTick=0;};
     const updateModifiers=(event:KeyboardEvent)=>{boost=event.shiftKey;alt=event.altKey;command=event.metaKey;ctrl=event.ctrlKey;};
@@ -225,14 +225,19 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
       if(pressed&&focused()&&accepted(key))edge(event,false,key);
       if(removed&&keys.size===0)void keyboard([],0,boost);
     };
-    const blur=()=>{clear();queuePointer({kind:'scenePointer',cancel:true});};
+    const blur=()=>{wasFocused=false;clear();queuePointer({kind:'scenePointer',cancel:true});};
     const focusout=(event:FocusEvent)=>{
       if(!(event.relatedTarget instanceof Node)||!sceneNode.contains(event.relatedTarget))blur();
     };
     const visibility=()=>{if(document.hidden)blur();};
     const tick=(now:number)=>{
       frame=requestAnimationFrame(tick);
-      if (!focused() || document.hidden || !document.hasFocus()) {if(keys.size||drag.current||touchIds.current.size||padGate.current.connected)blur();return;}
+      if (!focused() || document.hidden || !document.hasFocus() || dockDragActive()) {
+        if(wasFocused||keys.size||drag.current||touchIds.current.size||padGate.current.connected)blur();
+        return;
+      }
+      wasFocused=true;
+      if(now-lastHeartbeat>=SCENE_CAPTURE_HEARTBEAT_MS){lastHeartbeat=now;queue.heartbeat();}
       if(touchIds.current.size){keys.clear();lastTick=0;return;}
       if(keys.size===0){lastTick=0;return;}
       // Fly keys stop as soon as the right button is released; arrows always move.

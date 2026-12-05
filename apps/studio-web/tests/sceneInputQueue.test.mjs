@@ -97,3 +97,28 @@ test('stress: 256 complete gestures with delayed acknowledgements preserve FIFO 
   }
   assert.equal(f.calls.length,1024);assert.equal(f.resetCount(),0);
 });
+
+test('heartbeat never acquires or queues behind an outstanding authored sample',async()=>{
+  const f=fixture();f.queue.heartbeat();await f.queue.whenIdle();assert.equal(f.calls.length,0);
+  f.queue.enqueue(down,true,true);f.queue.heartbeat();
+  await f.reply(acquire(80));f.queue.heartbeat();assert.equal(f.queue.length,0);
+  await f.reply(ok);f.queue.heartbeat();f.queue.heartbeat();
+  assert.deepEqual(f.calls.at(-1),wire({kind:'sceneCaptureHeartbeat'},80,2));
+  f.queue.enqueue(up);await f.reply(ok);assert.deepEqual(f.calls.at(-1),wire(up,80,3));await f.reply(ok);
+  assert.equal(f.calls.length,4);f.disableRecovery();f.queue.heartbeat();assert.equal(f.calls.length,4);
+});
+test('expired heartbeat clears local capture without automatically reacquiring',async()=>{
+  const f=fixture();f.queue.enqueue(down,true,true);await f.reply(acquire(90));await f.reply(ok);
+  f.queue.heartbeat();await f.reply({ok:false,captureRejected:true,captureCanRecover:true});
+  f.queue.heartbeat();f.queue.enqueue(up);await f.queue.whenIdle();
+  assert.equal(f.calls.length,3);assert.equal(f.resetCount(),1);
+  f.queue.enqueue(down,true,true);assert.deepEqual(f.calls.at(-1),{kind:'sceneCaptureAcquire'});
+  await f.reply(acquire(91));await f.reply(ok);assert.equal(f.queue.busy,false);
+});
+test('blur while heartbeat is in flight orders cancellation before a fresh gesture',async()=>{
+  const f=fixture();f.queue.enqueue(down,true,true);await f.reply(acquire(100));await f.reply(ok);
+  f.queue.heartbeat();f.queue.enqueue(cancel);f.queue.enqueue(down,true,true);
+  await f.reply(ok);assert.deepEqual(f.calls.at(-1),wire(cancel,100,3));await f.reply(ok);
+  await f.reply(acquire(101));assert.deepEqual(f.calls.at(-1),wire(down,101,1));await f.reply(ok);
+  assert.equal(f.resetCount(),1);
+});

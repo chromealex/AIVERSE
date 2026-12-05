@@ -3,10 +3,12 @@ export type CaptureSample = {kind:string;cancel?:true;captureOverflow?:boolean};
 type CaptureMetadata = {captureGeneration:string;captureSequence:string};
 type Acquire = {kind:'sceneCaptureAcquire';captureGeneration?:string;captureRecover?:boolean};
 type Cancel = {kind:'scenePointer';cancel:true;captureOverflow?:boolean};
-export type CaptureRequest<S extends CaptureSample> = Acquire | ((S|Cancel)&CaptureMetadata);
+type Heartbeat = {kind:'sceneCaptureHeartbeat';cancel?:never;captureOverflow?:never};
+export type CaptureRequest<S extends CaptureSample> = Acquire | ((S|Cancel|Heartbeat)&CaptureMetadata);
+export const SCENE_CAPTURE_HEARTBEAT_MS=500;
 export type CaptureReply = {ok?:boolean;captureGeneration?:string;captureRejected?:boolean;
   captureCanRecover?:boolean;captureRecoveryGeneration?:string;speedChanged?:boolean;flySpeed?:number};
-type Entry<S> = {sample:S|Cancel;start:boolean;renew:boolean;epoch:number};
+type Entry<S> = {sample:S|Cancel|Heartbeat;start:boolean;renew:boolean;epoch:number};
 type Options<S extends CaptureSample> = {
   send:(request:CaptureRequest<S>)=>Promise<CaptureReply>;
   reset:()=>void;
@@ -27,6 +29,12 @@ export class SceneInputQueue<S extends CaptureSample> {
   get length(){return this.entries.length;}
   get epoch(){return this.epochValue;}
   whenIdle(){return this.task;}
+  // Lease-only keepalive: never acquires or competes with authored edges.
+  heartbeat(){
+    if(!this.generation||this.running||this.entries.length||!this.options.canRecover())return;
+    this.entries.push({sample:{kind:'sceneCaptureHeartbeat'},start:false,renew:false,epoch:this.epochValue});
+    this.task=this.drain();
+  }
   // Escape discards unsent updates but never drops an already queued cancel.
   supersedePending(){
     ++this.epochValue;
@@ -55,11 +63,11 @@ export class SceneInputQueue<S extends CaptureSample> {
     // A concurrent cancellation can retire this lease. Never replay a sample.
     this.setLease(recovered);
   }
-  private async rejected(reply:CaptureReply,epoch:number){
+  private async rejected(reply:CaptureReply,epoch:number,allowRecovery=true){
     this.generation=undefined;this.sequence=0;
     if(epoch!==this.epochValue)return;
     this.entries=[];++this.epochValue;this.options.reset();
-    await this.recoverIdle(reply,this.epochValue);
+    if(allowRecovery)await this.recoverIdle(reply,this.epochValue);
   }
   private async drain(){
     this.running=true;
@@ -83,7 +91,7 @@ export class SceneInputQueue<S extends CaptureSample> {
           if(cancel){
             this.generation=undefined;this.sequence=0; // keep the next gesture
           }else if(result.captureRejected||result.ok===false){
-            await this.rejected(result,epoch);
+            await this.rejected(result,epoch,sample.kind!=='sceneCaptureHeartbeat');
           }else if(epoch===this.epochValue)this.options.onResult?.(result);
         }catch(error){
           this.options.onError?.(error);

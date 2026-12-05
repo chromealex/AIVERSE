@@ -84,8 +84,8 @@ export default function PreviewInputSettings(){
           {([['Accepted','accepted'],['Rejected','rejected'],['Owner conflicts','ownerConflicts'],
              ['Stale generation','stale'],['Reordered / replayed','reordered'],['Unavailable','unavailable'],
              ['Malformed','malformed'],['Queue overflows','overflows'],['Acquisitions','acquired'],
-             ['Retirements','retired'],['Recoveries','recovered']] as const).map(([label,key])=>
-            <div className="ptp__row" key={key}><span>{label}</span><span>{diagnostics[key]}</span></div>)}
+             ['Retirements','retired'],['Recoveries','recovered'],['Heartbeats','heartbeats'],['Watchdog expirations','watchdogExpirations']] as const).map(([label,key])=>
+            <div className="ptp__row" key={key}><span>{label}</span><span>{diagnostics[key]??'—'}</span></div>)}
         </>}
         <button type="button" className="au-button au-button--sm" onClick={()=>void refreshDiagnostics()}>Refresh diagnostics</button>
         {diagnosticStatus&&<p role="status">{diagnosticStatus}</p>}

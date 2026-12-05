@@ -89,7 +89,7 @@ test('project navigation carries the exact opaque version and reports native con
   assert.equal(b.timers.size,0);
 });
 
-for(const kind of ['sceneCaptureAcquire','scenePointer','sceneKey','cameraDevice','cameraPhysical']){
+for(const kind of ['sceneCaptureAcquire','sceneCaptureHeartbeat','scenePointer','sceneKey','cameraDevice','cameraPhysical']){
   test(`physical ${kind} times out and late reply cannot resolve another RPC`,async()=>{
     const b=bridge();const old=b.invoke('studio.viewportInput',{kind});
     const rejected=assert.rejects(old,/Scene input RPC timed out/);

@@ -152,8 +152,8 @@ class SceneToolsContract(unittest.TestCase):
         self.assertIn('result.set("captureDiagnostics",std::move(diagnostics))', host)
         queue = read("apps/studio-web/src/sceneInputQueue.ts")
         self.assertIn("await this.rejected(acquired,epoch);", queue)
-        self.assertIn("await this.rejected(result,epoch);", queue)
-        self.assertIn("await this.recoverIdle(reply,this.epochValue);", queue)
+        self.assertIn("await this.rejected(result,epoch,sample.kind!=='sceneCaptureHeartbeat');", queue)
+        self.assertIn("if(allowRecovery)await this.recoverIdle(reply,this.epochValue);", queue)
         self.assertIn("padGate.current.reset()", web)
         self.assertIn("element.current.releasePointerCapture(id)", web)
         self.assertIn("Scene InputFlow diagnostics", panel)
@@ -171,6 +171,21 @@ class SceneToolsContract(unittest.TestCase):
         self.assertIn("method === 'studio.viewportInput' &&", bridge)
         self.assertIn("if(!pending.delete(id))return;", bridge)
         self.assertIn("SCENE_INPUT_RPC_TIMEOUT_MS) : interactive ? null", bridge)
+
+    def test_watchdog_and_heartbeat_are_lease_only(self):
+        host = read("apps/studio-native/StudioHost.cpp")
+        gate = read("apps/studio-native/StudioSceneCaptureGeneration.h")
+        queue = read("apps/studio-web/src/sceneInputQueue.ts")
+        web = read("apps/studio-web/src/components/ViewportPlaceholder.tsx")
+        bridge = read("apps/studio-web/src/bridge.ts")
+        self.assertIn("leaseTimeoutMs=4000", gate)
+        self.assertIn("if(sceneInputGeneration_.expire(sceneInputNowMs()))cancelScenePointer();", host)
+        self.assertGreaterEqual(host.count("if(!projectLoading_)expireSceneInputLease();"), 2)
+        self.assertIn("SCENE_CAPTURE_HEARTBEAT_MS=500", queue)
+        self.assertIn("if(!this.generation||this.running||this.entries.length||!this.options.canRecover())return;", queue)
+        self.assertIn("queue.heartbeat();", web)
+        self.assertIn("'sceneCaptureAcquire','sceneCaptureHeartbeat'", bridge)
+        self.assertLess(host.index("sceneInputGeneration_.noteHeartbeat();"), host.index("auto result=viewportInput(input);", host.index("sceneInputGeneration_.noteHeartbeat();")))
 
 class WebRobustnessContract(unittest.TestCase):
     def test_property_field_hooks_before_early_returns(self):

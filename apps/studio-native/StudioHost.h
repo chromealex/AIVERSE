@@ -336,6 +336,7 @@ private:
     void reconcileGameInputFocus();
     bool gameInputFocused_=false;
     StudioSceneCaptureGeneration sceneInputGeneration_;
+    void expireSceneInputLease();
     double scenePadTime_=0;
     int scenePadIndex_=-1;
     int studioNativePadIndex_=-1;

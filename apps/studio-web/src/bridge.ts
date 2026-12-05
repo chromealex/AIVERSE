@@ -68,7 +68,7 @@ export function onNativeEvent(listener: (event: string, payload: unknown) => voi
 // Only the physical Scene FIFO is deadline-bound. Programmatic viewport
 // commands and long-running Studio RPC retain their existing contract.
 const SCENE_INPUT_RPC_TIMEOUT_MS = 1500;
-const SCENE_PHYSICAL_KINDS = new Set(['sceneCaptureAcquire','scenePointer','sceneKey','cameraDevice','cameraPhysical']);
+const SCENE_PHYSICAL_KINDS = new Set(['sceneCaptureAcquire','sceneCaptureHeartbeat','scenePointer','sceneKey','cameraDevice','cameraPhysical']);
 export async function invoke<M extends StudioMethod>(method: M, params: StudioParams[M]): Promise<StudioResult[M]> {
   const native = nativeHandler();
   if (!native) return mockInvoke(method, params);
