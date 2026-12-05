@@ -1,0 +1,42 @@
+{
+  "id": "2026-12-05-gameplay-universal-ai-waypoint-lab",
+  "date": "2026-12-05",
+  "system": "gameplay",
+  "branch": "main",
+  "status": "in-progress",
+  "title": "ИИ персонажей: четыре агента с разными планировщиками проходят свои маршруты",
+  "titleEn": "Character AI: four agents with different planners walk their own routes",
+  "summary": "В примере «Waypoint Laboratory» четыре автономных агента (GOAP, HTN, дерево поведения и агент с замороженной обученной моделью) сами доходят до своих точек маршрута через обычную систему движения и приказов игры.",
+  "summaryEn": "In the Waypoint Laboratory example four autonomous agents (GOAP, HTN, a behaviour tree and an agent with a frozen trained model) reach their own route points by themselves through the game's ordinary movement and order system.",
+  "body": [
+    "Пример examples/native/universal_ai — небольшая карта, где компьютерный игрок управляет четырьмя агентами. Каждый использует свой способ принимать решения, но все они делят один бюджет планирования на тик и отдают обычные игровые приказы движения: отдельного решателя пути для ИИ нет. Точка маршрута считается пройденной, только когда агент действительно до неё дошёл, а не когда планировщик отдал приказ.",
+    "Поверх этого включён «живой мир»: у агентов есть память о принятых приказах, характер и общий групповой план, который разводит планировщиков по разным полосам маршрута. Состояние планирования, память и групповой план видны в инспекторе выполнения Studio."
+  ],
+  "bodyEn": [
+    "The examples/native/universal_ai example is a small map where a computer player controls four agents. Each one decides in its own way, but all of them share one planning budget per tick and issue ordinary game movement orders: there is no separate path solver for the AI. A route point counts as reached only when the agent has actually walked there, not when the planner issued the order.",
+    "On top of that the living world is enabled: agents remember the orders they had accepted, have a personality and share a group plan that sends the planners down different lanes of the route. Planning state, memory and the group plan are shown in the Studio runtime inspector."
+  ],
+  "verified": "Пример собран как обычный игровой клиент и запущен на Mac (Metal) в режиме наблюдателя: в начале матча агенты стоят в левой части карты, к 12-й секунде все четыре стоят на своих полосах у правого края и остаются там до 47-й секунды.",
+  "verifiedEn": "The example was built as an ordinary game client and run on a Mac (Metal) in spectator mode: at the start of the match the agents stand in the left part of the map, by second 12 all four stand on their own lanes at the right edge and stay there until second 47.",
+  "limits": "Это лабораторный пример из простых фигур, а не игра; по кадру не видно, какой агент каким планировщиком управляется: это показывает только инспектор Studio, а он на этом запуске не снимался. Обучение во время игры и прогнозы исхода включены в правилах, но их результат на этом запуске не проверялся. Веб-демо пока нет.",
+  "limitsEn": "This is a laboratory example made of simple shapes, not a game; the frame does not show which agent runs which planner: only the Studio inspector shows that, and it was not captured on this run. Online learning and outcome forecasts are enabled in the rules, but their results were not checked on this run. No web demo yet.",
+  "links": [
+    {
+      "title": "Universal AI example",
+      "href": "examples/native/universal_ai/README.md"
+    }
+  ],
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-05-gameplay-universal-ai-waypoint-lab/01-start.jpg",
+      "caption": "Начало матча: четыре агента (красные) в левой части карты, наблюдатель (синий) в углу",
+      "captionEn": "Start of the match: four agents (red) in the left part of the map, the observer (blue) in the corner"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-05-gameplay-universal-ai-waypoint-lab/02-arrived.jpg",
+      "caption": "Через 45 секунд: каждый агент дошёл до своей полосы у правого края карты",
+      "captionEn": "45 seconds later: each agent has reached its own lane at the right edge of the map"
+    }
+  ],
+  "author": "gameplay"
+}

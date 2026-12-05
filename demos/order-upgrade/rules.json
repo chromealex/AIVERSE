@@ -61,8 +61,11 @@
       }
     }
   },
-  "scripts": [
-    "scripts/courtyard.lua"
+  "nativeModules": [
+    {
+      "id": "courtyard",
+      "config": {"player": 1, "house": "outpost", "tower": "watchtower", "delaySeconds": 2}
+    }
   ],
   "viewScripts": [
     "scripts/view/orders.lua"
@@ -90,7 +93,8 @@
   "commands": {
     "restart_upgrade": {
       "label": "Restart upgrade",
-      "card": false
+      "card": false,
+      "native": "courtyard"
     }
   }
 }

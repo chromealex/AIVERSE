@@ -21,6 +21,7 @@
 #include "../core/Random.h"
 #include "../data/Json.h"
 #include "Command.h"
+#include "LiveEdit.h"
 #include "PersistentEcs.h"
 
 namespace aiverse {
@@ -193,6 +194,21 @@ public:
     using StepGate=std::function<bool(Simulation&)>;
     bool registerSharedCommandHandler(uint16_t type,SharedCommandHandler handler);
     bool addSetupCompletedHook(SystemFn fn);
+    // LivePatch object edits (LiveEdit.h). Component owners register typed field writers, spawn and removal
+    // during GameModule::setup; (component, field) pairs are unique, first owner wins.
+    bool registerLiveEditField(LiveEditField field);
+    bool registerLiveEditSpawn(LiveEditSpawn spawn);
+    bool registerLiveEditRemove(LiveEditRemove remove);
+    const std::vector<LiveEditField>& liveEditFields() const { return liveEditFields_; }
+    const LiveEditField* liveEditField(const std::string& component, const std::string& field) const;
+    bool liveEditCanSpawn() const { return bool(liveEditSpawn_); }
+    bool liveEditCanRemove() const { return bool(liveEditRemove_); }
+    // Applies one edit NOW, between ticks (the host guarantees a paused, quiescent boundary outside step()),
+    // and records it as an executed player-0 command at the current tick, ordered before any later command
+    // of that tick, so replay re-executes it identically at the start of the same tick. Refused (state
+    // unchanged) before setup, with a network command sink, when a player-0 command is already pending for
+    // the current tick, for malformed edits, unregistered fields, stale entities or a refusing owner.
+    LiveEditResult applyLiveEdit(const LiveEdit& edit, Entity* spawned = nullptr);
     bool addStepGate(StepGate gate);
     bool readyToStep();
     bool setupComplete()const noexcept{return setupComplete_;}
@@ -315,6 +331,11 @@ private:
     std::vector<SystemFn> setupCompletedHooks_;
     std::vector<StepGate> stepGates_;
     std::map<uint16_t,SharedCommandHandler> sharedCommands_;
+    std::vector<LiveEditField> liveEditFields_;
+    LiveEditSpawn liveEditSpawn_;
+    LiveEditRemove liveEditRemove_;
+    LiveEditResult checkLiveEdit(const LiveEdit& edit) const;
+    bool runLiveEdit(const Command& cmd, Entity* spawned);
     std::map<std::string,ConfiguredDiagnosticFactory> diagnosticSources_;
     bool diagnosticPauseRequested_=false;
     bool setupComplete_=false;

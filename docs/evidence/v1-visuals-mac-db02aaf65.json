@@ -1,0 +1,11 @@
+{
+  "sha": "db02aaf657f75253c81809266a566a865ba07028",
+  "argv": [
+    "bash",
+    "-c",
+    "cmake --build \"$BD\" --target aiverse_vehicle_body_presentation_test aiverse_vehicle_body_capture aiverse_rts_authored_pose_test -j 8 || exit 4\nctest --test-dir \"$BD\" -R '^(vehicle_body_presentation|rts_authored_pose_test|view_genre_boundary)$' --output-on-failure || exit 5\nfor view in quarter side; do AIVERSE_BACKGROUND=1 AIVERSE_SCREENSHOT=\"$CAPTURES/v1-visuals-$view.ppm\" AIVERSE_EXIT_AFTER_FRAMES=20 \"$BD/aiverse_vehicle_body_capture\" [side]; done\ncmake --build \"$BD\" --target aiverse_fps_tests aiverse_tests -j 8 || exit 6\nctest --test-dir \"$BD\" -R '^fps$' --output-on-failure || rc=7\nfor f in driving vehicle; do echo \"== aiverse_tests $f\"; \"$BD/aiverse_tests\" \"$f\" || rc=9; done\ncmake --build \"$BD\" --target aiverse_client -j 8 || rc=8"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/v1-visuals-mac-db02aaf65.log.txt",
+  "sha256": "37e3d2aff8ac1de14d420744789a3dcdd7914818337332d7392c24804a04d4b5"
+}
