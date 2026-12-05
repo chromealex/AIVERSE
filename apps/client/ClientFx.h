@@ -116,6 +116,7 @@ public:
     bool hasReactiveGeometry() const { return ps_.hasReactiveGeometry(); }
     void renderReactive(gfx::Device& dev, gfx::TextureHandle depth, int w, int h) { ps_.renderReactive(dev, depth, w, h); }
     fx::ParticleSystem& particles() { return ps_; }
+    const fx::ParticleSystem& particles() const { return ps_; }
     // This host owns particle GPU buffers/atlas AND separate sprite cache.
     // The particle batches only borrow sprite textures from this cache.
     render::GpuOwnedMemoryStats ownedGpuMemoryStats() const {
