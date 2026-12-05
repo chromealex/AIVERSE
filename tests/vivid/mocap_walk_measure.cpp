@@ -84,10 +84,11 @@ bool report(const char* clipName, const char* config, const render::Model& model
         const auto& l = q.legs[size_t(s)];
         std::printf("%s{\"leg\":\"%s\",\"plants\":%d,\"planted\":%.2f,\"plantedSpeedMean_mps\":%.4f,\"plantedSpeedMax_mps\":%.4f,"
                     "\"plantedDrift_m\":%.4f,\"skatePerLoop_m\":%.4f,\"skateHeel_m\":%.4f,\"skateToe_m\":%.4f,\"skateSpeedMax_mps\":%.3f,"
-                    "\"penetration_m\":%.4f,\"swingClearance_m\":%.4f}",
+                    "\"penetration_m\":%.4f,\"penetrationHeel_m\":%.4f,\"penetrationToe_m\":%.4f,\"swingClearance_m\":%.4f}",
                     s ? "," : "", s ? "right" : "left", l.plants, double(l.plantedFraction), double(l.plantedSpeedMean * m),
                     double(l.plantedSpeedMax * m), double(l.plantedDrift * m), double(l.skateDistance * m), double(l.skateHeel * m), double(l.skateToe * m),
-                    double(l.skateSpeedMax * m), double(l.penetration * m), double(l.swingClearance * m));
+                    double(l.skateSpeedMax * m), double(l.penetration * m), double(l.penetrationHeel * m),
+                    double(l.penetrationToe * m), double(l.swingClearance * m));
         ok = ok && l.plantedSpeedMean * m <= limits.plantedSpeed && l.plantedDrift * m <= limits.plantedDrift &&
              l.skateDistance * m <= limits.skatePerLoop && l.penetration * m <= limits.penetration;
     }
