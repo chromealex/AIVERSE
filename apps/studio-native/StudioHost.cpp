@@ -5116,7 +5116,16 @@ bool StudioHost::handleHostMethod(const Json& req) {
         return true;
     };
     if(method=="studio.sceneInput.get")return answer([&]{
-        return navigationInputSettings(sceneNavigation_.keyboardBindings(),sceneNavigation_.deviceBindings());
+        auto result=navigationInputSettings(sceneNavigation_.keyboardBindings(),sceneNavigation_.deviceBindings());
+        const auto& c=sceneInputGeneration_.counters();
+        Json diagnostics=Json::object();
+        auto count=[&](const char* key,uint64_t value){diagnostics.set(key,Json::string(std::to_string(value)));};
+        count("acquired",c.acquired);count("retired",c.retired);count("accepted",c.accepted);
+        count("rejected",c.rejected);count("ownerConflicts",c.ownerConflicts);count("stale",c.stale);
+        count("reordered",c.reordered);count("unavailable",c.unavailable);count("malformed",c.malformed);
+        count("overflows",c.overflows);count("recovered",c.recovered);
+        diagnostics.set("active",Json::fromBool(sceneInputGeneration_.owner()!=0));
+        result.set("captureDiagnostics",std::move(diagnostics));return result;
     });
     if(method=="studio.previewInput.get")return answer([&]{
         StudioPreviewInput input;
@@ -6583,9 +6592,20 @@ void StudioHost::handleMessage(const std::string& json,StudioPreviewWebOwners::V
                 auto replyInput=[&](Json result){
                     Json reply=Json::object();reply.set("id",req["id"]);reply.set("result",std::move(result));sendReply(reply);
                 };
+                using Reject=StudioSceneCaptureGeneration::Reject;
+                const bool focused=sender&&senderFocused&&!platform_.gameFocused();
+                const bool available=focused&&!projectLoading_&&preview_&&placement_.visible&&
+                    platform_.surfaceDrawable(StudioSurface::Scene);
                 auto rejected=[&]{
                     Json result=Json::object();result.set("ok",Json::fromBool(false));
-                    result.set("captureRejected",Json::fromBool(true));replyInput(std::move(result));
+                    result.set("captureRejected",Json::fromBool(true));
+                    // A recovery hint is only an acquisition CAS, never a
+                    // usable sample token in another WebView.
+                    const bool recover=available&&sceneInputGeneration_.mayRecover(sender);
+                    result.set("captureCanRecover",Json::fromBool(recover));
+                    if(recover&&sceneInputGeneration_.owner()==sender)
+                        result.set("captureRecoveryGeneration",Json::string(std::to_string(sceneInputGeneration_.generation())));
+                    replyInput(std::move(result));
                 };
                 auto id=[&](const char* key)->uint64_t{
                     const auto v=input.getStr(key);
@@ -6594,20 +6614,27 @@ void StudioHost::handleMessage(const std::string& json,StudioPreviewWebOwners::V
                     try{const auto n=std::stoull(v);return std::to_string(n)==v?n:0;}
                     catch(const std::exception&){return 0;}
                 };
-                const bool focused=sender&&senderFocused&&!platform_.gameFocused();
                 const bool cancel=input["cancel"].type()==Json::Type::Bool&&input.getBool("cancel");
                 if(kind=="sceneCaptureAcquire"){
                     const auto previous=id("captureGeneration");
-                    if((input.has("captureGeneration")&&!previous)||!focused||projectLoading_||
-                       !preview_||!placement_.visible||!platform_.surfaceDrawable(StudioSurface::Scene)||
+                    const bool recover=input["captureRecover"].type()==Json::Type::Bool&&input.getBool("captureRecover");
+                    if((input.has("captureGeneration")&&!previous)||
+                       (input.has("captureRecover")&&input["captureRecover"].type()!=Json::Type::Bool)){
+                        sceneInputGeneration_.reject(Reject::Malformed);rejected();return;
+                    }
+                    if(!available){sceneInputGeneration_.reject(Reject::Unavailable);rejected();return;}
+                    if((recover&&!sceneInputGeneration_.mayRecover(sender))||
                        !sceneInputGeneration_.mayAcquire(sender,previous)){
+                        sceneInputGeneration_.reject(sceneInputGeneration_.owner()&&sceneInputGeneration_.owner()!=sender?
+                            Reject::OwnerConflict:Reject::Stale);
                         rejected();return;
                     }
                     // Renew an idle same-view stream without changing held pivot
                     // state. Owner transfer or unfinished capture must cancel.
-                    if(sceneInputGeneration_.owner()!=sender||sceneCaptureActive()||sceneNavigation_.touchActive()){
+                    if(sceneInputGeneration_.owner()!=sender||sceneCaptureActive()||sceneNavigation_.touchActive()||recover){
                         cancelScenePointer();
                         const auto generation=sceneInputGeneration_.acquire(sender,0);
+                        if(generation&&recover)sceneInputGeneration_.noteRecovery();
                         Json result=Json::object();result.set("captureGeneration",Json::string(std::to_string(generation)));
                         result.set("ok",Json::fromBool(generation!=0));replyInput(std::move(result));return;
                     }
@@ -6621,14 +6648,20 @@ void StudioHost::handleMessage(const std::string& json,StudioPreviewWebOwners::V
                     rejected();return;
                 }
                 if(!focused||cancel){
+                    if(cancel&&input["captureOverflow"].type()==Json::Type::Bool&&input.getBool("captureOverflow"))
+                        sceneInputGeneration_.noteOverflow();
                     cancelScenePointer();
                     Json result=Json::object();result.set("ok",Json::fromBool(cancel));replyInput(std::move(result));return;
                 }
                 const auto generation=sceneInputGeneration_.generation();
                 try{
                     auto result=viewportInput(input);
-                    if(sceneInputGeneration_.generation()!=generation)
+                    if(sceneInputGeneration_.generation()!=generation){
                         result.set("captureRejected",Json::fromBool(true));
+                        // Successful Escape/other native retirement is not
+                        // a rejected packet; allow an idle fresh handshake.
+                        result.set("captureCanRecover",Json::fromBool(available&&sceneInputGeneration_.mayRecover(sender)));
+                    }
                     replyInput(std::move(result));
                 }catch(...){cancelScenePointer();throw;}
                 return;

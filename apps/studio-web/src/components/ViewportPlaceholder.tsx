@@ -27,6 +27,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
   const captureSequence=useRef(0);
   const queueEpoch=useRef(0);
   const heldKeys=useRef(new Set<string>());
+  const padNeedsNeutral=useRef(true);
   const pointerBusy=useRef(false);
   const flying = useRef(false);
   const physicalButtons=useRef(0);
@@ -128,8 +129,26 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
   const send = useCallback((params: Parameters<typeof invoke<'studio.viewportInput'>>[1]) =>
     invoke('studio.viewportInput', params).catch(console.warn), []);
   const resetPhysical=()=>{
-    heldKeys.current.clear();padIndex.current=null;
+    heldKeys.current.clear();padIndex.current=null;padNeedsNeutral.current=true;
+    const captured=[...touchIds.current,...(drag.current?[drag.current.id]:[])];
     touchIds.current.clear();drag.current=null;flying.current=false;physicalButtons.current=0;setNavigationActive(false);
+    // Drop DOM capture after clearing IDs so lostpointercapture cannot cancel
+    // a later gesture. Native recovery also resets its physical devices.
+    for(const id of captured){
+      try{if(element.current?.hasPointerCapture(id))element.current.releasePointerCapture(id);}catch{ /* detached surface */ }
+    }
+  };
+  const recoverIdle=async(result:{captureCanRecover?:boolean;captureRecoveryGeneration?:string},epoch:number)=>{
+    const node=element.current;
+    if(!result.captureCanRecover||epoch!==queueEpoch.current||!node?.isConnected||
+       !node.matches(':focus-within')||document.hidden||!document.hasFocus())return;
+    const previous=result.captureRecoveryGeneration;
+    const recovered=await invoke('studio.viewportInput',{kind:'sceneCaptureAcquire',captureRecover:true,
+      ...(previous?{captureGeneration:previous}:{})});
+    // The acquired lease is retained only to service a queued cancellation
+    // if focus was lost meanwhile. No rejected physical sample is replayed.
+    captureGeneration.current=recovered.ok?recovered.captureGeneration:undefined;
+    captureSequence.current=0;
   };
   const drainPointers=async()=>{
     if(pointerBusy.current)return;
@@ -146,7 +165,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
             captureGeneration.current=acquired.ok?acquired.captureGeneration:undefined;
             captureSequence.current=0;
             if(!captureGeneration.current){
-              if(epoch===queueEpoch.current){pointerQueue.current=[];resetPhysical();}
+              if(epoch===queueEpoch.current){pointerQueue.current=[];resetPhysical();await recoverIdle(acquired,epoch);}
               continue;
             }
           }
@@ -162,7 +181,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
             captureGeneration.current=undefined;captureSequence.current=0;
           }else if(result.captureRejected||result.ok===false){
             captureGeneration.current=undefined;captureSequence.current=0;
-            if(epoch===queueEpoch.current){pointerQueue.current=[];resetPhysical();}
+            if(epoch===queueEpoch.current){pointerQueue.current=[];resetPhysical();await recoverIdle(result,epoch);}
           }else if(epoch===queueEpoch.current&&result.speedChanged&&typeof result.flySpeed==='number')showSpeed(result.flySpeed);
         }catch(error){
           console.warn(error);
@@ -179,7 +198,8 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
   const queuePointer=(sample:ScenePointerRequest,start=false,renew=false)=>{
     if('cancel' in sample||pointerQueue.current.length>=128){
       ++queueEpoch.current;
-      pointerQueue.current=[{sample:{kind:'scenePointer',cancel:true},start:false,renew:false,epoch:queueEpoch.current}];
+      const overflow=pointerQueue.current.length>=128;
+      pointerQueue.current=[{sample:{kind:'scenePointer',cancel:true,...(overflow?{captureOverflow:true}:{})},start:false,renew:false,epoch:queueEpoch.current}];
       resetPhysical();
     }else pointerQueue.current.push({sample,start,renew,epoch:queueEpoch.current});
     void drainPointers();
@@ -236,6 +256,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
       if(event.altKey&&key!=='escape')return;
       event.preventDefault();event.stopPropagation();
       if(key==='home')autoIso.current=false;
+      if(event.repeat&&!keys.has(key)&&key!=='['&&key!==']'&&key!=='bracketleft'&&key!=='bracketright')return;
       if(key==='escape'&&event.repeat)return;
       if(key==='escape'&&touchIds.current.size){
         keys.clear();queuePointer({kind:'scenePointer',cancel:true});return;
@@ -316,11 +337,16 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
         queuePointer({kind:'cameraDevice',device:'pad',pad:snapshot,seconds:dt},snapshot.connected);
       };
       if(padIndex.current!==null&&padIndex.current!==pad?.index){
-        padIndex.current=null;submit({connected:false},0);return;
+        padIndex.current=null;padNeedsNeutral.current=true;submit({connected:false},0);return;
       }
       if(pad){
+        const axes=pad.axes.slice(0,4),buttons=pad.buttons.slice(0,17).map(b=>b.value);
+        if(padNeedsNeutral.current){
+          if(axes.some(v=>Math.abs(v)>.15)||buttons.some(v=>v>.15))return;
+          padNeedsNeutral.current=false;
+        }
         padIndex.current=pad.index;
-        submit({connected:true,axes:pad.axes.slice(0,4),buttons:pad.buttons.slice(0,17).map(b=>b.value)},seconds);
+        submit({connected:true,axes,buttons},seconds);
       }
     };
     frame=requestAnimationFrame(poll);

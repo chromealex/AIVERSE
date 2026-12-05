@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { invoke, nativeConnected } from '../bridge';
-import type { StudioPreviewInputSettings, StudioNavigationDevices } from '../types';
+import type { StudioPreviewInputSettings, StudioNavigationDevices, StudioSceneCaptureDiagnostics } from '../types';
 
 const letters=Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ');
 const defaults=['W','S','A','D','E','Q','F'];
@@ -12,6 +12,16 @@ export default function PreviewInputSettings(){
   const [devices,setDevices]=useState<StudioNavigationDevices>(defaultDevices);
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState('');
+  const [diagnostics,setDiagnostics]=useState<StudioSceneCaptureDiagnostics|null>(null);
+  const [diagnosticStatus,setDiagnosticStatus]=useState('');
+  const refreshDiagnostics=async()=>{
+    setDiagnosticStatus('');
+    try{
+      const data=await invoke('studio.sceneInput.get',{});
+      setDiagnostics(data.captureDiagnostics??null);
+      if(!data.captureDiagnostics)setDiagnosticStatus('Capture diagnostics unavailable in this host.');
+    }catch(e){setDiagnosticStatus(e instanceof Error?e.message:String(e));}
+  };
   const load=async()=>{
     setBusy(true);setStatus('');
     try{
@@ -66,6 +76,20 @@ export default function PreviewInputSettings(){
       <button type="button" className="au-button au-button--sm" disabled={busy||!info} onClick={()=>{setKeys([...defaults]);setDevices(defaultDevices());}}>Restore defaults</button>
       <button type="button" className="au-button au-button--sm au-button--primary" disabled={busy||!info||duplicate||duplicatePad} onClick={()=>void save()}>Save camera profile</button>
       {status&&<p role="status">{status}</p>}
+      <details className="ptp__ctx" onToggle={e=>{if(e.currentTarget.open)void refreshDiagnostics();}}>
+        <summary>Scene InputFlow diagnostics</summary>
+        <p className="ptp__hint">Native process lifetime counters. Rejected samples are never replayed. Overflow counts include only generation-validated notifications.</p>
+        {diagnostics&&<>
+          <p>Capture: {diagnostics.active?'Active':'Idle'}</p>
+          {([['Accepted','accepted'],['Rejected','rejected'],['Owner conflicts','ownerConflicts'],
+             ['Stale generation','stale'],['Reordered / replayed','reordered'],['Unavailable','unavailable'],
+             ['Malformed','malformed'],['Queue overflows','overflows'],['Acquisitions','acquired'],
+             ['Retirements','retired'],['Recoveries','recovered']] as const).map(([label,key])=>
+            <div className="ptp__row" key={key}><span>{label}</span><span>{diagnostics[key]}</span></div>)}
+        </>}
+        <button type="button" className="au-button au-button--sm" onClick={()=>void refreshDiagnostics()}>Refresh diagnostics</button>
+        {diagnosticStatus&&<p role="status">{diagnosticStatus}</p>}
+      </details>
     </>}
   </details>;
 }

@@ -138,6 +138,21 @@ class SceneToolsContract(unittest.TestCase):
         self.assertNotIn("resetPhysical()", web[cancel:rejected])
         self.assertIn("if(!cancel&&epoch===queueEpoch.current)", web)
 
+    def test_idle_recovery_and_diagnostic_ownership(self):
+        host = read("apps/studio-native/StudioHost.cpp")
+        web = read("apps/studio-web/src/components/ViewportPlaceholder.tsx")
+        panel = read("apps/studio-web/src/panels/PreviewInputSettings.tsx")
+        self.assertIn("available&&sceneInputGeneration_.mayRecover(sender)", host)
+        self.assertIn("sceneInputGeneration_.noteOverflow();", host)
+        self.assertIn("sceneInputGeneration_.noteRecovery();", host)
+        self.assertIn('result.set("captureDiagnostics",std::move(diagnostics))', host)
+        self.assertIn("await recoverIdle(acquired,epoch);", web)
+        self.assertIn("await recoverIdle(result,epoch);", web)
+        self.assertIn("padNeedsNeutral.current=true", web)
+        self.assertIn("element.current.releasePointerCapture(id)", web)
+        self.assertIn("Scene InputFlow diagnostics", panel)
+        self.assertIn("invoke('studio.sceneInput.get',{})", panel)
+
 class WebRobustnessContract(unittest.TestCase):
     def test_property_field_hooks_before_early_returns(self):
         src = read("apps/studio-web/src/components/PropertyField.tsx")
