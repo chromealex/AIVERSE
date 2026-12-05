@@ -47,8 +47,8 @@ inline Json communityPresentation(g::GameCore& game,Simulation& sim,std::uint8_t
         std::string action="Idle";
         if(orders&&!orders->queue.empty()){
             const auto& order=orders->queue.front();
-            if(order.type==g::OrderType::Gather)action="Gathering";
-            else if(order.type==g::OrderType::Return)action="Returning";
+            if(order.type==g::OrderType::Gather)action="Gather order";
+            else if(order.type==g::OrderType::Return)action="Return order";
             else action="Other order";
         }
         row.set("action",Json::string(action));
@@ -113,13 +113,27 @@ inline Json communityPresentation(g::GameCore& game,Simulation& sim,std::uint8_t
             genomes.push(std::move(row));
         }out.set("genomes",std::move(genomes));
     }
-    auto journal=Json::array();
+    // Merge recent committed events for presentation only. Stable tick sort
+    // is not a claim about causal ordering between different owner journals.
+    struct Timeline {std::uint32_t tick{},kind{};std::int64_t value{};};
+    std::vector<Timeline> timeline;
     const auto& rows=story->quests.journal;
-    for(std::size_t i=rows.size()>6?rows.size()-6:0;i<rows.size();++i){
-        auto row=Json::object();row.set("tick",num(rows[i].tick));
-        row.set("kind",num(static_cast<unsigned>(rows[i].kind)));row.set("value",num(rows[i].value));
-        journal.push(std::move(row));
-    }out.set("journal",std::move(journal));
+    for(std::size_t i=rows.size()>6?rows.size()-6:0;i<rows.size();++i)
+        timeline.push_back({rows[i].tick,static_cast<std::uint32_t>(rows[i].kind),rows[i].value});
+    if(const auto* events=w.tryGetConst<AiEmergentStoryComponent>(base);events&&validAiEmergentStory(*events)){
+        const auto& history=events->history.events;
+        for(std::size_t i=history.size()>6?history.size()-6:0;i<history.size();++i)
+            if(history[i].kind==1&&history[i].object==base.packed())timeline.push_back({history[i].tick,8,0});
+    }
+    for(const auto& [key,at]:story->narrative.taken)
+        if(key.first==1&&key.second>=1&&key.second<=3)timeline.push_back({at,9,key.second});
+    std::stable_sort(timeline.begin(),timeline.end(),[](const auto& a,const auto& b){return a.tick<b.tick;});
+    auto journal=Json::array();
+    for(std::size_t i=timeline.size()>6?timeline.size()-6:0;i<timeline.size();++i){
+        const auto& e=timeline[i];auto row=Json::object();row.set("tick",num(e.tick));
+        row.set("kind",num(e.kind));row.set("value",num(e.value));journal.push(std::move(row));
+    }
+    out.set("journal",std::move(journal));
     return out;
 }
 } // namespace ai_gather_demo
