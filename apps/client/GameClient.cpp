@@ -1952,7 +1952,8 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
     if(kind==livepatch::Kind::PresentationSettings)
         return std::make_unique<livepatch::PrismaAdapter>([this](const livepatch::PrismaCandidate& candidate){
             return prepareLivePatchPrisma(candidate);
-        },[this](const livepatch::PrismaOutputCandidate& candidate){return prepareLivePatchPrismaOutput(candidate);});
+        },[this](const livepatch::PrismaOutputCandidate& candidate){return prepareLivePatchPrismaOutput(candidate);},
+        [this](const livepatch::PrismaHdrCandidate& candidate){return prepareLivePatchPrismaHdr(candidate);});
     if(kind==livepatch::Kind::Texture)
         return std::make_unique<livepatch::TextureGraphAdapter>(
             [this](livepatch::MaterialAddress a,const livepatch::TextureCandidate& candidate){
@@ -2232,6 +2233,36 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchPrismaOutp
     return transaction;
 }
 
+std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchPrismaHdr(const livepatch::PrismaHdrCandidate& candidate){
+    using namespace livepatch;
+    if(!canRenderPausedPresentation()||!dev_||!dev_->gpuHealthy()||
+       !gpuDeviceLease_.validFor(*dev_)||runtimeTextureTask_||livePatchAppearanceActive_)return {};
+    const auto old=prisma_.liveTuning().hdrTarget();
+    if(!old||old->publication!=candidate.publication||old->version!=candidate.version||
+       old->view!=3ULL||old->version>UINT64_MAX-2||old->mode==candidate.mode)return {};
+    auto* const owner=sim_.get();const auto tick=owner->tick();
+    auto safe=[this,owner,tick]{
+        return livePatchAppearanceActive_&&sim_.get()==owner&&sim_->tick()==tick&&
+            canRenderPausedPresentation()&&dev_&&dev_->gpuHealthy()&&gpuDeviceLease_.validFor(*dev_);
+    };
+    auto transaction=std::make_unique<TexturePreparation>(
+        [this,candidate,safe]{
+            if(!safe())return Preparation::Failed;
+            return prisma_.prepareLiveHdr(candidate.publication,candidate.version,candidate.mode)?Preparation::Ready:Preparation::Failed;
+        },
+        [this,candidate,safe]{
+            if(!safe())return Mutation::Unchanged;
+            return prisma_.publishLiveHdr(candidate.publication,candidate.version,candidate.mode)?Mutation::Done:Mutation::Unchanged;
+        },
+        [this,old=*old,safe]{
+            if(!safe())return Mutation::Unchanged;
+            return prisma_.restoreLiveHdr(old.publication,old.version+1,old)?Mutation::Done:Mutation::Unchanged;
+        },
+        [this]{prisma_.releaseLiveHdrReserve();livePatchAppearanceActive_=false;});
+    livePatchAppearanceActive_=true;
+    return transaction;
+}
+
 std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchShader(
         livepatch::MaterialAddress a,const livepatch::ShaderCandidate& candidate) {
     using namespace livepatch;
@@ -2435,6 +2466,12 @@ std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,con
     }
     std::string out="\nLivePatch Material targets (resident shared type/choice appearance, not per-entity; projected candidates only):\n";
     std::size_t count=0;
+    if(const auto& t=prisma_.liveTuning().hdrTarget();t){
+        Json row=Json::object();row.set("publication",Json::string(std::to_string(t->publication)));
+        row.set("version",Json::string(std::to_string(t->version)));row.set("mode",Json::string(render::prismaLiveHdrName(t->mode)));
+        row.set("hdr",Json::fromBool(t->hdr));row.set("width",Json::number(int64_t(t->width)));row.set("height",Json::number(int64_t(t->height)));
+        out+="\nPRISMA HDR format: prisma-hdr:"+std::to_string(t->publication)+" "+row.dump(-1)+"\n";++count;
+    }
     if(const auto& t=prisma_.liveTuning().outputTarget();t){
         Json row=Json::object();row.set("publication",Json::string(std::to_string(t->publication)));
         row.set("version",Json::string(std::to_string(t->version)));row.set("values",t->values);

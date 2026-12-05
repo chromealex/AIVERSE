@@ -427,6 +427,10 @@ public:
     const PrismaSettings& baseSettings() const { return baseSettings_; }
     void enableLiveTuning(uint64_t view){liveTuning_.enable(view);}
     const PrismaLiveTuning& liveTuning()const noexcept{return liveTuning_;}
+    bool prepareLiveHdr(uint64_t publication,uint64_t version,HdrMode mode);
+    bool publishLiveHdr(uint64_t publication,uint64_t version,HdrMode mode);
+    bool restoreLiveHdr(uint64_t publication,uint64_t version,const PrismaHdrLiveTarget& prior);
+    void releaseLiveHdrReserve()noexcept{liveHdrReleaseRequested_=true;}
     bool publishLiveOutput(uint64_t publication,uint64_t version,const Json& patch){return liveTuning_.publishOutput(publication,version,patch);}
     bool restoreLiveOutput(uint64_t publication,uint64_t version,const Json& prior){return liveTuning_.restoreOutput(publication,version,prior);}
     bool publishLiveTuning(uint64_t publication,uint64_t version,PrismaType type,const Json& patch){
@@ -806,6 +810,8 @@ private:
 
     PrismaSettings baseSettings_;
     PrismaLiveTuning liveTuning_;
+    bool liveHdrReleaseRequested_=false;
+    void collectLiveHdrReserve();
     PrismaQuality quality_ = PrismaQuality::Medium;
     bool enabled_ = true;
     bool hdrFrame_ = false, sceneReady_ = false;

@@ -113,3 +113,7 @@ Use Kind PresentationSettings, prisma:PUBLICATION, exact {publication,version,ef
 
 ### PRISMA HDR output policy
 Use prisma-output:PUBLICATION and strict partial toneMapping/manualExposure/manualEV fields. Keep native/profile inheritance untouched; apply in HDR composite, preserve valid auto history during live manual override, reuse valid meter on pending return to auto. Require actual HDR composite and exposure receipt if edited. Do not equate operator toggle with HDR allocation switch. See LivePatch Stage 26; native acceptance/catalog verification pending.
+
+
+### PRISMA HDR format migration
+Use prisma-hdr:PUBLICATION only for listed fixed-resolution compatible views. Preflight opposite color format, existing depth and base composite before publication; keep both scene colors until preview/rollback resolved and fence-retire unused reserve. Other post targets remain lazy; verify actual format and same dimensions/tier plus compatible encoded passes, never accept fallback. No temporal/upscale/compositor/sky/fog/underwater migration in this stage. See LivePatch Stage 27; native acceptance/catalog verification pending.

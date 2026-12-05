@@ -182,3 +182,7 @@ MARKUP exports primary-camera resident encoded post effects with exact publicati
 
 ## Stage 27 — HDR output proposals
 MARKUP exports prisma-output:PUBLICATION with manual availability, toneMapping and exposure values from encoded HDR view. Existing authenticated transaction, shared revision, sparse rollback and HDR/exposure receipt. See LivePatch Stage 26. HDR format switching and graph migration pending.
+
+
+## Stage 28 — HDR format proposals
+MARKUP exports prisma-hdr:PUBLICATION for eligible fixed-size primary views. Same authenticated transaction with on/off/auto, alternate scene-color preparation, existing resource fences, strict format/size/pass receipt and inherited-mode rollback. See LivePatch Stage 27. Native acceptance pending.

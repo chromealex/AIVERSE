@@ -79,6 +79,35 @@ int main() {
             expect(!validPrismaOutputValues(Json::parse(R"({"toneMapping":1})")),"strict tone bool");
             expect(livepatch::parsePrismaOutputAddress("prisma-output:19")==19&&!livepatch::parsePrismaOutputAddress("prisma-output:019"),"output address");
         }
+        {
+            PrismaLiveTuning hdr;hdr.enable(3);auto current=profile;
+            expect(prismaLiveHdrCompatible(current,PrismaQuality::High),"fixed compatible HDR chain");
+            expect(!prismaLiveHdrCompatible(current,PrismaQuality::Low),"low tier excluded");
+            auto temporal=current;temporal.effects.push_back(defaultPrismaEffect(PrismaType::TemporalResolve));
+            expect(!prismaLiveHdrCompatible(temporal,PrismaQuality::High),"temporal migration excluded");
+            expect(prismaLiveHdrReserveBounded(1920,1080)&&!prismaLiveHdrReserveBounded(8192,8192),"HDR reserve bound");
+            hdr.apply(3,current);hdr.completeHdr(3,HdrMode::On,true,true,1920,1080,PrismaQuality::High);
+            const auto oldHdr=hdr.hdrTarget();expect(bool(oldHdr),"HDR format target");
+            if(oldHdr){
+                expect(hdr.publishHdr(oldHdr->publication,oldHdr->version,HdrMode::Off),"HDR switch publication");
+                auto other=profile;hdr.apply(4,other);expect(other.hdr==HdrMode::On,"unrelated view unchanged");
+                current=profile;hdr.apply(3,current);expect(current.hdr==HdrMode::Off&&profile.hdr==HdrMode::On,"HDR overlay only");
+                hdr.completeHdr(3,HdrMode::Off,true,true,1920,1080,PrismaQuality::High);
+                expect(!hdr.ready(),"wrong actual format refused");
+                hdr.completeHdr(3,HdrMode::Off,false,true,1280,720,PrismaQuality::High);
+                expect(!hdr.ready(),"changed dimensions refused");
+                hdr.completeHdr(3,HdrMode::Off,false,false,1920,1080,PrismaQuality::High);
+                expect(!hdr.ready(),"failed composite refused");
+                hdr.completeHdr(3,HdrMode::Off,false,true,1920,1080,PrismaQuality::High);
+                expect(hdr.ready(),"SDR receipt verified");
+                expect(hdr.restoreHdr(oldHdr->publication,oldHdr->version+1,*oldHdr),"restore inherited HDR mode");
+                current=profile;hdr.apply(3,current);expect(current.hdr==HdrMode::On,"HDR rollback inheritance");
+                hdr.completeHdr(3,HdrMode::On,true,true,1920,1080,PrismaQuality::High);
+                expect(hdr.ready(),"HDR rollback verified");
+            }
+            expect(!parsePrismaLiveHdr("HDR")&&parsePrismaLiveHdr("auto")==HdrMode::Auto,"strict HDR mode");
+            expect(livepatch::parsePrismaHdrAddress("prisma-hdr:19")==19&&!livepatch::parsePrismaHdrAddress("prisma-hdr:019"),"HDR format address");
+        }
         expect(!livepatch::parsePrismaAddress("prisma:01")&&livepatch::parsePrismaAddress("prisma:19")==19,"strict PRISMA address");
         const std::string payload=R"({"publication":"19","version":"2","effect":"bloom","values":{"intensity":1.2}})";
         auto candidate=livepatch::parsePrismaCandidate(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(payload.data()),payload.size()));

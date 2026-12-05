@@ -95,6 +95,51 @@ inline bool validPrismaOutputValues(const Json& values,bool allowEmpty=false){
     }
     return true;
 }
+inline const char* prismaLiveHdrName(HdrMode mode)noexcept{
+    return mode==HdrMode::On?"on":mode==HdrMode::Off?"off":"auto";
+}
+inline std::optional<HdrMode> parsePrismaLiveHdr(std::string_view mode)noexcept{
+    if(mode=="on")return HdrMode::On;
+    if(mode=="off")return HdrMode::Off;
+    if(mode=="auto")return HdrMode::Auto;
+    return {};
+}
+// Deliberately fixed-resolution and topology-compatible. AutoExposure is
+// the only HDR-only effect allowed: its absence in SDR is intentional.
+inline bool prismaLiveHdrCompatible(const PrismaSettings& s,PrismaQuality q){
+    if(!s.enabled||s.compositor||q<=PrismaQuality::Low)return false;
+    bool sdrEffect=false;
+    for(const auto* effect:s.activeAt(q)){
+        switch(effect->type){
+        case PrismaType::AutoExposure:break;
+        case PrismaType::ColorGrade:case PrismaType::Bloom:case PrismaType::Vignette:
+        case PrismaType::Sharpen:case PrismaType::Fade:case PrismaType::Letterbox:
+        case PrismaType::ChromaticAberration:case PrismaType::Posterize:
+            sdrEffect=true;break;
+        default:return false;
+        }
+    }
+    return sdrEffect;
+}
+inline bool prismaLiveHdrReserveBounded(int w,int h)noexcept{
+    // One additional full-size RGBA16F color, at most 64 MiB.
+    return w>0&&h>0&&uint64_t(w)*uint64_t(h)<=uint64_t(64)*1024*1024/8;
+}
+struct PrismaHdrLiveTarget {
+    uint64_t publication=0,version=0,view=0;
+    HdrMode mode=HdrMode::Auto;
+    std::optional<HdrMode> priorOverride;
+    bool hdr=false;
+    int width=0,height=0;
+    PrismaQuality quality=PrismaQuality::Off;
+};
+struct PrismaHdrReceipt {
+    bool hdr=false;int width=0,height=0;
+    PrismaQuality quality=PrismaQuality::Off;
+    bool matches(bool actual,int w,int h,PrismaQuality q)const noexcept{
+        return hdr==actual&&width==w&&height==h&&quality==q;
+    }
+};
 struct PrismaOutputLiveTarget {
     uint64_t publication=0,version=0,view=0;
     Json values,priorOverride;
@@ -116,15 +161,39 @@ public:
             if(serial_.compare_exchange_weak(n,n+1,std::memory_order_relaxed)){publication_=n+1;return;}
         }
     }
-    void reset()noexcept{publication_=0;version_=1;view_=0;applied_=false;overrides_.clear();observed_.clear();pending_.reset();outputOverride_={};outputObserved_.reset();outputPending_=outputManualPending_=false;}
+    void reset()noexcept{publication_=0;version_=1;view_=0;applied_=false;overrides_.clear();observed_.clear();pending_.reset();outputOverride_={};outputObserved_.reset();outputPending_=outputManualPending_=false;hdrOverride_.reset();hdrObserved_.reset();hdrPending_.reset();}
     void retireView(uint64_t view)noexcept{if(publication_&&view==view_)reset();}
-    void invalidateObservation()noexcept{observed_.clear();outputObserved_.reset();applied_=false;}
+    void invalidateObservation()noexcept{observed_.clear();outputObserved_.reset();hdrObserved_.reset();applied_=false;}
     const std::vector<PrismaLiveTarget>& targets()const noexcept{return observed_;}
     std::optional<PrismaLiveTarget> target(uint64_t publication,PrismaType type)const{
         for(const auto& t:observed_)if(t.publication==publication&&t.version==version_&&t.type==type)return t;
         return {};
     }
     const std::optional<PrismaOutputLiveTarget>& outputTarget()const noexcept{return outputObserved_;}
+    const std::optional<PrismaHdrLiveTarget>& hdrTarget()const noexcept{return hdrObserved_;}
+    bool hdrPending()const noexcept{return hdrPending_.has_value();}
+    bool hdrExposureHold(uint64_t view)const noexcept{return outputApplies(view)&&(hdrPending_||hdrOverride_);}
+    bool publishHdr(uint64_t publication,uint64_t version,HdrMode mode){
+        if(!hdrObserved_||hdrObserved_->publication!=publication||version_!=version||version>UINT64_MAX-2||!ready()||
+           (mode!=HdrMode::On&&mode!=HdrMode::Off&&mode!=HdrMode::Auto))return false;
+        const auto old=*hdrObserved_;
+        hdrOverride_=mode;++version_;
+        hdrPending_=PrismaHdrReceipt{hdrAtQuality(mode,old.quality,true),old.width,old.height,old.quality};
+        invalidateObservation();return true;
+    }
+    bool restoreHdr(uint64_t publication,uint64_t version,const PrismaHdrLiveTarget& prior){
+        if(!publication||publication!=publication_||prior.publication!=publication||prior.view!=view_||
+           version!=version_||version==UINT64_MAX)return false;
+        hdrOverride_=prior.priorOverride;++version_;
+        hdrPending_=PrismaHdrReceipt{prior.hdr,prior.width,prior.height,prior.quality};
+        invalidateObservation();return true;
+    }
+    void completeHdr(uint64_t view,HdrMode mode,bool actual,bool accepted,int w,int h,PrismaQuality q){
+        if(!outputApplies(view)||!accepted||!prismaLiveHdrReserveBounded(w,h)||
+           actual!=hdrAtQuality(mode,q,true))return;
+        if(hdrPending_&&!hdrPending_->matches(actual,w,h,q))return;
+        hdrPending_.reset();hdrObserved_=PrismaHdrLiveTarget{publication_,version_,view_,mode,hdrOverride_,actual,w,h,q};
+    }
     bool outputApplies(uint64_t view)const noexcept{return applied_&&publication_&&view==view_;}
     bool hasManualOverride(uint64_t view)const noexcept{return outputApplies(view)&&(outputOverride_.has("manualExposure")||outputOverride_.has("manualEV"));}
     bool outputManualMode(uint64_t view,bool inherited)const{
@@ -139,7 +208,7 @@ public:
     bool outputExposurePending(uint64_t view)const noexcept{return outputApplies(view)&&outputManualPending_;}
     bool publishOutput(uint64_t publication,uint64_t version,const Json& patch){
         if(!outputObserved_||outputObserved_->publication!=publication||version_!=version||version>UINT64_MAX-2||
-           pending_||outputPending_||!validPrismaOutputValues(patch))return false;
+           pending_||outputPending_||hdrPending_||!validPrismaOutputValues(patch))return false;
         const bool exposure=patch.has("manualExposure")||patch.has("manualEV");
         if(exposure&&!outputObserved_->manualAvailable)return false;
         const bool manual=patch.has("manualExposure")?patch.getBool("manualExposure"):outputObserved_->values.getBool("manualExposure");
@@ -167,7 +236,7 @@ public:
     }
     bool publish(uint64_t publication,uint64_t version,PrismaType type,const Json& patch){
         const auto old=target(publication,type);
-        if(!old||old->version!=version||version>UINT64_MAX-2||pending_||outputPending_||
+        if(!old||old->version!=version||version>UINT64_MAX-2||pending_||outputPending_||hdrPending_||
            !validPrismaLiveValues(type,patch))return false;
         Json next=old->priorOverride;
         for(const auto& [key,v]:patch.members())next.set(key,v);
@@ -186,7 +255,8 @@ public:
     void apply(uint64_t view,PrismaSettings& settings){
         applied_=false;
         if(!publication_||view!=view_)return;
-        observed_.clear();outputObserved_.reset();applied_=true;
+        observed_.clear();outputObserved_.reset();hdrObserved_.reset();applied_=true;
+        if(hdrOverride_)settings.hdr=*hdrOverride_;
         for(auto& effect:settings.effects){
             const auto it=overrides_.find(effect.type);
             if(it!=overrides_.end()&&!applyPrismaLiveValues(effect,it->second))applied_=false;
@@ -206,7 +276,7 @@ public:
             if(pending_&&*pending_==effect.type)pending_.reset();
         }
     }
-    bool ready()const noexcept{return !pending_&&!outputPending_;}
+    bool ready()const noexcept{return !pending_&&!outputPending_&&!hdrPending_;}
 private:
     inline static std::atomic<uint64_t> serial_{0};
     uint64_t publication_=0,version_=1,view_=0;
@@ -217,5 +287,8 @@ private:
     Json outputOverride_;
     std::optional<PrismaOutputLiveTarget> outputObserved_;
     bool outputPending_=false,outputManualPending_=false;
+    std::optional<HdrMode> hdrOverride_;
+    std::optional<PrismaHdrLiveTarget> hdrObserved_;
+    std::optional<PrismaHdrReceipt> hdrPending_;
 };
 } // namespace aiverse::render
