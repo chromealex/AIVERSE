@@ -23,7 +23,8 @@
     "examples/native/universal_ai_gather/game.json",
     "examples/native/universal_ai_gather/README.md",
     "tests/ecs_ai_gather_gamecore_test.cpp",
-    "docs/agent-handoffs/ai-living-world-integration-stage6b-20261205.md"
+    "docs/agent-handoffs/ai-living-world-integration-stage6b-20261205.md",
+    "docs/agent-handoffs/ai-living-world-integration-stage6c1-20261205.md"
   ],
   "traits": {
     "editable": true,
@@ -34,7 +35,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 6a source binds actual native movement receipt and physical arrival to Prediction, Counterfactual and existing online Learned; earlier collective group, motivation, memory, personality and LOD remain active. Stage 6b planned: extend existing Gather Lab with optional persistent organization, actual deposit/termination-driven culture and SOCIETY, repeatable finite work quota, role- and learned-practice-biased slot ranking under existing reservation/economy owners. Stage 6b source: native Gather Lab depot organization, leader election, appointments, expiring delegation, real deposit/termination culture receipts, individual preference/affect, SOCIETY message propagation and actual slot utility bias.",
+      "note": "Stage 6a source binds actual native movement receipt and physical arrival to Prediction, Counterfactual and existing online Learned; earlier collective group, motivation, memory, personality and LOD remain active. Stage 6b planned: extend existing Gather Lab with optional persistent organization, actual deposit/termination-driven culture and SOCIETY, repeatable finite work quota, role- and learned-practice-biased slot ranking under existing reservation/economy owners. Stage 6b source: native Gather Lab depot organization, leader election, appointments, expiring delegation, real deposit/termination culture receipts, individual preference/affect, SOCIETY message propagation and actual slot utility bias. Stage 6c1 source: firsthand intelligence receipts, current SOCIETY-gated assessment, canonical deposit event story history; no narrative owner dispatch.",
       "evidence": []
     },
     "architecture": {
@@ -49,7 +50,7 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "Existing behavior skill extended for stage 6a/6b; full generator/check deferred.",
+      "note": "Behavior skill and catalog updated through stage 6c1; generator/check not run.",
       "evidence": []
     },
     "mcp": {
@@ -69,7 +70,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Uses existing persistent governance, culture, personality, memory, SOCIETY and gather state; verification deferred.",
+      "note": "Uses existing persistent governance, culture, personality, memory, SOCIETY and gather state; verification deferred. Existing intelligence and emergent story components attached; persistence acceptance pending.",
       "evidence": []
     },
     "graphs": {
@@ -79,7 +80,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Stage 6b fixed 3 workers, 2 nodes, 4 visits at 384 credits; path measurement and cultural intake outside grant. No measured performance.",
+      "note": "Stage 6c1 reserves 449 credits per visit, 1796 total for four participants; intelligence cap 65, event collection outside decision grant. No measured performance.",
       "evidence": []
     },
     "platforms": {
@@ -109,10 +110,11 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 6a and 6b source, setup and limitations documented.",
+      "note": "Stage 6a, 6b, and 6c1 source and limitations documented.",
       "evidence": [
         "docs/agent-handoffs/ai-living-world-integration-stage6a-20261205.md",
-        "docs/agent-handoffs/ai-living-world-integration-stage6b-20261205.md"
+        "docs/agent-handoffs/ai-living-world-integration-stage6b-20261205.md",
+        "docs/agent-handoffs/ai-living-world-integration-stage6c1-20261205.md"
       ]
     },
     "documentation": {
@@ -120,7 +122,8 @@
       "note": "Feature-first; acceptance deferred.",
       "evidence": [
         "docs/agent-handoffs/ai-living-world-integration-stage6a-20261205.md",
-        "docs/agent-handoffs/ai-living-world-integration-stage6b-20261205.md"
+        "docs/agent-handoffs/ai-living-world-integration-stage6b-20261205.md",
+        "docs/agent-handoffs/ai-living-world-integration-stage6c1-20261205.md"
       ]
     },
     "publishing": {
