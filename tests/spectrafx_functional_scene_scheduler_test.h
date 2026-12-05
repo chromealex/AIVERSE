@@ -15,6 +15,9 @@ template<class Check> void sceneSchedulerContracts(Check check){
     std::vector<SceneFunctionalSource> rows{{"a","light",1,{0,0,0},1},{"b","light",1,{.4f,0,0},1}};
     check(scheduler.synchronize(rows)&&scheduler.size()==2);
     render::mat4 vp;ScreenQualityPolicy policy;SceneFunctionalPlan a,b;
+    check(sceneFunctionalCoverage({-.5f,-.5f,-1},{.5f,.5f,1},vp)==1);
+    check(sceneFunctionalCoverage({0,-.5f,-1},{2,.5f,1},vp)==.5f);
+    check(sceneFunctionalCoverage({2,2,-1},{3,3,1},vp)==0);
     check(scheduler.plan(vp,{0,0,-1},800,600,policy,64,2,a)&&a.count==2&&a.seconds[0]==0&&a.seconds[1]==0);
     scheduler.advance(.1f);scheduler.advance(.1f);
     rows[0].anchor.x=.1f;check(scheduler.synchronize(rows));
