@@ -6009,6 +6009,97 @@ TEST(lighting_quality_governor) {
     CHECK(rec.shadows() + rec.lights() == std::min(afterDrop + 2, 4));
 }
 
+// #312: an absolute slow-frame bound (a device slow from its first frame) and the material tier in the ladder.
+// Synthetic frame-time sequences only (CPU, no GPU).
+TEST(lighting_quality_governor_absolute_materials) {
+    using render::QualityGovernor;
+    struct Tiers { int s, l, m; bool operator==(const Tiers&) const = default; };
+    auto tiers = [](const QualityGovernor& g) { return Tiers{g.shadows(), g.lights(), g.materials()}; };
+    // frame time may depend on the applied tiers; returns every change in order
+    auto run = [&](QualityGovernor& g, double seconds, auto frameMs) {
+        std::vector<Tiers> changes;
+        for (double t = 0; t < seconds;) {
+            const double ms = frameMs(g);
+            if (g.update(ms / 1000.0)) changes.push_back(tiers(g));
+            t += ms / 1000.0;
+        }
+        return changes;
+    };
+    auto constant = [](double ms) { return [ms](const QualityGovernor&) { return ms; }; };
+    CHECK(QualityGovernor::kAbsoluteSlowMs > 33.4f && QualityGovernor::kAbsoluteSlowMs <= 50.0f);
+
+    // a phone on medium tiers (shadows 2, lights 2, materials medium) at 68 ms from the first frame: it used to
+    // keep its tiers for the whole match (its best frame was 68 ms); now it steps, materials on the second step
+    QualityGovernor slow;
+    slow.reset(2, 2, 1);
+    auto steps = run(slow, 16, constant(68));
+    CHECK(steps.size() == 2);
+    CHECK(steps.size() == 2 && steps[0] == (Tiers{1, 2, 1}) && steps[1] == (Tiers{1, 2, 0}));
+    run(slow, 44, constant(68));
+    CHECK((tiers(slow) == Tiers{1, 1, 0}) && slow.stepsDown() == 3 && slow.netStepsDown() == 3 && slow.lastChangeDown());
+    CHECK(run(slow, 60, constant(68)).empty());          // the floor: shadows, lights and materials low, nothing off
+    // a step that brought nothing is measured (0 %) and not taken back
+    CHECK(slow.hasStepGain() && std::fabs(slow.lastStepGainPct()) < 1.0f && slow.windowMeanMs() > 67 && slow.windowMeanMs() < 69);
+
+    // a 30 fps display cap never steps, with or without materials in the ladder; neither does a steady 45 ms
+    for (double ms : {33.3, 45.0}) {
+        QualityGovernor capped;
+        capped.reset(2, 2, 1);
+        CHECK(run(capped, 60, constant(ms)).empty() && (tiers(capped) == Tiers{2, 2, 1}));
+    }
+    // just over the bound steps
+    QualityGovernor over;
+    over.reset(2, 2, 1);
+    CHECK(!run(over, 60, constant(52)).empty() && (tiers(over) == Tiers{1, 1, 0}));
+
+    // the whole ladder from desktop tiers: top tier of each first, lights to low last
+    QualityGovernor desk;
+    desk.reset(3, 3, 2);
+    const auto ladder = run(desk, 80, constant(60));
+    const std::vector<Tiers> expected{{3, 2, 2}, {2, 2, 2}, {2, 2, 1}, {1, 2, 1}, {1, 2, 0}, {1, 1, 0}};
+    CHECK(ladder == expected);
+
+    // materials out of the ladder (reset without a material tier): the old order, materials stay -1
+    QualityGovernor legacy;
+    legacy.reset(3, 3);
+    const auto legacySteps = run(legacy, 80, constant(60));
+    const std::vector<Tiers> legacyExpected{{3, 2, -1}, {2, 2, -1}, {1, 2, -1}, {1, 1, -1}};
+    CHECK(legacySteps == legacyExpected);
+
+    // a weak phone that already starts on low tiers (Mali-T: low materials) has nothing to give: no change
+    QualityGovernor weak;
+    weak.reset(1, 1, 0);
+    CHECK(run(weak, 60, constant(68)).empty());
+
+    // the player picked a tier: hands off, also at 68 ms
+    QualityGovernor locked;
+    locked.reset(2, 2, 1);
+    locked.lock();
+    CHECK(run(locked, 60, constant(68)).empty() && (tiers(locked) == Tiers{2, 2, 1}));
+
+    // the material tier is what this device waits for: 68 ms until materials go low, then 30 ms. The step is
+    // measured as a gain, the shadow step before it as none; after a long fast stretch materials come back first
+    QualityGovernor fill;
+    fill.reset(2, 2, 1);
+    auto fillMs = [](const QualityGovernor& g) { return g.materials() == 0 ? 30.0 : 68.0; };
+    const auto fillSteps = run(fill, 22, fillMs);
+    CHECK(fillSteps.size() == 2 && (tiers(fill) == Tiers{1, 2, 0}));
+    CHECK(fill.hasStepGain() && fill.lastStepGainPct() > 50.0f && fill.lastStepGainPct() < 60.0f);
+    const auto back = run(fill, 28, fillMs);              // ~32 s fast after the step: one step back, materials first
+    CHECK(back.size() == 1 && back[0] == (Tiers{1, 2, 1}) && !fill.lastChangeDown() && fill.netStepsDown() == 1);
+    const auto again = run(fill, 10, fillMs);             // slow again on medium materials: down again
+    CHECK(again.size() == 1 && again[0] == (Tiers{1, 2, 0}) && fill.stepsUp() == 1);
+
+    // deterministic: the same frame-time sequence gives the same changes
+    auto noisy = [](uint32_t seed) {
+        return [seed](const QualityGovernor&) mutable { seed = seed * 1664525u + 1013904223u; return 40.0 + double(seed >> 24) / 255.0 * 40.0; };
+    };
+    QualityGovernor a, b;
+    a.reset(3, 3, 2); b.reset(3, 3, 2);
+    const auto ra = run(a, 90, noisy(7)), rb = run(b, 90, noisy(7));
+    CHECK(!ra.empty() && ra == rb && a.stepsDown() == b.stepsDown() && a.stepsUp() == b.stepsUp());
+}
+
 // ---------------- Native plugins bridge, store and ads services (platforms agent) ----------------
 #include "engine/platform/PluginJson.h"
 #include "engine/platform/Plugins.h"

@@ -495,7 +495,7 @@ texture quel que soit le nombre de lumières. Niveaux : `off`, `low` (carte 128�
 (256²), `high` (+ 8 lumières par pixel avec spéculaire). Choisi selon le GPU, comme les ombres ; à la main :
 `AIVERSE_LIGHTS=…`. Si les images dépassent durablement le budget en partie, le client abaisse lumières et ombres par paliers
 (le plus coûteux et le moins visible d’abord) et remonte d’un palier après une bataille intense ; choisir les ombres à la main
-dans le menu désactive ce mécanisme (`AIVERSE_ADAPTIVE=off`).
+dans le menu désactive ce mécanisme (`AIVERSE_ADAPTIVE=off`). Le niveau des matériaux fait aussi partie des paliers (après les niveaux hauts des ombres et des lumières, avant leurs niveaux bas), et une image de plus de 50 ms compte comme hors budget même sur un appareil qui n’a jamais été plus rapide : un téléphone à 15 fps dès la première image baisse aussi ; une limite d’écran à 30 fps n’est pas touchée. Choisir les matériaux à la main dans le menu désactive aussi l’adaptation.
 
 - **Lumières des types et du combat** — `view.light` (feux de camp, forges, champignons lumineux), éclairs des tirs, impacts
   et explosions, lumière des projectiles (`attackLight`, `projectileLight`, `hitLight`, `deathLight`), lumière des capacités

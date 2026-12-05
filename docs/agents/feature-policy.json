@@ -155,6 +155,7 @@
     "aiverse-agent-bridge": {"requires": [], "roadmap": {"system": "studio", "id": "aiverse-agent-bridge"}, "api_paths": ["tools/agent_bridge/store.py", "tools/agent_bridge/server.py"]},
     "strata-debug-view-gcc-warning": {"requires": [], "roadmap": {"system": "render", "id": "strata-debug-view-gcc-warning"}, "api_paths": []},
     "quality-governor-clamped-long-frames": {"requires": [], "roadmap": {"system": "render", "id": "quality-governor-clamped-long-frames"}, "api_paths": []},
+    "quality-governor-absolute-materials": {"requires": ["quality-governor-clamped-long-frames"], "roadmap": {"system": "render", "id": "quality-governor-absolute-materials"}, "api_paths": ["engine/render/QualityGovernor.h"]},
     "disabled-sim-adapters-build": {"requires": [], "roadmap": {"system": "build", "id": "disabled-sim-adapters-build"}, "api_paths": []},
     "light-grid-pcf-link-time": {"requires": [], "roadmap": {"system": "render", "id": "light-grid-pcf-link-time"}, "api_paths": []},
     "gles-light-grid-out-of-programs": {"requires": [], "roadmap": {"system": "render", "id": "gles-light-grid-out-of-programs"}, "api_paths": []},

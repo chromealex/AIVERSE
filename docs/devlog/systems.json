@@ -4177,6 +4177,16 @@
           "textEn": "The platform frame clock clamps dt to 0.25 s, so such a frame reached the governor as exactly 250 ms and its test `ms > 250` never held: the device kept its tiers. The test is now `>=`."
         },
         {
+          "id": "quality-governor-absolute-materials",
+          "status": "in-progress",
+          "date": "2026-12-05",
+          "target": null,
+          "title": "Регулятор качества понижает уровни на устройстве, медленном с первого кадра, и управляет уровнем материалов",
+          "titleEn": "The quality governor steps down on a device that is slow from its first frame and manages the material tier",
+          "text": "Кадр длиннее 50 мс считается медленным на любом устройстве (ограничение 30 fps не трогается), уровень материалов вошёл в ступени после верхних уровней теней и света. Issue #312.",
+          "textEn": "A frame over 50 ms counts as slow on any device (a 30 fps cap is left alone), and the material tier (also the terrain shader tier) joined the ladder after the top shadow and light tiers. Issue #312."
+        },
+        {
           "id": "gles-light-grid-out-of-programs",
           "status": "in-progress",
           "date": "2026-12-04",
