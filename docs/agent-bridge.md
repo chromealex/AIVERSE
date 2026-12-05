@@ -2,6 +2,54 @@
 
 Universal development feedback and patch-proposal mailbox for packaged Debug games and AI agents. No model-provider-specific game code. MARKUP supplies captured evidence; LivePatch remains the only local publication/rollback authority. Agent Bridge does not execute received content, edit source files, start an AI turn, approve a patch or resume the simulation.
 
+## Run it on your computer (LAN, default)
+
+MARKUP in a Debug build hands the marked frame, the comment and the scene context to your agent by itself ("Send to Agent"); the agent's proposal comes back to the device for preview and accept/rollback. The bridge runs on **your own computer** (macOS, Linux, Windows), on the same local network as the phone or tablet. A remote HTTPS host is possible later (see the end of this section); LAN is the default.
+
+### What you need (tell the user before starting)
+
+- A **Debug** build with the bridge flags (`aiversebuild --config Debug --markup`, or MCP `build_start {"target":"android","markup":true}`). MARKUP and the bridge are never compiled into Release.
+- The computer running the bridge **stays on and awake** while you test (the macOS/Linux launcher keeps it awake with `caffeinate`/`systemd-inhibit` while it runs; Windows: disable sleep yourself).
+- The device is on the **same Wi-Fi/LAN** as that computer. **Mobile data does not work.** Guest Wi-Fi and networks with client/AP isolation block it, so do VPNs (on the phone or the computer) and corporate firewalls.
+- **Port**: TCP 8443 by default (`--port` / `AIVERSE_BRIDGE_PORT`). The computer's firewall must allow it (macOS asks once for Python: Allow; Windows: allow on Private networks).
+- **Certificate, first run**: the bridge creates a local certificate authority in its home folder and a server certificate for the computer's LAN address. Android Debug builds made with `--markup` (or `--bridge-ca`) trust that CA through a network security config in the **debug source set only** (`debug-overrides`); Release has none. Desktop Debug builds use the OS trust store: trust `ca.pem` from the bridge home once (macOS: Keychain Access, add to login keychain and set "Always Trust"; Windows: `certutil -user -addstore Root ca.pem`; Linux: your distribution's CA tool). iOS/Web need the same one-time trust on that device.
+- Python 3.10+ and `openssl` (macOS/Linux have it; on Windows Git for Windows ships it, or `pip install cryptography`). The MCP SDK for the agent side (`tools/agent_bridge/requirements.txt`) is installed by the launcher into a private venv on first run (needs internet once).
+
+### Start, pair, send
+
+1. **Start the bridge**: double-click `tools/agent_bridge/start-bridge.command` (macOS; `start-bridge.sh` on Linux, `start-bridge.cmd` on Windows) or run
+   `python3 tools/agent_bridge/run_bridge.py start --project "$PROJECT_ROOT"`.
+   It prints the bridge address (`https://<LAN address>:8443`), an 8-character **pairing code** (`ABCD-2345`, single use, 5 minutes), the network checklist and the CA fingerprint. `run_bridge.py pair` prints a new code; `run_bridge.py status` checks reachability.
+2. **Build** the Debug app against it: `aiversebuild --project "$PROJECT_ROOT" --target android --markup --config Debug` (`run_bridge.py build-args` prints the explicit `--bridge-origin/--bridge-build/--bridge-project/--bridge-ca` flags). The build id is the engine checkout's commit; restart the bridge after switching checkouts.
+3. **Connect the agent** (MCP, stdio, credential stays in a private file): the bridge writes `mcp.json` into its home. Claude Code: `claude mcp add-json aiverse-bridge "$(python3 -c 'import json,sys;print(json.dumps(json.load(open(sys.argv[1]))["mcpServers"]["aiverse-bridge"]))' "$BRIDGE_HOME/mcp.json")"`, or pass `--mcp-config "$BRIDGE_HOME/mcp.json"`. Other MCP clients: use the same command and arguments.
+4. **Pair** on the device: open the game, tap MARKUP, open "Agent Bridge (Send to Agent)", check the bridge address, type the code, tap Pair.
+5. **Send**: mark the frame, write what is wrong, tap **Send to Agent** (the primary button once paired; Copy/Save are under "More"). The status shows "Sent ... Waiting for the agent"; the agent's proposal and its short note appear inline by themselves.
+6. **Review**: Preview patch -> the paused frame is re-rendered with the change -> **Accept** or **Rollback** (or Reject). The result is reported back to the bridge as a receipt the agent can read (`livepatch_list_results`).
+
+### Agent wake-up (no typing)
+
+- **Local wake command (works today)**: `run_bridge.py start --wake claude` runs `claude -p "<follow the aiverse-markup-bridge skill for feedback $AIVERSE_FEEDBACK_ID>" --mcp-config mcp.json --allowedTools mcp__aiverse-bridge` on the bridge computer for every new feedback (single flight, coalesced, output in the private `wake.log`). `--wake "<command>"` runs any other agent CLI (no shell; `AIVERSE_FEEDBACK_ID` and `AIVERSE_BRIDGE_HOME` in its environment, no credential). `tools/agent_bridge/e2e_agent.py` is a scripted reference agent used by the device acceptance.
+- **Running agent session**: MCP tool `markup_wait_feedback {after, timeout_s}` long-polls (<=300 s) for new feedback and returns a cursor, so an agent loop reacts to "Send to Agent" without the user typing.
+- **Not possible**: pushing a message into an already open chat (claude.ai, ChatGPT, Cowork) from outside. A cloud scheduled task cannot reach a LAN bridge; it needs the remote HTTPS host below.
+
+### Troubleshooting by symptom (the device shows the same hints)
+
+| Symptom on the device | Cause and fix |
+|---|---|
+| "Cannot reach the bridge" / "did not answer in time" | Bridge not running or computer asleep; phone on mobile data, guest Wi-Fi, an isolated network or a VPN; the computer's address changed (edit "Bridge address" before pairing, or restart the bridge and rebuild); firewall blocks the port. `run_bridge.py status` on the computer checks the listener. |
+| "Pairing refused" | Code wrong, expired (5 min) or already used: `run_bridge.py pair`. Persisting: the app was built for another engine commit or project; rebuild with `--markup`. |
+| "Too many attempts" | 5 failed pairings per device (20 in total) within 5 minutes: wait, then use a new code. |
+| "Certificate refused by the device" | The app does not trust this bridge's CA (built without `--markup`/`--bridge-ca`, a Release build, or the bridge home was recreated): rebuild the Debug app. Desktop: trust `ca.pem` once. |
+| "Bridge refused the request" | Session expired (12 h) or the bridge restarted with a new session: Disconnect, then pair with a new code. |
+
+### Limits and security
+
+TLS 1.2+ with the local CA; server certificate re-issued when the LAN address changes. Connection cap 16, 40 requests per 10 s per client, per-route body caps (pairing 1 KiB, feedback 24 MiB), 5 failed pairings per client and 20 in total per 5 minutes, 10 s TLS handshake and 15 s socket timeouts. The terminal shows route, status, size and time only: no addresses, tokens, codes, task text or images. All state (store, CA key, agent token, `mcp.json`, `wake.log`) is in the bridge home (`~/.aiverse/agent-bridge`, or `AIVERSE_BRIDGE_HOME`) with owner-only permissions; nothing secret is written to the repository or the APK. The pairing code is the only secret shown, on purpose, to the person holding the device.
+
+### Remote HTTPS host (later)
+
+The device origin is configurable (`--bridge-origin`, or the "Bridge address" field before pairing), so a cloud VM or private tunnel with a real certificate can run `gateway.py` the same way; then no `--bridge-ca` is needed, and cloud agents (including scheduled tasks) could reach it. Not deployed or verified; keep LAN as the default.
+
 ## Stage 1 implemented source
 
 - tools/agent_bridge/store.py: private SQLite mailbox, operator-created development sessions bound to build SHA and project hash, separate random agent/device bearer credentials stored as SHA-256 digests, expiry/revocation, session/role checks on every operation, immutable feedback frame identity and idempotent IDs, paired original/annotated PNG bytes and bounded task text. PNG extent/header checks only, not a full decoder. Per-session and global logical payload quotas; expired/revoked sessions can be purged by the operator. SQLite disk/WAL space and backups need their own operational limits and deletion policy.

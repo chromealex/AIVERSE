@@ -128,6 +128,14 @@ Each capture records a bounded performance snapshot of the same paused frame (`e
 - Region contributors: the GPU pixel ownership report now lists, per entity, pixels, depth range and `opaqueDraws` (replayed opaque draw commands of that entity in the same frame).
 - Overdraw is not measured yet and is reported as such. The paused frame renders the same scene and view, not a gameplay-load sample.
 
+## Send to Agent over the local network (bridge e2e)
+
+With a paired Agent Bridge, **Send to Agent** is the primary MARKUP action: one full-width button sends the redacted original and marked PNGs, the comment and the scene/perf context; Copy text/image and Save bundle move under "More". The device then shows the send status ("Sent Ns ago. Waiting for the agent"), downloads a queued proposal by itself (download only; nothing is applied) and shows the agent's short note, the proposal and Preview / Accept / Rollback / Reject inline. Pairing uses an 8-character code typed on the device (QR not implemented); the bridge address is editable before pairing.
+
+Where it runs: on the user's own computer on the same Wi-Fi/LAN as the device. Limits: Debug builds only (never Release); the computer stays on and awake; no mobile data, guest Wi-Fi, client isolation, VPN or corporate firewall between them; TCP port 8443 by default; a one-time certificate trust (automatic for Android Debug builds made with `--markup`). When the bridge cannot be reached, refuses the pairing or the certificate, MARKUP shows a short hint with these causes. Setup, wake-up and troubleshooting: docs/agent-bridge.md "Run it on your computer"; agent workflow: skill `aiverse-markup-bridge`.
+
+Device acceptance driver: a Debug bridge build started with `AIVERSE_MARKUP_E2E=1` (and the pairing code in `AIVERSE_BRIDGE_PAIR_CODE`, removed from the environment on use and redacted in logcat) performs the same button actions in order and logs `[markup-e2e]` steps. It is off unless that variable is set.
+
 ## Next stages
 
 1. Bind to the existing native frame capture APIs (`StudioGameSurface::captureNextFrame`, `gfx::Device::captureNextFrameTagged`). Acquire a genuine frame and its matching epoch/serial on the render owner, reject unsupported readback and resize races. Capture arbitration must not overwrite an existing capture request. Use PauseGate and require confirmed authoritative pause before capture and throughout annotation. Remote sessions without pause authority are rejected. Use Studio's native surface occlusion/reflow mechanism when showing the interactive overlay. Do not invent a rendered frame.

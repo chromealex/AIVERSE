@@ -3487,8 +3487,8 @@
           "id": "aiverse-agent-bridge",
           "title": "Agent Bridge — связь Debug-билдов с AI-агентами",
           "titleEn": "Agent Bridge — connect Debug builds to AI agents",
-          "text": "Общие сессии, замечания MARKUP и доставка LivePatch через MCP и защищённый API. Сопряжение Debug-сборки Android по одноразовому коду; проверка на устройстве и развёртывание шлюза впереди.",
-          "textEn": "Shared sessions, MARKUP feedback and LivePatch delivery through MCP and an authenticated API. A Debug Android build pairs with a one-time code; device acceptance and a deployed gateway are still ahead.",
+          "text": "Общие сессии, замечания MARKUP и доставка LivePatch через MCP и защищённый API. Мост запускается одной командой на своём компьютере в локальной сети (TLS, локальный CA, код из 8 символов), «Отправить агенту» — главная кнопка MARKUP, агент просыпается сам. Идёт проверка на устройстве.",
+          "textEn": "Shared sessions, MARKUP feedback and LivePatch delivery through MCP and an authenticated API. The bridge starts with one command on your own computer on the local network (TLS, local CA, 8-character code), Send to Agent is the primary MARKUP action and the agent wakes up by itself. Device acceptance in progress.",
           "status": "in-progress",
           "target": null
         },
