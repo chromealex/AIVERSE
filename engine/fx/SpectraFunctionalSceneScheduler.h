@@ -49,6 +49,23 @@ inline bool sceneFunctionalOnScreen(float3 lo,float3 hi,const render::mat4& vp){
     }
     return !(left||right||bottom||top);
 }
+// Fraction of the projected bounding rectangle inside the viewport.
+// Used only for ranking; not a visibility or occlusion proof.
+inline float sceneFunctionalCoverage(float3 lo,float3 hi,const render::mat4& vp){
+    float minX=1e30f,minY=1e30f,maxX=-1e30f,maxY=-1e30f;
+    for(unsigned i=0;i<8;++i){
+        const auto q=vp*render::float4{(i&1)?hi.x:lo.x,(i&2)?hi.y:lo.y,(i&4)?hi.z:lo.z,1};
+        if(!std::isfinite(q.x)||!std::isfinite(q.y)||!std::isfinite(q.w)||q.w<=1e-5f)return 1;
+        const float x=q.x/q.w,y=q.y/q.w;
+        if(!std::isfinite(x)||!std::isfinite(y))return 1;
+        minX=std::min(minX,x);maxX=std::max(maxX,x);minY=std::min(minY,y);maxY=std::max(maxY,y);
+    }
+    const auto fraction=[](float a,float b){
+        if(b<=a)return a>=-1&&a<=1?1.f:0.f;
+        return std::clamp((std::min(1.f,b)-std::max(-1.f,a))/(b-a),0.f,1.f);
+    };
+    return fraction(minX,maxX)*fraction(minY,maxY);
+}
 class SceneFunctionalScheduler {
 public:
     SceneFunctionalScheduler()=default;
@@ -104,7 +121,8 @@ public:
                 // is sufficient to rank reserve shadow contributors.
                 const float pixels=visible?projectedVolumePixels(b.lo,b.hi,vp,width,height):
                     float(std::min(4096.,double(render::length(b.hi-b.lo))*std::max(width,height)/(1.+distance)));
-                const double score=b.asset->priority*(1.+std::min(double(pixels),4096.))/(1.+.01*distance);
+                const double coverage=visible?sceneFunctionalCoverage(b.lo,b.hi,vp):0.;
+                const double score=b.asset->priority*(1.+std::min(double(pixels),4096.))*(.15+.85*coverage)/(1.+.01*distance);
                 candidates.push_back({&b,visible,score,pixels});next.stats.visible+=visible;
             }
         }
