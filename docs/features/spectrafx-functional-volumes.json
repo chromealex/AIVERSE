@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Partial: opt-in completed GPU scope timing governor and bounded per-view router client wired into shared functional/hybrid draw; fixed-bin scheduler and continuous LOD remain optional. Native GPU execution, timing availability, optimized octave interpolation, graph/scene integration and A05s measurement pending.",
+      "note": "Partial: opt-in single-traversal filtered continuous LOD in CPU and shared GPU sampler; default exact crossfade retained. Filtered mode normally keeps exact first transition 0..1 due to measured visual differences. GPU timing controller remains opt-in. Native GPU and scene/editor integration pending.",
       "evidence": []
     },
     "architecture": {
@@ -20,7 +20,7 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "Skill usage and limitations updated for Stage 3R. Full repository skill catalog regenerate/check not run.",
+      "note": "Skill usage and limitations updated for Stage 3S. Full skill catalog regenerate/check not run.",
       "evidence": []
     },
     "mcp": {
@@ -75,7 +75,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Standalone C++20 with exact controller, scope client, existing GpuTimingRouter and contract test blobs: 8126 assertions PASS on deterministic fake backend; exact CPU trace and preview source blobs verified. No native fixture execution or full build, no push/PR workflow runs for source HEAD 9a5481bc when checked. No measured GPU performance.",
+      "note": "Standalone C++17 with six exact current functional/preset blobs and exact filtered test header, minimal math/volume-helper subset: 473386 assertions PASS, 70227 midpoint comparisons. Single-thread median 5 runs x 348480 field samples at .5/1.5/2.5: 1.526/1.928/1.903x speedups vs current two-tier reference. Not GPU timing. Native fixture and shader compile NOT RUN.",
       "evidence": []
     },
     "handoff": {
@@ -123,7 +123,9 @@
     "engine/fx/SpectraFunctionalTimingQuality.h",
     "engine/fx/SpectraFunctionalScopeQuality.h",
     "tests/spectrafx_functional_timing_quality_test.h",
-    "examples/spectrafx/functional_timing_quality_trace.cpp"
+    "examples/spectrafx/functional_timing_quality_trace.cpp",
+    "tests/spectrafx_functional_filtered_lod_test.h",
+    "examples/spectrafx/functional_filtered_lod_benchmark.cpp"
   ],
   "traits": {
     "editable": true,
