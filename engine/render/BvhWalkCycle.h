@@ -283,9 +283,12 @@ inline BvhWalkCycle retargetBvhWalkCycle(const BvhMotion& motion, const Model& m
     for (const auto& m : maps) if (m.source != sourceHip) compare.push_back(m.source);
     const float hipHeightWeight = 4.f / sourceLeg;
     // Best pair (a, b) with b - a in [minLen, maxLen]; returns false when none walks far enough.
+    // With a seam blend the loop starts late enough to leave the blend's lead-in frames before it.
+    const int blendKeys = options.loopBlendSeconds > 0 ? int(std::lround(options.loopBlendSeconds / motion.frameTime)) : 0;
+    const int firstStart = 1 + blendKeys;
     const auto search = [&](int minLen, int maxLen, float minTravel, float& best, int& bestA, int& bestB) {
         best = 1e30f; bestA = bestB = -1;
-        for (int a = 1; a + minLen < int(frameCount); ++a)
+        for (int a = firstStart; a + minLen < int(frameCount); ++a)
             for (int b = a + minLen; b <= std::min(int(frameCount) - 1, a + maxLen); ++b) {
                 float d = 0;
                 for (int j : compare) d += angleBetween(localOf(size_t(a), j), localOf(size_t(b), j));
@@ -372,7 +375,7 @@ inline BvhWalkCycle retargetBvhWalkCycle(const BvhMotion& motion, const Model& m
     // The linear closure below then only removes what is left (nothing for the blended joints).
     out.seamBlendKeys = 0;
     if (options.loopBlendSeconds > 0) {
-        const int blend = std::min({int(std::lround(options.loopBlendSeconds / motion.frameTime)), A - 1, N / 4});
+        const int blend = std::min({blendKeys, A - 1, N / 4});
         if (blend >= 2) {
             out.seamBlendKeys = blend;
             std::vector<quat> pre;
