@@ -111,14 +111,16 @@
       "status": "not_run",
       "note": "Stage 6a and 6b source, setup and limitations documented.",
       "evidence": [
-        "docs/agent-handoffs/ai-living-world-integration-stage6a-20261205.md"
+        "docs/agent-handoffs/ai-living-world-integration-stage6a-20261205.md",
+        "docs/agent-handoffs/ai-living-world-integration-stage6b-20261205.md"
       ]
     },
     "documentation": {
       "status": "not_run",
       "note": "Feature-first; acceptance deferred.",
       "evidence": [
-        "docs/agent-handoffs/ai-living-world-integration-stage6a-20261205.md"
+        "docs/agent-handoffs/ai-living-world-integration-stage6a-20261205.md",
+        "docs/agent-handoffs/ai-living-world-integration-stage6b-20261205.md"
       ]
     },
     "publishing": {
