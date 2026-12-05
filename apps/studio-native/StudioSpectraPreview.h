@@ -156,12 +156,16 @@ public:
             // validated definition, preserving the existing renderer and clock.
             if(input.has("preserveTime")&&input["preserveTime"].type()!=Json::Type::Bool)
                 return transferStatus("preserveTime must be boolean");
-            if(input.getBool("preserveTime")&&ready_&&functionalVolume_&&!volumeGrid_&&!hasParticles_&&
-               checked.functionalVolume&&!checked.volume&&!checked.particles){
-                if(!spectra::volume::supportsVolumeRender(device))return transferStatus("Native GPU functional volume HDR unavailable");
-                functionalVolume_=std::make_unique<spectra::functional::SceneFunctionalAsset>(checked.functionalAsset);
-                authoredGraph_=graph;volumeRendered_=false;generation_=nextSpectraIdentity();error_.clear();
-                return status();
+            if(input.getBool("preserveTime")&&ready_&&functionalVolume_&&checked.functionalVolume){
+                spectra::functional::SceneFunctionalAsset prior;Json oldRest,newRest;std::string splitError;
+                if(spectra::functional::splitFunctionalGraph(authoredGraph_,prior,oldRest,splitError)&&
+                   spectra::functional::splitFunctionalGraph(graph,checked.functionalAsset,newRest,splitError)&&
+                   oldRest==newRest){
+                    if(!spectra::volume::supportsVolumeRender(device))return transferStatus("Native GPU functional volume HDR unavailable");
+                    functionalVolume_=std::make_unique<spectra::functional::SceneFunctionalAsset>(checked.functionalAsset);
+                    authoredGraph_=graph;volumeRendered_=false;generation_=nextSpectraIdentity();error_.clear();
+                    return status();
+                }
             }
             // Allocate a candidate while the last-known-good instance remains
             // intact. The render owner is between frames, with no open pass.
