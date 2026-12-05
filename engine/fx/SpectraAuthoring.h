@@ -21,6 +21,7 @@ struct NodeInfo {
 };
 inline const std::vector<NodeInfo>& nodeCatalog() {
     static const std::vector<NodeInfo> catalog{
+        {"FunctionalVolumeOutput","Volumes",R"({"format":"aiverse.spectrafx.functional-volume","version":1,"asset":{"definition":{"parts":[{"shape":"ellipsoid","duration":5,"period":5,"density":1,"strength":{"begin":1,"peak":1,"end":1}}]}}})","",true},
         {"VolumeDomain","Volumes",R"({"dimension":32,"origin":[-2,-1,-2],"cellSize":0.125})","",true},
         {"VolumeSource","Volumes",R"({"mode":"continuous","position":[0,0,0],"radius":0.5,"smoke":3,"temperature":8,"fuel":4})","",true},
         {"VolumeAdvection","Volumes",R"({"buoyancy":1,"smokeDecay":0.25})","",true},
@@ -109,7 +110,7 @@ inline const NodeInfo* findInfo(std::string_view type) {
     return nullptr;
 }
 inline bool isData(const std::string& type) {return fx::vfx2::valueNodeType(type);}
-inline bool isOutput(const std::string& type) {return type=="VolumeOutput"||type=="VolumetricParticleOutput"||fx::vfx2::isOutput(type);}
+inline bool isOutput(const std::string& type) {return type=="FunctionalVolumeOutput"||type=="VolumeOutput"||type=="VolumetricParticleOutput"||fx::vfx2::isOutput(type);}
 inline Json* node(Json& graph,const std::string& id) {
     Json* nodes=graph.find("nodes");
     if(!nodes || !nodes->isArray())return nullptr;
@@ -159,7 +160,7 @@ inline bool connectExec(Json& graph,const std::string& from,
     const Json* b=node(graph,to);
     if(!a || !b || from==to || isData(a->getStr("type")) ||
        isData(b->getStr("type")) || isOutput(a->getStr("type")) ||
-       b->getStr("type")=="Spawn" || reaches(graph,to,from,false)) {
+       b->getStr("type")=="Spawn" || b->getStr("type")=="FunctionalVolumeOutput" || reaches(graph,to,from,false)) {
         error="invalid execution link (type or cycle)";
         return false;
     }
@@ -236,6 +237,7 @@ inline bool addNode(Json& graph,const std::string& type,std::string& newId,
        !graph["outputs"].isArray()) {
         error="graph requires nodes, links and outputs arrays";return false;
     }
+    if((type=="FunctionalVolumeOutput"&&graph["nodes"].size()!=0)||functional::hasFunctionalGraph(graph)){error="FunctionalVolumeOutput requires a pure single-node graph";return false;}
     if(graph["nodes"].size()>=256){error="graph node budget 256 exceeded";return false;}
     int i=1;
     do {newId="node"+std::to_string(i++);}while(node(graph,newId) && i<=1000);
