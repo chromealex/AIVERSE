@@ -62,6 +62,7 @@ int main(int argc,char** argv){
     // Optional argument 14 caps shadow samples for controller trace captures.
     if(argc>14){const int cap=std::atoi(argv[14]);if(cap<0||cap>16)return 2;light.shadowSteps=std::min(light.shadowSteps,unsigned(cap));}
     if(argc>13||argc>14)std::cerr<<"effective detail="<<level<<" steps="<<budget<<" shadows="<<light.shadowSteps<<"\n";
+    const bool filtered=argc>15&&std::atoi(argv[15])==1;
     if(hotWeight>0&&!compileGpuProgramContinuous(preset,t,level,program))return 3;
     const auto ton=[](float x){x=std::max(0.f,x*.9f);x=x/(1+x);return static_cast<unsigned char>(std::clamp(std::pow(x,1/2.2f),0.f,1.f)*255);};
     std::vector<unsigned char> img(size_t(w)*h*3);int bad=0;
@@ -73,8 +74,8 @@ int main(int argc,char** argv){
         const V eye{x*cs-1.1f*sn,y,-1.1f*cs-x*sn};
         aiverse::spectra::volume::RayResult ray;
         bool ok=false;
-        if(hotWeight>0){RayPlan plan;ok=(bins?planRayBins(program,eye,dir,0,2.2f,budget,unsigned(hotWeight),plan):planRay(program,eye,dir,0,2.2f,budget,hotWeight,plan))&&marchPlannedContinuous(field,plan,eye,dir,t,level,3.8f,ray,light);}
-        else ok=field.marchContinuous(eye,dir,0,2.2f,t,level,budget,3.8f,ray,light);
+        if(hotWeight>0){RayPlan plan;ok=(bins?planRayBins(program,eye,dir,0,2.2f,budget,unsigned(hotWeight),plan):planRay(program,eye,dir,0,2.2f,budget,hotWeight,plan))&&marchPlannedContinuous(field,plan,eye,dir,t,level,3.8f,ray,light,filtered);}
+        else ok=field.marchContinuous(eye,dir,0,2.2f,t,level,budget,3.8f,ray,light,filtered);
         if(!ok){++bad;continue;}
         const float bg=.003f+.008f*std::exp(-x*x*3-std::max(y,0.f)*2);
         const auto color=ray.radiance+V{bg,bg,bg*1.15f}*(1-ray.alpha);
