@@ -72,3 +72,25 @@ export function activePartCount(d:FunctionalDraft,seconds:number,level:number):n
     return age>=0&&Number(p.minDetail)<=Math.ceil(level)&&(period>0?age%period:age)<duration;
   }).length;
 }
+
+// Orthographic local 3D gizmo projection. Geometry is an authoring guide,
+// not a density rendering. Angles are radians, Y is up.
+export type Axis2=readonly [number,number];
+export type GizmoBasis=readonly [Axis2,Axis2,Axis2];
+export function gizmoBasis(yaw:number,pitch:number):GizmoBasis{
+  const c=Math.cos(yaw),s=Math.sin(yaw),p=Math.sin(pitch),q=Math.cos(pitch);
+  return [[c,p*s],[0,-q],[-s,p*c]];
+}
+export function gizmoPoint(v:readonly number[],basis:GizmoBasis,scale:number):Axis2{
+  return [160+scale*(v[0]*basis[0][0]+v[1]*basis[1][0]+v[2]*basis[2][0]),
+          100+scale*(v[0]*basis[0][1]+v[1]*basis[1][1]+v[2]*basis[2][1])];
+}
+export function gizmoAxisEdit(value:unknown,axis:number,direction:Axis2,scale:number,dx:number,dy:number,radius:boolean):number[]|null{
+  const v=vector3(value);
+  if(!v||!Number.isInteger(axis)||axis<0||axis>2||![...direction,scale,dx,dy].every(Number.isFinite)||scale<=0)return null;
+  const length2=direction[0]*direction[0]+direction[1]*direction[1];
+  if(length2<.025)return null; // nearly edge-on axis cannot be dragged reliably
+  const delta=(dx*direction[0]+dy*direction[1])/(scale*length2);
+  v[axis]=radius?Math.max(.01,Math.min(1000,v[axis]+delta)):Math.max(-10000,Math.min(10000,v[axis]+delta));
+  return v;
+}
