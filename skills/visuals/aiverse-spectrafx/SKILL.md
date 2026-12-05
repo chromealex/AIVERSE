@@ -2305,3 +2305,39 @@ codec/transaction 1262511 assertions PASS with minimal dependencies.
 CPU edited-mask before/after render from serialized graph; not a Studio
 UI screenshot. Full Studio TS build, native host, GPU preview execution,
 A05s and skill catalog NOT RUN. See Stage 3Y handoff.
+
+## Functional volumes — Stage 3Z feature closure (2026-12-05)
+
+Graph v2 may combine one independent FunctionalVolumeOutput with existing
+gas and/or particle branches. splitFunctionalGraph validates the functional
+asset and preserves the remaining graph; compilePresentationGraph delegates
+remaining branches to existing compilers. No execution/data link into/out
+of the functional output. fx_graph_edit addFunctional/addParticleBranch,
+existing addVolume and replaceFunctionalProperties support mixed drafts.
+Full native validation before publishing inspector edits. Client and Studio
+collect all branches through existing visible SpectraSource identity.
+Colocated functional + gas instances use VolumeInstance::drawMixed and
+drawHybridContinuous, independent authored coefficients with unity gains,
+no heat gate/backtrace by default, shared gas material/lighting. Other
+sources and particle presentation still use existing runtimes. Gas instance
+attachment policy controls the colocated functional transform; functional
+age advances with accepted gas ticks. No cross-effect unified gas integral.
+
+Studio inspector supports local orbitable 3-axis translation/radius guides,
+orthographic editing, debounced opt-in live apply and existing native HDR
+Auto-reload. Guides are not overlays on the actual native 3D viewport.
+Auto-reload preserveTime swaps validated functional definitions without
+resetting the clock or unchanged other branches when split remainders and
+GPU options match; changed gas/particle branches still reload normally.
+Actual native preview and React UI behavior remain unverified.
+
+LENS unrestricted views reuse the prepared primary visibility snapshot
+without ticking simulation again; each volume renderer owns primary plus
+up to four secondary isolated renderer resources, retired via existing
+ledger. Restricted visibility masks and depth-aware particle contributions
+are not added for secondary views. HDR must be available; no forced
+camera settings. Per-camera scheduler capacity unchanged, deferred effects
+do not contribute. No GPU/FPS claims. Standalone C++ codec/graph helper
+1262522 assertions PASS and TS model six tests PASS; new full-engine mixed
+graph and view owner fixture registered not executed. Native client,
+Studio, LENS, Metal/Vulkan, Android A05s and skill catalog NOT RUN.
