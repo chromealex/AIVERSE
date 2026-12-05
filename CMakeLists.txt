@@ -2853,6 +2853,7 @@ endif()
 target_sources(aiverse_game PRIVATE engine/game/ScriptTerritory.cpp)
 target_sources(aiverse_game PRIVATE engine/game/ScriptGrid.cpp)
 target_sources(aiverse_game PRIVATE engine/game/Script.cpp engine/game/ScriptEngine.cpp engine/game/ScriptApi.cpp engine/game/ScriptCommands.cpp
+    engine/game/GameplayActions.cpp
     engine/game/ScriptStd.cpp engine/game/ScriptIeee.cpp)
 if(NOT MSVC)
     # one IEEE operation per binding: never contract into FMA (ScriptIeee.cpp)
@@ -3475,6 +3476,19 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME ecs_ai_gather_gamecore_test COMMAND aiverse_ecs_ai_gather_gamecore_test
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/native/universal_ai_gather)
     set_tests_properties(ecs_ai_gather_gamecore_test PROPERTIES LABELS "AI;ECS" TIMEOUT 180)
+    # Gameplay Lua -> C++ port (2026-12-05): the sample projects' native modules reproduce the outcomes of
+    # their former Lua rules (baseline recorded from the Lua version: tests/lua_port/baseline.txt).
+    add_executable(aiverse_lua_port_parity_test tests/lua_port_parity_test.cpp
+        examples/genres/rts/action-rpg/native/GameRules.cpp examples/genres/rts/survivors/native/GameRules.cpp
+        examples/genres/rts/tower-defense/native/GameRules.cpp examples/genres/rts/moba/native/GameRules.cpp
+        examples/genres/rts/idle/native/GameRules.cpp examples/genres/rts/city-builder/native/GameRules.cpp
+        examples/genres/rts/colony/native/GameRules.cpp examples/genres/rts/survival/native/GameRules.cpp
+        demos/order-upgrade/native/CourtyardRules.cpp demos/campaign-encounter/native/EncounterRules.cpp
+        demos/selection-targeting/native/SelectionRules.cpp)
+    target_link_libraries(aiverse_lua_port_parity_test PRIVATE aiverse_game)
+    add_test(NAME lua_port_parity COMMAND aiverse_lua_port_parity_test ${CMAKE_CURRENT_SOURCE_DIR}
+        --expect ${CMAKE_CURRENT_SOURCE_DIR}/tests/lua_port/baseline.txt)
+    set_tests_properties(lua_port_parity PROPERTIES LABELS "Gameplay;ECS" TIMEOUT 600)
 
     add_executable(aiverse_rts_authored_pose_test tests/rts_authored_pose_test.cpp)
     target_link_libraries(aiverse_rts_authored_pose_test PRIVATE aiverse_runtime aiverse_game aiverse_game_view)

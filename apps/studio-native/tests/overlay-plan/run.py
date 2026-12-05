@@ -31,6 +31,12 @@ with tempfile.TemporaryDirectory(dir=args.scratch) as temp:
     work = Path(temp)
     project = work / "project"
     shutil.copytree(root / "demos/order-upgrade", project)
+    # the generic Studio is not built with the demo's C++ rules (native/): run the fixture without them
+    demo_rules = json.loads((project / "rules.json").read_text())
+    demo_rules.pop("nativeModules", None)
+    for command in demo_rules.get("commands", {}).values():
+        command.pop("native", None)
+    (project / "rules.json").write_text(json.dumps(demo_rules, indent=2) + "\n")
     map_file = project / "maps/courtyard.json"
     map_data = json.loads(map_file.read_text())
     rows = map_data["terrain"]["rows"]

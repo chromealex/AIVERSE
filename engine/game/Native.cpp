@@ -92,6 +92,13 @@ void NativeModules::command(GameCore& rts, Simulation& sim, const Command& cmd) 
         return;
     }
 }
+bool NativeModules::scriptCommand(GameCore& rts, Simulation& sim, const std::string& module, const ScriptCommandDef& def,
+                                  const Command& cmd) const {
+    auto* store = sim.world().resource<NativeStore>();
+    for (size_t i = 0; store && i < entries_.size() && i < store->modules.size(); ++i)
+        if (entries_[i].id == module) return entries_[i].instance->scriptCommand(rts, sim, store->modules[i], def, cmd);
+    return false;
+}
 bool NativeModules::filterCommand(GameCore& rts, Simulation& sim, Command& cmd) const {
     for (size_t i = 0; i < entries_.size(); ++i)
         if ((entries_[i].instance->hooks() & kNativeHookCommand) &&
