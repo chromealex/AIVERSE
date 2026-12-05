@@ -2136,3 +2136,24 @@ need not interpolate continuously as a new support appears. Standalone
 473386 checks passed, CPU field sampling median approximately 1.93x
 faster at 1.5, 1.90x at 2.5. Native shader compilation, GPU performance,
 Studio and Android A05s NOT RUN. See Stage 3S handoff for exact metrics.
+
+## Functional volumes — Stage 3T spatial function culling (2026-12-05)
+
+Set `RenderSettings::spatialFunctionCulling=true` to opt into conservative
+packed-part 4x4x4 spatial masks. The default is disabled. Normal admission
+requires at least 24 active packed functions and mean cell occupancy <=50%
+of the active count (heuristic, not a measured GPU cost threshold). Set
+`forceSpatialFunctionCulling=true` together with spatialFunctionCulling for
+A/B diagnostics only. Indexed evaluation is after shared transport and
+hybrid backtrace, retaining original accumulation order, masks and exact
+normalized bounds tests. Uncertain/out-of-grid lookup uses full traversal.
+One 1,056-byte table is appended to the existing part buffer when active;
+persistent slot capacity grows by 1,056 bytes (3,168 across three slots).
+Part stride stays 128 bytes; no extra buffer binding, voxel field or texture.
+Standalone CPU contracts: 2,023,611 assertions PASS. CPU diagnostic with
+per-cell subsets: 1,043,786 optical comparisons exact and display bytes
+identical for one fireNetwork camera/time. CPU broad-phase microbenchmarks
+show improvement for sparse64 (~3.4x) and regressions for fire13/dense64;
+do not infer GPU timing or mobile FPS. Native GPU shader compile/execution,
+hybrid optical parity, scene/Studio, Android A05s and skill catalog NOT RUN.
+See Stage 3T handoff. Preserve optional fallback until actual GPU validation.
