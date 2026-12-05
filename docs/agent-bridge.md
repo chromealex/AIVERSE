@@ -97,6 +97,10 @@ No protocol or plugin changes. The same authenticated Texture proposal uses the 
 
 The same authenticated Texture proposal accepts LPIMG1 binary PBR image sets in addition to procedural JSON. Use tools/agent_bridge/pack_texture.py in the matching source checkout to create payload bytes or --base64 output for livepatch_propose. Device receives image bytes, not local file paths. Initial support is equal square 8..1024 opaque PNG maps (JPEG only color/emissive), with aggregate encoded and decoded budgets. See LivePatch Stage 6 for canonical framing and target identity. The generated plugin skill advertises the packer. No new transport, public plugin, deployment or platform acceptance. 
 
+## Stage 8 — Shader Graph proposals
+
+Kind ShaderGraph selects the same authenticated resource-preview transaction. Send the exact advertised material publication/version and a bounded material-domain fragment Shader Graph v1, as described in LivePatch Stage 7. The existing renderer warms old/new pipelines before publication; on failure or cancellation the last-good material remains active. All six platforms share this contract; actual backend pipeline readiness depends on the device. No raw GLSL/MSL, external dependency upload or vertex deformation in this stage. No transport change or device acceptance.
+
 ## Verification
 
 python3 tests/agent_bridge/test_store.py
