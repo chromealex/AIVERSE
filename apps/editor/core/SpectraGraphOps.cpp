@@ -121,23 +121,13 @@ Json sourceGraph(const Json& p, const Workspace& ws) {
 Json graphEvaluation(const Workspace& ws,const Json& graph, const Json& overrides, fx::EffectDef* compiled = nullptr) {
     fx::EffectDef def;
     std::vector<std::string> errors;
-    if(spectra::functional::hasFunctionalGraph(graph)){
-        spectra::functional::SceneFunctionalAsset asset;std::string error;
-        bool ok=spectra::functional::compileFunctionalGraph(graph,overrides,asset,error);
-        if(ok&&compiled){ok=false;error="Legacy particle bake cannot preserve functional volume output";}
-        Json response=Json::object();response.set("ok",Json::fromBool(ok));
-        Json errors=Json::array();if(!ok)errors.push(Json::string(error));response.set("errors",std::move(errors));
-        if(ok){response.set("volume",Json::fromBool(true));response.set("functionalVolume",Json::fromBool(true));
-            response.set("functionalParts",Json::number(int64_t(asset.definition.count)));response.set("functionalMasks",Json::number(int64_t(asset.definition.maskCount)));
-            response.set("emitters",Json::number(int64_t(0)));response.set("gpuEligible",Json::fromBool(true));response.set("gpuReason",Json::string("Functional volume requires native GPU; device support unverified"));}
-        return response;
-    }
-    if(spectra::volume::hasVolume(graph)||spectra::hasVolumetricParticles(graph)){
+    if(spectra::functional::hasFunctionalGraph(graph)||spectra::volume::hasVolume(graph)||spectra::hasVolumetricParticles(graph)){
         spectra::volume::PresentationGraph result;
         bool ok=spectra::volume::compilePresentationGraph(graph,overrides,result,errors,fx::projectSdfReader(ws.project.dir));
         if(ok&&compiled){ok=false;errors.push_back("Legacy particle bake cannot preserve volume output");}
         Json response=Json::object();response.set("ok",Json::fromBool(ok));response.set("errors",graphStrings(errors));
-        if(ok){response.set("volume",Json::fromBool(result.volume));response.set("volumetricParticles",Json::fromBool(result.particleMaterial.enabled));response.set("hybrid",Json::fromBool(result.volume&&result.particles));
+        if(ok){response.set("volume",Json::fromBool(result.volume||result.functionalVolume));response.set("functionalVolume",Json::fromBool(result.functionalVolume));
+            if(result.functionalVolume){response.set("functionalParts",Json::number(int64_t(result.functionalAsset.definition.count)));response.set("functionalMasks",Json::number(int64_t(result.functionalAsset.definition.maskCount)));}response.set("volumetricParticles",Json::fromBool(result.particleMaterial.enabled));response.set("hybrid",Json::fromBool(((result.volume||result.functionalVolume)&&result.particles)||(result.volume&&result.functionalVolume)));
             response.set("volumeDimension",Json::number(int64_t(result.volumeAsset.simulation.dimension)));
             response.set("emitters",Json::number(int64_t(result.particleEffect.emitters.size())));
             spectra::GraphRuntimeOptions opts;opts.preference=spectra::ComputePreference::RequireGpu;opts.gpuProgram=true;opts.volumeMaterial=result.particleMaterial;
@@ -1052,7 +1042,7 @@ void registerSpectraGraphOps(Workspace& ws) {
     // a valid graph node by node. The caller can commit via fx_graph_set or
     // preserve incomplete work using fx_graph_draft_set.
     add("fx_graph_edit",
-        "Apply a v1/v2 graph edit in memory and return the edited JSON plus compiler diagnostics. Actions: new, newFunctional, replaceFunctionalProperties, newVolume, addVolume, upgrade, add, connect, disconnect, deleteNode, setProperty, bakeSdf (closed project model, dimension 4..32), importSdf (project .sdfbin snapshot), linkSdf (persistent project .sdfbin reference); does not write files.",
+        "Apply a v1/v2 graph edit in memory and return the edited JSON plus compiler diagnostics. Actions: new, newFunctional, addFunctional, replaceFunctionalProperties, newVolume, addVolume, upgrade, add, connect, disconnect, deleteNode, setProperty, bakeSdf (closed project model, dimension 4..32), importSdf (project .sdfbin snapshot), linkSdf (persistent project .sdfbin reference); does not write files.",
         R"({"properties":{"name":{"type":"string"},"graph":{"type":"object"},"text":{"type":"string"},
              "action":{"type":"string"},"preset":{"type":"string"},"type":{"type":"string"},"from":{"type":"string"},
              "to":{"type":"string"},"toPort":{"type":"string"},"node":{"type":"string"},
@@ -1073,10 +1063,10 @@ void registerSpectraGraphOps(Workspace& ws) {
         std::string added;
         bool ok=true;
         if(action=="new") {}
-        else if(action=="newFunctional"){
+        else if(action=="newFunctional"||action=="addFunctional"){
             spectra::functional::SceneFunctionalAsset asset;
             if(!spectra::functional::presets::make(p.getStr("preset","fire"),asset)){ok=false;error="Unknown functional preset";}
-            else ok=spectra::functional::writeFunctionalGraph(asset,graph,error);
+            else ok=action=="newFunctional"?spectra::functional::writeFunctionalGraph(asset,graph,error):spectra::functional::appendFunctionalGraph(graph,asset,error);
         }
         else if(action=="newVolume"||action=="addVolume")ok=spectra::volume::appendPreset(graph,p.getStr("preset","fire"),error);
         else if(action=="upgrade") {
@@ -1186,7 +1176,12 @@ void registerSpectraGraphOps(Workspace& ws) {
             ok=n && (action=="removeTypedField"?spectra::removeTypedField(*n,key,error):
                                                  spectra::applyTypedField(*n,key,p["value"],error));
         } else if(action=="replaceFunctionalProperties") {
-            ok=spectra::functional::replaceFunctionalProperties(graph,p.getStr("node"),p["value"],error);
+            Json candidate=graph;
+            ok=spectra::functional::replaceFunctionalProperties(candidate,p.getStr("node"),p["value"],error);
+            if(ok){spectra::volume::PresentationGraph compiled;std::vector<std::string> errors;
+                ok=spectra::volume::compilePresentationGraph(candidate,Json::object(),compiled,errors,fx::projectSdfReader(ws.project.dir));
+                if(ok)graph=std::move(candidate);else error=errors.empty()?"Invalid presentation graph":errors.front();
+            }
         } else if(action=="setProperty") {
             Json* n=spectra::authoring::node(graph,p.getStr("node"));
             if(!n || !p.has("value"))ok=false;
