@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-05T09:21:41+00:00",
+ "generated": "2026-12-05T09:36:21+00:00",
  "lang": "zh-CN",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -160,6 +160,27 @@
     {
      "title": "PR #311",
      "href": "https://github.com/chromealex/AIVERSE/pull/311"
+    }
+   ],
+   "media": []
+  },
+  {
+   "id": "2026-12-05-gameplay-secret-state-transport",
+   "date": "2026-12-05",
+   "system": "gameplay",
+   "status": "done",
+   "title": "Networked card games: hidden cards stay hidden, even on reconnect",
+   "summary": "Each player receives over the network only what they are allowed to see. A reconnecting player gets a full snapshot of their own seat, and hidden decks and simultaneous moves are bound by SHA-256 commitments that can be checked when revealed.",
+   "body": [
+    "The secret-state 0.2.0 package sends each seat's view as its own engine/net snapshot and delta stream. A client refuses packets meant for another seat, so an opponent's hand cannot be read from network traffic.",
+    "On reconnect the server sends a full seat snapshot and play continues from its version. A hidden zone (a deck, a face-down discard) carries a SHA-256 commitment: when the zone is revealed, any client can confirm that the cards were not swapped. Simultaneous player decisions are bound to their round and seat and are saved with the game."
+   ],
+   "verified": "On a Mac the mechanics, cards and turns, strategy library and genre registry tests ran, including the reconnect and commitment scenario: the test match sent 39 packets, 35 of them deltas.",
+   "limits": "Checked in library tests, not in a built networked card game. Channel encryption is still up to the network layer.",
+   "links": [
+    {
+     "title": "Mechanics packages",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/mechanics-packages.md"
     }
    ],
    "media": []
