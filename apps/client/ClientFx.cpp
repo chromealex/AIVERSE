@@ -485,6 +485,7 @@ void ClientFx::presentGraphSources(Simulation& sim,const game::GameScene& scene,
     if(!graphSources_)graphSources_=std::make_unique<lib::mechanics::SpectraPresentationSystem>(ps_);
     std::vector<lib::mechanics::SpectraSourceSnapshot> rows;
     std::vector<spectra::volume::SceneVolumeSource> volumes;
+    std::vector<spectra::functional::SceneFunctionalSource> functionalVolumes;
     std::vector<spectra::SceneVolumetricParticleSource> volumetricParticles;
     size_t examined=0;
     // Do not enumerate hidden authoritative entities to emit effects.
@@ -498,6 +499,13 @@ void ClientFx::presentGraphSources(Simulation& sim,const game::GameScene& scene,
         if(planet_&&!planet_->planetFxObjectPose(object,position,direction))continue;
         if(!std::isfinite(position.x)||!std::isfinite(position.y)||!std::isfinite(position.z))continue;
         ++examined;
+        if(graphVolumes_.hasFunctionalAsset(source->effect)){
+            // Native functional definitions own their parameters; do not
+            // silently reinterpret graph-specific named overrides.
+            if(allowVolumes&&dev_&&source->parameters.empty())
+                functionalVolumes.push_back({std::to_string(object.entity.packed()),source->effect,source->revision,position,float(source->scale.toDouble())});
+            continue;
+        }
         auto resolved=*source;
         resolved.effect=graphSourceAsset(source->effect,allowGpu);
         if(allowVolumes&&dev_){
@@ -532,6 +540,7 @@ void ClientFx::presentGraphSources(Simulation& sim,const game::GameScene& scene,
     }
     if(allowVolumes&&dev_){
         graphVolumes_.synchronize(*dev_,volumes,platform::readContentFile);
+        graphVolumes_.synchronizeFunctional(functionalVolumes);
         graphVolumetricParticles_.synchronize(*dev_,volumetricParticles,platform::readContentFile);
     }
     if(rows.empty()&&volumes.empty()&&volumetricParticles.empty()) {
