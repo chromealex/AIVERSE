@@ -18,9 +18,12 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Real Metal wall pair, run twice in Mac job 52 on 5fae97c92 (main f723e550b plus handoffs only), macOS arm64, Metal, Release: with the mirror the reflected red box reads 0.78/0.05/0.04 and the region behind the wall does not show the green box; with the mirror off both samples read 0.05/0.05/0.05; \"planar_mirror gpu: ok\" both times (480x270 mirror target, 8 draws, 0.053 and 0.067 ms CPU). planar_mirror_unit passed.",
+      "evidence": [
+        "docs/evidence/roadmap-small-dec05-mac.log.txt",
+        "tests/render/planar_mirror.cpp"
+      ]
     },
     "architecture": {
       "status": "not_run",
@@ -69,8 +72,11 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Metal on macOS arm64 passed twice (Mac job 52 on 5fae97c92 (main f723e550b plus handoffs only), macOS arm64, Metal, Release). Adreno GLES passed before the capture-phase change (handoff 2026-12-04) and has not been rerun after it.",
+      "evidence": [
+        "docs/evidence/roadmap-small-dec05-mac.log.txt",
+        "docs/agent-handoffs/planar-mirrors-2026-12-04.md"
+      ]
     },
     "dependencies": {
       "status": "not_run",
@@ -89,8 +95,10 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Compare on/off frames on Metal and Adreno after separating fault injection from delayed drawable capture.",
-      "evidence": []
+      "note": "planar_mirror_unit and two Metal wall-pair runs passed in Mac job 52 on 5fae97c92 (main f723e550b plus handoffs only), macOS arm64, Metal, Release; the earlier Metal phase failure (capture reading frame 7) did not recur. The Adreno rerun on the same commit is still pending; no evidence.py report.",
+      "evidence": [
+        "docs/evidence/roadmap-small-dec05-mac.log.txt"
+      ]
     },
     "handoff": {
       "status": "not_run",

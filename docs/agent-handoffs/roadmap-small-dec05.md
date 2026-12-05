@@ -33,3 +33,32 @@ compiles and links on macOS arm64 at cd738d7e6. No manifest changed.
 Same tests. Configure adds -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_RENDERBENCH=ON. Each target is built on its own
 (-j 4), so one failure is reported without hiding the others. Same build tree, so the 33 targets built by job 51 are
 reused. Next: when its log is back, record the results in the five manifests as described above.
+
+## Stage 2 result: Mac job 52 (RESULT 4: three targets do not exist on the Metal tree)
+Tested 5fae97c92 (main f723e550b plus handoffs only), macOS arm64, Metal, Release. Scrubbed extract:
+[docs/evidence/roadmap-small-dec05-mac.log.txt](../evidence/roadmap-small-dec05-mac.log.txt).
+- Built: camera_behavior, planar_mirror, interior_volumes, walk_controls, vivid_human_appearance, prestige_layers,
+  museum_range_content. CTest 7/7 passed: museum_range_content, camera_behavior, prestige_layers, interior_volumes,
+  vivid_human_appearance, walk_controls, planar_mirror_unit.
+- Real Metal wall pair, run twice: mirror on, the reflected red reads 0.78/0.05/0.04 and the green box behind
+  the wall is not visible; mirror off, both samples read 0.05/0.05/0.05; "planar_mirror gpu: ok" both times.
+- prestige_layers binary (includes the 2000-tick run), five timed runs: 0.03–0.06 s wall, 0.02–0.03 s user.
+- Not built, "No rule to make target": aiverse_ssr_shader_compile_test, aiverse_light_shaders_glsl_test and
+  aiverse_subsurface_tests. They link the vendored glslang, which exists only with AIVERSE_VULKAN=ON (default
+  OFF on macOS). They are NOT RUN.
+
+Manifests updated with these results (status pass only where it applies without an evidence.py report):
+- lens-shoulder: native_api pass; tests and platforms notes record camera_behavior.
+- planar-mirrors: implementation pass (Metal wall pair); the Adreno rerun is still pending.
+- museum-shine: tests note.
+- museum-vivid-shading: tests note.
+- idle-numbers-prestige: performance pass with the measured workload; tests note.
+No roadmap item becomes done: every one of the five still has pending checks (Adreno, Studio round trip,
+GLSL tests, Metal hair stills, Studio panel run). The test checks stay not_run because no evidence.py report exists.
+
+## Stage 3: queued
+- Job 53-roadmap-small-glsl (MAIN already launched it): separate tree with -DAIVERSE_VULKAN=ON for ssr_shader_compile,
+  light_shaders_glsl and subsurface.
+- Job 54-roadmap-small-hair-fringe: vivid_human_hair_fringe on the Metal tree. Job 52 missed it; the target is
+  aiverse_vivid_human_hair_fringe_tests in engine/character/vivid/CMakeLists.txt.
+Next: record the results of jobs 53 and 54 in museum-shine and museum-vivid-shading.

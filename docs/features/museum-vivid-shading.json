@@ -127,10 +127,11 @@
   },
   "tests": {
    "status": "not_run",
-   "note": "ctest vivid_* (incl. new vivid_human_hair_fringe) and subsurface on Linux, see handoff; evidence.py reports not recorded; Mac gate NOT run.",
+   "note": "vivid_human_appearance passed in Mac job 52 on 5fae97c92 (main f723e550b plus handoffs only), macOS arm64, Metal, Release. subsurface needs AIVERSE_VULKAN and glslang and did not build on the Metal tree (queued as job 53). vivid_human_hair_fringe (engine/character/vivid/CMakeLists.txt) was not in job 52 and is queued as job 54. No evidence.py report; Metal rendering of the hair and eyes still not run.",
    "evidence": [
     "tests/vivid/human_hair_fringe.cpp",
-    "docs/handoffs/museum-vivid-shading-2026-11-30.md"
+    "docs/handoffs/museum-vivid-shading-2026-11-30.md",
+    "docs/evidence/roadmap-small-dec05-mac.log.txt"
    ]
   },
   "handoff": {
