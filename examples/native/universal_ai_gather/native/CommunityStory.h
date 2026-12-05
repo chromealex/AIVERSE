@@ -153,6 +153,12 @@ inline bool communityLlmMatches(const World& w,Entity base,Entity speaker,Entity
     return now&&p&&p->revision==req.revision&&req.scope==now->scope&&req.catalog==now->catalog&&
         req.purpose==now->purpose&&req.facts==now->facts&&req.options==now->options;
 }
+struct CommunityLlmDialogueState {bool attempted{};};
+inline void io(Archive& ar,CommunityLlmDialogueState& s){ar(s.attempted);}
+inline bool communityDialogueLlmPending(const World& w,Entity actor){
+    const auto* c=w.tryGetConst<AiLlmBridgeComponent>(actor);
+    return c&&communityLlmPending(w,actor)&&c->bridge.request.purpose==AiLlmPurpose::Dialogue;
+}
 struct CommunityLlmAdvice {bool waiting{};std::uint32_t choice{};};
 inline CommunityLlmAdvice communityLlmDialogue(Simulation& sim,Entity base,Entity speaker,Entity listener,
     std::uint32_t replyTicks){
@@ -160,8 +166,11 @@ inline CommunityLlmAdvice communityLlmDialogue(Simulation& sim,Entity base,Entit
     const auto* bridge=r.tryGetConst<AiLlmBridgeComponent>(speaker);
     const auto* p=r.tryGetConst<AiBudgetParticipant>(speaker);
     if(!replyTicks||!bridge||!p||p->sampleTick!=tick)return {};
+    auto* state=w.tryGet<CommunityLlmDialogueState>(speaker);
+    if(!state)return {};
     if(bridge->bridge.phase==AiLlmPhase::Waiting||bridge->bridge.phase==AiLlmPhase::Ready){
         const auto req=bridge->bridge.request;
+        if(req.purpose!=AiLlmPurpose::Dialogue){cancelCommunityLlm(sim,speaker);return {};}
         if(tick>=req.expiresTick||!communityLlmMatches(r,base,speaker,listener,req)){
             cancelCommunityLlm(sim,speaker);return {};
         }
@@ -176,10 +185,11 @@ inline CommunityLlmAdvice communityLlmDialogue(Simulation& sim,Entity base,Entit
     }
     // A single request for the single authored review scene. No retries after
     // abstention, expiry, cancellation, or insufficient local budget.
-    if(bridge->bridge.lastRequest||replyTicks>UINT32_MAX-tick)return {};
+    if(state->attempted||bridge->bridge.lastRequest>=INT64_MAX||replyTicks>UINT32_MAX-tick)return {};
     auto req=communityLlmSnapshot(r,base,speaker,listener);
     if(!req||req->options.size()<2)return {};
-    req->id=1;req->revision=p->revision;req->issuedTick=tick;req->expiresTick=tick+replyTicks;
+    state->attempted=true;
+    req->id=bridge->bridge.lastRequest+1;req->revision=p->revision;req->issuedTick=tick;req->expiresTick=tick+replyTicks;
     if(requestAiLlmAdvice(sim,speaker,*req,replyTicks,
         [&](const World& snapshot,Entity actor,const AiLlmRequest& request){
             return actor==speaker&&communityLlmMatches(snapshot,base,actor,listener,request);
