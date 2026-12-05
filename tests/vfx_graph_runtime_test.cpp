@@ -101,8 +101,17 @@ int main() {
             "alpha blend incorrectly classified as additive");
     alternate=basic;
     alternate.emitters[0].color={{0,{1,0,0,1}},{1,{1,0,0,0}}};
+    auto legacy=sp::inspectGraphGpuEligibility(alternate,options);
+    require(legacy.eligible&&legacy.gpu.legacyColorEnabled&&legacy.gpu.legacyColor.size()==2,
+            "deterministic color gradient not preserved");
+    alternate.emitters[0].sizeOverLife={{0,.5f},{1,2.f}};
+    alternate.emitters[0].drag={0,5};alternate.emitters[0].drag.curve={{0,0},{1,5}};
+    legacy=sp::inspectGraphGpuEligibility(alternate,options);
+    require(legacy.eligible&&legacy.gpu.legacySizeOverLife.size()==2&&legacy.gpu.legacyDragCurve.size()==2,
+            "deterministic size/drag curves not preserved");
+    alternate.emitters[0].drag.curveMin={{0,0},{1,1}};
     require(!sp::inspectGraphGpuEligibility(alternate,options).eligible,
-            "custom color gradient silently dropped");
+            "random drag curve silently approximated");
     alternate=basic;
     alternate.emitters[0].trail.enabled=true;
     require(!sp::inspectGraphGpuEligibility(alternate,options).eligible,

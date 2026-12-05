@@ -10,6 +10,7 @@
 #include "ParticleSystem.h"
 #include "FxLiveAppearance.h"
 #include "FxLiveEmission.h"
+#include "SpectraLegacyCurves.h"
 #include "SpectraVolumetricParticleGraph.h"
 #include "SpectraGpuCheckpoint.h"
 #include "SpectraCheckpointExport.h"
@@ -73,6 +74,10 @@ struct ComputeEmitterDesc {
     float size = 0.35f;               // world metres
     float gravityY = -9.81f;
     float drag = 0.0f;
+    std::vector<fx::FxSizeKey> legacySizeOverLife,legacyDragCurve;
+    std::vector<fx::FxColorKey> legacyColor;
+    bool legacyColorEnabled=false; // empty authored gradient means white, not default fade
+    bool legacyCurvesActive()const noexcept{return !legacySizeOverLife.empty()||legacyColorEnabled||!legacyDragCurve.empty();}
     fx::FxQuality quality = fx::FxQuality::High;
     ComputePreference backend = ComputePreference::Automatic;
     // Experimental Metal-only option; no effect on existing CPU/host-gather

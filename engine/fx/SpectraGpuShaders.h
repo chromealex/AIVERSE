@@ -496,7 +496,22 @@ kernel void cs_main(uint2 gid [[thread_position_in_grid]],
             float dt=u.gravityDt.y;
             float3 previousPosition=p.positionAge.xyz;
             p.velocityLife.y+=u.gravityDt.x*dt;
-            p.velocityLife.xyz*=max(0.0f,1.0f-u.gravityDt.z*dt);
+            #ifdef SPECTRA_LEGACY_DRAG_CURVE
+        // CPU drag samples the NEW age and uses reciprocal damping.
+        float curveT=clamp((p.positionAge.w+dt)/max(p.velocityLife.w,0.01f),0.0f,1.0f);
+        uint n=min(graphSources[164u],64u);
+        float k=as_type<float>(graphSources[166u]);
+        float prevT=as_type<float>(graphSources[165u]);
+        for(uint j=1u;j<n&&curveT>prevT;++j){
+            uint at=165u+j*2u;
+            float nextT=as_type<float>(graphSources[at]),nextK=as_type<float>(graphSources[at+1u]);
+            if(curveT<=nextT){k=k+(nextK-k)*((curveT-prevT)/max(1e-6f,nextT-prevT));break;}
+            prevT=nextT;k=nextK;
+        }
+        p.velocityLife.xyz*=1.0f/(1.0f+k*dt);
+#else
+        p.velocityLife.xyz*=max(0.0f,1.0f-u.gravityDt.z*dt);
+#endif
             p.positionAge.xyz+=p.velocityLife.xyz*dt;p.positionAge.w+=dt;
             dead=p.positionAge.w>=p.velocityLife.w;
             if(!dead){
@@ -583,7 +598,22 @@ kernel void cs_main(uint2 gid [[thread_position_in_grid]],
         float dt=u.gravityDt.y;
         float3 previousPosition=p.positionAge.xyz;
         p.velocityLife.y+=u.gravityDt.x*dt;
+        #ifdef SPECTRA_LEGACY_DRAG_CURVE
+        // CPU drag samples the NEW age and uses reciprocal damping.
+        float curveT=clamp((p.positionAge.w+dt)/max(p.velocityLife.w,0.01f),0.0f,1.0f);
+        uint n=min(graphSources[164u],64u);
+        float k=as_type<float>(graphSources[166u]);
+        float prevT=as_type<float>(graphSources[165u]);
+        for(uint j=1u;j<n&&curveT>prevT;++j){
+            uint at=165u+j*2u;
+            float nextT=as_type<float>(graphSources[at]),nextK=as_type<float>(graphSources[at+1u]);
+            if(curveT<=nextT){k=k+(nextK-k)*((curveT-prevT)/max(1e-6f,nextT-prevT));break;}
+            prevT=nextT;k=nextK;
+        }
+        p.velocityLife.xyz*=1.0f/(1.0f+k*dt);
+#else
         p.velocityLife.xyz*=max(0.0f,1.0f-u.gravityDt.z*dt);
+#endif
         p.positionAge.xyz+=p.velocityLife.xyz*dt;
         p.positionAge.w+=dt;
         if(p.positionAge.w>=p.velocityLife.w){
@@ -634,6 +664,12 @@ kernel void cs_main(uint2 gid [[thread_position_in_grid]],
     float3 centre=p.positionAge.xyz;
     bool active=p.positionAge.w>=0.0f && p.velocityLife.w>0.0f;
     float halfSize=active?max(0.0f,p.size.x)*0.5f:0.0f;
+#if defined(SPECTRA_LEGACY_SIZE_CURVE) || defined(SPECTRA_LEGACY_COLOR_CURVE)
+    uint curveWord=4u+5u*uint(clamp(p.positionAge.w/max(p.velocityLife.w,0.01f),0.0f,1.0f)*31.0f+0.5f);
+#endif
+#ifdef SPECTRA_LEGACY_SIZE_CURVE
+    halfSize*=as_type<float>(graphSources[curveWord]);
+#endif
     float3 right=u.rightSize.xyz*halfSize;
     float3 up=u.up.xyz*halfSize;
 #ifdef SPECTRA_GPU_OWNED_ALLOCATION
@@ -702,7 +738,13 @@ kernel void cs_main(uint2 gid [[thread_position_in_grid]],
     float3 positions[4]={centre-right-up,centre+right-up,centre+right+up,centre-right+up};
     float2 uv[4]={float2(0,1),float2(1,1),float2(1,0),float2(0,0)};
     float4 color=p.tint;
+#ifdef SPECTRA_LEGACY_COLOR_CURVE
+    color*=float4(as_type<float>(graphSources[curveWord+1u]),as_type<float>(graphSources[curveWord+2u]),
+                  as_type<float>(graphSources[curveWord+3u]),as_type<float>(graphSources[curveWord+4u]));
+    if(!active)color.a=0.0f;
+#else
     color.a=active ? color.a*clamp(1.0f-p.positionAge.w/p.velocityLife.w,0.0f,1.0f) : 0.0f;
+#endif
     uint rgba=packColor(color);
     // Compact path: same 40-byte ABI, one record per surviving particle.
     // u = half size, v = unused. Expansion happens in the vertex shader.
@@ -1231,7 +1273,22 @@ void main(){
             float dt=u.gravityDt.y;
             vec3 previousPosition=p.positionAge.xyz;
             p.velocityLife.y+=u.gravityDt.x*dt;
-            p.velocityLife.xyz*=max(0.0,1.0-u.gravityDt.z*dt);
+            #ifdef SPECTRA_LEGACY_DRAG_CURVE
+        // CPU drag samples the NEW age and uses reciprocal damping.
+        float curveT=clamp((p.positionAge.w+dt)/max(p.velocityLife.w,0.01),0.0,1.0);
+        uint n=min(graphSources[164u],64u);
+        float k=uintBitsToFloat(graphSources[166u]);
+        float prevT=uintBitsToFloat(graphSources[165u]);
+        for(uint j=1u;j<n&&curveT>prevT;++j){
+            uint at=165u+j*2u;
+            float nextT=uintBitsToFloat(graphSources[at]),nextK=uintBitsToFloat(graphSources[at+1u]);
+            if(curveT<=nextT){k=k+(nextK-k)*((curveT-prevT)/max(1e-6,nextT-prevT));break;}
+            prevT=nextT;k=nextK;
+        }
+        p.velocityLife.xyz*=1.0/(1.0+k*dt);
+#else
+        p.velocityLife.xyz*=max(0.0,1.0-u.gravityDt.z*dt);
+#endif
             p.positionAge.xyz+=p.velocityLife.xyz*dt;p.positionAge.w+=dt;
             dead=p.positionAge.w>=p.velocityLife.w;
             if(!dead){
@@ -1318,7 +1375,22 @@ void main(){
         float dt=u.gravityDt.y;
         vec3 previousPosition=p.positionAge.xyz;
         p.velocityLife.y+=u.gravityDt.x*dt;
+        #ifdef SPECTRA_LEGACY_DRAG_CURVE
+        // CPU drag samples the NEW age and uses reciprocal damping.
+        float curveT=clamp((p.positionAge.w+dt)/max(p.velocityLife.w,0.01),0.0,1.0);
+        uint n=min(graphSources[164u],64u);
+        float k=uintBitsToFloat(graphSources[166u]);
+        float prevT=uintBitsToFloat(graphSources[165u]);
+        for(uint j=1u;j<n&&curveT>prevT;++j){
+            uint at=165u+j*2u;
+            float nextT=uintBitsToFloat(graphSources[at]),nextK=uintBitsToFloat(graphSources[at+1u]);
+            if(curveT<=nextT){k=k+(nextK-k)*((curveT-prevT)/max(1e-6,nextT-prevT));break;}
+            prevT=nextT;k=nextK;
+        }
+        p.velocityLife.xyz*=1.0/(1.0+k*dt);
+#else
         p.velocityLife.xyz*=max(0.0,1.0-u.gravityDt.z*dt);
+#endif
         p.positionAge.xyz+=p.velocityLife.xyz*dt;
         p.positionAge.w+=dt;
         if(p.positionAge.w>=p.velocityLife.w){
@@ -1369,6 +1441,12 @@ void main(){
     vec3 centre=p.positionAge.xyz;
     bool particleActive=p.positionAge.w>=0.0 && p.velocityLife.w>0.0;
     float halfSize=particleActive?max(0.0,p.size.x)*0.5:0.0;
+#if defined(SPECTRA_LEGACY_SIZE_CURVE) || defined(SPECTRA_LEGACY_COLOR_CURVE)
+    uint curveWord=4u+5u*uint(clamp(p.positionAge.w/max(p.velocityLife.w,0.01),0.0,1.0)*31.0+0.5);
+#endif
+#ifdef SPECTRA_LEGACY_SIZE_CURVE
+    halfSize*=uintBitsToFloat(graphSources[curveWord]);
+#endif
     vec3 right=u.rightSize.xyz*halfSize;
     vec3 up=u.up.xyz*halfSize;
 #ifdef SPECTRA_GPU_OWNED_ALLOCATION
@@ -1437,7 +1515,13 @@ void main(){
     vec3 positions[4]=vec3[4](centre-right-up,centre+right-up,centre+right+up,centre-right+up);
     vec2 uv[4]=vec2[4](vec2(0,1),vec2(1,1),vec2(1,0),vec2(0,0));
     vec4 color=p.tint;
+#ifdef SPECTRA_LEGACY_COLOR_CURVE
+    color*=vec4(uintBitsToFloat(graphSources[curveWord+1u]),uintBitsToFloat(graphSources[curveWord+2u]),
+                uintBitsToFloat(graphSources[curveWord+3u]),uintBitsToFloat(graphSources[curveWord+4u]));
+    if(!particleActive)color.a=0.0;
+#else
     color.a=particleActive ? color.a*clamp(1.0-p.positionAge.w/p.velocityLife.w,0.0,1.0) : 0.0;
+#endif
     uint rgba=packColor(color);
     // Compact path: same 40-byte ABI, one record per surviving particle.
     // u = half size, v = unused. Expansion happens in the vertex shader.

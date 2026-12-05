@@ -64,6 +64,12 @@ bool validComputeEmitter(const ComputeEmitterDesc& d,std::string* why) {
     if(d.size<=0.f||d.size>100.f||!finite(d.size))return fail("invalid size");
     if(!finite(d.gravityY)||std::abs(d.gravityY)>1000.f)return fail("invalid gravity");
     if(!finite(d.drag)||d.drag<0||d.drag>50.f)return fail("invalid drag");
+    if(!validLegacyScalarKeys(d.legacySizeOverLife,1000.f)||!validLegacyColorKeys(d.legacyColor)||
+       !validLegacyScalarKeys(d.legacyDragCurve,50.f)||(!d.legacyColorEnabled&&!d.legacyColor.empty()))
+        return fail("invalid deterministic legacy curves");
+    if(d.legacyCurvesActive()&&(d.volumeMaterial.enabled||d.depthCollision||d.staticSdf.dimension||
+       d.staticSphereRadius>0||d.reportCollisionEvents))
+        return fail("legacy curves require independent non-colliding billboard particles");
     if(d.burst>d.capacity)return fail("one burst exceeds available slots");
     if(!finite(d.staticSphereRadius)||d.staticSphereRadius<0||d.staticSphereRadius>10000||
        !finite(d.staticSphereCenter.x)||!finite(d.staticSphereCenter.y)||!finite(d.staticSphereCenter.z)||
@@ -177,6 +183,15 @@ bool ComputeParticles::initCpu() {
         emitter.collision.radius=desc_.collisionRadiusScale;
     }
     emitter.color={{0.f,{1,1,1,1}},{1.f,{1,1,1,0}}};
+    if(desc_.legacyColorEnabled)emitter.color=desc_.legacyColor;
+    if(!desc_.legacySizeOverLife.empty())emitter.sizeOverLife=desc_.legacySizeOverLife;
+    if(!desc_.legacyDragCurve.empty()){
+        emitter.drag.curve=desc_.legacyDragCurve;
+        emitter.drag.min=emitter.drag.max=desc_.legacyDragCurve.front().k;
+        for(const auto& key:desc_.legacyDragCurve){
+            emitter.drag.min=std::min(emitter.drag.min,key.k);emitter.drag.max=std::max(emitter.drag.max,key.k);
+        }
+    }
     if(!desc_.particleProgram.isNull())emitter.particleProgram=desc_.particleProgram;
     if(!desc_.shaderGraph.isNull())emitter.shaderGraph=desc_.shaderGraph;
     if(!desc_.graphInputs.isNull())emitter.graphInputs=desc_.graphInputs;
@@ -203,6 +218,9 @@ bool ComputeParticles::initGpu() {
         desc_.shaderGraph,desc_.graphInputs,graphMaterial,reason_,desc_.gpuBirthRandom))return false;
     const std::array<uint32_t,4> graphChannels=graphMaterial.sources;
     std::vector<uint32_t> graphPayload(graphChannels.begin(),graphChannels.end());
+    if(desc_.legacyCurvesActive()&&!appendLegacyCurvePayload(graphPayload,desc_.legacySizeOverLife,desc_.legacyColor,desc_.legacyDragCurve)){
+        reason_="Legacy curve payload rejected";return false;
+    }
     if(desc_.depthCollision)graphPayload.resize(4+kDepthCollisionBytes/sizeof(uint32_t),0);
     if(desc_.staticSdf.dimension) {
         const auto& sdf=desc_.staticSdf;
@@ -250,6 +268,9 @@ bool ComputeParticles::initGpu() {
     std::string sourceDefines=gpuAllocationActive_?"#define SPECTRA_GPU_OWNED_ALLOCATION 1\n":
         hostGraphTokens_?"#define SPECTRA_HOST_SOURCE_TOKENS 1\n":"";
     if(expandedGraphTokens_)sourceDefines+="#define SPECTRA_EXPANDED_SOURCE_TOKENS 1\n";
+    if(!desc_.legacySizeOverLife.empty())sourceDefines+="#define SPECTRA_LEGACY_SIZE_CURVE 1\n";
+    if(desc_.legacyColorEnabled)sourceDefines+="#define SPECTRA_LEGACY_COLOR_CURVE 1\n";
+    if(!desc_.legacyDragCurve.empty())sourceDefines+="#define SPECTRA_LEGACY_DRAG_CURVE 1\n";
     const std::string allocationShader=sourceDefines+shaders::kMetal;
     std::string glsl=shaders::kGLSL;
     if(!sourceDefines.empty())glsl.insert(glsl.find('\n')+1,sourceDefines);
@@ -1228,7 +1249,7 @@ bool ComputeParticles::replaceGpuAllocation(uint32_t next,bool empty,bool compac
     size_t candidateCharge=0;uint64_t candidateFence=0;
     if(desc_.allocationBudget){
         auto& budget=*desc_.allocationBudget;budget.collect(device_->gpuCompletedFence());
-        candidateCharge=estimateGpuEmitterAllocation(next,proceduralActive_)+graphExpandedSourceBytes(next,expandedGraphTokens_)+(desc_.staticSdf.dimension&&!sharedSdfPayload_?(5+desc_.staticSdf.samples.size())*sizeof(uint32_t):0)+(desc_.depthCollision?kDepthCollisionBytes:0)+(desc_.reportCollisionEvents?kGpuCollisionEventBytes-sizeof(uint32_t):0);
+        candidateCharge=estimateGpuEmitterAllocation(next,proceduralActive_)+graphExpandedSourceBytes(next,expandedGraphTokens_)+legacyCurveTailBytes(desc_.legacyCurvesActive(),desc_.legacyDragCurve.size())+(desc_.staticSdf.dimension&&!sharedSdfPayload_?(5+desc_.staticSdf.samples.size())*sizeof(uint32_t):0)+(desc_.depthCollision?kDepthCollisionBytes:0)+(desc_.reportCollisionEvents?kGpuCollisionEventBytes-sizeof(uint32_t):0);
         if(!budget.reserve(candidateCharge)){
             ++stats_.gpuAllocationBudgetDenied;
             if(shrinking)++stats_.gpuPhysicalShrinkFailures;else{++stats_.gpuPhysicalGrowthFailures;gpuGrowthBudgetBlocked_=true;}

@@ -117,6 +117,18 @@ int main() {
     const std::string graphEnvelope=R"({"publication":"19","version":"2","graph":{"version":2,"nodes":[],"links":[],"outputs":[]},"overrides":{}})";
     auto graphCandidate=parseGraphEffectCandidate(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(graphEnvelope.data()),graphEnvelope.size()));
     check(graphCandidate&&graphCandidate->publication==19&&graphCandidate->version==2);
+    // Legacy GPU curve payload preserves material selectors and CPU LUT samples.
+    std::vector<uint32_t> legacyWords{1,2,3,4};
+    check(aiverse::spectra::appendLegacyCurvePayload(legacyWords,{{0,1},{1,2}},
+        {{0,{1,0,0,1}},{1,{0,1,0,0}}},{{0,0},{1,5}}));
+    check(legacyWords.size()==169&&legacyWords[0]==1&&legacyWords[3]==4&&legacyWords[164]==2);
+    check(legacyWords[4]==aiverse::spectra::legacyCurveWord(1)&&legacyWords[159]==aiverse::spectra::legacyCurveWord(2));
+    check(legacyWords[160]==aiverse::spectra::legacyCurveWord(0)&&legacyWords[161]==aiverse::spectra::legacyCurveWord(1));
+    check(legacyWords[168]==aiverse::spectra::legacyCurveWord(5));
+    check(aiverse::spectra::legacyCurveTailBytes(true,2)==660);
+    std::vector<uint32_t> badLegacy{0,0,0,0};
+    check(!aiverse::spectra::appendLegacyCurvePayload(badLegacy,{{0,1},{0,2}},{},{}));
+    check(badLegacy.size()==4);
     // Curves compile to the same fixed-size VM instructions on CPU and GPU.
     namespace pp=aiverse::spectra::program;
     namespace gp=aiverse::spectra::gpu_program;

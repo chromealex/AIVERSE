@@ -170,3 +170,7 @@ MARKUP exports graph-effect:PUBLICATION for eligible authored sources, complete 
 
 ## Stage 24 — Runtime curve expressions in compatible effect migration
 Existing program-effect/graph-effect targets can author 2..8-key scalar curve expressions in Particle VM, with normalized age default or explicit scalar t. Identical CPU/MSL/GLSL interpolation contract, existing bytecode limits and immutable per-generation programs. No new transport kind or resource IO. See LivePatch Stage 23. Native acceptance pending.
+
+
+## Stage 25 — Legacy deterministic GPU curves
+Compatible graph-effect candidates may include deterministic sizeOverLife, color and drag curves. CPU-compatible LUT and drag sampling, immutable per generation, existing validation and paused rollback. Random/emitter-time birth curves remain unsupported. See LivePatch Stage 24; native acceptance pending.

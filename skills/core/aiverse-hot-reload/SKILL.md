@@ -101,3 +101,7 @@ Use graph-effect:PUBLICATION with bounded graph v1/v2 and explicit overrides. Co
 
 ### Runtime VM curves
 Use {"curve":[[0,1],[0.5,2],[1,0]],"t":{"var":"ageNormalized"}} in particleProgram expressions. Default t is normalized age, two to eight finite ordered normalized keys. Compile to bounded internal CurveSegment opcode; preserve CPU/Metal/Vulkan stack semantics and ABI. Assign to size, velocity components, tint or attributes using existing action semantics; do not silently reinterpret legacy FxRange curves or replace existing particles' programs. Existing fade and GPU instruction limits still apply. See LivePatch Stage 23; native acceptance/catalog verification pending.
+
+
+### Legacy GPU over-life curves
+Preserve CPU deterministic sizeOverLife/color 32-sample nearest LUT and FxRange drag new-age reciprocal damping. Use optional immutable graphSources tail after material selectors, no extra binding. Evaluate size before culling and color before packing. Keep default GPU fade/constant drag path unchanged. Reject random curves, emitter-time birth ranges and collision/depth/volume combinations. Charge payload in initial/growth budget; reconstruct CPU fallback keys. See LivePatch Stage 24; native acceptance/catalog verification pending.
