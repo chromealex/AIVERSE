@@ -266,3 +266,8 @@ docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
   after one slow window and jumps to the level that brings the mean under the bound. The client enables it where
   `platform::setRenderScaleFactor` works (Android: window buffers / Vulkan swapchain, applied between frames, Resized
   follows; `AIVERSE_RENDER_SCALE` disables it) and resets to 1 on every map. Pinned by `lighting_quality_governor_resolution`.
+- **Mobile GLSL path is per GPU, not per API (2026-12-05, a05s-30fps stage 3)**: `Renderer3D::mobileGlslBackend(dev)` is
+  GLES3, or Vulkan on a mobile GPU family (`gfx::isMobileGpu`). It gates the single shadow compare
+  (`mobileSingleCompare`), the NEREID mobile water programs and their LOD policies, and the client's host prelude
+  (`AIVERSE_NO_LIGHT_GRID`, `AIVERSE_HW_SHADOW` on touch devices). The Vulkan backend applies `setGlslPrelude` like GL.
+  Do not gate a mobile shading shortcut on `Backend::GLES3` alone: Vulkan on the Galaxy A05s otherwise ran the desktop path.

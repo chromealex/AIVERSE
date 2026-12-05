@@ -48,6 +48,11 @@ void put3(float* d, float3 v, float w) { d[0] = v.x; d[1] = v.y; d[2] = v.z; d[3
 
 // ============================== Renderer3D ==============================
 
+bool Renderer3D::mobileGlslBackend(const gfx::Device& dev) {
+    const gfx::Backend b = dev.info().backend;
+    return b == gfx::Backend::GLES3 || (b == gfx::Backend::Vulkan && gfx::isMobileGpu(dev.info().name));
+}
+
 ShadowQuality Renderer3D::defaultQualityFor(const gfx::Device& dev, bool mobile) {
     if (const char* q = std::getenv("AIVERSE_SHADOWS")) { // testing override: off|low|medium|high
         std::string v = q;
@@ -123,19 +128,19 @@ bool Renderer3D::init(gfx::Device& dev) {
             const char* waveLod=std::getenv("AIVERSE_NEREID_WAVE_LOD");
             waveLodDecision_=chooseNereidWaveLodForDevice(
                 parseNereidWaveLodMode(waveLod?waveLod:""),
-                dev.info().backend==gfx::Backend::GLES3,diagnosticMode!=0,dev.info().name);
+                mobileGlslBackend(dev),diagnosticMode!=0,dev.info().name);
             const char* opticsLod=std::getenv("AIVERSE_NEREID_OPTICS_LOD");
             opticsLodDecision_=chooseNereidOpticsLodForDevice(
                 parseNereidWaveLodMode(opticsLod?opticsLod:""),
-                dev.info().backend==gfx::Backend::GLES3,diagnosticMode!=0,dev.info().name);
+                mobileGlslBackend(dev),diagnosticMode!=0,dev.info().name);
             gateNereidCombinedLod(waveLodDecision_,opticsLodDecision_,
                                   nereidCombinedLodAccepted(dev.info().name));
             const char* captureMode=std::getenv("AIVERSE_NEREID_CAPTURE_OPT");
             captureDecision_=chooseNereidCaptureForDevice(
                 parseNereidWaveLodMode(captureMode?captureMode:""),
-                dev.info().backend==gfx::Backend::GLES3,diagnosticMode!=0,dev.info().name);
-            if (dev.info().backend == gfx::Backend::GLES3 && !diagnosticMode) {
-                // Optional sibling of the ordinary transparent mesh pipeline.
+                mobileGlslBackend(dev),diagnosticMode!=0,dev.info().name);
+            if (mobileGlslBackend(dev) && !diagnosticMode) {
+                // Optional sibling of the ordinary transparent mesh pipeline (GLES and Vulkan on mobile GPUs).
                 const auto tryMobile=[&](bool waveLod,bool opticsLod) {
                     const std::string fs=std::string("#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n")+
                         (waveLod?"#define AIVERSE_NEREID_WAVE_LOD 1\n":"")+
@@ -1145,7 +1150,7 @@ static float shadowTapOverride() {
 }
 
 bool Renderer3D::mobileSingleCompare() const {
-    return dev_ && dev_->info().backend == gfx::Backend::GLES3 &&
+    return dev_ && mobileGlslBackend(*dev_) &&
         mobileShadowFilter_ && quality_ == ShadowQuality::Low &&
         !(shadowTapOverride() > 0.f) && !lights.hasStaticLightGrid();
 }

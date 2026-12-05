@@ -760,6 +760,10 @@ public:
     bool mobileShadowFilter() const { return mobileShadowFilter_; }
     // Recheck at encoding time. A prepared view can outlive its lighting settings.
     bool mobileSingleCompare() const;
+    // GLSL backends whose mobile shader path (single shadow compare, NEREID mobile water program) applies:
+    // GLES3, and Vulkan on a mobile GPU family (GpuTier.h isMobileGpu). Vulkan on the Galaxy A05s ran the
+    // desktop path (4-tap manual shadow filter, terrain shadow march) at a quarter of the GLES frame rate.
+    static bool mobileGlslBackend(const gfx::Device& dev);
     // True only when the optional program exists and the current quality permits it.
     bool nereidWaveLodActive() const { return mobileWaveLod_ && mobileBlendPipe_.valid() && mobileSingleCompare(); }
     const NereidWaveLodDecision& nereidWaveLodDecision() const { return waveLodDecision_; }

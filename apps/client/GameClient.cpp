@@ -155,13 +155,16 @@ void GameClient::initStep(gfx::Device& dev, int step) {
         // GLES / WebGL: the client never sets a static light grid, so its GLSL stays out of every lit program
         // (LightShaders.h AIVERSE_NO_LIGHT_GRID). Galaxy S7 (Mali-T880): first map frame 66 s with it, 15 s
         // without; Galaxy J5 2017 lost the WebGL context during those builds. AIVERSE_LIGHT_GRID=1 keeps it.
-        if (dev.info().backend == gfx::Backend::GLES3 && std::getenv("AIVERSE_LIGHT_GRID") == nullptr) {
+        // Vulkan on a mobile GPU takes the same mobile GLSL path (Renderer3D::mobileGlslBackend): the Vulkan
+        // backend applies this prelude too. Galaxy A05s Vulkan ran at a quarter of the GLES rate without it.
+        const bool mobileGlsl = render::Renderer3D::mobileGlslBackend(dev);
+        if (mobileGlsl && std::getenv("AIVERSE_LIGHT_GRID") == nullptr) {
             glslPrelude += "#define AIVERSE_NO_LIGHT_GRID 1\n";
             r3d_.lights.setStaticLightGridShaders(false);
         }
         // Touch devices on GLES: hardware PCF for the sun shadow (Shaders.h AIVERSE_HW_SHADOW), set before any
         // lit pipeline exists. Adreno 610: the manual bilinear filter cost ~6 ms a frame at 540p.
-        if (platform::isTouchDevice() && dev.info().backend == gfx::Backend::GLES3) {
+        if (platform::isTouchDevice() && mobileGlsl) {
             const char* e = std::getenv("AIVERSE_HW_SHADOW");
 #if defined(__EMSCRIPTEN__)
             // WebGL: only with AIVERSE_HW_SHADOW=1. Chrome on ANGLE D3D11 draws no sun shadow with it, and
