@@ -770,3 +770,63 @@ registered not executed; full CMake/CTest, Metal/Vulkan shader compile,
 GPU timing, GLES/A05s and skill catalog NOT RUN. No visual acceptance.
 Next: native shader acceptance, GPU cost/quality comparison, improve
 first-transition filtering or preserve reference, graph/scene/editor.
+
+## Stage 3T — conservative spatial function culling (partial)
+
+The existing shared functional/hybrid HDR sampler can optionally skip
+packed parts using a 4x4x4 spatial broad-phase. CPU SpatialIndex builds
+64 uint64 candidate masks from conservative packed-part AABBs, with
+world-scale floating-point padding and normalized cell-boundary padding.
+Queries occur at the post-transport point (hybrid backtrace occurs
+before shared transport). The original per-part normalized bounds test
+remains authoritative. Out-of-domain/nonfinite queries fall back to
+all parts; selected bits are visited in increasing packed order.
+The shader uses two uint32 words reconstructed from four exact numeric
+16-bit float lanes, without requiring shader uint64 or bitcast NaNs.
+
+RenderSettings::spatialFunctionCulling defaults false. If enabled,
+normal admission skips grid build below 24 active functions and rejects
+mean cell occupancy greater than 50% of active count. These thresholds
+are provisional CPU-informed heuristics, not measured GPU crossover.
+forceSpatialFunctionCulling together with spatialFunctionCulling
+overrides admission for diagnostics (invalid grids still fall back).
+The table uses two metadata float4 rows and 64 mask rows, appended
+after actual packed parts, selected by bit17 of header global mask word.
+Existing 128-byte part stride, low16 masks, bit16 filtered LOD,
+pure/hybrid headers and gas-only behavior remain intact. Each
+persistent slot reserves an extra 1056 bytes even when index inactive;
+three slots add 3168 bytes; total logical capacity 30528 bytes.
+Only active indices upload the extra rows. No new GPU buffer binding.
+
+Local exact blobs verified: index cfbb5f82, packed program a3a1b8ac,
+contract header acc09f38, benchmark 3f461ad4, preview 75a0b197,
+plus existing CPU Field/shape/transport/lighting/preset blobs. C++17
+-O3 -Wall -Wextra -Werror, minimal Math3D/VolumeGrid subset, not full
+engine. Final 2023611 assertions PASS; 63 program configurations from
+three definitions, three times and seven detail levels, grid boundary
+and packed bit coverage, large coordinates, invalid input and
+admission. Standalone benchmark uses 262144 interior points per
+configuration, five alternating single-thread runs and median times,
+excluding build cost and actual optical sampling. First run:
+fire13 3.0 mean candidates vs 13, full/index 6.274/9.938 ms;
+sparse64 1 vs 64, 21.224/6.133 ms; dense64 64 vs 64,
+57.318/87.709 ms. Final repeat 5.785/9.464,20.490/6.060,
+55.590/86.473 ms. Broad-phase exact hit masks matched at every point.
+No GPU performance inference.
+
+CPU diagnostic preview independently selects per-cell Field subsets
+using the packed index, comparing full sample coefficients and rendering
+with the same lighting/integration. One camera/time, t2.1, yaw .3,
+filtered LOD2.5, 96x120, 64 primary and 2 shadow steps:
+1043786 optical comparisons, zero mismatches; output images identical
+byte-for-byte. 737280 primary samples, average 4.034835 candidates
+including out-of-domain fallback. The workload map is diagnostic only.
+This CPU method is not the native shader and does not prove hybrid
+GPU parity. No visual improvement is claimed for a culling-only stage.
+
+Native fixture registered but not executed. Source HEAD 8bd1fdb5 had
+no push/PR workflow runs when checked. Full engine, native CTest,
+Metal/Vulkan compilation/execution, actual GPU timing, Studio,
+GLES/A05s and skill catalog generation NOT RUN. No merge or publication.
+Next: native GPU acceptance and timing-based admission, validate hybrid
+and continuous LOD combinations, then scene/graph/editor integration.
