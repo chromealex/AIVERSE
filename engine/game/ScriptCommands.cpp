@@ -34,6 +34,7 @@ std::vector<ScriptCommandDef> parseScriptCommands(const Json& rules, const Rules
         d.hotkey = j.getStr("hotkey");
         d.tip = j.getStr("tip");
         d.fn = j.getStr("fn", "on_command");
+        d.native = j.getStr("native");
         d.card = j.getBool("card", true);
         d.cooldown = j.getFx("cooldown");
         for (auto& [res, v] : j["cost"].members()) {
@@ -90,6 +91,15 @@ std::vector<ScriptCommandDef> parseScriptCommands(const Json& rules, const Rules
     }
     std::sort(out.begin(), out.end(), [](const ScriptCommandDef& a, const ScriptCommandDef& b) { return a.id < b.id; });
     return out;
+}
+
+int scriptArgIndex(const ScriptCommandDef& d, const std::string& name) {
+    int k = 0;
+    for (auto& a : d.args) {
+        if (a.name == name) return k;
+        k += a.slots();
+    }
+    return -1;
 }
 
 int mapClickCommand(const std::vector<ScriptCommandDef>& commands) {

@@ -101,8 +101,8 @@
           "status": "in-progress",
           "title": "GPU Geometry Clipmap для рельефа",
           "titleEn": "GPU Geometry Clipmap for terrain",
-          "text": "Проверяем передачу изменённой области атласа в MinGW. Переиспользуемая сетка вокруг камеры, обновление высот на GPU и плавные переходы детализации. Идёт проверка смещённых поверхностей на Mac. Настройки карты подключаются к Studio и MCP. Проверяем сборку обновления дальних страниц в GCC и теста Vulkan в Clang.",
-          "textEn": "Check changed atlas rectangles under MinGW. Reusable camera-centred grids, GPU height updates and seamless detail transitions. Native Metal pixel testing covers receiver depth, albedo and signed world normals. Camera-local pigment and streamed height have passed native Metal sampling. The native terrain host applies authored topology and routing mode. Decoded material raster integration is in progress. Studio and MCP persist map settings. Checking GCC far-page updates and Clang Vulkan test compilation."
+          "text": "Проверяем передачу изменённой области атласа в MinGW. Переиспользуемая сетка вокруг камеры, обновление высот на GPU и плавные переходы детализации. Идёт проверка смещённых поверхностей на Mac. Настройки карты подключаются к Studio и MCP. Проверяем сборку обновления дальних страниц в GCC и теста Vulkan в Clang. CPU-тесты сетки, горизонта, леса и теней от деформаций прошли на Mac в полном прогоне тестов main.",
+          "textEn": "Check changed atlas rectangles under MinGW. Reusable camera-centred grids, GPU height updates and seamless detail transitions. Native Metal pixel testing covers receiver depth, albedo and signed world normals. Camera-local pigment and streamed height have passed native Metal sampling. The native terrain host applies authored topology and routing mode. Decoded material raster integration is in progress. Studio and MCP persist map settings. Checking GCC far-page updates and Clang Vulkan test compilation. The clipmap, horizon, forest and deformation-shadow CPU tests passed on Mac in the full main test run."
         },
         {
           "id": "terraweave-impostor-contour",
@@ -3967,8 +3967,8 @@
           "id": "warcraft3-world",
           "title": "Игровые правила, вода, растительность и проходимость Warcraft III",
           "titleEn": "Warcraft III gameplay rules, water, vegetation and pathing",
-          "text": "Импортёр переносит уровни воды, проходимость и параметры юнитов. Проверяем, совпадают ли берега и высота воды в редакторе и игре.",
-          "textEn": "The importer transfers water levels, pathing and unit properties. Shorelines and water heights are being compared in the editor and game."
+          "text": "Импортёр переносит уровни воды, проходимость и параметры юнитов. Проверяем, совпадают ли берега и высота воды в редакторе и игре. Движок на Mac загружает импортированную прямоугольную карту с водой и проходимостью, пути по ней находятся.",
+          "textEn": "The importer transfers water levels, pathing and unit properties. Shorelines and water heights are being compared in the editor and game. On Mac the engine loads an imported rectangular map with its water and pathing, and finds paths across it."
         }
       ],
       "includes": [
@@ -5015,12 +5015,13 @@
         },
         {
           "id": "gameplay-lua-to-cpp",
-          "status": "in-progress",
+          "status": "done",
           "target": null,
           "title": "Игровая логика примеров и демо переходит с Lua на C++",
           "titleEn": "Gameplay examples and demos move from Lua to C++",
-          "text": "Игровая логика примеров и демо переносится в C++-модули проектов. Lua остаётся только для логики интерфейса.",
-          "textEn": "Gameplay logic in examples and demos moves into C++ project modules. Lua stays only for UI logic."
+          "text": "Игровая логика одиннадцати примеров и демо (idle, city-builder, colony, survival, tower defense, MOBA, action RPG, survivors, приказы и улучшение башни, выбор целей, сценарий кампании) теперь — C++-модули проектов. Команда из правил может вызвать обработчик модуля; общие игровые действия одни и те же для C++ и Lua. Lua остаётся только для логики интерфейса.",
+          "textEn": "Gameplay logic of eleven examples and demos (idle, city-builder, colony, survival, tower defense, MOBA, action RPG, survivors, orders and tower upgrade, target selection, a campaign encounter) is now C++ project modules. A rules command can call a module handler; the shared gameplay actions are the same for C++ and Lua. Lua stays only for UI logic.",
+          "date": "2026-12-05"
         }
       ]
     }

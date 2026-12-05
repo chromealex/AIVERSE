@@ -1,4 +1,38 @@
-# Аудит: можно ли собрать любую RTS без пересборки ядра (данные + Lua)
+# Lua в AIVERSE: правило и исторический аудит
+
+## 0. Правило (решение владельца, 2026-12-05)
+
+**Игровая логика пишется на C++, через нативный API движка. Lua — только для логики интерфейса.**
+
+| Что | Где и на чём |
+|---|---|
+| Правила матча, условия победы, реакции на события, команды игрока, ИИ, экономика проекта | C++-модуль проекта в `native/` (`rules.json` → `"nativeModules"`), [docs/native-modules.md](native-modules.md). Сначала — готовые механики движка и библиотек (данные `rules.json`, `AIVERSE::libraries`), свой код — только поверх них |
+| Команды игрока с кнопкой, клавишей, кликом по карте или `send()` из HUD | `rules.json` → `"commands"` с `"native": "<id модуля>"`, обработчик `NativeModule::scriptCommand` ([docs/native-modules.md](native-modules.md#rules-commands-handled-in-c)) |
+| Действия, которые раньше делал `game.*` (приказы, победа, переменные, баффы, сообщения, смена типа и владельца) | `GameCore::unitsOf`, `orderUnits`, `declareVictory`, `setVar`, `addBuff`, `transformUnit`, `setUnitOwner`, `postMessage` (`engine/game/GameplayActions.cpp`) — одна реализация, Lua-привязки вызывают её же |
+| Логика интерфейса: HUD, меню, кнопки, подписи, показ событий | Lua в `ui/` (RML-документы и их скрипты) и view-скрипты, которые только показывают события (`viewScripts`) |
+| Предпросмотр правки на устройстве в MARKUP / LivePatch | Lua- или data-превью, которое **никогда не сохраняется**; сохраняемая форма — C++-модуль с тестом ([docs/livepatch.md](livepatch.md), Stage 30) |
+
+Проверка: `python3 tools/agent_bridge/lua_policy.py <проект>` — `rules.json` / `maps/*.json` `"scripts"` (Lua
+симуляции) это ошибка; `viewScripts` вне `ui/` — предупреждение на ревью; прочие `.lua` вне `ui/` — предупреждение.
+
+Перенесено на C++ (2026-12-05): `examples/genres/rts/{idle,city-builder,colony,survival,tower-defense,moba,action-rpg,survivors}`
+(модули генерирует `tools/genres/create_samples.py`) и `demos/{order-upgrade,campaign-encounter,selection-targeting}`.
+Исход каждого (победитель, тик окончания, сводка игрового состояния) сверяется с исходом Lua-версии тестом
+`lua_port_parity` (`tests/lua_port_parity_test.cpp`, эталон `tests/lua_port/baseline.txt`). Рецепт переноса —
+[docs/native-modules.md](native-modules.md#porting-gameplay-lua-to-c).
+
+**Исключение: `tests/checksums/games/lua_lab`.** Это не игра, а тестовый стенд Lua API, который остаётся в движке
+(для логики интерфейса, view-скриптов и LivePatch-превью): тест `lua_lab_prototypes` и контрольные суммы
+`tests/checksums` проверяют, что этот API детерминирован и не меняет результатов. Он явно исключён в
+`tools/agent_bridge/lua_policy.py` (`EXEMPT`) и не является примером того, как писать игровую логику.
+
+Разделы ниже — **исторический аудит** (до 2026-12-05) с целью «любая RTS через Lua без пересборки ядра». Цель
+заменена правилом выше; цифры по производительности и пробелам API остаются справочными, рекомендации «писать на Lua»
+больше не действуют.
+
+---
+
+# Аудит (исторический): можно ли собрать любую RTS без пересборки ядра (данные + Lua)
 
 Цель владельца: *«движок, который позволит собрать любую RTS, которая есть или которой нет, без
 пересборки ядра — через Lua»*. Этот документ — проверка цели на фактах: что уже расширяется без

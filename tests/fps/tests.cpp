@@ -496,6 +496,52 @@ void weapons(Json rules,Json map) {
 #include "projectiles.inc"
 #include "projectile_spawn.inc"
 #include "melee.inc"
+// Sparse wall-run / grapple pose records (TraversalPresentation): full packets and
+// snapshot-delta records round trip; poses of the receiver, of absent or dead
+// characters, out of order or None are refused; no poses keeps the old bytes.
+void traversalSnapshots(net::authority::Snapshot base) {
+    using net::authority::TraversalPose;
+    CHECK(base.characters.size()>=4);
+    const auto plain=net::authority::encodeSnapshot(base);
+    std::vector<uint8_t> remote;
+    for(const auto& c:base.characters)if(c.slot!=base.localSlot&&remote.size()<3)remote.push_back(c.slot);
+    auto posed=base;posed.traversal[remote[0]]=TraversalPose::WallRun;posed.traversal[remote[1]]=TraversalPose::Grapple;
+    auto packet=net::authority::encodeSnapshot(posed);
+    CHECK(packet.size()==plain.size()+4);                 // two (slot, pose) pairs
+    CHECK(std::equal(plain.begin(),plain.end(),packet.begin()));
+    net::authority::Snapshot decoded;
+    CHECK(net::authority::decodeSnapshot(packet,decoded));
+    CHECK(decoded.traversal==posed.traversal);
+    CHECK(net::authority::decodeSnapshot(plain,decoded));
+    for(auto pose:decoded.traversal)CHECK(pose==TraversalPose::None);
+    auto refused=[&](const net::authority::Snapshot& s){net::authority::Snapshot out;return !net::authority::decodeSnapshot(net::authority::encodeSnapshot(s),out);};
+    auto local=base;local.traversal[local.localSlot]=TraversalPose::Grapple;CHECK(refused(local));
+    auto dead=posed;
+    for(auto& c:dead.characters)if(c.slot==remote[0])c.health=0;
+    CHECK(refused(dead));
+    auto absent=posed;
+    absent.characters.erase(std::remove_if(absent.characters.begin(),absent.characters.end(),[&](const actor::CharacterSnapshot& c){return c.slot==remote[1];}),absent.characters.end());
+    CHECK(refused(absent));
+    auto unordered=plain;                                 // descending slots, then a None pose
+    unordered.push_back(remote[1]);unordered.push_back(uint8_t(TraversalPose::WallRun));
+    unordered.push_back(remote[0]);unordered.push_back(uint8_t(TraversalPose::WallRun));
+    CHECK(!net::authority::decodeSnapshot(unordered,decoded));
+    auto none=plain;none.push_back(remote[0]);none.push_back(uint8_t(TraversalPose::None));
+    CHECK(!net::authority::decodeSnapshot(none,decoded));
+    // Delta records: one record per posed slot, rebuilt through the same validation.
+    auto records=net::authority::snapshotRecords(posed);
+    size_t poseRecords=0;uint32_t poseId=0;
+    for(const auto& [id,bytes]:records)if((id>>28)==6){++poseRecords;poseId=id;}
+    CHECK(poseRecords==2);
+    CHECK(net::authority::recordsSnapshot(records,decoded));
+    CHECK(decoded.traversal==posed.traversal);
+    auto moved=records;auto bytes=moved[poseId];moved.erase(poseId);
+    moved[(6u<<28)|base.localSlot]=bytes;
+    CHECK(!net::authority::recordsSnapshot(moved,decoded));
+    auto ended=records;ended.erase(poseId);                 // a pose that ended is an erased record
+    CHECK(net::authority::recordsSnapshot(ended,decoded));
+    CHECK(decoded.traversal[poseId&((1u<<28)-1)]==TraversalPose::None);
+}
 void network(Json rules,Json map) {
     rules.member("actor").set("weapons",Json::parse(R"([{"magazine":12},{"magazine":30}])"));
     rules.member("actor").set("mode",Json::string("deathmatch"));
@@ -515,6 +561,7 @@ void network(Json rules,Json map) {
     auto crowded=client.snapshot();crowded.characters.clear();
     for(int slot=1;slot<=200;++slot){auto actor=client.predicted();actor.slot=uint8_t(slot);crowded.characters.push_back(actor);}
     packet=net::authority::encodeSnapshot(crowded);CHECK(packet.size()<=131072);CHECK(net::authority::decodeSnapshot(packet,decoded));
+    traversalSnapshots(crowded);
     // A remote entity outside the interest radius is absent from the entire replacement snapshot.
     character(server.simulation(),2).pos.x=100_fx;server.broadcast();
     for(uint64_t now=6000;now<6200;now+=5){client.poll(now);server.poll(now);}
