@@ -112,9 +112,10 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "tests/libraries/devicelink_tests.cpp (CTest library_devicelink) passes on Linux GCC/Clang/sanitizers; evidence report and Mac run pending.",
+      "status": "pass",
+      "note": "devicelink_tests (CTest library_devicelink) on Linux GCC -Werror -pedantic, recorded by tools/agents/evidence.py at 1d8fbbd4; also Clang and ASan/UBSan manually. macOS/Windows not run (see platforms).",
       "evidence": [
+        "docs/evidence/devicelink-stage1-linux.json",
         "tests/libraries/devicelink_tests.cpp"
       ]
     },
@@ -146,5 +147,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/devicelink-stage1-linux.json"
+  ]
 }
