@@ -192,7 +192,7 @@ inline bool connectData(Json& graph,const std::string& from,
         error="invalid data connection (source/type or cycle)";
         return false;
     }
-    if(volume::stage(dest->getStr("type"))>=0||dest->getStr("type")=="VolumetricParticleOutput"){error="volume data ports are not implemented";return false;}
+    if(volume::stage(dest->getStr("type"))>=0||dest->getStr("type")=="VolumetricParticleOutput"||dest->getStr("type")=="FunctionalVolumeOutput"){error="volume data ports are not implemented";return false;}
     Json probe=Json::object();
     if(!fx::vfx2::nestedSet(probe,input,Json::number(int64_t(0)))) {
         error="invalid data property name";return false;
@@ -237,7 +237,7 @@ inline bool addNode(Json& graph,const std::string& type,std::string& newId,
        !graph["outputs"].isArray()) {
         error="graph requires nodes, links and outputs arrays";return false;
     }
-    if((type=="FunctionalVolumeOutput"&&graph["nodes"].size()!=0)||functional::hasFunctionalGraph(graph)){error="FunctionalVolumeOutput requires a pure single-node graph";return false;}
+    if(type=="FunctionalVolumeOutput"&&functional::hasFunctionalGraph(graph)){error="Only one FunctionalVolumeOutput per graph";return false;}
     if(graph["nodes"].size()>=256){error="graph node budget 256 exceeded";return false;}
     int i=1;
     do {newId="node"+std::to_string(i++);}while(node(graph,newId) && i<=1000);
