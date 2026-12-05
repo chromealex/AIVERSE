@@ -30,6 +30,19 @@ inline bool compileFunctionalGraph(const Json& graph,const Json& overrides,Scene
     }
     return readFunctionalAsset(n["properties"],out,error);
 }
+// A failed inspector edit must not mutate the last valid graph.
+inline bool replaceFunctionalProperties(Json& graph,const std::string& id,const Json& properties,std::string& error){
+    Json candidate=graph;
+    auto* nodes=candidate.find("nodes");
+    if(!nodes||!nodes->isArray()||nodes->size()!=1||nodes->at(0).getStr("id")!=id||
+       nodes->at(0).getStr("type")!="FunctionalVolumeOutput"||!properties.isObject()){
+        error="Select a functional output and provide asset properties";return false;
+    }
+    nodes->at(0).set("properties",properties);
+    SceneFunctionalAsset asset;
+    if(!compileFunctionalGraph(candidate,Json::object(),asset,error))return false;
+    graph=std::move(candidate);return true;
+}
 inline bool writeFunctionalGraph(const SceneFunctionalAsset& asset,Json& out,std::string& error){
     Json props;if(!writeFunctionalAsset(asset,props,error))return false;
     Json graph=Json::object(),nodes=Json::array(),node=Json::object(),outputs=Json::array(),pos=Json::array();
