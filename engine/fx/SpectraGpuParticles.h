@@ -80,7 +80,7 @@ struct ComputeEmitterDesc {
     bool gpuOwnedAllocation = false; // opt-in, requires GPU indirect; bounded owned checkpoint v2
     VolumetricParticleMaterial volumeMaterial{};
     bool proceduralBillboards = false; // Metal compact records + indexed instancing
-    bool hostGraphSourceTokens = false; // pool opt-in for CPU-owned compact source metadata
+    bool hostGraphSourceTokens = false; // pool opt-in for CPU-owned source metadata and expanded source records
     // Experimental Metal GPU scalar VM (requires strict Stage-22 eligibility).
     // Off by default; unsupported stages/operations execute the full CPU VM.
     bool gpuProgram = false;
@@ -178,6 +178,8 @@ struct ComputeStats {
 // A bounded draw-only lookup for GPU-owned compact graph records. Numeric
 // lanes avoid NaN/denormal canonicalization of bitcast float attributes.
 inline constexpr size_t kGraphLiveAppearanceLimit=16;
+inline constexpr size_t graphDrawVertexStride(bool expandedSource) noexcept {return expandedSource?56u:40u;}
+inline constexpr size_t graphExpandedSourceBytes(uint32_t capacity,bool expandedSource) noexcept {return expandedSource?size_t(capacity)*64u:0u;}
 // CPU-owned scatter indices occupy the first capacity words of slots_.
 // Source tokens occupy a non-overlapping tail, two words per physical slot.
 inline constexpr size_t hostGraphTokenWordOffset(uint32_t capacity) noexcept {return size_t(capacity);}
@@ -272,7 +274,7 @@ public:
     bool drawWithVolumeDepth(gfx::TextureHandle opaqueDepth,const fx::FxFog& fog={},
                              const fx::LiveFxAppearance& appearance={});
     bool liveGraphAppearanceEligible() const noexcept {
-        return gpuActive()&&(gpuAllocationActive_||hostGraphTokens_)&&proceduralActive_&&!desc_.volumeMaterial.enabled&&
+        return gpuActive()&&(gpuAllocationActive_||hostGraphTokens_)&&(proceduralActive_||expandedGraphTokens_)&&!desc_.volumeMaterial.enabled&&
                viewReady_&&verticesReady_&&!gpuResetDirty_&&!gpuStagingDirty_&&pipeline_.valid()&&
                desc_.quality!=fx::FxQuality::Off&&drawCount_>0;
     }
@@ -352,6 +354,8 @@ private:
         uint32_t rgba;
         float graph[4];
     };
+    struct ExpandedSourceVertex {Vertex base;float owner[4];};
+    static_assert(sizeof(ExpandedSourceVertex)==56);
     struct Uniforms {
         render::float4 gravityDt, rightSize, up;
         std::array<uint32_t,4> meta;
@@ -469,6 +473,7 @@ private:
     bool gpuIndirectActive_ = false;
     bool proceduralActive_ = false;
     bool hostGraphTokens_=false,hostGraphTokensDirty_=false;
+    bool expandedGraphTokens_=false;
     bool gpuResetDirty_ = false; // failed partial GPU clear; block new births/steps
     bool gpuStagingDirty_ = false; // checked input upload failed; next step retries all input buffers
     ComputeStats stats_;

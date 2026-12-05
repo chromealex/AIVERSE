@@ -134,3 +134,7 @@ MARKUP exports eligible graph GPU sources as gpu-effect:PUBLICATION with sizeFix
 
 ## Stage 15 — CPU-owned procedural graph pool proposals
 Existing graph source gpu-effect:PUBLICATION now covers CPU-owned compact procedural GPU groups as well as GPU-owned ones. Same sizeFixed=true and unknown exact count. Checked source-token tail avoids new compute bindings and preserves batching. See LivePatch Stage 14. Expanded/custom materials pending; native acceptance pending.
+
+
+## Stage 16 — Expanded and generated graph material proposals
+Existing graph source gpu-effect:PUBLICATION now covers eligible expanded billboard and generated particle material groups, with sizeFixed=true. Independent final material color multiplier and preserved graph channels. Explicit sceneGpuMaterial opt-in. See LivePatch Stage 15; native acceptance pending.

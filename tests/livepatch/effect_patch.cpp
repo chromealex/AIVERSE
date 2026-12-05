@@ -36,6 +36,8 @@ int main() {
     check(!parseVolumeParticleEffectAddress("volume-particle-effect:0"));
     check(!parseVolumeParticleEffectAddress("volume-particle-effect:01"));
     check(!parseVolumeParticleEffectAddress("volume-effect:123"));
+    check(aiverse::spectra::graphDrawVertexStride(false)==40&&aiverse::spectra::graphDrawVertexStride(true)==56);
+    check(aiverse::spectra::graphExpandedSourceBytes(65536,true)==4194304&&aiverse::spectra::graphExpandedSourceBytes(65536,false)==0);
     const auto packedOwners=aiverse::spectra::packHostGraphSourceTokens({0,0xfedcba9876543210ull,0x100000001ull});
     check(packedOwners.size()==6&&packedOwners[0]==0&&packedOwners[1]==0&&
           packedOwners[2]==0x76543210u&&packedOwners[3]==0xfedcba98u&&

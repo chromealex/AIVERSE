@@ -441,6 +441,9 @@ std::string ClientFx::graphSourceAsset(const std::string& name,bool allowGpu) {
                     options.routePoolCollisionChildren=true;
                     options.gpuProgram=true;options.gpuIndirect=true;options.proceduralBillboards=true;
                     options.gpuOwnedAllocation=graph.getBool("sceneGpuAllocation",false);
+                    // Explicit authored opt-in; GPU eligibility still validates
+                    // the whole material graph, otherwise retain CPU effect.
+                    options.gpuMaterial=graph.getBool("sceneGpuMaterial",false);
                     options.capacity=16384;
                     const auto& capacity=graph["scenePoolCapacity"];
                     if(!capacity.isNull()) {

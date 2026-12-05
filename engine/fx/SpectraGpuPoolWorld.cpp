@@ -248,7 +248,7 @@ bool GpuPoolWorld::defineCompiled(const std::string& name,
             auto particles=std::make_unique<ComputeParticles>();
             ComputeEmitterDesc desc=eligible.gpu;
             desc.backend=ComputePreference::RequireGpu;
-            desc.hostGraphSourceTokens=true; // procedural pool sources own a stable CPU slot token too
+            desc.hostGraphSourceTokens=true; // pool source metadata, compact or expanded
             if(particles->init(device_,desc) && particles->gpuActive()) {
                 next.gpu=true;next.gpuIndex=freeSlot;
                 if(freeSlot==gpuGroups_.size())

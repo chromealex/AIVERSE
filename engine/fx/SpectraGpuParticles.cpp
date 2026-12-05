@@ -224,7 +224,8 @@ bool ComputeParticles::initGpu() {
     const bool vulkan=device_->info().backend==gfx::Backend::Vulkan;
     proceduralActive_=(desc_.proceduralBillboards||desc_.volumeMaterial.enabled)&&!materialActive&&
         (vulkan||device_->info().backend==gfx::Backend::Metal);
-    hostGraphTokens_=desc_.hostGraphSourceTokens&&!gpuAllocationActive_&&proceduralActive_&&!desc_.volumeMaterial.enabled;
+    expandedGraphTokens_=desc_.hostGraphSourceTokens&&!proceduralActive_&&!desc_.volumeMaterial.enabled;
+    hostGraphTokens_=desc_.hostGraphSourceTokens&&!gpuAllocationActive_&&!desc_.volumeMaterial.enabled;
     hostGraphTokensDirty_=hostGraphTokens_;
     desc_.allocationBudget=device_->acquireGpuAllocationBudget(desc_.allocationBudget);
     if(!desc_.allocationBudget){reason_="GPU allocation budget conflicts with canonical Device ledger";return false;}
@@ -232,7 +233,7 @@ bool ComputeParticles::initGpu() {
     {
         auto& budget=*desc_.allocationBudget;
         budget.collect(device_->gpuCompletedFence());
-        const size_t charge=estimateGpuEmitterAllocation(cap,proceduralActive_)+(hostGraphTokens_?size_t(cap)*8u:0u)+(wantSharedSdf?0:(graphPayload.size()-4)*sizeof(uint32_t))+(desc_.reportCollisionEvents?kGpuCollisionEventBytes-sizeof(uint32_t):0);
+        const size_t charge=estimateGpuEmitterAllocation(cap,proceduralActive_)+graphExpandedSourceBytes(cap,expandedGraphTokens_)+(hostGraphTokens_?size_t(cap)*8u:0u)+(wantSharedSdf?0:(graphPayload.size()-4)*sizeof(uint32_t))+(desc_.reportCollisionEvents?kGpuCollisionEventBytes-sizeof(uint32_t):0);
         if(!budget.reserve(charge)){++stats_.gpuAllocationBudgetDenied;reason_="SpectraFX physical GPU allocation budget exhausted";return false;}
         gpuAllocationCharge_=charge;
     }
@@ -246,8 +247,9 @@ bool ComputeParticles::initGpu() {
     }
     gpuResetDirty_=false;
     gpuStagingDirty_=false;
-    const std::string sourceDefines=gpuAllocationActive_?"#define SPECTRA_GPU_OWNED_ALLOCATION 1\n":
+    std::string sourceDefines=gpuAllocationActive_?"#define SPECTRA_GPU_OWNED_ALLOCATION 1\n":
         hostGraphTokens_?"#define SPECTRA_HOST_SOURCE_TOKENS 1\n":"";
+    if(expandedGraphTokens_)sourceDefines+="#define SPECTRA_EXPANDED_SOURCE_TOKENS 1\n";
     const std::string allocationShader=sourceDefines+shaders::kMetal;
     std::string glsl=shaders::kGLSL;
     if(!sourceDefines.empty())glsl.insert(glsl.find('\n')+1,sourceDefines);
@@ -313,7 +315,7 @@ bool ComputeParticles::initGpu() {
     gpuDrawArgs_=buffer(*device_,gfx::BufferType::Storage,sizeof(zeroArgs),
                         &zeroArgs,"SpectraFX GPU authored draw args");
     vertices_=buffer(*device_,gfx::BufferType::Storage,
-                     size_t(cap)*(proceduralActive_?1u:4u)*sizeof(Vertex),nullptr,
+                     size_t(cap)*(proceduralActive_?1u:4u)*graphDrawVertexStride(expandedGraphTokens_),nullptr,
                      proceduralActive_?"SpectraFX compact billboard records":"SpectraFX GPU quad vertices");
 
     const bool wideIndices=!proceduralActive_&&gpuEmitterUsesWideIndices(desc_.capacity);
@@ -380,13 +382,19 @@ bool ComputeParticles::initGpu() {
     std::string volumeMetal,volumeFragment,volumeVertex;
     // Shader source storage must outlive createShader() on all RHI backends.
     gpu_material::Shaders materialShaders;
-    if(materialActive)materialShaders=gpu_material::makeShaders(graphMaterial);
+    if(materialActive)materialShaders=gpu_material::makeShaders(graphMaterial,expandedGraphTokens_);
+    std::string expandedMetal,expandedVertex,expandedFragment;
     shader.glslVertex=materialActive?materialShaders.glslVertex.c_str():
         proceduralActive_&&vulkan?shaders::kProceduralBillboardGLSLVertex:fx::shaders::kParticleVS;
     shader.glslFragment=materialActive?materialShaders.glslFragment.c_str():
         proceduralActive_&&vulkan?shaders::kProceduralBillboardGLSLFragment:fx::shaders::kParticleFS;
     shader.msl=materialActive?materialShaders.msl.c_str():
         proceduralActive_?shaders::kProceduralBillboardMetal:fx::shaders::kParticleMSL;
+    if(expandedGraphTokens_&&!materialActive){
+        const std::string define="#define SPECTRA_EXPANDED_SOURCE_TOKENS 1\n";
+        expandedMetal=define+shader.msl;expandedVertex=define+shader.glslVertex;expandedFragment=define+shader.glslFragment;
+        shader.msl=expandedMetal.c_str();shader.glslVertex=expandedVertex.c_str();shader.glslFragment=expandedFragment.c_str();
+    }
     if(desc_.volumeMaterial.enabled){
         shader.glslVertex=volumetric_particles::vertex;shader.glslFragment=volumetric_particles::fragment;
         shader.msl=volumetric_particles::metal;
@@ -412,8 +420,12 @@ bool ComputeParticles::initGpu() {
         pd.attrs[2]={2,gfx::VertexFormat::UByte4N,20};
         const bool proceduralSourceAttribute=proceduralActive_&&vulkan&&!desc_.volumeMaterial.enabled;
         if(materialActive||proceduralSourceAttribute)pd.attrs[3]={3,gfx::VertexFormat::Float4,24};
-        pd.attrCount=proceduralActive_&&!vulkan?0:((materialActive||proceduralSourceAttribute)?4:3);
-        pd.stride=proceduralActive_&&!vulkan?0:sizeof(Vertex);
+        if(expandedGraphTokens_)pd.attrs[4]={4,gfx::VertexFormat::Float4,40};
+        pd.attrCount=proceduralActive_&&!vulkan?0:(expandedGraphTokens_?5:((materialActive||proceduralSourceAttribute)?4:3));
+        // Plain expanded source shader declares a reserved graph attribute 3
+        // to keep attribute numbering identical to generated materials.
+        if(expandedGraphTokens_)pd.attrs[3]={3,gfx::VertexFormat::Float4,24};
+        pd.stride=proceduralActive_&&!vulkan?0:graphDrawVertexStride(expandedGraphTokens_);
         pd.vertexPerInstance=proceduralActive_&&vulkan;
         pd.indexType=wideIndices?gfx::IndexType::UInt32:gfx::IndexType::UInt16;
         pd.cull=gfx::CullMode::None;pd.blend=desc_.volumeMaterial.enabled?gfx::BlendMode::Premultiplied:gfx::BlendMode::Additive;
@@ -449,7 +461,7 @@ bool ComputeParticles::initGpu() {
                     +size_t(cap)*2*sizeof(ProgramParams)+sizeof(vmPayload)
                     +size_t(cap)*sizeof(ProgramAttributes)+(sharedSdfPayload_?0:graphPayload.size()*sizeof(uint32_t))
                     +(gpuAllocationActive_?size_t(cap)*20u+10u*sizeof(uint32_t):0u)
-                    +(hostGraphTokens_?size_t(cap)*8u:0u);
+                    +(hostGraphTokens_?size_t(cap)*8u:0u)+graphExpandedSourceBytes(cap,expandedGraphTokens_);
     stats_.sharedSdfBytes=sharedSdfPayload_?sharedSdfPayload_->bytes():0;
     stats_.sharedSdfOffsetWords=sharedSdfPayload_?sharedSdfPayload_->offsetWords():0;
     stats_.sharedSdfPacked=sharedSdfPayload_&&sharedSdfPayload_->packed();
@@ -524,7 +536,7 @@ void ComputeParticles::releaseGpu() {
     gpuIdleSteps_=0;gpuBirthEpoch_=0;gpuEmptyProven_=false;gpuCompactTarget_=0;
     vertices_={};indices_={};texture_={};liveSlots_={};
     aliveCounter_={};gpuDrawArgs_={};vmErrors_={};gpuIndirectActive_=false;proceduralActive_=false;
-    hostGraphTokens_=hostGraphTokensDirty_=false;
+    hostGraphTokens_=hostGraphTokensDirty_=expandedGraphTokens_=false;
     seedProgramParams_={};stateProgramParams_={};gpuVmPayload_={};
     stateAttributes_={};graphSources_={};
     gpuResetDirty_=false;
@@ -1213,7 +1225,7 @@ bool ComputeParticles::replaceGpuAllocation(uint32_t next,bool empty,bool compac
     size_t candidateCharge=0;uint64_t candidateFence=0;
     if(desc_.allocationBudget){
         auto& budget=*desc_.allocationBudget;budget.collect(device_->gpuCompletedFence());
-        candidateCharge=estimateGpuEmitterAllocation(next,proceduralActive_)+(desc_.staticSdf.dimension&&!sharedSdfPayload_?(5+desc_.staticSdf.samples.size())*sizeof(uint32_t):0)+(desc_.depthCollision?kDepthCollisionBytes:0)+(desc_.reportCollisionEvents?kGpuCollisionEventBytes-sizeof(uint32_t):0);
+        candidateCharge=estimateGpuEmitterAllocation(next,proceduralActive_)+graphExpandedSourceBytes(next,expandedGraphTokens_)+(desc_.staticSdf.dimension&&!sharedSdfPayload_?(5+desc_.staticSdf.samples.size())*sizeof(uint32_t):0)+(desc_.depthCollision?kDepthCollisionBytes:0)+(desc_.reportCollisionEvents?kGpuCollisionEventBytes-sizeof(uint32_t):0);
         if(!budget.reserve(candidateCharge)){
             ++stats_.gpuAllocationBudgetDenied;
             if(shrinking)++stats_.gpuPhysicalShrinkFailures;else{++stats_.gpuPhysicalGrowthFailures;gpuGrowthBudgetBlocked_=true;}
@@ -1241,7 +1253,7 @@ bool ComputeParticles::replaceGpuAllocation(uint32_t next,bool empty,bool compac
         {&liveSlots_,4,true,"SpectraFX grown free stack"},
         {&gpuAliveCurrent_,4,true,"SpectraFX grown current alive"},
         {&gpuAliveNext_,4,false,"SpectraFX grown next alive"},
-        {&vertices_,sizeof(Vertex)*(proceduralActive_?1u:4u),false,"SpectraFX grown geometry"}
+        {&vertices_,graphDrawVertexStride(expandedGraphTokens_)*(proceduralActive_?1u:4u),false,"SpectraFX grown geometry"}
     };
     gfx::BufferHandle counters{},indices{};
     const auto discard=[&](){
@@ -1662,7 +1674,7 @@ void ComputeParticles::draw(const fx::FxFog& fog,const fx::LiveFxAppearance& app
             {m.adaptiveLod?1.f:0.f,float(m.minimumSteps),m.lodSmallPixels,m.lodFullPixels},volumeSparseControl_,
             {appearance.tint[0],appearance.tint[1],appearance.tint[2],appearance.tint[3]}};
         device_->setUniforms(0,&v,sizeof(v));
-    }else if(proceduralActive_){
+    }else if(proceduralActive_||expandedGraphTokens_){
         u.params[3]=float(sources.count);
         const GraphDrawUniforms g{u,sources.keys,sources.tints};
         device_->setUniforms(0,&g,sizeof(g));

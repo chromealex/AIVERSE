@@ -61,6 +61,9 @@ struct Vertex {
     float x, y, z, u, v;
     uint rgba;
     float g0, g1, g2, g3;
+#ifdef SPECTRA_EXPANDED_SOURCE_TOKENS
+    float o0,o1,o2,o3;
+#endif
 };
 struct Uniforms {
     float4 gravityDt;       // x gravity Y; y dt; z drag
@@ -719,6 +722,14 @@ kernel void cs_main(uint2 gid [[thread_position_in_grid]],
         materialSource(graphSources[sourceBase+1u],p,sourceParams,attributes),
         materialSource(graphSources[sourceBase+2u],p,sourceParams,attributes),
         materialSource(graphSources[sourceBase+3u],p,sourceParams,attributes));
+    #ifdef SPECTRA_EXPANDED_SOURCE_TOKENS
+#ifdef SPECTRA_GPU_OWNED_ALLOCATION
+    const uint2 owner=owners[slot];
+#else
+    const uint ownerAt=u.meta.y+slot*2u;
+    const uint2 owner=uint2(slots[ownerAt],slots[ownerAt+1u]);
+#endif
+#endif
     for(uint j=0;j<4u;++j) {
         float3 at=active?positions[j]:float3(0.0f);
         vertices[base+j].x=at.x;
@@ -731,6 +742,10 @@ kernel void cs_main(uint2 gid [[thread_position_in_grid]],
         vertices[base+j].g1=graphData.y;
         vertices[base+j].g2=graphData.z;
         vertices[base+j].g3=graphData.w;
+#ifdef SPECTRA_EXPANDED_SOURCE_TOKENS
+        vertices[base+j].o0=float(owner.x&65535u);vertices[base+j].o1=float(owner.x>>16u);
+        vertices[base+j].o2=float(owner.y&65535u);vertices[base+j].o3=float(owner.y>>16u);
+#endif
     }
 }
 )MSL";
@@ -786,6 +801,9 @@ struct Vertex {
     float x, y, z, u, v;
     uint rgba;
     float g0, g1, g2, g3;
+#ifdef SPECTRA_EXPANDED_SOURCE_TOKENS
+    float o0,o1,o2,o3;
+#endif
 };
 struct DrawArgs {
     uint indexCount, instanceCount, firstIndex;
@@ -1401,7 +1419,11 @@ void main(){
     // Compact path: same 40-byte ABI, one record per surviving particle.
     // u = half size, v = unused. Expansion happens in the vertex shader.
     if(u.gravityDt.w>0.5){
-        Vertex record=Vertex(0.0,0.0,0.0,0.0,0.0,0u,0.0,0.0,0.0,0.0);
+        Vertex record=Vertex(0.0,0.0,0.0,0.0,0.0,0u,0.0,0.0,0.0,0.0
+#ifdef SPECTRA_EXPANDED_SOURCE_TOKENS
+            ,0.0,0.0,0.0,0.0
+#endif
+        );
         record.x=particleActive?centre.x:0.0;record.y=particleActive?centre.y:0.0;record.z=particleActive?centre.z:0.0;
         record.u=halfSize;record.v=particleActive?clamp(p.positionAge.w/max(p.velocityLife.w,0.01),0.0,1.0):0.0;record.rgba=rgba;
 #if defined(SPECTRA_GPU_OWNED_ALLOCATION) || defined(SPECTRA_HOST_SOURCE_TOKENS)
@@ -1425,6 +1447,14 @@ void main(){
         materialSource(graphSources[sourceBase+1u],p,sourceParams,attributes),
         materialSource(graphSources[sourceBase+2u],p,sourceParams,attributes),
         materialSource(graphSources[sourceBase+3u],p,sourceParams,attributes));
+#ifdef SPECTRA_EXPANDED_SOURCE_TOKENS
+#ifdef SPECTRA_GPU_OWNED_ALLOCATION
+    uvec2 owner=owners[slot];
+#else
+    uint ownerAt=u.meta.y+slot*2u;
+    uvec2 owner=uvec2(slots[ownerAt],slots[ownerAt+1u]);
+#endif
+#endif
     for(uint j=0;j<4u;++j) {
         vec3 at=particleActive?positions[j]:vec3(0.0);
         vertices[base+j].x=at.x;
@@ -1437,6 +1467,10 @@ void main(){
         vertices[base+j].g1=graphData.y;
         vertices[base+j].g2=graphData.z;
         vertices[base+j].g3=graphData.w;
+#ifdef SPECTRA_EXPANDED_SOURCE_TOKENS
+        vertices[base+j].o0=float(owner.x&65535u);vertices[base+j].o1=float(owner.x>>16u);
+        vertices[base+j].o2=float(owner.y&65535u);vertices[base+j].o3=float(owner.y>>16u);
+#endif
     }
 }
 )GLSL";

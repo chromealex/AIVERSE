@@ -65,3 +65,7 @@ Use gpu-effect:PUBLICATION for marked sizeFixed sources, size=1. GpuPoolWorld ow
 
 ### CPU-owned procedural graph pool LivePatch
 GpuPoolWorld opts into hostGraphSourceTokens. Append two uint32 per physical slot after existing capacity spawn index words, check offset upload, and dirty on changes/restore. Do not mix compact ordinals and physical slots. Preserve 40-byte record ABI, existing compute binding count, draw-only source tint lookup and budget charge. No extra storage for dedicated/custom/volume paths. See LivePatch Stage 14; native acceptance and catalog verification pending.
+
+
+### Expanded/custom graph pool LivePatch
+Use the optional 56-byte expanded record only for pool source metadata; do not overwrite graphData or change compact/volume/ordinary particle ABI. Match generated GLSL/MSL vertex attributes and draw uniforms. Apply generated material tint to final output, not arbitrary graph inputs. Charge expanded allocation and growth, preserve size=1 and independent publication. See LivePatch Stage 15; native acceptance/catalog verification pending.
