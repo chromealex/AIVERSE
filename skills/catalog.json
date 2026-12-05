@@ -2814,7 +2814,7 @@
       "dependencies": [],
       "backendDependencies": [],
       "requiresOwner": null,
-      "source": "libraries/include/aiverselib/gameplay/ThirdPersonCamera.h",
+      "source": "engine/gameplay/ThirdPersonCamera.h",
       "keywords": [
         "third",
         "person",

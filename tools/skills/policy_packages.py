@@ -13,7 +13,7 @@ TEST = 'tests/libraries/policy_mechanics_tests.cpp'
 
 # id: (source, category, area, summary, title, body lines, limits, aliases, deps)
 P = {
- 'follow-camera': (L+'gameplay/ThirdPersonCamera.h', 'gameplay', 'P2',
+ 'follow-camera': ('engine/gameplay/ThirdPersonCamera.h', 'gameplay', 'P2',
   'Third-person camera boom: orbit, shoulder offset and swap, obstacle avoidance by owner sphere sweep, recenter behind the target, profile stack with blends',
   'Third-person follow camera',
   ['Presentation only (float). Never feed camera values into the simulation.',

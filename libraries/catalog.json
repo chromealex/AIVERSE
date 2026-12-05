@@ -2860,7 +2860,7 @@
       "version": "0.1.0",
       "layer": "presentation",
       "status": "cpp-subsystem",
-      "source": "libraries/include/aiverselib/gameplay/ThirdPersonCamera.h",
+      "source": "engine/gameplay/ThirdPersonCamera.h",
       "skill": "skills/gameplay/aiverse-follow-camera/SKILL.md",
       "summary": "Third-person camera boom: orbit, shoulder offset and swap, obstacle avoidance by owner sphere sweep, recenter behind the target, profile stack with blends",
       "notes": "Capability P2. LENS (engine/render/CameraBehavior.h, docs/camera-behaviors.md) owns view cameras: register this boom as a LENS body (`shoulder`) and an ECS rig mode before using it in a game - not done yet. No collision with moving bodies unless the sweep reports them. Tests: tests/libraries/policy_mechanics_tests.cpp.",

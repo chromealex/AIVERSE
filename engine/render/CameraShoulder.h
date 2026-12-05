@@ -1,6 +1,6 @@
 #pragma once
 #include "CameraBehavior.h"
-#include "libraries/include/aiverselib/gameplay/ThirdPersonCamera.h"
+#include "../gameplay/ThirdPersonCamera.h"
 
 namespace aiverse::render {
 // LENS adapter. Target and obstacle query share the current view origin.

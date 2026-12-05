@@ -650,7 +650,7 @@
       "gameReady": "Есть камера третьего лица: орбита, плечо со сменой стороны, обход препятствий сферическим свипом владельца, возврат за спину, стек профилей с плавными переходами (follow-camera); хват за уступ и планирование (LocomotionModes). Осталось: особые гравитации и привязка камеры к хосту engine/actor.",
       "code": [
         "engine/gameplay/Camera.h",
-        "libraries/include/aiverselib/gameplay/ThirdPersonCamera.h"
+        "engine/gameplay/ThirdPersonCamera.h"
       ]
     },
     {

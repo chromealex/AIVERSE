@@ -1,6 +1,6 @@
 // Tests for the policy packages added on 2026-11-22: follow-camera, nav-links, volume-nav,
 // structure-destruction, portals-rewind (batch 1) and the later batches appended below.
-#include <aiverselib/gameplay/ThirdPersonCamera.h>
+#include "engine/gameplay/ThirdPersonCamera.h"
 #include <aiverselib/bots/NavLinks.h>
 #include <aiverselib/bots/VolumeNav.h>
 #include <engine/mechanics/StructureDestruction.h>

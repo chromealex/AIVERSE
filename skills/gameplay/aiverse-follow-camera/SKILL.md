@@ -5,7 +5,7 @@ description: Third-person camera boom: orbit, shoulder offset and swap, obstacle
 
 # Third-person follow camera
 
-Header: `<aiverselib/gameplay/ThirdPersonCamera.h>`. Library catalog id `follow-camera`, CMake target `AIVERSE::lib_follow_camera`.
+Header: `engine/gameplay/ThirdPersonCamera.h`. Library catalog id `follow-camera`, CMake target `AIVERSE::lib_follow_camera`.
 Capability area P2 in `docs/capability-status.json`. Tests: `tests/libraries/policy_mechanics_tests.cpp`.
 
 Presentation policy for the host camera (float math); works in any project.

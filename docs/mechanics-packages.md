@@ -1651,7 +1651,7 @@ Header-only deterministic policies registered by `tools/skills/policy_packages.p
 
 ### Third-person follow camera (follow-camera 0.1.0, P2)
 
-`libraries/include/aiverselib/gameplay/ThirdPersonCamera.h`, target `AIVERSE::lib_follow_camera`, skill `skills/gameplay/aiverse-follow-camera/SKILL.md`.
+`engine/gameplay/ThirdPersonCamera.h`, target `AIVERSE::lib_follow_camera`, skill `skills/gameplay/aiverse-follow-camera/SKILL.md`.
 
 Third-person camera boom: orbit, shoulder offset and swap, obstacle avoidance by owner sphere sweep, recenter behind the target, profile stack with blends.
 
