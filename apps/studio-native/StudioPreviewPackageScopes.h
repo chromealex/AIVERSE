@@ -33,8 +33,10 @@ public:
             throw std::invalid_argument("Invalid preview package grant");
         for(const auto& map:grant.maps){
             const auto p=editor::PreviewMapReadScope::relative(map);
+            // Canonical form: lexically_normal collapses repeated separators (libc++
+            // generic_string keeps "maps//a.json", libstdc++ does not).
             if(*p.begin()!="maps"||p.extension()!=".json"||
-               p.generic_string()!=map||p.parent_path().empty())
+               p.lexically_normal().generic_string()!=map||p.parent_path().empty())
                 throw std::invalid_argument("Package preview map must be canonical project-relative maps/*.json");
         }
         it->second.grant=std::move(grant);it->second.active=true;

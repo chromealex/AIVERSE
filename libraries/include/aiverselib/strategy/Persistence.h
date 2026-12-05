@@ -13,6 +13,7 @@
 
 namespace aiverse::lib::strategy {
 inline void io(Archive& a,BigNumber& n){auto text=n.decimal();a(text);if(!a.writing()){auto v=BigNumber::parse(text);if(!v||v->decimal()!=text){a.fail();return;}n=std::move(*v);}}
+inline void io(Archive& a,BigFloat& n){auto text=n.text();a(text);if(!a.writing()){auto v=BigFloat::parse(text);if(!v||v->text()!=text){a.fail();return;}n=*v;}}
 inline void io(Archive& a,TurnActor& s){a(s.id,s.owner,s.initiative,s.maxAp,s.ap,s.alive);}
 inline void io(Archive& a,TurnAction& s){a(s.sequence,s.actor,s.target,s.kind,s.cost,s.reaction);}
 inline void io(Archive& a,TurnState& s){uint64_t cursor=s.cursor;a(s.actors,s.order,s.pending,s.round,s.lastSequence,cursor);if(!a.writing()){if(cursor>1024){a.fail();return;}s.cursor=size_t(cursor);}}
@@ -31,6 +32,7 @@ inline void io(Archive& a,RunRoom& s){a(s.layer,s.cost,s.encounter,s.offers);}
 inline void io(Archive& a,RunState& s){a(s.rooms,s.edges,s.path,s.claims,s.phase,s.lastCommand);}
 inline void io(Archive& a,MachineState& s){for(auto& v:s.registers)a(v);a(s.memory,s.input,s.output,s.pc,s.inputCursor,s.steps,s.halted,s.fault);}
 inline bool valid(const BigNumber&){return true;}
+inline bool valid(const BigFloat&){return true;}
 inline bool valid(const PushState& s){return s.player>=0&&s.player<4096&&!s.boxes.empty()&&s.boxes.size()<=256&&std::is_sorted(s.boxes.begin(),s.boxes.end())&&s.boxes.front()>=0&&s.boxes.back()<4096&&std::adjacent_find(s.boxes.begin(),s.boxes.end())==s.boxes.end()&&!std::binary_search(s.boxes.begin(),s.boxes.end(),s.player);}
 inline bool valid(const PushHistory& s){if(!valid(s.current)||s.past.size()>4096||s.future.size()>4096)return false;for(const auto* states:{&s.past,&s.future})for(const auto& v:*states)if(!valid(v))return false;return true;}
 inline uint16_t kind(const BigNumber&){return 1;}
@@ -43,6 +45,7 @@ inline uint16_t kind(const ZoneState&){return 7;}
 inline uint16_t kind(const RhythmState&){return 8;}
 inline uint16_t kind(const RunState&){return 9;}
 inline uint16_t kind(const MachineState&){return 10;}
+inline uint16_t kind(const BigFloat&){return 11;}
 // The revision must change whenever immutable definitions change. Engine NativeModule
 // VERSION/config must also match; this envelope does not bypass engine save validation.
 template<class State> std::string save(State state,uint64_t revision=1) {

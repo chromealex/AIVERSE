@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "idle-numbers-prestige": {"requires": [], "roadmap": {"system": "gameplay", "id": "idle-numbers-prestige"}, "api_paths": ["libraries/include/aiverselib/strategy/BigNumber.h", "libraries/include/aiverselib/mechanics/prestige/PrestigeLayers.h"]},
     "vehicle-suspension-surfaces": {"requires": [], "roadmap": {"system": "gameplay", "id": "vehicle-suspension-surfaces"}, "api_paths": ["engine/mechanics/VehicleControllers.h", "engine/mechanics/VehicleSurfaces.h"]},
     "gl-nonblocking-first-use-builds": {"requires": [], "roadmap": {"system": "render", "id": "gl-nonblocking-first-use-builds"}, "api_paths": []},
     "studio-forest-stream": {"requires": [], "roadmap": {"system": "terraweave", "id": "studio-forest-stream"}, "api_paths": ["apps/editor/TerraWeaveForestPreview.h"]},

@@ -107,7 +107,8 @@ Image render(id<MTLDevice> device,id<MTLCommandQueue> queue,
     u.right={1,0,0,0};
     u.up={0,1,0,0};
     u.colorSize=colorSize;
-    u.meta={256,remap?1.0f:0.0f,0,0};
+    // meta: texture width, sorted-index remap, opacity, per-slot appearance off.
+    u.meta={256,remap?1.0f:0.0f,1.0f,0};
     MTLRenderPassDescriptor* pass=[MTLRenderPassDescriptor renderPassDescriptor];
     pass.colorAttachments[0].texture=target;
     pass.colorAttachments[0].loadAction=MTLLoadActionClear;
@@ -126,6 +127,8 @@ Image render(id<MTLDevice> device,id<MTLCommandQueue> queue,
     // The billboards use texel-read from the vertex stage only.
     [encoder setVertexTexture:positions atIndex:0];
     [encoder setVertexTexture:indices atIndex:1];
+    // Slot appearance is off; bind positions like the renderer does.
+    [encoder setVertexTexture:positions atIndex:2];
     [encoder drawIndexedPrimitives:MTLPrimitiveTypeTriangle
                        indexCount:6 indexType:MTLIndexTypeUInt16
                       indexBuffer:indexed indexBufferOffset:0
