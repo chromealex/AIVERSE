@@ -784,6 +784,7 @@ bool Workspace::openGame(const std::string& idOrDir, std::string* err) {
     if (!project.load(dir, err)) return false;
     ++projectLifetime_; // includes reopening the same project
     buildingGraphDiagnosticsProvider={}; // never expose the previous project's runtime
+    buildingModuleProvider={};
     {   // recent projects (shared with aiversemcp); the engine's own templates aren't user projects
         const std::string tpl = fs::weakly_canonical(fs::path(gamesDir()), ec).string();
         const bool isTemplate = dir.rfind(tpl, 0) == 0;

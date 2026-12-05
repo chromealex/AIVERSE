@@ -920,7 +920,7 @@ void StudioHost::openProject(const std::string& path, int64_t requestId) {
     }
     retireBuildingPanelPreview();
     buildingGraphOverlayScene_=0;rebuildOverlay();
-    session_->setBuildingGraphReader({});
+    session_->setBuildingGraphReader({});session_->setBuildingModuleReader({});
     if(!session_->workspace().project.dir.empty() && session_->workspace().project.dir!=path) {
         auto& remote=editor::physis_remote::link();
         if(remote.attached() || remote.authenticating())remote.disconnect();
@@ -1005,7 +1005,7 @@ void StudioHost::startGame(const StudioGameLaunch& plan) {
     if (!game_) game_=std::make_unique<StudioGameSurface>(platform_.createDevice(StudioSurface::Game));
     wpLiveSnapshot_=Json();wpLivePlanetProject_.clear();wpLivePlanetMapPath_.clear();wpLivePlanetRevision_=0;wpLiveRefresh_=0;
     buildingGraphOverlayScene_=0;rebuildOverlay();
-    session_->setBuildingGraphReader({});
+    session_->setBuildingGraphReader({});session_->setBuildingModuleReader({});
     clearPlayReviews();
     game_->start(plan, engineRoot_ + "/engine/assets");
     if(plan.map){
@@ -1019,7 +1019,7 @@ void StudioHost::startGame(const StudioGameLaunch& plan) {
 void StudioHost::stopGame() {
     if (!game_) return;
     buildingGraphOverlayScene_=0;
-    session_->setBuildingGraphReader({});
+    session_->setBuildingGraphReader({});session_->setBuildingModuleReader({});
     clearPlayReviews();
     game_->stop();
     wpLiveSnapshot_=Json();
@@ -1062,7 +1062,7 @@ void StudioHost::surfaceDetached(StudioSurface surface) {
 void StudioHost::restartGame() {
     clearPlayReviews();
     if(!game_->state().getBool("active"))throw std::runtime_error("Start a game before restarting");
-    buildingGraphOverlayScene_=0;session_->setBuildingGraphReader({});rebuildOverlay();
+    buildingGraphOverlayScene_=0;session_->setBuildingGraphReader({});session_->setBuildingModuleReader({});rebuildOverlay();
     const auto old=game_->launchPlan();
     if (old.localSeat && old.sourceMap!=session_->workspace().map.path)
         throw std::runtime_error("Select a player on the current map before restarting");
@@ -1119,7 +1119,7 @@ void StudioHost::pollScriptChanges() {
 void StudioHost::tickGame() {
     const double now = platform_.now(), dt = gameFrameTime_ > 0 ? now - gameFrameTime_ : 0;
     gameFrameTime_ = now;
-    if (!game_) {session_->setBuildingGraphReader({});return;}
+    if (!game_) {session_->setBuildingGraphReader({});session_->setBuildingModuleReader({});return;}
     const auto invalidate=[&]{
         if(!wpLiveSnapshot_.getBool("active"))return;
         const bool planet=wpLiveSnapshot_.getStr("topology")=="planet";
@@ -1142,6 +1142,7 @@ void StudioHost::tickGame() {
         rebuildOverlay();
     }
     session_->setBuildingGraphReader(game_->buildingGraphReader());
+    session_->setBuildingModuleReader(game_->buildingModuleReader());
 }
 void StudioHost::captureLensFrame(int64_t cameraId) {
     if (!lensSurface_.renderer || lensCameraId_!=cameraId || !lensSurface_.placement.visible)
@@ -6742,7 +6743,7 @@ void StudioHost::handleMessage(const std::string& json,StudioPreviewWebOwners::V
         if (method == "studio.contextAction" || method == "studio.contextMenu")
             req.member("params").set("playing", Json::fromBool(game_ && game_->active()));
         if (game_ && (method == "studio.openMap" || method == "studio.newMap")){
-            buildingGraphOverlayScene_=0;session_->setBuildingGraphReader({});game_->stop();wpLiveSnapshot_=Json();wpLivePlanetMapPath_.clear();rebuildOverlay();
+            buildingGraphOverlayScene_=0;session_->setBuildingGraphReader({});session_->setBuildingModuleReader({});game_->stop();wpLiveSnapshot_=Json();wpLivePlanetMapPath_.clear();rebuildOverlay();
         }
         if (projectLoading_ && method != "studio.viewportRect") { sendError(req["id"], "Project is loading"); return; }
         // handleHostMethod has already completed the close confirmation.

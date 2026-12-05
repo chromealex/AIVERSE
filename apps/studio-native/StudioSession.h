@@ -34,6 +34,7 @@ public:
     editor::Workspace& workspace() { return ws_; }
     const editor::Workspace& workspace() const { return ws_; }
     void setBuildingGraphReader(std::function<Json(uint64_t)> reader){ws_.buildingGraphDiagnosticsProvider=std::move(reader);}
+    void setBuildingModuleReader(std::function<Json(uint64_t)> reader){ws_.buildingModuleProvider=std::move(reader);}
     Json buildingGraphSnapshot(uint64_t scene)const{return ws_.buildingGraphDiagnosticsProvider?ws_.buildingGraphDiagnosticsProvider(scene):Json{};}
     int selectedEntityIndex() const;
     const std::string& selectedObjectId() const { return selected_; }
