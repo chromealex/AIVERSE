@@ -224,13 +224,15 @@ bool ComputeParticles::initGpu() {
     const bool vulkan=device_->info().backend==gfx::Backend::Vulkan;
     proceduralActive_=(desc_.proceduralBillboards||desc_.volumeMaterial.enabled)&&!materialActive&&
         (vulkan||device_->info().backend==gfx::Backend::Metal);
+    hostGraphTokens_=desc_.hostGraphSourceTokens&&!gpuAllocationActive_&&proceduralActive_&&!desc_.volumeMaterial.enabled;
+    hostGraphTokensDirty_=hostGraphTokens_;
     desc_.allocationBudget=device_->acquireGpuAllocationBudget(desc_.allocationBudget);
     if(!desc_.allocationBudget){reason_="GPU allocation budget conflicts with canonical Device ledger";return false;}
     const bool wantSharedSdf=desc_.sharedSdfCache&&desc_.staticSdf.dimension&&!desc_.depthCollision;
     {
         auto& budget=*desc_.allocationBudget;
         budget.collect(device_->gpuCompletedFence());
-        const size_t charge=estimateGpuEmitterAllocation(cap,proceduralActive_)+(wantSharedSdf?0:(graphPayload.size()-4)*sizeof(uint32_t))+(desc_.reportCollisionEvents?kGpuCollisionEventBytes-sizeof(uint32_t):0);
+        const size_t charge=estimateGpuEmitterAllocation(cap,proceduralActive_)+(hostGraphTokens_?size_t(cap)*8u:0u)+(wantSharedSdf?0:(graphPayload.size()-4)*sizeof(uint32_t))+(desc_.reportCollisionEvents?kGpuCollisionEventBytes-sizeof(uint32_t):0);
         if(!budget.reserve(charge)){++stats_.gpuAllocationBudgetDenied;reason_="SpectraFX physical GPU allocation budget exhausted";return false;}
         gpuAllocationCharge_=charge;
     }
@@ -244,11 +246,12 @@ bool ComputeParticles::initGpu() {
     }
     gpuResetDirty_=false;
     gpuStagingDirty_=false;
-    const std::string allocationShader=gpuAllocationActive_?
-        std::string("#define SPECTRA_GPU_OWNED_ALLOCATION 1\n")+shaders::kMetal:std::string{};
+    const std::string sourceDefines=gpuAllocationActive_?"#define SPECTRA_GPU_OWNED_ALLOCATION 1\n":
+        hostGraphTokens_?"#define SPECTRA_HOST_SOURCE_TOKENS 1\n":"";
+    const std::string allocationShader=sourceDefines+shaders::kMetal;
     std::string glsl=shaders::kGLSL;
-    if(gpuAllocationActive_)glsl.insert(glsl.find('\n')+1,"#define SPECTRA_GPU_OWNED_ALLOCATION 1\n");
-    compute_=device_->createCompute({gpuAllocationActive_?allocationShader.c_str():shaders::kMetal,
+    if(!sourceDefines.empty())glsl.insert(glsl.find('\n')+1,sourceDefines);
+    compute_=device_->createCompute({allocationShader.c_str(),
         glsl.c_str(),"SpectraFX GPU particle simulation",gfx::VulkanComputeLayout::StorageUniforms,
         gpuAllocationActive_?19u:15u});
     if(!compute_.valid()) {reason_=device_->lastError();return false;}
@@ -259,7 +262,7 @@ bool ComputeParticles::initGpu() {
                    reset.data(),"SpectraFX GPU particle states");
     seeds_=buffer(*device_,gfx::BufferType::Storage,cap*sizeof(ParticleState),
                   nullptr,"SpectraFX GPU particle spawn queue");
-    slots_=buffer(*device_,gfx::BufferType::Storage,size_t(cap)*sizeof(uint32_t)*(gpuAllocationActive_?2u:1u),
+    slots_=buffer(*device_,gfx::BufferType::Storage,sizeof(uint32_t)*(hostGraphTokens_?hostGraphSlotWordCount(cap):size_t(cap)*(gpuAllocationActive_?2u:1u)),
                   nullptr,"SpectraFX GPU spawn slots");
     if(gpuAllocationActive_)
         gpuSourceOwners_=buffer(*device_,gfx::BufferType::Storage,size_t(cap)*2*sizeof(uint32_t),
@@ -445,7 +448,8 @@ bool ComputeParticles::initGpu() {
                     +size_t(n*n*4)+sizeof(zero)+eventStorage.size()*sizeof(uint32_t)+sizeof(zeroArgs)
                     +size_t(cap)*2*sizeof(ProgramParams)+sizeof(vmPayload)
                     +size_t(cap)*sizeof(ProgramAttributes)+(sharedSdfPayload_?0:graphPayload.size()*sizeof(uint32_t))
-                    +(gpuAllocationActive_?size_t(cap)*20u+10u*sizeof(uint32_t):0u);
+                    +(gpuAllocationActive_?size_t(cap)*20u+10u*sizeof(uint32_t):0u)
+                    +(hostGraphTokens_?size_t(cap)*8u:0u);
     stats_.sharedSdfBytes=sharedSdfPayload_?sharedSdfPayload_->bytes():0;
     stats_.sharedSdfOffsetWords=sharedSdfPayload_?sharedSdfPayload_->offsetWords():0;
     stats_.sharedSdfPacked=sharedSdfPayload_&&sharedSdfPayload_->packed();
@@ -520,6 +524,7 @@ void ComputeParticles::releaseGpu() {
     gpuIdleSteps_=0;gpuBirthEpoch_=0;gpuEmptyProven_=false;gpuCompactTarget_=0;
     vertices_={};indices_={};texture_={};liveSlots_={};
     aliveCounter_={};gpuDrawArgs_={};vmErrors_={};gpuIndirectActive_=false;proceduralActive_=false;
+    hostGraphTokens_=hostGraphTokensDirty_=false;
     seedProgramParams_={};stateProgramParams_={};gpuVmPayload_={};
     stateAttributes_={};graphSources_={};
     gpuResetDirty_=false;
@@ -638,6 +643,7 @@ bool ComputeParticles::tryClear() {
     pendingStates_.clear();pendingSlots_.clear();pendingProgramParams_.clear();
     pendingKillSlots_.clear();killedSlotsAwaitingFrame_.clear();
     std::fill(slotSourceTokens_.begin(),slotSourceTokens_.end(),0);
+    hostGraphTokensDirty_=hostGraphTokens_;
     programStateCache_.assign(cap,ProgramParams{});
     programParamsDirty_=false;
     ages_.assign(cap,-1.f);activePages_.reset(cap);
@@ -744,6 +750,7 @@ bool ComputeParticles::burstAt(fx::float3 position,fx::float3 direction,fx::floa
         const uint32_t slot=freeSlots_.back();freeSlots_.pop_back();
         ages_[slot]=desc_.lifetime;
         activePages_.insert(slot);
+        if(hostGraphTokens_&&slotSourceTokens_[slot]!=sourceToken)hostGraphTokensDirty_=true;
         slotSourceTokens_[slot]=sourceToken;
         ParticleState particle{};
         particle.positionAge={position.x,position.y,position.z,0};
@@ -795,6 +802,7 @@ bool ComputeParticles::killSourceParticles(uint64_t sourceToken) {
         pendingStates_.erase(pendingStates_.begin()+at);
         pendingProgramParams_.erase(pendingProgramParams_.begin()+at);
         ages_[slot]=-1.f;slotSourceTokens_[slot]=0;
+        if(hostGraphTokens_)hostGraphTokensDirty_=true;
         activePages_.erase(slot);
         freeSlots_.push_back(slot);
         ++stats_.selectivelyKilled;
@@ -805,6 +813,7 @@ bool ComputeParticles::killSourceParticles(uint64_t sourceToken) {
     activePages_.forEach([&](uint32_t i){
         if(slotSourceTokens_[i]!=sourceToken)return;
         slotSourceTokens_[i]=0;ages_[i]=-1.f;
+        if(hostGraphTokens_)hostGraphTokensDirty_=true;
         activePages_.erase(i);
         pendingKillSlots_.push_back(i);
         ++stats_.selectivelyKilled;
@@ -1050,6 +1059,17 @@ bool ComputeParticles::stepImpl(float dt) {
         stats_.uploadedBytes+=size_t(count)*(sizeof(ParticleState)+
                                sizeof(uint32_t)+sizeof(ProgramParams));
     }
+    // The checked write targets only the owner tail; pending spawn indices
+    // in the first capacity words remain intact. No additional binding or
+    // simulation pass; retry the full tail if a later input fails.
+    if(hostGraphTokens_&&(hostGraphTokensDirty_||gpuStagingDirty_)){
+        const auto tokens=packHostGraphSourceTokens(slotSourceTokens_);
+        if(tokens.size()!=size_t(desc_.capacity)*2u||
+           !device_->updateStorageBufferChecked(slots_,tokens.data(),tokens.size()*sizeof(uint32_t),
+               hostGraphTokenWordOffset(desc_.capacity)*sizeof(uint32_t)))
+            return stagingRejected("host source owner tokens");
+        stats_.uploadedBytes+=tokens.size()*sizeof(uint32_t);
+    }
     if(compactCount>0 && !gpuIndirectActive_) {
         if(!device_->updateStorageBufferChecked(
                 liveSlots_,aliveSlots_.data(),size_t(compactCount)*sizeof(uint32_t)))
@@ -1123,6 +1143,7 @@ bool ComputeParticles::stepImpl(float dt) {
     // upload batch. Retrying a partial staging failure never leaks old data.
     gpuStagingDirty_=false;
     programParamsDirty_=false;
+    hostGraphTokensDirty_=false;
     // A frozen frame only rebuilds geometry and indirect arguments; it must
     // not invalidate an unchanged GPU particle+VM checkpoint revision.
     if(mutateParticles)++vmFrameRevision_;
@@ -1139,7 +1160,9 @@ bool ComputeParticles::stepImpl(float dt) {
         ++stats_.hostActiveSlotVisits;
         ages_[i]-=dt;
         if(ages_[i]<=0.f){
-            ages_[i]=-1.f;slotSourceTokens_[i]=0;activePages_.erase(i);freeSlots_.push_back(i);
+            ages_[i]=-1.f;
+            if(hostGraphTokens_&&slotSourceTokens_[i])hostGraphTokensDirty_=true;
+            slotSourceTokens_[i]=0;activePages_.erase(i);freeSlots_.push_back(i);
         }
     });
     stats_.alive=compactCount;
@@ -2106,7 +2129,8 @@ bool ComputeParticles::restoreGpuSnapshot(const GpuCheckpoint& source) {
     ages_=snapshot.remainingLifetime;freeSlots_=snapshot.freeSlotOrder;
     activePages_.reset(uint32_t(n));
     for(uint32_t i=0;i<uint32_t(n);++i)if(ages_[i]>0.f)activePages_.insert(i);
-    slotSourceTokens_=snapshot.sourceTokens;programParams_=snapshot.birthParameters;
+    slotSourceTokens_=snapshot.sourceTokens;hostGraphTokensDirty_=hostGraphTokens_;
+    programParams_=snapshot.birthParameters;
     programStateCache_=std::move(params);programParamsDirty_=false;
     shaderBirthSeed_=snapshot.shaderBirthSeed;shaderBirthOrdinal_=snapshot.shaderBirthOrdinal;
     shaderBirthSeedEnabled_=snapshot.shaderBirthSeedEnabled;

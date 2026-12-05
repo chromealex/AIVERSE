@@ -696,10 +696,15 @@ kernel void cs_main(uint2 gid [[thread_position_in_grid]],
         Vertex record{};
         record.x=active?centre.x:0.0f;record.y=active?centre.y:0.0f;record.z=active?centre.z:0.0f;
         record.u=halfSize;record.v=active?clamp(p.positionAge.w/max(p.velocityLife.w,0.01f),0.0f,1.0f):0.0f;record.rgba=rgba;
-#ifdef SPECTRA_GPU_OWNED_ALLOCATION
+#if defined(SPECTRA_GPU_OWNED_ALLOCATION) || defined(SPECTRA_HOST_SOURCE_TOKENS)
         // Four numeric 16-bit lanes preserve all token bits through the
         // unchanged 40-byte compact record and Vulkan float attributes.
+#ifdef SPECTRA_GPU_OWNED_ALLOCATION
         const uint2 token=owners[slot];
+#else
+        const uint at=u.meta.y+slot*2u;
+        const uint2 token=uint2(slots[at],slots[at+1u]);
+#endif
         record.g0=float(token.x&65535u);record.g1=float(token.x>>16u);
         record.g2=float(token.y&65535u);record.g3=float(token.y>>16u);
 #endif
@@ -1399,8 +1404,13 @@ void main(){
         Vertex record=Vertex(0.0,0.0,0.0,0.0,0.0,0u,0.0,0.0,0.0,0.0);
         record.x=particleActive?centre.x:0.0;record.y=particleActive?centre.y:0.0;record.z=particleActive?centre.z:0.0;
         record.u=halfSize;record.v=particleActive?clamp(p.positionAge.w/max(p.velocityLife.w,0.01),0.0,1.0):0.0;record.rgba=rgba;
+#if defined(SPECTRA_GPU_OWNED_ALLOCATION) || defined(SPECTRA_HOST_SOURCE_TOKENS)
 #ifdef SPECTRA_GPU_OWNED_ALLOCATION
         uvec2 token=owners[slot];
+#else
+        uint at=u.meta.y+slot*2u;
+        uvec2 token=uvec2(slots[at],slots[at+1u]);
+#endif
         record.g0=float(token.x&65535u);record.g1=float(token.x>>16u);
         record.g2=float(token.y&65535u);record.g3=float(token.y>>16u);
 #endif

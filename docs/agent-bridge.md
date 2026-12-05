@@ -130,3 +130,7 @@ MARKUP exports volume-particle-effect:PUBLICATION for eligible independent volum
 
 ## Stage 14 — Graph GPU-owned procedural source proposals
 MARKUP exports eligible graph GPU sources as gpu-effect:PUBLICATION with sizeFixed=true, particleCountKnown=false. Exact source identity, 16 non-neutral overrides per group, draw-only tint/opacity and prepared replay on pause. CPU-owned allocation and expanded/custom material paths excluded. See LivePatch Stage 13; native acceptance pending.
+
+
+## Stage 15 — CPU-owned procedural graph pool proposals
+Existing graph source gpu-effect:PUBLICATION now covers CPU-owned compact procedural GPU groups as well as GPU-owned ones. Same sizeFixed=true and unknown exact count. Checked source-token tail avoids new compute bindings and preserves batching. See LivePatch Stage 14. Expanded/custom materials pending; native acceptance pending.

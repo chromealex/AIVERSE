@@ -36,6 +36,15 @@ int main() {
     check(!parseVolumeParticleEffectAddress("volume-particle-effect:0"));
     check(!parseVolumeParticleEffectAddress("volume-particle-effect:01"));
     check(!parseVolumeParticleEffectAddress("volume-effect:123"));
+    const auto packedOwners=aiverse::spectra::packHostGraphSourceTokens({0,0xfedcba9876543210ull,0x100000001ull});
+    check(packedOwners.size()==6&&packedOwners[0]==0&&packedOwners[1]==0&&
+          packedOwners[2]==0x76543210u&&packedOwners[3]==0xfedcba98u&&
+          packedOwners[4]==1&&packedOwners[5]==1);
+    check(aiverse::spectra::hostGraphTokenWordOffset(65536)==65536&&
+          aiverse::spectra::hostGraphSlotWordCount(65536)==196608);
+    // Last token word is inside the tail, first capacity words remain spawn indices.
+    check(aiverse::spectra::hostGraphTokenWordOffset(3)+packedOwners.size()==
+          aiverse::spectra::hostGraphSlotWordCount(3));
     const auto key=aiverse::spectra::graphLiveSourceKey(0xfedcba9876543210ull);
     check(key.x==0x3210&&key.y==0x7654&&key.z==0xba98&&key.w==0xfedc);
     aiverse::spectra::GraphLiveAppearanceTable table;

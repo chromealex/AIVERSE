@@ -80,6 +80,7 @@ struct ComputeEmitterDesc {
     bool gpuOwnedAllocation = false; // opt-in, requires GPU indirect; bounded owned checkpoint v2
     VolumetricParticleMaterial volumeMaterial{};
     bool proceduralBillboards = false; // Metal compact records + indexed instancing
+    bool hostGraphSourceTokens = false; // pool opt-in for CPU-owned compact source metadata
     // Experimental Metal GPU scalar VM (requires strict Stage-22 eligibility).
     // Off by default; unsupported stages/operations execute the full CPU VM.
     bool gpuProgram = false;
@@ -177,6 +178,15 @@ struct ComputeStats {
 // A bounded draw-only lookup for GPU-owned compact graph records. Numeric
 // lanes avoid NaN/denormal canonicalization of bitcast float attributes.
 inline constexpr size_t kGraphLiveAppearanceLimit=16;
+// CPU-owned scatter indices occupy the first capacity words of slots_.
+// Source tokens occupy a non-overlapping tail, two words per physical slot.
+inline constexpr size_t hostGraphTokenWordOffset(uint32_t capacity) noexcept {return size_t(capacity);}
+inline constexpr size_t hostGraphSlotWordCount(uint32_t capacity) noexcept {return size_t(capacity)*3u;}
+inline std::vector<uint32_t> packHostGraphSourceTokens(const std::vector<uint64_t>& tokens){
+    std::vector<uint32_t> words;words.reserve(tokens.size()*2u);
+    for(auto token:tokens){words.push_back(uint32_t(token));words.push_back(uint32_t(token>>32));}
+    return words;
+}
 inline render::float4 graphLiveSourceKey(uint64_t token) noexcept {
     return {float(token&65535ull),float((token>>16)&65535ull),
             float((token>>32)&65535ull),float((token>>48)&65535ull)};
@@ -262,7 +272,7 @@ public:
     bool drawWithVolumeDepth(gfx::TextureHandle opaqueDepth,const fx::FxFog& fog={},
                              const fx::LiveFxAppearance& appearance={});
     bool liveGraphAppearanceEligible() const noexcept {
-        return gpuActive()&&gpuAllocationActive_&&proceduralActive_&&!desc_.volumeMaterial.enabled&&
+        return gpuActive()&&(gpuAllocationActive_||hostGraphTokens_)&&proceduralActive_&&!desc_.volumeMaterial.enabled&&
                viewReady_&&verticesReady_&&!gpuResetDirty_&&!gpuStagingDirty_&&pipeline_.valid()&&
                desc_.quality!=fx::FxQuality::Off&&drawCount_>0;
     }
@@ -458,6 +468,7 @@ private:
     bool initialized_ = false, viewReady_ = false, verticesReady_ = false;
     bool gpuIndirectActive_ = false;
     bool proceduralActive_ = false;
+    bool hostGraphTokens_=false,hostGraphTokensDirty_=false;
     bool gpuResetDirty_ = false; // failed partial GPU clear; block new births/steps
     bool gpuStagingDirty_ = false; // checked input upload failed; next step retries all input buffers
     ComputeStats stats_;

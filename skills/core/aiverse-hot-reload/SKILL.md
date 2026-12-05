@@ -61,3 +61,7 @@ Use volume-particle-effect:PUBLICATION from MARKUP, matching payload, size=1. Sc
 
 ### Graph GPU-owned procedural pool LivePatch
 Use gpu-effect:PUBLICATION for marked sizeFixed sources, size=1. GpuPoolWorld owns logical source appearance; preserve full uint64 token in four numeric lanes of compact records, bounded 16-entry lookup in procedural draw uniform. No per-source simulation or draw, no GPU readback, no use of group count as source count. Prepared replay uses published view; reject expanded/custom-material/CPU-owned paths and size edits. See LivePatch Stage 13; native acceptance/catalog verification pending.
+
+
+### CPU-owned procedural graph pool LivePatch
+GpuPoolWorld opts into hostGraphSourceTokens. Append two uint32 per physical slot after existing capacity spawn index words, check offset upload, and dirty on changes/restore. Do not mix compact ordinals and physical slots. Preserve 40-byte record ABI, existing compute binding count, draw-only source tint lookup and budget charge. No extra storage for dedicated/custom/volume paths. See LivePatch Stage 14; native acceptance and catalog verification pending.
