@@ -86,9 +86,10 @@ int main(int argc,char** argv){
             {100,"entrance/1/0",BuildingModuleAction::Close,250},
         };
         auto run=moduleSandboxDetail::start(o);
-        const std::vector<uint32_t> shots{0,14,40,60,80,120};
+        const std::vector<uint32_t> shots{0,14,30,50,70,90,110,120};
         Json summary=Json::array();
-        const std::vector<std::pair<float,float>> views{{0.55f,0.45f},{-0.75f,0.55f}};
+        // v0: front + left (gate, door, window), v1: front + right, v2: high view onto the roof.
+        const std::vector<std::pair<float,float>> views{{-2.32f,0.35f},{2.12f,0.35f},{0.55f,0.9f}};
         for(uint32_t t=0;t<=o.ticks;++t){
             if(std::find(shots.begin(),shots.end(),t)!=shots.end()){
                 const auto shell=compose(*run.game->runtime);
