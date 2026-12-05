@@ -502,8 +502,12 @@ voice.canceled();                         // user aborted: a pending voice pulse
   command names live in the grammar, not in the control.
 - Voice is presentation input: confirm risky actions (for example a stock write-off) in the UI before sending a
   Command; never feed recognized text to ECS.
-- Not yet: Studio Web transport for panel voice samples, native recognizers (macOS `SFSpeechRecognizer`, Android,
-  iOS) and push-to-talk presets. Studio's WKWebView has no Web Speech API, so the Mac host needs a native recognizer.
+- Studio panels (Stage 67): `createPanelVoice(invoke, {panel, viewport, onEvents})` from `studio-ui`;
+  `grammar([{id, name, patterns}])` once, then push-to-talk `start(language)` / `stop()` / `cancel()`. The native host
+  (`studio.panelInput.voice`) runs the OS recognizer (`apps/editor/EditorSpeech.h`, macOS `SFSpeechRecognizer`; other
+  systems report `supported:false`) for one focused panel at a time and returns only InputFlow `voice` events
+  (`name`, `amount` = number slot, `slots`). Focus loss or another owner cancels. Not yet: Android/iOS/Windows
+  recognizers and a push-to-talk key preset.
 
 ## Canonical InputFlow native API
 

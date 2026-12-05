@@ -6797,6 +6797,17 @@ void StudioHost::handleMessage(const std::string& json,StudioPreviewWebOwners::V
                 return;
             }
         }
+        if(req.getStr("method")=="studio.panelInput.voice"){
+            // Voice for 2D panels (InputFlow Stage 67): recognizer text becomes Device::Voice controls of the panel owner.
+            if(!req["id"].isNumber())return;
+            try{
+                const bool focused=sender&&senderFocused&&!platform_.gameFocused();
+                Json reply=Json::object();reply.set("id",req["id"]);
+                reply.set("result",panelInputOwners_.voice(sender,focused,req["params"]));
+                sendReply(reply);
+            }catch(const std::exception& e){sendError(req["id"],e.what());}
+            return;
+        }
         if(req.getStr("method")=="studio.panelInput"){
             // 2D panel InputFlow: the WebView only forwards normalised samples.
             if(!panelInputProfileLoaded_){

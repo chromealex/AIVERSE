@@ -1027,3 +1027,28 @@ Next (Stage 67): Studio Web transport — `apps/studio-web/src/ui/panelInput.ts`
 plus `studio.panelInput` voice samples routed to a per-panel `VoiceInput` in `apps/studio-native/StudioPanelInputHost.h`
 (requires `feature/hospital-engine-dec05` in main); then native recognizers (macOS `SFSpeechRecognizer` with
 microphone/speech permissions, Android `SpeechRecognizer`, iOS) feeding `VoiceInput`; push-to-talk action preset.
+
+## Stage 67 — Studio panel voice through the native recognizer (2026-12-05)
+
+Status: implemented, not built or run. Branch `feature/inputflow-voice-studio-dec05` = `feature/hospital-engine-dec05`
+(panel InputFlow) merged with `feature/inputflow-voice-dec05` (Stage 66); squash after both.
+
+- `apps/studio-native/StudioPanelInput.h`: `setVoiceCommands` (actions `Voice:<id>` bound to `Device::Voice` in context
+  `PanelVoice`, re-applied after keyboard profile changes), `heard(text)` → `voice` events with `name`, `amount`,
+  `slots`; `voiceUnavailable()`, `voiceCanceled()`. `Event` gained `name` and `slots`.
+- `apps/studio-native/StudioPanelInputHost.h`: `voice(sender, focused, params)` — `grammar`, `start` (focused panel,
+  one microphone owner, vocabulary from pattern literals, `editor::speech`), `poll`, `stop`, `cancel`; focus loss,
+  sender close and `cancelAll` cancel the session.
+- `apps/studio-native/StudioHost.cpp`: method `studio.panelInput.voice` (errors do not cancel pointer gestures).
+- `apps/studio-web/src/ui/panelInput.ts`: `PanelVoice`, `createPanelVoice`, types; `ui/index.ts` exports;
+  `types.ts` method, params, reply and the `voice` event kind. `windowGroups.ts`: duplicate `ai_graph` from the merge
+  removed.
+
+Checks: Studio Web `tsc --noEmit` PASS; `-fsyntax-only` of StudioPanelInputHost.h with GCC and Clang `-Wall -Wextra`
+clean. NOT RUN: `studio_panel_input` CTest (add a voice case), `aiverse_studio` build, macOS microphone/speech
+permission flow, live recognition.
+
+Next: CTest voice cases in apps/studio-native/tests/StudioPanelInputTests.cpp (grammar, heard → voice event,
+cancel/unavailable, profile re-apply keeps voice); Mac job; Hospital SDK switches «Склад и очередь» voice to
+`createPanelVoice`.
+
