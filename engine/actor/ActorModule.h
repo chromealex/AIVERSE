@@ -11,6 +11,7 @@
 #include "engine/world/RegionMoveRequests.h"
 #include "engine/world/RegionDirtyQueue.h"
 #include "engine/world/SimulationLod.h"
+#include "engine/world/RegionLifecycleRuntime.h"
 #include "engine/mechanics/Melee.h"
 #include "engine/mechanics/royale/BattleRoyale.h"
 #include "engine/systems/Gear.h"
@@ -75,6 +76,11 @@ struct Config {
     // regional navmeshes, loot / heal / zone goals instead of the reference fallback bot.
     Json bots;
     world::SimulationLodConfig simulationLod;
+};
+// Last pass of the opt-in region residency selector (rules.regionOwnership.residency).
+// Host-local diagnostics, never saved, hashed or rolled back.
+struct RegionResidencyDiagnostics {
+    uint32_t tick=0,observers=0,dormant=0,dormantCells=0,wakes=0,mixedWakes=0,parkRequests=0,cancelled=0;
 };
 // Battle-royale run (empty when fps.royale is absent). Slot i-1 indexes divers / credit.
 struct RoyaleRun {
@@ -208,6 +214,16 @@ public:
     // No mutation; uses the shared VehicleRegionTransfer group.
     bool typedRegionMoveGroup(const Simulation&,Entity,
                               std::vector<Entity>&,std::string* error=nullptr)const;
+    // Opt-in region residency (rules.regionOwnership.residency, W1.40):
+    // regions without a nearby observer park their loot and resting arcade
+    // vehicles through the shared guarded lifecycle and wake before an
+    // observer can reach them. 0 = residency off.
+    uint32_t residencyRadius()const{return residencyRadius_;}
+    uint32_t residencyBudget()const{return residencyBudget_;}
+    const RegionResidencyDiagnostics& residencyDiagnostics()const{return residencyDiagnostics_;}
+    // Read-only park eligibility shared by the selector and the guarded
+    // lifecycle admission: loot, or an arcade vehicle without driver/riders.
+    bool residencyParkable(const World&,std::span<const Entity>)const;
 
 
     RoyaleView royaleView(Simulation&,uint8_t slot) const;
@@ -217,6 +233,8 @@ private:
     // Commit one already pre-admitted typed vehicle pose and all real seats.
     bool placeTypedRegionMove(Simulation&,Entity,Vec3,std::string* error=nullptr);
     void applyRegionMoves(Simulation&);
+    void setupResidency(Simulation&,const Json&);
+    void stepResidency(Simulation&);
     void tick(Simulation&);
     void shoot(Simulation&,CharacterRef);
     void spawnProjectile(Simulation&,Projectile);   // caller checks kMaxProjectiles
@@ -295,6 +313,12 @@ private:
     // Host-local derived admission from the most recent readyToStep.
     // Never saved/hashed; refreshed before every tick and after rollback.
     std::map<uint64_t,Vec3> admittedRegionMoves_;
+    // Residency setup (derived from rules, never saved). The controller and
+    // plan are the same values installed into RegionLifecycleRuntime.
+    std::shared_ptr<const world::RegionDormancyController> residencyController_;
+    std::shared_ptr<const world::RegionLifecycleRuntime::GuardedPolicy> residencyPolicy_;
+    uint32_t residencyRadius_=0,residencyBudget_=0;
+    RegionResidencyDiagnostics residencyDiagnostics_;
 
 };
 // The actor systems of a simulation run by game::GameCore (engine/game/GameCore.cpp); throws when the map is not world-space.

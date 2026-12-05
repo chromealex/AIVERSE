@@ -223,6 +223,9 @@ world::RegionPositionReader ActorHost::regionPositionReader() {
             return loot->pos;
         if(const auto* projectile=world.tryGetConst<Projectile>(entity))
             return projectile->pos;
+        // Parked loot/vehicles keep the position captured at parking.
+        if(const auto* anchor=world.tryGetConst<world::RegionDormantAnchor>(entity))
+            return anchor->pos;
         return world::regionTransformPosition(world,entity);
     };
 }

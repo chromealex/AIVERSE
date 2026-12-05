@@ -6904,6 +6904,17 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN AND TARGET aiverse_game AND TARGET aiv
     set_tests_properties(actor_region_lifecycle_test PROPERTIES LABELS "World;ECS;Vehicles")
 endif()
 
+# W1.40: ActorHost region residency. Parked loot/vehicles, wake before an
+# observer arrives, native save/rollback and a seamless drive whose gameplay
+# projection matches an all-resident reference run on every tick.
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN AND TARGET aiverse_game AND TARGET aiverse_fps)
+    add_executable(aiverse_actor_region_residency_test
+        tests/world/actor_region_residency_test.cpp)
+    target_link_libraries(aiverse_actor_region_residency_test PRIVATE aiverse_game aiverse_fps)
+    add_test(NAME actor_region_residency_test COMMAND aiverse_actor_region_residency_test)
+    set_tests_properties(actor_region_residency_test PROPERTIES LABELS "World;ECS;Vehicles" TIMEOUT 300)
+endif()
+
 # W1.9: staged movement admission. Real ActorHost/CollisionStream must refuse
 # a tick until all requested destination collision is resident.
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN AND TARGET aiverse_authority)

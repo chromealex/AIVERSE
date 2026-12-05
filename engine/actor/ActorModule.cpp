@@ -388,17 +388,27 @@ void ActorHost::setup(Simulation& sim,const Json& rules,const Json& map) {
     // World-space characters and vehicles retain their canonical positions
     // in CharacterBody/Vehicle rather than duplicating them in Transform.
     if(rules.has("regionOwnership")) {
-        if(!rules["regionOwnership"].isObject() ||
-           !rules["regionOwnership"].members().empty())
-            throw JsonError("regionOwnership: expected an empty object");
-        world::registerRegionEntityLedger(sim);
-        world::registerRegionStableIdentity(sim);
+        const Json& ownership=rules["regionOwnership"];
+        if(!ownership.isObject())
+            throw JsonError("regionOwnership: expected an object");
+        for(const auto& [key,value]:ownership.members()) {
+            (void)value;
+            if(key!="residency")throw JsonError("regionOwnership: unknown key "+key);
+        }
+        // residency installs the ledger, identity and cold state through the
+        // shared RegionLifecycleRuntime; the plain block keeps its old schema.
+        if(ownership.has("residency"))setupResidency(sim,ownership["residency"]);
+        else {
+            world::registerRegionEntityLedger(sim);
+            world::registerRegionStableIdentity(sim);
+        }
         world::registerRegionMoveRequests(sim);
         world::registerRegionDirtyQueue(sim);
         sim.world().setResource<world::RegionDirtyQueue>(
             world::RegionDirtyQueue{});
-        sim.world().setResource<world::RegionEntityLedger>(
-            world::RegionEntityLedger{});
+        if(!residencyRadius_)
+            sim.world().setResource<world::RegionEntityLedger>(
+                world::RegionEntityLedger{});
         sim.world().setResource<world::RegionMoveRequests>(
             world::RegionMoveRequests{});
     }
