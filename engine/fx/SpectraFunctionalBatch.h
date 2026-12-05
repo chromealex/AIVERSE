@@ -36,7 +36,7 @@ inline bool compileBatch(const BatchSource* sources,size_t count,BatchPacket& ou
         const unsigned dir=2+3*p.count;
         p.parts[dir]={lo.x,lo.y,lo.z,float(row)};
         p.parts[dir+1]={hi.x,hi.y,hi.z,float(3*p.maskCount)};
-        p.parts[dir+2]={luminous?1.f:0.f,0,0,0};
+        p.parts[dir+2]={luminous?1.f:0.f,float(i),0,0}; // original source index for CPU diagnostics
         p.parts[row]={float(g.count),float(g.maskCount),float(g.globalMaskBits|(s.filtered?65536u:0u)),g.time};
         p.parts[row+1]={g.detailLevel,size.x,size.y,size.z};
         p.parts[row+2]=g.transportOrigin;p.parts[row+3]=g.transportFlow;p.parts[row+4]=g.transportReaction;
@@ -58,28 +58,29 @@ class BatchField {
 public:
     bool compile(const BatchSource* sources,size_t count){
         BatchPacket packet;if(!compileBatch(sources,count,packet))return false;
-        BatchField next;next.count_=count;
-        for(size_t i=0;i<count;++i){
-            if(!next.entries_[i].field.compile(*sources[i].definition))return false;
-            next.entries_[i].time=sources[i].seconds;next.entries_[i].level=sources[i].level;next.entries_[i].filtered=sources[i].filtered;
+        BatchField next;next.count_=packet.count;
+        for(size_t i=0;i<packet.count;++i){
+            const auto& source=sources[size_t(packet.parts[4+3*i].y)];
+            if(!next.entries_[i].field.compile(*source.definition))return false;
+            next.entries_[i].time=source.seconds;next.entries_[i].level=source.level;next.entries_[i].filtered=source.filtered;
         }
         next.ready_=true;*this=next;return true;
     }
-    bool sample(float3 p,BatchOptical& out)const{
-        if(!ready_)return false;
+    bool sample(float3 p,BatchOptical& out,unsigned candidates=255u)const{
+        if(!ready_||!volume::bounded(p,1e7f))return false;
         BatchOptical result;
-        for(size_t i=0;i<count_;++i){const auto& e=entries_[i];Sample s;
+        for(size_t i=0;i<count_;++i){if((candidates&(1u<<i))==0)continue;const auto& e=entries_[i];Sample s;
             if(!(e.filtered?e.field.sampleFiltered(p,e.time,e.level,s):e.field.sampleContinuous(p,e.time,e.level,s)))return false;
             result.density+=s.density;result.scatter+=s.scatteringDensity;result.emission=result.emission+s.emission;
         }out=result;return true;
     }
-    bool march(float3 eye,float3 dir,float nearD,float farD,unsigned steps,float extinction,volume::RayResult& out,const Lighting& light={})const{
+    bool march(float3 eye,float3 dir,float nearD,float farD,unsigned steps,float extinction,volume::RayResult& out,const Lighting& light={},unsigned candidates=255u)const{
         if(!ready_||!light.valid()||!volume::bounded(eye,1e7f)||!volume::bounded(dir,1e6f)||render::length(dir)<1e-8f||
            !volume::between(nearD,0,1e6f)||!volume::between(farD,nearD,1e6f)||!steps||steps>256||!volume::between(extinction,0,100))return false;
         dir=render::normalize(dir);volume::RayResult r;float trans=1,ds=(farD-nearD)/steps;
-        if(ds<=0){out=r;return true;}
+        if(ds<=0||!candidates){out=r;return true;}
         for(unsigned i=0;i<steps&&trans>1e-4f;++i){
-            const auto p=eye+dir*(nearD+(i+.5f)*ds);BatchOptical s;if(!sample(p,s))return false;
+            const auto p=eye+dir*(nearD+(i+.5f)*ds);BatchOptical s;if(!sample(p,s,candidates))return false;
             const float sigma=s.density*extinction,opacity=-std::expm1(-sigma*ds),integral=sigma>1e-6f?opacity/sigma:ds;
             bool valid=true;
             const auto scattered=scatteringSource(light,p,dir,s.scatter*extinction,extinction,[&](float3 q){BatchOptical shadow;if(!sample(q,shadow))valid=false;return shadow.density;});
