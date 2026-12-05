@@ -219,7 +219,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage5k-transform-capture.md",
         "docs/agent-handoffs/studio-preview-sessions-stage5l-capture-lifecycle.md",
         "docs/agent-handoffs/studio-preview-sessions-stage5m-focus-selection.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage5n-capture-generation.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage5n-capture-generation.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage5o-recovery-diagnostics.md"
       ]
     },
     "documentation": {
@@ -379,7 +380,8 @@
     "docs/agent-handoffs/studio-preview-sessions-stage5m-focus-selection.md",
     "apps/studio-native/StudioSceneCaptureGeneration.h",
     "apps/studio-native/tests/StudioSceneCaptureGenerationTests.cpp",
-    "docs/agent-handoffs/studio-preview-sessions-stage5n-capture-generation.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage5n-capture-generation.md",
+    "docs/agent-handoffs/studio-preview-sessions-stage5o-recovery-diagnostics.md"
   ],
   "traits": {
     "editable": false,
