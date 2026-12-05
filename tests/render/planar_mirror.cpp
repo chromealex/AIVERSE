@@ -122,7 +122,7 @@ int aiverseMain(int argc, char** argv) {
     mirror.halfWidth = 2.5f; mirror.halfHeight = 1.4f; mirror.tint = {0.9f, 0.9f, 0.9f}; mirror.resolutionScale = 0.5f;
     const float3 redPos{1.0f, 0.6f, 2.0f}, greenPos{-0.8f, 1.6f, -1.2f};
     int frame = 0; bool failed = false, finished = false;
-    std::vector<uint8_t> withMirror;
+    int disableAt = -1;
     float2 redPixel{}, greenPixel{};
     platform::AppConfig cfg; cfg.title = "Planar mirror"; cfg.width = W; cfg.height = H; cfg.highDpi = false;
     platform::AppCallbacks cb;
@@ -146,7 +146,9 @@ int aiverseMain(int argc, char** argv) {
     };
     cb.frame = [&](gfx::Device& d, double) {
         if (failed || finished || frame > 30) { platform::requestQuit(); return; }
-        if (frame == 12) renderer.setPlanarMirrors({});
+        // Metal may acquire a readable drawable after the request. Keep the
+        // recovered phase stable until the capture callback has consumed it.
+        if (frame == disableAt) renderer.setPlanarMirrors({});
         Camera cam; cam.target = {0, 1.4f, 0}; cam.distance = 6; cam.pitch = 0.05f; cam.yaw = 0.15f; cam.zNear = 0.05f; cam.zFar = 100;
         renderer.beginScene(cam, W, H);
         const mat4 mainVP=renderer.viewProj();
@@ -179,8 +181,9 @@ int aiverseMain(int argc, char** argv) {
             redPixel = pixelOf(float3{redPos.x, redPos.y, -redPos.z});        // the red box's mirror image
             greenPixel = pixelOf(float3{greenPos.x, greenPos.y, -greenPos.z});   // where it would show if not clipped
         }
-        if (frame == 6 || frame == 18) {
-            const bool on = frame == 6;
+        // Frame 7 deliberately rejects publication. Sample only after recovery.
+        if (frame == 8 || (disableAt >= 0 && frame == disableAt + 2)) {
+            const bool on = frame == 8;
             d.captureNextFrame([&, on](int w, int h, std::vector<uint8_t> px) {
                 if (w != W || h != H || px.size() != size_t(w * h * 4)) { failed = true; return; }
                 std::ofstream f(prefix + (on ? "-mirror.ppm" : "-off.ppm"), std::ios::binary);
@@ -192,7 +195,7 @@ int aiverseMain(int argc, char** argv) {
                 if (on) {
                     failed |= !(r.x > 0.45f && r.x > r.y + 0.3f && r.x > r.z + 0.3f);   // red box seen in the mirror
                     failed |= g.y > g.x + 0.25f && g.y > g.z + 0.25f;                   // green box behind it is clipped
-                    withMirror = std::move(px);
+                    disableAt = frame + 1;
                 } else {
                     failed |= r.x > r.y + 0.3f;                                         // backing panel, no reflection
                     finished = true;
@@ -204,8 +207,10 @@ int aiverseMain(int argc, char** argv) {
     cb.shutdown = [&] {
         for (Mesh* m : {&floor, &panel, &red, &green}) { device->destroyBuffer(m->vb); device->destroyBuffer(m->ib); }
         renderer.shutdown();
+        // Some native hosts terminate their run loop without returning to main.
+        std::printf("planar_mirror gpu: %s\n", failed || !finished ? "FAILED" : "ok");
+        AIVERSE_TEST_CHECK(!failed && finished);
     };
     platform::run(cfg, cb);
-    std::printf("planar_mirror gpu: %s\n", failed || !finished ? "FAILED" : "ok");
     return failed || !finished ? 1 : 0;
 }

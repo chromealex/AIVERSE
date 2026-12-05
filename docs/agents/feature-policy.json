@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "planar-mirrors": {"requires": [], "roadmap": {"system": "lighting", "id": "planar-mirrors"}, "api_paths": ["engine/render/PlanarMirror.h"]},
     "strata-metal-mesh": {"requires": [], "roadmap": {"system": "strata", "id": "strata-metal-mesh"}, "api_paths": ["engine/render/StrataModelAdapter.h"]},
     "strata-two-pass-hiz": {"requires": [], "roadmap": {"system": "strata", "id": "strata-two-pass-hiz"}, "api_paths": ["engine/render/GpuTwoPassOcclusion.h"]},
     "strata-unlit-render": {"requires": [], "roadmap": {"system": "strata", "id": "strata-default-enable"}, "api_paths": []},
