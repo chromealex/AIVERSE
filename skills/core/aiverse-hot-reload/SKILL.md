@@ -121,3 +121,7 @@ Use prisma-hdr:PUBLICATION only for listed fixed-resolution compatible views. Pr
 
 ### PRISMA post graph replacement
 Use prisma-graph:PUBLICATION with exactly {publication,version,shaderGraph} (postfx domain, <=64 nodes, <=4 already resident textures) or {publication,version,compositor} (existing compositor schema, only cameraInputs the live compositor already reads). Only listed targets: the view must have encoded the graph or every compositor pass. Replace, never add/remove effects or compositors. Read the listed current graph or the authored source first and send the complete replacement. Preparation builds candidate pipelines through Prisma's existing composite/program caches; receipt is the exact graph text or full compositor pass count on the next same-view resolve, rollback restores inheritance. Commit the authored postfx change separately; the live patch is runtime-only. See LivePatch Stage 29; native acceptance pending.
+
+
+### Carry-over and gameplay-Lua policy
+The running build is never the source of truth. After the device reports accepted, record the source change with livepatch_record_project_patch (repo-relative files + diff), apply it to the project branch, build and test, then livepatch_mark_project_patch applied → carried_over. Gameplay logic is C++ under native/ (docs/native-modules.md); Lua only for UI under ui/. Run tools/agent_bridge/lua_policy.py on the project. Mobile logic edits may use a preview-only Lua/data equivalent, never persisted. See LivePatch Stage 30.

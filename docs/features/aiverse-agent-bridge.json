@@ -9,6 +9,7 @@
     "docs/agent-bridge.md",
     "docs/agent-handoffs/aiverse-livepatch-stage28-acceptance-2026-12-05.md",
     "docs/agent-handoffs/aiverse-livepatch-stage29-prisma-graph-2026-12-05.md",
+    "docs/agent-handoffs/aiverse-livepatch-stage30-carry-over-2026-12-05.md",
     "engine/agent_bridge/DeviceClient.h",
     "engine/agent_bridge/ProposalAuth.h",
     "engine/pack/http/HttpAndroid.cpp",
@@ -17,10 +18,12 @@
     "engine/pack/http/HttpRequest.h",
     "engine/pack/http/HttpWeb.cpp",
     "engine/pack/http/HttpWin.cpp",
+    "tests/agent_bridge/test_carry_over.py",
     "tests/agent_bridge/test_device_http.py",
     "tests/agent_bridge/test_store.py",
     "tests/remote_tests.cpp",
     "tools/agent_bridge/device_http.py",
+    "tools/agent_bridge/lua_policy.py",
     "tools/agent_bridge/pack_texture.py",
     "tools/agent_bridge/package_plugin.py",
     "tools/agent_bridge/requirements.txt",
@@ -37,7 +40,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 9: authenticated Effect proposals select resident CPU billboard appearance, exact target identity, common preview/rollback and receipt; Stage 10 adds dedicated GPU/twin billboard publication targets; Stage 11 adds independent gas volume optical targets; Stage 12 adds per-source shared GPU billboard targets; Stage 13 adds independent volumetric particle graph optical targets; Stage 14 adds GPU-owned procedural graph pool source optical targets; Stage 15 adds CPU-owned procedural graph pool source optical targets; Stage 16 adds expanded/generated material graph pool optical targets; Stage 17 adds coupled gas/particle optical targets with one revision and draw verification; Stage 18 adds future-birth graph pool emission parameter targets; Stage 19 adds scheduler-native future-birth targets; Stage 20 adds bounded host-owned Spawn/Update VM migration; Stage 21 adds bounded repeated CPU/GPU-owned program migration and verified generation drain; Stage 22 adds cross-generation appearance and same-frame verification; Stage 23 adds compatible full graph and stable additive schema migration; Stage 24 adds bounded runtime VM curve expressions to program/graph migration; Stage 25 adds deterministic legacy GPU over-life curves; random/emitter-time ranges remain pending. Stage 26 adds PRISMA PresentationSettings scalar/RGB proposals; Stage 27 adds HDR output manual exposure and tone mapping proposals; Stage 28 adds compatible fixed-resolution HDR mode proposals; Stage 29 adds prisma-graph post Shader Graph/compositor proposals; complex HDR profiles pending.",
+      "note": "Stage 9: authenticated Effect proposals select resident CPU billboard appearance, exact target identity, common preview/rollback and receipt; Stage 10 adds dedicated GPU/twin billboard publication targets; Stage 11 adds independent gas volume optical targets; Stage 12 adds per-source shared GPU billboard targets; Stage 13 adds independent volumetric particle graph optical targets; Stage 14 adds GPU-owned procedural graph pool source optical targets; Stage 15 adds CPU-owned procedural graph pool source optical targets; Stage 16 adds expanded/generated material graph pool optical targets; Stage 17 adds coupled gas/particle optical targets with one revision and draw verification; Stage 18 adds future-birth graph pool emission parameter targets; Stage 19 adds scheduler-native future-birth targets; Stage 20 adds bounded host-owned Spawn/Update VM migration; Stage 21 adds bounded repeated CPU/GPU-owned program migration and verified generation drain; Stage 22 adds cross-generation appearance and same-frame verification; Stage 23 adds compatible full graph and stable additive schema migration; Stage 24 adds bounded runtime VM curve expressions to program/graph migration; Stage 25 adds deterministic legacy GPU over-life curves; random/emitter-time ranges remain pending. Stage 26 adds PRISMA PresentationSettings scalar/RGB proposals; Stage 27 adds HDR output manual exposure and tone mapping proposals; Stage 28 adds compatible fixed-resolution HDR mode proposals; Stage 29 adds prisma-graph post Shader Graph/compositor proposals; complex HDR profiles pending. Stage 30 adds accepted-patch carry-over records (project patch, applied commit, carried-over build), history thread and gameplay-Lua policy audit; object/asset/logic live edits, C++ module generation and per-platform module reload/hot relaunch designed, not implemented.",
       "evidence": []
     },
     "architecture": {
@@ -107,12 +110,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Python tests/agent_bridge: 8 passed on Linux (2026-12-05). C++ remote_tests and Debug bridge client build queued on owner Mac, NOT RUN. Status not_run until evidence report.",
+      "note": "Python tests/agent_bridge: 12 passed on Linux 2026-12-05 (store, device HTTP, carry-over/policy). C++ remote_tests and Debug bridge client: Mac job 30 built the Debug bridge client at 113faefb4. Status not_run until an evidence report.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Latest: docs/agent-handoffs/aiverse-livepatch-stage29-prisma-graph-2026-12-05.md.",
+      "note": "Latest: docs/agent-handoffs/aiverse-livepatch-stage30-carry-over-2026-12-05.md.",
       "evidence": []
     },
     "documentation": {
