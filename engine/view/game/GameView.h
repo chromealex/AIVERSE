@@ -6,6 +6,14 @@
 #include "engine/render/graph/TextureGraphNativeImageAccess.h"
 #include "engine/view/AppearanceAssetRegistry.h"
 #include "engine/view/game/GameViewTypes.h"
+#include "engine/view/game/FieldSceneLayer.h"
+#include "engine/view/game/ViewCanvas.h"
+#include "engine/view/game/GamePlanetCamera.h"
+#include "engine/view/game/GameSpriteShadow.h"
+#include "engine/world/nereid/NereidSwellFrame.h"
+#include "engine/render/RenderTexture.h"
+#include "engine/render/PaintLayer.h"
+#include "engine/core/Indirect.h"
 // LEGACY compatibility adapter for historical RTS/editor scene presentation.
 // Generic game-agnostic View is now <engine/view/View.h> / aiverse::View.
 // Keep genre-specific authoring/overlays here temporarily; do NOT add new
@@ -24,7 +32,6 @@
 namespace kingston { class TowHost; }
 namespace kingston { class BulletFxHost; }
 namespace kingston { struct CabinResidentDraw; }
-#include "engine/render/GeometryScene.h"
 #include <algorithm>
 #include <functional>
 #include <map>
@@ -43,22 +50,11 @@ namespace kingston { struct CabinResidentDraw; }
 #include "../../sim/Simulation.h"
 #include "../../game/GameData.h"
 #include "../../game/MapGrid.h"
-#include "Game2DView.h"
 #include "engine/render/graph/GraphTelemetry.h"
-#include "GameGroundFx.h"
-#include "GamePaintLayers.h"
-#include "GameGroundCanvas.h"
-#include "GameLights.h"
-#include "GameFog.h"
-#include "GameFieldView.h"
-#include "GamePlanetGroundFx.h"
-#include "GamePlanetRender.h"
 #include "GamePlanetFlora.h"
-#include "GameOverlays.h"
 #include "GameModelResourceProvider.h"
 #include "GameModelResourceCache.h"
 #include "GameModelPreparationService.h"
-#include "GameTerrainRender.h"
 #include "ProjectileAppearance.h"
 #include "engine/view/ProjectilePresentation.h"
 #include "engine/view/VehicleBodyPresentation.h"
@@ -66,6 +62,19 @@ namespace kingston { struct CabinResidentDraw; }
 
 namespace aiverse::terraweave { struct PlanetSnowSurfaceSnapshot; }
 namespace aiverse::render { class CameraModelSnapshot; }
+// Held through Indirect<T> (engine/core/Indirect.h), defined in GameViewParts.h: a unit that only
+// talks to GameView does not compile the terrain / planet / overlay / fog renderers (build memory).
+namespace aiverse::render { class GeometryScene; }
+namespace aiverse::game::terrain { struct DetailSurface; }
+namespace aiverse::world { class NereidWaterScene; }
+namespace aiverse::view { struct VisibilityLook; class VisibilityField; }
+namespace aiverse::game {
+class TerrainRenderer; class GameLights; class GamePaintLayers; class GameGroundCanvas; class GameGroundFx;
+class GameOverlays; struct OverlayContext; class GameFieldView; class PlanetRenderer; class GamePlanetGroundFx;
+class Rts2DView;
+using FogLook=::aiverse::view::VisibilityLook;
+using FogOfWar=::aiverse::view::VisibilityField;
+}
 namespace aiverse::render::texture_graph { class TextureGraphGpuOwner; }
 namespace aiverse::view {
 class View;
@@ -388,12 +397,7 @@ public:
     // An optional host-owned device generation protects cached models even
     // when a gfx::Device address is recycled. The lease never owns the Device.
     // Supply it before init; hosted clients share the editor's generation.
-    void setGpuDeviceLease(render::RenderDeviceLifetime::Lease lease) {
-        gpuDeviceLease_=std::move(lease);
-        terrain_.setGpuDeviceLease(gpuDeviceLease_);
-        groundFx_.setGpuDeviceLease(gpuDeviceLease_);
-        paintLayers_.setGpuDeviceLease(gpuDeviceLease_);
-    }
+    void setGpuDeviceLease(render::RenderDeviceLifetime::Lease lease);
     bool typeLoaded(uint16_t type) const { return type < loadedTypes_.size() && loadedTypes_[type]; }
     void loadType(uint16_t type);
     void trimTypes(const std::vector<bool>& keep, bool compact = false);
@@ -534,24 +538,12 @@ public:
     }
     // Generic canvas GPU buffers/images/programs retire at host frame boundaries
     // alongside model/renderer/PostFx queues, before new render passes.
-    size_t pendingPaintGpuRetirements() const noexcept {
-        return paintLayers_.pendingGpuRetirements();
-    }
-    bool collectRetiredPaintGpuResources() {
-        return paintLayers_.collectRetiredGpuResources();
-    }
-    uint64_t paintGpuRetirementOrphans() const noexcept {
-        return paintLayers_.gpuRetirementOrphans();
-    }
-    render::CanvasGpuRetirement::Stats paintGpuRetirementStats() const noexcept {
-        return paintLayers_.gpuRetirementStats();
-    }
-    uint64_t paintGpuRetirementEnqueueFailures() const noexcept {
-        return paintLayers_.gpuRetirementEnqueueFailures();
-    }
-    render::RenderTexture::SubmissionStats paintGpuCanvasSubmitStats() const noexcept {
-        return paintLayers_.canvasSubmitStats();
-    }
+    size_t pendingPaintGpuRetirements() const noexcept;
+    bool collectRetiredPaintGpuResources();
+    uint64_t paintGpuRetirementOrphans() const noexcept;
+    render::CanvasGpuRetirement::Stats paintGpuRetirementStats() const noexcept;
+    uint64_t paintGpuRetirementEnqueueFailures() const noexcept;
+    render::RenderTexture::SubmissionStats paintGpuCanvasSubmitStats() const noexcept;
     void setModelRetirementDiagnosticObserver(
             render::ModelResourceCache::RetirementDiagnosticObserver observer) {
         resources_.setRetirementDiagnosticObserver(std::move(observer));
@@ -613,40 +605,26 @@ public:
         const std::vector<uint8_t>* vision);
     // Optional painted material layer per cell (map key "terrainMaterial": rows of digits 0..3, '.' =
     // by cell kind; see docs/game-format.md). Takes effect at the next buildTerrain().
-    void setTerrainMaterial(const Json& rows, int w, int h) {
-        framePublication_.invalidate();
-        terrain_.setMaterialLayer(parseMaterialRows(rows, w, h));
-    }
+    void setTerrainMaterial(const Json& rows, int w, int h);
     // Visual detail heightmap of the map (terrain.detail, docs/terrain.md; files read with the view's
     // reader). Without one, terrain.style "smooth" synthesises the detail. Takes effect at buildTerrain().
-    void setMapSurfaceEnabled(bool enabled){terrain_.setMapSurfaceEnabled(enabled);}
+    void setMapSurfaceEnabled(bool enabled);
     void setTerrainDetail(const Json& map);
-    void setTerrainDetail(const terrain::DetailSurface* d, const std::vector<uint8_t>* splat) {
-        framePublication_.invalidate();
-        terrain_.setDetail(d, splat);
-    }
-    const TerrainRenderer& terrainRenderer() const { return terrain_; }
+    void setTerrainDetail(const terrain::DetailSurface* d, const std::vector<uint8_t>* splat);
+    const TerrainRenderer& terrainRenderer() const { return *terrain_; }
     // Water drawn by NEREID from the map cells this frame (0 = legacy or none).
-    const world::NereidWaterScene& nereidMapWater() const { return nereidLegacy_; }
+    const world::NereidWaterScene& nereidMapWater() const { return *nereidLegacy_; }
     // After a synchronous map-size transition, all resource owners already
     // agree on dimensions. GroundFX mesh fills still await primary draw.
-    bool surfacePresentationMapReady(const MapGrid& grid) const noexcept {
-        return terrain_.mapMatches(grid.w,grid.h) &&
-               groundFx_.mapMatches(grid.w,grid.h) &&
-               fog_.sheetMatches(grid.w,grid.h);
-    }
+    bool surfacePresentationMapReady(const MapGrid& grid) const noexcept;
     // Optional one-shot render-owner prewarm for a built map. A successful
     // call keeps all five owners' GPU/CPU candidates UNPUBLISHED in a lease.
     // The next matching primary draw consumes and publishes them exactly once,
     // with no second GPU preparation. Any changed map, scene, camera, viewer,
     // visibility, owner revision or time drops the lease and re-prepares.
     // Neither prewarm nor its lease makes a secondary camera epoch ready.
-    void setTerrainTopologyPreparationBudgetBytes(size_t bytes) {
-        terrain_.setTopologyPreparationBudgetBytes(bytes);
-    }
-    size_t terrainTopologyPreparationBytes() const noexcept {
-        return terrain_.topologyPreparationBytes();
-    }
+    void setTerrainTopologyPreparationBudgetBytes(size_t bytes);
+    size_t terrainTopologyPreparationBytes() const noexcept;
     bool prepareMapFrame(render::Renderer3D& renderer,const GameScene& scene,
                          double time,const std::vector<uint8_t>* vision,
                          const MapGrid& grid);
@@ -689,7 +667,7 @@ public:
     // ImGui: bars, counts. ox/oy: top-left of the view on screen; drawList: ImDrawList* (default: background list)
     void drawOverlays(const render::Camera& cam, const GameScene& s, float viewW, float viewH, float ox = 0, float oy = 0, void* drawList = nullptr);
     // view.draw triangles of the view scripts (ViewCanvas.h), after drawOverlays
-    void drawCanvas(const std::vector<ViewDrawBatch>& batches, float ox = 0, float oy = 0, void* drawList = nullptr) { overlays_.drawCanvas(batches, ox, oy, drawList); }
+    void drawCanvas(const std::vector<ViewDrawBatch>& batches, float ox = 0, float oy = 0, void* drawList = nullptr);
     // view.draw_ground triangles of the view scripts (GameGroundCanvas.h): call between draw() and Renderer3D::render
     // Also draws the types' "groundShadow" images collected by the last draw() (layer -1).
     void drawGround(render::Renderer3D& r, const std::vector<ViewGroundBatch>& batches);
@@ -719,7 +697,7 @@ public:
     // Problems found while loading view blocks ("type 'knight': models/knight.glb: file not found").
     const std::vector<std::string>& warnings() const { return warnings_; }
     // Read-only static geometry scene (HLOD / opt-in STRATA counters).
-    const render::GeometryScene& geometryScene() const { return geometryScene_; }
+    const render::GeometryScene& geometryScene() const { return *geometryScene_; }
     // Geometry-only test view (AIVERSE_GEOMETRY_ONLY): draw the static
     // geometry scene and nothing of the map surface (terrain, water, roads,
     // ground effects). Used for clean STRATA/LOD geometry benchmarks.
@@ -773,14 +751,14 @@ public:
     // Prefix for content paths (editor: "<project dir>/"); call before init().
     void setContentBase(const std::string& base) { contentBase_ = base; }
     // The map's "tiles" block (null = none); takes effect at the next buildTerrain().
-    void setTiles(const Json& tiles) { if (twoD_) twoD_->setTiles(tiles); }
-    bool hasTiles() const { return twoD_ && twoD_->hasTiles(); }
+    void setTiles(const Json& tiles);
+    bool hasTiles() const;
     // Screen-space hit test for sprite objects (they are drawn above their ground point).
     // drawn as a 2D sprite (grounded by Rts2DView's own projected blobs / sun-shadow casters)
-    bool isSprite(uint16_t type) const { return twoD_ && twoD_->hasSprite(type); }
+    bool isSprite(uint16_t type) const;
     bool spriteHit(const render::Camera& cam, const SceneObject& o, const MapGrid& grid, float sx, float sy, float w, float h) const;
-    GameLights& lights() { return lights_; }
-    const FogLook& fogLook() const { return fog_.look(); }
+    GameLights& lights() { return *lights_; }
+    const FogLook& fogLook() const;
 
     // ---- planets (GamePlanetView.cpp): maps with a `world` block (docs/planets.md)
     // Reads map["world"]; no block = the flat view, unchanged. Call before buildTerrain().
@@ -788,22 +766,16 @@ public:
     // Editor: the world block changed (sculpt / paint): same bodies -> only changed chunks rebuild and the
     // camera stays; different bodies -> setWorld.
     void updateWorld(const Json& map);
-    bool planetMode() const { return planets_.active(); }
+    bool planetMode() const;
     PlanetCamera& planetCamera() { return planetCam_; }
     const PlanetCamera& planetCamera() const { return planetCam_; }
-    PlanetRenderer& planets() { return planets_; }
-    const PlanetRenderer& planets() const { return planets_; }
+    PlanetRenderer& planets() { return *planets_; }
+    const PlanetRenderer& planets() const { return *planets_; }
     // Non-owning native world presentation callback; detach before owner teardown.
     using PlanetCaveDraw=std::function<void(render::Renderer3D&,const render::SphereViewFrame&,double)>;
     void setPlanetCaveDraw(PlanetCaveDraw draw){planetCaveDraw_=std::move(draw);}
     bool hasPlanetCaveDraw()const noexcept{return bool(planetCaveDraw_);}
-    bool preparePlanetHybridAoCoverage(const GameScene& scene,uint32_t primitiveBudget,uint32_t triangleBudget){
-        if(!planets_.active()||planetCam_.body()!=0||
-           std::max(planetCam_.planetBlend(),planetCam_.systemBlend())>=0.5f||
-           planetCaveDraw_||!planetFlora_.instances().empty()||
-           !scene.planetForest.plants.empty())return false;
-        return planets_.prepareHybridAoCoverage(primitiveBudget,triangleBudget);
-    }
+    bool preparePlanetHybridAoCoverage(const GameScene& scene,uint32_t primitiveBudget,uint32_t triangleBudget);
     // Native hosts drawing their own planet pass reuse the same callback.
     void drawPlanetCaves(render::Renderer3D& renderer,const render::SphereViewFrame& frame,double seconds){
         if(planetCaveDraw_)planetCaveDraw_(renderer,frame,seconds);
@@ -854,17 +826,13 @@ public:
     bool planetFxTerrain(render::float3 local,float& relief,float& clearance,render::float3& up) const;
     // Object frame in the view world (columns: east, up, south, ground point); false when not on a body.
     bool planetPlacement(const SceneObject& o, render::mat4& out) const;
-    void setFogLook(const FogLook& l) {
-        framePublication_.invalidate();
-        fog_.setLook(l);
-        fogMeshDirty_=true;
-    }
+    void setFogLook(const FogLook& l);
     // Overlays (GameOverlays): selection rings, bars, markers and every game-defined helper element.
     // The client / editor pass the local input state once per frame, before draw().
-    void setOverlayContext(const OverlayContext& c) { overlays_.setContext(c); }
-    GameOverlays& overlays() { return overlays_; }
-    GameFieldView& fieldView() { return fieldView_; }   // grid field overlays; takeEffects() = particles for the host
-    const GameOverlays& overlays() const { return overlays_; }
+    void setOverlayContext(const OverlayContext& c);
+    GameOverlays& overlays() { return *overlays_; }
+    GameFieldView& fieldView() { return *fieldView_; }   // grid field overlays; takeEffects() = particles for the host
+    const GameOverlays& overlays() const { return *overlays_; }
     // Screen point above an object where its bars / labels go (false: behind the camera).
     bool overlayTop(const render::Camera& cam, const SceneObject& o, size_t index, float w, float h, render::float2& out) const;
 
@@ -1130,7 +1098,7 @@ private:
     gfx::Device* dev_ = nullptr;
     render::RenderDeviceLifetime::Lease gpuDeviceLease_;
 
-    render::GeometryScene geometryScene_;
+    Indirect<render::GeometryScene> geometryScene_;
     bool geometryOnly_ = false, strataDebugInset_ = false, insetFlipY_ = false;
     uint32_t insetTexture_ = 0;
     struct StrataHudFrame { double tris = 0, legacyTris = 0, draws = 0, ms = 0; } strataHud_;
@@ -1190,8 +1158,8 @@ private:
     render::CameraModelSnapshot* cameraPreparedCapture_=nullptr;
     bool genericViewEnabled_=true; // opt-in per-object safety predicate
     render::Mesh projectile_;
-    TerrainRenderer terrain_;    // chunked terrain + water (GameTerrainRender.cpp)
-    world::NereidWaterScene nereidLegacy_;   // map water cells drawn by NEREID (GameWaterNereid.h)
+    Indirect<TerrainRenderer> terrain_;    // chunked terrain + water (GameTerrainRender.cpp)
+    Indirect<world::NereidWaterScene> nereidLegacy_;   // map water cells drawn by NEREID (GameWaterNereid.h)
     std::string nereidLegacySignature_;
     void drawNereidLegacyWater(render::Renderer3D& r,bool terrainReady);
     bool hasTerrain_ = false;
@@ -1215,9 +1183,9 @@ private:
     uint32_t groundCacheHits_ = 0, groundCacheMisses_ = 0;
     uint64_t terrainGeneration_ = 1;
     uint32_t staticAnimateFastHits_ = 0;
-    GameLights lights_;
-    GamePaintLayers paintLayers_;
-    GameGroundCanvas groundCanvas_;
+    Indirect<GameLights> lights_;
+    Indirect<GamePaintLayers> paintLayers_;
+    Indirect<GameGroundCanvas> groundCanvas_;
     std::vector<ViewGroundBatch> shadowDraws_, groundMerged_;   // "groundShadow" quads of this frame (one batch per image)
     void addGroundShadow(const TypeLook& L, const EntityAnim& st, render::float3 pos, float ground, const EntityFxValues* fx = nullptr);
     std::function<void(Entity,render::AnimationEnvironment&)> animationEnvironmentQuery_;
@@ -1279,10 +1247,10 @@ private:
     // rollback. Do not drop their owner until a later host recovery/shutdown.
     std::unique_ptr<roads::RoadView> pendingRoadRecovery_;
     std::unique_ptr<GameShoreView> pendingShoreRecovery_;
-    GameGroundFx groundFx_;   // territory, diggable rock, lanes, roads (GameGroundFx.cpp)
-    FogOfWar fog_;           // fog of war look + sheet (GameFog.cpp)
-    GameOverlays overlays_;   // data-driven overlays (GameOverlays.cpp)
-    GameFieldView fieldView_; // grid field overlays (GameFieldView.cpp)
+    Indirect<GameGroundFx> groundFx_;   // territory, diggable rock, lanes, roads (GameGroundFx.cpp)
+    Indirect<FogOfWar> fog_;       // fog of war look + sheet (GameFog.cpp)
+    Indirect<GameOverlays> overlays_;   // data-driven overlays (GameOverlays.cpp)
+    Indirect<GameFieldView> fieldView_; // grid field overlays (GameFieldView.cpp)
     const std::vector<GridFieldDef>* fieldDefsSeen_ = nullptr;
     size_t fieldDefsCount_ = 0;
     bool fogMeshDirty_ = false;
@@ -1294,7 +1262,7 @@ private:
     render::mat4 viewProj_;
     render::float3 camPos_;
     // planets
-    PlanetRenderer planets_;
+    Indirect<PlanetRenderer> planets_;
     std::shared_ptr<const terraweave::PlanetSnowSurfaceSnapshot> planetSnowSurface_;
     bool planetSnowQuarantined_=false;
     bool syncPlanetGeometry(const MapGrid& grid,std::shared_ptr<const Surface> geometry);
@@ -1302,8 +1270,8 @@ private:
     struct PlanetDetailBaseline { std::vector<int16_t> corners,detail; int scale=0; };
     std::vector<PlanetDetailBaseline> planetDetailBaseline_;
     PlanetCaveDraw planetCaveDraw_;
-    GamePlanetGroundFx planetGroundFx_;   // territory, rock, roads, lanes on sphere faces
-    PlanetFlora planetFlora_;            // TerraWeave trees and rocks on planet bodies
+    Indirect<GamePlanetGroundFx> planetGroundFx_;   // territory, rock, roads, lanes on sphere faces
+    Indirect<PlanetFlora> planetFlora_;          // TerraWeave trees and rocks on planet bodies
     void rebuildPlanetFlora();
     PlanetCamera planetCam_;
     render::SphereViewFrame pframe_;

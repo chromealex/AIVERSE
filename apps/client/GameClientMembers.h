@@ -19,3 +19,4 @@
 #include "engine/view/game/GamePortrait.h"
 #include "engine/view/game/RegionSwipe.h"
 #include "engine/view/game/EntityActionControls.h"
+#include "engine/view/game/GameViewParts.h"

@@ -8,6 +8,7 @@
 #include <cstdlib>
 
 #include "GameClient.h"
+#include "engine/view/game/GamePlanetRender.h"
 #include "ClientMinimap.h"
 #include "engine/view/game/GameView.h"
 

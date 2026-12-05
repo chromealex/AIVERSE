@@ -5,6 +5,7 @@
 //   the local up;  arrows / WASD (no selection) / screen edges: move over the surface;  Tab: focus the next
 //   body;  PageUp / PageDown: camera pitch;  Space: back to the base
 #include "GameClient.h"
+#include "engine/view/game/GamePlanetRender.h"
 #include "engine/view/game/GameView.h"
 #include <cmath>
 #include <cstdio>

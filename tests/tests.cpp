@@ -6287,6 +6287,7 @@ TEST(store_and_ads_through_mock_plugins) {
 #include "engine/platform/Platform.h"
 #include "engine/view/game/GameOverlayData.h"
 #include "engine/view/game/GameView.h"
+#include "engine/view/game/GameViewParts.h"
 #include "../engine/roads/RoadView.h"
 #include "engine/view/game/GameShoreView.h"
 
