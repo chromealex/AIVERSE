@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Partial: opt-in single-traversal filtered continuous LOD in CPU and shared GPU sampler; default exact crossfade retained. Filtered mode normally keeps exact first transition 0..1 due to measured visual differences. GPU timing controller remains opt-in. Native GPU and scene/editor integration pending.",
+      "note": "Partial: opt-in 4x4x4 conservative packed-part spatial index in common functional/hybrid GPU sampler; post-transport candidate lookup, sorted bit iteration, occupancy gate and forced diagnostic mode. Native shader compilation, GPU cost calibration and scene/editor integration pending.",
       "evidence": []
     },
     "architecture": {
@@ -20,7 +20,7 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "Skill usage and limitations updated for Stage 3S. Full skill catalog regenerate/check not run.",
+      "note": "Skill usage and limitations updated for Stage 3T. Full skill catalog regenerate/check not run.",
       "evidence": []
     },
     "mcp": {
@@ -75,7 +75,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Standalone C++17 with six exact current functional/preset blobs and exact filtered test header, minimal math/volume-helper subset: 473386 assertions PASS, 70227 midpoint comparisons. Single-thread median 5 runs x 348480 field samples at .5/1.5/2.5: 1.526/1.928/1.903x speedups vs current two-tier reference. Not GPU timing. Native fixture and shader compile NOT RUN.",
+      "note": "Standalone C++17 with exact final index, packed program, contract and diagnostic blobs, minimal math/volume-helper subset: 2023611 assertions PASS; 1043786 CPU optical comparisons exact, display bytes identical. Three 262144-point CPU broad-phase workloads; sparse64 3.46x then 3.38x speedup, fire13 and dense64 slower. Native fixture and shader compilation NOT RUN; source HEAD 8bd1fdb5 had no push/PR workflow runs.",
       "evidence": []
     },
     "handoff": {
@@ -125,7 +125,11 @@
     "tests/spectrafx_functional_timing_quality_test.h",
     "examples/spectrafx/functional_timing_quality_trace.cpp",
     "tests/spectrafx_functional_filtered_lod_test.h",
-    "examples/spectrafx/functional_filtered_lod_benchmark.cpp"
+    "examples/spectrafx/functional_filtered_lod_benchmark.cpp",
+    "engine/fx/SpectraFunctionalSpatialIndex.h",
+    "tests/spectrafx_functional_spatial_index_test.h",
+    "examples/spectrafx/functional_spatial_index_benchmark.cpp",
+    "examples/spectrafx/functional_spatial_index_preview.cpp"
   ],
   "traits": {
     "editable": true,
