@@ -22,3 +22,16 @@ python suite, ctest game_water_nereid_test, map-file water check, headless setup
 
 Next: read the Mac log; on green record the native load in the manifest (native_api, headless, persistence,
 platforms=macOS). Real user maps, flights, blight, exact cliffs and Studio/MCP surfaces remain open.
+
+### Mac native load check • 2026-12-05
+
+Mac job 60-roadmap-features-w3-native on 6639127ed26d766eff7d5eeac15939d1bd08a156 (Release, AppleClang), RESULT 0.
+Sanitized log: docs/evidence/warcraft3-world-mac-native-6639127ed.log.txt.
+- Python importer suite: 33 tests OK.
+- ctest game_water_nereid_test: 1/1 passed.
+- `aiverse_game_water_nereid_test <map> 1`: PASS map file water: 1 surface(s).
+- `aiverse_headless --max-seconds 0` loaded maps/warcraft3_Rect.json; the 5 s match finished (draw, checksum edf6188c4b13b421).
+- `--bench-paths 20`: map 4x6, heightfield=1, 20/20 paths found with HPA*, A* and full A*.
+Limit: the fixture map has no players, so `--dump` printed no per-player objects; this check proves the engine
+loads the rows, corners, water and entities, not gameplay on a real user map.
+Remaining: real user maps, flights, blight, exact cliffs, Studio and MCP surfaces.
