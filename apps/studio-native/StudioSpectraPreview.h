@@ -156,7 +156,9 @@ public:
             // validated definition, preserving the existing renderer and clock.
             if(input.has("preserveTime")&&input["preserveTime"].type()!=Json::Type::Bool)
                 return transferStatus("preserveTime must be boolean");
-            if(input.getBool("preserveTime")&&ready_&&functionalVolume_&&checked.functionalVolume){
+            if(input.getBool("preserveTime")&&ready_&&functionalVolume_&&checked.functionalVolume&&
+               input.getBool("gpuBirthRandom",false)==authoredGpuBirthRandom_&&input.getBool("gpuOwnedAllocation",false)==authoredGpuOwnedAllocation_&&
+               (!input.has("gpuOwnedAllocation")||input["gpuOwnedAllocation"].type()==Json::Type::Bool)){
                 spectra::functional::SceneFunctionalAsset prior;Json oldRest,newRest;std::string splitError;
                 if(spectra::functional::splitFunctionalGraph(authoredGraph_,prior,oldRest,splitError)&&
                    spectra::functional::splitFunctionalGraph(graph,checked.functionalAsset,newRest,splitError)&&
@@ -705,7 +707,8 @@ public:
             result.set("functionalShadowCap",Json::number(int64_t(volumeGrid_?volumeGrid_->renderSettings().shadowSteps:2)));
         }
         result.set("volumeCoupling",Json::fromBool(coupling_.active()));
-        result.set("hybrid",Json::fromBool(((bool(volumeGrid_)||bool(functionalVolume_))&&hasParticles_)||(bool(volumeGrid_)&&bool(functionalVolume_))));
+        result.set("hybrid",Json::fromBool((bool(volumeGrid_)||bool(functionalVolume_))&&hasParticles_));
+        result.set("functionalGas",Json::fromBool(bool(volumeGrid_)&&bool(functionalVolume_)));
         result.set("volumeRendered",Json::fromBool(volumeRendered_));
         result.set("volumeImpulse",Json::fromBool(volumeGrid_&&volumeGrid_->hasImpulse()));
         result.set("volumeDimension",Json::number(int64_t(volumeGrid_?volumeGrid_->grid()->config().dimension:0)));
