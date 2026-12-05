@@ -1,0 +1,165 @@
+{
+  "schema": 1,
+  "id": "sediment-stochastic-tiling",
+  "owner": "prisma",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/editor/core/TerrainDetailOps.cpp",
+    "apps/studio-native/StudioTools.h",
+    "docs/game-format.md",
+    "engine/render/GeometryClipmapPbrShaders.h",
+    "engine/render/GeometryClipmapVirtualShaders.h",
+    "engine/render/StochasticTileSampling.h",
+    "engine/render/TerrainControlMaterial.h",
+    "engine/render/TerrainControlPbrBinding.h",
+    "engine/render/TerrainControlSamplingShaders.h",
+    "engine/view/game/GameTerrainLook.cpp",
+    "engine/view/game/GameTerrainRender.cpp",
+    "engine/view/game/GameTerrainRender.h",
+    "engine/view/game/GameTerrainShaders.h",
+    "engine/world/TerrainControlMap.h",
+    "skills/world/aiverse-terrain/SKILL.md",
+    "tests/render/TilePeriodMetric.h",
+    "tests/render/stochastic_tile_frame.cpp",
+    "tests/render/stochastic_tile_glsl_test.cpp",
+    "tests/render/stochastic_tile_metal_compile.mm",
+    "tests/render/stochastic_tile_test.cpp",
+    "tests/terrain_control_map_test.cpp"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Shared kernel engine/render/StochasticTileSampling.h (C++ reference, GLSL, MSL): sub-tile triangle lattice (1.75u-v, 2v), per-site quarter turn and phase, squared barycentric weights, contrast restoration around the coarsest-mip mean. Wired into TerraWeave clipmap direct and virtual-texture PBR (colour/AO/normal/roughness; height keeps the legacy taps) and the game terrain splat layers (High tier). Native build and run pending on the Mac.",
+      "evidence": [
+        "engine/render/StochasticTileSampling.h"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "One shared kernel reused by both ground renderers; no new renderer, pass or texture. Height channel deliberately unchanged so relief, displacement, GI and CPU terrain queries stay consistent. MACRO model sediment sampling (PR276) is left unchanged; migrating it onto this kernel is a follow-up with its own captures.",
+      "evidence": [
+        "engine/render/StochasticTileSampling.h"
+      ]
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "terrain::TerrainMaterialSlot::stochasticTiling, TerrainControlResolvedPalette::stochasticMask (U2 flags.z), game::TerrainLook::Layer::stochastic, render::stochasticTileChart / stochasticTilePatchOrigin. Compile pending.",
+      "evidence": [
+        "engine/world/TerrainControlMap.h",
+        "engine/view/game/GameTerrainRender.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "skills/world/aiverse-terrain/SKILL.md documents when and how to enable stochastic tiling.",
+      "evidence": [
+        "skills/world/aiverse-terrain/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "terrain_layer_tiling {layer, stochastic} edits terrain.layers[i].stochastic in game.json or rules.json through set_manifest / rules_set (undoable). Built-server audit pending.",
+      "evidence": [
+        "apps/editor/core/TerrainDetailOps.cpp"
+      ]
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Studio terrain tool panel allowlists terrain_layer_tiling (schema-generated form). Live Studio check pending.",
+      "evidence": [
+        "apps/studio-native/StudioTools.h"
+      ]
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Editable through the Studio terrain tool panel form generated from the terrain_layer_tiling schema (the layer list is the inspected state). Live check pending.",
+      "evidence": [
+        "apps/studio-native/StudioTools.h"
+      ]
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "game.json / rules.json key terrain.layers[i].stochastic (default false keeps old games unchanged); TerraWeave palette slots are host-supplied native data with no file format.",
+      "evidence": [
+        "docs/game-format.md"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Sampling kernel inside fixed terrain shaders; no authoring graph owns terrain splat sampling.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Per stochastic channel 3 taps + 1 coarsest-mip read (the legacy terrain detile used 4 taps); height keeps 4 taps. Game terrain: High tier only, Medium/Low unchanged (one fetch per layer), so the A05s mobile tiers have no added cost. GPU timing not measured yet.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "GLSL ES 3.00 / GLSL 3.30 (glslang test) and Metal (offline compile + native frame) pending on the Mac. Vulkan/GL/WebGL runtime untested.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new libraries; tests use the vendored glslang and the existing client runtime.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Presentation only; headless simulation does not render terrain.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "tests/render/stochastic_tile_frame.cpp renders the production terrain material function in plain / legacy / stochastic modes; docs/game-format.md example layer.",
+      "evidence": [
+        "tests/render/stochastic_tile_frame.cpp"
+      ]
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "stochastic_tile (CPU metric), stochastic_tile_glsl, stochastic_tile_metal_compile, stochastic_tile_frame (Metal capture), terrain_control_map. Not run yet.",
+      "evidence": [
+        "tests/render/stochastic_tile_test.cpp"
+      ]
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Stage handoffs under docs/handoffs/.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "docs/game-format.md layer key, skill, kernel header contract.",
+      "evidence": [
+        "docs/game-format.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Real Metal captures pending (stochastic_tile_frame PNGs).",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-terrain"
+    ],
+    "mcp_tools": [
+      "terrain_layer_tiling"
+    ],
+    "studio_panels": [
+      "terrain"
+    ],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

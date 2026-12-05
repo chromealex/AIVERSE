@@ -20,6 +20,10 @@ Authority: `docs/terrain.md` (contract and branches), `docs/game-format.md` (key
    flatten / noise / set / erode / stamp) and `terrain_paint_material`; per-cell materials with
    `terrain_material` / `terrain_paint`. Code: `apps/editor/core/TerrainDetailOps.cpp`,
    `engine/view/game/GameTerrainSurface.h`.
+   Visible texture repeat on sediment / gravel / sand / soil layers: `terrain_layer_tiling {layer, stochastic: true}`
+   (game.json / rules.json `terrain.layers[i].stochastic`; High tier). TerraWeave clipmap palettes set
+   `TerrainMaterialSlot::stochasticTiling`. Shared kernel `engine/render/StochasticTileSampling.h`; leave it off for
+   structured maps (tiles, bricks) and use the control `noDetile` bit where a cell must repeat exactly.
 4. Heightmaps: `heightmap_export` / `heightmap_import` (16-bit PNG; `detail: true` for the detail grid).
 5. Planets: the same tools with `body` and `face` (`apps/editor/core/PlanetDetailOps.cpp`,
    `engine/view/game/GamePlanetDetail.cpp`); planet bodies themselves - `skills/world/aiverse-planets`.

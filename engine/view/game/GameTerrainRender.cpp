@@ -2156,6 +2156,8 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
         u.scale[i] = L ? L->scale : 4.0f;
         u.tint[i][0] = L ? L->tint.x : 1; u.tint[i][1] = L ? L->tint.y : 1; u.tint[i][2] = L ? L->tint.z : 1;
         u.tint[i][3] = layerNrm_[i].valid() ? 1.0f : 0.0f;
+        // High tier only: Medium/Low keep one fetch per layer (mobile budget).
+        if (L && L->stochastic && effectiveTier >= 2) u.pbr[2] += float(1 << i);
     }
     u.cliff[0] = look_.cliffScale; u.cliff[1] = look_.splatStrength;
     u.cliff[2] = cliffTex_.valid() ? look_.slopeStart : 2.0f; u.cliff[3] = cliffTex_.valid() ? look_.slopeEnd : 3.0f; // no cliff texture: never

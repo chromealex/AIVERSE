@@ -36,7 +36,9 @@
 namespace aiverse::game {
 
 struct TerrainLook {
-    struct Layer { std::string id, texture, normal; float scale = 4; render::float3 tint{1, 1, 1}; };
+    // stochastic: High tier samples the layer through the shared sub-tile lattice
+    // (render/StochasticTileSampling.h) so sediment/gravel/sand maps show no tile period.
+    struct Layer { std::string id, texture, normal; float scale = 4; render::float3 tint{1, 1, 1}; bool stochastic = false; };
     std::vector<Layer> layers;                 // <= 4 splat layers
     int cellLayer[8] = {0, 0, 0, 0, 0, 0, 0, 0}; // per cell kind (CellKind) -> layer index
     bool hasColor[8] = {};
