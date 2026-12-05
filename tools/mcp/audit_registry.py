@@ -22,6 +22,7 @@ REQUIRED = {
     "planet_forest": ("planet_forest_get", "planet_forest_set", "planet_forest_plant", "planet_forest_move", "planet_forest_remove"),
     "lighting": ("light_list", "scene_light_create", "lightbake_get", "lightbake_set", "lightbake_bake", "lightbake_status"),
     "physis": ("physis_get", "physis_set"),
+    "haptics": ("haptics_get", "haptics_validate", "haptics_set", "haptics_preview"),
     "spectrafx": ("fx_graph_list", "fx_graph_set"),
     "postfx": ("postfx_get",),
     "geometry": ("modeling_inspector_preview", "geometry_catalog", "strata_capabilities"),

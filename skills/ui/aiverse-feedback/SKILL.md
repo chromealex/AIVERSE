@@ -33,6 +33,8 @@ Run `python3 tools/libraries/generate_gameplay.py --check`, `python3 tools/libra
 restore checks and all sample matches as required by AGENTS.md. Pin the package and its transitive
 headers with catalog.py; review pin changes when upgrading.
 
+A `FeedbackKind::Haptic` action names a host haptic effect (asset) and scale (magnitude / 1000); route it to `platform::haptics::system().play` (skill `aiverse-haptics`).
+
 Build selection: `AIVERSE::lib_feedback`; native OBJECT modules call
 `aiverse_native_use_libraries(target feedback)`. Only this header library and its
 declared dependencies are selected. See `skills/catalog.json` for dependency and responsibility routing.

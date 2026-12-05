@@ -442,6 +442,9 @@ int32_t onInput(android_app*, AInputEvent* ev) {
 } // namespace
 
 namespace detail {
+// Haptics (engine/platform/haptics/HapticsAndroid.cpp) reaches AiverseActivity through these.
+JNIEnv* androidGameThreadEnv() { return gameThreadEnv(); }
+jobject androidActivity() { return g_app && g_app->activity ? g_app->activity->clazz : nullptr; }
 void showSoftKeyboard(bool show, const TextInputArea&) {
     JNIEnv* env = gameThreadEnv();
     if (!env) return;

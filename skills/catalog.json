@@ -3339,6 +3339,36 @@
       "contentPackages": []
     },
     {
+      "id": "aiverse-haptics",
+      "package": null,
+      "path": "skills/ui/aiverse-haptics/SKILL.md",
+      "domain": "gameplay",
+      "summary": "Haptic feedback: gamepad rumble, phone and web vibration from physics contacts, vehicle telemetry, PHYSIS quakes, damage, shots and sim events; game.json haptics effects and rules, player strength/off in the InputFlow profile",
+      "side": "presentation",
+      "runtime": "none",
+      "target": null,
+      "dependencies": [],
+      "backendDependencies": [],
+      "requiresOwner": null,
+      "source": "engine/platform/Haptics.h",
+      "keywords": [
+        "haptic",
+        "haptics",
+        "vibration",
+        "rumble",
+        "force feedback",
+        "vibrate",
+        "gamepad",
+        "controller",
+        "phone",
+        "taptic",
+        "вибрация",
+        "тактильные",
+        "отдача"
+      ],
+      "contentPackages": []
+    },
+    {
       "id": "aiverse-herds-taming",
       "package": "herds-taming",
       "path": "skills/gameplay/aiverse-herds-taming/SKILL.md",

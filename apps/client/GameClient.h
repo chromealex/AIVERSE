@@ -404,6 +404,10 @@ private:
 
     // audio (main.cpp)
     void initAudio();
+    // Haptic feedback (engine/platform/Haptics.h): game.json "haptics" + the player's haptics.cfg; sim events by
+    // name ("hit", "died", ...) reach the rules here, filtered by who / magnitude. Presentation only.
+    void loadHaptics();
+    void hapticSimEvent(const SimEvent& ev);
     void updateAudio(double dt);
     void menuMusic() { if (!audio_.scripted() && !audio_.playMusic("menu")) audio_.stopMusic(); }
     // Voices stopped when a match starts or ends: all, or only the sfx bus when the game's scripts own
@@ -647,6 +651,7 @@ private:
     render::CameraLook encounterLook_;
     game::MainCameraShake cameraShake_;
     std::unordered_map<uint16_t, std::vector<Json>> shakeBindings_;
+    std::unordered_map<uint16_t, std::vector<size_t>> hapticSimRules_;   // sim event type -> haptics rule indices
     aiverse::Vec2 screenSize_{};        // map screen being framed (BW multiscreen)
     bool screenFramed_ = false;
     Json manifest_, rulesJson_;

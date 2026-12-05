@@ -14,7 +14,10 @@ import android.content.pm.PackageManager;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.text.InputType;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -177,6 +180,42 @@ public class AiverseActivity extends NativeActivity {
     public void setClipboardText(String s) {
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("text", s));
+    }
+
+    // Haptics (engine/platform/haptics/HapticsAndroid.cpp), called from the game thread (JNI). Vibrator is
+    // thread-safe; a missing vibrator or a device that refuses makes these no-ops (presentation only).
+    @SuppressWarnings("deprecation")
+    private Vibrator phoneVibrator() { return (Vibrator) getSystemService(Context.VIBRATOR_SERVICE); }
+    public int hapticPhone() {   // 0: none, 1: on/off, 2: amplitude control
+        Vibrator v = phoneVibrator();
+        if (v == null || !v.hasVibrator()) return 0;
+        return v.hasAmplitudeControl() ? 2 : 1;
+    }
+    public void hapticPattern(long[] timings, int[] amplitudes) {
+        try {
+            Vibrator v = phoneVibrator();
+            if (v == null || !v.hasVibrator() || timings.length == 0) return;
+            if (!v.hasAmplitudeControl()) for (int i = 0; i < amplitudes.length; i++) amplitudes[i] = amplitudes[i] > 0 ? 255 : 0;
+            v.vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1));
+        } catch (Exception e) { /* never let haptics stop the game */ }
+    }
+    public void hapticCancel() {
+        try { Vibrator v = phoneVibrator(); if (v != null) v.cancel(); } catch (Exception e) {}
+    }
+    @SuppressWarnings("deprecation")
+    private Vibrator padVibrator(int deviceId) {
+        InputDevice d = InputDevice.getDevice(deviceId);
+        Vibrator v = d != null ? d.getVibrator() : null;
+        return v != null && v.hasVibrator() ? v : null;
+    }
+    public boolean hapticPadAvailable(int deviceId) { return padVibrator(deviceId) != null; }
+    public void hapticPad(int deviceId, int ms, int amplitude) {
+        try {
+            Vibrator v = padVibrator(deviceId);
+            if (v == null) return;
+            if (amplitude <= 0 || ms <= 0) { v.cancel(); return; }
+            v.vibrate(VibrationEffect.createOneShot(ms, v.hasAmplitudeControl() ? Math.max(1, Math.min(255, amplitude)) : VibrationEffect.DEFAULT_AMPLITUDE));
+        } catch (Exception e) {}
     }
 
     // Called from the game thread (JNI): a link in the browser (PlatformAndroid.cpp openUrl).
