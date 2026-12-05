@@ -35,7 +35,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 8: authenticated ShaderGraph proposals select existing material compiler/renderer owner and common preview transaction. Deployment, GPU and all-platform acceptance pending.",
+      "note": "Stage 9: authenticated Effect proposals select resident CPU billboard appearance, exact target identity, common preview/rollback and receipt; full GPU/volumetric effects pending.",
       "evidence": []
     },
     "architecture": {
