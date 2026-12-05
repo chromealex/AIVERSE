@@ -1,4 +1,5 @@
 #include "GatherModule.h"
+#include "Community.h"
 #include <aiverselib/BehaviorAuthoredEcs.h>
 #include <aiverselib/BehaviorOwnerEvents.h>
 #include <array>
@@ -9,7 +10,7 @@ using namespace aiverse;
 using namespace aiverse::lib;
 using namespace ai_gather_demo;
 namespace g=aiverse::game;
-constexpr std::uint32_t gatherAction=1,deliveryGoal=3;
+constexpr std::uint32_t gatherAction=1;
 constexpr systems::MemoryConfig memoryConfig{16,40};
 struct Agent {Entity actor;std::uint32_t definition;};
 struct Slot {Entity object;std::int64_t key;};
@@ -28,11 +29,19 @@ class GatherLab final:public g::NativeModule {
 public:
     void setup(g::GameCore& game,Simulation& sim,g::NativeState&,const Json& config)const override {
         using namespace ai_data;
-        keys(config,"gatherLab",{"planning","actors","nodes","base"});
+        keys(config,"gatherLab",{"planning","actors","nodes","base","community"});
         if(game.systems()||!game.rules().scriptedAI||game.state(sim).grid.surf)
             throw std::invalid_argument("Gather Lab requires shared planar orders and exclusive scripted AI");
         auto authored=readAiPlanning(required(config,"gatherLab","planning"));
         if(!authored.sharedBudget||authored.capture)fail("gatherLab","shared planning budget required; capture disabled");
+        CommunityConfig community;
+        if(config.has("community")){
+            const auto& c=config["community"];keys(c,"gatherLab.community",{"deliveriesPerWorker","delegationTicks"});
+            community={true,field(c,"gatherLab.community","deliveriesPerWorker",1,1000),
+                field(c,"gatherLab.community","delegationTicks",1,36000)};
+            if(authored.sharedBudget->caps[static_cast<std::size_t>(AiChannel::Organization)]<communityOrganizationCredits)
+                fail("gatherLab.community","Organization cap >= 256 required");
+        }
         for(const auto& d:authored.definitions){
             if(d.actions.size()!=1||d.actions.front().id!=gatherAction)
                 fail("gatherLab.planning","expected one Gather action");
@@ -119,9 +128,10 @@ public:
             }
             return true;
         });
+        if(community.enabled)setupCommunity(sim,base,agents,slots);
         // GameCore orders, movement and visibility run before these native
         // stages. Count only the real owner deposit event, never planner effects.
-        sim.addSystem("demo.ai.gather.observe",[agents,slots,candidates,capacity,base,resource,&game](Simulation& current){
+        sim.addSystem("demo.ai.gather.observe",[agents,slots,candidates,capacity,base,resource,community,&game](Simulation& current){
             auto& w=current.world();const World& read=w;
             auto* book=w.resource<GatherBook>();auto* scope=w.resource<AiInteractionLeaseScope>();
             if(!book||!scope)return;
@@ -145,7 +155,9 @@ public:
                 });
             if(deposits.status!=AiOwnerEventStatus::Complete)
                 throw std::runtime_error("Gather event stage repeated or event budget exceeded");
-            for(const auto& a:agents){
+            if(community.enabled)sampleCommunity(game,current,base);
+            for(std::size_t ordinal=0;ordinal<agents.size();++ordinal){
+                const auto& a=agents[ordinal];
                 auto* p=w.tryGet<GatherProgress>(a.actor);
                 auto* input=w.tryGet<AiPlanningInputComponent>(a.actor);
                 auto* participant=w.tryGet<AiBudgetParticipant>(a.actor);
@@ -160,9 +172,12 @@ public:
                         return row.event.actor==a.actor&&row.event.kind==1;
                     });
                     if(deposited){
-                        if(p->delivered<deliveryGoal)++p->delivered;
+                        if(community.enabled)recordCommunityOutcome(game,current,base,a.actor,ordinal,*p,deposits,true);
+                        if(p->delivered<community.deliveries)++p->delivered;
                         p->inFlight=false;p->retryAt=tick;
                     }else if(orders->queue.empty()){
+                        if(community.enabled&&cargo->amount.raw==0)
+                            recordCommunityOutcome(game,current,base,a.actor,ordinal,*p,deposits,false);
                         p->inFlight=false;p->retryAt=after(tick,10);
                     }else if(orders->queue.front().type==g::OrderType::Gather&&
                         orders->queue.front().param==g::kGatherOnceParam&&
@@ -174,10 +189,11 @@ public:
                     }else continue;
                 }
                 if(!aiGameOrderIdle(read,a.actor)||cargo->amount.raw>0||tick<p->retryAt)continue;
-                if(p->delivered>=deliveryGoal){
+                if(p->delivered>=community.deliveries){
                     input->facts=1;input->revision=p->revision;input->sampleTick=tick;
                     participant->revision=p->revision;participant->sampleTick=tick;continue;
                 }
+                if(community.enabled&&!communityMayWork(read,base,a.actor,tick))continue;
                 const auto* unit=read.tryGetConst<g::Unit>(a.actor);
                 const auto* tr=read.tryGetConst<Transform>(a.actor);
                 if(!unit||!tr)continue;
@@ -196,7 +212,8 @@ public:
                         Fixed distance{};auto previous=tr->pos;
                         for(const auto& point:path){distance+=(point-previous).xz().length();previous=point;}
                         return AiQueryCandidate{static_cast<std::uint64_t>(desc->capacityKey),desc->tags,
-                            static_cast<std::int32_t>(std::clamp<std::int64_t>(distance.floorInt(),0,1000000)),0,0,reachable};
+                            static_cast<std::int32_t>(std::clamp<std::int64_t>(distance.floorInt(),0,1000000)),0,
+                            community.enabled?communitySlotUtility(r,base,a.actor,desc->capacityKey,tick):0,reachable};
                     });
                 if(ranked.status!=AiQueryStatus::Complete||ranked.ranked.empty()){p->retryAt=after(tick,10);continue;}
                 const auto best=std::find_if(slots.begin(),slots.end(),[&](const auto& s){return std::uint64_t(s.key)==ranked.ranked.front().id;});
@@ -212,25 +229,36 @@ public:
                 participant->revision=p->revision;participant->sampleTick=tick;
             }
         });
-        installAiAuthoredRuntime(sim,std::move(authored));
+        if(community.enabled)sim.addSystem("demo.ai.community.knowledge",[](Simulation& current){
+            if(!society::advance(current.world(),current.tick()))throw std::runtime_error("Community SOCIETY stage failed");
+        });
+        installAiAuthoredRuntime(sim,std::move(authored),false,[agents,base,community,&game](Simulation& current){
+            if(community.enabled)prepareCommunity(game,current,base,agents,community);
+        });
+        if(community.enabled){
+            world.add<AiBudgetParticipant>(base,AiBudgetParticipant{aiChannelBit(AiChannel::Organization)});
+            world.add<AiDispatchComponent>(base);
+        }
         for(const auto& a:agents){
             world.add<GatherProgress>(a.actor);
             world.add<AiBudgetParticipant>(a.actor,AiBudgetParticipant{aiChannelBit(AiChannel::Planning)});
             world.add<AiPlanningInputComponent>(a.actor,AiPlanningInputComponent{a.definition,0,{1,0}});
             world.add<AiPlanningIntentComponent>(a.actor);world.add<AiDispatchComponent>(a.actor);
         }
-        sim.addSystem("demo.ai.gather.dispatch",[agents,slots,capacity,&game](Simulation& current){
+        sim.addSystem("demo.ai.gather.dispatch",[agents,slots,capacity,base,community,&game](Simulation& current){
             auto& w=current.world();
             auto* book=w.resource<GatherBook>();auto* scope=w.resource<AiInteractionLeaseScope>();
             if(!book||!scope)return;
             for(std::size_t i=0;i<agents.size();++i){
                 const auto& a=agents[i];auto* p=w.tryGet<GatherProgress>(a.actor);
-                if(!p||p->inFlight||p->delivered>=deliveryGoal||p->candidateTick!=current.tick())continue;
+                if(!p||p->inFlight||p->delivered>=community.deliveries||p->candidateTick!=current.tick()||
+                    (community.enabled&&!communityMayWork(w,base,a.actor,current.tick())))continue;
                 const auto ticket=static_cast<std::int64_t>((std::uint64_t(current.tick())+1)*256+i);
                 const auto result=dispatchAiGameGatherSlot(game,current,a.actor,seat,p->slot,p->key,p->object,
                     gatherAction,ticket,1200,p->memory,book->book,capacity,*scope,
                     [&](const World& r,Entity actor,Entity slot,Entity object,std::uint64_t action){
-                        return authorized(r,actor,slot,object,action,agents,slots);
+                        return authorized(r,actor,slot,object,action,agents,slots)&&
+                            (!community.enabled||communityMayWork(r,base,actor,current.tick()));
                     });
                 if(result.receipt){
                     if(p->accepted!=UINT32_MAX)++p->accepted;
