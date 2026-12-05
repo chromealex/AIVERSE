@@ -288,6 +288,17 @@ void ParticleSystem::Impl::build(EffectRT& e, std::vector<std::string>& errors) 
         r.frames = d.frameCols * d.frameRows;
         r.du = (r.tex.u1 - r.tex.u0) / float(d.frameCols);
         r.dv = (r.tex.v1 - r.tex.v0) / float(d.frameRows);
+        // Texture dimensions belong to the entire atlas, even when the
+        // flipbook is a nested region. Resolve once, never per particle.
+        gfx::TextureInfo info;
+        if (r.frames > 1 && d.sprites.empty() && dev && r.tex.tex.valid() &&
+            dev->textureInfo(r.tex.tex, info) && info.width > 0 && info.height > 0) {
+            const auto inset = [](float step, int pixels) {
+                return std::copysign(0.5f * std::min(std::abs(step), 1.f / float(pixels)), step);
+            };
+            if (d.frameCols > 1) r.insetU = inset(r.du, info.width);
+            if (d.frameRows > 1) r.insetV = inset(r.dv, info.height);
+        }
         const EmitterDef base;
         r.anim = d.velocityOverLife.enabled || (d.inheritVelocity.enabled && d.inheritVelocity.current);
         r.modules = d.localSpace || d.maxParticles > 0 || d.speedLimit.max > 0 || d.speedLimit.curved() || d.noise.enabled() || d.collision.enabled ||

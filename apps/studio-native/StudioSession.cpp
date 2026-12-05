@@ -5443,6 +5443,35 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             int moved=0,amounts=0,skipped=0;
             bool begun=false;
             auto begin=[&]{begun=true;};
+            Json spawnPreview;
+            if(params.has("actorSpawn")) {
+                const auto& spawn=params["actorSpawn"];
+                const auto slot=spawn["slot"].integer(0);
+                auto points=d.extra["spawns"];
+                const auto& next=spawn["position"];
+                if(!ws_.project.actorSession() || !d.worldSpace || !points.isArray() ||
+                   slot<1 || slot>int64_t(points.size()) || !next.isArray() || next.size()!=3 ||
+                   states.size() || positions || amountsEnabled || removeDead)
+                    throw std::runtime_error("Invalid actor spawn review");
+                const auto& old=points[size_t(slot-1)];
+                if(!old.isArray() || old.size()!=3)throw std::runtime_error("Invalid map spawn");
+                bool changed=false;
+                for(size_t axis=0;axis<3;++axis) {
+                    if(!old[axis].isNumber() || !next[axis].isNumber() ||
+                       !std::isfinite(next[axis].toDouble()) || std::abs(next[axis].toDouble())>100000)
+                        throw std::runtime_error("Invalid spawn coordinate");
+                    changed |= old[axis].fx()!=next[axis].fx();
+                }
+                spawnPreview=Json::object();
+                spawnPreview.set("slot",spawn["slot"]);
+                spawnPreview.set("before",old);
+                spawnPreview.set("after",next);
+                if(changed) {
+                    points.at(size_t(slot-1))=next;
+                    d.extra.set("spawns",std::move(points));
+                    begin();++moved;
+                }
+            }
             for (const auto& st:states.items()) {
                 const int64_t i=st["index"].integer(-1);
                 if (i<0 || i>=int64_t(d.entities.size())) {++skipped;continue;}
@@ -5502,6 +5531,7 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                 ws_.map.touched();ws_.log("studio","Keep play changes: "+std::to_string(moved)+" moved, "+std::to_string(amounts)+" amounts, "+std::to_string(removed)+" removed");
             }
             Json out=Json::object();
+            if(spawnPreview.isObject())out.set("spawn",std::move(spawnPreview));
             out.set("moved",num(int64_t(moved)));out.set("amounts",num(int64_t(amounts)));out.set("removed",num(int64_t(removed)));
             out.set("skipped",num(int64_t(skipped)));if(!dryRun)out.set("snapshot",snapshot());
             reply.set("result",std::move(out));

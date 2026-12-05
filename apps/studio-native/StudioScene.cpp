@@ -3636,6 +3636,17 @@ Json StudioScene::drawNature(int width,int height,StudioNaturePreview& state,con
     stats.set("distance",Json::number(double(camera.distance)));
     stats.set("overlayVolumesDrawn",Json::number(int64_t(overlayVolumes)));
     stats.set("overlayTiles",Json::number(int64_t(overlayTiles)));
+    const auto& forestTiles = view.forest.tiles();
+    const auto toPoint = [](const auto& v) {
+        const auto metres = [](float f) { return Fixed::fromRatio(std::llround(f * 100.), 100); };
+        return aiverse::Vec3{metres(v.x), metres(v.y), metres(v.z)};
+    };
+    const auto start = toPoint(renderer_.cameraPos());
+    const bool treeInSight = state.forestEnabled && forestTiles.spatial().cast(
+        start, toPoint(camera.target) - start).hit;
+    stats.set("forestTrunkInSight",Json::fromBool(treeInSight));
+    stats.set("forestTiles",Json::number(int64_t(forestTiles.resident())));
+    stats.set("forestTrunks",Json::number(int64_t(forestTiles.spatial().colliders().size())));
     stats.set("forestInstances",Json::number(int64_t(state.forestEnabled?view.forest.visibleInstances():0)));
     stats.set("patches",Json::number(int64_t(view.display.grassPatches())));
     stats.set("flames",Json::number(int64_t(view.display.flames())));

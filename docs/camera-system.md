@@ -41,8 +41,7 @@ ease, seeded noise shake on six axes (`CameraRailPath.h`), and linear HDR EXR
 frame sequences from RGBA16F targets (`CameraExr.h`, `CameraHdrFrameRecorder`).
 The `lens`, `rail` and `shake` blocks are part of cameras.json. Exposure is
 relative to the default lens (f/2.8, 1/60 s, ISO 100), because AIVERSE scenes
-are not photometrically calibrated. Video encoding, stereo/OpenXR runtime
-integration and physical bokeh remain roadmap items.
+are not photometrically calibrated. Video encoding, headset validation and physical bokeh remain roadmap items.
 LENS P3 (2026-11-22) closes the view
 layer on the GPU: model **visibility layers** (`ModelDraw::layers`, GeometryScene
 instance `"layers"`, `Renderer3D::setVisibilityMask` applied from
@@ -54,8 +53,25 @@ processed cameras and a layer mask, a CameraDirector blend, cubemap faces into a
 equirectangular panorama, mirror and portal cameras with oblique clipping, and stereo
 eyes from `makeStereoCameraViews` and from runtime-style `makeXrCameraViews` data,
 all checked on Metal. Layer masks apply to model draws only (meshes, sprites, terrain
-and particles ignore them); HLOD scenes reject non-default layers. No OpenXR runtime
-is linked: swapchain import, frame submission and reprojection stay with an XR host.
+and particles ignore them); HLOD scenes reject non-default layers. The optional Windows OpenGL host is described below.
+
+### OpenXR stereo on Windows
+
+With the OpenXR SDK and loader installed, configure with `-DAIVERSE_OPENXR=ON`.
+Create `render::OpenXrStereo` from a GL33 device on its owner thread. Keep the
+original context alive until after the stereo host is destroyed. Both default
+and forced-GL builds leave the SDK optional.
+
+Call `frame(camera, {leftKey, rightKey}, renderPair)` once per display cycle.
+Use distinct nonzero target keys. The callback receives the two LENS views
+in local tracking space (metres) and the predicted display time in seconds.
+Replay the same prepared scene for both views with independent temporal
+history. Return two resolved, display-encoded RGBA8 render targets of the
+requested sizes outside a pass, before ending the device frame. The host
+copies to the acquired eye images on the GPU. It submits the predicted poses
+and asymmetric fields of view as a projection layer for runtime reprojection.
+There is no depth layer. A hidden session or invalid tracking skips the pair.
+After `requestExit()`, pump until `Result::Exit`. Headset validation is pending.
 
 Cube captures share one sun shadow map: `makeCubemapCameraViews(..., shadowRadius=40)`
 marks every face with the same light-frustum box around the capture point
@@ -202,7 +218,7 @@ For per-camera PostFX, retain a distinct `PostProcess` instance per Entity and c
 ## 5. Roadmap
 - **P0**: generic `Camera` (stage 1 source migration, not compile validated), portrait extraction, ECS camera entities (Stage 3 snapshot bridge), RenderTarget asset, camera-to-RT, independent screen camera, manual/every-frame capture, two-camera output example, tests.
 - **P1**: policy scheduler, camera stack, director and rigs, persistent ECS schema/serialization, editor camera window, per-view PostFX and temporal state, layer masks/culling and profiling, split-screen.
-- **P2**: physical lens/DOF (done: exposure + thin-lens DoF through PRISMA), cubemap and panoramas (`CameraPanorama.h`), HDR EXR/capture sequences (done: `CameraExr.h`, `CameraHdrFrameRecorder`), planar mirrors/portals (`CameraCaptureViews.h`), camera shakes and cinematic rails (done: `CameraRailPath.h`), stereo/OpenXR (SDK-independent eye views in `CameraXrViews.h`; runtime integration open).
+- **P2**: physical lens/DOF (done: exposure + thin-lens DoF through PRISMA), cubemap and panoramas (`CameraPanorama.h`), HDR EXR/capture sequences (done: `CameraExr.h`, `CameraHdrFrameRecorder`), planar mirrors/portals (`CameraCaptureViews.h`), camera shakes and cinematic rails (done: `CameraRailPath.h`), stereo/OpenXR (SDK-independent eye views in `CameraXrViews.h` and optional Windows OpenGL host).
 - Capture output should support environment-dependent clear/load/store, MSAA resolve, high-DPI size, orientation and backend Y-flip rules.
 
 ## 6. External libraries

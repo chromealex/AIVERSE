@@ -160,8 +160,9 @@
           "textEn": "Forest and meadow scenes have been tested on Metal. Large editor scenes still need frame-time measurements."
         },
         {
-          "status": "planned",
+          "status": "in-progress",
           "target": null,
+          "id": "studio-forest-stream",
           "title": "Стриминг и коллизии деревьев в сценах из генератора Studio",
           "titleEn": "Tree streaming and collisions in scenes from the Studio generator",
           "text": "Деревья можно создавать в Studio. Предстоит проверить, как при перемещении по большой сцене подгружаются деревья и их коллизии.",
@@ -518,10 +519,11 @@
         {
           "status": "in-progress",
           "target": null,
+          "id": "physis-fire-detail",
           "title": "Реалистичный огонь",
-          "text": "Наземный огонь и огненные вихри используют анимированное пламя. Вблизи ещё заметны края частиц. В работе искры, угли и детали пламени мельче ячейки PHYSIS.",
+          "text": "Наземный огонь и огненные вихри используют анимированное пламя. Дорабатываем тление углей, движение искр, детализацию пламени на мелкой сетке и границы кадров анимации.",
           "titleEn": "Realistic fire",
-          "textEn": "Ground fires and fire whirls use animated flames. Particle edges remain visible up close. Sparks, embers and flame detail finer than a PHYSIS cell are in progress."
+          "textEn": "Ground fires and fire whirls use animated flames. Work continues on cooling embers, spark motion, flame detail on small cells and filtering along animation frame edges."
         }
       ],
       "taglineEn": "A living environment: wind, fire, earth",
@@ -1043,10 +1045,11 @@
         },
         {
           "status": "in-progress",
+          "id": "lens-openxr",
           "title": "Стерео и OpenXR",
           "titleEn": "Stereo and OpenXR",
-          "text": "Стерео-пары из одной камеры и глаза по данным XR-рантайма (поза и углы обзора) отрисованы на Metal. Осталось подключить OpenXR: swapchain шлема, отправку кадра и репроекцию; на шлеме ещё не запускалось.",
-          "textEn": "Stereo pairs from one camera and eyes from XR runtime data (pose and field-of-view angles) are rendered on Metal. OpenXR is still to be connected: headset swapchain, frame submission and reprojection; nothing has run on a headset yet."
+          "text": "Стерео-пары из одной камеры и глаза по данным XR-рантайма (поза и углы обзора) отрисованы на Metal. Для Windows и OpenGL добавлена передача стереопары в OpenXR. Проверка на шлеме ещё не проведена.",
+          "textEn": "Stereo pairs from one camera and eyes from XR runtime data (pose and field-of-view angles) are rendered on Metal. Windows OpenGL can submit the stereo pair to OpenXR. Headset validation is pending."
         },
         {
           "status": "done",
@@ -1075,10 +1078,11 @@
         {
           "status": "in-progress",
           "target": null,
+          "id": "lens-shoulder",
           "title": "Камера от третьего лица для персонажей",
           "titleEn": "Third-person camera for characters",
-          "text": "Для камеры за плечом готовы расчёт расстояния и обход препятствий. Осталось связать её с управлением персонажем в клиенте FPS и проверить прицел.",
-          "textEn": "The shoulder camera supports distance control and obstacle avoidance. Integration with FPS character controls and crosshair alignment remain open."
+          "text": "Камера за плечом следует за персонажем и приближается к нему у препятствий. В Studio добавлен выбор стороны через смещение камеры. Проверка в игре продолжается.",
+          "textEn": "The shoulder camera follows the character and moves closer near obstacles. A signed offset in Studio selects the side. In-game validation is pending."
         },
         {
           "status": "in-progress",
@@ -1711,10 +1715,11 @@
         {
           "status": "in-progress",
           "target": null,
+          "id": "spectrafx-evolution-parity",
           "title": "Одинаковое воспроизведение эффектов на CPU и GPU",
           "titleEn": "Consistent CPU and GPU effect playback",
-          "text": "На Metal при переключении между CPU и GPU совпало число живых частиц на каждом из 90 кадров. Остаются другие графические платформы и эффекты за пределами базового набора эмиттеров.",
-          "textEn": "CPU and GPU playback on Metal matched live particle counts across 90 frames. Other graphics backends and effects beyond the basic emitter set remain open."
+          "text": "На Metal и Vulkan (Galaxy A05s) проверили движение 4 096 частиц за 180 кадров, включая повторное появление. На обоих устройствах результат совпал с CPU по возрасту и составу активных частиц. Сортировка по глубине и обратная связь при столкновениях на GPU пока доступны только на Metal.",
+          "textEn": "On Metal and Vulkan (Galaxy A05s), 4,096 particles ran for 180 frames with respawns. Both devices matched the CPU reference for age and active particle identities. GPU depth sorting and collision feedback still require Metal."
         },
         {
           "status": "done",
@@ -3343,20 +3348,22 @@
           "textEn": "A tab can open in a separate WebView2 window and return to the dock. Studio restores the window on relaunch."
         },
         {
-          "status": "planned",
+          "status": "in-progress",
           "target": null,
+          "id": "studio-windows-drop",
           "title": "Перетаскивание файлов и ассетов на Windows",
           "titleEn": "Dragging files and assets on Windows",
           "text": "Из Проводника в Assets и из Assets в сцену.",
           "textEn": "From Explorer into Assets and from Assets into the Scene."
         },
         {
-          "status": "planned",
+          "status": "in-progress",
           "target": null,
+          "id": "studio-windows-gl",
           "title": "Режим без Vulkan на Windows",
           "titleEn": "A mode without Vulkan on Windows",
-          "text": "Окна сцены и игры в Windows пока требуют Vulkan.",
-          "textEn": "Scene and Game views on Windows currently require Vulkan."
+          "text": "Для сцены и игры добавлен запуск через OpenGL 3.3, если Vulkan недоступен. Проверка на Windows продолжается.",
+          "textEn": "Scene and Game can fall back to OpenGL 3.3 when Vulkan is unavailable. Windows validation is pending."
         },
         {
           "status": "done",
@@ -3378,8 +3385,8 @@
           "id": "studio-play-review",
           "title": "Безопасный перенос изменений из Play",
           "titleEn": "Play Mode change review",
-          "text": "В локальной игре на паузе можно просмотреть изменения карты, применить их один раз и отменить. На Mac проверены 11 удалений и восстановление карты. Для сессий Actor пока доступен просмотр реестра.",
-          "textEn": "A paused local game supports reviewing map changes, applying them once and undoing them. On Mac, eleven deletions and map restoration were verified. Actor sessions currently support ledger inspection.",
+          "text": "В локальной игре на паузе можно просмотреть изменения карты, применить их один раз и отменить. На Mac проверены 11 удалений и восстановление карты. Для персонажей в локальной игре готовится перенос позиции игрока в точку появления.",
+          "textEn": "A paused local game supports reviewing map changes, applying them once and undoing them. On Mac, eleven deletions and map restoration were verified. Moving the player’s spawn point to their current local position is in development.",
           "status": "in-progress"
         },
         {
@@ -3608,12 +3615,13 @@
           "date": "2026-11-23"
         },
         {
-          "status": "planned",
+          "status": "in-progress",
           "target": null,
+          "id": "warcraft3-world",
           "title": "Игровые правила, вода, растительность и проходимость Warcraft III",
           "titleEn": "Warcraft III gameplay rules, water, vegetation and pathing",
-          "text": "Перенести поведение объектов и подключить данные карты к системам воды, растительности и навигации движка.",
-          "textEn": "Port object behaviour and connect map data to the engine’s water, vegetation and navigation systems."
+          "text": "Импортёр переносит уровни воды, проходимость и параметры юнитов. Проверяем, совпадают ли берега и высота воды в редакторе и игре.",
+          "textEn": "The importer transfers water levels, pathing and unit properties. Shorelines and water heights are being compared in the editor and game."
         }
       ],
       "includes": [
@@ -4307,8 +4315,9 @@
           "textEn": "Item affixes, a quest journal, wounds and disease, herds and taming, watercraft, diplomacy, hero matches, navigation links, structure destruction and more, from the registry checked against code."
         },
         {
-          "status": "planned",
+          "status": "in-progress",
           "target": null,
+          "id": "traversal-presentation",
           "title": "Анимации и камера новых движений",
           "titleEn": "Animation and camera for the new moves",
           "text": "Персонаж уже может бежать по стене и использовать крюк. Для этих движений нужны согласованные анимации и поведение камеры.",

@@ -237,7 +237,7 @@ export type WorldProcessDiagnostics = {active:false} | {
   lanes:Record<'evolve'|'crowd'|'society',WorldProcessDiagnosticLane>;
 };
 export type EvolveLayer = 'combined' | 'fertility' | 'pollution' | 'succession' | 'durability' | 'off';
-export interface StudioPlayReview {token:string;tick:number;moved:number;amounts:number;removed:number;skipped:number}
+export interface StudioPlayReview {spawn?:{slot:number;before:number[];after:number[]};token:string;tick:number;moved:number;amounts:number;removed:number;skipped:number}
 export interface StudioScriptMessage { tick:number; text:string; error:boolean; source?:'simulation'|'view' }
 export interface StaticGeometryReport {
   error?:string;
@@ -812,7 +812,7 @@ export interface StudioParams {
   'studio.cavernsPreview': { expectedProject:string; expectedMap:string; enabled?:boolean; isolate?:boolean; paging?:boolean; budgets?:StudioCavernsBudgets; globeBody?:string };
   'studio.textureReadback': { project: string; ticket: string; texture: number; mip: number; layer: number; poll?: boolean; fullResolution?: boolean };
   'studio.gpuStats': { capture?: boolean; textures?: boolean; prisma?: boolean; project?: string };
-  'studio.previewPlayChanges': {expectedProject:string;positions:boolean;amounts:boolean;removeDead:boolean};
+  'studio.previewPlayChanges': {expectedProject:string;positions:boolean;amounts:boolean;removeDead:boolean;actorSpawn?:boolean};
   'studio.keepPlayChanges': {expectedProject:string;token:string};
   'studio.extensions': Record<string,never>;
   'studio.contextMenu': { window: string; element: string };
