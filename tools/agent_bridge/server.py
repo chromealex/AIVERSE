@@ -96,6 +96,21 @@ def build_server(store, *, local_token=None, public_url=None, issuer=None):
         return store.list_patches(credential())
 
     @server.tool()
+    def livepatch_record_project_patch(patch_id: str, files: list[dict], diff_base64: str) -> dict:
+        """After the device ACCEPTED a live patch: record the source change (repo-relative files with sha256/bytes and a unified diff) that carries it into the project. Refused for rolled-back/rejected patches, path escapes, binaries and gameplay Lua (gameplay logic is C++ under native/; Lua only under ui/)."""
+        return store.record_project_patch(credential(),patch_id,files,diff_base64)
+
+    @server.tool()
+    def livepatch_mark_project_patch(patch_id: str, status: str, commit_sha: str = "", build: str = "") -> dict:
+        """Mark a project patch applied (commit SHA), carried_over (same commit, next build and its tests passed, build id) or refused."""
+        return store.mark_project_patch(credential(),patch_id,status,commit_sha,build)
+
+    @server.tool()
+    def markup_history(feedback_id: str) -> dict:
+        """One MARKUP thread: live patches, device receipts, project patches and applied commit/build."""
+        return store.history(credential(),feedback_id)
+
+    @server.tool()
     def device_submit_feedback(feedback_id: str, epoch: int, serial: int, tick: int,
                                revision: int, task: str, original_png_base64: str,
                                marked_png_base64: str) -> dict:

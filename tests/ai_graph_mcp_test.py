@@ -31,8 +31,9 @@ with tempfile.TemporaryDirectory(prefix="aiverse-ai-mcp-") as directory:
             assert response.get("id") == sequence and "result" in response, response
             return response["result"]
 
-        def call(name, expect_error=False, **args):
-            result = request("tools/call", {"name": name, "arguments": args})
+        def call(tool, /, expect_error=False, **args):
+            # Positional-only: tool arguments may themselves be called "name".
+            result = request("tools/call", {"name": tool, "arguments": args})
             assert bool(result.get("isError")) == expect_error, result
             return json.loads(result["content"][0]["text"])
 

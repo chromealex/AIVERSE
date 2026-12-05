@@ -311,6 +311,7 @@ private:
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchPrisma(const livepatch::PrismaCandidate&);
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchPrismaOutput(const livepatch::PrismaOutputCandidate&);
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchPrismaHdr(const livepatch::PrismaHdrCandidate&);
+    std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchPrismaGraph(const livepatch::PrismaGraphCandidate&);
     bool markupContextRequested_=false;
     std::uint64_t markupContextEpoch_=0;
     std::optional<markup::SceneContext> markupContext_;

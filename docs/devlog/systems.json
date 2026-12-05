@@ -3462,10 +3462,73 @@
           "id": "aiverse-livepatch",
           "title": "LivePatch — обновление запущенного Debug-билда",
           "titleEn": "LivePatch — update a running Debug build",
-          "text": "Транзакции патчей на паузе в Debug-билде с предпросмотром и откатом без потери игровой сессии. Уже есть настройки, материалы PBR, процедурные текстуры, графы шейдеров, эффекты SpectraFX и настройки PRISMA, включая переключение HDR. В работе графы постобработки PRISMA и компоновщик, затем проверка на собранном движке и устройствах.",
-          "textEn": "Validated patch transactions while paused in a Debug build, with preview and rollback without losing the play session. Settings, PBR materials, procedural textures, shader graphs, SpectraFX effects and PRISMA settings including HDR switching are covered. PRISMA post-processing graphs and the compositor are in progress, followed by native build and device acceptance.",
+          "text": "Транзакции патчей на паузе в Debug-билде с предпросмотром и откатом без потери игровой сессии: настройки, материалы PBR, процедурные текстуры, графы шейдеров, эффекты SpectraFX, настройки PRISMA с переключением HDR, графы постобработки и компоновщик кадра. Код собран, его тесты проходят на Mac и Linux, Debug-клиент с мостом собирается. Принятая правка записывается вместе с правкой проекта, коммитом и сборкой, в которую она вошла. Проверка на устройствах впереди.",
+          "textEn": "Validated patch transactions while paused in a Debug build, with preview and rollback without losing the play session: settings, PBR materials, procedural textures, shader graphs, SpectraFX effects, PRISMA settings with HDR switching, post-processing graphs and the frame compositor. The code builds, its tests pass on Mac and Linux, and the Debug client with the bridge builds. An accepted edit is recorded together with its project change, commit and the build that includes it. Device acceptance is still ahead.",
           "status": "in-progress",
           "target": null
+        },
+        {
+          "id": "livepatch-objects",
+          "status": "in-progress",
+          "target": null,
+          "title": "LivePatch: правка любых объектов в сборке",
+          "titleEn": "LivePatch: edit any object in the build",
+          "text": "Положение, поля компонентов, добавление и удаление компонентов, создание и удаление объектов прямо в запущенной Debug-сборке, через обычные команды симуляции, чтобы запись игры оставалась верной.",
+          "textEn": "Transform, component fields, adding and removing components, spawning and deleting objects in a running Debug build, through the regular simulation commands so the game record stays valid."
+        },
+        {
+          "id": "livepatch-assets",
+          "status": "in-progress",
+          "target": null,
+          "title": "LivePatch: загрузка ассетов в сборку",
+          "titleEn": "LivePatch: asset uploads into the build",
+          "text": "Материалы, текстуры, модели, эффекты и звуки загружаются в запущенную сборку через штатные импортёры движка, с предпросмотром и откатом.",
+          "textEn": "Materials, textures, meshes, effects and sounds are uploaded into a running build through the engine importers, with preview and rollback."
+        },
+        {
+          "id": "livepatch-logic-cpp",
+          "status": "in-progress",
+          "target": null,
+          "title": "LivePatch: правка логики становится C++ в следующей сборке",
+          "titleEn": "LivePatch: logic edits become C++ for the next build",
+          "text": "Игровая логика из правки сохраняется как C++-модуль проекта с тестом и входит в следующую сборку. Lua остаётся только для логики интерфейса.",
+          "textEn": "Gameplay logic from an edit is saved as a C++ module of the project with a test and goes into the next build. Lua stays only for UI logic."
+        },
+        {
+          "id": "livepatch-carry-over",
+          "status": "in-progress",
+          "target": null,
+          "title": "LivePatch: одобренные правки сами переходят в следующую сборку",
+          "titleEn": "LivePatch: approved edits carry over into the next build automatically",
+          "text": "После одобрения правка применяется к рабочей копии проекта в отдельной ветке, собирается и проверяется, а следующая сборка уже содержит её без ручных шагов.",
+          "textEn": "After approval an edit is applied to the project working copy on its own branch, built and tested, and the next build contains it with no manual steps."
+        },
+        {
+          "id": "livepatch-desktop-reload",
+          "status": "in-progress",
+          "target": null,
+          "title": "LivePatch: перезагрузка C++-модулей на компьютере",
+          "titleEn": "LivePatch: live C++ module reload on desktop",
+          "text": "На macOS, Windows и Linux новый C++-модуль проекта подключается в запущенную Debug-сборку на границе тика; при любой ошибке остаётся прежний.",
+          "textEn": "On macOS, Windows and Linux a new C++ module of the project loads into a running Debug build at a tick boundary; on any failure the previous one stays."
+        },
+        {
+          "id": "livepatch-web-wasm",
+          "status": "in-progress",
+          "target": null,
+          "title": "LivePatch: правки логики в веб-сборке через WebAssembly",
+          "titleEn": "LivePatch: logic edits in web builds through WebAssembly",
+          "text": "Подключение обновлённого кода в веб-сборке как модуля WebAssembly.",
+          "textEn": "Loading updated code into a web build as a WebAssembly module."
+        },
+        {
+          "id": "livepatch-mobile-relaunch",
+          "status": "in-progress",
+          "target": null,
+          "title": "LivePatch: горячий перезапуск на Android и iOS с того же тика",
+          "titleEn": "LivePatch: hot relaunch from the same tick on Android and iOS",
+          "text": "На телефонах код не подменяется в работающей сборке. Можно сразу посмотреть правку в виде Lua-превью, а затем пересобрать игру с C++-модулем и продолжить с того же тика, на паузе в MARKUP, со сравнением результатов.",
+          "textEn": "Phones never swap code in a running build. An edit can be previewed at once as Lua, then the game is rebuilt with the C++ module and resumes from the same tick, paused in MARKUP, with the results compared."
         },
         {
           "id": "aiverse-markup",
@@ -3474,6 +3537,69 @@
           "text": "Разметка игрового кадра с привязкой к контексту движка и передачей задач агенту.",
           "textEn": "Annotate a game frame with engine context and hand off feedback to an agent.",
           "status": "in-progress"
+        },
+        {
+          "id": "markup-repro-bundle",
+          "status": "in-progress",
+          "target": null,
+          "title": "Пакет воспроизведения для замечания MARKUP",
+          "titleEn": "MARKUP repro bundle",
+          "text": "К замечанию прикладываются снимок состояния ECS и журнал ввода, чтобы агент мог воспроизвести ситуацию из кадра.",
+          "textEn": "A feedback item carries an ECS state snapshot and an input log, so an agent can reproduce the situation in the frame."
+        },
+        {
+          "id": "markup-pixel-ownership",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP: чей это пиксель — интерфейс, прозрачность, постэффекты",
+          "titleEn": "MARKUP pixel ownership for UI, transparency and post effects",
+          "text": "Отмеченная область указывает не только на непрозрачные объекты, но и на элементы интерфейса, прозрачные материалы и вклад постобработки.",
+          "textEn": "A marked region points not only to opaque objects but also to UI elements, transparent materials and the post-processing contribution."
+        },
+        {
+          "id": "markup-performance-frame",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP: кадр производительности",
+          "titleEn": "MARKUP performance frame",
+          "text": "К замечанию можно приложить данные о времени кадра и нагрузке в момент захвата.",
+          "textEn": "A feedback item can include frame timing and load data from the moment of capture."
+        },
+        {
+          "id": "markup-clip",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP: короткий клип 3–5 секунд",
+          "titleEn": "MARKUP 3–5 second clip",
+          "text": "Вместе с кадром сохраняются несколько секунд перед ним, чтобы было видно, как возникла проблема.",
+          "textEn": "A few seconds before the frame are kept with it, so the feedback shows how the problem appeared."
+        },
+        {
+          "id": "markup-studio",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP в Studio",
+          "titleEn": "MARKUP in Studio",
+          "text": "Разметка кадров в окнах Game и Scene редактора Studio, а не только в собранном Debug-клиенте.",
+          "textEn": "Frame annotation in the Studio Game and Scene windows, not only in a packaged Debug client."
+        },
+        {
+          "id": "markup-history-issues",
+          "status": "in-progress",
+          "target": null,
+          "title": "История замечаний MARKUP и экспорт в GitHub",
+          "titleEn": "MARKUP feedback history and GitHub issue export",
+          "text": "Замечания собираются в ветку обсуждения: замечание, патчи, ответы устройства, правка проекта, коммит и сборка. Эта история уже доступна агенту через MCP; выгрузка замечания в задачу GitHub впереди.",
+          "textEn": "Feedback items form a thread: the feedback, patches, device receipts, the project change, the commit and the build. Agents can already read this history through MCP; exporting an item as a GitHub issue is still ahead."
+        },
+        {
+          "id": "markup-redaction",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP: скрытие личных данных",
+          "titleEn": "MARKUP redaction",
+          "text": "Перед отправкой агенту или в GitHub из кадра, текста и вложений убираются личные данные.",
+          "textEn": "Private data is removed from the frame, text and attachments before they go to an agent or to GitHub."
         },
         {
           "id": "studio-preview-sessions",
@@ -4200,6 +4326,15 @@
       "doc": "docs/models.md",
       "roadmap": [
         {
+          "id": "a05s-30fps",
+          "status": "in-progress",
+          "target": null,
+          "title": "Galaxy A05s: не меньше 30 кадров/с в каждой сцене",
+          "titleEn": "Galaxy A05s: 30 fps minimum in every scene",
+          "text": "Цель: каждая сцена держит на Galaxy A05s не меньше 30 кадров в секунду. Результаты замеров появятся здесь после проверки на устройстве.",
+          "textEn": "Goal: every scene holds at least 30 frames per second on a Galaxy A05s. Measurements will appear here after on-device checks."
+        },
+        {
           "id": "gl-nonblocking-first-use-builds",
           "status": "done",
           "date": "2026-12-05",
@@ -4593,6 +4728,7 @@
           "textEn": "The preview and build order use the same cells. The game checks that the site is still free before construction starts.",
           "date": "2026-12-03"
         },
+        
         {
           "status": "done",
           "date": "2026-11-23",
@@ -4772,7 +4908,7 @@
         },
         {
           "id": "secret-state-transport",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-05",
           "title": "Переподключение в карточной игре без утечки скрытых карт",
           "titleEn": "Card match reconnect without leaking hidden cards",
@@ -4795,8 +4931,17 @@
           "target": null,
           "title": "Подвеска и покрытия дорог для машин",
           "titleEn": "Vehicle suspension and road surfaces",
-          "text": "Пружины и амортизаторы каждого колеса (крен, клевок, приседание), покрытия под колёсами из карты, столкновения машин в FPS и телеметрия тормозов и заносов.",
-          "textEn": "Per-wheel springs and dampers (roll, dive, squat), road surfaces under each wheel from the map, car-to-car collisions in the FPS host, and brake and skid telemetry."
+          "text": "В движке: пружины и амортизаторы каждого колеса с отбойником и стабилизатором (крен, клевок, приседание), одинаковое поведение при 30, 60 и 120 Гц, покрытия дорог из карты под каждым колесом в режимах с видом сверху и FPS, столкновения машин между собой в FPS и телеметрия колёс и кузова. Сохранения машин без подвески не меняются. Тесты библиотеки и FPS проходят на Mac; проверка через MCP и Studio впереди.",
+          "textEn": "In the engine: per-wheel springs and dampers with bump stops and anti-roll (roll, dive, squat), the same behaviour at 30, 60 and 120 Hz, road surfaces from the map under each wheel in the top-down and FPS modes, car-to-car collisions in the FPS host, and wheel and body telemetry. Saves of cars without suspension do not change. Library and FPS tests pass on Mac; checks through MCP and Studio are still ahead."
+        },
+        {
+          "id": "gameplay-lua-to-cpp",
+          "status": "in-progress",
+          "target": null,
+          "title": "Игровая логика примеров и демо переходит с Lua на C++",
+          "titleEn": "Gameplay examples and demos move from Lua to C++",
+          "text": "Игровая логика примеров и демо переносится в C++-модули проектов. Lua остаётся только для логики интерфейса.",
+          "textEn": "Gameplay logic in examples and demos moves into C++ project modules. Lua stays only for UI logic."
         }
       ]
     }

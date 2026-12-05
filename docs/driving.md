@@ -116,7 +116,11 @@ them, a tunnel and a bridge over a road do not), and the view does not lift a ca
 }
 ```
 
-`wheeled` takes the library's keys (torque curve, gears, grip curves, wheels, ...); omitted ones keep its defaults.
+`wheeled` takes the library's keys (torque curve, gears, grip curves, wheels, `suspension`, ...); omitted ones keep its
+defaults. `"surfaces": {"cobbles": {"gripMilli": 800, "rollingMilli": 1500}}` adds or overrides road surfaces; map
+`"surfaces": [{"surface": "grass", "min": [x, z], "max": [x, z]}]` (cells, later zones win) puts them under the wheels
+on the ground level (decks keep the default). Cars push each other apart through the shared pair rule
+(`vehicleResolvePair`).
 
 ## Client and handling data
 
@@ -134,6 +138,6 @@ them, a tunnel and a bridge over a road do not), and the view does not lift a ca
 
 ## Not done yet
 
-Client: an on-screen enter button, doors, reverse wheel spin (wheels roll forward when backing up). Sim: passengers, computer drivers, per-surface grip, skid marks and crash events for
-effects and sound.
+Client: an on-screen enter button, doors, reverse wheel spin (wheels roll forward when backing up). Sim: passengers, computer drivers, skid marks and crash events for
+effects and sound (the step telemetry reports brakes, locked wheels and skids: `VehicleHost::stepped`).
 Computer drivers also use rules `traffic` (docs/traffic.md) for cars nobody sits in.

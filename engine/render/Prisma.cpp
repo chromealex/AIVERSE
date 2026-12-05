@@ -936,6 +936,46 @@ bool Prisma::restoreLiveHdr(uint64_t publication,uint64_t version,const PrismaHd
     }
     return true;
 }
+bool Prisma::prepareLiveGraph(uint64_t publication,uint64_t version,const Json* graph,
+                              const std::shared_ptr<const PrismaCompositor>& compositor){
+    const auto& t=liveTuning_.graphTarget();
+    if(!t||t->publication!=publication||t->version!=version||!liveTuning_.ready()||
+       bool(graph)==bool(compositor)||!dev_||!dev_->gpuHealthy())return false;
+    // Candidate failures must not surface as the live view's error.
+    const std::string liveError=error_;
+    const auto resident=[this](const std::vector<std::string>& paths){
+        for(const auto& path:paths){
+            const auto it=graphTextures_.find(path);
+            if(it==graphTextures_.end()||!it->second.valid())return false;
+        }
+        return true;
+    };
+    bool ok=true;
+    if(graph){
+        const std::string key=graph->dump(-1);
+        ok=t->shaderGraph&&composite(t->compositeMask,graph,&key).valid();
+        if(ok){const auto paths=graphPaths_.find(key);ok=paths!=graphPaths_.end()&&resident(paths->second);}
+    }else{
+        ok=t->compositor;
+        for(PrismaGraphId i=1;ok&&i<compositor->graph().resources().size();++i)
+            if(compositor->graph().resources()[i].external)
+                ok=std::binary_search(t->cameraInputs.begin(),t->cameraInputs.end(),compositor->cameraInput(i));
+        using Op=PrismaCompositorOp;
+        for(const auto& cmd:compositor->commands()){
+            if(!ok)break;
+            if(cmd.op==Op::ShaderGraph)ok=composite(0,&cmd.shader,&cmd.shaderKey).valid()&&resident(cmd.textures);
+            else ok=program(cmd.op==Op::Bright?kPrefilter:cmd.op==Op::Downsample?kDown:cmd.op==Op::Add?kUp:kBlur).valid();
+        }
+    }
+    error_=liveError;
+    return ok;
+}
+bool Prisma::publishLiveGraph(uint64_t publication,uint64_t version,const Json* graph,
+                              std::shared_ptr<const PrismaCompositor> compositor){
+    // Recheck pipelines and residency at the publication safe point.
+    if(!prepareLiveGraph(publication,version,graph,compositor))return false;
+    return liveTuning_.publishGraph(publication,version,graph,std::move(compositor));
+}
 void Prisma::collectLiveHdrReserve(){
     // Rollback refresh must be allowed to swap back to the original
     // color before releasing the reserve. Existing fences own retirement.
@@ -5587,6 +5627,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         !skySettings_.enabled&&!fogSettings_.enabled&&underwater_.blend<=0.f&&
         prismaLiveHdrCompatible(settings_,quality_);
     const bool sceneFormatMatches=scene.tex.valid()&&scene.format==(hdrFrame_?gfx::PixelFormat::RGBA16F:gfx::PixelFormat::RGBA8);
+    liveTuning_.completeGraph(viewId_,settings_,graphCompositePrepared,graphKey,mask,effectReport.compositorPasses);
     liveTuning_.completeHdr(viewId_,settings_.hdr,hdrFrame_,
         hdrSwitchCompatible&&sceneReady_&&sceneFormatMatches&&compositeEncoded&&hdrPassesAccepted,w,h,quality_);
     liveTuning_.completeOutput(viewId_,effectReport.hdr,compositeEncoded,liveToneMapping,exposureEncoded,manualSelected,manualEV);

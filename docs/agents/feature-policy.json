@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "vehicle-suspension-surfaces": {"requires": [], "roadmap": {"system": "gameplay", "id": "vehicle-suspension-surfaces"}, "api_paths": ["engine/mechanics/VehicleControllers.h", "engine/mechanics/VehicleSurfaces.h"]},
     "gl-nonblocking-first-use-builds": {"requires": [], "roadmap": {"system": "render", "id": "gl-nonblocking-first-use-builds"}, "api_paths": []},
     "studio-forest-stream": {"requires": [], "roadmap": {"system": "terraweave", "id": "studio-forest-stream"}, "api_paths": ["apps/editor/TerraWeaveForestPreview.h"]},
     "lens-shoulder": {"requires": [], "roadmap": {"system": "lens", "id": "lens-shoulder"}, "api_paths": ["engine/render/CameraShoulder.h"]},
@@ -162,7 +163,8 @@
     "light-grid-pcf-link-time": {"requires": [], "roadmap": {"system": "render", "id": "light-grid-pcf-link-time"}, "api_paths": []},
     "gles-light-grid-out-of-programs": {"requires": [], "roadmap": {"system": "render", "id": "gles-light-grid-out-of-programs"}, "api_paths": []},
     "ui-geometry-buffer-reuse": {"requires": [], "roadmap": {"system": "ui", "id": "ui-geometry-buffer-reuse"}, "api_paths": []},
-    "pack-unreferenced-fx-sheets": {"requires": [], "roadmap": {"system": "build", "id": "pack-unreferenced-fx-sheets"}, "api_paths": []}
+    "pack-unreferenced-fx-sheets": {"requires": [], "roadmap": {"system": "build", "id": "pack-unreferenced-fx-sheets"}, "api_paths": []},
+    "secret-state-transport": {"requires": [], "roadmap": {"system": "gameplay", "id": "secret-state-transport"}, "api_paths": ["libraries/include/aiverselib/mechanics/SecretState.h"]}
   },
   "claims": []
 }

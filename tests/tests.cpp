@@ -14320,8 +14320,16 @@ TEST(terrain_map_water_authored_level_is_atomic_and_clears_on_switch) {
     auto published=terrain.nereidWaterManifest();
     CHECK(published && (*published)["nereidWater"]["surfaces"][size_t(0)]["surfaceY"].toDouble()==1.25);
     auto stale=terrain.prepareMap(dev,grid,false);
+    const auto stagedRevision=terrain.stateRevision();
     terrain.setMapWater(Json::object());
-    CHECK(!terrain.commitMap(stale));
+    // A water change invalidates the staged candidate. commitMap is a no-throw
+    // cohort commit that terminates on a stale candidate by contract, so the
+    // staleness is observed through the checked query instead.
+    CHECK(terrain.stateRevision()!=stagedRevision);
+    bool staleRejected=false;
+    try {(void)terrain.preparedSurfaceAt(stale,grid,1.f,1.f);}
+    catch(const std::logic_error&) {staleRejected=true;}
+    CHECK(staleRejected);
     CHECK(terrain.nereidWaterManifest()==published);
     CHECK(terrain.build(dev,grid,false));
     CHECK(!terrain.nereidWaterManifest());

@@ -1967,7 +1967,8 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
         return std::make_unique<livepatch::PrismaAdapter>([this](const livepatch::PrismaCandidate& candidate){
             return prepareLivePatchPrisma(candidate);
         },[this](const livepatch::PrismaOutputCandidate& candidate){return prepareLivePatchPrismaOutput(candidate);},
-        [this](const livepatch::PrismaHdrCandidate& candidate){return prepareLivePatchPrismaHdr(candidate);});
+        [this](const livepatch::PrismaHdrCandidate& candidate){return prepareLivePatchPrismaHdr(candidate);},
+        [this](const livepatch::PrismaGraphCandidate& candidate){return prepareLivePatchPrismaGraph(candidate);});
     if(kind==livepatch::Kind::Texture)
         return std::make_unique<livepatch::TextureGraphAdapter>(
             [this](livepatch::MaterialAddress a,const livepatch::TextureCandidate& candidate){
@@ -2247,6 +2248,42 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchPrismaOutp
     return transaction;
 }
 
+std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchPrismaGraph(const livepatch::PrismaGraphCandidate& candidate){
+    using namespace livepatch;
+    if(!canRenderPausedPresentation()||!dev_||!dev_->gpuHealthy()||
+       !gpuDeviceLease_.validFor(*dev_)||runtimeTextureTask_||livePatchAppearanceActive_)return {};
+    const auto old=prisma_.liveTuning().graphTarget();
+    const bool compositor=bool(candidate.compositor);
+    if(!old||old->publication!=candidate.publication||old->version!=candidate.version||
+       old->view!=3ULL||old->version>UINT64_MAX-2||compositor==candidate.shaderGraph.has_value()||
+       (compositor?!old->compositor:!old->shaderGraph))return {};
+    auto* const owner=sim_.get();const auto tick=owner->tick();
+    auto safe=[this,owner,tick]{
+        return livePatchAppearanceActive_&&sim_.get()==owner&&sim_->tick()==tick&&
+            canRenderPausedPresentation()&&dev_&&dev_->gpuHealthy()&&gpuDeviceLease_.validFor(*dev_);
+    };
+    auto transaction=std::make_unique<TexturePreparation>(
+        [this,candidate,safe]{
+            if(!safe())return Preparation::Failed;
+            const Json* graph=candidate.shaderGraph?&*candidate.shaderGraph:nullptr;
+            return prisma_.prepareLiveGraph(candidate.publication,candidate.version,graph,candidate.compositor)?
+                Preparation::Ready:Preparation::Failed;
+        },
+        [this,candidate,safe]{
+            if(!safe())return Mutation::Unchanged;
+            const Json* graph=candidate.shaderGraph?&*candidate.shaderGraph:nullptr;
+            return prisma_.publishLiveGraph(candidate.publication,candidate.version,graph,candidate.compositor)?
+                Mutation::Done:Mutation::Unchanged;
+        },
+        [this,old=*old,compositor,safe]{
+            if(!safe())return Mutation::Unchanged;
+            return prisma_.restoreLiveGraph(old.publication,old.version+1,old,compositor)?Mutation::Done:Mutation::Unchanged;
+        },
+        [this]{livePatchAppearanceActive_=false;});
+    livePatchAppearanceActive_=true;
+    return transaction;
+}
+
 std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchPrismaHdr(const livepatch::PrismaHdrCandidate& candidate){
     using namespace livepatch;
     if(!canRenderPausedPresentation()||!dev_||!dev_->gpuHealthy()||
@@ -2485,6 +2522,19 @@ std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,con
         row.set("version",Json::string(std::to_string(t->version)));row.set("mode",Json::string(render::prismaLiveHdrName(t->mode)));
         row.set("hdr",Json::fromBool(t->hdr));row.set("width",Json::number(int64_t(t->width)));row.set("height",Json::number(int64_t(t->height)));
         out+="\nPRISMA HDR format: prisma-hdr:"+std::to_string(t->publication)+" "+row.dump(-1)+"\n";++count;
+    }
+    if(const auto& t=prisma_.liveTuning().graphTarget();t){
+        Json row=Json::object();row.set("publication",Json::string(std::to_string(t->publication)));
+        row.set("version",Json::string(std::to_string(t->version)));
+        row.set("shaderGraph",Json::fromBool(t->shaderGraph));row.set("compositor",Json::fromBool(t->compositor));
+        if(t->compositor){
+            row.set("compositorPasses",Json::number(int64_t(t->compositorPasses)));
+            Json inputs=Json::array();for(int i:t->cameraInputs)inputs.push(Json::number(int64_t(i)));
+            row.set("cameraInputs",std::move(inputs));
+        }
+        // Current graph only when small; the authored source stays the reference.
+        if(t->shaderGraph&&t->graph.dump(-1).size()<=4096)row.set("graph",t->graph);
+        out+="\nPRISMA post graph: prisma-graph:"+std::to_string(t->publication)+" "+row.dump(-1)+"\n";++count;
     }
     if(const auto& t=prisma_.liveTuning().outputTarget();t){
         Json row=Json::object();row.set("publication",Json::string(std::to_string(t->publication)));

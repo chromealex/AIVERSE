@@ -1,0 +1,11 @@
+{
+  "sha": "a87c3b06bfa4fcd46701dea7505f709490d72f3e",
+  "argv": [
+    "bash",
+    "-c",
+    "cmake --build \"$BD\" --target aiverse_library_vehicles_sports_tests aiverse_vehicles_sports_example -j 8 || exit 4\nctest --test-dir \"$BD\" -R '^library_vehicles_sports(_example)?$' --output-on-failure || exit 5\ncmake --build \"$BD\" --target aiverse_fps_tests aiverse_actor_vehicle_region_group_test -j 8 || exit 6\nctest --test-dir \"$BD\" -R '^(fps|actor_vehicle_region_group_test)$' --output-on-failure || exit 7\ncmake --build \"$BD\" --target aiverse_tests -j 8 || exit 8\nfor f in driving traffic race vehicle; do echo \"== aiverse_tests $f\"; \"$BD/aiverse_tests\" \"$f\" || rc=9; done"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/v1-vehicles-mac-a87c3b06b.log.txt",
+  "sha256": "e86f14edc160e8268836873a02b8218f5b43356de6d92c10670de72b505b005f"
+}
