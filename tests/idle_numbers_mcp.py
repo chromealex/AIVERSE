@@ -60,7 +60,9 @@ result = done["result"]
 assert result["ok"] and result["gained"] == "4e0" and result["dropped"] == ["run"], result
 assert result["state"]["run"]["values"] == {"autobuy": "1e0"} and result["state"]["prestige"] == {"resets": 1, "values": {"stars": "4e0"}}, result
 
-invalid = payload(replies[7])
+# The server flags a result with "valid": false as an error; the structured reason is still returned.
+assert replies[7].get("isError"), replies[7]
+invalid = json.loads(replies[7]["content"][0]["text"])
 assert not invalid["valid"] and "lower layer" in invalid["error"], invalid
 low = payload(replies[8])
 assert not low["result"]["ok"] and low["result"]["error"] == "below threshold", low
