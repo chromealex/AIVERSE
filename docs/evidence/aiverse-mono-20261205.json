@@ -1,0 +1,11 @@
+{
+  "sha": "f2400105af9c42f95c020370f478e97bb9d69cff",
+  "argv": [
+    "sh",
+    "-c",
+    "python3 tests/site_brandbook.py \"$SITE_OUTPUT\" && python3 tools/branding/font/build_font.py \"$TMP_FONTS\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/aiverse-mono-20261205.log.txt",
+  "sha256": "58cfc7299dbbe77d65cbd953bcc7d8dce8a6ceb18c223bbbf8d370cb2834692a"
+}

@@ -378,6 +378,7 @@ add_library(aiverse_game STATIC
     engine/game/Sphere.cpp
     engine/game/Surface.cpp
     engine/game/GameCore.cpp
+    engine/game/LiveEdits.cpp
     engine/game/Planets.cpp
     engine/game/Economy.cpp
     engine/game/Units.cpp
@@ -2164,7 +2165,7 @@ endif()
 if(AIVERSE_BUILD_EDITOR OR AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_STUDIO_HTML5)
     # Editor core: project/map documents and the operation registry shared by the editor and aiversemcp.
     add_library(aiverse_editor_core STATIC apps/editor/core/MapDoc.cpp apps/editor/core/MapDocPlanet.cpp apps/editor/core/Workspace.cpp apps/editor/core/StudioPlayTools.cpp apps/editor/core/Net.cpp apps/editor/core/McpInstall.cpp apps/editor/core/Projects.cpp
-    apps/editor/core/DataOps.cpp apps/editor/core/BalanceOps.cpp apps/editor/core/ShellCommand.cpp
+    apps/editor/core/DataOps.cpp apps/editor/core/BalanceOps.cpp apps/editor/core/NumberOps.cpp apps/editor/core/ShellCommand.cpp
     apps/editor/core/SimTools.cpp apps/editor/core/ScenarioOps.cpp apps/editor/core/SchemaOps.cpp apps/editor/core/PruneOps.cpp apps/editor/core/CampaignOps.cpp apps/editor/core/StrategicOps.cpp
     apps/editor/core/ToolchainOps.cpp apps/editor/core/WorldInspect.cpp)   # scenario_run, rules_lint, rules_schema keys
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_game aiverse_pack) # Studio history uses shared SHA-256
@@ -2173,6 +2174,7 @@ if(AIVERSE_BUILD_EDITOR OR AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_STUDIO_HTML5)
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_i18n)   # editor messages (editorText)
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_postfx_data)   # postfx_* ops (postfx agent)
     target_link_libraries(aiverse_editor_core PRIVATE AIVERSE::lib_work_budget)
+    target_link_libraries(aiverse_editor_core PRIVATE AIVERSE::lib_prestige_layers)   # number_format_preview, prestige_preview (NumberOps)
     target_link_libraries(aiverse_editor_core PUBLIC AIVERSE::lib_behavior) # AI authoring and native Studio diagnostics
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/PrismaOps.cpp)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/LightBakeOps.cpp)   # lightbake_* ops (agent-lightbake)
@@ -3494,6 +3496,10 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_rts_authored_pose_test PRIVATE aiverse_runtime aiverse_game aiverse_game_view)
     target_compile_definitions(aiverse_rts_authored_pose_test PRIVATE AIVERSE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME rts_authored_pose_test COMMAND aiverse_rts_authored_pose_test)
+    # V1 visuals: vehicle body pitch / roll / drop and wheel lifts reach the host view's draw transform (CPU only).
+    add_executable(aiverse_vehicle_body_presentation_test tests/view/vehicle_body_presentation.cpp)
+    target_link_libraries(aiverse_vehicle_body_presentation_test PRIVATE aiverse_runtime aiverse_game aiverse_game_view)
+    add_test(NAME vehicle_body_presentation COMMAND aiverse_vehicle_body_presentation_test)
     add_executable(aiverse_volume_test tests/volume_test.cpp)
     target_link_libraries(aiverse_volume_test PRIVATE aiverse_pack_writer)
     add_test(NAME volume_blocks COMMAND aiverse_volume_test)
@@ -3753,6 +3759,9 @@ if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_strategy_library_tests tests/libraries/strategy_tests.cpp)
     target_link_libraries(aiverse_strategy_library_tests PRIVATE aiverse_engine AIVERSE::libraries)
     add_test(NAME strategy_libraries COMMAND aiverse_strategy_library_tests)
+    add_executable(aiverse_prestige_layers_tests tests/libraries/prestige_tests.cpp)
+    target_link_libraries(aiverse_prestige_layers_tests PRIVATE aiverse_engine AIVERSE::lib_prestige_layers)
+    add_test(NAME prestige_layers COMMAND aiverse_prestige_layers_tests)
     add_executable(aiverse_library_genre_puzzles_tests tests/libraries/genre_puzzles_tests.cpp)
     add_executable(aiverse_puzzles_example examples/libraries/mechanics/puzzles/PuzzlesExample.cpp)
     add_executable(aiverse_library_cards_turns_tests tests/libraries/genre_cards_turns_tests.cpp)
@@ -4136,6 +4145,9 @@ endif()
 if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP)
     add_executable(aiverse_geometry_preview tests/geometry/preview.cpp)
     target_link_libraries(aiverse_geometry_preview PRIVATE aiverse_runtime)
+    # V1 visuals capture fixture: a suspended car diving and rolling over a kerb (AIVERSE_SCREENSHOT).
+    add_executable(aiverse_vehicle_body_capture tests/view/vehicle_body_capture.cpp)
+    target_link_libraries(aiverse_vehicle_body_capture PRIVATE aiverse_runtime)
 endif()
 
 option(AIVERSE_ENABLE_CLOTH "Build optional presentation XPBD cloth" OFF)
@@ -6214,6 +6226,10 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiversemcp AND Python3_EXECUTABLE)
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/native_simulation_checks_mcp.py
         $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
     set_tests_properties(native_simulation_checks_mcp PROPERTIES LABELS "MCP" TIMEOUT 120)
+    add_test(NAME idle_numbers_mcp COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/idle_numbers_mcp.py
+        $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(idle_numbers_mcp PROPERTIES LABELS "MCP" TIMEOUT 60)
     add_test(NAME order_upgrade_mcp COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/order_upgrade_mcp.py
         $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
@@ -7150,6 +7166,26 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_livepatch_material_tests PRIVATE AIVERSE::texture_graph_gpu aiverse_shader_graph aiverse_engine aiverse_meta_codec aiverse_pack Threads::Threads)
     add_test(NAME livepatch_material COMMAND aiverse_livepatch_material_tests)
     set_tests_properties(livepatch_material PROPERTIES LABELS "LIVEPATCH;AGENT_BRIDGE")
+endif()
+
+# LivePatch Stage 31: authoritative object edits (recorded player-0 system command, exact rollback, replay).
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_livepatch_object_tests tests/livepatch/object_patch.cpp)
+    target_include_directories(aiverse_livepatch_object_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_compile_features(aiverse_livepatch_object_tests PRIVATE cxx_std_20)
+    target_link_libraries(aiverse_livepatch_object_tests PRIVATE aiverse_game aiverse_fps)
+    add_test(NAME livepatch_object COMMAND aiverse_livepatch_object_tests)
+    set_tests_properties(livepatch_object PROPERTIES LABELS "LIVEPATCH")
+endif()
+
+# LivePatch Stage 32: model and sound uploads (framing, importer validation, owner transactions).
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_livepatch_asset_tests tests/livepatch/asset_patch.cpp)
+    target_include_directories(aiverse_livepatch_asset_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_compile_features(aiverse_livepatch_asset_tests PRIVATE cxx_std_20)
+    target_link_libraries(aiverse_livepatch_asset_tests PRIVATE aiverse_models aiverse_audio aiverse_engine)
+    add_test(NAME livepatch_asset COMMAND aiverse_livepatch_asset_tests)
+    set_tests_properties(livepatch_asset PROPERTIES LABELS "LIVEPATCH")
 endif()
 
 if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP)

@@ -1,0 +1,2 @@
+9 locales, 5 page types, 12 downloads per locale, language links, logo archive and 100 font files in 5 ZIPs OK
+rebuild: 100 files, 0 differ

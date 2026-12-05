@@ -238,3 +238,24 @@ docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
 - **Several Luma rooms**: `LumaHost` reads `luma.region` as a box or an array of boxes; renderbench reads
   `movingLights` as a block or an array of blocks (own namespace / region / switch / cell each). Museum hall 3
   uses it for its ceiling LED lines (shadowed static pulse groups). Handoff: `docs/handoffs/museum-hall3-shadows-2026-11-30.md`.
+
+## Adaptive quality: absolute slow-frame bound, material tier in the ladder (2026-12-05, issue #312, branch feature/issue312-dec05)
+
+- **One governor**: `render::QualityGovernor` (`engine/render/QualityGovernor.h`) stays the only frame-time governor of
+  shadow / light / material tiers; `RtQualityGovernor` keeps GPU timings for RT reflections. Do not add another.
+- **Absolute bound = minimum frame rate**: a frame over `absoluteSlowMs()` = 1000 / `minFps()` x 1.1 is slow whatever the
+  best frame was, so a device that is slow from its first frame steps down (a 68 ms phone used to keep its start tiers).
+  `setMinFps` (default `kDefaultMinFps` = 30, kept across `reset`, 0 = off; env `AIVERSE_ADAPTIVE_MIN_FPS`) is the floor
+  target the owner set (every scene at least 30 fps on the Galaxy A05s). A steady 30 fps display cap (33.3 ms) and 35 ms
+  never step; 40 ms does (pinned by `lighting_quality_governor_absolute_materials`). When the ladder is exhausted the
+  governor can do nothing more: a device that starts on the floor tiers needs other rungs (resolution, scene budgets).
+- **Ladder**: lights 3->2, shadows 3->2, materials 2->1, shadows 2->1, materials 1->0, lights 2->1; steps up are the
+  exact reverse, never above the start tier. Materials join only when the host passes a tier to `reset()` (the client
+  does; `-1` keeps the old 4-step ladder). The material tier also picks the terrain shader tier, which is why it is
+  placed before low shadows / lights (fill-rate bound phones), and after the top shadow / light tiers.
+- **No rollback by measurement**: a step that brought nothing stays; the next slow window takes the next step. Frame time
+  is the only signal on web and cannot attribute cost to a pass. `lastStepGainPct()` / `windowMeanMs()` are diagnostics
+  only (the client prints `[quality] down|up: ...` on every change). Steps come back only after the existing fast stretch.
+- **Client**: `apps/client/GameClient.cpp` applies the material tier with `Renderer3D::setMaterialQuality` and syncs the
+  pause menu; a manual material choice now locks the governor like a manual shadow choice; PRISMA follows the applied
+  (net) steps. Handoff: `docs/agent-handoffs/quality-governor-absolute-materials-initial.md`.

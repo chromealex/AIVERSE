@@ -130,6 +130,19 @@ on the ground level (decks keep the default). Cars push each other apart through
   angle (`VehicleState::steer`, `SceneObject::steer`), clamped to `limit` degrees; list it before the node's `"wheel"`
   entry so the wheel rolls in its turned frame. Mirrored (left) wheel nodes need the opposite spin axis.
   Test: `driving_steer_procedural_turns_front_wheels`.
+- **Suspension (V1 visuals).** A type with `wheeled.suspension` is drawn with its sprung body: the view reads the
+  controller's body (`vehicleBody`: pitch, roll, heave) every tick, blends the last two ticks with the position's
+  alpha (`SceneObject::vehicleBody`, `GameScene::vehicleBodyTracks`) and premultiplies the model by
+  `view::vehicleBodyFrame` (engine/view/VehicleBodyPresentation.h): pitch and roll about the centre of gravity
+  (`cgHeight`), the body lowered by heave minus the static sag (the model is authored at rest). Wheel nodes follow
+  their springs with view `procedural` type `"suspension"`: `{"type": "suspension", "node": "wheel_front_right",
+  "wheel": 1}` (the definition's wheel index; default wheels 0 front-left, 1 front-right, 2 rear-left, 3 rear-right)
+  moves the node along `axis` (default y) by compression minus sag, converted to model units of the type's `scale`
+  and the import fix; `amp` (default 1) corrects a node with its own parent scale. Without that entry the wheels stay
+  fixed to the body. Planet placements and Studio-authored hierarchy children keep their frames (children follow the
+  parent's body). No skid marks, dust or spray yet: the `vehicle-fx` library's `TyreTrails` exists but no host view
+  draws it, and no ground-FX owner consumes the wheel telemetry (`locked`, `slipping`, `surface`).
+  Tests: `vehicle_body_presentation`; capture fixture `aiverse_vehicle_body_capture`.
 - **Per-vehicle handling.** `tools/citygen/vehicle_handling.py <project>` writes `wheeled` for every vehicle from a
   table (mass, torque, top speed, grip, steering, brakes, drive layout, reverse speed) and takes the wheel positions
   from the model's `wheel_<axle>_<side>` nodes, plus the `steer` / `wheel` procedurals. The library defaults are a

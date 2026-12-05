@@ -1,0 +1,187 @@
+{
+  "schema": 1,
+  "id": "idle-numbers-prestige",
+  "owner": "gameplay",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/editor/core/NumberOps.cpp",
+    "apps/editor/core/NumberOps.h",
+    "apps/editor/core/Workspace.cpp",
+    "apps/studio-native/StudioTools.h",
+    "apps/studio-web/src/panels/toolPanels.ts",
+    "docs/agent-handoffs/idle-numbers-prestige-implementation.md",
+    "docs/agent-handoffs/idle-numbers-prestige-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/capability-status.json",
+    "docs/devlog/systems.json",
+    "docs/evidence/idle-numbers-prestige-mac.log.txt",
+    "docs/features/idle-numbers-prestige.json",
+    "docs/strategy-libraries.md",
+    "libraries/catalog.json",
+    "libraries/include/aiverselib/mechanics/prestige/Persistence.h",
+    "libraries/include/aiverselib/mechanics/prestige/PrestigeData.h",
+    "libraries/include/aiverselib/mechanics/prestige/PrestigeLayers.h",
+    "libraries/include/aiverselib/strategy/BigNumber.h",
+    "libraries/include/aiverselib/strategy/Persistence.h",
+    "skills/catalog.json",
+    "skills/core/aiverse-big-numbers/SKILL.md",
+    "skills/gameplay/aiverse-prestige-layers/SKILL.md",
+    "tests/idle_numbers_mcp.py",
+    "tests/libraries/CMakeLists.txt",
+    "tests/libraries/prestige_tests.cpp",
+    "tests/libraries/strategy_tests.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": true,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Mac job 16 on 6d2b82fd5: strategy_libraries, prestige_layers, meta_liveops and idle_numbers_mcp passed.",
+      "evidence": [
+        "docs/evidence/idle-numbers-prestige-mac.log.txt"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Extends the existing big-numbers owner instead of a parallel number type; prestige-layers is one package in one folder (mechanics/prestige/) with its own Persistence.h; engine includes no library header (check_layers OK); meta research prestige stays the server-side owner.",
+      "evidence": [
+        "libraries/catalog.json",
+        "docs/strategy-libraries.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Public C++ headers: strategy::BigFloat, formatNumber, numberFormatFor, applyNumberOverrides; mechanics::PrestigeGraph, prestigeFromJson, savePrestige/loadPrestige, storePrestige/restorePrestige.",
+      "evidence": [
+        "libraries/include/aiverselib/strategy/BigNumber.h",
+        "libraries/include/aiverselib/mechanics/prestige/PrestigeLayers.h",
+        "libraries/include/aiverselib/mechanics/prestige/Persistence.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "aiverse-big-numbers rewritten for BigFloat and formatting; new aiverse-prestige-layers; catalog regenerated and checked.",
+      "evidence": [
+        "skills/core/aiverse-big-numbers/SKILL.md",
+        "skills/gameplay/aiverse-prestige-layers/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "pass",
+      "note": "Built aiversemcp: idle_numbers_mcp stdio test passed; audit_registry: tools/list == mcp_registry, both tools registered (runtime_verification by the audit itself stays declared not_run).",
+      "evidence": [
+        "docs/evidence/idle-numbers-prestige-mac.log.txt",
+        "tests/idle_numbers_mcp.py"
+      ]
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Both ops are in the Studio Balance panel group (read-only by suffix); the same ops passed through the built MCP server. A live native Studio panel run has not been done.",
+      "evidence": [
+        "apps/studio-native/StudioTools.h"
+      ]
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Library state lives in a native module NativeState blob; there is no scene object to inspect.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "prestige_layers save/load (revision, truncation, trailing bytes, layer-count mismatch, NativeState, JSON) and BigFloat kind-11 roundtrips in strategy_libraries passed on the Mac.",
+      "evidence": [
+        "docs/evidence/idle-numbers-prestige-mac.log.txt",
+        "tests/libraries/prestige_tests.cpp"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "The prestige layer graph is data validated by the package (ordered layers, lower-layer edges); no node-editor graph family exists for it and none is added.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Workload to measure: 2000-tick determinism run in prestige_layers (cubic income adds, periodic prestiges). Ops are integer math on 18-digit mantissas; prestige allocates a state copy (atomicity), add/set allocate only for new keys. No timing measured yet.",
+      "evidence": [
+        "tests/libraries/prestige_tests.cpp"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Executed on macOS arm64 only. Integer-only code with no platform branches; Windows/Linux/HTML5/Android builds not exercised.",
+      "evidence": [
+        "docs/evidence/idle-numbers-prestige-mac.log.txt"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "prestige-layers depends on big-numbers and aiverse_engine (Json, Archive); declared in libraries/catalog.json; libraries catalog check OK.",
+      "evidence": [
+        "libraries/catalog.json"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "All four tests ran headless (no GUI) on the Mac.",
+      "evidence": [
+        "docs/evidence/idle-numbers-prestige-mac.log.txt"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "JSON definition and code recipe in the skill and docs/strategy-libraries.md.",
+      "evidence": [
+        "skills/gameplay/aiverse-prestige-layers/SKILL.md",
+        "docs/strategy-libraries.md"
+      ]
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Passed on the Mac on 6d2b82fd5 (strategy_libraries, prestige_layers, meta_liveops 3/3; idle_numbers_mcp 1/1; see the scrubbed log), but no tools/agents/evidence.py report exists because builds cannot run in the container; the gate requires that report for PASS.",
+      "evidence": [
+        "docs/evidence/idle-numbers-prestige-mac.log.txt",
+        "tests/libraries/strategy_tests.cpp",
+        "tests/libraries/prestige_tests.cpp",
+        "tests/idle_numbers_mcp.py"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Initial and implementation handoffs.",
+      "evidence": [
+        "docs/agent-handoffs/idle-numbers-prestige-implementation.md",
+        "docs/agent-handoffs/idle-numbers-prestige-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "docs/strategy-libraries.md section and capability I2 entry.",
+      "evidence": [
+        "docs/strategy-libraries.md",
+        "docs/capability-status.json"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "No rendered surface; formatted text only appears in a game UI the game builds.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-big-numbers",
+      "aiverse-prestige-layers"
+    ],
+    "mcp_tools": [
+      "number_format_preview",
+      "prestige_preview"
+    ],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

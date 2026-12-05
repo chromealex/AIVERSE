@@ -9,39 +9,67 @@
     "apps/client/GameClient.h",
     "apps/client/MarkupDebugHost.h",
     "apps/client/main.cpp",
+    "docs/agent-bridge.md",
+    "docs/agent-handoffs/aiverse-livepatch-continue-stage33-2026-12-05.md",
     "docs/agent-handoffs/aiverse-livepatch-stage28-acceptance-2026-12-05.md",
     "docs/agent-handoffs/aiverse-livepatch-stage29-prisma-graph-2026-12-05.md",
     "docs/agent-handoffs/aiverse-livepatch-stage29-verified-2026-12-05.md",
     "docs/agent-handoffs/aiverse-livepatch-stage30-carry-over-2026-12-05.md",
+    "docs/agent-handoffs/aiverse-livepatch-stage31-32-verified-2026-12-05.md",
+    "docs/agent-handoffs/aiverse-livepatch-stage31-design-2026-12-05.md",
+    "docs/agent-handoffs/aiverse-livepatch-stage31-objects-2026-12-05.md",
+    "docs/agent-handoffs/aiverse-livepatch-stage32-assets-2026-12-05.md",
     "docs/livepatch.md",
+    "docs/native-modules.md",
     "engine/agent_bridge/ProposalAuth.h",
+    "engine/audio/Audio.h",
+    "engine/audio/AudioEngine.cpp",
     "engine/fx/FxInternal.h",
     "engine/fx/FxLiveAppearance.h",
     "engine/fx/FxRender.cpp",
     "engine/fx/ParticleSystem.cpp",
     "engine/fx/ParticleSystem.h",
+    "engine/game/GameCore.cpp",
+    "engine/game/GameCore.h",
+    "engine/game/LiveEdits.cpp",
+    "engine/game/Native.cpp",
+    "engine/game/Native.h",
+    "engine/livepatch/AssetPatch.h",
     "engine/livepatch/EffectPatch.h",
     "engine/livepatch/ImportedTexturePatch.h",
     "engine/livepatch/LivePatchSession.h",
     "engine/livepatch/LivePatchSettingsAdapter.h",
     "engine/livepatch/MaterialPatch.h",
+    "engine/livepatch/ObjectPatch.h",
     "engine/livepatch/PausedFrame.h",
     "engine/livepatch/PrismaPatch.h",
     "engine/livepatch/ShaderGraphPatch.h",
     "engine/livepatch/TextureAuto.h",
     "engine/livepatch/TextureGraphPatch.h",
+    "engine/net/server/ServerMatch.cpp",
     "engine/render/Prisma.cpp",
     "engine/render/Prisma.h",
     "engine/render/PrismaLiveTuning.h",
+    "engine/sim/Command.h",
+    "engine/sim/LiveEdit.h",
+    "engine/sim/Simulation.cpp",
+    "engine/sim/Simulation.h",
     "engine/view/AppearanceAssetRegistry.h",
     "engine/view/game/GameLook.cpp",
     "engine/view/game/GameView.h",
     "skills/core/aiverse-hot-reload/SKILL.md",
+    "tests/agent_bridge/test_asset_patch.py",
+    "tests/agent_bridge/test_object_patch.py",
+    "tests/livepatch/asset_patch.cpp",
     "tests/livepatch/effect_patch.cpp",
     "tests/livepatch/livepatch_session.cpp",
     "tests/livepatch/material_patch.cpp",
+    "tests/livepatch/object_patch.cpp",
     "tests/render/prisma_volume.cpp",
-    "tools/agent_bridge/pack_texture.py"
+    "tools/agent_bridge/pack_asset.py",
+    "tools/agent_bridge/pack_object.py",
+    "tools/agent_bridge/pack_texture.py",
+    "tools/agent_bridge/store.py"
   ],
   "traits": {
     "editable": true,
@@ -52,7 +80,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 8: authenticated SPECTRAFX Effect proposal for render-only tint/opacity/size of active eligible CPU billboard effects, exact definition publication/version and rollback. Stage 9 adds dedicated GPU/twin billboard multipliers and exact publication address; Stage 10 adds independent gas volume optical appearance; Stage 11 adds per-source shared GPU billboard appearance; Stage 12 adds independent volumetric particle graph optical appearance; Stage 13 adds GPU-owned procedural graph pool source tint/opacity; Stage 14 adds CPU-owned procedural graph pool source tint/opacity; Stage 15 adds expanded/generated material graph pool tint/opacity; Stage 16 adds coupled gas/particle optical appearance and paired draw verification; Stage 17 adds source-local future-birth rate/lifetime/speed; Stage 18 adds dedicated/twin/shared scheduler rate, distance rate, lifetime, speed and spread; Stage 19 adds bounded one-generation host-owned Spawn/Update VM migration; Stage 20 adds bounded repeated CPU/GPU-owned program migration and verified generation drain; Stage 21 adds cross-generation source tint/opacity and same-frame verification; Stage 22 adds compatible full v1/v2 graph replacement and additive stable parameter schema migration; Stage 23 adds bounded runtime particle VM scalar curves across CPU/Metal/Vulkan; Stage 24 adds deterministic legacy sizeOverLife/color/drag GPU curves; random/emitter-time ranges remain pending. Stage 25 adds PRISMA primary-view scalar/RGB tuning with encoded-pass verification; Stage 26 adds manual EV/mode and existing tone mapping operator toggle; Stage 27 adds bounded fixed-resolution transactional HDR/SDR scene-color switching; Stage 29 adds view-local replacement of an encoded postfx Shader Graph effect or fully encoded frame compositor (prisma-graph:) with pipeline preflight, exact receipt and rollback; temporal/complex HDR profile migration pending. Stage 30 adds accepted-patch carry-over records (project patch, applied commit, carried-over build), history thread and gameplay-Lua policy audit; object/asset/logic live edits, C++ module generation and per-platform module reload/hot relaunch designed, not implemented.",
+      "note": "Stage 8: authenticated SPECTRAFX Effect proposal for render-only tint/opacity/size of active eligible CPU billboard effects, exact definition publication/version and rollback. Stage 9 adds dedicated GPU/twin billboard multipliers and exact publication address; Stage 10 adds independent gas volume optical appearance; Stage 11 adds per-source shared GPU billboard appearance; Stage 12 adds independent volumetric particle graph optical appearance; Stage 13 adds GPU-owned procedural graph pool source tint/opacity; Stage 14 adds CPU-owned procedural graph pool source tint/opacity; Stage 15 adds expanded/generated material graph pool tint/opacity; Stage 16 adds coupled gas/particle optical appearance and paired draw verification; Stage 17 adds source-local future-birth rate/lifetime/speed; Stage 18 adds dedicated/twin/shared scheduler rate, distance rate, lifetime, speed and spread; Stage 19 adds bounded one-generation host-owned Spawn/Update VM migration; Stage 20 adds bounded repeated CPU/GPU-owned program migration and verified generation drain; Stage 21 adds cross-generation source tint/opacity and same-frame verification; Stage 22 adds compatible full v1/v2 graph replacement and additive stable parameter schema migration; Stage 23 adds bounded runtime particle VM scalar curves across CPU/Metal/Vulkan; Stage 24 adds deterministic legacy sizeOverLife/color/drag GPU curves; random/emitter-time ranges remain pending. Stage 25 adds PRISMA primary-view scalar/RGB tuning with encoded-pass verification; Stage 26 adds manual EV/mode and existing tone mapping operator toggle; Stage 27 adds bounded fixed-resolution transactional HDR/SDR scene-color switching; Stage 29 adds view-local replacement of an encoded postfx Shader Graph effect or fully encoded frame compositor (prisma-graph:) with pipeline preflight, exact receipt and rollback; temporal/complex HDR profile migration pending. Stage 30 adds accepted-patch carry-over records (project patch, applied commit, carried-over build), history thread and gameplay-Lua policy audit; object/asset/logic live edits, C++ module generation and per-platform module reload/hot relaunch designed, not implemented. Stage 31 implements object edits (Kind Object): generic LiveEdit registry in Simulation (reserved player-0 command 0x7ffe recorded at the paused tick, replayed at the start of the same tick, events dropped, refused when hosted/busy), GameCore writers (Transform.pos/yaw for non-structures, Unit.hp/energy/facing, spawn by type id, silent remove), optional NativeModule liveEditFields/liveEditWrite, ObjectPatch adapter with snapshot rollback and expected post-edit checksum, client wiring and scene re-extraction for the paused refresh. Stage 32 adds Model (LPMDL1, GameView source override + reloadModelSources) and Sound (LPSND1, AudioEngine::replaceSoundClips) uploads with rollback.",
       "evidence": []
     },
     "architecture": {
@@ -62,7 +90,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Stage 31: engine/sim/LiveEdit.h + Simulation::registerLiveEditField/Spawn/Remove/applyLiveEdit; NativeModule::liveEditFields/liveEditWrite; engine/livepatch/ObjectPatch.h. Not compiled here; Mac job queued.",
       "evidence": []
     },
     "skill": {
@@ -72,7 +100,7 @@
     },
     "mcp": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "livepatch_propose accepts kinds Object, Model and Sound; payloads from tools/agent_bridge/pack_object.py and pack_asset.py. Python tests pass locally (tests/agent_bridge, 17).",
       "evidence": []
     },
     "studio": {
@@ -122,12 +150,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Real runs 2026-12-05. Linux GCC 13 Debug: livepatch_session, livepatch_material, livepatch_effect, markup_session, prisma_volume 5/5. Mac arm64 job 31 at 2f072cf14: prisma_volume (with Stage 29 cases), prisma_compositor, livepatch_session, livepatch_material, livepatch_effect, markup_session 6/6, and a Debug client with Agent Bridge built and linked. No evidence.py report yet, so status stays not_run; GPU/device acceptance not run.",
+      "note": "Real runs 2026-12-05. Linux GCC 13 Debug: livepatch_session, livepatch_material, livepatch_effect, markup_session, prisma_volume 5/5. Mac arm64 job 31 at 2f072cf14: prisma_volume (with Stage 29 cases), prisma_compositor, livepatch_session, livepatch_material, livepatch_effect, markup_session 6/6, and a Debug client with Agent Bridge built and linked. No evidence.py report yet, so status stays not_run; GPU/device acceptance not run. Mac arm64 job 45 at e39fd11bc (Stages 31+32): livepatch_object, livepatch_asset, livepatch_session, livepatch_material, ecs_real_genre_replay_test, aiverse_deferred_loading_tests 6/6 passed; aiverse_net_server and the Debug bridge client built. Jobs 42/44 had found 2 livepatch_object failures (Remove encoding, test bit), fixed in e39fd11bc.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Latest: docs/agent-handoffs/aiverse-livepatch-stage30-carry-over-2026-12-05.md.",
+      "note": "Latest: docs/agent-handoffs/aiverse-livepatch-stage31-32-verified-2026-12-05.md; continuation: aiverse-livepatch-continue-stage33-2026-12-05.md.",
       "evidence": []
     },
     "documentation": {

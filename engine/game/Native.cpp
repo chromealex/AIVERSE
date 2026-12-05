@@ -77,6 +77,22 @@ void NativeModules::load(GameCore& rts, Simulation& sim, const Json& rules,
         sim.world().flush();
     }
     for (auto& e : entries_) hooks_ |= e.instance->hooks();   // read once, after every setup
+    // LivePatch field writers declared by the modules (built-in GameCore fields were registered first and win).
+    for (size_t i = 0; i < entries_.size(); ++i) {
+        std::vector<NativeModule::LiveEditDecl> fields;
+        entries_[i].instance->liveEditFields(fields);
+        for (auto& f : fields) {
+            LiveEditField field{f.component, f.field, f.title, f.kind,
+                [this, &rts, i, component = f.component, name = f.field](Simulation& s, Entity e, std::span<const int64_t> v) {
+                    auto* store = s.world().resource<NativeStore>();
+                    if (!store || i >= store->modules.size() || i >= entries_.size()) return false;
+                    return entries_[i].instance->liveEditWrite(rts, s, store->modules[i], e, component, name, v);
+                }};
+            if (!sim.registerLiveEditField(std::move(field)))
+                throw std::runtime_error("native module '" + entries_[i].id + "': live edit field " + f.component + "." +
+                                         f.field + " is invalid or already registered");
+        }
+    }
     sim.addSystem("nativeModules", [this, &rts](Simulation& s) { tick(rts, s); });
 }
 void NativeModules::tick(GameCore& rts, Simulation& sim) const {
