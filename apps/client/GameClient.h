@@ -304,6 +304,7 @@ private:
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchEffect(uint64_t,const livepatch::EffectCandidate&,livepatch::EffectOwner kind=livepatch::EffectOwner::Cpu);
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchEmission(uint64_t,const livepatch::EmissionCandidate&);
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchSpawn(uint64_t,const livepatch::SpawnCandidate&);
+    std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchProgram(uint64_t,const livepatch::ProgramCandidate&);
     bool markupContextRequested_=false;
     std::uint64_t markupContextEpoch_=0;
     std::optional<markup::SceneContext> markupContext_;

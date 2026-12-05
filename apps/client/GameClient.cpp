@@ -1974,6 +1974,8 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
                 return prepareLivePatchEmission(publication,candidate);
             },[this](uint64_t publication,const livepatch::SpawnCandidate& candidate){
                 return prepareLivePatchSpawn(publication,candidate);
+            },[this](uint64_t publication,const livepatch::ProgramCandidate& candidate){
+                return prepareLivePatchProgram(publication,candidate);
             });
 #endif
     if(kind!=livepatch::Kind::Material)return {};
@@ -2093,6 +2095,40 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchSpawn(
         [this,publication,old=*old,safe]{
             if(!safe())return Mutation::Unchanged;
             return fx_.publishLiveSpawnEmission(publication,old.version+1,old.value)?Mutation::Done:Mutation::Unchanged;
+        },
+        [this]{livePatchAppearanceActive_=false;});
+    livePatchAppearanceActive_=true;
+    return transaction;
+#endif
+}
+
+std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchProgram(
+        uint64_t publication,const livepatch::ProgramCandidate& candidate){
+#if defined(AIVERSE_CLIENT_NO_FX)
+    (void)publication;(void)candidate;return {};
+#else
+    using namespace livepatch;
+    if(!canRenderPausedPresentation()||!dev_||!dev_->gpuHealthy()||
+       !gpuDeviceLease_.validFor(*dev_)||runtimeTextureTask_||livePatchAppearanceActive_||
+       !publication||publication!=candidate.publication)return {};
+    const auto old=fx_.liveProgramTarget(publication);
+    std::string reason;
+    if(!old||old->version!=candidate.version||old->version>UINT64_MAX-2||
+       !spectra::gpu_program::compatibleLiveProgram(old->program,candidate.program,reason))return {};
+    auto* const owner=sim_.get();const auto tick=owner->tick();
+    auto safe=[this,owner,tick]{
+        return livePatchAppearanceActive_&&sim_.get()==owner&&sim_->tick()==tick&&
+            canRenderPausedPresentation()&&dev_&&dev_->gpuHealthy()&&gpuDeviceLease_.validFor(*dev_);
+    };
+    auto transaction=std::make_unique<TexturePreparation>(
+        [safe]{return safe()?Preparation::Ready:Preparation::Failed;},
+        [this,publication,candidate,safe]{
+            if(!safe())return Mutation::Unchanged;
+            return fx_.publishLiveProgram(publication,candidate.version,candidate.program)?Mutation::Done:Mutation::Unchanged;
+        },
+        [this,publication,version=old->version,safe]{
+            if(!safe())return Mutation::Unchanged;
+            return fx_.rollbackLiveProgram(publication,version+1)?Mutation::Done:Mutation::Unchanged;
         },
         [this]{livePatchAppearanceActive_=false;});
     livePatchAppearanceActive_=true;
@@ -2385,6 +2421,16 @@ std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,con
         row.set("particleSpeed",Json::number(double(target.value.particleSpeed),9));
         row.set("spread",Json::number(double(target.value.spread),9));
         out+="spawn-effect:"+std::to_string(target.publication)+" "+row.dump(-1)+"\n";
+        ++count;
+    }
+    const auto programs=fx_.liveProgramTargets();
+    if(!programs.empty())out+="\nLivePatch Spawn/Update program targets (new particles only; old particles retain their program):\n";
+    for(const auto& target:programs){
+        Json row=Json::object();row.set("publication",Json::string(std::to_string(target.publication)));
+        row.set("version",Json::string(std::to_string(target.version)));
+        row.set("name",Json::string(target.name.substr(0,128)));
+        row.set("program",target.program);
+        out+="program-effect:"+std::to_string(target.publication)+" "+row.dump(-1)+"\n";
         ++count;
     }
 #endif

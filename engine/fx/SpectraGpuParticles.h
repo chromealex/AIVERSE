@@ -218,6 +218,12 @@ public:
     uint32_t capacityLimit() const {return desc_.capacity;}
     bool sameStaticSdf(const fx::StaticSdfVolume& sdf)const{return desc_.staticSdf.sameSamples(sdf);}
     bool demandGrowthActive() const {return gpuActive()&&gpuDemandGrowth_;}
+    // Host-owned allocation has exact slot ownership and bounded seed life;
+    // no retirement based only on approximate GPU-owned particle counts.
+    bool hostAllocationDrained()const noexcept{
+        return gpuActive()&&!gpuAllocationActive_&&!gpuResetDirty_&&!gpuStagingDirty_&&
+            freeSlots_.size()==ages_.size()&&pendingStates_.empty()&&pendingKillSlots_.empty()&&killedSlotsAwaitingFrame_.empty();
+    }
     bool proceduralBillboardsActive() const {return gpuActive()&&proceduralActive_;}
     ComputeParticles() = default;
     ~ComputeParticles() { shutdown(); }

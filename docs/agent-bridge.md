@@ -150,3 +150,7 @@ MARKUP exports emission-effect:PUBLICATION with exact emission version and absol
 
 ## Stage 19 — Scheduler-native spawn proposals
 MARKUP exports spawn-effect:PUBLICATION for active dedicated GPU/CPU twin automatic schedulers and shared arena sources. Exact version and five bounded future-birth fields, particle units distinct from graph bursts. Same pause/rollback contract; no scheduler reset or simulation advance in preview. See LivePatch Stage 18.
+
+
+## Stage 20 — Version-isolated particle VM migration proposals
+MARKUP exports program-effect:PUBLICATION with bounded validated Spawn/Update program and source revision. One private host-owned successor group per eligible source, old particles keep original VM, only future births use new program. Existing pause lease and reversible preview before births. See LivePatch Stage 19; native acceptance pending.

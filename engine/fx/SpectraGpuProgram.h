@@ -178,4 +178,18 @@ inline bool prepareForMetal(const Json& json,Payload& output,std::string& reason
     return true;
 }
 
+// A revision may change Spawn/Update instructions but cannot extend the
+// existing parameter contract or introduce unsupported operations/stages.
+inline bool compatibleLiveProgram(const Json& oldProgram,const Json& nextProgram,std::string& reason){
+    if(!oldProgram.isObject()||!nextProgram.isObject()){
+        reason="Live program migration requires explicit version-1 programs";return false;
+    }
+    Payload oldPayload{},nextPayload{};
+    if(!prepareForMetal(oldProgram,oldPayload,reason,false)||
+       !prepareForMetal(nextProgram,nextPayload,reason,false))return false;
+    if(nextPayload.parameterMask&~oldPayload.parameterMask){
+        reason="Live program migration cannot introduce a new parameter lane";return false;
+    }
+    return true;
+}
 } // namespace aiverse::spectra::gpu_program

@@ -81,3 +81,7 @@ Use emission-effect:PUBLICATION from MARKUP, exact emission version and bounded 
 
 ### Scheduler-native emission LivePatch
 Use spawn-effect:PUBLICATION for dedicated auto-spawn GPU/CPU twin and shared arena scheduler sources. Validate actual particle rate units, lifetime/speed/spread; mutate existing scheduler settings without configure/reset, preserving carries, RNG, previous pose, startup burst, caps and stats. Do not edit authored config or existing particles. Reject authored CPU fallback and manual-only dedicated emitters. Reset invalidates identity. See LivePatch Stage 18; native acceptance/catalog verification pending.
+
+
+### Version-isolated particle program migration
+Use program-effect:PUBLICATION and validated particleProgram v1 only. Preserve old immutable VM and source identity, allocate successor within group/memory budgets before switching future births. Reject new parameter lanes, GPU-owned allocation, collision, birth random and active appearance override in first version. No graph redefine, old particle state or scheduler reset. Rollback before new births and retire with existing GPU fences; drain private group on detach. See LivePatch Stage 19; native acceptance/catalog verification pending.

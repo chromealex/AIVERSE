@@ -170,6 +170,18 @@ public:
     bool publishLiveSpawnEmission(uint64_t publication,uint64_t version,const fx::LiveSpawnEmission& value){
         return gpuPlayback_&&!planet_&&gpuPlayback_->publishLiveSpawnEmission(publication,version,value);
     }
+    std::vector<spectra::LivePoolProgramTarget> liveProgramTargets()const{
+        return graphPoolResetPending_?std::vector<spectra::LivePoolProgramTarget>{}:graphPool_.liveProgramTargets();
+    }
+    std::optional<spectra::LivePoolProgramTarget> liveProgramTarget(uint64_t publication)const{
+        return graphPoolResetPending_?std::nullopt:graphPool_.liveProgramTarget(publication);
+    }
+    bool publishLiveProgram(uint64_t publication,uint64_t version,const Json& program){
+        return !graphPoolResetPending_&&graphPool_.publishLiveProgram(publication,version,program);
+    }
+    bool rollbackLiveProgram(uint64_t publication,uint64_t version){
+        return !graphPoolResetPending_&&graphPool_.rollbackLiveProgram(publication,version);
+    }
     // This host owns particle GPU buffers/atlas AND separate sprite cache.
     // The particle batches only borrow sprite textures from this cache.
     render::GpuOwnedMemoryStats ownedGpuMemoryStats() const {

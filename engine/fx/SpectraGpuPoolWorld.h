@@ -180,6 +180,11 @@ struct PoolWorldStats {
     size_t sharedSdfPayloadBytes=0,sdfAtlasBytes=0,sdfAtlasPages=0;
 };
 
+struct LivePoolProgramTarget {
+    uint64_t publication=0,version=0;
+    Json program;
+    std::string name;
+};
 class GpuPoolWorld final {
 public:
     GpuPoolWorld() = default;
@@ -268,6 +273,10 @@ public:
     std::vector<fx::LiveGraphEmissionTarget> liveEmissionTargets(size_t limit=24)const;
     std::optional<fx::LiveGraphEmissionTarget> liveEmissionTarget(uint64_t publication)const;
     bool publishLiveEmission(uint64_t publication,uint64_t version,const fx::LiveGraphEmission& value);
+    std::vector<LivePoolProgramTarget> liveProgramTargets(size_t limit=8)const;
+    std::optional<LivePoolProgramTarget> liveProgramTarget(uint64_t publication)const;
+    bool publishLiveProgram(uint64_t publication,uint64_t version,const Json& program);
+    bool rollbackLiveProgram(uint64_t publication,uint64_t version);
     // Replay the already-published view/record stream, without opening a
     // normal frame, ticking sources, flushing children or stepping compute.
     bool drawPrepared(const fx::FxFog& fog={},render::Renderer3D* renderer=nullptr);
@@ -359,6 +368,11 @@ private:
         bool emissionConfigured=false;
         uint64_t emissionVersion=1;
         std::optional<fx::LiveGraphEmission> emissionOverride;
+        // Original group remains the owner of all pre-migration particles.
+        // One private successor per source, new births routed separately.
+        std::optional<size_t> migrationGroup;
+        uint64_t programVersion=1;
+        bool migrationStarted=false;
     };
     struct Group {
         std::string key;
@@ -374,9 +388,11 @@ private:
         bool live() const {return particles && !retired;}
         std::string collisionChild{};
         std::shared_ptr<GpuCollisionBatch> collisionInbox{}; // one completed batch, weak callback lease
+        bool privateProgram=false;
     };
     std::optional<fx::LiveFxTarget> liveTarget(const Source& source) const;
     std::optional<fx::LiveGraphEmissionTarget> emissionTarget(const Source& source)const;
+    std::optional<LivePoolProgramTarget> programTarget(const Source& source)const;
     bool drawPublishedGroups(const fx::FxFog& fog);
     void retireUnusedGroups();
     bool defineCompiled(const std::string& name,const fx::EffectDef& effect,
@@ -389,7 +405,8 @@ private:
     bool burstImpl(const std::string& effectName,fx::float3 position,
                    fx::float3 direction,fx::float4 tint,
                    const std::array<float,8>* sourceParams,uint64_t sourceToken,
-                   fx::FxHandle* cpuHandle,const fx::LiveGraphEmission* birthOverride=nullptr);
+                   fx::FxHandle* cpuHandle,const fx::LiveGraphEmission* birthOverride=nullptr,
+                   std::optional<size_t> birthGroup=std::nullopt);
     void tickContinuous(float dt);
     void recountBindings();
     Source* getSource(PoolSourceId source);
