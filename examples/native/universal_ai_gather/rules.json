@@ -291,5 +291,8 @@
         "scale": 0.8
       }
     }
-  }
+  },
+  "viewScripts": [
+    "scripts/view/community.lua"
+  ]
 }
