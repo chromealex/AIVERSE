@@ -643,7 +643,7 @@ private:
                 }
                 if(patchSession_.phase()==livepatch::Phase::Preview&&patchSession_.staged()) {
                     ImGui::TextUnformatted("LivePatch preview active. Game remains paused.");
-                    if(livepatch::parseEmissionEffectAddress(patchSession_.staged()->target))
+                    if(patchSession_.staged()->target.starts_with("emission-effect:"))
                         ImGui::TextWrapped("Future births only. Paused frame is unchanged; accept and resume to see emission changes.");
                     if(patchPreviewCaptured_&&!refreshRequested_&&!refreshShot_&&ImGui::Button("Accept patch")) {
                         patchAction_=PatchAction::Accept;patchActionId_=patchSession_.staged()->patchId;
