@@ -32,6 +32,10 @@ def rrect(x0, y0, x1, y1, r, k=K):
         bl, br, tr, tl = (_r(c) for c in r)
     else:
         bl = br = tr = tl = _r(r)
+    # corners never overlap: each radius fits in half of the box
+    hw, hh = max(x1 - x0, 0) / 2, max(y1 - y0, 0) / 2
+    bl, br, tr, tl = ((min(c[0], hw), min(c[1], hh)) for c in (bl, br, tr, tl))
+    bl, br, tr, tl = ((c[0], c[1]) if c[0] > 0 and c[1] > 0 else (0.0, 0.0) for c in (bl, br, tr, tl))
     p = Path()
     pen = p.getPen()
     pen.moveTo((x0 + bl[0], y0))

@@ -886,7 +886,12 @@ html.demo-open, html.demo-open body { overflow: hidden; }
 .identity-swatches span { flex: 1; padding: 32px 4px; text-align: center; }
 .identity-swatches span:last-child { background: var(--accent); }
 .identity-font { display: grid; grid-template-columns: 3fr 2fr; gap: 16px; margin: 14px 0 40px; }
-.font-specimen { padding: clamp(20px, 3vw, 40px); border-radius: 18px; font-family: 'AIVERSE Display', var(--display); font-weight: 700; }
+.font-specimen { padding: clamp(20px, 3vw, 40px); border-radius: 18px; font-family: 'AIVERSE Display', var(--display); }
+.font-specimen [contenteditable] { outline: none; }
+.font-specimen .font-set { font-size: clamp(14px, 1.6vw, 20px); line-height: 1.5; }
+.font-controls { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 24px; }
+.font-controls button { font: 500 13px var(--mono); color: var(--on-ink); background: none; border: 1px solid var(--ink-line-2); border-radius: 999px; padding: 6px 12px; cursor: pointer; }
+.font-controls button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--ink); }
 .font-specimen p { margin: 0 0 18px; font-size: clamp(18px, 2.2vw, 28px); line-height: 1.25; overflow-wrap: anywhere; }
 .font-specimen .font-logo { font-size: clamp(48px, 8vw, 104px); line-height: 1; font-feature-settings: 'ss01'; letter-spacing: -.01em; }
 .font-about p { margin: 0 0 16px; }

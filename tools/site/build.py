@@ -533,6 +533,25 @@ def check_docs():
     return manifest, errors
 
 
+
+def brand_font_zips(fonts):
+    """One download per font subset: every style as TTF and WOFF2 plus the licence (reproducible ZIP)."""
+    import zipfile
+    if not fonts.is_dir():
+        return
+    groups = {}
+    for f in sorted(fonts.glob('aiverse_*.*')):
+        if f.suffix in ('.ttf', '.woff2'):
+            groups.setdefault(f.name.split('-', 1)[0], []).append(f)
+    for name, files in groups.items():
+        with zipfile.ZipFile(fonts / f'{name}.zip', 'w', zipfile.ZIP_DEFLATED) as z:
+            for f in files + [fonts / 'LICENSE.txt']:
+                info = zipfile.ZipInfo(f'{name}/{f.name}', date_time=(2026, 12, 5, 0, 0, 0))
+                info.compress_type = zipfile.ZIP_DEFLATED
+                info.external_attr = 0o644 << 16
+                z.writestr(info, f.read_bytes())
+
+
 def cmd_build(args):
     entries, errors = check()
     manifest_docs, doc_errors = check_docs()
@@ -549,6 +568,7 @@ def cmd_build(args):
     if out.exists():
         shutil.rmtree(out)
     shutil.copytree(SITE, out, ignore=shutil.ignore_patterns('manifest.json', 'docs.json', '_layout.html', '_brand.html', 'i18n', '.DS_Store'))
+    brand_font_zips(out / 'brand' / 'fonts')
     manifest = json.loads((SITE / 'manifest.json').read_text(encoding='utf-8'))
     try:
         copy_web_demos(manifest.get('webDemos', {}), out, args.demo_root, ROOT)
