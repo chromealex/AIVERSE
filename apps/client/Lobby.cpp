@@ -9,6 +9,8 @@
 #include <random>
 
 #include "GameClient.h"
+#include "engine/view/game/GameView.h"
+#include "ClientFx.h"
 #include "engine/core/Hash.h"
 #include "engine/data/JsonCompose.h"
 #include "engine/game/Tiles.h"
@@ -309,16 +311,16 @@ void GameClient::startNetMatch() {
         if (sl != human_) bots_.emplace_back(sl, m.seed, AIConfig{});
     mapIndex_ = 0;
     for (size_t i = 0; i < maps_.size(); ++i) if (maps_[i].file == m.map.file) mapIndex_ = i;
-    try { view_.setTerrainDetail(Json::parse(mapText)); } catch (...) {}
+    try { view_->setTerrainDetail(Json::parse(mapText)); } catch (...) {}
     const Json* gm = mod().generatedMap();   // generated maps: world / material of the map the sim was built from
-    if (gm) view_.setTerrainMaterial((*gm)["terrainMaterial"], mod().state(*sim_).grid.w, mod().state(*sim_).grid.h);
-    if (mod().surface(*sim_)) view_.setSimWorld(mod().state(*sim_).surface, mod().state(*sim_).grid, gm ? *gm : Json());   // planets
-    else view_.setWorld(gm && (*gm)["world"].isObject() ? *gm : Json());
-    view_.buildTerrain(*dev_, mod().state(*sim_).grid);
-    sceneFromSim(*sim_, scene_, 0, spectator_ ? 0 : human_);
+    if (gm) view_->setTerrainMaterial((*gm)["terrainMaterial"], mod().state(*sim_).grid.w, mod().state(*sim_).grid.h);
+    if (mod().surface(*sim_)) view_->setSimWorld(mod().state(*sim_).surface, mod().state(*sim_).grid, gm ? *gm : Json());   // planets
+    else view_->setWorld(gm && (*gm)["world"].isObject() ? *gm : Json());
+    view_->buildTerrain(*dev_, mod().state(*sim_).grid);
+    sceneFromSim(*sim_, *scene_, 0, spectator_ ? 0 : human_);
     fitCamera();
     buildMinimap(map);
-    fx_.startMatch(*sim_, spectator_ ? 0 : human_, view_, mod().state(*sim_).grid);
+    fx_->startMatch(*sim_, spectator_ ? 0 : human_, *view_, mod().state(*sim_).grid);
     mode_ = Mode::Normal;
     notices_.clear();
     setScreen(Screen::Playing);
@@ -330,7 +332,7 @@ void GameClient::leaveNetMatch() {
     if (net_) { net_->leaveMatch(); if (!battle_) net_->refreshRooms(); }   // detach before the simulation goes away
     if (battle_) { net_.reset(); battle_ = false; }   // a battle has no lobby to return to
     natureStop();
-    fx_.stopMatch();
+    fx_->stopMatch();
     noticeEvents_.reset();
     city_.reset(); sim_.reset();
     bots_.clear();

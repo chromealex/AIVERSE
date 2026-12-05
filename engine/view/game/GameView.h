@@ -5,6 +5,7 @@
 #include "engine/render/ModelImageUploadTransaction.h"
 #include "engine/render/graph/TextureGraphNativeImageAccess.h"
 #include "engine/view/AppearanceAssetRegistry.h"
+#include "engine/view/game/GameViewTypes.h"
 // LEGACY compatibility adapter for historical RTS/editor scene presentation.
 // Generic game-agnostic View is now <engine/view/View.h> / aiverse::View.
 // Keep genre-specific authoring/overlays here temporarily; do NOT add new
@@ -324,23 +325,7 @@ public:
         return genericRetargetScratchBudgetBytes_;
     }
     size_t genericRetargetScratchCapacityBytes() const noexcept;
-    struct AssetResidencyStats {
-        size_t loadedTypes = 0, cachedModels = 0, gpuTextures = 0, decodedCpuBytes = 0;
-        size_t retiredModels=0,retirementBatches=0,retirementPeak=0;
-        size_t retirementSoftLimit=0;
-        uint64_t estimatedRetiredGpuBytes=0,estimatedRetirementByteLimit=0;
-        uint64_t residentModelKnownBytes=0,sharedTextureRgba8Equivalent=0;
-        size_t uniqueSharedTextures=0,compressedSharedTextures=0;
-        size_t sharedGeometryModels=0;
-        uint64_t retirementTokenFailures=0,retirementFallbackFailures=0;
-        uint64_t retirementFailedFenceBatches=0;
-        size_t unresolvedFailedFences=0;
-        size_t pendingRolledBackImages=0;
-        uint64_t imageRollbackEnqueueFailures=0;
-        uint64_t imageRollbackOrphanBatches=0;
-        uint64_t stagingQueueFailures=0,stagingOrphanModels=0;
-        bool publicationBackpressured=false;
-    };
+    using AssetResidencyStats=GameViewAssetResidencyStats;   // GameViewTypes.h
     // Excludes the terrain, special renderers, FX, dedicated buffers and
     // textures not owned by ModelTextureCache.
     AssetResidencyStats assetResidencyStats() const {
@@ -451,12 +436,7 @@ public:
                                size_t* refreshed=nullptr);
     // Thin compatibility adapter: the shared engine appearance transaction
     // owns publication; this adapter only resolves an already resident choice.
-    struct GraphMaterialTargetInfo {
-        view::LiveAppearanceMaterialTarget identity;
-        std::string modelPath,materialName;
-        int variant=-1;
-        size_t proceduralLive=0,proceduralTombstones=0,pendingImageRetirement=0;
-    };
+    using GraphMaterialTargetInfo=GameViewGraphMaterialTargetInfo;   // GameViewTypes.h
     std::optional<GraphMaterialTargetInfo> graphMaterialTarget(size_t type,size_t choice,size_t material) const;
 #if !defined(NDEBUG)
     // Scalar edits of already-resident plain PBR appearance. No image
@@ -504,7 +484,7 @@ public:
     bool applyCompletedGraphMaterial(size_t type,size_t choice,const view::LiveAppearanceMaterialTarget& target,
         render::texture_graph::TextureGraphGpuOwner& owner,const std::string& scope,const std::string& request,
         std::string* error=nullptr);
-    using GraphImageRootProvider=std::function<bool(const render::Model&,std::vector<std::span<const render::Material>>&)>;
+    using GraphImageRootProvider=GameViewGraphImageRootProvider;   // GameViewTypes.h
     // Explicit external root proof required. The optional host inspection
     // enumerates additional owner roots after the live target is resolved;
     // false refuses reclamation. No reentry or mutation of returned spans.

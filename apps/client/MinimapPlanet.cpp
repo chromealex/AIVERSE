@@ -8,6 +8,8 @@
 #include <cstdlib>
 
 #include "GameClient.h"
+#include "ClientMinimap.h"
+#include "engine/view/game/GameView.h"
 
 namespace aiverse::client {
 
