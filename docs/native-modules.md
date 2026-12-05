@@ -375,3 +375,7 @@ When the current host lacks modules declared by the open project, it returns a d
 ```
 
 Use `native_status` to inspect the project build and `native_build` to build a host containing those modules. Running the check on a compatible host produces its usual simulation result. Omitting the option preserves each tool's existing error handling. Static `balance_stats` reads the authored rules without starting a match.
+
+### Explicit player-view snapshot
+
+A loaded NativeModule can optionally override `Json viewSnapshot(GameCore&, Simulation&, uint8_t viewer) const` for public game presentation. The default is null. View Lua calls `view.native_snapshot("module_id")`; the runtime passes the local viewer and resolves only an actually loaded module. Return an object or null. The owner must bound traversal and explicitly check viewer authorization, fog/visibility and its own disclosure rules. This is not editor inspection, generic ECS reflection, network replication or a command interface. Never return private AI evidence, hidden world state, credentials or provider requests. Never write gameplay state, emit commands or call providers. The dispatcher limits payloads to 16 KiB, depth 8, 1024 nodes, key size 128 and string size 512 bytes before Lua conversion. Native calls are outside the Lua instruction count, so producers should be cheap and avoid unbounded scans. Initial use: the fixed visible spectator Gather Lab HUD. Native/view acceptance pending.
