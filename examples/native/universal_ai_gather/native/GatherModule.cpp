@@ -165,6 +165,19 @@ public:
                 if(community.llmStrategyTicks){
                     sim.registerPersistentComponent<CommunityLlmStrategy>("demo.ai.community.llm-strategy",1);
                     world.add<CommunityLlmStrategy>(agents[0].actor);
+                    const auto speaker=agents[0].actor;
+                    const auto model=aiDefinitionHash(std::span<const AiPlanningDefinition>(&*creativeDefinition,1));
+                    sim.addPersistentLoadValidator("demo.ai.community.llm-strategy",[speaker,model](const World& r,std::string& reason){
+                        if(!r.alive(speaker))return true;
+                        const auto* c=r.tryGetConst<CommunityLlmStrategy>(speaker);
+                        const auto* p=r.tryGetConst<GatherProgress>(speaker);
+                        const auto* b=r.tryGetConst<AiLlmBridgeComponent>(speaker);
+                        if(!c||!p||!b||!validCommunityLlmStrategy(*c)||c->lastTrip>p->accepted||
+                           (c->choice&&(c->model!=model||c->request>b->bridge.lastRequest))){
+                            reason="Community LLM strategy state invalid";return false;
+                        }
+                        return true;
+                    });
                 }
                 installAiLlmReplyCommand(sim,communityLlmReplyCommand);
                 addAiLlmExpirySystem(sim,"demo.ai.community.llm-expiry");
