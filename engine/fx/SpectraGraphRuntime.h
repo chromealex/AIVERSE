@@ -127,6 +127,30 @@ public:
         return gpuActive()&&gpu_.setVolumeLight(direction,color);
     }
     bool prepareVolumeSort(){return gpuActive()&&gpu_.prepareVolumeSort();}
+    bool liveVolumeAppearanceEligible() const noexcept {
+        return gpuActive()&&gpu_.liveVolumeAppearanceEligible();
+    }
+    bool liveCoupledAppearanceEligible(bool depthAware) const noexcept {
+        return !sharedWorld_&&gpuActive()&&gpu_.liveCoupledAppearanceEligible(depthAware);
+    }
+    bool drawLiveCoupled(const fx::FxFog& fog,const fx::LiveFxAppearance& appearance){
+        if(!liveCoupledAppearanceEligible(false)||!ComputeParticles::validLiveVolumeAppearance(appearance))return false;
+        gpu_.draw(fog,appearance);
+        return gpu_.stats().drawCalls!=0;
+    }
+    bool drawLiveCoupledDepth(gfx::TextureHandle depth,const fx::LiveFxAppearance& appearance){
+        return liveCoupledAppearanceEligible(true)&&ComputeParticles::validLiveVolumeAppearance(appearance)&&
+               gpu_.drawWithVolumeDepth(depth,{},appearance)&&gpu_.stats().drawCalls!=0;
+    }
+    bool drawLiveVolume(const fx::FxFog& fog,const fx::LiveFxAppearance& appearance){
+        if(!liveVolumeAppearanceEligible()||!ComputeParticles::validLiveVolumeAppearance(appearance))return false;
+        gpu_.draw(fog,appearance);
+        return gpu_.stats().drawCalls!=0;
+    }
+    bool drawLiveVolumeDepth(gfx::TextureHandle depth,const fx::LiveFxAppearance& appearance){
+        return liveVolumeAppearanceEligible()&&ComputeParticles::validLiveVolumeAppearance(appearance)&&
+               gpu_.drawWithVolumeDepth(depth,{},appearance)&&gpu_.stats().drawCalls!=0;
+    }
     bool drawWithVolumeDepth(gfx::TextureHandle depth,const fx::FxFog& fog={}){
         if(!gpuActive()||!gpu_.drawWithVolumeDepth(depth,fog)){reason_=gpu_.reason();return false;}
         return true;

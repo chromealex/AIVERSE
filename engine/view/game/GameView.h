@@ -437,6 +437,35 @@ public:
         size_t proceduralLive=0,proceduralTombstones=0,pendingImageRetirement=0;
     };
     std::optional<GraphMaterialTargetInfo> graphMaterialTarget(size_t type,size_t choice,size_t material) const;
+#if !defined(NDEBUG)
+    // Scalar edits of already-resident plain PBR appearance. No image
+    // ownership change, no animation reset, exact optimistic publication.
+    struct ScalarPbrState {
+        view::LiveAppearanceMaterialTarget identity;
+        std::array<float,3> color{};
+        float roughness{},metallic{};
+    };
+    std::optional<ScalarPbrState> scalarPbrState(size_t type,size_t choice,size_t material) const;
+    // Retains original material generation pins for the lifetime of a
+    // preview. Host must keep the original model owner alive and re-resolve
+    // exact publication on restore; never restore into a replacement model.
+    std::optional<render::Material> livePatchMaterialCopy(size_t type,size_t choice,
+        const view::LiveAppearanceMaterialTarget& target) const;
+    bool publishLivePatchCpuTextures(size_t type,size_t choice,
+        const view::LiveAppearanceMaterialTarget& target,const render::texture_graph::Program& program,
+        const std::vector<render::Image>& images,std::string_view generation);
+    // Shader preview uses the same resident appearance identity, but may
+    // retain an existing graph. Warm the complete candidate material vector
+    // using the renderer's existing asynchronous pipeline validator.
+    std::optional<render::Material> livePatchShaderMaterialCopy(size_t type,size_t choice,
+        const view::LiveAppearanceMaterialTarget& target) const;
+    render::Renderer3D::PipelineWarmStatus warmLivePatchShaderMaterial(size_t type,size_t choice,
+        const view::LiveAppearanceMaterialTarget& target,const render::Material& candidate);
+    bool restoreLivePatchMaterial(size_t type,size_t choice,
+        const view::LiveAppearanceMaterialTarget& target,const render::Material& original);
+    bool publishScalarPbr(size_t type,size_t choice,const view::LiveAppearanceMaterialTarget& target,
+                          const std::array<float,3>& color,float roughness,float metallic);
+#endif
     // Exact appearance identity, owner-thread and synchronous borrow only.
     // The scope must be released before the next mutation/frame/shutdown.
     render::texture_graph::NativeGraphImageRead readGraphMaterialImage(

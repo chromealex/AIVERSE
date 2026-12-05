@@ -5,6 +5,7 @@
 #include "../sim/CameraRigComponents.h"
 #include "CameraRailPath.h"
 #include "CameraBehavior.h"
+#include "CameraShoulder.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -77,10 +78,11 @@ inline CameraPhysicalLens cameraPhysicalLens(const CameraLensComponent& l) {
         float(l.iso.toDouble())};
 }
 class CameraRigEvaluator {
-    struct State { float3 pos{}; quat rotation{}; bool initialized=false; CameraFollow follow; Camera followCam; };
+    struct State { float3 pos{}; quat rotation{}; bool initialized=false; CameraFollow follow; Camera followCam; CameraShoulder shoulder; Entity shoulderTarget=kNullEntity; };
     std::unordered_map<uint64_t,State> state_;
     const World* source_=nullptr;
 public:
+    lib::gameplay::camera::SweepQuery shoulderSweep;
     void reset(){source_=nullptr;state_.clear();}
     void forget(Entity e){state_.erase(e.packed());}
 
@@ -105,7 +107,8 @@ public:
                                    rig->mode==CameraRigMode::Orbit ||
                                    rig->mode==CameraRigMode::LookAt ||
                                    rig->mode==CameraRigMode::Chase ||
-                                   rig->mode==CameraRigMode::FirstPerson;
+                                   rig->mode==CameraRigMode::FirstPerson ||
+                                   rig->mode==CameraRigMode::Shoulder;
             quat targetRotation{};
             if (needsTarget) {
                 const auto* xf=world.tryGetConst<WorldTransform>(rig->target);
@@ -155,6 +158,28 @@ public:
                 const Camera c=chaseCamera(target,heading,chase);
                 desired=c.eye();
                 orientation=cameraLookRotation(desired,c.target);
+            } else if(rig->mode==CameraRigMode::Shoulder) {
+                auto& cached=state_[view.entity.packed()];
+                auto& body=cached.shoulder;
+                if(cached.shoulderTarget!=rig->target){body.reset();cached.shoulderTarget=rig->target;}
+                body.enabled=true;
+                body.left=rig->offset.x<Fixed{};
+                body.profile.shoulder=std::abs(float(rig->offset.x.toDouble()));
+                body.profile.height=float(rig->offset.y.toDouble());
+                body.profile.distance=std::max(.1f,float(rig->distance.toDouble()));
+                body.profile.minDistance=std::min(.6f,body.profile.distance);
+                const auto forward=targetRotation.rotate({0,0,1});
+                constexpr float tau=6.28318530718f;
+                Camera result=view.camera;
+                if(!body.evaluate(target,(std::atan2(forward.x,forward.z)+float(rig->yaw.toDouble()))/tau,
+                                  float(rig->pitch.toDouble())/tau,dt,shoulderSweep,result)) {
+                    desired=target+float3{0,body.profile.height,0};
+                    orientation=cameraLookRotation(desired,desired+forward);
+                } else {
+                    desired=result.eye();
+                    orientation=cameraLookRotation(desired,result.target);
+                }
+                followBody=true;
             } else if(rig->mode==CameraRigMode::FirstPerson) {
                 constexpr float pi=3.14159265358979f;
                 desired=target+targetRotation.rotate(cameraEcsPos(rig->offset));

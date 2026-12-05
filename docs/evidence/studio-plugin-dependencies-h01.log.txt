@@ -1,0 +1,4 @@
+Installed plugins/medical-sdk Restart Studio and MCP.
+Installed plugins/medical-sdk Restart Studio and MCP.
+Removed plugins/medical-sdk Restart Studio and MCP.
+PASS download, offline install, checksums, rollback, crash recovery, update, downgrade refusal, removal, GitHub tags

@@ -160,8 +160,9 @@
           "textEn": "Forest and meadow scenes have been tested on Metal. Large editor scenes still need frame-time measurements."
         },
         {
-          "status": "planned",
+          "status": "in-progress",
           "target": null,
+          "id": "studio-forest-stream",
           "title": "Стриминг и коллизии деревьев в сценах из генератора Studio",
           "titleEn": "Tree streaming and collisions in scenes from the Studio generator",
           "text": "Деревья можно создавать в Studio. Предстоит проверить, как при перемещении по большой сцене подгружаются деревья и их коллизии.",
@@ -518,10 +519,11 @@
         {
           "status": "in-progress",
           "target": null,
+          "id": "physis-fire-detail",
           "title": "Реалистичный огонь",
-          "text": "Наземный огонь и огненные вихри используют анимированное пламя. Вблизи ещё заметны края частиц. В работе искры, угли и детали пламени мельче ячейки PHYSIS.",
+          "text": "Наземный огонь и огненные вихри используют анимированное пламя. Дорабатываем тление углей, движение искр, детализацию пламени на мелкой сетке и границы кадров анимации.",
           "titleEn": "Realistic fire",
-          "textEn": "Ground fires and fire whirls use animated flames. Particle edges remain visible up close. Sparks, embers and flame detail finer than a PHYSIS cell are in progress."
+          "textEn": "Ground fires and fire whirls use animated flames. Work continues on cooling embers, spark motion, flame detail on small cells and filtering along animation frame edges."
         }
       ],
       "taglineEn": "A living environment: wind, fire, earth",
@@ -679,8 +681,8 @@
           "id": "nereid-ocean-acceptance",
           "title": "Приёмка LOD океана для больших миров",
           "titleEn": "Ocean LOD acceptance for large worlds",
-          "text": "Проверили вид из-под воды и стыки с берегом в редакторе. На Galaxy A05s в сцене с океаном радиусом 6 км после прогрева получили 14,9–15,3 кадра/с вместо 14 при 1200 × 540. Без океана та же сцена даёт 56 кадров/с. Отрисовку воды нужно ускорить.",
-          "textEn": "Underwater views and shoreline joins passed review in the native renderer and editor. With a 6 km ocean, the 1200 × 540 Galaxy A05s scene now runs at 14.9–15.3 fps after warmup, up from 14 fps. The same scene without the ocean runs at 56 fps. Water rendering still needs optimization."
+          "text": "Проверили вид из-под воды и стыки с берегом в редакторе. На Galaxy A05s в сцене с океаном радиусом 6 км после прогрева получили 14,9–15,3 кадра/с вместо 14 при 1200 × 540. Без океана та же сцена даёт 56 кадров/с. В рабочей ветке добавлены отсечение, объединение диапазонов и экспериментальный Shader LOD. Реализован автоматический выбор по классу GPU; включение на устройствах требует реальной приёмки. Добавлен эксперимент адаптивной оптики дальнего океана с сохранением базовой береговой маски; проверка на реальных GPU ещё не проведена. Добавлен эксперимент полноразмерного переноса непрозрачного цвета и глубины на GPU и отказа от захвата при невидимой воде; полная приёмка впереди. Новые показатели FPS ещё не измерены.",
+          "textEn": "Underwater views and shoreline joins passed review in the native renderer and editor. With a 6 km ocean, the 1200 × 540 Galaxy A05s scene now runs at 14.9–15.3 fps after warmup, up from 14 fps. The same scene without the ocean runs at 56 fps. The working branch adds range culling, batching and experimental Shader LOD. Automatic GPU-tier selection is implemented; device promotion requires native acceptance. Experimental adaptive distant-ocean optics are implemented with the basic shoreline mask preserved; physical GPU validation remains pending. Full-resolution native color/depth transfer and invisible-water capture demand candidates are implemented; full acceptance pending. New FPS measurements are pending."
         },
         {
           "status": "done",
@@ -780,19 +782,21 @@
       "roadmap": [
         {
           "id": "strata-metal-mesh",
-          "status": "in-progress",
-          "target": null,
+          "status": "done",
           "title": "Подготовка STRATA в редакторе и групповой запуск Mesh Shaders на Metal",
-          "titleEn": "Editor-cooked STRATA, meshlet reuse and instanced Metal mesh dispatch"
+          "titleEn": "Editor-cooked STRATA, meshlet reuse and instanced Metal mesh dispatch",
+          "date": "2026-12-04",
+          "text": "Редактор сохраняет подготовленные кластеры вместе со сценой. На Metal одинаковые объекты можно отрисовать одной группой. На M3 Ultra кадры с Mesh Shaders и обычной индексной отрисовкой совпали.",
+          "textEn": "The editor saves prepared clusters with the scene. Metal can draw repeated objects in groups. On M3 Ultra, mesh shader frames matched indexed rendering pixel for pixel."
         },
         {
           "id": "strata-two-pass-hiz",
-          "status": "in-progress",
-          "target": null,
+          "status": "done",
           "title": "Двухпроходное GPU-отсечение по глубине Hi-Z на Metal и Vulkan",
           "titleEn": "Two-pass GPU occlusion with temporal Hi-Z on Metal and Vulkan",
-          "text": "Группировка видимых экземпляров LOD на GPU с сохранением порядка в обоих проходах Metal.",
-          "textEn": "Encode ordered visible LOD instances on the GPU in both Metal passes."
+          "text": "Первый проход использует глубину прошлого кадра. Второй проверяет скрытые объекты ещё раз по текущему кадру. На Metal и Vulkan проверили появление объекта из-за преграды и потерю данных глубины.",
+          "textEn": "The first pass uses depth from the previous frame. The second rechecks hidden objects against current depth. Metal and Vulkan tests covered objects emerging from behind obstacles and missing depth data.",
+          "date": "2026-12-04"
         },
         {
           "id": "impostor-mask-authoring",
@@ -979,6 +983,7 @@
         "Делить экран между игроками или камерами, у каждой — свои постэффекты и видимые слои."
       ],
       "roadmap": [
+        {"id": "medical-synthetic", "status": "done", "title": "Синхронные кадры и разметка для исследований", "titleEn": "Synchronized research frames and annotations", "date": "2026-12-03"},
         {
           "status": "done",
           "date": "2026-11-24",
@@ -1041,10 +1046,11 @@
         },
         {
           "status": "in-progress",
+          "id": "lens-openxr",
           "title": "Стерео и OpenXR",
           "titleEn": "Stereo and OpenXR",
-          "text": "Стерео-пары из одной камеры и глаза по данным XR-рантайма (поза и углы обзора) отрисованы на Metal. Осталось подключить OpenXR: swapchain шлема, отправку кадра и репроекцию; на шлеме ещё не запускалось.",
-          "textEn": "Stereo pairs from one camera and eyes from XR runtime data (pose and field-of-view angles) are rendered on Metal. OpenXR is still to be connected: headset swapchain, frame submission and reprojection; nothing has run on a headset yet."
+          "text": "Стерео-пары из одной камеры и глаза по данным XR-рантайма (поза и углы обзора) отрисованы на Metal. Для Windows и OpenGL добавлена передача стереопары в OpenXR. Проверка на шлеме ещё не проведена.",
+          "textEn": "Stereo pairs from one camera and eyes from XR runtime data (pose and field-of-view angles) are rendered on Metal. Windows OpenGL can submit the stereo pair to OpenXR. Headset validation is pending."
         },
         {
           "status": "done",
@@ -1073,10 +1079,11 @@
         {
           "status": "in-progress",
           "target": null,
+          "id": "lens-shoulder",
           "title": "Камера от третьего лица для персонажей",
           "titleEn": "Third-person camera for characters",
-          "text": "Для камеры за плечом готовы расчёт расстояния и обход препятствий. Осталось связать её с управлением персонажем в клиенте FPS и проверить прицел.",
-          "textEn": "The shoulder camera supports distance control and obstacle avoidance. Integration with FPS character controls and crosshair alignment remain open."
+          "text": "Камера за плечом следует за персонажем и приближается к нему у препятствий. В Studio добавлен выбор стороны через смещение камеры. Проверка в игре продолжается.",
+          "textEn": "The shoulder camera follows the character and moves closer near obstacles. A signed offset in Studio selects the side. In-game validation is pending."
         },
         {
           "status": "in-progress",
@@ -1169,6 +1176,23 @@
         "Брать готовых персонажей MetaHuman и сразу настраивать их внешность в Studio."
       ],
       "roadmap": [
+        {"id": "pulse", "status": "done", "title": "Связанные показатели", "titleEn": "Pulse variables", "date": "2026-12-03"},
+        {"id": "neuron", "status": "done", "title": "Сигналы в атласе", "titleEn": "Atlas signals", "date": "2026-12-03"},
+        {"id": "virtual-patient", "status": "done", "title": "Виртуальный пациент", "titleEn": "Virtual patient", "date": "2026-12-03"},
+        {"id": "clinical-scenarios", "status": "done", "title": "Учебные случаи", "titleEn": "Clinical scenarios", "date": "2026-12-03"},
+        {"id": "motion-compare", "status": "done", "title": "Сравнение движений", "titleEn": "Motion comparison", "date": "2026-12-03"},
+        {"id": "range-balance", "status": "done", "title": "Диапазон движений и равновесие", "titleEn": "Range and balance", "date": "2026-12-03"},
+        {"id": "adaptive-exercises", "status": "done", "title": "Конструктор упражнений", "titleEn": "Adaptive exercise editor", "date": "2026-12-03"},
+        {"id": "progress-replay", "status": "done", "title": "История и синхронный повтор", "titleEn": "Progress replay", "date": "2026-12-03"},
+        {"id": "sensor", "status": "in-progress", "title": "Запись данных датчиков", "titleEn": "Sensor recording", "target": null},
+        {"id": "body-tracking", "status": "done", "title": "Отслеживание суставов и калибровка", "titleEn": "Joint tracking and calibration", "date": "2026-12-03"},
+        {"id": "kinetica", "status": "done", "title": "Анализ сегментов и опоры", "titleEn": "Body segments and contact analysis", "date": "2026-12-03"},
+        {"id": "body-mirror", "status": "done", "title": "Зеркало движений", "titleEn": "Body mirror", "date": "2026-12-03"},
+        {"id": "multi-sensor", "status": "done", "title": "Синхронизация датчиков", "titleEn": "Sensor synchronization", "date": "2026-12-03"},
+        {"id": "anima", "status": "done", "title": "Анатомические слои и измерения", "titleEn": "Anatomical layers and measurements", "date": "2026-12-03"},
+        {"id": "anima-rig", "status": "done", "title": "Привязка внутренних слоёв к скелету", "titleEn": "Skeletal binding for internal layers", "date": "2026-12-03"},
+        {"id": "vital", "status": "done", "title": "Воспроизводимые реакции человека", "titleEn": "Replayable human responses", "date": "2026-12-03"},
+        {"id": "atlas", "status": "in-progress", "title": "Уроки анатомии, экзамен и XR", "titleEn": "Anatomy lessons, exam and XR", "target": null},
         {"id": "museum-vivid-shading", "status": "in-progress", "title": "Волосы и глаза персонажей в музее", "titleEn": "Museum character hair and eyes", "target": null},
         {
           "status": "done",
@@ -1229,6 +1253,90 @@
           "titleEn": "VIVID Creator: appearance editor",
           "textEn": "Character editor in Studio: face blending and sculpting, age, height, wardrobe, makeup, hairstyles, crowd variants and character packages.",
           "date": "2026-11-21"
+        },
+        {
+          "id": "vivid-face-motion", "status": "done", "date": "2026-12-04",
+          "title": "Артикуляция и мимика VIVID", "titleEn": "VIVID speech and expression",
+          "text": "Сравнить портреты в Studio и добавить актёрам движения губ, челюсти, бровей, щёк и нижних век с плавной сменой эмоций и мимическими складками. Проверять движения по последовательным кадрам Studio. Разделить настройку эмали и влажности языка. Затемнять полость рта по движению губ.",
+          "textEn": "Compare portraits, blend expressions during playback and add cheek and eyelid folds. Review motion in consecutive Studio frames. Separate enamel and tongue controls. Shade the mouth from animated lip separation."
+        },
+        {
+          "id": "vivid-portrait-realism", "status": "done", "date": "2026-12-04",
+          "title": "Детали портретов VIVID", "titleEn": "VIVID portrait refinements",
+          "text": "Сгладить силуэт головы, сделать пряди тоньше, смягчить блики глаз и тень верхнего века. Разделить волоски бровей и ресницы. Уточнить освещение склеры и добавить объёмный край века, следующий за мимикой. Скорректировать раскрытие век в покое и ход моргания. Создать индивидуальные рисунки бровей для всех 14 лиц. Уточнить цвет кожи, поры и складки лба. Защитить заголовок Character Creator от перекрытия кнопками окна macOS. Центрировать вид лица по глазам персонажа. Смягчить переход от кожи к волосам у висков. Сгладить завитки и разделить широкие пряди. Разделить отражения на роговице и склере, смягчить край нижнего века. Добавить волокна радужки и неоднородный оттенок белка. Смягчить переход от белка к коже нижнего века. Уточнить рельеф щёк и носогубной области.",
+          "textEn": "Refine the head silhouette, narrow hair layers, soften eye highlights and lid shading and separate brow and lash fibres. Refine sclera light and fit a curved eyelid margin to each facial pose. Tune resting aperture and blink travel. Fit individual eyebrow textures to all 14 portraits. Refine regional complexion, pores and forehead folds. Keep Character Creator clear of macOS window controls. Frame portraits by the eye joints. Feather the hairline at the temples. Smooth curls and separate wide locks. Differentiate corneal and scleral reflections and soften lower lid contact. Add layered iris fibres and local scleral tint. Soften the transition to lower eyelid skin. Refine cheek texture and nasolabial relief."
+        },
+        {
+          "id": "vivid-creator-finish", "status": "done", "date": "2026-12-04",
+          "title": "Глаза и перенос внешности VIVID", "titleEn": "VIVID eyes and appearance transfer",
+          "text": "Настроить радужку, зрачок, влажность, отражения роговицы и движение глаз. Сохранять черты лица при переносе персонажа.",
+          "textEn": "Tune iris, pupil, wetness, corneal reflections and eye motion. Preserve facial identity across creator and patient previews."
+        },
+        {
+          "id": "vivid-skin-detail", "status": "done", "date": "2026-12-04",
+          "title": "Микрорельеф кожи VIVID", "titleEn": "VIVID skin microdetail",
+          "text": "Создать индивидуальные карты пор, складок и шероховатости для 14 портретов. Сохранить фактуру при уменьшении.",
+          "textEn": "Generate individual pore, crease and roughness maps for 14 portraits and preserve detail at reduced scale."
+        },
+        {
+          "id": "vivid-hair-motion", "status": "done", "date": "2026-12-04",
+          "title": "Движение и освещение волос VIVID", "titleEn": "VIVID hair motion and lighting",
+          "text": "Смягчить линию роста волос, направить блики вдоль прядей и учитывать плечи при движении.",
+          "textEn": "Feather the hairline, orient highlights along locks and account for shoulder contact."
+        },
+        {
+          "id": "vivid-hair-geometry", "status": "done", "date": "2026-12-04",
+          "title": "Геометрия причёсок VIVID", "titleEn": "VIVID hair geometry",
+          "text": "Подогнать пряди к форме головы, добавить тонкие волоски на лбу и висках и разделить силуэты пяти причёсок и смягчить тонкие пряди на расстоянии.",
+          "textEn": "Fit five hairstyles to editable heads and filter thin strands using their projected width."
+        },
+        {
+          "id": "vivid-portrait-detail", "status": "done", "date": "2026-12-04",
+          "title": "Детализация портретов VIVID", "titleEn": "VIVID portrait detail",
+          "text": "Сохранить структуру прядей, настроить кожу и радужку и сократить паузы при первой загрузке.",
+          "textEn": "Retain hair texture, tune skin and iris optics and reduce cold load stalls."
+        },
+        {
+          "id": "vivid-actors", "status": "done", "date": "2026-12-04",
+          "title": "Персонажи VIVID в полный рост", "titleEn": "Full-body VIVID characters",
+          "text": "Соединить портреты с анимированным телом, одеждой и материалами глаз, кожи и волос.",
+          "textEn": "Fit portrait shapes to a clothed animated body and tune eyes, skin and hair."
+        },
+        {
+          "id": "vivid-heads",
+          "status": "done",
+          "date": "2026-12-04",
+          "title": "Библиотека голов VIVID",
+          "titleEn": "VIVID head library",
+          "text": "Смешивать разные формы головы, сохраняя индивидуальную геометрию глаз, носа и губ. Сравнивать лица при одинаковом освещении.",
+          "textEn": "Blend different head shapes and compare eye, nose and lip geometry under matching light."
+        },
+        {
+          "id": "vivid-skin",
+          "status": "done",
+          "date": "2026-12-03",
+          "title": "Генератор кожи VIVID",
+          "titleEn": "VIVID skin generator",
+          "text": "Создавать варианты кожи и образы персонажей с настраиваемыми чертами лица, волосами и глазами.",
+          "textEn": "Generate skin and blend character presets with editable faces, hair and eyes."
+        },
+        {
+          "id": "vivid-shape",
+          "status": "done",
+          "date": "2026-12-03",
+          "title": "Редактор пропорций лица и тела",
+          "titleEn": "Face and body proportions",
+          "text": "Настроить профиль лица и силуэт тела, сохранить пропорции и лепку для выбранной модели.",
+          "textEn": "Shape the facial profile and body silhouette and save proportions and sculpt strokes for the selected model."
+        },
+        {
+          "id": "vivid-portrait",
+          "status": "done",
+          "date": "2026-12-03",
+          "title": "Естественные волосы и брови в VIVID Creator",
+          "titleEn": "Natural hair and eyebrows in VIVID Creator",
+          "text": "Учитывать возраст при генерации седины, отдельно настраивать брови, улучшить блики, прозрачность прядей и линию роста волос. Сохранять причёску и цвет в пресете.",
+          "textEn": "Use age when generating gray hair, adjust eyebrows independently, refine highlights, strand transparency and the hairline, and retain hairstyle and color in presets."
         }
       ],
       "taglineEn": "Digital humans",
@@ -1361,6 +1469,7 @@
         {
           "status": "in-progress",
           "date": "2026-11-29",
+          "id": "planar-mirrors",
           "title": "Плоские зеркала на стенах и потолках",
           "titleEn": "Planar mirrors on walls and ceilings",
           "text": "На Mac с Metal в зеркале видны предметы перед ним, а объекты за стеной скрыты. Остаётся сравнить изображение на другом аппаратном GPU.",
@@ -1545,6 +1654,16 @@
           "titleEn": "Discover native sky when authoring a map"
         },
         {
+          "id": "prisma-ao-resolve", "status": "in-progress", "title": "Равномерное затенение у стыков поверхностей", "titleEn": "Depth-aligned ambient occlusion reconstruction", "date": "2026-12-04"
+        },
+        {
+          "id": "prisma-local-fog-project",
+          "status": "in-progress",
+          "date": "2026-12-04",
+          "title": "Локальное рассеяние света из проекта в Studio и плеере",
+          "titleEn": "Local scattering volumes for Studio and player projects"
+        },
+        {
           "id": "night-sky",
           "status": "done",
           "date": "2026-12-02",
@@ -1708,10 +1827,11 @@
         {
           "status": "in-progress",
           "target": null,
+          "id": "spectrafx-evolution-parity",
           "title": "Одинаковое воспроизведение эффектов на CPU и GPU",
           "titleEn": "Consistent CPU and GPU effect playback",
-          "text": "На Metal при переключении между CPU и GPU совпало число живых частиц на каждом из 90 кадров. Остаются другие графические платформы и эффекты за пределами базового набора эмиттеров.",
-          "textEn": "CPU and GPU playback on Metal matched live particle counts across 90 frames. Other graphics backends and effects beyond the basic emitter set remain open."
+          "text": "На Metal и Vulkan (Galaxy A05s) проверили движение 4 096 частиц за 180 кадров, включая повторное появление. На обоих устройствах результат совпал с CPU по возрасту и составу активных частиц. Сортировка по глубине и обратная связь при столкновениях на GPU пока доступны только на Metal.",
+          "textEn": "On Metal and Vulkan (Galaxy A05s), 4,096 particles ran for 180 frames with respawns. Both devices matched the CPU reference for age and active particle identities. GPU depth sorting and collision feedback still require Metal."
         },
         {
           "status": "done",
@@ -2088,6 +2208,28 @@
     },
     {
       "id": "physics",
+      "roadmap": [
+        {"id": "tissue", "status": "done", "title": "Тетраэдральные образцы", "titleEn": "Tetrahedral samples", "date": "2026-12-03"},
+        {"id": "tissue-materials", "status": "done", "title": "Слоистые материалы", "titleEn": "Layered materials", "date": "2026-12-03"},
+        {"id": "haptic", "status": "in-progress", "title": "Тактильные сигналы", "titleEn": "Haptic feedback", "target": null},
+        {"id": "physical-units", "status": "done", "title": "Физические единицы", "titleEn": "Physical units", "text": "Преобразование величин с проверкой размерности и диапазона.", "textEn": "Convert quantities with dimension and range checks.", "date": "2026-12-03"},
+        {"id": "coordinate-frames", "status": "done", "title": "Системы координат и калибровка", "titleEn": "Coordinate frames and calibration", "date": "2026-12-03", "text": "Преобразования точек и смещений между системами, калибровка по четырём точкам и история по тикам.", "textEn": "Point and displacement transforms, four-point calibration and tick-indexed history."},
+        {"id": "time-series", "status": "done", "title": "Временные ряды и синхронизация каналов", "titleEn": "Time series and channel synchronization", "date": "2026-12-03", "text": "Запись каналов с разной частотой, синхронные графики с пропусками, обмен данными в AITS1.", "textEn": "Record channels at different rates, inspect synchronized traces with gaps and exchange AITS1 data."},
+        {"id": "volume", "status": "done", "title": "Объёмные данные", "titleEn": "Volume data", "date": "2026-12-03"},
+        {"id": "volume-renderer", "status": "done", "title": "Срезы и объёмный рендеринг", "titleEn": "Slices and volume rendering", "date": "2026-12-03"},
+        {"id": "medical-import", "status": "done", "title": "Локальный импорт DICOM и NIfTI", "titleEn": "Local DICOM and NIfTI import", "date": "2026-12-03"},
+        {"id": "segment", "status": "done", "title": "Сегментация объёмов", "titleEn": "Volume segmentation", "date": "2026-12-03"},
+        {"id": "fusion", "status": "done", "title": "Совмещение объёмов", "titleEn": "Volume registration", "date": "2026-12-03"},
+        {"id": "chronos", "status": "done", "title": "Динамика исследований", "titleEn": "Longitudinal comparison", "date": "2026-12-03"},
+        {"id": "checkpoint", "status": "done", "date": "2026-12-03", "title": "Контрольные точки симуляции", "titleEn": "Simulation checkpoints", "target": null},
+        {"id": "timebranch", "status": "done", "date": "2026-12-03", "title": "Ветвление записей", "titleEn": "Timeline branches", "target": null},
+        {"id": "debrief", "status": "done", "date": "2026-12-03", "title": "Разбор сценария", "titleEn": "Scenario debrief", "target": null},
+        {"id": "clinical-workspace", "status": "done", "title": "Оформление окон Medical SDK", "titleEn": "Medical SDK workspace", "date": "2026-12-03"},
+        {"id": "measure", "status": "done", "title": "Пространственные измерения", "titleEn": "Spatial measurements", "date": "2026-12-03"},
+        {"id": "section", "status": "done", "title": "Сечения модели", "titleEn": "Model sections", "date": "2026-12-03"},
+        {"id": "xray", "status": "done", "title": "Просмотр вложенных оболочек", "titleEn": "Nested shell inspection", "date": "2026-12-03"},
+        {"id": "annotate", "status": "done", "title": "Привязанные заметки", "titleEn": "Anchored annotations", "date": "2026-12-03"}
+      ],
       "name": "Физика и ткань",
       "nameEn": "Physics and cloth",
       "doc": "docs/physics.md",
@@ -2545,6 +2687,9 @@
       "nameEn": "Roads and the city",
       "doc": "docs/city-planner.md",
       "roadmap": [
+        {"id": "simulation-lab", "status": "done", "title": "Сравнение планировок на общих потоках", "titleEn": "Layout comparison with shared arrivals", "date": "2026-12-03"},
+        {"id": "hospital-flow", "status": "done", "title": "Очереди, смены и резервирование ресурсов", "titleEn": "Queues, shifts and resource bookings", "date": "2026-12-03"},
+        {"id": "hospital", "status": "done", "title": "Маршруты и доступность в больнице", "titleEn": "Hospital routes and accessibility", "date": "2026-12-03"},
         {
           "status": "done",
           "title": "Стили построек: здания в сеттинге из файла стиля (первый — sci-fi в духе RTS)",
@@ -3296,6 +3441,49 @@
       ],
       "roadmap": [
         {
+          "id": "aiverse-agent-bridge",
+          "title": "Agent Bridge — связь Debug-билдов с AI-агентами",
+          "titleEn": "Agent Bridge — connect Debug builds to AI agents",
+          "text": "Общие сессии, замечания MARKUP и доставка LivePatch через MCP и защищённый API.",
+          "textEn": "Shared sessions, MARKUP feedback and LivePatch delivery through MCP and authenticated API.",
+          "status": "in-progress"
+        },
+        {
+          "id": "aiverse-livepatch",
+          "title": "LivePatch — обновление запущенного Debug-билда",
+          "titleEn": "LivePatch — update a running Debug build",
+          "text": "Проверяемые транзакции патчей на паузе, предпросмотр и откат без потери игровой сессии.",
+          "textEn": "Validated patch transactions while paused, preview and rollback without losing the play session.",
+          "status": "in-progress"
+        },
+        {
+          "id": "aiverse-markup",
+          "title": "MARKUP — визуальные задачи агентам",
+          "titleEn": "MARKUP — visual feedback for agents",
+          "text": "Разметка игрового кадра с привязкой к контексту движка и передачей задач агенту.",
+          "textEn": "Annotate a game frame with engine context and hand off feedback to an agent.",
+          "status": "in-progress"
+        },
+        {
+          "id": "studio-preview-sessions",
+          "title": "Независимые нативные preview-сессии",
+          "titleEn": "Independent native preview sessions",
+          "text": "Изолированное владение камерой, документом, кадрами и выбором объектов для расширений Studio.",
+          "textEn": "Isolated camera, document, frame and object selection ownership for Studio extensions.",
+          "status": "in-progress",
+          "target": null
+        },
+        {
+          "id": "ui-geometry-buffer-reuse",
+          "status": "in-progress",
+          "date": "2026-12-04",
+          "target": null,
+          "title": "Интерфейс переиспользует буферы геометрии на GL",
+          "titleEn": "The UI reuses its geometry buffers on the GL backends",
+          "text": "Интерфейс переиспользует буферы геометрии на GL.",
+          "textEn": "RmlUi compiles new geometry for every changed text, and each new GL buffer is a checked allocation: a synchronous glGetError in WebGL. Released buffers are kept by size class and written again; a match in Chrome goes from 13.2 to 17.7 fps on a Galaxy S7 and from 25.1 to 38.0 fps on a OnePlus Nord 2."
+        },
+        {
           "id": "studio-windows-session-end",
           "status": "done",
           "date": "2026-12-02",
@@ -3340,20 +3528,22 @@
           "textEn": "A tab can open in a separate WebView2 window and return to the dock. Studio restores the window on relaunch."
         },
         {
-          "status": "planned",
+          "status": "in-progress",
           "target": null,
+          "id": "studio-windows-drop",
           "title": "Перетаскивание файлов и ассетов на Windows",
           "titleEn": "Dragging files and assets on Windows",
           "text": "Из Проводника в Assets и из Assets в сцену.",
           "textEn": "From Explorer into Assets and from Assets into the Scene."
         },
         {
-          "status": "planned",
+          "status": "in-progress",
           "target": null,
+          "id": "studio-windows-gl",
           "title": "Режим без Vulkan на Windows",
           "titleEn": "A mode without Vulkan on Windows",
-          "text": "Окна сцены и игры в Windows пока требуют Vulkan.",
-          "textEn": "Scene and Game views on Windows currently require Vulkan."
+          "text": "Для сцены и игры добавлен запуск через OpenGL 3.3, если Vulkan недоступен. Проверка на Windows продолжается.",
+          "textEn": "Scene and Game can fall back to OpenGL 3.3 when Vulkan is unavailable. Windows validation is pending."
         },
         {
           "status": "done",
@@ -3375,8 +3565,8 @@
           "id": "studio-play-review",
           "title": "Безопасный перенос изменений из Play",
           "titleEn": "Play Mode change review",
-          "text": "В локальной игре на паузе можно просмотреть изменения карты, применить их один раз и отменить. На Mac проверены 11 удалений и восстановление карты. Для сессий Actor пока доступен просмотр реестра.",
-          "textEn": "A paused local game supports reviewing map changes, applying them once and undoing them. On Mac, eleven deletions and map restoration were verified. Actor sessions currently support ledger inspection.",
+          "text": "В локальной игре на паузе можно просмотреть изменения карты, применить их один раз и отменить. На Mac проверены 11 удалений и восстановление карты. Для персонажей в локальной игре готовится перенос позиции игрока в точку появления.",
+          "textEn": "A paused local game supports reviewing map changes, applying them once and undoing them. On Mac, eleven deletions and map restoration were verified. Moving the player’s spawn point to their current local position is in development.",
           "status": "in-progress"
         },
         {
@@ -3605,12 +3795,13 @@
           "date": "2026-11-23"
         },
         {
-          "status": "planned",
+          "status": "in-progress",
           "target": null,
+          "id": "warcraft3-world",
           "title": "Игровые правила, вода, растительность и проходимость Warcraft III",
           "titleEn": "Warcraft III gameplay rules, water, vegetation and pathing",
-          "text": "Перенести поведение объектов и подключить данные карты к системам воды, растительности и навигации движка.",
-          "textEn": "Port object behaviour and connect map data to the engine’s water, vegetation and navigation systems."
+          "text": "Импортёр переносит уровни воды, проходимость и параметры юнитов. Проверяем, совпадают ли берега и высота воды в редакторе и игре.",
+          "textEn": "The importer transfers water levels, pathing and unit properties. Shorelines and water heights are being compared in the editor and game."
         }
       ],
       "includes": [
@@ -3735,6 +3926,16 @@
           "textEn": "The three full-resolution flipbooks in engine/assets/fx/physis go into a game pack only when the project's own data names their path. The pack of an empty project goes from 7.5 MB to 2.3 MB."
         },
         {
+          "id": "disabled-sim-adapters-build",
+          "status": "in-progress",
+          "date": "2026-12-05",
+          "target": null,
+          "title": "Сборка клиента с выключенными системами симуляции",
+          "titleEn": "Client builds with simulation systems turned off",
+          "text": "Проект, который выключает системы симуляции через packaging.engineModules, снова собирается.",
+          "textEn": "A project that turns simulation systems off with packaging.engineModules builds again: the five disabled adapters match their headers."
+        },
+        {
           "id": "linux-egl-forest",
           "status": "done",
           "date": "2026-12-04",
@@ -3787,6 +3988,24 @@
           "titleEn": "Serialize browser save flushes",
           "text": "Сохранять браузерные данные без перекрывающихся вызовов.",
           "textEn": "Overlapping IndexedDB flush requests schedule a single follow-up flush."
+        },
+        {
+          "id": "studio-authored-sun-shadows", "status": "in-progress", "title": "Направление солнца и мягкость теней на материалах glTF", "titleEn": "Authored sun direction and glTF receiver shadow diffusion", "date": "2026-12-04"
+        },
+        {
+          "id": "studio-scene-shadows", "status": "in-progress", "title": "Падающие тени объектов в сцене Studio", "titleEn": "Cast shadows in the Studio scene", "date": "2026-12-04"
+        },
+        {
+          "id": "studio-rigid-transparency", "status": "in-progress", "title": "Стекло и прозрачные материалы в сцене Studio", "titleEn": "Transparent materials on static Studio models", "date": "2026-12-04"
+        },
+        {
+          "id": "studio-plugin-dependencies", "status": "in-progress", "title": "Зависимости и панели плагинов Studio", "titleEn": "Studio plugin dependencies and panels", "date": "2026-12-04"
+        },
+        {
+          "id": "studio-plugin-manager", "status": "done", "title": "Менеджер плагинов Studio и каталог на сайте", "titleEn": "Studio Plugin Manager and website catalog", "date": "2026-12-03"
+        },
+        {
+          "id": "medical-sdk-plugin", "status": "done", "title": "Отдельная установка Medical SDK", "titleEn": "Optional Medical SDK installation", "date": "2026-12-03"
         },
         {
           "id": "engine-release-320", "status": "done", "date": "2026-12-03", "title": "Версия 3.2.0 в системе сборки", "titleEn": "Version 3.2.0 in the build system"
@@ -3947,6 +4166,36 @@
       "nameEn": "Rendering and materials",
       "doc": "docs/models.md",
       "roadmap": [
+        {
+          "id": "strata-debug-view-gcc-warning",
+          "status": "in-progress",
+          "date": "2026-12-04",
+          "target": null,
+          "title": "Тест strata_debug_view снова собирается в gcc с -Werror",
+          "titleEn": "The strata_debug_view test builds with gcc and -Werror again",
+          "text": "Тест strata_debug_view снова собирается в gcc с -Werror.",
+          "textEn": "The frame window test resets its FrameStats from a named object instead of `a={}`, which gcc 13 reported as maybe-uninitialized and CI turned into an error on Linux x64, Linux arm64 and MinGW."
+        },
+        {
+          "id": "quality-governor-clamped-long-frames",
+          "status": "in-progress",
+          "date": "2026-12-04",
+          "target": null,
+          "title": "Регулятор качества снижает уровни на устройстве, у которого каждый кадр длиннее 250 мс",
+          "titleEn": "The quality governor steps down on a device whose every frame is longer than 250 ms",
+          "text": "Регулятор качества снижает уровни на устройстве, у которого каждый кадр длиннее 250 мс.",
+          "textEn": "The platform frame clock clamps dt to 0.25 s, so such a frame reached the governor as exactly 250 ms and its test `ms > 250` never held: the device kept its tiers. The test is now `>=`."
+        },
+        {
+          "id": "gles-light-grid-out-of-programs",
+          "status": "in-progress",
+          "date": "2026-12-04",
+          "target": null,
+          "title": "Код статической сетки света не попадает в GL-программы клиента на GLES и WebGL",
+          "titleEn": "The static light grid code stays out of the client's GL programs on GLES and WebGL",
+          "text": "Код статической сетки света не попадает в GL-программы клиента на GLES и WebGL.",
+          "textEn": "The game client never sets a static light grid, so on GLES and WebGL its lit programs are built without that code: the first map frame on a Galaxy S7 in Chrome comes after 23 s instead of 102 s, and a Galaxy J5 2017 no longer loses the WebGL context."
+        },
         {"id": "museum-shine", "status": "in-progress", "title": "Освещение и отражения в залах музея", "titleEn": "Lighting and reflections in the museum halls", "target": null},
         {
           "id": "android-gpu-exit",
@@ -3955,17 +4204,17 @@
           "target": null,
           "title": "Завершать процесс Android без удаления занятых GPU-ресурсов",
           "titleEn": "Keep GPU owners alive on failed Android exit barriers",
-          "text": "Завершать процесс Android без удаления занятых GPU-ресурсов.",
-          "textEn": "Keep GPU owners alive on failed Android exit barriers."
+          "text": "На Galaxy A05s с OpenGL ES и Vulkan проверили обычный выход и имитацию ошибки ожидания GPU. При ошибке игра завершает процесс, сохраняя занятые ресурсы до выхода. На Galaxy S7 это ещё предстоит проверить.",
+          "textEn": "On Galaxy A05s, OpenGL ES and Vulkan both passed normal shutdown and a simulated GPU wait failure. When the wait fails, the game keeps resources alive until the process exits. Galaxy S7 verification is still pending."
         },
         {
           "id": "gpu-lod-crossfade",
-          "status": "in-progress",
-          "target": null,
+          "status": "done",
           "title": "Плавные переходы между уровнями детализации на GPU",
           "titleEn": "GPU-driven dithered LOD transitions",
-          "text": "Объединить видимые GPU LOD в упорядоченные серии экземпляров на обоих проходах Hi-Z в Metal.",
-          "textEn": "Compact GPU-selected LOD ranges into ordered Metal instance runs on both Hi-Z passes."
+          "text": "При смене детализации две версии модели покрывают взаимодополняющие части одной маски. На Metal и Vulkan проверили переходы между четырьмя уровнями. Metal сохраняет порядок экземпляров при группировке в обоих проходах Hi-Z.",
+          "textEn": "During detail transitions, two versions of a model cover complementary pixels of the same mask. Tests on Metal and Vulkan covered four detail levels. Metal groups instances in order in both Hi-Z passes.",
+          "date": "2026-12-04"
         },
         {
           "id": "web-frame-upload-gl-errors",
@@ -4003,6 +4252,16 @@
           "titleEn": "Touch detection at web startup",
           "text": "Игра определяет сенсорное управление до первого кадра. Ноутбук с сенсорным экраном и мышью как основным указателем сохраняет настройки для компьютера.",
           "textEn": "The game detects touch input before the first frame. A touchscreen laptop with a mouse as its primary pointer keeps desktop settings."
+        },
+        {
+          "id": "light-grid-pcf-link-time",
+          "status": "in-progress",
+          "date": "2026-12-03",
+          "target": null,
+          "title": "Сборка освещённых GL-программ в Chrome без 30-секундной линковки",
+          "titleEn": "Lit GL programs link in seconds in Chrome instead of 30 s",
+          "text": "Сборка освещённых GL-программ в Chrome без 30-секундной линковки.",
+          "textEn": "The light grid PCF loop has no continue in its outer loop, so Chrome on Windows links each lit WebGL2 program in 3-8 s instead of about 33 s."
         },
         {
           "id": "modelview-key-routing",
@@ -4314,8 +4573,9 @@
           "textEn": "Item affixes, a quest journal, wounds and disease, herds and taming, watercraft, diplomacy, hero matches, navigation links, structure destruction and more, from the registry checked against code."
         },
         {
-          "status": "planned",
+          "status": "in-progress",
           "target": null,
+          "id": "traversal-presentation",
           "title": "Анимации и камера новых движений",
           "titleEn": "Animation and camera for the new moves",
           "text": "Персонаж уже может бежать по стене и использовать крюк. Для этих движений нужны согласованные анимации и поведение камеры.",

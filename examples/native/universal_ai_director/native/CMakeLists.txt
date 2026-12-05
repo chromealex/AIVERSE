@@ -1,0 +1,2 @@
+aiverse_native_module(ID ai_director_lab VERSION 1 ENTRY createAiDirectorLab SOURCES DirectorModule.cpp)
+aiverse_native_use_libraries(aiverse_native_ai_director_lab behavior)

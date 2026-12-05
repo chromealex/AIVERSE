@@ -83,6 +83,11 @@ public:
     // kHookScene: extra objects for the view, drawn as unit types (presentation: must not change anything).
     struct Body { uint16_t type = 0; Vec3 pos{}, facing{}; bool moving = false; };
     virtual void sceneBodies(GameCore&, Simulation&, const NativeState&, std::vector<Body>&) const {}
+    // Optional client-view read model, separate from privileged editor inspection.
+    // Return only bounded, viewer-authorized presentation data. Never mutate
+    // world, emit commands/events, disclose hidden state, or call providers.
+    // Null means no view projection for this module/viewer.
+    virtual Json viewSnapshot(GameCore&, Simulation&, uint8_t /*viewer*/) const { return Json(); }
 };
 // hook bits: one mask for every hook (values are part of no file format: modules use the names)
 enum NativeHook : uint32_t { kNativeHookCommand = 1, kNativeHookGarrison = 2, kNativeHookUpgrade = 4,
@@ -129,6 +134,7 @@ public:
     void assault(GameCore&, Simulation&, Entity structure, uint8_t attacker, uint8_t defender, int attackerLost, int defenderLost) const;
     bool allowDefeat(GameCore&, Simulation&, uint8_t player) const;
     void sceneBodies(GameCore&, Simulation&, std::vector<NativeModule::Body>&) const;
+    Json viewSnapshot(GameCore&, Simulation&, uint8_t viewer, const std::string& moduleId) const;
     void inspectComponents(Simulation&, Entity, Json& components, Json& schemas) const;
     bool inspectWriteback(const std::string& componentId,
                           const std::string& fieldId,

@@ -12,6 +12,7 @@
 // Dependency-free unit tests. Run: ctest  (or ./aiverse_tests)
 #include "../engine/data/JsonCompose.h"
 #include "engine/ui/UiLua.h"
+#include "engine/ui/UiSpareBuffers.h"
 extern "C" {
 #include <lauxlib.h>
 #include <lua.h>
@@ -5937,6 +5938,20 @@ TEST(lighting_reactive_patterns) {
     CHECK(maxA - minA > 300);
 }
 
+TEST(ui_spare_buffers) {
+    using ui::SpareBuffers;
+    CHECK(SpareBuffers::capacityFor(1) == 256 && SpareBuffers::capacityFor(256) == 256 && SpareBuffers::capacityFor(257) == 512);
+    SpareBuffers spare;
+    CHECK(!spare.put(gfx::BufferHandle{7}, 512, 1).valid());
+    CHECK(!spare.take(512, 1).valid());              // released in this frame: an earlier draw may still read it
+    CHECK(!spare.take(256, 2).valid());              // another size class
+    CHECK(spare.take(512, 2).id == 7 && spare.size() == 0);
+    CHECK(!spare.take(512, 3).valid());              // handed out once
+    for (uint32_t i = 0; i < SpareBuffers::kMaxSpare; ++i) CHECK(!spare.put(gfx::BufferHandle{100 + i}, 256, 1).valid());
+    CHECK(spare.put(gfx::BufferHandle{9}, 256, 1).id == 100);   // full: the oldest goes back to the caller
+    CHECK(spare.size() == SpareBuffers::kMaxSpare && spare.drain().size() == SpareBuffers::kMaxSpare && spare.size() == 0);
+}
+
 TEST(lighting_quality_governor) {
     using render::QualityGovernor;
     auto feed = [](QualityGovernor& g, double ms, double seconds) {
@@ -5957,6 +5972,11 @@ TEST(lighting_quality_governor) {
     weak.reset(2, 2);
     feed(weak, 600, 40);
     CHECK(weak.shadows() == 1 && weak.lights() == 1);
+    // the same phone as the client sees it: platform::detail::FrameClock clamps every such frame to 250 ms
+    QualityGovernor clamped;
+    clamped.reset(2, 2);
+    feed(clamped, 250, 40);
+    CHECK(clamped.shadows() == 1 && clamped.lights() == 1);
     // one long frame (loading) changes nothing
     QualityGovernor hitch;
     hitch.reset(3, 3);
@@ -14151,6 +14171,36 @@ TEST(mesh_builder_upload_releases_unpublished_vertex_buffer_on_index_failure) {
     CHECK(mesh.indexCount==6);
     dev.destroyBuffer(mesh.vb);
     dev.destroyBuffer(mesh.ib);
+}
+
+TEST(terrain_map_water_authored_level_is_atomic_and_clears_on_switch) {
+    fogfaulttest::Device dev;
+    game::Rules rules=skirmishRules();
+    game::TerrainRenderer terrain;
+    const render::FileReader missing=[](const std::string&,std::string&){return false;};
+    terrain.init(dev,rules,missing,"");
+    game::MapGrid grid;
+    grid.init(4,4);
+    for(auto& f:grid.flags)f=game::kCellGround;
+    const auto map=Json::parse(R"({"terrainWaterSource":"nereidWater","nereidWater":{"surfaces":[
+        {"id":1,"kind":"lake","shape":"box","center":[2,0,2],"halfExtents":[2,2],
+         "surfaceY":1.25,"bottomY":-0.5}]}})");
+    terrain.setMapWater(map);
+    CHECK(terrain.build(dev,grid,false));
+    auto published=terrain.nereidWaterManifest();
+    CHECK(published && (*published)["nereidWater"]["surfaces"][size_t(0)]["surfaceY"].toDouble()==1.25);
+    auto stale=terrain.prepareMap(dev,grid,false);
+    terrain.setMapWater(Json::object());
+    CHECK(!terrain.commitMap(stale));
+    CHECK(terrain.nereidWaterManifest()==published);
+    CHECK(terrain.build(dev,grid,false));
+    CHECK(!terrain.nereidWaterManifest());
+    terrain.setMapWater(map);
+    auto next=terrain.prepareMap(dev,grid,false);
+    CHECK(next && terrain.commitMap(next));
+    CHECK(terrain.nereidWaterManifest()!=nullptr);
+    stale.reset();
+    terrain.shutdown(dev);
 }
 
 TEST(terrain_chunk_rebuild_preserves_old_gpu_mesh_on_index_failure) {

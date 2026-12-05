@@ -18,6 +18,10 @@ struct ProjectFileEdit {
     // Save-only output: target must be absent, even if after is empty.
     // Not a reversible history edit or an asset resource edit.
     bool createOnly=false;
+    // Coordinated AI asset history only: exactly one side absent (empty
+    // bytes), the other is a nonempty validated graph. Ordinary journals
+    // must not reinterpret this as a byte replacement.
+    bool reversiblePresence=false;
 };
 inline std::vector<ProjectFileEdit> reverseProjectFileEdits(std::vector<ProjectFileEdit> edits) {
     for(auto& e:edits){

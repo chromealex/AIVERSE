@@ -1,4 +1,7 @@
 #include "engine/character/vivid/HumanPreview.h"
+#include "engine/character/vivid/HumanPreviewAnimation.h"
+#include "engine/character/vivid/ActorHair.h"
+#include "engine/character/vivid/ActorMouth.h"
 #include "engine/character/vivid/HumanAppearance.h"
 #include "engine/character/vivid/VividPresentationSettings.h"
 #include "engine/character/vivid/VividRendererQuality.h"
@@ -24,6 +27,293 @@ namespace {
 void expect(bool ok,const char* reason){if(!ok)throw std::runtime_error(reason);}
 bool finite(render::float3 v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);}
 void test() {
+    {
+        HumanPreviewAnimation settings;
+        settings.expression="smile";
+        HumanExpressionTransition a,b;
+        const auto first=a.sample(settings,.03f);
+        expect(first.value(Channel::MouthSmileLeft)>0 && first.value(Channel::CheekSquintLeft)==0,
+               "Cheeks should follow lip onset");
+        const auto mid=a.sample(settings,.15f);
+        for(int i=0;i<18;++i)b.sample(settings,.01f);
+        expect(std::abs(mid.value(Channel::MouthSmileLeft)-.375f)<1e-5f,"Smile midpoint");
+        for(size_t i=0;i<kChannelCount;++i)
+            expect(std::abs(mid.values[i]-b.sample(settings,0).values[i])<1e-5f,"Frame cadence");
+        settings.playing=false;
+        expect(a.sample(settings,.1f).values==mid.values,"Pause changed expression");
+        settings.playing=true;
+        settings.expression="surprise";
+        expect(a.sample(settings,0).values==mid.values,"Interrupted transition popped");
+        const auto blend=a.sample(settings,.10f);
+        expect(blend.value(Channel::JawOpen)>0 && blend.value(Channel::MouthSmileLeft)>0 &&
+               blend.value(Channel::MouthSmileLeft)<.375f,"Crossfade lost one expression");
+        settings.expression="idle";
+        expect(a.sample(settings,.5f).values==FaceFrame{}.values,"Failed to return to neutral");
+        settings.expression="laugh";settings.playing=false;
+        expect(a.sample(settings,0).value(Channel::JawOpen)==.45f,"Paused selection");
+        settings.expression="talk";settings.playing=true;settings.speed=.5f;
+        expect(a.sample(settings,1).values==humanPreviewExpressionFrame("talk",.5f).values,"Speech clock");
+        const auto frozen=a.sample(settings,0);
+        expect(a.sample(settings,-1).values==frozen.values &&
+               a.sample(settings,std::numeric_limits<float>::quiet_NaN()).values==frozen.values,"Invalid dt");
+        render::Model m;m.nodes.resize(1);m.nodes[0].mesh=0;m.meshes.resize(1);
+        m.meshes[0].morphTargetNames={"VIVID_ID_ama","mouthSmileLeft","eyeBlinkLeft","cheekSquintLeft"};
+        render::Pose pose(1);pose[0].w[0]=.7f;pose[0].w[1]=.9f;pose[0].w[2]=1;
+        expect(applyHumanPreviewExpression(m,pose,mid)==2 && pose[0].w[0]==.7f && pose[0].w[1]==.9f &&
+               pose[0].w[2]==1 && pose[0].w[3]>0,"Transition overwrote identity, blink or clip");
+    }
+    {
+        render::Model model; model.nodes.resize(1);model.nodes[0].mesh=0;model.meshes.resize(1);
+        model.meshes[0].morphTargetNames={"jawOpen","mouthPucker","mouthClose","VIVID_ID_iris"};
+        auto sample=[&](float t){
+            render::Pose pose(1);pose[0].w[3]=.6f;
+            applyHumanPreviewExpression(model,pose,"talk",t);
+            expect(pose[0].w[3]==.6f,"Speech altered identity");
+            return pose[0];
+        };
+        expect(sample(0).w[0]>.45f && sample(.25f).w[1]>.3f && sample(1).w[2]>.5f,"Missing visemes");
+        expect(sample(.125f).w[0]>.2f && sample(.125f).w[1]>.1f,"Viseme blend lost");
+        expect(sample(1.25f).w[0]==sample(0).w[0] && sample(-.1f).w[0]==0,"Invalid speech phase");
+    }
+    {
+        render::Model m;m.nodes.resize(3);
+        m.nodes[0].name="VividEye_l";m.nodes[1].name="VividEye_r";m.nodes[2].name="eye";
+        const auto gaze=humanPreviewClip(m,3,true);
+        if(gaze.channels.size()!=2 || !humanPreviewClip(m,3,false).channels.empty())
+            throw std::runtime_error("Opt-in eye joint animation");
+        const auto& a=gaze.channels[0];
+        if(a.values!=gaze.channels[1].values || a.times.back()!=gaze.duration ||
+           !std::equal(a.values.begin(),a.values.begin()+4,a.values.end()-4) ||
+           std::abs(a.values.at(9))<.01f)throw std::runtime_error("Binocular gaze loop");
+    }
+    {
+        render::Model m;m.nodes.resize(1);m.nodes[0].mesh=0;
+        m.materials.resize(3);
+        m.materials[0].name="Skin";m.materials[1].name="Teeth";m.materials[2].name="Tongue";
+        m.materials[1].baseColor={.4f,.34f,.3f,.75f};
+        m.meshes.resize(1);auto& mesh=m.meshes[0];mesh.name="VividHead";
+        mesh.primitives.resize(1);auto& part=mesh.primitives[0];
+        part.vertexCount=6;part.morphTargets=2;part.morphDeltas.resize(72);
+        m.vertices.resize(6);
+        const render::float2 uv[]={{.90502f,.51683f},{.91372f,.51685f},
+            {.90530f,.52300f},{.91322f,.52347f},{.905237f,.510648f},{.913127f,.510219f}};
+        for(int i=0;i<6;++i){
+            m.vertices[i].uv=uv[i];
+            if(i%2)part.morphDeltas[i*6+1]=-.032f;
+        }
+        part.morphDeltas[37]=-.012f; // close only the central seam
+        HumanAppearance look;look.materials={{"Teeth","teeth"},{"Tongue","oral"}};
+        ActorMouth mouth;mouth.bind(m);
+        std::vector<render::NodePose> pose(1);
+        expect(mouth.opening(pose)==0 && !mouth.overrideFor(m,{},look),"Invalid resting aperture");
+        const auto* shaded=mouth.overrideFor(m,pose,look);
+        expect(shaded && shaded->at(1).baseColor.x<.16f && shaded->at(2).baseColor.x<.3f &&
+               shaded->at(0).baseColor.x==1 && shaded->at(1).baseColor.w==.75f,"Closed mouth isolation");
+        pose[0].w[0]=.25f;pose[0].w[1]=1;
+        expect(std::abs(mouth.opening(pose)-.016f/3)<1e-6f,"Intersecting lips cancelled side gaps");
+        pose[0].w[0]=.5f;pose[0].w[1]=0;
+        shaded=mouth.overrideFor(m,pose,look);
+        expect(shaded && shaded->at(1).baseColor.x==.4f && m.materials[2].baseColor.x==1,"Shared mouth changed");
+        pose[0].w[0]=0;
+        look.materials.erase("Teeth");
+        expect(mouth.overrideFor(m,pose,look)->at(1).baseColor.x==.4f,"Unbound enamel tinted");
+        m.materials[0].roughness=.26f;m.markMaterialChanged();
+        expect(mouth.overrideFor(m,pose,look)->at(0).roughness==.26f,"Stale appearance override");
+        part.morphDeltas.clear();
+        expect(mouth.overrideFor(m,pose,look)!=nullptr,"Lost seam after upload");
+        mouth.bind(m);
+        expect(!mouth.overrideFor(m,pose,look),"Unmatched mesh retained old seam");
+    }
+    {
+        auto enamel=[](const char* mesh,float level) {
+            render::Model m;
+            m.meshes.resize(1);m.meshes[0].name=mesh;
+            m.materials.resize(1);
+            auto& mat=m.materials[0];mat.name="Teeth";mat.baseTex=0;
+            mat.baseColor={.40f,.34f,.30f,1};
+            m.images.resize(1);m.images[0].width=3;m.images[0].height=1;
+            m.images[0].rgba={170,163,159,255,138,60,66,255,31,29,30,255};
+            HumanAppearance look;
+            look.materials["Teeth"]="teeth";look.values["mouth.enamel"]=level;
+            bakeHumanAppearance(m,look,16);
+            return m.images.back().rgba;
+        };
+        const auto low=enamel("VividHead",.35f),high=enamel("VividHead",1.2f);
+        const auto legacy=enamel("Imported",1.f);
+        expect(high[0]>low[0]+60 && high[0]>legacy[0] && high[0]<200,"Enamel response or clipping");
+        expect(std::equal(low.begin()+4,low.end(),high.begin()+4),"Enamel affected gums or deep shadows");
+        expect(std::equal(legacy.begin()+4,legacy.end(),high.begin()+4),"Mixed atlas cavity changed");
+        expect(enamel("Imported",.35f)[4]<legacy[4],"Imported tooth tint lost");
+        render::Model m;m.materials.resize(1);m.materials[0].name="Tongue";
+        HumanAppearance oral;oral.materials["Tongue"]="oral";
+        oral.values["mouth.wetness"]=0;applyHumanAppearance(m,oral);
+        const auto dry=m.materials[0].roughness;
+        oral.values["mouth.wetness"]=1;applyHumanAppearance(m,oral);
+        expect(dry>m.materials[0].roughness+.29f,"Tongue moisture ignored");
+    }
+    {
+        HumanAppearance eyes;
+        eyes.materials["Eyes"]="eyes";
+        eyes.values={{"eyes.leftU",.294f},{"eyes.centerV",.703f},{"eyes.irisSize",.105f},
+                     {"eyes.pupilSize",.022f},{"eyes.irisTexture",.94f}};
+        auto pixels=[](const HumanAppearance& look,const char* mesh="VividHead"){
+            render::Model m;m.meshes.resize(1);m.meshes[0].name=mesh;
+            m.materials.resize(1);m.materials[0].name="Eyes";
+            bakeHumanAppearance(m,look,64);
+            return m.images.back().rgba;
+        };
+        const auto iris=pixels(eyes);
+        eyes.values["eyes.lidShadow"]=.83f;
+        const auto shaded=pixels(eyes);
+        const auto upper=4*(40*64+18),lower=4*(49*64+18);
+        expect(shaded.at(upper)<iris.at(upper) && shaded.at(lower)==iris.at(lower),"Eye shadow orientation");
+        const auto corner=4*(45*64+31);
+        expect(shaded.at(corner)<iris.at(corner),"Missing eye socket falloff");
+        const auto contact=4*(48*64+26),exposed=4*(45*64+26);
+        expect(shaded.at(contact)<shaded.at(exposed) && shaded.at(contact)<iris.at(contact) &&
+               shaded.at(contact+3)==iris.at(contact+3),"Missing lower sclera contact or changed opacity");
+        const auto importedShadow=pixels(eyes,"Imported");
+        eyes.values.erase("eyes.lidShadow");
+        expect(importedShadow==pixels(eyes,"Imported"),"Portrait lid shape leaked onto import");
+        eyes.values["eyes.redness"]=.35f;
+        const auto warm=pixels(eyes),imported=pixels(eyes,"Imported");
+        const auto openWhite=4*(45*64+26),margin=4*(48*64+26);
+        expect(warm.at(margin)>warm.at(openWhite) && warm.at(margin+1)<warm.at(openWhite+1),
+               "Lower lid tint missing on the sclera");
+        expect(warm.at(corner)>warm.at(openWhite) && warm.at(corner+1)<warm.at(openWhite+1),
+               "Canthus tint missing");
+        expect(imported.at(corner)==imported.at(openWhite) && imported.at(margin+1)==imported.at(openWhite+1),
+               "Library contact tint leaked onto an import");
+        eyes.values["eyes.redness"]=0;
+        const auto clear=pixels(eyes);
+        expect(clear.at(corner)==clear.at(openWhite) && clear.at(margin+1)==clear.at(openWhite+1),
+               "Sclera redness opt out");
+        eyes.values["eyes.scleraDetail"]=0;
+        expect(clear==pixels(eyes),"Scleral tint should respect zero redness with a white source");
+        eyes.values["eyes.redness"]=.35f;
+        auto uniform=pixels(eyes);
+        eyes.values["eyes.scleraDetail"]=1;
+        auto varied=pixels(eyes);
+        expect(uniform!=varied,"Sclera detail must vary local tint");
+        eyes.values.erase("eyes.scleraDetail");
+        eyes.values.erase("eyes.redness");
+        eyes.values["eyes.irisTexture"]=0;
+        const auto plain=pixels(eyes);
+        eyes.values["eyes.irisTexture"]=.94f;
+        int changed=0;
+        for(int y=0;y<64;++y)for(int x=0;x<64;++x) {
+            const float r=std::hypot((x+.5f)/64-.294f,(y+.5f)/64-.703f);
+            const auto at=4*(64*y+x);
+            if(r>.115f||r<.017f)
+                expect(plain[at]==iris[at],"Iris detail leaked into pupil or sclera");
+            if(r>.03f&&r<.09f&&std::abs(int(plain[at])-int(iris[at]))>5)++changed;
+            expect(plain[at+3]==iris[at+3],"Iris detail altered opacity");
+        }
+        expect(changed>30,"Iris fibres missing at low bake resolution");
+        eyes.values["eyes.pupilSize"]=.065f;
+        expect(iris!=pixels(eyes),"Library pupil ignored");
+        eyes.values["eyes.bakedIris"]=1.f;
+        const auto painted=pixels(eyes);
+        eyes.values["eyes.pupilSize"]=.022f;
+        expect(painted==pixels(eyes),"Painted iris changed on legacy asset");
+    }
+    {
+        auto brow=[](const char* mesh,float detail) {
+            render::Model m;
+            m.meshes.resize(1);m.meshes[0].name=mesh;
+            m.materials.resize(1);m.materials[0].name="Brows";m.materials[0].baseTex=0;
+            m.images.resize(1);m.images[0].width=2;m.images[0].height=1;
+            m.images[0].rgba={0,0,0,95,0,0,0,255};
+            HumanAppearance look;
+            look.materials["Brows"]="brows";look.values["brows.fibreDetail"]=detail;
+            bakeHumanAppearance(m,look,16);
+            return m.images.back().rgba;
+        };
+        const auto plain=brow("VividHead",0),fine=brow("VividHead",1);
+        expect(fine[3]<plain[3] && fine[7]==255 && fine[0]<fine[4],"Alpha-only brow fibres");
+        expect(brow("Imported",1)==plain,"Brow adjustment leaked to imported face");
+    }
+    {
+        HumanAppearance hair;
+        hair.materials["Hair"]="hair";
+        hair.values["hair.variation"]=0;
+        hair.values["hair.rootDarkening"]=0;
+        auto bake=[](const HumanAppearance& a){
+            render::Model model;
+            model.images.resize(1);model.materials.resize(1);
+            auto& img=model.images[0];img.width=2;img.height=1;
+            img.rgba={10,10,10,255,150,150,150,255};
+            auto& m=model.materials[0];m.name="Hair";m.baseTex=0;
+            bakeHumanAppearance(model,a,16);
+            return model.images.back().rgba;
+        };
+        const auto original=bake(hair);
+        expect(original[0]==original[4],"unexpected legacy diffuse shading");
+        hair.values["hair.diffuseDetail"]=.9f;
+        const auto detailed=bake(HumanAppearance::fromJson(hair.toJson()));
+        expect(detailed[0]<detailed[4] && detailed[3]==original[3],"card colour or alpha lost");
+        hair.values["hair.attributeAtlas"]=1;
+        const auto packed=bake(hair);
+        hair.values["hair.diffuseDetail"]=0;
+        expect(packed==bake(hair),"diffuse controls changed packed atlas");
+    }
+    {
+        HumanAppearance skin;
+        skin.materials["Face"]="skin";
+        auto pixels=[](const HumanAppearance& recipe) {
+            render::Model model;model.materials.resize(1);
+            auto& m=model.materials[0];m.name="Face";m.baseColor={1,1,1,.5f};
+            bakeHumanAppearance(model,recipe,64);
+            return model.images.back().rgba;
+        };
+        const auto original=pixels(skin);
+        auto profile=skin;
+        profile.values["skin.vividLips"]=1;
+        expect(pixels(profile)==original,"VIVID lips applied to arbitrary UVs");
+        profile.values["skin.complexion"]=.8f;
+        expect(pixels(profile)!=original,"complexion variation inactive");
+        render::Model portrait;portrait.meshes.resize(1);portrait.meshes[0].name="VividHead";
+        portrait.materials.resize(1);
+        portrait.materials[0].name="Skin";portrait.materials[0].mrTex=0;portrait.materials[0].normalTex=1;
+        profile.materials={{"Skin","skin"}};
+        profile.values["skin.pores"]=1;
+        applyHumanAppearance(portrait,profile);
+        expect(!portrait.materials[0].shaderGraph->outputs.count("roughness") &&
+               portrait.materials[0].normalScale>.8f,"mapped skin detail overridden");
+        bakeHumanAppearance(portrait,profile,64);
+        expect(portrait.materials[0].mrTex==0 && portrait.materials[0].normalTex==1,"skin bake lost surface maps");
+        skin.values["skinGen.seed"]=65535;
+        expect(original==pixels(skin),"inactive skin generator changed legacy pixels");
+        skin.values["skinGen.amount"]=1;skin.values["skinGen.freckles"]=.9f;
+        const auto a=pixels(skin);
+        expect(a!=original && a==pixels(HumanAppearance::fromJson(skin.toJson())),"skin bake round trip");
+        skin.values["skinGen.seed"]=0;
+        const auto b=pixels(skin);
+        int changed=0;
+        for(size_t i=0;i<a.size();i+=4) {
+            expect(a[i+3]==128 && b[i+3]==128,"generated skin changed alpha");
+            changed+=a[i]!=b[i];
+        }
+        expect(changed>2000,"seed does not change pigmentation");
+        skin.values["skinGen.tone"]=1;
+        const auto dark=pixels(skin);
+        expect(dark[0]<b[0],"pigment depth has no effect");
+        for(auto k:{"makeup.lips","makeup.shadow","makeup.blush","makeup.stubble"})skin.values[k]=.7f;
+        expect(pixels(skin)!=dark,"makeup missing from generated skin");
+        render::Model m;m.materials.resize(1);m.materials[0].name="Face";m.materials[0].baseTex=0;
+        skin.values["skin.complexion"]=1;
+        skin.values["skin.vividLips"]=1;
+        m.meshes.resize(1);m.meshes[0].name="VividHead";
+        m.materials[0].name="Skin";skin.materials={{"Skin","skin"}};
+        applyHumanAppearance(m,skin);
+        expect(m.materials[0].shaderGraph->nodes<=192 && m.materials[0].baseTex==0,"layered skin graph");
+        for(float seed:{-.1f,.5f,65536.f}) {
+            skin.values["skinGen.seed"]=seed;
+            bool invalid=false;
+            try{(void)HumanAppearance::fromJson(skin.toJson());}catch(const std::invalid_argument&){invalid=true;}
+            expect(invalid,"invalid seed accepted");
+        }
+    }
     // The offline appearance baker must not consume a live procedural
     // binding even when its CPU pixels and current generation are valid.
     {
@@ -37,13 +327,37 @@ void test() {
         try{bakeHumanAppearance(graphModel,offlineLook,16);}catch(const std::exception&){refused=true;}
         expect(refused&&graphModel.images.size()==1,"offline appearance bake accepted live graph texture");
     }
+    {
+        auto old=Json::parse(R"({"version":1,"values":{"hair.gray":0.75},"materials":{"Eyebrows__coverage_core":"hair","Beard":"hair","Scalp":"hair"}})");
+        auto profile=HumanAppearance::fromJson(old);
+        expect(profile.materials.at("Eyebrows__coverage_core")=="brows"&&profile.materials.at("Beard")=="beard","legacy strands");
+        profile.hairstyle="abcdef0123456789abcdef0123456789";
+        profile.values["portrait.age"]=34;profile.values["portrait.lockGray"]=1;
+        profile.values["hair.attributeAtlas"]=1;
+        expect(HumanAppearance::fromJson(profile.toJson()).toJson()==profile.toJson(),"portrait round trip");
+        auto baked=[&](float gray){
+            render::Model model;
+            for(const auto& [name,role]:profile.materials){render::Material material;material.name=name;model.materials.push_back(material);}
+            profile.values["hair.gray"]=gray;
+            bakeHumanAppearance(model,profile,16);
+            return model;
+        };
+        auto dark=baked(0),silver=baked(1);
+        for(const auto& [name,role]:profile.materials){
+            const auto i=dark.findMaterial(name);
+            expect((dark.images[dark.materials[i].baseTex].rgba==silver.images[silver.materials[i].baseTex].rgba)==(role!="hair"),"independent strand pigment");
+        }
+        old.set("hairstyle",Json::string("../invalid"));
+        bool rejected=false;try{(void)HumanAppearance::fromJson(old);}catch(const std::invalid_argument&){rejected=true;}
+        expect(rejected,"invalid hairstyle");
+    }
     HumanAppearance look;
     expect(HumanAppearance::fromJson(look.toJson()).toJson()==look.toJson(),"appearance roundtrip");
     auto invalid=look.toJson();auto badValues=invalid["values"];badValues.set("skin.roughness",Json::number(-1.0));invalid.set("values",badValues);
     bool rejected=false;try{(void)HumanAppearance::fromJson(invalid);}catch(...){rejected=true;}
     expect(rejected,"negative roughness accepted");
     render::Model source;
-    for(const auto* role:{"skin","hair","lashes","eyes","cloth"}) {
+    for(const auto* role:{"skin","hair","lashes","eyes","cloth","brows","beard","teeth","oral"}) {
         render::Material m;m.name=role;m.alpha=render::AlphaMode::Blend;m.baseTex=3;
         source.materials.push_back(m);look.materials[role]=role;
     }
@@ -66,6 +380,13 @@ void test() {
     const auto original=world;
     applyHumanBody(source,look,world);
     expect(world[1].m[13]==original[1].m[13],"neutral body changes pose");
+    for(auto [key,y]:{std::pair{"body.chestDepth",.73f},std::pair{"body.waistDepth",.61f},std::pair{"body.hipDepth",.49f}}) {
+        auto pose=original;pose[1]=render::mat4::translate({.1f,2*y,.2f});
+        HumanAppearance depth;depth.values[key]=1.15f;
+        applyHumanBody(source,depth,pose);
+        expect(std::abs(pose[1].m[14]-.23f)<.0001f && pose[1].m[12]==.1f &&
+               pose[1].m[13]==2*y && pose[0].m[14]==0,"local depth changed unrelated axes");
+    }
     look.values["body.height"]=1.2f;applyHumanBody(source,look,world);
     expect(std::abs(world[1].m[13]-1.2f)<.001f && world[0].m[13]==1.f,"body deformation double applied or absent");
     expect(source.nodes[1].t.y==0,"body mutated source skeleton");
@@ -348,6 +669,46 @@ void test() {
                "low-quality human preview groom must use mobile material");
         expect(dna.toJson()==baseline,
                "selecting VIVID material quality modified versioned DNA");
+    }
+    {
+        render::Model model;
+        ActorHair cards;
+        expect(!cards.bind(model),"unknown rig must not activate hair");
+        model.nodes.resize(53);
+        model.nodes[0].name="head";
+        std::vector<render::mat4> pose(53);
+        for(int i=0;i<48;++i) {
+            auto& node=model.nodes[i+1];
+            node.name="VividLock_"+std::to_string(i);
+            node.parent=0;
+            pose[i+1]=render::mat4::translate({.09f,.215f-.043f*(i%6),.015f});
+        }
+        int k=49;
+        for(auto name:{"clavicle_l","upperarm_l","clavicle_r","upperarm_r"}) {
+            model.nodes[k].name=name;
+            pose[k]=render::mat4::translate({(k<51?1.f:-1.f)*(k%2?.02f:.15f),0,0});
+            ++k;
+        }
+        auto reference=pose;
+        expect(cards.bind(model)&&cards.apply(pose,1.f/60.f),"animated actor hair binding");
+        expect(pose[1].m[14]==reference[1].m[14]&&pose[6].m[14]>.04f,"actor roots and shoulder response");
+        auto frozen=reference;
+        expect(cards.apply(frozen,0)&&frozen[6].m[14]==pose[6].m[14],"paused hair drift");
+        expect(!cards.apply(std::span<render::mat4>(pose).first(10),.01f),"incomplete skeleton accepted");
+    }
+    // Animated cards retain inertia, pin roots and clear moving shoulders.
+    {
+        HumanGroomRuntime hair;
+        std::array<render::float3,3> points{{{0,.1f,0},{0,.05f,0},{0,0,0}}};
+        std::array<GroomCapsule,1> shoulder{{{{-.1f,0,0},{.1f,0,0},.03f}}};
+        expect(hair.stepAttached(.016f,points,3,shoulder),"attached guide step");
+        auto tip=hair.guides()[0].position.back();
+        expect(std::hypot(tip.y,tip.z)>=.02999f,"shoulder clearance");
+        for(auto& v:points)v.x+=.01f;
+        expect(hair.stepAttached(.016f,points,3,shoulder),"moving head");
+        expect(hair.guides()[0].position[0].x==.01f && hair.guides()[0].position[2].x<.01f,"pinned root and tip inertia");
+        shoulder[0].radius=std::numeric_limits<float>::quiet_NaN();
+        expect(!hair.stepAttached(.016f,points,3,shoulder),"invalid capsule accepted");
     }
     // Regression: custom head proportions must use an ellipsoid collision
     // matching generated roots, not a hard-coded sphere in world units.
@@ -893,6 +1254,13 @@ void test() {
         const std::string glsl=render::shaders::kModelFS;
         const std::string msl=render::shaders::kModelMSL;
         for(const auto& shader:{glsl,msl}) {
+            expect(shader.find("smoothstep(0.68, 1.10, eyeR)")!=std::string::npos &&
+                   shader.find("filmPower *= mix(1.0 + 0.9 * tear, 0.12, conjunctiva)")!=std::string::npos,
+                   "Eye film must broaden smoothly outside the cornea");
+            expect(shader.find("1.0 / filmPower + footprint * footprint * 0.25")!=std::string::npos &&
+                   shader.find("glint + coatDs) * coatFresnel * filmVisibility")!=std::string::npos &&
+                   shader.find("ds * max(coatFresnel")==std::string::npos,
+                   "Wet eye lobe must filter coverage and count finite lights once");
             expect(shader.find("coatFresnel")!=std::string::npos &&
                    shader.find("vividHair(")!=std::string::npos &&       // R / TRT / TT strand lobes
                    shader.find("vividHairDiffuse(")!=std::string::npos,

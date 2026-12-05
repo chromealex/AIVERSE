@@ -9,3 +9,9 @@
 
 .studio-runtime__fields dd { font-variant-numeric:tabular-nums; }
 .studio-panel-runtime .au-button { max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+
+.ai-runtime__meter { display:block; width:100%; height:8px; margin:4px 0; }
+.ai-runtime__fitness { position:relative; height:10px; border:1px solid var(--au-line); border-radius:var(--au-radius-sm); overflow:hidden; margin:6px 0; }
+.ai-runtime__fitness-axis { position:absolute; left:50%; top:0; bottom:0; width:1px; background:currentColor; opacity:.5; }
+.ai-runtime__fitness-value { position:absolute; height:100%; background:#4d9d76; }
+.ai-runtime__fitness-value.is-negative { background:#bc6e60; }

@@ -5,6 +5,7 @@
 #include "apps/studio-native/StudioLightPreviewMath.h"
 #include "apps/studio-native/StudioTerrainGeometry.h"
 #include "engine/render/Renderer3D.h"
+#include "engine/render/SunDirection.h"
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -25,6 +26,15 @@ inline PreviewDayLighting previewDocumentDay(const editor::MapDoc& doc) {
 inline render::Lighting studioMapEnvironment(const editor::MapDoc& doc,const PreviewDayLighting& day) {
     render::Lighting environment;
     if(doc.data.extra["lighting"].isObject()){
+        const auto& block = doc.data.extra["lighting"];
+        const auto& dir = block["sunDir"];
+        if (dir.isArray() && dir.size() >= 3 && dir[0].isNumber() && dir[1].isNumber() && dir[2].isNumber()) {
+            const auto base = render::normalize(render::float3{float(dir[0].fx().toDouble()),
+                std::max(.2f, float(dir[1].fx().toDouble())), float(dir[2].fx().toDouble())});
+            const float time = lightScalar(block, "time", .5f);
+            const float t = time - std::floor(time);
+            environment.sunDir = render::sunDirectionAtTime(base, t, std::sin(6.28318530718f * (t - .25f)));
+        }
         environment.sunIntensity=day.sun;
         environment.skyColor={.5f*day.ambient,.58f*day.ambient,.7f*day.ambient};
     }

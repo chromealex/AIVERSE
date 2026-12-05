@@ -39,7 +39,7 @@ struct Nodes {
         list.push(std::move(item));
         return name;
     }
-    // Identical constants share one node (graphs are capped at 128 nodes).
+    // Identical constants share one node. Layered makeup may use the material extension.
     std::map<std::string,std::string> constants;
     std::string cached(Json value) {
         const auto key=value.dump();
@@ -63,11 +63,12 @@ struct Nodes {
         bool high=false) {
         graph.set("version",Json::number(std::int64_t(1)));
         graph.set("domain",Json::string("material"));
+        if(list.size()>128)graph.set("nodeBudget",Json::number(int64_t(192)));
         graph.set("nodes",std::move(list));
         if(high)graph.set("minQuality",Json::string("high"));
         auto outs=Json::object();
         outs.set("color",Json::string(output));
-        outs.set("roughness",Json::string(roughness));
+        if(!roughness.empty())outs.set("roughness",Json::string(roughness));
         graph.set("outputs",std::move(outs));
         return std::make_shared<const render::graph::Program>(
             render::graph::compile(graph,"material"));
@@ -397,13 +398,17 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
     for(const auto& [name,role]:look.materials)
         if(model.findMaterial(name)<0)throw std::invalid_argument("Appearance material missing: "+name);
     auto materials=model.materials;
+    const bool library=std::any_of(model.meshes.begin(),model.meshes.end(),
+        [](const auto& mesh){return mesh.name=="VividHead";});
     for(const auto& [name,role]:look.materials) {
+        const bool portrait=library && name=="Skin" && role=="skin";
         auto& m=materials[std::size_t(model.findMaterial(name))];
         const auto value=[&](const char* key){return look.get(key);};
         Nodes g;
         const auto input=g.add("input"),uv=g.add("uv");
         auto alpha=g.scalarOp("alpha",input),color=input;
         float rough=.65f;
+        std::string surfaceRoughness;
         auto c=[&](float x){return g.constant(x);};
         auto mul=[&](std::string a,std::string b){return g.binary("multiply",a,b);};
         auto add=[&](std::string a,std::string b){return g.binary("add",a,b);};
@@ -419,6 +424,8 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
             rough=look.get(group+"roughness");
             if(skin)rough=std::clamp(rough-value("skin.oiliness")*.2f-value("skin.wetness")*.3f,.15f,1.f);
             m.normalScale=look.get(group+"normal");
+            // Accentuate authored fine creases without imposing a face UV layout on body skin.
+            if(skin)m.normalScale=std::min(2.f,m.normalScale*(1.f+.55f*value("skin.wrinkles")));
             auto luminance=g.binary("dot3",input,g.color({.2126f,.7152f,.0722f}));
             color=mix(luminance,input,c(look.get(group+"saturation")));
             color=mul(color,c(std::exp2(look.get(group+"exposure"))));
@@ -445,18 +452,64 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
                 m.subsurface=sss;
                 m.occlusionStrength=value("skin.cavity");
                 color=mix(g.color({.45f,.3f,.22f}),color,c(value("skin.texture")));
-                color=add(mul(sub(color,c(.18f)),c(value("skin.contrast"))),c(.18f));
+                color=add(mul(sub(color,c(.18f)),c(value("skin.contrast")+.08f*value("skin.wrinkles"))),c(.18f));
                 color=mul(color,rgb("skin.tintR","skin.tintG","skin.tintB"));
                 color=mul(color,g.color({1.f+value("skin.redness")*.4f,1.f-value("skin.redness")*.18f,1.f-value("skin.redness")*.2f}));
-                const auto noise=g.scalarOp("gradientNoise",mul(uv,c(value("skin.freckleScale"))));
-                const auto freckles=smooth(1.f-value("skin.freckleDensity")*.45f,1.f,noise);
-                color=mul(color,sub(c(1),mul(freckles,c(value("skin.freckles")*value("skin.freckleTone")))));
-                const auto pores=g.scalarOp("gradientNoise",mul(uv,c(value("skin.poreScale"))));
-                color=mul(color,add(c(1),mul(sub(pores,c(.5f)),c(.12f*value("skin.pores")))));
+                const float amount=value("skinGen.amount");
+                auto skinDetail=[&](std::string base,const std::string& coords,float gain,float density,float poreGain) {
+                    const auto noise=g.scalarOp("gradientNoise",mul(coords,c(value("skin.freckleScale"))));
+                    const auto freckles=smooth(1.f-density*.45f,1.f,noise);
+                    base=mul(base,sub(c(1),mul(freckles,c(gain))));
+                    const auto pores=g.scalarOp("gradientNoise",mul(coords,c(value("skin.poreScale"))));
+                    return mul(base,add(c(1),mul(sub(pores,c(.5f)),c(poreGain))));
+                };
+                const auto original=skinDetail(color,uv,value("skin.freckles")*value("skin.freckleTone"),
+                                               value("skin.freckleDensity"),.12f*value("skin.pores"));
+                if(amount>0) {
+                    // Integer mixing happens once per recipe. Only the resulting UV offset
+                    // enters the material graph, shared between live shading and the baker.
+                    uint32_t bits=uint32_t(value("skinGen.seed"))+0x9e3779b9u;
+                    bits^=bits>>16;bits*=0x7feb352du;bits^=bits>>15;bits*=0x846ca68bu;bits^=bits>>16;
+                    const auto shifted=add(uv,g.vec(float(bits&65535u)/65536.f,float(bits>>16)/65536.f,0,0));
+                    const float depth=value("skinGen.tone"),warm=value("skinGen.warmth");
+                    const auto pigment=g.color({.74f*std::exp(-2.38f*depth)*(1+.09f*warm),
+                                                .47f*std::exp(-2.82f*depth)*(1+.025f*warm),
+                                                .36f*std::exp(-2.93f*depth)*(1-.16f*warm)});
+                    // Preserve painted shading and features, including lips and brows.
+                    // Flat materials can generate a base without an authored colour map.
+                    auto generated=pigment;
+                    if(m.baseTex>=0)generated=mul(pigment,add(c(.58f),mul(color,c(2.f))));
+                    auto pattern=[&](float scale){
+                        return sub(g.scalarOp("gradientNoise",mul(shifted,c(scale))),c(.5f));
+                    };
+                    const auto broad=add(pattern(7.f),mul(pattern(29.f),c(.45f)));
+                    generated=mul(generated,add(c(1),mul(broad,c(.75f*value("skinGen.variation")))));
+                    const float flush=value("skinGen.flush");
+                    generated=mul(generated,add(c(1),mul(pattern(14.f),g.color({.48f*flush,-.35f*flush,-.32f*flush}))));
+                    const float spots=value("skinGen.freckles");
+                    generated=skinDetail(generated,shifted,.83f*spots,.48f+.47f*spots,.32f*value("skinGen.pores"));
+                    color=mix(original,generated,c(amount));
+                    rough=std::lerp(rough,.78f-.41f*value("skinGen.sheen"),amount);
+                } else color=original;
                 // Makeup layers: soft UV ellipses (mask 1 inside, 0 outside).
                 auto ellipse=[&](float u,float v,float w,float h){
                     const auto d=g.scalarOp("length3",mul(sub(uv,g.vec(u,v,0,1)),g.vec(1.f/w,1.f/h,0,0)));
                     return sub(c(1),smooth(.55f,1.f,d));};
+                // Preserve the source undertone. Warm and cool patches vary at
+                // two scales independently of the optional skin generator.
+                if(const float gain=value("skin.complexion");gain>0) {
+                    const auto patch=[&](float scale) {
+                        return sub(g.scalarOp("gradientNoise",mul(uv,c(scale))),c(.5f));
+                    };
+                    color=mul(color,add(c(1),mul(add(patch(26),mul(c(.5f),patch(87))),
+                        g.color({.24f*gain,-.13f*gain,-.17f*gain}))));
+                }
+                // In the shared VIVID atlas U increases down the face. Never
+                // paint lips at these coordinates on an unrelated import.
+                if(const float gain=value("skin.vividLips");portrait && gain>0) {
+                    const auto lips=ellipse(.906f,.51684f,.016f,.024f);
+                    color=mul(color,add(c(1),mul(lips,g.color({.15f*gain,-.34f*gain,-.24f*gain}))));
+                }
                 const float fu=value("makeup.faceU");
                 if(value("makeup.stubble")>0) {
                     const float sz=value("makeup.stubbleSize");
@@ -476,6 +529,42 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
                 if(value("makeup.lips")>0)
                     color=mix(color,rgb("makeup.lipR","makeup.lipG","makeup.lipB"),mul(ellipse(fu,value("makeup.lipV"),value("makeup.lipW"),value("makeup.lipH")),c(value("makeup.lips")*.85f)));
             }
+        } else if(role=="teeth"||role=="oral") {
+            const bool enamel=role=="teeth";
+            rough=enamel?.46f:.48f-.30f*value("mouth.wetness");
+            // Retain the source colour and cavity map, including mixed teeth/gum atlases.
+            if(enamel && library && name=="Teeth" && m.baseTex>=0) {
+                // VividActors packs gums and enamel together. The generated
+                // linear cavity tint (.40, .34, .30) is already in input.
+                // Keep red gum tissue and recessed dark texels in shadow.
+                const auto r=g.scalarOp("red",input),green=g.scalarOp("green",input);
+                const auto neutral=smooth(.001f,.022f,sub(green,mul(r,c(.39f))));
+                const auto exposed=mul(neutral,smooth(.012f,.066f,green));
+                const auto ivory=mul(input,g.color({2.38f,2.58f,2.66f}));
+                color=mix(input,mul(ivory,c(value("mouth.enamel"))),exposed);
+                rough=.38f;
+            } else if(enamel)color=mul(input,c(value("mouth.enamel")));
+        } else if(role=="brows"||role=="beard") {
+            rough=.76f;
+            m.baseColor={1,1,1,m.baseColor.w};
+            const float mel=look.get(role+".melanin"),gray=look.get(role+".gray");
+            const auto pigment=g.color({std::exp(-4.6f*mel),std::exp(-6.f*mel),std::exp(-7.f*mel)});
+            const auto seed=g.scalarOp(value("hair.attributeAtlas")>.5f?"blue":"green",input);
+            color=mix(pigment,c(.48f),smooth(.98f-gray,1.02f-gray,seed));
+            if(gray==0)color=pigment;
+            if(gray==1)color=c(.48f);
+            if(library && name=="Brows" && role=="brows" && value("brows.fibreDetail")>0) {
+                // Some authored brows contain only alpha. Preserve those strands
+                // even when the RGB channels are black, and thin sparse edges.
+                const auto strength=c(value("brows.fibreDetail"));
+                const auto ink=add(mul(alpha,c(.68f)),mul(smooth(0,.027f,seed),c(.32f)));
+                const auto tone=add(c(.47f),mul(ink,c(.83f)));
+                color=mul(color,mix(c(1),tone,strength));
+                alpha=mix(alpha,mul(alpha,smooth(.12f,.91f,alpha)),strength);
+                if(m.alpha==render::AlphaMode::Mask)m.alphaCutoff=.44f;
+            }
+            alpha=g.scalarOp("clamp",mul(alpha,c(look.get(role+".coverage"))));
+            if(!bakeSize){m.shading=render::ShadingModel::Hair;m.humanProfile={.08f,.65f};}
         } else if(role=="hair") {
             rough=value("hair.roughness");
             // Prepared companion atlas stores linear root position and strand seed
@@ -484,20 +573,31 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
             // MetaHuman attribute atlas (R = A = coverage, G = card depth, B = strand seed): no root channel;
             // the depth darkens strands deep in the card (cheap self-shadowing / occlusion).
             const bool atlas=value("hair.attributeAtlas")>.5f;
-            const auto root=atlas?c(1):g.scalarOp("red",input);
+            // Diffuse cards encode colour, not per-strand root offsets or random IDs.
+            const float detail=atlas?0.f:value("hair.diffuseDetail");
+            const auto root=atlas||detail>0?c(1):g.scalarOp("red",input);
             const auto seed=g.scalarOp(atlas?"blue":"green",input);
             const float mel=value("hair.melanin"),red=value("hair.redness");
             const auto pigment=g.color({std::exp(-4.6f*mel),std::exp(-6.f*mel)*(1-.55f*red),std::exp(-7.f*mel)*(1-.75f*red)});
             color=mul(pigment,rgb("hair.dyeR","hair.dyeG","hair.dyeB"));
             color=mul(color,add(c(1.f-value("hair.variation")*.5f),mul(seed,c(value("hair.variation")))));
-            const auto gray=g.binary("step",c(1.00001f-value("hair.gray")),seed);
+            const float fraction=value("hair.gray");
+            const auto gray=fraction<=0?c(0):fraction>=1?c(1):smooth(.98f-fraction,1.02f-fraction,seed);
             color=mix(color,c(value("hair.grayLightness")),gray);
             color=mul(color,sub(c(1),mul(sub(c(1),root),c(value("hair.rootDarkening")))));
             const auto tips=mul(smooth(value("hair.ombreStart"),value("hair.ombreStart")+value("hair.ombreSoftness"),root),c(value("hair.ombre")));
             color=mix(color,rgb("hair.tipR","hair.tipG","hair.tipB"),tips);
+            if(detail>0) {
+                // Preserve the painted variation on dark cards as well as light ones.
+                const auto lum=g.binary("dot3",input,g.color({.2126f,.7152f,.0722f}));
+                const auto shade=g.ternary("clampRange",add(c(.42f),mul(lum,c(5.f))),c(.42f),c(2.5f));
+                color=mul(color,mix(c(1),shade,c(detail)));
+            }
             const auto strands=g.binary("step",c(1.00001f-value("hair.highlights")),g.scalarOp("fract",mul(seed,c(7.13f))));
             color=mix(color,rgb("hair.tipR","hair.tipG","hair.tipB"),mul(strands,c(value("hair.highlightStrength"))));
             if(atlas)color=mul(color,add(c(1.f-value("hair.depthShade")),mul(g.scalarOp("green",input),c(value("hair.depthShade")))));
+            // Ease only sparse edge texels. Keep dense coverage and the core threshold intact.
+            alpha=mul(alpha,mix(c(.65f),c(1),smooth(0.f,value("hair.cutoff"),alpha)));
             alpha=g.scalarOp("clamp",mul(alpha,c(value("hair.coverage"))));
             if(m.alpha==render::AlphaMode::Mask)m.alphaCutoff=value("hair.cutoff");
             // Anisotropic strand highlights along the vertex tangent (cards: orientMetaHumanCardTangents).
@@ -518,7 +618,7 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
             rough=value("eyes.roughness");
             m.shading=render::ShadingModel::Eye;
             m.humanProfile={value("eyes.corneaIor"),value("eyes.tearFilm")};
-            const bool right=name.find("Right")!=std::string::npos || name.find("right")!=std::string::npos;
+            const bool right=name.find("Right")!=std::string::npos || name.find("right")!=std::string::npos || name.find("EyeR_")!=std::string::npos;
             // irisUvScale: radius units per material-UV unit (exports whose iris texture is tiled by a
             // KHR_texture_transform measure the iris in source-mesh UV: scale = 1 / uvScale).
             const float uvScale=value("eyes.irisUvScale");
@@ -532,19 +632,101 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
             // Iris fibres: the texture's luminance around its mid grey (x2), not saturated (x10 clipped
             // every exported iris map to one flat value).
             const auto texture=mix(c(1),g.ternary("clampRange",mul(detail,c(2)),c(.15f),c(2.2f)),c(value("eyes.irisTexture")));
-            color=mul(rgb("eyes.irisR","eyes.irisG","eyes.irisB"),texture);
+            auto fibres=texture;
+            const bool editableEye=library && name=="Eyes" && value("eyes.bakedIris")<.5f;
+            std::string lidMargin;
+            if(editableEye) {
+                // Sample on the unit circle so striations follow the pupil at every radius.
+                // Keep the painted pupil out of the procedural iris when constricting it.
+                const auto delta=sub(uv,center);
+                const auto direction=g.binary("divide",mul(delta,c(uvScale)),add(radius,c(.0001f)));
+                // Coarse bundles remain visible on a 25–45 pixel iris. Break
+                // them into finer rays towards the limbus without a UV seam.
+                const auto radial=mul(delta,c(uvScale/ir));
+                const auto bundles=g.scalarOp("gradientNoise",add(mul(direction,c(6)),mul(radial,c(1.7f))));
+                const auto strands=g.scalarOp("gradientNoise",add(mul(direction,c(14)),mul(radial,c(3))));
+                const auto crypts=g.scalarOp("gradientNoise",add(mul(direction,c(3)),mul(radial,c(6))));
+                const auto relief=add(mul(sub(bundles,c(.5f)),c(1.45f)),
+                                      mul(sub(strands,c(.5f)),add(c(.40f),mul(crypts,c(1.35f)))));
+                const auto pigment=g.ternary("clampRange",add(c(1),relief),c(.28f),c(1.85f));
+                // Place the irregular collarette between the edited pupil
+                // and limbus, preserving the artist's chosen outer pigment.
+                const auto edge=add(radius,mul(sub(crypts,c(.5f)),c(.43f*ir)));
+                const float span=std::max(.001f,ir-pr);
+                const auto band=mul(smooth(pr,pr+.009f,radius),
+                                    sub(c(1),smooth(pr+.23f*span,pr+.47f*span,edge)));
+                const auto warm=mix(c(1),g.color({1.34f,1.05f,.79f}),band);
+                fibres=mix(c(1),mul(pigment,warm),c(value("eyes.irisTexture")));
+                // Lower meniscus in the shared portrait UV layout. Only the wet band
+                // narrows the reflection lobe. Leave the source alpha untouched.
+                const auto x=g.scalarOp("red",delta),y=g.scalarOp("green",delta);
+                const auto v=add(y,mul(mul(x,x),c(1.65f)));
+                const auto rim=mul(smooth(.063f,.073f,v),sub(c(1),smooth(.073f,.082f,v)));
+                // A broader transition surrounds the narrow wet highlight.
+                // Fade it towards the pupil so the iris keeps its pigment.
+                lidMargin=mul(smooth(.040f,.076f,v),smooth(ir*.91f,ir*1.15f,radius));
+                const auto wet=mul(rim,c(value("eyes.tearFilm")));
+                surfaceRoughness=mix(c(rough),c(.08f),wet);
+            }
+            color=mul(rgb("eyes.irisR","eyes.irisG","eyes.irisB"),fibres);
             color=mul(color,sub(c(1),mul(smooth(ir-value("eyes.limbusWidth"),ir,radius),c(value("eyes.limbus")))));
             const float light=value("eyes.scleraLightness"),red=value("eyes.redness");
-            color=mix(color,g.color({light,light*(1-.3f*red),light*(1-.4f*red)}),iris);
+            const auto white=g.color({light,light*(1-.3f*red),light*(1-.4f*red)});
+            auto sclera=mix(white,mul(white,input),c(value("eyes.scleraDetail")));
+            if(editableEye) {
+                // Local conjunctival tint rather than a uniform cast. The
+                // central exposed sclera stays brighter than the canthi.
+                const auto ends=smooth(ir*1.19f,ir*2.05f,radius);
+                // Narrow contour bands through a warped field suggest the
+                // fine branching vessels near the corners. Fade towards the
+                // iris and keep the same smooth transition in baked maps.
+                const auto local=mul(sub(uv,center),c(uvScale));
+                const auto field=g.scalarOp("gradientNoise",mul(local,c(16)));
+                const auto fine=g.scalarOp("gradientNoise",mul(local,c(39)));
+                const auto warp=add(field,mul(sub(fine,c(.5f)),c(.35f)));
+                const auto vessel=mul(smooth(.42f,.49f,warp),sub(c(1),smooth(.49f,.56f,warp)));
+                const auto tintDetail=add(mul(sub(field,c(.5f)),c(2.2f)),mul(vessel,c(1.85f)));
+                const auto variation=mul(tintDetail,c(value("eyes.scleraDetail")));
+                const auto contact=g.ternary("clampRange",add(mix(ends,c(1),lidMargin),
+                    mul(variation,smooth(ir,ir*1.4f,radius))),c(0),c(1.24f));
+                const auto tint=g.color({1.f+.36f*red,1.f-.77f*red,1.f-.63f*red});
+                sclera=mix(sclera,mul(sclera,tint),contact);
+            }
+            color=mix(color,sclera,iris);
             color=mix(c(.003f),color,pupil);
             // Painted iris/sclera (baked MetaHuman eye maps): the texture itself, sampled through the
             // shader's corneal refraction offset, with a soft limbal ring.
             const auto painted=mul(input,sub(c(1),mul(mul(smooth(ir-value("eyes.limbusWidth")*2.f,ir,radius),
                                                           sub(c(1),smooth(ir,ir+value("eyes.limbusWidth")*2.f,radius))),c(value("eyes.limbus")*.6f))));
             color=mix(color,painted,c(value("eyes.bakedIris")));
+            if(library && name=="Eyes" && value("eyes.lidShadow")>0) {
+                // Soft ocular occlusion beneath the upper lid. Positive V points
+                // down on both canonicalised islands. Leave corneal glints free.
+                const auto delta=sub(uv,center);
+                const auto x=g.scalarOp("red",delta),y=g.scalarOp("green",delta);
+                const auto arch=sub(y,mul(mul(x,x),c(1.8f)));
+                const auto shade=mix(c(.17f),c(1),smooth(-.076f,.037f,arch));
+                // Fade the exposed sclera into the socket around both canthi.
+                // The margin starts outside the iris and follows its edited size.
+                // The renderer already applies ambient occlusion at the
+                // corners. Keep the painted-eye response unchanged.
+                const auto corners=mix(c(1),c(editableEye ? .79f : .47f),smooth(ir*1.06f,ir*1.95f,radius));
+                auto occlusion=mul(shade,corners);
+                if(editableEye) {
+                    // Diffuse contact on the lower sclera. Reuse the meniscus
+                    // curve so the wet reflection remains above the shadow.
+                    occlusion=mul(occlusion,mix(c(1),c(.42f),lidMargin));
+                }
+                color=mul(color,mix(c(1),occlusion,c(value("eyes.lidShadow"))));
+            }
         }
         m.roughness=rough;
-        m.shaderGraph=g.finish(g.binary("setAlpha",g.scalarOp("clamp",color),alpha),c(rough));
+        // SG_SURFACE assigns roughness after PBR sampling. Leave that output
+        // unset for mapped skin so the native factor multiplies the atlas.
+        const bool mapped=portrait && m.mrTex>=0;
+        if(mapped && m.normalTex>=0)
+            m.normalScale=std::min(2.f,m.normalScale*(.35f+value("skin.pores")));
+        m.shaderGraph=g.finish(g.binary("setAlpha",g.scalarOp("clamp",color),alpha),mapped?std::string{}:surfaceRoughness.empty()?c(rough):surfaceRoughness);
         if(bakeSize)detail::bakeMaterial(model,m,g.graph,bakeSize);
     }
     model.materials=std::move(materials);
@@ -576,7 +758,10 @@ void applyHumanBody(const render::Model& model,const HumanAppearance& look,
         const float shapedY=yp+(look.get("body.legs")-1)*std::min(yp,.52f)
           +(look.get("body.torso")-1)*std::clamp(yp-.52f,0.f,.34f);
         return render::float3{cx+(p.x-cx)*width,a.y+h*shapedY*look.get("body.height"),
-          cz+(p.z-cz)*look.get("body.depth")*(1+(look.get("body.head")-1)*bell(.94f,.06f))};
+          cz+(p.z-cz)*look.get("body.depth")*(1+(look.get("body.head")-1)*bell(.94f,.06f)
+            +(look.get("body.chestDepth")-1)*bell(.73f,.08f)
+            +(look.get("body.waistDepth")-1)*bell(.61f,.07f)
+            +(look.get("body.hipDepth")-1)*bell(.49f,.10f))};
     };
     // Warp only actual skin joints (not mesh owner nodes as well: that would
     // apply deformation twice). All duplicate clothing skeletons are included.

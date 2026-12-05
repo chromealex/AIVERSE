@@ -7,6 +7,7 @@
 #import <QuartzCore/CAMetalLayer.h>
 #import <QuartzCore/CATransaction.h>
 #import "StudioAssetSchemeHandler.h"
+#import "StudioPreviewPackageWindow.h"
 #include "apps/studio-native/StudioHost.h"
 #include "apps/studio-native/StudioNetworkPlay.h"
 #include "apps/studio-native/StudioGameInput.h"
@@ -147,6 +148,8 @@ namespace studio = aiverse::studio;
     // Floating panel windows (Unity-style undocked tabs), one panel per window.
     NSMutableDictionary<NSString*,NSWindow*>* floatWindows_;
     NSMutableDictionary<NSString*,WKWebView*>* floatWebs_;
+    NSMutableArray<StudioPreviewPackageWindow*>* packagePreviewWindows_;
+    BOOL packagePreviewFixtureAttempted_;
     __weak WKWebView* dictationWeb_;
     __unsafe_unretained WKWebView* currentWeb_; // sender of the bridge message being handled
     BOOL closingFloats_;            // main window closes: keep the float list for next launch
@@ -178,6 +181,18 @@ public:
         if (!text) return;
         if (currentOnly && shell_->currentWeb_) [shell_->currentWeb_ evaluateJavaScript:text completionHandler:nil];
         else [shell_ evaluateInAllWebs:text];
+    }
+    void openPreviewPackageWindow(const studio::StudioPreviewPackageScopes::Grant& grant,const std::string& body) override {
+        if(!shell_->packagePreviewWindows_)shell_->packagePreviewWindows_=[NSMutableArray array];
+        for(StudioPreviewPackageWindow* view in shell_->packagePreviewWindows_.copy)
+            if(view.closed)[shell_->packagePreviewWindows_ removeObject:view];
+        StudioPreviewPackageWindow* view=[[StudioPreviewPackageWindow alloc] initWithHost:shell_->core_.get() grant:grant body:body];
+        if(!view)throw std::runtime_error("Dedicated package preview window creation failed");
+        [shell_->packagePreviewWindows_ addObject:view];[view show];
+    }
+    void closePreviewPackageWindows() override {
+        for(StudioPreviewPackageWindow* view in shell_->packagePreviewWindows_.copy)[view close];
+        [shell_->packagePreviewWindows_ removeAllObjects];
     }
     // The Scene's device is made on its render thread: the layers were captured on the main thread.
     void setLayers(void* scene, void* game, void* fx) {
@@ -273,6 +288,10 @@ public:
     bool gameFocused() override {
         NSWindow* window=shell_->gameViewport_.window ?: shell_->window_;
         return window.isKeyWindow && window.firstResponder==shell_->gameViewport_;
+    }
+    bool sceneFocused() override {
+        NSWindow* window=shell_->viewport_.window;
+        return window && window.isKeyWindow && window.firstResponder==shell_->viewport_;
     }
     bool placeSurface(studio::StudioSurface surface, const studio::ViewportRect& rect, studio::NativeViewportPlacement& out) override {
         return [shell_ placeSurface:surface rect:rect out:out];
@@ -612,22 +631,35 @@ static NSString* studioDraggedAsset(id<NSDraggingInfo> sender) {
 }
 - (void)rightMouseDragged:(NSEvent*)event {
     if (sceneMenuPress_ || ![self core]) return;
-    if (event.modifierFlags & NSEventModifierFlagOption) [self core]->zoom((event.deltaX+event.deltaY)*0.6);
-    else [self core]->look(event.deltaX,event.deltaY);
+    const auto f=event.modifierFlags;studio::StudioSceneMods mods;
+    mods.alt=(f & NSEventModifierFlagOption)!=0;mods.command=(f & NSEventModifierFlagCommand)!=0;
+    mods.ctrl=(f & NSEventModifierFlagControl)!=0;mods.shift=(f & NSEventModifierFlagShift)!=0;
+    const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
+    [self core]->sceneMouse(1,1,p.x,p.y,event.deltaX,event.deltaY,[self w],[self h],mods);
 }
-- (void)otherMouseDragged:(NSEvent*)event { if (auto* core=[self core]) core->pan(event.deltaX,event.deltaY); }
-- (void)keyUp:(NSEvent*)event {
-    if (event.keyCode==9 && [self core]) { [self core]->setPivotSnap(false); return; }
-    [super keyUp:event];
+- (void)otherMouseDragged:(NSEvent*)event {
+    if(auto* core=[self core]){
+        const auto f=event.modifierFlags;studio::StudioSceneMods mods;
+        mods.alt=(f & NSEventModifierFlagOption)!=0;mods.command=(f & NSEventModifierFlagCommand)!=0;
+        mods.ctrl=(f & NSEventModifierFlagControl)!=0;mods.shift=(f & NSEventModifierFlagShift)!=0;
+        const NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
+        core->sceneMouse(1,2,p.x,p.y,event.deltaX,event.deltaY,[self w],[self h],mods);
+    }
 }
-- (void)keyDown:(NSEvent*)event {
+- (BOOL)forwardSceneKey:(NSEvent*)event down:(BOOL)down {
     // Physical key codes (ANSI positions): shortcuts work with any keyboard layout.
     using K=studio::StudioSceneKey;
     K key=K::Other;
     switch (event.keyCode) {
         case 0: key=K::A; break; case 1: key=K::S; break; case 2: key=K::D; break; case 3: key=K::F; break;
         case 12: key=K::Q; break; case 13: key=K::W; break; case 14: key=K::E; break; case 15: key=K::R; break;
-        case 9: key=K::V; break; case 123: key=K::Left; break; case 124: key=K::Right; break;
+        case 9: key=K::V; break; case 11: key=K::B; break; case 8: key=K::C; break;
+        case 5: key=K::G; break; case 4: key=K::H; break; case 34: key=K::I; break;
+        case 38: key=K::J; break; case 40: key=K::K; break; case 37: key=K::L; break;
+        case 46: key=K::M; break; case 45: key=K::N; break; case 31: key=K::O; break;
+        case 35: key=K::P; break; case 17: key=K::T; break; case 32: key=K::U; break;
+        case 7: key=K::X; break; case 16: key=K::Y; break; case 6: key=K::Z; break;
+        case 123: key=K::Left; break; case 124: key=K::Right; break;
         case 125: key=K::Down; break; case 126: key=K::Up; break; case 115: key=K::Home; break;
         case 51: case 117: key=K::Delete; break; case 53: key=K::Escape; break;
         case 33: key=K::BracketLeft; break; case 30: key=K::BracketRight; break;
@@ -638,13 +670,17 @@ static NSString* studioDraggedAsset(id<NSDraggingInfo> sender) {
     mods.shift=(f & NSEventModifierFlagShift)!=0; mods.ctrl=(f & NSEventModifierFlagControl)!=0;
     mods.alt=(f & NSEventModifierFlagOption)!=0; mods.command=(f & NSEventModifierFlagCommand)!=0;
     // WASD/QE fly only while the right button is held; arrows always move.
-    const bool flying=([NSEvent pressedMouseButtons] & (1u<<1))!=0;
-    if (key!=K::Other && [self core] && [self core]->sceneKey(key,true,mods,flying)) return;
-    [super keyDown:event];
+    const unsigned buttons=unsigned([NSEvent pressedMouseButtons])&7u;
+    return key!=K::Other && [self core] && [self core]->sceneKey(key,down,mods,buttons,event.isARepeat);
+}
+- (void)keyDown:(NSEvent*)event { if(![self forwardSceneKey:event down:YES])[super keyDown:event]; }
+- (void)keyUp:(NSEvent*)event { if(![self forwardSceneKey:event down:NO])[super keyUp:event]; }
+- (void)magnifyWithEvent:(NSEvent*)event {
+    if(auto* core=[self core])core->sceneMagnify(event.magnification);
 }
 - (void)scrollWheel:(NSEvent*)event {
     const CGFloat wheel = event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 0.12 : 1.0);
-    if (auto* core=[self core]) core->zoom(wheel);
+    if (auto* core=[self core]) core->sceneWheel(wheel);
 }
 @end
 
@@ -1137,6 +1173,7 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
     NSString* panel=studioFloatPanel(window,floatWindows_);
     if (!panel) return;
     WKWebView* web=floatWebs_[panel];
+    core_->closePreviewWebView(reinterpret_cast<std::uintptr_t>((__bridge void*)web));
     // A Scene/Game view hosted by this window goes back to the main window, hidden
     // until the main WebView reports its rect again.
     if (viewport_.window==window) {
@@ -1166,10 +1203,19 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
     if (currentWeb_==web) currentWeb_=nil;
     if (!closingFloats_) core_->sendEvent("window.floatClosed",panel.UTF8String);
 }
-- (void)windowDidResignKey:(NSNotification*)note { (void)note; core_->gameSuspend(); }
+- (void)windowDidResignKey:(NSNotification*)note { (void)note; core_->gameSuspend();core_->cancelScenePointer(); }
 - (void)tick {
     core_->tick();
     if (core_->projectLoading() || core_->session().workspace().project.dir.empty()) return;
+    if(!packagePreviewFixtureAttempted_){
+        packagePreviewFixtureAttempted_=YES;
+        if(const char* map=std::getenv("AIVERSE_STUDIO_PREVIEW_PACKAGE_FIXTURE_MAP");map&&*map){
+            try{
+                studio::StudioPreviewPackageScopes::Grant grant{"preview-fixture",core_->session().workspace().project.dir,{map},false};
+                core_->openPreviewPackageWindow(grant,studio::previewPackageFixtureBody());
+            }catch(const std::exception& e){NSLog(@"Package preview fixture failed: %s",e.what());}
+        }
+    }
     [self runWindShots];
     [self runSkyShots];
 }
@@ -1385,9 +1431,11 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
 }
 - (void)webView:(WKWebView*)view didStartProvisionalNavigation:(WKNavigation*)navigation {
     (void)navigation;
+    if(core_)core_->closePreviewWebView(reinterpret_cast<std::uintptr_t>((__bridge void*)view));
     if (dictationWeb_ == view) { core_->cancelWizardDictation(); dictationWeb_ = nil; }
 }
 - (void)webViewWebContentProcessDidTerminate:(WKWebView*)view {
+    if(core_)core_->closePreviewWebView(reinterpret_cast<std::uintptr_t>((__bridge void*)view));
     if (dictationWeb_ == view) { core_->cancelWizardDictation(); dictationWeb_ = nil; }
     NSLog(@"[studio-web] WebKit content process terminated");
 }
@@ -1410,7 +1458,10 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
     NSData* data=[NSJSONSerialization dataWithJSONObject:message.body options:0 error:&error];
     if (error || !data || data.length>1024*1024) return;
     currentWeb_=message.webView;
-    core_->handleMessage(std::string((const char*)data.bytes,(size_t)data.length));
+    core_->handleMessage(std::string((const char*)data.bytes,(size_t)data.length),
+                         reinterpret_cast<std::uintptr_t>((__bridge void*)message.webView),
+                         message.webView.window.isKeyWindow&&[message.webView.window.firstResponder isKindOfClass:[NSView class]]&&
+                         [(NSView*)message.webView.window.firstResponder isDescendantOf:message.webView]);
     currentWeb_=nil;
 }
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)app { (void)app; return YES; }

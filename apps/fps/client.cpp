@@ -4,6 +4,7 @@
 #include "engine/net/authority/Session.h"
 #include "engine/actor/Project.h"
 #include "engine/render/CameraBehavior.h"
+#include "engine/render/CameraShoulder.h"
 #include "RoyaleHud.h"
 #include "HostedActorClient.h"
 #include "engine/ui/RaceHud.h"
@@ -20,6 +21,7 @@
 #include "engine/render/Renderer3D.h"
 #include "engine/fx/SpectraFxSceneHost.h"
 #include "engine/animation/MotionWeave.h"
+#include "engine/animation/TraversalPresentation.h"
 #include "libraries/include/aiverselib/animation/AnimationCrowdSystems.h"
 #include "engine/animation/AnimationBudgetPolicy.h"
 #include "libraries/include/aiverselib/animation/AnimationBackendPolicy.h"
@@ -174,6 +176,9 @@ struct App {
     ::aiverse::view::AppearanceAssetRegistry characterAppearanceRegistry;
     ::aiverse::view::AppearanceAssetRegistry::Snapshot characterAppearance;
     std::map<uint8_t,Entity> characterEntities;
+    using Traversal=lib::animation::TraversalPresentation;
+    Traversal localTraversal;
+    uint32_t traversalLife=0;
     std::map<uint8_t,uint32_t> characterLives;
     std::map<uint8_t,actor::view::ReplicatedAnimationActions> characterActions;
     std::map<std::string,std::shared_ptr<const motionweave::MontageDefinition>> characterMontages;
@@ -206,6 +211,8 @@ struct App {
     double flash=0,hitFlash=0;
     double accumulated=0;bool listen=false;
     render::CameraLook look;render::CameraChaseSettings chase;
+    render::CameraShoulder shoulder;
+    uint32_t shoulderLife=0;
     net::authority::Snapshot previousSnapshot,received;uint32_t lastSnapshotTick=0;double snapshotAge=0;
 
     // Data-driven semantic mapping: games may replace this context with their own JSON assets.
@@ -325,6 +332,7 @@ struct App {
             return block;};
         look.settings=render::cameraLookFrom(cameraBlock("firstPerson"));
         chase=render::cameraChaseFrom(cameraBlock("chase"));
+        shoulder=render::CameraShoulder::from(cameraBlock("shoulder"));
         renderer.init(device);renderer.setShadowQuality(render::ShadowQuality::Low);
         if(!fxScene.init(device,
              [this](const std::string& p,std::string& out) {
@@ -646,13 +654,14 @@ struct App {
         }
         std::set<uint8_t> presentSlots;
         for (const auto& remote:actors) {
-            if (remote.slot==local.slot) continue;
+            if (remote.slot==local.slot && !shoulder.enabled) continue;
             presentSlots.insert(remote.slot);
             Entity e;
             const auto found=characterEntities.find(remote.slot);
             if (found==characterEntities.end()) {
                 e=characterPresentation.create();
                 characterEntities.emplace(remote.slot,e);
+                characterPresentation.add<Traversal>(e);
                 if(characterBakedCrowd) {
                     auto& crowd=characterPresentation.add<motionweave::AnimationCrowdComponent>(e);
                     crowd.model=characterModel.get();
@@ -688,6 +697,20 @@ struct App {
             const bool respawn=knownLife==characterLives.end() ||
                 knownLife->second!=remote.life;
             characterLives[remote.slot]=remote.life;
+            auto& traversal=characterPresentation.get<Traversal>(e);
+            if(respawn || remote.health<=0 || remote.vehicle)traversal={};
+            if(config.locomotion && remote.health>0 && !remote.vehicle) {
+                using Pose=net::authority::TraversalPose;
+                auto pose=client->snapshot().traversal[remote.slot];
+                if(remote.slot==local.slot) {
+                    using Mode=lib::mechanics::LocomotionMode;
+                    const auto mode=client->predictedLocomotion().state.mode;
+                    pose=mode==Mode::WallRun?Pose::WallRun:mode==Mode::Grapple?Pose::Grapple:Pose::None;
+                }
+                traversal.update(pose==Pose::WallRun?Traversal::Move::WallRun:
+                                 pose==Pose::Grapple?Traversal::Move::Grapple:Traversal::Move::Normal,
+                                 visual(remote.velocity),float(dt));
+            }
             // These are confirmed server snapshot counters. Repeated and
             // out-of-order snapshots cannot restart cosmetic montages.
             auto triggers=characterActions[remote.slot].observe({
@@ -715,6 +738,7 @@ struct App {
                 auto& inputs=characterPresentation.get<motionweave::AnimationInputsComponent>(e).overrides;
                 inputs.values.clear();
                 inputs.set("speed",speed);
+                if(config.locomotion)traversal.writeParameters(inputs);
                 inputs.set("moving",speed>.1f?1.f:0.f);
                 inputs.set("dead",remote.health<=0?1.f:0.f);
                 inputs.set("grounded",remote.grounded?1.f:0.f);
@@ -998,6 +1022,38 @@ struct App {
         auto localEye=visual(world::relativeTo(eye,origin,32));
         auto cameraLook=look;cameraLook.pitch+=float(actor.recoil.toDouble());
         auto cam=cameraLook.camera(localEye);
+        bool showLocalBody=false;
+        if(actor.life!=shoulderLife || actor.vehicle || actor.health<=0)shoulder.reset();
+        shoulderLife=actor.life;
+        if(shoulder.enabled && !actor.vehicle && actor.health>0) {
+            namespace boom=lib::gameplay::camera;
+            const auto translation=Vec3{}-world::relativeTo(Vec3{},origin,32);
+            const auto probe=[&](boom::V3 start,boom::V3 direction,float distance,float radius) {
+                const auto fixed=[](float n){return Fixed::fromRaw(int64_t(std::llround(double(n)*Fixed::kOne)));};
+                const Vec3 p{fixed(start.x),fixed(start.y),fixed(start.z)};
+                const Vec3 d{fixed(direction.x*distance),fixed(direction.y*distance),fixed(direction.z*distance)};
+                const auto r=fixed(radius);
+                const auto hit=geometry.cast(translation+p,d,{r,r,r});
+                return hit.hit?distance*float(hit.fraction.toDouble()):distance;
+            };
+            const auto standingHeight=shoulder.profile.height;
+            shoulder.profile.height=std::min(standingHeight,float((eye.y-actor.pos.y).toDouble()));
+            showLocalBody=shoulder.evaluate(visual(world::relativeTo(actor.pos,origin,32)),
+                                            look.yaw,look.pitch,float(dt),probe,cam);
+            shoulder.profile.height=standingHeight;
+        }
+        if(traversalLife!=actor.life || actor.health<=0 || actor.vehicle || !config.locomotion)
+            localTraversal={};
+        traversalLife=actor.life;
+        if(config.locomotion && actor.health>0 && !actor.vehicle) {
+            using Mode=lib::mechanics::LocomotionMode;
+            const auto& predicted=client->predictedLocomotion();
+            const auto mode=predicted.life==actor.life?predicted.state.mode:Mode::Ground;
+            localTraversal.update(mode==Mode::WallRun?Traversal::Move::WallRun:
+                                  mode==Mode::Grapple?Traversal::Move::Grapple:Traversal::Move::Normal,
+                                  visual(actor.velocity),float(dt));
+            localTraversal.applyCamera(cam);
+        }
         // Race: chase camera behind the driven car, interpolated between the last two snapshots.
         const actor::Vehicle* ride=nullptr;const actor::Vehicle* rideBefore=nullptr;
         if(actor.vehicle&&client->snapshot().race.enabled){
@@ -1064,12 +1120,13 @@ struct App {
         ::aiverse::view::ScenePacketBatch remotePackets;
         remotePackets.reserve(client->snapshot().characters.size());
         for(const auto& remote:client->snapshot().characters)
-            if(remote.slot!=actor.slot &&
+            if((remote.slot!=actor.slot || (showLocalBody && remote.life==actor.life)) &&
                (remote.health>0 || showRemoteDeathMontage(remote))) {
             auto position=visual(world::relativeTo(remote.pos,origin,32));
             for(const auto& old:previousSnapshot.characters)if(old.slot==remote.slot&&old.life==remote.life&&old.health>0) {
                 auto before=visual(world::relativeTo(old.pos,origin,32));position=before+(position-before)*interpolation;break;
             }
+            if(remote.slot==actor.slot)position=visual(world::relativeTo(actor.pos,origin,32));
             bool animated=false;
             if(characterModel) {
                 const auto found=characterEntities.find(remote.slot);
@@ -1085,10 +1142,15 @@ struct App {
                         draw.geometry=characterAppearance->geometry;
                     }
                     draw.persistentId=uint64_t(remote.slot);
-                    const float yaw=float(remote.yaw.toDouble()*6.283185307179586);
+                    const float yaw=remote.slot==actor.slot?look.yaw*6.28318530718f:
+                        float(remote.yaw.toDouble()*6.283185307179586);
                     draw.world=render::mat4::translate(position+render::float3{0,characterHeightOffset,0})
                         *render::mat4::rotateY(yaw)
                         *render::mat4::scale({characterScale,characterScale,characterScale});
+                    if(config.locomotion) {
+                        const auto& traversal=characterPresentation.get<Traversal>(found->second);
+                        if(traversal.wall>0 || traversal.pull>0)draw.world=draw.world*traversal.body();
+                    }
                     draw.team=remote.team==actor.team?render::float3{.1f,.5f,.9f}:render::float3{.9f,.2f,.1f};
                     const auto submitCharacter=[&](const render::ModelDraw& packetDraw) {
                         ::aiverse::view::Object packet;
@@ -1281,6 +1343,7 @@ struct App {
             characterModel.reset();
         }
         if(streamedScene)streamedScene->shutdown(device);
+        localTraversal={};traversalLife=0;
         server.reset();client.reset();
         staticGeometry.shutdown(device);
         if(hasRoads)roads.shutdown(device);
@@ -1336,6 +1399,9 @@ public:
     Simulation& simulation() override {return app_.server->simulation();}
     const render::GeometryScene* staticGeometry() const override {
         return initialized_ ? &app_.staticGeometry : nullptr;
+    }
+    unsigned localPlayerSlot() const override {
+        return app_.client && app_.client->ready() ? app_.client->snapshot().localSlot : 0;
     }
     bool paused() const override {return paused_;}
     void pause(bool value) override {

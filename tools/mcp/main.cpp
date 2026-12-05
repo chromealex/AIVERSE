@@ -28,6 +28,9 @@ extern char** environ;
 
 #include "apps/editor/core/Net.h"
 #include "apps/editor/core/Workspace.h"
+#if defined(AIVERSE_MCP_ASSET_HISTORY)
+#include "AiGraphHistory.h"
+#endif
 #include "engine/platform/EngineDir.h"
 
 #ifndef AIVERSE_SOURCE_DIR
@@ -341,6 +344,9 @@ int main(int argc, char** argv) {
     const std::string self = platform::hostExecutablePath(argv[0]).parent_path().string();
 
     Workspace local;                      // used when no editor is reachable
+#if defined(AIVERSE_MCP_ASSET_HISTORY)
+    installMcpAiGraphHistory(local);
+#endif
     local.engineDir = opt.engine;
     aiverse::editor::setEditorLanguage(opt.engine + "/engine/assets/lang");
     local.buildTool = findTool(self, "aiversebuild");

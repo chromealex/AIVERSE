@@ -8,9 +8,25 @@ struct HumanFaceShape {
  std::map<std::string,float> values;
  struct Landmark {render::float3 from,to;float radius=.25f,weight=1;};
  std::vector<Landmark> landmarks;
+ // Named glTF identity targets, blended from the unchanged bind mesh.
+ // The residual weight belongs to the source. Expression channels are separate.
+ std::map<std::string,float> identities;
+ // An actor and a standalone portrait share the same face shape schema.
+ bool isPortraitLibrary() const {return meshes.size()==1 && meshes.front()=="VividHead";}
  static HumanFaceShape fromJson(const Json&);
  Json toJson() const;
  static Json schema();
+};
+// Portable appearance v1, or a v2 preset binding sculpt data to one project asset.
+// The bridge returns the v1 look separately so it remains usable by older panels.
+struct HumanLookPreset {
+    Json look;
+    std::string modelGuid;
+    Json face;
+    static constexpr size_t maxBytes=512u*1024u;
+    static HumanLookPreset read(const Json& doc);
+    Json document() const;
+    Json result(const std::string& name) const;
 };
 void applyHumanFaceShape(render::Model&,const HumanFaceShape&);
 // A scan supplies sparse surface correspondences in aligned world coordinates.

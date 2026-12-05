@@ -23,7 +23,8 @@ enum class Op : uint8_t {
     Add, Subtract, Multiply, Divide, Min, Max, Pow,
     Sin, Cos, Abs, Negate, Sqrt, Floor, Ceil, Saturate,
     Clamp, Lerp, Select,
-    Greater, Less, Equal
+    Greater, Less, Equal,
+    CurveSegment // internal lowering, never directly authored as an opcode
 };
 enum class Field : uint8_t {
     Age, AgeNormalized, Dt, Uid,
@@ -157,6 +158,43 @@ inline bool compileExpression(const Json& node,std::vector<Instruction>& code,
         return true;
     }
     if(!node.isObject())return fail(errors,"expression must be number or typed operation object");
+    // Authored piecewise-linear curve expression. Knot times are strictly
+    // increasing normalized coordinates; arbitrary finite input is clamped
+    // to the endpoints. Compile the input once into a temporary expression,
+    // then inline it per segment. No heap/lookup table in the VM hot path.
+    if(node.has("curve")){
+        const auto& keys=node["curve"];
+        if(node.size()!=(node.has("t")?2u:1u)||!keys.isArray()||keys.size()<2||keys.size()>8)
+            return fail(errors,"curve needs 2..8 [time,value] keys and optional t expression");
+        std::array<float,8> times{},values{};
+        size_t count=0;
+        for(const auto& key:keys.items()){
+            if(!key.isArray()||key.size()!=2||!key[size_t(0)].isNumber()||!key[size_t(1)].isNumber())
+                return fail(errors,"curve key must be [normalized time, scalar value]");
+            const double rawTime=key[size_t(0)].toDouble();
+            const double rawValue=key[size_t(1)].toDouble();
+            const float time=float(rawTime),value=float(rawValue);
+            if(!std::isfinite(rawTime)||rawTime<0||rawTime>1||!std::isfinite(rawValue)||
+               std::abs(rawValue)>1.0e7||!number(value)||(count&&time<=times[count-1]))
+                return fail(errors,"curve keys must be finite, ordered and bounded");
+            times[count]=time;values[count]=value;++count;
+        }
+        std::vector<Instruction> input;
+        if(node.has("t")){
+            if(!compileExpression(node["t"],input,errors,depth+1))return false;
+        }else input.push_back({Op::Read,Field::AgeNormalized,0});
+        const size_t extra=1+(count-1)*(input.size()+4);
+        if(extra>128-code.size())return fail(errors,"curve expression exceeds 128 instructions");
+        code.push_back({Op::Constant,Field::Invalid,values[0]});
+        for(size_t i=1;i<count;++i){
+            code.insert(code.end(),input.begin(),input.end());
+            code.push_back({Op::Constant,Field::Invalid,times[i-1]});
+            code.push_back({Op::Constant,Field::Invalid,times[i]});
+            code.push_back({Op::Constant,Field::Invalid,values[i]});
+            code.push_back({Op::CurveSegment,Field::Invalid,0});
+        }
+        return true;
+    }
     if(node.has("var")) {
         if(node.size()!=1 || !node["var"].isString())
             return fail(errors,"var must be one field-name string");
@@ -267,6 +305,23 @@ inline bool eval(const Statement& statement,const Context& context,float& result
             if(used>=stack.size())return false;
             stack[used++]=ins.op==Op::Constant?ins.constant:read(ins.field,context);
             continue;
+        }
+        // Stack layout: previous result, input, x0, x1, y1.
+        // Endpoint branches avoid dividing on out-of-range input and
+        // preserve exact key values. All arguments remain bounded.
+        if(ins.op==Op::CurveSegment){
+            if(used<5)return false;
+            const float y1=stack[--used],x1=stack[--used],x0=stack[--used];
+            const float t=stack[--used],y0=stack[--used];
+            if(!number(y0)||!number(y1)||!number(t)||!number(x0)||!number(x1)||x1<=x0)return false;
+            float v=y0;
+            if(t>=x1)v=y1;
+            else if(t>x0){
+                const float a=(t-x0)/(x1-x0);
+                v=y0*(1.f-a)+y1*a;
+            }
+            if(!number(v))return false;
+            stack[used++]=v;continue;
         }
         const bool unary=ins.op==Op::Sin||ins.op==Op::Cos||ins.op==Op::Abs||
              ins.op==Op::Negate||ins.op==Op::Sqrt||ins.op==Op::Floor||

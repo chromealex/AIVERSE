@@ -1,0 +1,143 @@
+{
+  "schema": 1,
+  "id": "prisma-ao-resolve",
+  "owner": "prisma",
+  "changed_paths": [
+    "docs/agent-handoffs/prisma-ao-resolve-initial.md",
+    "docs/devlog/systems.json",
+    "docs/features/prisma-ao-resolve.json",
+    "docs/handoffs/prisma-ao-resolve.md",
+    "engine/render/PrismaShadersExtra.h",
+    "tests/render/prisma_new_effects.cpp",
+    "docs/prisma.md",
+    "docs/evidence/prisma-ao-resolve.json",
+    "docs/evidence/prisma-ao-resolve.log.txt"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Native Metal scene and player ran the same two-pass PRISMA resolve. See measured limits.",
+      "evidence": [
+        "docs/handoffs/prisma-ao-resolve.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Native Metal scene and player ran the same two-pass PRISMA resolve. See measured limits.",
+      "evidence": [
+        "docs/handoffs/prisma-ao-resolve.md"
+      ]
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Not covered by the focused Metal and shader checks. Integration review pending.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Not covered by the focused Metal and shader checks. Integration review pending.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Not covered by the focused Metal and shader checks. Integration review pending.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "pass",
+      "note": "Native Metal scene and player ran the same two-pass PRISMA resolve. See measured limits.",
+      "evidence": [
+        "docs/handoffs/prisma-ao-resolve.md"
+      ]
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Not covered by the focused Metal and shader checks. Integration review pending.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Not covered by the focused Metal and shader checks. Integration review pending.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Not covered by the focused Metal and shader checks. Integration review pending.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Not covered by the focused Metal and shader checks. Integration review pending.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Not covered by the focused Metal and shader checks. Integration review pending.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Not covered by the focused Metal and shader checks. Integration review pending.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Not covered by the focused Metal and shader checks. Integration review pending.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Not covered by the focused Metal and shader checks. Integration review pending.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Focused PRISMA checks and mixed material pixel probes on Mac.",
+      "evidence": [
+        "docs/evidence/prisma-ao-resolve.log.txt"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Native Metal scene and player ran the same two-pass PRISMA resolve. See measured limits.",
+      "evidence": [
+        "docs/handoffs/prisma-ao-resolve.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Native Metal scene and player ran the same two-pass PRISMA resolve. See measured limits.",
+      "evidence": [
+        "docs/handoffs/prisma-ao-resolve.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Not covered by the focused Metal and shader checks. Integration review pending.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-prisma"
+    ],
+    "mcp_tools": [
+      "view_screenshot"
+    ],
+    "studio_panels": [
+      "scene"
+    ],
+    "studio_methods": [
+      "studio.viewportRect"
+    ]
+  },
+  "test_reports": [
+    "docs/evidence/prisma-ao-resolve.json"
+  ]
+}

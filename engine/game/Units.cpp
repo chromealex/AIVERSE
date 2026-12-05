@@ -224,6 +224,7 @@ bool GameCore::runGather(Simulation& sim, Entity e, Order& o) {
     auto* cargo = w.tryGet<Cargo>(e);
     auto* m = w.tryGet<Mobile>(e);
     if (!cargo) return true;
+    if (o.param == kGatherOnceParam && !o.target.valid()) return true;
     const uint8_t owner = w.get<Owner>(e).player;
     auto gatherDef = [&](int res) -> const GatherDef* {
         for (auto& g : t.gathers) if (g.res == res) return &g;
@@ -280,7 +281,9 @@ bool GameCore::runGather(Simulation& sim, Entity e, Order& o) {
     }
 
     // ---------- resource node (mine, tree, geyser, farm, wreck)
+    const bool once = o.param == kGatherOnceParam;
     if (!w.alive(o.target) || !w.has<ResourceStock>(o.target)) {
+        if (once) return true;
         int res = cargo->res;
         Entity n = res >= 0 ? findNearestResource(sim, owner, cargo->lastPos, res, Fixed::fromInt(14)) : kNullEntity;
         if (!n.valid()) return true;
@@ -307,6 +310,7 @@ bool GameCore::runGather(Simulation& sim, Entity e, Order& o) {
                 return false;
             }
             if (full) {
+                if (once) return false; // exact lease: never switch to an unreserved node
                 if ((sim.tick() + e.index) % 8 != 0) return false;   // wait; look for another node a few times a second
                 // node full (WC3 mine: 5 inside, SC patch: one at a time): try a free node close by, else wait
                 Vec3 at = w.get<Transform>(e).pos;
@@ -347,6 +351,7 @@ bool GameCore::runGather(Simulation& sim, Entity e, Order& o) {
             // reclaim (TA) or gather-in-place (farm that is its own dropoff): credit directly
             addResource(sim, owner, uint16_t(res), take * gatherMultFor(sim, owner, res));
             sim.emit({kEvGathered, owner, e, o.target, res, nodePos});
+            if (once) return true;
             o.state = 2;
             o.timer = gd->time / fxMax(stat(sim, e, Stat::GatherRate), Fixed::fromRatio(1, 10));
             return !w.alive(o.target) || w.get<Unit>(o.target).hp.raw <= 0;
@@ -359,6 +364,7 @@ bool GameCore::runGather(Simulation& sim, Entity e, Order& o) {
         cargo->field = false;
         Order ret;
         ret.type = OrderType::Return;
+        if (once) ret.param = kGatherOnceParam;
         o = ret;
         return false;
     }
@@ -511,6 +517,7 @@ bool GameCore::runOrder(Simulation& sim, Entity e, Order& o) {
             addResource(sim, owner, uint16_t(cargo->res), cargo->amount * gatherMultFor(sim, owner, cargo->res));
             sim.emit({kEvGathered, owner, e, o.target, cargo->res, w.get<Transform>(e).pos});
             cargo->amount = Fixed{};
+            if (o.param == kGatherOnceParam) return true; // next trip requires a new owner decision
             Order g;
             g.type = OrderType::Gather;
             if (cargo->field) { g.target = kNullEntity; g.point = cargo->lastPos; g.param = cargo->res; }

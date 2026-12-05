@@ -19,8 +19,10 @@ export default function GamePanel({snapshot,connected,busy,setBusy,showPanel}:St
   const [positions,setPositions]=useState(true),[amounts,setAmounts]=useState(true),[removeDead,setRemoveDead]=useState(false);
   const [kept,setKept]=useState('');
   const actorSession=!!snapshot?.project.actorSession;
+  const [actorSpawn,setActorSpawn]=useState(false);
+  const hasReviewSelection=actorSession?actorSpawn:(positions||amounts||removeDead);
   const projectPath=snapshot?.project.path??'';
-  useEffect(()=>{setReview(null);setReviewOpen(false);setKept('');},[projectPath,state?.epoch]);
+  useEffect(()=>{setReview(null);setReviewOpen(false);setActorSpawn(false);setKept('');},[projectPath,state?.epoch]);
   const [devices,setDevices]=useState<StudioGameDeviceOption[]>([]);
   const [areaSize,setAreaSize]=useState({width:0,height:0});
   const area=useRef<HTMLDivElement>(null);
@@ -117,16 +119,18 @@ export default function GamePanel({snapshot,connected,busy,setBusy,showPanel}:St
   };
   useEffect(()=>{if(!state?.canReviewPlayChanges)setReview(null);},[state?.canReviewPlayChanges]);
   const captureReview=async()=>{
-    if(busy||!state?.canReviewPlayChanges||!(positions||amounts||removeDead))return;
+    if(busy||!state?.canReviewPlayChanges||!hasReviewSelection)return;
     setBusy(true);setReview(null);setError('');setKept('');
-    try{setReview(await invoke('studio.previewPlayChanges',{expectedProject:projectPath,positions,amounts,removeDead}));}
+    try{setReview(await invoke('studio.previewPlayChanges',actorSession
+      ? {expectedProject:projectPath,positions:false,amounts:false,removeDead:false,actorSpawn}
+      : {expectedProject:projectPath,positions,amounts,removeDead}));}
     catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}
   };
   const applyReview=async()=>{
     if(!review||busy||!state?.canReviewPlayChanges)return;
     const token=review.token;setReview(null);setBusy(true);setError('');
     try{const r=await invoke('studio.keepPlayChanges',{expectedProject:projectPath,token});
-      setKept('Kept '+r.moved+' positions, '+r.amounts+' amounts, '+r.removed+' removals in one Undo step.');
+      setKept(review.spawn?'Updated the local player spawn. Undo restores its previous position.':'Kept '+r.moved+' positions, '+r.amounts+' amounts, '+r.removed+' removals in one Undo step.');
     }catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}
   };
   return <StudioPanel title="Game" className="studio-game" flush
@@ -136,7 +140,7 @@ export default function GamePanel({snapshot,connected,busy,setBusy,showPanel}:St
       {!actorSession && <StudioButton disabled={!loaded||busy||!!state?.active} onClick={()=>void act('menu')} title="Start from the project's own menus"><Menu size={14}/>Project menu</StudioButton>}
       <StudioButton disabled={!loaded||busy} onClick={()=>void launchStandalone()} title="Open the saved project in AiverseGame"><ExternalLink size={14}/>Standalone player</StudioButton>
       <StudioButton disabled={!state?.active||busy} onClick={()=>void control('restart')}><RotateCcw size={14}/>Restart</StudioButton>
-      {!actorSession && <StudioButton disabled={!state?.active||busy} onClick={()=>{setReviewOpen(v=>!v);setReview(null)}}>Review changes</StudioButton>}
+      <StudioButton disabled={!state?.active||busy} onClick={()=>{setReviewOpen(v=>!v);setReview(null);setActorSpawn(false)}}>Review changes</StudioButton>
     </>}
     footer={<>{state?.roleLabel && <StudioBadge>{state.roleLabel}</StudioBadge>}<StudioBadge>{state?.active?(state.loading?`Loading ${Math.round(state.progress*100)}%`:state.inMatch?`${state.paused?'Paused':'Running'} · tick ${state.tick}`:'Project menu'):'Stopped'}</StudioBadge><span>Native game client · click the viewport to focus input</span></>}>
     {(error||state?.error) && <StudioAlert tone="danger">{error||state?.error}</StudioAlert>}
@@ -166,13 +170,17 @@ export default function GamePanel({snapshot,connected,busy,setBusy,showPanel}:St
     {reviewOpen&&<div className="studio-game__review au-stack">
       <StudioAlert>Pause the local saved-map game. Only an unchanged launch map can receive changes. Stop or Restart does not copy anything automatically.</StudioAlert>
       <div className="studio-game__review-options">
+        {actorSession ? <StudioCheckbox label="Use my standing position as the player spawn" checked={actorSpawn}
+          disabled={busy} onChange={e=>{setActorSpawn(e.target.checked);setReview(null)}}/> : <>
         <StudioCheckbox label="Positions" checked={positions} disabled={busy} onChange={e=>{setPositions(e.target.checked);setReview(null)}}/>
         <StudioCheckbox label="Resource amounts" checked={amounts} disabled={busy} onChange={e=>{setAmounts(e.target.checked);setReview(null)}}/>
         <StudioCheckbox label="Remove destroyed objects" checked={removeDead} disabled={busy} onChange={e=>{setRemoveDead(e.target.checked);setReview(null)}}/>
-        <StudioButton disabled={busy||!state?.canReviewPlayChanges||!(positions||amounts||removeDead)} onClick={()=>void captureReview()}>Preview</StudioButton>
+        </>}
+        <StudioButton disabled={busy||!state?.canReviewPlayChanges||!hasReviewSelection} onClick={()=>void captureReview()}>Preview</StudioButton>
       </div>
       {review&&<>
         <StudioBadge>Tick {review.tick} · {review.moved} moves · {review.amounts} amounts · {review.removed} removals · {review.skipped} skipped</StudioBadge>
+        {review.spawn&&<StudioAlert>Player {review.spawn.slot} spawn (X, Y, Z) · {review.spawn.before.join(', ')} → {review.spawn.after.join(', ')}</StudioAlert>}
         {review.removed>0&&<StudioAlert tone="warning">Destroyed map objects will be removed. The authoring edit is undoable.</StudioAlert>}
         <StudioButton variant={review.removed?'danger':'primary'} disabled={busy||!state?.canReviewPlayChanges||!(review.moved+review.amounts+review.removed)} onClick={()=>void applyReview()}>Apply reviewed changes</StudioButton>
       </>}

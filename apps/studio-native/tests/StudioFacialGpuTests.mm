@@ -16,6 +16,34 @@ namespace fs=std::filesystem;
 
 int aiverseMain(int,char**) {
     @autoreleasepool {
+        {
+            render::Model model;
+            model.boundsMin={-1,2,-2};model.boundsMax={1,6,2};
+            model.nodes.resize(2);
+            render::Camera camera;
+            camera.distance=3.f;camera.target={1,2,3};
+            auto frame=[&]{return studio::StudioFacialGpuPreview::frameEyes(model,camera);};
+            AIVERSE_TEST_CHECK(!frame());
+            model.nodes[0].name="FACIAL_L_Eye";model.nodes[1].name="FACIAL_R_Eye";
+            AIVERSE_TEST_CHECK(!frame());
+            model.bindWorld={render::mat4::translate({.08f,5.7f,.2f}),render::mat4::translate({.08f,5.7f,.2f})};
+            AIVERSE_TEST_CHECK(!frame() && camera.distance==3.f && camera.target.x==1.f);
+            model.bindWorld[1]=render::mat4::translate({-.08f,5.7f,.2f});
+            AIVERSE_TEST_CHECK(frame() && std::abs(camera.distance-.64f)<1e-5f);
+            AIVERSE_TEST_CHECK(render::length(camera.target-render::float3{0,.834f,.1f})<1e-5f);
+            model.skins.resize(1);model.skins[0].joints={0,1};
+            vivid::HumanAppearance look;
+            look.values["body.height"]=1.05f;
+            AIVERSE_TEST_CHECK(studio::StudioFacialGpuPreview::frameEyes(model,camera,&look));
+            AIVERSE_TEST_CHECK(std::abs(camera.target.y-(.834f+1.85f*.05f))<1e-4f);
+            AIVERSE_TEST_CHECK(frame() && std::abs(camera.target.y-.834f)<1e-5f);
+            model.nodes[0].name="VividEye_l";
+            AIVERSE_TEST_CHECK(!frame());
+            model.nodes[1].name="VividEye_r";
+            AIVERSE_TEST_CHECK(frame() && camera.pitch==0.f);
+            model.bindWorld[1]=render::mat4::translate({.08f,5.54f,.2f});
+            AIVERSE_TEST_CHECK(!frame());
+        }
         const auto root=fs::temp_directory_path()/
             ("studio-facial-gpu-"+std::to_string(getpid()));
         fs::create_directories(root/"content");

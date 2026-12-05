@@ -1,8 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { StudioSnapshot, StudioRuntimePage, StudioRuntimeEntity, StudioRuntimeOwnership, StudioRuntimeEditField } from '../../types';
+import type { StudioSnapshot, StudioRuntimePage, StudioRuntimeEntity, StudioRuntimeOwnership, StudioRuntimeEditField, StudioAiTrace, StudioAiDataset } from '../../types';
 import {invoke,nativeConnected} from '../../bridge';
-import {StudioPanel,StudioSection,StudioBadge,StudioAlert,StudioEmptyState,StudioField,StudioInput,StudioButton,StudioListRow} from '../../ui';
+import {StudioPanel,StudioSection,StudioBadge,StudioAlert,StudioEmptyState,StudioField,StudioInput,StudioButton,StudioListRow,StudioTextarea} from '../../ui';
 import './RuntimePanel.css';
+import AiLivingDiagnostics from '../AiLivingDiagnostics';
+import CommunityRuntimeDiagnostics from '../CommunityRuntimeDiagnostics';
 
 function Value({value,depth=0,follow}:{value:unknown;depth?:number;follow:(ref:string)=>void}) {
   if(value===null || typeof value!=='object')return <span>{String(value??'—')}</span>;
@@ -48,6 +50,53 @@ function EditableVital({field,detail,projectPath}:{field:StudioRuntimeEditField;
     {notice&&<StudioAlert>{notice}</StudioAlert>}
   </div>;
 }
+function AiTraceView({trace}:{trace:StudioAiTrace|undefined}){
+  const [offset,setOffset]=useState(0);
+  const events=trace?.events??[];
+  useEffect(()=>setOffset(0),[trace?.tick,trace?.definitionHash,trace?.entityPacked]);
+  if(!trace)return <StudioEmptyState title="AI trace unavailable in this native build"/>;
+  if(trace.status!=='captured')return <StudioAlert>{trace.status==='armed'?'Waiting for the next scheduled evaluation (up to 120 planning ticks).':trace.status==='expired'?'No scheduled evaluation captured within the window.':trace.status==='invalidated'?'Trace invalidated by restore or a new capture.':trace.status==='idle'?'Capture one actual planner evaluation on demand.':'Local AI trace unavailable.'}</StudioAlert>;
+  const kinds=['GOAP','HTN','Behavior Tree'];
+  return <div className="au-stack">
+    <StudioAlert>{kinds[trace.plannerKind??-1]??'AI'} · definition {trace.definition} · tick {trace.tick} · revision {trace.revision}. {trace.truncated?'Trace truncated; final decision retained separately.':''}</StudioAlert>
+    <small>Definition hash {trace.definitionHash} · action {trace.decision?.action} · status {['Found','Unreachable','Budget exceeded','Invalid'][trace.decision?.status??3]} · cost {trace.decision?.cost}{trace.decision?.waiting?' · Waiting':''}</small>
+    <dl className="studio-runtime__fields">{events.slice(offset,offset+40).map((event,index)=><div key={offset+index}>
+      <dt>{offset+index+1}. {event.kind}</dt><dd>ID {event.id} · related {event.related} · status {event.status} · facts {event.facts} · cost {event.cost}</dd>
+    </div>)}</dl>
+    <div className="studio-runtime__paging"><StudioButton disabled={offset===0} onClick={()=>setOffset(Math.max(0,offset-40))}>Previous</StudioButton>
+    <span>{events.length?offset+1:0}–{Math.min(offset+40,events.length)} / {events.length}</span>
+    <StudioButton disabled={offset+40>=events.length} onClick={()=>setOffset(offset+40)}>Next</StudioButton></div>
+  </div>;
+}
+function AiDatasetExport({projectPath,epoch,tick}:{projectPath:string;epoch:string;tick:number}){
+  const [snapshot,setSnapshot]=useState<StudioAiDataset|null>(null);
+  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[copied,setCopied]=useState(false);
+  const live=useRef(true),lock=useRef(false);
+  useEffect(()=>{live.current=true;return()=>{live.current=false}},[]);
+  const request=async()=>{
+    if(lock.current)return;
+    lock.current=true;setBusy(true);setError('');setCopied(false);
+    try{
+      const data=await invoke('studio.gameAiDataset',{expectedProject:projectPath,epoch,expectedTick:tick});
+      if(data.epoch!==epoch||data.tick!==tick)throw new Error('Dataset scope changed');
+      if(live.current)setSnapshot(data);
+    }catch(e){if(live.current){setError(String(e));setSnapshot(null);}}
+    finally{lock.current=false;if(live.current)setBusy(false);}
+  };
+  const payload=snapshot?.dataset&&snapshot.seedModel?JSON.stringify({dataset:snapshot.dataset,model:snapshot.seedModel},null,2):'';
+  return <StudioSection title="AI training dataset">
+    <small>Session-wide, owner-opted-in accepted action samples. Pause the local game before export. Seed model is untrained; training happens offline.</small>
+    <StudioButton disabled={busy} onClick={()=>void request()}>Read training dataset</StudioButton>
+    {error&&<StudioAlert tone="danger">{error}</StudioAlert>}
+    {snapshot&&<StudioAlert>{snapshot.available?`Snapshot tick ${snapshot.tick}: ${snapshot.count??0}/${snapshot.capacity??0} samples. ${snapshot.reason??''}`:snapshot.reason??'Capture unavailable'}</StudioAlert>}
+    {payload&&<>
+      <StudioButton onClick={()=>{void navigator.clipboard.writeText(payload).then(()=>{if(live.current)setCopied(true)}).catch(()=>{if(live.current)setError('Clipboard unavailable; select and copy the JSON below.')});}}>Copy dataset and seed</StudioButton>
+      {copied&&<small>Copied detached export.</small>}
+      <StudioTextarea aria-label="Exported AI dataset and seed model" value={payload} readOnly rows={8}/>
+      <small>Pass model and dataset to ai_policy_train with epochs (1–16) and rate (1–100). The export is not installed into the game.</small>
+    </>}
+  </StudioSection>;
+}
 type Selection={epoch:string;ref:string};
 function Ownership({value}:{value:StudioRuntimeOwnership|undefined}){
   if(!value)return <StudioEmptyState title="Ownership diagnostics unavailable in this native build"/>;
@@ -70,6 +119,9 @@ function RuntimeBody({projectPath}:{projectPath:string}) {
   const [back,setBack]=useState<Selection[]>([]),[componentQuery,setComponentQuery]=useState('');
   const [detail,setDetail]=useState<StudioRuntimeEntity|null>(null);
   const [error,setError]=useState('');
+  const [traceBusy,setTraceBusy]=useState(false),[traceError,setTraceError]=useState('');
+  const traceLock=useRef(false),traceRequest=useRef(0);
+  useEffect(()=>{setTraceError('');++traceRequest.current;},[selected?.epoch,selected?.ref]);
   const [query,setQuery]=useState(''),[offset,setOffset]=useState(0);
   const connected=nativeConnected();
   useEffect(()=>{
@@ -81,7 +133,7 @@ function RuntimeBody({projectPath}:{projectPath:string}) {
         if(!live)return;setPage(next);
         setBack(old=>next.active?old.filter(item=>item.epoch===next.epoch):[]);
         if(selected && next.active && selected.epoch===next.epoch) {
-          try{const value=await invoke('studio.gameInspect',{...selected,expectedProject:projectPath});if(live){setDetail(value);setError('');}}
+          try{const value=await invoke('studio.gameInspect',{...selected,expectedProject:projectPath,traceAction:'status'});if(live){setDetail(value);setError('');}}
           catch(e){if(live){setError(String(e));setSelected(null);setDetail(null);}}
         }else {setSelected(null);setDetail(null);if(!selected)setError('');}
       }catch(e){if(live){setError(String(e));setPage(null);setDetail(null);}}
@@ -101,6 +153,16 @@ function RuntimeBody({projectPath}:{projectPath:string}) {
       setBack(old=>old.slice(0,-1));setSelected(prior);setDetail(null);setComponentQuery('');setError('');
     }
   };
+  async function traceAction(action:'start'|'stop'){
+    if(!selected||traceLock.current)return;
+    const request=++traceRequest.current;
+    traceLock.current=true;setTraceBusy(true);setTraceError('');
+    try{
+      const result=await invoke('studio.gameInspect',{...selected,expectedProject:projectPath,traceAction:action});
+      if(request===traceRequest.current)setDetail(old=>old?.epoch===result.epoch&&old.ref===result.ref?{...old,aiTrace:result.aiTrace}:old);
+    }catch(e){if(request===traceRequest.current)setTraceError(String(e));}
+    finally{traceLock.current=false;setTraceBusy(false);}
+  }
   const components=Object.entries(detail?.components??{}).filter(([name])=>name.toLowerCase().includes(componentQuery.toLowerCase()));
   const selectedRow=page?.rows.find(row=>row.ref===selected?.ref);
   return <StudioPanel title="Runtime" className="studio-panel-runtime" subtitle="Entity Debugger · local paused edits"
@@ -108,6 +170,7 @@ function RuntimeBody({projectPath}:{projectPath:string}) {
     <div className="au-stack">
       {error && <StudioAlert tone="danger">{error}</StudioAlert>}
       {!projectPath?<StudioEmptyState title="Open a project"/>:!connected?<StudioEmptyState title="Native Studio required"/>:!page?.active?<StudioEmptyState title={page?"No running match":"No runtime snapshot"} description="Start a local game in Game to inspect its live entities and components."/>:<>
+        <AiDatasetExport key={page.epoch} projectPath={projectPath} epoch={page.epoch} tick={page.tick}/>
         <StudioField label="Search live entities" htmlFor={uid+"-search"} hint="t:type, p:owner, c:component, #index, ref:runtime-ref, sid:stable-id, cell:x,y,z (ownership)">
           <StudioInput id={uid+"-search"} type="search" value={query} maxLength={256} onChange={e=>{setQuery(e.target.value);setOffset(0);}}/>
         </StudioField>
@@ -128,6 +191,22 @@ function RuntimeBody({projectPath}:{projectPath:string}) {
             {selectedRow?.parent&&<StudioButton onClick={()=>choose(selectedRow.parent)}>Inspect parent</StudioButton>}
             {detail.ownership?.stableId&&<StudioButton onClick={()=>{setQuery('sid:'+detail.ownership!.stableId);setOffset(0)}}>Find by stable ID</StudioButton>}
             {detail.ownership?.cell&&detail.ownership.state==='live-record'&&<StudioButton onClick={()=>{setQuery('cell:'+detail.ownership!.cell!.join(','));setOffset(0)}}>Find entities in ownership cell</StudioButton>}
+          </StudioSection>
+          <CommunityRuntimeDiagnostics components={detail.components} follow={choose} tick={detail.tick}/>
+          <StudioSection title="AI diagnostics (read only)">
+            {!detail.aiDiagnostics?<StudioEmptyState title="AI diagnostics unavailable in this native build"/>:
+             !detail.aiDiagnostics.available?<StudioEmptyState title="No AI decision state on this entity"/>:<>
+              <StudioAlert>{detail.aiDiagnostics.scope} Completed tick: {detail.aiDiagnostics.completedTick??"none"}.</StudioAlert>
+              <AiLivingDiagnostics data={detail.aiDiagnostics}/>
+              <details><summary>Raw native AI diagnostics</summary><Value value={detail.aiDiagnostics} follow={choose}/></details>
+             </>}
+          </StudioSection>
+          <StudioSection title="AI execution trace">
+            <StudioAlert>Read-only diagnostic capture. Start while playing or step the paused game. No live graph mutation or command replay.</StudioAlert>
+            <StudioButton disabled={traceBusy||!detail.aiDiagnostics?.planningInput} onClick={()=>void traceAction('start')}>Capture next AI evaluation</StudioButton>
+            <StudioButton disabled={traceBusy||!detail.aiTrace||['idle','unavailable'].includes(detail.aiTrace.status)} onClick={()=>void traceAction('stop')}>Clear capture</StudioButton>
+            {traceError&&<StudioAlert tone="danger">{traceError}</StudioAlert>}
+            <AiTraceView trace={detail.aiTrace}/>
           </StudioSection>
           <StudioSection title="Runtime edits">
             <StudioAlert tone="warning">Temporary local debugging only. Does not edit the scene or record replay commands. Stop or restart discards this session's changes.</StudioAlert>

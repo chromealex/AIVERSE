@@ -1,0 +1,26 @@
+2026-12-04 Studio Debug, Apple M3 Ultra, Metal. Unretouched native 678x576. Local licensed Ada with tone.nNrB9O actors.
+Pilot vmx8ujkg6, vmx8ukotc. Bind-only eye framing missed Ada's body height and leg edits.
+Final eye pair includes the same body transformation used by the renderer. Explicit Face preset only.
+Profiles 0/45/90 degrees, details 0/-16/30, neutral and dramatic lights. 48 PNGs per version.
+Official Epic render and native import use different materials. Imported groom and gaze remain problematic.
+Final frontal pupil samples (px) Ada 268/412 at y261, Iris and Ama 272/411 at y261, Luca 268/415 at y263. Darkest 6x6 mean within manually selected eye patches. Largest recorded final interval 133.413 ms during Ama smile. Cause not isolated.
+No mobile, main gate or parity claim.
+profiles vmx8up80e load ms {'ada': 11839, 'iris': 4736, 'ama': 3931, 'luca': 3728}, sampled peak Studio RSS KiB 1820400 excluding helpers.
+match vmx8uqejf load ms {'ada': 11679, 'iris': 4588, 'ama': 3915, 'luca': 3700}, sampled peak Studio RSS KiB 1914272 excluding helpers.
+blink vmx8urxt2 load ms {'iris': 5541, 'ama': 3940, 'luca': 3733}, sampled peak Studio RSS KiB 1901280 excluding helpers.
+vmx8urxt2-ama-live-blink 678 576 120 frames, median/max ms 16.691 33.884 duration to last frame 2.015279
+vmx8urxt2-iris-live-blink 678 576 120 frames, median/max ms 16.709 34.73 duration to last frame 2.233119
+vmx8urxt2-luca-live-blink 678 576 120 frames, median/max ms 16.682 51.807 duration to last frame 2.048163
+motion vmx8ut4km load ms {'iris': 5608, 'ama': 3962, 'luca': 3892}, sampled peak Studio RSS KiB 2063632 excluding helpers.
+vmx8ut4km-ama-live-idle 678 576 120 frames, median/max ms 16.68 49.757 duration to last frame 2.132394
+vmx8ut4km-ama-live-smile 678 576 120 frames, median/max ms 16.68 133.413 duration to last frame 2.306642
+vmx8ut4km-ama-live-talk 678 576 120 frames, median/max ms 16.672 34.671 duration to last frame 2.065042
+vmx8ut4km-iris-live-idle 678 576 120 frames, median/max ms 16.687 34.337 duration to last frame 2.147985
+vmx8ut4km-iris-live-smile 678 576 120 frames, median/max ms 16.656 57.692 duration to last frame 2.023561
+vmx8ut4km-iris-live-talk 678 576 120 frames, median/max ms 16.682 34.944 duration to last frame 2.065654
+vmx8ut4km-luca-live-idle 678 576 120 frames, median/max ms 16.655 35.007 duration to last frame 2.015456
+vmx8ut4km-luca-live-smile 678 576 120 frames, median/max ms 16.647 32.078 duration to last frame 1.998502
+vmx8ut4km-luca-live-talk 678 576 120 frames, median/max ms 16.671 100.114 duration to last frame 2.082925
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.66 18.33 1.01 3.2
+ama 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.67 18.09 0.84 3.46
+luca 148 frames, median interval, p95, median submit and last completed GPU (ms) 16.64 18.19 0.82 2.58

@@ -268,7 +268,7 @@ def _references_for_game_model(file, game_index):
     return out
 
 
-def resolve(import_dir, game_data=None, model_map=None):
+def resolve(import_dir, game_data=None, model_map=None, native_types=None, native_world=False):
     """Generate native rules/types, MapDoc entities, copy plan, warnings; no writes."""
     import_dir = Path(import_dir).resolve(strict=True)
     map_index = _embedded_model_index(import_dir)
@@ -282,6 +282,26 @@ def resolve(import_dir, game_data=None, model_map=None):
             import json
             decoded[key] = json.loads(path.read_text(encoding='utf-8'))
     records = decoded.get('placements', {}).get('placements', [])
+    native_types = native_types or {}
+    bound = 0
+    overrides_by_unit = {}
+    if native_world:
+        data = decoded.get('objects_w3u', {})
+        for entry in data.get('original', []) + data.get('custom', []):
+            code = entry['customId']
+            if code in ('', '\x00' * 4):
+                code = entry['baseId']
+            values = overrides_by_unit.setdefault(code, {})
+            for change in entry['modifications']:
+                key = change['fieldId'].lower()
+                if key not in ('uhpm', 'umvs'):
+                    continue
+                value = change['value']
+                if type(value) not in (float, int) or not 0 <= value <= 1000000:
+                    raise ValueError('invalid unit field ' + key)
+                if key == 'uhpm' and value == 0:
+                    raise ValueError('unit health must be positive')
+                values[key] = value
     types = {}
     entities = []
     errors = []
@@ -297,31 +317,46 @@ def resolve(import_dir, game_data=None, model_map=None):
             raw = item['sourceId']
             source = overrides.get(raw)
             base = source['base'] if source else raw
-            possible = (_norm_ref(model_map[raw]) if raw in model_map else
-                        source['model'] if source and source.get('model') else tables.get(base, {}).get('model'))
-            model_file, from_where = _model_candidates(possible, game_index, map_index)
-            if model_file is None:
-                errors.append({'sourceId': raw, 'kind': kind, 'creationId': item['creationId'],
-                               'reason': 'model not found' if possible else 'model path unknown',
-                               'referencedModel': possible})
-                continue
-            if from_where == 'map':
-                relative = model_file.relative_to(import_dir).as_posix()
-                model_ref = 'content/Warcraft3/%s/%s' % (import_dir.name, relative)
+            binding = native_types.get(kind + ':' + raw, native_types.get(kind + ':' + base))
+            if binding:
+                type_name = binding
+                bound += 1
             else:
-                relative = model_file.relative_to(root).as_posix()
-                model_ref = 'content/Warcraft3/%s/_game/%s' % (import_dir.name, relative)
-                copies[model_ref] = str(model_file)
-                for texture in _references_for_game_model(model_file, game_index):
-                    texrel = texture.relative_to(root).as_posix()
-                    copies['content/Warcraft3/%s/_game/%s' % (import_dir.name, texrel)] = str(texture)
-            type_name = 'wc3_%s_%s_%s' % (import_dir.name, kind, raw.encode('utf-8').hex())
-            if type_name not in types:
-                types[type_name] = {'name': tables.get(base, {}).get('name') or '%s %s' % (kind, raw),
-                                    'tags': ['warcraft3', 'imported'],
-                                    'view': {'model': model_ref},
-                                    'warcraft3': {'rawcode': raw, 'baseRawcode': base,
-                                                 'sourceModel': possible, 'visualOnly': True}}
+                possible = (_norm_ref(model_map[raw]) if raw in model_map else
+                            source['model'] if source and source.get('model') else tables.get(base, {}).get('model'))
+                model_file, from_where = _model_candidates(possible, game_index, map_index)
+                if model_file is None:
+                    errors.append({'sourceId': raw, 'kind': kind, 'creationId': item['creationId'],
+                                   'reason': 'model not found' if possible else 'model path unknown',
+                                   'referencedModel': possible})
+                    continue
+                if from_where == 'map':
+                    relative = model_file.relative_to(import_dir).as_posix()
+                    model_ref = 'content/Warcraft3/%s/%s' % (import_dir.name, relative)
+                else:
+                    relative = model_file.relative_to(root).as_posix()
+                    model_ref = 'content/Warcraft3/%s/_game/%s' % (import_dir.name, relative)
+                    copies[model_ref] = str(model_file)
+                    for texture in _references_for_game_model(model_file, game_index):
+                        texrel = texture.relative_to(root).as_posix()
+                        copies['content/Warcraft3/%s/_game/%s' % (import_dir.name, texrel)] = str(texture)
+                type_name = 'wc3_%s_%s_%s' % (import_dir.name, kind, raw.encode('utf-8').hex())
+                if type_name not in types:
+                    types[type_name] = {'name': tables.get(base, {}).get('name') or '%s %s' % (kind, raw),
+                                        'tags': ['warcraft3', 'imported'],
+                                        'view': {'model': model_ref},
+                                        'warcraft3': {'rawcode': raw, 'baseRawcode': base,
+                                                     'sourceModel': possible, 'visualOnly': True}}
+                    if kind == 'unit' and native_world:
+                        fields = dict(overrides_by_unit.get(base, {}))
+                        fields.update(overrides_by_unit.get(raw, {}))
+                        result = types[type_name]
+                        if 'uhpm' in fields:
+                            result['health'] = {'max': fields['uhpm']}
+                        if 'umvs' in fields:
+                            result['move'] = {'speed': fields['umvs'] / 128}
+                        if fields:
+                            result['warcraft3']['visualOnly'] = False
             px, py, pz = item['position']
             if not all(math.isfinite(v) for v in (px, py, pz)):
                 raise ValueError('non-finite placement')
@@ -334,6 +369,7 @@ def resolve(import_dir, game_data=None, model_map=None):
     return {'format': 'aiverse.warcraft3.resolved.v1', 'types': types, 'entities': entities,
             'copyPlan': copies, 'unresolved': errors, 'resolvedCount': len(entities),
             'unresolvedCount': len(errors),
-            'limitations': ['Visual-only model types; original Warcraft gameplay is not converted',
+            'boundCount': bound,
+            'limitations': ['Only explicit native bindings and supported unit fields supply behaviour',
                             'Unresolved placements are preserved in placements.json, not spawned',
                             'Native MapDoc positions are 2D; original height and scale stored in metadata']}
