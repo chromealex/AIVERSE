@@ -61,9 +61,11 @@
       ]
     },
     "native_api": {
-      "status": "not_applicable",
-      "note": "Build-system and header-structure change; no user-facing feature surface.",
-      "evidence": []
+      "status": "pass",
+      "note": "aiverse::Indirect<T> (engine/core/Indirect.h); GameClient / GameView public API unchanged (nested type aliases kept).",
+      "evidence": [
+        "engine/core/Indirect.h"
+      ]
     },
     "skill": {
       "status": "not_applicable",
@@ -110,7 +112,9 @@
     "dependencies": {
       "status": "pass",
       "note": "No new dependencies.",
-      "evidence": []
+      "evidence": [
+        "docs/agent-handoffs/build-memory-initial.md"
+      ]
     },
     "headless": {
       "status": "not_applicable",
