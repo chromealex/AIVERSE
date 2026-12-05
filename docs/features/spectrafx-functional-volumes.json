@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Partial: bounded multi-effect functional batch packet and one shared HDR compute shader variant, per-effect time/masks/transport/LOD, conservative effect-box rejection and adaptive ray bins, common material and sample budget. Scene/tile indexing, automatic per-effect quality, multi-gas batching and native acceptance pending.",
+      "note": "Partial: optional camera-local 16x16 batch tile masks, primary-ray candidate culling with full shadow/receiver field, stateless per-source screen LOD and common sample cap. Native shader compilation, GPU measurements and scene/editor integration pending.",
       "evidence": []
     },
     "architecture": {
@@ -20,7 +20,7 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "Skill usage and limitations updated for Stage 3U. Full skill catalog regenerate/check not run.",
+      "note": "Skill usage and limitations updated for Stage 3V. Full skill catalog regenerate/check not run.",
       "evidence": []
     },
     "mcp": {
@@ -75,7 +75,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Standalone C++17 minimal dependency subset: exact batch header, test, preview and existing Field/GpuData/preset hashes verified; 44608 assertions PASS, 3-effect 39-part CPU preview uses 1990656 common primary steps vs 5971968 separate; no GPU timing claim. Native fixture and shader compilation not run.",
+      "note": "Standalone C++17 minimal dependency subset: exact Batch, BatchTiles, ScreenQuality, test and preview blobs verified; 256562 tile assertions and 44608 previous batch assertions PASS. Six-effect 144x96 CPU preview: zero mismatched optical integrals, identical display bytes, 7962624 vs 2192832 primary source visits. Native fixture and shader compilation not run.",
       "evidence": []
     },
     "handoff": {
@@ -132,7 +132,10 @@
     "examples/spectrafx/functional_spatial_index_preview.cpp",
     "engine/fx/SpectraFunctionalBatch.h",
     "tests/spectrafx_functional_batch_test.h",
-    "examples/spectrafx/functional_batch_preview.cpp"
+    "examples/spectrafx/functional_batch_preview.cpp",
+    "engine/fx/SpectraFunctionalBatchTiles.h",
+    "tests/spectrafx_functional_batch_tiles_test.h",
+    "examples/spectrafx/functional_batch_tiles_preview.cpp"
   ],
   "traits": {
     "editable": true,
