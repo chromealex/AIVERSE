@@ -1974,6 +1974,52 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
                 livePatchObjectExpected_.emplace(tick,checksum);livePatchObjectSceneDirty_=true;
             }});
     }
+    if(kind==livepatch::Kind::Model) {
+        // Stage 32: the uploaded file replaces one authored model source through GameView's hot-reload owner.
+        return std::make_unique<livepatch::ModelPatchAdapter>(livepatch::ModelPatchHost{
+            [this](const livepatch::ModelAddress& a)->std::optional<std::string>{
+                const int t=rules_.findType(a.type);
+                if(t<0||!view_.typeLoaded(uint16_t(t)))return {};
+                const auto sources=view_.modelSourcesOf(size_t(t));
+                if(a.index>=sources.size())return {};
+                return sources[a.index];
+            },
+            [](const std::string& path,const std::string& bytes){
+                std::vector<std::string> warnings;
+                // Only the uploaded file itself is readable: embedded resources only, no other path resolves.
+                auto m=render::loadModel(path,[&](const std::string& p,std::string& out){
+                    if(p!=path)return false;
+                    out=bytes;return true;
+                },&warnings);
+                return m&&!m->meshes.empty();
+            },
+            [this](const std::string& path){return view_.modelSourceOverride(path);},
+            [this](const std::string& path,std::shared_ptr<const std::string> bytes){
+                return view_.setModelSourceOverride(path,std::move(bytes));
+            },
+            [this](const std::string& path)->std::size_t{return view_.reloadModelSources({path});}});
+    }
+    if(kind==livepatch::Kind::Sound) {
+        // Stage 32: replace the clips of one loaded sound; voices already playing keep their clip.
+        return std::make_unique<livepatch::SoundPatchAdapter>(livepatch::SoundPatchHost{
+            [this](const std::string& name){return audio_.find(name)!=audio::kNoSound;},
+            [](const std::string& encoded)->std::shared_ptr<const audio::Clip>{
+                auto clip=std::make_shared<audio::Clip>();
+                std::string why;
+                // Bound decoded PCM (int16) to 64 MiB per clip; mono or stereo after decode.
+                if(!audio::decodeClipAs(encoded,0,0,*clip,why)||clip->pcm.empty()||
+                   clip->pcm.size()>32u*1024u*1024u||clip->channels<1||clip->channels>2)return nullptr;
+                clip->rms=audio::measureRms(*clip);
+                return clip;
+            },
+            [this](const std::string& name)->livepatch::SoundClips{
+                const auto* d=audio_.sound(audio_.find(name));
+                return d?d->clips:livepatch::SoundClips{};
+            },
+            [this](const std::string& name,livepatch::SoundClips clips){
+                return audio_.replaceSoundClips(audio_.find(name),std::move(clips));
+            }});
+    }
     if(kind==livepatch::Kind::PresentationSettings)
         return std::make_unique<livepatch::PrismaAdapter>([this](const livepatch::PrismaCandidate& candidate){
             return prepareLivePatchPrisma(candidate);

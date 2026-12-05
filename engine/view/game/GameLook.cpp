@@ -471,7 +471,7 @@ bool GameView::prepareType(uint16_t type, bool allVariants) {
     }
     if (resources_.preparation().hasRemaining()) {
         const auto path = resources_.preparation().current().first;
-        const auto reader = asyncReader_;
+        const auto reader = modelReader(asyncReader_);
         const auto textures = resources_.textures();
         const bool prepareSkin = t.view.getStr("skinning", "auto") != "palette" && !t.view.has("animationGraph") && !t.view.getBool("programmableAnimation");
         resources_.preparation().launch(path,[path, reader, geometry, prepareSkin, textures] {
@@ -656,6 +656,30 @@ void GameView::rememberReloadPlayback(uint64_t key,const EntityAnim& state) noex
 // Invalidate model-source dependencies as one render-thread transaction.
 // No affected Model/Graph pointers may survive the release barrier. Keep
 // unaffected TypeLooks and MotionWeave players alive to preserve their clocks.
+std::vector<std::string> GameView::modelSourcesOf(size_t type) const {
+    std::vector<std::string> out;
+    if (!rules_ || type >= rules_->types.size()) return out;
+    view_adapter::discoverModelPaths(rules_->types[type].view, false, [](const std::string&) { return false; },
+        [&](const std::string& path, const std::string&) {
+            if (std::find(out.begin(), out.end(), path) == out.end()) out.push_back(path);
+        });
+    return out;
+}
+
+bool GameView::setModelSourceOverride(const std::string& path, std::shared_ptr<const std::string> bytes) {
+    if (path.empty() || modelMutationBlocked()) return false;
+    bool known = false;
+    for (size_t t = 0; rules_ && t < rules_->types.size() && !known; ++t)
+        for (const auto& source : modelSourcesOf(t)) if (source == path) { known = true; break; }
+    if (!known) return false;
+    auto next = modelOverrides_ ? std::make_shared<std::map<std::string, std::shared_ptr<const std::string>>>(*modelOverrides_)
+                                : std::make_shared<std::map<std::string, std::shared_ptr<const std::string>>>();
+    if (bytes) (*next)[path] = std::move(bytes);
+    else next->erase(path);
+    modelOverrides_ = std::move(next);
+    return true;
+}
+
 size_t GameView::reloadModelSources(const std::vector<std::string>& sources) {
     if(!dev_ || !rules_ || sources.empty() || modelMutationBlocked())return 0;
     std::unordered_set<std::string> changed;
@@ -1384,7 +1408,7 @@ Model* GameView::loadModelCached(gfx::Device& dev, const UnitType& t, const std:
                 // CPU decode can read the shared decoded cache; speculative
                 // GPU upload may BORROW resident texture leases, but never
                 // insert a new key into ModelTextureCache::gpu_.
-                m=loadModel(path,read_,&warnings,resources_.textures());
+                m=loadModel(path,modelReader(read_),&warnings,resources_.textures());
                 if(!m)throw std::runtime_error("appearance Model import failed: "+path);
                 for(const auto& message:warnings)warn(t,message);
                 if(policy.clusters||policy.shadowClusters||policy.occluder)
@@ -1406,7 +1430,7 @@ Model* GameView::loadModelCached(gfx::Device& dev, const UnitType& t, const std:
         std::unique_ptr<Model> m;
         try {
             std::vector<std::string> w;
-            m = loadModel(path, read_, &w, resources_.textures());
+            m = loadModel(path, modelReader(read_), &w, resources_.textures());
             for (auto& s : w) warn(t, s);
             if (!m)throw std::runtime_error("Model load failed: "+path);
             if (policy.clusters || policy.shadowClusters || policy.occluder) prepareGeometry(*m);

@@ -129,3 +129,6 @@ The running build is never the source of truth. After the device reports accepte
 
 ### LivePatch object edits
 Kind Object, target entity:INDEX:GENERATION or world; build payloads with tools/agent_bridge/pack_object.py (set Component.field, spawn TYPE:OWNER:X,Y,Z, remove). Only registered writable fields (objectPatchSchema / Simulation::liveEditFields) are accepted; local, non-hosted, paused sessions only. The edit is a recorded player-0 command, so replays stay valid; rollback restores the snapshot. After accept, record the map/config change with livepatch_record_project_patch. See docs/livepatch.md Stage 31.
+
+### LivePatch model and sound uploads
+Kinds Model (target model:TYPE_ID[:INDEX], single-file glb/obj/fbx/ply/stl/vox matching the authored source extension) and Sound (target sound:NAME, 1..8 WAV/OGG/MP3/FLAC clips). Build packets with tools/agent_bridge/pack_asset.py; never send paths. The device validates with the engine importers and publishes through GameView::reloadModelSources (in-memory source override) or AudioEngine::replaceSoundClips; rollback restores the previous override/clips. After accept, record the asset file and reference diff with livepatch_record_project_patch. See docs/livepatch.md Stage 32.

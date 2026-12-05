@@ -7149,6 +7149,16 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(livepatch_object PROPERTIES LABELS "LIVEPATCH")
 endif()
 
+# LivePatch Stage 32: model and sound uploads (framing, importer validation, owner transactions).
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_livepatch_asset_tests tests/livepatch/asset_patch.cpp)
+    target_include_directories(aiverse_livepatch_asset_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_compile_features(aiverse_livepatch_asset_tests PRIVATE cxx_std_20)
+    target_link_libraries(aiverse_livepatch_asset_tests PRIVATE aiverse_models aiverse_audio aiverse_engine)
+    add_test(NAME livepatch_asset COMMAND aiverse_livepatch_asset_tests)
+    set_tests_properties(livepatch_asset PROPERTIES LABELS "LIVEPATCH")
+endif()
+
 if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP)
     add_executable(aiverse_livepatch_effect_tests tests/livepatch/effect_patch.cpp)
     target_include_directories(aiverse_livepatch_effect_tests PRIVATE "${PROJECT_SOURCE_DIR}")

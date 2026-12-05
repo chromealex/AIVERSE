@@ -17,13 +17,16 @@ inline std::string_view kindName(livepatch::Kind k) noexcept {
     case K::Effect:return "Effect";
     case K::Ui:return "Ui";
     case K::Object:return "Object";
+    case K::Model:return "Model";
+    case K::Sound:return "Sound";
     }
     return {};
 }
 inline std::optional<livepatch::Kind> parseKind(std::string_view name) noexcept {
     for(auto k:{livepatch::Kind::PresentationSettings,livepatch::Kind::Material,
         livepatch::Kind::Texture,livepatch::Kind::ShaderGraph,livepatch::Kind::Animation,
-        livepatch::Kind::Effect,livepatch::Kind::Ui,livepatch::Kind::Object})if(kindName(k)==name)return k;
+        livepatch::Kind::Effect,livepatch::Kind::Ui,livepatch::Kind::Object,
+        livepatch::Kind::Model,livepatch::Kind::Sound})if(kindName(k)==name)return k;
     return {};
 }
 struct AuthenticatedProposal {
