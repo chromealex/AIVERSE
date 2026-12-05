@@ -167,6 +167,10 @@ public:
     virtual ~ConfirmedSystemInput()=default;
     // At most one reserved system command per confirmed tick.
     virtual std::optional<Command> take(std::uint32_t tick)=0;
+    // Optional simulated bot seats whose commands must never come from a peer.
+    // The relay validates these against the starting bot seats and freezes the
+    // admission policy for the match, even if the provider later fails.
+    virtual std::vector<std::uint8_t> systemOwnedSlots() const {return {};}
     // Exact canonical input batch, including seat changes and system commands.
     // Called after confirmation. False disables the producer for this match.
     virtual bool observe(std::uint32_t tick,std::span<const Command> batch)=0;
