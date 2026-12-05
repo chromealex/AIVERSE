@@ -902,7 +902,7 @@ html.demo-open, html.demo-open body { overflow: hidden; }
 .font-license { font-size: 13px; color: var(--muted); }
 .font-license a { color: inherit; }
 @media(max-width: 720px) {
-  .wrap.foot { padding-block: 32px; }
+  .foot { padding-block: 32px; }
   .identity-grid, .identity-font { grid-template-columns: 1fr; }
   .identity-swatches { font-size: 13px; }
 }

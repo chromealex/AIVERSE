@@ -15,3 +15,9 @@ feature/aiverse-display-font-v2 from origin/main ec1ebe51. Implementation aa7cae
 Checks: tests/site_brandbook.py on a site built with tools/site/build.py (demo copy skipped locally): 9 locales, 747 pages, 12 downloads per locale, 100 font files and 5 ZIPs OK; rebuild byte-identical; the brand page rendered in Chromium at 1280 and 390 px, Black Italic loads (document.fonts.check true); proofs of all ten styles reviewed with the user. Evidence docs/evidence/aiverse-display-font-20261205b.json. NOT RUN: Mac quick gate (no Mac in this session; no engine, library or build target changed). check_feature.py reports only the pre-existing ui-geometry-buffer-reuse roadmap error in main.
 
 Next: swap engine/assets/fonts/ui.ttf and Studio to aiverse_core-regular after a UI review; update the brand PDFs (they still name Unbounded); publish the site with tools/site/build.py publish --demo-root after main.
+
+## AIVERSE Mono • 2026-12-05
+
+feature/aiverse-mono from origin/main 8e352764. Implementation f2400105af9c42f95c020370f478e97bb9d69cff. build_font.py builds the family AIVERSE Mono from the figures-and-symbols set: every glyph on the advance of the figure 0 (centred, narrowed when wider than the cell), space and .notdef on the same advance, post.isFixedPitch set, no kerning; 20 files aiverse_mono-<style>.ttf/.woff2. The site builder packs aiverse_mono.zip; the brand page lists it in nine locales (brandFontMono). Letters are not included (the user chose figures and symbols only).
+
+Checks: tests/site_brandbook.py on a locally built site: 9 locales, 13 downloads per locale, 120 font files and 6 ZIPs, one advance per Mono font; rebuild byte-identical; Chromium specimen reviewed with the user. Evidence docs/evidence/aiverse-mono-20261205.json. NOT RUN: Mac quick gate (no engine, library or build target changed).

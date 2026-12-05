@@ -23,6 +23,7 @@ import glyphs as GL  # noqa: E402
 import kerning  # noqa: E402
 
 FAMILY = "AIVERSE Display"
+MONO_FAMILY = "AIVERSE Mono"
 VERSION = "0.2"
 COPYRIGHT = "Copyright 2026 AIVERSE. All rights reserved."
 LICENSE = ("AIVERSE Font License: may be used and embedded only in projects built with the AIVERSE engine, "
@@ -56,6 +57,8 @@ SUBSETS = {
     "aiverse_digits": FIGS + PUNCT + ARROWS,
     "aiverse_full": BASIC_LAT + EXT_LAT + BASIC_CYR + EXT_CYR + FIGS + PUNCT + ARROWS,
 }
+# Monospaced figures, symbols and arrows: every glyph on the width of a figure (counters, timers, tables).
+MONO = {"aiverse_mono": FIGS + PUNCT + ARROWS}
 
 
 def style_name(weight, italic):
@@ -100,7 +103,24 @@ def to_tt(path):
     return pen.glyph()
 
 
-def build(drawn, kern, subset_chars, weight, italic, out_path):
+def monospace(drawn):
+    """Every glyph on the advance of a figure: centred, and narrowed if it is wider than the cell."""
+    zero_path, cell = drawn[GL.name_for("0")]
+    zb = zero_path.bounds
+    margin = min(zb[0], cell - zb[2])
+    out = {}
+    for n, (path, _) in drawn.items():
+        b = path.bounds
+        bw = b[2] - b[0]
+        if bw <= 0:
+            out[n] = (path, cell)
+            continue
+        s = min(1.0, (cell - 2 * margin) / bw)
+        out[n] = (C.xf(path, s, 0, 0, 1, (cell - bw * s) / 2 - b[0] * s, 0), cell)
+    return out
+
+
+def build(drawn, kern, subset_chars, weight, italic, out_path, family=FAMILY, space=240):
     names = []
     for ch in dict.fromkeys(subset_chars):
         n = GL.name_for(ch)
@@ -116,8 +136,8 @@ def build(drawn, kern, subset_chars, weight, italic, out_path):
         for p in pts[1:]:
             nd.lineTo(p)
         nd.closePath()
-    glyf[".notdef"], adv[".notdef"] = nd.glyph(), 500
-    glyf["space"], adv["space"] = TTGlyphPen(None).glyph(), 240
+    glyf[".notdef"], adv[".notdef"] = nd.glyph(), (space if family == MONO_FAMILY else 500)
+    glyf["space"], adv["space"] = TTGlyphPen(None).glyph(), space
     cmap[0xA0] = "space"
     for n in names:
         path, a = drawn[n]
@@ -134,15 +154,15 @@ def build(drawn, kern, subset_chars, weight, italic, out_path):
     fb.setupHorizontalHeader(ascent=950, descent=-250)
     sname = style_name(weight, italic)
     ribbi = weight in ("Regular", "Bold")
-    fam1 = FAMILY if ribbi else f"{FAMILY} {weight}"
+    fam1 = family if ribbi else f"{family} {weight}"
     sub1 = sname if ribbi else ("Italic" if italic else "Regular")
-    ps = FAMILY.replace(" ", "") + "-" + sname.replace(" ", "")
+    ps = family.replace(" ", "") + "-" + sname.replace(" ", "")
     names_table = {
         "copyright": COPYRIGHT, "familyName": fam1, "styleName": sub1,
-        "uniqueFontIdentifier": f"{ps};{VERSION}", "fullName": f"{FAMILY} {sname}",
+        "uniqueFontIdentifier": f"{ps};{VERSION}", "fullName": f"{family} {sname}",
         "version": f"Version {VERSION}", "psName": ps, "licenseDescription": LICENSE,
         "manufacturer": "AIVERSE", "trademark": "AIVERSE is a trademark of the AIVERSE project.",
-        "typographicFamily": FAMILY, "typographicSubfamily": sname,
+        "typographicFamily": family, "typographicSubfamily": sname,
     }
     fb.setupNameTable(names_table)
     sel = (0x01 if italic else 0) | (0x20 if weight == "Bold" else 0)
@@ -159,7 +179,7 @@ def build(drawn, kern, subset_chars, weight, italic, out_path):
     if pairs:
         fea.append("feature kern { " + " ".join(f"pos {l} {r} {round(v * SCALE)};" for l, r, v in pairs) + " } kern;")
     fb.addOpenTypeFeatures("\n".join(fea))
-    fb.setupPost(italicAngle=-10.0 if italic else 0.0)
+    fb.setupPost(italicAngle=-10.0 if italic else 0.0, isFixedPitch=1 if family == MONO_FAMILY else 0)
     fb.setupHead(fontRevision=float(VERSION), created=FIXED_TIME, modified=FIXED_TIME)
     fb.font["head"].macStyle = (1 if weight == "Bold" else 0) | (2 if italic else 0)
     fb.font.recalcTimestamp = False
@@ -176,6 +196,12 @@ def build_all(out, styles=STYLES):
     for weight, italic in styles:
         drawn = draw_style(weight, italic)
         kern = kerning.compute(drawn, GL)
+        mono = monospace(drawn)
+        for name, chs in MONO.items():
+            cell = mono[GL.name_for("0")][1]
+            p = build(mono, {}, chs, weight, italic, os.path.join(out, f"{name}-{slug(weight, italic)}.ttf"),
+                      family=MONO_FAMILY, space=round(cell * SCALE))
+            files += [p, p[:-4] + ".woff2"]
         for name, chs in SUBSETS.items():
             p = build(drawn, kern, chs, weight, italic, os.path.join(out, f"{name}-{slug(weight, italic)}.ttf"))
             files += [p, p[:-4] + ".woff2"]

@@ -529,6 +529,7 @@ void GameClient::updateUi() {
         if (matQuality_ != boundMatQuality_) { // changed from the pause menu
             r3d_.setMaterialQuality(aiverse::render::MaterialQuality(std::clamp(matQuality_, 0, 2)));
             boundMatQuality_ = matQuality_;
+            quality_.lock();   // the player chose: no adaptive changes any more
         }
         if (fxQuality_ != boundFxQuality_) { // changed from the pause menu
             fx_.setQuality(fxQuality_);
