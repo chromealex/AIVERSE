@@ -243,9 +243,12 @@ docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
 
 - **One governor**: `render::QualityGovernor` (`engine/render/QualityGovernor.h`) stays the only frame-time governor of
   shadow / light / material tiers; `RtQualityGovernor` keeps GPU timings for RT reflections. Do not add another.
-- **Absolute bound**: a frame over `QualityGovernor::kAbsoluteSlowMs` (50 ms) is slow whatever the best frame was, so a
-  device that is slow from its first frame steps down (a 68 ms phone used to keep its start tiers). A steady 30 fps
-  display cap (33.3 ms) and a steady 45 ms never step (pinned by `lighting_quality_governor_absolute_materials`).
+- **Absolute bound = minimum frame rate**: a frame over `absoluteSlowMs()` = 1000 / `minFps()` x 1.1 is slow whatever the
+  best frame was, so a device that is slow from its first frame steps down (a 68 ms phone used to keep its start tiers).
+  `setMinFps` (default `kDefaultMinFps` = 30, kept across `reset`, 0 = off; env `AIVERSE_ADAPTIVE_MIN_FPS`) is the floor
+  target the owner set (every scene at least 30 fps on the Galaxy A05s). A steady 30 fps display cap (33.3 ms) and 35 ms
+  never step; 40 ms does (pinned by `lighting_quality_governor_absolute_materials`). When the ladder is exhausted the
+  governor can do nothing more: a device that starts on the floor tiers needs other rungs (resolution, scene budgets).
 - **Ladder**: lights 3->2, shadows 3->2, materials 2->1, shadows 2->1, materials 1->0, lights 2->1; steps up are the
   exact reverse, never above the start tier. Materials join only when the host passes a tier to `reset()` (the client
   does; `-1` keeps the old 4-step ladder). The material tier also picks the terrain shader tier, which is why it is

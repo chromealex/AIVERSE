@@ -483,7 +483,7 @@ acima do chão visível, e o shader lê a luz com uma única amostra de textura,
 `low` (mapa 128², atualização a cada dois quadros), `medium` (256²), `high` (+ 8 luzes por pixel com especular). Escolhido pela
 GPU, como as sombras; manualmente: `AIVERSE_LIGHTS=…`. Se durante a partida os quadros estourarem o orçamento de forma
 contínua, o cliente reduz luzes e sombras em degraus (primeiro o mais caro e menos perceptível) e volta um degrau depois de uma
-batalha pesada; escolher sombras manualmente no menu desliga isso (`AIVERSE_ADAPTIVE=off`). O nível de materiais também faz parte dos degraus (depois dos níveis altos de sombras e luzes, antes dos baixos), e um quadro acima de 50 ms conta como fora do orçamento mesmo num dispositivo que nunca foi mais rápido: um telefone a 15 fps desde o primeiro quadro também reduz; um limite de tela de 30 fps não é alterado. Escolher materiais manualmente no menu também desliga a adaptação.
+batalha pesada; escolher sombras manualmente no menu desliga isso (`AIVERSE_ADAPTIVE=off`). O nível de materiais também faz parte dos degraus (depois dos níveis altos de sombras e luzes, antes dos baixos), e um quadro mais lento que 30 fps (acima de 36,7 ms, 10 % de margem para a oscilação da tela) conta como fora do orçamento mesmo num dispositivo que nunca foi mais rápido: um telefone a 15–25 fps desde o primeiro quadro também reduz; um limite de tela de 30 fps não é alterado. Escolher materiais manualmente no menu também desliga a adaptação.
 
 - **Luz dos tipos e do combate** — `view.light` (fogueiras, forjas, cogumelos brilhantes), clarões de tiros, impactos e
   explosões, luz de projéteis (`attackLight`, `projectileLight`, `hitLight`, `deathLight`), luz de habilidades

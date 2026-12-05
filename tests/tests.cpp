@@ -6009,7 +6009,8 @@ TEST(lighting_quality_governor) {
     CHECK(rec.shadows() + rec.lights() == std::min(afterDrop + 2, 4));
 }
 
-// #312: an absolute slow-frame bound (a device slow from its first frame) and the material tier in the ladder.
+// #312: an absolute slow-frame bound (minimum 30 fps by default: a device slow from its first frame) and the
+// material tier in the ladder.
 // Synthetic frame-time sequences only (CPU, no GPU).
 TEST(lighting_quality_governor_absolute_materials) {
     using render::QualityGovernor;
@@ -6026,7 +6027,16 @@ TEST(lighting_quality_governor_absolute_materials) {
         return changes;
     };
     auto constant = [](double ms) { return [ms](const QualityGovernor&) { return ms; }; };
-    CHECK(QualityGovernor::kAbsoluteSlowMs > 33.4f && QualityGovernor::kAbsoluteSlowMs <= 50.0f);
+    {
+        QualityGovernor d;
+        d.reset(2, 2, 1);
+        CHECK(d.minFps() == 30.0f && d.absoluteSlowMs() > 36.0f && d.absoluteSlowMs() < 37.0f);   // 33.3 ms * 1.1
+        d.setMinFps(20.0f);
+        d.reset(2, 2, 1);                                  // the minimum is kept across matches
+        CHECK(d.minFps() == 20.0f && d.absoluteSlowMs() > 54.9f && d.absoluteSlowMs() < 55.1f);
+        d.setMinFps(0.0f);
+        CHECK(d.absoluteSlowMs() == 0.0f);
+    }
 
     // a phone on medium tiers (shadows 2, lights 2, materials medium) at 68 ms from the first frame: it used to
     // keep its tiers for the whole match (its best frame was 68 ms); now it steps, materials on the second step
@@ -6041,16 +6051,25 @@ TEST(lighting_quality_governor_absolute_materials) {
     // a step that brought nothing is measured (0 %) and not taken back
     CHECK(slow.hasStepGain() && std::fabs(slow.lastStepGainPct()) < 1.0f && slow.windowMeanMs() > 67 && slow.windowMeanMs() < 69);
 
-    // a 30 fps display cap never steps, with or without materials in the ladder; neither does a steady 45 ms
-    for (double ms : {33.3, 45.0}) {
+    // a 30 fps display cap never steps, with or without materials in the ladder; neither does 35 ms (display jitter)
+    for (double ms : {33.3, 35.0}) {
         QualityGovernor capped;
         capped.reset(2, 2, 1);
         CHECK(run(capped, 60, constant(ms)).empty() && (tiers(capped) == Tiers{2, 2, 1}));
     }
-    // just over the bound steps
+    // 25 fps from the first frame is under the 30 fps minimum: all the way down
     QualityGovernor over;
     over.reset(2, 2, 1);
-    CHECK(!run(over, 60, constant(52)).empty() && (tiers(over) == Tiers{1, 1, 0}));
+    CHECK(run(over, 60, constant(40)).size() == 3 && (tiers(over) == Tiers{1, 1, 0}));
+    // a host that defends 20 fps leaves a steady 45 ms alone; minimum 0 restores the relative bound only
+    QualityGovernor twenty;
+    twenty.setMinFps(20.0f);
+    twenty.reset(2, 2, 1);
+    CHECK(run(twenty, 60, constant(45)).empty());
+    QualityGovernor relativeOnly;
+    relativeOnly.setMinFps(0.0f);
+    relativeOnly.reset(2, 2, 1);
+    CHECK(run(relativeOnly, 60, constant(68)).empty());
 
     // the whole ladder from desktop tiers: top tier of each first, lights to low last
     QualityGovernor desk;

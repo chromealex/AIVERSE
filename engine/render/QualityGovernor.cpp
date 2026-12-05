@@ -26,6 +26,15 @@ void QualityGovernor::reset(int shadows, int lights, int materials) {
     disabled_ = off && (std::strcmp(off, "off") == 0 || std::strcmp(off, "0") == 0);
     const char* fake = std::getenv("AIVERSE_ADAPTIVE_FAKE_MS");
     fakeMs_ = fake ? float(std::atof(fake)) : 0.0f;
+    const char* minFps = std::getenv("AIVERSE_ADAPTIVE_MIN_FPS");
+    envMinFps_ = minFps && *minFps ? float(std::atof(minFps)) : -1.0f;
+    setMinFps(minFps_);
+}
+
+void QualityGovernor::setMinFps(float fps) {
+    minFps_ = std::clamp(std::isfinite(fps) ? fps : kDefaultMinFps, 0.0f, 120.0f);
+    const float applied = envMinFps_ >= 0 ? std::min(envMinFps_, 120.0f) : minFps_;   // testing override wins
+    absoluteMs_ = applied > 0 ? 1000.0f / applied * kFrameJitter : 0.0f;
 }
 
 bool QualityGovernor::stepDown() {
@@ -68,9 +77,10 @@ bool QualityGovernor::update(double dt) {
     longRun_ = longFrame ? longRun_ + 1 : 0;
     if (longFrame && longRun_ < 3) return false;
     if (!longFrame) bestMs_ = std::min(bestMs_, std::max(ms, 6.0f));
-    // relative: slower than this device was at its best; absolute: under 20 fps on any device (a device that is
-    // slow from its first frame has a slow best frame, so the relative bound alone never fires there)
-    const float slowMs = std::min(std::max(bestMs_ * 1.35f, 18.0f), kAbsoluteSlowMs);
+    // relative: slower than this device was at its best; absolute: under the minimum frame rate on any device (a
+    // device that is slow from its first frame has a slow best frame, so the relative bound alone never fires there)
+    const float relativeMs = std::max(bestMs_ * 1.35f, 18.0f);
+    const float slowMs = absoluteMs_ > 0 ? std::min(relativeMs, absoluteMs_) : relativeMs;
     sinceChange_ += dt;
     windowTime_ += dt;
     windowFrameMs_ += ms;

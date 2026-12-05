@@ -3,9 +3,10 @@
 // times and applies the tiers it returns.
 //
 // Slow = a frame longer than 1.35x the best frame seen (the display's refresh, e.g. 16.7 ms) and
-// over 18 ms, or a frame longer than kAbsoluteSlowMs (50 ms, under 20 fps) whatever the best frame was.
-// A device that is capped at 30 fps from the start keeps its tiers (33.3 ms is neither); a device that is
-// slow from its first frame (68 ms) still steps down. A step needs most frames of two 2 s windows slow.
+// over 18 ms, or a frame longer than absoluteSlowMs() whatever the best frame was: the frame time of the
+// minimum frame rate (setMinFps, default 30 fps) plus 10 % for display jitter, 36.7 ms. A device that is capped
+// at 30 fps from the start keeps its tiers (33.3 ms is neither); a device that is slow from its first frame
+// (40 or 68 ms) still steps down. A step needs most frames of two 2 s windows slow.
 // Steps, cheapest loss first: lights High->Medium, shadows High->Medium, materials High->Medium,
 // shadows ->Low, materials ->Low, lights ->Low; none goes below Low. Materials take part only when reset()
 // gets a material tier (render::MaterialQuality 0 low .. 2 high; it also selects the terrain shader tier).
@@ -17,7 +18,8 @@
 // they are isolated: from the third in a row they count as slow (a weak phone that never gets under
 // 250 ms must still step down).
 // A manual choice by the player (lock()) stops it. AIVERSE_ADAPTIVE=off disables it,
-// AIVERSE_ADAPTIVE_FAKE_MS=<ms> adds load to every frame (testing).
+// AIVERSE_ADAPTIVE_FAKE_MS=<ms> adds load to every frame, AIVERSE_ADAPTIVE_MIN_FPS=<fps> overrides setMinFps
+// (0 = no absolute bound; testing).
 #pragma once
 #include "../gfx/GpuTier.h"
 #include <cstdint>
@@ -27,8 +29,14 @@ namespace aiverse::render {
 
 class QualityGovernor {
 public:
-    // A frame longer than this is slow even when the best frame seen was as long (no 30 fps cap is that slow).
-    static constexpr float kAbsoluteSlowMs = 50.0f;
+    // Minimum frame rate the ladder defends: a frame longer than 1000 / minFps * kFrameJitter ms is slow even when
+    // the best frame seen was as long. 30 fps -> 36.7 ms, so a steady 30 fps display cap (33.3 ms) never steps.
+    static constexpr float kDefaultMinFps = 30.0f;
+    static constexpr float kFrameJitter = 1.1f;
+    // Kept across reset(); 0 turns the absolute bound off (only the relative one stays). Clamped to 0..120.
+    void setMinFps(float fps);
+    float minFps() const { return minFps_; }
+    float absoluteSlowMs() const { return absoluteMs_; }   // 0 when off
     // tiers as ints: ShadowQuality / LightQuality (0 off .. 3 high), MaterialQuality (0 low .. 2 high);
     // materials < 0: the host keeps the material tier out of the ladder.
     void reset(int shadows, int lights, int materials = -1);
@@ -59,6 +67,7 @@ private:
     int down_ = 0, ups_ = 0;
     int frames_ = 0, windowFrames_ = 0, windowSlow_ = 0, slowWindows_ = 0, longRun_ = 0;
     double windowTime_ = 0, windowFrameMs_ = 0, sinceChange_ = 0, fastTime_ = 0;
+    float minFps_ = kDefaultMinFps, absoluteMs_ = 1000.0f / kDefaultMinFps * kFrameJitter, envMinFps_ = -1;
     float bestMs_ = 1e9f, fakeMs_ = 0, windowMeanMs_ = 0, beforeStepMs_ = 0, gainPct_ = 0;
     bool locked_ = false, disabled_ = false, gainPending_ = false, gainMeasured_ = false, lastDown_ = false;
 };
