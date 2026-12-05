@@ -1024,3 +1024,62 @@ GLES/A05s and skill catalog NOT RUN. No merge or publication.
 Next: functional asset codec/graph/Studio authoring, native acceptance,
 per-view keys/history, larger scene admission and fairness, measured
 mobile performance.
+
+## Stage 3X — functional asset and Graph v2 authoring (partial)
+
+Functional asset v1: root format="aiverse.spectrafx.functional-volume",
+version=1, asset={definition,priority,level,filtered}. Definition contains
+bounded parts/masks arrays and common transform/time/transport. All
+current authored fields have a shared read/write descriptor, named
+shape enums, round-trip float precision, uint32 seed/mask fields.
+Missing optional values use native defaults; definition and parts
+required. Unknown/duplicate keys, malformed numeric tokens, wrong
+types/ranges, invalid references, count overflow fail atomically. The
+existing engine Json syntax extensions (comments/trailing commas) remain;
+codec validates number tokens itself and avoids Fixed conversion.
+SceneFunctionalAsset type separated from scheduler.
+
+Pure Graph v2 FunctionalVolumeOutput node holds the complete v1 asset
+in properties, one output, no links or parameter overrides; mixed
+gas/particle graph rejected. Shared presentation compiler returns
+functionalVolume/functionalAsset explicitly; legacy particle bake rejects.
+Shared authoring catalog and graph edit newFunctional(preset) use existing
+draft/validation/save infrastructure. Generic property JSON editing only,
+not a specialized interactive function/mask/curve editor.
+Six authored native presets (fire, smoke, explosion, fog, cloud, magic);
+existing examples alias native fire definitions. No separate solver,
+textures or baked sequence. Presets are starting points, not accepted
+realistic VFX.
+
+Client/Studio existing visible SpectraSource routes: native registration
+takes precedence, then fx/functional/<name>.functional.json, then
+fx/graphs/<name>.vfx.json when standalone reader does not return a file.
+512 KiB limit, existing name/path checks. File definitions removed on
+match/project reset; no hot reload or package export closure guarantee.
+Existing visibility, flat-map, scale and quality restrictions retained;
+named overrides unsupported. Native Studio preview source reuses
+GpuVolumeRenderer batch path and timeline; 96 primary/2 shadow cap,
+material extinction 3.8, play/pause/step/seek/restart/clear; no replay/
+checkpoint or particle burst. Native device admission is not execution
+verification. Web UI creation/typed inspector integration and actual
+interactive preview acceptance remain pending.
+
+Standalone exact JSON core headers/source (0ae6c6b9/0b1ccb5b), codec
+(43ca0020), graph (a48a91a8), asset type (05d918be), presets (97fb242b),
+test (fadd7d56), scheduler (3a0392e5) and preview (2d9e9909) verified
+against GitHub. C++20 with prior minimal math/VolumeGrid subset and
+Fixed declaration stub, unused Fixed functions removed by linker GC;
+no full engine checkout. 1262504 contract assertions PASS, including
+631176 paired optical samples across 6 presets, 4 times, 7 LODs and
+3757 positions, bit-identical coefficients and round-trip JSON,
+malformed/duplicate/unknown fields, mask refs, all shapes, max uint32
+seed and min positive float. 301234 previous scene/batch/tile assertions
+PASS after asset type move. Six 128x128 actual CPU Field captures
+from serialized Graph JSON, 128 primary/3 shadows, automatic framing,
+explosion t=.45 and others t=2.1; contact sheet upscaled for display.
+Compact standalone asset sizes: 11300/2231/16602/4021/7093/5910 bytes
+respectively. Export example verified fire output byte-identical.
+Full engine/CTest, client/Studio/editor/web compilation, GPU shader
+compilation/execution, A05s, package closure and catalog NOT RUN.
+No merge/publish. Next: typed functional part/mask/timeline inspector,
+web controls, actual native preview and GPU/scene acceptance.
