@@ -284,3 +284,7 @@ Stage 5t's CTest selector was corrupted by replacement-string expansion, duplica
 ## Portable Preview contract execution (Stage 5v)
 
 The existing `tools/studio/verify_headless.sh` now executes PreviewSessions/Delivery, Readback, WebOwners and CaptureGeneration/Watchdog as real C++20 Release executables, with assertions active under NDEBUG. Its optional `--preview-only` mode runs the same four contracts without Node, CMake, engine link or GPU dependencies. Set `CXX=clang++` or `CXX=g++` to choose a compiler executable. This mode is not full Studio or GPU acceptance.
+
+## Focused InputFlow runner (Stage 5w)
+
+Run `CXX=clang++ bash tools/studio/verify_headless.sh --inputflow-only` or use the same headless entrypoint without options. The four registered header-only CMake tests cover Scene shortcut, Scene edit, Scene navigation and independent Preview input. The focused runner compiles the existing C++ test sources at -O2 -DNDEBUG and propagates compilation/execution failures. Warnings are enabled but not promoted to errors for these existing InputFlow headers. No Node, engine link or GPU needed. Real compilation/execution still pending. GitHub reports the Studio HTML5 workflow is manually disabled; a repository maintainer must enable it before hosted acceptance can run.
