@@ -3,7 +3,7 @@
 #include "SpectraFunctionalGpuData.h"
 #include <limits>
 namespace aiverse::spectra::functional {
-inline constexpr unsigned kSpatialAxis=4,kSpatialCells=64,kSpatialRows=66;
+inline constexpr unsigned kSpatialAxis=4,kSpatialCells=64,kSpatialRows=66,kSpatialMinParts=24;
 struct SpatialIndex {
     float3 lo{},span{};
     std::array<uint64_t,kSpatialCells> cells{};
@@ -60,7 +60,7 @@ inline unsigned spatialBitCount(uint64_t bits){unsigned n=0;while(bits){bits&=bi
 // Conservative heuristic, not a measured GPU cost model. Small effects
 // and densely overlapping boxes are cheaper to leave on the original path.
 inline bool spatialIndexWorthwhile(const SpatialIndex& grid,unsigned count){
-    if(!grid.ready||count<24||count>kMaxParts)return false;
+    if(!grid.ready||count<kSpatialMinParts||count>kMaxParts)return false;
     unsigned total=0;for(auto bits:grid.cells)total+=spatialBitCount(bits);
     return total*2u<=count*kSpatialCells;
 }
