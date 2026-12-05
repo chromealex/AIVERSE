@@ -109,6 +109,9 @@ public:
     void setSceneFrameStats(double ms, uint64_t frames) { sceneFrameMs_=ms; sceneFrames_=frames; }
     // Scene overlay shapes from editor/extensions.lua scene_gizmos(ctx) (empty without a project or script).
     Json extensionGizmos() { return ws_.project.dir.empty() ? Json::array() : lua_.gizmos(ws_.project.dir,luaContext()); }
+    std::string previewExtensionPick(const std::string& widget,const Json& event){
+        return lua_.previewPick(ws_.project.dir,luaContext(),widget,event);
+    }
     bool agentScreenshotPending() const { return !agentShots_.empty(); }
     bool agentNatureScreenshotPending() const { return agentScreenshotPending() && agentShots_.front().window=="physis"; }
     bool agentWindowScreenshotPending() const { return agentScreenshotPending() && agentShots_.front().window=="all"; }
@@ -133,6 +136,10 @@ public:
     }
     using SceneViewAgentProvider=std::function<Json(const std::string&,const Json&)>;
     void setSceneViewAgentProvider(SceneViewAgentProvider provider){sceneViewAgent_=std::move(provider);}
+    using PreviewAgentProvider=std::function<Json(uint64_t,const Json&)>;
+    void setPreviewAgentProvider(PreviewAgentProvider provider,std::function<void(uint64_t)> disconnect){
+        previewAgent_=std::move(provider);previewAgentDisconnect_=std::move(disconnect);
+    }
     Json previewExternalAssets(const std::vector<std::filesystem::path>& files,
                                const std::string& destination); // native picker ONLY
     Json resolvePreviewRefs(const Json& refs);
@@ -172,6 +179,9 @@ private:
     Json setMeshRenderer(int index, const std::string& key, const Json& value);
     MaterialSlotProvider materialSlots_;
     SceneViewAgentProvider sceneViewAgent_;
+    PreviewAgentProvider previewAgent_;
+    std::function<void(uint64_t)> previewAgentDisconnect_;
+    std::map<uint64_t,int> previewAgentConnections_;
     int indexFor(const std::string& id) const;
     editor::Workspace ws_;
     std::string selected_;

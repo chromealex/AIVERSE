@@ -815,6 +815,14 @@ void pushUiJson(lua_State* L, const Json& j, int depth = 0) {
     default: lua_pushnil(L); break;
     }
 }
+// Explicit loaded-module view projection. This is not editor inspection,
+// an arbitrary ECS query, or a command path.
+int vNativeSnapshot(lua_State* L, Vm& vm) {
+    size_t n=0;const char* id=luaL_checklstring(L,1,&n);
+    if(!vm.module||!vm.sim||!n||n>128){lua_pushnil(L);return 1;}
+    auto value=vm.module->native().viewSnapshot(*vm.module,*vm.sim,viewOf(vm).player,std::string(id,n));
+    pushUiJson(L,value);return 1;
+}
 // ui.set(key, value): a value of data model "script" ({{key}} / {{key.field}} in ui/hud documents)
 int uSet(lua_State* L, Vm& vm) {
     const char* k = lua_tostring(L, 1);
@@ -1012,7 +1020,7 @@ bool ViewScripts::load(Simulation& sim, const Json& rules, const Json& map, uint
                                      {"start_fx", bind<vPersistentFx<ViewRequest::StartFx>>}, {"move_fx", bind<vPersistentFx<ViewRequest::MoveFx>>},
                                      {"attach_fx", bind<vPersistentFx<ViewRequest::AttachFx>>}, {"stop_fx", bind<vPersistentFx<ViewRequest::StopFx>>},
                                      {"kill_fx", bind<vPersistentFx<ViewRequest::KillFx>>}, {"effect", bind<vEffect>}, {"sound", bind<vSound>}, {"player", bind<vPlayer>}, {"screen", bind<vScreen>},
-                                     {"send", bind<vSend>}, {"state", bind<vState>}, {"ui_call", bind<vUiCall>},
+                                     {"send", bind<vSend>}, {"state", bind<vState>}, {"ui_call", bind<vUiCall>}, {"native_snapshot", bind<vNativeSnapshot>},
                                      {"progression_choose", bind<vProgressionChoose>}, {"progression_reroll", bind<vProgressionReroll>},
                                      {"render_texture", bind<vRenderTexture>}, {"paint_layer", bind<vPaintLayer>}, {"targeting", bind<vTargeting>}, {"set_map_drag_offset", bind<vSetMapDragOffset>},
                                      {"camera", bind<vCamera>}, {"set_camera", bind<vSetCamera>},

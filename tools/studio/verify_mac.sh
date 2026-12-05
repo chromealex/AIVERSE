@@ -29,12 +29,20 @@ if [[ "$(uname -s)" != Darwin ]]; then
   echo "This native build requires macOS, WKWebView and the Apple Metal SDK." >&2
   exit 2
 fi
-for required in npm cmake ctest xcrun; do
+for required in node npm python3 cmake ctest xcrun; do
   if ! command -v "$required" >/dev/null 2>&1; then
     echo "Missing dependency: $required" >&2
     exit 2
   fi
 done
+
+if [[ "$(node -p 'Number(process.versions.node.split(".")[0])')" -lt 22 ]]; then
+  echo "Node.js 22+ required for Studio input tests." >&2
+  exit 2
+fi
+
+echo "==== Skill catalog ===="
+python3 tools/skills/catalog.py check
 
 echo "==== Step 1: HTML5 TypeScript/Vite ===="
 (
@@ -67,9 +75,12 @@ cmake --build "$BUILD_DIR" \
   --parallel 4
 
 echo "==== Step 4: studio contracts ===="
+rm -f "$OUTPUT_ROOT/studio-ctest.xml"
 ctest --test-dir "$BUILD_DIR" --output-on-failure --no-tests=error \
   --output-junit "$OUTPUT_ROOT/studio-ctest.xml" -R '^studio_'
 
+echo "==== Step 5: required Preview Sessions CTest results ===="
+python3 tools/studio/preview_acceptance.py "$OUTPUT_ROOT/studio-ctest.xml"
 echo "==== Automated verification finished; macOS visual testing still required ===="
 echo "Open the generated AiverseStudioHTML5.app with --project /path/to/project."
 echo "Manually verify Metal rendering, resizing, picking, history and native popovers."

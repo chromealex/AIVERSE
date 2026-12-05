@@ -3,6 +3,8 @@
 #include <gtk/gtk.h>
 #include <functional>
 #include <utility>
+#include <set>
+#include <map>
 
 namespace aiverse::studio {
 class StudioScenePointer {
@@ -10,7 +12,7 @@ public:
     StudioScenePointer(GtkWidget* area, StudioHost& host, std::function<void(double,double)> menu)
         : area_(area), host_(host), menu_(std::move(menu)) {
         gtk_widget_add_events(area_, GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK |
-            GDK_KEY_PRESS_MASK | GDK_KEY_RELEASE_MASK | GDK_FOCUS_CHANGE_MASK | GDK_LEAVE_NOTIFY_MASK | GDK_SCROLL_MASK | GDK_SMOOTH_SCROLL_MASK);
+            GDK_KEY_PRESS_MASK | GDK_KEY_RELEASE_MASK | GDK_FOCUS_CHANGE_MASK | GDK_LEAVE_NOTIFY_MASK | GDK_SCROLL_MASK | GDK_SMOOTH_SCROLL_MASK | GDK_TOUCH_MASK);
         connection_ = g_signal_connect(area_, "event", G_CALLBACK(+[](GtkWidget*, GdkEvent* event, gpointer data)->gboolean {
             return static_cast<StudioScenePointer*>(data)->handle(event);
         }), this);
@@ -31,6 +33,23 @@ private:
         case GDK_KEY_s: return K::S;
         case GDK_KEY_v: return K::V;
         case GDK_KEY_w: return K::W;
+        case GDK_KEY_b: return K::B;
+        case GDK_KEY_c: return K::C;
+        case GDK_KEY_g: return K::G;
+        case GDK_KEY_h: return K::H;
+        case GDK_KEY_i: return K::I;
+        case GDK_KEY_j: return K::J;
+        case GDK_KEY_k: return K::K;
+        case GDK_KEY_l: return K::L;
+        case GDK_KEY_m: return K::M;
+        case GDK_KEY_n: return K::N;
+        case GDK_KEY_o: return K::O;
+        case GDK_KEY_p: return K::P;
+        case GDK_KEY_t: return K::T;
+        case GDK_KEY_u: return K::U;
+        case GDK_KEY_x: return K::X;
+        case GDK_KEY_y: return K::Y;
+        case GDK_KEY_z: return K::Z;
         case GDK_KEY_Left: return K::Left;
         case GDK_KEY_Right: return K::Right;
         case GDK_KEY_Up: return K::Up;
@@ -45,6 +64,26 @@ private:
         }
     }
     bool handle(GdkEvent* event) {
+        using P=StudioNavigationTouch::Phase;
+        if(event->type==GDK_TOUCH_BEGIN||event->type==GDK_TOUCH_UPDATE||event->type==GDK_TOUCH_END||event->type==GDK_TOUCH_CANCEL){
+            const auto sequence=event->touch.sequence;
+            if(event->type==GDK_TOUCH_CANCEL){touches_.clear();host_.sceneTouch({P::Cancel});return true;}
+            if(event->type==GDK_TOUCH_BEGIN){
+                if(held_>=0||menuPress_||touches_.size()>=2)return true;
+                gtk_widget_grab_focus(area_);
+                const int id=touches_.empty()?0:1-touches_.begin()->second;
+                touches_.emplace(sequence,id);
+            }
+            const auto it=touches_.find(sequence);if(it==touches_.end())return true;
+            host_.sceneTouch({event->type==GDK_TOUCH_BEGIN?P::Begin:event->type==GDK_TOUCH_END?P::End:P::Move,
+                it->second,event->touch.x,event->touch.y});
+            if(event->type==GDK_TOUCH_END)touches_.erase(it);
+            return true;
+        }
+        if(event->type==GDK_BUTTON_PRESS||event->type==GDK_BUTTON_RELEASE||event->type==GDK_MOTION_NOTIFY){
+            auto* source=gdk_event_get_source_device(event);
+            if(!touches_.empty()||(source&&gdk_device_get_source(source)==GDK_SOURCE_TOUCHSCREEN))return true;
+        }
         const int width = gtk_widget_get_allocated_width(area_), height = gtk_widget_get_allocated_height(area_);
         GdkModifierType flags{};
         gdk_event_get_state(event, &flags);
@@ -88,10 +127,13 @@ private:
                     g_free(symbols);
                 }
             }
-            return key != StudioSceneKey::Other && host_.sceneKey(key, event->type == GDK_KEY_PRESS, mods, held_ == 1);
+            const bool down=event->type==GDK_KEY_PRESS;
+            const bool repeat=down&&!heldKeys_.insert(event->key.hardware_keycode).second;
+            if(!down)heldKeys_.erase(event->key.hardware_keycode);
+            return key != StudioSceneKey::Other && host_.sceneKey(key,down,mods,held_>=0?1u<<held_:0u,repeat);
         }
         case GDK_FOCUS_CHANGE:
-            if (!event->focus_change.in) host_.setPivotSnap(false);
+            if (!event->focus_change.in) { touches_.clear();heldKeys_.clear();host_.cancelScenePointer();held_=-1; }
             return false;
         case GDK_BUTTON_PRESS:
         case GDK_BUTTON_RELEASE:
@@ -112,8 +154,8 @@ private:
             return false;
         case GDK_UNMAP:
         case GDK_GRAB_BROKEN:
-            if (held_ >= 0) host_.sceneMouse(2, held_, x, y, 0, 0, width, height, mods);
-            held_ = -1;
+            if (held_ >= 0 || !touches_.empty()) host_.cancelScenePointer();
+            touches_.clear();held_ = -1;
             return false;
         case GDK_SCROLL: {
             double amount = 0;
@@ -134,6 +176,8 @@ private:
     GtkWidget* area_;
     StudioHost& host_;
     std::function<void(double,double)> menu_;
+    std::set<guint16> heldKeys_;
+    std::map<GdkEventSequence*,int> touches_;
     bool menuPress_ = false;
     gulong connection_;
     int held_ = -1;

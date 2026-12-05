@@ -150,6 +150,15 @@ void GameClient::initStep(gfx::Device& dev, int step) {
 #endif
         overlay_.init(dev, "fonts/ui.ttf", 17.0f);
         r3d_.setGpuDeviceLease(gpuDeviceLease_);
+        { // GLSL defines of this host, set before any lit pipeline exists
+        std::string glslPrelude;
+        // GLES / WebGL: the client never sets a static light grid, so its GLSL stays out of every lit program
+        // (LightShaders.h AIVERSE_NO_LIGHT_GRID). Galaxy S7 (Mali-T880): first map frame 66 s with it, 15 s
+        // without; Galaxy J5 2017 lost the WebGL context during those builds. AIVERSE_LIGHT_GRID=1 keeps it.
+        if (dev.info().backend == gfx::Backend::GLES3 && std::getenv("AIVERSE_LIGHT_GRID") == nullptr) {
+            glslPrelude += "#define AIVERSE_NO_LIGHT_GRID 1\n";
+            r3d_.lights.setStaticLightGridShaders(false);
+        }
         // Touch devices on GLES: hardware PCF for the sun shadow (Shaders.h AIVERSE_HW_SHADOW), set before any
         // lit pipeline exists. Adreno 610: the manual bilinear filter cost ~6 ms a frame at 540p.
         if (platform::isTouchDevice() && dev.info().backend == gfx::Backend::GLES3) {
@@ -161,7 +170,9 @@ void GameClient::initStep(gfx::Device& dev, int step) {
 #else
             const bool hw = !(e && *e == '0');
 #endif
-            if (hw) { dev.setGlslPrelude("#define AIVERSE_HW_SHADOW 1\n"); r3d_.setHardwareShadowCompare(true); }
+            if (hw) { glslPrelude += "#define AIVERSE_HW_SHADOW 1\n"; r3d_.setHardwareShadowCompare(true); }
+        }
+        if (!glslPrelude.empty()) dev.setGlslPrelude(glslPrelude);
         }
         // GLES / WebGL: build each GL program when it is first drawn or warmed. Eager builds linked every
         // pipeline twice at a battle start (base + HDR variant) and waited on each link. AIVERSE_EAGER_SHADERS=1
@@ -1786,6 +1797,9 @@ bool GameClient::hostCanControl() const {
     return !mapLoading_ && sim_ && !netMatch_ && !city_ &&
         (screen_ == Screen::Playing || screen_ == Screen::Paused);
 }
+bool GameClient::hostCanDebug() const {
+    return hostCanControl()&&!playback_&&!sim_->hasCommandSink();
+}
 bool GameClient::hostPaused() const {
     return hostCanControl() && (hostPaused_ || screen_ == Screen::Paused || topDownPaused());
 }
@@ -2807,9 +2821,12 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         else if (!netMatch_ && !topDownPaused() && (!hostFrozen || singleStep)) {   // single player: the escape preview pauses the match
             for (auto& b : bots_) b.update(*sim_);
             const double simSpeed = simulationSpeed();
+            const bool localDebug=hostCanDebug();
             if (singleStep) sim_->step();
-            else if (simSpeed == 1.0) sim_->advance(dt);
-            else sim_->advance(dt * simSpeed, int(8 * simSpeed + .5));   // testing: match time faster than real time
+            else if (simSpeed == 1.0) sim_->advance(dt,8,localDebug);
+            else sim_->advance(dt * simSpeed, int(8 * simSpeed + .5),localDebug);   // testing: match time faster than real time
+            // All systems/commands completed and tick advanced before this pause.
+            if(localDebug&&sim_->consumeDiagnosticPause()){hostPaused_=true;pendingHostSteps_=0;}
             alpha = float(sim_->alpha());
             processEvents();
             if (sim_->result() != 0) {
@@ -3166,6 +3183,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             hybridAoFrame_.consumed&&hybridAoFrame_.published&&hybridAoFrame_.staticSceneRevision&&
             !hybridAoFrame_.rejected&&lensModelSnapshot_.dropped()==0&&
             !worldScene_&&!cavernsVisual_&&!planet();
+        fx_.retainVolumeViews(lensCameras_.host().entities());
         const auto result=lensCameras_.renderPrepared(
             lensModelSnapshot_,visualId,float(dt),
             [&](const render::CameraModelSnapshot& snapshot,
@@ -3193,6 +3211,11 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 // into each camera's still-open draw pass. No FX tick/event.
                 fx_.renderPrepared(camera.camera,renderer.viewProj(),
                                    width,height,renderer.lighting,&renderer);
+                // The prepared source snapshot belongs to the primary visibility
+                // audience. Only unrestricted LENS views may reuse it.
+                if(camera.visibilityMask==UINT32_MAX)
+                    if(auto* post=lensCameras_.host().postFx().prismaForView(camera.entity))
+                        fx_.contributeVolumes(*post,camera.entity.packed());
             },secondaryAoCoverage);
         if(std::getenv("AIVERSE_LENS_LOG") && !result.diagnostics.empty())
             std::fprintf(stderr,"[lens] submitted=%zu skipped=%zu diagnostics=%zu\n",

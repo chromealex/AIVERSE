@@ -1,6 +1,7 @@
 // Shared presentation owner for dense volume instances. No ECS or game dependency.
 #pragma once
 #include "SpectraGpuVolumeRenderer.h"
+#include "SpectraFunctionalSceneScheduler.h"
 #include "SpectraVolumeGraph.h"
 #include "SpectraGraphRuntime.h"
 #include "SpectraSceneVolumetricParticles.h"
@@ -10,10 +11,36 @@
 #include <string>
 
 namespace aiverse::spectra::volume {
+// Main renderer plus a bounded set of isolated secondary view renderers.
+// Releasing a renderer uses its existing fence-retired allocation ledger.
+class VolumeViewRenderers {
+public:
+    static constexpr size_t secondaryCapacity=4;
+    GpuVolumeRenderer* acquire(uint64_t key){
+        if(!key)return &primary_;
+        auto it=secondary_.find(key);if(it!=secondary_.end())return it->second.get();
+        if(secondary_.size()>=secondaryCapacity)return nullptr;
+        return secondary_.emplace(key,std::make_unique<GpuVolumeRenderer>()).first->second.get();
+    }
+    void retain(const std::set<uint64_t>& live){
+        for(auto it=secondary_.begin();it!=secondary_.end();)if(!live.count(it->first))it=secondary_.erase(it);else ++it;
+    }
+    void shutdown(){primary_.shutdown();secondary_.clear();}
+    size_t allocatedBytes()const{size_t n=primary_.allocatedBytes();for(const auto& item:secondary_)n+=item.second->allocatedBytes();return n;}
+private:
+    GpuVolumeRenderer primary_;
+    std::map<uint64_t,std::unique_ptr<GpuVolumeRenderer>> secondary_;
+};
 class VolumeInstance final {
 public:
-    bool init(gfx::Device& device,const Asset& asset,float3 anchor={},const fx::SdfResourceReader& reader={},float scale=1.f){
+    bool init(gfx::Device& device,const Asset& asset,float3 anchor={},const fx::SdfResourceReader& reader={},float scale=1.f,const functional::SceneFunctionalAsset* analytic=nullptr){
         if(!between(scale,.001f,100.f)||!validAttachment(asset.attachment)||!supportsVolumeRender(device)||!bounded(anchor,1e6f)||!between(asset.physisWindResponse,0,20)||!between(asset.physisGravityBlend,0,1)){error_="Invalid volume anchor or GPU backend";return false;}
+        std::optional<functional::SceneFunctionalAsset> analyticPlaced;
+        if(analytic){
+            analyticPlaced=*analytic;auto& def=analyticPlaced->definition;
+            def.origin=anchor+def.origin*scale;def.drift=def.drift*scale;def.scale*=scale;
+            if(!analyticPlaced->valid()){error_="Invalid placed functional field";return false;}
+        }
         Asset placed=asset;placed.simulation.origin=placed.simulation.origin*scale+anchor;
         placed.simulation.cellSize*=scale;
         const auto place=[&](Source& s){s.position=s.position*scale+anchor;s.radius*=scale;};
@@ -49,7 +76,7 @@ public:
             error_="Volume impulse rejected";return false;
         }
         renderer_.shutdown();grid_=std::move(next);asset_=std::move(placed);settings_=std::move(lighting);
-        anchor_=anchor;deposits_.clear();liveAppearance_.activate();error_.clear();return true;
+        anchor_=anchor;analytic_=std::move(analyticPlaced);analyticTicks_=0;deposits_.clear();liveAppearance_.activate();error_.clear();return true;
     }
     // A trail moves injection and lights within the original grid. Follow carries the whole field.
     bool follow(float3 anchor){
@@ -57,7 +84,8 @@ public:
         if(!grid_||!bounded(anchor,1e6f))return false;
         const auto delta=anchor-anchor_;
         if(delta.x==0&&delta.y==0&&delta.z==0)return true;
-        auto next=asset_;
+        auto next=asset_;auto analyticNext=analytic_;
+        if(analyticNext){analyticNext->definition.origin=analyticNext->definition.origin+delta;if(!analyticNext->valid())return false;}
         if(next.attachment=="follow")next.simulation.origin=next.simulation.origin+delta;
         if(!next.simulation.valid())return false;
         for(auto& s:next.sources){s.position=s.position+delta;if(!s.valid())return false;}
@@ -67,21 +95,21 @@ public:
         if(next.attachment=="follow"){
             if(!grid_->translate(delta))return false;
         }else if(!grid_->translateQueuedImpulse(delta))return false;
-        asset_=std::move(next);
+        asset_=std::move(next);analytic_=std::move(analyticNext);
         for(size_t i=0;i<asset_.lights.size();++i)settings_.pointLights[i].position=asset_.lights[i].position;
         anchor_=anchor;return true;
     }
-    void shutdown(){liveAppearance_.reset();renderer_.shutdown();grid_.reset();asset_={};settings_={};deposits_.clear();error_.clear();}
+    void shutdown(){liveAppearance_.reset();renderer_.shutdown();grid_.reset();analytic_.reset();analyticTicks_=0;asset_={};settings_={};deposits_.clear();error_.clear();}
     bool step(){
         if(!grid_){error_="No volume";return false;}
         auto sources=asset_.sources;
         sources.insert(sources.end(),deposits_.begin(),deposits_.end());
         if(!grid_->setSources(sources)||!grid_->step()){error_=grid_->error();return false;}
-        deposits_.clear();return true;
+        deposits_.clear();if(analytic_&&analyticTicks_<uint64_t(functional::kMaxTime*60))++analyticTicks_;return true;
     }
     bool clear(bool retrigger){
         if(!grid_||!grid_->clear()){error_=grid_?grid_->error():"No volume";return false;}
-        deposits_.clear();liveAppearance_.activate();
+        deposits_.clear();analyticTicks_=0;liveAppearance_.activate();
         return !retrigger||!asset_.impulse||trigger();
     }
     bool trigger(){return grid_&&asset_.impulse&&(grid_->impulsePending()||grid_->queueImpulse(*asset_.impulse,asset_.impulseSeconds));}
@@ -120,16 +148,37 @@ public:
     }
     size_t bytes()const{return (grid_?grid_->stats().allocatedBytes:0)+renderer_.allocatedBytes();}
     GpuGasGrid* grid(){return grid_.get();}
-    gfx::TextureHandle draw(gfx::Device& d,const render::PostFrame& f,gfx::TextureHandle color,gfx::TextureHandle depth){
+    gfx::TextureHandle draw(gfx::Device& d,const render::PostFrame& f,gfx::TextureHandle color,gfx::TextureHandle depth,uint64_t viewKey=0){
         if(!published())return {};
+        if(analytic_)return drawMixed(d,f,color,depth,*analytic_,float(analyticTicks_)/60.f,viewKey);
         Material material;
         const auto& value=liveAppearance_.value();
         if(!composeLiveVolumeMaterial(asset_.material,value,material))return {};
-        auto out=renderer_.draw(d,*grid_,f,color,depth,material,settings_,
+        auto* renderer=renderer_.acquire(viewKey);if(!renderer){error_="Volume view capacity reached";return {};}
+        auto out=renderer->draw(d,*grid_,f,color,depth,material,settings_,
                                 {value.tint[0],value.tint[1],value.tint[2]});
-        if(!out.valid())error_=renderer_.error();
+        if(!out.valid())error_=renderer->error();
         return out;
     }
+    gfx::TextureHandle drawMixed(gfx::Device& d,const render::PostFrame& f,gfx::TextureHandle color,gfx::TextureHandle depth,
+            const functional::SceneFunctionalAsset& source,float seconds,uint64_t viewKey=0){
+        if(!published())return {};
+        // Live optical override applies to the shared material; analytic
+        // paths carry no embers, so no separate ember tint is needed.
+        Material material;
+        if(!composeLiveVolumeMaterial(asset_.material,liveAppearance_.value(),material))return {};
+        auto* renderer=renderer_.acquire(viewKey);if(!renderer){error_="Volume view capacity reached";return {};}
+        auto settings=settings_;settings.filteredContinuousLod=source.filtered;settings.filteredFirstTransition=source.filtered;
+        // Independent authored branches add their coefficients. Do not silently
+        // gate the analytic effect by gas temperature or alter its transport.
+        functional::HybridSettings mix;mix.gasDensity=1;mix.gasEmission=1;mix.functionDensity=1;mix.functionEmission=1;
+        mix.heatCoupling=0;mix.flowSeconds=0;mix.maxFlowOffset=0;
+        auto out=renderer->drawHybridContinuous(d,*grid_,source.definition,seconds,source.level,f,color,depth,material,settings,mix);
+        if(!out.valid())error_=renderer->error();
+        return out;
+    }
+    void retainViews(const std::set<uint64_t>& live){renderer_.retain(live);}
+    const RenderSettings& renderSettings()const{return settings_;}
     std::optional<fx::LiveFxTarget> liveAppearanceTarget(const std::string& name) const {
         if(!published()||!liveAppearance_.publication())return {};
         const auto d=asset_.simulation.dimension;
@@ -145,7 +194,9 @@ public:
     bool setRenderSettings(const RenderSettings& settings){if(!settings.valid())return false;settings_=settings;return true;}
 private:
     std::unique_ptr<GpuGasGrid> grid_;
-    GpuVolumeRenderer renderer_;
+    std::optional<functional::SceneFunctionalAsset> analytic_;
+    uint64_t analyticTicks_=0;
+    VolumeViewRenderers renderer_;
     Asset asset_;
     fx::LiveGpuFxAppearanceState liveAppearance_{};
     std::vector<Source> deposits_;
@@ -167,6 +218,7 @@ struct SceneVolumeSource {
     float3 direction{0,1,0};
     std::map<std::string,float> parameters;
     float scale=1.f;
+    const functional::SceneFunctionalAsset* analytic=nullptr; // borrowed during synchronize
 };
 // A single scene entry publishes one optical value. Both required render
 // contributions must be encoded successfully before preview verification.
@@ -183,13 +235,27 @@ struct LiveVolumeAppearanceDrawGate {
 class SceneVolumeWorld final {
 public:
     static constexpr size_t capacity=4;
-    void clear(){entries_.clear();depthTarget_.clear();error_.clear();}
-    bool active()const{return !entries_.empty();}
-    bool renderable()const{for(const auto& [id,e]:entries_)if(e.instance->published())return true;return false;}
+    void clear(){entries_.clear();depthTarget_.clear();functional_.clear();functionalRenderer_.shutdown();functionalStats_={};error_.clear();}
+    bool active()const{return !entries_.empty()||functional_.size()!=0;}
+    bool renderable()const{if(functional_.size())return true;for(const auto& [id,e]:entries_)if(e.instance->published())return true;return false;}
     bool hasDepthParticles()const{for(const auto& [id,e]:entries_)if(e.particles&&e.particleDepthAware&&!e.failed)return true;return false;}
     const std::string& error()const{return error_;}
     size_t size()const{return entries_.size();}
-    size_t bytes()const{size_t n=0;for(const auto& [id,e]:entries_)n+=e.instance->bytes();return n;}
+    size_t bytes()const{size_t n=functionalRenderer_.allocatedBytes();for(const auto& [id,e]:entries_)n+=e.instance->bytes();return n;}
+    bool registerFunctionalAsset(const std::string& name,const functional::SceneFunctionalAsset& asset){return functional_.registerAsset(name,asset);}
+    bool hasFunctionalAsset(const std::string& name)const{return functional_.hasAsset(name);}
+    const functional::SceneFunctionalAsset* functionalAsset(const std::string& name)const{return functional_.asset(name);}
+    void unregisterFunctionalAsset(const std::string& name){functional_.unregisterAsset(name);}
+    bool synchronizeFunctional(const std::vector<functional::SceneFunctionalSource>& rows){
+        if(!functional_.synchronize(rows)){error_="Invalid functional scene snapshot";return false;}return true;
+    }
+    const functional::SceneFunctionalStats& functionalStats()const{return functionalStats_;}
+    // Native host config, shared for all admitted functional media.
+    bool setFunctionalSettings(const Material& material,const RenderSettings& settings){
+        if(!material.valid()||!settings.valid()||settings.screenQualityState||settings.spatialFunctionCulling||
+           settings.filteredContinuousLod||settings.filteredFirstTransition)return false;
+        functionalMaterial_=material;functionalSettings_=settings;return true;
+    }
     void synchronize(gfx::Device& d,const std::vector<SceneVolumeSource>& rows,const fx::SdfResourceReader& reader){
         error_.clear();std::map<std::string,const SceneVolumeSource*> desired;
         for(const auto& row:rows)if(!row.identity.empty()&&row.asset&&bounded(row.anchor,1e6f)&&between(row.scale,.001f,100.f))desired.emplace(row.identity,&row);
@@ -197,6 +263,7 @@ public:
             auto found=desired.find(it->first);
             if(found==desired.end()||found->second->revision!=it->second.revision||
                found->second->effect!=it->second.effect||found->second->scale!=it->second.scale||
+               bool(found->second->analytic)!=it->second.hasAnalytic||
                bool(found->second->hybrid)!=bool(it->second.particles)||
                (found->second->hybrid&&found->second->hybrid->particleDepthAware!=it->second.particleDepthAware))it=entries_.erase(it);
             else {
@@ -211,7 +278,7 @@ public:
             if(entries_.size()>=capacity){error_="Scene volume capacity reached";break;}
             auto instance=std::make_unique<VolumeInstance>();
             if(row->hybrid&&row->scale!=1.f){error_="Coupled scene particles require unit scale";continue;}
-            if(!instance->init(d,*row->asset,row->anchor,reader,row->scale)){error_=instance->error();continue;}
+            if(!instance->init(d,*row->asset,row->anchor,reader,row->scale,row->analytic)){error_=instance->error();continue;}
             std::unique_ptr<GraphRuntime> particles;
             ParticleVolumeCoupling coupling;
             if(row->hybrid){
@@ -230,7 +297,7 @@ public:
                     error_="Scene hybrid initial burst rejected";continue;
                 }
             }
-            entries_.emplace(id,Entry{row->effect,row->revision,0,std::move(instance),std::move(particles),coupling,false,row->scale,row->hybrid&&row->hybrid->particleDepthAware});
+            entries_.emplace(id,Entry{row->effect,row->revision,0,std::move(instance),std::move(particles),coupling,false,row->scale,row->hybrid&&row->hybrid->particleDepthAware,bool(row->analytic)});
         }
     }
     // One publication for the gas and its coupled dedicated graph, never
@@ -289,6 +356,7 @@ public:
     }
     void step(float dt){
         if(!std::isfinite(dt)||dt<0)return;
+        functional_.advance(dt);
         for(auto& [id,e]:entries_){
             if(e.failed)continue;
             e.phase=std::min(4.f*kTick,e.phase+std::min(dt,.1f));
@@ -303,7 +371,8 @@ public:
             }
         }
     }
-    gfx::TextureHandle compose(gfx::Device& d,const render::PostFrame& f,gfx::TextureHandle color,gfx::TextureHandle depth){
+    void retainViews(const std::set<uint64_t>& live){functionalRenderer_.retain(live);for(auto& item:entries_)item.second.instance->retainViews(live);}
+    gfx::TextureHandle compose(gfx::Device& d,const render::PostFrame& f,gfx::TextureHandle color,gfx::TextureHandle depth,uint64_t viewKey=0){
         std::array<Entry*,capacity> order{};size_t n=0;
         for(auto& [id,e]:entries_)if(e.instance->published())order[n++]=&e;
         const auto distance=[&](Entry* e){auto p=e->instance->center()-f.cameraPos;return render::dot(p,p);};
@@ -312,11 +381,32 @@ public:
         auto result=color;
         for(size_t i=0;i<n;++i){
             auto& e=*order[i];
-            auto next=e.instance->draw(d,f,result,depth);
+            auto next=e.instance->draw(d,f,result,depth,viewKey);
             e.appearanceDraw.gasDrawn(next.valid());
             if(next.valid())result=next;else error_=e.instance->error();
         }
-        if(hasDepthParticles()){
+        functionalStats_={};
+        if(functional_.size()&&f.width>0&&f.height>0){
+            functional::SceneFunctionalPlan plan;
+            if(functional_.plan(f.viewProj,f.cameraPos,uint32_t(f.width),uint32_t(f.height),
+                    functionalSettings_.screenQuality,functionalSettings_.steps,functionalSettings_.shadowSteps,plan)){
+                functionalStats_=plan.stats;
+                if(plan.count){
+                    auto settings=functionalSettings_;
+                    // Per-source LOD already resolved by the scheduler.
+                    if(settings.screenQuality.enabled)settings.batchMinPrimarySteps=std::max(settings.batchMinPrimarySteps,settings.screenQuality.minSteps);
+                    settings.screenQuality.enabled=false;settings.steps=plan.primarySteps;settings.shadowSteps=plan.shadowSteps;
+                    const auto sources=plan.sources();
+                    auto* renderer=functionalRenderer_.acquire(viewKey);
+                    if(renderer){
+                        auto next=renderer->drawFunctionalBatch(d,sources.data(),plan.count,f,result,depth,functionalMaterial_,settings);
+                        if(next.valid())result=next;else error_=renderer->error();
+                    }else error_="Functional secondary view capacity reached";
+                }
+            }else error_="Functional scene plan rejected";
+        }
+        // Depth-aware particle runtime still uses the primary prepared camera.
+        if(!viewKey&&hasDepthParticles()){
             auto particles=depthTarget_.compose(d,f,result,depth,[&](gfx::TextureHandle sampledDepth){
                 bool ok=true;
                 for(auto& [id,e]:entries_)if(e.particles&&e.particleDepthAware&&!e.failed){
@@ -345,7 +435,7 @@ private:
     struct Entry{
         std::string effect;uint32_t revision;float phase;
         std::unique_ptr<VolumeInstance> instance;std::unique_ptr<GraphRuntime> particles;
-        ParticleVolumeCoupling coupling;bool failed;float scale;bool particleDepthAware;
+        ParticleVolumeCoupling coupling;bool failed;float scale;bool particleDepthAware;bool hasAnalytic;
         LiveVolumeAppearanceDrawGate appearanceDraw{};
     };
     static std::optional<fx::LiveFxTarget> target(const Entry& e){
@@ -356,6 +446,11 @@ private:
         return t;
     }
     std::map<std::string,Entry> entries_;
+    functional::SceneFunctionalScheduler functional_;
+    VolumeViewRenderers functionalRenderer_;
+    Material functionalMaterial_{};
+    RenderSettings functionalSettings_=[](){RenderSettings s;s.screenQuality.enabled=true;return s;}();
+    functional::SceneFunctionalStats functionalStats_{};
     spectra::VolumetricParticleDepthTarget depthTarget_;
     std::string error_;
 };

@@ -1,0 +1,25 @@
+.sf-editor{display:grid;gap:12px;min-width:0;color:var(--au-text);container-type:inline-size}
+.sf-toolbar,.sf-tabs{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sf-toolbar span,.sf-editor small{color:var(--au-text-muted);font-size:var(--au-font-xs)}
+.sf-workspace{display:grid;gap:12px;min-width:0}
+.sf-list,.sf-properties,.sf-timeline{min-width:0;display:grid;gap:8px;align-content:start}
+.sf-list{border:1px solid var(--au-line);padding:8px;border-radius:var(--au-radius-md)}
+.sf-items{display:grid;gap:4px;max-height:300px;overflow:auto}
+.sf-items button{font:inherit;text-align:left;background:var(--au-field);color:var(--au-text);border:1px solid var(--au-line);border-radius:var(--au-radius-sm);padding:6px;overflow-wrap:anywhere;cursor:pointer}
+.sf-items button[aria-pressed=true]{border-color:var(--au-accent);background:var(--au-active)}
+.sf-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:8px;min-width:0}
+.sf-field{display:grid;gap:4px;min-width:0;font-size:var(--au-font-sm)}
+.sf-field span{overflow-wrap:anywhere;color:var(--au-text-soft)}
+.sf-field input:not([type=checkbox]){min-width:0;width:100%;box-sizing:border-box}
+.sf-group,.sf-vector,.sf-masklinks{min-width:0;border:1px solid var(--au-line);border-radius:var(--au-radius-sm);padding:8px;margin:0}
+.sf-group,.sf-masklinks{grid-column:1/-1}
+.sf-group summary{cursor:pointer;margin-bottom:6px}
+.sf-vector{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;grid-column:1/-1}
+.sf-masklinks{display:flex;flex-wrap:wrap;gap:8px;font-size:var(--au-font-sm)}
+.sf-spatial{display:grid;gap:6px;min-width:0}
+.sf-spatial-view,.sf-curve{display:block;width:100%;height:auto;background:var(--au-canvas);border:1px solid var(--au-line);border-radius:var(--au-radius-sm)}
+.sf-spatial-view{aspect-ratio:8/5;touch-action:none;cursor:grab}
+.sf-support{fill:var(--au-active);stroke:var(--au-accent);stroke-width:1.5}
+.sf-curve text,.sf-spatial-view text{font-size:10px;fill:var(--au-text-muted)}
+.sf-timeline{border-top:1px solid var(--au-line);padding-top:8px}
+@container (min-width:650px){.sf-workspace{grid-template-columns:minmax(160px,24%) minmax(0,1fr)}.sf-items{max-height:480px}}

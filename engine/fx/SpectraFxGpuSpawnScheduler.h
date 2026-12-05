@@ -9,9 +9,9 @@
 #include <utility>
 #include "../render/Math3D.h"
 #include "ParticleSystem.h"
+#include "FxSpawnBasis.h"
 #include "FxLiveEmission.h"
 #include <optional>
-#include "FxSpawnBasis.h"
 
 namespace aiverse::fx {
 

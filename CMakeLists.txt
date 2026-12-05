@@ -438,11 +438,63 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME ecs_cross_genre_mechanics_test
         COMMAND aiverse_ecs_cross_genre_mechanics_test)
 endif()
+# Shared AI planning acceptance (native independent ECS hosts).
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_ecs_ai_planning_test tests/ecs_ai_planning_test.cpp)
+    target_link_libraries(aiverse_ecs_ai_planning_test PRIVATE aiverse_engine AIVERSE::lib_behavior)
+    add_test(NAME ecs_ai_planning_test COMMAND aiverse_ecs_ai_planning_test)
+endif()
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_ecs_ai_context_test tests/ecs_ai_context_test.cpp)
+    target_link_libraries(aiverse_ecs_ai_context_test PRIVATE aiverse_engine AIVERSE::lib_behavior)
+    add_test(NAME ecs_ai_context_test COMMAND aiverse_ecs_ai_context_test)
+endif()
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_ecs_ai_adaptive_test tests/ecs_ai_adaptive_test.cpp)
+    target_link_libraries(aiverse_ecs_ai_adaptive_test PRIVATE aiverse_engine AIVERSE::lib_behavior AIVERSE::lib_diplomacy)
+    add_test(NAME ecs_ai_adaptive_test COMMAND aiverse_ecs_ai_adaptive_test)
+    add_executable(aiverse_ecs_ai_treaty_delivery_test tests/ecs_ai_treaty_delivery_test.cpp)
+    target_link_libraries(aiverse_ecs_ai_treaty_delivery_test PRIVATE aiverse_engine AIVERSE::lib_behavior AIVERSE::lib_diplomacy)
+    add_test(NAME ecs_ai_treaty_delivery_test COMMAND aiverse_ecs_ai_treaty_delivery_test)
+endif()
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_ecs_ai_runtime_test tests/ecs_ai_runtime_test.cpp)
+    target_link_libraries(aiverse_ecs_ai_runtime_test PRIVATE aiverse_engine AIVERSE::lib_behavior)
+    add_test(NAME ecs_ai_runtime_test COMMAND aiverse_ecs_ai_runtime_test
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/libraries/behavior/planning.json)
+endif()
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_behavior_data_tests tests/libraries/behavior_data_tests.cpp)
+    target_link_libraries(aiverse_behavior_data_tests PRIVATE aiverse_engine AIVERSE::lib_behavior)
+    add_test(NAME library_behavior_data COMMAND aiverse_behavior_data_tests
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/libraries/behavior)
+endif()
+if(AIVERSE_BUILD_TOOLS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_ai_tool tools/ai/behavior_main.cpp)
+    target_link_libraries(aiverse_ai_tool PRIVATE aiverse_engine AIVERSE::lib_behavior)
+    if(AIVERSE_BUILD_TESTS)
+        add_test(NAME library_behavior_cli COMMAND ${CMAKE_COMMAND}
+            -DTOOL=$<TARGET_FILE:aiverse_ai_tool>
+            -DEXAMPLES=${CMAKE_CURRENT_SOURCE_DIR}/examples/libraries/behavior
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/libraries/behavior_cli.cmake)
+    endif()
+endif()
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_ecs_ai_shared_channels_test tests/ecs_ai_shared_channels_test.cpp)
+    target_link_libraries(aiverse_ecs_ai_shared_channels_test PRIVATE aiverse_engine AIVERSE::lib_behavior)
+    add_test(NAME ecs_ai_shared_channels_test COMMAND aiverse_ecs_ai_shared_channels_test
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/libraries/behavior/shared-planning.json)
+endif()
 include(engine/game/native/Build.cmake)
 # agent-mech: mechanics of the top-100 strategy games plan (stances, transports, ...)
 file(GLOB AIVERSE_MECH_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/engine/game/Mech*.cpp)
 target_sources(aiverse_game PRIVATE ${AIVERSE_MECH_SOURCES} engine/game/Save.cpp engine/game/Campaign.cpp   # + save states, campaigns
     engine/game/Strategic.cpp)   # strategic map: provinces, armies, battles on GameCore
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_strategic_ai_diplomacy_test tests/strategic_ai_diplomacy_test.cpp)
+    target_link_libraries(aiverse_strategic_ai_diplomacy_test PRIVATE aiverse_game)
+    add_test(NAME strategic_ai_diplomacy COMMAND aiverse_strategic_ai_diplomacy_test)
+endif()
 # Optional simulation systems of packaged clients (packaging.engineModules, tools/aiversebuild).
 # A system that runs only when its rules block is present can be left out: OFF compiles the adapter
 # `stub` (engine/game/disabled/) instead of its sources; the adapter keeps the system inactive and
@@ -2121,6 +2173,7 @@ if(AIVERSE_BUILD_EDITOR OR AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_STUDIO_HTML5)
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_i18n)   # editor messages (editorText)
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_postfx_data)   # postfx_* ops (postfx agent)
     target_link_libraries(aiverse_editor_core PRIVATE AIVERSE::lib_work_budget)
+    target_link_libraries(aiverse_editor_core PUBLIC AIVERSE::lib_behavior) # AI authoring and native Studio diagnostics
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/PrismaOps.cpp)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/LightBakeOps.cpp)   # lightbake_* ops (agent-lightbake)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/HumanCreatorOps.cpp)   # human_* ops (VIVID Human Creator)
@@ -2350,6 +2403,12 @@ endif()
 if(AIVERSE_BUILD_HEADLESS)
     add_executable(aiverse_headless apps/headless/main.cpp)
     target_link_libraries(aiverse_headless PRIVATE aiverse_game)
+    if(UNIX AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
+        add_executable(aiverse_community_llm_host
+            apps/headless/CommunityLlmHost.cpp
+            examples/native/universal_ai_gather/native/GatherModule.cpp)
+        target_link_libraries(aiverse_community_llm_host PRIVATE aiverse_game AIVERSE::lib_behavior)
+    endif()
 endif()
 
 if(AIVERSE_BUILD_SERVER)
@@ -2816,6 +2875,11 @@ target_sources(aiverse_game PRIVATE engine/game/Progression.cpp engine/game/Prog
 # boss encounters (agent-df-encounters-glue): rules "encounters" over the boss-encounters library package (docs/encounters.md)
 aiverse_game_module(AIVERSE_GAME_WITH_ENCOUNTERS "Include boss encounters (rules \"encounters\")"
     engine/game/disabled/Encounters.cpp engine/game/Encounters.cpp engine/game/EncountersApi.cpp)
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN AND AIVERSE_GAME_WITH_ENCOUNTERS)
+    add_executable(aiverse_ecs_ai_director_encounters_test tests/ecs_ai_director_encounters_test.cpp)
+    target_link_libraries(aiverse_ecs_ai_director_encounters_test PRIVATE aiverse_game AIVERSE::lib_behavior)
+    add_test(NAME ecs_ai_director_encounters_test COMMAND aiverse_ecs_ai_director_encounters_test)
+endif()
 # per-map overrides of rules blocks (map "rules": topDown tuning, raid, progression, encounters; docs/game-format.md)
 target_sources(aiverse_game PRIVATE engine/game/MapRules.cpp)
 # boss encounters (engine/mechanics) and planet seas (engine/world/nereid) are engine headers: no library link.
@@ -3399,6 +3463,19 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_ecs_native_rts_integration_test PRIVATE aiverse_game)
     target_compile_definitions(aiverse_ecs_native_rts_integration_test PRIVATE AIVERSE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME ecs_native_rts_integration_test COMMAND aiverse_ecs_native_rts_integration_test)
+    add_executable(aiverse_ecs_ai_waypoints_gamecore_test tests/ecs_ai_waypoints_gamecore_test.cpp
+        examples/native/universal_ai/native/WaypointModule.cpp)
+    target_link_libraries(aiverse_ecs_ai_waypoints_gamecore_test PRIVATE aiverse_game AIVERSE::lib_behavior)
+    add_test(NAME ecs_ai_waypoints_gamecore_test COMMAND aiverse_ecs_ai_waypoints_gamecore_test
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/native/universal_ai)
+    set_tests_properties(ecs_ai_waypoints_gamecore_test PROPERTIES LABELS "AI;ECS" TIMEOUT 120)
+    add_executable(aiverse_ecs_ai_gather_gamecore_test tests/ecs_ai_gather_gamecore_test.cpp
+        examples/native/universal_ai_gather/native/GatherModule.cpp)
+    target_link_libraries(aiverse_ecs_ai_gather_gamecore_test PRIVATE aiverse_game AIVERSE::lib_behavior)
+    add_test(NAME ecs_ai_gather_gamecore_test COMMAND aiverse_ecs_ai_gather_gamecore_test
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/native/universal_ai_gather)
+    set_tests_properties(ecs_ai_gather_gamecore_test PROPERTIES LABELS "AI;ECS" TIMEOUT 180)
+
     add_executable(aiverse_rts_authored_pose_test tests/rts_authored_pose_test.cpp)
     target_link_libraries(aiverse_rts_authored_pose_test PRIVATE aiverse_runtime aiverse_game aiverse_game_view)
     target_compile_definitions(aiverse_rts_authored_pose_test PRIVATE AIVERSE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
@@ -5091,6 +5168,11 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP)
     target_link_libraries(aiverse_spectrafx_contract_tests PRIVATE aiverse_fx)
     add_test(NAME spectrafx_contract COMMAND aiverse_spectrafx_contract_tests)
     set_tests_properties(spectrafx_contract PROPERTIES LABELS "SpectraFX")
+    add_executable(aiverse_spectrafx_functional_volume_test tests/spectrafx_functional_volume_test.cpp)
+    target_include_directories(aiverse_spectrafx_functional_volume_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_spectrafx_functional_volume_test PRIVATE aiverse_fx)
+    add_test(NAME spectrafx_functional_volume COMMAND aiverse_spectrafx_functional_volume_test)
+    set_tests_properties(spectrafx_functional_volume PROPERTIES LABELS "SpectraFX")
 endif()
 
 # Actual Apple Metal GPU compute acceptance. Unlike CPU-only contract tests,
@@ -6110,6 +6192,10 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiversemcp AND Python3_EXECUTABLE)
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/lens_mcp_test.py
         $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
     set_tests_properties(lens_mcp_stdio PROPERTIES TIMEOUT 60)
+    add_test(NAME ai_graph_mcp_stdio COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/ai_graph_mcp_test.py
+        $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(ai_graph_mcp_stdio PROPERTIES TIMEOUT 60 LABELS "MCP;EDITOR")
     add_test(NAME native_simulation_checks_mcp COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/native_simulation_checks_mcp.py
         $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
@@ -7059,4 +7145,35 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP)
     target_link_libraries(aiverse_livepatch_effect_tests PRIVATE aiverse_fx aiverse_engine)
     add_test(NAME livepatch_effect COMMAND aiverse_livepatch_effect_tests)
     set_tests_properties(livepatch_effect PROPERTIES LABELS "LIVEPATCH;SpectraFX")
+endif()
+
+# Standalone MCP reuses the same CPU Asset History/transaction owner as Studio.
+# No GUI or graphics target is linked. Minimal tools packages without SQLite
+# retain guarded untracked creation only when no project checkpoint exists.
+option(AIVERSE_MCP_ASSET_HISTORY "Enable shared native Asset History in standalone MCP" ON)
+if(TARGET aiversemcp AND AIVERSE_DESKTOP AND AIVERSE_MCP_ASSET_HISTORY)
+    set(_aiverse_mcp_history_supported FALSE)
+    if(TARGET SQLite::SQLite3)
+        target_link_libraries(aiversemcp PRIVATE SQLite::SQLite3)
+        set(_aiverse_mcp_history_supported TRUE)
+    elseif(WIN32 AND MSVC)
+        target_link_libraries(aiversemcp PRIVATE winsqlite3)
+        target_compile_definitions(aiversemcp PRIVATE AIVERSE_WINSQLITE=1)
+        set(_aiverse_mcp_history_supported TRUE)
+    else()
+        find_package(SQLite3 QUIET)
+        if(TARGET SQLite::SQLite3)
+            target_link_libraries(aiversemcp PRIVATE SQLite::SQLite3)
+            set(_aiverse_mcp_history_supported TRUE)
+        endif()
+    endif()
+    if(_aiverse_mcp_history_supported)
+        target_sources(aiversemcp PRIVATE apps/studio-native/StudioAssetCatalog.cpp apps/studio-native/StudioAssetTransfers.cpp)
+        target_compile_definitions(aiversemcp PRIVATE AIVERSE_MCP_ASSET_HISTORY=1)
+        if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+            set_property(SOURCE apps/studio-native/StudioAssetTransfers.cpp APPEND PROPERTY COMPILE_OPTIONS -O1)
+        endif()
+    else()
+        message(WARNING "Standalone MCP Asset History unavailable: install SQLite development files or use native Studio for tracked AI assets")
+    endif()
 endif()

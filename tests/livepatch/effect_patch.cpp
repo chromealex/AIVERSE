@@ -185,12 +185,12 @@ int main() {
     check(bool(initial));
     const auto capture=[](auto,auto,float){return true;};
     check(scheduler.tick(.1f,{0,0,0},{0,1,0},1,capture)&&reference.tick(.1f,{0,0,0},{0,1,0},1,capture));
-    const auto accepted=scheduler.stats().accepted;
-    check(accepted==1);
+    const auto acceptedSpawns=scheduler.stats().accepted;
+    check(acceptedSpawns==1);
     auto changed=initial->value;changed.particleLifetime=4;changed.particleSpeed=5;changed.particlesPerSecond=10;
     check(scheduler.publishLiveEmission(initial->publication,initial->version,changed));
     check(!scheduler.publishLiveEmission(initial->publication,initial->version,initial->value));
-    check(scheduler.stats().accepted==accepted&&scheduler.settings().startupBurst==1&&scheduler.settings().seed==123);
+    check(scheduler.stats().accepted==acceptedSpawns&&scheduler.settings().startupBurst==1&&scheduler.settings().seed==123);
     check(scheduler.publishLiveEmission(initial->publication,initial->version+1,initial->value));
     std::vector<render::float3> actual,expected;
     check(scheduler.tick(.1f,{.4f,0,0},{0,1,0},1,[&](auto,auto vel,float life){check(life==2);actual.push_back(vel);return true;}));

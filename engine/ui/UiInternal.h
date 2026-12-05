@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "engine/gfx/Gfx.h"
+#include "engine/ui/UiSpareBuffers.h"
 
 namespace aiverse::ui {
 
@@ -44,7 +45,12 @@ public:
     void RenderToClipMask(Rml::ClipMaskOperation operation, Rml::CompiledGeometryHandle geometry, Rml::Vector2f translation) override;
 
 private:
-    struct Geometry { gfx::BufferHandle vb, ib; uint32_t count = 0; float lo[2] = {0, 0}, hi[2] = {0, 0}; };
+    // vbCap / ibCap: capacity of a reusable buffer, 0 for a buffer that is destroyed on release
+    struct Geometry { gfx::BufferHandle vb, ib; uint32_t count = 0; float lo[2] = {0, 0}, hi[2] = {0, 0}; size_t vbCap = 0, ibCap = 0; };
+    gfx::BufferHandle acquireBuffer(gfx::BufferType type, const void* data, size_t size, size_t& capacity);
+    void releaseBuffer(gfx::BufferType type, gfx::BufferHandle buffer, size_t capacity);
+    SpareBuffers spareVb_, spareIb_;   // GL backends only, see acquireBuffer
+    uint32_t frame_ = 0;
     void applyScissor();
     // linear: RGBA8_sRGB premultiplied in linear light (no decode in the shader)
     struct Texture { gfx::TextureHandle tex; bool owned = false; bool linear = false; std::string dynamicName; bool flipY = false; };

@@ -1,0 +1,406 @@
+{
+  "victory": {
+    "mode": "survive",
+    "seconds": 300
+  },
+  "fogOfWar": {
+    "mode": "none"
+  },
+  "ai": {
+    "controller": "scripted"
+  },
+  "nativeModules": [
+    {
+      "id": "ai_waypoints",
+      "config": {
+        "planning": {
+          "schema": 1,
+          "tickCredits": 8960,
+          "desiredPeriod": 1,
+          "sharedBudget": {
+            "planning": 128,
+            "environment": 0,
+            "influence": 0,
+            "director": 0,
+            "learned": 512,
+            "social": 0,
+            "negotiation": 0,
+            "motivation": 256,
+            "group": 256,
+            "prediction": 128,
+            "counterfactual": 512
+          },
+          "definitions": [
+            {
+              "id": 1,
+              "kind": "goap",
+              "stateBudget": 32,
+              "workBudget": 128,
+              "actions": [
+                {
+                  "id": 1,
+                  "cost": 1,
+                  "requires": {
+                    "no": "1"
+                  },
+                  "set": "1"
+                },
+                {
+                  "id": 2,
+                  "cost": 1,
+                  "requires": {
+                    "yes": "1",
+                    "no": "2"
+                  },
+                  "set": "2"
+                }
+              ]
+            },
+            {
+              "id": 2,
+              "kind": "htn",
+              "stateBudget": 32,
+              "workBudget": 128,
+              "actions": [
+                {
+                  "id": 1,
+                  "cost": 1,
+                  "requires": {
+                    "no": "1"
+                  },
+                  "set": "1"
+                },
+                {
+                  "id": 2,
+                  "cost": 1,
+                  "requires": {
+                    "yes": "1",
+                    "no": "2"
+                  },
+                  "set": "2"
+                }
+              ],
+              "root": 100,
+              "methods": [
+                {
+                  "id": 1,
+                  "task": 100,
+                  "requires": {
+                    "yes": "3"
+                  },
+                  "subtasks": []
+                },
+                {
+                  "id": 2,
+                  "task": 100,
+                  "requires": {
+                    "yes": "1",
+                    "no": "2"
+                  },
+                  "subtasks": [
+                    2
+                  ]
+                },
+                {
+                  "id": 3,
+                  "task": 100,
+                  "requires": {
+                    "no": "1"
+                  },
+                  "subtasks": [
+                    1
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 3,
+              "kind": "tree",
+              "stateBudget": 32,
+              "workBudget": 128,
+              "actions": [
+                {
+                  "id": 1,
+                  "cost": 1,
+                  "requires": {
+                    "no": "1"
+                  },
+                  "set": "1"
+                },
+                {
+                  "id": 2,
+                  "cost": 1,
+                  "requires": {
+                    "yes": "1",
+                    "no": "2"
+                  },
+                  "set": "2"
+                }
+              ],
+              "nodes": [
+                {
+                  "kind": "selector",
+                  "children": [
+                    1,
+                    2,
+                    3
+                  ]
+                },
+                {
+                  "kind": "condition",
+                  "condition": {
+                    "yes": "3"
+                  }
+                },
+                {
+                  "kind": "intent",
+                  "action": 2
+                },
+                {
+                  "kind": "intent",
+                  "action": 1
+                }
+              ]
+            }
+          ],
+          "livingProfiles": [
+            {
+              "id": 1,
+              "traits": [
+                900,
+                500,
+                100,
+                500,
+                500,
+                500
+              ],
+              "recoveryPerTick": 1,
+              "memory": {
+                "capacity": 32,
+                "decayInterval": 1000,
+                "decayPerInterval": 1
+              }
+            },
+            {
+              "id": 2,
+              "traits": [
+                100,
+                500,
+                900,
+                500,
+                500,
+                520
+              ],
+              "recoveryPerTick": 1,
+              "memory": {
+                "capacity": 32,
+                "decayInterval": 1000,
+                "decayPerInterval": 1
+              }
+            },
+            {
+              "id": 3,
+              "traits": [
+                900,
+                500,
+                100,
+                500,
+                500,
+                540
+              ],
+              "recoveryPerTick": 1,
+              "memory": {
+                "capacity": 32,
+                "decayInterval": 1000,
+                "decayPerInterval": 1
+              }
+            }
+          ]
+        },
+        "actors": [
+          {
+            "placedIndex": 1,
+            "owner": 2,
+            "definition": 1,
+            "points": [
+              [
+                15,
+                5
+              ],
+              [
+                30,
+                5
+              ]
+            ],
+            "profile": 1
+          },
+          {
+            "placedIndex": 2,
+            "owner": 2,
+            "definition": 2,
+            "points": [
+              [
+                15,
+                11
+              ],
+              [
+                30,
+                11
+              ]
+            ],
+            "profile": 2
+          },
+          {
+            "placedIndex": 3,
+            "owner": 2,
+            "definition": 3,
+            "points": [
+              [
+                15,
+                17
+              ],
+              [
+                30,
+                17
+              ]
+            ],
+            "profile": 3
+          },
+          {
+            "placedIndex": 4,
+            "owner": 2,
+            "learned": true,
+            "points": [
+              [
+                15,
+                23
+              ],
+              [
+                30,
+                23
+              ]
+            ]
+          }
+        ],
+        "learnedModel": {
+          "model": {
+            "schema": 1,
+            "actions": [
+              {
+                "id": 1,
+                "weights": [
+                  0,
+                  -10000,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              {
+                "id": 2,
+                "weights": [
+                  0,
+                  10000,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ]
+              }
+            ]
+          },
+          "modelHash": "11890929224804131958"
+        },
+        "livingWorld": {
+          "observerPlacedIndex": 0,
+          "lod": {
+            "enabled": true,
+            "hotCells": 4,
+            "warmCells": 16,
+            "warmTicks": 4,
+            "coldTicks": 16
+          }
+        },
+        "onlineLearning": true,
+        "decisionAnalysis": true
+      }
+    }
+  ],
+  "types": {
+    "observer": {
+      "name": "Observer",
+      "health": {
+        "max": 1000
+      },
+      "view": {
+        "shape": "tower",
+        "scale": 0.5
+      }
+    },
+    "goap_agent": {
+      "name": "GOAP agent",
+      "health": {
+        "max": 100
+      },
+      "move": {
+        "speed": 4,
+        "radius": 0.25
+      },
+      "sight": 10,
+      "view": {
+        "shape": "soldier",
+        "scale": 0.8
+      }
+    },
+    "htn_agent": {
+      "name": "HTN agent",
+      "health": {
+        "max": 100
+      },
+      "move": {
+        "speed": 4,
+        "radius": 0.25
+      },
+      "sight": 10,
+      "view": {
+        "shape": "soldier",
+        "scale": 0.8
+      }
+    },
+    "tree_agent": {
+      "name": "Behavior Tree agent",
+      "health": {
+        "max": 100
+      },
+      "move": {
+        "speed": 4,
+        "radius": 0.25
+      },
+      "sight": 10,
+      "view": {
+        "shape": "soldier",
+        "scale": 0.8
+      }
+    },
+    "learned_agent": {
+      "name": "Frozen policy agent",
+      "health": {
+        "max": 100
+      },
+      "move": {
+        "speed": 4,
+        "radius": 0.25
+      },
+      "sight": 10,
+      "view": {
+        "shape": "soldier",
+        "scale": 0.8
+      }
+    }
+  }
+}
