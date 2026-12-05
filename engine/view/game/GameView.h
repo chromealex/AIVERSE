@@ -60,6 +60,7 @@ namespace kingston { struct CabinResidentDraw; }
 #include "GameTerrainRender.h"
 #include "ProjectileAppearance.h"
 #include "engine/view/ProjectilePresentation.h"
+#include "engine/view/VehicleBodyPresentation.h"
 #include "EntityFx.h"
 
 namespace aiverse::terraweave { struct PlanetSnowSurfaceSnapshot; }
@@ -105,6 +106,11 @@ struct SceneObject {
     bool producing = false;      // structure training / researching
     bool hasTarget = false;      // combat target (turrets aim at it)
     float steer = 0;             // vehicles (rules "driving"): steering angle of the front wheels, rad, + = left
+    // vehicles with suspension (rules "driving", VehicleSuspensionConfig): body pitch / roll / drop and per-wheel lifts,
+    // interpolated between ticks (view::VehicleBodyPose); inactive for everything else. vehicleUnitsPerMetre: world
+    // units per metre of the controller (1 / metersPerCell on grid maps).
+    view::VehicleBodyPose vehicleBody;
+    float vehicleUnitsPerMetre = 1;
     render::float3 target;
     Entity source;               // projectiles: who fired (muzzle point)
     projectile::FlightOrigin projectileOrigin = projectile::FlightOrigin::Emission;
@@ -165,6 +171,10 @@ struct GameScene {
     // turning unit (a steered car) rotates smoothly between ticks like its position does. Not simulation state.
     struct FacingTrack { uint32_t tick = 0; uint32_t seen = 0; render::float3 prev{}, cur{}; };
     std::unordered_map<uint64_t, FacingTrack> facingTracks;
+    // View-only body pose history of suspended vehicles (sceneFromSim): the poses of the last two ticks, interpolated
+    // with the same alpha as the position. Not simulation state.
+    struct VehicleBodyTrack { uint32_t tick = 0; uint32_t seen = 0; view::VehicleBodyPose prev{}, cur{}; };
+    std::unordered_map<uint64_t, VehicleBodyTrack> vehicleBodyTracks;
     uint32_t facingFrame = 0;
     // events of the last simulation tick (attacks, hits, deaths, spawns) for animations; `tick`
     // tells the view whether they are new
@@ -407,6 +417,17 @@ public:
     // Call between submitted frames, never during presentation worker dispatch.
     // Returns the number of cache keys invalidated (including failed loads).
     size_t reloadModelSources(const std::vector<std::string>& sources);
+    // LivePatch Stage 32 (local Debug hosts): serve uploaded bytes for one authored model source path to the model
+    // loaders (sync and async), then call reloadModelSources({path}). Null bytes remove the override. Never
+    // persisted: the accepted file reaches the project through the carry-over record. Unknown paths refused.
+    bool setModelSourceOverride(const std::string& path, std::shared_ptr<const std::string> bytes);
+    std::shared_ptr<const std::string> modelSourceOverride(const std::string& path) const {
+        if (!modelOverrides_) return {};
+        const auto it = modelOverrides_->find(path);
+        return it == modelOverrides_->end() ? nullptr : it->second;
+    }
+    // Authored model source paths of a rules type (models, LODs, stages, attachments), in authored order.
+    std::vector<std::string> modelSourcesOf(size_t type) const;
     // Rebuild appearances for affected authored types without evicting or
     // re-uploading their Model resources. Graph and material changes are
     // staged first; on compile/parse failure existing animations stay alive.
@@ -1115,6 +1136,15 @@ private:
 
     const Rules* rules_ = nullptr;
     render::FileReader read_;
+    // LivePatch model source overrides (path -> bytes); copied into reader lambdas by shared pointer.
+    std::shared_ptr<const std::map<std::string, std::shared_ptr<const std::string>>> modelOverrides_;
+    render::FileReader modelReader(const render::FileReader& base) const {
+        if (!modelOverrides_ || modelOverrides_->empty()) return base;
+        return [overrides = modelOverrides_, base](const std::string& path, std::string& out) {
+            if (auto it = overrides->find(path); it != overrides->end() && it->second) { out = *it->second; return true; }
+            return base && base(path, out);
+        };
+    }
     view_adapter::GameModelResourceCache resources_;
     Json materialLib_ = Json::object();   // materials.json "materials"
     gfx::Device* dev_ = nullptr;

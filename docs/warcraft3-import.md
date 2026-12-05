@@ -228,7 +228,11 @@ Each map cell covers 4 × 4 pathing samples. Any blocked sample prevents
 walking or building as appropriate. Shallows can remain walkable. Without
 WPM, wet cells default to water only. Shorelines use cell centres, and
 level rectangles merge only along matching edges. The installer stops
-before registering a scene if it needs more than 64 surfaces. Flight
+before registering a scene if it needs more than 64 surfaces; the project
+is left unchanged and the same map can still be installed without
+`--native-world`. If writing the scene fails part way, the installer
+restores the previous `game.json` and rules, removes the files it created
+and removes the folders it created when they are empty. Flight
 restrictions and blight stay in the decoded data.
 
 The same option imports explicit unit hit points (`uhpm`) and movement
@@ -250,6 +254,15 @@ Run the offline synthetic regression on the AIVERSE checkout:
 
 ```bash
 python3 -m unittest discover -s tests/tools -p 'test_warcraft3*.py' -v
+```
+
+To check that the engine loads such a map, write the synthetic rectangular
+fixture project and run the headless runner on it:
+
+```bash
+python3 tests/tools/test_warcraft3_native_world.py --make-project "$BUILD_ROOT/w3-native"
+aiverse_headless --project "$BUILD_ROOT/w3-native/game" --map maps/warcraft3_Rect.json --max-seconds 0
+aiverse_game_water_nereid_test "$BUILD_ROOT/w3-native/game/maps/warcraft3_Rect.json" 1
 ```
 
 With CMake tests configured, the same suite is registered as

@@ -53,6 +53,8 @@
 #include "engine/livepatch/ShaderGraphPatch.h"
 #include "engine/livepatch/EffectPatch.h"
 #include "engine/livepatch/PrismaPatch.h"
+#include "engine/livepatch/ObjectPatch.h"
+#include "engine/livepatch/AssetPatch.h"
 #endif
 #include "engine/render/RenderDeviceLifetime.h"
 #include "engine/render/graph/TextureGraphGpuOwner.h"
@@ -297,6 +299,10 @@ private:
 #if !defined(NDEBUG)
     bool pausedPresentation_=false,pausedPresentationFault_=false;
     bool livePatchAppearanceActive_=false;
+    // Stage 31 object edits: expected authoritative checksum at that tick, and a one-shot scene re-extraction
+    // for the next paused presentation frame (the edit changed the World the prepared scene was built from).
+    std::optional<std::pair<std::uint64_t,std::uint64_t>> livePatchObjectExpected_;
+    bool livePatchObjectSceneDirty_=false;
     livepatch::CpuTextureJob livePatchCpuTexture_;
     std::uint64_t livePatchTextureGeneration_=0;
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchTexture(

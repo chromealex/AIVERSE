@@ -74,6 +74,21 @@ The native shader emits float32 depth and exact low/high token words. Asynchrono
 
 CTest target `aiverse_markup_session_tests` / `markup_session` now registers the portable model, image and synthetic metadata/depth fixtures. It does not execute a real renderer. Native compile, Metal/Vulkan validation, visual parity, Android APK and external clipboard checks are NOT RUN. The producer is source implementation only.
 
+## Stage 4A: native Metal verification of the opaque replay
+
+`tests/markup/markup_opaque_native.cpp` (CTest `markup_opaque_metal` on macOS; `markup_opaque_vulkan` where the Vulkan RHI target exists) drives the production Renderer3D and PRISMA headlessly with a real device. The producer is Debug-only, so a Release (NDEBUG) build exits 77 (skipped); verification needs a Debug tree with tests enabled. The fixture renders a known rigid scene at 96x96: two overlapping opaque PBR quads with explicit generational ECS identity (same index, different generations) and one identity-free quad, all edges on exact pixel boundaries, and checks:
+
+- ID parity: exact visible pixel counts per owner (A 1728, B 1152), no hidden owner behind the nearer surface, background and the identity-free model unresolved, no fabricated non-ECS tokens; a rectangle mark inside B reports only B.
+- Depth parity: the decoded depth equals the actual main opaque depth bit-for-bit at every owned pixel.
+- Colour parity: every owned pixel has its owner's colour in the actual native HDR scene readback (same orientation as the screenshot).
+- Main pass restore: the native HDR scene and depth are byte-identical to frames without a request. The PRISMA display output varies between stationary frames even without MARKUP (frame-indexed post-processing), so it is reported, not compared.
+- Stale capture: a different serial or epoch and a second take never publish.
+- Cached static packets refresh the explicit identity (recycled generation).
+- Fallbacks: dimension mismatch, an uncertified custom opaque source and a scene without certified identity decline without changing the scene.
+- Lifetime: the metadata and replay depth targets retire through the fenced owner (no pending, orphaned or failed retirements; renderer live textures unchanged).
+
+Run on the Mac in a Debug tree: `ctest --test-dir "$BUILD_ROOT" -R '^(markup_session|markup_opaque_metal)$'`. Android/Vulkan device verification remains separate.
+
 ## Next stages
 
 1. Bind to the existing native frame capture APIs (`StudioGameSurface::captureNextFrame`, `gfx::Device::captureNextFrameTagged`). Acquire a genuine frame and its matching epoch/serial on the render owner, reject unsupported readback and resize races. Capture arbitration must not overwrite an existing capture request. Use PauseGate and require confirmed authoritative pause before capture and throughout annotation. Remote sessions without pause authority are rejected. Use Studio's native surface occlusion/reflow mechanism when showing the interactive overlay. Do not invent a rendered frame.

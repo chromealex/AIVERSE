@@ -29,5 +29,5 @@
       "view": {"shape": "soldier"}
     }
   },
-  "scripts": ["scripts/encounter.lua"]
+  "nativeModules": [{"id": "encounter"}]
 }

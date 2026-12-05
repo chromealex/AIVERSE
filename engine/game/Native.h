@@ -2,11 +2,13 @@
 #pragma once
 #include "../sim/Simulation.h"
 #include <optional>
+#include <span>
 
 struct lua_State;
 
 namespace aiverse::game {
 class GameCore;
+struct ScriptCommandDef;
 
 // Each module owns one namespace. Use Fixed::raw / fromRaw for fixed-point values,
 // Entity::packed / fromPacked for entity references. No raw pointers in state.
@@ -23,6 +25,11 @@ public:
     virtual void setup(GameCore&, Simulation&, NativeState&, const Json& config) const = 0;
     virtual void tick(GameCore&, Simulation&, NativeState&) const {}
     virtual void command(GameCore&, Simulation&, NativeState&, const Command&) const {}
+    // Rules "commands" (command card, hotkeys, map click, HUD send) whose definition names this module with
+    // "native": "<id>". Called with the validated kCmdScript (args encoded as in Script.h, read them with
+    // scriptArgIndex; units = the accepted selection) after the cooldown and cost checks. True accepts it (the
+    // cost is paid and the cooldown starts), false refuses it (nothing is paid). Same rules as tick.
+    virtual bool scriptCommand(GameCore&, Simulation&, NativeState&, const ScriptCommandDef&, const Command&) const { return false; }
     // Lua functions of the module for the simulation's scripts: called on a temporary instance (from the
     // factory) right after the engine libraries are installed in the sim Lua state and before any script of
     // the game runs, for each module listed in rules.json "nativeModules", in that order (headless, client,
@@ -52,6 +59,16 @@ public:
                                   const Json& /*value*/,
                                   const Json& /*currentExtra*/,
                                   Json& /*updatedExtra*/) const {
+        return false;
+    }
+    // Opt-in LivePatch object edits (engine/sim/LiveEdit.h, docs/livepatch.md Stage 31) of this module's own
+    // ECS component fields in a running Debug build. Declare the writable fields once (read at load, before the
+    // simulation setup completes); liveEditWrite validates first and returns false with World and NativeState
+    // unchanged, true after writing. Deterministic, no events, commands or RNG: it also runs during replay.
+    struct LiveEditDecl { std::string component, field, title; LiveEditValue kind = LiveEditValue::Fixed; };
+    virtual void liveEditFields(std::vector<LiveEditDecl>& /*out*/) const {}
+    virtual bool liveEditWrite(GameCore&, Simulation&, NativeState&, Entity, const std::string& /*component*/,
+                               const std::string& /*field*/, std::span<const int64_t> /*value*/) const {
         return false;
     }
     // ---- optional hooks into built-in mechanics: declare the implemented ones in hooks() (NativeHook bits); a
@@ -114,6 +131,9 @@ public:
               const std::vector<NativeDefinition>& definitions);
     void tick(GameCore&, Simulation&) const;
     void command(GameCore&, Simulation&, const Command&) const;
+    bool loaded(const std::string& id) const { for (const auto& e : entries_) if (e.id == id) return true; return false; }
+    // A rules command with "native": module id (ScriptEngine::runCommand); false when the module is not loaded.
+    bool scriptCommand(GameCore&, Simulation&, const std::string& module, const ScriptCommandDef&, const Command&) const;
     uint32_t hooks() const { return hooks_; }   // union of the loaded modules' NativeHook bits
     // Read-only copy of immutable configuration actually loaded by this host.
     std::optional<Json> loadedConfiguration(const std::string& id) const {

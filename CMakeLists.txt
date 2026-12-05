@@ -421,6 +421,7 @@ add_library(aiverse_game STATIC
     engine/game/Sphere.cpp
     engine/game/Surface.cpp
     engine/game/GameCore.cpp
+    engine/game/LiveEdits.cpp
     engine/game/Planets.cpp
     engine/game/Economy.cpp
     engine/game/Units.cpp
@@ -2898,6 +2899,7 @@ endif()
 target_sources(aiverse_game PRIVATE engine/game/ScriptTerritory.cpp)
 target_sources(aiverse_game PRIVATE engine/game/ScriptGrid.cpp)
 target_sources(aiverse_game PRIVATE engine/game/Script.cpp engine/game/ScriptEngine.cpp engine/game/ScriptApi.cpp engine/game/ScriptCommands.cpp
+    engine/game/GameplayActions.cpp
     engine/game/ScriptStd.cpp engine/game/ScriptIeee.cpp)
 if(NOT MSVC)
     # one IEEE operation per binding: never contract into FMA (ScriptIeee.cpp)
@@ -3520,11 +3522,28 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME ecs_ai_gather_gamecore_test COMMAND aiverse_ecs_ai_gather_gamecore_test
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/native/universal_ai_gather)
     set_tests_properties(ecs_ai_gather_gamecore_test PROPERTIES LABELS "AI;ECS" TIMEOUT 180)
+    # Gameplay Lua -> C++ port (2026-12-05): the sample projects' native modules reproduce the outcomes of
+    # their former Lua rules (baseline recorded from the Lua version: tests/lua_port/baseline.txt).
+    add_executable(aiverse_lua_port_parity_test tests/lua_port_parity_test.cpp
+        examples/genres/rts/action-rpg/native/GameRules.cpp examples/genres/rts/survivors/native/GameRules.cpp
+        examples/genres/rts/tower-defense/native/GameRules.cpp examples/genres/rts/moba/native/GameRules.cpp
+        examples/genres/rts/idle/native/GameRules.cpp examples/genres/rts/city-builder/native/GameRules.cpp
+        examples/genres/rts/colony/native/GameRules.cpp examples/genres/rts/survival/native/GameRules.cpp
+        demos/order-upgrade/native/CourtyardRules.cpp demos/campaign-encounter/native/EncounterRules.cpp
+        demos/selection-targeting/native/SelectionRules.cpp)
+    target_link_libraries(aiverse_lua_port_parity_test PRIVATE aiverse_game)
+    add_test(NAME lua_port_parity COMMAND aiverse_lua_port_parity_test ${CMAKE_CURRENT_SOURCE_DIR}
+        --expect ${CMAKE_CURRENT_SOURCE_DIR}/tests/lua_port/baseline.txt)
+    set_tests_properties(lua_port_parity PROPERTIES LABELS "Gameplay;ECS" TIMEOUT 600)
 
     add_executable(aiverse_rts_authored_pose_test tests/rts_authored_pose_test.cpp)
     target_link_libraries(aiverse_rts_authored_pose_test PRIVATE aiverse_runtime aiverse_game aiverse_game_view)
     target_compile_definitions(aiverse_rts_authored_pose_test PRIVATE AIVERSE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME rts_authored_pose_test COMMAND aiverse_rts_authored_pose_test)
+    # V1 visuals: vehicle body pitch / roll / drop and wheel lifts reach the host view's draw transform (CPU only).
+    add_executable(aiverse_vehicle_body_presentation_test tests/view/vehicle_body_presentation.cpp)
+    target_link_libraries(aiverse_vehicle_body_presentation_test PRIVATE aiverse_runtime aiverse_game aiverse_game_view)
+    add_test(NAME vehicle_body_presentation COMMAND aiverse_vehicle_body_presentation_test)
     add_executable(aiverse_volume_test tests/volume_test.cpp)
     target_link_libraries(aiverse_volume_test PRIVATE aiverse_pack_writer)
     add_test(NAME volume_blocks COMMAND aiverse_volume_test)
@@ -4170,6 +4189,9 @@ endif()
 if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP)
     add_executable(aiverse_geometry_preview tests/geometry/preview.cpp)
     target_link_libraries(aiverse_geometry_preview PRIVATE aiverse_runtime)
+    # V1 visuals capture fixture: a suspended car diving and rolling over a kerb (AIVERSE_SCREENSHOT).
+    add_executable(aiverse_vehicle_body_capture tests/view/vehicle_body_capture.cpp)
+    target_link_libraries(aiverse_vehicle_body_capture PRIVATE aiverse_runtime)
 endif()
 
 option(AIVERSE_ENABLE_CLOTH "Build optional presentation XPBD cloth" OFF)
@@ -7172,6 +7194,26 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(markup_session PROPERTIES LABELS "MARKUP;RHI")
 endif()
 
+# MARKUP native opaque replay acceptance on the production Renderer3D/PRISMA.
+# The producer is Debug-only; a Release (NDEBUG) build exits 77 (skipped).
+if(AIVERSE_BUILD_TESTS AND AIVERSE_PLATFORM STREQUAL "macos")
+    add_executable(aiverse_markup_opaque_metal tests/markup/markup_opaque_native.cpp)
+    target_link_libraries(aiverse_markup_opaque_metal PRIVATE aiverse_client_runtime Threads::Threads)
+    add_test(NAME markup_opaque_metal COMMAND aiverse_markup_opaque_metal)
+    set_tests_properties(markup_opaque_metal PROPERTIES
+        LABELS "MARKUP;GPU;Metal;Renderer3D" SKIP_RETURN_CODE 77 TIMEOUT 180
+        ENVIRONMENT "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_MACRO_AUTO_DETAIL=0")
+endif()
+if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP AND NOT EMSCRIPTEN AND TARGET aiverse_gfx_vulkan)
+    add_executable(aiverse_markup_opaque_vulkan tests/markup/markup_opaque_native.cpp)
+    target_compile_definitions(aiverse_markup_opaque_vulkan PRIVATE AIVERSE_MARKUP_TEST_VULKAN=1)
+    target_link_libraries(aiverse_markup_opaque_vulkan PRIVATE aiverse_client_runtime aiverse_gfx_vulkan Threads::Threads)
+    add_test(NAME markup_opaque_vulkan COMMAND aiverse_markup_opaque_vulkan)
+    set_tests_properties(markup_opaque_vulkan PROPERTIES
+        LABELS "MARKUP;GPU;Vulkan;Renderer3D" SKIP_RETURN_CODE 77 TIMEOUT 180
+        ENVIRONMENT "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_MACRO_AUTO_DETAIL=0")
+endif()
+
 # Portable paused LivePatch transaction/HotReload adapter contract.
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_livepatch_session_tests tests/livepatch/livepatch_session.cpp)
@@ -7188,6 +7230,26 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_livepatch_material_tests PRIVATE AIVERSE::texture_graph_gpu aiverse_shader_graph aiverse_engine aiverse_meta_codec aiverse_pack Threads::Threads)
     add_test(NAME livepatch_material COMMAND aiverse_livepatch_material_tests)
     set_tests_properties(livepatch_material PROPERTIES LABELS "LIVEPATCH;AGENT_BRIDGE")
+endif()
+
+# LivePatch Stage 31: authoritative object edits (recorded player-0 system command, exact rollback, replay).
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_livepatch_object_tests tests/livepatch/object_patch.cpp)
+    target_include_directories(aiverse_livepatch_object_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_compile_features(aiverse_livepatch_object_tests PRIVATE cxx_std_20)
+    target_link_libraries(aiverse_livepatch_object_tests PRIVATE aiverse_game aiverse_fps)
+    add_test(NAME livepatch_object COMMAND aiverse_livepatch_object_tests)
+    set_tests_properties(livepatch_object PROPERTIES LABELS "LIVEPATCH")
+endif()
+
+# LivePatch Stage 32: model and sound uploads (framing, importer validation, owner transactions).
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_livepatch_asset_tests tests/livepatch/asset_patch.cpp)
+    target_include_directories(aiverse_livepatch_asset_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_compile_features(aiverse_livepatch_asset_tests PRIVATE cxx_std_20)
+    target_link_libraries(aiverse_livepatch_asset_tests PRIVATE aiverse_models aiverse_audio aiverse_engine)
+    add_test(NAME livepatch_asset COMMAND aiverse_livepatch_asset_tests)
+    set_tests_properties(livepatch_asset PROPERTIES LABELS "LIVEPATCH")
 endif()
 
 if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP)

@@ -190,10 +190,16 @@
           "name": "where",
           "type": "point"
         }
-      ]
+      ],
+      "native": "action_rpg_rules"
     }
   },
-  "scripts": [
-    "scripts/game.lua"
+  "nativeModules": [
+    {
+      "id": "action_rpg_rules",
+      "config": {
+        "victoryKills": 12
+      }
+    }
   ]
 }
