@@ -769,7 +769,8 @@ vertex VOut vs_main(uint vertexIndex [[vertex_id]],uint instance [[instance_id]]
     float4 c=float4(float(p.rgba&255u),float((p.rgba>>8)&255u),
                     float((p.rgba>>16)&255u),float((p.rgba>>24)&255u))/255.0f;
     const float4 key=float4(p.g0,p.g1,p.g2,p.g3);
-    for(uint i=0u;i<min(uint(u.params.w),16u);++i)
+    if(u.params.w<0.0f)c*=u.sourceTints[0];
+    else for(uint i=0u;i<min(uint(u.params.w),16u);++i)
         if(all(key==u.sourceKeys[i])){c*=u.sourceTints[i];break;}
     VOut o;o.pos=u.viewProj*float4(at,1.0f);o.uv=uv[j];
     const float f=1.0f-exp(-length(at-u.camPos.xyz)*u.fog.w);
@@ -1517,7 +1518,8 @@ void main(){
  gl_Position=u_viewProj*vec4(at,1.0);v_uv=uv[j];
  float f=1.0-exp(-length(at-u_camPos.xyz)*u_fog.w);
  vec4 c=a_col;
- for(int i=0;i<min(int(u_params.w),16);++i)if(all(equal(a_sourceKey,u_sourceKeys[i]))){c*=u_sourceTints[i];break;}
+ if(u_params.w<0.0)c*=u_sourceTints[0];
+ else for(int i=0;i<min(int(u_params.w),16);++i)if(all(equal(a_sourceKey,u_sourceKeys[i]))){c*=u_sourceTints[i];break;}
  c.rgb=mix(c.rgb,mix(u_fog.rgb*mix(1.0,c.a,u_params.y),vec3(1.0),u_params.z),f*(1.0-u_params.x));
  c.a*=1.0-f*u_params.x;v_col=c;
 }

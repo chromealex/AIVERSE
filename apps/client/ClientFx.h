@@ -98,7 +98,7 @@ public:
     // inside beginFrame and outside all GPU render/compute passes.
     void prepareGpuFrame(float dt,const render::Camera& camera);
     bool prepareGpuLiveAppearanceFrame(){return !gpuPlayback_||planet_||gpuPlayback_->prepareLiveAppearanceFrame();}
-    bool gpuLiveAppearanceFrameReady()const{return (!gpuPlayback_||planet_||gpuPlayback_->liveAppearanceFrameReady())&&graphVolumetricParticles_.liveAppearanceFrameReady()&&graphPool_.liveAppearanceFrameReady()&&graphPoolPreviewReady_;}
+    bool gpuLiveAppearanceFrameReady()const{return (!gpuPlayback_||planet_||gpuPlayback_->liveAppearanceFrameReady())&&graphVolumes_.liveAppearanceFrameReady()&&graphVolumetricParticles_.liveAppearanceFrameReady()&&graphPool_.liveAppearanceFrameReady()&&graphPoolPreviewReady_;}
     void renderPreparedGraphPool(const render::Lighting& lighting,render::Renderer3D* renderer){
         graphPoolPreviewReady_=!graphPool_.ready()||(!graphPoolResetPending_&&graphPool_.drawPrepared({lighting.fogColor,lighting.fogDensity},renderer));
     }

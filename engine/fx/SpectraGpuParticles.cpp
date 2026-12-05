@@ -1626,7 +1626,8 @@ bool ComputeParticles::drawWithVolumeDepth(gfx::TextureHandle opaqueDepth,const 
 }
 void ComputeParticles::draw(const fx::FxFog& fog,const fx::LiveFxAppearance& appearance,const GraphLiveAppearanceTable& sources) {
     stats_.drawCalls=0;
-    if(appearance!=fx::LiveFxAppearance{}&&(!desc_.volumeMaterial.enabled||!validLiveVolumeAppearance(appearance)))return;
+    if(appearance!=fx::LiveFxAppearance{}&&(!validLiveVolumeAppearance(appearance)||
+       (!desc_.volumeMaterial.enabled&&!liveDedicatedBillboardAppearanceEligible())||sources.count))return;
     if(sources.count&&(sources.count>kGraphLiveAppearanceLimit||!liveGraphAppearanceEligible()))return;
     if(!initialized_||!viewReady_||desc_.quality==fx::FxQuality::Off)return;
     if(backend_==ComputeBackend::Cpu) {
@@ -1676,7 +1677,13 @@ void ComputeParticles::draw(const fx::FxFog& fog,const fx::LiveFxAppearance& app
         device_->setUniforms(0,&v,sizeof(v));
     }else if(proceduralActive_||expandedGraphTokens_){
         u.params[3]=float(sources.count);
-        const GraphDrawUniforms g{u,sources.keys,sources.tints};
+        GraphDrawUniforms g{u,sources.keys,sources.tints};
+        if(!desc_.volumeMaterial.enabled&&appearance!=fx::LiveFxAppearance{}){
+            // Dedicated procedural owner: negative count denotes a single
+            // global optical multiplier, never a zero-token pool lookup.
+            g.base.params[3]=-1.f;
+            g.tints[0]={appearance.tint[0],appearance.tint[1],appearance.tint[2],appearance.tint[3]};
+        }
         device_->setUniforms(0,&g,sizeof(g));
     }else device_->setUniforms(0,&u,sizeof(u));
     if(!desc_.volumeMaterial.enabled)device_->setTexture(0,texture_);

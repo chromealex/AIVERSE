@@ -69,3 +69,7 @@ GpuPoolWorld opts into hostGraphSourceTokens. Append two uint32 per physical slo
 
 ### Expanded/custom graph pool LivePatch
 Use the optional 56-byte expanded record only for pool source metadata; do not overwrite graphData or change compact/volume/ordinary particle ABI. Match generated GLSL/MSL vertex attributes and draw uniforms. Apply generated material tint to final output, not arbitrary graph inputs. Charge expanded allocation and growth, preserve size=1 and independent publication. See LivePatch Stage 15; native acceptance/catalog verification pending.
+
+
+### Coupled gas/particle LivePatch
+Use one volume-effect publication for the complete eligible pair. VolumeInstance owns the optical value; SceneVolumeWorld passes it to the dedicated particle graph at draw only. Do not edit drag/deposit, fields, particles or clocks. Keep size=1, reject unsupported/depth-mismatched paths. Verify gas and particle contributions (including detached depth) after edit and neutral rollback, even when the HDR contributor is omitted. See LivePatch Stage 16; native acceptance/catalog verification pending.

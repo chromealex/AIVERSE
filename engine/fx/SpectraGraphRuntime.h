@@ -130,6 +130,18 @@ public:
     bool liveVolumeAppearanceEligible() const noexcept {
         return gpuActive()&&gpu_.liveVolumeAppearanceEligible();
     }
+    bool liveCoupledAppearanceEligible(bool depthAware) const noexcept {
+        return !sharedWorld_&&gpuActive()&&gpu_.liveCoupledAppearanceEligible(depthAware);
+    }
+    bool drawLiveCoupled(const fx::FxFog& fog,const fx::LiveFxAppearance& appearance){
+        if(!liveCoupledAppearanceEligible(false)||!ComputeParticles::validLiveVolumeAppearance(appearance))return false;
+        gpu_.draw(fog,appearance);
+        return gpu_.stats().drawCalls!=0;
+    }
+    bool drawLiveCoupledDepth(gfx::TextureHandle depth,const fx::LiveFxAppearance& appearance){
+        return liveCoupledAppearanceEligible(true)&&ComputeParticles::validLiveVolumeAppearance(appearance)&&
+               gpu_.drawWithVolumeDepth(depth,{},appearance)&&gpu_.stats().drawCalls!=0;
+    }
     bool drawLiveVolume(const fx::FxFog& fog,const fx::LiveFxAppearance& appearance){
         if(!liveVolumeAppearanceEligible()||!ComputeParticles::validLiveVolumeAppearance(appearance))return false;
         gpu_.draw(fog,appearance);

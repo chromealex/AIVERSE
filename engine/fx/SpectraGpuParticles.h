@@ -273,6 +273,18 @@ public:
     }
     bool drawWithVolumeDepth(gfx::TextureHandle opaqueDepth,const fx::FxFog& fog={},
                              const fx::LiveFxAppearance& appearance={});
+    // Dedicated coupled graph only: never apply a global tint to a pool.
+    bool liveDedicatedBillboardAppearanceEligible() const noexcept {
+        return gpuActive()&&proceduralActive_&&!desc_.hostGraphSourceTokens&&
+               !desc_.volumeMaterial.enabled&&viewReady_&&verticesReady_&&
+               !gpuResetDirty_&&!gpuStagingDirty_&&pipeline_.valid()&&
+               desc_.quality!=fx::FxQuality::Off&&drawCount_>0;
+    }
+    bool liveCoupledAppearanceEligible(bool depthAware) const noexcept {
+        if(desc_.volumeMaterial.enabled)
+            return depthAware==desc_.volumeMaterial.depthAware&&liveVolumeAppearanceEligible();
+        return !depthAware&&liveDedicatedBillboardAppearanceEligible();
+    }
     bool liveGraphAppearanceEligible() const noexcept {
         return gpuActive()&&(gpuAllocationActive_||hostGraphTokens_)&&(proceduralActive_||expandedGraphTokens_)&&!desc_.volumeMaterial.enabled&&
                viewReady_&&verticesReady_&&!gpuResetDirty_&&!gpuStagingDirty_&&pipeline_.valid()&&

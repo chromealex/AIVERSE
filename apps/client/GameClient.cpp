@@ -2287,7 +2287,7 @@ std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,con
     for(const auto& effect:effects)appendEffect(effect,livepatch::EffectOwner::Cpu);
     if(!gpuEffects.empty())out+="\nLivePatch dedicated GPU/twin, shared GPU and eligible graph GPU sources (not region or visibility certified):\n";
     for(const auto& effect:gpuEffects)appendEffect(effect,livepatch::EffectOwner::Gpu);
-    if(!volumeEffects.empty())out+="\nLivePatch independent gas volumes (optical tint/opacity, size must equal 1; visibility not certified):\n";
+    if(!volumeEffects.empty())out+="\nLivePatch gas volumes and eligible coupled gas/particle pairs (shared optical tint/opacity, size must equal 1; visibility not certified):\n";
     for(const auto& effect:volumeEffects)appendEffect(effect,livepatch::EffectOwner::Volume);
     if(!volumeParticles.empty())out+="\nLivePatch independent volumetric particle graphs (optical tint/opacity, size=1; particle count estimated, visibility not certified):\n";
     for(const auto& effect:volumeParticles)appendEffect(effect,livepatch::EffectOwner::VolumeParticle);

@@ -3,6 +3,7 @@
 #include "engine/fx/SpectraFxGpuBillboardRenderer.h"
 #include "engine/fx/SpectraFxGpuSharedArena.h"
 #include "engine/fx/SpectraGpuVolumeRenderer.h"
+#include "engine/fx/SpectraSceneVolumeWorld.h"
 #include "engine/fx/SpectraGpuParticles.h"
 #include <cstdlib>
 #include <iostream>
@@ -58,6 +59,18 @@ int main() {
     check(table.keys[0].z==1&&table.keys[1].z==0&&table.tints[0].w==.4f);
     for(uint64_t i=2;i<=15;++i)check(table.add(i,{}));
     check(table.count==aiverse::spectra::kGraphLiveAppearanceLimit&&!table.add(16,{}));
+    // The pair is one revision: an omitted or rejected HDR pass may not
+    // certify a preview even if the inline particles were drawn.
+    aiverse::spectra::volume::LiveVolumeAppearanceDrawGate gate;
+    check(gate.ready());gate.begin(true);check(!gate.ready());
+    gate.particlesDrawn(true);check(!gate.ready());
+    gate.gasDrawn(false);check(!gate.ready());
+    gate.gasDrawn(true);check(gate.ready());
+    gate.begin(true);gate.gasDrawn(true);check(!gate.ready());
+    gate.particlesDrawn(false);check(!gate.ready());
+    gate.particlesDrawn(true);check(gate.ready());
+    gate.begin(false);check(!gate.ready());
+    gate.gasDrawn(true);check(gate.ready());
     check(aiverse::spectra::ComputeParticles::validLiveVolumeAppearance({}));
     check(aiverse::spectra::ComputeParticles::validLiveVolumeAppearance({{.5f,.2f,1.f,0.f},1.f}));
     check(!aiverse::spectra::ComputeParticles::validLiveVolumeAppearance({{1,1,1,1},2.f}));

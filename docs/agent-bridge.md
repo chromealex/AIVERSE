@@ -138,3 +138,7 @@ Existing graph source gpu-effect:PUBLICATION now covers CPU-owned compact proced
 
 ## Stage 16 — Expanded and generated graph material proposals
 Existing graph source gpu-effect:PUBLICATION now covers eligible expanded billboard and generated particle material groups, with sizeFixed=true. Independent final material color multiplier and preserved graph channels. Explicit sceneGpuMaterial opt-in. See LivePatch Stage 15; native acceptance pending.
+
+
+## Stage 17 — Coupled gas/particle proposals
+MARKUP volume-effect:PUBLICATION now identifies eligible coupled pairs using a single optical appearance revision for both render contributions. Same authenticated paused preview/accept/rollback and size=1; both contributions must draw before verified capture. No changes to coupling physics. See LivePatch Stage 16. Native acceptance pending.

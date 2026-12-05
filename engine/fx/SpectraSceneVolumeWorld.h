@@ -141,6 +141,7 @@ public:
         return published()&&composeLiveVolumeMaterial(asset_.material,value,composed)&&
                liveAppearance_.publish(publication,version,value);
     }
+    const fx::LiveFxAppearance& liveAppearance()const noexcept{return liveAppearance_.value();}
     bool setRenderSettings(const RenderSettings& settings){if(!settings.valid())return false;settings_=settings;return true;}
 private:
     std::unique_ptr<GpuGasGrid> grid_;
@@ -167,6 +168,16 @@ struct SceneVolumeSource {
     std::map<std::string,float> parameters;
     float scale=1.f;
 };
+// A single scene entry publishes one optical value. Both required render
+// contributions must be encoded successfully before preview verification.
+// This gate also covers a neutral rollback and an omitted HDR contributor.
+struct LiveVolumeAppearanceDrawGate {
+    bool gasPending=false,particlesPending=false;
+    void begin(bool coupled)noexcept{gasPending=true;particlesPending=coupled;}
+    void gasDrawn(bool ok)noexcept{if(ok)gasPending=false;}
+    void particlesDrawn(bool ok)noexcept{if(ok)particlesPending=false;}
+    bool ready()const noexcept{return !gasPending&&!particlesPending;}
+};
 // Fixed-anchor, bounded scene presentation pool. Source revision changes
 // recreate volume; ordinary moving poses do NOT reset the gas every frame.
 class SceneVolumeWorld final {
@@ -185,7 +196,9 @@ public:
         for(auto it=entries_.begin();it!=entries_.end();){
             auto found=desired.find(it->first);
             if(found==desired.end()||found->second->revision!=it->second.revision||
-               found->second->effect!=it->second.effect||found->second->scale!=it->second.scale)it=entries_.erase(it);
+               found->second->effect!=it->second.effect||found->second->scale!=it->second.scale||
+               bool(found->second->hybrid)!=bool(it->second.particles)||
+               (found->second->hybrid&&found->second->hybrid->particleDepthAware!=it->second.particleDepthAware))it=entries_.erase(it);
             else {
                 if(!it->second.instance->follow(found->second->anchor)){error_="Invalid volume follow transform";it=entries_.erase(it);}
                 else ++it;
@@ -220,25 +233,31 @@ public:
             entries_.emplace(id,Entry{row->effect,row->revision,0,std::move(instance),std::move(particles),coupling,false,row->scale,row->hybrid&&row->hybrid->particleDepthAware});
         }
     }
-    // Only independent gas volumes: coupled particle graphs are separate
-    // presentation owners and are intentionally excluded from this target list.
+    // One publication for the gas and its coupled dedicated graph, never
+    // separate revisions. No coupling parameter or particle state changes.
     std::vector<fx::LiveFxTarget> liveAppearanceTargets() const {
         std::vector<fx::LiveFxTarget> result;
-        for(const auto& [id,e]:entries_)if(!e.particles&&!e.failed)
-            if(auto t=e.instance->liveAppearanceTarget(e.effect))result.push_back(std::move(*t));
+        for(const auto& [id,e]:entries_)if(auto t=target(e))result.push_back(std::move(*t));
         return result;
     }
     std::optional<fx::LiveFxTarget> liveAppearanceTarget(uint64_t publication) const {
         if(!publication)return {};
-        for(const auto& [id,e]:entries_)if(!e.particles&&!e.failed)
-            if(auto t=e.instance->liveAppearanceTarget(e.effect);t&&t->publication==publication)return t;
+        for(const auto& [id,e]:entries_)if(auto t=target(e);t&&t->publication==publication)return t;
         return {};
     }
     bool publishLiveAppearance(uint64_t publication,uint64_t version,const fx::LiveFxAppearance& value) {
-        if(!publication)return false;
-        for(auto& [id,e]:entries_)if(!e.particles&&!e.failed)
-            if(e.instance->publishLiveAppearance(publication,version,value))return true;
+        if(!publication||!ComputeParticles::validLiveVolumeAppearance(value))return false;
+        for(auto& [id,e]:entries_){
+            const auto t=target(e);
+            if(!t||t->publication!=publication||t->version!=version)continue;
+            if(!e.instance->publishLiveAppearance(publication,version,value))return false;
+            e.appearanceDraw.begin(bool(e.particles));return true;
+        }
         return false;
+    }
+    bool liveAppearanceFrameReady()const noexcept{
+        for(const auto& [id,e]:entries_)if(!e.appearanceDraw.ready())return false;
+        return true;
     }
     // Explicit world-space particle deposit into a named resident volume.
     bool deposit(const std::string& identity,const Source& source){
@@ -259,7 +278,14 @@ public:
         for(auto& [id,e]:entries_)if(e.particles)e.particles->setView(view);
     }
     void drawParticles(const fx::FxFog& fog={},render::Renderer3D* renderer=nullptr){
-        for(auto& [id,e]:entries_)if(e.particles&&!e.failed&&!e.particleDepthAware)e.particles->draw(fog,renderer);
+        for(auto& [id,e]:entries_)if(e.particles&&!e.failed&&!e.particleDepthAware){
+            const auto& value=e.instance->liveAppearance();
+            if(e.appearanceDraw.particlesPending||value!=fx::LiveFxAppearance{}){
+                const bool ok=e.particles->drawLiveCoupled(fog,value);
+                e.appearanceDraw.particlesDrawn(ok);
+                if(!ok&&e.appearanceDraw.particlesPending)error_="Coupled LivePatch particle draw refused";
+            }else e.particles->draw(fog,renderer);
+        }
     }
     void step(float dt){
         if(!std::isfinite(dt)||dt<0)return;
@@ -278,32 +304,57 @@ public:
         }
     }
     gfx::TextureHandle compose(gfx::Device& d,const render::PostFrame& f,gfx::TextureHandle color,gfx::TextureHandle depth){
-        std::array<VolumeInstance*,capacity> order{};size_t n=0;
-        for(auto& [id,e]:entries_)if(e.instance->published())order[n++]=e.instance.get();
-        const auto distance=[&](VolumeInstance* v){auto p=v->center()-f.cameraPos;return render::dot(p,p);};
+        std::array<Entry*,capacity> order{};size_t n=0;
+        for(auto& [id,e]:entries_)if(e.instance->published())order[n++]=&e;
+        const auto distance=[&](Entry* e){auto p=e->instance->center()-f.cameraPos;return render::dot(p,p);};
         // Stable tie order from identity; sequential approximate composition.
         std::stable_sort(order.begin(),order.begin()+n,[&](auto* a,auto* b){return distance(a)>distance(b);});
         auto result=color;
         for(size_t i=0;i<n;++i){
-            auto next=order[i]->draw(d,f,result,depth);
-            if(next.valid())result=next;else error_=order[i]->error();
+            auto& e=*order[i];
+            auto next=e.instance->draw(d,f,result,depth);
+            e.appearanceDraw.gasDrawn(next.valid());
+            if(next.valid())result=next;else error_=e.instance->error();
         }
         if(hasDepthParticles()){
             auto particles=depthTarget_.compose(d,f,result,depth,[&](gfx::TextureHandle sampledDepth){
                 bool ok=true;
-                for(auto& [id,e]:entries_)if(e.particles&&e.particleDepthAware&&!e.failed&&
-                    !e.particles->drawWithVolumeDepth(sampledDepth)){
-                    error_=e.particles->reason();ok=false;
+                for(auto& [id,e]:entries_)if(e.particles&&e.particleDepthAware&&!e.failed){
+                    const auto& value=e.instance->liveAppearance();
+                    const bool edited=e.appearanceDraw.particlesPending||value!=fx::LiveFxAppearance{};
+                    // Once the accepted effect naturally expires, keep the
+                    // normal empty-draw behavior. A pending preview cannot
+                    // claim that an unavailable particle contribution drew.
+                    const bool canDraw=e.particles->liveCoupledAppearanceEligible(true);
+                    const bool drawn=edited&&(canDraw||e.appearanceDraw.particlesPending)?
+                        e.particles->drawLiveCoupledDepth(sampledDepth,value):
+                        e.particles->drawWithVolumeDepth(sampledDepth);
+                    if(!drawn){error_=e.particles->reason();ok=false;}
                 }
                 return ok;
             });
-            if(particles.valid())result=particles;
-            else if(error_.empty())error_=depthTarget_.error();
+            if(particles.valid()){
+                result=particles;
+                for(auto& [id,e]:entries_)if(e.particles&&e.particleDepthAware&&!e.failed)
+                    e.appearanceDraw.particlesDrawn(true);
+            }else if(error_.empty())error_=depthTarget_.error();
         }
         return result==color?gfx::TextureHandle{}:result;
     }
 private:
-    struct Entry{std::string effect;uint32_t revision;float phase;std::unique_ptr<VolumeInstance> instance;std::unique_ptr<GraphRuntime> particles;ParticleVolumeCoupling coupling;bool failed;float scale;bool particleDepthAware;};
+    struct Entry{
+        std::string effect;uint32_t revision;float phase;
+        std::unique_ptr<VolumeInstance> instance;std::unique_ptr<GraphRuntime> particles;
+        ParticleVolumeCoupling coupling;bool failed;float scale;bool particleDepthAware;
+        LiveVolumeAppearanceDrawGate appearanceDraw{};
+    };
+    static std::optional<fx::LiveFxTarget> target(const Entry& e){
+        if(e.failed)return {};
+        if(e.particles&&!e.particles->liveCoupledAppearanceEligible(e.particleDepthAware))return {};
+        auto t=e.instance->liveAppearanceTarget(e.effect);
+        if(t&&e.particles)t->name+=" (coupled gas + particles)";
+        return t;
+    }
     std::map<std::string,Entry> entries_;
     spectra::VolumetricParticleDepthTarget depthTarget_;
     std::string error_;
