@@ -18,6 +18,7 @@ on:
       - codex/nereid-ripple-scheduler-dec04
       - codex/nereid-ripple-feedback-dec04
       - codex/nereid-water-governor-dec05
+      - codex/nereid-governor-full-cycle-dec05
     paths:
       - '.github/workflows/nereid-gles-capture.yml'
       - 'tools/nereid/validate-gles-capture.sh'
