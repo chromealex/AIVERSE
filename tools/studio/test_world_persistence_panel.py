@@ -30,8 +30,11 @@ class WorldPersistencePanelTests(unittest.TestCase):
         native = (ROOT / "apps/studio-native/StudioSession.cpp").read_text()
         self.assertIn('op.starts_with("world_job_")', native)
         self.assertIn("invoke('studio.op',{op,params,expectedProject})", panel)
+        tools = (ROOT / "apps/studio-native/StudioTools.h").read_text()
         for action in ("get", "validate", "set"):
             self.assertIn("world_simulation_lod_" + action, panel)
+            self.assertIn("world_region_residency_" + action, panel)
+            self.assertIn("world_region_residency_" + action, tools)
         self.assertIn("cancelAllowed", panel)
         self.assertIn("checkpointTotal", panel)
         self.assertIn("Existing job from", panel)

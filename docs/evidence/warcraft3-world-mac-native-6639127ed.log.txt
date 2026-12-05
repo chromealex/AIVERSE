@@ -1,0 +1,34 @@
+HEAD 6639127ed26d766eff7d5eeac15939d1bd08a156
+== python importer suite
+----------------------------------------------------------------------
+Ran 33 tests in 0.990s
+
+OK
+== ctest game_water_nereid_test
+Internal ctest changing into directory: $BUILD_ROOT
+Test project $BUILD_ROOT
+    Start 248: game_water_nereid_test
+1/1 Test #248: game_water_nereid_test ...........   Passed    0.52 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Total Test time (real) =   0.55 sec
+{"project": "game", "map": "maps/warcraft3_Rect.json"}
+== NEREID map-file check
+PASS map file water: 1 surface(s)
+== headless setup only
+== headless 5 s match with dump
+Match: $BUILD_ROOT/w3-native/game/maps/warcraft3_Rect.json  seed=3
+  t=   0s
+Result: winner=draw  0 game-s  commands=0  sim=0 ms (0x realtime)
+Events: spawned=0 died=0 attacks=0 trained=0 built=0 gathered=0 captured=0
+Checksum: edf6188c4b13b421
+== headless path queries on the imported grid
+Setup: 5 ms
+Map 4x6, heightfield=1, clearance pass 0.0 ms
+hpa    20 queries: found=20 avg=0.00 ms max=0.01 ms waypoints=25 length=50
+       (graph build + queries 0 ms, hpa=0 fallback=0)
+hpa    20 queries: found=20 avg=0.00 ms max=0.00 ms waypoints=25 length=50
+astar  20 queries: found=20 avg=0.00 ms max=0.00 ms waypoints=25 length=50
+a*full 20 queries: found=20 avg=0.00 ms max=0.00 ms waypoints=25 length=50
+RESULT: 0

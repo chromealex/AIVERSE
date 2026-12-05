@@ -56,6 +56,7 @@ void applyTerrainLook(TerrainLook& look,const Json& t) {
             L.normal = l.getStr("normal");
             L.scale = std::max(0.05f, float(l["scale"].toDouble(4)));
             L.tint = jsonColor(l["tint"], {1, 1, 1});
+            L.stochastic = l.getBool("stochastic", false);
             look.layers.push_back(L);
         }
     }

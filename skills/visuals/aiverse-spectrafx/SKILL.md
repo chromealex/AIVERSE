@@ -25,6 +25,13 @@ optionally `fx_graph_bake`. Invalid edits must leave the published graph intact.
 Display-space effects use CPU presentation; GPU admission reports the reason,
 and RequireGpu must reject rather than silently change the authored blend.
 Do not infer GPU simulation parity from a successful graph compile.
+In native Studio every `fx_graph_*` result also carries the Scene runtime status:
+`sceneErrors` (`{effect: error}`), `sceneError` (general) and `effectSceneError`
+for the requested `name`. A graph that validates can still fail in the Scene
+(definition, admission, shader/pipeline compile, HDR draw); check these fields
+after the next frame (e.g. call `fx_graph_get` again) before claiming it renders.
+The same errors appear in the Console (source `spectrafx`) and as the read-only
+"Runtime error" field of the VFX Renderer inspector.
 
 Example: `demos/material-effects`. Actual Metal/WebGL captures and the v1/v2
 MCP validate/save/bake/reopen/rejection evidence are under

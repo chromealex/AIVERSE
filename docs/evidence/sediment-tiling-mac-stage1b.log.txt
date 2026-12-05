@@ -1,0 +1,135 @@
+Internal ctest changing into directory: $BUILD_ROOT
+UpdateCTestConfiguration  from :$BUILD_ROOT/DartConfiguration.tcl
+UpdateCTestConfiguration  from :$BUILD_ROOT/DartConfiguration.tcl
+Test project $BUILD_ROOT
+Constructing a list of tests
+Done constructing a list of tests
+Updating test list for fixtures
+Added 0 tests to meet fixture requirements
+Checking test dependency graph...
+Checking test dependency graph end
+test 258
+    Start 258: terrain_control_map
+
+258: Test command: $BUILD_ROOT/aiverse_terrain_control_map_test
+258: Working Directory: $BUILD_ROOT
+258: Test timeout computed to be: 10000000
+258: Terrain control map, palette and atlas mock RHI PASS
+1/4 Test #258: terrain_control_map ..............   Passed    0.04 sec
+test 259
+    Start 259: stochastic_tile
+
+259: Test command: $BUILD_ROOT/aiverse_stochastic_tile_tests
+259: Working Directory: $BUILD_ROOT
+259: Test timeout computed to be: 10000000
+259: footprint(tile/px) mode        lumaX   lumaZ   normalX normalZ lumaStd
+259: 1/96               plain       +1.000  +1.000  +1.000  +1.000  0.0394
+259: 1/96               legacy4     +0.897  +0.896  +0.890  +0.893  0.0291
+259: 1/96               stochastic  +0.001  -0.004  +0.004  -0.000  0.0393
+259: OK: 1/96: plain repeat answers at the tile period (>.95)
+259: OK: 1/96: legacy 4-tile detile keeps the tile period (>.7)
+259: OK: 1/96: stochastic lattice removes the tile-period response (|c|<.06)
+259: OK: 1/96: stochastic contrast stays near a single sample
+259: 1/24               plain       +1.000  +1.000  +1.000  +1.000  0.0243
+259: 1/24               legacy4     +0.906  +0.899  +0.890  +0.896  0.0183
+259: 1/24               stochastic  +0.006  -0.001  -0.003  -0.001  0.0242
+259: OK: 1/24: plain repeat answers at the tile period (>.95)
+259: OK: 1/24: legacy 4-tile detile keeps the tile period (>.7)
+259: OK: 1/24: stochastic lattice removes the tile-period response (|c|<.06)
+259: OK: 1/24: stochastic contrast stays near a single sample
+259: 1/8                plain       +1.000  +1.000  +1.000  +1.000  0.0100
+259: 1/8                legacy4     +0.930  +0.909  +0.900  +0.893  0.0085
+259: 1/8                stochastic  +0.007  +0.013  -0.044  +0.003  0.0089
+259: OK: 1/8: plain repeat answers at the tile period (>.95)
+259: OK: 1/8: legacy 4-tile detile keeps the tile period (>.7)
+259: OK: 1/8: stochastic lattice removes the tile-period response (|c|<.06)
+259: OK: 1/8: stochastic contrast stays near a single sample
+259: OK: patch-anchored lattice equals the global lattice (texture-period exact)
+259: max luminance step over 1e-4 tile: 0.0013
+259: OK: stochastic blend is continuous (no lattice seams)
+259: OK: 1.75*uv.x-uv.y
+259: OK: 2.0*uv.y
+259: OK: smoothstep(0.03125,0.125,footprint)
+259: OK: w*=w;
+259: OK: /1.75,0.5*float(site.y)
+259: OK: 0x9e3779b9u
+259: OK: /32768.0
+259: OK: 7*patch.x-4*patch.y
+259: OK: C++ gain fade matches shaders
+259: OK: clipmap direct PBR reads the U2 stochastic mask
+259: OK: clipmap virtual-texture PBR reads the mask
+259: OK: virtual-texture feedback requests the stochastic colour/normal pages
+259: OK: clipmap direct PBR reads the U2 stochastic mask
+259: OK: clipmap virtual-texture PBR reads the mask
+259: OK: virtual-texture feedback requests the stochastic colour/normal pages
+259: OK: game terrain splat layers use the shared kernel (GLSL and MSL)
+259: PASS (0 failed)
+2/4 Test #259: stochastic_tile ..................   Passed    1.20 sec
+test 421
+    Start 421: stochastic_tile_frame
+
+421: Test command: $BUILD_ROOT/aiverse_stochastic_tile_frame
+421: Working Directory: $BUILD_ROOT
+421: Environment variables: 
+421:  AIVERSE_BACKGROUND=1
+421:  AIVERSE_STOCHASTIC_TILE_CAPTURE=$BUILD_ROOT/stochastic-tile-captures
+421: Test timeout computed to be: 120
+421: [gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+421: [metal-assets] libraries=0 sourceMisses=1 pipelines=1 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+421: plain      near corrX=+0.998 corrZ=+0.958 std=0.0644 n=223760
+421: plain      mid  corrX=+0.998 corrZ=+0.930 std=0.0218 n=122120
+421: plain      far  corrX=+0.989 corrZ=+0.814 std=0.0029 n=70578
+421: legacy     near corrX=+0.907 corrZ=+0.875 std=0.0516 n=223760
+421: legacy     mid  corrX=+0.903 corrZ=+0.859 std=0.0162 n=122120
+421: legacy     far  corrX=+0.863 corrZ=+0.749 std=0.0031 n=70578
+421: stochastic near corrX=-0.004 corrZ=+0.005 std=0.0644 n=223760
+421: stochastic mid  corrX=-0.004 corrZ=+0.005 std=0.0194 n=122120
+421: stochastic far  corrX=+0.033 corrZ=+0.070 std=0.0032 n=70578
+421: PASS: stochastic tile frame
+3/4 Test #421: stochastic_tile_frame ............   Passed    2.69 sec
+test 422
+    Start 422: stochastic_tile_metal_compile
+
+422: Test command: $BUILD_ROOT/aiverse_stochastic_tile_metal_compile
+422: Working Directory: $BUILD_ROOT
+422: Test timeout computed to be: 10000000
+422: clipmap direct PBR: OK
+422: clipmap virtual PBR: OK
+422: clipmap virtual feedback: OK
+422: clipmap direct PBR transition: OK
+422: clipmap virtual PBR transition: OK
+422: clipmap virtual feedback transition: OK
+422: game terrain tier=0 detail=0 hdr=0: OK
+422: game terrain tier=0 detail=0 hdr=1: OK
+422: game terrain tier=0 detail=1 hdr=0: OK
+422: game terrain tier=0 detail=1 hdr=1: OK
+422: game terrain tier=1 detail=0 hdr=0: OK
+422: game terrain tier=1 detail=0 hdr=1: OK
+422: game terrain tier=1 detail=1 hdr=0: OK
+422: game terrain tier=1 detail=1 hdr=1: OK
+422: game terrain tier=2 detail=0 hdr=0: OK
+422: game terrain tier=2 detail=0 hdr=1: OK
+422: game terrain tier=2 detail=1 hdr=0: OK
+422: game terrain tier=2 detail=1 hdr=1: OK
+422: PASS: 18/18 Metal libraries
+4/4 Test #422: stochastic_tile_metal_compile ....   Passed    0.07 sec
+
+The following tests passed:
+	terrain_control_map
+	stochastic_tile
+	stochastic_tile_frame
+	stochastic_tile_metal_compile
+
+100% tests passed, 0 tests failed out of 4
+
+Label Time Summary:
+CPU           =   1.24 sec*proc (2 tests)
+GPU           =   2.69 sec*proc (1 test)
+Metal         =   2.77 sec*proc (2 tests)
+PRISMA        =   3.97 sec*proc (3 tests)
+RHI           =   0.04 sec*proc (1 test)
+Renderer3D    =   1.24 sec*proc (2 tests)
+SHADERS       =   0.07 sec*proc (1 test)
+TerraWeave    =   4.01 sec*proc (4 tests)
+
+Total Test time (real) =   5.04 sec

@@ -21,11 +21,11 @@ struct StudioToolGroup { const char* panel; std::vector<const char*> ops; };
 
 inline const std::vector<StudioToolGroup>& studioToolGroups() {
     static const std::vector<StudioToolGroup> groups = {
-        {"building_generator", {"building_graph_diagnostics"}},
+        {"building_generator", {"building_graph_diagnostics", "building_module_simulate", "building_module_list"}},
         {"simulation_profiler", {"time_series_preview", "scenario_timeline_preview"}},
         {"feature_readiness", {"feature_readiness_get", "feature_readiness_query", "feature_readiness_status_get", "feature_readiness_refresh"}},
         {"terrain", {"terraweave_clipmap_get", "terraweave_clipmap_set", "map_info", "planet_info", "terrain_sculpt", "terraweave_sparse_paint", "terrain_level", "terrain_height", "terrain_heights", "terrain_paint",
-                     "terraweave_meadow_get", "terraweave_meadow_set", "terrain_paint_material", "terrain_material", "terrain_detail", "heightmap_import", "heightmap_export"}},
+                     "terraweave_meadow_get", "terraweave_meadow_set", "terrain_paint_material", "terrain_material", "terrain_layer_tiling", "terrain_detail", "heightmap_import", "heightmap_export"}},
         {"caverns", {"terraweave_caverns_paint","terraweave_caverns_pick"}},
         {"water", {"water_types", "water_network", "water_set", "water_delete", "water_shores", "water_bake", "nereid_water_state"}},
         {"roads", {"simulation_budget_plan", "road_types", "road_network", "road_add", "road_delete", "road_node_set", "road_edge_set", "road_split",
@@ -68,7 +68,8 @@ inline const std::vector<StudioToolGroup>& studioToolGroups() {
         {"world_persistence", {"world_save_list", "world_save_status", "world_save_page", "world_save_backups",
             "world_save_create", "world_save_checkpoint", "world_save_retention_preview", "world_save_retention_apply", "world_save_fork",
             "world_job_start", "world_job_status", "world_job_cancel", "world_job_release",
-            "world_simulation_lod_get", "world_simulation_lod_validate", "world_simulation_lod_set"}},
+            "world_simulation_lod_get", "world_simulation_lod_validate", "world_simulation_lod_set",
+            "world_region_residency_get", "world_region_residency_validate", "world_region_residency_set"}},
         {"hierarchy", {"editor_select"}},
         {"project_import", {"port_scan", "port_report", "port_item", "port_resolve", "port_import"}},
         // Package catalog (AIVERSE-PACKAGES): search and install content into the open project.
@@ -97,11 +98,12 @@ inline bool studioToolReadOnly(const std::string& op) {
     if(op=="animation_graph_edit"||op=="animation_graph_preview"||op=="animation_ragdoll_generate"||op=="animation_root_motion_generate")return true;
     if(op=="editor_select"||op=="ai_policy_train")return true;
     if(op=="building_graph_diagnostics" || op=="view_postfx")return true;
+    if(op=="building_module_simulate")return true; // headless sandbox, writes nothing
     if (op == "feature_readiness_query" || op == "feature_readiness_refresh") return true; // engine report only, no project mutation
     if (op == "texture_graph_preview" || op == "texture_graph_image_asset" || op == "texture_graph_catalog" || op == "texture_graph_templates" || op == "texture_graph_cache") return true;
     if (op == "strata_capabilities" || op == "graph_diagnostics" || op == "graph_dependencies" || op == "graph_property_schema" || op == "graph_asset_dependencies" || op == "graph_runtime_capabilities" || op == "graph_runtime_probe" || op == "graph_live_snapshot" || op == "graph_live_watch" || op == "graph_live_profile" || op == "graph_gpu_profile" || op == "graph_debug_session") return true;
     if(op=="simulation_budget_plan"||op=="terraweave_caverns_pick"||op=="project_history_status")return true;
-    if(op=="world_save_page"||op=="world_save_backups"||op=="world_save_retention_preview"||op=="world_job_status"||op=="world_simulation_lod_get"||op=="world_simulation_lod_validate")return true;
+    if(op=="world_save_page"||op=="world_save_backups"||op=="world_save_retention_preview"||op=="world_job_status"||op=="world_simulation_lod_get"||op=="world_simulation_lod_validate"||op=="world_region_residency_get"||op=="world_region_residency_validate")return true;
     static const char* suffixes[] = {"_get", "_list", "_info", "_types", "_network", "_catalog", "_templates",
                                      "_presets", "_validate", "_ascii", "_estimate", "_api", "_read", "_check",
                                      "_preview", "_analyze", "_state", "_export", "_run", "_scan", "_report", "_sample",

@@ -17,7 +17,7 @@ void QualityGovernor::reset(int shadows, int lights, int materials) {
     shadows_ = startShadows_ = shadows;
     lights_ = startLights_ = lights;
     materials_ = startMaterials_ = materials < 0 ? -1 : std::min(materials, 2);
-    down_ = ups_ = frames_ = windowFrames_ = windowSlow_ = slowWindows_ = longRun_ = 0;
+    down_ = ups_ = frames_ = windowFrames_ = windowSlow_ = slowWindows_ = longRun_ = resolution_ = 0;
     windowTime_ = sinceChange_ = fastTime_ = 0;
     bestMs_ = 1e9f;
     windowMeanMs_ = beforeStepMs_ = gainPct_ = 0;
@@ -37,7 +37,16 @@ void QualityGovernor::setMinFps(float fps) {
     absoluteMs_ = applied > 0 ? 1000.0f / applied * kFrameJitter : 0.0f;
 }
 
-bool QualityGovernor::stepDown() {
+void QualityGovernor::setResolutionSteps(int steps) {
+    resolutionSteps_ = std::clamp(steps, 0, kResolutionLevels - 1);
+    resolution_ = std::min(resolution_, resolutionSteps_);
+}
+
+bool QualityGovernor::tiersAtFloor() const {
+    return lights_ <= 1 && shadows_ <= 1 && materials_ <= 0;
+}
+
+bool QualityGovernor::stepDown(float windowMs) {
     // cheapest visual loss first; per-pixel lights and big shadow maps are the expensive bits. The top tier of
     // each goes before any goes to low. Materials (normal maps, terrain splat tier, shader graphs) come before low
     // shadows / lights where they are managed: on a fill-rate bound phone they are what the frame waits for.
@@ -49,14 +58,31 @@ bool QualityGovernor::stepDown() {
     else if (lights_ == 2) lights_ = 1;
     // shadows stay on (low): without them the world looks flat, and they rarely are what a frame is waiting for
     // lights stay on (low) as well: a night city without headlights and street lamps is unreadable
+    else if (resolution_ < resolutionSteps_) {
+        // last: fewer pixels. Far over the bound: the level whose pixel share (scale^2) brings the mean under it.
+        int level = resolution_ + 1;
+        if (absoluteMs_ > 0 && windowMs > absoluteMs_ * 1.4f)
+            while (level < resolutionSteps_ &&
+                   windowMs * kResolutionScales[level] * kResolutionScales[level] > absoluteMs_ / kFrameJitter)
+                ++level;
+        down_ += level - resolution_ - 1;   // one counted step per level: stepUp gives them back one by one
+        resolution_ = level;
+    }
     else return false;
     ++down_;
     return true;
 }
 
 bool QualityGovernor::stepUp() {
-    // exact reverse of stepDown, never above where the match started
-    if (lights_ < 2 && startLights_ >= 2) lights_ = 2;
+    // exact reverse of stepDown, never above where the match started (resolution was the last step down)
+    if (resolution_ > 0) {
+        // only with headroom: the frame at the larger resolution (fill-bound estimate) must stay under the bound,
+        // or the player sees the frame rate drop every half minute
+        const float more = kResolutionScales[resolution_ - 1] / kResolutionScales[resolution_];
+        if (absoluteMs_ > 0 && windowMeanMs_ * more * more > absoluteMs_ / kFrameJitter) return false;
+        --resolution_;
+    }
+    else if (lights_ < 2 && startLights_ >= 2) lights_ = 2;
     else if (materials_ >= 0 && materials_ < 1 && startMaterials_ >= 1) materials_ = 1;
     else if (shadows_ < 2 && startShadows_ >= 2) shadows_ = 2;
     else if (materials_ >= 0 && materials_ < 2 && startMaterials_ >= 2) materials_ = 2;
@@ -98,7 +124,10 @@ bool QualityGovernor::update(double dt) {
     }
     slowWindows_ = slowShare > 0.5f ? slowWindows_ + 1 : 0;
     fastTime_ = slowShare < 0.03f ? fastTime_ + kWindow : 0;
-    if (slowWindows_ >= 2 && stepDown()) {
+    // the resolution step after one window when the frame is far over the absolute bound
+    const bool farOver = tiersAtFloor() && resolution_ < resolutionSteps_ && absoluteMs_ > 0 &&
+                         windowMeanMs_ > absoluteMs_ * 1.4f;
+    if ((slowWindows_ >= 2 || (farOver && slowWindows_ >= 1)) && stepDown(windowMeanMs_)) {
         slowWindows_ = 0; sinceChange_ = 0; fastTime_ = 0;
         beforeStepMs_ = windowMeanMs_; gainPending_ = true; lastDown_ = true;
         return true;

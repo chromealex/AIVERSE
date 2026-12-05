@@ -98,6 +98,11 @@ if(AIVERSE_BUILD_TESTS)
         ${PROJECT_SOURCE_DIR}/tests/vivid/human_figure.cpp)
     target_link_libraries(aiverse_vivid_human_figure_tests PRIVATE aiverse_vivid_human aiverse_zstd_dec)
     add_test(NAME vivid_human_figure COMMAND aiverse_vivid_human_figure_tests)
+    # Walk-cycle measurement on captured BVH walks (third-party clips, never committed): seam and stance
+    # slip after retargeting to the VIVID figure. Not a CTest: the clip directory is an argument.
+    add_executable(aiverse_vivid_mocap_walk_measure
+        ${PROJECT_SOURCE_DIR}/tests/vivid/mocap_walk_measure.cpp)
+    target_link_libraries(aiverse_vivid_mocap_walk_measure PRIVATE aiverse_vivid_human aiverse_zstd_dec)
 
     add_executable(aiverse_vivid_human_creator_tests
         ${PROJECT_SOURCE_DIR}/tests/vivid/human_creator.cpp)

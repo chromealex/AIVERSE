@@ -1,0 +1,210 @@
+{
+  "schema": 1,
+  "id": "building-runtime-modules",
+  "owner": "Building functional modules (ECS)",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/editor/core/BuildingBridgeOps.cpp",
+    "apps/editor/core/BuildingBridgeOps.h",
+    "apps/editor/core/BuildingModuleOps.cpp",
+    "apps/editor/core/Workspace.cpp",
+    "apps/editor/core/Workspace.h",
+    "apps/studio-native/StudioBuildingGeneration.h",
+    "apps/studio-native/StudioGameSurface.cpp",
+    "apps/studio-native/StudioGameSurface.h",
+    "apps/studio-native/StudioHost.cpp",
+    "apps/studio-native/StudioSession.h",
+    "apps/studio-native/StudioTools.h",
+    "apps/studio-web/src/graphs/BuildingRuntimeModulesView.tsx",
+    "apps/studio-web/src/panels/generated/BuildingGeneratorPanel.tsx",
+    "apps/studio-web/src/types.ts",
+    "docs/agent-handoffs/building-runtime-modules-2026-12-05.md",
+    "docs/agents/ecs.md",
+    "docs/agents/feature-policy.json",
+    "docs/building-functional-recipes.md",
+    "docs/devlog/systems.json",
+    "docs/evidence/building-runtime-modules-mac-93a6aab52.json",
+    "docs/evidence/building-runtime-modules-mac-93a6aab52.log.txt",
+    "docs/features/building-runtime-modules.json",
+    "docs/handoff/studio-html5/building-runtime-modules-2026-12-05.md",
+    "engine/assets/building-recipes/functional-modules.json",
+    "engine/buildings/BuildingApertureFixedTick.h",
+    "engine/buildings/BuildingApertureOwner.h",
+    "engine/buildings/BuildingAperturePresentation.h",
+    "engine/buildings/BuildingDualLeafGameSession.h",
+    "engine/buildings/BuildingDualLeafOwner.h",
+    "engine/buildings/BuildingEcsReconcile.h",
+    "engine/buildings/BuildingEcsRuntime.h",
+    "engine/buildings/BuildingLockstepState.h",
+    "engine/buildings/BuildingModuleRuntime.h",
+    "engine/buildings/BuildingModuleTypes.h",
+    "engine/buildings/BuildingWorldRuntime.h",
+    "engine/systems/BuildingStructureGraph.h",
+    "engine/systems/archon/buildings/BuildingSolidDresser.h",
+    "engine/systems/archon/buildings/FunctionalRecipeReader.h",
+    "skills/catalog.json",
+    "skills/world/aiverse-building-modules/SKILL.md",
+    "tests/building_modules_test.cpp",
+    "tools/buildings/building_modules_capture.cpp",
+    "tools/mcp/audit_registry.py",
+    "tools/mcp/test_building_modules_stdio.py",
+    "tools/skills/catalog.py"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Runtime open/close/toggle with per-command speed for doors, gates, operable windows and the sliding roof on the existing BuildingWorldRuntime owners; Mac test passed.",
+      "evidence": [
+        "engine/buildings/BuildingModuleRuntime.h",
+        "engine/buildings/BuildingWorldRuntime.h",
+        "docs/evidence/building-runtime-modules-mac-93a6aab52.json"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "No second state store or solver: canonical ECS resource building.scenes v2, BuildingDualLeafOwner stays the only SpatialWorld writer, graph router drives nav; genre-neutral.",
+      "evidence": [
+        "engine/buildings/BuildingModuleTypes.h",
+        "docs/building-functional-recipes.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "makeModuleCommand, moduleStates/moduleState, requestBuildingModule(FromSystem), buildingModuleEvents, buildingModuleStepForDuration.",
+      "evidence": [
+        "engine/buildings/BuildingModuleRuntime.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "New catalog skill aiverse-building-modules.",
+      "evidence": [
+        "skills/world/aiverse-building-modules/SKILL.md",
+        "skills/catalog.json"
+      ]
+    },
+    "mcp": {
+      "status": "pass",
+      "note": "building_module_simulate and building_module_list exercised through a real aiversemcp stdio process on the Mac (job 83, PASS). Live list against a running play session not run.",
+      "evidence": [
+        "tools/mcp/test_building_modules_stdio.py",
+        "apps/editor/core/BuildingModuleOps.cpp"
+      ]
+    },
+    "studio": {
+      "status": "pass",
+      "note": "Runtime modules section and Operable sash checkbox; typed studio.op bridge; tsc, vite build and test:graphs (137/0) pass. Native Studio session and screenshot not run.",
+      "evidence": [
+        "apps/studio-web/src/graphs/BuildingRuntimeModulesView.tsx",
+        "docs/handoff/studio-html5/building-runtime-modules-2026-12-05.md"
+      ]
+    },
+    "inspector": {
+      "status": "pass",
+      "note": "Per-module state (position, motion, direction, speed, passable, nav, traversable) is inspected in the Studio Runtime modules section (rehearsal and live play view) and through building_module_list; it is a scene resource, not entity components, so the entity Inspector has nothing to show.",
+      "evidence": [
+        "apps/studio-web/src/graphs/BuildingRuntimeModulesView.tsx"
+      ]
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "building.scenes v2 and building.lockstep v2 with v1 migrations; disk save/load mid-motion and v1 record decode tested on the Mac.",
+      "evidence": [
+        "tests/building_modules_test.cpp",
+        "docs/evidence/building-runtime-modules-mac-93a6aab52.json"
+      ]
+    },
+    "graphs": {
+      "status": "pass",
+      "note": "Reuses the existing building graph router (navigation and gameplay graph owners invalidated per committed step); no new graph format.",
+      "evidence": [
+        "engine/buildings/BuildingDualLeafOwner.h"
+      ]
+    },
+    "performance": {
+      "status": "pass",
+      "note": "Bounded work: one moving module per building, one step per tick, at most 64 sockets; whole native test (5 scenarios incl. 2 replays) ran in 1.2 s on the Mac. No frame-time budget measurement.",
+      "evidence": [
+        "docs/evidence/building-runtime-modules-mac-93a6aab52.json"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "macOS (Apple Clang) build and tests passed; captures rendered with the headless CPU Renderer3D device. Windows, Linux, Android, Web untested.",
+      "evidence": [
+        "docs/evidence/building-runtime-modules-mac-93a6aab52.json"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new library; editor core links aiverse_models privately for the sandbox.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "Sandbox runs Simulation + runtime without GPU (native test and MCP op).",
+      "evidence": [
+        "tests/building_modules_test.cpp"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Example recipe and MCP/Studio rehearsal.",
+      "evidence": [
+        "engine/assets/building-recipes/functional-modules.json"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "building_functional_modules plus existing building tests (7/7) and MCP stdio on the Mac.",
+      "evidence": [
+        "docs/evidence/building-runtime-modules-mac-93a6aab52.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Stage handoff with SHAs and evidence.",
+      "evidence": [
+        "docs/agent-handoffs/building-runtime-modules-2026-12-05.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Runtime functional modules section.",
+      "evidence": [
+        "docs/building-functional-recipes.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Mac capture job 87 (headless Renderer3D, CPU device) pending; job 84/86 frames missed the front wall or used a stale binary.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-building-modules"
+    ],
+    "mcp_tools": [
+      "building_module_simulate",
+      "building_module_list"
+    ],
+    "studio_panels": [
+      "building_generator"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
+  },
+  "test_reports": [
+    "docs/evidence/building-runtime-modules-mac-93a6aab52.json"
+  ]
+}

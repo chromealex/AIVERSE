@@ -2,6 +2,7 @@
 // mouse aim (held left button) + Space / keys, the follow camera, and the commands they send (kCmdTopDown on
 // change, kCmdTopDownAbility per press). The model is engine/view/game/TopDownControls.h; the sim side TopDown.h.
 #include "GameClient.h"
+#include "engine/view/game/GameView.h"
 #include <cmath>
 #include <cstdlib>
 
@@ -324,7 +325,7 @@ void GameClient::topDownPresent(double dt, float alpha) {
     const Entity hero = td->heroOf(*sim_, human_);
     float wx = 0, wz = 0, hx = 0, hz = 0;
     bool have = false;
-    for (auto& o : scene_.objects) if (hero.valid() && o.entity == hero) { hx = o.pos.x; hz = o.pos.z; have = true; break; }
+    for (auto& o : scene_->objects) if (hero.valid() && o.entity == hero) { hx = o.pos.x; hz = o.pos.z; have = true; break; }
     if (have && tdInput_.moveMag > 0 && !mod().isStunned(*sim_, hero)) {
         const float speed = float(mod().stat(*sim_, hero, Stat::Speed).toDouble()) * float(tdInput_.moveMag) / 1000.0f;
         const Vec2 d = topdown::directionXZ(tdInput_.moveAngle);
@@ -333,7 +334,7 @@ void GameClient::topDownPresent(double dt, float alpha) {
     // input issued now executes inputDelay ticks later; the drawn state lags the newest tick by (1 - alpha) ticks
     const float lead = (float(sim_->config().inputDelayTicks) + 1.0f - alpha) / float(std::max<uint32_t>(1, sim_->tickRate()));
     tdPredict_.frame(float(dt), wx, wz, lead, have && !topDownPaused(), hx, hz, [&](float x, float z) { return topDownPassable(hero, x, z); });
-    for (auto& o : scene_.objects) {
+    for (auto& o : scene_->objects) {
         if (!o.entity.valid() || !w.alive(o.entity)) continue;
         const bool local = o.entity == hero;
         const Unit* ou = w.tryGet<Unit>(o.entity);   // scene objects also hold projectiles / pickups
@@ -343,7 +344,7 @@ void GameClient::topDownPresent(double dt, float alpha) {
         o.pos.x += dx; o.pos.z += dz;
     }
     // escape preview: the ghost point (a move marker) and the camera follow it
-    if (topDown_.escape().active) scene_.moveMarkers.push_back({topDown_.escape().x, 0, topDown_.escape().z});
+    if (topDown_.escape().active) scene_->moveMarkers.push_back({topDown_.escape().x, 0, topDown_.escape().z});
 }
 
 void GameClient::topDownCamera(double dt) {
@@ -355,7 +356,7 @@ void GameClient::topDownCamera(double dt) {
     Entity follow = hero;
     const Entity car = mod().driving() && mod().driving()->active() && hero.valid() ? mod().driving()->vehicleOf(*sim_, hero) : kNullEntity;
     if (car.valid()) follow = car;
-    for (auto& o : scene_.objects) if (o.entity == follow && follow.valid()) { pos = o.pos; have = true; break; }   // interpolated + predicted
+    for (auto& o : scene_->objects) if (o.entity == follow && follow.valid()) { pos = o.pos; have = true; break; }   // interpolated + predicted
     if (!have && follow.valid() && sim_->world().alive(follow)) {   // not drawn this frame: the simulation position
         const Vec3 p = sim_->world().get<Transform>(follow).pos;
         pos = {float(p.x.toDouble()), 0, float(p.z.toDouble())}; have = true;
@@ -391,7 +392,7 @@ void GameClient::topDownDraw() {
     std::vector<ViewDrawBatch> batches;
     if (touchUi) batches = topDown_.draw(platform::windowWidth(), platform::windowHeight(), ready);
     if (const uint64_t lock = topDown_.assistTarget()) {   // aim assist: a lock marker on the target
-        for (auto& o : scene_.objects) {
+        for (auto& o : scene_->objects) {
             if (!o.entity.valid() || o.entity.packed() != lock) continue;
             float2 sp;
             if (cam_.worldToScreen({o.pos.x, 0.3f, o.pos.z}, platform::windowWidth(), platform::windowHeight(), sp))
@@ -399,7 +400,7 @@ void GameClient::topDownDraw() {
             break;
         }
     }
-    view_.drawCanvas(batches);
+    view_->drawCanvas(batches);
 }
 
 } // namespace aiverse::client

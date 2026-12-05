@@ -183,7 +183,15 @@
     }
   },
   "storage": "buildings",
-  "scripts": [
-    "scripts/game.lua"
+  "nativeModules": [
+    {
+      "id": "colony_rules",
+      "config": {
+        "player": 1,
+        "resource": "gold",
+        "amount": 250,
+        "everySeconds": 1
+      }
+    }
   ]
 }

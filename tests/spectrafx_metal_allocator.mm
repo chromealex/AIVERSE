@@ -6,6 +6,7 @@
 #include "engine/fx/SpectraGpuParticles.h"
 #include "engine/fx/SpectraSceneVolumeWorld.h"
 #include "engine/fx/SpectraSceneVolumetricParticles.h"
+#include "engine/fx/SpectraFunctionalPresets.h"
 #include <cstring>
 #include <algorithm>
 #include <chrono>
@@ -521,6 +522,154 @@ void volumetricParticleScene(gfx::Device& d){
     volumeWorld.clear();d.destroyTexture(color);d.destroyTexture(depth);
     std::puts("PASS volumetric particle and hybrid scene depth HDR passes");
 }
+// Regression (Mac capture 2026-12-05): a graph of functional fire plus a gas
+// smoke branch validated as hybrid but its scene route drew no pixels on Metal.
+// Same camera and placement for the pure functional reference, the gas-only
+// branch and the colocated hybrid scene route; every route must reach pixels.
+float halfToFloat(uint16_t h){
+    const uint32_t sign=(h>>15)&1u,exponent=(h>>10)&31u,mantissa=h&1023u;
+    float v=exponent==0?std::ldexp(float(mantissa),-24):exponent==31?INFINITY:std::ldexp(float(mantissa|1024u),int(exponent)-25);
+    return sign?-v:v;
+}
+struct HdrCoverage {size_t lit=0;float peak=0;bool finite=true;};
+HdrCoverage coverage(const gfx::TextureReadbackResult& image){
+    HdrCoverage c;
+    for(size_t i=0;i+8<=image.pixels.size();i+=8){
+        float rgb=0;
+        for(int k=0;k<3;++k){
+            uint16_t h=0;std::memcpy(&h,image.pixels.data()+i+k*2,2);
+            const float v=halfToFloat(h);
+            if(!std::isfinite(v)){c.finite=false;continue;}
+            rgb=std::max(rgb,v);
+        }
+        if(rgb>.002f)++c.lit;
+        c.peak=std::max(c.peak,rgb);
+    }
+    return c;
+}
+void functionalGasHybrid(gfx::Device& d){
+    namespace vol=aiverse::spectra::volume;namespace fn=aiverse::spectra::functional;
+    if(!vol::supportsVolumeRender(d)){std::puts("SKIP functional hybrid HDR capability");return;}
+    // Exactly the fx_graph_edit sequence: newFunctional fire, then addVolume smoke.
+    fn::SceneFunctionalAsset fire;std::string error;std::vector<std::string> errors;
+    Json graph=Json::object();
+    require(fn::presets::make("fire",fire)&&fn::writeFunctionalGraph(fire,graph,error),"functional fire graph");
+    require(vol::appendPreset(graph,"smoke",error),"functional fire + gas smoke graph");
+    vol::PresentationGraph compiled;
+    require(vol::compilePresentationGraph(graph,Json::object(),compiled,errors)&&
+            compiled.functionalVolume&&compiled.volume&&!compiled.particles,"hybrid graph compiles to functional + gas");
+    gfx::TextureDesc desc;desc.width=desc.height=side;desc.format=gfx::PixelFormat::RGBA16F;
+    desc.renderTarget=true;desc.filter=gfx::Filter::Nearest;
+    auto color=d.createTexture(desc);desc.format=gfx::PixelFormat::Depth;
+    auto depth=d.createTexture(desc);
+    require(color.valid()&&depth.valid(),"functional hybrid targets");
+    for(float scale:{1.f,2.f}){
+        const render::float3 anchor{3,0,-2};
+        const render::float3 target=anchor+render::float3{0,1.f*scale,0},eye=target+render::float3{0,1.5f*scale,8.f*scale};
+        render::PostFrame f{};f.width=f.height=side;f.cameraPos=eye;f.lighting.sunIntensity=0;
+        f.viewProj=render::mat4::perspective(1.1f,1,.1f,200,d.info().clipDepthZeroToOne)*render::mat4::lookAt(eye,target,{0,1,0});
+        struct Read {gfx::TextureReadbackResult data;bool done=false;};
+        const auto run=[&](const char* label,auto&& draw)->HdrCoverage{
+            auto read=std::make_shared<Read>();
+            {
+                Frame frame(d);
+                gfx::PassDesc pass;pass.colorTarget=color;pass.depthTarget=depth;
+                pass.clearColor[0]=pass.clearColor[1]=pass.clearColor[2]=0;pass.clearColor[3]=1;
+                pass.clearDepth=1;d.beginPass(pass);d.endPass();
+                const gfx::TextureHandle output=draw();
+                if(!output.valid()){std::fprintf(stderr,"%s scale %.0f: no HDR output\n",label,scale);return {};}
+                require(d.readTextureAsync(output,{},[read](gfx::TextureReadbackResult value){
+                    read->data=std::move(value);read->done=true;
+                }),"functional hybrid readback accepted");
+            }
+            require(d.waitIdle()&&d.waitForSubmittedGpuWork(),"functional hybrid completion");
+            for(int i=0;i<4&&!read->done;++i){Frame frame(d);}
+            require(read->done&&read->data.success()&&read->data.pixels.size()==size_t(side)*side*8,"functional hybrid readback");
+            const auto c=coverage(read->data);
+            std::printf("  %s scale %.0f: lit=%zu peak=%.3f\n",label,scale,c.lit,c.peak);
+            require(c.finite,"functional hybrid HDR output finite");
+            return c;
+        };
+        constexpr int ticks=60; // one second of fixed ticks
+        const auto world=[&](const fn::SceneFunctionalAsset* analytic,const char* label){
+            vol::SceneVolumeWorld scene;vol::SceneVolumeSource row;
+            row.identity="entity:hybrid";row.effect="fn_hybrid";row.revision=1;row.anchor=anchor;
+            row.asset=&compiled.volumeAsset;row.analytic=analytic;row.scale=scale;
+            scene.synchronize(d,{row},{});
+            if(!scene.error().empty())std::fprintf(stderr,"%s admission: %s\n",label,scene.error().c_str());
+            require(scene.size()==1,"scene volume admitted");
+            for(int i=0;i<ticks;++i){Frame frame(d);scene.step(vol::kTick);}
+            require(scene.error().empty()&&scene.renderable(),"scene volume ticks published");
+            const auto c=run(label,[&]{
+                auto out=scene.compose(d,f,color,depth);
+                if(!scene.error().empty())std::fprintf(stderr,"%s compose: %s\n",label,scene.error().c_str());
+                return out;
+            });
+            require(d.waitIdle()&&d.waitForSubmittedGpuWork(),"scene volume idle");
+            scene.clear();return c;
+        };
+        // Reference: the same functional asset through the scene functional batch.
+        vol::SceneVolumeWorld batchWorld;
+        require(batchWorld.registerFunctionalAsset("fn_fire",compiled.functionalAsset),"functional asset registry");
+        require(batchWorld.synchronizeFunctional({{"entity:fire","fn_fire",1,anchor,scale}}),"functional scene row");
+        for(int i=0;i<ticks;++i)batchWorld.step(vol::kTick);
+        const auto pure=run("functional batch",[&]{return batchWorld.compose(d,f,color,depth);});
+        require(d.waitIdle()&&d.waitForSubmittedGpuWork(),"functional batch idle");
+        batchWorld.clear();
+        const auto gas=world(nullptr,"gas smoke");
+        const auto hybrid=world(&compiled.functionalAsset,"functional + gas hybrid");
+        require(pure.lit>side*side/100&&pure.peak>1,"functional fire reference visible");
+        require(gas.lit>0,"gas smoke branch visible");
+        // The colocated hybrid adds the analytic fire to the same smoke integral:
+        // more covered pixels and emission above the unlit gas-only branch. The
+        // dense smoke source sits over the fire, so its peak is attenuated
+        // relative to the unoccluded functional reference.
+        require(hybrid.lit>gas.lit&&hybrid.lit>=pure.lit/2&&hybrid.peak>gas.peak*1.5f,
+                "functional + gas hybrid scene route draws the analytic fire");
+    }
+    d.destroyTexture(color);d.destroyTexture(depth);
+    std::puts("PASS functional fire + gas smoke hybrid scene HDR pixels");
+}
+// Runtime failures are attributed to the authored effect and cleared by the
+// next successful draw, so hosts (Studio Console/inspector/MCP) can show them.
+void sceneEffectErrors(gfx::Device& d){
+    namespace vol=aiverse::spectra::volume;
+    if(!vol::supportsVolumeRender(d)){std::puts("SKIP scene effect errors HDR capability");return;}
+    Json graph=Json::parse(R"({"version":2,"nodes":[],"links":[],"outputs":[]})");
+    std::string error;std::vector<std::string> errors;vol::PresentationGraph compiled;
+    require(vol::appendPreset(graph,"smoke",error)&&vol::compilePresentationGraph(graph,Json::object(),compiled,errors)&&
+            compiled.volume,"smoke graph");
+    gfx::TextureDesc desc;desc.width=desc.height=side;desc.format=gfx::PixelFormat::RGBA16F;desc.renderTarget=true;
+    auto color=d.createTexture(desc);desc.format=gfx::PixelFormat::Depth;
+    auto depth=d.createTexture(desc);desc.width=desc.height=side/2;auto wrongDepth=d.createTexture(desc);
+    require(color.valid()&&depth.valid()&&wrongDepth.valid(),"effect error targets");
+    vol::SceneVolumeWorld world;vol::SceneVolumeSource row;
+    row.identity="entity:smoke";row.effect="fx_smoke";row.revision=1;row.asset=&compiled.volumeAsset;
+    world.synchronize(d,{row},{});
+    require(world.size()==1&&world.effectErrors().empty(),"smoke admitted without errors");
+    for(int i=0;i<4;++i){Frame frame(d);world.step(vol::kTick);}
+    render::PostFrame f{};f.width=f.height=side;f.lighting.sunIntensity=0;
+    const render::float3 eye{0,1,8};f.cameraPos=eye;
+    f.viewProj=render::mat4::perspective(1.1f,1,.1f,200,d.info().clipDepthZeroToOne)*render::mat4::lookAt(eye,{0,1,0},{0,1,0});
+    {
+        Frame frame(d);
+        gfx::PassDesc pass;pass.colorTarget=color;pass.depthTarget=depth;pass.clearDepth=1;d.beginPass(pass);d.endPass();
+        require(!world.compose(d,f,color,wrongDepth).valid(),"mismatched depth rejected");
+    }
+    const auto failed=world.effectErrors();
+    std::printf("  effect error: %s\n",failed.count("fx_smoke")?failed.at("fx_smoke").c_str():"<none>");
+    require(failed.size()==1&&failed.count("fx_smoke")&&!failed.at("fx_smoke").empty()&&!world.error().empty(),
+            "draw failure attributed to its effect");
+    {
+        Frame frame(d);
+        gfx::PassDesc pass;pass.colorTarget=color;pass.depthTarget=depth;pass.clearDepth=1;d.beginPass(pass);d.endPass();
+        require(world.compose(d,f,color,depth).valid(),"valid compose");
+    }
+    require(world.effectErrors().empty(),"successful draw clears the effect error");
+    require(d.waitIdle()&&d.waitForSubmittedGpuWork(),"effect error idle");
+    world.clear();d.destroyTexture(color);d.destroyTexture(depth);d.destroyTexture(wrongDepth);
+    std::puts("PASS scene volume errors attributed per effect and cleared on success");
+}
 void sceneVolumeLifecycle(gfx::Device& d){
     namespace vol=aiverse::spectra::volume;
     if(!vol::supportsVolumeRender(d)){std::puts("SKIP scene volume HDR capability");return;}
@@ -598,6 +747,12 @@ int aiverseMain(int argc,char** argv){
             if(argc>1&&std::string(argv[1])=="--volumetric-scene"){
                 volumetricParticleScene(*d);return 0;
             }
+            if(argc>1&&std::string(argv[1])=="--scene-effect-errors"){
+                sceneEffectErrors(*d);return 0;
+            }
+            if(argc>1&&std::string(argv[1])=="--functional-hybrid"){
+                functionalGasHybrid(*d);return 0;
+            }
             for(bool procedural:{false,true}){
                 for(uint32_t cap:{256u,65536u,262144u})stress(*d,cap,procedural);
                 lod(*d,procedural);
@@ -610,6 +765,8 @@ int aiverseMain(int argc,char** argv){
             denseVolume(*d);
             volumeHdr(*d);
             sceneVolumeLifecycle(*d);
+            functionalGasHybrid(*d);
+            sceneEffectErrors(*d);
             memory(*d);
             std::puts("PASS production Metal allocator acceptance");return 0;
         }catch(const std::exception& e){

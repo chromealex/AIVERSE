@@ -11,7 +11,24 @@ using namespace aiverse;
 static void check(bool v,const std::string& why){if(!v)throw std::runtime_error(why);}
 static world::NereidManifest parse(const Json& j){return world::parseNereidWaterManifest(j);}
 
-int main() {
+// Optional: game_water_nereid_test MAP.json SURFACES checks a map written by an
+// importer (for example tools/importers/warcraft3 --native-world): the authored
+// water is selected and parsed by the ordinary NEREID parser.
+static int checkMapFile(const char* path,const char* surfaces){
+    const Json map=Json::parseFile(path);
+    const auto selected=game::authoredTerrainWater(map);
+    check(bool(selected),"map has no authored NEREID water");
+    const auto parsed=parse(*selected);
+    check(parsed.surfaces.size()==size_t(std::stoul(surfaces)),
+          "surface count "+std::to_string(parsed.surfaces.size())+" != "+surfaces);
+    for(const auto& s:parsed.surfaces)
+        check(s.body.surfaceY>s.body.bottomY,"surface above its bottom");
+    std::cout<<"PASS map file water: "<<parsed.surfaces.size()<<" surface(s)\n";
+    return 0;
+}
+
+int main(int argc,char** argv) {
+    if(argc==3) return checkMapFile(argv[1],argv[2]);
     {
         Json map=Json::parse(R"({"terrain":{"rows":["####"]},"nereidWater":{"surfaces":[
           {"id":1,"kind":"lake","shape":"box","center":[3,0,2],"halfExtents":[3,2],

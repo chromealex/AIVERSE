@@ -1,0 +1,47 @@
+{
+  "id": "2026-12-05-studio-preview-sessions",
+  "date": "2026-12-05",
+  "system": "studio",
+  "branch": "main",
+  "status": "in-progress",
+  "title": "Независимые окна предпросмотра в Studio: своя камера у каждой сессии",
+  "titleEn": "Independent preview windows in Studio: each session has its own camera",
+  "summary": "Расширение Studio может открыть свою сессию 3D-предпросмотра карты со своей камерой и получать от неё кадры, не трогая основную сцену редактора. Сессии работают через MCP, Lua-расширения и панели Studio.",
+  "summaryEn": "A Studio extension can open its own 3D preview session of a map with its own camera and receive frames from it without touching the editor's main scene. Sessions work over MCP, Lua extensions and Studio panels.",
+  "body": [
+    "Каждая сессия владеет своей камерой, картой, кадрами и выбором объектов. Кадр запрашивается и забирается отдельно (submit и poll), так что две сессии одной карты показывают её с разных сторон одновременно. Эффекты SpectraFX на карте видны и в предпросмотре.",
+    "Предпросмотр загружает только модели из папки content/ проекта и не открывает произвольные файлы с диска."
+  ],
+  "bodyEn": [
+    "Each session owns its camera, map, frames and object selection. A frame is requested and collected separately (submit and poll), so two sessions of one map show it from different sides at the same time. SpectraFX effects on the map are visible in the preview too.",
+    "The preview loads only models from the project's content/ folder and does not open arbitrary files from disk."
+  ],
+  "verified": "Запущено на Mac (Metal) в собранном Studio через MCP: две сессии одной карты с разными камерами вернули по кадру 512×288, основная сцена снята отдельно для сравнения.",
+  "verifiedEn": "Run on a Mac (Metal) in the built Studio over MCP: two sessions of one map with different cameras each returned a 512×288 frame, and the main scene was captured separately for comparison.",
+  "limits": "Кадр сессии ограничен 384×384 пикселями по площади. Модели из папок проекта вроде models/ сессия теперь грузит так же, как игра; это проверено в тесте предпросмотра на Metal, но не в полном прогоне Studio. Окна расширений в установленных пакетах, Windows и Linux на этом запуске не проверялись.",
+  "limitsEn": "A session frame is limited to 384×384 pixels of area. A session now loads models from project folders such as models/ just like the game; this is checked in a preview test on Metal, not in a full Studio run. Extension windows in installed packages, Windows and Linux were not checked on this run.",
+  "links": [
+    {
+      "title": "Studio preview capture example",
+      "href": "examples/studio-preview/capture.py"
+    }
+  ],
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-05-studio-preview-sessions/01-session-a.png",
+      "caption": "Сессия A: карта с камерой под углом 35°",
+      "captionEn": "Session A: the map with the camera at 35°"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-05-studio-preview-sessions/02-session-b.png",
+      "caption": "Сессия B: та же карта, камера под углом 145°, кадр получен независимо",
+      "captionEn": "Session B: the same map with the camera at 145°, frame received independently"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-05-studio-preview-sessions/03-scene.jpg",
+      "caption": "Основная сцена Studio с той же камерой, что у сессии A",
+      "captionEn": "The main Studio scene with the same camera as session A"
+    }
+  ],
+  "author": "studio"
+}

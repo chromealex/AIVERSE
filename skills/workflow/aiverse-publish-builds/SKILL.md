@@ -13,6 +13,7 @@ Rules: AGENTS.md section 8. Only MAIN publishes; other agents write "republish d
 4. Package: `python3 tools/release/package_engine.py --platform windows|macos --bin <build dir>` -> `build/dist/*.zip` (Linux optional).
 5. Publish: `python3 tools/release/publish_builds.py <zips>` - replaces the orphan `builds` branch with one commit keeping the newest 5 versions per platform (force-push) and writes `index.json`; keep its fields backward compatible. A zip over 95 MB is not committed: add `--release v<x.y.z>` and attach it to that GitHub release; index.json then points to the release asset.
 6. Version: `project(AIVERSE VERSION x.y.z)` + short hash; bump for releases worth naming.
+6b. MARKUP: these are Release editor/tool packages, so MARKUP and the Agent Bridge are not in them (never in Release). For a device/desktop game test build with Send to Agent use `aiverse-release-build` step 3b and skill `aiverse-markup-bridge`; the bridge tools ship in the engine checkout (`tools/agent_bridge`).
 7. Push only with the user's go-ahead; report commit, versions, zip sizes, what was launched.
 
 Runtime library: none. Repository release workflow.

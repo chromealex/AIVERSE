@@ -1,6 +1,12 @@
 # Модули игры на C++
 
-Lua и C++ можно использовать в одном проекте. C++-модули статически входят в
+**Игровая логика пишется на C++** (решение владельца, 2026-12-05): правила матча, условия победы, команды игрока,
+реакции на события и ИИ проекта живут в его модулях `native/`. Lua — только для логики интерфейса (`ui/`, HUD,
+view-скрипты, которые показывают события) и для LivePatch-превью, которые не сохраняются. Существующие Lua-проекты
+работают, пока их переносят; `tools/agent_bridge/lua_policy.py <проект>` находит Lua симуляции. Правило и исключения:
+[lua-coverage.md](../lua-coverage.md).
+
+C++-модули статически входят в
 исполняемый файл игры, редактора, headless runner и сервера. Исходники движка для
 добавления модуля менять не нужно. После изменения C++ нужна пересборка и перезапуск;
 DLL/dylib и hot reload не используются. Механизм не зависит от динамического
@@ -134,6 +140,27 @@ void openLua(lua_State* L) const override {
 Работа внутри функции не учитывается в бюджете инструкций Lua: вызывающий код
 сам ограничивает частоту вызовов. Скомпилированный, но не перечисленный в rules.json
 модуль функций не регистрирует.
+
+### Команды из rules с обработчиком на C++
+
+Команды игрока с кнопкой, клавишей, кликом по карте или `send('id')` из HUD описываются в `rules.json` →
+`"commands"` как обычно и указывают модуль: `"native": "<id модуля>"`. Движок проверяет аргументы, выделение,
+перезарядку и цену и вызывает `bool scriptCommand(game, sim, state, const ScriptCommandDef& def, const Command& cmd)`
+модуля; аргументы читаются через `scriptArgIndex(def, "имя")` (`engine/game/Script.h`; точка — `cmd.args[k]` = x,
+`cmd.args[k + 1]` = z, сырые `Fixed`). `true` — команда принята (цена списана, перезарядка пошла), `false` — отказ
+(ничего не списано). Команда с `"native"` без модуля в `nativeModules` — ошибка загрузки.
+
+### Игровые действия
+
+`GameCore` даёт действия, которые раньше выполнял Lua `game.*`, одной реализацией (`engine/game/GameplayActions.cpp`,
+Lua-привязки вызывают её же): `unitsOf` (`game.units`), `orderUnits` (`game.order`), `declareVictory`
+(`game.victory`), `setVar` (`game.set_var`), `addBuff` (`game.buff`), `transformUnit` (`game.transform`),
+`setUnitOwner` (`game.set_owner`), `postMessage` (`game.message`); `game.command` — `applyCommand` с заполненной
+`Command`. События — `sim.events()` в `tick` (копируйте вектор, если действие само порождает события). Рецепт переноса
+и проверка исхода (`tests/lua_port_parity_test.cpp`): английская версия, раздел
+[Porting gameplay Lua to C++](../native-modules.md#porting-gameplay-lua-to-c).
+
+### Команды модуля
 
 Для пользовательских команд укажите уникальный `"command": 32768` в элементе
 `nativeModules` (диапазон 32768–65535). Используйте `Command.param`, `flags`, `units`,

@@ -50,6 +50,7 @@
     "building-lift-cabin": {"requires": [], "roadmap": {"system": "world", "id": "building-lift-cabin"}, "api_paths": ["engine/buildings/BuildingLiftPresentation.h"]},
     "building-lift-traversal": {"requires": [], "roadmap": {"system": "world", "id": "building-lift-traversal"}, "api_paths": []},
     "ui-model-view": {"requires": [], "roadmap": {"system": "render", "id": "ui-model-view"}, "api_paths": []},
+    "building-runtime-modules": {"requires": [], "roadmap": {"system": "world", "id": "building-runtime-modules"}, "api_paths": ["engine/buildings/BuildingModuleRuntime.h"]},
     "building-room-route": {"requires": [], "roadmap": {"system": "world", "id": "building-room-route"}, "api_paths": ["engine/systems/BuildingRouteExecutor.h"]},
     "studio-recovery-storage-quota": {"requires": [], "roadmap": {"system": "studio", "id": "studio-recovery-storage-quota"}, "api_paths": []},
     "linux-egl-forest": {"requires": [], "roadmap": {"system": "build", "id": "linux-egl-forest"}, "api_paths": []},
@@ -85,6 +86,7 @@
     "studio-windows-worker-lifetime": {"requires": [], "roadmap": {"system": "studio", "id": "studio-windows-worker-lifetime"}, "api_paths": []},
     "studio-windows-session-end": {"requires": [], "roadmap": {"system": "studio", "id": "studio-windows-session-end"}, "api_paths": []},
     "engine-layer-ownership": {"requires": [], "roadmap": {"system": "build", "id": "engine-layer-ownership"}, "api_paths": []},
+    "motionweave-walk-cycle-loop": {"requires": [], "roadmap": {"system": "motionweave", "id": "motionweave-walk-cycle-loop"}, "api_paths": ["engine/render/BvhWalkCycle.h", "engine/render/WalkLoopQuality.h"]},
     "museum-walk-controls": {"requires": [], "roadmap": {"system": "inputflow", "id": "museum-walk-controls"}, "api_paths": []},
     "renderbench-terra-landscape": {"requires": [], "roadmap": {"system": "terraweave", "id": "renderbench-terra-landscape"}, "api_paths": []},
     "renderbench-loading-screen": {"requires": [], "roadmap": {"system": "build", "id": "renderbench-loading-screen"}, "api_paths": ["engine/splash/SplashBoot.h"]},
@@ -98,6 +100,7 @@
     "rt-materials-gbuffer": {"requires": [], "roadmap": {"system": "render", "id": "rt-materials-gbuffer"}, "api_paths": ["engine/render/RtMaterials.h", "engine/render/RtHitShading.h", "engine/render/SurfaceGBuffer.h"]},
     "rt-denoise": {"requires": ["rt-reflections"], "roadmap": {"system": "render", "id": "rt-denoise"}, "api_paths": ["engine/render/RtDenoise.h", "engine/render/RtReflections.h", "engine/render/PrismaData.h"]},
     "rt-shading-complete": {"requires": ["rt-reflections", "rt-denoise"], "roadmap": {"system": "render", "id": "rt-shading-complete"}, "api_paths": ["engine/render/RtReflections.h", "engine/render/RtReflectionShaders.h", "engine/render/QualityGovernor.h", "engine/gfx/GpuTier.h", "engine/render/PrismaData.h"]},
+    "mac-acceptance-dec05": {"requires": ["render-subsurface", "rt-shading-complete"], "roadmap": {"system": "render", "id": "rt-shading-complete"}, "api_paths": []},
     "rt-dynamic-geometry": {"requires": ["rt-accel"], "roadmap": {"system": "render", "id": "rt-dynamic-geometry"}, "api_paths": ["engine/render/RtScene.h", "engine/render/RtDeform.h", "engine/render/Renderer3D.h"]},
     "rt-reflections": {"requires": ["rt-accel", "rt-materials-gbuffer"], "roadmap": {"system": "render", "id": "rt-reflections"}, "api_paths": ["engine/render/RtReflections.h", "engine/render/RtReflectionShaders.h", "engine/render/RtReflectionComposite.h", "engine/render/PrismaData.h", "engine/render/Renderer3D.h"]},
     "gpu-lod-crossfade": {"requires": [], "roadmap": {"system": "render", "id": "gpu-lod-crossfade"}, "api_paths": ["engine/render/GpuSceneDrawCommands.h"]},
@@ -108,6 +111,7 @@
     "terraweave-impostor-contour": {"requires": ["impostor-mask-authoring"], "roadmap": {"system": "terraweave", "id": "terraweave-impostor-contour"}, "api_paths": ["engine/render/TerraWeaveImpostorAtlas.h", "engine/render/TerraWeaveForestAdapter.h"]},
     "minimap-background-packaging": {"requires": [], "roadmap": {"system": "build", "id": "minimap-background-packaging"}, "api_paths": []},
     "night-sky": {"requires": [], "roadmap": {"system": "prisma", "id": "night-sky"}, "api_paths": ["engine/render/PhysicalSky.h"]},
+    "sediment-stochastic-tiling": {"requires": [], "roadmap": {"system": "prisma", "id": "sediment-stochastic-tiling"}, "api_paths": ["engine/render/StochasticTileSampling.h", "engine/world/TerrainControlMap.h"]},
     "native-sky-skill": {"requires": [], "roadmap": {"system": "prisma", "id": "native-sky-skill"}, "api_paths": []},
     "site-devlog-roadmap": {"requires": [], "roadmap": {"system": "build", "id": "site-devlog-roadmap"}, "api_paths": []},
     "encounter-phase-determinism": {"requires": [], "roadmap": {"system": "gameplay", "id": "encounter-phase-determinism"}, "api_paths": []},
@@ -167,7 +171,9 @@
     "gles-light-grid-out-of-programs": {"requires": [], "roadmap": {"system": "render", "id": "gles-light-grid-out-of-programs"}, "api_paths": []},
     "ui-geometry-buffer-reuse": {"requires": [], "roadmap": {"system": "studio", "id": "ui-geometry-buffer-reuse"}, "api_paths": []},
     "pack-unreferenced-fx-sheets": {"requires": [], "roadmap": {"system": "build", "id": "pack-unreferenced-fx-sheets"}, "api_paths": []},
-    "secret-state-transport": {"requires": [], "roadmap": {"system": "gameplay", "id": "secret-state-transport"}, "api_paths": ["libraries/include/aiverselib/mechanics/SecretState.h"]}
+    "secret-state-transport": {"requires": [], "roadmap": {"system": "gameplay", "id": "secret-state-transport"}, "api_paths": ["libraries/include/aiverselib/mechanics/SecretState.h"]},
+    "gameplay-lua-to-cpp": {"requires": [], "roadmap": {"system": "gameplay", "id": "gameplay-lua-to-cpp"}, "api_paths": ["engine/game/GameCore.h", "engine/game/Native.h", "engine/game/Script.h"]},
+    "a05s-30fps": {"requires": [], "roadmap": {"system": "render", "id": "a05s-30fps"}, "api_paths": ["engine/render/NereidMobileLite.h"]}
   },
   "claims": []
 }

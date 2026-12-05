@@ -785,6 +785,7 @@ bool Workspace::openGame(const std::string& idOrDir, std::string* err) {
     if (!project.load(dir, err)) return false;
     ++projectLifetime_; // includes reopening the same project
     buildingGraphDiagnosticsProvider={}; // never expose the previous project's runtime
+    buildingModuleProvider={};
     {   // recent projects (shared with aiversemcp); the engine's own templates aren't user projects
         const std::string tpl = fs::weakly_canonical(fs::path(gamesDir()), ec).string();
         const bool isTemplate = dir.rfind(tpl, 0) == 0;
@@ -2124,9 +2125,13 @@ void Workspace::registerCoreOps() {
     // ---------------------------------------------------------------- build
     add("build_start", "Package the open game for a platform in the background: macos, ios, android, web, windows, linux, all. Poll build_status. "
         "A missing toolchain ends the build with exit code 3 and a log line AIVERSE_MISSING_TOOLCHAIN <target>: <ids> (toolchain_check / toolchain_install).",
-        R"({"properties": {"target": {"type": "string"}, "config": {"type": "string", "enum": ["Debug", "Release"]}, "installMissing": {"type": "boolean", "description": "install missing toolchains first, see toolchain_check"}}, "required": ["target"]})",
+        R"({"properties": {"target": {"type": "string"}, "config": {"type": "string", "enum": ["Debug", "Release"]}, "installMissing": {"type": "boolean", "description": "install missing toolchains first, see toolchain_check"}, "markup": {"type": "boolean", "description": "Debug build with MARKUP Send to Agent: uses the running Agent Bridge profile (tools/agent_bridge/run_bridge.py); refused for Release"}}, "required": ["target"]})",
         [this](const Json& p) {
-            startBuild(ps(p, "target"), ps(p, "config", "Release"), p.getBool("installMissing") ? "--install-missing" : "");
+            const bool markup = p.getBool("markup");
+            if (markup && ps(p, "config", "Debug") != "Debug") throw std::runtime_error("markup: MARKUP is Debug-only, never in Release");
+            std::string extra = p.getBool("installMissing") ? "--install-missing" : "";
+            if (markup) extra += std::string(extra.empty() ? "" : " ") + "--markup";
+            startBuild(ps(p, "target"), markup ? "Debug" : ps(p, "config", "Release"), extra);
             Json r = ok();
             r.set("summary", str("Сборка " + ps(p, "target") + " запущена"));
             return r;

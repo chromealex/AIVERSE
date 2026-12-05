@@ -291,6 +291,41 @@ void registerTerrainDetailOps(Workspace& ws) {
             return r;
         });
 
+    add("terrain_layer_tiling",
+        "Tiling of the visual terrain.layers textures (game.json / rules.json, game.json wins). stochastic=true samples the layer "
+        "through the shared sub-tile stochastic lattice (engine/render/StochasticTileSampling.h): sediment, gravel and sand maps "
+        "lose their visible tile period at every distance; contrast is kept. High ground-texture tier only (Medium/Low keep one "
+        "fetch per layer for mobile). Omit layer to list. Saved immediately; undoable through project history.",
+        R"({"properties": {"layer": {"type": "integer"}, "stochastic": {"type": "boolean"}}})",
+        [w, needMap](const Json& p) {
+            needMap();
+            const bool inManifest = w->project.manifest["terrain"]["layers"].isArray();
+            if (p.has("layer")) {
+                const Json layers = visualTerrain(*w)["layers"];
+                const int count = layers.isArray() ? int(layers.items().size()) : 0;
+                const int layer = int(p.getInt("layer", -1));
+                if (layer < 0 || layer >= std::min(count, 4)) throw std::runtime_error("layer must index terrain.layers (0..3)");
+                if (!p.has("stochastic")) throw std::runtime_error("stochastic (boolean) is required with layer");
+                Json q = Json::object();
+                q.set("path", str("terrain.layers[" + std::to_string(layer) + "].stochastic"));
+                q.set("value", Json::fromBool(p.getBool("stochastic", false)));
+                const Json applied = w->call(inManifest ? "set_manifest" : "rules_set", q);
+                if (!applied.getBool("ok", true)) return applied;
+            }
+            Json r = Json::object(), list = Json::array();
+            const Json layers = visualTerrain(*w)["layers"];
+            if (layers.isArray()) for (auto& l : layers.items()) {
+                Json e = Json::object();
+                e.set("id", str(l.getStr("id")));
+                e.set("stochastic", Json::fromBool(l.getBool("stochastic", false)));
+                list.push(e);
+            }
+            r.set("ok", Json::fromBool(true));
+            r.set("source", str(inManifest ? "game.json" : "rules.json"));
+            r.set("layers", list);
+            return r;
+        });
+
     add("terrain_paint_material",
         "Paint a terrain material layer (index 0..3 of the visual terrain.layers) at detail resolution: soft brush at x, y (world units, "
         "fractions allowed), radius in world units, strength 0..1, hardness 0..1; 'points' for a stroke. Creates the detail layer (scale 4) "

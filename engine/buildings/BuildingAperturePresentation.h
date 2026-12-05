@@ -22,6 +22,9 @@ struct BuildingApertureVisualAsset {
     // The model represents one half of a two-panel opening.
     bool slidesAlongX=true;
     Fixed halfTravel{};
+    // Operable window: both halves rise together by `rise` (sash height).
+    bool vertical=false;
+    Fixed rise{};
 };
 struct BuildingApertureLeafPose {
     std::string socketId;
@@ -40,9 +43,11 @@ struct BuildingApertureVisualFrame {
 
 inline std::unique_ptr<render::Model> buildingApertureLeafModel(
     const world::Bounds& bounds,bool slidesAlongX,
-    const BuildingStyle& style,const std::string& name){
-    const int material=style.structure.plate>=0?
-        style.structure.plate:style.shell;
+    const BuildingStyle& style,const std::string& name,
+    BuildingFeatureKind kind=BuildingFeatureKind::PersonnelDoor){
+    const bool window=kind==BuildingFeatureKind::Window;
+    const int material=window&&style.window.glass>=0?style.window.glass:
+        style.structure.plate>=0?style.structure.plate:style.shell;
     if(material<0||size_t(material)>=style.materials.size())
         return {};
     const auto dimension=[](Fixed a,Fixed b){
@@ -55,7 +60,18 @@ inline std::unique_ptr<render::Model> buildingApertureLeafModel(
     const float sx=slidesAlongX?width*0.5f:width;
     const float sz=slidesAlongX?depth:depth*0.5f;
     buildingStyleDetail::Mesher mesher(1);
-    mesher.box(0,0.f,0.f,0.f,sx,height,sz);
+    if(window){
+        // A 0.12 m glazed sash centred in the wall slab: it encloses the
+        // 0.05 m static upper pane when raised (no coplanar faces).
+        const float t=0.12f;
+        if(slidesAlongX){
+            const float o=std::max(0.f,(depth-t)*0.5f);
+            mesher.box(0,0.f,0.f,o,sx,height,std::min(depth,o+t));
+        }else{
+            const float o=std::max(0.f,(width-t)*0.5f);
+            mesher.box(0,o,0.f,0.f,std::min(width,o+t),height,sz);
+        }
+    }else mesher.box(0,0.f,0.f,0.f,sx,height,sz);
     StyledStructure shell;
     shell.mesh.materials={style.materials[size_t(material)]};
     shell.mesh.vertices=std::move(mesher.v);
@@ -107,9 +123,11 @@ public:
             entry.asset.socketId=pose.socketId;
             entry.asset.slidesAlongX=dx>=dz;
             entry.asset.halfTravel=(entry.asset.slidesAlongX?dx:dz)/2;
+            entry.asset.vertical=pose.kind==BuildingFeatureKind::Window;
+            entry.asset.rise=pose.bounds.max.y-pose.bounds.min.y;
             entry.asset.leaf=buildingApertureLeafModel(
                 pose.bounds,entry.asset.slidesAlongX,style,
-                "building-aperture-"+pose.socketId);
+                "building-aperture-"+pose.socketId,pose.kind);
             if(!entry.asset.leaf){
                 if(error)*error="Could not build CPU aperture leaf model";
                 return false;
@@ -221,7 +239,14 @@ public:
             for(uint8_t side=0;side<2;++side){
                 const Fixed shift=e.asset.halfTravel*e.visualOpening;
                 Vec3 position=e.pose.bounds.min;
-                if(e.asset.slidesAlongX){
+                if(e.asset.vertical){
+                    // Same geometry as BuildingDualLeafOwner::leafBounds.
+                    position.y+=e.asset.rise*e.visualOpening;
+                    if(side==1){
+                        if(e.asset.slidesAlongX)position.x+=e.asset.halfTravel;
+                        else position.z+=e.asset.halfTravel;
+                    }
+                }else if(e.asset.slidesAlongX){
                     position.x+=side==0?-shift:e.asset.halfTravel+shift;
                 }else{
                     position.z+=side==0?-shift:e.asset.halfTravel+shift;

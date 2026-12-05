@@ -1,7 +1,7 @@
 // Drawing one object: model choice (variant, LOD, construction / damage stage), placement,
 // baked or posed skinning, dissolve, selection outline, attachments on sockets, effect anchors;
 // projectiles leaving muzzles; building ghosts and previews for portraits / editor.
-#include "GameView.h"
+#include "GameViewParts.h"
 #include "engine/render/CameraModelSnapshot.h"
 #include "GamePreviewRenderProvider.h"
 #include "GamePreviewResourceProvider.h"
@@ -39,7 +39,7 @@ bool GameView::effectNodeOf(Entity e, const std::string& node, mat4& frame) cons
         else if(size_t(index)<choice.model->bindWorld.size())frame=frame*choice.model->bindWorld[size_t(index)];
         else return false;
     }
-    if(planets_.active()) {
+    if(planets_->active()) {
         if(st.last.body!=planetCam_.body())return false;
         const auto p=frame.transformPoint({0,0,0});
         const auto local=pframe_.dirToWorld(p-bodyToView(st.last.body,{0,0,0}));
@@ -329,7 +329,7 @@ void GameView::drawObject(Renderer3D& r, EntityAnim& st, const SceneObject& o, f
     if (tintOverride) { d.tint = *tintOverride; d.flags = kDrawNoCastShadow; d.flash = 0; d.dissolve = 0; }
     // The editor explicitly enables mesh outlines for its selection, independent
     // of game overlay configuration. Hover remains controlled by game overlays.
-    const bool sel = o.selected && (outline_ || overlays_.outlineSelected()), hov = o.hovered && overlays_.outlineHovered();
+    const bool sel = o.selected && (outline_ || overlays_->outlineSelected()), hov = o.hovered && overlays_->outlineHovered();
     if (outline_ && !st.dead && !tintOverride && (sel || hov)) {
         const float3 c = sel ? float3{0.25f, 0.62f, 1.0f} : float3{0.8f, 0.8f, 0.8f};
         d.outline = {c.x, c.y, c.z, 0.03f * std::max(1.0f, k)};
@@ -547,7 +547,7 @@ void GameView::drawGhost(Renderer3D& r, uint16_t type, float3 pos, bool ok, cons
     // Flat-ground, rigid ghost with a single resolved model: the host
     // supplies model assets and placement height, while View owns model
     // submission. Complex animation/planet/attachments retain legacy.
-    if(!planets_.active() && type<looks_.size()) {
+    if(!planets_->active() && type<looks_.size()) {
         loadType(type);
         const auto& look=looks_[type];
         view_adapter::StaticPreviewModel spec;
@@ -585,7 +585,7 @@ void GameView::drawGhost(Renderer3D& r, uint16_t type, float3 pos, bool ok, cons
             o.owner=description.owner;
             o.pos=description.position;
             const float4 tint=description.tint;
-            if(planets_.active()) {
+            if(planets_->active()) {
                 mat4 place;
                 if(planetPlacement(o,place))
                     drawObject(r,ghost,o,0,1,&tint,&place);

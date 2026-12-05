@@ -99,6 +99,10 @@ struct BuildingFeature {
     bool safetyCage=true;
     bool roofAccess=true;
     float landingDepth=0.f; // 0 = automatic ARCHON landing (1.2m residential, 1.8m public-u)
+    // Windows only (append-only default): a runtime-operable sash. The lower
+    // sash slides up behind the fixed upper pane; `open` is its initial pose.
+    // Doors, gates and the sliding roof are always runtime-operable.
+    bool operable=false;
 };
 enum class FunctionalRoofProfile : uint8_t { Flat, Gable, Shed, Barrel, Hip, Dome, Terrace, Pagoda };
 enum class BuildingInteriorProfile : uint8_t { None, Residential, Office, Industrial, Commercial, Mixed };
@@ -233,6 +237,7 @@ struct BuildingGraphSocket {
     float wallPlane=-1.f;
     uint32_t floor=0;
     float openingBottom=.24f; // closed door lower edge in building-local metres
+    bool operable=false;      // window with a runtime sash (doors/gates/roof are implicit)
 };
 inline float buildingSocketWallPlane(const BuildingGraphSocket& s,float W,float D){
     if(s.wallPlane>=0.f)return s.wallPlane;
@@ -427,6 +432,8 @@ inline std::string validateFunctionalRecipe(const FunctionalBuildingRecipe& reci
            (f.positionZ<0.f&&f.positionZ!=-1.f)||
            f.spacing<0.35f||f.spacing>8.f)
             return "Invalid feature count, placement, spacing or open fraction";
+        if(f.operable&&f.kind!=BuildingFeatureKind::Window)
+            return "Only windows take the operable flag; doors, gates and roofs are always operable";
         const bool isExteriorClimb=f.kind==BuildingFeatureKind::FireEscape||f.kind==BuildingFeatureKind::Ladder;
         const bool wallFeature=f.kind!=BuildingFeatureKind::SlidingRoof&&f.kind!=BuildingFeatureKind::Stairs&&f.kind!=BuildingFeatureKind::Elevator&&!isExteriorClimb;
         const int lineCount=int((f.side==BuildingFeatureSide::Front||f.side==BuildingFeatureSide::Back)?recipe.roomsZ:recipe.roomsX);
@@ -1057,6 +1064,7 @@ inline BuildingStructureGraph buildFunctionalStructureGraph(
         // never protrude beyond the recipe's exact final model envelope.
         for(const auto& hole:row){
             if(hole.value.open>=0.9999f)continue; // leaves are fully retracted
+            if(hole.value.operable)continue;      // a window sash travels vertically inside its own frame
             const float retract=hole.value.width*0.5f*hole.value.open;
             if(hole.start-retract<0.f||hole.end+retract>length||
                ((shaped||line!=outer)&&!fitsSpan(hole.start-retract,hole.end+retract,0.f))){
@@ -1065,12 +1073,14 @@ inline BuildingStructureGraph buildFunctionalStructureGraph(
             }
         }
         const auto wallSection=[&](BuildingGraphPart type,float a,float b,
-                                    float bottom,float top,uint32_t owner=UINT32_MAX){
+                                    float bottom,float top,uint32_t owner=UINT32_MAX,
+                                    bool thin=false,float interior=0.f){
             if(b-a<0.0001f||top-bottom<0.0001f)return;
             // Window panes are a thin separate solid, not an opaque
-            // full-thickness wall painted like glass.
-            const float t=type==BuildingGraphPart::WindowPane?0.05f:wall;
-            const float inset=(wall-t)*0.5f;
+            // full-thickness wall painted like glass. An operable sash is a
+            // thin moving leaf offset toward the interior behind the fixed pane.
+            const float t=(type==BuildingGraphPart::WindowPane||thin)?0.05f:wall;
+            const float inset=(wall-t)*0.5f+interior;
             for(const auto& span:spans){
             const float lo=std::max(a,span[0]),hi=std::min(b,span[1]);
             if(hi-lo<.0001f)continue;
@@ -1162,7 +1172,17 @@ inline BuildingStructureGraph buildFunctionalStructureGraph(
             wallSection(BuildingGraphPart::Trim,hole.start-frame,hole.start,bottom,top,hole.feature);
             wallSection(BuildingGraphPart::Trim,hole.end,hole.end+frame,bottom,top,hole.feature);
             wallSection(BuildingGraphPart::Trim,hole.start-frame,hole.end+frame,top,top+0.15f,hole.feature);
-            if(window){
+            if(window&&hole.value.operable){
+                // Double-hung sash: the upper pane is static glazing; the lower
+                // sash is a movable leaf (runtime-owned like a door leaf) that
+                // slides up behind it by `open` of its own height.
+                const float y0=bottom+0.06f,y1=top-0.06f,mid=(y0+y1)*0.5f;
+                const float lift=(mid-y0)*hole.value.open;
+                wallSection(BuildingGraphPart::WindowPane,hole.start+0.06f,hole.end-0.06f,
+                            mid,y1,hole.feature);
+                wallSection(BuildingGraphPart::DoorLeaf,hole.start+0.06f,hole.end-0.06f,
+                            y0+lift,mid+lift,hole.feature,true,0.06f);
+            }else if(window){
                 wallSection(BuildingGraphPart::WindowPane,hole.start+0.06f,hole.end-0.06f,
                             bottom+0.06f,top-0.06f,hole.feature);
             }else{
@@ -1182,7 +1202,8 @@ inline BuildingStructureGraph buildFunctionalStructureGraph(
             graph.sockets.push_back({(window?"window/":"entrance/")+std::to_string(hole.feature)+"/"+
                 std::to_string(hole.copy),hole.value.kind,BuildingFeatureSide(side),
                 hole.feature,hole.copy,px,window||upperDoor?bottom:0.f,pz,
-                hole.value.width,hole.value.height,0.f,hole.value.open,plane,hole.value.floor,bottom});
+                hole.value.width,hole.value.height,0.f,hole.value.open,plane,hole.value.floor,bottom,
+                window&&hole.value.operable});
             cursor=hole.end;
         }
         wallSection(BuildingGraphPart::Wall,cursor,length,wallBottom,wallTop);

@@ -2152,7 +2152,7 @@ colours per cell kind, plateaus with sharp cliff walls, ramps, soft colour trans
 "terrain": {
   "layers": [                                   // up to 4 tiling splat layers (world-space, mipmapped, wrap)
     {"id": "snow",  "texture": "textures/terrain/snow_repeat.png", "normal": "textures/terrain/snow_n_repeat.png", "scale": 6, "tint": [1, 1, 1]},
-    {"id": "earth", "texture": "textures/terrain/earth_repeat.png", "scale": 4}
+    {"id": "earth", "texture": "textures/terrain/earth_repeat.png", "scale": 4, "stochastic": true}
   ],
   "cells": {"grass": {"layer": "snow", "color": [0.9, 0.93, 0.97]},  // layer id, or {layer, color (vertex colour override)}
             "sand": "earth", "ramp": "earth", "rock": "earth", "blocked": "earth", "lakebed": "earth", "shallows": "earth", "dug": "earth"},
@@ -2166,7 +2166,7 @@ colours per cell kind, plateaus with sharp cliff walls, ramps, soft colour trans
 
 | key | meaning |
 |---|---|
-| `layers` | splat layers (≤ 4): `texture` albedo (sRGB), optional `normal` (tangent-space, +Y up), `scale` world units per repeat, `tint`. Loaded with `TextureCache::resolve(path, …, tiling)`: **never taken from an atlas page** (name them `*_repeat.png` so the packer skips them too) |
+| `layers` | splat layers (≤ 4): `texture` albedo (sRGB), optional `normal` (tangent-space, +Y up), `scale` world units per repeat, `tint`, `stochastic` (default false: on the High tier the layer is sampled through the shared sub-tile stochastic lattice, `engine/render/StochasticTileSampling.h`, so sediment / gravel / sand maps show no tile period at any distance; contrast is kept; Medium / Low unchanged; MCP `terrain_layer_tiling`). Loaded with `TextureCache::resolve(path, …, tiling)`: **never taken from an atlas page** (name them `*_repeat.png` so the packer skips them too) |
 | `cells` | cell kind → layer id or index; kinds: `grass` (.), `sand` (, no-build), `ramp` (/), `rock` (R), `blocked` (#), `lakebed` (~), `shallows` (=), `dug` (diggable rock floor). `color` overrides the vertex colour of the kind on every tier |
 | `cliff` | texture on cliff walls and steep slopes (Medium: one projection, High: triplanar + normal map) |
 | `water.mode` | `sheet` = one plane under the whole map (classic, default for cliff-level maps), `bodies` = each connected water area gets its own surface just below its lowest shore (lakes on plateaus, valleys of heightfield maps; default for heightfield maps), `auto` |
