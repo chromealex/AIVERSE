@@ -385,7 +385,7 @@ def cmd_start(args):
     wake = wake_command(args.wake, home, engine)
     try:
         server = gateway.serve(args.bind or host, port, str(cert), str(key), str(home / "bridge.db"),
-                               wake_argv=wake, home=str(home), verbose=not args.quiet)
+                               wake_argv=wake, home=str(home), verbose=True)
     except OSError as e:
         raise SystemExit("Cannot listen on port %d (%s). Another bridge running? Use --port." % (port, e.strerror))
     private_write(home / "bridge.pid", str(os.getpid()))
@@ -482,7 +482,7 @@ def main():
     s.add_argument("--wake", help="'claude' (Claude Code CLI) or a command run on new feedback (no shell)")
     s.add_argument("--no-pair", action="store_true", help="Do not create a pairing code at start")
     s.add_argument("--code-file", help="Write the pairing code to this private file instead of only printing it")
-    s.add_argument("--quiet", action="store_true", help="No banner and no request lines (automation)")
+    s.add_argument("--quiet", action="store_true", help="No banner (automation); request lines stay")
     s.set_defaults(func=cmd_start)
     pr = sub.add_parser("pair", help="New single-use pairing code (fresh session if the old one is paired)")
     pr.add_argument("--ttl", type=int, default=SESSION_TTL)

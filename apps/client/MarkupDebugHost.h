@@ -871,6 +871,8 @@ private:
         case 1:
             if(!key_.valid()||!texture_.valid())return;
             if(bridge_.paired()){e2eNext(3,"captured; already paired");return;}
+            // Acceptance over USB (adb reverse) when the phone is not on the computer's LAN: same TLS/CA.
+            if(const char* o=std::getenv("AIVERSE_BRIDGE_ORIGIN_E2E");o&&*o&&!bridge_.setOrigin(o)){e2eFail("bad origin override");return;}
             if(const char* c=std::getenv("AIVERSE_BRIDGE_PAIR_CODE");c&&*c) {
                 const std::string code=c;
 #if defined(_WIN32)
@@ -879,7 +881,7 @@ private:
                 unsetenv("AIVERSE_BRIDGE_PAIR_CODE");
 #endif
                 if(!bridge_.pair(code)){e2eFail("pair request not started");return;}
-                e2eNext(2,"captured frame; pairing with the bridge at",bridge_.origin());
+                e2eNext(2,"captured frame; pairing with the bridge");
             } else e2eFail("no pairing code in AIVERSE_BRIDGE_PAIR_CODE");
             return;
         case 2:
