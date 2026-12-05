@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -27,7 +28,97 @@ def checkout_errors(root, head="HEAD", clean=True):
     except (OSError, subprocess.CalledProcessError):
         return ["cannot verify Git checkout"]
 
-def validate_report(report, root, verify_git=False):
+# Paths that may change after a test without invalidating it: records about features and tests
+# (manifests, handoffs, evidence) and the two shared status registries that every feature edits
+# (roadmap and feature policy). The registries are checked on HEAD by feature_policy readiness,
+# not by a recorded test run.
+RECORD_FOLDERS = ("docs/features/", "docs/agent-handoffs/", "docs/handoffs/", "docs/handoff/", "docs/evidence/")
+RECORD_FILES = ("docs/devlog/systems.json", "docs/agents/feature-policy.json")
+
+def is_record(path):
+    return path.startswith(RECORD_FOLDERS) or path in RECORD_FILES
+# A SHA quoted in a commit message must be at least this long to identify the tested commit.
+MIN_RECORDED_SHA = 9
+_message_cache = {}
+
+def _git_ok(root, *args, env=None):
+    return subprocess.run(["git", *args], cwd=root, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL, env=env).returncode == 0
+
+def _git_out(root, *args, env=None):
+    return subprocess.run(["git", *args], cwd=root, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          text=True, env=env, check=True).stdout
+
+def recorded_in_history(root, sha):
+    """True when a commit message reachable from HEAD names the SHA (squash records)."""
+    key = (str(Path(root).resolve()), _git_out(root, "rev-parse", "HEAD").strip())
+    if key not in _message_cache:
+        text = _git_out(root, "log", "--format=%B", "HEAD")
+        _message_cache[key] = set(re.findall(r"(?<![0-9a-f])[0-9a-f]{%d,40}(?![0-9a-f])" % MIN_RECORDED_SHA, text))
+    names = _message_cache[key]
+    return any(sha.startswith(name) for name in names if len(name) >= MIN_RECORDED_SHA)
+
+def provenance(root, sha):
+    """How the tested commit is linked to the checked-out history, or None when it is not.
+
+    ancestor: the commit is in HEAD's history (merge or fast-forward).
+    published: the commit is on a fetched origin branch (the source branch of a squash).
+    recorded: a commit message in HEAD's history names the commit (squash record).
+    The commit object itself must exist locally in every case, because the tree is compared next.
+    """
+    if not _git_ok(root, "cat-file", "-e", sha + "^{commit}"):
+        return None
+    if _git_ok(root, "merge-base", "--is-ancestor", sha, "HEAD"):
+        return "ancestor"
+    if _git_out(root, "for-each-ref", "--contains", sha, "--count=1", "--format=%(refname)", "refs/remotes/origin/").strip():
+        return "published"
+    if recorded_in_history(root, sha):
+        return "recorded"
+    return None
+
+def freshness_paths(root, report, scope):
+    """Code paths whose content must be identical in the tested commit and HEAD.
+
+    The feature's declared changed_paths plus repository files named in the test command,
+    minus evidence-only records. None means no code scope was declared: compare the whole tree.
+    """
+    if scope is None:
+        return None
+    paths = {p for p in scope if isinstance(p, str) and not is_record(p)}
+    for arg in report.get("argv") or []:
+        if not isinstance(arg, str) or not arg or arg.startswith("-") or len(arg) > 1024 or re.search(r"[\s$*?]", arg) \
+                or Path(arg).is_absolute() or ".." in Path(arg).parts or is_record(arg):
+            continue
+        try:
+            if (Path(root) / arg).is_file():
+                paths.add(Path(arg).as_posix())
+        except OSError:
+            continue
+    return sorted(paths) or None
+
+LANDING_WINDOW = 40
+_landing_cache = {}
+
+def landing(root, sha, paths):
+    """Diagnostic for stale evidence: the first first-parent commit of HEAD whose feature paths
+    equal the tested commit's (where the tested code entered main) and how many later first-parent
+    commits changed those paths. Returns (None, None) when no commit in the window matches."""
+    key = (str(Path(root).resolve()), sha, tuple(paths))
+    if key not in _landing_cache:
+        env = dict(os.environ, GIT_LITERAL_PATHSPECS="1")
+        when = int(_git_out(root, "show", "-s", "--format=%ct", sha).strip())
+        candidates = _git_out(root, "log", "--first-parent", "--reverse", "--format=%H", f"--since=@{when - 86400}",
+                              "HEAD", "--", *paths, env=env).split()
+        found = next((c for c in candidates[:LANDING_WINDOW]
+                      if _git_ok(root, "diff", "--quiet", sha, c, "--", *paths, env=env)), None)
+        later = None
+        if found:
+            later = len(_git_out(root, "rev-list", "--first-parent", found + "..HEAD", "--", *paths, env=env).split())
+        _landing_cache[key] = (found, later)
+    return _landing_cache[key]
+
+def validate_report(report, root, verify_git=False, scope=None):
+    """Validate one test report; scope is the owning manifest's changed_paths (None: whole tree)."""
     if not isinstance(report, dict) or set(report) != {"sha", "argv", "exit_code", "log", "sha256"}:
         return ["invalid test report fields"]
     errors = []
@@ -37,16 +128,29 @@ def validate_report(report, root, verify_git=False):
     elif verify_git:
         errors.extend(checkout_errors(root))
         try:
-            if git(root, "rev-parse", sha + "^{commit}") != sha:
-                errors.append("tested SHA is not a commit")
-            # Evidence-only commits may follow a test, but relevant code may not change.
-            changed = git(root, "diff", "--name-only", "--no-renames", sha, "HEAD").splitlines()
-            stale = [p for p in changed if not p.startswith(("docs/features/", "docs/agent-handoffs/", "docs/evidence/"))]
-            if stale:
-                errors.append("tested tree differs from HEAD: " + ", ".join(stale[:10]))
-            subprocess.run(["git", "merge-base", "--is-ancestor", sha, "HEAD"], cwd=root, check=True)
+            link = provenance(root, sha)
+            if link is None:
+                if _git_ok(root, "cat-file", "-e", sha + "^{commit}"):
+                    errors.append("tested SHA is not reachable from HEAD or a remote branch and no commit in HEAD's history records it")
+                else:
+                    errors.append("tested SHA is not a commit in this clone")
+            else:
+                paths = freshness_paths(root, report, scope)
+                env = dict(os.environ, GIT_LITERAL_PATHSPECS="1")
+                changed = _git_out(root, "diff", "--name-only", "--no-renames", sha, "HEAD", "--",
+                                   *(paths or []), env=env).splitlines()
+                stale = [p for p in changed if not is_record(p)]
+                if stale:
+                    where = "whole tree" if paths is None else "feature paths"
+                    note = ""
+                    if paths is not None:
+                        found, later = landing(root, sha, paths)
+                        note = (f"; tested code landed in {found[:9]}, {later} later commit(s) changed these paths"
+                                if found else "; no main commit after the test has the tested feature paths")
+                    errors.append(f"tested tree differs from HEAD ({where}, {len(stale)} path(s){note}): "
+                                  + ", ".join(stale[:10]))
         except (OSError, subprocess.CalledProcessError):
-            errors.append("tested SHA is not a reachable ancestor")
+            errors.append("cannot verify tested SHA against Git history")
     argv = report["argv"]
     if not isinstance(argv, list) or not argv or not all(isinstance(x, str) and x.strip() for x in argv):
         errors.append("missing test command")
