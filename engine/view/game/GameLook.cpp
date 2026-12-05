@@ -1147,9 +1147,38 @@ bool GameView::publishLivePatchCpuTextures(size_t type,size_t choice,
     });
 }
 
+std::optional<render::Material> GameView::livePatchShaderMaterialCopy(size_t type,size_t choice,
+        const view::LiveAppearanceMaterialTarget& target) const {
+    if(activeStagedModels_||cameraPreparedCapture_)return {};
+    const auto current=graphMaterialTarget(type,choice,target.material);
+    if(!current||current->identity.publication!=target.publication||
+       current->identity.version!=target.version)return {};
+    const auto& live=looks_[type].models[choice];
+    const auto& materials=live.appearanceSnapshot?live.appearanceSnapshot->materials:live.materials;
+    const auto& m=materials[target.material];
+    if(m.shading!=render::ShadingModel::Pbr||m.alpha!=render::AlphaMode::Opaque||
+       m.transparent||m.coverageFringe||m.macroSurfaceRay)return {};
+    return m;
+}
+
+render::Renderer3D::PipelineWarmStatus GameView::warmLivePatchShaderMaterial(size_t type,size_t choice,
+        const view::LiveAppearanceMaterialTarget& target,const render::Material& candidate) {
+    using Status=render::Renderer3D::PipelineWarmStatus;
+    try {
+        if(!appearancePipelineValidator_||!livePatchShaderMaterialCopy(type,choice,target))
+            return Status::Failed;
+        const auto& live=looks_[type].models[choice];
+        auto materials=live.appearanceSnapshot?live.appearanceSnapshot->materials:live.materials;
+        materials[target.material]=candidate;
+        const NativeGraphCallbackScope callback(nativeGraphCallbackActive_);
+        return appearancePipelineValidator_(*live.model,materials);
+    }catch(...){return Status::Failed;}
+}
+
 bool GameView::restoreLivePatchMaterial(size_t type,size_t choice,
         const view::LiveAppearanceMaterialTarget& target,const render::Material& original) {
-    if(!livePatchMaterialCopy(type,choice,target)||!target.nextVersion())return false;
+    if((!livePatchMaterialCopy(type,choice,target)&&!livePatchShaderMaterialCopy(type,choice,target))||
+       !target.nextVersion())return false;
     return applyGraphMaterial(type,choice,target,[&](auto& live,auto& mirror,auto& model,
             auto& device,const auto& lease,auto&,std::string*) {
         if(!live||live->model!=&model||!lease.validFor(device)||!device.gpuHealthy()||
@@ -1159,6 +1188,9 @@ bool GameView::restoreLivePatchMaterial(size_t type,size_t choice,
         // Validate non-negative slots against this exact resident Model.
         for(int index:{original.baseTex,original.mrTex,original.normalTex,original.occlusionTex,
                       original.emissiveTex,original.teamTex})
+            if(index>=0&&(size_t(index)>=model.images.size()||
+                         model.images[size_t(index)].proceduralGraphRetired))return false;
+        for(int index:original.graphTextures)
             if(index>=0&&(size_t(index)>=model.images.size()||
                          model.images[size_t(index)].proceduralGraphRetired))return false;
         auto next=std::make_shared<view::AppearanceAssetRegistry::Asset>(*live);
