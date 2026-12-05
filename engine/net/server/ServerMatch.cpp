@@ -216,7 +216,7 @@ void Server::Impl::onInputFrame(Client& c, Room& r, ByteReader& rd) {
     std::vector<Command> ok;
     for (auto& cmd : f.commands) {
         if (ok.size() >= 64) break;   // flood guard: nobody issues more per tick
-        if (!cmd.player || (cfg.systemInputType && cmd.type==cfg.systemInputType)) continue; // server-owned only
+        if (!cmd.player || cmd.type==kSetSeatController || (cfg.systemInputType && cmd.type==cfg.systemInputType)) continue; // server-owned only
         if (std::find(m->slots.begin(), m->slots.end(), cmd.player) == m->slots.end()) continue; // not theirs
         if (r.hosted && !filterHostedCommand(r, *m, cmd, ok.size())) continue;
         if (cmd.units.size() > 2000) cmd.units.resize(2000);
@@ -236,6 +236,15 @@ void Server::Impl::onChecksum(Client& c, Room& r, ByteReader& rd) {
     Member* m = member(r, c.id);
     ChecksumMsg k;
     if (!m || !m->slot || !decode(rd, k) || k.tick > r.match->confirmedNext) return;
+    if(r.match->systemInput){
+        try{
+            const auto expected=r.match->systemInput->checksumAt(k.tick);
+            if(expected&&*expected!=k.hash){
+                log("room #%u system input disabled: confirmed reference mismatch at tick %u",r.id,k.tick);
+                r.match->systemInput.reset();
+            }
+        }catch(...){r.match->systemInput.reset();}
+    }
     // A resuming player re-simulates from the start and re-sends old checksums: compare them with
     // what everyone agreed on back then (this is how a resumed game is proven to be in sync).
     if (auto it = r.match->agreed.find(k.tick); it != r.match->agreed.end()) {
