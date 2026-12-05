@@ -104,7 +104,8 @@ void vehicleContactsAndSurfaces(const std::string& root) {
             auto v=vehiclesOf(*sim);out.minGap=fxMin(out.minGap,v[1].pos.z-v[0].pos.z);
             sim->world().eachExistingConst<vehicles::VehicleDrive>([&](Entity,const vehicles::VehicleDrive& c){out.maxPitch=fxMax(out.maxPitch,fxAbs(lib::mechanics::vehicleBody(c.controller).pitch));});
             if(i==ticks/2){auto bytes=sim->serialize();auto copy=simulation(rules,map);CHECK(copy->deserialize(bytes)&&copy->checksum()==sim->checksum());
-                for(int k=0;k<10;++k){actor::Input e;e.forward=1000;send(1,e);if(both)send(2,e);sim->step();twin->step();copy->step();}
+                auto all=[&](uint8_t slot,actor::Input e){e.sequence=++seq;e.viewTick=sim->tick();auto c=actor::command(slot,e);c.tick=sim->tick();sim->inject(c);twin->inject(c);copy->inject(c);};
+                for(int k=0;k<10;++k){actor::Input e;e.forward=1000;all(1,e);if(both)all(2,e);sim->step();twin->step();copy->step();}
                 CHECK(copy->checksum()==sim->checksum()&&twin->checksum()==sim->checksum());}
         }
         auto v=vehiclesOf(*sim);out.endGap=v[1].pos.z-v[0].pos.z;out.speedA=v[0].velocity.length();return out;
