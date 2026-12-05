@@ -2,6 +2,7 @@
 // for particle stages; the volume asset parser owns dense gas settings.
 #pragma once
 #include "SpectraVolumeAsset.h"
+#include "SpectraFunctionalGraph.h"
 #include "VfxGraph.h"
 #include "SpectraVolumetricParticleGraph.h"
 #include <map>
@@ -29,7 +30,8 @@ struct ParticleVolumeCoupling {
     bool valid()const{return between(drag,0,100)&&bounded(deposit,100)&&deposit.x>=0&&deposit.y>=0&&deposit.z>=0;}
 };
 struct PresentationGraph {
-    bool particles=false,volume=false;
+    bool particles=false,volume=false,functionalVolume=false;
+    functional::SceneFunctionalAsset functionalAsset;
     Json particleGraph;
     fx::EffectDef particleEffect;
     Asset volumeAsset;
@@ -40,6 +42,11 @@ inline bool compilePresentationGraph(const Json& graph,const Json& overrides,Pre
         std::vector<std::string>& errors,const fx::SdfResourceReader& reader={}){
     errors.clear();
     PresentationGraph next;
+    if(functional::hasFunctionalGraph(graph)){
+        std::string error;
+        if(!functional::compileFunctionalGraph(graph,overrides,next.functionalAsset,error)){errors.push_back(error);return false;}
+        next.functionalVolume=true;output=std::move(next);return true;
+    }
     if(!hasVolume(graph)){
         Json lowered;
         if(!lowerVolumetricParticleGraph(graph,lowered,next.particleMaterial,errors,reader)||
@@ -175,7 +182,7 @@ inline bool compilePresentationGraph(const Json& graph,const Json& overrides,Pre
 // topology and metadata are preserved. Presets are starting values, not baked VFX.
 inline bool appendPreset(Json& graph,std::string_view preset,std::string& error){
     if(graph.getInt("version")!=2||!graph["nodes"].isArray()||!graph["links"].isArray()||
-       !graph["outputs"].isArray()||hasVolume(graph)||graph["nodes"].size()>250||graph["links"].size()>507||
+       !graph["outputs"].isArray()||hasVolume(graph)||functional::hasFunctionalGraph(graph)||graph["nodes"].size()>250||graph["links"].size()>507||
        graph["outputs"].size()>=16){error="Graph cannot admit a volume branch";return false;}
     if(preset!="fire"&&preset!="smoke"&&preset!="magic"&&preset!="fog"&&preset!="explosion"&&preset!="trail"){
         error="Unknown volume preset";return false;
