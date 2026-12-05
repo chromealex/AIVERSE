@@ -4,6 +4,9 @@
   "owner": "libraries",
   "changed_paths": [
     "CMakeLists.txt",
+    "apps/editor/core/DeviceLinkOps.cpp",
+    "apps/editor/core/DeviceLinkOps.h",
+    "apps/editor/core/Workspace.cpp",
     "docs/devicelink.md",
     "libraries/catalog.json",
     "libraries/devices/profiles/app-readings.json",
@@ -60,8 +63,10 @@
     },
     "mcp": {
       "status": "not_run",
-      "note": "Planned stage 2: devicelink_profile_check and devicelink_decode tools to validate a profile against a captured upload.",
-      "evidence": []
+      "note": "devicelink_profile_check and devicelink_decode registered in Workspace (apps/editor/core/DeviceLinkOps.cpp); syntax-checked only, aiversemcp audit not run.",
+      "evidence": [
+        "apps/editor/core/DeviceLinkOps.cpp"
+      ]
     },
     "studio": {
       "status": "not_run",
@@ -144,7 +149,10 @@
     "skills": [
       "aiverse-devicelink"
     ],
-    "mcp_tools": [],
+    "mcp_tools": [
+      "devicelink_profile_check",
+      "devicelink_decode"
+    ],
     "studio_panels": [],
     "studio_methods": []
   },

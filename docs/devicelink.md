@@ -47,6 +47,11 @@ phone's own beacon ranging.
 lead by `hysteresisDb` for `dwellMs`; a device heard by no fresh receiver for `staleMs` is lost. Integer math, so
 replaying the same ordered sightings reproduces the same transitions. This is "which room", not trilateration.
 
+## MCP
+
+`devicelink_profile_check {profiles?, shipped?}` validates profiles and lists their IDs; `devicelink_decode {envelope,
+body, receiver?, timeMs?, profiles?}` decodes one captured upload. Use them to finish a vendor profile from a capture.
+
 ## Status
 
 Stage 1: library and Linux unit tests (`library_devicelink`). Not yet: Mac/Windows runs, MCP and Studio profile
