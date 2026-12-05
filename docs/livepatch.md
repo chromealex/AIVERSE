@@ -340,3 +340,16 @@ Tests: tests/livepatch/relaunch.cpp (CMake livepatch_relaunch): the old build (g
 
 Not covered yet: a device run on the Galaxy A05s (needs a Mac job with the Android Debug build and adb), iOS on a device, a gameplay-Lua preview owner, and MARKUP drawing the parity report in the rebuilt build (it is a file and a log line).
 
+
+## Stage 37 — Web: relaunch path (side modules measured separately)
+
+Decision for now: a Web build uses the Stage 36 relaunch path; it does not load code. Reasons, before any measurement:
+- Release HTML5 exports are built with `-Oz` and LTO across every library (index.wasm 14.95 → 8.34 MB measured on skirmish) and must meet the fast-startup contract. Emscripten dynamic linking needs every object compiled position-independent (`-fPIC`). With `MAIN_MODULE=1` the main module keeps and exports every symbol, so dead-code removal is lost. With `MAIN_MODULE=2` every engine C++ symbol that a project module uses (Json, GameCore, Simulation, libc++) must be exported by name.
+- LivePatch is Debug-only, so this cost would apply only to Debug web builds. Even there it means a second engine build flavour and a toolchain identity branch for NativeAbi.h. It has not been justified by a measurement yet.
+- Mac job `49-livepatch-stage37-web-probe.sh` measures the size overhead of static `-Oz`/LTO against `MAIN_MODULE=2` and `MAIN_MODULE=1` with a side module on the same code, and whether `dlopen` of the side module works. The job uses an installed emsdk only, so it reports "not found" when the Mac has none. If the overhead turns out acceptable for Debug-only web builds, a later stage can add the `code:<id>` path for Web through `dlopen` with an emscripten toolchain identity.
+
+Relaunch on Web and other same-package rebuilds: when the owner chooses "Rebuild and check from this tick", the client also writes the bundle to its own user data, `<user data>/livepatch/relaunch.lprl`:
+- On Web this is IndexedDB through IDBFS, written with `platform::syncUserData`.
+- On Android and iOS it is the app data, which survives `adb install -r` of the same package.
+
+A rebuilt Debug build served from the same origin, or installed over the same package, restores it at start (Stage 36 restore path) without an adb copy. A bundle written by the same build SHA (the old build restarted before the rebuild) is left in place for the rebuilt build and is not consumed. The bridge upload remains the agent's copy, and `relaunch.py android-deploy` still covers clean installs.

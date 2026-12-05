@@ -118,6 +118,9 @@ int aiverseMain(int argc, char** argv) {
     });
     cb.frame = [](gfx::Device& d,double dt) {
         markupDevice=&d;
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        if(g_client)g_client->setLivePatchBuild(AIVERSE_BRIDGE_BUILD);
+#endif
         if (!markup.frame(d,dt)) {
             if(markup.refreshRequested()) {
                 const bool verified=g_client->renderPausedPresentation(d);

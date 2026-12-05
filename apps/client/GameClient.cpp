@@ -2014,7 +2014,20 @@ std::optional<std::string> GameClient::livePatchRelaunchBundle(const livepatch::
     in.close();
     std::error_code ec;std::filesystem::remove(path,ec);
     slotsDirty_=true;
-    return livepatch::encodeRelaunch(b,&why);
+    auto bytes=livepatch::encodeRelaunch(b,&why);
+    // Stage 37: also keep it in this app's own user data (Web: IndexedDB through IDBFS; Android/iOS: app data that
+    // survives a reinstall of the same package), where the rebuilt build at the same origin/package restores it.
+    // The bridge upload stays the authoritative copy for the agent.
+    if(bytes) {
+        std::error_code ec;
+        const auto local=std::filesystem::path(platform::userDataDir())/"livepatch"/"relaunch.lprl";
+        std::filesystem::create_directories(local.parent_path(),ec);
+        std::ofstream out(local,std::ios::binary|std::ios::trunc);
+        out.write(bytes->data(),std::streamsize(bytes->size()));
+        out.close();
+        platform::syncUserData();
+    }
+    return bytes;
 }
 
 void GameClient::livePatchRelaunchStep() {
@@ -2047,9 +2060,11 @@ void GameClient::livePatchRelaunchStep() {
             std::ifstream in(livePatchRelaunchPath_,std::ios::binary);
             bytes.assign(std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>());
         }
-        std::filesystem::rename(livePatchRelaunchPath_,done,ec);
         std::string why;
         auto bundle=livepatch::decodeRelaunch(bytes,&why);
+        // Written by this very build (restarted before the rebuild): keep it for the rebuilt build.
+        if(bundle&&!livePatchBuild_.empty()&&bundle->buildSha==livePatchBuild_)return;
+        std::filesystem::rename(livePatchRelaunchPath_,done,ec);
         if(!bundle){report.set("error",Json::string(why));writeReport(report);return;}
         const std::string slot="livepatch-relaunch";
         const auto dir=std::filesystem::path(saveDir())/"matches";

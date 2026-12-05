@@ -277,6 +277,9 @@ public:
     bool renderPausedPresentation(gfx::Device& dev);
     bool pausedPresentationFault() const noexcept {return pausedPresentationFault_;}
     std::unique_ptr<livepatch::Adapter> makeLivePatchMaterialAdapter(livepatch::Kind kind);
+    // Stage 36/37: identity of this build (Agent Bridge build SHA, Debug). A relaunch bundle written by this same
+    // build is left in place for the rebuilt build instead of being restored here.
+    void setLivePatchBuild(const char* sha){if(livePatchBuild_.empty()&&sha)livePatchBuild_=sha;}
     // LivePatch Stage 36 (devices that never load code): the relaunch bundle of a Logic proposal at the paused
     // tick, with the preview parity trace from the same snapshot (the preview is never persisted).
     std::optional<std::string> livePatchRelaunchBundle(const livepatch::Envelope&, const std::vector<std::uint8_t>& payload,
@@ -316,7 +319,7 @@ private:
     void livePatchRelaunchStep();
     bool livePatchRelaunchChecked_=false,livePatchRelaunchRestoring_=false;
     std::optional<livepatch::RelaunchBundle> livePatchRelaunch_;
-    std::string livePatchRelaunchPath_;
+    std::string livePatchRelaunchPath_,livePatchBuild_;
     livepatch::CpuTextureJob livePatchCpuTexture_;
     std::uint64_t livePatchTextureGeneration_=0;
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchTexture(
