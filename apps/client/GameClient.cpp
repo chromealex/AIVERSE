@@ -1137,7 +1137,12 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         quality_.reset(int(r3d_->shadowQuality()), int(r3d_->lights.quality()), int(r3d_->materialQuality()));
         // resolution steps after the tiers where the platform can change the render size at run time (Android);
         // every match starts at the device's default resolution
-        quality_.setResolutionSteps(platform::setRenderScaleFactor(1.0f) ? render::QualityGovernor::kResolutionLevels - 1 : 0);
+        // Opt-in (AIVERSE_RESOLUTION_GOVERNOR=1) until it has device evidence: the a05s-30fps branch APK with the
+        // rung on by default crashed on every launch on the Galaxy A05s (GLES and Vulkan, during map load), and a weak
+        // GPU starts at the floor tiers, so the rung was the first step the governor took.
+        static const bool resolutionRung = [] { const char* e = std::getenv("AIVERSE_RESOLUTION_GOVERNOR"); return e && *e == '1'; }();
+        quality_.setResolutionSteps(resolutionRung && platform::setRenderScaleFactor(1.0f) ?
+                                    render::QualityGovernor::kResolutionLevels - 1 : 0);
     } catch (const std::exception& e) {
         error_ = e.what(); return false;
     }
