@@ -1,7 +1,8 @@
-import {useState,useRef,type PointerEvent} from 'react';
+import {useState,useRef,useEffect,type PointerEvent} from 'react';
 import {StudioAlert,StudioButton,StudioInput,StudioSelect} from '../ui';
 import {addRecord,activePartCount,curveValue,functionalProperties,isRecord,maskShapes,partShapes,
   readFunctionalDraft,removeRecord,replaceRecord,spatialMove,vector3,type FunctionalDraft,type RecordValue} from './spectraFunctionalModel';
+import SpectraFunctionalGizmo from './SpectraFunctionalGizmo';
 import './SpectraFunctionalInspector.css';
 
 type Change=(key:string,value:unknown)=>void;
@@ -78,16 +79,41 @@ export default function SpectraFunctionalInspector({properties,disabled,apply}:{
   const [draft,setDraft]=useState(()=>readFunctionalDraft(properties));
   const [tab,setTab]=useState<'definition'|'parts'|'masks'>('parts');
   const [index,setIndex]=useState(0),[seconds,setSeconds]=useState(2.1),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+  const [liveApply,setLiveApply]=useState(false),[gizmo3D,setGizmo3D]=useState(true);
+  const attempted=useRef(''),inFlight=useRef(false);
+  const sourceSignature=JSON.stringify(properties);
+  const original=readFunctionalDraft(properties);
+  const baseSignature=original?JSON.stringify(functionalProperties(original)):'';
+  const draftSignature=draft?JSON.stringify(functionalProperties(draft)):'';
+  const locked=disabled||busy,dirty=!!draft&&draftSignature!==baseSignature;
+  const applyRef=useRef(apply);applyRef.current=apply;
+  useEffect(()=>{
+    // Undo/redo, preset replacement and a successful native apply replace
+    // the local draft. Keep the inspector section and valid row selection.
+    const next=readFunctionalDraft(properties);setDraft(next);attempted.current='';
+    setIndex(i=>Math.max(0,Math.min(i,((tab==='masks'?next?.masks.length:next?.parts.length)??0)-1)));
+  },[sourceSignature]);
+  async function commit(value:FunctionalDraft){
+    if(inFlight.current||disabled)return;
+    inFlight.current=true;attempted.current=JSON.stringify(functionalProperties(value));setBusy(true);setError('');
+    try{await applyRef.current(functionalProperties(value));}catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{inFlight.current=false;setBusy(false);}
+  }
+  useEffect(()=>{
+    if(!liveApply||!draft||!dirty||locked||attempted.current===draftSignature)return;
+    const value=draft;
+    const timer=window.setTimeout(()=>void commit(value),450);
+    return()=>window.clearTimeout(timer);
+  },[liveApply,draftSignature,baseSignature,locked]);
   if(!draft)return <StudioAlert tone="danger">Malformed functional asset. Repair it using Full graph JSON.</StudioAlert>;
   const d=draft,rows=tab==='definition'?[]:d[tab],row=rows[index];
-  const locked=disabled||busy,dirty=JSON.stringify(functionalProperties(d))!==JSON.stringify(functionalProperties(readFunctionalDraft(properties)??d));
   const edit=(kind:'asset'|'definition'|'parts'|'masks',key:string,value:unknown)=>setDraft(old=>old?replaceRecord(old,kind,index,key,value):old);
   const mutate=(action:(old:FunctionalDraft)=>FunctionalDraft)=>setDraft(old=>old?action(old):old);
-  async function commit(){setBusy(true);setError('');try{await apply(functionalProperties(d));}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}}
   return <section className="sf-editor">
     <div className="sf-toolbar"><strong>Functional volume</strong><span>{d.parts.length}/64 functions · {d.masks.length}/16 masks</span>
-      <StudioButton size="sm" disabled={locked||!dirty} onClick={()=>void commit()}>Apply validated changes</StudioButton>
-      <StudioButton size="sm" disabled={locked||!dirty} onClick={()=>{setDraft(readFunctionalDraft(properties));setError('');}}>Reset draft</StudioButton></div>
+      <StudioButton size="sm" disabled={locked||!dirty} onClick={()=>void commit(d)}>Apply validated changes</StudioButton>
+      <StudioButton size="sm" disabled={locked||!dirty} onClick={()=>{setDraft(readFunctionalDraft(properties));attempted.current='';setError('');}}>Reset draft</StudioButton></div>
+    <label className="sf-field"><span><input type="checkbox" checked={liveApply} disabled={disabled} onChange={e=>setLiveApply(e.target.checked)}/> Live apply (validated, 450 ms debounce)</span></label>
     {error&&<StudioAlert tone="danger">{error}</StudioAlert>}
     <div className="sf-tabs" role="group" aria-label="Functional editor section">{(['definition','parts','masks'] as const).map(t=><StudioButton key={t} size="sm" variant={t===tab?'primary':'ghost'} disabled={locked} onClick={()=>{setTab(t);setIndex(0);}}>{t==='definition'?'Global':t==='parts'?'Functions':'Masks'}</StudioButton>)}</div>
     {tab==='definition'?<><Fields record={d.asset} omit={['definition']} disabled={locked} change={(k,v)=>edit('asset',k,v)}/>
@@ -98,12 +124,13 @@ export default function SpectraFunctionalInspector({properties,disabled,apply}:{
           <StudioButton size="sm" disabled={locked||!row||rows.length>=(tab==='parts'?64:16)} onClick={()=>{mutate(old=>addRecord(old,tab,index));setIndex(rows.length);}}>Duplicate</StudioButton>
           <StudioButton size="sm" variant="danger" disabled={locked||!row} onClick={()=>{mutate(old=>removeRecord(old,tab,index));setIndex(Math.max(0,index-1));}}>Delete</StudioButton></div>
         <div className="sf-items">{rows.map((r,i)=><button type="button" key={i} aria-pressed={i===index} disabled={locked} onClick={()=>setIndex(i)}>{i+1} · {String(r.shape)}{tab==='parts'?' · LOD '+String(r.minDetail):''}</button>)}</div>
-      </aside><div key={tab+index} className="sf-properties">{row?<><Spatial row={row} disabled={locked} change={(k,v)=>edit(tab,k,v)}/>
+      </aside><div key={tab+index} className="sf-properties">{row?<><div className="sf-tabs"><StudioButton size="sm" variant={gizmo3D?'primary':'ghost'} onClick={()=>setGizmo3D(true)}>3D axes</StudioButton><StudioButton size="sm" variant={!gizmo3D?'primary':'ghost'} onClick={()=>setGizmo3D(false)}>Orthographic</StudioButton></div>
+        {gizmo3D?<SpectraFunctionalGizmo row={row} disabled={locked} change={(k,v)=>edit(tab,k,v)}/>:<Spatial row={row} disabled={locked} change={(k,v)=>edit(tab,k,v)}/>}
         <Fields record={row} omit={['maskBits']} disabled={locked} change={(k,v)=>edit(tab,k,v)}/>
         {tab==='parts'&&<MaskLinks masks={d.masks} bits={row.maskBits} disabled={locked} change={v=>edit('parts','maskBits',v)}/>}</>:<small>Add a {tab==='parts'?'function':'mask'} to begin.</small>}</div></div>}
     <div className="sf-timeline"><strong>Authored activity estimate</strong>
       <label className="sf-field"><span>Time {seconds.toFixed(2)} s</span><input type="range" min="0" max="60" step=".05" value={seconds} onChange={e=>setSeconds(Number(e.target.value))}/></label>
       <small>{activePartCount(d,seconds,Number(d.asset.level))} potentially active functions at authored LOD {String(d.asset.level)} · not GPU timing</small>
-    </div><small>Apply to validate natively, then use the existing preview Reload / Play / Seek controls and save the graph.</small>
+    </div><small>Live apply validates edits; enable Auto-reload in the native preview to update the field while preserving time. Save the graph separately.</small>
   </section>;
 }
