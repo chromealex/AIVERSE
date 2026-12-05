@@ -3,7 +3,12 @@
   "id": "gl-nonblocking-first-use-builds",
   "owner": "render",
   "changed_paths": [
-    "engine/gfx/gl/GfxGL.cpp"
+    "engine/gfx/gl/GfxGL.cpp",
+    "engine/gfx/Gfx.h",
+    "engine/gfx/PendingProgramBind.h",
+    "engine/render/Renderer3DProbes.cpp",
+    "engine/render/PhysicalSky.cpp",
+    "tests/tests.cpp"
   ],
   "traits": {
     "editable": false,
@@ -14,9 +19,10 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "programFor starts the build and returns no program while GL_COMPLETION_STATUS_KHR is false; warmPipelineColorStatus shares the same helper. AIVERSE_BLOCKING_SHADERS keeps the waiting bind.",
+      "note": "programFor starts the build and returns no program while GL_COMPLETION_STATUS_KHR is false; warmPipelineColorStatus shares the same helper. AIVERSE_BLOCKING_SHADERS keeps the waiting bind. A bind never skips for a requireLinkedProgram shader (also its HDR variant) or inside a pass with PassDesc/RenderTargetPassDesc::requireLinkedPrograms; the reflection probe bake and the cached sky shaft field use it. The rule is gfx::bindMaySkipPendingProgram (engine/gfx/PendingProgramBind.h).",
       "evidence": [
-        "docs/agent-handoffs/gl-nonblocking-first-use-builds-initial.md"
+        "docs/agent-handoffs/gl-nonblocking-first-use-builds-initial.md",
+        "docs/agent-handoffs/gl-nonblocking-first-use-builds-one-shot-passes.md"
       ]
     },
     "architecture": {
@@ -28,9 +34,10 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "No signature changes: the bind behind the existing Device::setDeferredShaderBuild no longer waits when the driver builds in the background.",
+      "note": "New opt-in fields PassDesc::requireLinkedPrograms and RenderTargetPassDesc::requireLinkedPrograms (default false) for one-shot passes; Device::setDeferredShaderBuild and ShaderDesc::requireLinkedProgram keep their signatures.",
       "evidence": [
-        "docs/agent-handoffs/gl-nonblocking-first-use-builds-initial.md"
+        "docs/agent-handoffs/gl-nonblocking-first-use-builds-initial.md",
+        "docs/agent-handoffs/gl-nonblocking-first-use-builds-one-shot-passes.md"
       ]
     },
     "skill": {
@@ -92,19 +99,22 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "No automated test covers the GL device against a real driver; the handoff records the manual runs.",
-      "evidence": []
+      "note": "tests/tests.cpp gl_pending_program_bind checks the skip decision and the flag defaults without a GPU; it runs in aiverse_tests on the owner's Mac (see the handoff for the result). No automated test covers the GL device against a real driver.",
+      "evidence": [
+        "docs/agent-handoffs/gl-nonblocking-first-use-builds-one-shot-passes.md"
+      ]
     },
     "handoff": {
       "status": "pass",
       "note": "Source revision, changed paths and verification limits are recorded.",
       "evidence": [
-        "docs/agent-handoffs/gl-nonblocking-first-use-builds-initial.md"
+        "docs/agent-handoffs/gl-nonblocking-first-use-builds-initial.md",
+        "docs/agent-handoffs/gl-nonblocking-first-use-builds-one-shot-passes.md"
       ]
     },
     "documentation": {
       "status": "pass",
-      "note": "The code comment at the change states the rule.",
+      "note": "Gfx.h (ShaderDesc, PassDesc, setDeferredShaderBuild) and engine/gfx/PendingProgramBind.h state the rule.",
       "evidence": [
         "docs/agent-handoffs/gl-nonblocking-first-use-builds-initial.md"
       ]

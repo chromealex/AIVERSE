@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <limits>
+#include "../PendingProgramBind.h"
 #include "../VertexPlanes.h"
 #include <cstring>
 #include <cstdlib>
@@ -171,6 +172,7 @@ struct GLShader {
     std::string vs, fs, prelude, label;
     int textures = 0, uniforms = 0;
     bool linear = false;
+    bool requireLinked = false; // ShaderDesc::requireLinkedProgram: a bind never skips it (PendingProgramBind.h)
     GLShaderState state = GLShaderState::Source;
     std::chrono::steady_clock::time_point buildStart; // set by startBuild
     uint32_t skippedBinds = 0;                        // binds refused while the build was pending
@@ -1312,6 +1314,7 @@ public:
     bool deferredBuild_ = false;
     bool parallelCompile_ = false;
     bool blockingBinds_ = false; // AIVERSE_BLOCKING_SHADERS: a bind waits for its program as before
+    bool passRequiresLinked_ = false; // open pass has requireLinkedPrograms: its binds wait for their programs
     static bool shaderContextAvailable() {
 #if defined(__EMSCRIPTEN__)
         const auto context = emscripten_webgl_get_current_context();
@@ -1441,7 +1444,9 @@ public:
         if (s->state == GLShaderState::Failed) return 0;
         // A bind does not wait for the driver: the draws of this pipeline are skipped until its program is
         // ready, and the programs first used in one frame build at the same time instead of one after another.
-        if (!blockingBinds_ && buildPending(*s)) { ++s->skippedBinds; return 0; }
+        // Never for requireLinkedProgram shaders or inside a requireLinkedPrograms pass (PendingProgramBind.h).
+        if (bindMaySkipPendingProgram({deferredBuild_, parallelCompile_, blockingBinds_, s->requireLinked,
+                                       passRequiresLinked_}) && buildPending(*s)) { ++s->skippedBinds; return 0; }
         if (!finishBuild(*s)) {
             std::fprintf(stderr, "[gfx] shader '%s': %s\n", s->label.empty() ? "?" : s->label.c_str(), error_.c_str());
             return 0;
@@ -1455,6 +1460,7 @@ public:
         s.vs = d.glslVertex; s.fs = d.glslFragment; s.prelude = glslPrelude_;
         if (d.label) s.label = d.label;
         s.textures = d.textureSlots; s.uniforms = d.uniformSlots; s.linear = d.linearTarget;
+        s.requireLinked = d.requireLinkedProgram;
         if ((!deferredBuild_ || d.requireLinkedProgram) && !finishBuild(s)) return {};
         return {shaders_.add(std::move(s))};
     }
@@ -1514,6 +1520,7 @@ public:
         sd.glslVertex = vs.c_str(); sd.glslFragment = fs.c_str();
         sd.textureSlots = s->textures; sd.uniformSlots = s->uniforms;
         sd.linearTarget = true;
+        sd.requireLinkedProgram = s->requireLinked; // the variant is bound where its base is: same rule
         sd.label = s->label.empty() ? nullptr : s->label.c_str();
         const std::string prelude = glslPrelude_;
         glslPrelude_ = s->prelude; // the variant is built with the defines its base was made with
@@ -2273,6 +2280,7 @@ public:
         scopedFbo_ = framebuffer;
         scopedResolves_ = resolves;
         inPass_ = true;
+        passRequiresLinked_ = desc.requireLinkedPrograms;
         explicitPassSamples_ = sampleCount;
         explicitPassColors_ = desc.colorCount;
         passW_ = width; passH_ = height;
@@ -2399,6 +2407,7 @@ public:
         explicitPassSamples_ = 0;
         scopedResolves_ = {};
         inPass_ = true;
+        passRequiresLinked_ = d.requireLinkedPrograms;
         const auto* color = textures_.get(d.colorTarget.id);
         hdrPass_ = color && color->fmt == PixelFormat::RGBA16F;
         glBindVertexArray(vao_);
@@ -2474,6 +2483,7 @@ public:
         if (scopedFbo_) { glDeleteFramebuffers(1, &scopedFbo_); scopedFbo_ = 0; }
         scopedResolves_ = {};
         inPass_ = false;
+        passRequiresLinked_ = false;
         explicitPassSamples_ = 0;
         explicitPassColors_ = -1;
         glDisable(GL_POLYGON_OFFSET_FILL);

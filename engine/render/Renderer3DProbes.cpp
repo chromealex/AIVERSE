@@ -222,6 +222,7 @@ void Renderer3D::bakeReflectionProbe(size_t index) {
         sp.depthTarget = shadowMap_;
         sp.clearColorEnabled = false;
         sp.clearDepthEnabled = true;
+        sp.requireLinkedPrograms = true; // baked once: a draw skipped for a building program would stay missing
         dev_->beginPass(sp);
         dev_->setViewport({0, 0, shadowSize_, shadowSize_});
         dev_->setPipeline(shadowPipe_);
@@ -264,6 +265,7 @@ void Renderer3D::bakeReflectionProbe(size_t index) {
         pass.colorTarget = probeFaces_[size_t(f)];
         pass.depthTarget = probeFaceDepth_;
         pass.clearColor[0] = clear.x; pass.clearColor[1] = clear.y; pass.clearColor[2] = clear.z; pass.clearColor[3] = 1;
+        pass.requireLinkedPrograms = true; // baked once (see the shadow pass above)
         dev_->beginPass(pass);
         dev_->setViewport({0, 0, size, size});
         dev_->setScissor({});
@@ -295,6 +297,7 @@ void Renderer3D::bakeReflectionProbe(size_t index) {
     filter.colorTarget = probeAtlas_;
     filter.clearColorEnabled = false;
     filter.clearDepthEnabled = false;
+    filter.requireLinkedPrograms = true;
     dev_->beginPass(filter);
     dev_->setViewport({probeTiles_[index] * reflection_probe::kTileWidth, 0, reflection_probe::kTileWidth, reflection_probe::kTileHeight});
     dev_->setScissor({});

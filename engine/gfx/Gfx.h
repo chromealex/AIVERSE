@@ -599,7 +599,9 @@ struct ShaderDesc {
     // Native Direct3D source with vs_main and ps_main. Input TEXCOORDn maps to attribute location n.
     const char* hlsl9 = nullptr;  // vs_3_0 / ps_3_0
     const char* hlsl11 = nullptr; // vs_4_0 / ps_4_0
-    bool requireLinkedProgram = false; // GL tier selection must see link failures before publishing a variant.
+    // GL: linked at creation, so tier selection sees link failures before publishing a variant; a bind of it
+    // (or of its HDR variant) never skips draws while a deferred build is pending.
+    bool requireLinkedProgram = false;
 };
 
 // Vulkan shader resource ABI. Other backends keep their native slot contracts.
@@ -690,6 +692,9 @@ struct PassDesc {
     bool clearColorEnabled = true;
     bool clearDepthEnabled = true;
     float clearDepth = 1.0f;
+    // The pass draws once into a texture it keeps (capture, bake, cached field): no draw in it is skipped
+    // because its program is still building (GL deferred builds wait instead). See PendingProgramBind.h.
+    bool requireLinkedPrograms = false;
 };
 
 
@@ -717,6 +722,7 @@ struct RenderTargetPassDesc {
     int colorCount = 0;
     RenderTargetAttachment depth; // texture invalid = no depth attachment
     float clearDepth = 1.0f;
+    bool requireLinkedPrograms = false; // as PassDesc::requireLinkedPrograms
 };
 
 // CPU-only structural validation; actual image formats, flags, extents, subresources
@@ -1018,6 +1024,8 @@ public:
     // Opt-in: createShader returns at once and the backend compiles the program when a pipeline using it is
     // first bound or warmed (GL backend; others ignore it). Compile errors then surface at that point: the draw
     // is skipped, lastError() and stderr name the shader, warmPipelineColorStatus reports Failed.
+    // With KHR_parallel_shader_compile a bind does not wait: draws are skipped while the program builds, except
+    // for requireLinkedProgram shaders and inside requireLinkedPrograms passes (PendingProgramBind.h).
     virtual void setDeferredShaderBuild(bool on) { (void)on; }
     virtual ShaderHandle createShader(const ShaderDesc& d) = 0;   // returns invalid handle on failure (see lastError())
     // Start on the device thread, then poll on that same thread. Jobs must not outlive
