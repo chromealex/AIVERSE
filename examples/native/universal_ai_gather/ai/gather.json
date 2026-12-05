@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "tickCredits": 93452,
+  "tickCredits": 93964,
   "desiredPeriod": 1,
   "sharedBudget": {
     "planning": 128,
@@ -15,7 +15,8 @@
     "story": 16514,
     "dialogue": 256,
     "evolution": 4096,
-    "creativity": 2048
+    "creativity": 2048,
+    "llmBridge": 128
   },
   "definitions": [
     {
