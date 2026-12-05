@@ -2179,7 +2179,19 @@ std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,con
     for(auto type:types)for(std::size_t choice=0;choice<4&&count<24;++choice)
         for(std::size_t material=0;material<16&&count<24;++material) {
             auto state=view_.scalarPbrState(type,choice,material);
-            if(!state)continue;
+            if(!state) {
+                const auto target=view_.graphMaterialTarget(type,choice,material);
+                if(!target)continue;
+                auto existing=view_.livePatchShaderMaterialCopy(type,choice,target->identity);
+                if(!existing||!existing->shaderGraph||!livepatch::compatibleLiveShader(*existing->shaderGraph))continue;
+                Json payload=Json::object();
+                payload.set("publication",Json::string(std::to_string(target->identity.publication)));
+                payload.set("version",Json::string(std::to_string(target->identity.version)));
+                payload.set("supportedPatch",Json::string("ShaderGraph"));
+                out+="material:"+std::to_string(type)+":"+std::to_string(choice)+":"+std::to_string(material)+
+                    " "+payload.dump(-1)+"\n";
+                ++count;continue;
+            }
             const auto& id=state->identity;
             const livepatch::PbrValues v{state->color,state->roughness,state->metallic};
             if(!livepatch::validPbr(v))continue;
