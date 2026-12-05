@@ -1726,6 +1726,19 @@ void ComputeParticles::draw(const fx::FxFog& fog,const fx::LiveFxAppearance& app
     }
     stats_.drawCalls=1;
 }
+bool ComputeParticles::requestProgramDrainProof(){
+    if(!gpuAllocationActive_||!gpuAllocationSubmitted_||gpuEmptyProven_||
+       !pendingStates_.empty()||!pendingGpuKills_.empty()||gpuResetDirty_||gpuStagingDirty_)return false;
+    const auto epoch=gpuBirthEpoch_;
+    const auto capacity=physicalCapacity_;
+    // requestAllocationCounters owns the weak readback lifetime lease and
+    // validates the allocator partition before invoking this callback.
+    return requestAllocationCounters([this,epoch,capacity](bool ok,AllocationCounters observed){
+        if(ok&&epoch==gpuBirthEpoch_&&capacity==physicalCapacity_&&
+           pendingStates_.empty()&&pendingGpuKills_.empty()&&!gpuResetDirty_&&!gpuStagingDirty_&&
+           observed.alive==0&&observed.free==capacity)gpuEmptyProven_=true;
+    });
+}
 bool ComputeParticles::requestAllocationCounters(std::function<void(bool,AllocationCounters)> callback){
     if(!callback||!gpuAllocationActive_||!gpuActive()||!device_||!device_->gpuHealthy()||
        !device_->canUpdateSharedBuffers()||gpuResetDirty_||gpuStagingDirty_||

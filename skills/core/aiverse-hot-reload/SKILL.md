@@ -85,3 +85,7 @@ Use spawn-effect:PUBLICATION for dedicated auto-spawn GPU/CPU twin and shared ar
 
 ### Version-isolated particle program migration
 Use program-effect:PUBLICATION and validated particleProgram v1 only. Preserve old immutable VM and source identity, allocate successor within group/memory budgets before switching future births. Reject new parameter lanes, GPU-owned allocation, collision, birth random and active appearance override in first version. No graph redefine, old particle state or scheduler reset. Rollback before new births and retire with existing GPU fences; drain private group on detach. See LivePatch Stage 19; native acceptance/catalog verification pending.
+
+
+### Multi-generation VM migration
+Keep original shared group plus at most four private generations. Route births to newest immutable program; preserve prior groups until exact host drain or checked GPU zero-alive/full-free proof for current birth epoch/capacity. Do not retire by estimated lifetime or frame count. Bound proof requests, retire via GPU fence, kill all retained generations on explicit stop. Paused rollback restores immediate prior route; normal frame closes rollback. No cross-generation optical edits or arbitrary graph replacement yet. See LivePatch Stage 20; native acceptance/catalog verification pending.

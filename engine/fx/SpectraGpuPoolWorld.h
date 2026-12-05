@@ -180,6 +180,10 @@ struct PoolWorldStats {
     size_t sharedSdfPayloadBytes=0,sdfAtlasBytes=0,sdfAtlasPages=0;
 };
 
+inline constexpr size_t kLivePrivateProgramLimit=4;
+inline constexpr bool canAddLiveProgramGeneration(size_t prior,bool current)noexcept{
+    return prior<kLivePrivateProgramLimit&&prior+size_t(current)<kLivePrivateProgramLimit;
+}
 struct LivePoolProgramTarget {
     uint64_t publication=0,version=0;
     Json program;
@@ -368,11 +372,12 @@ private:
         bool emissionConfigured=false;
         uint64_t emissionVersion=1;
         std::optional<fx::LiveGraphEmission> emissionOverride;
-        // Original group remains the owner of all pre-migration particles.
-        // One private successor per source, new births routed separately.
+        // Original shared group plus bounded private immutable generations.
+        // Only migrationGroup receives births. Prior groups drain in place.
         std::optional<size_t> migrationGroup;
+        std::vector<size_t> priorProgramGroups;
         uint64_t programVersion=1;
-        bool migrationStarted=false;
+        bool migrationStarted=false; // rollback closes on first normal frame
     };
     struct Group {
         std::string key;
@@ -389,6 +394,8 @@ private:
         std::string collisionChild{};
         std::shared_ptr<GpuCollisionBatch> collisionInbox{}; // one completed batch, weak callback lease
         bool privateProgram=false;
+        Json programSource;
+        uint32_t drainProofFrames=0;
     };
     std::optional<fx::LiveFxTarget> liveTarget(const Source& source) const;
     std::optional<fx::LiveGraphEmissionTarget> emissionTarget(const Source& source)const;

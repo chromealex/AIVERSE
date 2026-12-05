@@ -5,6 +5,7 @@
 #include "engine/fx/SpectraGpuVolumeRenderer.h"
 #include "engine/fx/SpectraSceneVolumeWorld.h"
 #include "engine/fx/SpectraGpuParticles.h"
+#include "engine/fx/SpectraGpuPoolWorld.h"
 #include "engine/fx/SpectraFxGpuSpawnScheduler.h"
 #include <cstdlib>
 #include <iostream>
@@ -76,6 +77,12 @@ int main() {
     check(!parseEmissionEffectAddress("emission-effect:0"));
     check(!parseEmissionEffectAddress("emission-effect:01"));
     check(!parseEmissionEffectAddress("gpu-effect:123"));
+    check(aiverse::spectra::kLivePrivateProgramLimit==4);
+    check(aiverse::spectra::canAddLiveProgramGeneration(0,false));
+    check(aiverse::spectra::canAddLiveProgramGeneration(2,true));
+    check(!aiverse::spectra::canAddLiveProgramGeneration(3,true));
+    check(!aiverse::spectra::canAddLiveProgramGeneration(4,false));
+    check(!aiverse::spectra::canAddLiveProgramGeneration(SIZE_MAX,true));
     check(parseProgramEffectAddress("program-effect:19")==19);
     check(!parseProgramEffectAddress("program-effect:0")&&!parseProgramEffectAddress("program-effect:019"));
     const auto oldProgram=Json::parse(R"({"version":1,"spawn":[{"target":"velocity.y","value":{"var":"param0"}}]})");

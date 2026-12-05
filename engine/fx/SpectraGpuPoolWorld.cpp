@@ -429,7 +429,7 @@ bool GpuPoolWorld::retireSource(PoolSourceId id) {
     source->values={};source->token=0;source->cpuHandles.clear();
     source->appearance.reset();source->emitted=source->appearancePending=false;
     source->emissionConfigured=false;source->emissionOverride.reset();
-    source->migrationGroup.reset();source->migrationStarted=false;
+    source->migrationGroup.reset();source->priorProgramGroups.clear();source->migrationStarted=false;
     source->continuous={};source->transformAttached=false;
     if(!source->exhausted)freeSourceSlots_.push_back(id.slot);
     if(stats_.activeSources>0)--stats_.activeSources;
@@ -442,7 +442,9 @@ bool GpuPoolWorld::killSourceParticles(PoolSourceId id) {
     if(source->gpu) {
         if(!canStopSource(id,true)||
            !gpuGroups_[source->gpuIndex].particles->killSourceParticles(source->token)||
-           (source->migrationGroup&&!gpuGroups_[*source->migrationGroup].particles->killSourceParticles(source->token))) {
+           (source->migrationGroup&&!gpuGroups_[*source->migrationGroup].particles->killSourceParticles(source->token))||
+           !std::all_of(source->priorProgramGroups.begin(),source->priorProgramGroups.end(),
+               [&](size_t i){return gpuGroups_[i].particles->killSourceParticles(source->token);})) {
             reason_="SpectraFX selective GPU kill must be before the scene render pass";
             return false;
         }
@@ -458,13 +460,12 @@ bool GpuPoolWorld::canStopSource(PoolSourceId id,bool killLiving) const {
     const Source* source=getSource(id);
     if(!source)return false;
     if(!killLiving || !source->gpu)return true;
-    return device_ && device_->gpuHealthy() &&
-           device_->canUpdateSharedBuffers() &&
-           source->gpuIndex<gpuGroups_.size() &&
-           gpuGroups_[source->gpuIndex].particles &&
-           gpuGroups_[source->gpuIndex].particles->gpuActive()&&
-           (!source->migrationGroup||(*source->migrationGroup<gpuGroups_.size()&&
-             gpuGroups_[*source->migrationGroup].live()&&gpuGroups_[*source->migrationGroup].particles->gpuActive()));
+    const auto validGroup=[this](size_t i){
+        return i<gpuGroups_.size()&&gpuGroups_[i].live()&&gpuGroups_[i].particles->gpuActive();
+    };
+    return device_&&device_->gpuHealthy()&&device_->canUpdateSharedBuffers()&&
+           validGroup(source->gpuIndex)&&(!source->migrationGroup||validGroup(*source->migrationGroup))&&
+           std::all_of(source->priorProgramGroups.begin(),source->priorProgramGroups.end(),validGroup);
 }
 bool GpuPoolWorld::stopSource(PoolSourceId id,bool killLiving) {
     Source* source=getSource(id);
@@ -640,6 +641,10 @@ bool GpuPoolWorld::beginPresentationFrame(const fx::SpectraFxView& view) {
     }
     // Frame boundary: earlier frames' commands are committed and nothing of
     // this frame references a retired group yet.
+    // A normal frame is the commit boundary for a published program
+    // route. Paused drawPrepared() never crosses it. Once normal scheduling
+    // resumes, do not permit the pre-birth rollback API to discard a group.
+    for(auto& source:sources_)if(source.active&&source.migrationGroup)source.migrationStarted=true;
     retireUnusedGroups();
     if(allocationBudget_&&device_)allocationBudget_->collect(device_->gpuCompletedFence());
     frameOpen_=true;stepped_=drawn_=false;
@@ -663,14 +668,35 @@ void GpuPoolWorld::retireUnusedGroups() {
         }
         // Stale-revision sources keep their old group (and its living
         // particles, selective kill) until they are retired.
-        for(const Source& source:sources_)
-            if(source.active && source.gpu && source.gpuIndex<used.size()){
+        std::vector<uint8_t> draining(gpuGroups_.size(),0u);
+        for(auto& source:sources_)
+            if(source.active&&source.gpu&&source.gpuIndex<used.size()){
                 used[source.gpuIndex]=1u;
                 if(source.migrationGroup&&*source.migrationGroup<used.size())used[*source.migrationGroup]=1u;
+                auto& prior=source.priorProgramGroups;
+                // Do not discard the immediate previous route while a
+                // pre-normal-frame rollback may still restore it.
+                if(source.migrationStarted)
+                    prior.erase(std::remove_if(prior.begin(),prior.end(),[&](size_t i){
+                        return i<gpuGroups_.size()&&gpuGroups_[i].live()&&
+                               gpuGroups_[i].privateProgram&&gpuGroups_[i].particles->programAllocationDrained();
+                    }),prior.end());
+                for(const size_t i:prior)if(i<used.size()){used[i]=1u;draining[i]=1u;}
             }
+        // Detached private groups also drain; bound asynchronous proof
+        // traffic independently of the number of retained generations.
+        unsigned proofRequests=0;
+        for(size_t i=0;i<gpuGroups_.size();++i){
+            auto& g=gpuGroups_[i];
+            if(!g.live()||!g.privateProgram||(!draining[i]&&used[i])||g.particles->programAllocationDrained())continue;
+            if(g.drainProofFrames<30)++g.drainProofFrames;
+            if(g.drainProofFrames>=30&&proofRequests<4&&g.particles->requestProgramDrainProof()){
+                g.drainProofFrames=0;++proofRequests;
+            }
+        }
         for(size_t i=0;i<gpuGroups_.size();++i)
             if(gpuGroups_[i].live() && !used[i]&&
-               (!gpuGroups_[i].privateProgram||gpuGroups_[i].particles->hostAllocationDrained())) {
+               (!gpuGroups_[i].privateProgram||gpuGroups_[i].particles->programAllocationDrained())) {
                 gpuGroups_[i].retired=true;
                 gpuGroups_[i].stepOk=false;
                 gpuGroups_[i].collisionInbox.reset();
@@ -980,22 +1006,29 @@ bool GpuPoolWorld::publishLiveEmission(uint64_t publication,uint64_t version,con
     return false;
 }
 std::optional<LivePoolProgramTarget> GpuPoolWorld::programTarget(const Source& source)const{
-    // First version: one migration, host-owned allocation, no collision,
-    // birth-random stream or concurrent appearance override. Existing
-    // authored schema and material stay fixed; no resource paths accepted.
-    if(!emissionTarget(source)||source.migrationGroup||source.appearancePending||
-       source.appearance.value()!=fx::LiveFxAppearance{})return {};
+    // Keep authored schema/material fixed; only compatible VM programs.
+    // Previous private generations remain alive until verified drained.
+    if(!emissionTarget(source)||source.appearancePending||
+       source.appearance.value()!=fx::LiveFxAppearance{}||
+       (source.migrationGroup&&!source.migrationStarted)||
+       !canAddLiveProgramGeneration(source.priorProgramGroups.size(),source.migrationGroup.has_value()))return {};
     const auto def=definitions_.find(source.effectName);
     if(def==definitions_.end()||def->second.effect.emitters.size()!=1)return {};
     const auto& remembered=def->second;
     const auto& emitter=remembered.effect.emitters[0];
-    if(!remembered.options.gpuProgram||remembered.options.gpuOwnedAllocation||
+    if(!remembered.options.gpuProgram||
        remembered.options.gpuBirthRandom||remembered.options.reportCollisionEvents||
        remembered.options.volumeMaterial.enabled||emitter.collision.enabled||
        !emitter.subEmitters.empty()||!emitter.particleProgram.isObject())return {};
-    if(emitter.particleProgram.dump(-1).size()>8192)return {};
-    return LivePoolProgramTarget{source.appearance.publication(),source.programVersion,
-                                 emitter.particleProgram,source.effectName};
+    const Json* program=&emitter.particleProgram;
+    if(source.migrationGroup){
+        const auto i=*source.migrationGroup;
+        if(i>=gpuGroups_.size()||!gpuGroups_[i].live()||!gpuGroups_[i].stepOk||
+           !gpuGroups_[i].privateProgram||!gpuGroups_[i].particles->gpuActive())return {};
+        program=&gpuGroups_[i].programSource;
+    }
+    if(!program->isObject()||program->dump(-1).size()>8192)return {};
+    return LivePoolProgramTarget{source.appearance.publication(),source.programVersion,*program,source.effectName};
 }
 std::vector<LivePoolProgramTarget> GpuPoolWorld::liveProgramTargets(size_t limit)const{
     std::vector<LivePoolProgramTarget> result;
@@ -1042,9 +1075,13 @@ bool GpuPoolWorld::publishLiveProgram(uint64_t publication,uint64_t version,cons
             reason_=particles->reason();return false;
         }
         Group next{"live-program:"+std::to_string(publication)+":"+std::to_string(version),std::move(particles)};
-        next.privateProgram=true;
+        next.privateProgram=true;next.programSource=program;
+        // Reserve history capacity before publishing the successor. This
+        // leaves routing intact if allocation or candidate admission fails.
+        source.priorProgramGroups.reserve(kLivePrivateProgramLimit);
         if(slot==gpuGroups_.size())gpuGroups_.push_back(std::move(next));
         else gpuGroups_[slot]=std::move(next);
+        if(source.migrationGroup)source.priorProgramGroups.push_back(*source.migrationGroup);
         source.migrationGroup=slot;source.migrationStarted=false;++source.programVersion;
         groupsDirty_=true;++stats_.gpuGroups;
         reason_.clear();return true;
@@ -1057,8 +1094,17 @@ bool GpuPoolWorld::rollbackLiveProgram(uint64_t publication,uint64_t version){
         if(!source.active||!source.migrationGroup||source.migrationStarted||source.programVersion!=version)return false;
         const auto index=*source.migrationGroup;
         if(index>=gpuGroups_.size()||!gpuGroups_[index].live()||
-           !gpuGroups_[index].privateProgram||!gpuGroups_[index].particles->hostAllocationDrained())return false;
-        source.migrationGroup.reset();++source.programVersion;groupsDirty_=true;
+           !gpuGroups_[index].privateProgram||!gpuGroups_[index].particles->programAllocationDrained())return false;
+        if(source.priorProgramGroups.empty())source.migrationGroup.reset();
+        else{
+            const auto prior=source.priorProgramGroups.back();
+            if(prior>=gpuGroups_.size()||!gpuGroups_[prior].live()||!gpuGroups_[prior].privateProgram)return false;
+            source.migrationGroup=prior;source.priorProgramGroups.pop_back();
+        }
+        // Restoring an already committed prior version must not reopen its
+        // own rollback window.
+        source.migrationStarted=source.migrationGroup.has_value();
+        ++source.programVersion;groupsDirty_=true;
         // The empty successor is retired at the next owner frame boundary.
         // Never destroy in a paused render/transport callback.
         return true;
@@ -1179,7 +1225,7 @@ bool GpuPoolWorld::resetForRollback() {
         source.values={};source.token=0;source.cpuHandles.clear();
         source.appearance.reset();source.emitted=source.appearancePending=false;
         source.emissionConfigured=false;source.emissionOverride.reset();
-        source.migrationGroup.reset();source.migrationStarted=false;
+        source.migrationGroup.reset();source.priorProgramGroups.clear();source.migrationStarted=false;
         source.continuous={};source.transformAttached=false;
         if(!source.exhausted)freeSourceSlots_.push_back(i);
     }

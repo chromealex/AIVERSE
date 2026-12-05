@@ -224,6 +224,15 @@ public:
         return gpuActive()&&!gpuAllocationActive_&&!gpuResetDirty_&&!gpuStagingDirty_&&
             freeSlots_.size()==ages_.size()&&pendingStates_.empty()&&pendingKillSlots_.empty()&&killedSlotsAwaitingFrame_.empty();
     }
+    // Never use an estimated alive count as proof of GPU-owned emptiness.
+    // The never-submitted state is empty by construction; subsequent
+    // allocations require an accepted zero-alive proof for this birth epoch.
+    bool programAllocationDrained()const noexcept{
+        if(!gpuAllocationActive_)return hostAllocationDrained();
+        return gpuActive()&&!gpuResetDirty_&&!gpuStagingDirty_&&pendingStates_.empty()&&
+               pendingGpuKills_.empty()&&(!gpuAllocationSubmitted_||gpuEmptyProven_);
+    }
+    bool requestProgramDrainProof();
     bool proceduralBillboardsActive() const {return gpuActive()&&proceduralActive_;}
     ComputeParticles() = default;
     ~ComputeParticles() { shutdown(); }

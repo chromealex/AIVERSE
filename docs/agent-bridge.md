@@ -154,3 +154,7 @@ MARKUP exports spawn-effect:PUBLICATION for active dedicated GPU/CPU twin automa
 
 ## Stage 20 — Version-isolated particle VM migration proposals
 MARKUP exports program-effect:PUBLICATION with bounded validated Spawn/Update program and source revision. One private host-owned successor group per eligible source, old particles keep original VM, only future births use new program. Existing pause lease and reversible preview before births. See LivePatch Stage 19; native acceptance pending.
+
+
+## Stage 21 — Multi-generation VM program proposals
+Existing program-effect now accepts repeated compatible CPU/GPU-owned migrations, up to four retained private generations per source. Only current receives births; prior generations drain with exact host ownership or validated GPU empty proof. Pre-normal-frame rollback restores previous route. See LivePatch Stage 20. Native acceptance pending.
