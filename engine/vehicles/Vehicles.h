@@ -18,6 +18,7 @@
 #include "engine/data/Json.h"
 #include "engine/mechanics/VehicleDrive.h"
 #include "engine/mechanics/VehicleSeats.h"
+#include "engine/mechanics/VehicleSurfaces.h"
 #include <cstdint>
 #include <span>
 #include <string>
@@ -54,6 +55,7 @@ struct DriveRules {
     Fixed wreckDamage{};                           // damage to the driver when the car is destroyed under him
     uint32_t doorTicks = 0;                        // how long a door stays open after getting in / out (view)
     Fixed doorSeconds = Fixed::fromRatio(1, 2);
+    lm::VehicleSurfaceTable surfaces = lm::defaultVehicleSurfaces();   // road surfaces by name (rules "surfaces", VehicleSurfaces.h)
     std::vector<VehicleType> vehicles;             // sorted by type
     const VehicleType* type(int64_t t) const;      // binary search; null: not a vehicle
 };
@@ -137,6 +139,9 @@ public:
     // Moves the body from `step.from` to the stepped controller position against the host's static world and other
     // bodies, resolving contacts on the controller (vehicleResolveCollision); every collision pass goes to `impacts`.
     virtual void sweep(Entity, VehicleDrive&, const lm::VehicleStepResult& step, VehicleImpacts& impacts) = 0;
+    // After the sweep of a stepped vehicle: the controller's per-step result (events, VehicleTelemetry: wheel loads,
+    // brakes, skids, suspension). Presentation / tools only; never feed it back into the simulation.
+    virtual void stepped(Entity, const VehicleDrive&, const lm::VehicleStepResult&) {}
     virtual void placed(Entity, VehicleDrive&) = 0;                      // after the step: host pose, occupants
     virtual void damage(Entity victim, Fixed amount, Entity by, uint8_t player) = 0;
 };

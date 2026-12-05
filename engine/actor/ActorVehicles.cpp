@@ -34,9 +34,28 @@ public:
         auto under=d.controller.position+Vec3{{},2_fx,{}};auto hit=m_.collision_.cast(under,{{},-64_fx,{}});
         VehicleContacts k;k.groundHeight=hit.hit?under.y-64_fx*hit.fraction:m_.groundBelow(d.controller.position);k.groundNormal=hit.hit&&hit.normal.y>Fixed{}?hit.normal:Vec3{{},1_fx,{}};
         k.grounded=d.controller.position.y<=k.groundHeight+Fixed::fromRatio(1,10);
+        // Per wheel (only with surfaces on the map or a suspended type; else the legacy whole-car contact): the
+        // surface under the wheel (zones over tagged colliders) and, with suspension, the support height under it.
+        const auto* type=m_.drive_.type(d.type);
+        const bool surfaces=!m_.vehicleSurfaceZones_.empty()||!m_.colliderSurfaces_.empty();
+        if(!type||type->def.kind!=VehicleKind::Wheeled||(!surfaces&&!type->def.wheeled.suspension.enabled()))return k;
+        const auto& def=type->def.wheeled;const bool suspended=def.suspension.enabled();
+        auto tagged=[&](uint32_t id,int64_t fallback){auto it=m_.colliderSurfaces_.find(id);return it==m_.colliderSurfaces_.end()?fallback:it->second;};
+        const int64_t base=hit.hit?tagged(hit.id,0):0;
+        k.wheels.assign(def.wheels.size(),VehicleWheelContact{});
+        for(size_t i=0;i<def.wheels.size();++i){
+            auto& c=k.wheels[i];c.grounded=k.grounded;int64_t surface=base;
+            auto p=vehicleWorldPoint(d.controller,{def.wheels[i].offset.x,{},def.wheels[i].offset.z});
+            if(suspended&&k.grounded){
+                auto top=Vec3{p.x,k.groundHeight+1_fx,p.z};auto h=m_.collision_.cast(top,{{},-2_fx,{}});
+                if(h.hit){c.height=fxClamp(top.y-2_fx*h.fraction-k.groundHeight,-1_fx,1_fx);surface=tagged(h.id,surface);}
+                else c.grounded=false;   // over an edge: this wheel hangs
+            }
+            applyVehicleSurface(m_.drive_.surfaces,vehicleSurfaceAt(m_.vehicleSurfaceZones_,p.x,p.z,surface),c);
+        }
         return k;
     }
-    void sweep(Entity,vs::VehicleDrive& d,const VehicleStepResult& step,vs::VehicleImpacts& impacts) override {
+    void sweep(Entity self,vs::VehicleDrive& d,const VehicleStepResult& step,vs::VehicleImpacts& impacts) override {
         const auto before=step.from;auto delta=d.controller.position-before;Vec3 half{1_fx,Fixed::fromRatio(1,2),2_fx};
         auto hit=m_.collision_.cast(before+Vec3{{},1_fx,{}},Vec3{delta.x,{},delta.z},half);
         if(hit.hit&&hit.normal.y<Fixed::fromRatio(1,2)){
@@ -44,7 +63,41 @@ public:
             vs::VehicleSweep s;s.hit=true;s.impact=vehicleResolveCollision(d.controller,stop,hit.normal);
             impacts.apply(s);   // hard crash: (impact - 8 m/s) * 10 health (racers: rules race.crashDamage)
         }
+        if(m_.config_.vehicleCollisions)collideCars(self,d,*m_.config_.vehicleCollisions,impacts);
         auto& p=d.controller.position;const auto limit=m_.config_.worldLimit;p.x=fxClamp(p.x,-limit,limit);p.z=fxClamp(p.z,-limit,limit);
+    }
+    // Typed car against typed car (actor.vehicleCollisions): each body is three circles of the car's half width along
+    // its length (the grid-map host's shape); the deepest overlap pushes both apart half each and the shared pair rule
+    // exchanges the closing speed. Ascending entity index, as every vehicle loop; bodies more than 2 m apart in height
+    // (a ramp above a road) pass. The other car's Vehicle pose follows at once.
+    void collideCars(Entity self,vs::VehicleDrive& d,Fixed restitution,vs::VehicleImpacts& impacts){
+        const auto* type=m_.drive_.type(d.type);if(!type)return;
+        auto shape=[](const vs::VehicleType& t){auto r=t.width/2;return std::pair{r,fxMax(t.length/2-r,Fixed{})};};
+        auto [r,half]=shape(*type);vs::VehicleSweep out;
+        for(Entity o:vs::vehicleEntities(w_)){
+            if(o==self)continue;vs::VehicleDrive* od=vs::driveOf(w_,o);Vehicle* ov=w_.tryGet<Vehicle>(o);
+            if(!od||!ov||ov->health<=0)continue;const auto* otype=m_.drive_.type(od->type);if(!otype)continue;
+            auto [orad,ohalf]=shape(*otype);
+            auto& a=d.controller;auto& b=od->controller;
+            if(fxAbs(a.position.y-b.position.y)>2_fx)continue;
+            Vec2 dp{a.position.x-b.position.x,a.position.z-b.position.z};auto reach=half+r+ohalf+orad;
+            if(fxAbs(dp.x)>reach||fxAbs(dp.y)>reach||dp.lengthSq()>=reach*reach)continue;
+            auto fa=lib::mechanics::vehicleDetail::forward(a.yaw),fb=lib::mechanics::vehicleDetail::forward(b.yaw);
+            Fixed deepest{};Vec3 normal{};
+            for(Fixed oa:{-half,Fixed{},half})for(Fixed ob:{-ohalf,Fixed{},ohalf}){
+                Vec2 v=dp+fa*oa-fb*ob;auto dist=v.length(),minD=r+orad;
+                if(dist>=minD||minD-dist<=deepest)continue;
+                deepest=minD-dist;normal=dist.raw>0?Vec3{v.x/dist,{},v.y/dist}:Vec3{-fa.x,{},-fa.y};
+            }
+            if(deepest.raw<=0)continue;
+            auto shift=normal*(deepest/2);a.position+=shift;b.position=b.position-shift;
+            auto j=vehicleResolvePair(a,b,normal,restitution);
+            ov->pos=b.position;ov->velocity=b.velocity;w_.notifyComponentChange<Vehicle>(o);
+            if(!m_.reportRegionMoveIfCrossed(sim_,o))throw std::logic_error("regionOwnership: pushed vehicle move report failed");
+            out.hit=true;
+            if(j.raw>0){out.impact=fxMax(out.impact,j);out.hits.push_back({vs::VehicleHit::Crash,o,j});}
+        }
+        if(out.hit)impacts.apply(out);
     }
     void placed(Entity e,vs::VehicleDrive& d) override {
         Vehicle* v=w_.tryGet<Vehicle>(e);if(!v)return;
@@ -124,7 +177,27 @@ void ActorHost::setupVehicles(Simulation& sim,const Json& map) {
     drive_={};
     if(config_.vehicleTypes){
         drive_.enabled=true;drive_.metersPerCell=1_fx;drive_.crashMinSpeed=8_fx;drive_.crashDamage=10_fx;drive_.restitution={};
+        drive_.surfaces=config_.vehicleTypes->surfaces;
         for(const auto& [id,def]:config_.vehicleTypes->vehicles){vs::VehicleType t;t.type=id;t.length=4_fx;t.width=2_fx;t.def=def.controller;t.seats=def.seats;drive_.vehicles.push_back(std::move(t));}
+    }
+    // Road surfaces: map "surfaces" zones (metres) and colliders tagged "surface" (names of vehicleTypes.surfaces).
+    vehicleSurfaceZones_.clear();colliderSurfaces_.clear();
+    if(map.has("surfaces")){
+        if(!config_.vehicleTypes)throw JsonError("actor map surfaces: requires fps.vehicleTypes");
+        vehicleSurfaceZones_=readVehicleSurfaceZones(map["surfaces"],drive_.surfaces,"actor map surfaces");
+    }
+    if(const auto& boxes=map["colliders"];boxes.isArray()){
+        uint32_t rotated=kRotatedColliderBase;
+        for(const auto& b:boxes.items()){
+            // rotated boxes take 12 consecutive triangle ids (setup), axis-aligned ones their own id
+            const uint32_t first=b.has("yaw")?rotated:uint32_t(b.getInt("id",0));const uint32_t count=b.has("yaw")?12u:1u;
+            if(b.has("yaw"))rotated+=12;
+            if(!b.has("surface"))continue;
+            if(!config_.vehicleTypes)throw JsonError("actor.collider.surface: requires fps.vehicleTypes");
+            auto id=vehicleSurfaceId(drive_.surfaces,b["surface"].str());
+            if(!b["surface"].isString()||id<0)throw JsonError("actor.collider.surface: unknown surface '"+b["surface"].str()+"'");
+            for(uint32_t k=0;k<count;++k)colliderSurfaces_[first+k]=id;
+        }
     }
     const auto& list=map["vehicles"];if(!list.isArray())return;
     World& w=sim.world();const auto entities=vehicleEntities(sim);

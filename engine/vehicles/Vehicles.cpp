@@ -52,6 +52,7 @@ DriveRules parseDriving(const Json& j, const std::vector<std::string>& ids) {
         r.runOverMinSpeed = number(c, "minSpeed", r.runOverMinSpeed, "driving.runOver", false);
         r.runOverDamage = number(c, "damage", r.runOverDamage, "driving.runOver", false);
     }
+    if (j.has("surfaces")) r.surfaces = lm::readVehicleSurfaces(j["surfaces"], "driving.surfaces");
     const Json& vs = j["vehicles"];
     if (vs.isObject()) for (auto& [id, v] : vs.members()) {
         const std::string where = "driving.vehicles." + id;
@@ -186,6 +187,15 @@ private:
 };
 } // namespace
 
+namespace {
+// A suspended body still bouncing keeps the car awake (without suspension the slots are zero: the old rule).
+bool bodySettled(const VehicleType& t, const lm::VehicleState& s) {
+    if (t.def.kind != lm::VehicleKind::Wheeled || !t.def.wheeled.suspension.enabled()) return true;
+    const auto b = lm::vehicleBody(s);
+    return b.heaveRate.raw == 0 && b.pitchRate.raw == 0 && b.rollRate.raw == 0;
+}
+} // namespace
+
 void stepVehicles(World& w, VehicleHost& host, const DriveRules& rules, uint32_t tick, Fixed dt,
                   std::span<const RacePedals> race, const VehicleRace* raceAdapter) {
     for (Entity e : vehicleEntities(w)) {
@@ -196,7 +206,7 @@ void stepVehicles(World& w, VehicleHost& host, const DriveRules& rules, uint32_t
         // An empty parked vehicle at rest sleeps: no controller step, no sweep (a city has hundreds of them). Whatever
         // hits it gives it a velocity and that wakes it; getting in, the autopilot or a host bot wake it too.
         if (!d->driver.valid() && !d->autopilot && d->seats.occupants.empty() && d->controller.initialized &&
-            d->controller.velocity == Vec3{} && d->controller.yawRate.raw == 0) {
+            d->controller.velocity == Vec3{} && d->controller.yawRate.raw == 0 && bodySettled(*vt, d->controller)) {
             lm::VehicleInput none;
             if (!host.botPedals(e, *d, none)) continue;
             d = driveOf(w, e);
@@ -216,6 +226,7 @@ void stepVehicles(World& w, VehicleHost& host, const DriveRules& rules, uint32_t
             host.sweep(e, *d, *res, impacts);
             d = driveOf(w, e);
             if (!d) continue;
+            host.stepped(e, *d, *res);   // telemetry (brakes, skids, suspension) for the host's view / tools
         }
         host.placed(e, *d);
         if (d->driver.valid()) if (auto* o = w.tryGet<VehicleOccupant>(d->driver)) pose(*o, e, *d);

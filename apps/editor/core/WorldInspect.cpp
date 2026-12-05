@@ -262,7 +262,8 @@ const std::vector<Desc>& descs() {
         // the vehicle system (engine/vehicles/Vehicles.h)
         AIVERSE_C(vehicles::VehicleDrive, "Транспорт", j.type("type", int(x.type)).f("pos", x.controller.position).f("velocity", x.controller.velocity)
             .f("yaw", x.controller.yaw).f("gear", x.controller.gear).f("driver", x.driver).f("player", x.player).f("locked", x.locked)
-            .f("deck", x.deck).f("autopilot", x.autopilot).ticks("doorUntil", x.doorUntil)),
+            .f("deck", x.deck).f("autopilot", x.autopilot).ticks("doorUntil", x.doorUntil)
+            .f("pitch", x.controller.pitch).f("roll", x.controller.roll).f("heave", lib::mechanics::vehicleBody(x.controller).heave)),   // body pose (suspension, flight)
         AIVERSE_C(vehicles::VehicleOccupant, "За рулём", j.f("vehicle", x.vehicle).f("pos", x.position).f("yaw", x.yaw).f("speed", x.speed).f("deck", x.deck)),
     };
     return d;

@@ -108,6 +108,7 @@ private:
 
     GameHost* m_ = nullptr;
     vehicles::DriveRules rules_;
+    std::vector<lib::mechanics::VehicleSurfaceZone> surfaceZones_;   // map "surfaces" (cells; derived, immutable)
     std::vector<Fixed> reach_;                      // per unit type: the farthest its body gets from its centre (derived)
     std::shared_ptr<const vehicles::VehicleRace> race_;   // rules + map course (derived); state: RaceState resource
 };
