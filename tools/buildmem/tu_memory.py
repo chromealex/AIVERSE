@@ -19,6 +19,12 @@ Subcommands (Python 3.8+, macOS / Linux):
       (parsing, headers, template instantiation) or back end (optimisation, code generation),
       the heaviest headers and the preprocessed size.
 
+  variants --compile-commands JSON --log LOG --variant NAME:REMOVE:ADD [...] [--top N] [--out DIR]
+      Recompiles the top N units of LOG once per variant into DIR and prints peak memory and
+      CPU time of each. REMOVE is a comma list of flags dropped from the command, ADD a
+      space-separated list appended (e.g. "lines:-g:-gline-tables-only"). "base::" is the
+      unchanged command. Units run one at a time per variant so the numbers are comparable.
+
   sample --out FILE [--interval S] -- <command...>
       Runs a command (a build) and records the summed resident memory of all compiler
       processes every S seconds; prints the peak and how many compilers ran at that moment.
@@ -250,6 +256,82 @@ def cmd_trace(a):
     return 0
 
 
+def strip_launcher(args):
+    while args and not os.path.basename(args[0]).startswith(("clang", "c++", "cc", "g++", "gcc")):
+        if "--" in args:
+            return args[args.index("--") + 1:]
+        args = args[1:]
+    return args
+
+
+def top_units(a):
+    recs = load(a.log)
+    recs.sort(key=lambda r: -r["rss"])
+    cc = json.load(open(a.compile_commands))
+    by_obj = {}
+    for e in cc:
+        args = e.get("arguments") or shlex.split(e["command"])
+        obj = object_of(args)
+        full = obj if os.path.isabs(obj) else os.path.normpath(os.path.join(e["directory"], obj))
+        by_obj[full] = (e, args)
+    out, seen = [], set()
+    for r in recs:
+        obj = r["obj"] if os.path.isabs(r["obj"]) else os.path.normpath(os.path.join(r["cwd"], r["obj"]))
+        if obj not in by_obj or r["src"] in seen:
+            continue
+        seen.add(r["src"])
+        out.append((r, by_obj[obj]))
+        if len(out) >= a.top:
+            break
+    return out
+
+
+def run_measured(args, cwd):
+    t0 = time.time()
+    proc = subprocess.Popen(args, cwd=cwd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    _, status, ru = os.wait4(proc.pid, 0)
+    return maxrss_bytes(ru), ru.ru_utime + ru.ru_stime, time.time() - t0, status
+
+
+def cmd_variants(a):
+    variants = []
+    for v in a.variant:
+        name, rem, add = (v.split(":", 2) + ["", ""])[:3]
+        variants.append((name, [x for x in rem.split(",") if x], [x for x in add.split(" ") if x]))
+    os.makedirs(a.out, exist_ok=True)
+    units = top_units(a)
+    sums = {n: [0, 0.0, 0] for n, _, _ in variants}
+
+    def one(item):
+        idx, (r, (e, args)) = item
+        args = strip_launcher(list(args))
+        row = []
+        for name, rem, add in variants:
+            cmd = [x for x in args if x not in rem] + add
+            i = cmd.index("-o")
+            cmd[i + 1] = os.path.join(a.out, "%02d_%s.%s.o" % (idx, os.path.basename(r["src"]), name))
+            rss, cpu, wall, st = run_measured(cmd, e["directory"])
+            size = os.path.getsize(cmd[i + 1]) if os.path.exists(cmd[i + 1]) else 0
+            row.append((name, rss, cpu, size, st))
+        return r, row
+
+    with ThreadPoolExecutor(max_workers=a.jobs) as ex:
+        results = list(ex.map(one, enumerate(units)))
+    print("%-48s " % "unit" + " ".join("%22s" % n for n, _, _ in variants))
+    print("%-48s " % "" + " ".join("%22s" % "GiB / cpu s / obj MB" for _ in variants))
+    for r, row in results:
+        cells = []
+        for name, rss, cpu, size, st in row:
+            cells.append("%22s" % ("%.2f / %.0f / %.0f%s" % (gib(rss), cpu, size / 1e6, "" if st == 0 else " !")))
+            if st == 0:
+                sums[name][0] += rss
+                sums[name][1] += cpu
+                sums[name][2] += size
+        print("%-48s " % rel(r["src"], a.root)[-48:] + " ".join(cells))
+    print("%-48s " % "SUM" + " ".join("%22s" % ("%.1f / %.0f / %.0f" % (gib(sums[n][0]), sums[n][1], sums[n][2] / 1e6)) for n, _, _ in variants))
+    return 0
+
+
 # ---------------------------------------------------------------- sampler
 
 COMPILERS = ("clang", "clang++", "cc1plus", "cc1", "c++", "g++", "gcc", "cc")
@@ -314,7 +396,17 @@ def main():
     t.add_argument("--jobs", type=int, default=4)
     t.add_argument("--granularity", type=int, default=2000)
     t.add_argument("--root", default="")
+    v = sub.add_parser("variants")
+    v.add_argument("--compile-commands", required=True)
+    v.add_argument("--log", required=True)
+    v.add_argument("--variant", action="append", required=True)
+    v.add_argument("--top", type=int, default=20)
+    v.add_argument("--out", required=True)
+    v.add_argument("--jobs", type=int, default=4)
+    v.add_argument("--root", default="")
     a = p.parse_args()
+    if a.cmd == "variants":
+        return cmd_variants(a)
     if a.cmd == "report":
         return cmd_report(a)
     if a.cmd == "trace":
