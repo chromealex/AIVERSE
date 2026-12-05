@@ -66,7 +66,11 @@ AiGameOrderDelivery dispatchAiGameGatherSlot(game::GameCore& owner,Simulation& s
     Entity actor,std::uint8_t player,Entity slot,std::int64_t expectedKey,Entity expectedObject,
     std::uint32_t expectedAction,std::int64_t ticket,std::uint32_t leaseTicks,
     const systems::PerceptionMemory& memory,systems::ReservationBook& book,
-    const systems::Quantities& capacity,AiInteractionLeaseScope& scope,Authorize authorize){
+    const systems::Quantities& capacity,AiInteractionLeaseScope& scope,Authorize authorize,
+    std::uint32_t plannerAction=0){
+    // Optional explicit owner mapping: a logical planner action can select a
+    // particular slot while its physical interaction action remains canonical.
+    if(!plannerAction)plannerAction=expectedAction;
     if(!leaseTicks||leaseTicks>36000||leaseTicks>UINT32_MAX-sim.tick()||
        !expectedAction||expectedKey<=0||memory.known.size()>4096)return {};
     const World& w=sim.world();
@@ -77,8 +81,8 @@ AiGameOrderDelivery dispatchAiGameGatherSlot(game::GameCore& owner,Simulation& s
     const auto delivery=dispatchAiGameOrder(owner,sim,actor,player,
         [&](const World& read,Entity e,std::uint32_t action)->std::optional<AiGameOrder>{
             const auto* s=read.tryGetConst<AiSmartSlotComponent>(slot);
-            if(e!=actor||action!=expectedAction||!s||s->capacityKey!=expectedKey||
-               s->object!=expectedObject||s->action!=action)return {};
+            if(e!=actor||action!=plannerAction||!s||s->capacityKey!=expectedKey||
+               s->object!=expectedObject||s->action!=expectedAction)return {};
             return AiGameOrder{AiGameOrderKind::Gather,{},expectedObject};
         },
         [&](const World& read,Entity e,std::uint32_t action,const AiGameOrder& command){
@@ -90,11 +94,11 @@ AiGameOrderDelivery dispatchAiGameGatherSlot(game::GameCore& owner,Simulation& s
                observation->second.x!=tr->pos.x.raw||observation->second.y!=tr->pos.y.raw||
                observation->second.z!=tr->pos.z.raw||
                !aiGameGatherTarget(owner,sim,e,player,expectedObject)||
-               !authorize(read,e,slot,expectedObject,action))return false;
+               action!=plannerAction||!authorize(read,e,slot,expectedObject,expectedAction))return false;
             const auto result=acquireAiInteractionLease(read,book,capacity,scope,e,slot,expectedObject,
-                action,ticket,revision,sim.tick(),sim.tick()+leaseTicks,
+                expectedAction,ticket,revision,sim.tick(),sim.tick()+leaseTicks,
                 [&](Entity a,Entity s,Entity object,std::int64_t,std::uint64_t requested){
-                    return a==e&&s==slot&&object==expectedObject&&requested==action;
+                    return a==e&&s==slot&&object==expectedObject&&requested==expectedAction;
                 });
             claimed=result==systems::ReserveResult::Ok;
             return claimed;
