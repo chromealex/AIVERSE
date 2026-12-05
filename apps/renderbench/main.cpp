@@ -75,6 +75,11 @@ int aiverseMain(int argc,char** argv) {
         using Clock = std::chrono::steady_clock;
         static Clock::time_point previous{};
         cb.frame=[&](aiverse::gfx::Device& d,double dt){
+            struct PlatformFrameScope {
+                aiverse::bench::Bench& bench;
+                explicit PlatformFrameScope(aiverse::bench::Bench& b):bench(b){bench.platformFrameActive=true;}
+                ~PlatformFrameScope(){bench.platformFrameActive=false;}
+            } frameScope(bench);
 #ifdef AIVERSE_MUSEUM_IOS
             static unsigned memoryFrames=0;
             if(std::getenv("AIVERSE_MUSEUM_MEMORY")&&memoryFrames++%60==0)museumMemorySample();
@@ -98,6 +103,7 @@ int aiverseMain(int argc,char** argv) {
             }
             bench.walkEvent(e);bench.streaming.event(e);};
         cb.shutdown=[&]{if(splash.active)splash.boot.shutdown();bench.shutdown(*device);};
-        aiverse::platform::run(c,cb);return bench.failed?1:0;
+        const int platformResult=aiverse::platform::run(c,cb);
+        return platformResult!=0?platformResult:(bench.failed?1:0);
     }catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 1;}
 }

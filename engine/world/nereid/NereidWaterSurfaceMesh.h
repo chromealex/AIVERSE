@@ -17,8 +17,45 @@
 namespace aiverse::lib::nereid {
 
 enum class WaterSurfaceLod : uint8_t { Near, Medium, Far };
+inline constexpr uint8_t kDiscGeomorphSteps=8;
+// Near's 64-segment fan after two complete midpoint subdivisions has
+// 1024 triangles and 256 boundary edges, hence 641 unique vertices.
+inline constexpr uint32_t kDiscGeomorphMinVertices=641;
+struct DiscGeomorphLod {WaterSurfaceLod lod;uint8_t step;};
+// Advance from the actual resident key, not an elapsed frame clock.
+// Step 0 is exact Near; step 8 has the exact Medium boundary with Near topology.
+inline constexpr DiscGeomorphLod nextDiscGeomorphLod(
+        WaterSurfaceLod resident,uint8_t step,WaterSurfaceLod desired){
+    using L=WaterSurfaceLod;
+    if(step>kDiscGeomorphSteps||desired==L::Far||resident==L::Far)return {desired,0};
+    if(resident==L::Medium&&desired==L::Near)return {L::Near,kDiscGeomorphSteps};
+    if(resident==L::Near){
+        if(desired==L::Near)return {L::Near,uint8_t(step?step-1:0)};
+        if(step<kDiscGeomorphSteps)return {L::Near,uint8_t(step+1)};
+    }
+    return {desired,0};
+}
 // Presentation-only detail policy; Medium preserves the existing look.
 enum class WaterRapidDetail : uint8_t { Low=0, Medium=1, High=2 };
+// CPU reference of the GPU analytic mapping. The barycentric coefficient of
+// the odd corner is reconstructed from the fine fan wedge, so subdivided
+// vertices move exactly with their parents, without extra vertex attributes.
+inline std::pair<float,float> discGpuMorphPosition(float x,float z,float factor){
+    if(factor<=0.f||(x==0.f&&z==0.f))return {x,z};
+    constexpr float angle=0.09817477042468103f;
+    const float a=std::atan2(z,x);
+    const int sector=int(std::floor(a/angle));
+    const bool odd=sector%2!=0;
+    const float evenAngle=float(odd?sector+1:sector)*angle;
+    const float oddAngle=float(odd?sector:sector+1)*angle;
+    const float radial=std::max(0.f,std::abs(std::cos(evenAngle)*z-std::sin(evenAngle)*x)/std::sin(angle));
+    const float delta=radial*(1.f-std::cos(angle))*std::clamp(factor,0.f,1.f);
+    return {x-delta*std::cos(oddAngle),z-delta*std::sin(oddAngle)};
+}
+inline constexpr float discGpuMorphFactor(uint8_t step){
+    const float u=float(step>kDiscGeomorphSteps?kDiscGeomorphSteps:step)/kDiscGeomorphSteps;
+    return u*u*(3.f-2.f*u);
+}
 struct WaterSurfaceMeshOptions {
     WaterSurfaceLod lod=WaterSurfaceLod::Medium;
     float cameraX=0, cameraZ=0;
@@ -33,7 +70,7 @@ struct WaterSurfaceMeshOptions {
     float foamWidth=3.0f;
     uint32_t maxVertices=65536;
     // Opt-in static tile ranges for large ocean/box surfaces. 1 = legacy.
-    uint8_t rippleTileGrid=1; // N x N tiles, N<=8 (max 64 indexed draws)
+    uint8_t rippleTileGrid=1; // N x N inner/box tiles, N<=8; rings add four ranges per outer level
     WaterRiverGradeComponent grade{};
     bool useGrade=false;
     // Opt-in nested LOD rings for Infinite oceans over large worlds; false
@@ -46,15 +83,27 @@ struct WaterSurfaceMeshOptions {
     bool oceanRings=false;
     float oceanInnerCell=0;       // metres; 0 = by lod: Near 2, Medium 4, Far 8
     uint16_t oceanInnerCells=16;  // half width of the inner square in cells; even, 4..64
+    uint8_t discGeomorphStep=0; // internal opt-in Near disc presentation key, not authored
+    bool oceanFollowCamera=false; // internal centered template residency, host-owned
 };
 struct WaterSurfaceVertex {
     float x=0,y=0,z=0,u=0,v=0,shore=0;
 };
 struct WaterTileRange {
     uint32_t firstIndex=0,indexCount=0;
-    double centerX=0,centerZ=0; // world metres; precise relative-origin mapping
+    // World-space material sampling region. All four sectors of an outer
+    // ring retain the original whole-ring region, not their geometry AABB.
+    // The resident renderer derives the latter from actual indexed vertices.
+    double centerX=0,centerZ=0;
     double minX=0,maxX=0,minZ=0,maxZ=0;
+    bool materialSampleContinues=false; // reuse preceding contiguous ring sample
 };
+// Translate material sampling bounds independently of local geometry bounds.
+inline WaterTileRange translatedOceanTile(WaterTileRange tile,double x,double z){
+    tile.centerX+=x;tile.minX+=x;tile.maxX+=x;
+    tile.centerZ+=z;tile.minZ+=z;tile.maxZ+=z;
+    return tile;
+}
 struct WaterSurfaceMesh {
     std::vector<WaterSurfaceVertex> vertices;
     std::vector<uint32_t> indices;
@@ -324,9 +373,10 @@ inline bool oceanRingMesh(WaterSurfaceMesh& mesh,const WaterSurfaceMeshOptions& 
     };
     const int grid=std::clamp(int(o.rippleTileGrid),1,8);
     auto beginTile=[&]{return uint32_t(mesh.indices.size());};
-    auto endTile=[&](uint32_t first,double x0,double x1,double z0,double z1) {
+    auto endTile=[&](uint32_t first,double x0,double x1,double z0,double z1,
+                     bool materialSampleContinues=false) {
         if(grid>1)mesh.tiles.push_back({first,uint32_t(mesh.indices.size())-first,
-            (x0+x1)*0.5,(z0+z1)*0.5,x0,x1,z0,z1});
+            (x0+x1)*0.5,(z0+z1)*0.5,x0,x1,z0,z1,materialSampleContinues});
     };
     // Level 0: 2k x 2k cells of h0, optionally split into grid x grid tiles.
     for(int tz=0;tz<grid;++tz)for(int tx=0;tx<grid;++tx) {
@@ -339,20 +389,36 @@ inline bool oceanRingMesh(WaterSurfaceMesh& mesh,const WaterSurfaceMeshOptions& 
     for(int level=1;level<levels;++level) {
         const int64_t s=int64_t(1)<<level;          // cell size, units of h0
         const int64_t inner=k*(s/2),outer=2*inner;  // half extents, units of h0
-        const uint32_t first=beginTile();
-        for(int64_t z0=-outer;z0<outer;z0+=s)for(int64_t x0=-outer;x0<outer;x0+=s) {
-            const int64_t x1=x0+s,z1=z0+s;
-            if(x0>=-inner && x1<=inner && z0>=-inner && z1<=inner)continue;
-            const bool spanZ=z0>=-inner && z1<=inner,spanX=x0>=-inner && x1<=inner;
-            int edge=-1;
-            if(spanZ && x1==-inner)edge=2;      // right edge x1 faces the finer level
-            else if(spanZ && x0==inner)edge=0;  // left edge x0
-            else if(spanX && z1==-inner)edge=1; // top edge z1
-            else if(spanX && z0==inner)edge=3;  // bottom edge z0
-            cell(x0,z0,s,edge);
+        // Four disjoint strips cover the annulus. North/south own the
+        // corners; west/east cover only the middle band. The cell emitter
+        // and shared lattice are unchanged, including the finer-edge fans.
+        const auto strip=[&](int64_t ax,int64_t bx,int64_t az,int64_t bz,
+                             bool reuseSample) {
+            const uint32_t first=beginTile();
+            for(int64_t z0=az;z0<bz;z0+=s)for(int64_t x0=ax;x0<bx;x0+=s) {
+                const int64_t x1=x0+s,z1=z0+s;
+                if(x0>=-inner && x1<=inner && z0>=-inner && z1<=inner)continue;
+                const bool spanZ=z0>=-inner && z1<=inner,spanX=x0>=-inner && x1<=inner;
+                int edge=-1;
+                if(spanZ && x1==-inner)edge=2;
+                else if(spanZ && x0==inner)edge=0;
+                else if(spanX && z1==-inner)edge=1;
+                else if(spanX && z0==inner)edge=3;
+                cell(x0,z0,s,edge);
+            }
+            // Preserve the exact old material region and centre for every
+            // strip; the first one owns the single per-ring sample.
+            endTile(first,cx-double(outer)*h0,cx+double(outer)*h0,
+                    cz-double(outer)*h0,cz+double(outer)*h0,reuseSample);
+        };
+        if(grid==1) {
+            strip(-outer,outer,-outer,outer,false); // original single draw
+        }else{
+            strip(-outer,outer,-outer,-inner,false);
+            strip(-outer,-inner,-inner,inner,true);
+            strip(inner,outer,-inner,inner,true);
+            strip(-outer,outer,inner,outer,true);
         }
-        endTile(first,cx-double(outer)*h0,cx+double(outer)*h0,
-                cz-double(outer)*h0,cz+double(outer)*h0);
     }
     return !overflow;
 }
@@ -382,6 +448,10 @@ inline WaterSurfaceMesh buildWaterSurfaceMesh(
        options.oceanPatchRadius<=0 || options.maxVertices<4 ||
        options.rippleTileGrid<1 || options.rippleTileGrid>8 ||
        options.foamWidth<0)return mesh;
+    if(options.discGeomorphStep&&(options.discGeomorphStep>kDiscGeomorphSteps||
+        options.lod!=WaterSurfaceLod::Near||body.footprint!=WaterFootprint::Disc||
+        (geometry&&geometry->enabled)||options.useGrade||
+        options.maxVertices<kDiscGeomorphMinVertices))return {};
     const float y=float(body.surfaceY.toDouble()-options.originY);
     std::vector<std::pair<P,P>> boundary;
     auto addQuad=[&](P a,P b,P c,P d) {
@@ -512,7 +582,17 @@ inline WaterSurfaceMesh buildWaterSurfaceMesh(
             std::vector<P> ring;ring.reserve(size_t(segments));
             for(int i=0;i<segments;++i) {
                 const double t=tau*i/double(segments);
-                P p{x+r*std::cos(t),z+r*std::sin(t)};
+                double radial=r;
+                // Even vertices coincide with Medium's 32 corners. Odd
+                // vertices move radially to the midpoint of the coarse chord.
+                // Convex fan remains covered; midpoint subdivisions inherit
+                // the same contour and preserve triangle winding.
+                if(options.discGeomorphStep&&(i&1)){
+                    const double u=double(options.discGeomorphStep)/kDiscGeomorphSteps;
+                    const double k=u*u*(3.0-2.0*u);
+                    radial=r*(1.0+k*(std::cos(tau/double(segments))-1.0));
+                }
+                P p{x+radial*std::cos(t),z+radial*std::sin(t)};
                 ring.push_back(p);vertex(mesh,p,y,options.uvScale,options.originX,options.originZ);
             }
             for(int i=0;i<segments;++i) {

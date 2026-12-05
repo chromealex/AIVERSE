@@ -1,16 +1,20 @@
-// AIVERSE Studio, Windows shell: Win32 window + WebView2 UI + native Vulkan Scene / Game views (child windows
+// AIVERSE Studio, Windows shell: Win32 window + WebView2 UI + native Vulkan or OpenGL Scene / Game views (child windows
 // over the DOM viewport rects, like the macOS Metal views). Everything that is not Win32 lives in
 // apps/studio-native/StudioHost (shared with mac/Main.mm). The web UI is the same build as on macOS: a script
 // injected at document creation gives it the window.webkit.messageHandlers.aiverse bridge it already uses.
 // Engine headers first: <windows.h> defines near / far / small / interface as macros.
 #include "apps/studio-native/StudioHost.h"
+#include "apps/studio-native/StudioPreviewPackagePage.h"
+#include <cstdlib>
 #include "apps/studio-native/StudioNetworkPlay.h"
 #include "apps/studio-native/StudioGameInput.h"
 #include "apps/editor/core/BuildTool.h"
 #include "apps/editor/core/ProjectFile.h"
 #include "apps/editor/core/FileAssoc.h"
 #include "engine/platform/EngineDir.h"
+#if defined(AIVERSE_WITH_VULKAN)
 #include "engine/gfx/vulkan/Vulkan.h"
+#endif
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -19,9 +23,11 @@
 #endif
 #include <windows.h>
 #include <windowsx.h>
+#include "engine/gfx/gl/WglWindow.h"
 #include "GameDeviceOverlay.h"
 #include "PrimaryButton.h"
 #include "SurfaceFocus.h"
+#include "SceneDropTarget.h"
 #include <dwmapi.h>
 #include <objbase.h>
 #include <shellapi.h>
@@ -41,6 +47,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <set>
 
 #ifndef AIVERSE_STUDIO_SOURCE_DIR
 #define AIVERSE_STUDIO_SOURCE_DIR "."
@@ -133,6 +140,7 @@ private:
 template <class I, class... Args, class F> I* makeCallback(const IID& iid, F&& fn) {
     return new Callback<I, Args...>(iid, std::function<HRESULT(Args...)>(std::forward<F>(fn)));
 }
+#include "StudioPreviewPackageWindow.inc"
 // Same key rules as the page (floating.ts): a window id and the panel ids it is born with.
 bool floatKeyOk(const std::string& s) {
     if (s.empty() || s.size() > 40) return false;
@@ -180,6 +188,29 @@ constexpr wchar_t kBridgeShim[] =
     L"(function(){if(!window.chrome||!window.chrome.webview)return;"
     L"var h={postMessage:function(m){window.chrome.webview.postMessage(m);}};"
     L"window.webkit={messageHandlers:{aiverse:h}};"
+    LR"JS(
+    if(window===window.top){
+      function files(e){return e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files');}
+      function root(e){return e.target instanceof Element && e.target.closest('[data-content-drop-root]');}
+      window.addEventListener('dragover',e=>{
+        if(!files(e))return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect=root(e)?'copy':'none';
+      },true);
+      window.addEventListener('drop',e=>{
+        if(!files(e))return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const panel=root(e), items=Array.from(e.dataTransfer.files);
+        if(!panel || !items.length || items.length>64)return;
+        const target=e.target.closest('[data-content-drop-target]')||panel;
+        if(!panel.contains(target))return;
+        const folder=target.getAttribute('data-content-drop-target');
+        if(folder!==null && window.chrome.webview.postMessageWithAdditionalObjects)
+          window.chrome.webview.postMessageWithAdditionalObjects({studioFileDrop:folder},items);
+      },true);
+    }
+    )JS"
     L"document.documentElement&&document.documentElement.classList.add('studio-windows');})();";
 
 class WinShell;
@@ -189,12 +220,11 @@ class WinShell final : public studio::StudioHostPlatform {
 public:
     WinShell(std::string project, bool dev, int listenPort) : project_(std::move(project)), dev_(dev), listenPort_(listenPort) {}
 
+    ~WinShell() override {
+        if (sceneDrop_) RevokeDragDrop(surfaces_[index(studio::StudioSurface::Scene)]);
+    }
     int run() {
         HINSTANCE instance = GetModuleHandleW(nullptr);
-        if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE))) {
-            fatal("COM could not start");
-            return 1;
-        }
         WNDCLASSEXW wc{sizeof(wc)};
         wc.style = CS_HREDRAW | CS_VREDRAW;
         wc.lpfnWndProc = mainProc;
@@ -243,6 +273,17 @@ public:
         const std::string root = aiverse::platform::resolveEngineDir(AIVERSE_STUDIO_SOURCE_DIR,nullptr);
         aiverse::platform::setEngineAssetsDir(narrow((exeDir() / L"engine").c_str()));
         core_ = std::make_unique<studio::StudioHost>(*this, root, false);
+        HWND sceneWindow=surfaces_[index(studio::StudioSurface::Scene)];
+        auto* target=new studio::SceneDropTarget(sceneWindow,
+            [this](bool type,const std::wstring& value,POINT pt,SIZE size) {
+                if(!core_)return false;
+                const auto id=narrow(value.c_str());
+                return !id.empty() && (type ? core_->placeType(id,pt.x,pt.y,size.cx,size.cy)
+                                           : core_->placeAsset(id,pt.x,pt.y,size.cx,size.cy));
+            });
+        sceneDrop_=SUCCEEDED(RegisterDragDrop(sceneWindow,target));
+        target->Release();
+        if(!sceneDrop_)logLine("Scene drop target unavailable");
         if (listenPort_ && !core_->session().listenForAgent(listenPort_))
             throw std::runtime_error("Could not start the authenticated Studio agent listener");
         const std::string exe = exeDir().string();
@@ -264,10 +305,33 @@ public:
             DispatchMessageW(&msg);
         }
         stopBackgroundWork(); // the loop can also end without WM_DESTROY (WebView2 failure)
-        CoUninitialize();
+        closePreviewPackageWindows(); // COM is owned by the OleInitialize scope in wWinMain
         return int(msg.wParam);
     }
 
+    void openPreviewPackageWindow(const studio::StudioPreviewPackageScopes::Grant& grant,const std::string& body) override {
+        std::erase_if(packageWindows_,[](const auto& view){return view->closed();});
+        if(packageWindows_.size()>=studio::StudioPreviewPackageScopes::maxViews)
+            throw std::runtime_error("Package preview window budget exceeded");
+        auto view=std::make_shared<WinPreviewPackageWindow>(*core_,grant,body);
+        packageWindows_.push_back(view);
+        try{view->start(main_);}catch(...){view->close();throw;}
+    }
+    void closePreviewPackageWindows() override {
+        auto windows=std::move(packageWindows_);packageWindows_.clear();
+        for(auto& view:windows)view->close();
+    }
+    void tickPreviewPackageWindows(){
+        std::erase_if(packageWindows_,[](const auto& view){return view->closed();});
+        if(!core_||fixtureAttempted_||core_->projectLoading()||core_->session().workspace().project.dir.empty())return;
+        fixtureAttempted_=true;
+        if(const char* map=std::getenv("AIVERSE_STUDIO_PREVIEW_PACKAGE_FIXTURE_MAP");map&&*map){
+            try{
+                studio::StudioPreviewPackageScopes::Grant grant{"preview-fixture",core_->session().workspace().project.dir,{map},false};
+                core_->openPreviewPackageWindow(grant,studio::previewPackageFixtureBody());
+            }catch(const std::exception& e){logLine(std::string("Package preview fixture failed: ")+e.what());}
+        }
+    }
     // ------------------------------------------------------------ StudioHostPlatform
     void evaluateScript(const std::string& js, bool currentOnly) override {
         const std::wstring wide = widen(js);
@@ -277,14 +341,20 @@ public:
         for (const auto& pane : floats_) run(pane->web.p);
     }
     std::unique_ptr<aiverse::gfx::Device> createDevice(studio::StudioSurface surface) override {
-        aiverse::gfx::VulkanWindow window;
-        window.kind = aiverse::gfx::VulkanWindow::Kind::Win32;
-        window.display = GetModuleHandleW(nullptr);
-        window.window = uint64_t(uintptr_t(surfaces_[index(surface)]));
-        std::string error;
-        auto device = aiverse::gfx::createVulkanDevice(window, &error);
-        if (!device) throw std::runtime_error("Vulkan is required for the Studio views: " + (error.empty() ? std::string("no device") : error));
-        return device;
+        const HWND child=surfaces_[index(surface)];
+#if defined(AIVERSE_WITH_VULKAN)
+        if(GetEnvironmentVariableW(L"AIVERSE_STUDIO_OPENGL",nullptr,0)==0) {
+            aiverse::gfx::VulkanWindow window;
+            window.kind = aiverse::gfx::VulkanWindow::Kind::Win32;
+            window.display = GetModuleHandleW(nullptr);
+            window.window = uint64_t(uintptr_t(child));
+            std::string error;
+            auto device = aiverse::gfx::createVulkanDevice(window, &error);
+            if (device) return device;
+            logLine("Vulkan view unavailable, trying OpenGL 3.3: "+error);
+        }
+#endif
+        return aiverse::gfx::createWglWindowDevice(child);
     }
     bool surfaceDrawable(studio::StudioSurface surface) override {
         HWND child = surfaces_[index(surface)];
@@ -325,6 +395,11 @@ public:
     bool gameFocused() override {
         HWND host = GetParent(surfaces_[1]);
         return host && GetForegroundWindow() == host && GetFocus() == surfaces_[1];
+    }
+    bool sceneFocused() override {
+        HWND scene=surfaces_[index(studio::StudioSurface::Scene)];
+        HWND host=GetParent(scene);
+        return host && GetForegroundWindow()==host && GetFocus()==scene;
     }
     // The DOM rect is in CSS pixels (= DIPs, the web view is not zoomed); the child window takes physical pixels.
     bool placeSurface(studio::StudioSurface surface, const studio::ViewportRect& rect, studio::NativeViewportPlacement& out) override {
@@ -550,6 +625,7 @@ public:
             if (wp == kTickTimer) {
                 if (s->size_.on) s->stepSize();
                 if (s->core_) s->core_->tick();
+                s->tickPreviewPackageWindows();
             }
             return 0;
         case kRunTask: {
@@ -654,11 +730,15 @@ public:
         case WM_DESTROY:
             KillTimer(h, kTickTimer);
             s->stopBackgroundWork();
+            if(s->sceneDrop_) {
+                RevokeDragDrop(s->surfaces_[index(studio::StudioSurface::Scene)]);
+                s->sceneDrop_=false;
+            }
             // Hosted game and Scene release their GPU devices before the child windows go away.
             if (s->core_) s->core_->shutdown();
             if (s->controller_) s->controller_->Close();
             s->web_.reset();
-            s->controller_.reset(); // COM objects go before CoUninitialize
+            s->controller_.reset(); // Release the web controller while OLE is active
             PostQuitMessage(0);
             return 0;
         default: break;
@@ -683,7 +763,7 @@ public:
         default: return DefWindowProcW(h, msg, wp, lp);
         }
     }
-    // Dedicated native Vulkan FX child. It may only orbit/zoom its own
+    // Dedicated native FX child. It may only orbit/zoom its own
     // particle camera; it never routes to Scene selection, brush or ECS.
     LRESULT characterInput(HWND h,UINT msg,WPARAM wp,LPARAM lp,studio::StudioSurface surface){
         POINT p{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};
@@ -826,6 +906,7 @@ public:
         case WM_DESTROY: {
             const std::string key = pane->key;
             const bool tell = !s->closingFloats_;
+            if(s->core_&&pane->web)s->core_->closePreviewWebView(reinterpret_cast<std::uintptr_t>(pane->web.p));
             if (pane->controller) pane->controller->Close();
             pane->web.reset();
             pane->controller.reset();
@@ -948,8 +1029,8 @@ private:
                 c2->put_DefaultBackgroundColor(dark);
             }
             Com<ICoreWebView2Controller4> c4;
-            // Files dropped from Explorer would navigate the UI away; Assets import goes through the dialog.
-            if (SUCCEEDED(controller_->QueryInterface(IID_ICoreWebView2Controller4, reinterpret_cast<void**>(c4.put())))) c4->put_AllowExternalDrop(FALSE);
+            // The bridge cancels default file navigation and forwards Assets drops only.
+            if (SUCCEEDED(controller_->QueryInterface(IID_ICoreWebView2Controller4, reinterpret_cast<void**>(c4.put())))) c4->put_AllowExternalDrop(TRUE);
         }
         Com<ICoreWebView2Settings> settings;
         if (SUCCEEDED(web_->get_Settings(settings.put()))) {
@@ -980,9 +1061,12 @@ private:
                 return S_OK;
             }), &token);
         web_->add_NavigationStarting(makeCallback<ICoreWebView2NavigationStartingEventHandler, ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs*>(
-            IID_ICoreWebView2NavigationStartingEventHandler, [this](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
+            IID_ICoreWebView2NavigationStartingEventHandler, [this](ICoreWebView2* sender, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
                 LPWSTR uri = nullptr;
-                if (SUCCEEDED(args->get_Uri(&uri)) && !trusted(takeString(uri))) args->put_Cancel(TRUE);
+                if (SUCCEEDED(args->get_Uri(&uri))) {
+                    if(!trusted(takeString(uri)))args->put_Cancel(TRUE);
+                    else if(core_)core_->closePreviewWebView(reinterpret_cast<std::uintptr_t>(sender));
+                }
                 return S_OK;
             }), &token);
         web_->add_NewWindowRequested(makeCallback<ICoreWebView2NewWindowRequestedEventHandler, ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs*>(
@@ -1061,8 +1145,44 @@ private:
         if (FAILED(args->get_WebMessageAsJson(&json))) return;
         const std::string body = takeString(json);
         if (!core_ || body.size() > 1024 * 1024) return;
+        // Only WebView2-supplied File objects can identify source files.
+        // JSON carries the destination folder, never a filesystem source.
+        if(body.find("\"studioFileDrop\"")!=std::string::npos) {
+            try {
+                const auto payload=Json::parse(body);
+                if(payload.has("studioFileDrop")) {
+                    if(!payload["studioFileDrop"].isString() || payload.size()!=1)return;
+                    Com<ICoreWebView2WebMessageReceivedEventArgs2> extended;
+                    Com<ICoreWebView2ObjectCollectionView> files;
+                    UINT32 count=0;
+                    if(FAILED(args->QueryInterface(IID_ICoreWebView2WebMessageReceivedEventArgs2,
+                        reinterpret_cast<void**>(extended.put()))) ||
+                       FAILED(extended->get_AdditionalObjects(files.put())) || !files ||
+                       FAILED(files->get_Count(&count)) || !count || count>64)return;
+                    std::vector<fs::path> sources;
+                    for(UINT32 i=0;i<count;++i) {
+                        Com<IUnknown> object;
+                        Com<ICoreWebView2File> file;
+                        LPWSTR path=nullptr;
+                        if(FAILED(files->GetValueAtIndex(i,object.put())) || !object ||
+                           FAILED(object->QueryInterface(IID_ICoreWebView2File,reinterpret_cast<void**>(file.put()))) ||
+                           FAILED(file->get_Path(&path)) || !path)return;
+                        std::unique_ptr<wchar_t,decltype(&CoTaskMemFree)> owned(path,&CoTaskMemFree);
+                        sources.emplace_back(owned.get());
+                        if(!sources.back().is_absolute())return;
+                    }
+                    core_->importDroppedFiles(sources,payload.getStr("studioFileDrop"));
+                    return;
+                }
+            } catch(const std::exception& e) { logLine(e.what());return; }
+        }
         currentWeb_ = sender;
-        core_->handleMessage(body);
+        HWND host=windowForWeb(sender);
+        GUITHREADINFO focusInfo{sizeof(focusInfo)};
+        bool focused=GetForegroundWindow()==host&&GetGUIThreadInfo(0,&focusInfo)&&focusInfo.hwndFocus&&
+            (focusInfo.hwndFocus==host||IsChild(host,focusInfo.hwndFocus));
+        for(auto surface:surfaces_)if(surface&&(focusInfo.hwndFocus==surface||IsChild(surface,focusInfo.hwndFocus)))focused=false;
+        core_->handleMessage(body,reinterpret_cast<std::uintptr_t>(sender),focused);
         currentWeb_ = nullptr;
     }
     HWND windowForWeb(ICoreWebView2* web) const {
@@ -1139,7 +1259,7 @@ private:
         }
         Com<ICoreWebView2Controller4> c4;
         if (SUCCEEDED(pane->controller->QueryInterface(IID_ICoreWebView2Controller4, reinterpret_cast<void**>(c4.put()))))
-            c4->put_AllowExternalDrop(FALSE);
+            c4->put_AllowExternalDrop(TRUE);
         Com<ICoreWebView2Settings> settings;
         if (pane->web && SUCCEEDED(pane->web->get_Settings(settings.put()))) {
             settings->put_AreDevToolsEnabled(dev_ ? TRUE : FALSE);
@@ -1167,9 +1287,12 @@ private:
                 return S_OK;
             }), &token);
         pane->web->add_NavigationStarting(makeCallback<ICoreWebView2NavigationStartingEventHandler, ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs*>(
-            IID_ICoreWebView2NavigationStartingEventHandler, [this](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
+            IID_ICoreWebView2NavigationStartingEventHandler, [this](ICoreWebView2* sender, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
                 LPWSTR uri = nullptr;
-                if (SUCCEEDED(args->get_Uri(&uri)) && !trusted(takeString(uri))) args->put_Cancel(TRUE);
+                if (SUCCEEDED(args->get_Uri(&uri))) {
+                    if(!trusted(takeString(uri)))args->put_Cancel(TRUE);
+                    else if(core_)core_->closePreviewWebView(reinterpret_cast<std::uintptr_t>(sender));
+                }
                 return S_OK;
             }), &token);
         pane->web->add_NewWindowRequested(makeCallback<ICoreWebView2NewWindowRequestedEventHandler, ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs*>(
@@ -1317,6 +1440,35 @@ private:
         double w = 0, hh = 0;
         viewSize(h, w, hh);
         auto at = [&](double& x, double& y) { x = GET_X_LPARAM(lp) / k; y = GET_Y_LPARAM(lp) / k; };
+        // WM_POINTER contacts are native touch, never synthetic LMB edits.
+#if defined(WM_POINTERDOWN)
+        if(msg==WM_POINTERDOWN||msg==WM_POINTERUPDATE||msg==WM_POINTERUP){
+            const UINT32 id=GET_POINTERID_WPARAM(wp);
+            POINTER_INPUT_TYPE type{};
+            if(!GetPointerType(id,&type)||type!=PT_TOUCH)return -1;
+            using P=studio::StudioNavigationTouch::Phase;
+            if(msg==WM_POINTERDOWN){
+                if(captured_>=0||sceneMenuPress_||sceneTouchIds_.size()>=2)return 0;
+                SetFocus(h);sceneTouchIds_.insert(id);
+            }else if(!sceneTouchIds_.contains(id))return 0;
+            POINTER_INFO info{};
+            if(!GetPointerInfo(id,&info)||(info.pointerFlags&POINTER_FLAG_CANCELED)){
+                sceneTouchIds_.clear();core_->sceneTouch({P::Cancel});return 0;
+            }
+            POINT point=info.ptPixelLocation;ScreenToClient(h,&point);
+            core_->sceneTouch({msg==WM_POINTERDOWN?P::Begin:msg==WM_POINTERUP?P::End:P::Move,
+                int64_t(id),double(point.x)/k,double(point.y)/k});
+            if(msg==WM_POINTERUP)sceneTouchIds_.erase(id);
+            return 0;
+        }
+        if(msg==WM_POINTERCAPTURECHANGED&&!sceneTouchIds_.empty()){
+            sceneTouchIds_.clear();core_->sceneTouch({studio::StudioNavigationTouch::Phase::Cancel});return 0;
+        }
+#endif
+        if(msg==WM_KILLFOCUS||msg==WM_CANCELMODE){
+            sceneTouchIds_.clear();core_->cancelScenePointer();captured_=-1;
+            if(GetCapture()==h)ReleaseCapture();
+        }
         int button = -1, phase = -1;
         switch (msg) {
         case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: button = 0; phase = 0; break;
@@ -1328,6 +1480,9 @@ private:
         case WM_MOUSEMOVE: button = captured_ >= 0 ? captured_ : 0; phase = 1; break;
         default: break;
         }
+        // Win32 promotes touchscreen contacts to mouse messages. Drop the
+        // documented touch signature, even after the final contact ended.
+        if(phase>=0&&((ULONG_PTR(GetMessageExtraInfo())&0xFFFFFF80u)==0xFF515780u||!sceneTouchIds_.empty()))return 0;
         if (phase == 0 && button == 1 && (wp & MK_SHIFT) && captured_ < 0) {
             SetFocus(h);
             SetCapture(h);
@@ -1373,9 +1528,8 @@ private:
             return 0;
         case WM_CAPTURECHANGED:
             if (captured_ >= 0 && HWND(lp) != h) { // capture taken away mid-drag: finish it
-                const int b = captured_;
                 captured_ = -1;
-                core_->sceneMouse(2, b, last_.first, last_.second, 0, 0, w, hh, mods());
+                core_->cancelScenePointer();
             }
             return 0;
         case WM_MOUSEWHEEL:
@@ -1387,14 +1541,32 @@ private:
             switch (wp) {
             case 'A': key = K::A; break; case 'D': key = K::D; break; case 'E': key = K::E; break; case 'F': key = K::F; break;
             case 'Q': key = K::Q; break; case 'R': key = K::R; break; case 'S': key = K::S; break; case 'V': key = K::V; break;
-            case 'W': key = K::W; break; case VK_LEFT: key = K::Left; break; case VK_RIGHT: key = K::Right; break;
+            case 'W': key = K::W; break;
+            case 'B': key = K::B; break;
+            case 'C': key = K::C; break;
+            case 'G': key = K::G; break;
+            case 'H': key = K::H; break;
+            case 'I': key = K::I; break;
+            case 'J': key = K::J; break;
+            case 'K': key = K::K; break;
+            case 'L': key = K::L; break;
+            case 'M': key = K::M; break;
+            case 'N': key = K::N; break;
+            case 'O': key = K::O; break;
+            case 'P': key = K::P; break;
+            case 'T': key = K::T; break;
+            case 'U': key = K::U; break;
+            case 'X': key = K::X; break;
+            case 'Y': key = K::Y; break;
+            case 'Z': key = K::Z; break;
+            case VK_LEFT: key = K::Left; break; case VK_RIGHT: key = K::Right; break;
             case VK_UP: key = K::Up; break; case VK_DOWN: key = K::Down; break; case VK_HOME: key = K::Home; break;
             case VK_DELETE: case VK_BACK: key = K::Delete; break; case VK_ESCAPE: key = K::Escape; break;
             case VK_OEM_4: key = K::BracketLeft; break; case VK_OEM_6: key = K::BracketRight; break;
             default: break;
             }
             const bool down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
-            if (key != K::Other && core_->sceneKey(key, down, mods(), GetKeyState(VK_RBUTTON) < 0)) return 0;
+            if (key != K::Other && core_->sceneKey(key, down, mods(), (GetKeyState(VK_LBUTTON)<0?1u:0u)|(GetKeyState(VK_RBUTTON)<0?2u:0u)|(GetKeyState(VK_MBUTTON)<0?4u:0u),down&&(lp&(1LL<<30)))) return 0;
             return -1;
         }
         default: return -1;
@@ -1487,6 +1659,7 @@ private:
     std::string project_;
     bool dev_ = false;
     int listenPort_ = 0;
+    bool sceneDrop_=false;
     studio::GameDeviceOverlay gameChrome_;
     HWND main_ = nullptr;
     HWND surfaces_[int(studio::StudioSurface::Count)] = {}; // Scene, Game, FX
@@ -1499,6 +1672,7 @@ private:
     bool backgroundStopped_ = false;
     std::unique_ptr<studio::StudioHost> core_;
     int captured_ = -1;
+    std::set<UINT32> sceneTouchIds_;
     bool sceneMenuPress_ = false;
     bool tracking_ = false;
     bool natureClickPending_=false;
@@ -1507,6 +1681,8 @@ private:
     uint32_t highSurrogate_ = 0;
     Com<ICoreWebView2Environment> env_;
     std::vector<std::unique_ptr<FloatPane>> floats_;
+    std::vector<std::shared_ptr<WinPreviewPackageWindow>> packageWindows_;
+    bool fixtureAttempted_=false;
     ICoreWebView2* currentWeb_ = nullptr;
     bool closingFloats_ = false;
     struct SizeDrag {
@@ -1560,6 +1736,8 @@ int aiverseMain(int argc, char** argv) {
     LocalFree(wargv);
     (void)argc; (void)argv;
     try {
+        if (FAILED(OleInitialize(nullptr))) throw std::runtime_error("OLE could not start");
+        struct OleScope { ~OleScope(){OleUninitialize();} } ole;
         WinShell shell(project, dev, listenPort);
         gShell = &shell;
         const int code = shell.run();

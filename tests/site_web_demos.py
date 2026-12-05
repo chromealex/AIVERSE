@@ -9,11 +9,25 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/site'))
-from web_demos import copy_web_demos, unversioned_index, versioned_index
+from web_demos import check_portable, portable_loader, copy_web_demos, unversioned_index, versioned_index
 from render import Ctx, SITE_LANGS, esc, roadmap_lines, sorted_roadmap
 
 
 class WebDemoPublication(unittest.TestCase):
+    def test_portable_preload(self):
+        folder = b'/' + b'Volumes' + b'/example/output/'
+        source = b'var PACKAGE_NAME="' + folder + b'index.data";add("datafile_' + folder + b'index.data");remove("datafile_' + folder + b'index.data")'
+        with self.assertRaisesRegex(ValueError, 'local build path'):
+            check_portable(b'\0asm\0' + folder, 'player.wasm')
+        for local in [rb'C:\Users\example\index.data', rb'C:\\Users\\example\\index.data', b'/home/example/index.data']:
+            with self.assertRaises(ValueError):
+                check_portable(local, 'index.js')
+        result = portable_loader(source)
+        self.assertEqual(result, b'var PACKAGE_NAME="index.data";add("datafile_index.data");remove("datafile_index.data")')
+        self.assertEqual(portable_loader(result), result)
+        check_portable(result, 'index.js')
+        check_portable(b'/home/web_user', 'index.js')
+
     def test_verified_local_and_published_assets(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

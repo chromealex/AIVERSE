@@ -1,0 +1,27 @@
+    Start  42: model_batching_policy
+1/8 Test  #42: model_batching_policy ............   Passed    1.34 sec
+    Start 136: rt_scene_contract
+2/8 Test #136: rt_scene_contract ................   Passed    0.34 sec
+    Start 137: render_cpu_device
+3/8 Test #137: render_cpu_device ................   Passed    0.32 sec
+    Start 138: render_cpu_textured_model
+4/8 Test #138: render_cpu_textured_model ........   Passed    3.17 sec
+    Start 304: strata_model_adapter
+5/8 Test #304: strata_model_adapter .............   Passed    0.87 sec
+    Start 305: strata_cooked
+6/8 Test #305: strata_cooked ....................   Passed    1.32 sec
+    Start 312: strata_portable
+7/8 Test #312: strata_portable ..................   Passed    0.95 sec
+    Start 389: additive_blend_frame
+8/8 Test #389: additive_blend_frame .............   Passed    5.21 sec
+
+100% tests passed, 0 tests failed out of 8
+
+Label Time Summary:
+GPU          =   5.21 sec*proc (1 test)
+Material     =   5.21 sec*proc (1 test)
+Metal        =   5.21 sec*proc (1 test)
+Render       =   0.34 sec*proc (1 test)
+SpectraFX    =   5.21 sec*proc (1 test)
+
+Total Test time (real) =  13.56 sec

@@ -34,12 +34,13 @@ public:
     std::function<Json(uint64_t)> buildingGraphReader();
     Json regions() const;
     Json profile(const std::string& action,uint32_t steps);
+    Json aiDataset(const std::string& epoch,uint32_t expectedTick) const;
     Json entities(int offset,int limit,const std::string& query,const StudioRuntimeInspect::GroupQuery& group);
     std::optional<render::float3> selectedEntityPosition() const;
     size_t selectEntities(const Json& docs,const Json& refs,const std::string& epoch);
     void selectEntity(const std::string& epoch,const std::string& ref,const std::string& mode);
     Json queryWorld(const editor::Workspace& ws,const Json& params,bool list);
-    Json inspect(const std::string& epoch,const std::string& ref);
+    Json inspect(const std::string& epoch,const std::string& ref,const std::string& traceAction={},const Json& breakpoint={});
     Json editRuntime(const Json& params);
     // Keep play changes: where each map entity is now (index into the map's entities), or removed:true.
     Json mapEntityStates();
@@ -84,6 +85,8 @@ private:
     StudioGameDevice profile_;
     float inputScale_=1;
     StudioRuntimeInspect inspector_;
+    Simulation::DiagnosticReader aiTraceReader_;
+    std::string aiTraceRef_,aiTraceEpoch_;
     std::vector<uint64_t> setupRefs_;
     StudioWorldProcessDiagnostics worldProcessDiagnostics_;
     struct NatureCache {

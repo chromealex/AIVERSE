@@ -1,0 +1,37 @@
+2026-12-04 Apple M3 Ultra, Debug Metal, VividActors roots.x2x7jw.
+--eyes native 678x576 at 0.32 normalized distance. Before vmx8p719l, normal-only vmx8pad6q, final vmx8peih5.
+Each set spans frontal, 45 and 90 degrees for Iris, Ama and Luca in neutral and dramatic light.
+Iris shifted slightly in the final run. Front-facing Ama and Luca aligned for the recorded samples.
+Pillow L median within 4 pixels of pupil centre, peak within 11 pixels. Before / normal-only / final.
+Ama (254,278) 32/123 32/136 6/195, (429,278) 32/132 33/142 6/193.
+Luca (256,312) 31/99 32/149 6/146, (428,313) 32/154 33/120 6/138.
+The pupil darkened, highlights are more localized. Lateral reflection on Ama at 45 degrees remains strong.
+Lashes still clump. Eye socket shading uses atlas coordinates. No physical lid contact certification.
+The first run with the new shader had a 1387.3 ms slow render frame in gbufferModels.
+vmx8pfc1f rejected on Ama (portrait changed or frame skipped), excluded. Separate successful retry vmx8pho2n.
+No archive change, mobile GPU acceptance or visual parity claim. Imported eye response not visually benchmarked.
+Sampled every third blink frame. Lids close and reopen on all three portraits.
+The logged speech intervals span 2.50/1.93/2.20 seconds including the first boundary frame.
+These short samples do not establish sustained frame rates.
+Speech timing excludes readback
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.66 18.17 1.08 2.94
+ama 115 frames, median interval, p95, median submit and last completed GPU (ms) 16.65 17.94 0.9 3.09
+luca 131 frames, median interval, p95, median submit and last completed GPU (ms) 16.66 17.6 0.9 2.05
+
+vmx8p719l load ms {'iris': 5354, 'ama': 3458, 'luca': 3206}, sampled peak studio RSS KiB 1588608 excluding helpers.
+vmx8pad6q load ms {'iris': 5174, 'ama': 3347, 'luca': 3243}, sampled peak studio RSS KiB 1580480 excluding helpers.
+vmx8peih5 load ms {'iris': 9688, 'ama': 4472, 'luca': 3731}, sampled peak studio RSS KiB 1554896 excluding helpers.
+vmx8pg0hx load ms {'iris': 5136, 'ama': 4737, 'luca': 3320}, sampled peak studio RSS KiB 1912736 excluding helpers.
+vmx8pg0hx-ama-live-idle 678 576 120 frames, median/max ms 16.699 48.621 duration to last frame 2.065353
+vmx8pg0hx-ama-live-smile 678 576 120 frames, median/max ms 16.663 50.654 duration to last frame 2.016467
+vmx8pg0hx-ama-live-talk 678 576 120 frames, median/max ms 16.662 51.039 duration to last frame 2.048188
+vmx8pg0hx-iris-live-idle 678 576 120 frames, median/max ms 16.648 32.969 duration to last frame 1.998705
+vmx8pg0hx-iris-live-smile 678 576 120 frames, median/max ms 16.664 34.25 duration to last frame 2.031914
+vmx8pg0hx-iris-live-talk 678 576 120 frames, median/max ms 16.659 32.484 duration to last frame 2.014833
+vmx8pg0hx-luca-live-idle 678 576 120 frames, median/max ms 16.677 51.01 duration to last frame 2.032231
+vmx8pg0hx-luca-live-smile 678 576 120 frames, median/max ms 16.673 48.206 duration to last frame 2.0152
+vmx8pg0hx-luca-live-talk 678 576 120 frames, median/max ms 16.676 33.372 duration to last frame 1.99877
+vmx8pho2n load ms {'iris': 5153, 'ama': 3401, 'luca': 3291}, sampled peak studio RSS KiB 1709120 excluding helpers.
+vmx8pho2n-ama-live-blink 678 576 120 frames, median/max ms 16.647 34.366 duration to last frame 2.015125
+vmx8pho2n-iris-live-blink 678 576 120 frames, median/max ms 16.658 33.992 duration to last frame 2.083284
+vmx8pho2n-luca-live-blink 678 576 120 frames, median/max ms 16.691 32.475 duration to last frame 1.99841

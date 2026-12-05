@@ -846,3 +846,7 @@ In-match chat from the Messages panel travels in the simulation command stream. 
 View Lua can retain a particle handle from `h = view.start_fx(name, x, z, y)`. Use `view.move_fx(h, x, z, y, dx, dy, dz)` for an absolute position or `view.attach_fx(h, entity, offsetX, offsetZ, offsetY)` to follow a visible holder. The direction defaults to local up. `view.stop_fx(h)` lets particles fade and `view.kill_fx(h)` removes them immediately. Handles belong to the current match.
 
 Use `view.shake_camera{amplitude=0.4,frequency=12,duration=0.5,x=20,z=15,radius=30}` to shake the main camera. Amplitude is in metres, frequency in Hz and duration in seconds. Radius gives linear distance falloff to zero. Omit radius for full strength everywhere.
+
+### Native game-view data
+
+`view.native_snapshot(module_id)` returns a detached viewer-authorized JSON object as a Lua table, or nil if no loaded module provides one or its snapshot is refused. This is view-only and uses the existing local viewer; it does not expose the privileged editor Inspector. The native owner is responsible for current visibility and permissions, bounded work and excluding private data. No simulation writes, external calls or implicit network replication. See `docs/native-modules.md`. Use existing `view.visual_position`, `view.to_screen`, `view.draw` (flat numeric triangle array) and script HUD documents to present that data. Source acceptance pending.

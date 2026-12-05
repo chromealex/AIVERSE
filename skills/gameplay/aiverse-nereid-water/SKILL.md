@@ -33,6 +33,81 @@ extend sphere water there, not in the planet code. Test: `ecs_nereid_sphere_wate
 Read `AGENTS.md`, `docs/nereid/ARCHITECTURE.md`,
 `docs/nereid/HANDOFF.md`, and `docs/water.md` before editing water.
 
+## Mandatory automatic Shader LOD and GPU quality policy (user requirement, 2026-12-04)
+
+- Production water rendering MUST automatically select the appropriate shader
+  quality from the existing RHI GPU capability/tier and graphics quality
+  policy. Do not require the player, game author or host to set an environment
+  variable or choose a separate water material to obtain normal optimization.
+  Weak mobile GPUs use the validated adaptive wave LOD by default; powerful
+  mobile GPUs and desktop/Metal retain full detail by default until a separate
+  measured policy justifies changing it. Keep the decision genre-neutral and
+  reusable through the shared NEREID renderer, not device-specific game code.
+- Within an adaptive program, choose wave detail primarily by projected
+  screen-space frequency/footprint (metres per pixel and radians per pixel)
+  using the actual current camera and render resolution. Distance is a
+  secondary smooth near-field guard, never a distance-only cutoff. LENS
+  cameras, telephoto zoom, dynamic resolution and secondary views must retain
+  detail when waves are resolved on screen. Evaluate per view, not from the
+  primary camera or a shared simulation setting.
+- Preserve the full six-band wave and fine procedural-noise calculation for
+  near/resolved water. Fade unresolved high-frequency contributions smoothly;
+  omit a band only when its weight reaches zero. No abrupt LOD seams, popping,
+  frozen wave time or change to authoritative ECS water. Preserve authored
+  currents, wind, wakes, shore foam, refraction and reflection behavior.
+  Filtered distant normals may legitimately change optical pixels; verify
+  quality rather than claiming exact distant-image parity.
+- Keep an explicit diagnostic force-on/force-off control for A/B only; it is
+  not a production prerequisite. On unsupported hardware, failed shader
+  compilation/link/pipeline creation or an ineligible quality tier, fall
+  back automatically to the ordinary full-detail path. Report the actual
+  selected program and fallback, not merely a requested mode.
+- Before promoting the experiment to automatic default, require real
+  native full-shader visual/performance acceptance: fixed-time near/resolved
+  parity, distant aliasing and transition review, shore/underwater/flow/wake
+  views, LENS multi-camera/zoom and resolution changes, and repeatable
+  device timings against the full path (same scene, resolution and warmup).
+  Verify unsupported/failure fallback. Software EGL or CPU checks alone do
+  not certify physical GPU quality or speed. Keep full-detail fallback and
+  avoid changing unrelated Metal/planetary/legacy paths without their own
+  acceptance.
+
+Adaptive optical detail follows the same automatic quality contract but has
+independent native acceptance evidence. Preserve the undistorted shore mask,
+absorption/depth tint, Fresnel and reflection; only unresolved contact wake,
+foam breakup and refraction distortion may fade smoothly. Do not equate
+approval of wave filtering with optical approval. Combined candidates need
+their own native visual and performance evidence. Diagnostic
+`AIVERSE_NEREID_OPTICS_LOD=auto|1|0` follows the same mode/fallback policy.
+Current optical candidate and combined variant are not physically validated;
+see `docs/nereid/ocean-lod.md`.
+
+Opaque scene capture is not just a water texture: the current renderer
+restores the main scene from its full-resolution color and depth. Never
+downscale this authoritative capture or attach a texture while sampling it.
+First prefer an exact native same-format/same-size color+depth transfer
+where supported, and skip only guaranteed invisible water-only capture
+demand. Keep the fullscreen restore fallback, full-resolution shoreline
+depth, unknown bounds and all unrelated capture consumers. For any future
+reduced optical copy, preserve primary scene color/depth and measure the
+added pass/bandwidth; no blanket half-resolution depth. The capture candidate
+uses independent Auto/ForceOn/ForceOff acceptance through
+`AIVERSE_NEREID_CAPTURE_OPT=auto|1|0`. Real device acceptance is still
+pending. See `docs/nereid/ocean-lod.md`.
+
+**Implementation status:** the current GLES Low tiled-ring candidate in
+`engine/render/NereidWaveShaders.h`, `Shaders.h` and `Renderer3D.cpp` is
+still an experimental shader; `AIVERSE_NEREID_WAVE_LOD=1` forces it for A/B; its
+`nereidWaveLodProgramActive` telemetry reports actual program eligibility.
+Startup Auto/Force On/Force Off selection is now implemented in
+`NereidWaveLodPolicy.h`: unset/`auto` chooses the shared GPU tier and a
+native acceptance record; `1`/`on` and `0`/`off` are diagnostic overrides.
+The approval table remains empty until final-scene physical GPU acceptance.
+Consequently no device is automatically promoted yet. Reported policy
+reason and actual eligibility are separate. Read
+`docs/nereid/ocean-lod.md` and
+`docs/agent-handoffs/nereid-wave-lod-2026-12-04.md` before promoting it.
+
 ## Use the shared package
 
 Link `AIVERSE::lib_nereid_water`, include
@@ -795,3 +870,8 @@ guards. See docs/nereid/ARCHITECTURE.md. Native GPU regression:
 `python3 tests/render/verify_nereid_flow.py <renderbench> <KINGSTON-output>`; run
 Metal and desktop GL separately. Diagnostic flow images are technical evidence,
 not final beauty screenshots.
+
+
+## Experimental adaptive presentation governor (2026-12-05)
+
+Host-owned `NereidWaterGovernor` and `NereidWaterTransition` consume ordered CPU/GPU evidence, not simulation ticks. Renderbench `nereidGovernorFps` (15–240, default off) opts in. `nereidDiscGeomorph`, `nereidDiscGpuGeomorph`, `nereidOceanFollowCamera`, `nereidReflectionFade`, `nereidReflectionDual` (Metal candidate) and `nereidReflectionDualMaxMiB` are experimental, not automatic production approvals. Do not equate scripted transition success with a physical FPS gain. Use `--nereid-governor-validation fade|dual` only for frozen baseline acceptance; the ordinary measured host path must separately submit real timing evidence. See [handoff](../../../docs/agent-handoffs/nereid-governor-hdr-parity-2026-12-05.md).

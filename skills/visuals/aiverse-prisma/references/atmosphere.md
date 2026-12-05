@@ -58,3 +58,7 @@ CPU test cannot prove volumetric appearance. Check the requested quality tier an
 backend; disabled low-quality budgets are not a rendering failure by themselves.
 Keep float graphics state out of deterministic simulation/save hashes. Link through
 existing renderer integration (`aiverse_runtime`); do not add a genre-specific renderer.
+
+For a saved project use `postfx.localFog` as specified in `docs/local-volumetric-fog.md`.
+The map replaces the project list. Verify the same world-space regions in Studio Scene
+and the player with HDR on. A disabled or invalid block clears the new view.

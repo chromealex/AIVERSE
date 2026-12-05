@@ -1,0 +1,53 @@
+{
+  "id": "2026-12-03-world-medical-hospital",
+  "date": "2026-12-03",
+  "system": "world",
+  "branch": "feature/medical_sdk",
+  "status": "done",
+  "title": "Как планировка влияет на очередь",
+  "titleEn": "How a floor plan affects the queue",
+  "summary": "В Hospital Lab можно закрыть проход, проследить путь посетителя и сравнить время ожидания при разном расположении кабинетов.",
+  "summaryEn": "Close a passage in Hospital Lab, follow a visitor and compare waiting times across room layouts.",
+  "body": [
+    "В Modeling → Graph → Hospital Lab выберите коляску и закройте проход lower-front. Посмотрите, какой лифт теперь доступен.",
+    "Запустите Flow, затем сравните десять планировок в Simulation Lab. Внутри каждой серии расписание поступлений одинаковое.",
+    "На вкладке Synthetic выберите такт и этаж. Сохраните кадр с глубиной, нормалями, масками и разметкой суставов."
+  ],
+  "bodyEn": [
+    "In Modeling → Graph → Hospital Lab, select wheelchair access and close lower-front. Check which lift is reachable.",
+    "Run Flow and compare ten layouts in Simulation Lab. Each paired experiment shares one arrival schedule.",
+    "Select a tick and floor in Synthetic. Save the frame with depth, normals, masks and annotated joints."
+  ],
+  "verified": "Проверили баланс при 1000 одновременных поступлениях и совпадение проекций с пикселями кадра.",
+  "verifiedEn": "Checked the balance for 1,000 simultaneous arrivals and verified projections against frame pixels.",
+  "limits": "Учебный пример с условными габаритами и упрощёнными фигурами VIVID. Для оценки безопасности здания нужна отдельная экспертиза.",
+  "limitsEn": "Teaching example with illustrative clearances and reference VIVID figures. Building safety requires independent assessment.",
+  "links": [
+    {
+      "label": "Hospital Lab",
+      "href": "docs/medical-hospital.md"
+    }
+  ],
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-03-world-medical-hospital/route.png",
+      "caption": "Доступный путь до лифта.",
+      "captionEn": "An accessible route to the lift."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-world-medical-hospital/flow.png",
+      "caption": "Очередь и загрузка помещений.",
+      "captionEn": "Waiting queue and room occupancy."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-world-medical-hospital/compare.png",
+      "caption": "Сравнение десяти планировок.",
+      "captionEn": "A comparison of ten layouts."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-world-medical-hospital/capture.png",
+      "caption": "Проекция суставов на синтетический кадр.",
+      "captionEn": "Projected joints on a synthetic frame."
+    }
+  ]
+}

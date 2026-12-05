@@ -2,6 +2,9 @@
 #include "../Gfx.h"
 #include "../ColorSpace.h"
 #include "GLApi.h"
+#if defined(_WIN32)
+#include "WglWindow.h"
+#endif
 #if defined(__EMSCRIPTEN__)
 #include <emscripten/html5.h>
 #include <emscripten.h>
@@ -11,6 +14,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <limits>
+#include "../VertexPlanes.h"
 #include <cstring>
 #include <cstdlib>
 #include <cstdio>
@@ -28,7 +32,7 @@
 #include "GlesComputeRuntime.h"
 
 #if defined(AIVERSE_GL_LOADER)
-#define AIVERSE_GL_DEFINE(ret, name, args) PFN_##name name = nullptr;
+#define AIVERSE_GL_DEFINE(ret, name, args) thread_local PFN_##name name = nullptr;
 AIVERSE_GL_FUNCS(AIVERSE_GL_DEFINE)
 #undef AIVERSE_GL_DEFINE
 namespace aiverse::gfx {
@@ -146,7 +150,7 @@ private:
     std::vector<T> items_; std::vector<uint8_t> alive_; std::vector<uint32_t> free_;
 };
 
-struct GLBuffer { GLuint id = 0; GLenum target = 0; size_t size = 0; Usage usage = Usage::Immutable; };
+struct GLBuffer { const VertexPlanes* planes = nullptr; GLuint id = 0; GLenum target = 0; size_t size = 0; Usage usage = Usage::Immutable; };
 struct GLTexture {
     GLuint id = 0;
     PixelFormat fmt = PixelFormat::RGBA8;
@@ -196,6 +200,11 @@ constexpr bool kCheckFrameUploadErrors = true;
 
 class GLDevice final : public Device {
 public:
+#if defined(_WIN32)
+    explicit GLDevice(std::unique_ptr<WglWindow> window) : GLDevice(Backend::GL33) {
+        window_=std::move(window);
+    }
+#endif
     explicit GLDevice(Backend flavor) {
         info_.backend = flavor;
         info_.clipDepthZeroToOne = false;
@@ -248,6 +257,11 @@ public:
         resolveBaseVertexDraws(flavor, has);
 #if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
         compute_.initialize(flavor);
+#if !defined(_WIN32)
+        if(const char* on=std::getenv("AIVERSE_GLES_GPU_TIMING");on&&std::strcmp(on,"1")==0&&
+           flavor==Backend::GLES3&&(" "+ext+" ").find(" GL_EXT_disjoint_timer_query ")!=std::string::npos)
+            initGlesTimer();
+#endif
 #endif
         anisotropy_ = has("texture_filter_anisotropic");
         parallelCompile_ = has("parallel_shader_compile");
@@ -289,6 +303,7 @@ public:
 #endif
     }
     bool waitForSubmittedGpuWork() override {
+        activateWindow();
 #if defined(__EMSCRIPTEN__)
         // WebGL2 cannot promise a portable synchronous GPU-idle barrier.
         // Retain quarantined textures until an explicit host-safe teardown.
@@ -339,6 +354,9 @@ public:
         }
     }
     ~GLDevice() override {
+#if defined(_WIN32)
+        if(window_ && !window_->activate()) return; // never delete names on a sibling context
+#endif
 #if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
         for(auto& read:computeReads_){if(read.sync)glDeleteSync(read.sync);if(read.staging)glDeleteBuffers(1,&read.staging);}
 #endif
@@ -365,6 +383,9 @@ public:
         if (queryActive_ || scopeActive_) glEndQuery(GL_TIME_ELAPSED);
         for (const auto& t:timedQueries_) glDeleteQueries(1,&t.query);
         for (const auto& t:scopedQueries_) glDeleteQueries(1,&t.query);
+#elif !defined(AIVERSE_GL_LOADER) && !defined(__EMSCRIPTEN__)
+        if(glesTimerActive_) endGlesTimer();
+        for(const auto& t:glesTimed_)glesDelete_(1,&t.query);
 #endif
 #if defined(__EMSCRIPTEN__) || defined(__APPLE__)
         glDeleteBuffers(kMaxUniformSlots, slotUbos_);
@@ -425,6 +446,7 @@ public:
         }
     }
     bool waitIdle() override {
+        activateWindow();
         drainPendingGlErrors();
         glFinish();
         return glGetError()==GL_NO_ERROR;
@@ -447,6 +469,7 @@ public:
         return logical;
     }
     BufferHandle createBuffer(const BufferDesc& d) override {
+        activateWindow();
         if(!d.size||d.size>size_t(std::numeric_limits<GLsizeiptr>::max()))return {};
         drainPendingGlErrors();
         GLBuffer b;
@@ -457,6 +480,25 @@ public:
         glBindBuffer(b.target, b.id);
         if (b.target == GL_ELEMENT_ARRAY_BUFFER) { gl_.elementKnown = true; gl_.elementBuffer = b.id; }
         const size_t physical=nativeBufferBytes(d.size);
+#if defined(__ANDROID__)
+        if (d.vertexPlanes && d.data && d.type == BufferType::Vertex &&
+            d.usage == Usage::Immutable && d.vertexPlanes->valid(d.size)) {
+            glBufferData(b.target, GLsizeiptr(physical), nullptr, GL_STATIC_DRAW);
+            if (glGetError() == GL_NO_ERROR) {
+                if (void* dst = glMapBufferRange(b.target, 0, GLsizeiptr(d.size),
+                                                 GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_BUFFER_BIT)) {
+                    d.vertexPlanes->pack(dst, d.data, d.size);
+                    if (glUnmapBuffer(b.target) && glGetError() == GL_NO_ERROR) {
+                        b.planes = d.vertexPlanes;
+                        attribsDirty_ = true;
+                        return {buffers_.add(b)};
+                    }
+                }
+            }
+            // Mapping is optional. Recreate conventional storage on failure.
+            drainPendingGlErrors();
+        }
+#endif
         glBufferData(b.target, GLsizeiptr(physical),physical==d.size?d.data:nullptr,
                      d.usage == Usage::Dynamic ? GL_DYNAMIC_DRAW : GL_STATIC_DRAW);
         if(physical!=d.size&&d.data)glBufferSubData(b.target,0,GLsizeiptr(d.size),d.data);
@@ -465,6 +507,7 @@ public:
         return {buffers_.add(b)};
     }
     void updateBuffer(BufferHandle h, const void* data, size_t size, size_t offset) override {
+        activateWindow();
         auto* b = buffers_.get(h.id);
         if (!b||!data||!size||offset>SIZE_MAX-size||offset+size>size_t(std::numeric_limits<GLsizeiptr>::max())/2) return;
 #if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
@@ -491,6 +534,7 @@ public:
         return true;
     }
     void destroyBuffer(BufferHandle h) override {
+        activateWindow();
         if (auto* b = buffers_.get(h.id)) {
 #if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
             compute_.forgetBuffer(b->id);
@@ -755,6 +799,7 @@ public:
     }
 
     TextureHandle createTexture(const TextureDesc& d) override {
+        activateWindow();
         invalidateTextureUnits(); // binds through the active unit
         if (const TextureDescError e = validateTextureDesc(d); e != TextureDescError::None) {
             error_ = textureDescErrorString(e); return {};
@@ -955,6 +1000,7 @@ public:
         return {textures_.add(t)};
     }
     void updateTexture(TextureHandle h, int x, int y, int w, int hh, const void* pixels, int rowPitch) override {
+        activateWindow();
         // Route the legacy void API through the validated, state-isolated
         // subresource uploader. Invalid requests become fail-closed and can
         // be diagnosed via lastError(), rather than corrupting shared GL state.
@@ -965,6 +1011,7 @@ public:
             error_="GL: legacy Texture2D upload rejected";
     }
     bool updateTextureRegion(TextureHandle h, const TextureUploadDesc& u) override {
+        activateWindow();
         return uploadRegion(h,u,true);
     }
     bool uploadRegion(TextureHandle h, const TextureUploadDesc& u, bool checked) {
@@ -1116,6 +1163,7 @@ public:
     void destroyTextureView(TextureViewHandle h) override { views_.remove(h.id); }
 
     SamplerHandle createSampler(const SamplerDesc& s) override {
+        activateWindow();
         if (!validateSamplerDesc(s) ||
             (s.maxAnisotropy > 1.0f && !anisotropy_) ||
             (s.lodBias != 0.0f && info_.backend != Backend::GL33) ||
@@ -1177,12 +1225,14 @@ public:
         return {samplers_.add({sampler})};
     }
     void destroySampler(SamplerHandle h) override {
+        activateWindow();
         GLSampler* s = samplers_.get(h.id);
         if (!s) return;
         glDeleteSamplers(1, &s->native);
         samplers_.remove(h.id);
     }
     bool bindTextureView(int slot, TextureViewHandle viewHandle, SamplerHandle samplerHandle = {}) override {
+        activateWindow();
         if (slot < 0 || slot >= 16) return false;
         const GLTextureView* v = views_.get(viewHandle.id);
         if (!v) return false;
@@ -1204,10 +1254,11 @@ public:
     bool textureInfo(TextureHandle h, TextureInfo& out) const override {
         const auto* t = textures_.get(h.id);
         if (!t) return false;
-        out = {t->w,t->h,t->fmt};
+        out = {t->w,t->h,t->fmt,t->samples,!t->renderbuffer};
         return true;
     }
     void destroyTexture(TextureHandle h) override {
+        activateWindow();
         invalidateTextureUnits(); // GL unbinds the name and may reuse it
         std::vector<uint32_t> children;
         views_.each([&](uint32_t id, GLTextureView& view) {
@@ -1398,6 +1449,7 @@ public:
         return s->program;
     }
     ShaderHandle createShader(const ShaderDesc& d) override {
+        activateWindow();
         if (!d.glslVertex || !d.glslFragment) { error_ = "shader has no GLSL source"; return {}; }
         GLShader s;
         s.vs = d.glslVertex; s.fs = d.glslFragment; s.prelude = glslPrelude_;
@@ -1407,6 +1459,7 @@ public:
         return {shaders_.add(std::move(s))};
     }
     void destroyShader(ShaderHandle h) override {
+        activateWindow();
         if (auto* s = shaders_.get(h.id)) {
             releaseShaderObjects(*s);
             if (s->program) glDeleteProgram(s->program);
@@ -1416,6 +1469,7 @@ public:
     }
 
     PipelineHandle createPipeline(const PipelineDesc& d) override {
+        activateWindow();
         if (d.colorAttachmentCount < 1 || d.colorAttachmentCount > kMaxRenderTargetColors) {
             error_ = "GL: pipeline color output count must be 1..4";
             return {};
@@ -1438,6 +1492,7 @@ public:
         return {pipelines_.add(GLPipeline{d, {}, {}, false})};
     }
     void destroyPipeline(PipelineHandle h) override {
+        activateWindow();
         if (auto* p = pipelines_.get(h.id)) {
             const auto variant = p->hdr; const auto shader = p->hdrShader;
             pipelines_.remove(h.id);
@@ -1478,6 +1533,7 @@ public:
     // itself. In deferred mode with KHR_parallel_shader_compile it only starts the build and reports Pending
     // until the driver is done, so loading screens can warm many programs without blocking on each one.
     PipelineColorWarmStatus warmPipelineColorStatus(PipelineHandle h, PixelFormat format) override {
+        activateWindow();
         auto* p = pipelines_.get(h.id);
         if (!p) { error_ = "warmup: invalid pipeline handle"; return PipelineColorWarmStatus::Failed; }
         if (format == PixelFormat::RGBA16F && hdr_ && !p->desc.depthOnly && p->desc.colorFormat != PixelFormat::RGBA16F) {
@@ -1502,12 +1558,14 @@ public:
     std::vector<TimedQuery> scopedQueries_;
     bool queryActive_ = false, scopeActive_ = false;
     bool timeGpuFrame(uint64_t tag) override {
+        activateWindow();
         if (info_.backend != Backend::GL33 || queryActive_ || scopeActive_ ||
             timedQueries_.size() >= 64) return false;
         GLuint q=0; glGenQueries(1,&q); glBeginQuery(GL_TIME_ELAPSED,q);
         timedQueries_.push_back({tag,q}); queryActive_=true; return true;
     }
     std::vector<GpuTiming> takeGpuTimings() override {
+        activateWindow();
         std::vector<GpuTiming> out;
         for (size_t i=0;i<timedQueries_.size();) {
             auto t=timedQueries_[i]; GLuint ready=0;
@@ -1519,12 +1577,111 @@ public:
         }
         return out;
     }
+#elif !defined(AIVERSE_GL_LOADER) && !defined(__EMSCRIPTEN__)
+    // Native ES opt-in. Extension entry points are resolved on the current
+    // EGL context; never assume desktop timer functions exist on mobile.
+    static constexpr GLenum kElapsedExt=0x88BF,kDisjointExt=0x8FBB,
+        kCounterBitsExt=0x8864,kResultExt=0x8866,kAvailableExt=0x8867;
+    using GenTimerFn=void(APIENTRY*)(GLsizei,GLuint*);
+    using DeleteTimerFn=void(APIENTRY*)(GLsizei,const GLuint*);
+    using BeginTimerFn=void(APIENTRY*)(GLenum,GLuint);
+    using EndTimerFn=void(APIENTRY*)(GLenum);
+    using GetTimerFn=void(APIENTRY*)(GLenum,GLenum,GLint*);
+    using TimerReadyFn=void(APIENTRY*)(GLuint,GLenum,GLuint*);
+    using TimerResultFn=void(APIENTRY*)(GLuint,GLenum,GLuint64*);
+    GenTimerFn glesGen_=nullptr;
+    DeleteTimerFn glesDelete_=nullptr;
+    BeginTimerFn glesBegin_=nullptr;
+    EndTimerFn glesEnd_=nullptr;
+    GetTimerFn glesGet_=nullptr;
+    TimerReadyFn glesReady_=nullptr;
+    TimerResultFn glesResult_=nullptr;
+    struct GlesTimed {uint64_t tag;GLuint query;bool valid=true;bool scope=false;};
+    std::vector<GlesTimed> glesTimed_;
+    bool glesTimerEnabled_=false,glesTimerActive_=false,glesTimerFault_=false,glesScopeActive_=false;
+    void initGlesTimer(){
+        glesGen_=reinterpret_cast<GenTimerFn>(eglGetProcAddress("glGenQueriesEXT"));
+        glesDelete_=reinterpret_cast<DeleteTimerFn>(eglGetProcAddress("glDeleteQueriesEXT"));
+        glesBegin_=reinterpret_cast<BeginTimerFn>(eglGetProcAddress("glBeginQueryEXT"));
+        glesEnd_=reinterpret_cast<EndTimerFn>(eglGetProcAddress("glEndQueryEXT"));
+        glesGet_=reinterpret_cast<GetTimerFn>(eglGetProcAddress("glGetQueryivEXT"));
+        glesReady_=reinterpret_cast<TimerReadyFn>(eglGetProcAddress("glGetQueryObjectuivEXT"));
+        glesResult_=reinterpret_cast<TimerResultFn>(eglGetProcAddress("glGetQueryObjectui64vEXT"));
+        if(!glesGen_||!glesDelete_||!glesBegin_||!glesEnd_||!glesGet_||!glesReady_||!glesResult_)return;
+        drainPendingGlErrors();
+        GLint bits=0;glesGet_(kElapsedExt,kCounterBitsExt,&bits);
+        glesTimerEnabled_=glesTimerCheck()&&bits>0;
+    }
+    void invalidateGlesTimers(){for(auto& t:glesTimed_)t.valid=false;}
+    bool glesTimerCheck(){
+        const auto e=glGetError();
+        if(e==GL_NO_ERROR)return true;
+        if(e==0x0507)gpuTimelineFailed_=true;
+        glesTimerFault_=true;invalidateGlesTimers();return false;
+    }
+    bool checkGlesDisjoint(){
+        GLint disjoint=0;glGetIntegerv(kDisjointExt,&disjoint);
+        const bool ok=glesTimerCheck();
+        if(!ok||disjoint)invalidateGlesTimers();
+        return ok&&!disjoint;
+    }
+    bool beginGlesTimer(uint64_t tag,bool scope){
+        if(!glesTimerEnabled_||glesTimerFault_||!frameActive_||inPass_||
+           !gpuHealthy()||glesTimerActive_||glesTimed_.size()>=64)return false;
+        drainPendingGlErrors();if(!gpuHealthy())return false;
+        // A disjoint before this interval invalidates earlier outstanding
+        // samples. Do not start a new interval until a clean request.
+        if(!checkGlesDisjoint())return false;
+        GLuint q=0;glesGen_(1,&q);
+        if(!glesTimerCheck()||!q){if(q)glesDelete_(1,&q);return false;}
+        glesBegin_(kElapsedExt,q);
+        if(!glesTimerCheck()){glesDelete_(1,&q);return false;}
+        glesTimed_.push_back({tag,q,true,scope});glesTimerActive_=true;glesScopeActive_=scope;return true;
+    }
+    bool timeGpuFrame(uint64_t tag) override{return beginGlesTimer(tag,false);}
+    bool beginGpuScope(uint64_t tag) override{return beginGlesTimer(tag,true);}
+    void endGpuScope() override{if(glesScopeActive_)endGlesTimer();}
+    void endGlesTimer(){
+        if(!glesTimerActive_)return;
+        glesEnd_(kElapsedExt);glesTimerActive_=false;glesScopeActive_=false;
+        (void)glesTimerCheck();
+    }
+    std::vector<GpuTiming> takeGlesTimings(bool scope){
+        std::vector<GpuTiming> out;
+        if(!glesTimerEnabled_||glesTimerActive_||glesTimed_.empty())return out;
+        // Never block waiting for a query. An invalid interval still returns
+        // its original tag so subscribers do not hang on missing evidence.
+        if(!glesTimerFault_)(void)checkGlesDisjoint();
+        for(size_t i=0;i<glesTimed_.size();){
+            auto& t=glesTimed_[i];if(t.scope!=scope){++i;continue;}
+            GLuint ready=0;GLuint64 ns=0;
+            if(t.valid&&!glesTimerFault_){
+                glesReady_(t.query,kAvailableExt,&ready);
+                if(glesTimerCheck()&&!ready){++i;continue;}
+                if(t.valid&&!glesTimerFault_){
+                    glesResult_(t.query,kResultExt,&ns);(void)glesTimerCheck();
+                }
+            }
+            const bool valid=t.valid&&!glesTimerFault_&&ns>0;
+            out.push_back({t.tag,valid?double(ns)/1000000.0:0.0,valid});
+            glesDelete_(1,&t.query);glesTimed_.erase(glesTimed_.begin()+i);
+            (void)glesTimerCheck();
+        }
+        // Disjoint can occur while results are being collected. Invalidate
+        // all values from this poll as well as still-pending intervals.
+        if(glesTimerFault_||!checkGlesDisjoint())
+            for(auto& t:out){t.valid=false;t.milliseconds=0;}
+        return out;
+    }
+    std::vector<GpuTiming> takeGpuTimings() override{return takeGlesTimings(false);}
+    std::vector<GpuTiming> takeGpuScopeTimings() override{return takeGlesTimings(true);}
 #endif
 #if defined(__APPLE__) || defined(_WIN32)
     // Desktop GL33 can measure one bounded region using the native elapsed
     // GPU query. Do NOT use while a whole-frame GL_TIME_ELAPSED query runs:
     // OpenGL prohibits overlapping queries of the same target.
     bool beginGpuScope(uint64_t tag) override {
+        activateWindow();
         if (info_.backend != Backend::GL33 || !frameActive_ ||
             queryActive_ || scopeActive_ || scopedQueries_.size() >= 64)
             return false;
@@ -1537,12 +1694,14 @@ public:
         return true;
     }
     void endGpuScope() override {
+        activateWindow();
         if (!scopeActive_) return;
         glEndQuery(GL_TIME_ELAPSED);
         scopeActive_=false;
         glFlush(); // submit query progress without CPU/GPU synchronization
     }
     std::vector<GpuTiming> takeGpuScopeTimings() override {
+        activateWindow();
         std::vector<GpuTiming> out;
         for (size_t i=0;i<scopedQueries_.size();) {
             const auto q=scopedQueries_[i];
@@ -1560,12 +1719,14 @@ public:
     }
 #endif
     bool waitForResourceIdle() override {
+        activateWindow();
         // Fallback for unsupported/failed async sync objects.
         drainPendingGlErrors();
         glFinish();
         return glGetError()==GL_NO_ERROR;
     }
     uint64_t beginResourceRetirement() override {
+        activateWindow();
         // Fence is enqueued behind earlier GL commands on this context.
         // Submission must happen only at a host frame boundary.
         GLsync sync=glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0);
@@ -1579,6 +1740,7 @@ public:
         return resourceRetirementStatus(token)==ResourceRetirementStatus::Complete;
     }
     ResourceRetirementStatus resourceRetirementStatus(uint64_t token) override {
+        activateWindow();
         const auto it=retirementFences_.find(token);
         if(it==retirementFences_.end())return ResourceRetirementStatus::Failed;
         const GLenum status=glClientWaitSync(it->second,0,0);
@@ -1590,6 +1752,7 @@ public:
         return ResourceRetirementStatus::Failed; // GL_WAIT_FAILED
     }
     void endResourceRetirement(uint64_t token) override {
+        activateWindow();
         const auto it=retirementFences_.find(token);
         if(it==retirementFences_.end())return;
         const GLenum status=glClientWaitSync(it->second,0,0);
@@ -1599,6 +1762,7 @@ public:
         retirementFences_.erase(it);
     }
     void abandonRetirementTokenAfterIdle(uint64_t token) override {
+        activateWindow();
         // The host first completed glFinish successfully on this context.
         const auto it=retirementFences_.find(token);
         if(it==retirementFences_.end())return;
@@ -1606,6 +1770,7 @@ public:
         retirementFences_.erase(it);
     }
     void beginFrame(int w, int h) override {
+        activateWindow();
         pollCompletedGpuFences();
 #if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
         deliverComputeReads();
@@ -1636,10 +1801,19 @@ public:
 #endif
         glBindVertexArray(vao_);
     }
-    void endFrame() override { // swap is done by the platform layer (EGL/WGL/browser)
+    void endFrame() override {
+        activateWindow();
+        completeFrame();
+#if defined(_WIN32)
+        if(window_ && !window_->present())gpuTimelineFailed_=true;
+#endif
+    }
+    void completeFrame() { // external EGL/WGL/browser owners still swap themselves
 #if defined(__APPLE__) || defined(_WIN32)
         if (scopeActive_) endGpuScope();
         if (queryActive_) {glEndQuery(GL_TIME_ELAPSED);queryActive_=false;glFlush();}
+#elif !defined(AIVERSE_GL_LOADER) && !defined(__EMSCRIPTEN__)
+        endGlesTimer();
 #endif
         if (uboPool_) poolEndFrame();
 #if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
@@ -1689,6 +1863,7 @@ public:
     }
     void captureNextFrame(CaptureFn fn) override { capture_ = std::move(fn); }
     bool captureTexture(TextureHandle source,CaptureFn fn) override {
+        activateWindow();
         // Explicit debug/export path: GL requires a synchronous glReadPixels.
         // Do not invoke it during ordinary frame rendering or from a worker.
         auto* tex=textures_.get(source.id);
@@ -1728,6 +1903,7 @@ public:
 
     bool readTextureAsync(TextureHandle h, TextureReadbackDesc request,
                           TextureReadFn callback) override {
+        activateWindow();
 #if defined(__EMSCRIPTEN__) && defined(AIVERSE_WEBGL_CONTEXT_ACCEPTANCE)
         // Opt-in acceptance-only, bounded synchronous WebGL2 GPU readback.
         // Browser WebGL2 does not permit portable mapping of a pack PBO.
@@ -1946,6 +2122,7 @@ public:
     bool supportsRenderTargetPasses() const override { return true; }
 
     bool beginRenderTargets(const RenderTargetPassDesc& desc) override {
+        activateWindow();
         if (!validateRenderTargetPassDesc(desc) || inPass_) {
             error_ = "GL: invalid or nested render target pass";
             return false;
@@ -2132,6 +2309,7 @@ public:
     // CPU BVH picker until a correct platform-specific delivery path exists.
     bool readTexturePixelAsync(TextureHandle h,int x,int y,
                                PixelReadFn callback) override {
+        activateWindow();
 #if defined(AIVERSE_GL_LOADER) || defined(__EMSCRIPTEN__)
         (void)h;(void)x;(void)y;(void)callback;
         return false;
@@ -2216,6 +2394,7 @@ public:
     }
 
     void beginPass(const PassDesc& d) override {
+        activateWindow();
         explicitPassColors_ = -1;
         explicitPassSamples_ = 0;
         scopedResolves_ = {};
@@ -2255,6 +2434,7 @@ public:
         pipelineId_ = 0;
     }
     void endPass() override {
+        activateWindow();
         // Resolve each color output independently. GL blits read from the
         // selected multisample color attachment into a temporary single-
         // sample framebuffer. This works on GL3.3, GLES3 and WebGL2 without
@@ -2302,7 +2482,45 @@ public:
         passW_ = fbW_; passH_ = fbH_;
     }
 
+#if defined(_WIN32)
+    bool activateWgl() {
+        return info_.backend==Backend::GL33 && (window_ ? window_->activate() :
+            externalContext_ && externalContext_==wglGetCurrentContext());
+    }
+    bool blitExternal(TextureHandle source,GLuint destination,int width,int height) {
+        const auto* src=textures_.get(source.id);
+        if(!activateWgl() || !gpuHealthy() || !frameActive_ || inPass_ || !destination ||
+           !src || src->id==destination || !src->renderTarget || src->renderbuffer ||
+           src->fmt!=PixelFormat::RGBA8 || src->dimension!=TextureDimension::Texture2D ||
+           src->samples!=1 || src->w!=width || src->h!=height)return false;
+        drainPendingGlErrors();
+        const auto read=framebufferFor(source.id,0);
+        GLuint draw=0;
+        glGenFramebuffers(1,&draw);
+        if(!read || !draw) {
+            if(draw)glDeleteFramebuffers(1,&draw);
+            glBindFramebuffer(GL_FRAMEBUFFER,0);
+            invalidateGlState();
+            return false;
+        }
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,destination,0);
+        glDisable(GL_SCISSOR_TEST);
+        // LENS supplies display-encoded LDR bytes. Avoid a second sRGB encode.
+        glDisable(kGL_FRAMEBUFFER_SRGB);
+        const bool complete=glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE &&
+                            glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+        if(complete)glBlitFramebuffer(0,0,width,height,0,0,width,height,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER,0);
+        glDeleteFramebuffers(1,&draw);
+        glFlush();
+        invalidateGlState();
+        return complete && glGetError()==GL_NO_ERROR;
+    }
+#endif
     bool copyColor(TextureHandle from, TextureHandle to) override {
+        activateWindow();
         auto* dst = textures_.get(to.id);
         if (!dst || dst->renderbuffer || (dst->fmt != PixelFormat::RGBA8&&dst->fmt!=PixelFormat::RGBA16F)) return false;
         const bool hdr=dst->fmt==PixelFormat::RGBA16F;
@@ -2343,6 +2561,69 @@ public:
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         invalidateGlState();
         if(!complete||e!=GL_NO_ERROR){error_="GL color copy failed";return false;}
+        return true;
+    }
+
+    bool copyColorDepth(TextureHandle srcColor,TextureHandle srcDepth,
+                        TextureHandle dstColor,TextureHandle dstDepth) override {
+        // GLES offscreen only. No default framebuffer/MSAA, conversion,
+        // mip/layer selection, compute visibility or attachment feedback.
+        if(info_.backend!=Backend::GLES3||info_.renderTargetFlipY||
+           !frameActive_||inPass_||!gpuHealthy()||srgbWrite_)return false;
+#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+        if(compute_.active())return false;
+#endif
+        const TextureHandle handles[]={srcColor,srcDepth,dstColor,dstDepth};
+        for(int i=0;i<4;++i){
+            if(!handles[i].valid())return false;
+            for(int j=0;j<i;++j)if(handles[i]==handles[j])return false;
+        }
+        const auto* sc=textures_.get(srcColor.id);
+        const auto* sd=textures_.get(srcDepth.id);
+        const auto* dc=textures_.get(dstColor.id);
+        const auto* dd=textures_.get(dstDepth.id);
+        if(!sc||!sd||!dc||!dd)return false;
+        const auto attachment=[&](const GLTexture* t) {
+            return t->renderTarget&&!t->renderbuffer&&!t->storage&&!t->compare&&
+                !t->compressed&&!t->mips&&t->levels==1&&t->samples==1&&
+                t->dimension==TextureDimension::Texture2D&&t->target==GL_TEXTURE_2D&&
+                t->w==sc->w&&t->h==sc->h&&t->w>0&&t->h>0;
+        };
+        if(!attachment(sc)||!attachment(sd)||!attachment(dc)||!attachment(dd)||
+           (sc->fmt!=PixelFormat::RGBA8&&sc->fmt!=PixelFormat::RGBA16F)||
+           sc->fmt!=dc->fmt||sd->fmt!=PixelFormat::Depth||dd->fmt!=PixelFormat::Depth)
+            return false;
+        drainPendingGlErrors();if(!gpuHealthy())return false;
+        const GLuint readFbo=framebufferFor(srcColor.id,srcDepth.id);
+        const GLuint drawFbo=framebufferFor(dstColor.id,dstDepth.id);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,readFbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,drawFbo);
+        glDisable(GL_SCISSOR_TEST);
+        const bool complete=readFbo&&drawFbo&&
+            glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE&&
+            glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+        const auto setupError=glGetError();
+        if(complete&&setupError==GL_NO_ERROR)
+            glBlitFramebuffer(0,0,sc->w,sc->h,0,0,sc->w,sc->h,
+                              GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT,GL_NEAREST);
+        const auto copyError=glGetError();
+        if(setupError==0x0507||copyError==0x0507)gpuTimelineFailed_=true;
+        glBindFramebuffer(GL_FRAMEBUFFER,0);
+        invalidateGlState();
+        if(!complete||setupError!=GL_NO_ERROR||copyError!=GL_NO_ERROR){
+            // A failed setup may have cached an incomplete or zero-name FBO.
+            // Discard both pair entries before the caller opens its fallback
+            // pass; attachments themselves remain owned by their textures.
+            for(auto it=fbos_.begin();it!=fbos_.end();){
+                const bool source=it->color==srcColor.id&&it->depth==srcDepth.id;
+                const bool destination=it->color==dstColor.id&&it->depth==dstDepth.id;
+                if(source||destination){
+                    if(it->fbo)glDeleteFramebuffers(1,&it->fbo);
+                    it=fbos_.erase(it);
+                }else ++it;
+            }
+            error_="GL exact color/depth copy failed";return false;
+        }
         return true;
     }
 
@@ -2600,7 +2881,11 @@ public:
             }
             if (a.location >= 32 || !gl_.attribsKnown || !(gl_.enabledAttribs & (1u << a.location)))
                 glEnableVertexAttribArray(a.location);
-            glVertexAttribPointer(a.location, n, type, norm, GLsizei(d.stride), reinterpret_cast<const void*>(base + a.offset));
+            const size_t width = n * (type == GL_FLOAT ? sizeof(float) : 1u);
+            const size_t offset = vb->planes ? vb->planes->address(vb->size, base, a.offset, width)
+                                             : base + a.offset;
+            glVertexAttribPointer(a.location, n, type, norm, GLsizei(vb->planes ? width : d.stride),
+                                  reinterpret_cast<const void*>(offset));
         }
         gl_.attribsKnown = true; gl_.enabledAttribs = wanted;
         gl_.layoutBuffer = vb->id; gl_.layoutBase = base; gl_.layoutStride = d.stride; gl_.layoutCount = d.attrCount;
@@ -2636,6 +2921,15 @@ public:
     }
 
 private:
+#if defined(_WIN32)
+    HGLRC externalContext_=wglGetCurrentContext();
+    std::unique_ptr<WglWindow> window_;
+#endif
+    void activateWindow() const {
+#if defined(_WIN32)
+        if(window_ && !window_->activate())throw std::runtime_error("Cannot activate the OpenGL view on this thread");
+#endif
+    }
     std::deque<std::pair<uint64_t,GLsync>> gpuFences_;
     uint64_t nextGpuToken_ = 1;
     uint64_t completedGpuToken_ = 0;
@@ -2785,6 +3079,20 @@ public:
 
 } // namespace
 
+#if defined(_WIN32)
+bool activateWglDevice(Device& device) {
+    auto* gl=dynamic_cast<GLDevice*>(&device);
+    return gl && gl->activateWgl();
+}
+bool blitWglColor(Device& device,TextureHandle source,GLuint destination,int width,int height) {
+    auto* gl=dynamic_cast<GLDevice*>(&device);
+    return gl && gl->blitExternal(source,destination,width,height);
+}
+std::unique_ptr<Device> createWglWindowDevice(HWND window) {
+    if(!window)throw std::invalid_argument("OpenGL view requires a child window");
+    return std::make_unique<GLDevice>(std::make_unique<WglWindow>(window));
+}
+#endif
 std::unique_ptr<Device> createGLDevice(Backend flavor) { return std::make_unique<GLDevice>(flavor); }
 
 } // namespace aiverse::gfx

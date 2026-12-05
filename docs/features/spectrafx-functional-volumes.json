@@ -1,0 +1,185 @@
+{
+  "schema": 1,
+  "id": "spectrafx-functional-volumes",
+  "owner": "spectrafx",
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Feature closure source: independent functional/gas/particle Graph v2 branches, existing hybrid optical pass for colocated gas+functional source, mixed client/Studio scene routing, validated time-preserving reload and live apply, local 3D axis guide, unrestricted LENS secondary camera contribution with bounded isolated renderers. Full native/React/GPU verification, native viewport overlay, secondary depth-aware particles, arbitrary cross-domain links and larger batch limits remain outstanding.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Skill usage and limits updated for Stage 3Z; repository skill catalog regenerate/check not run.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Standalone CPU Field::march preview tool added and exercised locally with minimal dependency subset; full engine integration not run.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Exact local functional graph helper d3883ff1, model 5f1d6472, C++ test 9dd65f8b and TS test 82154bb9 hashes verified; strict standalone TS typecheck and six Node22 tests PASS; C++20 standalone minimal-dependency codec/graph test 1262522 assertions PASS. CPU gizmo mask edit at t=2.1 produced 1677 changed display pixels. New full-engine mixed presentation and view ownership fixture registered but NOT RUN; native client/Studio/LENS/MSL/GLSL/A05s not executed.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "In progress: first bounded native functional field stage; no readiness claim.",
+      "evidence": []
+    }
+  },
+  "changed_paths": [
+    "engine/fx/SpectraFunctionalVolume.h",
+    "engine/fx/SpectraFX.h",
+    "examples/spectrafx/functional_fire.h",
+    "tests/spectrafx_functional_volume_test.cpp",
+    "skills/visuals/aiverse-spectrafx/SKILL.md",
+    "engine/fx/SpectraFunctionalSheet.h",
+    "engine/fx/SpectraFunctionalLighting.h",
+    "CMakeLists.txt",
+    "engine/fx/SpectraFunctionalGpuData.h",
+    "engine/fx/SpectraFunctionalRenderShaders.h",
+    "engine/fx/SpectraGpuVolumeRenderer.h",
+    "engine/fx/SpectraVolumeRenderShaders.h",
+    "engine/fx/SpectraFunctionalOptics.h",
+    "examples/spectrafx/functional_fire_preview.cpp",
+    "engine/fx/SpectraFunctionalTransport.h",
+    "examples/spectrafx/functional_fire_convergence.cpp",
+    "engine/fx/SpectraFunctionalRayPlan.h",
+    "examples/spectrafx/functional_fire_adaptive.cpp",
+    "tests/spectrafx_functional_ray_plan_test.h",
+    "engine/fx/SpectraFunctionalRayBins.h",
+    "examples/spectrafx/functional_fire_bins.cpp",
+    "tests/spectrafx_functional_ray_bins_test.h",
+    "engine/fx/SpectraFunctionalScreenQuality.h",
+    "tests/spectrafx_functional_screen_quality_test.h",
+    "tests/spectrafx_functional_continuous_quality_test.h",
+    "engine/fx/SpectraFunctionalTimingQuality.h",
+    "engine/fx/SpectraFunctionalScopeQuality.h",
+    "tests/spectrafx_functional_timing_quality_test.h",
+    "examples/spectrafx/functional_timing_quality_trace.cpp",
+    "tests/spectrafx_functional_filtered_lod_test.h",
+    "examples/spectrafx/functional_filtered_lod_benchmark.cpp",
+    "engine/fx/SpectraFunctionalSpatialIndex.h",
+    "tests/spectrafx_functional_spatial_index_test.h",
+    "examples/spectrafx/functional_spatial_index_benchmark.cpp",
+    "examples/spectrafx/functional_spatial_index_preview.cpp",
+    "engine/fx/SpectraFunctionalBatch.h",
+    "tests/spectrafx_functional_batch_test.h",
+    "examples/spectrafx/functional_batch_preview.cpp",
+    "engine/fx/SpectraFunctionalBatchTiles.h",
+    "tests/spectrafx_functional_batch_tiles_test.h",
+    "examples/spectrafx/functional_batch_tiles_preview.cpp",
+    "engine/fx/SpectraFunctionalSceneScheduler.h",
+    "engine/fx/SpectraSceneVolumeWorld.h",
+    "apps/client/ClientFx.h",
+    "apps/client/ClientFx.cpp",
+    "apps/studio-native/StudioSpectraSources.h",
+    "tests/spectrafx_functional_scene_scheduler_test.h",
+    "examples/spectrafx/functional_scene_scheduler_preview.cpp",
+    "engine/fx/SpectraFunctionalAssetTypes.h",
+    "engine/fx/SpectraFunctionalAsset.h",
+    "engine/fx/SpectraFunctionalGraph.h",
+    "engine/fx/SpectraFunctionalPresets.h",
+    "engine/fx/SpectraVolumeGraph.h",
+    "engine/fx/SpectraAuthoring.h",
+    "apps/editor/core/SpectraGraphOps.cpp",
+    "apps/studio-native/StudioSpectraPreview.h",
+    "tests/spectrafx_functional_asset_test.h",
+    "examples/spectrafx/functional_asset_preview.cpp",
+    "examples/spectrafx/functional_asset_export.cpp",
+    "apps/studio-web/src/panels/spectraFunctionalModel.ts",
+    "apps/studio-web/src/panels/SpectraFunctionalInspector.tsx",
+    "apps/studio-web/src/panels/SpectraFunctionalInspector.css",
+    "apps/studio-web/src/panels/SpectraGraphCanvas.tsx",
+    "apps/studio-web/src/panels/SpectraNativePreview.tsx",
+    "apps/studio-web/src/types.ts",
+    "apps/studio-web/tests/spectraFunctionalModel.test.mjs",
+    "apps/studio-web/package.json",
+    "apps/studio-web/src/panels/SpectraFunctionalGizmo.tsx",
+    "engine/render/CameraPostFxPool.h",
+    "apps/client/GameClient.cpp",
+    "tests/spectrafx_functional_mixed_presentation_test.h"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-spectrafx"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

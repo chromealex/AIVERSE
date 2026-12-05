@@ -274,6 +274,14 @@ flipbooks from Unity's free VFX image sequences (`engine/assets/fx/physis/`: `fl
 the whirl's tongues are aligned to their spiral motion, smoke is alpha-blended. A project overrides any
 of them with `fx/<name>.json`.
 
+On a small grid the automatic flame spacing starts at one third of a cell.
+On larger cells it stays at 1.5 metres until the cell exceeds 9 metres,
+then follows one sixth of the cell width. The shared sample and emitter
+limits still coarsen large fires. Closely spaced points use smaller flame
+and smoke footprints. Medium and higher quality add cooling coals at ground
+level. Sparks slow, drift with the wind and fade as they fall. These visual
+particles never ignite another cell or change the simulation.
+
 Sample: `templates/skirmish/maps/firestorm_valley.json` ("Firestorm Valley", map index 3): a meadow
 fire, a tornado that becomes a fire whirl, crosses the river and dies over the north-east lake, and a
 waterspout on the lake that breaks up ashore. Tests: `physis_firestorm` (growth by amount, small fire

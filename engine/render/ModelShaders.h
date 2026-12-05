@@ -51,6 +51,7 @@ namespace aiverse::render::shaders {
     "#if !defined(AIVERSE_INST)\n#define AIVERSE_INST 1\n#endif\n" \
     "struct Inst { mat4 model; vec4 tint; vec4 team; vec4 draw; vec4 anim; vec4 lod; };\n" \
     "layout(std140) uniform U0 { Inst u_inst[AIVERSE_INST]; };\n" \
+    "#if defined(GL_ES) && defined(AIVERSE_OPAQUE_UNLIT) && AIVERSE_INST == 1\n#define AIVERSE_DRAW_UNIFORMS 1\n#endif\n" \
     AIVERSE_GLSL_MODEL_FRAME \
     "layout(std140) uniform U2 { vec4 m_base; vec4 m_emissive; vec4 m_pbr; vec4 m_misc; vec4 m_uv0; vec4 m_uv1; vec4 m_light; vec4 m_reveal; vec4 m_revealAxis; vec4 m_eyeOptics; };\n" \
     "#if defined(SKINNED)\n" \
@@ -155,10 +156,12 @@ out vec3 v_nrm;
 out vec2 v_uv;
 out vec4 v_col;
 out vec4 v_tan;
+#ifndef AIVERSE_DRAW_UNIFORMS
 flat out vec4 v_tint;
 flat out vec4 v_team;
 flat out vec4 v_draw;
 flat out vec4 v_lod;
+#endif
 #if defined(MATERIAL_PALETTE)
 flat out int v_material;
 #endif
@@ -191,6 +194,7 @@ void main() {
     v_material = int(a_weights.x * 255.0 + 0.5);
 #endif
 #endif
+#ifndef AIVERSE_DRAW_UNIFORMS
     v_tint = I.tint; v_team = I.team; v_draw = I.draw; v_lod = I.lod;
 #if defined(AIVERSE_VULKAN) && defined(LODFADE)
     // The Vulkan GLSL translator maps gl_InstanceID to gl_InstanceIndex.
@@ -200,6 +204,7 @@ void main() {
         bool nearPart=coverageId<18;
         v_lod.xy=vec2(float(coverageId-(nearPart?1:18))/16.0,nearPart?1.0:0.0);
     }
+#endif
 #endif
 #if defined(LIGHTMAP)
     v_uv2 = vec2(a_lmuv.x + a_lmuv.y * 256.0, a_lmuv.z + a_lmuv.w * 256.0) * (1.0 / 65535.0) * I.anim.xy + I.anim.zw;
@@ -242,10 +247,19 @@ in vec3 v_nrm;
 in vec2 v_uv;
 in vec4 v_col;
 in vec4 v_tan;
+// A single opaque Unlit draw already has these four constants in U0.
+// Batches must carry the selected instance through the vertex stage.
+#ifdef AIVERSE_DRAW_UNIFORMS
+#define v_tint u_inst[0].tint
+#define v_team u_inst[0].team
+#define v_draw u_inst[0].draw
+#define v_lod u_inst[0].lod
+#else
 flat in vec4 v_tint;
 flat in vec4 v_team;
 flat in vec4 v_draw;
 flat in vec4 v_lod;
+#endif
 #if defined(MATERIAL_PALETTE)
 flat in int v_material;
 #define PALETTE_BASE u_materials[v_material * 2]
@@ -419,7 +433,14 @@ void main() {
     // draw and its blended fringe (MU2 misc.x < 0) agree and distant strands fade instead of flickering.
     if (m_uv1.y > 3.5 && m_uv1.y < 4.5 && m_uv1.z > 1.5) {
         float cover;
-        if (m_uv1.z > 3.5) {
+        if (m_uv1.z > 5.5) {
+            // Fitted hair: the card spans 0.2425 in U. When it is narrower
+            // than four pixels, let the paired fringe take over gradually.
+            // The cap has its own continuous UVs below the strand tiles.
+            float cardFootprint = max(fwidth(v_uv.x), 0.0001);
+            float strandArea = min(1.0, 0.060625 / cardFootprint);
+            cover = mix(strandArea, 1.0, smoothstep(0.93, 0.95, v_uv.y));
+        } else if (m_uv1.z > 3.5) {
             float across = v_uv.x * 210.0, cell = floor(across), band = fract(v_uv.y * 6.0);
             float h = fract(sin(cell * 12.9898 + floor(v_uv.y * 6.0) * 4.1) * 43758.5453);
             float len = 0.35 + 0.5 * fract(h * 7.31), t = clamp((band - 0.08) / len, 0.0, 1.0);
@@ -728,9 +749,15 @@ void main() {
         if (m_eyeOptics.z > 0.0) {
             // A smooth wet dielectric coat over a diffuse iris, not a broad
             // specular lobe added to the existing PBR lobe twice.
-            float exponent = mix(90.0, 220.0, tear) * mix(1.3, 0.8, rough);
+            // Add pixel variance to the wet film before normalizing its lobe.
+            // Beyond the limbus the uneven conjunctiva spreads the tear
+            // reflection. A wider normalized lobe avoids a second hard glint.
+            // eyeR stays negative on the low quality path.
+            float conjunctiva = smoothstep(0.68, 1.10, eyeR);
+            float filmPower = mix(105.0, 820.0, tear) * mix(1.0, 0.18, rough);
+            filmPower *= mix(1.0 + 0.9 * tear, 0.12, conjunctiva);
             float footprint = max(length(dFdx(n)), length(dFdy(n)));
-            exponent = min(exponent, 2.0 / max(0.004, footprint * footprint));
+            float exponent = 1.0 / (1.0 / filmPower + footprint * footprint * 0.25);
             float glint = pow(ndh, exponent) * (exponent + 8.0) * 0.125 * ndl;
             vec3 coatDs = vec3(0.0);
 #if AIVERSE_Q >= 1
@@ -747,7 +774,8 @@ void main() {
                     float cone=smoothstep(l_spot[i].w,l_col[i].w,dot(-eyeL,l_spot[i].xyz));
                     attenuation*=cone*cone;
                 }
-                float lobe=pow(max(dot(n,normalize(eyeL+V)),0.0),exponent);
+                float halfLength2=max(dot(eyeL+V,eyeL+V),1e-6);
+                float lobe=pow(clamp(dot(n,eyeL+V)/sqrt(halfLength2),0.0,1.0),exponent);
                 coatDs+=l_col[i].rgb*(attenuation*lobe*(exponent+8.0)*0.125*max(dot(n,eyeL),0.0));
             }
 #endif
@@ -763,19 +791,27 @@ void main() {
                 vec2 ed = (v_uv - m_eyeOptics.xy) / m_eyeOptics.z;
                 vec3 Lk; vec3 Ck = keyLight(v_wpos, on, Lk);
                 vec2 ls = vec2(dot(L, ot), dot(L, ob)), lk = vec2(dot(Lk, ot), dot(Lk, ob));
-                float iris = smoothstep(1.0, 0.75, eyeR) * smoothstep(0.15, 0.4, eyeR);
+                float iris = (1.0 - smoothstep(0.75, 1.0, eyeR)) * smoothstep(0.15, 0.4, eyeR);
                 caustic = (sun * sh * clamp(-dot(ls, ed), 0.0, 1.0) * max(dot(on, L), 0.0) +
                            Ck * clamp(-dot(lk, ed), 0.0, 1.0) * max(dot(on, Lk), 0.0)) * iris * 1.4;
             }
+            // Suppress the broad direct reflection where conjunctival
+            // microfolds mask the light. Retain the room reflection.
+            float filmVisibility = 1.0 - 0.74 * conjunctiva;
             col = base.rgb * (amb * ao + direct + dd + caustic) * (1.0 - coatFresnel)
-                + (sun * sh * glint + coatDs) * (coatFresnel * 0.55)
-                + coatEnv * coatFresnel * ao
-                + ds * max(coatFresnel, 0.04);   // wet glints of every light (grid lights included), as on the PBR path
+                + (sun * sh * glint + coatDs) * coatFresnel * filmVisibility
+                + coatEnv * coatFresnel * ao;   // finite lights already contributed to coatDs
         }
     } else if (vividHairModel) { // hair: Marschner R / TRT / TT lobes + Kajiya-Kay diffuse along the strand
         vec3 strandT = normalize(v_tan.xyz);
         float width = clamp(m_uv1.w, 0.0, 1.0);
         float hairStrength = clamp(m_uv1.z - 2.0 * floor(m_uv1.z * 0.5), 0.0, 1.0);   // +2 / +4: procedural coverage modes
+        if (m_uv1.z > 5.5) {
+            // Preserve the atlas's longitudinal pigment variation in the
+            // reflection, too. Otherwise an entire ribbon glints uniformly.
+            float fiberLight = smoothstep(0.12, 0.62, tb.r);
+            hairStrength *= 0.42 + 0.58 * fiberLight;
+        }
         vec3 Lk; vec3 Ck = keyLight(v_wpos, n, Lk);
         col += diff * (sun * sh * (vividHairDiffuse(strandT, n, L) - ndl) + Ck * (vividHairDiffuse(strandT, n, Lk) - max(dot(n, Lk), 0.0)));
         col += (sun * sh * vividHair(strandT, n, L, V, base.rgb, width) + Ck * vividHair(strandT, n, Lk, V, base.rgb, width)) * hairStrength;
@@ -1427,7 +1463,14 @@ fragment float4 fs_main(
     // Procedural hair-card coverage (2 strands, 4 lashes) shared by the alpha-tested draw and its fringe.
     if (m.uv1.y > 3.5 && m.uv1.y < 4.5 && m.uv1.z > 1.5) {
         float cover;
-        if (m.uv1.z > 3.5) {
+        if (m.uv1.z > 5.5) {
+            // Fitted hair: the card spans 0.2425 in U. When it is narrower
+            // than four pixels, let the paired fringe take over gradually.
+            // The cap has its own continuous UVs below the strand tiles.
+            float cardFootprint = max(fwidth(in.uv.x), 0.0001f);
+            float strandArea = min(1.0f, 0.060625f / cardFootprint);
+            cover = mix(strandArea, 1.0f, smoothstep(0.93f, 0.95f, in.uv.y));
+        } else if (m.uv1.z > 3.5) {
             float across = in.uv.x * 210.0f, cell = floor(across), band = fract(in.uv.y * 6.0f);
             float h = fract(sin(cell * 12.9898f + floor(in.uv.y * 6.0f) * 4.1f) * 43758.5453f);
             float len = 0.35f + 0.5f * fract(h * 7.31f), t = clamp((band - 0.08f) / len, 0.0f, 1.0f);
@@ -1706,9 +1749,15 @@ inline const char* kModelMSLPart2 =
         if (m.eyeOptics.z > 0.0) {
             // A smooth wet dielectric coat over a diffuse iris, not a broad
             // specular lobe added to the existing PBR lobe twice.
-            float exponent = mix(90.0, 220.0, tear) * mix(1.3, 0.8, rough);
+            // Add pixel variance to the wet film before normalizing its lobe.
+            // Beyond the limbus the uneven conjunctiva spreads the tear
+            // reflection. A wider normalized lobe avoids a second hard glint.
+            // eyeR stays negative on the low quality path.
+            float conjunctiva = smoothstep(0.68, 1.10, eyeR);
+            float filmPower = mix(105.0, 820.0, tear) * mix(1.0, 0.18, rough);
+            filmPower *= mix(1.0 + 0.9 * tear, 0.12, conjunctiva);
             float footprint = max(length(dfdx(n)), length(dfdy(n)));
-            exponent = min(exponent, 2.0 / max(0.004, footprint * footprint));
+            float exponent = 1.0 / (1.0 / filmPower + footprint * footprint * 0.25);
             float glint = pow(ndh, exponent) * (exponent + 8.0) * 0.125 * ndl;
             float3 coatDs = float3(0.0);
 #if AIVERSE_Q >= 1
@@ -1725,7 +1774,8 @@ inline const char* kModelMSLPart2 =
                     float cone=smoothstep(lu.spot[i].w,lu.col[i].w,dot(-eyeL,lu.spot[i].xyz));
                     attenuation*=cone*cone;
                 }
-                float lobe=pow(max(dot(n,normalize(eyeL+V)),0.0),exponent);
+                float halfLength2=max(dot(eyeL+V,eyeL+V),1e-6);
+                float lobe=pow(clamp(dot(n,eyeL+V)/sqrt(halfLength2),0.0,1.0),exponent);
                 coatDs+=lu.col[i].rgb*(attenuation*lobe*(exponent+8.0)*0.125*max(dot(n,eyeL),0.0));
             }
 #endif
@@ -1740,19 +1790,27 @@ inline const char* kModelMSLPart2 =
                 float2 ed = (in.uv - m.eyeOptics.xy) / m.eyeOptics.z;
                 float3 Lk; float3 Ck = keyLight(lu, tex9, in.wpos, on, Lk);
                 float2 ls = float2(dot(L, ot), dot(L, ob)), lk = float2(dot(Lk, ot), dot(Lk, ob));
-                float iris = smoothstep(1.0f, 0.75f, eyeR) * smoothstep(0.15f, 0.4f, eyeR);
+                float iris = (1.0f - smoothstep(0.75f, 1.0f, eyeR)) * smoothstep(0.15f, 0.4f, eyeR);
                 caustic = (sun * sh * clamp(-dot(ls, ed), 0.0f, 1.0f) * max(dot(on, L), 0.0f) +
                            Ck * clamp(-dot(lk, ed), 0.0f, 1.0f) * max(dot(on, Lk), 0.0f)) * iris * 1.4f;
             }
+            // Suppress the broad direct reflection where conjunctival
+            // microfolds mask the light. Retain the room reflection.
+            float filmVisibility = 1.0 - 0.74 * conjunctiva;
             col = base.rgb * (amb * ao + direct + dd + caustic) * (1.0 - coatFresnel)
-                + (sun * sh * glint + coatDs) * (coatFresnel * 0.55)
-                + coatEnv * coatFresnel * ao
-                + ds * max(coatFresnel, 0.04);   // wet glints of every light (grid lights included), as on the PBR path
+                + (sun * sh * glint + coatDs) * coatFresnel * filmVisibility
+                + coatEnv * coatFresnel * ao;   // finite lights already contributed to coatDs
         }
     } else if (vividHairModel) {   // hair: same lobes as GLSL
         float3 strandT = normalize(in.tan.xyz);
         float width = clamp(m.uv1.w, 0.0f, 1.0f);
         float hairStrength = clamp(m.uv1.z - 2.0f * floor(m.uv1.z * 0.5f), 0.0f, 1.0f);
+        if (m.uv1.z > 5.5) {
+            // Preserve the atlas's longitudinal pigment variation in the
+            // reflection, too. Otherwise an entire ribbon glints uniformly.
+            float fiberLight = smoothstep(0.12f, 0.62f, tb.r);
+            hairStrength *= 0.42 + 0.58 * fiberLight;
+        }
         float3 Lk; float3 Ck = keyLight(lu, tex9, in.wpos, n, Lk);
         col += diff * (sun * sh * (vividHairDiffuse(strandT, n, L) - ndl) + Ck * (vividHairDiffuse(strandT, n, Lk) - max(dot(n, Lk), 0.0f)));
         col += (sun * sh * vividHair(strandT, n, L, V, base.rgb, width) + Ck * vividHair(strandT, n, Lk, V, base.rgb, width)) * hairStrength;

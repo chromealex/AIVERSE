@@ -181,6 +181,53 @@ The glTF importer now uses separate multiply and add rounding for normal
 lengths on Clang and GCC. An older archive created with fused operations
 may need to be rebuilt once. Vertex changes still invalidate the archive.
 
+### Loading the original GLB on Galaxy A05s
+
+The importer reads embedded binary data from the GLB during loading and
+transfers decoded pixels to the last texture that uses them. Textures with
+different samplers keep independent pixel storage. On GLES, single opaque
+Unlit draws read constant material parameters from the existing uniform
+block. The 11 model draws at each of two camera positions matched the
+previous shader pixel for pixel.
+
+The 732,376-triangle Loarre castle retained its 8192 × 8192 texture and
+prepared hierarchy. Both Android GLES runs rendered at 1200 × 540. Peak
+resident memory includes loading and all other process allocations.
+
+| Run | Peak RSS | First 5 seconds | Next 1,200 frames | 95th percentile | Frames over 33.33 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First | 1,224 MiB | 30.1 fps | 33.8 fps | 32.88 ms | 50 |
+| Repeat | 1,222 MiB | 28.6 fps | 34.3 fps | 33.11 ms | 58 |
+
+In a separate pair of instrumented runs, peak RSS fell from 1,347 MiB to
+1,140 MiB. Memory use varies between launches. Frame intervals still
+exceed the 30 fps budget in parts of the flight.
+
+### Vertex fetch on Android GLES
+
+Large static STRATA meshes can store positions, normals, UVs, tangents,
+colors, joints and weights in separate regions of one GPU buffer. A pass
+that reads only positions advances by 12 bytes per vertex. The complete
+record still occupies 60 bytes. The cooker, index order, textures and
+detail selection stay the same. Skinned meshes, morphs, pooled buffers
+and editable geometry keep their usual layout.
+
+On the Galaxy A05s, four GPU comparisons with different starting vertices
+produced identical RGBA8 pixels. Alternating the two layouts on the same
+Loarre flight gave the following results.
+
+| Vertex layout | First 5 seconds | Next 1,200 frames | 95th percentile | Frames over 33.33 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Separate attributes | 32.7 fps | 38.2 fps | 31.06 ms | 28 |
+| Interleaved | 27.1 fps | 33.9 fps | 32.93 ms | 55 |
+| Separate attributes | 31.2 fps | 38.0 fps | 31.10 ms | 34 |
+
+Three subsequent Android GLES runs with automatic layout selection
+averaged 37.9, 38.0 and 37.8 fps over 1,200 frames. The first five seconds
+averaged 32.1, 30.7 and 32.2 fps. All 21 five-second windows cleared 30 fps,
+but 32, 27 and 30 individual frames respectively exceeded 33.33 ms.
+The slowest frame in those three 1,200-frame samples took 66.09 ms.
+
 ### Mobile forward lighting
 
 On Galaxy A05s, the renderer can use the same single shadow comparison
@@ -2622,9 +2669,11 @@ Limits and honesty rules:
   shadow (+ finest for reflections), not a main-camera-only cut.
 - HLOD group proxies and surface proxies are not STRATA draws and are not
   shown as clusters.
-- No game host or editor viewport currently enables portable STRATA, so the
-  overlay is reachable only from code that configures `GeometryScene`
-  (fixtures, custom hosts). No MCP/editor toggle exists yet.
+- For a scene with geometry, GameView accepts `AIVERSE_STRATA_DEBUG=bounds`,
+  `wire` or `fill`. Add `,lod` to colour clusters by depth. The default
+  inset can expand to the right half with `,half` or fill the frame with
+  `,full`. For example, `AIVERSE_STRATA_DEBUG=fill,lod,half` shows the
+  cluster colours on the right.
 
 Verification: `strata_debug_view` CTest (recording RHI + recording sink:
 transactional capture, OFF by default, bounds/wireframe/fill counts, caps,

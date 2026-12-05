@@ -1,0 +1,29 @@
+{
+  "id":"2026-12-03-physics-inspector",
+  "date":"2026-12-03",
+  "system":"physics",
+  "branch":"feature/medical_sdk",
+  "status":"in-progress",
+  "title":"Как измерить деталь внутри оболочки",
+  "titleEn":"Measuring a part inside a shell",
+  "summary":"В 3D Inspector можно открыть срез модели, выбрать точки на поверхности и увидеть, как метки следуют за движущейся деталью.",
+  "summaryEn":"Cut into a model in 3D Inspector, pick surface points and watch labels follow a moving part.",
+  "body":[
+    "В Studio откройте Modeling → Graph → Create inspector demo. Внутри полупрозрачной сферы виден блок высотой 420 мм. Выберите Slide и запустите движение. Плоскость проходит через блок, а размерная линия остаётся на нём.",
+    "Остановите движение, выберите Core и нажмите Isolate. Щёлкните по двум точкам и нажмите Place, чтобы добавить размер. Save сохранит измерение вместе с моделью. Restore вернёт исходные цвета и видимость слоёв."
+  ],
+  "bodyEn":[
+    "In Studio choose Modeling → Graph → Create inspector demo. The translucent sphere contains a 420 mm tall block. Play Slide to sweep a plane through the block while the dimension line follows it.",
+    "Pause, select Core and choose Isolate. Click two points and choose Place to add a dimension. Save stores it with the model. Restore brings back the original layer colors and visibility."
+  ],
+  "verified":"Панель Studio в Chrome на macOS показывает геометрию из нативного редактора. Кадры сняты в исходной позе и через секунду движения.",
+  "verifiedEn":"The Studio panel in Chrome on macOS displays native modeling output in the initial pose and one second into the clip.",
+  "limits":"Демонстрация доступна внутри Studio. Путь по поверхности приближённо вычисляется по рёбрам. Объём доступен для замкнутых сеток с согласованной ориентацией граней.",
+  "limitsEn":"The demo runs inside Studio. Surface distance uses an edge path approximation. Volume requires a closed mesh with consistent face orientation.",
+  "links":[{"label":"3D Inspector","href":"docs/model-inspector.md"}],
+  "media":[
+    {"src":"docs/devlog/media/2026-12-03-physics-inspector/inspect.png","caption":"Размерная линия на внутренней детали.","captionEn":"A dimension line on the inner part."},
+    {"src":"docs/devlog/media/2026-12-03-physics-inspector/inspect-slide.png","caption":"Через секунду плоскость пересекает блок.","captionEn":"One second later the plane cuts through the block."},
+    {"src":"docs/devlog/media/2026-12-03-physics-inspector/inspect-narrow.png","caption":"Изолированная деталь и новое измерение в узкой панели.","captionEn":"An isolated part and a new measurement in a narrow dock."}
+  ]
+}

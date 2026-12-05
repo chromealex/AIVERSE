@@ -48,3 +48,7 @@ OBJECT modules call `aiverse_native_use_libraries(target boss-encounters)`. Only
 dependencies are selected.
 
 When checking a phase that spawns reinforcements, compare repeated headless runs and restore across the spawn tick. The boss should keep its order, facing and health consistently under either ECS component storage mode. The native regression is `encounters_add_wave_stops_boss_on_spawn_tick`.
+
+## Optional ordinary-wave pacing
+
+`encounters.wavePacing.maxRestTicks` opts into a bounded persistent participant-rest state (1..36000 ticks). Native trusted owner can call `Encounters::requestWaveRest` for a living nonmonster occupied participant. Rest begins next tick, cannot be extended while pending/active, and only adds a refusal to existing `wavesAllowed`. `waveChallengeAllowed` checks the same gate and pending rest; it does not spawn content. Existing boss request/defeat/breather state, exact-tick stock waves and scripts that do not consult `encounters.waves_allowed` are unchanged. Disabled encounter module refuses requests. Pure policy checks passed; native owner acceptance NOT RUN.

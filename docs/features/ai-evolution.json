@@ -1,0 +1,144 @@
+{
+  "schema": 1,
+  "id": "ai-evolution",
+  "owner": "shared behavior / strategy population policy",
+  "changed_paths": [
+    "libraries/include/aiverselib/BehaviorEvolution.h",
+    "libraries/include/aiverselib/BehaviorEvolutionEcs.h",
+    "libraries/include/aiverselib/BehaviorDiagnostics.h",
+    "libraries/include/aiverselib/BehaviorAdmission.h",
+    "libraries/include/aiverselib/BehaviorBudgetEcs.h",
+    "libraries/include/aiverselib/BehaviorData.h",
+    "docs/schemas/ai-authoring.schema.json",
+    "apps/studio-web/src/graphs/aiRuntimeSettings.ts",
+    "apps/studio-web/src/panels/AiLivingDiagnostics.tsx",
+    "libraries/catalog.json",
+    "skills/ai/aiverse-behavior/SKILL.md",
+    "tools/skills/policy_aliases.json",
+    "skills/catalog.json",
+    "docs/genre-mechanics-roadmap.md",
+    "docs/features/ai-evolution.json",
+    "docs/agent-handoffs/ai-evolution-stage1-20261205.md"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Stage 1 bounded strategy population, verified comparable fitness trials, deterministic elite selection/crossover/mutation, generation-fenced assignments and existing motivation utility adaptation at source level.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Behavior skill extended; generator alias input and tracked catalog updated; full generator/check deferred.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Existing graph operations validate optional Evolution cap; no dedicated mutation tool.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Existing AI settings expose Evolution cap; read-only population and trial diagnostics source. Dedicated config authoring pending.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Persistent ai.evolution.population and ai.evolution.trial v1; shared budget v12 with v1–v11 decoders; verification deferred.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "User explicitly deferred testing; no new tests or compilation run.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Stage 1 implementation and limitations documented.",
+      "evidence": [
+        "docs/agent-handoffs/ai-evolution-stage1-20261205.md"
+      ]
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": [
+        "docs/agent-handoffs/ai-evolution-stage1-20261205.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-behavior"
+    ],
+    "mcp_tools": [
+      "ai_graph_validate",
+      "ai_graph_get",
+      "ai_graph_set"
+    ],
+    "studio_panels": [
+      "ai_graph",
+      "runtime"
+    ],
+    "studio_methods": [
+      "studio.op",
+      "studio.gameInspect"
+    ]
+  },
+  "test_reports": []
+}

@@ -1,0 +1,119 @@
+/* Clinical Workspace is local to SDK tools, even in a light Studio shell. */
+.clinical-workspace {
+  color-scheme: dark;
+  --au-panel: #151b20;
+  --au-panel-raised: #1d252c;
+  --au-canvas: #0c121b;
+  --au-field: var(--au-panel-raised);
+  --au-line: #36424b;
+  --au-line-strong: var(--au-line);
+  --au-text: #e8eef1;
+  --au-text-soft: var(--au-text);
+  --au-text-muted: #a7b5c0;
+  --au-text-faint: var(--au-text-muted);
+  --au-accent: #60dbc8;
+  --au-active: #203d3e;
+  --au-hover: color-mix(in srgb, var(--au-active) 65%, var(--au-panel-raised));
+  --au-focus: 0 0 0 2px var(--au-panel), 0 0 0 4px var(--au-accent);
+  --au-warning: #efbf79;
+  --au-danger: #ff929e;
+  --au-success: #6de0b0;
+  --au-info: #94c7f8;
+}
+/* Trace color is a data encoding and stays independent of the clinical selection. */
+.clinical-workspace { --au-recording-trace: #82b5ff; }
+
+.clinical-workspace {
+  container: clinical / inline-size;
+  display: flex;
+  flex-direction: column;
+  max-height: max(30rem, 92vh);
+  min-width: 0;
+  background: var(--au-panel);
+  color: var(--au-text);
+  font: 400 var(--au-font-md)/1.45 var(--studio-font);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  --clinical-gap: max(8px,var(--au-space-2));
+}
+.clinical-workspace :is(.clinical-header,.clinical-timeline,.clinical-brand) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--clinical-gap);
+}
+.clinical-header,.clinical-timeline {
+  flex: none;
+  padding: var(--au-space-3) var(--au-space-4);
+  background: var(--au-panel-raised);
+}
+.clinical-header { border-bottom: 1px solid var(--au-line); }
+.clinical-brand { color: var(--au-accent); font-weight: 600; }
+.clinical-source { color: var(--au-text-muted); margin-inline-end: auto; }
+.clinical-body {
+  min-height: 10rem;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: minmax(0,1fr) clamp(17.5rem,20%,19rem);
+}
+.clinical-body.clinical-wide { grid-template-columns: minmax(0,1fr); }
+.clinical-content,.clinical-body > aside { min-width: 0; padding: var(--au-space-4); }
+.clinical-body > aside {
+  border-inline-start: 1px solid var(--au-line);
+  max-height: 78vh;
+  overflow: auto;
+}
+.clinical-body > aside[hidden] { display: none; }
+.clinical-timeline { border-top: 1px solid var(--au-line); }
+.clinical-timeline > :is(label,input) { flex: 1 1 13rem; min-width: 0; }
+.clinical-workspace .clinical-timeline > select { flex: 0 1 10rem; }
+.clinical-workspace :is(.au-button,.au-select,.au-input,.au-textarea) {
+  background: var(--au-field);
+  border-color: var(--au-line);
+  border-radius: var(--au-radius-sm);
+  color: var(--au-text);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  max-width: 100%;
+  white-space: normal;
+}
+.clinical-workspace .au-button { min-height: max(34px,var(--au-control-height)); }
+.clinical-workspace .au-textarea { white-space: pre-wrap; }
+.clinical-workspace .au-button:is(.au-button--primary,[aria-pressed=true],[aria-expanded=true]),
+.clinical-workspace .au-button:hover:not(:disabled) {
+  background: var(--au-active);
+  border-color: var(--au-accent);
+  color: var(--au-accent);
+}
+.clinical-workspace :is(input,select,textarea):hover:not(:disabled) { border-color: var(--au-text-muted); }
+.clinical-workspace :is(button,input,select,textarea,summary):focus-visible { box-shadow: var(--au-focus); }
+.clinical-workspace input[type=range] { accent-color: var(--au-accent); }
+.clinical-workspace small { color: var(--au-text-muted); }
+.clinical-workspace .series-trace { min-width: 0; }
+.clinical-workspace .series-trace svg { height: 8rem; }
+.clinical-workspace .series-caption strong:last-child { color: var(--au-accent); }
+.clinical-workspace .series-import { display: grid; gap: var(--clinical-gap); min-width: 0; }
+.clinical-workspace details[open] > summary { margin-bottom: var(--clinical-gap); }
+@container clinical (max-width: 670px) {
+  .clinical-body { grid-auto-rows: max-content; grid-template-columns: minmax(0,1fr); }
+  .clinical-body > aside { border-inline-start: 0; border-top: 1px solid var(--au-line); max-height: none; }
+  .clinical-content,.clinical-body > aside,.clinical-header,.clinical-timeline { padding: var(--au-space-3); }
+}
+/* Standalone WKWebViews have no shell title bar above the panel.
+   Reserve the same 84px as Studio. Docked panels already sit below it. */
+.clinical-workspace[data-mac-window]:not(.compact-shell:has(> .titlebar) *) > .clinical-header {
+  padding-left: 84px;
+}
+@container clinical (max-width: 360px) {
+  .clinical-workspace[data-mac-window]:not(.compact-shell:has(> .titlebar) *) > .clinical-header {
+    padding-left: var(--au-space-3);
+    padding-top: 44px;
+  }
+}
+.clinical-workspace .au-badge--accent {
+  background: var(--au-active);
+  border-color: var(--au-line);
+  color: var(--au-accent);
+}
+.clinical-workspace .series-trace .simulation-profiler-trace { stroke: var(--au-recording-trace); }
+.clinical-workspace .series-trace .simulation-profiler-dot { fill: var(--au-recording-trace); }

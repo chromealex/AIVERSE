@@ -46,6 +46,23 @@ void Server::Impl::startMatch(Room& r) {
         }
     }
     for (uint32_t id : r.spectators) { Member mb; mb.clientId = id; m->members.push_back(std::move(mb)); }
+    if(cfg.systemInputFactory&&cfg.systemInputType&&cfg.systemInputType!=kSetSeatController){
+        try{
+            m->systemInput=cfg.systemInputFactory({r.id,r.gameId,r.map,r.settings,m->seed,m->players});
+            if(m->systemInput){
+                auto slots=m->systemInput->systemOwnedSlots();
+                std::sort(slots.begin(),slots.end());
+                if(slots.size()>m->players.size()||std::adjacent_find(slots.begin(),slots.end())!=slots.end()||
+                    std::any_of(slots.begin(),slots.end(),[&](auto slot){
+                        return !slot||std::none_of(m->players.begin(),m->players.end(),[&](const auto& p){
+                            return p.slot==slot&&p.kind==SlotKind::Bot;
+                        });
+                    }))m->systemInput.reset();
+                else m->systemOwnedSlots=std::move(slots);
+            }
+        }catch(const std::exception& e){m->systemInput.reset();log("room #%u system input disabled: %s",r.id,e.what());}
+        catch(...){m->systemInput.reset();log("room #%u system input disabled",r.id);}
+    }
     r.match = std::move(m);
     r.phase = RoomPhase::InMatch;
     for (auto& mb : r.match->members) if (mb.clientId == r.hostId && mb.slot && mb.connected) host = &mb;
@@ -84,11 +101,28 @@ void Server::Impl::confirmNextTick(Match& M) {
     }
     for (auto& c : M.carry) cmds.push_back(std::move(c));
     M.carry.clear();
+    // Client frames never admit this command type. The sole producer is
+    // configured in-process by the server owner; no network endpoint exists.
+    if(M.desync||M.concluding)M.systemInput.reset();
+    if(M.systemInput){
+        try{
+            if(auto cmd=M.systemInput->take(T)){
+                if(cmd->type!=cfg.systemInputType||cmd->player!=0||cmd->tick!=T||cmd->seq||
+                   cmd->units.size()!=1||!cmd->units.front().valid()||cmd->args.size()>32)
+                    M.systemInput.reset();
+                else cmds.push_back(std::move(*cmd));
+            }
+        }catch(...){M.systemInput.reset();}
+    }
     // Canonical order: by player, keeping each player's own order; seq becomes 1..n per player.
     std::stable_sort(cmds.begin(), cmds.end(), [](const Command& a, const Command& b) { return a.player < b.player; });
     std::map<uint8_t, uint32_t> seq;
     for (auto& c : cmds) { c.tick = T; c.seq = ++seq[c.player]; M.history.push_back(c); }
     ++M.confirmedNext;
+    if(M.systemInput){
+        try{if(!M.systemInput->observe(T,cmds))M.systemInput.reset();}
+        catch(...){M.systemInput.reset();}
+    }
 }
 
 void Server::Impl::matchUpdate(Room& r) {
@@ -114,7 +148,11 @@ void Server::Impl::matchUpdate(Room& r) {
     const uint32_t horizon = nominal + s.inputDelay + s.rollbackWindow + 2; // nobody can legitimately be further ahead
 
     // ---- confirm ticks
+    // A reference simulation is real CPU work. Bound its catch-up burst per
+    // relay update without changing confirmed tick order or deadlines.
+    std::uint32_t systemSteps=0;
     while (M.confirmedNext <= horizon) {
+        if(M.systemInput&&systemSteps++>=8)break;
         const uint32_t T = M.confirmedNext;
         bool all = true;
         for (auto& m : M.members)
@@ -193,6 +231,8 @@ void Server::Impl::onInputFrame(Client& c, Room& r, ByteReader& rd) {
     std::vector<Command> ok;
     for (auto& cmd : f.commands) {
         if (ok.size() >= 64) break;   // flood guard: nobody issues more per tick
+        if (!cmd.player || cmd.type==kSetSeatController || (cfg.systemInputType && cmd.type==cfg.systemInputType)) continue; // server-owned only
+        if(std::binary_search(M.systemOwnedSlots.begin(),M.systemOwnedSlots.end(),cmd.player))continue;
         if (std::find(m->slots.begin(), m->slots.end(), cmd.player) == m->slots.end()) continue; // not theirs
         if (r.hosted && !filterHostedCommand(r, *m, cmd, ok.size())) continue;
         if (cmd.units.size() > 2000) cmd.units.resize(2000);
@@ -212,6 +252,15 @@ void Server::Impl::onChecksum(Client& c, Room& r, ByteReader& rd) {
     Member* m = member(r, c.id);
     ChecksumMsg k;
     if (!m || !m->slot || !decode(rd, k) || k.tick > r.match->confirmedNext) return;
+    if(r.match->systemInput){
+        try{
+            const auto expected=r.match->systemInput->checksumAt(k.tick);
+            if(expected&&*expected!=k.hash){
+                log("room #%u system input disabled: confirmed reference mismatch at tick %u",r.id,k.tick);
+                r.match->systemInput.reset();
+            }
+        }catch(...){r.match->systemInput.reset();}
+    }
     // A resuming player re-simulates from the start and re-sends old checksums: compare them with
     // what everyone agreed on back then (this is how a resumed game is proven to be in sync).
     if (auto it = r.match->agreed.find(k.tick); it != r.match->agreed.end()) {

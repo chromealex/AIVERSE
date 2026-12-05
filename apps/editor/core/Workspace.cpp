@@ -1,3 +1,4 @@
+#include "TimeSeriesPreview.h"
 #include "ModelingOps.h"
 #include "ShellCommand.h"
 #include "Workspace.h"
@@ -6,6 +7,7 @@
 #include <aiverselib/runtime/WorkBudget.h>
 #include "ShaderGraphOps.h"
 #include "GraphOps.h"
+#include "AiGraphOps.h"
 #include "FeatureGateOps.h"
 #include "AnimationOps.h"
 #include "GeometryOps.h"
@@ -427,7 +429,7 @@ bool Project::historyStep(bool redo,const std::string& expectedVersion,std::stri
 // ================================================================= workspace
 
 void registerLensOps(Workspace& ws);
-Workspace::Workspace() { registerLensOps(*this); registerGeometryOps(*this); registerModelingOps(*this); registerAnimationOps(*this); registerShaderGraphOps(*this); registerFpsOps(*this); registerWorldPersistenceOps(*this); registerCoreOps(); registerPortOps(*this); registerPackageOps(*this); registerTileOps(*this); registerTerrainOps(*this); registerGenOps(*this); registerDataOps(*this); registerBalanceOps(*this); registerLightOps(*this); registerPhysisOps(*this); registerFxOps(*this); registerOverlayOps(*this); registerBrandingOps(*this); registerPlanetOps(*this); registerScenarioOps(*this); registerCampaignOps(*this); registerSchemaOps(*this); registerMaterialOps(*this); registerPostFxOps(*this); registerScriptOps(*this); registerToolchainOps(*this); registerNativeBuildOps(*this); registerStrategicOps(*this); registerUiOps(*this); registerFieldOps(*this); registerRaidOps(*this); registerRouteOps(*this); registerRoadOps(*this); registerWaterOps(*this); registerWizardOps(*this); registerLightBakeOps(*this); registerHumanCreatorOps(*this); registerBuildingBridgeOps(*this); registerGraphOps(*this);
+Workspace::Workspace() { registerLensOps(*this); registerGeometryOps(*this); registerModelingOps(*this); registerAnimationOps(*this); registerShaderGraphOps(*this); registerFpsOps(*this); registerWorldPersistenceOps(*this); registerCoreOps(); registerPortOps(*this); registerPackageOps(*this); registerTileOps(*this); registerTerrainOps(*this); registerGenOps(*this); registerDataOps(*this); registerBalanceOps(*this); registerLightOps(*this); registerPhysisOps(*this); registerFxOps(*this); registerOverlayOps(*this); registerBrandingOps(*this); registerPlanetOps(*this); registerScenarioOps(*this); registerCampaignOps(*this); registerSchemaOps(*this); registerMaterialOps(*this); registerPostFxOps(*this); registerScriptOps(*this); registerToolchainOps(*this); registerNativeBuildOps(*this); registerStrategicOps(*this); registerUiOps(*this); registerFieldOps(*this); registerRaidOps(*this); registerRouteOps(*this); registerRoadOps(*this); registerWaterOps(*this); registerWizardOps(*this); registerLightBakeOps(*this); registerHumanCreatorOps(*this); registerBuildingBridgeOps(*this); registerGraphOps(*this); registerAiGraphOps(*this);
 #ifdef AIVERSE_BATTLE_OPS
     registerBattleNetOps(*this);
 #endif
@@ -769,6 +771,15 @@ bool Workspace::openGame(const std::string& idOrDir, std::string* err) {
     if (dir.empty()) { if (err) *err = why.empty() ? "no game.json in " + idOrDir : why; return false; }
     std::error_code ec;
     dir = fs::weakly_canonical(dir, ec).string();
+    // A standalone asset-history owner can recover the same native journal
+    // before Project::load checks for an outstanding coordinated transaction.
+    std::unique_ptr<ProjectAssetWriteLock> assetLease;
+    if(recoverAssetsBeforeProjectLoad){
+        try {
+            assetLease=std::make_unique<ProjectAssetWriteLock>(dir);
+            recoverAssetsBeforeProjectLoad(dir);
+        }catch(const std::exception& e){if(err)*err=e.what();return false;}
+    }
     if (!project.load(dir, err)) return false;
     ++projectLifetime_; // includes reopening the same project
     buildingGraphDiagnosticsProvider={}; // never expose the previous project's runtime
@@ -797,6 +808,9 @@ void Workspace::registerCoreOps() {
     auto add = [this](const char* name, const char* desc, const char* sch, OpFn fn) {
         registerOp({name, desc, schema(sch), std::move(fn)});
     };
+    add("time_series_preview", "Validate AITS1 text and replay synchronized physical channels without modifying the project.",
+        R"({"type":"object","properties":{"recording":{"type":"string","maxLength":65536}},"required":["recording"],"additionalProperties":false})",
+        timeSeriesPreview);
     // MCP registry introspection: agents can distinguish registered operations from live/GUI-only support.
     // This is a source-of-truth snapshot of the Workspace, NOT proof that GPU features are operational.
     add("mcp_registry", "Inspect registered MCP operations and GUI-only restrictions; filter by prefix. Registration does not prove runtime support.",
@@ -2139,6 +2153,8 @@ void Workspace::registerCoreOps() {
         Op op{name, desc, schema(sch), [](const Json&) -> Json { throw std::runtime_error("Open HTML5 Studio and connect its agent link to use this tool"); }, true};
         registerOp(std::move(op));
     };
+    addLinked("studio_preview_session","Authenticated independent native preview: open/update/reload/submit/poll/pick/close/closeAll. Supply expectedProject; open/update require camera; poll returns native PNG image when ready. No main Scene or map edits.",
+        R"({"type":"object","properties":{"action":{"type":"string","enum":["open","update","reload","submit","poll","pick","close","closeAll"]},"expectedProject":{"type":"string"},"session":{"type":"string"},"map":{"type":"string","description":"Project-relative saved map; omit for current authored map"},"camera":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"distance":{"type":"number"},"yaw":{"type":"number"},"pitch":{"type":"number"},"ortho":{"type":"boolean"}},"required":["x","y","z","distance","yaw","pitch","ortho"],"additionalProperties":false},"width":{"type":"integer","minimum":2,"maximum":512},"height":{"type":"integer","minimum":2,"maximum":512},"ticket":{"type":"string"},"generation":{"type":"string"},"u":{"type":"number","minimum":0,"maximum":1},"v":{"type":"number","minimum":0,"maximum":1},"displayedTicket":{"type":"string"},"knownImage":{"type":"string"}},"required":["action","expectedProject"],"additionalProperties":false})",requireStudioLink);
     gui("view_screenshot", "HTML Studio captures its full main window by default (window: all). Game and PHYSIS capture their own visible native viewports. Scene screenshot defaults to clean render-texture capture; clean:false keeps viewport UI. Optional width/height render256..4096 up to8MP, pitch -89..89; camera inspection never changes the map.",
         R"({"properties": {"window": {"type": "string", "enum": ["all", "scene", "game", "physis"]}, "device": {"type": "string", "description": "device preset id (see device_list) or 'none'"}, "clean":{"type":"boolean"}, "width":{"type":"integer"}, "height":{"type":"integer"}, "x": {"type": "number"}, "y": {"type": "number"}, "z": {"type": "number"}, "distance": {"type": "number"}, "pitch": {"type": "number"}, "yaw": {"type": "number"}}})");
     gui("view_gizmos","Read or update Scene overlays for the local PHYSIS diagnostic heatmap, wind, fire spread, river flow, terrain slope, tree wind and erosion zones. Optional select is the map entity ID. Radius and spacing are metres. Use a non-clean Scene screenshot to capture overlays.",

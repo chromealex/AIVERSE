@@ -239,6 +239,10 @@ struct BufferDesc {
     // GPU-safe version. Clients must only read the freshly written prefix.
     // This does NOT relax snapshotUpdates or in-flight GPU lifetime rules.
     bool discardOnUpdate = false;
+    // Optional static-lifetime hint for immutable vertex-fetch-only data.
+    // No raw updates, readback, copies or storage use. Pipelines must use
+    // whole fields of the declared record. Backends may ignore this hint.
+    const struct VertexPlanes* vertexPlanes = nullptr;
 };
 
 // Read-only diagnostics for one dynamic indexed-indirect buffer, accumulated
@@ -1066,6 +1070,14 @@ public:
     // an RGBA8 target, or a matching RGBA16F HDR target where supported. Only between passes. False when the backend can't (the screen is not
     // readable: see setScreenReadable, sizes differ); the caller then takes another path.
     virtual bool copyColor(TextureHandle from, TextureHandle to) { (void)from; (void)to; return false; }
+    // Optional exact same-size, same-format, single-sample color + depth
+    // transfer between distinct offscreen attachments, outside passes.
+    // False means destination contents are unspecified: callers must
+    // fully restore both attachments by their ordinary fallback.
+    virtual bool copyColorDepth(TextureHandle srcColor,TextureHandle srcDepth,
+                                TextureHandle dstColor,TextureHandle dstDepth) {
+        (void)srcColor;(void)srcDepth;(void)dstColor;(void)dstDepth;return false;
+    }
     // Optional diagnostics only: synchronously read a completed RGBA8 render
     // target into top-down RGBA bytes. Must be called BETWEEN frames (never
     // during gameplay rendering); unsupported backends return false.

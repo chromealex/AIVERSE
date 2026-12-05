@@ -20,4 +20,4 @@ Presentation policy for the host camera (float math); works in any project.
 
 ## Limits
 
-LENS (engine/render/CameraBehavior.h, docs/camera-behaviors.md) owns view cameras: register this boom as a LENS body (`shoulder`) and an ECS rig mode before using it in a game - not done yet. No collision with moving bodies unless the sweep reports them.
+Use `render::CameraShoulder` or the LENS Shoulder rig. Bind the current view-relative obstacle query through `CameraRigEvaluator::shoulderSweep`. Only obstacles reported by the supplied sweep participate.

@@ -4,6 +4,8 @@
 #include "apps/studio-native/StudioMoveJournal.h"
 #include "apps/studio-native/StudioHistoryCoordinator.h"
 #include "apps/editor/core/ProjectDocumentJournal.h"
+#include "apps/editor/core/AiGraphOps.h"
+#include "apps/editor/core/ProjectAssetWriteLock.h"
 #include "engine/pack/Sha256.h"
 #include <algorithm>
 #include <fstream>
@@ -1598,6 +1600,32 @@ void validateHistoryMove(const fs::path& project,const AssetHistory::MovePlan& p
         }
     }
 }
+// Only exact ai/<safe-name>.json and ai-models/<safe-name>.json documents.
+bool aiHistoryRelative(const std::string& rel){
+    return editor::project_file_detail::aiAssetRelative(rel);
+}
+std::string assetDocumentRelative(const fs::path& project,const fs::path& file){
+    const auto root=fs::absolute(project).lexically_normal();
+    const auto rel=fs::absolute(file).lexically_normal().lexically_relative(root).generic_string();
+    if(aiHistoryRelative(rel))return rel;
+    if(!rel.starts_with("content/"))throw std::runtime_error("Unsupported asset history document");
+    validateHistoryContentPath(rel.substr(8),true);return rel;
+}
+void validateAiHistoryBytes(const editor::ProjectFileEdit& edit){
+    if(edit.createOnly||edit.tailBytes||!edit.tailDigest.empty()||
+       edit.before.size()>editor::ai_graph_ops::maxBytes||edit.after.size()>editor::ai_graph_ops::maxBytes)
+        throw std::runtime_error("Invalid AI asset history edit");
+    if(edit.reversiblePresence){
+        if(edit.before.empty()==edit.after.empty())throw std::runtime_error("AI history requires exactly one absent side");
+    }else if(edit.before.empty()||edit.after.empty())throw std::runtime_error("Empty AI history document");
+    const bool model=edit.path.parent_path().filename()=="ai-models";
+    const auto validate=[&](const std::string& bytes){
+        if(bytes.empty())return;
+        if(model)(void)editor::ai_graph_ops::validateModel(Json::parse(bytes));
+        else (void)editor::ai_graph_ops::validate(Json::parse(bytes));
+    };
+    validate(edit.before);validate(edit.after);
+}
 std::string metadataRelative(const fs::path& project,const fs::path& file){
     const auto root=fs::absolute(project).lexically_normal();
     const auto relative=fs::absolute(file).lexically_normal().lexically_relative(root).generic_string();
@@ -1628,10 +1656,42 @@ Json historyState(const fs::path& project,const AssetHistory& history){
         Json row=Json::object();row.set("slot",Json::string(slot));
         row.set("digest",Json::string(moveDigest(folder,true)));slots.push(std::move(row));
     }
-    state.set("slots",std::move(slots));return state;
+    state.set("slots",std::move(slots));
+    std::set<std::string> aiPaths,absentAiPaths,creationPaths;
+    for(size_t i=0;i<history.steps().size();++i){
+        const auto& step=history.steps()[i];
+        if(!step.move)for(const auto& edit:step.files){
+            const auto rel=assetDocumentRelative(project,edit.path);
+            if(aiHistoryRelative(rel)){
+                aiPaths.insert(rel);
+                if(edit.reversiblePresence){
+                    if(!edit.before.empty()||!creationPaths.insert(rel).second)
+                        throw std::runtime_error("Invalid retained AI creation history");
+                    if(i>=history.position())absentAiPaths.insert(rel);
+                }
+            }
+        }
+    }
+    if(!aiPaths.empty()){
+        Json graphs=Json::object();
+        for(const auto& rel:aiPaths){
+            const auto file=editor::project_file_detail::safeTarget(fs::canonical(project),rel,creationPaths.count(rel)!=0);
+            if(absentAiPaths.count(rel)){
+                if(existsOrSymlink(file))throw std::runtime_error("Undone AI creation target is occupied");
+                graphs.set(rel,Json());
+                continue;
+            }
+            if(!fs::is_regular_file(fs::symlink_status(file))||fs::file_size(file)>editor::ai_graph_ops::maxBytes)
+                throw std::runtime_error("AI history asset missing or oversized");
+            graphs.set(rel,Json::string(studioAssetFileDigest(file)));
+        }
+        state.set("aiGraphs",std::move(graphs));
+    }
+    return state;
 }
 std::string encodeAssetHistory(const fs::path& project,const AssetHistory& history){
     Json body=Json::object(),rows=Json::array();body.set("position",Json::number(int64_t(history.position())));
+    bool presence=false;
     for(const auto& step:history.steps()){
         Json row=Json::object(),files=Json::array();row.set("label",Json::string(step.label));
         if(step.move){
@@ -1655,8 +1715,17 @@ std::string encodeAssetHistory(const fs::path& project,const AssetHistory& histo
             move.set("files",std::move(files));row.set("move",std::move(move));
         }else{
             if(step.files.size()!=1)throw std::runtime_error("Unsupported asset metadata checkpoint");
-            const auto& f=step.files.front();validateHistoryMetadata(f);
-            row.set("path",Json::string(metadataRelative(project,f.path)));
+            const auto& f=step.files.front();
+            const auto rel=assetDocumentRelative(project,f.path);
+            if(aiHistoryRelative(rel))validateAiHistoryBytes(f);else {
+                if(f.reversiblePresence)throw std::runtime_error("Unsupported presence history path");
+                validateHistoryMetadata(f);
+            }
+            if(f.reversiblePresence){
+                if(!f.before.empty())throw std::runtime_error("Asset history must record forward AI creation");
+                presence=true;row.set("reversiblePresence",Json::fromBool(true));
+            }
+            row.set("path",Json::string(rel));
             row.set("before",Json::string(f.before));row.set("after",Json::string(f.after));
         }
         rows.push(std::move(row));
@@ -1664,19 +1733,20 @@ std::string encodeAssetHistory(const fs::path& project,const AssetHistory& histo
     body.set("steps",std::move(rows));
     if(!history.steps().empty())body.set("state",historyState(project,history));
     const auto payload=body.dump(-1);Json envelope=Json::object();
-    envelope.set("version",Json::number(int64_t(1)));envelope.set("sha256",Json::string(historyHash(payload)));envelope.set("payload",Json::string(payload));
+    envelope.set("version",Json::number(int64_t(presence?2:1)));envelope.set("sha256",Json::string(historyHash(payload)));envelope.set("payload",Json::string(payload));
     auto text=envelope.dump(-1)+"\n";
     if(text.size()>AssetCheckpointMaxBytes)throw std::runtime_error("Asset history checkpoint exceeds disk budget");
     return text;
 }
 AssetHistory decodeAssetHistory(const fs::path& project,const std::string& text){
     const auto envelope=Json::parse(text);const auto payload=envelope.getStr("payload");
-    if(envelope.getInt("version")!=1||historyHash(payload)!=envelope.getStr("sha256"))
+    const auto version=envelope.getInt("version");
+    if((version!=1&&version!=2)||historyHash(payload)!=envelope.getStr("sha256"))
         throw std::runtime_error("Asset history checkpoint checksum mismatch");
     const auto body=Json::parse(payload);const auto& rows=body["steps"];const auto position=body.getInt("position",-1);
     if(!rows.isArray()||rows.size()>AssetHistory::MaxSteps||position<0||size_t(position)>rows.size())
         throw std::runtime_error("Invalid asset history checkpoint cursor");
-    AssetHistory history;
+    AssetHistory history;bool presence=false;
     for(size_t i=0;i<rows.size();++i){
         const auto& row=rows[i];const auto label=row.getStr("label");
         if(label.empty()||label.size()>256)throw std::runtime_error("Invalid asset history label");
@@ -1703,19 +1773,82 @@ AssetHistory decodeAssetHistory(const fs::path& project,const std::string& text)
             validateHistoryMove(project,plan);history.recordMove(std::move(plan),label);
         }else{
             const auto path=row.getStr("path");
-            if(!path.starts_with("content/")||!row["before"].isString()||!row["after"].isString())
-                throw std::runtime_error("Invalid asset history metadata entry");
-            validateHistoryContentPath(path.substr(8),true);
+            if(!row["before"].isString()||!row["after"].isString())
+                throw std::runtime_error("Invalid asset history document entry");
+            if(!aiHistoryRelative(path)){
+                if(!path.starts_with("content/"))throw std::runtime_error("Invalid asset history path");
+                validateHistoryContentPath(path.substr(8),true);
+            }
             editor::ProjectFileEdit edit{project/fs::path(path),row.getStr("before"),row.getStr("after")};
-            validateHistoryMetadata(edit);history.record({std::move(edit)},label);
+            if(row.has("reversiblePresence")){
+                if(version!=2||row["reversiblePresence"].type()!=Json::Type::Bool||!row.getBool("reversiblePresence")||
+                   !aiHistoryRelative(path)||!edit.before.empty())
+                    throw std::runtime_error("Invalid AI creation history marker");
+                edit.reversiblePresence=true;presence=true;
+            }
+            if(aiHistoryRelative(path))validateAiHistoryBytes(edit);else validateHistoryMetadata(edit);
+            history.record({std::move(edit)},label);
         }
         if(history.steps().size()!=i+1)throw std::runtime_error("Asset history checkpoint exceeds retained budget");
     }
-    if(!history.steps().empty()&&historyState(project,history).dump(-1)!=body["state"].dump(-1))
-        throw std::runtime_error("Content, materials or recovery slots changed since asset history checkpoint");
+    if(presence!=(version==2))throw std::runtime_error("AI creation checkpoint version mismatch");
     while(history.position()>size_t(position))history.advance(false);
+    if(!history.steps().empty()&&historyState(project,history).dump(-1)!=body["state"].dump(-1))
+        throw std::runtime_error("Content, materials, AI graphs or recovery slots changed since asset history checkpoint");
     return history;
 }
+}
+// Shared single-step and batch navigation validator. Keep model metadata
+// validation with its existing owner; never reinterpret an AI file as .meta.
+bool studioValidateAiGraphHistoryEdit(const fs::path& project,const editor::ProjectFileEdit& edit){
+    const auto rel=fs::absolute(edit.path).lexically_normal().lexically_relative(fs::absolute(project).lexically_normal()).generic_string();
+    if(!aiHistoryRelative(rel))return false;
+    const auto target=editor::project_file_detail::safeTarget(fs::canonical(project),rel,edit.reversiblePresence);
+    if(!edit.reversiblePresence&&!fs::is_regular_file(fs::symlink_status(target)))throw std::runtime_error("AI history target is missing");
+    validateAiHistoryBytes(edit);return true;
+}
+namespace {
+bool aiGraphBoundary(const fs::path& project,const AssetHistory& history,bool redo){
+    if(redo?!history.canRedo():!history.canUndo())return false;
+    const auto& step=history.next(redo);
+    if(step.move||step.files.size()!=1)return false;
+    const auto rel=fs::absolute(step.files.front().path).lexically_normal().lexically_relative(
+        fs::absolute(project).lexically_normal()).generic_string();
+    return aiHistoryRelative(rel);
+}
+}
+Json studioAiGraphHistoryStatus(const fs::path& project,const AssetHistory& history,
+    const std::string& version,uint64_t lifetime){
+    Json out=Json::object();
+    out.set("ok",Json::fromBool(true));out.set("available",Json::fromBool(true));
+    out.set("scope",Json::string("assets"));out.set("version",Json::string(version));
+    out.set("projectLifetime",Json::string(std::to_string(lifetime)));
+    out.set("position",Json::number(int64_t(history.position())));
+    out.set("total",Json::number(int64_t(history.steps().size())));
+    for(bool redo:{false,true}){
+        const bool available=aiGraphBoundary(project,history,redo);
+        out.set(redo?"canRedo":"canUndo",Json::fromBool(available));
+        if(redo?history.canRedo():history.canUndo()){
+            const auto& entry=history.next(redo);Json row=Json::object();
+            row.set("label",Json::string(entry.label));row.set("aiGraph",Json::fromBool(available));
+            if(available){
+                row.set("name",Json::string(entry.files.front().path.stem().string()));
+                row.set("kind",Json::string(entry.files.front().path.parent_path().filename()=="ai-models"?"model":"graph"));
+            }
+            out.set(redo?"redoBoundary":"undoBoundary",std::move(row));
+        }
+    }
+    return out;
+}
+void studioAiGraphHistoryStep(const fs::path& project,AssetHistory& history,bool redo){
+    if(!aiGraphBoundary(project,history,redo))
+        throw std::runtime_error("Current Asset History boundary is not an AI asset; cannot skip other edits");
+    const auto& entry=history.next(redo);
+    auto edits=redo?entry.files:editor::reverseProjectFileEdits(entry.files);
+    if(!studioValidateAiGraphHistoryEdit(project,edits.front()))throw std::runtime_error("Invalid AI history document");
+    auto next=history;next.advance(redo);
+    studioApplyHistoryBatch(project,{},edits,{},&history,&next);
+    history=std::move(next);
 }
 Json studioRecoveryStorage(const fs::path& project){
     const auto cache=recoveryCache(project);
@@ -2022,14 +2155,51 @@ size_t batchPhase(const fs::path& root,const BatchTimeline& timeline){
     if(!found)throw std::runtime_error("Coordinated recovery conflict: payload state changed");
     return phase;
 }
+// Presence changes are admitted only for one AI graph and the coordinated
+// Asset History cursor. They never enter generic resource/relocation edits.
+bool batchDocumentMatches(const fs::path& path,const editor::ProjectFileEdit& edit,bool after=false){
+    if(!edit.reversiblePresence)return studioResourceMatches(path,edit,after);
+    const auto& bytes=after?edit.after:edit.before;
+    if(bytes.empty())return !existsOrSymlink(path);
+    return studioResourceMatches(path,edit,after)&&editor::project_file_detail::samePermissions(
+        fs::status(path).permissions(),fs::perms::owner_read|fs::perms::owner_write);
+}
+void applyBatchDocuments(const fs::path& root,const std::vector<editor::ProjectFileEdit>& docs){
+    if(docs.size()!=1||!docs.front().reversiblePresence){
+        if(std::any_of(docs.begin(),docs.end(),[](const auto& f){return f.reversiblePresence;}))
+            throw std::runtime_error("AI presence changes require individual Asset History navigation");
+        StudioMoveJournal(root).applyResources(docs,true);return;
+    }
+    const auto& edit=docs.front();
+    const auto rel=edit.path.lexically_relative(root).generic_string();
+    if(!aiHistoryRelative(rel))throw std::runtime_error("Invalid coordinated AI presence path");
+    validateAiHistoryBytes(edit);
+    const auto target=editor::project_file_detail::safeTarget(root,rel,true);
+    if(!batchDocumentMatches(target,edit))throw std::runtime_error("AI presence baseline changed");
+    if(edit.before.empty()){
+        auto create=edit;create.reversiblePresence=false;create.createOnly=true;
+        editor::applyProjectFileEdits(root,{create});
+    }else{
+        // Outer pending marker already owns the exact nonempty before image.
+        // Removal is atomic; recovery can recreate without clobbering.
+        if(!fs::remove(target))throw std::runtime_error("Cannot undo AI graph creation");
+        StudioMoveJournal::syncPath(target.parent_path());
+    }
+    if(!batchDocumentMatches(target,edit,true))throw std::runtime_error("AI presence publication mismatch");
+}
 void validateBatchDocuments(const fs::path& root,const BatchTimeline& timeline,
                             const std::vector<editor::ProjectFileEdit>& docs){
     std::set<std::string> unique;size_t bytes=0;
     if(docs.size()>4096)throw std::runtime_error("Too many coordinated document dependencies");
     for(const auto& edit:docs){
         const auto rel=edit.path.lexically_relative(root).generic_string();
-        (void)editor::project_file_detail::safeTarget(root,rel);
+        (void)editor::project_file_detail::safeTarget(root,rel,edit.reversiblePresence);
         if(edit.createOnly)throw std::runtime_error("Creation-only edit cannot enter asset batch");
+        if(edit.reversiblePresence){
+            if(docs.size()!=1||!timeline.initial.empty()||!aiHistoryRelative(rel))
+                throw std::runtime_error("AI creation requires individual Asset History navigation");
+            validateAiHistoryBytes(edit);
+        }
         if(!unique.insert(rel).second)throw std::runtime_error("Duplicate coordinated document");
         if(!edit.tailDigest.empty()||edit.tailBytes){
             if(!rel.starts_with("content/")||!studioStreamingResource(edit))throw std::runtime_error("Invalid coordinated streaming resource");
@@ -2161,11 +2331,11 @@ void reverseBatch(const fs::path& root,const fs::path& folder,
             throw std::runtime_error("Asset checkpoint recovery conflict");
     }
     for(const auto& f:published){
-        if(studioResourceMatches(f.path,f))continue;
-        if(!studioResourceMatches(f.path,f,true))throw std::runtime_error("Coordinated document recovery conflict: "+f.path.string());
+        if(batchDocumentMatches(f.path,f))continue;
+        if(!batchDocumentMatches(f.path,f,true))throw std::runtime_error("Coordinated document recovery conflict: "+f.path.string());
         auto undo=f;std::swap(undo.before,undo.after);reverse.push_back(std::move(undo));
     }
-    StudioMoveJournal(root).applyResources(reverse,true);
+    applyBatchDocuments(root,reverse);
     if(checkpoint&&!checkpointBefore()){
         if(!checkpointReady||!studioResourceMatches(checkpoint->path,*checkpoint,true))
             throw std::runtime_error("Asset checkpoint changed during recovery");
@@ -2354,7 +2524,7 @@ bool studioCanPlanMixedAssetChain(const std::vector<editor::ProjectHistory::Step
     };
     bool hasMove=false;
     for(const auto& step:ordered){
-        if(!step.move){if(step.files.size()!=1)return false;continue;}
+        if(!step.move){if(step.files.size()!=1||step.files.front().path.extension()!=".meta")return false;continue;}
         hasMove=true;
         const auto& move=*step.move;
         if(move.files.empty()||move.files.size()%2)return false;
@@ -2855,12 +3025,13 @@ void studioRecoverHistoryBatch(const fs::path& project){
         throw std::runtime_error("Invalid coordinated history journal");
     const auto envelope=Json::parseFile(pending.string());const auto payload=envelope.getStr("payload");
     const auto format=envelope.getInt("version");
-    if(format<1||format>6||historyHash(payload)!=envelope.getStr("sha256"))
+    if(format<1||format>7||historyHash(payload)!=envelope.getStr("sha256"))
         throw std::runtime_error("Coordinated journal checksum mismatch");
     const auto body=Json::parse(payload);
-    const bool nested=format==6;
-    const auto version=nested?body.getInt("baseVersion"):format;
+    const bool nested=format==6,presence=format==7;
+    const auto version=(nested||presence)?body.getInt("baseVersion"):format;
     if(nested&&(version<2||version>5))throw std::runtime_error("Invalid nested journal base version");
+    if(presence&&(version!=4&&version!=5))throw std::runtime_error("Invalid AI presence journal base version");
     if(!body["moves"].isArray()||body["moves"].size()>256||!body["documents"].isArray()||body["documents"].size()>4096)
         throw std::runtime_error("Invalid coordinated journal rows");
     std::vector<StudioBatchRelocation> moves;
@@ -2890,15 +3061,22 @@ void studioRecoverHistoryBatch(const fs::path& project){
     }
     for(const auto& row:body["documents"].items()){
         if(!row["before"].isString()||!row["after"].isString())throw std::runtime_error("Invalid coordinated document snapshot");
-        const auto path=editor::project_file_detail::safeTarget(root,row.getStr("path"));
+        const auto rel=row.getStr("path");
+        const bool transition=row.has("reversiblePresence");
+        if(transition&&(!presence||row["reversiblePresence"].type()!=Json::Type::Bool||
+           !row.getBool("reversiblePresence")||!aiHistoryRelative(rel)||row.getBool("resource")))
+            throw std::runtime_error("Invalid coordinated AI presence marker");
+        const auto path=editor::project_file_detail::safeTarget(root,rel,transition);
         if(version>=2&&row.getBool("resource")){
             auto edit=studioDecodeResourceEdit(row,true);edit.path=path;docs.push_back(std::move(edit));
         }else{
             if(row.has("encoding")||row.has("tailDigest")||row.has("tailBytes"))
                 throw std::runtime_error("Invalid coordinated document encoding");
-            docs.push_back({path,row.getStr("before"),row.getStr("after")});
+            docs.push_back({path,row.getStr("before"),row.getStr("after"),{},0,false,transition});
         }
     }
+    if(presence&&(docs.size()!=1||!docs.front().reversiblePresence||!moves.empty()||!resources.empty()))
+        throw std::runtime_error("Invalid coordinated AI presence journal shape");
     // Resolve any nested existing-file journal before examining its baseline.
     editor::recoverProjectFileEdits(root);
     std::optional<editor::ProjectFileEdit> checkpoint;
@@ -2939,8 +3117,12 @@ void studioApplyHistoryBatch(const fs::path& project,const std::vector<StudioBat
                             const std::vector<editor::ProjectFileEdit>& documents,
                             const std::vector<StudioBatchResourceEdit>& movingResources,
                             const AssetHistory* currentAssets,const AssetHistory* nextAssets){
+    editor::ProjectAssetWriteLock projectWriter(project);
     if(bool(currentAssets)!=bool(nextAssets))throw std::runtime_error("Both asset history cursors are required");
     if(moves.empty()&&!movingResources.empty())throw std::runtime_error("Moving resources require relocation chain");
+    const bool presence=std::any_of(documents.begin(),documents.end(),[](const auto& f){return f.reversiblePresence;});
+    if(presence&&(!nextAssets||documents.size()!=1||!moves.empty()||!movingResources.empty()))
+        throw std::runtime_error("AI creation requires a single coordinated asset history step");
     if(moves.empty()&&!nextAssets){editor::applyProjectFileEdits(project,documents);return;}
     const auto root=fs::canonical(project),folder=batchFolder(root);
     editor::project_file_detail::directory(folder.parent_path());
@@ -2981,11 +3163,17 @@ void studioApplyHistoryBatch(const fs::path& project,const std::vector<StudioBat
             throw std::runtime_error("Insufficient disk for moving streamed repair");
     }
     std::vector<editor::ProjectFileEdit> docs=documents;
-    for(auto& f:docs)f.path=fs::canonical(f.path);
+    for(auto& f:docs){
+        if(f.reversiblePresence){
+            const auto rel=fs::absolute(f.path).lexically_normal().lexically_relative(root).generic_string();
+            if(!aiHistoryRelative(rel))throw std::runtime_error("Invalid AI presence path");
+            f.path=editor::project_file_detail::safeTarget(root,rel,true);
+        }else f.path=fs::canonical(f.path);
+    }
     validateBatchDocuments(root,timeline,docs);
     for(const auto& f:docs){
         if(checkpoint&&f.path==checkpoint->path)throw std::runtime_error("Duplicate coordinated asset checkpoint");
-        if(!studioResourceMatches(f.path,f))throw std::runtime_error("Coordinated document baseline changed");
+        if(!batchDocumentMatches(f.path,f))throw std::runtime_error("Coordinated document baseline changed");
         if(studioStreamingResource(f)&&fs::space(root).available<
            std::max<uint64_t>(f.before.size(),f.after.size())+f.tailBytes+16ull*1024*1024)
             throw std::runtime_error("Insufficient disk for coordinated streamed repair");
@@ -3011,6 +3199,7 @@ void studioApplyHistoryBatch(const fs::path& project,const std::vector<StudioBat
             }else{
                 row.set("path",Json::string(relative.path.generic_string()));
                 row.set("before",Json::string(f.before));row.set("after",Json::string(f.after));
+                if(f.reversiblePresence)row.set("reversiblePresence",Json::fromBool(true));
             }
             files.push(std::move(row));
         }
@@ -3034,9 +3223,9 @@ void studioApplyHistoryBatch(const fs::path& project,const std::vector<StudioBat
         }
         const int baseVersion=checkpoint?(checkpoint->createOnly?5:4):(movingResources.empty()?2:3);
         const bool nested=std::any_of(moves.begin(),moves.end(),[](const auto& m){return !m.parent.empty();});
-        if(nested)body.set("baseVersion",Json::number(int64_t(baseVersion)));
+        if(nested||presence)body.set("baseVersion",Json::number(int64_t(baseVersion)));
         const auto payload=body.dump(-1);Json envelope=Json::object();
-        envelope.set("version",Json::number(int64_t(nested?6:baseVersion)));
+        envelope.set("version",Json::number(int64_t(presence?7:nested?6:baseVersion)));
         envelope.set("sha256",Json::string(historyHash(payload)));envelope.set("payload",Json::string(payload));
         const auto text=envelope.dump(-1)+"\n";
         if(text.size()>256u*1024u*1024u)throw std::runtime_error("Coordinated journal exceeds disk budget");
@@ -3053,9 +3242,9 @@ void studioApplyHistoryBatch(const fs::path& project,const std::vector<StudioBat
         auto finalDocs=docs;
         auto moved=finalMovingBatchEdits(root,movingResources);
         finalDocs.insert(finalDocs.end(),moved.begin(),moved.end());
-        StudioMoveJournal(root).applyResources(finalDocs,true);
+        applyBatchDocuments(root,finalDocs);
         for(const auto& edit:finalDocs)
-            if(!studioResourceMatches(edit.path,edit,true))throw std::runtime_error("Coordinated final document identity changed");
+            if(!batchDocumentMatches(edit.path,edit,true))throw std::runtime_error("Coordinated final document identity changed");
         if(!movingResources.empty())checkFinalBatchPayloads(root,timeline,movingResources);
         if(checkpoint){
             // Compute the exact content/material/Trash fingerprint from the

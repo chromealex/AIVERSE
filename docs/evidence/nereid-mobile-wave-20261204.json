@@ -1,0 +1,11 @@
+{
+  "sha": "3e3225e3a611e05366bad291121e2cabb5fd1437",
+  "argv": [
+    "bash",
+    "-ec",
+    "set -eo pipefail\nctest --test-dir \"$Q\" -R \"^(ecs_nereid_renderer_contract_test|ecs_nereid_ocean_lod_test|nereid_flow_map)$\" --no-tests=error --output-on-failure | tail -10\n\"$B/ocean-android/ocean-shaders\"\npython3.12 -B - <<'PY'\nfrom pathlib import Path\nfrom zipfile import ZipFile\nimport hashlib, os, re\np=Path(os.environ[\"B\"])/\"ocean-android\"\ndef digest(b):\n return hashlib.sha256(b).hexdigest()\nfor f in [\"actual\",\"standard\"]:\n s=(p/\"parity\"/(f+\".log\")).read_text()\n rows=re.findall(r\"^hw=([01]) hdr=([01]) mode=([0-3]) t=([0-9.]+) peak=0 mean=0.000000$\",s,re.M)\n assert len(set(rows))==48 and \"Adreno\" in s\n print(f,len(rows),\"identical RGBA8 comparisons\",digest(s.encode()))\nfor item in [\"classes.dex\",\"assets/content/content.rpak\",\"lib/arm64-v8a/libmain.so\"]:\n hashes=[]\n for name in [\"rings-release\",\"parityfinal\"]:\n  with ZipFile(p/(name+\".apk\")) as z: hashes.append(digest(z.read(item)))\n assert (hashes[0]==hashes[1]) == (not item.endswith(\".so\"))\n print(item,hashes)\nfor name in [\"dry\",\"wet\",\"parityfinal1\",\"parityfinal2\"]:\n s=(p/(name+\"-steady.log\")).read_text()\n assert \"render 1200x540\" in s and \"first map frame\" in s and \"GL frame error\" not in s\n windows=re.findall(r\"window backend=gles frames=\\d+ fps=([0-9.]+) wall_ms avg=[0-9.]+ p50=([0-9.]+)\",s)\n assert len(windows)>=4\n print(name,\"fps and frame median ms\",windows,\"capture\",digest((p/(name+\"-steady.png\")).read_bytes()))\nfor h in [\"NereidWaveShaders.h\",\"Shaders.h\"]:\n assert (Path(\"engine/render\")/h).read_bytes()==(p/\"build/android/Ocean_QA/app/src/main/cpp/engine/render\"/h).read_bytes()\nprint(\"APK shader sources match tested tree\")\nPY"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/nereid-mobile-wave-20261204.log.txt",
+  "sha256": "845c32cbba98001c6afdfa30ad5d8cde95c9cbd71355b8e96bb4e3c794e84c44"
+}

@@ -833,7 +833,16 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
 #endif
         if(hlod_&&!instances_.empty()){std::vector<size_t> ids(instances_.size());std::iota(ids.begin(),ids.end(),0);buildGroup(dev,std::move(ids));}
         const auto uploadStart=std::chrono::steady_clock::now();
-        for(auto& [k,m]:models_)if(!uploadModel(dev,*m,false,true,retainLumaCasterGeometry_)||!m->vb.valid()||!m->ib.valid())throw std::runtime_error("geometry scene: source GPU upload failed");
+        for (auto& [key, model] : models_) {
+            bool fetchOnly = false;
+#if defined(AIVERSE_STRATA_STAGING_ENABLED) && defined(__ANDROID__)
+            fetchOnly = strataPortableRenderingEnabled_ && strataStaging_ &&
+                        strataStaging_->find(key) && !strataLodSources.count(model.get());
+#endif
+            if (!uploadModel(dev, *model, false, true, retainLumaCasterGeometry_, fetchOnly) ||
+                !model->vb.valid() || !model->ib.valid())
+                throw std::runtime_error("geometry scene: source GPU upload failed");
+        }
         stats_.strataSourceUploadMs=float(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-uploadStart).count());
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
         const auto portableStart=std::chrono::steady_clock::now();

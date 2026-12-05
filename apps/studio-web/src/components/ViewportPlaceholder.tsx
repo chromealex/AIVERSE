@@ -1,32 +1,49 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { shortcutKey } from '../keyboard';
 import { Box } from 'lucide-react';
+import type { StudioPreviewTouch, StudioPreviewPad } from '../types';
 import { invoke, nativeConnected, onNativeEvent } from '../bridge';
-import { SCENE_TOOL_KEYS } from './SceneToolbar';
 import SceneAxisGizmo from './SceneAxisGizmo';
+import { SceneInputQueue, SCENE_CAPTURE_HEARTBEAT_MS } from '../sceneInputQueue';
+import { ScenePressedEdges, ScenePadGate } from '../sceneInputDevices';
 import { dockDragActive, forgetViewportRect, viewportRectChanged, visibleViewport, watchDockDrag, watchOverlays } from '../nativeOverlay';
 import {
-  DEFAULT_SCENE_CAMERA, dragZoomAmount, flyStep, isSceneCameraState, navigationFor, stepFlySpeed,
-  type SceneCameraState, type SceneNavigation
+  DEFAULT_SCENE_CAMERA, isSceneCameraState,
+  type SceneCameraState
 } from '../panels/sceneCamera';
 
-type DragMode = Exclude<SceneNavigation, 'select'> | 'select' | 'handle';
-const FLY_KEYS = new Set(['w', 'a', 's', 'd', 'q', 'e']);
+type ScenePointerRequest=Extract<Parameters<typeof invoke<'studio.viewportInput'>>[1],
+  {kind:'scenePointer'|'sceneKey'|'cameraDevice'|'cameraPhysical'}>;
+type PhysicalModifiers={buttons:number;alt:boolean;command:boolean;ctrl:boolean;shift:boolean};
+const DEFAULT_NAV_KEYS=['W','S','A','D','E','Q','F'];
 // Unity also moves the Scene camera with arrow keys without flythrough mode.
-const ARROW_KEYS: Record<string, string> = { arrowup: 'w', arrowdown: 's', arrowleft: 'a', arrowright: 'd' };
+const ARROW_KEYS=new Set(['arrowup','arrowdown','arrowleft','arrowright']);
 
 /** Layout source of truth for a real native GPU surface. Never streams raster frames to JS. */
 export default function ViewportPlaceholder({ title, active, onSceneMenu }: { title: string; active: boolean; onSceneMenu: (event: React.MouseEvent) => void }) {
   const element = useRef<HTMLElement>(null);
-  const drag = useRef<{ x: number; y: number; startX: number; startY: number; moved: boolean; mode: DragMode; button: number } | null>(null);
-  const pendingDelta = useRef<{ x: number; y: number; raf: number; mode: Exclude<DragMode, 'select' | 'handle'> }>({ x: 0, y: 0, raf: 0, mode: 'orbit' });
-  const roadToken=useRef('');
-  const roadPointer=useRef<{id:number;token:string;x:number;y:number;moved:boolean}|null>(null);
-  const areaToken=useRef('');
-  const areaPointer=useRef<{id:number;token:string}|null>(null);
+  const drag=useRef<{id:number;button:number;x:number;y:number}|null>(null);
+  const queueRef=useRef<SceneInputQueue<ScenePointerRequest>|null>(null);
+  const heldKeys=useRef(new Set<string>());
+  const pressedEdges=useRef(new ScenePressedEdges());
+  const padGate=useRef(new ScenePadGate());
   const flying = useRef(false);
-  const handleInFlight = useRef(false);
-  const flySpeedRef = useRef(1);
+  const physicalButtons=useRef(0);
+  const touchIds=useRef(new Set<number>());
+  const [navigationKeys,setNavigationKeys]=useState<string[]>(DEFAULT_NAV_KEYS);
+  const effectiveKeys=useRef<string[]|null>(null);
+  const [swapMouse,setSwapMouse]=useState(false);
+  const lookButton=useRef(2); // DOM button index
+  useEffect(()=>{
+    if(!nativeConnected()||!active)return;
+    let alive=true;
+    void invoke('studio.sceneInput.get',{}).then(result=>{
+      const keys=result.bindings.map(b=>b.key);
+      if(alive&&keys.length===7){effectiveKeys.current=keys.map(k=>k.toLowerCase());setNavigationKeys(keys);
+        const swap=!!result.devices?.swapMouse;setSwapMouse(swap);lookButton.current=swap?1:2;}
+    }).catch(console.warn);
+    return()=>{alive=false;effectiveKeys.current=null;};
+  },[active]);
   const autoIso = useRef(false);
   const [flySpeed, setFlySpeed] = useState(1);
   const [speedVisible, setSpeedVisible] = useState(false);
@@ -44,13 +61,6 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
   useEffect(() => {
     if (!native) return;
     return onNativeEvent((event, payload) => {
-      if(event==='roadPick.armed')roadToken.current=(payload as {token:string}).token;
-      if(event==='roadPick.finished' && roadToken.current===(payload as {token:string}).token)roadToken.current='';
-      if(event==='area.armed' || event==='area.picked'){
-        const token=(payload as {token?:string})?.token;
-        if(token && event==='area.armed')areaToken.current=token;
-        else if(token===areaToken.current)areaToken.current='';
-      }
       if (event === 'viewport.ready') { setGpuReady(true); setGpuError(''); }
       if (event === 'viewport.camera' && isSceneCameraState(payload)) setCamera(payload);
       if (event === 'viewport.error') {
@@ -115,13 +125,35 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
 
   const send = useCallback((params: Parameters<typeof invoke<'studio.viewportInput'>>[1]) =>
     invoke('studio.viewportInput', params).catch(console.warn), []);
+  const resetPhysical=()=>{
+    heldKeys.current.clear();pressedEdges.current.clear();padGate.current.reset();
+    const captured=[...touchIds.current,...(drag.current?[drag.current.id]:[])];
+    touchIds.current.clear();drag.current=null;flying.current=false;physicalButtons.current=0;setNavigationActive(false);
+    // Drop DOM capture after clearing IDs so lostpointercapture cannot cancel
+    // a later gesture. Native recovery also resets its physical devices.
+    for(const id of captured){
+      try{if(element.current?.hasPointerCapture(id))element.current.releasePointerCapture(id);}catch{ /* detached surface */ }
+    }
+  };
+  if(!queueRef.current)queueRef.current=new SceneInputQueue<ScenePointerRequest>({
+    send:sample=>invoke('studio.viewportInput',sample),
+    reset:resetPhysical,
+    canRecover:()=>{
+      const node=element.current;
+      return !!node?.isConnected&&node.matches(':focus-within')&&!document.hidden&&document.hasFocus();
+    },
+    onResult:result=>{if(result.speedChanged&&typeof result.flySpeed==='number')showSpeed(result.flySpeed);},
+    onError:console.warn
+  });
+  const queue=queueRef.current;
+  const queuePointer=(sample:ScenePointerRequest,start=false,renew=false)=>queue.enqueue(sample,start,renew);
   const leaveAutoIso = useCallback(() => {
     // Unity: rotating away from a gizmo-snapped axis view returns to perspective.
     if (autoIso.current && cameraRef.current.ortho) void send({ kind: 'projection', ortho: false });
     autoIso.current = false;
   }, [send]);
   const showSpeed = (speed: number) => {
-    flySpeedRef.current = speed; setFlySpeed(speed); setSpeedVisible(true);
+    setFlySpeed(speed); setSpeedVisible(true);
     window.clearTimeout(speedTimer.current);
     speedTimer.current = window.setTimeout(() => setSpeedVisible(false), 1200);
   };
@@ -131,238 +163,225 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
   // held; arrow keys always move. Held keys move continuously, independently of OS
   // keyboard repeat; pending bridge calls are not allowed to pile up.
   useEffect(() => {
-    if (!active || !native || !gpuReady) return;
-    const keys=new Set<string>();
-    let boost=false;
+    if (!active || !native || !gpuReady || !document.documentElement.classList.contains('native-composite')) return;
+    const sceneNode=element.current;if(!sceneNode)return;
+    const keys=heldKeys.current;
+    let boost=false,alt=false,command=false,ctrl=false;
     let frame=0;
-    let lastTick=0;
-    let heldSince=0;
-    let inFlight=false;
+    let lastTick=0,lastHeartbeat=0,wasFocused=false;
     const focused=()=>!!element.current?.matches(':focus-within');
-    const clear=()=>{keys.clear();boost=false;lastTick=0;heldSince=0;};
-    const keydown=(event:KeyboardEvent)=>{
-      if (!focused() || event.metaKey || event.ctrlKey) return;
-      const target=event.target;
-      if (target instanceof HTMLElement &&
-          target.closest('input, textarea, select, [contenteditable="true"]')) return;
+    const clear=()=>{keys.clear();pressedEdges.current.clear();boost=alt=command=ctrl=false;lastTick=0;};
+    const updateModifiers=(event:KeyboardEvent)=>{boost=event.shiftKey;alt=event.altKey;command=event.metaKey;ctrl=event.ctrlKey;};
+    const keyboard=(codes:string[],elapsedMs:number,shift:boolean)=>queuePointer({kind:'cameraPhysical',device:'keyboard',buttons:physicalButtons.current,alt,command,ctrl,shift,keys:codes,elapsedMs});
+    const physicalKey=(event:KeyboardEvent)=>{
       const key=shortcutKey(event);
-      boost=event.shiftKey;
-      if(key==='escape' && areaToken.current){
-        event.preventDefault();
-        void invoke('studio.areaPick',{token:areaToken.current,armed:false}).catch(console.warn);
-        return;
+      if(event.code==='BracketLeft')return 'bracketleft';
+      if(event.code==='BracketRight')return 'bracketright';
+      return key;
+    };
+    const accepted=(key:string)=>/^[a-z]$/.test(key)||ARROW_KEYS.has(key)||
+      ['home','escape','delete','backspace','bracketleft','bracketright'].includes(key);
+    const edge=(event:KeyboardEvent,down:boolean,key:string)=>{
+      queuePointer({kind:'sceneKey',key,down,repeat:event.repeat,buttons:physicalButtons.current,
+        shift:event.shiftKey,ctrl:event.ctrlKey,alt:event.altKey,
+        command:event.metaKey||(!/Mac|iPhone|iPad|iPod/i.test(navigator.platform)&&event.ctrlKey)},down&&!event.repeat);
+    };
+    const keydown=(event:KeyboardEvent)=>{
+      if(!focused())return;
+      updateModifiers(event);
+      const target=event.target;
+      if(target instanceof HTMLElement&&target.closest('input,textarea,select,[contenteditable="true"]'))return;
+      const key=physicalKey(event);
+      if(!accepted(key))return;
+      // Preserve global menu shortcuts; only Scene-owned modifier combinations
+      // reach the native resolver. Physical Cmd/Ctrl+D belongs to Scene.
+      if((event.metaKey||event.ctrlKey)&&key!=='d'&&key!=='escape')return;
+      if(event.altKey&&key!=='escape')return;
+      event.preventDefault();event.stopPropagation();
+      if(key==='home')autoIso.current=false;
+      if(key==='escape'&&event.repeat)return;
+      if(!pressedEdges.current.down(key,event.repeat))return;
+      if(key==='escape'&&touchIds.current.size){
+        keys.clear();queuePointer({kind:'scenePointer',cancel:true});return;
       }
-      if (event.altKey) return;
-      if (!flying.current && !event.repeat && !event.shiftKey && SCENE_TOOL_KEYS[key]) {
-        event.preventDefault();
-        window.dispatchEvent(new CustomEvent('studio:scene-tool', { detail: SCENE_TOOL_KEYS[key] }));
-      } else if (key==='f' && !event.repeat && !flying.current) {
-        event.preventDefault(); void send({kind:'focus'});
-      } else if (key==='home' && !event.repeat) {
-        event.preventDefault(); autoIso.current=false; void send({kind:'reset'});
-      } else if ((flying.current && FLY_KEYS.has(key)) || ARROW_KEYS[key]) {
-        event.preventDefault();
-        if (keys.size===0) heldSince=performance.now();
+      if(key==='escape'){
+        keys.clear();
+        // Cancel not-yet-dispatched pointer updates before the key reaches
+        // the host. The native action decides which captured tool to cancel.
+        queue.supersedePending();
+        resetPhysical();
+      }
+      if(key==='escape')pressedEdges.current.down(key,false);
+      const edgeEpoch=queue.epoch;
+      edge(event,true,key);
+      if(edgeEpoch===queue.epoch&&!touchIds.current.size&&!event.metaKey&&!event.ctrlKey&&!event.altKey&&(/^[a-z]$/.test(key)||ARROW_KEYS.has(key)))
         keys.add(key);
-      }
     };
     const keyup=(event:KeyboardEvent)=>{
-      const key=shortcutKey(event);
-      keys.delete(key);
-      boost=event.shiftKey;
-      if (keys.size===0) heldSince=0;
+      const key=physicalKey(event);
+      const removed=keys.delete(key);
+      const pressed=pressedEdges.current.up(key);
+      updateModifiers(event);
+      if(pressed&&focused()&&accepted(key))edge(event,false,key);
+      if(removed&&keys.size===0)void keyboard([],0,boost);
     };
-    const blur=()=>clear();
-    const visibility=()=>{if(document.hidden)clear();};
+    const blur=()=>{wasFocused=false;clear();queuePointer({kind:'scenePointer',cancel:true});};
+    const focusout=(event:FocusEvent)=>{
+      if(!(event.relatedTarget instanceof Node)||!sceneNode.contains(event.relatedTarget))blur();
+    };
+    const visibility=()=>{if(document.hidden)blur();};
     const tick=(now:number)=>{
       frame=requestAnimationFrame(tick);
-      if (!focused() || document.hidden || keys.size===0) {lastTick=0;return;}
+      if (!focused() || document.hidden || !document.hasFocus() || dockDragActive()) {
+        if(wasFocused||keys.size||drag.current||touchIds.current.size||padGate.current.connected)blur();
+        return;
+      }
+      wasFocused=true;
+      if(now-lastHeartbeat>=SCENE_CAPTURE_HEARTBEAT_MS){lastHeartbeat=now;queue.heartbeat();}
+      if(touchIds.current.size){keys.clear();lastTick=0;return;}
+      if(keys.size===0){lastTick=0;return;}
       // Fly keys stop as soon as the right button is released; arrows always move.
-      if (!flying.current) for (const key of [...keys]) if (!ARROW_KEYS[key]) keys.delete(key);
-      if (keys.size===0) {heldSince=0;return;}
-      const directions=new Set([...keys].map(key=>ARROW_KEYS[key] ?? key));
+      const moving=[...keys].filter(key=>ARROW_KEYS.has(key)||(flying.current&&effectiveKeys.current?.slice(0,6).includes(key)));
+      if(!moving.length){lastTick=0;return;}
       if (lastTick && now-lastTick<32) return;
       const elapsed=lastTick?Math.min(80,now-lastTick):33;
       lastTick=now;
-      if(inFlight)return;
-      const step=flyStep(directions,{elapsedMs:elapsed,heldMs:heldSince?now-heldSince:0,speed:flySpeedRef.current,boost});
-      if (!step.right && !step.up && !step.forward) return;
-      inFlight=true;
-      void send({kind:'move',...step}).finally(()=>{inFlight=false;});
+      if(queue.busy||queue.length)return;
+      keyboard(moving,elapsed,boost);
     };
     window.addEventListener('keydown',keydown);
     window.addEventListener('keyup',keyup);
     window.addEventListener('blur',blur);
+    sceneNode.addEventListener('focusout',focusout);
     document.addEventListener('visibilitychange',visibility);
     frame=requestAnimationFrame(tick);
     return ()=>{
       cancelAnimationFrame(frame);
       clear();
+      queuePointer({kind:'scenePointer',cancel:true});
       window.removeEventListener('keydown',keydown);
       window.removeEventListener('keyup',keyup);
       window.removeEventListener('blur',blur);
+      sceneNode.removeEventListener('focusout',focusout);
       document.removeEventListener('visibilitychange',visibility);
     };
   },[active,native,gpuReady,send]);
+  // Browser pad ownership is restricted to the focused Scene.
+  useEffect(()=>{
+    if(!active||!native||!gpuReady||!document.documentElement.classList.contains('native-composite'))return;
+    let last=performance.now(),frame=0;
+    const poll=(now:number)=>{
+      frame=requestAnimationFrame(poll);
+      if(now-last<32)return;
+      const seconds=Math.min(.1,(now-last)/1000);last=now;
+      const node=element.current;
+      const owns=!!node&&document.activeElement===node&&!document.hidden&&document.hasFocus()&&
+        !drag.current&&!queue.busy&&!queue.length&&!touchIds.current.size&&!dockDragActive();
+      let pad:Gamepad|undefined;
+      if(owns)try{
+        pad=Array.from(navigator.getGamepads?.()??[]).find((p):p is Gamepad=>!!p&&p.connected&&p.mapping==='standard'&&p.axes.length>=4&&p.buttons.length>=17);
+      }catch{ /* Native WebViews may disable the browser API. */ }
+      if(queue.busy||queue.length)return;
+      const submit=(snapshot:StudioPreviewPad,dt:number)=>{
+        queuePointer({kind:'cameraDevice',device:'pad',pad:snapshot,seconds:dt},snapshot.connected);
+      };
+      const snapshot=padGate.current.poll(pad);
+      if(snapshot)submit(snapshot,snapshot.connected?seconds:0);
+    };
+    frame=requestAnimationFrame(poll);
+    return()=>{cancelAnimationFrame(frame);queuePointer({kind:'scenePointer',cancel:true});};
+  },[active,native,gpuReady,send]);
   const composite = () => native && document.documentElement.classList.contains('native-composite');
-  const sendDelta = (dx: number, dy: number, mode: Exclude<DragMode, 'select' | 'handle'>) => {
-    const state = pendingDelta.current;
-    if (state.mode !== mode && (state.x || state.y)) {
-      const x=state.x,y=state.y; state.x=state.y=0;
-      void flushDelta(state.mode,x,y);
-    }
-    state.mode = mode;
-    state.x += dx;
-    state.y += dy;
-    if (state.raf) return;
-    state.raf = requestAnimationFrame(() => {
-      state.raf = 0;
-      const x = state.x, y = state.y;
-      state.x = state.y = 0;
-      if (x !== 0 || y !== 0) void flushDelta(state.mode, x, y);
-    });
+  const touchSample=(event:React.PointerEvent<HTMLElement>,phase:StudioPreviewTouch['phase'])=>{
+    const rect=event.currentTarget.getBoundingClientRect();
+    const bound=(v:number)=>Math.max(-32768,Math.min(32768,v));
+    queuePointer({kind:'cameraDevice',device:'touch',touch:{phase,id:event.pointerId,x:bound(event.clientX-rect.left),y:bound(event.clientY-rect.top)}},phase==='begin'&&touchIds.current.size===1,phase==='begin'&&touchIds.current.size===1);
   };
-  const flushDelta = (mode: Exclude<DragMode, 'select' | 'handle'>, x: number, y: number) =>
-    mode === 'zoom' ? send({ kind: 'zoom', amount: Math.max(-900, Math.min(900, dragZoomAmount(x, y))) })
-      : send({ kind: mode, dx: Math.max(-999, Math.min(999, x)), dy: Math.max(-999, Math.min(999, y)) });
-  const endDrag = () => {
-    drag.current=null;
-    flying.current=false;
-    setNavigationActive(false);
-  };
-  function sendAreaPointer(event:React.PointerEvent<HTMLElement>,token:string,phase:'down'|'drag'|'up'){
+  const physical=(event:{buttons:number;altKey:boolean;metaKey:boolean;ctrlKey:boolean;shiftKey:boolean}):PhysicalModifiers=>({
+    buttons:event.buttons&7,alt:event.altKey,command:event.metaKey,ctrl:event.ctrlKey,shift:event.shiftKey
+  });
+  const pointerSample=(event:React.PointerEvent<HTMLElement>,phase:'down'|'move'|'up',button:number,dx=0,dy=0)=>{
     const bounds=event.currentTarget.getBoundingClientRect();
-    return send({kind:'areaGesture',token,phase,x:event.clientX-bounds.left,y:event.clientY-bounds.top,
-      width:bounds.width,height:bounds.height});
-  }
+    const clamp=(v:number,limit:number)=>Math.max(-limit,Math.min(limit,v));
+    const {alt,command,ctrl,shift}=physical(event);
+    queuePointer({kind:'scenePointer',phase,button,alt,command,ctrl,shift,
+      x:clamp(event.clientX-bounds.left,40000),y:clamp(event.clientY-bounds.top,40000),
+      dx:clamp(dx,999),dy:clamp(dy,999),width:bounds.width,height:bounds.height},phase==='down',phase==='down');
+  };
   function cancelPointer(event:React.PointerEvent<HTMLElement>){
-    if(roadPointer.current?.id===event.pointerId)roadPointer.current=null;
-    const area=areaPointer.current;
-    if(area){
-      if(area.id!==event.pointerId)return;
-      areaPointer.current=null;
-      void invoke('studio.areaPick',{token:area.token,armed:false}).catch(console.warn);
+    if(event.pointerType==='touch'){
+      if(touchIds.current.has(event.pointerId))queuePointer({kind:'scenePointer',cancel:true});
+      return;
     }
-    endDrag();
+    if(drag.current?.id===event.pointerId)queuePointer({kind:'scenePointer',cancel:true});
   }
   const navigationReady = native && active && gpuReady;
   return <section ref={element} className={'viewport' + (native && active && gpuReady ? ' viewport-native' : '')}
     aria-label={native && active ? 'Native Scene viewport' : 'Viewport placeholder'}
     tabIndex={0}
+    data-scene-input="true"
+    style={{touchAction:'none'}}
     onContextMenu={event=>{ event.preventDefault(); if (native && active && event.shiftKey) onSceneMenu(event); }}
-    onPointerDown={event => {
-      if (!composite() || !active || !gpuReady) return;
-      if (event.button === 2 && event.shiftKey) return;
-      event.currentTarget.focus();
-      if(areaPointer.current || roadPointer.current || drag.current)return;
-      if(roadToken.current && event.button===0 && !event.altKey && !event.ctrlKey && !event.metaKey){
-        roadPointer.current={id:event.pointerId,token:roadToken.current,x:event.clientX,y:event.clientY,moved:false};
-        event.currentTarget.setPointerCapture(event.pointerId);
-        return;
+    onPointerDown={event=>{
+      if(!composite()||!active||!gpuReady)return;
+      if(event.pointerType==='touch'){
+        if(drag.current||touchIds.current.size>=2||touchIds.current.has(event.pointerId)||
+          (!touchIds.current.size&&(queue.busy||queue.length)))return;
+        event.preventDefault();event.currentTarget.focus({preventScroll:true});event.currentTarget.setPointerCapture(event.pointerId);
+        if(!touchIds.current.size)padGate.current.reset();
+        touchIds.current.add(event.pointerId);setNavigationActive(true);touchSample(event,'begin');return;
       }
-      if(areaToken.current && event.button===0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey){
-        areaPointer.current={id:event.pointerId,token:areaToken.current};
-        event.currentTarget.setPointerCapture(event.pointerId);
-        void sendAreaPointer(event,areaToken.current,'down');
-        return;
-      }
-      const mode=navigationFor(event.button,{alt:event.altKey,meta:event.metaKey});
-      if (!mode) return;
-      if (mode!=='select') leaveAutoIso();
-      if (mode==='look') flying.current=true;
-      drag.current = { x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY,
-        moved: false, mode, button:event.button };
-      if (mode==='select') {
-        // Move tool: a press on a translate handle turns this drag into an axis move.
-        const bounds=event.currentTarget.getBoundingClientRect();
-        const state=drag.current;
-        void invoke('studio.viewportInput',{kind:'handle',phase:'down',x:event.clientX-bounds.left,
-          y:event.clientY-bounds.top,width:bounds.width,height:bounds.height}).then(result=>{
-          if (result.hit && drag.current===state) { state.mode='handle'; setNavigationActive(true); }
-        }).catch(console.warn);
-      }
-      if (mode!=='select') setNavigationActive(true);
-      event.currentTarget.setPointerCapture(event.pointerId);
+      if(touchIds.current.size||drag.current||event.button<0||event.button>2||(event.button===2&&event.shiftKey))return;
+      event.currentTarget.focus({preventScroll:true});
+      const button=event.button===1?2:event.button===2?1:0;
+      padGate.current.reset();
+      physicalButtons.current=event.buttons&7;
+      flying.current=event.button===lookButton.current&&!event.altKey;
+      if(event.button!==0||event.altKey)leaveAutoIso();
+      drag.current={id:event.pointerId,button,x:event.clientX,y:event.clientY};
+      setNavigationActive(true);event.currentTarget.setPointerCapture(event.pointerId);
+      pointerSample(event,'down',button);
     }}
-    onPointerMove={event => {
-      const road=roadPointer.current;
-      if(road && event.pointerId===road.id){
-        if(Math.hypot(event.clientX-road.x,event.clientY-road.y)>=5)road.moved=true;
-        return;
-      }
-      const area=areaPointer.current;
-      if(area){
-        if(area.id===event.pointerId && area.token===areaToken.current && !handleInFlight.current){
-          handleInFlight.current=true;
-          void sendAreaPointer(event,area.token,'drag').finally(()=>{handleInFlight.current=false;});
-        }
-        return;
-      }
+    onPointerMove={event=>{
+      if(event.pointerType==='touch'){if(touchIds.current.has(event.pointerId))touchSample(event,'move');return;}
+      if(!composite()||!active||!gpuReady)return;
       const state=drag.current;
-      if (!state || !composite() || !gpuReady) return;
+      if(!state){
+        if(!touchIds.current.size&&!queue.busy&&!queue.length)pointerSample(event,'move',0);
+        return;
+      }
+      if(state.id!==event.pointerId)return;
       const dx=event.clientX-state.x,dy=event.clientY-state.y;
-      state.x=event.clientX; state.y=event.clientY;
-      if (Math.hypot(event.clientX-state.startX,event.clientY-state.startY)>4) state.moved=true;
-      if (state.mode==='handle') {
-        if (handleInFlight.current) return;
-        const bounds=event.currentTarget.getBoundingClientRect();
-        handleInFlight.current=true;
-        void invoke('studio.viewportInput',{kind:'handle',phase:'drag',x:event.clientX-bounds.left,
-          y:event.clientY-bounds.top,width:bounds.width,height:bounds.height,invertSnap:event.ctrlKey||event.metaKey})
-          .catch(console.warn).finally(()=>{handleInFlight.current=false;});
-      } else if (state.moved && state.mode!=='select') sendDelta(dx,dy,state.mode);
+      state.x=event.clientX;state.y=event.clientY;physicalButtons.current=event.buttons&7;
+      pointerSample(event,'move',state.button,dx,dy);
     }}
-    onPointerUp={event => {
-      const road=roadPointer.current;
-      if(road && event.pointerId===road.id && event.button===0){
-        roadPointer.current=null;
-        if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);
-        if(!road.moved && road.token===roadToken.current && !event.altKey && !event.ctrlKey && !event.metaKey &&
-            Math.hypot(event.clientX-road.x,event.clientY-road.y)<5){
-          const bounds=event.currentTarget.getBoundingClientRect();
-          void send({kind:'pick',roadToken:road.token,chain:event.shiftKey,x:event.clientX-bounds.left,
-            y:event.clientY-bounds.top,width:bounds.width,height:bounds.height});
-        }
-        return;
-      }
-      const area=areaPointer.current;
-      if(area){
-        if(event.pointerId!==area.id || event.button!==0)return;
-        areaPointer.current=null;
-        if(event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)
-          void invoke('studio.areaPick',{token:area.token,armed:false}).catch(console.warn);
-        else void sendAreaPointer(event,area.token,'up');
+    onPointerUp={event=>{
+      if(event.pointerType==='touch'){
+        if(!touchIds.current.delete(event.pointerId))return;
+        touchSample(event,'end');if(!touchIds.current.size)setNavigationActive(false);
         if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);
         return;
       }
-      const state=drag.current;
-      if (!state || event.button!==state.button) return;
-      endDrag();
-      if (!composite() || !gpuReady) return;
-      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-      if (state.mode==='handle') {
-        const bounds=event.currentTarget.getBoundingClientRect();
-        void invoke('studio.viewportInput',{kind:'handle',phase:'up',x:event.clientX-bounds.left,
-          y:event.clientY-bounds.top,width:bounds.width,height:bounds.height}).catch(console.warn);
-        return;
-      }
-      if (!state.moved && state.mode==='select') {
-        const bounds=event.currentTarget.getBoundingClientRect();
-        void send({kind:'pick', x:event.clientX-bounds.left,y:event.clientY-bounds.top,width:bounds.width,height:bounds.height});
-      }
+      const state=drag.current;if(!state||state.id!==event.pointerId)return;
+      const button=event.button===1?2:event.button===2?1:0;
+      if(button!==state.button)return;
+      drag.current=null;flying.current=false;physicalButtons.current=0;setNavigationActive(false);
+      if(composite()&&gpuReady)pointerSample(event,'up',button,event.clientX-state.x,event.clientY-state.y);
+      else queuePointer({kind:'scenePointer',cancel:true});
+      if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);
     }}
     onPointerCancel={cancelPointer}
     onLostPointerCapture={cancelPointer}
     onWheel={event => {
-      if (!composite() || !active || !gpuReady) return;
-      if (flying.current) { showSpeed(stepFlySpeed(flySpeedRef.current, event.deltaY)); return; }
-      // Trackpad pinch arrives as ctrl+wheel in WebKit.
-      const amount=-event.deltaY*(event.ctrlKey?0.6:0.12);
-      void send({kind:'zoom',amount:Math.max(-900,Math.min(900,amount))});
+      if (!composite() || !active || !gpuReady||touchIds.current.size) return;
+      // Normalize physical wheel units; InputFlow decides zoom vs fly speed.
+      const wheel=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?event.currentTarget.clientHeight:1);
+      queuePointer({kind:'cameraPhysical',device:'wheel',...physical(event),buttons:physicalButtons.current,
+        wheel:Math.max(-8192,Math.min(8192,wheel))},true);
     }}>
     {navigationReady && <div className="studio-scene-nav-help" aria-hidden="true">
-      {navigationActive?(flying.current?'Flythrough · WASD move · Q/E down/up · Shift faster · Wheel speed':'Navigating Scene')
-        :'RMB fly (WASD/QE) · Alt+LMB orbit · MMB / Alt+Cmd+LMB pan · Wheel / Alt+RMB zoom · F focus'}
+      {navigationActive?(flying.current?'Flythrough · '+navigationKeys.slice(0,6).join('/')+' · Shift faster · Wheel speed':'Navigating Scene')
+        :(swapMouse?'MMB':'RMB')+' fly ('+navigationKeys.slice(0,6).join('/')+') · Alt+LMB orbit · '+(swapMouse?'RMB':'MMB')+' / Alt+Cmd+LMB pan · Wheel / Alt+'+(swapMouse?'MMB':'RMB')+' zoom · '+navigationKeys[6]+' focus · Touch: drag / pinch · Pad: camera'}
     </div>}
     {navigationReady && speedVisible && <div className="studio-scene-fly-speed" role="status">
       Camera speed ×{flySpeed.toFixed(flySpeed < 1 ? 2 : 1)}</div>}

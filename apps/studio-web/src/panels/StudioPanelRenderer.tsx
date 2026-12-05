@@ -23,6 +23,7 @@ import LightingPanel from './LightingPanel';
 import LightBakePanel from './LightBakePanel';
 import MaterialsPanel from './MaterialsPanel';
 import ShaderGraphPanel from './ShaderGraphPanel';
+import AiGraphPanel from './AiGraphPanel';
 import AnimationGraphPanel from './AnimationGraphPanel';
 import FacialRigPanel from './FacialRigPanel';
 import { studioSceneMode } from './sceneState';
@@ -75,6 +76,8 @@ import FeatureReadinessPanel from './FeatureReadinessPanel';
 
 import ProjectDataPanel from './generated/ProjectDataPanel';
 export type InspectorRecord = {kind:"block";key:string;index?:number} | {kind:"player";slot:number} | {kind:"wave"|"trigger";index:number} | {kind:"area"|"region"|"body";key:string};
+
+import PluginManagerPanel from './generated/PluginManagerPanel';
 
 export interface StudioPanelContext {
   snapshot: StudioSnapshot | null;
@@ -174,6 +177,7 @@ export function renderStudioPanel(panel: StudioPanel, ctx: StudioPanelContext): 
         return <AssetsPanel projectPath={snapshot?.project.path ?? ''}/>;
       case 'inspector':
         return ctx.playing ? <PlayInspector ctx={ctx}/> : <EditInspector ctx={ctx}/>;
+      case 'ai_graph': return <AiGraphPanel key={JSON.stringify([snapshot?.project.path,snapshot?.graphDocument?.epoch])} project={snapshot?.project.path??''} epoch={snapshot?.graphDocument?.epoch} assetHistoryVersion={snapshot?.project.assetHistoryVersion} playing={!!ctx.playing} liveSelection={ctx.liveSelection} onSaved={()=>void invoke('studio.snapshot',{}).then(ctx.commitSnapshot).catch(()=>{})}/>;
       case 'postfx': return <PostFxPanel snapshot={snapshot} commitSnapshot={ctx.commitSnapshot}/>;
       case 'lightbake': return <LightBakePanel key={snapshot?.graphDocument?.epoch} scope={snapshot?.graphDocument}/>;
       case 'roads': return <RoadsPanel key={snapshot?.graphDocument?.epoch} scope={snapshot?.graphDocument} advanced={<ToolPanel panel={panel} snapshot={snapshot} commitSnapshot={ctx.commitSnapshot}/>}/>;
@@ -243,6 +247,7 @@ export function renderStudioPanel(panel: StudioPanel, ctx: StudioPanelContext): 
       case 'simulation_profiler': return <SimulationProfilerPanel snapshot={snapshot}/>;
       case 'world_persistence': return <WorldPersistencePanel projectPath={snapshot?.project.path ?? ''}/>;
       case 'project_data': return <ProjectDataPanel snapshot={snapshot}/>;
+      case 'plugin_manager': return <PluginManagerPanel key={snapshot?.project.path} projectPath={snapshot?.project.path ?? ''}/>;
       // AI_PANEL_CASES: add new panel renderers above this line.
       case 'game': return <GamePanel {...ctx}/>;
       case 'animation': return <AnimationTimeline key={snapshot?.project.path} route={ctx.animationRoute} snapshot={snapshot} showPanel={ctx.showPanel}/>;

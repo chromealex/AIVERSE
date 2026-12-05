@@ -24,7 +24,7 @@ if (!url || !output) throw Error("Expected demo URL and existing capture directo
         return canvas.screenshot();
       };
       const status = text => page.locator("#status").filter({ hasText: text }).waitFor({timeout: 45000});
-      await status("Open · 1");
+      await status("Open, 1");
       const low = await snap();
       await button("Floor 2");
       await status("Moving");
@@ -34,11 +34,11 @@ if (!url || !output) throw Error("Expected demo URL and existing capture directo
       assert(middle.equals(await snap()), "cabin moved while paused");
       assert(!middle.equals(low), "no visible departure");
       await button("Resume");
-      await status("Open · 2");
+      await status("Open, 2");
       assert(!middle.equals(await snap()), "no visible arrival");
       await page.screenshot({path: join(output, visit + ".jpg"), quality: 93});
       await button("Floor 1");
-      await status("Open · 1");
+      await status("Open, 1");
       assert(low.equals(await snap()), "round trip did not restore the cabin and doors");
       assert.deepEqual(errors, []);
       console.log(visit, "both floors, pause, visible departure and return passed");

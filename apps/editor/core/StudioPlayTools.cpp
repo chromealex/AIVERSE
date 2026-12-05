@@ -34,8 +34,11 @@ void registerStudioPlayTools(Workspace& workspace, const StudioPlayHandler& hand
         "List a page of entities from the local Studio match.",
         R"({"type":"object","properties":{"expectedProject":{"type":"string"},"offset":{"type":"integer","minimum":0,"maximum":10000000},"limit":{"type":"integer","minimum":1,"maximum":100},"query":{"type":"string"}},"required":["expectedProject","offset","limit","query"],"additionalProperties":false})");
     add("studio_runtime_inspect", "studio.gameInspect",
-        "Inspect an exact entity reference at its current session epoch.",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"epoch":{"type":"string"},"ref":{"type":"string"}},"required":["expectedProject","epoch","ref"],"additionalProperties":false})");
+        "Inspect an exact entity reference at its current session epoch. Optional traceAction captures or inspects actual AI evaluation. Break arms a one-shot identity-checked breakpoint; continue/step use the existing local pause owner. Break requires breakDefinition, breakHash, breakKind and breakId.",
+        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"epoch":{"type":"string"},"ref":{"type":"string"},"traceAction":{"type":"string","enum":["start","status","stop","break","continue","step"]},"breakDefinition":{"type":"integer","minimum":1,"maximum":4294967295},"breakHash":{"type":"string"},"breakKind":{"type":"string","enum":["tree-enter","goap-action-queued","htn-task","htn-method-chosen"]},"breakId":{"type":"integer","minimum":0,"maximum":4294967295}},"required":["expectedProject","epoch","ref"],"additionalProperties":false})");
+    add("studio_runtime_ai_dataset", "studio.gameAiDataset",
+        "Export a detached explicitly enabled training capture from an unedited paused local match. Returns JSON dataset and an untrained zero-weight seed; no files or live model changes.",
+        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"epoch":{"type":"string"},"expectedTick":{"type":"integer","minimum":0,"maximum":4294967295}},"required":["expectedProject","epoch","expectedTick"],"additionalProperties":false})");
     add("studio_runtime_regions", "studio.gameRegions",
         "Inspect the local match region and cadence snapshot.",
         R"({"type":"object","properties":{"expectedProject":{"type":"string"}},"required":["expectedProject"],"additionalProperties":false})");
@@ -46,8 +49,8 @@ void registerStudioPlayTools(Workspace& workspace, const StudioPlayHandler& hand
         "Edit one supported vital in a paused local match using the inspected tick and raw value.",
         R"({"type":"object","properties":{"expectedProject":{"type":"string"},"epoch":{"type":"string"},"ref":{"type":"string"},"expectedTick":{"type":"integer","minimum":0,"maximum":4294967295},"field":{"type":"string","enum":["hp","energy"]},"expectedRaw":{"type":"string"},"value":{"type":"string"}},"required":["expectedProject","epoch","ref","expectedTick","field","expectedRaw","value"],"additionalProperties":false})");
     add("studio_play_review_preview", "studio.previewPlayChanges",
-        "Preview selected changes from a paused local saved map and return a one-use token.",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"positions":{"type":"boolean"},"amounts":{"type":"boolean"},"removeDead":{"type":"boolean"}},"required":["expectedProject","positions","amounts","removeDead"],"additionalProperties":false})");
+        "Preview selected changes from a paused local saved map. For the local player spawn set actorSpawn alone true and the three map entity options false.",
+        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"positions":{"type":"boolean"},"amounts":{"type":"boolean"},"removeDead":{"type":"boolean"},"actorSpawn":{"type":"boolean"}},"required":["expectedProject","positions","amounts","removeDead"],"additionalProperties":false})");
     add("studio_play_review_apply", "studio.keepPlayChanges",
         "Apply the exact previously previewed local changes as one undoable map edit.",
         R"({"type":"object","properties":{"expectedProject":{"type":"string"},"token":{"type":"string"}},"required":["expectedProject","token"],"additionalProperties":false})");

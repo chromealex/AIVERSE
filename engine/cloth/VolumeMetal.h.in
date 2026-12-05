@@ -1,0 +1,24 @@
+#pragma once
+inline constexpr char volumeMetal[]=R"MSL(
+#include <metal_stdlib>
+using namespace metal;
+using Vec=float3;
+using Packed=packed_float3;
+struct Probe { Vec center;float radius; };
+@VOLUME_TYPES@
+inline float multiplier(float error,float alpha,float weight,float previous){
+    return (-error-alpha*previous)/(weight+alpha);
+}
+inline Vec contact(Vec p,Probe probe){
+    Vec d=p-probe.center;float len=length(d);
+    return (len>1e-12f?d/len:Vec{0,1,0})*max(0.0f,probe.radius-len);
+}
+#define SYNC() threadgroup_barrier(mem_flags::mem_device)
+kernel void cs_main(uint lane [[thread_index_in_threadgroup]],
+ device Node* nodes [[buffer(0)]], device Constraint* constraints [[buffer(1)]],
+ device const uint* offsets [[buffer(2)]],device Sample* output [[buffer(3)]],
+ constant Control& u [[buffer(8)]]){
+    constexpr uint stride=64;
+@VOLUME_STEP@
+}
+)MSL";

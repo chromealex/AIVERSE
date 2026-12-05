@@ -52,6 +52,98 @@ void locomotionModes() {
     // Releasing the button lets go at once.
     sim=simulation(modes,open);for(int i=0;i<10;++i)step(*sim,idle);step(*sim,hook);step(*sim,hook);step(*sim,idle);
     CHECK(mode(*sim)!=LocomotionMode::Grapple);
+    // Opt-in map contacts use the same motor on authoritative and predicted actors.
+    const auto pool=Json::parse(R"({"players":[{"team":1},{"team":2}],"spawns":[[0,0.01,0],[-40,0.01,-40]],
+        "colliders":[{"id":1,"min":[-100,-2,-100],"max":[100,0,100]}],
+        "nereidWater":{"surfaces":[{"id":1,"kind":"pool","center":[0,0,0],"halfExtents":[3,3],"surfaceY":2.5,"bottomY":0}]}})");
+    const auto ledge=Json::parse(R"({"players":[{"team":1},{"team":2}],"spawns":[[0,0.8,0],[-40,0.01,-40]],
+        "colliders":[{"id":1,"min":[-100,-2,-100],"max":[100,0,100]},{"id":2,"ledge":true,"min":[-2,0,0.35],"max":[2,2.5,3]}]})");
+    const auto replay=[&](const Json& map,LocomotionMode expected,actor::Input input){
+        auto live=simulation(modes,map);
+        live->world().enableCowSnapshots(true);
+        for(int n=0;n<6;++n)step(*live,idle);
+        CHECK(mode(*live)==expected);
+        auto copy=simulation(modes,map);
+        CHECK(copy->deserialize(live->serialize())&&copy->checksum()==live->checksum());
+        SimSnapshot saved;
+        live->saveState(saved);
+        for(int n=0;n<36;++n){
+            const auto i=n==0?input:idle;
+            step(*live,i);step(*copy,i);
+            CHECK(live->checksum()==copy->checksum());
+        }
+        live->loadState(saved);
+        CHECK(mode(*live)==expected);
+        for(int n=0;n<36;++n)step(*live,n==0?input:idle);
+        CHECK(live->checksum()==copy->checksum());
+        return live;
+    };
+    actor::Input climb;climb.buttons=actor::Jump;
+    auto hanging=replay(ledge,LocomotionMode::Ledge,climb);
+    CHECK(character(*hanging,1).grounded&&character(*hanging,1).pos.y>=Fixed::fromRatio(249,100));
+    CHECK(character(*hanging,1).pos.z>Fixed::fromRatio(35,100));
+    auto swimming=replay(pool,LocomotionMode::Swim,idle);
+    CHECK(character(*swimming,1).pos.y>Fixed::fromRatio(1,2));
+    actor::Input dive;dive.buttons=actor::Crouch;
+    for(int n=0;n<45;++n)step(*swimming,dive);
+    CHECK(fpsModule(*swimming).locomotion(*swimming,1)->state.submerged);
+    actor::Input leave;leave.forward=1000;
+    for(int n=0;n<120;++n)step(*swimming,leave);
+    CHECK(character(*swimming,1).pos.z>3_fx&&mode(*swimming)!=LocomotionMode::Swim);
+    auto drop=simulation(modes,ledge);
+    for(int n=0;n<6;++n)step(*drop,idle);
+    step(*drop,dive);CHECK(mode(*drop)==LocomotionMode::Air);
+    for(int n=0;n<32;++n)step(*drop,dive);
+    CHECK(mode(*drop)==LocomotionMode::Ground);
+    auto manual=modes;
+    manual.member("locomotion").set("autoLedgeGrab",Json::fromBool(false));
+    auto reaching=simulation(manual,ledge);
+    for(int n=0;n<4;++n)step(*reaching,idle);
+    CHECK(mode(*reaching)==LocomotionMode::Air);
+    actor::Input grab;grab.action=actor::Action::Interact;
+    step(*reaching,grab);
+    CHECK(mode(*reaching)==LocomotionMode::Ledge);
+    auto screened=ledge;
+    screened.member("colliders").push(Json::parse(R"({"id":3,"min":[-2,0,0.32],"max":[2,4,0.34]})"));
+    auto blocked=simulation(modes,screened);
+    for(int n=0;n<6;++n)step(*blocked,idle);
+    CHECK(mode(*blocked)==LocomotionMode::Air);
+    auto translated=open;
+    translated.set("entities",Json::parse(R"([{"id":42,"pos":[10,5],"components":{"Transform":{"y":1},
+        "NereidWater":{"kind":"pool","center":[-10,0,-5],"halfExtents":[2,2],"surfaceY":1,"bottomY":-1}}}])"));
+    auto wet=simulation(modes,translated);
+    for(int n=0;n<6;++n)step(*wet,idle);
+    CHECK(mode(*wet)==LocomotionMode::Swim);
+    translated.member("entities").at(0).member("components").member("NereidWater").set("enabled",Json::fromBool(false));
+    auto dry=simulation(modes,translated);
+    for(int n=0;n<6;++n)step(*dry,idle);
+    CHECK(mode(*dry)==LocomotionMode::Ground);
+    auto tagged=ledge;
+    tagged.member("colliders").at(1).set("ledge",Json::fromBool(false));
+    auto unmarked=simulation(modes,tagged);
+    for(int n=0;n<45;++n)step(*unmarked,idle);
+    CHECK(mode(*unmarked)==LocomotionMode::Ground);
+    tagged.member("colliders").at(1).set("ledge",Json::string("yes"));
+    bool badTag=false;
+    try{(void)simulation(modes,tagged);}catch(const JsonError&){badTag=true;}
+    CHECK(badTag);
+    auto nonOpted=simulation(plain,pool);
+    for(int n=0;n<8;++n)step(*nonOpted,idle);
+    CHECK(character(*nonOpted,1).grounded&&!fpsModule(*nonOpted).locomotion(*nonOpted,1));
+    for(const auto* m:{&ledge,&pool}){
+        net::authority::Server server(modes,*m);
+        auto pair=net::makeLoopbackPair({30,8,42});
+        CHECK(server.attach(1,std::move(pair.first)));
+        net::authority::Client client(modes,*m,std::move(pair.second));
+        for(uint64_t now=0;now<2400;now+=5){
+            client.poll(now);server.poll(now);
+            if(now%20==0){client.submit(idle);server.step();}
+        }
+        CHECK(client.ready()&&server.rejected()==0);
+        CHECK(client.predictedLocomotion().state.mode==(m==&ledge?LocomotionMode::Ledge:LocomotionMode::Swim));
+        CHECK(client.predictedLocomotion().state.mode==mode(server.simulation()));
+        CHECK((client.predicted().pos-character(server.simulation(),1).pos).length()<Fixed::fromRatio(1,10));
+    }
     // Client prediction: the server sends the own locomotion bytes; the predicted pose and mode follow the server.
     for(const auto* rules:{&plain,&modes}){
         net::authority::Server server(*rules,open);auto pair=net::makeLoopbackPair({30,8,42});

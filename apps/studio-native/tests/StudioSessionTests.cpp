@@ -1179,6 +1179,20 @@ void caveGraphCaptureWorkflow() {
         edited.set("nodes",Json::parse(R"([{"id":"input","op":"input","position":[10,20]}])"));
         Json save=Json::object();save.set("name",Json::string("guarded"));save.set("graph",edited);
         const auto projectPath=session.workspace().project.dir;
+        Json inspector=Json::parse(R"({"op":"modeling_inspector_preview","params":{"document":{"version":1,"nodes":[{"id":"cube","geometry":{"kind":"box"}}]}}})");
+        inspector.set("expectedProject",Json::string(projectPath));
+        const auto inspected=call("studio.op",inspector);
+        AIVERSE_TEST_CHECK(!inspected.has("error") && !inspected["result"].getBool("changed",true));
+        AIVERSE_TEST_CHECK(inspected["result"]["result"]["parts"][0].getBool("closed"));
+        inspector.set("expectedProject",Json::string(projectPath+"-stale"));
+        AIVERSE_TEST_CHECK(call("studio.op",inspector).has("error"));
+        Json seriesRequest=Json::parse(R"({"op":"time_series_preview","params":{"recording":"AITS1\n@ path camera mm 0 10\n0 65536\n"}})");
+        seriesRequest.set("expectedProject",Json::string(projectPath));
+        const auto projection=call("studio.op",seriesRequest);
+        AIVERSE_TEST_CHECK(!projection.has("error") && !projection["result"].getBool("changed",true));
+        AIVERSE_TEST_CHECK(projection["result"]["result"]["channels"].size()==1);
+        seriesRequest.set("expectedProject",Json::string(projectPath+"-stale"));
+        AIVERSE_TEST_CHECK(call("studio.op",seriesRequest).has("error"));
         Json debug=Json::parse(R"({"op":"graph_debug_session","params":{"action":"status"}})");
         AIVERSE_TEST_CHECK(call("studio.op",debug).has("error"));
         for(const char* op:{"graph_runtime_probe","graph_live_snapshot","graph_live_watch","graph_live_profile","graph_gpu_profile"}) {
@@ -1358,6 +1372,24 @@ void authoredEntityWorkflow() {
        AIVERSE_TEST_CHECK(editor::authoredRotationDegrees(entity())[0]==15 && editor::authoredScale3(entity())[1]==2);
        AIVERSE_TEST_CHECK(!call("studio.undo").has("error"));
        AIVERSE_TEST_CHECK(editor::authoredRotationDegrees(entity())[0]==0 && editor::authoredScale3(entity())[1]==1);
+       // A Scene transform carries the displayed revision; stale release
+       // must not consume the redo branch or change any map data.
+       auto& doc=session.workspace().map;
+       const auto beforeTransform=doc.toJson();
+       const auto undoBefore=doc.undoDepth(),redoBefore=doc.redoDepth();
+       const auto revision=doc.revision;
+       const auto transform=[&](uint64_t expected){
+           const std::string args=R"({"entityId":"entity:@second","componentId":"Transform","values":{"rotationX":30,"scaleY":3},"expectedRevision":)"+std::to_string(expected)+"}";
+           return call("studio.setProperties",args.c_str());
+       };
+       AIVERSE_TEST_CHECK(transform(revision+1).has("error"));
+       AIVERSE_TEST_CHECK(doc.toJson()==beforeTransform&&doc.undoDepth()==undoBefore&&doc.redoDepth()==redoBefore);
+       AIVERSE_TEST_CHECK(!transform(doc.revision).has("error"));
+       AIVERSE_TEST_CHECK(doc.undoDepth()==undoBefore+1);
+       const auto afterTransform=doc.toJson();
+       AIVERSE_TEST_CHECK(!call("studio.undo").has("error")&&doc.toJson()==beforeTransform);
+       AIVERSE_TEST_CHECK(!call("studio.redo").has("error")&&doc.toJson()==afterTransform);
+       AIVERSE_TEST_CHECK(!call("studio.undo").has("error")&&doc.toJson()==beforeTransform);
        const auto before=entity().extra.dump();
        AIVERSE_TEST_CHECK(call("studio.setProperties",R"({"entityId":"entity:@second","componentId":"Transform","values":{"rotationX":15,"scaleY":0}})").has("error"));
        AIVERSE_TEST_CHECK(entity().extra.dump()==before);
@@ -2904,6 +2936,35 @@ static void worldSceneInspectorProperties() {
             Json req=Json::object();req.set("id",Json::number(int64_t(1)));req.set("method",Json::string(method));
             req.set("params",std::move(params));return session.dispatch(req);
         };
+        {
+            const auto& map=session.workspace().map;
+            const auto depth=map.undoDepth();
+            auto review=Json::parse(R"({"entities":[],"positions":false,"amounts":false,"dryRun":true,
+                "actorSpawn":{"slot":2,"position":[3.25,1.75,-5.5]}})");
+            auto preview=call("studio.keepPlayChanges",review);
+            AIVERSE_TEST_CHECK(!preview.has("error") && preview["result"].getInt("moved")==1);
+            AIVERSE_TEST_CHECK(preview["result"]["spawn"]["before"]==original["spawns"][size_t(1)]);
+            AIVERSE_TEST_CHECK(preview["result"]["spawn"]["after"]==review["actorSpawn"]["position"]);
+            AIVERSE_TEST_CHECK(map.toJson()==original && map.undoDepth()==depth);
+            review.set("dryRun",Json::fromBool(false));
+            for(const char* invalid:{R"({"slot":0,"position":[0,1,0]})",R"({"slot":3,"position":[0,1,0]})",
+                                    R"({"slot":1,"position":[0,1]})",R"({"slot":1,"position":[0,100001,0]})"}) {
+                auto bad=review;bad.set("actorSpawn",Json::parse(invalid));
+                AIVERSE_TEST_CHECK(call("studio.keepPlayChanges",bad).has("error"));
+            }
+            auto mixed=review;mixed.set("positions",Json::fromBool(true));
+            AIVERSE_TEST_CHECK(call("studio.keepPlayChanges",mixed).has("error"));
+            AIVERSE_TEST_CHECK(map.toJson()==original && map.undoDepth()==depth);
+            auto kept=call("studio.keepPlayChanges",review);
+            AIVERSE_TEST_CHECK(!kept.has("error") && map.undoDepth()==depth+1);
+            auto expected=original;
+            expected.member("spawns").at(size_t(1))=review["actorSpawn"]["position"];
+            AIVERSE_TEST_CHECK(map.toJson()==expected);
+            AIVERSE_TEST_CHECK(call("studio.keepPlayChanges",review)["result"].getInt("moved",-1)==0);
+            AIVERSE_TEST_CHECK(map.undoDepth()==depth+1);
+            AIVERSE_TEST_CHECK(!call("studio.undo").has("error") && map.toJson()==original);
+            AIVERSE_TEST_CHECK(!call("studio.save").has("error"));
+        }
         const auto initial=call("studio.snapshot")["result"];
         AIVERSE_TEST_CHECK(initial["scene"].getBool("worldSpace")&&initial["scene"].getBool("mapProperties"));
         const auto rulesReply=call("studio.rules");
@@ -2956,12 +3017,23 @@ static void worldSceneInspectorProperties() {
         bounds.set("scope",scope);
         Json invalid=bounds;invalid.set("entityIds",Json::parse(R"(["collider:0","collider:999"])"));
         AIVERSE_TEST_CHECK(call("studio.setProperties",invalid).has("error")&&session.workspace().map.toJson()==expected);
+        auto invalidLedge=bounds;
+        invalidLedge.member("values").set("ledge",Json::string("yes"));
+        AIVERSE_TEST_CHECK(call("studio.setProperties",invalidLedge).has("error")&&session.workspace().map.toJson()==expected);
+        bounds.member("values").set("ledge",Json::fromBool(true));
         const auto boundsDepth=session.workspace().map.undoDepth();
         const auto applied=call("studio.setProperties",bounds);
         if(applied.has("error"))std::cerr<<applied.getStr("error")<<"\n";
         AIVERSE_TEST_CHECK(!applied.has("error")&&session.workspace().map.undoDepth()==boundsDepth+1);
         const auto edited=session.workspace().map.toJson();
         AIVERSE_TEST_CHECK(edited["colliders"][size_t(0)]["min"][size_t(0)].integer()==2&&edited["colliders"][size_t(0)]["max"][size_t(0)].integer()==5);
+        AIVERSE_TEST_CHECK(edited["colliders"][size_t(0)].getBool("ledge"));
+        const auto inspected=call("studio.inspect",Json::parse(R"({"entityId":"collider:0"})"));
+        bool grab=false;
+        for(const auto& component:inspected["result"]["components"].items())if(component.getStr("id")=="BoxCollider")
+            for(const auto& field:component["properties"].items())if(field.getStr("key")=="ledge")
+                grab=field.getBool("value")&&field.getBool("editable")&&field.getStr("type")=="boolean";
+        AIVERSE_TEST_CHECK(grab);
         AIVERSE_TEST_CHECK(call("studio.setProperties",bounds).has("error")&&session.workspace().map.toJson()==edited);
         bounds.set("scope",call("studio.snapshot")["result"]["graphDocument"]);
         AIVERSE_TEST_CHECK(!call("studio.setProperties",bounds).has("error")&&session.workspace().map.undoDepth()==boundsDepth+1);
@@ -3136,6 +3208,10 @@ int main(int argc, char** argv) {
         if(argc==2 && std::string(argv[1])=="--model-folder"){
             modelFolderHistoryContract();agentScopedHistoryContract();
             std::cout << "Studio paired asset history and linked navigation PASS\n";
+            return 0;
+        }
+        if(argc==2 && std::string(argv[1])=="--scene-contacts"){
+            worldSceneInspectorProperties();
             return 0;
         }
         if(argc==2 && std::string(argv[1])=="--planet-current"){

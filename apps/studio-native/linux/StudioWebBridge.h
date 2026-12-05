@@ -1,6 +1,7 @@
 #pragma once
 #include <webkit2/webkit2.h>
 #include <cstring>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -10,8 +11,11 @@
 namespace aiverse::studio {
 class StudioWebBridge {
 public:
-    StudioWebBridge(WebKitWebView* view, std::function<void(std::string)> receive)
-        : view_(WEBKIT_WEB_VIEW(g_object_ref(view))), receive_(std::move(receive)) {
+    StudioWebBridge(WebKitWebView* view, std::function<void(std::string)> receive,
+                    std::function<void()> reset={})
+        : view_(WEBKIT_WEB_VIEW(g_object_ref(view))), receive_(std::move(receive)), reset_(std::move(reset)) {
+        load_=g_signal_connect(view_,"load-changed",G_CALLBACK(onLoad),this);
+        terminated_=g_signal_connect(view_,"web-process-terminated",G_CALLBACK(onTerminated),this);
         auto* manager=webkit_web_view_get_user_content_manager(view_);
         // Every Studio WebView, including detached docks, uses the same navigation policy.
         policy_=g_signal_connect(view_,"decide-policy",G_CALLBACK(decidePolicy),nullptr);
@@ -37,6 +41,8 @@ public:
             webkit_user_content_manager_unregister_script_message_handler(manager,"studioRequest");
         }
         if (g_signal_handler_is_connected(view_,policy_)) g_signal_handler_disconnect(view_,policy_);
+        if (g_signal_handler_is_connected(view_,load_)) g_signal_handler_disconnect(view_,load_);
+        if (g_signal_handler_is_connected(view_,terminated_)) g_signal_handler_disconnect(view_,terminated_);
         g_signal_handler_disconnect(manager,signal_);
         webkit_user_script_unref(script_);
         g_object_unref(view_);
@@ -45,12 +51,21 @@ public:
     StudioWebBridge& operator=(const StudioWebBridge&)=delete;
     void focus() const { gtk_widget_grab_focus(GTK_WIDGET(view_)); }
     bool registered() const { return registered_; }
+    std::uintptr_t identity()const{return reinterpret_cast<std::uintptr_t>(view_);}
     void evaluate(const std::string& script) const {
         const char* uri=webkit_web_view_get_uri(view_);
         if(uri && std::string_view(uri).substr(0,std::strcspn(uri,"?#"))=="aiverse-studio://shell/index.html")
             webkit_web_view_evaluate_javascript(view_,script.c_str(),script.size(),nullptr,nullptr,nullptr,nullptr,nullptr);
     }
 private:
+    static void onLoad(WebKitWebView*,WebKitLoadEvent event,gpointer data){
+        auto& self=*static_cast<StudioWebBridge*>(data);
+        if(event==WEBKIT_LOAD_STARTED&&self.reset_)self.reset_();
+    }
+    static void onTerminated(WebKitWebView*,WebKitWebProcessTerminationReason,gpointer data){
+        auto& self=*static_cast<StudioWebBridge*>(data);
+        if(self.reset_)self.reset_();
+    }
     static gboolean decidePolicy(WebKitWebView*, WebKitPolicyDecision* decision,
                                  WebKitPolicyDecisionType type, gpointer) {
         if (type==WEBKIT_POLICY_DECISION_TYPE_RESPONSE) return FALSE;
@@ -80,9 +95,10 @@ private:
     }
     WebKitWebView* view_;
     std::function<void(std::string)> receive_;
+    std::function<void()> reset_;
     std::string token_;
     WebKitUserScript* script_;
-    gulong signal_, policy_;
+    gulong signal_, policy_,load_,terminated_;
     bool registered_;
 };
 }

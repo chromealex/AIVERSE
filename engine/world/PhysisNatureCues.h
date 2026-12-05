@@ -90,12 +90,18 @@ public:
             const auto n = float(std::max<std::uint32_t>(1, policy_.levels));
             return lo + (hi - lo) * (float(lv) / n);
         };
+        // Keep the coverage per square metre stable when a small cell
+        // produces several nearby sites. An uninitialised frame retains
+        // the original effect size. Coarsening never enlarges emitters.
+        const float footprint = frame.flameSpacing > 0.f
+            ? std::min(1.f, frame.flameSpacing / 1.5f) : 1.f;
         for (const auto* p : lit) {
             Slot s{level(p->intensity), p->x, p->y, p->z};
             NatureFxCommand c;
             c.layer = NatureFxLayer::Flame; c.key = p->key;
             c.x = p->x; c.y = p->y; c.z = p->z;
-            c.scale = scaleOf(s.level, policy_.flameMinScale, policy_.flameMaxScale);
+            c.scale = footprint * scaleOf(s.level, policy_.flameMinScale, policy_.flameMaxScale);
+            s.scale = c.scale;
             sync(flames_, s, c, out);
             flames[p->key] = s;
         }
@@ -104,7 +110,8 @@ public:
             NatureFxCommand c;
             c.layer = NatureFxLayer::Smoke; c.key = p->key;
             c.x = p->x; c.y = p->y; c.z = p->z;
-            c.scale = scaleOf(s.level, policy_.smokeMinScale, policy_.smokeMaxScale);
+            c.scale = footprint * scaleOf(s.level, policy_.smokeMinScale, policy_.smokeMaxScale);
+            s.scale = c.scale;
             // Dry grass: dark grey; wet fuel / smouldering: pale, steamy.
             const float pale = std::clamp(0.35f + 0.65f * p->wetness +
                                           (p->intensity <= 0 ? 0.25f : 0.f), 0.f, 1.f);
@@ -123,7 +130,7 @@ public:
     }
 
 private:
-    struct Slot { std::uint32_t level = 0; float x = 0, y = 0, z = 0; };
+    struct Slot { std::uint32_t level = 0; float x = 0, y = 0, z = 0, scale = 1; };
     static NatureFxCommand stop(NatureFxLayer layer, std::uint64_t key) {
         NatureFxCommand c; c.op = NatureFxOp::Stop; c.layer = layer; c.key = key; return c;
     }
@@ -133,7 +140,7 @@ private:
                      NatureFxCommand c, std::vector<NatureFxCommand>& out) {
         const auto it = prev.find(c.key);
         if (it == prev.end()) { c.op = NatureFxOp::Start; out.push_back(c); return; }
-        if (it->second.level != s.level) {
+        if (it->second.level != s.level || it->second.scale != s.scale) {
             out.push_back(stop(c.layer, c.key));
             c.op = NatureFxOp::Start; out.push_back(c); return;
         }
@@ -153,7 +160,7 @@ inline const char* physisFlameEffectJson() {
     // Flame licks from a CC0 flipbook (engine/assets/fx/physis, LICENSE-fx.txt):
     // small upright quads standing on the ground (pivot at the base), additive
     // with modest alpha so overlapping flames do not burn out to white; a soft
-    // low glow with the fire light; a few sparks.
+    // low glow, cooling ground embers and wind-carried sparks.
     return R"({
   "emitters": [
     { "texture": "engine/fx/physis/flame_16x4.png", "frames": [16, 4], "fps": 0, "startFrame": [0, 15],
@@ -167,11 +174,18 @@ inline const char* physisFlameEffectJson() {
     { "texture": "builtin:soft", "blend": "additive", "align": "ground", "rate": 2, "loop": true, "prewarm": true,
       "life": [1.2, 1.6], "speed": [0, 0], "shape": "disc", "radius": 0.4, "size": [1.6, 2.2],
       "color": [[0, "#ff600000"], [0.3, "#ff6a2024"], [1, "#ff400000"]] },
+    { "texture": "builtin:soft", "blend": "additive", "align": "ground", "rate": 2, "loop": true,
+      "prewarm": true, "shape": "disc", "radius": 0.62, "offset": [0, 0.025, 0],
+      "speed": [0, 0], "life": [1.4, 2.8], "size": [0.055, 0.15], "rotation": [0, 360],
+      "sizeOverLife": [[0, 0.45], [0.09, 1], [0.6, 0.78], [1, 0.25]],
+      "color": [[0, "#ffb34500"], [0.12, "#ffac45ce"], [0.42, "#ee481fa0"], [0.7, "#ff681888"], [1, "#70140000"]],
+      "minQuality": "medium" },
     { "texture": "builtin:spark", "blend": "additive", "align": "velocity", "rate": 3, "loop": true,
       "life": [0.8, 1.6], "speed": [1.5, 3.5], "spread": 30, "shape": "disc", "radius": 0.7,
-      "gravity": [0, 0.8, 0], "drag": 0.6, "stretch": 0.05, "size": [0.03, 0.06],
+      "gravity": [0, -1.5, 0], "drag": 0.6, "stretch": 0.05, "size": [0.03, 0.06],
+      "sizeOverLife": [[0, 0.4], [0.08, 1], [0.7, 0.7], [1, 0.1]],
       "externalForces": 1, "noise": { "strength": 1.4, "frequency": 1.2, "scroll": 0.8 },
-      "color": [[0, "#ffe0a0ff"], [0.6, "#ff7020c0"], [1, "#ff200000"]], "minQuality": "medium" }
+      "color": [[0, "#ffe0a000"], [0.06, "#ffe0a0ff"], [0.6, "#ff7020c0"], [1, "#ff200000"]], "minQuality": "medium" }
   ]
 })";
 }

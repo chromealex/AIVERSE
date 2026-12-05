@@ -1,0 +1,11 @@
+{
+  "sha": "939f29a5767114fef7e56902d032365d83aaf9fc",
+  "argv": [
+    "bash",
+    "-ec",
+    "clang++ -std=c++20 -I. -Iengine -arch x86_64 -mmacosx-version-min=15.6 -c tests/render/strata_cooked.cpp -o \"$A/planes-cooked.o\";(cd \"$Q\";clang++ -arch x86_64 -mmacosx-version-min=15.6 \"$A/planes-cooked.o\" -o \"$A/planes-cooked\" libaiverse_strata_model_adapter.a libaiverse_strata_builder.a libaiverse_models.a libaiverse_zstd.a libaiverse_meshoptimizer_lod.a libaiverse_ufbx.a libaiverse_engine.a libaiverse_macro.a);\"$A/planes-cooked\"; cxx=\"$ANDROID_HOME/ndk/27.0.12077973/toolchains/llvm/prebuilt/darwin-x86_64/bin/aarch64-linux-android26-clang++\"; \"$cxx\" -std=c++20 -O1 -static-libstdc++ -I. tests/render/strata_vertex_planes_gles.cpp engine/gfx/gl/GfxGL.cpp -lEGL -lGLESv3 -llog -o \"$A/planes-egl\" > \"$A/egl-build.log\" 2>&1 || { grep -E \"error:|undefined symbol\" \"$A/egl-build.log\"|head -10 |cut -c1-160;exit 1; };echo EGL-built; test \"$(adb shell getprop ro.product.model|tr -d '\\r')\" = SM-A057F; remote=/data/local/tmp/aiverse-vertex-planes-$$; adb shell test ! -e \"$remote\";adb push \"$A/planes-egl\" \"$remote\" >/dev/null 2>&1; trap 'adb shell rm -f \"$remote\"' EXIT;adb shell chmod 700 \"$remote\";adb shell \"$remote\" > \"$A/egl-result.log\" 2>&1 || { tail -5 \"$A/egl-result.log\"; exit 1;}; cat \"$A/egl-result.log\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/strata-planes-20261204.log.txt",
+  "sha256": "774058b7a09f39ad4f0a21917e38b5e3a3216522dd627d321f4af201123e5c2b"
+}

@@ -23,6 +23,7 @@
 #include <utility>
 #include <vector>
 #include "PrismaData.h"
+#include "PrismaLiveTuning.h"
 #include "PrismaLensWater.h"
 #include "PhysicalSky.h"
 #include "LocalFog.h"
@@ -420,10 +421,27 @@ public:
     const PhysicalSkySettings& physicalSky() const { return skySettings_; }
     // Explicit time permits paused/reproducible captures; negative resumes the host clock.
     void setPhysicalSkyTime(double seconds) { skyTime_=seconds; }
+    // Reproducible captures: freeze stochastic post-process sampling only.
+    // Never reset the size-cache LRU, temporal history or GPU retirement.
+    void setFixedSamplingSeed(bool fixed) { fixedSamplingSeed_=fixed; }
 
     void setSettings(PrismaSettings s);
     const PrismaSettings& settings() const { return settings_; }
     const PrismaSettings& baseSettings() const { return baseSettings_; }
+    void enableLiveTuning(uint64_t view){liveTuning_.enable(view);}
+    const PrismaLiveTuning& liveTuning()const noexcept{return liveTuning_;}
+    bool prepareLiveHdr(uint64_t publication,uint64_t version,HdrMode mode);
+    bool publishLiveHdr(uint64_t publication,uint64_t version,HdrMode mode);
+    bool restoreLiveHdr(uint64_t publication,uint64_t version,const PrismaHdrLiveTarget& prior);
+    void releaseLiveHdrReserve()noexcept{liveHdrReleaseRequested_=true;}
+    bool publishLiveOutput(uint64_t publication,uint64_t version,const Json& patch){return liveTuning_.publishOutput(publication,version,patch);}
+    bool restoreLiveOutput(uint64_t publication,uint64_t version,const Json& prior){return liveTuning_.restoreOutput(publication,version,prior);}
+    bool publishLiveTuning(uint64_t publication,uint64_t version,PrismaType type,const Json& patch){
+        return liveTuning_.publish(publication,version,type,patch);
+    }
+    bool restoreLiveTuning(uint64_t publication,uint64_t version,PrismaType type,const Json& prior){
+        return liveTuning_.restore(publication,version,type,prior);
+    }
 
     // Native/ECS users choose per-camera profiles without modifying game.json.
     // Call before Renderer3D::render(); uses original configured settings as base.
@@ -532,14 +550,14 @@ public:
 
     void setQuality(PrismaQuality q) {
         if (quality_ != q) {
-            quality_ = q; resetAutoExposure(); resetMotionHistory();
+            quality_ = q; liveTuning_.invalidateObservation(); resetAutoExposure(); resetMotionHistory();
             hdrFailed_ = false; hdrFailedSizes_.clear(); // fresh HDR attempt per tier
         }
     }
     PrismaQuality quality() const { return quality_; }
     static PrismaQuality defaultQualityFor(const gfx::Device& dev, bool mobile);   // AIVERSE_POSTFX overrides
     void setEnabled(bool on) {
-        if (enabled_ != on) { enabled_ = on; resetAutoExposure(); resetMotionHistory(); }
+        if (enabled_ != on) { enabled_ = on; liveTuning_.invalidateObservation(); resetAutoExposure(); resetMotionHistory(); }
     }          // editor: preview on / off
     bool enabled() const { return enabled_; }
 
@@ -614,6 +632,7 @@ public:
         float autoExposureHighlightRejection = 0; // last encoded composite; zero if absent
         bool autoExposureFrozen = false; // valid 1x1 camera history reused, no meter passes
         bool autoExposureRegionMetered = false; // current scene metered with authored circle
+        bool toneMappingEncoded = false; // applied HDR output operator, not a GPU completion claim
         bool manualExposureEncoded = false; // fixed EV applied by final HDR composite
         float manualExposureEV = 0; // last applied EV, meaningful iff manualExposureEncoded
         bool autoExposureBoxMetered = false; // last encoded region meter used a box, not circle
@@ -793,6 +812,9 @@ private:
     bool skyAdvection_=false;
 
     PrismaSettings baseSettings_;
+    PrismaLiveTuning liveTuning_;
+    bool liveHdrReleaseRequested_=false;
+    void collectLiveHdrReserve();
     PrismaQuality quality_ = PrismaQuality::Medium;
     bool enabled_ = true;
     bool hdrFrame_ = false, sceneReady_ = false;
@@ -942,6 +964,7 @@ private:
     gfx::TextureHandle graphTexture(const std::string& path);
     double graphEpoch_ = -1;
     uint64_t frame_ = 0;
+    bool fixedSamplingSeed_=false;
     PrismaStats stats_;
     std::string error_;
 };

@@ -7,8 +7,9 @@
 // down). Steps, cheapest loss first: lights High->Medium, shadows High->Medium, shadows ->Low,
 // lights ->Low; neither shadows nor lights go below Low. After a long fast period steps are given back (each
 // next one after twice as long).
-// Frames over 250 ms are loading / pauses only while they are isolated: from the third in a row they
-// count as slow (a weak phone that never gets under 250 ms must still step down).
+// Frames of 250 ms or longer (the platform frame clock clamps dt there) are loading / pauses only while
+// they are isolated: from the third in a row they count as slow (a weak phone that never gets under
+// 250 ms must still step down).
 // A manual choice by the player (lock()) stops it. AIVERSE_ADAPTIVE=off disables it,
 // AIVERSE_ADAPTIVE_FAKE_MS=<ms> adds load to every frame (testing).
 #pragma once

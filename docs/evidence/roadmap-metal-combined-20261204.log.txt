@@ -1,0 +1,117 @@
+[ OK ] models_quat_matches_matrices
+[ OK ] models_gltf_skin_and_clips
+[ OK ] models_gltf_readable_errors
+[ OK ] models_obj_and_mtl
+[ OK ] models_animator_crossfade_and_layers
+[ OK ] models_procedural_modifiers
+[ OK ] models_sample_assets_load
+[ OK ] audio_3d_distance_models_and_pose
+[ OK ] models_fbx_skinned_cube
+  (expected) units/broken.fbx: FBX parse error: Not an FBX file
+[ OK ] models_fbx_readable_errors
+[ OK ] models_two_bone_ik_reaches_target
+[ OK ] models_additive_and_blend_space
+[ OK ] models_morph_targets_and_weights
+[ OK ] models_baked_clips_match_the_pose
+[ OK ] models_converted_sidecar_loads_for_the_source_path
+[ OK ] models_pack_step_ships_sidecars_not_sources
+[ OK ] models_vox_greedy_scene_team
+[ OK ] models_vxl_hva_sections
+[ OK ] models_voxel_broken_files
+[ OK ] models_mdx_skeleton_skin_clips_team
+[ OK ] models_mdl_matches_mdx
+  (expected) cut.mdx: chunk MODL: truncated or broken (needs 372 bytes at offset 24)
+[ OK ] models_mdx_mdl_malformed_input
+[ OK ] models_blp_decode
+[ OK ] models_find_clip_numbered_variants
+[ OK ] models_dae_skinned_two_bones
+[ OK ] models_glb_embedded_buffer_lifetime
+[ OK ] models_gltf_resolves_authored_texture_frames
+[ OK ] models_dae_textured_zup_and_errors
+[ OK ] models_3ds_chunks_smoothing_keyframer
+[ OK ] models_ply_ascii_binary
+[ OK ] models_stl_ascii_binary
+[ OK ] models_dae_palette_split
+[ OK ] models_interchange_fuzz_never_crashes
+[ OK ] models_3do_pieces_palette_gaf
+[ OK ] models_3do_team_texture_and_fallbacks
+[ OK ] models_3do_malformed_input
+[ OK ] models_w3d_hierarchy_hlod_skin_anim
+[ OK ] models_w3d_external_hierarchy_and_anims
+[ OK ] models_w3d_malformed_input
+[ OK ] models_dds_formats
+[ OK ] orig_armor_models_bonus_and_shields
+[ OK ] models_gltf_punctual_lights
+[ OK ] models_gltf_lod_metadata
+[ OK ] models_skinned_autolod_inherits_palette
+[ OK ] models_mdl_preserves_additive_layers
+
+814 checks, 0 failed
+key in this process:  c313b936f77adbca c2cc534a3cdb4375 0df6ff6530d2a0c2 0d9e1c53507b23a3 22bfeb325e6f8e35 bc69286e473ee5e5 fc046c617dd7550e
+key in child process: c313b936f77adbca c2cc534a3cdb4375 0df6ff6530d2a0c2 0d9e1c53507b23a3 22bfeb325e6f8e35 bc69286e473ee5e5 fc046c617dd7550e
+strata_cooked: OK
+GLSL slope bound before first use: OK
+MSL slope bound before first use: OK
+Unlit bypass and shared finish: OK
+model FS GLSL 330 core: OK
+model FS GLSL ES 300: OK
+model FS GLSL 450: OK
+model FS GLSL 450 Vulkan (far cascade): OK
+GLSL model uses the far cascade: OK
+MSL model uses the far cascade: OK
+MSL model binds texture 24: OK
+MSL ICB model encodes texture 24: OK
+GLSL lit uses the far cascade: OK
+MSL lit binds texture 24: OK
+GLSL far cascade is Vulkan-only: OK
+mobile low quality alpha mask: OK
+GLES model link instances=1 opaqueUnlit=1 quality=0 OK
+GLES model link instances=1 opaqueUnlit=0 quality=0 OK
+GLES model link instances=28 opaqueUnlit=0 quality=0 OK
+opaque Unlit ES 300: OK
+opaque Unlit 450 HDR: OK
+GLES model link instances=1 opaqueUnlit=1 quality=1 OK
+GLES model link instances=1 opaqueUnlit=0 quality=1 OK
+GLES model link instances=28 opaqueUnlit=0 quality=1 OK
+opaque Unlit ES 300: OK
+opaque Unlit 450 HDR: OK
+GLES model link instances=1 opaqueUnlit=1 quality=2 OK
+GLES model link instances=1 opaqueUnlit=0 quality=2 OK
+GLES model link instances=28 opaqueUnlit=0 quality=2 OK
+opaque Unlit ES 300: OK
+opaque Unlit 450 HDR: OK
+single compare model: OK
+single compare lit: OK
+single compare terrain: OK
+single compare model: OK
+single compare lit: OK
+single compare terrain: OK
+msvc string limits: 0 oversized pieces
+loadmem1 1379524 [perf] summary backend=gles frames=1200 fps=33.8 wall_ms avg=29.58 p50=28.78 p95=33.19 p99=59.02 max=69.10 cpu_ms avg=29.55 p95=33.14 jank33=56
+loadmem2 1167076 [perf] summary backend=gles frames=1200 fps=33.2 wall_ms avg=30.09 p50=29.30 p95=33.80 p99=61.37 max=70.53 cpu_ms avg=30.05 p95=33.73 jank33=74
+loadclean1 1253332 [perf] summary backend=gles frames=1200 fps=33.8 wall_ms avg=29.63 p50=28.84 p95=32.88 p99=60.04 max=66.11 cpu_ms avg=29.59 p95=32.61 jank33=50
+loadclean2 1251820 [perf] summary backend=gles frames=1200 fps=34.3 wall_ms avg=29.12 p50=28.12 p95=33.11 p99=59.75 max=73.96 cpu_ms avg=29.06 p95=33.01 jank33=58
+Validated 310 skills and isolated library mappings
+123 entries, 0 errors
+.....
+----------------------------------------------------------------------
+Ran 5 tests in 0.358s
+
+OK
+Validated 162 catalog entries
+PASS localized plugin pages, navigation, preview, release URL and hash: 9
+files including archive entries 1408 archives 1
+registered=502, required_families=20
+PASS actor_map: actor_get, actor_set
+PASS tools/list == mcp_registry (count, names, guiOnly metadata)
+Studio scene contacts passed
+Character locomotion and map contacts passed
+1/7 Test #215: ecs_nereid_water_test .............   Passed    0.17 sec
+2/7 Test #219: ecs_nereid_river_grade_test .......   Passed    0.18 sec
+3/7 Test #249: ecs_cross_genre_locomotion_test ...   Passed    0.20 sec
+4/7 Test #260: library_genre .....................   Passed   13.55 sec
+5/7 Test #479: locomotion_map_mcp ................   Passed    1.17 sec
+6/7 Test #620: fps ...............................   Passed   64.31 sec
+7/7 Test #621: authority_world_persistence .......   Passed    0.60 sec
+100% tests passed, 0 tests failed out of 7
+Total Test time (real) =  80.23 sec

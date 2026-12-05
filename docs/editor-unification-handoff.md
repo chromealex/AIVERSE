@@ -2117,3 +2117,18 @@ coverage remains unrun. Exact commands and integration decisions: `docs/agent-ha
 Commit 275cc902e4947a90ca0f6869f9cd20aa29ae28fd adds the native Studio host adapter in apps/fps/HostedActorClient.h and apps/fps/client.cpp, saved-map selection in engine/actor/Project.h, and the StudioGameLaunch and StudioGameSurface integration. Studio reads the same authority server simulation as the standalone loopback client. The first native run observed two materialized identities in two regions, a stable paused tick, one-step advancement, restart and stop. The exact run scope, capture and follow-up are in docs/agent-handoffs/studio-actor-g1-2026-11-25.md.
 
 Inspector type block templates a7c3bafe051f7a87142ca2ed8163d2f14bcbc49a. apps/editor/core/type-blocks.json supplies the same 36 default values and legacy hints as the original InspectorWindow.cpp (all compared). CMake embeds it for the legacy target; its Inspector object compiled on Mac. ProjectPanel.tsx imports it for new and existing type drafts. Detached macOS Project rejected insertion in invalid JSON, omitted existing health, staged energy/tags/capture without changing disk, saved and reopened all three. Full rules comparison preserved all other fields. Evidence docs/evidence/studio-type-block-desktop.json. TypeScript, Vite and 294 web tests passed. Windows visual and broader editor parity remain open.
+
+
+## 2026-12-04 — Character map contacts
+
+Implementation 4c93fb123cb8acb43e3bcccf744fe0123f601e2e. [Changed paths, verification, compatibility and next step](agent-handoffs/locomotion-map-contacts-2026-12-04.md). Movement sanitizer tests passed. Studio and MCP acceptance pending.
+
+## 2026-12-04 • Runtime and authoring acceptance
+
+Roadmap update f82b75b4735942141728f52372c230ff10113bf1 in docs/devlog/systems.json on codex/locomotion-map-contacts-dec04. Runtime and editor files unchanged since 4c93fb123cb8acb43e3bcccf744fe0123f601e2e. No save, map default or protocol changes in this stage.
+
+- Debug ASan and UBSan CTest 7/7 passed: fps, authority_world_persistence, library_genre, ecs_nereid_river_grade_test, ecs_nereid_water_test, ecs_cross_genre_locomotion_test and locomotion_map_mcp. An initial direct library test invocation missed its required root argument. Reran with the correct CTest command successfully.
+- Real tools/list and mcp_registry audit matched all 502 tools in 20 required families. actor_get and actor_set tested with rollback on invalid input, Undo/Redo, save and reopen. Native aiverse_studio_session_tests --scene-contacts passed. Both tests/libraries/run.py and tests/libraries/native_consumer.py passed.
+- Built aiverse_studio. In the real macOS WebView and Metal scene (1440 × 900), Hierarchy selection showed Allow ledge grab off for the ground and on for the marked box. Unchecked it, observed unsaved state, pressed Cmd-Z, reselected, verified checked, Cmd-S saved with zero errors. Verified true on disk. Narrow dock and other operating systems not exercised.
+
+Next run the merged-tree quick gate, regenerate portable evidence and publish only on success.

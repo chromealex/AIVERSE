@@ -1,0 +1,11 @@
+# NEREID exact GLES attachment restore — 2026-12-05
+
+Base c36ff5ae6eb0c4c4b2b22f4b9f68be5e792580cc, full-cycle candidate. Original branch head 22252306c6902de4f0a96597a04dedca9529afdb before consolidation. Preserve candidate branch and fast-forward original only.
+
+Executed evidence: [native full-cycle run 47485164712](https://github.com/chromealex/AIVERSE/actions/runs/47485164712), job 145565010018, 18/19 CTest PASS, all builds and skill catalog PASS, 36/36 actual software GLES transition images, max step MAE 5.200787 RGB byte units both directions, recovered/endpoint MAE exactly zero. Native adaptive host submitted 48/48 actual measured samples, tier stayed Full, no GPU elapsed measurement available. Base run 47484590215 also passed forward capture and live evidence. HDR same-camera parity is fixed; remaining native/shader exact final RGB comparison fails. Neither run certifies a physical GPU.
+
+Source finding: the real scene blit GLSL samples HDR color with mediump sampler and bilinear interpolated UVs, unlike native exact attachment copy. The old low-level fallback fixture used an unrelated highp texelFetch shader, so it did not cover the production route. Candidate uses highp color and opt-in same-pixel integer fetch for same-size, single-sample, matching-format offscreen GLES attachments, no flip. The normalized-coordinate path remains for other cases; Metal unchanged. Actual production shader now compiled through RHI in low-level restore regression for each of the three sizes and both formats with linear source color filter. Existing bit-exact color/native depth gates and prior bounded shader-depth tolerance unchanged. LENS logs changed-pixel count and RGB channel delta before strict equality assertion. This source finding is not proof of the only root cause; Depth24 round-trip can also differ from blit. No threshold relaxed.
+
+Candidate native build and image parity not yet run. Metal, physical GPU and merged-tree Mac quick gate outstanding. No main merge.
+
+Changed: engine/render/Shaders.h, engine/render/Renderer3DTrace.cpp, tests/render/gles_capture_transfer.cpp, tests/render/gles_capture_lens_prisma.cpp, docs/features/nereid-ocean-acceptance.json, docs/nereid/HANDOFF.md, docs/agent-handoffs/nereid-hdr-exact-restore-2026-12-05.md.
