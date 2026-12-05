@@ -418,8 +418,10 @@ std::string ClientFx::graphSourceAsset(const std::string& name,bool allowGpu) {
         spectra::volume::PresentationGraph compiled;
         std::vector<std::string> errors;
         if(!spectra::volume::compilePresentationGraph(graph,Json::object(),compiled,errors,platform::readContentFile))return {};
-        if(compiled.functionalVolume){registerFunctional(compiled.functionalAsset);return {};}
+        const auto registerBranch=[&](){if(compiled.functionalVolume)registerFunctional(compiled.functionalAsset);};
+        if(compiled.functionalVolume&&!compiled.volume&&!compiled.particles){registerBranch();return {};}
         if(compiled.particleMaterial.enabled){
+            registerBranch();
             if(compiled.volume){
                 graphHybridDefinitions_[name]={std::move(compiled.particleGraph),compiled.coupling,compiled.particleMaterial.depthAware};
                 graphVolumeAssets_[name]=std::move(compiled.volumeAsset);
@@ -430,10 +432,11 @@ std::string ClientFx::graphSourceAsset(const std::string& name,bool allowGpu) {
             return {};
         }
         if(compiled.volume){
-            if(!compiled.particles){graphVolumeAssets_[name]=std::move(compiled.volumeAsset);return {};}
+            if(!compiled.particles){registerBranch();graphVolumeAssets_[name]=std::move(compiled.volumeAsset);return {};}
             graph=compiled.particleGraph;
         }
         if(compiled.coupling.active()){
+            registerBranch();
             graphHybridDefinitions_[name]={graph,compiled.coupling};
             graphVolumeAssets_[name]=std::move(compiled.volumeAsset);
             return {};
@@ -442,6 +445,7 @@ std::string ClientFx::graphSourceAsset(const std::string& name,bool allowGpu) {
         const std::string runtimeName="graph:live:"+name;
         if(ps_.define(runtimeName,effect)<0||
            !graphSources_->bindGraphDataInterfaces(runtimeName,graph,errors))return {};
+        registerBranch();
         entry->second=runtimeName;
         if(compiled.volume)graphVolumeAssets_[name]=std::move(compiled.volumeAsset);
         // Explicit pooled birth policy only. Never reinterpret a legacy
@@ -517,20 +521,20 @@ void ClientFx::presentGraphSources(Simulation& sim,const game::GameScene& scene,
         if(planet_&&!planet_->planetFxObjectPose(object,position,direction))continue;
         if(!std::isfinite(position.x)||!std::isfinite(position.y)||!std::isfinite(position.z))continue;
         ++examined;
-        if(graphVolumes_.hasFunctionalAsset(source->effect)){
-            // Native functional definitions own their parameters; do not
-            // silently reinterpret graph-specific named overrides.
-            if(allowVolumes&&dev_&&source->parameters.empty())
-                functionalVolumes.push_back({std::to_string(object.entity.packed()),source->effect,source->revision,position,float(source->scale.toDouble())});
-            continue;
-        }
         auto resolved=*source;
-        resolved.effect=graphSourceAsset(source->effect,allowGpu);
-        if(graphVolumes_.hasFunctionalAsset(source->effect)){
-            if(allowVolumes&&dev_&&source->parameters.empty())
-                functionalVolumes.push_back({std::to_string(object.entity.packed()),source->effect,source->revision,position,float(source->scale.toDouble())});
-            continue;
-        }
+        const bool registered=graphVolumes_.hasFunctionalAsset(source->effect);
+        // File-loaded mixed definitions also retain the existing graph cache
+        // entry, including a possible particle branch. Native-only assets
+        // do not need a graph lookup.
+        if(!registered||functionalFileAssets_.count(source->effect))
+            resolved.effect=graphSourceAsset(source->effect,allowGpu);
+        else resolved.effect.clear();
+        const auto* analytic=graphVolumes_.functionalAsset(source->effect);
+        const bool hasGas=graphVolumeAssets_.count(source->effect)!=0;
+        const bool hasParticles=!resolved.effect.empty()||graphVolumetricParticleGraphs_.count(source->effect)||graphHybridDefinitions_.count(source->effect);
+        if(analytic&&!hasGas&&allowVolumes&&dev_&&(hasParticles||source->parameters.empty()))
+            functionalVolumes.push_back({std::to_string(object.entity.packed()),source->effect,source->revision,position,float(source->scale.toDouble())});
+        if(analytic&&!hasGas&&!hasParticles)continue;
         if(allowVolumes&&dev_){
             const auto authored=graphVolumetricParticleGraphs_.find(source->effect);
             if(authored!=graphVolumetricParticleGraphs_.end()){
@@ -548,7 +552,7 @@ void ClientFx::presentGraphSources(Simulation& sim,const game::GameScene& scene,
             if(allowVolumes&&dev_){
                 spectra::volume::SceneVolumeSource row;
                 row.identity=std::to_string(object.entity.packed());row.effect=source->effect;
-                row.revision=source->revision;row.anchor=position;row.asset=&it->second;
+                row.revision=source->revision;row.anchor=position;row.asset=&it->second;row.analytic=analytic;
                 row.scale=float(source->scale.toDouble());
                 if(auto hybrid=graphHybridDefinitions_.find(source->effect);hybrid!=graphHybridDefinitions_.end()){
                     row.hybrid=&hybrid->second;row.direction=direction;
