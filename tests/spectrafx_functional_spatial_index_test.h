@@ -48,6 +48,10 @@ template<class Check> void spatialIndexContracts(Check check){
             }
         }
     }
+    check(compileGpuProgram(examples::fireNetwork(),2.1f,3,program)&&buildSpatialIndex(program,grid)&&!spatialIndexWorthwhile(grid,program.count));
+    check(compileGpuProgram(sparse,1,3,program)&&buildSpatialIndex(program,grid)&&spatialIndexWorthwhile(grid,program.count));
+    Definition dense=sparse;for(auto& part:dense.parts){part.center={0,0,0};part.radius={1,1,1};}
+    check(compileGpuProgram(dense,1,3,program)&&buildSpatialIndex(program,grid)&&!spatialIndexWorthwhile(grid,program.count));
     // Large coordinates and sub-unit parts must fail conservatively or retain candidates.
     sparse.origin={999999,999999,999999};
     check(compileGpuProgram(sparse,1,3,program)&&buildSpatialIndex(program,grid));packSpatialIndex(grid,rows.data());
