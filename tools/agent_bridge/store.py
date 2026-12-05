@@ -88,6 +88,30 @@ def digest(value):
     return hashlib.sha256(value).hexdigest()
 
 
+# Short pairing code typed on a phone: 8 symbols of an unambiguous 31-symbol alphabet
+# (about 40 bits), shown as XXXX-XXXX. Single use, five minutes, and the TLS gateway limits
+# failed redemptions, so guessing is bounded. Legacy 32-hex codes are still redeemed.
+PAIRING_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+PAIRING_LENGTH = 8
+MAX_NOTE = 1024
+
+
+def new_pairing_code():
+    return "".join(secrets.choice(PAIRING_ALPHABET) for _ in range(PAIRING_LENGTH))
+
+
+def normalize_pairing_code(value):
+    """Canonical form of a typed code (case, spaces and dashes ignored), or None."""
+    if not isinstance(value, str) or len(value) > 64:
+        return None
+    if hex_id(value, 32):
+        return value
+    code = "".join(ch for ch in value.upper() if ch not in " -")
+    if len(code) == PAIRING_LENGTH and all(ch in PAIRING_ALPHABET for ch in code):
+        return code
+    return None
+
+
 def proposal_auth_message(feedback_id, envelope, expires, options=()):
     """Canonical ASCII fields. Device bearer is a session-scoped MAC key.
     Stage 36: owner options (if any) are covered by the MAC as a last line "options:a,b"."""
@@ -173,7 +197,7 @@ class Store:
                     envelope TEXT NOT NULL, payload BLOB NOT NULL, created INTEGER NOT NULL,
                     status TEXT NOT NULL DEFAULT 'queued', receipt TEXT NOT NULL DEFAULT '',
                     options TEXT NOT NULL DEFAULT '', choice TEXT NOT NULL DEFAULT '',
-                    origin TEXT NOT NULL DEFAULT 'agent',
+                    origin TEXT NOT NULL DEFAULT 'agent', note TEXT NOT NULL DEFAULT '',
                     PRIMARY KEY(session,id),
                     FOREIGN KEY(session,feedback) REFERENCES bridge_feedback(session,id));
                 CREATE TABLE IF NOT EXISTS bridge_project_patches(
@@ -191,7 +215,7 @@ class Store:
             """)
             # Stage 36 columns on a store created by an earlier version.
             columns = {r[1] for r in db.execute("PRAGMA table_info(bridge_patches)")}
-            for column, default in (("options", "''"), ("choice", "''"), ("origin", "'agent'")):
+            for column, default in (("options", "''"), ("choice", "''"), ("origin", "'agent'"), ("note", "''")):
                 if column not in columns:
                     db.execute("ALTER TABLE bridge_patches ADD COLUMN " + column + " TEXT NOT NULL DEFAULT " + default)
 
@@ -226,7 +250,7 @@ class Store:
 
     def create_pairing(self, token):
         """Agent grants a short-lived single-use device pairing capability."""
-        code = secrets.token_hex(16)
+        code = new_pairing_code()
         with self.transaction() as db:
             scope = self._scope(db, token, "agent")
             sid = scope["id"]
@@ -238,10 +262,11 @@ class Store:
             db.execute("DELETE FROM bridge_pairing WHERE session=?", (sid,))
             db.execute("INSERT INTO bridge_pairing VALUES(?,?,?)",
                        (digest(code.encode()), sid, expires))
-            return {"code":code,"expires":expires,"session":sid}
+            return {"code":code[:4]+"-"+code[4:],"expires":expires,"session":sid}
 
     def redeem_pairing(self, code, build, project):
-        require(hex_id(code,32) and hex_id(build,40) and hex_id(project,64),"pairing refused")
+        code = normalize_pairing_code(code)
+        require(code is not None and hex_id(build,40) and hex_id(project,64),"pairing refused")
         token = secrets.token_hex(32)
         with self.transaction() as db:
             row = db.execute("""SELECT s.*, p.expires AS pairing_expires FROM bridge_pairing p
@@ -330,6 +355,15 @@ class Store:
                 WHERE session=? ORDER BY created,id""",(sid,))
             return [dict(row) for row in rows]
 
+    def feedback_after(self, token, after=0):
+        """Feedback created after a cursor (unix seconds), oldest first: the wake-up/long-poll read model."""
+        require(number(after) and after>=0,"invalid cursor")
+        with self.transaction() as db:
+            sid = self._scope(db,token,"agent")["id"]
+            rows = db.execute("""SELECT id,epoch,serial,tick,revision,created FROM bridge_feedback
+                WHERE session=? AND created>? ORDER BY created,id""",(sid,after))
+            return [dict(row) for row in rows]
+
     def get_feedback(self, token, feedback_id, image=None):
         require(image in (None,"original","marked"),"invalid image selector")
         with self.transaction() as db:
@@ -340,8 +374,12 @@ class Store:
             require(row is not None,"feedback not found")
             return row[0] if image else dict(row)
 
-    def propose_patch(self, token, feedback_id, patch_id, kind, target, payload, options=None):
+    def propose_patch(self, token, feedback_id, patch_id, kind, target, payload, options=None, note=""):
         require(hex_id(patch_id,32) and kind in PATCH_KINDS and target_id(target),"unsupported patch")
+        # Optional short agent reply shown inline in MARKUP. Display text only: it is not part of
+        # the authenticated envelope and the device never interprets it.
+        require(isinstance(note,str) and len(note.encode("utf-8"))<=MAX_NOTE and
+                not any(ord(ch)<32 and ch not in "\n\t" for ch in note),"invalid note")
         chosen = ",".join(patch_options(options, kind))
         data = decode(payload,MAX_PATCH)
         with self.transaction() as db:
@@ -364,8 +402,8 @@ class Store:
             require(db.execute("SELECT COUNT(*) FROM bridge_patches WHERE session=?",(sid,)).fetchone()[0]
                     < MAX_PATCHES,"patch capacity reached")
             self._check_bytes(db,sid,len(data)+len(encoded))
-            db.execute("""INSERT INTO bridge_patches(session,id,feedback,envelope,payload,created,options)
-                       VALUES(?,?,?,?,?,?,?)""",(sid,patch_id,feedback_id,encoded,data,int(time.time()),chosen))
+            db.execute("""INSERT INTO bridge_patches(session,id,feedback,envelope,payload,created,options,note)
+                       VALUES(?,?,?,?,?,?,?,?)""",(sid,patch_id,feedback_id,encoded,data,int(time.time()),chosen,note))
             result = {"patch_id":patch_id,"status":"queued"}
             if chosen:
                 result["options"] = chosen.split(",")
@@ -374,14 +412,14 @@ class Store:
     def list_patches(self, token):
         with self.transaction() as db:
             sid = self._scope(db,token)["id"]
-            return [dict(r) for r in db.execute("""SELECT id,feedback,created,status,receipt,choice AS option,origin
+            return [dict(r) for r in db.execute("""SELECT id,feedback,created,status,receipt,choice AS option,origin,note
                 FROM bridge_patches WHERE session=? ORDER BY created,id""",(sid,))]
 
     def get_patch(self, token, patch_id):
         with self.transaction() as db:
             scope = self._scope(db,token,"device")
             sid = scope["id"]
-            row = db.execute("SELECT envelope,payload,status,feedback,options FROM bridge_patches WHERE session=? AND id=?",
+            row = db.execute("SELECT envelope,payload,status,feedback,options,note FROM bridge_patches WHERE session=? AND id=?",
                              (sid,patch_id)).fetchone()
             require(row is not None and row["status"]=="queued","patch not queued")
             envelope=json.loads(row["envelope"])
@@ -390,7 +428,7 @@ class Store:
             mac=hmac.new(token.encode("ascii"),proposal_auth_message(row["feedback"],envelope,expires,options),hashlib.sha256).hexdigest()
             return {"feedback_id":row["feedback"],"envelope":envelope,"payload":encode(row["payload"]),
                     "expires":expires,"mac":mac,"status":"proposal_only","requires_local_approval":True,
-                    "options":options}
+                    "options":options,"note":row["note"]}
 
     def report_patch(self, token, patch_id, status, receipt, option=""):
         """Terminal device receipt. Stage 36: with owner options the receipt names the chosen option:
