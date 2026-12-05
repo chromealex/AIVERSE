@@ -2157,3 +2157,28 @@ show improvement for sparse64 (~3.4x) and regressions for fire13/dense64;
 do not infer GPU timing or mobile FPS. Native GPU shader compile/execution,
 hybrid optical parity, scene/Studio, Android A05s and skill catalog NOT RUN.
 See Stage 3T handoff. Preserve optional fallback until actual GPU validation.
+
+## Functional volumes — Stage 3U multi-effect batch (2026-12-05)
+
+Use `GpuVolumeRenderer::drawFunctionalBatch` with an array of
+`functional::BatchSource{&definition, seconds, detailLevel, filtered}`.
+Definitions are borrowed only during submission; packets own resolved values.
+Limits: 8 sources, 128 active packed parts, 64 packed masks total. Reject
+invalid or excessive requests atomically; no silently dropped active effects.
+Each source retains its independent time, transport, soot controls, masks and
+LOD. The shared material, lights and RenderSettings define one HDR ray
+integral, with effect bounds rejection and optional adaptiveHotWeight ray
+bins. Shared GPU scope feedback can lower primary/shadow budgets but not
+individual source LOD. Use a distinct timingQualityKey for the batch.
+Batch path currently rejects enabled screenQuality, spatialFunctionCulling
+and global filtered LOD flags; choose LOD/filter explicitly in BatchSource.
+No scene tile grid, per-source spatial table, mixed gas/functional batch,
+automatic per-effect quality or scene/Studio integration yet. Existing
+single Functional/Hybrid/Grid paths retained. Separate lazily allocated
+fence-gated batch slots, no additional shader resource binding.
+CPU reference BatchField sums independent field coefficients before ray
+integration; it uses common full-detail shadow samples, not the existing
+single-field CPU shadow-tier cap. Standalone 44608 assertions PASS, actual
+CPU previews compare 3-effect shared and independent composition. Native
+Metal/Vulkan source compilation and execution, GPU timing, GLES/A05s,
+skill catalog and full CTest NOT RUN; no FPS or production readiness claim.
