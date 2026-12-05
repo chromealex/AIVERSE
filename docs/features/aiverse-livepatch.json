@@ -11,6 +11,7 @@
     "apps/client/main.cpp",
     "docs/agent-handoffs/aiverse-livepatch-stage28-acceptance-2026-12-05.md",
     "docs/agent-handoffs/aiverse-livepatch-stage29-prisma-graph-2026-12-05.md",
+    "docs/agent-handoffs/aiverse-livepatch-stage29-verified-2026-12-05.md",
     "docs/agent-handoffs/aiverse-livepatch-stage30-carry-over-2026-12-05.md",
     "docs/livepatch.md",
     "engine/agent_bridge/ProposalAuth.h",
@@ -121,7 +122,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 28 (2026-12-05, Linux GCC 13 Debug focused tree, synthetic bridge identity): livepatch_session, livepatch_material, livepatch_effect, markup_session, prisma_volume built and passed (5/5 CTest); python tests/agent_bridge 8 passed. GameClient.cpp, full client link, shader compile and GPU/device acceptance NOT RUN (queued on owner Mac). Stage 29 prisma_volume post-graph cases not run yet. Status stays not_run until an evidence report covers the full set.",
+      "note": "Real runs 2026-12-05. Linux GCC 13 Debug: livepatch_session, livepatch_material, livepatch_effect, markup_session, prisma_volume 5/5. Mac arm64 job 31 at 2f072cf14: prisma_volume (with Stage 29 cases), prisma_compositor, livepatch_session, livepatch_material, livepatch_effect, markup_session 6/6, and a Debug client with Agent Bridge built and linked. No evidence.py report yet, so status stays not_run; GPU/device acceptance not run.",
       "evidence": []
     },
     "handoff": {
