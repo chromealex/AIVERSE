@@ -277,3 +277,10 @@ Native authoritative ECS components/resources MUST register during setup via `Si
 ### Native schema upgrades and transactional load (2026-11-18)
 Register exact-version legacy component/resource readers only through `registerPersistentComponentMigration<T>` and `registerPersistentResourceMigration<T>`. Native ECS migration validates the ORIGINAL source field stream against the recorded checksum; never bypass checksums for an upgraded save. Do not hash registered ECS data twice in GameModule::hashState. Disk deserialize now restores Simulation-owned World/RNG/commands/players on invalid input; game-module private derived caches must use `addStateRestoredHook` and remain outside authoritative simulation state. See `docs/native-ecs-persistence.md` and `tests/ecs_native_persistence_test.cpp`. Native execution still requires CI proof.
 
+
+## Building functional modules (2026-12-05)
+Runtime open/close/toggle with speed for doors, gates, operable windows and the sliding roof is ECS state of
+`BuildingWorldRuntime`: canonical "building.scenes" v2 (direction + speed added, v1 migration), lockstep
+"building.lockstep" v2, derived per-tick `BuildingModuleEventLog`. Do not add a second door state store or
+mirror entity; read `moduleStates`/events and issue `makeModuleCommand`. Docs: docs/building-functional-recipes.md
+(Runtime functional modules), skill skills/world/aiverse-building-modules, manifest docs/features/building-runtime-modules.json.
