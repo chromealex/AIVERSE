@@ -379,7 +379,7 @@ void GameClient::applyLanguage(const std::string& tag, bool save) {
 Json GameClient::startRuntimeTextureMaterial(size_t type,size_t choice,size_t material,
         const Json& graph,const Json& overrides,const render::texture_graph::ResidentMaterialOptions& options){
 #if !defined(NDEBUG)
-    if(livePatchTextureActive_)throw std::runtime_error("LivePatch owns the texture graph slot");
+    if(livePatchAppearanceActive_)throw std::runtime_error("LivePatch owns the appearance slot");
 #endif
     if(!dev_||!gpuDeviceLease_.validFor(*dev_)||!inMatch()||runtimeTextureTask_)
         throw std::runtime_error("runtime texture target unavailable or request active");
@@ -1791,7 +1791,7 @@ bool GameClient::hostPaused() const {
 }
 bool GameClient::hostCanStep() const {
 #if !defined(NDEBUG)
-    if(pausedPresentation_||pausedPresentationFault_||livePatchTextureActive_)return false;
+    if(pausedPresentation_||pausedPresentationFault_||livePatchAppearanceActive_)return false;
 #endif
     return hostCanControl() && hostPaused_ && screen_ == Screen::Playing && !topDownPaused();
 }
@@ -1818,7 +1818,7 @@ bool GameClient::setHostSpeed(double speed) {
 }
 bool GameClient::setHostPaused(bool paused) {
 #if !defined(NDEBUG)
-    if(!paused&&(pausedPresentation_||pausedPresentationFault_||livePatchTextureActive_))return false;
+    if(!paused&&(pausedPresentation_||pausedPresentationFault_||livePatchAppearanceActive_))return false;
 #endif
     if (!hostCanControl()) return false;
     if (!paused) pendingHostSteps_ = 0;
@@ -1948,11 +1948,16 @@ void GameClient::captureMarkupContext(const render::Camera& camera,std::uint64_t
 
 #if !defined(NDEBUG)
 std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(livepatch::Kind kind) {
-    if(!canRenderPausedPresentation()||runtimeTextureTask_||livePatchTextureActive_)return {};
+    if(!canRenderPausedPresentation()||runtimeTextureTask_||livePatchAppearanceActive_)return {};
     if(kind==livepatch::Kind::Texture)
         return std::make_unique<livepatch::TextureGraphAdapter>(
             [this](livepatch::MaterialAddress a,const livepatch::TextureCandidate& candidate){
                 return prepareLivePatchTexture(a,candidate);
+            });
+    if(kind==livepatch::Kind::ShaderGraph)
+        return std::make_unique<livepatch::ShaderGraphAdapter>(
+            [this](livepatch::MaterialAddress a,const livepatch::ShaderCandidate& candidate){
+                return prepareLivePatchShader(a,candidate);
             });
     if(kind!=livepatch::Kind::Material)return {};
     return std::make_unique<livepatch::MaterialAdapter>(
@@ -1968,12 +1973,75 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
                 ?livepatch::Mutation::Done:livepatch::Mutation::Unchanged;
         });
 }
+std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchShader(
+        livepatch::MaterialAddress a,const livepatch::ShaderCandidate& candidate) {
+    using namespace livepatch;
+    using Status=render::Renderer3D::PipelineWarmStatus;
+    if(!canRenderPausedPresentation()||!dev_||!dev_->gpuHealthy()||
+       !gpuDeviceLease_.validFor(*dev_)||runtimeTextureTask_||livePatchAppearanceActive_||
+       !candidate.program||!compatibleLiveShader(*candidate.program))return {};
+    const auto graphStatus=runtimeTextureGraph_.status();
+    if(graphStatus.getBool("busy")||graphStatus.getBool("gpuTextureSetReady"))return {};
+    const auto id=candidate.identity;
+    auto original=view_.livePatchShaderMaterialCopy(a.type,a.choice,id);
+    if(!original||(original->shaderGraph&&!compatibleLiveShader(*original->shaderGraph)))return {};
+    auto replacement=*original;
+    replacement.shaderGraph=candidate.program;
+    replacement.graphSourcePins={};
+    for(auto& index:replacement.graphTextures)index=-1;
+    auto* const owner=sim_.get();
+    const auto tick=owner->tick();
+    const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(60);
+    auto safe=[this,owner,tick] {
+        return livePatchAppearanceActive_&&sim_.get()==owner&&sim_->tick()==tick&&
+            canRenderPausedPresentation()&&dev_&&dev_->gpuHealthy()&&gpuDeviceLease_.validFor(*dev_);
+    };
+    auto targetCurrent=[this,a,id,safe] {
+        if(!safe())return false;
+        const auto current=view_.graphMaterialTarget(a.type,a.choice,a.material);
+        return current&&current->identity.publication==id.publication&&current->identity.version==id.version;
+    };
+    // Retain original material/program and generation pins in the transaction.
+    // Warm both appearances on the existing renderer before any publication.
+    auto transaction=std::make_unique<TexturePreparation>(
+        [this,a,id,targetCurrent,deadline,old=*original,replacement] {
+            if(!targetCurrent()||std::chrono::steady_clock::now()>=deadline)return Preparation::Failed;
+            if(r3d_.hasPendingModelPipelineJobs())r3d_.pollPendingModelPipelineJobs();
+            const auto prior=view_.warmLivePatchShaderMaterial(a.type,a.choice,id,old);
+            if(prior==Status::Failed)return Preparation::Failed;
+            const auto next=view_.warmLivePatchShaderMaterial(a.type,a.choice,id,replacement);
+            if(next==Status::Failed)return Preparation::Failed;
+            return prior==Status::Ready&&next==Status::Ready?Preparation::Ready:Preparation::Pending;
+        },
+        [this,a,id,targetCurrent,replacement] {
+            if(!targetCurrent())return Mutation::Unchanged;
+            if(view_.warmLivePatchShaderMaterial(a.type,a.choice,id,replacement)!=Status::Ready)
+                return Mutation::Unchanged;
+            const bool ok=view_.restoreLivePatchMaterial(a.type,a.choice,id,replacement);
+            if(ok)runtimeTextureGraph_.invalidateOutputReuseReceipt();
+            return ok?Mutation::Done:Mutation::Unchanged;
+        },
+        [this,a,id,safe,old=std::move(*original)] {
+            if(!safe())return Mutation::Unchanged;
+            auto expected=id;++expected.version;
+            if(r3d_.hasPendingModelPipelineJobs())r3d_.pollPendingModelPipelineJobs();
+            if(view_.warmLivePatchShaderMaterial(a.type,a.choice,expected,old)!=Status::Ready)
+                return Mutation::Unchanged;
+            const bool ok=view_.restoreLivePatchMaterial(a.type,a.choice,expected,old);
+            if(ok)runtimeTextureGraph_.invalidateOutputReuseReceipt();
+            return ok?Mutation::Done:Mutation::Unchanged;
+        },
+        [this] {livePatchAppearanceActive_=false;});
+    livePatchAppearanceActive_=true;
+    return transaction;
+}
+
 std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchTexture(
         livepatch::MaterialAddress a,const livepatch::TextureCandidate& candidate) {
     using namespace livepatch;
     using namespace render::texture_graph;
     if(!canRenderPausedPresentation()||!dev_||!gpuDeviceLease_.validFor(*dev_)||
-       runtimeTextureTask_||livePatchTextureActive_)return {};
+       runtimeTextureTask_||livePatchAppearanceActive_)return {};
     const auto status=runtimeTextureGraph_.status();
     if(status.getBool("busy")||status.getBool("gpuTextureSetReady"))return {};
     auto original=view_.livePatchMaterialCopy(a.type,a.choice,candidate.identity);
@@ -1999,7 +2067,7 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchTexture(
     };
     auto work=std::make_shared<Work>();work->route=route;
     auto safe=[this,owner,tick]{
-        return livePatchTextureActive_&&sim_.get()==owner&&sim_->tick()==tick&&
+        return livePatchAppearanceActive_&&sim_.get()==owner&&sim_->tick()==tick&&
             canRenderPausedPresentation()&&dev_&&dev_->gpuHealthy()&&gpuDeviceLease_.validFor(*dev_);
     };
     auto targetCurrent=[this,a,id,safe] {
@@ -2068,13 +2136,13 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchTexture(
             return ok?Mutation::Done:Mutation::Unchanged;
         },
         [this,work,cancelGpu]{
-            if(!livePatchTextureActive_)return;
+            if(!livePatchAppearanceActive_)return;
             if(work->cpuStarted)livePatchCpuTexture_.cancel();
             try {cancelGpu();}
             catch(...){pausedPresentationFault_=true;}
-            livePatchTextureActive_=false;
+            livePatchAppearanceActive_=false;
         });
-    livePatchTextureActive_=true;
+    livePatchAppearanceActive_=true;
     if(route==TextureRoute::Gpu) {
         try {
             ResidentMaterialOptions options;
@@ -2210,7 +2278,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         r3d_.pollPendingModelPipelineJobs();
     if(inMatch()&&view_.automaticGraphImageCollectionEnabled()&&!runtimeTextureTask_
 #if !defined(NDEBUG)
-       &&!livePatchTextureActive_
+       &&!livePatchAppearanceActive_
 #endif
        ){
         const auto graphState=runtimeTextureGraph_.status();
