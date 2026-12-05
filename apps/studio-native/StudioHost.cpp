@@ -2010,6 +2010,8 @@ void StudioHost::tick() {
         sendEvent("document.changed", "");
         sendEvent("agent.changed", "");
     }
+    // AgentLink can change map/history without any new pointer sample.
+    reconcileSceneCapture();
     reapPreviewProjects();
     // An empty workspace has a provisional MapDoc. Only render a loaded project.
     if (session_->workspace().project.dir.empty()) return;
@@ -2439,6 +2441,11 @@ void StudioHost::frameAll() {
 void StudioHost::setPivotSnap(bool on) { if (preview_) onScene([&] { preview_->setPivotSnap(on); }); }
 void StudioHost::setTool(int tool) {
     if (!preview_ || tool < 0 || tool > 3) return;
+    // Toolbar snapshots often repeat the active tool. They must not retire
+    // renderer capture while the host still owns it.
+    if(int(onScene([&]{return preview_->transformTool();}))==tool)return;
+    if(sceneEditInput_.held()||!transformDragScope_.empty()||mouse_.active||wpDrag_.active)
+        cancelScenePointer();
     onScene([&] { preview_->setTransformTool(StudioScene::TransformTool(tool)); });
     static const char* names[4] = {"view", "move", "rotate", "scale"};
     sendEvent("viewport.tool", names[tool]);
@@ -3890,7 +3897,7 @@ void StudioHost::cancelScenePointer(){
     const auto st=mouse_;
     const bool transformActive=!transformDragScope_.empty();
     transformDragScope_.clear();
-    sceneEditInput_.cancel();sceneShortcuts_.cancel();sceneEditEpoch_.clear();mouse_={};sceneNavigation_.cancelMotion();
+    sceneEditInput_.cancel();sceneShortcuts_.cancel();sceneEditEpoch_.clear();sceneEditRevision_.clear();mouse_={};sceneNavigation_.cancelMotion();
     if(projectLoading_||!session_)return;
     setPivotSnap(false);
     if(session_->strokeCancel())sendEvent("document.changed","");
@@ -3909,12 +3916,24 @@ void StudioHost::cancelScenePointer(){
     wpDrag_={};
     if(st.spline||st.worldProcess||st.marquee||st.forest)rebuildOverlay();
 }
+bool StudioHost::reconcileSceneCapture(){
+    if(projectLoading_||!session_)return false;
+    if(!sceneEditInput_.held()&&transformDragScope_.empty())return true;
+    const auto scope=session_->graphDocumentScope();
+    const bool staleTransform=!transformDragScope_.empty()&&transformDragScope_!=scope.dump(-1);
+    // A brush owns its compound MapDoc edit and advances its own revision.
+    // Other pointer gestures are read-only until release and must not rebase.
+    const bool stalePointer=sceneEditInput_.held()&&
+        (sceneEditEpoch_!=scope.getStr("epoch")||
+         (mouse_.stroke?!session_->strokeActive():sceneEditRevision_!=scope.getStr("revision")));
+    if(staleTransform||stalePointer){cancelScenePointer();return false;}
+    return true;
+}
 void StudioHost::sceneMouse(int phase, int button, double x, double y, double dx, double dy, double w, double h, StudioSceneMods mods) {
     if(sceneNavigation_.touchActive())return;
     if(projectLoading_||!preview_||!session_||button<0||button>2||phase<0||phase>2||
        !finite({x,y,dx,dy,w,h})||w<2||h<2||w>20000||h>20000)return;
-    const auto epoch=session_->graphDocumentScope().getStr("epoch");
-    if(sceneEditInput_.held()&&sceneEditEpoch_!=epoch){cancelScenePointer();if(phase!=0)return;}
+    if(!reconcileSceneCapture()&&phase!=0)return;
     if(button!=0&&sceneEditInput_.held())return; // captured authored gesture is exclusive
     if(onScene([&]{return preview_->spectraDockMode();})){
         // FX owns its private camera; never dispatch map-authoring actions.
@@ -3929,8 +3948,11 @@ void StudioHost::sceneMouse(int phase, int button, double x, double y, double dx
         if(phase==0&&gesture.phase!=StudioSceneEditInput::Phase::Begin)return;
         if(phase==1&&gesture.phase==StudioSceneEditInput::Phase::Idle&&mouse_.active){cancelScenePointer();return;}
         if(phase==2&&gesture.phase!=StudioSceneEditInput::Phase::End)return;
-        if(phase==0)sceneEditEpoch_=epoch;
-        if(phase==2)sceneEditEpoch_.clear();
+        if(phase==0){
+            const auto scope=session_->graphDocumentScope();
+            sceneEditEpoch_=scope.getStr("epoch");sceneEditRevision_=scope.getStr("revision");
+        }
+        if(phase==2){sceneEditEpoch_.clear();sceneEditRevision_.clear();}
     }
     // Embedded VFX preview is *not* the game map. Its pointer input controls
     // its isolated camera only; never pick, sculpt, paint, select, drag or
@@ -4144,13 +4166,13 @@ bool StudioHost::sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, u
     StudioSceneShortcutInput::Sample shortcut;
     shortcut.key=physical;shortcut.down=down;shortcut.repeat=repeat;
     shortcut.shift=mods.shift;shortcut.ctrl=mods.ctrl;shortcut.alt=mods.alt;shortcut.command=mods.command;
-    shortcut.fly=fly;shortcut.brush=brushArmed();shortcut.captured=sceneEditInput_.held();
+    shortcut.fly=fly;shortcut.brush=brushArmed();shortcut.captured=sceneEditInput_.held()||!transformDragScope_.empty();
     shortcut.focusKey=physical==sceneNavigation_.keyboardBindings()[6];
     const auto action=sceneShortcuts_.resolve(shortcut);
     if(action==A::PivotOff){setPivotSnap(false);return true;}
     if(!down)return false;
     if(action==A::Cancel||action==A::BrushDisarm){
-        if(sceneEditInput_.held()){cancelScenePointer();return true;}
+        if(sceneEditInput_.held()||!transformDragScope_.empty()){cancelScenePointer();return true;}
         if(!scenePickerToken_.empty()){finishScenePick(Json::object());mouse_={};return true;}
         if(forestPlantArm_.isObject()){
             forestPlantArm_=Json{};mouse_={};onScene([&]{preview_->setForestDragPreview(Json{});});
@@ -4885,8 +4907,8 @@ Json StudioHost::viewportInput(const Json& input) {
         const auto next=natureLayers_.patched(input,false);
         if(next!=natureLayers_)nextNatureSample_=0;
         natureLayers_=next;
+        for(int i=0;i<4;++i)if(t==names[i])setTool(i);
         onScene([&] {
-            for (int i = 0; i < 4; ++i) if (t == names[i]) preview_->setTransformTool(StudioScene::TransformTool(i));
             if (realBool("local")) preview_->setLocalSpace(input["local"].boolean());
             preview_->setNatureLayers(natureLayers_);
             if (realBool("worldAxes")) preview_->setWorldAxes(input["worldAxes"].boolean());
@@ -5430,7 +5452,7 @@ bool StudioHost::handleHostMethod(const Json& req) {
     if(method=="studio.evolveLayer")return answer([&]{
         const auto next=wpLiveOptions_.patched(params);
         if(next.live&&next.forest&&forestPlantArm_.isObject()){
-            forestPlantArm_=Json{};mouse_={};if(preview_)onScene([&]{preview_->setForestDragPreview(Json{});});
+            cancelScenePointer();forestPlantArm_=Json{};if(preview_)onScene([&]{preview_->setForestDragPreview(Json{});});
             Json cancelled=Json::object();cancelled.set("cancelled",Json::fromBool(true));sendEventPayload("planetForest.planted",cancelled);
         }
         if(next!=wpLiveOptions_){
@@ -6088,6 +6110,7 @@ bool StudioHost::handleHostMethod(const Json& req) {
     return false;
 }
 void StudioHost::afterSessionReply(const Json& req, const Json& reply) {
+    reconcileSceneCapture();
     if (reply.has("error")) return;
     const std::string method = req.getStr("method");
     if(method=="studio.openProject"||method=="studio.openMap"||method=="studio.newMap"||method=="studio.hubOpen"||method=="studio.hubCreate"){
@@ -6524,6 +6547,8 @@ void StudioHost::handleMessage(const std::string& json,StudioPreviewWebOwners::V
             buildingGraphOverlayScene_=0;session_->setBuildingGraphReader({});game_->stop();wpLiveSnapshot_=Json();wpLivePlanetMapPath_.clear();rebuildOverlay();
         }
         if (projectLoading_ && method != "studio.viewportRect") { sendError(req["id"], "Project is loading"); return; }
+        // handleHostMethod has already completed the close confirmation.
+        if(method=="studio.openMap"||method=="studio.newMap")cancelScenePointer();
         Json reply;
         if (method == "studio.assetThumbnail" && req["id"].isNumber()) {
             reply = Json::object();
@@ -6544,8 +6569,8 @@ void StudioHost::handleMessage(const std::string& json,StudioPreviewWebOwners::V
                     if(session_->sceneBrush().armed)throw std::runtime_error("Disarm the Scene brush before entering globe mode");
                     editor::planet_caves::validateAnchor(ws.map.data,{body,0,{}, {},100});
                 }
+                cancelScenePointer();
                 onScene([&]{preview_->setCaveGlobe(body,ws.project.dir,ws.map.path);});
-                mouse_={};
             }
             reply.set("result",onScene([&]{return preview_->cavernsPreview(params);}));
         } else if (method == "studio.textureReadback" && req["id"].isNumber()) {

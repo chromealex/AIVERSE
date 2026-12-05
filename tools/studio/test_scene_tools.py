@@ -87,6 +87,24 @@ class SceneToolsContract(unittest.TestCase):
         self.assertNotIn("if(selectedOrientedCollider_)d.expectedRevision", scene)
         self.assertIn("if(st.move||transformActive)preview_->clearTransformPreview();", host)
 
+    def test_capture_lifecycle_reconciles_external_edits_and_tool_switches(self):
+        host = read("apps/studio-native/StudioHost.cpp")
+        scene = read("apps/studio-native/StudioScene.cpp")
+        begin = host.index("bool StudioHost::reconcileSceneCapture()")
+        end = host.index("void StudioHost::sceneMouse(", begin)
+        guard = host[begin:end]
+        self.assertIn("sceneEditEpoch_!=scope.getStr", guard)
+        self.assertIn("mouse_.stroke?!session_->strokeActive():sceneEditRevision_!=scope.getStr", guard)
+        self.assertIn("if(staleTransform||stalePointer){cancelScenePointer();return false;}", guard)
+        self.assertIn("if(!reconcileSceneCapture()&&phase!=0)return;", host)
+        self.assertIn("reconcileSceneCapture();\n    reapPreviewProjects();", host)
+        self.assertIn("reconcileSceneCapture();\n    if (reply.has", host)
+        self.assertIn("if(int(onScene([&]{return preview_->transformTool();}))==tool)return;", host)
+        self.assertIn("if(tool_==tool)return;", scene)
+        self.assertIn("if(t==names[i])setTool(i);", host)
+        self.assertIn("if(method==\"studio.openMap\"||method==\"studio.newMap\")cancelScenePointer();", host)
+        self.assertIn("shortcut.captured=sceneEditInput_.held()||!transformDragScope_.empty();", host)
+
 class WebRobustnessContract(unittest.TestCase):
     def test_property_field_hooks_before_early_returns(self):
         src = read("apps/studio-web/src/components/PropertyField.tsx")

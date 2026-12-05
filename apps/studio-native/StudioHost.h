@@ -326,7 +326,8 @@ private:
     StudioSceneNavigationInput sceneNavigation_;
     StudioSceneEditInput sceneEditInput_;
     StudioSceneShortcutInput sceneShortcuts_;
-    std::string sceneEditEpoch_;
+    bool reconcileSceneCapture(); // false after invalidating an outstanding gesture
+    std::string sceneEditEpoch_,sceneEditRevision_;
     std::string transformDragScope_; // native document identity and revision at capture
     double scenePadTime_=0;
     int scenePadIndex_=-1;

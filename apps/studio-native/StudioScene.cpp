@@ -600,7 +600,10 @@ StudioScene::StudioScene(std::unique_ptr<gfx::Device> device)
     camera_.pitch = 0.85f;
     camera_.yaw = 0.55f;
 }
-void StudioScene::setTransformTool(TransformTool tool) { tool_ = tool; clearTransformPreview(); }
+void StudioScene::setTransformTool(TransformTool tool) {
+    if(tool_==tool)return;
+    tool_=tool;clearTransformPreview();
+}
 void StudioScene::clearTransformPreview() { cancelPlanetRegionDrag(); cancelPlanetGravityDrag(); drag_ = TransformDrag{}; planetDragId_.clear(); planetDragPlacement_=Json{}; planetDragOriginal_=Json{}; }
 bool StudioScene::setBuildingPreview(
     std::unique_ptr<render::Model> next,std::string* error){
