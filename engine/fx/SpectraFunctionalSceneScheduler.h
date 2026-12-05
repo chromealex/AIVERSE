@@ -1,6 +1,7 @@
 // Native presentation registry and bounded camera admission. No ECS handles or simulation authority.
 #pragma once
 #include "SpectraFunctionalBatchTiles.h"
+#include "SpectraFunctionalAssetTypes.h"
 #include <map>
 #include <string>
 #include <vector>
@@ -10,12 +11,6 @@ struct SceneFunctionalSource {
     uint32_t revision=0;
     float3 anchor{};
     float scale=1;
-};
-struct SceneFunctionalAsset {
-    Definition definition;
-    float priority=1,level=3;
-    bool filtered=false;
-    bool valid()const{return definition.valid()&&volume::between(priority,.01f,100)&&volume::between(level,0,3);}
 };
 struct SceneFunctionalStats {
     size_t tracked=0,inactive=0,invalid=0,candidates=0,visible=0,admitted=0,deferred=0;
