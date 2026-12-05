@@ -677,6 +677,15 @@ public:
         result.set("volume",Json::fromBool(bool(volumeGrid_)||bool(functionalVolume_)));
         result.set("functionalVolume",Json::fromBool(bool(functionalVolume_)));
         result.set("functionalParts",Json::number(int64_t(functionalVolume_?functionalVolume_->definition.count:0)));
+        if(functionalVolume_){
+            spectra::functional::GpuProgram program;
+            const bool packed=!functionalCleared_&&spectra::functional::compileGpuProgramContinuous(functionalVolume_->definition,float(timeTicks_)*kStep,functionalVolume_->level,program);
+            result.set("functionalActiveParts",Json::number(int64_t(packed?program.count:0)));
+            result.set("functionalMasks",Json::number(int64_t(functionalVolume_->definition.maskCount)));
+            result.set("functionalLevel",Json::number(double(functionalVolume_->level),3));
+            result.set("functionalPrimaryCap",Json::number(int64_t(96)));
+            result.set("functionalShadowCap",Json::number(int64_t(2)));
+        }
         result.set("volumeCoupling",Json::fromBool(coupling_.active()));
         result.set("hybrid",Json::fromBool(bool(volumeGrid_)&&hasParticles_));
         result.set("volumeRendered",Json::fromBool(volumeRendered_));
