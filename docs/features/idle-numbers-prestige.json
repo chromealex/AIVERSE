@@ -3,10 +3,35 @@
   "id": "idle-numbers-prestige",
   "owner": "gameplay",
   "changed_paths": [
-    "libraries/include/aiverselib/strategy/BigNumber.h"
+    "CMakeLists.txt",
+    "apps/editor/core/NumberOps.cpp",
+    "apps/editor/core/NumberOps.h",
+    "apps/editor/core/Workspace.cpp",
+    "apps/studio-native/StudioTools.h",
+    "apps/studio-web/src/panels/toolPanels.ts",
+    "docs/agent-handoffs/idle-numbers-prestige-implementation.md",
+    "docs/agent-handoffs/idle-numbers-prestige-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/capability-status.json",
+    "docs/devlog/systems.json",
+    "docs/features/idle-numbers-prestige.json",
+    "docs/strategy-libraries.md",
+    "libraries/catalog.json",
+    "libraries/include/aiverselib/mechanics/prestige/Persistence.h",
+    "libraries/include/aiverselib/mechanics/prestige/PrestigeData.h",
+    "libraries/include/aiverselib/mechanics/prestige/PrestigeLayers.h",
+    "libraries/include/aiverselib/strategy/BigNumber.h",
+    "libraries/include/aiverselib/strategy/Persistence.h",
+    "skills/catalog.json",
+    "skills/core/aiverse-big-numbers/SKILL.md",
+    "skills/gameplay/aiverse-prestige-layers/SKILL.md",
+    "tests/idle_numbers_mcp.py",
+    "tests/libraries/CMakeLists.txt",
+    "tests/libraries/prestige_tests.cpp",
+    "tests/libraries/strategy_tests.cpp"
   ],
   "traits": {
-    "editable": true,
+    "editable": false,
     "simulation": true,
     "visible": false,
     "runtime": true
@@ -14,98 +39,145 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "BigFloat + formatNumber in big-numbers 0.2.0; new prestige-layers package; read-only MCP ops. NOT RUN yet: queued on the Mac (container builds are disabled by owner instruction).",
+      "evidence": [
+        "libraries/include/aiverselib/strategy/BigNumber.h",
+        "libraries/include/aiverselib/mechanics/prestige/PrestigeLayers.h"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Extends the existing big-numbers owner instead of a parallel number type; prestige-layers is one package in one folder (mechanics/prestige/) with its own Persistence.h; engine includes no library header (check_layers OK); meta research prestige stays the server-side owner.",
+      "evidence": [
+        "libraries/catalog.json",
+        "docs/strategy-libraries.md"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Public C++ headers: strategy::BigFloat, formatNumber, numberFormatFor, applyNumberOverrides; mechanics::PrestigeGraph, prestigeFromJson, savePrestige/loadPrestige, storePrestige/restorePrestige.",
+      "evidence": [
+        "libraries/include/aiverselib/strategy/BigNumber.h",
+        "libraries/include/aiverselib/mechanics/prestige/PrestigeLayers.h",
+        "libraries/include/aiverselib/mechanics/prestige/Persistence.h"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "aiverse-big-numbers rewritten for BigFloat and formatting; new aiverse-prestige-layers; catalog regenerated and checked.",
+      "evidence": [
+        "skills/core/aiverse-big-numbers/SKILL.md",
+        "skills/gameplay/aiverse-prestige-layers/SKILL.md"
+      ]
     },
     "mcp": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "number_format_preview and prestige_preview registered in editor core; stdio test tests/idle_numbers_mcp.py. NOT RUN yet: queued on the Mac (container builds are disabled by owner instruction).",
+      "evidence": [
+        "apps/editor/core/NumberOps.cpp",
+        "tests/idle_numbers_mcp.py"
+      ]
     },
     "studio": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Both ops added to the Studio Balance panel group (read-only by suffix). Live Studio run not done.",
+      "evidence": [
+        "apps/studio-native/StudioTools.h"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Library state lives in a native module NativeState blob; there is no scene object to inspect.",
       "evidence": []
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "BigFloat kind 11 in strategy/Persistence.h; prestige records with magic PRST, revision, canonical text, strict reload. Tests written. NOT RUN yet: queued on the Mac (container builds are disabled by owner instruction).",
+      "evidence": [
+        "libraries/include/aiverselib/mechanics/prestige/Persistence.h",
+        "tests/libraries/prestige_tests.cpp"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The prestige layer graph is data validated by the package (ordered layers, lower-layer edges); no node-editor graph family exists for it and none is added.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Workload to measure: 2000-tick determinism run in prestige_layers (cubic income adds, periodic prestiges). Ops are integer math on 18-digit mantissas; prestige allocates a state copy (atomicity), add/set allocate only for new keys. No timing measured yet.",
+      "evidence": [
+        "tests/libraries/prestige_tests.cpp"
+      ]
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Integer-only code; MSVC-safe (no __int128, UTF-8 suffixes escaped). NOT RUN yet: queued on the Mac (container builds are disabled by owner instruction).",
       "evidence": []
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "prestige-layers depends on big-numbers and aiverse_engine (Json, Archive); declared in libraries/catalog.json; libraries catalog check OK.",
+      "evidence": [
+        "libraries/catalog.json"
+      ]
     },
     "headless": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Library tests and the MCP stdio test run without GUI. NOT RUN yet: queued on the Mac (container builds are disabled by owner instruction).",
+      "evidence": [
+        "tests/libraries/prestige_tests.cpp",
+        "tests/idle_numbers_mcp.py"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "JSON definition and code recipe in the skill and docs/strategy-libraries.md.",
+      "evidence": [
+        "skills/gameplay/aiverse-prestige-layers/SKILL.md",
+        "docs/strategy-libraries.md"
+      ]
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "strategy_libraries (BigFloat, formatting), prestige_layers, idle_numbers_mcp. NOT RUN yet: queued on the Mac (container builds are disabled by owner instruction).",
+      "evidence": [
+        "tests/libraries/strategy_tests.cpp",
+        "tests/libraries/prestige_tests.cpp",
+        "tests/idle_numbers_mcp.py"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Initial and implementation handoffs.",
+      "evidence": [
+        "docs/agent-handoffs/idle-numbers-prestige-initial.md",
+        "docs/agent-handoffs/idle-numbers-prestige-implementation.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "docs/strategy-libraries.md section and capability I2 entry.",
+      "evidence": [
+        "docs/strategy-libraries.md",
+        "docs/capability-status.json"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No rendered surface; formatted text only appears in a game UI the game builds.",
       "evidence": []
     }
   },
   "integrations": {
-    "skills": [],
-    "mcp_tools": [],
+    "skills": [
+      "aiverse-big-numbers",
+      "aiverse-prestige-layers"
+    ],
+    "mcp_tools": [
+      "number_format_preview",
+      "prestige_preview"
+    ],
     "studio_panels": [],
     "studio_methods": []
   },
