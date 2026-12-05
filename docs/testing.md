@@ -32,6 +32,7 @@ The real command/output of every stage is logged under
 | `./run-tests.sh --filter '^(fps|ecs_.*)$'` | Target selected CTest; skip standalone |
 | `./run-tests.sh --build-dir "$BUILD_DIR"` | Use an existing external CMake directory on Mac |
 | `./run-tests.sh --jobs 4 --ctest-jobs 2` | Limit compilation/test concurrency |
+| `./run-tests.sh --debug-info full` | Debug info of the test build: `lines` (default, file:line backtraces, less compiler memory), `full`, `limited`, `none` |
 
 The default full mode deliberately runs expensive suites and may create extra builds using the temporary directory for ECS ON/OFF parity. It is a local
 desktop runner: mobile device smoke, GPU visual screenshots, Steam SDK and web
