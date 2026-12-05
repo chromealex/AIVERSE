@@ -345,7 +345,7 @@ private:
     void finishPreviewAttempt(livepatch::Result r,const std::string& id,const livepatch::Barrier& barrier) {
         using R=livepatch::Result;
         if(r==R::Preparing) {
-            status_="Preparing textures (CPU/GPU Auto); original material retained.";
+            status_="Preparing resource or compiling shader pipelines; original material retained.";
         } else if(r==R::Ok) {
             patchPreviewCaptured_=false;showPreview_=false;patchUsed_=true;
             refreshRequested_=true;status_="Patch preview published; capturing paused frame.";
@@ -374,7 +374,7 @@ private:
         if(action==PatchAction::CancelPreparation) {
             if(patchSession_.discard(barrier,patchActionId_)==R::Ok) {
                 bridge_.finishProposal(patchActionId_,"rejected");patchUsed_=true;
-                status_="Texture preparation cancelled; original material retained.";
+                status_="Patch preparation cancelled; original material retained.";
             } else status_="Preparation cancellation refused.";
             return;
         }
@@ -472,6 +472,7 @@ private:
             *text+="\nSupported live correction: Material; target material:TYPE:CHOICE:INDEX; payload UTF-8 JSON with exact publication/version strings, baseColor (linear RGB), roughness and metallic in [0,1]. Shared appearance, not a per-entity edit.\n";
             *text+="Supported texture correction: Texture; same material target; payload {publication,version,graph}. Texture Graph v1, size <=512, <=32 procedural nodes, outputs color, normal, metallicRoughness, ao, emissive. No external files or custom kernels. CPU/GPU Auto; supported procedural graphs can use CPU generation when resident GPU compute is unavailable.\n";
             *text+="Ready-made textures: Kind Texture, same target and exact publication/version; LPIMG1 binary packet via tools/agent_bridge/pack_texture.py, outer payload_base64. Opaque PBR only; PNG (JPEG for color/emissive), equal square 8..1024, 8 MiB encoded and 4 Mi texels aggregate. See docs/livepatch.md.\n";
+            *text+="ShaderGraph correction: Kind ShaderGraph; same material target and exact publication/version; payload {publication,version,graph}; material-domain Shader Graph v1, <=48 nodes, <=4 base texture samples, fragment outputs color, roughness, metallic, occlusion, emission, normal. Existing opaque PBR or compatible graph only; no external texture dependencies, vertex outputs or custom shader source. See docs/livepatch.md.\n";
         }
 #endif
         return text;
