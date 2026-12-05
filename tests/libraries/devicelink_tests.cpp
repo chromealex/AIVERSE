@@ -4,6 +4,7 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
+#include <tuple>
 
 #define CHECK(...) do { if (!(__VA_ARGS__)) { std::cerr << "DeviceLink check failed at line " << __LINE__ << ": " << #__VA_ARGS__ << '\n'; std::abort(); } } while (false)
 using namespace aiverse;
@@ -170,6 +171,23 @@ int main(int argc, char **argv) {
     CHECK((changes[1] == ZoneChange{"tag1", "R204", "C1", 6600}));
     CHECK((changes[2] == ZoneChange{"tag1", "C1", "", 22000}));
     CHECK(run() == changes);
+    // Snapshot and restore between batches give the same transitions as one long-running tracker.
+    {
+        ZoneConfig cfg{-95, 500, 6, 3000, 15000};
+        std::vector<ZoneChange> out;
+        std::vector<ZoneDeviceState> saved;
+        const std::vector<std::tuple<const char *, int, int64_t>> feed{{"gw-a", -60, 0}, {"gw-b", -63, 500}, {"gw-b", -50, 1000},
+            {"gw-a", -60, 2000}, {"gw-b", -50, 3500}, {"gw-b", -50, 5000}, {"gw-b", -50, 6600}};
+        for (auto &[rx, rssi, t] : feed) {
+            ZoneTracker z(cfg);
+            z.setReceiverZone("gw-a", "R204");
+            z.setReceiverZone("gw-b", "C1");
+            z.restore(saved);
+            if (auto c = z.observe("tag1", rx, rssi, t)) out.push_back(*c);
+            saved = z.snapshot();
+        }
+        CHECK(out.size() == 2 && out[0] == changes[0] && out[1] == changes[1]);
+    }
 
     std::cout << "DeviceLink: standard frames, profiles, envelopes and zones passed\n";
     return 0;

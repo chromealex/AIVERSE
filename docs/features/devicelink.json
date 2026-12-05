@@ -116,7 +116,7 @@
       "status": "pass",
       "note": "devicelink_tests (CTest library_devicelink) on Linux GCC -Werror -pedantic, recorded by tools/agents/evidence.py at 1d8fbbd4; also Clang and ASan/UBSan manually. macOS/Windows not run (see platforms).",
       "evidence": [
-        "docs/evidence/devicelink-stage1-linux.json",
+        "docs/evidence/devicelink-stage1b-linux.json",
         "tests/libraries/devicelink_tests.cpp"
       ]
     },
@@ -149,6 +149,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/devicelink-stage1-linux.json"
+    "docs/evidence/devicelink-stage1b-linux.json"
   ]
 }

@@ -25,6 +25,20 @@ struct ZoneChange {
     friend bool operator==(const ZoneChange &, const ZoneChange &) = default;
 };
 
+// Persistable tracker state, so a stateless host (a plugin called once per upload) can restore the tracker,
+// feed one batch and store it again with the same result as a long-running process.
+struct ZoneReceiverState {
+    std::string receiver;
+    int64_t smoothed = 0, lastMs = 0;
+    friend bool operator==(const ZoneReceiverState &, const ZoneReceiverState &) = default;
+};
+struct ZoneDeviceState {
+    std::string device, zone, candidate;
+    int64_t candidateSince = 0;
+    std::vector<ZoneReceiverState> receivers;
+    friend bool operator==(const ZoneDeviceState &, const ZoneDeviceState &) = default;
+};
+
 class ZoneTracker {
 public:
     explicit ZoneTracker(ZoneConfig c = {}) : config_(c) {}
@@ -52,6 +66,27 @@ public:
         auto it = devices_.find(device);
         if (it == devices_.end()) return std::nullopt;
         return decide(device, it->second, nowMs);
+    }
+
+    std::vector<ZoneDeviceState> snapshot() const {
+        std::vector<ZoneDeviceState> out;
+        for (auto &[id, d] : devices_) {
+            ZoneDeviceState s{id, d.zone, d.candidate, d.candidateSince, {}};
+            for (auto &[rx, r] : d.receivers)
+                if (r.seen) s.receivers.push_back({rx, r.smoothed, r.lastMs});
+            out.push_back(std::move(s));
+        }
+        return out;
+    }
+    void restore(const std::vector<ZoneDeviceState> &states) {
+        devices_.clear();
+        for (auto &s : states) {
+            auto &d = devices_[s.device];
+            d.zone = s.zone;
+            d.candidate = s.candidate;
+            d.candidateSince = s.candidateSince;
+            for (auto &r : s.receivers) d.receivers[r.receiver] = {r.smoothed, r.lastMs, true};
+        }
     }
 
 private:
