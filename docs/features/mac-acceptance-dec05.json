@@ -17,7 +17,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "tools/renderbench/rt_subsurface_check.py: back-lit subsurface sheet over the RT energy layout of rt_reflections_scene.py, measured with rt_reflection_energy.measure against the G1 band (0.85..1.15). Written on Linux, scene generation checked locally; renderbench run on Metal pending (Mac job 61).",
+      "note": "tools/renderbench/rt_subsurface_check.py: back-lit subsurface sheet over the RT energy layout of rt_reflections_scene.py, measured with rt_reflection_energy.measure against the G1 band (0.85..1.15). Written on Linux, scene generation checked locally; renderbench run on Metal pending (Mac job 65).",
       "evidence": [
         "tools/renderbench/rt_subsurface_check.py"
       ]
@@ -66,12 +66,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Mac Metal run pending (job 61-mac-acceptance-render).",
+      "note": "Mac Metal run pending (job 65-mac-acceptance-render).",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Mac Metal run pending (job 61-mac-acceptance-render).",
+      "note": "Mac Metal run pending (job 65-mac-acceptance-render).",
       "evidence": []
     },
     "dependencies": {
@@ -83,7 +83,7 @@
     },
     "headless": {
       "status": "not_run",
-      "note": "Mac Metal run pending (job 61-mac-acceptance-render).",
+      "note": "Mac Metal run pending (job 65-mac-acceptance-render).",
       "evidence": []
     },
     "examples": {
@@ -93,7 +93,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac Metal run pending (job 61-mac-acceptance-render).",
+      "note": "Mac Metal run pending (job 65-mac-acceptance-render).",
       "evidence": []
     },
     "handoff": {
