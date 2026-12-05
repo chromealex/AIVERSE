@@ -4,12 +4,19 @@
   "owner": "studio",
   "changed_paths": [
     "CMakeLists.txt",
+    "apps/client/ClientFx.h",
     "apps/client/GameClient.cpp",
     "apps/client/GameClient.h",
     "apps/client/MarkupDebugHost.h",
     "apps/client/main.cpp",
     "docs/livepatch.md",
     "engine/agent_bridge/ProposalAuth.h",
+    "engine/fx/FxInternal.h",
+    "engine/fx/FxLiveAppearance.h",
+    "engine/fx/FxRender.cpp",
+    "engine/fx/ParticleSystem.cpp",
+    "engine/fx/ParticleSystem.h",
+    "engine/livepatch/EffectPatch.h",
     "engine/livepatch/ImportedTexturePatch.h",
     "engine/livepatch/LivePatchSession.h",
     "engine/livepatch/LivePatchSettingsAdapter.h",
@@ -22,6 +29,7 @@
     "engine/view/game/GameLook.cpp",
     "engine/view/game/GameView.h",
     "skills/core/aiverse-hot-reload/SKILL.md",
+    "tests/livepatch/effect_patch.cpp",
     "tests/livepatch/livepatch_session.cpp",
     "tests/livepatch/material_patch.cpp",
     "tools/agent_bridge/pack_texture.py"
@@ -35,7 +43,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 7: authenticated bounded fragment material Shader Graph, existing renderer pipeline warmup and retained prior material rollback through same owner. No native GPU acceptance yet.",
+      "note": "Stage 8: authenticated SPECTRAFX Effect proposal for render-only tint/opacity/size of active eligible CPU billboard effects, exact definition publication/version and rollback. Full effect graph, GPU pools and volumetrics pending.",
       "evidence": []
     },
     "architecture": {
@@ -105,7 +113,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "livepatch_material extended for actual graph compiler, rejected domains/assets/vertex outputs and synthetic async lifecycle. Not compiled or run.",
+      "note": "Headless livepatch_effect fixture added to check real CPU owner state preservation and stale identities; not compiled or run.",
       "evidence": []
     },
     "handoff": {
