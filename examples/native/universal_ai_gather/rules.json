@@ -21,7 +21,7 @@
       "config": {
         "planning": {
           "schema": 1,
-          "tickCredits": 1796,
+          "tickCredits": 68876,
           "desiredPeriod": 1,
           "sharedBudget": {
             "planning": 128,
@@ -32,7 +32,9 @@
             "social": 0,
             "negotiation": 0,
             "organization": 256,
-            "intelligence": 65
+            "intelligence": 65,
+            "story": 16514,
+            "dialogue": 256
           },
           "definitions": [
             {
