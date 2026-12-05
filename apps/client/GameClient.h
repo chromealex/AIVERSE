@@ -50,6 +50,7 @@
 #include "engine/markup/MarkupSession.h"
 #include "engine/livepatch/MaterialPatch.h"
 #include "engine/livepatch/TextureAuto.h"
+#include "engine/livepatch/ShaderGraphPatch.h"
 #endif
 #include "engine/render/RenderDeviceLifetime.h"
 #include "engine/render/graph/TextureGraphGpuOwner.h"
@@ -292,11 +293,13 @@ private:
         std::vector<std::span<const render::Material>>& roots)const;
 #if !defined(NDEBUG)
     bool pausedPresentation_=false,pausedPresentationFault_=false;
-    bool livePatchTextureActive_=false;
+    bool livePatchAppearanceActive_=false;
     livepatch::CpuTextureJob livePatchCpuTexture_;
     std::uint64_t livePatchTextureGeneration_=0;
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchTexture(
         livepatch::MaterialAddress,const livepatch::TextureCandidate&);
+    std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchShader(
+        livepatch::MaterialAddress,const livepatch::ShaderCandidate&);
     bool markupContextRequested_=false;
     std::uint64_t markupContextEpoch_=0;
     std::optional<markup::SceneContext> markupContext_;
