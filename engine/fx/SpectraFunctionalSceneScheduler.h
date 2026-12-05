@@ -27,6 +27,7 @@ struct SceneFunctionalPlan {
     std::array<bool,kBatchEffects> filtered{};
     std::array<std::string,kBatchEffects> identities{};
     size_t count=0;
+    unsigned primarySteps=0,shadowSteps=0;
     SceneFunctionalStats stats{};
     // Construct borrowed pointers only after the plan is in its final location.
     std::array<BatchSource,kBatchEffects> sources()const{
@@ -79,7 +80,7 @@ public:
     bool plan(const render::mat4& vp,float3 camera,unsigned width,unsigned height,
               const ScreenQualityPolicy& policy,unsigned steps,unsigned shadows,SceneFunctionalPlan& out)const{
         if(!width||!height||!volume::bounded(camera,1e7f)||!policy.valid()||!steps||steps>128||shadows>8)return false;
-        struct Candidate {const Entry* entry;const SceneFunctionalAsset* asset;float seconds,level;unsigned parts,masks;bool visible;double score;};
+        struct Candidate {const Entry* entry;const SceneFunctionalAsset* asset;float seconds,level;unsigned parts,masks,steps,shadows;bool visible;double score;};
         std::vector<Candidate> candidates;candidates.reserve(entries_.size());
         SceneFunctionalPlan next;next.stats.tracked=entries_.size();
         for(const auto& kv:entries_){
@@ -90,18 +91,18 @@ public:
             if(!p.count){++next.stats.inactive;continue;}
             const bool visible=sceneFunctionalOnScreen(p.lo,p.hi,vp);
             const float pixels=projectedVolumePixels(p.lo,p.hi,vp,width,height);
-            float level=asset.level;
+            float level=asset.level;unsigned selectedSteps=steps,selectedShadows=shadows;
             if(policy.enabled){
                 ScreenQualityDecision q;
                 if(!chooseScreenQuality(policy,pixels,unsigned(std::ceil(level)),steps,shadows,{},q))return false;
-                level=std::min(level,q.detailLevel);
+                level=std::min(level,q.detailLevel);selectedSteps=q.steps;selectedShadows=q.shadowSteps;
                 if(level!=asset.level&&!compileGpuProgramContinuous(d,seconds,level,p)){++next.stats.invalid;continue;}
                 if(!p.count){++next.stats.inactive;continue;}
             }
             const auto delta=(p.lo+p.hi)*.5f-camera;
             const double distance=std::sqrt(double(render::dot(delta,delta)));
             const double score=asset.priority*(1.+std::min(double(pixels),4096.))/(1.+.01*distance);
-            candidates.push_back({&e,&asset,seconds,level,p.count,p.maskCount,visible,score});
+            candidates.push_back({&e,&asset,seconds,level,p.count,p.maskCount,selectedSteps,selectedShadows,visible,score});
             next.stats.visible+=visible;
         }
         next.stats.candidates=candidates.size();
@@ -118,6 +119,7 @@ public:
             next.definitions[i]=placed(c.entry->row,c.asset->definition);
             next.seconds[i]=c.seconds;next.levels[i]=c.level;next.filtered[i]=c.asset->filtered;
             next.identities[i]=c.entry->row.identity;next.stats.parts+=c.parts;next.stats.masks+=c.masks;
+            next.primarySteps=std::max(next.primarySteps,c.steps);next.shadowSteps=std::max(next.shadowSteps,c.shadows);
         }
         next.stats.admitted=next.count;out=std::move(next);return true;
     }
