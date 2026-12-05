@@ -120,20 +120,18 @@ public:
                 // Ordinal identities cannot survive structural document changes.
                 if(entity.id.empty())identity+=":"+std::to_string(doc.revision);
                 if(!ready_&&!initialize(device))return;
-                if(volumeWorld_.hasFunctionalAsset(source.effect)){
-                    if(!source.parameters.empty()){error_="Native functional source does not accept graph overrides";continue;}
+                if(!volumeWorld_.hasFunctionalAsset(source.effect)&&!define(source.effect))continue;
+                const auto* analytic=volumeWorld_.functionalAsset(source.effect);
+                const bool hasGas=volumeDefinitions_.count(source.effect)!=0;
+                // Pure functional files have no particle parameter schema.
+                // Mixed graph overrides belong to the existing particle branch.
+                const bool hasOther=schemas_.count(source.effect)!=0;
+                if(analytic&&!hasGas){
+                    if(!hasOther&&!source.parameters.empty()){error_="Pure functional source does not accept graph overrides";continue;}
                     const auto p=editor::authoredLocalTransform(entity).position;
                     functionalVolumes.push_back({identity,source.effect,source.revision,
                         {float(p.x.toDouble()),float(p.y.toDouble()),float(p.z.toDouble())},float(source.scale.toDouble())});
-                    continue;
-                }
-                if(!define(source.effect))continue;
-                if(volumeWorld_.hasFunctionalAsset(source.effect)){
-                    if(!source.parameters.empty()){error_="Functional source does not accept graph overrides";continue;}
-                    const auto p=editor::authoredLocalTransform(entity).position;
-                    functionalVolumes.push_back({identity,source.effect,source.revision,
-                        {float(p.x.toDouble()),float(p.y.toDouble()),float(p.z.toDouble())},float(source.scale.toDouble())});
-                    continue;
+                    if(!hasOther)continue;
                 }
                 std::array<float,8> values{};
                 if(!lib::mechanics::resolveSpectraSourceParameters(source,schemas_.at(source.effect),values)){
@@ -154,7 +152,7 @@ public:
                     spectra::volume::SceneVolumeSource row;
                     row.identity=identity;row.effect=source.effect;row.revision=source.revision;
                     row.anchor={float(p.x.toDouble()),float(p.y.toDouble()),float(p.z.toDouble())};
-                    row.asset=&it->second;
+                    row.asset=&it->second;row.analytic=analytic;
                     row.scale=float(source.scale.toDouble());
                     if(auto hybrid=hybridDefinitions_.find(source.effect);hybrid!=hybridDefinitions_.end()){
                         row.hybrid=&hybrid->second;
@@ -262,14 +260,15 @@ private:
         if(!fx::vfxgraph_detail::nameOk(name)){error_="Invalid SpectraFX asset name";return false;}
         const auto registerFunctional=[&](const spectra::functional::SceneFunctionalAsset& asset){
             if(!volumeWorld_.registerFunctionalAsset(name,asset)){error_="Functional asset registry rejected "+name;return false;}
-            functionalFileAssets_.insert(name);definitions_.insert(name);return true;
+            functionalFileAssets_.insert(name);return true;
         };
         std::string text;
         if(read("fx/functional/"+name+".functional.json",text)){
             if(text.size()>512u*1024u){error_="Functional asset exceeds 512 KiB";return false;}
             spectra::functional::SceneFunctionalAsset asset;
             if(!spectra::functional::readFunctionalAsset(Json::parse(text),asset,error_))return false;
-            return registerFunctional(asset);
+            if(!registerFunctional(asset))return false;
+            definitions_.insert(name);return true;
         }
         text.clear();
         if(!read("fx/graphs/"+name+".vfx.json",text)||text.size()>512*1024){
@@ -280,12 +279,14 @@ private:
         if(graph.getInt("version")!=2||!spectra::volume::compilePresentationGraph(graph,Json::object(),compiled,errors,fx::projectSdfReader(project_))){
             error_=errors.empty()?"Invalid SpectraFX graph: "+name:errors.front();return false;
         }
-        if(compiled.functionalVolume)return registerFunctional(compiled.functionalAsset);
+        const auto registerBranch=[&](){return !compiled.functionalVolume||registerFunctional(compiled.functionalAsset);};
+        if(compiled.functionalVolume&&!compiled.volume&&!compiled.particles){if(!registerBranch())return false;definitions_.insert(name);return true;}
         if(compiled.particleMaterial.enabled){
             spectra::InstanceParameterTable named;
             if(!spectra::loadInstanceParameterTable(compiled.particleGraph["instanceParameters"],named,errors)){
                 error_=errors.empty()?"Invalid SpectraFX parameter schema":errors.front();return false;
             }
+            if(!registerBranch())return false;
             if(compiled.volume){
                 hybridDefinitions_[name]={std::move(compiled.particleGraph),compiled.coupling,compiled.particleMaterial.depthAware};
                 volumeDefinitions_[name]=std::move(compiled.volumeAsset);
@@ -296,7 +297,7 @@ private:
             schemas_[name]=std::move(named);definitions_.insert(name);return true;
         }
         if(compiled.volume){
-            if(!compiled.particles){volumeDefinitions_[name]=std::move(compiled.volumeAsset);volumeOnly_.insert(name);schemas_[name]={};definitions_.insert(name);return true;}
+            if(!compiled.particles){if(!registerBranch())return false;volumeDefinitions_[name]=std::move(compiled.volumeAsset);volumeOnly_.insert(name);schemas_[name]={};definitions_.insert(name);return true;}
             graph=compiled.particleGraph;
         }
         auto& def=compiled.particleEffect;
@@ -305,6 +306,7 @@ private:
             error_=errors.empty()?"Invalid SpectraFX parameter schema":errors.front();return false;
         }
         if(compiled.coupling.active()){
+            if(!registerBranch())return false;
             schemas_[name]=std::move(named);definitions_.insert(name);
             hybridDefinitions_[name]={graph,compiled.coupling};
             volumeDefinitions_[name]=std::move(compiled.volumeAsset);return true;
@@ -313,6 +315,7 @@ private:
         if(!presenter_->bindGraphDataInterfaces(name,graph,errors)){
             error_=errors.empty()?"Invalid SpectraFX Data Interfaces":errors.front();return false;
         }
+        if(!registerBranch())return false;
         schemas_[name]=std::move(named);
         definitions_.insert(name);
         if(compiled.volume)volumeDefinitions_[name]=std::move(compiled.volumeAsset);
