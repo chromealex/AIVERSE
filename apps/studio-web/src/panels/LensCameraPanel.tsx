@@ -186,7 +186,7 @@ function CameraOptions({camera,normalized,onChange,presets,presetError}:{presets
     <details className="lens-optics"><summary>Camera rig</summary>
       <label className="lens-toggle"><input type="checkbox" checked={rig.enabled??true} onChange={e=>editRig({enabled:e.target.checked})}/>Rig enabled</label>
       <label>Rig mode<select className="au-input" value={rig.mode??0} onChange={e=>editRig({mode:Number(e.target.value)})}>
-        {['Static','Look at','Follow','Orbit','Rail','Chase','First person'].map((label,index)=><option value={index} key={label}>{label}</option>)}</select></label>
+        {['Static','Look at','Follow','Orbit','Rail','Chase','First person','Shoulder'].map((label,index)=><option value={index} key={label}>{label}</option>)}</select></label>
       <div className="lens-fields">{['X','Y','Z'].map((axis,i)=><NumberField key={axis} label={'Rig offset '+axis} value={(rig.offset??[0,2,-5])[i]} onValue={v=>{const offset=[...(rig.offset??[0,2,-5])];offset[i]=v;editRig({offset});}}/>)}</div>
       <div className="lens-fields">{([['distance','Distance',5],['yaw','Yaw (rad)',0],['pitch','Pitch (rad)',0],['smoothing','Smoothing',8]] as const).map(([key,label,base])=><NumberField key={key} label={label} value={rig[key]??base} onValue={v=>editRig({[key]:v})}/>)}</div>
       <label className="lens-toggle"><input type="checkbox" checked={rig.trackTarget??true} onChange={e=>editRig({trackTarget:e.target.checked})}/>Track target</label>

@@ -603,8 +603,20 @@ prototype draws the entire capped slot index array (dead slots emit
 degenerate quads); this is not a compacted or GPU-indirect renderer.
 Maximum pool is 4096 slots, with a maximum of 64 spawned per call.
 
-**GLSL source** is supplied for future Vulkan compute, but Vulkan
-`gfx::Device::supportsCompute` is not implemented in the current RHI.
+The dedicated `SpectraFxHybridEmitter` can request Vulkan with
+`SpectraFxExecutionPreference::Gpu` for world-space billboards, including
+ground bounce. This requires compute and writable RGBA32F textures.
+Auto retains CPU playback on Vulkan. GPU depth sorting and impact feedback
+still require Metal. The separate legacy pool described above retains
+its previous backend selection policy.
+
+In a hybrid emitter asset, set `"spawn": {"shape":"disc","radius":0.4,"rate":60}`
+to spread births evenly across a disc perpendicular to the emission direction.
+Use `ring` for the perimeter or `sphere` for a uniform volume. These shapes
+require a positive radius in world units. The default `point` uses zero radius
+and preserves the original seeded sequence. The shared scheduler samples each
+position before dispatch, including births along an emitter's movement path.
+
 GLES3/GL33/WebGL2 do not run the compute kernel, so the existing CPU
 particle renderer is used instead. Do not report those platforms as
 GPU-supported. The dedicated test
@@ -3618,6 +3630,15 @@ volumes and viewport timing. Public graph-v1 assets remain supported.
 
 
 Stage 121 exposes requested/active GPU-owned preview allocation, actual backend label, estimated alive, physical capacity, logical bytes, compaction and denial counters, replay compatibility and backend-neutral MCP eligibility aliases. No runtime verification performed. Historical sections describe earlier stage snapshots, not the current backend support matrix.
+
+## Flipbook borders
+
+When the renderer reports texture dimensions, sprite particles sample
+from the first to the last texel centre on each subdivided axis of a
+flipbook. This prevents bilinear filtering from pulling in another frame
+at close range. A fixed or random row also works on a single-column sheet.
+Separate sprites keep their supplied UV rectangle. For distant views,
+author mip levels with padding between frames where necessary.
 
 ## Layered fire and smoke preview (2026-11-24)
 

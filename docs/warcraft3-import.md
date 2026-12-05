@@ -220,8 +220,26 @@ retained in the `warcraft3` metadata. The current native MapDoc file stores
 2D positions; applying original Y (vertical) and per-instance scaling to live
 renderer instances still requires native Studio acceptance.
 
-Warcraft splat tiles, sharp cliffs, water levels and WPM pathing have source
-JSON but are **not** published into live TerraWeave/NEREID/nav data yet.
+### Native water, movement and object types
+
+Pass `--native-world` to `cli.py` or `install_scene.py` to convert W3E
+water into NEREID lake surfaces and WPM restrictions into terrain rows.
+Each map cell covers 4 × 4 pathing samples. Any blocked sample prevents
+walking or building as appropriate. Shallows can remain walkable. Without
+WPM, wet cells default to water only. Shorelines use cell centres, and
+level rectangles merge only along matching edges. The installer stops
+before registering a scene if it needs more than 64 surfaces. Flight
+restrictions and blight stay in the decoded data.
+
+The same option imports explicit unit hit points (`uhpm`) and movement
+speed (`umvs`, divided by 128) for generated model types. To reuse project
+behaviour, supply `--type-map bindings.json` with entries such as
+`{"doodad:LTlt":"tree","unit:hpea":"worker"}`. Each target must exist in
+the project's main rules file. For example, binding a tree to a native
+wood resource applies its existing footprint, gathering rules and view.
+An exact rawcode takes precedence over the base type. A binding replaces
+model lookup and never overwrites the project's type. Ownership stays
+neutral. Map scripts, splat textures and sharp cliffs require separate work.
 Runtime particles/ribbons and exact HD material parity remain unsupported.
 
 Unpacker archive discovery cannot enumerate protected MPQ entries absent from
