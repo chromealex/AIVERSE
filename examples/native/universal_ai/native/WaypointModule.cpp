@@ -1,5 +1,6 @@
 #include "WaypointModule.h"
 #include "CollectiveRoute.h"
+#include "RouteAnalysis.h"
 #include "engine/game/GameCore.h"
 #include <aiverselib/BehaviorAuthoredEcs.h>
 #include <aiverselib/BehaviorGameOrders.h>
@@ -30,7 +31,7 @@ class Waypoints final:public g::NativeModule {
 public:
     void setup(g::GameCore& game,Simulation& sim,g::NativeState&,const Json& config) const override {
         using namespace ai_data;
-        keys(config,"waypoints",{"planning","actors","authorizeCapture","learnedModel","livingWorld","onlineLearning"});
+        keys(config,"waypoints",{"planning","actors","authorizeCapture","learnedModel","livingWorld","onlineLearning","decisionAnalysis"});
         if (game.systems() || !game.rules().scriptedAI)
             throw std::invalid_argument("Waypoint demo requires the existing order capability and exclusive scripted AI seats");
         auto authored=readAiPlanning(required(config,"waypoints","planning"));
@@ -56,6 +57,12 @@ public:
         if(config.has("onlineLearning")&&config["onlineLearning"].type()!=Json::Type::Bool)
             fail("waypoints.onlineLearning","expected boolean");
         const bool online=config.getBool("onlineLearning");
+        if(config.has("decisionAnalysis")&&config["decisionAnalysis"].type()!=Json::Type::Bool)
+            fail("waypoints.decisionAnalysis","expected boolean");
+        const bool analysis=config.getBool("decisionAnalysis");
+        if(analysis&&(authored.sharedBudget->caps[static_cast<std::size_t>(AiChannel::Prediction)]<ai_waypoint_demo::routePredictionCredits||
+            authored.sharedBudget->caps[static_cast<std::size_t>(AiChannel::Counterfactual)]<aiReflectionCredits))
+            fail("waypoints.decisionAnalysis","prediction >= 128 and counterfactual >= 512 required");
         if(online&&(!hasLearned||authored.sharedBudget->caps[static_cast<std::size_t>(AiChannel::Learned)]<aiOnlineInferenceCredits))
             fail("waypoints.onlineLearning","pinned model and learned cap >= 512 required");
         if(hasLearned){
@@ -146,9 +153,10 @@ public:
         registerAiMemoryComponent(sim);
         registerAiPersonalityComponent(sim);
         if(online)registerAiOnlineLearningComponent(sim);
+        if(analysis){registerAiPredictionComponent(sim);registerAiCounterfactualComponent(sim);}
         // All bindings are immutable, reconstructed from mapPlaced at setup;
         // native module config participates in GameCore's save/hash identity.
-        sim.addSystem("demo.ai.observe",[bindings,model,collective,online,&game](Simulation& current){
+        sim.addSystem("demo.ai.observe",[bindings,model,collective,online,analysis,&game](Simulation& current){
             auto& w=current.world();const World& read=w;
             if(collective.group!=kNullEntity){
                 auto* p=w.tryGet<AiBudgetParticipant>(collective.group);
@@ -179,6 +187,7 @@ public:
                         observerDistance(read,b.actor,collective.observer),b.actor.packed()+1,!idle);
                 const bool arrived=lane&&p.visited<2 &&
                     (tr->pos-lane->points[p.visited]).xz().length()<=Fixed::fromRatio(3,4);
+                if(analysis)ai_waypoint_demo::observeRouteReflection(game,current,b,lane,idle);
                 // Reward the prior accepted movement only when its actual
                 // outcome is observable at the existing route owner barrier.
                 if(online&&b.learned){
@@ -206,7 +215,12 @@ public:
                 const bool consumed=stamp&&stamp->stamp.consumed&&stamp->stamp.revision==p.revision;
                 if (!ai_waypoint_demo::observe(p,true,idle,arrived,current.tick(),consumed)) continue;
                 if(b.learned){
-                    if(p.visited>=2)continue;
+                    if(p.visited>=2){
+                        if(analysis&&ai_waypoint_demo::routeReflectionNeedsSummary(read,b.actor)){
+                            participant->revision=p.revision;participant->sampleTick=current.tick();
+                        }
+                        continue;
+                    }
                     const auto* unit=read.tryGetConst<g::Unit>(b.actor);
                     const auto* state=read.resourceConst<g::GameState>();
                     if(!unit||!state)continue;
@@ -214,6 +228,9 @@ public:
                     for(std::size_t i=0;i<b.points.size();++i)
                         if(state->grid.passableAt(b.points[i],game.rules().types[unit->type].pathLayer))
                             mask|=std::uint32_t{1}<<i;
+                    // The owner knows the route order. Online exploration must
+                    // never repeatedly propose an action that cannot be accepted.
+                    if(online)mask&=std::uint32_t{1}<<(ai_waypoint_demo::desiredAction(p)-1);
                     if(!mask)continue;
                     *learned={model,{p.visited==0?1000:0,p.visited==1?1000:0,0,0,0,0,0,0},current.tick(),mask,true};
                 }else{
@@ -224,7 +241,10 @@ public:
             }
         });
         installAiAuthoredRuntime(sim,std::move(authored),capture,
-            [collective,&game](Simulation& current){prepareCollective(game,current,collective);});
+            [collective,bindings,analysis,&game](Simulation& current){
+                prepareCollective(game,current,collective);
+                if(analysis)ai_waypoint_demo::prepareRouteAnalysis(game,current,collective,bindings);
+            });
         if(collective.group!=kNullEntity)
             sim.world().add<AiBudgetParticipant>(collective.group,AiBudgetParticipant{aiChannelBit(AiChannel::Group)});
         for (const auto& b:bindings) {
@@ -250,8 +270,10 @@ public:
                     traits[static_cast<std::size_t>(AiTrait::Discipline)]=static_cast<std::uint16_t>(500+index*20);
                 }
             }
+            if(analysis){w.add<AiPredictionComponent>(b.actor);w.add<AiCounterfactualComponent>(b.actor);}
             w.add<AiBudgetParticipant>(b.actor,AiBudgetParticipant{aiChannelBit(b.learned?AiChannel::Learned:AiChannel::Planning)|
-                (member?aiChannelBit(AiChannel::Motivation):0u)});
+                (member?aiChannelBit(AiChannel::Motivation):0u)|
+                (analysis?(aiChannelBit(AiChannel::Prediction)|aiChannelBit(AiChannel::Counterfactual)):0u)});
             if(b.learned){
                 if(online)w.add<AiOnlineLearningComponent>(b.actor,AiOnlineLearningComponent{model,{}});
                 w.add<AiLearnedInputComponent>(b.actor,AiLearnedInputComponent{model});
@@ -263,7 +285,7 @@ public:
             w.add<AiDispatchComponent>(b.actor);
         }
         if(hasLearned)addAiLearnedSystem(sim,"ai.learned");
-        sim.addSystem("demo.ai.command",[bindings,collective,&game,capture,online](Simulation& current){
+        sim.addSystem("demo.ai.command",[bindings,collective,&game,capture,online,analysis](Simulation& current){
             for (std::size_t index=0;index<bindings.size();++index) {
                 const auto& b=bindings[index];
                 if (!eligible(game,current,b)) continue;
@@ -296,6 +318,7 @@ public:
                     // Receipt means accepted route request, NOT arrival. The
                     // project's topic 1 and joy impulse describe anticipation.
                     const auto& receipt=*delivery.receipt;
+                    if(analysis)ai_waypoint_demo::captureRouteReflection(current,b,receipt);
                     if(online&&b.learned){
                         const auto* learner=read.tryGetConst<AiOnlineLearningComponent>(b.actor);
                         if(learner)(void)recordAiLearningTrial(current,b.actor,learner->learning.revision,receipt.revision,receipt.action,

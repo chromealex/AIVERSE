@@ -32,8 +32,8 @@ AiRememberResult recordAiEpisode(Simulation& sim,Entity observer,std::uint64_t r
     auto& world=sim.world();
     const World& read=world;
     const auto* memory=read.tryGetConst<AiMemoryComponent>(observer);
-    if (!memory || !authorize(observer,event)) return AiRememberResult::Invalid;
     event.learnedAt=sim.tick();
+    if (!memory || !authorize(observer,event)) return AiRememberResult::Invalid;
     auto staged=memory->memory;
     const auto result=rememberAiEpisode(staged,revision,event,sim.tick());
     if (result==AiRememberResult::Invalid) return result;
