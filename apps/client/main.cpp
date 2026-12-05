@@ -107,6 +107,7 @@ int aiverseMain(int argc, char** argv) {
         [] { return g_client->pausedPresentationFault(); },
         {} // MARKUP owns and guards its own LivePatch session.
         ,[] { return g_client->markupReproPoint(); }
+        ,[]() -> std::optional<aiverse::markup::PerfFrame> { return g_client->markupPerfSnapshot(); }
         ,[](const std::filesystem::path& dir,const aiverse::markup::ReproPoint& at,std::string& error) {
             return g_client->writeMarkupRepro(dir,at,error);
         }

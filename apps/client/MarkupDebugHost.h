@@ -15,6 +15,7 @@
 #include "engine/markup/MarkupEdits.h"
 #include "engine/markup/MarkupRepro.h"
 #include "engine/markup/MarkupRedact.h"
+#include "engine/markup/MarkupPerf.h"
 #include "engine/render/CameraPng.h"
 #include <filesystem>
 #include <fstream>
@@ -45,6 +46,8 @@ public:
         // Repro bundle (explicit opt-in at save): marked frame point taken at
         // capture, before any edit; writer emits a replay ending exactly there.
         std::function<std::optional<markup::ReproPoint>()> reproPoint{};
+        // CPU render sections/draw calls of the frame just rendered.
+        std::function<std::optional<markup::PerfFrame>()> perfSnapshot{};
         std::function<std::optional<Replay>(const std::filesystem::path&,const markup::ReproPoint&,std::string&)> reproWrite{};
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         std::function<std::unique_ptr<livepatch::Adapter>(livepatch::Kind)> materialAdapter{};
@@ -116,6 +119,7 @@ public:
     // Return true when the frozen image replaces normal gameplay rendering.
     // Called inside the platform frame but before any render pass.
     bool frame(gfx::Device& dev, double dt) {
+        pollGpuTimeline(dev);
         if (!gate_.blocksGameplayInput()) {
 #if defined(AIVERSE_BRIDGE_ORIGIN)
             bridge_.update({},{}); // drain terminal receipt retries after resume
@@ -206,6 +210,12 @@ public:
         if (gate_.phase()!=markup::PauseGate::Phase::AwaitFrame || shot_ ||
             !authority_.paused()) return;
         tick_=authority_.tick();
+        perf_=authority_.perfSnapshot?authority_.perfSnapshot():std::nullopt;
+        if(perf_) {
+            perf_->serial=dev.frameSerial();
+            perf_->backend=dev.info().backend==gfx::Backend::Metal?"Metal":dev.info().backend==gfx::Backend::Vulkan?"Vulkan":"other";
+            perfWaitStarted_=std::chrono::steady_clock::now();
+        }
         reproPoint_=authority_.reproPoint?authority_.reproPoint():std::nullopt;
         sceneContext_=authority_.takeSceneContext ? authority_.takeSceneContext() : std::nullopt;
         opaqueReadback_=authority_.takeOpaqueContext ? authority_.takeOpaqueContext() : nullptr;
@@ -338,7 +348,7 @@ private:
         if (focused_ && authority_.restoreInput) authority_.restoreInput();
         shot_.reset();session_.invalidate();key_={};cleanupPending_=true;
         std::vector<std::uint8_t>().swap(original_);
-        sceneContext_.reset();pixelOwnership_.reset();opaqueReadback_.reset();reproPoint_.reset();includeRepro_=false;
+        sceneContext_.reset();pixelOwnership_.reset();opaqueReadback_.reset();reproPoint_.reset();includeRepro_=false;perf_.reset();
         redactions_.clear();redactStart_.reset();redactMode_=false;scrubTerms_.fill(0);
         refreshRequested_=false;refreshShot_.reset();previewKey_={};showPreview_=false;
 #if defined(AIVERSE_BRIDGE_ORIGIN)
@@ -619,6 +629,7 @@ private:
 #endif
         // Scrub developer-listed terms, absolute local paths and e-mail
         // addresses from every exported text (copy, bundle, bridge).
+        if(text&&perf_)*text+=markup::perfReport(*perf_);
         if(text)*text=markup::scrubText(*text,redactions_.terms());
         return text;
     }
@@ -628,6 +639,26 @@ private:
         // Paint-over regions apply to every exported image (copy, bundle, bridge).
         markup::applyRedactions(*image,redactions_.rects());
         return render::cameraEncodePngRgba8(image->width,image->height,image->rgba,png);
+    }
+    // Opt-in per capture: the device GPU pass timeline runs only around the
+    // paused frame MARKUP captures; results arrive a few frames later and
+    // are matched by device frame serial. Unsupported backends: unavailable.
+    void pollGpuTimeline(gfx::Device& dev) {
+        if(gate_.blocksGameplayInput()&&gate_.phase()==markup::PauseGate::Phase::AwaitFrame&&!shot_&&!gpuTimeline_)
+            gpuTimeline_=dev.enableGpuPassTimeline(true);
+        if(!gpuTimeline_)return;
+        bool done=!gate_.blocksGameplayInput();
+        if(perf_&&!perf_->gpuAvailable) {
+            for(auto& f:dev.takeGpuPassTimeline()) {
+                if(f.frame!=perf_->serial)continue;
+                std::vector<markup::PerfEntry> passes;
+                for(const auto& p:f.passes)passes.push_back({markup::perfLabel(p.label),p.ms});
+                perf_->gpu=markup::perfAggregate(passes);perf_->gpuFrameMs=f.frameMs;
+                perf_->gpuEncoders=f.encoders;perf_->gpuDropped=f.dropped;perf_->gpuAvailable=true;
+            }
+            done=done||perf_->gpuAvailable||std::chrono::steady_clock::now()-perfWaitStarted_>std::chrono::seconds(3);
+        } else done=done||bool(perf_)||bool(shot_)||key_.valid();
+        if(done){(void)dev.takeGpuPassTimeline();dev.enableGpuPassTimeline(false);gpuTimeline_=false;}
     }
     bool saveBundle(const markup::Annotation& a) {
         const auto text=taskText(a);
@@ -979,6 +1010,9 @@ private:
     std::optional<std::uint64_t> tick_,mapIndex_;
     std::optional<markup::SceneContext> sceneContext_;
     std::optional<markup::ReproPoint> reproPoint_;
+    std::optional<markup::PerfFrame> perf_;
+    std::chrono::steady_clock::time_point perfWaitStarted_;
+    bool gpuTimeline_=false;
     markup::Redactions redactions_;
     std::optional<markup::Point> redactStart_;
     bool redactMode_=false;

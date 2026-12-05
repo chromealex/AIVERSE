@@ -12,6 +12,7 @@
     "engine/markup/MarkupEdits.h",
     "engine/markup/MarkupImage.h",
     "engine/markup/MarkupOpaqueCapture.h",
+    "engine/markup/MarkupPerf.h",
     "engine/markup/MarkupPixelPicking.h",
     "engine/markup/MarkupPixelReadback.h",
     "engine/markup/MarkupRedact.h",
