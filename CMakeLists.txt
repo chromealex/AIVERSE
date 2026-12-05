@@ -6408,6 +6408,13 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiverse_renderbench)
     set(_lighting_auto_backend any)
     if(AIVERSE_PLATFORM STREQUAL "macos")
         set(_lighting_auto_backend gpu)
+        # Native Metal only: a fallback-only run must not certify dual RTTs.
+        add_test(NAME nereid_governor_metal_dual COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/render/verify_nereid_governor_transition.py
+            $<TARGET_FILE:aiverse_renderbench> ${CMAKE_BINARY_DIR}/nereid-governor-metal
+            --mode dual --require-all-dual)
+        set_tests_properties(nereid_governor_metal_dual PROPERTIES
+            LABELS "NEREID;Metal;GPU" RUN_SERIAL TRUE TIMEOUT 650)
     endif()
     add_test(NAME lighting_native_host COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/render/lighting_native_host.py

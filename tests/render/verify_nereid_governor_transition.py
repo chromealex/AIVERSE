@@ -48,11 +48,12 @@ def expected(sample):
     return (2 if down else 0), divisor, u*u*(3-2*u), step == 12
 
 
-def audit(rows, w, h, mode, require_dual=False):
+def audit(rows, w, h, mode, require_dual=False, require_all_dual=False):
     require(len(rows) >= 36, "missing measured frames")
     captures = []
     dual = 0
     dual_direction = {"down": 0, "up": 0}
+    requested_direction = {"down": 0, "up": 0}
     by_tier = {}
     for i, row in enumerate(rows):
         tier, div, weight, settled = expected(i)
@@ -71,13 +72,18 @@ def audit(rows, w, h, mode, require_dual=False):
         require(row["nereidReflectionDualRequested"] is requested, f"dual request at {i}")
         encoded = row["nereidReflectionDualEncoded"]
         require(type(encoded) is bool and (not encoded or requested), f"dual admission at {i}")
+        if requested:
+            requested_direction["down" if i < 20 else "up"] += 1
+        require(not require_all_dual or not requested or encoded, f"required dual frame fell back at {i}")
         if encoded:
             dual += 1
             dual_direction["down" if i < 20 else "up"] += 1
             other = 3 if div == 2 else 2
             require(row["nereidReflectionSecondaryWidth"] == max(w//other,16) and
                     row["nereidReflectionSecondaryHeight"] == max(h//other,16), f"secondary RTT at {i}")
-            require(0 < row["nereidReflectionDualPairBytes"] <= 16*1024*1024, f"pair budget at {i}")
+            pair_bytes = (max(w//div,16)*max(h//div,16) +
+                          max(w//other,16)*max(h//other,16))*16
+            require(row["nereidReflectionDualPairBytes"] == pair_bytes <= 16*1024*1024, f"pair budget at {i}")
         else:
             require(row["nereidReflectionDualPairBytes"] == 0 and
                     row["nereidReflectionSecondaryWidth"] == 0 and row["nereidReflectionSecondaryHeight"] == 0,
@@ -87,7 +93,9 @@ def audit(rows, w, h, mode, require_dual=False):
         if settled:
             by_tier.setdefault(tier, []).append(row)
     require(captures == [(i,i) for i in range(36)], "full cycle capture/sample identity incomplete")
-    require(not require_dual or all(n > 0 for n in dual_direction.values()), "dual route absent in one transition direction")
+    require(not (require_dual or require_all_dual) or all(n > 0 for n in dual_direction.values()), "dual route absent in one transition direction")
+    require(not require_all_dual or (mode == "dual" and dual_direction == requested_direction == {"down": 11, "up": 11}),
+            "strict dual cycle must encode all 22 requested frames")
     def metric(group, key):
         values = [r.get(key) for r in group]
         if not all(type(v) in (float,int) and math.isfinite(v) and v > 0 for v in values):
@@ -95,7 +103,8 @@ def audit(rows, w, h, mode, require_dual=False):
         return statistics.median(values)
     timings = {str(t): {"settledFrames": len(g), "cpuP50Ms": metric(g,"cpuFrameMs"),
                        "gpuP50Ms": metric(g,"gpuMs")} for t,g in by_tier.items()}
-    return captures, {"dualFrames": dual, "dualFramesByDirection": dual_direction, "settledTiming": timings}
+    return captures, {"dualFrames": dual, "dualFramesByDirection": dual_direction,
+                      "dualRequestedByDirection": requested_direction, "settledTiming": timings}
 
 
 def audit_adaptive(rows):
@@ -172,7 +181,36 @@ def self_test():
         pass
     else:
         raise AssertionError("no evidence must fail")
-    print("PASS governor transition and live-evidence audit (synthetic rows only)")
+    dual_rows = [dict(r) for r in rows]
+    for i, row in enumerate(dual_rows):
+        if 4 <= i < 15 or 20 <= i < 31:
+            div = row["nereidGovernorReflectionDivisor"]
+            other = 3 if div == 2 else 2
+            row.update(nereidReflectionDualRequested=True, nereidReflectionDualEncoded=True,
+                       nereidReflectionSecondaryWidth=320//other, nereidReflectionSecondaryHeight=180//other,
+                       nereidReflectionDualPairBytes=16*((320//div)*(180//div)+(320//other)*(180//other)))
+    require(audit(dual_rows,320,180,"dual",require_all_dual=True)[1]["dualFrames"] == 22,
+            "all requested dual frames")
+    fallback = [dict(r) for r in dual_rows]
+    fallback[9].update(nereidReflectionDualEncoded=False, nereidReflectionSecondaryWidth=0,
+                       nereidReflectionSecondaryHeight=0, nereidReflectionDualPairBytes=0)
+    require(audit(fallback,320,180,"dual",require_dual=True)[1]["dualFrames"] == 21,
+            "ordinary dual gate allows an explicit fallback")
+    try:
+        audit(fallback,320,180,"dual",require_all_dual=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("strict dual gate must reject fallback")
+    wrong_budget = [dict(r) for r in dual_rows]
+    wrong_budget[9]["nereidReflectionDualPairBytes"] -= 16
+    try:
+        audit(wrong_budget,320,180,"dual",require_all_dual=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("incorrect pair memory estimate must fail")
+    print("PASS governor transition, strict dual cycle and live-evidence audit (synthetic rows only)")
 
 
 def fixture(out):
@@ -214,8 +252,9 @@ def main():
     p.add_argument("output",type=Path)
     p.add_argument("--mode",choices=("fade","dual"),default="fade")
     p.add_argument("--require-dual",action="store_true")
+    p.add_argument("--require-all-dual",action="store_true",help="require all 22 actual dual reflection frames")
     args = p.parse_args()
-    require(not args.require_dual or args.mode=="dual","--require-dual needs --mode dual")
+    require(not (args.require_dual or args.require_all_dual) or args.mode=="dual","dual acceptance flags need --mode dual")
     out = args.output.resolve()
     out.mkdir(parents=True,exist_ok=True)
     sequence = out/"sequence"
@@ -249,7 +288,7 @@ def main():
     require("GL frame error" not in text and all(int(x)==0 for x in re.findall(r"pipelineFailures=(\d+)",text)),
             "native pipeline failure")
     endpoint = ppm(final)
-    captures, result = audit(data["frames"],endpoint[0],endpoint[1],args.mode,args.require_dual)
+    captures, result = audit(data["frames"],endpoint[0],endpoint[1],args.mode,args.require_dual,args.require_all_dual)
     images = [ppm(sequence/f"0-{i}.ppm") for i,_ in captures]
     endpoint_delta = mae(images[0],endpoint)
     steps = [mae(a,b) for a,b in zip(images,images[1:])]
