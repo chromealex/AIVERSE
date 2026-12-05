@@ -98,7 +98,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Platform-neutral C++ with no GPU calls. Stage 1: aiverse_tests and aiverse_client built on macOS (owner's Mac). No device run.",
+      "note": "Platform-neutral C++ with no GPU calls. aiverse_tests and aiverse_client built and the governor tests passed on macOS (owner's Mac). No Android/iOS device run.",
       "evidence": []
     },
     "dependencies": {
@@ -121,7 +121,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "lighting_quality_governor and the new lighting_quality_governor_absolute_materials (CPU only, synthetic frame times) passed on the owner's Mac for the stage-1 commit f81e32869 (31 checks, 0 failed; the whole aiverse_tests ctest aborted later in an unrelated known main test). The stage-2 change (30 fps floor) needs the Mac re-run queued in the stage-2 handoff.",
+      "note": "lighting_quality_governor and lighting_quality_governor_absolute_materials (CPU only, synthetic frame times) passed on the owner's Mac on 12e875890 (stage 2 + main merge): 35 checks, 0 failed; aiverse_client built. The full aiverse_tests run then hit the known main abort (fixed in main 0978cac6f, merged afterwards); re-run on the merged tree queued. No evidence report file recorded yet, so status stays not_run.",
       "evidence": []
     },
     "handoff": {

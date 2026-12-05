@@ -46,3 +46,13 @@ settings; expect `[quality] down` lines whenever a match stays under 30 fps for 
 ## Next
 
 Mac result of stage 2; device runs; evidence report; integration request.
+
+## Stage 2 result (owner's Mac, tested HEAD 12e875890 = stage 2 + main merge)
+
+- `aiverse_tests lighting_quality_governor`: `[ OK ] lighting_quality_governor`,
+  `[ OK ] lighting_quality_governor_absolute_materials`, `35 checks, 0 failed`.
+- `aiverse_client` built.
+- Full `ctest -R ^aiverse_tests$`: aborted after `mesh_builder_upload_releases_unpublished_vertex_buffer_on_index_failure`
+  (the known main abort in `terrain_map_water_authored_level_is_atomic_and_clears_on_switch`, fixed on main by
+  0978cac6f); both governor tests had passed earlier in the same run.
+- Then merged origin/main (with that fix) into the branch; a full `aiverse_tests` re-run on the merged tree is queued.
