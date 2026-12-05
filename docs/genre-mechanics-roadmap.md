@@ -340,3 +340,6 @@ Generate diverse valid plans by bounded reuse of existing GOAP search under expl
 
 ## Universal AI — LLM Bridge — IN PROGRESS (2026-12-05)
 Provider-neutral external model advisory bridge: explicitly authorized bounded numeric context and option vocabulary, detached host request and strict structured response, request identity and expiry fences, recorded server-owned command ingress, one-shot advisory consumption after fresh observation and existing shared credits. No model network calls in simulation, arbitrary tool execution or direct state authority. Provider transport and authenticated server binding remain explicit host responsibilities. Feature-first, acceptance deferred. Manifest: [ai-llm-bridge](features/ai-llm-bridge.json).
+
+## Universal AI — Evolution — IN PROGRESS (2026-12-05)
+Bounded population of abstract strategy parameters, verified comparable fitness trials, deterministic elite selection, crossover and mutation using existing portable RNG, explicit generation transition and owner-approved strategy binding. No biological trait evolution, entity spawning, immutable model mutation or execution permission changes. Shared Evolution advisory credits, persistent ECS and inspector. Feature-first, acceptance deferred. Manifest: [ai-evolution](features/ai-evolution.json).
