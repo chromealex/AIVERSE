@@ -78,7 +78,7 @@ export default function PreviewInputSettings(){
       {status&&<p role="status">{status}</p>}
       <details className="ptp__ctx" onToggle={e=>{if(e.currentTarget.open)void refreshDiagnostics();}}>
         <summary>Scene InputFlow diagnostics</summary>
-        <p className="ptp__hint">Native process lifetime counters. Rejected samples are never replayed. Overflow counts include only generation-validated notifications.</p>
+        <p className="ptp__hint">Native process lifetime admission counters. Accepted means generation/sequence validated, not necessarily an applied action. Rejected samples are never replayed. Overflow counts include only generation-validated notifications.</p>
         {diagnostics&&<>
           <p>Capture: {diagnostics.active?'Active':'Idle'}</p>
           {([['Accepted','accepted'],['Rejected','rejected'],['Owner conflicts','ownerConflicts'],

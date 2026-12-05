@@ -27,6 +27,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
   const captureSequence=useRef(0);
   const queueEpoch=useRef(0);
   const heldKeys=useRef(new Set<string>());
+  const pressedEdges=useRef(new Set<string>());
   const padNeedsNeutral=useRef(true);
   const pointerBusy=useRef(false);
   const flying = useRef(false);
@@ -129,7 +130,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
   const send = useCallback((params: Parameters<typeof invoke<'studio.viewportInput'>>[1]) =>
     invoke('studio.viewportInput', params).catch(console.warn), []);
   const resetPhysical=()=>{
-    heldKeys.current.clear();padIndex.current=null;padNeedsNeutral.current=true;
+    heldKeys.current.clear();pressedEdges.current.clear();padIndex.current=null;padNeedsNeutral.current=true;
     const captured=[...touchIds.current,...(drag.current?[drag.current.id]:[])];
     touchIds.current.clear();drag.current=null;flying.current=false;physicalButtons.current=0;setNavigationActive(false);
     // Drop DOM capture after clearing IDs so lostpointercapture cannot cancel
@@ -198,7 +199,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
   const queuePointer=(sample:ScenePointerRequest,start=false,renew=false)=>{
     if('cancel' in sample||pointerQueue.current.length>=128){
       ++queueEpoch.current;
-      const overflow=pointerQueue.current.length>=128;
+      const overflow=pointerQueue.current.length>=128||pointerQueue.current.some(entry=>entry.sample.captureOverflow===true);
       pointerQueue.current=[{sample:{kind:'scenePointer',cancel:true,...(overflow?{captureOverflow:true}:{})},start:false,renew:false,epoch:queueEpoch.current}];
       resetPhysical();
     }else pointerQueue.current.push({sample,start,renew,epoch:queueEpoch.current});
@@ -227,7 +228,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
     let frame=0;
     let lastTick=0;
     const focused=()=>!!element.current?.matches(':focus-within');
-    const clear=()=>{keys.clear();boost=alt=command=ctrl=false;lastTick=0;padIndex.current=null;touchIds.current.clear();};
+    const clear=()=>{keys.clear();pressedEdges.current.clear();boost=alt=command=ctrl=false;lastTick=0;};
     const updateModifiers=(event:KeyboardEvent)=>{boost=event.shiftKey;alt=event.altKey;command=event.metaKey;ctrl=event.ctrlKey;};
     const keyboard=(codes:string[],elapsedMs:number,shift:boolean)=>queuePointer({kind:'cameraPhysical',device:'keyboard',buttons:physicalButtons.current,alt,command,ctrl,shift,keys:codes,elapsedMs});
     const physicalKey=(event:KeyboardEvent)=>{
@@ -256,7 +257,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
       if(event.altKey&&key!=='escape')return;
       event.preventDefault();event.stopPropagation();
       if(key==='home')autoIso.current=false;
-      if(event.repeat&&!keys.has(key)&&key!=='['&&key!==']'&&key!=='bracketleft'&&key!=='bracketright')return;
+      if(event.repeat&&!pressedEdges.current.has(key))return;
       if(key==='escape'&&event.repeat)return;
       if(key==='escape'&&touchIds.current.size){
         keys.clear();queuePointer({kind:'scenePointer',cancel:true});return;
@@ -267,18 +268,20 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
         // the host. The native action decides which captured tool to cancel.
         ++queueEpoch.current;
         pointerQueue.current=[];
-        drag.current=null;flying.current=false;physicalButtons.current=0;
-        setNavigationActive(false);
+        resetPhysical();
       }
+      pressedEdges.current.add(key);
+      const edgeEpoch=queueEpoch.current;
       edge(event,true,key);
-      if(!touchIds.current.size&&!event.metaKey&&!event.ctrlKey&&!event.altKey&&(/^[a-z]$/.test(key)||ARROW_KEYS.has(key)))
+      if(edgeEpoch===queueEpoch.current&&!touchIds.current.size&&!event.metaKey&&!event.ctrlKey&&!event.altKey&&(/^[a-z]$/.test(key)||ARROW_KEYS.has(key)))
         keys.add(key);
     };
     const keyup=(event:KeyboardEvent)=>{
       const key=physicalKey(event);
       const removed=keys.delete(key);
+      const pressed=pressedEdges.current.delete(key);
       updateModifiers(event);
-      if(focused()&&accepted(key))edge(event,false,key);
+      if(pressed&&focused()&&accepted(key))edge(event,false,key);
       if(removed&&keys.size===0)void keyboard([],0,boost);
     };
     const blur=()=>{clear();queuePointer({kind:'scenePointer',cancel:true});};
@@ -350,7 +353,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
       }
     };
     frame=requestAnimationFrame(poll);
-    return()=>{cancelAnimationFrame(frame);padIndex.current=null;touchIds.current.clear();queuePointer({kind:'scenePointer',cancel:true});};
+    return()=>{cancelAnimationFrame(frame);queuePointer({kind:'scenePointer',cancel:true});};
   },[active,native,gpuReady,send]);
   const composite = () => native && document.documentElement.classList.contains('native-composite');
   const touchSample=(event:React.PointerEvent<HTMLElement>,phase:StudioPreviewTouch['phase'])=>{

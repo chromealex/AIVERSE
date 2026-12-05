@@ -152,6 +152,11 @@ class SceneToolsContract(unittest.TestCase):
         self.assertIn("element.current.releasePointerCapture(id)", web)
         self.assertIn("Scene InputFlow diagnostics", panel)
         self.assertIn("invoke('studio.sceneInput.get',{})", panel)
+        self.assertIn("pressedEdges.current.clear()", web)
+        self.assertIn("event.repeat&&!pressedEdges.current.has(key)", web)
+        self.assertIn("if(pressed&&focused()&&accepted(key))edge(event,false,key);", web)
+        self.assertIn("edgeEpoch===queueEpoch.current", web)
+        self.assertIn("entry.sample.captureOverflow===true", web)
 
 class WebRobustnessContract(unittest.TestCase):
     def test_property_field_hooks_before_early_returns(self):
