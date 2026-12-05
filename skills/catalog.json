@@ -5856,13 +5856,14 @@
       "package": "secret-state",
       "path": "skills/network/aiverse-secret-state/SKILL.md",
       "domain": "gameplay",
-      "summary": "Hidden information for authoritative servers: zones with visibility rules, per-seat opaque handles re-keyed on shuffle, reveal events, reconnect snapshots and commit/reveal rounds",
+      "summary": "Hidden information for authoritative servers: zones with visibility rules, per-seat opaque handles re-keyed on shuffle, reveal events, SHA-256 zone commitments, per-seat delta transport and reconnect snapshots over engine/net, and FNV or SHA-256 commit/reveal rounds",
       "side": "simulation",
       "runtime": "header",
       "target": "AIVERSE::lib_secret_state",
       "dependencies": [],
       "backendDependencies": [
-        "aiverse_engine"
+        "aiverse_engine",
+        "aiverse_pack"
       ],
       "requiresOwner": null,
       "source": "libraries/include/aiverselib/mechanics/SecretState.h",
@@ -5882,6 +5883,10 @@
         "reconnect",
         "server",
         "authority",
+        "sha256",
+        "commitment",
+        "delta",
+        "snapshot",
         "скрытая",
         "информация",
         "карты",

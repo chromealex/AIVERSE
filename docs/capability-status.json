@@ -746,7 +746,7 @@
       "area": "Скрытая информация и PvP карт",
       "scope": "Раздельные клиентские представления руки/колоды, commit/reveal для одновременных решений, таймеры, reconnect, deck legality",
       "acceptance": "Пакеты наблюдателя/соперника не содержат скрытых карт; reconnect не меняет RNG и порядок колоды",
-      "status": "partial",
+      "status": "core",
       "libraries": [
         "card-games",
         "card-runtime",
@@ -757,7 +757,7 @@
         "strategy_libraries",
         "library_policy_mechanics"
       ],
-      "gameReady": "Есть приватная проекция руки (card-runtime), зоны с правилами видимости, непрозрачные дескрипторы на игрока с перешифровкой при тасовке, события раскрытия, снимки для переподключения и раунды commit/reveal (secret-state). Осталось: транспорт в engine/net и криптографический хеш при недоверии к серверу.",
+      "gameReady": "Есть приватная проекция руки (card-runtime), зоны с правилами видимости, непрозрачные дескрипторы на игрока с перешифровкой при тасовке, события раскрытия и раунды commit/reveal (secret-state). Проекция каждого места и снимок для переподключения идут дельта-снимками engine/net (SecretSeatSender/SecretSeatReceiver): пакет места содержит только его проекцию, переподключение получает полный снимок и не меняет RNG, порядок колоды и версию. Скрытые зоны и одновременные решения закрываются обязательствами SHA-256 (zone commitments, SecureCommitRound), проверка при раскрытии. Тест library_policy_mechanics (secretTransport) проверяет критерий приёмки; шифрование соединения — SecureUdp engine/net.",
       "code": [
         "libraries/include/aiverselib/mechanics/SecretState.h"
       ]

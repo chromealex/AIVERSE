@@ -1905,19 +1905,21 @@ Boats and ships from assembled hull blocks with point buoyancy, water drag, thru
 
 Limits: Simplified rigid model (no wave slamming, no propeller wash); multi-seat network play is not verified here.
 
-### Secret state and commit/reveal (secret-state 0.1.0, K2)
+### Secret state and commit/reveal (secret-state 0.2.0, K2)
 
 `libraries/include/aiverselib/mechanics/SecretState.h`, target `AIVERSE::lib_secret_state`, skill `skills/network/aiverse-secret-state/SKILL.md`.
 
-Hidden information for authoritative servers: zones with visibility rules, per-seat opaque handles re-keyed on shuffle, reveal events, reconnect snapshots and commit/reveal rounds.
+Hidden information for authoritative servers: zones with visibility rules, per-seat opaque handles re-keyed on shuffle, reveal events, SHA-256 zone commitments, per-seat delta transport and reconnect snapshots over engine/net, and FNV or SHA-256 commit/reveal rounds.
 
-- Server: `addZone`, `placeObject` (collect RevealEvents), `shuffleZone`; send each seat only `projectForSeat(state, seat)`.
+- Server: `addZone`, `placeObject` (collect RevealEvents), `shuffleZone`; each seat only ever receives `projectForSeat(state, seat)`.
 - Clients refer to hidden objects by handle; the server maps them with `resolveHandle`.
-- Reconnect: send `snapshotForSeat` and continue from its version.
-- Simultaneous decisions: `CommitRound` with `submitCommit`, `submitReveal`, `resolveRound`; pass a cryptographic hash when the server is not trusted.
-- Persist SecretState (kind 222, server only) and CommitRound (kind 223).
+- Transport: `SecretSeatSender::packet(state, seat)` encodes that seat's view as an engine/net snapshot-delta packet (send it over `Conn::sendLatest`); the client decodes with `SecretSeatReceiver::receive` and acks the sequence, the server calls `acknowledge(seat, sequence)`.
+- Reconnect: server `reconnect(seat)` and client `reconnect()`; the next packet is the full `snapshotForSeat`. Projections never modify SecretState, so RNG input, deck order and version stay unchanged.
+- Hidden zones carry a SHA-256 `commitment` in each seat view. Keep the `revealZone(state, zone)` opening (e.g. right after a shuffle) and publish it at match end; clients check it with `verifyZoneReveal`.
+- Simultaneous decisions: `CommitRound` (FNV, trusted server) or `SecureCommitRound` (SHA-256 bound to round id and seat, 32-byte client salt from engine/net `secureRandom`) with `submitCommit`, `submitReveal`, `resolveRound`.
+- Persist SecretState (kind 222, server only; set `secret` from a cryptographic source), CommitRound (kind 223) and SecureCommitRound (kind 224).
 
-Limits: Transport and encryption belong to engine/net; the default FNV commitment is not cryptographic.
+Limits: Connection encryption belongs to engine/net (SecureUdp); the default FNV CommitRound and the 64-bit handle key are not cryptographic, use SecureCommitRound and zone commitments when the server is not trusted.
 
 ### Lip-sync from audio or text (lip-sync 0.1.0, A3)
 
