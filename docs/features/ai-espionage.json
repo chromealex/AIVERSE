@@ -1,0 +1,148 @@
+{
+  "schema": 1,
+  "id": "ai-espionage",
+  "owner": "shared behavior / fictional game intelligence",
+  "changed_paths": [
+    "libraries/include/aiverselib/BehaviorIntelligence.h",
+    "libraries/include/aiverselib/BehaviorIntelligenceEcs.h",
+    "libraries/include/aiverselib/BehaviorAdmission.h",
+    "libraries/include/aiverselib/BehaviorBudgetEcs.h",
+    "libraries/include/aiverselib/BehaviorData.h",
+    "libraries/include/aiverselib/BehaviorDiagnostics.h",
+    "docs/schemas/ai-authoring.schema.json",
+    "apps/studio-web/src/graphs/aiRuntimeSettings.ts",
+    "apps/studio-web/src/panels/AiLivingDiagnostics.tsx",
+    "libraries/catalog.json",
+    "skills/ai/aiverse-behavior/SKILL.md",
+    "docs/genre-mechanics-roadmap.md",
+    "skills/world/aiverse-society/SKILL.md",
+    "tools/skills/policy_aliases.json",
+    "skills/catalog.json",
+    "docs/features/ai-espionage.json",
+    "libraries/include/aiverselib/world/SocietyEcs.h",
+    "docs/features/ai-espionage.json",
+    "docs/agent-handoffs/ai-espionage-stage1-20261205.md"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Stage 1 bounded fictional report evidence, root deduplication, confidence decay and conflicting-claim estimates; optional SOCIETY disclosure filtering; owner integration pending.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Behavior and SOCIETY skills updated; all new AI keywords added to generator input and tracked catalog entry; full catalog regeneration/check deferred.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Existing graph operations support optional Intelligence cap; no new live tool.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Existing shared budget and read-only Runtime diagnostics support Intelligence; no dedicated authoring editor.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "ai.intelligence.evidence v1, opt-in society.disclosure.scope v1 and shared budget v6 with v1–v5 decoders; acceptance deferred.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "User explicitly deferred testing; no new tests or compilation run.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Stage 1 implementation and limitations documented.",
+      "evidence": [
+        "docs/agent-handoffs/ai-espionage-stage1-20261205.md"
+      ]
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": [
+        "docs/agent-handoffs/ai-espionage-stage1-20261205.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Feature-first; acceptance deferred.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-behavior",
+      "aiverse-society"
+    ],
+    "mcp_tools": [
+      "ai_graph_validate",
+      "ai_graph_get",
+      "ai_graph_set"
+    ],
+    "studio_panels": [
+      "ai_graph",
+      "runtime"
+    ],
+    "studio_methods": [
+      "studio.op",
+      "studio.gameInspect"
+    ]
+  },
+  "test_reports": []
+}

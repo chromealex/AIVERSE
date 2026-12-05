@@ -131,7 +131,18 @@ std::unique_ptr<Download> fetchHttp(const std::string& url, const std::string& d
 }
 
 namespace {
-size_t onBody(char* data, size_t size, size_t n, void* user) { static_cast<std::string*>(user)->append(data, size * n); return size * n; }
+struct ReplySink {
+    std::string* body;
+    std::size_t limit;
+};
+size_t onBody(char* data, size_t size, size_t n, void* user) {
+    auto& sink=*static_cast<ReplySink*>(user);
+    if(size && n>SIZE_MAX/size)return 0;
+    const auto bytes=size*n;
+    if(sink.limit && (sink.body->size()>sink.limit || bytes>sink.limit-sink.body->size()))return 0;
+    try {sink.body->append(data,bytes);}catch(...){return 0;}
+    return bytes;
+}
 size_t onHeader(char* data, size_t size, size_t n, void* user) { static_cast<std::string*>(user)->append(data, size * n); return size * n; }
 enum : int { kOptPostFields = 10015, kOptPostFieldSize = 60, kOptHttpHeader = 10023, kOptCustomRequest = 10036,
              kOptHeaderFunction = 20079, kOptHeaderData = 10029, kOptTimeoutMs = 155, kOptConnectTimeoutMs = 156, kOptNoBody = 44 };
@@ -143,6 +154,7 @@ bool httpRequest(const HttpCall& call, std::function<void(HttpReply)> done) {
         const Curl& c = curl();
         HttpReply r;
         std::string headers;
+        ReplySink sink{&r.body,call.maxReplyBytes};
         char err[256] = {0};
         void* h = c.init();
         void* list = nullptr;
@@ -157,12 +169,14 @@ bool httpRequest(const HttpCall& call, std::function<void(HttpReply)> done) {
         }
         c.setopt(h, kOptHttpHeader, list);
         c.setopt(h, kOptWriteFunction, &onBody);
-        c.setopt(h, kOptWriteData, &r.body);
+        c.setopt(h, kOptWriteData, &sink);
         c.setopt(h, kOptHeaderFunction, &onHeader);
         c.setopt(h, kOptHeaderData, &headers);
         c.setopt(h, kOptErrorBuffer, err);
         c.setopt(h, kOptNoSignal, 1L);
-        c.setopt(h, kOptFollowLocation, 1L);
+        if(c.setopt(h,kOptFollowLocation,call.forbidRedirects?0L:1L)!=0) {
+            c.cleanup(h);c.slistFree(list);r.error="redirect policy unavailable";done(std::move(r));return;
+        }
         c.setopt(h, kOptTimeoutMs, long(call.timeoutMs));
         c.setopt(h, kOptConnectTimeoutMs, long(call.timeoutMs < 10000 ? call.timeoutMs : 10000));
         c.setopt(h, kOptUserAgent, "AIVERSE/1");

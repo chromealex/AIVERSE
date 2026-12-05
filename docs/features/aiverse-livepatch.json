@@ -1,0 +1,144 @@
+{
+  "schema": 1,
+  "id": "aiverse-livepatch",
+  "owner": "studio",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/client/ClientFx.h",
+    "apps/client/GameClient.cpp",
+    "apps/client/GameClient.h",
+    "apps/client/MarkupDebugHost.h",
+    "apps/client/main.cpp",
+    "docs/livepatch.md",
+    "engine/agent_bridge/ProposalAuth.h",
+    "engine/fx/FxInternal.h",
+    "engine/fx/FxLiveAppearance.h",
+    "engine/fx/FxRender.cpp",
+    "engine/fx/ParticleSystem.cpp",
+    "engine/fx/ParticleSystem.h",
+    "engine/livepatch/EffectPatch.h",
+    "engine/livepatch/ImportedTexturePatch.h",
+    "engine/livepatch/LivePatchSession.h",
+    "engine/livepatch/LivePatchSettingsAdapter.h",
+    "engine/livepatch/MaterialPatch.h",
+    "engine/livepatch/PausedFrame.h",
+    "engine/livepatch/ShaderGraphPatch.h",
+    "engine/livepatch/TextureAuto.h",
+    "engine/livepatch/TextureGraphPatch.h",
+    "engine/view/AppearanceAssetRegistry.h",
+    "engine/view/game/GameLook.cpp",
+    "engine/view/game/GameView.h",
+    "skills/core/aiverse-hot-reload/SKILL.md",
+    "tests/livepatch/effect_patch.cpp",
+    "tests/livepatch/livepatch_session.cpp",
+    "tests/livepatch/material_patch.cpp",
+    "tools/agent_bridge/pack_texture.py"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Stage 8: authenticated SPECTRAFX Effect proposal for render-only tint/opacity/size of active eligible CPU billboard effects, exact definition publication/version and rollback. Stage 9 adds dedicated GPU/twin billboard multipliers and exact publication address; Stage 10 adds independent gas volume optical appearance; Stage 11 adds per-source shared GPU billboard appearance; Stage 12 adds independent volumetric particle graph optical appearance; Stage 13 adds GPU-owned procedural graph pool source tint/opacity; Stage 14 adds CPU-owned procedural graph pool source tint/opacity; Stage 15 adds expanded/generated material graph pool tint/opacity; Stage 16 adds coupled gas/particle optical appearance and paired draw verification; Stage 17 adds source-local future-birth rate/lifetime/speed; Stage 18 adds dedicated/twin/shared scheduler rate, distance rate, lifetime, speed and spread; Stage 19 adds bounded one-generation host-owned Spawn/Update VM migration; Stage 20 adds bounded repeated CPU/GPU-owned program migration and verified generation drain; Stage 21 adds cross-generation source tint/opacity and same-frame verification; Stage 22 adds compatible full v1/v2 graph replacement and additive stable parameter schema migration; Stage 23 adds bounded runtime particle VM scalar curves across CPU/Metal/Vulkan; Stage 24 adds deterministic legacy sizeOverLife/color/drag GPU curves; random/emitter-time ranges remain pending. Stage 25 adds PRISMA primary-view scalar/RGB tuning with encoded-pass verification; Stage 26 adds manual EV/mode and existing tone mapping operator toggle; Stage 27 adds bounded fixed-resolution transactional HDR/SDR scene-color switching; temporal/complex profile and post graph migration pending.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Existing HotReload skill documents CPU/GPU Auto; catalog verification pending.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Source only: standalone Debug primary game client; excludes unsupported sessions; no packaged or hardware acceptance.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Headless livepatch_effect fixture added to check real CPU owner state preservation and stale identities; not compiled or run.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-hot-reload"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

@@ -174,6 +174,11 @@ bool LineServer::authenticated(int client) const {
     return false;
 }
 
+uint64_t LineServer::authenticatedIdentity(int client) const {
+    for(const auto& c:conns_)if(int(c.fd)==client&&c.authenticated)return c.identity;
+    return 0;
+}
+
 bool LineServer::listen(int port) {
     if (fd_ >= 0 || port < 0 || port > 65535) return false;
     netInit();
@@ -213,7 +218,8 @@ std::vector<LineServer::Msg> LineServer::poll() {
         intptr_t c = intptr_t(::accept(fd_, nullptr, nullptr));
         if (c < 0) break;
         setNonBlocking(c);
-        conns_.push_back({c, {}});
+        if(nextIdentity_>=(uint64_t{1}<<62)){AIVERSE_CLOSE(c);continue;}
+        conns_.push_back({c,{},false,nextIdentity_++});
     }
     char buf[65536];
     for (size_t i = 0; i < conns_.size();) {

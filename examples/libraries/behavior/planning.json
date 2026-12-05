@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "tickCredits": 128,
+  "desiredPeriod": 1,
+  "definitions": [
+    {
+      "id": 1,
+      "kind": "goap",
+      "stateBudget": 32,
+      "workBudget": 128,
+      "actions": [
+        {
+          "id": 1,
+          "cost": 1,
+          "set": "1"
+        },
+        {
+          "id": 2,
+          "cost": 2,
+          "requires": {
+            "yes": "1"
+          },
+          "set": "2"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "kind": "htn",
+      "stateBudget": 32,
+      "workBudget": 128,
+      "root": 100,
+      "actions": [
+        {
+          "id": 1,
+          "cost": 1,
+          "set": "1"
+        },
+        {
+          "id": 2,
+          "cost": 2,
+          "requires": {
+            "yes": "1"
+          },
+          "set": "2"
+        }
+      ],
+      "methods": [
+        {
+          "id": 1,
+          "task": 100,
+          "subtasks": [
+            1,
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "kind": "tree",
+      "stateBudget": 32,
+      "workBudget": 128,
+      "actions": [
+        {
+          "id": 1,
+          "cost": 1,
+          "set": "1"
+        },
+        {
+          "id": 2,
+          "cost": 2,
+          "requires": {
+            "yes": "1"
+          },
+          "set": "2"
+        }
+      ],
+      "nodes": [
+        {
+          "kind": "sequence",
+          "children": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "intent",
+          "action": 1
+        },
+        {
+          "kind": "intent",
+          "action": 2
+        }
+      ]
+    }
+  ]
+}

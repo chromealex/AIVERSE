@@ -1,0 +1,9 @@
+# Agent Bridge Stage 20 / LivePatch Stage 19 — version-isolated Spawn/Update migration
+
+Branch feature/aiverse-agent-bridge. Base b8d35658a9c6fb62eb4fd7213371c8ea4dfdcb74. No main merge.
+
+Added program-effect exact source publication/version and bounded GPU VM program validation. Compatible host-owned source can allocate one private successor group with same authored schema/material and GPU budget; only future births route to it. Old particles continue old immutable program. Source carries/pose/params/emission retained; pre-birth rollback restores old route and retires empty successor via existing fence mechanism. Retired source private group drains via exact host ownership; selective kill covers both. One additional group/draw/dispatch, not in-place VM replacement. Excludes GPU-owned allocation, random stream, collision, active optical override, new parameter lanes, repeated migration and arbitrary topology; migrated sources temporarily not eligible for optical edits.
+
+Changed: engine/fx/SpectraGpuProgram.h, engine/fx/SpectraGpuParticles.h, engine/fx/SpectraGpuPoolWorld.h, engine/fx/SpectraGpuPoolWorld.cpp, engine/livepatch/EffectPatch.h, apps/client/ClientFx.h, apps/client/GameClient.h, apps/client/GameClient.cpp, apps/client/MarkupDebugHost.h, tests/livepatch/effect_patch.cpp, docs/livepatch.md, docs/agent-bridge.md, skills/core/aiverse-hot-reload/SKILL.md, docs/features/aiverse-livepatch.json, docs/features/aiverse-agent-bridge.json.
+
+Extended existing effect fixture for program parsing and GPU compatibility, new lane/unsupported stage rejection. Tests NOT RUN: no native compile, actual old/new particle program parity, budget refusal, rollback capture, source retirement or six-platform/catalog checks. Next: GPU-owned and repeated migration with multi-generation ownership/appearance, curves and PRISMA. Keep genre-neutral ownership and debug-only authenticated transport.

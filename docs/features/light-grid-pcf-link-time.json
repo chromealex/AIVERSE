@@ -1,0 +1,127 @@
+{
+  "schema": 1,
+  "id": "light-grid-pcf-link-time",
+  "owner": "render",
+  "changed_paths": [
+    "engine/render/LightShaders.h"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "The GLSL gridVisibility 6x6 B-spline PCF loop moves the outer-loop continue into the inner tap condition. The tap set is unchanged. The MSL copy is unchanged.",
+      "evidence": [
+        "docs/agent-handoffs/light-grid-pcf-link-time-initial.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "The fix changes the existing shader owner in place.",
+      "evidence": [
+        "docs/agent-handoffs/light-grid-pcf-link-time-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "No API change.",
+      "evidence": [
+        "docs/agent-handoffs/light-grid-pcf-link-time-initial.md"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new skill surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new mcp surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No on-disk contract changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "Chrome on Windows 11 (ANGLE D3D11), cold shader cache, skirmish: GL program builds 166.1 s -> 31.8 s, first map frame after 134.8 s -> 25.9 s.",
+      "evidence": [
+        "docs/agent-handoffs/light-grid-pcf-link-time-initial.md"
+      ]
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Web Release build: desktop Chrome on Windows 11, Safari on an iPad and an iPhone 8, Chrome on a Galaxy S7 and a Galaxy J5. Fork CI: web and Linux x64 gcc. Not run: Firefox, native GL/Vulkan/Metal, macOS.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency.",
+      "evidence": [
+        "docs/agent-handoffs/light-grid-pcf-link-time-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "The correction runs outside the headless simulation runner.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new examples surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "No automated test: link time depends on the browser's shader compiler. No scene with a static light grid was rendered, so no picture comparison was made.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Source revision, changed paths and verification limits are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/light-grid-pcf-link-time-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The shader comment at the change states why the outer loop has no continue.",
+      "evidence": [
+        "docs/agent-handoffs/light-grid-pcf-link-time-initial.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new publishing surface.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

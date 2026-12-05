@@ -65,6 +65,10 @@ export function onNativeEvent(listener: (event: string, payload: unknown) => voi
   for (const [event, last] of sticky) if (now - last.at < 4000) queueMicrotask(() => { if (listeners.has(listener)) listener(event, last.payload); });
   return () => listeners.delete(listener);
 }
+// Only the physical Scene FIFO is deadline-bound. Programmatic viewport
+// commands and long-running Studio RPC retain their existing contract.
+const SCENE_INPUT_RPC_TIMEOUT_MS = 1500;
+const SCENE_PHYSICAL_KINDS = new Set(['sceneCaptureAcquire','sceneCaptureHeartbeat','scenePointer','sceneKey','cameraDevice','cameraPhysical']);
 export async function invoke<M extends StudioMethod>(method: M, params: StudioParams[M]): Promise<StudioResult[M]> {
   const native = nativeHandler();
   if (!native) return mockInvoke(method, params);
@@ -72,10 +76,14 @@ export async function invoke<M extends StudioMethod>(method: M, params: StudioPa
     const id = nextId++;
     // Interactive native sheets wait for a person, including dirty-document prompts.
     const interactive = ['studio.openProject','studio.openMap','studio.newMap','studio.saveAs','studio.save','studio.assetImportPreview','studio.spectraPackageChoose','studio.wizardArt','studio.wizardCreate'].includes(method);
-    // No RPC timeout: the host answers every request (with an error if it fails), and long operations
-    // (generation, builds, a busy main thread while a project streams in) are legitimate. A very slow reply
-    // only leaves a note in the host log; the call keeps waiting and resolves when the answer comes.
-    const timer = interactive ? null : setTimeout(() => {
+    const physical = method === 'studio.viewportInput' &&
+      SCENE_PHYSICAL_KINDS.has((params as StudioParams['studio.viewportInput']).kind);
+    // Expire only input admission. Deleting the pending entry also makes a
+    // late reply harmless. A timeout does not prove native work did not run.
+    const timer = physical ? setTimeout(() => {
+      if(!pending.delete(id))return;
+      reject(new Error('Scene input RPC timed out'));
+    }, SCENE_INPUT_RPC_TIMEOUT_MS) : interactive ? null : setTimeout(() => {
       try { native.postMessage({ id: 0, method: 'studio.webDiagnostic', params: { message: `slow native reply (>30 s): ${method}` } }); }
       catch { /* diagnostics only */ }
     }, 30000);

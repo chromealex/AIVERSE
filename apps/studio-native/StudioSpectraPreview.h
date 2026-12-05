@@ -47,7 +47,7 @@ public:
             error_="Replay restore timed out";
         }
         if(action=="status")return status();
-        if(volumeGrid_&&(action.rfind("checkpoint",0)==0||action.rfind("replay",0)==0))
+        if((volumeGrid_||functionalVolume_)&&(action.rfind("checkpoint",0)==0||action.rfind("replay",0)==0))
             return transferStatus("Volume checkpoints and Replay are not supported yet");
         if(action=="replayCancel"){
             if(!replayPending())return transferStatus("No pending replay restore");
@@ -152,6 +152,23 @@ public:
             std::vector<std::string> errors;
             if(!spectra::volume::compilePresentationGraph(graph,Json::object(),checked,errors,snapshotReader))
                 return transferStatus(errors.empty()?"SpectraFX graph validation failed":errors.front());
+            // A pure functional field is time-addressable. Swap only the
+            // validated definition, preserving the existing renderer and clock.
+            if(input.has("preserveTime")&&input["preserveTime"].type()!=Json::Type::Bool)
+                return transferStatus("preserveTime must be boolean");
+            if(input.getBool("preserveTime")&&ready_&&functionalVolume_&&checked.functionalVolume&&
+               input.getBool("gpuBirthRandom",false)==authoredGpuBirthRandom_&&input.getBool("gpuOwnedAllocation",false)==authoredGpuOwnedAllocation_&&
+               (!input.has("gpuOwnedAllocation")||input["gpuOwnedAllocation"].type()==Json::Type::Bool)){
+                spectra::functional::SceneFunctionalAsset prior;Json oldRest,newRest;std::string splitError;
+                if(spectra::functional::splitFunctionalGraph(authoredGraph_,prior,oldRest,splitError)&&
+                   spectra::functional::splitFunctionalGraph(graph,checked.functionalAsset,newRest,splitError)&&
+                   oldRest==newRest){
+                    if(!spectra::volume::supportsVolumeRender(device))return transferStatus("Native GPU functional volume HDR unavailable");
+                    functionalVolume_=std::make_unique<spectra::functional::SceneFunctionalAsset>(checked.functionalAsset);
+                    authoredGraph_=graph;volumeRendered_=false;generation_=nextSpectraIdentity();error_.clear();
+                    return status();
+                }
+            }
             // Allocate a candidate while the last-known-good instance remains
             // intact. The render owner is between frames, with no open pass.
             device.waitForResourceIdle();
@@ -199,6 +216,11 @@ public:
                 candidate.reset();
                 return transferStatus(reason);
             }
+            std::unique_ptr<spectra::functional::SceneFunctionalAsset> candidateFunctional;
+            if(checked.functionalVolume){
+                if(!spectra::volume::supportsVolumeRender(device))return transferStatus("Native GPU functional volume HDR unavailable");
+                candidateFunctional=std::make_unique<spectra::functional::SceneFunctionalAsset>(checked.functionalAsset);
+            }
             std::unique_ptr<spectra::volume::VolumeInstance> candidateVolume;
             if(checked.volume){
                 if(!spectra::volume::supportsVolumeRender(device))return transferStatus("Native GPU volume HDR unavailable");
@@ -212,6 +234,7 @@ public:
             runtime_.swap(candidate);
             candidate.reset();
             volumeGrid_=std::move(candidateVolume);
+            functionalRenderer_.shutdown();functionalVolume_=std::move(candidateFunctional);functionalCleared_=false;
             depthTarget_.clear();
             volumetricParticleMaterial_=checked.particleMaterial.enabled;
             volumetricParticleDepth_=checked.particleMaterial.enabled&&checked.particleMaterial.depthAware;
@@ -237,7 +260,8 @@ public:
             hasPendingGpuAllocationSeed_=false;
             gpuSeedFailed_=false;gpuSeedRetryCount_=0;
             backend_=runtime_->gpuActive()?(runtime_->backend()==spectra::ComputeBackend::Vulkan?"Vulkan GPU":"Metal GPU"):"CPU (full effect)";
-            if(volumeGrid_)backend_=std::string(device.info().backend==gfx::Backend::Vulkan?"Vulkan":"Metal")+(hasParticles_?" GPU volume + particles":" GPU volume");
+            if(volumeGrid_)backend_=std::string(device.info().backend==gfx::Backend::Vulkan?"Vulkan":"Metal")+(functionalVolume_?" GPU gas + functional": " GPU volume")+(hasParticles_?" + particles":"");
+            else if(functionalVolume_)backend_=std::string(device.info().backend==gfx::Backend::Vulkan?"Vulkan":"Metal")+" GPU functional volume"+(hasParticles_?" + particles":"");
             else if(checked.particleMaterial.enabled)backend_+=" volumetric particles";
             error_.clear();
             generation_=nextSpectraIdentity();
@@ -452,6 +476,7 @@ public:
             return;
         }
         if(pendingClear_) {
+            if(functionalVolume_)functionalCleared_=true;
             hasPendingGpuAllocationSeed_=false;
             if(volumeGrid_&&!volumeGrid_->clear(false)){playing_=false;error_=volumeGrid_->error();return;}
             if(hasParticles_)runtime_->clear();
@@ -479,6 +504,7 @@ public:
             timeTicks_=0;
         }
         if(pendingRestart_) {
+            functionalCleared_=false;
             if(volumeGrid_&&!volumeGrid_->clear(true)){playing_=false;error_=volumeGrid_->error();return;}
             if(hasParticles_)runtime_->clear();
             timeTicks_=0;
@@ -547,7 +573,7 @@ public:
                     "SpectraFX preview simulation failed":runtime_->reason();
                 break;
             }
-            ++timeTicks_;
+            ++timeTicks_;if(functionalVolume_)functionalCleared_=false;
         }
         if(timeTicks_>=kMaxTicks) {
             if(playing_ && loop_ && error_.empty()) {
@@ -569,12 +595,13 @@ public:
     }
     bool active() const {return ready_;}
     bool volumeStageFloor(float& height)const{
+        if(ready_&&functionalVolume_){height=functionalVolume_->definition.origin.y;return true;}
         if(!ready_||!volumeGrid_||!volumeGrid_->grid())return false;
         height=volumeGrid_->grid()->config().origin.y;
         return true;
     }
-    bool hasVolume()const{return ready_&&(bool(volumeGrid_)||volumetricParticleMaterial_);}
-    bool hasHdrContribution()const{return ready_&&(bool(volumeGrid_)||volumetricParticleDepth_);}
+    bool hasVolume()const{return ready_&&(bool(volumeGrid_)||bool(functionalVolume_)||volumetricParticleMaterial_);}
+    bool hasHdrContribution()const{return ready_&&(bool(volumeGrid_)||bool(functionalVolume_)||volumetricParticleDepth_);}
     void contributeVolume(render::Prisma& post){
         if(!hasHdrContribution())return;
         post.setSceneHdrContributor([this](gfx::Device& device,const render::PostFrame& frame,
@@ -583,8 +610,19 @@ public:
     gfx::TextureHandle drawVolume(gfx::Device& device,const render::PostFrame& frame,gfx::TextureHandle color,gfx::TextureHandle depth){
         gfx::TextureHandle volume;
         if(volumeGrid_&&volumeGrid_->published()){
-            volume=volumeGrid_->draw(device,frame,color,depth);volumeRendered_=volume.valid();
+            volume=functionalVolume_&&!functionalCleared_?
+                volumeGrid_->drawMixed(device,frame,color,depth,*functionalVolume_,float(timeTicks_)*kStep):
+                volumeGrid_->draw(device,frame,color,depth);
+            volumeRendered_=volume.valid()&&volume!=color;
             if(!volume.valid())error_=volumeGrid_->error();
+        }
+        if(functionalVolume_&&!volumeGrid_&&!functionalCleared_){
+            const spectra::functional::BatchSource source{&functionalVolume_->definition,float(timeTicks_)*kStep,functionalVolume_->level,functionalVolume_->filtered};
+            spectra::volume::RenderSettings settings;settings.steps=96;settings.shadowSteps=2;settings.adaptiveHotWeight=4;
+            spectra::volume::Material material;material.extinction=3.8f;
+            volume=functionalRenderer_.drawFunctionalBatch(device,&source,1,frame,color,depth,material,settings);
+            volumeRendered_=volume.valid()&&volume!=color;
+            if(!volume.valid())error_=functionalRenderer_.error();
         }
         if(!volumetricParticleDepth_)return volume;
         auto particles=depthTarget_.compose(device,frame,volume.valid()?volume:color,depth,
@@ -598,7 +636,7 @@ public:
                           burstsPending_>0 || targetTicks_>timeTicks_ || stepsPending_>0);
     }
     bool exportTimelineCheckpoint(std::vector<uint8_t>& out) const {
-        if(volumeGrid_||!ready_||playing_||fileImportPending_||checkpointRequest_||rollbackId_||pendingRestart_||restartBurstPending_||
+        if(volumeGrid_||functionalVolume_||!ready_||playing_||fileImportPending_||checkpointRequest_||rollbackId_||pendingRestart_||restartBurstPending_||
            pendingClear_||hasPendingGpuAllocationSeed_||burstsPending_||stepsPending_||
            targetTicks_!=timeTicks_||!requestedParameters_.empty())return false;
         std::vector<uint8_t> payload;
@@ -606,7 +644,7 @@ public:
     }
     // Render-owner frame only; callers must not invoke this inside a pass.
     bool importTimelineCheckpoint(const std::vector<uint8_t>& bytes) {
-        if(volumeGrid_||!ready_||playing_||checkpointRequest_||rollbackId_||pendingRestart_||restartBurstPending_||
+        if(volumeGrid_||functionalVolume_||!ready_||playing_||checkpointRequest_||rollbackId_||pendingRestart_||restartBurstPending_||
            pendingClear_||hasPendingGpuAllocationSeed_||burstsPending_||stepsPending_||
            targetTicks_!=timeTicks_||!requestedParameters_.empty())return false;
         uint32_t tick=0,bursts=0;std::vector<uint8_t> payload;
@@ -617,7 +655,7 @@ public:
     bool authoredGpuBirthRandom() const {return authoredGpuBirthRandom_;}
     bool authoredGpuOwnedAllocation() const {return authoredGpuOwnedAllocation_;}
     bool canBeginReplayTransaction() const {
-        return !volumeGrid_&&!checkpointRequest_&&!rollbackId_&&!fileImportPending_&&!importLease_.id&&!exportLease_.id&&!replayPending();
+        return !volumeGrid_&&!functionalVolume_&&!checkpointRequest_&&!rollbackId_&&!fileImportPending_&&!importLease_.id&&!exportLease_.id&&!replayPending();
     }
     uint32_t timeTicks() const {return timeTicks_;}
     bool replayReady() const {
@@ -655,14 +693,26 @@ public:
         result.set("checkpointPending",Json::fromBool(checkpointRequest_||rollbackId_||fileImportPending_));
         result.set("generation",Json::number(int64_t(generation_)));
         result.set("error",Json::string(error_));
-        result.set("gpu",Json::fromBool(ready_&&(runtime_->gpuActive()||bool(volumeGrid_))));
-        result.set("volume",Json::fromBool(bool(volumeGrid_)));
+        result.set("gpu",Json::fromBool(ready_&&(runtime_->gpuActive()||bool(volumeGrid_)||bool(functionalVolume_))));
+        result.set("volume",Json::fromBool(bool(volumeGrid_)||bool(functionalVolume_)));
+        result.set("functionalVolume",Json::fromBool(bool(functionalVolume_)));
+        result.set("functionalParts",Json::number(int64_t(functionalVolume_?functionalVolume_->definition.count:0)));
+        if(functionalVolume_){
+            spectra::functional::GpuProgram program;
+            const bool packed=!functionalCleared_&&spectra::functional::compileGpuProgramContinuous(functionalVolume_->definition,float(timeTicks_)*kStep,functionalVolume_->level,program);
+            result.set("functionalActiveParts",Json::number(int64_t(packed?program.count:0)));
+            result.set("functionalMasks",Json::number(int64_t(functionalVolume_->definition.maskCount)));
+            result.set("functionalLevel",Json::number(double(functionalVolume_->level),3));
+            result.set("functionalPrimaryCap",Json::number(int64_t(volumeGrid_?volumeGrid_->renderSettings().steps:96)));
+            result.set("functionalShadowCap",Json::number(int64_t(volumeGrid_?volumeGrid_->renderSettings().shadowSteps:2)));
+        }
         result.set("volumeCoupling",Json::fromBool(coupling_.active()));
-        result.set("hybrid",Json::fromBool(bool(volumeGrid_)&&hasParticles_));
+        result.set("hybrid",Json::fromBool((bool(volumeGrid_)||bool(functionalVolume_))&&hasParticles_));
+        result.set("functionalGas",Json::fromBool(bool(volumeGrid_)&&bool(functionalVolume_)));
         result.set("volumeRendered",Json::fromBool(volumeRendered_));
         result.set("volumeImpulse",Json::fromBool(volumeGrid_&&volumeGrid_->hasImpulse()));
         result.set("volumeDimension",Json::number(int64_t(volumeGrid_?volumeGrid_->grid()->config().dimension:0)));
-        result.set("volumeBytes",Json::number(int64_t(volumeGrid_?volumeGrid_->bytes():0)));
+        result.set("volumeBytes",Json::number(int64_t(volumeGrid_?volumeGrid_->bytes():functionalRenderer_.allocatedBytes())));
         const auto gpu=ready_&&runtime_->gpuActive();
         const auto& stats=runtime_->gpuStats();
         result.set("alive",Json::number(int64_t(ready_?stats.alive:0)));
@@ -682,7 +732,7 @@ public:
     }
     void stop(gfx::Device& device) {
         device.waitForResourceIdle();
-        volumeGrid_.reset();depthTarget_.clear();volumetricParticleDepth_=false;volumetricParticleMaterial_=false;
+        volumeGrid_.reset();functionalRenderer_.shutdown();functionalVolume_.reset();functionalCleared_=false;depthTarget_.clear();volumetricParticleDepth_=false;volumetricParticleMaterial_=false;
         coupling_={};hasParticles_=true;volumeRendered_=false;
         runtime_->shutdown();
         textures_.shutdown();
@@ -726,6 +776,9 @@ private:
     render::TextureCache textures_;
     std::string projectTextureBase_,engineTextureBase_;
     std::unique_ptr<spectra::volume::VolumeInstance> volumeGrid_;
+    std::unique_ptr<spectra::functional::SceneFunctionalAsset> functionalVolume_;
+    spectra::volume::GpuVolumeRenderer functionalRenderer_;
+    bool functionalCleared_=false;
     spectra::VolumetricParticleDepthTarget depthTarget_;
     spectra::volume::ParticleVolumeCoupling coupling_;
     bool hasParticles_=true,volumeRendered_=false,volumetricParticleDepth_=false,volumetricParticleMaterial_=false;

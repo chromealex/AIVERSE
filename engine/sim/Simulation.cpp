@@ -53,7 +53,7 @@ Simulation::Simulation(SimConfig cfg, std::unique_ptr<GameModule> module)
       dt_(Fixed::fromRatio(1, tickRate_)) {}
 
 void Simulation::setup(const Json& rules, const Json& map) {
-    ++stateRestoreSerial_;
+    ++stateRestoreSerial_;diagnosticPauseRequested_=false;
     players_.clear();
     const Json& ps = map["players"];
     for (size_t i = 0; i < ps.size(); ++i) {
@@ -176,11 +176,17 @@ bool Simulation::stepWithInput(const std::function<void()>& prepareInput) {
     return true;
 }
 
-int Simulation::advance(double realSeconds, int maxTicks) {
+int Simulation::advance(double realSeconds, int maxTicks,bool stopOnDiagnosticPause) {
     const double tickLen = 1.0 / tickRate_;
     accumulator_ += realSeconds * module_->speedScale(*this);   // match modes speed (1 for every other game)
     int n = 0;
-    while (accumulator_ >= tickLen && n < maxTicks) { const auto before=tick_;step();if(tick_==before){accumulator_=tickLen;break;}accumulator_ -= tickLen; ++n; }
+    if(stopOnDiagnosticPause&&diagnosticPauseRequested_){accumulator_=0;return 0;}
+    while (accumulator_ >= tickLen && n < maxTicks) {
+        const auto before=tick_;step();
+        if(tick_==before){accumulator_=tickLen;break;}
+        accumulator_ -= tickLen;++n;
+        if(stopOnDiagnosticPause&&diagnosticPauseRequested_){accumulator_=0;break;}
+    }
     if (n == maxTicks && accumulator_ > tickLen) accumulator_ = tickLen; // spiral-of-death guard
     return n;
 }
@@ -197,7 +203,7 @@ void Simulation::saveState(SimSnapshot& out) {
 }
 
 void Simulation::loadState(const SimSnapshot& in) {
-    ++stateRestoreSerial_;
+    ++stateRestoreSerial_;diagnosticPauseRequested_=false;
     world_ = in.world;
     rng_ = in.rng;
     tick_ = in.tick;
@@ -321,7 +327,7 @@ bool Simulation::deserializeArchive(Archive& a, uint32_t version, std::string* e
         seqByPlayer_=oldSeq;
         events_=oldEvents;
         accumulator_=oldAccumulator;
-        ++stateRestoreSerial_;
+        ++stateRestoreSerial_;diagnosticPauseRequested_=false;
         for(auto& hook:stateRestoredHooks_)hook(*this);
         return fail(why);
     };
@@ -353,7 +359,7 @@ bool Simulation::deserializeArchive(Archive& a, uint32_t version, std::string* e
         if (original.value() != savedChecksum)
             return restore(sourceHash.migrated ? "original checksum mismatch during native ECS migration"
                                                : "state checksum mismatch after loading (different rules or map?)");
-        ++stateRestoreSerial_;
+        ++stateRestoreSerial_;diagnosticPauseRequested_=false;
         for(auto& hook:stateRestoredHooks_)hook(*this);
     } catch(const std::exception& e) {
         return restore(std::string("failed to deserialize state: ")+e.what());
