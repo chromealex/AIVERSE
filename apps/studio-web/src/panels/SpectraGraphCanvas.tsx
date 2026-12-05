@@ -67,7 +67,8 @@ export default function SpectraGraphCanvas({graph,nodeIdPrefix,disabled=false,on
   const fields=chosen?volumeFields[chosen.type]??{}:{};
   const fieldDefault=fields[volumeProperty];
   const hasVolume=nodes.some(n=>n.type==='VolumeOutput');
-  const functionalNode=graph.nodes.length===1&&graph.nodes[0].type==='FunctionalVolumeOutput'?graph.nodes[0]:undefined;
+  const functionalNode=graph.nodes.find(n=>n.type==='FunctionalVolumeOutput');
+  const pureFunctional=!!functionalNode&&graph.nodes.length===1;
   useEffect(()=>{setVolumeProperty('');setVolumeValue('');},[selectedNode]);
   const dest=nodes.find(n=>n.id===to);
   const ports=catalog.find(x=>x.type===dest?.type)?.ports??[];
@@ -132,16 +133,18 @@ export default function SpectraGraphCanvas({graph,nodeIdPrefix,disabled=false,on
       </StudioSelect></StudioField>
       <StudioButton size="sm" disabled={disabled||working}
         onClick={()=>{if(window.confirm('Replace current graph draft with a functional volume preset?'))void execute({action:'newFunctional',preset:functionalPreset});}}>New functional graph</StudioButton>
+      {!functionalNode&&<StudioButton size="sm" disabled={disabled||working} onClick={()=>void execute({action:'addFunctional',preset:functionalPreset})}>Add functional branch</StudioButton>}
+      {pureFunctional&&<><StudioButton size="sm" disabled={disabled||working} onClick={()=>void execute({action:'addVolume',preset:functionalPreset==='cloud'?'fog':functionalPreset})}>Add gas branch</StudioButton>
+      <StudioButton size="sm" disabled={disabled||working} onClick={()=>void execute({action:'addParticleBranch'})}>Add particle branch</StudioButton></>}
     </div>;
-  if(functionalNode)return <div className="spectra-canvas">{functionalTools}
-    <SpectraFunctionalInspector key={functionalNode.id+JSON.stringify(functionalNode.properties)} properties={functionalNode.properties} disabled={disabled||working}
+  const functionalInspector=functionalNode?<SpectraFunctionalInspector key={functionalNode.id} properties={functionalNode.properties} disabled={disabled||working}
       apply={async properties=>{
         if(disabled||working)throw Error('Graph is busy.');
         setWorking(true);
         try{onEdit(await nativeFxEdit({action:'replaceFunctionalProperties',graph,node:functionalNode.id,value:properties}));}
         finally{setWorking(false);}
-      }}/>
-    </div>;
+      }}/>:null;
+  if(pureFunctional)return <div className="spectra-canvas">{functionalTools}{functionalInspector}</div>;
   return <div className="spectra-canvas" onKeyDown={e=>{
     if(pending&&e.key==='Escape'){e.preventDefault();e.stopPropagation();cancelWire();}
   }}>
@@ -251,7 +254,7 @@ export default function SpectraGraphCanvas({graph,nodeIdPrefix,disabled=false,on
         </div>
       </div>
     </div>
-    {chosen&&<div className="spectra-canvas__selected">
+    {chosen&&chosen.type!=='FunctionalVolumeOutput'&&<div className="spectra-canvas__selected">
       <strong>{chosen.type}: {chosen.id}</strong>
       {isVolumeNode?<div>
         <StudioField label="Volume property">
@@ -283,6 +286,7 @@ export default function SpectraGraphCanvas({graph,nodeIdPrefix,disabled=false,on
         replace={properties=>onEdit({...graph,nodes:graph.nodes.map(node=>node.id===chosen.id?{...node,properties}:node)})}/>
     </div>}
     </div>
+    {functionalInspector}
     {pending&&<div className="spectra-canvas__pending" role="status">
       <span>Select an input for <strong>{pending.id}</strong>.</span>
       <StudioButton size="sm" variant="ghost" onClick={cancelWire}>Cancel connection</StudioButton>
