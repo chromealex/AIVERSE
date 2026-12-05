@@ -39,3 +39,20 @@ docs/building-functional-recipes.md "Runtime functional modules", docs/agents/ec
 
 ## Next
 Read done/83 log; fix failures; commit evidence + manifest; captures; then ready-to-squash message.
+
+## Mac results (real)
+- Job 83 at `1156a3a50e`: built the building test targets + aiversemcp + capture tool (Apple Clang, Release).
+  CTest 7/7 PASS: building_functional_modules, building_native_world_replica, building_native_world_lockstep,
+  library_building_features, library_building_structure_graph, library_building_style, library_building_runtime.
+  MCP stdio (real aiversemcp): building_module_simulate PASS (12 samples, 8 events, rerun + restore parity),
+  building_module_list unavailable without play session PASS, out-of-range speed rejected PASS;
+  building_graph_diagnostics stdio PASS. Capture FAILED: the headless frame offers only the "cpu" backend.
+- `7c20d07c3b` capture defaults to cpu; job 84 wrote frames, but both views missed the front wall.
+- `93a6aab524` front/left, front/right, roof views and 8 ticks. Job 85 tested another SHA (FETCH_HEAD race on the
+  shared Mac clone, now fixed in MAC_BUILDS.md). Job 86 at `93a6aab524`: evidence recorded
+  (docs/evidence/building-runtime-modules-mac-93a6aab52.json, exit 0) but the capture binary was stale.
+- Job 87 (forced rebuild of the capture tool) queued, waiting for launch.
+
+## Not verified
+Live building_module_list against a running play session; native Studio WebView session and screenshot of the
+Runtime modules section; Windows/Linux/Android/Web builds; frame-time budget measurement.

@@ -2767,8 +2767,8 @@
           "status": "in-progress",
           "title": "Независимые функциональные модули здания (ворота, входы, раскрываемая крыша)",
           "titleEn": "Independent building functional modules (gates, doors, retractable roof)",
-          "text": "Функциональные свойства определяются рецептом отдельно от сеттинга. Идёт работа над открытием и закрытием во время игры: двери, ворота, открываемые окна и крыша с выбором скорости, обновлением коллизий и навигации, сохранением и событиями для игровой логики и ИИ.",
-          "textEn": "Functional recipe independent of setting. In progress: opening and closing during play for doors, gates, operable windows and the roof, with selectable speed, collision and navigation updates, saves and events for gameplay and AI."
+          "text": "Функциональные свойства определяются рецептом отдельно от сеттинга. Двери, ворота, открываемые окна и крыша открываются и закрываются во время игры с выбранной скоростью. Коллизии и навигация обновляются, состояние сохраняется, игровая логика и ИИ получают события. Тесты пройдены на Mac.",
+          "textEn": "Functional recipe independent of setting. Doors, gates, operable windows and the roof open and close during play at a chosen speed. Collision and navigation update, the state is saved, and gameplay and AI receive events. Tests passed on the Mac."
         },
         {
           "status": "in-progress",
