@@ -13,6 +13,7 @@
 #include "engine/markup/MarkupPixelPicking.h"
 #include "engine/markup/MarkupOpaqueCapture.h"
 #include "engine/markup/MarkupEdits.h"
+#include "engine/markup/MarkupRepro.h"
 #include "engine/render/CameraPng.h"
 #include <filesystem>
 #include <fstream>
@@ -40,6 +41,10 @@ public:
         std::function<markup::OpaqueMetadataReadback::Ptr()> takeOpaqueContext{};
         std::function<bool()> canRefreshPresentation{}, presentationFault{};
         std::function<bool()> resumeAllowed{};
+        // Repro bundle (explicit opt-in at save): marked frame point taken at
+        // capture, before any edit; writer emits a replay ending exactly there.
+        std::function<std::optional<markup::ReproPoint>()> reproPoint{};
+        std::function<std::optional<Replay>(const std::filesystem::path&,const markup::ReproPoint&,std::string&)> reproWrite{};
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         std::function<std::unique_ptr<livepatch::Adapter>(livepatch::Kind)> materialAdapter{};
         std::function<std::string(const markup::Annotation&,const markup::SceneContext*)> materialContext{};
@@ -200,6 +205,7 @@ public:
         if (gate_.phase()!=markup::PauseGate::Phase::AwaitFrame || shot_ ||
             !authority_.paused()) return;
         tick_=authority_.tick();
+        reproPoint_=authority_.reproPoint?authority_.reproPoint():std::nullopt;
         sceneContext_=authority_.takeSceneContext ? authority_.takeSceneContext() : std::nullopt;
         opaqueReadback_=authority_.takeOpaqueContext ? authority_.takeOpaqueContext() : nullptr;
         mapIndex_=authority_.mapIndex ? authority_.mapIndex() : std::nullopt;
@@ -331,7 +337,7 @@ private:
         if (focused_ && authority_.restoreInput) authority_.restoreInput();
         shot_.reset();session_.invalidate();key_={};cleanupPending_=true;
         std::vector<std::uint8_t>().swap(original_);
-        sceneContext_.reset();pixelOwnership_.reset();opaqueReadback_.reset();
+        sceneContext_.reset();pixelOwnership_.reset();opaqueReadback_.reset();reproPoint_.reset();includeRepro_=false;
         refreshRequested_=false;refreshShot_.reset();previewKey_={};showPreview_=false;
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         bridge_.forgetFrame();
@@ -632,7 +638,19 @@ private:
             std::ofstream out(temp/name,std::ios::binary|std::ios::trunc);
             out.write(data,std::streamsize(n));out.close();return bool(out);
         };
-        if(write("task.txt",text->data(),text->size()) &&
+        bool repro=true;
+        if(includeRepro_) {
+            // Explicit consent: authoritative command history of this local
+            // match up to the marked frame; logical content paths only.
+            std::string error;
+            const auto replay=reproPoint_&&authority_.reproWrite?authority_.reproWrite(temp,*reproPoint_,error):std::nullopt;
+            if(!replay){status_="Repro not saved: "+(error.empty()?std::string("unavailable in this session"):error);repro=false;}
+            else {
+                const auto manifest=markup::reproManifest(*replay,key_,mapIndex_,"repro.avreplay");
+                repro=write("repro.json",manifest.data(),manifest.size());
+            }
+        }
+        if(repro && write("task.txt",text->data(),text->size()) &&
            write("original.png",reinterpret_cast<const char*>(clean.data()),clean.size()) &&
            write("marked.png",reinterpret_cast<const char*>(marked.data()),marked.size()) &&
            !fs::exists(dest,ec) && !ec) {
@@ -893,6 +911,7 @@ private:
             else if (platform::setClipboardPng(png)) status_="Image clipboard requested. Paste as an attachment.";
             else status_="Image clipboard unavailable; use Save bundle.";
         }
+        if(reproPoint_)ImGui::Checkbox("Include repro (replay to this frame)",&includeRepro_);
         if (ImGui::Button("Save bundle")) {
             auto a=session_.snapshot(key_);
             if (!a) status_="Draw a region and enter a comment first.";
@@ -929,6 +948,8 @@ private:
     std::uint64_t epoch_=0;
     std::optional<std::uint64_t> tick_,mapIndex_;
     std::optional<markup::SceneContext> sceneContext_;
+    std::optional<markup::ReproPoint> reproPoint_;
+    bool includeRepro_=false;
     std::optional<markup::PixelOwnership> pixelOwnership_;
     markup::OpaqueMetadataReadback::Ptr opaqueReadback_;
     std::vector<std::uint8_t> original_;

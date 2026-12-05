@@ -101,6 +101,15 @@ Debug builds with the Agent Bridge identity (paired development session) show **
 
 Not yet: current field values, asset replace from local files, logic editing entry points (open/replace a script, graph or rules file), bridge-fed carry-over states, history persistence across runs.
 
+## Stage 6A: repro bundle
+
+When MARKUP captures the paused frame it records the marked point (tick, authoritative checksum, executed-command count) BEFORE any edit at that tick. **Save bundle** offers **Include repro (replay to this frame)**, off by default (explicit consent). When checked, the bundle also contains:
+
+- `repro.avreplay`: a replay slot in the existing client MatchFile format (map, match setup, content hash, seed and the executed command stream from match start up to the marked frame, including accepted LivePatch object edits recorded as player-0 system commands). `engine/markup/MarkupRepro.h` builds it from `Simulation::executedCommands()` with the existing `Replay` owner; no new serialization.
+- `repro.json`: module, logical rules/map content paths, map index, seed, tick rate, tick, checksum (hex), command count and the frame epoch/serial/size.
+
+Local authority only (no network, city or playback sessions). Paths are logical content paths (absolute, parent or drive paths refused). Bounded: 1,048,576 commands and 64 MiB encoded replay (MatchFiles also caps files at 256 MiB). To reproduce, copy `repro.avreplay` into the game's saved matches folder and open it as a replay in a Debug client: playback stops at the marked tick and fails with "Replay checksum mismatch" if the state differs. `markup_repro` proves the command stream reaches the marked tick and checksum on a fresh simulation, with edits authored by the MARKUP inspector and applied by the LivePatch Object owner. Headless reproduction (`aiverse_headless`) of client match setup is not yet supported.
+
 ## Next stages
 
 1. Bind to the existing native frame capture APIs (`StudioGameSurface::captureNextFrame`, `gfx::Device::captureNextFrameTagged`). Acquire a genuine frame and its matching epoch/serial on the render owner, reject unsupported readback and resize races. Capture arbitration must not overwrite an existing capture request. Use PauseGate and require confirmed authoritative pause before capture and throughout annotation. Remote sessions without pause authority are rejected. Use Studio's native surface occlusion/reflow mechanism when showing the interactive overlay. Do not invent a rendered frame.

@@ -14,6 +14,7 @@
     "engine/markup/MarkupOpaqueCapture.h",
     "engine/markup/MarkupPixelPicking.h",
     "engine/markup/MarkupPixelReadback.h",
+    "engine/markup/MarkupRepro.h",
     "engine/markup/MarkupSession.h",
     "engine/platform/Platform.h",
     "engine/platform/android/PlatformAndroid.cpp",
@@ -28,6 +29,7 @@
     "platform/android/template/app/src/debug/java/com/aiverse/platform/MarkupClipboardProvider.java",
     "tests/markup/markup_edits.cpp",
     "tests/markup/markup_opaque_native.cpp",
+    "tests/markup/markup_repro.cpp",
     "tests/markup/markup_session.cpp"
   ],
   "traits": {

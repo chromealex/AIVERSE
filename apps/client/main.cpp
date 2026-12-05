@@ -106,6 +106,10 @@ int aiverseMain(int argc, char** argv) {
         [] { return g_client->canRenderPausedPresentation(); },
         [] { return g_client->pausedPresentationFault(); },
         {} // MARKUP owns and guards its own LivePatch session.
+        ,[] { return g_client->markupReproPoint(); }
+        ,[](const std::filesystem::path& dir,const aiverse::markup::ReproPoint& at,std::string& error) {
+            return g_client->writeMarkupRepro(dir,at,error);
+        }
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         ,[](aiverse::livepatch::Kind kind) {return g_client->makeLivePatchMaterialAdapter(kind);}
         ,[](const aiverse::markup::Annotation& a,const aiverse::markup::SceneContext* scene) {
