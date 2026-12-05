@@ -154,16 +154,23 @@ class SceneToolsContract(unittest.TestCase):
         self.assertIn("await this.rejected(acquired,epoch);", queue)
         self.assertIn("await this.rejected(result,epoch);", queue)
         self.assertIn("await this.recoverIdle(reply,this.epochValue);", queue)
-        self.assertIn("padNeedsNeutral.current=true", web)
+        self.assertIn("padGate.current.reset()", web)
         self.assertIn("element.current.releasePointerCapture(id)", web)
         self.assertIn("Scene InputFlow diagnostics", panel)
         self.assertIn("invoke('studio.sceneInput.get',{})", panel)
         self.assertIn("pressedEdges.current.clear()", web)
-        self.assertIn("event.repeat&&!pressedEdges.current.has(key)", web)
+        self.assertIn("pressedEdges.current.down(key,event.repeat)", web)
         self.assertIn("if(pressed&&focused()&&accepted(key))edge(event,false,key);", web)
         self.assertIn("edgeEpoch===queue.epoch", web)
         self.assertIn("entry.sample.captureOverflow===true", queue)
         self.assertIn("queue.supersedePending();", web)
+
+    def test_scene_rpc_deadline_is_physical_only(self):
+        bridge = read("apps/studio-web/src/bridge.ts")
+        self.assertIn("SCENE_INPUT_RPC_TIMEOUT_MS = 1500", bridge)
+        self.assertIn("method === 'studio.viewportInput' &&", bridge)
+        self.assertIn("if(!pending.delete(id))return;", bridge)
+        self.assertIn("SCENE_INPUT_RPC_TIMEOUT_MS) : interactive ? null", bridge)
 
 class WebRobustnessContract(unittest.TestCase):
     def test_property_field_hooks_before_early_returns(self):

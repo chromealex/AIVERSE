@@ -443,7 +443,9 @@ if(AIVERSE_BUILD_TESTS)
     find_program(AIVERSE_STUDIO_SCENE_NODE node)
     if(AIVERSE_STUDIO_SCENE_NODE)
         add_test(NAME studio_scene_input_queue COMMAND "${AIVERSE_STUDIO_SCENE_NODE}" --experimental-strip-types --test
-            "${PROJECT_SOURCE_DIR}/apps/studio-web/tests/sceneInputQueue.test.mjs")
+            "${PROJECT_SOURCE_DIR}/apps/studio-web/tests/sceneInputQueue.test.mjs"
+            "${PROJECT_SOURCE_DIR}/apps/studio-web/tests/sceneInputDevices.test.mjs"
+            "${PROJECT_SOURCE_DIR}/apps/studio-web/tests/bridge.test.mjs")
         set_tests_properties(studio_scene_input_queue PROPERTIES LABELS "EDITOR;INPUT")
     endif()
     add_executable(aiverse_studio_scene_capture_generation_tests tests/StudioSceneCaptureGenerationTests.cpp)

@@ -86,3 +86,14 @@ test('transport failure during acquire does not guess generation',async()=>{
   const f=fixture();f.queue.enqueue(down,true,true);await f.fail();assert.equal(f.calls.length,1);
   f.queue.enqueue(up);await f.queue.whenIdle();assert.equal(f.calls.length,1);assert.equal(f.resetCount(),1);
 });
+
+test('stress: 256 complete gestures with delayed acknowledgements preserve FIFO and sequences',async()=>{
+  const f=fixture();
+  for(let n=1;n<=256;n++){
+    f.queue.enqueue(down,true,true);f.queue.enqueue(move);f.queue.enqueue(up);
+    await f.reply(acquire(n));await f.reply(ok);await f.reply(ok);await f.reply(ok);
+    assert.deepEqual(f.calls.slice(-3),[wire(down,n,1),wire(move,n,2),wire(up,n,3)]);
+    assert.equal(f.queue.busy,false);assert.equal(f.queue.length,0);
+  }
+  assert.equal(f.calls.length,1024);assert.equal(f.resetCount(),0);
+});

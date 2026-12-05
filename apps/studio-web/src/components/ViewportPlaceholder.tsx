@@ -5,6 +5,7 @@ import type { StudioPreviewTouch, StudioPreviewPad } from '../types';
 import { invoke, nativeConnected, onNativeEvent } from '../bridge';
 import SceneAxisGizmo from './SceneAxisGizmo';
 import { SceneInputQueue } from '../sceneInputQueue';
+import { ScenePressedEdges, ScenePadGate } from '../sceneInputDevices';
 import { dockDragActive, forgetViewportRect, viewportRectChanged, visibleViewport, watchDockDrag, watchOverlays } from '../nativeOverlay';
 import {
   DEFAULT_SCENE_CAMERA, isSceneCameraState,
@@ -24,12 +25,11 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
   const drag=useRef<{id:number;button:number;x:number;y:number}|null>(null);
   const queueRef=useRef<SceneInputQueue<ScenePointerRequest>|null>(null);
   const heldKeys=useRef(new Set<string>());
-  const pressedEdges=useRef(new Set<string>());
-  const padNeedsNeutral=useRef(true);
+  const pressedEdges=useRef(new ScenePressedEdges());
+  const padGate=useRef(new ScenePadGate());
   const flying = useRef(false);
   const physicalButtons=useRef(0);
   const touchIds=useRef(new Set<number>());
-  const padIndex=useRef<number|null>(null);
   const [navigationKeys,setNavigationKeys]=useState<string[]>(DEFAULT_NAV_KEYS);
   const effectiveKeys=useRef<string[]|null>(null);
   const [swapMouse,setSwapMouse]=useState(false);
@@ -126,7 +126,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
   const send = useCallback((params: Parameters<typeof invoke<'studio.viewportInput'>>[1]) =>
     invoke('studio.viewportInput', params).catch(console.warn), []);
   const resetPhysical=()=>{
-    heldKeys.current.clear();pressedEdges.current.clear();padIndex.current=null;padNeedsNeutral.current=true;
+    heldKeys.current.clear();pressedEdges.current.clear();padGate.current.reset();
     const captured=[...touchIds.current,...(drag.current?[drag.current.id]:[])];
     touchIds.current.clear();drag.current=null;flying.current=false;physicalButtons.current=0;setNavigationActive(false);
     // Drop DOM capture after clearing IDs so lostpointercapture cannot cancel
@@ -199,8 +199,8 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
       if(event.altKey&&key!=='escape')return;
       event.preventDefault();event.stopPropagation();
       if(key==='home')autoIso.current=false;
-      if(event.repeat&&!pressedEdges.current.has(key))return;
       if(key==='escape'&&event.repeat)return;
+      if(!pressedEdges.current.down(key,event.repeat))return;
       if(key==='escape'&&touchIds.current.size){
         keys.clear();queuePointer({kind:'scenePointer',cancel:true});return;
       }
@@ -211,7 +211,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
         queue.supersedePending();
         resetPhysical();
       }
-      pressedEdges.current.add(key);
+      if(key==='escape')pressedEdges.current.down(key,false);
       const edgeEpoch=queue.epoch;
       edge(event,true,key);
       if(edgeEpoch===queue.epoch&&!touchIds.current.size&&!event.metaKey&&!event.ctrlKey&&!event.altKey&&(/^[a-z]$/.test(key)||ARROW_KEYS.has(key)))
@@ -220,7 +220,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
     const keyup=(event:KeyboardEvent)=>{
       const key=physicalKey(event);
       const removed=keys.delete(key);
-      const pressed=pressedEdges.current.delete(key);
+      const pressed=pressedEdges.current.up(key);
       updateModifiers(event);
       if(pressed&&focused()&&accepted(key))edge(event,false,key);
       if(removed&&keys.size===0)void keyboard([],0,boost);
@@ -232,7 +232,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
     const visibility=()=>{if(document.hidden)blur();};
     const tick=(now:number)=>{
       frame=requestAnimationFrame(tick);
-      if (!focused() || document.hidden || !document.hasFocus()) {if(keys.size||drag.current||touchIds.current.size||padIndex.current!==null)blur();return;}
+      if (!focused() || document.hidden || !document.hasFocus()) {if(keys.size||drag.current||touchIds.current.size||padGate.current.connected)blur();return;}
       if(touchIds.current.size){keys.clear();lastTick=0;return;}
       if(keys.size===0){lastTick=0;return;}
       // Fly keys stop as soon as the right button is released; arrows always move.
@@ -280,18 +280,8 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
       const submit=(snapshot:StudioPreviewPad,dt:number)=>{
         queuePointer({kind:'cameraDevice',device:'pad',pad:snapshot,seconds:dt},snapshot.connected);
       };
-      if(padIndex.current!==null&&padIndex.current!==pad?.index){
-        padIndex.current=null;padNeedsNeutral.current=true;submit({connected:false},0);return;
-      }
-      if(pad){
-        const axes=pad.axes.slice(0,4),buttons=pad.buttons.slice(0,17).map(b=>b.value);
-        if(padNeedsNeutral.current){
-          if(axes.some(v=>Math.abs(v)>.15)||buttons.some(v=>v>.15))return;
-          padNeedsNeutral.current=false;
-        }
-        padIndex.current=pad.index;
-        submit({connected:true,axes,buttons},seconds);
-      }
+      const snapshot=padGate.current.poll(pad);
+      if(snapshot)submit(snapshot,snapshot.connected?seconds:0);
     };
     frame=requestAnimationFrame(poll);
     return()=>{cancelAnimationFrame(frame);queuePointer({kind:'scenePointer',cancel:true});};
@@ -333,11 +323,13 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
         if(drag.current||touchIds.current.size>=2||touchIds.current.has(event.pointerId)||
           (!touchIds.current.size&&(queue.busy||queue.length)))return;
         event.preventDefault();event.currentTarget.focus({preventScroll:true});event.currentTarget.setPointerCapture(event.pointerId);
+        if(!touchIds.current.size)padGate.current.reset();
         touchIds.current.add(event.pointerId);setNavigationActive(true);touchSample(event,'begin');return;
       }
       if(touchIds.current.size||drag.current||event.button<0||event.button>2||(event.button===2&&event.shiftKey))return;
       event.currentTarget.focus({preventScroll:true});
       const button=event.button===1?2:event.button===2?1:0;
+      padGate.current.reset();
       physicalButtons.current=event.buttons&7;
       flying.current=event.button===lookButton.current&&!event.altKey;
       if(event.button!==0||event.altKey)leaveAutoIso();
