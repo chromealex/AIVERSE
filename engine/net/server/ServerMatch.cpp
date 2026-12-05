@@ -49,8 +49,19 @@ void Server::Impl::startMatch(Room& r) {
     if(cfg.systemInputFactory&&cfg.systemInputType&&cfg.systemInputType!=kSetSeatController){
         try{
             m->systemInput=cfg.systemInputFactory({r.id,r.gameId,r.map,r.settings,m->seed,m->players});
-        }catch(const std::exception& e){log("room #%u system input disabled: %s",r.id,e.what());}
-        catch(...){log("room #%u system input disabled",r.id);}
+            if(m->systemInput){
+                auto slots=m->systemInput->systemOwnedSlots();
+                std::sort(slots.begin(),slots.end());
+                if(slots.size()>m->players.size()||std::adjacent_find(slots.begin(),slots.end())!=slots.end()||
+                    std::any_of(slots.begin(),slots.end(),[&](auto slot){
+                        return !slot||std::none_of(m->players.begin(),m->players.end(),[&](const auto& p){
+                            return p.slot==slot&&p.kind==SlotKind::Bot;
+                        });
+                    }))m->systemInput.reset();
+                else m->systemOwnedSlots=std::move(slots);
+            }
+        }catch(const std::exception& e){m->systemInput.reset();log("room #%u system input disabled: %s",r.id,e.what());}
+        catch(...){m->systemInput.reset();log("room #%u system input disabled",r.id);}
     }
     r.match = std::move(m);
     r.phase = RoomPhase::InMatch;
@@ -137,7 +148,11 @@ void Server::Impl::matchUpdate(Room& r) {
     const uint32_t horizon = nominal + s.inputDelay + s.rollbackWindow + 2; // nobody can legitimately be further ahead
 
     // ---- confirm ticks
+    // A reference simulation is real CPU work. Bound its catch-up burst per
+    // relay update without changing confirmed tick order or deadlines.
+    std::uint32_t systemSteps=0;
     while (M.confirmedNext <= horizon) {
+        if(M.systemInput&&systemSteps++>=8)break;
         const uint32_t T = M.confirmedNext;
         bool all = true;
         for (auto& m : M.members)
@@ -217,6 +232,7 @@ void Server::Impl::onInputFrame(Client& c, Room& r, ByteReader& rd) {
     for (auto& cmd : f.commands) {
         if (ok.size() >= 64) break;   // flood guard: nobody issues more per tick
         if (!cmd.player || cmd.type==kSetSeatController || (cfg.systemInputType && cmd.type==cfg.systemInputType)) continue; // server-owned only
+        if(std::binary_search(M.systemOwnedSlots.begin(),M.systemOwnedSlots.end(),cmd.player))continue;
         if (std::find(m->slots.begin(), m->slots.end(), cmd.player) == m->slots.end()) continue; // not theirs
         if (r.hosted && !filterHostedCommand(r, *m, cmd, ok.size())) continue;
         if (cmd.units.size() > 2000) cmd.units.resize(2000);
