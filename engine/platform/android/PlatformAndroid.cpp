@@ -26,6 +26,7 @@
 #include <jni.h>
 
 #include <algorithm>
+#include <cmath>
 #include <chrono>
 #include <cstdio>
 #include <thread>
@@ -54,6 +55,8 @@ float g_density = 1.0f;       // physical px per point (touches, insets and the 
 float g_renderScale = 1.0f;   // window buffer / physical size; the display hardware scales the buffer up
 int g_bufW = 0, g_bufH = 0;      // window buffer size (render resolution); Vulkan reads it, not the window
 bool g_weakGpu = false;       // gfx::isWeakMobileGpu: a lower render resolution (540 instead of 720 lines)
+float g_scaleFactor = 1.0f;   // setRenderScaleFactor: run-time factor on top of the default render scale
+float g_scaleRequest = -1.0f; // pending factor, applied between frames on the game thread
 
 // Render resolution: the window's buffers are made smaller than the screen and the compositor / display
 // controller scales them up for free (both GLES and Vulkan, no extra pass). A 2400x1080 phone drew
@@ -64,7 +67,7 @@ void applyRenderScale(ANativeWindow* win) {
     ANativeWindow_setBuffersGeometry(win, 0, 0, 0);   // back to the native size to measure it
     const int w = ANativeWindow_getWidth(win), h = ANativeWindow_getHeight(win);
     if (w <= 0 || h <= 0) return;
-    float s = std::min(1.0f, (g_weakGpu ? 540.0f : 720.0f) / float(std::min(w, h)));
+    float s = std::min(1.0f, (g_weakGpu ? 540.0f : 720.0f) / float(std::min(w, h))) * g_scaleFactor;
     if (const char* e = std::getenv("AIVERSE_RENDER_SCALE"); e && *e) s = std::clamp(float(std::atof(e)), 0.25f, 1.0f);
     const int bw = std::max(1, int(float(w) * s + 0.5f)), bh = std::max(1, int(float(h) * s + 0.5f));
     if (s < 1.0f) ANativeWindow_setBuffersGeometry(win, bw, bh, 0);
@@ -72,7 +75,8 @@ void applyRenderScale(ANativeWindow* win) {
     g_bufW = s < 1.0f ? bw : w; g_bufH = s < 1.0f ? bh : h;
     state().scale = g_density * g_renderScale;   // framebuffer px per point
     static int logged = -1;
-    if (logged != int(g_weakGpu)) { logged = int(g_weakGpu); __android_log_print(ANDROID_LOG_INFO, "AIVERSE", "[gfx] screen %dx%d, render %dx%d (scale %.3f)", w, h, s < 1.0f ? bw : w, s < 1.0f ? bh : h, double(g_renderScale)); }
+    const int logKey = int(g_weakGpu) + 2 * int(g_scaleFactor * 1000.0f + 0.5f);
+    if (logged != logKey) { logged = logKey; __android_log_print(ANDROID_LOG_INFO, "AIVERSE", "[gfx] screen %dx%d, render %dx%d (scale %.3f)", w, h, s < 1.0f ? bw : w, s < 1.0f ? bh : h, double(g_renderScale)); }
 }
 
 // ---- benchmarks over adb (AIVERSE_PERF_LOG=<seconds>): frame-time windows printed to logcat as
@@ -456,6 +460,15 @@ void showSoftKeyboard(bool show, const TextInputArea&) {
 } // namespace detail
 
 const char* name() { return "android"; }
+bool setRenderScaleFactor(float factor) {
+    if (const char* e = std::getenv("AIVERSE_RENDER_SCALE"); e && *e) return false;   // explicit absolute scale wins
+    if (!std::isfinite(factor)) return false;
+    factor = std::clamp(factor, 0.5f, 1.0f);
+    if (factor == (g_scaleRequest > 0 ? g_scaleRequest : g_scaleFactor)) return true;
+    g_scaleRequest = factor;
+    return true;
+}
+float renderScaleFactor() { return g_scaleRequest > 0 ? g_scaleRequest : g_scaleFactor; }
 
 namespace {
 jstring toJString(JNIEnv* env, const std::string& s) {
@@ -709,6 +722,13 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
         else {
             eglQuerySurface(g_dpy, g_surf, EGL_WIDTH, &w);
             eglQuerySurface(g_dpy, g_surf, EGL_HEIGHT, &h);
+        }
+        if (g_scaleRequest > 0 && g_app->window) {
+            // setRenderScaleFactor: new window buffer size between frames. GLES: the next buffer the surface
+            // dequeues has it (eglQuerySurface reports it after this swap); Vulkan: the swapchain follows g_bufW/H.
+            g_scaleFactor = g_scaleRequest; g_scaleRequest = -1.0f;
+            applyRenderScale(g_app->window);
+            if (g_vulkan) { w = g_bufW; h = g_bufH; }
         }
         if (w != S.fbW || h != S.fbH) {
             S.fbW = w; S.fbH = h; S.winW = float(w) / S.scale; S.winH = float(h) / S.scale;

@@ -4,16 +4,24 @@
   "owner": "render",
   "changed_paths": [
     "CMakeLists.txt",
+    "apps/client/GameClient.cpp",
     "docs/agent-handoffs/a05s-30fps-initial.md",
     "docs/agents/feature-policy.json",
+    "docs/agents/lighting.md",
     "docs/features/a05s-30fps.json",
     "docs/nereid/ocean-lod.md",
+    "engine/platform/Platform.h",
+    "engine/platform/PlatformCommon.cpp",
+    "engine/platform/android/PlatformAndroid.cpp",
     "engine/render/NereidMobileLite.h",
+    "engine/render/QualityGovernor.cpp",
+    "engine/render/QualityGovernor.h",
     "engine/render/Renderer3D.cpp",
     "engine/render/Renderer3D.h",
     "engine/render/Shaders.h",
     "tests/render/nereid_gles_parity.cpp",
-    "tests/render/nereid_mobile_lite.cpp"
+    "tests/render/nereid_mobile_lite.cpp",
+    "tests/tests.cpp"
   ],
   "traits": {
     "editable": false,
@@ -24,7 +32,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 1: exact lite NEREID mobile program for open-water packets (GLES Low). Further steps (render scale, governor water step) pending device numbers.",
+      "note": "Stage 1: exact lite NEREID mobile program. Stage 2: QualityGovernor resolution rung + platform::setRenderScaleFactor (Android). Device numbers pending.",
       "evidence": [
         "engine/render/NereidMobileLite.h"
       ]

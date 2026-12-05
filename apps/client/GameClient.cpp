@@ -996,6 +996,9 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         natureStart(map);
         configureBakedLighting(maps_[idx].file);
         quality_.reset(int(r3d_.shadowQuality()), int(r3d_.lights.quality()), int(r3d_.materialQuality()));
+        // resolution steps after the tiers where the platform can change the render size at run time (Android);
+        // every match starts at the device's default resolution
+        quality_.setResolutionSteps(platform::setRenderScaleFactor(1.0f) ? render::QualityGovernor::kResolutionLevels - 1 : 0);
     } catch (const std::exception& e) {
         error_ = e.what(); return false;
     }
@@ -2913,9 +2916,10 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 r3d_.setMaterialQuality(render::MaterialQuality(quality_.materials()));
                 matQuality_ = boundMatQuality_ = quality_.materials();
             }
-            std::printf("[quality] %s: shadows %d lights %d materials %d (window %.1f ms, best %.1f ms, previous step %+.0f%%)\n",
+            if (quality_.resolutionSteps() > 0) platform::setRenderScaleFactor(quality_.resolutionScale());
+            std::printf("[quality] %s: shadows %d lights %d materials %d resolution %.3f (window %.1f ms, best %.1f ms, previous step %+.0f%%)\n",
                         quality_.lastChangeDown() ? "down" : "up", quality_.shadows(), quality_.lights(),
-                        quality_.materials(), double(quality_.windowMeanMs()), double(quality_.bestFrameMs()),
+                        quality_.materials(), double(quality_.resolutionScale()), double(quality_.windowMeanMs()), double(quality_.bestFrameMs()),
                         quality_.hasStepGain() ? double(quality_.lastStepGainPct()) : 0.0);
             std::fflush(stdout);
             // post effects follow: one tier down per applied governor step (back up with it), but keep the cheap look (low)

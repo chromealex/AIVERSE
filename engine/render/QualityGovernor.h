@@ -17,6 +17,12 @@
 // Frames of 250 ms or longer (the platform frame clock clamps dt there) are loading / pauses only while
 // they are isolated: from the third in a row they count as slow (a weak phone that never gets under
 // 250 ms must still step down).
+// Resolution (setResolutionSteps, host opt-in, e.g. Android): when every tier is at its floor and frames are still
+// slow, the render resolution steps down (kResolutionScales, relative to the platform default; the host applies
+// resolutionScale(), platform::setRenderScaleFactor). It is the last step down and the first given back. A window
+// at least 1.4x over the absolute bound may take the resolution step after one slow window instead of two, and
+// jumps to the level whose pixel count brings the mean under the bound (fill-bound estimate), so a weak phone in a
+// heavy scene settles within seconds.
 // A manual choice by the player (lock()) stops it. AIVERSE_ADAPTIVE=off disables it,
 // AIVERSE_ADAPTIVE_FAKE_MS=<ms> adds load to every frame, AIVERSE_ADAPTIVE_MIN_FPS=<fps> overrides setMinFps
 // (0 = no absolute bound; testing).
@@ -35,6 +41,13 @@ public:
     static constexpr float kFrameJitter = 1.1f;
     // Kept across reset(); 0 turns the absolute bound off (only the relative one stays). Clamped to 0..120.
     void setMinFps(float fps);
+    // Resolution levels the ladder may use after the tiers (0 = none, default; at most kResolutionLevels - 1).
+    static constexpr int kResolutionLevels = 3;
+    static constexpr float kResolutionScales[kResolutionLevels] = {1.0f, 0.8f, 2.0f / 3.0f};
+    void setResolutionSteps(int steps);
+    int resolutionSteps() const { return resolutionSteps_; }
+    int resolutionLevel() const { return resolution_; }
+    float resolutionScale() const { return kResolutionScales[resolution_]; }
     float minFps() const { return minFps_; }
     float absoluteSlowMs() const { return absoluteMs_; }   // 0 when off
     // tiers as ints: ShadowQuality / LightQuality (0 off .. 3 high), MaterialQuality (0 low .. 2 high);
@@ -60,11 +73,12 @@ public:
     bool hasStepGain() const { return gainMeasured_; }
 
 private:
-    bool stepDown();
+    bool stepDown(float windowMs = 0);
     bool stepUp();
+    bool tiersAtFloor() const;
 
     int shadows_ = 2, lights_ = 2, materials_ = -1, startShadows_ = 2, startLights_ = 2, startMaterials_ = -1;
-    int down_ = 0, ups_ = 0;
+    int down_ = 0, ups_ = 0, resolution_ = 0, resolutionSteps_ = 0;
     int frames_ = 0, windowFrames_ = 0, windowSlow_ = 0, slowWindows_ = 0, longRun_ = 0;
     double windowTime_ = 0, windowFrameMs_ = 0, sinceChange_ = 0, fastTime_ = 0;
     float minFps_ = kDefaultMinFps, absoluteMs_ = 1000.0f / kDefaultMinFps * kFrameJitter, envMinFps_ = -1;
