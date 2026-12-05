@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-05T19:37:22+00:00",
+ "generated": "2026-12-05T21:00:39+00:00",
  "lang": "ko",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -363,8 +363,8 @@
     "The idle, city-builder, colony, survival, tower defense, MOBA, action RPG and survivors examples and the orders with tower upgrade, target selection and campaign encounter demos were ported. Each got its own C++ module in the project's native/ folder, and the gameplay Lua scripts were removed.",
     "A command in the game rules can now name a module handler (the native field): validation, cost and cooldown stay shared, and C++ performs the effect. Gameplay actions such as unit orders, buffs, owner changes and declaring victory live in one place in the engine, called by both the C++ modules and the remaining Lua API."
    ],
-   "verified": "On a Mac 33 matches (11 projects, seeds 1–3) ended the same way as with the Lua version; saving and loading mid-match gives the same checksums, and the script and Lua tests pass.",
-   "limits": "The orders and target selection web demos on the site are still built from the earlier Lua version; they play the same, and a new build is ahead. In the orders demo the interface labels are still Lua, as intended.",
+   "verified": "On a Mac 33 matches (11 projects, seeds 1–3) ended the same way as with the Lua version; saving and loading mid-match gives the same checksums, and the script and Lua tests pass. The orders and target selection web demos on the site were rebuilt with the C++ modules and checked in a browser.",
+   "limits": "In the orders demo the interface labels are still Lua, as intended.",
    "links": [
     {
      "title": "Gameplay in C++ and Lua",
