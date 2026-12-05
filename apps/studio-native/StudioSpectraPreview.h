@@ -152,6 +152,17 @@ public:
             std::vector<std::string> errors;
             if(!spectra::volume::compilePresentationGraph(graph,Json::object(),checked,errors,snapshotReader))
                 return transferStatus(errors.empty()?"SpectraFX graph validation failed":errors.front());
+            // A pure functional field is time-addressable. Swap only the
+            // validated definition, preserving the existing renderer and clock.
+            if(input.has("preserveTime")&&input["preserveTime"].type()!=Json::Type::Bool)
+                return transferStatus("preserveTime must be boolean");
+            if(input.getBool("preserveTime")&&ready_&&functionalVolume_&&!volumeGrid_&&!hasParticles_&&
+               checked.functionalVolume&&!checked.volume&&!checked.particles){
+                if(!spectra::volume::supportsVolumeRender(device))return transferStatus("Native GPU functional volume HDR unavailable");
+                functionalVolume_=std::make_unique<spectra::functional::SceneFunctionalAsset>(checked.functionalAsset);
+                authoredGraph_=graph;volumeRendered_=false;generation_=nextSpectraIdentity();error_.clear();
+                return status();
+            }
             // Allocate a candidate while the last-known-good instance remains
             // intact. The render owner is between frames, with no open pass.
             device.waitForResourceIdle();
@@ -243,8 +254,8 @@ public:
             hasPendingGpuAllocationSeed_=false;
             gpuSeedFailed_=false;gpuSeedRetryCount_=0;
             backend_=runtime_->gpuActive()?(runtime_->backend()==spectra::ComputeBackend::Vulkan?"Vulkan GPU":"Metal GPU"):"CPU (full effect)";
-            if(volumeGrid_)backend_=std::string(device.info().backend==gfx::Backend::Vulkan?"Vulkan":"Metal")+(hasParticles_?" GPU volume + particles":" GPU volume");
-            else if(functionalVolume_)backend_=std::string(device.info().backend==gfx::Backend::Vulkan?"Vulkan":"Metal")+" GPU functional volume";
+            if(volumeGrid_)backend_=std::string(device.info().backend==gfx::Backend::Vulkan?"Vulkan":"Metal")+(functionalVolume_?" GPU gas + functional": " GPU volume")+(hasParticles_?" + particles":"");
+            else if(functionalVolume_)backend_=std::string(device.info().backend==gfx::Backend::Vulkan?"Vulkan":"Metal")+" GPU functional volume"+(hasParticles_?" + particles":"");
             else if(checked.particleMaterial.enabled)backend_+=" volumetric particles";
             error_.clear();
             generation_=nextSpectraIdentity();
@@ -593,10 +604,13 @@ public:
     gfx::TextureHandle drawVolume(gfx::Device& device,const render::PostFrame& frame,gfx::TextureHandle color,gfx::TextureHandle depth){
         gfx::TextureHandle volume;
         if(volumeGrid_&&volumeGrid_->published()){
-            volume=volumeGrid_->draw(device,frame,color,depth);volumeRendered_=volume.valid();
+            volume=functionalVolume_&&!functionalCleared_?
+                volumeGrid_->drawMixed(device,frame,color,depth,*functionalVolume_,float(timeTicks_)*kStep):
+                volumeGrid_->draw(device,frame,color,depth);
+            volumeRendered_=volume.valid()&&volume!=color;
             if(!volume.valid())error_=volumeGrid_->error();
         }
-        if(functionalVolume_&&!functionalCleared_){
+        if(functionalVolume_&&!volumeGrid_&&!functionalCleared_){
             const spectra::functional::BatchSource source{&functionalVolume_->definition,float(timeTicks_)*kStep,functionalVolume_->level,functionalVolume_->filtered};
             spectra::volume::RenderSettings settings;settings.steps=96;settings.shadowSteps=2;settings.adaptiveHotWeight=4;
             spectra::volume::Material material;material.extinction=3.8f;
@@ -683,11 +697,11 @@ public:
             result.set("functionalActiveParts",Json::number(int64_t(packed?program.count:0)));
             result.set("functionalMasks",Json::number(int64_t(functionalVolume_->definition.maskCount)));
             result.set("functionalLevel",Json::number(double(functionalVolume_->level),3));
-            result.set("functionalPrimaryCap",Json::number(int64_t(96)));
-            result.set("functionalShadowCap",Json::number(int64_t(2)));
+            result.set("functionalPrimaryCap",Json::number(int64_t(volumeGrid_?volumeGrid_->renderSettings().steps:96)));
+            result.set("functionalShadowCap",Json::number(int64_t(volumeGrid_?volumeGrid_->renderSettings().shadowSteps:2)));
         }
         result.set("volumeCoupling",Json::fromBool(coupling_.active()));
-        result.set("hybrid",Json::fromBool(bool(volumeGrid_)&&hasParticles_));
+        result.set("hybrid",Json::fromBool(((bool(volumeGrid_)||bool(functionalVolume_))&&hasParticles_)||(bool(volumeGrid_)&&bool(functionalVolume_))));
         result.set("volumeRendered",Json::fromBool(volumeRendered_));
         result.set("volumeImpulse",Json::fromBool(volumeGrid_&&volumeGrid_->hasImpulse()));
         result.set("volumeDimension",Json::number(int64_t(volumeGrid_?volumeGrid_->grid()->config().dimension:0)));
