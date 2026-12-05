@@ -1052,7 +1052,7 @@ void registerSpectraGraphOps(Workspace& ws) {
     // a valid graph node by node. The caller can commit via fx_graph_set or
     // preserve incomplete work using fx_graph_draft_set.
     add("fx_graph_edit",
-        "Apply a v1/v2 graph edit in memory and return the edited JSON plus compiler diagnostics. Actions: new, newFunctional, newVolume, addVolume, upgrade, add, connect, disconnect, deleteNode, setProperty, bakeSdf (closed project model, dimension 4..32), importSdf (project .sdfbin snapshot), linkSdf (persistent project .sdfbin reference); does not write files.",
+        "Apply a v1/v2 graph edit in memory and return the edited JSON plus compiler diagnostics. Actions: new, newFunctional, replaceFunctionalProperties, newVolume, addVolume, upgrade, add, connect, disconnect, deleteNode, setProperty, bakeSdf (closed project model, dimension 4..32), importSdf (project .sdfbin snapshot), linkSdf (persistent project .sdfbin reference); does not write files.",
         R"({"properties":{"name":{"type":"string"},"graph":{"type":"object"},"text":{"type":"string"},
              "action":{"type":"string"},"preset":{"type":"string"},"type":{"type":"string"},"from":{"type":"string"},
              "to":{"type":"string"},"toPort":{"type":"string"},"node":{"type":"string"},
@@ -1185,6 +1185,16 @@ void registerSpectraGraphOps(Workspace& ws) {
             const auto key=p.getStr("property");
             ok=n && (action=="removeTypedField"?spectra::removeTypedField(*n,key,error):
                                                  spectra::applyTypedField(*n,key,p["value"],error));
+        } else if(action=="replaceFunctionalProperties") {
+            Json candidate=graph;
+            auto* n=spectra::authoring::node(candidate,p.getStr("node"));
+            if(!n||n->getStr("type")!="FunctionalVolumeOutput"||!p["value"].isObject()){ok=false;error="Select a functional output and provide asset properties";}
+            else {
+                n->set("properties",p["value"]);
+                spectra::functional::SceneFunctionalAsset asset;
+                ok=spectra::functional::compileFunctionalGraph(candidate,Json::object(),asset,error);
+                if(ok)graph=std::move(candidate);
+            }
         } else if(action=="setProperty") {
             Json* n=spectra::authoring::node(graph,p.getStr("node"));
             if(!n || !p.has("value"))ok=false;
