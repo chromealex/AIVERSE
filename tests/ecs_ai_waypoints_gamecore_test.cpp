@@ -77,9 +77,12 @@ int main(int argc,char** argv){
     auto rules=collectiveRules;
     auto& legacy=rules.member("nativeModules").at(0).member("config");
     legacy.erase("livingWorld");
+    legacy.erase("onlineLearning");legacy.erase("decisionAnalysis");
     auto& planning=legacy.member("planning");
     planning.set("tickCredits",Json::number(std::int64_t(160)));
     planning.member("sharedBudget").erase("motivation");planning.member("sharedBudget").erase("group");
+    planning.member("sharedBudget").erase("prediction");planning.member("sharedBudget").erase("counterfactual");
+    planning.member("sharedBudget").set("learned",Json::number(std::int64_t(32)));
     const auto map=Json::parseFile(root+"/maps/waypoints.json");
     auto sim=make(rules,map,true),peer=make(rules,map);
     for(int i=0;i<60;++i){sim->step();peer->step();AIVERSE_TEST_CHECK(sim->checksum()==peer->checksum());}

@@ -175,7 +175,11 @@ public:
                 if(input)input->sampleTick=UINT32_MAX;
                 if(learned)*learned={model,{},current.tick(),0,false};
                 participant->sampleTick=UINT32_MAX;
-                if (!eligible(game,current,b)) continue;
+                if (!eligible(game,current,b)) {
+                    if(analysis)(void)expireAiReflection(current,b.actor);
+                    if(online&&b.learned)(void)expireAiLearningTrial(current,b.actor);
+                    continue;
+                }
                 const auto* orders=read.tryGetConst<g::Orders>(b.actor);
                 const auto* mobile=read.tryGetConst<g::Mobile>(b.actor);
                 const auto* tr=read.tryGetConst<Transform>(b.actor);

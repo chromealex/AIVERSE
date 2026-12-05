@@ -1,17 +1,19 @@
 {
   "schema": 1,
-  "tickCredits": 3360,
+  "tickCredits": 8960,
   "desiredPeriod": 1,
   "sharedBudget": {
     "planning": 128,
     "environment": 0,
     "influence": 0,
     "director": 0,
-    "learned": 32,
+    "learned": 512,
     "social": 0,
     "negotiation": 0,
     "motivation": 256,
-    "group": 256
+    "group": 256,
+    "prediction": 128,
+    "counterfactual": 512
   },
   "definitions": [
     {

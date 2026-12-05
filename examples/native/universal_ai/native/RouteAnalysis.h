@@ -78,7 +78,9 @@ inline void prepareRouteAnalysis(g::GameCore& game,Simulation& sim,const Collect
                     return actor==b.actor&&context==routeAnalysisContext&&model==routeAnalysisModel;
                 });
         }
-        if(progress->progress.visited>=2||reflection->state.pending||!aiGameOrderIdle(read,b.actor))continue;
+        // Reacquire after a possible COW write to the reflection pool.
+        reflection=read.tryGetConst<AiCounterfactualComponent>(b.actor);
+        if(!reflection||progress->progress.visited>=2||reflection->state.pending||!aiGameOrderIdle(read,b.actor))continue;
         const auto action=desiredAction(progress->progress);
         const auto initial=facts(progress->progress);
         const bool member=grouped(route,b);
