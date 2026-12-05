@@ -4,6 +4,8 @@
   "owner": "build",
   "changed_paths": [
     "docs/agent-handoffs/aiverse-display-font.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
     "docs/evidence/aiverse-display-font-20261205.json",
     "docs/evidence/aiverse-display-font-20261205.log.txt",
     "docs/features/aiverse-display-font.json",

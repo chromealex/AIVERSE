@@ -66,6 +66,7 @@
     "engine-release-320": {"requires": [], "roadmap": {"system": "build", "id": "engine-release-320"}, "api_paths": []},
     "web-demo-portable": {"requires": [], "roadmap": {"system": "build", "id": "web-demo-portable"}, "api_paths": []},
     "site-brandbook": {"requires": [], "roadmap": {"system": "build", "id": "site-brandbook"}, "api_paths": []},
+    "aiverse-display-font": {"requires": [], "roadmap": {"system": "build", "id": "aiverse-display-font"}, "api_paths": []},
     "museum-macro": {"requires": ["macro-microgeometry", "terraweave-arbor-shoots", "arbor-bark-specimens"], "roadmap": {"system": "terraweave", "id": "museum-macro"}, "api_paths": []},
     "museum-shine": {"requires": ["luma-exact-moving-lights"], "roadmap": {"system": "render", "id": "museum-shine"}, "api_paths": []},
     "museum-vivid-shading": {"requires": ["render-subsurface"], "roadmap": {"system": "vivid", "id": "museum-vivid-shading"}, "api_paths": []},
