@@ -133,8 +133,10 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage handoffs under docs/handoffs/.",
-      "evidence": []
+      "note": "Stage 1 handoff written; Mac evidence pending.",
+      "evidence": [
+        "docs/handoffs/prisma-stage-sediment-tiling-1.md"
+      ]
     },
     "documentation": {
       "status": "pass",
