@@ -1,5 +1,5 @@
 #include "GatherModule.h"
-#include "Community.h"
+#include "CommunityStory.h"
 #include <aiverselib/BehaviorAuthoredEcs.h>
 #include <aiverselib/BehaviorOwnerEvents.h>
 #include <array>
@@ -43,6 +43,9 @@ public:
                 fail("gatherLab.community","Organization cap >= 256 required");
             if(authored.sharedBudget->caps[static_cast<std::size_t>(AiChannel::Intelligence)]<communityIntelligenceCredits)
                 fail("gatherLab.community","Intelligence cap >= 65 required");
+            if(authored.sharedBudget->caps[static_cast<std::size_t>(AiChannel::Story)]<communityStoryCredits||
+               authored.sharedBudget->caps[static_cast<std::size_t>(AiChannel::Dialogue)]<communityDialogueCredits)
+                fail("gatherLab.community","Story and Dialogue caps insufficient");
         }
         for(const auto& d:authored.definitions){
             if(d.actions.size()!=1||d.actions.front().id!=gatherAction)
@@ -130,7 +133,12 @@ public:
             }
             return true;
         });
-        if(community.enabled)setupCommunity(sim,base,agents,slots);
+        if(community.enabled){
+            setupCommunity(sim,base,agents,slots);
+            setupCommunityStory(sim,base);
+            for(const auto& a:agents)world.add<AiDialogueComponent>(a.actor);
+        }
+        const auto questDefs=communityQuestDefs();const auto narrative=communityNarrativeWorld();
         // GameCore orders, movement and visibility run before these native
         // stages. Count only the real owner deposit event, never planner effects.
         sim.addSystem("demo.ai.gather.observe",[agents,slots,candidates,capacity,base,resource,community,&game](Simulation& current){
@@ -166,7 +174,10 @@ public:
                 if(story!=AiOwnerEventStatus::Complete)
                     throw std::runtime_error("Community story event collection failed");
             }
-            if(community.enabled)sampleCommunity(game,current,base);
+            if(community.enabled){
+                sampleCommunity(game,current,base);
+                sampleCommunityStory(game,current,base);
+            }
             for(std::size_t ordinal=0;ordinal<agents.size();++ordinal){
                 const auto& a=agents[ordinal];
                 auto* p=w.tryGet<GatherProgress>(a.actor);
@@ -200,6 +211,10 @@ public:
                     }else continue;
                 }
                 if(!aiGameOrderIdle(read,a.actor)||cargo->amount.raw>0||tick<p->retryAt)continue;
+                if(community.enabled&&communityDialoguePending(game,current,base,agents,a.actor)){
+                    if(p->revision!=UINT64_MAX){++p->revision;participant->revision=p->revision;participant->sampleTick=tick;}
+                    continue; // one shared action gate: no Gather proposal this tick
+                }
                 if(p->delivered>=community.deliveries){
                     input->facts=1;input->revision=p->revision;input->sampleTick=tick;
                     participant->revision=p->revision;participant->sampleTick=tick;continue;
@@ -243,20 +258,21 @@ public:
         if(community.enabled)sim.addSystem("demo.ai.community.knowledge",[](Simulation& current){
             if(!society::advance(current.world(),current.tick()))throw std::runtime_error("Community SOCIETY stage failed");
         });
-        installAiAuthoredRuntime(sim,std::move(authored),false,[agents,base,community,&game](Simulation& current){
+        installAiAuthoredRuntime(sim,std::move(authored),false,[agents,base,community,questDefs,narrative,&game](Simulation& current){
             if(community.enabled){
                 prepareCommunity(game,current,base,agents,community);
                 assessCommunityIntelligence(game,current,base,agents);
+                advanceCommunityStory(game,current,base,agents,questDefs,narrative);
             }
         });
         if(community.enabled){
-            world.add<AiBudgetParticipant>(base,AiBudgetParticipant{aiChannelBit(AiChannel::Organization)});
+            world.add<AiBudgetParticipant>(base,AiBudgetParticipant{aiChannelBit(AiChannel::Organization)|aiChannelBit(AiChannel::Story)});
             world.add<AiDispatchComponent>(base);
         }
         for(const auto& a:agents){
             world.add<GatherProgress>(a.actor);
             world.add<AiBudgetParticipant>(a.actor,AiBudgetParticipant{aiChannelBit(AiChannel::Planning)|
-                (community.enabled?aiChannelBit(AiChannel::Intelligence):0u)});
+                (community.enabled?(aiChannelBit(AiChannel::Intelligence)|aiChannelBit(AiChannel::Dialogue)):0u)});
             world.add<AiPlanningInputComponent>(a.actor,AiPlanningInputComponent{a.definition,0,{1,0}});
             world.add<AiPlanningIntentComponent>(a.actor);world.add<AiDispatchComponent>(a.actor);
         }
