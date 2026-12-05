@@ -311,7 +311,8 @@ static void testFrameWindows() {
     }
     a.lastDraws=91;
     assert(!a.logFrame(t+seconds(20)));
-    a={};
+    const FrameStats fresh; // not `a={}`: gcc 13 reports the empty optional of the temporary as maybe-uninitialized
+    a=fresh;
     assert(a.lastDraws==0 && a.observe(t+seconds(100))==0);
     for(unsigned i=0;i<300;++i){
         auto after=a.logFrame(t+seconds(100)+milliseconds(i*20));

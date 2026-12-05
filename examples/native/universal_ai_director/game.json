@@ -1,0 +1,13 @@
+{
+  "name": "Universal AI: Director & Alliance Laboratory",
+  "id": "org.aiverse.universal_ai.director",
+  "version": "1.0",
+  "module": "game",
+  "rules": "rules.json",
+  "maps": [
+    {
+      "file": "maps/director.json",
+      "title": "Adaptive encounters and bilateral alliance"
+    }
+  ]
+}

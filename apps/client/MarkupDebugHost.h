@@ -1,0 +1,732 @@
+#pragma once
+// Standalone development-build adapter. The engine model is independent of
+// the game host; callers supply the existing local pause authority.
+#if !defined(NDEBUG)
+#include "engine/markup/MarkupSession.h"
+#include "engine/livepatch/PausedFrame.h"
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+#include "engine/agent_bridge/DeviceClient.h"
+#endif
+#include "engine/markup/MarkupImage.h"
+#include "engine/markup/MarkupPixelPicking.h"
+#include "engine/markup/MarkupOpaqueCapture.h"
+#include "engine/render/CameraPng.h"
+#include <filesystem>
+#include <fstream>
+#include "engine/render/ImGuiLayer.h"
+#include "engine/platform/Platform.h"
+#include "imgui.h"
+#include <array>
+#include <chrono>
+#include <cstdlib>
+#include <cstdio>
+#include <functional>
+#include <memory>
+#include <mutex>
+
+namespace aiverse::client {
+class MarkupDebugHost {
+public:
+    struct Authority {
+        std::function<bool()> controllable, paused;
+        std::function<bool(bool)> setPaused;
+        std::function<std::optional<std::uint64_t>()> tick;
+        std::function<void()> clearInput, restoreInput;
+        std::function<std::optional<std::uint64_t>()> mapIndex{};
+        std::function<std::optional<markup::SceneContext>()> takeSceneContext{};
+        std::function<markup::OpaqueMetadataReadback::Ptr()> takeOpaqueContext{};
+        std::function<bool()> canRefreshPresentation{}, presentationFault{};
+        std::function<bool()> resumeAllowed{};
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        std::function<std::unique_ptr<livepatch::Adapter>(livepatch::Kind)> materialAdapter{};
+        std::function<std::string(const markup::Annotation&,const markup::SceneContext*)> materialContext{};
+#endif
+    };
+    void bind(Authority a) { authority_=std::move(a); }
+    // Optional real renderer evidence, delivered on the UI/render owner.
+    // Native opaque replay results remain explicitly limited to opaque depth.
+    bool acceptPixelOwnership(markup::PixelOwnership map) {
+        if(!gate_.canDraw(epoch_,authority_.paused()) || !session_.matches(map.frame) ||
+           !markup::validPixelOwnership(map,key_)) return false;
+        pixelOwnership_=std::move(map);return true;
+    }
+    std::uint64_t captureEpoch() const noexcept {return epoch_;}
+    bool wantsCapture() const noexcept {
+        return gate_.phase()==markup::PauseGate::Phase::AwaitFrame && !shot_;
+    }
+
+    bool refreshRequested() const noexcept {return refreshRequested_;}
+    bool blocksGameplay() const noexcept {return gate_.blocksGameplayInput();}
+    // Invoked only after a dedicated paused presentation frame returns a
+    // successful authoritative-state comparison. Never capture the UI.
+    void afterRefreshFrame(gfx::Device& dev,bool verified) {
+        refreshRequested_=false;
+        if(!verified || !gate_.canDraw(epoch_,authority_.paused()) ||
+           !tick_ || authority_.tick()!=tick_ || !dev.frameSerial() ||
+           dev.frameSerial()<=key_.serial) {
+            status_="Paused presentation refresh refused or failed.";
+            return;
+        }
+        auto shot=std::make_shared<Shot>();
+        refreshShot_=shot;refreshStarted_=std::chrono::steady_clock::now();
+        const auto expected=dev.frameSerial(),epoch=epoch_;
+        dev.captureNextFrameTagged([shot,expected,epoch](std::uint64_t serial,int w,int h,
+                                             std::vector<std::uint8_t> rgba){
+            std::lock_guard lock(shot->mutex);
+            if(serial==expected&&w>0&&h>0&&w<=4096&&h<=4096&&
+               rgba.size()==std::size_t(w)*h*4) {
+                shot->frame={epoch,serial,std::uint32_t(w),std::uint32_t(h)};
+                shot->pixels=std::move(rgba);
+            }
+            shot->done=true;
+        });
+    }
+
+    bool event(const platform::Event& e) {
+        using E=platform::EventType;
+        const bool toggle=e.type==E::KeyDown && e.key==platform::Key::F9 && !e.repeat;
+        if (!gate_.blocksGameplayInput()) {
+            const bool touch=e.type==E::TouchBegin && platform::isTouchDevice() &&
+                touchButtonVisible() && containsTouchButton(e.x,e.y);
+            if (!toggle && !touch) return false;
+            enter();
+            return true;
+        }
+        if (toggle || (e.type==E::KeyDown && e.key==platform::Key::Escape && !e.repeat)) {
+            leave(); return true;
+        }
+        if (e.type==E::FocusLost) {focused_=false;if (key_.valid()) session_.cancelStroke(key_);}
+        if (e.type==E::FocusGained) focused_=true;
+        if (initialized_) {ContextScope scope;layer_.handleEvent(e);}
+        // Keep gameplay pointer, keyboard, touch and text events isolated.
+        return e.type!=E::QuitRequested && e.type!=E::OpenFile;
+    }
+
+    // Return true when the frozen image replaces normal gameplay rendering.
+    // Called inside the platform frame but before any render pass.
+    bool frame(gfx::Device& dev, double dt) {
+        if (!gate_.blocksGameplayInput()) {
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+            bridge_.update({},{}); // drain terminal receipt retries after resume
+#endif
+            if ((texture_.valid()||previewTexture_.valid()) && cleanupPending_) {
+                cleanupPending_=false;
+                if (dev.waitForResourceIdle()) {
+                    if(texture_.valid())dev.destroyTexture(texture_);
+                    if(previewTexture_.valid())dev.destroyTexture(previewTexture_);
+                    texture_={};previewTexture_={};
+                }
+                else std::fputs("[markup] GPU retirement unavailable; retry after next activation\n",stderr);
+            }
+            return false;
+        }
+        ContextScope scope;
+        if (!authority_.controllable() || !authority_.paused()) {
+            leave();
+            // Fail closed rather than route a refused close into gameplay.
+            if(gate_.blocksGameplayInput()) {gfx::PassDesc p;dev.beginPass(p);dev.endPass();return true;}
+            return false;
+        }
+        if (gate_.phase()==markup::PauseGate::Phase::AwaitFrame) {
+            if (shot_) {
+                std::vector<std::uint8_t> pixels;
+                markup::FrameKey ready;
+                bool done=false;
+                {
+                    std::lock_guard lock(shot_->mutex);
+                    done=shot_->done; ready=shot_->frame;
+                    if (done) pixels=std::move(shot_->pixels);
+                }
+                if (done) {
+                    shot_.reset();
+                    if (!ready.valid() || pixels.size()!=std::size_t(ready.width)*ready.height*4 ||
+                        !gate_.frameReady(ready,true)) { leave(); return false; }
+                    // Capture is straight RGBA8; screenshot alpha is not UI coverage.
+                    for (std::size_t i=3;i<pixels.size();i+=4) pixels[i]=255;
+                    gfx::TextureDesc desc;
+                    desc.width=int(ready.width);desc.height=int(ready.height);
+                    desc.data=pixels.data();desc.label="MARKUP frozen frame";
+                    texture_=dev.createTexture(desc);
+                    if (!texture_.valid()) { leave(); return false; }
+                    if (!ensureLayer(dev)) { leave(); return false; }
+                    key_=ready;session_.beginFrame(key_);
+                    if(sceneContext_ && !markup::validSceneContext(*sceneContext_,key_)) sceneContext_.reset();
+                    original_=std::move(pixels);
+                } else if (std::chrono::steady_clock::now()-requested_>std::chrono::seconds(5)) {
+                    leave();return false;
+                }
+            }
+        }
+        if (!gate_.canDraw(epoch_,authority_.paused()) || !texture_.valid()) {
+            // AwaitFrame has exactly one game submission. While its readback
+            // is pending, no ordinary game frame may run again.
+            if(shot_) {gfx::PassDesc p;dev.beginPass(p);dev.endPass();return true;}
+            return false;
+        }
+        if(refreshRequested_)return false;
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        bridge_.update(key_,authority_.tick());
+        processPatchAction();
+        if(refreshRequested_)return false;
+#endif
+        pollRefresh(dev);
+        if(opaqueReadback_&&opaqueReadback_->ready()) {
+            if(auto map=opaqueReadback_->take(key_))acceptPixelOwnership(std::move(*map));
+            opaqueReadback_.reset();
+        } else if(opaqueReadback_&&std::chrono::steady_clock::now()-requested_>std::chrono::seconds(5)) {
+            // Callback owns its result; dropping the UI reference never frees an in-flight texture.
+            opaqueReadback_.reset();
+        }
+        layer_.newFrame(dt);
+        draw();
+        gfx::PassDesc pass;
+        pass.clearColor[0]=.08f;pass.clearColor[1]=.08f;pass.clearColor[2]=.09f;
+        dev.beginPass(pass);layer_.render();dev.endPass();
+        return true;
+    }
+
+    // Schedule once after the paused game's ordinary render pass. Never
+    // capture the MARKUP UI itself. Tagged serial is required.
+    void afterGameFrame(gfx::Device& dev) {
+        if (!gate_.blocksGameplayInput()) {
+            if (touchButtonVisible()) drawTouchButton(dev);
+            return;
+        }
+        if (gate_.phase()!=markup::PauseGate::Phase::AwaitFrame || shot_ ||
+            !authority_.paused()) return;
+        tick_=authority_.tick();
+        sceneContext_=authority_.takeSceneContext ? authority_.takeSceneContext() : std::nullopt;
+        opaqueReadback_=authority_.takeOpaqueContext ? authority_.takeOpaqueContext() : nullptr;
+        mapIndex_=authority_.mapIndex ? authority_.mapIndex() : std::nullopt;
+        auto shot=std::make_shared<Shot>();shot_=shot;
+        requested_=std::chrono::steady_clock::now();
+        const auto epoch=epoch_;
+        dev.captureNextFrameTagged([shot,epoch](std::uint64_t serial,int w,int h,
+                                             std::vector<std::uint8_t> rgba) {
+            std::lock_guard lock(shot->mutex);
+            if (w>0 && h>0 && w<=4096 && h<=4096 && serial &&
+                rgba.size()==std::size_t(w)*std::size_t(h)*4) {
+                shot->frame={epoch,serial,std::uint32_t(w),std::uint32_t(h)};
+                shot->pixels=std::move(rgba);
+            }
+            shot->done=true;
+        });
+    }
+
+     void shutdown(gfx::Device& dev) {
+        shot_.reset();gate_.runtimeReplaced();session_.invalidate();pixelOwnership_.reset();opaqueReadback_.reset();
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        patchSession_.ownerResetConfirmed();patchSessionOpen_=false;
+        bridge_.disconnect();pairingCode_.fill(0);
+#endif
+        if (dev.waitIdle()) {
+            if (texture_.valid()) dev.destroyTexture(texture_);
+            if (previewTexture_.valid()) dev.destroyTexture(previewTexture_);
+            if (layerCreated_) layer_.shutdown();
+        }
+        texture_={};previewTexture_={};refreshShot_.reset();initialized_=false;layerCreated_=false;
+    }
+
+private:
+    struct ContextScope {
+        ImGuiContext* previous=ImGui::GetCurrentContext();
+        ~ContextScope() {ImGui::SetCurrentContext(previous);}
+    };
+    bool ensureLayer(gfx::Device& dev) {
+        if (!layerCreated_) {layerCreated_=true;initialized_=layer_.init(dev);}
+        return initialized_;
+    }
+    bool touchButtonVisible() const {
+        return platform::isTouchDevice() && authority_.controllable &&
+            authority_.controllable() && !std::getenv("AIVERSE_SCREENSHOT") &&
+            !std::getenv("AIVERSE_EXIT_AFTER_FRAMES");
+    }
+    static markup::ViewRect touchButtonRect() {
+        const auto insets=platform::safeAreaInsets();
+        return {std::max(0.f,platform::windowWidth()-insets.right-120.f),
+                insets.top+8.f,112,42};
+    }
+    static bool containsTouchButton(float x,float y) {
+        return markup::imagePoint(touchButtonRect(),x,y).has_value();
+    }
+    void drawTouchButton(gfx::Device& dev) {
+        ContextScope scope;
+        if (!ensureLayer(dev)) return;
+        layer_.newFrame(1./60.);
+        const auto r=touchButtonRect();
+        const ImVec2 a(float(r.x),float(r.y)),b(float(r.x+r.width),float(r.y+r.height));
+        auto* dl=ImGui::GetForegroundDrawList();
+        dl->AddRectFilled(a,b,IM_COL32(32,32,36,225),6);
+        const auto size=ImGui::CalcTextSize("MARKUP");
+        dl->AddText(ImVec2(a.x+(float(r.width)-size.x)*.5f,
+                          a.y+(float(r.height)-size.y)*.5f),IM_COL32_WHITE,"MARKUP");
+        gfx::PassDesc pass;pass.clearColorEnabled=false;pass.clearDepthEnabled=false;
+        dev.beginPass(pass);layer_.render();dev.endPass();
+    }
+    struct Shot {
+        std::mutex mutex;
+        bool done=false;
+        markup::FrameKey frame;
+        std::vector<std::uint8_t> pixels;
+    };
+    void enter() {
+        // Do not compete for the single readback slot with screenshot harnesses.
+        if (texture_.valid()||previewTexture_.valid()) {cleanupPending_=true;return;}
+        if (std::getenv("AIVERSE_SCREENSHOT") ||
+            std::getenv("AIVERSE_EXIT_AFTER_FRAMES") || !authority_.controllable ||
+            !authority_.controllable()) return;
+        ++epoch_;
+        auto action=gate_.enter(epoch_,true,authority_.paused());
+        if (action==markup::PauseGate::Action::Pause) {
+            if (!authority_.setPaused(true)) {gate_.pauseRejected(epoch_);return;}
+            if (gate_.pauseConfirmed(epoch_,authority_.paused())!=markup::PauseGate::Action::Capture) {
+                authority_.setPaused(false);gate_.runtimeReplaced();return;
+            }
+        }
+        focused_=true;
+        authority_.clearInput();
+        platform::setPointerLock(false);
+        comment_.fill(0);status_.clear();key_={};
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        pairingCode_.fill(0);
+#endif
+        tool_=markup::Tool::Pen;
+    }
+    void leave() {
+        if (!gate_.blocksGameplayInput()) return;
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        if(!patchSession_.resumeAllowed()||patchAction_!=PatchAction::None) {
+            status_="Resolve the LivePatch preview before resuming.";
+            return;
+        }
+        if(patchSessionOpen_) {
+            if(patchSession_.close(patchBarrier())!=livepatch::Result::Ok) {
+                status_="LivePatch scope changed; recovery required.";return;
+            }
+            patchSessionOpen_=false;patchUsed_=false;
+        }
+#endif
+        if((authority_.presentationFault&&authority_.presentationFault()) ||
+           (authority_.resumeAllowed&&!authority_.resumeAllowed())) {
+            status_="Resume blocked: complete recovery or resolve LivePatch transaction.";
+            return;
+        }
+        const auto action=gate_.leave(epoch_,authority_.paused());
+        if (action==markup::PauseGate::Action::Resume) {
+            if (!authority_.setPaused(false) || !gate_.resumeConfirmed(epoch_,authority_.paused())) {
+                // Do not silently resume another authority or claim success.
+                gate_.runtimeReplaced();
+            }
+        } else if (action==markup::PauseGate::Action::Rejected) gate_.runtimeReplaced();
+        if (textInput_) {platform::stopTextInput();textInput_=false;}
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        pairingCode_.fill(0);
+#endif
+        authority_.clearInput();
+        if (focused_ && authority_.restoreInput) authority_.restoreInput();
+        shot_.reset();session_.invalidate();key_={};cleanupPending_=true;
+        std::vector<std::uint8_t>().swap(original_);
+        sceneContext_.reset();pixelOwnership_.reset();opaqueReadback_.reset();
+        refreshRequested_=false;refreshShot_.reset();previewKey_={};showPreview_=false;
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        bridge_.forgetFrame();
+#endif
+    }
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+    enum class PatchAction {None,Preview,Accept,Rollback,Reject,CancelPreparation};
+    livepatch::Barrier patchBarrier() const {
+        return {bridge_.scope(epoch_),tick_.value_or(0),
+            authority_.controllable&&authority_.controllable(),
+            authority_.paused&&authority_.paused(),
+            key_.valid()&&tick_&&authority_.tick()==tick_&&
+                gate_.canDraw(epoch_,true)&&authority_.canRefreshPresentation&&
+                authority_.canRefreshPresentation()};
+    }
+    void finishPreviewAttempt(livepatch::Result r,const std::string& id,const livepatch::Barrier& barrier) {
+        using R=livepatch::Result;
+        if(r==R::Preparing) {
+            status_="Preparing resource or compiling shader pipelines; original appearance retained.";
+        } else if(r==R::Ok) {
+            patchPreviewCaptured_=false;showPreview_=false;patchUsed_=true;
+            refreshRequested_=true;status_="Patch preview published; capturing paused frame.";
+        } else if(r==R::PublishFailed||r==R::PrepareFailed) {
+            bridge_.finishProposal(id,"failed");patchUsed_=true;
+            status_="Patch preparation/publication refused; original retained.";
+        } else {
+            if(patchSession_.phase()==livepatch::Phase::Staged)
+                (void)patchSession_.discard(barrier,id);
+            status_="LivePatch publication refused or unresolved.";
+        }
+    }
+    void processPatchAction() {
+        using R=livepatch::Result;
+        const auto action=std::exchange(patchAction_,PatchAction::None);
+        // Only this pre-render owner hook can mutate the appearance.
+        const auto barrier=patchBarrier();
+        if(action==PatchAction::None) {
+            if(patchSession_.phase()==livepatch::Phase::Staged&&patchSession_.staged()) {
+                const auto id=patchSession_.staged()->patchId;
+                const auto r=patchSession_.preview(barrier,id);
+                finishPreviewAttempt(r,id,barrier);
+            }
+            return;
+        }
+        if(action==PatchAction::CancelPreparation) {
+            if(patchSession_.discard(barrier,patchActionId_)==R::Ok) {
+                bridge_.finishProposal(patchActionId_,"rejected");patchUsed_=true;
+                status_="Patch preparation cancelled; original material retained.";
+            } else status_="Preparation cancellation refused.";
+            return;
+        }
+        if(action==PatchAction::Preview) {
+            if(patchUsed_||refreshShot_||refreshRequested_||!bridge_.proposalReady()||bridge_.proposalId()!=patchActionId_||
+               !authority_.materialAdapter||!barrier.ownerSafePoint){
+                status_="Preview refused: current paused owner unavailable.";return;
+            }
+            const auto kind=bridge_.proposalKind();
+            auto adapter=kind?authority_.materialAdapter(*kind):nullptr;
+            if(!adapter){status_="Material owner busy.";return;}
+            if(!patchSessionOpen_) {
+                if(patchSession_.open(barrier)!=R::Ok){status_="LivePatch scope refused.";return;}
+                patchSessionOpen_=true;
+            }
+            const auto stage=bridge_.stageProposal(patchSession_,barrier,*adapter);
+            if(stage!=R::Ok){status_="Patch refused (unsupported, expired or stale material revision).";return;}
+            const auto r=patchSession_.preview(barrier,patchActionId_);
+            finishPreviewAttempt(r,patchActionId_,barrier);
+            return;
+        }
+        if(action==PatchAction::Reject) {
+            if(patchSession_.phase()==livepatch::Phase::Idle&&bridge_.proposalId()==patchActionId_) {
+                bridge_.finishProposal(patchActionId_,"rejected");status_="Proposal rejected.";
+            }
+            return;
+        }
+        if(!patchSession_.staged()||patchSession_.staged()->patchId!=patchActionId_)return;
+        if(action==PatchAction::Accept) {
+            if(!patchPreviewCaptured_||refreshShot_||refreshRequested_) {
+                status_="Wait for a verified corrected frame before accepting.";return;
+            }
+            if(patchSession_.accept(barrier,patchActionId_)==R::Ok) {
+                bridge_.finishProposal(patchActionId_,"accepted");status_="Appearance accepted in running build.";
+            } else status_="Accept refused; preview retained.";
+        } else if(action==PatchAction::Rollback) {
+            if(patchSession_.rollback(barrier,patchActionId_)==R::Ok) {
+                bridge_.finishProposal(patchActionId_,"rolled_back");
+                patchPreviewCaptured_=false;showPreview_=false;
+                refreshRequested_=true;status_="Original appearance restored; refreshing frame.";
+            } else status_="Rollback refused; resume blocked.";
+        }
+    }
+#endif
+    void pollRefresh(gfx::Device& dev) {
+        if(!refreshShot_)return;
+        markup::FrameKey ready;std::vector<std::uint8_t> pixels;bool done=false;
+        {
+            std::lock_guard lock(refreshShot_->mutex);
+            done=refreshShot_->done;ready=refreshShot_->frame;
+            if(done)pixels=std::move(refreshShot_->pixels);
+        }
+        if(!done) {
+            if(std::chrono::steady_clock::now()-refreshStarted_>std::chrono::seconds(5)){
+                refreshShot_.reset();status_="Refresh capture timed out; original retained.";
+            }
+            return;
+        }
+        refreshShot_.reset();
+        if(!livepatch::matchesPausedRefresh(key_,ready,tick_,authority_.tick())||
+           pixels.size()!=std::size_t(ready.width)*ready.height*4) {
+            status_="Refresh frame rejected; original retained.";return;
+        }
+        if(previewTexture_.valid()&&!dev.waitForResourceIdle()) {
+            status_="Preview texture retirement unavailable.";return;
+        }
+        for(std::size_t i=3;i<pixels.size();i+=4)pixels[i]=255;
+        gfx::TextureDesc d;
+        d.width=int(ready.width);d.height=int(ready.height);d.data=pixels.data();
+        d.label="MARKUP refreshed paused frame";
+        auto next=dev.createTexture(d);
+        if(!next.valid()) {status_="Refresh texture failed; original retained.";return;}
+        if(previewTexture_.valid())dev.destroyTexture(previewTexture_);
+        previewTexture_=next;previewKey_=ready;showPreview_=true;
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        if(patchSession_.phase()==livepatch::Phase::Preview)patchPreviewCaptured_=true;
+#endif
+        status_="Refreshed presentation at unchanged simulation tick.";
+    }
+    std::optional<std::string> taskText(const markup::Annotation& a) const {
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        auto text=markup::agentClipboardText(a,{key_,tick_,AIVERSE_BRIDGE_BUILD,mapIndex_,sceneContext_?&*sceneContext_:nullptr});
+#else
+        auto text=markup::agentClipboardText(a,{key_,tick_,{},mapIndex_,sceneContext_?&*sceneContext_:nullptr});
+#endif
+        if(text && pixelOwnership_) {
+            if(auto report=markup::pixelOwnershipReport(a,*pixelOwnership_)) {
+                *text+="\nOpaque replay checked against main depth; transparency, HUD and equal-depth ownership are not certified.\n";
+                *text+=*report;
+            }
+        }
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        if(text&&authority_.materialContext) {
+            *text+=authority_.materialContext(a,sceneContext_?&*sceneContext_:nullptr);
+            *text+="\nSupported live correction: Material; target material:TYPE:CHOICE:INDEX; payload UTF-8 JSON with exact publication/version strings, baseColor (linear RGB), roughness and metallic in [0,1]. Shared appearance, not a per-entity edit.\n";
+            *text+="Supported texture correction: Texture; same material target; payload {publication,version,graph}. Texture Graph v1, size <=512, <=32 procedural nodes, outputs color, normal, metallicRoughness, ao, emissive. No external files or custom kernels. CPU/GPU Auto; supported procedural graphs can use CPU generation when resident GPU compute is unavailable.\n";
+            *text+="Ready-made textures: Kind Texture, same target and exact publication/version; LPIMG1 binary packet via tools/agent_bridge/pack_texture.py, outer payload_base64. Opaque PBR only; PNG (JPEG for color/emissive), equal square 8..1024, 8 MiB encoded and 4 Mi texels aggregate. See docs/livepatch.md.\n";
+            *text+="ShaderGraph correction: Kind ShaderGraph; same material target and exact publication/version; payload {publication,version,graph}; material-domain Shader Graph v1, <=48 nodes, <=4 base texture samples, fragment outputs color, roughness, metallic, occlusion, emission, normal. Existing opaque PBR or compatible graph only; no external texture dependencies, vertex outputs or custom shader source. See docs/livepatch.md.\n";
+            *text+="PRISMA correction: Kind PresentationSettings; target prisma:PUBLICATION from current primary-camera encoded effects. Exact JSON {publication,version,effect,values}; values is a nonempty partial map of absolute catalog numeric/RGB fields from that effect. No enable/disable, HDR mode, resource paths, history, shader graph or camera edits. Zero AO/SSR intensity not accepted in this stage. Exposure is colorGrade exposure in stops, not automatic metering. Preview requires that the edited pass encodes.\n";
+            *text+="PRISMA HDR output: Kind PresentationSettings, prisma-output:PUBLICATION, exact JSON {publication,version,values}. Partial values: toneMapping boolean (existing ACES-like operator), manualExposure boolean and manualEV [-12,12] stops only when manualAvailable=true. manualEV requires effective manual mode. Requires encoded HDR composite and exposure pass if edited.\n";
+            *text+="PRISMA HDR format: Kind PresentationSettings, prisma-hdr:PUBLICATION, exact JSON {publication,version,mode}; mode on/off/auto. Only listed compatible fixed-resolution views, alternate color preflight and verified actual format/composite required. HDR-only exposure is omitted in SDR. Resize/quality changes or fallback do not verify; external HDR environment override, temporal/upscale/compositor and unsupported effects excluded.\n";
+            *text+="SPECTRAFX correction: Kind Effect; target effect:ID from active CPU billboard list or gpu-effect:PUBLICATION from dedicated GPU/twin or shared GPU source list; JSON {publication,version,tint,size}, exact decimal-string identity, absolute RGBA multipliers [0,1] and size [0.25,4]. Whole eligible effect, render-only, not emission or simulation; shared plain GPU billboard sources supported; graph GPU/CPU-owned procedural, expanded and compatible custom-material sources are listed with sizeFixed=true (size must equal 1, exact particle count unknown). No crystals, trails, lights or meshes. Gas volumes and eligible coupled gas/particle pairs: target volume-effect:PUBLICATION from volume list; same payload, size must equal 1, one optical tint/opacity applied to both contributions of a coupled pair; no grid, particle or coupling changes. Independent volumetric particle graphs: volume-particle-effect:PUBLICATION, same payload, size=1, optical tint/opacity only. See docs/livepatch.md.\n";
+            *text+="Emission: Kind Effect, emission-effect:PUBLICATION, exact JSON {publication,version,burstsPerSecond,particleLifetime,particleSpeed}. Absolute rate [0,120], lifetime [.01,60] seconds, speed [0,500]. Future births only; unchanged paused image, no graph/VM replacement or existing particle change.\n";
+            *text+="Scheduler spawn: Kind Effect, spawn-effect:PUBLICATION, exact JSON {publication,version,particlesPerSecond,particlesPerMeter,particleLifetime,particleSpeed,spread}. Both rates [0,100000] particles (not bursts), lifetime (0,3600] seconds, speed [0,10000], spread [0,1]. Future births only, same paused-frame rule. Startup burst, seed, caps and current pose unchanged.\n";
+            *text+="Program migration: Kind Effect, program-effect:PUBLICATION, exact JSON {publication,version,program}. Program is bounded validated particleProgram v1 Spawn/Update only; cannot introduce parameter lanes. Up to four retained private generations per eligible CPU/GPU-owned source, no raw shader or graph resource paths. ParticleProgram expressions support bounded {curve:[[t,value],...],t:expression} with 2..8 ordered normalized keys; default input ageNormalized. Curves can drive size, velocity components and tint, within GPU VM budgets. New births only; old particles retain old VM. One source appearance applies to all retained generations; each must draw or have a published empty stream before optical preview verification. Paused program-edit image unchanged; rollback before the next normal presentation frame.\n";
+            *text+="Graph migration: Kind Effect, graph-effect:PUBLICATION, exact JSON {publication,version,graph,overrides}. Full v1/v2 graph, max 16 KiB plus 4 KiB overrides; GPU-compatible single emitter only; deterministic legacy sizeOverLife/color/drag curves supported without collision or random ranges. Existing names/slots retained, bounds may widen, new declared lanes get defaults; Data Interfaces unchanged. No external resources, collision, volume or unsupported GPU modules. If graphIsBase=true the listed graph is authoring reference; currentProgram is authoritative. New births only; rollback before normal frame.\n";
+        }
+#endif
+        return text;
+    }
+    bool encodeImage(const std::vector<markup::Stroke>& strokes,std::vector<std::uint8_t>& png) const {
+        auto image=markup::attachmentImage(key_,original_,strokes);
+        return image && render::cameraEncodePngRgba8(image->width,image->height,image->rgba,png);
+    }
+    bool saveBundle(const markup::Annotation& a) {
+        const auto text=taskText(a);
+        std::vector<std::uint8_t> clean,marked;
+        if (!text || !encodeImage({},clean) || !encodeImage(a.strokes,marked)) return false;
+        namespace fs=std::filesystem;
+        std::error_code ec;
+        const auto root=fs::path(platform::userDataDir())/"markup";
+        if (platform::userDataDir().empty()) return false;
+        fs::create_directories(root,ec);if(ec)return false;
+        const auto stamp=std::chrono::system_clock::now().time_since_epoch().count();
+        const auto id=std::to_string(stamp)+"-"+std::to_string(epoch_);
+        const auto temp=root/(id+".pending"),dest=root/id;
+        if(!fs::create_directory(temp,ec)||ec)return false;
+        auto write=[&](const char* name,const char* data,std::size_t n) {
+            std::ofstream out(temp/name,std::ios::binary|std::ios::trunc);
+            out.write(data,std::streamsize(n));out.close();return bool(out);
+        };
+        if(write("task.txt",text->data(),text->size()) &&
+           write("original.png",reinterpret_cast<const char*>(clean.data()),clean.size()) &&
+           write("marked.png",reinterpret_cast<const char*>(marked.data()),marked.size()) &&
+           !fs::exists(dest,ec) && !ec) {
+            fs::rename(temp,dest,ec);
+            if(!ec){platform::syncUserData();status_="Saved: markup/"+id;return true;}
+        }
+        fs::remove_all(temp,ec);return false;
+    }
+    static void stroke(ImDrawList* dl,const markup::Stroke& s,ImVec2 origin,ImVec2 size) {
+        if (s.points.empty()) return;
+        const auto map=[&](markup::Point p){return ImVec2(origin.x+p.x*size.x,origin.y+p.y*size.y);};
+        const auto a=map(s.points.front()),b=map(s.points.back());
+        constexpr ImU32 color=IM_COL32(255,66,66,255);
+        if (s.tool==markup::Tool::Pen) {
+            for (std::size_t i=1;i<s.points.size();++i)
+                dl->AddLine(map(s.points[i-1]),map(s.points[i]),color,3.f);
+        } else if (s.tool==markup::Tool::Rectangle) {
+            dl->AddRect(ImVec2(std::min(a.x,b.x),std::min(a.y,b.y)),
+                        ImVec2(std::max(a.x,b.x),std::max(a.y,b.y)),color,0,0,3.f);
+        } else if (s.tool==markup::Tool::Ellipse) {
+            const ImVec2 center((a.x+b.x)*.5f,(a.y+b.y)*.5f);
+            const float rx=std::abs(a.x-b.x)*.5f,ry=std::abs(a.y-b.y)*.5f;
+            ImVec2 last(center.x+rx,center.y);
+            for (int i=1;i<=48;++i) {
+                const float t=6.283185307f*float(i)/48.f;
+                const ImVec2 next(center.x+rx*std::cos(t),center.y+ry*std::sin(t));
+                dl->AddLine(last,next,color,3.f);last=next;
+            }
+        } else {
+            dl->AddLine(a,b,color,3.f);
+            const float dx=b.x-a.x,dy=b.y-a.y,len=std::hypot(dx,dy);
+            if (len>1.f) {
+                const float ux=dx/len,uy=dy/len;
+                dl->AddTriangleFilled(b,ImVec2(b.x-14*ux+6*uy,b.y-14*uy-6*ux),
+                    ImVec2(b.x-14*ux-6*uy,b.y-14*uy+6*ux),color);
+            }
+        }
+    }
+    void draw() {
+        const auto display=ImGui::GetIO().DisplaySize;
+        ImGui::SetNextWindowPos(ImVec2(0,0));
+        ImGui::SetNextWindowSize(display);
+        ImGui::Begin("MARKUP##debug",nullptr,ImGuiWindowFlags_NoDecoration|
+            ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoSavedSettings);
+        ImGui::TextUnformatted("MARKUP | PAUSED");
+        ImGui::TextUnformatted(opaqueReadback_?"GPU opaque ownership: pending":
+            pixelOwnership_?"GPU opaque ownership: available (not final colour)":
+            "GPU opaque ownership: unavailable; projected candidates only");
+        const auto avail=ImGui::GetContentRegionAvail();
+        float controls=platform::isTouchDevice()?325.f:265.f;
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        controls+=160.f;
+#endif
+        const float h=std::max(1.f,avail.y-controls-platform::softKeyboardHeight());
+        const float scale=std::max(0.001f,std::min(avail.x/float(key_.width),h/float(key_.height)));
+        const ImVec2 size(float(key_.width)*scale,float(key_.height)*scale);
+        const auto cursor=ImGui::GetCursorScreenPos();
+        const ImVec2 origin(cursor.x+std::max(0.f,(avail.x-size.x)*.5f),cursor.y);
+        ImGui::SetCursorScreenPos(origin);
+        auto* dl=ImGui::GetWindowDrawList();
+        dl->AddImage(ImTextureID((showPreview_&&previewTexture_.valid()?previewTexture_:texture_).id),origin,ImVec2(origin.x+size.x,origin.y+size.y));
+        ImGui::InvisibleButton("##markup-image",size);
+        const auto mouse=ImGui::GetIO().MousePos;
+        const auto p=markup::imagePoint({origin.x,origin.y,size.x,size.y},mouse.x,mouse.y);
+        if (!showPreview_&&ImGui::IsItemActivated() && p) session_.beginStroke(key_,tool_,*p);
+        if (session_.activeStroke()) {
+            if (p) session_.appendPoint(key_,*p);
+            if (!ImGui::IsMouseDown(0)) session_.finishStroke(key_);
+        }
+        if(!showPreview_) {
+            for (const auto& s:session_.strokes()) stroke(dl,s,origin,size);
+            if (session_.activeStroke()) stroke(dl,*session_.activeStroke(),origin,size);
+        }
+        if(ImGui::Button("Refresh paused frame")&&!refreshShot_&&!session_.activeStroke()
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+           &&patchSession_.phase()!=livepatch::Phase::Staged&&patchAction_==PatchAction::None
+#endif
+          ) {
+            if(authority_.canRefreshPresentation&&authority_.canRefreshPresentation())refreshRequested_=true;
+            else status_="Paused presentation refresh unavailable in this session.";
+        }
+        if(previewTexture_.valid()) {
+            ImGui::SameLine();if(ImGui::Button(showPreview_?"Show before":"Show after"))showPreview_=!showPreview_;
+        }
+        if(showPreview_)ImGui::TextUnformatted("After image (read-only; marks and copy refer to before)");
+        const auto toolButton=[&](const char* label,markup::Tool tool) {
+            if (ImGui::RadioButton(label,tool_==tool)) tool_=tool;
+            ImGui::SameLine();
+        };
+        toolButton("Pen",markup::Tool::Pen);toolButton("Box",markup::Tool::Rectangle);
+        toolButton("Oval",markup::Tool::Ellipse);toolButton("Arrow",markup::Tool::Arrow);
+        if (ImGui::Button("Undo")) session_.undo(key_);
+        ImGui::InputTextMultiline("##comment",comment_.data(),comment_.size(),ImVec2(-1,55));
+        bool active=ImGui::IsItemActive();
+        auto textMin=ImGui::GetItemRectMin(),textMax=ImGui::GetItemRectMax();
+        session_.setComment(key_,comment_.data());
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        if(ImGui::CollapsingHeader("Agent Bridge",ImGuiTreeNodeFlags_DefaultOpen)) {
+            if(!bridge_.paired()) {
+                ImGui::InputText("##pairing",pairingCode_.data(),pairingCode_.size(),ImGuiInputTextFlags_Password);
+                if(ImGui::IsItemActive()) {
+                    active=true;textMin=ImGui::GetItemRectMin();textMax=ImGui::GetItemRectMax();
+                }
+                if(ImGui::Button("Pair device")&&!bridge_.busy()) {
+                    if(bridge_.pair(pairingCode_.data()))pairingCode_.fill(0);
+                    else status_="Enter the 32-character pairing code from your agent.";
+                }
+            } else {
+                if(ImGui::Button("Send to Agent")&&!bridge_.busy()&&!patchUsed_&&patchSession_.resumeAllowed()) {
+                    // This is the explicit user consent to upload both images
+                    // and the technical task; no automatic upload on drawing.
+                    auto a=session_.snapshot(key_);
+                    std::vector<std::uint8_t> clean,marked;
+                    if(!a||!tick_||authority_.tick()!=tick_)status_="Complete a mark and comment on this paused frame.";
+                    else if(auto task=taskText(*a);task&&encodeImage({},clean)&&encodeImage(a->strokes,marked)) {
+                        if(!bridge_.send(key_,*tick_,*task,clean,marked))
+                            status_="Feedback submission refused; check connection and size.";
+                    } else status_="Feedback encoding failed.";
+                }
+                ImGui::SameLine();
+                if(ImGui::Button("Disconnect")&&!bridge_.busy()&&!bridge_.receiptPending()&&!patchSessionOpen_)bridge_.disconnect();
+                ImGui::Text("Queued proposals for last feedback: %zu",bridge_.queued());
+                if(bridge_.queued()&&!bridge_.busy()&&!patchUsed_&&patchSession_.resumeAllowed()&&ImGui::Button("Download proposal"))
+                    bridge_.fetchProposal(key_,authority_.tick());
+                if(bridge_.proposalReady()&&patchSession_.phase()==livepatch::Phase::Idle&&!patchUsed_) {
+                    ImGui::TextWrapped("Proposal: %s",bridge_.proposalDescription().c_str());
+                    ImGui::TextUnformatted("Shared material or effect appearance; preview before accepting.");
+                    if(!refreshShot_&&!refreshRequested_&&ImGui::Button("Preview patch")) {
+                        patchAction_=PatchAction::Preview;patchActionId_=bridge_.proposalId();
+                    }
+                    ImGui::SameLine();if(ImGui::Button("Reject")) {
+                        patchAction_=PatchAction::Reject;patchActionId_=bridge_.proposalId();
+                    }
+                }
+                if(patchSession_.phase()==livepatch::Phase::Staged&&patchSession_.staged()) {
+                    ImGui::TextUnformatted("Preparing resource patch; game paused.");
+                    if(ImGui::Button("Cancel preparation")) {
+                        patchAction_=PatchAction::CancelPreparation;patchActionId_=patchSession_.staged()->patchId;
+                    }
+                }
+                if(patchSession_.phase()==livepatch::Phase::Preview&&patchSession_.staged()) {
+                    ImGui::TextUnformatted("LivePatch preview active. Game remains paused.");
+                    if(patchSession_.staged()->target.starts_with("emission-effect:")||patchSession_.staged()->target.starts_with("spawn-effect:")||patchSession_.staged()->target.starts_with("program-effect:")||patchSession_.staged()->target.starts_with("graph-effect:"))
+                        ImGui::TextWrapped("Future births only. Paused frame is unchanged; accept and resume to see emission changes.");
+                    if(patchPreviewCaptured_&&!refreshRequested_&&!refreshShot_&&ImGui::Button("Accept patch")) {
+                        patchAction_=PatchAction::Accept;patchActionId_=patchSession_.staged()->patchId;
+                    }
+                    if(!refreshShot_&&!refreshRequested_&&ImGui::Button("Rollback patch")) {
+                        patchAction_=PatchAction::Rollback;patchActionId_=patchSession_.staged()->patchId;
+                    }
+                }
+                if(patchSession_.phase()==livepatch::Phase::RecoveryRequired)
+                    ImGui::TextUnformatted("Recovery required; resume blocked.");
+                if(patchUsed_&&patchSession_.resumeAllowed())
+                    ImGui::TextUnformatted("Capture a new MARKUP frame for another patch.");
+                if(bridge_.receiptPending())ImGui::TextUnformatted("Local result awaiting server receipt.");
+            }
+            ImGui::TextWrapped("%s",bridge_.status().c_str());
+        }
+#endif
+        if (platform::isTouchDevice() && active!=textInput_) {
+            if (active) platform::startTextInput({textMin.x,textMin.y,textMax.x-textMin.x,textMax.y-textMin.y});
+            else platform::stopTextInput();
+            textInput_=active;
+        }
+        if (ImGui::Button("Copy for agent")) {
+            auto a=session_.snapshot(key_);
+            if (a) {
+                const auto text=taskText(*a);
+                if (text) {platform::setClipboardText(*text);status_=std::string(platform::name())=="linux" ? "Linux clipboard may be process-local; external paste is not verified." : "Text copy requested. Paste in your chat."; }
+            } else status_="Draw a region and enter a comment first.";
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Copy image")) {
+            std::vector<std::uint8_t> png;
+            if (session_.strokes().empty() || session_.activeStroke()) status_="Finish a mark first.";
+            else if (!encodeImage(session_.strokes(),png)) status_="Image encoding failed.";
+            else if (platform::setClipboardPng(png)) status_="Image clipboard requested. Paste as an attachment.";
+            else status_="Image clipboard unavailable; use Save bundle.";
+        }
+        if (ImGui::Button("Save bundle")) {
+            auto a=session_.snapshot(key_);
+            if (!a) status_="Draw a region and enter a comment first.";
+            else if (!saveBundle(*a)) status_="Bundle export failed.";
+        }
+        ImGui::SameLine();const bool close=ImGui::Button("Close / resume");
+        ImGui::TextWrapped("%s",status_.c_str());
+        ImGui::End();
+        if (close) leave();
+    }
+    Authority authority_;
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+    agent_bridge::DeviceClient bridge_;
+    livepatch::Session patchSession_;
+    bool patchSessionOpen_=false,patchUsed_=false,patchPreviewCaptured_=false;
+    PatchAction patchAction_=PatchAction::None;
+    std::string patchActionId_;
+    std::array<char,33> pairingCode_{};
+#endif
+    markup::PauseGate gate_;
+    markup::Session session_;
+    markup::FrameKey key_;
+    markup::Tool tool_=markup::Tool::Pen;
+    std::uint64_t epoch_=0;
+    std::optional<std::uint64_t> tick_,mapIndex_;
+    std::optional<markup::SceneContext> sceneContext_;
+    std::optional<markup::PixelOwnership> pixelOwnership_;
+    markup::OpaqueMetadataReadback::Ptr opaqueReadback_;
+    std::vector<std::uint8_t> original_;
+    std::shared_ptr<Shot> shot_;
+    std::chrono::steady_clock::time_point requested_;
+    gfx::TextureHandle texture_,previewTexture_;
+    markup::FrameKey previewKey_;
+    std::shared_ptr<Shot> refreshShot_;
+    std::chrono::steady_clock::time_point refreshStarted_;
+    bool refreshRequested_=false,showPreview_=false;
+    render::ImGuiLayer layer_;
+    bool initialized_=false,layerCreated_=false,textInput_=false,cleanupPending_=false,focused_=true;
+    std::array<char,markup::Session::MaxCommentBytes+1> comment_{};
+    std::string status_;
+};
+} // namespace aiverse::client
+#endif

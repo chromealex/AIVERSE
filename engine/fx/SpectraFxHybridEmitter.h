@@ -127,6 +127,7 @@ public:
                             ++compactionFallbacks_;
                     }
                     backend_=SpectraFxExecutionBackend::Gpu;
+                    if(config_.appearance.shape==SpectraFxGpuBillboardRenderer::Shape::Billboard)liveAppearance_.activate();
                     status_="GPU emitter initialized; awaiting spawn at buffer-safe point";
                     return true;
                 }
@@ -148,6 +149,7 @@ public:
                 gpuDevice_=&device;
                 twin_=true;
                 backend_=SpectraFxExecutionBackend::Cpu;
+                if(config_.appearance.shape==SpectraFxGpuBillboardRenderer::Shape::Billboard)liveAppearance_.activate();
                 status_=std::string("CPU twin selected: ")+
                         (decision_.reason?decision_.reason:"CPU");
                 return true;
@@ -354,16 +356,21 @@ public:
                    render::float3 cameraUp) {
         if(slotsActive() && !suspended_ &&
            (!lodVisible_ || slots_.activeCount()==0)) return true;
+        auto appearance=config_.appearance;
+        if(liveAppearance_.publication()&&
+           !SpectraFxGpuBillboardRenderer::composeLiveBillboard(config_.appearance,liveAppearance_.value(),appearance))return false;
         return slotsActive() && !suspended_ && rendererOwner_ &&
                rendererOwner_->draw(slots_.evolution(),viewProj,cameraRight,
-                                    cameraUp,config_.appearance,
+                                    cameraUp,appearance,
                                     compaction_.ready()?&compaction_:nullptr,
-                                    alphaSort_.ready()?&alphaSort_:nullptr);
+                                    alphaSort_.ready()?&alphaSort_:nullptr,
+                                    liveAppearance_.value().tint[3]);
     }
 
     // Stop emission and destroy owned GPU resources before the RHI device.
     // Does NOT stop or clear unrelated CPU effects.
     void stop(bool killCpu=true) {
+        liveAppearance_.reset();
         if(cpu_&&cpuHandle_.valid()) {
             if(killCpu) cpu_->kill(cpuHandle_);
             else cpu_->stop(cpuHandle_);
@@ -388,6 +395,29 @@ public:
         sortCameraValid_=false;
         twin_=false;
         backend_=SpectraFxExecutionBackend::Cpu;
+    }
+
+    // Render-thread API; no simulation or resource mutation.
+    std::optional<LiveSpawnEmissionTarget> liveSpawnEmissionTarget()const{
+        if(!config_.autoSpawnGpu||!slotsActive()||suspended_||!gpuDevice_||!gpuDevice_->gpuHealthy())return {};
+        return scheduler_.liveEmissionTarget(twin_?"Dedicated CPU twin scheduler":"Dedicated GPU scheduler");
+    }
+    bool publishLiveSpawnEmission(uint64_t publication,uint64_t version,const LiveSpawnEmission& value)noexcept{
+        return config_.autoSpawnGpu&&slotsActive()&&!suspended_&&gpuDevice_&&gpuDevice_->gpuHealthy()&&
+               scheduler_.publishLiveEmission(publication,version,value);
+    }
+    std::optional<LiveFxTarget> liveAppearanceTarget() const {
+        if(!slotsActive()||suspended_||!rendererOwner_||!rendererOwner_->ready()||
+           !liveAppearance_.publication()||!slots_.activeCount())return {};
+        return LiveFxTarget{-1,liveAppearance_.publication(),liveAppearance_.version(),
+                            liveAppearance_.value(),slots_.activeCount(),
+                            twin_?"Dedicated CPU twin billboard":"Dedicated GPU billboard"};
+    }
+    bool publishLiveAppearance(uint64_t publication,uint64_t version,const LiveFxAppearance& value) noexcept {
+        if(!slotsActive()||suspended_||!rendererOwner_||!rendererOwner_->ready()||!slots_.activeCount())return false;
+        SpectraFxGpuBillboardRenderer::Appearance composed;
+        return SpectraFxGpuBillboardRenderer::composeLiveBillboard(config_.appearance,value,composed)&&
+               liveAppearance_.publish(publication,version,value);
     }
 
     // Slot path (GPU compute OR its CPU twin) owns the particles.
@@ -470,6 +500,7 @@ private:
         deferredGpuRelease_=slots_.evolution().ready();
         deferredGpuSince_=gpuDevice_?gpuDevice_->frameSerial():0;
         backend_=SpectraFxExecutionBackend::Cpu;
+        liveAppearance_.reset();scheduler_.invalidateLiveEmission();
         cpuHandle_=h;
         suspended_=false;
         ++runtimeFallbacks_;
@@ -479,6 +510,7 @@ private:
     ParticleSystem* cpu_=nullptr;
     FxHandle cpuHandle_{};
     Config config_{};
+    LiveGpuFxAppearanceState liveAppearance_{};
     SpectraFxBackendDecision decision_{};
     SpectraFxExecutionBackend backend_=SpectraFxExecutionBackend::Cpu;
     SpectraFxGpuParticleSlots slots_{};

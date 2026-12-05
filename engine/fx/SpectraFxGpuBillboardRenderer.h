@@ -15,6 +15,7 @@
 #include "SpectraFxGpuCompaction.h"
 #include "SpectraFxGpuAlphaSort.h"
 #include "SpectraFxCrystalParticleShaders.h"
+#include "FxLiveAppearance.h"
 #include "../render/MacroCrystal.h"
 
 namespace aiverse::fx {
@@ -30,6 +31,7 @@ layout(std140) uniform U0 {
 };
 uniform highp sampler2D tex0;
 uniform highp sampler2D tex1;
+uniform highp sampler2D tex2;
 out mediump vec2 v_uv;
 out lowp vec4 v_color;
 void main() {
@@ -41,11 +43,16 @@ void main() {
         ? int(texelFetch(tex1,ivec2(instance%width,instance/width),0).x+0.5)
         : instance;
     vec4 p=texelFetch(tex0,ivec2(slot%width,slot/width),0);
+    vec4 tint=vec4(1.0);float scale=1.0;
+    if(u_meta.w>0.5){
+        ivec2 at=ivec2(2*(slot%width),slot/width);
+        tint=texelFetch(tex2,at,0);scale=texelFetch(tex2,at+ivec2(1,0),0).x;
+    }
     vec3 world=p.xyz+(u_cameraRight.xyz*a_corner.x+
-                       u_cameraUp.xyz*a_corner.y)*u_colorSize.w;
+                       u_cameraUp.xyz*a_corner.y)*(u_colorSize.w*scale);
     gl_Position=u_viewProj*vec4(world,1.0);
     v_uv=a_corner*0.5+0.5;
-    v_color=vec4(u_colorSize.rgb,p.w);
+    v_color=vec4(u_colorSize.rgb*tint.rgb,p.w*u_meta.z*tint.a);
 }
 )GLSL";
 inline constexpr const char* kFS=R"GLSL(
@@ -75,21 +82,27 @@ vertex VOut vs_main(VIn in [[stage_in]],
                     uint instance [[instance_id]],
                     constant U0& u [[buffer(1)]],
                     texture2d<float> tex0 [[texture(0)]],
-                    texture2d<float> tex1 [[texture(1)]]) {
+                    texture2d<float> tex1 [[texture(1)]],
+                    texture2d<float> tex2 [[texture(2)]]) {
     const uint width=uint(u.meta.x);
     const uint slot=u.meta.y>0.5f
         ? uint(tex1.read(uint2(instance%width,instance/width)).x+0.5f)
         : instance;
     const float4 p=tex0.read(uint2(slot%width,slot/width));
+    float4 tint=float4(1.0f);float scale=1.0f;
+    if(u.meta.w>0.5f){
+        const uint2 at=uint2(2u*(slot%width),slot/width);
+        tint=tex2.read(at);scale=tex2.read(at+uint2(1u,0u)).x;
+    }
     const float3 world=p.xyz+(u.cameraRight.xyz*in.corner.x+
-                               u.cameraUp.xyz*in.corner.y)*u.colorSize.w;
+                               u.cameraUp.xyz*in.corner.y)*(u.colorSize.w*scale);
     VOut o;
     o.position=u.viewProj*float4(world,1.0);
     o.uv=in.corner*0.5+0.5;
     // Metal does not implicitly narrow float3/float to half4 components.
     // Convert explicitly to half before interpolating across the rasterizer.
-    o.color=half4(half(u.colorSize.r),half(u.colorSize.g),
-                  half(u.colorSize.b),half(p.w));
+    o.color=half4(half(u.colorSize.r*tint.r),half(u.colorSize.g*tint.g),
+                  half(u.colorSize.b*tint.b),half(p.w*u.meta.z*tint.a));
     return o;
 }
 fragment half4 fs_main(VOut in [[stage_in]]) {
@@ -134,6 +147,16 @@ public:
            a.crystalSeed>0xffffffu)return false;
         const float n2=render::dot(a.crystalNormal,a.crystalNormal);
         return std::isfinite(n2)&&n2>=1e-8f&&n2<=1e8f;
+    }
+
+    // Compose only plain billboards; authored configuration stays unchanged.
+    static bool composeLiveBillboard(const Appearance& base,const LiveFxAppearance& value,Appearance& out) noexcept {
+        if(base.shape!=Shape::Billboard||!value.valid()||!validAppearance(base))return false;
+        auto next=base;
+        next.color={base.color.x*value.tint[0],base.color.y*value.tint[1],base.color.z*value.tint[2]};
+        next.radius=base.radius*value.size;
+        if(!validAppearance(next))return false;
+        out=next;return true;
     }
 
     // Only at resource-safe admission, never inside draw(). A legacy
@@ -190,7 +213,7 @@ public:
         shader.glslVertex=gpu_render_shaders::kVS;
         shader.glslFragment=gpu_render_shaders::kFS;
         shader.msl=gpu_render_shaders::kMetal;
-        shader.textureSlots=2;
+        shader.textureSlots=3;
         shader.uniformSlots=1;
         shader.label="SpectraFX GPU billboards";
         vertexShader_=device.createShader(shader);
@@ -235,7 +258,8 @@ public:
               const render::mat4& viewProj,render::float3 cameraRight,
               render::float3 cameraUp,const Appearance& appearance,
               const SpectraFxGpuCompaction* compaction=nullptr,
-              const SpectraFxGpuAlphaSort* alphaSort=nullptr) {
+              const SpectraFxGpuAlphaSort* alphaSort=nullptr,
+              float opacity=1.f,gfx::TextureHandle slotAppearance={}) {
         if(!ready()||!particles.ready()||!particles.count()||
            !particles.positionTexture().valid()) return false;
         // CPU twin: the upload is already packed/sorted; nothing to draw is OK.
@@ -246,6 +270,8 @@ public:
         };
         if(!finite(cameraRight)||!finite(cameraUp)||!validAppearance(appearance))return false;
         const bool crystal=appearance.shape!=Shape::Billboard;
+        if(!std::isfinite(opacity)||opacity<0.f||opacity>1.f||(crystal&&(opacity!=1.f||slotAppearance.valid()))||
+           (slotAppearance.valid()&&particles.cpuTwin()))return false;
         if(crystal&&(!crystalAlpha_.valid()||!crystalAdditive_.valid()))return false;
         const bool animated=requiresCrystalIdentity(appearance);
         if(animated&&!particles.crystalIdentityReady())return false;
@@ -268,7 +294,7 @@ public:
         const bool compacted=!sorted && compaction &&
                              compaction->preparedFor(particles);
         u.metadata={float(SpectraFxGpuEvolution::kTextureWidth),
-                    sorted||compacted?1.0f:0.0f,0,0};
+                    sorted||compacted?1.0f:0.0f,opacity,slotAppearance.valid()?1.f:0.f};
         // Crystal-only packet: legacy U0 stays byte-identical (128 B).
         struct alignas(16) CrystalUniforms {
             float viewProj[16],inverseViewProj[16];
@@ -318,6 +344,7 @@ public:
                                              : particles.positionTexture());
         if(crystal)device_->setTexture(2,animated?particles.crystalIdentityTexture():
                                                   particles.positionTexture());
+        else device_->setTexture(2,slotAppearance.valid()?slotAppearance:particles.positionTexture());
         uniforms();
         if(compacted && device_->drawIndexedGpuIndirect(
                           compaction->indirectArguments(),0)) return true;

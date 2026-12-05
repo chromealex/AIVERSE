@@ -184,6 +184,10 @@ bool LightSystem::setStaticLightGrid(const StaticLightGrid& grid) {
         staticGrid_={};gridOrigin_={};gridSize_={};
         return true;
     }
+    if(!staticGridShaders_) {
+        std::fprintf(stderr,"Static lights: refused, shaders are built with AIVERSE_NO_LIGHT_GRID\n");
+        return false;
+    }
     gfx::TextureDesc td;
     td.width=int(grid.size.w);
     td.height=int(grid.texels.size()/size_t(td.width));

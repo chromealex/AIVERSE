@@ -56,7 +56,8 @@ static_assert(uint32_t(program::Field::Age)==0 &&
 static_assert(uint32_t(program::Op::Constant)==0 &&
               uint32_t(program::Op::Read)==1 &&
               uint32_t(program::Op::Clamp)==17 &&
-              uint32_t(program::Op::Lerp)==18,
+              uint32_t(program::Op::Lerp)==18 &&
+              uint32_t(program::Op::CurveSegment)==23,
               "Metal VM opcode IDs changed: update vmEvaluate");
 static_assert(uint32_t(program::Action::Set)==0 &&
               uint32_t(program::Action::Add)==1 &&
@@ -90,6 +91,7 @@ inline bool supportedOp(program::Op op) {
     case O::Constant: case O::Read: case O::Add: case O::Subtract:
     case O::Multiply: case O::Min: case O::Max: case O::Abs:
     case O::Negate: case O::Saturate: case O::Clamp: case O::Lerp:
+    case O::CurveSegment:
         return true;
     default: return false;
     }
@@ -178,4 +180,18 @@ inline bool prepareForMetal(const Json& json,Payload& output,std::string& reason
     return true;
 }
 
+// A revision may change Spawn/Update instructions but cannot extend the
+// existing parameter contract or introduce unsupported operations/stages.
+inline bool compatibleLiveProgram(const Json& oldProgram,const Json& nextProgram,std::string& reason){
+    if(!oldProgram.isObject()||!nextProgram.isObject()){
+        reason="Live program migration requires explicit version-1 programs";return false;
+    }
+    Payload oldPayload{},nextPayload{};
+    if(!prepareForMetal(oldProgram,oldPayload,reason,false)||
+       !prepareForMetal(nextProgram,nextPayload,reason,false))return false;
+    if(nextPayload.parameterMask&~oldPayload.parameterMask){
+        reason="Live program migration cannot introduce a new parameter lane";return false;
+    }
+    return true;
+}
 } // namespace aiverse::spectra::gpu_program

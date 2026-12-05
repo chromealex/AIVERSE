@@ -14,7 +14,7 @@
   "verifiedEn":"Tested eight panel widths in Chrome on Mac with native MCP. Fields were at least 8 pixels apart.",
   "limits":"Учебный пример для Studio с локальным проектом. Импорт поддерживает часть форматов DICOM и NIfTI. Содержимое пикселей требует отдельной проверки.",
   "limitsEn":"Training example for Studio with a local project. Import supports a subset of DICOM and NIfTI. Pixel content requires separate review.",
-  "links":[{"label":"Medical Viewer","href":"docs/medical-viewer.md"}],
+  "links":[{"label":"Medical Viewer","href":"https://github.com/chromealex/AIVERSE/blob/aa5c4cd3c09e9a75476309dbc94ddfd48b394df2/docs/medical-viewer.md"}],
   "media":[
     {"src":"docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-gpu.png","caption":"Три среза и проекция на GPU.","captionEn":"Three slices and a GPU projection."},
     {"src":"docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-segment.png","caption":"Маска из 257 вокселей.","captionEn":"A 257-voxel mask."},

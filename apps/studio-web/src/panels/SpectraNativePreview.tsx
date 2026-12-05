@@ -142,7 +142,7 @@ export default function SpectraNativePreview({graph,projectPath,disabled=false,l
       // Remember an attempted invalid revision so it does not enter an
       // infinite loop while the user edits another node.
       lastLoadedGraph.current=graphSignature;
-      void invokePreview({action:'load',graph,gpuBirthRandom,gpuOwnedAllocation,expectedGeneration:state.generation}).then(async next=>{
+      void invokePreview({action:'load',graph,gpuBirthRandom,gpuOwnedAllocation,preserveTime:true,expectedGeneration:state.generation}).then(async next=>{
         if(closed)return;
         if(!next.ready || next.error) {
           setState(next);
@@ -1000,7 +1000,8 @@ export default function SpectraNativePreview({graph,projectPath,disabled=false,l
       </StudioBadge>
       <span>{state?.ready?(state.playing?'Playing':'Paused'):'No active runtime'}</span>
       {state?.gpuOwnedAllocationRequested&&<span>{state.gpuOwnedAllocation?'GPU-owned allocator':'GPU-owned requested; unavailable'}</span>}
-      {state?.volume&&<span>Volume {state.volumeDimension}³ · {((state.volumeBytes??0)/1048576).toFixed(2)} MiB · {state.volumeRendered?'HDR submitted':'HDR not submitted'} · Replay unavailable</span>}
+      {state?.functionalVolume&&<span>Functional · {state.functionalActiveParts??0}/{state.functionalParts??0} packed parts · {state.functionalMasks??0} masks · LOD {state.functionalLevel??0} · caps {state.functionalPrimaryCap??0}/{state.functionalShadowCap??0} primary/shadow · {((state.volumeBytes??0)/1024).toFixed(1)} KiB · {state.volumeRendered?'HDR submitted':'HDR not submitted'}</span>}
+      {state?.volume&&!state.functionalVolume&&<span>Volume {state.volumeDimension}³ · {((state.volumeBytes??0)/1048576).toFixed(2)} MiB · {state.volumeRendered?'HDR submitted':'HDR not submitted'} · Replay unavailable</span>}
       {state?.gpu&&(!state.volume||state.hybrid)&&<span>Alive {state.aliveEstimated?'~':''}{state.alive} · Capacity {state.gpuAllocatedCapacity??0} · {(state.gpuBytes??0)/1024|0} KiB</span>}
       <span>Tick {state?.tick??0} / 3600</span>
       <span>Bursts {state?.bursts??0}

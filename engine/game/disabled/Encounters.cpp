@@ -19,7 +19,7 @@ EncounterRules Encounters::parse(const Json& j, const Rules&, uint32_t) {
     if (j.isObject()) missingModule();
     return {};
 }
-void Encounters::setup(Simulation&, GameCore& m, const Json& rulesJson, const Json&) {
+void Encounters::setup(Simulation&, GameHost& m, const Json& rulesJson, const Json&) {
     m_ = &m;
     if (rulesJson["encounters"].isObject()) missingModule();
 }
@@ -34,6 +34,8 @@ void Encounters::onAbility(Simulation&, Entity, int, Entity, Vec3) {}
 bool Encounters::cast(Simulation&, Entity, int, Vec3, Entity, int64_t) { return false; }
 lg::TelegraphView Encounters::view(const EncCast&, uint32_t) const { return {}; }
 bool Encounters::wavesAllowed(Simulation&, uint8_t) const { return true; }
+bool Encounters::requestWaveRest(Simulation&,uint8_t,uint32_t) const { return false; }
+bool Encounters::waveChallengeAllowed(Simulation&,uint8_t) const { return false; }
 
 namespace script {
 namespace {

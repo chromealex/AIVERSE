@@ -5,6 +5,8 @@
 #include "apps/editor/core/FileAssoc.h"
 #include "apps/editor/core/Net.h"
 #include "StudioWebBridge.h"
+#include "StudioPreviewPackageWindow.h"
+#include <cstdlib>
 #include "StudioScenePointer.h"
 #include "StudioPreviewPointer.h"
 #include "StudioGamePointer.h"
@@ -15,11 +17,18 @@
 #include <regex>
 
 namespace aiverse::studio {
+static bool previewWebFocused(WebKitWebView* web){
+    auto* widget=GTK_WIDGET(web);auto* top=gtk_widget_get_toplevel(widget);
+    if(!GTK_IS_WINDOW(top)||!gtk_window_is_active(GTK_WINDOW(top)))return false;
+    auto* focus=gtk_window_get_focus(GTK_WINDOW(top));
+    return focus&&(focus==widget||gtk_widget_is_ancestor(focus,widget));
+}
 class GtkStudio final : public StudioSurfacePlatform {
 public:
     GtkStudio(GtkOverlay* overlay, GtkWindow* window, WebKitWebView* web, const std::string& root)
         : StudioSurfacePlatform(overlay), window_(window), mainOverlay_(overlay),
-          bridge_(web,[this](std::string message){ host_.handleMessage(message); }), host_(*this,root,false),
+          bridge_(web,[this,web](std::string message){host_.handleMessage(message,reinterpret_cast<std::uintptr_t>(web),previewWebFocused(web));},
+                  [this,web]{host_.closePreviewWebView(reinterpret_cast<std::uintptr_t>(web));}), host_(*this,root,false),
           pointer_(widget(StudioSurface::Scene), host_, [this](double u, double v) { openSceneMenu(u, v); }),
           gamePointer_(widget(StudioSurface::Game), [this](const platform::Event& event){ host_.gameEvent(event); }) {
         for (auto surface : {StudioSurface::Character, StudioSurface::Appearance, StudioSurface::Nature,
@@ -29,8 +38,10 @@ public:
     }
     ~GtkStudio() override {
         stopBackgroundWork();
+        closePreviewPackageWindows();
         while (!floats_.empty()) {
             auto& panel = floats_.begin()->second;
+            host_.closePreviewWebView(panel.bridge->identity());
             releaseSurfaces(panel.overlay);
             g_signal_handlers_disconnect_by_data(panel.window,this);
             gtk_widget_destroy(GTK_WIDGET(panel.window));
@@ -52,6 +63,27 @@ public:
         if (currentOnly && current_) { current_->bridge->evaluate(js); return; }
         bridge_.evaluate(js);
         if (!currentOnly) for (auto& entry : floats_) entry.second.bridge->evaluate(js);
+    }
+    void openPreviewPackageWindow(const StudioPreviewPackageScopes::Grant& grant,const std::string& body) override {
+        std::erase_if(packageWindows_,[](const auto& view){return view->closed();});
+        auto view=std::make_shared<StudioPreviewPackageWindow>(host_,grant,body);
+        packageWindows_.push_back(view);view->show();
+    }
+    void closePreviewPackageWindows() override {
+        auto windows=std::move(packageWindows_);packageWindows_.clear();
+        for(auto& view:windows)view->close();
+    }
+    void tick(){
+        host_.tick();
+        std::erase_if(packageWindows_,[](const auto& view){return view->closed();});
+        if(fixtureAttempted_||host_.projectLoading()||host_.session().workspace().project.dir.empty())return;
+        fixtureAttempted_=true;
+        if(const char* map=std::getenv("AIVERSE_STUDIO_PREVIEW_PACKAGE_FIXTURE_MAP");map&&*map){
+            try{
+                StudioPreviewPackageScopes::Grant grant{"preview-fixture",host_.session().workspace().project.dir,{map},false};
+                host_.openPreviewPackageWindow(grant,previewPackageFixtureBody());
+            }catch(const std::exception& e){log(std::string("Package preview fixture failed: ")+e.what());}
+        }
     }
     Json windowRequest(const std::string& method,const Json& params) override {
         Json result=Json::object();
@@ -132,12 +164,12 @@ private:
             if (pointer && gdk_device_get_window_at_position(pointer,nullptr,nullptr)) return false;
         }
         auto* web=WEBKIT_WEB_VIEW(webkit_web_view_new());
-        auto bridge=std::make_unique<StudioWebBridge>(web,[this,key](std::string message) {
+        auto bridge=std::make_unique<StudioWebBridge>(web,[this,key,web](std::string message) {
             auto* previous=current_;
             current_=&floats_.at(key);
-            host_.handleMessage(message);
+            host_.handleMessage(message,reinterpret_cast<std::uintptr_t>(web),previewWebFocused(web));
             current_=previous;
-        });
+        },[this,web]{host_.closePreviewWebView(reinterpret_cast<std::uintptr_t>(web));});
         if (!bridge->registered()) { g_object_ref_sink(web);g_object_unref(web);throw std::runtime_error("Floating bridge unavailable"); }
         auto* win=GTK_WINDOW(gtk_window_new(GTK_WINDOW_TOPLEVEL));
         gtk_window_set_title(win,title.empty()?"AIVERSE Studio":title.c_str());
@@ -187,6 +219,7 @@ private:
             for (auto it=self.floats_.begin();it!=self.floats_.end();++it) {
                 if (GTK_WIDGET(it->second.window)!=widget) continue;
                 const auto key=it->first;
+                self.host_.closePreviewWebView(it->second.bridge->identity());
                 self.releaseSurfaces(it->second.overlay);
                 self.floats_.erase(it);
                 self.host_.sendEvent("window.floatClosed",key);
@@ -210,6 +243,8 @@ private:
     GtkOverlay* mainOverlay_;
     StudioWebBridge bridge_;
     StudioHost host_;
+    std::vector<std::shared_ptr<StudioPreviewPackageWindow>> packageWindows_;
+    bool fixtureAttempted_=false;
     StudioScenePointer pointer_;
     StudioGamePointer gamePointer_;
     std::vector<std::unique_ptr<StudioPreviewPointer>> previewPointers_;
@@ -275,7 +310,7 @@ int aiverseMain(int argc,char** argv) {
             return TRUE;
         }),&studio);
         const auto timer=g_timeout_add(16,+[](gpointer data)->gboolean{
-            static_cast<GtkStudio*>(data)->host().tick();
+            static_cast<GtkStudio*>(data)->tick();
             return G_SOURCE_CONTINUE;
         },&studio);
         webkit_web_view_load_uri(web,"aiverse-studio://shell/index.html");

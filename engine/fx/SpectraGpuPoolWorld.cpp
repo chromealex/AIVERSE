@@ -1,6 +1,7 @@
 #include <cstring>
 #include "SpectraGpuPoolWorld.h"
 #include "SpectraParticleProgram.h"
+#include "SpectraGpuProgram.h"
 #include <algorithm>
 #include <atomic>
 #include <limits>
@@ -160,7 +161,13 @@ bool GpuPoolWorld::defineGraph(const std::string& name,const Json& graph,
         reason_=errors.empty()?"SpectraFX graph compilation failed":errors.front();
         return false;
     }
-    return defineCompiled(name,definition,options,named,dataBindings);
+    if(!defineCompiled(name,definition,options,named,dataBindings))return false;
+    // Keep bounded authoring provenance for live graph replacement. The
+    // compiled definition remains the recovery authority.
+    if(graph.dump(-1).size()<=16384&&overrides.dump(-1).size()<=4096){
+        definitions_.at(name).authoredGraph=graph;definitions_.at(name).graphOverrides=overrides;
+    }
+    return true;
 }
 
 bool GpuPoolWorld::defineEffect(const std::string& name,
@@ -248,6 +255,7 @@ bool GpuPoolWorld::defineCompiled(const std::string& name,
             auto particles=std::make_unique<ComputeParticles>();
             ComputeEmitterDesc desc=eligible.gpu;
             desc.backend=ComputePreference::RequireGpu;
+            desc.hostGraphSourceTokens=true; // pool source metadata, compact or expanded
             if(particles->init(device_,desc) && particles->gpuActive()) {
                 next.gpu=true;next.gpuIndex=freeSlot;
                 if(freeSlot==gpuGroups_.size())
@@ -365,6 +373,7 @@ PoolSourceId GpuPoolWorld::createSource(const std::string& effectName) {
         source.token=nextSourceToken_++;
         source.gpu=binding->second.gpu;
         source.gpuIndex=binding->second.gpuIndex;
+    if(source.gpu)source.appearance.activate();
         ++stats_.activeSources;
         reason_.clear();
         return {sourceWorldEpoch_,slot,source.generation};
@@ -384,6 +393,7 @@ PoolSourceId GpuPoolWorld::createSource(const std::string& effectName) {
     source.token=nextSourceToken_++;
     source.gpu=binding->second.gpu;
     source.gpuIndex=binding->second.gpuIndex;
+    if(source.gpu)source.appearance.activate();
     ++stats_.activeSources;
     reason_.clear();
     return {sourceWorldEpoch_,slot,source.generation};
@@ -423,6 +433,9 @@ bool GpuPoolWorld::retireSource(PoolSourceId id) {
     source->active=false;source->paused=false;
     source->effectName.clear();source->bindingRevision=0;
     source->values={};source->token=0;source->cpuHandles.clear();
+    source->appearance.reset();source->emitted=source->appearancePending=false;
+    source->emissionConfigured=false;source->emissionOverride.reset();
+    source->migrationGroup.reset();source->priorProgramGroups.clear();source->migrationStarted=false;
     source->continuous={};source->transformAttached=false;
     if(!source->exhausted)freeSourceSlots_.push_back(id.slot);
     if(stats_.activeSources>0)--stats_.activeSources;
@@ -433,9 +446,11 @@ bool GpuPoolWorld::killSourceParticles(PoolSourceId id) {
     Source* source=getSource(id);
     if(!source)return false;
     if(source->gpu) {
-        if(source->gpuIndex>=gpuGroups_.size() ||
-           !gpuGroups_[source->gpuIndex].particles ||
-           !gpuGroups_[source->gpuIndex].particles->killSourceParticles(source->token)) {
+        if(!canStopSource(id,true)||
+           !gpuGroups_[source->gpuIndex].particles->killSourceParticles(source->token)||
+           (source->migrationGroup&&!gpuGroups_[*source->migrationGroup].particles->killSourceParticles(source->token))||
+           !std::all_of(source->priorProgramGroups.begin(),source->priorProgramGroups.end(),
+               [&](size_t i){return gpuGroups_[i].particles->killSourceParticles(source->token);})) {
             reason_="SpectraFX selective GPU kill must be before the scene render pass";
             return false;
         }
@@ -451,11 +466,12 @@ bool GpuPoolWorld::canStopSource(PoolSourceId id,bool killLiving) const {
     const Source* source=getSource(id);
     if(!source)return false;
     if(!killLiving || !source->gpu)return true;
-    return device_ && device_->gpuHealthy() &&
-           device_->canUpdateSharedBuffers() &&
-           source->gpuIndex<gpuGroups_.size() &&
-           gpuGroups_[source->gpuIndex].particles &&
-           gpuGroups_[source->gpuIndex].particles->gpuActive();
+    const auto validGroup=[this](size_t i){
+        return i<gpuGroups_.size()&&gpuGroups_[i].live()&&gpuGroups_[i].particles->gpuActive();
+    };
+    return device_&&device_->gpuHealthy()&&device_->canUpdateSharedBuffers()&&
+           validGroup(source->gpuIndex)&&(!source->migrationGroup||validGroup(*source->migrationGroup))&&
+           std::all_of(source->priorProgramGroups.begin(),source->priorProgramGroups.end(),validGroup);
 }
 bool GpuPoolWorld::stopSource(PoolSourceId id,bool killLiving) {
     Source* source=getSource(id);
@@ -491,6 +507,8 @@ bool GpuPoolWorld::configureContinuous(PoolSourceId id,
        emission.metresPerBurst<0 || emission.metresPerBurst>1.0e5f ||
        emission.lifetimeSeconds<0 || emission.lifetimeSeconds>86400 ||
        emission.maxBurstsPerFrame<1 || emission.maxBurstsPerFrame>64)return false;
+    if(source->emissionVersion==UINT64_MAX)return false;
+    ++source->emissionVersion;source->emissionOverride.reset();source->emissionConfigured=true;
     source->continuous=emission;
     source->accumulatedRate=source->accumulatedDistance=source->elapsed=0;
     source->lastStepPosition=source->position;
@@ -503,9 +521,10 @@ bool GpuPoolWorld::setSourceNamedParameter(
     const auto binding=bindings_.find(source->effectName);
     if(binding==bindings_.end() ||
        binding->second.revision!=source->bindingRevision)return false;
-    const auto param=binding->second.named.find(name);
-    if(param==binding->second.named.end() ||
-       !checkInstanceParameterValue(param->second,value))return false;
+    const auto* current=currentProgramDefinition(*source);
+    const auto& named=current?current->named:binding->second.named;
+    const auto param=named.find(name);
+    if(param==named.end()||!checkInstanceParameterValue(param->second,value))return false;
     source->values[param->second.slot]=value;
     return true; // future emissions only; existing GPU particles not changed
 }
@@ -521,7 +540,9 @@ bool GpuPoolWorld::emitSource(PoolSourceId id,fx::float3 position,
     const auto values=source.values;
     fx::FxHandle cpuHandle{};
     const bool emitted=burstImpl(source.effectName,position,direction,tint,
-                                  &values,source.token,&cpuHandle);
+                                  &values,source.token,&cpuHandle,
+                                  source.emissionOverride?&*source.emissionOverride:nullptr,source.migrationGroup);
+    if(emitted&&source.gpu){source.emitted=true;if(source.migrationGroup)source.migrationStarted=true;}
     if(emitted && !source.gpu && cpuHandle.valid()) {
         // Drop handles whose instances finished (no particles left) so a
         // long-lived source does not grow to the cap and pay O(n) erases.
@@ -548,7 +569,8 @@ bool GpuPoolWorld::burst(const std::string& effectName,fx::float3 position,
 bool GpuPoolWorld::burstImpl(const std::string& effectName,fx::float3 position,
                             fx::float3 direction,fx::float4 tint,
                             const std::array<float,8>* sourceParams,
-                            uint64_t sourceToken,fx::FxHandle* cpuHandle) {
+                            uint64_t sourceToken,fx::FxHandle* cpuHandle,const fx::LiveGraphEmission* birthOverride,
+                            std::optional<size_t> birthGroup) {
     const auto it=bindings_.find(effectName);
     if(!initialized_||presentationBlocked()||!frameOpen_||stepped_||
        it==bindings_.end()||
@@ -559,6 +581,17 @@ bool GpuPoolWorld::burstImpl(const std::string& effectName,fx::float3 position,
         return false;
     }
     const Binding& binding=it->second;
+    const PoolRecoveryEffect* successor=nullptr;
+    if(birthGroup){
+        if(!binding.gpu||!sourceToken||*birthGroup>=gpuGroups_.size()||
+           !gpuGroups_[*birthGroup].live()||!gpuGroups_[*birthGroup].privateProgram||
+           !gpuGroups_[*birthGroup].privateDefinition)return false;
+        successor=&*gpuGroups_[*birthGroup].privateDefinition;
+    }
+    const auto& named=successor?successor->named:binding.named;
+    const auto& dataBindings=successor?successor->dataBindings:binding.dataBindings;
+    const bool usesRuntimeParams=successor?
+        (!successor->effect.emitters[0].particleProgram.isNull()||!successor->effect.emitters[0].shaderGraph.isNull()):binding.usesRuntimeParams;
     const auto& baseParams=sourceParams?*sourceParams:binding.defaults;
     auto params=baseParams;
     if(!validParams(params)) {
@@ -566,7 +599,7 @@ bool GpuPoolWorld::burstImpl(const std::string& effectName,fx::float3 position,
         reason_="nonfinite or unbounded SpectraFX pool instance parameters";
         return false;
     }
-    for(const auto& [paramName,definition]:binding.named) {
+    for(const auto& [paramName,definition]:named) {
         if(!checkInstanceParameterValue(definition,params[definition.slot])) {
             ++stats_.rejectedBursts;
             reason_="out-of-range SpectraFX pooled runtime parameter '"+paramName+"'";
@@ -574,20 +607,24 @@ bool GpuPoolWorld::burstImpl(const std::string& effectName,fx::float3 position,
         }
     }
     dataStats_={};
-    if(!binding.dataBindings.empty()) {
+    if(!dataBindings.empty()) {
         // Resolve the entire birth before touching any GPU parameter or CPU
         // particle storage. The source/default snapshot is never overwritten.
-        if(!sampleDataInterfaces(binding.dataBindings,binding.named,dataRegistry_,
+        if(!sampleDataInterfaces(dataBindings,named,dataRegistry_,
                                  position,baseParams,params,reason_,&dataStats_)) {
             ++stats_.rejectedBursts;
             return false;
         }
     }
     bool ok=false;
+    if(birthOverride&&(!binding.gpu||!sourceToken||!birthOverride->valid()))return false;
     if(binding.gpu) {
-        ComputeParticles& particles=*gpuGroups_[binding.gpuIndex].particles;
+        const size_t index=birthGroup.value_or(binding.gpuIndex);
+        if(index>=gpuGroups_.size()||!gpuGroups_[index].live()||
+           (birthGroup&&(!sourceToken||!gpuGroups_[index].privateProgram)))return false;
+        ComputeParticles& particles=*gpuGroups_[index].particles;
         ok=true;
-        if(binding.usesRuntimeParams) {
+        if(usesRuntimeParams) {
             // Only affect future births: GPU custom attribute and parameter
             // snapshots already residing in this group remain unchanged.
             for(uint32_t i=0;i<8;++i)
@@ -597,7 +634,7 @@ bool GpuPoolWorld::burstImpl(const std::string& effectName,fx::float3 position,
                     break;
                 }
         }
-        if(ok)ok=particles.burstAt(position,direction,tint,sourceToken);
+        if(ok)ok=particles.burstAt(position,direction,tint,sourceToken,birthOverride);
         if(!ok && reason_.empty())reason_=particles.reason();
     } else {
         const fx::FxHandle handle=cpu_.playWithProgramParameters(
@@ -622,6 +659,10 @@ bool GpuPoolWorld::beginPresentationFrame(const fx::SpectraFxView& view) {
     }
     // Frame boundary: earlier frames' commands are committed and nothing of
     // this frame references a retired group yet.
+    // A normal frame is the commit boundary for a published program
+    // route. Paused drawPrepared() never crosses it. Once normal scheduling
+    // resumes, do not permit the pre-birth rollback API to discard a group.
+    for(auto& source:sources_)if(source.active&&source.migrationGroup)source.migrationStarted=true;
     retireUnusedGroups();
     if(allocationBudget_&&device_)allocationBudget_->collect(device_->gpuCompletedFence());
     frameOpen_=true;stepped_=drawn_=false;
@@ -636,7 +677,7 @@ bool GpuPoolWorld::beginPresentationFrame(const fx::SpectraFxView& view) {
 }
 
 void GpuPoolWorld::retireUnusedGroups() {
-    if(groupsDirty_) {
+    if(groupsDirty_||std::any_of(gpuGroups_.begin(),gpuGroups_.end(),[](const Group& g){return g.live()&&g.privateProgram;})) {
         groupsDirty_=false;
         std::vector<uint8_t> used(gpuGroups_.size(),0u);
         for(const auto& [name,binding]:bindings_) {
@@ -645,11 +686,35 @@ void GpuPoolWorld::retireUnusedGroups() {
         }
         // Stale-revision sources keep their old group (and its living
         // particles, selective kill) until they are retired.
-        for(const Source& source:sources_)
-            if(source.active && source.gpu && source.gpuIndex<used.size())
+        std::vector<uint8_t> draining(gpuGroups_.size(),0u);
+        for(auto& source:sources_)
+            if(source.active&&source.gpu&&source.gpuIndex<used.size()){
                 used[source.gpuIndex]=1u;
+                if(source.migrationGroup&&*source.migrationGroup<used.size())used[*source.migrationGroup]=1u;
+                auto& prior=source.priorProgramGroups;
+                // Do not discard the immediate previous route while a
+                // pre-normal-frame rollback may still restore it.
+                if(source.migrationStarted)
+                    prior.erase(std::remove_if(prior.begin(),prior.end(),[&](size_t i){
+                        return i<gpuGroups_.size()&&gpuGroups_[i].live()&&
+                               gpuGroups_[i].privateProgram&&gpuGroups_[i].particles->programAllocationDrained();
+                    }),prior.end());
+                for(const size_t i:prior)if(i<used.size()){used[i]=1u;draining[i]=1u;}
+            }
+        // Detached private groups also drain; bound asynchronous proof
+        // traffic independently of the number of retained generations.
+        unsigned proofRequests=0;
+        for(size_t i=0;i<gpuGroups_.size();++i){
+            auto& g=gpuGroups_[i];
+            if(!g.live()||!g.privateProgram||(!draining[i]&&used[i])||g.particles->programAllocationDrained())continue;
+            if(g.drainProofFrames<30)++g.drainProofFrames;
+            if(g.drainProofFrames>=30&&proofRequests<4&&g.particles->requestProgramDrainProof()){
+                g.drainProofFrames=0;++proofRequests;
+            }
+        }
         for(size_t i=0;i<gpuGroups_.size();++i)
-            if(gpuGroups_[i].live() && !used[i]) {
+            if(gpuGroups_[i].live() && !used[i]&&
+               (!gpuGroups_[i].privateProgram||gpuGroups_[i].particles->programAllocationDrained())) {
                 gpuGroups_[i].retired=true;
                 gpuGroups_[i].stepOk=false;
                 gpuGroups_[i].collisionInbox.reset();
@@ -672,7 +737,7 @@ void GpuPoolWorld::retireUnusedGroups() {
         device_->endResourceRetirement(group.retireToken);
         group.retireToken=0;
         group.particles.reset();
-        group.key.clear();
+        group.key.clear();group.programSource={};group.privateDefinition.reset();
     }
 }
 
@@ -739,7 +804,8 @@ void GpuPoolWorld::tickContinuous(float dt) {
             source.lastStepPosition=source.position;
             continue;
         }
-        const auto& cfg=source.continuous;
+        auto cfg=source.continuous;
+        if(source.emissionOverride)cfg.burstsPerSecond=source.emissionOverride->burstsPerSecond;
         if(cfg.burstsPerSecond<=0.f && cfg.metresPerBurst<=0.f) {
             source.lastStepPosition=source.position;
             continue;
@@ -878,12 +944,357 @@ void GpuPoolWorld::draw(const fx::FxFog& fog,render::Renderer3D* renderer) {
     drawn_=true;
     cpu_.draw(fog,renderer);
     stats_.cpuDrawCalls=uint32_t(cpu_.stats().drawCalls);
-    stats_.gpuDrawCalls=0;
-    for(auto& group:gpuGroups_) {
-        if(!group.live() || !group.stepOk)continue; // never replay stale last-frame vertices
-        group.particles->draw(fog);
-        stats_.gpuDrawCalls+=group.particles->stats().drawCalls;
+    drawPublishedGroups(fog);
+}
+
+std::optional<LiveProgramGroupSet> GpuPoolWorld::appearanceGroups(const Source& source)noexcept{
+    if(!source.active||!source.gpu)return {};
+    LiveProgramGroupSet groups;
+    if(!groups.add(source.gpuIndex))return {};
+    for(const size_t i:source.priorProgramGroups)if(!groups.add(i))return {};
+    if(source.migrationGroup&&!groups.add(*source.migrationGroup))return {};
+    return groups;
+}
+bool GpuPoolWorld::sourceOwnsGroup(const Source& source,size_t index)noexcept{
+    return source.active&&source.gpu&&
+           (source.gpuIndex==index||source.migrationGroup==index||
+            std::find(source.priorProgramGroups.begin(),source.priorProgramGroups.end(),index)!=source.priorProgramGroups.end());
+}
+std::optional<fx::LiveFxTarget> GpuPoolWorld::liveTarget(const Source& source) const {
+    if(!initialized_||presentationBlocked()||!source.active||!source.emitted||!source.gpu||
+       !source.token||!source.appearance.publication()||
+       (source.migrationGroup&&!source.migrationStarted))return {};
+    const auto binding=bindings_.find(source.effectName);
+    if(binding==bindings_.end()||binding->second.revision!=source.bindingRevision)return {};
+    const auto groups=appearanceGroups(source);
+    bool hasDraw=false;
+    if(!groups||!groups->all([&](size_t i){
+        if(i>=gpuGroups_.size())return false;
+        const auto& group=gpuGroups_[i];
+        if(!group.live()||!group.stepOk||!group.particles->liveGraphAppearancePublished())return false;
+        hasDraw|=group.particles->liveGraphAppearanceEligible();
+        return true;
+    })||!hasDraw)return {};
+    // The logical source emitted, but its exact current live count is not
+    // known without GPU readback. Never mislabel the group count as its own.
+    return fx::LiveFxTarget{-1,source.appearance.publication(),source.appearance.version(),
+                            source.appearance.value(),0,source.effectName,0,true};
+}
+std::vector<fx::LiveFxTarget> GpuPoolWorld::liveAppearanceTargets(size_t limit) const {
+    std::vector<fx::LiveFxTarget> result;
+    for(const auto& source:sources_)if(auto t=liveTarget(source))result.push_back(std::move(*t));
+    std::sort(result.begin(),result.end(),[](const auto& a,const auto& b){return a.publication<b.publication;});
+    if(result.size()>limit)result.resize(limit);
+    return result;
+}
+std::optional<fx::LiveFxTarget> GpuPoolWorld::liveAppearanceTarget(uint64_t publication) const {
+    if(!publication)return {};
+    for(const auto& source:sources_)if(source.appearance.publication()==publication)return liveTarget(source);
+    return {};
+}
+bool GpuPoolWorld::publishLiveAppearance(uint64_t publication,uint64_t version,const fx::LiveFxAppearance& value) {
+    if(!publication||!value.valid()||value.size!=1.f||frameOpen_)return false;
+    for(auto& source:sources_)if(source.appearance.publication()==publication){
+        if(!liveTarget(source))return false;
+        const auto groups=appearanceGroups(source);
+        // Preflight every group before publishing the single source revision.
+        // A shared original group can have many independent tinted sources.
+        if(!groups||!groups->all([&](size_t i){
+            if(i>=gpuGroups_.size())return false;
+            if(value==fx::LiveFxAppearance{})return true;
+            size_t used=0;
+            for(const auto& other:sources_)if(&other!=&source&&sourceOwnsGroup(other,i)&&
+                other.appearance.value()!=fx::LiveFxAppearance{}){
+                const auto binding=bindings_.find(other.effectName);
+                if(binding!=bindings_.end()&&binding->second.revision==other.bindingRevision)++used;
+            }
+            return used<kGraphLiveAppearanceLimit;
+        }))return false;
+        if(!source.appearance.publish(publication,version,value))return false;
+        source.appearancePending=true;return true;
     }
+    return false;
+}
+std::optional<fx::LiveGraphEmissionTarget> GpuPoolWorld::emissionTarget(const Source& source)const {
+    if(!initialized_||presentationBlocked()||!source.active||source.paused||
+       !source.gpu||!source.transformAttached||!source.emissionConfigured||
+       !source.appearance.publication()||source.gpuIndex>=gpuGroups_.size())return {};
+    const auto binding=bindings_.find(source.effectName);
+    if(binding==bindings_.end()||binding->second.revision!=source.bindingRevision)return {};
+    const auto index=source.migrationGroup.value_or(source.gpuIndex);
+    if(index>=gpuGroups_.size())return {};
+    const auto& group=gpuGroups_[index];
+    if(!group.live()||!group.stepOk||!group.particles->gpuActive())return {};
+    const auto value=source.emissionOverride.value_or(group.particles->authoredBirth(source.continuous.burstsPerSecond));
+    if(!value.valid())return {};
+    return fx::LiveGraphEmissionTarget{source.appearance.publication(),source.emissionVersion,value,source.effectName};
+}
+std::vector<fx::LiveGraphEmissionTarget> GpuPoolWorld::liveEmissionTargets(size_t limit)const {
+    std::vector<fx::LiveGraphEmissionTarget> result;
+    for(const auto& source:sources_)if(auto t=emissionTarget(source))result.push_back(std::move(*t));
+    std::sort(result.begin(),result.end(),[](const auto& a,const auto& b){return a.publication<b.publication;});
+    if(result.size()>limit)result.resize(limit);
+    return result;
+}
+std::optional<fx::LiveGraphEmissionTarget> GpuPoolWorld::liveEmissionTarget(uint64_t publication)const {
+    if(!publication)return {};
+    for(const auto& source:sources_)if(source.appearance.publication()==publication)return emissionTarget(source);
+    return {};
+}
+bool GpuPoolWorld::publishLiveEmission(uint64_t publication,uint64_t version,const fx::LiveGraphEmission& value) {
+    if(frameOpen_||!publication||!value.valid()||version==UINT64_MAX)return false;
+    for(auto& source:sources_)if(source.appearance.publication()==publication){
+        const auto old=emissionTarget(source);
+        if(!old||old->version!=version)return false;
+        // Neutral restoration removes the override rather than freezing
+        // a copy of the authored defaults. No scheduler carry/pose/elapsed
+        // or already queued particle/parameter state is modified.
+        const auto authored=gpuGroups_[source.migrationGroup.value_or(source.gpuIndex)].particles->authoredBirth(source.continuous.burstsPerSecond);
+        if(value==authored)source.emissionOverride.reset();
+        else source.emissionOverride=value;
+        ++source.emissionVersion;return true;
+    }
+    return false;
+}
+const PoolRecoveryEffect* GpuPoolWorld::currentProgramDefinition(const Source& source)const{
+    if(source.migrationGroup){
+        const auto i=*source.migrationGroup;
+        if(i>=gpuGroups_.size()||!gpuGroups_[i].live()||!gpuGroups_[i].privateProgram||
+           !gpuGroups_[i].privateDefinition)return nullptr;
+        return &*gpuGroups_[i].privateDefinition;
+    }
+    const auto def=definitions_.find(source.effectName);
+    return def==definitions_.end()?nullptr:&def->second;
+}
+bool GpuPoolWorld::migrationEligible(const Source& source)const{
+    if(!emissionTarget(source)||source.appearancePending||
+       (source.migrationGroup&&!source.migrationStarted)||
+       source.programVersion>UINT64_MAX-2||source.emissionVersion>UINT64_MAX-2||
+       !canAddLiveProgramGeneration(source.priorProgramGroups.size(),source.migrationGroup.has_value()))return false;
+    const auto* current=currentProgramDefinition(source);
+    if(!current||current->effect.emitters.size()!=1)return false;
+    const auto& options=current->options;const auto& emitter=current->effect.emitters[0];
+    return options.gpuProgram&&!options.gpuBirthRandom&&!options.reportCollisionEvents&&
+           !options.volumeMaterial.enabled&&!emitter.collision.enabled&&emitter.subEmitters.empty();
+}
+std::optional<LivePoolProgramTarget> GpuPoolWorld::programTarget(const Source& source)const{
+    if(!migrationEligible(source))return {};
+    const auto* current=currentProgramDefinition(source);
+    const auto& program=current->effect.emitters[0].particleProgram;
+    if(!program.isObject()||program.dump(-1).size()>8192)return {};
+    return LivePoolProgramTarget{source.appearance.publication(),source.programVersion,program,source.effectName};
+}
+std::vector<LivePoolProgramTarget> GpuPoolWorld::liveProgramTargets(size_t limit)const{
+    std::vector<LivePoolProgramTarget> result;
+    for(const auto& source:sources_)if(auto t=programTarget(source))result.push_back(std::move(*t));
+    std::sort(result.begin(),result.end(),[](const auto& a,const auto& b){return a.publication<b.publication;});
+    if(result.size()>limit)result.resize(limit);
+    return result;
+}
+std::optional<LivePoolProgramTarget> GpuPoolWorld::liveProgramTarget(uint64_t publication)const{
+    if(!publication)return {};
+    for(const auto& source:sources_)if(source.appearance.publication()==publication)return programTarget(source);
+    return {};
+}
+std::optional<LivePoolGraphTarget> GpuPoolWorld::graphTarget(const Source& source)const{
+    if(!migrationEligible(source))return {};
+    const auto* current=currentProgramDefinition(source);
+    const auto& original=definitions_.at(source.effectName);
+    const bool base=!current->authoredGraph.isObject();
+    const auto& recipe=base?original:*current;
+    if(!recipe.authoredGraph.isObject()||recipe.authoredGraph.dump(-1).size()>16384||
+       recipe.graphOverrides.dump(-1).size()>4096)return {};
+    return LivePoolGraphTarget{source.appearance.publication(),source.programVersion,
+        recipe.authoredGraph,recipe.graphOverrides,current->effect.emitters[0].particleProgram,base,source.effectName};
+}
+std::vector<LivePoolGraphTarget> GpuPoolWorld::liveGraphTargets(size_t limit)const{
+    std::vector<LivePoolGraphTarget> result;
+    for(const auto& source:sources_)if(auto t=graphTarget(source))result.push_back(std::move(*t));
+    std::sort(result.begin(),result.end(),[](const auto& a,const auto& b){return a.publication<b.publication;});
+    if(result.size()>limit)result.resize(limit);
+    return result;
+}
+std::optional<LivePoolGraphTarget> GpuPoolWorld::liveGraphTarget(uint64_t publication)const{
+    if(!publication)return {};
+    for(const auto& source:sources_)if(source.appearance.publication()==publication)return graphTarget(source);
+    return {};
+}
+bool GpuPoolWorld::publishSuccessor(Source& source,uint64_t version,PoolRecoveryEffect next,
+                                     const std::array<float,8>& values){
+    auto options=next.options;
+    options.preference=ComputePreference::RequireGpu;
+    options.capacity=std::min(options.capacity,budgets_.maxGroupCapacity);
+    options.quality=std::min(options.quality,budgets_.quality);
+    options.checkpointBudget=checkpointBudget_;
+    options.allocationBudget=allocationBudget_;
+    options.sharedSdfCache=sharedSdfCache_;
+    const auto eligible=inspectPoolGraphGpuEligibility(next.effect,options);
+    if(!eligible.eligible){reason_=eligible.reason;return false;}
+    size_t used=0,slot=gpuGroups_.size();
+    for(size_t i=0;i<gpuGroups_.size();++i){
+        if(gpuGroups_[i].live())++used;
+        else if(!gpuGroups_[i].particles&&slot==gpuGroups_.size())slot=i;
+    }
+    if(used>=budgets_.maxGpuGroups){reason_="Live graph successor exceeds GPU group budget";return false;}
+    // Complete compilation and budget admission before switching source
+    // metadata, parameter values or future-birth routing.
+    auto particles=std::make_unique<ComputeParticles>();
+    auto desc=eligible.gpu;desc.backend=ComputePreference::RequireGpu;desc.hostGraphSourceTokens=true;
+    if(!particles->init(device_,desc)||!particles->gpuActive()){
+        reason_=particles->reason();return false;
+    }
+    Group group{"live-program:"+std::to_string(source.appearance.publication())+":"+std::to_string(version),std::move(particles)};
+    group.privateProgram=true;group.programSource=next.effect.emitters[0].particleProgram;
+    group.privateDefinition=std::move(next);
+    source.priorProgramGroups.reserve(kLivePrivateProgramLimit);
+    if(slot==gpuGroups_.size())gpuGroups_.push_back(std::move(group));
+    else gpuGroups_[slot]=std::move(group);
+    if(source.migrationGroup)source.priorProgramGroups.push_back(*source.migrationGroup);
+    source.rollbackProgramValues=source.values;source.values=values;
+    source.migrationGroup=slot;source.migrationStarted=false;++source.programVersion;++source.emissionVersion;
+    groupsDirty_=true;++stats_.gpuGroups;
+    reason_.clear();return true;
+}
+bool GpuPoolWorld::publishLiveProgram(uint64_t publication,uint64_t version,const Json& program){
+    if(!publication||version>UINT64_MAX-2||frameOpen_||!device_||!device_->canUpdateSharedBuffers())return false;
+    for(auto& source:sources_)if(source.appearance.publication()==publication){
+        const auto old=programTarget(source);
+        if(!old||old->version!=version||program.dump(-1).size()>8192||
+           old->program==program||!gpu_program::compatibleLiveProgram(old->program,program,reason_))return false;
+        auto next=*currentProgramDefinition(source);
+        next.effect.emitters[0].particleProgram=program;
+        next.authoredGraph={};next.graphOverrides={}; // no longer exact authoring recipe
+        return publishSuccessor(source,version,std::move(next),source.values);
+    }
+    return false;
+}
+bool GpuPoolWorld::publishLiveGraph(uint64_t publication,uint64_t version,const Json& graph,const Json& overrides){
+    if(!publication||version>UINT64_MAX-2||frameOpen_||!device_||!device_->canUpdateSharedBuffers()||
+       !graph.isObject()||!overrides.isObject()||graph.dump(-1).size()>16384||overrides.dump(-1).size()>4096||
+       (graph.getInt("version")!=1&&graph.getInt("version")!=2))return false;
+    for(auto& source:sources_)if(source.appearance.publication()==publication){
+        const auto old=graphTarget(source);
+        if(!old||old->version!=version)return false;
+        auto next=*currentProgramDefinition(source);
+        InstanceParameterTable named;DataInterfaceBindings data;
+        std::vector<std::string> errors;
+        if(graph.getInt("version")==2&&
+           (!loadInstanceParameterTable(graph["instanceParameters"],named,errors)||
+            !loadDataInterfaceBindings(graph["dataInterfaces"],named,data,errors))){
+            reason_=errors.empty()?"Invalid graph schema":errors.front();return false;
+        }
+        // Connected Data Interfaces are external inputs, not editable
+        // graph resources. Preserve the existing contract exactly.
+        if(data.size()!=next.dataBindings.size())return false;
+        for(const auto& [name,b]:data){
+            const auto prior=next.dataBindings.find(name);
+            if(prior==next.dataBindings.end())return false;
+            const auto& a=prior->second;
+            if(a.provider!=b.provider||a.channel!=b.channel||a.scale!=b.scale||
+               a.offset!=b.offset||a.fallback!=b.fallback||a.required!=b.required)return false;
+        }
+        std::array<float,8> values{};
+        if(!migrateLiveInstanceParameters(next.named,named,source.values,values)){
+            reason_="Incompatible live parameter schema";return false;
+        }
+        fx::EffectDef effect;
+        // No resource reader: a remote graph may not open arbitrary files.
+        if(!fx::compileSpectraGraph(graph,overrides,effect,errors)||effect.emitters.size()!=1){
+            reason_=errors.empty()?"Live graph requires one supported emitter":errors.front();return false;
+        }
+        const auto& emitter=effect.emitters[0];
+        if(emitter.collision.enabled||!emitter.subEmitters.empty())return false;
+        gpu_program::Payload prior{},candidate{};
+        if(!gpu_program::prepareForMetal(next.effect.emitters[0].particleProgram,prior,reason_,false)||
+           !gpu_program::prepareForMetal(emitter.particleProgram,candidate,reason_,false))return false;
+        uint32_t declared=0;for(const auto& [name,param]:named)declared|=uint32_t(1)<<param.slot;
+        if(candidate.parameterMask&~(prior.parameterMask|declared)){
+            reason_="Live graph reads an undeclared new parameter lane";return false;
+        }
+        if(!named.empty()&&emitter.particleProgram.isNull()&&emitter.shaderGraph.isNull())return false;
+        next.effect=std::move(effect);next.named=std::move(named);next.dataBindings=std::move(data);
+        next.defaults={};for(const auto& [name,param]:next.named)next.defaults[param.slot]=param.initial;
+        next.authoredGraph=graph;next.graphOverrides=overrides;
+        return publishSuccessor(source,version,std::move(next),values);
+    }
+    return false;
+}
+bool GpuPoolWorld::rollbackLiveProgram(uint64_t publication,uint64_t version){
+    if(!publication||version==UINT64_MAX||frameOpen_||presentationBlocked())return false;
+    for(auto& source:sources_)if(source.appearance.publication()==publication){
+        if(!source.active||!source.migrationGroup||source.migrationStarted||source.programVersion!=version||source.emissionVersion==UINT64_MAX)return false;
+        const auto index=*source.migrationGroup;
+        if(index>=gpuGroups_.size()||!gpuGroups_[index].live()||
+           !gpuGroups_[index].privateProgram||!gpuGroups_[index].particles->programAllocationDrained())return false;
+        if(source.priorProgramGroups.empty())source.migrationGroup.reset();
+        else{
+            const auto prior=source.priorProgramGroups.back();
+            if(prior>=gpuGroups_.size()||!gpuGroups_[prior].live()||!gpuGroups_[prior].privateProgram)return false;
+            source.migrationGroup=prior;source.priorProgramGroups.pop_back();
+        }
+        // Restoring an already committed prior version must not reopen its
+        // own rollback window.
+        source.migrationStarted=source.migrationGroup.has_value();
+        source.values=source.rollbackProgramValues;
+        ++source.programVersion;++source.emissionVersion;groupsDirty_=true;
+        // The empty successor is retired at the next owner frame boundary.
+        // Never destroy in a paused render/transport callback.
+        return true;
+    }
+    return false;
+}
+bool GpuPoolWorld::liveAppearanceFrameReady() const noexcept {
+    for(const auto& source:sources_)if(source.active&&source.appearancePending)return false;
+    return true;
+}
+bool GpuPoolWorld::drawPublishedGroups(const fx::FxFog& fog) {
+    stats_.gpuDrawCalls=0;
+    bool ok=true;
+    // Verification belongs to this draw invocation, never an accumulation
+    // of successes across different paused frames. Allocate only for pending
+    // previews (or a rollback), not for ordinary rendering.
+    const bool verifying=!liveAppearanceFrameReady();
+    std::vector<uint8_t> accepted;
+    if(verifying)accepted.assign(gpuGroups_.size(),0u);
+    for(size_t i=0;i<gpuGroups_.size();++i){
+        auto& group=gpuGroups_[i];
+        if(!group.live()||!group.stepOk)continue;
+        GraphLiveAppearanceTable table;
+        bool pending=false,valid=true;
+        for(const auto& source:sources_)if(sourceOwnsGroup(source,i)){
+            const auto binding=bindings_.find(source.effectName);
+            if(binding==bindings_.end()||binding->second.revision!=source.bindingRevision)continue;
+            pending|=source.appearancePending;
+            if(source.appearance.value()!=fx::LiveFxAppearance{}&&
+               !table.add(source.token,source.appearance.value()))valid=false;
+        }
+        if(!valid){ok=false;continue;}
+        // No draw is necessary for an explicitly published empty stream.
+        // It is distinct from an unhealthy or skipped group.
+        if((pending||table.count)&&group.particles->liveGraphAppearanceEmpty()){
+            if(verifying)accepted[i]=1;
+            continue;
+        }
+        group.particles->draw(fog,{},table);
+        const auto draws=group.particles->stats().drawCalls;
+        stats_.gpuDrawCalls+=draws;
+        if((pending||table.count)&&!draws){ok=false;continue;}
+        if(verifying&&pending&&draws)accepted[i]=1;
+    }
+    if(verifying)for(auto& source:sources_)if(source.active&&source.appearancePending){
+        const auto groups=appearanceGroups(source);
+        const auto binding=bindings_.find(source.effectName);
+        if(binding!=bindings_.end()&&binding->second.revision==source.bindingRevision&&
+           groups&&groups->all([&](size_t i){return i<accepted.size()&&accepted[i]!=0;}))
+            source.appearancePending=false;
+        else ok=false;
+    }
+    return ok&&liveAppearanceFrameReady();
+}
+bool GpuPoolWorld::drawPrepared(const fx::FxFog& fog,render::Renderer3D* renderer) {
+    if(!initialized_||presentationBlocked()||frameOpen_)return false;
+    cpu_.draw(fog,renderer);
+    return drawPublishedGroups(fog);
 }
 
 void GpuPoolWorld::endPresentationFrame() {
@@ -962,6 +1373,9 @@ bool GpuPoolWorld::resetForRollback() {
         source.active=false;source.paused=false;
         source.effectName.clear();source.bindingRevision=0;
         source.values={};source.token=0;source.cpuHandles.clear();
+        source.appearance.reset();source.emitted=source.appearancePending=false;
+        source.emissionConfigured=false;source.emissionOverride.reset();
+        source.migrationGroup.reset();source.priorProgramGroups.clear();source.migrationStarted=false;
         source.continuous={};source.transformAttached=false;
         if(!source.exhausted)freeSourceSlots_.push_back(i);
     }
@@ -1016,7 +1430,10 @@ bool GpuPoolWorld::importRecoveryManifest(
         auto live=bindings_.find(entry.name);
         if(live!=bindings_.end())live->second.defaults=entry.defaults;
         auto stored=definitions_.find(entry.name);
-        if(stored!=definitions_.end())stored->second.defaults=entry.defaults;
+        if(stored!=definitions_.end()){
+            stored->second.defaults=entry.defaults;
+            stored->second.authoredGraph=entry.authoredGraph;stored->second.graphOverrides=entry.graphOverrides;
+        }
     }
     reason_.clear();
     return true;

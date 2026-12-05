@@ -22,7 +22,7 @@
   "verifiedEn": "Verified installation from GitHub, restart and removal on Mac. Captured in Chrome with the local installer.",
   "limits": "Первый выпуск для Mac с Apple Silicon. Нужен Python 3.9 или новее. Пакет без нотариализации.",
   "limitsEn": "The first package targets Apple Silicon Macs and requires Python 3.9 or newer. It is not notarized.",
-  "links": [{"label": "Medical SDK", "href": "docs/medical-sdk-plugin.md"}],
+  "links": [{"label": "Medical SDK", "href": "https://github.com/chromealex/AIVERSE/blob/aa5c4cd3c09e9a75476309dbc94ddfd48b394df2/docs/medical-sdk-plugin.md"}],
   "media": [
     {"src":"docs/devlog/media/2026-12-03-build-studio-plugin-manager/manager.png","caption":"Скачивание Medical SDK из GitHub Releases.","captionEn":"Downloading Medical SDK from GitHub Releases."},
     {"src":"docs/devlog/media/2026-12-03-build-studio-plugin-manager/manager-installed.png","caption":"Установленная версия появится в работе после перезапуска.","captionEn":"Restart Studio to load the installed version."}

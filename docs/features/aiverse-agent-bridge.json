@@ -1,0 +1,145 @@
+{
+  "schema": 1,
+  "id": "aiverse-agent-bridge",
+  "owner": "studio",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/client/MarkupDebugHost.h",
+    "apps/client/main.cpp",
+    "docs/agent-bridge.md",
+    "engine/agent_bridge/DeviceClient.h",
+    "engine/agent_bridge/ProposalAuth.h",
+    "engine/pack/http/HttpAndroid.cpp",
+    "engine/pack/http/HttpApple.mm",
+    "engine/pack/http/HttpCurl.cpp",
+    "engine/pack/http/HttpRequest.h",
+    "engine/pack/http/HttpWeb.cpp",
+    "engine/pack/http/HttpWin.cpp",
+    "tests/agent_bridge/test_device_http.py",
+    "tests/agent_bridge/test_store.py",
+    "tests/remote_tests.cpp",
+    "tools/agent_bridge/device_http.py",
+    "tools/agent_bridge/pack_texture.py",
+    "tools/agent_bridge/package_plugin.py",
+    "tools/agent_bridge/requirements.txt",
+    "tools/agent_bridge/server.py",
+    "tools/agent_bridge/store.py",
+    "tools/aiversebuild/main.cpp"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Stage 9: authenticated Effect proposals select resident CPU billboard appearance, exact target identity, common preview/rollback and receipt; Stage 10 adds dedicated GPU/twin billboard publication targets; Stage 11 adds independent gas volume optical targets; Stage 12 adds per-source shared GPU billboard targets; Stage 13 adds independent volumetric particle graph optical targets; Stage 14 adds GPU-owned procedural graph pool source optical targets; Stage 15 adds CPU-owned procedural graph pool source optical targets; Stage 16 adds expanded/generated material graph pool optical targets; Stage 17 adds coupled gas/particle optical targets with one revision and draw verification; Stage 18 adds future-birth graph pool emission parameter targets; Stage 19 adds scheduler-native future-birth targets; Stage 20 adds bounded host-owned Spawn/Update VM migration; Stage 21 adds bounded repeated CPU/GPU-owned program migration and verified generation drain; Stage 22 adds cross-generation appearance and same-frame verification; Stage 23 adds compatible full graph and stable additive schema migration; Stage 24 adds bounded runtime VM curve expressions to program/graph migration; Stage 25 adds deterministic legacy GPU over-life curves; random/emitter-time ranges remain pending. Stage 26 adds PRISMA PresentationSettings scalar/RGB proposals; Stage 27 adds HDR output manual exposure and tone mapping proposals; Stage 28 adds compatible fixed-resolution HDR mode proposals; complex profiles and post graph migration pending.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Pairing tool added to shared MCP server; live registry and actual agent clients not verified.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Source integration for regular standalone Debug client on Android, iOS, macOS, Windows, Linux and Web. Native builds, browser/TLS gateway, all devices, Release exclusion and other host adapters unverified.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Optional host MCP SDK pinned; transitive lock/license and installed SDK verification pending.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Imported packet packing, digest and mailbox fixtures added; not run.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [
+      "bridge_session",
+      "markup_list_feedback",
+      "markup_get_feedback",
+      "markup_get_screenshot",
+      "livepatch_propose",
+      "livepatch_list_results",
+      "device_submit_feedback",
+      "device_get_patch",
+      "device_report_patch",
+      "bridge_create_pairing"
+    ],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
