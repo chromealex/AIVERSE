@@ -190,7 +190,8 @@ private:
         // Header followed by contiguous std430/Metal float4 records.
         std::array<render::float4,10+functional::kMaxParts*8+functional::kSpatialRows> packed{};
         functional::SpatialIndex spatial;
-        const bool indexed=settings.spatialFunctionCulling&&functional::buildSpatialIndex(program,spatial)&&
+        const bool indexed=settings.spatialFunctionCulling&&(settings.forceSpatialFunctionCulling||program.count>=functional::kSpatialMinParts)&&
+            functional::buildSpatialIndex(program,spatial)&&
             (settings.forceSpatialFunctionCulling||functional::spatialIndexWorthwhile(spatial,program.count));
         const size_t transportBase=gas?7u:2u;
         const size_t headerCount=transportBase+3u;
