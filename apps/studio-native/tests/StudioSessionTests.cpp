@@ -2904,6 +2904,35 @@ static void worldSceneInspectorProperties() {
             Json req=Json::object();req.set("id",Json::number(int64_t(1)));req.set("method",Json::string(method));
             req.set("params",std::move(params));return session.dispatch(req);
         };
+        {
+            const auto& map=session.workspace().map;
+            const auto depth=map.undoDepth();
+            auto review=Json::parse(R"({"entities":[],"positions":false,"amounts":false,"dryRun":true,
+                "actorSpawn":{"slot":2,"position":[3.25,1.75,-5.5]}})");
+            auto preview=call("studio.keepPlayChanges",review);
+            AIVERSE_TEST_CHECK(!preview.has("error") && preview["result"].getInt("moved")==1);
+            AIVERSE_TEST_CHECK(preview["result"]["spawn"]["before"]==original["spawns"][size_t(1)]);
+            AIVERSE_TEST_CHECK(preview["result"]["spawn"]["after"]==review["actorSpawn"]["position"]);
+            AIVERSE_TEST_CHECK(map.toJson()==original && map.undoDepth()==depth);
+            review.set("dryRun",Json::fromBool(false));
+            for(const char* invalid:{R"({"slot":0,"position":[0,1,0]})",R"({"slot":3,"position":[0,1,0]})",
+                                    R"({"slot":1,"position":[0,1]})",R"({"slot":1,"position":[0,100001,0]})"}) {
+                auto bad=review;bad.set("actorSpawn",Json::parse(invalid));
+                AIVERSE_TEST_CHECK(call("studio.keepPlayChanges",bad).has("error"));
+            }
+            auto mixed=review;mixed.set("positions",Json::fromBool(true));
+            AIVERSE_TEST_CHECK(call("studio.keepPlayChanges",mixed).has("error"));
+            AIVERSE_TEST_CHECK(map.toJson()==original && map.undoDepth()==depth);
+            auto kept=call("studio.keepPlayChanges",review);
+            AIVERSE_TEST_CHECK(!kept.has("error") && map.undoDepth()==depth+1);
+            auto expected=original;
+            expected.member("spawns").at(size_t(1))=review["actorSpawn"]["position"];
+            AIVERSE_TEST_CHECK(map.toJson()==expected);
+            AIVERSE_TEST_CHECK(call("studio.keepPlayChanges",review)["result"].getInt("moved",-1)==0);
+            AIVERSE_TEST_CHECK(map.undoDepth()==depth+1);
+            AIVERSE_TEST_CHECK(!call("studio.undo").has("error") && map.toJson()==original);
+            AIVERSE_TEST_CHECK(!call("studio.save").has("error"));
+        }
         const auto initial=call("studio.snapshot")["result"];
         AIVERSE_TEST_CHECK(initial["scene"].getBool("worldSpace")&&initial["scene"].getBool("mapProperties"));
         const auto rulesReply=call("studio.rules");
