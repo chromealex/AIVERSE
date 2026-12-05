@@ -5972,6 +5972,20 @@ TEST(gl_pending_program_bind) {
     static_assert(!bindMaySkipPendingProgram(PendingProgramBindState{}), "default state never skips");
 }
 
+TEST(gl_pending_program_delete) {
+    using gfx::PendingProgramDeleteState;
+    using gfx::programDeleteMustWait;
+    // A released program waits only with background builds while some shader still links.
+    const PendingProgramDeleteState wait{true, true, false, 1};
+    CHECK(programDeleteMustWait(wait));
+    PendingProgramDeleteState s = wait; s.linkingShaders = 3;     CHECK(programDeleteMustWait(s));
+    s = wait; s.linkingShaders = 0;                               CHECK(!programDeleteMustWait(s)); // flush point
+    s = wait; s.deferredBuild = false;                            CHECK(!programDeleteMustWait(s)); // today's delete
+    s = wait; s.parallelCompile = false;                          CHECK(!programDeleteMustWait(s)); // no KHR_parallel_shader_compile
+    s = wait; s.contextLost = true;                               CHECK(!programDeleteMustWait(s)); // never held forever
+    static_assert(!programDeleteMustWait(PendingProgramDeleteState{}), "default state deletes at once");
+}
+
 TEST(lighting_quality_governor) {
     using render::QualityGovernor;
     auto feed = [](QualityGovernor& g, double ms, double seconds) {

@@ -4396,6 +4396,16 @@
           "textEn": "With deferred shader builds and KHR_parallel_shader_compile a pipeline bind starts the program build and skips its draws until the driver is done, so the programs first used in one frame build at the same time and the frame does not freeze. One-shot passes (reflection probe baking, the cached sky shaft field) still wait for a linked program."
         },
         {
+          "id": "gl-program-delete-during-builds",
+          "status": "done",
+          "date": "2026-12-05",
+          "target": null,
+          "title": "GL не удаляет программу, пока другие программы ещё собираются",
+          "titleEn": "GL does not delete a program while other programs are still building",
+          "text": "При фоновой сборке шейдеров (KHR_parallel_shader_compile) удалённая программа ждёт первого кадра, в котором ни одна программа не собирается. В настольном Chrome удаление во время сборки давало 12 ошибок glGetProgramiv при каждом запуске, и одна из них могла сорвать загрузку текстуры или высот ландшафта.",
+          "textEn": "With background shader builds (KHR_parallel_shader_compile) a deleted program waits for the first frame in which no program is building. In desktop Chrome a delete during builds gave 12 glGetProgramiv errors on every start, and one of them could fail a texture or terrain height upload."
+        },
+        {
           "id": "strata-debug-view-gcc-warning",
           "status": "done",
           "date": "2026-12-05",

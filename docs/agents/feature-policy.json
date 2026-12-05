@@ -167,7 +167,8 @@
     "ui-geometry-buffer-reuse": {"requires": [], "roadmap": {"system": "studio", "id": "ui-geometry-buffer-reuse"}, "api_paths": []},
     "pack-unreferenced-fx-sheets": {"requires": [], "roadmap": {"system": "build", "id": "pack-unreferenced-fx-sheets"}, "api_paths": []},
     "secret-state-transport": {"requires": [], "roadmap": {"system": "gameplay", "id": "secret-state-transport"}, "api_paths": ["libraries/include/aiverselib/mechanics/SecretState.h"]},
-    "gameplay-lua-to-cpp": {"requires": [], "roadmap": {"system": "gameplay", "id": "gameplay-lua-to-cpp"}, "api_paths": ["engine/game/GameCore.h", "engine/game/Native.h", "engine/game/Script.h"]}
+    "gameplay-lua-to-cpp": {"requires": [], "roadmap": {"system": "gameplay", "id": "gameplay-lua-to-cpp"}, "api_paths": ["engine/game/GameCore.h", "engine/game/Native.h", "engine/game/Script.h"]},
+    "gl-program-delete-during-builds": {"requires": [], "roadmap": {"system": "render", "id": "gl-program-delete-during-builds"}, "api_paths": []}
   },
   "claims": []
 }
