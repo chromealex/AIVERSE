@@ -893,3 +893,67 @@ skill catalog NOT RUN. No merge or publication. Next: native shader
 acceptance, conservative per-camera screen tile admission and shared
 scene-level scheduling; then automatic per-effect quality and actual
 device measurements.
+
+## Stage 3V — camera-local batch screen tile culling (partial)
+
+Optional RenderSettings::batchTileCulling builds a fixed 16x16 normalized
+screen grid per camera from each active packed directory AABB. Each tile
+holds a compact 8-bit source mask. Projects all eight corners in the
+same world VP as the ray kernel, pads for cancellation plus one tile
+and two pixels. Ambiguous eye-plane, nonfinite or extreme world positions
+include every tile for that source. Renderer checks inverse matrix
+residual in both directions <=1e-4; otherwise tile lookup is disabled.
+These are conservative engineering guards, not a proof of GPU
+floating-point equivalence. CPU tests cover ordinary perspective/ortho
+and both Y directions. No frustum/depth rejection of shadow sources.
+
+64 float4 rows (1024 bytes) appended after used batch records; header
+row0.w stores table offset, zero disables. Maximum part rows increase
+1090->1154; slot total 21536 bytes, three slots 64608 bytes excluding
+HDR/RHI overhead. Existing single slots and resource bindings unchanged.
+The shader reads one tile mask after receiver shadow evaluation, skips
+primary integration for empty tiles and filters functionalBatchMasked
+only for the primary ray. Shadow and receiver sampling use full masks;
+ray occupancy and nonempty sample positions unchanged. Full-screen
+compute dispatch and HDR copy still occur; not tile-dispatch compaction.
+
+Existing screenQuality is now supported for batch: each source uses
+stateless projected-size LOD selection with its authored level as cap.
+Shared primary/shadow cap is max selected request across active input
+sources, then optional existing timing governor can reduce counts
+(respecting screen minSteps). No stable per-source hysteresis; one
+shared screenQualityState pointer rejected. Per-source filter flags
+explicit; batch still rejects global filtered settings/spatial index.
+Screen selection can remove high-tier-only parts; source levels also
+affect shadows, not a tile-culling parity operation. No automatic
+discovery of scene entities or batching beyond existing 8/128/64 caps.
+
+CPU BatchField now compacts inactive sources to same directory order,
+stores original source index in directory row3.y (relative to a
+directory entry: third row), accepts candidate mask for primary sample
+and march; shadow lambda always uses the full field.
+
+Exact local Git blobs verified: Batch (277411ae), BatchTiles (4516be97),
+ScreenQuality (c2ad692a), contract header (e3c1921c), preview (b9974eb6),
+existing GpuData (a3a1b8ac), Field (e7c8e84c), preset (6e5dc776).
+Standalone C++17 -O3 -Wall -Wextra -Werror with minimal Math3D/VolumeGrid
+subset, 256562 tile assertions PASS plus 44608 previous batch assertions
+PASS. Ray/AABB coverage tested at 321x199 for perspective/ortho and Y
+flip, packed rows, all eight bits, uncertain projections, inactive
+compaction, shared budgets and full-shadow masked-primary equivalence.
+
+Preview C++17 -O3 -fopenmp -Wall -Wextra -Werror: 6 sources, 78 parts,
+144x96, fixed camera/time and LOD2.5, 96 primary/2 shadow samples,
+13,824 pixels exact alpha/radiance and display bytes. 197/256 occupied
+tiles, 3186 empty pixels (23.046875%). Full/filtered primary steps
+1327104/1021248, source visits 7962624/2192832 (-72.4609375%).
+CPU oracle comparison counts primary source visits before source-level
+bounds checks, excludes shadow costs, GPU costs, and full-screen
+dispatch overhead. No FPS inference. Workload map shows tile mask
+population; no aesthetic improvement claimed for culling-only stage.
+
+Native fixture registered not executed. Full CMake/CTest, MSL/GLSL compile,
+native GPU, timing, scene/Studio, GLES/A05s, skill catalog NOT RUN.
+No merge/publish. Next: native shader acceptance, scene entity admission,
+per-source quality history, compacted tile dispatch or measured GPU
+admission and actual mobile timing.
