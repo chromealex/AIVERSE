@@ -114,9 +114,10 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac (M3 Ultra, Debug arm64) at 20cc1cb53: markup_session and markup_opaque_metal passed (native Metal opaque replay: exact ID/depth/HDR colour parity, main-pass HDR/depth restore, stale capture, identity refresh, fallbacks, target retirement). Remaining feature tests (packaged Debug/Release client, Android/Vulkan device, clipboard) not run.",
+      "note": "Mac (M3 Ultra, Debug arm64, bridge identity) at 895b6da742: markup_session, markup_edits, markup_repro, markup_redact, markup_opaque_metal passed (5/5), Debug aiverse_client with bridge built. Earlier 20cc1cb53: markup_session + markup_opaque_metal. Not run: interactive packaged Debug/Release client, Android/Vulkan device, clipboard, on-device edit/repro/clip flows.",
       "evidence": [
-        "docs/evidence/markup/stage4a-mac-20cc1cb53.log"
+        "docs/evidence/markup/stage4a-mac-20cc1cb53.log",
+        "docs/evidence/markup/stage5-8-mac-895b6da742.log"
       ]
     },
     "handoff": {
@@ -142,6 +143,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/markup/stage4a-mac-20cc1cb53.json"
+    "docs/evidence/markup/stage4a-mac-20cc1cb53.json",
+    "docs/evidence/markup/stage5-8-mac-895b6da742.json"
   ]
 }
