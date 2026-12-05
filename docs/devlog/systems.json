@@ -4443,6 +4443,15 @@
           "date": "2026-12-03"
         },
         {
+          "id": "secret-state-transport",
+          "status": "in-progress",
+          "title": "Переподключение в карточной игре без утечки скрытых карт",
+          "titleEn": "Card match reconnect without leaking hidden cards",
+          "text": "Проекция скрытого состояния для каждого места и снимок для переподключения идут дельта-снимками engine/net; скрытые зоны и одновременные решения закрываются обязательствами SHA-256.",
+          "textEn": "Each seat's view of hidden state and its reconnect snapshot travel as engine/net delta snapshots; hidden zones and simultaneous decisions are bound by SHA-256 commitments.",
+          "date": "2026-12-05"
+        },
+        {
           "status": "done",
           "date": "2026-11-23",
           "target": null,
