@@ -1083,3 +1083,53 @@ Full engine/CTest, client/Studio/editor/web compilation, GPU shader
 compilation/execution, A05s, package closure and catalog NOT RUN.
 No merge/publish. Next: typed functional part/mask/timeline inspector,
 web controls, actual native preview and GPU/scene acceptance.
+
+## Stage 3Y — functional Studio inspector (partial)
+
+Existing SpectraGraphCanvas gains a New functional graph preset selector
+(fire/smoke/explosion/fog/cloud/magic). A pure FunctionalVolumeOutput
+graph uses SpectraFunctionalInspector rather than a generic node topology
+canvas. Three tabs expose global settings, functions and masks.
+Immutable draft helpers fill native defaults, preserve unrecognized
+properties for native rejection, add/duplicate/remove up to 64 parts
+and 16 masks, and remap every part/global bit reference on mask deletion.
+Typed numeric, vector, enum and boolean controls; smoothstep plots for
+native begin/peak/end/peakAt curves with peak-time slider. Local XY/XZ/ZY
+schematic with drag-center, zoom and numeric radii. It is not a real 3D
+gizmo, density-field viewport or arbitrary curve-key editor. The authored
+activity estimate counts possible time/LOD-active parts, not GPU work.
+
+Apply uses native fx_graph_edit replaceFunctionalProperties through
+functional::replaceFunctionalProperties: copy graph, replace selected
+output properties, compileFunctionalGraph, commit only on success.
+Node position and other graph metadata remain unchanged. Graph history,
+draft and published save remain owned by existing panel. The existing
+Native Studio HDR dock and timeline provide Reload/Auto-reload,
+Play/Pause/Step/Seek; no new renderer. Functional preview status reports
+packed active/total parts, mask count, authored LOD and 96/2 primary/
+shadow caps, plus existing HDR submission/allocated memory status.
+These are not measured GPU timings. Local draft editing is not live
+GPU rendering until validated apply and reload.
+
+Verification: exact TS model a081b22e and test 1aabd69f matched GitHub;
+standalone tsc strict/noUnusedLocals/noUnusedParameters ES2022 noEmit
+PASS. Node 22 --experimental-strip-types --test: 5 tests PASS,
+including exhaustive 1,048,576 combinations of 16-bit mask and removed
+index. Registered in test:graphs, full suite not executed. Exact native
+graph helper 0f08b2cd, test header 12237e23 and existing Json.cpp
+0b1ccb5b hashes matched. Standalone C++20 with prior minimal math/
+VolumeGrid/Fixed dependencies, strict warnings and linker section GC:
+1,262,511 assertions PASS, including successful inspector commit,
+unchanged node position and atomic invalid-reference/ID/type rejection.
+CPU A/B capture at 128x128, time 2.1, from original fire Graph JSON and
+model-edited JSON. Added one inverted box mask and set its global bit;
+13 functions unchanged, 1->2 masks; 1,237 display pixels changed.
+Actual C++ asset_preview binary from Stage 3X, same framing/time/lighting;
+not a native UI screenshot or GPU capture.
+
+Full checkout and React dependencies absent in local environment;
+full Studio web tsc/Vite build, native editor/client/Studio compile,
+CTest, browser interactions, GPU shaders/device preview, A05s and skill
+catalog NOT RUN. No merge or publication. Next: native acceptance first,
+then 3D gizmos, continuous live preview and mixed functional/gas/particle
+graph editing with measured GPU performance.
