@@ -72,6 +72,7 @@ public:
         return assets_.emplace(name,a).second;
     }
     bool hasAsset(const std::string& name)const{return assets_.count(name)!=0;}
+    const SceneFunctionalAsset* asset(const std::string& name)const{auto it=assets_.find(name);return it==assets_.end()?nullptr:&it->second;}
     void unregisterAsset(const std::string& name){
         invalidateBounds();
         for(auto it=entries_.begin();it!=entries_.end();)if(it->second.row.effect==name)it=entries_.erase(it);else ++it;
