@@ -929,13 +929,34 @@ void GpuPoolWorld::draw(const fx::FxFog& fog,render::Renderer3D* renderer) {
     drawPublishedGroups(fog);
 }
 
+std::optional<LiveProgramGroupSet> GpuPoolWorld::appearanceGroups(const Source& source)noexcept{
+    if(!source.active||!source.gpu)return {};
+    LiveProgramGroupSet groups;
+    if(!groups.add(source.gpuIndex))return {};
+    for(const size_t i:source.priorProgramGroups)if(!groups.add(i))return {};
+    if(source.migrationGroup&&!groups.add(*source.migrationGroup))return {};
+    return groups;
+}
+bool GpuPoolWorld::sourceOwnsGroup(const Source& source,size_t index)noexcept{
+    return source.active&&source.gpu&&
+           (source.gpuIndex==index||source.migrationGroup==index||
+            std::find(source.priorProgramGroups.begin(),source.priorProgramGroups.end(),index)!=source.priorProgramGroups.end());
+}
 std::optional<fx::LiveFxTarget> GpuPoolWorld::liveTarget(const Source& source) const {
-    if(!initialized_||presentationBlocked()||!source.active||!source.emitted||!source.gpu||source.migrationGroup||
-       !source.token||!source.appearance.publication()||source.gpuIndex>=gpuGroups_.size())return {};
+    if(!initialized_||presentationBlocked()||!source.active||!source.emitted||!source.gpu||
+       !source.token||!source.appearance.publication()||
+       (source.migrationGroup&&!source.migrationStarted))return {};
     const auto binding=bindings_.find(source.effectName);
     if(binding==bindings_.end()||binding->second.revision!=source.bindingRevision)return {};
-    const auto& group=gpuGroups_[source.gpuIndex];
-    if(!group.live()||!group.stepOk||!group.particles->liveGraphAppearanceEligible())return {};
+    const auto groups=appearanceGroups(source);
+    bool hasDraw=false;
+    if(!groups||!groups->all([&](size_t i){
+        if(i>=gpuGroups_.size())return false;
+        const auto& group=gpuGroups_[i];
+        if(!group.live()||!group.stepOk||!group.particles->liveGraphAppearancePublished())return false;
+        hasDraw|=group.particles->liveGraphAppearanceEligible();
+        return true;
+    })||!hasDraw)return {};
     // The logical source emitted, but its exact current live count is not
     // known without GPU readback. Never mislabel the group count as its own.
     return fx::LiveFxTarget{-1,source.appearance.publication(),source.appearance.version(),
@@ -957,10 +978,20 @@ bool GpuPoolWorld::publishLiveAppearance(uint64_t publication,uint64_t version,c
     if(!publication||!value.valid()||value.size!=1.f||frameOpen_)return false;
     for(auto& source:sources_)if(source.appearance.publication()==publication){
         if(!liveTarget(source))return false;
-        size_t used=0;
-        for(const auto& other:sources_)if(&other!=&source&&other.active&&other.gpu&&other.gpuIndex==source.gpuIndex&&
-            other.appearance.value()!=fx::LiveFxAppearance{})++used;
-        if(value!=fx::LiveFxAppearance{}&&used>=kGraphLiveAppearanceLimit)return false;
+        const auto groups=appearanceGroups(source);
+        // Preflight every group before publishing the single source revision.
+        // A shared original group can have many independent tinted sources.
+        if(!groups||!groups->all([&](size_t i){
+            if(i>=gpuGroups_.size())return false;
+            if(value==fx::LiveFxAppearance{})return true;
+            size_t used=0;
+            for(const auto& other:sources_)if(&other!=&source&&sourceOwnsGroup(other,i)&&
+                other.appearance.value()!=fx::LiveFxAppearance{}){
+                const auto binding=bindings_.find(other.effectName);
+                if(binding!=bindings_.end()&&binding->second.revision==other.bindingRevision)++used;
+            }
+            return used<kGraphLiveAppearanceLimit;
+        }))return false;
         if(!source.appearance.publish(publication,version,value))return false;
         source.appearancePending=true;return true;
     }
@@ -1009,7 +1040,6 @@ std::optional<LivePoolProgramTarget> GpuPoolWorld::programTarget(const Source& s
     // Keep authored schema/material fixed; only compatible VM programs.
     // Previous private generations remain alive until verified drained.
     if(!emissionTarget(source)||source.appearancePending||
-       source.appearance.value()!=fx::LiveFxAppearance{}||
        (source.migrationGroup&&!source.migrationStarted)||
        !canAddLiveProgramGeneration(source.priorProgramGroups.size(),source.migrationGroup.has_value()))return {};
     const auto def=definitions_.find(source.effectName);
@@ -1118,26 +1148,44 @@ bool GpuPoolWorld::liveAppearanceFrameReady() const noexcept {
 bool GpuPoolWorld::drawPublishedGroups(const fx::FxFog& fog) {
     stats_.gpuDrawCalls=0;
     bool ok=true;
+    // Verification belongs to this draw invocation, never an accumulation
+    // of successes across different paused frames. Allocate only for pending
+    // previews (or a rollback), not for ordinary rendering.
+    const bool verifying=!liveAppearanceFrameReady();
+    std::vector<uint8_t> accepted;
+    if(verifying)accepted.assign(gpuGroups_.size(),0u);
     for(size_t i=0;i<gpuGroups_.size();++i){
         auto& group=gpuGroups_[i];
         if(!group.live()||!group.stepOk)continue;
         GraphLiveAppearanceTable table;
         bool pending=false,valid=true;
-        for(auto& source:sources_)if(source.active&&source.gpu&&source.gpuIndex==i){
+        for(const auto& source:sources_)if(sourceOwnsGroup(source,i)){
+            const auto binding=bindings_.find(source.effectName);
+            if(binding==bindings_.end()||binding->second.revision!=source.bindingRevision)continue;
             pending|=source.appearancePending;
-            if(source.appearance.value()!=fx::LiveFxAppearance{}){
-                const auto binding=bindings_.find(source.effectName);
-                if(binding==bindings_.end()||binding->second.revision!=source.bindingRevision)continue;
-                if(!table.add(source.token,source.appearance.value()))valid=false;
-            }
+            if(source.appearance.value()!=fx::LiveFxAppearance{}&&
+               !table.add(source.token,source.appearance.value()))valid=false;
         }
         if(!valid){ok=false;continue;}
+        // No draw is necessary for an explicitly published empty stream.
+        // It is distinct from an unhealthy or skipped group.
+        if((pending||table.count)&&group.particles->liveGraphAppearanceEmpty()){
+            if(verifying)accepted[i]=1;
+            continue;
+        }
         group.particles->draw(fog,{},table);
         const auto draws=group.particles->stats().drawCalls;
         stats_.gpuDrawCalls+=draws;
         if((pending||table.count)&&!draws){ok=false;continue;}
-        if(pending)for(auto& source:sources_)if(source.active&&source.gpu&&source.gpuIndex==i)
+        if(verifying&&pending&&draws)accepted[i]=1;
+    }
+    if(verifying)for(auto& source:sources_)if(source.active&&source.appearancePending){
+        const auto groups=appearanceGroups(source);
+        const auto binding=bindings_.find(source.effectName);
+        if(binding!=bindings_.end()&&binding->second.revision==source.bindingRevision&&
+           groups&&groups->all([&](size_t i){return i<accepted.size()&&accepted[i]!=0;}))
             source.appearancePending=false;
+        else ok=false;
     }
     return ok&&liveAppearanceFrameReady();
 }

@@ -303,10 +303,18 @@ public:
             return depthAware==desc_.volumeMaterial.depthAware&&liveVolumeAppearanceEligible();
         return !depthAware&&liveDedicatedBillboardAppearanceEligible();
     }
-    bool liveGraphAppearanceEligible() const noexcept {
+    bool liveGraphAppearancePublished() const noexcept {
         return gpuActive()&&(gpuAllocationActive_||hostGraphTokens_)&&(proceduralActive_||expandedGraphTokens_)&&!desc_.volumeMaterial.enabled&&
                viewReady_&&verticesReady_&&!gpuResetDirty_&&!gpuStagingDirty_&&pipeline_.valid()&&
-               desc_.quality!=fx::FxQuality::Off&&drawCount_>0;
+               desc_.quality!=fx::FxQuality::Off;
+    }
+    bool liveGraphAppearanceEligible() const noexcept {
+        return liveGraphAppearancePublished()&&drawCount_>0;
+    }
+    // A published empty draw stream needs no draw call. Never infer this
+    // from an estimated GPU particle count or a failed/omitted step.
+    bool liveGraphAppearanceEmpty()const noexcept{
+        return liveGraphAppearancePublished()&&drawCount_==0;
     }
     void draw(const fx::FxFog& fog = {},const fx::LiveFxAppearance& appearance={},
               const GraphLiveAppearanceTable& sources={}); // inside render pass

@@ -184,6 +184,25 @@ inline constexpr size_t kLivePrivateProgramLimit=4;
 inline constexpr bool canAddLiveProgramGeneration(size_t prior,bool current)noexcept{
     return prior<kLivePrivateProgramLimit&&prior+size_t(current)<kLivePrivateProgramLimit;
 }
+// The original shared group plus bounded private generations form one
+// logical appearance owner. Group slots are unique within this set.
+struct LiveProgramGroupSet {
+    std::array<size_t,kLivePrivateProgramLimit+1> slots{};
+    size_t count=0;
+    bool add(size_t index)noexcept{
+        if(count>=slots.size()||contains(index))return false;
+        slots[count++]=index;return true;
+    }
+    bool contains(size_t index)const noexcept{
+        for(size_t i=0;i<count;++i)if(slots[i]==index)return true;
+        return false;
+    }
+    template<class Accepted> bool all(Accepted accepted)const{
+        if(!count)return false;
+        for(size_t i=0;i<count;++i)if(!accepted(slots[i]))return false;
+        return true;
+    }
+};
 struct LivePoolProgramTarget {
     uint64_t publication=0,version=0;
     Json program;
@@ -397,6 +416,8 @@ private:
         Json programSource;
         uint32_t drainProofFrames=0;
     };
+    static std::optional<LiveProgramGroupSet> appearanceGroups(const Source& source)noexcept;
+    static bool sourceOwnsGroup(const Source& source,size_t index)noexcept;
     std::optional<fx::LiveFxTarget> liveTarget(const Source& source) const;
     std::optional<fx::LiveGraphEmissionTarget> emissionTarget(const Source& source)const;
     std::optional<LivePoolProgramTarget> programTarget(const Source& source)const;

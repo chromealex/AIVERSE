@@ -158,3 +158,7 @@ MARKUP exports program-effect:PUBLICATION with bounded validated Spawn/Update pr
 
 ## Stage 21 — Multi-generation VM program proposals
 Existing program-effect now accepts repeated compatible CPU/GPU-owned migrations, up to four retained private generations per source. Only current receives births; prior generations drain with exact host ownership or validated GPU empty proof. Pre-normal-frame rollback restores previous route. See LivePatch Stage 20. Native acceptance pending.
+
+
+## Stage 22 — Cross-generation optical proposals
+A single authenticated gpu-effect source appearance applies to original/current/prior program generations, including successors born after the change. All groups preflight before publication and must acknowledge the same paused draw invocation or an accepted empty stream. Compatible migration may preserve an accepted optical override. See LivePatch Stage 21; native acceptance pending.

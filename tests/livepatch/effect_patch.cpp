@@ -77,6 +77,23 @@ int main() {
     check(!parseEmissionEffectAddress("emission-effect:0"));
     check(!parseEmissionEffectAddress("emission-effect:01"));
     check(!parseEmissionEffectAddress("gpu-effect:123"));
+    // One source spans original, current and prior group slots. Require
+    // all successes in the same frame; neither duplicates nor omissions
+    // can certify a partial preview.
+    aiverse::spectra::LiveProgramGroupSet generations;
+    check(!generations.all([](size_t){return true;}));
+    check(generations.add(2)&&generations.add(9)&&generations.add(4));
+    check(!generations.add(9)&&!generations.contains(3));
+    check(generations.add(12)&&generations.add(1)&&!generations.add(8));
+    check(generations.count==5&&generations.contains(1));
+    std::array<uint8_t,13> accepted{};
+    accepted[2]=accepted[9]=accepted[4]=accepted[12]=1;
+    check(!generations.all([&](size_t i){return i<accepted.size()&&accepted[i]!=0;}));
+    accepted[1]=1;
+    check(generations.all([&](size_t i){return i<accepted.size()&&accepted[i]!=0;}));
+    // A new draw invocation must not inherit previous-frame success.
+    accepted.fill(0);accepted[1]=1;
+    check(!generations.all([&](size_t i){return i<accepted.size()&&accepted[i]!=0;}));
     check(aiverse::spectra::kLivePrivateProgramLimit==4);
     check(aiverse::spectra::canAddLiveProgramGeneration(0,false));
     check(aiverse::spectra::canAddLiveProgramGeneration(2,true));

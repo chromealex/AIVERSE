@@ -89,3 +89,7 @@ Use program-effect:PUBLICATION and validated particleProgram v1 only. Preserve o
 
 ### Multi-generation VM migration
 Keep original shared group plus at most four private generations. Route births to newest immutable program; preserve prior groups until exact host drain or checked GPU zero-alive/full-free proof for current birth epoch/capacity. Do not retire by estimated lifetime or frame count. Bound proof requests, retire via GPU fence, kill all retained generations on explicit stop. Paused rollback restores immediate prior route; normal frame closes rollback. No cross-generation optical edits or arbitrary graph replacement yet. See LivePatch Stage 20; native acceptance/catalog verification pending.
+
+
+### Cross-generation appearance
+Treat original plus retained private program groups as one source appearance owner. Preflight each published group and its bounded tint table before changing the source revision. Apply the same generation-safe token and RGBA to all groups, acknowledge every required draw (or explicitly published empty stream) in the same frame, never accumulate receipts across frames. Accepted tint follows future compatible program successors. Keep size=1, no particle/VM mutation. See LivePatch Stage 21; native acceptance/catalog verification pending.
