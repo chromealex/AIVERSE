@@ -69,3 +69,46 @@ Save format: unchanged.
 2. If C1001 remains, check whether the VS 17.14 toolset 14.44 is installed (the machine compiled with 14.38) and
    reduce `HumanCreatorWorkbench`'s inline constructor / `HumanCreatorDocument` member initializers next.
 3. Fix the run script's Studio web step (npm only as a PowerShell shim) and run Studio on vulkan and gl; then Debug.
+
+## 2026-12-05, run 2: Windows Release of `a38e9d488` (this branch)
+
+Same machine and toolset (MSVC 19.38.33145), same build tree reused (`-Reuse win-main-f71628def`),
+`cmake --build --config Release -- /m:4`, then `ctest -C Release -j 3`. Evidence: branch `test/windows-a38e9d488`,
+`docs/evidence/windows/a38e9d488/`.
+
+```
+build-Release exit=1 (291 s)   ctest exit=8: 99% tests passed, 8 tests failed out of 687
+headless skirmish --seed 3: winner=Blue 405 game-s (checksum line in evidence)
+client vulkan: exit 0, screenshot   client gl: exit 0, screenshot   Studio vulkan/gl: NOT RUN (web bundle)
+```
+
+- **C1001 is gone**: `aiverse_editor_core`, `aiverse_vivid_*` built; `vivid_human_figure` and `vivid_human_creator`
+  **Passed** on MSVC, as did the editor / MCP tests that failed in run 1 (e.g. `lens_mcp_stdio`, `world_operator_jobs`,
+  `terraweave_caverns_editor_test`).
+- New first error, from `main` (stochastic tiling `57ca28e17`), not Windows-local:
+  `engine/view/game/GameTerrainShaders.h(725,1): error C2026: string too big` in `aiverse_game_view`,
+  `aiverse_stochastic_tile_tests`, `aiverse_stochastic_tile_glsl_test`, `aiverse_sun_shadow_slope_glsl_test`,
+  `aiverse_lighting_lighting_terrain_gi_shader_contract_test`. The repository check agrees:
+  `msvc_string_limits` fails (also on Linux: `python3 tools/msvc/check_string_limits.py .` on `origin/main`
+  `8e86c1034` reports `GameTerrainShaders.h:429: string literal piece is 17208 bytes`).
+- Failed: `macro_appearance_shaders` (0xc0000409, glslang `0:1724: 'V' : undeclared identifier ... missing #endif`),
+  `aiverse_tests` (Not Run), `stochastic_tile` (Not Run), `msvc_string_limits`, `stochastic_tile_glsl` (Not Run),
+  `strata_editor` (0xc0000409), `rt_deform_visibility_vulkan` (0xc0000409),
+  `terraweave_mixed_luma_scene_vulkan` (`CHECK failed: (result.terrain==ClipmapAndFallback)==expectTerrain`).
+  Because `aiverse_game_view` did not build, the tree mixed new libraries with test executables from run 1;
+  these four failures are **not attributed yet** and must be re-checked on a fully built tree.
+
+### Stage: split the oversized MSL literal
+
+Commit `cb7460c4e` (cherry-pick of `55abe4955`): `engine/view/game/GameTerrainShaders.h`, the raw string piece from
+line 429 is split with `)" R"(` before `#if TERRAIN_TIER >= 1` (convention of `ModelShaders.h`).
+Checks actually run (Linux): `check_string_limits.py` → `0 oversized pieces`; the concatenated MSL text is
+byte-identical to `origin/main` (script comparison); `g++ -std=c++20 -fsyntax-only` on the header passes.
+MSVC build of it and Metal compile: NOT RUN.
+
+### Next step
+
+Windows: `-Ref origin/fix/windows-vivid-msvc-ice -Reuse win-main-f71628def` (full build must succeed), then full
+`ctest -C Release -j 3`; triage `macro_appearance_shaders`, `strata_editor`, `rt_deform_visibility_vulkan`,
+`terraweave_mixed_luma_scene_vulkan` on that tree. Studio web bundle: esbuild's install script runs `node` through
+`cmd.exe`, where `node` is not on `PATH` on this machine; the run script now prepends the node directory.
