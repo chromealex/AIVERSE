@@ -117,7 +117,8 @@
     "engine/render/Prisma.cpp",
     "docs/agent-handoffs/nereid-governor-hdr-parity-2026-12-05.md",
     "docs/agent-handoffs/nereid-governor-full-cycle-2026-12-05.md",
-    "docs/agent-handoffs/nereid-governor-full-cycle-native-gate-2026-12-05.md"
+    "docs/agent-handoffs/nereid-governor-full-cycle-native-gate-2026-12-05.md",
+    "docs/agent-handoffs/nereid-hdr-exact-restore-2026-12-05.md"
   ],
   "traits": {
     "editable": false,
@@ -259,7 +260,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Isolated Mesa software GLES native operation: six exact color and sampled depth pairs; copied C++20 UBSan policy: 64 device decisions, 16 range policies, 256 masks; copied Python transfer/demand validators passed. Full repository compile, CTest and native gates not run. GitHub standalone governor workflow 47434300973 on 56d9cf4b7aaab4a61ed78a7aac1648289a731237 succeeded: C++20 with warnings-as-errors and UBSan, and Python synthetic transition audit. Native GLES workflow 47434300851 still running at observation. The combined tests check remains not_run pending full gates. Native GLES run 47434300851 on 56d9cf4b: renderer and renderbench builds PASS; 18/19 CTest pass, LENS compact atlas assertion failed, transition capture did not produce report. Repairs authored, revalidation pending. Isolated desktop GL shader transform feedback passed (not integrated renderer). Follow-up platform timing candidate corrects admission for the real windowed frame callback; 384 ownership/eligibility combinations added, independent policy CI pending. Native run 47436527736 on d3eae93b: 18/19 CTest pass, LDR compact atlas and scripted fade visual capture PASS (endpoint mean RGB delta 0.3340, max captured step 5.3403). HDR same-camera parity failed. Platform timing standalone run 47436922613 PASS. HDR fixed sampling seed candidate and live-evidence acceptance authored; full native rerun required. Full-cycle acceptance candidate captures all 36 logical frames, checks both transition directions and rejects missing/mislabelled captures. Candidate native execution pending. Full-cycle candidate 667fa63f passed independent policy CI 47484989622 (C++20 UBSan and synthetic audit); native workflow now also enabled on that branch. No actual 36-image or Metal pass claimed.",
+      "note": "Isolated Mesa software GLES native operation: six exact color and sampled depth pairs; copied C++20 UBSan policy: 64 device decisions, 16 range policies, 256 masks; copied Python transfer/demand validators passed. Full repository compile, CTest and native gates not run. GitHub standalone governor workflow 47434300973 on 56d9cf4b7aaab4a61ed78a7aac1648289a731237 succeeded: C++20 with warnings-as-errors and UBSan, and Python synthetic transition audit. Native GLES workflow 47434300851 still running at observation. The combined tests check remains not_run pending full gates. Native GLES run 47434300851 on 56d9cf4b: renderer and renderbench builds PASS; 18/19 CTest pass, LENS compact atlas assertion failed, transition capture did not produce report. Repairs authored, revalidation pending. Isolated desktop GL shader transform feedback passed (not integrated renderer). Follow-up platform timing candidate corrects admission for the real windowed frame callback; 384 ownership/eligibility combinations added, independent policy CI pending. Native run 47436527736 on d3eae93b: 18/19 CTest pass, LDR compact atlas and scripted fade visual capture PASS (endpoint mean RGB delta 0.3340, max captured step 5.3403). HDR same-camera parity failed. Platform timing standalone run 47436922613 PASS. HDR fixed sampling seed candidate and live-evidence acceptance authored; full native rerun required. Full-cycle acceptance candidate captures all 36 logical frames, checks both transition directions and rejects missing/mislabelled captures. Candidate native execution pending. Full-cycle candidate 667fa63f passed independent policy CI 47484989622 (C++20 UBSan and synthetic audit); native workflow now also enabled on that branch. No actual 36-image or Metal pass claimed. Native candidate c36ff5ae run 47485164712: 18/19 CTest, all builds, all 36 forced transition images, 48/48 actual host timing submissions, identical recovered endpoint PASS. HDR Native/Shader exact final RGB still failed; production highp integer-fetch restore candidate and direct RHI regression authored, native revalidation pending.",
       "evidence": [
         "docs/agent-handoffs/nereid-adaptive-capture-2026-12-04.md",
         "docs/evidence/nereid-mobile-wave-20261204.log.txt",
@@ -270,7 +271,8 @@
         "docs/agent-handoffs/nereid-governor-platform-timing-2026-12-05.md",
         "docs/agent-handoffs/nereid-governor-hdr-parity-2026-12-05.md",
         "docs/agent-handoffs/nereid-governor-full-cycle-2026-12-05.md",
-        "docs/agent-handoffs/nereid-governor-full-cycle-native-gate-2026-12-05.md"
+        "docs/agent-handoffs/nereid-governor-full-cycle-native-gate-2026-12-05.md",
+        "docs/agent-handoffs/nereid-hdr-exact-restore-2026-12-05.md"
       ]
     },
     "handoff": {

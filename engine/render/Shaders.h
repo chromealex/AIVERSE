@@ -1795,11 +1795,21 @@ void main() { v_uv = a_pos * 0.5 + 0.5; if (u_params.x > 0.5) v_uv.y = 1.0 - v_u
 )";
 inline const char* kBlitFS = R"(
 layout(std140) uniform U0 { vec4 u_params; };
-uniform mediump sampler2D tex0;
+uniform highp sampler2D tex0;
 uniform highp sampler2D tex1;
 in vec2 v_uv;
 out vec4 o_color;
-void main() { o_color = texture(tex0, v_uv); gl_FragDepth = texture(tex1, v_uv).r; }
+void main() {
+    // Exact, unscaled same-origin GLES attachment restore.
+    if (u_params.y > 0.5) {
+        ivec2 pixel = ivec2(gl_FragCoord.xy);
+        o_color = texelFetch(tex0, pixel, 0);
+        gl_FragDepth = texelFetch(tex1, pixel, 0).r;
+    } else {
+        o_color = texture(tex0, v_uv);
+        gl_FragDepth = texture(tex1, v_uv).r;
+    }
+}
 )";
 inline const char* kBlitMSL = R"(
 #include <metal_stdlib>

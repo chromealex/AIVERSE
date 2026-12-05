@@ -173,6 +173,18 @@ void Renderer3D::endSceneCapture(const gfx::PassDesc& mainPass, int w, int h,boo
     dev_->setPipeline(blitPipe_);
     BlitUniforms u{};
     u.params[0] = dev_->info().renderTargetFlipY ? 1.0f : 0.0f;
+    // Exact fetch is legal only for matching unscaled single-sample
+    // offscreen attachments at a zero-origin viewport, with no Y flip.
+    gfx::TextureInfo sourceColor{},sourceDepth{},targetColor{},targetDepth{};
+    const auto exactExtent=[&](const gfx::TextureInfo& info){
+        return info.width==w&&info.height==h&&info.sampleCount==1;
+    };
+    if(dev_->info().backend==gfx::Backend::GLES3&&u.params[0]==0.f&&
+       dev_->textureInfo(sceneColor_,sourceColor)&&dev_->textureInfo(sceneDepth_,sourceDepth)&&
+       dev_->textureInfo(mainPass.colorTarget,targetColor)&&dev_->textureInfo(mainPass.depthTarget,targetDepth)&&
+       exactExtent(sourceColor)&&exactExtent(sourceDepth)&&exactExtent(targetColor)&&exactExtent(targetDepth)&&
+       sourceColor.format==targetColor.format&&sourceDepth.format==targetDepth.format)
+        u.params[1]=1.f;
     dev_->setUniforms(0, &u, sizeof u);
     dev_->setTexture(0, sceneColor_);
     dev_->setTexture(1, sceneDepth_);

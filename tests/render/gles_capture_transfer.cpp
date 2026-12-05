@@ -2,6 +2,7 @@
 // EGL + raw GL are used only to prepare nonuniform fixtures and inspect the
 // actual RHI attachments. No raw glBlitFramebuffer call in this test.
 #include "engine/gfx/Gfx.h"
+#include "engine/render/Shaders.h"
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 #include <array>
@@ -158,35 +159,29 @@ void invalidateCachedPair(Device& d,Pair src) {
     require(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE,"injected incomplete FBO");
     clean("injected FBO state"); d.endPass();
 }
-void fallbackDraw(Device& d,Pair dst,Names source,int w,int h) {
-    const char* vs=R"(#version 300 es
-void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));
-gl_Position=vec4(p*2.0-1.0,0.0,1.0);})";
-    const char* fs=R"(#version 300 es
-precision highp float;
-uniform highp sampler2D opaqueColor;
-uniform highp sampler2D opaqueDepth;
-layout(location=0) out vec4 color;
-void main(){ivec2 p=ivec2(gl_FragCoord.xy);color=texelFetch(opaqueColor,p,0);
-gl_FragDepth=texelFetch(opaqueDepth,p,0).r;})";
-    GLuint v=shader(GL_VERTEX_SHADER,vs),f=shader(GL_FRAGMENT_SHADER,fs);
-    GLuint program=glCreateProgram();glAttachShader(program,v);glAttachShader(program,f);
-    glLinkProgram(program);glDeleteShader(v);glDeleteShader(f);
-    GLint linked=0;glGetProgramiv(program,GL_LINK_STATUS,&linked);
-    if(!linked){char log[2048]={};glGetProgramInfoLog(program,sizeof log,nullptr,log);throw std::runtime_error(log);}
+void fallbackDraw(Device& d,Pair dst,Pair source,int w,int h) {
+    // Test the production shader and RHI, not a second restore shader.
+    ShaderDesc desc{};
+    desc.glslVertex=aiverse::render::shaders::kBlitVS;
+    desc.glslFragment=aiverse::render::shaders::kBlitFS;
+    desc.uniformSlots=1;desc.textureSlots=2;
+    desc.requireLinkedProgram=true;desc.label="NEREID production restore acceptance";
+    const auto program=d.createShader(desc);require(program.valid(),"production restore shader",&d);
+    PipelineDesc pd{};pd.shader=program;pd.attrs[0]={0,VertexFormat::Float2,0};
+    pd.attrCount=1;pd.stride=8;pd.indexType=IndexType::None;pd.cull=CullMode::None;
+    pd.depthTest=true;pd.depthWrite=true;
+    const auto pipeline=d.createPipeline(pd);require(pipeline.valid(),"production restore pipeline",&d);
+    const float tri[6]={-1,-1,3,-1,-1,3};
+    BufferDesc bd{};bd.size=sizeof tri;bd.data=tri;
+    const auto vb=d.createBuffer(bd);require(vb.valid(),"production restore triangle",&d);
     auto restore=pass(dst);restore.clearColorEnabled=false;restore.clearDepthEnabled=true;
-    d.beginPass(restore);(void)names();
-    glViewport(0,0,w,h);glDisable(GL_SCISSOR_TEST);glDisable(GL_BLEND);glDisable(GL_CULL_FACE);
-    glDisable(GL_DITHER);glEnable(GL_DEPTH_TEST);glDepthFunc(GL_ALWAYS);
-    glDepthMask(GL_TRUE);glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
-    glUseProgram(program);
-    glActiveTexture(GL_TEXTURE0);glBindSampler(0,0);glBindTexture(GL_TEXTURE_2D,source.color);
-    glUniform1i(glGetUniformLocation(program,"opaqueColor"),0);
-    glActiveTexture(GL_TEXTURE1);glBindSampler(1,0);glBindTexture(GL_TEXTURE_2D,source.depth);
-    glUniform1i(glGetUniformLocation(program,"opaqueDepth"),1);
-    // beginPass binds the device VAO; gl_VertexID requires no input buffer.
-    glDrawArrays(GL_TRIANGLES,0,3);clean("fallback fullscreen restore");
-    glUseProgram(0);glDeleteProgram(program);d.endPass();
+    d.beginPass(restore);(void)names();d.setViewport({0,0,w,h});
+    d.setPipeline(pipeline);
+    const float params[4]={0,1,0,0};
+    d.setUniforms(0,params,sizeof params);d.setTexture(0,source.color);d.setTexture(1,source.depth);
+    d.setVertexBuffer(vb);d.draw(3);d.endPass();clean("production fallback fullscreen restore");
+    // GLES defers native GL deletion of objects referenced by queued commands.
+    d.destroyBuffer(vb);d.destroyPipeline(pipeline);d.destroyShader(program);
 }
 void rejectExtended(Device& d,Pair src,Pair dst,int w,int h,PixelFormat format) {
     TextureDesc desc{};desc.width=w;desc.height=h;desc.format=format;desc.renderTarget=true;desc.filter=Filter::Nearest;
@@ -242,7 +237,10 @@ void main(){uint i=gl_GlobalInvocationID.x;if(i<values.x)dst[i]=values.y;})";
     d.endCompute();d.destroyCompute(kernel);d.destroyBuffer(data);
 }
 void run(Device& d,int w,int h,PixelFormat format) {
-    auto src=pair(d,w,h,format),dst=pair(d,w,h,format);
+    TextureDesc sourceColor{};sourceColor.width=w;sourceColor.height=h;
+    sourceColor.format=format;sourceColor.renderTarget=true;sourceColor.filter=Filter::Linear;
+    auto src=Pair{d.createTexture(sourceColor),texture(d,w,h,PixelFormat::Depth)},dst=pair(d,w,h,format);
+    require(src.color.valid(),"linear capture color allocation",&d);
     const auto wrong=texture(d,w+1,h,format),plain=texture(d,w,h,format,false);
     const auto compare=texture(d,w,h,PixelFormat::Depth,true,true);
     auto copy=[&](){return d.copyColorDepth(src.color,src.depth,dst.color,dst.depth);};
@@ -270,7 +268,10 @@ void run(Device& d,int w,int h,PixelFormat format) {
         d.beginPass(pass(src,false));const auto rebuilt=names();
         require(rebuilt.color==sn.color&&rebuilt.depth==sn.depth,"source FBO rebuilt after failure");
         d.endPass();
-        fallbackDraw(d,dst,sn,w,h);
+    }
+    // Exercise actual restore at every extent and color format.
+    {
+        fallbackDraw(d,dst,src,w,h);
         {
             Probe probe(w,h);
             const auto sc=probe.read(sn.color),sd=probe.read(sn.depth);

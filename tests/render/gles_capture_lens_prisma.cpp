@@ -221,8 +221,21 @@ int main(){
             const auto native=run(*d,true,hdr,ground,water);
             const auto atlas=run(*d,true,hdr,ground,water,true);
             for(size_t f=0;f<2;++f)for(size_t i=0;i<3;++i){
-                require(difference(shader.views[f][i],native.views[f][i])==0,"native/shader exact final RGB parity");
-                require(difference(native.views[f][i],atlas.views[f][i])==0,"compact ripple atlas final RGB parity");
+                const auto transferDiff=difference(shader.views[f][i],native.views[f][i]);
+                const auto atlasDiff=difference(native.views[f][i],atlas.views[f][i]);
+                if(transferDiff||atlasDiff){
+                    const auto& a=shader.views[f][i].pixels;
+                    const auto& b=native.views[f][i].pixels;
+                    unsigned maxChannel=0;uint64_t total=0;
+                    for(size_t p=0;p<a.size();++p)if(p%4!=3){
+                        const auto delta=unsigned(std::abs(int(a[p])-int(b[p])));
+                        maxChannel=std::max(maxChannel,delta);total+=delta;
+                    }
+                    std::fprintf(stderr,"LENS parity hdr=%d frame=%zu view=%zu transferPixels=%zu atlasPixels=%zu maxChannel=%u meanChannel=%.9f\n",
+                        hdr,f,i,transferDiff,atlasDiff,maxChannel,double(total)/(a.size()/4*3));
+                }
+                require(transferDiff==0,"native/shader exact final RGB parity");
+                require(atlasDiff==0,"compact ripple atlas final RGB parity");
             }
         }
         release(*d,water);release(*d,ground);

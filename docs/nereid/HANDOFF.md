@@ -4623,3 +4623,8 @@ Code 56d9cf4b7aaab4a61ed78a7aac1648289a731237. GitHub standalone policy run [474
 ## 2026-12-05 • Governor native acceptance and HDR replay parity
 
 Native CI 47436527736 on d3eae93b: 18/19 CTest, all builds and scripted fade capture PASS; HDR LENS same-camera parity FAIL. Platform timing candidate 11664327 standalone run 47436922613 PASS. Candidate fixes deterministic PRISMA sampling for captures and adds ordinary host evidence gate, preserves exact parity assertions. Native rerun, Metal and merged-tree Mac quick gate pending. [Stage handoff](../agent-handoffs/nereid-governor-hdr-parity-2026-12-05.md).
+
+
+## 2026-12-05 • Exact GLES restore candidate
+
+Full-cycle native run 47485164712 on c36ff5ae: 36/36 capture samples, zero endpoint/recovery mean RGB difference, 48/48 actual timing submissions PASS; CTest 18/19, remaining HDR native/shader parity FAIL. Candidate uses exact same-size GLES color/depth pixel fetch in production shader and replaces the separate fallback test shader. Strict equality retained. Native rerun required; [handoff](../agent-handoffs/nereid-hdr-exact-restore-2026-12-05.md).
