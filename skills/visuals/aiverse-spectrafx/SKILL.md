@@ -2211,3 +2211,37 @@ CPU tests 256562 new assertions and 44608 previous batch assertions PASS.
 radiance/alpha and identical display bytes; source visits fell 72.46%
 in that diagnostic. Native shader compilation/device pixels, GPU
 timing, scene/Studio, GLES/A05s and skill catalog NOT RUN.
+
+## Functional volumes — Stage 3W scene scheduler (2026-12-05)
+
+Use the existing SceneVolumeWorld rather than a second scene renderer.
+Native hosts can call ClientFx/StudioSpectraSources::registerFunctionalVolume
+(name, functional::SceneFunctionalAsset{definition,priority,level,filtered})
+before collecting visible SpectraSource rows. Use a distinct authored name;
+registered names take precedence over graph loading. Functional definitions
+are native-only in this stage; named graph parameter overrides are not
+supported. No project JSON loader, graph node or inspector authoring yet.
+Native registry definitions persist across source snapshot clear/reset;
+unregister explicitly for a retired definition. Snapshot identity/revision
+and effect name preserve/restart presentation age; hide/detach removes
+the instance. Translation and uniform scale only, no rotation.
+SceneFunctionalScheduler is render-owner-thread only, supports up to 4096
+visible snapshot sources and 256 native definitions; invalid/oversized
+snapshots clear entries fail-closed. It caches active bounds in 32-unit
+world cells until sync or positive tick, ranks visible bounds first by
+priority, projected coverage/extent and distance, then reserves space
+for offscreen candidates if available. Maximum 8 admitted effects,
+128 parts and 64 masks per camera; deferred sources are retained and age
+normally but contribute neither density nor shadows in that camera.
+Admission can starve low-priority sources; no fairness guarantee.
+Per-source stateless screen LOD, shared primary/shadow cap; optional
+timing feedback uses caller-owned stable key, batchMinPrimarySteps
+preserves the floor. Optional tile masks and ray bins via shared settings.
+Functional batch is composed after existing gas volumes and before
+depth-aware particles, so gas/functional overlap remains approximate.
+No implicit LENS secondary-camera callback wiring. Diagnostic stats
+represent last composed view. Existing client flat-map and Medium+
+admission gates and Studio flat-map gate retained.
+Standalone CPU: 64 scheduler and 301170 batch/tile assertions PASS,
+4096-source two-camera preview, independent sets of 8. Native host/GPU
+build, actual ECS rendering, shaders, skill catalog and A05s NOT RUN.
