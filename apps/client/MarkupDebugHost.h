@@ -14,6 +14,7 @@
 #include "engine/markup/MarkupOpaqueCapture.h"
 #include "engine/markup/MarkupEdits.h"
 #include "engine/markup/MarkupRepro.h"
+#include "engine/markup/MarkupRedact.h"
 #include "engine/render/CameraPng.h"
 #include <filesystem>
 #include <fstream>
@@ -338,6 +339,7 @@ private:
         shot_.reset();session_.invalidate();key_={};cleanupPending_=true;
         std::vector<std::uint8_t>().swap(original_);
         sceneContext_.reset();pixelOwnership_.reset();opaqueReadback_.reset();reproPoint_.reset();includeRepro_=false;
+        redactions_.clear();redactStart_.reset();redactMode_=false;scrubTerms_.fill(0);
         refreshRequested_=false;refreshShot_.reset();previewKey_={};showPreview_=false;
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         bridge_.forgetFrame();
@@ -615,11 +617,17 @@ private:
             *text+="Graph migration: Kind Effect, graph-effect:PUBLICATION, exact JSON {publication,version,graph,overrides}. Full v1/v2 graph, max 16 KiB plus 4 KiB overrides; GPU-compatible single emitter only; deterministic legacy sizeOverLife/color/drag curves supported without collision or random ranges. Existing names/slots retained, bounds may widen, new declared lanes get defaults; Data Interfaces unchanged. No external resources, collision, volume or unsupported GPU modules. If graphIsBase=true the listed graph is authoring reference; currentProgram is authoritative. New births only; rollback before normal frame.\n";
         }
 #endif
+        // Scrub developer-listed terms, absolute local paths and e-mail
+        // addresses from every exported text (copy, bundle, bridge).
+        if(text)*text=markup::scrubText(*text,redactions_.terms());
         return text;
     }
     bool encodeImage(const std::vector<markup::Stroke>& strokes,std::vector<std::uint8_t>& png) const {
         auto image=markup::attachmentImage(key_,original_,strokes);
-        return image && render::cameraEncodePngRgba8(image->width,image->height,image->rgba,png);
+        if(!image)return false;
+        // Paint-over regions apply to every exported image (copy, bundle, bridge).
+        markup::applyRedactions(*image,redactions_.rects());
+        return render::cameraEncodePngRgba8(image->width,image->height,image->rgba,png);
     }
     bool saveBundle(const markup::Annotation& a) {
         const auto text=taskText(a);
@@ -791,11 +799,25 @@ private:
         ImGui::InvisibleButton("##markup-image",size);
         const auto mouse=ImGui::GetIO().MousePos;
         const auto p=markup::imagePoint({origin.x,origin.y,size.x,size.y},mouse.x,mouse.y);
-        if (!showPreview_&&ImGui::IsItemActivated() && p) session_.beginStroke(key_,tool_,*p);
+        if (!showPreview_&&ImGui::IsItemActivated() && p) {
+            if(redactMode_)redactStart_=*p;
+            else session_.beginStroke(key_,tool_,*p);
+        }
+        if(redactStart_&&!ImGui::IsMouseDown(0)) {
+            if(p&&!redactions_.addRect({*redactStart_,*p}))status_="Redaction refused (empty or too many regions).";
+            redactStart_.reset();
+        }
         if (session_.activeStroke()) {
             if (p) session_.appendPoint(key_,*p);
             if (!ImGui::IsMouseDown(0)) session_.finishStroke(key_);
         }
+        // Redacted regions shown exactly as exported (opaque black).
+        const auto rectOf=[&](markup::Point a,markup::Point b) {
+            dl->AddRectFilled(ImVec2(origin.x+std::min(a.x,b.x)*size.x,origin.y+std::min(a.y,b.y)*size.y),
+                              ImVec2(origin.x+std::max(a.x,b.x)*size.x,origin.y+std::max(a.y,b.y)*size.y),IM_COL32(0,0,0,255));
+        };
+        for(const auto& r:redactions_.rects())rectOf(r.a,r.b);
+        if(redactStart_&&p)rectOf(*redactStart_,*p);
         if(!showPreview_) {
             for (const auto& s:session_.strokes()) stroke(dl,s,origin,size);
             if (session_.activeStroke()) stroke(dl,*session_.activeStroke(),origin,size);
@@ -819,9 +841,17 @@ private:
         toolButton("Pen",markup::Tool::Pen);toolButton("Box",markup::Tool::Rectangle);
         toolButton("Oval",markup::Tool::Ellipse);toolButton("Arrow",markup::Tool::Arrow);
         if (ImGui::Button("Undo")) session_.undo(key_);
+        ImGui::SameLine();ImGui::Checkbox("Redact",&redactMode_);
+        if(!redactions_.rects().empty()){ImGui::SameLine();if(ImGui::Button("Undo redaction"))redactions_.undoRect();}
+        const bool scrubEdited=ImGui::InputText("Scrub words (comma separated)",scrubTerms_.data(),scrubTerms_.size());
+        const bool scrubActive=ImGui::IsItemActive();
+        const auto scrubMin=ImGui::GetItemRectMin(),scrubMax=ImGui::GetItemRectMax();
+        if(scrubEdited&&!redactions_.setTerms(scrubTerms_.data()))
+            status_="Scrub words: up to 16, each 2..128 characters.";
         ImGui::InputTextMultiline("##comment",comment_.data(),comment_.size(),ImVec2(-1,55));
         bool active=ImGui::IsItemActive();
         auto textMin=ImGui::GetItemRectMin(),textMax=ImGui::GetItemRectMax();
+        if(scrubActive){active=true;textMin=scrubMin;textMax=scrubMax;}
         session_.setComment(key_,comment_.data());
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         if(ImGui::CollapsingHeader("Agent Bridge",ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -949,6 +979,10 @@ private:
     std::optional<std::uint64_t> tick_,mapIndex_;
     std::optional<markup::SceneContext> sceneContext_;
     std::optional<markup::ReproPoint> reproPoint_;
+    markup::Redactions redactions_;
+    std::optional<markup::Point> redactStart_;
+    bool redactMode_=false;
+    std::array<char,512> scrubTerms_{};
     bool includeRepro_=false;
     std::optional<markup::PixelOwnership> pixelOwnership_;
     markup::OpaqueMetadataReadback::Ptr opaqueReadback_;

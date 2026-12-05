@@ -110,6 +110,15 @@ When MARKUP captures the paused frame it records the marked point (tick, authori
 
 Local authority only (no network, city or playback sessions). Paths are logical content paths (absolute, parent or drive paths refused). Bounded: 1,048,576 commands and 64 MiB encoded replay (MatchFiles also caps files at 256 MiB). To reproduce, copy `repro.avreplay` into the game's saved matches folder and open it as a replay in a Debug client: playback stops at the marked tick and fails with "Replay checksum mismatch" if the state differs. `markup_repro` proves the command stream reaches the marked tick and checksum on a fresh simulation, with edits authored by the MARKUP inspector and applied by the LivePatch Object owner. Headless reproduction (`aiverse_headless`) of client match setup is not yet supported.
 
+## Stage 7A: redaction before sending
+
+Everything that leaves the device (Copy for agent, Copy image, Save bundle, Send to Agent) passes through `engine/markup/MarkupRedact.h`:
+
+- **Redact** mode: drag on the image to add paint-over rectangles (up to 32, shown opaque black in the overlay exactly as exported; **Undo redaction**). Every exported image (original and marked) gets those pixels replaced with opaque black, conservatively covering partially touched pixels. The capture in memory is unchanged.
+- **Scrub words**: comma-separated names or project words (up to 16, 2..128 characters, case-insensitive) become `[redacted]`. Absolute local paths (POSIX home/volume/mount roots, Windows drive and UNC paths, `~/`) become `[path]`; e-mail addresses become `[email]`. Logical ids (`material:1:2:3`), project-relative content paths and URLs are kept.
+
+Text scrubbing is best effort and cannot recognise every secret; review the preview before sharing. Redactions reset with each MARKUP session.
+
 ## Next stages
 
 1. Bind to the existing native frame capture APIs (`StudioGameSurface::captureNextFrame`, `gfx::Device::captureNextFrameTagged`). Acquire a genuine frame and its matching epoch/serial on the render owner, reject unsupported readback and resize races. Capture arbitration must not overwrite an existing capture request. Use PauseGate and require confirmed authoritative pause before capture and throughout annotation. Remote sessions without pause authority are rejected. Use Studio's native surface occlusion/reflow mechanism when showing the interactive overlay. Do not invent a rendered frame.
