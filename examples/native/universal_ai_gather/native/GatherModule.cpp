@@ -1,7 +1,7 @@
 #include "GatherModule.h"
 #include "CommunityStory.h"
 #include "CommunityReports.h"
-#include "CommunityEvolution.h"
+#include "CommunityCreativity.h"
 #include <aiverselib/BehaviorAuthoredEcs.h>
 #include <aiverselib/BehaviorOwnerEvents.h>
 #include <array>
@@ -51,7 +51,13 @@ public:
             if(authored.sharedBudget->caps[static_cast<std::size_t>(AiChannel::Evolution)]<aiEvolutionCredits)
                 fail("gatherLab.community","Evolution cap insufficient");
         }
+        std::optional<AiPlanningDefinition> creativeDefinition;
         for(const auto& d:authored.definitions){
+            if(d.id==communityCreativeDefinition){
+                if(!validCommunityCreativeDefinition(d))fail("gatherLab.planning","invalid creative vocabulary");
+                if(community.enabled)creativeDefinition=d;
+                continue;
+            }
             if(d.actions.size()!=1||d.actions.front().id!=gatherAction)
                 fail("gatherLab.planning","expected one Gather action");
             for(const auto facts:{AiFacts{0},AiFacts{1}}){
@@ -84,7 +90,8 @@ public:
             keys(row,p,{"placedIndex","definition"});
             const auto e=placed(field(row,p,"placedIndex",0,65535));
             const auto definition=field(row,p,"definition");
-            if(!aiGameOrderActor(game,sim,e,seat)||!read.tryGetConst<g::Cargo>(e)||
+            if((definition==communityCreativeDefinition&&!creativeDefinition)||
+               !aiGameOrderActor(game,sim,e,seat)||!read.tryGetConst<g::Cargo>(e)||
                !seen.insert(e.packed()).second||std::none_of(authored.definitions.begin(),authored.definitions.end(),
                    [&](const auto& d){return d.id==definition;}))fail(p,"ineligible or duplicate actor");
             const auto* unit=read.tryGetConst<g::Unit>(e);
@@ -104,6 +111,8 @@ public:
             slots.push_back({e,static_cast<std::int64_t>(i+1)});
         }
         std::sort(agents.begin(),agents.end(),[](auto a,auto b){return a.actor.packed()<b.actor.packed();});
+        if(creativeDefinition&&(slots.size()!=2||authored.sharedBudget->caps[static_cast<std::size_t>(AiChannel::Creativity)]<communityCreativeCredits))
+            fail("gatherLab.community","Creativity requires two nodes and sufficient credits");
         std::vector<Entity> candidates;systems::Quantities capacity;
         registerAiSmartSlotComponent(sim);
         sim.registerPersistentResource<GatherBook>("demo.ai.gather.book",1);
@@ -142,6 +151,7 @@ public:
             setupCommunityStory(sim,base);
             setupCommunityReports(sim,agents);
             setupCommunityEvolution(sim,base,agents);
+            if(creativeDefinition)setupCommunityCreativity(sim,agents,slots,*creativeDefinition);
             for(const auto& a:agents)world.add<AiDialogueComponent>(a.actor);
         }
         const auto questDefs=communityQuestDefs();const auto narrative=communityNarrativeWorld();
@@ -191,7 +201,10 @@ public:
                 auto* participant=w.tryGet<AiBudgetParticipant>(a.actor);
                 if(!p||!input||!participant)continue;
                 input->sampleTick=UINT32_MAX;participant->sampleTick=UINT32_MAX;p->candidateTick=UINT32_MAX;
-                if(!aiGameOrderActor(game,current,a.actor,seat))continue;
+                if(!aiGameOrderActor(game,current,a.actor,seat)){
+                    if(community.enabled&&a.definition==communityCreativeDefinition)cancelCommunityCreativeTrip(current,a.actor);
+                    continue;
+                }
                 const auto* cargo=read.tryGetConst<g::Cargo>(a.actor);
                 const auto* orders=read.tryGetConst<g::Orders>(a.actor);
                 if(!cargo||!orders)continue;
@@ -201,6 +214,7 @@ public:
                     });
                     if(deposited){
                         if(community.enabled){
+                            if(a.definition==communityCreativeDefinition)finishCommunityCreativeTrip(game,current,base,a.actor,ordinal,deposits);
                             finishCommunityTrial(game,current,base,a.actor,ordinal,deposits,true);
                             recordCommunityOutcome(game,current,base,a.actor,ordinal,*p,deposits,true);
                         }
@@ -208,6 +222,7 @@ public:
                         p->inFlight=false;p->retryAt=tick;
                     }else if(orders->queue.empty()){
                         if(community.enabled){
+                            if(a.definition==communityCreativeDefinition)cancelCommunityCreativeTrip(current,a.actor);
                             if(cargo->amount.raw==0){
                                 finishCommunityTrial(game,current,base,a.actor,ordinal,deposits,false);
                                 recordCommunityOutcome(game,current,base,a.actor,ordinal,*p,deposits,false);
@@ -239,8 +254,9 @@ public:
                 const auto& type=game.rules().types[unit->type];
                 auto& grid=game.state(current).grid;
                 if(community.enabled)beginCommunityTrial(game,current,base,agents,ordinal);
+                const bool creative=community.enabled&&a.definition==communityCreativeDefinition;
                 const auto ranked=observeAiGameGatherSlots(game,current,a.actor,seat,gatherAction,candidates,
-                    p->memory,memoryConfig,book->book,capacity,AiQueryConfig{},16,1,4096,permit,
+                    p->memory,memoryConfig,book->book,capacity,AiQueryConfig{},16,creative?2:1,4096,permit,
                     [&](const World& r,Entity,Entity slot,Entity object)->std::optional<AiQueryCandidate>{
                         const auto* desc=r.tryGetConst<AiSmartSlotComponent>(slot);
                         const auto* target=r.tryGetConst<Transform>(object);
@@ -260,14 +276,21 @@ public:
                 if(ranked.status!=AiQueryStatus::Complete||ranked.ranked.empty()){p->retryAt=after(tick,10);continue;}
                 const auto best=std::find_if(slots.begin(),slots.end(),[&](const auto& s){return std::uint64_t(s.key)==ranked.ranked.front().id;});
                 if(best==slots.end())continue;
+                AiFacts facts=0;
+                if(creative){
+                    // Do not change the tested genome\x27s policy during scored trials.
+                    facts=communityNodeFact(static_cast<std::uint32_t>(best->key));
+                    if(!currentAiEvolutionGenome(current,a.actor))for(const auto& row:ranked.ranked)
+                        facts|=communityNodeFact(static_cast<std::uint32_t>(row.id));
+                }
                 const auto* stamp=read.tryGetConst<AiDispatchComponent>(a.actor);
                 const bool consumed=stamp&&stamp->stamp.consumed&&stamp->stamp.revision==p->revision;
-                if(consumed||p->object!=best->object||p->key!=best->key){
+                if(consumed||p->object!=best->object||p->key!=best->key||input->facts!=facts){
                     if(p->revision==UINT64_MAX)continue;
                     ++p->revision;
                 }
                 p->object=best->object;p->slot=best->object;p->key=best->key;p->candidateTick=tick;
-                input->facts=0;input->revision=p->revision;input->sampleTick=tick;
+                input->facts=facts;input->revision=p->revision;input->sampleTick=tick;
                 participant->revision=p->revision;participant->sampleTick=tick;
             }
             if(community.enabled)sampleCommunityEvolution(game,current,base,agents);
@@ -276,12 +299,14 @@ public:
             if(!society::advance(current.world(),current.tick()))throw std::runtime_error("Community SOCIETY stage failed");
             relayCommunityReports(game,current,base,agents);
         });
-        installAiAuthoredRuntime(sim,std::move(authored),false,[agents,base,community,questDefs,narrative,&game](Simulation& current){
+        installAiAuthoredRuntime(sim,std::move(authored),false,[agents,base,community,questDefs,narrative,creativeDefinition,&game](Simulation& current){
             if(community.enabled){
                 prepareCommunity(game,current,base,agents,community);
                 assessCommunityIntelligence(game,current,base,agents);
                 advanceCommunityStory(game,current,base,agents,questDefs,narrative);
                 advanceCommunityEvolution(game,current,base,agents);
+                if(creativeDefinition)for(const auto& a:agents)if(a.definition==creativeDefinition->id)
+                    evaluateCommunityCreativity(game,current,base,a.actor,*creativeDefinition);
             }
         });
         if(community.enabled){
@@ -291,11 +316,12 @@ public:
         for(const auto& a:agents){
             world.add<GatherProgress>(a.actor);
             world.add<AiBudgetParticipant>(a.actor,AiBudgetParticipant{aiChannelBit(AiChannel::Planning)|
-                (community.enabled?(aiChannelBit(AiChannel::Intelligence)|aiChannelBit(AiChannel::Dialogue)):0u)});
+                (community.enabled?(aiChannelBit(AiChannel::Intelligence)|aiChannelBit(AiChannel::Dialogue)):0u)|
+                (creativeDefinition&&a.definition==creativeDefinition->id?aiChannelBit(AiChannel::Creativity):0u)});
             world.add<AiPlanningInputComponent>(a.actor,AiPlanningInputComponent{a.definition,0,{1,0}});
             world.add<AiPlanningIntentComponent>(a.actor);world.add<AiDispatchComponent>(a.actor);
         }
-        sim.addSystem("demo.ai.gather.dispatch",[agents,slots,capacity,base,community,&game](Simulation& current){
+        sim.addSystem("demo.ai.gather.dispatch",[agents,slots,capacity,base,community,creativeDefinition,&game](Simulation& current){
             auto& w=current.world();
             auto* book=w.resource<GatherBook>();auto* scope=w.resource<AiInteractionLeaseScope>();
             if(!book||!scope)return;
@@ -303,21 +329,33 @@ public:
                 const auto& a=agents[i];auto* p=w.tryGet<GatherProgress>(a.actor);
                 if(!p||p->inFlight||p->delivered>=community.deliveries||p->candidateTick!=current.tick()||
                     (community.enabled&&!communityMayWork(w,base,a.actor,current.tick())))continue;
+                auto logicalAction=gatherAction;
+                const bool creative=creativeDefinition&&a.definition==creativeDefinition->id;
+                if(creative){
+                    const auto choice=selectCommunityCreativeAction(current,a.actor,*creativeDefinition,slots);
+                    if(!choice)continue;
+                    logicalAction=*choice;p=w.tryGet<GatherProgress>(a.actor);
+                    if(!p)continue;
+                }
                 const auto ticket=static_cast<std::int64_t>((std::uint64_t(current.tick())+1)*256+i);
                 const auto result=dispatchAiGameGatherSlot(game,current,a.actor,seat,p->slot,p->key,p->object,
                     gatherAction,ticket,1200,p->memory,book->book,capacity,*scope,
                     [&](const World& r,Entity actor,Entity slot,Entity object,std::uint64_t action){
                         return authorized(r,actor,slot,object,action,agents,slots)&&
                             (!community.enabled||communityMayWork(r,base,actor,current.tick()));
-                    });
+                    },logicalAction);
                 if(result.receipt){
+                    if(creative)beginCommunityCreativeTrip(current,a.actor,*result.receipt,*creativeDefinition);
                     if(p->accepted!=UINT32_MAX)++p->accepted;
                     p->inFlight=true;
                 }else if(result.status==AiDispatchStatus::Refused)p->retryAt=after(current.tick(),10);
             }
             if(community.enabled)for(const auto& a:agents){
                 const auto* p=w.tryGetConst<GatherProgress>(a.actor);
-                if(!p||!p->inFlight)cancelCommunityTrial(current,a.actor);
+                if(!p||!p->inFlight){
+                    cancelCommunityTrial(current,a.actor);
+                    if(a.definition==communityCreativeDefinition)cancelCommunityCreativeTrip(current,a.actor);
+                }
             }
         });
     }
