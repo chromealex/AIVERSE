@@ -6204,6 +6204,30 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         add_test(NAME stochastic_tile_glsl COMMAND aiverse_stochastic_tile_glsl_test)
         set_tests_properties(stochastic_tile_glsl PROPERTIES LABELS "PRISMA;TerraWeave;SHADERS")
     endif()
+    # Every terrain GLSL variant as the GL / WebGL2 backend builds it (header-only, every platform):
+    # CPU check for GLSL ES 3.00 reserved identifiers always; glslangValidator compile + link of each
+    # ES 300 / GL 330 vertex+fragment pair when the validator is installed (macOS has no vendored glslang).
+    add_executable(aiverse_terrain_webgl_glsl_test tests/render/terrain_webgl_glsl.cpp)
+    target_include_directories(aiverse_terrain_webgl_glsl_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_terrain_webgl_glsl_test PRIVATE cxx_std_20)
+    add_test(NAME terrain_webgl_glsl_reserved COMMAND aiverse_terrain_webgl_glsl_test)
+    set_tests_properties(terrain_webgl_glsl_reserved PROPERTIES LABELS "RENDER;TERRAIN;SHADERS")
+    find_package(Python3 QUIET COMPONENTS Interpreter)
+    find_program(AIVERSE_GLSLANG_VALIDATOR NAMES glslangValidator)
+    if(Python3_Interpreter_FOUND AND AIVERSE_GLSLANG_VALIDATOR)
+        add_test(NAME terrain_webgl_glsl
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/render/check_terrain_webgl_glsl.py"
+                    $<TARGET_FILE:aiverse_terrain_webgl_glsl_test>)
+        set_tests_properties(terrain_webgl_glsl PROPERTIES LABELS "RENDER;TERRAIN;SHADERS")
+    endif()
+    if(TARGET aiverse_gfx_vulkan)
+        # Same variants through the Vulkan translator and the vendored glslang (SPIR-V, both stages linked).
+        add_executable(aiverse_terrain_vulkan_glsl_test tests/render/terrain_vulkan_glsl.cpp)
+        target_include_directories(aiverse_terrain_vulkan_glsl_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(aiverse_terrain_vulkan_glsl_test PRIVATE aiverse_gfx_vulkan aiverse_glslang)
+        add_test(NAME terrain_vulkan_glsl COMMAND aiverse_terrain_vulkan_glsl_test)
+        set_tests_properties(terrain_vulkan_glsl PROPERTIES LABELS "RENDER;TERRAIN;SHADERS;VULKAN")
+    endif()
     add_executable(aiverse_terraweave_model_test tests/terraweave_model_test.cpp)
     target_link_libraries(aiverse_terraweave_model_test PRIVATE aiverse_models aiverse_zstd_dec)
     aiverse_keep_test_asserts(aiverse_terraweave_model_test)
