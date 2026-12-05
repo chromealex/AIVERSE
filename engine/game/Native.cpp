@@ -101,11 +101,19 @@ void NativeModules::load(GameCore& rts, Simulation& sim, const Json& rules,
         owner.title = "Native module " + entries_[i].id + " configuration";
         owner.maxBytes = 64u * 1024u;
         owner.save = [this, i](const Simulation&) { return entries_[i].config; };
-        owner.fold = [](const Simulation&, const std::string&, std::string_view payload, std::string& next,
-                        std::string* why) {
+        // Pure: the module validates against a copy of its NativeState (liveConfig with migrate = true on the copy).
+        owner.fold = [this, &rts, i](const Simulation& s, const std::string& state, std::string_view payload,
+                                     std::string& next, std::string* why) {
             try {
                 const Json j = Json::parse(std::string(payload));
                 if (!j.isObject()) { if (why) *why = "config must be a JSON object"; return false; }
+                const auto* store = s.world().resourceConst<NativeStore>();
+                if (!store || i >= store->modules.size()) { if (why) *why = "module state missing"; return false; }
+                NativeState probe = store->modules[i];
+                if (!entries_[i].instance->liveConfig(rts, const_cast<Simulation&>(s), probe, Json::parse(state), j, true)) {
+                    if (why) *why = "native module '" + entries_[i].id + "' refused the config";
+                    return false;
+                }
                 next = j.dump(-1);
                 return true;
             } catch (const std::exception& e) { if (why) *why = e.what(); return false; }

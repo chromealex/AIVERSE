@@ -106,6 +106,11 @@ def build_server(store, *, local_token=None, public_url=None, issuer=None):
         return store.mark_project_patch(credential(),patch_id,status,commit_sha,build)
 
     @server.tool()
+    def livepatch_get_project_patch(patch_id: str) -> dict:
+        """The recorded project patch of an accepted live patch (files with sha256/bytes, base64 diff, status) for tools/agent_bridge/carry_over.py."""
+        return store.get_project_patch(credential(),patch_id)
+
+    @server.tool()
     def markup_history(feedback_id: str) -> dict:
         """One MARKUP thread: live patches, device receipts, project patches and applied commit/build."""
         return store.history(credential(),feedback_id)

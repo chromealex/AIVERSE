@@ -67,6 +67,12 @@ NativeState unchanged, or move config-derived values into NativeState and return
 commands or RNG. `loadedConfiguration(id)` returns the new object afterwards. The persisted form is the
 rules.json change, carried over by the agent.
 
+### Generated modules (LivePatch logic edits)
+
+`tools/agent_bridge/native_module.py new --project DIR --id ID --param NAME:KIND=DEFAULT[:MIN]` writes
+`native/<id>/` and the rules.json entry for a new module with validated, live-reloadable parameters
+(docs/livepatch.md, Stage 34). Write the logic between the LOGIC markers; regeneration keeps it.
+
 ## Editor with project modules
 
 On macOS, Windows and Linux, open **Build → Project C++ modules** in HTML Studio. The list shows each module required by the open project's rules and whether the running Studio contains it. Choose **Build Studio with project modules** to start a background build. Follow the output in the Build window. Choose **Show log file** to locate the active transcript in the engine's `logs/native-editor-*.log`.

@@ -393,6 +393,17 @@ class Store:
                        (status,commit_sha,build,sid,patch_id))
             return {"patch_id":patch_id,"status":status}
 
+    def get_project_patch(self, token, patch_id):
+        """The recorded project patch (manifest + base64 unified diff) for tools/agent_bridge/carry_over.py."""
+        with self.transaction() as db:
+            sid=self._scope(db,token,"agent")["id"]
+            row=db.execute("""SELECT manifest,diff,status,commit_sha,build FROM bridge_project_patches
+                           WHERE session=? AND patch=?""",(sid,patch_id)).fetchone()
+            require(row is not None,"project patch not found")
+            return {"patch_id":patch_id,"status":row["status"],"files":json.loads(row["manifest"]),
+                    "diff_base64":base64.b64encode(bytes(row["diff"])).decode(),
+                    "commit":row["commit_sha"] or "","build":row["build"] or ""}
+
     def history(self, token, feedback_id):
         """markup -> live patches -> receipts -> project patches -> commit/build (one thread)."""
         with self.transaction() as db:

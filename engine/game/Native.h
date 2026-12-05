@@ -70,7 +70,8 @@ public:
     // paused tick boundary; loadedConfiguration() then returns the new object. migrate = true at the reload itself:
     // validate `next` first and return false with NativeState unchanged, or move config-derived values into state
     // and return true. migrate = false when NativeState already matches `next` (rollback, save-state load): do not
-    // touch state, return true. Deterministic, no events, commands or RNG: reloads also run during replay.
+    // touch state, return true. Validation (LivePatch staging) calls it with migrate = true on a COPY of the state:
+    // change nothing but that state. Deterministic, no events, commands or RNG: reloads also run during replay.
     virtual bool liveConfigSupported() const { return false; }
     virtual bool liveConfig(GameCore&, Simulation&, NativeState&, const Json& /*previous*/, const Json& /*next*/,
                             bool /*migrate*/) const {

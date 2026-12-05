@@ -7167,6 +7167,17 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(livepatch_logic PROPERTIES LABELS "LIVEPATCH")
 endif()
 
+# LivePatch Stage 34: generated project C++ module (golden output of tools/agent_bridge/native_module.py) with a
+# Stage 33 live config reload.
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_livepatch_native_tests tests/livepatch/native_module.cpp tests/livepatch/generated/PulseModule.cpp)
+    target_include_directories(aiverse_livepatch_native_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_compile_features(aiverse_livepatch_native_tests PRIVATE cxx_std_20)
+    target_link_libraries(aiverse_livepatch_native_tests PRIVATE aiverse_game aiverse_fps)
+    add_test(NAME livepatch_native COMMAND aiverse_livepatch_native_tests)
+    set_tests_properties(livepatch_native PROPERTIES LABELS "LIVEPATCH")
+endif()
+
 # LivePatch Stage 32: model and sound uploads (framing, importer validation, owner transactions).
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_livepatch_asset_tests tests/livepatch/asset_patch.cpp)
