@@ -22,7 +22,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../style.css?v=f597f15fc2">
+<link rel="stylesheet" href="../style.css?v=ebc40f5f9f">
 </head>
 <body>
 <header class="top">
@@ -50,7 +50,15 @@
 <p>В <code>--game-data</code> передайте распакованные данные игры, если карте нужны стандартные модели. Для моделей внутри самой карты этот параметр можно опустить.</p>
 <h2 id="результат">Результат<a class="anchor" href="#результат" aria-label="#">#</a></h2>
 <p>Импортёр регистрирует карту с рельефом в проекте, добавляет найденные типы объектов в правила и записывает юнитов и декорации с моделями в <code>map.entities</code>. Объекты получают координаты на плоскости карты. Исходные высота, поворот, масштаб и владелец сохраняются в метаданных Warcraft III. Размещения, для которых модель не нашлась, перечислены в отчёте.</p>
-<p>Карту можно открыть в Studio. Игровая логика Warcraft III, триггеры, вода и проходимость требуют отдельного переноса.</p><p class="doc-src"><a href="https://github.com/chromealex/AIVERSE/blob/main/docs/warcraft3-import.md">Исходник на GitHub: docs/warcraft3-import.md</a></p></article><aside class="doc-toc" aria-label="На странице"><span>На странице</span><a class="toc-2" href="#результат">Результат</a></aside></div>
+<h2 id="вода-и-проходимость">Вода и проходимость<a class="anchor" href="#вода-и-проходимость" aria-label="#">#</a></h2>
+<p>Передайте <code>--native-world</code>, чтобы добавить водоёмы NEREID по высотам W3E и перенести ограничения WPM в сетку карты. Одна клетка охватывает 4 × 4 точки WPM. Запрет движения или строительства хотя бы в одной точке действует на всю клетку. При отсутствии WPM вода по умолчанию закрыта для пешего движения.</p>
+<p>Импортёр определяет берег по центрам клеток и объединяет соседние участки одного уровня в прямоугольники. Если их больше 64, регистрация карты останавливается. Ограничения полёта и заражённая земля остаются в исходных данных.</p>
+<h2 id="деревья-и-юниты">Деревья и юниты<a class="anchor" href="#деревья-и-юниты" aria-label="#">#</a></h2>
+<p>Опция <code>--type-map bindings.json</code> связывает код объекта с типом в основном файле правил проекта. Например, для проекта с деревом <code>tree</code> и рабочим <code>worker</code> подойдёт такой файл.</p>
+<pre><code class="lang-json">{<span class="hl-key">&quot;doodad:LTlt&quot;</span>:<span class="hl-str">&quot;tree&quot;</span>,<span class="hl-key">&quot;unit:hpea&quot;</span>:<span class="hl-str">&quot;worker&quot;</span>}</code></pre>
+<p>Дерево получает модель, занимаемую площадь и правила сбора древесины из проекта. Точное совпадение кода важнее привязки базового типа. Для таких объектов искать исходную модель не требуется.</p>
+<p>В режиме <code>--native-world</code> для новых типов юнитов переносятся явно заданные запас здоровья (<code>uhpm</code>) и скорость (<code>umvs</code>). Скорость делится на 128 для перехода к единицам карты. Владелец остаётся нейтральным. Скрипты и триггеры карты не выполняются.</p>
+<p>В игре высота воды берётся из сохранённых поверхностей NEREID, в том числе над непроходимыми клетками. Проходимость задаётся отдельно в строках рельефа.</p><p class="doc-src"><a href="https://github.com/chromealex/AIVERSE/blob/main/docs/warcraft3-import.md">Исходник на GitHub: docs/warcraft3-import.md</a></p></article><aside class="doc-toc" aria-label="На странице"><span>На странице</span><a class="toc-2" href="#результат">Результат</a><a class="toc-2" href="#вода-и-проходимость">Вода и проходимость</a><a class="toc-2" href="#деревья-и-юниты">Деревья и юниты</a></aside></div>
 </main>
 
 <footer class="dark">
@@ -81,5 +89,5 @@ else if(e.key==='Enter'){var h=hs[sel>=0?sel:0];if(h){e.preventDefault();locatio
 document.addEventListener('click',function(e){if(!box.contains(e.target))res.hidden=true;});});
 document.addEventListener('keydown',function(e){if(e.key==='/'&&!/input|textarea/i.test((document.activeElement||{}).tagName||'')){e.preventDefault();boxes[0].querySelector('.ds-input').focus();}});})();
 </script>
-<script src="../demo-player.js?v=043cab064d" defer></script></body>
+<script src="../demo-player.js?v=006c0bed54" defer></script></body>
 </html>

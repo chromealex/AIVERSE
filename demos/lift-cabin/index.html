@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AIVERSE, Lift</title>
+<title>AIVERSE · Lift</title>
 <link rel="icon" href="data:,">
 <style>
 *{box-sizing:border-box}
@@ -43,7 +43,7 @@ window.liftStatus=(phase,floor,paused)=>{
   const id=phase+"-"+floor+"-"+paused;
   if(id===last)return;
   last=id;
-  statusLine.textContent=paused?t("Paused","Пауза"):phases[phase]+(phase===0?", "+(floor+1):"");
+  statusLine.textContent=paused?t("Paused","Пауза"):phases[phase]+(phase===0?" · "+(floor+1):"");
   byId("low").disabled=phase!==0||floor===0;
   byId("high").disabled=phase!==0||floor===1;
   byId("toggle").disabled=phase===0||phase===4;

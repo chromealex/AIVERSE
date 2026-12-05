@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-04T16:41:05+00:00",
+ "generated": "2026-12-05T09:13:18+00:00",
  "lang": "zh-CN",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -126,6 +126,451 @@
  ],
  "entries": [
   {
+   "id": "2026-12-05-render-web-gl-startup",
+   "date": "2026-12-05",
+   "system": "render",
+   "status": "done",
+   "title": "Browser and GLES games start several times faster",
+   "summary": "The first map frame in Chrome on Windows arrives after 3 s instead of 156 s, on a Galaxy S7 after 23 s instead of 103 s. The match UI no longer slows WebGL down on Android.",
+   "body": [
+    "Lit GL programs (lights, models, ground effects, terrain) took about 33 s each to link in Chrome on Windows. The cause was a single continue in the outer loop of the light grid soft-shadow filter. Without it they build in 3-8 s, and a side-by-side shadow render matches pixel for pixel.",
+    "The game client does not use the static light grid, so on GLES and WebGL its code no longer goes into the shaders. Projects that need the grid turn it on with AIVERSE_LIGHT_GRID=1.",
+    "When the browser can build shaders in the background (KHR_parallel_shader_compile), the frame no longer waits for them: the programs first used in one frame build at the same time and start drawing as soon as they are ready. One-shot passes such as reflection probe baking still wait for a linked program.",
+    "The match UI rebuilds text geometry many times a second. On GL the released buffers are now reused, so the browser no longer makes a synchronous GPU round trip for every allocation. One more fix concerns the quality governor: a frame clamped to 250 ms by the platform clock now counts as a long frame, so a very weak device steps its shadow and light tiers down."
+   ],
+   "verified": "Measured on a Release web build of the skirmish scene, median of three runs. Chrome on Windows with a cold shader cache (RTX 4080 Laptop): first map frame 156 s → 3 s with all three fixes. Galaxy S7: Chrome 103 → 23 s, native Android (GLES) 70 → 8 s; a Galaxy J5 2017 in Chrome no longer loses the WebGL context. Match frame rate in Chrome: Galaxy S7 13.2 → 17.7 fps, OnePlus Nord 2 25.1 → 38.0 fps.",
+   "limits": "Safari on iPhone and iPad shows the same start time and frame rate as before: shaders already built quickly there. A scene with a static light grid on GLES was not tested. The quality governor fix was checked in a test, not on a phone: none of the test devices has every frame longer than 250 ms. Firefox on a Galaxy J5 2017 still does not reach the map; the cause is not known yet.",
+   "links": [
+    {
+     "title": "PR #305",
+     "href": "https://github.com/chromealex/AIVERSE/pull/305"
+    },
+    {
+     "title": "PR #306",
+     "href": "https://github.com/chromealex/AIVERSE/pull/306"
+    },
+    {
+     "title": "PR #307",
+     "href": "https://github.com/chromealex/AIVERSE/pull/307"
+    },
+    {
+     "title": "PR #310",
+     "href": "https://github.com/chromealex/AIVERSE/pull/310"
+    },
+    {
+     "title": "PR #311",
+     "href": "https://github.com/chromealex/AIVERSE/pull/311"
+    }
+   ],
+   "media": []
+  },
+  {
+   "id": "2026-12-05-build-studio-plugin-dependencies",
+   "date": "2026-12-05",
+   "system": "build",
+   "status": "done",
+   "title": "Studio plugins can depend on each other",
+   "summary": "A Studio plugin can build on another plugin: Studio checks that the dependency is installed and compatible, and the Plugin Manager shows the prerequisites. The bundled catalog offers Medical SDK 1.5.3.",
+   "body": [
+    "A plugin declares which plugin it depends on. Studio loads its module only when the required plugin is installed and its version fits, and gives it access only to the declared dependency. If the dependency is missing, project documents stay untouched.",
+    "The dependent plugin's panel opens inside a project. When the project changes, the panel reconnects and calls aimed at the old project are refused.",
+    "Window → Plugin Manager shows what a plugin needs and when Studio and MCP must restart, and checks whether a plugin can be removed: the dependent plugin goes first, then the base one.",
+    "The bundled Plugin Manager catalog points at the published Medical SDK 1.5.3 release for Apple Silicon Macs. The archive size and SHA-256 are checked on install. Hospital SDK is the first plugin that depends on Medical SDK; its code lives in a separate repository."
+   ],
+   "verified": "An arm64 Studio build was checked with four combinations of Medical SDK and Hospital SDK: neither, either one alone and both. The Plugin Manager was checked for download, offline install, checksum verification, rollback, crash recovery, update, downgrade refusal and removal. The Hospital SDK panel opened in Studio and kept working after a restart.",
+   "limits": "Plugin packages are built only for Apple Silicon Macs so far; Windows was not checked. Hospital SDK is not in the plugin catalog yet. Frames of the dependent plugin panel will come with the Hospital SDK release.",
+   "links": [
+    {
+     "title": "Plugins",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/plugins.md"
+    }
+   ],
+   "media": []
+  },
+  {
+   "id": "2026-12-04-vivid-skin-detail",
+   "date": "2026-12-04",
+   "system": "vivid",
+   "status": "done",
+   "title": "Skin and lip detail in VIVID",
+   "summary": "Pores, fine lip creases and regional differences in sheen now respond to lighting.",
+   "body": [
+    "Update VividActors or VividHeads and select a textured portrait in Character Creator.",
+    "Adjust complexion, normal strength and lip tint in Skin. Rotate the light to inspect highlights on the nose and cheeks.",
+    "All 14 portraits have individual pores and fine creases that persist across hairstyle changes."
+   ],
+   "verified": "Checked maps in both archives and saved looks in Studio on Metal.",
+   "limits": "Blended faces use the primary portrait’s maps. The maps affect surface lighting and preserve the silhouette.",
+   "links": [
+    {
+     "label": "VIVID Creator",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/vivid-creator.md",
+     "title": null
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-skin-detail/iris.png",
+     "caption": "Iris under neutral light"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-skin-detail/ama.png",
+     "caption": "Ama under neutral light"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-skin-detail/luca.png",
+     "caption": "Luca under neutral light"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-04-vivid-portrait-realism",
+   "date": "2026-12-04",
+   "system": "vivid",
+   "status": "done",
+   "title": "Hair, brows and eyelid shading in VIVID",
+   "summary": "Adjust brow detail and upper lid shadow. New hairstyles use finer tips and an off-centre part.",
+   "body": [
+    "Use Eyes to shade the upper iris and sclera while retaining corneal highlights.",
+    "In Hair adjust brow strand detail. Update VividActors or VividHeads to get the new hair geometry.",
+    "Both packs have smoother head contours and narrower hair cards. New portraits use softer reflections and iris edges. Existing looks keep their eye settings.",
+    "New packs use tapered brow and lash fibres with sparser lower lashes. Brow pigment follows the base portrait while it matches the previous preset.",
+    "New portraits have lighter sclerae. Use Eyes to adjust redness along the lower lid and at the corners.",
+    "Updated packs include a curved lid margin. In VividActors it follows the skin through blinks, smiles and squints.",
+    "At rest the upper lids cover more of the iris on Iris and Ama. Yuna and Omar retain their original aperture. Blinks travel a shorter distance.",
+    "Each of the 14 portraits has a distinct brow pattern. Hairs rise at the bridge and thin toward the temple. Switching hairstyle preserves the pattern.",
+    "Individual face maps add colour variation over the cheeks and bridge of the nose. Forehead creases break up along the brow and pore relief is softer on the nose.",
+    "The standalone Character Creator header clears macOS window controls and moves below them in narrow panels.",
+    "Face view frames both eyes after body proportion edits. The paired Studio captures show the front, three-quarter and profile views at a common eye scale.",
+    "Updated VividActors and VividHeads use finer temple locks and a gradual reduction in density near the forehead.",
+    "Curls now follow smoother paths at the crown. Long locks are narrower and split into smaller groups at portrait scale.",
+    "Optical eyes now spread reflections over the sclera. On library portraits with editable irises, the lid shadow control also shades the lower edge of the sclera.",
+    "Editable eyes show layered iris fibres and a warm inner ring that follows pupil size. Sclera detail and redness vary the tint near the eyelids.",
+    "Updated VividHeads and VividActors soften the lower lid margin and use finer lower eyelashes.",
+    "Updated skin maps add relief beside the nose and beneath the eyes. Colour and roughness vary along folds, with small pigment variations on the cheeks."
+   ],
+   "verified": "Checked both archives and compared portraits under matching Studio lighting on Metal.",
+   "limits": "Brows and lashes are textured surfaces and can look flat in profile. Lid shadows use eye UVs. The lower margin tint can drift at extreme gaze angles.",
+   "links": [
+    {
+     "label": "VIVID Creator",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/vivid-creator.md",
+     "title": null
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-portrait-realism/iris.png",
+     "caption": "Iris under neutral light"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-portrait-realism/ama.png",
+     "caption": "Ama under neutral light"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-portrait-realism/luca.png",
+     "caption": "Luca under neutral light"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-04-vivid-portrait-detail",
+   "date": "2026-12-04",
+   "system": "vivid",
+   "status": "done",
+   "title": "Skin, eyes and hair in VIVID portraits",
+   "summary": "Compare Iris and Ama under matching lighting before and after the material update.",
+   "body": [
+    "In Character Creator, open a saved VividActors character and refresh the portrait materials. This keeps the face shape.",
+    "Adjust diffuse detail in Hair. Check brow edges and irises in face view."
+   ],
+   "verified": "Captured in Studio on Metal under neutral light.",
+   "limits": "The same hair geometry is used. Individual hair cards remain visible in close-ups.",
+   "links": [
+    {
+     "label": "VIVID Creator",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/vivid-creator.md",
+     "title": null
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-portrait-detail/iris-before.png",
+     "caption": "Iris before the update"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-portrait-detail/iris-after.png",
+     "caption": "Iris after the update"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-portrait-detail/ama-before.png",
+     "caption": "Ama before the update"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-portrait-detail/ama-after.png",
+     "caption": "Ama after the update"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-04-vivid-heads",
+   "date": "2026-12-04",
+   "system": "vivid",
+   "status": "done",
+   "title": "14 VIVID portrait heads",
+   "summary": "Compare faces without hair under matching light and blend two shapes.",
+   "body": [
+    "Extract VividHeads under project content and open Presets in Character Creator. Choose two heads in a group and adjust the second weight.",
+    "The first portrait supplies skin, brows and eye color. Choose a hairstyle separately."
+   ],
+   "verified": "Verified 14 shapes and a 50/50 blend in Studio on Metal, including save and reload.",
+   "limits": "Requires a separate MakeHuman asset pack. The portraits have no body or expression rig.",
+   "links": [
+    {
+     "label": "VIVID Creator",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/vivid-creator.md",
+     "title": null
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-heads/ama_clay.png",
+     "caption": "Ama"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-heads/ama_mix.png",
+     "caption": "Equal parts Ama and Iris"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-heads/iris_clay.png",
+     "caption": "Iris"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-heads/ren_clay.png",
+     "caption": "Ren"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-heads/luca_clay.png",
+     "caption": "Luca"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-heads/kofi_clay.png",
+     "caption": "Kofi"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-04-vivid-hair-motion",
+   "date": "2026-12-04",
+   "system": "vivid",
+   "status": "done",
+   "title": "Long hair in motion in VIVID",
+   "summary": "Locks follow the head and respond to the shoulders while walking.",
+   "body": [
+    "Update VividActors and select Iris with waves or Yuna with long hair. Play the walk in Pose and Light.",
+    "Use the torso camera to check the tips near the shoulders. Rotate the light to inspect highlights along the locks."
+   ],
+   "verified": "Tested motion and pause in native tests and captured the actors in Studio on Metal.",
+   "limits": "Studio simulates eight bundles. Sharp turns may still cause clothing intersections.",
+   "links": [
+    {
+     "label": "VIVID Creator",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/vivid-creator.md",
+     "title": null
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-hair-motion/iris_waves_torso.png",
+     "caption": "Iris and shoulder fit"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-hair-motion/iris_waves_face.png",
+     "caption": "Highlights along the waves"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-hair-motion/luca_short_face.png",
+     "caption": "Luca and the short hairline"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-hair-motion/yuna_long_walk.png",
+     "caption": "Yuna walking"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-04-vivid-hair-geometry",
+   "date": "2026-12-04",
+   "system": "vivid",
+   "status": "done",
+   "title": "Five fitted hairstyles for VIVID",
+   "summary": "See the new hairlines, locks and silhouettes on Iris, Ama and Luca.",
+   "body": [
+    "Update VividActors or VividHeads while retaining project metadata. Open Character Creator presets.",
+    "Compare the bob and waves on Iris. Blend a second identity and watch the roots follow the changing scalp.",
+    "Check the temples in profile. Fine roots cover the cap edge, and long locks separate towards the shoulders.",
+    "Studio uses the projected width of each lock to soften fine strands as the camera pulls back. Highlights follow pigment variation."
+   ],
+   "verified": "Compared Studio portraits on Metal and checked both library archives.",
+   "limits": "Very fine strands fade at distance. Broad locks remain visible at the part and long hair can intersect clothing during motion.",
+   "links": [
+    {
+     "label": "VIVID Creator",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/vivid-creator.md",
+     "title": null
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-hair-geometry/iris_waves_face.png",
+     "caption": "Iris with waves"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-hair-geometry/ama_curls_face.png",
+     "caption": "Ama with curls"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-hair-geometry/luca_short_face.png",
+     "caption": "Luca with short hair"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-hair-geometry/iris_bob_face.png",
+     "caption": "Iris with a bob"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-hair-geometry/yuna_long_face.png",
+     "caption": "Yuna with long hair"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-04-vivid-face-motion",
+   "date": "2026-12-04",
+   "system": "vivid",
+   "status": "done",
+   "title": "Speech and expression in VIVID",
+   "summary": "Actors can move lips, brows, jaw and tongue. The close-up camera keeps ears and shoulders intact in profile.",
+   "body": [
+    "Update VividActors, open Pose and Light, select Talk and enable playback.",
+    "Orbit into profile. Zooming now preserves the face pivot.",
+    "Select Smile and orbit 45°. The cheeks and lower lids rise with the corners of the mouth.",
+    "Switch expressions during playback. Pause to inspect an intermediate expression or select another pose to see it immediately.",
+    "In the updated VividActors library, smiling changes the skin surface beside the mouth and under the eyes. Compare neutral and smiling poses under the same light.",
+    "Adjust enamel brightness and tongue moisture on textured VividActors. Use Refresh portrait materials to add missing bindings to a saved look.",
+    "Studio shades the teeth and tongue as lips close. Three points along the VividActors lip seam drive the effect."
+   ],
+   "verified": "Checked 86 models and captured three actors in Studio on Metal.",
+   "limits": "Speech cycles through five visemes without audio alignment. Fold profiles are shared across the library. Individual wrinkle maps are still missing.",
+   "links": [
+    {
+     "label": "VIVID Creator",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/vivid-creator.md",
+     "title": null
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-face-motion/iris.png",
+     "caption": "Iris smiling"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-face-motion/ama.png",
+     "caption": "Ama smiling in three-quarter view"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-face-motion/luca.png",
+     "caption": "Luca in profile"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-face-motion/transition-0.png",
+     "caption": "Neutral"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-face-motion/transition-2.png",
+     "caption": "Smile onset"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-face-motion/transition-9.png",
+     "caption": "Smile"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-face-motion/transition-20.png",
+     "caption": "Return to neutral"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-04-vivid-creator-finish",
+   "date": "2026-12-04",
+   "system": "vivid",
+   "status": "done",
+   "title": "Eye controls in VIVID",
+   "summary": "Adjust iris colour, pupil size and wetness on library portraits.",
+   "body": [
+    "Pick a textured head and open Eyes. Enable facial idle on an updated actor to see brief shifts of gaze.",
+    "Virtual Patient can now import the current VIVID appearance including blended identities.",
+    "Turn the face 45° and switch from neutral to dramatic light. Highlights follow the corneal surface and the sclera darkens near the corners."
+   ],
+   "verified": "Checked both archives and saved looks in Studio on Metal.",
+   "limits": "Eye motion requires updated VividActors. The wet rim is a material approximation.",
+   "links": [
+    {
+     "label": "VIVID Creator",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/vivid-creator.md",
+     "title": null
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-creator-finish/iris.png",
+     "caption": "Iris under neutral light"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-creator-finish/ama.png",
+     "caption": "Ama under neutral light"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-creator-finish/luca.png",
+     "caption": "Luca under neutral light"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-04-vivid-actors",
+   "date": "2026-12-04",
+   "system": "vivid",
+   "status": "done",
+   "title": "Full-body VIVID characters",
+   "summary": "Fit portraits to clothed characters and preview movement in Studio.",
+   "body": [
+    "Choose full body in Character Creator presets. Blend two head shapes within a group and tune the skin, eye and hair materials.",
+    "In Pose and Light, check garment fit in a T-pose. Try the smile and blink channels in portrait view."
+   ],
+   "verified": "Tested poses, smile, save and reload in Studio on Metal.",
+   "limits": "Requires the separate VividActors library. Each group shares a body shape. Clothing follows the skeleton.",
+   "links": [
+    {
+     "label": "VIVID Creator",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/vivid-creator.md",
+     "title": null
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-actors/iris_waves_face.png",
+     "caption": "Iris with wavy hair"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-actors/ama_curls_torso.png",
+     "caption": "Ama in a casual outfit"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-vivid-actors/ren_bare_portrait.png",
+     "caption": "Ren smiling in portrait pose"
+    }
+   ]
+  },
+  {
    "id": "2026-12-04-studio-model-folder",
    "date": "2026-12-04",
    "system": "studio",
@@ -177,6 +622,46 @@
     {
      "src": "../media/docs/devlog/media/2026-12-04-planets-swell/wave-270.jpg",
      "caption": "The buoy three seconds later."
+    }
+   ]
+  },
+  {
+   "id": "2026-12-03-world-medical-hospital",
+   "date": "2026-12-03",
+   "system": "world",
+   "status": "done",
+   "title": "How a floor plan affects the queue",
+   "summary": "Close a passage in Hospital Lab, follow a visitor and compare waiting times across room layouts.",
+   "body": [
+    "In Modeling → Graph → Hospital Lab, select wheelchair access and close lower-front. Check which lift is reachable.",
+    "Run Flow and compare ten layouts in Simulation Lab. Each paired experiment shares one arrival schedule.",
+    "Select a tick and floor in Synthetic. Save the frame with depth, normals, masks and annotated joints."
+   ],
+   "verified": "Checked the balance for 1,000 simultaneous arrivals and verified projections against frame pixels.",
+   "limits": "Teaching example with illustrative clearances and reference VIVID figures. Building safety requires independent assessment.",
+   "links": [
+    {
+     "label": "Hospital Lab",
+     "href": "https://github.com/chromealex/AIVERSE/blob/aa5c4cd3c09e9a75476309dbc94ddfd48b394df2/docs/medical-hospital.md",
+     "title": null
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-world-medical-hospital/route.png",
+     "caption": "An accessible route to the lift."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-world-medical-hospital/flow.png",
+     "caption": "Waiting queue and room occupancy."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-world-medical-hospital/compare.png",
+     "caption": "A comparison of ten layouts."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-world-medical-hospital/capture.png",
+     "caption": "Projected joints on a synthetic frame."
     }
    ]
   },
@@ -234,6 +719,281 @@
    ],
    "verified": "In Studio on macOS, both objects kept their IDs after recovery. The current version of the original world remained available after cleanup.",
    "limits": "Stop the server before maintenance. Recovery requires compatible project rules and the original simulation seed."
+  },
+  {
+   "id": "2026-12-03-vivid-skin",
+   "date": "2026-12-03",
+   "system": "vivid",
+   "status": "done",
+   "title": "Skin generator and 14 VIVID portraits",
+   "summary": "Choose tone, pigment variation, freckles and sheen. The pattern number stays in the look.",
+   "body": [
+    "Choose natural, matte, freckled or radiant skin. New pattern changes the distribution of details while retaining the tone.",
+    "Set the mix to zero to see the source. Character assembly can bake the resulting color to a texture.",
+    "Each of seven regional collections contains two fictional individuals. Blend with the current character while locking face, skin, hair or eyes independently."
+   ],
+   "verified": "Checked reloaded Ada looks in Metal and repeated CPU texture generation.",
+   "limits": "Patterns depend on the UV layout. Pores affect color. The original model remains local. Hair color changes while geometry stays with the source hairstyle.",
+   "links": [
+    {
+     "label": "VIVID Creator",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/vivid-creator.md",
+     "title": null
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-vivid-skin/source.png",
+     "caption": "Original material"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-vivid-skin/natural.png",
+     "caption": "Natural finish"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-vivid-skin/matte.png",
+     "caption": "Matte finish with deeper pigmentation"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-vivid-skin/freckles.png",
+     "caption": "Freckles, pattern 173"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-vivid-skin/radiant.png",
+     "caption": "Radiant finish"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-03-vivid-shape",
+   "date": "2026-12-03",
+   "system": "vivid",
+   "status": "done",
+   "title": "Face and body shape in VIVID Creator",
+   "summary": "Presets retain facial proportions, sculpt strokes and body shape for the selected model.",
+   "body": [
+    "Adjust the nose bridge, nose tip, brow projection and chin width. Reset one region while keeping the other features and sculpt strokes.",
+    "Set chest, waist and hip depth independently. Rotate the camera to assess the silhouette."
+   ],
+   "verified": "Compared the original Ada model and a reloaded preset in native Studio. Checked slider spacing at 248 and 380 pixels.",
+   "limits": "Results depend on the original head geometry and skeleton. Reloading a shape requires the source GUID. The test model remains in the local project.",
+   "links": [
+    {
+     "label": "VIVID Creator",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/vivid-creator.md",
+     "title": null
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-vivid-shape/front.png",
+     "caption": "Original face"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-vivid-shape/edited.png",
+     "caption": "Reloaded preset"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-vivid-shape/side.png",
+     "caption": "Original profile"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-vivid-shape/profile.png",
+     "caption": "Edited profile"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-vivid-shape/torso.png",
+     "caption": "Original silhouette"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-vivid-shape/body.png",
+     "caption": "Adjusted proportions"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-03-vivid-portrait",
+   "date": "2026-12-03",
+   "system": "vivid",
+   "status": "done",
+   "title": "Age and gray hair in VIVID Creator",
+   "summary": "Variations keep the selected age. Lock gray hair manually and adjust brows and beard independently.",
+   "body": [
+    "Choose an age in Presets, then generate a variation. To keep early gray hair, set the fraction manually and turn on the lock.",
+    "Hair offers five colors and project hairstyles. Presets store the project asset reference. Skin, sclera, teeth and oral surfaces have new material controls."
+   ],
+   "verified": "Compared seven Metal captures of Ada. The lock retained the original 75.18% gray setting.",
+   "limits": "Independent coloring requires separate materials. Age adjusts surface appearance and retains the face mesh. Ada is a local test asset.",
+   "links": [
+    {
+     "label": "VIVID Creator",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/vivid-creator.md",
+     "title": null
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-vivid-portrait/manual.png",
+     "caption": "Original 75.18% gray setting on the updated material."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-vivid-portrait/age34.png",
+     "caption": "Age 34 variation."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-vivid-portrait/age70.png",
+     "caption": "Age 70 variation with the same face geometry."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-vivid-portrait/side.png",
+     "caption": "Side lighting."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-vivid-portrait/profile.png",
+     "caption": "Profile with automatic LOD disabled."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-vivid-portrait/smile.png",
+     "caption": "Expression preview."
+    }
+   ]
+  },
+  {
+   "id": "2026-12-03-vivid-medical-rehab",
+   "date": "2026-12-03",
+   "system": "vivid",
+   "status": "done",
+   "title": "Separating pose error from a change in tempo",
+   "summary": "Rehab Lab compares two recordings, builds a teaching exercise and saves a replay with notes.",
+   "body": [
+    "Open Modeling → Graph → Rehab Lab. The same arm movement takes four seconds and eight seconds. Matching duration aligns the landmarks. Elapsed time reveals the difference in pace.",
+    "Set limits and a target in Exercise. Each repetition ends with a return to the starting position. History exports both recordings, settings and notes in one workbook."
+   ],
+   "verified": "Synthetic tests cover wrist displacement, range, tracking gaps, a limit stop and reopening the workbook. Captured in Chrome with the installed package and native MCP.",
+   "limits": "This editor tool requires the native Studio plugin. For educational replay of de-identified recordings. Estimates are not intended for clinical decisions.",
+   "links": [
+    {
+     "label": "Rehab Lab",
+     "href": "https://github.com/chromealex/AIVERSE/blob/aa5c4cd3c09e9a75476309dbc94ddfd48b394df2/docs/medical-rehab.md",
+     "title": null
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-vivid-medical-rehab/compare.png",
+     "caption": "Identical poses at half speed."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-vivid-medical-rehab/exercise.png",
+     "caption": "Exercise sequence editor."
+    }
+   ]
+  },
+  {
+   "id": "2026-12-03-vivid-medical-patient",
+   "date": "2026-12-03",
+   "system": "vivid",
+   "status": "done",
+   "title": "Two paths through an interview",
+   "summary": "Teachers define replies, facts and criteria. Students compare the consequences of different questions.",
+   "body": [
+    "Choose a project model in Character, generate a variation and capture a portrait. Switch between the still and a live VIVID model during the interview. The bundled example is a still.",
+    "Open Modeling → Graph → Virtual Patient. Ask how the patient would like information presented. In Review, fork before the first question and try ending the interview earlier.",
+    "Author lets you move cards, adjust conditions and attach voice clips. PULSE restores recorded trajectories. NEURON shows arrival times on an anatomical model."
+   ],
+   "verified": "The two branches scored 5 and 0 out of 5. Ten restored checkpoints reproduced the original trajectory.",
+   "limits": "Native Studio plugin. All example data are fictional. The local exam hides hints. File owners can inspect the answer key.",
+   "links": [
+    {
+     "label": "Virtual Patient",
+     "href": "https://github.com/chromealex/AIVERSE/blob/aa5c4cd3c09e9a75476309dbc94ddfd48b394df2/docs/medical-patient.md",
+     "title": null
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-vivid-medical-patient/sample.png",
+     "caption": "The opening exchange."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-vivid-medical-patient/graph.png",
+     "caption": "Interview branches in the editor."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-vivid-medical-patient/map.png",
+     "caption": "An illustrative signal arrives at tick 31."
+    }
+   ]
+  },
+  {
+   "id": "2026-12-03-vivid-medical-motion",
+   "date": "2026-12-03",
+   "system": "vivid",
+   "status": "done",
+   "title": "Compare movements in Motion Lab",
+   "summary": "Pin a reference pose in Medical SDK 1.1 and compare it with a recorded movement.",
+   "body": [
+    "Open Modeling → Graph → Motion Lab. Select a joint and play the session. Its trail breaks whenever tracking drops out.",
+    "Sensors shows clock offsets and gaps. Kinetics shows angles and the estimated center of mass."
+   ],
+   "verified": "Virtual replay covers joint loss, recovery and clock alignment. Captured in Chrome with geometry from the plugin.",
+   "limits": "Educational model. Requires decoded landmarks or numeric channels. Physical accuracy and device latency remain unverified.",
+   "links": [
+    {
+     "label": "Motion Lab",
+     "href": "https://github.com/chromealex/AIVERSE/blob/aa5c4cd3c09e9a75476309dbc94ddfd48b394df2/docs/medical-motion.md",
+     "title": null
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-vivid-medical-motion/shoulder.png",
+     "caption": "Arm elevation, frame 40. Adapted from BodyParts3D © The Database Center for Life Science, CC BY 4.0."
+    }
+   ]
+  },
+  {
+   "id": "2026-12-03-vivid-anatomy-atlas",
+   "date": "2026-12-03",
+   "system": "vivid",
+   "status": "in-progress",
+   "title": "Anatomy Atlas in Studio",
+   "summary": "Pick one of 125 structures, measure it and track its motion as the body changes pose.",
+   "body": [
+    "Open Anatomy Atlas in Modeling → Graph. Find the heart and choose Isolate. Rotate the model and adjust a section. Hiding a layer preserves its measurements.",
+    "Move the VITAL time cursor to 800 ms and then to 1500 ms to compare facial channels and chest motion. Complete the chest lesson and save the answers with the document."
+   ],
+   "verified": "Tested reference poses, event replay and exam restore. Captured in Chrome on Mac using native MCP.",
+   "limits": "This editor tool requires an open native Studio project. Studio captures document the workflow. Adapted BodyParts3D surfaces include schematic guides. XR tests used synthetic inputs only. No headset was available.",
+   "links": [
+    {
+     "label": "Anatomy Atlas",
+     "href": "https://github.com/chromealex/AIVERSE/blob/aa5c4cd3c09e9a75476309dbc94ddfd48b394df2/docs/anatomy-atlas.md",
+     "title": null
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-body.png",
+     "caption": "Cutaway view of the chest and abdomen."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-organs.png",
+     "caption": "Close view of the internal organs."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-vital.png",
+     "caption": "VITAL channels at 1500 ms."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-lesson.png",
+     "caption": "Heart and coronary branches during the first lesson step."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-narrow.png",
+     "caption": "The atlas in a 300 px dock."
+    }
+   ]
   },
   {
    "id": "2026-12-03-terraweave-oak-moss",
@@ -348,6 +1108,205 @@
    ]
   },
   {
+   "id": "2026-12-03-physics-timeline",
+   "date": "2026-12-03",
+   "system": "physics",
+   "status": "in-progress",
+   "title": "Replay a scenario from a bookmark",
+   "summary": "Compare three runs in Simulation Profiler and return to their first difference.",
+   "body": [
+    "Open a two-player map and choose Run example. Each track shows checkpoints. The teal line starts on the first tick whose state differs from the original.",
+    "Add a bookmark, copy the report and use Open report. The editor replays the commands and verifies the selected branch at the saved tick."
+   ],
+   "verified": "Captured in Chrome on Mac with native MCP results. Seven panel widths were checked.",
+   "limits": "Up to four branches and 600 ticks in the editor. Replay requires the original project.",
+   "links": [
+    {
+     "label": "Scenario timeline",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/scenario-timeline.md",
+     "title": null
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-physics-timeline/timeline.png",
+     "caption": "Comparison at tick 20."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-physics-timeline/timeline-narrow.png",
+     "caption": "Journal in a 300 px panel."
+    }
+   ]
+  },
+  {
+   "id": "2026-12-03-physics-time-series",
+   "date": "2026-12-03",
+   "system": "physics",
+   "status": "in-progress",
+   "title": "Two sensors on one timeline",
+   "summary": "Compare recordings sampled at different rates in Studio. A shared cursor distinguishes observed values, interpolated readings and gaps.",
+   "body": [
+    "Open a project and choose Simulation Profiler → Time series → Load example. The example records height twice per second and speed once per second. Each channel has its own clock offset.",
+    "At half a second, height comes from a measurement and speed from interpolation. A missing speed sample at two seconds breaks the speed trace while the height trace continues.",
+    "Paste an AITS1 recording to inspect your own data. Export recording exposes the original timestamps and values for replay."
+   ],
+   "verified": "The Studio component ran in Chrome on macOS with the native C++ projection and synthetic inputs. The captures show wide and narrow panels.",
+   "limits": "This editor tool has no separate web game. The preview accepts up to 64 KiB of text. The example does not connect to hardware.",
+   "links": [
+    {
+     "label": "AITS1",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/time-series.md",
+     "title": null
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-physics-time-series/series.png",
+     "caption": "At 0.5 s, height is 13 mm and interpolated speed is 5 mm/s."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-physics-time-series/dock.png",
+     "caption": "The same channels in a 240-pixel dock."
+    }
+   ]
+  },
+  {
+   "id": "2026-12-03-physics-medical-viewer",
+   "date": "2026-12-03",
+   "system": "physics",
+   "status": "in-progress",
+   "title": "Volume changes between studies",
+   "summary": "Medical Viewer links three slices and a 3D view. A synthetic phantom lets you check measurements without patient data.",
+   "body": [
+    "Open Medical Viewer in Modeling → Graph and click Load phantom. In Segment select the range from 160 to 180 to obtain a mask of 257 voxels.",
+    "Click Compare studies in Chronos. The selected volume grew from 257 to 925 mm³. Orange marks the 668 added voxels."
+   ],
+   "verified": "Tested eight panel widths in Chrome on Mac with native MCP. Fields were at least 8 pixels apart.",
+   "limits": "Training example for Studio with a local project. Import supports a subset of DICOM and NIfTI. Pixel content requires separate review.",
+   "links": [
+    {
+     "label": "Medical Viewer",
+     "href": "https://github.com/chromealex/AIVERSE/blob/aa5c4cd3c09e9a75476309dbc94ddfd48b394df2/docs/medical-viewer.md",
+     "title": null
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-gpu.png",
+     "caption": "Three slices and a GPU projection."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-segment.png",
+     "caption": "A 257-voxel mask."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-chronos.png",
+     "caption": "Change map and CSV report."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-narrow.png",
+     "caption": "A 300 px wide panel."
+    }
+   ]
+  },
+  {
+   "id": "2026-12-03-physics-medical-soft-body",
+   "date": "2026-12-03",
+   "system": "physics",
+   "status": "in-progress",
+   "title": "Controlling a probe with finger motion",
+   "summary": "Soft Body Lab compares layered samples and replays right glove input.",
+   "body": [
+    "Open Modeling → Graph → Soft Body Lab. Hold the curve, change layer stiffness under Material and repeat at the same resolution. The dashed curve shows the previous reaction.",
+    "Select a hand under Rokoko and press Capture 2 s. Index finger flexion controls probe depth."
+   ],
+   "verified": "Both resolutions and replay of 61 right Smartgloves II samples were checked on an Apple M3 Ultra.",
+   "limits": "Teaching model requiring the native plugin. Force and vibration were tested in simulation. Physical actuator verification is pending.",
+   "links": [
+    {
+     "label": "Soft Body Lab",
+     "href": "https://github.com/chromealex/AIVERSE/blob/aa5c4cd3c09e9a75476309dbc94ddfd48b394df2/docs/medical-soft-body.md",
+     "title": null
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-physics-medical-soft-body/sample.png",
+     "caption": "Demo load on a 384-tetrahedron sample."
+    }
+   ]
+  },
+  {
+   "id": "2026-12-03-physics-inspector",
+   "date": "2026-12-03",
+   "system": "physics",
+   "status": "in-progress",
+   "title": "Measuring a part inside a shell",
+   "summary": "Cut into a model in 3D Inspector, pick surface points and watch labels follow a moving part.",
+   "body": [
+    "In Studio choose Modeling → Graph → Create inspector demo. The translucent sphere contains a 420 mm tall block. Play Slide to sweep a plane through the block while the dimension line follows it.",
+    "Pause, select Core and choose Isolate. Click two points and choose Place to add a dimension. Save stores it with the model. Restore brings back the original layer colors and visibility."
+   ],
+   "verified": "The Studio panel in Chrome on macOS displays native modeling output in the initial pose and one second into the clip.",
+   "limits": "The demo runs inside Studio. Surface distance uses an edge path approximation. Volume requires a closed mesh with consistent face orientation.",
+   "links": [
+    {
+     "label": "3D Inspector",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/model-inspector.md",
+     "title": null
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-physics-inspector/inspect.png",
+     "caption": "A dimension line on the inner part."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-physics-inspector/inspect-slide.png",
+     "caption": "One second later the plane cuts through the block."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-physics-inspector/inspect-narrow.png",
+     "caption": "An isolated part and a new measurement in a narrow dock."
+    }
+   ]
+  },
+  {
+   "id": "2026-12-03-physics-clinical-workspace",
+   "date": "2026-12-03",
+   "system": "physics",
+   "status": "in-progress",
+   "title": "Models and traces in Clinical Workspace",
+   "summary": "Collapse the controls in 3D Inspector and Time series while keeping the selected frame and field values.",
+   "body": [
+    "In Modeling open Graph and choose Create inspector demo. Play Slide and pause. The current cut position appears below the model and the sweep speed is editable on the right.",
+    "In Simulation Profiler load the Time series example. The speed trace breaks at two seconds. The timeline stays below the plots when you hide the import panel."
+   ],
+   "verified": "Captured in Chrome on Mac with native editor data. Both panels also ran in Studio on macOS.",
+   "limits": "The profile applies to these two tools. The surrounding Studio windows keep their own theme.",
+   "links": [
+    {
+     "label": "Clinical Workspace",
+     "href": "https://github.com/chromealex/AIVERSE/blob/aa5c4cd3c09e9a75476309dbc94ddfd48b394df2/docs/medical-sdk-windows.md",
+     "title": null
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-physics-clinical-workspace/clinical-inspector.png",
+     "caption": "The plane at 90 mm."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-physics-clinical-workspace/clinical-series.png",
+     "caption": "Missing speed at two seconds."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-physics-clinical-workspace/clinical-narrow.png",
+     "caption": "Controls below the model in a 300 px dock."
+    }
+   ]
+  },
+  {
    "id": "2026-12-03-lighting-directional-bake",
    "date": "2026-12-03",
    "system": "lighting",
@@ -415,6 +1374,69 @@
    ],
    "verified": "Both footprint sizes, water and occupied cells were checked.",
    "limits": "WebGL 2 is required. Both first and repeat visits worked in Chrome. Safari disabled WebGL on the Mac used for testing. Audio is off."
+  },
+  {
+   "id": "2026-12-03-build-studio-plugin-manager",
+   "date": "2026-12-03",
+   "system": "build",
+   "status": "done",
+   "title": "Studio Plugin Manager",
+   "summary": "The Window menu now includes a panel for downloading, installing, updating and removing Medical SDK.",
+   "body": [
+    "Open Plugins in the website catalog for an Atlas preview, ZIP, checksum and installation instructions.",
+    "Studio checks the size and SHA-256 of the GitHub release archive. A cached download can be installed offline.",
+    "The panel shows installed and running versions. Restart Studio and MCP to apply changes. Removal preserves project documents."
+   ],
+   "verified": "Verified installation from GitHub, restart and removal on Mac. Captured in Chrome with the local installer.",
+   "limits": "The first package targets Apple Silicon Macs and requires Python 3.9 or newer. It is not notarized.",
+   "links": [
+    {
+     "label": "Medical SDK",
+     "href": "https://github.com/chromealex/AIVERSE/blob/aa5c4cd3c09e9a75476309dbc94ddfd48b394df2/docs/medical-sdk-plugin.md",
+     "title": null
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-build-studio-plugin-manager/manager.png",
+     "caption": "Downloading Medical SDK from GitHub Releases."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-build-studio-plugin-manager/manager-installed.png",
+     "caption": "Restart Studio to load the installed version."
+    }
+   ]
+  },
+  {
+   "id": "2026-12-03-build-medical-sdk-plugin",
+   "date": "2026-12-03",
+   "system": "build",
+   "status": "done",
+   "title": "Install Medical SDK separately",
+   "summary": "Medical SDK panels, medical MCP operations and anatomical models ship in a separate archive. The base Studio works without it.",
+   "body": [
+    "Close Studio and MCP, install the package and reopen a project. Modeling → Graph gains the atlas, viewer and 3D Inspector. Simulation Profiler gains time series and scenario review tools.",
+    "Uninstalling the plugin preserves project documents."
+   ],
+   "verified": "Verified base Studio, installation, a lesson, volume editing, persistence and removal on macOS. Captured in Chrome with native MCP.",
+   "limits": "Tested on Apple Silicon in a local build. Requires a compatible native Studio host. Distribution and other platforms remain unverified.",
+   "links": [
+    {
+     "label": "Medical SDK",
+     "href": "https://github.com/chromealex/AIVERSE/blob/aa5c4cd3c09e9a75476309dbc94ddfd48b394df2/docs/medical-sdk-plugin.md",
+     "title": null
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-build-studio-plugin-manager/medical-cutaway.png",
+     "caption": "Atlas cutaway. BodyParts3D © The Database Center for Life Science, CC BY 4.0."
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-03-build-medical-sdk-plugin/plugin-base.png",
+     "caption": "Modeling in the base Studio installation."
+    }
+   ]
   },
   {
    "id": "2026-12-03-build-engine-splash",
