@@ -9,6 +9,8 @@
 #include <utility>
 #include "../render/Math3D.h"
 #include "ParticleSystem.h"
+#include "FxLiveEmission.h"
+#include <optional>
 
 namespace aiverse::fx {
 
@@ -45,15 +47,36 @@ public:
             return false;
         settings_=settings;
         reset();
+        liveRevision_.activate();
         return true;
     }
     void reset() {
+        liveRevision_.reset();
         rateCarry_=distanceCarry_=0;
         rng_=settings_.seed ? settings_.seed : 1u;
         started_=false;
         previous_={};
         stats_={};
     }
+    LiveSpawnEmission liveEmissionValue()const noexcept {
+        return {settings_.particlesPerSecond,settings_.particlesPerMeter,settings_.lifetime,settings_.speed,settings_.spread};
+    }
+    std::optional<LiveSpawnEmissionTarget> liveEmissionTarget(std::string name)const {
+        if(!liveRevision_.publication()||!liveEmissionValue().valid())return {};
+        return LiveSpawnEmissionTarget{liveRevision_.publication(),liveRevision_.version(),liveEmissionValue(),std::move(name)};
+    }
+    bool publishLiveEmission(uint64_t publication,uint64_t version,const LiveSpawnEmission& value)noexcept{
+        if(!value.valid()||!liveRevision_.advance(publication,version))return false;
+        // Never call configure/reset here. Carries (fractional particle
+        // units), RNG, previous pose, started flag and counters stay intact.
+        settings_.particlesPerSecond=value.particlesPerSecond;
+        settings_.particlesPerMeter=value.particlesPerMeter;
+        settings_.lifetime=value.particleLifetime;
+        settings_.speed=value.particleSpeed;
+        settings_.spread=value.spread;
+        return true;
+    }
+    void invalidateLiveEmission()noexcept{liveRevision_.reset();}
     void pauseDistanceTracking(render::float3 pos) {
         previous_=pos;
         started_=true;
@@ -131,6 +154,7 @@ private:
         return float(rng_&0x00ffffffu)/16777216.0f;
     }
     SpectraFxGpuSpawnSettings settings_{};
+    LiveSpawnEmissionRevision liveRevision_{};
     SpectraFxGpuSpawnStats stats_{};
     render::float3 previous_{};
     double rateCarry_=0,distanceCarry_=0;

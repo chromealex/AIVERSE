@@ -146,3 +146,7 @@ MARKUP volume-effect:PUBLICATION now identifies eligible coupled pairs using a s
 
 ## Stage 18 — Graph pool emission proposals
 MARKUP exports emission-effect:PUBLICATION with exact emission version and absolute rate/lifetime/speed. Existing authenticated Effect transaction; only future births change. Current paused screenshot remains unchanged by design. Accept/resume to observe new births; rollback preserves the scheduler and current particles. Full graph migration pending. See LivePatch Stage 17.
+
+
+## Stage 19 — Scheduler-native spawn proposals
+MARKUP exports spawn-effect:PUBLICATION for active dedicated GPU/CPU twin automatic schedulers and shared arena sources. Exact version and five bounded future-birth fields, particle units distinct from graph bursts. Same pause/rollback contract; no scheduler reset or simulation advance in preview. See LivePatch Stage 18.

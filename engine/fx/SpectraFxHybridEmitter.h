@@ -398,6 +398,14 @@ public:
     }
 
     // Render-thread API; no simulation or resource mutation.
+    std::optional<LiveSpawnEmissionTarget> liveSpawnEmissionTarget()const{
+        if(!config_.autoSpawnGpu||!slotsActive()||suspended_||!gpuDevice_||!gpuDevice_->gpuHealthy())return {};
+        return scheduler_.liveEmissionTarget(twin_?"Dedicated CPU twin scheduler":"Dedicated GPU scheduler");
+    }
+    bool publishLiveSpawnEmission(uint64_t publication,uint64_t version,const LiveSpawnEmission& value)noexcept{
+        return config_.autoSpawnGpu&&slotsActive()&&!suspended_&&gpuDevice_&&gpuDevice_->gpuHealthy()&&
+               scheduler_.publishLiveEmission(publication,version,value);
+    }
     std::optional<LiveFxTarget> liveAppearanceTarget() const {
         if(!slotsActive()||suspended_||!rendererOwner_||!rendererOwner_->ready()||
            !liveAppearance_.publication()||!slots_.activeCount())return {};
@@ -492,7 +500,7 @@ private:
         deferredGpuRelease_=slots_.evolution().ready();
         deferredGpuSince_=gpuDevice_?gpuDevice_->frameSerial():0;
         backend_=SpectraFxExecutionBackend::Cpu;
-        liveAppearance_.reset();
+        liveAppearance_.reset();scheduler_.invalidateLiveEmission();
         cpuHandle_=h;
         suspended_=false;
         ++runtimeFallbacks_;

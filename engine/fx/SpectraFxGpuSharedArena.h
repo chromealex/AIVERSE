@@ -205,6 +205,25 @@ public:
         return true;
     }
 
+    std::vector<LiveSpawnEmissionTarget> liveSpawnEmissionTargets()const{
+        std::vector<LiveSpawnEmissionTarget> result;
+        if(!ready()||!device_->gpuHealthy())return result;
+        for(const auto& [key,source]:emitters_)
+            if(auto t=source.scheduler.liveEmissionTarget("Shared GPU scheduler source"))result.push_back(std::move(*t));
+        return result;
+    }
+    std::optional<LiveSpawnEmissionTarget> liveSpawnEmissionTarget(uint64_t publication)const{
+        if(!publication||!ready()||!device_->gpuHealthy())return {};
+        for(const auto& [key,source]:emitters_)
+            if(auto t=source.scheduler.liveEmissionTarget("Shared GPU scheduler source");t&&t->publication==publication)return t;
+        return {};
+    }
+    bool publishLiveSpawnEmission(uint64_t publication,uint64_t version,const LiveSpawnEmission& value)noexcept{
+        if(!publication||!ready()||!device_->gpuHealthy())return false;
+        for(auto& [key,source]:emitters_)
+            if(source.scheduler.publishLiveEmission(publication,version,value))return true;
+        return false;
+    }
     std::vector<LiveFxTarget> liveAppearanceTargets() const {
         std::vector<LiveFxTarget> result;
         if(!ready())return result;

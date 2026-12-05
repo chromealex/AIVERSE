@@ -77,3 +77,7 @@ Use one volume-effect publication for the complete eligible pair. VolumeInstance
 
 ### Future-birth graph pool emission LivePatch
 Use emission-effect:PUBLICATION from MARKUP, exact emission version and bounded absolute rate, lifetime, speed. Apply source-local override; do not redefine or restart graph, reset scheduler carries, mutate group desc, or overwrite existing/queued seeds. Host slot ages follow seed lifetime, GPU allocation estimate stays conservative and ordered. Size/appearance are separate. No simulation step during preview; future changes are visible after accept/resume. See LivePatch Stage 17; native acceptance/catalog verification pending.
+
+
+### Scheduler-native emission LivePatch
+Use spawn-effect:PUBLICATION for dedicated auto-spawn GPU/CPU twin and shared arena scheduler sources. Validate actual particle rate units, lifetime/speed/spread; mutate existing scheduler settings without configure/reset, preserving carries, RNG, previous pose, startup burst, caps and stats. Do not edit authored config or existing particles. Reject authored CPU fallback and manual-only dedicated emitters. Reset invalidates identity. See LivePatch Stage 18; native acceptance/catalog verification pending.

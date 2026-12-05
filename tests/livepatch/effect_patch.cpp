@@ -5,6 +5,7 @@
 #include "engine/fx/SpectraGpuVolumeRenderer.h"
 #include "engine/fx/SpectraSceneVolumeWorld.h"
 #include "engine/fx/SpectraGpuParticles.h"
+#include "engine/fx/SpectraFxGpuSpawnScheduler.h"
 #include <cstdlib>
 #include <iostream>
 
@@ -75,6 +76,41 @@ int main() {
     check(!parseEmissionEffectAddress("emission-effect:0"));
     check(!parseEmissionEffectAddress("emission-effect:01"));
     check(!parseEmissionEffectAddress("gpu-effect:123"));
+    check(parseSpawnEffectAddress("spawn-effect:19")==19);
+    check(!parseSpawnEffectAddress("spawn-effect:0")&&!parseSpawnEffectAddress("spawn-effect:019"));
+    const std::string spawnJson=R"({"publication":"19","version":"2","particlesPerSecond":6,"particlesPerMeter":2,"particleLifetime":4,"particleSpeed":3,"spread":0.5})";
+    auto spawn=parseSpawnCandidate(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(spawnJson.data()),spawnJson.size()));
+    check(spawn&&spawn->publication==19&&spawn->value==LiveSpawnEmission{6,2,4,3,.5f});
+    SpectraFxGpuSpawnScheduler scheduler,reference;
+    SpectraFxGpuSpawnSettings settings;
+    settings.particlesPerSecond=6;settings.particlesPerMeter=2;settings.startupBurst=1;
+    settings.lifetime=2;settings.speed=3;settings.spread=.5f;settings.seed=123;
+    check(scheduler.configure(settings)&&reference.configure(settings));
+    auto initial=scheduler.liveEmissionTarget("test");
+    check(bool(initial));
+    const auto capture=[](auto,auto,float){return true;};
+    check(scheduler.tick(.1f,{0,0,0},{0,1,0},1,capture)&&reference.tick(.1f,{0,0,0},{0,1,0},1,capture));
+    const auto accepted=scheduler.stats().accepted;
+    check(accepted==1);
+    auto changed=initial->value;changed.particleLifetime=4;changed.particleSpeed=5;changed.particlesPerSecond=10;
+    check(scheduler.publishLiveEmission(initial->publication,initial->version,changed));
+    check(!scheduler.publishLiveEmission(initial->publication,initial->version,initial->value));
+    check(scheduler.stats().accepted==accepted&&scheduler.settings().startupBurst==1&&scheduler.settings().seed==123);
+    check(scheduler.publishLiveEmission(initial->publication,initial->version+1,initial->value));
+    std::vector<render::float3> actual,expected;
+    check(scheduler.tick(.1f,{.4f,0,0},{0,1,0},1,[&](auto,auto vel,float life){check(life==2);actual.push_back(vel);return true;}));
+    check(reference.tick(.1f,{.4f,0,0},{0,1,0},1,[&](auto,auto vel,float life){check(life==2);expected.push_back(vel);return true;}));
+    check(actual.size()==expected.size()&&actual.size()==1);
+    for(size_t i=0;i<actual.size();++i)check(actual[i].x==expected[i].x&&actual[i].y==expected[i].y&&actual[i].z==expected[i].z);
+    auto restored=scheduler.liveEmissionTarget("test");check(restored&&restored->version==initial->version+2);
+    changed=restored->value;changed.particlesPerSecond=20;changed.particleLifetime=4;changed.particleSpeed=5;changed.spread=0;
+    check(scheduler.publishLiveEmission(restored->publication,restored->version,changed));
+    unsigned births=0;
+    check(scheduler.tick(.1f,{.4f,0,0},{0,1,0},1,[&](auto,auto vel,float life){check(life==4&&vel.y==5&&vel.x==0&&vel.z==0);++births;return true;}));
+    check(births==2);
+    scheduler.reset();check(!scheduler.liveEmissionTarget("test"));
+    check(!scheduler.publishLiveEmission(restored->publication,restored->version+1,changed));
+    check(scheduler.configure(settings)&&scheduler.liveEmissionTarget("test")->publication!=restored->publication);
     const std::string emissionJson=R"({"publication":"123","version":"2","burstsPerSecond":30,"particleLifetime":2.5,"particleSpeed":12})";
     auto emission=parseEmissionCandidate(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(emissionJson.data()),emissionJson.size()));
     check(emission&&emission->publication==123&&emission->version==2&&emission->value==LiveGraphEmission{30,2.5f,12});

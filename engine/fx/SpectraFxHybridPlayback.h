@@ -621,6 +621,33 @@ public:
             if(group.arena->publishLiveAppearance(publication,version,value))return true;
         return false;
     }
+    std::vector<LiveSpawnEmissionTarget> liveSpawnEmissionTargets(size_t limit=24)const{
+        std::vector<LiveSpawnEmissionTarget> result;
+        auto add=[&](const SpectraFxHybridEmitter& e){if(auto t=e.liveSpawnEmissionTarget())result.push_back(std::move(*t));};
+        for(const auto& item:active_)add(*item.second);
+        for(const auto& shot:oneShots_)add(*shot.emitter);
+        for(const auto& [name,group]:pools_)if(group.drawReady&&!group.failurePending)
+            for(auto& t:group.arena->liveSpawnEmissionTargets())result.push_back(std::move(t));
+        std::sort(result.begin(),result.end(),[](const auto& a,const auto& b){return a.publication<b.publication;});
+        if(result.size()>limit)result.resize(limit);
+        return result;
+    }
+    std::optional<LiveSpawnEmissionTarget> liveSpawnEmissionTarget(uint64_t publication)const{
+        if(!publication)return {};
+        for(const auto& item:active_)if(auto t=item.second->liveSpawnEmissionTarget();t&&t->publication==publication)return t;
+        for(const auto& shot:oneShots_)if(auto t=shot.emitter->liveSpawnEmissionTarget();t&&t->publication==publication)return t;
+        for(const auto& [name,group]:pools_)if(group.drawReady&&!group.failurePending)
+            if(auto t=group.arena->liveSpawnEmissionTarget(publication))return t;
+        return {};
+    }
+    bool publishLiveSpawnEmission(uint64_t publication,uint64_t version,const LiveSpawnEmission& value)noexcept{
+        if(!publication)return false;
+        for(auto& item:active_)if(item.second->publishLiveSpawnEmission(publication,version,value))return true;
+        for(auto& shot:oneShots_)if(shot.emitter->publishLiveSpawnEmission(publication,version,value))return true;
+        for(auto& [name,group]:pools_)if(group.drawReady&&!group.failurePending)
+            if(group.arena->publishLiveSpawnEmission(publication,version,value))return true;
+        return false;
+    }
     bool prepareLiveAppearanceFrame() {
         bool ok=true;
         for(auto& [name,group]:pools_)if(group.drawReady&&!group.failurePending)
