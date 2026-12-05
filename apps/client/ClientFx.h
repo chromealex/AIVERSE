@@ -117,6 +117,15 @@ public:
     void renderReactive(gfx::Device& dev, gfx::TextureHandle depth, int w, int h) { ps_.renderReactive(dev, depth, w, h); }
     fx::ParticleSystem& particles() { return ps_; }
     const fx::ParticleSystem& particles() const { return ps_; }
+    std::vector<fx::LiveFxTarget> gpuLiveAppearanceTargets() const {
+        return gpuPlayback_?gpuPlayback_->liveAppearanceTargets():std::vector<fx::LiveFxTarget>{};
+    }
+    std::optional<fx::LiveFxTarget> gpuLiveAppearanceTarget(uint64_t publication) const {
+        return gpuPlayback_?gpuPlayback_->liveAppearanceTarget(publication):std::nullopt;
+    }
+    bool publishGpuLiveAppearance(uint64_t publication,uint64_t version,const fx::LiveFxAppearance& value) {
+        return gpuPlayback_&&gpuPlayback_->publishLiveAppearance(publication,version,value);
+    }
     // This host owns particle GPU buffers/atlas AND separate sprite cache.
     // The particle batches only borrow sprite textures from this cache.
     render::GpuOwnedMemoryStats ownedGpuMemoryStats() const {

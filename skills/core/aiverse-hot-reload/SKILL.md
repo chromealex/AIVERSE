@@ -41,3 +41,7 @@ Use `engine/livepatch/ShaderGraphPatch.h` and docs/livepatch.md Stage 7. Reuse t
 ### LivePatch SPECTRAFX
 
 Use engine/livepatch/EffectPatch.h and existing ParticleSystem liveAppearanceTarget/publishLiveAppearance for eligible CPU billboards. Never redefine a running effect to preview a visual-only change: define() removes live particles. Preserve particle and emitter state, exact effect publication/version, original appearance and pause/rollback. No GPU pool, volume or effect graph replacement in this stage. See docs/livepatch.md Stage 8. Native tests and catalog verification not run.
+
+
+### Dedicated GPU/twin billboard LivePatch
+Use gpu-effect:PUBLICATION from MARKUP, matching payload publication. Dedicated SpectraFxHybridEmitter owns render-only state; SpectraFxHybridPlayback resolves current owners, not cue keys. Use existing Effect adapter and paused owner transaction. Do not edit authored config, particles, shared GPU pools or renderer resources. Reject crystals, volumes, suspended/empty/retired owners and invalid composed radius. Stop/fallback invalidates publication; rollback requires next version. See docs/livepatch.md Stage 9. Native acceptance and catalog verification pending.

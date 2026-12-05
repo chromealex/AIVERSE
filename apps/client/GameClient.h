@@ -301,7 +301,7 @@ private:
         livepatch::MaterialAddress,const livepatch::TextureCandidate&);
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchShader(
         livepatch::MaterialAddress,const livepatch::ShaderCandidate&);
-    std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchEffect(int,const livepatch::EffectCandidate&);
+    std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchEffect(uint64_t,const livepatch::EffectCandidate&,bool gpu=false);
     bool markupContextRequested_=false;
     std::uint64_t markupContextEpoch_=0;
     std::optional<markup::SceneContext> markupContext_;

@@ -43,7 +43,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 8: authenticated SPECTRAFX Effect proposal for render-only tint/opacity/size of active eligible CPU billboard effects, exact definition publication/version and rollback. Full effect graph, GPU pools and volumetrics pending.",
+      "note": "Stage 8: authenticated SPECTRAFX Effect proposal for render-only tint/opacity/size of active eligible CPU billboard effects, exact definition publication/version and rollback. Stage 9 adds dedicated GPU/twin billboard multipliers and exact publication address; full effect graph, shared GPU pools and volumetrics pending.",
       "evidence": []
     },
     "architecture": {

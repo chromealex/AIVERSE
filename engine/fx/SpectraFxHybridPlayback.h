@@ -590,6 +590,29 @@ public:
         totalPoolCapacity_=0;
     }
 
+    // Resolve only actual dedicated active owners, never shared pools.
+    std::vector<LiveFxTarget> liveAppearanceTargets(size_t limit=24) const {
+        std::vector<LiveFxTarget> result;
+        auto add=[&](const SpectraFxHybridEmitter& e){if(auto t=e.liveAppearanceTarget())result.push_back(std::move(*t));};
+        for(const auto& item:active_)add(*item.second);
+        for(const auto& shot:oneShots_)add(*shot.emitter);
+        std::sort(result.begin(),result.end(),[](const auto& a,const auto& b){return a.publication<b.publication;});
+        if(result.size()>limit)result.resize(limit);
+        return result;
+    }
+    std::optional<LiveFxTarget> liveAppearanceTarget(uint64_t publication) const {
+        if(!publication)return {};
+        for(const auto& item:active_)if(auto t=item.second->liveAppearanceTarget();t&&t->publication==publication)return t;
+        for(const auto& shot:oneShots_)if(auto t=shot.emitter->liveAppearanceTarget();t&&t->publication==publication)return t;
+        return {};
+    }
+    bool publishLiveAppearance(uint64_t publication,uint64_t version,const LiveFxAppearance& value) {
+        if(!publication)return false;
+        for(auto& item:active_)if(item.second->publishLiveAppearance(publication,version,value))return true;
+        for(auto& shot:oneShots_)if(shot.emitter->publishLiveAppearance(publication,version,value))return true;
+        return false;
+    }
+
     size_t attached() const {return active_.size()+pooledActive_.size();}
     size_t oneShotCount() const {return oneShots_.size()+pooledShots_.size();}
     struct BackendSnapshot {

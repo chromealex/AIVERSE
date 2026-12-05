@@ -15,6 +15,7 @@
 #include "SpectraFxGpuCompaction.h"
 #include "SpectraFxGpuAlphaSort.h"
 #include "SpectraFxCrystalParticleShaders.h"
+#include "FxLiveAppearance.h"
 #include "../render/MacroCrystal.h"
 
 namespace aiverse::fx {
@@ -45,7 +46,7 @@ void main() {
                        u_cameraUp.xyz*a_corner.y)*u_colorSize.w;
     gl_Position=u_viewProj*vec4(world,1.0);
     v_uv=a_corner*0.5+0.5;
-    v_color=vec4(u_colorSize.rgb,p.w);
+    v_color=vec4(u_colorSize.rgb,p.w*u_meta.z);
 }
 )GLSL";
 inline constexpr const char* kFS=R"GLSL(
@@ -89,7 +90,7 @@ vertex VOut vs_main(VIn in [[stage_in]],
     // Metal does not implicitly narrow float3/float to half4 components.
     // Convert explicitly to half before interpolating across the rasterizer.
     o.color=half4(half(u.colorSize.r),half(u.colorSize.g),
-                  half(u.colorSize.b),half(p.w));
+                  half(u.colorSize.b),half(p.w*u.meta.z));
     return o;
 }
 fragment half4 fs_main(VOut in [[stage_in]]) {
@@ -134,6 +135,16 @@ public:
            a.crystalSeed>0xffffffu)return false;
         const float n2=render::dot(a.crystalNormal,a.crystalNormal);
         return std::isfinite(n2)&&n2>=1e-8f&&n2<=1e8f;
+    }
+
+    // Compose only plain billboards; authored configuration stays unchanged.
+    static bool composeLiveBillboard(const Appearance& base,const LiveFxAppearance& value,Appearance& out) noexcept {
+        if(base.shape!=Shape::Billboard||!value.valid()||!validAppearance(base))return false;
+        auto next=base;
+        next.color={base.color.x*value.tint[0],base.color.y*value.tint[1],base.color.z*value.tint[2]};
+        next.radius=base.radius*value.size;
+        if(!validAppearance(next))return false;
+        out=next;return true;
     }
 
     // Only at resource-safe admission, never inside draw(). A legacy
@@ -235,7 +246,8 @@ public:
               const render::mat4& viewProj,render::float3 cameraRight,
               render::float3 cameraUp,const Appearance& appearance,
               const SpectraFxGpuCompaction* compaction=nullptr,
-              const SpectraFxGpuAlphaSort* alphaSort=nullptr) {
+              const SpectraFxGpuAlphaSort* alphaSort=nullptr,
+              float opacity=1.f) {
         if(!ready()||!particles.ready()||!particles.count()||
            !particles.positionTexture().valid()) return false;
         // CPU twin: the upload is already packed/sorted; nothing to draw is OK.
@@ -246,6 +258,7 @@ public:
         };
         if(!finite(cameraRight)||!finite(cameraUp)||!validAppearance(appearance))return false;
         const bool crystal=appearance.shape!=Shape::Billboard;
+        if(!std::isfinite(opacity)||opacity<0.f||opacity>1.f||(crystal&&opacity!=1.f))return false;
         if(crystal&&(!crystalAlpha_.valid()||!crystalAdditive_.valid()))return false;
         const bool animated=requiresCrystalIdentity(appearance);
         if(animated&&!particles.crystalIdentityReady())return false;
@@ -268,7 +281,7 @@ public:
         const bool compacted=!sorted && compaction &&
                              compaction->preparedFor(particles);
         u.metadata={float(SpectraFxGpuEvolution::kTextureWidth),
-                    sorted||compacted?1.0f:0.0f,0,0};
+                    sorted||compacted?1.0f:0.0f,opacity,0};
         // Crystal-only packet: legacy U0 stays byte-identical (128 B).
         struct alignas(16) CrystalUniforms {
             float viewProj[16],inverseViewProj[16];

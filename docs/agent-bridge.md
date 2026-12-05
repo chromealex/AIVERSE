@@ -110,3 +110,7 @@ Kind Effect now supports exact resident effect:ID targets from MARKUP's active C
 python3 tests/agent_bridge/test_store.py
 
 Fixture covers role and session isolation, persistence, duplicate IDs, patch envelope/digest and receipt transitions, revocation/purge and credential-free package generation. Stage 2 adds pairing expiry/rotation/single-use and loopback device HTTP roundtrip fixtures (python3 tests/agent_bridge/test_device_http.py). Stage 3 adds native constrained HTTP redirect/size fixtures and Web CORS allowlist/preflight fixtures. Tests not run on this branch. SDK tools/list/call, real HTTPS gateway, actual chat installation, all six platform builds/devices/browser, Release exclusion and LivePatch integration remain unverified. No readiness or publication claim.
+
+
+## Stage 10 — Dedicated GPU billboard Effect proposals
+MARKUP exports gpu-effect:PUBLICATION for dedicated GPU/twin playback owners; exact publication must match candidate. Existing auth, preview, accept/rollback and receipt apply. No shared GPU pool, crystal, graph or volume edits. See LivePatch Stage 9. Native acceptance pending.

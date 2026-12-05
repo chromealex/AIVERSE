@@ -1,5 +1,6 @@
 #include "engine/livepatch/EffectPatch.h"
 #include "engine/fx/ParticleSystem.h"
+#include "engine/fx/SpectraFxGpuBillboardRenderer.h"
 #include <cstdlib>
 #include <iostream>
 
@@ -19,6 +20,34 @@ int main() {
     check(!parseEffectAddress("effect:01"));
     check(!parseEffectAddress("effect:65536"));
     check(!parseEffectAddress("effect:0:1"));
+    check(parseGpuEffectAddress("gpu-effect:12")==12);
+    check(!parseGpuEffectAddress("gpu-effect:0"));
+    check(!parseGpuEffectAddress("gpu-effect:01"));
+    check(!parseGpuEffectAddress("gpu-effect:18446744073709551616"));
+    check(!parseGpuEffectAddress("gpu-effect:12:1"));
+    LiveGpuFxAppearanceState gpuA,gpuB;
+    gpuA.activate();gpuB.activate();
+    const auto pub=gpuA.publication();
+    check(pub&&gpuB.publication()!=pub);
+    LiveFxAppearance overrideValue{{.5f,.25f,1.f,.4f},2.f};
+    check(gpuA.publish(pub,1,overrideValue));
+    check(!gpuA.publish(pub,1,{}));
+    check(!gpuB.publish(pub,1,overrideValue));
+    check(gpuB.value()==LiveFxAppearance{});
+    using Renderer=SpectraFxGpuBillboardRenderer;
+    Renderer::Appearance base,draw;
+    base.radius=3.f;base.color={2,4,8};
+    check(Renderer::composeLiveBillboard(base,gpuA.value(),draw));
+    check(draw.radius==6.f&&draw.color.x==1.f&&draw.color.y==1.f&&draw.color.z==8.f);
+    check(base.radius==3.f&&base.color.x==2.f);
+    base.radius=800.f;
+    check(!Renderer::composeLiveBillboard(base,overrideValue,draw));
+    base.radius=3.f;base.shape=Renderer::Shape::HexCrystal;
+    check(!Renderer::composeLiveBillboard(base,overrideValue,draw));
+    check(gpuA.publish(pub,2,{}));
+    check(gpuA.value()==LiveFxAppearance{}&&gpuA.version()==3);
+    gpuA.reset();check(!gpuA.publish(pub,3,overrideValue));
+    gpuA.activate();check(gpuA.publication()!=pub&&gpuA.version()==1);
     const std::string raw=R"({"publication":"12","version":"4","tint":[1,0.5,0.2,0.4],"size":2})";
     auto candidate=parseEffectCandidate(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(raw.data()),raw.size()));
     check(candidate&&candidate->publication==12&&candidate->version==4&&candidate->appearance.size==2);

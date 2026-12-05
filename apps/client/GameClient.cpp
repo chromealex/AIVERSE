@@ -1964,6 +1964,8 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
         return std::make_unique<livepatch::EffectAdapter>(
             [this](int id,const livepatch::EffectCandidate& candidate){
                 return prepareLivePatchEffect(id,candidate);
+            },[this](uint64_t publication,const livepatch::EffectCandidate& candidate){
+                return prepareLivePatchEffect(publication,candidate,true);
             });
 #endif
     if(kind!=livepatch::Kind::Material)return {};
@@ -1981,14 +1983,16 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
         });
 }
 std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchEffect(
-        int id,const livepatch::EffectCandidate& candidate) {
+        uint64_t id,const livepatch::EffectCandidate& candidate,bool gpu) {
 #if defined(AIVERSE_CLIENT_NO_FX)
-    (void)id;(void)candidate;return {};
+    (void)id;(void)candidate;(void)gpu;return {};
 #else
     using namespace livepatch;
     if(!canRenderPausedPresentation()||!dev_||!dev_->gpuHealthy()||
        !gpuDeviceLease_.validFor(*dev_)||runtimeTextureTask_||livePatchAppearanceActive_)return {};
-    const auto old=fx_.particles().liveAppearanceTarget(id);
+    if(!gpu&&id>65535)return {};
+    if(gpu&&id!=candidate.publication)return {};
+    const auto old=gpu?fx_.gpuLiveAppearanceTarget(id):fx_.particles().liveAppearanceTarget(int(id));
     if(!old||!old->particles||old->publication!=candidate.publication||
        old->version!=candidate.version||old->version>UINT64_MAX-2)return {};
     auto* const owner=sim_.get();
@@ -1999,15 +2003,17 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchEffect(
     };
     auto transaction=std::make_unique<TexturePreparation>(
         [safe]{return safe()?Preparation::Ready:Preparation::Failed;},
-        [this,id,candidate,safe] {
+        [this,id,candidate,safe,gpu] {
             if(!safe())return Mutation::Unchanged;
-            return fx_.particles().publishLiveAppearance(id,candidate.publication,
-                candidate.version,candidate.appearance)?Mutation::Done:Mutation::Unchanged;
+            const bool ok=gpu?fx_.publishGpuLiveAppearance(id,candidate.version,candidate.appearance):
+                fx_.particles().publishLiveAppearance(int(id),candidate.publication,candidate.version,candidate.appearance);
+            return ok?Mutation::Done:Mutation::Unchanged;
         },
-        [this,id,old=*old,safe] {
+        [this,id,old=*old,safe,gpu] {
             if(!safe())return Mutation::Unchanged;
-            return fx_.particles().publishLiveAppearance(id,old.publication,old.version+1,
-                old.appearance)?Mutation::Done:Mutation::Unchanged;
+            const bool ok=gpu?fx_.publishGpuLiveAppearance(id,old.version+1,old.appearance):
+                fx_.particles().publishLiveAppearance(int(id),old.publication,old.version+1,old.appearance);
+            return ok?Mutation::Done:Mutation::Unchanged;
         },
         [this]{livePatchAppearanceActive_=false;});
     livePatchAppearanceActive_=true;
@@ -2248,17 +2254,22 @@ std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,con
         }
 #if !defined(AIVERSE_CLIENT_NO_FX)
     const auto effects=fx_.particles().liveAppearanceTargets();
-    if(!effects.empty())out+="\nLivePatch Effect targets (active CPU billboards; whole effect, not region or visibility certified):\n";
-    for(const auto& effect:effects) {
+    const auto gpuEffects=fx_.gpuLiveAppearanceTargets();
+    auto appendEffect=[&](const fx::LiveFxTarget& effect,bool gpu) {
         Json row=Json::object();row.set("publication",Json::string(std::to_string(effect.publication)));
         row.set("version",Json::string(std::to_string(effect.version)));
         row.set("name",Json::string(effect.name.substr(0,128)));
         row.set("particles",Json::number(int64_t(effect.particles)));
         Json tint=Json::array();for(float x:effect.appearance.tint)tint.push(Json::number(double(x),6));
         row.set("tint",std::move(tint));row.set("size",Json::number(double(effect.appearance.size),6));
-        out+="effect:"+std::to_string(effect.effect)+" "+row.dump(-1)+"\n";
+        const auto address=gpu?"gpu-effect:"+std::to_string(effect.publication):"effect:"+std::to_string(effect.effect);
+        out+=address+" "+row.dump(-1)+"\n";
         ++count;
-    }
+    };
+    if(!effects.empty())out+="\nLivePatch Effect targets (active CPU billboards; whole effect, not region or visibility certified):\n";
+    for(const auto& effect:effects)appendEffect(effect,false);
+    if(!gpuEffects.empty())out+="\nLivePatch dedicated GPU/twin billboard targets (not region or visibility certified):\n";
+    for(const auto& effect:gpuEffects)appendEffect(effect,true);
 #endif
     if(!count)return {};
     return out;

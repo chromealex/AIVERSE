@@ -1,5 +1,7 @@
 #pragma once
 #include <array>
+#include <atomic>
+#include <limits>
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -23,5 +25,31 @@ struct LiveFxTarget {
     LiveFxAppearance appearance;
     std::uint32_t particles=0;
     std::string name;
+};
+// Dedicated owner identity, never reused across playback recreation.
+class LiveGpuFxAppearanceState {
+public:
+    void activate() noexcept {
+        reset();
+        auto n=serial_.load(std::memory_order_relaxed);
+        while(n!=std::numeric_limits<std::uint64_t>::max()) {
+            if(serial_.compare_exchange_weak(n,n+1,std::memory_order_relaxed)) {
+                publication_=n+1;return;
+            }
+        }
+    }
+    void reset() noexcept {publication_=0;version_=1;value_={};}
+    std::uint64_t publication()const noexcept{return publication_;}
+    std::uint64_t version()const noexcept{return version_;}
+    const LiveFxAppearance& value()const noexcept{return value_;}
+    bool publish(std::uint64_t publication,std::uint64_t version,const LiveFxAppearance& value) noexcept {
+        if(!publication_||publication!=publication_||version!=version_||
+           version_==std::numeric_limits<std::uint64_t>::max()||!value.valid())return false;
+        value_=value;++version_;return true;
+    }
+private:
+    inline static std::atomic<std::uint64_t> serial_{0};
+    std::uint64_t publication_=0,version_=1;
+    LiveFxAppearance value_{};
 };
 } // namespace aiverse::fx
