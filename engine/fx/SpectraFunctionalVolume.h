@@ -160,6 +160,11 @@ public:
         if(!ready_||!volume::bounded(world,1e7f)||!volume::between(seconds,0,kMaxTime)||!volume::between(level,0,3))return false;
         out=evaluateContinuous(world,seconds,level);return true;
     }
+    // Single field traversal; filtered coefficients, not the two-tier optical blend.
+    bool sampleFiltered(float3 world,float seconds,float level,Sample& out)const{
+        if(!ready_||!volume::bounded(world,1e7f)||!volume::between(seconds,0,kMaxTime)||!volume::between(level,0,3))return false;
+        out=evaluate(world,seconds,level);return true;
+    }
     // CPU reference emission/absorption with caller-provided ray interval.
     // Optional bounded single scattering; no acceleration structure or GPU claim.
     bool march(float3 eye,float3 direction,float nearDistance,float farDistance,
@@ -169,7 +174,7 @@ public:
     }
     bool marchContinuous(float3 eye,float3 direction,float nearDistance,float farDistance,
                float seconds,float level,uint32_t steps,float extinction,
-               volume::RayResult& out,const Lighting& light={}) const {
+               volume::RayResult& out,const Lighting& light={},bool filtered=false) const {
         if(!light.valid()||!ready_||!volume::bounded(eye,1e7f)||!volume::bounded(direction,1e6f)||
            !volume::between(nearDistance,0,1e6f)||!volume::between(farDistance,nearDistance,1e6f)||
            !volume::between(seconds,0,kMaxTime)||!volume::between(level,0,3)||steps==0||steps>256||
@@ -181,12 +186,12 @@ public:
         float trans=1;
         for(uint32_t i=0;i<steps&&trans>1e-4f;++i){
             const auto p=eye+direction*(nearDistance+(float(i)+.5f)*ds);
-            const auto s=evaluateContinuous(p,seconds,level);
+            const auto s=filtered?evaluate(p,seconds,level):evaluateContinuous(p,seconds,level);
             const float sigma=s.density*extinction;
             const float opacity=-std::expm1(-sigma*ds);
             const float integral=sigma>1e-6f?opacity/sigma:ds;
             const auto scatter=scatteringSource(light,p,direction,s.scatteringDensity*extinction,extinction,
-                [&](float3 q){return evaluateContinuous(q,seconds,std::min(level,1.f)).density;});
+                [&](float3 q){return (filtered?evaluate(q,seconds,std::min(level,1.f)):evaluateContinuous(q,seconds,std::min(level,1.f))).density;});
             result.radiance=result.radiance+(s.emission+scatter)*(integral*trans);
             trans*=1-opacity;++result.steps;
         }
@@ -207,7 +212,7 @@ private:
         result.velocity=a.velocity+(b.velocity-a.velocity)*blend;
         return result;
     }
-    Sample evaluate(float3 world,float seconds,uint32_t detail)const{
+    Sample evaluate(float3 world,float seconds,float detail)const{
         Sample out;
         const float t=seconds*def_.timeScale+def_.timeOffset;
         const auto maskPos=(world-def_.origin-def_.drift*t)*(1.f/def_.scale);
@@ -221,9 +226,10 @@ private:
         for(size_t i=0;i<def_.count;++i){
             const Part& f=def_.parts[i];
             float a=0;
-            if(f.minDetail>detail||!f.age(t,a))continue;
+            const float activation=f.minDetail==0?1.f:detailFade(detail,float(f.minDetail-1));
+            if(activation<=0||!f.age(t,a))continue;
             const float u=a/f.duration,sz=f.size.at(u);
-            const float strength=global*f.strength.at(u);
+            const float strength=global*f.strength.at(u)*activation;
             if(strength<=0)continue;
             const auto q=p-f.center-f.drift*a-f.acceleration*(.5f*a*a);
             const float3 r=f.radius*sz;
@@ -250,7 +256,7 @@ private:
                 n.z-=f.bend*h*std::cos(phase*.83f);
                 if(f.warp>0&&detail>0){
                     const float3 wp{n.x*1.7f+seed,n.y*3.1f-t*2.7f,n.z*1.7f};
-                    const float amp=f.warp*h;
+                    const float amp=detailFade(detail,0)*f.warp*h;
                     n.x-=amp*(2*volume::volumeNoise(wp)-1);
                     n.z-=amp*(2*volume::volumeNoise(wp+float3{19,7,3})-1);
                 }
@@ -266,10 +272,10 @@ private:
             if(f.noise>0&&detail>0){
                 const auto np=n*f.frequency+float3{seed,seed*.73f-t*2.7f,seed*.31f};
                 float v=volume::volumeNoise(np);
-                if(detail>=2)v=.7f*v+.3f*volume::volumeNoise(np*2.1f);
-                if(detail>=3)v=.85f*v+.15f*volume::volumeNoise(np*4.3f);
+                if(detail>1)v=detailMix(v,volume::volumeNoise(np*2.1f),.3f*detailFade(detail,1));
+                if(detail>2)v=detailMix(v,volume::volumeNoise(np*4.3f),.15f*detailFade(detail,2));
                 // Erode weak regions near the surface, preserve the hot connected core.
-                const float erosion=f.noise*(1-support)*std::clamp((.55f-v)*2,0.f,1.f);
+                const float erosion=detailFade(detail,0)*f.noise*(1-support)*std::clamp((.55f-v)*2,0.f,1.f);
                 w*=std::max(0.f,1-erosion);
             }
             w*=maskWeight(maskPos,t,f.maskBits&~def_.globalMaskBits);
