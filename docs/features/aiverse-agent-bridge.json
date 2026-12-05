@@ -35,7 +35,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 7: existing authenticated Texture proposals carry binary LPIMG1 sets; local agent packer and generated plugin skill document the format. No transport change; device acceptance pending.",
+      "note": "Stage 8: authenticated ShaderGraph proposals select existing material compiler/renderer owner and common preview transaction. Deployment, GPU and all-platform acceptance pending.",
       "evidence": []
     },
     "architecture": {
