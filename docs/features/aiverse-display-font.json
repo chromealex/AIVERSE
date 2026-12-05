@@ -4,23 +4,121 @@
   "owner": "build",
   "changed_paths": [
     "docs/agent-handoffs/aiverse-display-font.md",
-    "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
-    "docs/evidence/aiverse-display-font-20261205.json",
-    "docs/evidence/aiverse-display-font-20261205.log.txt",
+    "docs/evidence/aiverse-display-font-20261205b.json",
+    "docs/evidence/aiverse-display-font-20261205b.log.txt",
     "docs/features/aiverse-display-font.json",
     "site/_brand.html",
-    "site/brand/fonts/LICENSE.txt",
+    "site/brand/fonts/aiverse_core-black-italic.ttf",
+    "site/brand/fonts/aiverse_core-black-italic.woff2",
+    "site/brand/fonts/aiverse_core-black.ttf",
+    "site/brand/fonts/aiverse_core-black.woff2",
+    "site/brand/fonts/aiverse_core-bold-italic.ttf",
+    "site/brand/fonts/aiverse_core-bold-italic.woff2",
+    "site/brand/fonts/aiverse_core-bold.ttf",
+    "site/brand/fonts/aiverse_core-bold.woff2",
     "site/brand/fonts/aiverse_core-display-bold.ttf",
     "site/brand/fonts/aiverse_core-display-bold.woff2",
+    "site/brand/fonts/aiverse_core-light-italic.ttf",
+    "site/brand/fonts/aiverse_core-light-italic.woff2",
+    "site/brand/fonts/aiverse_core-light.ttf",
+    "site/brand/fonts/aiverse_core-light.woff2",
+    "site/brand/fonts/aiverse_core-regular-italic.ttf",
+    "site/brand/fonts/aiverse_core-regular-italic.woff2",
+    "site/brand/fonts/aiverse_core-regular.ttf",
+    "site/brand/fonts/aiverse_core-regular.woff2",
+    "site/brand/fonts/aiverse_core-thin-italic.ttf",
+    "site/brand/fonts/aiverse_core-thin-italic.woff2",
+    "site/brand/fonts/aiverse_core-thin.ttf",
+    "site/brand/fonts/aiverse_core-thin.woff2",
+    "site/brand/fonts/aiverse_cyr-black-italic.ttf",
+    "site/brand/fonts/aiverse_cyr-black-italic.woff2",
+    "site/brand/fonts/aiverse_cyr-black.ttf",
+    "site/brand/fonts/aiverse_cyr-black.woff2",
+    "site/brand/fonts/aiverse_cyr-bold-italic.ttf",
+    "site/brand/fonts/aiverse_cyr-bold-italic.woff2",
+    "site/brand/fonts/aiverse_cyr-bold.ttf",
+    "site/brand/fonts/aiverse_cyr-bold.woff2",
     "site/brand/fonts/aiverse_cyr-display-bold.ttf",
     "site/brand/fonts/aiverse_cyr-display-bold.woff2",
+    "site/brand/fonts/aiverse_cyr-light-italic.ttf",
+    "site/brand/fonts/aiverse_cyr-light-italic.woff2",
+    "site/brand/fonts/aiverse_cyr-light.ttf",
+    "site/brand/fonts/aiverse_cyr-light.woff2",
+    "site/brand/fonts/aiverse_cyr-regular-italic.ttf",
+    "site/brand/fonts/aiverse_cyr-regular-italic.woff2",
+    "site/brand/fonts/aiverse_cyr-regular.ttf",
+    "site/brand/fonts/aiverse_cyr-regular.woff2",
+    "site/brand/fonts/aiverse_cyr-thin-italic.ttf",
+    "site/brand/fonts/aiverse_cyr-thin-italic.woff2",
+    "site/brand/fonts/aiverse_cyr-thin.ttf",
+    "site/brand/fonts/aiverse_cyr-thin.woff2",
+    "site/brand/fonts/aiverse_digits-black-italic.ttf",
+    "site/brand/fonts/aiverse_digits-black-italic.woff2",
+    "site/brand/fonts/aiverse_digits-black.ttf",
+    "site/brand/fonts/aiverse_digits-black.woff2",
+    "site/brand/fonts/aiverse_digits-bold-italic.ttf",
+    "site/brand/fonts/aiverse_digits-bold-italic.woff2",
+    "site/brand/fonts/aiverse_digits-bold.ttf",
+    "site/brand/fonts/aiverse_digits-bold.woff2",
     "site/brand/fonts/aiverse_digits-display-bold.ttf",
     "site/brand/fonts/aiverse_digits-display-bold.woff2",
+    "site/brand/fonts/aiverse_digits-light-italic.ttf",
+    "site/brand/fonts/aiverse_digits-light-italic.woff2",
+    "site/brand/fonts/aiverse_digits-light.ttf",
+    "site/brand/fonts/aiverse_digits-light.woff2",
+    "site/brand/fonts/aiverse_digits-regular-italic.ttf",
+    "site/brand/fonts/aiverse_digits-regular-italic.woff2",
+    "site/brand/fonts/aiverse_digits-regular.ttf",
+    "site/brand/fonts/aiverse_digits-regular.woff2",
+    "site/brand/fonts/aiverse_digits-thin-italic.ttf",
+    "site/brand/fonts/aiverse_digits-thin-italic.woff2",
+    "site/brand/fonts/aiverse_digits-thin.ttf",
+    "site/brand/fonts/aiverse_digits-thin.woff2",
+    "site/brand/fonts/aiverse_full-black-italic.ttf",
+    "site/brand/fonts/aiverse_full-black-italic.woff2",
+    "site/brand/fonts/aiverse_full-black.ttf",
+    "site/brand/fonts/aiverse_full-black.woff2",
+    "site/brand/fonts/aiverse_full-bold-italic.ttf",
+    "site/brand/fonts/aiverse_full-bold-italic.woff2",
+    "site/brand/fonts/aiverse_full-bold.ttf",
+    "site/brand/fonts/aiverse_full-bold.woff2",
     "site/brand/fonts/aiverse_full-display-bold.ttf",
     "site/brand/fonts/aiverse_full-display-bold.woff2",
+    "site/brand/fonts/aiverse_full-light-italic.ttf",
+    "site/brand/fonts/aiverse_full-light-italic.woff2",
+    "site/brand/fonts/aiverse_full-light.ttf",
+    "site/brand/fonts/aiverse_full-light.woff2",
+    "site/brand/fonts/aiverse_full-regular-italic.ttf",
+    "site/brand/fonts/aiverse_full-regular-italic.woff2",
+    "site/brand/fonts/aiverse_full-regular.ttf",
+    "site/brand/fonts/aiverse_full-regular.woff2",
+    "site/brand/fonts/aiverse_full-thin-italic.ttf",
+    "site/brand/fonts/aiverse_full-thin-italic.woff2",
+    "site/brand/fonts/aiverse_full-thin.ttf",
+    "site/brand/fonts/aiverse_full-thin.woff2",
+    "site/brand/fonts/aiverse_lat-black-italic.ttf",
+    "site/brand/fonts/aiverse_lat-black-italic.woff2",
+    "site/brand/fonts/aiverse_lat-black.ttf",
+    "site/brand/fonts/aiverse_lat-black.woff2",
+    "site/brand/fonts/aiverse_lat-bold-italic.ttf",
+    "site/brand/fonts/aiverse_lat-bold-italic.woff2",
+    "site/brand/fonts/aiverse_lat-bold.ttf",
+    "site/brand/fonts/aiverse_lat-bold.woff2",
     "site/brand/fonts/aiverse_lat-display-bold.ttf",
     "site/brand/fonts/aiverse_lat-display-bold.woff2",
+    "site/brand/fonts/aiverse_lat-light-italic.ttf",
+    "site/brand/fonts/aiverse_lat-light-italic.woff2",
+    "site/brand/fonts/aiverse_lat-light.ttf",
+    "site/brand/fonts/aiverse_lat-light.woff2",
+    "site/brand/fonts/aiverse_lat-regular-italic.ttf",
+    "site/brand/fonts/aiverse_lat-regular-italic.woff2",
+    "site/brand/fonts/aiverse_lat-regular.ttf",
+    "site/brand/fonts/aiverse_lat-regular.woff2",
+    "site/brand/fonts/aiverse_lat-thin-italic.ttf",
+    "site/brand/fonts/aiverse_lat-thin-italic.woff2",
+    "site/brand/fonts/aiverse_lat-thin.ttf",
+    "site/brand/fonts/aiverse_lat-thin.woff2",
     "site/i18n/de.json",
     "site/i18n/en.json",
     "site/i18n/es.json",
@@ -34,10 +132,15 @@
     "tests/site_brandbook.py",
     "tools/branding/font/README.md",
     "tools/branding/font/build_font.py",
+    "tools/branding/font/caps.py",
+    "tools/branding/font/core.py",
     "tools/branding/font/geom.py",
     "tools/branding/font/glyphs.py",
-    "tools/branding/font/grid.py",
-    "tools/branding/font/proof.py"
+    "tools/branding/font/kerning.py",
+    "tools/branding/font/lower.py",
+    "tools/branding/font/proof.py",
+    "tools/branding/font/symbols.py",
+    "tools/site/build.py"
   ],
   "traits": {
     "editable": false,
@@ -48,15 +151,15 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Display Bold with Latin and Cyrillic capitals, tabular figures and punctuation; five subset files as TTF and WOFF2.",
+      "note": "Thin, Light, Regular, Bold and Black with italics: Latin and Cyrillic upper and lower case, figures, symbols, arrows, accents; five subsets as TTF and WOFF2.",
       "evidence": [
         "tools/branding/font/glyphs.py",
-        "site/brand/fonts/aiverse_core-display-bold.ttf"
+        "site/brand/fonts/aiverse_full-regular.ttf"
       ]
     },
     "architecture": {
       "status": "pass",
-      "note": "Glyphs are code built from the wordmark outlines and rules; the brand page reuses the existing localized template and build.",
+      "note": "Glyphs are code built from the wordmark outlines and rules (core, caps, lower, symbols); weights from stroke parameters, kerning from outlines; brand page reuses the localized template and site build.",
       "evidence": [
         "tools/branding/font/README.md",
         "tools/site/build.py"
@@ -99,14 +202,14 @@
     },
     "performance": {
       "status": "pass",
-      "note": "The core WOFF2 is 3.3 KB and loads only on the brand page with font-display swap.",
+      "note": "The core WOFF2 is 14-17 KB per style and loads only on the brand page with font-display swap; ZIPs are downloaded on request.",
       "evidence": [
         "site/_brand.html"
       ]
     },
     "platforms": {
       "status": "pass",
-      "note": "Rendered in Chromium (Playwright) at desktop and mobile widths in RU and JA; FreeType proofs of every glyph.",
+      "note": "Rendered in Chromium (Playwright) with kerning at desktop and mobile widths in RU and EN, all ten styles; FreeType proofs of every glyph.",
       "evidence": [
         "docs/agent-handoffs/aiverse-display-font.md"
       ]
@@ -133,9 +236,9 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Nine locales, 17 downloads per locale, font names, licence and subset code points; rebuild is byte-identical.",
+      "note": "Nine locales, 12 downloads per locale, 100 font files: names, licence and subset code points; five ZIPs; rebuild byte-identical.",
       "evidence": [
-        "docs/evidence/aiverse-display-font-20261205.json",
+        "docs/evidence/aiverse-display-font-20261205b.json",
         "tests/site_brandbook.py"
       ]
     },
@@ -148,7 +251,7 @@
     },
     "documentation": {
       "status": "pass",
-      "note": "Design rules, build and file table.",
+      "note": "Rules, weights, subsets, modules and build.",
       "evidence": [
         "tools/branding/font/README.md",
         "site/brand/fonts/LICENSE.txt"
@@ -158,7 +261,7 @@
       "status": "pass",
       "note": "Brand page section in nine locales built with the site builder and checked; Pages publication follows main.",
       "evidence": [
-        "docs/evidence/aiverse-display-font-20261205.json",
+        "docs/evidence/aiverse-display-font-20261205b.json",
         "docs/agent-handoffs/aiverse-display-font.md"
       ]
     }
@@ -170,6 +273,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/aiverse-display-font-20261205.json"
+    "docs/evidence/aiverse-display-font-20261205.json",
+    "docs/evidence/aiverse-display-font-20261205b.json"
   ]
 }
