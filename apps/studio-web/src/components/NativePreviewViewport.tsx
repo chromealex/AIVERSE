@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, useImperativeHandle, type PointerEvent, type Ref } from 'react';
 import { invoke, nativeConnected } from '../bridge';
 import type { StudioPreviewCamera, StudioPreviewPick, StudioPreviewInputSample, StudioPreviewTouch, StudioPreviewPad, StudioNavigationDevices } from '../types';
-import { previewCamera, previewExtent, previewPickPoint, focusPreview, previewMotionMs, previewIdleMs, previewPollDelay } from './nativePreviewLogic';
+import { previewCamera, previewPickPoint, focusPreview, previewMotionMs, previewIdleMs, previewPollDelay } from './nativePreviewLogic';
+import { qualityExtent, shouldSubmitPreview, type PreviewQuality } from '../nativePreviewQuality';
 import './NativePreviewViewport.css';
 
 export interface NativePreviewController {
@@ -46,6 +47,11 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
   const [status,setStatus]=useState('Waiting for native preview');
   const [revision,setRevision]=useState(0);
   const [ortho,setOrtho]=useState(camera.current.ortho);
+  const [quality,setQuality]=useState<PreviewQuality>('balanced');
+  const [autoRefresh,setAutoRefresh]=useState(true);
+  const [frameSize,setFrameSize]=useState('');
+  const qualityRef=useRef<PreviewQuality>('balanced');
+  const autoRefreshRef=useRef(true);
   const [bindingKeys,setBindingKeys]=useState<string[]>([]);
   const [deviceBindings,setDeviceBindings]=useState<StudioNavigationDevices|undefined>();
   const inspectionRef=useRef<StudioPreviewPick|null>(null);
@@ -55,14 +61,14 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
     const node=area.current;if(!node)return;
     let intersecting=true;
     const visibility=()=>setVisible(intersecting&&!document.hidden);
-    const resize=()=>{const r=node.getBoundingClientRect();extent.current=previewExtent(r.width,r.height);};
+    const resize=()=>{const r=node.getBoundingClientRect();extent.current={width:r.width,height:r.height};};
     const ro=new ResizeObserver(resize);ro.observe(node);resize();
     const io=new IntersectionObserver(entries=>{intersecting=entries.some(e=>e.isIntersecting);visibility();});
     io.observe(node);document.addEventListener('visibilitychange',visibility);visibility();
     return()=>{ro.disconnect();io.disconnect();document.removeEventListener('visibilitychange',visibility);};
   },[]);
   useEffect(()=>{
-    displayed.current=null;setPicked('');setInspection(null);setImage('');setBindingKeys([]);setDeviceBindings(undefined);
+    displayed.current=null;setPicked('');setInspection(null);setImage('');setFrameSize('');setBindingKeys([]);setDeviceBindings(undefined);
     inputQueue.current=[];keys.current.clear();buttons.current=0;drag.current=null;touches.current.clear();padIndex.current=null;
     if(!project||!visible)return;
     if(!nativeConnected()){setStatus('Native Studio required');return;}
@@ -85,7 +91,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
         if(frame.ready&&frame.ticket===ticket){
           ticket=undefined;
           if(frame.error){
-            displayed.current=null;imageKey=undefined;setImage('');setStatus(frame.error);
+            displayed.current=null;imageKey=undefined;setImage('');setFrameSize('');setStatus(frame.error);
             retryAt=performance.now()+previewIdleMs;
           }else if(frame.ticket&&frame.generation&&frame.width&&frame.height&&
                    (frame.url?.startsWith('data:image/png;base64,')||
@@ -95,10 +101,11 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
             displayed.current={session:id,ticket:frame.ticket,generation:frame.generation,
               width:frame.width,height:frame.height,version:submittedVersion};
             if(frame.url)setImage(frame.url);
+            setFrameSize(frame.width+' × '+frame.height);
             imageKey=frame.imageKey;lastFrameAt=performance.now();retryAt=0;setStatus('');
             setInspection(previous=>previous?.objectId===frame.selection?previous:null);
           }else{
-            displayed.current=null;imageKey=undefined;setImage('');setStatus('Invalid native preview frame');
+            displayed.current=null;imageKey=undefined;setImage('');setFrameSize('');setStatus('Invalid native preview frame');
             retryAt=performance.now()+previewIdleMs;
           }
         }else if(before&&displayed.current===before&&frame.current===false&&!frame.pending){
@@ -146,19 +153,19 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
           if(appliedVersion!==cameraVersion.current){schedule();return;}
         }
         const now=performance.now(),motion=moving();
-        const desired=previewExtent(extent.current.width,extent.current.height,motion);
+        const desired=qualityExtent(extent.current.width,extent.current.height,motion,qualityRef.current);
         const shown=displayed.current;
         const needsFrame=!shown||shown.version!==appliedVersion||
           shown.width!==desired.width||shown.height!==desired.height;
         // Hold unchanged images under the pointer for frame-scoped picking.
         // Idle refresh otherwise keeps animated content/asset changes visible.
-        if(now>=retryAt&&(needsFrame||(!hovered.current&&now-lastFrameAt>=previewIdleMs))){
+        if(shouldSubmitPreview(now,retryAt,needsFrame,autoRefreshRef.current,hovered.current,lastFrameAt,previewIdleMs)){
           const result=await invoke('studio.previewSession.submit',{session:id,...desired});
           if(stopped)return;
           if(result.accepted&&result.ticket){ticket=result.ticket;submittedVersion=appliedVersion;}
         }
         schedule(!!ticket);
-      }catch(e){if(!stopped){setImage('');imageKey=undefined;setStatus(errorText(e));stop();}}
+      }catch(e){if(!stopped){setImage('');setFrameSize('');imageKey=undefined;setStatus(errorText(e));stop();}}
     };
     setStatus('Loading native preview…');
     void (async()=>{
@@ -310,6 +317,19 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
       <button type="button" className="au-button au-button--sm" onClick={focus} disabled={!inspection?.focus}>Focus{bindingKeys.length===7?' ('+bindingKeys[6]+')':''}</button>
       <button type="button" className="au-button au-button--sm" onClick={()=>change(previewCamera(initialCamera))}>Reset</button>
       <button type="button" className="au-button au-button--sm" onClick={()=>setRevision(v=>v+1)}>Reload</button>
+    </div>
+    <div className="native-preview__quality">
+      <label>Quality <select aria-label={title+' preview quality'} value={quality} onChange={e=>{
+        const next=e.currentTarget.value as PreviewQuality;qualityRef.current=next;setQuality(next);
+      }}>
+        <option value="performance">Performance</option>
+        <option value="balanced">Balanced</option>
+        <option value="detail">Detail</option>
+      </select></label>
+      <label title="Refresh unchanged views periodically"><input type="checkbox" checked={autoRefresh} onChange={e=>{
+        autoRefreshRef.current=e.currentTarget.checked;setAutoRefresh(e.currentTarget.checked);
+      }}/> Live refresh</label>
+      {frameSize&&<small title="Last displayed native frame resolution">{frameSize} px</small>}
     </div>
     <div ref={area} className="native-preview__area" tabIndex={0} aria-label={title+' camera controls'}
       onContextMenu={e=>{e.preventDefault();e.stopPropagation();}} onPointerDown={down} onPointerMove={move}
