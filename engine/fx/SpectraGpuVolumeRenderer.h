@@ -26,6 +26,7 @@ struct RenderSettings {
     float scatterFill=0; // artistic volume-light visibility remap
     uint32_t adaptiveHotWeight=0; // 0 legacy; 1..8 fixed ray bins for functional/hybrid
     functional::ScreenQualityPolicy screenQuality{};
+    bool filteredContinuousLod=false; // opt-in single traversal, not optical crossfade
     // Optional caller-owned state, unique to this effect/view pair.
     functional::ScreenQualityState* screenQualityState=nullptr;
     functional::TimingQualityPolicy timingQuality{};
@@ -186,7 +187,7 @@ private:
         std::array<render::float4,10+functional::kMaxParts*8> packed{};
         const size_t transportBase=gas?7u:2u;
         const size_t headerCount=transportBase+3u;
-        packed[0]={float(program.count),float(program.maskCount),float(program.globalMaskBits),program.time};
+        packed[0]={float(program.count),float(program.maskCount),float(program.globalMaskBits|(settings.filteredContinuousLod?65536u:0u)),program.time};
         packed[1]={program.detailLevel,size.x,size.y,size.z};
         if(gas){
             packed[2]={gas->origin.x,gas->origin.y,gas->origin.z,gas->cellSize};
