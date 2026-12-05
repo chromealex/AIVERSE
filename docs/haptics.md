@@ -128,6 +128,13 @@ JSON object).
 - Actor / FPS client (`apps/fps/client.cpp`): local character damage and shots, the driven vehicle's
   telemetry with a local authority (a remote client has no telemetry), settings in the InputFlow window.
 
+## Device acceptance probe
+
+`AIVERSE_HAPTICS_PROBE=1` (Android: `adb shell setprop debug.aiverse.env0 AIVERSE_HAPTICS_PROBE=1` before
+launch) makes the game client log the backend and the devices it sees (`haptics: probe ...`,
+`haptics: device ...`) and play the built-in `explosion` on all of them once. Check the phone side with
+`adb shell dumpsys vibrator_manager` (recent vibrations list the package).
+
 ## Tests
 
 `haptics` (`tests/haptics_tests.cpp`: envelopes, motor mapping, waveforms, config / settings validation,

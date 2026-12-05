@@ -283,14 +283,28 @@ void GameClient::loadHaptics() {
         const int kind = game::script::simEventType(config.rules[i].event);
         if (kind >= 0) hapticSimRules_[uint16_t(kind)].push_back(i);
     }
-    std::ifstream f(platform::userDataDir() + "/haptics.cfg");
-    if (!f) return;
-    try {
-        hp::Settings s;
-        if (hp::parseSettings(Json::parse(std::string(std::istreambuf_iterator<char>(f), {})), s, &err)) hp::system().setSettings(s);
-        else std::fprintf(stderr, "haptics.cfg: %s\n", err.c_str());
-    } catch (const std::exception& e) {
-        std::fprintf(stderr, "haptics.cfg: %s\n", e.what());
+    if (std::ifstream f(platform::userDataDir() + "/haptics.cfg"); f) {
+        try {
+            hp::Settings s;
+            if (hp::parseSettings(Json::parse(std::string(std::istreambuf_iterator<char>(f), {})), s, &err)) hp::system().setSettings(s);
+            else std::fprintf(stderr, "haptics.cfg: %s\n", err.c_str());
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "haptics.cfg: %s\n", e.what());
+        }
+    }
+    // Device acceptance (AIVERSE_HAPTICS_PROBE=1; Android: setprop debug.aiverse.env0): list the devices the
+    // backend sees and play the built-in explosion on all of them once.
+    if (const char* probe = std::getenv("AIVERSE_HAPTICS_PROBE"); probe && *probe && std::string(probe) != "0") {
+        auto& h = hp::system();
+        const auto devices = h.devices();
+        std::fprintf(stderr, "haptics: probe backend=%s devices=%zu enabled=%d strength=%.2f\n", hp::detail::backend().name,
+                     devices.size(), int(h.settings().enabled), double(h.settings().strength));
+        for (const auto& d : devices)
+            std::fprintf(stderr, "haptics: device %d %s '%s' dual=%d amplitude=%d\n", d.index, d.kind == hp::DeviceKind::Phone ? "phone" : "gamepad",
+                         d.name.c_str(), int(d.dualMotor), int(d.amplitude));
+        h.play("explosion", 1, hp::Target::All);
+        std::fprintf(stderr, "haptics: probe played explosion: phone patterns=%llu motor calls=%llu\n",
+                     (unsigned long long)h.stats().patternCalls, (unsigned long long)h.stats().motorCalls);
     }
 }
 
