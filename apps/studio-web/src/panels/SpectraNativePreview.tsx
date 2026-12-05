@@ -142,7 +142,7 @@ export default function SpectraNativePreview({graph,projectPath,disabled=false,l
       // Remember an attempted invalid revision so it does not enter an
       // infinite loop while the user edits another node.
       lastLoadedGraph.current=graphSignature;
-      void invokePreview({action:'load',graph,gpuBirthRandom,gpuOwnedAllocation,expectedGeneration:state.generation}).then(async next=>{
+      void invokePreview({action:'load',graph,gpuBirthRandom,gpuOwnedAllocation,preserveTime:true,expectedGeneration:state.generation}).then(async next=>{
         if(closed)return;
         if(!next.ready || next.error) {
           setState(next);
