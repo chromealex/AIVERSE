@@ -335,6 +335,10 @@ private:
     std::shared_ptr<const world::RegionDormancyController> residencyController_;
     std::shared_ptr<const world::RegionLifecycleRuntime::GuardedPolicy> residencyPolicy_;
     uint32_t residencyRadius_=0,residencyBudget_=0;
+    // Host-local start gate: until the first admitted tick after a content
+    // reader is attached (process start or server restart), the prefetch
+    // ring is required too, so play starts with it loaded. Never saved.
+    bool residencyWarm_=false;
     RegionResidencyDiagnostics residencyDiagnostics_;
 
 };

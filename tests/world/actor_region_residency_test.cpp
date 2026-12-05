@@ -196,10 +196,10 @@ void testParkSaveRestore() {
 // save/restart in the middle and a snapshot rollback.
 void testSeamlessDrive(bool streamed) {
     auto res=make(true,streamed),ref=make(false,streamed);
-    // The reference may wait for collision whenever it needs it. After a
-    // (re)start the residency run may wait during a warm-up window of 120
-    // ticks while the prefetch ring loads; after that it must never refuse
-    // a tick while driving across region boundaries.
+    // The reference may wait for collision whenever it needs it. The
+    // residency run waits only before its first tick after a (re)start (the
+    // host start gate loads the prefetch ring too: a loading screen, no game
+    // time passes); after that it must never refuse a tick.
     uint32_t warmUntil=0,warmupStalls=0;
     std::vector<uint32_t> stallTicks;
     auto run=[&](Simulation& sim,bool measured)->uint32_t{
@@ -213,7 +213,7 @@ void testSeamlessDrive(bool streamed) {
         return refused;
     };
     uint32_t stalls=0;
-    if(streamed){stepWaiting(*res);stepWaiting(*ref);warmUntil=res->tick()+120;}   // initial load
+    if(streamed){stepWaiting(*res);stepWaiting(*ref);warmUntil=0;}   // initial load: start gate
     else{stepChecked(*res);stepChecked(*ref);}
     uint32_t seq=1;
     send(*res,seq,0,actor::Action::Interact);send(*ref,seq,0,actor::Action::Interact);++seq;
@@ -238,7 +238,7 @@ void testSeamlessDrive(bool streamed) {
             AIVERSE_TEST_CHECK(restarted->checksum()==res->checksum());
             res=std::move(restarted);
             // A restarted server reloads its collision before the first tick.
-            if(streamed){send(*res,seq,1000);send(*ref,seq,1000);++seq;stepWaiting(*res);run(*ref,false);warmUntil=res->tick()+120;}
+            if(streamed){send(*res,seq,1000);send(*ref,seq,1000);++seq;stepWaiting(*res);run(*ref,false);}
         }
         send(*res,seq,1000);send(*ref,seq,1000);++seq;
         stalls+=run(*res,true);run(*ref,false);
