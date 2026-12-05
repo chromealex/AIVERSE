@@ -1,0 +1,193 @@
+{
+  "schema": 1,
+  "id": "world-region-residency",
+  "owner": "World region lifecycle",
+  "changed_paths": [
+    "engine/world/RegionResidencyConfig.h",
+    "engine/world/RegionEcsBridge.h",
+    "engine/world/RegionColdStore.h",
+    "engine/world/RegionLifecycleRuntime.h",
+    "engine/world/CollisionStream.h",
+    "engine/world/CollisionStream.cpp",
+    "engine/actor/ActorRegionResidency.cpp",
+    "engine/actor/ActorModule.h",
+    "engine/actor/ActorModule.cpp",
+    "engine/actor/ActorRegionOwnership.cpp",
+    "engine/actor/ActorVehicles.cpp",
+    "engine/actor/ActorStreaming.cpp",
+    "engine/actor/CMakeLists.txt",
+    "CMakeLists.txt",
+    "tests/world/actor_region_residency_test.cpp",
+    "apps/editor/core/WorldPersistenceOps.cpp",
+    "apps/studio-native/StudioTools.h",
+    "apps/studio-web/src/panels/WorldPersistencePanel.tsx",
+    "apps/studio-web/src/types.ts",
+    "tools/studio/test_world_persistence_panel.py",
+    "tests/world/world_persistence_mcp_test.py",
+    "skills/world/aiverse-region-lifecycle/SKILL.md",
+    "docs/devlog/systems.json",
+    "docs/evidence/world-region-residency-ed6438eb0.json",
+    "docs/evidence/world-region-residency-ed6438eb0.log.txt",
+    "docs/capability-status.json"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Implemented and verified on Mac.",
+      "evidence": [
+        "engine/actor/ActorRegionResidency.cpp",
+        "engine/actor/ActorStreaming.cpp",
+        "engine/world/RegionColdStore.h",
+        "docs/evidence/world-region-residency-ed6438eb0.json"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Reuses RegionDormancyController, RegionLifecycleRuntime, RegionEntityLedger and CollisionStream; no second solver, no genre code. Selector reads only ECS state at the start of the fixed tick.",
+      "evidence": [
+        "engine/actor/ActorRegionResidency.cpp",
+        "engine/world/CollisionStream.cpp"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "rules.regionOwnership.residency; ActorHost::residencyRadius/residencyDiagnostics/residencyParkable; RegionDormancyController::enableDormantAnchors; CollisionStream::prepareRegions(required,prefetch); RegionResidencyConfig.h.",
+      "evidence": [
+        "engine/actor/ActorModule.h",
+        "engine/world/RegionResidencyConfig.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "W1.40 section in the region lifecycle skill.",
+      "evidence": [
+        "skills/world/aiverse-region-lifecycle/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "pass",
+      "note": "world_region_residency_get/validate/set exercised over MCP stdio (world_persistence_mcp_stdio passed on Mac at ed6438eb0).",
+      "evidence": [
+        "apps/editor/core/WorldPersistenceOps.cpp",
+        "tests/world/world_persistence_mcp_test.py",
+        "docs/evidence/world-region-residency-ed6438eb0.json"
+      ]
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Region residency section in the World Persistence Simulation tab; tsc --noEmit and the source contract test pass. Not exercised in a live native Studio session yet.",
+      "evidence": [
+        "apps/studio-web/src/panels/WorldPersistencePanel.tsx",
+        "tools/studio/test_world_persistence_panel.py"
+      ]
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "The Region residency section shows the normalized authored policy and the restart warning; not exercised in a live Studio session yet.",
+      "evidence": [
+        "apps/studio-web/src/panels/WorldPersistencePanel.tsx"
+      ]
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "Native save + fresh-process restart and snapshot rollback restore parked payloads, identities and owners (actor_region_residency_test); authority_world_persistence regression passes. The portable authority WAL projection refuses residency worlds (fails closed) and is follow-up work.",
+      "evidence": [
+        "tests/world/actor_region_residency_test.cpp",
+        "docs/evidence/world-region-residency-ed6438eb0.json"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Fixed-tick host policy, no authored graph.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Selector cost is O(live identities + observers x dormant cells) per tick; no timing recorded.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Mac (AppleClang Release) passed; Linux, Windows, Android and web not run.",
+      "evidence": [
+        "docs/evidence/world-region-residency-ed6438eb0.json"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new libraries; aiverse_fps already links aiverse_world/aiverse_pack.",
+      "evidence": [
+        "engine/actor/CMakeLists.txt"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "The feature and its tests run headless in the fixed tick.",
+      "evidence": [
+        "tests/world/actor_region_residency_test.cpp",
+        "docs/evidence/world-region-residency-ed6438eb0.json"
+      ]
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "The test fixtures are the only example; no project example yet.",
+      "evidence": [
+        "tests/world/actor_region_residency_test.cpp"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Mac Release at ed6438eb0: 17/17 CTests passed, including actor_region_residency_test (park/save/restart/rollback; static and streamed seamless drive of ~1500 m with a bot, gameplay projection equal to the all-resident reference on every tick, 5 parked, 5 region wakes, 0 refused ticks after the start gate) and the existing W1, FPS and world streaming tests.",
+      "evidence": [
+        "tests/world/actor_region_residency_test.cpp",
+        "docs/evidence/world-region-residency-ed6438eb0.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Initial plan and stage handoffs.",
+      "evidence": [
+        "docs/agent-handoffs/world-region-residency-initial.md",
+        "docs/agent-handoffs/world-region-residency-stage40a-2026-12-05.md",
+        "docs/agent-handoffs/world-region-residency-stage40b-2026-12-05.md",
+        "docs/agent-handoffs/world-region-residency-stage40c-2026-12-05.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Skill section and roadmap item.",
+      "evidence": [
+        "skills/world/aiverse-region-lifecycle/SKILL.md",
+        "docs/devlog/systems.json"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "No visible output; roadmap text only.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-region-lifecycle"
+    ],
+    "mcp_tools": [
+      "world_region_residency_get",
+      "world_region_residency_validate",
+      "world_region_residency_set"
+    ],
+    "studio_panels": [
+      "world_persistence"
+    ],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/world-region-residency-ed6438eb0.json"
+  ]
+}

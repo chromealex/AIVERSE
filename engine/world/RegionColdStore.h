@@ -133,12 +133,18 @@ inline void io(Archive& a,RegionColdStore& store) {
 
 template<class SimulationT>
 void registerRegionColdState(SimulationT& sim,
-                             RegionPositionReader position=regionTransformPosition) {
+                             RegionPositionReader position=regionTransformPosition,
+                             bool dormantAnchors=false) {
     if(!position)throw std::invalid_argument("region cold-state position reader is required");
     sim.template registerPersistentResource<RegionColdStore>(
         "aiverse.world.region_cold_store",RegionColdStore::kSchema);
     sim.template registerPersistentComponent<RegionDormant>(
         "aiverse.world.region_dormant",1);
+    // Only hosts that opted into anchors register the component, so the
+    // save schema of existing Transform-based hosts is unchanged.
+    if(dormantAnchors)
+        sim.template registerPersistentComponent<RegionDormantAnchor>(
+            "aiverse.world.region_dormant_anchor",1);
     sim.addPersistentLoadValidator("aiverse.world.region_cold_consistency",
         [position=std::move(position)](const World& world,std::string& error)->bool {
             const auto* cold=world.resourceConst<RegionColdStore>();
@@ -186,6 +192,7 @@ class RegionDormancyController {
         Entity entity{};
         RegionEntityId id=0;
         RegionColdRecord record;
+        Vec3 anchor{};
     };
     struct Decoded {
         Entity entity{};
@@ -194,6 +201,7 @@ class RegionDormancyController {
     };
     std::map<std::string,Adapter> adapters_;
     RegionPositionReader position_=regionTransformPosition;
+    bool anchors_=false;
 
     static bool reject(std::string* error,const char* message) {
         if(error)*error=message;
@@ -429,6 +437,12 @@ public:
         position_=std::move(position);
     }
     const RegionPositionReader& positionReader()const{return position_;}
+    // Opt-in for hosts whose canonical position lives inside a parked
+    // component: parking adds RegionDormantAnchor with the position read just
+    // before removal, waking removes it. The host position reader must
+    // return the anchor for dormant entities. Enable before installation.
+    void enableDormantAnchors(){anchors_=true;}
+    bool dormantAnchors()const{return anchors_;}
 
     template<class T>
     bool registerComponent(std::string name,uint32_t version=1) {
@@ -506,6 +520,7 @@ public:
             Prepared item;
             item.entity=entity;
             item.id=id;
+            item.anchor=*position_(world,entity);
             item.record.owner=owner;
             item.record.ownerRevision=ledger.find(id)->revision;
             for(const auto& [name,codec]:adapters_) {
@@ -545,6 +560,7 @@ public:
                 (void)blob;
                 adapters_.at(name).remove(world,item.entity);
             }
+            if(anchors_)world.add<RegionDormantAnchor>(item.entity,RegionDormantAnchor{item.anchor});
             world.add<RegionDormant>(item.entity,RegionDormant{});
         }
         store.parked_.swap(candidate.parked_);
@@ -688,6 +704,7 @@ public:
         }
         for(const auto& item:decoded) {
             world.remove<RegionDormant>(item.entity);
+            if(anchors_)world.remove<RegionDormantAnchor>(item.entity);
             store.parked_.erase(item.id);
         }
         return true;

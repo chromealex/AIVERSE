@@ -10,7 +10,8 @@
     "docs/motionweave.md",
     "engine/animation/TraversalPresentation.h",
     "engine/net/authority/Session.cpp",
-    "engine/net/authority/Session.h"
+    "engine/net/authority/Session.h",
+    "tests/fps/tests.cpp"
   ],
   "traits": {
     "editable": false,
@@ -65,8 +66,10 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Handoff states no save changes; network snapshot extension round trips not verified.",
-      "evidence": []
+      "note": "No save changes. Network snapshot extension: full and delta round trips and refusals passed on Mac (job 61, 75e25f8ff).",
+      "evidence": [
+        "docs/evidence/traversal-presentation-mac-75e25f8ff.log.txt"
+      ]
     },
     "graphs": {
       "status": "not_run",
@@ -82,8 +85,10 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "No platform run.",
-      "evidence": []
+      "note": "macOS (AppleClang, Release): fps and camera_behavior passed on 75e25f8ff. Windows, Linux, Android, web not run.",
+      "evidence": [
+        "docs/evidence/traversal-presentation-mac-75e25f8ff.log.txt"
+      ]
     },
     "dependencies": {
       "status": "not_run",
@@ -102,8 +107,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "No recorded test report (tools/agents/evidence.py) exists for this feature. The handoff ends with \"Tests not run. Combined verification follows the implementation batch at the user's request.\"",
-      "evidence": []
+      "note": "macOS Apple Silicon, Release, Mac job 61 on 75e25f8ff (sanitized log docs/evidence/traversal-presentation-mac-75e25f8ff.log.txt): ctest camera_behavior and fps passed 2/2. fps includes traversalSnapshots() (full and delta pose round trip, refusals); camera_behavior includes the TraversalPresentation envelope checks.\nNo evidence.py report yet.",
+      "evidence": [
+        "docs/evidence/traversal-presentation-mac-75e25f8ff.log.txt",
+        "tests/fps/tests.cpp",
+        "tests/render/camera_behavior.cpp"
+      ]
     },
     "handoff": {
       "status": "pass",
@@ -111,7 +120,8 @@
       "evidence": [
         "docs/agent-handoffs/traversal-presentation-initial.md",
         "docs/agent-handoffs/traversal-presentation-2026-12-04.md",
-        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md"
+        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md",
+        "docs/agent-handoffs/traversal-presentation-2026-12-05.md"
       ]
     },
     "documentation": {

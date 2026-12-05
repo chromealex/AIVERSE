@@ -946,6 +946,11 @@ void ScriptEngine::runCommand(Simulation& sim, const Command& in) {
     if (c.player >= gs.players.size()) return;
     auto& stock = gs.players[c.player].stock;
     for (auto& [r, a] : d.cost) if (r >= stock.size() || stock[r] < a) return;
+    if (!d.native.empty()) {   // handled by a project C++ module (rules nativeModules, NativeModule::scriptCommand)
+        if (!im.m.native().scriptCommand(im.m, sim, d.native, d, c)) return;
+        payScriptCommand(sim, st, d, c, slot);
+        return;
+    }
     im.enter(sim);
     lua_State* L = im.vm.L;
     lua_rawgeti(L, LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS);
@@ -977,6 +982,12 @@ void ScriptEngine::runCommand(Simulation& sim, const Command& in) {
     const bool accepted = !(lua_isboolean(L, -1) && !lua_toboolean(L, -1));
     lua_pop(L, 1);
     if (!accepted) return;
+    payScriptCommand(sim, st, d, c, slot);
+}
+
+// An accepted script command (Lua or native handler): its cost is paid and its cooldown starts.
+void ScriptEngine::payScriptCommand(Simulation& sim, ScriptStore& st, const ScriptCommandDef& d, const Command& c, size_t slot) {
+    auto& stock = impl_->m.state(sim).players[c.player].stock;
     for (auto& [r, a] : d.cost) stock[r] -= a;
     if (d.cooldown.raw > 0) {
         const size_t need = (sim.players().size() + 1) * commands_.size();

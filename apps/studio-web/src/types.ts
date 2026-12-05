@@ -392,6 +392,12 @@ export interface StudioSimulationLodConfig {
 export interface StudioSimulationLodSettings extends StudioSimulationLodConfig {
   authored:boolean;requiresRestart:boolean;
 }
+export interface StudioRegionResidencyConfig {
+  enabled:boolean;radius:number;maxTransitionsPerTick:number;
+}
+export interface StudioRegionResidencySettings extends StudioRegionResidencyConfig {
+  ownership:boolean;requiresRestart:boolean;
+}
 export interface StudioWorldOps {
   world_save_list:{params:Record<string,never>;result:{worlds:string[]}};
   world_save_create:{params:{world:string;seed:string};result:StudioWorldStatus};
