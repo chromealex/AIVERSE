@@ -6,8 +6,11 @@
     "apps/editor/core/WorldInspect.cpp",
     "docs/agent-handoffs/vehicle-suspension-surfaces-2026-12-05.md",
     "docs/agents/feature-policy.json",
+    "docs/capability-status.json",
     "docs/devlog/systems.json",
     "docs/driving.md",
+    "docs/evidence/v1-vehicles-mac-a87c3b06b.json",
+    "docs/evidence/v1-vehicles-mac-a87c3b06b.log.txt",
     "docs/features/vehicle-suspension-surfaces.json",
     "docs/fps.md",
     "docs/mechanics-packages.md",
@@ -89,11 +92,13 @@
       ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Body motion lives in existing VehicleState fields saved/hashed by kind 88, FPS save v10, grid RTS pools and region transfer; replay-from-save and rollback tests added (replayAndRollback, vehicleContactsAndSurfaces). Waiting for the Mac run.",
+      "status": "pass",
+      "note": "Body motion in existing VehicleState fields (kind 88, FPS save v10, grid pools, region transfer); replay from a saved record reproduces state and per-tick telemetry hashes, rollback after a mispredicted input converges, FPS mid-run save restores with identical checksums; driving/traffic save-rollback regressions pass.",
       "evidence": [
         "tests/libraries/vehicle_suspension_surfaces.inc",
-        "tests/fps/vehicles.inc"
+        "tests/fps/vehicles.inc",
+        "docs/evidence/v1-vehicles-mac-a87c3b06b.json",
+        "docs/evidence/v1-vehicles-mac-a87c3b06b.log.txt"
       ]
     },
     "graphs": {
@@ -103,16 +108,19 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Suspension: n wheels x at most 64 (typically 2-8) sub-steps of O(n) per suspended car per tick, no heap allocation (fixed arrays); telemetry is a fixed array in the step result. FPS per-wheel casts only for suspended types; car pairs O(n^2) over at most 32 typed vehicles and only with actor.vehicleCollisions. No measurement yet.",
+      "note": "Suspension: n wheels x at most 64 (typically 2-8) sub-steps of O(n) per suspended car per tick, no heap allocation (fixed arrays); telemetry is a fixed array in the step result. FPS per-wheel casts only for suspended types; car pairs O(n^2) over at most 32 typed vehicles and only with actor.vehicleCollisions. No measurement yet. Tests: the whole library suite runs in about 0.5 s on the Mac.",
       "evidence": [
         "engine/mechanics/VehicleControllers.h",
         "engine/actor/ActorVehicles.cpp"
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Portable header C++ with Fixed math; Mac build and tests requested through the owner's Mac queue.",
-      "evidence": []
+      "status": "pass",
+      "note": "Portable header C++ with Fixed math. Built and tested on macOS (Mac queue); Linux, Windows, Android and HTML5 not exercised for this change.",
+      "evidence": [
+        "docs/evidence/v1-vehicles-mac-a87c3b06b.json",
+        "docs/evidence/v1-vehicles-mac-a87c3b06b.log.txt"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -123,9 +131,10 @@
     },
     "headless": {
       "status": "pass",
-      "note": "Pure simulation code; the library and FPS tests run headless.",
+      "note": "Library and FPS tests run headless on the Mac.",
       "evidence": [
-        "tests/libraries/vehicle_suspension_surfaces.inc"
+        "docs/evidence/v1-vehicles-mac-a87c3b06b.json",
+        "docs/evidence/v1-vehicles-mac-a87c3b06b.log.txt"
       ]
     },
     "examples": {
@@ -137,11 +146,13 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "library_vehicles_sports (suspension, surfaces, telemetry, 30/60/120 Hz and stiff 20 Hz timestep, save replay and rollback, car pairs, JSON) and aiverse_fps tests vehicleContactsAndSurfaces; not built in the container (owner rule: C++ builds on the Mac).",
+      "status": "pass",
+      "note": "Mac (owner queue job, tested a87c3b06b): library_vehicles_sports and library_vehicles_sports_example 2/2, fps (vehicleContactsAndSurfaces, typedVehicles, raceMode) and actor_vehicle_region_group_test 2/2; aiverse_tests filters driving 131, traffic 31774, race 37, vehicle 9103 checks, 0 failed. Container: no C++ builds (owner rule).",
       "evidence": [
         "tests/libraries/vehicle_suspension_surfaces.inc",
-        "tests/fps/vehicles.inc"
+        "tests/fps/vehicles.inc",
+        "docs/evidence/v1-vehicles-mac-a87c3b06b.json",
+        "docs/evidence/v1-vehicles-mac-a87c3b06b.log.txt"
       ]
     },
     "handoff": {
@@ -174,5 +185,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/v1-vehicles-mac-a87c3b06b.json"
+  ]
 }

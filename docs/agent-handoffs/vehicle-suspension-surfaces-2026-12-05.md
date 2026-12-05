@@ -38,3 +38,21 @@ Risks: tolerance constants in the timestep test are derived, not measured; the F
 
 Next: Mac job `macjobs/queue/*-v1-vehicles-*.sh` builds `aiverse_library_vehicles_sports_tests` and the FPS/driving
 tests; fix failures, record evidence, then move V1 to `core` in docs/capability-status.json.
+
+## Stage 2 — Mac verification (tested SHA a87c3b06bfa4fcd46701dea7505f709490d72f3e)
+
+- Mac job 13 (SHA 2caa578f3): library_vehicles_sports + example PASS; `fps` FAILED at `tests/fps/vehicles.inc` (the
+  restored copy did not receive the post-restore inputs: a test bug, not an engine bug). Job 14 re-ran the old SHA
+  (stale worktree FETCH_HEAD in the job template); fixed in job 15 by pinning the SHA.
+- Mac job 15 (SHA a87c3b06b, RESULT 0): library_vehicles_sports, library_vehicles_sports_example, fps,
+  actor_vehicle_region_group_test 4/4 passed; `aiverse_tests` filters driving 131, traffic 31774, race 37,
+  vehicle 9103 checks, 0 failed. Evidence: `docs/evidence/v1-vehicles-mac-a87c3b06b.json` (log excerpt, private paths
+  replaced by `$WT` / `$BD`).
+- docs/capability-status.json: V1 -> `core` (acceptance: braking / skid / suspension telemetry, timestep stability,
+  replay; force feedback stays a separate device item).
+- Not verified: MCP and Studio (no vehicle-specific tools or panels; settings are rules/map JSON), inspector fields in
+  the running editor, platforms other than macOS, the merged-tree Mac quick gate. The roadmap entry stays
+  `in-progress` until those manifest checks are done.
+
+Remaining (owner): V1-4 motorcycle model (C), V1-5 steering-wheel force feedback (B, needs a device), PHYSIS
+weather-to-surface mapping in hosts, a Studio panel / MCP tool for vehicle tuning if wanted.
