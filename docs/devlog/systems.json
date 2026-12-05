@@ -4600,6 +4600,16 @@
           "date": "2026-11-27",
           "text": "Отдельная модель портрета, заданный цвет фона или цвет владельца.",
           "textEn": "Separate portrait model, authored background or owner color."
+        },
+        {
+          "id": "idle-numbers-prestige",
+          "status": "in-progress",
+          "title": "Огромные числа, форматирование и слои престижа",
+          "titleEn": "Huge numbers, number formatting and prestige layers",
+          "target": null,
+          "date": "2026-12-05",
+          "text": "Дробные числа с мантиссой и порядком далеко за пределами int64, подписи K/M/B, научная и инженерная запись с учётом языка, граф слоёв престижа: сброс оставляет выбранные слои и значения.",
+          "textEn": "Fractional numbers with a mantissa and exponent far beyond int64, K/M/B suffixes, scientific and engineering notation per language, and a prestige layer graph: a reset keeps the chosen layers and values."
         }
       ]
     }
