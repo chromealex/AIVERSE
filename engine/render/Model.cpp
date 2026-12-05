@@ -1,6 +1,7 @@
 #include "engine/render/StaticImpostorLod.h"
 #include "engine/render/WindRigModel.h"
 #include "ModelTextureCache.h"
+#include "ModelVertexPlanes.h"
 #include "AlphaCoverageMips.h"
 #include <filesystem>
 #include "Model.h"
@@ -1208,7 +1209,7 @@ void prepareModelUpload(Model& m) {
 }
 
 bool uploadModel(gfx::Device& dev, Model& m, bool keepCpu,
-                 bool publishSharedTextures, bool keepPickingGeometry) {
+                 bool publishSharedTextures, bool keepPickingGeometry, bool immutableVertexFetchOnly) {
     const bool hasCpuVertices = !m.vertices.empty();
     const bool needsGpuBuffers = hasCpuVertices || !m.indices.empty() ||
         m.vb.valid() || m.ib.valid() || bool(m.geometryPoolPage);
@@ -1266,6 +1267,9 @@ bool uploadModel(gfx::Device& dev, Model& m, bool keepCpu,
     if (hasCpuVertices && !m.vb.valid()) {
         if (!uploadModelToGeometryPool(dev, m)) {
             gfx::BufferDesc vb; vb.type = gfx::BufferType::Vertex; vb.size = m.vertices.size() * sizeof(ModelVertex); vb.data = m.vertices.data(); vb.label = m.path.c_str();
+            if (immutableVertexFetchOnly && !keepCpu && !keepPickingGeometry &&
+                dev.info().backend == gfx::Backend::GLES3 && canSplitStaticVertices(m))
+                vb.vertexPlanes = &modelVertexPlanes;
             const gfx::BufferHandle newVb = dev.createBuffer(vb);
             if (!newVb.valid()) return false; // keep CPU arrays for retry
             gfx::BufferDesc ib; ib.type = gfx::BufferType::Index; ib.size = m.indices.size() * sizeof(uint32_t); ib.data = m.indices.data();

@@ -472,6 +472,7 @@ inline bool readDocumentComponent(const MapDoc& map, DocumentEntityRef ref,
         } else {
             result.set("min", (*object)["min"]);
             result.set("max", (*object)["max"]);
+            if(object->has("ledge"))result.set("ledge",(*object)["ledge"]);
         }
         return true;
     }

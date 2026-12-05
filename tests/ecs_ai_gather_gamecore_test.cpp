@@ -37,7 +37,20 @@ static void check(const Simulation& sim,bool finished){
 int main(int argc,char** argv){
     AIVERSE_TEST_CHECK(argc==2);
     const auto root=std::string(argv[1]);
-    const auto rules=Json::parseFile(root+"/rules.json"),map=Json::parseFile(root+"/maps/gather.json");
+    auto rules=Json::parseFile(root+"/rules.json");
+    const auto map=Json::parseFile(root+"/maps/gather.json");
+    // Preserve original three-trip contention/replay fixture scope.
+    auto& config=rules.member("nativeModules").at(0).member("config");
+    config.erase("community");
+    config.member("actors").at(0).set("definition",Json::number(std::int64_t(1)));
+    config.member("planning").member("sharedBudget").erase("organization");
+    config.member("planning").member("sharedBudget").erase("intelligence");
+    config.member("planning").member("sharedBudget").erase("story");
+    config.member("planning").member("sharedBudget").erase("dialogue");
+    config.member("planning").member("sharedBudget").erase("evolution");
+    config.member("planning").member("sharedBudget").erase("creativity");
+    config.member("planning").member("sharedBudget").erase("llmBridge");
+    config.member("planning").set("tickCredits",Json::number(std::int64_t(128)));
     auto sim=make(rules,map,true),peer=make(rules,map,false);
     for(int i=0;i<80;++i){sim->step();peer->step();check(*sim,false);AIVERSE_TEST_CHECK(sim->checksum()==peer->checksum());}
     SimSnapshot snap;sim->saveState(snap);const auto bytes=sim->serialize();const auto before=sim->checksum();

@@ -80,7 +80,7 @@ struct LightUniforms {
     float gridOrigin[4], gridSize[4]; // static point-light atlas, zero size disables
     float giPoint[4], giSun[4], giSky[4]; // RGB source multipliers; giPoint.w = indirect quality.
     float spot[8][4];            // spot direction xyz, cosOuter (< -1.5: point light)
-    float interiorInfo[4];       // x interior volume count (InteriorVolumes.h)
+    float interiorInfo[4];       // x interior volume count; y NEREID planar suppression (zero = legacy)
     float interior[kMaxInteriorVolumes * 4][4]; // per volume: centre.xyz skyVisibility, halfSize.xyz blend, portal.xyz radius, cos/sin yaw
 };
 
@@ -90,6 +90,9 @@ struct LightStats {
     int lights = 0, perPixel = 0, mapQuads = 0, halos = 0, beams = 0, decals = 0;
     int mapSize = 0, reflW = 0, reflH = 0;
     bool mapDrawn = false, reflection = false;
+    bool nereidDualReflection=false,nereidReflectionPromoted=false;
+    int nereidSecondaryW=0,nereidSecondaryH=0;
+    uint64_t nereidReflectionPairBytes=0;
     float mapMs = 0, reflMs = 0;
 };
 
@@ -119,6 +122,9 @@ public:
     // Optional baked opaque point shadows. Low/LDR keep the existing bounded dynamic path.
     bool setStaticPointLights(const std::vector<PointLight>& lights, float cellSize=2, const std::vector<StaticPointShadow>* shadows=nullptr, const StaticDiffuseField* diffuse=nullptr);
     bool setStaticLightGrid(const StaticLightGrid& grid);
+    // Hosts that compile GL shaders with AIVERSE_NO_LIGHT_GRID (LightShaders.h) call this with false:
+    // a non-empty grid is then refused, because the programs hold no code that reads it.
+    void setStaticLightGridShaders(bool on) { staticGridShaders_ = on; }
     // Re-uploads only the atlas rows holding `changedTexels` of a grid already passed to
     // setStaticLightGrid (same layout), e.g. after StaticLightGrid::setLightScale. No rebake; baked
     // shadows stay. Falls back to a full upload when the backend rejects region updates.
@@ -215,8 +221,19 @@ public:
     void setWaterReflections(bool on) { reflectOn_ = on; }
     bool waterReflections() const { return reflectOn_; }
     bool reflectionsWanted() const { return reflectOn_ && quality_ == LightQuality::High && dev_; }
-    bool beginReflection(int viewW, int viewH, float3 clearColor);   // opens the pass (half res)
+    bool beginReflection(int viewW, int viewH, float3 clearColor,int divisor=2); // opens scaled pass
     void endReflection();
+    // Per prepared view; only resolved-normal (tagged NEREID) water reads it.
+    void setNereidReflectionWeight(float weight);
+    void releaseNereidSecondaryReflection();
+    void orientNereidReflectionPair(int viewW,int viewH,int primaryDivisor,int secondaryDivisor);
+    bool beginNereidSecondaryReflection(int viewW,int viewH,float3 clear,int divisor);
+    void endNereidSecondaryReflection();
+    bool promoteNereidSecondaryReflection();
+    void activateNereidDualReflection(float secondaryWeight,uint64_t pairBytes);
+    bool nereidDualReflectionReady()const{return reflReady_&&secondaryReady_&&stats_.nereidDualReflection;}
+    void bindNereidSecondaryReflection(int slot);
+
     // Diagnostic only: read the *actual planar reflection RTT* after
     // Renderer3D::render() finishes. Fails rather than substitute screen
     // pixels when the LDR reflection target is not current/available.
@@ -277,12 +294,16 @@ private:
     gfx::BufferHandle beamVB_;
     gfx::BufferHandle decalVB_;
     bool contact_ = true;
-    gfx::TextureHandle reflColor_, reflDepth_;
-    int reflW_ = 0, reflH_ = 0;
+    gfx::TextureHandle reflColor_, reflDepth_,secondaryReflColor_,secondaryReflDepth_;
+    int reflW_ = 0, reflH_ = 0,secondaryReflW_=0,secondaryReflH_=0;
     float viewW_ = 1, viewH_ = 1;
     bool linearScene_ = false, reflectionLinear_ = false;
     bool reflectOn_ = true, reflReady_ = false;
+    float nereidReflectionSuppression_=0.f,secondaryMix_=0.f;
+    bool secondaryLinear_=false,secondaryReady_=false;
+    void swapReflectionTargets();
     gfx::TextureHandle staticGrid_;
+    bool staticGridShaders_ = true;
     float4 gridOrigin_{},gridSize_{};
     LightUniforms u_{};
     gfx::TextureHandle prepareUniforms();   // fills u_; returns the light texture bind() sets

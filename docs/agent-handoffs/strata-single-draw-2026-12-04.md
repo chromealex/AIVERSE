@@ -1,0 +1,7 @@
+# Single draw GLES · 2026-12-04
+
+Head bf00b2689a6d5f99863304450414420297a40a12. engine/render/ModelShaders.h and tests/render/sun_shadow_slope_glsl_test.cpp. Only single-instance opaque Unlit GLES uses existing U0 fields in the fragment stage. No model, texture, quality, asset or uniform changes. Batched draws keep their instance data. GLSL ES glslang link tests passed 9/9 across three tiers, shader suite and MSVC string limits passed. Gradle arm64 release built offline. Original content pack matched. Test APK removed after verified package digest.
+
+Galaxy A05s Android GLES, 1200x540. Two 1200-frame summaries after the initial five-second window averaged 33.2 and 34.2 fps, p95 33.53 and 32.57 ms, with 64 and 43 frames over 33.33 ms. First windows 17.8 and 30.1 fps. Process VmHWM 1353224 and 1447504 KiB including loading, not GPU memory. First run logged 1579.2 ms CPU in main.gbufferModels on initial render. The second logged 51.7 ms. All eight samples cooked, zero failures or fallback, errorScale 1. Separate instrumented APK drew isolated pairs with and without AIVERSE_DRAW_UNIFORMS into RGBA8 at frames 350 and 950. 22 nonempty pairs bit-identical without GL errors. No timing from that probe is used. See docs/evidence/strata-single-draw-device-20261204.json.
+
+Next investigate first-frame pipeline work and transient memory, then retest on mobile. Do not mark sustained minimum or default enablement complete. Rebase via a new integration branch from the accepted main tree and repeat the Mac gate before release.

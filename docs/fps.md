@@ -219,12 +219,27 @@ and hash exactly as before: no locomotion state, no save or network bytes.
 | Grapple (pull or swing) | hold Grapple (middle mouse, **J**, pad LB); release lets go | the view ray up to `grappleMaxLengthMilli`; the hit point is kept while attached |
 | Glide | hold Glide (**Space** held, pad A) while falling | — |
 | Slopes, coyote time, jump buffer | as before | ground normal of the sweep |
+| Ledge | fall past a marked edge, or use Interact. Jump climbs up, Crouch lets go | top of a static box marked `"ledge": true` |
+| Swimming | move to swim, hold Crouch to dive, hold Jump to rise or press it near the surface to jump out | NEREID water depth at the feet |
+
+In Studio, select a box in the scene hierarchy and enable **Box Collider → Allow ledge grab**.
+Save the map. The setting affects movement when the rules include `locomotion`.
+For a file-based example, add `{"id":2,"min":[-2,0,0.35],"max":[2,2.5,3],"ledge":true}` to the map's
+`colliders` array. Use an unused ID and an axis-aligned box without `yaw`. The character can catch
+a top 1.2–2.2 m above the feet by default, within 10 cm of the body along either horizontal axis.
+A nearer solid wall blocks the reach. Set `locomotion.autoLedgeGrab` to `false` to require Interact.
+
+For a 6 × 6 m pool use a map entity with `pos: [0,0]`, a `Transform` component and a
+`NereidWater` component containing `{"kind":"pool","halfExtents":[3,3],"surfaceY":2.5,"bottomY":0}`.
+The same surface in `nereidWater.surfaces` also works. Use one representation per pool.
+Movement samples static authored water, including river grades. It enters swimming at 1.2 m
+and exits below 1 m by default. Wave animation and runtime water edits do not move this boundary.
 
 The server sends each player its own locomotion state (snapshot-delta record kind 5); the client predicts the modes
 with the same motor and reconciles them with the rest of the pose. Saves (version 10) append the per-character state
-only with the block; the checksum includes it only with the block. Not reported by this host yet: ledges, ladders,
-climbable walls, water and one-way colliders (the map format has no tags for them), so those modes stay idle here.
-Tests: `aiverse_fps_tests` (`locomotionModes`: dash, wall run, grapple, save mid-dash, client prediction).
+only with the block; the checksum includes it only with the block. Existing ladder volumes keep their own controls.
+The host still does not report climbable walls or one-way platforms to the mode machine.
+Run `aiverse_fps_tests --locomotion-only` for movement, save and restore, rollback and client prediction.
 
 ## Close combat (opt-in)
 

@@ -1,0 +1,11 @@
+{
+  "sha": "da5bca07743f2e14b3327b563bd818e434a63a2f",
+  "argv": [
+    "bash",
+    "-ec",
+    "B=$BUILD_VOLUME/AIVERSE-builds/medical-sdk\ncmake --build \"$B/debug\" --target aiverse_coordinate_frames_test aiverse_physical_units_test --parallel 2\n./run-tests.sh --no-build --build-dir \"$B/debug\" --filter \"^(physical_units|coordinate_frames)$\"\nclang++ -std=c++20 -Wall -Wextra -Werror -DNDEBUG -O2 -fsanitize=undefined -fno-sanitize-recover=undefined -I. tests/coordinate_frames_test.cpp engine/core/Fixed.cpp -o \"$B/frames-ubsan\"\n\"$B/frames-ubsan\"\nclang++ -std=c++20 -Wall -Wextra -Werror -DNDEBUG -O2 -fsanitize=undefined -fno-sanitize-recover=undefined -I. tests/physical_units_test.cpp -o \"$B/units-ubsan\"\n\"$B/units-ubsan\"\npython3.12 -B tools/skills/catalog.py check\npython3.12 -B tools/libraries/catalog.py check\npython3.12 -B tests/skills/catalog_test.py"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/coordinate-frames-mac.log.txt",
+  "sha256": "2282592fa19e18b1db646ca6cfc5e9dbcd0bc195366c6684f138033a121013c9"
+}

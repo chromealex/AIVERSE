@@ -1,0 +1,9 @@
+# Agent Bridge Stage 23 / LivePatch Stage 22 — compatible full graph migration
+
+Branch feature/aiverse-agent-bridge. Base c6ada9e4472673f190faf992d9a3641459b5cd70. No main merge.
+
+Added graph-effect exact source/program revision, bounded full graph v1/v2 and overrides. Existing graph compiler validates topology/value functions; GPU eligibility remains mandatory. Preserve parameter names/slots/ranges (widen only), copy existing values, seed new lanes, unchanged Data Interfaces. Per-generation complete compiled recipe used for future births/parameter setters and later program-only edits; original group/definitions untouched. Source route/values switch only after successor allocation, rollback restores previous route and exact values, bumps emission revision. Bounded authoring provenance; base graph explicitly marked after program-only edit. No external reader, collision/volumes/unsupported modules/time-varying curves; transient runtime change only. Existing generation drain, budget, appearance and pause contract reused.
+
+Changed: engine/fx/SpectraInstanceParameters.h, engine/fx/SpectraGpuPoolWorld.h, engine/fx/SpectraGpuPoolWorld.cpp, engine/livepatch/EffectPatch.h, apps/client/ClientFx.h, apps/client/GameClient.h, apps/client/GameClient.cpp, apps/client/MarkupDebugHost.h, tests/livepatch/effect_patch.cpp, docs/livepatch.md, docs/agent-bridge.md, skills/core/aiverse-hot-reload/SKILL.md, docs/features/aiverse-livepatch.json, docs/features/aiverse-agent-bridge.json.
+
+Extended existing effect fixture for schema migration and envelope parsing. Tests NOT RUN: no native compile, actual graph compile/admission and generation GPU parity, snapshot rollback, six-platform or catalog checks. Next: GPU curve support where compatible, remaining graph limits and PRISMA. Keep genre-neutral ownership and debug-only authenticated transport.

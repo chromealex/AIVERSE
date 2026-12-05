@@ -40,3 +40,13 @@ test('capture requires explicit unique vocabulary and disabling removes settings
  draft.labels='1';const next=applyAiSettings(graph,draft);
  draft.capture=false;assert.equal(applyAiSettings(next,draft).capture,undefined);
 });
+
+test('living-world advisory caps opt in and share total credits',()=>{
+ const draft=readAiSettingsDraft(graph);draft.shared=true;draft.tickCredits='256';
+ assert.equal(draft.caps.motivation,'0');assert.equal(draft.caps.group,'0');
+ draft.caps.motivation='32';draft.caps.group='64';
+ const next=applyAiSettings(graph,draft);
+ assert.equal(next.sharedBudget.motivation,32);assert.equal(next.sharedBudget.group,64);
+ assert.deepEqual(applyAiSettings(next,readAiSettingsDraft(next)),next);
+ draft.caps.group='128';assert.throws(()=>applyAiSettings(graph,draft),/caps/);
+});

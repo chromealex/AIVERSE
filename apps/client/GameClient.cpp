@@ -150,6 +150,15 @@ void GameClient::initStep(gfx::Device& dev, int step) {
 #endif
         overlay_.init(dev, "fonts/ui.ttf", 17.0f);
         r3d_.setGpuDeviceLease(gpuDeviceLease_);
+        { // GLSL defines of this host, set before any lit pipeline exists
+        std::string glslPrelude;
+        // GLES / WebGL: the client never sets a static light grid, so its GLSL stays out of every lit program
+        // (LightShaders.h AIVERSE_NO_LIGHT_GRID). Galaxy S7 (Mali-T880): first map frame 66 s with it, 15 s
+        // without; Galaxy J5 2017 lost the WebGL context during those builds. AIVERSE_LIGHT_GRID=1 keeps it.
+        if (dev.info().backend == gfx::Backend::GLES3 && std::getenv("AIVERSE_LIGHT_GRID") == nullptr) {
+            glslPrelude += "#define AIVERSE_NO_LIGHT_GRID 1\n";
+            r3d_.lights.setStaticLightGridShaders(false);
+        }
         // Touch devices on GLES: hardware PCF for the sun shadow (Shaders.h AIVERSE_HW_SHADOW), set before any
         // lit pipeline exists. Adreno 610: the manual bilinear filter cost ~6 ms a frame at 540p.
         if (platform::isTouchDevice() && dev.info().backend == gfx::Backend::GLES3) {
@@ -161,7 +170,9 @@ void GameClient::initStep(gfx::Device& dev, int step) {
 #else
             const bool hw = !(e && *e == '0');
 #endif
-            if (hw) { dev.setGlslPrelude("#define AIVERSE_HW_SHADOW 1\n"); r3d_.setHardwareShadowCompare(true); }
+            if (hw) { glslPrelude += "#define AIVERSE_HW_SHADOW 1\n"; r3d_.setHardwareShadowCompare(true); }
+        }
+        if (!glslPrelude.empty()) dev.setGlslPrelude(glslPrelude);
         }
         // GLES / WebGL: build each GL program when it is first drawn or warmed. Eager builds linked every
         // pipeline twice at a battle start (base + HDR variant) and waited on each link. AIVERSE_EAGER_SHADERS=1
@@ -378,6 +389,9 @@ void GameClient::applyLanguage(const std::string& tag, bool save) {
 
 Json GameClient::startRuntimeTextureMaterial(size_t type,size_t choice,size_t material,
         const Json& graph,const Json& overrides,const render::texture_graph::ResidentMaterialOptions& options){
+#if !defined(NDEBUG)
+    if(livePatchAppearanceActive_)throw std::runtime_error("LivePatch owns the appearance slot");
+#endif
     if(!dev_||!gpuDeviceLease_.validFor(*dev_)||!inMatch()||runtimeTextureTask_)
         throw std::runtime_error("runtime texture target unavailable or request active");
     const auto current=view_.graphMaterialTarget(type,choice,material);
@@ -1790,6 +1804,9 @@ bool GameClient::hostPaused() const {
     return hostCanControl() && (hostPaused_ || screen_ == Screen::Paused || topDownPaused());
 }
 bool GameClient::hostCanStep() const {
+#if !defined(NDEBUG)
+    if(pausedPresentation_||pausedPresentationFault_||livePatchAppearanceActive_)return false;
+#endif
     return hostCanControl() && hostPaused_ && screen_ == Screen::Playing && !topDownPaused();
 }
 bool GameClient::hostCheckpoint(bool restore) {
@@ -1814,6 +1831,9 @@ bool GameClient::setHostSpeed(double speed) {
     hostSpeed_=speed;return true;
 }
 bool GameClient::setHostPaused(bool paused) {
+#if !defined(NDEBUG)
+    if(!paused&&(pausedPresentation_||pausedPresentationFault_||livePatchAppearanceActive_))return false;
+#endif
     if (!hostCanControl()) return false;
     if (!paused) pendingHostSteps_ = 0;
     hostPaused_ = paused;
@@ -1908,8 +1928,735 @@ std::string GameClient::cursorState() {
     return "normal";
 }
 
+#if !defined(NDEBUG)
+void GameClient::captureMarkupContext(const render::Camera& camera,std::uint64_t serial,
+                                      float width,float height) {
+    if(!serial || !hostPaused() || !sim_ || width<=0 || height<=0) return;
+    markup::SceneContext ctx;
+    ctx.serial=serial;
+    const auto eye=camera.eye();
+    ctx.cameraEye={eye.x,eye.y,eye.z};
+    ctx.cameraTarget={camera.target.x,camera.target.y,camera.target.z};
+    ctx.fovY=camera.fovY;ctx.orthographic=camera.ortho;
+    const auto& world=sim_->world();
+    // Bound a one-shot scan; never infer GPU-visible surfaces from these origins.
+    constexpr std::size_t MaxScanned=65536;
+    std::size_t scanned=0;
+    for(const auto& object:scene_.objects) {
+        if(++scanned>MaxScanned || ctx.candidates.size()>=markup::SceneContext::MaxCandidates) {
+            ctx.truncated=true;break;
+        }
+        if(!object.visible || object.blip || !object.entity.valid() || !world.alive(object.entity)) continue;
+        const auto pos=planet()?view_.objectViewPos(object,0.f):object.pos;
+        const std::array<float,3> xyz{pos.x,pos.y,pos.z};
+        if(!markup::finitePosition(xyz)) continue;
+        render::float2 sp{};
+        if(!camera.worldToScreen(pos,width,height,sp)) continue;
+        const markup::Point p{sp.x/width,sp.y/height};
+        if(!markup::validPoint(p)) continue;
+        ctx.candidates.push_back({object.entity.packed(),p,xyz,object.type});
+    }
+    markupContext_=std::move(ctx);
+}
+#endif
+
+#if !defined(NDEBUG)
+std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(livepatch::Kind kind) {
+    if(!canRenderPausedPresentation()||runtimeTextureTask_||livePatchAppearanceActive_)return {};
+    if(kind==livepatch::Kind::PresentationSettings)
+        return std::make_unique<livepatch::PrismaAdapter>([this](const livepatch::PrismaCandidate& candidate){
+            return prepareLivePatchPrisma(candidate);
+        },[this](const livepatch::PrismaOutputCandidate& candidate){return prepareLivePatchPrismaOutput(candidate);},
+        [this](const livepatch::PrismaHdrCandidate& candidate){return prepareLivePatchPrismaHdr(candidate);});
+    if(kind==livepatch::Kind::Texture)
+        return std::make_unique<livepatch::TextureGraphAdapter>(
+            [this](livepatch::MaterialAddress a,const livepatch::TextureCandidate& candidate){
+                return prepareLivePatchTexture(a,candidate);
+            });
+    if(kind==livepatch::Kind::ShaderGraph)
+        return std::make_unique<livepatch::ShaderGraphAdapter>(
+            [this](livepatch::MaterialAddress a,const livepatch::ShaderCandidate& candidate){
+                return prepareLivePatchShader(a,candidate);
+            });
+#if !defined(AIVERSE_CLIENT_NO_FX)
+    if(kind==livepatch::Kind::Effect)
+        return std::make_unique<livepatch::EffectAdapter>(
+            [this](int id,const livepatch::EffectCandidate& candidate){
+                return prepareLivePatchEffect(id,candidate);
+            },[this](uint64_t publication,const livepatch::EffectCandidate& candidate){
+                return prepareLivePatchEffect(publication,candidate,livepatch::EffectOwner::Gpu);
+            },[this](uint64_t publication,const livepatch::EffectCandidate& candidate){
+                return prepareLivePatchEffect(publication,candidate,livepatch::EffectOwner::Volume);
+            },[this](uint64_t publication,const livepatch::EffectCandidate& candidate){
+                return prepareLivePatchEffect(publication,candidate,livepatch::EffectOwner::VolumeParticle);
+            },[this](uint64_t publication,const livepatch::EmissionCandidate& candidate){
+                return prepareLivePatchEmission(publication,candidate);
+            },[this](uint64_t publication,const livepatch::SpawnCandidate& candidate){
+                return prepareLivePatchSpawn(publication,candidate);
+            },[this](uint64_t publication,const livepatch::ProgramCandidate& candidate){
+                return prepareLivePatchProgram(publication,candidate);
+            },[this](uint64_t publication,const livepatch::GraphEffectCandidate& candidate){
+                return prepareLivePatchGraphEffect(publication,candidate);
+            });
+#endif
+    if(kind!=livepatch::Kind::Material)return {};
+    return std::make_unique<livepatch::MaterialAdapter>(
+        [this](livepatch::MaterialAddress a)->std::optional<livepatch::MaterialState>{
+            if(!canRenderPausedPresentation()||runtimeTextureTask_)return {};
+            auto state=view_.scalarPbrState(a.type,a.choice,a.material);
+            if(!state)return {};
+            return livepatch::MaterialState{state->identity,{state->color,state->roughness,state->metallic}};
+        },
+        [this](livepatch::MaterialAddress a,view::LiveAppearanceMaterialTarget id,const livepatch::PbrValues& values){
+            if(!canRenderPausedPresentation()||runtimeTextureTask_)return livepatch::Mutation::Unchanged;
+            return view_.publishScalarPbr(a.type,a.choice,id,values.color,values.roughness,values.metallic)
+                ?livepatch::Mutation::Done:livepatch::Mutation::Unchanged;
+        });
+}
+std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchEffect(
+        uint64_t id,const livepatch::EffectCandidate& candidate,livepatch::EffectOwner kind) {
+#if defined(AIVERSE_CLIENT_NO_FX)
+    (void)id;(void)candidate;(void)kind;return {};
+#else
+    using namespace livepatch;
+    if(!canRenderPausedPresentation()||!dev_||!dev_->gpuHealthy()||
+       !gpuDeviceLease_.validFor(*dev_)||runtimeTextureTask_||livePatchAppearanceActive_)return {};
+    if(kind==EffectOwner::Cpu&&id>65535)return {};
+    if(kind!=EffectOwner::Cpu&&id!=candidate.publication)return {};
+    if((kind==EffectOwner::Volume||kind==EffectOwner::VolumeParticle)&&candidate.appearance.size!=1.f)return {};
+    const auto old=kind==EffectOwner::VolumeParticle?fx_.volumeParticleLiveAppearanceTarget(id):
+        kind==EffectOwner::Volume?fx_.volumeLiveAppearanceTarget(id):
+        kind==EffectOwner::Gpu?fx_.gpuLiveAppearanceTarget(id):fx_.particles().liveAppearanceTarget(int(id));
+    if(!old||(!old->particles&&!old->cells&&!old->sourceOnly)||old->publication!=candidate.publication||
+       old->version!=candidate.version||old->version>UINT64_MAX-2)return {};
+    auto* const owner=sim_.get();
+    const auto tick=owner->tick();
+    auto safe=[this,owner,tick] {
+        return livePatchAppearanceActive_&&sim_.get()==owner&&sim_->tick()==tick&&
+            canRenderPausedPresentation()&&dev_&&dev_->gpuHealthy()&&gpuDeviceLease_.validFor(*dev_);
+    };
+    auto transaction=std::make_unique<TexturePreparation>(
+        [safe]{return safe()?Preparation::Ready:Preparation::Failed;},
+        [this,id,candidate,safe,kind] {
+            if(!safe())return Mutation::Unchanged;
+            const bool ok=kind==EffectOwner::VolumeParticle?fx_.publishVolumeParticleLiveAppearance(id,candidate.version,candidate.appearance):
+                kind==EffectOwner::Volume?fx_.publishVolumeLiveAppearance(id,candidate.version,candidate.appearance):
+                kind==EffectOwner::Gpu?fx_.publishGpuLiveAppearance(id,candidate.version,candidate.appearance):
+                fx_.particles().publishLiveAppearance(int(id),candidate.publication,candidate.version,candidate.appearance);
+            return ok?Mutation::Done:Mutation::Unchanged;
+        },
+        [this,id,old=*old,safe,kind] {
+            if(!safe())return Mutation::Unchanged;
+            const bool ok=kind==EffectOwner::VolumeParticle?fx_.publishVolumeParticleLiveAppearance(id,old.version+1,old.appearance):
+                kind==EffectOwner::Volume?fx_.publishVolumeLiveAppearance(id,old.version+1,old.appearance):
+                kind==EffectOwner::Gpu?fx_.publishGpuLiveAppearance(id,old.version+1,old.appearance):
+                fx_.particles().publishLiveAppearance(int(id),old.publication,old.version+1,old.appearance);
+            return ok?Mutation::Done:Mutation::Unchanged;
+        },
+        [this]{livePatchAppearanceActive_=false;});
+    livePatchAppearanceActive_=true;
+    return transaction;
+#endif
+}
+
+std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchEmission(
+        uint64_t publication,const livepatch::EmissionCandidate& candidate){
+#if defined(AIVERSE_CLIENT_NO_FX)
+    (void)publication;(void)candidate;return {};
+#else
+    using namespace livepatch;
+    if(!canRenderPausedPresentation()||!dev_||!dev_->gpuHealthy()||
+       !gpuDeviceLease_.validFor(*dev_)||runtimeTextureTask_||livePatchAppearanceActive_||
+       !publication||publication!=candidate.publication||!candidate.value.valid())return {};
+    const auto old=fx_.liveEmissionTarget(publication);
+    if(!old||old->version!=candidate.version||old->version>UINT64_MAX-2)return {};
+    auto* const owner=sim_.get();const auto tick=owner->tick();
+    auto safe=[this,owner,tick]{
+        return livePatchAppearanceActive_&&sim_.get()==owner&&sim_->tick()==tick&&
+            canRenderPausedPresentation()&&dev_&&dev_->gpuHealthy()&&gpuDeviceLease_.validFor(*dev_);
+    };
+    auto transaction=std::make_unique<TexturePreparation>(
+        [safe]{return safe()?Preparation::Ready:Preparation::Failed;},
+        [this,publication,candidate,safe]{
+            if(!safe())return Mutation::Unchanged;
+            return fx_.publishLiveEmission(publication,candidate.version,candidate.value)?Mutation::Done:Mutation::Unchanged;
+        },
+        [this,publication,old=*old,safe]{
+            if(!safe())return Mutation::Unchanged;
+            return fx_.publishLiveEmission(publication,old.version+1,old.value)?Mutation::Done:Mutation::Unchanged;
+        },
+        [this]{livePatchAppearanceActive_=false;});
+    livePatchAppearanceActive_=true;
+    return transaction;
+#endif
+}
+
+std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchSpawn(
+        uint64_t publication,const livepatch::SpawnCandidate& candidate){
+#if defined(AIVERSE_CLIENT_NO_FX)
+    (void)publication;(void)candidate;return {};
+#else
+    using namespace livepatch;
+    if(!canRenderPausedPresentation()||!dev_||!dev_->gpuHealthy()||
+       !gpuDeviceLease_.validFor(*dev_)||runtimeTextureTask_||livePatchAppearanceActive_||
+       !publication||publication!=candidate.publication||!candidate.value.valid())return {};
+    const auto old=fx_.liveSpawnEmissionTarget(publication);
+    if(!old||old->version!=candidate.version||old->version>UINT64_MAX-2)return {};
+    auto* const owner=sim_.get();const auto tick=owner->tick();
+    auto safe=[this,owner,tick]{
+        return livePatchAppearanceActive_&&sim_.get()==owner&&sim_->tick()==tick&&
+            canRenderPausedPresentation()&&dev_&&dev_->gpuHealthy()&&gpuDeviceLease_.validFor(*dev_);
+    };
+    auto transaction=std::make_unique<TexturePreparation>(
+        [safe]{return safe()?Preparation::Ready:Preparation::Failed;},
+        [this,publication,candidate,safe]{
+            if(!safe())return Mutation::Unchanged;
+            return fx_.publishLiveSpawnEmission(publication,candidate.version,candidate.value)?Mutation::Done:Mutation::Unchanged;
+        },
+        [this,publication,old=*old,safe]{
+            if(!safe())return Mutation::Unchanged;
+            return fx_.publishLiveSpawnEmission(publication,old.version+1,old.value)?Mutation::Done:Mutation::Unchanged;
+        },
+        [this]{livePatchAppearanceActive_=false;});
+    livePatchAppearanceActive_=true;
+    return transaction;
+#endif
+}
+
+std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchProgram(
+        uint64_t publication,const livepatch::ProgramCandidate& candidate){
+#if defined(AIVERSE_CLIENT_NO_FX)
+    (void)publication;(void)candidate;return {};
+#else
+    using namespace livepatch;
+    if(!canRenderPausedPresentation()||!dev_||!dev_->gpuHealthy()||
+       !gpuDeviceLease_.validFor(*dev_)||runtimeTextureTask_||livePatchAppearanceActive_||
+       !publication||publication!=candidate.publication)return {};
+    const auto old=fx_.liveProgramTarget(publication);
+    std::string reason;
+    if(!old||old->version!=candidate.version||old->version>UINT64_MAX-2||
+       !spectra::gpu_program::compatibleLiveProgram(old->program,candidate.program,reason))return {};
+    auto* const owner=sim_.get();const auto tick=owner->tick();
+    auto safe=[this,owner,tick]{
+        return livePatchAppearanceActive_&&sim_.get()==owner&&sim_->tick()==tick&&
+            canRenderPausedPresentation()&&dev_&&dev_->gpuHealthy()&&gpuDeviceLease_.validFor(*dev_);
+    };
+    auto transaction=std::make_unique<TexturePreparation>(
+        [safe]{return safe()?Preparation::Ready:Preparation::Failed;},
+        [this,publication,candidate,safe]{
+            if(!safe())return Mutation::Unchanged;
+            return fx_.publishLiveProgram(publication,candidate.version,candidate.program)?Mutation::Done:Mutation::Unchanged;
+        },
+        [this,publication,version=old->version,safe]{
+            if(!safe())return Mutation::Unchanged;
+            return fx_.rollbackLiveProgram(publication,version+1)?Mutation::Done:Mutation::Unchanged;
+        },
+        [this]{livePatchAppearanceActive_=false;});
+    livePatchAppearanceActive_=true;
+    return transaction;
+#endif
+}
+
+std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchGraphEffect(
+        uint64_t publication,const livepatch::GraphEffectCandidate& candidate){
+#if defined(AIVERSE_CLIENT_NO_FX)
+    (void)publication;(void)candidate;return {};
+#else
+    using namespace livepatch;
+    if(!canRenderPausedPresentation()||!dev_||!dev_->gpuHealthy()||
+       !gpuDeviceLease_.validFor(*dev_)||runtimeTextureTask_||livePatchAppearanceActive_||
+       !publication||publication!=candidate.publication)return {};
+    const auto old=fx_.liveGraphTarget(publication);
+    if(!old||old->version!=candidate.version||old->version>UINT64_MAX-2)return {};
+    auto* const owner=sim_.get();const auto tick=owner->tick();
+    auto safe=[this,owner,tick]{
+        return livePatchAppearanceActive_&&sim_.get()==owner&&sim_->tick()==tick&&
+            canRenderPausedPresentation()&&dev_&&dev_->gpuHealthy()&&gpuDeviceLease_.validFor(*dev_);
+    };
+    auto transaction=std::make_unique<TexturePreparation>(
+        [safe]{return safe()?Preparation::Ready:Preparation::Failed;},
+        [this,publication,candidate,safe]{
+            if(!safe())return Mutation::Unchanged;
+            return fx_.publishLiveGraph(publication,candidate.version,candidate.graph,candidate.overrides)?Mutation::Done:Mutation::Unchanged;
+        },
+        [this,publication,version=old->version,safe]{
+            if(!safe())return Mutation::Unchanged;
+            return fx_.rollbackLiveProgram(publication,version+1)?Mutation::Done:Mutation::Unchanged;
+        },
+        [this]{livePatchAppearanceActive_=false;});
+    livePatchAppearanceActive_=true;
+    return transaction;
+#endif
+}
+
+std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchPrisma(const livepatch::PrismaCandidate& candidate){
+    using namespace livepatch;
+    if(!canRenderPausedPresentation()||!dev_||!dev_->gpuHealthy()||
+       !gpuDeviceLease_.validFor(*dev_)||runtimeTextureTask_||livePatchAppearanceActive_)return {};
+    const auto old=prisma_.liveTuning().target(candidate.publication,candidate.type);
+    if(!old||old->view!=3ULL||old->version!=candidate.version||old->version>UINT64_MAX-2||
+       !render::validPrismaLiveValues(candidate.type,candidate.values))return {};
+    auto* const owner=sim_.get();const auto tick=owner->tick();
+    auto safe=[this,owner,tick]{
+        return livePatchAppearanceActive_&&sim_.get()==owner&&sim_->tick()==tick&&
+            canRenderPausedPresentation()&&dev_&&dev_->gpuHealthy()&&gpuDeviceLease_.validFor(*dev_);
+    };
+    auto transaction=std::make_unique<TexturePreparation>(
+        [safe]{return safe()?Preparation::Ready:Preparation::Failed;},
+        [this,candidate,safe]{
+            if(!safe())return Mutation::Unchanged;
+            return prisma_.publishLiveTuning(candidate.publication,candidate.version,candidate.type,candidate.values)?
+                Mutation::Done:Mutation::Unchanged;
+        },
+        [this,old=*old,safe]{
+            if(!safe())return Mutation::Unchanged;
+            return prisma_.restoreLiveTuning(old.publication,old.version+1,old.type,old.priorOverride)?
+                Mutation::Done:Mutation::Unchanged;
+        },
+        [this]{livePatchAppearanceActive_=false;});
+    livePatchAppearanceActive_=true;
+    return transaction;
+}
+
+std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchPrismaOutput(const livepatch::PrismaOutputCandidate& candidate){
+    using namespace livepatch;
+    if(!canRenderPausedPresentation()||!dev_||!dev_->gpuHealthy()||
+       !gpuDeviceLease_.validFor(*dev_)||runtimeTextureTask_||livePatchAppearanceActive_)return {};
+    const auto old=prisma_.liveTuning().outputTarget();
+    if(!old||old->publication!=candidate.publication||old->version!=candidate.version||
+       old->view!=3ULL||old->version>UINT64_MAX-2||!render::validPrismaOutputValues(candidate.values))return {};
+    auto* const owner=sim_.get();const auto tick=owner->tick();
+    auto safe=[this,owner,tick]{
+        return livePatchAppearanceActive_&&sim_.get()==owner&&sim_->tick()==tick&&
+            canRenderPausedPresentation()&&dev_&&dev_->gpuHealthy()&&gpuDeviceLease_.validFor(*dev_);
+    };
+    auto transaction=std::make_unique<TexturePreparation>(
+        [safe]{return safe()?Preparation::Ready:Preparation::Failed;},
+        [this,candidate,safe]{
+            if(!safe())return Mutation::Unchanged;
+            return prisma_.publishLiveOutput(candidate.publication,candidate.version,candidate.values)?
+                Mutation::Done:Mutation::Unchanged;
+        },
+        [this,old=*old,safe]{
+            if(!safe())return Mutation::Unchanged;
+            return prisma_.restoreLiveOutput(old.publication,old.version+1,old.priorOverride)?
+                Mutation::Done:Mutation::Unchanged;
+        },
+        [this]{livePatchAppearanceActive_=false;});
+    livePatchAppearanceActive_=true;
+    return transaction;
+}
+
+std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchPrismaHdr(const livepatch::PrismaHdrCandidate& candidate){
+    using namespace livepatch;
+    if(!canRenderPausedPresentation()||!dev_||!dev_->gpuHealthy()||
+       !gpuDeviceLease_.validFor(*dev_)||runtimeTextureTask_||livePatchAppearanceActive_)return {};
+    const auto old=prisma_.liveTuning().hdrTarget();
+    if(!old||old->publication!=candidate.publication||old->version!=candidate.version||
+       old->view!=3ULL||old->version>UINT64_MAX-2||old->mode==candidate.mode)return {};
+    auto* const owner=sim_.get();const auto tick=owner->tick();
+    auto safe=[this,owner,tick]{
+        return livePatchAppearanceActive_&&sim_.get()==owner&&sim_->tick()==tick&&
+            canRenderPausedPresentation()&&dev_&&dev_->gpuHealthy()&&gpuDeviceLease_.validFor(*dev_);
+    };
+    auto transaction=std::make_unique<TexturePreparation>(
+        [this,candidate,safe]{
+            if(!safe())return Preparation::Failed;
+            return prisma_.prepareLiveHdr(candidate.publication,candidate.version,candidate.mode)?Preparation::Ready:Preparation::Failed;
+        },
+        [this,candidate,safe]{
+            if(!safe())return Mutation::Unchanged;
+            return prisma_.publishLiveHdr(candidate.publication,candidate.version,candidate.mode)?Mutation::Done:Mutation::Unchanged;
+        },
+        [this,old=*old,safe]{
+            if(!safe())return Mutation::Unchanged;
+            return prisma_.restoreLiveHdr(old.publication,old.version+1,old)?Mutation::Done:Mutation::Unchanged;
+        },
+        [this]{prisma_.releaseLiveHdrReserve();livePatchAppearanceActive_=false;});
+    livePatchAppearanceActive_=true;
+    return transaction;
+}
+
+std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchShader(
+        livepatch::MaterialAddress a,const livepatch::ShaderCandidate& candidate) {
+    using namespace livepatch;
+    using Status=render::Renderer3D::PipelineWarmStatus;
+    if(!canRenderPausedPresentation()||!dev_||!dev_->gpuHealthy()||
+       !gpuDeviceLease_.validFor(*dev_)||runtimeTextureTask_||livePatchAppearanceActive_||
+       !candidate.program||!compatibleLiveShader(*candidate.program))return {};
+    const auto graphStatus=runtimeTextureGraph_.status();
+    if(graphStatus.getBool("busy")||graphStatus.getBool("gpuTextureSetReady"))return {};
+    const auto id=candidate.identity;
+    auto original=view_.livePatchShaderMaterialCopy(a.type,a.choice,id);
+    if(!original||(original->shaderGraph&&!compatibleLiveShader(*original->shaderGraph)))return {};
+    auto replacement=*original;
+    replacement.shaderGraph=candidate.program;
+    replacement.graphSourcePins={};
+    for(auto& index:replacement.graphTextures)index=-1;
+    auto* const owner=sim_.get();
+    const auto tick=owner->tick();
+    const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(60);
+    auto safe=[this,owner,tick] {
+        return livePatchAppearanceActive_&&sim_.get()==owner&&sim_->tick()==tick&&
+            canRenderPausedPresentation()&&dev_&&dev_->gpuHealthy()&&gpuDeviceLease_.validFor(*dev_);
+    };
+    auto targetCurrent=[this,a,id,safe] {
+        if(!safe())return false;
+        const auto current=view_.graphMaterialTarget(a.type,a.choice,a.material);
+        return current&&current->identity.publication==id.publication&&current->identity.version==id.version;
+    };
+    // Retain original material/program and generation pins in the transaction.
+    // Warm both appearances on the existing renderer before any publication.
+    auto transaction=std::make_unique<TexturePreparation>(
+        [this,a,id,targetCurrent,deadline,old=*original,replacement] {
+            if(!targetCurrent()||std::chrono::steady_clock::now()>=deadline)return Preparation::Failed;
+            if(r3d_.hasPendingModelPipelineJobs())r3d_.pollPendingModelPipelineJobs();
+            const auto prior=view_.warmLivePatchShaderMaterial(a.type,a.choice,id,old);
+            if(prior==Status::Failed)return Preparation::Failed;
+            const auto next=view_.warmLivePatchShaderMaterial(a.type,a.choice,id,replacement);
+            if(next==Status::Failed)return Preparation::Failed;
+            return prior==Status::Ready&&next==Status::Ready?Preparation::Ready:Preparation::Pending;
+        },
+        [this,a,id,targetCurrent,replacement] {
+            if(!targetCurrent())return Mutation::Unchanged;
+            if(view_.warmLivePatchShaderMaterial(a.type,a.choice,id,replacement)!=Status::Ready)
+                return Mutation::Unchanged;
+            const bool ok=view_.restoreLivePatchMaterial(a.type,a.choice,id,replacement);
+            if(ok)runtimeTextureGraph_.invalidateOutputReuseReceipt();
+            return ok?Mutation::Done:Mutation::Unchanged;
+        },
+        [this,a,id,safe,old=std::move(*original)] {
+            if(!safe())return Mutation::Unchanged;
+            auto expected=id;++expected.version;
+            if(r3d_.hasPendingModelPipelineJobs())r3d_.pollPendingModelPipelineJobs();
+            if(view_.warmLivePatchShaderMaterial(a.type,a.choice,expected,old)!=Status::Ready)
+                return Mutation::Unchanged;
+            const bool ok=view_.restoreLivePatchMaterial(a.type,a.choice,expected,old);
+            if(ok)runtimeTextureGraph_.invalidateOutputReuseReceipt();
+            return ok?Mutation::Done:Mutation::Unchanged;
+        },
+        [this] {livePatchAppearanceActive_=false;});
+    livePatchAppearanceActive_=true;
+    return transaction;
+}
+
+std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchTexture(
+        livepatch::MaterialAddress a,const livepatch::TextureCandidate& candidate) {
+    using namespace livepatch;
+    using namespace render::texture_graph;
+    if(!canRenderPausedPresentation()||!dev_||!gpuDeviceLease_.validFor(*dev_)||
+       runtimeTextureTask_||livePatchAppearanceActive_)return {};
+    const auto status=runtimeTextureGraph_.status();
+    if(status.getBool("busy")||status.getBool("gpuTextureSetReady"))return {};
+    auto original=view_.livePatchMaterialCopy(a.type,a.choice,candidate.identity);
+    if(!original)return {};
+    if(candidate.imported && (original->alpha!=render::AlphaMode::Opaque || original->transparent))return {};
+    // Copy retains procedural image generation pins. No Model/texture
+    // pointers escape the owner; every use re-resolves publication.
+    const auto id=candidate.identity;
+    auto* const owner=sim_.get();
+    const auto tick=owner->tick();
+    if(livePatchTextureGeneration_==UINT64_MAX)return {};
+    const auto generation="livepatch-cpu-"+std::to_string(id.publication)+"-"+
+        std::to_string(++livePatchTextureGeneration_);
+    const auto backend=dev_->info().backend;
+    const auto route=candidate.imported ? (dev_->gpuHealthy()?TextureRoute::Cpu:TextureRoute::Refused) : chooseTextureRoute(dev_->gpuHealthy(),
+        dev_->supportsCompute()&&(backend==gfx::Backend::Metal||backend==gfx::Backend::Vulkan),
+        std::size_t(candidate.graph.getInt("size",0)),candidate.graph["nodes"].size());
+    if(route==TextureRoute::Refused)return {};
+    struct Work {
+        TextureRoute route=TextureRoute::Refused;
+        std::string request;
+        bool cpuStarted=false,draining=false;
+    };
+    auto work=std::make_shared<Work>();work->route=route;
+    auto safe=[this,owner,tick]{
+        return livePatchAppearanceActive_&&sim_.get()==owner&&sim_->tick()==tick&&
+            canRenderPausedPresentation()&&dev_&&dev_->gpuHealthy()&&gpuDeviceLease_.validFor(*dev_);
+    };
+    auto targetCurrent=[this,a,id,safe] {
+        if(!safe())return false;
+        const auto current=view_.graphMaterialTarget(a.type,a.choice,a.material);
+        return current&&current->identity.publication==id.publication&&current->identity.version==id.version;
+    };
+    auto cancelGpu=[this,work]{
+        if(work->request.empty())return;
+        const auto s=runtimeTextureGraph_.status();
+        if(s.getStr("request")==work->request&&!s.getBool("published")&&
+           (s.getStr("state")=="queued"||s.getStr("state")=="pending"||s.getStr("state")=="ready")) {
+            Json p=Json::object();p.set("request",Json::string(work->request));
+            runtimeTextureGraph_.cancel(p,runtimeTextureScope_);
+        }
+    };
+    // All callbacks remain on the presentation owner; CPU worker owns
+    // immutable graph data only. Fallback never follows a publication.
+    auto transaction=std::make_unique<TexturePreparation>(
+        [this,work,targetCurrent,cancelGpu,graph=candidate.graph,imported=candidate.imported]{
+            if(!targetCurrent())return Preparation::Failed;
+            if(work->route==TextureRoute::Gpu) {
+                runtimeTextureGraph_.tick(*dev_,runtimeTextureScope_);
+                const auto s=runtimeTextureGraph_.status();
+                if(s.getStr("request")!=work->request)return Preparation::Failed;
+                if(s.getBool("gpuTextureSetReady"))return Preparation::Ready;
+                if(s.getStr("state")!="failed"&&s.getStr("state")!="cancelled")
+                    return Preparation::Pending;
+                // Failed resident generation: drain owner before fallback.
+                cancelGpu();work->route=TextureRoute::Cpu;work->draining=true;
+            }
+            if(work->draining) {
+                runtimeTextureGraph_.tick(*dev_,runtimeTextureScope_);
+                const auto s=runtimeTextureGraph_.status();
+                if(s.getBool("busy")||s.getBool("gpuTextureSetReady"))return Preparation::Pending;
+                work->draining=false;
+            }
+            if(!work->cpuStarted) {
+                if(!(imported?livePatchCpuTexture_.startImported(imported):livePatchCpuTexture_.start(graph)))return Preparation::Failed;
+                work->cpuStarted=true;
+                return Preparation::Pending;
+            }
+            return livePatchCpuTexture_.poll();
+        },
+        [this,a,id,work,generation,targetCurrent]{
+            if(!targetCurrent())return Mutation::Unchanged;
+            if(work->route==TextureRoute::Cpu) {
+                auto set=livePatchCpuTexture_.take();
+                if(!set)return Mutation::Unchanged;
+                const bool ok=view_.publishLivePatchCpuTextures(a.type,a.choice,id,set->program,
+                    set->images,generation);
+                if(ok)runtimeTextureGraph_.invalidateOutputReuseReceipt();
+                return ok?Mutation::Done:Mutation::Unchanged;
+            }
+            const auto s=runtimeTextureGraph_.status();
+            if(s.getStr("request")!=work->request||!s.getBool("gpuTextureSetReady"))return Mutation::Unchanged;
+            std::string why;
+            return view_.applyCompletedGraphMaterial(a.type,a.choice,id,runtimeTextureGraph_,
+                runtimeTextureScope_,work->request,&why)?Mutation::Done:Mutation::Unchanged;
+        },
+        [this,a,id,safe,original=std::move(*original)]{
+            if(!safe())return Mutation::Unchanged;
+            auto expected=id;++expected.version;
+            const bool ok=view_.restoreLivePatchMaterial(a.type,a.choice,expected,original);
+            if(ok)runtimeTextureGraph_.invalidateOutputReuseReceipt();
+            return ok?Mutation::Done:Mutation::Unchanged;
+        },
+        [this,work,cancelGpu]{
+            if(!livePatchAppearanceActive_)return;
+            if(work->cpuStarted)livePatchCpuTexture_.cancel();
+            try {cancelGpu();}
+            catch(...){pausedPresentationFault_=true;}
+            livePatchAppearanceActive_=false;
+        });
+    livePatchAppearanceActive_=true;
+    if(route==TextureRoute::Gpu) {
+        try {
+            ResidentMaterialOptions options;
+            options.acceptance=ResidentAcceptance::CpuReference;
+            options.timeoutMs=30000;
+            const auto result=runtimeTextureGraph_.startResidentMaterial(candidate.graph,Json::object(),
+                runtimeTextureScope_,gpuDeviceLease_,options,id);
+            work->request=result.getStr("request");runtimeTextureRequest_=work->request;
+            if(work->request.empty())return {};
+        }catch(...) {
+            // Do not guess ownership if start failed after scheduling work.
+            const auto s=runtimeTextureGraph_.status();
+            if(s.getBool("busy")||s.getBool("gpuTextureSetReady"))return {};
+            work->route=TextureRoute::Cpu;
+        }
+    }
+    return transaction;
+}
+std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,const markup::SceneContext* scene) const {
+    if(!canRenderPausedPresentation()||runtimeTextureTask_)return {};
+    std::vector<std::uint32_t> types;
+    if(scene&&markup::validSceneContext(*scene,a.frame))for(const auto& stroke:a.strokes) {
+        const auto box=markup::bounds(stroke);
+        if(!box)continue;
+        for(const auto& entity:scene->candidates) {
+            if(entity.screen.x<box->left||entity.screen.x>box->right||
+               entity.screen.y<box->top||entity.screen.y>box->bottom)continue;
+            if(std::find(types.begin(),types.end(),entity.type)==types.end()&&types.size()<8)
+                types.push_back(entity.type);
+        }
+    }
+    std::string out="\nLivePatch Material targets (resident shared type/choice appearance, not per-entity; projected candidates only):\n";
+    std::size_t count=0;
+    if(const auto& t=prisma_.liveTuning().hdrTarget();t){
+        Json row=Json::object();row.set("publication",Json::string(std::to_string(t->publication)));
+        row.set("version",Json::string(std::to_string(t->version)));row.set("mode",Json::string(render::prismaLiveHdrName(t->mode)));
+        row.set("hdr",Json::fromBool(t->hdr));row.set("width",Json::number(int64_t(t->width)));row.set("height",Json::number(int64_t(t->height)));
+        out+="\nPRISMA HDR format: prisma-hdr:"+std::to_string(t->publication)+" "+row.dump(-1)+"\n";++count;
+    }
+    if(const auto& t=prisma_.liveTuning().outputTarget();t){
+        Json row=Json::object();row.set("publication",Json::string(std::to_string(t->publication)));
+        row.set("version",Json::string(std::to_string(t->version)));row.set("values",t->values);
+        row.set("manualAvailable",Json::fromBool(t->manualAvailable));
+        out+="\nPRISMA HDR output: prisma-output:"+std::to_string(t->publication)+" "+row.dump(-1)+"\n";++count;
+    }
+    const auto& postTargets=prisma_.liveTuning().targets();
+    if(!postTargets.empty())out+="\nLivePatch PRISMA primary-camera resident encoded effects (absolute scalar/RGB values):\n";
+    for(const auto& t:postTargets){
+        Json row=Json::object();row.set("publication",Json::string(std::to_string(t.publication)));
+        row.set("version",Json::string(std::to_string(t.version)));
+        row.set("effect",Json::string(render::prismaType(t.type).id));
+        row.set("values",t.values);row.set("hdr",Json::fromBool(t.hdr));
+        out+="prisma:"+std::to_string(t.publication)+" "+row.dump(-1)+"\n";++count;
+    }
+    for(auto type:types)for(std::size_t choice=0;choice<4&&count<24;++choice)
+        for(std::size_t material=0;material<16&&count<24;++material) {
+            auto state=view_.scalarPbrState(type,choice,material);
+            if(!state) {
+                const auto target=view_.graphMaterialTarget(type,choice,material);
+                if(!target)continue;
+                auto existing=view_.livePatchShaderMaterialCopy(type,choice,target->identity);
+                if(!existing||!existing->shaderGraph||!livepatch::compatibleLiveShader(*existing->shaderGraph))continue;
+                Json payload=Json::object();
+                payload.set("publication",Json::string(std::to_string(target->identity.publication)));
+                payload.set("version",Json::string(std::to_string(target->identity.version)));
+                payload.set("supportedPatch",Json::string("ShaderGraph"));
+                out+="material:"+std::to_string(type)+":"+std::to_string(choice)+":"+std::to_string(material)+
+                    " "+payload.dump(-1)+"\n";
+                ++count;continue;
+            }
+            const auto& id=state->identity;
+            const livepatch::PbrValues v{state->color,state->roughness,state->metallic};
+            if(!livepatch::validPbr(v))continue;
+            Json payload=Json::object();payload.set("publication",Json::string(std::to_string(id.publication)));
+            payload.set("version",Json::string(std::to_string(id.version)));
+            Json color=Json::array();for(float x:v.color)color.push(Json::number(double(x),6));
+            payload.set("baseColor",std::move(color));payload.set("roughness",Json::number(double(v.roughness),6));
+            payload.set("metallic",Json::number(double(v.metallic),6));
+            out+="material:"+std::to_string(type)+":"+std::to_string(choice)+":"+std::to_string(material)+
+                " "+payload.dump(-1)+"\n";
+            ++count;
+        }
+#if !defined(AIVERSE_CLIENT_NO_FX)
+    const auto effects=fx_.particles().liveAppearanceTargets();
+    const auto gpuEffects=fx_.gpuLiveAppearanceTargets();
+    const auto volumeEffects=fx_.volumeLiveAppearanceTargets();
+    const auto volumeParticles=fx_.volumeParticleLiveAppearanceTargets();
+    auto appendEffect=[&](const fx::LiveFxTarget& effect,livepatch::EffectOwner kind) {
+        Json row=Json::object();row.set("publication",Json::string(std::to_string(effect.publication)));
+        row.set("version",Json::string(std::to_string(effect.version)));
+        row.set("name",Json::string(effect.name.substr(0,128)));
+        if(kind==livepatch::EffectOwner::Volume)row.set("cells",Json::number(int64_t(effect.cells)));
+        else if(effect.sourceOnly){row.set("particleCountKnown",Json::fromBool(false));row.set("sizeFixed",Json::fromBool(true));}
+        else row.set("particles",Json::number(int64_t(effect.particles)));
+        Json tint=Json::array();for(float x:effect.appearance.tint)tint.push(Json::number(double(x),6));
+        row.set("tint",std::move(tint));row.set("size",Json::number(double(effect.appearance.size),6));
+        const auto address=kind==livepatch::EffectOwner::VolumeParticle?"volume-particle-effect:"+std::to_string(effect.publication):
+            kind==livepatch::EffectOwner::Volume?"volume-effect:"+std::to_string(effect.publication):
+            kind==livepatch::EffectOwner::Gpu?"gpu-effect:"+std::to_string(effect.publication):"effect:"+std::to_string(effect.effect);
+        out+=address+" "+row.dump(-1)+"\n";
+        ++count;
+    };
+    if(!effects.empty())out+="\nLivePatch Effect targets (active CPU billboards; whole effect, not region or visibility certified):\n";
+    for(const auto& effect:effects)appendEffect(effect,livepatch::EffectOwner::Cpu);
+    if(!gpuEffects.empty())out+="\nLivePatch dedicated GPU/twin, shared GPU and eligible graph GPU sources (not region or visibility certified):\n";
+    for(const auto& effect:gpuEffects)appendEffect(effect,livepatch::EffectOwner::Gpu);
+    if(!volumeEffects.empty())out+="\nLivePatch gas volumes and eligible coupled gas/particle pairs (shared optical tint/opacity, size must equal 1; visibility not certified):\n";
+    for(const auto& effect:volumeEffects)appendEffect(effect,livepatch::EffectOwner::Volume);
+    if(!volumeParticles.empty())out+="\nLivePatch independent volumetric particle graphs (optical tint/opacity, size=1; particle count estimated, visibility not certified):\n";
+    for(const auto& effect:volumeParticles)appendEffect(effect,livepatch::EffectOwner::VolumeParticle);
+    const auto emissions=fx_.liveEmissionTargets();
+    if(!emissions.empty())out+="\nLivePatch graph emission targets (future births only; paused screenshot is unchanged by design):\n";
+    for(const auto& target:emissions){
+        Json row=Json::object();
+        row.set("publication",Json::string(std::to_string(target.publication)));
+        row.set("version",Json::string(std::to_string(target.version)));
+        row.set("name",Json::string(target.name.substr(0,128)));
+        row.set("burstsPerSecond",Json::number(double(target.value.burstsPerSecond),9));
+        row.set("particleLifetime",Json::number(double(target.value.particleLifetime),9));
+        row.set("particleSpeed",Json::number(double(target.value.particleSpeed),9));
+        out+="emission-effect:"+std::to_string(target.publication)+" "+row.dump(-1)+"\n";
+        ++count;
+    }
+    const auto spawns=fx_.liveSpawnEmissionTargets();
+    if(!spawns.empty())out+="\nLivePatch GPU/twin and shared arena spawn targets (particles, not bursts; future births only):\n";
+    for(const auto& target:spawns){
+        Json row=Json::object();
+        row.set("publication",Json::string(std::to_string(target.publication)));
+        row.set("version",Json::string(std::to_string(target.version)));
+        row.set("name",Json::string(target.name.substr(0,128)));
+        row.set("particlesPerSecond",Json::number(double(target.value.particlesPerSecond),9));
+        row.set("particlesPerMeter",Json::number(double(target.value.particlesPerMeter),9));
+        row.set("particleLifetime",Json::number(double(target.value.particleLifetime),9));
+        row.set("particleSpeed",Json::number(double(target.value.particleSpeed),9));
+        row.set("spread",Json::number(double(target.value.spread),9));
+        out+="spawn-effect:"+std::to_string(target.publication)+" "+row.dump(-1)+"\n";
+        ++count;
+    }
+    const auto programs=fx_.liveProgramTargets();
+    if(!programs.empty())out+="\nLivePatch Spawn/Update program targets (new particles only; old particles retain their program):\n";
+    for(const auto& target:programs){
+        Json row=Json::object();row.set("publication",Json::string(std::to_string(target.publication)));
+        row.set("version",Json::string(std::to_string(target.version)));
+        row.set("name",Json::string(target.name.substr(0,128)));
+        row.set("program",target.program);
+        out+="program-effect:"+std::to_string(target.publication)+" "+row.dump(-1)+"\n";
+        ++count;
+    }
+    const auto graphs=fx_.liveGraphTargets();
+    if(!graphs.empty())out+="\nLivePatch compatible full graph replacement targets (future births only):\n";
+    for(const auto& target:graphs){
+        Json row=Json::object();row.set("publication",Json::string(std::to_string(target.publication)));
+        row.set("version",Json::string(std::to_string(target.version)));
+        row.set("name",Json::string(target.name.substr(0,128)));
+        row.set("graph",target.graph);row.set("overrides",target.overrides);
+        row.set("graphIsBase",Json::fromBool(target.graphIsBase));row.set("currentProgram",target.program);
+        out+="graph-effect:"+std::to_string(target.publication)+" "+row.dump(-1)+"\n";
+        ++count;
+    }
+#endif
+    if(!count)return {};
+    return out;
+}
+bool GameClient::canRenderPausedPresentation() const {
+    // Use only an already published local scene, never a replay/network
+    // session, map-load or hosted target transition.
+    return !pausedPresentation_&&!pausedPresentationFault_&&hostPaused()&&
+        sim_&&!playback_&&!mapJustLoaded_&&!hostColor_.valid()&&pendingHostSteps_==0&&
+        scene_.tick==sim_->tick()&&!std::getenv("AIVERSE_CAM_FLY");
+}
+bool GameClient::renderPausedPresentation(gfx::Device& dev) {
+    if(!canRenderPausedPresentation()||!dev.gpuHealthy())return false;
+    auto* const owner=sim_.get();
+    const auto tick=owner->tick();
+    constexpr std::size_t MaxCheckpointBytes=64u*1024u*1024u;
+    std::string before;
+    try {before=owner->serialize();}
+    catch(...) {return false;}
+    if(before.empty()||before.size()>MaxCheckpointBytes)return false;
+    pendingHostSteps_=0;
+    pausedPresentation_=true;
+    struct Reset {bool& flag;~Reset(){flag=false;}} reset{pausedPresentation_};
+    try {
+        frame(dev,0.);
+        // Serialization covers the authoritative command queue and RNG as
+        // well as tick/world. A mismatch is a recovery fault, not a result.
+        if(sim_.get()==owner&&hostPaused()&&owner->tick()==tick&&
+           owner->serialize()==before&&dev.gpuHealthy())
+            return fx_.gpuLiveAppearanceFrameReady()&&prisma_.liveTuning().ready(); // retryable presentation failure, rollback still allowed
+    } catch(...) {
+        // A caller may not resume or capture a partially executed preview.
+    }
+    pausedPresentationFault_=true;
+    std::fputs("[livepatch] paused presentation invariant failed; restart or verified recovery required\n",stderr);
+    return false;
+}
+#endif
+
 void GameClient::frame(gfx::Device& dev, double dt) {
-    if (campaignCamera_ && (screen_ != Screen::Playing || !possessedUnit().valid() || !rules_.possession.firstPerson)) {
+#if !defined(NDEBUG)
+    const bool presentationOnly=pausedPresentation_;
+#else
+    constexpr bool presentationOnly=false;
+#endif
+#if !defined(NDEBUG)
+    const bool markupContextRequested=markupContextRequested_;
+    const auto markupContextEpoch=markupContextEpoch_;
+    markupContextRequested_=false;markupContextEpoch_=0;
+#endif
+    if (!presentationOnly && campaignCamera_ && (screen_ != Screen::Playing || !possessedUnit().valid() || !rules_.possession.firstPerson)) {
         cam_ = *campaignCamera_;
         campaignCamera_.reset();
         platform::setPointerLock(false);
@@ -1917,8 +2664,8 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     cursorEdge_ = {};
     g_stages.start();
     lensCameras_.collectRetiredTargets();
-    const bool hostFrozen = hostCanControl() && hostPaused_;
-    const bool singleStep = hostFrozen && hostCanStep() && pendingHostSteps_ > 0;
+    const bool hostFrozen = presentationOnly || (hostCanControl() && hostPaused_);
+    const bool singleStep = !presentationOnly && hostFrozen && hostCanStep() && pendingHostSteps_ > 0;
     if (singleStep) --pendingHostSteps_;
     else pendingHostSteps_ = 0;
     if (hostFrozen) dt = 0;
@@ -1945,7 +2692,11 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         r3d_.collectRetiredTargets();
     if(r3d_.hasPendingModelPipelineJobs())
         r3d_.pollPendingModelPipelineJobs();
-    if(inMatch()&&view_.automaticGraphImageCollectionEnabled()&&!runtimeTextureTask_){
+    if(inMatch()&&view_.automaticGraphImageCollectionEnabled()&&!runtimeTextureTask_
+#if !defined(NDEBUG)
+       &&!livePatchAppearanceActive_
+#endif
+       ){
         const auto graphState=runtimeTextureGraph_.status();
         if(!graphState.getBool("busy")&&!graphState.getBool("gpuTextureSetReady")&&view_.collectAutomaticGraphImages())
             runtimeTextureGraph_.invalidateOutputReuseReceipt();
@@ -1963,10 +2714,12 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         return;
     }
     if (!worldScene_ || !sim_ || planet()) horizonFrameTiming_.discard();
-    if (mapJustLoaded_) { dt = 0; mapJustLoaded_ = false; }
-    if (sim_ && screen_ == Screen::Playing) updateBackgroundLoading();
+    if (!presentationOnly && mapJustLoaded_) { dt = 0; mapJustLoaded_ = false; }
+    if (!presentationOnly && sim_ && screen_ == Screen::Playing) updateBackgroundLoading();
     const double backgroundMs = std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-frameStarted).count();
     double worldMs = 0;
+    float alpha = 0;
+    if (!presentationOnly) {
     time_ += dt;
     updateGamepad(float(dt));   // pad input as mouse / key events + camera pan (ClientGamepad.cpp)
     inputShortcuts_.setTopDownEnabled(screen_==Screen::Playing && topDownActive());
@@ -1984,7 +2737,6 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         if(topDownActive())topDownTimedActions(timed);
         else if(!regionSwipe_.enabled && !planet())applyRtsActions(timed);
     }
-    float alpha = 0;
     bool netAdvanced = false;
     updateNet(dt, netAdvanced);   // online: the network session drives the sim, even behind the pause menu
     if (netAdvanced && sim_) {
@@ -2084,8 +2836,9 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             }
         }
     }
+    }
     g_stages.lap(0);   // sim (and everything before it)
-    if (sim_) {
+    if (!presentationOnly && sim_) {
         sceneFromSim(*sim_, scene_, alpha, spectator_ ? 0 : human_);
         scene_.paintLayers = viewScripts_.paintLayers();
         scene_.entityFx = viewScripts_.entityFx();
@@ -2103,7 +2856,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     }
 
     g_stages.lap(1);   // scene
-    if (sim_ && ensureLocalAssets()) {
+    if (!presentationOnly && sim_ && ensureLocalAssets()) {
         // Asset-loading output has no active 3D presentation camera.
         prisma_.retireUnregisteredViews({});
         r3d_.retireUnregisteredObjectMotionViews({});
@@ -2112,9 +2865,12 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         return;
     }
 
-    luaTick(dt);   // game.on("update", fn) in UI scripts
-    updateAudio(dt);
+    if(!presentationOnly) {
+        luaTick(dt);   // game.on("update", fn) in UI scripts
+        updateAudio(dt);
+    }
     overlay_.newFrame(dt);
+    if(!presentationOnly) {
     drawGamepadCursor();
     regionSwipe_.configure(manifest_);
     if (sim_ && regionSwipe_.enabled) {
@@ -2126,6 +2882,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     updateUi();
     renderSelectionPortrait();
     spine_.render(float(dt));   // Spine views into their textures (outside the main pass)
+    }
     g_stages.lap(2);   // ui update
     gfx::PassDesc pass;
     pass.colorTarget = hostColor_;
@@ -2137,13 +2894,13 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     render::LightSystem::PreparedFrame lensLightingSnapshot;
     if (sim_) {
         if (planet()) { // orbit camera -> view-world Camera; space is black
-            cam_ = view_.updatePlanetCamera(scene_.seconds, float(dt), fbH());
+            if(!presentationOnly)cam_ = view_.updatePlanetCamera(scene_.seconds, float(dt), fbH());
             pass.clearColor[0] = pass.clearColor[1] = pass.clearColor[2] = 0.0f;
         }
         // Apply view.set_camera before streaming, culling and drawing so the
         // world and view.to_screen use the same camera in this frame.
-        runViewScripts(screen_ == Screen::Playing ? float(dt) : 0.0f);
-        if (worldScene_ && !planet()) {   // load / unload chunks for where the camera looks (GPU uploads: before the scene pass)
+        if(!presentationOnly)runViewScripts(screen_ == Screen::Playing ? float(dt) : 0.0f);
+        if (!presentationOnly && worldScene_ && !planet()) {   // load / unload chunks for where the camera looks (GPU uploads: before the scene pass)
             horizonFrameTiming_.begin(dev,worldScene_.get());
             const Vec3 focus{Fixed::fromInt(int64_t(cam_.target.x)), Fixed{}, Fixed::fromInt(int64_t(cam_.target.z))};
             const auto worldStarted=std::chrono::steady_clock::now();
@@ -2151,6 +2908,9 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             worldMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-worldStarted).count();
         }
         prisma_.setViewId(3ULL);
+#if !defined(NDEBUG)
+        prisma_.enableLiveTuning(3ULL);
+#endif
         prisma_.applyCameraVolumes(prismaVolumes_, cam_.eye());
         // The running game has priority over auxiliary editor previews.
         // Up to 256 MiB for two camera-owned output HDR histories.
@@ -2199,11 +2959,16 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         fx_.setPlanetView(planet() ? &view_ : nullptr);
         const auto graphViewProj=renderCam.proj(float(renderW)/float(std::max(1,int(renderH))),
                                               dev.info().clipDepthZeroToOne)*renderCam.view();
+        if(!presentationOnly) {
         fx_.prepareGraphGpuFrame(*sim_,scene_,renderCam,graphViewProj,int(renderW),int(renderH),
             screen_ == Screen::Playing || screen_ == Screen::Over ? float(dt) : 0.f);
         fx_.prepareGpuFrame(screen_ == Screen::Playing || screen_ == Screen::Over
                                 ? float(std::clamp(dt,0.0,0.1)) : 0.0f,shakenCam);
-        if (view_.strataDebugInset() && !mapLoading_) {
+        } else {
+            // Publish render-only per-slot texture without stepping simulation.
+            fx_.prepareGpuLiveAppearanceFrame();
+        }
+        if (!presentationOnly && view_.strataDebugInset() && !mapLoading_) {
             if (!insetR3d_ || insetW_ != int(renderW) || insetH_ != int(renderH)) {
                 if (insetColor_.valid()) dev.destroyTexture(insetColor_);
                 if (insetDepth_.valid()) dev.destroyTexture(insetDepth_);
@@ -2240,7 +3005,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         // Game and Editor Play use the SAME GameClient visual cave owner.
         // GPU preparation occurs outside the renderer pass and never runs
         // from a deterministic Simulation tick or worker thread.
-        if(cavernsVisual_ && !planet()) {
+        if(!presentationOnly && cavernsVisual_ && !planet()) {
             const auto eyecm=terraweave::caverns::PointCm{
                 int64_t(std::llround(double(cam_.target.x)*100.)),
                 cavernsVisual_->suggestedFocusYcm(),
@@ -2309,14 +3074,23 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             static bool shadowsSet = false;
             if (!shadowsSet && !geometryShadows) { r3d_.setShadowQuality(render::ShadowQuality::Off); shadowsSet = true; }
         }
+#if !defined(NDEBUG)
+        if(markupContextRequested&&markupContextEpoch&&hostPaused()&&sim_)
+            r3d_.requestMarkupOpaqueCapture(markupContextEpoch,1,fbW(),fbH());
+#endif
         view_.draw(r3d_, scene_, time_, spectator_ ? nullptr : &gs.vision[human_], gs.grid);
-        pendingPings_.clear();
-        pendingOrders_.clear();
+#if !defined(NDEBUG)
+        if(markupContextRequested)
+            captureMarkupContext(renderCam,dev.frameSerial(),float(renderW),float(renderH));
+#endif
+        if(!presentationOnly){pendingPings_.clear();pendingOrders_.clear();}
         g_stages.lap(3);   // view
+        if(!presentationOnly) {
         for (auto& fe : view_.fieldView().takeEffects()) fx_.playEffect(fe.name, fe.pos.x, fe.pos.y + 0.2f, fe.pos.z);   // grid field particles
         natureUpdate(screen_ == Screen::Playing || screen_ == Screen::Over ? float(dt) : 0.0f);
         fx_.update(*sim_, scene_, shakenCam, r3d_.viewProj(),renderW,renderH,
                    screen_ == Screen::Playing || screen_ == Screen::Over ? float(dt) : 0.0f);
+        }
         fx_.drawModels(r3d_);
         fx_.drawChainBeams(r3d_, shakenCam);
         fx_.addLights(r3d_.lights);   // particle lights ("light" module)
@@ -2352,6 +3126,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         r3d_.render(pass, mainPost);
         view_.noteRenderedFrame(r3d_.profile().cameraModelTriangles, r3d_.profile().triangles[0], r3d_.drawCalls());
         fx_.render(r3d_.lighting,&r3d_);
+        if(presentationOnly)fx_.renderPreparedGraphPool(r3d_.lighting,&r3d_);
         // GPU billboards share this scene depth/pass; no separate pass and no
         // duplicate CPU draw of GPU-owned hybrid emitter instances.
         fx_.renderGpu(r3d_.viewProj(),shakenCam);
@@ -2386,7 +3161,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     ui_.setTarget(hostColor_, hostDepth_);   // linear UI blending reopens this pass
     static const bool hideUi = [] { const char* e = std::getenv("AIVERSE_GEOMETRY_ONLY"); return e && *e && *e != '0'; }();
     if (!hideUi || !sim_) ui_.render();
-    if (cursors_.enabled() && !platform::isTouchDevice())
+    if (!presentationOnly && cursors_.enabled() && !platform::isTouchDevice())
         cursors_.show(platform::pointerLocked() ? std::string{} : cursorState(), time_);
     dev.endPass();
     g_stages.lap(6);   // hud
@@ -2394,7 +3169,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     // A separate offscreen path after the already presented scene/UI pass.
     // Never replay GameView::draw: its animation, event and appearance updates
     // are stateful, even with MotionWeave's universal View adapter.
-    if(lensCamerasActive_ && sim_ && !mapLoading_ && dev.gpuHealthy() &&
+    if(!presentationOnly && lensCamerasActive_ && sim_ && !mapLoading_ && dev.gpuHealthy() &&
        view_.visualFrameReadyFor(mod().state(*sim_).grid,time_)) {
         // Use the actual multi-owner committed epoch, never an unrelated
         // client counter. Failed primary updates cannot be replayed by RT.
@@ -2408,6 +3183,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             hybridAoFrame_.consumed&&hybridAoFrame_.published&&hybridAoFrame_.staticSceneRevision&&
             !hybridAoFrame_.rejected&&lensModelSnapshot_.dropped()==0&&
             !worldScene_&&!cavernsVisual_&&!planet();
+        fx_.retainVolumeViews(lensCameras_.host().entities());
         const auto result=lensCameras_.renderPrepared(
             lensModelSnapshot_,visualId,float(dt),
             [&](const render::CameraModelSnapshot& snapshot,
@@ -2435,6 +3211,11 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 // into each camera's still-open draw pass. No FX tick/event.
                 fx_.renderPrepared(camera.camera,renderer.viewProj(),
                                    width,height,renderer.lighting,&renderer);
+                // The prepared source snapshot belongs to the primary visibility
+                // audience. Only unrestricted LENS views may reuse it.
+                if(camera.visibilityMask==UINT32_MAX)
+                    if(auto* post=lensCameras_.host().postFx().prismaForView(camera.entity))
+                        fx_.contributeVolumes(*post,camera.entity.packed());
             },secondaryAoCoverage);
         if(std::getenv("AIVERSE_LENS_LOG") && !result.diagnostics.empty())
             std::fprintf(stderr,"[lens] submitted=%zu skipped=%zu diagnostics=%zu\n",
@@ -2449,7 +3230,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     }
     // CPU includes full client callback work (not clamped simulation dt);
     // GPU completion is matched later through the tagged gfx query.
-    horizonFrameTiming_.finish(worldScene_.get(),frameStarted);
+    if(!presentationOnly)horizonFrameTiming_.finish(worldScene_.get(),frameStarted);
     if (std::getenv("AIVERSE_STREAM_TRACE") && sim_ && !mapLoading_) {
         static auto previous = frameStarted;
         const double interval = std::chrono::duration<double,std::milli>(frameStarted-previous).count(); previous=frameStarted;

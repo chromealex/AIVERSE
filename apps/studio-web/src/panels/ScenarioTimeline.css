@@ -1,0 +1,17 @@
+.scenario-timeline .review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--clinical-gap);
+}
+.scenario-timeline .clinical-content > .au-button {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  text-align: start;
+  justify-items: start;
+  height: auto;
+  overflow-wrap: anywhere;
+}
+.scenario-timeline .clinical-content .au-button svg {
+  width: 100%;
+  height: 1rem;
+}

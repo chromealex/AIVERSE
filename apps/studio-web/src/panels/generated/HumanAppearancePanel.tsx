@@ -12,8 +12,8 @@ import { StudioPanel, StudioSection, StudioBadge, StudioAlert, StudioEmptyState,
   StudioButton, StudioField, StudioInput, StudioSelect } from '../../ui';
 import './HumanAppearancePanel.css';
 import { validateHumanLook } from '../humanLookSchema';
-const groups:Record<string,string>={skin:'Skin · tone & texture',hair:'Hair · colour & finish',
-  lashes:'Eyelashes',eyes:'Eyes · iris & sclera',cloth:'Clothing · fabric',body:'Body proportions'};
+const groups:Record<string,string>={skinGen:'Procedural skin',skin:'Skin · tone & texture',hair:'Hair · colour & finish',
+  portrait:'Age and gray lock',brows:'Eyebrows',beard:'Beard',mouth:'Teeth and mouth',lashes:'Eyelashes',eyes:'Eyes · iris & sclera',cloth:'Clothing · fabric',body:'Body proportions'};
 export default function HumanAppearancePanel({snapshot}:{snapshot:StudioSnapshot|null}) {
  const project=snapshot?.project.path ?? '';
  const h=useHumanLook(project);
@@ -59,8 +59,8 @@ export default function HumanAppearancePanel({snapshot}:{snapshot:StudioSnapshot
        <div className="human-look-value">
         <StudioInput id={id} type="range" min={f.min} max={f.max} step={(f.max-f.min)>10?1:.001} value={value} disabled={busy}
           onChange={e=>edit({...draft,values:{...draft.values,[f.key]:Number(e.target.value)}})}/>
-        <StudioInput aria-label={f.label+' value'} type="number" min={f.min} max={f.max} step={.01} value={Number(value.toFixed(3))} disabled={busy}
-          onChange={e=>{const n=e.target.valueAsNumber;if(Number.isFinite(n)&&n>=f.min&&n<=f.max)edit({...draft,values:{...draft.values,[f.key]:n}});}}/>
+        <StudioInput aria-label={f.label+' value'} type="number" min={f.min} max={f.max} step={f.key==='skinGen.seed'?1:.01} value={Number(value.toFixed(3))} disabled={busy}
+          onChange={e=>{const n=e.target.valueAsNumber;if(Number.isFinite(n)&&n>=f.min&&n<=f.max&&(f.key!=='skinGen.seed'||Number.isInteger(n)))edit({...draft,values:{...draft.values,[f.key]:n}});}}/>
        </div>
       </StudioField>;
      })}
@@ -70,7 +70,7 @@ export default function HumanAppearancePanel({snapshot}:{snapshot:StudioSnapshot
    <details><summary>Material assignments ({Object.keys(draft.materials).length})</summary><StudioSection title="Source material roles">
     {Object.entries(draft.materials).map(([material,role])=><StudioField key={material} label={material} htmlFor={'role-'+material}>
      <StudioSelect id={'role-'+material} value={role} disabled={busy} onChange={e=>edit({...draft,materials:{...draft.materials,[material]:e.target.value}})}>
-      {['skin','hair','lashes','eyes','cloth'].map(r=><option key={r}>{r}</option>)}
+      {['skin','hair','brows','beard','lashes','eyes','teeth','oral','cloth'].map(r=><option key={r}>{r}</option>)}
      </StudioSelect></StudioField>)}
     {!Object.keys(draft.materials).length&&<StudioAlert>Load the model profile or import appearance.json to assign its materials.</StudioAlert>}
    </StudioSection></details>
@@ -81,12 +81,12 @@ export default function HumanAppearancePanel({snapshot}:{snapshot:StudioSnapshot
    <StudioSection title="Saved looks">
     <StudioField label="Profile name" htmlFor="human-look-name"><StudioInput id="human-look-name" value={name} disabled={busy} onChange={e=>setName(e.target.value)}/></StudioField>
     <StudioButton disabled={busy||!validName} onClick={()=>void run(async()=>{
-     await invoke('studio.humanAppearanceSave',{name,look:draft});setSaved((await invoke('studio.humanAppearanceList',{})).looks);setStatus('Saved in project/human-looks/'+name+'.json');
+     await h.savePreset(name);setSaved((await invoke('studio.humanAppearanceList',{})).looks);setStatus('Saved in project/human-looks/'+name+'.json');
     })}>Save profile</StudioButton>
     <StudioField label="Saved profile" htmlFor="human-look-saved"><StudioSelect id="human-look-saved" value={selected} disabled={busy} onChange={e=>setSelected(e.target.value)}>
      <option value="">Select a profile</option>{saved.map(n=><option key={n}>{n}</option>)}
     </StudioSelect></StudioField>
-    <StudioButton disabled={busy||!selected} onClick={()=>void run(async()=>{const result=await invoke('studio.humanAppearanceLoad',{name:selected});edit(result.look);setName(result.name);})}>Load profile</StudioButton>
+    <StudioButton disabled={busy||!selected} onClick={()=>void run(async()=>{await h.loadPreset(selected);setName(selected);})}>Load profile</StudioButton>
    </StudioSection>
   </div></div>
  </StudioPanel>;

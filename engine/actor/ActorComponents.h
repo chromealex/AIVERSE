@@ -43,6 +43,7 @@
 #include <type_traits>
 #include <vector>
 
+namespace aiverse::world { class LocomotionMap; }
 namespace aiverse::actor {
 constexpr uint16_t kInputCommand=1;
 // Dash / Grapple / Glide (held) are read only with the opt-in locomotion modes (rules `locomotion`); other projects ignore them.
@@ -246,11 +247,11 @@ bool valid(const LocomotionBody&);
 void hashLocomotionBody(Hasher&,const LocomotionBody&);
 // Same stance, speed and sweep rules as moveBody; velocity comes from lib::mechanics::stepLocomotion instead.
 // The motor reports ground / ceiling / side walls (short probes) and the grapple hit (view ray) to the policy.
-void moveBodyModes(MotorBody&,LocomotionBody&,const Input&,const MotorConfig&,const lib::mechanics::LocomotionModeConfig&,const world::SpatialWorld&,Fixed dt,Fixed limit);
-template<class C> void moveActorModes(C&& a,LocomotionBody& l,const Input& input,const MotorConfig& config,const lib::mechanics::LocomotionModeConfig& modes,const world::SpatialWorld& world,Fixed dt,Fixed limit) {
+void moveBodyModes(MotorBody&,LocomotionBody&,const Input&,const MotorConfig&,const lib::mechanics::LocomotionModeConfig&,const world::SpatialWorld&,Fixed dt,Fixed limit,const world::LocomotionMap* contacts=nullptr);
+template<class C> void moveActorModes(C&& a,LocomotionBody& l,const Input& input,const MotorConfig& config,const lib::mechanics::LocomotionModeConfig& modes,const world::SpatialWorld& world,Fixed dt,Fixed limit,const world::LocomotionMap* contacts=nullptr) {
     MotorBody b;b.pos=a.pos;b.velocity=a.velocity;b.yaw=a.yaw;b.pitch=a.pitch;b.health=a.health;b.vehicle=a.vehicle;b.life=a.life;
     b.grounded=a.grounded;b.crouched=a.crouched;b.prone=a.prone;b.climbing=a.climbing;b.frozen=a.frozen;b.downed=a.downed;
-    moveBodyModes(b,l,input,config,modes,world,dt,limit);
+    moveBodyModes(b,l,input,config,modes,world,dt,limit,contacts);
     a.pos=b.pos;a.velocity=b.velocity;a.yaw=b.yaw;a.pitch=b.pitch;a.grounded=b.grounded;a.crouched=b.crouched;a.prone=b.prone;
 }
 }

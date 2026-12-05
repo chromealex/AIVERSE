@@ -137,6 +137,31 @@ void NativeModules::sceneBodies(GameCore& rts, Simulation& sim, std::vector<Nati
 }
 #undef AIVERSE_NATIVE_EACH
 
+namespace {
+bool boundedNativeView(const Json& value,std::size_t depth,std::size_t& nodes){
+    if(depth>8||++nodes>1024)return false;
+    if(value.isString())return value.str().size()<=512;
+    if(value.isArray())for(const auto& item:value.items())
+        if(!boundedNativeView(item,depth+1,nodes))return false;
+    if(value.isObject())for(const auto& [key,item]:value.members())
+        if(key.size()>128||!boundedNativeView(item,depth+1,nodes))return false;
+    return true;
+}
+}
+Json NativeModules::viewSnapshot(GameCore& game, Simulation& sim, uint8_t viewer,
+                                 const std::string& moduleId) const {
+    if(moduleId.empty()||moduleId.size()>128||!viewer||!sim.player(viewer))return Json();
+    for(const auto& e:entries_)if(e.id==moduleId){
+        auto value=e.instance->viewSnapshot(game,sim,viewer);
+        // Trusted native producers must also bound their own traversal. The
+        // detached payload has an independent limit before entering Lua.
+        std::size_t nodes=0;
+        if(!value.isObject()||!boundedNativeView(value,0,nodes)||value.dump(-1).size()>16384)return Json();
+        return value;
+    }
+    return Json();
+}
+
 void NativeModules::inspectComponents(Simulation& sim, Entity entity,
                                      Json& components, Json& schemas) const {
     World& world = sim.world();

@@ -16,13 +16,13 @@ ArsenalRules Arsenal::parse(const Json& j, const std::vector<std::string>&, cons
     if (j.isObject()) missingModule();
     return {};
 }
-void Arsenal::setup(Simulation&, GameCore& m, const Json& rulesJson) {
+void Arsenal::setup(Simulation&, GameHost& m, const Json& rulesJson) {
     m_ = &m;
     if (rulesJson["arsenal"].isObject()) missingModule();
 }
 bool Arsenal::command(Simulation&, const Command&) { return false; }
 void Arsenal::tick(Simulation&) {}
-void Arsenal::hash(Simulation&, Hasher&) const {}
+void Arsenal::hash(Simulation&, Hasher&, bool) const {}
 void Arsenal::io(Simulation&, Archive&) {}
 ArsenalStore* Arsenal::store(Simulation&) const { return nullptr; }
 const ArsenalHand* Arsenal::hand(Simulation&, uint8_t) const { return nullptr; }

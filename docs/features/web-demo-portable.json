@@ -1,0 +1,149 @@
+{
+  "schema": 1,
+  "id": "web-demo-portable",
+  "owner": "build",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "demos/lift-cabin/build.sh",
+    "demos/lift-cabin/check.cjs",
+    "demos/ui-model-view/build.sh",
+    "docs/agent-handoffs/web-demo-portable-2026-12-04.md",
+    "docs/agent-handoffs/web-demo-portable-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "site/manifest.json",
+    "tests/site_web_demos.py",
+    "tools/site/web_demos.py"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Preload package IDs are relative and museum web asset lookup uses the virtual mount.",
+      "evidence": [
+        "tools/site/web_demos.py",
+        "CMakeLists.txt"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Existing Emscripten builds and hash-pinned site staging reject local path markers before copying.",
+      "evidence": [
+        "tools/site/web_demos.py",
+        "site/manifest.json"
+      ]
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "Offline deployment packaging only. No new simulation, authoring, runtime API or graph feature.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "Offline deployment packaging only. No new simulation, authoring, runtime API or graph feature.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Offline deployment packaging only. No new simulation, authoring, runtime API or graph feature.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Offline deployment packaging only. No new simulation, authoring, runtime API or graph feature.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Offline deployment packaging only. No new simulation, authoring, runtime API or graph feature.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Offline deployment packaging only. No new simulation, authoring, runtime API or graph feature.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Offline deployment packaging only. No new simulation, authoring, runtime API or graph feature.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_applicable",
+      "note": "Offline deployment packaging only. No new simulation, authoring, runtime API or graph feature.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Chrome WebGL 2 desktop and narrow viewports verified. Museum ANGLE Metal cold and repeat visits reached the hall.",
+      "evidence": [
+        "docs/agent-handoffs/web-demo-portable-2026-12-04.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Uses the existing Python and Emscripten tools. No new client dependency.",
+      "evidence": [
+        "demos/lift-cabin/build.sh",
+        "demos/ui-model-view/build.sh"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Offline deployment packaging only. No new simulation, authoring, runtime API or graph feature.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "Offline deployment packaging only. No new simulation, authoring, runtime API or graph feature.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Web packaging tests, generated site scan and interactive browser checks on three demos.",
+      "evidence": [
+        "docs/evidence/roadmap-metal-combined-20261204.json",
+        "docs/agent-handoffs/web-demo-portable-2026-12-04.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Records the approved input hashes, migration limits and browser verification.",
+      "evidence": [
+        "docs/agent-handoffs/web-demo-portable-2026-12-04.md",
+        "docs/agent-handoffs/roadmap-combined-2026-12-04.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Updated roadmap and packaging handoff.",
+      "evidence": [
+        "docs/devlog/systems.json",
+        "docs/agent-handoffs/web-demo-portable-2026-12-04.md"
+      ]
+    },
+    "publishing": {
+      "status": "pass",
+      "note": "Local generated artifacts verified under nested demo URLs. Release follows the integrated gate.",
+      "evidence": [
+        "site/manifest.json",
+        "docs/evidence/roadmap-metal-combined-20261204.json",
+        "docs/agent-handoffs/web-demo-portable-2026-12-04.md"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/roadmap-metal-combined-20261204.json"
+  ]
+}

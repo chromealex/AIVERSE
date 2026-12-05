@@ -48,4 +48,21 @@ for change in (
     bad = copy.deepcopy(shared)
     change(bad)
     assert not validators["planning"].is_valid(bad)
-print("PASS: 6 valid samples; 20 malformed schema cases rejected")
+extended = copy.deepcopy(shared)
+extended["sharedBudget"].update(motivation=40, group=60)
+validators["planning"].validate(extended)
+extended["sharedBudget"]["group"] = -1
+assert not validators["planning"].is_valid(extended)
+living = copy.deepcopy(shared)
+living["livingProfiles"] = [{"id": 1, "traits": [900, 500, 100, 500, 500, 520],
+    "recoveryPerTick": 1, "memory": {"capacity": 32, "decayInterval": 1000, "decayPerInterval": 1}}]
+validators["planning"].validate(living)
+for change in (
+    lambda p: p.update(traits=[500] * 5),
+    lambda p: p["memory"].update(capacity=65),
+    lambda p: p.update(revision=1),
+):
+    bad = copy.deepcopy(living)
+    change(bad["livingProfiles"][0])
+    assert not validators["planning"].is_valid(bad)
+print("PASS: 8 valid samples; 24 malformed schema cases rejected")

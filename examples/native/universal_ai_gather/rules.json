@@ -21,7 +21,7 @@
       "config": {
         "planning": {
           "schema": 1,
-          "tickCredits": 128,
+          "tickCredits": 93964,
           "desiredPeriod": 1,
           "sharedBudget": {
             "planning": 128,
@@ -30,7 +30,14 @@
             "director": 0,
             "learned": 0,
             "social": 0,
-            "negotiation": 0
+            "negotiation": 0,
+            "organization": 256,
+            "intelligence": 65,
+            "story": 16514,
+            "dialogue": 256,
+            "evolution": 4096,
+            "creativity": 2048,
+            "llmBridge": 128
           },
           "definitions": [
             {
@@ -120,6 +127,32 @@
                   "action": 1
                 }
               ]
+            },
+            {
+              "id": 4,
+              "kind": "goap",
+              "stateBudget": 32,
+              "workBudget": 128,
+              "actions": [
+                {
+                  "id": 1,
+                  "cost": 1,
+                  "requires": {
+                    "yes": "2",
+                    "no": "1"
+                  },
+                  "set": "1"
+                },
+                {
+                  "id": 2,
+                  "cost": 2,
+                  "requires": {
+                    "yes": "4",
+                    "no": "1"
+                  },
+                  "set": "1"
+                }
+              ]
             }
           ]
         },
@@ -127,7 +160,7 @@
         "actors": [
           {
             "placedIndex": 2,
-            "definition": 1
+            "definition": 4
           },
           {
             "placedIndex": 3,
@@ -141,7 +174,13 @@
         "nodes": [
           5,
           6
-        ]
+        ],
+        "community": {
+          "deliveriesPerWorker": 12,
+          "delegationTicks": 200,
+          "llmReplyTicks": 0,
+          "llmStrategyTicks": 0
+        }
       }
     }
   ],
@@ -252,5 +291,8 @@
         "scale": 0.8
       }
     }
-  }
+  },
+  "viewScripts": [
+    "scripts/view/community.lua"
+  ]
 }

@@ -6,7 +6,7 @@
 # Shared terrain preview headers expose Caverns collision value types.
 include_directories("${PROJECT_SOURCE_DIR}/third_party/box3d/include")
 set(AIVERSE_STUDIO_SOURCES StudioHost.cpp StudioScene.cpp StudioGameSurface.cpp StudioFacialGpuPreview.cpp
-    StudioSession.cpp StudioAssetCatalog.cpp StudioAssetTransfers.cpp)
+    StudioSession.cpp StudioAssetCatalog.cpp StudioAssetTransfers.cpp StudioPreviewRenderer.cpp)
 # GCC's Release optimizer can exceed the memory available for a single
 # translation unit in the project Studio build. Keep these large dispatch
 # and preview files buildable on an 8 GiB Linux host.
@@ -43,6 +43,9 @@ elseif(AIVERSE_PLATFORM STREQUAL "linux")
     add_custom_target(aiverse_studio_web_assets
         COMMAND "${CMAKE_COMMAND}" "-Dsource=${AIVERSE_STUDIO_WEB_DIST}" "-Ddestination=$<TARGET_FILE_DIR:aiverse_studio>/studio-web" -P "${CMAKE_CURRENT_SOURCE_DIR}/StageWebAssets.cmake"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:aiversemcp>" "$<TARGET_FILE_DIR:aiverse_studio>/$<TARGET_FILE_NAME:aiversemcp>"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:aiverse_studio>/tools/medical-sdk" "$<TARGET_FILE_DIR:aiverse_studio>/tools/pkg"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/pkg/aiverse_pkg.py" "$<TARGET_FILE_DIR:aiverse_studio>/tools/pkg"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/medical-sdk/manager.py" "${PROJECT_SOURCE_DIR}/tools/medical-sdk/package.py" "${PROJECT_SOURCE_DIR}/tools/medical-sdk/catalog.json" "$<TARGET_FILE_DIR:aiverse_studio>/tools/medical-sdk"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:aiverse_studio>/engine/fx/physis" "$<TARGET_FILE_DIR:aiverse_studio>/engine/fonts"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${STUDIO_NATURE_TEXTURES} "$<TARGET_FILE_DIR:aiverse_studio>/engine/fx/physis"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${STUDIO_CAPTION_FONT} "$<TARGET_FILE_DIR:aiverse_studio>/engine/fonts"
@@ -72,6 +75,9 @@ else()
             COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:aiverse_studio>/MacOS"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:aiversemcp>" "$<TARGET_BUNDLE_CONTENT_DIR:aiverse_studio>/MacOS/$<TARGET_FILE_NAME:aiversemcp>"
             COMMAND "${CMAKE_COMMAND}" "-Dsource=${AIVERSE_STUDIO_WEB_DIST}" "-Ddestination=$<TARGET_BUNDLE_CONTENT_DIR:aiverse_studio>/Resources/studio-web" -P "${CMAKE_CURRENT_SOURCE_DIR}/StageWebAssets.cmake"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:aiverse_studio>/Resources/tools/medical-sdk" "$<TARGET_BUNDLE_CONTENT_DIR:aiverse_studio>/Resources/tools/pkg"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/pkg/aiverse_pkg.py" "$<TARGET_BUNDLE_CONTENT_DIR:aiverse_studio>/Resources/tools/pkg"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/medical-sdk/manager.py" "${PROJECT_SOURCE_DIR}/tools/medical-sdk/package.py" "${PROJECT_SOURCE_DIR}/tools/medical-sdk/catalog.json" "$<TARGET_BUNDLE_CONTENT_DIR:aiverse_studio>/Resources/tools/medical-sdk"
             COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:aiverse_studio>/Resources/engine/fx/physis"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${STUDIO_NATURE_TEXTURES} "$<TARGET_BUNDLE_CONTENT_DIR:aiverse_studio>/Resources/engine/fx/physis"
             COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:aiverse_studio>/Resources/engine/fonts"
@@ -123,7 +129,7 @@ if(TARGET aiverse_studio)
     endif()
     target_sources(aiverse_studio PRIVATE ../fps/client.cpp)
     target_compile_definitions(aiverse_studio PRIVATE AIVERSE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
-    target_link_libraries(aiverse_studio PRIVATE aiverse_ui aiverse_authority aiverse_render2d aiverse_roads_view AIVERSE::MotionWeave AIVERSE::View)
+    target_link_libraries(aiverse_studio PRIVATE aiverse_ui aiverse_authority aiverse_render2d aiverse_roads_view aiverse_pack AIVERSE::MotionWeave AIVERSE::View)
 endif()
 # Portable Studio image codec contract: compile the actual private stb
 # implementation using diagnostics as errors, not a globally disabled -W
@@ -141,6 +147,32 @@ if(AIVERSE_BUILD_TESTS)
     set_tests_properties(studio_image_codecs PROPERTIES LABELS "EDITOR;TOOLS"
         PASS_REGULAR_EXPRESSION "Studio image codecs PASS"
         FAIL_REGULAR_EXPRESSION "Studio image codecs FAIL")
+endif()
+
+# Linked native preview acceptance on the same production Scene and RHI.
+if(AIVERSE_BUILD_TESTS AND (APPLE OR (AIVERSE_PLATFORM STREQUAL "linux" AND TARGET aiverse_gfx_vulkan)))
+    add_executable(aiverse_studio_preview_gpu_tests
+        tests/StudioPreviewSessionsGpuTests.cpp StudioPreviewRenderer.cpp StudioScene.cpp
+        StudioFacialGpuPreview.cpp StudioAssetCatalog.cpp)
+    target_include_directories(aiverse_studio_preview_gpu_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/third_party/box3d/include")
+    target_link_libraries(aiverse_studio_preview_gpu_tests PRIVATE aiverse_ui aiverse_audio
+        SQLite::SQLite3 aiverse_editor_core aiverse_runtime aiverse_fx aiverse_game_view
+        AIVERSE::vivid_human AIVERSE::libraries)
+    target_sources(aiverse_studio_preview_gpu_tests PRIVATE $<TARGET_OBJECTS:aiverse_runtime>)
+    if(APPLE)
+        target_link_libraries(aiverse_studio_preview_gpu_tests PRIVATE "-framework Cocoa")
+        set(_studio_preview_gpu_backend Metal)
+    else()
+        target_link_libraries(aiverse_studio_preview_gpu_tests PRIVATE aiverse_gfx_vulkan)
+        set(_studio_preview_gpu_backend Vulkan)
+    endif()
+    add_test(NAME studio_preview_gpu COMMAND aiverse_studio_preview_gpu_tests
+        "${CMAKE_CURRENT_BINARY_DIR}/preview-gpu-captures")
+    set_tests_properties(studio_preview_gpu PROPERTIES
+        LABELS "EDITOR;GPU;${_studio_preview_gpu_backend}" RUN_SERIAL TRUE TIMEOUT 360
+        PASS_REGULAR_EXPRESSION "Studio independent native GPU preview PASS"
+        FAIL_REGULAR_EXPRESSION "Studio independent native GPU preview FAIL")
 endif()
 
 if(AIVERSE_BUILD_TESTS AND APPLE)
@@ -351,6 +383,57 @@ if(AIVERSE_BUILD_TESTS AND APPLE)
     target_include_directories(aiverse_studio_viewport_layout_tests PRIVATE "${PROJECT_SOURCE_DIR}")
     add_test(NAME studio_viewport_layout COMMAND aiverse_studio_viewport_layout_tests)
     set_tests_properties(studio_viewport_layout PROPERTIES LABELS "EDITOR")
+    add_executable(aiverse_studio_preview_asset_versions_tests tests/StudioPreviewAssetVersionsTests.cpp)
+    target_include_directories(aiverse_studio_preview_asset_versions_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    add_test(NAME studio_preview_asset_versions COMMAND aiverse_studio_preview_asset_versions_tests)
+    set_tests_properties(studio_preview_asset_versions PROPERTIES LABELS "EDITOR")
+    add_executable(aiverse_studio_preview_asset_audit_tests tests/StudioPreviewAssetAuditTests.cpp)
+    target_include_directories(aiverse_studio_preview_asset_audit_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    add_test(NAME studio_preview_asset_audit COMMAND aiverse_studio_preview_asset_audit_tests)
+    set_tests_properties(studio_preview_asset_audit PROPERTIES LABELS "EDITOR")
+    add_executable(aiverse_studio_preview_map_scope_tests tests/StudioPreviewMapReadScopeTests.cpp)
+    target_include_directories(aiverse_studio_preview_map_scope_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    add_test(NAME studio_preview_map_scope COMMAND aiverse_studio_preview_map_scope_tests)
+    set_tests_properties(studio_preview_map_scope PROPERTIES LABELS "EDITOR")
+    add_executable(aiverse_studio_preview_installed_package_tests tests/StudioInstalledPreviewPackageTests.cpp)
+    target_include_directories(aiverse_studio_preview_installed_package_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_link_libraries(aiverse_studio_preview_installed_package_tests PRIVATE aiverse_engine aiverse_pack)
+    add_test(NAME studio_preview_installed_package COMMAND aiverse_studio_preview_installed_package_tests)
+    set_tests_properties(studio_preview_installed_package PROPERTIES LABELS "EDITOR")
+    add_executable(aiverse_studio_preview_package_scopes_tests tests/StudioPreviewPackageScopesTests.cpp)
+    target_include_directories(aiverse_studio_preview_package_scopes_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    add_test(NAME studio_preview_package_scopes COMMAND aiverse_studio_preview_package_scopes_tests)
+    set_tests_properties(studio_preview_package_scopes PROPERTIES LABELS "EDITOR")
+    add_executable(aiverse_studio_preview_web_owners_tests tests/StudioPreviewWebOwnersTests.cpp)
+    target_include_directories(aiverse_studio_preview_web_owners_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    add_test(NAME studio_preview_web_owners COMMAND aiverse_studio_preview_web_owners_tests)
+    set_tests_properties(studio_preview_web_owners PROPERTIES LABELS "EDITOR")
+    add_executable(aiverse_studio_scene_shortcut_input_tests tests/StudioSceneShortcutInputTests.cpp)
+    target_include_directories(aiverse_studio_scene_shortcut_input_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    add_test(NAME studio_scene_shortcut_input COMMAND aiverse_studio_scene_shortcut_input_tests)
+    set_tests_properties(studio_scene_shortcut_input PROPERTIES LABELS "EDITOR;INPUT")
+    add_executable(aiverse_studio_scene_edit_input_tests tests/StudioSceneEditInputTests.cpp)
+    target_include_directories(aiverse_studio_scene_edit_input_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    add_test(NAME studio_scene_edit_input COMMAND aiverse_studio_scene_edit_input_tests)
+    set_tests_properties(studio_scene_edit_input PROPERTIES LABELS "EDITOR;INPUT")
+    add_executable(aiverse_studio_scene_navigation_input_tests tests/StudioSceneNavigationInputTests.cpp)
+    target_include_directories(aiverse_studio_scene_navigation_input_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    add_test(NAME studio_scene_navigation_input COMMAND aiverse_studio_scene_navigation_input_tests)
+    set_tests_properties(studio_scene_navigation_input PROPERTIES LABELS "EDITOR;INPUT")
+    add_executable(aiverse_studio_preview_input_tests tests/StudioPreviewInputTests.cpp)
+    target_include_directories(aiverse_studio_preview_input_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    add_test(NAME studio_preview_input COMMAND aiverse_studio_preview_input_tests)
+    set_tests_properties(studio_preview_input PROPERTIES LABELS "EDITOR;INPUT")
+    add_executable(aiverse_studio_preview_sessions_tests tests/StudioPreviewSessionsTests.cpp)
+    target_include_directories(aiverse_studio_preview_sessions_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    add_test(NAME studio_preview_sessions COMMAND aiverse_studio_preview_sessions_tests)
+    set_tests_properties(studio_preview_sessions PROPERTIES LABELS "EDITOR")
+    add_executable(aiverse_studio_preview_readback_tests tests/StudioPreviewReadbackTests.cpp)
+    target_include_directories(aiverse_studio_preview_readback_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    find_package(Threads REQUIRED)
+    target_link_libraries(aiverse_studio_preview_readback_tests PRIVATE Threads::Threads)
+    add_test(NAME studio_preview_readback COMMAND aiverse_studio_preview_readback_tests)
+    set_tests_properties(studio_preview_readback PROPERTIES LABELS "EDITOR")
     add_executable(aiverse_studio_render_thread_tests tests/StudioRenderThreadTests.cpp)
     target_include_directories(aiverse_studio_render_thread_tests PRIVATE "${PROJECT_SOURCE_DIR}")
     find_package(Threads REQUIRED)
@@ -361,8 +444,20 @@ if(AIVERSE_BUILD_TESTS AND APPLE)
     set_tests_properties(studio_session PROPERTIES LABELS "EDITOR" ENVIRONMENT "AIVERSE_AGENT_LINK_DIR=${CMAKE_CURRENT_BINARY_DIR}/session-test-agent-link")
 endif()
 
-# Keep the dependency-light history contract in the ordinary CTest inventory.
+# Keep dependency-light input/history contracts in the ordinary CTest inventory.
 if(AIVERSE_BUILD_TESTS)
+    find_program(AIVERSE_STUDIO_SCENE_NODE node)
+    if(AIVERSE_STUDIO_SCENE_NODE)
+        add_test(NAME studio_scene_input_queue COMMAND "${AIVERSE_STUDIO_SCENE_NODE}" --experimental-strip-types --test
+            "${PROJECT_SOURCE_DIR}/apps/studio-web/tests/sceneInputQueue.test.mjs"
+            "${PROJECT_SOURCE_DIR}/apps/studio-web/tests/sceneInputDevices.test.mjs"
+            "${PROJECT_SOURCE_DIR}/apps/studio-web/tests/bridge.test.mjs")
+        set_tests_properties(studio_scene_input_queue PROPERTIES LABELS "EDITOR;INPUT")
+    endif()
+    add_executable(aiverse_studio_scene_capture_generation_tests tests/StudioSceneCaptureGenerationTests.cpp)
+    target_include_directories(aiverse_studio_scene_capture_generation_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    add_test(NAME studio_scene_capture_generation COMMAND aiverse_studio_scene_capture_generation_tests)
+    set_tests_properties(studio_scene_capture_generation PROPERTIES LABELS "EDITOR;INPUT")
     add_executable(aiverse_studio_wizard_dictation_tests tests/StudioWizardDictationTests.cpp)
     target_include_directories(aiverse_studio_wizard_dictation_tests PRIVATE "${PROJECT_SOURCE_DIR}")
     target_link_libraries(aiverse_studio_wizard_dictation_tests PRIVATE aiverse_engine)
@@ -373,6 +468,9 @@ if(AIVERSE_BUILD_TESTS)
     add_test(NAME studio_owner_history COMMAND aiverse_studio_owner_history_tests)
     set_tests_properties(studio_owner_history PROPERTIES LABELS "EDITOR")
     if(Python3_Interpreter_FOUND)
+        add_test(NAME studio_scene_input_source_contract
+            COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tools/studio/test_scene_tools.py")
+        set_tests_properties(studio_scene_input_source_contract PROPERTIES LABELS "EDITOR;INPUT")
         if(APPLE)
             set(studio_distribution "$<TARGET_BUNDLE_DIR:aiverse_studio>")
         else()

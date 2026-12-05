@@ -1,0 +1,17 @@
+2026-12-04 Studio Debug / Metal, local fixture, run vmx8lyjct
+See tests/vivid/REFERENCE.md. Same framing controls and light, distinct head proportions.
+184 native PNGs. Three VIVID actors plus local MetaHuman Ada export rendered in Studio.
+Observed load ms {'ada': 11327, 'iris': 3911, 'ama': 3034, 'luca': 2889}. Studio sampled peak 1819568 KiB across the run, WebKit helpers excluded.
+ada 23 frames, median interval, p95, median submit and last completed GPU (ms) 99.94 114.85 97.8 3.95
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.67 18.1 2.78 3.31
+ama 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.65 18.2 2.26 2.8
+luca 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.65 18.22 2.13 1.93
+
+Each speech interval excludes snapshot requests. One short run with warm caches possible.
+ffprobe read 18 talk and 24 idle frames per VIVID actor. Sparse timestamped clips, no interpolation.
+Iris idle 15 shows closed eyelids, talk 1 shows parted lips and teeth. Smile has little cheek response.
+Earlier failures included a female lip mask, upper tooth motion and a clipped ear in profile.
+After fixes Luca 90 shows the full ear. The cyclorama edge remains visible.
+Visible gaps include rigid hair masses, hard hairline, dark teeth, staring eyes, coarse skin and silhouette.
+No audio alignment, no Unreal comparison or parity claim. Reference assets stay local.
+VividActors speech.mN42er/VividActors.zip SHA256 99f9078db85765c689b39ac1260b628539746a8fdee7b1dd5131bc3bcf9b4a6c

@@ -347,8 +347,12 @@ export default function App() {
   }, []);
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey)) return;
+      if (event.defaultPrevented || !(event.metaKey || event.ctrlKey)) return;
       const key = shortcutKey(event);
+      // Scene owns duplicate through native InputFlow regardless of the
+      // registration order of window-level keyboard listeners.
+      if(key==='d'&&event.target instanceof HTMLElement&&event.target.closest('[data-scene-input="true"]')&&
+         !event.target.closest('input,textarea,select,[contenteditable="true"]'))return;
       // Global navigation works even while a request is in flight.
       if (key === 'k' && !event.altKey && !event.shiftKey) { event.preventDefault(); setPalette(current => current === null ? '' : null); return; }
       if (key === 'p') {
@@ -609,7 +613,8 @@ export default function App() {
       const openPanels = STUDIO_PANELS.filter(isOpen).sort(byTitle);
       return [
       { id: 'find-window', label: 'Find Window…', onSelect: () => setPalette('/ ') },
-      ...openPanels.map(panel => ({ id: 'panel-' + panel, label: STUDIO_PANEL_TITLES[panel],
+      { id: 'panel-plugin_manager', label: STUDIO_PANEL_TITLES.plugin_manager, onSelect: () => showPanel('plugin_manager') },
+      ...openPanels.filter(panel => panel !== 'plugin_manager').map(panel => ({ id: 'panel-' + panel, label: STUDIO_PANEL_TITLES[panel],
         onSelect: () => showPanel(panel) })),
       { id: 'appearance', label: 'Appearance', onSelect: () => {}, children: [
         ...modes.map(mode => ({id: mode, label: mode === 'light' ? 'Light theme' : 'Dark theme',

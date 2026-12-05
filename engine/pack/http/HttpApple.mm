@@ -7,6 +7,69 @@
 #include "HttpRequest.h"
 #include "ThreadDownload.h"
 
+// Dedicated ephemeral session for constrained requests. The delegate receives
+// decoded body chunks and refuses redirects before credentials can be forwarded.
+@interface AiverseBoundedHttpDelegate : NSObject <NSURLSessionDataDelegate> {
+@public
+    aiverse::pack::HttpReply reply;
+    std::function<void(aiverse::pack::HttpReply)> completion;
+    std::size_t limit;
+    BOOL forbidRedirects;
+    BOOL exceeded;
+}
+@end
+
+@implementation AiverseBoundedHttpDelegate
+- (void)URLSession:(NSURLSession*)session task:(NSURLSessionTask*)task
+    willPerformHTTPRedirection:(NSHTTPURLResponse*)response
+    newRequest:(NSURLRequest*)request completionHandler:(void (^)(NSURLRequest*))handler {
+    (void)session;(void)task;(void)response;
+    handler(forbidRedirects ? nil : request);
+}
+- (void)URLSession:(NSURLSession*)session dataTask:(NSURLSessionDataTask*)task
+    didReceiveResponse:(NSURLResponse*)response
+    completionHandler:(void (^)(NSURLSessionResponseDisposition))handler {
+    (void)session;(void)task;
+    if(limit && response.expectedContentLength>=0 &&
+       uint64_t(response.expectedContentLength)>limit) {
+        exceeded=YES;handler(NSURLSessionResponseCancel);return;
+    }
+    if([response isKindOfClass:[NSHTTPURLResponse class]]) {
+        NSHTTPURLResponse* h=(NSHTTPURLResponse*)response;
+        reply.status=int(h.statusCode);
+        for(id key in h.allHeaderFields) {
+            id value=h.allHeaderFields[key];
+            const char* k=[[key description] UTF8String];
+            const char* v=[[value description] UTF8String];
+            if(k&&v)reply.headers.emplace_back(k,v);
+        }
+    }
+    handler(NSURLSessionResponseAllow);
+}
+- (void)URLSession:(NSURLSession*)session dataTask:(NSURLSessionDataTask*)task
+    didReceiveData:(NSData*)data {
+    (void)session;
+    if(exceeded)return;
+    if(limit && (reply.body.size()>limit || data.length>limit-reply.body.size())) {
+        exceeded=YES;reply.body.clear();[task cancel];return;
+    }
+    try {reply.body.append(static_cast<const char*>(data.bytes),data.length);}
+    catch(...) {exceeded=YES;reply.body.clear();[task cancel];}
+}
+- (void)URLSession:(NSURLSession*)session task:(NSURLSessionTask*)task
+    didCompleteWithError:(NSError*)error {
+    (void)task;
+    if(exceeded||error) {
+        reply=aiverse::pack::HttpReply{};
+        reply.timeout=!exceeded&&error.code==NSURLErrorTimedOut;
+        reply.error=exceeded?"response limit exceeded":"request failed";
+    }
+    auto cb=std::move(completion);
+    [session finishTasksAndInvalidate];
+    if(cb)cb(std::move(reply));
+}
+@end
+
 namespace aiverse::pack {
 
 std::unique_ptr<Download> fetchHttp(const std::string& url, const std::string& destPath, std::string& error) {
@@ -70,6 +133,21 @@ bool httpRequest(const HttpCall& call, std::function<void(HttpReply)> done) {
     for (auto& [k, v] : call.headers)
         [req setValue:[NSString stringWithUTF8String:v.c_str()] forHTTPHeaderField:[NSString stringWithUTF8String:k.c_str()]];
     if (!call.body.empty()) req.HTTPBody = [NSData dataWithBytes:call.body.data() length:call.body.size()];
+    if(call.forbidRedirects || call.maxReplyBytes) {
+        AiverseBoundedHttpDelegate* delegate=[AiverseBoundedHttpDelegate new];
+        delegate->completion=std::move(done);
+        delegate->limit=call.maxReplyBytes;
+        delegate->forbidRedirects=call.forbidRedirects;
+        delegate->exceeded=NO;
+        NSURLSessionConfiguration* config=[NSURLSessionConfiguration ephemeralSessionConfiguration];
+        config.HTTPShouldSetCookies=NO;
+        config.URLCredentialStorage=nil;
+        config.URLCache=nil;
+        config.timeoutIntervalForResource=double(call.timeoutMs)/1000.0;
+        NSURLSession* session=[NSURLSession sessionWithConfiguration:config delegate:delegate delegateQueue:nil];
+        [[session dataTaskWithRequest:req] resume];
+        return true;
+    }
     auto cb = std::make_shared<std::function<void(HttpReply)>>(std::move(done));
     NSURLSessionDataTask* task = [[NSURLSession sharedSession] dataTaskWithRequest:req
         completionHandler:^(NSData* data, NSURLResponse* resp, NSError* e) {

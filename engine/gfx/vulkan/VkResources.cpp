@@ -8,7 +8,10 @@
 namespace aiverse::gfx::vk {
 
 bool VulkanDevice::supportsStorageTexture(PixelFormat f, TextureDimension dim) const {
-    if (!supportsCompute() || (f!=PixelFormat::RGBA8 && f!=PixelFormat::RGBA16F && f!=PixelFormat::R32F) ||
+    // SpectraFX stores full-precision position/age in a 2D image. Keep
+    // array, volume and combined attachment usages on their existing paths.
+    const bool positionImage=f==PixelFormat::RGBA32F && dim==TextureDimension::Texture2D;
+    if (!supportsCompute() || (!positionImage && f!=PixelFormat::RGBA8 && f!=PixelFormat::RGBA16F && f!=PixelFormat::R32F) ||
         (dim!=TextureDimension::Texture2D && dim!=TextureDimension::Texture2DArray &&
          dim!=TextureDimension::Texture3D)) return false;
     VkFormatProperties properties{};

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "apps/editor/core/MapDoc.h"
+#include "apps/editor/TerraWeaveForestTiles.h"
 #include "apps/editor/core/TerraWeaveOps.h"
 #include "apps/editor/TerraWeavePlacementMask.h"
 #include "engine/render/TerraWeaveForestAdapter.h"
@@ -29,7 +30,11 @@ namespace aiverse::editor {
 class TerraWeaveForestPreview {
 public:
     bool enabled() const { return enabled_; }
-    void setEnabled(bool enabled) { enabled_ = enabled; }
+    void setEnabled(bool enabled) {
+        if (!enabled && enabled_) clearWindow();
+        enabled_ = enabled;
+    }
+    const TerraWeaveForestTiles& tiles() const { return tiles_; }
     // GPU hierarchical wind masks (trunk -> branch -> twig -> leaf) on near
     // trees. Takes effect on the next prototype build (release() first).
     bool hierarchicalWind() const { return hierarchicalWind_; }
@@ -70,6 +75,12 @@ public:
         horizonRecipe_.clear();
         if (forest_) forest_->releaseModels(device);
         forest_.reset();
+        shapes_.clear();
+        clearWindow();
+    }
+
+    void clearWindow() {
+        tiles_.clear();
         placements_.clear();
         cachedRecipe_.clear();
         cachedRevision_ = std::numeric_limits<uint64_t>::max();
@@ -84,14 +95,14 @@ public:
               const MapDoc& doc, int64_t cameraXcm, int64_t cameraZcm,
               const std::function<int32_t(int64_t, int64_t)>& sampleHeightCm) {
         visibleCount_ = 0;
-        if (!enabled_ || doc.data.planet() || doc.data.worldSpace) return;
+        if (!enabled_ || doc.data.planet() || doc.data.worldSpace) { clearWindow(); return; }
         const Json& recipe = doc.data.extra["terraweave"];
-        if (!recipe.isObject() || recipe.getInt("version", 0) != 1) return;
+        if (!recipe.isObject() || recipe.getInt("version", 0) != 1) { clearWindow(); return; }
         if (!sampleHeightCm) throw std::invalid_argument("TerraWeave preview missing height sampler");
         if (cameraXcm < -terraweave::kWorldLimitCm || cameraXcm > terraweave::kWorldLimitCm ||
             cameraZcm < -terraweave::kWorldLimitCm || cameraZcm > terraweave::kWorldLimitCm)
             throw std::out_of_range("TerraWeave preview camera extent");
-        if (doc.data.w <= 0 || doc.data.h <= 0) return;
+        if (doc.data.w <= 0 || doc.data.h <= 0) { clearWindow(); return; }
 
         if (!forest_) {
             forest_ = std::make_unique<terraweave::ArborForestAdapter>();
@@ -126,6 +137,11 @@ public:
         const std::string recipeKey = recipe.dump();
         if (cachedRevision_ != doc.revision || cachedTileX_ != tx ||
             cachedTileZ_ != tz || cachedRecipe_ != recipeKey || cachedRadius_ != kRadiusInTiles) {
+            if (cachedRevision_ != doc.revision || cachedRecipe_ != recipeKey)
+                tiles_.clear();
+            // On an interrupted refresh retry even if the camera returns to the previous tile.
+            cachedTileX_ = std::numeric_limits<int64_t>::max();
+            tiles_.retain(tx, tz, kRadiusInTiles);
             cachedRadius_ = kRadiusInTiles;
             placements_.clear();
             const auto t = terraweave_ops_detail::terrain(recipe);
@@ -164,23 +180,29 @@ public:
                     const int64_t minZ = std::max(mapMinZ, (tz + iz) * kPreviewTileCm);
                     const int64_t maxZ = std::min(mapMaxZ, (tz + iz + 1) * kPreviewTileCm);
                     if (minX >= maxX || minZ >= maxZ) continue;
-                    auto items = terraweave::scatter(t, b, scatter,
-                        {minX, minZ, maxX, maxZ}, species);
-                    for (auto& item : items) {
-                        // Authoritative/editor terrain may have been sculpted since
-                        // the original seed. Sample the actual map for the overlay.
-                        const int64_t mapXcm = terraWeaveEditorFromWorldCm(
-                            item.xCm, origin.worldOriginXcm, origin.cellSizeCm);
-                        const int64_t mapZcm = terraWeaveEditorFromWorldCm(
-                            item.zCm, origin.worldOriginZcm, origin.cellSizeCm);
-                        if (!terraWeavePreviewAllowsPlacement(doc.data, mapXcm,
-                                                               mapZcm, 100))
-                            continue;
-                        item.heightCm = sampleHeightCm(mapXcm, mapZcm);
-                        item.xCm = mapXcm;
-                        item.zCm = mapZcm;
-                        placements_.push_back(item);
-                    }
+                    const world::Cell cell{int32_t(tx + ix), 0, int32_t(tz + iz)};
+                    const auto& trees = tiles_.load(cell, shapes_, [&] {
+                        TerraWeaveForestTiles::Trees accepted;
+                        auto items = terraweave::scatter(t, b, scatter,
+                            {minX, minZ, maxX, maxZ}, species);
+                        for (auto& item : items) {
+                            // Authoritative/editor terrain may have been sculpted since
+                            // the original seed. Sample the actual map for the overlay.
+                            const int64_t mapXcm = terraWeaveEditorFromWorldCm(
+                                item.xCm, origin.worldOriginXcm, origin.cellSizeCm);
+                            const int64_t mapZcm = terraWeaveEditorFromWorldCm(
+                                item.zCm, origin.worldOriginZcm, origin.cellSizeCm);
+                            if (!terraWeavePreviewAllowsPlacement(doc.data, mapXcm,
+                                                                   mapZcm, 100))
+                                continue;
+                            item.heightCm = sampleHeightCm(mapXcm, mapZcm);
+                            item.xCm = mapXcm;
+                            item.zCm = mapZcm;
+                            accepted.push_back(item);
+                        }
+                        return accepted;
+                    });
+                    placements_.insert(placements_.end(), trees.begin(), trees.end());
                 }
             cachedRevision_ = doc.revision;
             cachedTileX_ = tx;
@@ -252,7 +274,9 @@ private:
         conifer.primaryBranches = 14;
         conifer.leafRadiusCm = 55;
         conifer.shape = terraweave::CrownShape::Conifer;
+        shapes_[broadleaf.speciesId] = terraweave::treeTrunkShape(broadleaf, 0x544552524131ULL);
         forest_->addPrototype(broadleaf, 0x544552524131ULL);
+        shapes_[conifer.speciesId] = terraweave::treeTrunkShape(conifer, 0x544552524132ULL);
         forest_->addPrototype(conifer, 0x544552524132ULL);
         speciesWeights_ = {{1001, 3}, {1002, 2}};
     }
@@ -276,10 +300,13 @@ private:
         for (const auto& pick : kPick) {
             const auto& preset = presets[pick.slot];
             auto mesh = terraweave::botanicalArborMeshSettings(preset);
+            shapes_[preset.profile.speciesId] = terraweave::treeTrunkShape(preset.profile, 0x54574254ULL + preset.profile.speciesId);
             forest_->addPrototype(preset.profile, 0x54574254ULL + preset.profile.speciesId, mesh);
             speciesWeights_.push_back({preset.profile.speciesId, pick.weight});
         }
     }
+    TerraWeaveForestTiles tiles_;
+    terraweave::TreeTrunkShapes shapes_;
     bool enabled_ = false;
     bool hierarchicalWind_ = true;
     bool botanical_ = true;

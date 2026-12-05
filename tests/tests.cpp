@@ -12,6 +12,7 @@
 // Dependency-free unit tests. Run: ctest  (or ./aiverse_tests)
 #include "../engine/data/JsonCompose.h"
 #include "engine/ui/UiLua.h"
+#include "engine/ui/UiSpareBuffers.h"
 extern "C" {
 #include <lauxlib.h>
 #include <lua.h>
@@ -2794,7 +2795,7 @@ inline FileReader diskReader() {
     return [](const std::string& p, std::string& out) { std::ifstream f(p, std::ios::binary); if (!f) return false; std::stringstream ss; ss << f.rdbuf(); out = ss.str(); return true; };
 }
 // Minimal skinned + animated glTF with an embedded data-URI buffer.
-inline std::string skinnedGltf(const char* extraRequired = "") {
+inline std::string skinnedGltf(const char* extraRequired = "", std::string* binary = nullptr) {
     std::string bin;
     put<float>(bin, {0, 0, 0, 1, 0, 0, 0, 1, 0});                       // 0: positions (36)
     put<uint8_t>(bin, {0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0});            // 36: joints (12)
@@ -2806,6 +2807,7 @@ inline std::string skinnedGltf(const char* extraRequired = "") {
     const float s = std::sin(0.785398f), c = std::cos(0.785398f);        // 90 deg about Y
     put<float>(bin, {0, 0, 0, 1, 0, s, 0, c});                           // 240: rotations (32)
     put<float>(bin, {0, 0, 0, 5, 0, 0});                                 // 272: translations (24)
+    if (binary) *binary = bin;
     std::string j = R"({"asset":{"version":"2.0"},"extensionsRequired":[)" + std::string(extraRequired) + R"(],
       "buffers":[{"byteLength":296,"uri":"data:application/octet-stream;base64,)" + b64(bin) + R"("}],
       "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":12},
@@ -5936,6 +5938,20 @@ TEST(lighting_reactive_patterns) {
     CHECK(maxA - minA > 300);
 }
 
+TEST(ui_spare_buffers) {
+    using ui::SpareBuffers;
+    CHECK(SpareBuffers::capacityFor(1) == 256 && SpareBuffers::capacityFor(256) == 256 && SpareBuffers::capacityFor(257) == 512);
+    SpareBuffers spare;
+    CHECK(!spare.put(gfx::BufferHandle{7}, 512, 1).valid());
+    CHECK(!spare.take(512, 1).valid());              // released in this frame: an earlier draw may still read it
+    CHECK(!spare.take(256, 2).valid());              // another size class
+    CHECK(spare.take(512, 2).id == 7 && spare.size() == 0);
+    CHECK(!spare.take(512, 3).valid());              // handed out once
+    for (uint32_t i = 0; i < SpareBuffers::kMaxSpare; ++i) CHECK(!spare.put(gfx::BufferHandle{100 + i}, 256, 1).valid());
+    CHECK(spare.put(gfx::BufferHandle{9}, 256, 1).id == 100);   // full: the oldest goes back to the caller
+    CHECK(spare.size() == SpareBuffers::kMaxSpare && spare.drain().size() == SpareBuffers::kMaxSpare && spare.size() == 0);
+}
+
 TEST(lighting_quality_governor) {
     using render::QualityGovernor;
     auto feed = [](QualityGovernor& g, double ms, double seconds) {
@@ -5956,6 +5972,11 @@ TEST(lighting_quality_governor) {
     weak.reset(2, 2);
     feed(weak, 600, 40);
     CHECK(weak.shadows() == 1 && weak.lights() == 1);
+    // the same phone as the client sees it: platform::detail::FrameClock clamps every such frame to 250 ms
+    QualityGovernor clamped;
+    clamped.reset(2, 2);
+    feed(clamped, 250, 40);
+    CHECK(clamped.shadows() == 1 && clamped.lights() == 1);
     // one long frame (loading) changes nothing
     QualityGovernor hitch;
     hitch.reset(3, 3);
@@ -8564,6 +8585,26 @@ TEST(models_dae_skinned_two_bones) {
     CHECK(near(pose[size_t(top)].t.y, 1));
 }
 
+TEST(models_glb_embedded_buffer_lifetime) {
+    using namespace modeltest;
+    std::string bin;
+    Json source = Json::parse(skinnedGltf("", &bin));
+    source.set("buffers", Json::parse(R"([{"byteLength":296},{"byteLength":3,"uri":"small.bin"},{"byteLength":3,"uri":"data:application/octet-stream;base64,AQID"}])"));
+    std::string json = source.dump();
+    while (json.size() % 4) json += ' ';
+    std::string glb;
+    put<uint32_t>(glb, {0x46546c67, 2, uint32_t(28 + json.size() + bin.size()), uint32_t(json.size()), 0x4e4f534a});
+    glb += json;
+    put<uint32_t>(glb, {uint32_t(bin.size()), 0x004e4942});
+    glb += bin;
+    auto model = loadGltf("mixed.glb", glb, mapReader({{"small.bin","abc"}}), nullptr);
+    glb.assign(glb.size(), '\0');
+    CHECK(model->vertices.size() == 3 && model->indices.size() == 3);
+    CHECK(model->skins.size() == 1 && model->clips.size() == 1);
+    CHECK(model->meshes[0].primitives[0].jointPalette.size() == 2);
+    CHECK(near(model->boundsMax.x, 1) && near(model->boundsMax.y, 1));
+}
+
 TEST(models_gltf_resolves_authored_texture_frames) {
     using namespace interchangetest;
     Json source = Json::parse(modeltest::skinnedGltf());
@@ -8575,6 +8616,11 @@ TEST(models_gltf_resolves_authored_texture_frames) {
     CHECK(model->findImage("glow.tga") == 0);
     CHECK(model->findImage("soft") == 0);
     CHECK(model->findImage("sharp") == 1);
+    CHECK(model->images.size() == 2);
+    CHECK(!model->images[0].nearest && model->images[1].nearest);
+    CHECK(model->images[0].rgba.size() == 16 && model->images[0].rgba == model->images[1].rgba);
+    model->images[0].rgba[0] ^= 1;
+    CHECK(model->images[0].rgba[0] != model->images[1].rgba[0]);
     CHECK(model->findImage("glow.tga#t1") == 1);
     CHECK(model->findImage("missing") == -1);
 }
@@ -14125,6 +14171,36 @@ TEST(mesh_builder_upload_releases_unpublished_vertex_buffer_on_index_failure) {
     CHECK(mesh.indexCount==6);
     dev.destroyBuffer(mesh.vb);
     dev.destroyBuffer(mesh.ib);
+}
+
+TEST(terrain_map_water_authored_level_is_atomic_and_clears_on_switch) {
+    fogfaulttest::Device dev;
+    game::Rules rules=skirmishRules();
+    game::TerrainRenderer terrain;
+    const render::FileReader missing=[](const std::string&,std::string&){return false;};
+    terrain.init(dev,rules,missing,"");
+    game::MapGrid grid;
+    grid.init(4,4);
+    for(auto& f:grid.flags)f=game::kCellGround;
+    const auto map=Json::parse(R"({"terrainWaterSource":"nereidWater","nereidWater":{"surfaces":[
+        {"id":1,"kind":"lake","shape":"box","center":[2,0,2],"halfExtents":[2,2],
+         "surfaceY":1.25,"bottomY":-0.5}]}})");
+    terrain.setMapWater(map);
+    CHECK(terrain.build(dev,grid,false));
+    auto published=terrain.nereidWaterManifest();
+    CHECK(published && (*published)["nereidWater"]["surfaces"][size_t(0)]["surfaceY"].toDouble()==1.25);
+    auto stale=terrain.prepareMap(dev,grid,false);
+    terrain.setMapWater(Json::object());
+    CHECK(!terrain.commitMap(stale));
+    CHECK(terrain.nereidWaterManifest()==published);
+    CHECK(terrain.build(dev,grid,false));
+    CHECK(!terrain.nereidWaterManifest());
+    terrain.setMapWater(map);
+    auto next=terrain.prepareMap(dev,grid,false);
+    CHECK(next && terrain.commitMap(next));
+    CHECK(terrain.nereidWaterManifest()!=nullptr);
+    stale.reset();
+    terrain.shutdown(dev);
 }
 
 TEST(terrain_chunk_rebuild_preserves_old_gpu_mesh_on_index_failure) {

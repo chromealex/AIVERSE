@@ -727,6 +727,10 @@ static void streamedPersistenceContent(){
 #include "locomotion.inc"
 int main(int argc,char** argv) {
     try {
+        if(argc==2&&std::string(argv[1])=="--locomotion-only"){
+            locomotionModes();
+            std::puts("Character locomotion and map contacts passed");return 0;
+        }
         if(argc==2&&std::string(argv[1])=="--world-persistence-only"){
             durableAuthorityRestart();durableAuthorityRestart(true);streamedPersistenceContent();
             std::puts("Authority world persistence fixtures passed");return 0;

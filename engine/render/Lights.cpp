@@ -36,6 +36,7 @@ GpuOwnedMemoryStats LightSystem::ownedGpuMemoryStats() const {
     counter.texture(spotShadow_);
     counter.texture(reflColor_);
     counter.texture(reflDepth_);
+    counter.texture(secondaryReflColor_);counter.texture(secondaryReflDepth_);
     counter.texture(staticGrid_);
     counter.buffer(vb_);
     counter.buffer(haloVB_);
@@ -183,6 +184,10 @@ bool LightSystem::setStaticLightGrid(const StaticLightGrid& grid) {
         staticGrid_={};gridOrigin_={};gridSize_={};
         return true;
     }
+    if(!staticGridShaders_) {
+        std::fprintf(stderr,"Static lights: refused, shaders are built with AIVERSE_NO_LIGHT_GRID\n");
+        return false;
+    }
     gfx::TextureDesc td;
     td.width=int(grid.size.w);
     td.height=int(grid.texels.size()/size_t(td.width));
@@ -301,6 +306,7 @@ void LightSystem::shutdown() {
     staticGrid_={};
     retireTarget(spotShadow_);
     spotShadow_={};
+    releaseNereidSecondaryReflection();
     retireTarget(reflColor_,reflDepth_);
     reflColor_=reflDepth_={};
     if(black_.valid())dev_->destroyTexture(black_);
@@ -336,6 +342,10 @@ void LightSystem::begin(const Camera& cam, float aspect) {
     decals_.clear();
     shadowLight_ = -1;
     reflReady_ = false;
+    nereidReflectionSuppression_=0.f;secondaryMix_=0.f;secondaryReady_=false;
+    stats_.reflection=false;stats_.reflW=stats_.reflH=0;
+    stats_.nereidDualReflection=stats_.nereidReflectionPromoted=false;
+    stats_.nereidSecondaryW=stats_.nereidSecondaryH=0;stats_.nereidReflectionPairBytes=0;
     focus_ = cam.target;
     {
         const mat4 v = cam.view();   // rows 0/1 of the view matrix: camera right / up in world space
@@ -545,9 +555,11 @@ void LightSystem::setClouds(float coverage, float strength, float scale, float o
     u_.sky[0] = coverage > 0.0f ? std::clamp(strength, 0.0f, 1.0f) : 0.0f;
 }
 
-bool LightSystem::beginReflection(int viewW, int viewH, float3 clear) {
+bool LightSystem::beginReflection(int viewW, int viewH, float3 clear,int divisor) {
+    reflReady_=false;
     if (!reflectionsWanted() || viewW <= 0 || viewH <= 0) return false;
-    const int w = std::max(viewW / 2, 16), h = std::max(viewH / 2, 16);
+    divisor=std::clamp(divisor,2,4);
+    const int w = std::max(viewW / divisor, 16), h = std::max(viewH / divisor, 16);
     if(w!=reflW_ || h!=reflH_ || !reflColor_.valid() ||
        !reflDepth_.valid() || reflectionLinear_!=linearScene_) {
         gfx::TextureDesc td;
@@ -584,10 +596,67 @@ bool LightSystem::beginReflection(int viewW, int viewH, float3 clear) {
     return true;
 }
 
+void LightSystem::swapReflectionTargets(){
+    using std::swap;
+    swap(reflColor_,secondaryReflColor_);swap(reflDepth_,secondaryReflDepth_);
+    swap(reflW_,secondaryReflW_);swap(reflH_,secondaryReflH_);
+    swap(reflectionLinear_,secondaryLinear_);
+}
+void LightSystem::releaseNereidSecondaryReflection(){
+    retireTarget(secondaryReflColor_,secondaryReflDepth_);
+    secondaryReflColor_=secondaryReflDepth_={};
+    secondaryReflW_=secondaryReflH_=0;secondaryReady_=false;secondaryMix_=0.f;
+    stats_.nereidDualReflection=false;stats_.nereidReflectionPairBytes=0;
+    stats_.nereidSecondaryW=stats_.nereidSecondaryH=0;
+}
+void LightSystem::orientNereidReflectionPair(int w,int h,int primary,int secondary){
+    if(primary<2||primary>4||secondary<2||secondary>4||primary==secondary||w<=0||h<=0)return;
+    // At fade midpoint exchange existing allocations rather than reallocating.
+    if(secondaryReflColor_.valid()&&secondaryReflDepth_.valid()&&secondaryLinear_==linearScene_&&
+       secondaryReflW_==std::max(w/primary,16)&&secondaryReflH_==std::max(h/primary,16)&&
+       reflW_==std::max(w/secondary,16)&&reflH_==std::max(h/secondary,16)&&reflectionLinear_==linearScene_)
+        swapReflectionTargets();
+}
+bool LightSystem::beginNereidSecondaryReflection(int w,int h,float3 clear,int divisor){
+    secondaryReady_=false;reflReady_=false;
+    swapReflectionTargets();
+    if(beginReflection(w,h,clear,divisor))return true;
+    swapReflectionTargets();return false;
+}
+void LightSystem::endNereidSecondaryReflection(){
+    dev_->endPass();
+    secondaryReady_=dev_->gpuHealthy();
+    swapReflectionTargets();
+    reflReady_=false;
+}
+bool LightSystem::promoteNereidSecondaryReflection(){
+    if(!dev_||!dev_->gpuHealthy()||!secondaryReady_||
+       !secondaryReflColor_.valid()||!secondaryReflDepth_.valid())return false;
+    // The alternate was rendered during THIS view. A primary allocation
+    // failure must not discard that valid current-camera reflection.
+    swapReflectionTargets();
+    reflReady_=true;secondaryReady_=false;
+    stats_.reflection=true;stats_.reflW=reflW_;stats_.reflH=reflH_;
+    stats_.nereidReflectionPromoted=true;
+    return true;
+}
+void LightSystem::activateNereidDualReflection(float weight,uint64_t bytes){
+    if(!reflReady_||!secondaryReady_||!dev_->gpuHealthy())return;
+    secondaryMix_=std::clamp(weight,0.f,1.f);
+    nereidReflectionSuppression_=0.f;
+    stats_.nereidDualReflection=true;stats_.nereidReflectionPairBytes=bytes;
+    stats_.nereidSecondaryW=secondaryReflW_;stats_.nereidSecondaryH=secondaryReflH_;
+}
+void LightSystem::bindNereidSecondaryReflection(int slot){
+    if(dev_)dev_->setTexture(slot,nereidDualReflectionReady()?secondaryReflColor_:black_);
+}
+void LightSystem::setNereidReflectionWeight(float weight){
+    nereidReflectionSuppression_=std::isfinite(weight)?1.f-std::clamp(weight,0.f,1.f):0.f;
+}
 void LightSystem::endReflection() {
     dev_->endPass();
-    reflReady_ = true;
-    stats_.reflection = true; stats_.reflW = reflW_; stats_.reflH = reflH_;
+    reflReady_ = dev_->gpuHealthy();
+    stats_.reflection = reflReady_; stats_.reflW = reflReady_?reflW_:0; stats_.reflH = reflReady_?reflH_:0;
 }
 
 bool LightSystem::requestPlanarReflectionColorReadback(
@@ -616,6 +685,8 @@ gfx::TextureHandle LightSystem::prepareUniforms() {
     std::memcpy(u_.gridOrigin,grid?&gridOrigin_:&zero,sizeof(float4));
     std::memcpy(u_.gridSize,grid?&gridSize_:&zero,sizeof(float4));
     interior_volume::pack(interiorVolumes_,u_.interiorInfo,u_.interior);
+    u_.interiorInfo[1]=nereidReflectionSuppression_;
+    u_.interiorInfo[2]=nereidDualReflectionReady()?secondaryMix_:0.f;
     return grid ? staticGrid_ : useMap ? map_ : black_;
 }
 

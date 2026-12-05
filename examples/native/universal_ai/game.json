@@ -1,5 +1,5 @@
 {
-  "name": "Universal AI: Waypoint Laboratory",
+  "name": "Universal AI: Living World Laboratory",
   "id": "org.aiverse.universal_ai.waypoints",
   "version": "1.0",
   "module": "game",
@@ -7,7 +7,7 @@
   "maps": [
     {
       "file": "maps/waypoints.json",
-      "title": "Three planners and a frozen policy, one movement owner"
+      "title": "Collective route, prediction, reflection and online learning"
     }
   ]
 }

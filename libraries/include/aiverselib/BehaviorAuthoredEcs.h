@@ -2,6 +2,7 @@
 #include <aiverselib/BehaviorData.h>
 #include <aiverselib/BehaviorEcs.h>
 #include <aiverselib/BehaviorCaptureEcs.h>
+#include <functional>
 
 namespace aiverse::lib {
 
@@ -9,7 +10,8 @@ namespace aiverse::lib {
 // observations/SOCIETY stages first and the other AI decision channels after
 // this helper. Loading/validating a graph does not enable any system.
 inline void installAiAuthoredRuntime(Simulation& sim,AiAuthoredPlanning authored,
-                                     bool authorizeCapture=false) {
+                                     bool authorizeCapture=false,
+                                     std::function<void(Simulation&)> beforePlanning={}) {
     // Validate before altering registration state; preserve canonical order
     // and the same identity for equivalent file/CLI authored documents.
     authored=readAiPlanning(writeAiPlanning(authored));
@@ -24,6 +26,7 @@ inline void installAiAuthoredRuntime(Simulation& sim,AiAuthoredPlanning authored
         installAiSharedBudget(sim,"ai.shared-budget",*authored.sharedBudget);
     if (authored.capture)
         installAiTrainingCapture(sim,std::move(authored.capture->labels),authored.capture->capacity);
+    if(beforePlanning) sim.addSystem("ai.before-plan",std::move(beforePlanning));
     addAiPlanningSystem(sim,"ai.plan",std::move(authored.definitions),
                         authored.tickCredits,authored.desiredPeriod);
 }

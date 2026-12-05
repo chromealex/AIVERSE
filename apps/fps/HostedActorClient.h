@@ -16,6 +16,7 @@ public:
     virtual const render::GeometryScene* staticGeometry() const = 0;
     virtual void frame(int width, int height, float logicalWidth, float logicalHeight, double dt) = 0;
     virtual void event(const platform::Event&) = 0;
+    virtual unsigned localPlayerSlot() const { return 0; }
     virtual bool paused() const = 0;
     virtual void pause(bool paused) = 0;
     virtual void step() = 0;

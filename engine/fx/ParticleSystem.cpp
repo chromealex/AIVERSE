@@ -288,6 +288,17 @@ void ParticleSystem::Impl::build(EffectRT& e, std::vector<std::string>& errors) 
         r.frames = d.frameCols * d.frameRows;
         r.du = (r.tex.u1 - r.tex.u0) / float(d.frameCols);
         r.dv = (r.tex.v1 - r.tex.v0) / float(d.frameRows);
+        // Texture dimensions belong to the entire atlas, even when the
+        // flipbook is a nested region. Resolve once, never per particle.
+        gfx::TextureInfo info;
+        if (r.frames > 1 && d.sprites.empty() && dev && r.tex.tex.valid() &&
+            dev->textureInfo(r.tex.tex, info) && info.width > 0 && info.height > 0) {
+            const auto inset = [](float step, int pixels) {
+                return std::copysign(0.5f * std::min(std::abs(step), 1.f / float(pixels)), step);
+            };
+            if (d.frameCols > 1) r.insetU = inset(r.du, info.width);
+            if (d.frameRows > 1) r.insetV = inset(r.dv, info.height);
+        }
         const EmitterDef base;
         r.anim = d.velocityOverLife.enabled || (d.inheritVelocity.enabled && d.inheritVelocity.current);
         r.modules = d.localSpace || d.maxParticles > 0 || d.speedLimit.max > 0 || d.speedLimit.curved() || d.noise.enabled() || d.collision.enabled ||
@@ -954,6 +965,7 @@ int ParticleSystem::define(const std::string& name, const EffectDef& def) {
     }
     auto& e = I.effects[size_t(id)];
     e.name = name;
+    e.liveAppearance={};e.appearancePublication=nextLiveAppearancePublication();e.appearanceVersion=1;
     e.def = def;
     if (e.def.emitters.size() > size_t(kMaxEmitters)) e.def.emitters.resize(size_t(kMaxEmitters));
     e.valid = !def.emitters.empty() || !def.model.source.empty();
@@ -977,6 +989,7 @@ bool ParticleSystem::undefine(int id) {
     if (it != I.byName.end() && it->second == id) I.byName.erase(it);
     e.name.clear();
     e.valid = false;
+    e.liveAppearance={};e.appearancePublication=0;e.appearanceVersion=1;
     e.def = EffectDef{};
     e.em.clear();
     e.em.shrink_to_fit();
@@ -1029,6 +1042,55 @@ void ParticleSystem::reloadAll() {
     I.batches.clear();
     I.meshes.clear();
     I.meshByName.clear();
+}
+
+namespace {
+bool supportsLiveAppearance(const EffectDef& def) noexcept {
+    if(!def.model.source.empty()||def.emitters.empty())return false;
+    for(const auto& e:def.emitters)
+        if(e.trail.enabled||e.light.enabled||!e.meshes.empty()||!e.shaderGraph.isNull()||
+           e.hidden||(e.blend!=FxBlend::Alpha&&e.blend!=FxBlend::Additive&&
+                       e.blend!=FxBlend::Premultiplied))return false;
+    return true;
+}
+}
+uint64_t ParticleSystem::nextLiveAppearancePublication() noexcept {
+    if(liveAppearanceSerial_==std::numeric_limits<uint64_t>::max())return 0;
+    return ++liveAppearanceSerial_;
+}
+std::optional<LiveFxTarget> ParticleSystem::liveAppearanceTarget(int id) const {
+    const auto& I=*impl_;
+    if(id<0||id>65535||size_t(id)>=I.effects.size())return {};
+    const auto& e=I.effects[size_t(id)];
+    if(!e.valid||!e.appearancePublication||!supportsLiveAppearance(e.def))return {};
+    uint32_t count=0;
+    for(const auto& p:I.particles)if(p.effect==id)++count;
+    return LiveFxTarget{id,e.appearancePublication,e.appearanceVersion,e.liveAppearance,count,e.name};
+}
+std::vector<LiveFxTarget> ParticleSystem::liveAppearanceTargets(std::size_t limit) const {
+    std::vector<LiveFxTarget> out;
+    limit=std::min<std::size_t>(limit,24);
+    const auto& I=*impl_;
+    // Discover actual active CPU effect IDs; never load effects by name.
+    for(const auto& p:I.particles) {
+        auto it=std::find_if(out.begin(),out.end(),[&](const auto& t){return t.effect==p.effect;});
+        if(it!=out.end()){++it->particles;continue;}
+        if(out.size()>=limit||p.effect>=I.effects.size())continue;
+        const auto& e=I.effects[p.effect];
+        if(!e.valid||!e.appearancePublication||!supportsLiveAppearance(e.def))continue;
+        out.push_back({int(p.effect),e.appearancePublication,e.appearanceVersion,e.liveAppearance,1,e.name});
+    }
+    return out;
+}
+bool ParticleSystem::publishLiveAppearance(int id,uint64_t publication,uint64_t version,
+        const LiveFxAppearance& value) noexcept {
+    auto& I=*impl_;
+    if(!value.valid()||id<0||id>65535||size_t(id)>=I.effects.size())return false;
+    auto& e=I.effects[size_t(id)];
+    if(!e.valid||!publication||publication!=e.appearancePublication||
+       version!=e.appearanceVersion||version==std::numeric_limits<uint64_t>::max()||
+       !supportsLiveAppearance(e.def))return false;
+    e.liveAppearance=value;++e.appearanceVersion;return true;
 }
 
 const EffectDef* ParticleSystem::def(int id) const {
@@ -1269,6 +1331,8 @@ void ParticleSystem::snapshot(std::vector<FxParticleInfo>& out) const {
 
 void ParticleSystem::clear() {
     auto& I = *impl_;
+    // New match / replay reset must invalidate outstanding appearance IDs.
+    for(auto& e:I.effects){e.liveAppearance={};e.appearancePublication=e.valid?nextLiveAppearancePublication():0;e.appearanceVersion=1;}
     I.particles.clear();
     I.trails.clear();
     I.freeTrails.clear();

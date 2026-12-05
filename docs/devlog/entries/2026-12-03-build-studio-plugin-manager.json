@@ -1,0 +1,30 @@
+{
+  "id": "2026-12-03-build-studio-plugin-manager",
+  "date": "2026-12-03",
+  "system": "build",
+  "branch": "feature/medical_sdk",
+  "status": "done",
+  "title": "Менеджер плагинов Studio",
+  "titleEn": "Studio Plugin Manager",
+  "summary": "В меню Window появилась панель для скачивания, установки, обновления и удаления Medical SDK.",
+  "summaryEn": "The Window menu now includes a panel for downloading, installing, updating and removing Medical SDK.",
+  "body": [
+    "В каталоге сайта откройте вкладку «Плагины». В карточке Medical SDK есть снимок атласа, ZIP, контрольная сумма и инструкция.",
+    "Studio сверяет размер и SHA-256 архива из GitHub Releases. Скачанный пакет можно установить без сети.",
+    "Окно показывает установленную и запущенную версии. После изменений перезапустите Studio и MCP. Удаление сохраняет документы проектов."
+  ],
+  "bodyEn": [
+    "Open Plugins in the website catalog for an Atlas preview, ZIP, checksum and installation instructions.",
+    "Studio checks the size and SHA-256 of the GitHub release archive. A cached download can be installed offline.",
+    "The panel shows installed and running versions. Restart Studio and MCP to apply changes. Removal preserves project documents."
+  ],
+  "verified": "Проверены установка с GitHub, повторный запуск и удаление на Mac. Снимки панели сделаны в Chrome с локальным установщиком.",
+  "verifiedEn": "Verified installation from GitHub, restart and removal on Mac. Captured in Chrome with the local installer.",
+  "limits": "Первый выпуск для Mac с Apple Silicon. Нужен Python 3.9 или новее. Пакет без нотариализации.",
+  "limitsEn": "The first package targets Apple Silicon Macs and requires Python 3.9 or newer. It is not notarized.",
+  "links": [{"label": "Medical SDK", "href": "docs/medical-sdk-plugin.md"}],
+  "media": [
+    {"src":"docs/devlog/media/2026-12-03-build-studio-plugin-manager/manager.png","caption":"Скачивание Medical SDK из GitHub Releases.","captionEn":"Downloading Medical SDK from GitHub Releases."},
+    {"src":"docs/devlog/media/2026-12-03-build-studio-plugin-manager/manager-installed.png","caption":"Установленная версия появится в работе после перезапуска.","captionEn":"Restart Studio to load the installed version."}
+  ]
+}

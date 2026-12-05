@@ -60,7 +60,8 @@ void ParticleSystem::render(const FxFog& fog,bool deferDisplay) {
         int n = sprites ? int(er.spriteTex.size()) : er.frames;
         const bool row = !sprites && d.row != -1;
         if (row) n = d.frameCols;
-        if (n > 1) {
+        // A one-column sheet can still select a nonzero fixed/random row.
+        if (n > 1 || (row && d.frameRows > 1)) {
             int f;
             if (d.framesBySpeed.max > 0) f = std::min(n - 1, int(speedFrac(d.framesBySpeed, render::length(p.vtot) / p.scale) * float(n)));
             else if (d.frameOverTime.curved() || d.frameOverTime.max > 0)
@@ -75,8 +76,10 @@ void ParticleSystem::render(const FxFog& fog,bool deferDisplay) {
             } else {
                 const int cell = row ? int(p.row) * d.frameCols + f : f;
                 const int cx = cell % d.frameCols, cy = cell / d.frameCols;
-                fr.u0 = er.tex.u0 + er.du * float(cx); fr.u1 = fr.u0 + er.du;
-                fr.v0 = er.tex.v0 + er.dv * float(cy); fr.v1 = fr.v0 + er.dv;
+                const float u = er.tex.u0 + er.du * float(cx);
+                const float v = er.tex.v0 + er.dv * float(cy);
+                fr.u0 = u + er.insetU; fr.u1 = u + (er.du - er.insetU);
+                fr.v0 = v + er.insetV; fr.v1 = v + (er.dv - er.insetV);
             }
         }
         if (p.flags & 1) std::swap(fr.u0, fr.u1);
@@ -120,6 +123,7 @@ void ParticleSystem::render(const FxFog& fog,bool deferDisplay) {
         }
         if (d.hidden) continue;
         float size = I.sizeNow(p, t);
+        size *= I.effects[p.effect].liveAppearance.size;
         const float maxScreen = d.maxScreenSize > 0 ? std::min(capK, d.maxScreenSize * 2.0f / I.p11) : capK;
         size = std::min(size, maxScreen * c.w);
         if (d.minScreenSize > 0) size = std::max(size, d.minScreenSize * 2.0f / I.p11 * c.w);
@@ -130,6 +134,8 @@ void ParticleSystem::render(const FxFog& fog,bool deferDisplay) {
         const float ext = size * I.p11 * reach;
         if (c.x - ext > c.w || c.x + ext < -c.w || c.y - ext > c.w || c.y + ext < -c.w) continue;
         float4 col = I.colorNow(p);
+        const auto& tint=I.effects[p.effect].liveAppearance.tint;
+        col=mul(col,float4{tint[0],tint[1],tint[2],tint[3]});
         if (!d.colorBySpeed.empty()) col = mul(col, speedLut(er.colorSpeed, d.colorSpeed, render::length(p.vtot) / p.scale));
         if (col.w <= 0.004f && d.blend != FxBlend::Opaque) continue;
         const float fh = size * I.p11 / c.w * 0.5f;                  // fraction of screen height
@@ -359,6 +365,8 @@ void ParticleSystem::render(const FxFog& fog,bool deferDisplay) {
             graphLane(er.graphInputSources[2]),graphLane(er.graphInputSources[3])
         };
         float4 colf = I.colorNow(p);
+        const auto& tint=I.effects[p.effect].liveAppearance.tint;
+        colf=mul(colf,float4{tint[0],tint[1],tint[2],tint[3]});
         if (!d.colorBySpeed.empty()) colf = mul(colf, speedLut(er.colorSpeed, d.colorSpeed, render::length(p.vtot) / p.scale));
         const Frame fr = frameOf(p, d, er, t);
         const float sizeK = d.sizeOverLifeY.empty() ? 1.0f : er.sizeYLut[li] / std::max(1e-4f, er.size[li]);

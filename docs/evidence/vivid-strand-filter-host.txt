@@ -1,0 +1,14 @@
+2026-12-04 Apple M3 Ultra, Studio Debug Metal, local fixture, existing VividActors roots.x2x7jw.
+vmx8ntz4u 15 unmodified PNGs. Compared with vmx8nfoqu. Five actor hairstyles, three angles.
+Luca profile 22 to 0 isolated dark samples. Iris ends 30 to 0, forehead 25 to 0.
+First actor framing shifted between runs. See tests/vivid/REFERENCE.md for limitations.
+Inspection found fewer speckles, thinner tips and some lost flyaways. Broad locks remain.
+First run Iris load 8722 ms with a 1260.9 ms slow render frame. No sustained performance claim.
+vmx8nv4ws 204 native PNGs, nine sparse timestamped clips. Compared with vmx8ngs13.
+Load ms {'iris': 5156, 'ama': 3287, 'luca': 3226}. Peak sampled Studio RSS 1622048 KiB excluding WebKit helpers.
+Short live speech windows exclude readback.
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.87 17.97 2.55 3.14
+ama 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.63 17.55 2.08 2.97
+luca 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.7 18.03 2.13 1.99
+Linked 32 GLSL 330 and GLES 300 permutations. Runtime inspected on Metal only.
+No full-rate capture, device GLES acceptance, new archive or MetaHuman parity claim.

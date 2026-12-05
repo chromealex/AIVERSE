@@ -3,7 +3,12 @@
   "id": "planar-mirrors",
   "owner": "rendering",
   "changed_paths": [
-    "engine/render/PlanarMirror.h"
+    "engine/render/PlanarMirror.h",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "tests/render/planar_mirror.cpp",
+    "engine/render/Renderer3DMirror.cpp",
+    "engine/render/PlanarMirrorShaders.h"
   ],
   "traits": {
     "editable": false,
@@ -84,7 +89,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Compare on/off frames on Metal and Adreno after separating fault injection from delayed drawable capture.",
       "evidence": []
     },
     "handoff": {
@@ -104,7 +109,9 @@
     }
   },
   "integrations": {
-    "skills": [],
+    "skills": [
+      "aiverse-lighting"
+    ],
     "mcp_tools": [],
     "studio_panels": [],
     "studio_methods": []

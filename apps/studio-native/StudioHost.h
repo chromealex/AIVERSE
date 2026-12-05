@@ -9,10 +9,19 @@
 #include "apps/studio-native/StudioGameSurface.h"
 #include "apps/studio-native/StudioViewportLayout.h"
 #include "apps/studio-native/StudioRenderThread.h"
+#include "apps/studio-native/StudioPreviewRenderer.h"
+#include "apps/studio-native/StudioPreviewWebOwners.h"
+#include "apps/studio-native/StudioPreviewPackageScopes.h"
+#include "apps/studio-native/StudioPreviewInput.h"
+#include "apps/studio-native/StudioSceneNavigationInput.h"
+#include "apps/studio-native/StudioSceneEditInput.h"
+#include "apps/studio-native/StudioSceneShortcutInput.h"
+#include "apps/studio-native/StudioSceneCaptureGeneration.h"
 #include "engine/data/Json.h"
 #include "StudioWizardDictation.h"
 #include "engine/platform/Platform.h"
 #include <atomic>
+#include <chrono>
 #include <deque>
 #include <filesystem>
 #include <functional>
@@ -38,6 +47,12 @@ public:
     virtual ~StudioHostPlatform() = default;
     // Web views. currentOnly: the web view whose message is being handled (all of them when there is none).
     virtual void evaluateScript(const std::string& js, bool currentOnly) = 0;
+    // Dedicated package view: native caller supplies verified HTML body bytes
+    // and a host-approved grant. No generic Studio shell bridge or broadcasts.
+    virtual void openPreviewPackageWindow(const StudioPreviewPackageScopes::Grant&,const std::string&){
+        throw std::runtime_error("Dedicated package preview windows unavailable on this platform");
+    }
+    virtual void closePreviewPackageWindows(){}
     // GPU devices for the native views (created lazily, the first time the view is shown). The Scene's device is
     // created ON THE SCENE RENDER THREAD (its GPU caches bind to that thread): use a handle captured beforehand,
     // never UI objects.
@@ -49,6 +64,7 @@ public:
     // The Game view has keyboard focus (input goes to the game).
     virtual void humanReference(StudioSurface,const Json&) {}
     virtual bool gameFocused() = 0;
+    virtual bool sceneFocused() { return false; }
     virtual void captureStudioWindow(gfx::Device::CaptureFn done) = 0;
     // studio.viewportRect: move / show / hide the native view over the panel's DOM rect, in the web view that sent it.
     // Fill `out` (pixel size for the drawable). False: a stale report from a window that no longer hosts the view.
@@ -87,7 +103,7 @@ public:
 
 // Pointer / keyboard input of the Scene view in a shell-neutral form (Unity Scene view mapping, see sceneInput*).
 struct StudioSceneMods { bool shift = false, ctrl = false, alt = false, command = false; }; // command: Cmd on macOS, Ctrl on Windows
-enum class StudioSceneKey { Other, A, D, E, F, Q, R, S, V, W, Left, Right, Up, Down, Home, Delete, Escape, BracketLeft, BracketRight };
+enum class StudioSceneKey { Other, A, D, E, F, Q, R, S, V, W, Left, Right, Up, Down, Home, Delete, Escape, BracketLeft, BracketRight, B, C, G, H, I, J, K, L, M, N, O, P, T, U, X, Y, Z };
 
 class StudioBuildingPanelPreview;
 class StudioHost {
@@ -99,6 +115,21 @@ public:
     // Runs fn on the Scene render thread between its frames and waits (inline when there is none yet).
     // Shells use it for Scene surface changes, e.g. resizing the drawable.
     void runOnSceneThread(const std::function<void()>& fn) { if (renderThread_) renderThread_->invoke(fn); else fn(); }
+    // Trusted native host API, UI-thread calls only. No JSON bridge yet.
+    // Source is the authored map or a bounded saved map in the open project.
+    // No caller-supplied loader, arbitrary filesystem root, or JSON owner.
+    using PreviewId=StudioPreviewRenderer::Id;
+    using PreviewCamera=StudioPreviewRenderer::Camera;
+    PreviewId openPreviewSession(PreviewId owner,const PreviewCamera& camera,const std::string& relativeMap={});
+    // Re-read a saved alternate map explicitly; current-map sessions follow
+    // authored document revisions. Neither operation changes Workspace::map.
+    void reloadPreviewSession(PreviewId owner,PreviewId session);
+    void updatePreviewSession(PreviewId owner,PreviewId session,const PreviewCamera& camera);
+    std::optional<PreviewId> submitPreviewFrame(PreviewId owner,PreviewId session,int width,int height);
+    std::vector<StudioPreviewRenderer::Output> pollPreviewFrames(PreviewId owner);
+    Json pickPreviewFrame(PreviewId owner,PreviewId session,PreviewId ticket,PreviewId generation,double u,double v);
+    void closePreviewSession(PreviewId owner,PreviewId session);
+    void closePreviewOwner(PreviewId owner);
     // Separate dedicated FX drawable; both GPU Scenes have the same owner
     // thread, but independent devices/swapchains and camera lifetimes.
     bool humanPick(StudioSurface surface,double x,double y,double w,double h);
@@ -113,7 +144,20 @@ public:
     // Frame tick (~60 Hz) from the shell's timer.
     void tick();
     // A bridge message from a trusted web view (JSON text, at most 1 MB).
-    void handleMessage(const std::string& json);
+    void handleMessage(const std::string& json,StudioPreviewWebOwners::View sender=0,bool senderFocused=false);
+    // Shell calls before native WebView navigation, destruction or redock.
+    void closePreviewWebView(StudioPreviewWebOwners::View sender);
+    // Native package loader integration seam, UI thread only. Reserve before
+    // exposing the dedicated view to script; grant only after installed-package
+    // verification and host policy. Never register the trusted shell here.
+    void reservePreviewPackageView(StudioPreviewWebOwners::View sender);
+    void authorizePreviewPackageView(StudioPreviewWebOwners::View sender,StudioPreviewPackageScopes::Grant grant);
+    void forgetDestroyedPreviewPackageView(StudioPreviewWebOwners::View sender);
+    // Native loader entry only; not a browser or MCP method.
+    void openPreviewPackageWindow(const StudioPreviewPackageScopes::Grant& grant,const std::string& verifiedBody);
+    Json openInstalledPreviewPackage(const Json& params);
+    void handlePackagePreviewMessage(const std::string& json,StudioPreviewWebOwners::View sender,
+                                     const std::function<void(const Json&)>& reply,bool senderFocused=false);
     // The main web view finished loading: the --project / last project opens now (the UI can show the splash).
     void webReady();
     void setPendingProject(const std::string& path) { pendingProject_ = path; }
@@ -166,9 +210,13 @@ public:
     // Shell-neutral Scene input: a shell that does not map events itself (Windows) forwards them here.
     // button 0 left, 1 right, 2 middle. phase 0 press, 1 drag/move, 2 release. Deltas in points.
     void sceneMouse(int phase, int button, double x, double y, double dx, double dy, double w, double h, StudioSceneMods mods);
+    void cancelScenePointer();
+    void sceneTouch(const StudioNavigationTouch& touch);
+    void sceneMagnify(double magnification);
     void sceneWheel(double amount);
+    void sceneCameraPointer(int button,double dx,double dy,StudioSceneMods mods,bool hand=false,bool globe=false);
     // True when handled. rightHeld: flythrough (WASD/QE fly while RMB is held).
-    bool sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, bool rightHeld);
+    bool sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, unsigned buttons, bool repeat=false, bool edgeOnly=false);
 
     // Game view.
     void gameEvent(const platform::Event& event);
@@ -225,6 +273,29 @@ private:
     StudioScene* activeHumanRenderer();
     void tickAssetPreview(StudioSurface surface);
     void ensureScene();
+    void ensurePreviewRenderer();
+    bool retirePreviewRenderer();
+    void schedulePreviewService();
+    bool handlePreviewBridge(const Json& req,StudioPreviewWebOwners::View sender,
+                             const std::function<void(const Json&)>& reply={},bool senderFocused=false);
+    Json runPreviewAgent(uint64_t connection,const Json& params);
+    Json dispatchPreviewOperation(PreviewId owner,PreviewId session,const std::string& action,const Json& params,bool web,bool allowInputPick=false,bool senderFocused=false);
+    static PreviewId previewAgentOwner(uint64_t connection);
+    void reapPreviewProjects();
+    uint64_t previewProjectLifetime_=0;
+    struct PreviewBinding {
+        PreviewId owner;
+        PreviewCamera camera;
+        std::string relativeMap;
+        StudioPreviewRenderer::Snapshot source;
+        std::string extensionWidget;
+        std::chrono::steady_clock::time_point lastWebSubmit{};
+        StudioPreviewInput input{};
+        bool nativePadSource=false;
+    };
+    StudioPreviewRenderer::Snapshot capturePreviewSnapshot(const std::string& relativeMap={});
+    PreviewBinding& requirePreviewBinding(PreviewId owner,PreviewId session);
+    void refreshPreviewBinding(PreviewId id,PreviewBinding& binding,bool reload=false);
     Json textureGraphGpu(editor::Workspace& ws,const Json& params);
     void tickTextureGraph(const std::string& project);
     void tickFx();                     // UI thread: independent native FX surface
@@ -240,6 +311,7 @@ private:
     void rebuildOverlay();
     void publishCamera(const StudioScene::CameraState& camera);
     void tickGame();
+    void tickSceneGamepad();
     void restartGame();
     void pollScriptChanges();
     bool restartOnScriptChange_ = true;
@@ -250,6 +322,31 @@ private:
     void pollAgentRequests();
     Json assetThumbnail(const std::string& path);
     Json viewportInput(const Json& input);
+    bool applySceneNavigation(StudioSceneNavigationInput::Sample sample);
+    bool applySceneNavigationActions(const StudioSceneNavigationInput::Actions& actions);
+    StudioSceneNavigationInput sceneNavigation_;
+    StudioSceneEditInput sceneEditInput_;
+    StudioSceneShortcutInput sceneShortcuts_;
+    bool reconcileSceneCapture(); // false after invalidating an outstanding gesture
+    std::string sceneEditEpoch_,sceneEditRevision_;
+    std::string transformDragScope_; // native document identity and revision at capture
+    std::vector<std::string> transformDragSelection_,sceneEditSelection_;
+    bool transformSelectionCurrent() const;
+    bool sceneCaptureActive()const{return sceneEditInput_.held()||!transformDragScope_.empty();}
+    void reconcileGameInputFocus();
+    bool gameInputFocused_=false;
+    StudioSceneCaptureGeneration sceneInputGeneration_;
+    void expireSceneInputLease();
+    double scenePadTime_=0;
+    int scenePadIndex_=-1;
+    int studioNativePadIndex_=-1;
+    double studioNativePadPolled_=-1;
+    StudioNavigationPad studioNativePad_{};
+    PreviewId nativePadPreview_=0;
+    int nativePadPreviewIndex_=-1;
+    void refreshStudioNativePad();
+    StudioNavigationPad nativePreviewPad(PreviewId session,bool senderFocused,bool& resetPad);
+    void releaseNativePreviewPad(PreviewId session=0);
     Json dispatchSpectraPreview(const Json& params);
     uint64_t spectraDispatchSequence_=0,spectraDispatchFailed_=0;
     uint64_t packageProjectEpoch_=0;
@@ -306,6 +403,11 @@ private:
     AssetSurface& assetSurface(StudioSurface surface);
     std::unique_ptr<StudioScene> fxPreview_;           // separate GPU drawable + isolated camera; same owner render thread
     std::unique_ptr<StudioRenderThread> renderThread_;
+    std::unique_ptr<StudioPreviewRenderer> previewRenderer_; // same render owner, no drawable
+    std::atomic<bool> previewNeedsService_{false};
+    std::map<PreviewId,PreviewBinding> previewBindings_; // UI thread only
+    StudioPreviewWebOwners previewWebOwners_;
+    StudioPreviewPackageScopes previewPackageScopes_;
     bool textureGraphWork_=false;
     std::string textureGraphScope_,textureGraphError_;
     std::mutex renderIoMutex_;                         // guards renderInputs_ / renderOutputs_

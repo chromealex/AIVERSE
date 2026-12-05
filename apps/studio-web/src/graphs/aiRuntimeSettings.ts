@@ -1,4 +1,4 @@
-export const AI_CHANNELS=['planning','environment','influence','director','learned','social','negotiation'] as const;
+export const AI_CHANNELS=['planning','environment','influence','director','learned','social','negotiation','motivation','group','prediction','dialogue','story','intelligence','organization','culture','counterfactual','creativity','llmBridge','evolution'] as const;
 export type AiChannelName=typeof AI_CHANNELS[number];
 export interface AiSettingsDraft {
  tickCredits:string; desiredPeriod:string; shared:boolean;
@@ -38,7 +38,20 @@ export function applyAiSettings(graph:Graph,draft:AiSettingsDraft):Graph {
   const total=AI_CHANNELS.reduce((sum,name)=>sum+caps[name],0);
   if(total>tickCredits||caps.planning<required)throw new Error('Channel caps exceed tick credits or cannot admit a planner');
   if((caps.influence>0&&caps.influence<4097)||(caps.learned>0&&caps.learned<32))throw new Error('Influence or learned cap below adapter minimum');
-  next.sharedBudget=caps;
+  const saved:Record<string,number>={...caps};
+  if(!caps.motivation)delete saved.motivation;
+  if(!caps.group)delete saved.group;
+  if(!caps.prediction)delete saved.prediction;
+  if(!caps.dialogue)delete saved.dialogue;
+  if(!caps.story)delete saved.story;
+  if(!caps.intelligence)delete saved.intelligence;
+  if(!caps.organization)delete saved.organization;
+  if(!caps.culture)delete saved.culture;
+  if(!caps.counterfactual)delete saved.counterfactual;
+  if(!caps.creativity)delete saved.creativity;
+  if(!caps.llmBridge)delete saved.llmBridge;
+  if(!caps.evolution)delete saved.evolution;
+  next.sharedBudget=saved;
  }
  if(draft.capture){
   const capacity=integer(draft.capacity,1,4096,'Capture capacity');

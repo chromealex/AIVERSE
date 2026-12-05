@@ -1,0 +1,5 @@
+# Studio independent native preview sessions — delivery plan
+
+Base main: e171e29dcbd07ed2e21d6877d579ba1faf78cbf7. First consumer: Hospital SDK, but host contracts must remain package- and genre-independent. Hospital's pinned host is a different branch; do not update its engine.lock until compatible integration and GPU acceptance.
+
+Reuse StudioSceneDocument, render-owner thread and StudioScene map output. Never use the main Scene or global sourceModel surface as a plugin-owned renderer. Stage 1: bounded owner/session/frame identity and independent camera state; stale callbacks and document generations must be rejected. Stage 2: separate native render context, project-relative immutable map source and readback/frame transport. Stage 3: Studio extension bridge, selection mapping, two concurrent panels and project/window-close lifetime. Stage 4: Metal/Vulkan acceptance, performance and real captures. MCP exposure and skills to be registered alongside the actual host operations. No release or main merge before gates.

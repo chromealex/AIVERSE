@@ -14,4 +14,5 @@ em++ -std=c++20 -Oz -flto -DNDEBUG -DRMLUI_STATIC_LIB -I"$root" @"$rsp/includes_
     --preload-file="$root/engine/assets/building-recipes/vertical-circulation.json@/content/building-recipes/vertical-circulation.json" \
     -sUSE_WEBGL2=1 -sMAX_WEBGL_VERSION=2 -sMIN_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1 \
     -lidbfs.js -sFETCH=1 -lwebsocket.js
+python3 -B "$root/tools/site/web_demos.py" --loader "$out/index.js"
 cp "$demo/index.html" "$out/index.html"

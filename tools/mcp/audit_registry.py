@@ -14,6 +14,7 @@ from pathlib import Path
 REQUIRED = {
     "macro": ("macro_material_templates", "macro_surface_validate", "macro_surface_save", "texture_graph_get", "texture_graph_bake_set", "texture_graph_material_variant", "material_apply"),
     "core": ("open_game", "map_validate"),
+    "actor_map": ("actor_get", "actor_set"),
     "scene": ("scene_entity_list", "scene_component_set"),
     "camera": ("lens_scene_get", "lens_camera_set"),
     "animation": ("animation_graph_list", "animation_graph_set"),
@@ -23,14 +24,15 @@ REQUIRED = {
     "physis": ("physis_get", "physis_set"),
     "spectrafx": ("fx_graph_list", "fx_graph_set"),
     "postfx": ("postfx_get",),
-    "geometry": ("geometry_catalog", "strata_capabilities"),
-    "human": ("human_schema", "human_create"),
+    "geometry": ("modeling_inspector_preview", "geometry_catalog", "strata_capabilities"),
+    "human": ("human_schema", "human_create", "human_look_schema", "human_look_save", "human_look_get"),
     "building": ("building_graph_diagnostics", "building_list_styles", "building_generate", "bridge_generate"),
     "strategic_diplomacy": ("strategic_diplomacy", "strategic_load", "strategic_state", "strategic_order", "strategic_bots", "strategic_campaign_state", "strategic_campaign_apply"),
     "ai_graphs": ("ai_graph_list", "ai_graph_get", "ai_graph_validate", "ai_graph_catalog", "ai_graph_set", "ai_graph_history_status", "ai_graph_history_step", "ai_policy_train", "studio_runtime_ai_dataset", "ai_model_list", "ai_model_get", "ai_model_validate", "ai_model_set"),
     "graphs": ("graph_catalog", "graph_list", "graph_get", "graph_node_catalog", "graph_validate", "graph_edit", "graph_save", "graph_diagnostics", "graph_dependencies", "graph_property_schema", "graph_asset_dependencies", "graph_runtime_capabilities", "graph_runtime_probe", "graph_live_snapshot", "graph_live_watch", "graph_live_profile", "graph_gpu_profile", "graph_debug_session", "texture_graph_catalog", "texture_graph_list", "texture_graph_get", "texture_graph_validate", "texture_graph_set", "texture_graph_preview", "texture_graph_bake", "texture_graph_templates", "texture_graph_bake_set", "texture_graph_cache", "texture_graph_publications_get", "texture_graph_publication_finalize", "texture_graph_publication_quarantine", "texture_graph_quarantine_get", "texture_graph_quarantine_restore", "texture_graph_publication_resume", "texture_graph_material_variant", "texture_graph_gpu_preview"),
     "mcp": ("mcp_registry", "feature_readiness_get", "feature_readiness_query", "feature_readiness_status_get", "feature_readiness_refresh"),
-    "simulation": ("simulation_budget_plan",),
+    "simulation": ("simulation_budget_plan", "time_series_preview", "scenario_timeline_preview"),
+    "studio_preview": ("studio_preview_session",),
     "studio_planet_view": ("studio_planet_forest_live", "studio_planet_scene_get", "studio_planet_scene_body_set", "studio_planet_scene_camera_set"),
     "studio_assets": ("studio_asset_history", "studio_asset_catalog", "studio_asset_meta_patch",
                       "studio_asset_folder_create", "studio_asset_dependencies",
@@ -89,7 +91,7 @@ def main():
         {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}},
         {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"mcp_registry","arguments":{}}},
         *[{"jsonrpc":"2.0","id":100+i,"method":"tools/call","params":{"name":name,"arguments":{}}}
-          for i,name in enumerate(REQUIRED["studio_assets"] + REQUIRED["studio_planet_view"])],
+          for i,name in enumerate(REQUIRED["studio_assets"] + REQUIRED["studio_planet_view"] + REQUIRED["studio_preview"])],
     ]
     try:
         done = subprocess.run(cmd, input="\n".join(map(json.dumps, requests))+"\n",
@@ -171,7 +173,7 @@ def main():
     if any(not isinstance(t.get("guiOnly"), bool) for t in registry.values()):
         print("ERROR: missing guiOnly metadata", file=sys.stderr)
         return 2
-    for i,name in enumerate(REQUIRED["studio_assets"] + REQUIRED["studio_planet_view"]):
+    for i,name in enumerate(REQUIRED["studio_assets"] + REQUIRED["studio_planet_view"] + REQUIRED["studio_preview"]):
         if not registry.get(name, {}).get("studioLinkOnly"):
             print("ERROR: missing Studio link restriction:", name, file=sys.stderr)
             return 2

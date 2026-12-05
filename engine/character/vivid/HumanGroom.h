@@ -123,6 +123,10 @@ struct GroomShape {
                std::isfinite(cardHalfWidthMeters)&&cardHalfWidthMeters>=0.0005f&&cardHalfWidthMeters<=0.05f;
     }
 };
+struct GroomCapsule {
+    render::float3 a{},b{};
+    float radius=0;
+};
 class HumanGroomRuntime {
 public:
     // Distributes root guides across an ellipsoidal scalp cap using a
@@ -132,6 +136,10 @@ public:
     // Fixed-bounded verlet + constraint projection and coarse scalp
     // collision. Steps at most 1/20 second and never mutates simulation ECS.
     bool step(float dt,render::float3 wind={});
+    // Contiguous root-to-tip curves in model metres. Use a dedicated runtime
+    // for this mode and resubmit animated rest points and contacts each tick.
+    bool stepAttached(float dt,std::span<const render::float3> rest,
+                      std::size_t points,std::span<const GroomCapsule> contacts);
     bool setSelfCollision(GroomSelfCollisionConfig config) noexcept;
     GroomSelfCollisionConfig selfCollision() const noexcept {return selfCollision_;}
     GroomSelfCollisionStats selfCollisionStats() const noexcept {
@@ -159,6 +167,8 @@ public:
     const std::vector<GroomGuide>& guides() const noexcept {return guides_;}
     GroomStats stats() const noexcept {return {guides_.size(),segments_,triangleCount(),lastStepMs_};}
 private:
+    bool attached_=false;
+    bool integrate(float dt,render::float3 wind,std::span<const GroomCapsule> contacts);
     std::vector<GroomGuide> guides_;
     std::size_t segments_=0;
     GroomSelfCollisionConfig selfCollision_{};
