@@ -9,6 +9,7 @@
 #include "engine/core/Fixed.h"
 #include "engine/core/FixedMath.h"
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -32,6 +33,19 @@ struct VehicleCurvePoint{Fixed x,y;bool operator==(const VehicleCurvePoint&)cons
 using VehicleCurve=std::vector<VehicleCurvePoint>;
 
 struct VehicleWheelDef{Vec3 offset{};Fixed radius=Fixed::fromRatio(33,100);bool driven=false,steered=false,braked=true,handbrake=false;};
+// Per-wheel spring/damper suspension (opt-in: stiffness 0 keeps the quasi-static load transfer of earlier versions and
+// leaves the body slots zero, so states, saves and hashes stay byte-identical). The sprung body has heave, pitch and
+// roll; each wheel spring carries load = stiffness * compression + damping * compression rate (+ bump stop past
+// `travel`, + anti-roll between mirrored wheels of an axle) and that load is the tyre's normal force. The body is
+// integrated in fixed sub-steps of at most 1/240 s (more for stiff setups), so 30, 60 and 120 Hz ticks agree.
+struct VehicleSuspensionConfig{
+    Fixed stiffness{};                                   // N/m per wheel; 0 = off
+    Fixed damping=Fixed::fromInt(3000);                  // N*s/m per wheel
+    Fixed travel=Fixed::fromRatio(2,10);                 // m of compression from full droop to the bump stop
+    Fixed bumpStop=Fixed::fromInt(10);                   // stiffness multiplier past `travel`
+    Fixed antiRoll{};                                    // N/m between the two wheels of an axle (mirrored x, same z)
+    bool enabled()const{return stiffness>Fixed{};}
+};
 struct VehicleWheeledConfig{
     Fixed mass=Fixed::fromInt(1200),gravity=Fixed::fromRatio(981,100),cgHeight=Fixed::fromRatio(45,100);
     VehicleCurve torque{{Fixed::fromInt(900),Fixed::fromInt(170)},{Fixed::fromInt(4500),Fixed::fromInt(260)},{Fixed::fromInt(7000),Fixed::fromInt(200)}}; // rpm -> Nm
@@ -51,6 +65,7 @@ struct VehicleWheeledConfig{
         {{Fixed::fromRatio(8,10),{},Fixed::fromRatio(13,10)},Fixed::fromRatio(33,100),false,true,true,false},
         {{-Fixed::fromRatio(8,10),{},-Fixed::fromRatio(13,10)},Fixed::fromRatio(33,100),true,false,true,true},
         {{Fixed::fromRatio(8,10),{},-Fixed::fromRatio(13,10)},Fixed::fromRatio(33,100),true,false,true,true}};
+    VehicleSuspensionConfig suspension;                                                                                 // off by default
 };
 // Differential steering: each track approaches its target speed (throttle +/- steer); pivot turns at zero throttle.
 struct VehicleTrackedConfig{
@@ -78,8 +93,11 @@ struct VehicleControllerDef{VehicleKind kind=VehicleKind::Wheeled;VehicleWheeled
 struct VehicleInput{Fixed throttle{},brake{},steer{},pitch{},roll{},yaw{};bool handbrake=false,shiftUp=false,shiftDown=false;};
 // Owner-reported contacts for this tick. wheels empty = every wheel follows `grounded`; else one per wheel.
 // groundHeight: support height under the vehicle (hover: height below within its sensor range, grounded=false: none).
-struct VehicleWheelContact{bool grounded=true;Fixed grip=1_fx;};
-struct VehicleContacts{bool grounded=true;Fixed groundHeight{};Vec3 groundNormal{Fixed{},1_fx,Fixed{}};Fixed grip=1_fx;std::vector<VehicleWheelContact> wheels;};
+// Surfaces (VehicleSurfaces.h): grip multiplies the tyre friction limit, rolling the rolling resistance (0..16), surface
+// is the host's surface id (telemetry only). height: support height under this wheel relative to groundHeight (m,
+// kerbs and bumps; read only with suspension).
+struct VehicleWheelContact{bool grounded=true;Fixed grip=1_fx,rolling=1_fx,height{};int64_t surface=0;};
+struct VehicleContacts{bool grounded=true;Fixed groundHeight{};Vec3 groundNormal{Fixed{},1_fx,Fixed{}};Fixed grip=1_fx,rolling=1_fx;int64_t surface=0;std::vector<VehicleWheelContact> wheels;};
 // Multipliers from damage zones (vehiclePerformance) or owner modifiers, each 0..1.
 struct VehiclePerformance{Fixed engine=1_fx,grip=1_fx,steering=1_fx,brakes=1_fx,lift=1_fx;bool operator==(const VehiclePerformance&)const=default;};
 
@@ -89,7 +107,29 @@ struct VehicleState{
     int32_t gear=1;uint32_t shiftUntil=0,slipMask=0,lastTick=0;
     bool grounded=true,drifting=false,stalled=false,initialized=false;
 };
-struct VehicleStepResult{std::vector<VehicleEvent> events;Fixed forwardSpeed,slipAngle;uint32_t slipMask=0;Vec3 from{},to{};};
+// Wheeled vehicles keep their sprung-body motion in slots the other kinds use for their own state (flight pitch/roll/
+// sink/airspeed, tracked track speeds), so VehicleState records (kind 88), host saves, hashes and region transfers keep
+// their layout: sink = heave (m of compression at the body reference, + = lower), airspeed = heave rate (m/s),
+// pitch (turns, + = nose up) / trackLeft = pitch rate (turns/s), roll (turns, + = right side down) / trackRight = roll
+// rate. Always zero without suspension. Read and write them only through vehicleBody / setVehicleBody.
+struct VehicleBodyMotion{Fixed heave,heaveRate,pitch,pitchRate,roll,rollRate;bool operator==(const VehicleBodyMotion&)const=default;};
+inline VehicleBodyMotion vehicleBody(const VehicleState& s){return {s.sink,s.airspeed,s.pitch,s.trackLeft,s.roll,s.trackRight};}
+inline void setVehicleBody(VehicleState& s,const VehicleBodyMotion& b){s.sink=b.heave;s.airspeed=b.heaveRate;s.pitch=b.pitch;s.trackLeft=b.pitchRate;s.roll=b.roll;s.trackRight=b.rollRate;}
+
+// Per-step telemetry (presentation, HUD, tuning, tests; never fed back into the simulation). Wheel values in the
+// wheel's own frame: load N (tyre normal force), compression m (suspension, 0 without), longForce / latForce N,
+// slip turns (lateral slip angle). braking: the brake pedal acts on this wheel; locked: the brake (or handbrake)
+// demand exceeded the tyre limit (a skidding wheel); slipping: any friction-circle limit hit (spin, skid or slide).
+struct VehicleWheelTelemetry{Fixed load,compression,longForce,latForce,slip;int64_t surface=0;bool grounded=false,braking=false,locked=false,slipping=false;
+    bool operator==(const VehicleWheelTelemetry&)const=default;};
+struct VehicleTelemetry{
+    uint32_t wheelCount=0;std::array<VehicleWheelTelemetry,kVehicleMaxWheels> wheels{};
+    Fixed speed,longAccel,latAccel,brakeForce;      // m/s, m/s^2 (vehicle frame), N of applied brake force
+    VehicleBodyMotion body{};                       // after the step (zero without suspension)
+    bool suspended=false,braking=false,skidding=false,drifting=false;
+    bool operator==(const VehicleTelemetry&)const=default;
+};
+struct VehicleStepResult{std::vector<VehicleEvent> events;Fixed forwardSpeed,slipAngle;uint32_t slipMask=0;Vec3 from{},to{};VehicleTelemetry telemetry;};
 
 namespace vehicleDetail {
 inline bool tickOk(bool initialized,uint32_t last,uint32_t tick){return !initialized||tick>last;}
@@ -134,6 +174,9 @@ inline bool valid(const VehicleWheeledConfig& c){
     if(!vehiclePositive(c.friction,Fixed::fromInt(10))||!vehicleNonneg(c.drag,Fixed::fromInt(1000))||!vehicleNonneg(c.rolling,Fixed::fromInt(100000))||!vehicleNonneg(c.driftExit,c.driftEnter)||c.driftEnter>Fixed::fromRatio(1,4)||!vehicleNonneg(c.driftMinSpeed,kVehicleMaxSpeed))return false;
     if(c.wheels.empty()||c.wheels.size()>kVehicleMaxWheels)return false;
     bool driven=false;for(const auto& w:c.wheels){if(!vehicleBounded(w.offset,Fixed::fromInt(50))||!vehiclePositive(w.radius,Fixed::fromInt(5)))return false;driven=driven||w.driven;}
+    const auto& sp=c.suspension;
+    if(!vehicleNonneg(sp.stiffness,Fixed::fromInt(1000000))||!vehicleNonneg(sp.damping,Fixed::fromInt(200000))||!vehiclePositive(sp.travel,Fixed::fromInt(2))
+        ||!vehicleNonneg(sp.bumpStop,Fixed::fromInt(100))||!vehicleNonneg(sp.antiRoll,Fixed::fromInt(1000000)))return false;
     return driven;
 }
 inline bool valid(const VehicleTrackedConfig& c){
@@ -171,20 +214,29 @@ inline bool valid(const VehiclePerformance& p){
     using vehicleDetail::vehicleNonneg;return vehicleNonneg(p.engine,1_fx)&&vehicleNonneg(p.grip,1_fx)&&vehicleNonneg(p.steering,1_fx)&&vehicleNonneg(p.brakes,1_fx)&&vehicleNonneg(p.lift,1_fx);
 }
 inline bool valid(const VehicleContacts& k){
-    if(!vehicleDetail::vehicleBounded({Fixed{},k.groundHeight,Fixed{}},kVehicleCoordLimit)||!vehicleDetail::vehicleBounded(k.groundNormal,1_fx)||k.groundNormal.y<=Fixed{}||!vehicleDetail::vehicleNonneg(k.grip,Fixed::fromInt(4))||k.wheels.size()>kVehicleMaxWheels)return false;
-    for(const auto& w:k.wheels)if(!vehicleDetail::vehicleNonneg(w.grip,Fixed::fromInt(4)))return false;return true;
+    using vehicleDetail::vehicleNonneg;
+    if(!vehicleDetail::vehicleBounded({Fixed{},k.groundHeight,Fixed{}},kVehicleCoordLimit)||!vehicleDetail::vehicleBounded(k.groundNormal,1_fx)||k.groundNormal.y<=Fixed{}||!vehicleNonneg(k.grip,Fixed::fromInt(4))
+        ||!vehicleNonneg(k.rolling,Fixed::fromInt(16))||k.wheels.size()>kVehicleMaxWheels)return false;
+    for(const auto& w:k.wheels)if(!vehicleNonneg(w.grip,Fixed::fromInt(4))||!vehicleNonneg(w.rolling,Fixed::fromInt(16))||fxAbs(w.height)>Fixed::fromInt(10))return false;return true;
 }
 inline bool valid(const VehicleState& s){
     using namespace vehicleDetail;
     auto turnOk=[](Fixed t){return t>= -1_fx&&t<=1_fx;};
     return vehicleBounded(s.position,kVehicleCoordLimit)&&vehicleBounded(s.velocity,kVehicleMaxSpeed)&&turnOk(s.yaw)&&turnOk(s.pitch)&&turnOk(s.roll)&&turnOk(s.steer)&&fxAbs(s.yawRate)<=Fixed::fromInt(100)
-        &&s.rpm>=Fixed{}&&s.rpm<=Fixed::fromInt(30000)&&vehicleNonneg(s.airspeed,kVehicleMaxSpeed)&&fxAbs(s.sink)<=kVehicleMaxSpeed&&fxAbs(s.longAccel)<=Fixed::fromInt(100000)
+        &&s.rpm>=Fixed{}&&s.rpm<=Fixed::fromInt(30000)&&fxAbs(s.airspeed)<=kVehicleMaxSpeed&&fxAbs(s.sink)<=kVehicleMaxSpeed&&fxAbs(s.longAccel)<=Fixed::fromInt(100000)
         &&fxAbs(s.trackLeft)<=kVehicleMaxSpeed&&fxAbs(s.trackRight)<=kVehicleMaxSpeed&&s.gear>= -1&&s.gear<=int32_t(kVehicleMaxGears)&&(!s.initialized||s.shiftUntil<=s.lastTick+601);
 }
 
-// Initial state at a pose (gear 1, idle rpm, grounded).
+// Static compression of every spring on level ground (m): mass * gravity / wheels / stiffness; 0 without suspension.
+inline Fixed vehicleStaticSag(const VehicleWheeledConfig& c){
+    if(!c.suspension.enabled()||c.wheels.empty())return {};
+    return fxMin(c.mass*c.gravity/int64_t(c.wheels.size())/c.suspension.stiffness,Fixed::fromInt(4));
+}
+// Initial state at a pose (gear 1, idle rpm, grounded; a suspended body rests at its static sag).
 inline VehicleState makeVehicleState(const VehicleControllerDef& d,Vec3 position,Fixed yaw){
-    VehicleState s;s.position=position;s.yaw=vehicleDetail::wrap(yaw);s.rpm=d.kind==VehicleKind::Wheeled?d.wheeled.idleRpm:Fixed{};s.grounded=true;return s;
+    VehicleState s;s.position=position;s.yaw=vehicleDetail::wrap(yaw);s.rpm=d.kind==VehicleKind::Wheeled?d.wheeled.idleRpm:Fixed{};s.grounded=true;
+    if(d.kind==VehicleKind::Wheeled)s.sink=vehicleStaticSag(d.wheeled);
+    return s;
 }
 // Teleport (respawn) keeping gear and initialization: zero motion, idle engine.
 inline void respawnVehicle(const VehicleControllerDef& d,VehicleState& s,Vec3 position,Fixed yaw){
@@ -196,9 +248,84 @@ inline Fixed vehicleResolveCollision(VehicleState& s,Vec3 position,Vec3 normal,F
     s.position=position;auto into=s.velocity.dot(normal);if(into>=Fixed{})return {};
     auto change=-into*(1_fx+fxClamp(restitution,Fixed{},1_fx));s.velocity+=normal*change;return change;
 }
+// Car against car after the owner found the overlap: `normal` is unit, pointing from b to a. Exchanges the closing
+// speed along the normal with restitution 0..1, weighted by mass (equal masses: half each way, the grid-map host's
+// rule). Positions stay with the owner (it pushes the bodies apart). Returns the velocity change of a along the
+// normal (m/s, 0 when separating) for crash damage.
+inline Fixed vehicleResolvePair(VehicleState& a,VehicleState& b,Vec3 normal,Fixed restitution,Fixed massA=1_fx,Fixed massB=1_fx){
+    auto vrel=(a.velocity-b.velocity).dot(normal);if(vrel>=Fixed{})return {};
+    auto e=1_fx+fxClamp(restitution,Fixed{},1_fx);
+    if(massA==massB){auto j=-vrel*e/2;a.velocity+=normal*j;b.velocity=b.velocity-normal*j;return j;}
+    if(massA<=Fixed{}||massB<=Fixed{})return {};
+    auto ja=-vrel*e*massB/(massA+massB),jb=-vrel*e*massA/(massA+massB);
+    a.velocity+=normal*ja;b.velocity=b.velocity-normal*jb;return ja;
+}
 inline Fixed vehicleForwardSpeed(const VehicleState& s){auto f=vehicleDetail::forward(s.yaw);return s.velocity.x*f.x+s.velocity.z*f.y;}
 
 namespace vehicleDetail {
+// Sprung body over the wheel springs (VehicleSuspensionConfig). Point masses at the wheels give the pitch and roll
+// inertia; angles and rates are radians inside the step and turns in the state slots (vehicleBody).
+struct SuspensionSetup{
+    int n=0;bool any=false;Fixed wheelMass,pitchInertia,rollInertia;
+    std::array<Fixed,kVehicleMaxWheels> x{},z{},road{};std::array<bool,kVehicleMaxWheels> grounded{};std::array<int8_t,kVehicleMaxWheels> mate{};
+};
+struct SuspensionPose{Fixed heave,heaveRate,pitch,pitchRate,roll,rollRate;};   // m, m/s, rad, rad/s
+inline SuspensionSetup suspensionSetup(const VehicleWheeledConfig& c,const VehicleContacts& k){
+    SuspensionSetup u;u.n=int(c.wheels.size());u.wheelMass=c.mass/int64_t(u.n);Fixed zz{},xx{};const auto bump=c.suspension.travel*2;
+    for(std::size_t i=0;i<c.wheels.size();++i){
+        const auto& w=c.wheels[i];u.x[i]=w.offset.x;u.z[i]=w.offset.z;zz+=w.offset.z*w.offset.z;xx+=w.offset.x*w.offset.x;
+        u.grounded[i]=k.wheels.empty()?k.grounded:k.wheels[i].grounded;u.road[i]=k.wheels.empty()?Fixed{}:fxClamp(k.wheels[i].height,-bump,bump);
+        u.any=u.any||u.grounded[i];u.mate[i]=-1;
+        if(w.offset.x!=Fixed{})for(std::size_t j=0;j<c.wheels.size();++j)
+            if(j!=i&&c.wheels[j].offset.z==w.offset.z&&c.wheels[j].offset.x==-w.offset.x){u.mate[i]=int8_t(j);break;}
+    }
+    u.pitchInertia=c.mass*fxMax(zz/int64_t(u.n),Fixed::fromRatio(1,10));u.rollInertia=c.mass*fxMax(xx/int64_t(u.n),Fixed::fromRatio(1,10));
+    return u;
+}
+inline SuspensionPose suspensionPose(const VehicleState& s){
+    auto b=vehicleBody(s);return {b.heave,b.heaveRate,b.pitch*kVehicleTwoPi,b.pitchRate*kVehicleTwoPi,b.roll*kVehicleTwoPi,b.rollRate*kVehicleTwoPi};
+}
+// Spring loads (N) and compressions (m) of every wheel at a body pose. Wheel compression = heave - z * pitch + x * roll
+// + road height. Grounded wheels push only (>= 0); fully airborne, the springs pull the body back to full droop.
+inline void suspensionLoads(const VehicleSuspensionConfig& sp,const SuspensionSetup& u,const SuspensionPose& b,
+    std::array<Fixed,kVehicleMaxWheels>& load,std::array<Fixed,kVehicleMaxWheels>& comp){
+    std::array<Fixed,kVehicleMaxWheels> rate{};
+    for(int i=0;i<u.n;++i){comp[i]=b.heave-u.z[i]*b.pitch+u.x[i]*b.roll+(u.grounded[i]?u.road[i]:Fixed{});rate[i]=b.heaveRate-u.z[i]*b.pitchRate+u.x[i]*b.rollRate;}
+    for(int i=0;i<u.n;++i){
+        bool loaded=u.grounded[i]&&comp[i]>Fixed{};
+        if(u.any&&!loaded){load[i]={};continue;}
+        auto f=sp.stiffness*comp[i]+sp.damping*rate[i];
+        if(comp[i]>sp.travel)f+=sp.stiffness*sp.bumpStop*(comp[i]-sp.travel);
+        int j=u.mate[i];if(j>=0&&(!u.any||(u.grounded[j]&&comp[j]>Fixed{})))f+=sp.antiRoll*(comp[i]-comp[j]);
+        load[i]=u.any?fxMax(f,Fixed{}):f;
+    }
+}
+// Integrates the body over one tick: sub-steps of at most 1/240 s and at least two per period of the stiffest mode
+// (bump stop, anti-roll), capped at 64. aLong / aLat: this tick's chassis acceleration (m/s^2, forward / right).
+inline void suspensionStep(const VehicleWheeledConfig& c,const SuspensionSetup& u,VehicleState& s,Fixed dt,Fixed aLong,Fixed aLat,Fixed gravity){
+    const auto& sp=c.suspension;auto b=suspensionPose(s);
+    auto stiff=sp.stiffness*(1_fx+sp.bumpStop)+sp.antiRoll*2;
+    auto rate=fxSqrt(stiff/u.wheelMass)+sp.damping/u.wheelMass;
+    auto ceilRaw=[](int64_t raw){return (raw+Fixed::kOne-1)/Fixed::kOne;};
+    int64_t steps=std::clamp<int64_t>(std::max(ceilRaw(dt.raw*240),ceilRaw((dt*rate*2).raw)),1,64);
+    auto h=dt/steps;std::array<Fixed,kVehicleMaxWheels> load{},comp{};
+    const Fixed angleLimit=Fixed::fromRatio(1,2),rateLimit=Fixed::fromInt(50);
+    for(int64_t k=0;k<steps;++k){
+        suspensionLoads(sp,u,b,load,comp);
+        Fixed sum{},pitchMoment{},rollMoment{};
+        for(int i=0;i<u.n;++i){sum+=load[i];pitchMoment+=load[i]*u.z[i];rollMoment-=load[i]*u.x[i];}
+        Fixed hdd,pdd,rdd;
+        if(u.any){hdd=gravity-sum/c.mass;pdd=(pitchMoment+c.mass*aLong*c.cgHeight)/u.pitchInertia;rdd=(rollMoment-c.mass*aLat*c.cgHeight)/u.rollInertia;}
+        else{hdd=-sum/c.mass;pdd=pitchMoment/u.pitchInertia;rdd=rollMoment/u.rollInertia;}
+        b.heaveRate=fxClamp(b.heaveRate+hdd*h,-rateLimit,rateLimit);b.heave=fxClamp(b.heave+b.heaveRate*h,-sp.travel*4,sp.travel*4+1_fx);
+        b.pitchRate=fxClamp(b.pitchRate+pdd*h,-rateLimit,rateLimit);b.pitch=fxClamp(b.pitch+b.pitchRate*h,-angleLimit,angleLimit);
+        b.rollRate=fxClamp(b.rollRate+rdd*h,-rateLimit,rateLimit);b.roll=fxClamp(b.roll+b.rollRate*h,-angleLimit,angleLimit);
+    }
+    // Settled: below the resolution of a sub-step the rates are noise; zero them so a parked car can sleep.
+    const auto still=Fixed::fromRatio(1,512);
+    if(u.any&&fxAbs(b.heaveRate)<still&&fxAbs(b.pitchRate)<still&&fxAbs(b.rollRate)<still)b.heaveRate=b.pitchRate=b.rollRate={};
+    setVehicleBody(s,{b.heave,b.heaveRate,b.pitch/kVehicleTwoPi,b.pitchRate/kVehicleTwoPi,b.roll/kVehicleTwoPi,b.rollRate/kVehicleTwoPi});
+}
 inline void wheeled(const VehicleWheeledConfig& c,VehicleState& s,uint32_t tick,Fixed dt,const VehicleInput& in,const VehicleContacts& k,const VehiclePerformance& p,VehicleStepResult& out){
     auto fwd=forward(s.yaw);auto right=rightOf(fwd);Vec2 v{s.velocity.x,s.velocity.z};
     auto vLong=v.dot(fwd);auto speedAbs=fxAbs(vLong);
@@ -235,22 +362,28 @@ inline void wheeled(const VehicleWheeledConfig& c,VehicleState& s,uint32_t tick,
     }
     wheelbase=front-rear;
     auto transfer=wheelbase>Fixed{}?c.mass*s.longAccel*c.cgHeight/wheelbase/fxMax(1_fx,Fixed::fromInt(n)/2):Fixed{};
-    Vec2 force{};Fixed torqueYaw{},rearSlip{};uint32_t slip=0;int grounded=0;
+    // Suspension: the spring loads of the body pose at the start of the tick are the tyre normal forces.
+    const bool suspended=c.suspension.enabled();SuspensionSetup setup;std::array<Fixed,kVehicleMaxWheels> springLoad{},springComp{};
+    if(suspended){setup=suspensionSetup(c,k);suspensionLoads(c.suspension,setup,suspensionPose(s),springLoad,springComp);}
+    auto& tel=out.telemetry;tel.wheelCount=uint32_t(c.wheels.size());tel.suspended=suspended;
+    Vec2 force{};Fixed torqueYaw{},rearSlip{},rollingSum{};uint32_t slip=0;int grounded=0;
     auto omega=s.yawRate*kVehicleTwoPi;
     for(std::size_t i=0;i<c.wheels.size();++i){
-        const auto& w=c.wheels[i];bool g=k.wheels.empty()?k.grounded:k.wheels[i].grounded;if(!g)continue;++grounded;
+        const auto& w=c.wheels[i];bool g=k.wheels.empty()?k.grounded:k.wheels[i].grounded;
+        auto& wt_=tel.wheels[i];wt_.surface=k.wheels.empty()?k.surface:k.wheels[i].surface;wt_.compression=suspended?fxMax(springComp[i],Fixed{}):Fixed{};
+        if(!g)continue;++grounded;wt_.grounded=true;rollingSum+=k.wheels.empty()?1_fx:k.wheels[i].rolling;
         auto grip=k.grip*(k.wheels.empty()?1_fx:k.wheels[i].grip)*p.grip;
         auto wf=w.steered?rotate(fwd,s.steer):fwd;auto wr=rightOf(wf);
         auto vp=v+right*(omega*w.offset.z)-fwd*(omega*w.offset.x);
         auto wl=vp.dot(wf),wt=vp.dot(wr);
-        auto load=fxMax(Fixed{},c.mass*c.gravity/n+(w.offset.z>Fixed{}? -transfer:w.offset.z<Fixed{}?transfer:Fixed{}));
+        auto load=suspended?springLoad[i]:fxMax(Fixed{},c.mass*c.gravity/n+(w.offset.z>Fixed{}? -transfer:w.offset.z<Fixed{}?transfer:Fixed{}));
         auto limit=c.friction*load*grip;
         Fixed fl=w.driven&&drivenGrounded?driveForce/int64_t(drivenGrounded):Fixed{},latScale=1_fx;
-        auto stopCap=wheelMass*fxAbs(wl)/dt;
-        if(w.braked&&braked&&brake>Fixed{})fl-=sign(wl)*fxMin(c.brakeForce*brake*p.brakes/int64_t(braked),stopCap);
-        if(w.handbrake&&hand&&in.handbrake){fl=-sign(wl)*fxMin(c.handbrakeForce/int64_t(hand),stopCap);latScale=c.handbrakeGrip;}
+        auto stopCap=wheelMass*fxAbs(wl)/dt;bool braking=false;
+        if(w.braked&&braked&&brake>Fixed{}){auto b=fxMin(c.brakeForce*brake*p.brakes/int64_t(braked),stopCap);fl-=sign(wl)*b;tel.brakeForce+=b;braking=true;}
+        if(w.handbrake&&hand&&in.handbrake){fl=-sign(wl)*fxMin(c.handbrakeForce/int64_t(hand),stopCap);latScale=c.handbrakeGrip;braking=true;}
         bool slipping=false;
-        if(limit>Fixed{}&&fxAbs(fl)>limit){fl=sign(fl)*limit*curve(c.longitudinalGrip,fxAbs(fl)/limit);slipping=true;}
+        if(limit>Fixed{}&&fxAbs(fl)>limit){fl=sign(fl)*limit*curve(c.longitudinalGrip,fxAbs(fl)/limit);slipping=true;wt_.locked=braking;}
         if(limit==Fixed{})fl={};
         auto alpha=fxAtan2Turns(fxAbs(wt),fxMax(fxAbs(wl),Fixed::fromRatio(1,2)));
         auto ft=capped(-sign(wt)*limit*curve(c.lateralGrip,alpha)*latScale,wheelMass*fxAbs(wt)/dt/2);
@@ -258,17 +391,21 @@ inline void wheeled(const VehicleWheeledConfig& c,VehicleState& s,uint32_t tick,
         if(mag>limit&&mag>Fixed{}){auto scale=limit/mag;fl=fl*scale;ft=ft*scale;slipping=true;}
         if(!w.steered)rearSlip=fxMax(rearSlip,alpha);
         if(slipping)slip|=1u<<i;
+        wt_.load=load;wt_.longForce=fl;wt_.latForce=ft;wt_.slip=alpha;wt_.braking=braking;wt_.slipping=slipping;
         auto f=wf*fl+wr*ft;force+=f;
         torqueYaw+=w.offset.z*f.dot(right)-w.offset.x*f.dot(fwd);
     }
     auto speed=v.length();
-    force=force-v*(speed*c.drag)-(grounded?v*c.rolling:Vec2{});
+    // Surface rolling resistance: the contacts' multiplier times the mean of the grounded wheels (1 = the config value).
+    auto rollingScale=k.wheels.empty()?k.rolling:k.rolling*(grounded?rollingSum/int64_t(grounded):1_fx);
+    force=force-v*(speed*c.drag)-(grounded?v*(c.rolling*rollingScale):Vec2{});
     if(grounded)force+=Vec2{k.groundNormal.x,k.groundNormal.z}*(c.mass*c.gravity*k.groundNormal.y);
     // Kingston: finite coast-down on grounded wheels, without selecting reverse.
     // Mass-scaled 0.8 m/s^2 engine/rolling resistance; preserve airborne motion.
     if(grounded && drive==Fixed{} && speed>Fixed{})
         force=force-v/speed*fxMin(c.mass*Fixed::fromRatio(4,5),c.mass*speed/dt);
     auto accel=force/c.mass;v+=accel*dt;s.longAccel=accel.dot(fwd);
+    tel.longAccel=s.longAccel;tel.latAccel=accel.dot(right);tel.braking=tel.brakeForce>Fixed{};
     if(grounded && drive==Fixed{} && k.groundNormal.x==Fixed{} && k.groundNormal.z==Fixed{} && v.dot(Vec2{s.velocity.x,s.velocity.z})<=Fixed{})v={};
     auto inertia=c.mass*fxMax(inertiaSum/n,Fixed::fromRatio(1,10));
     s.yawRate+=torqueYaw/inertia/kVehicleTwoPi*dt;
@@ -281,6 +418,9 @@ inline void wheeled(const VehicleWheeledConfig& c,VehicleState& s,uint32_t tick,
     auto now=v.length();
     if(!s.drifting&&grounded&&now>=c.driftMinSpeed&&rearSlip>=c.driftEnter){s.drifting=true;out.events.push_back({VehicleEventKind::DriftStarted,0,0,(rearSlip*Fixed::fromInt(1000)).toInt()});}
     else if(s.drifting&&(rearSlip<c.driftExit||now<c.driftMinSpeed/2||!grounded)){s.drifting=false;out.events.push_back({VehicleEventKind::DriftEnded,0,0,0});}
+    if(suspended)suspensionStep(c,setup,s,dt,tel.longAccel,tel.latAccel,c.gravity*(grounded?k.groundNormal.y:1_fx));
+    tel.drifting=s.drifting;tel.skidding=s.drifting;for(uint32_t i=0;i<tel.wheelCount;++i)tel.skidding=tel.skidding||tel.wheels[i].locked;
+    tel.body=vehicleBody(s);
 }
 inline void tracked(const VehicleTrackedConfig& c,VehicleState& s,Fixed dt,const VehicleInput& in,const VehicleContacts& k,const VehiclePerformance& p){
     auto fwd=forward(s.yaw);auto right=rightOf(fwd);Vec2 v{s.velocity.x,s.velocity.z};
@@ -318,6 +458,7 @@ inline void hover(const VehicleHoverConfig& c,VehicleState& s,Fixed dt,const Veh
     s.yaw=wrap(s.yaw+s.yawRate*dt);s.velocity.x=v.x;s.velocity.z=v.y;s.position.x+=v.x*dt;s.position.z+=v.y*dt;
 }
 inline void flight(const VehicleFlightConfig& c,VehicleState& s,Fixed dt,const VehicleInput& in,const VehicleContacts& k,const VehiclePerformance& p,VehicleStepResult& out){
+    s.airspeed=fxMax(s.airspeed,Fixed{});   // the slot is signed for the wheeled heave rate (vehicleBody)
     auto authority=s.stalled?c.stallAuthority:1_fx;
     s.pitch=fxClamp(s.pitch+(in.pitch*c.pitchRate*authority-(s.stalled?c.stallPitchDrop:Fixed{}))*dt,-c.maxPitch,c.maxPitch);
     if(in.roll!=Fixed{})s.roll=fxClamp(s.roll+in.roll*c.rollRate*authority*dt,-c.maxRoll,c.maxRoll);else s.roll=toward(s.roll,Fixed{},c.levelRate*dt);
@@ -352,7 +493,12 @@ inline std::optional<VehicleStepResult> stepVehicle(const VehicleControllerDef& 
     if(d.kind==VehicleKind::Wheeled&&s.gear>int32_t(d.wheeled.gears.size()))return {};
     auto next=s;VehicleStepResult out;out.from=s.position;
     switch(d.kind){
-    case VehicleKind::Wheeled:vehicleDetail::vertical(next,k,d.wheeled.gravity,dt,out);vehicleDetail::wheeled(d.wheeled,next,tick,dt,in,k,p,out);break;
+    case VehicleKind::Wheeled:{
+        const auto fall=next.velocity.y;const bool wasGrounded=next.grounded;
+        vehicleDetail::vertical(next,k,d.wheeled.gravity,dt,out);
+        // Landing with suspension: the fall speed goes into the springs (heave rate) instead of vanishing.
+        if(d.wheeled.suspension.enabled()&&!wasGrounded&&next.grounded&&fall<Fixed{}){auto b=vehicleBody(next);b.heaveRate=fxMin(b.heaveRate-fall,Fixed::fromInt(50));setVehicleBody(next,b);}
+        vehicleDetail::wheeled(d.wheeled,next,tick,dt,in,k,p,out);break;}
     case VehicleKind::Tracked:vehicleDetail::vertical(next,k,d.tracked.gravity,dt,out);vehicleDetail::tracked(d.tracked,next,dt,in,k,p);break;
     case VehicleKind::Hover:vehicleDetail::hover(d.hover,next,dt,in,k,p,out);break;
     case VehicleKind::Flight:vehicleDetail::flight(d.flight,next,dt,in,k,p,out);break;
@@ -362,6 +508,8 @@ inline std::optional<VehicleStepResult> stepVehicle(const VehicleControllerDef& 
     next.yawRate=fxClamp(next.yawRate,-Fixed::fromInt(100),Fixed::fromInt(100));next.longAccel=fxClamp(next.longAccel,-Fixed::fromInt(100000),Fixed::fromInt(100000));
     next.lastTick=tick;next.initialized=true;
     if(next.shiftUntil>tick+601)next.shiftUntil=tick+601;
-    s=next;out.to=s.position;out.forwardSpeed=vehicleForwardSpeed(s);return out;
+    s=next;out.to=s.position;out.forwardSpeed=vehicleForwardSpeed(s);out.telemetry.speed=out.forwardSpeed;
+    if(d.kind!=VehicleKind::Wheeled)out.telemetry.longAccel=s.longAccel;
+    return out;
 }
 }

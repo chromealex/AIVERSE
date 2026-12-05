@@ -4600,6 +4600,15 @@
           "date": "2026-11-27",
           "text": "Отдельная модель портрета, заданный цвет фона или цвет владельца.",
           "textEn": "Separate portrait model, authored background or owner color."
+        },
+        {
+          "id": "vehicle-suspension-surfaces",
+          "status": "in-progress",
+          "target": null,
+          "title": "Подвеска и покрытия дорог для машин",
+          "titleEn": "Vehicle suspension and road surfaces",
+          "text": "Пружины и амортизаторы каждого колеса (крен, клевок, приседание), покрытия под колёсами из карты, столкновения машин в FPS и телеметрия тормозов и заносов.",
+          "textEn": "Per-wheel springs and dampers (roll, dive, squat), road surfaces under each wheel from the map, car-to-car collisions in the FPS host, and brake and skid telemetry."
         }
       ]
     }

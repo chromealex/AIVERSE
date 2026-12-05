@@ -25,7 +25,7 @@ mechanics; they do not silently replace existing FPS movement, RTS abilities/dam
 | tactics-grid | Square/hex grids, weighted reachable sets and paths, half/full cover with flank angle, line of fire and hit-chance previews, AP, initiative with speed modifiers and delay, overwatch reaction fire, per-team views, WeGo simultaneous resolution | turn-scheduler stays the fixed-order reaction queue. Units do not block fire; no elevation, destructible cover or campaign. |
 | cards-turns-bots | Card evaluator (real-rules simulation on a view-rebuilt state, bounded lookahead) and tactics turn planner (bounded deterministic destination/attack/overwatch scoring), both from the player's own view | Player-equivalent actions only; no RNG; stateless. |
 
-| vehicle-controllers | Wheeled arcade-sim (torque curve, auto/manual gears, per-wheel traction with slip/grip curves, handbrake, drift), tracked, hover and flight controllers; damage zones with performance penalties; driver/passenger/gunner seats with enter/exit validation and exit-point search; ordered checkpoints, laps, race positions, wrong-way and respawn; race bot; race session from grid to results (see [Vehicles](#vehicles-vehicle-controllers-020)) | Kinematic Fixed controllers over owner-reported contacts; the owner resolves collisions and teleports. No rigid-body/suspension simulation, Box3D authority, rendering or audio. |
+| vehicle-controllers | Wheeled arcade-sim (torque curve, auto/manual gears, per-wheel traction with slip/grip curves, handbrake, drift), tracked, hover and flight controllers; damage zones with performance penalties; driver/passenger/gunner seats with enter/exit validation and exit-point search; ordered checkpoints, laps, race positions, wrong-way and respawn; race bot; race session from grid to results (see [Vehicles](#vehicles-vehicle-controllers-020)) | Kinematic Fixed controllers over owner-reported contacts (per-wheel surfaces), opt-in per-wheel spring/damper suspension and step telemetry; the owner resolves collisions (shared car-pair rule) and teleports. No rigid-body simulation, motorcycle model, force feedback, Box3D authority, rendering or audio. |
 | sports-rules | Ball possession with possession lock, seeded tackle contests, passes/shots with leading and seeded accuracy error, interception at the closest approach, goals, out of bounds and generic restarts, periods with stoppage and golden goal, fouls/penalties, role formations, positioning bot (see [Sports](#sports-sports-rules-010)) | Rules and bot decisions only; player bodies and movement are the owner's. No ball height/spin, offside, referee UI or animation. |
 
 | settlement-production | Colonist needs/mood bands/breaks, hour-block schedules, work preferences 1..4 with deterministic job assignment (lib::claim + per-stockpile reservations), recipes/bills at powered workstations, hauling, build/gather orders, disaster alerts with response jobs and preemption, power/fluid graphs with priority shedding + hysteresis, colony planner bot (see [Settlement and production](#settlement-and-production-settlement-production-010)) | Owner supplies alerts, gather availability, mood modifiers and positions/navigation; buildings/rendering/pathfinding stay with their owners. Instant factory links: production-networks. |
@@ -1227,6 +1227,35 @@ The handbrake locks the handbrake wheels and scales their lateral grip by `handb
 at `driftMinSpeed` starts a drift (`DriftStarted` / `DriftEnded` below `driftExit`). Yaw uses the summed tyre torque
 over an inertia from the wheel layout. Slopes add gravity along the ground normal; without ground the body falls
 (`Airborne` / `Landed` with the vertical speed in milli-m/s).
+
+**Suspension (opt-in, `wheeled.suspension`).** `VehicleSuspensionConfig{stiffness N/m per wheel (0 = off), damping
+N*s/m, travel m, bumpStop multiplier past travel, antiRoll N/m per mirrored axle pair}`. The sprung body has heave,
+pitch and roll (point masses at the wheels for inertia); each wheel's compression is `heave - z*pitch + x*roll + road
+height` and its spring load `stiffness*compression + damping*rate` (+ bump stop, + anti-roll) is that tyre's normal force,
+replacing the quasi-static transfer. Acceleration squats, braking dives, corners roll, kerbs (`VehicleWheelContact::height`)
+load one wheel; airborne the springs extend to full droop and the landing speed goes into the heave rate. The body is
+integrated in sub-steps of at most 1/240 s (more for stiff setups, at most 64), so 30/60/120 Hz agree within millimetres.
+State: the wheeled body uses the VehicleState slots of the other kinds (`vehicleBody` / `setVehicleBody`: sink = heave,
+airspeed = heave rate, pitch/trackLeft, roll/trackRight), so records, host saves, hashes and region transfers keep their
+layout; zero without suspension. `makeVehicleState` starts at the static sag (`vehicleStaticSag`). A definition without
+suspension keeps its earlier `vehicleDefinitionHash`.
+
+**Surfaces (`mechanics/VehicleSurfaces.h`).** The host reports per-wheel `grip` (friction-limit multiplier), `rolling`
+(rolling-resistance multiplier, mean of the grounded wheels) and `surface` (id, telemetry). `VehicleSurfaceTable`
+(`defaultVehicleSurfaces()`: default, asphalt, concrete, wet_asphalt, gravel, dirt, grass, sand, mud, snow, ice;
+`readVehicleSurfaces` / top-level `surfaces` of the vehicles JSON override or add names), `VehicleSurfaceZone` rectangles
+(`readVehicleSurfaceZones`, later zones win) and `vehicleWheelSurfaces(def, state, table, zones, contacts)` fill the
+contacts. Neutral surfaces give the legacy result bit for bit. Weather grip (wetness, snow, ice) stays a PHYSIS output a
+host may map to these names.
+
+**Telemetry.** `VehicleStepResult::telemetry` (`VehicleTelemetry`): per wheel load, compression, longitudinal / lateral
+force, slip angle, surface, grounded / braking / locked / slipping; vehicle speed, longitudinal / lateral acceleration,
+applied brake force, body motion, braking / skidding / drifting. Presentation and tools only (hashable through
+`vehicleHash` for replay checks). Engine hosts get it through `VehicleHost::stepped`.
+
+**Car against car.** `vehicleResolvePair(a, b, normal, restitution, massA, massB)` exchanges the closing speed (equal
+masses: half each way) and returns a's velocity change for crash damage; the owner finds the overlap and pushes the
+bodies apart (grid-map host and FPS host `actor.vehicleCollisions`).
 
 **Tracked, hover, flight.** Tracked: each track approaches `throttle*maxSpeed +- steer*pivotSpeed` (pivot turns at zero
 throttle), yaw rate = track difference / trackWidth, sideways sliding damped by `lateralGrip`. Hover: altitude hold
