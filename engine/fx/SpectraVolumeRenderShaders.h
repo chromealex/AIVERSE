@@ -102,6 +102,16 @@ uint rayBinMask(float2 interval,float2 hit){
 // Two masks, bounded scans; no per-pixel sort, arrays or voxel payload.
 uint2 rayOccupancy(float3 eye,float3 dir,float2 hit FIELD_ARG){
     uint occupied=0u,hot=0u;
+#ifdef BATCH_VOLUME
+    // Coarse effect boxes are conservative even for independent time/LOD.
+    for(uint i=0u;i<uint(PART_DATA[0].x);++i){
+        uint row=2u+3u*i;
+        float2 h=intersectBox(eye,dir,PART_DATA[row].xyz,PART_DATA[row+1u].xyz,hit.y);
+        h.x=max(h.x,hit.x);
+        uint mask=rayBinMask(h,hit);occupied|=mask;
+        if(PART_DATA[row+2u].x>0.0f)hot|=mask;
+    }
+#else
     float4 frame=PART_DATA[TRANSPORT_BASE],flow=PART_DATA[TRANSPORT_BASE+1u];
     float pad=PART_DATA[1].x>0.0f?flow.x*frame.w:0.0f;
     float3 padding=float3(pad,0.0f,pad);
@@ -124,6 +134,7 @@ uint2 rayOccupancy(float3 eye,float3 dir,float2 hit FIELD_ARG){
         float2 h=intersectBox(eye,dir,c.xyz-extent,c.xyz+extent,hit.y);h.x=max(h.x,hit.x);
         uint mask=rayBinMask(h,hit);occupied|=mask;if(luminous)hot|=mask;
     }
+#endif
     return uint2(occupied,hot);
 }
 uint rayWeight(uint2 masks,uint bin,uint hotWeight){
@@ -366,6 +377,8 @@ inline std::string functionalVariant(std::string source,bool metal,bool hybrid=f
 }
 inline const std::string kFunctionalMetalSource=functionalVariant(kMetalSource,true);
 inline const std::string kFunctionalGLSLSource=functionalVariant(kGLSLSource,false);
+inline const std::string kBatchMetalSource=std::string("#define BATCH_VOLUME 1\n")+kFunctionalMetalSource;
+inline const std::string kBatchGLSLSource=std::string("#define BATCH_VOLUME 1\n")+kFunctionalGLSLSource;
 inline const std::string kHybridMetalSource=functionalVariant(kMetalSource,true,true);
 inline const std::string kHybridGLSLSource=functionalVariant(kGLSLSource,false,true);
 inline const char* const kMetal=kMetalSource.c_str();
