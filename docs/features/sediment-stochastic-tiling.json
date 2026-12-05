@@ -34,10 +34,10 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Shared kernel engine/render/StochasticTileSampling.h (C++ reference, GLSL, MSL): sub-tile triangle lattice (1.75u-v, 2v), per-site quarter turn and phase, squared barycentric weights, contrast restoration around the coarsest-mip mean. Wired into TerraWeave clipmap direct and virtual-texture PBR (colour/AO/normal/roughness; height keeps the legacy taps) and the game terrain splat layers (High tier). Native build and run pending on the Mac.",
+      "status": "pass",
+      "note": "Mac (M3 Ultra, Metal) at 85a5a8c84a: all feature targets and consumers (aiverse_game_view, aiverse_editor_core, aiversemcp) built; stochastic_tile, terrain_control_map, stochastic_tile_frame and stochastic_tile_metal_compile pass.",
       "evidence": [
-        "engine/render/StochasticTileSampling.h"
+        "docs/evidence/sediment-tiling-mac-stage1b.json"
       ]
     },
     "architecture": {
@@ -48,11 +48,10 @@
       ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "terrain::TerrainMaterialSlot::stochasticTiling, TerrainControlResolvedPalette::stochasticMask (U2 flags.z), game::TerrainLook::Layer::stochastic, render::stochasticTileChart / stochasticTilePatchOrigin. Compile pending.",
+      "status": "pass",
+      "note": "TerrainMaterialSlot::stochasticTiling, TerrainControlResolvedPalette::stochasticMask, TerrainLook::Layer::stochastic and the kernel API compile in the engine and tests on the Mac; terrain_control_map asserts the mask.",
       "evidence": [
-        "engine/world/TerrainControlMap.h",
-        "engine/view/game/GameTerrainRender.h"
+        "docs/evidence/sediment-tiling-mac-stage1b.json"
       ]
     },
     "skill": {
@@ -63,8 +62,8 @@
       ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "terrain_layer_tiling {layer, stochastic} edits terrain.layers[i].stochastic in game.json or rules.json through set_manifest / rules_set (undoable). Built-server audit pending.",
+      "status": "pass",
+      "note": "Built aiversemcp audit on the Mac: tools/list == mcp_registry; feature registration \"registered\", tools [terrain_layer_tiling], missing []. Live authoring through a project not exercised.",
       "evidence": [
         "apps/editor/core/TerrainDetailOps.cpp"
       ]
@@ -97,13 +96,17 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Per stochastic channel 3 taps + 1 coarsest-mip read (the legacy terrain detile used 4 taps); height keeps 4 taps. Game terrain: High tier only, Medium/Low unchanged (one fetch per layer), so the A05s mobile tiers have no added cost. GPU timing not measured yet.",
-      "evidence": []
+      "note": "Fetch budget by construction: per stochastic channel 3 taps + 1 coarsest-mip read (legacy detile 4 taps); game terrain High tier only, Medium/Low unchanged so mobile tiers (A05s) have no added cost. GPU time not measured.",
+      "evidence": [
+        "engine/render/StochasticTileSampling.h"
+      ]
     },
     "platforms": {
       "status": "not_run",
-      "note": "GLSL ES 3.00 / GLSL 3.30 (glslang test) and Metal (offline compile + native frame) pending on the Mac. Vulkan/GL/WebGL runtime untested.",
-      "evidence": []
+      "note": "Metal: offline compile of 18 MSL libraries (clipmap direct/VT/feedback, game terrain tiers 0-2 x detail x HDR) and native frame PASS. GLSL ES/GL, Vulkan, WebGL and Android runtime untested.",
+      "evidence": [
+        "docs/evidence/sediment-tiling-mac-stage1b.json"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -118,24 +121,26 @@
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "tests/render/stochastic_tile_frame.cpp renders the production terrain material function in plain / legacy / stochastic modes; docs/game-format.md example layer.",
+      "status": "pass",
+      "note": "stochastic_tile_frame renders the production terrainControlSampleMaterial in plain/legacy/stochastic modes on Metal; captures committed.",
       "evidence": [
-        "tests/render/stochastic_tile_frame.cpp"
+        "docs/evidence/sediment-tiling-20261205/legacy-vs-stochastic.webp",
+        "docs/evidence/sediment-tiling-20261205/metrics.csv"
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "stochastic_tile (CPU metric), stochastic_tile_glsl, stochastic_tile_metal_compile, stochastic_tile_frame (Metal capture), terrain_control_map. Not run yet.",
+      "status": "pass",
+      "note": "Mac ctest 4/4 (terrain_control_map, stochastic_tile, stochastic_tile_frame, stochastic_tile_metal_compile). stochastic_tile_glsl needs aiverse_glslang (Vulkan configurations only) and was not built on the Mac: GLSL compile is NOT verified.",
       "evidence": [
-        "tests/render/stochastic_tile_test.cpp"
+        "docs/evidence/sediment-tiling-mac-stage1b.json"
       ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Stage 1 handoff written; Mac evidence pending.",
+      "status": "pass",
+      "note": "Stage handoffs 1 and 2.",
       "evidence": [
-        "docs/handoffs/prisma-stage-sediment-tiling-1.md"
+        "docs/handoffs/prisma-stage-sediment-tiling-1.md",
+        "docs/handoffs/prisma-stage-sediment-tiling-2.md"
       ]
     },
     "documentation": {
@@ -146,9 +151,12 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Real Metal captures pending (stochastic_tile_frame PNGs).",
-      "evidence": []
+      "status": "pass",
+      "note": "Real Metal captures (plain, legacy, stochastic, legacy-vs-stochastic) and metrics.csv; legacy one-tile correlation .75-.91, stochastic -.004..+.07 near/mid/far, contrast kept (std .0644 vs .0644 near).",
+      "evidence": [
+        "docs/evidence/sediment-tiling-20261205/legacy-vs-stochastic.webp",
+        "docs/evidence/sediment-tiling-20261205/metrics.csv"
+      ]
     }
   },
   "integrations": {
@@ -163,5 +171,7 @@
     ],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/sediment-tiling-mac-stage1b.json"
+  ]
 }
