@@ -234,6 +234,18 @@ KERNEL_BEGIN
         float directShare=u.sun.w/(1.0f+u.controls.y+u.sun.w);
         background.rgb*=1.0f-directShare*(1.0f-visibility);
     }
+#ifdef BATCH_VOLUME
+    uint candidates=255u;
+    uint tileBase=uint(PART_DATA[0].w);
+    if(tileBase!=0u){
+        uint x=uint(clamp(floor(screen.x*16.0f),0.0f,15.0f));
+        uint y=uint(clamp(floor(screen.y*16.0f),0.0f,15.0f));
+        uint tile=x+16u*y;
+        candidates=uint(PART_DATA[tileBase+tile/4u][tile%4u]);
+    }
+    // Receiver shadowing above is deliberately preserved on empty tiles.
+    if(candidates==0u){WRITE_COLOR(id,background);return;}
+#endif
     float2 hit=intersectBox(eye,dir,u.domain.xyz,volumeUpper(u.domain,n FIELD_PASS),reach);
     if(hit.y<=hit.x){WRITE_COLOR(id,background);return;}
     float stepLength=u.domain.w*0.5f;
@@ -281,7 +293,11 @@ KERNEL_BEGIN
         }
 #endif
         float3 p=eye+dir*sampleT;
+#ifdef BATCH_VOLUME
+        MediumField medium=functionalBatchMasked(p,p,candidates FIELD_PASS);
+#else
         MediumField medium=fieldAt(p,u.domain,n FIELD_PASS);
+#endif
         float4 field=medium.optical;
         float sigma=max(0.0f,field.x)*u.smoke.w*smokeDetailFactor(p-u.detailOffset.xyz,u.limits.z);
 #if defined(FUNCTIONAL_VOLUME) || defined(HYBRID_VOLUME)
