@@ -3,6 +3,33 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
+
+# The portable Preview contracts have no engine link, Node or GPU dependency.
+# Run the same function in the full headless gate and the focused mode.
+preview_contracts() (
+  compiler="${CXX:-c++}"
+  command -v "$compiler" >/dev/null 2>&1 || { echo "Missing: $compiler" >&2; exit 2; }
+  temp_dir="$(mktemp -d)"
+  trap 'rm -rf "$temp_dir"' EXIT
+  for item in StudioPreviewSessionsTests StudioPreviewReadbackTests \
+    StudioPreviewWebOwnersTests StudioSceneCaptureGenerationTests
+  do
+    echo "==== C++20 Preview contract: $item ($compiler) ===="
+    "$compiler" -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Werror -pedantic -pthread -I . \
+      "apps/studio-native/tests/$item.cpp" -o "$temp_dir/$item"
+    "$temp_dir/$item"
+  done
+  echo "Portable Preview contracts PASS (4/4); native Studio/GPU not verified."
+)
+if [[ $# -ne 0 ]]; then
+  if [[ $# -eq 1 && "$1" == --preview-only ]]; then
+    preview_contracts
+    exit 0
+  fi
+  echo "Usage: $0 [--preview-only]" >&2
+  exit 2
+fi
+
 for executable in node npm python3 c++; do
   command -v "$executable" >/dev/null 2>&1 || { echo "Missing: $executable" >&2; exit 2; }
 done
@@ -34,14 +61,14 @@ TEMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TEMP_DIR"' EXIT
 for item in StudioViewportLayoutTests StudioLightingValidationTests \
   StudioMaterialValidationTests StudioShaderGraphValidationTests \
-  StudioFpsLightingContractTests StudioLightPreviewMathTests \
-  StudioSceneCaptureGenerationTests
+  StudioFpsLightingContractTests StudioLightPreviewMathTests
 do
   echo "==== C++20 contract: $item ===="
   c++ -std=c++20 -Wall -Wextra -Werror -pedantic -I . \
     "apps/studio-native/tests/$item.cpp" -o "$TEMP_DIR/$item"
   "$TEMP_DIR/$item"
 done
+preview_contracts
 echo "==== C++20 contract: owner history and agent policy ===="
 c++ -std=c++20 -Wall -Wextra -Werror -pedantic -I . \
   apps/studio-native/tests/StudioOwnerHistoryTests.cpp engine/core/Fixed.cpp engine/data/Json.cpp engine/pack/Sha256.cpp -o "$TEMP_DIR/StudioOwnerHistoryTests"

@@ -280,3 +280,7 @@ The existing Studio HTML5 workflow also runs on pushes to `feature/studio-previe
 ## Hosted workflow repair (Stage 5u)
 
 Stage 5t's CTest selector was corrupted by replacement-string expansion, duplicating the Windows job inside the macOS shell block. Stage 5u restores the original Windows job unchanged and repairs the complete quoted 15-case selector. Dependency-light workflow source guards run in existing Python discovery to check job uniqueness, branch trigger and selector/gate coverage. The strict workstation GPU requirement is unchanged.
+
+## Portable Preview contract execution (Stage 5v)
+
+The existing `tools/studio/verify_headless.sh` now executes PreviewSessions/Delivery, Readback, WebOwners and CaptureGeneration/Watchdog as real C++20 Release executables, with assertions active under NDEBUG. Its optional `--preview-only` mode runs the same four contracts without Node, CMake, engine link or GPU dependencies. Set `CXX=clang++` or `CXX=g++` to choose a compiler executable. This mode is not full Studio or GPU acceptance.
