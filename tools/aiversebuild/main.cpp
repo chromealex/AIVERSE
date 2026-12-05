@@ -42,6 +42,7 @@
 #include <windows.h>   // SetFileAttributesW: hide Builds/.temp
 #elif defined(__APPLE__)
 #include <sys/sysctl.h>   // hw.memsize: Android compile job limit
+#include <mach/mach.h>    // host_statistics64: available memory for the compile job limit
 #else
 #include <unistd.h>       // sysconf: Android compile job limit
 #endif
@@ -143,6 +144,49 @@ double physicalMemoryGiB() {
     const long pages = sysconf(_SC_PHYS_PAGES), page = sysconf(_SC_PAGE_SIZE);
     return pages > 0 && page > 0 ? double(pages) * double(page) / (1024.0 * 1024 * 1024) : 0.0;
 #endif
+}
+
+// Memory the OS can hand out without swapping, in GiB; 0 when unknown. Linux: MemAvailable; macOS: free +
+// inactive + speculative pages; Windows: available physical memory. Another build already running lowers it.
+double availableMemoryGiB() {
+#if defined(_WIN32)
+    MEMORYSTATUSEX m{};
+    m.dwLength = sizeof(m);
+    return GlobalMemoryStatusEx(&m) ? double(m.ullAvailPhys) / (1024.0 * 1024 * 1024) : 0.0;
+#elif defined(__APPLE__)
+    vm_statistics64_data_t vs{};
+    mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
+    if (host_statistics64(mach_host_self(), HOST_VM_INFO64, reinterpret_cast<host_info64_t>(&vs), &count) != KERN_SUCCESS) return 0.0;
+    const double pages = double(vs.free_count) + double(vs.inactive_count) + double(vs.speculative_count);
+    return pages * double(vm_page_size) / (1024.0 * 1024 * 1024);
+#else
+    std::FILE* f = std::fopen("/proc/meminfo", "r");
+    if (!f) return 0.0;
+    char line[256];
+    double gib = 0.0;
+    while (std::fgets(line, sizeof line, f)) {
+        unsigned long long kib = 0;
+        if (std::sscanf(line, "MemAvailable: %llu kB", &kib) == 1) { gib = double(kib) / (1024.0 * 1024); break; }
+    }
+    std::fclose(f);
+    return gib;
+#endif
+}
+
+// Parallel compile jobs for desktop / web engine builds (cmake --build -j). One job per core can exhaust
+// memory: a heavy engine translation unit peaks at 1-3 GB in clang (docs/agents/contracts/build-testing.md
+// "Build memory"). Without --jobs: min(cores, (available RAM - 2 GB) / per-job budget), at least 1; the
+// budget is AIVERSE_BUILD_JOB_MEMORY_MB (default 2048), the same rule as tools/buildmem/build_jobs.sh.
+unsigned compileJobs(const Options& o) {
+    if (o.jobsGiven) return std::max(1u, o.jobs);
+    const double gib = availableMemoryGiB();
+    if (gib <= 0) return o.jobs;
+    double perJob = 2.0;
+    if (const char* env = std::getenv("AIVERSE_BUILD_JOB_MEMORY_MB")) {
+        const double mb = std::atof(env);
+        if (mb > 0) perJob = mb / 1024.0;
+    }
+    return std::clamp(unsigned(std::max(0.0, gib - 2.0) / perJob), 1u, o.jobs);
 }
 
 // Parallel compile jobs for the Android NDK build. Gradle's CMake/ninja otherwise runs one job per
@@ -1026,7 +1070,7 @@ void buildMac(const Game& g, Options& o) {
     }
     mustRun("cmake -S " + quote(o.engine) + " -B " + quote(bdir) + gen_ + cmakeVars(g, o, gameContent(o), gen) + pack + metalVars + pluginsVar(o, "macos", gen) + " -DCMAKE_OSX_ARCHITECTURES=\"arm64;x86_64\" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0");
     step("macOS: сборка");
-    mustRun("cmake --build " + quote(bdir) + " --target aiverse_client --config " + o.config + " -j " + std::to_string(o.jobs));
+    mustRun("cmake --build " + quote(bdir) + " --target aiverse_client --config " + o.config + " -j " + std::to_string(compileJobs(o)));
     fs::path app = bdir / (g.exe + ".app");
     if (!fs::exists(app)) app = bdir / o.config / (g.exe + ".app");
     if (!fs::exists(app)) die("не найден " + app.string());
@@ -1243,7 +1287,7 @@ void buildWeb(const Game& g, Options& o) {
     std::string pvar = " -DAIVERSE_PLUGINS_FILE=" + quote(aiverse::build::writePluginsCMake(plugins, bdir / "gen"));
     mustRun(quote(emcmake) + " cmake -S " + quote(o.engine) + " -B " + quote(bdir) + gen_ + cmakeVars(g, o, gameContent(o), {}) + packVar(o) + pvar);
     step("Web: сборка");
-    mustRun("cmake --build " + quote(bdir) + " --target aiverse_client -j " + std::to_string(o.jobs));
+    mustRun("cmake --build " + quote(bdir) + " --target aiverse_client -j " + std::to_string(compileJobs(o)));
     fs::create_directories(out);
     for (const char* f : {"index.html", "index.js", "index.wasm", "index.data"}) {
         if (fs::exists(bdir / f)) copyFile(bdir / f, out / f);
@@ -1288,7 +1332,7 @@ void buildWindows(const Game& g, Options& o) {
         step("Windows: кросс-компиляция (" + cxx + ")");
         std::string gen_ = findTool("ninja").empty() ? "" : " -G Ninja";
         mustRun("cmake -S " + quote(o.engine) + " -B " + quote(bdir) + gen_ + " -DCMAKE_TOOLCHAIN_FILE=" + quote(tc) + cmakeVars(g, o, gameContent(o), bdir / "gen") + packVar(o) + pluginsVar(o, "windows", bdir / "gen"));
-        mustRun("cmake --build " + quote(bdir) + " --target aiverse_client -j " + std::to_string(o.jobs));
+        mustRun("cmake --build " + quote(bdir) + " --target aiverse_client -j " + std::to_string(compileJobs(o)));
         fs::remove_all(out / g.exe);
         fs::create_directories(out / g.exe);
         copyFile(bdir / (g.exe + ".exe"), out / g.exe / (g.exe + ".exe"));
@@ -1325,7 +1369,7 @@ void buildLinux(const Game& g, Options& o) {
     step("Linux: сборка");
     std::string gen_ = findTool("ninja").empty() ? "" : " -G Ninja";
     mustRun("cmake -S " + quote(o.engine) + " -B " + quote(bdir) + gen_ + cmakeVars(g, o, gameContent(o), {}) + packVar(o) + pluginsVar(o, "linux", bdir / "gen"));
-    mustRun("cmake --build " + quote(bdir) + " --target aiverse_client -j " + std::to_string(o.jobs));
+    mustRun("cmake --build " + quote(bdir) + " --target aiverse_client -j " + std::to_string(compileJobs(o)));
     fs::remove_all(out / g.exe);
     fs::create_directories(out / g.exe);
     copyFile(bdir / g.exe, out / g.exe / g.exe);

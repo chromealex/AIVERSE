@@ -265,6 +265,66 @@ else()
     endif()
 endif()
 
+# Rewrites -g* in the Debug / RelWithDebInfo flags of every enabled language; call again after a later
+# enable_language().
+macro(aiverse_apply_debug_info)
+    if(DEFINED _aiverse_g)
+        foreach(_lang C CXX OBJC OBJCXX)
+            foreach(_cfg DEBUG RELWITHDEBINFO)
+                if(DEFINED CMAKE_${_lang}_FLAGS_${_cfg})
+                    string(REGEX REPLACE "(^| )-g[^ ]*" "" _aiverse_flags "${CMAKE_${_lang}_FLAGS_${_cfg}}")
+                    string(STRIP "${_aiverse_flags} ${_aiverse_g}" CMAKE_${_lang}_FLAGS_${_cfg})
+                endif()
+            endforeach()
+        endforeach()
+    endif()
+endmacro()
+# Build memory (docs/agents/contracts/build-testing.md "Build memory"): debug-info level of Debug and
+# RelWithDebInfo objects on GCC / Clang. Debug info is a large part of a unit's peak compiler memory.
+# Empty keeps the compiler default (-g, on Apple Clang standalone/full types). "lines" keeps file:line
+# backtraces (-gline-tables-only / -g1) without variable or type info; run-tests.sh uses it.
+# Code generation does not depend on it.
+set(AIVERSE_DEBUG_INFO "" CACHE STRING "Debug info for Debug/RelWithDebInfo: empty (compiler default -g), full, limited, lines, none")
+set_property(CACHE AIVERSE_DEBUG_INFO PROPERTY STRINGS "" full limited lines none)
+if(AIVERSE_DEBUG_INFO AND NOT MSVC)
+    if(AIVERSE_DEBUG_INFO STREQUAL "full")
+        set(_aiverse_g "-g")
+    elseif(AIVERSE_DEBUG_INFO STREQUAL "limited")
+        set(_aiverse_g "-g")
+        if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+            set(_aiverse_g "-g -fno-standalone-debug")
+        endif()
+    elseif(AIVERSE_DEBUG_INFO STREQUAL "lines")
+        set(_aiverse_g "-g1")
+        if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+            set(_aiverse_g "-gline-tables-only")
+        endif()
+    elseif(AIVERSE_DEBUG_INFO STREQUAL "none")
+        set(_aiverse_g "")
+    else()
+        message(FATAL_ERROR "AIVERSE_DEBUG_INFO must be empty, full, limited, lines or none: ${AIVERSE_DEBUG_INFO}")
+    endif()
+    aiverse_apply_debug_info()
+    message(STATUS "Debug info: ${AIVERSE_DEBUG_INFO} (${_aiverse_g})")
+endif()
+
+# Ninja runs cores + 2 jobs by default, whatever their memory. Cap concurrent compiles at what the
+# machine's RAM holds (AIVERSE_COMPILE_JOB_MEMORY_MB per job, 2 GiB left for the system); a lower -j still
+# wins. Callers that set their own pools (aiversebuild for Android) keep them. 0 disables the cap.
+# Makefile and Xcode builds have no pools: use -j / --parallel (run-tests.sh picks it the same way).
+set(AIVERSE_COMPILE_JOB_MEMORY_MB 2048 CACHE STRING "Ninja: RAM budget per compile job for the compile pool (0 = no pool)")
+if(CMAKE_GENERATOR MATCHES "Ninja" AND AIVERSE_COMPILE_JOB_MEMORY_MB GREATER 0
+   AND NOT CMAKE_JOB_POOL_COMPILE AND NOT CMAKE_JOB_POOLS)
+    cmake_host_system_information(RESULT _aiverse_mem_mb QUERY TOTAL_PHYSICAL_MEMORY)
+    math(EXPR _aiverse_pool "(${_aiverse_mem_mb} - 2048) / ${AIVERSE_COMPILE_JOB_MEMORY_MB}")
+    if(_aiverse_pool LESS 1)
+        set(_aiverse_pool 1)
+    endif()
+    set_property(GLOBAL APPEND PROPERTY JOB_POOLS aiverse_compile=${_aiverse_pool})
+    set(CMAKE_JOB_POOL_COMPILE aiverse_compile)
+    message(STATUS "Ninja compile pool: ${_aiverse_pool} jobs (${_aiverse_mem_mb} MiB RAM, ${AIVERSE_COMPILE_JOB_MEMORY_MB} MiB per job)")
+endif()
+
 # ---------------------------------------------------------------------------
 # Core: deterministic simulation (no platform code, no float in gameplay)
 # ---------------------------------------------------------------------------
@@ -683,6 +743,7 @@ endif()
 # ---------------------------------------------------------------------------
 if(APPLE)
     enable_language(OBJC)   # miniaudio's AVAudioSession / CoreAudio code is Objective-C
+    aiverse_apply_debug_info()
     set(AIVERSE_MINIAUDIO_IMPL engine/audio/MiniaudioImpl.m)
 else()
     set(AIVERSE_MINIAUDIO_IMPL engine/audio/MiniaudioImpl.c)
