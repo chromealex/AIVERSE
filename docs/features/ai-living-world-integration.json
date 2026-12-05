@@ -28,7 +28,9 @@
     "examples/native/universal_ai_gather/native/CommunityStory.h",
     "docs/agent-handoffs/ai-living-world-integration-stage6c2-20261205.md",
     "examples/native/universal_ai_gather/native/CommunityReports.h",
-    "docs/agent-handoffs/ai-living-world-integration-stage6c3-20261205.md"
+    "docs/agent-handoffs/ai-living-world-integration-stage6c3-20261205.md",
+    "examples/native/universal_ai_gather/native/CommunityEvolution.h",
+    "docs/agent-handoffs/ai-living-world-integration-stage6d1-20261205.md"
   ],
   "traits": {
     "editable": true,
@@ -39,7 +41,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 6a source binds actual native movement receipt and physical arrival to Prediction, Counterfactual and existing online Learned; earlier collective group, motivation, memory, personality and LOD remain active. Stage 6b planned: extend existing Gather Lab with optional persistent organization, actual deposit/termination-driven culture and SOCIETY, repeatable finite work quota, role- and learned-practice-biased slot ranking under existing reservation/economy owners. Stage 6b source: native Gather Lab depot organization, leader election, appointments, expiring delegation, real deposit/termination culture receipts, individual preference/affect, SOCIETY message propagation and actual slot utility bias. Stage 6c1 source: firsthand intelligence receipts, current SOCIETY-gated assessment, canonical deposit event story history; no narrative owner dispatch. Stage 6c2 source: repeated same-worker confirmed deliveries trigger an existing Quest Journal quest, three subsequent deposits complete it, and a later deposit may start a Narrative scene. A fixed live worker pair uses SOCIETY disclosure and trust plus contextual Dialogue scoring and the existing shared action gate. Canonical quest journal and narrative state persist on the depot; both owner policies step once per live tick. Acceptance deferred. Stage 6c3 source: directed SOCIETY contacts relay bounded snapshots of intelligence evidence with original source, root, observation tick and polarity preserved; credibility attenuates per hop. Persistent per-origin high-water marks prevent reinjection after evidence eviction, even when capacity rejects an intake. Current knowledge and disclosure scopes gate transfers. Historical supported beliefs add a bounded owner-side slot utility bonus, without overriding availability, visibility, navigation or reservation. Acceptance deferred.",
+      "note": "Stage 6a source binds actual native movement receipt and physical arrival to Prediction, Counterfactual and existing online Learned; earlier collective group, motivation, memory, personality and LOD remain active. Stage 6b planned: extend existing Gather Lab with optional persistent organization, actual deposit/termination-driven culture and SOCIETY, repeatable finite work quota, role- and learned-practice-biased slot ranking under existing reservation/economy owners. Stage 6b source: native Gather Lab depot organization, leader election, appointments, expiring delegation, real deposit/termination culture receipts, individual preference/affect, SOCIETY message propagation and actual slot utility bias. Stage 6c1 source: firsthand intelligence receipts, current SOCIETY-gated assessment, canonical deposit event story history; no narrative owner dispatch. Stage 6c2 source: repeated same-worker confirmed deliveries trigger an existing Quest Journal quest, three subsequent deposits complete it, and a later deposit may start a Narrative scene. A fixed live worker pair uses SOCIETY disclosure and trust plus contextual Dialogue scoring and the existing shared action gate. Canonical quest journal and narrative state persist on the depot; both owner policies step once per live tick. Acceptance deferred. Stage 6c3 source: directed SOCIETY contacts relay bounded snapshots of intelligence evidence with original source, root, observation tick and polarity preserved; credibility attenuates per hop. Persistent per-origin high-water marks prevent reinjection after evidence eviction, even when capacity rejects an intake. Current knowledge and disclosure scopes gate transfers. Historical supported beliefs add a bounded owner-side slot utility bonus, without overriding availability, visibility, navigation or reservation. Acceptance deferred. Stage 6d1 source: existing Evolution population on the depot, three strategy genomes (neutral, first-node preference, second-node preference), per-worker trial allocation and bounded genes applied to real admitted slot ranking. Verified accepted gather/deposit or terminal empty order provides fitness based on actual elapsed ticks; refused, ambiguous and departed trials are cancelled without reward. A generation requires one scored trial per worker/genome; deterministic elite selection, crossover and mutation reuse the shared Evolution channel. Acceptance deferred.",
       "evidence": []
     },
     "architecture": {
@@ -54,7 +56,7 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "Behavior skill and catalog updated through stage 6c3; generator/check not run.",
+      "note": "Behavior skill and catalog updated through stage 6d1; generator/check not run.",
       "evidence": []
     },
     "mcp": {
@@ -74,7 +76,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Uses existing persistent governance, culture, personality, memory, SOCIETY and gather state; verification deferred. Existing intelligence and emergent story components attached; persistence acceptance pending. Canonical narrative and quest state on depot; verification deferred. Persistent report cursors and origin binding load validator added; verification deferred.",
+      "note": "Uses existing persistent governance, culture, personality, memory, SOCIETY and gather state; verification deferred. Existing intelligence and emergent story components attached; persistence acceptance pending. Canonical narrative and quest state on depot; verification deferred. Persistent report cursors and origin binding load validator added; verification deferred. Persistent population/trials and per-worker generation mask with allocation validator; verification deferred.",
       "evidence": []
     },
     "graphs": {
@@ -84,7 +86,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Stage 6c2 reserves 17,219 credits per visit, 68,876 for four participants. Story cap 16,514 worst-case one-rule scan; Dialogue cap 256. No measured performance. Stage 6c3 leaves the configured grant unchanged; at most 128 report candidates per recipient per tick, contact scan bounded by SOCIETY maximum, and at most 64 retained evidence records per slot assessment. CPU cost not measured.",
+      "note": "Stage 6d1 configured shared budget 85,260 credits/tick, 21,315 per visit. Evolution cap 4096; bounded owner-side trial allocation and ranking. CPU cost not measured.",
       "evidence": []
     },
     "platforms": {
@@ -114,13 +116,14 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 6a through 6c3 source and limitations documented.",
+      "note": "Stage 6a through 6d1 source and limitations documented.",
       "evidence": [
         "docs/agent-handoffs/ai-living-world-integration-stage6a-20261205.md",
         "docs/agent-handoffs/ai-living-world-integration-stage6b-20261205.md",
         "docs/agent-handoffs/ai-living-world-integration-stage6c1-20261205.md",
         "docs/agent-handoffs/ai-living-world-integration-stage6c2-20261205.md",
-        "docs/agent-handoffs/ai-living-world-integration-stage6c3-20261205.md"
+        "docs/agent-handoffs/ai-living-world-integration-stage6c3-20261205.md",
+        "docs/agent-handoffs/ai-living-world-integration-stage6d1-20261205.md"
       ]
     },
     "documentation": {
@@ -131,7 +134,8 @@
         "docs/agent-handoffs/ai-living-world-integration-stage6b-20261205.md",
         "docs/agent-handoffs/ai-living-world-integration-stage6c1-20261205.md",
         "docs/agent-handoffs/ai-living-world-integration-stage6c2-20261205.md",
-        "docs/agent-handoffs/ai-living-world-integration-stage6c3-20261205.md"
+        "docs/agent-handoffs/ai-living-world-integration-stage6c3-20261205.md",
+        "docs/agent-handoffs/ai-living-world-integration-stage6d1-20261205.md"
       ]
     },
     "publishing": {
