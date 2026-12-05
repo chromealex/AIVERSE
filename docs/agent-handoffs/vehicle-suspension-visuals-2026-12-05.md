@@ -44,3 +44,20 @@ Next: Mac job `macjobs/queue/*-v1-visuals-*.sh` (build `aiverse_vehicle_body_pre
 `aiverse_vehicle_body_capture`, `aiverse_game_view`, FPS client objects via the `fps` test target; run the test,
 the driving filters and the two captures); record evidence; then publishing (site / web demo) and an AiverseGame
 capture on a project map with a suspended car.
+
+## Stage 2 — Mac verification (tested SHA db02aaf657f75253c81809266a566a865ba07028)
+
+- Mac job 45 (RESULT 0): `vehicle_body_presentation`, `rts_authored_pose_test`, `view_genre_boundary` 3/3 passed;
+  `fps` 1/1; `aiverse_tests` driving 131 and vehicle 9103 checks, 0 failed; `aiverse_client` (AiverseGame, includes
+  `apps/fps/client.cpp`) built. Evidence: `docs/evidence/v1-visuals-mac-db02aaf65.{json,log.txt}` (paths replaced).
+- Captures (Metal, offscreen background run): `docs/evidence/v1-visuals/v1-visuals-quarter.png` (diving car beside
+  the parked level reference) and `v1-visuals-side.png`. Drawn pose at the deepest dive (tick 205, 11.5 m/s): pitch
+  -2.08 deg, roll -2.88 deg (right side up over the kerb), wheel lifts FL 0.046, FR 0.084 (on the 12 cm kerb),
+  RL -0.048, RR -0.130 m. Visually: nose down, front-right wheel standing on the kerb, rear wheels at droop.
+- Not verified: an AiverseGame run on a real project map with a suspended car (no shipped project enables
+  `wheeled.suspension` yet), the actor client body draw at runtime (compiled only), Studio preview, site/web demo,
+  platforms other than macOS, merged-tree Mac quick gate.
+
+Next (owner / MAIN): squash; publishing (site page from the captures); enable suspension on a project car and add
+`"suspension"` procedurals to its wheel nodes (e.g. via tools/citygen/vehicle_handling.py) for an in-game capture;
+optional TyreTrails wiring from `VehicleTelemetry` (locked / slipping) in a host view.
