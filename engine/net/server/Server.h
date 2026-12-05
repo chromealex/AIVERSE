@@ -11,6 +11,8 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <span>
+#include <optional>
 #include <vector>
 #include "../BattleProtocol.h"
 #include "../Conn.h"
@@ -148,6 +150,29 @@ struct TicketInfo {
 };
 using TicketCheck = std::function<bool(const std::string& ticket, TicketInfo& info)>;
 
+// Optional server-owned system input producer for a confirmed-input match.
+// It may run a detached, confirmed-only simulation to make recommendations.
+// No access to sockets, client slots or mutable Match state. Never run this
+// producer in client prediction, arbiter replay, or rollback.
+struct ConfirmedInputContext {
+    std::uint32_t roomId{};
+    std::string gameId;
+    MapInfo map;
+    RoomSettings settings;
+    std::uint64_t seed{};
+    std::vector<MatchPlayer> players;
+};
+class ConfirmedSystemInput {
+public:
+    virtual ~ConfirmedSystemInput()=default;
+    // At most one reserved system command per confirmed tick.
+    virtual std::optional<Command> take(std::uint32_t tick)=0;
+    // Exact canonical input batch, including seat changes and system commands.
+    // Called after confirmation. False disables the producer for this match.
+    virtual bool observe(std::uint32_t tick,std::span<const Command> batch)=0;
+};
+using ConfirmedSystemInputFactory=std::function<std::unique_ptr<ConfirmedSystemInput>(const ConfirmedInputContext&)>;
+
 struct ServerConfig {
     std::string name = "AIVERSE server";
     uint16_t udpPort = kDefaultUdpPort;   // 0 = disabled
@@ -162,6 +187,8 @@ struct ServerConfig {
     // who leaves (or does not come back in time) surrenders through the normal input stream, so the
     // simulation decides the match and the replay shows it. 0 = the server decides by itself.
     uint16_t surrenderCommand = 0;
+    std::uint16_t systemInputType=0; // reserved, never admitted from client frames
+    ConfirmedSystemInputFactory systemInputFactory;
     Arbiter arbiter;                      // empty = matches nobody settled end without a winner
     bool log = true;
     // Battle server mode: only ticket-authenticated players (addSecureConnection) may say Hello;
