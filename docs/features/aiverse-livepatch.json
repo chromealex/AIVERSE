@@ -15,6 +15,7 @@
     "engine/livepatch/LivePatchSettingsAdapter.h",
     "engine/livepatch/MaterialPatch.h",
     "engine/livepatch/PausedFrame.h",
+    "engine/livepatch/ShaderGraphPatch.h",
     "engine/livepatch/TextureAuto.h",
     "engine/livepatch/TextureGraphPatch.h",
     "engine/view/AppearanceAssetRegistry.h",
@@ -34,7 +35,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 6: imported PNG/JPEG opaque PBR sets with bounded LPIMG1 framing, existing raster decoder and CPU publication/rollback owner. Procedural Auto retained. Actual upload/rollback and all platform acceptance pending.",
+      "note": "Stage 7: authenticated bounded fragment material Shader Graph, existing renderer pipeline warmup and retained prior material rollback through same owner. No native GPU acceptance yet.",
       "evidence": []
     },
     "architecture": {
@@ -104,7 +105,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "livepatch_material extended for real PNG roundtrip, malformed framing, duplicate/output/alpha rejection; not compiled or run.",
+      "note": "livepatch_material extended for actual graph compiler, rejected domains/assets/vertex outputs and synthetic async lifecycle. Not compiled or run.",
       "evidence": []
     },
     "handoff": {
