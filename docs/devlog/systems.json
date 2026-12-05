@@ -3526,8 +3526,8 @@
           "id": "aiverse-agent-bridge",
           "title": "Agent Bridge — связь Debug-билдов с AI-агентами",
           "titleEn": "Agent Bridge — connect Debug builds to AI agents",
-          "text": "Общие сессии, замечания MARKUP и доставка LivePatch через MCP и защищённый API. Мост запускается одной командой на своём компьютере в локальной сети (TLS, локальный CA, код из 8 символов), «Отправить агенту» — главная кнопка MARKUP, агент просыпается сам. Идёт проверка на устройстве.",
-          "textEn": "Shared sessions, MARKUP feedback and LivePatch delivery through MCP and an authenticated API. The bridge starts with one command on your own computer on the local network (TLS, local CA, 8-character code), Send to Agent is the primary MARKUP action and the agent wakes up by itself. Device acceptance in progress.",
+          "text": "Общие сессии, замечания MARKUP и доставка LivePatch через MCP и защищённый API. Мост запускается одной командой на своём компьютере в локальной сети (TLS, локальный CA, код из 8 символов), «Отправить агенту» — главная кнопка MARKUP, агент на компьютере просыпается сам, а навыки сборки спрашивают, включить ли MARKUP. Тесты моста проходят; проверка от устройства до агента впереди.",
+          "textEn": "Shared sessions, MARKUP feedback and LivePatch delivery through MCP and an authenticated API. The bridge starts with one command on your own computer on the local network (TLS, local CA, 8-character code), Send to Agent is the primary MARKUP action, the agent on the computer wakes up by itself, and the build skills ask whether to enable MARKUP. The bridge tests pass; a device-to-agent check is still ahead.",
           "status": "in-progress",
           "target": null
         },
@@ -4353,6 +4353,16 @@
           "textEn": "Test files are written byte for byte and the document journal compares permissions the way Windows stores them. The Studio session test passes on Windows and Mac.",
           "status": "done",
           "date": "2026-11-28"
+        },
+        {
+          "id": "build-memory",
+          "status": "done",
+          "date": "2026-12-05",
+          "target": null,
+          "title": "Меньше памяти при компиляции движка",
+          "titleEn": "Less memory to compile the engine",
+          "text": "Тяжёлые части клиента и игрового вида больше не тянутся в каждый файл через заголовки, а отладочная информация в тестовых сборках по умолчанию только построчная. На Mac в отладочной сборке 72 затронутых файла требуют на 28% меньше пиковой памяти (135 → 98 ГиБ в сумме) и на 37% меньше времени процессора; часть файлов клиента требует 1,0 ГиБ вместо 2,9, остальные 1,6–1,9 ГиБ. Число параллельных задач не ограничивается.",
+          "textEn": "Heavy client and game view parts no longer reach every file through headers, and test builds default to line-only debug info. In a Mac Debug build the 72 affected files need 28% less peak memory (135 → 98 GiB in total) and 37% less CPU time; some client files take 1.0 GiB instead of 2.9, the rest 1.6–1.9 GiB. Build parallelism is not throttled."
         }
       ]
     },
