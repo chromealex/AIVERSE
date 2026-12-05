@@ -38,9 +38,12 @@ public:
         if(!authored.sharedBudget||authored.capture)fail("gatherLab","shared planning budget required; capture disabled");
         CommunityConfig community;
         if(config.has("community")){
-            const auto& c=config["community"];keys(c,"gatherLab.community",{"deliveriesPerWorker","delegationTicks"});
+            const auto& c=config["community"];keys(c,"gatherLab.community",{"deliveriesPerWorker","delegationTicks","llmReplyTicks"});
             community={true,field(c,"gatherLab.community","deliveriesPerWorker",1,1000),
                 field(c,"gatherLab.community","delegationTicks",1,36000)};
+            if(c.has("llmReplyTicks"))community.llmReplyTicks=field(c,"gatherLab.community","llmReplyTicks",0,1200);
+            if(community.llmReplyTicks&&authored.sharedBudget->caps[static_cast<std::size_t>(AiChannel::LlmBridge)]<aiLlmBridgeCredits)
+                fail("gatherLab.community","LLM bridge cap insufficient");
             if(authored.sharedBudget->caps[static_cast<std::size_t>(AiChannel::Organization)]<communityOrganizationCredits)
                 fail("gatherLab.community","Organization cap >= 256 required");
             if(authored.sharedBudget->caps[static_cast<std::size_t>(AiChannel::Intelligence)]<communityIntelligenceCredits)
@@ -149,6 +152,12 @@ public:
         if(community.enabled){
             setupCommunity(sim,base,agents,slots);
             setupCommunityStory(sim,base);
+            if(community.llmReplyTicks){
+                registerAiLlmBridgeComponent(sim);
+                world.add<AiLlmBridgeComponent>(agents[0].actor);
+                installAiLlmReplyCommand(sim,communityLlmReplyCommand);
+                addAiLlmExpirySystem(sim,"demo.ai.community.llm-expiry");
+            }
             setupCommunityReports(sim,agents);
             setupCommunityEvolution(sim,base,agents);
             if(creativeDefinition)setupCommunityCreativity(sim,agents,slots,*creativeDefinition);
@@ -201,6 +210,8 @@ public:
                 auto* participant=w.tryGet<AiBudgetParticipant>(a.actor);
                 if(!p||!input||!participant)continue;
                 input->sampleTick=UINT32_MAX;participant->sampleTick=UINT32_MAX;p->candidateTick=UINT32_MAX;
+                if(community.llmReplyTicks&&a.actor==agents[0].actor&&
+                   !communityDialoguePending(game,current,base,agents,a.actor))cancelCommunityLlm(current,a.actor);
                 if(!aiGameOrderActor(game,current,a.actor,seat)){
                     if(community.enabled&&a.definition==communityCreativeDefinition)cancelCommunityCreativeTrip(current,a.actor);
                     continue;
@@ -240,7 +251,9 @@ public:
                 }
                 if(!aiGameOrderIdle(read,a.actor)||cargo->amount.raw>0||tick<p->retryAt)continue;
                 if(community.enabled&&communityDialoguePending(game,current,base,agents,a.actor)){
-                    if(p->revision!=UINT64_MAX){++p->revision;participant->revision=p->revision;participant->sampleTick=tick;}
+                    if(community.llmReplyTicks&&communityLlmPending(read,a.actor)){
+                        participant->revision=p->revision;participant->sampleTick=tick;
+                    }else if(p->revision!=UINT64_MAX){++p->revision;participant->revision=p->revision;participant->sampleTick=tick;}
                     continue; // one shared action gate: no Gather proposal this tick
                 }
                 if(p->delivered>=community.deliveries){
@@ -303,7 +316,7 @@ public:
             if(community.enabled){
                 prepareCommunity(game,current,base,agents,community);
                 assessCommunityIntelligence(game,current,base,agents);
-                advanceCommunityStory(game,current,base,agents,questDefs,narrative);
+                advanceCommunityStory(game,current,base,agents,questDefs,narrative,community.llmReplyTicks);
                 advanceCommunityEvolution(game,current,base,agents);
                 if(creativeDefinition)for(const auto& a:agents)if(a.definition==creativeDefinition->id)
                     evaluateCommunityCreativity(game,current,base,a.actor,*creativeDefinition);
@@ -317,7 +330,8 @@ public:
             world.add<GatherProgress>(a.actor);
             world.add<AiBudgetParticipant>(a.actor,AiBudgetParticipant{aiChannelBit(AiChannel::Planning)|
                 (community.enabled?(aiChannelBit(AiChannel::Intelligence)|aiChannelBit(AiChannel::Dialogue)):0u)|
-                (creativeDefinition&&a.definition==creativeDefinition->id?aiChannelBit(AiChannel::Creativity):0u)});
+                (creativeDefinition&&a.definition==creativeDefinition->id?aiChannelBit(AiChannel::Creativity):0u)|
+                (community.llmReplyTicks&&a.actor==agents[0].actor?aiChannelBit(AiChannel::LlmBridge):0u)});
             world.add<AiPlanningInputComponent>(a.actor,AiPlanningInputComponent{a.definition,0,{1,0}});
             world.add<AiPlanningIntentComponent>(a.actor);world.add<AiDispatchComponent>(a.actor);
         }
