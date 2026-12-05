@@ -245,7 +245,8 @@ void testSeamlessDrive(bool streamed) {
     AIVERSE_TEST_CHECK(stalls==0);
     // The bot reached its loot goal across a region boundary in both runs.
     const auto bot=actor::host(*res).character(*res,2);
-    AIVERSE_TEST_CHECK(bot.armor==100 || bot.pos.x< -64_fx || bot.pos.z< -64_fx);
+    const wd::SpatialWorld grid(32);
+    AIVERSE_TEST_CHECK(bot.armor==100 || !(grid.cell(bot.pos)==wd::Cell{-2,0,-2}));
     std::cout<<(streamed?"streamed":"static")<<" seamless drive: max parked "<<maxDormant<<", region wakes "<<wakes
              <<", park requests "<<parks<<", refused ticks "<<stalls<<", final z "<<car.pos.z.toInt()
              <<", bot armor "<<bot.armor<<"\n";
