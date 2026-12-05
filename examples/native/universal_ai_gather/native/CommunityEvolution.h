@@ -105,6 +105,8 @@ void advanceCommunityEvolution(g::GameCore& game,Simulation& sim,Entity base,con
 // Assign before the existing slot observation. Rotate each worker's order to
 // reduce scheduling bias; exactly one scored trip per genome/worker is allowed.
 // First delivery is a warm-up (spawn positions need not be comparable).
+// Every fourth completed-delivery boundary also leaves a free exploration
+// trip, so Creativity does not compete with assigned genome scoring.
 template<class Agents>
 void beginCommunityTrial(g::GameCore& game,Simulation& sim,Entity base,const Agents& agents,std::size_t ordinal){
     auto& w=sim.world();const World& r=w;const auto actor=agents[ordinal].actor;
@@ -112,7 +114,7 @@ void beginCommunityTrial(g::GameCore& game,Simulation& sim,Entity base,const Age
     const auto* progress=r.tryGetConst<GatherProgress>(actor);
     const auto* trial=r.tryGetConst<AiEvolutionTrialComponent>(actor);
     auto* history=w.tryGet<CommunityTrialHistory>(actor);
-    if(!c||!validAiEvolution(c->state)||!progress||!progress->delivered||progress->inFlight||
+    if(!c||!validAiEvolution(c->state)||!progress||!progress->delivered||progress->delivered%4==0||progress->inFlight||
        !trial||trial->active||!history||!communityWorker(game,sim,base,actor)||
        !communityMayWork(r,base,actor,sim.tick()))return;
     if(history->generation!=c->state.generation)*history={c->state.generation,0};
