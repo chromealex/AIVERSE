@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Partial: opt-in 4x4x4 conservative packed-part spatial index in common functional/hybrid GPU sampler; post-transport candidate lookup, sorted bit iteration, occupancy gate and forced diagnostic mode. Native shader compilation, GPU cost calibration and scene/editor integration pending.",
+      "note": "Partial: bounded multi-effect functional batch packet and one shared HDR compute shader variant, per-effect time/masks/transport/LOD, conservative effect-box rejection and adaptive ray bins, common material and sample budget. Scene/tile indexing, automatic per-effect quality, multi-gas batching and native acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -20,7 +20,7 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "Skill usage and limitations updated for Stage 3T. Full skill catalog regenerate/check not run.",
+      "note": "Skill usage and limitations updated for Stage 3U. Full skill catalog regenerate/check not run.",
       "evidence": []
     },
     "mcp": {
@@ -75,7 +75,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Standalone C++17 with exact final index, packed program, contract and diagnostic blobs, minimal math/volume-helper subset: 2023611 assertions PASS; 1043786 CPU optical comparisons exact, display bytes identical. Three 262144-point CPU broad-phase workloads; sparse64 3.46x then 3.38x speedup, fire13 and dense64 slower. Native fixture and shader compilation NOT RUN; source HEAD 8bd1fdb5 had no push/PR workflow runs.",
+      "note": "Standalone C++17 minimal dependency subset: exact batch header, test, preview and existing Field/GpuData/preset hashes verified; 44608 assertions PASS, 3-effect 39-part CPU preview uses 1990656 common primary steps vs 5971968 separate; no GPU timing claim. Native fixture and shader compilation not run.",
       "evidence": []
     },
     "handoff": {
@@ -129,7 +129,10 @@
     "engine/fx/SpectraFunctionalSpatialIndex.h",
     "tests/spectrafx_functional_spatial_index_test.h",
     "examples/spectrafx/functional_spatial_index_benchmark.cpp",
-    "examples/spectrafx/functional_spatial_index_preview.cpp"
+    "examples/spectrafx/functional_spatial_index_preview.cpp",
+    "engine/fx/SpectraFunctionalBatch.h",
+    "tests/spectrafx_functional_batch_test.h",
+    "examples/spectrafx/functional_batch_preview.cpp"
   ],
   "traits": {
     "editable": true,
