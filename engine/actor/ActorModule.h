@@ -67,6 +67,10 @@ struct Config {
     // Opt-in `fps.vehicleTypes` (vehicle-controllers JSON): map vehicles with a `type` drive with the package's
     // controller and seats (driver, passengers, gunners); vehicles without one keep the arcade car.
     std::optional<lib::mechanics::VehicleDefinitions> vehicleTypes;
+    // Opt-in `actor.vehicleCollisions` (true or {"restitution": 0..1}, needs vehicleTypes): typed vehicles collide with
+    // each other (shared pair rule vehicleResolvePair, crash damage as against walls). Absent: they pass through each
+    // other as before, unchanged bytes.
+    std::optional<Fixed> vehicleCollisions;
     // Opt-in `fps.bots` (bots-combatant settings): map players with "bot": true use the library controller with
     // regional navmeshes, loot / heal / zone goals instead of the reference fallback bot.
     Json bots;
@@ -264,6 +268,10 @@ private:
     // race adapter (rules "race" + map "race", docs/races.md); derived, never saved.
     vehicles::DriveRules drive_;
     std::shared_ptr<const vehicles::VehicleRace> race_;
+    // Road surfaces (vehicleTypes.surfaces names): map "surfaces" zones (metres, x/z) and collider boxes tagged with
+    // "surface" (by collider id). Derived from the map, never saved. Empty: every wheel on the default surface.
+    std::vector<lib::mechanics::VehicleSurfaceZone> vehicleSurfaceZones_;
+    std::map<uint32_t,int64_t> colliderSurfaces_;
     struct BuildingRegion{world::Bounds bounds;Vec3 door{};std::vector<std::pair<Vec3,Vec3>> stairs,halls;};
     std::vector<BuildingRegion> buildingRegions_;   // generated buildings: footprint (+margin), door, stair flights
     std::vector<world::Bounds> ladders_,sites_;

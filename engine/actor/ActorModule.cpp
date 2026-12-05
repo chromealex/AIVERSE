@@ -184,6 +184,17 @@ Config readConfig(const Json& root) {
         c.vehicleTypes=lib::mechanics::readVehicleDefinitions(j["vehicleTypes"]);
         for(const auto& [id,d]:c.vehicleTypes->vehicles)if(d.seats.seats.empty())throw JsonError("actor.vehicleTypes: vehicle "+std::to_string(id)+" needs seats");
     }
+    if(j.has("vehicleCollisions")){
+        const auto& v=j["vehicleCollisions"];
+        if(!c.vehicleTypes)throw JsonError("actor.vehicleCollisions: requires vehicleTypes");
+        if(v.type()==Json::Type::Bool){if(v.boolean())c.vehicleCollisions=Fixed::fromRatio(2,10);}
+        else if(v.isObject()){
+            for(const auto& [key,value]:v.members()){(void)value;if(key!="restitution")throw JsonError("actor.vehicleCollisions: unknown key '"+key+"'");}
+            auto r=v.getFx("restitution",Fixed::fromRatio(2,10));
+            if(r<Fixed{}||r>1_fx)throw JsonError("actor.vehicleCollisions.restitution: 0..1");
+            c.vehicleCollisions=r;
+        }else throw JsonError("actor.vehicleCollisions: expected true/false or {\"restitution\": 0..1}");
+    }
     const auto& melee=j["melee"];auto& mel=c.melee;
     if(!melee.isNull()&&!melee.isObject())throw JsonError("actor.melee: expected object");
     mel.enabled=melee.getBool("enabled",false);

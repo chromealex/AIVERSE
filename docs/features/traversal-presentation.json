@@ -21,92 +21,109 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Predicted wall run and grapple mode for the local camera; sparse remote pose records for active, visible characters blended into body transforms and graph inputs (engine/animation/TraversalPresentation.h, engine/net/authority/Session.*, apps/fps/client.cpp). Handoff table: both implemented in source; open: motion, blend and life reset; full and delta round trips, visibility, release.",
+      "evidence": [
+        "docs/agent-handoffs/traversal-presentation-initial.md",
+        "docs/agent-handoffs/traversal-presentation-2026-12-04.md",
+        "engine/animation/TraversalPresentation.h"
+      ]
     },
     "architecture": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "No new simulation state; no motor or save changes. Projects with a locomotion block get a versioned content ID and require matching clients (handoff). No review recorded.",
+      "evidence": [
+        "docs/agent-handoffs/traversal-presentation-initial.md",
+        "docs/agent-handoffs/traversal-presentation-2026-12-04.md"
+      ]
     },
     "native_api": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "engine/animation/TraversalPresentation.h; no native test.",
+      "evidence": [
+        "engine/animation/TraversalPresentation.h"
+      ]
     },
     "skill": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "aiverse-motionweave and aiverse-character-locomotion do not describe the presentation layer; not updated.",
       "evidence": []
     },
     "mcp": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No MCP surface verified.",
       "evidence": []
     },
     "studio": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No Studio check.",
       "evidence": []
     },
     "inspector": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No inspector check.",
       "evidence": []
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Handoff states no save changes; network snapshot extension round trips not verified.",
       "evidence": []
     },
     "graphs": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Authored MotionWeave graphs can layer limb poses (handoff, docs/motionweave.md); not verified.",
+      "evidence": [
+        "docs/motionweave.md"
+      ]
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No measurement.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No platform run.",
       "evidence": []
     },
     "dependencies": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Depends on character locomotion modes and engine/net snapshots. feature-policy requires [] is unreviewed.",
       "evidence": []
     },
     "headless": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No headless run.",
       "evidence": []
     },
     "examples": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No example.",
       "evidence": []
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No recorded test report (tools/agents/evidence.py) exists for this feature. The handoff ends with \"Tests not run. Combined verification follows the implementation batch at the user's request.\"",
       "evidence": []
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Handoffs record branch, base and head SHAs, changed files, scope and open items, and state that no tests were run.",
+      "evidence": [
+        "docs/agent-handoffs/traversal-presentation-initial.md",
+        "docs/agent-handoffs/traversal-presentation-2026-12-04.md",
+        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "docs/motionweave.md section \"Wall running and airborne traversal\" documents wallRunPhase, grapple and the presentation inputs.",
+      "evidence": [
+        "docs/motionweave.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No captures of either movement.",
       "evidence": []
     }
   },

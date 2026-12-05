@@ -1,0 +1,175 @@
+{
+  "schema": 1,
+  "id": "aiverse-display-font",
+  "owner": "build",
+  "changed_paths": [
+    "docs/agent-handoffs/aiverse-display-font.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/evidence/aiverse-display-font-20261205.json",
+    "docs/evidence/aiverse-display-font-20261205.log.txt",
+    "docs/features/aiverse-display-font.json",
+    "site/_brand.html",
+    "site/brand/fonts/LICENSE.txt",
+    "site/brand/fonts/aiverse_core-display-bold.ttf",
+    "site/brand/fonts/aiverse_core-display-bold.woff2",
+    "site/brand/fonts/aiverse_cyr-display-bold.ttf",
+    "site/brand/fonts/aiverse_cyr-display-bold.woff2",
+    "site/brand/fonts/aiverse_digits-display-bold.ttf",
+    "site/brand/fonts/aiverse_digits-display-bold.woff2",
+    "site/brand/fonts/aiverse_full-display-bold.ttf",
+    "site/brand/fonts/aiverse_full-display-bold.woff2",
+    "site/brand/fonts/aiverse_lat-display-bold.ttf",
+    "site/brand/fonts/aiverse_lat-display-bold.woff2",
+    "site/i18n/de.json",
+    "site/i18n/en.json",
+    "site/i18n/es.json",
+    "site/i18n/fr.json",
+    "site/i18n/ja.json",
+    "site/i18n/ko.json",
+    "site/i18n/pt-BR.json",
+    "site/i18n/ru.json",
+    "site/i18n/zh-CN.json",
+    "site/style.css",
+    "tests/site_brandbook.py",
+    "tools/branding/font/README.md",
+    "tools/branding/font/build_font.py",
+    "tools/branding/font/geom.py",
+    "tools/branding/font/glyphs.py",
+    "tools/branding/font/grid.py",
+    "tools/branding/font/proof.py"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Display Bold with Latin and Cyrillic capitals, tabular figures and punctuation; five subset files as TTF and WOFF2.",
+      "evidence": [
+        "tools/branding/font/glyphs.py",
+        "site/brand/fonts/aiverse_core-display-bold.ttf"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Glyphs are code built from the wordmark outlines and rules; the brand page reuses the existing localized template and build.",
+      "evidence": [
+        "tools/branding/font/README.md",
+        "tools/site/build.py"
+      ]
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "Font files and a static page; the engine UI keeps its current font until lowercase exists.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "No agent workflow changes; the README documents the rules and the build.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "No engine operation.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Studio fonts are unchanged.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No editable objects.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Static files.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph authoring.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "The core WOFF2 is 3.3 KB and loads only on the brand page with font-display swap.",
+      "evidence": [
+        "site/_brand.html"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Rendered in Chromium (Playwright) at desktop and mobile widths in RU and JA; FreeType proofs of every glyph.",
+      "evidence": [
+        "docs/agent-handoffs/aiverse-display-font.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Build needs fonttools, skia-pathops and brotli; no runtime dependency, no third-party outlines.",
+      "evidence": [
+        "tools/branding/font/README.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "No simulation or server changes.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Specimen on the brand page and proof scripts.",
+      "evidence": [
+        "site/_brand.html",
+        "tools/branding/font/proof.py"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Nine locales, 17 downloads per locale, font names, licence and subset code points; rebuild is byte-identical.",
+      "evidence": [
+        "docs/evidence/aiverse-display-font-20261205.json",
+        "tests/site_brandbook.py"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "SHA, paths, real checks and next steps.",
+      "evidence": [
+        "docs/agent-handoffs/aiverse-display-font.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Design rules, build and file table.",
+      "evidence": [
+        "tools/branding/font/README.md",
+        "site/brand/fonts/LICENSE.txt"
+      ]
+    },
+    "publishing": {
+      "status": "pass",
+      "note": "Brand page section in nine locales built with the site builder and checked; Pages publication follows main.",
+      "evidence": [
+        "docs/evidence/aiverse-display-font-20261205.json",
+        "docs/agent-handoffs/aiverse-display-font.md"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/aiverse-display-font-20261205.json"
+  ]
+}

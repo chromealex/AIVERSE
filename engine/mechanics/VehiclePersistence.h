@@ -7,6 +7,7 @@
 // Store each record in its own NativeState key; feed vehicleHash(state) into the simulation checksum and bind
 // vehicleDefinitionHash(def) / raceCourseHash(course) / raceLineHash(line) in the save envelope.
 #include "engine/mechanics/Vehicles.h"
+#include "engine/mechanics/VehicleSurfaces.h"
 #include "engine/mechanics/RaceSession.h"
 #include "engine/mechanics/Persistence.h"
 #include "engine/core/Hash.h"
@@ -31,6 +32,8 @@ inline void io(Archive& a,VehicleWheelDef& w){a(w.offset,w.radius,w.driven,w.ste
 inline void io(Archive& a,VehicleWheeledConfig& c){
     a(c.mass,c.gravity,c.cgHeight,c.torque,c.idleRpm,c.redlineRpm,c.shiftUpRpm,c.shiftDownRpm,c.gears,c.reverseGear,c.finalDrive,c.efficiency,c.shiftTicks,c.automatic);
     a(c.brakeForce,c.handbrakeForce,c.handbrakeGrip,c.maxSteer,c.steerRate,c.steerFalloffSpeed,c.friction,c.longitudinalGrip,c.lateralGrip,c.drag,c.rolling,c.driftEnter,c.driftExit,c.driftMinSpeed,c.wheels);
+    // Definitions are only hashed (never decoded): a definition without suspension keeps its earlier hash.
+    if(a.writing()&&c.suspension.enabled())a(c.suspension.stiffness,c.suspension.damping,c.suspension.travel,c.suspension.bumpStop,c.suspension.antiRoll);
 }
 inline void io(Archive& a,VehicleTrackedConfig& c){a(c.mass,c.gravity,c.maxSpeed,c.reverseSpeed,c.acceleration,c.braking,c.trackWidth,c.lateralGrip,c.drag,c.pivotSpeed);}
 inline void io(Archive& a,VehicleHoverConfig& c){a(c.mass,c.gravity,c.height,c.stiffness,c.damping,c.thrust,c.reverseThrust,c.drag,c.lateralDamping,c.turnRate,c.yawResponse);}
@@ -38,6 +41,17 @@ inline void io(Archive& a,VehicleFlightConfig& c){
     a(c.mass,c.gravity,c.thrust,c.drag,c.stallSpeed,c.recoverSpeed,c.pitchRate,c.rollRate,c.yawRate,c.maxPitch,c.maxRoll,c.bankTurnRate,c.levelRate,c.stallAuthority,c.stallPitchDrop,c.sinkRecovery,c.groundFriction);
 }
 inline void io(Archive& a,VehicleControllerDef& d){a(d.kind,d.wheeled,d.tracked,d.hover,d.flight);}
+inline void io(Archive& a,VehicleSurfaceDef& s){a(s.id,s.name,s.grip,s.rolling);}
+inline void io(Archive& a,VehicleSurfaceTable& t){a(t.surfaces);}
+inline void io(Archive& a,VehicleSurfaceZone& z){a(z.minX,z.minZ,z.maxX,z.maxZ,z.surface);}
+// Per-step telemetry hashes the same way (replay/twin comparisons in tests and tools).
+inline void io(Archive& a,VehicleBodyMotion& b){a(b.heave,b.heaveRate,b.pitch,b.pitchRate,b.roll,b.rollRate);}
+inline void io(Archive& a,VehicleWheelTelemetry& w){a(w.load,w.compression,w.longForce,w.latForce,w.slip,w.surface,w.grounded,w.braking,w.locked,w.slipping);}
+inline void io(Archive& a,VehicleTelemetry& t){
+    a(t.wheelCount);if(t.wheelCount>kVehicleMaxWheels){a.fail();return;}
+    for(uint32_t i=0;i<t.wheelCount;++i)io(a,t.wheels[i]);
+    a(t.speed,t.longAccel,t.latAccel,t.brakeForce);io(a,t.body);a(t.suspended,t.braking,t.skidding,t.drifting);
+}
 inline void io(Archive& a,VehiclePenalty& p){a(p.stat,p.atZero);}
 inline void io(Archive& a,VehicleZoneDef& z){a(z.id,z.center,z.half,z.health,z.armor,z.critical,z.penalties);}
 inline void io(Archive& a,VehicleDamageDef& d){a(d.zones);}

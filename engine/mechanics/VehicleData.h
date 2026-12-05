@@ -7,6 +7,7 @@
 // defaults. Unknown keys, wrong types, out-of-range values, duplicate/unsorted ids and invalid combinations throw
 // JsonError("vehicles.<array>[<index>].<field>: ...").
 #include "engine/mechanics/Vehicles.h"
+#include "engine/mechanics/VehicleSurfaces.h"
 #include "engine/data/Json.h"
 #include <charconv>
 #include <initializer_list>
@@ -15,7 +16,7 @@
 #include <string_view>
 namespace aiverse::lib::mechanics {
 struct VehicleTrackDef{int64_t id=0;RaceCourse course;std::vector<Vec3> line;};
-struct VehicleDefinitions{std::map<int64_t,VehicleDefinition> vehicles;std::map<int64_t,VehicleTrackDef> tracks;};
+struct VehicleDefinitions{std::map<int64_t,VehicleDefinition> vehicles;std::map<int64_t,VehicleTrackDef> tracks;VehicleSurfaceTable surfaces=defaultVehicleSurfaces();};
 namespace vehicleDataDetail {
 inline int64_t integer(const Json& j,const std::string& path,int64_t low,int64_t high){
     if(!j.isNumber())throw JsonError(path+": expected integer");
@@ -52,7 +53,7 @@ inline VehicleCurve curve(const Json& j,const std::string& path,int64_t xScale,i
 inline void wheeled(const Json& j,const std::string& path,VehicleWheeledConfig& c){
     keys(j,path,{"massMilli","cgHeightMilli","torque","idleRpm","redlineRpm","shiftUpRpm","shiftDownRpm","gearsMilli","reverseGearMilli","finalDriveMilli","efficiencyMilli",
         "shiftTicks","automatic","brakeForce","handbrakeForce","handbrakeGripMilli","maxSteerMilli","steerRateMilli","steerFalloffSpeedMilli","frictionMilli","longitudinalGrip",
-        "lateralGrip","dragMilli","rollingMilli","driftEnterMilli","driftExitMilli","driftMinSpeedMilli","wheels"});
+        "lateralGrip","dragMilli","rollingMilli","driftEnterMilli","driftExitMilli","driftMinSpeedMilli","wheels","suspension"});
     opt(j,path,"massMilli",c.mass,1,1000000000);opt(j,path,"cgHeightMilli",c.cgHeight,0,10000);
     if(j.has("torque"))c.torque=curve(j["torque"],path+".torque",1,1);
     optInt(j,path,"idleRpm",c.idleRpm,1,30000);optInt(j,path,"redlineRpm",c.redlineRpm,1,30000);optInt(j,path,"shiftUpRpm",c.shiftUpRpm,1,30000);optInt(j,path,"shiftDownRpm",c.shiftDownRpm,1,30000);
@@ -74,6 +75,12 @@ inline void wheeled(const Json& j,const std::string& path,VehicleWheeledConfig& 
             VehicleWheelDef d;d.offset=vec(w[i]["offsetMilli"],p+".offsetMilli",50000);opt(w[i],p,"radiusMilli",d.radius,1,5000);
             optBool(w[i],p,"driven",d.driven);optBool(w[i],p,"steered",d.steered);optBool(w[i],p,"braked",d.braked);optBool(w[i],p,"handbrake",d.handbrake);c.wheels.push_back(d);
         }
+    }
+    if(j.has("suspension")){
+        // {"stiffness": N/m, "dampingMilli", "travelMilli", "bumpStopMilli", "antiRoll": N/m}; stiffness 0 = off
+        const auto& sp=j["suspension"];auto sq=path+".suspension";keys(sp,sq,{"stiffness","dampingMilli","travelMilli","bumpStopMilli","antiRoll"});require(sp,sq,{"stiffness"});
+        optInt(sp,sq,"stiffness",c.suspension.stiffness,0,1000000);opt(sp,sq,"dampingMilli",c.suspension.damping,0,200000000);opt(sp,sq,"travelMilli",c.suspension.travel,1,2000);
+        opt(sp,sq,"bumpStopMilli",c.suspension.bumpStop,0,100000);optInt(sp,sq,"antiRoll",c.suspension.antiRoll,0,1000000);
     }
     if(c.shiftDownRpm>=c.shiftUpRpm)throw JsonError(path+".shiftDownRpm: must be below shiftUpRpm");
     if(c.idleRpm>=c.redlineRpm)throw JsonError(path+".idleRpm: must be below redlineRpm");
@@ -168,8 +175,40 @@ inline VehicleTrackDef track(const Json& j,const std::string& path){
     return t;
 }
 }
+// Surface table: {"<name>": {"gripMilli": 0..4000, "rollingMilli": 0..16000}, ...} over defaultVehicleSurfaces();
+// a built-in name overrides it, a new name gets the next id (names in key order). path: the error prefix.
+inline VehicleSurfaceTable readVehicleSurfaces(const Json& j,const std::string& path,VehicleSurfaceTable base=defaultVehicleSurfaces()){
+    using namespace vehicleDataDetail;
+    if(!j.isObject())throw JsonError(path+": expected an object of surfaces by name");
+    for(const auto& [name,v]:j.members()){
+        auto p=path+"."+name;keys(v,p,{"gripMilli","rollingMilli"});
+        if(name.empty()||name.size()>64)throw JsonError(p+": surface names are 1..64 characters");
+        auto id=vehicleSurfaceId(base,name);
+        if(id<0){if(base.surfaces.size()>=kVehicleMaxSurfaces)throw JsonError(p+": at most "+std::to_string(kVehicleMaxSurfaces)+" surfaces");
+            base.surfaces.push_back({base.surfaces.back().id+1,name,1_fx,1_fx});id=base.surfaces.back().id;}
+        auto& s=*std::find_if(base.surfaces.begin(),base.surfaces.end(),[&](const VehicleSurfaceDef& x){return x.id==id;});
+        opt(v,p,"gripMilli",s.grip,0,4000);opt(v,p,"rollingMilli",s.rolling,0,16000);
+    }
+    if(!valid(base))throw JsonError(path+": invalid surface table");
+    return base;
+}
+// Map surface zones (decimal map units): [{"surface": "<name>", "min": [x, z], "max": [x, z]}, ...]; later zones win.
+inline std::vector<VehicleSurfaceZone> readVehicleSurfaceZones(const Json& j,const VehicleSurfaceTable& t,const std::string& path){
+    using namespace vehicleDataDetail;array(j,path,kVehicleMaxSurfaceZones);std::vector<VehicleSurfaceZone> out;
+    for(std::size_t i=0;i<j.size();++i){
+        auto p=at(path,i);keys(j[i],p,{"surface","min","max"});require(j[i],p,{"surface","min","max"});
+        if(j[i]["surface"].type()!=Json::Type::String)throw JsonError(p+".surface: expected a surface name");
+        auto id=vehicleSurfaceId(t,j[i]["surface"].str());if(id<0)throw JsonError(p+".surface: unknown surface '"+j[i]["surface"].str()+"'");
+        auto xz=[&](const char* key){const auto& v=j[i][key];if(!v.isArray()||v.size()!=2||!v[0].isNumber()||!v[1].isNumber())throw JsonError(p+"."+key+": expected [x, z]");return std::pair{v[0].fx(),v[1].fx()};};
+        auto [x0,z0]=xz("min");auto [x1,z1]=xz("max");
+        if(x1<x0||z1<z0)throw JsonError(p+".max: must not be below min");
+        out.push_back({x0,z0,x1,z1,id});
+    }
+    return out;
+}
 inline VehicleDefinitions readVehicleDefinitions(const Json& root){
-    using namespace vehicleDataDetail;VehicleDefinitions out;keys(root,"vehicles",{"vehicles","tracks"});
+    using namespace vehicleDataDetail;VehicleDefinitions out;keys(root,"vehicles",{"vehicles","tracks","surfaces"});
+    if(root.has("surfaces"))out.surfaces=readVehicleSurfaces(root["surfaces"],"vehicles.surfaces");
     if(root.has("vehicles")){const auto& vs=root["vehicles"];array(vs,"vehicles.vehicles",1024);
         for(std::size_t i=0;i<vs.size();++i){auto p=at("vehicles.vehicles",i);auto d=vehicle(vs[i],p);if(out.vehicles.contains(d.id))throw JsonError(p+".id: duplicate id "+std::to_string(d.id));out.vehicles[d.id]=std::move(d);}}
     if(root.has("tracks")){const auto& ts=root["tracks"];array(ts,"vehicles.tracks",256);

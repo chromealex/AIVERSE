@@ -3662,8 +3662,10 @@ intensity}` point lights. They move with a followed volume and illuminate the
 gas in the existing HDR raymarch. Existing assets omit the field and retain
 their earlier appearance. The example uses a 96³ grid; smaller assets retain
 the 64³ option. The FX dock enables PRISMA bloom for volume previews. The
-downloadable CC0 PHYSIS flipbooks are also available at full source resolution
-under `engine/assets/fx/physis/*_full_*`.
+example's flipbooks are the engine's CC0 PHYSIS sheets (`engine/fx/physis/smoke_8x8.png`,
+`flame_tall_16x4.png`). The same sheets at full source resolution are the optional catalog package
+`fire-smoke-flipbooks` (`python3 tools/pkg/aiverse_pkg.py add fire-smoke-flipbooks --project <project>`);
+a project that installs it names them by their project path.
 
 The Metal preview was captured at 1024×576 with a light stage. The current
 effect is still an experimental look: it lacks the finely lit internal smoke

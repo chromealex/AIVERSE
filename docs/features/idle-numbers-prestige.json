@@ -140,8 +140,8 @@
       ]
     },
     "tests": {
-      "status": "pass",
-      "note": "strategy_libraries, prestige_layers, meta_liveops 3/3 and idle_numbers_mcp 1/1 passed on 6d2b82fd5 (macOS arm64 Release).",
+      "status": "not_run",
+      "note": "Passed on the Mac on 6d2b82fd5 (strategy_libraries, prestige_layers, meta_liveops 3/3; idle_numbers_mcp 1/1; see the scrubbed log), but no tools/agents/evidence.py report exists because builds cannot run in the container; the gate requires that report for PASS.",
       "evidence": [
         "docs/evidence/idle-numbers-prestige-mac.log.txt",
         "tests/libraries/strategy_tests.cpp",

@@ -27,92 +27,111 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Opt-in Vulkan world billboard evolution (checked storage transfers, storage image slot 0, checked dispatch) and shared emission volumes (FxShape and play-direction basis; ring, disc, sphere need positive radius; default point keeps the seeded sequence). Auto and Metal selection unchanged. Open (S-1): identical-seed CPU vs Vulkan comparison including non-multiple-of-64 dispatch, movement births, resets, invalid assets and ground bounce.",
+      "evidence": [
+        "docs/agent-handoffs/spectrafx-evolution-parity-initial.md",
+        "docs/agent-handoffs/spectrafx-evolution-parity-2026-12-04.md",
+        "engine/fx/SpectraFxGpuEvolution.h"
+      ]
     },
     "architecture": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Reuses the existing RHI and CPU twin; unsupported feedback or sorted alpha respects the fallback flag (handoff). No review recorded.",
+      "evidence": [
+        "docs/agent-handoffs/spectrafx-evolution-parity-initial.md",
+        "docs/agent-handoffs/spectrafx-evolution-parity-2026-12-04.md"
+      ]
     },
     "native_api": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "SpectraFxExecutionPreference::Gpu on SpectraFxHybridEmitter (docs/spectrafx.md). Not covered by a recorded test.",
+      "evidence": [
+        "docs/spectrafx.md"
+      ]
     },
     "skill": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "aiverse-spectrafx not updated for opt-in Vulkan billboard evolution or emission shapes.",
       "evidence": []
     },
     "mcp": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No MCP surface verified.",
       "evidence": []
     },
     "studio": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No Studio check.",
       "evidence": []
     },
     "inspector": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No inspector check.",
       "evidence": []
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Asset field spawn.shape/radius documented; save round trip not verified.",
       "evidence": []
     },
     "graphs": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No graph check.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No measurement.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "spectrafx-adreno handoff (heads 6b5759223, b0a51405f) reports SM-A057F Adreno 610 Vulkan 1.1.128 vulkan_tests 12/12 buffer versions, 1449 matching live slots (max position error 1.55e-6 m) and zero mean RGB error for 3 frame pairs, and M3 Ultra spectrafx_cpu_gpu_parity.mm passing. These runs have no recorded report. Auto Vulkan remains CPU; GPU sort and impact callback are Metal-only.",
+      "evidence": [
+        "docs/agent-handoffs/spectrafx-adreno-2026-12-04.md"
+      ]
     },
     "dependencies": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Requires compute and writable RGBA32F textures on Vulkan. feature-policy requires [] is unreviewed.",
       "evidence": []
     },
     "headless": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No headless run.",
       "evidence": []
     },
     "examples": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "docs/spectrafx.md shows a spawn JSON snippet; no example project.",
       "evidence": []
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "No recorded test report (tools/agents/evidence.py) exists for this feature. The handoff ends with \"Tests not run. Combined verification follows the implementation batch at the user's request.\" Device results in the spectrafx-adreno handoff are not recorded reports.",
+      "evidence": [
+        "docs/agent-handoffs/spectrafx-adreno-2026-12-04.md"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Handoffs record branch, base and head SHAs, changed files, scope and open items, and state that no tests were run.",
+      "evidence": [
+        "docs/agent-handoffs/spectrafx-evolution-parity-initial.md",
+        "docs/agent-handoffs/spectrafx-evolution-parity-2026-12-04.md",
+        "docs/agent-handoffs/spectrafx-adreno-2026-12-04.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "docs/spectrafx.md documents SpectraFxExecutionPreference::Gpu for world billboards on Vulkan, its requirements and limits, and hybrid emitter spawn shapes.",
+      "evidence": [
+        "docs/spectrafx.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Not a visible-trait feature in the manifest; no publication.",
       "evidence": []
     }
   },

@@ -424,8 +424,8 @@ private:
         std::string collisionChild{};
         std::shared_ptr<GpuCollisionBatch> collisionInbox{}; // one completed batch, weak callback lease
         bool privateProgram=false;
-        Json programSource;
-        std::optional<PoolRecoveryEffect> privateDefinition;
+        Json programSource{};
+        std::optional<PoolRecoveryEffect> privateDefinition{};
         uint32_t drainProofFrames=0;
     };
     static std::optional<LiveProgramGroupSet> appearanceGroups(const Source& source)noexcept;

@@ -2,6 +2,8 @@
   "schema": 1,
   "features": {
     "idle-numbers-prestige": {"requires": [], "roadmap": {"system": "gameplay", "id": "idle-numbers-prestige"}, "api_paths": ["libraries/include/aiverselib/strategy/BigNumber.h", "libraries/include/aiverselib/mechanics/prestige/PrestigeLayers.h"]},
+    "vehicle-suspension-surfaces": {"requires": [], "roadmap": {"system": "gameplay", "id": "vehicle-suspension-surfaces"}, "api_paths": ["engine/mechanics/VehicleControllers.h", "engine/mechanics/VehicleSurfaces.h"]},
+    "gl-nonblocking-first-use-builds": {"requires": [], "roadmap": {"system": "render", "id": "gl-nonblocking-first-use-builds"}, "api_paths": []},
     "studio-forest-stream": {"requires": [], "roadmap": {"system": "terraweave", "id": "studio-forest-stream"}, "api_paths": ["apps/editor/TerraWeaveForestPreview.h"]},
     "lens-shoulder": {"requires": [], "roadmap": {"system": "lens", "id": "lens-shoulder"}, "api_paths": ["engine/render/CameraShoulder.h"]},
     "lens-openxr": {"requires": [], "roadmap": {"system": "lens", "id": "lens-openxr"}, "api_paths": ["engine/render/OpenXrStereo.h"]},
@@ -67,6 +69,7 @@
     "engine-release-320": {"requires": [], "roadmap": {"system": "build", "id": "engine-release-320"}, "api_paths": []},
     "web-demo-portable": {"requires": [], "roadmap": {"system": "build", "id": "web-demo-portable"}, "api_paths": []},
     "site-brandbook": {"requires": [], "roadmap": {"system": "build", "id": "site-brandbook"}, "api_paths": []},
+    "aiverse-display-font": {"requires": [], "roadmap": {"system": "build", "id": "aiverse-display-font"}, "api_paths": []},
     "museum-macro": {"requires": ["macro-microgeometry", "terraweave-arbor-shoots", "arbor-bark-specimens"], "roadmap": {"system": "terraweave", "id": "museum-macro"}, "api_paths": []},
     "museum-shine": {"requires": ["luma-exact-moving-lights"], "roadmap": {"system": "render", "id": "museum-shine"}, "api_paths": []},
     "museum-vivid-shading": {"requires": ["render-subsurface"], "roadmap": {"system": "vivid", "id": "museum-vivid-shading"}, "api_paths": []},
@@ -159,7 +162,9 @@
     "disabled-sim-adapters-build": {"requires": [], "roadmap": {"system": "build", "id": "disabled-sim-adapters-build"}, "api_paths": []},
     "light-grid-pcf-link-time": {"requires": [], "roadmap": {"system": "render", "id": "light-grid-pcf-link-time"}, "api_paths": []},
     "gles-light-grid-out-of-programs": {"requires": [], "roadmap": {"system": "render", "id": "gles-light-grid-out-of-programs"}, "api_paths": []},
-    "ui-geometry-buffer-reuse": {"requires": [], "roadmap": {"system": "ui", "id": "ui-geometry-buffer-reuse"}, "api_paths": []}
+    "ui-geometry-buffer-reuse": {"requires": [], "roadmap": {"system": "ui", "id": "ui-geometry-buffer-reuse"}, "api_paths": []},
+    "pack-unreferenced-fx-sheets": {"requires": [], "roadmap": {"system": "build", "id": "pack-unreferenced-fx-sheets"}, "api_paths": []},
+    "secret-state-transport": {"requires": [], "roadmap": {"system": "gameplay", "id": "secret-state-transport"}, "api_paths": ["libraries/include/aiverselib/mechanics/SecretState.h"]}
   },
   "claims": []
 }

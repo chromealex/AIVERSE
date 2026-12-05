@@ -72,8 +72,12 @@ def audit(root=ROOT, only=None, strict=False):
     tools = mcp_tools(root)
     prefixes = {n.split('_')[0] for n in tools}
     # CTest identifiers in validation instructions are not MCP operations.
-    cmake = (root / 'CMakeLists.txt').read_text(encoding='utf-8')
-    test_names = set(re.findall(r'add_test\s*\(\s*NAME\s+([a-z][a-z0-9_]+)', cmake))
+    test_names = set()
+    for cmake in [root / 'CMakeLists.txt', *sorted((root / 'apps').rglob('CMakeLists.txt'))]:
+        test_names.update(re.findall(r'add_test\s*\(\s*NAME\s+([a-z][a-z0-9_]+)', cmake.read_text(encoding='utf-8')))
+    # Named cases inside the registry-based suites (TEST(name) in tests/tests.cpp and friends).
+    for suite in (root / 'tests').glob('*.cpp'):
+        test_names.update(re.findall(r'^TEST\(([a-z][a-z0-9_]+)\)', suite.read_text(encoding='utf-8', errors='replace'), re.M))
     # Skills also name standalone fixture sources compiled by parameterized CMake loops.
     test_names.update(p.stem for p in (root / 'tests').rglob('*_test.cpp'))
     errors, warnings = [], []

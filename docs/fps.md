@@ -152,6 +152,17 @@ crash costs (impact - 8 m/s) x 10 health), and `engine/actor/ActorVehicles.cpp` 
 stepped) like every parked vehicle. FPS save version 10 stores the shared VehicleDrive record. `templates/fps_survival` has ten four-seat cars
 (`rules/vehicles.json`). Test: `typedVehicles` in `tests/fps/tests.cpp`.
 
+Opt-in vehicle contacts (absent: the old behaviour, unchanged bytes):
+- `actor.vehicleCollisions`: `true` or `{"restitution": 0..1}` (default 0.2). Typed vehicles collide with each other
+  (three circles of half the width along a 4 x 2 m body, pushed apart half each, the shared pair rule; crash damage as
+  against walls). Bodies more than 2 m apart in height pass.
+- Surfaces: map `"surfaces": [{"surface": "ice", "min": [x, z], "max": [x, z]}]` (metres, later zones win) and a
+  `"surface"` name on a map collider box (rotated boxes too). Names come from `vehicleTypes.surfaces` (built-ins:
+  asphalt, concrete, wet_asphalt, gravel, dirt, grass, sand, mud, snow, ice). Each wheel takes the zone under it, else
+  the tagged collider under the car (with suspension: under the wheel).
+- A type with `wheeled.suspension` also casts under each wheel: kerbs and steps load single wheels, a wheel over an edge hangs.
+Test: `vehicleContactsAndSurfaces` in `tests/fps/tests.cpp`.
+
 ## Races
 
 A map `"race"` block makes the typed map vehicles race: the shared race capability of every project, documented in

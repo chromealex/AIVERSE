@@ -1,0 +1,12 @@
+{
+  "sha": "d298efd79445f8b5364860f5b15b0b45a2f48535",
+  "argv": [
+    "python3",
+    "-m",
+    "unittest",
+    "tests.feature_gate_test.GateTest"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/feature-gate-squash-provenance-d298efd79.log.txt",
+  "sha256": "dbe4535b46cef8aacd749acfd3c667c3a1cf12c723a6603d5dee2d96404133b8"
+}

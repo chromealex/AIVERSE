@@ -105,10 +105,11 @@
     },
     "tests": {
       "status": "pass",
-      "note": "The regression suite exercises configured interpreter paths, runner failures and registry arguments. The handoff also records native, web and parity results.",
+      "note": "The regression suite exercises configured interpreter paths, runner failures and registry arguments. The handoff also records native, web and parity results.\n2026-12-05: docs/evidence/mac-build-test-runner-b6cbc.json names tested commit 94c1262b5, which is not in origin (GitHub refuses to serve it) or in any local ref, so it cannot be verified and is no longer listed as a test report; the file is kept as history. tests/test_unified_runner.py was rerun on Linux at d298efd79: 12/12 passed. That run does not cover macOS; the Mac result exists only in the handoff.",
       "evidence": [
         "tests/test_unified_runner.py",
-        "docs/agent-handoffs/unified-test-runner.md"
+        "docs/agent-handoffs/unified-test-runner.md",
+        "docs/evidence/mac-build-test-runner-linux-d298efd79.log.txt"
       ]
     },
     "handoff": {
@@ -139,6 +140,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/mac-build-test-runner-b6cbc.json"
+    "docs/evidence/mac-build-test-runner-linux-d298efd79.json"
   ]
 }

@@ -310,14 +310,21 @@
       ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "skills/world/aiverse-map-build/SKILL.md (in this feature's changed paths) documents region_paint, region_list, region_name and map_area with the matching HTML Studio controls (Tiles > Regions, Inspector > Areas). Skill catalog check passed on d298efd79.",
+      "evidence": [
+        "skills/world/aiverse-map-build/SKILL.md",
+        "docs/evidence/feature-gate-skill-catalog-d298efd79.log.txt"
+      ]
     },
     "mcp": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Declared tools (rules_merge, player_set, player_remove, map_area, region_paint, region_list, region_name) have no recorded audit_registry run against a built server. Linked MCP evidence exists only for other parts of this window set: light bake (studio-light-bake-linked-mcp.json), overlay preview (studio-linked-overlay-preview.json) and PHYSIS (studio-physis-mcp.json).",
+      "evidence": [
+        "docs/evidence/studio-light-bake-linked-mcp.json",
+        "docs/evidence/studio-linked-overlay-preview.json",
+        "docs/evidence/studio-physis-mcp.json"
+      ]
     },
     "studio": {
       "status": "pass",
@@ -328,8 +335,10 @@
     },
     "inspector": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "The handoff mentions Stage 83 read-only live entity inspection on Mac, but no evidence file for the Inspector Areas/Regions/player rows of this feature is referenced.",
+      "evidence": [
+        "docs/agent-handoffs/studio-project-catalog-initial.md"
+      ]
     },
     "persistence": {
       "status": "pass",
@@ -340,27 +349,30 @@
     },
     "graphs": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No graph workflow verified for the project catalog.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No timing, memory or allocation measurement for catalog operations.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "macOS desktop (packaged HTML Studio, WKWebView) verified per the handoff and listed evidence. Windows: studio-windows-game-frame.json covers only a MinGW cross-compiled window regression that has not run on Windows. Windows desktop acceptance and the merged-tree quick gate are open.",
+      "evidence": [
+        "docs/agent-handoffs/studio-project-catalog-initial.md",
+        "docs/evidence/studio-windows-game-frame.json"
+      ]
     },
     "dependencies": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "feature-policy prerequisites for this feature are unreviewed.",
       "evidence": []
     },
     "headless": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Native studio_session tests run in the recorded reports; no separate headless (no-window) verification of the catalog operations.",
       "evidence": []
     },
     "examples": {
@@ -393,13 +405,23 @@
     },
     "publishing": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No devlog/site entry or web demo for the project catalog.",
       "evidence": []
     }
   },
   "integrations": {
-    "skills": ["aiverse-map-build"],
-    "mcp_tools": ["rules_merge", "player_set", "player_remove", "map_area", "region_paint", "region_list", "region_name"],
+    "skills": [
+      "aiverse-map-build"
+    ],
+    "mcp_tools": [
+      "rules_merge",
+      "player_set",
+      "player_remove",
+      "map_area",
+      "region_paint",
+      "region_list",
+      "region_name"
+    ],
     "studio_panels": [
       "actor",
       "scene",

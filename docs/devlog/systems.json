@@ -681,8 +681,8 @@
           "id": "nereid-ocean-acceptance",
           "title": "Приёмка LOD океана для больших миров",
           "titleEn": "Ocean LOD acceptance for large worlds",
-          "text": "Проверили вид из-под воды и стыки с берегом в редакторе. На Galaxy A05s в сцене с океаном радиусом 6 км после прогрева получили 14,9–15,3 кадра/с вместо 14 при 1200 × 540. Без океана та же сцена даёт 56 кадров/с. В рабочей ветке добавлены отсечение, объединение диапазонов и экспериментальный Shader LOD. Реализован автоматический выбор по классу GPU; включение на устройствах требует реальной приёмки. Добавлен эксперимент адаптивной оптики дальнего океана с сохранением базовой береговой маски; проверка на реальных GPU ещё не проведена. Добавлен эксперимент полноразмерного переноса непрозрачного цвета и глубины на GPU и отказа от захвата при невидимой воде; полная приёмка впереди. Новые показатели FPS ещё не измерены.",
-          "textEn": "Underwater views and shoreline joins passed review in the native renderer and editor. With a 6 km ocean, the 1200 × 540 Galaxy A05s scene now runs at 14.9–15.3 fps after warmup, up from 14 fps. The same scene without the ocean runs at 56 fps. The working branch adds range culling, batching and experimental Shader LOD. Automatic GPU-tier selection is implemented; device promotion requires native acceptance. Experimental adaptive distant-ocean optics are implemented with the basic shoreline mask preserved; physical GPU validation remains pending. Full-resolution native color/depth transfer and invisible-water capture demand candidates are implemented; full acceptance pending. New FPS measurements are pending."
+          "text": "Проверили вид из-под воды и стыки с берегом в редакторе. На Galaxy A05s в сцене с океаном радиусом 6 км после прогрева получили 14,9–15,3 кадра/с вместо 14 при 1200 × 540. Без океана та же сцена даёт 56 кадров/с. В рабочей ветке добавлены отсечение, объединение диапазонов и экспериментальный Shader LOD. Реализован автоматический выбор по классу GPU; включение на устройствах требует реальной приёмки. Добавлен эксперимент адаптивной оптики дальнего океана с сохранением базовой береговой маски; проверка на реальных GPU ещё не проведена. Добавлен эксперимент полноразмерного переноса непрозрачного цвета и глубины на GPU и отказа от захвата при невидимой воде; полная приёмка впереди. 5 декабря на Galaxy A05s (Adreno 610, GLES) все режимы проверки воды совпали с эталоном вблизи: волны по уровням детализации, повторное использование преломления, кильватерный след, пена и рябь. Цвет дальней воды ещё нужно оценить глазами. Новые показатели FPS ещё не измерены.",
+          "textEn": "Underwater views and shoreline joins passed review in the native renderer and editor. With a 6 km ocean, the 1200 × 540 Galaxy A05s scene now runs at 14.9–15.3 fps after warmup, up from 14 fps. The same scene without the ocean runs at 56 fps. The working branch adds range culling, batching and experimental Shader LOD. Automatic GPU-tier selection is implemented; device promotion requires native acceptance. Experimental adaptive distant-ocean optics are implemented with the basic shoreline mask preserved; physical GPU validation remains pending. Full-resolution native color/depth transfer and invisible-water capture demand candidates are implemented; full acceptance pending. On December 5 every NEREID water check mode matched the reference up close on a Galaxy A05s (Adreno 610, GLES): wave level of detail, refraction reuse, wakes, foam and ripples. Distant water colour still needs a visual review. New FPS measurements are pending."
         },
         {
           "status": "done",
@@ -1832,6 +1832,15 @@
           "titleEn": "Consistent CPU and GPU effect playback",
           "text": "На Metal и Vulkan (Galaxy A05s) проверили движение 4 096 частиц за 180 кадров, включая повторное появление. На обоих устройствах результат совпал с CPU по возрасту и составу активных частиц. Сортировка по глубине и обратная связь при столкновениях на GPU пока доступны только на Metal.",
           "textEn": "On Metal and Vulkan (Galaxy A05s), 4,096 particles ran for 180 frames with respawns. Both devices matched the CPU reference for age and active particle identities. GPU depth sorting and collision feedback still require Metal."
+        },
+        {
+          "id": "spectrafx-functional-volumes",
+          "status": "in-progress",
+          "target": null,
+          "title": "Функциональные объёмы и гибрид с газом",
+          "titleEn": "Functional volumes and the gas hybrid",
+          "text": "Компактные объёмные поля, заданные функциями от времени, без атласов и плотных сеток; первый пример — огонь. Газовый решатель можно смешивать с такими полями, качество подстраивается под размер на экране и время кадра. Впереди проверка на GPU, кадры движка и замеры на Android.",
+          "textEn": "Compact volume fields defined by functions of time, without atlases or dense grids; fire is the first example. The gas solver can be mixed with these fields, and quality adapts to screen size and frame time. GPU validation, engine frames and Android measurements are still ahead."
         },
         {
           "status": "done",
@@ -3444,17 +3453,82 @@
           "id": "aiverse-agent-bridge",
           "title": "Agent Bridge — связь Debug-билдов с AI-агентами",
           "titleEn": "Agent Bridge — connect Debug builds to AI agents",
-          "text": "Общие сессии, замечания MARKUP и доставка LivePatch через MCP и защищённый API.",
-          "textEn": "Shared sessions, MARKUP feedback and LivePatch delivery through MCP and authenticated API.",
-          "status": "in-progress"
+          "text": "Общие сессии, замечания MARKUP и доставка LivePatch через MCP и защищённый API. Сопряжение Debug-сборки Android по одноразовому коду; проверка на устройстве и развёртывание шлюза впереди.",
+          "textEn": "Shared sessions, MARKUP feedback and LivePatch delivery through MCP and an authenticated API. A Debug Android build pairs with a one-time code; device acceptance and a deployed gateway are still ahead.",
+          "status": "in-progress",
+          "target": null
         },
         {
           "id": "aiverse-livepatch",
           "title": "LivePatch — обновление запущенного Debug-билда",
           "titleEn": "LivePatch — update a running Debug build",
-          "text": "Проверяемые транзакции патчей на паузе, предпросмотр и откат без потери игровой сессии.",
-          "textEn": "Validated patch transactions while paused, preview and rollback without losing the play session.",
-          "status": "in-progress"
+          "text": "Транзакции патчей на паузе в Debug-билде с предпросмотром и откатом без потери игровой сессии: настройки, материалы PBR, процедурные текстуры, графы шейдеров, эффекты SpectraFX, настройки PRISMA с переключением HDR, графы постобработки и компоновщик кадра. Код собран, его тесты проходят на Mac и Linux, Debug-клиент с мостом собирается. Принятая правка записывается вместе с правкой проекта, коммитом и сборкой, в которую она вошла. Проверка на устройствах впереди.",
+          "textEn": "Validated patch transactions while paused in a Debug build, with preview and rollback without losing the play session: settings, PBR materials, procedural textures, shader graphs, SpectraFX effects, PRISMA settings with HDR switching, post-processing graphs and the frame compositor. The code builds, its tests pass on Mac and Linux, and the Debug client with the bridge builds. An accepted edit is recorded together with its project change, commit and the build that includes it. Device acceptance is still ahead.",
+          "status": "in-progress",
+          "target": null
+        },
+        {
+          "id": "livepatch-objects",
+          "status": "in-progress",
+          "target": null,
+          "title": "LivePatch: правка любых объектов в сборке",
+          "titleEn": "LivePatch: edit any object in the build",
+          "text": "Положение, поля компонентов, добавление и удаление компонентов, создание и удаление объектов прямо в запущенной Debug-сборке, через обычные команды симуляции, чтобы запись игры оставалась верной.",
+          "textEn": "Transform, component fields, adding and removing components, spawning and deleting objects in a running Debug build, through the regular simulation commands so the game record stays valid."
+        },
+        {
+          "id": "livepatch-assets",
+          "status": "in-progress",
+          "target": null,
+          "title": "LivePatch: загрузка ассетов в сборку",
+          "titleEn": "LivePatch: asset uploads into the build",
+          "text": "Материалы, текстуры, модели, эффекты и звуки загружаются в запущенную сборку через штатные импортёры движка, с предпросмотром и откатом.",
+          "textEn": "Materials, textures, meshes, effects and sounds are uploaded into a running build through the engine importers, with preview and rollback."
+        },
+        {
+          "id": "livepatch-logic-cpp",
+          "status": "in-progress",
+          "target": null,
+          "title": "LivePatch: правка логики становится C++ в следующей сборке",
+          "titleEn": "LivePatch: logic edits become C++ for the next build",
+          "text": "Игровая логика из правки сохраняется как C++-модуль проекта с тестом и входит в следующую сборку. Lua остаётся только для логики интерфейса.",
+          "textEn": "Gameplay logic from an edit is saved as a C++ module of the project with a test and goes into the next build. Lua stays only for UI logic."
+        },
+        {
+          "id": "livepatch-carry-over",
+          "status": "in-progress",
+          "target": null,
+          "title": "LivePatch: одобренные правки сами переходят в следующую сборку",
+          "titleEn": "LivePatch: approved edits carry over into the next build automatically",
+          "text": "После одобрения правка применяется к рабочей копии проекта в отдельной ветке, собирается и проверяется, а следующая сборка уже содержит её без ручных шагов.",
+          "textEn": "After approval an edit is applied to the project working copy on its own branch, built and tested, and the next build contains it with no manual steps."
+        },
+        {
+          "id": "livepatch-desktop-reload",
+          "status": "in-progress",
+          "target": null,
+          "title": "LivePatch: перезагрузка C++-модулей на компьютере",
+          "titleEn": "LivePatch: live C++ module reload on desktop",
+          "text": "На macOS, Windows и Linux новый C++-модуль проекта подключается в запущенную Debug-сборку на границе тика; при любой ошибке остаётся прежний.",
+          "textEn": "On macOS, Windows and Linux a new C++ module of the project loads into a running Debug build at a tick boundary; on any failure the previous one stays."
+        },
+        {
+          "id": "livepatch-web-wasm",
+          "status": "in-progress",
+          "target": null,
+          "title": "LivePatch: правки логики в веб-сборке через WebAssembly",
+          "titleEn": "LivePatch: logic edits in web builds through WebAssembly",
+          "text": "Подключение обновлённого кода в веб-сборке как модуля WebAssembly.",
+          "textEn": "Loading updated code into a web build as a WebAssembly module."
+        },
+        {
+          "id": "livepatch-mobile-relaunch",
+          "status": "in-progress",
+          "target": null,
+          "title": "LivePatch: горячий перезапуск на Android и iOS с того же тика",
+          "titleEn": "LivePatch: hot relaunch from the same tick on Android and iOS",
+          "text": "На телефонах код не подменяется в работающей сборке. Можно сразу посмотреть правку в виде Lua-превью, а затем пересобрать игру с C++-модулем и продолжить с того же тика, на паузе в MARKUP, со сравнением результатов.",
+          "textEn": "Phones never swap code in a running build. An edit can be previewed at once as Lua, then the game is rebuilt with the C++ module and resumes from the same tick, paused in MARKUP, with the results compared."
         },
         {
           "id": "aiverse-markup",
@@ -3465,22 +3539,84 @@
           "status": "in-progress"
         },
         {
+          "id": "markup-repro-bundle",
+          "status": "in-progress",
+          "target": null,
+          "title": "Пакет воспроизведения для замечания MARKUP",
+          "titleEn": "MARKUP repro bundle",
+          "text": "К замечанию прикладываются снимок состояния ECS и журнал ввода, чтобы агент мог воспроизвести ситуацию из кадра.",
+          "textEn": "A feedback item carries an ECS state snapshot and an input log, so an agent can reproduce the situation in the frame."
+        },
+        {
+          "id": "markup-pixel-ownership",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP: чей это пиксель — интерфейс, прозрачность, постэффекты",
+          "titleEn": "MARKUP pixel ownership for UI, transparency and post effects",
+          "text": "Отмеченная область указывает не только на непрозрачные объекты, но и на элементы интерфейса, прозрачные материалы и вклад постобработки.",
+          "textEn": "A marked region points not only to opaque objects but also to UI elements, transparent materials and the post-processing contribution."
+        },
+        {
+          "id": "markup-performance-frame",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP: кадр производительности",
+          "titleEn": "MARKUP performance frame",
+          "text": "К замечанию можно приложить данные о времени кадра и нагрузке в момент захвата.",
+          "textEn": "A feedback item can include frame timing and load data from the moment of capture."
+        },
+        {
+          "id": "markup-clip",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP: короткий клип 3–5 секунд",
+          "titleEn": "MARKUP 3–5 second clip",
+          "text": "Вместе с кадром сохраняются несколько секунд перед ним, чтобы было видно, как возникла проблема.",
+          "textEn": "A few seconds before the frame are kept with it, so the feedback shows how the problem appeared."
+        },
+        {
+          "id": "markup-studio",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP в Studio",
+          "titleEn": "MARKUP in Studio",
+          "text": "Разметка кадров в окнах Game и Scene редактора Studio, а не только в собранном Debug-клиенте.",
+          "textEn": "Frame annotation in the Studio Game and Scene windows, not only in a packaged Debug client."
+        },
+        {
+          "id": "markup-history-issues",
+          "status": "in-progress",
+          "target": null,
+          "title": "История замечаний MARKUP и экспорт в GitHub",
+          "titleEn": "MARKUP feedback history and GitHub issue export",
+          "text": "Замечания собираются в ветку обсуждения: замечание, патчи, ответы устройства, правка проекта, коммит и сборка. Эта история уже доступна агенту через MCP; выгрузка замечания в задачу GitHub впереди.",
+          "textEn": "Feedback items form a thread: the feedback, patches, device receipts, the project change, the commit and the build. Agents can already read this history through MCP; exporting an item as a GitHub issue is still ahead."
+        },
+        {
+          "id": "markup-redaction",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP: скрытие личных данных",
+          "titleEn": "MARKUP redaction",
+          "text": "Перед отправкой агенту или в GitHub из кадра, текста и вложений убираются личные данные.",
+          "textEn": "Private data is removed from the frame, text and attachments before they go to an agent or to GitHub."
+        },
+        {
           "id": "studio-preview-sessions",
           "title": "Независимые нативные preview-сессии",
           "titleEn": "Independent native preview sessions",
-          "text": "Изолированное владение камерой, документом, кадрами и выбором объектов для расширений Studio.",
-          "textEn": "Isolated camera, document, frame and object selection ownership for Studio extensions.",
+          "text": "Расширения Studio получают свои окна 3D-предпросмотра: собственные камера, карта, кадры и выбор объектов, основная сцена не меняется. До двух закадровых сцен и восьми сессий; окна доступны из Lua-расширений, панелей React и MCP. Впереди проверка на GPU и в установленных пакетах плагинов.",
+          "textEn": "Studio extensions get their own 3D preview windows with their own camera, map, frames and object selection; the main scene stays untouched. Up to two offscreen scenes and eight sessions, available from Lua extensions, React panels and MCP. GPU and installed plugin package acceptance is still ahead.",
           "status": "in-progress",
           "target": null
         },
         {
           "id": "ui-geometry-buffer-reuse",
-          "status": "in-progress",
-          "date": "2026-12-04",
-          "target": null,
+          "status": "done",
+          "date": "2026-12-05",
           "title": "Интерфейс переиспользует буферы геометрии на GL",
           "titleEn": "The UI reuses its geometry buffers on the GL backends",
-          "text": "Интерфейс переиспользует буферы геометрии на GL.",
+          "text": "RmlUi собирает новую геометрию при каждом изменении текста, а каждый новый GL-буфер — проверяемое выделение, в WebGL это синхронный вызов glGetError. Освобождённые буферы хранятся по классам размера и перезаписываются: матч в Chrome идёт на Galaxy S7 с 17,7 fps вместо 13,2, на OnePlus Nord 2 — с 38,0 вместо 25,1.",
           "textEn": "RmlUi compiles new geometry for every changed text, and each new GL buffer is a checked allocation: a synchronous glGetError in WebGL. Released buffers are kept by size class and written again; a match in Chrome goes from 13.2 to 17.7 fps on a Galaxy S7 and from 25.1 to 38.0 fps on a OnePlus Nord 2."
         },
         {
@@ -3916,13 +4052,21 @@
       ],
       "roadmap": [
         {
-          "id": "disabled-sim-adapters-build",
-          "status": "in-progress",
+          "id": "pack-unreferenced-fx-sheets",
+          "status": "done",
           "date": "2026-12-05",
-          "target": null,
+          "title": "Листы эффектов полного разрешения ушли из движка в пакет каталога",
+          "titleEn": "Full-resolution effect sheets moved from the engine to a catalog package",
+          "text": "Три CC0-листа огня и дыма полного разрешения больше не лежат в engine/assets: это необязательный пакет каталога fire-smoke-flipbooks. Пак пустого проекта уменьшается с 7.5 до 2.3 МБ.",
+          "textEn": "The three full-resolution CC0 fire and smoke flipbooks leave engine/assets for the optional catalog package fire-smoke-flipbooks, so every game pack and the Studio download drop 5.2 MB. The pack of an empty project goes from 7.5 MB to 2.3 MB."
+        },
+        {
+          "id": "disabled-sim-adapters-build",
+          "status": "done",
+          "date": "2026-12-05",
           "title": "Сборка клиента с выключенными системами симуляции",
           "titleEn": "Client builds with simulation systems turned off",
-          "text": "Проект, который выключает системы симуляции через packaging.engineModules, снова собирается.",
+          "text": "Проект, который выключает системы симуляции через packaging.engineModules, снова собирается: пять заглушек отключённых систем снова совпадают со своими заголовками.",
           "textEn": "A project that turns simulation systems off with packaging.engineModules builds again: the five disabled adapters match their headers."
         },
         {
@@ -3989,7 +4133,31 @@
           "id": "studio-rigid-transparency", "status": "in-progress", "title": "Стекло и прозрачные материалы в сцене Studio", "titleEn": "Transparent materials on static Studio models", "date": "2026-12-04"
         },
         {
-          "id": "studio-plugin-dependencies", "status": "in-progress", "title": "Зависимости и панели плагинов Studio", "titleEn": "Studio plugin dependencies and panels", "date": "2026-12-04"
+          "id": "studio-plugin-dependencies",
+          "status": "done",
+          "title": "Зависимости и панели плагинов Studio",
+          "titleEn": "Studio plugin dependencies and panels",
+          "date": "2026-12-05",
+          "text": "Плагин Studio может зависеть от другого плагина. Studio подключает зависимый модуль, только если нужный плагин установлен и совместим, и передаёт ему только объявленную зависимость. Панель плагина открывается в проекте; менеджер плагинов показывает требования, необходимость перезапуска и проверяет, можно ли удалить плагин.",
+          "textEn": "A Studio plugin can depend on another plugin. Studio loads a dependent module only when the required plugin is installed and compatible, and passes it only the declared dependency. The plugin panel opens inside a project; the Plugin Manager shows prerequisites and restart state and checks whether a plugin can be removed."
+        },
+        {
+          "id": "medical-sdk-153",
+          "status": "done",
+          "date": "2026-12-05",
+          "title": "Medical SDK 1.5.3 в менеджере плагинов",
+          "titleEn": "Medical SDK 1.5.3 in the Plugin Manager",
+          "text": "Встроенный каталог менеджера плагинов указывает на опубликованный выпуск Medical SDK 1.5.3 для Mac с Apple Silicon; размер и SHA-256 архива сверяются при установке. Сборка пакета отклоняет архивы, в которых остались пути машины сборки.",
+          "textEn": "The bundled Plugin Manager catalog points at the published Medical SDK 1.5.3 release for Apple Silicon Macs; the archive size and SHA-256 are checked on install. Packaging rejects archives that still contain build-machine paths."
+        },
+        {
+          "id": "hospital-sdk-plugin",
+          "status": "in-progress",
+          "target": null,
+          "title": "Hospital SDK — отдельный плагин",
+          "titleEn": "Hospital SDK as a separate plugin",
+          "text": "Код, панели и сценарии Hospital SDK живут в отдельном репозитории AIVERSE-SDK-Hospital и подключаются к Studio как плагин, зависящий от Medical SDK. Готовится пакет с окном предпросмотра больницы на нативных preview-сессиях Studio; в каталог плагинов он ещё не выложен.",
+          "textEn": "Hospital SDK code, panels and scenarios live in the separate AIVERSE-SDK-Hospital repository and load into Studio as a plugin that depends on Medical SDK. A package with a hospital preview window built on native Studio preview sessions is in preparation; it is not in the plugin catalog yet."
         },
         {
           "id": "studio-plugin-manager", "status": "done", "title": "Менеджер плагинов Studio и каталог на сайте", "titleEn": "Studio Plugin Manager and website catalog", "date": "2026-12-03"
@@ -4022,6 +4190,7 @@
         },
         {"id": "engine-brand-splash", "status": "done", "date": "2026-12-03", "title": "Заставка AIVERSE ENGINE при запуске", "titleEn": "AIVERSE ENGINE startup animation"},
         {"id": "web-demo-portable", "status": "done", "date": "2026-12-04", "title": "Переносимые веб-демо", "titleEn": "Portable web demos", "text": "Лифт, 3D-модель в интерфейсе и музей загружают ресурсы из своих веб-пакетов. Демо можно разместить в подпапке сайта.", "textEn": "The lift, UI model viewer and museum load assets from their web packages, including when hosted in a subdirectory."},
+        {"id": "aiverse-display-font", "status": "done", "date": "2026-12-05", "title": "Шрифт AIVERSE Display", "titleEn": "AIVERSE Display typeface", "text": "Свой шрифт по логотипу: заглавные латиница и кириллица, цифры, пять файлов, лицензия только для AIVERSE.", "textEn": "Own typeface from the wordmark: Latin and Cyrillic capitals, figures, five files, licensed for AIVERSE only."},
         {"id": "site-brandbook", "status": "done", "text": "Брендбук и шаблоны логотипов для плагинов.", "textEn": "Brand guidelines and plugin logo templates.", "date": "2026-12-03", "title": "Брендбук и логотипы AIVERSE", "titleEn": "AIVERSE brand guide and logos"},
         {
           "id": "site-devlog-roadmap",
@@ -4157,34 +4326,59 @@
       "doc": "docs/models.md",
       "roadmap": [
         {
-          "id": "strata-debug-view-gcc-warning",
+          "id": "a05s-30fps",
           "status": "in-progress",
-          "date": "2026-12-04",
           "target": null,
+          "title": "Galaxy A05s: не меньше 30 кадров/с в каждой сцене",
+          "titleEn": "Galaxy A05s: 30 fps minimum in every scene",
+          "text": "Цель: каждая сцена держит на Galaxy A05s не меньше 30 кадров в секунду. Результаты замеров появятся здесь после проверки на устройстве.",
+          "textEn": "Goal: every scene holds at least 30 frames per second on a Galaxy A05s. Measurements will appear here after on-device checks."
+        },
+        {
+          "id": "gl-nonblocking-first-use-builds",
+          "status": "done",
+          "date": "2026-12-05",
+          "title": "Привязка конвейера в GL не ждёт программу, которая ещё собирается",
+          "titleEn": "A GL pipeline bind does not wait for a program that is still building",
+          "text": "При отложенной сборке шейдеров и KHR_parallel_shader_compile привязка конвейера запускает сборку программы и пропускает его отрисовку, пока драйвер не закончит: программы, впервые нужные в одном кадре, собираются одновременно, и кадр не замирает. Одноразовые проходы (запекание зондов отражений, кэшированное поле лучей неба) по-прежнему ждут готовую программу.",
+          "textEn": "With deferred shader builds and KHR_parallel_shader_compile a pipeline bind starts the program build and skips its draws until the driver is done, so the programs first used in one frame build at the same time and the frame does not freeze. One-shot passes (reflection probe baking, the cached sky shaft field) still wait for a linked program."
+        },
+        {
+          "id": "strata-debug-view-gcc-warning",
+          "status": "done",
+          "date": "2026-12-05",
           "title": "Тест strata_debug_view снова собирается в gcc с -Werror",
           "titleEn": "The strata_debug_view test builds with gcc and -Werror again",
-          "text": "Тест strata_debug_view снова собирается в gcc с -Werror.",
+          "text": "Тест окна кадров сбрасывает FrameStats из именованного объекта вместо `a={}`: gcc 13 видел в этом возможно неинициализированное значение, и CI на Linux x64, Linux arm64 и MinGW останавливался с ошибкой.",
           "textEn": "The frame window test resets its FrameStats from a named object instead of `a={}`, which gcc 13 reported as maybe-uninitialized and CI turned into an error on Linux x64, Linux arm64 and MinGW."
         },
         {
           "id": "quality-governor-clamped-long-frames",
-          "status": "in-progress",
-          "date": "2026-12-04",
-          "target": null,
+          "status": "done",
+          "date": "2026-12-05",
           "title": "Регулятор качества снижает уровни на устройстве, у которого каждый кадр длиннее 250 мс",
           "titleEn": "The quality governor steps down on a device whose every frame is longer than 250 ms",
-          "text": "Регулятор качества снижает уровни на устройстве, у которого каждый кадр длиннее 250 мс.",
+          "text": "Часы кадра платформы ограничивают dt значением 0,25 с, поэтому такой кадр доходил до регулятора ровно как 250 мс, а проверка «больше 250 мс» не срабатывала: устройство оставалось на своих уровнях. Теперь проверка — «не меньше 250 мс».",
           "textEn": "The platform frame clock clamps dt to 0.25 s, so such a frame reached the governor as exactly 250 ms and its test `ms > 250` never held: the device kept its tiers. The test is now `>=`."
         },
         {
-          "id": "gles-light-grid-out-of-programs",
+          "id": "quality-governor-absolute-materials",
           "status": "in-progress",
-          "date": "2026-12-04",
+          "date": "2026-12-05",
           "target": null,
+          "title": "Регулятор качества понижает уровни на устройстве, медленном с первого кадра, и управляет уровнем материалов",
+          "titleEn": "The quality governor steps down on a device that is slow from its first frame and manages the material tier",
+          "text": "Кадр длиннее 50 мс считается медленным на любом устройстве (ограничение 30 fps не трогается), уровень материалов вошёл в ступени после верхних уровней теней и света. Issue #312.",
+          "textEn": "A frame over 50 ms counts as slow on any device (a 30 fps cap is left alone), and the material tier (also the terrain shader tier) joined the ladder after the top shadow and light tiers. Issue #312."
+        },
+        {
+          "id": "gles-light-grid-out-of-programs",
+          "status": "done",
+          "date": "2026-12-05",
           "title": "Код статической сетки света не попадает в GL-программы клиента на GLES и WebGL",
           "titleEn": "The static light grid code stays out of the client's GL programs on GLES and WebGL",
-          "text": "Код статической сетки света не попадает в GL-программы клиента на GLES и WebGL.",
-          "textEn": "The game client never sets a static light grid, so on GLES and WebGL its lit programs are built without that code: the first map frame on a Galaxy S7 in Chrome comes after 23 s instead of 102 s, and a Galaxy J5 2017 no longer loses the WebGL context."
+          "text": "Клиент игры не задаёт статическую сетку света, поэтому на GLES и WebGL освещённые программы собираются без этого кода: на Galaxy S7 в Chrome первый кадр карты появляется через 23 с вместо 103 с, в нативном Android — через 8 с вместо 70 с, а Galaxy J5 2017 больше не теряет контекст WebGL.",
+          "textEn": "The game client never sets a static light grid, so on GLES and WebGL its lit programs are built without that code: the first map frame on a Galaxy S7 in Chrome comes after 23 s instead of 103 s, in native Android after 8 s instead of 70 s, and a Galaxy J5 2017 no longer loses the WebGL context."
         },
         {"id": "museum-shine", "status": "in-progress", "title": "Освещение и отражения в залах музея", "titleEn": "Lighting and reflections in the museum halls", "target": null},
         {
@@ -4245,13 +4439,12 @@
         },
         {
           "id": "light-grid-pcf-link-time",
-          "status": "in-progress",
-          "date": "2026-12-03",
-          "target": null,
+          "status": "done",
+          "date": "2026-12-05",
           "title": "Сборка освещённых GL-программ в Chrome без 30-секундной линковки",
           "titleEn": "Lit GL programs link in seconds in Chrome instead of 30 s",
-          "text": "Сборка освещённых GL-программ в Chrome без 30-секундной линковки.",
-          "textEn": "The light grid PCF loop has no continue in its outer loop, so Chrome on Windows links each lit WebGL2 program in 3-8 s instead of about 33 s."
+          "text": "Во внешнем цикле PCF сетки света больше нет continue: Chrome на Windows связывает каждую освещённую программу WebGL2 за 3–8 с вместо примерно 33 с. Картинка тени не меняется.",
+          "textEn": "The light grid PCF loop has no continue in its outer loop, so Chrome on Windows links each lit WebGL2 program in 3-8 s instead of about 33 s. The shadow image is unchanged."
         },
         {
           "id": "modelview-key-routing",
@@ -4535,6 +4728,7 @@
           "textEn": "The preview and build order use the same cells. The game checks that the site is still free before construction starts.",
           "date": "2026-12-03"
         },
+        
         {
           "status": "done",
           "date": "2026-11-23",
@@ -4703,6 +4897,61 @@
           "date": "2026-12-05",
           "text": "Дробные числа с мантиссой и порядком далеко за пределами int64, подписи K/M/B, научная и инженерная запись с учётом языка, граф слоёв престижа: сброс оставляет выбранные слои и значения.",
           "textEn": "Fractional numbers with a mantissa and exponent far beyond int64, K/M/B suffixes, scientific and engineering notation per language, and a prestige layer graph: a reset keeps the chosen layers and values."
+        },
+        {
+          "id": "universal-ai",
+          "status": "in-progress",
+          "target": null,
+          "title": "ИИ персонажей и фракций",
+          "titleEn": "Character and faction AI",
+          "text": "Планировщики GOAP и HTN и деревья поведения на общих компонентах ECS, граф ИИ в Studio с правкой, историей и трассировкой решений, договоры и дипломатия в стратегических кампаниях. Впереди проверка в собранном движке и Studio.",
+          "textEn": "GOAP and HTN planners and behaviour trees on shared ECS components, an AI graph in Studio with editing, history and decision traces, and treaties and diplomacy in strategy campaigns. Validation in the built engine and Studio is still ahead."
+        },
+        {
+          "id": "ai-living-world",
+          "status": "in-progress",
+          "target": null,
+          "title": "Живой мир: память, характер и групповые решения NPC",
+          "titleEn": "Living world: NPC memory, personality and group decisions",
+          "text": "Личная память персонажей, характер и эмоции, групповые планы, обучение на собственных результатах и уровни детализации решений. Профили задаются в графе ИИ в Studio и через MCP. Подсказки языковой модели приходят только серверными командами матча, клиенты и повторы их не вызывают.",
+          "textEn": "Personal NPC memory, personality and emotions, group plans, learning from their own outcomes and decision level of detail. Profiles are authored in the Studio AI graph and through MCP. Language model advice arrives only as server match commands; clients and replays never call the model."
+        },
+        {
+          "id": "secret-state-transport",
+          "status": "done",
+          "date": "2026-12-05",
+          "title": "Переподключение в карточной игре без утечки скрытых карт",
+          "titleEn": "Card match reconnect without leaking hidden cards",
+          "text": "Проекция скрытого состояния для каждого места и снимок для переподключения идут дельта-снимками engine/net; скрытые зоны и одновременные решения закрываются обязательствами SHA-256.",
+          "textEn": "Each seat's view of hidden state and its reconnect snapshot travel as engine/net delta snapshots; hidden zones and simultaneous decisions are bound by SHA-256 commitments."
+        },
+        {
+          "id": "idle-numbers-prestige",
+          "status": "in-progress",
+          "target": null,
+          "date": "2026-12-05",
+          "title": "Огромные числа, форматирование и слои престижа",
+          "titleEn": "Huge numbers, number formatting and prestige layers",
+          "text": "Дробные числа с мантиссой и порядком далеко за пределами int64, подписи K/M/B, научная и инженерная запись с учётом языка, граф слоёв престижа: сброс оставляет выбранные слои и значения.",
+          "textEn": "Fractional numbers with a mantissa and exponent far beyond int64, K/M/B suffixes, scientific and engineering notation per language, and a prestige layer graph: a reset keeps the chosen layers and values."
+        },
+        {
+          "id": "vehicle-suspension-surfaces",
+          "status": "in-progress",
+          "target": null,
+          "title": "Подвеска и покрытия дорог для машин",
+          "titleEn": "Vehicle suspension and road surfaces",
+          "text": "В движке: пружины и амортизаторы каждого колеса с отбойником и стабилизатором (крен, клевок, приседание), одинаковое поведение при 30, 60 и 120 Гц, покрытия дорог из карты под каждым колесом в режимах с видом сверху и FPS, столкновения машин между собой в FPS и телеметрия колёс и кузова. Сохранения машин без подвески не меняются. Тесты библиотеки и FPS проходят на Mac; проверка через MCP и Studio впереди.",
+          "textEn": "In the engine: per-wheel springs and dampers with bump stops and anti-roll (roll, dive, squat), the same behaviour at 30, 60 and 120 Hz, road surfaces from the map under each wheel in the top-down and FPS modes, car-to-car collisions in the FPS host, and wheel and body telemetry. Saves of cars without suspension do not change. Library and FPS tests pass on Mac; checks through MCP and Studio are still ahead."
+        },
+        {
+          "id": "gameplay-lua-to-cpp",
+          "status": "in-progress",
+          "target": null,
+          "title": "Игровая логика примеров и демо переходит с Lua на C++",
+          "titleEn": "Gameplay examples and demos move from Lua to C++",
+          "text": "Игровая логика примеров и демо переносится в C++-модули проектов. Lua остаётся только для логики интерфейса.",
+          "textEn": "Gameplay logic in examples and demos moves into C++ project modules. Lua stays only for UI logic."
         }
       ]
     }

@@ -14,6 +14,6 @@
   "verifiedEn": "Virtual replay covers joint loss, recovery and clock alignment. Captured in Chrome with geometry from the plugin.",
   "limits": "Учебная модель. Нужны готовые координаты суставов или числовые каналы. Точность и задержка физических устройств не проверены.",
   "limitsEn": "Educational model. Requires decoded landmarks or numeric channels. Physical accuracy and device latency remain unverified.",
-  "links": [{"label":"Motion Lab","href":"docs/medical-motion.md"}],
+  "links": [{"label":"Motion Lab","href":"https://github.com/chromealex/AIVERSE/blob/aa5c4cd3c09e9a75476309dbc94ddfd48b394df2/docs/medical-motion.md"}],
   "media": [{"src":"docs/devlog/media/2026-12-03-vivid-medical-motion/shoulder.png","caption":"Подъём руки, кадр 40. Адаптация BodyParts3D © The Database Center for Life Science, CC BY 4.0.","captionEn":"Arm elevation, frame 40. Adapted from BodyParts3D © The Database Center for Life Science, CC BY 4.0."}]
 }
