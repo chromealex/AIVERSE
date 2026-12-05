@@ -78,6 +78,7 @@ public:
             throw std::invalid_argument("Community LLM is not enabled in the exact match rules");
         std::cout<<"Community LLM server spool: "<<transport_.directory()<<"\n"<<std::flush;
     }
+    std::vector<std::uint8_t> systemOwnedSlots()const override{return {communitySeat};}
     std::optional<Command> take(std::uint32_t tick) override{
         if(!pending_)return {};
         if(pending_->tick>tick)return {};
@@ -150,8 +151,8 @@ public:
             const auto rules=dir+"/"+data.manifest.getStr("rules","rules.json");
             if(data.module!="game"||hashGameData(rules,dir+"/"+mapFile)!=ctx.map.dataHash)return {};
             const auto& modules=data.rules["nativeModules"];
-            if(!modules.isArray()||modules.size()!=1||modules[0].getStr("id")!="ai_gather_lab")return {};
-            const auto& c=modules[0]["config"]["community"];
+            if(!modules.isArray()||modules.size()!=1||modules[std::size_t{0}].getStr("id")!="ai_gather_lab")return {};
+            const auto& c=modules[std::size_t{0}]["config"]["community"];
             if(c.getInt("llmReplyTicks",0)<=0&&c.getInt("llmStrategyTicks",0)<=0)return {};
             auto sim=netgame::makeSimulation(data.module,SimConfig{ctx.seed,ctx.settings.tickRate,ctx.settings.inputDelay,false});
             if(!sim)return {};
