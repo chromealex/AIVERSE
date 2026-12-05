@@ -2021,8 +2021,8 @@
           "status": "in-progress",
           "title": "Генерация цикла ходьбы по скелету",
           "titleEn": "Generate a walk cycle from a skeleton",
-          "text": "Генератор строит цикл по скелету. Движение из BVH перенесено на персонажа VIVID. Стык цикла теперь сглажен, а опорная стопа держится на месте: скольжение лодыжки упало с 3–6 до 0,1–0,4 см/с на четырёх клипах. Впереди кадры походки и проверка при повороте пути.",
-          "textEn": "The generator builds a walk from a rig. A BVH motion has been retargeted to a VIVID character. The loop seam is now blended and a planted foot stays put: ankle slip dropped from 3–6 to 0.1–0.4 cm/s on four clips. Frames of the walk and checks on a turning path are still ahead."
+          "text": "Генератор строит цикл по скелету. Движение из BVH перенесено на персонажа VIVID. Стык цикла теперь сглажен, а опорная стопа держится на месте: скольжение лодыжки упало с 3–6 до 0,1–0,4 см/с на четырёх клипах. Носок служит осью переката и не проваливается в пол, пятка при касании уходит в пол меньше. Кадры походки сняты на Mac. Впереди проверка при повороте пути и скольжение пятки в момент касания.",
+          "textEn": "The generator builds a walk from a rig. A BVH motion has been retargeted to a VIVID character. The loop seam is now blended and a planted foot stays put: ankle slip dropped from 3–6 to 0.1–0.4 cm/s on four clips. The toe is the pivot for the roll and no longer sinks into the floor, and the heel sinks less at heel strike. Frames of the walk were captured on a Mac. Still ahead: checks on a turning path and heel slide at heel strike."
         },
         {
           "status": "done",
