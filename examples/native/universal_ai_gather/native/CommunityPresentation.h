@@ -30,6 +30,10 @@ inline Json communityPresentation(g::GameCore& game,Simulation& sim,std::uint8_t
     auto out=Json::object();auto workers=Json::array();
     const auto tick=sim.tick();out.set("tick",num(tick));out.set("depot",exact(base.packed()));
     std::uint32_t delivered=0;
+    if(const auto cfg=game.native().loadedConfiguration("ai_gather_lab")){
+        const auto limit=(*cfg)["community"].getInt("deliveriesPerWorker",0);
+        if(limit>0&&limit<=1000)out.set("deliveryTarget",num(limit));
+    }
     const auto* org=w.tryGetConst<AiOrganizationComponent>(base);
     for(std::size_t i=0;i<actors.size();++i){
         const auto actor=actors[i];
@@ -78,12 +82,18 @@ inline Json communityPresentation(g::GameCore& game,Simulation& sim,std::uint8_t
     out.set("workers",std::move(workers));out.set("delivered",num(delivered));
     auto contacts=Json::array();
     if(w.countExisting<society::Contact>()<=society::kMaxContacts){
-        for(std::size_t i=0;i<actors.size();++i)for(std::size_t j=0;j<actors.size();++j)if(i!=j){
-            if(const auto c=communityDialogueContact(w,actors[i],actors[j])){
+        std::array<std::array<std::optional<std::uint16_t>,3>,3> trust{};
+        w.eachExistingConst<society::Contact>([&](Entity id,const auto& c){
+            if(!w.alive(id)||!c.enabled||!society::valid(c))return;
+            for(std::size_t i=0;i<actors.size();++i)for(std::size_t j=0;j<actors.size();++j)
+                if(i!=j&&c.source==actors[i]&&c.target==actors[j]&&
+                   (!trust[i][j]||c.trust>*trust[i][j]))trust[i][j]=c.trust;
+        });
+        for(std::size_t i=0;i<actors.size();++i)for(std::size_t j=0;j<actors.size();++j)
+            if(trust[i][j]){
                 auto row=Json::object();row.set("from",num(i+1));row.set("to",num(j+1));
-                row.set("trust",num(c->trust));contacts.push(std::move(row));
+                row.set("trust",num(*trust[i][j]));contacts.push(std::move(row));
             }
-        }
     }
     out.set("contacts",std::move(contacts));
     const auto quest=story->quests.quests.find(communityQuest);
