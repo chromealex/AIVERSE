@@ -345,7 +345,7 @@ private:
     void finishPreviewAttempt(livepatch::Result r,const std::string& id,const livepatch::Barrier& barrier) {
         using R=livepatch::Result;
         if(r==R::Preparing) {
-            status_="Preparing resource or compiling shader pipelines; original material retained.";
+            status_="Preparing resource or compiling shader pipelines; original appearance retained.";
         } else if(r==R::Ok) {
             patchPreviewCaptured_=false;showPreview_=false;patchUsed_=true;
             refreshRequested_=true;status_="Patch preview published; capturing paused frame.";
@@ -408,13 +408,13 @@ private:
                 status_="Wait for a verified corrected frame before accepting.";return;
             }
             if(patchSession_.accept(barrier,patchActionId_)==R::Ok) {
-                bridge_.finishProposal(patchActionId_,"accepted");status_="Material accepted in running build.";
+                bridge_.finishProposal(patchActionId_,"accepted");status_="Appearance accepted in running build.";
             } else status_="Accept refused; preview retained.";
         } else if(action==PatchAction::Rollback) {
             if(patchSession_.rollback(barrier,patchActionId_)==R::Ok) {
                 bridge_.finishProposal(patchActionId_,"rolled_back");
                 patchPreviewCaptured_=false;showPreview_=false;
-                refreshRequested_=true;status_="Original material restored; refreshing frame.";
+                refreshRequested_=true;status_="Original appearance restored; refreshing frame.";
             } else status_="Rollback refused; resume blocked.";
         }
     }
@@ -473,6 +473,7 @@ private:
             *text+="Supported texture correction: Texture; same material target; payload {publication,version,graph}. Texture Graph v1, size <=512, <=32 procedural nodes, outputs color, normal, metallicRoughness, ao, emissive. No external files or custom kernels. CPU/GPU Auto; supported procedural graphs can use CPU generation when resident GPU compute is unavailable.\n";
             *text+="Ready-made textures: Kind Texture, same target and exact publication/version; LPIMG1 binary packet via tools/agent_bridge/pack_texture.py, outer payload_base64. Opaque PBR only; PNG (JPEG for color/emissive), equal square 8..1024, 8 MiB encoded and 4 Mi texels aggregate. See docs/livepatch.md.\n";
             *text+="ShaderGraph correction: Kind ShaderGraph; same material target and exact publication/version; payload {publication,version,graph}; material-domain Shader Graph v1, <=48 nodes, <=4 base texture samples, fragment outputs color, roughness, metallic, occlusion, emission, normal. Existing opaque PBR or compatible graph only; no external texture dependencies, vertex outputs or custom shader source. See docs/livepatch.md.\n";
+            *text+="SPECTRAFX correction: Kind Effect; target effect:ID from active CPU billboard list; JSON {publication,version,tint,size}, exact decimal-string identity, absolute RGBA multipliers [0,1] and size [0.25,4]. Whole eligible effect, render-only, not emission or simulation; no GPU pools, trails, lights, meshes or volumetric effects. See docs/livepatch.md.\n";
         }
 #endif
         return text;
@@ -625,7 +626,7 @@ private:
                     bridge_.fetchProposal(key_,authority_.tick());
                 if(bridge_.proposalReady()&&patchSession_.phase()==livepatch::Phase::Idle&&!patchUsed_) {
                     ImGui::TextWrapped("Proposal: %s",bridge_.proposalDescription().c_str());
-                    ImGui::TextUnformatted("Shared material appearance; preview before accepting.");
+                    ImGui::TextUnformatted("Shared material or effect appearance; preview before accepting.");
                     if(!refreshShot_&&!refreshRequested_&&ImGui::Button("Preview patch")) {
                         patchAction_=PatchAction::Preview;patchActionId_=bridge_.proposalId();
                     }
