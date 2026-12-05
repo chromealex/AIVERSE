@@ -50,7 +50,16 @@
     "apps/studio-web/src/panels/generated/RuntimePanel.tsx",
     "apps/studio-web/src/panels/generated/RuntimePanel.css",
     "apps/studio-web/src/panels/AiLivingDiagnostics.tsx",
-    "docs/agent-handoffs/ai-living-world-integration-stage6f1-20261205.md"
+    "docs/agent-handoffs/ai-living-world-integration-stage6f1-20261205.md",
+    "engine/game/Native.h",
+    "engine/game/Native.cpp",
+    "engine/view/game/GameViewScript.cpp",
+    "examples/native/universal_ai_gather/native/CommunityPresentation.h",
+    "examples/native/universal_ai_gather/scripts/view/community.lua",
+    "examples/native/universal_ai_gather/ui/hud/community.rml",
+    "docs/native-modules.md",
+    "docs/scripting.md",
+    "docs/agent-handoffs/ai-living-world-integration-stage6f2-20261205.md"
   ],
   "traits": {
     "editable": true,
@@ -61,7 +70,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 6a source binds actual native movement receipt and physical arrival to Prediction, Counterfactual and existing online Learned; earlier collective group, motivation, memory, personality and LOD remain active. Stage 6b planned: extend existing Gather Lab with optional persistent organization, actual deposit/termination-driven culture and SOCIETY, repeatable finite work quota, role- and learned-practice-biased slot ranking under existing reservation/economy owners. Stage 6b source: native Gather Lab depot organization, leader election, appointments, expiring delegation, real deposit/termination culture receipts, individual preference/affect, SOCIETY message propagation and actual slot utility bias. Stage 6c1 source: firsthand intelligence receipts, current SOCIETY-gated assessment, canonical deposit event story history; no narrative owner dispatch. Stage 6c2 source: repeated same-worker confirmed deliveries trigger an existing Quest Journal quest, three subsequent deposits complete it, and a later deposit may start a Narrative scene. A fixed live worker pair uses SOCIETY disclosure and trust plus contextual Dialogue scoring and the existing shared action gate. Canonical quest journal and narrative state persist on the depot; both owner policies step once per live tick. Acceptance deferred. Stage 6c3 source: directed SOCIETY contacts relay bounded snapshots of intelligence evidence with original source, root, observation tick and polarity preserved; credibility attenuates per hop. Persistent per-origin high-water marks prevent reinjection after evidence eviction, even when capacity rejects an intake. Current knowledge and disclosure scopes gate transfers. Historical supported beliefs add a bounded owner-side slot utility bonus, without overriding availability, visibility, navigation or reservation. Acceptance deferred. Stage 6d1 source: existing Evolution population on the depot, three strategy genomes (neutral, first-node preference, second-node preference), per-worker trial allocation and bounded genes applied to real admitted slot ranking. Verified accepted gather/deposit or terminal empty order provides fitness based on actual elapsed ticks; refused, ambiguous and departed trials are cancelled without reward. A generation requires one scored trial per worker/genome; deterministic elite selection, crossover and mutation reuse the shared Evolution channel. Acceptance deferred. Stage 6d2 source: native GOAP worker uses authored two-action alternative definition with current owner-admitted node facts, shared Creativity credits and novelty/cost ranking. Current validated one-step creative plan is adopted at the existing Planning dispatch barrier. Logical planner actions map explicitly to the canonical physical Gather interaction; real reservation, permissions and GameCore order remain authoritative. Exact accepted trip identity persists and only a confirmed deposit records sequence completion. Scored evolutionary trials restrict facts to the genome-ranked node, with free exploration trips between trials. Acceptance deferred. Stage 6e1 source: bounded host-only spool transport, local Ollama structured choice worker and authoritative completed-tick host pump with session/actor/request fences, deadlines, duplicate suppression and recorded future command routing. No external I/O inside ECS; provider failure abstains and deterministic bridge retains expiry. Actual gameplay/host installation and acceptance pending. Stage 6e2 source: opt-in real community dialogue uses a bounded curated snapshot (trust, sociability, authorized firsthand delivery-memory counts and legal authored choices), one pending request, stable observation revision, deterministic expiry and local dialogue fallback. Valid recorded reply biases existing Dialogue scoring; current permissions and Narrative owner still govern dispatch. Dedicated local authoritative headless host pumps Ollama spool outside simulation and submits only scoped future player-zero reply commands into the existing recorded stream; replay mode has no provider. Network server integration and acceptance pending. Stage 6e3 source: opt-in LLM strategy requests run during an already accepted GOAP gather trip without blocking gameplay. Authorized historical firsthand success/failure counts and curiosity inform a choice between two authored resource preferences. A recorded reply may cache a model-bound, expiring advisory preference for a later unscored trip; it can only select a current validated Creativity plan and never overrides Evolution trials or GameCore admission. Dialogue takes precedence over pending strategy; both share the existing per-actor bridge and monotonic request sequence. Local headless host routes both catalogs; network host and acceptance pending. Stage 6f1 source: existing native inspectComponents hook publishes actual gather progress and reservations, SOCIETY directed contacts and topic masks, historical evidence provenance, completed Creativity sequence counts, bounded LLM preference metadata and depot members plus committed QuestLog/NarrativeState. Existing Studio Runtime panel displays compact read-only community cards with generation-safe navigation, quest progress, authored dialogue labels and confirmed choice ticks. Generic Living World diagnostics gain trait/affect and Evolution progress/fitness bars. No separate simulation, new IPC or remote telemetry. Acceptance deferred.",
+      "note": "Stage 6a source binds actual native movement receipt and physical arrival to Prediction, Counterfactual and existing online Learned; earlier collective group, motivation, memory, personality and LOD remain active. Stage 6b planned: extend existing Gather Lab with optional persistent organization, actual deposit/termination-driven culture and SOCIETY, repeatable finite work quota, role- and learned-practice-biased slot ranking under existing reservation/economy owners. Stage 6b source: native Gather Lab depot organization, leader election, appointments, expiring delegation, real deposit/termination culture receipts, individual preference/affect, SOCIETY message propagation and actual slot utility bias. Stage 6c1 source: firsthand intelligence receipts, current SOCIETY-gated assessment, canonical deposit event story history; no narrative owner dispatch. Stage 6c2 source: repeated same-worker confirmed deliveries trigger an existing Quest Journal quest, three subsequent deposits complete it, and a later deposit may start a Narrative scene. A fixed live worker pair uses SOCIETY disclosure and trust plus contextual Dialogue scoring and the existing shared action gate. Canonical quest journal and narrative state persist on the depot; both owner policies step once per live tick. Acceptance deferred. Stage 6c3 source: directed SOCIETY contacts relay bounded snapshots of intelligence evidence with original source, root, observation tick and polarity preserved; credibility attenuates per hop. Persistent per-origin high-water marks prevent reinjection after evidence eviction, even when capacity rejects an intake. Current knowledge and disclosure scopes gate transfers. Historical supported beliefs add a bounded owner-side slot utility bonus, without overriding availability, visibility, navigation or reservation. Acceptance deferred. Stage 6d1 source: existing Evolution population on the depot, three strategy genomes (neutral, first-node preference, second-node preference), per-worker trial allocation and bounded genes applied to real admitted slot ranking. Verified accepted gather/deposit or terminal empty order provides fitness based on actual elapsed ticks; refused, ambiguous and departed trials are cancelled without reward. A generation requires one scored trial per worker/genome; deterministic elite selection, crossover and mutation reuse the shared Evolution channel. Acceptance deferred. Stage 6d2 source: native GOAP worker uses authored two-action alternative definition with current owner-admitted node facts, shared Creativity credits and novelty/cost ranking. Current validated one-step creative plan is adopted at the existing Planning dispatch barrier. Logical planner actions map explicitly to the canonical physical Gather interaction; real reservation, permissions and GameCore order remain authoritative. Exact accepted trip identity persists and only a confirmed deposit records sequence completion. Scored evolutionary trials restrict facts to the genome-ranked node, with free exploration trips between trials. Acceptance deferred. Stage 6e1 source: bounded host-only spool transport, local Ollama structured choice worker and authoritative completed-tick host pump with session/actor/request fences, deadlines, duplicate suppression and recorded future command routing. No external I/O inside ECS; provider failure abstains and deterministic bridge retains expiry. Actual gameplay/host installation and acceptance pending. Stage 6e2 source: opt-in real community dialogue uses a bounded curated snapshot (trust, sociability, authorized firsthand delivery-memory counts and legal authored choices), one pending request, stable observation revision, deterministic expiry and local dialogue fallback. Valid recorded reply biases existing Dialogue scoring; current permissions and Narrative owner still govern dispatch. Dedicated local authoritative headless host pumps Ollama spool outside simulation and submits only scoped future player-zero reply commands into the existing recorded stream; replay mode has no provider. Network server integration and acceptance pending. Stage 6e3 source: opt-in LLM strategy requests run during an already accepted GOAP gather trip without blocking gameplay. Authorized historical firsthand success/failure counts and curiosity inform a choice between two authored resource preferences. A recorded reply may cache a model-bound, expiring advisory preference for a later unscored trip; it can only select a current validated Creativity plan and never overrides Evolution trials or GameCore admission. Dialogue takes precedence over pending strategy; both share the existing per-actor bridge and monotonic request sequence. Local headless host routes both catalogs; network host and acceptance pending. Stage 6f1 source: existing native inspectComponents hook publishes actual gather progress and reservations, SOCIETY directed contacts and topic masks, historical evidence provenance, completed Creativity sequence counts, bounded LLM preference metadata and depot members plus committed QuestLog/NarrativeState. Existing Studio Runtime panel displays compact read-only community cards with generation-safe navigation, quest progress, authored dialogue labels and confirmed choice ticks. Generic Living World diagnostics gain trait/affect and Evolution progress/fitness bars. No separate simulation, new IPC or remote telemetry. Acceptance deferred. Stage 6f2 source: authored spectator HUD uses an explicit bounded viewer-authorized native view snapshot, independent of the privileged Runtime Inspector. Existing view Lua/RmlUi renders projected worker labels, actual order/delivery counters, dominant current affect, entered/committed narrative speech labels, directed trust links, quest and evolution status and a six-entry timeline of confirmed owner events. No new gameplay state, network replication, or secondary simulation. Desktop client source only; build and visual acceptance deferred.",
       "evidence": []
     },
     "architecture": {
@@ -71,12 +80,12 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Stage 6f2 explicit viewer-authorized native viewSnapshot and view.native_snapshot source; bounded detached payload, no generic ECS access. Acceptance pending.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Behavior skill and catalog updated through stage 6f1; generator/check not run.",
+      "note": "Behavior skill and catalog updated through stage 6f2; generator/check not run.",
       "evidence": []
     },
     "mcp": {
@@ -106,7 +115,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Stage 6d2 configured shared budget 93,452 credits/tick, 23,363 per visit; Creativity cap 2048, Evolution 4096. Owner-side observation/ranking outside the grant. CPU cost not measured. Stage 6e1 host pump max 32 scoped actors and completions per barrier, spool queue default 8/max 32; external I/O outside simulation. No measured latency. Stage 6e2 shared cap 128 LlmBridge, configured 23,491 credits/visit and 93,964/tick. Local host queue capacity one; waiting paced outside simulation, unmeasured. Stage 6e3 reuses 128 LlmBridge credits and the same configured shared budget. Strategy lifecycle does not block movement. No measured latency or benefit.",
+      "note": "Stage 6d2 configured shared budget 93,452 credits/tick, 23,363 per visit; Creativity cap 2048, Evolution 4096. Owner-side observation/ranking outside the grant. CPU cost not measured. Stage 6e1 host pump max 32 scoped actors and completions per barrier, spool queue default 8/max 32; external I/O outside simulation. No measured latency. Stage 6e2 shared cap 128 LlmBridge, configured 23,491 credits/visit and 93,964/tick. Local host queue capacity one; waiting paced outside simulation, unmeasured. Stage 6e3 reuses 128 LlmBridge credits and the same configured shared budget. Strategy lifecycle does not block movement. No measured latency or benefit. Stage 6f2 presentation work outside simulation, bounded visible cast and SOCIETY contact scan, no measured frame cost.",
       "evidence": []
     },
     "platforms": {
@@ -126,7 +135,7 @@
     },
     "examples": {
       "status": "not_run",
-      "note": "Default native universal_ai project enables decisionAnalysis and onlineLearning; finite route only, source unbuilt. Existing universal_ai_gather default enables community with 12 deliveries per worker, actual economy and reservation owners. Separate waypoint project retained.",
+      "note": "Default native universal_ai project enables decisionAnalysis and onlineLearning; finite route only, source unbuilt. Existing universal_ai_gather default enables community with 12 deliveries per worker, actual economy and reservation owners. Separate waypoint project retained. Stage 6f2 authored client HUD and view script enabled for Gather Lab; native client visual acceptance pending.",
       "evidence": []
     },
     "tests": {
@@ -136,7 +145,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 6a through 6f1 source and limitations documented.",
+      "note": "Stage 6a through 6f2 source and limitations documented.",
       "evidence": [
         "docs/agent-handoffs/ai-living-world-integration-stage6a-20261205.md",
         "docs/agent-handoffs/ai-living-world-integration-stage6b-20261205.md",
@@ -148,7 +157,8 @@
         "docs/agent-handoffs/ai-living-world-integration-stage6e1-20261205.md",
         "docs/agent-handoffs/ai-living-world-integration-stage6e2-20261205.md",
         "docs/agent-handoffs/ai-living-world-integration-stage6e3-20261205.md",
-        "docs/agent-handoffs/ai-living-world-integration-stage6f1-20261205.md"
+        "docs/agent-handoffs/ai-living-world-integration-stage6f1-20261205.md",
+        "docs/agent-handoffs/ai-living-world-integration-stage6f2-20261205.md"
       ]
     },
     "documentation": {
@@ -165,12 +175,13 @@
         "docs/agent-handoffs/ai-living-world-integration-stage6e1-20261205.md",
         "docs/agent-handoffs/ai-living-world-integration-stage6e2-20261205.md",
         "docs/agent-handoffs/ai-living-world-integration-stage6e3-20261205.md",
-        "docs/agent-handoffs/ai-living-world-integration-stage6f1-20261205.md"
+        "docs/agent-handoffs/ai-living-world-integration-stage6f1-20261205.md",
+        "docs/agent-handoffs/ai-living-world-integration-stage6f2-20261205.md"
       ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Visible native example source updated; no real screenshot or web build executed.",
+      "note": "Runtime Inspector and client spectator HUD source only; no screenshot, visual run or playable web build.",
       "evidence": []
     }
   },
