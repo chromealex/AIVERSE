@@ -246,6 +246,8 @@ void verifyOwnership(const Frame& f,const markup::PixelOwnership& map,std::uint6
         if(map.owners[i].entity==entityB)tokenB=i+1;
     }
     require(tokenA&&tokenB&&tokenA!=tokenB,"generation-distinct owner tokens");
+    // One rigid single-primitive model per owner: one replayed draw each.
+    expect(map.draws.size()==2&&map.draws[0]==1&&map.draws[1]==1,"replayed opaque draws per owner");
     size_t countA=0,countB=0,unresolved=0,nonEcs=0,colourMismatch=0,depthMismatch=0,
            hiddenA=0,unresolvedCovered=0;
     float depthA=-1,depthB=-1;

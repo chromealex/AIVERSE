@@ -9,10 +9,14 @@
     "apps/client/MarkupDebugHost.h",
     "apps/client/main.cpp",
     "docs/markup.md",
+    "engine/markup/MarkupEdits.h",
     "engine/markup/MarkupImage.h",
     "engine/markup/MarkupOpaqueCapture.h",
+    "engine/markup/MarkupPerf.h",
     "engine/markup/MarkupPixelPicking.h",
     "engine/markup/MarkupPixelReadback.h",
+    "engine/markup/MarkupRedact.h",
+    "engine/markup/MarkupRepro.h",
     "engine/markup/MarkupSession.h",
     "engine/platform/Platform.h",
     "engine/platform/android/PlatformAndroid.cpp",
@@ -25,7 +29,10 @@
     "engine/view/game/GameViewDraw.cpp",
     "platform/android/template/app/src/debug/AndroidManifest.xml",
     "platform/android/template/app/src/debug/java/com/aiverse/platform/MarkupClipboardProvider.java",
+    "tests/markup/markup_edits.cpp",
     "tests/markup/markup_opaque_native.cpp",
+    "tests/markup/markup_redact.cpp",
+    "tests/markup/markup_repro.cpp",
     "tests/markup/markup_session.cpp"
   ],
   "traits": {
@@ -37,7 +44,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Standalone Debug annotation/clipboard, frame-tagged scene context, bounded renderer-native opaque metadata replay wired to the primary game capture. Only eligible Metal/Vulkan scenes, full matching native resolution and supported opaque command roster; unsupported geometry and post-processing coverage remain pending. Renderer producer verified by the headless Metal fixture; no interactive client run.",
+      "note": "Standalone Debug annotation/clipboard, frame-tagged scene context, bounded renderer-native opaque metadata replay wired to the primary game capture. Only eligible Metal/Vulkan scenes, full matching native resolution and supported opaque command roster; unsupported geometry and post-processing coverage remain pending. Renderer producer verified by the headless Metal fixture; no interactive client run. Stage 5A/5B: on-device developer object edits through the LivePatch Object owner and an edit history/carry-over model (source only until the Mac run).",
       "evidence": []
     },
     "architecture": {
