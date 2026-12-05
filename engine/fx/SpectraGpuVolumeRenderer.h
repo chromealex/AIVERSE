@@ -4,6 +4,7 @@
 #include "SpectraGpuVolumeGrid.h"
 #include "SpectraVolumeRenderShaders.h"
 #include "SpectraFunctionalGpuData.h"
+#include "SpectraFunctionalSpatialIndex.h"
 #include "SpectraFunctionalScreenQuality.h"
 #include "SpectraFunctionalScopeQuality.h"
 #include <cstring>
@@ -26,6 +27,7 @@ struct RenderSettings {
     float scatterFill=0; // artistic volume-light visibility remap
     uint32_t adaptiveHotWeight=0; // 0 legacy; 1..8 fixed ray bins for functional/hybrid
     functional::ScreenQualityPolicy screenQuality{};
+    bool spatialFunctionCulling=false; // opt-in packed spatial candidate mask
     bool filteredContinuousLod=false; // opt-in filtered LOD 1..3
     bool filteredFirstTransition=false; // experimental: also filter the nonlinear 0..1 transition
     // Optional caller-owned state, unique to this effect/view pair.
@@ -185,10 +187,12 @@ private:
         if(!budget_)budget_=d.acquireGpuAllocationBudget();
         if(!budget_)return fail("Functional volume ledger unavailable");
         // Header followed by contiguous std430/Metal float4 records.
-        std::array<render::float4,10+functional::kMaxParts*8> packed{};
+        std::array<render::float4,10+functional::kMaxParts*8+functional::kSpatialRows> packed{};
+        functional::SpatialIndex spatial;
+        const bool indexed=settings.spatialFunctionCulling&&functional::buildSpatialIndex(program,spatial);
         const size_t transportBase=gas?7u:2u;
         const size_t headerCount=transportBase+3u;
-        packed[0]={float(program.count),float(program.maskCount),float(program.globalMaskBits|((settings.filteredContinuousLod&&(program.detailLevel>=1.f||settings.filteredFirstTransition))?65536u:0u)),program.time};
+        packed[0]={float(program.count),float(program.maskCount),float(program.globalMaskBits|(indexed?131072u:0u)|((settings.filteredContinuousLod&&(program.detailLevel>=1.f||settings.filteredFirstTransition))?65536u:0u)),program.time};
         packed[1]={program.detailLevel,size.x,size.y,size.z};
         if(gas){
             packed[2]={gas->origin.x,gas->origin.y,gas->origin.z,gas->cellSize};
@@ -201,7 +205,9 @@ private:
         packed[transportBase+1]=program.transportFlow;
         packed[transportBase+2]=program.transportReaction;
         std::memcpy(static_cast<void*>(packed.data()+headerCount),program.parts.data(),program.count*sizeof(functional::GpuPart));
-        const size_t partBytes=headerCount*sizeof(render::float4)+program.count*sizeof(functional::GpuPart);
+        const size_t spatialBase=headerCount+program.count*8u;
+        if(indexed)functional::packSpatialIndex(spatial,packed.data()+spatialBase);
+        const size_t partBytes=(spatialBase+(indexed?functional::kSpatialRows:0u))*sizeof(render::float4);
         const size_t maskBytes=std::max(size_t(1),size_t(program.maskCount))*sizeof(functional::GpuMask);
         auto* slot=acquireFunctionalSlot();
         if(!slot)return {};
@@ -293,7 +299,7 @@ private:
         ++dispatches_;return target_;
     }
 private:
-    static constexpr size_t kPartCapacity=10*sizeof(render::float4)+functional::kMaxParts*sizeof(functional::GpuPart);
+    static constexpr size_t kPartCapacity=(10+functional::kSpatialRows)*sizeof(render::float4)+functional::kMaxParts*sizeof(functional::GpuPart);
     static constexpr size_t kMaskCapacity=functional::kMaxMasks*sizeof(functional::GpuMask);
     static constexpr size_t kSlotBytes=kPartCapacity+kMaskCapacity;
     struct FunctionalSlot {gfx::BufferHandle parts{},masks{};uint64_t fence=0;};
