@@ -218,14 +218,17 @@ size_t differingPixels(const std::vector<uint8_t>& a,const std::vector<uint8_t>&
     return n;
 }
 void requireSameScene(const Frame& a,const Frame& b,const char* why){
-    // Main opaque pass resumes with LOAD: the gameplay image and depth must
-    // be byte-identical to a frame without the MARKUP request.
+    // Main opaque pass resumes with LOAD: the native HDR scene and depth
+    // must be byte-identical to a frame without the MARKUP request. The
+    // PRISMA display output is not compared: the first native run showed
+    // it varies between two stationary frames WITHOUT any request
+    // (frame-indexed post-processing), so it is reported only.
     const auto hdr=differingPixels(a.capture.hdr.pixels,b.capture.hdr.pixels,8);
     const auto depth=differingPixels(a.capture.depth,b.capture.depth,4);
     const auto display=differingPixels(a.capture.display.pixels,b.capture.display.pixels,4);
-    if(hdr||depth||display)
-        std::printf("[markup-native] differing pixels hdr=%zu depth=%zu display=%zu (%s)\n",hdr,depth,display,why);
-    expect(!hdr&&!depth&&!display,why);
+    std::printf("[markup-native] differing pixels hdr=%zu depth=%zu displayInformational=%zu (%s)\n",
+                hdr,depth,display,why);
+    expect(!hdr&&!depth,why);
 }
 
 markup::FrameKey key(const Frame& f,std::uint64_t epoch){
