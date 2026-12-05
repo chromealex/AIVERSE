@@ -6,11 +6,11 @@ import './SpectraFunctionalInspector.css';
 
 type Change=(key:string,value:unknown)=>void;
 function NumberEdit({label,value,disabled,change}:{label:string;value:unknown;disabled:boolean;change:(n:number)=>void}){
-  const [text,setText]=useState(String(value));
-  const n=Number(text),valid=text.trim()!==''&&Number.isFinite(n);
+  const [editing,setEditing]=useState<string|null>(null);
+  const text=editing??String(value),n=Number(text),valid=text.trim()!==''&&Number.isFinite(n);
   return <label className="sf-field"><span>{label}</span><StudioInput aria-label={label} type="number" step="any"
-    disabled={disabled} value={text} aria-invalid={!valid} onChange={e=>{setText(e.target.value);const v=Number(e.target.value);if(e.target.value.trim()&&Number.isFinite(v))change(v);}}
-    onBlur={()=>{if(!valid)setText(String(value));}}/></label>;
+    disabled={disabled} value={text} aria-invalid={!valid} onChange={e=>{setEditing(e.target.value);const v=Number(e.target.value);if(e.target.value.trim()&&Number.isFinite(v))change(v);}}
+    onBlur={()=>setEditing(null)}/></label>;
 }
 function Curve({value,label,disabled,change}:{value:RecordValue;label:string;disabled:boolean;change:(v:RecordValue)=>void}){
   const max=Math.max(1,...['begin','peak','end'].map(k=>Number(value[k])||0));
@@ -64,7 +64,7 @@ function Spatial({row,disabled,change}:{row:RecordValue;disabled:boolean;change:
   return <div className="sf-spatial"><div className="sf-toolbar"><strong>Local support</strong><StudioSelect aria-label="Projection plane" value={plane} disabled={disabled} onChange={e=>setPlane(e.target.value)}>
     {['XY','XZ','ZY'].map(p=><option key={p}>{p}</option>)}</StudioSelect>
     <label>Zoom <input type="range" min=".5" max="4" step=".1" value={zoom} disabled={disabled} onChange={e=>setZoom(Number(e.target.value))}/></label></div>
-    <svg viewBox="0 0 320 200" className="sf-spatial-view" aria-label="Local support projection, drag to move" onPointerDown={begin}
+    <svg viewBox="0 0 320 200" preserveAspectRatio="none" className="sf-spatial-view" aria-label="Local support projection, drag to move" onPointerDown={begin}
       onPointerMove={e=>{const d=drag.current;if(!d)return;const rect=e.currentTarget.getBoundingClientRect();
         const next=spatialMove(d.center,d.axes,(e.clientX-d.x)*320/rect.width/d.scale,-(e.clientY-d.y)*200/rect.height/d.scale);if(next)change('center',next);}}
       onPointerUp={()=>{drag.current=null;}} onPointerCancel={()=>{drag.current=null;}} onLostPointerCapture={()=>{drag.current=null;}}>
