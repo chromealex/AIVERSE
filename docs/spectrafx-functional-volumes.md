@@ -722,3 +722,51 @@ execution, GLES/A05s, graph/Studio and skill catalog generation NOT RUN.
 Skill updated. No merge or publication. Next: native shader and timing
 acceptance, avoid two full evaluations in continuous LOD, integrate
 scene/graph/editor and measured mobile budgets.
+
+## Stage 3S — filtered single-traversal continuous LOD (partial)
+
+Existing CPU analytic support helpers and shared Metal/GLSL sampler now
+accept fractional detail. Clamp(level-octave,0,1) scales octave weights,
+sheet folds/vortex/tear, branch activation, billow erosion, plume edge
+deformation, iso-front network/cavities, shared transport, thermal noise
+and extra part strength. Integer tiers use a single path (floating-point
+coefficient rearrangement may round differently from pre-3S code).
+Field::sampleFiltered and marchContinuous(...,light,true) evaluate the
+field once per sample; marchPlannedContinuous supports the same flag.
+Existing sampleContinuous remains the two-tier optical blend reference.
+This is a morphological approximation, not an equivalent interpolation
+of density, emission or normalized velocity.
+
+RenderSettings::filteredContinuousLod is opt-in. When enabled it filters
+fractional levels >=1, retaining two-tier reference for 0..1; experimental
+filteredFirstTransition=true allows all levels. GPU shader flag uses
+bit16 of packed header global mask word, lower 16 bits remain masks.
+No new GPU buffers, part stride or uniform layout change. Conservative
+upper-tier packed bounds remain valid for filtered amplitudes. Both
+functional and hybrid shader paths use the shared sampler; gas unchanged.
+No native shader compilation or GPU execution in this stage.
+
+Standalone verification: exact local CPU Sheet (8c2e1d22), Optics
+(65dbf35c), Transport (b1ec74d6), Volume (e7c8e84c), Lighting (ae58ffe5),
+unchanged fire preset (6e5dc776), test header (6c33c991) and benchmark
+(91f908e5) Git blobs verified. C++17 -O3 -Wall -Wextra -Werror with
+minimal Math3D/VolumeGrid subset, not full checkout. 473386 assertions
+PASS: integer endpoints between current modes, nonnegative optical
+coefficients, masks, part activation, invalid LOD and sampled continuity.
+70227 fractional sample comparisons: field RGB-sum relative L1 errors
+at .5/1.5/2.5 = 1.0946/.1244/.0560; density L1 .2712/.0237/.0071.
+Max sampled density delta at integer+0.0001 = .001028.
+Single-thread field microbenchmark median five runs x 348480 samples:
+reference/filtered ms .5 459.50/301.21; 1.5 650.59/337.40;
+2.5 685.57/360.18 (1.526/1.928/1.903x). Not GPU time or FPS.
+Six 128x160 CPU ray-marched stills at t2.1, yaw .3, 96 uniform steps,
+2 shadow steps, same side lighting/exposure; local reference driver
+uses exact Field and preset but is not the repository preview executable.
+Mean RGB display error /255 .008583/.001438/.000446, max channel
+difference 129/31/9. Seven frames 1..3 and reverse with fixed camera
+and time. First transition remains reference by default in filtered
+mode because of large localized flame differences. Native test fixture
+registered not executed; full CMake/CTest, Metal/Vulkan shader compile,
+GPU timing, GLES/A05s and skill catalog NOT RUN. No visual acceptance.
+Next: native shader acceptance, GPU cost/quality comparison, improve
+first-transition filtering or preserve reference, graph/scene/editor.
