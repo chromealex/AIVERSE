@@ -146,6 +146,7 @@ public:
         auto out=renderer_.drawHybridContinuous(d,*grid_,source.definition,seconds,source.level,f,color,depth,asset_.material,settings,mix);
         if(!out.valid())error_=renderer_.error();return out;
     }
+    const RenderSettings& renderSettings()const{return settings_;}
     bool setRenderSettings(const RenderSettings& settings){if(!settings.valid())return false;settings_=settings;return true;}
 private:
     std::unique_ptr<GpuGasGrid> grid_;
