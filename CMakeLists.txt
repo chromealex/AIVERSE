@@ -3465,6 +3465,13 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_terrain_control_map_test PRIVATE Threads::Threads)
     add_test(NAME terrain_control_map COMMAND aiverse_terrain_control_map_test)
     set_tests_properties(terrain_control_map PROPERTIES LABELS "TerraWeave;Renderer3D;RHI;CPU")
+    # Shared stochastic tiling of repeating ground PBR maps: deterministic
+    # tile-period metric (plain / legacy detile / stochastic) and shader wiring.
+    add_executable(aiverse_stochastic_tile_tests tests/render/stochastic_tile_test.cpp)
+    target_include_directories(aiverse_stochastic_tile_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_stochastic_tile_tests PRIVATE Threads::Threads aiverse_macro)
+    add_test(NAME stochastic_tile COMMAND aiverse_stochastic_tile_tests)
+    set_tests_properties(stochastic_tile PROPERTIES LABELS "PRISMA;TerraWeave;Renderer3D;CPU")
     # Real NativeModule instantiated by GameCore, exercising GameSave and COW.
     add_executable(aiverse_ecs_native_rts_integration_test tests/ecs_native_rts_integration_test.cpp)
     target_link_libraries(aiverse_ecs_native_rts_integration_test PRIVATE aiverse_game)
@@ -5330,9 +5337,13 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_PLATFORM STREQUAL "macos")
     add_test(NAME spectrafx_metal_allocator COMMAND aiverse_spectrafx_metal_allocator_test)
     add_test(NAME spectrafx_metal_volumetric_scene
         COMMAND aiverse_spectrafx_metal_allocator_test --volumetric-scene)
+    add_test(NAME spectrafx_metal_functional_hybrid
+        COMMAND aiverse_spectrafx_metal_allocator_test --functional-hybrid)
     set_tests_properties(spectrafx_metal_allocator PROPERTIES
         LABELS "SpectraFX;MetalGPU;RHI" SKIP_RETURN_CODE 77 TIMEOUT 300)
     set_tests_properties(spectrafx_metal_volumetric_scene PROPERTIES
+        LABELS "SpectraFX;MetalGPU;Volumetrics" SKIP_RETURN_CODE 77 TIMEOUT 300)
+    set_tests_properties(spectrafx_metal_functional_hybrid PROPERTIES
         LABELS "SpectraFX;MetalGPU;Volumetrics" SKIP_RETURN_CODE 77 TIMEOUT 300)
 endif()
 
@@ -5470,6 +5481,21 @@ if(AIVERSE_BUILD_TESTS)
         target_link_libraries(aiverse_material_technique_frame PRIVATE aiverse_client_runtime)
         add_test(NAME material_technique_frame COMMAND aiverse_material_technique_frame ${CMAKE_CURRENT_SOURCE_DIR}/demos/material-techniques)
         set_tests_properties(material_technique_frame PROPERTIES LABELS "Material;GPU;Metal" SKIP_RETURN_CODE 77 TIMEOUT 90)
+        # Native tile-period capture of the production terrain material function.
+        add_executable(aiverse_stochastic_tile_frame tests/render/stochastic_tile_frame.cpp)
+        target_include_directories(aiverse_stochastic_tile_frame PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(aiverse_stochastic_tile_frame PRIVATE aiverse_client_runtime)
+        add_test(NAME stochastic_tile_frame COMMAND aiverse_stochastic_tile_frame)
+        set_tests_properties(stochastic_tile_frame PROPERTIES LABELS "PRISMA;TerraWeave;GPU;Metal" SKIP_RETURN_CODE 77 TIMEOUT 120
+            RUN_SERIAL TRUE ENVIRONMENT "AIVERSE_BACKGROUND=1;AIVERSE_STOCHASTIC_TILE_CAPTURE=${CMAKE_CURRENT_BINARY_DIR}/stochastic-tile-captures")
+        if(CMAKE_OBJCXX_COMPILER)
+            add_executable(aiverse_stochastic_tile_metal_compile tests/render/stochastic_tile_metal_compile.mm)
+            target_include_directories(aiverse_stochastic_tile_metal_compile PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+            target_compile_options(aiverse_stochastic_tile_metal_compile PRIVATE -fobjc-arc)
+            target_link_libraries(aiverse_stochastic_tile_metal_compile PRIVATE aiverse_macro "-framework Foundation" "-framework Metal")
+            add_test(NAME stochastic_tile_metal_compile COMMAND aiverse_stochastic_tile_metal_compile)
+            set_tests_properties(stochastic_tile_metal_compile PROPERTIES LABELS "PRISMA;TerraWeave;SHADERS;Metal" SKIP_RETURN_CODE 77)
+        endif()
         if(TARGET aiverse_modeling)
             add_executable(aiverse_model_triplanar_frame tests/render/model_triplanar_frame.cpp)
             target_link_libraries(aiverse_model_triplanar_frame PRIVATE aiverse_client_runtime aiverse_modeling)
@@ -6067,6 +6093,11 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_link_libraries(aiverse_sun_shadow_slope_glsl_test PRIVATE aiverse_glslang)
         add_test(NAME sun_shadow_slope_glsl COMMAND aiverse_sun_shadow_slope_glsl_test)
         set_tests_properties(sun_shadow_slope_glsl PROPERTIES LABELS "RENDER;LIGHTS;SHADERS")
+        add_executable(aiverse_stochastic_tile_glsl_test tests/render/stochastic_tile_glsl_test.cpp)
+        target_include_directories(aiverse_stochastic_tile_glsl_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(aiverse_stochastic_tile_glsl_test PRIVATE aiverse_glslang aiverse_macro)
+        add_test(NAME stochastic_tile_glsl COMMAND aiverse_stochastic_tile_glsl_test)
+        set_tests_properties(stochastic_tile_glsl PROPERTIES LABELS "PRISMA;TerraWeave;SHADERS")
     endif()
     add_executable(aiverse_terraweave_model_test tests/terraweave_model_test.cpp)
     target_link_libraries(aiverse_terraweave_model_test PRIVATE aiverse_models aiverse_zstd_dec)
@@ -6934,6 +6965,17 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN AND TARGET aiverse_game AND TARGET aiv
     set_tests_properties(actor_region_lifecycle_test PROPERTIES LABELS "World;ECS;Vehicles")
 endif()
 
+# W1.40: ActorHost region residency. Parked loot/vehicles, wake before an
+# observer arrives, native save/rollback and a seamless drive whose gameplay
+# projection matches an all-resident reference run on every tick.
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN AND TARGET aiverse_game AND TARGET aiverse_fps)
+    add_executable(aiverse_actor_region_residency_test
+        tests/world/actor_region_residency_test.cpp)
+    target_link_libraries(aiverse_actor_region_residency_test PRIVATE aiverse_game aiverse_fps)
+    add_test(NAME actor_region_residency_test COMMAND aiverse_actor_region_residency_test)
+    set_tests_properties(actor_region_residency_test PROPERTIES LABELS "World;ECS;Vehicles" TIMEOUT 300)
+endif()
+
 # W1.9: staged movement admission. Real ActorHost/CollisionStream must refuse
 # a tick until all requested destination collision is resident.
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN AND TARGET aiverse_authority)
@@ -7156,6 +7198,44 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_markup_session_tests PRIVATE Threads::Threads)
     add_test(NAME markup_session COMMAND aiverse_markup_session_tests)
     set_tests_properties(markup_session PROPERTIES LABELS "MARKUP;RHI")
+endif()
+
+# MARKUP developer-edit authoring (LivePatch Object payloads) and history thread.
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_markup_edits_tests tests/markup/markup_edits.cpp)
+    target_include_directories(aiverse_markup_edits_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_markup_edits_tests PRIVATE cxx_std_20)
+    add_test(NAME markup_edits COMMAND aiverse_markup_edits_tests)
+    set_tests_properties(markup_edits PROPERTIES LABELS "MARKUP")
+endif()
+
+# MARKUP redaction: paint-over regions and text scrubbing before export.
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_markup_redact_tests tests/markup/markup_redact.cpp)
+    target_include_directories(aiverse_markup_redact_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_markup_redact_tests PRIVATE cxx_std_20)
+    add_test(NAME markup_redact COMMAND aiverse_markup_redact_tests)
+    set_tests_properties(markup_redact PROPERTIES LABELS "MARKUP")
+endif()
+
+# MARKUP short clip ring buffer.
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_markup_clip_tests tests/markup/markup_clip.cpp)
+    target_include_directories(aiverse_markup_clip_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_markup_clip_tests PRIVATE cxx_std_20)
+    add_test(NAME markup_clip COMMAND aiverse_markup_clip_tests)
+    set_tests_properties(markup_clip PROPERTIES LABELS "MARKUP")
+endif()
+
+# MARKUP repro bundle: deterministic replay to the marked frame, with developer
+# edits authored by MarkupEdits and applied by the LivePatch Object owner.
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_markup_repro_tests tests/markup/markup_repro.cpp)
+    target_include_directories(aiverse_markup_repro_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_compile_features(aiverse_markup_repro_tests PRIVATE cxx_std_20)
+    target_link_libraries(aiverse_markup_repro_tests PRIVATE aiverse_game aiverse_fps)
+    add_test(NAME markup_repro COMMAND aiverse_markup_repro_tests)
+    set_tests_properties(markup_repro PROPERTIES LABELS "MARKUP")
 endif()
 
 # MARKUP native opaque replay acceptance on the production Renderer3D/PRISMA.

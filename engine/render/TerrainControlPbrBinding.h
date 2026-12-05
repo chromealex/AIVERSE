@@ -179,7 +179,7 @@ struct alignas(16) TerrainControlPbrUniforms {
     std::array<std::array<float,4>,32> palette{};
     std::array<int32_t,4> control{}; // window origin X/Z cells, side, spacing cm
     std::array<int32_t,4> origin{}; // render origin cell X/Z and local phase cm
-    std::array<uint32_t,4> flags{}; // outside control word, used slot mask, reserved
+    std::array<uint32_t,4> flags{}; // outside control word, used slot mask, stochastic tiling slot mask, reserved
     std::array<float,4> params{}; // blend contrast, base/normal/height last mip
 };
 static_assert(sizeof(TerrainControlPbrUniforms)==576);
@@ -257,7 +257,7 @@ inline TerrainControlPbrLease prepareTerrainControlPbr(gfx::Device& d,const Terr
     const auto cellZ=terrain::terrainControlFloorDiv(origin.z,source.spacingCm());
     u.origin={int32_t(cellX),int32_t(cellZ),int32_t(terrain::terrainControlMod(origin.x,source.spacingCm())),
               int32_t(terrain::terrainControlMod(origin.z,source.spacingCm()))};
-    u.flags={source.defaultWord(),palette->usedMask,0,0};
+    u.flags={source.defaultWord(),palette->usedMask,palette->stochasticMask,0};
     u.params={heightBlendStrength,
         float(terrainControlTextureResource(resources,assets->arrays.baseAo)->mipLevels-1),
         float(terrainControlTextureResource(resources,assets->arrays.normalRoughness)->mipLevels-1),

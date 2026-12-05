@@ -27,6 +27,7 @@ static_assert(sizeof(TerrainControlMaterialGpuSlot)==16);
 struct TerrainControlResolvedPalette {
     std::array<TerrainControlMaterialGpuSlot,32> slots{};
     uint32_t usedMask=0;
+    uint32_t stochasticMask=0; // slots with TerrainMaterialSlot::stochasticTiling
 };
 
 inline const gfx::TextureResourceInfo* terrainControlTextureResource(
@@ -75,6 +76,7 @@ inline std::optional<TerrainControlResolvedPalette> resolveTerrainControlPalette
         out.slots[i].values={float(match->layers.baseAo),float(match->layers.normalRoughness),
                              float(match->layers.height),float(palette[i]->repeatCm)};
         out.usedMask|=uint32_t(1)<<i;
+        if(palette[i]->stochasticTiling)out.stochasticMask|=uint32_t(1)<<i;
     }
     return out;
 }

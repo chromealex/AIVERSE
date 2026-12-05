@@ -11,6 +11,7 @@
 #include "engine/render/StaticGeometryReport.h"
 #include "apps/editor/core/LightBakeCapture.h"
 #include "engine/render/LightmapUv.h"
+#include "apps/studio-native/StudioProjectAssetPath.h"
 #include <future>
 #include "engine/view/MaterialLibraryFiles.h"
 #include "engine/view/AppearanceAuthoringService.h"
@@ -691,19 +692,7 @@ std::vector<std::string> StudioScene::takeFinishedThumbnails() {
     return std::exchange(thumbShared_->done,{});
 }
 static std::filesystem::path previewAssetPath(const std::filesystem::path& root,const std::string& name) {
-    namespace fs=std::filesystem;
-    const fs::path rel(name);
-    if(name.empty()||name.size()>512||rel.is_absolute()||rel.has_root_name())return {};
-    fs::path file=root;
-    for(const auto& part:rel){
-        if(part.empty()||part=="."||part=="..")return {};
-        file/=part;
-        std::error_code ec;
-        if(fs::is_symlink(fs::symlink_status(file,ec))||ec)return {};
-    }
-    std::error_code ec;
-    if(!fs::is_regular_file(file,ec))return {};
-    return file;
+    return studioProjectAssetPath(root,name);
 }
 static bool readPreviewAsset(const std::filesystem::path& root,const std::string& name,std::string& out) {
     namespace fs=std::filesystem;
@@ -1027,7 +1016,7 @@ void StudioScene::syncDocumentModels(
     // Without a content/ folder only procedural RTS shapes can be shown.
     const bool contentOk=fs::is_directory(root) && !fs::is_symlink(fs::symlink_status(root));
     // The proxy list is the authoritative list of actual document objects.
-    // Only existing, explicitly authored content/ model paths are accepted.
+    // Only existing, explicitly authored project-relative model paths are accepted.
     const auto& entities=doc.data.entities;
     std::set<std::string> active;
     {
@@ -1058,22 +1047,14 @@ void StudioScene::syncDocumentModels(
     }
     // Model loaders may request .bin, textures, MTL beside the model.
     // Resolve each request with the same root/symlink checks.
-    auto read=[&,root](const std::string& name,std::string& out)->bool {
-        if (name.rfind("content/",0)!=0 || name.size()>512) return false;
+    // Same project-relative roots as the game's model reader (models/, content/,
+    // ...); every request resolves through the shared no-escape resolver.
+    auto read=[&](const std::string& name,std::string& out)->bool {
         if(strictPreviewAssets_&&!previewAssetVersions_.observe(project,name)){
             failAsset(name,"Model dependency changed or is unsafe");return false;
         }
-        const fs::path rel(name.substr(8));
-        if (rel.empty() || rel.is_absolute()) return false;
-        fs::path file=root;
-        for(const auto& part:rel) {
-            if(part.empty()||part=="."||part=="..") return false;
-            file/=part;
-            std::error_code ec;
-            const auto st=fs::symlink_status(file,ec);
-            if(ec || fs::is_symlink(st)) return false;
-        }
-        if (!fs::is_regular_file(file)) return false;
+        const auto file=studioProjectAssetPath(project,name);
+        if (file.empty()) return false;
         std::error_code sizeError;
         const auto bytes=fs::file_size(file,sizeError);
         if (sizeError || bytes>256ull*1024ull*1024ull) return false;
@@ -1218,12 +1199,12 @@ void StudioScene::syncDocumentModels(
                                      entity.owner==0 ? render::float3{.62f,.64f,.66f} : render::float3{.85f,.7f,.25f};
             continue;
         }
-        // Never load project-root arbitrary files or external paths.
+        // Never load paths that escape the project (absolute, .., symlinks).
         // Empty and built-in assets are handled by the ordinary proxy/primitive
         // draw path, not by the external model streamer.
-        if (!contentOk || path.rfind("content/",0)!=0 || path.size()>512) {
-            if(!path.empty()&&path!="builtin:cube"&&path!="builtin:sphere")
-                failAsset(path,"Model path is outside supported project content");
+        if (path.empty()||path=="builtin:cube"||path=="builtin:sphere") continue;
+        if (!studioProjectAssetNameOk(path)) {
+            failAsset(path,"Model path is outside the project");
             continue;
         }
         auto checked=checkedFiles.find(path);
@@ -1232,20 +1213,10 @@ void StudioScene::syncDocumentModels(
                                      !previewAssetVersions_.observe(project,path+".wind.json"))){
                 failAsset(path,"Model generation changed or path is unsafe");continue;
             }
-            // nullopt: rejected path (outside content/, symlink, missing file).
+            // nullopt: rejected path (escapes the project, symlink, missing file).
             std::optional<fs::file_time_type> result;
-            const fs::path relativePath(path.substr(8));
-            bool allowed=!relativePath.empty() && !relativePath.is_absolute();
-            fs::path current=root;
-            if (allowed) for (const auto& segment:relativePath) {
-                if (segment.empty() || segment=="." || segment=="..") {allowed=false;break;}
-                current/=segment;
-                std::error_code ec;
-                const auto status=fs::symlink_status(current,ec);
-                if (ec || fs::is_symlink(status)) {allowed=false;break;}
-            }
-            std::error_code regularError;
-            if (allowed && fs::is_regular_file(current,regularError)) {
+            const fs::path current=studioProjectAssetPath(project,path);
+            if (!current.empty()) {
                 std::error_code modifiedError;
                 auto modified=fs::last_write_time(current,modifiedError);
                 if (!modifiedError) {

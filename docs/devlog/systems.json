@@ -1614,7 +1614,14 @@
         "Масштабировать эффекты под GPU — от слабых телефонов до Apple Silicon."
       ],
       "roadmap": [
-        {"status":"in-progress","title":"Устранить метрический повтор карт гравия","titleEn":"Remove the tile-period response of sediment PBR maps"},
+        {
+          "id": "sediment-stochastic-tiling",
+          "status": "in-progress",
+          "title": "Устранить метрический повтор карт гравия",
+          "titleEn": "Remove the tile-period response of sediment PBR maps",
+          "text": "Общий стохастический тайлинг для повторяющихся карт земли: решётка мельче одной плитки, поворот и сдвиг на каждом узле, смешивание с сохранением контраста. Включается на слоях земли (game.json, MCP terrain_layer_tiling, панель «Рельеф» в Studio) и на слотах палитры TerraWeave. На кадре Metal сходство изображения через одну плитку упало с 0,86–0,91 у прежнего детайла до 0,07 и ниже, контраст почти не изменился. Впереди: проверка на Vulkan, GL, WebGL и Android и замер времени на GPU.",
+          "textEn": "Shared stochastic tiling for repeating ground maps: a lattice finer than one tile, a rotation and shift per site, and a contrast-preserving blend. It is enabled per ground layer (game.json, MCP terrain_layer_tiling, the Studio Terrain panel) and per TerraWeave palette slot. In a Metal frame the similarity one tile away dropped from 0.86–0.91 with the old detile to 0.07 or less, with contrast nearly unchanged. Still ahead: checks on Vulkan, GL, WebGL and Android and a GPU time measurement."
+        },
         {
           "status": "done",
           "date": "2026-11-18",
@@ -3019,6 +3026,28 @@
           "textEn": "Regions own entities by stable ID. Groups transfer atomically, and recovery preserves links between their members.",
           "status": "done",
           "date": "2026-11-25"
+        },
+        {
+          "id": "world-region-residency",
+          "status": "in-progress",
+          "title": "Бесшовные переходы между регионами большого мира",
+          "titleEn": "Seamless region transitions in a large persistent world",
+          "titleZhCN": "大型持久世界中的无缝区域切换",
+          "titleJa": "大規模な永続ワールドでのシームレスなリージョン移行",
+          "titleKo": "대규모 영구 월드의 끊김 없는 지역 전환",
+          "titleEs": "Transiciones de región sin cortes en un mundo persistente grande",
+          "titlePtBR": "Transições de região contínuas em um grande mundo persistente",
+          "titleDe": "Nahtlose Regionswechsel in einer großen persistenten Welt",
+          "titleFr": "Transitions de région sans coupure dans un grand monde persistant",
+          "text": "Когда рядом с регионом никого нет, его предметы и стоящий транспорт сохраняются и выгружаются, а при приближении игрока возвращаются в прежнем состоянии. Коллизия и боты подгружаются заранее, поэтому переезд через границы идёт без остановки. На Mac проверена езда через границы регионов, с готовыми и с подгружаемыми регионами: после стартовой загрузки ни одного пропущенного тика, а состояние на каждом тике совпадает с миром, где все регионы загружены. Настройка доступна через MCP и Studio. Впереди: другие платформы, замеры скорости и пример в проекте.",
+          "textEn": "When nobody is near a region, its items and parked vehicles are saved and unloaded, and they return unchanged when a player approaches. Collision and bots load ahead of time, so driving across boundaries never stops the game. On Mac, driving across region boundaries was checked with ready and with streamed regions: after the start-up load no tick was refused, and the state on every tick matches a world with all regions loaded. Settings are available through MCP and Studio. Still ahead: other platforms, performance measurements and a project example.",
+          "textZhCN": "当区域附近没有人时，其中的物品和停放的载具会被保存并卸载；玩家靠近时它们会原样恢复。碰撞和机器人会提前加载，因此跨越边界行驶不会让游戏停顿。 已在 Mac 上验证跨区域边界行驶（区域预先就绪或流式加载）：启动加载完成后没有任何被拒绝的 tick，且每个 tick 的状态都与所有区域均已加载的世界一致。可通过 MCP 和 Studio 进行设置。后续：其他平台、性能测量和项目示例。",
+          "textJa": "リージョンの近くに誰もいないとき、アイテムと停車中の車両は保存されてアンロードされ、プレイヤーが近づくと元の状態で戻ります。コリジョンとボットは先読みされるため、境界をまたいで走ってもゲームは止まりません。 Mac で、準備済みリージョンとストリーミングされるリージョンの両方で境界をまたぐ走行を確認しました。起動時の読み込み後に拒否されたティックはなく、各ティックの状態はすべてのリージョンを読み込んだワールドと一致します。設定は MCP と Studio から行えます。今後：他のプラットフォーム、性能計測、プロジェクトのサンプル。",
+          "textKo": "지역 근처에 아무도 없으면 아이템과 주차된 차량이 저장되고 언로드되며, 플레이어가 다가오면 그대로 돌아옵니다. 충돌과 봇은 미리 로드되므로 경계를 넘어 달려도 게임이 멈추지 않습니다. Mac에서 준비된 지역과 스트리밍되는 지역 모두에서 지역 경계를 넘는 주행을 확인했습니다. 시작 로드 이후 거부된 틱은 없었고, 매 틱의 상태가 모든 지역이 로드된 월드와 일치합니다. 설정은 MCP와 Studio에서 할 수 있습니다. 남은 작업: 다른 플랫폼, 성능 측정, 프로젝트 예제.",
+          "textEs": "Cuando no hay nadie cerca de una región, sus objetos y vehículos aparcados se guardan y descargan, y vuelven sin cambios cuando se acerca un jugador. La colisión y los bots se cargan por adelantado, así que cruzar fronteras nunca detiene la partida. En Mac se comprobó la conducción a través de fronteras de región, con regiones listas y con regiones en streaming: tras la carga inicial no se rechazó ningún tick, y el estado de cada tick coincide con un mundo con todas las regiones cargadas. La configuración está disponible desde MCP y Studio. Pendiente: otras plataformas, mediciones de rendimiento y un ejemplo de proyecto.",
+          "textPtBR": "Quando ninguém está perto de uma região, seus itens e veículos estacionados são salvos e descarregados, e voltam inalterados quando um jogador se aproxima. Colisão e bots são carregados antecipadamente, então atravessar fronteiras nunca pausa o jogo. No Mac, a condução através das fronteiras de região foi verificada com regiões prontas e com regiões carregadas por streaming: após o carregamento inicial nenhum tick foi recusado, e o estado de cada tick coincide com um mundo com todas as regiões carregadas. A configuração está disponível pelo MCP e pelo Studio. Pendente: outras plataformas, medições de desempenho e um exemplo de projeto.",
+          "textDe": "Ist niemand in der Nähe einer Region, werden ihre Gegenstände und abgestellten Fahrzeuge gespeichert und entladen; nähert sich ein Spieler, kehren sie unverändert zurück. Kollision und Bots werden vorab geladen, sodass das Überfahren von Grenzen das Spiel nie anhält. Auf dem Mac wurde das Fahren über Regionsgrenzen geprüft, mit bereitstehenden und mit gestreamten Regionen: Nach dem Startladen wurde kein Tick abgewiesen, und der Zustand jedes Ticks stimmt mit einer Welt überein, in der alle Regionen geladen sind. Einstellbar über MCP und Studio. Noch offen: weitere Plattformen, Leistungsmessungen und ein Projektbeispiel.",
+          "textFr": "Quand personne n’est près d’une région, ses objets et véhicules garés sont sauvegardés et déchargés, puis reviennent à l’identique quand un joueur approche. La collision et les bots sont chargés à l’avance : traverser les frontières n’interrompt jamais la partie. Sur Mac, la conduite à travers les frontières de région a été vérifiée avec des régions prêtes et avec des régions chargées en streaming : après le chargement initial, aucun tick n’a été refusé, et l’état de chaque tick correspond à un monde où toutes les régions sont chargées. Le réglage est disponible via MCP et Studio. Reste à faire : autres plateformes, mesures de performance et un exemple de projet."
         }
       ],
       "core": true,
@@ -3568,8 +3597,8 @@
           "id": "aiverse-markup",
           "title": "MARKUP — визуальные задачи агентам",
           "titleEn": "MARKUP — visual feedback for agents",
-          "text": "Разметка игрового кадра с привязкой к контексту движка и передачей задач агенту.",
-          "textEn": "Annotate a game frame with engine context and hand off feedback to an agent.",
+          "text": "Разметка игрового кадра с привязкой к контексту движка и передачей задач агенту. В Debug-сборке с мостом к агенту разработчик теперь может на паузе выбрать отмеченный объект и поменять его поля с предпросмотром, принятием и откатом. Тесты проходят на Mac; запуск в собранном клиенте и на устройствах впереди.",
+          "textEn": "Annotate a game frame with engine context and hand off feedback to an agent. In a Debug build with the agent bridge a developer can now pick the marked object while paused and change its fields with preview, accept and rollback. Tests pass on Mac; runs in a packaged client and on devices are still ahead.",
           "status": "in-progress"
         },
         {
@@ -3578,8 +3607,8 @@
           "target": null,
           "title": "Пакет воспроизведения для замечания MARKUP",
           "titleEn": "MARKUP repro bundle",
-          "text": "К замечанию прикладываются снимок состояния ECS и журнал ввода, чтобы агент мог воспроизвести ситуацию из кадра.",
-          "textEn": "A feedback item carries an ECS state snapshot and an input log, so an agent can reproduce the situation in the frame."
+          "text": "К замечанию прикладываются снимок состояния ECS и журнал ввода, чтобы агент мог воспроизвести ситуацию из кадра. Уже есть: по согласию пользователя к пакету замечания добавляется запись партии от начала до отмеченного кадра (с принятыми правками) и её описание; при воспроизведении в Debug-клиенте запись останавливается на этом тике и сверяет контрольную сумму. Тесты проходят на Mac; воспроизведение без окна пока не поддерживается.",
+          "textEn": "A feedback item carries an ECS state snapshot and an input log, so an agent can reproduce the situation in the frame. Already there: with the user's consent the bundle gets a replay of the match from its start to the marked frame (accepted edits included) and its description; played back in a Debug client, it stops at that tick and checks the checksum. Tests pass on Mac; headless playback is not supported yet."
         },
         {
           "id": "markup-pixel-ownership",
@@ -3596,8 +3625,8 @@
           "target": null,
           "title": "MARKUP: кадр производительности",
           "titleEn": "MARKUP performance frame",
-          "text": "К замечанию можно приложить данные о времени кадра и нагрузке в момент захвата.",
-          "textEn": "A feedback item can include frame timing and load data from the moment of capture."
+          "text": "К замечанию можно приложить данные о времени кадра и нагрузке в момент захвата. Уже есть: время разделов рендера на CPU, число вызовов отрисовки, время проходов на GPU для Metal и сколько пикселей и отрисовок приходится на каждый объект в отмеченной области. Перерисовка пикселей пока не измеряется, другие графические API показывают «нет данных».",
+          "textEn": "A feedback item can include frame timing and load data from the moment of capture. Already there: CPU render section times, draw calls, GPU pass times on Metal, and how many pixels and draws each object in the marked region takes. Overdraw is not measured yet; other graphics APIs report no data."
         },
         {
           "id": "markup-clip",
@@ -3605,8 +3634,8 @@
           "target": null,
           "title": "MARKUP: короткий клип 3–5 секунд",
           "titleEn": "MARKUP 3–5 second clip",
-          "text": "Вместе с кадром сохраняются несколько секунд перед ним, чтобы было видно, как возникла проблема.",
-          "textEn": "A few seconds before the frame are kept with it, so the feedback shows how the problem appeared."
+          "text": "Вместе с кадром сохраняются несколько секунд перед ним, чтобы было видно, как возникла проблема. Уже есть: запись по желанию (F10 или кнопка в панели) держит последние 4 секунды в уменьшенном виде, до 15 кадров в секунду и до 480 пикселей по длинной стороне, и в MARKUP можно выбрать любой из этих кадров и разметить его. Тесты проходят на Mac. Впереди: передача самого клипа агенту, проверка в собранном клиенте и на устройствах.",
+          "textEn": "A few seconds before the frame are kept with it, so the feedback shows how the problem appeared. Already there: optional recording (F10 or a panel button) keeps the last 4 seconds at reduced size, up to 15 frames per second and up to 480 pixels on the longer side, and in MARKUP any of these frames can be picked and annotated. Tests pass on Mac. Still ahead: sending the clip itself to an agent, and checks in a packaged client and on devices."
         },
         {
           "id": "markup-studio",
@@ -3623,8 +3652,8 @@
           "target": null,
           "title": "История замечаний MARKUP и экспорт в GitHub",
           "titleEn": "MARKUP feedback history and GitHub issue export",
-          "text": "Замечания собираются в ветку обсуждения: замечание, патчи, ответы устройства, правка проекта, коммит и сборка. Эта история уже доступна агенту через MCP; выгрузка замечания в задачу GitHub впереди.",
-          "textEn": "Feedback items form a thread: the feedback, patches, device receipts, the project change, the commit and the build. Agents can already read this history through MCP; exporting an item as a GitHub issue is still ahead."
+          "text": "Замечания собираются в ветку обсуждения: замечание, патчи, ответы устройства, правка проекта, коммит и сборка. Эта история уже доступна агенту через MCP, а в самой сборке показана история правок текущего запуска с их исходом и переходом в проект. Выгрузка замечания в задачу GitHub и сохранение истории между запусками впереди.",
+          "textEn": "Feedback items form a thread: the feedback, patches, device receipts, the project change, the commit and the build. Agents can already read this history through MCP, and the build itself shows this run's edit history with each outcome and how it carries over into the project. Exporting an item as a GitHub issue and keeping the history between runs are still ahead."
         },
         {
           "id": "markup-redaction",
@@ -3632,8 +3661,8 @@
           "target": null,
           "title": "MARKUP: скрытие личных данных",
           "titleEn": "MARKUP redaction",
-          "text": "Перед отправкой агенту или в GitHub из кадра, текста и вложений убираются личные данные.",
-          "textEn": "Private data is removed from the frame, text and attachments before they go to an agent or to GitHub."
+          "text": "Перед отправкой агенту или в GitHub из кадра, текста и вложений убираются личные данные. Уже есть: закрашивание прямоугольников на кадре, замена заданных слов, локальных путей и адресов почты в тексте перед копированием, сохранением и отправкой. Замена в тексте находит не все секреты, поэтому перед отправкой стоит проверить предпросмотр. Тесты проходят на Mac.",
+          "textEn": "Private data is removed from the frame, text and attachments before they go to an agent or to GitHub. Already there: painting over rectangles on the frame, and replacing given words, local paths and e-mail addresses in the text before copying, saving and sending. Text scrubbing cannot catch every secret, so review the preview before sending. Tests pass on Mac."
         },
         {
           "id": "studio-preview-sessions",

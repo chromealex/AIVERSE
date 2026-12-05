@@ -3329,6 +3329,7 @@ void Renderer3D::captureMarkupOpaque(const gfx::PassDesc& mainPass,int w,int h) 
     uint64_t cost=0;
     if(!macro::selectedOpaqueReplayCost(*dev_,commands,cost)||cost>8192)return;
     std::vector<markup::PixelOwner> owners;
+    std::vector<std::uint32_t> draws;
     std::map<std::uint64_t,std::uint32_t> tokens;
     bool meshes=false;
     for(const auto& command:commands) {
@@ -3342,9 +3343,9 @@ void Renderer3D::captureMarkupOpaque(const gfx::PassDesc& mainPass,int w,int h) 
         const auto& item=modelItems_[command.sourceSlot];
         if(!item.markupEntity)continue;
         if(std::uint32_t(*item.markupEntity)==UINT32_MAX)return;
-        if(tokens.count(*item.markupEntity))continue;
+        if(auto t=tokens.find(*item.markupEntity);t!=tokens.end()){++draws[t->second-1];continue;}
         if(owners.size()>=markup::PixelOwnership::MaxOwners)return;
-        owners.push_back({request.world,*item.markupEntity});
+        owners.push_back({request.world,*item.markupEntity});draws.push_back(1);
         tokens.emplace(*item.markupEntity,std::uint32_t(owners.size()));
     }
     if(owners.empty())return;
@@ -3406,7 +3407,8 @@ void Renderer3D::captureMarkupOpaque(const gfx::PassDesc& mainPass,int w,int h) 
             });
     }
     if(encoded)markupOpaqueResult_=markup::OpaqueMetadataReadback::schedule(*dev_,
-        {request.epoch,serial,std::uint32_t(w),std::uint32_t(h)},std::move(owners),meta,mainPass.depthTarget);
+        {request.epoch,serial,std::uint32_t(w),std::uint32_t(h)},std::move(owners),meta,mainPass.depthTarget,
+        std::move(draws));
 }
 #endif
 

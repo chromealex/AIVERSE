@@ -1,0 +1,11 @@
+{
+  "sha": "85a5a8c84a6f96e8441fca808072a75857fd4faf",
+  "argv": [
+    "bash",
+    "-c",
+    "set -o pipefail; ctest --test-dir \"$STP_BD\" -R \"^(stochastic_tile|stochastic_tile_glsl|stochastic_tile_metal_compile|stochastic_tile_frame|terrain_control_map)$\" --output-on-failure -V -j 1 2>&1 | sed -e \"s#$STP_BD#\\$BUILD_ROOT#g\" -e \"s#$PWD#.#g\" -e \"s#$HOME#~#g\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/sediment-tiling-mac-stage1b.log.txt",
+  "sha256": "04e6ef42efca9f925bf8a5eb46f490f84dd9b0c97663934bfe5931877cc53e34"
+}

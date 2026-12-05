@@ -3,6 +3,7 @@
 namespace aiverse::actor {
 void ActorHost::setContentReader(world::AssetReader reader) {
     streamedCollision_.reset();
+    residencyWarm_=false;
     navigationCollisionRevision_=UINT64_MAX;
     navigationReadinessError_.clear();
     collisionAdmissionError_.clear();
@@ -68,9 +69,37 @@ bool ActorHost::readyToStep(Simulation& sim) {
     // Collision assets must be present before deriving the bot navigation
     // meshes. Waiting happens before the authoritative tick consumes any
     // command, RNG or gameplay state (Simulation::step/readyToStep).
+    // Residency (W1.40b): a parked region about to wake needs its collision
+    // before the tick; regions ahead of movement and the next wake ring are
+    // prefetched, never waited for, so crossing a boundary does not pause.
+    std::vector<world::Bounds> prefetch;
+    if(residencyRadius_) {
+        for(const auto cell:residencyWakeCells(view,residencyRadius_))regions.push_back(residencyCellBounds(cell));
+        for(const auto cell:residencyWakeCells(view,uint64_t(residencyRadius_)+2))prefetch.push_back(residencyCellBounds(cell));
+        // One second of travel ahead plus a 64 m margin all around, so a
+        // stationary start can accelerate without reaching unloaded cells.
+        const Fixed ahead=Fixed::fromInt(1);
+        const Fixed reach=radius+64_fx;
+        const Vec3 extent{reach,reach,reach};
+        forEachCharacter(view,[&](ConstCharacterRef actor){
+            const Vec3 p=actor.pos+actor.velocity*ahead;
+            prefetch.push_back({p-extent,p+extent});
+        });
+        for(const auto& vehicle:cars){
+            const Vec3 p=vehicle.pos+vehicle.velocity*ahead;
+            prefetch.push_back({p-extent,p+extent});
+        }
+    }
     if(!streamedCollision_->canFitRegions(regions,&collisionAdmissionError_))
         return false;
-    if(!streamedCollision_->prepareRegions(regions))return false;
+    // Start gate: the first tick waits for the prefetch ring as well (when it
+    // fits), so the first seconds of play never stop at a region boundary.
+    if(residencyRadius_ && !residencyWarm_ && !prefetch.empty()) {
+        std::vector<world::Bounds> all(regions);
+        all.insert(all.end(),prefetch.begin(),prefetch.end());
+        if(streamedCollision_->canFitRegions(all)){regions=std::move(all);prefetch.clear();}
+    }
+    if(!streamedCollision_->prepareRegions(regions,prefetch))return false;
     if(botHost_ && navigationCollisionRevision_!=streamedCollision_->revision()) {
         std::string error;
         if(!rebuildBotNavigation(&error)) {
@@ -82,6 +111,7 @@ bool ActorHost::readyToStep(Simulation& sim) {
     }
     if(const auto* moves=sim.world().resourceConst<world::RegionMoveRequests>())
         admittedRegionMoves_=moves->destinations;
+    if(residencyRadius_)residencyWarm_=true;
     return true;
 }
 }

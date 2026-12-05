@@ -27,6 +27,11 @@ public:
     ~CollisionStream();
     // Must be called before advancing a simulation tick. False means wait, never simulate holes.
     bool prepareRegions(std::span<const Bounds> regions,size_t requests=4,size_t publications=4);
+    // Same gate for `required`; `prefetch` regions are also kept resident and
+    // requested when the union fits the budget, but are never waited for.
+    // Lets a host load the next regions ahead of movement without a pause.
+    bool prepareRegions(std::span<const Bounds> required,std::span<const Bounds> prefetch,
+                        size_t requests=4,size_t publications=4);
     // Pure preflight for simultaneously pinned gameplay collision regions.
     // Returns false immediately when their reservations cannot fit at once;
     // waiting/retrying async I/O cannot resolve an impossible budget.

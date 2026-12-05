@@ -1,0 +1,46 @@
+{
+  "id": "2026-12-05-prisma-sediment-stochastic-tiling",
+  "date": "2026-12-05",
+  "system": "prisma",
+  "branch": "main",
+  "status": "in-progress",
+  "title": "Гравий без сетки: стохастический тайлинг убирает повтор текстуры земли",
+  "titleEn": "Gravel without a grid: stochastic tiling removes ground texture repetition",
+  "summary": "Повторяющаяся текстура гравия на большой площади больше не складывается в заметную сетку. Каждый слой земли можно переключить на стохастический тайлинг: на кадре Metal сходство изображения с самим собой через одну плитку упало с 0,86–0,91 у прежнего способа до 0,07 и ниже.",
+  "summaryEn": "A repeating gravel texture across a large area no longer forms a visible grid. Each ground layer can switch to stochastic tiling: in a Metal frame the image's similarity to itself one tile away dropped from 0.86–0.91 with the old method to 0.07 or less.",
+  "body": [
+    "Плитку текстуры теперь разбивает решётка мельче одной плитки: в каждом её узле образец поворачивается и сдвигается, а соседние узлы смешиваются так, чтобы контраст не терялся. Один и тот же код работает в шейдерах Metal, Vulkan и GL и в расчётах на CPU, поэтому рельеф TerraWeave и слои земли игровых карт выглядят одинаково.",
+    "Режим включается отдельно для каждого слоя: в game.json, через MCP (terrain_layer_tiling), на панели «Рельеф» в Studio и на слотах палитры TerraWeave. Он доступен на высоком уровне качества; без него слой рисуется по-прежнему."
+  ],
+  "bodyEn": [
+    "A lattice finer than one tile now breaks up the texture tile: at each site the sample is rotated and shifted, and neighbouring sites are blended so that contrast is kept. The same code runs in the Metal, Vulkan and GL shaders and in CPU code, so TerraWeave terrain and the ground layers of game maps look the same.",
+    "The mode is enabled per layer: in game.json, over MCP (terrain_layer_tiling), in the Studio Terrain panel and on TerraWeave palette slots. It is available at the high quality tier; without it a layer renders as before."
+  ],
+  "verified": "Кадры 1280×720 сняты на Mac (Metal) с рабочим шейдером рельефа, камера на высоте 1,6 м, плитка 0,5 м. Сходство через одну плитку измерено в трёх полосах дальности: без детайла 0,81–1,00, прежний детайл 0,75–0,91, стохастический тайлинг от −0,004 до 0,07, при этом контраст почти такой же, как без детайла. Все 18 вариантов шейдера Metal собираются.",
+  "verifiedEn": "1280×720 frames captured on a Mac (Metal) with the production terrain shader, camera 1.6 m high, 0.5 m tile. Similarity one tile away was measured in three distance bands: no detile 0.81–1.00, old detile 0.75–0.91, stochastic tiling −0.004 to 0.07, while contrast stays close to the no-detile frame. All 18 Metal shader variants compile.",
+  "limits": "На Vulkan, GL, WebGL и Android не запускалось, время на GPU не измерено. Панель Studio в живой сессии не проверялась. Веб-демо пока нет.",
+  "limitsEn": "Not run on Vulkan, GL, WebGL or Android, and GPU time was not measured. The Studio panel was not checked in a live session. No web demo yet.",
+  "links": [
+    {
+      "title": "Terrain skill",
+      "href": "skills/world/aiverse-terrain/SKILL.md"
+    }
+  ],
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-05-prisma-sediment-stochastic-tiling/01-legacy.jpg",
+      "caption": "Прежний детайл: на гравии вдаль видна сетка плиток",
+      "captionEn": "The old detile: a grid of tiles shows on the gravel into the distance"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-05-prisma-sediment-stochastic-tiling/02-stochastic.jpg",
+      "caption": "Стохастический тайлинг: тот же гравий без сетки, почти с тем же контрастом",
+      "captionEn": "Stochastic tiling: the same gravel with no grid and nearly the same contrast"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-05-prisma-sediment-stochastic-tiling/03-plain.jpg",
+      "caption": "Для сравнения: плитка без всякого детайла",
+      "captionEn": "For comparison: the tile with no detile at all"
+    }
+  ]
+}

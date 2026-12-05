@@ -10,6 +10,7 @@
 #include "engine/platform/ContentReader.h"
 #include "engine/world/WorldPersistenceDiagnostics.h"
 #include "engine/world/SimulationLod.h"
+#include "engine/world/RegionResidencyConfig.h"
 #include <filesystem>
 #include <charconv>
 #include <fstream>
@@ -197,8 +198,45 @@ void registerWorldPersistenceOps(Workspace& ws){
             return world::simulationLodConfigJson(world::readSimulationLod(p["config"]));
         }});
 
+    // Region residency (rules.regionOwnership.residency): same pattern as
+    // simulation LOD; the native host adopts it at setup after a restart.
+    ws.registerOp({"world_region_residency_get","Inspect the authored region residency policy (parking of loot and resting vehicles far from observers); does not claim live adoption.",
+        Json::parse(R"({"type":"object","properties":{},"additionalProperties":false})"),[&ws](const Json&){
+            if(ws.project.dir.empty())throw std::runtime_error("open a project first");
+            Json result=world::regionResidencyConfigJson(world::readRegionResidency(ws.project.rulesJson["regionOwnership"]));
+            result.set("ownership",Json::fromBool(ws.project.rulesJson.has("regionOwnership")));
+            result.set("requiresRestart",Json::fromBool(true));
+            return result;
+        }});
+    ws.registerOp({"world_region_residency_validate","Validate a region residency configuration {enabled,radius,maxTransitionsPerTick} with the shared native parser; no mutation.",
+        Json::parse(R"({"type":"object","required":["config"],"properties":{"config":{"type":"object"}},"additionalProperties":false})"),[](const Json& p){
+            if(!p["config"].isObject())throw std::runtime_error("config object required");
+            return world::regionResidencyConfigJson(world::readRegionResidencyConfig(p["config"]));
+        }});
+
     using Operation=std::function<Json(const SavedProject&,const Json&,Control*)>;
     auto jobs=std::make_shared<WorldOperatorJobs>();
+    ws.registerOp({"world_region_residency_set","Validate and save the region residency policy (enables region ownership). Requires a restarted simulation; changing rules can invalidate existing world saves.",
+        Json::parse(R"({"type":"object","required":["config","expected"],"properties":{"config":{"type":"object"},"expected":{"type":"object"}},"additionalProperties":false})"),[&ws,jobs](const Json& p){
+            if(ws.project.dir.empty())throw std::runtime_error("open a project first");
+            if(jobs->occupied())throw std::runtime_error("world job slot occupied; poll/release it first");
+            if(!p["config"].isObject()||!p["expected"].isObject())throw std::runtime_error("config and expected objects required");
+            const auto previous=world::readRegionResidency(ws.project.rulesJson["regionOwnership"]);
+            if(!(previous==world::readRegionResidencyConfig(p["expected"])))
+                throw std::runtime_error("region residency settings changed; reload before saving");
+            const auto next=world::readRegionResidencyConfig(p["config"]);
+            // Disabling keeps plain region ownership only where it was authored.
+            if(next.enabled || ws.project.rulesJson.has("regionOwnership")) {
+                Json args=Json::object();args.set("path",Json::string("regionOwnership"));
+                args.set("value",world::regionOwnershipRulesJson(next));
+                const auto result=ws.call("rules_set",args,"editor");
+                if(result.has("error"))throw std::runtime_error(result.getStr("error"));
+            }
+            Json out=world::regionResidencyConfigJson(next);
+            out.set("ownership",Json::fromBool(ws.project.rulesJson.has("regionOwnership")));
+            out.set("requiresRestart",Json::fromBool(true));
+            return out;
+        }});
     ws.registerOp({"world_simulation_lod_set","Validate and save authored simulation LOD policy. Requires a restarted compatible simulation; changing content can invalidate existing world saves.",
         Json::parse(R"({"type":"object","required":["config","expected"],"properties":{"config":{"type":"object"},"expected":{"type":"object"}},"additionalProperties":false})"),[&ws,jobs](const Json& p){
             if(ws.project.dir.empty())throw std::runtime_error("open a project first");
