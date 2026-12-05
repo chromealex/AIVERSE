@@ -27,7 +27,8 @@ struct RenderSettings {
     float scatterFill=0; // artistic volume-light visibility remap
     uint32_t adaptiveHotWeight=0; // 0 legacy; 1..8 fixed ray bins for functional/hybrid
     functional::ScreenQualityPolicy screenQuality{};
-    bool spatialFunctionCulling=false; // opt-in packed spatial candidate mask
+    bool spatialFunctionCulling=false; // opt-in, occupancy-gated spatial candidate mask
+    bool forceSpatialFunctionCulling=false; // diagnostic override of occupancy gate
     bool filteredContinuousLod=false; // opt-in filtered LOD 1..3
     bool filteredFirstTransition=false; // experimental: also filter the nonlinear 0..1 transition
     // Optional caller-owned state, unique to this effect/view pair.
@@ -189,7 +190,8 @@ private:
         // Header followed by contiguous std430/Metal float4 records.
         std::array<render::float4,10+functional::kMaxParts*8+functional::kSpatialRows> packed{};
         functional::SpatialIndex spatial;
-        const bool indexed=settings.spatialFunctionCulling&&functional::buildSpatialIndex(program,spatial);
+        const bool indexed=settings.spatialFunctionCulling&&functional::buildSpatialIndex(program,spatial)&&
+            (settings.forceSpatialFunctionCulling||functional::spatialIndexWorthwhile(spatial,program.count));
         const size_t transportBase=gas?7u:2u;
         const size_t headerCount=transportBase+3u;
         packed[0]={float(program.count),float(program.maskCount),float(program.globalMaskBits|(indexed?131072u:0u)|((settings.filteredContinuousLod&&(program.detailLevel>=1.f||settings.filteredFirstTransition))?65536u:0u)),program.time};
