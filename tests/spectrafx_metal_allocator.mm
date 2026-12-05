@@ -620,8 +620,11 @@ void functionalGasHybrid(gfx::Device& d){
         const auto hybrid=world(&compiled.functionalAsset,"functional + gas hybrid");
         require(pure.lit>side*side/100&&pure.peak>1,"functional fire reference visible");
         require(gas.lit>0,"gas smoke branch visible");
-        // The colocated hybrid adds the analytic fire to the same smoke integral.
-        require(hybrid.lit>=std::max(pure.lit,gas.lit)/2&&hybrid.peak>=pure.peak*.25f,
+        // The colocated hybrid adds the analytic fire to the same smoke integral:
+        // more covered pixels and emission above the unlit gas-only branch. The
+        // dense smoke source sits over the fire, so its peak is attenuated
+        // relative to the unoccluded functional reference.
+        require(hybrid.lit>gas.lit&&hybrid.lit>=pure.lit/2&&hybrid.peak>gas.peak*1.5f,
                 "functional + gas hybrid scene route draws the analytic fire");
     }
     d.destroyTexture(color);d.destroyTexture(depth);
