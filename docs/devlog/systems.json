@@ -1619,8 +1619,8 @@
           "status": "in-progress",
           "title": "Устранить метрический повтор карт гравия",
           "titleEn": "Remove the tile-period response of sediment PBR maps",
-          "text": "Общий стохастический тайлинг для повторяющихся карт земли: решётка мельче одной плитки, поворот и сдвиг на каждом узле, смешивание с сохранением контраста. Включается на слоях земли (game.json, MCP terrain_layer_tiling, панель «Рельеф» в Studio) и на слотах палитры TerraWeave. Детерминированный тест измеряет корреляцию на шаге одной плитки: у прежнего детайла 0,89, у нового около нуля.",
-          "textEn": "Shared stochastic tiling for repeating ground maps: a lattice finer than one tile, a rotation and shift per site, and a contrast-preserving blend. It is enabled per ground layer (game.json, MCP terrain_layer_tiling, the Studio Terrain panel) and per TerraWeave palette slot. A deterministic test measures the correlation at a one-tile lag: about 0.89 with the old detile, about zero with the new one."
+          "text": "Общий стохастический тайлинг для повторяющихся карт земли: решётка мельче одной плитки, поворот и сдвиг на каждом узле, смешивание с сохранением контраста. Включается на слоях земли (game.json, MCP terrain_layer_tiling, панель «Рельеф» в Studio) и на слотах палитры TerraWeave. На кадре Metal сходство изображения через одну плитку упало с 0,86–0,91 у прежнего детайла до 0,07 и ниже, контраст почти не изменился. Впереди: проверка на Vulkan, GL, WebGL и Android и замер времени на GPU.",
+          "textEn": "Shared stochastic tiling for repeating ground maps: a lattice finer than one tile, a rotation and shift per site, and a contrast-preserving blend. It is enabled per ground layer (game.json, MCP terrain_layer_tiling, the Studio Terrain panel) and per TerraWeave palette slot. In a Metal frame the similarity one tile away dropped from 0.86–0.91 with the old detile to 0.07 or less, with contrast nearly unchanged. Still ahead: checks on Vulkan, GL, WebGL and Android and a GPU time measurement."
         },
         {
           "status": "done",
