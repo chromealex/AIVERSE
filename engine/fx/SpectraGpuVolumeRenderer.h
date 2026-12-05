@@ -29,6 +29,7 @@ struct RenderSettings {
     float scatterFill=0; // artistic volume-light visibility remap
     uint32_t adaptiveHotWeight=0; // 0 legacy; 1..8 fixed ray bins for functional/hybrid
     functional::ScreenQualityPolicy screenQuality{};
+    uint32_t batchMinPrimarySteps=1; // explicit floor for batch timing feedback
     bool batchTileCulling=false; // opt-in primary-ray screen masks
     bool spatialFunctionCulling=false; // opt-in, occupancy-gated spatial candidate mask
     bool forceSpatialFunctionCulling=false; // diagnostic override of occupancy gate
@@ -41,7 +42,7 @@ struct RenderSettings {
     bool valid()const{
         if(!steps||steps>128||shadowSteps>8||pointLights.size()>4||
            !between(maxDistance,.01f,1e5f)||!between(ambient,0,10)||
-           !between(shadowDistance,0,1000)||!between(anisotropy,-.9f,.9f)||!between(scatterFill,0,1)||adaptiveHotWeight>8||!screenQuality.valid()||!timingQuality.valid())return false;
+           !between(shadowDistance,0,1000)||!between(anisotropy,-.9f,.9f)||!between(scatterFill,0,1)||adaptiveHotWeight>8||!batchMinPrimarySteps||batchMinPrimarySteps>128||!screenQuality.valid()||!timingQuality.valid())return false;
         for(const auto& light:pointLights)if(!light.valid())return false;
         return true;
     }
@@ -168,8 +169,8 @@ public:
         if(timing){
             const auto limits=timing->governor.limits(effective.steps,effective.shadowSteps,3);
             // Shared timing caps sample budgets only; source levels remain selected.
-            effective.steps=settings.screenQuality.enabled?
-                std::min(effective.steps,std::max(limits.steps,settings.screenQuality.minSteps)):limits.steps;
+            const unsigned floor=std::max(settings.batchMinPrimarySteps,settings.screenQuality.enabled?settings.screenQuality.minSteps:1u);
+            effective.steps=std::min(effective.steps,std::max(limits.steps,floor));
             effective.shadowSteps=limits.shadows;
         }
         auto* slot=acquireFunctionalSlot(true);
