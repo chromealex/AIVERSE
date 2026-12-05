@@ -4628,3 +4628,8 @@ Native CI 47436527736 on d3eae93b: 18/19 CTest, all builds and scripted fade cap
 ## 2026-12-05 • Exact GLES restore candidate
 
 Full-cycle native run 47485164712 on c36ff5ae: 36/36 capture samples, zero endpoint/recovery mean RGB difference, 48/48 actual timing submissions PASS; CTest 18/19, remaining HDR native/shader parity FAIL. Candidate uses exact same-size GLES color/depth pixel fetch in production shader and replaces the separate fallback test shader. Strict equality retained. Native rerun required; [handoff](../agent-handoffs/nereid-hdr-exact-restore-2026-12-05.md).
+
+
+## 2026-12-05 • Native GLES acceptance
+
+Source fd50b6e1, CI 47487373072: all 19 CTest, six exact transfer/restore cases, HDR LENS/PRISMA final RGB parity, 36/36 visual frames and 48/48 live measurements PASS. Restored endpoint MAE zero. Metal strict gate 4e991366 standalone CI PASS only; actual Metal, physical GPU timings, merged Mac quick gate pending. [Acceptance handoff](../agent-handoffs/nereid-governor-gles-accepted-2026-12-05.md).
