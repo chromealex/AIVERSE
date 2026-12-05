@@ -1959,6 +1959,13 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
             [this](livepatch::MaterialAddress a,const livepatch::ShaderCandidate& candidate){
                 return prepareLivePatchShader(a,candidate);
             });
+#if !defined(AIVERSE_CLIENT_NO_FX)
+    if(kind==livepatch::Kind::Effect)
+        return std::make_unique<livepatch::EffectAdapter>(
+            [this](int id,const livepatch::EffectCandidate& candidate){
+                return prepareLivePatchEffect(id,candidate);
+            });
+#endif
     if(kind!=livepatch::Kind::Material)return {};
     return std::make_unique<livepatch::MaterialAdapter>(
         [this](livepatch::MaterialAddress a)->std::optional<livepatch::MaterialState>{
@@ -1973,6 +1980,41 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
                 ?livepatch::Mutation::Done:livepatch::Mutation::Unchanged;
         });
 }
+std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchEffect(
+        int id,const livepatch::EffectCandidate& candidate) {
+#if defined(AIVERSE_CLIENT_NO_FX)
+    (void)id;(void)candidate;return {};
+#else
+    using namespace livepatch;
+    if(!canRenderPausedPresentation()||!dev_||!dev_->gpuHealthy()||
+       !gpuDeviceLease_.validFor(*dev_)||runtimeTextureTask_||livePatchAppearanceActive_)return {};
+    const auto old=fx_.particles().liveAppearanceTarget(id);
+    if(!old||!old->particles||old->publication!=candidate.publication||
+       old->version!=candidate.version||old->version>UINT64_MAX-2)return {};
+    auto* const owner=sim_.get();
+    const auto tick=owner->tick();
+    auto safe=[this,owner,tick] {
+        return livePatchAppearanceActive_&&sim_.get()==owner&&sim_->tick()==tick&&
+            canRenderPausedPresentation()&&dev_&&dev_->gpuHealthy()&&gpuDeviceLease_.validFor(*dev_);
+    };
+    auto transaction=std::make_unique<TexturePreparation>(
+        [safe]{return safe()?Preparation::Ready:Preparation::Failed;},
+        [this,id,candidate,safe] {
+            if(!safe())return Mutation::Unchanged;
+            return fx_.particles().publishLiveAppearance(id,candidate.publication,
+                candidate.version,candidate.appearance)?Mutation::Done:Mutation::Unchanged;
+        },
+        [this,id,old=*old,safe] {
+            if(!safe())return Mutation::Unchanged;
+            return fx_.particles().publishLiveAppearance(id,old.publication,old.version+1,
+                old.appearance)?Mutation::Done:Mutation::Unchanged;
+        },
+        [this]{livePatchAppearanceActive_=false;});
+    livePatchAppearanceActive_=true;
+    return transaction;
+#endif
+}
+
 std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchShader(
         livepatch::MaterialAddress a,const livepatch::ShaderCandidate& candidate) {
     using namespace livepatch;
@@ -2162,9 +2204,9 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchTexture(
     return transaction;
 }
 std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,const markup::SceneContext* scene) const {
-    if(!scene||!markup::validSceneContext(*scene,a.frame)||!canRenderPausedPresentation()||runtimeTextureTask_)return {};
+    if(!canRenderPausedPresentation()||runtimeTextureTask_)return {};
     std::vector<std::uint32_t> types;
-    for(const auto& stroke:a.strokes) {
+    if(scene&&markup::validSceneContext(*scene,a.frame))for(const auto& stroke:a.strokes) {
         const auto box=markup::bounds(stroke);
         if(!box)continue;
         for(const auto& entity:scene->candidates) {
@@ -2204,6 +2246,20 @@ std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,con
                 " "+payload.dump(-1)+"\n";
             ++count;
         }
+#if !defined(AIVERSE_CLIENT_NO_FX)
+    const auto effects=fx_.particles().liveAppearanceTargets();
+    if(!effects.empty())out+="\nLivePatch Effect targets (active CPU billboards; whole effect, not region or visibility certified):\n";
+    for(const auto& effect:effects) {
+        Json row=Json::object();row.set("publication",Json::string(std::to_string(effect.publication)));
+        row.set("version",Json::string(std::to_string(effect.version)));
+        row.set("name",Json::string(effect.name.substr(0,128)));
+        row.set("particles",Json::number(int64_t(effect.particles)));
+        Json tint=Json::array();for(float x:effect.appearance.tint)tint.push(Json::number(double(x),6));
+        row.set("tint",std::move(tint));row.set("size",Json::number(double(effect.appearance.size),6));
+        out+="effect:"+std::to_string(effect.effect)+" "+row.dump(-1)+"\n";
+        ++count;
+    }
+#endif
     if(!count)return {};
     return out;
 }
