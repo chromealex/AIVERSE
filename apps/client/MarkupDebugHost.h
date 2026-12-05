@@ -16,6 +16,7 @@
 #include "engine/markup/MarkupRepro.h"
 #include "engine/markup/MarkupRedact.h"
 #include "engine/markup/MarkupPerf.h"
+#include "engine/markup/MarkupClip.h"
 #include "engine/render/CameraPng.h"
 #include <filesystem>
 #include <fstream>
@@ -74,7 +75,8 @@ public:
     }
     std::uint64_t captureEpoch() const noexcept {return epoch_;}
     bool wantsCapture() const noexcept {
-        return gate_.phase()==markup::PauseGate::Phase::AwaitFrame && !shot_;
+        // Never overwrite an in-flight clip readback (single capture slot).
+        return gate_.phase()==markup::PauseGate::Phase::AwaitFrame && !shot_ && !clipShot_;
     }
 
     bool refreshRequested() const noexcept {return refreshRequested_;}
@@ -108,6 +110,10 @@ public:
         using E=platform::EventType;
         const bool toggle=e.type==E::KeyDown && e.key==platform::Key::F9 && !e.repeat;
         if (!gate_.blocksGameplayInput()) {
+            if(e.type==E::KeyDown&&e.key==platform::Key::F10&&!e.repeat&&clipAllowed()) {
+                clipOn_=!clipOn_;if(!clipOn_)clip_.clear();
+                return true;
+            }
             const bool touch=e.type==E::TouchBegin && platform::isTouchDevice() &&
                 touchButtonVisible() && containsTouchButton(e.x,e.y);
             if (!toggle && !touch) return false;
@@ -128,17 +134,19 @@ public:
     // Called inside the platform frame but before any render pass.
     bool frame(gfx::Device& dev, double dt) {
         pollGpuTimeline(dev);
+        pollClip();
         if (!gate_.blocksGameplayInput()) {
 #if defined(AIVERSE_BRIDGE_ORIGIN)
             bridge_.update({},{}); // drain terminal receipt retries after resume
             if(e2e_.on)e2eIdle();
 #endif
-            if ((texture_.valid()||previewTexture_.valid()) && cleanupPending_) {
+            if ((texture_.valid()||previewTexture_.valid()||liveTexture_.valid()) && cleanupPending_) {
                 cleanupPending_=false;
                 if (dev.waitForResourceIdle()) {
                     if(texture_.valid())dev.destroyTexture(texture_);
                     if(previewTexture_.valid())dev.destroyTexture(previewTexture_);
-                    texture_={};previewTexture_={};
+                    if(liveTexture_.valid())dev.destroyTexture(liveTexture_);
+                    texture_={};previewTexture_={};liveTexture_={};
                 }
                 else std::fputs("[markup] GPU retirement unavailable; retry after next activation\n",stderr);
             }
@@ -195,8 +203,13 @@ public:
         if(refreshRequested_)return false;
 #endif
         pollRefresh(dev);
+        if(clipSelect_){selectClipFrame(dev,*clipSelect_);clipSelect_.reset();}
         if(opaqueReadback_&&opaqueReadback_->ready()) {
-            if(auto map=opaqueReadback_->take(key_))acceptPixelOwnership(std::move(*map));
+            // Ownership belongs to the live paused frame even while a clip frame is shown.
+            if(clipIndex_<0) {
+                if(auto map=opaqueReadback_->take(key_))acceptPixelOwnership(std::move(*map));
+            } else if(auto map=opaqueReadback_->take(liveKey_);map&&markup::validPixelOwnership(*map,liveKey_))
+                pixelOwnership_=std::move(*map);
             opaqueReadback_.reset();
         } else if(opaqueReadback_&&std::chrono::steady_clock::now()-requested_>std::chrono::seconds(5)) {
             // Callback owns its result; dropping the UI reference never frees an in-flight texture.
@@ -215,9 +228,10 @@ public:
     void afterGameFrame(gfx::Device& dev) {
         if (!gate_.blocksGameplayInput()) {
             if (touchButtonVisible()) drawTouchButton(dev);
+            requestClipFrame(dev);
             return;
         }
-        if (gate_.phase()!=markup::PauseGate::Phase::AwaitFrame || shot_ ||
+        if (gate_.phase()!=markup::PauseGate::Phase::AwaitFrame || shot_ || clipShot_ ||
             !authority_.paused()) return;
         tick_=authority_.tick();
         perf_=authority_.perfSnapshot?authority_.perfSnapshot():std::nullopt;
@@ -303,7 +317,7 @@ private:
     };
     void enter() {
         // Do not compete for the single readback slot with screenshot harnesses.
-        if (texture_.valid()||previewTexture_.valid()) {cleanupPending_=true;return;}
+        if (texture_.valid()||previewTexture_.valid()||liveTexture_.valid()) {cleanupPending_=true;return;}
         if (std::getenv("AIVERSE_SCREENSHOT") ||
             std::getenv("AIVERSE_EXIT_AFTER_FRAMES") || !authority_.controllable ||
             !authority_.controllable()) return;
@@ -359,6 +373,8 @@ private:
         shot_.reset();session_.invalidate();key_={};cleanupPending_=true;
         std::vector<std::uint8_t>().swap(original_);
         sceneContext_.reset();pixelOwnership_.reset();opaqueReadback_.reset();reproPoint_.reset();includeRepro_=false;perf_.reset();
+        clipIndex_=-1;clipSelect_.reset();liveKey_={};std::vector<std::uint8_t>().swap(liveOriginal_);liveTick_.reset();
+        if(clipClearPending_){clip_.clear();clipClearPending_=false;}
         redactions_.clear();redactStart_.reset();redactMode_=false;scrubTerms_.fill(0);
         refreshRequested_=false;refreshShot_.reset();previewKey_={};showPreview_=false;
 #if defined(AIVERSE_BRIDGE_ORIGIN)
@@ -655,7 +671,8 @@ private:
 #endif
         // Scrub developer-listed terms, absolute local paths and e-mail
         // addresses from every exported text (copy, bundle, bridge).
-        if(text&&perf_)*text+=markup::perfReport(*perf_);
+        if(text&&perf_&&perf_->serial==key_.serial)*text+=markup::perfReport(*perf_);
+        if(text&&clipIndex_>=0)*text+="\nClip frame: earlier presented frame (downscaled); not the paused simulation state.\n";
         if(text)*text=markup::scrubText(*text,redactions_.terms());
         return text;
     }
@@ -686,6 +703,73 @@ private:
         } else done=done||bool(perf_)||bool(shot_)||key_.valid();
         if(done){(void)dev.takeGpuPassTimeline();dev.enableGpuPassTimeline(false);gpuTimeline_=false;}
     }
+    // ---- Short clip (opt-in, F10 or the MARKUP checkbox) ----------------
+    static double clipNow() {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+    bool clipAllowed() const {
+        return !std::getenv("AIVERSE_SCREENSHOT")&&!std::getenv("AIVERSE_EXIT_AFTER_FRAMES");
+    }
+    void requestClipFrame(gfx::Device& dev) {
+        if(!clipOn_||clipShot_||!clipAllowed()||!clip_.wants(clipNow()))return;
+        auto shot=std::make_shared<Shot>();clipShot_=shot;
+        clipTick_=authority_.tick?authority_.tick():std::nullopt;clipRequested_=clipNow();
+        dev.captureNextFrameTagged([shot](std::uint64_t serial,int w,int h,std::vector<std::uint8_t> rgba){
+            std::lock_guard lock(shot->mutex);
+            if(serial&&w>0&&h>0&&w<=4096&&h<=4096&&rgba.size()==std::size_t(w)*h*4) {
+                shot->frame={1,serial,std::uint32_t(w),std::uint32_t(h)};shot->pixels=std::move(rgba);
+            }
+            shot->done=true;
+        });
+    }
+    void pollClip() {
+        if(!clipShot_)return;
+        markup::FrameKey ready;std::vector<std::uint8_t> pixels;bool done=false;
+        {
+            std::lock_guard lock(clipShot_->mutex);
+            done=clipShot_->done;ready=clipShot_->frame;
+            if(done)pixels=std::move(clipShot_->pixels);
+        }
+        if(!done) {
+            // The callback owns its shared result; dropping the UI reference is safe.
+            if(clipNow()-clipRequested_>5.0)clipShot_.reset();
+            return;
+        }
+        clipShot_.reset();
+        if(!clipOn_||!ready.valid())return;
+        auto f=markup::clipDownscale(pixels,int(ready.width),int(ready.height),480);
+        if(!f)return;
+        f->serial=ready.serial;f->tick=clipTick_;f->seconds=clipRequested_;
+        (void)clip_.push(std::move(*f));
+    }
+    // Show clip frame i (or the live paused frame when i<0). Rebinds the
+    // annotation to that frame; marks on the previous frame are dropped.
+    void selectClipFrame(gfx::Device& dev,int i) {
+        if(i==clipIndex_)return;
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        if(patchSession_.phase()!=livepatch::Phase::Idle){status_="Resolve the LivePatch preview first.";return;}
+#endif
+        if(refreshShot_||refreshRequested_||session_.activeStroke())return;
+        const auto* f=i>=0?clip_.at(std::size_t(i)):nullptr;
+        if(i>=0&&!f)return;
+        if(!dev.waitForResourceIdle()){status_="GPU retirement unavailable; clip frame not shown.";return;}
+        if(clipIndex_<0) { // keep the live paused frame to return to it
+            liveKey_=key_;liveOriginal_=original_;liveTick_=tick_;liveTexture_=texture_;texture_={};
+        } else if(texture_.valid()) {dev.destroyTexture(texture_);texture_={};}
+        if(i<0) {
+            key_=liveKey_;original_=std::move(liveOriginal_);tick_=liveTick_;texture_=liveTexture_;liveTexture_={};
+        } else {
+            gfx::TextureDesc d;d.width=f->width;d.height=f->height;d.data=f->rgba.data();d.label="MARKUP clip frame";
+            texture_=dev.createTexture(d);
+            if(!texture_.valid()) {
+                key_=liveKey_;original_=std::move(liveOriginal_);tick_=liveTick_;texture_=liveTexture_;liveTexture_={};
+                clipIndex_=-1;session_.beginFrame(key_);status_="Clip texture failed; live frame restored.";return;
+            }
+            key_=*clip_.key(std::size_t(i),epoch_);original_=f->rgba;tick_=f->tick;
+        }
+        clipIndex_=i;session_.beginFrame(key_);showPreview_=false;
+        status_=i<0?"Live paused frame.":"Clip frame: image and tick only; scene, GPU ownership, repro and performance belong to the live frame.";
+    }
     bool saveBundle(const markup::Annotation& a) {
         const auto text=taskText(a);
         std::vector<std::uint8_t> clean,marked;
@@ -704,7 +788,7 @@ private:
             out.write(data,std::streamsize(n));out.close();return bool(out);
         };
         bool repro=true;
-        if(includeRepro_) {
+        if(includeRepro_&&clipIndex_<0) {
             // Explicit consent: authoritative command history of this local
             // match up to the marked frame; logical content paths only.
             std::string error;
@@ -1092,7 +1176,16 @@ private:
             for (const auto& s:session_.strokes()) stroke(dl,s,origin,size);
             if (session_.activeStroke()) stroke(dl,*session_.activeStroke(),origin,size);
         }
-        if(ImGui::Button("Refresh paused frame")&&!refreshShot_&&!session_.activeStroke()
+        if(clip_.size()) {
+            int pick=clipIndex_<0?int(clip_.size()):clipIndex_;
+            if(ImGui::SliderInt("Clip frame (right end = live)",&pick,0,int(clip_.size())))
+                clipSelect_=pick>=int(clip_.size())?-1:pick;
+            if(const auto* f=clipIndex_>=0?clip_.at(std::size_t(clipIndex_)):nullptr)
+                ImGui::Text("serial %llu, tick %s, %.2f s before live",static_cast<unsigned long long>(f->serial),
+                    f->tick?std::to_string(*f->tick).c_str():"unknown",clip_.at(clip_.size()-1)->seconds-f->seconds);
+        }
+        if(ImGui::Checkbox("Record clip (F10)",&clipOn_)&&!clipOn_)clipClearPending_=true;
+        if(clipIndex_<0&&ImGui::Button("Refresh paused frame")&&!refreshShot_&&!session_.activeStroke()
 #if defined(AIVERSE_BRIDGE_ORIGIN)
            &&patchSession_.phase()!=livepatch::Phase::Staged&&patchAction_==PatchAction::None
 #endif
@@ -1153,7 +1246,7 @@ private:
             else if (platform::setClipboardPng(png)) status_="Image clipboard requested. Paste as an attachment.";
             else status_="Image clipboard unavailable; use Save bundle.";
         }
-        if(reproPoint_)ImGui::Checkbox("Include repro (replay to this frame)",&includeRepro_);
+        if(reproPoint_&&clipIndex_<0)ImGui::Checkbox("Include repro (replay to this frame)",&includeRepro_);
         if (ImGui::Button("Save bundle")) {
             auto a=session_.snapshot(key_);
             if (!a) status_="Draw a region and enter a comment first.";
@@ -1196,6 +1289,16 @@ private:
     std::optional<markup::SceneContext> sceneContext_;
     std::optional<markup::ReproPoint> reproPoint_;
     std::optional<markup::PerfFrame> perf_;
+    markup::ClipRing clip_;
+    std::shared_ptr<Shot> clipShot_;
+    std::optional<std::uint64_t> clipTick_,liveTick_;
+    double clipRequested_=0;
+    bool clipOn_=false,clipClearPending_=false;
+    int clipIndex_=-1;
+    std::optional<int> clipSelect_;
+    markup::FrameKey liveKey_;
+    std::vector<std::uint8_t> liveOriginal_;
+    gfx::TextureHandle liveTexture_;
     std::chrono::steady_clock::time_point perfWaitStarted_;
     bool gpuTimeline_=false;
     markup::Redactions redactions_;

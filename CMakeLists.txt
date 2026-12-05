@@ -7181,6 +7181,15 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(markup_redact PROPERTIES LABELS "MARKUP")
 endif()
 
+# MARKUP short clip ring buffer.
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_markup_clip_tests tests/markup/markup_clip.cpp)
+    target_include_directories(aiverse_markup_clip_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_markup_clip_tests PRIVATE cxx_std_20)
+    add_test(NAME markup_clip COMMAND aiverse_markup_clip_tests)
+    set_tests_properties(markup_clip PROPERTIES LABELS "MARKUP")
+endif()
+
 # MARKUP repro bundle: deterministic replay to the marked frame, with developer
 # edits authored by MarkupEdits and applied by the LivePatch Object owner.
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
