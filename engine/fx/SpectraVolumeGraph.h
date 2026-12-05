@@ -43,9 +43,14 @@ inline bool compilePresentationGraph(const Json& graph,const Json& overrides,Pre
     errors.clear();
     PresentationGraph next;
     if(functional::hasFunctionalGraph(graph)){
-        std::string error;
-        if(!functional::compileFunctionalGraph(graph,overrides,next.functionalAsset,error)){errors.push_back(error);return false;}
-        next.functionalVolume=true;output=std::move(next);return true;
+        std::string error;functional::SceneFunctionalAsset asset;Json remainder;
+        if(!functional::splitFunctionalGraph(graph,asset,remainder,error)){errors.push_back(error);return false;}
+        if(remainder["nodes"].size()){
+            if(!compilePresentationGraph(remainder,overrides,next,errors,reader))return false;
+        }else if(!overrides.isObject()||overrides.size()){
+            errors.push_back("Pure functional graph does not accept instance overrides");return false;
+        }
+        next.functionalVolume=true;next.functionalAsset=std::move(asset);output=std::move(next);return true;
     }
     if(!hasVolume(graph)){
         Json lowered;
@@ -182,7 +187,7 @@ inline bool compilePresentationGraph(const Json& graph,const Json& overrides,Pre
 // topology and metadata are preserved. Presets are starting values, not baked VFX.
 inline bool appendPreset(Json& graph,std::string_view preset,std::string& error){
     if(graph.getInt("version")!=2||!graph["nodes"].isArray()||!graph["links"].isArray()||
-       !graph["outputs"].isArray()||hasVolume(graph)||functional::hasFunctionalGraph(graph)||graph["nodes"].size()>250||graph["links"].size()>507||
+       !graph["outputs"].isArray()||hasVolume(graph)||graph["nodes"].size()>250||graph["links"].size()>507||
        graph["outputs"].size()>=16){error="Graph cannot admit a volume branch";return false;}
     if(preset!="fire"&&preset!="smoke"&&preset!="magic"&&preset!="fog"&&preset!="explosion"&&preset!="trail"){
         error="Unknown volume preset";return false;
