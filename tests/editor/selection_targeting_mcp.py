@@ -7,6 +7,17 @@ import sys
 import tempfile
 
 
+def strip_project_modules(project):
+    """The generic host is not built with this demo's C++ rules (native/, docs/native-modules.md): run the
+    fixture without them. This test covers authoring, not the demo's gameplay (tests/lua_port_parity_test.cpp)."""
+    rules_file = project / "rules.json"
+    rules = json.loads(rules_file.read_text())
+    rules.pop("nativeModules", None)
+    for command in rules.get("commands", {}).values():
+        command.pop("native", None)
+    rules_file.write_text(json.dumps(rules, indent=2) + "\n")
+
+
 def verify(binary, engine, project):
     scenario = {"seconds": 4, "seed": 17, "watch": [{"type": "target", "owner": 2}]}
     calls = [
@@ -54,5 +65,6 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="selection-targeting-") as tmp:
         fixture = Path(tmp) / "game"
         shutil.copytree(Path(root) / "demos/selection-targeting", fixture)
+        strip_project_modules(fixture)
         verify(executable, root, fixture)
     print("MCP rules lint, edit, validation rollback, reopen and both targeting policies passed")

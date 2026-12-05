@@ -92,6 +92,20 @@ class CarryOverTests(unittest.TestCase):
         self.assertEqual(lua_policy.audit(root),[])
         self.assertEqual(lua_policy.main([str(root)]),0)
 
+    def test_lua_policy_repository_projects(self):
+        repo=pathlib.Path(__file__).resolve().parents[2]
+        lab=lua_policy.audit(repo/"tests"/"checksums"/"games"/"lua_lab")
+        self.assertEqual([f["rule"] for f in lab],["exempt-project"])
+        self.assertEqual(lua_policy.main([str(repo/"tests"/"checksums"/"games"/"lua_lab")]),0)
+        # gameplay ported to C++ native modules (2026-12-05): no simulation Lua left
+        ported=[repo/"examples"/"genres"/"rts"/g for g in ("idle","city-builder","tower-defense","colony","survival",
+                                                           "survivors","moba","action-rpg")]
+        ported+=[repo/"demos"/d for d in ("order-upgrade","campaign-encounter","selection-targeting")]
+        for project in ported:
+            errors=[f for f in lua_policy.audit(project) if f["level"]=="error"]
+            self.assertEqual(errors,[],project.name)
+            self.assertTrue((project/"native"/"CMakeLists.txt").is_file(),project.name)
+
 
 if __name__=="__main__":
     unittest.main()

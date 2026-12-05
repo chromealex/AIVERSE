@@ -11,6 +11,7 @@
 #include "engine/platform/EnhancedInputAdapter.h"
 #include <array>
 #include <cmath>
+#include <map>
 #include <memory>
 #include <set>
 #include <stdexcept>
@@ -38,9 +39,11 @@ public:
         bool cancel=false;       // focus or capture lost
     };
     struct Event {
-        std::string kind;        // select, dragStart, drag, dragEnd, dragCancel, pan, zoom, hover, rotate, delete, cancel, undo, redo
+        std::string kind;        // select, dragStart, drag, dragEnd, dragCancel, pan, zoom, hover, rotate, delete, cancel, undo, redo, voice
         double x=0,y=0,dx=0,dy=0,amount=0;
         bool shift=false;
+        std::string name{};                        // voice: command name
+        std::map<std::string,std::string> slots{}; // voice: matched slots
         bool operator==(const Event&)const=default;
     };
     StudioPanelInput():flow_(std::make_unique<pfi::InputFlow>()),adapter_(*flow_){
@@ -107,8 +110,50 @@ public:
         if(unique.size()!=keys.size())return false;
         pfi::InputFlow staged=*StudioPanelInput{}.flow_;
         if(!platform::enhanced_config::applyProfile(staged,profile))return false;
-        *flow_=std::move(staged);cancel();return true;
+        *flow_=std::move(staged);cancel();
+        if(!voiceCommands_.empty())setVoiceCommands(std::vector<pfi::VoiceCommand>(voiceCommands_));
+        return true;
     }
+    // Voice (InputFlow Stage 67): the panel registers its spoken commands; each becomes an Action "Voice:<id>" bound to
+    // Device::Voice in a "PanelVoice" context, so contexts, consumption and rebinding apply as for keys.
+    static constexpr const char* voiceContext="PanelVoice";
+    void setVoiceCommands(std::vector<pfi::VoiceCommand> commands){
+        if(commands.size()>64)throw std::invalid_argument("Too many voice commands");
+        auto grammar=std::make_unique<pfi::VoiceGrammar>();
+        std::string error;
+        for(auto& c:commands)if(!grammar->add(c,&error))throw std::invalid_argument(error);
+        pfi::InputContext ctx{voiceContext};
+        for(auto& c:commands){
+            const auto name="Voice:"+std::to_string(c.id);
+            flow_->defineAction({name,pfi::ValueType::Axis1D}); // false when it already exists: kept
+            ctx.bind(name,{pfi::Device::Voice,c.id,0});
+        }
+        flow_->deactivateContext(voiceContext);
+        if(!flow_->registerContext(std::move(ctx)))throw std::invalid_argument("Voice context rejected");
+        flow_->activateContext(voiceContext,0);
+        voiceCommands_=std::move(commands);
+        voiceGrammar_=std::move(grammar);
+        voice_=std::make_unique<pfi::VoiceInput>(*flow_,*voiceGrammar_,0.f,0);
+    }
+    const std::vector<pfi::VoiceCommand>& voiceCommands()const{return voiceCommands_;}
+    // A final transcript from the platform recognizer. Returns the voice events (empty when nothing matched).
+    std::vector<Event> heard(const std::string& text){
+        std::vector<Event> out;
+        if(!voice_||voice_->heard(text,1.f,true)!=pfi::VoiceStatus::Matched)return out;
+        for(const auto& e:flow_->update(0)){
+            if(e.phase!=pfi::Phase::Triggered||e.action.rfind("Voice:",0)!=0)continue;
+            const int id=std::stoi(e.action.substr(6));
+            const auto* m=voice_->last(id);
+            if(!m)continue;
+            Event v{"voice",lastX_,lastY_,0,0,double(e.value.x),false};
+            v.name=m->name;v.slots=m->slots;
+            out.push_back(std::move(v));
+        }
+        return out;
+    }
+    // Microphone missing or refused, or the user aborted: nothing fires.
+    void voiceUnavailable(){if(voice_)voice_->unavailable();flow_->update(0);}
+    void voiceCanceled(){if(voice_)voice_->canceled();flow_->update(0);}
     static bool rebindable(Key k){
         return (k>=Key::A&&k<=Key::Z)||(k>=Key::Num0&&k<=Key::Num9)||k==Key::Escape||k==Key::Backspace||
                k==Key::Delete||k==Key::Insert||(k>=Key::F1&&k<=Key::F12);
@@ -197,6 +242,9 @@ public:
 private:
     std::unique_ptr<pfi::InputFlow> flow_;
     platform::InputFlowAdapter adapter_;
+    std::vector<pfi::VoiceCommand> voiceCommands_;
+    std::unique_ptr<pfi::VoiceGrammar> voiceGrammar_;
+    std::unique_ptr<pfi::VoiceInput> voice_;
     bool primary_=false,dragging_=false,aborted_=false,hasPosition_=false;
     double travel_=0,pressX_=0,pressY_=0,lastX_=0,lastY_=0;
     void def(pfi::InputAction a){if(!flow_->defineAction(std::move(a)))throw std::logic_error("Panel input action");}

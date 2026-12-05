@@ -6,8 +6,15 @@
 // Never decide actions from physical buttons or keys here.
 
 export type PanelInputSample = {cancel:boolean;buttons?:number;x?:number;y?:number;wheel?:number;seconds?:number;keys?:string[]};
-export type PanelInputEvent = {kind:'select'|'dragStart'|'drag'|'dragEnd'|'dragCancel'|'pan'|'zoom'|'hover'|'rotate'|'delete'|'cancel'|'undo'|'redo';
-  x:number;y:number;dx?:number;dy?:number;amount?:number;shift?:true};
+export type PanelInputEvent = {kind:'select'|'dragStart'|'drag'|'dragEnd'|'dragCancel'|'pan'|'zoom'|'hover'|'rotate'|'delete'|'cancel'|'undo'|'redo'|'voice';
+  x:number;y:number;dx?:number;dy?:number;amount?:number;shift?:true;name?:string;slots?:Record<string,string>};
+// Voice (InputFlow Stage 67): the panel registers spoken commands; push-to-talk runs the OS recognizer in the native
+// host and the transcript returns only as 'voice' events resolved by InputFlow. No audio or text matching here.
+export type PanelVoiceCommand = {id:number;name:string;patterns:string[]};
+export type PanelVoiceReply = {supported:boolean;phase:'idle'|'starting'|'listening'|'finishing'|'done'|'canceled';
+  text?:string;error?:string;matched?:boolean;events:PanelInputEvent[]};
+export type PanelVoiceInvoke = (method:'studio.panelInput.voice',params:{panel:string;viewport:string;action:'grammar'|'start'|'poll'|'stop'|'cancel';
+  commands?:PanelVoiceCommand[];language?:string})=>Promise<PanelVoiceReply>;
 export type PanelInputInvoke = (method:'studio.panelInput',params:{panel:string;viewport:string;samples:PanelInputSample[]})=>
   Promise<{events:PanelInputEvent[];focused?:false}>;
 export type PanelInputOptions = {
@@ -105,4 +112,28 @@ export class PanelInput {
     }finally{this.running=false;}
   }
 }
+// Push-to-talk session for one panel viewport: grammar once, then start → poll until done (or cancel).
+export class PanelVoice {
+  private timer:ReturnType<typeof setTimeout>|undefined;
+  constructor(private invoke:PanelVoiceInvoke,private options:{panel:string;viewport:string;
+    onEvents:(events:PanelInputEvent[])=>void;onPhase?:(reply:PanelVoiceReply)=>void;onError?:(error:unknown)=>void}){}
+  private call(action:'grammar'|'start'|'poll'|'stop'|'cancel',extra:{commands?:PanelVoiceCommand[];language?:string}={}){
+    return this.invoke('studio.panelInput.voice',{panel:this.options.panel,viewport:this.options.viewport,action,...extra});
+  }
+  grammar(commands:PanelVoiceCommand[]){return this.call('grammar',{commands});}
+  async start(language='en'){
+    this.stopPolling();
+    try{this.handle(await this.call('start',{language}));}catch(error){this.options.onError?.(error);}
+  }
+  async stop(){try{this.handle(await this.call('stop'));}catch(error){this.options.onError?.(error);}}
+  async cancel(){this.stopPolling();try{this.options.onPhase?.(await this.call('cancel'));}catch(error){this.options.onError?.(error);}}
+  private handle(reply:PanelVoiceReply){
+    this.options.onPhase?.(reply);
+    if(reply.events.length)this.options.onEvents(reply.events);
+    if(reply.phase==='starting'||reply.phase==='listening'||reply.phase==='finishing')
+      this.timer=setTimeout(()=>{this.call('poll').then(r=>this.handle(r),e=>this.options.onError?.(e));},250);
+  }
+  private stopPolling(){if(this.timer)clearTimeout(this.timer);this.timer=undefined;}
+}
+export function createPanelVoice(invoke:PanelVoiceInvoke,options:ConstructorParameters<typeof PanelVoice>[1]){return new PanelVoice(invoke,options);}
 export function createPanelInput(invoke:PanelInputInvoke,options:PanelInputOptions){return new PanelInput(invoke,options);}

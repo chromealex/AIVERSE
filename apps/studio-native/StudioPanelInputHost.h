@@ -4,10 +4,12 @@
 // profile. Panels in the trusted shell (Studio's own and installed packages)
 // send normalised device samples and receive resolved InputFlow events.
 #include "apps/studio-native/StudioPanelInput.h"
+#include "apps/editor/EditorSpeech.h"
 #include "engine/data/Json.h"
 #include <cstdint>
 #include <map>
 #include <string>
+#include <optional>
 #include <tuple>
 namespace aiverse::studio {
 class StudioPanelInputOwners {
@@ -81,6 +83,12 @@ public:
             if(e.dx!=0||e.dy!=0){j.set("dx",Json::number(e.dx,3));j.set("dy",Json::number(e.dy,3));}
             if(e.amount!=0)j.set("amount",Json::number(e.amount,3));
             if(e.shift)j.set("shift",Json::fromBool(true));
+            if(!e.name.empty()){
+                j.set("name",Json::string(e.name));
+                Json slots=Json::object();
+                for(const auto& [k,v]:e.slots)slots.set(k,Json::string(v));
+                j.set("slots",std::move(slots));
+            }
             list.push(std::move(j));
         }
         return list;
@@ -100,6 +108,84 @@ public:
         result.set("events",eventsJson(owner.input.apply(samples)));
         return result;
     }
+    // studio.panelInput.voice: grammar registration and one push-to-talk session at a time through the OS recognizer
+    // (apps/editor/EditorSpeech.h). The transcript reaches the panel only as InputFlow voice events.
+    //   {panel, viewport, action:"grammar", commands:[{id,name,patterns:[...]}]}
+    //   {panel, viewport, action:"start", language} / "poll" / "stop" / "cancel"
+    Json voice(View sender,bool focused,const Json& p){
+        namespace speech=editor::speech;
+        if(!sender||!p.isObject())throw std::invalid_argument("Panel input requires a trusted WebView");
+        const auto panel=identity(p,"panel"),viewport=identity(p,"viewport");
+        const auto action=p.getStr("action");
+        auto& owner=acquire(sender,panel,viewport);
+        Json reply=Json::object();
+        reply.set("supported",Json::fromBool(speech::supported()));
+        reply.set("phase",Json::string("idle"));
+        reply.set("events",Json::array());
+        const auto key=std::make_tuple(sender,panel,viewport);
+        if(action=="grammar"){
+            std::vector<pfi::VoiceCommand> commands;
+            const auto& list=p["commands"];
+            if(!list.isArray()||list.size()>64)throw std::invalid_argument("Invalid voice commands");
+            for(const auto& c:list.items()){
+                pfi::VoiceCommand vc{int(c.getInt("id",-1)),c.getStr("name"),{}};
+                if(!c["patterns"].isArray()||c["patterns"].size()>16)throw std::invalid_argument("Invalid voice patterns");
+                for(const auto& pat:c["patterns"].items()){
+                    if(!pat.isString()||pat.str().size()>200)throw std::invalid_argument("Invalid voice pattern");
+                    vc.patterns.push_back(pat.str());
+                }
+                commands.push_back(std::move(vc));
+            }
+            owner.input.setVoiceCommands(std::move(commands));
+            return reply;
+        }
+        if(action=="start"){
+            if(!speech::supported()){owner.input.voiceUnavailable();throw std::runtime_error("Voice input is not available on this system");}
+            if(!focused)throw std::runtime_error("Focus the panel to talk");
+            if(voiceOwner_||speech::busy())throw std::runtime_error("Another panel or field is using the microphone");
+            if(owner.input.voiceCommands().empty())throw std::runtime_error("The panel has no voice commands");
+            voiceOwner_=key;
+            std::vector<std::string> vocabulary;
+            for(const auto& c:owner.input.voiceCommands())
+                for(const auto& pat:c.patterns){
+                    std::string w;
+                    for(char ch:pat+" "){
+                        if(ch==' '){if(!w.empty()&&w.front()!='{')vocabulary.push_back(w);w.clear();}
+                        else w+=ch;
+                    }
+                }
+            speech::start(speech::localeForLanguage(p.getStr("language","en")),vocabulary);
+        }else if(action!="poll"&&action!="stop"&&action!="cancel"){
+            throw std::invalid_argument("Unknown voice action");
+        }
+        if(!voiceOwner_||*voiceOwner_!=key)return reply;
+        if(action=="cancel"||!focused){
+            speech::cancel();voiceOwner_.reset();owner.input.voiceCanceled();
+            reply.set("phase",Json::string("canceled"));
+            return reply;
+        }
+        if(action=="stop")speech::stop();
+        if(speech::busy()){
+            reply.set("phase",Json::string(speech::recording()?"listening":speech::listening()?"starting":"finishing"));
+            reply.set("text",Json::string(speech::transcript()));
+            return reply;
+        }
+        std::string text;
+        speech::takeResult(text);
+        voiceOwner_.reset();
+        const auto error=speech::error();
+        reply.set("phase",Json::string("done"));
+        reply.set("text",Json::string(text));
+        if(!error.empty()){
+            owner.input.voiceUnavailable();
+            reply.set("error",Json::string(error));
+            return reply;
+        }
+        auto events=owner.input.heard(text);
+        reply.set("matched",Json::fromBool(!events.empty()));
+        reply.set("events",eventsJson(events));
+        return reply;
+    }
     // Profile changes apply to every open panel at once, cancelling held gestures.
     bool applyProfile(const StudioPanelInput::Profile& profile){
         StudioPanelInput probe;
@@ -109,15 +195,20 @@ public:
         return true;
     }
     void closeSender(View sender){
+        if(voiceOwner_&&std::get<0>(*voiceOwner_)==sender){editor::speech::cancel();voiceOwner_.reset();}
         for(auto it=owners_.begin();it!=owners_.end();)it=std::get<0>(it->first)==sender?owners_.erase(it):std::next(it);
     }
-    void cancelAll(){for(auto& [key,owner]:owners_)owner.input.cancel();}
+    void cancelAll(){
+        if(voiceOwner_){editor::speech::cancel();voiceOwner_.reset();}
+        for(auto& [key,owner]:owners_){owner.input.cancel();owner.input.voiceCanceled();}
+    }
     size_t size()const{return owners_.size();}
 private:
     struct Owner{StudioPanelInput input;uint64_t used=0;};
     std::map<std::tuple<View,std::string,std::string>,Owner> owners_;
     StudioPanelInput::Profile profile_;
     uint64_t clock_=0;
+    std::optional<std::tuple<View,std::string,std::string>> voiceOwner_; // the panel holding the microphone
     Owner& acquire(View sender,const std::string& panel,const std::string& viewport){
         const auto key=std::make_tuple(sender,panel,viewport);
         auto it=owners_.find(key);
