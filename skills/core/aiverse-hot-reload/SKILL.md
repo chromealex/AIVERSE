@@ -33,3 +33,7 @@ Reuse `engine/livepatch/TextureAuto.h`, the existing Texture Graph evaluator and
 ### LivePatch ready-made textures
 
 Use `tools/agent_bridge/pack_texture.py` and `engine/livepatch/ImportedTexturePatch.h` for the LPIMG1 Texture proposal; see docs/livepatch.md Stage 6. Reuse bounded decodeTextureGraphRaster and the same CPU publication and rollback owner. No arbitrary paths, custom code, alpha-policy changes or new texture cache. Respect equal square 8..1024 maps and encoded/decoded aggregate budgets. Source integration only; hardware and catalog validation pending.
+
+### LivePatch Shader Graph
+
+Use `engine/livepatch/ShaderGraphPatch.h` and docs/livepatch.md Stage 7. Reuse the existing material graph compiler and Renderer3D pipeline validator; keep the prior appearance and pins until explicit accept/rollback. Only publish after Ready and exact material identity recheck. Do not send raw shader source, external texture dependencies or vertex outputs. Do not destroy cached pending pipelines from the transaction. Source integration only; real GPU and catalog validation pending.
