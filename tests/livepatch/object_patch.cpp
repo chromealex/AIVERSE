@@ -110,9 +110,15 @@ void wireTests() {
     check(!decodeLiveEdit(bad, d), "player command refused");
     bad = c; bad.args.back() = 0; bad.args.push_back(1); bad.args.push_back(2);
     check(!decodeLiveEdit(bad, d), "oversized value refused");
-    bad = c; bad.args[4] |= int64_t(1) << 62;
+    bad = c; bad.args[5] |= int64_t(1) << 40;   // "Transformpos" is 12 bytes: byte 13 of the names is padding
     LiveEdit garbled;
-    check(!decodeLiveEdit(bad, garbled) || garbled.component != e.component, "name words are bound");
+    check(!decodeLiveEdit(bad, garbled), "non-canonical name padding refused");
+    bad = c; bad.args[4] ^= int64_t(1) << 1;    // flips a bit of 'T'
+    check(decodeLiveEdit(bad, garbled) && garbled.component != e.component, "name words are bound");
+    LiveEdit rm; rm.op = LiveEditOp::Remove; rm.entity = {2, 0};
+    check(encodeLiveEdit(rm).type == kLiveEditCommand && decodeLiveEdit(encodeLiveEdit(rm), d) && d == rm, "remove round trip");
+    LiveEdit rmNamed = rm; rmNamed.component = "Unit";
+    check(encodeLiveEdit(rmNamed).type == 0, "remove carries no names");
     LiveEdit spawn; spawn.op = LiveEditOp::Spawn; spawn.component = "crate"; spawn.value = {1};
     spawn.point = {Fixed::fromInt(4), {}, Fixed::fromInt(2)};
     check(decodeLiveEdit(encodeLiveEdit(spawn), d) && d == spawn, "spawn round trip");
@@ -221,6 +227,13 @@ void toyTests() {
     check(!parseObjectPatch(*s, entityAddress(target), bytes(R"({"ops":[{"op":"set","component":"Score","field":"value","value":1e3}]})"), &why),
           "exponent numbers refused");
     check(parseObjectPatch(*s, entityAddress(target), bytes(R"({"ops":[{"op":"remove"}]})"), &why).has_value(), "remove parses");
+    {
+        const size_t n = s->executedCommands().size();
+        LiveEdit rm; rm.op = LiveEditOp::Remove; rm.entity = target;
+        check(s->applyLiveEdit(rm) == LiveEditResult::Ok && !s->world().alive(target) &&
+              s->executedCommands().size() == n + 1, "toy remove applies and is recorded");
+        check(s->applyLiveEdit(rm) == LiveEditResult::StaleEntity, "removed entity is stale");
+    }
 
     // Host refusal: playback / non-editable host refuses preparation and publication.
     editable = false;
@@ -277,6 +290,9 @@ void gameCoreTests() {
     check(sr == LiveEditResult::Ok && a->world().alive(made), "spawn through GameCore::spawn");
     LiveEdit unknownType = spawn; unknownType.component = "no-such-type";
     check(a->applyLiveEdit(unknownType) == LiveEditResult::Refused, "unknown type refused");
+    LiveEdit remove; remove.op = LiveEditOp::Remove; remove.entity = made;
+    check(a->applyLiveEdit(remove) == LiveEditResult::Ok, "GameCore silent remove");
+    check(a->applyLiveEdit(remove) == LiveEditResult::Refused, "already removed (hp 0) refused");
     check(a->checksum() != h0, "GameCore edit changes the hash");
     {
         const std::string saved = a->serialize();

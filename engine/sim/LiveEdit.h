@@ -79,7 +79,9 @@ inline bool liveEditName(std::string_view s) noexcept {
 inline Command encodeLiveEdit(const LiveEdit& e) {
     Command c;
     const bool needsField = e.op == LiveEditOp::SetField;
-    if (!liveEditName(e.component) || (needsField ? !liveEditName(e.field) : !e.field.empty()) ||
+    const bool remove = e.op == LiveEditOp::Remove;   // Remove carries no names
+    if ((remove ? !e.component.empty() : !liveEditName(e.component)) ||
+        (needsField ? !liveEditName(e.field) : !e.field.empty()) ||
         (e.op != LiveEditOp::SetField && e.op != LiveEditOp::Spawn && e.op != LiveEditOp::Remove) ||
         e.value.size() > 3)
         return c;   // type 0: malformed
@@ -104,7 +106,9 @@ inline bool decodeLiveEdit(const Command& c, LiveEdit& out) {
         c.args[1] != c.param)
         return false;
     const int64_t op = c.args[1], cn = c.args[2], fn = c.args[3];
-    if (op < 1 || op > 3 || cn < 1 || cn > int64_t(kLiveEditMaxName) || fn < 0 || fn > int64_t(kLiveEditMaxName))
+    const bool remove = op == int64_t(LiveEditOp::Remove);
+    if (op < 1 || op > 3 || cn < (remove ? 0 : 1) || cn > (remove ? 0 : int64_t(kLiveEditMaxName)) || fn < 0 ||
+        fn > int64_t(kLiveEditMaxName))
         return false;
     const std::size_t total = std::size_t(cn + fn), words = (total + 7) / 8;
     if (c.args.size() < 4 + words || c.args.size() - 4 - words > 3) return false;
@@ -117,7 +121,8 @@ inline bool decodeLiveEdit(const Command& c, LiveEdit& out) {
     e.component = names.substr(0, std::size_t(cn));
     e.field = names.substr(std::size_t(cn));
     e.value.assign(c.args.begin() + std::ptrdiff_t(4 + words), c.args.end());
-    if (!liveEditName(e.component) || (e.op == LiveEditOp::SetField ? !liveEditName(e.field) : !e.field.empty()))
+    if ((remove ? !e.component.empty() : !liveEditName(e.component)) ||
+        (e.op == LiveEditOp::SetField ? !liveEditName(e.field) : !e.field.empty()))
         return false;
     if (e.op == LiveEditOp::Spawn) {
         if (c.target != kNullEntity || e.value.size() != 1) return false;
