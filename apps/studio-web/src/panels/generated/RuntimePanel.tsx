@@ -4,6 +4,7 @@ import {invoke,nativeConnected} from '../../bridge';
 import {StudioPanel,StudioSection,StudioBadge,StudioAlert,StudioEmptyState,StudioField,StudioInput,StudioButton,StudioListRow,StudioTextarea} from '../../ui';
 import './RuntimePanel.css';
 import AiLivingDiagnostics from '../AiLivingDiagnostics';
+import CommunityRuntimeDiagnostics from '../CommunityRuntimeDiagnostics';
 
 function Value({value,depth=0,follow}:{value:unknown;depth?:number;follow:(ref:string)=>void}) {
   if(value===null || typeof value!=='object')return <span>{String(value??'—')}</span>;
@@ -191,6 +192,7 @@ function RuntimeBody({projectPath}:{projectPath:string}) {
             {detail.ownership?.stableId&&<StudioButton onClick={()=>{setQuery('sid:'+detail.ownership!.stableId);setOffset(0)}}>Find by stable ID</StudioButton>}
             {detail.ownership?.cell&&detail.ownership.state==='live-record'&&<StudioButton onClick={()=>{setQuery('cell:'+detail.ownership!.cell!.join(','));setOffset(0)}}>Find entities in ownership cell</StudioButton>}
           </StudioSection>
+          <CommunityRuntimeDiagnostics components={detail.components} follow={choose} tick={detail.tick}/>
           <StudioSection title="AI diagnostics (read only)">
             {!detail.aiDiagnostics?<StudioEmptyState title="AI diagnostics unavailable in this native build"/>:
              !detail.aiDiagnostics.available?<StudioEmptyState title="No AI decision state on this entity"/>:<>
