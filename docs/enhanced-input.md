@@ -470,6 +470,41 @@ The default RTS preset now includes two additional optional contexts: `RTS.Plane
 Chord/NotChord presence checks use a preview of active mapping values in normal context-priority order. A control consumed by an earlier active context cannot also act as a lower-priority chord modifier; mapping/Action modifiers and typed dimensions are applied before determining whether the referenced Action is actuated. This preview does not independently evaluate recursive chained trigger dependencies.
 
 
+## Voice commands (Stage 66)
+
+Spoken commands are ordinary InputFlow controls. `engine/platform/input/VoiceInput.h` (also exported from
+`InputFlowCore.h`) adds `Device::Voice`, a `VoiceGrammar` and a `VoiceInput` bridge. A platform recognizer (OS speech
+service, browser, phone) delivers text; InputFlow never records audio.
+
+```cpp
+namespace ei = aiverse::lib::gameplay::inputflow;
+ei::VoiceGrammar grammar;
+grammar.add({7, "stock_use", {"use {qty:number} {item:text}", "списать {qty:number} {item:text}"}});
+grammar.add({8, "call_nurse", {"call nurse", "вызвать медсестру"}});
+context.bind("UseStock", {ei::Device::Voice, 7, 0});         // code = command id, deviceIndex = local user
+ei::VoiceInput voice(input, grammar, 0.6f /*min confidence*/, 0 /*local user*/);
+// Recognizer callback:
+voice.heard(text, confidence, isFinal);   // Matched / NoMatch / Partial / LowConfidence
+voice.unavailable();                      // microphone missing or denied: nothing fires
+voice.canceled();                         // user aborted: a pending voice pulse is dropped
+// When "UseStock" is Triggered, its value is the first number slot (3 for "use 3 gloves") and the slots are in
+// voice.last(7)->slots ("qty" = "3", "item" = "gloves").
+```
+
+- Patterns: literal words and slots `{name:number}`, `{name:word}`, `{name:text}` (text must be last, takes the
+  rest). The whole utterance must match. Commands are tried in registration order.
+- Normalization: lower case for ASCII and Cyrillic, `ё` → `е`, punctuation becomes spaces. Numbers: digits, English
+  and Russian number words 0–99 (`twenty one`, `двадцать пять`, `две`).
+- A match injects a one-frame pulse (like the mouse wheel) with the number slot as value, so Actions, contexts,
+  priorities, consumption, triggers and rebinding work unchanged. Partial results, low confidence, an unavailable
+  microphone and a canceled utterance never reach InputFlow.
+- JSON assets: `{"device": "voice", "code": <command id>, "deviceIndex": 0..3}`; string codes are refused because
+  command names live in the grammar, not in the control.
+- Voice is presentation input: confirm risky actions (for example a stock write-off) in the UI before sending a
+  Command; never feed recognized text to ECS.
+- Not yet: Studio Web transport for panel voice samples, native recognizers (macOS `SFSpeechRecognizer`, Android,
+  iOS) and push-to-talk presets. Studio's WKWebView has no Web Speech API, so the Mac host needs a native recognizer.
+
 ## Canonical InputFlow native API
 
 New game code uses the branded API; old EnhancedInput* includes remain available.

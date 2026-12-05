@@ -3257,6 +3257,15 @@
     {
       "id": "inputflow",
       "roadmap": [
+        {
+          "id": "inputflow-voice",
+          "status": "in-progress",
+          "title": "Голосовые команды в InputFlow",
+          "titleEn": "Voice commands in InputFlow",
+          "text": "Произнесённые команды становятся обычными действиями ввода: фразы со словами и числами на русском и английском, контексты, приоритеты и переназначение работают как для клавиш; без подтверждения рискованные действия не выполняются.",
+          "textEn": "Spoken commands become ordinary input actions: Russian and English phrases with words and numbers, while contexts, priorities and rebinding work as for keys; risky actions still need confirmation.",
+          "date": "2026-12-05"
+        },
         {"id": "museum-walk-controls", "status": "done", "title": "Управление прогулкой в музее", "titleEn": "Museum walk interactions", "date": "2026-12-02"},
         {
           "id": "museum-ios-quality",
