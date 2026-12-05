@@ -5015,12 +5015,13 @@
         },
         {
           "id": "gameplay-lua-to-cpp",
-          "status": "in-progress",
+          "status": "done",
           "target": null,
           "title": "Игровая логика примеров и демо переходит с Lua на C++",
           "titleEn": "Gameplay examples and demos move from Lua to C++",
-          "text": "Игровая логика примеров и демо переносится в C++-модули проектов. Lua остаётся только для логики интерфейса.",
-          "textEn": "Gameplay logic in examples and demos moves into C++ project modules. Lua stays only for UI logic."
+          "text": "Игровая логика одиннадцати примеров и демо (idle, city-builder, colony, survival, tower defense, MOBA, action RPG, survivors, приказы и улучшение башни, выбор целей, сценарий кампании) теперь — C++-модули проектов. Команда из правил может вызвать обработчик модуля; общие игровые действия одни и те же для C++ и Lua. Lua остаётся только для логики интерфейса.",
+          "textEn": "Gameplay logic of eleven examples and demos (idle, city-builder, colony, survival, tower defense, MOBA, action RPG, survivors, orders and tower upgrade, target selection, a campaign encounter) is now C++ project modules. A rules command can call a module handler; the shared gameplay actions are the same for C++ and Lua. Lua stays only for UI logic.",
+          "date": "2026-12-05"
         }
       ]
     }
