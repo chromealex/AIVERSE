@@ -41,9 +41,10 @@ local function mood_label(w)
 end
 
 local function triangle(verts,x1,y1,x2,y2,x3,y3,color)
-    verts[#verts+1]={x1,y1,color}
-    verts[#verts+1]={x2,y2,color}
-    verts[#verts+1]={x3,y3,color}
+    -- Canvas API expects a flat array of x, y, rgba triples.
+    for _,v in ipairs({x1,y1,color,x2,y2,color,x3,y3,color}) do
+        verts[#verts+1]=v
+    end
 end
 
 local function draw_links(data,points)
