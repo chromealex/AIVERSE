@@ -3,7 +3,6 @@
 #include "SpectraFunctionalBatch.h"
 #include "SpectraFunctionalScreenQuality.h"
 namespace aiverse::spectra::functional {
-inline constexpr unsigned kBatchTileAxis=16,kBatchTileCount=256,kBatchTileRows=64;
 struct BatchTiles {
     std::array<uint8_t,kBatchTileCount> masks{};
     unsigned occupied=0;
@@ -54,6 +53,14 @@ inline bool buildBatchTiles(const BatchPacket& packet,const render::mat4& vp,uns
 }
 inline void packBatchTiles(const BatchTiles& tiles,render::float4* rows){
     for(unsigned i=0;i<kBatchTileRows;++i)rows[i]={float(tiles.masks[4*i]),float(tiles.masks[4*i+1]),float(tiles.masks[4*i+2]),float(tiles.masks[4*i+3])};
+}
+inline bool appendBatchTiles(BatchPacket& packet,const BatchTiles& tiles){
+    if(packet.parts[0].w!=0||packet.rowCount>kBatchRows||packet.rowCount<2+3*kBatchEffects)return false;
+    if(packet.count>kBatchEffects)return false;
+    const unsigned valid=(1u<<packet.count)-1u;
+    for(auto mask:tiles.masks)if((unsigned(mask)&~valid)!=0)return false;
+    packBatchTiles(tiles,packet.parts.data()+packet.rowCount);
+    packet.parts[0].w=float(packet.rowCount);packet.rowCount+=kBatchTileRows;return true;
 }
 inline bool selectBatchScreenQuality(const BatchSource* sources,size_t count,const ScreenQualityPolicy& policy,
         const render::mat4& vp,unsigned width,unsigned height,unsigned steps,unsigned shadows,
