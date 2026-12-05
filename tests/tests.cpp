@@ -13,6 +13,7 @@
 #include "../engine/data/JsonCompose.h"
 #include "engine/ui/UiLua.h"
 #include "engine/ui/UiSpareBuffers.h"
+#include "engine/gfx/PendingProgramBind.h"
 extern "C" {
 #include <lauxlib.h>
 #include <lua.h>
@@ -5950,6 +5951,25 @@ TEST(ui_spare_buffers) {
     for (uint32_t i = 0; i < SpareBuffers::kMaxSpare; ++i) CHECK(!spare.put(gfx::BufferHandle{100 + i}, 256, 1).valid());
     CHECK(spare.put(gfx::BufferHandle{9}, 256, 1).id == 100);   // full: the oldest goes back to the caller
     CHECK(spare.size() == SpareBuffers::kMaxSpare && spare.drain().size() == SpareBuffers::kMaxSpare && spare.size() == 0);
+}
+
+TEST(gl_pending_program_bind) {
+    using gfx::PendingProgramBindState;
+    using gfx::bindMaySkipPendingProgram;
+    // Only deferred builds with a driver that builds in the background may skip draws of a building program.
+    const PendingProgramBindState skip{true, true, false, false, false};
+    CHECK(bindMaySkipPendingProgram(skip));
+    PendingProgramBindState s = skip; s.deferredBuild = false;   CHECK(!bindMaySkipPendingProgram(s));
+    s = skip; s.parallelCompile = false;                          CHECK(!bindMaySkipPendingProgram(s));
+    s = skip; s.blockingBinds = true;                             CHECK(!bindMaySkipPendingProgram(s)); // AIVERSE_BLOCKING_SHADERS
+    s = skip; s.shaderRequiresLinked = true;                      CHECK(!bindMaySkipPendingProgram(s)); // ShaderDesc::requireLinkedProgram
+    s = skip; s.passRequiresLinked = true;                        CHECK(!bindMaySkipPendingProgram(s)); // one-shot pass
+    s = skip; s.shaderRequiresLinked = s.passRequiresLinked = true; CHECK(!bindMaySkipPendingProgram(s));
+    // Every pass and shader keeps the skip unless it asks: the flags are opt-in.
+    CHECK(!gfx::PassDesc{}.requireLinkedPrograms);
+    CHECK(!gfx::RenderTargetPassDesc{}.requireLinkedPrograms);
+    CHECK(!gfx::ShaderDesc{}.requireLinkedProgram);
+    static_assert(!bindMaySkipPendingProgram(PendingProgramBindState{}), "default state never skips");
 }
 
 TEST(lighting_quality_governor) {

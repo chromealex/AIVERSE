@@ -192,6 +192,86 @@ class GateTest(unittest.TestCase):
             self.assertTrue(any("tested tree differs" in error
                                 for error in validate_report(report, root, True)))
 
+    def test_squashed_evidence_provenance(self):
+        """Evidence from a squashed branch: linked SHA plus identical feature paths, nothing weaker."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
+            def commit(message, files=None):
+                for name, text in (files or {}).items():
+                    target = root / name
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(text)
+                git("add", "-A")
+                git("commit", "-qm", message)
+                return git("rev-parse", "HEAD")
+            git("init", "-q", "-b", "main")
+            git("config", "user.name", "Fixture")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "core.autocrlf", "false")
+            base = commit("base", {"feature.py": "v = 0\n", "other.py": "o = 0\n", "run_test.py": "ok\n"})
+            git("checkout", "-qb", "feature/x")
+            tested = commit("feature", {"feature.py": "v = 1\n"})
+            git("checkout", "-q", "main")
+            commit("unrelated main work", {"other.py": "o = 1\n"})
+            log = root / "docs/evidence/x.log.txt"
+            report = dict(sha=tested, argv=["python3", "run_test.py"], exit_code=0,
+                          log="docs/evidence/x.log.txt", sha256="")
+            def squash(message, text="v = 1\n"):
+                (root / "feature.py").write_text(text)
+                log.parent.mkdir(parents=True, exist_ok=True)
+                log.write_text("fixture")
+                report["sha256"] = hashlib.sha256(log.read_bytes()).hexdigest()
+                return commit(message)
+            squash("Squash feature/x")
+            scope = ["feature.py", "docs/devlog/systems.json"]
+            def errors(scope=scope):
+                return validate_report(report, root, True, scope)
+            # Squashed and the source branch deleted: no link, even though the tree matches.
+            git("branch", "-qD", "feature/x")
+            self.assertTrue(any("not reachable" in e for e in errors()))
+            # Published source branch (fetched origin ref) links the commit.
+            git("update-ref", "refs/remotes/origin/feature/x", tested)
+            self.assertEqual(errors(), [])
+            # A local-only branch is not publication.
+            git("update-ref", "-d", "refs/remotes/origin/feature/x")
+            git("update-ref", "refs/heads/local-copy", tested)
+            self.assertTrue(any("not reachable" in e for e in errors()))
+            # Whole-tree comparison (no declared scope) still sees the unrelated main change.
+            git("update-ref", "refs/remotes/origin/feature/x", tested)
+            self.assertTrue(any("whole tree" in e for e in errors(None)))
+            # Status registries and handoffs are records, not tested code.
+            commit("roadmap", {"docs/devlog/systems.json": "{}", "docs/handoff/x.md": "note"})
+            self.assertEqual(errors(), [])
+            # A later change to the feature's code is stale and names the landing commit.
+            commit("later change", {"feature.py": "v = 2\n"})
+            stale = errors()
+            self.assertTrue(any("tested tree differs from HEAD (feature paths" in e and "landed in" in e for e in stale))
+            commit("revert", {"feature.py": "v = 1\n"})
+            self.assertEqual(errors(), [])
+            # The test command's own script is part of the compared scope.
+            commit("test script change", {"run_test.py": "changed\n"})
+            self.assertTrue(any("run_test.py" in e for e in errors()))
+            commit("test script restore", {"run_test.py": "ok\n"})
+            # A recorded SHA in a commit message on HEAD links the commit when no ref does.
+            git("update-ref", "-d", "refs/remotes/origin/feature/x")
+            self.assertTrue(any("not reachable" in e for e in errors()))
+            commit("record\n\nSource feature/x tip " + tested[:8] + " (too short)", {"docs/evidence/note.txt": "a"})
+            self.assertTrue(any("not reachable" in e for e in errors()))
+            commit("record\n\nSource feature/x tip " + tested[:9], {"docs/evidence/note.txt": "b"})
+            self.assertEqual(errors(), [])
+            # A fabricated SHA that is no commit here is refused.
+            fake = dict(report, sha="0123456789abcdef0123456789abcdef01234567")
+            self.assertTrue(any("not a commit in this clone" in e for e in validate_report(fake, root, True, scope)))
+            # A real, published commit whose feature code never reached main is refused.
+            git("checkout", "-qb", "other", base)
+            wrong = commit("different feature code", {"feature.py": "v = 99\n"})
+            git("checkout", "-q", "main")
+            git("update-ref", "refs/remotes/origin/other", wrong)
+            mismatch = validate_report(dict(report, sha=wrong), root, True, scope)
+            self.assertTrue(any("tested tree differs" in e and "no main commit" in e for e in mismatch))
+
     def test_owner_readiness(self):
         registry = {"new": {"owner": "render", "checks": {}},
                     "done": {"owner": "world", "checks": {

@@ -946,8 +946,8 @@ int main(){
         std::string fragment=defs+original,metal=defs+originalMsl;
         AIVERSE_TEST_CHECK(injectAnalyticShaders(fragment,metal));
         AIVERSE_TEST_CHECK(compileFragment("#version 300 es\nprecision highp float;\nprecision highp int;\n"+
-                               gfx::colorShaderPrefix(hdr,false)+fragment,300,EEsProfile));
-        AIVERSE_TEST_CHECK(compileFragment("#version 330 core\n"+gfx::colorShaderPrefix(hdr,false)+fragment,330,ECoreProfile));
+                               gfx::colorShaderPrefix(false,hdr)+fragment,300,EEsProfile));
+        AIVERSE_TEST_CHECK(compileFragment("#version 330 core\n"+gfx::colorShaderPrefix(false,hdr)+fragment,330,ECoreProfile));
         gfx::vk::SpirvProgram spv;
         const bool ok=gfx::vk::compileProgram(defs+shaders::kModelVS,fragment,hdr,spv);
         if(!ok)std::fprintf(stderr,"%s\n",spv.error.c_str());
@@ -955,8 +955,8 @@ int main(){
         fragment=defs+original;metal=defs+originalMsl;
         AIVERSE_TEST_CHECK(injectHeightReliefShaders(fragment,metal));
         AIVERSE_TEST_CHECK(compileFragment("#version 300 es\nprecision highp float;\nprecision highp int;\n"+
-                               gfx::colorShaderPrefix(hdr,false)+fragment,300,EEsProfile));
-        AIVERSE_TEST_CHECK(compileFragment("#version 330 core\n"+gfx::colorShaderPrefix(hdr,false)+fragment,330,ECoreProfile));
+                               gfx::colorShaderPrefix(false,hdr)+fragment,300,EEsProfile));
+        AIVERSE_TEST_CHECK(compileFragment("#version 330 core\n"+gfx::colorShaderPrefix(false,hdr)+fragment,330,ECoreProfile));
         gfx::vk::SpirvProgram heightSpv;
         const bool heightOk=gfx::vk::compileProgram(defs+shaders::kModelVS,fragment,hdr,heightSpv);
         if(!heightOk)std::fprintf(stderr,"%s\n",heightSpv.error.c_str());
@@ -964,8 +964,8 @@ int main(){
         fragment=defs+original;metal=defs+originalMsl;
         AIVERSE_TEST_CHECK(injectCompositeReliefShaders(fragment,metal));
         AIVERSE_TEST_CHECK(compileFragment("#version 300 es\nprecision highp float;\nprecision highp int;\n"+
-                               gfx::colorShaderPrefix(hdr,false)+fragment,300,EEsProfile));
-        AIVERSE_TEST_CHECK(compileFragment("#version 330 core\n"+gfx::colorShaderPrefix(hdr,false)+fragment,330,ECoreProfile));
+                               gfx::colorShaderPrefix(false,hdr)+fragment,300,EEsProfile));
+        AIVERSE_TEST_CHECK(compileFragment("#version 330 core\n"+gfx::colorShaderPrefix(false,hdr)+fragment,330,ECoreProfile));
         gfx::vk::SpirvProgram compositeSpv;
         const bool compositeOk=gfx::vk::compileProgram(defs+shaders::kModelVS,fragment,hdr,compositeSpv);
         if(!compositeOk)std::fprintf(stderr,"%s\n",compositeSpv.error.c_str());

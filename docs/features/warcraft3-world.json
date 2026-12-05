@@ -30,92 +30,117 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Opt-in native map conversion (tools/importers/warcraft3/native_world.py, cli.py, install_scene.py, resolver.py): MapGrid rows, bounded NEREID boxes, native tree and unit rule binding, explicit unit health and speed. Visual-only import stays default. Outside the conversion: flights, blight, scripts, player mapping, exact cliffs. The engine-side files in scope (GameTerrain*, GameWaterNereid.h) were not built or tested.",
+      "evidence": [
+        "docs/agent-handoffs/warcraft3-world-initial.md",
+        "docs/agent-handoffs/warcraft3-world-2026-12-04.md",
+        "tools/importers/warcraft3/native_world.py"
+      ]
     },
     "architecture": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Produces ordinary map data consumed by existing owners; no map scripts executed, no third-party assets shipped (handoff). No review recorded.",
+      "evidence": [
+        "docs/agent-handoffs/warcraft3-world-initial.md",
+        "docs/agent-handoffs/warcraft3-world-2026-12-04.md"
+      ]
     },
     "native_api": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Python importer API (attach_world, plan/install with native_world) exercised by the recorded Python run; engine-side native terrain/water changes not tested.",
+      "evidence": [
+        "docs/evidence/warcraft3-world-python-d298efd79.log.txt"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "skills/workflow/aiverse-warcraft3-import/SKILL.md documents --native-world, --type-map and boundCount. Skill catalog check passed on d298efd79.",
+      "evidence": [
+        "skills/workflow/aiverse-warcraft3-import/SKILL.md",
+        "docs/evidence/feature-gate-skill-catalog-d298efd79.log.txt"
+      ]
     },
     "mcp": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No MCP surface verified.",
       "evidence": []
     },
     "studio": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Optional Studio map installer path not exercised.",
       "evidence": []
     },
     "inspector": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No inspector check.",
       "evidence": []
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Installer writes game.json and the map file; covered for synthetic fixtures by the Python run, real native map load not verified.",
+      "evidence": [
+        "docs/evidence/warcraft3-world-python-d298efd79.log.txt"
+      ]
     },
     "graphs": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No graph check.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No measurement.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Python importer tests passed on Linux at d298efd79; no engine platform run.",
       "evidence": []
     },
     "dependencies": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Uses the existing MPQ importer, map decoder and model readers. feature-policy requires [] is unreviewed.",
       "evidence": []
     },
     "headless": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Importer runs headless (Python run on d298efd79); engine headless map load not run.",
+      "evidence": [
+        "docs/evidence/warcraft3-world-python-d298efd79.log.txt"
+      ]
     },
     "examples": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No example project (no third-party assets may be shipped).",
       "evidence": []
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Recorded on d298efd79: python3 -m unittest discover -s tests/tools -p test_warcraft3_*.py, 30 tests OK (includes tests/tools/test_warcraft3_native_world.py: rectangular shallows, missing path and raised land, malformed input rejected before install, surface limit preserves scene, bound native vegetation). Not run: tests/tests.cpp and tests/game_water_nereid_test.cpp (C++, Mac build queue), real map load, rollback on overflow with real fixtures.",
+      "evidence": [
+        "docs/evidence/warcraft3-world-python-d298efd79.log.txt"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Handoffs record branch, base and head SHAs, changed files, scope and open items, and state that no tests were run.",
+      "evidence": [
+        "docs/agent-handoffs/warcraft3-world-initial.md",
+        "docs/agent-handoffs/warcraft3-world-2026-12-04.md",
+        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "docs/warcraft3-import.md and docs/ru/warcraft3-import.md describe native installation and its limits.",
+      "evidence": [
+        "docs/warcraft3-import.md",
+        "docs/ru/warcraft3-import.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No captures or web demo.",
       "evidence": []
     }
   },
@@ -127,5 +152,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/warcraft3-world-python-d298efd79.json"
+  ]
 }

@@ -1,0 +1,36 @@
+{
+  "id": "2026-12-05-render-web-gl-startup",
+  "date": "2026-12-05",
+  "system": "render",
+  "branch": "main",
+  "status": "done",
+  "author": "render",
+  "title": "Игра в браузере и на GLES стартует в разы быстрее",
+  "titleEn": "Browser and GLES games start several times faster",
+  "summary": "Первый кадр карты в Chrome на Windows приходит через 3 с вместо 156 с, на Galaxy S7 — через 23 с вместо 103 с. Интерфейс матча больше не тормозит WebGL на Android.",
+  "summaryEn": "The first map frame in Chrome on Windows arrives after 3 s instead of 156 s, on a Galaxy S7 after 23 s instead of 103 s. The match UI no longer slows WebGL down on Android.",
+  "body": [
+    "Освещённые программы GL (свет, модели, наземные эффекты, рельеф) линковались в Chrome на Windows примерно по 33 с каждая. Причиной был один continue во внешнем цикле мягких теней сетки света. Без него программы собираются за 3–8 с, а в сравнительном рендере тени совпадают пиксель в пиксель.",
+    "Клиент игры не использует статическую сетку света, поэтому на GLES и WebGL её код больше не попадает в шейдеры. Проекты, которым сетка нужна, включают её переменной AIVERSE_LIGHT_GRID=1.",
+    "Если браузер умеет собирать шейдеры в фоне (KHR_parallel_shader_compile), кадр не ждёт сборку: программы, впервые нужные в одном кадре, собираются одновременно, а их отрисовка начинается, как только они готовы. Одноразовые проходы, например запекание зондов отражений, по-прежнему ждут готовую программу.",
+    "Интерфейс матча пересобирает геометрию текста много раз в секунду. На GL освобождённые буферы теперь переиспользуются, и браузер не делает синхронный запрос к GPU на каждое выделение. Ещё одна поправка касается регулятора качества: кадр, обрезанный часами платформы до 250 мс, теперь считается долгим, и очень слабое устройство снижает уровни теней и света."
+  ],
+  "bodyEn": [
+    "Lit GL programs (lights, models, ground effects, terrain) took about 33 s each to link in Chrome on Windows. The cause was a single continue in the outer loop of the light grid soft-shadow filter. Without it they build in 3-8 s, and a side-by-side shadow render matches pixel for pixel.",
+    "The game client does not use the static light grid, so on GLES and WebGL its code no longer goes into the shaders. Projects that need the grid turn it on with AIVERSE_LIGHT_GRID=1.",
+    "When the browser can build shaders in the background (KHR_parallel_shader_compile), the frame no longer waits for them: the programs first used in one frame build at the same time and start drawing as soon as they are ready. One-shot passes such as reflection probe baking still wait for a linked program.",
+    "The match UI rebuilds text geometry many times a second. On GL the released buffers are now reused, so the browser no longer makes a synchronous GPU round trip for every allocation. One more fix concerns the quality governor: a frame clamped to 250 ms by the platform clock now counts as a long frame, so a very weak device steps its shadow and light tiers down."
+  ],
+  "verified": "Измерено на веб-сборке Release со сценой схватки, медиана трёх запусков. Chrome на Windows с холодным кэшем шейдеров (RTX 4080 Laptop): первый кадр карты 156 с → 3 с со всеми тремя исправлениями. Galaxy S7: в Chrome 103 → 23 с, в нативном Android (GLES) 70 → 8 с; Galaxy J5 2017 в Chrome больше не теряет контекст WebGL. Частота кадров матча в Chrome: Galaxy S7 13,2 → 17,7 fps, OnePlus Nord 2 25,1 → 38,0 fps.",
+  "verifiedEn": "Measured on a Release web build of the skirmish scene, median of three runs. Chrome on Windows with a cold shader cache (RTX 4080 Laptop): first map frame 156 s → 3 s with all three fixes. Galaxy S7: Chrome 103 → 23 s, native Android (GLES) 70 → 8 s; a Galaxy J5 2017 in Chrome no longer loses the WebGL context. Match frame rate in Chrome: Galaxy S7 13.2 → 17.7 fps, OnePlus Nord 2 25.1 → 38.0 fps.",
+  "limits": "В Safari на iPhone и iPad время старта и частота кадров не изменились: там шейдеры и раньше собирались быстро. Сцена со статической сеткой света на GLES не проверялась. Поправку регулятора качества проверили в тесте, а не на телефоне: среди тестовых устройств нет такого, у которого каждый кадр длиннее 250 мс. Firefox на Galaxy J5 2017 по-прежнему не доходит до карты, причина пока не найдена.",
+  "limitsEn": "Safari on iPhone and iPad shows the same start time and frame rate as before: shaders already built quickly there. A scene with a static light grid on GLES was not tested. The quality governor fix was checked in a test, not on a phone: none of the test devices has every frame longer than 250 ms. Firefox on a Galaxy J5 2017 still does not reach the map; the cause is not known yet.",
+  "links": [
+    {"title": "PR #305", "href": "https://github.com/chromealex/AIVERSE/pull/305"},
+    {"title": "PR #306", "href": "https://github.com/chromealex/AIVERSE/pull/306"},
+    {"title": "PR #307", "href": "https://github.com/chromealex/AIVERSE/pull/307"},
+    {"title": "PR #310", "href": "https://github.com/chromealex/AIVERSE/pull/310"},
+    {"title": "PR #311", "href": "https://github.com/chromealex/AIVERSE/pull/311"}
+  ],
+  "media": []
+}

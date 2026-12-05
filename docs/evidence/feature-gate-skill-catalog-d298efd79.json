@@ -1,0 +1,11 @@
+{
+  "sha": "d298efd79445f8b5364860f5b15b0b45a2f48535",
+  "argv": [
+    "python3",
+    "tools/skills/catalog.py",
+    "check"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/feature-gate-skill-catalog-d298efd79.log.txt",
+  "sha256": "1f1734681c50e041f11a86e1c8532976c46e4c117fe105a64ecfcf03247999fc"
+}

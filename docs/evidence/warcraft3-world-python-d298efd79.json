@@ -1,0 +1,16 @@
+{
+  "sha": "d298efd79445f8b5364860f5b15b0b45a2f48535",
+  "argv": [
+    "python3",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/tools",
+    "-p",
+    "test_warcraft3_*.py"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/warcraft3-world-python-d298efd79.log.txt",
+  "sha256": "8d677d432fc9d01b4cb057acc61c23ef22e98308bacb22738cd709994d50217f"
+}
