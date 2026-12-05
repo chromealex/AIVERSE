@@ -8,7 +8,7 @@ import sys
 site = Path(__file__).resolve().parents[1] / 'site'
 out = Path(sys.argv[1]).resolve()
 locales = sorted(p.stem for p in (site / 'i18n').glob('*.json'))
-FONT_FILES = [f'aiverse_{n}.zip' for n in ('core', 'lat', 'cyr', 'digits', 'full')]
+FONT_FILES = [f'aiverse_{n}.zip' for n in ('core', 'lat', 'cyr', 'digits', 'full', 'mono')]
 for lang in locales:
     root = out if lang == 'en' else out / lang
     for name in ('index', 'devlog', 'brand', 'docs', 'roadmap'):
@@ -66,8 +66,8 @@ with ZipFile(out / 'brand/AIVERSE.zip') as pack:
 # subset, and the ZIP of each subset holds all styles in both formats with the licence.
 sys.path.insert(0, str(site.parent / 'tools' / 'branding' / 'font'))
 from fontTools.ttLib import TTFont  # noqa: E402
-from build_font import SUBSETS, STYLES, slug  # noqa: E402
-for name, chars in SUBSETS.items():
+from build_font import SUBSETS, MONO, STYLES, slug  # noqa: E402
+for name, chars in {**SUBSETS, **MONO}.items():
     with ZipFile(out / 'brand' / 'fonts' / f'{name}.zip') as pack:
         members = set(pack.namelist())
         assert f'{name}/LICENSE.txt' in members and pack.testzip() is None, name
@@ -76,8 +76,10 @@ for name, chars in SUBSETS.items():
             fname = f'{name}-{slug(weight, italic)}.{ext}'
             assert f'{name}/{fname}' in members, fname
             font = TTFont(out / 'brand' / 'fonts' / fname)
-            assert font['name'].getDebugName(16) == 'AIVERSE Display', fname
+            assert font['name'].getDebugName(16) == ('AIVERSE Mono' if name in MONO else 'AIVERSE Display'), fname
+            if name in MONO:  # one advance for every glyph
+                assert font['post'].isFixedPitch and len({a for a, _ in font['hmtx'].metrics.values()}) == 1, fname
             assert 'AIVERSE Font License' in font['name'].getDebugName(13), fname
             cmap = font.getBestCmap()
             assert all(ord(c) in cmap for c in chars), (fname, [c for c in chars if ord(c) not in cmap][:5])
-print(f'{len(locales)} locales, 5 page types, {7 + len(FONT_FILES)} downloads per locale, language links, logo archive and 100 font files in 5 ZIPs OK')
+print(f'{len(locales)} locales, 5 page types, {7 + len(FONT_FILES)} downloads per locale, language links, logo archive and 120 font files in 6 ZIPs OK')

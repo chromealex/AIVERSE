@@ -32,7 +32,7 @@ a stem so that running text stays readable.
 
 ## Files
 
-`build_font.py` writes `site/brand/fonts/<subset>-<style>.ttf` and `.woff2` (5 subsets × 10 styles). The site
+`build_font.py` writes `site/brand/fonts/<subset>-<style>.ttf` and `.woff2` (6 subsets × 10 styles; `aiverse_mono` is the separate family AIVERSE Mono). The site
 builder packs every subset into `site/brand/fonts/<subset>.zip` (all styles, both formats, the licence).
 
 | Subset | Contents |
@@ -42,6 +42,7 @@ builder packs every subset into `site/brand/fonts/<subset>.zip` (all styles, bot
 | `aiverse_cyr` | Cyrillic with Ukrainian and Belarusian letters, figures, symbols, arrows |
 | `aiverse_digits` | figures, symbols and arrows for counters and timers |
 | `aiverse_full` | every glyph |
+| `aiverse_mono` | AIVERSE Mono: figures, symbols and arrows on one advance (the width of a figure), no kerning |
 
 Japanese, Chinese and Korean are not drawn; use Noto for them.
 
