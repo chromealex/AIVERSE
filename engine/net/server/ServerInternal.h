@@ -73,6 +73,7 @@ struct Match {
     uint32_t confirmedNext = 0;
     std::vector<Command> history;         // every confirmed command, in order
     std::unique_ptr<ConfirmedSystemInput> systemInput;
+    std::vector<std::uint8_t> systemOwnedSlots;
     std::vector<Command> carry;           // late commands for the next confirmed tick
     std::map<uint32_t, std::map<uint8_t, uint64_t>> checks;
     std::map<uint32_t, uint64_t> agreed;  // checksums every player agreed on (replay checkpoints)
