@@ -4,6 +4,8 @@
 #include "engine/world/TerraWeaveForestDeadwood.h"
 #include "engine/physis/Physis.h"
 #include "apps/studio-native/StudioGameSurface.h"
+#include <aiverselib/BehaviorCaptureEcs.h>
+#include <aiverselib/BehaviorEcs.h>
 #include "apps/studio-native/StudioPlanetWorldProcesses.h"
 #include "apps/studio-native/StudioPlanetLiveSnapshot.h"
 #include "apps/studio-native/StudioPlanetForestSnapshot.h"
@@ -57,7 +59,7 @@ void StudioGameSurface::start(const StudioGameLaunch& plan,const std::string& as
     host_->start(*device_,plan.project,assets,lifetime_->lease(),plan.map,plan.localSeat);
     if (plan.camera) { const auto& c=*plan.camera; host_->setStartCamera(c[0],c[1],c[2],c[3],c[4]); }
 }
-void StudioGameSurface::stop() { actor_.reset();matchObserved_=false;runtimeDebugEdited_=false;++runtimeEpoch_;worldProcessDiagnostics_.reset(); host_->suspendInput();host_->stop();host_->collectGpuRetirements();drainRetiredClients(); }
+void StudioGameSurface::stop() { aiTraceReader_={};aiTraceRef_.clear();aiTraceEpoch_.clear();actor_.reset();matchObserved_=false;runtimeDebugEdited_=false;++runtimeEpoch_;worldProcessDiagnostics_.reset(); host_->suspendInput();host_->stop();host_->collectGpuRetirements();drainRetiredClients(); }
 // Each GameClient's UiLayer owns the process-wide RmlUi instance, so two live clients corrupt it (a second
 // Rml::Shutdown at close faults). Studio stops outside a GPU frame, where the client gets no completion
 // fence and collectGpuRetirements never frees it: release it here after a real GPU idle instead.
@@ -86,7 +88,7 @@ void StudioGameSurface::control(const std::string& action) {
     }
     if(action=="checkpointSave"||action=="checkpointRestore"){
         if(!host_->checkpoint(action=="checkpointRestore"))throw std::runtime_error("Checkpoint requires a paused local match and valid saved state");
-        if(action=="checkpointRestore"){++runtimeEpoch_;worldProcessDiagnostics_.reset();}
+        if(action=="checkpointRestore"){++runtimeEpoch_;worldProcessDiagnostics_.reset();aiTraceReader_={};aiTraceRef_.clear();aiTraceEpoch_.clear();}
         return;
     }
     if(action=="speed1"||action=="speed2"||action=="speed5"||action=="speed10"||action=="speed25"||action=="speed50"||action=="speed100"){
@@ -146,7 +148,7 @@ void StudioGameSurface::frame(int w,int h,float pw,float ph,double dt,bool focus
                 std::sort(setupRefs_.begin(),setupRefs_.end());
             }
         }
-        if(!match&&matchObserved_)worldProcessDiagnostics_.reset();
+        if(!match&&matchObserved_){worldProcessDiagnostics_.reset();aiTraceReader_={};aiTraceRef_.clear();aiTraceEpoch_.clear();}
         matchObserved_=match;
         if (match) samplePlayers();
         if (host_->quitRequested()) stop();
@@ -448,6 +450,17 @@ Json StudioGameSurface::regions() const {
     out.set("tick",Json::number(int64_t(sim?sim->tick():0)));
     return out;
 }
+Json StudioGameSurface::aiDataset(const std::string& epoch,uint32_t expectedTick) const {
+    // Match scope and exact completed-tick barrier; no remote/replay/actor
+    // host data and no capture from a manually edited debugging session.
+    if(actor_||!host_->canDebug()||!canStep()||runtimeDebugEdited_)
+        throw std::runtime_error("Export requires an unedited paused local non-replay match");
+    const auto* sim=liveSimulation();
+    if(!sim||epoch!=std::to_string(runtimeEpoch_)||expectedTick!=sim->tick())
+        throw std::runtime_error("AI dataset session or tick changed; refresh after pausing");
+    auto out=lib::exportAiTrainingCapture(*sim);
+    out.set("epoch",Json::string(epoch));return out;
+}
 Json StudioGameSurface::profile(const std::string& action,uint32_t steps) {
     Json out=Json::object();
     out.set("epoch",Json::string(std::to_string(runtimeEpoch_)));
@@ -550,9 +563,47 @@ Json StudioGameSurface::queryWorld(const editor::Workspace& ws,const Json& param
     }
     return editor::inspectWorldRow(*sim,*module,world,ws.project.rulesJson,&ws.map.data,params);
 }
-Json StudioGameSurface::inspect(const std::string& epoch,const std::string& ref) {
+Json StudioGameSurface::inspect(const std::string& epoch,const std::string& ref,const std::string& traceAction,const Json& breakpoint) {
     auto* sim=liveSimulation();
     Json out=inspector_.inspect(sim,std::to_string(runtimeEpoch_),epoch,ref);
+    if(!traceAction.empty()){
+        if(traceAction!="start"&&traceAction!="status"&&traceAction!="stop"&&traceAction!="break"&&
+           traceAction!="continue"&&traceAction!="step")
+            throw std::runtime_error("Invalid AI trace action");
+        if((traceAction=="break")!=!breakpoint.isNull())throw std::runtime_error("AI breakpoint fields require break action");
+        const bool localDebug=!actor_&&host_->canDebug();
+        Json trace=Json::object();
+        trace.set("available",Json::fromBool(false));
+        trace.set("status",Json::string("unavailable"));
+        if(canControl()&&sim){
+            const auto entity=editor::worldEntity(std::stoull(out.getStr("ref")));
+            if(aiTraceEpoch_!=epoch){aiTraceReader_={};aiTraceRef_.clear();aiTraceEpoch_.clear();}
+            if(traceAction=="start"||traceAction=="break"){
+                if(traceAction=="break"&&!localDebug)throw std::runtime_error("AI breakpoints require a controllable local non-replay match");
+                if(traceAction=="break"){
+                    const auto* input=sim->world().tryGetConst<lib::AiPlanningInputComponent>(entity);
+                    if(!input||!breakpoint["definition"].isNumber()||breakpoint["definition"].toDouble()!=input->definition)
+                        throw std::runtime_error("AI breakpoint definition differs from current entity");
+                }
+                auto next=sim->openDiagnosticSource("ai.planning.trace",breakpoint);
+                if(!next)throw std::runtime_error("AI planning trace is not installed in this runtime");
+                aiTraceReader_=std::move(next);aiTraceRef_=ref;aiTraceEpoch_=epoch;
+            }else if(traceAction=="stop"&&aiTraceRef_==ref){
+                aiTraceReader_={};aiTraceRef_.clear();aiTraceEpoch_.clear();
+            }
+            if(aiTraceReader_&&aiTraceRef_==ref)trace=aiTraceReader_(entity.packed());
+            else {trace.set("status",Json::string("idle"));}
+            const bool stoppedAtHit=localDebug&&canStep()&&trace["breakpoint"].getBool("hit")&&
+                sim->tick()>0&&trace["tick"].isNumber()&&trace["tick"].toDouble()==sim->tick()-1;
+            if(traceAction=="continue"||traceAction=="step"){
+                if(!localDebug||!stoppedAtHit)throw std::runtime_error("AI breakpoint is not the current paused tick");
+                control(traceAction=="continue"?"resume":"step");
+            }
+            trace.set("breakpointSupported",Json::fromBool(localDebug));
+            trace.set("breakpointPaused",Json::fromBool(stoppedAtHit&&traceAction!="continue"&&traceAction!="step"));
+        }else if(traceAction!="status")throw std::runtime_error("AI trace requires a controllable local match");
+        out.set("aiTrace",std::move(trace));
+    }
     out.set("runtimeDebugEdited",Json::fromBool(runtimeDebugEdited_));
     out.set("runtimeEditAvailable",Json::fromBool(canStep()));
     if(canStep()&&sim){

@@ -154,6 +154,38 @@ void prepareProjectMaterials(editor::Workspace& ws) {
 }
 StudioSession::StudioSession(const std::string& engineRoot, const std::string& project) {
     ws_.engineDir = engineRoot;
+    ws_.aiGraphReplacementPublisher=[this](const editor::ProjectFileEdit& edit){
+        if(stroking_)throw std::runtime_error("Finish the active Scene stroke first");
+        if(!assetHistoryPersistenceWarning_.empty())throw std::runtime_error("Resolve asset history warning before saving AI graph");
+        if(!studioValidateAiGraphHistoryEdit(ws_.project.dir,edit))throw std::runtime_error("Invalid AI history document");
+        if(edit.before==edit.after)return;
+        auto next=assetHistory_;
+        next.record({edit},std::string(edit.reversiblePresence?"Create AI ":"AI ")+
+            (edit.path.parent_path().filename()=="ai-models"?"model · ":"graph · ")+edit.path.filename().string());
+        if(!next.canUndo()||next.next(false).files.size()!=1||
+           next.next(false).files.front().path!=edit.path)
+            throw std::runtime_error("AI graph history budget exceeded");
+        studioApplyHistoryBatch(ws_.project.dir,{}, {edit},{},&assetHistory_,&next);
+        assetHistory_=std::move(next);assetHistoryPersistenceWarning_.clear();
+        agentHistoryUnsafe_=true;
+    };
+    ws_.aiGraphHistoryHandler=[this](const Json& params,bool step){
+        if(!assetHistoryPersistenceWarning_.empty())
+            throw std::runtime_error("Resolve asset history warning before AI history navigation");
+        if(step){
+            if(stroking_||agentRun_.running())throw std::runtime_error("Finish the Scene stroke and stop the hosted agent before history navigation");
+            if(params.getStr("expectedVersion")!=assetHistoryVersion())
+                throw std::runtime_error("Asset history changed; refresh AI history");
+            studioAiGraphHistoryStep(ws_.project.dir,assetHistory_,params.getStr("direction")=="redo");
+            agentHistoryUnsafe_=true;agentBatchFenced_=true;
+            ws_.note({editor::Change::Project,0,0,-1,-1,-1,"AI graph history navigated"});
+        }
+        auto out=studioAiGraphHistoryStatus(ws_.project.dir,assetHistory_,assetHistoryVersion(),ws_.projectLifetime());
+        if(stroking_||agentRun_.running()){
+            out.set("canUndo",Json::fromBool(false));out.set("canRedo",Json::fromBool(false));
+        }
+        return out;
+    };
     ws_.setSpectraAssetCheckHandler([this](const Json& params){
         Json request=Json::object();request.set("method",str("studio.spectraAssetCheck"));
         request.set("params",params);request.set("id",num(0));
@@ -1833,7 +1865,7 @@ bool StudioSession::pollAgentLink() {
         const std::string policy=studioAgentHistoryPolicy(name);
         const bool readOnly=policy=="read"||policy=="view"||policy=="runtime"||(name=="terraweave_caverns_paint"&&args.getStr("mode")=="get");
         // Known native asset no-ops do not invent an untracked mutation.
-        const bool nativeNoop=(name=="studio_asset_meta_patch"||
+        const bool nativeNoop=(((name=="ai_graph_set"||name=="ai_model_set")&&result.has("changed")&&!result.getBool("changed"))||name=="studio_asset_meta_patch"||
             (name=="studio_asset_move_commit"&&!result["files"].size()&&!result["issues"].size()))&&
             assetHistory_.version()==assetBefore&&!failed;
         const bool forestNoop=(name=="planet_forest_set"||name=="planet_forest_move")&&
@@ -2266,6 +2298,8 @@ Json StudioSession::agentBatchPreview(bool redo) const{
                 const auto it=std::find_if(assetHistory_.steps().begin(),assetHistory_.steps().end(),[&](const auto& e){return e.id==id;});
                 if(it==assetHistory_.steps().end()||(!it->move&&it->files.size()!=1))
                     throw std::runtime_error("Unsupported asset history entry");
+                if(std::any_of(it->files.begin(),it->files.end(),[](const auto& f){return f.reversiblePresence;}))
+                    throw std::runtime_error("AI creation requires individual Asset History navigation");
             }
             links.push_back({scope,id});
         }
@@ -2304,6 +2338,8 @@ void StudioSession::applyAgentBatch(bool redo,const std::string& expectedToken){
         auto probe=assetHistory_;
         for(const auto& row:preview["steps"].items())if(row.getStr("scope")=="assets"){
             const auto& entry=probe.next(redo);
+            if(std::any_of(entry.files.begin(),entry.files.end(),[](const auto& f){return f.reversiblePresence;}))
+                throw std::runtime_error("AI creation requires individual Asset History navigation");
             orderedAssets.push_back(entry);
             if(!entry.move||entry.move->quarantine||entry.move->replacement||entry.move->created)ordinaryChain=false;
             probe.advance(redo);
@@ -2400,7 +2436,8 @@ void StudioSession::applyAgentBatch(bool redo,const std::string& expectedToken){
             }else{
                 if(entry.files.size()!=1)throw std::runtime_error("Unsupported batch asset plan");
                 const auto edits=redo?entry.files:editor::reverseProjectFileEdits(entry.files);
-                catalog->validateMetadataEdit(edits.front());files.append(edits);
+                if(!studioValidateAiGraphHistoryEdit(ws_.project.dir,edits.front()))catalog->validateMetadataEdit(edits.front());
+                files.append(edits);
             }
             stagedAssets->advance(redo);
         }else throw std::runtime_error("Unknown batch owner");
@@ -3225,7 +3262,8 @@ Json StudioSession::dispatch(const Json& request) {
                     if(entry.files.size()!=1)throw std::runtime_error("Unsupported asset history entry");
                     const auto plan=redo?entry.files:editor::reverseProjectFileEdits(entry.files);
                     StudioAssetCatalog catalog(ws_.project.dir);
-                    catalog.validateMetadataEdit(plan.front());staged.documents=plan;
+                    if(!studioValidateAiGraphHistoryEdit(ws_.project.dir,plan.front()))catalog.validateMetadataEdit(plan.front());
+                    staged.documents=plan;
                 }
                 studioApplyHistoryBatch(ws_.project.dir,staged.relocations,staged.documents,staged.movingResources,
                     &assetHistory_,&next);
@@ -4288,6 +4326,9 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             if (op.rfind("feature_readiness_",0)!=0 && ws_.project.dir.empty()) throw std::runtime_error("Open a project first");
             if((op=="graph_debug_session"||op=="graph_runtime_probe"||op=="graph_live_snapshot"||op=="graph_live_watch"||op=="graph_live_profile"||op=="graph_gpu_profile") && params.getStr("expectedProject")!=ws_.project.dir)
                 throw std::runtime_error("Graph runtime project changed; reopen the panel");
+            if((op.starts_with("ai_graph_")||op.starts_with("ai_model_")||op=="ai_policy_train"||op.starts_with("strategic_campaign_")) && (params.getStr("expectedProject")!=ws_.project.dir ||
+               params.getStr("expectedDocumentEpoch")!=std::to_string(graphDocumentEpoch_)))
+                throw std::runtime_error("AI or campaign project/document changed; reopen the panel");
             if((op.starts_with("world_save_")||op.starts_with("world_job_")||op.starts_with("world_simulation_lod_"))&&params.getStr("expectedProject")!=ws_.project.dir)
                 throw std::runtime_error("World maintenance project changed; reopen the panel");
             if((op=="terraweave_caverns_paint"||op=="terraweave_caverns_pick") && (params.getStr("expectedProject")!=ws_.project.dir ||

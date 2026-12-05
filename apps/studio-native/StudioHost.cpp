@@ -4989,6 +4989,17 @@ void StudioHost::clearPlayReviews() {
 }
 
 Json StudioHost::localPlayOperation(const std::string& method, const Json& params, Json& reviewSlot) {
+    if(method=="studio.gameAiDataset"){
+        const auto& project=session_->workspace().project.dir;
+        if(!game_||project.empty()||params.getStr("expectedProject")!=project||
+           game_->launchPlan().project!=project||!params["epoch"].isString()||
+           !params["expectedTick"].isNumber())
+            throw std::runtime_error("AI dataset project or request changed");
+        const auto tick=params["expectedTick"].toDouble();
+        if(!(tick>=0&&tick<=4294967295.0)||std::floor(tick)!=tick)
+            throw std::runtime_error("Invalid AI dataset tick");
+        return game_->aiDataset(params.getStr("epoch"),static_cast<uint32_t>(tick));
+    }
     if (method == "studio.gameProfile") {
         const auto& project=session_->workspace().project.dir;
         if(project.empty()||params.getStr("expectedProject")!=project)
@@ -5069,7 +5080,23 @@ Json StudioHost::localPlayOperation(const std::string& method, const Json& param
             return empty.entities(nullptr, "0", offset, limit, params.getStr("query"));
         }
         if (!game_) throw std::runtime_error("No game is running");
-        return game_->inspect(params.getStr("epoch"), params.getStr("ref"));
+        if(params.has("traceAction")&&(!params["traceAction"].isString()||
+            session_->workspace().project.dir.empty()||
+            params.getStr("expectedProject")!=session_->workspace().project.dir||
+            game_->launchPlan().project!=session_->workspace().project.dir))
+            throw std::runtime_error("AI trace project changed or invalid request");
+        const bool hasBreak=params.has("breakDefinition")||params.has("breakHash")||params.has("breakKind")||params.has("breakId");
+        const auto traceAction=params.getStr("traceAction");
+        if(hasBreak!=(traceAction=="break"))throw std::runtime_error("Incomplete or unexpected AI breakpoint configuration");
+        Json breakpoint;
+        if(hasBreak){
+            if(!params.has("breakDefinition")||!params.has("breakHash")||!params.has("breakKind")||!params.has("breakId"))
+                throw std::runtime_error("Incomplete AI breakpoint configuration");
+            breakpoint=Json::object();
+            breakpoint.set("definition",params["breakDefinition"]);breakpoint.set("definitionHash",params["breakHash"]);
+            breakpoint.set("kind",params["breakKind"]);breakpoint.set("id",params["breakId"]);
+        }
+        return game_->inspect(params.getStr("epoch"), params.getStr("ref"),traceAction,breakpoint);
     }
     if(method=="studio.previewPlayChanges"){
         reviewSlot=Json();
@@ -5774,7 +5801,7 @@ bool StudioHost::handleHostMethod(const Json& req) {
     });
     if (method == "studio.viewportInput") return answer([&] { return viewportInput(params); });
     if (method == "studio.gameSelectEntity" || method == "studio.gameEntities" || method == "studio.gameInspect" || method == "studio.gameRegions" ||
-        method == "studio.gameProfile" || method == "studio.gameEdit" ||
+        method == "studio.gameProfile" || method == "studio.gameEdit" || method == "studio.gameAiDataset" ||
         method == "studio.previewPlayChanges" || method == "studio.keepPlayChanges") {
         return answer([&] {
             auto result = localPlayOperation(method, params, playReview_);
