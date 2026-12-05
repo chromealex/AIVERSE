@@ -4,6 +4,8 @@
 #include <aiverselib/BehaviorOrganizationEcs.h>
 #include <aiverselib/BehaviorCultureEcs.h>
 #include <aiverselib/BehaviorLivingWorldEcs.h>
+#include <aiverselib/BehaviorIntelligenceEcs.h>
+#include <aiverselib/BehaviorEmergentStoryEcs.h>
 #include <aiverselib/world/SocietyEcs.h>
 #include <array>
 
@@ -15,7 +17,7 @@ struct CommunityConfig {
     std::uint32_t deliveries{3},delegationTicks{200};
 };
 inline constexpr std::uint64_t communityWorkRight=1,communityCoordinateRight=2;
-inline constexpr std::uint32_t communityOrganizationCredits=256;
+inline constexpr std::uint32_t communityOrganizationCredits=256,communityIntelligenceCredits=65;
 inline constexpr std::uint8_t communitySeat=2;
 
 inline bool communityDepot(const World& w,Entity base){
@@ -39,10 +41,13 @@ void setupCommunity(Simulation& sim,Entity base,const Agents& agents,const Slots
     registerAiCultureComponents(sim);
     registerAiMemoryComponent(sim);
     registerAiPersonalityComponent(sim);
+    registerAiIntelligenceComponent(sim);
+    registerAiEmergentStoryComponent(sim);
     society::registerPersistence(sim);
     society::registerDisclosurePersistence(sim);
     auto& w=sim.world();
     w.add<AiBlackboardComponent>(base);
+    w.add<AiEmergentStoryComponent>(base);
     AiOrganizationComponent org;
     // 1 foreman; 2 coordinator; 3 worker. Only the foreman owns the
     // coordination permission; it may temporarily delegate it to office 2.
@@ -59,6 +64,7 @@ void setupCommunity(Simulation& sim,Entity base,const Agents& agents,const Slots
         w.add<AiBlackboardRefComponent>(a.actor,AiBlackboardRefComponent{base});
         w.add<AiCulturalLearnerComponent>(a.actor);
         w.add<AiMemoryComponent>(a.actor);
+        w.add<AiIntelligenceComponent>(a.actor);
         AiPersonalityComponent personality;
         personality.personality.traits[static_cast<std::size_t>(AiTrait::Discipline)]=
             static_cast<std::uint16_t>(400+std::min<std::uint32_t>(a.definition,6)*100);
@@ -231,8 +237,46 @@ inline void recordCommunityOutcome(g::GameCore& game,Simulation& sim,Entity base
             });
     }
     if(success){
+        // Claim N means node N has yielded a confirmed delivery, not that
+        // it is still stocked or reachable. Empty trips do not refute history.
+        const auto* intel=read.tryGetConst<AiIntelligenceComponent>(actor);
+        if(intel){
+            const AiIntelEvidence evidence{receipt,norm,receipt,actor.packed(),tick,tick,
+                1000,1000,static_cast<std::uint8_t>(norm-1),AiIntelPolarity::Supports};
+            if(recordAiIntelligence(sim,actor,intel->state.revision,evidence,
+                [&](const World& snapshot,Entity observer,const AiIntelEvidence& e){
+                    return observer==actor&&e.receipt==receipt&&e.root==receipt&&
+                        e.claim==norm&&e.source==actor.packed()&&verify(snapshot);
+                })==AiIntelIntake::Invalid)
+                throw std::runtime_error("Community intelligence receipt rejected");
+        }
         auto* msg=w.tryGet<society::Message>(actor);
         if(msg&&msg->source==actor)msg->topics|=std::uint64_t{1}<<(norm-1);
+    }
+}
+// Sample only on an existing admitted worker visit, after SOCIETY knowledge
+// has advanced. Intelligence is advisory and never consumes the action stamp.
+template<class Agents>
+void assessCommunityIntelligence(g::GameCore& game,Simulation& sim,Entity base,const Agents& agents){
+    const World& w=sim.world();
+    for(const auto& a:agents){
+        if(!communityWorker(game,sim,base,a.actor))continue;
+        const auto* p=w.tryGetConst<AiBudgetParticipant>(a.actor);
+        const auto* intel=w.tryGetConst<AiIntelligenceComponent>(a.actor);
+        const auto* person=w.tryGetConst<society::Person>(a.actor);
+        if(!p||p->sampleTick!=sim.tick()||!intel||!person)continue;
+        const AiIntelEvidence* latest=nullptr;
+        for(const auto& e:intel->state.evidence)
+            if((person->knowledge&(std::uint64_t{1}<<e.topic))&&(!latest||e.receipt>latest->receipt))latest=&e;
+        if(!latest)continue;
+        const auto claim=latest->claim;
+        const auto topic=latest->topic;
+        (void)evaluateAiIntelligence(sim,a.actor,p->revision,claim,topic,600,communityIntelligenceCredits,
+            [&](const World& snapshot,Entity observer,std::uint64_t id,std::uint8_t bit){
+                const auto* scope=snapshot.tryGetConst<society::DisclosureScope>(observer);
+                return observer==a.actor&&id==claim&&bit==topic&&scope&&
+                    (scope->receiveTopics&(std::uint64_t{1}<<bit))&&communityWorker(game,sim,base,observer);
+            });
     }
 }
 } // namespace ai_gather_demo
