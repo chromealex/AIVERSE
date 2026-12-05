@@ -11,8 +11,9 @@ inline Json flag(bool v){return Json::fromBool(v);}
 inline Json exact(std::uint64_t v){return Json::string(std::to_string(v));}
 inline Json ref(const World& w,Entity e){
     // Historical packed IDs are not necessarily live; never link dead handles.
-    if(!w.alive(e)||!e.packed())return Json::string(std::to_string(e.packed()));
-    Json v=Json::object();v.set("$entityRef",exact(e.packed()));return v;
+    if(!w.alive(e))return Json::string(std::to_string(e.packed()));
+    // Existing WorldInspect convention: runtime reference = packed + 1.
+    Json v=Json::object();v.set("$entityRef",exact(e.packed()+1));return v;
 }
 inline void publish(Json& components,Json& schemas,const char* id,const char* title,Json value){
     auto fields=Json::object();
@@ -115,6 +116,22 @@ inline void append(const World& w,Entity e,Json& components,Json& schemas){
     if(const auto* c=w.tryGetConst<CommunityStory>(e)){
         auto v=Json::object();v.set("valid",flag(m::valid(c->quests)&&m::valid(c->narrative)));
         auto quests=Json::array(),journal=Json::array(),lines=Json::array();
+        auto members=Json::array();
+        if(w.countExisting<AiBlackboardRefComponent>()<=4096){
+            std::vector<Entity> ids;
+            w.eachExistingConst<AiBlackboardRefComponent>([&](Entity actor,const auto& r){
+                if(r.board==e&&aiGroupMember(w,e,actor)&&w.tryGetConst<GatherProgress>(actor))ids.push_back(actor);
+            });
+            std::sort(ids.begin(),ids.end(),[](Entity a,Entity b){return a.packed()<b.packed();});
+            v.set("memberCount",num(ids.size()));
+            for(std::size_t i=0;i<std::min<std::size_t>(ids.size(),16);++i){
+                const auto actor=ids[i];const auto* p=w.tryGetConst<GatherProgress>(actor);
+                auto row=Json::object();row.set("actor",ref(w,actor));row.set("accepted",num(p->accepted));
+                row.set("delivered",num(p->delivered));row.set("inFlight",flag(p->inFlight));
+                members.push(std::move(row));
+            }
+        }else v.set("membersUnavailable",flag(true));
+        v.set("members",std::move(members));
         if(m::valid(c->quests)&&m::valid(c->narrative)){
             const auto defs=communityQuestDefs();const auto narrative=communityNarrativeWorld();
             for(const auto& [id,p]:c->quests.quests){
@@ -156,7 +173,9 @@ inline void append(const World& w,Entity e,Json& components,Json& schemas){
             // Choice ticks come from the canonical taken map, not the earlier
             // line entry tick. Historical scene/character IDs are authored.
             auto taken=Json::array();
+            v.set("takenCount",num(c->narrative.taken.size()));
             for(const auto& [key,tick]:c->narrative.taken){
+                if(taken.size()>=64)break;
                 auto row=Json::object();row.set("node",num(key.first));row.set("choice",num(key.second));
                 row.set("tick",num(tick));taken.push(std::move(row));
             }
