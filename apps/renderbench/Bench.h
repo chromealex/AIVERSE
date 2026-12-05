@@ -524,6 +524,11 @@ struct Bench {
     std::optional<TimeOfDayState> startState;
     bool sequencePending=false, ownsFrame=true;
     bool platformFrameActive=false; // scoped by the actual platform frame callback
+    static constexpr int kNereidCycleCaptures=36;
+    Clock::time_point validationCaptureStarted{};
+    int sequenceCaptureLimit()const{
+        return options.nereidGovernorValidation.empty()?16:kNereidCycleCaptures;
+    }
     int drawableCaptureWidth=0,drawableCaptureHeight=0; // mobile drawable may exceed internal HDR size
     int videoFrames=0; // --video: frames written
     std::vector<float> walkFrameMs; // --walk: wall-clock time between frames
@@ -1716,6 +1721,15 @@ struct Bench {
             b.lastPipelineStats=now;b.stalls.endDraw();}} endDraw{*this,d};
         poll(d);
         gpuPasses.poll(d,stalls,true);
+        // Keep the entire forced schedule observable on asynchronous Metal
+        // readback as well as synchronous GLES. No duplicate simulation,
+        // transition advance or timing row while a capture is outstanding.
+        if(!options.nereidGovernorValidation.empty()&&sequencePending){
+            if(ownsFrame){d.beginFrame(width,height);d.endFrame();}
+            if(sequencePending&&ms(validationCaptureStarted,Clock::now())>30000)
+                fail("NEREID validation capture completion timeout");
+            return;
+        }
         if(exitAfterLoadFrames>0&&--exitAfterLoadFrames==0){   // AIVERSE_BENCH_EXIT_AFTER_LOAD: a few frames after the warm-up, finish
             std::fprintf(stderr,"[startup] exit after load at +%.2f s\n",secondsSinceProcessStart());view=int(cameras.size());}
         // Match the native three-frame timing queue. Explicit Luma/animated GI
@@ -2045,18 +2059,33 @@ struct Bench {
             if(readOutput)readOutput(cb);else d.captureNextFrame(cb);
         }
         int waterValidationCapture=-1;
-        if(measuring&&!options.captureSequence.empty()&&!sequencePending&&sequenceCaptures<16) {
-            if(waterValidation)waterValidationCapture=sequenceCaptures;
+        if(measuring&&!options.captureSequence.empty()&&!sequencePending&&sequenceCaptures<sequenceCaptureLimit()) {
+            if(waterValidation){
+                if(sequenceCaptures!=validationSample){fail("NEREID validation capture/sample mismatch");d.endPass();if(ownsFrame)d.endFrame();return;}
+                waterValidationCapture=sequenceCaptures;
+                validationCaptureStarted=Clock::now();
+            }
             sequencePending=true;
             const auto path=std::filesystem::path(options.captureSequence)/(std::to_string(ci)+"-"+std::to_string(sequenceCaptures)+".ppm");
             auto cb=[this,path](int w,int h,std::vector<uint8_t> px){
                 if(w!=width||h!=height||px.size()!=size_t(w*h*4)){fail("invalid sequence capture");return;}
                 std::ofstream file(path,std::ios::binary);file<<"P6\n"<<w<<" "<<h<<"\n255\n";
                 for(size_t i=0;i<px.size();i+=4)file.write(reinterpret_cast<const char*>(px.data()+i),3);
-                if(!file)fail("cannot write sequence capture");
+                if(!file){sequencePending=false;fail("cannot write sequence capture");return;}
                 sequencePending=false;++sequenceCaptures;
             };
-            if(readOutput)readOutput(cb);else d.captureNextFrame(cb);
+            if(readOutput)readOutput(cb);
+            else if(waterValidation&&d.info().backend==gfx::Backend::Metal){
+                // Metal may delay a drawable capture. Prove that the actual
+                // GPU frame matches the logical sample, never relabel it.
+                const uint64_t submittedSerial=d.frameSerial();
+                d.captureNextFrameTagged([this,cb,submittedSerial](uint64_t serial,int w,int h,std::vector<uint8_t> px){
+                    if(!submittedSerial||serial!=submittedSerial){
+                        sequencePending=false;fail("NEREID validation captured wrong GPU frame");return;
+                    }
+                    cb(w,h,std::move(px));
+                });
+            }else d.captureNextFrame(cb);
         }
         // --video: frame N is read back once; the clock holds at N (re-rendered, TAA keeps converging) until it is on disk.
         if(!options.videoDir.empty()&&view<int(cameras.size())&&frame>=options.warmup&&!sequencePending&&videoFrames==frame-options.warmup) {
@@ -2350,7 +2379,7 @@ struct Bench {
         terra.release(d);
 #endif   // closed while loading: joins the worker steps before their inputs go away
         if(options.macroReview){reviewFly.clear();platform::setPointerLock(false);}
-        if(!options.captureSequence.empty()&&(sequenceCaptures!=16||sequencePending))fail("incomplete validation sequence; increase samples");
+        if(!options.captureSequence.empty()&&(sequenceCaptures!=sequenceCaptureLimit()||sequencePending))fail("incomplete validation sequence; increase samples");
         if(!options.captureSequence.empty()||!options.videoDir.empty())d.setScreenReadable(false);
         if(!options.videoDir.empty())report.set("videoFrames",Json::number(int64_t(videoFrames)));
         poll(d);

@@ -52,6 +52,7 @@ def audit(rows, w, h, mode, require_dual=False):
     require(len(rows) >= 36, "missing measured frames")
     captures = []
     dual = 0
+    dual_direction = {"down": 0, "up": 0}
     by_tier = {}
     for i, row in enumerate(rows):
         tier, div, weight, settled = expected(i)
@@ -72,6 +73,7 @@ def audit(rows, w, h, mode, require_dual=False):
         require(type(encoded) is bool and (not encoded or requested), f"dual admission at {i}")
         if encoded:
             dual += 1
+            dual_direction["down" if i < 20 else "up"] += 1
             other = 3 if div == 2 else 2
             require(row["nereidReflectionSecondaryWidth"] == max(w//other,16) and
                     row["nereidReflectionSecondaryHeight"] == max(h//other,16), f"secondary RTT at {i}")
@@ -84,9 +86,8 @@ def audit(rows, w, h, mode, require_dual=False):
             captures.append((row["nereidValidationCaptureIndex"], i))
         if settled:
             by_tier.setdefault(tier, []).append(row)
-    require([c[0] for c in captures] == list(range(16)), "capture sequence incomplete")
-    require(captures[0][1] == 0, "missing initial full-quality image")
-    require(not require_dual or dual > 0, "dual route was never encoded")
+    require(captures == [(i,i) for i in range(36)], "full cycle capture/sample identity incomplete")
+    require(not require_dual or all(n > 0 for n in dual_direction.values()), "dual route absent in one transition direction")
     def metric(group, key):
         values = [r.get(key) for r in group]
         if not all(type(v) in (float,int) and math.isfinite(v) and v > 0 for v in values):
@@ -94,7 +95,7 @@ def audit(rows, w, h, mode, require_dual=False):
         return statistics.median(values)
     timings = {str(t): {"settledFrames": len(g), "cpuP50Ms": metric(g,"cpuFrameMs"),
                        "gpuP50Ms": metric(g,"gpuMs")} for t,g in by_tier.items()}
-    return captures, {"dualFrames": dual, "settledTiming": timings}
+    return captures, {"dualFrames": dual, "dualFramesByDirection": dual_direction, "settledTiming": timings}
 
 
 def audit_adaptive(rows):
@@ -129,11 +130,27 @@ def self_test():
                    nereidReflectionDualRequested=False, nereidReflectionDualEncoded=False,
                    nereidReflectionDualPairBytes=0,nereidReflectionSecondaryWidth=0,
                    nereidReflectionSecondaryHeight=0,cpuFrameMs=2.,gpuMs=None)
-        if i < 16:
-            row["nereidValidationCaptureIndex"] = i
+        row["nereidValidationCaptureIndex"] = i
         rows.append(row)
     _, result = audit(rows,320,180,"fade")
     require(result["settledTiming"]["0"]["gpuP50Ms"] is None,"missing GPU time not fabricated")
+    for sample in (9,25,35):
+        bad=[dict(r) for r in rows]
+        bad[sample].pop("nereidValidationCaptureIndex")
+        try:
+            audit(bad,320,180,"fade")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("missing cycle capture must fail")
+    wrong=[dict(r) for r in rows]
+    wrong[25]["nereidValidationCaptureIndex"]=24
+    try:
+        audit(wrong,320,180,"fade")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("mislabelled capture must fail")
     for field, value in [("nereidReflectionEncoded",False),("nereidGovernorReflectionActualWidth",0),
                          ("nereidOceanFollowMeshUploads",1),("nereidReflectionDualEncoded",True)]:
         bad = [dict(r) for r in rows]
@@ -236,15 +253,21 @@ def main():
     images = [ppm(sequence/f"0-{i}.ppm") for i,_ in captures]
     endpoint_delta = mae(images[0],endpoint)
     steps = [mae(a,b) for a,b in zip(images,images[1:])]
+    # Full→Reduced frames 4..15; Reduced→Full frames 20..31.
+    down_steps, up_steps = steps[3:15], steps[19:31]
+    settled_recovery = mae(images[0],images[31])
     result.update(mode=args.mode,captureSamples=[s for _,s in captures],
                   endpointMeanAbsRgb=endpoint_delta, maxCapturedStepMeanAbsRgb=max(steps),
+                  maxDownStepMeanAbsRgb=max(down_steps),maxUpStepMeanAbsRgb=max(up_steps),
+                  recoveredFrameMeanAbsRgb=settled_recovery,
                   captureChanges=[mae(images[0],im) for im in images],
                   timingCaveat="forced tiers, readback workload; not a physical FPS certification")
     (out/"transition-result.json").write_text(json.dumps(result,indent=2))
-    require(endpoint_delta<=2.0,"full-quality endpoint differs from initial image")
+    require(endpoint_delta<=2.0 and settled_recovery<=2.0,"full-quality recovery differs from initial image")
     require(max(steps)<=12.0,"excessive captured-frame image discontinuity")
     if args.mode=="fade":
-        require(max(result["captureChanges"])>.02,"no visible reflection fade observed")
+        require(max(mae(images[3],im) for im in images[4:16])>.02,"no visible downshift fade observed")
+        require(max(mae(images[19],im) for im in images[20:32])>.02,"no visible recovery fade observed")
     print("PASS native NEREID governor transition",json.dumps(result))
     # Separate ordinary benchmark: no forced tier, no capture readback, no
     # manufactured timing. A fast GPU may legitimately stay at Full.
