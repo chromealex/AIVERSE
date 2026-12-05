@@ -97,3 +97,7 @@ Treat original plus retained private program groups as one source appearance own
 
 ### Compatible full graph migration
 Use graph-effect:PUBLICATION with bounded graph v1/v2 and explicit overrides. Compile with no resource reader, preserve existing data bindings and parameter names/slots (widen only), initialize new named lanes. Store compiled recipe per private generation and use current schema for future births and subsequent program edits. Preserve source values on rollback, original definitions and old particles. Never bypass GPU eligibility or silently approximate unsupported curves/modules. See LivePatch Stage 22; native acceptance/catalog verification pending.
+
+
+### Runtime VM curves
+Use {"curve":[[0,1],[0.5,2],[1,0]],"t":{"var":"ageNormalized"}} in particleProgram expressions. Default t is normalized age, two to eight finite ordered normalized keys. Compile to bounded internal CurveSegment opcode; preserve CPU/Metal/Vulkan stack semantics and ABI. Assign to size, velocity components, tint or attributes using existing action semantics; do not silently reinterpret legacy FxRange curves or replace existing particles' programs. Existing fade and GPU instruction limits still apply. See LivePatch Stage 23; native acceptance/catalog verification pending.

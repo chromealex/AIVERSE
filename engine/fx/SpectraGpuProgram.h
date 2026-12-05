@@ -56,7 +56,8 @@ static_assert(uint32_t(program::Field::Age)==0 &&
 static_assert(uint32_t(program::Op::Constant)==0 &&
               uint32_t(program::Op::Read)==1 &&
               uint32_t(program::Op::Clamp)==17 &&
-              uint32_t(program::Op::Lerp)==18,
+              uint32_t(program::Op::Lerp)==18 &&
+              uint32_t(program::Op::CurveSegment)==23,
               "Metal VM opcode IDs changed: update vmEvaluate");
 static_assert(uint32_t(program::Action::Set)==0 &&
               uint32_t(program::Action::Add)==1 &&
@@ -90,6 +91,7 @@ inline bool supportedOp(program::Op op) {
     case O::Constant: case O::Read: case O::Add: case O::Subtract:
     case O::Multiply: case O::Min: case O::Max: case O::Abs:
     case O::Negate: case O::Saturate: case O::Clamp: case O::Lerp:
+    case O::CurveSegment:
         return true;
     default: return false;
     }

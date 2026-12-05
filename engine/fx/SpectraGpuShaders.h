@@ -170,6 +170,17 @@ bool vmEvaluate(device const VmPayload& vm,VmStatement s,Particle p,
             stack[top++]=v;
             continue;
         }
+        if(ins.opcode==23u){
+            if(top<5u)return false;
+            float y1=stack[--top],x1=stack[--top],x0=stack[--top];
+            float t=stack[--top],y0=stack[--top];
+            if(!isfinite(y0)||!isfinite(y1)||!isfinite(t)||!isfinite(x0)||!isfinite(x1)||x1<=x0)return false;
+            float v=y0;
+            if(t>=x1)v=y1;
+            else if(t>x0){float a=(t-x0)/(x1-x0);v=y0*(1.0f-a)+y1*a;}
+            if(!isfinite(v)||fabs(v)>1.0e7f)return false;
+            stack[top++]=v;continue;
+        }
         bool unary=ins.opcode==11u||ins.opcode==12u||ins.opcode==16u;
         bool ternary=ins.opcode==17u||ins.opcode==18u;
         uint required=unary?1u:ternary?3u:2u;
@@ -920,6 +931,17 @@ bool vmEvaluate(VmStatement s,Particle p,
             if(!finiteValue(v)||abs(v)>1.0e7)return false;
             stack[top++]=v;
             continue;
+        }
+        if(ins.opcode==23u){
+            if(top<5u)return false;
+            float y1=stack[--top],x1=stack[--top],x0=stack[--top];
+            float t=stack[--top],y0=stack[--top];
+            if(!finiteValue(y0)||!finiteValue(y1)||!finiteValue(t)||!finiteValue(x0)||!finiteValue(x1)||x1<=x0)return false;
+            float v=y0;
+            if(t>=x1)v=y1;
+            else if(t>x0){float a=(t-x0)/(x1-x0);v=y0*(1.0-a)+y1*a;}
+            if(!finiteValue(v)||abs(v)>1.0e7)return false;
+            stack[top++]=v;continue;
         }
         bool unary=ins.opcode==11u||ins.opcode==12u||ins.opcode==16u;
         bool ternary=ins.opcode==17u||ins.opcode==18u;

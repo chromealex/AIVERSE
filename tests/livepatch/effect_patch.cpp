@@ -117,6 +117,35 @@ int main() {
     const std::string graphEnvelope=R"({"publication":"19","version":"2","graph":{"version":2,"nodes":[],"links":[],"outputs":[]},"overrides":{}})";
     auto graphCandidate=parseGraphEffectCandidate(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(graphEnvelope.data()),graphEnvelope.size()));
     check(graphCandidate&&graphCandidate->publication==19&&graphCandidate->version==2);
+    // Curves compile to the same fixed-size VM instructions on CPU and GPU.
+    namespace pp=aiverse::spectra::program;
+    namespace gp=aiverse::spectra::gpu_program;
+    const auto curveProgram=Json::parse(R"({"version":1,"update":[{"target":"size","value":{"curve":[[0,2],[0.25,4],[0.5,1],[1,3]]}},{"target":"velocity.y","value":{"curve":[[0,0],[1,10]],"t":{"var":"ageNormalized"}}},{"target":"tint.a","value":{"curve":[[0,1],[1,0]]}}]})");
+    pp::Program cpuCurve;std::vector<std::string> curveErrors;
+    check(pp::compile(curveProgram,cpuCurve,curveErrors));
+    gp::Payload gpuCurve{};std::string curveReason;
+    check(gp::prepareForMetal(curveProgram,gpuCurve,curveReason));
+    check(gpuCurve.statementCount==3);
+    render::float3 curvePos{},curveVel{};render::float4 curveTint{1,1,1,1};
+    float curveSize=0,curveRotation=0;std::array<float,8> curveAttrs{};
+    pp::Context curveContext{curvePos,curveVel,curveTint,curveSize,curveRotation,curveAttrs};
+    const std::array<float,7> curveTimes{-1,0,.125f,.25f,.375f,.75f,2};
+    const std::array<float,7> curveExpected{2,2,3,4,2.5f,2,3};
+    for(size_t i=0;i<curveTimes.size();++i){
+        curveContext.ageNormalized=curveTimes[i];
+        check(pp::execute(cpuCurve,pp::Stage::Update,curveContext));
+        check(std::abs(curveSize-curveExpected[i])<1e-5f);
+        const float t=std::clamp(curveTimes[i],0.f,1.f);
+        check(std::abs(curveVel.y-10*t)<1e-5f&&std::abs(curveTint.w-(1-t))<1e-5f);
+    }
+    const auto eight=Json::parse(R"({"version":1,"update":[{"target":"size","value":{"curve":[[0,1],[0.1,2],[0.2,3],[0.3,4],[0.4,5],[0.5,6],[0.6,7],[1,8]]}}]})");
+    check(gp::prepareForMetal(eight,gpuCurve,curveReason)&&gpuCurve.instructionCount==36);
+    const auto duplicate=Json::parse(R"({"version":1,"update":[{"target":"size","value":{"curve":[[0,1],[0,2]]}}]})");
+    check(!gp::prepareForMetal(duplicate,gpuCurve,curveReason));
+    const auto outOfRange=Json::parse(R"({"version":1,"update":[{"target":"size","value":{"curve":[[-0.1,1],[1,2]]}}]})");
+    check(!gp::prepareForMetal(outOfRange,gpuCurve,curveReason));
+    const auto wrongKey=Json::parse(R"({"version":1,"update":[{"target":"size","value":{"curve":[[0,1],[1,2]],"unexpected":1}}]})");
+    check(!gp::prepareForMetal(wrongKey,gpuCurve,curveReason));
     check(parseProgramEffectAddress("program-effect:19")==19);
     check(!parseProgramEffectAddress("program-effect:0")&&!parseProgramEffectAddress("program-effect:019"));
     const auto oldProgram=Json::parse(R"({"version":1,"spawn":[{"target":"velocity.y","value":{"var":"param0"}}]})");

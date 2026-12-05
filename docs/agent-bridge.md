@@ -166,3 +166,7 @@ A single authenticated gpu-effect source appearance applies to original/current/
 
 ## Stage 23 — Compatible graph migration proposals
 MARKUP exports graph-effect:PUBLICATION for eligible authored sources, complete graph/overrides plus currentProgram and graphIsBase. Same authenticated bounded transaction; compile candidate and migrate compatible schema before allocating a private generation. Existing instances keep their prior compiled graph and state. No external resource IO, new data providers or unsupported GPU modules. See LivePatch Stage 22; native acceptance pending.
+
+
+## Stage 24 — Runtime curve expressions in compatible effect migration
+Existing program-effect/graph-effect targets can author 2..8-key scalar curve expressions in Particle VM, with normalized age default or explicit scalar t. Identical CPU/MSL/GLSL interpolation contract, existing bytecode limits and immutable per-generation programs. No new transport kind or resource IO. See LivePatch Stage 23. Native acceptance pending.
