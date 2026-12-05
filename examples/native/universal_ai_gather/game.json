@@ -1,5 +1,5 @@
 {
-  "name": "Universal AI: Gather Laboratory",
+  "name": "Universal AI: Living World Community",
   "id": "org.aiverse.universal_ai.gather",
   "version": "1.0",
   "module": "game",
@@ -7,7 +7,7 @@
   "maps": [
     {
       "file": "maps/gather.json",
-      "title": "Three planners, two shared resource slots"
+      "title": "Community leadership, shared resources and evolving practices"
     }
   ]
 }

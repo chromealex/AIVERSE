@@ -21,7 +21,7 @@
       "config": {
         "planning": {
           "schema": 1,
-          "tickCredits": 128,
+          "tickCredits": 1536,
           "desiredPeriod": 1,
           "sharedBudget": {
             "planning": 128,
@@ -30,7 +30,8 @@
             "director": 0,
             "learned": 0,
             "social": 0,
-            "negotiation": 0
+            "negotiation": 0,
+            "organization": 256
           },
           "definitions": [
             {
@@ -141,7 +142,11 @@
         "nodes": [
           5,
           6
-        ]
+        ],
+        "community": {
+          "deliveriesPerWorker": 12,
+          "delegationTicks": 200
+        }
       }
     }
   ],
