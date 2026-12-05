@@ -3,6 +3,7 @@
 // Studio Catalog window install content into the open project without a shell.
 #include "PackageOps.h"
 #include "PackageTool.h"
+#include "StudioPlugin.h"
 #include <filesystem>
 #include <stdexcept>
 
@@ -23,6 +24,10 @@ std::string projectDir(Workspace& ws, const Json& p) {
 }
 
 void registerPackageOps(Workspace& ws) {
+    ws.registerOp({"studio_plugins_status",
+        "Read local Medical SDK versions, availability and download status without changing installed plugins.",
+        Json::parse(R"({"properties":{}})"),
+        [&ws](const Json&) { return manageStudioPlugins(ws.engineDir, "status"); }});
     const Json idSchema = Json::parse(R"({"properties":{"id":{"type":"string"},"project":{"type":"string"},"force":{"type":"boolean"}},"required":["id"]})");
     const Json projSchema = Json::parse(R"({"properties":{"project":{"type":"string"}}})");
     ws.registerOp({"package_search",

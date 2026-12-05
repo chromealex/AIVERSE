@@ -1,0 +1,61 @@
+{
+  "id": "2026-12-03-vivid-shape",
+  "date": "2026-12-03",
+  "system": "vivid",
+  "branch": "feature/medical_sdk",
+  "status": "done",
+  "title": "Форма лица и тела в VIVID Creator",
+  "titleEn": "Face and body shape in VIVID Creator",
+  "summary": "Пресеты запоминают форму лица, штрихи кисти и пропорции тела для выбранной модели.",
+  "summaryEn": "Presets retain facial proportions, sculpt strokes and body shape for the selected model.",
+  "body": [
+    "В разделе «Лицо» можно настроить переносицу, кончик носа, надбровье и ширину подбородка. Сброс одной зоны сохраняет остальные черты и штрихи кисти.",
+    "В разделе «Тело» можно отдельно менять глубину грудной клетки, талии и таза. Для оценки силуэта поверните камеру."
+  ],
+  "bodyEn": [
+    "Adjust the nose bridge, nose tip, brow projection and chin width. Reset one region while keeping the other features and sculpt strokes.",
+    "Set chest, waist and hip depth independently. Rotate the camera to assess the silhouette."
+  ],
+  "verified": "Сравнили исходную модель Ada и загруженный пресет в нативном окне Studio. Проверили интервалы ползунков при ширине 248 и 380 пикселей.",
+  "verifiedEn": "Compared the original Ada model and a reloaded preset in native Studio. Checked slider spacing at 248 and 380 pixels.",
+  "limits": "Результат зависит от геометрии головы и скелета исходной модели. Для загрузки формы требуется исходный GUID. Тестовая модель остаётся в локальном проекте.",
+  "limitsEn": "Results depend on the original head geometry and skeleton. Reloading a shape requires the source GUID. The test model remains in the local project.",
+  "links": [
+    {
+      "label": "VIVID Creator",
+      "href": "docs/vivid-creator.md"
+    }
+  ],
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-03-vivid-shape/front.png",
+      "caption": "Исходное лицо",
+      "captionEn": "Original face"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-vivid-shape/edited.png",
+      "caption": "После загрузки пресета",
+      "captionEn": "Reloaded preset"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-vivid-shape/side.png",
+      "caption": "Исходный профиль",
+      "captionEn": "Original profile"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-vivid-shape/profile.png",
+      "caption": "Изменённый профиль",
+      "captionEn": "Edited profile"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-vivid-shape/torso.png",
+      "caption": "Исходный силуэт",
+      "captionEn": "Original silhouette"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-vivid-shape/body.png",
+      "caption": "Изменённые пропорции",
+      "captionEn": "Adjusted proportions"
+    }
+  ]
+}

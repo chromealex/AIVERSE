@@ -1,7 +1,9 @@
 #include "ModelingOps.h"
+#include "StudioPlugin.h"
 #include "engine/fx/SpectraParticleVolumeTexture.h"
 #include "engine/render/BspVisibility.h"
 #include "tools/modeling/Modeling.h"
+#include "tools/modeling/Inspector.h"
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -118,12 +120,24 @@ std::string output(const Workspace &ws, const std::string &name) {
 }
 } // namespace
 void registerModelingOps(Workspace &ws) {
+    registerStudioPlugins(ws);
     auto service = std::make_shared<Service>();
     auto schema = Json::parse(
         R"({"type":"object","properties":{"name":{"type":"string"},"expectedRevision":{"type":"integer"},"document":{"type":"object"},"commands":{"type":"array"},"preset":{"type":"string","enum":["empty","robot"]},"clip":{"type":"string"},"time":{"type":"number"},"fps":{"type":"integer"},"duration":{"type":"number"},"graph":{"type":"object"},"parameters":{"type":"object"},"type":{"type":"string"},"async":{"type":"boolean"},"jobId":{"type":"string"},"yaw":{"type":"number"},"pitch":{"type":"number"},"wireframe":{"type":"boolean"},"skeleton":{"type":"boolean"},"node":{"type":"string"},"skin":{"type":"string"},"prefix":{"type":"string"},"translation":{"type":"array"},"tracks":{"type":"array"},"target":{"type":"string"},"cell":{"type":"number"},"replaceView":{"type":"boolean"},"tab":{"type":"string","enum":["clips","graph"]},"useGraph":{"type":"boolean"},"graphAsset":{"type":"string"},"expectedGraph":{"type":"object"}}})");
     auto add = [&](const char *name, const char *description, Workspace::OpFn fn) {
         ws.registerOp({name, description, schema, std::move(fn)});
     };
+    add("modeling_inspector_preview",
+        "Inspect document or saved name at clip/time. Returns dimensions, anchored marks, shell styles, "
+        "posed triangles and cut contours/caps. Save document.inspector with modeling_edit.",
+        [&ws,service](const Json& p) {
+            auto doc=p["document"];
+            if (doc.isNull()) doc=read(path(ws,p.getStr("name")))["document"];
+            auto settings=doc["inspector"];
+            doc.erase("inspector");
+            auto built=modeling::build(doc,nullptr,&service->cache);
+            return modeling::inspectModel(*built.model,settings,p);
+        });
     add("model_info",
         "Inspect a type model without requiring a visible Models window; lists nodes, clips, materials and loader "
         "warnings.",

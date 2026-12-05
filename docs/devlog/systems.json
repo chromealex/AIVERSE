@@ -979,6 +979,7 @@
         "Делить экран между игроками или камерами, у каждой — свои постэффекты и видимые слои."
       ],
       "roadmap": [
+        {"id": "medical-synthetic", "status": "done", "title": "Синхронные кадры и разметка для исследований", "titleEn": "Synchronized research frames and annotations", "date": "2026-12-03"},
         {
           "status": "done",
           "date": "2026-11-24",
@@ -1169,6 +1170,23 @@
         "Брать готовых персонажей MetaHuman и сразу настраивать их внешность в Studio."
       ],
       "roadmap": [
+        {"id": "pulse", "status": "done", "title": "Связанные показатели", "titleEn": "Pulse variables", "date": "2026-12-03"},
+        {"id": "neuron", "status": "done", "title": "Сигналы в атласе", "titleEn": "Atlas signals", "date": "2026-12-03"},
+        {"id": "virtual-patient", "status": "done", "title": "Виртуальный пациент", "titleEn": "Virtual patient", "date": "2026-12-03"},
+        {"id": "clinical-scenarios", "status": "done", "title": "Учебные случаи", "titleEn": "Clinical scenarios", "date": "2026-12-03"},
+        {"id": "motion-compare", "status": "done", "title": "Сравнение движений", "titleEn": "Motion comparison", "date": "2026-12-03"},
+        {"id": "range-balance", "status": "done", "title": "Диапазон движений и равновесие", "titleEn": "Range and balance", "date": "2026-12-03"},
+        {"id": "adaptive-exercises", "status": "done", "title": "Конструктор упражнений", "titleEn": "Adaptive exercise editor", "date": "2026-12-03"},
+        {"id": "progress-replay", "status": "done", "title": "История и синхронный повтор", "titleEn": "Progress replay", "date": "2026-12-03"},
+        {"id": "sensor", "status": "in-progress", "title": "Запись данных датчиков", "titleEn": "Sensor recording", "target": null},
+        {"id": "body-tracking", "status": "done", "title": "Отслеживание суставов и калибровка", "titleEn": "Joint tracking and calibration", "date": "2026-12-03"},
+        {"id": "kinetica", "status": "done", "title": "Анализ сегментов и опоры", "titleEn": "Body segments and contact analysis", "date": "2026-12-03"},
+        {"id": "body-mirror", "status": "done", "title": "Зеркало движений", "titleEn": "Body mirror", "date": "2026-12-03"},
+        {"id": "multi-sensor", "status": "done", "title": "Синхронизация датчиков", "titleEn": "Sensor synchronization", "date": "2026-12-03"},
+        {"id": "anima", "status": "done", "title": "Анатомические слои и измерения", "titleEn": "Anatomical layers and measurements", "date": "2026-12-03"},
+        {"id": "anima-rig", "status": "done", "title": "Привязка внутренних слоёв к скелету", "titleEn": "Skeletal binding for internal layers", "date": "2026-12-03"},
+        {"id": "vital", "status": "done", "title": "Воспроизводимые реакции человека", "titleEn": "Replayable human responses", "date": "2026-12-03"},
+        {"id": "atlas", "status": "in-progress", "title": "Уроки анатомии, экзамен и XR", "titleEn": "Anatomy lessons, exam and XR", "target": null},
         {"id": "museum-vivid-shading", "status": "in-progress", "title": "Волосы и глаза персонажей в музее", "titleEn": "Museum character hair and eyes", "target": null},
         {
           "status": "done",
@@ -1229,6 +1247,90 @@
           "titleEn": "VIVID Creator: appearance editor",
           "textEn": "Character editor in Studio: face blending and sculpting, age, height, wardrobe, makeup, hairstyles, crowd variants and character packages.",
           "date": "2026-11-21"
+        },
+        {
+          "id": "vivid-face-motion", "status": "done", "date": "2026-12-04",
+          "title": "Артикуляция и мимика VIVID", "titleEn": "VIVID speech and expression",
+          "text": "Сравнить портреты в Studio и добавить актёрам движения губ, челюсти, бровей, щёк и нижних век с плавной сменой эмоций и мимическими складками. Проверять движения по последовательным кадрам Studio. Разделить настройку эмали и влажности языка. Затемнять полость рта по движению губ.",
+          "textEn": "Compare portraits, blend expressions during playback and add cheek and eyelid folds. Review motion in consecutive Studio frames. Separate enamel and tongue controls. Shade the mouth from animated lip separation."
+        },
+        {
+          "id": "vivid-portrait-realism", "status": "done", "date": "2026-12-04",
+          "title": "Детали портретов VIVID", "titleEn": "VIVID portrait refinements",
+          "text": "Сгладить силуэт головы, сделать пряди тоньше, смягчить блики глаз и тень верхнего века. Разделить волоски бровей и ресницы. Уточнить освещение склеры и добавить объёмный край века, следующий за мимикой. Скорректировать раскрытие век в покое и ход моргания. Создать индивидуальные рисунки бровей для всех 14 лиц. Уточнить цвет кожи, поры и складки лба. Защитить заголовок Character Creator от перекрытия кнопками окна macOS. Центрировать вид лица по глазам персонажа. Смягчить переход от кожи к волосам у висков. Сгладить завитки и разделить широкие пряди. Разделить отражения на роговице и склере, смягчить край нижнего века. Добавить волокна радужки и неоднородный оттенок белка. Смягчить переход от белка к коже нижнего века. Уточнить рельеф щёк и носогубной области.",
+          "textEn": "Refine the head silhouette, narrow hair layers, soften eye highlights and lid shading and separate brow and lash fibres. Refine sclera light and fit a curved eyelid margin to each facial pose. Tune resting aperture and blink travel. Fit individual eyebrow textures to all 14 portraits. Refine regional complexion, pores and forehead folds. Keep Character Creator clear of macOS window controls. Frame portraits by the eye joints. Feather the hairline at the temples. Smooth curls and separate wide locks. Differentiate corneal and scleral reflections and soften lower lid contact. Add layered iris fibres and local scleral tint. Soften the transition to lower eyelid skin. Refine cheek texture and nasolabial relief."
+        },
+        {
+          "id": "vivid-creator-finish", "status": "done", "date": "2026-12-04",
+          "title": "Глаза и перенос внешности VIVID", "titleEn": "VIVID eyes and appearance transfer",
+          "text": "Настроить радужку, зрачок, влажность, отражения роговицы и движение глаз. Сохранять черты лица при переносе персонажа.",
+          "textEn": "Tune iris, pupil, wetness, corneal reflections and eye motion. Preserve facial identity across creator and patient previews."
+        },
+        {
+          "id": "vivid-skin-detail", "status": "done", "date": "2026-12-04",
+          "title": "Микрорельеф кожи VIVID", "titleEn": "VIVID skin microdetail",
+          "text": "Создать индивидуальные карты пор, складок и шероховатости для 14 портретов. Сохранить фактуру при уменьшении.",
+          "textEn": "Generate individual pore, crease and roughness maps for 14 portraits and preserve detail at reduced scale."
+        },
+        {
+          "id": "vivid-hair-motion", "status": "done", "date": "2026-12-04",
+          "title": "Движение и освещение волос VIVID", "titleEn": "VIVID hair motion and lighting",
+          "text": "Смягчить линию роста волос, направить блики вдоль прядей и учитывать плечи при движении.",
+          "textEn": "Feather the hairline, orient highlights along locks and account for shoulder contact."
+        },
+        {
+          "id": "vivid-hair-geometry", "status": "done", "date": "2026-12-04",
+          "title": "Геометрия причёсок VIVID", "titleEn": "VIVID hair geometry",
+          "text": "Подогнать пряди к форме головы, добавить тонкие волоски на лбу и висках и разделить силуэты пяти причёсок и смягчить тонкие пряди на расстоянии.",
+          "textEn": "Fit five hairstyles to editable heads and filter thin strands using their projected width."
+        },
+        {
+          "id": "vivid-portrait-detail", "status": "done", "date": "2026-12-04",
+          "title": "Детализация портретов VIVID", "titleEn": "VIVID portrait detail",
+          "text": "Сохранить структуру прядей, настроить кожу и радужку и сократить паузы при первой загрузке.",
+          "textEn": "Retain hair texture, tune skin and iris optics and reduce cold load stalls."
+        },
+        {
+          "id": "vivid-actors", "status": "done", "date": "2026-12-04",
+          "title": "Персонажи VIVID в полный рост", "titleEn": "Full-body VIVID characters",
+          "text": "Соединить портреты с анимированным телом, одеждой и материалами глаз, кожи и волос.",
+          "textEn": "Fit portrait shapes to a clothed animated body and tune eyes, skin and hair."
+        },
+        {
+          "id": "vivid-heads",
+          "status": "done",
+          "date": "2026-12-04",
+          "title": "Библиотека голов VIVID",
+          "titleEn": "VIVID head library",
+          "text": "Смешивать разные формы головы, сохраняя индивидуальную геометрию глаз, носа и губ. Сравнивать лица при одинаковом освещении.",
+          "textEn": "Blend different head shapes and compare eye, nose and lip geometry under matching light."
+        },
+        {
+          "id": "vivid-skin",
+          "status": "done",
+          "date": "2026-12-03",
+          "title": "Генератор кожи VIVID",
+          "titleEn": "VIVID skin generator",
+          "text": "Создавать варианты кожи и образы персонажей с настраиваемыми чертами лица, волосами и глазами.",
+          "textEn": "Generate skin and blend character presets with editable faces, hair and eyes."
+        },
+        {
+          "id": "vivid-shape",
+          "status": "done",
+          "date": "2026-12-03",
+          "title": "Редактор пропорций лица и тела",
+          "titleEn": "Face and body proportions",
+          "text": "Настроить профиль лица и силуэт тела, сохранить пропорции и лепку для выбранной модели.",
+          "textEn": "Shape the facial profile and body silhouette and save proportions and sculpt strokes for the selected model."
+        },
+        {
+          "id": "vivid-portrait",
+          "status": "done",
+          "date": "2026-12-03",
+          "title": "Естественные волосы и брови в VIVID Creator",
+          "titleEn": "Natural hair and eyebrows in VIVID Creator",
+          "text": "Учитывать возраст при генерации седины, отдельно настраивать брови, улучшить блики, прозрачность прядей и линию роста волос. Сохранять причёску и цвет в пресете.",
+          "textEn": "Use age when generating gray hair, adjust eyebrows independently, refine highlights, strand transparency and the hairline, and retain hairstyle and color in presets."
         }
       ],
       "taglineEn": "Digital humans",
@@ -1543,6 +1645,16 @@
           "date": "2026-11-25",
           "title": "Выбор штатного неба при оформлении карты",
           "titleEn": "Discover native sky when authoring a map"
+        },
+        {
+          "id": "prisma-ao-resolve", "status": "in-progress", "title": "Равномерное затенение у стыков поверхностей", "titleEn": "Depth-aligned ambient occlusion reconstruction", "date": "2026-12-04"
+        },
+        {
+          "id": "prisma-local-fog-project",
+          "status": "in-progress",
+          "date": "2026-12-04",
+          "title": "Локальное рассеяние света из проекта в Studio и плеере",
+          "titleEn": "Local scattering volumes for Studio and player projects"
         },
         {
           "id": "night-sky",
@@ -2088,6 +2200,28 @@
     },
     {
       "id": "physics",
+      "roadmap": [
+        {"id": "tissue", "status": "done", "title": "Тетраэдральные образцы", "titleEn": "Tetrahedral samples", "date": "2026-12-03"},
+        {"id": "tissue-materials", "status": "done", "title": "Слоистые материалы", "titleEn": "Layered materials", "date": "2026-12-03"},
+        {"id": "haptic", "status": "in-progress", "title": "Тактильные сигналы", "titleEn": "Haptic feedback", "target": null},
+        {"id": "physical-units", "status": "done", "title": "Физические единицы", "titleEn": "Physical units", "text": "Преобразование величин с проверкой размерности и диапазона.", "textEn": "Convert quantities with dimension and range checks.", "date": "2026-12-03"},
+        {"id": "coordinate-frames", "status": "done", "title": "Системы координат и калибровка", "titleEn": "Coordinate frames and calibration", "date": "2026-12-03", "text": "Преобразования точек и смещений между системами, калибровка по четырём точкам и история по тикам.", "textEn": "Point and displacement transforms, four-point calibration and tick-indexed history."},
+        {"id": "time-series", "status": "done", "title": "Временные ряды и синхронизация каналов", "titleEn": "Time series and channel synchronization", "date": "2026-12-03", "text": "Запись каналов с разной частотой, синхронные графики с пропусками, обмен данными в AITS1.", "textEn": "Record channels at different rates, inspect synchronized traces with gaps and exchange AITS1 data."},
+        {"id": "volume", "status": "done", "title": "Объёмные данные", "titleEn": "Volume data", "date": "2026-12-03"},
+        {"id": "volume-renderer", "status": "done", "title": "Срезы и объёмный рендеринг", "titleEn": "Slices and volume rendering", "date": "2026-12-03"},
+        {"id": "medical-import", "status": "done", "title": "Локальный импорт DICOM и NIfTI", "titleEn": "Local DICOM and NIfTI import", "date": "2026-12-03"},
+        {"id": "segment", "status": "done", "title": "Сегментация объёмов", "titleEn": "Volume segmentation", "date": "2026-12-03"},
+        {"id": "fusion", "status": "done", "title": "Совмещение объёмов", "titleEn": "Volume registration", "date": "2026-12-03"},
+        {"id": "chronos", "status": "done", "title": "Динамика исследований", "titleEn": "Longitudinal comparison", "date": "2026-12-03"},
+        {"id": "checkpoint", "status": "done", "date": "2026-12-03", "title": "Контрольные точки симуляции", "titleEn": "Simulation checkpoints", "target": null},
+        {"id": "timebranch", "status": "done", "date": "2026-12-03", "title": "Ветвление записей", "titleEn": "Timeline branches", "target": null},
+        {"id": "debrief", "status": "done", "date": "2026-12-03", "title": "Разбор сценария", "titleEn": "Scenario debrief", "target": null},
+        {"id": "clinical-workspace", "status": "done", "title": "Оформление окон Medical SDK", "titleEn": "Medical SDK workspace", "date": "2026-12-03"},
+        {"id": "measure", "status": "done", "title": "Пространственные измерения", "titleEn": "Spatial measurements", "date": "2026-12-03"},
+        {"id": "section", "status": "done", "title": "Сечения модели", "titleEn": "Model sections", "date": "2026-12-03"},
+        {"id": "xray", "status": "done", "title": "Просмотр вложенных оболочек", "titleEn": "Nested shell inspection", "date": "2026-12-03"},
+        {"id": "annotate", "status": "done", "title": "Привязанные заметки", "titleEn": "Anchored annotations", "date": "2026-12-03"}
+      ],
       "name": "Физика и ткань",
       "nameEn": "Physics and cloth",
       "doc": "docs/physics.md",
@@ -2545,6 +2679,9 @@
       "nameEn": "Roads and the city",
       "doc": "docs/city-planner.md",
       "roadmap": [
+        {"id": "simulation-lab", "status": "done", "title": "Сравнение планировок на общих потоках", "titleEn": "Layout comparison with shared arrivals", "date": "2026-12-03"},
+        {"id": "hospital-flow", "status": "done", "title": "Очереди, смены и резервирование ресурсов", "titleEn": "Queues, shifts and resource bookings", "date": "2026-12-03"},
+        {"id": "hospital", "status": "done", "title": "Маршруты и доступность в больнице", "titleEn": "Hospital routes and accessibility", "date": "2026-12-03"},
         {
           "status": "done",
           "title": "Стили построек: здания в сеттинге из файла стиля (первый — sci-fi в духе RTS)",
@@ -3777,6 +3914,24 @@
           "titleEn": "Serialize browser save flushes",
           "text": "Сохранять браузерные данные без перекрывающихся вызовов.",
           "textEn": "Overlapping IndexedDB flush requests schedule a single follow-up flush."
+        },
+        {
+          "id": "studio-authored-sun-shadows", "status": "in-progress", "title": "Направление солнца и мягкость теней на материалах glTF", "titleEn": "Authored sun direction and glTF receiver shadow diffusion", "date": "2026-12-04"
+        },
+        {
+          "id": "studio-scene-shadows", "status": "in-progress", "title": "Падающие тени объектов в сцене Studio", "titleEn": "Cast shadows in the Studio scene", "date": "2026-12-04"
+        },
+        {
+          "id": "studio-rigid-transparency", "status": "in-progress", "title": "Стекло и прозрачные материалы в сцене Studio", "titleEn": "Transparent materials on static Studio models", "date": "2026-12-04"
+        },
+        {
+          "id": "studio-plugin-dependencies", "status": "in-progress", "title": "Зависимости и панели плагинов Studio", "titleEn": "Studio plugin dependencies and panels", "date": "2026-12-04"
+        },
+        {
+          "id": "studio-plugin-manager", "status": "done", "title": "Менеджер плагинов Studio и каталог на сайте", "titleEn": "Studio Plugin Manager and website catalog", "date": "2026-12-03"
+        },
+        {
+          "id": "medical-sdk-plugin", "status": "done", "title": "Отдельная установка Medical SDK", "titleEn": "Optional Medical SDK installation", "date": "2026-12-03"
         },
         {
           "id": "engine-release-320", "status": "done", "date": "2026-12-03", "title": "Версия 3.2.0 в системе сборки", "titleEn": "Version 3.2.0 in the build system"

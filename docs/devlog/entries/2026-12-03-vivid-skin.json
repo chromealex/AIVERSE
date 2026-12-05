@@ -1,0 +1,58 @@
+{
+  "id": "2026-12-03-vivid-skin",
+  "date": "2026-12-03",
+  "system": "vivid",
+  "branch": "feature/medical_sdk",
+  "status": "done",
+  "title": "Генератор кожи и 14 образов VIVID",
+  "titleEn": "Skin generator and 14 VIVID portraits",
+  "summary": "Настройте оттенок, распределение пигмента, веснушки и блеск кожи. Номер рисунка сохраняется в образе.",
+  "summaryEn": "Choose tone, pigment variation, freckles and sheen. The pattern number stays in the look.",
+  "body": [
+    "Выберите естественную, матовую, веснушчатую или сияющую поверхность. «Новый рисунок» меняет распределение деталей при том же оттенке.",
+    "Установите силу эффекта на ноль, чтобы увидеть исходный материал. При сборке персонажа цвет можно запечь в текстуру.",
+    "Для каждого из семи регионов созданы два вымышленных персонажа. Смешивайте внешность с текущей моделью и закрепляйте лицо, кожу, волосы или глаза по отдельности."
+  ],
+  "bodyEn": [
+    "Choose natural, matte, freckled or radiant skin. New pattern changes the distribution of details while retaining the tone.",
+    "Set the mix to zero to see the source. Character assembly can bake the resulting color to a texture.",
+    "Each of seven regional collections contains two fictional individuals. Blend with the current character while locking face, skin, hair or eyes independently."
+  ],
+  "verified": "Проверили сохранённые образы Ada в Metal и повторную генерацию текстуры на CPU.",
+  "verifiedEn": "Checked reloaded Ada looks in Metal and repeated CPU texture generation.",
+  "limits": "Рисунок зависит от UV-развёртки. Поры меняют цвет поверхности. Исходная модель остаётся в локальном проекте. Цвет волос меняется, форма стрижки сохраняется.",
+  "limitsEn": "Patterns depend on the UV layout. Pores affect color. The original model remains local. Hair color changes while geometry stays with the source hairstyle.",
+  "links": [
+    {
+      "label": "VIVID Creator",
+      "href": "docs/vivid-creator.md"
+    }
+  ],
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-03-vivid-skin/source.png",
+      "caption": "Исходный материал",
+      "captionEn": "Original material"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-vivid-skin/natural.png",
+      "caption": "Естественная поверхность",
+      "captionEn": "Natural finish"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-vivid-skin/matte.png",
+      "caption": "Матовая поверхность с более глубоким тоном",
+      "captionEn": "Matte finish with deeper pigmentation"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-vivid-skin/freckles.png",
+      "caption": "Веснушки, рисунок 173",
+      "captionEn": "Freckles, pattern 173"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-vivid-skin/radiant.png",
+      "caption": "Сияющая поверхность",
+      "captionEn": "Radiant finish"
+    }
+  ]
+}

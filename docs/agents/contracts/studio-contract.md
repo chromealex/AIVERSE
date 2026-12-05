@@ -5,6 +5,8 @@ Extracted verbatim from the previous root AGENTS.md; original section numbering 
 ## HTML5 Studio UI design system (all future editor windows)
 **Approved appearance (user decision 2026-11-20): FIRST Cinematic Concept, not the second stricter/minimalist mockup.** The portable visual specification is [docs/studio-visual-direction.md](docs/studio-visual-direction.md), and the exact path/API workflow is [docs/studio-ui-agent-guide.md](docs/studio-ui-agent-guide.md). Future agents MUST read both before creating editor UI; use the existing `src/ui` kit. A pretty reference screenshot is not evidence of implemented scene assets or ECS features.
 
+**Medical SDK windows (approved 2026-12-03).** Follow [Clinical Workspace](../../medical-sdk-windows.md) for every Medical SDK window. Scope its graphite surfaces, teal selection and minimum 8 CSS px control gaps to the package. Keep shared Studio UI components and the existing global shell. Ordinary Studio windows retain the approved cinematic appearance.
+
 For any work under \`apps/studio-web\` or any new editor window, use the shared, genre-independent
 **Studio UI v1** style library, not a panel-specific visual language:
 - Handbook: \`docs/studio-design-system.md\`; implementation: \`apps/studio-web/src/ui/\`.

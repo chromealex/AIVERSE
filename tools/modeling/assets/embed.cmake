@@ -1,0 +1,11 @@
+# Keep the atlas available to the offline CLI and Studio without runtime paths.
+file(SIZE "${SRC}" size)
+file(WRITE "${OUT}.tmp" "static constexpr const char* bodyChunks[] = {\n")
+set(offset 0)
+while(offset LESS size)
+    file(READ "${SRC}" chunk OFFSET ${offset} LIMIT 8192 HEX)
+    file(APPEND "${OUT}.tmp" "\"${chunk}\",\n")
+    math(EXPR offset "${offset}+8192")
+endwhile()
+file(APPEND "${OUT}.tmp" "};\n")
+file(RENAME "${OUT}.tmp" "${OUT}")

@@ -1,0 +1,36 @@
+{
+  "id": "2026-12-03-physics-medical-soft-body",
+  "date": "2026-12-03",
+  "system": "physics",
+  "branch": "feature/medical_sdk",
+  "status": "in-progress",
+  "title": "Как управлять нагрузкой движением пальца",
+  "titleEn": "Controlling a probe with finger motion",
+  "summary": "В Soft Body Lab можно сравнить два слоя материала и воспроизвести движение правой перчатки.",
+  "summaryEn": "Soft Body Lab compares layered samples and replays right glove input.",
+  "body": [
+    "Откройте Modeling → Graph → Soft Body Lab. Нажмите Hold curve, измените жёсткость слоя в Material и повторите расчёт на той же сетке. Пунктир покажет предыдущую реакцию.",
+    "В Rokoko выберите руку и нажмите Capture 2 s. Сгибание указательного пальца задаёт глубину нажатия."
+  ],
+  "bodyEn": [
+    "Open Modeling → Graph → Soft Body Lab. Hold the curve, change layer stiffness under Material and repeat at the same resolution. The dashed curve shows the previous reaction.",
+    "Select a hand under Rokoko and press Capture 2 s. Index finger flexion controls probe depth."
+  ],
+  "verified": "На Apple M3 Ultra проверены обе сетки и повтор 61 отсчёта с правой Smartgloves II.",
+  "verifiedEn": "Both resolutions and replay of 61 right Smartgloves II samples were checked on an Apple M3 Ultra.",
+  "limits": "Учебная модель требует нативного плагина. Усилие и вибрация проверены на имитаторе. Проверка с приводом остаётся открытой.",
+  "limitsEn": "Teaching model requiring the native plugin. Force and vibration were tested in simulation. Physical actuator verification is pending.",
+  "links": [
+    {
+      "label": "Soft Body Lab",
+      "href": "docs/medical-soft-body.md"
+    }
+  ],
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-03-physics-medical-soft-body/sample.png",
+      "caption": "Демонстрационная нагрузка на образец из 384 тетраэдров.",
+      "captionEn": "Demo load on a 384-tetrahedron sample."
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+.patient-lab .clinical-body { margin-block:10px; }
+.patient-lab fieldset { border:0; min-inline-size:0; margin:0; padding:0; }
+.patient-lab label { display:grid; min-width:0; gap:8px; }
+.patient-lab aside :is(input,select,textarea,progress) { width:100%; min-width:0; accent-color:var(--au-accent); }
+.patient-lab .vp-row { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+.patient-lab .vp-card { background:var(--au-panel-raised); border-radius:8px; padding:14px; }
+.patient-lab .vp-card svg { width:100%; display:block; max-height:20vh; }
+.patient-lab .vp-graph { display:flex; overflow:hidden; min-width:0; height:clamp(320px,55vh,650px); }
+.patient-lab .vp-graph .au-row { gap:10px; flex-wrap:wrap; }
+.patient-lab .vp-interview { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr)); align-items:center; gap:16px; }
+.patient-lab .vp-view { background:var(--au-canvas); position:relative; width:min(100%,55vh); aspect-ratio:1; margin:auto; border-radius:10px; overflow:hidden; }
+.patient-lab .vp-view :is(canvas,svg) { position:absolute; inset:0; width:100%; height:100%; touch-action:none; cursor:grab; }
+.patient-lab .vp-view svg { pointer-events:none; }
+.patient-lab .vp-dialog { gap:14px; }
+.patient-lab .vp-dialog strong { font-size:var(--au-font-lg); line-height:1.55; }
+.patient-lab strong { color:var(--au-accent); }
+.patient-lab small { color:var(--au-text-muted); }
+.patient-lab button[aria-pressed=true] { background:var(--au-active); color:var(--au-accent); }
+.patient-lab :is(aside,.vp-dialog) button { white-space:normal; overflow-wrap:anywhere; height:auto; min-height:34px; max-width:100%; }
+.patient-lab .vp-human,.patient-lab .vp-human .character-viewport,.patient-lab .vp-human .asset-native-surface { position:relative; width:100%; height:clamp(240px,43vh,540px); min-width:0; }
+.patient-lab .vp-portrait { margin:0 auto; width:min(100%,48vh); display:grid; gap:10px; }
+.patient-lab .vp-portrait img { display:block; width:100%; aspect-ratio:1; object-fit:cover; border-radius:12px; }
+.patient-lab .vp-portrait figcaption { color:var(--au-text-muted); justify-content:space-between; overflow-wrap:anywhere; }
+.patient-lab .vp-portrait meter { width:60px; }
+.patient-lab .vp-sliders { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr)); gap:16px; }
+.patient-lab .vp-gallery { display:grid; grid-auto-flow:column; grid-auto-columns:min(100%,150px); gap:16px; min-width:0; max-width:100%; overflow-x:auto; padding:4px; scroll-snap-type:x proximity; }
+.patient-lab .vp-gallery button { scroll-snap-align:start; display:grid; min-width:0; align-content:start; gap:10px; height:auto; white-space:normal; overflow-wrap:anywhere; padding:10px; }
+.patient-lab .vp-gallery img { width:100%; aspect-ratio:1; object-fit:cover; border-radius:6px; }
+.patient-lab .vp-sliders input,.patient-lab fieldset :is(select,input) { min-width:0; width:100%; accent-color:var(--au-accent); }

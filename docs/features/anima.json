@@ -1,0 +1,413 @@
+{
+  "schema": 1,
+  "id": "anima",
+  "owner": "vivid",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/editor/core/AnatomyAtlasOps.cpp",
+    "apps/editor/core/AnatomyAtlasOps.h",
+    "apps/editor/core/ModelingOps.cpp",
+    "apps/studio-native/StudioTools.h",
+    "apps/studio-web/src/graphs/ModelGraphPanel.tsx",
+    "apps/studio-web/src/graphs/inspectorView.ts",
+    "apps/studio-web/src/panels/AnatomyAtlas.css",
+    "apps/studio-web/src/panels/AnatomyAtlas.tsx",
+    "apps/studio-web/src/panels/AnatomySurfaces.ts",
+    "apps/studio-web/src/ui/ClinicalWorkspace.css",
+    "apps/studio-web/src/ui/ClinicalWorkspace.tsx",
+    "apps/studio-web/tests/anatomyAtlas.ts",
+    "apps/studio-web/tests/clinicalWorkspace.ts",
+    "docs/agent-handoffs/anima-initial.md",
+    "docs/agent-handoffs/anima-rig-initial.md",
+    "docs/agent-handoffs/atlas-initial.md",
+    "docs/agent-handoffs/vital-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/anatomy-atlas.md",
+    "docs/devlog/entries/2026-12-03-vivid-anatomy-atlas.json",
+    "docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-body.png",
+    "docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-lesson.png",
+    "docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-narrow.png",
+    "docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-organs.png",
+    "docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-vital.png",
+    "docs/devlog/systems.json",
+    "docs/evidence/anatomy-atlas-host.txt",
+    "docs/evidence/anatomy-atlas-mac-serial.json",
+    "docs/evidence/anatomy-atlas-mac-serial.log.txt",
+    "docs/evidence/anatomy-atlas-mac.json",
+    "docs/evidence/anatomy-atlas-mac.log.txt",
+    "docs/evidence/medical-hospital-mac.json",
+    "docs/evidence/medical-hospital-mac.log.txt",
+    "docs/evidence/medical-motion-mac.json",
+    "docs/evidence/medical-motion-mac.log.txt",
+    "docs/evidence/medical-patient-mac.json",
+    "docs/evidence/medical-patient-mac.log.txt",
+    "docs/evidence/medical-patient-vivid-mac.json",
+    "docs/evidence/medical-patient-vivid-mac.log.txt",
+    "docs/evidence/medical-plugin-mac.json",
+    "docs/evidence/medical-plugin-mac.log.txt",
+    "docs/evidence/medical-rehab-mac.json",
+    "docs/evidence/medical-rehab-mac.log.txt",
+    "docs/evidence/medical-soft-body-mac.json",
+    "docs/evidence/medical-soft-body-mac.log.txt",
+    "docs/evidence/studio-plugin-manager-mac.json",
+    "docs/evidence/studio-plugin-manager-mac.log.txt",
+    "docs/evidence/vivid-actors-mac.json",
+    "docs/evidence/vivid-actors-mac.log.txt",
+    "docs/evidence/vivid-aperture-mac.json",
+    "docs/evidence/vivid-aperture-mac.log.txt",
+    "docs/evidence/vivid-brow-mac.json",
+    "docs/evidence/vivid-brow-mac.log.txt",
+    "docs/evidence/vivid-cheek-mac.json",
+    "docs/evidence/vivid-cheek-mac.log.txt",
+    "docs/evidence/vivid-complexion-mac.json",
+    "docs/evidence/vivid-complexion-mac.log.txt",
+    "docs/evidence/vivid-contour-mac.json",
+    "docs/evidence/vivid-contour-mac.log.txt",
+    "docs/evidence/vivid-cornea-mac.json",
+    "docs/evidence/vivid-cornea-mac.log.txt",
+    "docs/evidence/vivid-creator-finish-mac.json",
+    "docs/evidence/vivid-creator-finish-mac.log.txt",
+    "docs/evidence/vivid-dermis-mac.json",
+    "docs/evidence/vivid-dermis-mac.log.txt",
+    "docs/evidence/vivid-enamel-mac.json",
+    "docs/evidence/vivid-enamel-mac.log.txt",
+    "docs/evidence/vivid-face-motion-mac.json",
+    "docs/evidence/vivid-face-motion-mac.log.txt",
+    "docs/evidence/vivid-fibres-mac.json",
+    "docs/evidence/vivid-fibres-mac.log.txt",
+    "docs/evidence/vivid-fold-mac.json",
+    "docs/evidence/vivid-fold-mac.log.txt",
+    "docs/evidence/vivid-framing-mac.json",
+    "docs/evidence/vivid-framing-mac.log.txt",
+    "docs/evidence/vivid-hair-geometry-mac.json",
+    "docs/evidence/vivid-hair-geometry-mac.log.txt",
+    "docs/evidence/vivid-hair-motion-mac.json",
+    "docs/evidence/vivid-hair-motion-mac.log.txt",
+    "docs/evidence/vivid-hairline-mac.json",
+    "docs/evidence/vivid-hairline-mac.log.txt",
+    "docs/evidence/vivid-header-mac.json",
+    "docs/evidence/vivid-header-mac.log.txt",
+    "docs/evidence/vivid-heads-mac.json",
+    "docs/evidence/vivid-heads-mac.log.txt",
+    "docs/evidence/vivid-iris-fibres-mac.json",
+    "docs/evidence/vivid-iris-fibres-mac.log.txt",
+    "docs/evidence/vivid-lid-mac.json",
+    "docs/evidence/vivid-lid-mac.log.txt",
+    "docs/evidence/vivid-locks-mac.json",
+    "docs/evidence/vivid-locks-mac.log.txt",
+    "docs/evidence/vivid-margin-mac.json",
+    "docs/evidence/vivid-margin-mac.log.txt",
+    "docs/evidence/vivid-nasolabial-mac.json",
+    "docs/evidence/vivid-nasolabial-mac.log.txt",
+    "docs/evidence/vivid-ocular-film-mac.json",
+    "docs/evidence/vivid-ocular-film-mac.log.txt",
+    "docs/evidence/vivid-portrait-detail-mac.json",
+    "docs/evidence/vivid-portrait-detail-mac.log.txt",
+    "docs/evidence/vivid-portrait-mac.json",
+    "docs/evidence/vivid-portrait-mac.log.txt",
+    "docs/evidence/vivid-portrait-realism-mac.json",
+    "docs/evidence/vivid-portrait-realism-mac.log.txt",
+    "docs/evidence/vivid-relaxed-mac.json",
+    "docs/evidence/vivid-relaxed-mac.log.txt",
+    "docs/evidence/vivid-roots-mac.json",
+    "docs/evidence/vivid-roots-mac.log.txt",
+    "docs/evidence/vivid-sclera-mac.json",
+    "docs/evidence/vivid-sclera-mac.log.txt",
+    "docs/evidence/vivid-sequence-mac.json",
+    "docs/evidence/vivid-sequence-mac.log.txt",
+    "docs/evidence/vivid-shape-mac.json",
+    "docs/evidence/vivid-shape-mac.log.txt",
+    "docs/evidence/vivid-skin-detail-mac.json",
+    "docs/evidence/vivid-skin-detail-mac.log.txt",
+    "docs/evidence/vivid-skin-mac.json",
+    "docs/evidence/vivid-skin-mac.log.txt",
+    "docs/evidence/vivid-strand-filter-mac.json",
+    "docs/evidence/vivid-strand-filter-mac.log.txt",
+    "docs/evidence/vivid-transition-mac.json",
+    "docs/evidence/vivid-transition-mac.log.txt",
+    "docs/evidence/vivid-window-mac.json",
+    "docs/evidence/vivid-window-mac.log.txt",
+    "docs/features/anima-rig.json",
+    "docs/features/anima.json",
+    "docs/features/annotate.json",
+    "docs/features/atlas.json",
+    "docs/features/checkpoint.json",
+    "docs/features/chronos.json",
+    "docs/features/coordinate-frames.json",
+    "docs/features/debrief.json",
+    "docs/features/fusion.json",
+    "docs/features/measure.json",
+    "docs/features/medical-import.json",
+    "docs/features/physical-units.json",
+    "docs/features/section.json",
+    "docs/features/segment.json",
+    "docs/features/time-series.json",
+    "docs/features/timebranch.json",
+    "docs/features/vital.json",
+    "docs/features/volume-renderer.json",
+    "docs/features/volume.json",
+    "docs/features/xray.json",
+    "docs/handoff/studio-html5/anatomy-atlas.md",
+    "docs/medical-sdk-plan.md",
+    "skills/visuals/aiverse-modeling/SKILL.md",
+    "tests/modeling/anatomy.cpp",
+    "tests/modeling/anatomy_atlas.cpp",
+    "tests/modeling/anatomy_atlas_mcp.py",
+    "tests/modeling/anatomy_rig.cpp",
+    "tests/modeling/vital.cpp",
+    "tools/mcp/audit_registry.py",
+    "tools/modeling/Anatomy.cpp",
+    "tools/modeling/Anatomy.h",
+    "tools/modeling/AnatomyAtlas.cpp",
+    "tools/modeling/AnatomyAtlas.h",
+    "tools/modeling/AnatomyRig.cpp",
+    "tools/modeling/AnatomyRig.h",
+    "tools/modeling/Geometry.cpp",
+    "tools/modeling/Inspector.cpp",
+    "tools/modeling/Inspector.h",
+    "tools/modeling/TeachingBody.cpp",
+    "tools/modeling/Vital.cpp",
+    "tools/modeling/Vital.h",
+    "tools/modeling/assets/BodyParts3D.bin",
+    "tools/modeling/assets/BodyParts3D.json",
+    "tools/modeling/assets/NOTICE.md",
+    "tools/modeling/assets/embed.cmake",
+    "tools/modeling/assets/prepare_body.py"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "note": "Nine bilingual layers and 125 structures using adapted BodyParts3D surfaces and eight additional guides, stable IDs, links, materials, visibility and LOD measurements.",
+      "status": "pass",
+      "evidence": [
+        "tools/modeling/Anatomy.h",
+        "tools/modeling/Anatomy.cpp",
+        "apps/editor/core/AnatomyAtlasOps.cpp",
+        "apps/studio-web/src/panels/AnatomyAtlas.tsx"
+      ]
+    },
+    "architecture": {
+      "note": "One isolated presentation World. Inspector consumes its published pose.",
+      "status": "pass",
+      "evidence": [
+        "tools/modeling/Anatomy.cpp",
+        "tools/modeling/AnatomyRig.cpp",
+        "tools/modeling/Inspector.cpp"
+      ]
+    },
+    "native_api": {
+      "note": "Nine bilingual layers and 125 structures using adapted BodyParts3D surfaces and eight additional guides, stable IDs, links, materials, visibility and LOD measurements.",
+      "status": "pass",
+      "evidence": [
+        "tools/modeling/Anatomy.h",
+        "tests/modeling/anatomy.cpp"
+      ]
+    },
+    "skill": {
+      "note": "Modeling authoring workflow and catalog.",
+      "status": "pass",
+      "evidence": [
+        "skills/visuals/aiverse-modeling/SKILL.md",
+        "docs/evidence/anatomy-atlas-mac-serial.log.txt"
+      ]
+    },
+    "mcp": {
+      "note": "Real stdio client with bilingual catalog and score restore.",
+      "status": "pass",
+      "evidence": [
+        "apps/editor/core/AnatomyAtlasOps.cpp",
+        "tests/modeling/anatomy_atlas_mcp.py",
+        "docs/evidence/anatomy-atlas-mac-serial.log.txt"
+      ]
+    },
+    "studio": {
+      "note": "Clinical Workspace through studio.op on macOS.",
+      "status": "pass",
+      "evidence": [
+        "apps/studio-web/src/panels/AnatomyAtlas.tsx",
+        "apps/studio-native/StudioTools.h",
+        "docs/evidence/anatomy-atlas-host.txt"
+      ]
+    },
+    "inspector": {
+      "note": "Tool rail checked at ten widths with an 8 px minimum gap. macOS control exclusion checked at 356 px.",
+      "status": "pass",
+      "evidence": [
+        "apps/studio-web/src/panels/AnatomyAtlas.tsx",
+        "apps/studio-web/tests/anatomyAtlas.ts",
+        "docs/evidence/anatomy-atlas-host.txt"
+      ]
+    },
+    "persistence": {
+      "note": "Version 1 document reopened with score recomputed from submitted IDs.",
+      "status": "pass",
+      "evidence": [
+        "tests/modeling/anatomy_atlas_mcp.py",
+        "apps/studio-web/tests/anatomyAtlas.ts",
+        "docs/evidence/anatomy-atlas-host.txt"
+      ]
+    },
+    "graphs": {
+      "note": "Portable Posture clip and graph sampled by MotionWeave.",
+      "status": "pass",
+      "evidence": [
+        "tools/modeling/AnatomyRig.cpp",
+        "tests/modeling/anatomy_rig.cpp",
+        "tests/modeling/anatomy_atlas_mcp.py"
+      ]
+    },
+    "performance": {
+      "note": "Timed native fixtures with peak RSS in log. No real-time throughput claim.",
+      "status": "pass",
+      "evidence": [
+        "tests/modeling/anatomy.cpp",
+        "docs/evidence/anatomy-atlas-mac-serial.log.txt"
+      ]
+    },
+    "platforms": {
+      "note": "macOS arm64 Debug, Chrome and WKWebView. No headset attached. Stereo adapter tested on synthetic rays only. Windows and Linux untested.",
+      "status": "pass",
+      "evidence": [
+        "docs/evidence/anatomy-atlas-host.txt",
+        "docs/evidence/anatomy-atlas-mac-serial.log.txt"
+      ]
+    },
+    "dependencies": {
+      "note": "Shared Modeling, MotionWeave, VIVID, Time Series, LENS and adapted BodyParts3D surfaces.",
+      "status": "pass",
+      "evidence": [
+        "tools/modeling/assets/NOTICE.md",
+        "tools/modeling/assets/BodyParts3D.json",
+        "tools/modeling/Anatomy.cpp",
+        "apps/editor/core/AnatomyAtlasOps.cpp",
+        "CMakeLists.txt"
+      ]
+    },
+    "headless": {
+      "note": "Native fixture and requests through real MCP.",
+      "status": "pass",
+      "evidence": [
+        "tests/modeling/anatomy.cpp",
+        "tests/modeling/anatomy_atlas_mcp.py",
+        "docs/evidence/anatomy-atlas-mac-serial.log.txt"
+      ]
+    },
+    "examples": {
+      "note": "Studio teaching body and synthetic cues.",
+      "status": "pass",
+      "evidence": [
+        "docs/anatomy-atlas.md",
+        "apps/studio-web/src/panels/AnatomyAtlas.tsx",
+        "tools/modeling/TeachingBody.cpp",
+        "tests/modeling/anatomy_atlas_mcp.py"
+      ]
+    },
+    "tests": {
+      "note": "Focused regression and Studio suite. See logs for skips. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update. Rechecked with the VIVID skin update. Rechecked with the VIVID head library. Rechecked with the VIVID actor library. Rechecked with portrait material changes. Rechecked with the fitted hair archives. Rechecked with VIVID hair motion. Rechecked with VIVID skin detail. Rechecked with VIVID eyes and character transfer. Rechecked with VIVID portrait refinements. Rechecked with VIVID speech.",
+      "status": "pass",
+      "evidence": [
+        "docs/evidence/anatomy-atlas-mac-serial.log.txt",
+        "docs/evidence/anatomy-atlas-host.txt",
+        "tests/modeling/anatomy.cpp",
+        "tests/modeling/anatomy_atlas_mcp.py",
+        "apps/studio-web/tests/anatomyAtlas.ts",
+        "docs/evidence/medical-plugin-mac.log.txt",
+        "docs/evidence/studio-plugin-manager-mac.log.txt",
+        "docs/evidence/medical-motion-mac.log.txt",
+        "docs/evidence/medical-rehab-mac.log.txt",
+        "docs/evidence/medical-soft-body-mac.log.txt",
+        "docs/evidence/medical-patient-mac.log.txt",
+        "docs/evidence/medical-patient-vivid-mac.log.txt",
+        "docs/evidence/medical-hospital-mac.log.txt",
+        "docs/evidence/vivid-portrait-mac.log.txt",
+        "docs/evidence/vivid-shape-mac.log.txt",
+        "docs/evidence/vivid-skin-mac.log.txt",
+        "docs/evidence/vivid-heads-mac.log.txt",
+        "docs/evidence/vivid-actors-mac.log.txt",
+        "docs/evidence/vivid-portrait-detail-mac.log.txt",
+        "docs/evidence/vivid-hair-geometry-mac.log.txt",
+        "docs/evidence/vivid-hair-motion-mac.log.txt",
+        "docs/evidence/vivid-skin-detail-mac.log.txt",
+        "docs/evidence/vivid-creator-finish-mac.log.txt",
+        "docs/evidence/vivid-portrait-realism-mac.log.txt",
+        "docs/evidence/vivid-face-motion-mac.log.txt",
+        "docs/evidence/vivid-cheek-mac.log.txt",
+        "docs/evidence/vivid-transition-mac.log.txt",
+        "docs/evidence/vivid-fold-mac.log.txt",
+        "docs/evidence/vivid-roots-mac.log.txt",
+        "docs/evidence/vivid-strand-filter-mac.log.txt",
+        "docs/evidence/vivid-sequence-mac.log.txt",
+        "docs/evidence/vivid-enamel-mac.log.txt",
+        "docs/evidence/vivid-aperture-mac.log.txt",
+        "docs/evidence/vivid-cornea-mac.log.txt",
+        "docs/evidence/vivid-contour-mac.log.txt",
+        "docs/evidence/vivid-dermis-mac.log.txt",
+        "docs/evidence/vivid-fibres-mac.log.txt",
+        "docs/evidence/vivid-sclera-mac.log.txt",
+        "docs/evidence/vivid-lid-mac.log.txt",
+        "docs/evidence/vivid-relaxed-mac.log.txt",
+        "docs/evidence/vivid-brow-mac.log.txt",
+        "docs/evidence/vivid-complexion-mac.log.txt",
+        "docs/evidence/vivid-header-mac.log.txt",
+        "docs/evidence/vivid-window-mac.log.txt",
+        "docs/evidence/vivid-framing-mac.log.txt",
+        "docs/evidence/vivid-hairline-mac.log.txt",
+        "docs/evidence/vivid-locks-mac.log.txt",
+        "docs/evidence/vivid-ocular-film-mac.log.txt",
+        "docs/evidence/vivid-iris-fibres-mac.log.txt",
+        "docs/evidence/vivid-margin-mac.log.txt",
+        "docs/evidence/vivid-nasolabial-mac.log.txt"
+      ]
+    },
+    "handoff": {
+      "note": "Tested SHA, paths, results and next step.",
+      "status": "pass",
+      "evidence": [
+        "docs/agent-handoffs/anima-initial.md",
+        "docs/handoff/studio-html5/anatomy-atlas.md"
+      ]
+    },
+    "documentation": {
+      "note": "Atlas workflow, limits, recording and XR adapter.",
+      "status": "pass",
+      "evidence": [
+        "docs/anatomy-atlas.md",
+        "docs/medical-sdk-plan.md"
+      ]
+    },
+    "publishing": {
+      "note": "Local Studio editor requires a native project. Bilingual devlog and real Chrome captures. MAIN owns publication.",
+      "status": "pass",
+      "evidence": [
+        "docs/devlog/entries/2026-12-03-vivid-anatomy-atlas.json",
+        "docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-body.png",
+        "docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-organs.png",
+        "docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-vital.png",
+        "docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-lesson.png",
+        "docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-narrow.png"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-modeling"
+    ],
+    "mcp_tools": [
+      "anatomy_atlas_preview"
+    ],
+    "studio_panels": [
+      "modeling"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
+  },
+  "test_reports": [
+    "docs/evidence/vivid-nasolabial-mac.json"
+  ]
+}

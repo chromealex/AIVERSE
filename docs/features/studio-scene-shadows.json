@@ -1,0 +1,138 @@
+{
+  "schema": 1,
+  "id": "studio-scene-shadows",
+  "owner": "render",
+  "changed_paths": [
+    "apps/studio-native/StudioScene.cpp",
+    "docs/agent-handoffs/studio-scene-shadows-initial.md",
+    "docs/devlog/systems.json",
+    "docs/features/studio-scene-shadows.json",
+    "tests/studio_scene_shadows.py",
+    "docs/handoff/studio-html5/scene-shadows.md"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Native Scene fixed-camera Metal comparison via view_screenshot.",
+      "evidence": [
+        "docs/handoff/studio-html5/scene-shadows.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Native Scene fixed-camera Metal comparison via view_screenshot.",
+      "evidence": [
+        "docs/handoff/studio-html5/scene-shadows.md"
+      ]
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Outside focused Metal capture. Pending integration checks.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Outside focused Metal capture. Pending integration checks.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "pass",
+      "note": "Native Scene fixed-camera Metal comparison via view_screenshot.",
+      "evidence": [
+        "docs/handoff/studio-html5/scene-shadows.md"
+      ]
+    },
+    "studio": {
+      "status": "pass",
+      "note": "Native Scene fixed-camera Metal comparison via view_screenshot.",
+      "evidence": [
+        "docs/handoff/studio-html5/scene-shadows.md"
+      ]
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Outside focused Metal capture. Pending integration checks.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Outside focused Metal capture. Pending integration checks.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Outside focused Metal capture. Pending integration checks.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Outside focused Metal capture. Pending integration checks.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Outside focused Metal capture. Pending integration checks.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Outside focused Metal capture. Pending integration checks.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Outside focused Metal capture. Pending integration checks.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Outside focused Metal capture. Pending integration checks.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Native Scene fixed-camera Metal comparison via view_screenshot.",
+      "evidence": [
+        "docs/handoff/studio-html5/scene-shadows.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Native Scene fixed-camera Metal comparison via view_screenshot.",
+      "evidence": [
+        "docs/handoff/studio-html5/scene-shadows.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Native Scene fixed-camera Metal comparison via view_screenshot.",
+      "evidence": [
+        "docs/handoff/studio-html5/scene-shadows.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Outside focused Metal capture. Pending integration checks.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [
+      "view_screenshot"
+    ],
+    "studio_panels": [
+      "scene"
+    ],
+    "studio_methods": [
+      "studio.viewportRect"
+    ]
+  },
+  "test_reports": []
+}

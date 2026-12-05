@@ -117,6 +117,23 @@ int main() {
             check(text.find("TEX0(") == std::string::npos && text.find("TEX1(") == std::string::npos,
                   "helpers never sample directly");
         }
+        // Both passes must agree on the full-resolution receiver. Exercise
+        // both parities and the one-texel fallback at a silhouette.
+        const std::string aoGather = prisma::kAo, aoResolve = prisma::kAoApply;
+        check(aoGather.find("floor(s / p2.xy + 0.001)") != std::string::npos &&
+              aoResolve.find("floor(q / px.xy + 0.001)") != std::string::npos,
+              "AO and resolve use matching depth centers");
+        check(aoResolve.find("TEX2(TUV(receiver))") != std::string::npos &&
+              aoResolve.find("mix(1.0, sum /") != std::string::npos, "AO rejects empty footprints");
+        for (int width : {1, 2, 3, 63, 64, 1279, 1280, 3840}) {
+            const int halfWidth = std::max(width / aoPlan(PrismaQuality::High).div, 1);
+            for (int tap = 0; tap < halfWidth; ++tap) {
+                const float uv = (float(tap) + .5f) / float(halfWidth);
+                const int receiver = int(std::floor(uv / (1.f / float(width)) + .001f));
+                check(receiver >= 0 && receiver < width, "AO depth center remains on-screen");
+                if (width % 2 == 0) check(receiver == 2 * tap + 1, "AO stable phase");
+            }
+        }
         // The flare/FSR helpers sample only through macros expanded in the body.
         check(std::string(prisma::kFlareHelpers).find("#define PX_FLARE") != std::string::npos, "flare sampling macro");
         check(std::string(prisma::kFsrHelpers).find("#define PX_FSR_TAP") != std::string::npos, "FSR sampling macro");

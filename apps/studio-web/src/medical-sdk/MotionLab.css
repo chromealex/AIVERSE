@@ -1,0 +1,28 @@
+.motion-lab .ml-row { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.motion-lab label { display:grid; min-width:0; gap:8px; }
+.motion-lab :is(select,input,textarea) { min-width:0; width:100%; }
+.motion-lab .ml-row select { flex:1 1 112px; }
+.motion-lab .ml-warn { color:var(--au-warning); }
+.motion-lab .ml-viewport {
+  position:relative; width:min(100%,50vh,700px); margin:auto; aspect-ratio:1;
+  background:radial-gradient(ellipse at 50% 43%,#192b36,var(--au-canvas));
+  border:1px solid var(--au-line); border-radius:8px; touch-action:none; cursor:grab;
+}
+.motion-lab .ml-viewport:active { cursor:grabbing; }
+.motion-lab .ml-viewport > div,.motion-lab .ml-viewport :is(canvas,svg) {
+  position:absolute; inset:0; width:100%; height:100%; pointer-events:none;
+}
+.motion-lab .ml-viewport span { position:absolute; top:12px; left:12px; color:var(--au-text-muted); }
+.motion-lab .ml-viewport span:last-child { left:auto; right:12px; }
+.motion-lab .clinical-content { align-content:start; }
+.motion-lab .clinical-timeline input { width:auto; }
+
+.motion-lab .ml-analysis { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; }
+.motion-lab .ml-tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.motion-lab .ml-signals { align-self:start; padding:12px; background:var(--au-panel-raised); border-radius:8px; }
+.motion-lab .series-trace svg { height:112px; }
+.motion-lab .clinical-body { margin-block:8px; }
+.motion-lab .clinical-timeline { gap:12px; }
+@container clinical (min-width: 1050px) {
+  .motion-lab .ml-analysis { grid-template-columns:minmax(0,1fr) minmax(195px,25%); }
+}

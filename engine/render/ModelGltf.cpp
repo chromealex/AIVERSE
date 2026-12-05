@@ -556,6 +556,12 @@ private:
                 fail("aiverseBlend must be opaque, mask, alpha, additive or additive-unweighted");
             m.alphaCutoff = float(num(j["alphaCutoff"], 0.5));
             m.doubleSided = j.getBool("doubleSided");
+            if (j["extras"].has("aiverseShadowDiffusion")) {
+                const double radius = num(j["extras"]["aiverseShadowDiffusion"], -1);
+                if (!std::isfinite(radius) || radius < 0 || radius > 1)
+                    fail("aiverseShadowDiffusion must be a number in 0..1");
+                m.shadowDiffusion = float(radius);
+            }
             m.thinTransmission = float(num(j["extras"]["aiverseThinTransmission"],0));
             if (!std::isfinite(m.thinTransmission) || m.thinTransmission<0 || m.thinTransmission>1)
                 fail("aiverseThinTransmission must be 0..1");

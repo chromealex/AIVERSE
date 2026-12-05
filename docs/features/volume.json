@@ -1,0 +1,403 @@
+{
+  "schema": 1,
+  "id": "volume",
+  "owner": "physics",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/editor/core/MedicalViewerOps.cpp",
+    "apps/editor/core/MedicalViewerOps.h",
+    "apps/editor/core/ModelingOps.cpp",
+    "apps/studio-native/StudioTools.h",
+    "apps/studio-web/src/graphs/ModelGraphPanel.tsx",
+    "apps/studio-web/src/panels/MedicalDensity.tsx",
+    "apps/studio-web/src/panels/MedicalViewer.css",
+    "apps/studio-web/src/panels/MedicalViewer.tsx",
+    "apps/studio-web/tests/medicalViewer.ts",
+    "docs/agent-handoffs/chronos-initial.md",
+    "docs/agent-handoffs/fusion-initial.md",
+    "docs/agent-handoffs/medical-import-initial.md",
+    "docs/agent-handoffs/segment-initial.md",
+    "docs/agent-handoffs/volume-initial.md",
+    "docs/agent-handoffs/volume-renderer-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-03-physics-medical-viewer.json",
+    "docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-chronos.png",
+    "docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-gpu.png",
+    "docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-narrow.png",
+    "docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-segment.png",
+    "docs/devlog/systems.json",
+    "docs/evidence/anatomy-atlas-mac-serial.json",
+    "docs/evidence/anatomy-atlas-mac-serial.log.txt",
+    "docs/evidence/medical-hospital-mac.json",
+    "docs/evidence/medical-hospital-mac.log.txt",
+    "docs/evidence/medical-motion-mac.json",
+    "docs/evidence/medical-motion-mac.log.txt",
+    "docs/evidence/medical-patient-mac.json",
+    "docs/evidence/medical-patient-mac.log.txt",
+    "docs/evidence/medical-patient-vivid-mac.json",
+    "docs/evidence/medical-patient-vivid-mac.log.txt",
+    "docs/evidence/medical-plugin-mac.json",
+    "docs/evidence/medical-plugin-mac.log.txt",
+    "docs/evidence/medical-rehab-mac.json",
+    "docs/evidence/medical-rehab-mac.log.txt",
+    "docs/evidence/medical-soft-body-mac.json",
+    "docs/evidence/medical-soft-body-mac.log.txt",
+    "docs/evidence/medical-viewer-host.txt",
+    "docs/evidence/medical-viewer-mac.json",
+    "docs/evidence/medical-viewer-mac.log.txt",
+    "docs/evidence/studio-plugin-manager-mac.json",
+    "docs/evidence/studio-plugin-manager-mac.log.txt",
+    "docs/evidence/vivid-actors-mac.json",
+    "docs/evidence/vivid-actors-mac.log.txt",
+    "docs/evidence/vivid-aperture-mac.json",
+    "docs/evidence/vivid-aperture-mac.log.txt",
+    "docs/evidence/vivid-brow-mac.json",
+    "docs/evidence/vivid-brow-mac.log.txt",
+    "docs/evidence/vivid-cheek-mac.json",
+    "docs/evidence/vivid-cheek-mac.log.txt",
+    "docs/evidence/vivid-complexion-mac.json",
+    "docs/evidence/vivid-complexion-mac.log.txt",
+    "docs/evidence/vivid-contour-mac.json",
+    "docs/evidence/vivid-contour-mac.log.txt",
+    "docs/evidence/vivid-cornea-mac.json",
+    "docs/evidence/vivid-cornea-mac.log.txt",
+    "docs/evidence/vivid-creator-finish-mac.json",
+    "docs/evidence/vivid-creator-finish-mac.log.txt",
+    "docs/evidence/vivid-dermis-mac.json",
+    "docs/evidence/vivid-dermis-mac.log.txt",
+    "docs/evidence/vivid-enamel-mac.json",
+    "docs/evidence/vivid-enamel-mac.log.txt",
+    "docs/evidence/vivid-face-motion-mac.json",
+    "docs/evidence/vivid-face-motion-mac.log.txt",
+    "docs/evidence/vivid-fibres-mac.json",
+    "docs/evidence/vivid-fibres-mac.log.txt",
+    "docs/evidence/vivid-fold-mac.json",
+    "docs/evidence/vivid-fold-mac.log.txt",
+    "docs/evidence/vivid-framing-mac.json",
+    "docs/evidence/vivid-framing-mac.log.txt",
+    "docs/evidence/vivid-hair-geometry-mac.json",
+    "docs/evidence/vivid-hair-geometry-mac.log.txt",
+    "docs/evidence/vivid-hair-motion-mac.json",
+    "docs/evidence/vivid-hair-motion-mac.log.txt",
+    "docs/evidence/vivid-hairline-mac.json",
+    "docs/evidence/vivid-hairline-mac.log.txt",
+    "docs/evidence/vivid-header-mac.json",
+    "docs/evidence/vivid-header-mac.log.txt",
+    "docs/evidence/vivid-heads-mac.json",
+    "docs/evidence/vivid-heads-mac.log.txt",
+    "docs/evidence/vivid-iris-fibres-mac.json",
+    "docs/evidence/vivid-iris-fibres-mac.log.txt",
+    "docs/evidence/vivid-lid-mac.json",
+    "docs/evidence/vivid-lid-mac.log.txt",
+    "docs/evidence/vivid-locks-mac.json",
+    "docs/evidence/vivid-locks-mac.log.txt",
+    "docs/evidence/vivid-margin-mac.json",
+    "docs/evidence/vivid-margin-mac.log.txt",
+    "docs/evidence/vivid-nasolabial-mac.json",
+    "docs/evidence/vivid-nasolabial-mac.log.txt",
+    "docs/evidence/vivid-ocular-film-mac.json",
+    "docs/evidence/vivid-ocular-film-mac.log.txt",
+    "docs/evidence/vivid-portrait-detail-mac.json",
+    "docs/evidence/vivid-portrait-detail-mac.log.txt",
+    "docs/evidence/vivid-portrait-mac.json",
+    "docs/evidence/vivid-portrait-mac.log.txt",
+    "docs/evidence/vivid-portrait-realism-mac.json",
+    "docs/evidence/vivid-portrait-realism-mac.log.txt",
+    "docs/evidence/vivid-relaxed-mac.json",
+    "docs/evidence/vivid-relaxed-mac.log.txt",
+    "docs/evidence/vivid-roots-mac.json",
+    "docs/evidence/vivid-roots-mac.log.txt",
+    "docs/evidence/vivid-sclera-mac.json",
+    "docs/evidence/vivid-sclera-mac.log.txt",
+    "docs/evidence/vivid-sequence-mac.json",
+    "docs/evidence/vivid-sequence-mac.log.txt",
+    "docs/evidence/vivid-shape-mac.json",
+    "docs/evidence/vivid-shape-mac.log.txt",
+    "docs/evidence/vivid-skin-detail-mac.json",
+    "docs/evidence/vivid-skin-detail-mac.log.txt",
+    "docs/evidence/vivid-skin-mac.json",
+    "docs/evidence/vivid-skin-mac.log.txt",
+    "docs/evidence/vivid-strand-filter-mac.json",
+    "docs/evidence/vivid-strand-filter-mac.log.txt",
+    "docs/evidence/vivid-transition-mac.json",
+    "docs/evidence/vivid-transition-mac.log.txt",
+    "docs/evidence/vivid-window-mac.json",
+    "docs/evidence/vivid-window-mac.log.txt",
+    "docs/features/annotate.json",
+    "docs/features/checkpoint.json",
+    "docs/features/chronos.json",
+    "docs/features/coordinate-frames.json",
+    "docs/features/debrief.json",
+    "docs/features/fusion.json",
+    "docs/features/measure.json",
+    "docs/features/medical-import.json",
+    "docs/features/physical-units.json",
+    "docs/features/section.json",
+    "docs/features/segment.json",
+    "docs/features/time-series.json",
+    "docs/features/timebranch.json",
+    "docs/features/volume-renderer.json",
+    "docs/features/volume.json",
+    "docs/features/xray.json",
+    "docs/handoff/studio-html5/medical-viewer.md",
+    "docs/medical-import.md",
+    "docs/medical-sdk-plan.md",
+    "docs/medical-viewer.md",
+    "docs/volume-fields.md",
+    "engine/pack/Volume.cpp",
+    "engine/pack/Volume.h",
+    "engine/pack/VolumeFormat.h",
+    "engine/pack/VolumeWriter.cpp",
+    "engine/pack/VolumeWriter.h",
+    "skills/visuals/aiverse-modeling/SKILL.md",
+    "tests/modeling/medical_import.cpp",
+    "tests/modeling/medical_viewer_mcp.py",
+    "tests/modeling/volume_comparison.cpp",
+    "tests/modeling/volume_registration.cpp",
+    "tests/modeling/volume_renderer.cpp",
+    "tests/modeling/volume_segmentation.cpp",
+    "tests/volume_test.cpp",
+    "tools/mcp/audit_registry.py",
+    "tools/modeling/MedicalImport.cpp",
+    "tools/modeling/MedicalImport.h",
+    "tools/modeling/Segmentation.cpp",
+    "tools/modeling/Segmentation.h",
+    "tools/modeling/VolumeComparison.cpp",
+    "tools/modeling/VolumeComparison.h",
+    "tools/modeling/VolumeRegistration.cpp",
+    "tools/modeling/VolumeRegistration.h",
+    "tools/modeling/VolumeRenderer.cpp",
+    "tools/modeling/VolumeRenderer.h"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "note": "Block streaming, calibrated multichannel data, LOD and frame changes.",
+      "status": "pass",
+      "evidence": [
+        "engine/pack/Volume.h",
+        "engine/pack/Volume.cpp",
+        "apps/editor/core/MedicalViewerOps.cpp",
+        "apps/studio-web/src/panels/MedicalViewer.tsx"
+      ]
+    },
+    "architecture": {
+      "note": "Calibrated fields owned by pack, local Modeling projections. No new scene or simulation authority.",
+      "status": "pass",
+      "evidence": [
+        "engine/pack/Volume.cpp",
+        "engine/pack/Volume.h",
+        "apps/editor/core/MedicalViewerOps.cpp"
+      ]
+    },
+    "native_api": {
+      "note": "Block streaming, calibrated multichannel data, LOD and frame changes.",
+      "status": "pass",
+      "evidence": [
+        "engine/pack/Volume.h",
+        "tests/volume_test.cpp"
+      ]
+    },
+    "skill": {
+      "note": "Modeling authoring workflow and catalog.",
+      "status": "pass",
+      "evidence": [
+        "skills/visuals/aiverse-modeling/SKILL.md",
+        "docs/evidence/medical-viewer-mac.log.txt"
+      ]
+    },
+    "mcp": {
+      "note": "Real stdio client, synthetic inputs and source guard.",
+      "status": "pass",
+      "evidence": [
+        "apps/editor/core/MedicalViewerOps.cpp",
+        "tests/modeling/medical_viewer_mcp.py",
+        "docs/evidence/medical-viewer-mac.log.txt"
+      ]
+    },
+    "studio": {
+      "note": "Clinical Workspace through studio.op on macOS.",
+      "status": "pass",
+      "evidence": [
+        "apps/studio-web/src/panels/MedicalViewer.tsx",
+        "apps/studio-native/StudioTools.h",
+        "docs/evidence/medical-viewer-host.txt"
+      ]
+    },
+    "inspector": {
+      "note": "Tool rail checked at eight widths with 8 px minimum gap.",
+      "status": "pass",
+      "evidence": [
+        "apps/studio-web/src/panels/MedicalViewer.tsx",
+        "apps/studio-web/tests/medicalViewer.ts",
+        "docs/evidence/medical-viewer-host.txt"
+      ]
+    },
+    "persistence": {
+      "note": "Viewer document restored with source validation. Exported NIfTI mask.",
+      "status": "pass",
+      "evidence": [
+        "tests/modeling/medical_viewer_mcp.py",
+        "apps/studio-web/tests/medicalViewer.ts",
+        "docs/evidence/medical-viewer-host.txt"
+      ]
+    },
+    "graphs": {
+      "note": "Volume viewer is a linked spatial view without node authoring.",
+      "status": "not_applicable",
+      "evidence": []
+    },
+    "performance": {
+      "note": "Timed native fixture and peak RSS in log. No throughput guarantee.",
+      "status": "pass",
+      "evidence": [
+        "tests/volume_test.cpp",
+        "docs/evidence/medical-viewer-mac.log.txt"
+      ]
+    },
+    "platforms": {
+      "note": "macOS arm64 Debug, Chrome and development WKWebView. Windows and Linux untested.",
+      "status": "pass",
+      "evidence": [
+        "docs/evidence/medical-viewer-host.txt",
+        "docs/evidence/medical-viewer-mac.log.txt"
+      ]
+    },
+    "dependencies": {
+      "note": "Existing pack, SpectraFX density texture and Modeling.",
+      "status": "pass",
+      "evidence": [
+        "engine/pack/Volume.cpp",
+        "apps/editor/core/MedicalViewerOps.cpp",
+        "CMakeLists.txt"
+      ]
+    },
+    "headless": {
+      "note": "Native fixture and requests through real MCP.",
+      "status": "pass",
+      "evidence": [
+        "tests/volume_test.cpp",
+        "tests/modeling/medical_viewer_mcp.py",
+        "docs/evidence/medical-viewer-mac.log.txt"
+      ]
+    },
+    "examples": {
+      "note": "Load phantom and corresponding MCP fixture.",
+      "status": "pass",
+      "evidence": [
+        "docs/medical-viewer.md",
+        "apps/studio-web/src/panels/MedicalViewer.tsx",
+        "tests/modeling/medical_viewer_mcp.py"
+      ]
+    },
+    "tests": {
+      "note": "Focused regression and Studio suite. See logs for skips. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update. Rechecked with the VIVID skin update. Rechecked with the VIVID head library. Rechecked with the VIVID actor library. Rechecked with portrait material changes. Rechecked with the fitted hair archives. Rechecked with VIVID hair motion. Rechecked with VIVID skin detail. Rechecked with VIVID eyes and character transfer. Rechecked with VIVID portrait refinements. Rechecked with VIVID speech.",
+      "status": "pass",
+      "evidence": [
+        "docs/evidence/medical-viewer-mac.log.txt",
+        "docs/evidence/medical-viewer-host.txt",
+        "tests/volume_test.cpp",
+        "tests/modeling/medical_viewer_mcp.py",
+        "apps/studio-web/tests/medicalViewer.ts",
+        "docs/evidence/anatomy-atlas-mac-serial.log.txt",
+        "docs/evidence/medical-plugin-mac.log.txt",
+        "docs/evidence/studio-plugin-manager-mac.log.txt",
+        "docs/evidence/medical-motion-mac.log.txt",
+        "docs/evidence/medical-rehab-mac.log.txt",
+        "docs/evidence/medical-soft-body-mac.log.txt",
+        "docs/evidence/medical-patient-mac.log.txt",
+        "docs/evidence/medical-patient-vivid-mac.log.txt",
+        "docs/evidence/medical-hospital-mac.log.txt",
+        "docs/evidence/vivid-portrait-mac.log.txt",
+        "docs/evidence/vivid-shape-mac.log.txt",
+        "docs/evidence/vivid-skin-mac.log.txt",
+        "docs/evidence/vivid-heads-mac.log.txt",
+        "docs/evidence/vivid-actors-mac.log.txt",
+        "docs/evidence/vivid-portrait-detail-mac.log.txt",
+        "docs/evidence/vivid-hair-geometry-mac.log.txt",
+        "docs/evidence/vivid-hair-motion-mac.log.txt",
+        "docs/evidence/vivid-skin-detail-mac.log.txt",
+        "docs/evidence/vivid-creator-finish-mac.log.txt",
+        "docs/evidence/vivid-portrait-realism-mac.log.txt",
+        "docs/evidence/vivid-face-motion-mac.log.txt",
+        "docs/evidence/vivid-cheek-mac.log.txt",
+        "docs/evidence/vivid-transition-mac.log.txt",
+        "docs/evidence/vivid-fold-mac.log.txt",
+        "docs/evidence/vivid-roots-mac.log.txt",
+        "docs/evidence/vivid-strand-filter-mac.log.txt",
+        "docs/evidence/vivid-sequence-mac.log.txt",
+        "docs/evidence/vivid-enamel-mac.log.txt",
+        "docs/evidence/vivid-aperture-mac.log.txt",
+        "docs/evidence/vivid-cornea-mac.log.txt",
+        "docs/evidence/vivid-contour-mac.log.txt",
+        "docs/evidence/vivid-dermis-mac.log.txt",
+        "docs/evidence/vivid-fibres-mac.log.txt",
+        "docs/evidence/vivid-sclera-mac.log.txt",
+        "docs/evidence/vivid-lid-mac.log.txt",
+        "docs/evidence/vivid-relaxed-mac.log.txt",
+        "docs/evidence/vivid-brow-mac.log.txt",
+        "docs/evidence/vivid-complexion-mac.log.txt",
+        "docs/evidence/vivid-header-mac.log.txt",
+        "docs/evidence/vivid-window-mac.log.txt",
+        "docs/evidence/vivid-framing-mac.log.txt",
+        "docs/evidence/vivid-hairline-mac.log.txt",
+        "docs/evidence/vivid-locks-mac.log.txt",
+        "docs/evidence/vivid-ocular-film-mac.log.txt",
+        "docs/evidence/vivid-iris-fibres-mac.log.txt",
+        "docs/evidence/vivid-margin-mac.log.txt",
+        "docs/evidence/vivid-nasolabial-mac.log.txt"
+      ]
+    },
+    "handoff": {
+      "note": "Tested SHA, paths, results and next step.",
+      "status": "pass",
+      "evidence": [
+        "docs/agent-handoffs/volume-initial.md",
+        "docs/handoff/studio-html5/medical-viewer.md"
+      ]
+    },
+    "documentation": {
+      "note": "Format, import boundaries and viewer workflow.",
+      "status": "pass",
+      "evidence": [
+        "docs/medical-viewer.md",
+        "docs/volume-fields.md",
+        "docs/medical-import.md",
+        "docs/medical-sdk-plan.md"
+      ]
+    },
+    "publishing": {
+      "note": "Interactive local Studio demo requires native project. Bilingual devlog and real Chrome captures. MAIN owns publication.",
+      "status": "pass",
+      "evidence": [
+        "docs/devlog/entries/2026-12-03-physics-medical-viewer.json",
+        "docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-gpu.png",
+        "docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-segment.png",
+        "docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-chronos.png",
+        "docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-narrow.png"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-modeling"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ],
+    "mcp_tools": [
+      "medical_viewer_preview"
+    ],
+    "studio_panels": [
+      "modeling"
+    ]
+  },
+  "test_reports": [
+    "docs/evidence/vivid-nasolabial-mac.json"
+  ]
+}
