@@ -2355,7 +2355,7 @@ if(AIVERSE_BUILD_HEADLESS)
     target_link_libraries(aiverse_headless PRIVATE aiverse_game)
     if(UNIX AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
         add_executable(aiverse_community_llm_host
-            examples/native/universal_ai_gather/native/CommunityLlmHost.cpp
+            apps/headless/CommunityLlmHost.cpp
             examples/native/universal_ai_gather/native/GatherModule.cpp)
         target_link_libraries(aiverse_community_llm_host PRIVATE aiverse_game AIVERSE::lib_behavior)
     endif()
