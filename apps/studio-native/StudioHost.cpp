@@ -1,5 +1,7 @@
 #include "StudioMapBlocks.h"
 #include "apps/editor/core/StudioPlugin.h"
+#include "apps/editor/core/StudioInstalledPreviewPackage.h"
+#include "engine/pack/Sha256.h"
 #include "StudioHierarchyGroups.h"
 #include "StudioOverlayPlan.h"
 #include "engine/game/Tiles.h"
@@ -20,6 +22,10 @@
 #include "engine/game/Script.h"
 #include "apps/editor/core/StudioPlayTools.h"
 #include "apps/studio-native/StudioHost.h"
+#include "engine/platform/EnhancedInputProfileIO.h"
+#if defined(AIVERSE_WITH_VULKAN)
+#include "engine/gfx/vulkan/Vulkan.h"
+#endif
 #include "engine/sim/SimulationStepTiming.h"
 #include "StudioLightBakeFiles.h"
 #include "apps/editor/core/AnimationPreviewSession.h"
@@ -56,6 +62,46 @@ namespace aiverse::studio {
 namespace fs = std::filesystem;
 
 namespace {
+std::vector<StudioPreviewInput::Sample> readPreviewInput(const Json& p);
+fs::path previewInputProfilePath(){
+    // Editor-only user preferences, never a project/gameplay asset.
+    const auto root=platform::userDataDir();
+    if(root.empty())throw std::runtime_error("Studio input settings unavailable");
+    return fs::path(root)/"studio-preview-input.json";
+}
+bool loadPreviewInputProfile(StudioPreviewInput& input){
+    try{
+        const auto path=previewInputProfilePath();
+        std::error_code ec;
+        const bool exists=fs::exists(path,ec);
+        if(ec)return false;
+        if(!exists)return true;
+        const auto size=fs::file_size(path,ec);
+        if(ec||size>64*1024)return false;
+        StudioPreviewInput::Profile profile;
+        return platform::enhanced_config::loadProfileFile(path,profile)&&input.applyNavigationProfile(profile);
+    }catch(const std::exception&){return false;}
+}
+Json navigationInputSettings(const std::array<platform::Key,7>& keys,const StudioNavigationDevices& devices,bool invalid=false){
+    Json result=Json::object(),bindings=Json::array();
+    for(size_t i=0;i<keys.size();++i){
+        Json row=Json::object();
+        row.set("id",Json::number(int64_t(StudioPreviewInput::keyboardIds[i])));
+        row.set("label",Json::string(StudioPreviewInput::keyboardLabels[i]));
+        row.set("key",Json::string(std::string(1,char('A'+int(keys[i])-int(platform::Key::A)))));
+        bindings.push(std::move(row));
+    }
+    result.set("bindings",std::move(bindings));
+    result.set("invalidProfile",Json::fromBool(invalid));
+    Json dev=Json::object(),buttons=Json::array();
+    dev.set("swapMouse",Json::fromBool(devices.swapMouse));
+    dev.set("swapSticks",Json::fromBool(devices.swapSticks));
+    dev.set("swapTriggers",Json::fromBool(devices.swapTriggers));
+    for(int button:devices.padButtons)buttons.push(Json::number(int64_t(button)));
+    dev.set("padButtons",std::move(buttons));result.set("devices",std::move(dev));
+    return result;
+}
+Json previewInputSettings(const StudioPreviewInput& input,bool invalid=false){return navigationInputSettings(input.keyboardBindings(),input.deviceBindings(),invalid);}
 void appendBytes(void* context, void* data, int size) {
     auto* out = static_cast<std::string*>(context);
     out->append(static_cast<const char*>(data), size_t(size));
@@ -117,6 +163,11 @@ const std::set<std::string>& documentChangingMethods() {
 
 StudioHost::StudioHost(StudioHostPlatform& platform, const std::string& engineRoot, bool htmlComposite)
     : platform_(platform), engineRoot_(engineRoot), htmlComposite_(htmlComposite) {
+    // Snapshot the shared local navigation profile for this Studio process.
+    StudioPreviewInput navigationDefaults;
+    if(!loadPreviewInputProfile(navigationDefaults))platform_.log("Invalid Studio navigation profile; using defaults");
+    if(!sceneNavigation_.applyNavigationBindings(navigationDefaults.keyboardBindings(),navigationDefaults.deviceBindings()))
+        throw std::logic_error("Invalid Scene navigation defaults");
     // The project opens asynchronously after the UI loads (splash and progress).
     session_ = std::make_unique<StudioSession>(engineRoot, std::string());
     session_->workspace().registerOp({"view_wind","Control forest and nature in the private PHYSIS viewport.",
@@ -488,6 +539,8 @@ StudioHost::StudioHost(StudioHostPlatform& platform, const std::string& engineRo
         if (reveal) sendEventPayload("ui.showPanel", Json::parse(R"({"panel":"overlays"})"));
     });
     session_->setSceneViewAgentProvider([this](const std::string& name,const Json& args){return sceneViewAgentRequest(name,args);});
+    session_->setPreviewAgentProvider([this](uint64_t connection,const Json& args){return runPreviewAgent(connection,args);},
+        [this](uint64_t connection){closePreviewOwner(previewAgentOwner(connection));});
     session_->setMaterialSlotProvider([this](const std::string& asset) {
         return preview_ ? onScene([&] { return preview_->modelMaterialSlots(asset); }) : std::vector<std::string>{};
     });
@@ -510,12 +563,186 @@ void StudioHost::cancelSpectraCapture() {
     auto shot=std::move(fxShot_);
     if(shot){std::lock_guard<std::mutex> lock(shot->mutex);shot->cancelled=true;}
 }
+void StudioHost::ensurePreviewRenderer(){
+    if(!*alive_||projectLoading_||session_->workspace().project.dir.empty())
+        throw std::runtime_error("Preview requires an open project");
+    if(!renderThread_){
+        const char* threaded=std::getenv("AIVERSE_STUDIO_RENDER_THREAD");
+        renderThread_=std::make_unique<StudioRenderThread>(
+            [this]{renderSceneFrame();},!(threaded&&std::string(threaded)=="0"));
+    }
+    onScene([&]{platform_.sceneThreadScope([&]{
+        if(!previewRenderer_)previewRenderer_=std::make_unique<StudioPreviewRenderer>([]()->std::unique_ptr<gfx::Device>{
+#if defined(__APPLE__)
+            return gfx::createMetalDevice(nullptr);
+#elif defined(AIVERSE_WITH_VULKAN)
+            std::string error;
+            auto device=gfx::createVulkanDevice(gfx::VulkanWindow{},&error);
+            if(!device)throw std::runtime_error("Studio preview offscreen Vulkan: "+error);
+            return device;
+#else
+            throw std::runtime_error("Studio preview offscreen backend unavailable");
+#endif
+        });
+    });});
+}
+StudioPreviewRenderer::Snapshot StudioHost::capturePreviewSnapshot(const std::string& relativeMap){
+    if(!*alive_||projectLoading_)throw std::runtime_error("Preview project unavailable");
+    const auto& ws=session_->workspace();
+    auto document=session_->sceneDocument();
+    if(document.project.empty()||document.project!=ws.project.dir||!ws.project.rulesError.empty())
+        throw std::runtime_error("Preview requires valid project rules");
+    std::shared_ptr<const editor::MapDoc> map;
+    if(relativeMap.empty()){
+        if(document.path.empty()||document.historyEpoch.empty()||document.path!=ws.map.path||document.revision!=ws.map.revision)
+            throw std::runtime_error("Preview requires a current map document");
+        auto copy=std::make_shared<editor::MapDoc>();
+        copy->data=ws.map.data;copy->path=ws.map.path;copy->revision=ws.map.revision;
+        map=std::move(copy);
+    }else{
+        std::string issue;
+        map=editor::MapDoc::loadPreview(ws.project.dir,relativeMap,&issue);
+        if(!map)throw std::runtime_error("Preview map: "+issue);
+        document.path=map->path;document.historyEpoch=map->historyEpoch();document.revision=map->revision;
+    }
+    const bool worldSpace=map->data.worldSpace;
+    return {document,std::move(map),ws.project.rulesJson,ws.project.manifest["postfx"],
+            worldSpace,float(ws.project.rules.levelHeight.toDouble())};
+}
+StudioHost::PreviewBinding& StudioHost::requirePreviewBinding(PreviewId owner,PreviewId id){
+    auto it=previewBindings_.find(id);
+    if(!owner||it==previewBindings_.end()||it->second.owner!=owner)
+        throw std::invalid_argument("Unknown preview session");
+    return it->second;
+}
+void StudioHost::refreshPreviewBinding(PreviewId id,PreviewBinding& binding,bool reload){
+    if(!*alive_||projectLoading_)throw std::runtime_error("Preview project unavailable");
+    const auto& ws=session_->workspace();
+    if(previewProjectLifetime_!=ws.projectLifetime()||binding.source.document.project!=ws.project.dir||!ws.project.rulesError.empty())
+        throw std::runtime_error("Preview project or rules unavailable");
+    auto next=binding.source;
+    if(reload||(binding.relativeMap.empty()&&next.document!=session_->sceneDocument()))
+        next=capturePreviewSnapshot(binding.relativeMap);
+    else{
+        next.rules=ws.project.rulesJson;
+        next.gamePost=ws.project.manifest["postfx"];
+        next.levelHeight=float(ws.project.rules.levelHeight.toDouble());
+    }
+    const bool settingsChanged=next.rules!=binding.source.rules||next.gamePost!=binding.source.gamePost||
+        next.levelHeight!=binding.source.levelHeight;
+    onScene([&]{
+        previewRenderer_->update(binding.owner,id,next.document,binding.camera);
+        if(settingsChanged)previewRenderer_->invalidate(binding.owner,id);
+        previewNeedsService_.store(previewRenderer_->needsService());
+    });
+    binding.source=std::move(next);
+}
+StudioHost::PreviewId StudioHost::openPreviewSession(PreviewId owner,const PreviewCamera& camera,const std::string& relativeMap){
+    if(!*alive_||projectLoading_)throw std::runtime_error("Preview project unavailable");
+    reapPreviewProjects();
+    previewProjectLifetime_=session_->workspace().projectLifetime();
+    if(!owner||previewBindings_.size()>=StudioPreviewSessions::maxSessions)
+        throw std::invalid_argument("Invalid or exhausted preview owner");
+    ensurePreviewRenderer();
+    auto source=capturePreviewSnapshot(relativeMap);
+    const auto id=onScene([&]{return previewRenderer_->open(owner,source.document,camera);});
+    try{
+        PreviewBinding binding{owner,camera,relativeMap,std::move(source),{}, {}};
+        if(!loadPreviewInputProfile(binding.input))platform_.log("Invalid Studio preview input profile; using defaults");
+        previewBindings_.emplace(id,std::move(binding));
+    }
+    catch(...){onScene([&]{previewRenderer_->close(owner,id);});throw;}
+    return id;
+}
+void StudioHost::reloadPreviewSession(PreviewId owner,PreviewId session){
+    auto& binding=requirePreviewBinding(owner,session);
+    refreshPreviewBinding(session,binding,true);
+}
+void StudioHost::updatePreviewSession(PreviewId owner,PreviewId session,const PreviewCamera& camera){
+    auto& binding=requirePreviewBinding(owner,session);
+    const auto previous=binding.camera;
+    binding.camera=camera;
+    try{refreshPreviewBinding(session,binding);}
+    catch(...){binding.camera=previous;throw;}
+}
+std::optional<StudioHost::PreviewId> StudioHost::submitPreviewFrame(PreviewId owner,PreviewId session,int width,int height){
+    auto& binding=requirePreviewBinding(owner,session);
+    refreshPreviewBinding(session,binding);
+    auto source=binding.source;
+    return onScene([&]{
+        std::optional<PreviewId> ticket;
+        platform_.sceneThreadScope([&]{ticket=previewRenderer_->submit(owner,session,width,height,std::move(source));});
+        previewNeedsService_.store(previewRenderer_->needsService());
+        return ticket;
+    });
+}
+void StudioHost::schedulePreviewService(){
+    if(!renderThread_||!previewNeedsService_.load())return;
+    renderThread_->kickAux([this]{
+        if(!previewRenderer_){previewNeedsService_.store(false);return;}
+        platform_.sceneThreadScope([&]{previewRenderer_->service();});
+        previewNeedsService_.store(previewRenderer_->needsService());
+    });
+}
+std::vector<StudioPreviewRenderer::Output> StudioHost::pollPreviewFrames(PreviewId owner){
+    if(!previewRenderer_||projectLoading_||!*alive_)return {};
+    // Refresh before delivery so a rules-only change or authored map edit
+    // cannot publish a result for the previous source generation.
+    for(auto& [id,binding]:previewBindings_)
+        if(binding.owner==owner)refreshPreviewBinding(id,binding);
+    return onScene([&]{return previewRenderer_->take(owner);});
+}
+Json StudioHost::pickPreviewFrame(PreviewId owner,PreviewId session,PreviewId ticket,PreviewId generation,double u,double v){
+    auto& binding=requirePreviewBinding(owner,session);
+    refreshPreviewBinding(session,binding);
+    auto result=onScene([&]{return previewRenderer_->select(owner,session,ticket,generation,u,v);});
+    if(result.getBool("available")&&!binding.extensionWidget.empty()){
+        try{
+            const auto status=session_->previewExtensionPick(binding.extensionWidget,result);
+            if(!status.empty())result.set("extensionStatus",Json::string(status));
+        }catch(const std::exception& e){result.set("extensionError",Json::string(e.what()));}
+    }
+    return result;
+}
+void StudioHost::closePreviewSession(PreviewId owner,PreviewId session){
+    requirePreviewBinding(owner,session);
+    onScene([&]{platform_.sceneThreadScope([&]{previewRenderer_->close(owner,session);});
+        previewNeedsService_.store(previewRenderer_->needsService());});
+    releaseNativePreviewPad(session);
+    previewBindings_.erase(session);
+}
+void StudioHost::closePreviewOwner(PreviewId owner){
+    if(previewRenderer_)onScene([&]{platform_.sceneThreadScope([&]{previewRenderer_->closeOwner(owner);});
+        previewNeedsService_.store(previewRenderer_->needsService());});
+    if(auto it=previewBindings_.find(nativePadPreview_);it!=previewBindings_.end()&&it->second.owner==owner)releaseNativePreviewPad();
+    std::erase_if(previewBindings_,[&](const auto& item){return item.second.owner==owner;});
+}
+bool StudioHost::retirePreviewRenderer(){
+    previewPackageScopes_.revokeAll();
+    platform_.closePreviewPackageWindows();
+    previewWebOwners_.clear();
+    releaseNativePreviewPad();studioNativePad_={};studioNativePadIndex_=-1;studioNativePadPolled_=-1;
+    previewBindings_.clear();
+    if(!previewRenderer_)return true;
+    return onScene([&]{
+        bool safe=false;
+        platform_.sceneThreadScope([&]{
+            safe=previewRenderer_->shutdown();
+            previewNeedsService_.store(false);
+            if(safe)previewRenderer_.reset();
+        });
+        return safe;
+    });
+}
 void StudioHost::shutdown() {
     wizardDictation_.cancel();
     *alive_ = false;
+    previewPackageScopes_.revokeAll();
+    platform_.closePreviewPackageWindows();
     retireBuildingPanelPreview();
     cancelSpectraCapture();
     if(session_) {
+        session_->setPreviewAgentProvider({},{});
         editor::registerLightBakeRuntimeOps(session_->workspace());
         session_->workspace().setSpectraPreviewHandler({});
         editor::registerStudioPlayTools(session_->workspace());
@@ -529,6 +756,18 @@ void StudioHost::shutdown() {
     wpCustomPivot_=false;
     wpDrag_={};
     game_.reset(); // hosted client and its device retire before the native surface
+    if(previewRenderer_){
+        // Normal close/project switch has already proved retirement.
+        // Forced shutdown is the last resort; destructor quarantines unsafe
+        // slots on the owner rather than freeing their GPU resources.
+        bool safe=false;
+        try{safe=retirePreviewRenderer();}catch(const std::exception& e){platform_.log(e.what());}
+        if(!safe){
+            platform_.log("Studio preview GPU retirement failed during forced shutdown");
+            try{onScene([&]{platform_.sceneThreadScope([&]{previewRenderer_.reset();});});}
+            catch(...){(void)previewRenderer_.release();}
+        }
+    }
     if (renderThread_) {
         // The Scene and its GPU resources are released on their owner thread, then the thread stops.
         try { renderThread_->invoke([&] { natureSurface_.renderer.reset(); gpuEmitterSurface_.renderer.reset(); effectFileSurface_.renderer.reset(); lightingSurface_.renderer.reset(); lensSurface_.renderer.reset(); attachmentSurface_.renderer.reset(); sourceModelSurface_.renderer.reset(); importedClipSurface_.renderer.reset(); animationGraphSurface_.renderer.reset(); animationRigSurface_.renderer.reset(); appearanceSurface_.renderer.reset(); characterSurface_.renderer.reset(); facialRigSurface_.renderer.reset(); materialSurface_.renderer.reset(); shaderSurface_.renderer.reset(); fxPreview_.reset(); preview_.reset(); }); } catch (const std::exception&) {}
@@ -663,7 +902,7 @@ void StudioHost::openProject(const std::string& path, int64_t requestId) {
         try{onScene([&]{preview_->invalidateTextureGraphProject();});}catch(const std::exception& e){if(requestId>=0)sendError(Json::number(requestId),e.what());return;}
         textureGraphWork_=true;textureGraphScope_.clear();
     }
-    session_->strokeCancel();mouse_={};
+    cancelScenePointer();
     // A temporary building Model belongs to the previous project's
     // renderer epoch. Retire it BEFORE the Workspace changes, even
     // when the generator panel is not mounted and cannot send Stop.
@@ -686,6 +925,14 @@ void StudioHost::openProject(const std::string& path, int64_t requestId) {
         auto& remote=editor::physis_remote::link();
         if(remote.attached() || remote.authenticating())remote.disconnect();
     }
+    try{
+        if(!retirePreviewRenderer())throw std::runtime_error("Preview GPU retirement blocks project switch; retry");
+    }catch(const std::exception& e){
+        if(requestId>=0)sendError(Json::number(requestId),e.what());
+        else platform_.log(e.what());
+        return;
+    }
+    sceneNavigation_.cancelMotion();scenePadIndex_=-1;scenePadTime_=0;
     projectLoading_ = true;
     ++packageProjectEpoch_;
     cancelSpectraCapture(); // invalidate old project callbacks before opening
@@ -743,8 +990,14 @@ void StudioHost::openProject(const std::string& path, int64_t requestId) {
 }
 bool StudioHost::confirmClose() {
     const auto& ws = session_->workspace();
-    if (!ws.map.dirty && !ws.project.rulesDirty && !ws.project.manifestDirty) return true;
-    return platform_.confirmDiscardChanges("Discard unsaved changes?", "Save the current document first to keep your changes.", "Discard Changes");
+    if ((ws.map.dirty||ws.project.rulesDirty||ws.project.manifestDirty)&&
+        !platform_.confirmDiscardChanges("Discard unsaved changes?", "Save the current document first to keep your changes.", "Discard Changes"))
+        return false;
+    try{
+        if(retirePreviewRenderer())return true;
+        platform_.log("Preview GPU retirement blocks window close; retry");
+    }catch(const std::exception& e){platform_.log(e.what());}
+    return false;
 }
 
 // ---------------------------------------------------------------- tick
@@ -779,11 +1032,21 @@ Json StudioHost::gameState(bool includeScriptErrors) {
     out.set("device", StudioGameDevice{}.json());
     return out;
 }
+void StudioHost::reconcileGameInputFocus(){
+    const bool focused=game_&&platform_.gameFocused();
+    if(focused&&!gameInputFocused_){
+        cancelScenePointer();
+        releaseNativePreviewPad();
+        sceneInputGeneration_.retire();
+    }
+    gameInputFocused_=focused;
+}
 void StudioHost::gameEvent(const platform::Event& event) {
+    reconcileGameInputFocus();
     if (game_ && platform_.surfaceDrawable(StudioSurface::Game)) game_->event(event);
 }
 void StudioHost::surfaceDetached(StudioSurface surface) {
-    if (surface == StudioSurface::Scene) { if(!projectLoading_&&session_->strokeCancel())sendEvent("document.changed", "");mouse_={};placement_ = {}; readyEmitted_ = false; }
+    if (surface == StudioSurface::Scene) { cancelScenePointer();scenePadIndex_=-1;scenePadTime_=0;placement_ = {}; readyEmitted_ = false; }
     else if(surface>=StudioSurface::Material) {
         auto& asset=assetSurface(surface);
         asset.placement={};
@@ -1678,9 +1941,65 @@ Json StudioHost::lightBakeJob(const Json& params,const Json& settings) {
     return reply;
 }
 
+void StudioHost::refreshStudioNativePad(){
+    // One throttled native poll shared by editor consumers, never alongside
+    // the game client, which owns its own backend polling.
+    if(game_){studioNativePad_={};studioNativePadIndex_=-1;studioNativePadPolled_=-1;return;}
+    const double now=platform_.now();
+    if(studioNativePadPolled_>=0&&now>=studioNativePadPolled_&&now-studioNativePadPolled_<.032)return;
+    studioNativePadPolled_=now;
+    platform::pollGamepads();
+    studioNativePadIndex_=-1;studioNativePad_={};
+    for(int i=0;i<platform::kMaxGamepads;++i)if(platform::gamepad(i).connected){
+        studioNativePadIndex_=i;studioNativePad_=StudioNavigationPad::fromNative(platform::gamepad(i));break;
+    }
+    if(!studioNativePad_.valid()){studioNativePadIndex_=-1;studioNativePad_={};}
+}
+void StudioHost::releaseNativePreviewPad(PreviewId session){
+    if(session&&session!=nativePadPreview_)return;
+    if(auto it=previewBindings_.find(nativePadPreview_);it!=previewBindings_.end())it->second.input.cancelPad();
+    nativePadPreview_=0;nativePadPreviewIndex_=-1;
+}
+StudioNavigationPad StudioHost::nativePreviewPad(PreviewId id,bool senderFocused,bool& resetPad){
+    if(!senderFocused||game_||projectLoading_||(!htmlComposite_&&platform_.sceneFocused())){
+        releaseNativePreviewPad(id);return {};
+    }
+    if(nativePadPreview_!=id){
+        releaseNativePreviewPad();nativePadPreview_=id;
+        resetPad=true;
+    }
+    refreshStudioNativePad();
+    if(nativePadPreviewIndex_!=studioNativePadIndex_){
+        resetPad=true;nativePadPreviewIndex_=studioNativePadIndex_;
+    }
+    return studioNativePad_;
+}
+void StudioHost::tickSceneGamepad(){
+    // Composite Scene obtains standard snapshots from its focused WebView.
+    // The existing game client owns native polling whenever its host exists.
+    if(htmlComposite_)return;
+    if(game_||!preview_||!placement_.visible||!platform_.surfaceDrawable(StudioSurface::Scene)||
+       !platform_.sceneFocused()||sceneCaptureActive()||mouse_.active||!splineDrag_.empty()||wpDrag_.active||
+       !scenePickerToken_.empty()||forestPlantArm_.isObject()){
+        sceneNavigation_.cancelPad();scenePadIndex_=-1;scenePadTime_=0;return;
+    }
+    const double now=platform_.now();
+    const float seconds=scenePadTime_>0?float(std::clamp(now-scenePadTime_,0.,.1)):0.f;
+    scenePadTime_=now;
+    releaseNativePreviewPad();
+    refreshStudioNativePad();
+    const int index=studioNativePadIndex_;
+    if(index!=scenePadIndex_){sceneNavigation_.cancelPad();scenePadIndex_=index;}
+    if(index<0)return;
+    const auto sample=studioNativePad_;
+    const bool globe=onScene([&]{return preview_->caveGlobeRequested();});
+    applySceneNavigationActions(sceneNavigation_.resolvePad(sample,seconds,globe));
+}
 void StudioHost::tick() {
+    if(!projectLoading_)expireSceneInputLease();
     publishBuildingPanelFrame();
     if (projectLoading_) return; // the background thread owns the session right now
+    schedulePreviewService();
     tickLightBake();
     if(!launchedPlayers_.empty() && platform_.now()>=nextPlayerCheck_){
         nextPlayerCheck_=platform_.now()+0.5;
@@ -1704,6 +2023,7 @@ void StudioHost::tick() {
         });
     }
     pollScriptChanges();
+    reconcileGameInputFocus();
     tickGame();
     tickTextureGraph(session_->workspace().project.dir); // independent of Scene visibility
     // Serve the Hub as soon as it opens. A startup project must finish opening first.
@@ -1712,8 +2032,12 @@ void StudioHost::tick() {
         sendEvent("document.changed", "");
         sendEvent("agent.changed", "");
     }
+    // AgentLink can change map/history without any new pointer sample.
+    reconcileSceneCapture();
+    reapPreviewProjects();
     // An empty workspace has a provisional MapDoc. Only render a loaded project.
     if (session_->workspace().project.dir.empty()) return;
+    tickSceneGamepad();
     // Extension gizmos (editor/extensions.lua scene_gizmos) a few times a second.
     if (preview_ && platform_.now() >= nextGizmoPoll_) {
         nextGizmoPoll_ = platform_.now() + 0.2;
@@ -2071,7 +2395,9 @@ void StudioHost::failScene(const std::string& message) {
     sendEvent("viewport.error", message);
     readyEmitted_ = false;
     placement_.visible = false;
-    if(!projectLoading_&&session_->strokeCancel())sendEvent("document.changed", "");mouse_={};
+    // Reset all physical capture owners even when the renderer has failed.
+    try{cancelScenePointer();}
+    catch(const std::exception&){ /* The failed renderer is retired below. */ }
     {
         ViewportRect hidden;
         NativeViewportPlacement none;
@@ -2137,6 +2463,11 @@ void StudioHost::frameAll() {
 void StudioHost::setPivotSnap(bool on) { if (preview_) onScene([&] { preview_->setPivotSnap(on); }); }
 void StudioHost::setTool(int tool) {
     if (!preview_ || tool < 0 || tool > 3) return;
+    // Toolbar snapshots often repeat the active tool. They must not retire
+    // renderer capture while the host still owns it.
+    if(int(onScene([&]{return preview_->transformTool();}))==tool)return;
+    if(sceneEditInput_.held()||!transformDragScope_.empty()||mouse_.active||wpDrag_.active)
+        cancelScenePointer();
     onScene([&] { preview_->setTransformTool(StudioScene::TransformTool(tool)); });
     static const char* names[4] = {"view", "move", "rotate", "scale"};
     sendEvent("viewport.tool", names[tool]);
@@ -2150,11 +2481,26 @@ bool StudioHost::gizmoAt(double x, double y, double w, double h) {
     return true;
 }
 bool StudioHost::moveBegin(double x, double y, double w, double h) {
-    if (projectLoading_ || !scenePickerToken_.empty()) return false;
-    return preview_ && onScene([&] { return preview_->beginTransformDrag(float(x), float(y), float(w), float(h)); });
+    if (projectLoading_ || !session_ || !preview_ || !scenePickerToken_.empty() ||
+        !transformDragScope_.empty()) return false;
+    const auto scope=session_->graphDocumentScope().dump(-1);
+    if(!onScene([&] { return preview_->beginTransformDrag(float(x), float(y), float(w), float(h)); }))return false;
+    transformDragScope_=scope;
+    transformDragSelection_=session_->selectedObjectIds();
+    if(!transformSelectionCurrent()){cancelScenePointer();return false;}
+    return true;
+}
+bool StudioHost::transformSelectionCurrent()const{
+    if(!session_||transformDragSelection_.empty()||transformDragSelection_!=session_->selectedObjectIds())return false;
+    for(const auto& id:transformDragSelection_)
+        if(session_->lockedIds().contains(id)||session_->hiddenIds().contains(id))return false;
+    return true;
 }
 void StudioHost::moveUpdate(double x, double y, double w, double h, bool invertSnap) {
-    if (!preview_) return;
+    if(transformDragScope_.empty())return;
+    if(projectLoading_||!session_||!preview_||transformDragScope_!=session_->graphDocumentScope().dump(-1)||!transformSelectionCurrent()){
+        cancelScenePointer();return;
+    }
     const std::string caption = onScene([&] {
         preview_->updateTransformDrag(float(x), float(y), float(w), float(h), invertSnap);
         return preview_->transformCaption();
@@ -2162,14 +2508,19 @@ void StudioHost::moveUpdate(double x, double y, double w, double h, bool invertS
     if (caption != lastActionCaption_) { lastActionCaption_ = caption; sendEvent("viewport.action", caption); }
 }
 void StudioHost::moveEnd() {
-    if (projectLoading_) { if (preview_) onScene([&] { preview_->clearTransformPreview(); }); return; }
-    if (!preview_) return;
+    if(transformDragScope_.empty())return; // orphan or duplicate release
+    if(projectLoading_||!session_||!preview_||transformDragScope_!=session_->graphDocumentScope().dump(-1)||!transformSelectionCurrent()){
+        cancelScenePointer();return;
+    }
+    transformDragScope_.clear(); // consume once before dispatching any edit
+    const auto capturedSelection=std::exchange(transformDragSelection_,{});
     const auto commit = onScene([&] { return preview_->endTransformDrag(); });
     lastActionCaption_.clear();
     sendEvent("viewport.action", "");
-    if(commit&&commit->expectedRevision&&
-       (*commit->expectedRevision!=session_->workspace().map.revision||
-        session_->lockedIds().contains(commit->id)||session_->hiddenIds().contains(commit->id))){
+    if(commit&&(!commit->expectedRevision||
+       capturedSelection.empty()||commit->id!=capturedSelection.back()||
+       *commit->expectedRevision!=session_->workspace().map.revision||
+       session_->lockedIds().contains(commit->id)||session_->hiddenIds().contains(commit->id))){
         onScene([&]{preview_->clearTransformPreview();});return;
     }
     if(commit&&commit->surfacePlacement.isObject()){
@@ -2318,7 +2669,7 @@ bool StudioHost::updateBrushCursor(double x, double y, double w, double h) {
 }
 void StudioHost::brushAdjust(double factor, bool disarm) {
     if(projectLoading_)return;
-    if(disarm&&session_->strokeCancel()){mouse_={};sendEvent("document.changed", "");}
+    if(disarm&&session_->strokeActive())cancelScenePointer();
     const auto& b = session_->sceneBrush();
     Json params = Json::object();
     if (disarm) params.set("armed", Json::fromBool(false));
@@ -3552,24 +3903,123 @@ void StudioHost::importDroppedFiles(const std::vector<fs::path>& files, const st
 // ---------------------------------------------------------------- neutral Scene input
 // Unity Scene view mapping, shared with the HTML composite path (apps/studio-web/src/panels/sceneCamera.ts):
 // LMB select (drag: marquee), Alt+LMB orbit, Alt+Command+LMB / MMB pan, RMB flythrough (WASD/QE), Alt+RMB zoom.
+bool StudioHost::applySceneNavigation(StudioSceneNavigationInput::Sample sample){
+    return applySceneNavigationActions(sceneNavigation_.resolve(sample));
+}
+bool StudioHost::applySceneNavigationActions(const StudioSceneNavigationInput::Actions& a){
+    if(a.pan.actuated())pan(a.pan.x,a.pan.y);
+    if(a.orbit.actuated())orbit(a.orbit.x,a.orbit.y);
+    if(a.look.actuated())look(a.look.x,a.look.y);
+    if(a.zoom!=0)zoom(a.zoom);
+    if(a.move.actuated())moveCamera(a.move.x,a.move.y,a.move.z);
+    if(a.focus)focusSelection();
+    if(a.frameAll)frameAll();
+    if(a.reset)resetView();
+    return a.handled();
+}
+void StudioHost::sceneCameraPointer(int button,double dx,double dy,StudioSceneMods mods,bool hand,bool globe){
+    if(button<0||button>2||!finite({dx,dy})||std::abs(dx)>1000||std::abs(dy)>1000)return;
+    StudioSceneNavigationInput::Sample sample;
+    sample.buttons=1u<<button;sample.dx=float(dx);sample.dy=float(dy);
+    sample.alt=mods.alt;sample.command=mods.command;sample.ctrl=mods.ctrl;sample.shift=mods.shift;
+    sample.hand=hand;sample.globe=globe;
+    applySceneNavigation(sample);
+}
+namespace {
+uint64_t sceneInputNowMs(){
+    using Clock=std::chrono::steady_clock;
+    static const auto epoch=Clock::now();
+    return uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-epoch).count());
+}
+}
+void StudioHost::expireSceneInputLease(){
+    if(sceneInputGeneration_.expire(sceneInputNowMs()))cancelScenePointer();
+}
+void StudioHost::cancelScenePointer(){
+    sceneInputGeneration_.retire();
+    const auto st=mouse_;
+    const bool transformActive=!transformDragScope_.empty();
+    transformDragScope_.clear();transformDragSelection_.clear();sceneEditSelection_.clear();
+    sceneEditInput_.cancel();sceneShortcuts_.cancel();sceneEditEpoch_.clear();sceneEditRevision_.clear();mouse_={};sceneNavigation_.cancelMotion();
+    if(projectLoading_||!session_)return;
+    setPivotSnap(false);
+    if(session_->strokeCancel())sendEvent("document.changed","");
+    if(st.playerStart&&pickingArea_)finishScenePick(Json::object());
+    if(!splineDrag_.empty()){
+        splineDrag_.clear();
+        splineCache_=session_->splineEdit().empty()?Json{}:session_->splineHandles();
+    }
+    if(preview_)onScene([&]{
+        if(st.move||transformActive)preview_->clearTransformPreview();
+        if(st.marquee)preview_->setMarquee(false);
+        if(st.forest)preview_->setForestDragPreview(Json{});
+        if(wpDrag_.active){preview_->cancelPlanetRegionDrag();preview_->cancelPlanetGravityDrag();}
+    });
+    if(st.move||transformActive){lastActionCaption_.clear();sendEvent("viewport.action","");}
+    wpDrag_={};
+    if(st.spline||st.worldProcess||st.marquee||st.forest)rebuildOverlay();
+}
+bool StudioHost::reconcileSceneCapture(){
+    if(projectLoading_||!session_)return false;
+    if(!sceneEditInput_.held()&&transformDragScope_.empty())return true;
+    const auto scope=session_->graphDocumentScope();
+    const bool staleTransform=!transformDragScope_.empty()&&
+        (transformDragScope_!=scope.dump(-1)||!transformSelectionCurrent());
+    // A brush owns its compound MapDoc edit and advances its own revision.
+    // Other pointer gestures are read-only until release and must not rebase.
+    bool selectionChanged=sceneEditSelection_!=session_->selectedObjectIds();
+    if(mouse_.worldProcess)for(const auto& id:sceneEditSelection_)
+        if(session_->lockedIds().contains(id)||session_->hiddenIds().contains(id))selectionChanged=true;
+    const bool stalePointer=sceneEditInput_.held()&&
+        (sceneEditEpoch_!=scope.getStr("epoch")||
+         (mouse_.stroke?!session_->strokeActive():sceneEditRevision_!=scope.getStr("revision")||selectionChanged));
+    if(staleTransform||stalePointer){cancelScenePointer();return false;}
+    return true;
+}
 void StudioHost::sceneMouse(int phase, int button, double x, double y, double dx, double dy, double w, double h, StudioSceneMods mods) {
+    if(sceneNavigation_.touchActive())return;
+    if(projectLoading_||!preview_||!session_||button<0||button>2||phase<0||phase>2||
+       !finite({x,y,dx,dy,w,h})||w<2||h<2||w>20000||h>20000)return;
+    if(!reconcileSceneCapture()&&phase!=0)return;
+    if(!transformDragScope_.empty()&&!sceneEditInput_.held())return; // legacy handle owns capture
+    if(button!=0&&sceneEditInput_.held())return; // captured authored gesture is exclusive
+    if(onScene([&]{return preview_->spectraDockMode();})){
+        // FX owns its private camera; never dispatch map-authoring actions.
+        if(sceneEditInput_.held())cancelScenePointer();
+        if(phase==1)sceneCameraPointer(button,dx,dy,mods,true);
+        return;
+    }
+    StudioSceneEditInput::Result gesture;
+    if(button==0){
+        if(phase==0&&sceneEditInput_.held())return;
+        gesture=sceneEditInput_.sample(phase,x,y,mods.alt,mods.shift,mods.command,mods.ctrl);
+        if(phase==0&&gesture.phase!=StudioSceneEditInput::Phase::Begin)return;
+        if(phase==1&&gesture.phase==StudioSceneEditInput::Phase::Idle&&mouse_.active){cancelScenePointer();return;}
+        if(phase==2&&gesture.phase!=StudioSceneEditInput::Phase::End)return;
+        if(phase==0){
+            const auto scope=session_->graphDocumentScope();
+            sceneEditEpoch_=scope.getStr("epoch");sceneEditRevision_=scope.getStr("revision");
+            sceneEditSelection_=session_->selectedObjectIds();
+        }
+        if(phase==2){sceneEditEpoch_.clear();sceneEditRevision_.clear();sceneEditSelection_.clear();}
+    }
     // Embedded VFX preview is *not* the game map. Its pointer input controls
     // its isolated camera only; never pick, sculpt, paint, select, drag or
     // delete an authored entity while this native layer belongs to FX.
     auto& m = mouse_;
     if(preview_&&onScene([&]{return preview_->caveGlobeRequested();})){
         // Globe coordinates are never passed to flat entity/terrain tools.
-        if(button==1){if(phase==1){if(mods.alt)zoom((dx+dy)*.6);else orbit(dx,dy);}return;}
+        if(button==1||button==2){if(phase==1)sceneCameraPointer(button,dx,dy,mods,false,true);return;}
         if(button!=0)return;
         if(phase==0){m={};m.active=true;m.pressX=x;m.pressY=y;return;}
         if(phase==1){
             if(m.active&&(m.dragged||std::hypot(x-m.pressX,y-m.pressY)>=5.)){
-                m.dragged=true;orbit(dx,dy);
+                m.dragged=true;sceneCameraPointer(button,dx,dy,mods,false,true);
             }
             return;
         }
         const auto st=m;m={};
-        if(st.active&&!st.dragged&&!mods.alt&&std::hypot(x-st.pressX,y-st.pressY)<5.){
+        if(st.active&&!st.dragged&&gesture.click){
             const auto& ws=session_->workspace();
             auto hit=onScene([&]{return preview_->pickCaveGlobe(float(x),float(y),float(w),float(h),ws.map,ws.project.dir);});
             if(hit.getBool("hit",false)){
@@ -3581,15 +4031,15 @@ void StudioHost::sceneMouse(int phase, int button, double x, double y, double dx
         return;
     }
     if (button == 1) { // right: look, Alt zooms
-        if (phase == 1) { if (mods.alt) zoom((dx + dy) * 0.6); else look(dx, dy); }
+        if (phase == 1) sceneCameraPointer(button,dx,dy,mods);
         return;
     }
-    if (button == 2) { if (phase == 1) pan(dx, dy); return; }
+    if (button == 2) { if (phase == 1) sceneCameraPointer(button,dx,dy,mods); return; }
     if (phase == 0) {
         if(!projectLoading_&&session_->strokeCancel())sendEvent("document.changed", "");
         m = {};
         m.active = true; m.pressX = x; m.pressY = y;
-        if(!mods.alt && brushArmed() && session_->sceneBrush().pickHeight){
+        if(gesture.edit && brushArmed() && session_->sceneBrush().pickHeight){
             m.active=false;
             render::float3 hit{};
             double elevation=0;
@@ -3602,18 +4052,18 @@ void StudioHost::sceneMouse(int phase, int button, double x, double y, double dx
             }
             return;
         }
-        if(!scenePickerToken_.empty()&&!mods.alt&&!mods.command&&!mods.ctrl&&(pickingRoad_||!mods.shift)){m.playerStart=true;if(pickingArea_)updateAreaPick(0,x,y,w,h);return;}
-        if(forestPlantArm_.isObject()&&!mods.alt&&!mods.command&&!mods.ctrl&&!mods.shift){m.forest=true;return;}
+        if(!scenePickerToken_.empty()&&gesture.edit&&!gesture.invert&&(pickingRoad_||!gesture.shift)){m.playerStart=true;if(pickingArea_)updateAreaPick(0,x,y,w,h);return;}
+        if(forestPlantArm_.isObject()&&gesture.edit&&!gesture.invert&&!gesture.shift){m.forest=true;return;}
         // Explicit authored World Processes handles have priority only when
         // the clicked point is within their small screen-space hit radius.
-        if(!mods.alt && !mods.command && !mods.ctrl && !mods.shift &&
+        if(gesture.edit && !gesture.invert && !gesture.shift &&
            worldProcessDrag(0,x,y,w,h)){m.worldProcess=true;return;}
         // Spline handles (Roads / Water "Edit nodes"): LMB on a handle drags it.
-        if (!mods.alt && splineDrag(0, x, y, w, h)) { m.spline = true; return; }
+        if (gesture.edit && splineDrag(0, x, y, w, h)) { m.spline = true; return; }
         // Scene brush armed: plain LMB paints; Alt still orbits.
-        if (!mods.alt && brushArmed()) { m.stroke = terrainStroke(0, x, y, w, h, mods.shift); if (m.stroke||session_->sceneBrush().kind=="caverns"||session_->sceneBrush().editsBaseGrid()) { if(!m.stroke)m.active=false;return; } }
+        if (gesture.edit && brushArmed()) { m.stroke = terrainStroke(0, x, y, w, h, gesture.shift); if (m.stroke||session_->sceneBrush().kind=="caverns"||session_->sceneBrush().editsBaseGrid()) { if(!m.stroke)m.active=false;return; } }
         // Plain LMB on a handle starts a Move / Rotate / Scale drag (Unity W/E/R tools).
-        m.move = !mods.alt && moveBegin(x, y, w, h);
+        m.move = gesture.edit && moveBegin(x, y, w, h);
         return;
     }
     if (phase == 1) {
@@ -3637,20 +4087,20 @@ void StudioHost::sceneMouse(int phase, int button, double x, double y, double dx
             }
             return;
         }
-        if(m.worldProcess){worldProcessDrag(1,x,y,w,h,mods.shift,mods.ctrl||mods.command);return;}
+        if(m.worldProcess){worldProcessDrag(1,x,y,w,h,gesture.shift,gesture.invert);return;}
         if (m.spline) { splineDrag(1, x, y, w, h); return; }
-        if (m.stroke) { terrainStroke(1, x, y, w, h, mods.shift); return; }
-        if (m.move) { m.dragged = true; moveUpdate(x, y, w, h, mods.ctrl || mods.command); return; }
+        if (m.stroke) { terrainStroke(1, x, y, w, h, gesture.shift); return; }
+        if (m.move) { m.dragged = true; moveUpdate(x, y, w, h, gesture.invert); return; }
         // Hand tool (Q): plain LMB drag pans the view.
-        if (!mods.alt && tool() == 0) { m.dragged = true; pan(dx, dy); return; }
+        if (!mods.alt && tool() == 0) { m.dragged = true; sceneCameraPointer(button,dx,dy,mods,true); return; }
         if (!mods.alt) {
-            if (!m.marquee && std::hypot(x - m.pressX, y - m.pressY) < 5.0) return;
+            if (!m.marquee && !gesture.drag) return;
             m.marquee = true; m.dragged = true;
             marquee(m.pressX, m.pressY, x, y, w, h);
             return;
         }
         m.dragged = true;
-        if (mods.command) pan(dx, dy); else orbit(dx, dy);
+        sceneCameraPointer(button,dx,dy,mods);
         return;
     }
     // release
@@ -3679,75 +4129,133 @@ void StudioHost::sceneMouse(int phase, int button, double x, double y, double dx
            !mods.alt&&!mods.command&&!mods.ctrl&&!mods.shift)select(x,y,w,h,"replace");
         return;
     }
-    if(st.worldProcess){worldProcessDrag(2,x,y,w,h,mods.shift,mods.ctrl||mods.command);return;}
+    if(st.worldProcess){worldProcessDrag(2,x,y,w,h,gesture.shift,gesture.invert);return;}
     if (st.spline) { splineDrag(2, 0, 0, w, h); return; }
     if (st.stroke) { terrainStroke(2, 0, 0, w, h); return; }
     if (st.move) { moveEnd(); return; }
     // Shift adds to the selection, Command toggles.
-    const std::string mode = mods.command ? "toggle" : mods.shift ? "add" : "replace";
+    const std::string mode = gesture.selectionMode();
     if (st.marquee) { marqueeEnd(st.pressX, st.pressY, x, y, w, h, mode); return; }
-    if (st.dragged || std::hypot(x - st.pressX, y - st.pressY) >= 5.0) return;
+    if (st.dragged || !gesture.click) return;
     if (!forestPlantArm_.isObject()&&gizmoAt(x, y, w, h)) return;
     select(x, y, w, h, mode);
 }
-void StudioHost::sceneWheel(double amount) { zoom(amount); }
-bool StudioHost::sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, bool rightHeld) {
-    using K = StudioSceneKey;
-    if (!down) {
-        if (key == K::V) { setPivotSnap(false); return true; }
+void StudioHost::sceneTouch(const StudioNavigationTouch& touch){
+    if(touch.phase==StudioNavigationTouch::Phase::Cancel){
+        sceneNavigation_.cancelDevices();return;
+    }
+    if(projectLoading_||!preview_||!session_||!touch.valid()||
+       !placement_.visible||!platform_.surfaceDrawable(StudioSurface::Scene)||
+       sceneCaptureActive()||mouse_.active||!splineDrag_.empty()||wpDrag_.active||
+       !scenePickerToken_.empty()||forestPlantArm_.isObject()){
+        sceneNavigation_.cancelDevices();return;
+    }
+    const auto mode=onScene([&]{return std::pair{preview_->cameraState().ortho,preview_->caveGlobeRequested()};});
+    applySceneNavigationActions(sceneNavigation_.resolveTouch(touch,mode.first,mode.second));
+}
+void StudioHost::sceneMagnify(double magnification){
+    if(projectLoading_||!preview_||!placement_.visible||!platform_.surfaceDrawable(StudioSurface::Scene)||
+       sceneCaptureActive()||mouse_.active||!splineDrag_.empty()||wpDrag_.active||
+       !scenePickerToken_.empty()||forestPlantArm_.isObject()||
+       !std::isfinite(magnification)||std::abs(magnification)>2)return;
+    applySceneNavigationActions(sceneNavigation_.resolveMagnify(magnification));
+}
+void StudioHost::sceneWheel(double amount) {
+    if(sceneCaptureActive()||sceneNavigation_.touchActive()||!std::isfinite(amount)||std::abs(amount)>1000)return;
+    StudioSceneNavigationInput::Sample sample;sample.wheel=float(amount);applySceneNavigation(sample);
+}
+bool StudioHost::sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, unsigned buttons,bool repeat,bool edgeOnly) {
+    if(projectLoading_||!preview_)return false;
+    using K=StudioSceneKey;
+    using A=StudioSceneShortcutInput::Action;
+    const bool fly=(buttons&(1u<<sceneNavigation_.deviceBindings().lookButton()))!=0;
+    using PK=platform::Key;
+    PK physical=PK::Unknown;
+    switch(key){
+        case K::A:physical=PK::A;break;
+        case K::B:physical=PK::B;break;
+        case K::C:physical=PK::C;break;
+        case K::D:physical=PK::D;break;
+        case K::E:physical=PK::E;break;
+        case K::F:physical=PK::F;break;
+        case K::G:physical=PK::G;break;
+        case K::H:physical=PK::H;break;
+        case K::I:physical=PK::I;break;
+        case K::J:physical=PK::J;break;
+        case K::K:physical=PK::K;break;
+        case K::L:physical=PK::L;break;
+        case K::M:physical=PK::M;break;
+        case K::N:physical=PK::N;break;
+        case K::O:physical=PK::O;break;
+        case K::P:physical=PK::P;break;
+        case K::Q:physical=PK::Q;break;
+        case K::R:physical=PK::R;break;
+        case K::S:physical=PK::S;break;
+        case K::T:physical=PK::T;break;
+        case K::U:physical=PK::U;break;
+        case K::V:physical=PK::V;break;
+        case K::W:physical=PK::W;break;
+        case K::X:physical=PK::X;break;
+        case K::Y:physical=PK::Y;break;
+        case K::Z:physical=PK::Z;break;
+        case K::Left:physical=PK::Left;break;
+        case K::Right:physical=PK::Right;break;case K::Up:physical=PK::Up;break;
+        case K::Down:physical=PK::Down;break;case K::Home:physical=PK::Home;break;
+        case K::Delete:physical=PK::Delete;break;case K::Escape:physical=PK::Escape;break;
+        case K::BracketLeft:physical=PK::LeftBracket;break;case K::BracketRight:physical=PK::RightBracket;break;
+        default:break;
+    }
+    if(physical==PK::Unknown)return false;
+    // Touch owns Scene input until release/cancel. Key-up can still release
+    // a previously held pivot; Escape is the only down edge that can intervene.
+    if(down&&sceneNavigation_.touchActive()){
+        if(physical==PK::Escape&&!repeat)cancelScenePointer();
+        return true;
+    }
+    StudioSceneShortcutInput::Sample shortcut;
+    shortcut.key=physical;shortcut.down=down;shortcut.repeat=repeat;
+    shortcut.shift=mods.shift;shortcut.ctrl=mods.ctrl;shortcut.alt=mods.alt;shortcut.command=mods.command;
+    shortcut.fly=fly;shortcut.brush=brushArmed();shortcut.captured=sceneEditInput_.held()||!transformDragScope_.empty();
+    shortcut.focusKey=physical==sceneNavigation_.keyboardBindings()[6];
+    const auto action=sceneShortcuts_.resolve(shortcut);
+    if(action==A::PivotOff){setPivotSnap(false);return true;}
+    if(!down)return false;
+    if(action==A::Cancel||action==A::BrushDisarm){
+        if(sceneEditInput_.held()||!transformDragScope_.empty()){cancelScenePointer();return true;}
+        if(!scenePickerToken_.empty()){finishScenePick(Json::object());mouse_={};return true;}
+        if(forestPlantArm_.isObject()){
+            forestPlantArm_=Json{};mouse_={};onScene([&]{preview_->setForestDragPreview(Json{});});
+            Json out=Json::object();out.set("cancelled",Json::fromBool(true));sendEventPayload("planetForest.planted",out);return true;
+        }
+        if(wpDrag_.active){cancelScenePointer();return true;}
+        if(action==A::BrushDisarm){brushAdjust(1.0,true);return true;}
         return false;
     }
-    if(key==K::Escape&&!scenePickerToken_.empty()){finishScenePick(Json::object());mouse_={};return true;}
-    if(key==K::Escape&&forestPlantArm_.isObject()){
-        forestPlantArm_=Json{};mouse_={};if(preview_)onScene([&]{preview_->setForestDragPreview(Json{});});Json out=Json::object();out.set("cancelled",Json::fromBool(true));sendEventPayload("planetForest.planted",out);return true;
-    }
-    if(key==K::Escape&&wpDrag_.active){
-        if(preview_)onScene([&]{preview_->cancelPlanetRegionDrag();preview_->cancelPlanetGravityDrag();});
-        wpDrag_={};mouse_={};rebuildOverlay();
-        return true; // cancel with no authored MapDoc edit
-    }
-    const double scale = mods.shift ? 3.0 : 1.0;
-    const bool plain = !mods.ctrl && !mods.alt && !mods.command;
-    // Delete / Command+D act on the whole Scene selection (one undo step).
-    if (key == K::Delete && plain) { selectionAction("studio.entitiesDelete"); return true; }
-    if (key == K::D && mods.command && !mods.alt && !mods.shift) { selectionAction("studio.entitiesDuplicate"); return true; }
-    if (key == K::F && mods.shift && plain) { frameAll(); return true; }          // Shift+F: frame everything
-    if (key == K::V && plain && !mods.shift) { setPivotSnap(true); return true; } // hold V: snap to pivots
-    // Scene brush: [ / ] resize it, Esc puts it down.
-    if (brushArmed() && plain) {
-        if (key == K::BracketLeft) { brushAdjust(0.8, false); return true; }
-        if (key == K::BracketRight) { brushAdjust(1.25, false); return true; }
-        if (key == K::Escape) { brushAdjust(1.0, true); return true; }
-    }
-    if (!plain) return false;
-    switch (key) {
-        case K::Up: moveCamera(0, 0, scale); return true;
-        case K::Down: moveCamera(0, 0, -scale); return true;
-        case K::Left: moveCamera(-scale, 0, 0); return true;
-        case K::Right: moveCamera(scale, 0, 0); return true;
-        case K::Home: resetView(); return true;
-        case K::F: if (!rightHeld) { focusSelection(); return true; } break;
-        default: break;
-    }
-    if (!rightHeld) {
-        // Q/W/E/R pick the Hand / Move / Rotate / Scale tool.
-        switch (key) {
-            case K::Q: setTool(0); return true;
-            case K::W: setTool(1); return true;
-            case K::E: setTool(2); return true;
-            case K::R: setTool(3); return true;
-            default: return false;
+    // Never mutate an authored map from the isolated FX camera.
+    if(onScene([&]{return preview_->spectraDockMode();})){
+        if(action!=A::None)return true;
+    }else{
+        switch(action){
+            case A::Delete:selectionAction("studio.entitiesDelete");return true;
+            case A::Duplicate:selectionAction("studio.entitiesDuplicate");return true;
+            case A::Hand:setTool(0);return true;
+            case A::Move:setTool(1);return true;
+            case A::Rotate:setTool(2);return true;
+            case A::Scale:setTool(3);return true;
+            case A::PivotOn:setPivotSnap(true);return true;
+            case A::BrushSmaller:brushAdjust(.8,false);return true;
+            case A::BrushLarger:brushAdjust(1.25,false);return true;
+            default:break;
         }
     }
-    switch (key) {
-        case K::W: moveCamera(0, 0, scale); return true;
-        case K::S: moveCamera(0, 0, -scale); return true;
-        case K::A: moveCamera(-scale, 0, 0); return true;
-        case K::D: moveCamera(scale, 0, 0); return true;
-        case K::Q: moveCamera(0, -scale, 0); return true;
-        case K::E: moveCamera(0, scale, 0); return true;
-        default: return false;
-    }
+    if(sceneCaptureActive()||sceneNavigation_.touchActive())return false;
+    StudioSceneNavigationInput::Sample sample;
+    sample.keys[size_t(physical)]=true;sample.buttons=buttons&7u;
+    sample.shift=mods.shift;sample.alt=mods.alt;sample.ctrl=mods.ctrl;sample.command=mods.command;
+    sample.step=edgeOnly?0:1;
+    if(repeat&&physical==sceneNavigation_.keyboardBindings()[6])return true;
+    if(repeat&&physical==PK::Home)return true;
+    return applySceneNavigation(sample);
 }
 
 // ---------------------------------------------------------------- bridge
@@ -4121,7 +4629,7 @@ void StudioHost::applyViewport(const Json& params) {
     NativeViewportPlacement placed;
     if (!platform_.placeSurface(StudioSurface::Scene, rect, placed)) return;
     placement_ = placed;
-    if (!placement_.visible) {finishScenePick(Json::object());readyEmitted_ = false;if(!projectLoading_&&session_->strokeCancel())sendEvent("document.changed", "");mouse_={};}
+    if (!placement_.visible) {cancelScenePointer();finishScenePick(Json::object());readyEmitted_ = false;}
 }
 Json StudioHost::viewportInput(const Json& input) {
     const std::string kind = input.getStr("kind");
@@ -4230,6 +4738,13 @@ Json StudioHost::viewportInput(const Json& input) {
         throw std::runtime_error("The selected light is no longer available");
     }
     Json result = Json::object();
+    if(kind=="scenePointer"&&input["cancel"].type()==Json::Type::Bool&&input.getBool("cancel")){
+        if(!htmlComposite_)return result;
+        cancelScenePointer();result.set("ok",Json::fromBool(true));return result;
+    }
+    if((kind=="cameraPhysical"||kind=="cameraDevice")&&input["cancel"].type()==Json::Type::Bool&&input.getBool("cancel")){
+        sceneNavigation_.cancelMotion();result.set("ok",Json::fromBool(true));return result;
+    }
     // Pointer/keyboard navigation comes from HTML only in composite mode (the native view handles it
     // otherwise); toolbar commands work in both.
     const bool toolbarCommand = kind == "focus" || kind == "reset" || kind == "view" || kind == "projection" || kind == "tool" ||
@@ -4245,6 +4760,128 @@ Json StudioHost::viewportInput(const Json& input) {
     };
     auto ok = [&] { result.set("ok", Json::fromBool(true)); return result; };
     auto realBool = [&](const char* k) { return input[k].boolean(false) == input[k].boolean(true); };
+    if(kind=="sceneKey"){
+        if(projectLoading_)throw std::runtime_error("Scene input unavailable during project load");
+        for(auto k:{"shift","ctrl","alt","command","down","repeat"})if(!realBool(k))
+            throw std::invalid_argument("Invalid Scene key modifiers");
+        const auto key=input.getStr("key");
+        using K=StudioSceneKey;
+        K code=K::Other;
+        if(key.size()==1&&key[0]>='a'&&key[0]<='z'){
+            constexpr std::array<K,26> letters{K::A,K::B,K::C,K::D,K::E,K::F,K::G,K::H,K::I,K::J,K::K,K::L,K::M,
+                K::N,K::O,K::P,K::Q,K::R,K::S,K::T,K::U,K::V,K::W,K::X,K::Y,K::Z};
+            code=letters[size_t(key[0]-'a')];
+        }else if(key=="escape")code=K::Escape;
+        else if(key=="delete"||key=="backspace")code=K::Delete;
+        else if(key=="["||key=="bracketleft")code=K::BracketLeft;
+        else if(key=="]"||key=="bracketright")code=K::BracketRight;
+        else if(key=="home")code=K::Home;
+        else if(key=="arrowleft")code=K::Left;
+        else if(key=="arrowright")code=K::Right;
+        else if(key=="arrowup")code=K::Up;
+        else if(key=="arrowdown")code=K::Down;
+        if(code==K::Other)throw std::invalid_argument("Unknown Scene physical key");
+        const double buttons=input["buttons"].toDouble();
+        if(!input["buttons"].isNumber()||!std::isfinite(buttons)||std::floor(buttons)!=buttons||buttons<0||buttons>7)
+            throw std::invalid_argument("Invalid Scene key buttons");
+        StudioSceneMods mods{input.getBool("shift"),input.getBool("ctrl"),input.getBool("alt"),input.getBool("command")};
+        result.set("handled",Json::fromBool(sceneKey(code,input.getBool("down"),mods,unsigned(buttons),input.getBool("repeat"),true)));
+        return ok();
+    }
+    if(kind=="scenePointer"){
+        if(projectLoading_)throw std::runtime_error("Scene input unavailable during project load");
+        const auto phase=input.getStr("phase");
+        const int p=phase=="down"?0:phase=="move"?1:phase=="up"?2:-1;
+        const double button=input["button"].toDouble();
+        if(p<0||!input["button"].isNumber()||!std::isfinite(button)||std::floor(button)!=button||button<0||button>2)
+            throw std::invalid_argument("Invalid Scene pointer phase/button");
+        auto [x,y]=delta("x","y",40000,"Invalid Scene pointer location");
+        auto [dx,dy]=delta("dx","dy",1000,"Invalid Scene pointer delta");
+        auto [w,h]=delta("width","height",20000,"Invalid Scene pointer extent");
+        if(w<2||h<2||(p==0&&(x<0||y<0||x>w||y>h)))throw std::invalid_argument("Invalid Scene pointer bounds");
+        for(auto k:{"shift","ctrl","alt","command"})if(!realBool(k))throw std::invalid_argument("Invalid Scene pointer modifiers");
+        StudioSceneMods mods{input.getBool("shift"),input.getBool("ctrl"),input.getBool("alt"),input.getBool("command")};
+        sceneMouse(p,int(button),x,y,dx,dy,w,h,mods);
+        return ok();
+    }
+    if(kind=="cameraDevice"){
+        if(projectLoading_)throw std::runtime_error("Scene input unavailable during project load");
+        const auto device=input.getStr("device");
+        // Reuse the validated physical preview sample parser; no semantic actions from JS.
+        Json batch=Json::object(),samples=Json::array(),sample=Json::object();
+        sample.set("cancel",Json::fromBool(false));sample.set("buttons",Json::number(int64_t(0)));
+        sample.set("keys",Json::array());for(auto key:{"dx","dy","wheel","seconds"})sample.set(key,Json::number(int64_t(0)));
+        sample.set("height",Json::number(int64_t(2)));
+        if(device=="touch")sample.set("touch",input["touch"]);
+        else if(device=="pad")sample.set("pad",input["pad"]);
+        else throw std::invalid_argument("Unknown Scene camera device");
+        samples.push(std::move(sample));batch.set("samples",std::move(samples));
+        const auto parsed=readPreviewInput(batch).front();
+        // Never navigate during an authored tool transaction.
+        if(sceneCaptureActive()||mouse_.active||!splineDrag_.empty()||wpDrag_.active||!scenePickerToken_.empty()||forestPlantArm_.isObject()){
+            sceneNavigation_.cancelDevices();return ok();
+        }
+        if(device=="touch"){
+            if(!parsed.touch||!parsed.touch->valid())throw std::invalid_argument("Invalid Scene touch");
+            sceneTouch(*parsed.touch);
+        }else{
+            const auto seconds=input["seconds"].toDouble();
+            if(!parsed.pad||!input["seconds"].isNumber()||!std::isfinite(seconds)||seconds<0||seconds>.1)
+                throw std::invalid_argument("Invalid Scene pad step");
+            const bool globe=onScene([&]{return preview_->caveGlobeRequested();});
+            applySceneNavigationActions(sceneNavigation_.resolvePad(*parsed.pad,float(seconds),globe));
+        }
+        return ok();
+    }
+    if(kind=="cameraPhysical"){
+        if(projectLoading_)throw std::runtime_error("Scene input unavailable during project load");
+        StudioSceneNavigationInput::Sample sample;
+        const auto& buttons=input["buttons"];
+        const double mask=buttons.toDouble();
+        if(!buttons.isNumber()||!std::isfinite(mask)||std::floor(mask)!=mask||mask<0||mask>7)
+            throw std::invalid_argument("Invalid Scene physical buttons");
+        sample.buttons=unsigned(mask);
+        for(const auto* name:{"alt","command","ctrl","shift"})if(!realBool(name))
+            throw std::invalid_argument("Invalid Scene physical modifiers");
+        sample.alt=input.getBool("alt");sample.command=input.getBool("command");sample.ctrl=input.getBool("ctrl");sample.shift=input.getBool("shift");
+        const auto device=input.getStr("device");
+        sample.globe=onScene([&]{return preview_->caveGlobeRequested();});
+        if(device=="pointer"){
+            auto [dx,dy]=delta("dx","dy",1000,"Invalid Scene physical motion");
+            sample.dx=float(dx);sample.dy=float(dy);
+            sample.hand=tool()==0;
+        }else if(device=="wheel"){
+            const double wheel=input["wheel"].toDouble();
+            if(!input["wheel"].isNumber()||!std::isfinite(wheel)||std::abs(wheel)>8192)
+                throw std::invalid_argument("Invalid Scene wheel");
+            sample.webWheel=true;sample.wheel=float(wheel);
+        }else if(device=="keyboard"){
+            const auto& keys=input["keys"];
+            const double ms=input["elapsedMs"].toDouble();
+            if(!keys.isArray()||keys.size()>16||!input["elapsedMs"].isNumber()||!std::isfinite(ms)||ms<0||ms>100)
+                throw std::invalid_argument("Invalid Scene keyboard sample");
+            using K=platform::Key;
+            for(const auto& item:keys.items()){
+                if(!item.isString())throw std::invalid_argument("Invalid Scene key");
+                const auto k=item.str();K key=K::Unknown;
+                if(k.size()==1&&k[0]>='a'&&k[0]<='z')key=K(int(K::A)+k[0]-'a');
+                else if(k=="arrowup")key=K::Up;else if(k=="arrowdown")key=K::Down;
+                else if(k=="arrowleft")key=K::Left;else if(k=="arrowright")key=K::Right;
+                else if(k=="home")key=K::Home;
+                if(key==K::Unknown)throw std::invalid_argument("Unknown Scene key");
+                sample.keys[size_t(key)]=true;
+            }
+            sample.webTick=true;sample.elapsedMs=float(ms);
+        }else throw std::invalid_argument("Unknown Scene physical device");
+        if(sceneEditInput_.held()||sceneNavigation_.touchActive())return ok();
+        if(!transformDragScope_.empty())return ok();
+        const float oldSpeed=sceneNavigation_.flySpeed();
+        applySceneNavigation(sample);
+        result.set("flySpeed",Json::number(double(sceneNavigation_.flySpeed()),3));
+        result.set("speedChanged",Json::fromBool(sceneNavigation_.flySpeed()!=oldSpeed));
+        return ok();
+    }
+    // Explicit programmatic camera commands remain for existing tools/agents.
     if (kind == "orbit") { auto [dx, dy] = delta("dx", "dy", 1000, "Invalid orbit delta"); orbit(dx, dy); return ok(); }
     if (kind == "look") { auto [dx, dy] = delta("dx", "dy", 1000, "Invalid look delta"); look(dx, dy); return ok(); }
     if (kind == "pan") { auto [dx, dy] = delta("dx", "dy", 1000, "Invalid pan delta"); pan(dx, dy); return ok(); }
@@ -4320,8 +4957,8 @@ Json StudioHost::viewportInput(const Json& input) {
         const auto next=natureLayers_.patched(input,false);
         if(next!=natureLayers_)nextNatureSample_=0;
         natureLayers_=next;
+        for(int i=0;i<4;++i)if(t==names[i])setTool(i);
         onScene([&] {
-            for (int i = 0; i < 4; ++i) if (t == names[i]) preview_->setTransformTool(StudioScene::TransformTool(i));
             if (realBool("local")) preview_->setLocalSpace(input["local"].boolean());
             preview_->setNatureLayers(natureLayers_);
             if (realBool("worldAxes")) preview_->setWorldAxes(input["worldAxes"].boolean());
@@ -4362,6 +4999,17 @@ void StudioHost::clearPlayReviews() {
 }
 
 Json StudioHost::localPlayOperation(const std::string& method, const Json& params, Json& reviewSlot) {
+    if(method=="studio.gameAiDataset"){
+        const auto& project=session_->workspace().project.dir;
+        if(!game_||project.empty()||params.getStr("expectedProject")!=project||
+           game_->launchPlan().project!=project||!params["epoch"].isString()||
+           !params["expectedTick"].isNumber())
+            throw std::runtime_error("AI dataset project or request changed");
+        const auto tick=params["expectedTick"].toDouble();
+        if(!(tick>=0&&tick<=4294967295.0)||std::floor(tick)!=tick)
+            throw std::runtime_error("Invalid AI dataset tick");
+        return game_->aiDataset(params.getStr("epoch"),static_cast<uint32_t>(tick));
+    }
     if (method == "studio.gameProfile") {
         const auto& project=session_->workspace().project.dir;
         if(project.empty()||params.getStr("expectedProject")!=project)
@@ -4442,7 +5090,23 @@ Json StudioHost::localPlayOperation(const std::string& method, const Json& param
             return empty.entities(nullptr, "0", offset, limit, params.getStr("query"));
         }
         if (!game_) throw std::runtime_error("No game is running");
-        return game_->inspect(params.getStr("epoch"), params.getStr("ref"));
+        if(params.has("traceAction")&&(!params["traceAction"].isString()||
+            session_->workspace().project.dir.empty()||
+            params.getStr("expectedProject")!=session_->workspace().project.dir||
+            game_->launchPlan().project!=session_->workspace().project.dir))
+            throw std::runtime_error("AI trace project changed or invalid request");
+        const bool hasBreak=params.has("breakDefinition")||params.has("breakHash")||params.has("breakKind")||params.has("breakId");
+        const auto traceAction=params.getStr("traceAction");
+        if(hasBreak!=(traceAction=="break"))throw std::runtime_error("Incomplete or unexpected AI breakpoint configuration");
+        Json breakpoint;
+        if(hasBreak){
+            if(!params.has("breakDefinition")||!params.has("breakHash")||!params.has("breakKind")||!params.has("breakId"))
+                throw std::runtime_error("Incomplete AI breakpoint configuration");
+            breakpoint=Json::object();
+            breakpoint.set("definition",params["breakDefinition"]);breakpoint.set("definitionHash",params["breakHash"]);
+            breakpoint.set("kind",params["breakKind"]);breakpoint.set("id",params["breakId"]);
+        }
+        return game_->inspect(params.getStr("epoch"), params.getStr("ref"),traceAction,breakpoint);
     }
     if(method=="studio.previewPlayChanges"){
         reviewSlot=Json();
@@ -4507,6 +5171,66 @@ bool StudioHost::handleHostMethod(const Json& req) {
         sendReply(reply);
         return true;
     };
+    if(method=="studio.sceneInput.get")return answer([&]{
+        auto result=navigationInputSettings(sceneNavigation_.keyboardBindings(),sceneNavigation_.deviceBindings());
+        const auto& c=sceneInputGeneration_.counters();
+        Json diagnostics=Json::object();
+        auto count=[&](const char* key,uint64_t value){diagnostics.set(key,Json::string(std::to_string(value)));};
+        count("acquired",c.acquired);count("retired",c.retired);count("accepted",c.accepted);
+        count("rejected",c.rejected);count("ownerConflicts",c.ownerConflicts);count("stale",c.stale);
+        count("reordered",c.reordered);count("unavailable",c.unavailable);count("malformed",c.malformed);
+        count("overflows",c.overflows);count("recovered",c.recovered);
+        count("heartbeats",c.heartbeats);count("watchdogExpirations",c.watchdogExpirations);
+        diagnostics.set("active",Json::fromBool(sceneInputGeneration_.owner()!=0));
+        result.set("captureDiagnostics",std::move(diagnostics));return result;
+    });
+    if(method=="studio.previewInput.get")return answer([&]{
+        StudioPreviewInput input;
+        const bool valid=loadPreviewInputProfile(input);
+        return previewInputSettings(input,!valid);
+    });
+    if(method=="studio.previewInput.set")return answer([&]{
+        // Only the trusted shell reaches handleHostMethod; package views are
+        // admitted exclusively by handlePreviewBridge, never settings RPC.
+        StudioPreviewInput input;
+        const auto& keys=params["keys"];
+        if(!keys.isArray()||keys.size()!=StudioPreviewInput::keyboardIds.size())
+            throw std::invalid_argument("Expected all seven preview keys");
+        auto selected=StudioPreviewInput::keyboardDefaults;
+        for(size_t i=0;i<selected.size();++i){
+            const auto name=keys[i].str();
+            if(!keys[i].isString()||name.size()!=1||name[0]<'A'||name[0]>'Z')
+                throw std::invalid_argument("Preview keys must be A-Z");
+            selected[i]=platform::Key(int(platform::Key::A)+name[0]-'A');
+        }
+        // Old clients sending keyboard only preserve existing device settings.
+        if(!loadPreviewInputProfile(input))platform_.log("Repairing invalid Studio navigation profile");
+        auto devices=input.deviceBindings();
+        if(params.has("devices")){
+            const auto& dev=params["devices"];
+            if(!dev.isObject())throw std::invalid_argument("Invalid navigation devices");
+            for(const auto* name:{"swapMouse","swapSticks","swapTriggers"})
+                if(dev[name].type()!=Json::Type::Bool)throw std::invalid_argument("Invalid navigation device swap");
+            devices.swapMouse=dev.getBool("swapMouse");devices.swapSticks=dev.getBool("swapSticks");devices.swapTriggers=dev.getBool("swapTriggers");
+            const auto& buttons=dev["padButtons"];
+            if(!buttons.isArray()||buttons.size()!=devices.padButtons.size())throw std::invalid_argument("Expected three pad buttons");
+            for(size_t i=0;i<devices.padButtons.size();++i){
+                const double b=buttons[i].toDouble();
+                if(!buttons[i].isNumber()||!std::isfinite(b)||std::floor(b)!=b||b<0||b>=int(platform::PadButton::Count))
+                    throw std::invalid_argument("Invalid pad button");
+                devices.padButtons[i]=int(b);
+            }
+        }
+        const auto profile=StudioPreviewInput::navigationProfile(selected,devices);
+        if(!devices.valid()||!input.applyNavigationProfile(profile))
+            throw std::invalid_argument("Navigation keys and pad buttons must be distinct, and axis pairs compatible");
+        if(!platform::enhanced_config::saveProfileFile(previewInputProfilePath(),profile))
+            throw std::runtime_error("Could not save Studio preview input profile");
+        // Apply to reopened previews and on next Studio process startup.
+        // Never reinterpret queued physical presses in an existing context.
+        return previewInputSettings(input);
+    });
+    if(method=="studio.previewPackage.openInstalled")return answer([&]{return openInstalledPreviewPackage(params);});
     if(method=="studio.animationRuntime")return answer([&]{
         auto& ws=session_->workspace();
         if(params.getStr("project")!=ws.project.dir)throw std::runtime_error("Play-test project changed");
@@ -4823,7 +5547,7 @@ bool StudioHost::handleHostMethod(const Json& req) {
     if(method=="studio.evolveLayer")return answer([&]{
         const auto next=wpLiveOptions_.patched(params);
         if(next.live&&next.forest&&forestPlantArm_.isObject()){
-            forestPlantArm_=Json{};mouse_={};if(preview_)onScene([&]{preview_->setForestDragPreview(Json{});});
+            cancelScenePointer();forestPlantArm_=Json{};if(preview_)onScene([&]{preview_->setForestDragPreview(Json{});});
             Json cancelled=Json::object();cancelled.set("cancelled",Json::fromBool(true));sendEventPayload("planetForest.planted",cancelled);
         }
         if(next!=wpLiveOptions_){
@@ -5095,7 +5819,7 @@ bool StudioHost::handleHostMethod(const Json& req) {
     });
     if (method == "studio.viewportInput") return answer([&] { return viewportInput(params); });
     if (method == "studio.gameSelectEntity" || method == "studio.gameEntities" || method == "studio.gameInspect" || method == "studio.gameRegions" ||
-        method == "studio.gameProfile" || method == "studio.gameEdit" ||
+        method == "studio.gameProfile" || method == "studio.gameEdit" || method == "studio.gameAiDataset" ||
         method == "studio.previewPlayChanges" || method == "studio.keepPlayChanges") {
         return answer([&] {
             auto result = localPlayOperation(method, params, playReview_);
@@ -5482,6 +6206,7 @@ bool StudioHost::handleHostMethod(const Json& req) {
     return false;
 }
 void StudioHost::afterSessionReply(const Json& req, const Json& reply) {
+    reconcileSceneCapture();
     if (reply.has("error")) return;
     const std::string method = req.getStr("method");
     if(method=="studio.openProject"||method=="studio.openMap"||method=="studio.newMap"||method=="studio.hubOpen"||method=="studio.hubCreate"){
@@ -5506,12 +6231,512 @@ void StudioHost::afterSessionReply(const Json& req, const Json& reply) {
     if (documentChangingMethods().count(method) || (method=="studio.projectRule" && req["params"].has("value")) || ((method == "studio.op" || method == "studio.contextAction") && reply["result"].getBool("changed")))
         sendEvent("document.changed", "");
 }
-void StudioHost::handleMessage(const std::string& json) {
+Json StudioHost::openInstalledPreviewPackage(const Json& params){
+    if(!*alive_||projectLoading_||!params.isObject()||!params["package"].isString()||
+       !params["expectedProject"].isString()||!params["maps"].isArray()||
+       params["picking"].type()!=Json::Type::Bool||params.size()!=4)
+        throw std::invalid_argument("Invalid installed preview request");
+    const auto& ws=session_->workspace();
+    const auto project=ws.project.dir;
+    const auto lifetime=ws.projectLifetime();
+    if(project.empty()||params.getStr("expectedProject")!=project)
+        throw std::invalid_argument("Installed preview project changed");
+    const auto& requested=params["maps"];
+    if(!requested.size()||requested.size()>StudioPreviewPackageScopes::maxMaps)
+        throw std::invalid_argument("Approve between one and 32 saved maps");
+    StudioPreviewPackageScopes::Grant grant{params.getStr("package"),project,{},params.getBool("picking")};
+    editor::PreviewMapReadScope reader(project);
+    std::string list;
+    for(const auto& item:requested.items()){
+        if(!item.isString())throw std::invalid_argument("Invalid approved map");
+        const auto map=item.str();
+        const auto rel=editor::PreviewMapReadScope::relative(map);
+        if(rel.generic_string()!=map||!grant.maps.insert(map).second)
+            throw std::invalid_argument("Duplicate or noncanonical approved map");
+        for(unsigned char c:map)if(c<32||c==127)throw std::invalid_argument("Invalid map name");
+        (void)reader.mapPath(map); // verify actual saved file before prompting
+        list+="\n  "+map;
+    }
+    const auto installed=editor::readInstalledStudioPreviewPackage(editor::studioInstalledPluginRoot(),grant.package);
+    if(grant.picking&&!installed.picking)throw std::invalid_argument("Package does not declare picking capability");
+    // No persistent authorization and no package-provided project/permission
+    // grant. The native user confirmation binds the exact captured HTML bytes.
+    const auto description="Open installed SDK "+installed.id+" "+installed.version+
+        "\nProject: "+project+"\nRead-only saved maps:"+list+
+        "\nPicking / Inspector: "+(grant.picking?"allowed":"denied")+
+        "\nHTML SHA-256: "+installed.bodyDigest+
+        "\nOpen only if you trust this installation. The package can read the approved rendered maps. No authored edits.";
+    Json out=Json::object();
+    if(!platform_.confirmDiscardChanges("Allow installed SDK preview?",description,"Open Preview")){
+        out.set("opened",Json::fromBool(false));return out;
+    }
+    if(!*alive_||projectLoading_||session_->workspace().projectLifetime()!=lifetime||
+       session_->workspace().project.dir!=project)
+        throw std::runtime_error("Project changed during preview approval");
+    const auto checked=editor::readInstalledStudioPreviewPackage(editor::studioInstalledPluginRoot(),grant.package);
+    if(checked.manifestDigest!=installed.manifestDigest||checked.bodyDigest!=installed.bodyDigest)
+        throw std::runtime_error("Package changed during approval; review again");
+    openPreviewPackageWindow(grant,installed.body);
+    out.set("opened",Json::fromBool(true));out.set("package",Json::string(installed.id));
+    out.set("version",Json::string(installed.version));
+    return out;
+}
+void StudioHost::openPreviewPackageWindow(const StudioPreviewPackageScopes::Grant& grant,const std::string& verifiedBody){
+    if(!*alive_||projectLoading_||grant.project!=session_->workspace().project.dir||
+       verifiedBody.empty()||verifiedBody.size()>4*1024*1024)
+        throw std::invalid_argument("Invalid native package preview window");
+    platform_.openPreviewPackageWindow(grant,verifiedBody);
+}
+void StudioHost::handlePackagePreviewMessage(const std::string& json,StudioPreviewWebOwners::View sender,
+                                             const std::function<void(const Json&)>& reply,bool senderFocused){
+    // No implicit currentWeb, broadcast or ordinary shell fallback.
+    if(!reply||!previewPackageScopes_.restricted(sender)||json.size()>1024*1024)return;
+    Json req;
+    try{req=Json::parse(json);}catch(...){return;}
+    if(handlePreviewBridge(req,sender,reply,senderFocused))return;
+    if(req["id"].isNumber()){
+        Json error=Json::object();error.set("id",req["id"]);
+        error.set("error",Json::string("Package view cannot invoke Studio shell operations"));
+        reply(error);
+    }
+}
+void StudioHost::reservePreviewPackageView(StudioPreviewWebOwners::View sender){
+    if(!previewWebOwners_.sessions(sender).empty())
+        throw std::invalid_argument("Package view must be reserved before any preview mounts");
+    previewPackageScopes_.reserve(sender);
+}
+void StudioHost::authorizePreviewPackageView(StudioPreviewWebOwners::View sender,StudioPreviewPackageScopes::Grant grant){
+    if(!*alive_||projectLoading_||grant.project!=session_->workspace().project.dir||
+       !previewWebOwners_.sessions(sender).empty())
+        throw std::invalid_argument("Package preview grant requires active project and empty dedicated view");
+    previewPackageScopes_.authorize(sender,std::move(grant));
+}
+void StudioHost::forgetDestroyedPreviewPackageView(StudioPreviewWebOwners::View sender){
+    closePreviewWebView(sender);
+    previewPackageScopes_.forgetDestroyed(sender);
+}
+void StudioHost::closePreviewWebView(StudioPreviewWebOwners::View sender){
+    if(sender&&sceneInputGeneration_.owner()==sender)cancelScenePointer();
+    previewPackageScopes_.revoke(sender);
+    for(auto id:previewWebOwners_.sessions(sender)){
+        const auto owner=previewWebOwners_.require(sender,id);
+        try{closePreviewOwner(owner);}
+        catch(const std::exception& e){platform_.log(std::string("Preview WebView retirement: ")+e.what());}
+        previewWebOwners_.erase(sender,id);
+    }
+}
+namespace {
+StudioHost::PreviewId readPreviewId(const Json& p,const char* key){
+            const auto v=p.getStr(key);
+            if(!p[key].isString()||v.empty()||v.size()>16||v.find_first_not_of("0123456789")!=std::string::npos)
+                throw std::invalid_argument("Invalid preview session id");
+            const auto id=std::stoull(v);
+            if(!id||id>9007199254740991ULL)throw std::invalid_argument("Invalid preview session id");
+            return id;
+}
+StudioHost::PreviewCamera readPreviewCamera(const Json& p){
+            const auto& c=p["camera"];
+            if(!c.isObject())throw std::invalid_argument("Preview camera required");
+            StudioHost::PreviewCamera out;
+            auto number=[&](const char* key){
+                if(!c[key].isNumber())throw std::invalid_argument("Invalid preview camera field");
+                const auto n=c[key].toDouble();
+                if(!std::isfinite(n)||std::abs(n)>1000000)throw std::invalid_argument("Invalid preview camera extent");
+                return n;
+            };
+            out.x=number("x");out.y=number("y");out.z=number("z");out.distance=number("distance");
+            out.yaw=number("yaw");out.pitch=number("pitch");
+            if(c["ortho"].type()!=Json::Type::Bool)throw std::invalid_argument("Invalid preview projection");
+            out.ortho=c.getBool("ortho");
+            return out;
+}
+
+platform::Key previewDomKey(const std::string& code){
+    using K=platform::Key;
+    if(code.size()==4&&code.rfind("Key",0)==0&&code[3]>='A'&&code[3]<='Z')return K(int(K::A)+code[3]-'A');
+    if(code=="ShiftLeft")return K::LeftShift;
+    if(code=="ShiftRight")return K::RightShift;
+    return K::Unknown;
+}
+std::vector<StudioPreviewInput::Sample> readPreviewInput(const Json& p){
+    const auto& samples=p["samples"];
+    if(samples.type()!=Json::Type::Array||samples.size()>64)throw std::invalid_argument("Invalid preview input batch");
+    std::vector<StudioPreviewInput::Sample> out;
+    for(const auto& item:samples.items()){
+        if(!item.isObject()||item["cancel"].type()!=Json::Type::Bool)throw std::invalid_argument("Invalid preview input sample");
+        StudioPreviewInput::Sample s;s.cancel=item.getBool("cancel");
+        if(s.cancel){out.push_back(s);continue;}
+        auto number=[&](const char* k){if(!item[k].isNumber())throw std::invalid_argument("Invalid preview input field");return item[k].toDouble();};
+        const double buttons=number("buttons");
+        if(!std::isfinite(buttons)||buttons<0||buttons>7||std::floor(buttons)!=buttons)throw std::invalid_argument("Invalid preview buttons");
+        s.buttons=unsigned(buttons);s.dx=number("dx");s.dy=number("dy");s.wheel=number("wheel");s.height=number("height");s.seconds=number("seconds");
+        const auto& keys=item["keys"];
+        if(keys.type()!=Json::Type::Array||keys.size()>32)throw std::invalid_argument("Invalid preview input keys");
+        for(const auto& key:keys.items()){
+            if(!key.isString())throw std::invalid_argument("Invalid preview key");
+            const auto code=previewDomKey(key.str());
+            if(code==platform::Key::Unknown)throw std::invalid_argument("Unsupported preview key");
+            s.keys[size_t(code)]=true;
+        }
+        if(item.has("touch")){
+            const auto& t=item["touch"];
+            if(!t.isObject()||!t["id"].isNumber()||!t["x"].isNumber()||!t["y"].isNumber())
+                throw std::invalid_argument("Invalid preview touch");
+            StudioPreviewInput::Touch touch;
+            const auto phase=t.getStr("phase");
+            using P=StudioPreviewInput::Touch::Phase;
+            if(phase=="begin")touch.phase=P::Begin;
+            else if(phase=="move")touch.phase=P::Move;
+            else if(phase=="end")touch.phase=P::End;
+            else if(phase=="cancel")touch.phase=P::Cancel;
+            else throw std::invalid_argument("Unknown preview touch phase");
+            const double id=t["id"].toDouble();
+            if(!std::isfinite(id)||id<0||id>2147483647||std::floor(id)!=id)
+                throw std::invalid_argument("Invalid preview touch ID");
+            touch.id=int64_t(id);touch.x=t["x"].toDouble();touch.y=t["y"].toDouble();s.touch=touch;
+        }
+        if(item.has("nativePad")){
+            if(item["nativePad"].type()!=Json::Type::Bool||item.has("pad"))throw std::invalid_argument("Invalid native pad request");
+            s.nativePad=item.getBool("nativePad");
+        }
+        if(item.has("pad")){
+            const auto& p=item["pad"];
+            if(!p.isObject()||p["connected"].type()!=Json::Type::Bool)throw std::invalid_argument("Invalid preview pad");
+            StudioPreviewInput::Pad pad;pad.connected=p.getBool("connected");
+            if(pad.connected){
+                const auto& axes=p["axes"];const auto& buttons=p["buttons"];
+                if(!axes.isArray()||axes.size()!=pad.axes.size()||!buttons.isArray()||buttons.size()!=pad.buttons.size())
+                    throw std::invalid_argument("Invalid preview pad layout");
+                for(size_t i=0;i<pad.axes.size();++i){
+                    if(!axes[i].isNumber())throw std::invalid_argument("Invalid preview pad axis");
+                    pad.axes[i]=axes[i].toDouble();
+                }
+                for(size_t i=0;i<pad.buttons.size();++i){
+                    if(!buttons[i].isNumber())throw std::invalid_argument("Invalid preview pad button");
+                    pad.buttons[i]=buttons[i].toDouble();
+                }
+            }
+            s.pad=pad;
+        }
+        out.push_back(s);
+    }
+    return out;
+}
+Json previewCameraJson(const StudioHost::PreviewCamera& c){
+    Json j=Json::object();
+    for(const auto& [key,v]:std::initializer_list<std::pair<const char*,double>>{
+        {"x",c.x},{"y",c.y},{"z",c.z},{"distance",c.distance},{"yaw",c.yaw},{"pitch",c.pitch}})j.set(key,Json::number(v,6));
+    j.set("ortho",Json::fromBool(c.ortho));return j;
+}
+}
+StudioHost::PreviewId StudioHost::previewAgentOwner(uint64_t connection){
+    if(!connection||connection>=(uint64_t{1}<<62))throw std::invalid_argument("Invalid preview agent identity");
+    return (uint64_t{1}<<62)|connection;
+}
+void StudioHost::reapPreviewProjects(){
+    if(!previewBindings_.empty()&&previewProjectLifetime_!=session_->workspace().projectLifetime()){
+        if(!retirePreviewRenderer())platform_.log("Preview project retirement is not yet safe");
+    }
+}
+Json StudioHost::runPreviewAgent(uint64_t connection,const Json& p){
+    if(!*alive_||projectLoading_||!p.isObject()||p.has("owner")||p.has("extensionWidget")||
+       !p["expectedProject"].isString()||p.getStr("expectedProject").empty()||
+       p.getStr("expectedProject")!=session_->workspace().project.dir)
+        throw std::invalid_argument("Preview agent project changed or invalid request");
+    reapPreviewProjects();
+    const auto owner=previewAgentOwner(connection);
+    const auto action=p.getStr("action");
+    if(action=="closeAll"){closePreviewOwner(owner);return Json::object();}
+    if(action=="open"){
+        if(p.has("map")&&!p["map"].isString())throw std::invalid_argument("Preview map must be project-relative text");
+        size_t count=0;for(const auto& [id,binding]:previewBindings_)if(binding.owner==owner)++count;
+        if(count>=2)throw std::invalid_argument("Agent preview session budget exceeded");
+        const auto id=openPreviewSession(owner,readPreviewCamera(p),p.getStr("map"));
+        Json r=Json::object();r.set("session",Json::string(std::to_string(id)));return r;
+    }
+    return dispatchPreviewOperation(owner,readPreviewId(p,"session"),action,p,false);
+}
+Json StudioHost::dispatchPreviewOperation(PreviewId owner,PreviewId id,const std::string& action,const Json& p,bool web,bool allowInputPick,bool senderFocused){
+    requirePreviewBinding(owner,id);
+    Json result=Json::object();
+            if(action=="update"){updatePreviewSession(owner,id,readPreviewCamera(p));requirePreviewBinding(owner,id).input.cancelSelection();}
+            else if(action=="input"){
+                if(!web)throw std::invalid_argument("Preview device input requires its owning WebView");
+                auto& binding=requirePreviewBinding(owner,id);
+                const auto previous=binding.camera;
+                auto samples=readPreviewInput(p);
+                StudioPreviewInput::validateSamples(samples); // fail before acquiring/polling
+                if(!senderFocused||platform_.gameFocused()){
+                    binding.input.cancel();releaseNativePreviewPad(id);binding.nativePadSource=false;
+                    result.set("camera",previewCameraJson(previous));
+                    result.set("changed",Json::fromBool(false));
+                    result.set("focus",Json::fromBool(false));
+                    return result;
+                }
+                // No raw native pad state is returned to JS. One poll sample
+                // per batch, with native foreground focus checked by the shell.
+                size_t lastNative=samples.size();
+                for(size_t i=0;i<samples.size();++i)if(samples[i].nativePad)lastNative=i;
+                for(size_t i=0;i<samples.size();++i){
+                    auto& sample=samples[i];
+                    if(sample.cancel){releaseNativePreviewPad(id);binding.nativePadSource=false;continue;}
+                    if(sample.nativePad&&i==lastNative){
+                        if(!binding.nativePadSource){sample.resetPad=true;binding.nativePadSource=true;}
+                        sample.pad=nativePreviewPad(id,senderFocused,sample.resetPad);
+                    }else if(sample.pad){
+                        if(binding.nativePadSource){releaseNativePreviewPad(id);sample.resetPad=true;binding.nativePadSource=false;}
+                    }
+                }
+                const auto next=binding.input.apply(previous,samples);
+                if(next.camera!=previous)updatePreviewSession(owner,id,next.camera);
+                result.set("camera",previewCameraJson(next.camera));
+                result.set("changed",Json::fromBool(next.camera!=previous));
+                result.set("focus",Json::fromBool(next.focus));
+                if(next.pickSample){
+                    const auto& candidate=p["samples"][*next.pickSample]["pick"];
+                    if(candidate.isObject()){
+                        if(!allowInputPick)result.set("pickDenied",Json::fromBool(true));
+                        else{
+                            if(!candidate["u"].isNumber()||!candidate["v"].isNumber())
+                                throw std::invalid_argument("Preview pick coordinates required");
+                            const double u=candidate["u"].toDouble(),v=candidate["v"].toDouble();
+                            if(!std::isfinite(u)||!std::isfinite(v)||u<0||u>=1||v<0||v>=1)
+                                throw std::invalid_argument("Invalid preview pick coordinates");
+                            auto hit=pickPreviewFrame(owner,id,readPreviewId(candidate,"ticket"),readPreviewId(candidate,"generation"),u,v);
+                            result.set("pick",std::move(hit));
+                        }
+                    }
+                }
+            }
+            else if(action=="reload")reloadPreviewSession(owner,id);
+            else if(action=="close"){
+                closePreviewSession(owner,id);
+            }else if(action=="submit"){
+                const auto dimension=[&](const char* key){
+                    const auto n=p[key].toDouble();
+                    if(!p[key].isNumber()||!std::isfinite(n)||n<2||n>512||std::floor(n)!=n)
+                        throw std::invalid_argument("Preview bridge dimensions must be integer 2..512");
+                    return int(n);
+                };
+                const int w=dimension("width"),h=dimension("height");
+                // Limit the encoded reply to one bounded image per request.
+                if(w*h>384*384)throw std::invalid_argument("Preview bridge pixel budget exceeded");
+                auto& binding=requirePreviewBinding(owner,id);
+                const auto now=std::chrono::steady_clock::now();
+                std::optional<PreviewId> ticket;
+                if(now-binding.lastWebSubmit>=std::chrono::milliseconds(80)){
+                    ticket=submitPreviewFrame(owner,id,w,h);
+                    if(ticket)binding.lastWebSubmit=now;
+                }
+                result.set("accepted",Json::fromBool(ticket.has_value()));
+                if(ticket)result.set("ticket",Json::string(std::to_string(*ticket)));
+            }else if(action=="pick"){
+                if(!p["u"].isNumber()||!p["v"].isNumber())throw std::invalid_argument("Preview pick coordinates required");
+                result=pickPreviewFrame(owner,id,readPreviewId(p,"ticket"),readPreviewId(p,"generation"),p["u"].toDouble(),p["v"].toDouble());
+            }else if(action=="poll"){
+                auto& binding=requirePreviewBinding(owner,id);
+                const auto displayed=p.has("displayedTicket")?readPreviewId(p,"displayedTicket"):PreviewId{0};
+                const auto known=p.getStr("knownImage");
+                if(p.has("knownImage")&&(!p["knownImage"].isString()||known.size()>80))
+                    throw std::invalid_argument("Invalid preview image key");
+                refreshPreviewBinding(id,binding);
+                auto [frames,state]=onScene([&]{
+                    auto output=previewRenderer_->takeSession(owner,id);
+                    auto state=previewRenderer_->frameStatus(owner,id,displayed);
+                    return std::make_pair(std::move(output),state);
+                });
+                result.set("pending",Json::fromBool(state.pending));
+                result.set("current",Json::fromBool(state.current));
+                result.set("ready",Json::fromBool(!frames.empty()));
+                if(!frames.empty()){
+                    auto& frame=frames.front();
+                    result.set("ticket",Json::string(std::to_string(frame.frame.ticket)));
+                    result.set("generation",Json::string(std::to_string(frame.frame.generation)));
+                    result.set("selection",Json::string(frame.frame.selection));
+                    if(!frame.error.empty())result.set("error",Json::string(frame.error));
+                    if(frame.error.empty()){
+                        const auto& pixels=frame.pixels;
+                        const auto digest=pack::sha256(pixels.rgba.data(),pixels.rgba.size());
+                        const auto key=std::to_string(pixels.width)+"x"+std::to_string(pixels.height)+":"+
+                            pack::toHex(digest.data(),digest.size());
+                        result.set("width",Json::number(int64_t(pixels.width)));
+                        result.set("height",Json::number(int64_t(pixels.height)));
+                        result.set("imageKey",Json::string(key));
+                        const bool unchanged=key==known;
+                        result.set("notModified",Json::fromBool(unchanged));
+                        if(!unchanged){
+                            const auto png=encodePng(pixels.rgba,pixels.width,pixels.height);
+                            if(png.empty()||png.size()>750*1024)
+                                throw std::runtime_error("Preview PNG encoding failed or exceeded reply budget");
+                            const auto encoded=editor::base64Encode(png);
+                            if(web)result.set("url",Json::string("data:image/png;base64,"+encoded));
+                            else result.set("png_base64",Json::string(encoded));
+                        }
+                    }
+                }
+            }else throw std::invalid_argument("Unknown preview session action");
+
+    return result;
+}
+bool StudioHost::handlePreviewBridge(const Json& req,StudioPreviewWebOwners::View sender,
+                                      const std::function<void(const Json&)>& directReply,bool senderFocused){
+    const auto method=req.getStr("method");
+    if(method.rfind("studio.previewSession.",0)!=0)return false;
+    const auto& p=req["params"];
+    const auto& requestId=req["id"];
+    if(!requestId.isNumber())return true;
+    try{
+        if(!sender||!p.isObject()||p.has("owner"))
+            throw std::invalid_argument("Preview requires a trusted native WebView");
+        const auto action=method.substr(std::string("studio.previewSession.").size());
+        const bool package=previewPackageScopes_.restricted(sender);
+        if(package)previewPackageScopes_.check(sender,session_->workspace().project.dir,action);
+        Json result=Json::object();
+        if(action=="open"){
+            if(p.has("map")&&!p["map"].isString())throw std::invalid_argument("Preview map must be project-relative text");
+            const auto widget=p.getStr("extensionWidget");
+            if(p.has("extensionWidget")&&(!p["extensionWidget"].isString()||widget.empty()||widget.size()>128))
+                throw std::invalid_argument("Invalid preview extension widget");
+            if(package)previewPackageScopes_.checkOpen(sender,session_->workspace().project.dir,
+                    p.getStr("map"),p.has("extensionWidget"),previewWebOwners_);
+            const auto viewCamera=readPreviewCamera(p);
+            const auto owner=previewWebOwners_.allocate(sender);
+            const auto id=openPreviewSession(owner,viewCamera,p.getStr("map"));
+            try{
+                requirePreviewBinding(owner,id).extensionWidget=widget;
+                previewWebOwners_.bind(sender,id,owner);
+            }catch(...){closePreviewOwner(owner);throw;}
+            result.set("session",Json::string(std::to_string(id)));
+            // Report the effective session bindings, not the current disk
+            // profile (another window may have changed it since opening).
+            const auto settings=previewInputSettings(requirePreviewBinding(owner,id).input);
+            result.set("bindings",settings["bindings"]);
+            result.set("devices",settings["devices"]);
+        }else{
+            const auto id=readPreviewId(p,"session");
+            const auto owner=previewWebOwners_.require(sender,id);
+            const bool allowInputPick=!package||previewPackageScopes_.require(sender,session_->workspace().project.dir).picking;
+            result=dispatchPreviewOperation(owner,id,action,p,true,allowInputPick,senderFocused);
+            if(package&&action=="input"&&result["pick"].getBool("available"))
+                result.member("pick").set("map",Json::string(requirePreviewBinding(owner,id).relativeMap));
+            if(action=="close")previewWebOwners_.erase(sender,id);
+            if(package&&action=="pick"&&result.getBool("available"))
+                result.set("map",Json::string(requirePreviewBinding(owner,id).relativeMap));
+        }
+        Json reply=Json::object();reply.set("id",requestId);reply.set("result",std::move(result));
+        if(directReply)directReply(reply);else sendReply(reply);
+    }catch(const std::exception& e){
+        if(directReply){
+            Json error=Json::object();error.set("id",requestId);error.set("error",Json::string(e.what()));
+            directReply(error);
+        }else sendError(requestId,e.what());
+    }
+    return true;
+}
+void StudioHost::handleMessage(const std::string& json,StudioPreviewWebOwners::View sender,bool senderFocused) {
     if (json.size() > 1024 * 1024) return;
     Json req;
     try { req = Json::parse(json); }
     catch (const std::exception& e) { platform_.log(std::string("AIVERSE bridge: bad message: ") + e.what()); return; }
     try {
+        // Reserved views must use the dedicated direct-reply entry point,
+        // never the shell route even when the grant is revoked.
+        if(previewPackageScopes_.restricted(sender))return;
+        if(handlePreviewBridge(req,sender,{},senderFocused))return;
+        if(htmlComposite_&&req.getStr("method")=="studio.viewportInput"){
+            const auto& input=req["params"];const auto kind=input.getStr("kind");
+            const bool heartbeat=kind=="sceneCaptureHeartbeat";
+            const bool physical=kind=="scenePointer"||kind=="sceneKey"||kind=="cameraDevice"||kind=="cameraPhysical"||heartbeat;
+            if(physical||kind=="sceneCaptureAcquire"){
+                // Check on admission too: a late queued event must not renew
+                // an expired lease merely because a host tick was delayed.
+                if(!projectLoading_)expireSceneInputLease();
+                auto replyInput=[&](Json result){
+                    Json reply=Json::object();reply.set("id",req["id"]);reply.set("result",std::move(result));sendReply(reply);
+                };
+                using Reject=StudioSceneCaptureGeneration::Reject;
+                const bool focused=sender&&senderFocused&&!platform_.gameFocused();
+                const bool available=focused&&!projectLoading_&&preview_&&placement_.visible&&
+                    platform_.surfaceDrawable(StudioSurface::Scene);
+                auto rejected=[&]{
+                    Json result=Json::object();result.set("ok",Json::fromBool(false));
+                    result.set("captureRejected",Json::fromBool(true));
+                    // A recovery hint is only an acquisition CAS, never a
+                    // usable sample token in another WebView.
+                    const bool recover=available&&sceneInputGeneration_.mayRecover(sender);
+                    result.set("captureCanRecover",Json::fromBool(recover));
+                    if(recover&&sceneInputGeneration_.owner()==sender)
+                        result.set("captureRecoveryGeneration",Json::string(std::to_string(sceneInputGeneration_.generation())));
+                    replyInput(std::move(result));
+                };
+                auto id=[&](const char* key)->uint64_t{
+                    const auto v=input.getStr(key);
+                    if(!input[key].isString()||v.empty()||v.size()>20||
+                       v.find_first_not_of("0123456789")!=std::string::npos)return 0;
+                    try{const auto n=std::stoull(v);return std::to_string(n)==v?n:0;}
+                    catch(const std::exception&){return 0;}
+                };
+                const bool cancel=input["cancel"].type()==Json::Type::Bool&&input.getBool("cancel");
+                if(kind=="sceneCaptureAcquire"){
+                    const auto previous=id("captureGeneration");
+                    const bool recover=input["captureRecover"].type()==Json::Type::Bool&&input.getBool("captureRecover");
+                    if((input.has("captureGeneration")&&!previous)||
+                       (input.has("captureRecover")&&input["captureRecover"].type()!=Json::Type::Bool)){
+                        sceneInputGeneration_.reject(Reject::Malformed);rejected();return;
+                    }
+                    if(!available){sceneInputGeneration_.reject(Reject::Unavailable);rejected();return;}
+                    if((recover&&!sceneInputGeneration_.mayRecover(sender))||
+                       !sceneInputGeneration_.mayAcquire(sender,previous)){
+                        sceneInputGeneration_.reject(sceneInputGeneration_.owner()&&sceneInputGeneration_.owner()!=sender?
+                            Reject::OwnerConflict:Reject::Stale);
+                        rejected();return;
+                    }
+                    // Renew an idle same-view stream without changing held pivot
+                    // state. Owner transfer or unfinished capture must cancel.
+                    if(sceneInputGeneration_.owner()!=sender||sceneCaptureActive()||sceneNavigation_.touchActive()||recover){
+                        cancelScenePointer();
+                        const auto generation=sceneInputGeneration_.acquire(sender,0,sceneInputNowMs());
+                        if(generation&&recover)sceneInputGeneration_.noteRecovery();
+                        Json result=Json::object();result.set("captureGeneration",Json::string(std::to_string(generation)));
+                        result.set("ok",Json::fromBool(generation!=0));replyInput(std::move(result));return;
+                    }
+                    const auto generation=sceneInputGeneration_.acquire(sender,previous,sceneInputNowMs());
+                    Json result=Json::object();result.set("captureGeneration",Json::string(std::to_string(generation)));
+                    result.set("ok",Json::fromBool(generation!=0));replyInput(std::move(result));return;
+                }
+                // Validate identity and ordering before cancellation or focus
+                // handling: an old blur/release cannot touch a new capture.
+                if(heartbeat&&(cancel||input.size()!=3)){
+                    sceneInputGeneration_.reject(Reject::Malformed);rejected();return;
+                }
+                if(!sceneInputGeneration_.accept(sender,id("captureGeneration"),id("captureSequence"),sceneInputNowMs())){
+                    rejected();return;
+                }
+                if(!available||cancel){
+                    if(cancel&&input["captureOverflow"].type()==Json::Type::Bool&&input.getBool("captureOverflow"))
+                        sceneInputGeneration_.noteOverflow();
+                    cancelScenePointer();
+                    Json result=Json::object();result.set("ok",Json::fromBool(cancel));replyInput(std::move(result));return;
+                }
+                if(heartbeat){
+                    // No camera action, key state, edit, or native pad polling.
+                    sceneInputGeneration_.noteHeartbeat();
+                    Json result=Json::object();result.set("ok",Json::fromBool(true));replyInput(std::move(result));return;
+                }
+                const auto generation=sceneInputGeneration_.generation();
+                try{
+                    auto result=viewportInput(input);
+                    if(sceneInputGeneration_.generation()!=generation){
+                        result.set("captureRejected",Json::fromBool(true));
+                        // Successful Escape/other native retirement is not
+                        // a rejected packet; allow an idle fresh handshake.
+                        result.set("captureCanRecover",Json::fromBool(available&&sceneInputGeneration_.mayRecover(sender)));
+                    }
+                    replyInput(std::move(result));
+                }catch(...){cancelScenePointer();throw;}
+                return;
+            }
+        }
         if (handleHostMethod(req)) return;
         const std::string method = req.getStr("method");
         if (method == "studio.contextAction" || method == "studio.contextMenu")
@@ -5520,6 +6745,8 @@ void StudioHost::handleMessage(const std::string& json) {
             buildingGraphOverlayScene_=0;session_->setBuildingGraphReader({});game_->stop();wpLiveSnapshot_=Json();wpLivePlanetMapPath_.clear();rebuildOverlay();
         }
         if (projectLoading_ && method != "studio.viewportRect") { sendError(req["id"], "Project is loading"); return; }
+        // handleHostMethod has already completed the close confirmation.
+        if(method=="studio.openMap"||method=="studio.newMap")cancelScenePointer();
         Json reply;
         if (method == "studio.assetThumbnail" && req["id"].isNumber()) {
             reply = Json::object();
@@ -5540,8 +6767,8 @@ void StudioHost::handleMessage(const std::string& json) {
                     if(session_->sceneBrush().armed)throw std::runtime_error("Disarm the Scene brush before entering globe mode");
                     editor::planet_caves::validateAnchor(ws.map.data,{body,0,{}, {},100});
                 }
+                cancelScenePointer();
                 onScene([&]{preview_->setCaveGlobe(body,ws.project.dir,ws.map.path);});
-                mouse_={};
             }
             reply.set("result",onScene([&]{return preview_->cavernsPreview(params);}));
         } else if (method == "studio.textureReadback" && req["id"].isNumber()) {

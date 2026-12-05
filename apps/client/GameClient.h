@@ -46,6 +46,14 @@
 #include "engine/render/Renderer3D.h"
 #include "engine/render/CameraClientAdapter.h"
 #include "engine/render/CameraModelSnapshot.h"
+#if !defined(NDEBUG)
+#include "engine/markup/MarkupSession.h"
+#include "engine/livepatch/MaterialPatch.h"
+#include "engine/livepatch/TextureAuto.h"
+#include "engine/livepatch/ShaderGraphPatch.h"
+#include "engine/livepatch/EffectPatch.h"
+#include "engine/livepatch/PrismaPatch.h"
+#endif
 #include "engine/render/RenderDeviceLifetime.h"
 #include "engine/render/graph/TextureGraphGpuOwner.h"
 #include "engine/view/RuntimeTextureGraphTask.h"
@@ -254,9 +262,25 @@ public:
     // Editor controls affect only the existing local simulation. Network/city
     // authority must keep advancing even when a local preview is paused.
     bool hostCanControl() const;
+    bool hostCanDebug() const;
     bool hostPaused() const;
     bool hostCanStep() const;
     size_t hostMapIndex() const{return mapIndex_;}
+#if !defined(NDEBUG)
+    // Debug-only, one-shot presentation frame under the existing local pause.
+    bool canRenderPausedPresentation() const;
+    bool renderPausedPresentation(gfx::Device& dev);
+    bool pausedPresentationFault() const noexcept {return pausedPresentationFault_;}
+    std::unique_ptr<livepatch::Adapter> makeLivePatchMaterialAdapter(livepatch::Kind kind);
+    std::string livePatchMaterialContext(const markup::Annotation&,const markup::SceneContext*) const;
+    void requestMarkupContext(std::uint64_t epoch) {
+        markupContextRequested_=true;markupContextEpoch_=epoch;markupContext_.reset();
+    }
+    markup::OpaqueMetadataReadback::Ptr takeMarkupOpaqueCapture() { return r3d_.takeMarkupOpaqueCapture(); }
+    std::optional<markup::SceneContext> takeMarkupContext() {
+        auto value=std::move(markupContext_);markupContext_.reset();return value;
+    }
+#endif
     bool setHostPaused(bool paused);
     double simulationSpeed() const;
     bool setHostSpeed(double speed);
@@ -270,6 +294,28 @@ public:
 private:
     bool appendRuntimeGraphImageRoots(const render::Model& model,
         std::vector<std::span<const render::Material>>& roots)const;
+#if !defined(NDEBUG)
+    bool pausedPresentation_=false,pausedPresentationFault_=false;
+    bool livePatchAppearanceActive_=false;
+    livepatch::CpuTextureJob livePatchCpuTexture_;
+    std::uint64_t livePatchTextureGeneration_=0;
+    std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchTexture(
+        livepatch::MaterialAddress,const livepatch::TextureCandidate&);
+    std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchShader(
+        livepatch::MaterialAddress,const livepatch::ShaderCandidate&);
+    std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchEffect(uint64_t,const livepatch::EffectCandidate&,livepatch::EffectOwner kind=livepatch::EffectOwner::Cpu);
+    std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchEmission(uint64_t,const livepatch::EmissionCandidate&);
+    std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchSpawn(uint64_t,const livepatch::SpawnCandidate&);
+    std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchProgram(uint64_t,const livepatch::ProgramCandidate&);
+    std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchGraphEffect(uint64_t,const livepatch::GraphEffectCandidate&);
+    std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchPrisma(const livepatch::PrismaCandidate&);
+    std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchPrismaOutput(const livepatch::PrismaOutputCandidate&);
+    std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchPrismaHdr(const livepatch::PrismaHdrCandidate&);
+    bool markupContextRequested_=false;
+    std::uint64_t markupContextEpoch_=0;
+    std::optional<markup::SceneContext> markupContext_;
+    void captureMarkupContext(const render::Camera& camera,std::uint64_t serial,float width,float height);
+#endif
     bool hostPaused_ = false;
     uint32_t pendingHostSteps_ = 0;
     enum class Screen { Menu, Lobby, Playing, Paused, Over };
@@ -325,6 +371,9 @@ private:
     void selectSameType(Entity e);
     void command(uint16_t type, float sx, float sy, bool queue);
     void issue(Command c) {
+#if !defined(NDEBUG)
+        if(pausedPresentation_||pausedPresentationFault_)return;
+#endif
         c.player = human_;
         if (!c.units.empty()) sound_.onCommand(*sim_, c.units[0], c.type);
         sim_->submit(c);

@@ -182,6 +182,8 @@ struct ParticleSystem::Impl {
     struct EffectRT {
         std::string name;
         bool valid = false;
+        LiveFxAppearance liveAppearance;
+        uint64_t appearancePublication=0,appearanceVersion=1;
         EffectDef def;
         std::vector<EmitterRT> em;
         bool looping = false;

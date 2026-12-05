@@ -18,7 +18,7 @@ CareerRules Career::parse(const Json& j) {
     if (j.isObject()) missingModule();
     return {};
 }
-void Career::setup(Simulation&, GameCore& m, const Json& rulesJson) {
+void Career::setup(Simulation&, GameHost& m, const Json& rulesJson) {
     m_ = &m;
     if (rulesJson["careers"].isObject()) missingModule();
 }

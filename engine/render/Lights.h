@@ -122,6 +122,9 @@ public:
     // Optional baked opaque point shadows. Low/LDR keep the existing bounded dynamic path.
     bool setStaticPointLights(const std::vector<PointLight>& lights, float cellSize=2, const std::vector<StaticPointShadow>* shadows=nullptr, const StaticDiffuseField* diffuse=nullptr);
     bool setStaticLightGrid(const StaticLightGrid& grid);
+    // Hosts that compile GL shaders with AIVERSE_NO_LIGHT_GRID (LightShaders.h) call this with false:
+    // a non-empty grid is then refused, because the programs hold no code that reads it.
+    void setStaticLightGridShaders(bool on) { staticGridShaders_ = on; }
     // Re-uploads only the atlas rows holding `changedTexels` of a grid already passed to
     // setStaticLightGrid (same layout), e.g. after StaticLightGrid::setLightScale. No rebake; baked
     // shadows stay. Falls back to a full upload when the backend rejects region updates.
@@ -300,6 +303,7 @@ private:
     bool secondaryLinear_=false,secondaryReady_=false;
     void swapReflectionTargets();
     gfx::TextureHandle staticGrid_;
+    bool staticGridShaders_ = true;
     float4 gridOrigin_{},gridSize_{};
     LightUniforms u_{};
     gfx::TextureHandle prepareUniforms();   // fills u_; returns the light texture bind() sets

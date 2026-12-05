@@ -1,0 +1,73 @@
+<rml>
+<head>
+  <title>Living World Community</title>
+  <style>
+    body { width:100%; height:100%; pointer-events:none; font-family:Lato; font-size:12dp; color:#e4edf4; }
+    #overview { position:absolute; top:78dp; right:12dp; width:258dp; padding:12dp; background-color:#101d2aee; border:1dp #526b7e; border-radius:6dp; pointer-events:none; }
+    .heading { font-size:17dp; font-weight:bold; color:#f0f7ff; margin-bottom:5dp; }
+    .muted { font-size:10dp; color:#9cb2c4; }
+    .section { margin-top:10dp; padding-top:7dp; border-top:1dp #344e62; }
+    .section-title { color:#9bd9ed; font-size:11dp; font-weight:bold; margin-bottom:3dp; }
+    .worker { margin:3dp 0; color:#d5e5ee; }
+    .value { color:#f0f7ff; }
+    .event { font-size:11dp; margin-top:3dp; color:#bfced9; }
+    .links { display:block; margin-top:8dp; padding:5dp 8dp; background-color:#27465c; color:#eaf7ff; border:1dp #52728a; border-radius:3dp; pointer-events:auto; }
+    .npc { position:absolute; width:172dp; text-align:center; pointer-events:none; }
+    .npc-title { padding:3dp; background-color:#13283bec; border:1dp #62879d; border-radius:3dp; font-size:10dp; color:#edf8ff; }
+    .mood { font-size:10dp; color:#ddf0ac; background-color:#13283bd9; padding:2dp; }
+    .speech { margin-top:3dp; padding:5dp; background-color:#f1f5eefe; color:#20303d; border-radius:5dp; font-size:12dp; }
+  </style>
+</head>
+<body screens="playing paused over">
+<div data-model="script" class="root">
+  <div class="npc" data-if="cw_npc1_visible" data-attr-style="cw_npc1_style">
+    <div class="npc-title">{{cw_npc1_text}}</div>
+    <div class="mood">{{cw_npc1_mood}}</div>
+    <div class="speech" data-if="cw_npc1_speaking">{{cw_npc1_speech}}</div>
+  </div>
+  <div class="npc" data-if="cw_npc2_visible" data-attr-style="cw_npc2_style">
+    <div class="npc-title">{{cw_npc2_text}}</div>
+    <div class="mood">{{cw_npc2_mood}}</div>
+    <div class="speech" data-if="cw_npc2_speaking">{{cw_npc2_speech}}</div>
+  </div>
+  <div class="npc" data-if="cw_npc3_visible" data-attr-style="cw_npc3_style">
+    <div class="npc-title">{{cw_npc3_text}}</div>
+    <div class="mood">{{cw_npc3_mood}}</div>
+    <div class="speech" data-if="cw_npc3_speaking">{{cw_npc3_speech}}</div>
+  </div>
+  <div id="overview">
+    <div class="heading">Living World</div>
+    <div class="muted">Live observer · tick {{cw_tick}}</div>
+    <div class="section">
+      <div class="section-title">COMMUNITY</div>
+      <div>Delivered trips: <span class="value">{{cw_delivered}}</span></div>
+      <div class="worker">{{cw_worker1}}</div>
+      <div class="worker">{{cw_worker2}}</div>
+      <div class="worker">{{cw_worker3}}</div>
+      <button class="links" data-event-click="event('cw_toggle_links')">{{cw_links_label}}</button>
+    </div>
+    <div class="section">
+      <div class="section-title">EMERGENT STORY</div>
+      <div>Delivery milestone: {{cw_quest}}</div>
+      <div>Dialogue: {{cw_scene}}</div>
+    </div>
+    <div class="section">
+      <div class="section-title">EVOLUTION</div>
+      <div>Generation {{cw_generation}}</div>
+      <div class="worker">{{cw_genome1}}</div>
+      <div class="worker">{{cw_genome2}}</div>
+      <div class="worker">{{cw_genome3}}</div>
+    </div>
+    <div class="section">
+      <div class="section-title">EVENT TIMELINE · LATEST</div>
+      <div class="event" data-if="cw_event1 != ''">{{cw_event1}}</div>
+      <div class="event" data-if="cw_event2 != ''">{{cw_event2}}</div>
+      <div class="event" data-if="cw_event3 != ''">{{cw_event3}}</div>
+      <div class="event" data-if="cw_event4 != ''">{{cw_event4}}</div>
+      <div class="event" data-if="cw_event5 != ''">{{cw_event5}}</div>
+      <div class="event" data-if="cw_event6 != ''">{{cw_event6}}</div>
+    </div>
+  </div>
+</div>
+</body>
+</rml>
