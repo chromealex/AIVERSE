@@ -8,6 +8,7 @@
 #include "SpectraGpuCollisionEvents.h"
 
 #include "ParticleSystem.h"
+#include "FxLiveAppearance.h"
 #include "SpectraVolumetricParticleGraph.h"
 #include "SpectraGpuCheckpoint.h"
 #include "SpectraCheckpointExport.h"
@@ -226,8 +227,20 @@ public:
     // NOT the depth attachment of the open color pass. Full viewport only.
     // Prepare after step or camera change, before opening a graphics pass.
     bool prepareVolumeSort();
-    bool drawWithVolumeDepth(gfx::TextureHandle opaqueDepth,const fx::FxFog& fog={});
-    void draw(const fx::FxFog& fog = {});    // inside render pass
+    // Render-only optical multipliers; preserve the authored particle bounds
+    // and GPU record stream (including culling and sorted record order).
+    static bool validLiveVolumeAppearance(const fx::LiveFxAppearance& value) noexcept {
+        return value.valid()&&value.size==1.f;
+    }
+    bool liveVolumeAppearanceEligible() const noexcept {
+        return gpuActive()&&desc_.volumeMaterial.enabled&&viewReady_&&verticesReady_&&
+               !gpuResetDirty_&&!gpuStagingDirty_&&pipeline_.valid()&&
+               desc_.quality!=fx::FxQuality::Off&&drawCount_>0&&
+               (!desc_.volumeMaterial.sortBackToFront||volumeSortReady_);
+    }
+    bool drawWithVolumeDepth(gfx::TextureHandle opaqueDepth,const fx::FxFog& fog={},
+                             const fx::LiveFxAppearance& appearance={});
+    void draw(const fx::FxFog& fog = {},const fx::LiveFxAppearance& appearance={}); // inside render pass
     ComputeBackend backend() const { return backend_; }
     bool ready() const { return initialized_; }
     bool gpuActive() const { return initialized_ && backend_ != ComputeBackend::Cpu; }
@@ -324,8 +337,8 @@ private:
     static_assert(sizeof(Vertex)==40);
     static_assert(sizeof(Uniforms)==352);
     static_assert(sizeof(DrawUniforms)==144);
-    struct VolumeDrawUniforms {DrawUniforms base;render::float4 lightDir,lightColor,lightControl;render::mat4 invVP;render::float4 depthControl,lodControl,sparseControl;};
-    static_assert(sizeof(VolumeDrawUniforms)==304);
+    struct VolumeDrawUniforms {DrawUniforms base;render::float4 lightDir,lightColor,lightControl;render::mat4 invVP;render::float4 depthControl,lodControl,sparseControl,liveTint;};
+    static_assert(sizeof(VolumeDrawUniforms)==320);
 
     bool stepImpl(float dt);
     bool stepGpuAllocated(float dt);

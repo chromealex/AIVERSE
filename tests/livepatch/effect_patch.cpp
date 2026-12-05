@@ -3,6 +3,7 @@
 #include "engine/fx/SpectraFxGpuBillboardRenderer.h"
 #include "engine/fx/SpectraFxGpuSharedArena.h"
 #include "engine/fx/SpectraGpuVolumeRenderer.h"
+#include "engine/fx/SpectraGpuParticles.h"
 #include <cstdlib>
 #include <iostream>
 
@@ -31,6 +32,14 @@ int main() {
     check(!parseVolumeEffectAddress("volume-effect:0"));
     check(!parseVolumeEffectAddress("volume-effect:01"));
     check(!parseVolumeEffectAddress("gpu-effect:123"));
+    check(parseVolumeParticleEffectAddress("volume-particle-effect:123")==123);
+    check(!parseVolumeParticleEffectAddress("volume-particle-effect:0"));
+    check(!parseVolumeParticleEffectAddress("volume-particle-effect:01"));
+    check(!parseVolumeParticleEffectAddress("volume-effect:123"));
+    check(aiverse::spectra::ComputeParticles::validLiveVolumeAppearance({}));
+    check(aiverse::spectra::ComputeParticles::validLiveVolumeAppearance({{.5f,.2f,1.f,0.f},1.f}));
+    check(!aiverse::spectra::ComputeParticles::validLiveVolumeAppearance({{1,1,1,1},2.f}));
+    check(!aiverse::spectra::ComputeParticles::validLiveVolumeAppearance({{1,1,1,2.f},1.f}));
     using namespace aiverse::spectra::volume;
     Material authored,composed;
     authored.emberIntensity=2.f;

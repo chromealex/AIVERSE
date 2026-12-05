@@ -122,3 +122,7 @@ MARKUP exports volume-effect:PUBLICATION with exact identity, cell count and opt
 
 ## Stage 12 — Shared GPU billboard Effect proposals
 Existing gpu-effect:PUBLICATION covers individual live sources in homogeneous GPU arenas. MARKUP discovers these alongside dedicated GPU/twin owners. Same authenticated paused preview, receipt and rollback. Per-slot visual data preserves shared simulation and draw batching. Appearance publication failures refuse preview verification without forcing respawn. See LivePatch Stage 11. Native acceptance pending.
+
+
+## Stage 13 — Volumetric particle graph proposals
+MARKUP exports volume-particle-effect:PUBLICATION for eligible independent volume-material GPU graphs. Existing exact authenticated transaction with size=1 and optical tint/opacity. Inline and detached HDR depth paths; capture refused on edited draw failure. Graph pool source routing still pending. See LivePatch Stage 12.

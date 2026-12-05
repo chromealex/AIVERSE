@@ -53,3 +53,7 @@ Use volume-effect:PUBLICATION from MARKUP and exact matching payload identity; s
 
 ### Shared GPU billboard LivePatch
 Use gpu-effect:PUBLICATION from MARKUP for individual shared arena source. Never edit shared authored appearance or migrate/restart the arena. Compose per-slot tint/size via generation-safe handles, neutralize stale/detached slots, sample after compaction. Publish checked texture outside encoders on normal and paused frames. On appearance upload/draw failure refuse preview verification; do not trigger simulation recovery. Rollback uses next owner revision. Exclude analytic crystals and graph pools. See LivePatch Stage 11; native acceptance/catalog verification pending.
+
+
+### Volumetric particle graph LivePatch
+Use volume-particle-effect:PUBLICATION from MARKUP, matching payload, size=1. SceneVolumetricParticleWorld owns per-entry appearance; pass optical tint to ComputeParticles volume draw only. Keep particle state, emission, culling, sorting and geometry unchanged. GLSL/MSL uniform layouts must agree. Both inline and depth composition must verify edited draws; do not capture failed preview. Exclude coupled gas/particle graph and graph pools. Native acceptance/catalog verification pending.

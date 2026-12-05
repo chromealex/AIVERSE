@@ -97,7 +97,7 @@ public:
     // inside beginFrame and outside all GPU render/compute passes.
     void prepareGpuFrame(float dt,const render::Camera& camera);
     bool prepareGpuLiveAppearanceFrame(){return !gpuPlayback_||planet_||gpuPlayback_->prepareLiveAppearanceFrame();}
-    bool gpuLiveAppearanceFrameReady()const{return !gpuPlayback_||planet_||gpuPlayback_->liveAppearanceFrameReady();}
+    bool gpuLiveAppearanceFrameReady()const{return (!gpuPlayback_||planet_||gpuPlayback_->liveAppearanceFrameReady())&&graphVolumetricParticles_.liveAppearanceFrameReady();}
     void prepareGraphGpuFrame(Simulation& sim,const game::GameScene& scene,
         const render::Camera& camera,const render::mat4& viewProj,int width,int height,float dt);
     // Draw GPU-owned billboards in the still open scene pass, after render().
@@ -136,6 +136,13 @@ public:
     }
     bool publishVolumeLiveAppearance(uint64_t publication,uint64_t version,const fx::LiveFxAppearance& value) {
         return graphVolumes_.publishLiveAppearance(publication,version,value);
+    }
+    std::vector<fx::LiveFxTarget> volumeParticleLiveAppearanceTargets() const {return graphVolumetricParticles_.liveAppearanceTargets();}
+    std::optional<fx::LiveFxTarget> volumeParticleLiveAppearanceTarget(uint64_t publication) const {
+        return graphVolumetricParticles_.liveAppearanceTarget(publication);
+    }
+    bool publishVolumeParticleLiveAppearance(uint64_t publication,uint64_t version,const fx::LiveFxAppearance& value) {
+        return graphVolumetricParticles_.publishLiveAppearance(publication,version,value);
     }
     // This host owns particle GPU buffers/atlas AND separate sprite cache.
     // The particle batches only borrow sprite textures from this cache.

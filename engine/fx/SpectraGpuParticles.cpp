@@ -1572,7 +1572,7 @@ bool ComputeParticles::prepareVolumeSort(){
     if(!ok)reason_="Volume sort dispatch rejected; draw suppressed";
     return ok;
 }
-bool ComputeParticles::drawWithVolumeDepth(gfx::TextureHandle opaqueDepth,const fx::FxFog& fog){
+bool ComputeParticles::drawWithVolumeDepth(gfx::TextureHandle opaqueDepth,const fx::FxFog& fog,const fx::LiveFxAppearance& appearance){
     gfx::TextureInfo info{};
     if(!gpuActive()||!desc_.volumeMaterial.enabled||!desc_.volumeMaterial.depthAware||
        !viewReady_||!opaqueDepth.valid()||!device_->textureInfo(opaqueDepth,info)||
@@ -1584,11 +1584,13 @@ bool ComputeParticles::drawWithVolumeDepth(gfx::TextureHandle opaqueDepth,const 
         const auto v=product.at(y,x);
         if(!finite(v)||std::abs(v-(x==y?1.f:0.f))>.02f){reason_="Invalid volume depth projection";return false;}
     }
-    drawVolumeDepth_=opaqueDepth;draw(fog);drawVolumeDepth_={};
+    if(!validLiveVolumeAppearance(appearance))return false;
+    drawVolumeDepth_=opaqueDepth;draw(fog,appearance);drawVolumeDepth_={};
     return stats_.drawCalls!=0||drawCount_==0;
 }
-void ComputeParticles::draw(const fx::FxFog& fog) {
+void ComputeParticles::draw(const fx::FxFog& fog,const fx::LiveFxAppearance& appearance) {
     stats_.drawCalls=0;
+    if(appearance!=fx::LiveFxAppearance{}&&(!desc_.volumeMaterial.enabled||!validLiveVolumeAppearance(appearance)))return;
     if(!initialized_||!viewReady_||desc_.quality==fx::FxQuality::Off)return;
     if(backend_==ComputeBackend::Cpu) {
         cpu_.render(fog);stats_.drawCalls=uint32_t(cpu_.stats().drawCalls);return;
@@ -1632,7 +1634,8 @@ void ComputeParticles::draw(const fx::FxFog& fog) {
             {volumeLightColor_.x,volumeLightColor_.y,volumeLightColor_.z,m.ambient},
             {float(m.shadowSteps),m.shadowStrength,m.anisotropy,0},viewProj_.inverse(),
             {float(viewWidth_),float(viewHeight_),device_->info().clipDepthZeroToOne?1.f:2.f,device_->info().renderTargetFlipY?1.f:0.f},
-            {m.adaptiveLod?1.f:0.f,float(m.minimumSteps),m.lodSmallPixels,m.lodFullPixels},volumeSparseControl_};
+            {m.adaptiveLod?1.f:0.f,float(m.minimumSteps),m.lodSmallPixels,m.lodFullPixels},volumeSparseControl_,
+            {appearance.tint[0],appearance.tint[1],appearance.tint[2],appearance.tint[3]}};
         device_->setUniforms(0,&v,sizeof(v));
     }else device_->setUniforms(0,&u,sizeof(u));
     if(!desc_.volumeMaterial.enabled)device_->setTexture(0,texture_);
