@@ -2,6 +2,7 @@
 #include "Community.h"
 #include <aiverselib/BehaviorStoryOwners.h>
 #include <aiverselib/BehaviorNarrativeDialogue.h>
+#include <aiverselib/BehaviorLlmBridgeEcs.h>
 #include <aiverselib/mechanics/NarrativeScenePersistence.h>
 
 namespace ai_gather_demo {
@@ -97,11 +98,99 @@ bool communityDialoguePending(g::GameCore& game,Simulation& sim,Entity base,cons
         w.tryGetConst<society::DisclosureScope>(actor)&&w.tryGetConst<society::DisclosureScope>(listener)&&
         communityDialogueContact(w,actor,listener).has_value();
 }
+// Explicit project-owned command/catalog identity. Only the optional local
+// authoritative host enables this decoder; no network client input is trusted.
+inline constexpr std::uint16_t communityLlmReplyCommand=0x7ffe;
+inline constexpr std::uint64_t communityLlmCatalog=0x434f4d4d4c4c4d31ULL;
+inline bool communityLlmPending(const World& w,Entity actor){
+    const auto* c=w.tryGetConst<AiLlmBridgeComponent>(actor);
+    return c&&(c->bridge.phase==AiLlmPhase::Waiting||c->bridge.phase==AiLlmPhase::Ready);
+}
+inline void cancelCommunityLlm(Simulation& sim,Entity actor){
+    auto* c=sim.world().tryGet<AiLlmBridgeComponent>(actor);
+    if(c)(void)cancelAiLlmRequest(c->bridge,c->bridge.lastRequest,sim.tick());
+}
+// Export only this fixed authored vocabulary: trust, one personality trait,
+// and counts of firsthand successful memories for topics that may be shared.
+// No entity IDs, raw memory records or unrelated world facts enter facts/options.
+inline std::optional<AiLlmRequest> communityLlmSnapshot(const World& w,Entity base,Entity speaker,Entity listener){
+    const auto* s=w.tryGetConst<CommunityStory>(base);
+    const auto* person=w.tryGetConst<society::Person>(speaker);
+    const auto* target=w.tryGetConst<society::Person>(listener);
+    const auto* src=w.tryGetConst<society::DisclosureScope>(speaker);
+    const auto* dst=w.tryGetConst<society::DisclosureScope>(listener);
+    const auto* personality=w.tryGetConst<AiPersonalityComponent>(speaker);
+    const auto* memory=w.tryGetConst<AiMemoryComponent>(speaker);
+    const auto contact=communityDialogueContact(w,speaker,listener);
+    if(!base.packed()||!communityDepot(w,base)||!s||!s->narrative.inScene||s->narrative.node!=1||
+       !aiGroupMember(w,base,speaker)||!aiGroupMember(w,base,listener)||speaker==listener||
+       !person||!target||!person->enabled||!target->enabled||!society::valid(*person)||!society::valid(*target)||
+       !src||!dst||!contact||!personality||!memory||!validAiMemory(memory->memory))return {};
+    for(const auto actor:{speaker,listener}){
+        const auto* owner=w.tryGetConst<Owner>(actor);
+        const auto* unit=w.tryGetConst<g::Unit>(actor);
+        if(!owner||owner->player!=communitySeat||!unit||unit->hp.raw<=0)return {};
+    }
+    AiLlmRequest req;req.scope=base.packed();req.catalog=communityLlmCatalog;req.purpose=AiLlmPurpose::Dialogue;
+    req.facts={{1,contact->trust},{2,personality->personality.traits[static_cast<std::size_t>(AiTrait::Sociability)]}};
+    req.options={1};
+    const auto allowed=person->knowledge&src->shareTopics&dst->receiveTopics;
+    const auto narrative=communityNarrativeWorld();
+    for(std::uint32_t node=1;node<=2;++node){
+        if(contact->trust<500||!(allowed&(std::uint64_t{1}<<(node-1)))||
+           !m::sceneChoiceAllowed(narrative,s->narrative,narrative.nodes.at(1).choices[node]))continue;
+        req.options.push_back(node+1);
+        std::int32_t count=0;
+        for(const auto& e:memory->memory.episodes)
+            if(e.origin==AiEpisodeOrigin::Experienced&&e.subject==node&&e.topic==1)++count;
+        req.facts.push_back({node+2,count});
+    }
+    return req;
+}
+inline bool communityLlmMatches(const World& w,Entity base,Entity speaker,Entity listener,const AiLlmRequest& req){
+    const auto now=communityLlmSnapshot(w,base,speaker,listener);
+    const auto* p=w.tryGetConst<AiBudgetParticipant>(speaker);
+    return now&&p&&p->revision==req.revision&&req.scope==now->scope&&req.catalog==now->catalog&&
+        req.purpose==now->purpose&&req.facts==now->facts&&req.options==now->options;
+}
+struct CommunityLlmAdvice {bool waiting{};std::uint32_t choice{};};
+inline CommunityLlmAdvice communityLlmDialogue(Simulation& sim,Entity base,Entity speaker,Entity listener,
+    std::uint32_t replyTicks){
+    auto& w=sim.world();const World& r=w;const auto tick=sim.tick();
+    const auto* bridge=r.tryGetConst<AiLlmBridgeComponent>(speaker);
+    const auto* p=r.tryGetConst<AiBudgetParticipant>(speaker);
+    if(!replyTicks||!bridge||!p||p->sampleTick!=tick)return {};
+    if(bridge->bridge.phase==AiLlmPhase::Waiting||bridge->bridge.phase==AiLlmPhase::Ready){
+        const auto req=bridge->bridge.request;
+        if(tick>=req.expiresTick||!communityLlmMatches(r,base,speaker,listener,req)){
+            cancelCommunityLlm(sim,speaker);return {};
+        }
+        if(bridge->bridge.phase==AiLlmPhase::Waiting)return {true,0};
+        const auto choice=consumeAiLlmAdvice(sim,speaker,req.scope,req.catalog,
+            [&](const World& snapshot,Entity actor,const AiLlmRequest& request,std::uint32_t id){
+                return actor==speaker&&communityLlmMatches(snapshot,base,actor,listener,request)&&
+                    (!id||std::binary_search(request.options.begin(),request.options.end(),id));
+            });
+        if(!choice)cancelCommunityLlm(sim,speaker);
+        return {false,choice.value_or(0)};
+    }
+    // A single request for the single authored review scene. No retries after
+    // abstention, expiry, cancellation, or insufficient local budget.
+    if(bridge->bridge.lastRequest||replyTicks>UINT32_MAX-tick)return {};
+    auto req=communityLlmSnapshot(r,base,speaker,listener);
+    if(!req||req->options.size()<2)return {};
+    req->id=1;req->revision=p->revision;req->issuedTick=tick;req->expiresTick=tick+replyTicks;
+    if(requestAiLlmAdvice(sim,speaker,*req,replyTicks,
+        [&](const World& snapshot,Entity actor,const AiLlmRequest& request){
+            return actor==speaker&&communityLlmMatches(snapshot,base,actor,listener,request);
+        }))return {true,0};
+    return {};
+}
 // Pre-planning owner barrier. Commands are local and synchronous, and the
 // existing Quest/Narrative policies step exactly once per live depot tick.
 template<class Agents>
 void advanceCommunityStory(g::GameCore& game,Simulation& sim,Entity base,const Agents& agents,
-    const m::QuestDefs& defs,const m::NarrativeWorld& narrative){
+    const m::QuestDefs& defs,const m::NarrativeWorld& narrative,std::uint32_t llmReplyTicks=0){
     auto& w=sim.world();const World& r=w;const auto tick=sim.tick();
     const auto* current=r.tryGetConst<CommunityStory>(base);
     const auto* story=r.tryGetConst<AiEmergentStoryComponent>(base);
@@ -175,7 +264,11 @@ void advanceCommunityStory(g::GameCore& game,Simulation& sim,Entity base,const A
                     o.traitWeights[static_cast<std::size_t>(AiTrait::Sociability)]=100;}
                 o.eligible=m::sceneChoiceAllowed(narrative,next.narrative,narrative.nodes.at(1).choices[i]);
             }
-            if(evaluateAiDialogue(sim,speaker,listener,participant->revision,context,options,communityDialogueCredits,
+            const auto advice=communityLlmDialogue(sim,base,speaker,listener,llmReplyTicks);
+            // Valid external advice is a preference among the same legal
+            // options. The normal dialogue policy and owner gate still run.
+            if(advice.choice)for(auto& o:options)if(o.choice==advice.choice)o.priority+=10000;
+            if(!advice.waiting&&evaluateAiDialogue(sim,speaker,listener,participant->revision,context,options,communityDialogueCredits,
                 [&](const World&,Entity a,Entity b,std::uint64_t,const auto& c,auto){
                     return a==speaker&&b==listener&&c.conversation==conversation&&c.turn==turn&&
                         c.disclosureTopics==disclosure&&communityDialoguePending(game,sim,base,agents,a);
