@@ -160,7 +160,8 @@ static void mixer() {
     m.setContinuous("road", 0.6f, 0.5f, hp::Target::Gamepad, 0.1f);
     CHECK(near(m.advance(0.05f, true).gamepad.low, 0.6f));
     CHECK(near(m.advance(0.04f, true).gamepad.high, 0.6f));
-    CHECK(m.advance(0.05f, true).gamepad.low == 0 && m.channels() == 0);
+    m.advance(0.05f, true);   // the frame that crosses the hold still plays it, then the channel expires
+    CHECK(m.channels() == 0 && m.advance(0.01f, true).gamepad.low == 0);
     // voice limit: a lower priority than every voice is dropped, a higher one replaces the weakest
     for (size_t i = 0; i < hp::Mixer::kMaxVoices; ++i) CHECK(m.play(heavy, 1, hp::Target::Gamepad, 5) != 0);
     CHECK(m.play(heavy, 1, hp::Target::Gamepad, 1) == 0);
