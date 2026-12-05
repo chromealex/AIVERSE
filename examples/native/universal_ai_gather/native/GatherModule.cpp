@@ -1,7 +1,7 @@
 #include "GatherModule.h"
 #include "CommunityStory.h"
 #include "CommunityReports.h"
-#include "CommunityInspector.h"
+#include "CommunityPresentation.h"
 #include <aiverselib/BehaviorAuthoredEcs.h>
 #include <aiverselib/BehaviorOwnerEvents.h>
 #include <array>
@@ -29,6 +29,9 @@ bool authorized(const World& world,Entity actor,Entity slot,Entity object,std::u
 }
 class GatherLab final:public g::NativeModule {
 public:
+    Json viewSnapshot(g::GameCore& game,Simulation& sim,std::uint8_t viewer)const override{
+        return communityPresentation(game,sim,viewer);
+    }
     void inspectComponents(World& world,Entity e,Json& components,Json& schemas)const override{
         community_inspect::append(static_cast<const World&>(world),e,components,schemas);
     }
