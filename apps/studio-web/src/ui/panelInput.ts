@@ -24,11 +24,9 @@ export class PanelInput {
   private held=new Set<string>();
   private buttons=0;
   private last=0;
-  private element:HTMLElement|SVGElement|undefined;
   constructor(private invoke:PanelInputInvoke,private options:PanelInputOptions){}
   // Install capture listeners on one element; returns the detach function.
   attach(element:HTMLElement|SVGElement){
-    this.element=element;
     if(element instanceof HTMLElement&&element.tabIndex<0)element.tabIndex=0;
     const point=(e:PointerEvent|WheelEvent)=>{
       const r=element.getBoundingClientRect();
@@ -66,7 +64,7 @@ export class PanelInput {
     const keyDown=key(true),keyUp=key(false);
     const add=(type:string,fn:EventListener,opts?:AddEventListenerOptions)=>element.addEventListener(type,fn,opts);
     add('pointerdown',down as EventListener);add('pointermove',pointer as EventListener);add('pointerup',pointer as EventListener);
-    add('pointercancel',cancel);add('lostpointercapture',(e=>{if(this.buttons)cancel();}) as EventListener);
+    add('pointercancel',cancel);add('lostpointercapture',(()=>{if(this.buttons)cancel();}) as EventListener);
     add('wheel',wheel as EventListener,{passive:false});add('keydown',keyDown as EventListener);add('keyup',keyUp as EventListener);
     add('blur',cancel);add('contextmenu',menu);
     window.addEventListener('blur',cancel);
@@ -76,7 +74,7 @@ export class PanelInput {
       element.removeEventListener('wheel',wheel as EventListener);element.removeEventListener('keydown',keyDown as EventListener);
       element.removeEventListener('keyup',keyUp as EventListener);element.removeEventListener('blur',cancel);
       element.removeEventListener('contextmenu',menu);window.removeEventListener('blur',cancel);
-      this.cancel();this.element=undefined;
+      this.cancel();
     };
   }
   // Focus or capture lost: the host cancels a held gesture.
