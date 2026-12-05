@@ -486,7 +486,7 @@ Dynamisches Licht ist für alte Android-Geräte (Mali-T, Adreno 3xx/4xx) ausgele
 es gibt. Stufen: `off`, `low` (Karte 128², Aktualisierung jedes zweite Bild), `medium` (256²), `high` (+ 8 Lichter pro Pixel
 mit Glanzlicht). Gewählt nach GPU, wie Schatten; manuell: `AIVERSE_LIGHTS=…`. Verfehlen die Bilder im Match dauerhaft das
 Budget, senkt der Client Licht und Schatten stufenweise (das Teuerste und am wenigsten Auffällige zuerst) und hebt nach einer
-schweren Schlacht eine Stufe wieder an; manuelle Schattenwahl im Menü schaltet das ab (`AIVERSE_ADAPTIVE=off`).
+schweren Schlacht eine Stufe wieder an; manuelle Schattenwahl im Menü schaltet das ab (`AIVERSE_ADAPTIVE=off`). Auch die Materialstufe gehört zu den Schritten (nach den obersten Schatten- und Lichtstufen, vor niedrigen Schatten und Lichtern), und ein Bild langsamer als 30 fps (über 36,7 ms, 10 % für Bildschirm-Jitter) gilt auch auf einem Gerät, das nie schneller war, als zu langsam: Ein Telefon mit 15–25 fps ab dem ersten Bild senkt ebenfalls; eine 30-fps-Bildschirmbegrenzung bleibt unberührt. Die manuelle Materialwahl im Menü schaltet die Anpassung ebenfalls ab.
 
 - **Licht von Typen und Kampf** — `view.light` (Lagerfeuer, Schmieden, leuchtende Pilze), Blitze von Schüssen, Treffern und
   Explosionen, Projektillicht (`attackLight`, `projectileLight`, `hitLight`, `deathLight`), Licht von Fähigkeiten

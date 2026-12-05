@@ -1,4 +1,6 @@
 #include "Json.h"
+#include <charconv>
+#include <system_error>
 #include <fstream>
 #include <sstream>
 #include <algorithm>
@@ -180,6 +182,13 @@ Fixed Json::fx(Fixed def) const {
 }
 int64_t Json::integer(int64_t def) const {
     if (type_ != Type::Number) return def;
+    // A plain integer literal is read exactly: 64-bit ids and seeds exceed the
+    // Fixed range (48 integer bits), where the Fixed path would overflow.
+    int64_t exact = 0;
+    const char* first = text_.data();
+    const char* last = first + text_.size();
+    const auto [end, error] = std::from_chars(first, last, exact);
+    if (error == std::errc() && end == last) return exact;
     return fx().toInt();
 }
 

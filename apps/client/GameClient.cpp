@@ -995,7 +995,7 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         configurePrisma(map);
         natureStart(map);
         configureBakedLighting(maps_[idx].file);
-        quality_.reset(int(r3d_.shadowQuality()), int(r3d_.lights.quality()));
+        quality_.reset(int(r3d_.shadowQuality()), int(r3d_.lights.quality()), int(r3d_.materialQuality()));
     } catch (const std::exception& e) {
         error_ = e.what(); return false;
     }
@@ -2845,9 +2845,18 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             r3d_.setShadowQuality(ShadowQuality(quality_.shadows()));
             r3d_.lights.setQuality(aiverse::render::LightQuality(quality_.lights()));
             shadowQuality_ = boundShadowQuality_ = quality_.shadows();
-            // post effects follow: one tier down per governor step, but keep the cheap look (low)
+            if (quality_.materials() >= 0) {   // material tier (also the terrain shader tier) is part of the ladder
+                r3d_.setMaterialQuality(render::MaterialQuality(quality_.materials()));
+                matQuality_ = boundMatQuality_ = quality_.materials();
+            }
+            std::printf("[quality] %s: shadows %d lights %d materials %d (window %.1f ms, best %.1f ms, previous step %+.0f%%)\n",
+                        quality_.lastChangeDown() ? "down" : "up", quality_.shadows(), quality_.lights(),
+                        quality_.materials(), double(quality_.windowMeanMs()), double(quality_.bestFrameMs()),
+                        quality_.hasStepGain() ? double(quality_.lastStepGainPct()) : 0.0);
+            std::fflush(stdout);
+            // post effects follow: one tier down per applied governor step (back up with it), but keep the cheap look (low)
             if (!hostPostQuality_ && prismaBase_ != render::PrismaQuality::Off)
-                prisma_.setQuality(render::PrismaQuality(std::max(1, int(prismaBase_) - quality_.stepsDown())));
+                prisma_.setQuality(render::PrismaQuality(std::max(1, int(prismaBase_) - quality_.netStepsDown())));
         }
 
         if (!playback_ && (!hostFrozen || singleStep)) {
