@@ -14,6 +14,9 @@ struct SheetShape {
     }
 };
 inline float sheetSmooth(float x){x=std::clamp(x,0.f,1.f);return x*x*(3-2*x);}
+// Continuous octave activation. Integer levels retain authored tier amplitudes.
+inline float detailFade(float detail,float octave){return std::clamp(detail-octave,0.f,1.f);}
+inline float detailMix(float a,float b,float w){return a*(1-w)+b*w;}
 inline float sheetHash(int x,int y,int z){
     uint32_t n=uint32_t(x)*73856093u ^ uint32_t(y)*19349663u ^ uint32_t(z)*83492791u;
     n^=n>>16;n*=0x7feb352du;n^=n>>15;n*=0x846ca68bu;n^=n>>16;
@@ -32,7 +35,7 @@ inline float sheetNoise(float x,float y,float z){
 // x,z in normalized rotated local space; y in [-1,1]. The sheet is
 // an emissive band of finite thickness, not a billboard or a surface mesh.
 inline float sheetSupport(float x,float y,float z,float time,float phase,float taper,
-                          const SheetShape& s,unsigned detail,float vortex=0){
+                          const SheetShape& s,float detail,float vortex=0){
     if(std::abs(y)>=1)return 0;
     const float h=.5f*(y+1), w=1-taper*h;
     const float t=time*s.rise,adv=h*3.4f-t*.75f;
@@ -42,7 +45,7 @@ inline float sheetSupport(float x,float y,float z,float time,float phase,float t
     if(vortex>0&&detail>0){
         const float radial=x*x+z*z;
         const float roll=2*sheetNoise(radial*1.7f+phase,adv*1.6f,t*.23f)-1;
-        angle+=vortex*1.65f*sheetSmooth(h*2.5f)*roll;
+        angle+=detailFade(detail,0)*vortex*1.65f*sheetSmooth(h*2.5f)*roll;
     }
     const float cs=std::cos(angle),sn=std::sin(angle);
     const float u=cs*x+sn*z,v=-sn*x+cs*z;
@@ -50,16 +53,16 @@ inline float sheetSupport(float x,float y,float z,float time,float phase,float t
     const float q=(u-sway)/w;
     if(std::abs(q)>=1)return 0;
     float fold=s.folds*(.35f+.65f*h)*(2*sheetNoise(q*1.6f+phase,adv,.31f*t)-1);
-    if(detail>0)fold+=s.folds*.55f*h*(2*sheetNoise(q*3.7f+phase,adv*2.7f,.45f*t)-1);
-    if(detail>1)fold+=s.folds*.22f*h*(2*sheetNoise(q*8.1f+phase,adv*5.2f,.57f*t)-1);
-    if(detail>2)fold+=s.folds*.09f*h*(2*sheetNoise(q*17.f+phase,adv*11.f,.7f*t)-1);
+    if(detail>0)fold+=detailFade(detail,0)*s.folds*.55f*h*(2*sheetNoise(q*3.7f+phase,adv*2.7f,.45f*t)-1);
+    if(detail>1)fold+=detailFade(detail,1)*s.folds*.22f*h*(2*sheetNoise(q*8.1f+phase,adv*5.2f,.57f*t)-1);
+    if(detail>2)fold+=detailFade(detail,2)*s.folds*.09f*h*(2*sheetNoise(q*17.f+phase,adv*11.f,.7f*t)-1);
     // Finite-width reaction front: erode and pinch the band rather than
     // multiplying a uniformly glowing surface. The root stays connected.
-    const float tear=detail>0?s.breakup*sheetSmooth((h-.16f)*1.5f):0.f;
+    const float tear=detailFade(detail,0)*s.breakup*sheetSmooth((h-.16f)*1.5f);
     float coverage=1,thin=1;
     if(tear>0){
         const float pattern=sheetNoise(q*3.4f+phase,adv*3.2f,1.3f+t*.3f);
-        const float fine=detail>1?sheetNoise(q*8.2f+phase,adv*6.4f,2.1f+t*.5f):.5f;
+        const float fine=detail>1?detailMix(.5f,sheetNoise(q*8.2f+phase,adv*6.4f,2.1f+t*.5f),detailFade(detail,1)):.5f;
         const float front=.75f*pattern+.25f*fine;
         const float cut=sheetSmooth((front-.43f)*5.f);
         coverage=std::max(0.f,1-tear*1.65f*cut);
@@ -67,7 +70,7 @@ inline float sheetSupport(float x,float y,float z,float time,float phase,float t
     }
     if(vortex>0&&detail>0){
         const float grain=sheetNoise(q*4.3f+phase,adv*4.1f,t*.37f);
-        thin*=1-vortex*.58f*sheetSmooth((grain-.15f)*1.5f);
+        thin*=1-detailFade(detail,0)*vortex*.58f*sheetSmooth((grain-.15f)*1.5f);
     }
     const float band=std::abs(v-fold)/(s.thickness*(1-.5f*h)*thin);
     if(band>=1)return 0;
@@ -80,7 +83,7 @@ inline float sheetSupport(float x,float y,float z,float time,float phase,float t
 // Stretch remains within the authored vertical radius. Neck loss is a
 // procedural visibility transition, not a physical topology solver.
 inline float branchSupport(float x,float y,float z,float time,float seed,float taper,
-                           const SheetShape& s,unsigned detail,float vortex){
+                           const SheetShape& s,float detail,float vortex){
     if(std::abs(y)>=1)return 0;
     const float h=.5f*(y+1),adv=h*3.4f-time*s.rise*.75f;
     const float split=sheetSmooth((h-.28f)*2.1f);
@@ -95,6 +98,6 @@ inline float branchSupport(float x,float y,float z,float time,float seed,float t
     const float neck=sheetSmooth(1-std::abs(h-.64f)*11.f);
     const float pulse=sheetSmooth((sheetNoise(seed+71,adv*1.5f,3)-.45f)*3.f);
     const float gate=1-s.breakup*pulse*std::max(neck,.55f*tear);
-    return std::max(primary,secondary*split*gate);
+    return std::max(primary,secondary*split*gate*detailFade(detail,0));
 }
 } // namespace aiverse::spectra::functional
