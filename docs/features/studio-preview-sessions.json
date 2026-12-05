@@ -215,7 +215,8 @@
         "docs/agent-handoffs/studio-preview-sessions-stage5h-native-pad-consumers.md",
         "docs/agent-handoffs/studio-preview-sessions-stage5i-input-source-gate.md",
         "docs/agent-handoffs/studio-preview-sessions-stage5j-touch-ownership.md",
-        "docs/agent-handoffs/studio-preview-sessions-stage5k-transform-capture.md"
+        "docs/agent-handoffs/studio-preview-sessions-stage5k-transform-capture.md",
+        "docs/agent-handoffs/studio-preview-sessions-stage5l-capture-lifecycle.md"
       ]
     },
     "documentation": {
@@ -370,7 +371,8 @@
     "docs/agent-handoffs/studio-preview-sessions-stage5i-input-source-gate.md",
     "docs/agent-handoffs/studio-preview-sessions-stage5j-touch-ownership.md",
     "apps/studio-native/tests/StudioSessionTests.cpp",
-    "docs/agent-handoffs/studio-preview-sessions-stage5k-transform-capture.md"
+    "docs/agent-handoffs/studio-preview-sessions-stage5k-transform-capture.md",
+    "docs/agent-handoffs/studio-preview-sessions-stage5l-capture-lifecycle.md"
   ],
   "traits": {
     "editable": false,
