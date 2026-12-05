@@ -57,7 +57,7 @@ struct BvhWalkCycleOptions {
     bool lockToes = true;            // toe pivot after heel-off (needs BvhWalkLeg::sourceBall); false = ankle only
     // Seam: the loop end cross-fades over this time into the capture frames before the loop start, so
     // velocities match at the loop point (needs that much capture before the start; 0 = linear closure only).
-    float loopBlendSeconds = 0.f;
+    float loopBlendSeconds = 0.25f;
     // Posture levelling (optional, -1 = off). A capture's rest/T-pose frame rarely matches the
     // performer's neutral head and trunk carriage: deltas from it can leave the target leaning or
     // looking up. The cycle-mean forward lean of `trunkTop` (measured on its up axis, relative to the
@@ -72,6 +72,9 @@ struct BvhWalkCycleOptions {
     float trunkLeanDegrees = 3.f, gazePitchDegrees = 0.f;
     float stanceSpeed = 0.35f;       // source ankle speed below this (target leg lengths / s) = planted
     float stanceWindowSeconds = 0.025f;   // velocity / smoothing window of the stance detection
+    // Baked lock strength = min(1, stance weight / lockFullAt): a key that counts as planted (weight >= 0.5)
+    // is held fully; only the ramps below it blend (1 = lock strength equals the weight, the old behaviour).
+    float lockFullAt = 0.5f;
     std::string name = "mocap_walk";
 };
 
@@ -528,8 +531,16 @@ inline BvhWalkCycle retargetBvhWalkCycle(const BvhMotion& motion, const Model& m
         contacts.push_back({leg.ankle, {}, bindP[size_t(leg.ankle)].y});
         if (validNode(leg.ball)) contacts.push_back({leg.ball, {}, bindP[size_t(leg.ball)].y});
         else if (out.toeNode[size_t(side)] >= 0 && options.lockToes) {
-            const float3 local = out.toeLocal[size_t(side)];
-            contacts.push_back({leg.ankle, local, bindWorld[size_t(leg.ankle)].transformPoint(local).y});
+            // Ground level of the toe from the walk itself: the captured toe joint's lowest height relative
+            // to the ankle's lowest height over the loop (a rest/T-pose frame often stands on tiptoe or
+            // heels, and differently per foot), scaled; the ankle's ground level is its bind height.
+            const int st = sourceToe[size_t(side)], sa = motion.find(leg.sourceAnkle);
+            float toeLow = 1e30f, ankleLow = 1e30f;
+            for (int k = 0; k <= N; ++k) {
+                toeLow = std::min(toeLow, src[size_t(A + k)].pos[size_t(st)].y);
+                ankleLow = std::min(ankleLow, src[size_t(A + k)].pos[size_t(sa)].y);
+            }
+            contacts.push_back({leg.ankle, out.toeLocal[size_t(side)], bindP[size_t(leg.ankle)].y + (toeLow - ankleLow) * scale});
         }
     }
     std::vector<float> lift(size_t(N + 1));
@@ -705,19 +716,23 @@ inline BvhWalkCycle retargetBvhWalkCycle(const BvhMotion& motion, const Model& m
         if (options.lockStanceFeet)
             for (int side = 0; side < 2; ++side) {
                 const auto& leg = legs[size_t(side)];
-                const float wa = stanceWeight[size_t(side)][size_t(k % N)];
-                const float wt = toeLock[size_t(side)] ? toeWeight[size_t(side)][size_t(k % N)] : 0.f;
+                const float gain = 1.f / std::clamp(options.lockFullAt, 1e-3f, 1.f);
+                const float wa = std::min(1.f, stanceWeight[size_t(side)][size_t(k % N)] * gain);
+                const float wt = toeLock[size_t(side)] ? std::min(1.f, toeWeight[size_t(side)][size_t(k % N)] * gain) : 0.f;
                 if (wa <= 0 && wt <= 0) continue;
                 const float3 free = world[size_t(leg.ankle)].transformPoint({});
                 // Ankle target: the ankle plant, and/or the toe plant minus the current ankle -> toe offset
                 // (the foot keeps its world orientation, so the offset survives the IK).
+                // The ankle plant has priority (foot flat); the toe pivot takes over as the ankle lets go.
                 float3 target{}; float sum = 0;
                 if (wa > 0) { target = target + plant[size_t(side)][size_t(k)] * wa; sum += wa; }
-                if (wt > 0) {
+                const float toeShare = wt * (1.f - wa);
+                if (toeShare > 0) {
                     const int tn = out.toeNode[size_t(side)];
                     const float3 offset = world[size_t(tn)].transformPoint(out.toeLocal[size_t(side)]) - free;
-                    target = target + (toePlant[size_t(side)][size_t(k)] - offset) * wt; sum += wt;
+                    target = target + (toePlant[size_t(side)][size_t(k)] - offset) * toeShare; sum += toeShare;
                 }
+                if (!(sum > 0)) continue;
                 target = target * (1.f / sum);
                 const float weight = std::max(wa, wt);
                 target.y = free.y;   // vertical stays with the ground pass

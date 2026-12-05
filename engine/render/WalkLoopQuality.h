@@ -22,8 +22,8 @@
 namespace aiverse::render {
 
 struct WalkLoopQualityOptions {
-    float contactHeight = -1;        // model units above the floor that count as ground contact (<0: 2 % of the leg)
-    float floorY = 1e30f;            // floor height in model space (1e30: lowest bind ankle minus its contact offset)
+    float contactHeight = -1;        // model units above a contact's ground level that count as touching (<0: 1 % of the leg)
+    float floorY = 1e30f;            // bind height of the virtual heel / toe points (1e30: the lowest bind ankle)
     float plantedWeight = 0.5f;      // stance weight at or above which the leg counts as planted
     // Toe contact per leg (point `toeLocal` in node `toeNode`'s space, e.g. BvhWalkCycle::toeNode/toeLocal);
     // -1: the leg's ball joint, else a virtual toe a quarter leg length ahead of the ankle on the floor.
@@ -37,6 +37,7 @@ struct WalkLegQuality {
     float plantedSpeedMean = 0, plantedSpeedMax = 0;   // horizontal ankle speed while planted (units / s)
     float plantedDrift = 0;          // largest horizontal ankle distance from its plant-onset position (units)
     float skateDistance = 0;         // horizontal travel of contact points while on the ground, per loop (units)
+    float skateHeel = 0, skateToe = 0;   // the same split by contact point
     float skateSpeedMax = 0;         // fastest grounded contact point (units / s)
 };
 
@@ -163,19 +164,23 @@ inline WalkLoopQuality measureWalkLoop(const Model& model, const AnimClip& clip,
         for (const auto& leg : legs) if (valid(leg.ankle)) floorY = std::min(floorY, bindWorld[size_t(leg.ankle)].transformPoint({}).y);
         if (floorY > 1e29f) floorY = 0;
     }
-    const float contactHeight = options.contactHeight >= 0 ? options.contactHeight : 0.02f * std::max(legLength, 1e-3f);
+    const float contactHeight = options.contactHeight >= 0 ? options.contactHeight : 0.01f * std::max(legLength, 1e-3f);
     for (int side = 0; side < 2; ++side) {
         const BvhWalkLeg& leg = legs[size_t(side)];
         WalkLegQuality& lq = q.legs[size_t(side)];
         if (!valid(leg.ankle)) continue;
         const mat4 ankleBindInv = bindWorld[size_t(leg.ankle)].inverse();
         const float3 ankleBind = bindWorld[size_t(leg.ankle)].transformPoint({});
-        // Contact points rigid with the foot: a virtual heel under the ankle and the toe (given point, ball
-        // joint, or a virtual toe). Each counts as grounded within `contactHeight` of its own bind height
-        // (the level the ground pass keeps).
+        // Contact points rigid with the foot: a virtual heel behind the ankle and the toe (given point, ball
+        // joint, or a virtual toe). Each counts as touching the ground within `contactHeight` of its own
+        // lowest height over the loop (its ground level; independent of how the clip found the floor).
         struct Contact { int node; float3 local; float bindY; };
         std::vector<Contact> contacts;
-        const auto add = [&](int node, float3 local) { contacts.push_back({node, local, bindWorld[size_t(node)].transformPoint(local).y}); };
+        const auto add = [&](int node, float3 local) {
+            float low = 1e30f;
+            for (int k = 0; k <= N; ++k) low = std::min(low, W[size_t(k)][size_t(node)].transformPoint(local).y);
+            contacts.push_back({node, local, low});
+        };
         const float footReach = 0.25f * std::max(legLength, 1e-3f);
         {
             float3 heel = ankleBind - forward * (0.05f * std::max(legLength, 1e-3f)); heel.y = floorY;
@@ -207,12 +212,14 @@ inline WalkLoopQuality measureWalkLoop(const Model& model, const AnimClip& clip,
                 }
             }
             if (measure)
-                for (const Contact& c : contacts) {
+                for (size_t ci = 0; ci < contacts.size(); ++ci) {
+                    const Contact& c = contacts[ci];
                     const float3 c0 = W[size_t(k)][size_t(c.node)].transformPoint(c.local) + shift;
                     const float3 c1 = W[size_t(k + 1)][size_t(c.node)].transformPoint(c.local) + shift;
                     if (std::max(c0.y, c1.y) - c.bindY > contactHeight) continue;
                     const float d = length(horizontal(c1 - c0));
                     lq.skateDistance += d;
+                    (ci == 0 ? lq.skateHeel : lq.skateToe) += d;
                     lq.skateSpeedMax = std::max(lq.skateSpeedMax, d / dt);
                 }
         }
