@@ -140,6 +140,7 @@ def install(project, payloads, copies):
     originals = {rel: (root / rel).read_bytes() for rel in old_paths}
     created = []
     updated = []
+    made_dirs = []  # directories this install created, removed again on rollback
     with tempfile.TemporaryDirectory(prefix='.wc3-install-', dir=str(root)) as tmp:
         stage = Path(tmp)
         for rel, doc in payloads.items():
@@ -155,7 +156,10 @@ def install(project, payloads, copies):
             newfiles = sorted(set(payloads) - old_paths) + sorted(copies)
             for rel in newfiles:
                 target = _within(root, rel)
+                missing = [p for p in [target.parent, *target.parent.parents]
+                           if p != root and root in p.parents and not p.exists()]
                 target.parent.mkdir(parents=True, exist_ok=True)
+                made_dirs.extend(sorted(missing, key=lambda p: len(p.parts)))
                 with target.open('xb') as dst:
                     created.append(target)  # cleanup even if copying this file fails
                     with (stage / rel).open('rb') as src:
@@ -169,6 +173,11 @@ def install(project, payloads, copies):
                 (root / rel).write_bytes(originals[rel])
             for path in reversed(created):
                 path.unlink(missing_ok=True)
+            for path in reversed(made_dirs):
+                try:
+                    path.rmdir()  # only empty directories; user files are never removed
+                except OSError:
+                    pass
             raise
 
 
