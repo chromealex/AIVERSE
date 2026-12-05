@@ -1186,15 +1186,7 @@ void registerSpectraGraphOps(Workspace& ws) {
             ok=n && (action=="removeTypedField"?spectra::removeTypedField(*n,key,error):
                                                  spectra::applyTypedField(*n,key,p["value"],error));
         } else if(action=="replaceFunctionalProperties") {
-            Json candidate=graph;
-            auto* n=spectra::authoring::node(candidate,p.getStr("node"));
-            if(!n||n->getStr("type")!="FunctionalVolumeOutput"||!p["value"].isObject()){ok=false;error="Select a functional output and provide asset properties";}
-            else {
-                n->set("properties",p["value"]);
-                spectra::functional::SceneFunctionalAsset asset;
-                ok=spectra::functional::compileFunctionalGraph(candidate,Json::object(),asset,error);
-                if(ok)graph=std::move(candidate);
-            }
+            ok=spectra::functional::replaceFunctionalProperties(graph,p.getStr("node"),p["value"],error);
         } else if(action=="setProperty") {
             Json* n=spectra::authoring::node(graph,p.getStr("node"));
             if(!n || !p.has("value"))ok=false;
