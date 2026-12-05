@@ -71,6 +71,17 @@ int main() {
     gate.particlesDrawn(true);check(gate.ready());
     gate.begin(false);check(!gate.ready());
     gate.gasDrawn(true);check(gate.ready());
+    check(parseEmissionEffectAddress("emission-effect:123")==123);
+    check(!parseEmissionEffectAddress("emission-effect:0"));
+    check(!parseEmissionEffectAddress("emission-effect:01"));
+    check(!parseEmissionEffectAddress("gpu-effect:123"));
+    const std::string emissionJson=R"({"publication":"123","version":"2","burstsPerSecond":30,"particleLifetime":2.5,"particleSpeed":12})";
+    auto emission=parseEmissionCandidate(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(emissionJson.data()),emissionJson.size()));
+    check(emission&&emission->publication==123&&emission->version==2&&emission->value==LiveGraphEmission{30,2.5f,12});
+    check((LiveGraphEmission{0,.01f,0}).valid());
+    check(!(LiveGraphEmission{121,1,1}).valid());
+    check(!(LiveGraphEmission{10,0,1}).valid());
+    check(!(LiveGraphEmission{10,1,501}).valid());
     check(aiverse::spectra::ComputeParticles::validLiveVolumeAppearance({}));
     check(aiverse::spectra::ComputeParticles::validLiveVolumeAppearance({{.5f,.2f,1.f,0.f},1.f}));
     check(!aiverse::spectra::ComputeParticles::validLiveVolumeAppearance({{1,1,1,1},2.f}));

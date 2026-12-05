@@ -73,3 +73,7 @@ Use the optional 56-byte expanded record only for pool source metadata; do not o
 
 ### Coupled gas/particle LivePatch
 Use one volume-effect publication for the complete eligible pair. VolumeInstance owns the optical value; SceneVolumeWorld passes it to the dedicated particle graph at draw only. Do not edit drag/deposit, fields, particles or clocks. Keep size=1, reject unsupported/depth-mismatched paths. Verify gas and particle contributions (including detached depth) after edit and neutral rollback, even when the HDR contributor is omitted. See LivePatch Stage 16; native acceptance/catalog verification pending.
+
+
+### Future-birth graph pool emission LivePatch
+Use emission-effect:PUBLICATION from MARKUP, exact emission version and bounded absolute rate, lifetime, speed. Apply source-local override; do not redefine or restart graph, reset scheduler carries, mutate group desc, or overwrite existing/queued seeds. Host slot ages follow seed lifetime, GPU allocation estimate stays conservative and ordered. Size/appearance are separate. No simulation step during preview; future changes are visible after accept/resume. See LivePatch Stage 17; native acceptance/catalog verification pending.

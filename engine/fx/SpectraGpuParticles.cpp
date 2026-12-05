@@ -708,8 +708,11 @@ bool ComputeParticles::setProgramParameter(uint32_t slot,float value,
     }
     return true;
 }
-bool ComputeParticles::burstAt(fx::float3 position,fx::float3 direction,fx::float4 tint,uint64_t sourceToken) {
+bool ComputeParticles::burstAt(fx::float3 position,fx::float3 direction,fx::float4 tint,uint64_t sourceToken,const fx::LiveGraphEmission* birthOverride) {
     if(!initialized_||desc_.quality==fx::FxQuality::Off||!finite(position)||!finite(direction)||!finite(tint))return false;
+    if(birthOverride&&(!sourceToken||!gpuActive()||!birthOverride->valid()))return false;
+    const float birthLife=birthOverride?birthOverride->particleLifetime:desc_.lifetime;
+    const float birthSpeed=birthOverride?birthOverride->particleSpeed:desc_.speed;
     const float length=render::length(direction);
     const fx::float3 normal=length>1e-5f?direction*(1.0f/length):fx::float3{0,1,0};
     if(backend_==ComputeBackend::Cpu) {
@@ -741,7 +744,7 @@ bool ComputeParticles::burstAt(fx::float3 position,fx::float3 direction,fx::floa
         for(uint32_t n=0;n<desc_.burst;++n){
             ParticleState particle{};
             particle.positionAge={position.x,position.y,position.z,0};
-            particle.velocityLife={normal.x*desc_.speed,normal.y*desc_.speed,normal.z*desc_.speed,desc_.lifetime};
+            particle.velocityLife={normal.x*birthSpeed,normal.y*birthSpeed,normal.z*birthSpeed,birthLife};
             particle.tint={tint.x,tint.y,tint.z,tint.w};particle.size={desc_.size,0,0,0};
             if(shaderBirthSeedEnabled_){
                 particle.size.y=float(shaderBirthSeed_&0xffffu);particle.size.z=float(shaderBirthSeed_>>16);
@@ -760,13 +763,13 @@ bool ComputeParticles::burstAt(fx::float3 position,fx::float3 direction,fx::floa
     }
     for(uint32_t n=0;n<desc_.burst;++n) {
         const uint32_t slot=freeSlots_.back();freeSlots_.pop_back();
-        ages_[slot]=desc_.lifetime;
+        ages_[slot]=birthLife;
         activePages_.insert(slot);
         if(hostGraphTokens_&&slotSourceTokens_[slot]!=sourceToken)hostGraphTokensDirty_=true;
         slotSourceTokens_[slot]=sourceToken;
         ParticleState particle{};
         particle.positionAge={position.x,position.y,position.z,0};
-        particle.velocityLife={normal.x*desc_.speed,normal.y*desc_.speed,normal.z*desc_.speed,desc_.lifetime};
+        particle.velocityLife={normal.x*birthSpeed,normal.y*birthSpeed,normal.z*birthSpeed,birthLife};
         particle.tint={tint.x,tint.y,tint.z,tint.w};
         particle.size={desc_.size,0,0,0};
         if(shaderBirthSeedEnabled_) {
@@ -1524,7 +1527,15 @@ bool ComputeParticles::stepGpuAllocated(float dt){
     gpuAllocationSubmitted_|=count!=0;
     if(count){
         ++gpuBirthEpoch_;gpuEmptyProven_=false;gpuIdleSteps_=0;gpuCompactTarget_=0;
-        gpuBirthEstimates_.push_back({gpuAllocationClock_+desc_.lifetime,count});
+        // Per-source birth lifetimes can differ inside one GPU submission.
+        // Conservatively retain the whole batch until its longest seed
+        // expires, and keep the expiry queue ordered across later batches.
+        float longest=0.f;
+        for(uint32_t i=0;i<count;++i)longest=std::max(longest,pendingStates_[i].velocityLife.w);
+        const double expires=gpuAllocationClock_+longest;
+        const auto at=std::upper_bound(gpuBirthEstimates_.begin(),gpuBirthEstimates_.end(),expires,
+            [](double t,const BirthEstimate& entry){return t<entry.expires;});
+        gpuBirthEstimates_.insert(at,{expires,count});
         gpuEstimatedBirths_+=count;stats_.gpuAllocationRequests+=count;
     }
     gpuAllocationClock_+=dt;

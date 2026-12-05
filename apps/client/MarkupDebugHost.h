@@ -474,6 +474,7 @@ private:
             *text+="Ready-made textures: Kind Texture, same target and exact publication/version; LPIMG1 binary packet via tools/agent_bridge/pack_texture.py, outer payload_base64. Opaque PBR only; PNG (JPEG for color/emissive), equal square 8..1024, 8 MiB encoded and 4 Mi texels aggregate. See docs/livepatch.md.\n";
             *text+="ShaderGraph correction: Kind ShaderGraph; same material target and exact publication/version; payload {publication,version,graph}; material-domain Shader Graph v1, <=48 nodes, <=4 base texture samples, fragment outputs color, roughness, metallic, occlusion, emission, normal. Existing opaque PBR or compatible graph only; no external texture dependencies, vertex outputs or custom shader source. See docs/livepatch.md.\n";
             *text+="SPECTRAFX correction: Kind Effect; target effect:ID from active CPU billboard list or gpu-effect:PUBLICATION from dedicated GPU/twin or shared GPU source list; JSON {publication,version,tint,size}, exact decimal-string identity, absolute RGBA multipliers [0,1] and size [0.25,4]. Whole eligible effect, render-only, not emission or simulation; shared plain GPU billboard sources supported; graph GPU/CPU-owned procedural, expanded and compatible custom-material sources are listed with sizeFixed=true (size must equal 1, exact particle count unknown). No crystals, trails, lights or meshes. Gas volumes and eligible coupled gas/particle pairs: target volume-effect:PUBLICATION from volume list; same payload, size must equal 1, one optical tint/opacity applied to both contributions of a coupled pair; no grid, particle or coupling changes. Independent volumetric particle graphs: volume-particle-effect:PUBLICATION, same payload, size=1, optical tint/opacity only. See docs/livepatch.md.\n";
+            *text+="Emission: Kind Effect, emission-effect:PUBLICATION, exact JSON {publication,version,burstsPerSecond,particleLifetime,particleSpeed}. Absolute rate [0,120], lifetime [.01,60] seconds, speed [0,500]. Future births only; unchanged paused image, no graph/VM replacement or existing particle change.\n";
         }
 #endif
         return text;
@@ -642,6 +643,8 @@ private:
                 }
                 if(patchSession_.phase()==livepatch::Phase::Preview&&patchSession_.staged()) {
                     ImGui::TextUnformatted("LivePatch preview active. Game remains paused.");
+                    if(livepatch::parseEmissionEffectAddress(patchSession_.staged()->target))
+                        ImGui::TextWrapped("Future births only. Paused frame is unchanged; accept and resume to see emission changes.");
                     if(patchPreviewCaptured_&&!refreshRequested_&&!refreshShot_&&ImGui::Button("Accept patch")) {
                         patchAction_=PatchAction::Accept;patchActionId_=patchSession_.staged()->patchId;
                     }

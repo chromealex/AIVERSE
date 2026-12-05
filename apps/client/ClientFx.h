@@ -152,6 +152,15 @@ public:
     bool publishVolumeParticleLiveAppearance(uint64_t publication,uint64_t version,const fx::LiveFxAppearance& value) {
         return graphVolumetricParticles_.publishLiveAppearance(publication,version,value);
     }
+    std::vector<fx::LiveGraphEmissionTarget> liveEmissionTargets()const{
+        return graphPoolResetPending_?std::vector<fx::LiveGraphEmissionTarget>{}:graphPool_.liveEmissionTargets();
+    }
+    std::optional<fx::LiveGraphEmissionTarget> liveEmissionTarget(uint64_t publication)const{
+        return graphPoolResetPending_?std::nullopt:graphPool_.liveEmissionTarget(publication);
+    }
+    bool publishLiveEmission(uint64_t publication,uint64_t version,const fx::LiveGraphEmission& value){
+        return !graphPoolResetPending_&&graphPool_.publishLiveEmission(publication,version,value);
+    }
     // This host owns particle GPU buffers/atlas AND separate sprite cache.
     // The particle batches only borrow sprite textures from this cache.
     render::GpuOwnedMemoryStats ownedGpuMemoryStats() const {

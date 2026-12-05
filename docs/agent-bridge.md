@@ -142,3 +142,7 @@ Existing graph source gpu-effect:PUBLICATION now covers eligible expanded billbo
 
 ## Stage 17 — Coupled gas/particle proposals
 MARKUP volume-effect:PUBLICATION now identifies eligible coupled pairs using a single optical appearance revision for both render contributions. Same authenticated paused preview/accept/rollback and size=1; both contributions must draw before verified capture. No changes to coupling physics. See LivePatch Stage 16. Native acceptance pending.
+
+
+## Stage 18 — Graph pool emission proposals
+MARKUP exports emission-effect:PUBLICATION with exact emission version and absolute rate/lifetime/speed. Existing authenticated Effect transaction; only future births change. Current paused screenshot remains unchanged by design. Accept/resume to observe new births; rollback preserves the scheduler and current particles. Full graph migration pending. See LivePatch Stage 17.

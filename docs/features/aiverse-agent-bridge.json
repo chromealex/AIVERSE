@@ -35,7 +35,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 9: authenticated Effect proposals select resident CPU billboard appearance, exact target identity, common preview/rollback and receipt; Stage 10 adds dedicated GPU/twin billboard publication targets; Stage 11 adds independent gas volume optical targets; Stage 12 adds per-source shared GPU billboard targets; Stage 13 adds independent volumetric particle graph optical targets; Stage 14 adds GPU-owned procedural graph pool source optical targets; Stage 15 adds CPU-owned procedural graph pool source optical targets; Stage 16 adds expanded/generated material graph pool optical targets; Stage 17 adds coupled gas/particle optical targets with one revision and draw verification; full graph edits pending.",
+      "note": "Stage 9: authenticated Effect proposals select resident CPU billboard appearance, exact target identity, common preview/rollback and receipt; Stage 10 adds dedicated GPU/twin billboard publication targets; Stage 11 adds independent gas volume optical targets; Stage 12 adds per-source shared GPU billboard targets; Stage 13 adds independent volumetric particle graph optical targets; Stage 14 adds GPU-owned procedural graph pool source optical targets; Stage 15 adds CPU-owned procedural graph pool source optical targets; Stage 16 adds expanded/generated material graph pool optical targets; Stage 17 adds coupled gas/particle optical targets with one revision and draw verification; Stage 18 adds future-birth graph pool emission parameter targets; full graph migration pending.",
       "evidence": []
     },
     "architecture": {

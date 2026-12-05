@@ -9,6 +9,7 @@
 
 #include "ParticleSystem.h"
 #include "FxLiveAppearance.h"
+#include "FxLiveEmission.h"
 #include "SpectraVolumetricParticleGraph.h"
 #include "SpectraGpuCheckpoint.h"
 #include "SpectraCheckpointExport.h"
@@ -233,7 +234,9 @@ public:
     bool resetGpuAllocationSeed(uint32_t seed);
     bool resetGpuShaderSeed(uint32_t seed);
     bool burstAt(fx::float3 position, fx::float3 direction = {0,1,0},
-                 fx::float4 tint = {1,1,1,1},uint64_t sourceToken=0);
+                 fx::float4 tint = {1,1,1,1},uint64_t sourceToken=0,
+                 const fx::LiveGraphEmission* birthOverride=nullptr);
+    fx::LiveGraphEmission authoredBirth(float rate)const noexcept{return {rate,desc_.lifetime,desc_.speed};}
     // Renderer-only source token. 0 means unowned one-shot particles.
     // Cancel pending births and queue an ordered GPU kill for submitted slots.
     // Slots cannot be reused until the next successful GPU step submission.

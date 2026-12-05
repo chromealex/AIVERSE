@@ -2,6 +2,7 @@
 #include "LivePatchSession.h"
 #include "engine/data/Json.h"
 #include "engine/fx/FxLiveAppearance.h"
+#include "engine/fx/FxLiveEmission.h"
 #include "engine/view/LiveAppearanceMaterialTarget.h"
 #include <charconv>
 #include <functional>
@@ -59,18 +60,50 @@ inline std::optional<EffectCandidate> parseEffectCandidate(std::span<const uint8
         return EffectCandidate{publication,version,a};
     }catch(...){return {};}
 }
+inline std::optional<uint64_t> parseEmissionEffectAddress(std::string_view s)noexcept{
+    return parsePublishedEffectAddress(s,"emission-effect:");
+}
+struct EmissionCandidate {uint64_t publication=0,version=0;fx::LiveGraphEmission value;};
+inline std::optional<EmissionCandidate> parseEmissionCandidate(std::span<const uint8_t> bytes){
+    if(bytes.empty()||bytes.size()>4096)return {};
+    try{
+        const auto j=Json::parse(std::string(reinterpret_cast<const char*>(bytes.data()),bytes.size()));
+        if(!j.isObject()||j.size()!=5)return {};
+        const auto publication=view::parseAppearanceIdentity(j.getStr("publication"));
+        const auto version=view::parseAppearanceIdentity(j.getStr("version"));
+        if(!publication||!version||version>UINT64_MAX-2)return {};
+        const auto read=[&](const char* key,double low,double high,float& result){
+            const auto& field=j[key];if(!field.isNumber())return false;
+            const double n=field.toDouble();
+            if(!std::isfinite(n)||n<low||n>high)return false;
+            result=float(n);return true;
+        };
+        fx::LiveGraphEmission value;
+        if(!read("burstsPerSecond",0,120,value.burstsPerSecond)||
+           !read("particleLifetime",.01,60,value.particleLifetime)||
+           !read("particleSpeed",0,500,value.particleSpeed)||!value.valid())return {};
+        return EmissionCandidate{publication,version,value};
+    }catch(...){return {};}
+}
 class EffectAdapter final : public Adapter {
 public:
     using Begin=std::function<std::unique_ptr<PreparedPatch>(int,const EffectCandidate&)>;
     using BeginGpu=std::function<std::unique_ptr<PreparedPatch>(uint64_t,const EffectCandidate&)>;
-    explicit EffectAdapter(Begin begin,BeginGpu gpu={},BeginGpu volume={},BeginGpu volumeParticle={}):begin_(std::move(begin)),gpu_(std::move(gpu)),volume_(std::move(volume)),volumeParticle_(std::move(volumeParticle)){}
+    using BeginEmission=std::function<std::unique_ptr<PreparedPatch>(uint64_t,const EmissionCandidate&)>;
+    explicit EffectAdapter(Begin begin,BeginGpu gpu={},BeginGpu volume={},BeginGpu volumeParticle={},BeginEmission emission={}):begin_(std::move(begin)),gpu_(std::move(gpu)),volume_(std::move(volume)),volumeParticle_(std::move(volumeParticle)),emission_(std::move(emission)){}
     bool supports(Kind kind,std::string_view target)const noexcept override {
         return kind==Kind::Effect&&(parseEffectAddress(target).has_value()||(gpu_&&parseGpuEffectAddress(target).has_value())||
                                    (volume_&&parseVolumeEffectAddress(target).has_value())||
-                                   (volumeParticle_&&parseVolumeParticleEffectAddress(target).has_value()));
+                                   (volumeParticle_&&parseVolumeParticleEffectAddress(target).has_value())||
+                                   (emission_&&parseEmissionEffectAddress(target).has_value()));
     }
     std::unique_ptr<PreparedPatch> prepare(const Envelope& e,std::span<const uint8_t> bytes)override {
         if(e.kind!=Kind::Effect)return {};
+        if(const auto id=parseEmissionEffectAddress(e.target);id){
+            const auto candidate=parseEmissionCandidate(bytes);
+            if(!emission_||!candidate||candidate->publication!=*id)return {};
+            return emission_(*id,*candidate);
+        }
         const auto candidate=parseEffectCandidate(bytes);
         if(!candidate)return {};
         if(const auto id=parseEffectAddress(e.target);id&&begin_)return begin_(*id,*candidate);
@@ -82,5 +115,6 @@ public:
 private:
     Begin begin_;
     BeginGpu gpu_,volume_,volumeParticle_;
+    BeginEmission emission_;
 };
 } // namespace aiverse::livepatch

@@ -427,6 +427,7 @@ bool GpuPoolWorld::retireSource(PoolSourceId id) {
     source->effectName.clear();source->bindingRevision=0;
     source->values={};source->token=0;source->cpuHandles.clear();
     source->appearance.reset();source->emitted=source->appearancePending=false;
+    source->emissionConfigured=false;source->emissionOverride.reset();
     source->continuous={};source->transformAttached=false;
     if(!source->exhausted)freeSourceSlots_.push_back(id.slot);
     if(stats_.activeSources>0)--stats_.activeSources;
@@ -495,6 +496,8 @@ bool GpuPoolWorld::configureContinuous(PoolSourceId id,
        emission.metresPerBurst<0 || emission.metresPerBurst>1.0e5f ||
        emission.lifetimeSeconds<0 || emission.lifetimeSeconds>86400 ||
        emission.maxBurstsPerFrame<1 || emission.maxBurstsPerFrame>64)return false;
+    if(source->emissionVersion==UINT64_MAX)return false;
+    ++source->emissionVersion;source->emissionOverride.reset();source->emissionConfigured=true;
     source->continuous=emission;
     source->accumulatedRate=source->accumulatedDistance=source->elapsed=0;
     source->lastStepPosition=source->position;
@@ -525,7 +528,8 @@ bool GpuPoolWorld::emitSource(PoolSourceId id,fx::float3 position,
     const auto values=source.values;
     fx::FxHandle cpuHandle{};
     const bool emitted=burstImpl(source.effectName,position,direction,tint,
-                                  &values,source.token,&cpuHandle);
+                                  &values,source.token,&cpuHandle,
+                                  source.emissionOverride?&*source.emissionOverride:nullptr);
     if(emitted&&source.gpu)source.emitted=true;
     if(emitted && !source.gpu && cpuHandle.valid()) {
         // Drop handles whose instances finished (no particles left) so a
@@ -553,7 +557,7 @@ bool GpuPoolWorld::burst(const std::string& effectName,fx::float3 position,
 bool GpuPoolWorld::burstImpl(const std::string& effectName,fx::float3 position,
                             fx::float3 direction,fx::float4 tint,
                             const std::array<float,8>* sourceParams,
-                            uint64_t sourceToken,fx::FxHandle* cpuHandle) {
+                            uint64_t sourceToken,fx::FxHandle* cpuHandle,const fx::LiveGraphEmission* birthOverride) {
     const auto it=bindings_.find(effectName);
     if(!initialized_||presentationBlocked()||!frameOpen_||stepped_||
        it==bindings_.end()||
@@ -589,6 +593,7 @@ bool GpuPoolWorld::burstImpl(const std::string& effectName,fx::float3 position,
         }
     }
     bool ok=false;
+    if(birthOverride&&(!binding.gpu||!sourceToken||!birthOverride->valid()))return false;
     if(binding.gpu) {
         ComputeParticles& particles=*gpuGroups_[binding.gpuIndex].particles;
         ok=true;
@@ -602,7 +607,7 @@ bool GpuPoolWorld::burstImpl(const std::string& effectName,fx::float3 position,
                     break;
                 }
         }
-        if(ok)ok=particles.burstAt(position,direction,tint,sourceToken);
+        if(ok)ok=particles.burstAt(position,direction,tint,sourceToken,birthOverride);
         if(!ok && reason_.empty())reason_=particles.reason();
     } else {
         const fx::FxHandle handle=cpu_.playWithProgramParameters(
@@ -744,7 +749,8 @@ void GpuPoolWorld::tickContinuous(float dt) {
             source.lastStepPosition=source.position;
             continue;
         }
-        const auto& cfg=source.continuous;
+        auto cfg=source.continuous;
+        if(source.emissionOverride)cfg.burstsPerSecond=source.emissionOverride->burstsPerSecond;
         if(cfg.burstsPerSecond<=0.f && cfg.metresPerBurst<=0.f) {
             source.lastStepPosition=source.position;
             continue;
@@ -923,6 +929,45 @@ bool GpuPoolWorld::publishLiveAppearance(uint64_t publication,uint64_t version,c
     }
     return false;
 }
+std::optional<fx::LiveGraphEmissionTarget> GpuPoolWorld::emissionTarget(const Source& source)const {
+    if(!initialized_||presentationBlocked()||!source.active||source.paused||
+       !source.gpu||!source.transformAttached||!source.emissionConfigured||
+       !source.appearance.publication()||source.gpuIndex>=gpuGroups_.size())return {};
+    const auto binding=bindings_.find(source.effectName);
+    if(binding==bindings_.end()||binding->second.revision!=source.bindingRevision)return {};
+    const auto& group=gpuGroups_[source.gpuIndex];
+    if(!group.live()||!group.stepOk||!group.particles->gpuActive())return {};
+    const auto value=source.emissionOverride.value_or(group.particles->authoredBirth(source.continuous.burstsPerSecond));
+    if(!value.valid())return {};
+    return fx::LiveGraphEmissionTarget{source.appearance.publication(),source.emissionVersion,value,source.effectName};
+}
+std::vector<fx::LiveGraphEmissionTarget> GpuPoolWorld::liveEmissionTargets(size_t limit)const {
+    std::vector<fx::LiveGraphEmissionTarget> result;
+    for(const auto& source:sources_)if(auto t=emissionTarget(source))result.push_back(std::move(*t));
+    std::sort(result.begin(),result.end(),[](const auto& a,const auto& b){return a.publication<b.publication;});
+    if(result.size()>limit)result.resize(limit);
+    return result;
+}
+std::optional<fx::LiveGraphEmissionTarget> GpuPoolWorld::liveEmissionTarget(uint64_t publication)const {
+    if(!publication)return {};
+    for(const auto& source:sources_)if(source.appearance.publication()==publication)return emissionTarget(source);
+    return {};
+}
+bool GpuPoolWorld::publishLiveEmission(uint64_t publication,uint64_t version,const fx::LiveGraphEmission& value) {
+    if(frameOpen_||!publication||!value.valid()||version==UINT64_MAX)return false;
+    for(auto& source:sources_)if(source.appearance.publication()==publication){
+        const auto old=emissionTarget(source);
+        if(!old||old->version!=version)return false;
+        // Neutral restoration removes the override rather than freezing
+        // a copy of the authored defaults. No scheduler carry/pose/elapsed
+        // or already queued particle/parameter state is modified.
+        const auto authored=gpuGroups_[source.gpuIndex].particles->authoredBirth(source.continuous.burstsPerSecond);
+        if(value==authored)source.emissionOverride.reset();
+        else source.emissionOverride=value;
+        ++source.emissionVersion;return true;
+    }
+    return false;
+}
 bool GpuPoolWorld::liveAppearanceFrameReady() const noexcept {
     for(const auto& source:sources_)if(source.active&&source.appearancePending)return false;
     return true;
@@ -1036,6 +1081,7 @@ bool GpuPoolWorld::resetForRollback() {
         source.effectName.clear();source.bindingRevision=0;
         source.values={};source.token=0;source.cpuHandles.clear();
         source.appearance.reset();source.emitted=source.appearancePending=false;
+        source.emissionConfigured=false;source.emissionOverride.reset();
         source.continuous={};source.transformAttached=false;
         if(!source.exhausted)freeSourceSlots_.push_back(i);
     }

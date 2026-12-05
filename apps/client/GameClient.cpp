@@ -1970,6 +1970,8 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
                 return prepareLivePatchEffect(publication,candidate,livepatch::EffectOwner::Volume);
             },[this](uint64_t publication,const livepatch::EffectCandidate& candidate){
                 return prepareLivePatchEffect(publication,candidate,livepatch::EffectOwner::VolumeParticle);
+            },[this](uint64_t publication,const livepatch::EmissionCandidate& candidate){
+                return prepareLivePatchEmission(publication,candidate);
             });
 #endif
     if(kind!=livepatch::Kind::Material)return {};
@@ -2025,6 +2027,38 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchEffect(
                 kind==EffectOwner::Gpu?fx_.publishGpuLiveAppearance(id,old.version+1,old.appearance):
                 fx_.particles().publishLiveAppearance(int(id),old.publication,old.version+1,old.appearance);
             return ok?Mutation::Done:Mutation::Unchanged;
+        },
+        [this]{livePatchAppearanceActive_=false;});
+    livePatchAppearanceActive_=true;
+    return transaction;
+#endif
+}
+
+std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchEmission(
+        uint64_t publication,const livepatch::EmissionCandidate& candidate){
+#if defined(AIVERSE_CLIENT_NO_FX)
+    (void)publication;(void)candidate;return {};
+#else
+    using namespace livepatch;
+    if(!canRenderPausedPresentation()||!dev_||!dev_->gpuHealthy()||
+       !gpuDeviceLease_.validFor(*dev_)||runtimeTextureTask_||livePatchAppearanceActive_||
+       !publication||publication!=candidate.publication||!candidate.value.valid())return {};
+    const auto old=fx_.liveEmissionTarget(publication);
+    if(!old||old->version!=candidate.version||old->version>UINT64_MAX-2)return {};
+    auto* const owner=sim_.get();const auto tick=owner->tick();
+    auto safe=[this,owner,tick]{
+        return livePatchAppearanceActive_&&sim_.get()==owner&&sim_->tick()==tick&&
+            canRenderPausedPresentation()&&dev_&&dev_->gpuHealthy()&&gpuDeviceLease_.validFor(*dev_);
+    };
+    auto transaction=std::make_unique<TexturePreparation>(
+        [safe]{return safe()?Preparation::Ready:Preparation::Failed;},
+        [this,publication,candidate,safe]{
+            if(!safe())return Mutation::Unchanged;
+            return fx_.publishLiveEmission(publication,candidate.version,candidate.value)?Mutation::Done:Mutation::Unchanged;
+        },
+        [this,publication,old=*old,safe]{
+            if(!safe())return Mutation::Unchanged;
+            return fx_.publishLiveEmission(publication,old.version+1,old.value)?Mutation::Done:Mutation::Unchanged;
         },
         [this]{livePatchAppearanceActive_=false;});
     livePatchAppearanceActive_=true;
@@ -2291,6 +2325,19 @@ std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,con
     for(const auto& effect:volumeEffects)appendEffect(effect,livepatch::EffectOwner::Volume);
     if(!volumeParticles.empty())out+="\nLivePatch independent volumetric particle graphs (optical tint/opacity, size=1; particle count estimated, visibility not certified):\n";
     for(const auto& effect:volumeParticles)appendEffect(effect,livepatch::EffectOwner::VolumeParticle);
+    const auto emissions=fx_.liveEmissionTargets();
+    if(!emissions.empty())out+="\nLivePatch graph emission targets (future births only; paused screenshot is unchanged by design):\n";
+    for(const auto& target:emissions){
+        Json row=Json::object();
+        row.set("publication",Json::string(std::to_string(target.publication)));
+        row.set("version",Json::string(std::to_string(target.version)));
+        row.set("name",Json::string(target.name.substr(0,128)));
+        row.set("burstsPerSecond",Json::number(double(target.value.burstsPerSecond),9));
+        row.set("particleLifetime",Json::number(double(target.value.particleLifetime),9));
+        row.set("particleSpeed",Json::number(double(target.value.particleSpeed),9));
+        out+="emission-effect:"+std::to_string(target.publication)+" "+row.dump(-1)+"\n";
+        ++count;
+    }
 #endif
     if(!count)return {};
     return out;

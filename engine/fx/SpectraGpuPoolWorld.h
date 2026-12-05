@@ -265,6 +265,9 @@ public:
     std::vector<fx::LiveFxTarget> liveAppearanceTargets(size_t limit=24) const;
     std::optional<fx::LiveFxTarget> liveAppearanceTarget(uint64_t publication) const;
     bool publishLiveAppearance(uint64_t publication,uint64_t version,const fx::LiveFxAppearance& value);
+    std::vector<fx::LiveGraphEmissionTarget> liveEmissionTargets(size_t limit=24)const;
+    std::optional<fx::LiveGraphEmissionTarget> liveEmissionTarget(uint64_t publication)const;
+    bool publishLiveEmission(uint64_t publication,uint64_t version,const fx::LiveGraphEmission& value);
     // Replay the already-published view/record stream, without opening a
     // normal frame, ticking sources, flushing children or stepping compute.
     bool drawPrepared(const fx::FxFog& fog={},render::Renderer3D* renderer=nullptr);
@@ -353,6 +356,9 @@ private:
         size_t cpuHandlePruneAt=64; // amortized pruning of finished handles
         fx::LiveGpuFxAppearanceState appearance;
         bool emitted=false,appearancePending=false;
+        bool emissionConfigured=false;
+        uint64_t emissionVersion=1;
+        std::optional<fx::LiveGraphEmission> emissionOverride;
     };
     struct Group {
         std::string key;
@@ -370,6 +376,7 @@ private:
         std::shared_ptr<GpuCollisionBatch> collisionInbox{}; // one completed batch, weak callback lease
     };
     std::optional<fx::LiveFxTarget> liveTarget(const Source& source) const;
+    std::optional<fx::LiveGraphEmissionTarget> emissionTarget(const Source& source)const;
     bool drawPublishedGroups(const fx::FxFog& fog);
     void retireUnusedGroups();
     bool defineCompiled(const std::string& name,const fx::EffectDef& effect,
@@ -382,7 +389,7 @@ private:
     bool burstImpl(const std::string& effectName,fx::float3 position,
                    fx::float3 direction,fx::float4 tint,
                    const std::array<float,8>* sourceParams,uint64_t sourceToken,
-                   fx::FxHandle* cpuHandle);
+                   fx::FxHandle* cpuHandle,const fx::LiveGraphEmission* birthOverride=nullptr);
     void tickContinuous(float dt);
     void recountBindings();
     Source* getSource(PoolSourceId source);
