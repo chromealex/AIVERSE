@@ -5,6 +5,7 @@
 //   sun (Lambert + Blinn specular) x contact-hardening shadow map
 //   + hemisphere ambient (sky/ground) + rim + distance fog + ACES tonemap, lighting in linear space.
 #pragma once
+#include <string>
 #include "LightShaders.h"
 #include "NereidWakeBudgetShaders.h"
 #include "NereidFoamLodShaders.h"
@@ -894,10 +895,20 @@ void main() {
 }
 )";
 
-inline const char* kLitFS =
-    "#ifndef AIVERSE_NEREID_DIAGNOSTIC\n#define AIVERSE_NEREID_DIAGNOSTIC 0\n#endif\n"
-    AIVERSE_GLSL_BLOCKS AIVERSE_GLSL_SHADOW AIVERSE_GLSL_LIGHTS AIVERSE_GLSL_WATER_REFLECT("tex2") AIVERSE_GLSL_TRACE_AT("tex3") AIVERSE_GLSL_SSR_AT("tex4", "tex5")
-    R"(
+// Assemble independent literal fragments once; MSVC limits the size of
+// a single string literal (and adjacent literal concatenation). The immutable
+// storage owns the bytes for all existing const char* consumers.
+inline const std::string kLitFSStorage = [] {
+    std::string source;
+    source.reserve(65536);
+    source.append("#ifndef AIVERSE_NEREID_DIAGNOSTIC\n#define AIVERSE_NEREID_DIAGNOSTIC 0\n#endif\n");
+    source.append(AIVERSE_GLSL_BLOCKS);
+    source.append(AIVERSE_GLSL_SHADOW);
+    source.append(AIVERSE_GLSL_LIGHTS);
+    source.append(AIVERSE_GLSL_WATER_REFLECT("tex2"));
+    source.append(AIVERSE_GLSL_TRACE_AT("tex3"));
+    source.append(AIVERSE_GLSL_SSR_AT("tex4", "tex5"));
+    source.append(R"(
 in vec3 v_nrm;
 in vec3 v_wpos;
 in vec4 v_col;
@@ -942,13 +953,13 @@ float shadowFactor(vec3 n) { return u_params.z < 0.5 ? 1.0 : shadowCascadeAt(v_w
 float shadowFactor(vec3 n) { return u_params.z < 0.5 ? 1.0 : min(shadowCascadeAt(v_wpos, n, 0.0), terrainShadow(v_wpos)); }
 #endif
 
-)"
-    AIVERSE_GLSL_NEREID_WAVES
-    AIVERSE_GLSL_NEREID_WAVE_LOD_FUNCTIONS
-    AIVERSE_GLSL_NEREID_WAKE_BUDGET
-    AIVERSE_GLSL_NEREID_FOAM_LOD
-    AIVERSE_GLSL_NEREID_RIPPLE_LOD
-    R"(
+)");
+    source.append(AIVERSE_GLSL_NEREID_WAVES);
+    source.append(AIVERSE_GLSL_NEREID_WAVE_LOD_FUNCTIONS);
+    source.append(AIVERSE_GLSL_NEREID_WAKE_BUDGET);
+    source.append(AIVERSE_GLSL_NEREID_FOAM_LOD);
+    source.append(AIVERSE_GLSL_NEREID_RIPPLE_LOD);
+    source.append(R"(
 float nereidRapidField(vec2 transported,vec2 flow,float scale,float detail) {
     vec2 dir=flow/max(length(flow),.001);
     // Rotating absolute world position by a varying tangent makes phase grow
@@ -1081,7 +1092,8 @@ void main() {
         base *= 0.87+0.13*streak*streak;
     }
     // NEREID opt-in whitewater: sample locally resolved X/Z river,
-    // vortex and cascade-mouth currents from the presentation snapshot.
+)");
+    source.append(R"(    // vortex and cascade-mouth currents from the presentation snapshot.
     // Local flow comes from the immutable NEREID field; zero intensity disables whitewater.
     if(u_params.x < -0.5 && waterFlow.z > 0.001 && n.y > 0.5) {
         vec2 flow=waterFlow.xy;
@@ -1236,7 +1248,8 @@ void main() {
     float diagnosticTransmission=-1.0;
 #endif
 #if AIVERSE_NEREID_DIAGNOSTIC == 1
-    float diagnosticDepth=-100000.0;
+)");
+    source.append(R"(    float diagnosticDepth=-100000.0;
 #endif
     // NEREID optics: sample the existing opaque colour/depth capture only.
     // u_color.rgb = absorption(m^-1), foam depth(m), depth tint strength.
@@ -1368,7 +1381,8 @@ void main() {
                 return;
 #endif
                 float sampledDepth=reuseShoreDepth?cachedShoreDepth:texture(tex5,sampleUV).r;
-                if (sampledDepth < 0.9999) {
+)");
+    source.append(R"(                if (sampledDepth < 0.9999) {
                     vec3 opaquePos=reuseShorePosition?cachedShorePos:ssrUnproject(distorted,sampledDepth);
 #else
                 float sampledDepth = texture(tex5, sampleUV).r;
@@ -1378,7 +1392,8 @@ void main() {
                     float thickness = v_wpos.y - opaquePos.y;
                     if (thickness > 0.02 && thickness < 1000.0) {
                         vec3 background = texture(tex4, sampleUV).rgb;
-)" R"(                        // Light reaches the bed through the full column and returns along the
+)");
+    source.append(R"(                        // Light reaches the bed through the full column and returns along the
                         // slanted view ray: the same optical path PRISMA uses under water.
                         float opticalPath = thickness + length(v_wpos - opaquePos);
                         float transmission = exp(-opticalPath * u_color.r * clamp(albedo.a,0.0,1.0));
@@ -1445,12 +1460,26 @@ void main() {
     }
     o_color = vec4(outc, mix(albedo.a,1.0,opticsWeight)*shoreCoverage);
 }
-)";
+)");
+    return source;
+}();
+inline const char* kLitFS = kLitFSStorage.c_str();
 
-inline const char* kLitMSL =
-    "#ifndef AIVERSE_NEREID_DIAGNOSTIC\n#define AIVERSE_NEREID_DIAGNOSTIC 0\n#endif\n"
-    "#include <metal_stdlib>\nusing namespace metal;\n" AIVERSE_MSL_BLOCKS AIVERSE_MSL_SHADOW AIVERSE_MSL_LIGHTS AIVERSE_MSL_WATER_REFLECT AIVERSE_MSL_TRACE AIVERSE_MSL_SSR
-    R"(
+// Assemble independent literal fragments once; MSVC limits the size of
+// a single string literal (and adjacent literal concatenation). The immutable
+// storage owns the bytes for all existing const char* consumers.
+inline const std::string kLitMSLStorage = [] {
+    std::string source;
+    source.reserve(65536);
+    source.append("#ifndef AIVERSE_NEREID_DIAGNOSTIC\n#define AIVERSE_NEREID_DIAGNOSTIC 0\n#endif\n");
+    source.append("#include <metal_stdlib>\nusing namespace metal;\n");
+    source.append(AIVERSE_MSL_BLOCKS);
+    source.append(AIVERSE_MSL_SHADOW);
+    source.append(AIVERSE_MSL_LIGHTS);
+    source.append(AIVERSE_MSL_WATER_REFLECT);
+    source.append(AIVERSE_MSL_TRACE);
+    source.append(AIVERSE_MSL_SSR);
+    source.append(R"(
 struct VIn { float3 pos [[attribute(0)]]; float3 nrm [[attribute(1)]]; float4 col [[attribute(2)]]; };
 struct VOut { float4 pos [[position]]; float3 nrm; float3 wpos; float4 col; };
 static float2 nereidDiscMorphPosition(float2 p,float factor){
@@ -1479,9 +1508,9 @@ static float shadowFactor(constant U0& u, constant U1& f, float3 wpos, float3 n,
                           texture2d<float> hf, sampler hs, depth2d<float> fm) {
     return u.params.z < 0.5 ? 1.0 : min(shadowCascadeAt(f, wpos, n, fragCoord, sm, ss, 0.0, fm), terrainShadow(f, hf, hs, wpos));
 }
-)"
-    AIVERSE_MSL_NEREID_WAVES
-    R"(
+)");
+    source.append(AIVERSE_MSL_NEREID_WAVES);
+    source.append(R"(
 float nereidRapidField(float2 transported,float2 flow,float scale,float detail) {
     float2 dir=flow/max(length(flow),.001);
     // Rotating absolute world position by a varying tangent makes phase grow
@@ -1618,7 +1647,8 @@ fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], cons
                     (-radial*4.0*envelope*ripple.w);
             rippleFoam += envelope * ripple.w * 0.42;
         }
-        n=normalize(n+float3(-grad.x,0.0,-grad.y));
+)");
+    source.append(R"(        n=normalize(n+float3(-grad.x,0.0,-grad.y));
         base=mix(base,float3(0.82,0.92,0.94),
                  clamp(rippleFoam,0.0,0.65));
     }
@@ -1734,7 +1764,8 @@ fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], cons
                         float opticalPath = thickness + length(in.wpos - opaquePos);
                         float transmission = exp(-opticalPath * u.color.r * clamp(albedo.a,0.0,1.0));
 #if AIVERSE_NEREID_DIAGNOSTIC == 4
-)" R"(                        diagnosticTransmission=transmission;
+)");
+    source.append(R"(                        diagnosticTransmission=transmission;
 #endif
                         float3 absorbed = background * transmission +
                             rtsEncodeScene(base) * (1.0 - transmission) * u.color.b;
@@ -1781,7 +1812,10 @@ fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], cons
     }
     return float4(outc, mix(albedo.a,1.0,opticsWeight)*shoreCoverage);
 }
-)";
+)");
+    return source;
+}();
+inline const char* kLitMSL = kLitMSLStorage.c_str();
 
 // ---------------- scene blit (trace tier) ----------------
 // Copies the opaque scene (colour + depth) from the offscreen target into the main pass, restoring

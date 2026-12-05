@@ -3261,6 +3261,10 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_include_directories(aiverse_nereid_water_governor_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(aiverse_nereid_water_governor_test PRIVATE cxx_std_20)
     add_test(NAME nereid_water_governor COMMAND aiverse_nereid_water_governor_test)
+    add_executable(aiverse_shader_source_storage_test tests/render/shader_source_storage.cpp)
+    target_include_directories(aiverse_shader_source_storage_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_shader_source_storage_test PRIVATE cxx_std_20)
+    add_test(NAME shader_source_storage COMMAND aiverse_shader_source_storage_test)
     # NEREID stage 7C: Renderer3D source/GLSL/MSL bridge contract.
     add_executable(aiverse_ecs_nereid_renderer_contract_test
         tests/ecs_nereid_renderer_contract_test.cpp)

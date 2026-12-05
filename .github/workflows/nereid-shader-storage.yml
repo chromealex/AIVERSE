@@ -1,0 +1,40 @@
+name: NEREID shader storage portability
+on:
+  push:
+    branches:
+      - codex/nereid-msvc-shader-storage-dec05
+      - main
+    paths:
+      - 'engine/render/Shaders.h'
+      - 'tests/render/shader_source_storage.cpp'
+      - '.github/workflows/nereid-shader-storage.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exact-source:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Compare exact expanded GLSL and MSL with pre-fix source
+        run: |
+          git show e50d2e2c36e39472287b670ab31cdcab7635f62b:engine/render/Shaders.h > "$RUNNER_TEMP/Shaders-baseline.h"
+          c++ -std=c++20 -I. -Iengine/render -I"$RUNNER_TEMP" '-DAIVERSE_SHADER_SOURCE_HEADER="Shaders-baseline.h"' tests/render/shader_source_storage.cpp -o "$RUNNER_TEMP/baseline"
+          c++ -std=c++20 -Wall -Wextra -Werror -I. tests/render/shader_source_storage.cpp -o "$RUNNER_TEMP/candidate"
+          "$RUNNER_TEMP/baseline" "$RUNNER_TEMP/baseline.glsl" "$RUNNER_TEMP/baseline.msl"
+          "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/candidate.glsl" "$RUNNER_TEMP/candidate.msl"
+          cmp "$RUNNER_TEMP/baseline.glsl" "$RUNNER_TEMP/candidate.glsl"
+          cmp "$RUNNER_TEMP/baseline.msl" "$RUNNER_TEMP/candidate.msl"
+          echo "PASS expanded GLSL and MSL byte parity"
+  msvc:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile real shader header with MSVC
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          cl /nologo /std:c++20 /EHsc /I. tests\render\shader_source_storage.cpp /Fe:shader_source_storage.exe || exit /b 1
+          shader_source_storage.exe
