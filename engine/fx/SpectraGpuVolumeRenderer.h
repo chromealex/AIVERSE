@@ -109,6 +109,14 @@ public:
         if(!gas.valid()||gas.device!=&d||!hybrid.valid())return fail("Invalid hybrid gas field or mixing settings");
         return drawAnalytic(d,definition,seconds,detail,f,scene,depth,material,settings,&gas,hybrid);
     }
+    gfx::TextureHandle drawHybridContinuous(gfx::Device& d,GpuGasGrid& grid,const functional::Definition& definition,
+            float seconds,float level,const render::PostFrame& f,gfx::TextureHandle scene,
+            gfx::TextureHandle depth,const Material& material,const RenderSettings& settings={},
+            const functional::HybridSettings& hybrid={}){
+        const auto gas=grid.view();
+        if(!gas.valid()||gas.device!=&d||!hybrid.valid())return fail("Invalid hybrid gas field or mixing settings");
+        return drawAnalytic(d,definition,seconds,level,f,scene,depth,material,settings,&gas,hybrid);
+    }
     // One shared optical integral, one HDR target and primary budget per camera.
     // Per-effect times/levels/filters are explicit; shared material and lights.
     gfx::TextureHandle drawFunctionalBatch(gfx::Device& d,const functional::BatchSource* sources,size_t count,
@@ -188,12 +196,12 @@ public:
     }
 private:
     gfx::TextureHandle drawAnalytic(gfx::Device& d,const functional::Definition& definition,
-            float seconds,uint32_t detail,const render::PostFrame& f,gfx::TextureHandle scene,
+            float seconds,float detail,const render::PostFrame& f,gfx::TextureHandle scene,
             gfx::TextureHandle depth,const Material& material,const RenderSettings& settings,
             const GpuVolumeView* gas,const functional::HybridSettings& hybrid){
         error_.clear();
         functional::GpuProgram program;
-        if(!functional::compileGpuProgram(definition,seconds,detail,program)||!material.valid()||
+        if(!functional::compileGpuProgramContinuous(definition,seconds,detail,program)||!material.valid()||
            !settings.valid()||!supportsVolumeRender(d)||!d.gpuHealthy()||
            !d.canUpdateSharedBuffers()||!d.gpuSubmissionFence()||(device_&&device_!=&d))
             return fail("Invalid or unsupported functional volume");
@@ -221,9 +229,9 @@ private:
                 f.hasRelativeViewProj?f.relativeViewProj:f.viewProj,uint32_t(f.width),uint32_t(f.height),
                 f.hasRelativeViewProj?f.cameraPos:float3{});
             const auto prior=settings.screenQualityState?*settings.screenQualityState:functional::ScreenQualityState{};
-            if(!functional::chooseScreenQuality(settings.screenQuality,pixels,detail,settings.steps,settings.shadowSteps,prior,quality))
+            if(!functional::chooseScreenQuality(settings.screenQuality,pixels,uint32_t(std::ceil(detail)),settings.steps,settings.shadowSteps,prior,quality))
                 return fail("Invalid screen-space volume quality");
-            selectedLevel=quality.detailLevel;
+            selectedLevel=std::min(detail,quality.detailLevel);
             effective.steps=quality.steps;effective.shadowSteps=quality.shadowSteps;
         }
         // Device lifetime is the same as the existing renderer's GPU resources.
