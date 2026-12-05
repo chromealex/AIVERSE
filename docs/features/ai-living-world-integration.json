@@ -13,7 +13,9 @@
     "libraries/include/aiverselib/BehaviorMemoryEcs.h",
     "skills/ai/aiverse-behavior/SKILL.md",
     "libraries/catalog.json",
-    "docs/genre-mechanics-roadmap.md"
+    "docs/genre-mechanics-roadmap.md",
+    "docs/features/ai-living-world-integration.json",
+    "docs/agent-handoffs/ai-living-world-integration-stage6a-20261205.md"
   ],
   "traits": {
     "editable": true,
@@ -99,13 +101,17 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
-      "evidence": []
+      "note": "Stage 6a source, setup and limitations documented.",
+      "evidence": [
+        "docs/agent-handoffs/ai-living-world-integration-stage6a-20261205.md"
+      ]
     },
     "documentation": {
       "status": "not_run",
       "note": "Feature-first; acceptance deferred.",
-      "evidence": []
+      "evidence": [
+        "docs/agent-handoffs/ai-living-world-integration-stage6a-20261205.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
