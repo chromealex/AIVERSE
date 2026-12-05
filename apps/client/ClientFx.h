@@ -177,6 +177,7 @@ private:
     lib::mechanics::SpectraSourceMirror graphSourceMirror_;
     std::unique_ptr<lib::mechanics::SpectraPresentationSystem> graphSources_;
     std::map<std::string,std::string> graphSourceAssets_;
+    std::unordered_set<std::string> functionalFileAssets_;
     std::map<std::string,spectra::volume::Asset> graphVolumeAssets_;
     spectra::volume::SceneVolumeWorld graphVolumes_;
     std::map<std::string,Json> graphVolumetricParticleGraphs_;
