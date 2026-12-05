@@ -51,6 +51,13 @@ private:
         return true;
     }
 public:
+    bool registerFunctionalVolume(const std::string& name,const spectra::functional::SceneFunctionalAsset& asset){
+        if(!volumeWorld_.registerFunctionalAsset(name,asset))return false;
+        revision_=UINT64_MAX;return true;
+    }
+    void unregisterFunctionalVolume(const std::string& name){volumeWorld_.unregisterFunctionalAsset(name);revision_=UINT64_MAX;}
+    bool setFunctionalVolumeSettings(const spectra::volume::Material& material,const spectra::volume::RenderSettings& settings){return volumeWorld_.setFunctionalSettings(material,settings);}
+    const spectra::functional::SceneFunctionalStats& functionalVolumeStats()const{return volumeWorld_.functionalStats();}
     bool animated() const{
         return ready_&&(mirror_.size()!=0||particles_.stats().particles>0||
             gpuMirror_.size()!=0||gpuPool_.stats().gpuParticlesEstimated>0||gpuPool_.stats().cpuParticles>0||
@@ -95,10 +102,11 @@ public:
         fieldLevelHeight_=levelHeight;fieldShowTerrain_=showTerrain;
         std::vector<lib::mechanics::SpectraSourceSnapshot> rows,gpuRows;
         std::vector<spectra::volume::SceneVolumeSource> volumes;
+        std::vector<spectra::functional::SceneFunctionalSource> functionalVolumes;
         std::vector<spectra::SceneVolumetricParticleSource> volumetricParticles;
         std::set<std::string> seen;
         error_.clear();
-        for(size_t i=0;i<doc.data.entities.size()&&rows.size()+gpuRows.size()+volumes.size()+volumetricParticles.size()<65536;++i){
+        for(size_t i=0;i<doc.data.entities.size()&&rows.size()+gpuRows.size()+volumes.size()+volumetricParticles.size()+functionalVolumes.size()<65536;++i){
             const auto& entity=doc.data.entities[i];
             const auto& value=entity.extra["components"]["SpectraSource"];
             if(!value.isObject()||!entity.at.isNull())continue;
@@ -110,6 +118,13 @@ public:
                 // Ordinal identities cannot survive structural document changes.
                 if(entity.id.empty())identity+=":"+std::to_string(doc.revision);
                 if(!ready_&&!initialize(device))return;
+                if(volumeWorld_.hasFunctionalAsset(source.effect)){
+                    if(!source.parameters.empty()){error_="Native functional source does not accept graph overrides";continue;}
+                    const auto p=editor::authoredLocalTransform(entity).position;
+                    functionalVolumes.push_back({identity,source.effect,source.revision,
+                        {float(p.x.toDouble()),float(p.y.toDouble()),float(p.z.toDouble())},float(source.scale.toDouble())});
+                    continue;
+                }
                 if(!define(source.effect))continue;
                 std::array<float,8> values{};
                 if(!lib::mechanics::resolveSpectraSourceParameters(source,schemas_.at(source.effect),values)){
@@ -146,6 +161,7 @@ public:
             }catch(const std::exception& e){error_=e.what();}
         }
         volumeWorld_.synchronize(device,volumes,fx::projectSdfReader(project_));
+        volumeWorld_.synchronizeFunctional(functionalVolumes);
         volumetricWorld_.synchronize(device,volumetricParticles,fx::projectSdfReader(project_));
         if(!volumeWorld_.error().empty())error_=volumeWorld_.error();
         if(!volumetricWorld_.error().empty())error_=volumetricWorld_.error();
