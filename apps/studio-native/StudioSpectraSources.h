@@ -27,6 +27,8 @@ public:
         presenter_.reset();mirror_.clear();
         particles_.shutdown();textures_.shutdown();
         volumeWorld_.clear();volumetricWorld_.clear();volumeDefinitions_.clear();volumeOnly_.clear();hybridDefinitions_.clear();
+        for(const auto& name:functionalFileAssets_)volumeWorld_.unregisterFunctionalAsset(name);
+        functionalFileAssets_.clear();
         volumetricDefinitions_.clear();volumetricDepth_.clear();
         definitions_.clear();schemas_.clear();project_.clear();mapPath_.clear();error_.clear();
         dataRegistry_.reset();externalRegistry_=false;
@@ -126,6 +128,13 @@ public:
                     continue;
                 }
                 if(!define(source.effect))continue;
+                if(volumeWorld_.hasFunctionalAsset(source.effect)){
+                    if(!source.parameters.empty()){error_="Functional source does not accept graph overrides";continue;}
+                    const auto p=editor::authoredLocalTransform(entity).position;
+                    functionalVolumes.push_back({identity,source.effect,source.revision,
+                        {float(p.x.toDouble()),float(p.y.toDouble()),float(p.z.toDouble())},float(source.scale.toDouble())});
+                    continue;
+                }
                 std::array<float,8> values{};
                 if(!lib::mechanics::resolveSpectraSourceParameters(source,schemas_.at(source.effect),values)){
                     error_="Invalid instance parameter override: "+source.effect;continue;
@@ -250,7 +259,19 @@ private:
     bool define(const std::string& name){
         if(definitions_.count(name))return true;
         if(definitions_.size()>=4096){error_="SpectraFX scene definition limit reached";return false;}
+        if(!fx::vfxgraph_detail::nameOk(name)){error_="Invalid SpectraFX asset name";return false;}
+        const auto registerFunctional=[&](const spectra::functional::SceneFunctionalAsset& asset){
+            if(!volumeWorld_.registerFunctionalAsset(name,asset)){error_="Functional asset registry rejected "+name;return false;}
+            functionalFileAssets_.insert(name);definitions_.insert(name);return true;
+        };
         std::string text;
+        if(read("fx/functional/"+name+".functional.json",text)){
+            if(text.size()>512u*1024u){error_="Functional asset exceeds 512 KiB";return false;}
+            spectra::functional::SceneFunctionalAsset asset;
+            if(!spectra::functional::readFunctionalAsset(Json::parse(text),asset,error_))return false;
+            return registerFunctional(asset);
+        }
+        text.clear();
         if(!read("fx/graphs/"+name+".vfx.json",text)||text.size()>512*1024){
             error_="Missing or oversized SpectraFX graph: "+name;return false;
         }
@@ -259,6 +280,7 @@ private:
         if(graph.getInt("version")!=2||!spectra::volume::compilePresentationGraph(graph,Json::object(),compiled,errors,fx::projectSdfReader(project_))){
             error_=errors.empty()?"Invalid SpectraFX graph: "+name:errors.front();return false;
         }
+        if(compiled.functionalVolume)return registerFunctional(compiled.functionalAsset);
         if(compiled.particleMaterial.enabled){
             spectra::InstanceParameterTable named;
             if(!spectra::loadInstanceParameterTable(compiled.particleGraph["instanceParameters"],named,errors)){
@@ -344,7 +366,7 @@ private:
     std::map<std::string,spectra::volume::Asset> volumeDefinitions_;
     std::set<std::string> volumeOnly_;
     std::map<std::string,spectra::volume::SceneHybridDefinition> hybridDefinitions_;
-    std::set<std::string> definitions_,gpuDefinitions_,hidden_;
+    std::set<std::string> definitions_,gpuDefinitions_,hidden_,functionalFileAssets_;
     std::map<std::string,spectra::InstanceParameterTable> schemas_;
     std::string project_,mapPath_,error_;
     uint64_t revision_=UINT64_MAX;
