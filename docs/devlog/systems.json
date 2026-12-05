@@ -3920,10 +3920,10 @@
           "status": "in-progress",
           "date": "2026-12-05",
           "target": null,
-          "title": "Листы эффектов полного разрешения входят в пак только по ссылке из проекта",
-          "titleEn": "Full-resolution effect sheets ship only to projects that name them",
-          "text": "Три листа эффектов полного разрешения из engine/assets/fx/physis попадают в пак, только если данные проекта называют их путь. Пак пустого проекта уменьшается с 7.5 до 2.3 МБ.",
-          "textEn": "The three full-resolution flipbooks in engine/assets/fx/physis go into a game pack only when the project's own data names their path. The pack of an empty project goes from 7.5 MB to 2.3 MB."
+          "title": "Листы эффектов полного разрешения ушли из движка в пакет каталога",
+          "titleEn": "Full-resolution effect sheets move from the engine to a catalog package",
+          "text": "Три CC0-листа огня и дыма полного разрешения больше не лежат в engine/assets: это необязательный пакет каталога fire-smoke-flipbooks. Пак пустого проекта уменьшается с 7.5 до 2.3 МБ.",
+          "textEn": "The three full-resolution CC0 fire and smoke flipbooks leave engine/assets for the optional catalog package fire-smoke-flipbooks, so every game pack and the Studio download drop 5.2 MB. The pack of an empty project goes from 7.5 MB to 2.3 MB."
         },
         {
           "id": "disabled-sim-adapters-build",

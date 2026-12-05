@@ -3,7 +3,12 @@
   "id": "pack-unreferenced-fx-sheets",
   "owner": "build",
   "changed_paths": [
-    "tools/aiversebuild/main.cpp"
+    "engine/assets/fx/physis",
+    "examples/spectrafx/fire_smoke_v2.vfx.json",
+    "docs/packages.md",
+    "docs/ru/packages.md",
+    "docs/spectrafx.md",
+    "docs/ru/spectrafx.md"
   ],
   "traits": {
     "editable": false,
@@ -14,16 +19,18 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "aiversebuild leaves the three full-resolution PHYSIS flipbooks out of the pack and out of the loose content unless the project's own data names their path.",
+      "note": "Owner decision (delegated, 2026-12-05): the three full-resolution PHYSIS flipbooks leave engine/assets for the optional catalog package fire-smoke-flipbooks (vfx). aiversebuild is unchanged from main: it packs engine/assets, which now holds only sheets the engine names. The example graph uses the reduced engine sheets with the same frame grids.",
       "evidence": [
-        "docs/agent-handoffs/pack-unreferenced-fx-sheets-initial.md"
+        "docs/agent-handoffs/pack-unreferenced-fx-sheets-initial.md",
+        "docs/agent-handoffs/pack-unreferenced-fx-sheets-catalog-move.md"
       ]
     },
     "architecture": {
       "status": "pass",
-      "note": "Same mechanism as the existing engine/materials and roads/markings.png rules; the project scan is shared with projectUsesEngineMaterials.",
+      "note": "Same rule as the PBR libraries (docs/packages.md): heavy optional content lives in the catalog and a project ships what it installed. No project scan or file list in the build tool.",
       "evidence": [
-        "docs/agent-handoffs/pack-unreferenced-fx-sheets-initial.md"
+        "docs/agent-handoffs/pack-unreferenced-fx-sheets-initial.md",
+        "docs/agent-handoffs/pack-unreferenced-fx-sheets-catalog-move.md"
       ]
     },
     "native_api": {
@@ -77,9 +84,10 @@
     },
     "dependencies": {
       "status": "pass",
-      "note": "No new dependency.",
+      "note": "No new dependency for the engine. The catalog package is optional; its draft manifest and README are in the handoff for the catalog pull request.",
       "evidence": [
-        "docs/agent-handoffs/pack-unreferenced-fx-sheets-initial.md"
+        "docs/agent-handoffs/pack-unreferenced-fx-sheets-initial.md",
+        "docs/agent-handoffs/pack-unreferenced-fx-sheets-catalog-move.md"
       ]
     },
     "headless": {
@@ -88,14 +96,18 @@
       "evidence": []
     },
     "examples": {
-      "status": "not_applicable",
-      "note": "examples/spectrafx names two of the sheets and keeps them when it is packaged as a project.",
-      "evidence": []
+      "status": "pass",
+      "note": "examples/spectrafx/fire_smoke_v2.vfx.json names engine/fx/physis/smoke_8x8.png and flame_tall_16x4.png (same 8x8 / 16x4 grids as the removed sheets).",
+      "evidence": [
+        "docs/agent-handoffs/pack-unreferenced-fx-sheets-catalog-move.md"
+      ]
     },
     "tests": {
       "status": "not_run",
-      "note": "No automated test: aiversebuild's pack rules have none. The pack contents were listed by hand; see the handoff.",
-      "evidence": []
+      "note": "Python checks run in the container (see the handoff). Mac job: studio_spectrafx_fire_smoke with the reduced sheets; result in the PR comment. No packaged game was started.",
+      "evidence": [
+        "docs/agent-handoffs/pack-unreferenced-fx-sheets-catalog-move.md"
+      ]
     },
     "handoff": {
       "status": "pass",
@@ -106,9 +118,10 @@
     },
     "documentation": {
       "status": "pass",
-      "note": "The comment on unusedEngineFxSheets states the rule and the reason.",
+      "note": "docs/packages.md (+ru) list the package among the packages that left the engine; docs/spectrafx.md (+ru) and LICENSE-fx.txt point to it.",
       "evidence": [
-        "docs/agent-handoffs/pack-unreferenced-fx-sheets-initial.md"
+        "docs/agent-handoffs/pack-unreferenced-fx-sheets-initial.md",
+        "docs/agent-handoffs/pack-unreferenced-fx-sheets-catalog-move.md"
       ]
     },
     "publishing": {

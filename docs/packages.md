@@ -108,6 +108,7 @@ in the client; every change prints a `catalogview-info: {...}` line, the same JS
 | `vegetation-pbr` (materials, bark + leaf atlases, bark projection, winter) | `engine/assets/materials/vegetation` | — |
 | `terrain-pbr-sources` (textures) | `tools/terrain/pbr_sources` | — |
 | `vegetation-pbr-sources` (textures) | `tools/vegetation/pbr_sources` | — |
+| `fire-smoke-flipbooks` (vfx, 2026-12-05: full-resolution CC0 fire/smoke flipbooks, mount `fx/flipbooks`) | `engine/assets/fx/physis/*_full_*` | the reduced sheets the built-in PHYSIS effects name |
 
 The tools that used those folders now take them from the catalog: `tools/terrain/install_pbr_pack.py`
 (= `add terrain-pbr`), `bake_pbr_pack.py --root <payload copy>` (sources from the catalog),

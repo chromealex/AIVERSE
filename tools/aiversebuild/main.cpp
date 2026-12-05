@@ -177,10 +177,11 @@ bool projectUsesRoads(const Options& o) {
     return false;
 }
 
-// Which of `needles` the project's own data (JSON, Lua, UI, glTF) names. A project that cannot be
-// scanned names all of them: keep everything.
-std::vector<bool> projectNames(const Options& o, const std::vector<std::string>& needles) {
-    std::vector<bool> found(needles.size(), false);
+// engine/assets/materials holds only the checkerboard terrain the editor's empty project copies;
+// the PBR libraries are catalog packages installed into the project (tools/pkg/aiverse_pkg.py add
+// terrain-pbr / vegetation-pbr). The runtime never reads engine/materials. Ship it only to a
+// project whose own data names an engine/materials/ path.
+bool projectUsesEngineMaterials(const Options& o) {
     std::error_code ec;
     for (auto it = fs::recursive_directory_iterator(o.project, fs::directory_options::skip_permission_denied, ec);
          !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
@@ -196,34 +197,9 @@ std::vector<bool> projectNames(const Options& o, const std::vector<std::string>&
         if (it->file_size(ec) > 64ull * 1024 * 1024) continue;
         std::ifstream in(it->path(), std::ios::binary);
         const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        for (size_t i = 0; i < needles.size(); ++i)
-            if (!found[i] && text.find(needles[i]) != std::string::npos) found[i] = true;
-        if (std::find(found.begin(), found.end(), false) == found.end()) return found;
+        if (text.find("engine/materials/") != std::string::npos) return true;
     }
-    if (ec) found.assign(needles.size(), true);
-    return found;
-}
-
-// engine/assets/materials holds only the checkerboard terrain the editor's empty project copies;
-// the PBR libraries are catalog packages installed into the project (tools/pkg/aiverse_pkg.py add
-// terrain-pbr / vegetation-pbr). The runtime never reads engine/materials. Ship it only to a
-// project whose own data names an engine/materials/ path.
-bool projectUsesEngineMaterials(const Options& o) { return projectNames(o, {"engine/materials/"})[0]; }
-
-// The full-resolution CC0 flipbooks in engine/assets/fx/physis (5.2 MB of PNG). No built-in effect
-// names them: the PHYSIS cues use the reduced sheets beside them. Each ships only to a project whose
-// own data names its path. Returns the paths, relative to engine/assets, this project does not name.
-// A project with game.json "imports" keeps all of them: imported archives are not scanned.
-std::vector<std::string> unusedEngineFxSheets(const Options& o) {
-    if (o.gameJson["imports"].size() > 0) return {};
-    static const std::vector<std::string> kSheets = {"fx/physis/fireball_full_8x8.png", "fx/physis/flame_tall_full_16x4.png",
-                                                     "fx/physis/smoke_full_8x8.png"};
-    std::vector<std::string> needles, unused;
-    for (const auto& s : kSheets) needles.push_back("engine/" + s);
-    const std::vector<bool> named = projectNames(o, needles);
-    for (size_t i = 0; i < kSheets.size(); ++i)
-        if (!named[i]) unused.push_back(kSheets[i]);
-    return unused;
+    return !!ec;   // could not scan the project: keep everything
 }
 
 struct Game {
@@ -563,7 +539,6 @@ fs::path contentPack(Options& o) {
         engineRules.add("materials/");
         info("engine/materials не нужен проекту (материалы копируются в проект): не входит в пак");
     }
-    for (const auto& sheet : unusedEngineFxSheets(o)) engineRules.add(sheet);
     if (w.addDirectory(game.string(), "", rules, &err) < 0 ||
         (!sceneClient(o) && w.addDirectory((o.engine / "engine" / "assets").string(), "engine", engineRules, &err) < 0))
         die(err);
@@ -709,7 +684,6 @@ void placeContent(Options& o, const fs::path& contentDir) {
             copyDir(o.engine / "engine" / "assets", contentDir / "engine");
             std::error_code ec;
             if (!projectUsesEngineMaterials(o)) fs::remove_all(contentDir / "engine" / "materials", ec);   // as in the pack
-            for (const auto& sheet : unusedEngineFxSheets(o)) fs::remove(contentDir / "engine" / sheet, ec);
         }
     }
 }
