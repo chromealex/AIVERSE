@@ -14,6 +14,7 @@
 #include <aiverselib/BehaviorCounterfactualEcs.h>
 #include <aiverselib/BehaviorCreativityEcs.h>
 #include <aiverselib/BehaviorLlmBridgeEcs.h>
+#include <aiverselib/BehaviorEvolutionEcs.h>
 #include "engine/data/Json.h"
 
 namespace aiverse::lib {
@@ -306,6 +307,39 @@ inline Json inspectAiRuntime(const Simulation& sim,Entity e) {
         // Diagnostic projection deliberately omits payload, labels, facts,
         // choices, provider configuration, credentials and response text.
         out.set("llmBridge",std::move(row));
+    }
+    Entity evolutionGroup=e;
+    if(const auto* ref=w.tryGetConst<AiBlackboardRefComponent>(e);
+        ref&&aiGroupMember(w,ref->board,e)&&w.tryGetConst<AiEvolutionComponent>(ref->board))evolutionGroup=ref->board;
+    if(const auto* c=w.tryGetConst<AiEvolutionComponent>(evolutionGroup)){
+        present=true;Json row=Json::object();const auto& s=c->state;
+        row.set("valid",flag(validAiEvolution(s)));row.set("groupPacked",exact(evolutionGroup.packed()));
+        row.set("revision",exact(s.revision));row.set("generation",number(s.generation));
+        row.set("lastReceipt",exact(s.lastReceipt));row.set("lastTick",number(s.lastTick));
+        row.set("ready",flag(aiEvolutionReady(s)));row.set("trialsPerGenome",number(s.config.trialsPerGenome));
+        row.set("eliteCount",number(s.config.eliteCount));row.set("parentCount",number(s.config.parentCount));
+        row.set("mutationPermille",number(s.config.mutationPermille));row.set("mutationAmplitude",number(s.config.mutationAmplitude));
+        if(s.hasPrevious){
+            row.set("previousBestMilli",number(s.previousBestMilli));row.set("previousMeanMilli",number(s.previousMeanMilli));
+        }
+        auto population=Json::array();
+        if(validAiEvolution(s))for(const auto& g:s.population){
+            Json item=Json::object();item.set("id",number(g.id));item.set("samples",number(g.samples));
+            if(g.samples)item.set("meanFitnessMilli",number(g.fitnessSum/g.samples));
+            auto genes=Json::array();for(auto v:g.genes)genes.push(number(v));item.set("genes",std::move(genes));
+            population.push(std::move(item));
+        }
+        row.set("population",std::move(population));out.set("evolution",std::move(row));
+    }
+    if(const auto* t=w.tryGetConst<AiEvolutionTrialComponent>(e)){
+        present=true;Json row=Json::object();row.set("valid",flag(validAiEvolutionTrial(*t)));
+        row.set("active",flag(t->active));row.set("assignment",exact(t->lastAssignment));
+        if(t->active){
+            row.set("groupPacked",exact(t->group.packed()));row.set("generation",number(t->generation));
+            row.set("genome",number(t->genome));row.set("startedTick",number(t->startedTick));
+            row.set("current",flag(currentAiEvolutionGenome(sim,e)!=nullptr));
+        }
+        out.set("evolutionTrial",std::move(row));
     }
     if (const auto* p=w.tryGetConst<AiPlanningInputComponent>(e)) {
         present=true;Json row=Json::object();

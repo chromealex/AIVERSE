@@ -12,8 +12,8 @@ function Values({labels,values}:{labels:string[];values:unknown}){
  return <dl className="studio-runtime__fields">{labels.map((n,i)=><div key={n}><dt>{n}</dt><dd>{text(values[i])} / 1000</dd></div>)}</dl>;
 }
 export default function AiLivingDiagnostics({data}:{data:Record<string,unknown>}){
- const memory=object(data.episodicMemory),person=object(data.personality),group=object(data.groupPlan),lod=object(data.decisionLod),goal=object(data.planningInput),proposal=object(data.planningProposal),budget=object(data.sharedBudget),prediction=object(data.prediction),learning=object(data.onlineLearning),dialogue=object(data.dialogue),story=object(data.emergentStory),intel=object(data.intelligence),organization=object(data.organization),culture=object(data.culture),culturalLearner=object(data.culturalLearner),counterfactual=object(data.counterfactual),creativity=object(data.creativity),llm=object(data.llmBridge);
- if(!memory&&!person&&!group&&!lod&&!prediction&&!learning&&!dialogue&&!story&&!intel&&!organization&&!culture&&!culturalLearner&&!counterfactual&&!creativity&&!llm)return null;
+ const memory=object(data.episodicMemory),person=object(data.personality),group=object(data.groupPlan),lod=object(data.decisionLod),goal=object(data.planningInput),proposal=object(data.planningProposal),budget=object(data.sharedBudget),prediction=object(data.prediction),learning=object(data.onlineLearning),dialogue=object(data.dialogue),story=object(data.emergentStory),intel=object(data.intelligence),organization=object(data.organization),culture=object(data.culture),culturalLearner=object(data.culturalLearner),counterfactual=object(data.counterfactual),creativity=object(data.creativity),llm=object(data.llmBridge),evolution=object(data.evolution),evolutionTrial=object(data.evolutionTrial);
+ if(!memory&&!person&&!group&&!lod&&!prediction&&!learning&&!dialogue&&!story&&!intel&&!organization&&!culture&&!culturalLearner&&!counterfactual&&!creativity&&!llm&&!evolution&&!evolutionTrial)return null;
  return <StudioSection title="Living World (read only)">
   {person&&<details open><summary>Personality and current affect</summary>
    {person.valid!==true?<StudioAlert tone="warning">Invalid native profile state.</StudioAlert>:<><Values labels={names} values={person.traits}/><Values labels={emotions} values={person.affect}/></>}
@@ -105,6 +105,16 @@ export default function AiLivingDiagnostics({data}:{data:Record<string,unknown>}
   {llm&&<details open><summary>LLM Bridge · {['Idle','Waiting','Ready','Consumed','Expired','Cancelled'][Number(llm.phase)]??'Unknown'}</summary>
    <StudioAlert>External model advice only; the existing game owner validates and executes decisions. No provider payload or credentials are displayed.</StudioAlert>
    <dl className="studio-runtime__fields"><div><dt>Purpose</dt><dd>{['Goal','Dialogue','Strategy'][Number(llm.purpose)]??'—'}</dd></div>{['valid','lastRequest','issuedTick','expiresTick','replyTick','nextRequestTick','factCount','optionCount','revisionMatches'].map(k=><div key={k}><dt>{k}</dt><dd>{text(llm[k])}</dd></div>)}</dl>
+  </details>}
+  {evolution&&<details open><summary>Evolution · generation {text(evolution.generation)}</summary>
+   <StudioAlert>Abstract strategy coefficients, not biological traits. Fitness is measured by confirmed comparable gameplay outcomes; no guaranteed improvement.</StudioAlert>
+   <dl className="studio-runtime__fields">{['valid','groupPacked','revision','ready','trialsPerGenome','eliteCount','parentCount','mutationPermille','mutationAmplitude','previousBestMilli','previousMeanMilli'].map(k=><div key={k}><dt>{k}</dt><dd>{text(evolution[k])}</dd></div>)}</dl>
+   {rows(evolution.population).map((g,i)=><details key={i}><summary>Strategy {text(g.id)} · trials {text(g.samples)} / {text(evolution.trialsPerGenome)}</summary>
+    <dl className="studio-runtime__fields"><div><dt>Mean fitness</dt><dd>{text(g.meanFitnessMilli)}</dd></div><div><dt>Coefficients</dt><dd>{Array.isArray(g.genes)?g.genes.slice(0,8).map(text).join(', '):'—'}</dd></div></dl>
+   </details>)}
+  </details>}
+  {evolutionTrial&&<details open><summary>Evolution trial · {evolutionTrial.active===true?'Assigned':'Inactive'}</summary>
+   <dl className="studio-runtime__fields">{['valid','assignment','groupPacked','generation','genome','startedTick','current'].map(k=><div key={k}><dt>{k}</dt><dd>{text(evolutionTrial[k])}</dd></div>)}</dl>
   </details>}
   {budget&&<dl className="studio-runtime__fields"><div><dt>Global reserved credits</dt><dd>{text(budget.reservedCredits)} / {text(budget.tickCredits)}</dd></div><div><dt>Global grants</dt><dd>{text(budget.grants)}</dd></div></dl>}
  </StudioSection>;
