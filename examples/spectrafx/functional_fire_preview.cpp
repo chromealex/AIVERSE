@@ -62,7 +62,10 @@ int main(int argc,char** argv){
     // Optional argument 14 caps shadow samples for controller trace captures.
     if(argc>14){const int cap=std::atoi(argv[14]);if(cap<0||cap>16)return 2;light.shadowSteps=std::min(light.shadowSteps,unsigned(cap));}
     if(argc>13||argc>14)std::cerr<<"effective detail="<<level<<" steps="<<budget<<" shadows="<<light.shadowSteps<<"\n";
-    const bool filtered=argc>15&&std::atoi(argv[15])==1;
+    // Arg 15: 0 reference, 1 experimental all tiers, 2 filtered higher transitions.
+    const int filterMode=argc>15?std::atoi(argv[15]):0;
+    if(filterMode<0||filterMode>2)return 2;
+    const bool filtered=filterMode==1||(filterMode==2&&level>=1.f);
     if(hotWeight>0&&!compileGpuProgramContinuous(preset,t,level,program))return 3;
     const auto ton=[](float x){x=std::max(0.f,x*.9f);x=x/(1+x);return static_cast<unsigned char>(std::clamp(std::pow(x,1/2.2f),0.f,1.f)*255);};
     std::vector<unsigned char> img(size_t(w)*h*3);int bad=0;
