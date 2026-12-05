@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Partial: dedicated functional Graph v2 inspector with preset creation, global/part/mask controls, editable smooth curves, local orthographic drag, authored activity estimate, atomic native apply and native preview status. Native dock reload/play/seek reused. Full React/native integration build and GPU execution pending.",
+      "note": "Feature closure source: independent functional/gas/particle Graph v2 branches, existing hybrid optical pass for colocated gas+functional source, mixed client/Studio scene routing, validated time-preserving reload and live apply, local 3D axis guide, unrestricted LENS secondary camera contribution with bounded isolated renderers. Full native/React/GPU verification, native viewport overlay, secondary depth-aware particles, arbitrary cross-domain links and larger batch limits remain outstanding.",
       "evidence": []
     },
     "architecture": {
@@ -20,7 +20,7 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "Skill usage and limitations updated for Stage 3Y. Full skill catalog regenerate/check not run.",
+      "note": "Skill usage and limits updated for Stage 3Z; repository skill catalog regenerate/check not run.",
       "evidence": []
     },
     "mcp": {
@@ -75,7 +75,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Exact TS model a081b22e and test 1aabd69f: standalone tsc strict noEmit PASS, Node 22 five suites PASS including 1048576 exhaustive mask-remap assertions. Exact native graph helper 0f08b2cd, test 12237e23 and Json.cpp 0b1ccb5b verified; standalone C++20 with prior minimal dependencies 1262511 assertions PASS. Two actual 128x128 CPU captures from original/edited graph, 1237 changed pixels. Full web build/native UI/CTest/GPU NOT RUN.",
+      "note": "Exact local functional graph helper d3883ff1, model 5f1d6472, C++ test 9dd65f8b and TS test 82154bb9 hashes verified; strict standalone TS typecheck and six Node22 tests PASS; C++20 standalone minimal-dependency codec/graph test 1262522 assertions PASS. CPU gizmo mask edit at t=2.1 produced 1677 changed display pixels. New full-engine mixed presentation and view ownership fixture registered but NOT RUN; native client/Studio/LENS/MSL/GLSL/A05s not executed.",
       "evidence": []
     },
     "handoff": {
@@ -161,7 +161,11 @@
     "apps/studio-web/src/panels/SpectraNativePreview.tsx",
     "apps/studio-web/src/types.ts",
     "apps/studio-web/tests/spectraFunctionalModel.test.mjs",
-    "apps/studio-web/package.json"
+    "apps/studio-web/package.json",
+    "apps/studio-web/src/panels/SpectraFunctionalGizmo.tsx",
+    "engine/render/CameraPostFxPool.h",
+    "apps/client/GameClient.cpp",
+    "tests/spectrafx_functional_mixed_presentation_test.h"
   ],
   "traits": {
     "editable": true,
