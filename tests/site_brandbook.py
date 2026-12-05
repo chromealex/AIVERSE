@@ -8,6 +8,7 @@ import sys
 site = Path(__file__).resolve().parents[1] / 'site'
 out = Path(sys.argv[1]).resolve()
 locales = sorted(p.stem for p in (site / 'i18n').glob('*.json'))
+FONT_FILES = [f'aiverse_{n}-display-bold.{ext}' for n in ('core', 'lat', 'cyr', 'digits', 'full') for ext in ('ttf', 'woff2')]
 for lang in locales:
     root = out if lang == 'en' else out / lang
     for name in ('index', 'devlog', 'brand', 'docs', 'roadmap'):
@@ -27,7 +28,9 @@ for lang in locales:
             continue
         assert '{{' not in page
         downloads = re.findall(r'download href="([^"]+)"', page)
-        assert len(downloads) == 7 and downloads[0].endswith('RU.pdf' if lang == 'ru' else 'EN.pdf')
+        assert len(downloads) == 7 + len(FONT_FILES) and downloads[0].endswith('RU.pdf' if lang == 'ru' else 'EN.pdf')
+        assert sorted(h.split('brand/fonts/')[-1] for h in downloads if 'brand/fonts/' in h) == sorted(FONT_FILES)
+        assert 'brand/fonts/LICENSE.txt' in page
         for href in downloads:
             path = (root / href).resolve()
             assert path.read_bytes() == (site / path.relative_to(out)).read_bytes(), path
@@ -56,4 +59,15 @@ with ZipFile(out / 'brand/AIVERSE.zip') as pack:
         check_member(pack, name, site / 'brand' / name)
     for name in ['wordmark.png', 'wordmark-light.png', 'symbol.png']:
         assert pack.read('AIVERSE/' + name).startswith(b'\x89PNG')
-print(f'{len(locales)} locales, 5 page types, 7 downloads per locale, language links and logo archive OK')
+# AIVERSE Display: every published font file is the committed build and covers its subset.
+sys.path.insert(0, str(site.parent / 'tools' / 'branding' / 'font'))
+from fontTools.ttLib import TTFont  # noqa: E402
+from build_font import SUBSETS  # noqa: E402
+for name, chars in SUBSETS.items():
+    for ext in ('ttf', 'woff2'):
+        font = TTFont(out / 'brand' / 'fonts' / f'{name}-display-bold.{ext}')
+        assert font['name'].getDebugName(1) == 'AIVERSE Display', name
+        assert 'AIVERSE Font License' in font['name'].getDebugName(13), name
+        cmap = font.getBestCmap()
+        assert all(ord(c) in cmap for c in chars if len(c) == 1), (name, ext)
+print(f'{len(locales)} locales, 5 page types, {7 + len(FONT_FILES)} downloads per locale, language links, logo archive and fonts OK')

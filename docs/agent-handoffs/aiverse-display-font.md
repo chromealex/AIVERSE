@@ -1,0 +1,9 @@
+# AIVERSE Display typeface • 2026-12-05
+
+feature/aiverse-display-font from origin/main 43fb670dd. Own typeface for AIVERSE with the licence "AIVERSE projects only", font files split by script, brand page section. No engine code changes.
+
+Implementation 689f5f0a594ecbd84ad37204b4590341e3501aae. tools/branding/font/glyphs.py takes A, I, V, R, S and the stemless E from site/brand/wordmark.svg and builds the other glyphs from its rules (diagonal 0.48, stem 27, bar 22, cut bar ends, squarish rounds); build_font.py scales to 1000 UPM and writes site/brand/fonts/aiverse_{core,lat,cyr,digits,full}-display-bold.{ttf,woff2} with fixed timestamps. The default E has a stem; ss01 restores the wordmark E (used by the specimen). An earlier draft that followed Unbounded was discarded; no outline comes from Unbounded, Onest or any other font. site/brand/fonts/LICENSE.txt holds the AIVERSE Font License in English and Russian.
+
+Checks: FreeType proof sheets and per-glyph grids reviewed; tests/site_brandbook.py on a site built with tools/site/build.py (demo copy skipped locally): 9 locales, 747 pages, 17 downloads per locale, font names, licence and subset code points OK; rebuild byte-identical; brand page rendered in Chromium at 1280 and 390 px in RU and JA, the font loads (document.fonts.check true). Evidence docs/evidence/aiverse-display-font-20261205.json. NOT RUN: Mac quick gate (no Mac in this session; the change touches no engine, library or build target).
+
+Limits and next: caps-only Display Bold; lowercase, a Text style (Regular/Medium/SemiBold) and a swap of engine/assets/fonts/ui.ttf come next. Japanese, Chinese and Korean stay on Noto (no own aiverse_asia file: CJK cannot be drawn here, and a Noto-based file would have to stay under OFL). The brand PDFs still name Unbounded for headings; update them when the Text style exists. Publish the site with tools/site/build.py publish after main.
