@@ -1,5 +1,6 @@
 // PRISMA camera volumes: JSON merge, partial profiles, masks and deterministic blending.
 #include "engine/render/PrismaVolumeData.h"
+#include "engine/livepatch/PrismaPatch.h"
 #include <cmath>
 #include <limits>
 #include <cstdio>
@@ -19,6 +20,49 @@ static float exposure(const PrismaSettings& s) {
     return e ? e->get("exposure") : 0.f;
 }
 int main() {
+    // A view-local overlay is independent of the authored profile and
+    // never certifies an omitted render pass.
+    {
+        PrismaLiveTuning tuning;tuning.enable(3);
+        auto profile=parsePrisma(Json::parse(R"({"hdr":"on","effects":[{"type":"colorGrade","exposure":0},{"type":"bloom","intensity":0.5}]})"),Json());
+        auto camera=profile;tuning.apply(3,camera);
+        tuning.complete(3,camera,true,[](PrismaType){return true;});
+        expect(tuning.targets().size()==2,"live tuning publishes encoded effects");
+        const auto id=tuning.targets().front().publication;
+        const auto old=tuning.target(id,PrismaType::ColorGrade);
+        expect(bool(old),"live tuning color grade target");
+        if(old){
+            auto patch=Json::parse(R"({"exposure":1.5,"filter":[1,0.5,1]})");
+            expect(tuning.publish(id,old->version,old->type,patch),"live tuning publish");
+            expect(!tuning.ready(),"unverified patch pending");
+            auto other=profile;tuning.apply(4,other);
+            expect(exposure(other)==0,"other camera unchanged");
+            camera=profile;tuning.apply(3,camera);
+            expect(exposure(camera)==1.5f&&exposure(profile)==0,"primary overlay without base mutation");
+            tuning.complete(3,camera,true,[](PrismaType t){return t!=PrismaType::ColorGrade;});
+            expect(!tuning.ready(),"omitted effect not verified");
+            camera=profile;tuning.apply(3,camera);
+            tuning.complete(3,camera,true,[](PrismaType){return true;});
+            expect(tuning.ready(),"encoded effect verified");
+            expect(tuning.restore(id,old->version+1,old->type,old->priorOverride),"restore prior sparse overlay");
+            camera=profile;tuning.apply(3,camera);
+            expect(exposure(camera)==0,"rollback restores inherited profile");
+            tuning.complete(3,camera,true,[](PrismaType){return true;});
+            expect(tuning.ready(),"rollback encoded");
+            expect(!tuning.publish(id,old->version,old->type,patch),"stale revision refused");
+            tuning.retireView(3);tuning.enable(3);camera=profile;tuning.apply(3,camera);
+            tuning.complete(3,camera,true,[](PrismaType){return true;});
+            expect(!tuning.target(id,old->type),"retirement invalidates publication");
+        }
+        expect(!validPrismaLiveValues(PrismaType::Bloom,Json::parse(R"({"intensity":5})")),"out of range rejected");
+        expect(!validPrismaLiveValues(PrismaType::ScreenSpaceReflections,Json::parse(R"({"surfaceGBuffer":0})")),"topology edit rejected");
+        expect(!validPrismaLiveValues(PrismaType::AmbientOcclusion,Json::parse(R"({"intensity":0})")),"omitted AO rejected");
+        expect(!validPrismaLiveValues(PrismaType::ColorGrade,Json::parse(R"({"filter":[1,1]})")),"malformed RGB rejected");
+        expect(!livepatch::parsePrismaAddress("prisma:01")&&livepatch::parsePrismaAddress("prisma:19")==19,"strict PRISMA address");
+        const std::string payload=R"({"publication":"19","version":"2","effect":"bloom","values":{"intensity":1.2}})";
+        auto candidate=livepatch::parsePrismaCandidate(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(payload.data()),payload.size()));
+        expect(candidate&&candidate->publication==19&&candidate->type==PrismaType::Bloom,"PRISMA payload parsed");
+    }
     const Json game = Json::parse(R"({
       "volumes":[
         {"id":"warm","shape":"sphere","center":[0,0,0],"radius":2,

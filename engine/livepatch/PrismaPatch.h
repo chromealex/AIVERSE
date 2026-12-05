@@ -1,0 +1,50 @@
+#pragma once
+#include "LivePatchSession.h"
+#include "engine/render/PrismaLiveTuning.h"
+#include "engine/view/LiveAppearanceMaterialTarget.h"
+#include <functional>
+#include <charconv>
+namespace aiverse::livepatch {
+inline std::optional<uint64_t> parsePrismaAddress(std::string_view s)noexcept{
+    if(!s.starts_with("prisma:"))return {};
+    s.remove_prefix(7);
+    if(s.empty()||s.front()=='0')return {};
+    uint64_t id=0;const auto r=std::from_chars(s.data(),s.data()+s.size(),id);
+    if(r.ec!=std::errc{}||r.ptr!=s.data()+s.size()||!id)return {};
+    return id;
+}
+struct PrismaCandidate {
+    uint64_t publication=0,version=0;
+    render::PrismaType type=render::PrismaType::ColorGrade;
+    Json values;
+};
+inline std::optional<PrismaCandidate> parsePrismaCandidate(std::span<const uint8_t> bytes){
+    if(bytes.empty()||bytes.size()>4096)return {};
+    try{
+        const auto j=Json::parse(std::string(reinterpret_cast<const char*>(bytes.data()),bytes.size()));
+        if(!j.isObject()||j.size()!=4||!j["effect"].isString())return {};
+        const auto publication=view::parseAppearanceIdentity(j.getStr("publication"));
+        const auto version=view::parseAppearanceIdentity(j.getStr("version"));
+        const auto* type=render::prismaType(j.getStr("effect"));
+        if(!publication||!version||version>UINT64_MAX-2||!type||
+           !render::validPrismaLiveValues(type->type,j["values"]))return {};
+        return PrismaCandidate{publication,version,type->type,j["values"]};
+    }catch(...){return {};}
+}
+class PrismaAdapter final:public Adapter{
+public:
+    using Begin=std::function<std::unique_ptr<PreparedPatch>(const PrismaCandidate&)>;
+    explicit PrismaAdapter(Begin begin):begin_(std::move(begin)){}
+    bool supports(Kind kind,std::string_view target)const noexcept override{
+        return kind==Kind::PresentationSettings&&parsePrismaAddress(target).has_value();
+    }
+    std::unique_ptr<PreparedPatch> prepare(const Envelope& e,std::span<const uint8_t> bytes)override{
+        const auto id=parsePrismaAddress(e.target);
+        if(e.kind!=Kind::PresentationSettings||!id||!begin_)return {};
+        const auto candidate=parsePrismaCandidate(bytes);
+        if(!candidate||candidate->publication!=*id)return {};
+        return begin_(*candidate);
+    }
+private:Begin begin_;
+};
+} // namespace aiverse::livepatch

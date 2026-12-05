@@ -363,6 +363,7 @@ void Prisma::collectCompletedSizes(uint64_t completedGpuFence) {
             s.graphExecutor->collectCompleted(completedGpuFence);
 }
 void Prisma::retireView(uint64_t id) {
+    liveTuning_.retireView(id);
     macroTileHistories_.erase(id);macroSurfaceRayGovernors_.erase(id);
     lensWaterViews_.erase(id);
     shockwaves_.erase(id);
@@ -724,6 +725,7 @@ void Prisma::releaseRetiredSizesAfterGpuIdle() {
     unfencedTargets_.clear();
 }
 void Prisma::shutdown() {
+    liveTuning_.reset();
     compositorInputFence_ = 0;
     clearSceneHdrContributor();
     if (!dev_) return;
@@ -866,6 +868,7 @@ void Prisma::configure(const Json& game, const Json& map, std::vector<std::strin
 }
 
 void Prisma::setSettings(PrismaSettings s) {
+    liveTuning_.reset();
     compositorInputFence_ = 0;
     // Native/ECS callers may bypass parsePrisma. Normalize all authored
     // numeric/color/bool parameters against the GPU-free catalog before
@@ -882,9 +885,10 @@ void Prisma::setSettings(PrismaSettings s) {
 
 void Prisma::applyCameraVolumes(const PrismaVolumeStack& stack, float3 eye, uint32_t cameraMask) {
     settings_ = stack.resolve(baseSettings_, eye, cameraMask);
+    liveTuning_.apply(viewId_,settings_);
 }
 
-void Prisma::clearCameraVolumes() { settings_ = baseSettings_; }
+void Prisma::clearCameraVolumes() { liveTuning_.endView(); settings_ = baseSettings_; }
 
 void Prisma::setViewExposureFreeze(uint64_t id, bool freeze) {
     viewExposureFreeze_[id] = freeze;
@@ -5494,6 +5498,11 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         }
         effectReport.effects.push_back(std::move(state));
     }
+    liveTuning_.complete(viewId_,settings_,effectReport.hdr,[&](PrismaType type){
+        for(const auto& state:effectReport.effects)
+            if(state.type==type)return state.requested&&state.encoded&&!state.degraded;
+        return false;
+    });
 }
 
 } // namespace aiverse::render

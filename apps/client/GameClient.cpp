@@ -1949,6 +1949,10 @@ void GameClient::captureMarkupContext(const render::Camera& camera,std::uint64_t
 #if !defined(NDEBUG)
 std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(livepatch::Kind kind) {
     if(!canRenderPausedPresentation()||runtimeTextureTask_||livePatchAppearanceActive_)return {};
+    if(kind==livepatch::Kind::PresentationSettings)
+        return std::make_unique<livepatch::PrismaAdapter>([this](const livepatch::PrismaCandidate& candidate){
+            return prepareLivePatchPrisma(candidate);
+        });
     if(kind==livepatch::Kind::Texture)
         return std::make_unique<livepatch::TextureGraphAdapter>(
             [this](livepatch::MaterialAddress a,const livepatch::TextureCandidate& candidate){
@@ -2170,6 +2174,35 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchGraphEffec
 #endif
 }
 
+std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchPrisma(const livepatch::PrismaCandidate& candidate){
+    using namespace livepatch;
+    if(!canRenderPausedPresentation()||!dev_||!dev_->gpuHealthy()||
+       !gpuDeviceLease_.validFor(*dev_)||runtimeTextureTask_||livePatchAppearanceActive_)return {};
+    const auto old=prisma_.liveTuning().target(candidate.publication,candidate.type);
+    if(!old||old->view!=3ULL||old->version!=candidate.version||old->version>UINT64_MAX-2||
+       !render::validPrismaLiveValues(candidate.type,candidate.values))return {};
+    auto* const owner=sim_.get();const auto tick=owner->tick();
+    auto safe=[this,owner,tick]{
+        return livePatchAppearanceActive_&&sim_.get()==owner&&sim_->tick()==tick&&
+            canRenderPausedPresentation()&&dev_&&dev_->gpuHealthy()&&gpuDeviceLease_.validFor(*dev_);
+    };
+    auto transaction=std::make_unique<TexturePreparation>(
+        [safe]{return safe()?Preparation::Ready:Preparation::Failed;},
+        [this,candidate,safe]{
+            if(!safe())return Mutation::Unchanged;
+            return prisma_.publishLiveTuning(candidate.publication,candidate.version,candidate.type,candidate.values)?
+                Mutation::Done:Mutation::Unchanged;
+        },
+        [this,old=*old,safe]{
+            if(!safe())return Mutation::Unchanged;
+            return prisma_.restoreLiveTuning(old.publication,old.version+1,old.type,old.priorOverride)?
+                Mutation::Done:Mutation::Unchanged;
+        },
+        [this]{livePatchAppearanceActive_=false;});
+    livePatchAppearanceActive_=true;
+    return transaction;
+}
+
 std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchShader(
         livepatch::MaterialAddress a,const livepatch::ShaderCandidate& candidate) {
     using namespace livepatch;
@@ -2373,6 +2406,15 @@ std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,con
     }
     std::string out="\nLivePatch Material targets (resident shared type/choice appearance, not per-entity; projected candidates only):\n";
     std::size_t count=0;
+    const auto& postTargets=prisma_.liveTuning().targets();
+    if(!postTargets.empty())out+="\nLivePatch PRISMA primary-camera resident encoded effects (absolute scalar/RGB values):\n";
+    for(const auto& t:postTargets){
+        Json row=Json::object();row.set("publication",Json::string(std::to_string(t.publication)));
+        row.set("version",Json::string(std::to_string(t.version)));
+        row.set("effect",Json::string(render::prismaType(t.type).id));
+        row.set("values",t.values);row.set("hdr",Json::fromBool(t.hdr));
+        out+="prisma:"+std::to_string(t.publication)+" "+row.dump(-1)+"\n";++count;
+    }
     for(auto type:types)for(std::size_t choice=0;choice<4&&count<24;++choice)
         for(std::size_t material=0;material<16&&count<24;++material) {
             auto state=view_.scalarPbrState(type,choice,material);
@@ -2507,7 +2549,7 @@ bool GameClient::renderPausedPresentation(gfx::Device& dev) {
         // well as tick/world. A mismatch is a recovery fault, not a result.
         if(sim_.get()==owner&&hostPaused()&&owner->tick()==tick&&
            owner->serialize()==before&&dev.gpuHealthy())
-            return fx_.gpuLiveAppearanceFrameReady(); // retryable presentation failure, rollback still allowed
+            return fx_.gpuLiveAppearanceFrameReady()&&prisma_.liveTuning().ready(); // retryable presentation failure, rollback still allowed
     } catch(...) {
         // A caller may not resume or capture a partially executed preview.
     }
@@ -2777,6 +2819,9 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             worldMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-worldStarted).count();
         }
         prisma_.setViewId(3ULL);
+#if !defined(NDEBUG)
+        prisma_.enableLiveTuning(3ULL);
+#endif
         prisma_.applyCameraVolumes(prismaVolumes_, cam_.eye());
         // The running game has priority over auxiliary editor previews.
         // Up to 256 MiB for two camera-owned output HDR histories.

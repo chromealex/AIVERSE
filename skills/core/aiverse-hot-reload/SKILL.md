@@ -105,3 +105,7 @@ Use {"curve":[[0,1],[0.5,2],[1,0]],"t":{"var":"ageNormalized"}} in particleProgr
 
 ### Legacy GPU over-life curves
 Preserve CPU deterministic sizeOverLife/color 32-sample nearest LUT and FxRange drag new-age reciprocal damping. Use optional immutable graphSources tail after material selectors, no extra binding. Evaluate size before culling and color before packing. Keep default GPU fade/constant drag path unchanged. Reject random curves, emitter-time birth ranges and collision/depth/volume combinations. Charge payload in initial/growth budget; reconstruct CPU fallback keys. See LivePatch Stage 24; native acceptance/catalog verification pending.
+
+
+### PRISMA view-local live tuning
+Use Kind PresentationSettings, prisma:PUBLICATION, exact {publication,version,effect,values}. Only encoded resident primary-view effects and bounded catalog-approved numeric/RGB fields. Apply sparse overlay after camera volumes, not setSettings/reset histories. Verify edited pass in next same-view resolve, restore prior sparse overlay on rollback. No HDR allocation mode, auto-exposure mode, shader/compositor graph, pass topology or resource paths. See LivePatch Stage 25; native acceptance/catalog verification pending.

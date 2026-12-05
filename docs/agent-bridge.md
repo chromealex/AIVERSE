@@ -174,3 +174,7 @@ Existing program-effect/graph-effect targets can author 2..8-key scalar curve ex
 
 ## Stage 25 — Legacy deterministic GPU curves
 Compatible graph-effect candidates may include deterministic sizeOverLife, color and drag curves. CPU-compatible LUT and drag sampling, immutable per generation, existing validation and paused rollback. Random/emitter-time birth curves remain unsupported. See LivePatch Stage 24; native acceptance pending.
+
+
+## Stage 26 — PRISMA scalar/RGB proposals
+MARKUP exports primary-camera resident encoded post effects with exact publication/version, effect ID and allowed values. Existing authenticated PresentationSettings transaction, bounded partial values, sparse camera-volume overlay, encoded-pass preview/rollback gate. No resource or temporal policy changes. See LivePatch Stage 25; native acceptance pending.
