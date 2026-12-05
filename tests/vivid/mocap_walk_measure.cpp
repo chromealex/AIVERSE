@@ -1,6 +1,6 @@
 // MotionWeave walk-cycle measurement: captured BVH walks retargeted to the VIVID reference figure.
 //
-//   aiverse_vivid_mocap_walk_measure <dir-with-bvh-files> [--check] [clip.bvh ...]
+//   aiverse_vivid_mocap_walk_measure <dir-with-bvh-files> [--check] [--dump DIR] [clip.bvh ...]
 //
 // For every clip (default: the museum's CMU walks 16_15, 35_01, 35_03, 35_05 that exist in <dir>) the
 // VIVID figure (HumanDNA preset "warm") receives vivid::humanMocapWalk; render::measureWalkLoop reports
@@ -13,6 +13,7 @@
 #include "engine/character/vivid/HumanWalkPreview.h"
 #include "engine/render/WalkLoopQuality.h"
 #include <cstdio>
+#include <cmath>
 #include <cstring>
 #include <array>
 #include <filesystem>
@@ -36,11 +37,37 @@ struct Limits {
 std::string nodeName(const render::Model& m, int n) { return n >= 0 && size_t(n) < m.nodes.size() ? m.nodes[size_t(n)].name : std::string("-"); }
 
 using ToePoints = std::pair<std::array<int, 2>, std::array<render::float3, 2>>;
+std::filesystem::path dumpDir;   // --dump DIR: per-key CSV (ankle, toe, stance weights) per clip and configuration
+
+void dumpKeys(const char* clipName, const char* config, const render::Model& model, const vivid::HumanMocapWalk& walk,
+              const ToePoints& toe, float unitsPerMeter) {
+    if (dumpDir.empty()) return;
+    std::filesystem::create_directories(dumpDir);
+    std::ofstream out(dumpDir / (std::string(clipName) + "." + config + ".csv"));
+    out << "k,t,leg,ax,ay,az,tx,ty,tz,wa,wt\n";
+    render::Pose bind; render::bindPose(model, bind);
+    const int N = int(std::lround(walk.clip.duration / walk.keyTime));
+    std::vector<render::mat4> w;
+    for (int k = 0; k <= N; ++k) {
+        const float t = k == N ? walk.clip.duration : float(k) * walk.keyTime;
+        render::Pose p = bind; render::sampleClip(walk.clip, t, p); render::worldMatrices(model, p, w);
+        for (int s = 0; s < 2; ++s) {
+            const auto a = w[size_t(walk.legs[size_t(s)].ankle)].transformPoint({}) * (1.f / unitsPerMeter);
+            const int tn = toe.first[size_t(s)];
+            const auto q = tn >= 0 ? w[size_t(tn)].transformPoint(toe.second[size_t(s)]) * (1.f / unitsPerMeter) : render::float3{};
+            const auto& sa = walk.stance[size_t(s)];
+            const auto& st = walk.toeStance[size_t(s)];
+            out << k << ',' << t << ',' << s << ',' << a.x << ',' << a.y << ',' << a.z << ',' << q.x << ',' << q.y << ',' << q.z << ','
+                << (size_t(k) < sa.size() ? sa[size_t(k)] : 0.f) << ',' << (size_t(k) < st.size() ? st[size_t(k)] : 0.f) << '\n';
+        }
+    }
+}
 bool report(const char* clipName, const char* config, const render::Model& model, const vivid::HumanMocapWalk& walk,
             const ToePoints& toe, float unitsPerMeter, const Limits& limits, bool shipped) {
     render::WalkLoopQualityOptions qo;
     qo.toeNode = toe.first; qo.toeLocal = toe.second;   // the same toe point for every configuration
     const auto q = render::measureWalkLoop(model, walk.clip, walk.legs, walk.stance, walk.keyTime, qo);
+    dumpKeys(clipName, config, model, walk, toe, unitsPerMeter);
     const float m = 1.f / unitsPerMeter;
     std::printf("{\"clip\":\"%s\",\"config\":\"%s\",\"frames\":[%d,%d],\"cycles\":%d,\"duration\":%.4f,\"stride_m\":%.4f,"
                 "\"speed_mps\":%.3f,\"loopMismatch\":%.3f,\"maxStanceSlide_m\":%.4f,"
@@ -72,7 +99,11 @@ int main(int argc, char** argv) {
     const std::filesystem::path dir = argv[1];
     bool check = false;
     std::vector<std::string> clips;
-    for (int i = 2; i < argc; ++i) { if (!std::strcmp(argv[i], "--check")) check = true; else clips.push_back(argv[i]); }
+    for (int i = 2; i < argc; ++i) {
+        if (!std::strcmp(argv[i], "--check")) check = true;
+        else if (!std::strcmp(argv[i], "--dump") && i + 1 < argc) dumpDir = argv[++i];
+        else clips.push_back(argv[i]);
+    }
     if (clips.empty()) clips = {"16_15.bvh", "35_01.bvh", "35_03.bvh", "35_05.bvh"};
 
     const auto dna = vivid::HumanDNA::preset("warm");
