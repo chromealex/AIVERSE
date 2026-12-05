@@ -271,6 +271,24 @@ void setClipboardText(const std::string& s) {
     CloseClipboard();
 }
 
+#if !defined(NDEBUG)
+bool setClipboardPng(const std::vector<uint8_t>& png) {
+    if (png.empty() || png.size()>32u*1024u*1024u) return false;
+    const UINT format=RegisterClipboardFormatW(L"PNG");
+    if (!format) return false;
+    HGLOBAL mem=GlobalAlloc(GMEM_MOVEABLE,png.size());
+    if (!mem) return false;
+    void* bytes=GlobalLock(mem);
+    if (!bytes) {GlobalFree(mem);return false;}
+    memcpy(bytes,png.data(),png.size());GlobalUnlock(mem);
+    if (!OpenClipboard(g_hwnd)) {GlobalFree(mem);return false;}
+    const bool success=EmptyClipboard() && SetClipboardData(format,mem)!=nullptr;
+    CloseClipboard();
+    if (!success) GlobalFree(mem);
+    return success;
+}
+#endif
+
 int run(const AppConfig& cfgIn, AppCallbacks cb) {
     auto& S = state();
     S.cfg = cfgIn; S.cb = std::move(cb);

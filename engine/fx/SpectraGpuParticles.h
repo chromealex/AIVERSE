@@ -8,6 +8,9 @@
 #include "SpectraGpuCollisionEvents.h"
 
 #include "ParticleSystem.h"
+#include "FxLiveAppearance.h"
+#include "FxLiveEmission.h"
+#include "SpectraLegacyCurves.h"
 #include "SpectraVolumetricParticleGraph.h"
 #include "SpectraGpuCheckpoint.h"
 #include "SpectraCheckpointExport.h"
@@ -71,6 +74,10 @@ struct ComputeEmitterDesc {
     float size = 0.35f;               // world metres
     float gravityY = -9.81f;
     float drag = 0.0f;
+    std::vector<fx::FxSizeKey> legacySizeOverLife,legacyDragCurve;
+    std::vector<fx::FxColorKey> legacyColor;
+    bool legacyColorEnabled=false; // empty authored gradient means white, not default fade
+    bool legacyCurvesActive()const noexcept{return !legacySizeOverLife.empty()||legacyColorEnabled||!legacyDragCurve.empty();}
     fx::FxQuality quality = fx::FxQuality::High;
     ComputePreference backend = ComputePreference::Automatic;
     // Experimental Metal-only option; no effect on existing CPU/host-gather
@@ -79,6 +86,7 @@ struct ComputeEmitterDesc {
     bool gpuOwnedAllocation = false; // opt-in, requires GPU indirect; bounded owned checkpoint v2
     VolumetricParticleMaterial volumeMaterial{};
     bool proceduralBillboards = false; // Metal compact records + indexed instancing
+    bool hostGraphSourceTokens = false; // pool opt-in for CPU-owned source metadata and expanded source records
     // Experimental Metal GPU scalar VM (requires strict Stage-22 eligibility).
     // Off by default; unsupported stages/operations execute the full CPU VM.
     bool gpuProgram = false;
@@ -173,6 +181,38 @@ struct ComputeStats {
     size_t gpuGrowthCopiedBytes=0;
 };
 
+// A bounded draw-only lookup for GPU-owned compact graph records. Numeric
+// lanes avoid NaN/denormal canonicalization of bitcast float attributes.
+inline constexpr size_t kGraphLiveAppearanceLimit=16;
+inline constexpr size_t graphDrawVertexStride(bool expandedSource) noexcept {return expandedSource?56u:40u;}
+inline constexpr size_t graphExpandedSourceBytes(uint32_t capacity,bool expandedSource) noexcept {return expandedSource?size_t(capacity)*64u:0u;}
+// CPU-owned scatter indices occupy the first capacity words of slots_.
+// Source tokens occupy a non-overlapping tail, two words per physical slot.
+inline constexpr size_t hostGraphTokenWordOffset(uint32_t capacity) noexcept {return size_t(capacity);}
+inline constexpr size_t hostGraphSlotWordCount(uint32_t capacity) noexcept {return size_t(capacity)*3u;}
+inline std::vector<uint32_t> packHostGraphSourceTokens(const std::vector<uint64_t>& tokens){
+    std::vector<uint32_t> words;words.reserve(tokens.size()*2u);
+    for(auto token:tokens){words.push_back(uint32_t(token));words.push_back(uint32_t(token>>32));}
+    return words;
+}
+inline render::float4 graphLiveSourceKey(uint64_t token) noexcept {
+    return {float(token&65535ull),float((token>>16)&65535ull),
+            float((token>>32)&65535ull),float((token>>48)&65535ull)};
+}
+struct GraphLiveAppearanceTable {
+    std::array<render::float4,kGraphLiveAppearanceLimit> keys{},tints{};
+    size_t count=0;
+    bool add(uint64_t token,const fx::LiveFxAppearance& value) noexcept {
+        if(!token||!value.valid()||value.size!=1.f||count>=keys.size())return false;
+        const auto key=graphLiveSourceKey(token);
+        for(size_t i=0;i<count;++i)
+            if(keys[i].x==key.x&&keys[i].y==key.y&&keys[i].z==key.z&&keys[i].w==key.w)return false;
+        keys[count]=key;
+        tints[count]={value.tint[0],value.tint[1],value.tint[2],value.tint[3]};
+        ++count;return true;
+    }
+};
+
 // Caller owns the Device and must release this class before destroying it.
 // For Metal, step() must run between beginFrame/endFrame and OUTSIDE passes;
 // draw() runs inside the scene's still-open depth-tested pass.
@@ -183,6 +223,21 @@ public:
     uint32_t capacityLimit() const {return desc_.capacity;}
     bool sameStaticSdf(const fx::StaticSdfVolume& sdf)const{return desc_.staticSdf.sameSamples(sdf);}
     bool demandGrowthActive() const {return gpuActive()&&gpuDemandGrowth_;}
+    // Host-owned allocation has exact slot ownership and bounded seed life;
+    // no retirement based only on approximate GPU-owned particle counts.
+    bool hostAllocationDrained()const noexcept{
+        return gpuActive()&&!gpuAllocationActive_&&!gpuResetDirty_&&!gpuStagingDirty_&&
+            freeSlots_.size()==ages_.size()&&pendingStates_.empty()&&pendingKillSlots_.empty()&&killedSlotsAwaitingFrame_.empty();
+    }
+    // Never use an estimated alive count as proof of GPU-owned emptiness.
+    // The never-submitted state is empty by construction; subsequent
+    // allocations require an accepted zero-alive proof for this birth epoch.
+    bool programAllocationDrained()const noexcept{
+        if(!gpuAllocationActive_)return hostAllocationDrained();
+        return gpuActive()&&!gpuResetDirty_&&!gpuStagingDirty_&&pendingStates_.empty()&&
+               pendingGpuKills_.empty()&&(!gpuAllocationSubmitted_||gpuEmptyProven_);
+    }
+    bool requestProgramDrainProof();
     bool proceduralBillboardsActive() const {return gpuActive()&&proceduralActive_;}
     ComputeParticles() = default;
     ~ComputeParticles() { shutdown(); }
@@ -199,7 +254,9 @@ public:
     bool resetGpuAllocationSeed(uint32_t seed);
     bool resetGpuShaderSeed(uint32_t seed);
     bool burstAt(fx::float3 position, fx::float3 direction = {0,1,0},
-                 fx::float4 tint = {1,1,1,1},uint64_t sourceToken=0);
+                 fx::float4 tint = {1,1,1,1},uint64_t sourceToken=0,
+                 const fx::LiveGraphEmission* birthOverride=nullptr);
+    fx::LiveGraphEmission authoredBirth(float rate)const noexcept{return {rate,desc_.lifetime,desc_.speed};}
     // Renderer-only source token. 0 means unowned one-shot particles.
     // Cancel pending births and queue an ordered GPU kill for submitted slots.
     // Slots cannot be reused until the next successful GPU step submission.
@@ -226,8 +283,46 @@ public:
     // NOT the depth attachment of the open color pass. Full viewport only.
     // Prepare after step or camera change, before opening a graphics pass.
     bool prepareVolumeSort();
-    bool drawWithVolumeDepth(gfx::TextureHandle opaqueDepth,const fx::FxFog& fog={});
-    void draw(const fx::FxFog& fog = {});    // inside render pass
+    // Render-only optical multipliers; preserve the authored particle bounds
+    // and GPU record stream (including culling and sorted record order).
+    static bool validLiveVolumeAppearance(const fx::LiveFxAppearance& value) noexcept {
+        return value.valid()&&value.size==1.f;
+    }
+    bool liveVolumeAppearanceEligible() const noexcept {
+        return gpuActive()&&desc_.volumeMaterial.enabled&&viewReady_&&verticesReady_&&
+               !gpuResetDirty_&&!gpuStagingDirty_&&pipeline_.valid()&&
+               desc_.quality!=fx::FxQuality::Off&&drawCount_>0&&
+               (!desc_.volumeMaterial.sortBackToFront||volumeSortReady_);
+    }
+    bool drawWithVolumeDepth(gfx::TextureHandle opaqueDepth,const fx::FxFog& fog={},
+                             const fx::LiveFxAppearance& appearance={});
+    // Dedicated coupled graph only: never apply a global tint to a pool.
+    bool liveDedicatedBillboardAppearanceEligible() const noexcept {
+        return gpuActive()&&proceduralActive_&&!desc_.hostGraphSourceTokens&&
+               !desc_.volumeMaterial.enabled&&viewReady_&&verticesReady_&&
+               !gpuResetDirty_&&!gpuStagingDirty_&&pipeline_.valid()&&
+               desc_.quality!=fx::FxQuality::Off&&drawCount_>0;
+    }
+    bool liveCoupledAppearanceEligible(bool depthAware) const noexcept {
+        if(desc_.volumeMaterial.enabled)
+            return depthAware==desc_.volumeMaterial.depthAware&&liveVolumeAppearanceEligible();
+        return !depthAware&&liveDedicatedBillboardAppearanceEligible();
+    }
+    bool liveGraphAppearancePublished() const noexcept {
+        return gpuActive()&&(gpuAllocationActive_||hostGraphTokens_)&&(proceduralActive_||expandedGraphTokens_)&&!desc_.volumeMaterial.enabled&&
+               viewReady_&&verticesReady_&&!gpuResetDirty_&&!gpuStagingDirty_&&pipeline_.valid()&&
+               desc_.quality!=fx::FxQuality::Off;
+    }
+    bool liveGraphAppearanceEligible() const noexcept {
+        return liveGraphAppearancePublished()&&drawCount_>0;
+    }
+    // A published empty draw stream needs no draw call. Never infer this
+    // from an estimated GPU particle count or a failed/omitted step.
+    bool liveGraphAppearanceEmpty()const noexcept{
+        return liveGraphAppearancePublished()&&drawCount_==0;
+    }
+    void draw(const fx::FxFog& fog = {},const fx::LiveFxAppearance& appearance={},
+              const GraphLiveAppearanceTable& sources={}); // inside render pass
     ComputeBackend backend() const { return backend_; }
     bool ready() const { return initialized_; }
     bool gpuActive() const { return initialized_ && backend_ != ComputeBackend::Cpu; }
@@ -302,6 +397,8 @@ private:
         uint32_t rgba;
         float graph[4];
     };
+    struct ExpandedSourceVertex {Vertex base;float owner[4];};
+    static_assert(sizeof(ExpandedSourceVertex)==56);
     struct Uniforms {
         render::float4 gravityDt, rightSize, up;
         std::array<uint32_t,4> meta;
@@ -324,8 +421,10 @@ private:
     static_assert(sizeof(Vertex)==40);
     static_assert(sizeof(Uniforms)==352);
     static_assert(sizeof(DrawUniforms)==144);
-    struct VolumeDrawUniforms {DrawUniforms base;render::float4 lightDir,lightColor,lightControl;render::mat4 invVP;render::float4 depthControl,lodControl,sparseControl;};
-    static_assert(sizeof(VolumeDrawUniforms)==304);
+    struct GraphDrawUniforms {DrawUniforms base;std::array<render::float4,kGraphLiveAppearanceLimit> keys,tints;};
+    static_assert(sizeof(GraphDrawUniforms)==656);
+    struct VolumeDrawUniforms {DrawUniforms base;render::float4 lightDir,lightColor,lightControl;render::mat4 invVP;render::float4 depthControl,lodControl,sparseControl,liveTint;};
+    static_assert(sizeof(VolumeDrawUniforms)==320);
 
     bool stepImpl(float dt);
     bool stepGpuAllocated(float dt);
@@ -416,6 +515,8 @@ private:
     bool initialized_ = false, viewReady_ = false, verticesReady_ = false;
     bool gpuIndirectActive_ = false;
     bool proceduralActive_ = false;
+    bool hostGraphTokens_=false,hostGraphTokensDirty_=false;
+    bool expandedGraphTokens_=false;
     bool gpuResetDirty_ = false; // failed partial GPU clear; block new births/steps
     bool gpuStagingDirty_ = false; // checked input upload failed; next step retries all input buffers
     ComputeStats stats_;

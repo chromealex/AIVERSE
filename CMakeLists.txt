@@ -1988,6 +1988,23 @@ if(AIVERSE_BUILD_CLIENT)
         # actor (first / third person) and voxel projects run in the same client (apps/client/main.cpp dispatches
         # on game.json "module"); their hosts are added in engine/actor and engine/voxel (aiverse_client_hosts)
     endif()
+    if(AIVERSE_BRIDGE_ORIGIN OR AIVERSE_BRIDGE_BUILD OR AIVERSE_BRIDGE_PROJECT)
+        if(AIVERSE_SCENE_CLIENT)
+            message(FATAL_ERROR "Agent Bridge requires the regular game host; scene host adapter pending")
+        endif()
+        string(LENGTH "${AIVERSE_BRIDGE_BUILD}" bridge_build_len)
+        string(LENGTH "${AIVERSE_BRIDGE_PROJECT}" bridge_project_len)
+        if(NOT AIVERSE_BRIDGE_ORIGIN MATCHES "^https://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?$" OR
+           NOT AIVERSE_BRIDGE_BUILD MATCHES "^[0-9a-f]+$" OR NOT bridge_build_len EQUAL 40 OR
+           NOT AIVERSE_BRIDGE_PROJECT MATCHES "^[0-9a-f]+$" OR NOT bridge_project_len EQUAL 64)
+            message(FATAL_ERROR "Invalid Agent Bridge identity")
+        endif()
+        target_compile_definitions(${AIVERSE_CLIENT_TARGET} PRIVATE
+            "$<$<CONFIG:Debug>:AIVERSE_BRIDGE_ORIGIN=\"${AIVERSE_BRIDGE_ORIGIN}\">"
+            "$<$<CONFIG:Debug>:AIVERSE_BRIDGE_BUILD=\"${AIVERSE_BRIDGE_BUILD}\">"
+            "$<$<CONFIG:Debug>:AIVERSE_BRIDGE_PROJECT=\"${AIVERSE_BRIDGE_PROJECT}\">")
+        target_link_libraries(${AIVERSE_CLIENT_TARGET} PRIVATE "$<$<CONFIG:Debug>:aiverse_meta_codec>")
+    endif()
     # Mach-O keeps otherwise unused functions from directly linked client
     # objects unless dead stripping is requested explicitly. Static archives
     # above select translation units; this also removes unreachable sections.
@@ -6928,4 +6945,41 @@ endif()
 # Stage55: full native Caverns fixtures use the same CTest entry point.
 if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP AND NOT EMSCRIPTEN)
     include(tests/caverns/IntegrationTests.cmake)
+endif()
+
+# MARKUP portable model, clipboard, and opaque readback decoding contracts.
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_markup_session_tests tests/markup/markup_session.cpp)
+    target_include_directories(aiverse_markup_session_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_markup_session_tests PRIVATE cxx_std_20)
+    target_link_libraries(aiverse_markup_session_tests PRIVATE Threads::Threads)
+    add_test(NAME markup_session COMMAND aiverse_markup_session_tests)
+    set_tests_properties(markup_session PROPERTIES LABELS "MARKUP;RHI")
+endif()
+
+# Portable paused LivePatch transaction/HotReload adapter contract.
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_livepatch_session_tests tests/livepatch/livepatch_session.cpp)
+    target_include_directories(aiverse_livepatch_session_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_compile_features(aiverse_livepatch_session_tests PRIVATE cxx_std_20)
+    add_test(NAME livepatch_session COMMAND aiverse_livepatch_session_tests)
+    set_tests_properties(livepatch_session PROPERTIES LABELS "LIVEPATCH")
+endif()
+
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_livepatch_material_tests tests/livepatch/material_patch.cpp)
+    target_include_directories(aiverse_livepatch_material_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_compile_features(aiverse_livepatch_material_tests PRIVATE cxx_std_20)
+    target_link_libraries(aiverse_livepatch_material_tests PRIVATE AIVERSE::texture_graph_gpu aiverse_shader_graph aiverse_engine aiverse_meta_codec aiverse_pack Threads::Threads)
+    add_test(NAME livepatch_material COMMAND aiverse_livepatch_material_tests)
+    set_tests_properties(livepatch_material PROPERTIES LABELS "LIVEPATCH;AGENT_BRIDGE")
+endif()
+
+if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP)
+    add_executable(aiverse_livepatch_effect_tests tests/livepatch/effect_patch.cpp)
+    target_include_directories(aiverse_livepatch_effect_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_compile_features(aiverse_livepatch_effect_tests PRIVATE cxx_std_20)
+    target_link_libraries(aiverse_livepatch_effect_tests PRIVATE aiverse_fx aiverse_engine)
+    add_test(NAME livepatch_effect COMMAND aiverse_livepatch_effect_tests)
+    set_tests_properties(livepatch_effect PROPERTIES LABELS "LIVEPATCH;SpectraFX")
 endif()
