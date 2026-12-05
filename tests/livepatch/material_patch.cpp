@@ -1,5 +1,6 @@
 #include "engine/livepatch/MaterialPatch.h"
 #include "engine/livepatch/TextureAuto.h"
+#include "engine/livepatch/ShaderGraphPatch.h"
 #include "engine/render/CameraPng.h"
 #include "engine/agent_bridge/ProposalAuth.h"
 #include <cstdlib>
@@ -152,5 +153,44 @@ int main(){
     bool rejected=false;
     try{(void)decodeImportedTextureSet(alphaSource);}catch(const std::invalid_argument&){rejected=true;}
     check(rejected);
+    // Compile the actual material graph through the existing compiler.
+    const std::string shaderText=R"({"publication":"12","version":"6","graph":{"version":1,"domain":"material","nodes":[{"id":"c","op":"constant","value":[0.2,0.3,0.4,1]},{"id":"r","op":"constant","value":0.5}],"outputs":{"color":"c","roughness":"r"}}})";
+    auto shaderBytes=std::vector<std::uint8_t>(shaderText.begin(),shaderText.end());
+    auto shader=parseShaderCandidate(shaderBytes,2);
+    check(shader&&shader->program&&shader->identity.version==6);
+    check(shader->program->outputs.contains("roughness")&&!shader->program->glsl.empty()&&
+          !shader->program->msl.empty()&&shader->program->textures.empty());
+    auto shaderReject=[&](aiverse::Json j) {
+        const auto text=j.dump(-1);
+        return !parseShaderCandidate(std::vector<std::uint8_t>(text.begin(),text.end()),2);
+    };
+    auto shaderJson=aiverse::Json::parse(shaderText);
+    auto badShader=shaderJson;
+    badShader.member("graph").member("outputs").set("vertexOffset",aiverse::Json::string("c"));
+    check(shaderReject(badShader));
+    badShader=shaderJson;
+    badShader.member("graph").set("domain",aiverse::Json::string("postfx"));
+    check(shaderReject(badShader));
+    badShader=shaderJson;
+    badShader.member("graph").member("nodes").push(aiverse::Json::parse(R"({"id":"asset","op":"sampleTexture","texture":"secret.png","inputs":["c"]})"));
+    check(shaderReject(badShader));
+    // The local coordinator must never publish a pending shader. The
+    // callbacks here are synthetic, not a graphics backend acceptance.
+    int shaderPolls=0,shaderPublishes=0,shaderRestores=0;
+    ShaderGraphAdapter shaderAdapter([&](MaterialAddress,const ShaderCandidate& candidate){
+        check(candidate.program&&compatibleLiveShader(*candidate.program));
+        return std::make_unique<TexturePreparation>(
+            [&]{return ++shaderPolls==1?Preparation::Pending:Preparation::Ready;},
+            [&]{++shaderPublishes;return Mutation::Done;},
+            [&]{++shaderRestores;return Mutation::Done;},[]{});
+    });
+    AuthenticatedProposal shaderProposal{{scope,std::string(32,'3'),{},4,42,Kind::ShaderGraph,"material:1:0:2"},
+        std::string(32,'e'),{},now+90,shaderBytes};
+    sign(shaderProposal);
+    ProposalVerifier shaderVerifier(shaderProposal,token);
+    check(s.stage(barrier,shaderProposal.envelope,shaderProposal.payload,shaderVerifier,shaderAdapter)==Result::Ok);
+    check(s.preview(barrier,shaderProposal.envelope.patchId)==Result::Preparing&&shaderPublishes==0);
+    check(s.preview(barrier,shaderProposal.envelope.patchId)==Result::Ok&&shaderPublishes==1);
+    check(s.rollback(barrier,shaderProposal.envelope.patchId)==Result::Ok&&shaderRestores==1&&s.resumeAllowed());
     std::cout<<"LivePatch material adapter checks passed\n";
 }
