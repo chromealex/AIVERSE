@@ -10,7 +10,8 @@
     "docs/motionweave.md",
     "engine/animation/TraversalPresentation.h",
     "engine/net/authority/Session.cpp",
-    "engine/net/authority/Session.h"
+    "engine/net/authority/Session.h",
+    "tests/fps/tests.cpp"
   ],
   "traits": {
     "editable": false,
@@ -65,7 +66,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Handoff states no save changes; network snapshot extension round trips not verified.",
+      "note": "No save changes. Network snapshot extension: tests/fps/tests.cpp traversalSnapshots() covers full-packet and delta-record round trips and refusals (receiver, dead, absent, unordered, None); authored, Mac run queued (job 61).",
       "evidence": []
     },
     "graphs": {
@@ -111,7 +112,8 @@
       "evidence": [
         "docs/agent-handoffs/traversal-presentation-initial.md",
         "docs/agent-handoffs/traversal-presentation-2026-12-04.md",
-        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md"
+        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md",
+        "docs/agent-handoffs/traversal-presentation-2026-12-05.md"
       ]
     },
     "documentation": {
