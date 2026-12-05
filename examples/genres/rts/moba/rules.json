@@ -173,11 +173,15 @@
           "name": "where",
           "type": "point"
         }
-      ]
+      ],
+      "native": "moba_rules"
     }
   },
   "waveClock": 5,
-  "scripts": [
-    "scripts/game.lua"
+  "nativeModules": [
+    {
+      "id": "moba_rules",
+      "config": {}
+    }
   ]
 }

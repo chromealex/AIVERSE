@@ -1,13 +1,14 @@
 ---
 name: aiverse-vehicle-controllers
-description: Reuse AIVERSE vehicle policies (wheeled arcade-sim with torque curve, gears, per-wheel traction, handbrake and drift; tracked, hover and flight controllers; damage zones; driver/passenger/gunner seats with enter/exit; race checkpoints, laps, positions, wrong-way and respawn; race bot) when building native racing, vehicle-combat, transport or open-world games.
+description: Reuse AIVERSE vehicle policies (wheeled arcade-sim with torque curve, gears, per-wheel traction, spring/damper suspension, road surfaces, brake/skid telemetry, handbrake and drift; tracked, hover and flight controllers; damage zones; driver/passenger/gunner seats with enter/exit; race checkpoints, laps, positions, wrong-way and respawn; race bot) when building native racing, vehicle-combat, transport or open-world games.
 ---
 
 # vehicle-controllers
 
 Use when a native/host owner needs drivable vehicles or races: car/kart/truck handling, tanks, hovercraft, arcade
 planes, vehicle damage that degrades handling, getting in and out of seats, lap races with positions, AI racers.
-Not a rigid-body simulator: no suspension geometry, tyre temperature or Box3D authority. Mounted weapons use
+Not a rigid-body simulator: opt-in spring/damper suspension (heave, pitch, roll) but no suspension geometry, tyre
+temperature, motorcycle model, force feedback or Box3D authority. Mounted weapons use
 `weapon-policies`; on-foot movement uses `character-locomotion`; generic objectives stay in `match-rules`.
 
 1. Read `docs/mechanics-packages.md` (vehicle-controllers: determinism/network model) and the catalog entry. Inspect
@@ -44,7 +45,14 @@ Not a rigid-body simulator: no suspension geometry, tyre temperature or Box3D au
 8. Persist kinds 88 VehicleState, 89 VehicleDamageState, 90 VehicleSeatState, 91 RaceState, 94 RaceBotState, 128 RaceSessionState
    (`mechanics/VehiclePersistence.h`; 88..95 shared with sports-rules) in dedicated NativeState keys; fold
    `vehicleHash(state)` into the checksum and bind `vehicleDefinitionHash`, `raceCourseHash`, `bots::raceLineHash`.
-9. Examples: `examples/native/libraries/VehiclesSportsConsumer.cpp` and the executable 4-car race in
+9. Suspension, surfaces, telemetry (docs/mechanics-packages.md, Vehicles): `wheeled.suspension` {`stiffness` N/m (0 = off),
+   `dampingMilli`, `travelMilli`, `bumpStopMilli`, `antiRoll`}; body motion only through `vehicleBody` / `setVehicleBody`
+   (shared state slots, no new record kind). Hosts pass surfaces per wheel: `mechanics/VehicleSurfaces.h`
+   (`VehicleSurfaceTable`, zones, `vehicleWheelSurfaces`; JSON top-level `surfaces`), kerb heights in
+   `VehicleWheelContact::height`. Read `VehicleStepResult::telemetry` (wheel loads, brakes, locked wheels, skids, body)
+   for HUD / tuning; never feed it back. Car against car: `vehicleResolvePair`. FPS host: `actor.vehicleCollisions`,
+   map `surfaces`, collider `surface` (docs/fps.md); grid host: `driving.surfaces`, map `surfaces` (docs/driving.md).
+10. Examples: `examples/native/libraries/VehiclesSportsConsumer.cpp` and the executable 4-car race in
    `examples/libraries/mechanics/vehicles-sports`. Run `catalog.py check`, `generate_gameplay.py --check`,
    `aiverse_library_vehicles_sports_tests` and the `library_vehicles_sports_example` CTest.
 

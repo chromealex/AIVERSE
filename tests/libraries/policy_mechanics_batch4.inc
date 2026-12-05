@@ -1,4 +1,5 @@
-// Batch 4 of policy_mechanics_tests.cpp: watercraft, secret-state, lip-sync, touch-accessibility.
+// Batch 4 of policy_mechanics_tests.cpp: watercraft, secret-state (with engine/net transport and SHA-256 commitments),
+// lip-sync, touch-accessibility.
 #include <aiverselib/mechanics/Watercraft.h>
 #include <aiverselib/mechanics/SecretState.h>
 #include <aiverselib/animation/LipSync.h>
@@ -36,6 +37,91 @@ inline void secrets(){
     CHECK(submitCommit(round,2,fnvCommit(3,5))==CommitResult::Accepted);CHECK(submitReveal(round,2,4,5)==CommitResult::BadReveal);
     CHECK(submitReveal(round,1,7,11)==CommitResult::Accepted);CHECK(!resolveRound(round,50));auto res=resolveRound(round,100);CHECK(res&&res->at(1)==7&&res->at(2)==-1);roundtrip(round);
 }
+// K2 acceptance: a card match sent through engine/net snapshot-delta. Every client (two players, one observer) decodes
+// exactly its own projection; no packet carries a card id the receiving seat cannot see; reconnect gets the full snapshot
+// and changes neither the RNG input nor the deck order; SHA-256 zone and decision commitments verify on reveal.
+inline bool sameView(const SeatView& a,const SeatView& b){auto x=seatViewRecords(a),y=seatViewRecords(b);return x&&y&&*x==*y;}
+inline bool packetHasId(const std::string& packet,int64_t id){std::string le(8,'\0');for(int i=0;i<8;++i)le[size_t(i)]=char(uint8_t(uint64_t(id)>>(8*i)));return packet.find(le)!=std::string::npos;}
+inline void secretTransport(){
+    CHECK(aiverse::pack::toHex(aiverse::pack::sha256("abc",3).data(),32)=="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    constexpr int64_t kCard=7000000;                                      // ids that cannot collide with counts or versions in the bytes
+    constexpr int32_t P1=1,P2=2,OBS=99;const std::array<int32_t,3> seats{P1,P2,OBS};
+    // Server state and a control copy that sees the same match without any transport or reconnect.
+    SecretState s;s.secret=0x5eed5eed12345678ull;
+    CHECK(addZone(s,{10,P1,Visibility::Nobody,{},true}));CHECK(addZone(s,{11,P1,Visibility::Owner,{},true}));
+    CHECK(addZone(s,{20,P2,Visibility::Nobody,{},true}));CHECK(addZone(s,{21,P2,Visibility::Owner,{},false}));
+    CHECK(addZone(s,{30,0,Visibility::Everyone,{},true}));CHECK(addZone(s,{40,0,Visibility::Seats,{P1},true}));
+    for(int64_t c=1;c<=10;++c){CHECK(placeObject(s,kCard+c,10));CHECK(placeObject(s,kCard+100+c,20));}
+    CHECK(shuffleZone(s,10,0xA1));CHECK(shuffleZone(s,20,0xB2));
+    auto deck1Opening=revealZone(s,10);CHECK(deck1Opening);           // server keeps the opening of the shuffled deck
+    auto ctrl=s;
+    auto visibleTo=[&](int32_t seat){std::set<int64_t> ids;for(auto& [zid,z]:s.zones)if(canSee(z,seat))for(auto o:s.zoneObjects.at(zid))ids.insert(o);return ids;};
+    auto hiddenFrom=[&](int32_t seat){std::set<int64_t> ids;for(auto& [o,z]:s.objectZone)if(!canSee(s.zones.at(z),seat))ids.insert(o);return ids;};
+    SecretSeatSender server;std::map<int32_t,SecretSeatReceiver> clients;for(auto seat:seats)clients.emplace(seat,SecretSeatReceiver(seat));
+    std::map<int32_t,bool> online{{P1,true},{P2,true},{OBS,true}};std::size_t packets=0,deltas=0;
+    // One network tick: the server sends each seat its own packet; an online client decodes, checks and acks.
+    auto send=[&](uint32_t tick){
+        for(auto seat:seats){auto packet=server.packet(s,seat);CHECK(!packet.empty());++packets;deltas+=server.lastWasFull(seat)?0:1;
+            for(auto id:hiddenFrom(seat))CHECK(!packetHasId(packet,id));          // no hidden card in any packet, delta or full
+            if(!online[seat]||(seat==P1&&tick%3==0))continue;                     // offline, or a lost latest-only packet
+            uint32_t seq=0;auto view=clients.at(seat).receive(packet,&seq);CHECK(view);
+            CHECK(sameView(*view,projectForSeat(s,seat)));                        // exactly its own projection
+            auto allowed=visibleTo(seat);for(auto& z:view->zones)for(auto& o:z.objects)if(o.visible)CHECK(allowed.contains(o.object));
+            for(auto& z:view->zones)CHECK(z.commitment.empty()==canSee(s.zones.at(z.zone),seat));
+            server.acknowledge(seat,seq);}
+    };
+    auto both=[&](auto&& op){op(s);op(ctrl);};
+    auto draw=[&](int64_t deck,int64_t hand){return [=](SecretState& st){std::vector<RevealEvent> rev;CHECK(placeObject(st,st.zoneObjects.at(deck).back(),hand,&rev,seats));CHECK(rev.size()==1);};};
+    send(1);auto deck1Seen=clients.at(P2).view()->zones[0].commitment;                  // seat 2's commitment to seat 1's deck
+    CHECK(clients.at(P2).view()->zones[0].zone==10&&verifyZoneReveal(deck1Seen,*deck1Opening));
+    for(uint32_t t=2;t<=7;++t){both(draw(10,11));both(draw(20,21));send(t);}
+    CHECK(deltas>0);
+    // Seat 2 drops. The match goes on: a card moves to the board, deck 2 is reshuffled (seed from the server only).
+    online[P2]=false;auto beforeDrop=*clients.at(P2).view();
+    both([&](SecretState& st){CHECK(placeObject(st,st.zoneObjects.at(11).front(),30));});both([](SecretState& st){CHECK(shuffleZone(st,20,0xC3));});
+    both(draw(10,11));send(8);send(9);
+    CHECK(sameView(*clients.at(P2).view(),beforeDrop));                                // the offline client saw nothing new
+    // Reconnect: a fresh client; the server forgets its baselines. Projection must not touch the state.
+    auto hashBefore=policyHash(s);auto versionBefore=s.version;
+    clients.erase(P2);clients.emplace(P2,SecretSeatReceiver(P2));server.reconnect(P2);online[P2]=true;
+    auto full=server.packet(s,P2);CHECK(server.lastWasFull(P2));
+    CHECK(!SecretSeatReceiver(P1).receive(full));                                      // another seat's packet is refused
+    for(auto id:hiddenFrom(P2))CHECK(!packetHasId(full,id));
+    uint32_t seq=0;auto snap=clients.at(P2).receive(full,&seq);CHECK(snap&&sameView(*snap,snapshotForSeat(s,P2)));server.acknowledge(P2,seq);
+    CHECK(policyHash(s)==hashBefore&&s.version==versionBefore&&policyHash(s)==policyHash(ctrl)&&s.zoneObjects==ctrl.zoneObjects);
+    for(auto& z:snap->zones)if(!z.commitment.empty()){auto open=revealZone(s,z.zone);CHECK(open&&verifyZoneReveal(z.commitment,*open));}
+    // Same state, reconnect again: the full snapshot is byte-identical to the view the client already had.
+    server.reconnect(P2);auto again=server.packet(s,P2);SecretSeatReceiver fresh(P2);auto snap2=fresh.receive(again);CHECK(snap2&&sameView(*snap2,*snap));
+    for(uint32_t t=10;t<=13;++t){both(draw(20,21));send(t);}
+    // The RNG input and deck order are those of the control match that never reconnected.
+    CHECK(policyHash(s)==policyHash(ctrl)&&s.zoneObjects==ctrl.zoneObjects&&s.zoneEpoch==ctrl.zoneEpoch);
+    both([](SecretState& st){CHECK(shuffleZone(st,10,0xD4));});CHECK(s.zoneObjects.at(10)==ctrl.zoneObjects.at(10));
+    // End of match: the deck opening verifies against what seat 2 was sent; tampering fails; draws followed it.
+    CHECK(verifyZoneReveal(deck1Seen,*deck1Opening));
+    auto forged=*deck1Opening;std::swap(forged.objects[0],forged.objects[1]);CHECK(!verifyZoneReveal(deck1Seen,forged));
+    forged=*deck1Opening;forged.salt.bytes[0]^=1;CHECK(!verifyZoneReveal(deck1Seen,forged));CHECK(!verifyZoneReveal(CommitDigest{},*deck1Opening));
+    std::vector<int64_t> drawnFromDeck1;for(auto zone:{11,30})for(auto o:ctrl.zoneObjects.at(zone))if(o<kCard+100)drawnFromDeck1.push_back(o);
+    auto& order=deck1Opening->objects;CHECK(drawnFromDeck1.size()==7);
+    for(std::size_t i=0;i<7;++i)CHECK(std::find(order.end()-7,order.end(),drawnFromDeck1[i])!=order.end());   // the top 7 of the committed order
+    CHECK(packets==13*3&&clients.at(OBS).view()->zones.size()==6);
+    for(auto& z:clients.at(OBS).view()->zones)for(auto& o:z.objects)CHECK(!o.visible||z.zone==30);   // observer sees the board only
+    // Malformed input is refused without crashing.
+    CHECK(!SecretSeatReceiver(P1).receive(std::string("\xD5\x01\x00\x01\x00",5)));CHECK(!SecretSeatReceiver(P1).receive(""));
+    // SHA-256 commit/reveal for simultaneous decisions, bound to round and seat.
+    SecureCommitRound r{77,{P1,P2},{},{},100,-1};CommitSalt salt1,salt2;for(uint8_t i=0;i<32;++i){salt1.bytes[i]=uint8_t(i*7+1);salt2.bytes[i]=uint8_t(255-i);}
+    auto c1=sha256Commit(77,P1,4,salt1);CHECK(c1!=sha256Commit(78,P1,4,salt1)&&c1!=sha256Commit(77,P2,4,salt1)&&c1!=sha256Commit(77,P1,5,salt1));
+    CHECK(submitCommit(r,P1,CommitDigest{})==CommitResult::Rejected);CHECK(submitCommit(r,P1,c1)==CommitResult::Accepted);
+    CHECK(submitReveal(r,P1,4,salt1)==CommitResult::Rejected);                          // not everyone committed yet
+    CHECK(submitCommit(r,P2,c1)==CommitResult::Accepted);                               // seat 2 copies seat 1's commitment...
+    CHECK(submitReveal(r,P1,4,salt1)==CommitResult::Accepted);
+    CHECK(submitReveal(r,P2,4,salt1)==CommitResult::BadReveal);                         // ...but cannot open it as its own
+    roundtrip(r);CHECK(!resolveRound(r,50));auto res=resolveRound(r,100);CHECK(res&&res->at(P1)==4&&res->at(P2)==-1);
+    SecureCommitRound honest{78,{P1,P2},{},{},100,0};CHECK(submitCommit(honest,P1,sha256Commit(78,P1,3,salt1))==CommitResult::Accepted);
+    CHECK(submitCommit(honest,P2,sha256Commit(78,P2,9,salt2))==CommitResult::Accepted);CHECK(submitReveal(honest,P2,8,salt2)==CommitResult::BadReveal);
+    CHECK(submitReveal(honest,P2,9,salt2)==CommitResult::Accepted&&submitReveal(honest,P1,3,salt1)==CommitResult::Accepted);
+    auto both2=resolveRound(honest,1);CHECK(both2&&both2->at(P1)==3&&both2->at(P2)==9);
+    std::cout<<"secret-state transport: "<<packets<<" packets, "<<deltas<<" deltas\n";
+}
 inline void lipSync(){
     using namespace aiverse::lib::animation;const int rate=16000;std::vector<float> pcm;
     auto tone=[&](float seconds,float freq,float amp){for(int i=0;i<int(seconds*rate);++i)pcm.push_back(amp*std::sin(6.2831853f*freq*float(i)/rate));};
@@ -70,4 +156,4 @@ inline void touchAccess(){
     CHECK(red[2]>0.3f&&green[2]==0&&red[1]>0);                                            // the red/green error moves into blue and green
     auto same=a::compensate(a::ColorVision::Normal,{0.2f,0.4f,0.6f});CHECK(same[0]==0.2f&&same[2]==0.6f);
 }
-inline void policyBatch4(){watercraft();secrets();lipSync();touchAccess();}
+inline void policyBatch4(){watercraft();secrets();secretTransport();lipSync();touchAccess();}

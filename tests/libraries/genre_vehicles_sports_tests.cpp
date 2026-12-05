@@ -405,13 +405,14 @@ void dataAndSettings(const std::string& root){
     throwsWith([]{readSportsDefinitions(Json::parse(R"({"formations":[{"id":1,"slots":[{"id":1,"role":"striker","baseMilli":[0,0]}]}]})"));},"sports.formations[0].slots[0].role: expected keeper");
     throwsWith([]{readSportsDefinitions(Json::parse(R"({"formations":[{"id":1,"slots":[{"id":1,"role":"keeper","baseMilli":[2000,0]}]}]})"));},"sports.formations[0].slots[0].baseMilli[0]: must be in -1000..1000");
 }
+#include "vehicle_suspension_surfaces.inc"
 }
-
 int main(int argc,char** argv){
     try{
         CHECK(argc==2);std::string root=argv[1];
         wheeledController();otherControllers();damageZones();seats();raceCourse();raceBot(root);raceSession(root);
         sportsRules();sportsBoundaries();sportsContests();sportsClock();formations(root);sportsBot(root);persistenceAndKinds(root);dataAndSettings(root);
-        std::cout<<"Vehicles + sports: controllers, damage zones, seats, race positions, race bot, race session, ball rules, formations, sports bot, persistence, data: OK\n";
+        suspensionAndSurfaces(root);
+        std::cout<<"Vehicles + sports: controllers, damage zones, seats, race positions, race bot, race session, ball rules, formations, sports bot, persistence, data, suspension, surfaces, telemetry, timestep, replay: OK\n";
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

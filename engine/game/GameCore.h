@@ -209,6 +209,24 @@ public:
     Entity findNearestFieldCell(Simulation& sim, Vec3 p, int res, Vec3& out, int maxRadius = 24) const;
     uint8_t teamOf(Simulation& sim, uint8_t player) const override;
 
+    // ---- gameplay actions shared by the Lua bindings (game.*) and project C++ modules (GameplayActions.cpp,
+    // docs/native-modules.md "Gameplay actions"). One owner: the Lua functions call these. Deterministic; call
+    // them only inside the simulation step (NativeModule tick / command / hooks).
+    // Living on-map units, entity index order (game.units{owner = ..., type = ...}); -1 = any owner / type.
+    std::vector<Entity> unitsOf(Simulation& sim, int owner, int type) const;
+    // game.order: kCmdMove / kCmdAttack / kCmdPatrol / kCmdStop / kCmdHold for units of any owners (one
+    // command per owner; neutral units get the order directly). A valid target replaces the point.
+    void orderUnits(Simulation& sim, std::vector<Entity> units, uint16_t commandType, Vec3 point, Entity target = kNullEntity);
+    void declareVictory(Simulation& sim, uint8_t player);                  // game.victory: the player's team wins
+    void setVar(Simulation& sim, const std::string& name, Fixed value);   // game.set_var: trigger variables (HUD {var:NAME})
+    // game.buff: a stat modifier on a living unit; seconds 0 = for the rest of the match. False: no Buffs component.
+    bool addBuff(Simulation& sim, Entity unit, Stat stat, Fixed add, Fixed mul, Fixed seconds);
+    bool transformUnit(Simulation& sim, Entity unit, uint16_t type);      // game.transform; false: unit <-> structure
+    void setUnitOwner(Simulation& sim, Entity unit, uint8_t player);      // game.set_owner (0 = neutral): emits kEvCaptured
+    // game.message: kEvMessage to `player` (0 = everyone); seconds < 0 / empty style = MatchMessage defaults.
+    void postMessage(Simulation& sim, uint8_t player, const std::string& text, Vec3 at = {},
+                     float seconds = -1.f, const std::string& style = {});
+
     // ---- internals (used across implementation files)
     void issue(Simulation& sim, Entity e, const Order& o, bool queue) override;
     void moveTo(Simulation& sim, Entity e, Vec3 goal, Fixed radius) override;
@@ -327,6 +345,7 @@ public:
     void hashMechGlobal(Simulation& sim, Hasher& h);
     Fixed marketPrice(Simulation& sim, int res) const;
     void mechSetup(Simulation& sim, const Json& map);   // decks, prices, alliances (after setupMap)
+    void registerLiveEdits(Simulation& sim);   // LivePatch object-edit writers for built-in components (LiveEdits.cpp)
     void mechTunnelGather(Simulation& sim, Entity tunnel);   // pull the network's passengers into this exit
     bool applyMechEconomyCommand(Simulation& sim, const Command& cmd);   // market, trade, tribute, diplomacy, items
     void campaignAction(Simulation& sim, const TrigAction& a, const std::vector<uint8_t>& players, Entity unit, Vec3 at);

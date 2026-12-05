@@ -1,0 +1,191 @@
+{
+  "schema": 1,
+  "id": "vehicle-suspension-surfaces",
+  "owner": "mechanics",
+  "changed_paths": [
+    "apps/editor/core/WorldInspect.cpp",
+    "docs/agent-handoffs/vehicle-suspension-surfaces-2026-12-05.md",
+    "docs/agents/feature-policy.json",
+    "docs/capability-status.json",
+    "docs/devlog/systems.json",
+    "docs/driving.md",
+    "docs/evidence/v1-vehicles-mac-a87c3b06b.json",
+    "docs/evidence/v1-vehicles-mac-a87c3b06b.log.txt",
+    "docs/features/vehicle-suspension-surfaces.json",
+    "docs/fps.md",
+    "docs/mechanics-packages.md",
+    "engine/actor/ActorModule.cpp",
+    "engine/actor/ActorModule.h",
+    "engine/actor/ActorVehicles.cpp",
+    "engine/game/Driving.cpp",
+    "engine/game/Driving.h",
+    "engine/mechanics/VehicleControllers.h",
+    "engine/mechanics/VehicleData.h",
+    "engine/mechanics/VehiclePersistence.h",
+    "engine/mechanics/VehicleSurfaces.h",
+    "engine/vehicles/Vehicles.cpp",
+    "engine/vehicles/Vehicles.h",
+    "libraries/catalog.json",
+    "skills/gameplay/aiverse-vehicle-controllers/SKILL.md",
+    "tests/fps/tests.cpp",
+    "tests/fps/vehicles.inc",
+    "tests/libraries/genre_vehicles_sports_tests.cpp",
+    "tests/libraries/vehicle_suspension_surfaces.inc"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Per-wheel spring/damper suspension with heave/pitch/roll, bump stop, anti-roll and landing transfer in the existing vehicle-controllers owner; host-reported per-wheel surfaces (grip, rolling, kerb height); step telemetry; shared car-pair rule used by the grid-map and FPS hosts.",
+      "evidence": [
+        "engine/mechanics/VehicleControllers.h",
+        "engine/mechanics/VehicleSurfaces.h",
+        "engine/actor/ActorVehicles.cpp",
+        "engine/game/Driving.cpp"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "No new solver or record kind: VehicleState stays the one authority (body motion in the shared kind slots, byte-identical without suspension); hosts only report contacts and resolve overlaps through vehicleResolvePair. No Box3D authority, Fixed math, ascending entity order.",
+      "evidence": [
+        "engine/mechanics/VehicleControllers.h",
+        "engine/vehicles/Vehicles.cpp"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "VehicleSuspensionConfig, vehicleBody/setVehicleBody, vehicleStaticSag, VehicleTelemetry, vehicleResolvePair, VehicleSurfaceTable/Zone, vehicleWheelSurfaces, readVehicleSurfaces/readVehicleSurfaceZones, VehicleHost::stepped.",
+      "evidence": [
+        "engine/mechanics/VehicleControllers.h",
+        "engine/mechanics/VehicleSurfaces.h",
+        "engine/mechanics/VehicleData.h",
+        "engine/vehicles/Vehicles.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "The catalogued vehicle-controllers skill documents suspension, surfaces, telemetry and the host options.",
+      "evidence": [
+        "skills/gameplay/aiverse-vehicle-controllers/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Settings are rules/map JSON (vehicleTypes, driving, map surfaces) edited by the existing project-file tools; no vehicle-specific MCP tool exists or was added. The inspector fields reach MCP only through the existing world inspection; not audited with tools/mcp/audit_registry.py.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "No Studio vehicle tuning panel; the existing world inspector shows the body pose. Not verified in native Studio.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "WorldInspect VehicleDrive entry now shows pitch, roll and heave; not run in the editor.",
+      "evidence": [
+        "apps/editor/core/WorldInspect.cpp"
+      ]
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "Body motion in existing VehicleState fields (kind 88, FPS save v10, grid pools, region transfer); replay from a saved record reproduces state and per-tick telemetry hashes, rollback after a mispredicted input converges, FPS mid-run save restores with identical checksums; driving/traffic save-rollback regressions pass.",
+      "evidence": [
+        "tests/libraries/vehicle_suspension_surfaces.inc",
+        "tests/fps/vehicles.inc",
+        "docs/evidence/v1-vehicles-mac-a87c3b06b.json",
+        "docs/evidence/v1-vehicles-mac-a87c3b06b.log.txt"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph domain: controller parameters and surface tables are data, not authored graphs.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Suspension: n wheels x at most 64 (typically 2-8) sub-steps of O(n) per suspended car per tick, no heap allocation (fixed arrays); telemetry is a fixed array in the step result. FPS per-wheel casts only for suspended types; car pairs O(n^2) over at most 32 typed vehicles and only with actor.vehicleCollisions. No measurement yet. Tests: the whole library suite runs in about 0.5 s on the Mac.",
+      "evidence": [
+        "engine/mechanics/VehicleControllers.h",
+        "engine/actor/ActorVehicles.cpp"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Portable header C++ with Fixed math. Built and tested on macOS (Mac queue); Linux, Windows, Android and HTML5 not exercised for this change.",
+      "evidence": [
+        "docs/evidence/v1-vehicles-mac-a87c3b06b.json",
+        "docs/evidence/v1-vehicles-mac-a87c3b06b.log.txt"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency: vehicle-controllers headers, engine Fixed math, existing Json.",
+      "evidence": [
+        "engine/mechanics/VehicleSurfaces.h"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "Library and FPS tests run headless on the Mac.",
+      "evidence": [
+        "docs/evidence/v1-vehicles-mac-a87c3b06b.json",
+        "docs/evidence/v1-vehicles-mac-a87c3b06b.log.txt"
+      ]
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Example JSON snippets in docs/fps.md and docs/driving.md; the executable vehicles-sports example is unchanged.",
+      "evidence": [
+        "docs/fps.md",
+        "docs/driving.md"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Mac (owner queue job, tested a87c3b06b): library_vehicles_sports and library_vehicles_sports_example 2/2, fps (vehicleContactsAndSurfaces, typedVehicles, raceMode) and actor_vehicle_region_group_test 2/2; aiverse_tests filters driving 131, traffic 31774, race 37, vehicle 9103 checks, 0 failed. Container: no C++ builds (owner rule).",
+      "evidence": [
+        "tests/libraries/vehicle_suspension_surfaces.inc",
+        "tests/fps/vehicles.inc",
+        "docs/evidence/v1-vehicles-mac-a87c3b06b.json",
+        "docs/evidence/v1-vehicles-mac-a87c3b06b.log.txt"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Stage handoff with SHA, paths, real test status and next steps.",
+      "evidence": [
+        "docs/agent-handoffs/vehicle-suspension-surfaces-2026-12-05.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "mechanics-packages (Vehicles), fps.md, driving.md and the skill updated.",
+      "evidence": [
+        "docs/mechanics-packages.md",
+        "docs/fps.md",
+        "docs/driving.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "No visible output of its own (simulation data and telemetry); no site page.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-vehicle-controllers"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/v1-vehicles-mac-a87c3b06b.json"
+  ]
+}

@@ -471,7 +471,7 @@ bool GameView::prepareType(uint16_t type, bool allVariants) {
     }
     if (resources_.preparation().hasRemaining()) {
         const auto path = resources_.preparation().current().first;
-        const auto reader = asyncReader_;
+        const auto reader = modelReader(asyncReader_);
         const auto textures = resources_.textures();
         const bool prepareSkin = t.view.getStr("skinning", "auto") != "palette" && !t.view.has("animationGraph") && !t.view.getBool("programmableAnimation");
         resources_.preparation().launch(path,[path, reader, geometry, prepareSkin, textures] {
@@ -656,6 +656,30 @@ void GameView::rememberReloadPlayback(uint64_t key,const EntityAnim& state) noex
 // Invalidate model-source dependencies as one render-thread transaction.
 // No affected Model/Graph pointers may survive the release barrier. Keep
 // unaffected TypeLooks and MotionWeave players alive to preserve their clocks.
+std::vector<std::string> GameView::modelSourcesOf(size_t type) const {
+    std::vector<std::string> out;
+    if (!rules_ || type >= rules_->types.size()) return out;
+    view_adapter::discoverModelPaths(rules_->types[type].view, false, [](const std::string&) { return false; },
+        [&](const std::string& path, const std::string&) {
+            if (std::find(out.begin(), out.end(), path) == out.end()) out.push_back(path);
+        });
+    return out;
+}
+
+bool GameView::setModelSourceOverride(const std::string& path, std::shared_ptr<const std::string> bytes) {
+    if (path.empty() || modelMutationBlocked()) return false;
+    bool known = false;
+    for (size_t t = 0; rules_ && t < rules_->types.size() && !known; ++t)
+        for (const auto& source : modelSourcesOf(t)) if (source == path) { known = true; break; }
+    if (!known) return false;
+    auto next = modelOverrides_ ? std::make_shared<std::map<std::string, std::shared_ptr<const std::string>>>(*modelOverrides_)
+                                : std::make_shared<std::map<std::string, std::shared_ptr<const std::string>>>();
+    if (bytes) (*next)[path] = std::move(bytes);
+    else next->erase(path);
+    modelOverrides_ = std::move(next);
+    return true;
+}
+
 size_t GameView::reloadModelSources(const std::vector<std::string>& sources) {
     if(!dev_ || !rules_ || sources.empty() || modelMutationBlocked())return 0;
     std::unordered_set<std::string> changed;
@@ -1384,7 +1408,7 @@ Model* GameView::loadModelCached(gfx::Device& dev, const UnitType& t, const std:
                 // CPU decode can read the shared decoded cache; speculative
                 // GPU upload may BORROW resident texture leases, but never
                 // insert a new key into ModelTextureCache::gpu_.
-                m=loadModel(path,read_,&warnings,resources_.textures());
+                m=loadModel(path,modelReader(read_),&warnings,resources_.textures());
                 if(!m)throw std::runtime_error("appearance Model import failed: "+path);
                 for(const auto& message:warnings)warn(t,message);
                 if(policy.clusters||policy.shadowClusters||policy.occluder)
@@ -1406,7 +1430,7 @@ Model* GameView::loadModelCached(gfx::Device& dev, const UnitType& t, const std:
         std::unique_ptr<Model> m;
         try {
             std::vector<std::string> w;
-            m = loadModel(path, read_, &w, resources_.textures());
+            m = loadModel(path, modelReader(read_), &w, resources_.textures());
             for (auto& s : w) warn(t, s);
             if (!m)throw std::runtime_error("Model load failed: "+path);
             if (policy.clusters || policy.shadowClusters || policy.occluder) prepareGeometry(*m);
@@ -1758,6 +1782,8 @@ void preset(ProcAnim& p, const std::string& type, bool& special, std::string& er
     else if (type == "spin") { p.channel = ProcAnim::Rotate; p.axis = {0, 1, 0}; p.spin = 180 * kDeg; p.amp = 0; }
     else if (type == "wheel") { p.channel = ProcAnim::Rotate; p.axis = {0, 0, 1}; p.by = ProcAnim::ByDistance; p.spin = -1 / 0.2f; p.amp = 0; }
     else if (type == "steer") { p.channel = ProcAnim::Rotate; p.axis = {0, 1, 0}; p.special = ProcAnim::Steer; p.amp = 1; p.limit = 45 * kDeg; }
+    // a wheel node follows its suspension spring (V1, rules "driving" types with suspension): node + "wheel" index
+    else if (type == "suspension") { p.channel = ProcAnim::Translate; p.axis = {0, 1, 0}; p.special = ProcAnim::Suspension; p.amp = 1; p.randomPhase = false; }
     else if (type == "pulse") { p.channel = ProcAnim::Scale; p.axis = {1, 1, 1}; p.amp = 0.05f; p.freq = 1; }
     else if (type == "recoil") { p.channel = ProcAnim::Translate; p.axis = {-1, 0, 0}; p.amp = 0.15f; p.wave = ProcAnim::Const; p.on = kProcEvAttack; p.attack = 0.02f; p.decay = 12; }
     else if (type == "lunge") { p.channel = ProcAnim::Translate; p.axis = {1, 0, 0}; p.amp = 0.12f; p.wave = ProcAnim::Const; p.on = kProcEvAttack; p.attack = 0.08f; p.decay = 8; }
@@ -1784,7 +1810,7 @@ void GameView::parseProcedural(const UnitType& t, const Json& list, ModelChoice&
         bool isPreset = false;
         std::string err;
         preset(p, j.getStr("type", "custom"), isPreset, err);
-        if (!err.empty()) { warn(t, err + " (bob, hover, sway, spin, wheel, steer, pulse, recoil, lunge, shake, flap, pop, squash, lean, aim, aimPitch, look, align, fall, sink, custom)"); continue; }
+        if (!err.empty()) { warn(t, err + " (bob, hover, sway, spin, wheel, steer, suspension, pulse, recoil, lunge, shake, flap, pop, squash, lean, aim, aimPitch, look, align, fall, sink, custom)"); continue; }
         p.nodeName = j.getStr("node");
         if (j.has("channel")) {
             std::string ch = j.getStr("channel");
@@ -1826,6 +1852,8 @@ void GameView::parseProcedural(const UnitType& t, const Json& list, ModelChoice&
         if (j.has("turnSpeed")) p.turnSpeed = num(j["turnSpeed"], 180) * kDeg;
         p.scaleBySpeed = j.getBool("scaleBySpeed", p.scaleBySpeed);
         p.speedRef = num(j["speedRef"], float(t.speed.toDouble()) > 0 ? float(t.speed.toDouble()) : 1.0f);
+        if (j.has("wheel")) p.wheel = int(num(j["wheel"], -1));
+        if (p.special == ProcAnim::Suspension && (p.wheel < 0 || p.nodeName.empty())) { warn(t, "procedural suspension: needs \"node\" and \"wheel\" (the vehicle definition's wheel index)"); continue; }
         c.procs.push_back(p);
     }
 }

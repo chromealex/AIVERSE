@@ -3110,7 +3110,11 @@ render::Model* StudioScene::builtinPrimitive(bool sphere) {
     if(!slot)return nullptr;
     slot->batching.autoLod=false;
     render::prepareModelUpload(*slot);
-    if(!render::uploadModel(*device_,*slot)){releasePreviewModel(*slot);slot.reset();return nullptr;}
+    // Keep the rigid CPU triangles: preview/viewport picking ray-tests the
+    // exact Model instance drawn for builtin:cube/sphere, and these Models
+    // replace their document proxies. Releasing the geometry made every
+    // primitive unpickable (studio_preview_gpu "Camera A picking mismatch").
+    if(!render::uploadModel(*device_,*slot,false,true,true)){releasePreviewModel(*slot);slot.reset();return nullptr;}
     return slot.get();
 }
 std::vector<std::string> StudioScene::modelMaterialSlots(const std::string& asset) const {

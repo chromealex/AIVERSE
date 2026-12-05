@@ -18,7 +18,8 @@ MAX_SESSIONS = 128
 MAX_SESSION_BYTES = 64 * 1024 * 1024
 MAX_TOTAL_BYTES = 512 * 1024 * 1024
 PATCH_KINDS = {"PresentationSettings", "Material", "Texture", "ShaderGraph",
-               "Animation", "Effect", "Ui"}
+               "Animation", "Effect", "Ui", "Object",
+               "Model", "Sound"}
 
 
 class BridgeError(ValueError):
@@ -41,6 +42,16 @@ def number(value):
 def target_id(value):
     return (isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_:\-][A-Za-z0-9_.:\-]{0,191}", value)
             and ".." not in value and not value.endswith("."))
+
+
+MAX_PROJECT_FILES = 256
+
+
+def project_path(value):
+    """Repository-relative project path: no absolute, drive, backslash or parent escapes."""
+    return (isinstance(value, str) and 0 < len(value) <= 240 and "\\" not in value and ":" not in value
+            and not value.startswith("/") and all(part not in ("", ".", "..") for part in value.split("/"))
+            and re.fullmatch(r"[A-Za-z0-9_./\-]+", value) is not None)
 
 
 def decode(value, limit):
@@ -110,6 +121,12 @@ class Store:
                     status TEXT NOT NULL DEFAULT 'queued', receipt TEXT NOT NULL DEFAULT '',
                     PRIMARY KEY(session,id),
                     FOREIGN KEY(session,feedback) REFERENCES bridge_feedback(session,id));
+                CREATE TABLE IF NOT EXISTS bridge_project_patches(
+                    session TEXT NOT NULL, patch TEXT NOT NULL, manifest TEXT NOT NULL,
+                    diff BLOB NOT NULL, status TEXT NOT NULL DEFAULT 'proposed',
+                    commit_sha TEXT NOT NULL DEFAULT '', build TEXT NOT NULL DEFAULT '',
+                    created INTEGER NOT NULL, PRIMARY KEY(session,patch),
+                    FOREIGN KEY(session,patch) REFERENCES bridge_patches(session,id));
             """)
 
     @contextmanager
@@ -191,7 +208,7 @@ class Store:
             ids = [r[0] for r in db.execute(
                 "SELECT id FROM bridge_sessions WHERE revoked=1 OR expires<=?",(int(time.time()),))]
             for sid in ids:
-                for table in ("bridge_patches","bridge_feedback","bridge_tokens","bridge_pairing","bridge_bound_device"):
+                for table in ("bridge_project_patches","bridge_patches","bridge_feedback","bridge_tokens","bridge_pairing","bridge_bound_device"):
                     db.execute("DELETE FROM "+table+" WHERE session=?",(sid,))
                 db.execute("DELETE FROM bridge_sessions WHERE id=?",(sid,))
             return len(ids)
@@ -316,3 +333,81 @@ class Store:
                 db.execute("UPDATE bridge_patches SET status=?,receipt=? WHERE session=? AND id=?",
                            (status,receipt,sid,patch_id))
             return {"patch_id":patch_id,"status":status,"source":"device_reported"}
+
+    # ---- carry-over: accepted live patch -> project patch -> applied commit/build.
+    # Same store and session; the running build is never the source of truth.
+    def record_project_patch(self, token, patch_id, files, diff):
+        """Agent records the source change for an ACCEPTED live patch.
+
+        files: [{"path": repo-relative, "sha256": hex64, "bytes": int}], diff: base64 unified diff.
+        Rolled-back/rejected/failed patches never get a project patch. Gameplay Lua is refused
+        as a final form (Lua only under ui/); gameplay logic is C++ under native/.
+        """
+        require(isinstance(files,list) and 0 < len(files) <= MAX_PROJECT_FILES,"invalid project patch files")
+        paths=[]
+        for f in files:
+            require(isinstance(f,dict) and set(f)=={"path","sha256","bytes"} and hex_id(f["sha256"],64)
+                    and number(f["bytes"]) and f["bytes"]<=MAX_PATCH,"invalid project patch file")
+            path=f["path"]
+            require(project_path(path),"invalid project path")
+            require(not path.endswith(".lua") or path.startswith("ui/"),
+                    "gameplay Lua is not a valid final form; port it to a C++ native module")
+            require(not path.endswith((".dll",".dylib",".so",".exe",".a",".o")),"binaries are not project patches")
+            paths.append(path)
+        require(len(set(paths))==len(paths),"duplicate project path")
+        data=decode(diff,MAX_PATCH)
+        manifest=json.dumps(sorted(files,key=lambda f:f["path"]),sort_keys=True,separators=(",",":"))
+        with self.transaction() as db:
+            sid=self._scope(db,token,"agent")["id"]
+            row=db.execute("SELECT status FROM bridge_patches WHERE session=? AND id=?",(sid,patch_id)).fetchone()
+            require(row is not None,"patch not found")
+            require(row["status"]=="accepted","only an accepted live patch yields a project patch")
+            prior=db.execute("SELECT manifest,diff,status FROM bridge_project_patches WHERE session=? AND patch=?",
+                             (sid,patch_id)).fetchone()
+            if prior:
+                require(prior["manifest"]==manifest and bytes(prior["diff"])==data,"project patch conflict")
+                return {"patch_id":patch_id,"status":prior["status"]}
+            self._check_bytes(db,sid,len(data)+len(manifest))
+            db.execute("""INSERT INTO bridge_project_patches(session,patch,manifest,diff,created)
+                       VALUES(?,?,?,?,?)""",(sid,patch_id,manifest,data,int(time.time())))
+            return {"patch_id":patch_id,"status":"proposed"}
+
+    def mark_project_patch(self, token, patch_id, status, commit_sha="", build=""):
+        """applied = committed to the project branch; carried_over = the next build/test of
+        that commit passed (commit and build id required); refused = developer declined."""
+        require(status in ("applied","carried_over","refused"),"invalid project patch status")
+        require(status=="refused" or hex_id(commit_sha,40),"commit SHA required")
+        require(status!="carried_over" or target_id(build),"build id required")
+        order={"proposed":0,"applied":1,"carried_over":2,"refused":2}
+        with self.transaction() as db:
+            sid=self._scope(db,token,"agent")["id"]
+            row=db.execute("SELECT status,commit_sha FROM bridge_project_patches WHERE session=? AND patch=?",
+                           (sid,patch_id)).fetchone()
+            require(row is not None,"project patch not found")
+            if row["status"]==status:
+                return {"patch_id":patch_id,"status":status}
+            require(order[status]>order[row["status"]] and row["status"] not in ("refused","carried_over"),
+                    "invalid project patch transition")
+            require(status!="carried_over" or row["commit_sha"]==commit_sha,"carried-over build must use the applied commit")
+            db.execute("UPDATE bridge_project_patches SET status=?,commit_sha=?,build=? WHERE session=? AND patch=?",
+                       (status,commit_sha,build,sid,patch_id))
+            return {"patch_id":patch_id,"status":status}
+
+    def history(self, token, feedback_id):
+        """markup -> live patches -> receipts -> project patches -> commit/build (one thread)."""
+        with self.transaction() as db:
+            sid=self._scope(db,token)["id"]
+            require(db.execute("SELECT 1 FROM bridge_feedback WHERE session=? AND id=?",(sid,feedback_id)).fetchone()
+                    is not None,"feedback not found")
+            rows=db.execute("""SELECT p.id,p.created,p.status,p.receipt,pp.status AS project_status,
+                pp.manifest,pp.commit_sha,pp.build FROM bridge_patches p
+                LEFT JOIN bridge_project_patches pp ON pp.session=p.session AND pp.patch=p.id
+                WHERE p.session=? AND p.feedback=? ORDER BY p.created,p.id""",(sid,feedback_id))
+            out=[]
+            for r in rows:
+                item={"patch_id":r["id"],"created":r["created"],"status":r["status"],"receipt":r["receipt"]}
+                if r["project_status"]:
+                    item["project_patch"]={"status":r["project_status"],"files":json.loads(r["manifest"]),
+                                           "commit":r["commit_sha"],"build":r["build"]}
+                out.append(item)
+            return {"feedback_id":feedback_id,"patches":out}

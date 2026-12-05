@@ -1786,13 +1786,13 @@
     },
     {
       "id": "big-numbers",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "layer": "simulation",
       "status": "cpp-subsystem",
       "source": "libraries/include/aiverselib/strategy/BigNumber.h",
       "skill": "skills/core/aiverse-big-numbers/SKILL.md",
-      "summary": "Exact bounded arbitrary-precision nonnegative integers",
-      "notes": "Bounded runtime implementation; see docs/strategy-libraries.md for limits. Audit areas I2 are only partially addressed. Persist through strategy/Persistence.h in NativeState. Do not duplicate built-in owners.",
+      "summary": "Exact bounded nonnegative integers (BigNumber), deterministic signed decimal floating numbers far beyond int64 (BigFloat: 18-digit mantissa, exponent up to 10^15, roots, log10, pow) and localized UI number formatting (suffix, scientific, engineering, letters, full)",
+      "notes": "Integer-only arithmetic: bit-identical on every platform, safe in ECS ticks. BigFloat rounds half away from zero at 18 digits. Formatting is presentation only; language presets via numberFormatFor, game tables via applyNumberOverrides. Persist through strategy/Persistence.h in NativeState. Capability I2. Do not duplicate built-in owners.",
       "verifiedPlatforms": [
         "macos-arm64"
       ],
@@ -1804,6 +1804,30 @@
       "runtime": "header",
       "linkDependencies": [],
       "packageDependencies": []
+    },
+    {
+      "id": "prestige-layers",
+      "version": "0.1.0",
+      "layer": "simulation",
+      "status": "cpp-subsystem",
+      "source": "libraries/include/aiverselib/mechanics/prestige/PrestigeLayers.h",
+      "skill": "skills/gameplay/aiverse-prestige-layers/SKILL.md",
+      "summary": "Layered prestige graph over BigFloat values: ordered layers, root or log10 gain from a lower layer, atomic resets of listed lower layers with keep rules (whole layer, one value or the reset counter, optionally after N resets), JSON definitions and NativeState save/load",
+      "notes": "Deterministic integer math and ordered maps; atomic prestige (state untouched on failure). Definitions from JSON via PrestigeData.h; save through mechanics/prestige/Persistence.h with a definition revision. Server-side single-tree research prestige stays in aiverse::meta. Capability I2.",
+      "verifiedPlatforms": [],
+      "cmakeTarget": "AIVERSE::lib_prestige_layers",
+      "dependencies": [
+        "libraries/include/aiverselib/mechanics/prestige/PrestigeData.h",
+        "libraries/include/aiverselib/mechanics/prestige/Persistence.h",
+        "tests/libraries/prestige_tests.cpp"
+      ],
+      "runtime": "header",
+      "linkDependencies": [
+        "aiverse_engine"
+      ],
+      "packageDependencies": [
+        "big-numbers"
+      ]
     },
     {
       "id": "offline-production",
@@ -2032,7 +2056,7 @@
       "source": "engine/mechanics/Vehicles.h",
       "skill": "skills/gameplay/aiverse-vehicle-controllers/SKILL.md",
       "summary": "Deterministic kinematic vehicle controllers: wheeled arcade-sim (torque curve, auto/manual gears with shift time, per-wheel traction with slip/grip curves, weight transfer, handbrake, drift), tracked differential steering, hover altitude hold with drift damping, arcade flight with banked turns and stall; damage zones with per-zone performance penalties and critical disable; driver/passenger/gunner seats with validated enter/exit/switch/eject and owner-checked exit points; ordered checkpoints, laps, race positions, wrong-way detection and respawn at the last checkpoint; race bot (racing line, corner braking, overtaking lanes, rubber band); race session from grid to results (countdown, bot/player pedals, phases, finish grace, timeout, winner)",
-      "notes": "Read docs/mechanics-packages.md (vehicle-controllers) for the determinism/network model. The controllers are the authoritative Fixed/integer state: the owner reports ground/wheel contacts (VehicleContacts) and resolves collisions after the step with vehicleResolveCollision; no physics backend is authoritative (Box3D may only mirror poses). stepVehicle/stepVehicleDamage/stepVehicleSeats/stepRace once per strictly increasing tick; invalid input returns nullopt with state untouched. Checkpoints reuse match-rules route gates (RouteGate, crossesGate, stepRoute). mechanics/VehicleDrive.h is the one controls -> pedals mapping of every host (axes; screen stick tank / steer). bots/RaceBot.h returns a VehicleInput like a player. mechanics/RaceSession.h runs a whole race for any host: raceSessionInputs before the vehicles step, stepRaceSession after the collisions (any project: rules and map \"race\", docs/races.md; adapters in the FPS and driving hosts); mechanics/RaceSessionData.h reads the shared race data. Persist VehicleState 88, VehicleDamageState 89, VehicleSeatState 90, RaceState 91, RaceBotState 94, RaceSessionState 128 via genre::save/load (88..95 shared with sports-rules); hash with vehicleHash and bind vehicleDefinitionHash/raceCourseHash/raceLineHash. Optional `vehicles` settings section. Executable example: examples/libraries/mechanics/vehicles-sports (4-car race). No rendering, audio, suspension geometry or tyre thermal model.",
+      "notes": "Read docs/mechanics-packages.md (vehicle-controllers) for the determinism/network model. The controllers are the authoritative Fixed/integer state: the owner reports ground/wheel contacts (VehicleContacts) and resolves collisions after the step with vehicleResolveCollision; no physics backend is authoritative (Box3D may only mirror poses). stepVehicle/stepVehicleDamage/stepVehicleSeats/stepRace once per strictly increasing tick; invalid input returns nullopt with state untouched. Checkpoints reuse match-rules route gates (RouteGate, crossesGate, stepRoute). mechanics/VehicleDrive.h is the one controls -> pedals mapping of every host (axes; screen stick tank / steer). bots/RaceBot.h returns a VehicleInput like a player. mechanics/RaceSession.h runs a whole race for any host: raceSessionInputs before the vehicles step, stepRaceSession after the collisions (any project: rules and map \"race\", docs/races.md; adapters in the FPS and driving hosts); mechanics/RaceSessionData.h reads the shared race data. Persist VehicleState 88, VehicleDamageState 89, VehicleSeatState 90, RaceState 91, RaceBotState 94, RaceSessionState 128 via genre::save/load (88..95 shared with sports-rules); hash with vehicleHash and bind vehicleDefinitionHash/raceCourseHash/raceLineHash. Optional `vehicles` settings section. Executable example: examples/libraries/mechanics/vehicles-sports (4-car race). Opt-in spring/damper suspension (wheeled.suspension; body in shared state slots via vehicleBody), per-wheel surfaces from the owner (mechanics/VehicleSurfaces.h), step telemetry (VehicleStepResult::telemetry) and the car-pair rule vehicleResolvePair. No rendering, audio, suspension geometry, motorcycle model, force feedback or tyre thermal model.",
       "verifiedPlatforms": [],
       "cmakeTarget": "AIVERSE::lib_vehicle_controllers",
       "dependencies": [
@@ -3265,18 +3289,19 @@
     },
     {
       "id": "secret-state",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "layer": "simulation",
       "status": "cpp-subsystem",
       "source": "libraries/include/aiverselib/mechanics/SecretState.h",
       "skill": "skills/network/aiverse-secret-state/SKILL.md",
-      "summary": "Hidden information for authoritative servers: zones with visibility rules, per-seat opaque handles re-keyed on shuffle, reveal events, reconnect snapshots and commit/reveal rounds",
-      "notes": "Capability K2. Transport and encryption belong to engine/net; the default FNV commitment is not cryptographic. Tests: tests/libraries/policy_mechanics_tests.cpp.",
+      "summary": "Hidden information for authoritative servers: zones with visibility rules, per-seat opaque handles re-keyed on shuffle, reveal events, SHA-256 zone commitments, per-seat delta transport and reconnect snapshots over engine/net, and FNV or SHA-256 commit/reveal rounds",
+      "notes": "Capability K2. Connection encryption belongs to engine/net (SecureUdp); the default FNV CommitRound and the 64-bit handle key are not cryptographic, use SecureCommitRound and zone commitments when the server is not trusted. Tests: tests/libraries/policy_mechanics_tests.cpp.",
       "verifiedPlatforms": [],
       "runtime": "header",
       "cmakeTarget": "AIVERSE::lib_secret_state",
       "linkDependencies": [
-        "aiverse_engine"
+        "aiverse_engine",
+        "aiverse_pack"
       ],
       "packageDependencies": []
     },

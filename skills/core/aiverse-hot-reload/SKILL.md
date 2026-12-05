@@ -117,3 +117,18 @@ Use prisma-output:PUBLICATION and strict partial toneMapping/manualExposure/manu
 
 ### PRISMA HDR format migration
 Use prisma-hdr:PUBLICATION only for listed fixed-resolution compatible views. Preflight opposite color format, existing depth and base composite before publication; keep both scene colors until preview/rollback resolved and fence-retire unused reserve. Other post targets remain lazy; verify actual format and same dimensions/tier plus compatible encoded passes, never accept fallback. No temporal/upscale/compositor/sky/fog/underwater migration in this stage. See LivePatch Stage 27; native acceptance/catalog verification pending.
+
+
+### PRISMA post graph replacement
+Use prisma-graph:PUBLICATION with exactly {publication,version,shaderGraph} (postfx domain, <=64 nodes, <=4 already resident textures) or {publication,version,compositor} (existing compositor schema, only cameraInputs the live compositor already reads). Only listed targets: the view must have encoded the graph or every compositor pass. Replace, never add/remove effects or compositors. Read the listed current graph or the authored source first and send the complete replacement. Preparation builds candidate pipelines through Prisma's existing composite/program caches; receipt is the exact graph text or full compositor pass count on the next same-view resolve, rollback restores inheritance. Commit the authored postfx change separately; the live patch is runtime-only. See LivePatch Stage 29; native acceptance pending.
+
+
+### Carry-over and gameplay-Lua policy
+The running build is never the source of truth. After the device reports accepted, record the source change with livepatch_record_project_patch (repo-relative files + diff), apply it to the project branch, build and test, then livepatch_mark_project_patch applied → carried_over. Gameplay logic is C++ under native/ (docs/native-modules.md); Lua only for UI under ui/. Run tools/agent_bridge/lua_policy.py on the project. Mobile logic edits may use a preview-only Lua/data equivalent, never persisted. See LivePatch Stage 30.
+
+
+### LivePatch object edits
+Kind Object, target entity:INDEX:GENERATION or world; build payloads with tools/agent_bridge/pack_object.py (set Component.field, spawn TYPE:OWNER:X,Y,Z, remove). Only registered writable fields (objectPatchSchema / Simulation::liveEditFields) are accepted; local, non-hosted, paused sessions only. The edit is a recorded player-0 command, so replays stay valid; rollback restores the snapshot. After accept, record the map/config change with livepatch_record_project_patch. See docs/livepatch.md Stage 31.
+
+### LivePatch model and sound uploads
+Kinds Model (target model:TYPE_ID[:INDEX], single-file glb/obj/fbx/ply/stl/vox matching the authored source extension) and Sound (target sound:NAME, 1..8 WAV/OGG/MP3/FLAC clips). Build packets with tools/agent_bridge/pack_asset.py; never send paths. The device validates with the engine importers and publishes through GameView::reloadModelSources (in-memory source override) or AudioEngine::replaceSoundClips; rollback restores the previous override/clips. After accept, record the asset file and reference diff with livepatch_record_project_patch. See docs/livepatch.md Stage 32.

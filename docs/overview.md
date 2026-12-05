@@ -601,7 +601,7 @@ map above the visible ground, and the shader takes light with a single texture s
 Tiers: `off`, `low` (128² map, updated every other frame), `medium` (256²), `high` (+ 8 per-pixel lights with
 specular). Chosen by GPU, like shadows; manually: `AIVERSE_LIGHTS=…`. If frames keep missing the budget during a match,
 the client lowers lights and shadows step by step (the most expensive and least noticeable first) and restores one step
-after a heavy battle; choosing shadows manually in the menu turns this off (`AIVERSE_ADAPTIVE=off`).
+after a heavy battle; choosing shadows manually in the menu turns this off (`AIVERSE_ADAPTIVE=off`). The material tier is part of the steps too (after the top shadow and light tiers, before low shadows and lights), and a frame slower than 30 fps (over 36.7 ms, 10 % allowed for display jitter) counts as over budget even on a device that was never faster, so a phone at 15–25 fps from its first frame steps down as well; a 30 fps display cap is left alone. Choosing materials in the menu also turns adaptation off.
 
 - **Type and combat lights** — `view.light` (campfires, forges, glowing mushrooms), flashes from shots, hits and
   explosions, projectile lights (`attackLight`, `projectileLight`, `hitLight`, `deathLight`), ability lights

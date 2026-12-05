@@ -4,23 +4,30 @@
   "owner": "build",
   "changed_paths": [
     "docs/agent-handoffs/aiverse-display-font.md",
-    "docs/agents/feature-policy.json",
-    "docs/devlog/systems.json",
-    "docs/evidence/aiverse-display-font-20261205.json",
-    "docs/evidence/aiverse-display-font-20261205.log.txt",
+    "docs/evidence/aiverse-mono-20261205.json",
+    "docs/evidence/aiverse-mono-20261205.log.txt",
     "docs/features/aiverse-display-font.json",
     "site/_brand.html",
-    "site/brand/fonts/LICENSE.txt",
-    "site/brand/fonts/aiverse_core-display-bold.ttf",
-    "site/brand/fonts/aiverse_core-display-bold.woff2",
-    "site/brand/fonts/aiverse_cyr-display-bold.ttf",
-    "site/brand/fonts/aiverse_cyr-display-bold.woff2",
-    "site/brand/fonts/aiverse_digits-display-bold.ttf",
-    "site/brand/fonts/aiverse_digits-display-bold.woff2",
-    "site/brand/fonts/aiverse_full-display-bold.ttf",
-    "site/brand/fonts/aiverse_full-display-bold.woff2",
-    "site/brand/fonts/aiverse_lat-display-bold.ttf",
-    "site/brand/fonts/aiverse_lat-display-bold.woff2",
+    "site/brand/fonts/aiverse_mono-black-italic.ttf",
+    "site/brand/fonts/aiverse_mono-black-italic.woff2",
+    "site/brand/fonts/aiverse_mono-black.ttf",
+    "site/brand/fonts/aiverse_mono-black.woff2",
+    "site/brand/fonts/aiverse_mono-bold-italic.ttf",
+    "site/brand/fonts/aiverse_mono-bold-italic.woff2",
+    "site/brand/fonts/aiverse_mono-bold.ttf",
+    "site/brand/fonts/aiverse_mono-bold.woff2",
+    "site/brand/fonts/aiverse_mono-light-italic.ttf",
+    "site/brand/fonts/aiverse_mono-light-italic.woff2",
+    "site/brand/fonts/aiverse_mono-light.ttf",
+    "site/brand/fonts/aiverse_mono-light.woff2",
+    "site/brand/fonts/aiverse_mono-regular-italic.ttf",
+    "site/brand/fonts/aiverse_mono-regular-italic.woff2",
+    "site/brand/fonts/aiverse_mono-regular.ttf",
+    "site/brand/fonts/aiverse_mono-regular.woff2",
+    "site/brand/fonts/aiverse_mono-thin-italic.ttf",
+    "site/brand/fonts/aiverse_mono-thin-italic.woff2",
+    "site/brand/fonts/aiverse_mono-thin.ttf",
+    "site/brand/fonts/aiverse_mono-thin.woff2",
     "site/i18n/de.json",
     "site/i18n/en.json",
     "site/i18n/es.json",
@@ -30,14 +37,9 @@
     "site/i18n/pt-BR.json",
     "site/i18n/ru.json",
     "site/i18n/zh-CN.json",
-    "site/style.css",
     "tests/site_brandbook.py",
     "tools/branding/font/README.md",
-    "tools/branding/font/build_font.py",
-    "tools/branding/font/geom.py",
-    "tools/branding/font/glyphs.py",
-    "tools/branding/font/grid.py",
-    "tools/branding/font/proof.py"
+    "tools/branding/font/build_font.py"
   ],
   "traits": {
     "editable": false,
@@ -48,15 +50,15 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Display Bold with Latin and Cyrillic capitals, tabular figures and punctuation; five subset files as TTF and WOFF2.",
+      "note": "Thin, Light, Regular, Bold and Black with italics: Latin and Cyrillic upper and lower case, figures, symbols, arrows, accents; five subsets as TTF and WOFF2. AIVERSE Mono: figures, symbols and arrows on one advance in ten styles.",
       "evidence": [
         "tools/branding/font/glyphs.py",
-        "site/brand/fonts/aiverse_core-display-bold.ttf"
+        "site/brand/fonts/aiverse_full-regular.ttf"
       ]
     },
     "architecture": {
       "status": "pass",
-      "note": "Glyphs are code built from the wordmark outlines and rules; the brand page reuses the existing localized template and build.",
+      "note": "Glyphs are code built from the wordmark outlines and rules (core, caps, lower, symbols); weights from stroke parameters, kerning from outlines; brand page reuses the localized template and site build.",
       "evidence": [
         "tools/branding/font/README.md",
         "tools/site/build.py"
@@ -99,14 +101,14 @@
     },
     "performance": {
       "status": "pass",
-      "note": "The core WOFF2 is 3.3 KB and loads only on the brand page with font-display swap.",
+      "note": "The core WOFF2 is 14-17 KB per style and loads only on the brand page with font-display swap; ZIPs are downloaded on request.",
       "evidence": [
         "site/_brand.html"
       ]
     },
     "platforms": {
       "status": "pass",
-      "note": "Rendered in Chromium (Playwright) at desktop and mobile widths in RU and JA; FreeType proofs of every glyph.",
+      "note": "Rendered in Chromium (Playwright) with kerning at desktop and mobile widths in RU and EN, all ten styles; FreeType proofs of every glyph.",
       "evidence": [
         "docs/agent-handoffs/aiverse-display-font.md"
       ]
@@ -133,9 +135,9 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Nine locales, 17 downloads per locale, font names, licence and subset code points; rebuild is byte-identical.",
+      "note": "Nine locales, 13 downloads per locale, 120 font files: names, licence, subset code points, fixed pitch of AIVERSE Mono; six ZIPs; rebuild byte-identical.",
       "evidence": [
-        "docs/evidence/aiverse-display-font-20261205.json",
+        "docs/evidence/aiverse-mono-20261205.json",
         "tests/site_brandbook.py"
       ]
     },
@@ -148,7 +150,7 @@
     },
     "documentation": {
       "status": "pass",
-      "note": "Design rules, build and file table.",
+      "note": "Rules, weights, subsets, modules and build.",
       "evidence": [
         "tools/branding/font/README.md",
         "site/brand/fonts/LICENSE.txt"
@@ -158,7 +160,7 @@
       "status": "pass",
       "note": "Brand page section in nine locales built with the site builder and checked; Pages publication follows main.",
       "evidence": [
-        "docs/evidence/aiverse-display-font-20261205.json",
+        "docs/evidence/aiverse-mono-20261205.json",
         "docs/agent-handoffs/aiverse-display-font.md"
       ]
     }
@@ -170,6 +172,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/aiverse-display-font-20261205.json"
+    "docs/evidence/aiverse-mono-20261205.json"
   ]
 }

@@ -43,7 +43,7 @@ export const TOOL_PANELS: Record<ToolPanelId, ToolPanelSpec> = {
   raid: { prefix: 'raid', state: ['raid_info'], open: ['raid_set'],
     intro: 'Extraction raid: mode, clock, extraction points, objectives; run a bot raid on the open map.' },
   balance: { prefix: 'balance', state: [], open: ['balance_duel'],
-    intro: 'Balance checks: duels, matrices, batch matches and scenario runs (headless, nothing is changed).' },
+    intro: 'Balance checks: duels, matrices, batch matches, scenario runs, huge-number formatting and prestige layer previews (headless, nothing is changed).' },
   fx_graph: { prefix: 'fx_graph', state: ['fx_graph_list'], open: ['fx_graph_get'],
     intro: 'SpectraFX graphs: spawn, initialize, update and output stages; drafts and bake.' },
   fx_functions: { prefix: 'fx_function', state: ['fx_function_list'], open: ['fx_function_get'],

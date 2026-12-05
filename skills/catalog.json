@@ -544,7 +544,7 @@
       "package": "big-numbers",
       "path": "skills/core/aiverse-big-numbers/SKILL.md",
       "domain": "gameplay",
-      "summary": "Exact bounded arbitrary-precision nonnegative integers",
+      "summary": "Exact bounded nonnegative integers (BigNumber), deterministic signed decimal floating numbers far beyond int64 (BigFloat: 18-digit mantissa, exponent up to 10^15, roots, log10, pow) and localized UI number formatting (suffix, scientific, engineering, letters, full)",
       "side": "simulation",
       "runtime": "header",
       "target": "AIVERSE::lib_big_numbers",
@@ -5237,6 +5237,26 @@
       "contentPackages": []
     },
     {
+      "id": "aiverse-prestige-layers",
+      "package": "prestige-layers",
+      "path": "skills/gameplay/aiverse-prestige-layers/SKILL.md",
+      "domain": "gameplay",
+      "summary": "Layered prestige graph over BigFloat values: ordered layers, root or log10 gain from a lower layer, atomic resets of listed lower layers with keep rules (whole layer, one value or the reset counter, optionally after N resets), JSON definitions and NativeState save/load",
+      "side": "simulation",
+      "runtime": "header",
+      "target": "AIVERSE::lib_prestige_layers",
+      "dependencies": [
+        "aiverse-big-numbers"
+      ],
+      "backendDependencies": [
+        "aiverse_engine"
+      ],
+      "requiresOwner": null,
+      "source": "libraries/include/aiverselib/mechanics/prestige/PrestigeLayers.h",
+      "keywords": [],
+      "contentPackages": []
+    },
+    {
       "id": "aiverse-prisma",
       "package": null,
       "path": "skills/visuals/aiverse-prisma/SKILL.md",
@@ -6021,13 +6041,14 @@
       "package": "secret-state",
       "path": "skills/network/aiverse-secret-state/SKILL.md",
       "domain": "gameplay",
-      "summary": "Hidden information for authoritative servers: zones with visibility rules, per-seat opaque handles re-keyed on shuffle, reveal events, reconnect snapshots and commit/reveal rounds",
+      "summary": "Hidden information for authoritative servers: zones with visibility rules, per-seat opaque handles re-keyed on shuffle, reveal events, SHA-256 zone commitments, per-seat delta transport and reconnect snapshots over engine/net, and FNV or SHA-256 commit/reveal rounds",
       "side": "simulation",
       "runtime": "header",
       "target": "AIVERSE::lib_secret_state",
       "dependencies": [],
       "backendDependencies": [
-        "aiverse_engine"
+        "aiverse_engine",
+        "aiverse_pack"
       ],
       "requiresOwner": null,
       "source": "libraries/include/aiverselib/mechanics/SecretState.h",
@@ -6047,6 +6068,10 @@
         "reconnect",
         "server",
         "authority",
+        "sha256",
+        "commitment",
+        "delta",
+        "snapshot",
         "скрытая",
         "информация",
         "карты",

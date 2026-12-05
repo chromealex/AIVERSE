@@ -434,6 +434,17 @@ public:
     bool publishLiveHdr(uint64_t publication,uint64_t version,HdrMode mode);
     bool restoreLiveHdr(uint64_t publication,uint64_t version,const PrismaHdrLiveTarget& prior);
     void releaseLiveHdrReserve()noexcept{liveHdrReleaseRequested_=true;}
+    // Post graph LivePatch (prisma-graph:PUBLICATION). prepare builds the
+    // candidate pipelines through the existing composite()/program() caches
+    // and requires every graph texture to be already resident; it never
+    // loads a new path, allocates targets or changes the live profile.
+    bool prepareLiveGraph(uint64_t publication,uint64_t version,const Json* graph,
+                          const std::shared_ptr<const PrismaCompositor>& compositor);
+    bool publishLiveGraph(uint64_t publication,uint64_t version,const Json* graph,
+                          std::shared_ptr<const PrismaCompositor> compositor);
+    bool restoreLiveGraph(uint64_t publication,uint64_t version,const PrismaGraphLiveTarget& prior,bool compositor){
+        return dev_&&dev_->gpuHealthy()&&liveTuning_.restoreGraph(publication,version,prior,compositor);
+    }
     bool publishLiveOutput(uint64_t publication,uint64_t version,const Json& patch){return liveTuning_.publishOutput(publication,version,patch);}
     bool restoreLiveOutput(uint64_t publication,uint64_t version,const Json& prior){return liveTuning_.restoreOutput(publication,version,prior);}
     bool publishLiveTuning(uint64_t publication,uint64_t version,PrismaType type,const Json& patch){

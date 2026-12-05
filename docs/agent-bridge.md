@@ -186,3 +186,15 @@ MARKUP exports prisma-output:PUBLICATION with manual availability, toneMapping a
 
 ## Stage 28 — HDR format proposals
 MARKUP exports prisma-hdr:PUBLICATION for eligible fixed-size primary views. Same authenticated transaction with on/off/auto, alternate scene-color preparation, existing resource fences, strict format/size/pass receipt and inherited-mode rollback. See LivePatch Stage 27. Native acceptance pending.
+
+
+## Stage 29 — PRISMA post graph proposals
+MARKUP exports prisma-graph:PUBLICATION when the primary view encoded an authored postfx Shader Graph effect or every pass of its frame compositor. The agent proposes {publication,version,shaderGraph} or {publication,version,compositor} (≤64 KiB) as Kind PresentationSettings through the same authenticated transaction. The device compiles with the existing graph and compositor compilers, preflights pipelines before publication and verifies the exact graph/compositor encodes on the next same-view resolve; rollback restores inheritance. No new texture paths or camera dependencies. See LivePatch Stage 29. Native acceptance pending.
+
+
+## Stage 30 — carry-over records and history thread
+Same store/session: accepted live patch → project patch (files + diff) → applied commit → carried-over build. MCP: livepatch_record_project_patch, livepatch_mark_project_patch, markup_history. Gameplay Lua, binaries and path escapes are refused as project patches; rollback leaves none. The MARKUP history thread reads markup_history. See LivePatch Stage 30.
+
+LivePatch Stage 31 adds proposal kind `Object` (authoritative object edits of a local paused Debug session: field set, spawn, remove; recorded as a replayable system command; exact snapshot rollback). Build payloads with tools/agent_bridge/pack_object.py. Hosted/network sessions refuse. See docs/livepatch.md Stage 31.
+
+LivePatch Stage 32 adds proposal kinds `Model` and `Sound` (LPMDL1 / LPSND1 packets from tools/agent_bridge/pack_asset.py; bytes only, validated by the engine importers on the device, published through the existing view hot-reload and audio owners, rollback to the previous asset). See docs/livepatch.md Stage 32.

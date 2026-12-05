@@ -197,6 +197,11 @@ public:
     size_t groupCount() const;
     const std::vector<std::string>& warnings() const;
     bool hasMusic(std::string_view name) const;
+    // LivePatch (Debug hosts, main thread): replace the clips (variations) of one loaded sound. Voices already
+    // playing keep their old clip (shared ownership); the next play() uses the new ones. `previous` receives the
+    // replaced list for rollback. False (nothing changed) for an unknown sound, an empty list or a null clip.
+    using ClipList = std::vector<std::shared_ptr<const Clip>>;
+    bool replaceSoundClips(SoundId id, ClipList clips, ClipList* previous = nullptr);
 
     // ---- playback
     VoiceId play(SoundId id, const PlayParams& p = {});
