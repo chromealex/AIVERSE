@@ -162,3 +162,7 @@ Existing program-effect now accepts repeated compatible CPU/GPU-owned migrations
 
 ## Stage 22 — Cross-generation optical proposals
 A single authenticated gpu-effect source appearance applies to original/current/prior program generations, including successors born after the change. All groups preflight before publication and must acknowledge the same paused draw invocation or an accepted empty stream. Compatible migration may preserve an accepted optical override. See LivePatch Stage 21; native acceptance pending.
+
+
+## Stage 23 — Compatible graph migration proposals
+MARKUP exports graph-effect:PUBLICATION for eligible authored sources, complete graph/overrides plus currentProgram and graphIsBase. Same authenticated bounded transaction; compile candidate and migrate compatible schema before allocating a private generation. Existing instances keep their prior compiled graph and state. No external resource IO, new data providers or unsupported GPU modules. See LivePatch Stage 22; native acceptance pending.

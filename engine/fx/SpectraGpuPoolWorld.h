@@ -131,6 +131,7 @@ struct PoolRecoveryEffect {
     InstanceParameterTable named;
     std::array<float,8> defaults{};
     DataInterfaceBindings dataBindings{};
+    Json authoredGraph,graphOverrides; // optional bounded authoring provenance
 };
 struct PoolRecoveryManifest {
     PoolWorldBudgets budgets{};
@@ -206,6 +207,12 @@ struct LiveProgramGroupSet {
 struct LivePoolProgramTarget {
     uint64_t publication=0,version=0;
     Json program;
+    std::string name;
+};
+struct LivePoolGraphTarget {
+    uint64_t publication=0,version=0;
+    Json graph,overrides,program;
+    bool graphIsBase=false; // program-only migration changed compiled program
     std::string name;
 };
 class GpuPoolWorld final {
@@ -300,6 +307,9 @@ public:
     std::optional<LivePoolProgramTarget> liveProgramTarget(uint64_t publication)const;
     bool publishLiveProgram(uint64_t publication,uint64_t version,const Json& program);
     bool rollbackLiveProgram(uint64_t publication,uint64_t version);
+    std::vector<LivePoolGraphTarget> liveGraphTargets(size_t limit=2)const;
+    std::optional<LivePoolGraphTarget> liveGraphTarget(uint64_t publication)const;
+    bool publishLiveGraph(uint64_t publication,uint64_t version,const Json& graph,const Json& overrides);
     // Replay the already-published view/record stream, without opening a
     // normal frame, ticking sources, flushing children or stepping compute.
     bool drawPrepared(const fx::FxFog& fog={},render::Renderer3D* renderer=nullptr);
@@ -397,6 +407,7 @@ private:
         std::vector<size_t> priorProgramGroups;
         uint64_t programVersion=1;
         bool migrationStarted=false; // rollback closes on first normal frame
+        std::array<float,8> rollbackProgramValues{};
     };
     struct Group {
         std::string key;
@@ -414,6 +425,7 @@ private:
         std::shared_ptr<GpuCollisionBatch> collisionInbox{}; // one completed batch, weak callback lease
         bool privateProgram=false;
         Json programSource;
+        std::optional<PoolRecoveryEffect> privateDefinition;
         uint32_t drainProofFrames=0;
     };
     static std::optional<LiveProgramGroupSet> appearanceGroups(const Source& source)noexcept;
@@ -421,6 +433,10 @@ private:
     std::optional<fx::LiveFxTarget> liveTarget(const Source& source) const;
     std::optional<fx::LiveGraphEmissionTarget> emissionTarget(const Source& source)const;
     std::optional<LivePoolProgramTarget> programTarget(const Source& source)const;
+    std::optional<LivePoolGraphTarget> graphTarget(const Source& source)const;
+    const PoolRecoveryEffect* currentProgramDefinition(const Source& source)const;
+    bool migrationEligible(const Source& source)const;
+    bool publishSuccessor(Source& source,uint64_t version,PoolRecoveryEffect next,const std::array<float,8>& values);
     bool drawPublishedGroups(const fx::FxFog& fog);
     void retireUnusedGroups();
     bool defineCompiled(const std::string& name,const fx::EffectDef& effect,

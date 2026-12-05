@@ -1976,6 +1976,8 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
                 return prepareLivePatchSpawn(publication,candidate);
             },[this](uint64_t publication,const livepatch::ProgramCandidate& candidate){
                 return prepareLivePatchProgram(publication,candidate);
+            },[this](uint64_t publication,const livepatch::GraphEffectCandidate& candidate){
+                return prepareLivePatchGraphEffect(publication,candidate);
             });
 #endif
     if(kind!=livepatch::Kind::Material)return {};
@@ -2125,6 +2127,38 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchProgram(
         [this,publication,candidate,safe]{
             if(!safe())return Mutation::Unchanged;
             return fx_.publishLiveProgram(publication,candidate.version,candidate.program)?Mutation::Done:Mutation::Unchanged;
+        },
+        [this,publication,version=old->version,safe]{
+            if(!safe())return Mutation::Unchanged;
+            return fx_.rollbackLiveProgram(publication,version+1)?Mutation::Done:Mutation::Unchanged;
+        },
+        [this]{livePatchAppearanceActive_=false;});
+    livePatchAppearanceActive_=true;
+    return transaction;
+#endif
+}
+
+std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchGraphEffect(
+        uint64_t publication,const livepatch::GraphEffectCandidate& candidate){
+#if defined(AIVERSE_CLIENT_NO_FX)
+    (void)publication;(void)candidate;return {};
+#else
+    using namespace livepatch;
+    if(!canRenderPausedPresentation()||!dev_||!dev_->gpuHealthy()||
+       !gpuDeviceLease_.validFor(*dev_)||runtimeTextureTask_||livePatchAppearanceActive_||
+       !publication||publication!=candidate.publication)return {};
+    const auto old=fx_.liveGraphTarget(publication);
+    if(!old||old->version!=candidate.version||old->version>UINT64_MAX-2)return {};
+    auto* const owner=sim_.get();const auto tick=owner->tick();
+    auto safe=[this,owner,tick]{
+        return livePatchAppearanceActive_&&sim_.get()==owner&&sim_->tick()==tick&&
+            canRenderPausedPresentation()&&dev_&&dev_->gpuHealthy()&&gpuDeviceLease_.validFor(*dev_);
+    };
+    auto transaction=std::make_unique<TexturePreparation>(
+        [safe]{return safe()?Preparation::Ready:Preparation::Failed;},
+        [this,publication,candidate,safe]{
+            if(!safe())return Mutation::Unchanged;
+            return fx_.publishLiveGraph(publication,candidate.version,candidate.graph,candidate.overrides)?Mutation::Done:Mutation::Unchanged;
         },
         [this,publication,version=old->version,safe]{
             if(!safe())return Mutation::Unchanged;
@@ -2431,6 +2465,17 @@ std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,con
         row.set("name",Json::string(target.name.substr(0,128)));
         row.set("program",target.program);
         out+="program-effect:"+std::to_string(target.publication)+" "+row.dump(-1)+"\n";
+        ++count;
+    }
+    const auto graphs=fx_.liveGraphTargets();
+    if(!graphs.empty())out+="\nLivePatch compatible full graph replacement targets (future births only):\n";
+    for(const auto& target:graphs){
+        Json row=Json::object();row.set("publication",Json::string(std::to_string(target.publication)));
+        row.set("version",Json::string(std::to_string(target.version)));
+        row.set("name",Json::string(target.name.substr(0,128)));
+        row.set("graph",target.graph);row.set("overrides",target.overrides);
+        row.set("graphIsBase",Json::fromBool(target.graphIsBase));row.set("currentProgram",target.program);
+        out+="graph-effect:"+std::to_string(target.publication)+" "+row.dump(-1)+"\n";
         ++count;
     }
 #endif

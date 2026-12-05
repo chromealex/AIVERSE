@@ -182,6 +182,15 @@ public:
     bool rollbackLiveProgram(uint64_t publication,uint64_t version){
         return !graphPoolResetPending_&&graphPool_.rollbackLiveProgram(publication,version);
     }
+    std::vector<spectra::LivePoolGraphTarget> liveGraphTargets()const{
+        return graphPoolResetPending_?std::vector<spectra::LivePoolGraphTarget>{}:graphPool_.liveGraphTargets();
+    }
+    std::optional<spectra::LivePoolGraphTarget> liveGraphTarget(uint64_t publication)const{
+        return graphPoolResetPending_?std::nullopt:graphPool_.liveGraphTarget(publication);
+    }
+    bool publishLiveGraph(uint64_t publication,uint64_t version,const Json& graph,const Json& overrides){
+        return !graphPoolResetPending_&&graphPool_.publishLiveGraph(publication,version,graph,overrides);
+    }
     // This host owns particle GPU buffers/atlas AND separate sprite cache.
     // The particle batches only borrow sprite textures from this cache.
     render::GpuOwnedMemoryStats ownedGpuMemoryStats() const {
