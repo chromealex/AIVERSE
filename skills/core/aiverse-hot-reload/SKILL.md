@@ -37,3 +37,7 @@ Use `tools/agent_bridge/pack_texture.py` and `engine/livepatch/ImportedTexturePa
 ### LivePatch Shader Graph
 
 Use `engine/livepatch/ShaderGraphPatch.h` and docs/livepatch.md Stage 7. Reuse the existing material graph compiler and Renderer3D pipeline validator; keep the prior appearance and pins until explicit accept/rollback. Only publish after Ready and exact material identity recheck. Do not send raw shader source, external texture dependencies or vertex outputs. Do not destroy cached pending pipelines from the transaction. Source integration only; real GPU and catalog validation pending.
+
+### LivePatch SPECTRAFX
+
+Use engine/livepatch/EffectPatch.h and existing ParticleSystem liveAppearanceTarget/publishLiveAppearance for eligible CPU billboards. Never redefine a running effect to preview a visual-only change: define() removes live particles. Preserve particle and emitter state, exact effect publication/version, original appearance and pause/rollback. No GPU pool, volume or effect graph replacement in this stage. See docs/livepatch.md Stage 8. Native tests and catalog verification not run.
