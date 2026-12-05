@@ -3702,6 +3702,16 @@ if((AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_TESTS) AND NOT EMSCRIPTEN AND
             COMMAND aiverse_building_world_example ${PROJECT_SOURCE_DIR} --lockstep)
         set_tests_properties(building_native_world_lockstep PROPERTIES LABELS "ECS;NETWORK;PERSISTENCE")
     endif()
+    # Runtime functional modules (doors, gates, operable windows, roof):
+    # open/close/toggle with speed on the real Simulation + collision + nav.
+    if(AIVERSE_BUILD_TESTS)
+        add_executable(aiverse_building_modules_test tests/building_modules_test.cpp)
+        target_link_libraries(aiverse_building_modules_test PRIVATE
+            AIVERSE::lib_building_style aiverse_engine aiverse_world aiverse_models aiverse_zstd_dec)
+        add_test(NAME building_functional_modules
+            COMMAND aiverse_building_modules_test ${PROJECT_SOURCE_DIR})
+        set_tests_properties(building_functional_modules PROPERTIES LABELS "ECS;PERSISTENCE")
+    endif()
     if(TARGET aiverse_physics)
         target_link_libraries(aiverse_building_world_example PRIVATE AIVERSE::physics)
         target_compile_definitions(aiverse_building_world_example PRIVATE AIVERSE_BUILDING_PHYSIS_EXAMPLE=1)

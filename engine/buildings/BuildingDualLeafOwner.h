@@ -100,7 +100,7 @@ public:
         for(const auto& [key,e]:next){
             (void)key;
             if(e.state.position==1000)continue;
-            const auto bounds=leafBounds(e.state.pose.bounds,e.state.position);
+            const auto bounds=leafBounds(e.state.pose.bounds,e.state.position,e.state.pose.kind);
             if(!spatial.add({e.state.ids.first,bounds.first})){
                 for(uint32_t id:added)spatial.remove(id);
                 return fail("Could not attach first physical leaf");
@@ -177,8 +177,8 @@ public:
         const uint16_t next=e.state.targetOpen?
             uint16_t(std::min<int>(1000,previous+step)):
             uint16_t(std::max<int>(0,int(previous)-step));
-        const auto old=leafBounds(e.state.pose.bounds,previous);
-        const auto proposed=leafBounds(e.state.pose.bounds,next);
+        const auto old=leafBounds(e.state.pose.bounds,previous,e.state.pose.kind);
+        const auto proposed=leafBounds(e.state.pose.bounds,next,e.state.pose.kind);
         const auto sweepA=merge(old.first,proposed.first);
         const auto sweepB=merge(old.second,proposed.second);
         if(probe_(sweepA,sweepB,e.state.ids.first,e.state.ids.second)){
@@ -295,6 +295,13 @@ public:
         }
         return false;
     }
+    // Direction of each socket's motion in progress (read-only, for the
+    // canonical ECS record and gameplay queries). Absent = not moving.
+    std::map<std::string,bool> motionTargets()const{
+        std::map<std::string,bool> out;
+        for(const auto& [id,e]:entries_)if(e.state.moving)out.emplace(id,e.state.targetOpen);
+        return out;
+    }
     bool pendingGraphs()const{return pending_.has_value();}
     bool faulted()const{return faulted_;}
     uint64_t revision()const{return revision_;}
@@ -315,7 +322,7 @@ public:
         for(const auto& [id,e]:entries_){
             (void)id;
             if(e.state.position==1000)continue;
-            const auto pair=leafBounds(e.state.pose.bounds,e.state.position);
+            const auto pair=leafBounds(e.state.pose.bounds,e.state.position,e.state.pose.kind);
             out.emplace(e.state.ids.first,pair.first);
             out.emplace(e.state.ids.second,pair.second);
         }
@@ -351,11 +358,27 @@ private:
                 {fxMax(a.max.x,b.max.x),fxMax(a.max.y,b.max.y),
                  fxMax(a.max.z,b.max.z)}};
     }
+public:
+    // Shared physical leaf geometry (also used by presentation tests).
+    // Doors/gates/roof: two halves slide apart by half the opening each.
+    // Operable window: the closed lower sash, split in two halves that rise
+    // together by the sash height; fully raised it sits behind the fixed
+    // upper pane, so the owner then releases both colliders.
     static std::pair<world::Bounds,world::Bounds> leafBounds(
-        const world::Bounds& b,uint16_t value){
+        const world::Bounds& b,uint16_t value,
+        BuildingFeatureKind kind=BuildingFeatureKind::PersonnelDoor){
         const Fixed width=b.max.x-b.min.x,depth=b.max.z-b.min.z;
         const bool alongX=width>=depth;
         const Fixed half=(alongX?width:depth)/2;
+        if(kind==BuildingFeatureKind::Window){
+            const Fixed rise=(b.max.y-b.min.y)*Fixed::fromRatio(value,1000);
+            world::Bounds first=b,second=b;
+            first.min.y+=rise;first.max.y+=rise;
+            second.min.y+=rise;second.max.y+=rise;
+            if(alongX){first.max.x=b.min.x+half;second.min.x=b.min.x+half;}
+            else{first.max.z=b.min.z+half;second.min.z=b.min.z+half;}
+            return {first,second};
+        }
         const Fixed shift=half*Fixed::fromRatio(value,1000);
         world::Bounds first=b,second=b;
         if(alongX){
@@ -371,6 +394,7 @@ private:
         }
         return {first,second};
     }
+private:
     std::map<std::string,Entry> entries_;
     SweptObstruction probe_;
     std::optional<BuildingGraphChange> pending_;

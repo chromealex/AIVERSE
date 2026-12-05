@@ -2763,11 +2763,12 @@
           "date": "2026-11-25"
         },
         {
+          "id": "building-runtime-modules",
           "status": "in-progress",
           "title": "Независимые функциональные модули здания (ворота, входы, раскрываемая крыша)",
           "titleEn": "Independent building functional modules (gates, doors, retractable roof)",
-          "text": "Функциональные свойства определяются рецептом отдельно от сеттинга; реальные стеновые и кровельные проёмы, коллизии, runtime API и Studio UI.",
-          "textEn": "Functional recipe independent of setting; real wall and roof openings, collision, runtime API and Studio authoring."
+          "text": "Функциональные свойства определяются рецептом отдельно от сеттинга. Идёт работа над открытием и закрытием во время игры: двери, ворота, открываемые окна и крыша с выбором скорости, обновлением коллизий и навигации, сохранением и событиями для игровой логики и ИИ.",
+          "textEn": "Functional recipe independent of setting. In progress: opening and closing during play for doors, gates, operable windows and the roof, with selectable speed, collision and navigation updates, saves and events for gameplay and AI."
         },
         {
           "status": "in-progress",

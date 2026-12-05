@@ -1042,6 +1042,7 @@ inline Json studioBuildingGenerate(const std::filesystem::path& engine,
                 spec.set("spacing",Json::number(double(feature.spacing),3));
                 spec.set("floor",Json::number(int64_t(feature.floor)));
                 spec.set("sill",Json::number(double(feature.sill),3));
+                if(feature.operable)spec.set("operable",Json::fromBool(true));
                 features.push(std::move(spec));
             }
             saved.set("features",std::move(features));

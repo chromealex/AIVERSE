@@ -41,6 +41,12 @@ inline bool buildingOperableAperture(BuildingFeatureKind kind){
            kind==BuildingFeatureKind::SmallGate||
            kind==BuildingFeatureKind::SlidingRoof;
 }
+// Runtime functional module: every door/gate/roof socket plus windows that
+// the recipe marked operable (a double-hung sash).
+inline bool buildingOperableSocket(const BuildingGraphSocket& socket){
+    return buildingOperableAperture(socket.kind)||
+           (socket.kind==BuildingFeatureKind::Window&&socket.operable);
+}
 // Shared, side-effect-free conversion: never publish a temporary collider.
 inline bool buildingAuthoredAperturePoses(
     const RuntimeBuildingResult& generated,Vec3 origin,uint32_t yaw,
@@ -54,7 +60,7 @@ inline bool buildingAuthoredAperturePoses(
     if(!(W>0&&H>0&&D>0))return fail("Invalid construction dimensions");
     std::map<std::string,BuildingAperturePose> staged;
     for(const auto& socket:generated.structureGraph.sockets){
-        if(!buildingOperableAperture(socket.kind))continue;
+        if(!buildingOperableSocket(socket))continue;
         if(socket.id.empty()||staged.contains(socket.id))
             return fail("Missing or duplicate aperture socket");
         BuildingAperturePose pose;
@@ -74,7 +80,26 @@ inline bool buildingAuthoredAperturePoses(
         // This owner models one translating physical slab; use the
         // independent dual-leaf owner for paired sliding panels.
         float x0=0,y0=0,z0=0,x1=0,y1=0,z1=0;
-        if(socket.kind==BuildingFeatureKind::SlidingRoof){
+        if(socket.kind==BuildingFeatureKind::Window){
+            // Closed lower sash of a double-hung window (inside the 0.06 m
+            // frame). Its two physical halves rise together by the sash
+            // height; the upper pane is static glazing of the shell.
+            const float plane=buildingSocketWallPlane(socket,W,D);
+            const float half=socket.width*0.5f-0.06f;
+            y0=socket.openingBottom+0.06f;
+            y1=socket.openingBottom+socket.height*0.5f;
+            if(!(half>0.f&&y1>y0))return fail("Invalid operable window sash");
+            switch(socket.side){
+                case BuildingFeatureSide::Front:
+                    x0=socket.x-half;x1=socket.x+half;z0=plane;z1=plane+0.36f;break;
+                case BuildingFeatureSide::Back:
+                    x0=socket.x-half;x1=socket.x+half;z0=plane-0.36f;z1=plane;break;
+                case BuildingFeatureSide::Left:
+                    x0=plane;x1=plane+0.36f;z0=socket.z-half;z1=socket.z+half;break;
+                case BuildingFeatureSide::Right:
+                    x0=plane-0.36f;x1=plane;z0=socket.z-half;z1=socket.z+half;break;
+            }
+        }else if(socket.kind==BuildingFeatureKind::SlidingRoof){
             x0=socket.x-socket.width*0.5f;
             x1=socket.x+socket.width*0.5f;
             z0=socket.z-socket.depth*0.5f;
@@ -140,6 +165,10 @@ public:
            yaw>3||!obstruction)return fail("Invalid aperture scene or safety probe");
         std::vector<BuildingAperturePose> poses;
         if(!buildingAuthoredAperturePoses(generated,origin,yaw,poses,error))return false;
+        // This legacy single-slab owner models horizontal slides only.
+        for(const auto& pose:poses)
+            if(pose.kind==BuildingFeatureKind::Window)
+                return fail("Operable windows require BuildingDualLeafOwner / BuildingWorldRuntime");
         std::map<std::string,Entry> staged;
         std::set<uint32_t> seen;
         for(const auto& pose:poses){

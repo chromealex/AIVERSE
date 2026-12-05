@@ -49,6 +49,7 @@
     "building-lift-cabin": {"requires": [], "roadmap": {"system": "world", "id": "building-lift-cabin"}, "api_paths": ["engine/buildings/BuildingLiftPresentation.h"]},
     "building-lift-traversal": {"requires": [], "roadmap": {"system": "world", "id": "building-lift-traversal"}, "api_paths": []},
     "ui-model-view": {"requires": [], "roadmap": {"system": "render", "id": "ui-model-view"}, "api_paths": []},
+    "building-runtime-modules": {"requires": [], "roadmap": {"system": "world", "id": "building-runtime-modules"}, "api_paths": ["engine/buildings/BuildingModuleRuntime.h"]},
     "building-room-route": {"requires": [], "roadmap": {"system": "world", "id": "building-room-route"}, "api_paths": ["engine/systems/BuildingRouteExecutor.h"]},
     "studio-recovery-storage-quota": {"requires": [], "roadmap": {"system": "studio", "id": "studio-recovery-storage-quota"}, "api_paths": []},
     "linux-egl-forest": {"requires": [], "roadmap": {"system": "build", "id": "linux-egl-forest"}, "api_paths": []},
