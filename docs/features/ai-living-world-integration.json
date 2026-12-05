@@ -15,7 +15,15 @@
     "libraries/catalog.json",
     "docs/genre-mechanics-roadmap.md",
     "docs/features/ai-living-world-integration.json",
-    "docs/agent-handoffs/ai-living-world-integration-stage6a-20261205.md"
+    "docs/agent-handoffs/ai-living-world-integration-stage6a-20261205.md",
+    "examples/native/universal_ai_gather/native/Community.h",
+    "examples/native/universal_ai_gather/native/GatherModule.cpp",
+    "examples/native/universal_ai_gather/rules.json",
+    "examples/native/universal_ai_gather/ai/gather.json",
+    "examples/native/universal_ai_gather/game.json",
+    "examples/native/universal_ai_gather/README.md",
+    "tests/ecs_ai_gather_gamecore_test.cpp",
+    "docs/agent-handoffs/ai-living-world-integration-stage6b-20261205.md"
   ],
   "traits": {
     "editable": true,
@@ -26,7 +34,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 6a source binds actual native movement receipt and physical arrival to Prediction, Counterfactual and existing online Learned; earlier collective group, motivation, memory, personality and LOD remain active.",
+      "note": "Stage 6a source binds actual native movement receipt and physical arrival to Prediction, Counterfactual and existing online Learned; earlier collective group, motivation, memory, personality and LOD remain active. Stage 6b planned: extend existing Gather Lab with optional persistent organization, actual deposit/termination-driven culture and SOCIETY, repeatable finite work quota, role- and learned-practice-biased slot ranking under existing reservation/economy owners.",
       "evidence": []
     },
     "architecture": {
@@ -121,7 +129,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-behavior"
+      "aiverse-behavior",
+      "aiverse-society"
     ],
     "mcp_tools": [
       "ai_graph_validate",
