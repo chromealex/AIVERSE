@@ -84,7 +84,7 @@
     },
     "dependencies": {
       "status": "pass",
-      "note": "No new dependency for the engine. The catalog package is optional; its draft manifest and README are in the handoff for the catalog pull request.",
+      "note": "No new dependency for the engine. The optional catalog package fire-smoke-flipbooks 1.0.0 is AIVERSE-PACKAGES pull request #6 (source = this repository at a070a0637); see the handoff.",
       "evidence": [
         "docs/agent-handoffs/pack-unreferenced-fx-sheets-initial.md",
         "docs/agent-handoffs/pack-unreferenced-fx-sheets-catalog-move.md"

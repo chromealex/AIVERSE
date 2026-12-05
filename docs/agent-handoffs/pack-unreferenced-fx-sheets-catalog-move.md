@@ -37,38 +37,27 @@ A project that names `engine/fx/physis/*_full_*` (the sheets shipped in 3.1.0 an
 the reduced sheet of the same name without `_full`, or `aiverse_pkg.py add fire-smoke-flipbooks` and name
 `fx/flipbooks/<file>`. Only the example did so in this repository; templates in the catalog were not searched.
 
-## Catalog package (to publish; this session has no write access to AIVERSE-PACKAGES)
+## Catalog package
 
-Folder `vfx/fire-smoke-flipbooks/` of AIVERSE-PACKAGES; `files/` = the three PNGs from
-`engine/assets/fx/physis` at the parent of this branch's removal commit, plus `LICENSE-fx.txt` of that
-commit. Publish it before or with the squash of this PR, so projects have the migration path.
+`vfx/fire-smoke-flipbooks` 1.0.0 in AIVERSE-PACKAGES: branch `add-fire-smoke-flipbooks`, commit `fb6daef`,
+pull request chromealex/AIVERSE-PACKAGES#6 (open; the direct push to its `main` was not allowed from this
+session). Kind `content`, CC0-1.0, mount `fx/flipbooks`, `official`, `minEngine` 3.1.0, one preview made from
+the sheets.
 
-```json
-{
-  "schema": 2,
-  "id": "fire-smoke-flipbooks",
-  "version": "1.0.0",
-  "kind": "content",
-  "category": "vfx",
-  "title": "Fire and smoke flipbooks (full resolution)",
-  "title-ru": "Атласы огня и дыма (полное разрешение)",
-  "summary": "Three CC0 flipbooks at full source resolution: fireball 8x8, wispy smoke 8x8, tall flame 16x4.",
-  "summary-ru": "Три CC0-атласа в полном исходном разрешении: огненный шар 8x8, дым 8x8, высокое пламя 16x4.",
-  "description": "Full-resolution versions of the engine's PHYSIS sheets (Unity free VFX flipbooks, CC0), with per-frame edge fade. Installs into fx/flipbooks; name a sheet as fx/flipbooks/<file> in a SpectraFX SpriteOutput.",
-  "description-ru": "Версии листов PHYSIS из движка в полном разрешении (бесплатные VFX-атласы Unity, CC0), с затуханием краёв кадра. Ставятся в fx/flipbooks; в SpriteOutput SpectraFX лист называется fx/flipbooks/<файл>.",
-  "license": "CC0-1.0",
-  "minEngine": "3.1.0",
-  "official": true,
-  "authors": ["AIVERSE"],
-  "homepage": "https://github.com/chromealex/AIVERSE",
-  "tags": ["vfx", "flipbook", "fire", "smoke", "spectrafx"],
-  "provides": {"textures": ["fireball_full_8x8.png", "flame_tall_full_16x4.png", "smoke_full_8x8.png"]},
-  "install": {"mount": "fx/flipbooks"}
-}
-```
+Payload: `"source"` = this repository at commit `a070a063742cf1b4f426e6e8efa381f80b9a6855`, folder
+`catalog-payload/fire-smoke-flipbooks` (the three PNGs, byte-identical to `engine/assets/fx/physis` before the
+removal, and their `LICENSE-fx.txt`). The next commit (`4db548cce`) removes that folder, so the squash into
+`main` does not carry it; keep the branch `fix/pr315-dec05` until the catalog has released the package (its
+`publish` workflow fetches that commit once and turns it into the release `fire-smoke-flipbooks@1.0.0`).
 
-README: what the sheets are (source, licence and processing from `LICENSE-fx.txt`), the install command,
-the path to name, and one preview (a frame strip of each sheet).
+The engine pins nothing: a project pins the version and archive hash in its own `aiverse.lock` on `add`.
+
+Catalog checks (run): `tools/catalog.py check` 43 packages, 0 errors; `tools/test_catalog.py` ok;
+`tools/catalog.py publish --dry-run` builds it from the source commit, 5074 KB, sha256 `bcc70aca86d7…`;
+the built zip holds the manifest, README, `LICENSE-fx.txt` and the three PNGs, whose sha256 equal the
+engine files (`ce5825cf…`, `3b88b1e1…`, `851036e3…`).
+
+Order: merge AIVERSE-PACKAGES#6 before (or with) the squash of #315.
 
 ## Verification
 
