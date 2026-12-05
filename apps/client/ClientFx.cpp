@@ -191,6 +191,8 @@ void ClientFx::shutdown() {
 void ClientFx::startMatch(Simulation& sim, uint8_t viewer, const game::GameView& view, const game::MapGrid& grid) {
     clearGraphSources();shutdownGraphPool();
     graphSources_.reset();graphSourceAssets_.clear();graphVolumeAssets_.clear();graphHybridDefinitions_.clear();
+    for(const auto& name:functionalFileAssets_)graphVolumes_.unregisterFunctionalAsset(name);
+    functionalFileAssets_.clear();
     graphVolumetricParticleGraphs_.clear();graphVolumetricParticleDepth_.clear();
     graphView_=&view;graphGrid_=&grid;
     // Read only the published GameView surface during the owner-thread FX
@@ -274,6 +276,8 @@ void ClientFx::startMatch(Simulation& sim, uint8_t viewer, const game::GameView&
 void ClientFx::stopMatch() {
     clearGraphSources();shutdownGraphPool();
     graphSources_.reset();graphSourceAssets_.clear();graphVolumeAssets_.clear();graphHybridDefinitions_.clear();
+    for(const auto& name:functionalFileAssets_)graphVolumes_.unregisterFunctionalAsset(name);
+    functionalFileAssets_.clear();
     graphVolumetricParticleGraphs_.clear();graphVolumetricParticleDepth_.clear();
     ps_.setSceneCollisionRegistry({});
     graphView_=nullptr;graphGrid_=nullptr;
@@ -394,13 +398,27 @@ std::string ClientFx::graphSourceAsset(const std::string& name,bool allowGpu) {
     auto [entry,inserted]=graphSourceAssets_.emplace(name,std::string{});
     (void)inserted;
     std::string text;
-    if(!platform::readContentFile("fx/graphs/"+name+".vfx.json",text)||text.size()>512u*1024u)return {};
     try {
+        const auto registerFunctional=[&](const spectra::functional::SceneFunctionalAsset& asset){
+            if(!graphVolumes_.registerFunctionalAsset(name,asset))throw std::runtime_error("Functional asset registry rejected "+name);
+            functionalFileAssets_.insert(name);
+        };
+        // Explicit native registration wins; then standalone functional asset;
+        // graph fallback is only for a missing standalone file.
+        if(platform::readContentFile("fx/functional/"+name+".functional.json",text)){
+            if(text.size()>512u*1024u)throw std::runtime_error("Functional asset exceeds 512 KiB");
+            spectra::functional::SceneFunctionalAsset asset;std::string error;
+            if(!spectra::functional::readFunctionalAsset(Json::parse(text),asset,error))throw std::runtime_error(error);
+            registerFunctional(asset);return {};
+        }
+        text.clear();
+        if(!platform::readContentFile("fx/graphs/"+name+".vfx.json",text)||text.size()>512u*1024u)return {};
         auto graph=Json::parse(text);
         if(graph.getInt("version")!=2)return {};
         spectra::volume::PresentationGraph compiled;
         std::vector<std::string> errors;
         if(!spectra::volume::compilePresentationGraph(graph,Json::object(),compiled,errors,platform::readContentFile))return {};
+        if(compiled.functionalVolume){registerFunctional(compiled.functionalAsset);return {};}
         if(compiled.particleMaterial.enabled){
             if(compiled.volume){
                 graphHybridDefinitions_[name]={std::move(compiled.particleGraph),compiled.coupling,compiled.particleMaterial.depthAware};
@@ -508,6 +526,11 @@ void ClientFx::presentGraphSources(Simulation& sim,const game::GameScene& scene,
         }
         auto resolved=*source;
         resolved.effect=graphSourceAsset(source->effect,allowGpu);
+        if(graphVolumes_.hasFunctionalAsset(source->effect)){
+            if(allowVolumes&&dev_&&source->parameters.empty())
+                functionalVolumes.push_back({std::to_string(object.entity.packed()),source->effect,source->revision,position,float(source->scale.toDouble())});
+            continue;
+        }
         if(allowVolumes&&dev_){
             const auto authored=graphVolumetricParticleGraphs_.find(source->effect);
             if(authored!=graphVolumetricParticleGraphs_.end()){
