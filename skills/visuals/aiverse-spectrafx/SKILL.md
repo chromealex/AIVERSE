@@ -2245,3 +2245,37 @@ admission gates and Studio flat-map gate retained.
 Standalone CPU: 64 scheduler and 301170 batch/tile assertions PASS,
 4096-source two-camera preview, independent sets of 8. Native host/GPU
 build, actual ECS rendering, shaders, skill catalog and A05s NOT RUN.
+
+## Functional volumes — Stage 3X asset/graph authoring (2026-12-05)
+
+Use `functional::readFunctionalAsset` / `writeFunctionalAsset` for
+aiverse.spectrafx.functional-volume v1: root format/version/asset, asset
+contains definition, priority, level, filtered. Definition contains parts
+(max64), masks (max16), transform, temporal envelope and transport; all
+authored fields preserved, named shapes, strict unknown/duplicate/type/
+range/reference validation, atomic candidate replacement. The existing
+Json parser allows comments and trailing commas; this codec validates
+numeric token grammar and uses round-trip float precision, not Fixed.
+Use `functional::writeFunctionalGraph` / `compileFunctionalGraph` for
+pure Graph v2 with one FunctionalVolumeOutput node holding the asset
+as properties, no links and exactly one output. Mixed gas/particle
+graphs and named overrides rejected; legacy particle bake rejects output.
+`fx_graph_edit` action newFunctional with preset fire/smoke/explosion/
+fog/cloud/magic creates editable graph; existing setProperty/draft/set
+routes and catalog support the node. Specialized part/mask/timeline
+visual inspector and web UI controls still pending.
+Client and Studio load registered native name first, then
+fx/functional/<name>.functional.json or fx/graphs/<name>.vfx.json
+on first use (512 KiB limit); file cache clears per match/project reset,
+no hot reload or package closure guarantee. Existing SpectraSource
+identity/pose/quality rules remain. Native Studio preview uses shared
+HDR batch renderer, existing timeline with authored time, play/pause/
+step/seek/restart/clear; no simulation checkpoints or parameter overrides.
+Preview uses shared material/settings, no separate GPU engine.
+Six native starting definitions in SpectraFunctionalPresets.h, existing
+fire example aliases them. Export/CPU preview examples available.
+Standalone exact JSON parser + minimal dependency subset: 1262504 new
+assertions PASS; six serialized-graph CPU previews. 301234 scene/batch/
+tile regression assertions PASS. Native client/Studio build, web inspector,
+GPU shader compile/device pixels, Android A05s, skill catalog NOT RUN.
+Do not claim production or photorealistic acceptance.
