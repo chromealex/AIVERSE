@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "tickCredits": 68876,
+  "tickCredits": 85260,
   "desiredPeriod": 1,
   "sharedBudget": {
     "planning": 128,
@@ -13,7 +13,8 @@
     "organization": 256,
     "intelligence": 65,
     "story": 16514,
-    "dialogue": 256
+    "dialogue": 256,
+    "evolution": 4096
   },
   "definitions": [
     {
