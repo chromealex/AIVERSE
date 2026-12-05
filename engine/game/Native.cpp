@@ -349,7 +349,13 @@ bool NativeModules::serialize(Simulation& sim, Archive& a) const {
         uint32_t version = e.version;
         uint16_t command = e.command;
         a(id, version, config, command);
-        if (id != e.id || version != e.version || config != e.config || command != e.command) { a.fail(); return false; }
+        // A save made after a live config reload (LivePatch Stage 33, native:<id>) holds the reloaded config. The
+        // load accepts it for a module that supports reloads: Simulation::deserialize then refolds the reloads
+        // recorded in the command log and the state checksum (which includes the config) proves they match.
+        const bool reloadedConfig = !a.writing() && config != e.config && e.instance->liveConfigSupported();
+        if (id != e.id || version != e.version || (config != e.config && !reloadedConfig) || command != e.command) {
+            a.fail(); return false;
+        }
         auto& s = sim.world().resource<NativeStore>()->modules[i];
         a(s.values, s.arrays);
     }

@@ -1,0 +1,11 @@
+{
+  "sha": "93a6aab5248625cfce5dc83dff7dc905a3ca34ae",
+  "argv": [
+    "bash",
+    "-c",
+    "\"$BD/aiverse_building_modules_test\" ."
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/building-runtime-modules-mac-93a6aab52.log.txt",
+  "sha256": "dbe9bd0d7d124fdb9f30590b3a9cb0f028797ebdc1a67e862ac69dbff0536e8e"
+}

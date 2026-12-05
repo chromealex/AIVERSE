@@ -34,21 +34,35 @@ node, the joint each bone aims at, optional left/right side pair for pelvis and 
   rest pose × alignment × target bind, turned about the vertical so the clip walks along the
   target's forward axis (from its hips).
 - **Cycle.** The most similar pair of frames one gait period apart (joint rotations, hip height and
-  vertical speed) delimits the loop; the residual is spread over the cycle so the last key equals
-  the first.
+  vertical speed) delimits the loop (`cycles` whole periods). The last `loopBlendSeconds` (0.25 s)
+  cross-fade into the captured frames that lead into the loop start (shifted by one stride), so the
+  loop point is crossed with the capture's own velocity; the small residual is spread over the
+  cycle so the last key equals the first. The search leaves that lead-in before the loop start.
 - **Root motion.** The root travels in a straight line at the cycle's mean speed (`strideLength`
   per cycle); sway, surge and bob stay on the pelvis. A host that moves the character by
   `strideLength` per cycle (clip phase = distance walked / stride) keeps planted feet planted.
-- **Ground and stance lock.** The lowest contact joint (ankles, balls) is kept at its bind height
-  per frame; while a source foot is planted (slow and low) the target ankle is held with
-  `solveTwoBoneIK`, keeping the foot's world orientation. `maxStanceSlide` reports what remains.
+- **Ground and stance lock.** The lowest contact point (ankles, balls or toe points) is kept at its
+  ground level per frame; while a source foot is planted (slow and low) the target ankle is held with
+  `solveTwoBoneIK`, keeping the foot's world orientation. A key that counts as planted (stance weight
+  ≥ `lockFullAt`, 0.5) is held fully; only the ramps below blend. `maxStanceSlide` reports what remains.
+- **Toe pivot.** After heel-off the foot rolls over the ball: the source toe joint has its own
+  stance weights, and while it is planted the target toe point (`toeNode`/`toeLocal`: the ball joint,
+  or the source toe offset carried rigidly by the ankle) stays where it was under the ankle lock; the
+  ankle IK target follows the foot's rotation about it. The toe's ground level comes from the walk
+  (lowest toe vs lowest ankle), not the rest frame, so the toe no longer sinks into the floor at
+  heel-off. `lockToes = false` restores the ankle-only lock.
+- **Measurement.** `render::measureWalkLoop` (`WalkLoopQuality.h`) reports the seam (pose gap and
+  velocity jump against the clip's own step-to-step variation) and, per foot, planted-ankle speed and
+  drift, heel/toe skating, floor penetration and swing clearance. `aiverse_vivid_mocap_walk_measure
+  <bvh-dir>` applies it to the museum's CMU walks on the VIVID figure (clips are not in the repository).
 
 VIVID's `humanMocapWalk(model, motion)` maps MotionBuilder joint names to UE / MetaHuman names,
 retargets the first complete rig of a modular package and copies the keys by name to every other
 rig with the same bind (outfit skeleton, face skeleton), so body, garments and head never separate.
-The museum walkers use CMU trials 16_15 and 02_01 (`tools/renderbench/museum_mocap.py`; downloaded,
+The museum walkers use CMU trials 35_05 and 16_15, spares 35_03 and 35_01 (`tools/renderbench/museum_mocap.py`; downloaded,
 SHA-256 pinned, never committed; credit on the hall 6 sign). `tests/animation/bvh_walk_cycle.cpp`
-checks the cycle, loop, heading, arm alignment, ground and knee direction on a synthetic capture.
+checks the cycle, loop, heading, arm alignment, ground and knee direction, the toe pivot and the seam
+cross-fade on a synthetic capture.
 
 ## Generated walk cycle (prototype)
 

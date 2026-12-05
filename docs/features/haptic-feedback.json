@@ -1,0 +1,224 @@
+{
+  "schema": 1,
+  "id": "haptic-feedback",
+  "owner": "inputflow",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/client/GameClient.cpp",
+    "apps/client/GameClient.h",
+    "apps/editor/core/HapticsOps.cpp",
+    "apps/editor/core/HapticsOps.h",
+    "apps/editor/core/Workspace.cpp",
+    "apps/fps/client.cpp",
+    "apps/studio-native/StudioTools.h",
+    "apps/studio-web/src/nestedDock.ts",
+    "apps/studio-web/src/panels/StudioPanelRenderer.tsx",
+    "apps/studio-web/src/panels/toolPanels.ts",
+    "apps/studio-web/src/windowGroups.ts",
+    "apps/studio-web/src/workspaces.ts",
+    "docs/agent-handoffs/haptic-feedback-initial.md",
+    "docs/agent-handoffs/haptic-feedback-stage1.md",
+    "docs/agent-handoffs/haptic-feedback-stage2.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/enhanced-input-agent-handoff.md",
+    "docs/enhanced-input.md",
+    "docs/evidence/haptic-feedback-mac-84.log.txt",
+    "docs/features/haptic-feedback.json",
+    "docs/game-format.md",
+    "docs/haptics.md",
+    "engine/platform/EnhancedInputConfig.h",
+    "engine/platform/EnhancedInputUserProfiles.h",
+    "engine/platform/HapticSources.h",
+    "engine/platform/Haptics.h",
+    "engine/platform/HapticsData.h",
+    "engine/platform/android/PlatformAndroid.cpp",
+    "engine/platform/gamepad/GamepadAndroid.cpp",
+    "engine/platform/haptics/HapticsAndroid.cpp",
+    "engine/platform/haptics/HapticsApple.mm",
+    "engine/platform/haptics/HapticsCommon.cpp",
+    "engine/platform/haptics/HapticsLinux.cpp",
+    "engine/platform/haptics/HapticsNone.cpp",
+    "engine/platform/haptics/HapticsWeb.cpp",
+    "engine/platform/haptics/HapticsWin.cpp",
+    "libraries/include/aiverselib/gameplay/Feedback.h",
+    "platform/android/template/app/src/main/AndroidManifest.xml",
+    "platform/android/template/app/src/main/java/com/aiverse/platform/AiverseActivity.java",
+    "skills/catalog.json",
+    "skills/ui/aiverse-feedback/SKILL.md",
+    "skills/ui/aiverse-haptics/SKILL.md",
+    "skills/ui/aiverse-input/SKILL.md",
+    "tests/haptics_mcp.py",
+    "tests/haptics_tests.cpp",
+    "tests/libraries/enhanced_input_config_tests.cpp",
+    "tools/mcp/audit_registry.py",
+    "tools/skills/catalog.py"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Mac job 84 on 46cadf53d6: haptics 1/1 and haptics_mcp 1/1 PASS; client build (GameClient, FPS client, macOS backend) and the profile test not run yet (job 88 queued).",
+      "evidence": [
+        "engine/platform/Haptics.h",
+        "engine/platform/haptics/HapticsCommon.cpp"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Presentation-only platform service beside the gamepad backends (same AIVERSE_PLATFORM split, same slot numbering); sources are templates over the existing owners' presentation copies (physics::Scene contact events, lib::mechanics::VehicleTelemetry, physis::QuakeEvent) so the platform header pulls none of them; nothing writes ECS state, commands or checksums. Player preference extends the InputFlow user profile instead of a new store; lib_feedback gains a Haptic action kind instead of a parallel dispatcher. tools/layers/check_layers.py passes.",
+      "evidence": [
+        "docs/haptics.md",
+        "engine/platform/HapticSources.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "platform::haptics::System (configure, setSettings, trigger, triggerRule, play, setContinuous, update, devices, stopAll), Backend + detail::setBackend, HapticsData.h (Effect, Rule, Config, Settings, Mixer, RuleSet, parse/write, patternFor, motorsFor), HapticSources.h (physicsContacts, VehicleTracker, quakeMagnitude, PlayerTracker), UserProfiles::setHaptics / hapticSettings.",
+      "evidence": [
+        "engine/platform/Haptics.h",
+        "engine/platform/HapticsData.h",
+        "engine/platform/HapticSources.h",
+        "engine/platform/EnhancedInputUserProfiles.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "New aiverse-haptics (registered in tools/skills/catalog.py, catalog regenerated, catalog.py check and tools/skills/audit.py --strict: 0 errors); aiverse-input and aiverse-feedback point to it.",
+      "evidence": [
+        "skills/ui/aiverse-haptics/SKILL.md",
+        "skills/catalog.json"
+      ]
+    },
+    "mcp": {
+      "status": "pass",
+      "note": "Mac job 84 on 46cadf53d6: haptics_mcp 1/1 through the built aiversemcp (fixture game: get, validate errors with paths, set + read-back + stale refusal + removal, previews); audit_registry haptics family PASS, tools/list == mcp_registry.",
+      "evidence": [
+        "docs/evidence/haptic-feedback-mac-84.log.txt",
+        "tests/haptics_mcp.py"
+      ]
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Haptics tool panel (Gameplay group, dock right) over the haptics op group in StudioTools.h; tools/studio test_design_system, test_new_panel, test_web_bundle OK. No npm typecheck (no node_modules in the container) and no live Studio run.",
+      "evidence": [
+        "apps/studio-native/StudioTools.h",
+        "apps/studio-web/src/panels/toolPanels.ts"
+      ]
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Haptics are project data, not entity components: their inspector is the Haptics panel (haptics_get state card with resolved effects and rules). No live Studio run yet.",
+      "evidence": [
+        "apps/studio-web/src/panels/toolPanels.ts"
+      ]
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "game.json block via haptics_set (Project::saveManifest), InputFlow profile 'haptics' (optional, round trip test in enhanced_input_config_tests.cpp), client haptics.cfg; tests not run yet.",
+      "evidence": [
+        "tests/libraries/enhanced_input_config_tests.cpp",
+        "engine/platform/EnhancedInputConfig.h"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Effects are envelopes and rules are flat event mappings; no graph family fits and none is added.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Per frame: one device query, a mixer pass over at most 16 voices and the continuous channels, a motor call only on change or every 0.1 s; trigger() allocates a small result vector. Not measured.",
+      "evidence": [
+        "engine/platform/HapticsData.h"
+      ]
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Backends: Windows XInput, Linux evdev FF_RUMBLE, macOS/iOS GameController + Core Haptics, Android Vibrator + InputDevice vibrator (JNI to AiverseActivity, VIBRATE permission), web vibrationActuator + navigator.vibrate, none. Only Linux and the no-op backend were syntax-checked; nothing exercised on a device yet.",
+      "evidence": [
+        "engine/platform/haptics/HapticsApple.mm",
+        "engine/platform/haptics/HapticsAndroid.cpp",
+        "engine/platform/haptics/HapticsWeb.cpp",
+        "engine/platform/haptics/HapticsWin.cpp",
+        "engine/platform/haptics/HapticsLinux.cpp"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new third-party code. macOS/iOS link the system CoreHaptics framework; Android uses SDK classes available at the template's minSdk 26; Windows loads XInput at run time.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "haptics and haptics_mcp ran headless on the Mac (job 84); the device system ran against a fake backend and the no-op platform backend.",
+      "evidence": [
+        "docs/evidence/haptic-feedback-mac-84.log.txt"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "game.json example block, native host loop and lib_feedback routing in docs/haptics.md and the skill.",
+      "evidence": [
+        "docs/haptics.md",
+        "skills/ui/aiverse-haptics/SKILL.md"
+      ]
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Passed on the Mac at 46cadf53d6: haptics, haptics_mcp. Not run yet: library_enhanced_input_config (profile haptics), aiverse_gameplay_tests. No tools/agents/evidence.py report (no build in the container).",
+      "evidence": [
+        "docs/evidence/haptic-feedback-mac-84.log.txt",
+        "tests/haptics_tests.cpp",
+        "tests/haptics_mcp.py",
+        "tests/libraries/enhanced_input_config_tests.cpp"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Initial and stage 1 handoffs; InputFlow area entry in docs/enhanced-input-agent-handoff.md.",
+      "evidence": [
+        "docs/agent-handoffs/haptic-feedback-initial.md",
+        "docs/agent-handoffs/haptic-feedback-stage1.md",
+        "docs/agent-handoffs/haptic-feedback-stage2.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "docs/haptics.md (backends, format, events, API), game-format.md and enhanced-input.md sections, roadmap text.",
+      "evidence": [
+        "docs/haptics.md",
+        "docs/game-format.md",
+        "docs/enhanced-input.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Vibration is not visible; the Studio panel is a generic op panel. No capture or web demo can show haptics.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-haptics"
+    ],
+    "mcp_tools": [
+      "haptics_get",
+      "haptics_validate",
+      "haptics_set",
+      "haptics_preview"
+    ],
+    "studio_panels": [
+      "haptics"
+    ],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

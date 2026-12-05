@@ -22,6 +22,12 @@
 //    proportion differences between the performer and the target. The per-key stance weights are kept
 //    in the result (BvhWalkCycle::stance) so a host that turns or slows the root at run time can hold
 //    the planted feet in world space with the same two-bone IK.
+//  * Toe pivot: a foot is on the ground longer than its ankle is still. After heel-off the foot rolls
+//    over the ball (the source toe joint stays planted while the ankle rises and moves on); the ankle
+//    lock alone lets go there and the target toe skates by the proportion difference. The source toe
+//    joint gets its own stance weights; while it is planted the target toe point (the rig's ball joint,
+//    or the source toe offset carried rigidly by the target ankle) is held where it was when the ankle
+//    was locked, and the ankle IK target follows the foot's rotation about it (heel-off, push-off).
 #include "Animation.h"
 #include "BvhWalkRetarget.h"
 #include <algorithm>
@@ -48,6 +54,10 @@ struct BvhWalkCycleOptions {
     float minCycleSeconds = 0.8f, maxCycleSeconds = 1.6f;   // one gait cycle (two steps)
     int cycles = 1;                  // gait cycles per loop (1..4); throws if the capture is too short
     bool lockStanceFeet = true;
+    bool lockToes = true;            // toe pivot after heel-off (needs BvhWalkLeg::sourceBall); false = ankle only
+    // Seam: the loop end cross-fades over this time into the capture frames before the loop start, so
+    // velocities match at the loop point (needs that much capture before the start; 0 = linear closure only).
+    float loopBlendSeconds = 0.25f;
     // Posture levelling (optional, -1 = off). A capture's rest/T-pose frame rarely matches the
     // performer's neutral head and trunk carriage: deltas from it can leave the target leaning or
     // looking up. The cycle-mean forward lean of `trunkTop` (measured on its up axis, relative to the
@@ -62,6 +72,9 @@ struct BvhWalkCycleOptions {
     float trunkLeanDegrees = 3.f, gazePitchDegrees = 0.f;
     float stanceSpeed = 0.35f;       // source ankle speed below this (target leg lengths / s) = planted
     float stanceWindowSeconds = 0.025f;   // velocity / smoothing window of the stance detection
+    // Baked lock strength = min(1, stance weight / lockFullAt): a key that counts as planted (weight >= 0.5)
+    // is held fully; only the ramps below it blend (1 = lock strength equals the weight, the old behaviour).
+    float lockFullAt = 0.5f;
     std::string name = "mocap_walk";
 };
 
@@ -76,9 +89,16 @@ struct BvhWalkCycle {
     float gazePitchMin = 0, gazePitchMax = 0;            // head pitch over the cycle after levelling, degrees
     int mappedBones = 0;
     int cycles = 1;                  // gait cycles in the loop
+    int seamBlendKeys = 0;           // keys cross-faded into the pre-loop capture at the seam (0: none)
     float keyTime = 0;               // key spacing (seconds): key k is at k * keyTime
     // Planted weight per key (0..1) of legs[0] / legs[1], keys 0..N (the last equals the first).
     std::array<std::vector<float>, 2> stance;
+    // Toe contact per leg: planted weight per key (empty without a source toe joint) and the toe point,
+    // `toeLocal` in the space of node `toeNode` (the rig's ball joint, or the ankle carrying the source
+    // toe offset). The same point the toe pivot holds; hosts and measurements use it as the toe contact.
+    std::array<std::vector<float>, 2> toeStance;
+    std::array<int, 2> toeNode{-1, -1};
+    std::array<float3, 2> toeLocal{};
 };
 
 // Stance weight of one leg at clip time t (cyclic, linear between keys k * keyTime); 0 without data.
@@ -266,9 +286,12 @@ inline BvhWalkCycle retargetBvhWalkCycle(const BvhMotion& motion, const Model& m
     for (const auto& m : maps) if (m.source != sourceHip) compare.push_back(m.source);
     const float hipHeightWeight = 4.f / sourceLeg;
     // Best pair (a, b) with b - a in [minLen, maxLen]; returns false when none walks far enough.
+    // With a seam blend the loop starts late enough to leave the blend's lead-in frames before it.
+    const int blendKeys = options.loopBlendSeconds > 0 ? int(std::lround(options.loopBlendSeconds / motion.frameTime)) : 0;
+    const int firstStart = 1 + blendKeys;
     const auto search = [&](int minLen, int maxLen, float minTravel, float& best, int& bestA, int& bestB) {
         best = 1e30f; bestA = bestB = -1;
-        for (int a = 1; a + minLen < int(frameCount); ++a)
+        for (int a = firstStart; a + minLen < int(frameCount); ++a)
             for (int b = a + minLen; b <= std::min(int(frameCount) - 1, a + maxLen); ++b) {
                 float d = 0;
                 for (int j : compare) d += angleBetween(localOf(size_t(a), j), localOf(size_t(b), j));
@@ -320,31 +343,54 @@ inline BvhWalkCycle retargetBvhWalkCycle(const BvhMotion& motion, const Model& m
     const mat4 rootParentInv = rootParent < 0 ? mat4{} : bindWorld[size_t(rootParent)].inverse();
     const float3 restHip = rest.pos[size_t(sourceHip)];
 
-    std::vector<std::vector<quat>> local(size_t(N + 1), std::vector<quat>(nodeCount));
-    std::vector<float3> rootT(size_t(N + 1)), pelvisWorld(size_t(N + 1));
-    for (int k = 0; k <= N; ++k) {
-        const size_t f = size_t(A + k);
+    // Target locals and pelvis world position of source frame f.
+    const auto retargetFrame = [&](size_t f, std::vector<quat>& localOut) {
         std::vector<quat> worldQ(nodeCount);
+        localOut.resize(nodeCount);
         for (size_t n : order) {
             const int parent = model.nodes[n].parent;
             const quat parentQ = parent < 0 ? quat{} : worldQ[size_t(parent)];
             const int mi = mapOfNode[n];
-            if (mi < 0) { local[size_t(k)][n] = bind[n].r; worldQ[n] = qnormalize(parentQ * bind[n].r); continue; }
+            if (mi < 0) { localOut[n] = bind[n].r; worldQ[n] = qnormalize(parentQ * bind[n].r); continue; }
             const Map& m = maps[size_t(mi)];
             const quat delta = src[f].world[size_t(m.source)] * inv(rest.world[size_t(m.source)]);
             const quat w = qnormalize(walkYaw * delta * inv(restYaw) * m.align * bindQ[n]);
             // Rest pose relation: when the source is in its rest pose and walks along its facing, the
             // target is its bind pose turned by `align` (the source rest pose).
             worldQ[n] = w;
-            local[size_t(k)][n] = qnormalize(inv(parentQ) * w);
+            localOut[n] = qnormalize(inv(parentQ) * w);
         }
+        float3 hip = walkYaw.rotate(src[f].pos[size_t(sourceHip)] - src[size_t(A)].pos[size_t(sourceHip)]) * scale;
+        hip.y = (src[f].pos[size_t(sourceHip)].y - restHip.y) * scale;
+        return bindP[size_t(pelvis)] + hip;
+    };
+    std::vector<std::vector<quat>> local(size_t(N + 1), std::vector<quat>(nodeCount));
+    std::vector<float3> rootT(size_t(N + 1)), pelvisWorld(size_t(N + 1));
+    for (int k = 0; k <= N; ++k) {
+        pelvisWorld[size_t(k)] = retargetFrame(size_t(A + k), local[size_t(k)]);
         // Root travel at the mean speed along the target forward; pelvis keeps the residual.
         const float phase = float(k) / float(N);
         const float3 travel = targetForward * (stride * phase);
         rootT[size_t(k)] = model.nodes[size_t(root)].t + rootParentInv.transformDir(travel);
-        float3 hip = walkYaw.rotate(src[f].pos[size_t(sourceHip)] - src[size_t(A)].pos[size_t(sourceHip)]) * scale;
-        hip.y = (src[f].pos[size_t(sourceHip)].y - restHip.y) * scale;
-        pelvisWorld[size_t(k)] = bindP[size_t(pelvis)] + hip;
+    }
+    // Seam blend: the last `blend` keys cross-fade into the frames that lead into frame A in the capture
+    // (shifted by one stride), so the loop end arrives at the first key with the capture's own velocity.
+    // The linear closure below then only removes what is left (nothing for the blended joints).
+    out.seamBlendKeys = 0;
+    if (options.loopBlendSeconds > 0) {
+        const int blend = std::min({blendKeys, A - 1, N / 4});
+        if (blend >= 2) {
+            out.seamBlendKeys = blend;
+            std::vector<quat> pre;
+            for (int k = N - blend; k <= N; ++k) {
+                const float x = float(k - (N - blend)) / float(blend);
+                const float s = x * x * (3.f - 2.f * x);
+                const float3 prePelvis = retargetFrame(size_t(A + k - N), pre) + targetForward * stride;
+                for (size_t n = 0; n < nodeCount; ++n)
+                    if (mapOfNode[n] >= 0) local[size_t(k)][n] = qnormalize(slerp(local[size_t(k)][n], pre[n], s));
+                pelvisWorld[size_t(k)] = pelvisWorld[size_t(k)] + (prePelvis - pelvisWorld[size_t(k)]) * s;
+            }
+        }
     }
     // Loop closure: rotate each mapped joint's keys so the last equals the first.
     for (size_t n = 0; n < nodeCount; ++n) {
@@ -459,15 +505,51 @@ inline BvhWalkCycle retargetBvhWalkCycle(const BvhMotion& motion, const Model& m
         pose[size_t(pelvis)].t = parentWorld.inverse().transformPoint(pelvisW);
         worldMatrices(model, pose, world);
     };
-    std::vector<int> contacts;
-    for (const auto& leg : legs) { contacts.push_back(leg.ankle); if (validNode(leg.ball)) contacts.push_back(leg.ball); }
+    // Toe points (see BvhWalkCycle::toeNode / toeLocal): the rig's ball joint, else the source rest toe
+    // offset (ankle -> toe joint) brought into the target ankle's bind frame by the same rest alignment
+    // as the foot, scaled by the leg ratio, so it moves rigidly with the target foot.
+    std::array<int, 2> sourceToe{-1, -1};
+    for (int side = 0; side < 2; ++side) {
+        const BvhWalkLeg& leg = legs[size_t(side)];
+        sourceToe[size_t(side)] = leg.sourceBall.empty() ? -1 : motion.find(leg.sourceBall);
+        if (validNode(leg.ball)) { out.toeNode[size_t(side)] = leg.ball; out.toeLocal[size_t(side)] = {}; continue; }
+        const int st = sourceToe[size_t(side)], sa = motion.find(leg.sourceAnkle);
+        if (st < 0) continue;
+        const int mi = mapOfNode[size_t(leg.ankle)];
+        const quat align = mi >= 0 ? maps[size_t(mi)].align : quat{};
+        // Source rest offset in target world (rest facing turned to the target), then into the bind pose:
+        // at source rest the target foot's world rotation is align * bind, so bind = inv(align) * rest.
+        const float3 restOffset = restYaw.rotate(rest.pos[size_t(st)] - rest.pos[size_t(sa)]) * scale;
+        const float3 bindOffset = inv(align).rotate(restOffset);
+        out.toeNode[size_t(side)] = leg.ankle;
+        out.toeLocal[size_t(side)] = bindWorld[size_t(leg.ankle)].inverse().transformPoint(bindP[size_t(leg.ankle)] + bindOffset);
+    }
+    struct Contact { int node; float3 local; float bindY; };
+    std::vector<Contact> contacts;
+    for (int side = 0; side < 2; ++side) {
+        const BvhWalkLeg& leg = legs[size_t(side)];
+        contacts.push_back({leg.ankle, {}, bindP[size_t(leg.ankle)].y});
+        if (validNode(leg.ball)) contacts.push_back({leg.ball, {}, bindP[size_t(leg.ball)].y});
+        else if (out.toeNode[size_t(side)] >= 0 && options.lockToes) {
+            // Ground level of the toe from the walk itself: the captured toe joint's lowest height relative
+            // to the ankle's lowest height over the loop (a rest/T-pose frame often stands on tiptoe or
+            // heels, and differently per foot), scaled; the ankle's ground level is its bind height.
+            const int st = sourceToe[size_t(side)], sa = motion.find(leg.sourceAnkle);
+            float toeLow = 1e30f, ankleLow = 1e30f;
+            for (int k = 0; k <= N; ++k) {
+                toeLow = std::min(toeLow, src[size_t(A + k)].pos[size_t(st)].y);
+                ankleLow = std::min(ankleLow, src[size_t(A + k)].pos[size_t(sa)].y);
+            }
+            contacts.push_back({leg.ankle, out.toeLocal[size_t(side)], bindP[size_t(leg.ankle)].y + (toeLow - ankleLow) * scale});
+        }
+    }
     std::vector<float> lift(size_t(N + 1));
     {
         Pose pose; std::vector<mat4> world;
         for (int k = 0; k <= N; ++k) {
             poseAt(k, pelvisWorld[size_t(k)], pose, world);
             float low = 1e30f;
-            for (int c : contacts) low = std::min(low, world[size_t(c)].transformPoint({}).y - bindP[size_t(c)].y);
+            for (const Contact& c : contacts) low = std::min(low, world[size_t(c.node)].transformPoint(c.local).y - c.bindY);
             lift[size_t(k)] = low;
         }
         // Light smoothing (cyclic, +-2 keys) keeps heel-toe hand-offs free of steps.
@@ -485,12 +567,10 @@ inline BvhWalkCycle retargetBvhWalkCycle(const BvhMotion& motion, const Model& m
     // +-stanceWindow seconds, the weight is smoothed over the same window (cyclic) and planted runs
     // separated by a gap shorter than 2 windows are joined, so one stance is one plant (no re-anchoring
     // mid-stance, no ticking foot).
+    // The same detection runs on the source toe joints (toe pivot).
     const int win = std::max(1, int(std::lround(options.stanceWindowSeconds / motion.frameTime)));
-    std::array<std::vector<float>, 2> stanceWeight;
-    for (int side = 0; side < 2; ++side) {
-        const int sa = motion.find(legs[size_t(side)].sourceAnkle);
-        auto& w = stanceWeight[size_t(side)];
-        w.assign(size_t(N + 1), 0.f);
+    const auto detectStance = [&](int sa) {
+        std::vector<float> w(size_t(N + 1), 0.f);
         float low = 1e30f;
         for (int k = 0; k <= N; ++k) low = std::min(low, src[size_t(A + k)].pos[size_t(sa)].y);
         std::vector<float> raw(size_t(N), 0.f);
@@ -526,6 +606,15 @@ inline BvhWalkCycle retargetBvhWalkCycle(const BvhMotion& motion, const Model& m
             w[size_t(k)] = sum / float(2 * win + 1);
         }
         w[size_t(N)] = w[0];
+        return w;
+    };
+    std::array<std::vector<float>, 2> stanceWeight, toeWeight;
+    for (int side = 0; side < 2; ++side) {
+        stanceWeight[size_t(side)] = detectStance(motion.find(legs[size_t(side)].sourceAnkle));
+        if (sourceToe[size_t(side)] >= 0 && out.toeNode[size_t(side)] >= 0) {
+            toeWeight[size_t(side)] = detectStance(sourceToe[size_t(side)]);
+            out.toeStance[size_t(side)] = toeWeight[size_t(side)];
+        }
     }
 
     for (int side = 0; side < 2; ++side) {
@@ -553,47 +642,73 @@ inline BvhWalkCycle retargetBvhWalkCycle(const BvhMotion& motion, const Model& m
     const size_t pelvisChannel = clip.channels.size();
     { AnimChannel c; c.node = pelvis; c.path = AnimChannel::Translation; c.comps = 3; clip.channels.push_back(std::move(c)); }
 
-    // Planted positions: per stance interval, the ankle position at the stance-weight peak (model space
+    // Planted positions: per stance interval, the stance-weighted mean ankle position (model space
     // including root travel). Cyclic: an interval crossing the loop end is shifted by one stride.
     Pose pose; std::vector<mat4> world;
-    std::array<std::vector<float3>, 2> plant;
-    std::array<std::vector<float3>, 2> freeAnkle;
-    for (int side = 0; side < 2; ++side) { plant[size_t(side)].assign(size_t(N + 1), {}); freeAnkle[size_t(side)].assign(size_t(N + 1), {}); }
+    std::array<std::vector<float3>, 2> freeAnkle, freeToe;
     std::vector<Pose> poses(size_t(N + 1));
     for (int k = 0; k <= N; ++k) {
         float3 pw = pelvisWorld[size_t(k)]; pw.y -= lift[size_t(k)];
         poseAt(k, pw, pose, world);
         poses[size_t(k)] = pose;
-        for (int side = 0; side < 2; ++side) freeAnkle[size_t(side)][size_t(k)] = world[size_t(legs[size_t(side)].ankle)].transformPoint({});
+        for (int side = 0; side < 2; ++side) {
+            freeAnkle[size_t(side)].push_back(world[size_t(legs[size_t(side)].ankle)].transformPoint({}));
+            const int tn = out.toeNode[size_t(side)];
+            freeToe[size_t(side)].push_back(tn >= 0 ? world[size_t(tn)].transformPoint(out.toeLocal[size_t(side)]) : float3{});
+        }
     }
-    for (int side = 0; side < 2; ++side) {
-        const auto& w = stanceWeight[size_t(side)];
-        // Walk intervals of w > 0 cyclically, starting after a swing key.
+    // Calls `interval(firstUnwrappedKey, length)` for every run of w > 0, cyclically from a swing key.
+    const auto forIntervals = [&](const std::vector<float>& w, auto&& interval) {
         int start = 0;
         while (start < N && w[size_t(start)] > 0) ++start;
-        if (start >= N) continue;   // always planted: no locking
+        if (start >= N) return false;   // always planted: no locking
         for (int i = 0; i < N;) {
-            const int k0 = (start + i) % N;
-            if (w[size_t(k0)] <= 0) { ++i; continue; }
-            int len = 0; float sum = 0; float3 acc{};
-            while (i + len < N && w[size_t((start + i + len) % N)] > 0) {
-                const int k = (start + i + len) % N;
-                const float shift = (start + i + len) >= N ? 1.f : 0.f;   // unwrapped cyclic position
-                float3 p = freeAnkle[size_t(side)][size_t(k)] + targetForward * (stride * shift);
-                acc = acc + p * w[size_t(k)]; sum += w[size_t(k)];
-                ++len;
-            }
-            if (sum > 0) {
-                const float3 target = acc * (1.f / sum);
-                for (int o = 0; o < len; ++o) {
-                    const int u = start + i + o, k = u % N;
-                    const float shift = u >= N ? 1.f : 0.f;
-                    plant[size_t(side)][size_t(k)] = target - targetForward * (stride * shift);
-                }
-            }
+            if (w[size_t((start + i) % N)] <= 0) { ++i; continue; }
+            int len = 0;
+            while (i + len < N && w[size_t((start + i + len) % N)] > 0) ++len;
+            interval(start + i, len);
             i += len;
         }
-        plant[size_t(side)][size_t(N)] = plant[size_t(side)][0] + targetForward * stride;
+        return true;
+    };
+    const auto unwrapShift = [&](int u) { return targetForward * (stride * float(u / N)); };
+    std::array<std::vector<float3>, 2> plant, toePlant;
+    std::array<bool, 2> toeLock{};
+    for (int side = 0; side < 2; ++side) {
+        const auto& w = stanceWeight[size_t(side)];
+        auto& pl = plant[size_t(side)];
+        pl.assign(size_t(N + 1), {});
+        forIntervals(w, [&](int u0, int len) {
+            float3 acc{}; float sum = 0;
+            for (int o = 0; o < len; ++o) {
+                const int u = u0 + o, k = u % N;
+                acc = acc + (freeAnkle[size_t(side)][size_t(k)] + unwrapShift(u)) * w[size_t(k)]; sum += w[size_t(k)];
+            }
+            if (sum <= 0) return;
+            const float3 target = acc * (1.f / sum);
+            for (int o = 0; o < len; ++o) { const int u = u0 + o; pl[size_t(u % N)] = target - unwrapShift(u); }
+        });
+        pl[size_t(N)] = pl[0] + targetForward * stride;
+        // Toe plants: where the toe is while the ankle is held (so the hand-off from the ankle lock to
+        // the toe pivot does not move the foot), else the weighted mean free toe position.
+        const auto& tw = toeWeight[size_t(side)];
+        if (!options.lockToes || tw.empty()) continue;
+        auto& tp = toePlant[size_t(side)];
+        tp.assign(size_t(N + 1), {});
+        toeLock[size_t(side)] = forIntervals(tw, [&](int u0, int len) {
+            float3 held{}, freeAcc{}; float heldSum = 0, freeSum = 0;
+            for (int o = 0; o < len; ++o) {
+                const int u = u0 + o, k = u % N;
+                const float3 offset = freeToe[size_t(side)][size_t(k)] - freeAnkle[size_t(side)][size_t(k)];
+                const float wh = tw[size_t(k)] * w[size_t(k)];
+                if (wh > 0) { float3 a = pl[size_t(k)] + unwrapShift(u) + offset; a.y = 0; held = held + a * wh; heldSum += wh; }
+                float3 f = freeToe[size_t(side)][size_t(k)] + unwrapShift(u); f.y = 0;
+                freeAcc = freeAcc + f * tw[size_t(k)]; freeSum += tw[size_t(k)];
+            }
+            const float3 target = heldSum > 1e-3f ? held * (1.f / heldSum) : freeAcc * (1.f / std::max(freeSum, 1e-6f));
+            for (int o = 0; o < len; ++o) { const int u = u0 + o; tp[size_t(u % N)] = target - unwrapShift(u); }
+        });
+        tp[size_t(N)] = tp[0] + targetForward * stride;
     }
     for (int k = 0; k <= N; ++k) {
         Pose& p = poses[size_t(k)];
@@ -601,10 +716,25 @@ inline BvhWalkCycle retargetBvhWalkCycle(const BvhMotion& motion, const Model& m
         if (options.lockStanceFeet)
             for (int side = 0; side < 2; ++side) {
                 const auto& leg = legs[size_t(side)];
-                const float weight = stanceWeight[size_t(side)][size_t(k % N)];
-                if (weight <= 0) continue;
-                float3 target = plant[size_t(side)][size_t(k)];
+                const float gain = 1.f / std::clamp(options.lockFullAt, 1e-3f, 1.f);
+                const float wa = std::min(1.f, stanceWeight[size_t(side)][size_t(k % N)] * gain);
+                const float wt = toeLock[size_t(side)] ? std::min(1.f, toeWeight[size_t(side)][size_t(k % N)] * gain) : 0.f;
+                if (wa <= 0 && wt <= 0) continue;
                 const float3 free = world[size_t(leg.ankle)].transformPoint({});
+                // Ankle target: the ankle plant, and/or the toe plant minus the current ankle -> toe offset
+                // (the foot keeps its world orientation, so the offset survives the IK).
+                // The ankle plant has priority (foot flat); the toe pivot takes over as the ankle lets go.
+                float3 target{}; float sum = 0;
+                if (wa > 0) { target = target + plant[size_t(side)][size_t(k)] * wa; sum += wa; }
+                const float toeShare = wt * (1.f - wa);
+                if (toeShare > 0) {
+                    const int tn = out.toeNode[size_t(side)];
+                    const float3 offset = world[size_t(tn)].transformPoint(out.toeLocal[size_t(side)]) - free;
+                    target = target + (toePlant[size_t(side)][size_t(k)] - offset) * toeShare; sum += toeShare;
+                }
+                if (!(sum > 0)) continue;
+                target = target * (1.f / sum);
+                const float weight = std::max(wa, wt);
                 target.y = free.y;   // vertical stays with the ground pass
                 const quat ankleWorld = rotationOf(world[size_t(leg.ankle)]);
                 const float3 knee = world[size_t(leg.knee)].transformPoint({});

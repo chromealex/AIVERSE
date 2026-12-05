@@ -3,9 +3,10 @@
 // texelFetch/read, resolved palette arrays and explicit material UV gradients.
 // Native terrain pipeline wiring is the next stage.
 #pragma once
+#include "engine/render/StochasticTileSampling.h"
 namespace aiverse::render::shaders {
 
-inline constexpr const char* kTerrainControlGLSL=R"GLSL(
+inline constexpr const char* kTerrainControlGLSL=AIVERSE_STOCHASTIC_TILE_GLSL R"GLSL(
 struct TerrainControlDecoded {
     uint baseSlot; uint overlaySlot; float weight;
     uint rotation; uint scaleCode; bool noDetile;
@@ -74,7 +75,7 @@ vec3 terrainControlSafeNormal(vec3 n) {
 // gradients of the continuous UV transform, not derivatives of IDs/hash.
 TerrainControlSurface terrainControlSampleMaterial(
     highp sampler2DArray baseAo,highp sampler2DArray normalRoughness,highp sampler2DArray heightMap,
-    vec3 layers,ivec2 patchAtOrigin,vec2 localUv,vec2 dx,vec2 dy,uint slot,bool noDetile) {
+    vec3 layers,ivec2 patchAtOrigin,vec2 localUv,vec2 dx,vec2 dy,uint slot,bool noDetile,bool stochastic) {
     ivec2 advance=ivec2(floor(localUv/4.0));
     ivec2 patchCell=patchAtOrigin+advance;
     vec2 phase=localUv-vec2(advance)*4.0;
@@ -91,10 +92,36 @@ TerrainControlSurface terrainControlSampleMaterial(
         uint h=terrainControlHash(patchCell+corner,slot),turn=h&3u;
         vec2 shift=vec2(float((h>>8u)&255u),float((h>>16u)&255u))/256.0;
         vec2 uv=terrainControlQuarterTurn(phase-vec2(corner)*4.0,turn)+shift;
+        if(stochastic) {
+            // Height keeps the legacy 4-tile taps: relief, displacement,
+            // GI and CPU queries read the same height field.
+            result.height+=textureGrad(heightMap,vec3(uv,layers.z),
+                terrainControlQuarterTurn(dx,turn),terrainControlQuarterTurn(dy,turn)).r*w;
+            continue;
+        }
         TerrainControlSurface s=terrainControlArraySample(baseAo,normalRoughness,heightMap,layers,uv,
             terrainControlQuarterTurn(dx,turn),terrainControlQuarterTurn(dy,turn),turn);
         result.base+=s.base*w;result.normal+=s.normal*w;result.ao+=s.ao*w;
         result.roughness+=s.roughness*w;result.height+=s.height*w;
+    }
+    if(stochastic) {
+        // Sub-tile lattice for colour/AO/normal/roughness: no tile-period response.
+        AvStochasticChart sc=avStochasticChart(avStochasticPatchOrigin(patchAtOrigin),localUv,
+            max(length(dx),length(dy)),slot^0x5bd1e995u);
+        vec4 a=vec4(0.0),n=vec4(0.0);
+        for(int i=0;i<3;++i) {
+            vec2 sdx=avStochasticTurn(dx,sc.turn[i]),sdy=avStochasticTurn(dy,sc.turn[i]);
+            vec4 ta=textureGrad(baseAo,vec3(sc.uv[i],layers.x),sdx,sdy);
+            vec4 tn=textureGrad(normalRoughness,vec3(sc.uv[i],layers.y),sdx,sdy);
+            tn.xyz=tn.xyz*2.0-1.0;tn.xy=avStochasticNormalXY(tn.xy,sc.turn[i]);
+            a+=ta*sc.weight[i];n+=tn*sc.weight[i];
+        }
+        vec4 meanA=textureLod(baseAo,vec3(0.5,0.5,layers.x),32.0);
+        float meanR=textureLod(normalRoughness,vec3(0.5,0.5,layers.y),32.0).a;
+        a=clamp(avStochasticResolve(sc,a,meanA),0.0,1.0);
+        result.base=a.rgb;result.ao=a.a;
+        result.roughness=clamp(meanR+(n.a-meanR)*sc.gain,0.0,1.0);
+        result.normal=vec3(n.xy*sc.gain,n.z);
     }
     result.normal=terrainControlSafeNormal(result.normal);return result;
 }
@@ -108,7 +135,7 @@ TerrainControlSurface terrainControlBlendSurface(TerrainControlSurface a,Terrain
 }
 )GLSL";
 
-inline constexpr const char* kTerrainControlMSL=R"MSL(
+inline constexpr const char* kTerrainControlMSL=AIVERSE_STOCHASTIC_TILE_MSL R"MSL(
 struct TerrainControlDecoded {
     uint baseSlot; uint overlaySlot; float weight;
     uint rotation; uint scaleCode; bool noDetile;
@@ -173,7 +200,7 @@ static float3 terrainControlSafeNormal(float3 n) {
 }
 static TerrainControlSurface terrainControlSampleMaterial(
     texture2d_array<float> baseAo,texture2d_array<float> normalRoughness,texture2d_array<float> heightMap,
-    sampler repeatSampler,float3 layers,int2 patchAtOrigin,float2 localUv,float2 dx,float2 dy,uint slot,bool noDetile) {
+    sampler repeatSampler,float3 layers,int2 patchAtOrigin,float2 localUv,float2 dx,float2 dy,uint slot,bool noDetile,bool stochastic) {
     int2 advance=int2(floor(localUv/4.0));
     int2 patchCell=patchAtOrigin+advance;
     float2 phase=localUv-float2(advance)*4.0;
@@ -190,10 +217,33 @@ static TerrainControlSurface terrainControlSampleMaterial(
         uint h=terrainControlHash(patchCell+corner,slot),turn=h&3u;
         float2 shift=float2(float((h>>8u)&255u),float((h>>16u)&255u))/256.0;
         float2 uv=terrainControlQuarterTurn(phase-float2(corner)*4.0,turn)+shift;
+        if(stochastic) {
+            result.height+=heightMap.sample(repeatSampler,uv,uint(layers.z),
+                gradient2d(terrainControlQuarterTurn(dx,turn),terrainControlQuarterTurn(dy,turn))).r*w;
+            continue;
+        }
         TerrainControlSurface s=terrainControlArraySample(baseAo,normalRoughness,heightMap,repeatSampler,layers,uv,
             terrainControlQuarterTurn(dx,turn),terrainControlQuarterTurn(dy,turn),turn);
         result.base+=s.base*w;result.normal+=s.normal*w;result.ao+=s.ao*w;
         result.roughness+=s.roughness*w;result.height+=s.height*w;
+    }
+    if(stochastic) {
+        AvStochasticChart sc=avStochasticChart(avStochasticPatchOrigin(patchAtOrigin),localUv,
+            max(length(dx),length(dy)),slot^0x5bd1e995u);
+        float4 a=float4(0.0),n=float4(0.0);
+        for(int i=0;i<3;++i) {
+            float2 sdx=avStochasticTurn(dx,sc.turn[i]),sdy=avStochasticTurn(dy,sc.turn[i]);
+            float4 ta=baseAo.sample(repeatSampler,sc.uv[i],uint(layers.x),gradient2d(sdx,sdy));
+            float4 tn=normalRoughness.sample(repeatSampler,sc.uv[i],uint(layers.y),gradient2d(sdx,sdy));
+            tn.xyz=tn.xyz*2.0-1.0;tn.xy=avStochasticNormalXY(tn.xy,sc.turn[i]);
+            a+=ta*sc.weight[i];n+=tn*sc.weight[i];
+        }
+        float4 meanA=baseAo.sample(repeatSampler,float2(0.5),uint(layers.x),level(32.0));
+        float meanR=normalRoughness.sample(repeatSampler,float2(0.5),uint(layers.y),level(32.0)).a;
+        a=clamp(avStochasticResolve(sc,a,meanA),0.0,1.0);
+        result.base=a.rgb;result.ao=a.a;
+        result.roughness=clamp(meanR+(n.a-meanR)*sc.gain,0.0,1.0);
+        result.normal=float3(n.xy*sc.gain,n.z);
     }
     result.normal=terrainControlSafeNormal(result.normal);return result;
 }

@@ -19,7 +19,7 @@
 
 namespace aiverse::agent_bridge {
 class DeviceClient {
-    enum class Op { Pair, Feedback, Poll, Proposal, Receipt, Relaunch };
+    enum class Op { Pair, Feedback, Poll, Proposal, Receipt, Relaunch, LocalPatch };
     struct Reply {
         std::mutex lock;
         bool done=false;
@@ -116,6 +116,19 @@ public:
         pendingReceipt_=std::move(j);nextReceipt_={};
     }
     bool receiptPending()const noexcept{return pendingReceipt_.has_value();}
+    // Stage 36b: a patch the developer authored in MARKUP joins the bridge history (/v1/local-patch, origin local)
+    // under the last feedback sent. Queued and retried like receipts; nothing depends on network success.
+    bool recordLocalPatch(const livepatch::Envelope& e,const std::vector<std::uint8_t>& payload,std::string status) {
+        if(!paired()||lastFeedback_.empty()||payload.empty()||payload.size()>livepatch::Session::MaxPayload||
+           pendingLocal_.size()>=16||(status!="accepted"&&status!="rolled_back"&&status!="failed"))return false;
+        Json j=Json::object();
+        j.set("feedback_id",Json::string(lastFeedback_));j.set("patch_id",Json::string(e.patchId));
+        j.set("kind",Json::string(std::string(kindName(e.kind))));j.set("target",Json::string(e.target));
+        j.set("payload",Json::string(meta::enc::base64(payload.data(),payload.size())));
+        j.set("status",Json::string(std::move(status)));j.set("receipt",Json::string("Developer edit resolved in MARKUP"));
+        pendingLocal_.push_back(std::move(j));
+        return true;
+    }
     const std::string& proposalDescription()const noexcept{return proposalDescription_;}
     const std::string& lastFeedback()const noexcept{return lastFeedback_;}
     bool pair(std::string typed) {
@@ -130,7 +143,7 @@ public:
         // Drop the UI's reference only. The worker owns its result; late
         // callbacks cannot pair or mutate this replacement local session.
         reply_.reset();token_.clear();session_.clear();lastFeedback_.clear();
-        queued_=0;proposal_.reset();pendingReceipt_.reset();proposalDescription_.clear();proposalNote_.clear();queuedId_.clear();hint_.clear();
+        queued_=0;proposal_.reset();pendingReceipt_.reset();pendingLocal_.clear();proposalDescription_.clear();proposalNote_.clear();queuedId_.clear();hint_.clear();
         status_="Disconnected. Pair again with a new code (run_bridge.py pair).";
     }
     bool send(markup::FrameKey key,std::uint64_t tick,const std::string& task,
@@ -200,6 +213,10 @@ public:
                        result.getStr("status")!=pendingReceipt_->getStr("status"))throw std::runtime_error("receipt");
                     status_="Result \""+pendingReceipt_->getStr("status")+"\" recorded on the bridge; the agent can see it.";
                     pendingReceipt_.reset();
+                } else if(op_==Op::LocalPatch) {
+                    if(pendingLocal_.empty()||result.getStr("patch_id")!=pendingLocal_.front().getStr("patch_id"))
+                        throw std::runtime_error("local patch");
+                    pendingLocal_.erase(pendingLocal_.begin());status_="Developer edit recorded in bridge history.";
                 } else if(op_==Op::Relaunch) {
                     if(!proposal_||result.getStr("patch_id")!=expectedPatch_||proposal_->envelope.patchId!=expectedPatch_)
                         throw std::runtime_error("relaunch");
@@ -267,6 +284,11 @@ public:
             request(Op::Receipt,"/v1/receipt",*pendingReceipt_);
             return;
         }
+        if(paired()&&!pendingLocal_.empty()&&!busy()&&now>=nextLocal_) {
+            nextLocal_=now+std::chrono::seconds(5);
+            request(Op::LocalPatch,"/v1/local-patch",pendingLocal_.front());
+            return;
+        }
         if(paired()&&sameFeedback(current,tick)&&!lastFeedback_.empty()&&!busy()&&!pendingReceipt_&&!proposal_&&now>=nextPoll_) {
             nextPoll_=now+std::chrono::seconds(5);
             request(Op::Poll,"/v1/patches",Json::object());
@@ -330,6 +352,8 @@ private:
     std::string queuedId_,expectedPatch_,proposalDescription_;
     std::optional<AuthenticatedProposal> proposal_;
     std::optional<Json> pendingReceipt_;
+    std::vector<Json> pendingLocal_;
+    std::chrono::steady_clock::time_point nextLocal_{};
     std::chrono::steady_clock::time_point nextReceipt_{};
     std::chrono::steady_clock::time_point nextPoll_{};
 };

@@ -1095,6 +1095,7 @@ bool VulkanDevice::beginFrameInternal(int w,int h,bool offscreen) {
         vkCmdResetQueryPool(s.main, s.timing, 0, 128);
         s.timingCount = 0;
         s.timingLabels.clear();
+        timingPassIndex_ = 0;
         timestamp("", VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
     }
     uniformOffsets_.fill(0);

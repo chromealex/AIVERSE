@@ -59,6 +59,12 @@ inline uint32_t terrainControlWord(std::array<uint8_t,4> bytes) {
 struct TerrainMaterialSlot {
     std::string materialAsset;
     uint32_t repeatCm=100; // world centimetres per repeat at neutral scale
+    // Colour/AO/normal/roughness use the sub-tile stochastic lattice
+    // (engine/render/StochasticTileSampling.h) instead of the 4-tile detile,
+    // removing the tile-period response of sediment/gravel/sand maps. Height
+    // keeps the legacy taps (relief, displacement and CPU queries agree).
+    // Cells with the control noDetile bit keep the plain repeat.
+    bool stochasticTiling=false;
     bool operator==(const TerrainMaterialSlot&)const=default;
 };
 using TerrainMaterialPalette=std::array<std::optional<TerrainMaterialSlot>,32>;

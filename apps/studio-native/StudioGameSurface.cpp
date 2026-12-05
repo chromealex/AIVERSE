@@ -405,6 +405,10 @@ std::function<Json(uint64_t)> StudioGameSurface::buildingGraphReader(){
     auto* sim=liveSimulation();
     return sim?sim->openDiagnosticSource("building.graph"):std::function<Json(uint64_t)>{};
 }
+std::function<Json(uint64_t)> StudioGameSurface::buildingModuleReader(){
+    auto* sim=liveSimulation();
+    return sim?sim->openDiagnosticSource("building.modules"):std::function<Json(uint64_t)>{};
+}
 bool StudioGameSurface::canReview(const editor::Workspace& ws) const {
     if(!studioPlaySourceMatches(launch_,ws))return false;
     if(actor_)return launch_.actorSession && actor_->paused() && ws.map.data.worldSpace &&

@@ -441,8 +441,11 @@ private:
         const auto outcome=st=="accepted"?O::Accepted:st=="rolled_back"?O::RolledBack:
             st=="rejected"?O::Rejected:O::Failed;
         (void)history_.outcome(id,outcome);
-        if(localProposal(id))localProposal_.reset();
-        else bridge_.finishProposal(id,status,previewOption());
+        if(localProposal(id)) {
+            if(st!="rejected")(void)bridge_.recordLocalPatch(localProposal_->envelope,localProposal_->payload,st);
+            localProposal_.reset();
+        }
+        else bridge_.finishProposal(id,status,st=="rejected"?std::string():previewOption());   // Stage 36 option
     }
     bool makeLocalProposal(std::string target,const std::string& payload,std::string summary) {
         if(!tick_||payload.empty())return false;
@@ -1074,7 +1077,7 @@ private:
                         ImGui::TextWrapped("Agent: %s",bridge_.proposalNote().c_str());
                     ImGui::TextWrapped("Proposal: %s",bridge_.proposalDescription().c_str());
                     const bool choice=!bridge_.proposalOptions().empty();
-                    if(!choice)ImGui::TextUnformatted("Shared material or effect appearance; preview before accepting.");
+                    if(!choice)ImGui::TextUnformatted("Agent proposal; preview while paused before accepting.");
                     else ImGui::TextWrapped("Logic edit: this build cannot load code. Check its data equivalent now "
                         "(preview, never saved), or rebuild with the C++ change and check from this same tick.");
                     if((!choice||bridge_.offers("preview"))&&!refreshShot_&&!refreshRequested_&&

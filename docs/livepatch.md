@@ -368,5 +368,7 @@ Requested by MARKUP (its Stage 4A). All of it is generic:
   - for Logic, `logic.state`, one of: `pending`, `live_data`, `live_module` (with `version` N, the Nth accepted hot-swapped version of that module in the session, and `code`), `live_module_static`, `preview_only`, `hot_relaunch_required`, `relaunched` (with `parity`), `rejected`, `rolled_back` or `failed` (both with `previous_kept`);
   - `next_build_only` when only a carried-over build will contain the edit, and `in_build` once it is carried over.
 
+MARKUP wiring: developer edits resolved in MARKUP (accepted, rolled back or failed) are sent by `DeviceClient::recordLocalPatch` to `/v1/local-patch` under the last feedback, queued and retried like receipts, so `livepatch_patch_state` and `markup_history` show them next to agent proposals.
+
 Tests: tests/livepatch/object_patch.cpp (readers return the written value, cause no hash change, give a null entity no values, and every field is readable) and tests/agent_bridge/test_relaunch.py and test_device_http.py (local patch idempotence, role and conflicts; carry-over states; Logic states including vN, failed, preview_only with next_build_only, relaunch required and then relaunched with parity).
 

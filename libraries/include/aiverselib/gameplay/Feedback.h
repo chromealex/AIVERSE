@@ -4,7 +4,7 @@
 #include <span>
 #include <vector>
 namespace aiverse::lib::gameplay {
-enum class FeedbackKind { Sound,Particle,Animation,Notification,CameraShake };
+enum class FeedbackKind { Sound,Particle,Animation,Notification,CameraShake,Haptic };   // Haptic: asset = the host's effect index, magnitude / 1000 = scale (engine/platform/Haptics.h)
 struct FeedbackAction { FeedbackKind kind=FeedbackKind::Sound;std::int64_t asset=0,magnitude=1000; };
 struct FeedbackRule { std::int64_t id=0,event=0,cooldownTicks=0;bool ownOnly=false;std::vector<FeedbackAction> actions; };
 struct FeedbackEvent { std::int64_t type=0,subject=0,tick=0;bool own=true; };

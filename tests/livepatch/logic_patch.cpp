@@ -161,8 +161,8 @@ void toyTests() {
 
     // Busy tick and hosted sessions refuse.
     {
-        Command p; p.player = 0; p.type = 1; p.tick = c->tick();
         auto busy = toy();
+        Command p; p.player = 0; p.type = 1; p.tick = busy->tick();   // a player-0 command pending at its own tick
         busy->inject(p);
         check(busy->applyLiveData("toy.gain", "2") == LiveEditResult::Busy, "busy tick refused");
         auto nolog = toy(false);

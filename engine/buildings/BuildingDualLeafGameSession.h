@@ -22,6 +22,7 @@ struct BuildingDualLeafSessionCheckpoint {
     uint64_t lastTick=0;
     std::map<uint64_t,uint64_t> accepted;
     std::vector<BuildingApertureCommand> queue;
+    uint16_t activeStep=0; // per-command speed of the motion in progress (0 = scene default)
 };
 struct BuildingDualLeafCommandResult {
     Entity actor{};
@@ -78,6 +79,7 @@ public:
         if(!sceneId_||command.sceneId!=sceneId_||
            !command.actor.valid()||!ecs.alive(command.actor)||
            command.socketId.empty()||!command.sequence||
+           command.stepPermille>250||
            !command.graphDomains||
            (command.graphDomains&~kBuildingGraphAll)||
            (queuedActorGuard_&&!queuedActorGuard_(ecs,command.authenticatedPlayer,command.actor))){
@@ -133,7 +135,8 @@ public:
             // Publish exactly the prior committed revision first. Do not
             // skip it by moving a second step in the ACK-recovery tick.
         }else if(physics.moving()){
-            const auto step=physics.advance(spatial,router,stepPermille);
+            const auto step=physics.advance(spatial,router,
+                activeStep_?activeStep_:stepPermille);
             if(!step.committed||!step.graphsAcknowledged){
                 frame.error=step.error.empty()?
                     "Dual leaf motion blocked or graph owner unavailable":step.error;
@@ -161,16 +164,24 @@ public:
                         [&](const BuildingAperturePose& pose){
                             return pose.socketId==cmd.socketId;
                         });
+                    // A toggle resolves against the committed physical
+                    // position at consumption time (no motion is active
+                    // here): fully open closes, anything else opens.
+                    const bool open=it==poses.end()?cmd.open:
+                        cmd.toggle?it->physicalPermille<1000:cmd.open;
                     if(it==poses.end())
                         result.error="Unknown aperture socket";
-                    else if(!authorize_(cmd.actor,cmd.socketId,cmd.open)||
+                    else if(cmd.stepPermille>250)
+                        result.error="Invalid aperture speed";
+                    else if(!authorize_(cmd.actor,cmd.socketId,open)||
                             !range_(cmd.actor,it->bounds))
                         result.error="Actor not authorized or outside interaction range";
                     else{
                         std::string issue;
-                        if(physics.begin(cmd.socketId,cmd.open,
+                        if(physics.begin(cmd.socketId,open,
                                          cmd.graphDomains,&issue)){
                             accepted_[cmd.actor.packed()]=cmd.sequence;
+                            activeStep_=cmd.stepPermille;
                             result.accepted=true;
                         }else result.error=issue;
                     }
@@ -182,6 +193,7 @@ public:
         }
         frame.revision=physics.revision();
         frame.moving=physics.moving();
+        if(!frame.moving)activeStep_=0; // speed belongs to one motion only
         frame.graphAcknowledged=!physics.pendingGraphs();
         if(!frame.graphAcknowledged){
             frame.error="Dual leaf graph publication still pending";
@@ -251,20 +263,21 @@ public:
 
     bool captureCheckpoint(BuildingDualLeafSessionCheckpoint& out)const{
         if(!sceneId_||accepted_.size()>65536||queue_.size()>1024)return false;
-        out={lastTick_,accepted_,queue_};return true;
+        out={lastTick_,accepted_,queue_,activeStep_};return true;
     }
     // Preserve CPU Models and their GPU leases. Restore the exact
     // simulation queue and reset only the presentation time line.
     bool restoreCheckpoint(const BuildingDualLeafSessionCheckpoint& saved,
                         const BuildingDualLeafOwner& physics){
         if(!sceneId_||physics.sceneId()!=sceneId_||!physics.attached()||
-           physics.pendingGraphs()||saved.accepted.size()>65536||saved.queue.size()>1024)
+           physics.pendingGraphs()||saved.accepted.size()>65536||saved.queue.size()>1024||
+           saved.activeStep>250||(saved.activeStep&&!physics.moving()))
             return false;
         const auto poses=physics.poses();
         std::set<std::pair<uint64_t,uint64_t>> seen;
         for(const auto& [actor,seq]:saved.accepted)if(!seq||!Entity::fromPacked(actor).valid())return false;
         for(const auto& c:saved.queue){
-            if(c.sceneId!=sceneId_||!c.actor.valid()||!c.sequence||
+            if(c.sceneId!=sceneId_||!c.actor.valid()||!c.sequence||c.stepPermille>250||
                !c.graphDomains||(c.graphDomains&~kBuildingGraphAll)||
                !seen.emplace(c.actor.packed(),c.sequence).second||
                std::none_of(poses.begin(),poses.end(),[&](const auto& p){return p.socketId==c.socketId;}))
@@ -275,6 +288,7 @@ public:
             if(!presentation_.resetPhysicalTimeline(poses,saved.lastTick,physics.revision()))return false;
         }
         lastTick_=saved.lastTick;accepted_=saved.accepted;queue_=saved.queue;
+        activeStep_=saved.activeStep;
         return true;
     }
     void retireActor(Entity actor){
@@ -290,12 +304,14 @@ public:
             std::lock_guard<std::mutex> lock(presentationMutex_);
             presentation_.clear();
         }
-        accepted_.clear();queue_.clear();
+        accepted_.clear();queue_.clear();activeStep_=0;
         authorize_={};range_={};queuedActorGuard_={};
         sceneId_=lastTick_=0;
     }
     bool attached()const noexcept{return sceneId_!=0;}
     size_t queued()const noexcept{return queue_.size();}
+    // Per-command travel of the motion in progress; 0 = scene default.
+    uint16_t activeStep()const noexcept{return activeStep_;}
 private:
     BuildingAperturePresentation presentation_;
     mutable std::mutex presentationMutex_;
@@ -303,6 +319,7 @@ private:
     Authorize authorize_;
     InteractionRange range_;
     uint64_t sceneId_=0,lastTick_=0;
+    uint16_t activeStep_=0;
     std::map<uint64_t,uint64_t> accepted_;
     std::vector<BuildingApertureCommand> queue_;
 };

@@ -310,6 +310,9 @@ public:
     SamplerHandle createSampler(const SamplerDesc& desc) override;
     void destroySampler(SamplerHandle h) override;
     bool bindTextureView(int slot, TextureViewHandle view, SamplerHandle sampler = {}) override;
+    // Host GLSL defines (as the GL backend): GameClient's mobile switches (AIVERSE_HW_SHADOW,
+    // AIVERSE_NO_LIGHT_GRID) reach the SPIR-V programs too. Set before the pipelines that read them.
+    void setGlslPrelude(const std::string& defines) override { glslPrelude_ = defines; }
     ShaderHandle createShader(const ShaderDesc& d) override;
     // GLSL -> SPIR-V on a worker thread (compileProgram is thread-safe); the job's poll on the device
     // thread creates the modules. Renderer3D::warmModelPipelinesChecked uses it at load / publish.
@@ -592,6 +595,8 @@ private:
     // AIVERSE_VK_DEPS=narrow   render pass dependencies limited to the stages that really touch attachments
     // AIVERSE_VK_DEPTH_STORE=0 depth/stencil are not written back to memory after a pass
     bool gpuTiming_ = false, narrowDeps_ = false, depthStore_ = true;
+    int timingPassIndex_ = 0;   // AIVERSE_VK_GPU_TIMING: ordinal of the next ended pass in this frame
+    std::string glslPrelude_;   // setGlslPrelude: host #defines put in front of every graphics shader
     bool preUploadAllowed_ = false;   // updateTexture() inside a pass: upload via the pre-frame buffer
     double timestampNs_ = 1.0;
     uint64_t timestampMask_ = ~0ull;
@@ -722,6 +727,7 @@ private:
     std::array<uint32_t, kUniformSlots> uniformOffsets_{};
     bool descriptorsDirty_ = true;
     VkDescriptorSet currentSet_ = VK_NULL_HANDLE;
+    uint32_t currentSetShadowSlots_ = 0;   // shader shadow-sampler mask the current set's dummies were written for
     uint32_t activeComputeId_ = 0;
     std::array<TextureHandle,4> computeStorage_{};
     std::array<TextureHandle,12> computeSampled_{};

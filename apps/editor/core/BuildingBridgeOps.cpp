@@ -550,6 +550,7 @@ void registerBuildingBridgeOps(Workspace& ws) {
         })"),
         [w](const Json& p) { return handleGenerateBridge(*w, p); }
     });
+    registerBuildingModuleOps(ws);
 }
 
 } // namespace aiverse::editor
