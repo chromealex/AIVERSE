@@ -337,3 +337,6 @@ Capture bounded pre-action forecast rankings from the authorized Prediction chan
 
 ## Universal AI — Creativity — IN PROGRESS (2026-12-05)
 Generate diverse valid plans by bounded reuse of existing GOAP search under explicit action exclusions, validate full sequences, rank against prior confirmed plan usage and optional current Prediction advice. Existing authored action vocabulary, planning input and command owners remain authoritative. Persistent bounded usage and advisory results, optional shared Creativity credits. Feature-first, acceptance deferred. Manifest: [ai-creativity](features/ai-creativity.json).
+
+## Universal AI — LLM Bridge — IN PROGRESS (2026-12-05)
+Provider-neutral external model advisory bridge: explicitly authorized bounded numeric context and option vocabulary, detached host request and strict structured response, request identity and expiry fences, recorded server-owned command ingress, one-shot advisory consumption after fresh observation and existing shared credits. No model network calls in simulation, arbitrary tool execution or direct state authority. Provider transport and authenticated server binding remain explicit host responsibilities. Feature-first, acceptance deferred. Manifest: [ai-llm-bridge](features/ai-llm-bridge.json).
