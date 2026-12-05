@@ -39,6 +39,17 @@ class PreviewAcceptanceTests(unittest.TestCase):
         ET.SubElement(ET.SubElement(self.root, "testcase", name="unrelated", status="notrun"), "skipped")
         self.assertEqual(violations(self.root), [])
 
+    def test_contracts_only_never_waives_other_required_cases(self):
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            report = Path(folder) / "report.xml"
+            self.root.remove(self.root[0])  # GPU is excluded only by explicit CI mode.
+            ET.ElementTree(self.root).write(report, encoding="utf-8")
+            self.assertEqual(main([str(report)]), 1)
+            self.assertEqual(main([str(report), "--contracts-only"]), 0)
+            self.root.remove(self.root[0])
+            ET.ElementTree(self.root).write(report, encoding="utf-8")
+            self.assertEqual(main([str(report), "--contracts-only"]), 1)
+
     def test_malformed_missing_and_valid_cli_reports(self):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
             report = Path(folder) / "report.xml"

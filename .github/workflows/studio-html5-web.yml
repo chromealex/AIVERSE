@@ -1,7 +1,7 @@
 name: AIVERSE HTML5 Studio checks
 on:
   push:
-    branches: [feature/studio-html5, feature/aiv20261124_texture_graph_gpu_slots]
+    branches: [feature/studio-html5, feature/aiv20261124_texture_graph_gpu_slots, feature/studio-preview-sessions]
     paths:
       - 'apps/studio-web/**'
       - 'apps/studio-native/**'
@@ -111,6 +111,67 @@ jobs:
       # studio_metal_lighting is left out: it opens an NSWindow and needs a Metal device.
       - name: Run native contract tests
         run: ctest --test-dir build/studio-native-ci --output-on-failure --no-tests=error -R '^studio_(standalone_bundle|content_directory|asset_catalog|asset_transfers|move_journal|visual_picking|model_picking|session|shader_graph_name|shader_graph_draft|pbr_adapter|material_validation|material_schema|lighting_validation|light_preview_math|authored_lights|fps_lighting_contract|fps_lighting_document|scene_nodes|document_visuals|viewport_layout|terrain_geometry|render_lighting|owner_history|mcp_registry)$'
+
+      - name: Compile Preview Sessions and InputFlow contracts
+        run: |
+          cmake --build build/studio-native-ci \
+            --target aiverse_studio_preview_sessions_tests aiverse_studio_preview_readback_tests aiverse_studio_preview_map_scope_tests aiverse_studio_preview_asset_audit_tests aiverse_studio_preview_asset_versions_tests aiverse_studio_preview_installed_package_tests aiverse_studio_preview_package_scopes_tests aiverse_studio_preview_web_owners_tests aiverse_studio_preview_input_tests aiverse_studio_scene_shortcut_input_tests aiverse_studio_scene_edit_input_tests aiverse_studio_scene_navigation_input_tests aiverse_studio_scene_capture_generation_tests \
+            --parallel 3
+      - name: Run required non-GPU Preview contracts
+        run: |
+          rm -f build/studio-native-ci/studio-preview-contracts.xml
+          ctest --test-dir build/studio-native-ci --output-on-failure --no-tests=error \
+            --output-junit "$PWD/build/studio-native-ci/studio-preview-contracts.xml" \
+            -R '^(studio_preview_sessions|studio_preview_readback|studio_preview_map_scope|studio_preview_asset_audit|studio_preview_asset_versions|studio_preview_installed_package|studio_preview_package_scopes|studio_preview_web_owners|studio_preview_input|studio_scene_shortcut_input|studio_scene_edit_input|studio_scene_navigation_input|studio_scene_capture_generation|studio_scene_input_queue|studio_scene_input_source_contract)    name: Windows HTML5 + Vulkan native host (MSVC)
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build HTML5 assets for the WebView2 host
+        working-directory: apps/studio-web
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+      - name: Configure Studio (Visual Studio 2022, x64)
+        run: cmake -S . -B build/studio-windows-ci -G "Visual Studio 17 2022" -A x64 -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TOOLS=ON -DAIVERSE_BUILD_CLIENT=ON -DAIVERSE_CLIENT_BUNDLE_CONTENT=OFF -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_STUDIO_HTML5=ON
+      - name: Build AiverseStudio.exe and the session contract
+        run: cmake --build build/studio-windows-ci --config Release --target aiverse_studio aiversemcp aiverse_studio_owner_history_tests aiverse_studio_session_tests aiverse_studio_asset_transfer_tests aiverse_studio_move_journal_tests aiverse_studio_win_device_overlay_tests aiverse_studio_game_surface_tests --parallel 4
+      - name: Studio session contract (Windows)
+        run: ctest --test-dir build/studio-windows-ci -C Release --output-on-failure --no-tests=error -R "^studio_(session|asset_transfers|move_journal|owner_history|mcp_registry|win_device_overlay|game_surface)$"
+      - name: Launch the staged Studio distribution and open a project
+        shell: pwsh
+        timeout-minutes: 4
+        run: |
+          $out = 'build/studio-windows-ci/apps/studio-native/Release'
+          $stage = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'Studio distribution')
+          foreach ($file in 'AiverseStudio.exe','AiverseGame.exe','content','aiversemcp.exe','aiversebuild.exe','WebView2Loader.dll','studio-web','engine') {
+            Copy-Item (Join-Path $out $file) $stage.FullName -Recurse
+          }
+          python -B apps/studio-native/tests/standalone_bundle.py --require-build-tool --require-windows-player $stage.FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $project = Join-Path $env:RUNNER_TEMP 'Studio launch project'
+          Copy-Item demos/order-upgrade $project -Recurse
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
+          ./apps/studio-native/tests/windows_project_launch.ps1 -Package $stage.FullName -Project $project
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aiverse-studio-windows
+          path: ${{ runner.temp }}/Studio distribution/
+
+          python3 tools/studio/preview_acceptance.py build/studio-native-ci/studio-preview-contracts.xml --contracts-only
+      - name: Check skill catalog
+        run: python3 tools/skills/catalog.py check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: studio-preview-contracts-macos
+          path: build/studio-native-ci/studio-preview-contracts.xml
+          if-no-files-found: warn
 
   windows-native:
     name: Windows HTML5 + Vulkan native host (MSVC)

@@ -272,3 +272,7 @@ Manual acceptance on the matching native and web bundle (use a disposable projec
 - Open independent Studio and Hospital previews, check package scope/owner isolation and surviving camera output when closing another preview. Verify actual Metal rendering/picking and readback.
 
 Record the exact engine/SDK revision, platform, bundle, JUnit file and manual observations. Do not mark the feature ready or merge from this gate alone.
+
+## Hosted Preview contract coverage (Stage 5t)
+
+The existing Studio HTML5 workflow also runs on pushes to `feature/studio-preview-sessions`. Its macOS job builds and runs the 15 non-GPU Preview/InputFlow contracts and uploads a JUnit report. The explicit `--contracts-only` gate excludes only `studio_preview_gpu` and labels the result as CI contracts only; the Mac workstation verification still requires all 16 tests including actual GPU. Hosted CI does not replace the live hardware/Hospital matrix. The workflow checks the skill catalog after native contracts.
