@@ -34,7 +34,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 6a source binds actual native movement receipt and physical arrival to Prediction, Counterfactual and existing online Learned; earlier collective group, motivation, memory, personality and LOD remain active. Stage 6b planned: extend existing Gather Lab with optional persistent organization, actual deposit/termination-driven culture and SOCIETY, repeatable finite work quota, role- and learned-practice-biased slot ranking under existing reservation/economy owners.",
+      "note": "Stage 6a source binds actual native movement receipt and physical arrival to Prediction, Counterfactual and existing online Learned; earlier collective group, motivation, memory, personality and LOD remain active. Stage 6b planned: extend existing Gather Lab with optional persistent organization, actual deposit/termination-driven culture and SOCIETY, repeatable finite work quota, role- and learned-practice-biased slot ranking under existing reservation/economy owners. Stage 6b source: native Gather Lab depot organization, leader election, appointments, expiring delegation, real deposit/termination culture receipts, individual preference/affect, SOCIETY message propagation and actual slot utility bias.",
       "evidence": []
     },
     "architecture": {
@@ -49,7 +49,7 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "Existing aiverse-behavior skill and library catalog updated; full generator check deferred.",
+      "note": "Existing behavior skill extended for stage 6a/6b; full generator/check deferred.",
       "evidence": []
     },
     "mcp": {
@@ -59,7 +59,7 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "Existing Runtime Inspector and existing AI graph budget settings; no new authoring owner.",
+      "note": "Existing Runtime Inspector and existing AI graph budget settings; no new authoring owner. Existing organization/culture/memory/personality diagnostics available on depot and worker; no new editor panel.",
       "evidence": []
     },
     "inspector": {
@@ -69,7 +69,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Uses existing persistent governance, culture, personality, memory, SOCIETY and gather state; verification deferred.",
       "evidence": []
     },
     "graphs": {
@@ -79,7 +79,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Stage 6b fixed 3 workers, 2 nodes, 4 visits at 384 credits; path measurement and cultural intake outside grant. No measured performance.",
       "evidence": []
     },
     "platforms": {
@@ -99,17 +99,17 @@
     },
     "examples": {
       "status": "not_run",
-      "note": "Default native universal_ai project enables decisionAnalysis and onlineLearning; finite route only, source unbuilt.",
+      "note": "Default native universal_ai project enables decisionAnalysis and onlineLearning; finite route only, source unbuilt. Existing universal_ai_gather default enables community with 12 deliveries per worker, actual economy and reservation owners. Separate waypoint project retained.",
       "evidence": []
     },
     "tests": {
       "status": "not_run",
-      "note": "User requested tests later. Legacy fixture config adjusted to preserve original scope after default demo options changed. No new tests, compilation or execution.",
+      "note": "User requested tests later. Legacy fixture config adjusted to preserve original scope after default demo options changed. No new tests, compilation or execution. Original gather test fixture strips community config to preserve prior finite three-delivery scope; no new tests or execution.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 6a source, setup and limitations documented.",
+      "note": "Stage 6a and 6b source, setup and limitations documented.",
       "evidence": [
         "docs/agent-handoffs/ai-living-world-integration-stage6a-20261205.md"
       ]

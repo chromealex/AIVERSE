@@ -1,5 +1,6 @@
 #pragma once
 #include "GatherModule.h"
+#include <aiverselib/BehaviorOwnerEvents.h>
 #include <aiverselib/BehaviorOrganizationEcs.h>
 #include <aiverselib/BehaviorCultureEcs.h>
 #include <aiverselib/BehaviorLivingWorldEcs.h>
