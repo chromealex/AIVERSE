@@ -1,6 +1,7 @@
 // Shared presentation owner for dense volume instances. No ECS or game dependency.
 #pragma once
 #include "SpectraGpuVolumeRenderer.h"
+#include "SpectraFunctionalSceneScheduler.h"
 #include "SpectraVolumeGraph.h"
 #include "SpectraGraphRuntime.h"
 #include "SpectraSceneVolumetricParticles.h"
@@ -156,13 +157,26 @@ struct SceneVolumeSource {
 class SceneVolumeWorld final {
 public:
     static constexpr size_t capacity=4;
-    void clear(){entries_.clear();depthTarget_.clear();error_.clear();}
-    bool active()const{return !entries_.empty();}
-    bool renderable()const{for(const auto& [id,e]:entries_)if(e.instance->published())return true;return false;}
+    void clear(){entries_.clear();depthTarget_.clear();functional_.clear();functionalRenderer_.shutdown();functionalStats_={};error_.clear();}
+    bool active()const{return !entries_.empty()||functional_.size()!=0;}
+    bool renderable()const{if(functional_.size())return true;for(const auto& [id,e]:entries_)if(e.instance->published())return true;return false;}
     bool hasDepthParticles()const{for(const auto& [id,e]:entries_)if(e.particles&&e.particleDepthAware&&!e.failed)return true;return false;}
     const std::string& error()const{return error_;}
     size_t size()const{return entries_.size();}
-    size_t bytes()const{size_t n=0;for(const auto& [id,e]:entries_)n+=e.instance->bytes();return n;}
+    size_t bytes()const{size_t n=functionalRenderer_.allocatedBytes();for(const auto& [id,e]:entries_)n+=e.instance->bytes();return n;}
+    bool registerFunctionalAsset(const std::string& name,const functional::SceneFunctionalAsset& asset){return functional_.registerAsset(name,asset);}
+    bool hasFunctionalAsset(const std::string& name)const{return functional_.hasAsset(name);}
+    void unregisterFunctionalAsset(const std::string& name){functional_.unregisterAsset(name);}
+    bool synchronizeFunctional(const std::vector<functional::SceneFunctionalSource>& rows){
+        if(!functional_.synchronize(rows)){error_="Invalid functional scene snapshot";return false;}return true;
+    }
+    const functional::SceneFunctionalStats& functionalStats()const{return functionalStats_;}
+    // Native host config, shared for all admitted functional media.
+    bool setFunctionalSettings(const Material& material,const RenderSettings& settings){
+        if(!material.valid()||!settings.valid()||settings.screenQualityState||settings.spatialFunctionCulling||
+           settings.filteredContinuousLod||settings.filteredFirstTransition)return false;
+        functionalMaterial_=material;functionalSettings_=settings;return true;
+    }
     void synchronize(gfx::Device& d,const std::vector<SceneVolumeSource>& rows,const fx::SdfResourceReader& reader){
         error_.clear();std::map<std::string,const SceneVolumeSource*> desired;
         for(const auto& row:rows)if(!row.identity.empty()&&row.asset&&bounded(row.anchor,1e6f)&&between(row.scale,.001f,100.f))desired.emplace(row.identity,&row);
@@ -227,6 +241,7 @@ public:
     }
     void step(float dt){
         if(!std::isfinite(dt)||dt<0)return;
+        functional_.advance(dt);
         for(auto& [id,e]:entries_){
             if(e.failed)continue;
             e.phase=std::min(4.f*kTick,e.phase+std::min(dt,.1f));
@@ -252,6 +267,22 @@ public:
             auto next=order[i]->draw(d,f,result,depth);
             if(next.valid())result=next;else error_=order[i]->error();
         }
+        functionalStats_={};
+        if(functional_.size()&&f.width>0&&f.height>0){
+            functional::SceneFunctionalPlan plan;
+            if(functional_.plan(f.viewProj,f.cameraPos,uint32_t(f.width),uint32_t(f.height),
+                    functionalSettings_.screenQuality,functionalSettings_.steps,functionalSettings_.shadowSteps,plan)){
+                functionalStats_=plan.stats;
+                if(plan.count){
+                    auto settings=functionalSettings_;
+                    // Per-source LOD already resolved by the scheduler.
+                    settings.screenQuality.enabled=false;settings.steps=plan.primarySteps;settings.shadowSteps=plan.shadowSteps;
+                    const auto sources=plan.sources();
+                    auto next=functionalRenderer_.drawFunctionalBatch(d,sources.data(),plan.count,f,result,depth,functionalMaterial_,settings);
+                    if(next.valid())result=next;else error_=functionalRenderer_.error();
+                }
+            }else error_="Functional scene plan rejected";
+        }
         if(hasDepthParticles()){
             auto particles=depthTarget_.compose(d,f,result,depth,[&](gfx::TextureHandle sampledDepth){
                 bool ok=true;
@@ -269,6 +300,11 @@ public:
 private:
     struct Entry{std::string effect;uint32_t revision;float phase;std::unique_ptr<VolumeInstance> instance;std::unique_ptr<GraphRuntime> particles;ParticleVolumeCoupling coupling;bool failed;float scale;bool particleDepthAware;};
     std::map<std::string,Entry> entries_;
+    functional::SceneFunctionalScheduler functional_;
+    GpuVolumeRenderer functionalRenderer_;
+    Material functionalMaterial_{};
+    RenderSettings functionalSettings_{};
+    functional::SceneFunctionalStats functionalStats_{};
     spectra::VolumetricParticleDepthTarget depthTarget_;
     std::string error_;
 };
