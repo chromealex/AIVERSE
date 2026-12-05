@@ -1,0 +1,64 @@
+# Mac job 33 (owner Mac Studio, Apple M3 Ultra, Debug arm64, tests on). Tested SHA 20cc1cb53. Build directory path redacted.
+HEAD 20cc1cb53
+Built target aiverse_markup_session_tests
+    Start 611: markup_opaque_metal
+    Start 610: markup_session
+1/2 Test #610: markup_session ...................   Passed    0.01 sec
+2/2 Test #611: markup_opaque_metal ..............   Passed    4.43 sec
+
+100% tests passed, 0 tests failed out of 2
+
+Label Time Summary:
+GPU           =   4.43 sec*proc (1 test)
+MARKUP        =   4.44 sec*proc (2 tests)
+Metal         =   4.43 sec*proc (1 test)
+RHI           =   0.01 sec*proc (1 test)
+Renderer3D    =   4.43 sec*proc (1 test)
+
+Total Test time (real) =   4.46 sec
+markup tests done
+RESULT: 0
+
+# Preceding diagnostic run, job 32 (tested SHA 6a4c5b49f; same fixture before the display-only comparison change), fixture output:
+[markup-native] FAIL stationary reference deterministic
+[markup-native] device: Metal Apple M3 Ultra
+[markup-native] frame warm-up serial=1 replay=none blockers=0
+[markup-native] frame warm-up serial=6 replay=none blockers=0
+[markup-native] frame warm-up serial=9 replay=none blockers=0
+[markup-native] frame warm-up serial=12 replay=none blockers=0
+[markup-native] frame warm-up serial=15 replay=none blockers=0
+[markup-native] frame warm-up serial=18 replay=none blockers=0
+[markup-native] frame reference serial=21 replay=none blockers=0
+[markup-native] frame reference-2 serial=24 replay=none blockers=0
+[markup-native] differing pixels hdr=0 depth=0 display=4850 (stationary reference deterministic)
+[markup-native] FAIL main pass restored after replay (stale frame)
+[markup-native] frame stale serial=27 replay=scheduled blockers=0
+[markup-native] differing pixels hdr=0 depth=0 display=4769 (main pass restored after replay (stale frame))
+[markup-native] FAIL main pass restored after replay
+[markup-native] checked stale capture
+[markup-native] frame exact serial=31 replay=scheduled blockers=0
+[markup-native] frame exact-2 serial=35 replay=scheduled blockers=0
+[markup-native] differing pixels hdr=0 depth=0 display=4824 (main pass restored after replay)
+[markup-native] FAIL size mismatch leaves scene unchanged
+[markup-native] ownership A=1728 B=1152 unresolved=6336 nonECS=0 colourMismatch=0 depthMismatch=0 unresolvedCovered=0 depthA=0.169166669 depthB=0.169083342
+[markup-native] region pixels=544 top entity=4294967313 ownerPixels=544 depth01=[0.169083342,0.169083342] unresolved=0
+[markup-native] checked ID/depth/colour parity and main pass restore
+[markup-native] frame recycled-generation serial=38 replay=scheduled blockers=0
+[markup-native] ownership A=1728 B=1152 unresolved=6336 nonECS=0 colourMismatch=0 depthMismatch=0 unresolvedCovered=0 depthA=0.169166669 depthB=0.169083342
+[markup-native] region pixels=544 top entity=4294967313 ownerPixels=544 depth01=[0.169083342,0.169083342] unresolved=0
+[markup-native] checked cached packet identity refresh
+[markup-native] frame size-mismatch serial=42 replay=none blockers=0
+[markup-native] differing pixels hdr=0 depth=0 display=4768 (size mismatch leaves scene unchanged)
+[markup-native] FAIL blocked fallback leaves scene unchanged
+[markup-native] frame custom-opaque serial=45 replay=none blockers=1
+[markup-native] differing pixels hdr=0 depth=0 display=4813 (blocked fallback leaves scene unchanged)
+[markup-native] FAIL identity-free fallback leaves scene unchanged
+[markup-native] frame no-identity serial=48 replay=none blockers=0
+[markup-native] differing pixels hdr=0 depth=0 display=4766 (identity-free fallback leaves scene unchanged)
+[markup-native] FAIL no lingering state after MARKUP frames
+[markup-native] frame after serial=51 replay=none blockers=0
+[markup-native] differing pixels hdr=0 depth=0 display=4865 (no lingering state after MARKUP frames)
+[markup-native] FAIL acceptance checks (see FAIL lines above)
+[markup-native] checked fallbacks
+[markup-native] lifetime pendingTargets=0 orphans=0 enqueueFailures=0 liveTextures=10/10 knownTextureBytes=526480/526480
+[markup-native] checked resource lifetime

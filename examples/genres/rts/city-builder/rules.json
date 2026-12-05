@@ -179,7 +179,15 @@
     "speed": 1.5,
     "required": true
   },
-  "scripts": [
-    "scripts/game.lua"
+  "nativeModules": [
+    {
+      "id": "city_builder_rules",
+      "config": {
+        "player": 1,
+        "resource": "gold",
+        "amount": 250,
+        "everySeconds": 1
+      }
+    }
   ]
 }

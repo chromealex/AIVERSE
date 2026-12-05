@@ -144,3 +144,11 @@ For local multiplayer use `engine/platform/EnhancedInputUsers.h` (`EnhancedInput
 For per-player rebinding use `engine/platform/EnhancedInputUserProfiles.h` (`enhanced_config::UserProfiles`). It supports per-project/per-local-user load/rebind/reset and preserves the original player-zero profile path. Do not write ad hoc profile files or persist only one side of a Swap. Restore project defaults by saving an empty profile and replacing the user's runtime mapping with the unchanged project scheme.
 
 **Canonical class names in implementation:** `inputflow::InputFlow`, `platform::InputFlowAdapter` and `platform::InputFlowUsers`. The historical `enhanced::InputSystem`, `platform::EnhancedInputAdapter` and `platform::EnhancedInputUsers` remain aliases only. Use the new names in generated code; keep legacy source-compatible names available for existing projects.
+
+**Stage 66 voice:** spoken commands are `Device::Voice` controls (code = voice command id, deviceIndex = local user).
+Register phrases in `VoiceGrammar` (`engine/platform/input/VoiceInput.h`, exported by `InputFlowCore.h`) with slots
+`{n:number}`, `{w:word}`, `{t:text}`; feed recognizer results through `VoiceInput::heard(text, confidence, final)`;
+call `unavailable()` / `canceled()` on microphone failure or abort. Read slots with `VoiceInput::last(id)` when the
+Action triggers. Never build a separate voice dispatcher, never record audio in InputFlow, and confirm risky actions
+before sending Commands. JSON: `{"device":"voice","code":8}`. Test: `library_inputflow_voice`.
+

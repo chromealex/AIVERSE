@@ -94,7 +94,7 @@ you. AIVERSE ships the mechanics themselves — and makes the game something an 
 
 | Problem | How AIVERSE solves it |
 |---|---|
-| **General-purpose engines don't ship gameplay.** Unity, Unreal and Godot give you a renderer and physics; pathfinding for crowds, combat with combos and parries, enemy AI, turn order, card rules, economy — every studio spends months writing them. | Mechanics are the engine's building blocks: full RTS and FPS modules plus 161 deterministic libraries for other genres. They are configured with data, and when that's not enough, extended with Lua or the project's own C++. |
+| **General-purpose engines don't ship gameplay.** Unity, Unreal and Godot give you a renderer and physics; pathfinding for crowds, combat with combos and parries, enemy AI, turn order, card rules, economy — every studio spends months writing them. | Mechanics are the engine's building blocks: full RTS and FPS modules plus 161 deterministic libraries for other genres. They are configured with data, and when that's not enough, extended with the project's own C++ modules; Lua is for UI logic. |
 | **Classic engines are awkward for AI agents.** Binary scenes, everything through a GUI, no fast feedback — the agent works blind. | A project is readable text files. ~190 MCP tools cover maps, rules, terrain, UI, effects, lighting and builds. The agent checks its own work: bot matches, scenarios with pass/fail checks, balance matrices, a rules linter with "did you mean…" hints, screenshots. |
 | **Multiplayer means endless desyncs.** One `float` is enough for a match on an iPhone and an Android phone to drift apart. | The simulation is bit-identical everywhere: fixed-point instead of floats, its own RNG, checksums. CI compares matches across Linux x64/ARM64, Windows and macOS on every push. Only commands go over the network; there is rollback lockstep and a server with matchmaking and replay-based verdicts. |
 | **Mobile GPUs are weak, yet the game must look good.** | Every expensive feature — shadows, particles, terrain, post-effects — has quality tiers and adapts to the GPU, from old Mali and Adreno to Apple Silicon. |
@@ -158,9 +158,9 @@ and wood, builds five structures and fights with a pick.
 }
 ```
 
-When data isn't enough, there are three steps up: **triggers** in JSON → **Lua** (a sandbox with
-deterministic math and hot reload) → the project's own **native C++ modules**, which plug in the
-libraries above. The engine itself stays untouched: mechanics are added to it only in a general form,
+When data isn't enough, there are two steps up: **triggers** in JSON → the project's own **native C++
+modules**, which plug in the libraries above. Gameplay logic is C++; **Lua** (a sandbox with deterministic
+math and hot reload) is for UI logic and live previews. The engine itself stays untouched: mechanics are added to it only in a general form,
 never for one specific game.
 
 ---
@@ -178,7 +178,7 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 | Scene | map `maps/*.json`: object placement, camera, 2D or 3D mode |
 | Prefab, nested prefabs and variants | object type in `rules.json`; serialized fields (`hp`, `speed`, `damage`, `fireRate`, …) become data blocks |
 | ScriptableObject | rules data |
-| MonoBehaviour logic in C# | ported by the agent: data blocks → Lua → native C++ module |
+| MonoBehaviour logic in C# | ported by the agent: data blocks → native C++ module |
 | Models, textures, materials, audio | copied as is; PBR materials, glTF/FBX/OBJ load directly |
 | Sprites and Tilemap | atlas sprites and tile maps |
 | ParticleSystem | `fx/*.json`, nearly every module is supported |
