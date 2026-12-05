@@ -115,6 +115,8 @@ struct ProcInputs {
     float aimYaw = 0;         // target direction relative to the body (rad), when hasTarget
     float aimPitch = 0;
     float steer = 0;          // steering angle of a vehicle's front wheels (rad, + = left), Steer
+    const float* wheelLift = nullptr; // Suspension: per-wheel hub lift in model units (+ = up), wheelCount entries
+    uint8_t wheelCount = 0;
     bool hasTarget = false;
     float3 groundNormal{0, 1, 0}; // terrain normal in object space (Align)
     float phase = 0;          // 0..1 per instance (desynchronizes identical units)
@@ -126,7 +128,7 @@ struct ProcAnim {
     enum Channel : uint8_t { Translate, Rotate, Scale };
     enum Wave : uint8_t { Sine, Abs, Saw, Triangle, Square, Const };
     enum Driver : uint8_t { ByTime, ByDistance };
-    enum Special : uint8_t { None, Lean, Aim, AimPitch, Fall, Align, Steer };
+    enum Special : uint8_t { None, Lean, Aim, AimPitch, Fall, Align, Steer, Suspension };
     std::string nodeName;     // resolved against a model with resolve()
     int node = -1;            // -1: whole object
     Channel channel = Translate;
@@ -148,6 +150,7 @@ struct ProcAnim {
     float turnSpeed = 4;      // Aim: rad / s
     bool scaleBySpeed = false;// multiply the amplitude by speed / speedRef
     float speedRef = 1;
+    int wheel = -1;           // Suspension: the vehicle definition's wheel index this node follows
     void resolve(const Model* m) { node = (m && !nodeName.empty()) ? m->findNode(nodeName) : -1; }
 };
 

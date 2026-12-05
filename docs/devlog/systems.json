@@ -4935,6 +4935,16 @@
           "textEn": "In the engine: per-wheel springs and dampers with bump stops and anti-roll (roll, dive, squat), the same behaviour at 30, 60 and 120 Hz, road surfaces from the map under each wheel in the top-down and FPS modes, car-to-car collisions in the FPS host, and wheel and body telemetry. Saves of cars without suspension do not change. Library and FPS tests pass on Mac; checks through MCP and Studio are still ahead."
         },
         {
+          "id": "vehicle-suspension-visuals",
+          "status": "in-progress",
+          "target": null,
+          "date": "2026-12-05",
+          "title": "Видимая подвеска машин",
+          "titleEn": "Visible vehicle suspension",
+          "text": "Кузов машины с подвеской клюёт при торможении, приседает при разгоне, кренится в повороте и садится на пружинах; колёса поднимаются на бордюре. Работает в режимах с видом сверху и FPS, только отображение: симуляция не меняется.",
+          "textEn": "A suspended car's body dives under braking, squats under throttle, rolls in corners and settles on its springs; a wheel rides up a kerb. In the top-down and FPS modes, presentation only: the simulation is unchanged."
+        },
+        {
           "id": "gameplay-lua-to-cpp",
           "status": "in-progress",
           "target": null,

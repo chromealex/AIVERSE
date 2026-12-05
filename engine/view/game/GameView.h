@@ -60,6 +60,7 @@ namespace kingston { struct CabinResidentDraw; }
 #include "GameTerrainRender.h"
 #include "ProjectileAppearance.h"
 #include "engine/view/ProjectilePresentation.h"
+#include "engine/view/VehicleBodyPresentation.h"
 #include "EntityFx.h"
 
 namespace aiverse::terraweave { struct PlanetSnowSurfaceSnapshot; }
@@ -105,6 +106,11 @@ struct SceneObject {
     bool producing = false;      // structure training / researching
     bool hasTarget = false;      // combat target (turrets aim at it)
     float steer = 0;             // vehicles (rules "driving"): steering angle of the front wheels, rad, + = left
+    // vehicles with suspension (rules "driving", VehicleSuspensionConfig): body pitch / roll / drop and per-wheel lifts,
+    // interpolated between ticks (view::VehicleBodyPose); inactive for everything else. vehicleUnitsPerMetre: world
+    // units per metre of the controller (1 / metersPerCell on grid maps).
+    view::VehicleBodyPose vehicleBody;
+    float vehicleUnitsPerMetre = 1;
     render::float3 target;
     Entity source;               // projectiles: who fired (muzzle point)
     projectile::FlightOrigin projectileOrigin = projectile::FlightOrigin::Emission;
@@ -165,6 +171,10 @@ struct GameScene {
     // turning unit (a steered car) rotates smoothly between ticks like its position does. Not simulation state.
     struct FacingTrack { uint32_t tick = 0; uint32_t seen = 0; render::float3 prev{}, cur{}; };
     std::unordered_map<uint64_t, FacingTrack> facingTracks;
+    // View-only body pose history of suspended vehicles (sceneFromSim): the poses of the last two ticks, interpolated
+    // with the same alpha as the position. Not simulation state.
+    struct VehicleBodyTrack { uint32_t tick = 0; uint32_t seen = 0; view::VehicleBodyPose prev{}, cur{}; };
+    std::unordered_map<uint64_t, VehicleBodyTrack> vehicleBodyTracks;
     uint32_t facingFrame = 0;
     // events of the last simulation tick (attacks, hits, deaths, spawns) for animations; `tick`
     // tells the view whether they are new

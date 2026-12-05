@@ -2,6 +2,7 @@
   "schema": 1,
   "features": {
     "vehicle-suspension-surfaces": {"requires": [], "roadmap": {"system": "gameplay", "id": "vehicle-suspension-surfaces"}, "api_paths": ["engine/mechanics/VehicleControllers.h", "engine/mechanics/VehicleSurfaces.h"]},
+    "vehicle-suspension-visuals": {"requires": ["vehicle-suspension-surfaces"], "roadmap": {"system": "gameplay", "id": "vehicle-suspension-visuals"}, "api_paths": ["engine/view/VehicleBodyPresentation.h"]},
     "gl-nonblocking-first-use-builds": {"requires": [], "roadmap": {"system": "render", "id": "gl-nonblocking-first-use-builds"}, "api_paths": []},
     "studio-forest-stream": {"requires": [], "roadmap": {"system": "terraweave", "id": "studio-forest-stream"}, "api_paths": ["apps/editor/TerraWeaveForestPreview.h"]},
     "lens-shoulder": {"requires": [], "roadmap": {"system": "lens", "id": "lens-shoulder"}, "api_paths": ["engine/render/CameraShoulder.h"]},
