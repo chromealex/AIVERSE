@@ -1,6 +1,13 @@
 # C++ game modules
 
-Lua and C++ can be used in the same project. C++ modules are statically linked into the game, editor, headless runner
+**Gameplay logic is C++** (owner rule, 2026-12-05): a project's match rules, victory conditions, player commands,
+event reactions and AI live in its `native/` modules. Lua is allowed only for UI logic (`ui/`, HUD documents, view
+scripts that present events) and for LivePatch previews that are never persisted (docs/livepatch.md, Stage 30).
+`tools/agent_bridge/lua_policy.py <project>` flags simulation Lua. Existing Lua projects keep running while they are
+ported: the engine still executes rules `scripts`, and `tests/checksums/games/lua_lab` deliberately keeps them as the
+fixture of the Lua API that remains. Porting recipe: [Porting gameplay Lua](#porting-gameplay-lua-to-c).
+
+C++ modules are statically linked into the game, editor, headless runner
 and server executables. Adding a module does not require changing the engine sources. After changing C++ a rebuild and
 restart are needed; DLL/dylib and hot reload are not used. The mechanism does not depend on a dynamic loader and is
 meant for iOS, Android and web as well.
@@ -185,6 +192,72 @@ reads the module's own map blocks from it, `config` stays the place for rules-le
 module may build on: `environment()` (weather, wind, zones, splines: `def()` / `state()`, `killedByWeather`),
 `payloadAccepts` (the unit filter of an ability's payload), `releaseUnit` (one unit leaves a garrison for a target the
 way sends do), `onScreen` / `setScreenCenter` (multiscreen maps).
+
+### Rules commands handled in C++
+
+Player commands that need a button, hotkey, map click, HUD `send('id')` or MCP `play_command` are declared in rules
+`"commands"` as usual (label, icon, hotkey, `args`, `targets`, `cost`, `cooldown`, `mapClick`, `card`) and name the
+module that handles them:
+
+```json
+"commands": {
+  "move_hero": {"label": "Move hero", "mapClick": true, "card": false,
+                "args": [{"name": "where", "type": "point"}], "native": "arena_rules"}
+},
+"nativeModules": [{"id": "arena_rules", "config": {}}]
+```
+
+The engine validates the received command against the definition (argument ranges, living handles, the issuing
+player's accepted selection), checks the cooldown and the cost, and then calls
+`bool scriptCommand(game, sim, state, const ScriptCommandDef& def, const Command& cmd)` of that module. `def.id` is the
+command id; read arguments with `scriptArgIndex(def, "where")` (`engine/game/Script.h`: a point is `cmd.args[k]` = x,
+`cmd.args[k + 1]` = z as raw `Fixed`; enums are value indices, bools 0/1, units and entities packed handles) and the
+selection from `cmd.units`. Return `true` to accept (the cost is paid and the cooldown starts) or `false` to refuse
+(nothing is paid). A command whose `"native"` module is not listed in `nativeModules` is a load error. The command
+travels as `kCmdScript`, so replays, lockstep and the client UI are unchanged.
+
+### Gameplay actions
+
+`GameCore` exposes the actions that the Lua `game.*` functions used to perform, as one shared implementation
+(`engine/game/GameplayActions.cpp`; the Lua bindings call them, so a port keeps the same simulation results):
+
+| C++ (`GameCore`) | Lua equivalent |
+|---|---|
+| `unitsOf(sim, owner, type)` (-1 = any) | `game.units{owner = ..., type = ...}` |
+| `orderUnits(sim, units, kCmdMove / kCmdAttack / kCmdPatrol / kCmdStop / kCmdHold, point, target)` | `game.order` |
+| `declareVictory(sim, player)` | `game.victory` |
+| `setVar(sim, name, value)` | `game.set_var` (HUD `{var:NAME}`, triggers) |
+| `addBuff(sim, unit, stat, add, mul, seconds)` | `game.buff` |
+| `transformUnit(sim, unit, type)` | `game.transform` |
+| `setUnitOwner(sim, unit, player)` | `game.set_owner` |
+| `postMessage(sim, player, text, at, seconds, style)` | `game.message` |
+| `applyCommand(sim, cmd)` with a filled `Command` | `game.command` |
+| `state(sim).players[p].stock[r]`, `rules().findType/findResource` | `game.resource`, names |
+
+Events (`unit_died`, `level_up`, `possessed`, ...) are `sim.events()` in `tick` (`kEvDied`: `player` = owner,
+`value` = unit type; `kEvLevelUp`: `player`, `a` = unit). Copy the vector before acting when an action emits events
+(messages, captures). `every(n, fn)` is `tick % (n * tickRate) == 0 && tick > 0`; `on_start` is a `started` flag in
+`NativeState`; `game.after` is a stored tick.
+
+### Porting gameplay Lua to C++
+
+1. Record the Lua outcome first: run the project headless with fixed seeds (bots and scripted commands) and keep the
+   winner, end tick and a gameplay digest. `tests/lua_port_parity_test.cpp` is the harness used for the repository
+   samples; add the project to it or copy it.
+2. Write `native/CMakeLists.txt` and one module per rule set; replace `"scripts"` with `"nativeModules"` and add
+   `"native": "<id>"` to the rules commands. Keep the Lua order of work inside a tick: `every` handlers run before the
+   tick's events; handlers see the events in emission order.
+3. Rerun the harness on the C++ version: the outcome must match. `Simulation::checksum` itself differs, by design: Lua
+   state is hashed in `ScriptStore`, module state in `NativeStore`.
+4. Delete the simulation Lua; run `python3 tools/agent_bridge/lua_policy.py <project>` (no errors).
+5. Generic hosts (the shipped Studio, the stand-alone MCP server) do not contain a project's modules: build them with
+   the project (`native_build`, **Build → Project C++ modules**) or strip the modules from a test fixture that checks
+   authoring only.
+
+The repository samples ported this way (2026-12-05): `examples/genres/rts/*` (generated by
+`tools/genres/create_samples.py`) and `demos/{order-upgrade,campaign-encounter,selection-targeting}`.
+
+### Module commands
 
 For custom commands, set a unique `"command": 32768` in the `nativeModules` element (range 32768–65535). Use
 `Command.param`, `flags`, `units`, `target`, `point` for arguments and subtypes. Submit them through

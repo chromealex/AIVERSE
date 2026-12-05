@@ -574,19 +574,7 @@ int gSetOwner(lua_State* L, Vm& vm) {
     uint8_t p; if (!playerArg(L, vm, 2, p, true)) return -1;
     Entity e;
     if (!unitArg(L, vm, 1, e)) { lua_pushboolean(L, 0); return 1; }
-    Owner& o = w.get<Owner>(e);
-    const uint8_t old = o.player;
-    if (old == p) { lua_pushboolean(L, 1); return 1; }
-    GameState& gs = m.state(sim);
-    const uint16_t ty = w.get<Unit>(e).type;
-    if (old < gs.players.size() && !gs.players[old].typeCountAll.empty() && gs.players[old].typeCountAll[ty] > 0) gs.players[old].typeCountAll[ty]--;
-    if (p < gs.players.size() && !gs.players[p].typeCountAll.empty()) gs.players[p].typeCountAll[ty]++;
-    o.player = p;
-    if (auto* pr = w.tryGet<Production>(e)) pr->queue.clear();   // the old owner's queue (paid by them)
-    if (auto* ord = w.tryGet<Orders>(e)) ord->queue.clear();
-    if (auto* c = w.tryGet<Combat>(e)) c->target = kNullEntity;
-    m.stopMoving(sim, e);
-    sim.emit({kEvCaptured, p, e, kNullEntity, old, w.get<Transform>(e).pos});
+    m.setUnitOwner(sim, e, p);   // GameplayActions.cpp (shared with native modules)
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -619,8 +607,7 @@ int gBuff(lua_State* L, Vm& vm) {
     if (!optFx(L, vm, 3, add, Fixed{}, "add") || !optFx(L, vm, 4, mul, Fixed::fromInt(1), "mul") || !optFx(L, vm, 5, dur, Fixed{}, "seconds")) return -1;
     Entity e;
     if (!unitArg(L, vm, 1, e)) { lua_pushboolean(L, 0); return 1; }
-    uint32_t until = dur.raw > 0 ? sim.tick() + uint32_t((dur * int64_t(sim.tickRate())).toInt()) : UINT32_MAX;
-    if (auto* b = w.tryGet<Buffs>(e)) b->list.push_back({st, add, mul, until, kNoType});
+    m.addBuff(sim, e, st, add, mul, dur);   // GameplayActions.cpp
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -796,24 +783,7 @@ int gOrder(lua_State* L, Vm& vm) {
     Entity t;
     if (lua_isinteger(L, 3) && lua_isnoneornil(L, 4)) { if (!unitArg(L, vm, 3, t)) return 0; c.target = t; c.point = w.get<Transform>(t).pos; }
     else if (!lua_isnoneornil(L, 3) && (!argFx(L, vm, 3, c.point.x, "x") || !argFx(L, vm, 4, c.point.z, "z"))) return -1;
-    std::sort(us.begin(), us.end(), [&](Entity a, Entity b) {
-        uint8_t oa = w.get<Owner>(a).player, ob = w.get<Owner>(b).player;
-        return oa != ob ? oa < ob : a.index < b.index;
-    });
-    for (size_t i = 0; i < us.size();) {   // one command per owner
-        Command ci = c;
-        ci.player = w.get<Owner>(us[i]).player;
-        while (i < us.size() && w.get<Owner>(us[i]).player == ci.player) ci.units.push_back(us[i++]);
-        if (ci.player >= 1 && ci.player != kHostileNeutral) m.applyCommand(sim, ci);
-        else for (Entity e : ci.units) {   // neutral / creeps: orders directly
-            if (!w.has<Orders>(e)) continue;
-            Order o;
-            o.type = c.type == kCmdAttack ? (c.target.valid() ? OrderType::Attack : OrderType::AttackMove) : c.type == kCmdPatrol ? OrderType::Patrol : OrderType::Move;
-            o.target = c.target; o.point = flat(c.point);
-            if (c.type == kCmdStop || c.type == kCmdHold) { w.get<Orders>(e).queue.clear(); m.stopMoving(sim, e); }
-            else m.issue(sim, e, o, false);
-        }
-    }
+    m.orderUnits(sim, std::move(us), c.type, c.point, c.target);   // GameplayActions.cpp
     return 0;
 }
 // game.cast(unit, ability (index from 0 or id), target | x, z): orders the unit to use its ability
@@ -859,7 +829,7 @@ int gSetVar(lua_State* L, Vm& vm) {
     std::string n;
     Fixed v;
     if (!nameArg(L, vm, 1, n, "variable") || !argFx(L, vm, 2, v, "value")) return -1;
-    vm.module->state(*vm.sim).trig.vars[n] = v;
+    vm.module->setVar(*vm.sim, n, v);
     return 0;
 }
 int gAddVar(lua_State* L, Vm& vm) {
@@ -882,26 +852,19 @@ int gMessage(lua_State* L, Vm& vm) {
     lua_pop(L, 1);
     Vec3 at{};
     if (!lua_isnoneornil(L, 3) && (!argFx(L, vm, 3, at.x, "x") || !argFx(L, vm, 4, at.z, "z"))) return -1;
-    auto message = std::make_shared<MatchMessage>();
-    message->text = text;
+    float duration = -1.f;
     if (!lua_isnoneornil(L, 5)) {
         Fixed seconds;
         if (!argFx(L, vm, 5, seconds, "duration")) return -1;
-        message->duration = float(seconds.toDouble());
+        duration = std::max(0.f, float(seconds.toDouble()));
     }
-    if (lua_isstring(L, 6)) message->style = lua_tostring(L, 6);
-    GameState& gs = m.state(sim);
-    auto it = std::find(gs.trig.messages.begin(), gs.trig.messages.end(), text);
-    int64_t idx = it - gs.trig.messages.begin();
-    if (it == gs.trig.messages.end()) gs.trig.messages.push_back(text);
-    SimEvent event{kEvMessage, uint8_t(p), kNullEntity, kNullEntity, idx, at};
-    event.message = std::move(message);
-    sim.emit(event);
+    const std::string style = lua_isstring(L, 6) ? lua_tostring(L, 6) : "";
+    m.postMessage(sim, uint8_t(p), text, at, duration, style);   // GameplayActions.cpp
     return 0;
 }
 int gVictory(lua_State* L, Vm& vm) {
     uint8_t p; if (!playerArg(L, vm, 1, p)) return -1;
-    vm.module->state(*vm.sim).winnerTeam = vm.module->teamOf(*vm.sim, p);
+    vm.module->declareVictory(*vm.sim, p);
     return 0;
 }
 int gDraw(lua_State*, Vm& vm) { vm.module->state(*vm.sim).winnerTeam = 0; return 0; }
@@ -1256,7 +1219,7 @@ int gTransform(lua_State* L, Vm& vm) {
     Entity e;
     if (!unitArg(L, vm, 1, e)) { lua_pushboolean(L, 0); return 1; }
     if (R.types[size_t(t)].structure != R.types[w.get<Unit>(e).type].structure) return fail(vm, "transform: a unit can't become a structure (or back)");
-    game::detail::changeUnitType(m, sim, e, uint16_t(t));
+    m.transformUnit(sim, e, uint16_t(t));   // GameplayActions.cpp
     lua_pushboolean(L, 1);
     return 1;
 }

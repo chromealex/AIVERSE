@@ -1,0 +1,108 @@
+# Mac job 36 (owner Mac Studio, Apple M3 Ultra, Debug arm64, tests on, Agent Bridge test identity). Tested SHA 895b6da742. Build paths redacted; build progress lines omitted.
+HEAD 895b6da74
+Building CXX object CMakeFiles/aiverse_markup_session_tests.dir/tests/markup/markup_session.cpp.o
+Linking CXX executable aiverse_markup_session_tests
+Built target aiverse_markup_session_tests
+Building CXX object CMakeFiles/aiverse_markup_edits_tests.dir/tests/markup/markup_edits.cpp.o
+Linking CXX executable aiverse_markup_edits_tests
+Built target aiverse_markup_edits_tests
+Bundling content
+debug bridge client built
+Constructing a list of tests
+Done constructing a list of tests
+Updating test list for fixtures
+Added 0 tests to meet fixture requirements
+Checking test dependency graph...
+Checking test dependency graph end
+test 614
+    Start 614: markup_session
+
+614: Test timeout computed to be: 10000000
+614: MARKUP session checks passed
+1/5 Test #614: markup_session ...................   Passed    0.19 sec
+test 615
+    Start 615: markup_edits
+
+615: Test timeout computed to be: 10000000
+615: markup_edits: all checks passed
+2/5 Test #615: markup_edits .....................   Passed    0.18 sec
+test 616
+    Start 616: markup_redact
+
+616: Test timeout computed to be: 10000000
+616: markup_redact: all checks passed
+3/5 Test #616: markup_redact ....................   Passed    0.17 sec
+test 617
+    Start 617: markup_repro
+
+617: Test timeout computed to be: 10000000
+617: markup_repro: all checks passed
+4/5 Test #617: markup_repro .....................   Passed    0.20 sec
+test 618
+    Start 618: markup_opaque_metal
+
+618: Environment variables: 
+618:  AIVERSE_MACRO_LOCAL_TILES=0
+618:  AIVERSE_MACRO_AUTO_DETAIL=0
+618: Test timeout computed to be: 180
+618: [gfx] Metal ray tracing: Apple M3 Ultra (hardware, Apple9+)
+618: [render] slow frame: 2051.3 ms CPU in render/resolve: main.opaqueMeshes 605.1 | main.gbufferModels 1376.6 | post 69.1
+618: [render] slow frame: 364.8 ms CPU in render/resolve: main.opaqueFinalize 364.5
+618: [metal-assets] libraries=0 sourceMisses=14 pipelines=18 pipelineFailures=0 archive=0 strict=0 runtimeCache=off
+618: CTEST_FULL_OUTPUT
+618: [markup-native] device: Metal Apple M3 Ultra
+618: [markup-native] frame warm-up serial=1 replay=none blockers=0
+618: [markup-native] frame warm-up serial=6 replay=none blockers=0
+618: [markup-native] frame warm-up serial=9 replay=none blockers=0
+618: [markup-native] frame warm-up serial=14 replay=none blockers=0
+618: [markup-native] frame warm-up serial=17 replay=none blockers=0
+618: [markup-native] frame warm-up serial=22 replay=none blockers=0
+618: [markup-native] frame reference serial=27 replay=none blockers=0
+618: [markup-native] frame reference-2 serial=32 replay=none blockers=0
+618: [markup-native] differing pixels hdr=0 depth=0 displayInformational=4850 (stationary reference deterministic)
+618: [markup-native] frame stale serial=35 replay=scheduled blockers=0
+618: [markup-native] differing pixels hdr=0 depth=0 displayInformational=4769 (main pass restored after replay (stale frame))
+618: [markup-native] checked stale capture
+618: [markup-native] frame exact serial=38 replay=scheduled blockers=0
+618: [markup-native] frame exact-2 serial=42 replay=scheduled blockers=0
+618: [markup-native] differing pixels hdr=0 depth=0 displayInformational=4824 (main pass restored after replay)
+618: [markup-native] ownership A=1728 B=1152 unresolved=6336 nonECS=0 colourMismatch=0 depthMismatch=0 unresolvedCovered=0 depthA=0.169166669 depthB=0.169083342
+618: [markup-native] region pixels=544 top entity=4294967313 ownerPixels=544 depth01=[0.169083342,0.169083342] unresolved=0
+618: [markup-native] checked ID/depth/colour parity and main pass restore
+618: [markup-native] frame recycled-generation serial=45 replay=scheduled blockers=0
+618: [markup-native] ownership A=1728 B=1152 unresolved=6336 nonECS=0 colourMismatch=0 depthMismatch=0 unresolvedCovered=0 depthA=0.169166669 depthB=0.169083342
+618: [markup-native] region pixels=544 top entity=4294967313 ownerPixels=544 depth01=[0.169083342,0.169083342] unresolved=0
+618: [markup-native] checked cached packet identity refresh
+618: [markup-native] frame size-mismatch serial=49 replay=none blockers=0
+618: [markup-native] differing pixels hdr=0 depth=0 displayInformational=4768 (size mismatch leaves scene unchanged)
+618: [markup-native] frame custom-opaque serial=52 replay=none blockers=1
+618: [markup-native] differing pixels hdr=0 depth=0 displayInformational=4813 (blocked fallback leaves scene unchanged)
+618: [markup-native] frame no-identity serial=55 replay=none blockers=0
+618: [markup-native] differing pixels hdr=0 depth=0 displayInformational=4766 (identity-free fallback leaves scene unchanged)
+618: [markup-native] frame after serial=58 replay=none blockers=0
+618: [markup-native] differing pixels hdr=0 depth=0 displayInformational=4865 (no lingering state after MARKUP frames)
+618: [markup-native] checked fallbacks
+618: [markup-native] lifetime pendingTargets=0 orphans=0 enqueueFailures=0 liveTextures=10/10 knownTextureBytes=526480/526480
+618: [markup-native] checked resource lifetime
+618: [markup-native] MARKUP native opaque replay Metal PASS
+5/5 Test #618: markup_opaque_metal ..............   Passed    4.26 sec
+
+The following tests passed:
+	markup_session
+	markup_edits
+	markup_redact
+	markup_repro
+	markup_opaque_metal
+
+100% tests passed, 0 tests failed out of 5
+
+Label Time Summary:
+GPU           =   4.26 sec*proc (1 test)
+MARKUP        =   4.99 sec*proc (5 tests)
+Metal         =   4.26 sec*proc (1 test)
+RHI           =   0.19 sec*proc (1 test)
+Renderer3D    =   4.26 sec*proc (1 test)
+
+Total Test time (real) =   5.03 sec
+markup tests done
+RESULT: 0

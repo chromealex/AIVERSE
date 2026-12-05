@@ -47,9 +47,10 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Python importer API (attach_world, plan/install with native_world) exercised by the recorded Python run; engine-side native terrain/water changes not tested.",
+      "note": "Python importer API (attach_world, plan/install with native_world) exercised by the recorded Python run; engine-side native terrain/water changes not tested.\nmacOS Apple Silicon, Release, Mac job 60 on 6639127ed (sanitized log docs/evidence/warcraft3-world-mac-native-6639127ed.log.txt): 33 Python importer tests OK; ctest game_water_nereid_test 1/1 passed; map-file check 'PASS map file water: 1 surface(s)' on the generated rectangular map; aiverse_headless loaded maps/warcraft3_Rect.json (setup only, then a 5 s match, checksum edf6188c4b13b421); --bench-paths 20 on the imported 4x6 heightfield grid found 20/20 paths with HPA*, A* and full A*. The fixture map has no players, so --dump listed no per-player objects.",
       "evidence": [
-        "docs/evidence/warcraft3-world-python-d298efd79.log.txt"
+        "docs/evidence/warcraft3-world-python-2ef1b0084.log.txt",
+        "docs/evidence/warcraft3-world-mac-native-6639127ed.log.txt"
       ]
     },
     "skill": {
@@ -77,9 +78,10 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Installer writes game.json and the map file; covered for synthetic fixtures by the Python run, real native map load not verified.",
+      "note": "Installer writes game.json, rules include, map and resolve report; overflow and mid-install failure roll back to a byte-identical project (Python run 2ef1b0084). Engine load of the written map not yet verified (Mac job queued).\nmacOS Apple Silicon, Release, Mac job 60 on 6639127ed (sanitized log docs/evidence/warcraft3-world-mac-native-6639127ed.log.txt): 33 Python importer tests OK; ctest game_water_nereid_test 1/1 passed; map-file check 'PASS map file water: 1 surface(s)' on the generated rectangular map; aiverse_headless loaded maps/warcraft3_Rect.json (setup only, then a 5 s match, checksum edf6188c4b13b421); --bench-paths 20 on the imported 4x6 heightfield grid found 20/20 paths with HPA*, A* and full A*. The fixture map has no players, so --dump listed no per-player objects.",
       "evidence": [
-        "docs/evidence/warcraft3-world-python-d298efd79.log.txt"
+        "docs/evidence/warcraft3-world-python-2ef1b0084.log.txt",
+        "docs/evidence/warcraft3-world-mac-native-6639127ed.log.txt"
       ]
     },
     "graphs": {
@@ -94,8 +96,10 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Python importer tests passed on Linux at d298efd79; no engine platform run.",
-      "evidence": []
+      "note": "Python importer tests passed on Linux at d298efd79; no engine platform run.\nmacOS Apple Silicon, Release, Mac job 60 on 6639127ed (sanitized log docs/evidence/warcraft3-world-mac-native-6639127ed.log.txt): 33 Python importer tests OK; ctest game_water_nereid_test 1/1 passed; map-file check 'PASS map file water: 1 surface(s)' on the generated rectangular map; aiverse_headless loaded maps/warcraft3_Rect.json (setup only, then a 5 s match, checksum edf6188c4b13b421); --bench-paths 20 on the imported 4x6 heightfield grid found 20/20 paths with HPA*, A* and full A*. The fixture map has no players, so --dump listed no per-player objects.",
+      "evidence": [
+        "docs/evidence/warcraft3-world-mac-native-6639127ed.log.txt"
+      ]
     },
     "dependencies": {
       "status": "not_run",
@@ -104,9 +108,10 @@
     },
     "headless": {
       "status": "not_run",
-      "note": "Importer runs headless (Python run on d298efd79); engine headless map load not run.",
+      "note": "Importer runs headless (Python run on d298efd79); engine headless map load not run.\nmacOS Apple Silicon, Release, Mac job 60 on 6639127ed (sanitized log docs/evidence/warcraft3-world-mac-native-6639127ed.log.txt): 33 Python importer tests OK; ctest game_water_nereid_test 1/1 passed; map-file check 'PASS map file water: 1 surface(s)' on the generated rectangular map; aiverse_headless loaded maps/warcraft3_Rect.json (setup only, then a 5 s match, checksum edf6188c4b13b421); --bench-paths 20 on the imported 4x6 heightfield grid found 20/20 paths with HPA*, A* and full A*. The fixture map has no players, so --dump listed no per-player objects.",
       "evidence": [
-        "docs/evidence/warcraft3-world-python-d298efd79.log.txt"
+        "docs/evidence/warcraft3-world-python-2ef1b0084.log.txt",
+        "docs/evidence/warcraft3-world-mac-native-6639127ed.log.txt"
       ]
     },
     "examples": {
@@ -116,9 +121,11 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Recorded on d298efd79: python3 -m unittest discover -s tests/tools -p test_warcraft3_*.py, 30 tests OK (includes tests/tools/test_warcraft3_native_world.py: rectangular shallows, missing path and raised land, malformed input rejected before install, surface limit preserves scene, bound native vegetation). Not run: tests/tests.cpp and tests/game_water_nereid_test.cpp (C++, Mac build queue), real map load, rollback on overflow with real fixtures.",
+      "note": "Recorded on 2ef1b0084 (Linux): python3 -m unittest discover -s tests/tools -p test_warcraft3_*.py, 33 tests OK. New: binary rectangular W3E 7x5 + WPM 24x16 + doodad fixture through import.py and the native installer (rows orientation, one NEREID box, object in a no-walk cell lands on '#'); more than 64 surfaces leaves the project byte-identical through API and CLI while visual install still works; a failed game.json replace restores files and removes created folders. Not run yet: tests/tests.cpp; game_water_nereid_test map-file mode and aiverse_headless load of the generated map (Mac job 60-roadmap-features-w3-native queued).\nmacOS Apple Silicon, Release, Mac job 60 on 6639127ed (sanitized log docs/evidence/warcraft3-world-mac-native-6639127ed.log.txt): 33 Python importer tests OK; ctest game_water_nereid_test 1/1 passed; map-file check 'PASS map file water: 1 surface(s)' on the generated rectangular map; aiverse_headless loaded maps/warcraft3_Rect.json (setup only, then a 5 s match, checksum edf6188c4b13b421); --bench-paths 20 on the imported 4x6 heightfield grid found 20/20 paths with HPA*, A* and full A*. The fixture map has no players, so --dump listed no per-player objects.",
       "evidence": [
-        "docs/evidence/warcraft3-world-python-d298efd79.log.txt"
+        "docs/evidence/warcraft3-world-python-2ef1b0084.json",
+        "docs/evidence/warcraft3-world-python-2ef1b0084.log.txt",
+        "docs/evidence/warcraft3-world-mac-native-6639127ed.log.txt"
       ]
     },
     "handoff": {
@@ -127,7 +134,8 @@
       "evidence": [
         "docs/agent-handoffs/warcraft3-world-initial.md",
         "docs/agent-handoffs/warcraft3-world-2026-12-04.md",
-        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md"
+        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md",
+        "docs/agent-handoffs/warcraft3-world-2026-12-05.md"
       ]
     },
     "documentation": {
@@ -153,6 +161,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/warcraft3-world-python-d298efd79.json"
+    "docs/evidence/warcraft3-world-python-2ef1b0084.json"
   ]
 }

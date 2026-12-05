@@ -1185,3 +1185,7 @@ The route requires a compatible GPU program, unit source scale and no live data-
 ## Stage 157 — reference-shaped fire and smoke (2026-11-24)
 
 The editable `examples/spectrafx/fire_smoke_v2.vfx.json` graph now uses separate flame and smoke sources, lateral wind and buoyancy. Optional VolumeOutput `smokeDetail` and `emberIntensity` default to zero; CPU ray integration and shared Metal/Vulkan shader source use matching formulas. The native Metal Studio preview captures a diagonal dark plume and sparse embers. The new GLSL source compiled to SPIR-V; Vulkan device pixels, authored game-scene placement and multi-emitter performance remain unverified. See `docs/agent-handoffs/spectrafx-stage157-reference-fire-smoke-2026-11-24.md`.
+
+## Fix 2026-12-05 — functional + gas hybrid on Metal
+
+A graph of functional fire plus a gas smoke branch validated as `hybrid: true` but drew nothing in the Studio scene on Metal (Mac capture job 46). The shared volume kernel declared a ray-bin local `masks`; the hybrid Metal variant also binds `masks` as a kernel buffer parameter, so the MSL compile failed and `GpuVolumeRenderer` never created the hybrid pipeline. The local is now `rayMasks`. Rule: kernel locals in `SpectraVolumeRenderShaders.h` must never reuse a resource parameter name (`cells`, `solid`, `parts`, `masks`); `spectrafx_functional_volume` checks every Metal variant, and `spectrafx_metal_functional_hybrid` checks real Metal pixels for the functional batch, gas-only and hybrid scene routes. See `docs/agent-handoffs/spectrafx-hybrid-metal-fix-2026-12-05.md`.

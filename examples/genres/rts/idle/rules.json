@@ -191,7 +191,15 @@
       "name": "Home3"
     }
   },
-  "scripts": [
-    "scripts/game.lua"
+  "nativeModules": [
+    {
+      "id": "idle_rules",
+      "config": {
+        "player": 1,
+        "resource": "gold",
+        "amount": 250,
+        "everySeconds": 1
+      }
+    }
   ]
 }
