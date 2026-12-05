@@ -3127,6 +3127,9 @@ if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_library_noise_tests tests/libraries/noise_tests.cpp)
     target_link_libraries(aiverse_library_noise_tests PRIVATE AIVERSE::lib_noise)
     add_test(NAME library_noise COMMAND aiverse_library_noise_tests)
+    add_executable(aiverse_library_devicelink_tests tests/libraries/devicelink_tests.cpp)
+    target_link_libraries(aiverse_library_devicelink_tests PRIVATE AIVERSE::lib_devicelink)
+    add_test(NAME library_devicelink COMMAND aiverse_library_devicelink_tests ${CMAKE_CURRENT_SOURCE_DIR}/libraries/devices/profiles)
 endif()
 
 # Meta-game policies: CPU-only tests, usable independently of a game or GPU.

@@ -2264,6 +2264,24 @@
       "contentPackages": []
     },
     {
+      "id": "aiverse-devicelink",
+      "package": "devicelink",
+      "path": "skills/core/aiverse-devicelink/SKILL.md",
+      "domain": "gameplay",
+      "summary": "Vendor-neutral wireless device ingestion: BLE advertising decoders, data-driven vendor and gateway profiles, deterministic room-level zones",
+      "side": "simulation",
+      "runtime": "header",
+      "target": "AIVERSE::lib_devicelink",
+      "dependencies": [],
+      "backendDependencies": [
+        "aiverse_engine"
+      ],
+      "requiresOwner": null,
+      "source": "libraries/include/aiverselib/devices/DeviceLink.h",
+      "keywords": [],
+      "contentPackages": []
+    },
+    {
       "id": "aiverse-devlog",
       "package": null,
       "path": "skills/workflow/aiverse-devlog/SKILL.md",
