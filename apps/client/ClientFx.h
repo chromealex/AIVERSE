@@ -23,6 +23,8 @@ public:
     void drawChainBeams(render::Renderer3D&, const render::Camera&) const {}
     void addLights(render::LightSystem&) {}
     void prepareGpuFrame(float, const render::Camera&) {}
+    bool prepareGpuLiveAppearanceFrame(){return true;}
+    bool gpuLiveAppearanceFrameReady()const{return true;}
     void prepareGraphGpuFrame(Simulation&,const game::GameScene&,const render::Camera&,const render::mat4&,int,int,float) {}
     void contributeVolumes(render::Prisma&) {}
     void renderGpu(const render::mat4&, const render::Camera&) {}
@@ -94,6 +96,8 @@ public:
     // Opt-in SpectraFX GPU effects: call once before Renderer3D::beginScene,
     // inside beginFrame and outside all GPU render/compute passes.
     void prepareGpuFrame(float dt,const render::Camera& camera);
+    bool prepareGpuLiveAppearanceFrame(){return !gpuPlayback_||planet_||gpuPlayback_->prepareLiveAppearanceFrame();}
+    bool gpuLiveAppearanceFrameReady()const{return !gpuPlayback_||planet_||gpuPlayback_->liveAppearanceFrameReady();}
     void prepareGraphGpuFrame(Simulation& sim,const game::GameScene& scene,
         const render::Camera& camera,const render::mat4& viewProj,int width,int height,float dt);
     // Draw GPU-owned billboards in the still open scene pass, after render().

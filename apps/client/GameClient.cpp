@@ -2277,7 +2277,7 @@ std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,con
     };
     if(!effects.empty())out+="\nLivePatch Effect targets (active CPU billboards; whole effect, not region or visibility certified):\n";
     for(const auto& effect:effects)appendEffect(effect,livepatch::EffectOwner::Cpu);
-    if(!gpuEffects.empty())out+="\nLivePatch dedicated GPU/twin billboard targets (not region or visibility certified):\n";
+    if(!gpuEffects.empty())out+="\nLivePatch dedicated GPU/twin and shared GPU billboard sources (not region or visibility certified):\n";
     for(const auto& effect:gpuEffects)appendEffect(effect,livepatch::EffectOwner::Gpu);
     if(!volumeEffects.empty())out+="\nLivePatch independent gas volumes (optical tint/opacity, size must equal 1; visibility not certified):\n";
     for(const auto& effect:volumeEffects)appendEffect(effect,livepatch::EffectOwner::Volume);
@@ -2309,7 +2309,8 @@ bool GameClient::renderPausedPresentation(gfx::Device& dev) {
         // Serialization covers the authoritative command queue and RNG as
         // well as tick/world. A mismatch is a recovery fault, not a result.
         if(sim_.get()==owner&&hostPaused()&&owner->tick()==tick&&
-           owner->serialize()==before&&dev.gpuHealthy())return true;
+           owner->serialize()==before&&dev.gpuHealthy())
+            return fx_.gpuLiveAppearanceFrameReady(); // retryable presentation failure, rollback still allowed
     } catch(...) {
         // A caller may not resume or capture a partially executed preview.
     }
@@ -2632,6 +2633,9 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             screen_ == Screen::Playing || screen_ == Screen::Over ? float(dt) : 0.f);
         fx_.prepareGpuFrame(screen_ == Screen::Playing || screen_ == Screen::Over
                                 ? float(std::clamp(dt,0.0,0.1)) : 0.0f,shakenCam);
+        } else {
+            // Publish render-only per-slot texture without stepping simulation.
+            fx_.prepareGpuLiveAppearanceFrame();
         }
         if (!presentationOnly && view_.strataDebugInset() && !mapLoading_) {
             if (!insetR3d_ || insetW_ != int(renderW) || insetH_ != int(renderH)) {

@@ -49,3 +49,7 @@ Use gpu-effect:PUBLICATION from MARKUP, matching payload publication. Dedicated 
 
 ### Independent gas volume LivePatch
 Use volume-effect:PUBLICATION from MARKUP and exact matching payload identity; size must equal 1. VolumeInstance owns optical override, SceneVolumeWorld resolves resident independent gas volumes, renderer composes material without changing gas grid or sources. Do not edit shared material or replace volumes for appearance-only correction. Coupled particle graphs excluded. Reset invalidates publication. See LivePatch Stage 10. Native acceptance and catalog verification pending.
+
+
+### Shared GPU billboard LivePatch
+Use gpu-effect:PUBLICATION from MARKUP for individual shared arena source. Never edit shared authored appearance or migrate/restart the arena. Compose per-slot tint/size via generation-safe handles, neutralize stale/detached slots, sample after compaction. Publish checked texture outside encoders on normal and paused frames. On appearance upload/draw failure refuse preview verification; do not trigger simulation recovery. Rollback uses next owner revision. Exclude analytic crystals and graph pools. See LivePatch Stage 11; native acceptance/catalog verification pending.

@@ -1,6 +1,7 @@
 #include "engine/livepatch/EffectPatch.h"
 #include "engine/fx/ParticleSystem.h"
 #include "engine/fx/SpectraFxGpuBillboardRenderer.h"
+#include "engine/fx/SpectraFxGpuSharedArena.h"
 #include "engine/fx/SpectraGpuVolumeRenderer.h"
 #include <cstdlib>
 #include <iostream>
@@ -43,6 +44,18 @@ int main() {
     optical.size=1.f;optical.tint[3]=0.f;
     check(composeLiveVolumeMaterial(authored,optical,composed)&&composed.extinction==0.f&&composed.emission==0.f&&composed.emberIntensity==0.f);
     check(composeLiveVolumeMaterial(authored,{},composed)&&composed.extinction==authored.extinction&&composed.fireColor.x==authored.fireColor.x);
+    // Simulate two sources and a recycled physical slot. The stale handle
+    // must not tint its new occupant; texels are addressed by physical slot.
+    std::vector<render::float4> texels(8,{1,1,1,1});
+    const std::vector<SpectraFxGpuParticleHandle> sourceA{{0,1},{1,1},{3,2}};
+    const std::vector<SpectraFxGpuParticleHandle> sourceB{{1,2},{2,1}};
+    const auto alive=[](auto h){return h.index==1?h.generation==2:h.generation==1;};
+    LiveFxAppearance aTint{{.5f,.25f,1.f,.4f},2.f};
+    LiveFxAppearance bTint{{1.f,.75f,.5f,.8f},.5f};
+    writeSharedLiveSlotAppearance(texels,sourceA,aTint,alive);
+    check(texels[0].x==.5f&&texels[1].x==2.f&&texels[2].x==1.f&&texels[6].x==1.f);
+    writeSharedLiveSlotAppearance(texels,sourceB,bTint,alive);
+    check(texels[0].x==.5f&&texels[2].y==.75f&&texels[3].x==.5f&&texels[4].z==.5f&&texels[6].x==1.f);
     LiveGpuFxAppearanceState gpuA,gpuB;
     gpuA.activate();gpuB.activate();
     const auto pub=gpuA.publication();

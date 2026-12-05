@@ -118,3 +118,7 @@ MARKUP exports gpu-effect:PUBLICATION for dedicated GPU/twin playback owners; ex
 
 ## Stage 11 — Independent gas volume Effect proposals
 MARKUP exports volume-effect:PUBLICATION with exact identity, cell count and optical tint/opacity. Size must equal 1. Only published independent gas volumes; no grid or coupled particle mutation. Same authenticated local preview/rollback. Shared pool per-source appearance remains pending. See LivePatch Stage 10.
+
+
+## Stage 12 — Shared GPU billboard Effect proposals
+Existing gpu-effect:PUBLICATION covers individual live sources in homogeneous GPU arenas. MARKUP discovers these alongside dedicated GPU/twin owners. Same authenticated paused preview, receipt and rollback. Per-slot visual data preserves shared simulation and draw batching. Appearance publication failures refuse preview verification without forcing respawn. See LivePatch Stage 11. Native acceptance pending.
