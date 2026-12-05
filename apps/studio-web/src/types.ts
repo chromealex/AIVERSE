@@ -627,6 +627,7 @@ export interface StudioParams {
     captureId?:number;
     gpuBirthRandom?:boolean;
     gpuOwnedAllocation?:boolean;
+    preserveTime?:boolean;
     requireReplayReady?:boolean;
     gpuAllocationSeed?:number;
     speed?:number;loop?:boolean;count?:number;maxSide?:number;
