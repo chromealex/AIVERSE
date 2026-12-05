@@ -5,7 +5,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Partial: native functional registry and visible ECS/Studio source adapters, cached world-cell bounds, camera-local prioritized single-batch admission and shared sample caps. Native host build, JSON asset/graph loading, LENS secondary camera wiring, fair admission and measured GPU performance remain pending.",
+      "note": "Partial: versioned functional asset codec, pure Graph v2 output, six native presets and graph edit/catalog routes; client/Studio file loading and Native Studio HDR preview source integrated. Specialized visual inspector, mixed graph, package closure/hot reload and native acceptance pending.",
       "evidence": []
     },
     "architecture": {
@@ -20,7 +20,7 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "Skill usage and limitations updated for Stage 3W. Full skill catalog regenerate/check not run.",
+      "note": "Skill usage and limitations updated for Stage 3X. Full skill catalog regenerate/check not run.",
       "evidence": []
     },
     "mcp": {
@@ -75,7 +75,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Standalone C++17 minimal dependency subset: exact scene scheduler c25f55c0, test 85ca01c8, preview e035c101 and existing functional/batch dependencies verified. 64 scheduler assertions and 301170 batch/tile regression assertions PASS. 4096-source diagnostic: 64 world cells, per camera 8 admitted/4088 deferred, 104 parts, 64 primary/2 shadow. Cold CPU plan 8.159 ms, mean 50 cached plans .311 ms on local environment, not FPS. Native fixture and shader/host compilation not run.",
+      "note": "Standalone C++20 with exact repository Json.h/Json.cpp, functional asset/graph/preset/test headers and minimal math/volume/Fixed declarations: 1262504 assertions PASS, 631176 paired samples, 301234 scene/batch/tile regression assertions PASS. Six 128x128 CPU captures from serialized graphs; export matches generated file. Full native fixture, host builds and GPU NOT RUN.",
       "evidence": []
     },
     "handoff": {
@@ -142,7 +142,18 @@
     "apps/client/ClientFx.cpp",
     "apps/studio-native/StudioSpectraSources.h",
     "tests/spectrafx_functional_scene_scheduler_test.h",
-    "examples/spectrafx/functional_scene_scheduler_preview.cpp"
+    "examples/spectrafx/functional_scene_scheduler_preview.cpp",
+    "engine/fx/SpectraFunctionalAssetTypes.h",
+    "engine/fx/SpectraFunctionalAsset.h",
+    "engine/fx/SpectraFunctionalGraph.h",
+    "engine/fx/SpectraFunctionalPresets.h",
+    "engine/fx/SpectraVolumeGraph.h",
+    "engine/fx/SpectraAuthoring.h",
+    "apps/editor/core/SpectraGraphOps.cpp",
+    "apps/studio-native/StudioSpectraPreview.h",
+    "tests/spectrafx_functional_asset_test.h",
+    "examples/spectrafx/functional_asset_preview.cpp",
+    "examples/spectrafx/functional_asset_export.cpp"
   ],
   "traits": {
     "editable": true,
