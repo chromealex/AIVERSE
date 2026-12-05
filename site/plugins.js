@@ -37,7 +37,35 @@
       item.classList.add('plugin-text');
     }
     const body = node('div', 'cat-body');
-    body.append(node('h2', '', plugin.title), node('p', 'cat-summary', text(plugin.summary)));
+    const title = node('h2', '', plugin.title);
+    // Optional plugin symbol from the plugin's own repository (catalog field `logo`,
+    // `logo-dark` for dark backgrounds). Without a valid logo the card stays as before.
+    const raw = repo.replace(/^https:\/\/github\.com\//i, 'https://raw.githubusercontent.com/').toLowerCase() + '/';
+    const logoOk = (url) => typeof url === 'string' && url.toLowerCase().startsWith(raw) &&
+      /^https:\/\/raw\.githubusercontent\.com\/[\w-]+\/[\w.-]+\/[\w.-]+\/(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.(svg|png)$/.test(url) &&
+      !/\/\.{1,2}\//.test(url);
+    if (logoOk(plugin.logo)) {
+      const head = node('div', 'plugin-title');
+      const logo = (url, css) => {
+        const image = node('img', 'plugin-logo ' + css);
+        image.alt = plugin.title;
+        image.width = image.height = 86;
+        image.loading = 'lazy';
+        image.decoding = 'async';
+        image.src = url;
+        return image;
+      };
+      head.append(logo(plugin.logo, 'plugin-logo-light'));
+      if (logoOk(plugin['logo-dark'])) {
+        head.classList.add('plugin-title-themed');
+        head.append(logo(plugin['logo-dark'], 'plugin-logo-dark'));
+      }
+      head.append(title);
+      body.append(head);
+    } else {
+      body.append(title);
+    }
+    body.append(node('p', 'cat-summary', text(plugin.summary)));
     if (plugin.requires.length) {
       const deps = node('div', 'cat-meta', cfg.labels.requires);
       for (const id of plugin.requires) {

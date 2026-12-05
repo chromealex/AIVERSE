@@ -558,7 +558,7 @@ private:
     std::vector<Entity> cardKeySelection_;
     std::vector<std::function<void()>> actions_, nextActions_;
     int shadowQuality_ = 0, boundShadowQuality_ = 0;
-    render::QualityGovernor quality_;   // adaptive shadow/light tiers by frame time (lighting agent)
+    render::QualityGovernor quality_;   // adaptive shadow/light/material tiers by frame time (lighting agent)
     int volume_ = 100, boundVolume_ = 100, musicVolume_ = 100, boundMusicVolume_ = 100;  // percent, pause menu
     // sound effects (every bus but music) in percent and the music / effects on-off switches (1 / 0)
     int sfxVolume_ = 100, boundSfxVolume_ = 100, musicOn_ = 1, boundMusicOn_ = 1, sfxOn_ = 1, boundSfxOn_ = 1;

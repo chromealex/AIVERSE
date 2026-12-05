@@ -69,9 +69,24 @@
           "textEn": "Metal on Mac shows leaf veins and bark fissures up close. WebGL 2 does not yet support this detail."
         },
         {"id": "renderbench-terra-landscape", "status": "done", "title": "Ландшафт вокруг музея", "titleEn": "Landscape around the museum", "date": "2026-12-02"},
-        {"id": "museum-macro", "status": "in-progress", "title": "Микрорельеф растений и земли в музее и запуск WebGL на Retina", "titleEn": "Museum macro filming with warm oak plates with cross fractures and deep fissures, lobed oak leaves with separated oak blades, near-only leaf relief, textured distant foliage and stable atrium shadows, staggered grass cells and varied vascular bundles and thin sunlit margins and clustered loam crumbs and detail from reused pigment and normal maps on procedural planter grains with compact maps and 60 FPS target with PRISMA reconstruction, interactive macro budgets and compact grass descriptors, interactive museum LOD and MACRO scale, cubic sheaths with longitudinal fibre strips, matte blades, corridor shadow coverage and subject-locked blade shadows and depth-stable grass-to-ground filming and camera-local relief across the full planter, stable signs, filtered floor markings and fixed hall shadows, preserving distant coastal grass on repeated material binding"},
+        {
+          "id": "museum-macro",
+          "status": "in-progress",
+          "title": "Микрорельеф растений и земли в музее и запуск WebGL на Retina",
+          "titleEn": "Plant and soil micro-relief in the museum and WebGL start on Retina displays",
+          "text": "Профильная листва и кора на всех десяти деревьях музея, рельеф земли в кадках; на Metal отрисованы все три класса поверхностей. Остаётся проверить сцену музея целиком и опубликовать.",
+          "textEn": "Profile-specific foliage and bark on all ten museum tree presets and soil relief in the planters; Metal rendered all three surface classes. The full museum scene check and publication remain."
+        },
         {"id": "museum-oak-moss", "status": "in-progress", "title": "Три формы мха на дубе в атриуме", "titleEn": "Three moss forms on the atrium oak", "text": "Оливковые подушки, стелющийся мох и молодая дернина меняют детализацию при приближении.", "textEn": "Olive cushions, creeping moss and young turf change detail as the camera approaches."},
-        {"id": "arbor-bark-specimens", "status": "in-progress", "title": "Мох и вьюн на яблоневой ветви", "titleEn": "Moss and twiner on apple bark", "text": "Нативные макрообразцы с проверкой контакта.", "textEn": "Native macro specimens with measured bark contact; local mobile LOD measured; five-millimetre bark confirmed; CPU scaling under Metal review."},
+        {
+          "id": "arbor-bark-specimens",
+          "status": "done",
+          "title": "Мох и вьюн на яблоневой ветви",
+          "titleEn": "Moss and twiner on apple bark",
+          "text": "Подушки мха и жимолость на ветви яблони — нативные макрообразцы, основания которых сидят на коре (контакт измерен). Показаны на кадрах Metal на Mac и iPhone 15 Pro; в браузере доступен фрагмент коры.",
+          "textEn": "Moss cushions and a honeysuckle twiner on an apple branch as native macro specimens whose bases sit on the bark (contact measured). Shown in Metal captures on Mac and iPhone 15 Pro; the browser shows a bark patch.",
+          "date": "2026-12-04"
+        },
         {
           "id": "terraweave-arbor-shoots",
           "status": "done",
@@ -173,8 +188,8 @@
           "status": "in-progress",
           "title": "Подземные полости TerraWeave",
           "titleEn": "TerraWeave Caverns",
-          "text": "В Studio можно вырезать полости, заполнять их и открывать сохранённый рельеф. Геометрия входов и навигация проверены. Остаётся оценить производительность на больших картах и проверить Windows.",
-          "textEn": "Studio can carve, fill and reopen saved terrain. Entrance geometry and navigation have been tested. Large-map performance and Windows remain to be checked."
+          "text": "В Studio можно вырезать полости, заполнять их и открывать сохранённый рельеф. Геометрия входов и навигация проверены; тесты Caverns на CPU прошли на Windows (MSVC) и Mac, время GPU измерено на Metal на карте 128 × 128. Остаются производительность на больших картах, освещение порталов на GPU и пещеры на планетах (переход через вход, плавание).",
+          "textEn": "Studio can carve, fill and reopen saved terrain. Entrance geometry and navigation have been tested; the Caverns CPU tests passed on Windows (MSVC) and Mac, and GPU time was measured on Metal on a 128 × 128 map. Large-map performance, GPU portal lighting and planetary caves (crossing a mouth, swimming) remain."
         },
         {
           "status": "done",
@@ -1193,7 +1208,15 @@
         {"id": "anima-rig", "status": "done", "title": "Привязка внутренних слоёв к скелету", "titleEn": "Skeletal binding for internal layers", "date": "2026-12-03"},
         {"id": "vital", "status": "done", "title": "Воспроизводимые реакции человека", "titleEn": "Replayable human responses", "date": "2026-12-03"},
         {"id": "atlas", "status": "in-progress", "title": "Уроки анатомии, экзамен и XR", "titleEn": "Anatomy lessons, exam and XR", "target": null},
-        {"id": "museum-vivid-shading", "status": "in-progress", "title": "Волосы и глаза персонажей в музее", "titleEn": "Museum character hair and eyes", "target": null},
+        {
+          "id": "museum-vivid-shading",
+          "status": "in-progress",
+          "title": "Волосы и глаза персонажей в музее",
+          "titleEn": "Museum character hair and eyes",
+          "target": null,
+          "text": "Волосы с бликами и просвечиванием, ресницы, преломление и каустика в глазах, кожа с подповерхностным рассеянием и живая мимика в покое. Отрисовано программным рендером OpenGL и Vulkan; на Metal ещё не проверено.",
+          "textEn": "Hair with highlights and light passing through, lashes, refraction and caustics in the eyes, skin with subsurface scattering and a living idle face. Rendered with software OpenGL and Vulkan; not yet checked on Metal."
+        },
         {
           "status": "done",
           "date": "2026-11-19",
@@ -1654,14 +1677,22 @@
           "titleEn": "Discover native sky when authoring a map"
         },
         {
-          "id": "prisma-ao-resolve", "status": "in-progress", "title": "Равномерное затенение у стыков поверхностей", "titleEn": "Depth-aligned ambient occlusion reconstruction", "date": "2026-12-04"
+          "id": "prisma-ao-resolve",
+          "status": "in-progress",
+          "title": "Равномерное затенение у стыков поверхностей",
+          "titleEn": "Depth-aligned ambient occlusion reconstruction",
+          "date": "2026-12-04",
+          "text": "Затенение у стыков собирается с учётом глубины каждой выборки: на Metal в тестовой комнате длинные полосы у плинтусов заметно слабее. Остаётся проверить пол под скользящим углом, движение, стоимость на телефонах и другие GPU.",
+          "textEn": "Occlusion near joins is rebuilt with each sample weighted by its own depth: on Metal the long bands along the skirting in the test room are clearly weaker. Grazing floors, motion, phone cost and other GPUs still need checking."
         },
         {
           "id": "prisma-local-fog-project",
           "status": "in-progress",
           "date": "2026-12-04",
           "title": "Локальное рассеяние света из проекта в Studio и плеере",
-          "titleEn": "Local scattering volumes for Studio and player projects"
+          "titleEn": "Local scattering volumes for Studio and player projects",
+          "text": "Локальные объёмы рассеяния из настроек проекта работают одинаково в сцене Studio и в плеере; проверено на Mac с Metal. Windows, Linux, телефоны, браузер и замеры производительности впереди.",
+          "textEn": "Local scattering volumes from the project settings work the same in the Studio scene and in the player; checked on Mac with Metal. Windows, Linux, phones, the browser and performance measurements are still ahead."
         },
         {
           "id": "night-sky",
@@ -4124,13 +4155,31 @@
           "textEn": "Overlapping IndexedDB flush requests schedule a single follow-up flush."
         },
         {
-          "id": "studio-authored-sun-shadows", "status": "in-progress", "title": "Направление солнца и мягкость теней на материалах glTF", "titleEn": "Authored sun direction and glTF receiver shadow diffusion", "date": "2026-12-04"
+          "id": "studio-authored-sun-shadows",
+          "status": "in-progress",
+          "title": "Направление солнца и мягкость теней на материалах glTF",
+          "titleEn": "Authored sun direction and glTF receiver shadow diffusion",
+          "date": "2026-12-04",
+          "text": "Направление солнца из карты одинаково в Studio и в игре, а материалы glTF могут задавать мягкость принимаемых теней. Проверено на Mac с Metal; другие GPU впереди.",
+          "textEn": "The map sun direction is the same in Studio and in the game, and glTF materials can set how soft received shadows are. Checked on Mac with Metal; other GPUs are still ahead."
         },
         {
-          "id": "studio-scene-shadows", "status": "in-progress", "title": "Падающие тени объектов в сцене Studio", "titleEn": "Cast shadows in the Studio scene", "date": "2026-12-04"
+          "id": "studio-scene-shadows",
+          "status": "in-progress",
+          "title": "Падающие тени объектов в сцене Studio",
+          "titleEn": "Cast shadows in the Studio scene",
+          "date": "2026-12-04",
+          "text": "Сцена Studio рисует падающие тени с тем же качеством, что и игра на этом устройстве; проверено на Mac с Metal сравнением кадров с тенями и без. Другие GPU и стоимость кадра впереди.",
+          "textEn": "The Studio scene draws cast shadows at the same quality as the game on that device; checked on Mac with Metal by comparing frames with and without shadows. Other GPUs and frame cost are still ahead."
         },
         {
-          "id": "studio-rigid-transparency", "status": "in-progress", "title": "Стекло и прозрачные материалы в сцене Studio", "titleEn": "Transparent materials on static Studio models", "date": "2026-12-04"
+          "id": "studio-rigid-transparency",
+          "status": "in-progress",
+          "title": "Стекло и прозрачные материалы в сцене Studio",
+          "titleEn": "Transparent materials on static Studio models",
+          "date": "2026-12-04",
+          "text": "Статичные модели со стеклом и прозрачными материалами открываются в сцене Studio, стекло рисуется поверх непрозрачных частей; проверено на Mac с Metal. Windows, Linux, браузер и производительность впереди.",
+          "textEn": "Static models with glass and transparent materials open in the Studio scene, with the glass drawn over the opaque parts; checked on Mac with Metal. Windows, Linux, the browser and performance are still ahead."
         },
         {
           "id": "studio-plugin-dependencies",
@@ -4190,7 +4239,7 @@
         },
         {"id": "engine-brand-splash", "status": "done", "date": "2026-12-03", "title": "Заставка AIVERSE ENGINE при запуске", "titleEn": "AIVERSE ENGINE startup animation"},
         {"id": "web-demo-portable", "status": "done", "date": "2026-12-04", "title": "Переносимые веб-демо", "titleEn": "Portable web demos", "text": "Лифт, 3D-модель в интерфейсе и музей загружают ресурсы из своих веб-пакетов. Демо можно разместить в подпапке сайта.", "textEn": "The lift, UI model viewer and museum load assets from their web packages, including when hosted in a subdirectory."},
-        {"id": "aiverse-display-font", "status": "done", "date": "2026-12-05", "title": "Шрифт AIVERSE Display", "titleEn": "AIVERSE Display typeface", "text": "Свой шрифт по логотипу: заглавные латиница и кириллица, цифры, пять файлов, лицензия только для AIVERSE.", "textEn": "Own typeface from the wordmark: Latin and Cyrillic capitals, figures, five files, licensed for AIVERSE only."},
+        {"id": "aiverse-display-font", "status": "done", "date": "2026-12-05", "title": "Шрифт AIVERSE Display", "titleEn": "AIVERSE Display typeface", "text": "Свой шрифт по логотипу: пять насыщенностей с курсивом, латиница и кириллица, знаки и диакритика, кернинг; лицензия только для AIVERSE.", "textEn": "Own typeface from the wordmark: five weights with italics, Latin and Cyrillic, symbols and accents, kerning; licensed for AIVERSE only."},
         {"id": "site-brandbook", "status": "done", "text": "Брендбук и шаблоны логотипов для плагинов.", "textEn": "Brand guidelines and plugin logo templates.", "date": "2026-12-03", "title": "Брендбук и логотипы AIVERSE", "titleEn": "AIVERSE brand guide and logos"},
         {
           "id": "site-devlog-roadmap",
@@ -4368,8 +4417,8 @@
           "target": null,
           "title": "Регулятор качества понижает уровни на устройстве, медленном с первого кадра, и управляет уровнем материалов",
           "titleEn": "The quality governor steps down on a device that is slow from its first frame and manages the material tier",
-          "text": "Кадр длиннее 50 мс считается медленным на любом устройстве (ограничение 30 fps не трогается), уровень материалов вошёл в ступени после верхних уровней теней и света. Issue #312.",
-          "textEn": "A frame over 50 ms counts as slow on any device (a 30 fps cap is left alone), and the material tier (also the terrain shader tier) joined the ladder after the top shadow and light tiers. Issue #312."
+          "text": "Кадр медленнее 30 fps (длиннее 36,7 мс) считается медленным на любом устройстве (ровные 30 fps не трогаются), уровень материалов вошёл в ступени после верхних уровней теней и света. Issue #312.",
+          "textEn": "A frame slower than 30 fps (over 36.7 ms) counts as slow on any device (a steady 30 fps cap is left alone), and the material tier (also the terrain shader tier) joined the ladder after the top shadow and light tiers. Issue #312."
         },
         {
           "id": "gles-light-grid-out-of-programs",
@@ -4380,7 +4429,15 @@
           "text": "Клиент игры не задаёт статическую сетку света, поэтому на GLES и WebGL освещённые программы собираются без этого кода: на Galaxy S7 в Chrome первый кадр карты появляется через 23 с вместо 103 с, в нативном Android — через 8 с вместо 70 с, а Galaxy J5 2017 больше не теряет контекст WebGL.",
           "textEn": "The game client never sets a static light grid, so on GLES and WebGL its lit programs are built without that code: the first map frame on a Galaxy S7 in Chrome comes after 23 s instead of 103 s, in native Android after 8 s instead of 70 s, and a Galaxy J5 2017 no longer loses the WebGL context."
         },
-        {"id": "museum-shine", "status": "in-progress", "title": "Освещение и отражения в залах музея", "titleEn": "Lighting and reflections in the museum halls", "target": null},
+        {
+          "id": "museum-shine",
+          "status": "in-progress",
+          "title": "Освещение и отражения в залах музея",
+          "titleEn": "Lighting and reflections in the museum halls",
+          "target": null,
+          "text": "Отражения на полах и стенах залов стали спокойнее, пробы отражений нормализованы, ночное освещение и крыша с лужами доработаны; кадры до и после сняты на Mac с Metal. OpenGL, Vulkan, Windows и замеры производительности впереди.",
+          "textEn": "Floor and wall reflections in the halls are calmer, reflection probes are normalized, and night lighting and the roof with puddles were reworked; before and after frames were taken on Mac with Metal. OpenGL, Vulkan, Windows and performance measurements are still ahead."
+        },
         {
           "id": "android-gpu-exit",
           "status": "in-progress",
@@ -4476,12 +4533,23 @@
           "textEn": "Compare material grains and relief at a matched scale and light direction."
         },
         {
-          "status": "in-progress",
+          "status": "done",
           "id": "macro-microgeometry",
           "title": "MACRO: микрогеометрия и 16 процедурных поверхностей",
           "titleEn": "MACRO: microgeometry and 16 procedural surfaces",
-          "text": "Добавляем проверку и сохранение пользовательских графов MACRO через MCP. Проверяем рельеф при достаточном разрешении кадра Metal ICB. Проверяем диагональные тени на песке и земле. Расширяем нативные ветвление и группы листьев на десять древесных пресетов TerraWeave. Генерируем форму, жилки и оптическую толщину листьев. Добавляем яблоню TerraWeave с макроматериалами коры и листьев. Проверяем посадку зёрен по картам высоты и нормалей. Проверяем мезомасштаб пигмента тропы для камер от 1,8 до 10 м. Проверяем объёмные частицы земли M3 и диагностику материалов у корней. В работе смешивание двух материалов отдельными частицами на одной поверхности. Проверяем автоматический фокус на микрогеометрии. Детерминированные зёрна, экранный LOD, бюджеты и привязка к поверхности. Stage 15C2a/b (в работе): проверка стабильности микротеней в демо песка. Запросы на тайлы реальных draw calls, локальная проекция и GPU-упаковка точных цветовых/служебных текстур в checked resolve. Реальный проход видимости и композиция остаются открытыми. Проверяем отступление уровней MACRO песка с расстоянием при активном ветре. Проверяем непрерывность зёрен песка при снижении камеры до долей миллиметра. Проверяем смешение частиц почвы и кварца внутри кромки тропы. Проверяем стык почвы, посадку корней и микрорельеф у травы. Проверяем просвет травы на фоне физического солнечного диска и контактные тени на тонких листьях при миллиметровом расстоянии до камеры. . Stage 20C (в работе): пользовательские графы микроструктуры через существующий Texture Graph, физические масштабы, шаблоны листа, травы, коры и волокон. Аналитическое исполнение графа на луче, тонкие поверхности и нативная проверка остаются открытыми. Stage 20D: аналитический скалярный подграф и ограниченный поиск пересечения луча; интеграция в основной рендерер пока не активирована. Stage 20E: привязка графа к поколениям материала, ограниченный кэш исходников и адаптер PBR; нативная активация и GPU-проверка открыты. Stage 20F: опциональный нативный PSO, точный replay и бюджет вида; GPU-проверка не выполнена. Stage 20G: граф на выбранном CPU STRATA и ограниченном Vulkan GPU-frontier; нативная проверка не выполнена. Stage 20H: общий граф для instancing, CPU MDI и Metal GPU ICB, точные receipt и бюджет батча; GPU-проверка не выполнена. Stage 20I: адаптивный бюджет по завершённым GPU-замерам вида и атомарный preflight replay; проверка не выполнена. Stage 20J: текущий кадр аналитического графа в canonical temporal, точный receiver replay и запрет старой истории; GPU-проверка не выполнена. Stage 20K: непрерывный переход baked/граф по физическому footprint и углу, общий луч и точные крайние режимы; GPU-проверка не выполнена. Stage 20L: история подтверждённых graph hit на той же сетке лучей и целочисленном ортографическом сдвиге, строгая глубина; GPU-проверка не выполнена. Stage 20M: целочисленный сдвиг rigid-объекта в локальной сетке лучей и точное совместное перемещение перспективной камеры и объекта; GPU-проверка не выполнена. Stage 20N: опциональная проверка ближайшего реального graph hit прошлого кадра по D32 и физическому расстоянию; GPU-проверка не выполнена. Stage 20N1: прямая проекция текущего graph hit в предыдущий кадр и проверка D32 выбранного текселя; GPU-проверка не выполнена. Stage 20N2: учёт потери точности обратной проекции, отказ при широком ortho depth и перспективный тест с физическим диапазоном; GPU-проверка не выполнена. Stage 20N3a: проверка фаз обоих кадров и целочисленная адресация нативной истории; GPU-проверка не выполнена. Stage 20O: аналитическое пересечение двух лучей в одном физическом чарте и проверка точки материала; интеграция истории и GPU-проверка открыты. Stage 20O1: сертификат фактически загруженного плоского чарта и повторное пересечение нативных лучей с проверкой обеих D32; рабочее накопление и GPU-проверка открыты. Stage 20O2: экспериментальное рабочее накопление PRISMA через независимые пересечения, ограниченный бюджет и строгую проверку обеих D32; GPU-проверка не выполнена. Stage 20O3: целочисленная адресация HDR и D32 истории графа, проверка маршрута и вспомогательной матрицы, нативный jitter-тест парных пересечений; GPU-проверка не выполнена. Stage 20O4: ротация разреженных пикселей и адаптивный бюджет 512–8192 по завершённым GPU-замерам камеры; GPU-проверка не выполнена. Stage 20O5: два независимых графа в одном проходе с общим бюджетом и ранжированием проекции чарта; GPU-проверка не выполнена. Stage 20P1: сертификат неплоской сетки треугольников, плавные нормали и эталонное восстановление нативных лучей; GPU-проверка не выполнена. Stage 20P2: экспериментальное накопление PRISMA на полном участке из одной/двух граней с проверкой уникальности и обеих D32; GPU-проверка не выполнена. Stage 20P3: полный участок из 3–16 граней, компактный UBO, однократное восстановление лучей и ограничение проверок граней; GPU-проверка не выполнена. Stage 20P4a: CPU BVH и формат виртуальной страницы до 128 граней. Stage 20P4b/c: ограниченный GPU-обход, кэш неизменяемых страниц и нативный тест 128 граней; GPU-проверка не выполнена. Stage 20P5a: точные сертификаты выбранных кластеров STRATA и отзыв устаревших residency-записей. Stage 20P5b: экспериментальная история стабильного CPU-кластера при изменении соседнего LOD и переносе индексов; GPU-проверка не выполнена. Stage 20N3: отдельная нативная история graph hit с jitter, точным соответствием цвета и D32 и проверкой фазы; GPU-проверка не выполнена. Проверяется сборка Metal принятия STRATA после интеграции с main. Проверяем порядок привязок Metal для непрямых вызовов.",
-          "textEn": "Adding validation and guarded saves for custom MACRO graphs over MCP. Check physical relief with Metal ICB at a resolution that resolves individual grains. Verify magnified shadows across mixed granular ground. Generate apple blade geometry, branched venation and mapped optical thickness for backlighting. Add a TerraWeave apple tree with MACRO bark and foliage. Profile the near-field particle shoulder on Metal. Verify grain placement on authored height and normal maps. Verify midrange trail pigmentation on metre-scale review cameras. Checking resolved M3 soil grains and ground-material diagnostics at grass roots. In progress: stable particle-based mixing of two materials on one surface. Validate gradual metric far defocus on shallow close-up surfaces and preserve the sharp focal centre. Deterministic grains, screen-space LOD, budgets and surface attachment. Stage 15C2a/b (in progress): verify sand demo microshadow stability. Actual draw-call tile demands, local projection and GPU gather of exact colour/provenance attachments into checked resolve. Live visibility pass and scene composition remain open. Checking distance-dependent sand tiers alongside wind-deformed materials. Verifying sand grain continuity at submillimetre camera heights. Checking particle-level soil/quartz mixing within the trail shoulder. Checking meadow mesh seams, root burial and close soil height detail. Verifying backlit grass against the physical solar disc and contact shadows on thin leaves at millimetre viewing distances. Extend the apple macro review to all ten TerraWeave botanical presets. Stage 20C (in progress): user-authored material microstructure through the existing Texture Graph, physical periodic chart scales, reusable leaf/grass/bark/fibre recipes and bounded native CPU/GPU texture generation. Live analytical graph intersection, thin-surface receiver parity and native acceptance remain open. Stage 20D: bounded analytic scalar closure and positive ray search; ordinary renderer attachment remains pending. Stage 20E: immutable material/chart provenance, bounded source cache, selected CPU draw candidate and standalone PBR injection; native pipeline activation and GPU acceptance pending. Stage 20F: opt-in native PSO, exact local replay and view budget; physical HDR/D32 acceptance authored, not run. Stage 20G: certified portable CPU and guarded Vulkan GPU-selected graph frontiers, physical scale admission; native acceptance not run. Stage 20H: homogeneous graph instancing/CPU MDI/Metal GPU ICB and member budgets; native acceptance authored, not run. Stage 20I: completed-view GPU pressure admission and whole-tile ray budget preflight; native acceptance not run. Stage 20J: current-only canonical graph receivers and exact replay; native validation not run. Stage 20K: continuous same-chart footprint/angle graph transition and matched native endpoints; native acceptance not run. Stage 20L: labelled graph history on certified native ray grids and integer orthographic pan; native validation not run. Stage 20M: material-local integer orthographic receiver translation and exact perspective co-translation; native validation not run. Stage 20N: opt-in bounded previous native full-hit point matching with strict D32 and metric uncertainty; native validation not run. Stage 20N1: direct native hit reprojection and previous-texel D32 oracle; native validation not run. Stage 20N2: cancellation-aware inverse projection and moving perspective/wide-ortho native fixtures; native validation not run. Stage 20N3a: complete native jitter frame admission and exact integer Y addressing; native validation not run. Stage 20O: bounded paired analytical graph roots and material-local point comparison; native validation and renderer integration pending. Stage 20O1: uploaded planar chart provenance and native-ray/depth reference consumer; production history consumption and native validation pending. Stage 20O2: opt-in production graph-specialized PRISMA paired planar history with bounded sites; native validation not run. Stage 20O3: exact integer HDR/packed depth history slots, paired route and auxiliary mapping validation, paired native-jitter fixture authored; native validation not run. Stage 20O4: opt-in rotating paired sites with a completed-view adaptive 512–8192 ceiling; native validation not run. Stage 20O5: two independent paired graph sources in one pass sharing a global site schedule, projected-chart ranking; native validation not run. Stage 20P1: bounded indexed triangle patch certificate and smooth-normal native-ray reference; native validation not run. Stage 20P2: opt-in production paired resolve for complete one/two-face patches with unique face and independent D32 checks; native validation not run. Stage 20P3: complete 3–16-face compact UBO resolve with reused raster bases and bounded competitor tests; native validation not run. Stage 20P4a: CPU BVH and GPU-ready page up to 128 faces. Stage 20P4b/c: guarded GPU traversal, immutable fenced pages and 128-face native fixture authored; native validation not run. Stage 20P5a: exact selected STRATA node certificate publication with residency epoch revocation; standalone CPU lookup PASS. Stage 20P5b: strict stable CPU cluster paired history across streaming relocation and sibling LOD changes; native validation not run. Stage 20N3: native jitter graph-hit provenance, exact HDR/D32 texel slots and prior-phase validation; native validation not run. Validate Metal resource ordering for indirect draws."
+          "text": "Шестнадцать процедурных поверхностей MACRO и собственные графы микроструктуры через существующий Texture Graph с сохранением в проекте. На Mac все шестнадцать шаблонов собраны и проверены на Metal, в том числе через GPU ICB; есть девять кадров Metal и микроскоп материалов в WebGL.",
+          "textEn": "Sixteen MACRO procedural surfaces and custom microstructure graphs through the existing Texture Graph, saved in the project. On Mac all sixteen templates compiled and were checked on Metal, including the GPU ICB path; nine Metal captures and a WebGL material microscope show them.",
+          "date": "2026-12-04",
+          "target": null
+        },
+        {
+          "id": "macro-graph-intersection",
+          "status": "in-progress",
+          "target": null,
+          "title": "MACRO: аналитическое пересечение графов с лучом",
+          "titleEn": "MACRO: analytic graph ray intersection",
+          "text": "Графы микроструктуры пересекаются с лучом прямо при рендеринге, с историей кадров PRISMA и привязкой к кластерам STRATA. Код в main включается отдельно; проверка на GPU ещё впереди.",
+          "textEn": "Microstructure graphs are intersected with the view ray at render time, with PRISMA frame history and STRATA cluster binding. The code is in main behind an opt-in switch; GPU validation is still ahead."
         },
         {
           "status": "done",
@@ -4923,8 +4991,8 @@
           "date": "2026-12-05",
           "title": "Огромные числа, форматирование и слои престижа",
           "titleEn": "Huge numbers, number formatting and prestige layers",
-          "text": "Дробные числа с мантиссой и порядком далеко за пределами int64, подписи K/M/B, научная и инженерная запись с учётом языка, граф слоёв престижа: сброс оставляет выбранные слои и значения.",
-          "textEn": "Fractional numbers with a mantissa and exponent far beyond int64, K/M/B suffixes, scientific and engineering notation per language, and a prestige layer graph: a reset keeps the chosen layers and values."
+          "text": "Дробные числа с мантиссой и порядком далеко за пределами int64, подписи K/M/B, научная и инженерная запись с учётом языка, граф слоёв престижа: сброс оставляет выбранные слои и значения. Это уже в main, тесты библиотек, LiveOps и MCP проходят на Mac. Остаётся живая проверка панели Balance в Studio и замер времени.",
+          "textEn": "Fractional numbers with a mantissa and exponent far beyond int64, K/M/B suffixes, scientific and engineering notation per language, and a prestige layer graph: a reset keeps the chosen layers and values. This is in main, and the library, LiveOps and MCP tests pass on Mac. A live check of the Studio Balance panel and a timing measurement remain."
         },
         {
           "id": "vehicle-suspension-surfaces",

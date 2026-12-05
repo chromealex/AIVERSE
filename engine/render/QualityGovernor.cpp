@@ -13,24 +13,39 @@ constexpr double kCooldown = 4.0;      // after a change, let the new tier settl
 constexpr double kRecover = 30.0;      // fast this long -> give one step back
 } // namespace
 
-void QualityGovernor::reset(int shadows, int lights) {
+void QualityGovernor::reset(int shadows, int lights, int materials) {
     shadows_ = startShadows_ = shadows;
     lights_ = startLights_ = lights;
-    down_ = ups_ = frames_ = windowFrames_ = windowSlow_ = slowWindows_ = 0;
+    materials_ = startMaterials_ = materials < 0 ? -1 : std::min(materials, 2);
+    down_ = ups_ = frames_ = windowFrames_ = windowSlow_ = slowWindows_ = longRun_ = 0;
     windowTime_ = sinceChange_ = fastTime_ = 0;
     bestMs_ = 1e9f;
-    locked_ = false;
+    windowMeanMs_ = beforeStepMs_ = gainPct_ = 0;
+    locked_ = gainPending_ = gainMeasured_ = lastDown_ = false;
     const char* off = std::getenv("AIVERSE_ADAPTIVE");
     disabled_ = off && (std::strcmp(off, "off") == 0 || std::strcmp(off, "0") == 0);
     const char* fake = std::getenv("AIVERSE_ADAPTIVE_FAKE_MS");
     fakeMs_ = fake ? float(std::atof(fake)) : 0.0f;
+    const char* minFps = std::getenv("AIVERSE_ADAPTIVE_MIN_FPS");
+    envMinFps_ = minFps && *minFps ? float(std::atof(minFps)) : -1.0f;
+    setMinFps(minFps_);
+}
+
+void QualityGovernor::setMinFps(float fps) {
+    minFps_ = std::clamp(std::isfinite(fps) ? fps : kDefaultMinFps, 0.0f, 120.0f);
+    const float applied = envMinFps_ >= 0 ? std::min(envMinFps_, 120.0f) : minFps_;   // testing override wins
+    absoluteMs_ = applied > 0 ? 1000.0f / applied * kFrameJitter : 0.0f;
 }
 
 bool QualityGovernor::stepDown() {
-    // cheapest visual loss first; per-pixel lights and big shadow maps are the expensive bits
+    // cheapest visual loss first; per-pixel lights and big shadow maps are the expensive bits. The top tier of
+    // each goes before any goes to low. Materials (normal maps, terrain splat tier, shader graphs) come before low
+    // shadows / lights where they are managed: on a fill-rate bound phone they are what the frame waits for.
     if (lights_ == 3) lights_ = 2;
     else if (shadows_ == 3) shadows_ = 2;
+    else if (materials_ == 2) materials_ = 1;
     else if (shadows_ == 2) shadows_ = 1;
+    else if (materials_ == 1) materials_ = 0;
     else if (lights_ == 2) lights_ = 1;
     // shadows stay on (low): without them the world looks flat, and they rarely are what a frame is waiting for
     // lights stay on (low) as well: a night city without headlights and street lamps is unreadable
@@ -40,11 +55,11 @@ bool QualityGovernor::stepDown() {
 }
 
 bool QualityGovernor::stepUp() {
-    // reverse order, never above where the match started
-    if (lights_ < 1 && startLights_ >= 1) lights_ = 1;
-    else if (shadows_ < 1 && startShadows_ >= 1) shadows_ = 1;
-    else if (lights_ < 2 && startLights_ >= 2) lights_ = 2;
+    // exact reverse of stepDown, never above where the match started
+    if (lights_ < 2 && startLights_ >= 2) lights_ = 2;
+    else if (materials_ >= 0 && materials_ < 1 && startMaterials_ >= 1) materials_ = 1;
     else if (shadows_ < 2 && startShadows_ >= 2) shadows_ = 2;
+    else if (materials_ >= 0 && materials_ < 2 && startMaterials_ >= 2) materials_ = 2;
     else if (shadows_ < 3 && startShadows_ >= 3) shadows_ = 3;
     else if (lights_ < 3 && startLights_ >= 3) lights_ = 3;
     else return false;
@@ -62,22 +77,38 @@ bool QualityGovernor::update(double dt) {
     longRun_ = longFrame ? longRun_ + 1 : 0;
     if (longFrame && longRun_ < 3) return false;
     if (!longFrame) bestMs_ = std::min(bestMs_, std::max(ms, 6.0f));
-    const float slowMs = std::max(bestMs_ * 1.35f, 18.0f);
+    // relative: slower than this device was at its best; absolute: under the minimum frame rate on any device (a
+    // device that is slow from its first frame has a slow best frame, so the relative bound alone never fires there)
+    const float relativeMs = std::max(bestMs_ * 1.35f, 18.0f);
+    const float slowMs = absoluteMs_ > 0 ? std::min(relativeMs, absoluteMs_) : relativeMs;
     sinceChange_ += dt;
     windowTime_ += dt;
+    windowFrameMs_ += ms;
     ++windowFrames_;
     if (longFrame || ms > slowMs) ++windowSlow_;
     if (windowTime_ < kWindow) return false;
 
     const float slowShare = float(windowSlow_) / float(std::max(windowFrames_, 1));
-    windowTime_ = 0; windowFrames_ = windowSlow_ = 0;
+    windowMeanMs_ = float(windowFrameMs_ / double(std::max(windowFrames_, 1)));
+    windowTime_ = windowFrameMs_ = 0; windowFrames_ = windowSlow_ = 0;
     if (sinceChange_ < kCooldown) return false;
+    if (gainPending_) {   // the first settled window after a step down: what did it bring?
+        gainPct_ = beforeStepMs_ > 0 ? (beforeStepMs_ - windowMeanMs_) / beforeStepMs_ * 100.0f : 0.0f;
+        gainPending_ = false; gainMeasured_ = true;
+    }
     slowWindows_ = slowShare > 0.5f ? slowWindows_ + 1 : 0;
     fastTime_ = slowShare < 0.03f ? fastTime_ + kWindow : 0;
-    if (slowWindows_ >= 2 && stepDown()) { slowWindows_ = 0; sinceChange_ = 0; fastTime_ = 0; return true; }
+    if (slowWindows_ >= 2 && stepDown()) {
+        slowWindows_ = 0; sinceChange_ = 0; fastTime_ = 0;
+        beforeStepMs_ = windowMeanMs_; gainPending_ = true; lastDown_ = true;
+        return true;
+    }
     // a step back after a long smooth stretch (the heavy fight is over); each further one waits twice as long, so a
     // borderline device does not oscillate, yet a busy minute does not cost the rest of the session
-    if (down_ > ups_ && fastTime_ >= kRecover * double(1 << std::min(ups_, 4)) && stepUp()) { sinceChange_ = 0; fastTime_ = 0; return true; }
+    if (down_ > ups_ && fastTime_ >= kRecover * double(1 << std::min(ups_, 4)) && stepUp()) {
+        sinceChange_ = 0; fastTime_ = 0; gainPending_ = false; lastDown_ = false;
+        return true;
+    }
     return false;
 }
 

@@ -47,6 +47,7 @@ Do all of this in the same commit as the devlog entry.
 | A guide or format that game developers read | `site/docs.json` entry; update `docs/ru/` and `docs/en/` translations of that doc in the same commit |
 | A tagged release (integrator) | top of `docs/devlog/releases.json` with a frame (`media`) on every visible highlight; `release` of the systems it ships |
 | Interface strings of the site | `site/i18n/ru.json` and `site/i18n/en.json` |
+| Header menu or footer links | only `site/_layout.html` (+ keys in all nine `site/i18n/*.json`): every page, the static `index.html`/`devlog.html` included, takes the header and the one footer from it; `build.py check` fails on a page with its own footer |
 
 A system can appear in several places: main-page card, `system-<id>.html`, its devblog,
 `roadmap.html`, the docs pages and releases. Update every place your change makes stale, not
