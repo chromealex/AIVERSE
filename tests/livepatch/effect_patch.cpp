@@ -1,6 +1,7 @@
 #include "engine/livepatch/EffectPatch.h"
 #include "engine/fx/ParticleSystem.h"
 #include "engine/fx/SpectraFxGpuBillboardRenderer.h"
+#include "engine/fx/SpectraGpuVolumeRenderer.h"
 #include <cstdlib>
 #include <iostream>
 
@@ -25,6 +26,23 @@ int main() {
     check(!parseGpuEffectAddress("gpu-effect:01"));
     check(!parseGpuEffectAddress("gpu-effect:18446744073709551616"));
     check(!parseGpuEffectAddress("gpu-effect:12:1"));
+    check(parseVolumeEffectAddress("volume-effect:123")==123);
+    check(!parseVolumeEffectAddress("volume-effect:0"));
+    check(!parseVolumeEffectAddress("volume-effect:01"));
+    check(!parseVolumeEffectAddress("gpu-effect:123"));
+    using namespace aiverse::spectra::volume;
+    Material authored,composed;
+    authored.emberIntensity=2.f;
+    LiveFxAppearance optical{{.5f,.25f,1.f,.5f},1.f};
+    check(composeLiveVolumeMaterial(authored,optical,composed));
+    check(composed.smokeColor.x==authored.smokeColor.x*.5f&&composed.fireColor.y==authored.fireColor.y*.25f);
+    check(composed.extinction==authored.extinction*.5f&&composed.emission==authored.emission*.5f&&composed.emberIntensity==1.f);
+    check(composed.emissionThreshold==authored.emissionThreshold&&authored.emberIntensity==2.f);
+    optical.size=2.f;
+    check(!composeLiveVolumeMaterial(authored,optical,composed));
+    optical.size=1.f;optical.tint[3]=0.f;
+    check(composeLiveVolumeMaterial(authored,optical,composed)&&composed.extinction==0.f&&composed.emission==0.f&&composed.emberIntensity==0.f);
+    check(composeLiveVolumeMaterial(authored,{},composed)&&composed.extinction==authored.extinction&&composed.fireColor.x==authored.fireColor.x);
     LiveGpuFxAppearanceState gpuA,gpuB;
     gpuA.activate();gpuB.activate();
     const auto pub=gpuA.publication();

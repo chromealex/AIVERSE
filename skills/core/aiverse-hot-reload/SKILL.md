@@ -45,3 +45,7 @@ Use engine/livepatch/EffectPatch.h and existing ParticleSystem liveAppearanceTar
 
 ### Dedicated GPU/twin billboard LivePatch
 Use gpu-effect:PUBLICATION from MARKUP, matching payload publication. Dedicated SpectraFxHybridEmitter owns render-only state; SpectraFxHybridPlayback resolves current owners, not cue keys. Use existing Effect adapter and paused owner transaction. Do not edit authored config, particles, shared GPU pools or renderer resources. Reject crystals, volumes, suspended/empty/retired owners and invalid composed radius. Stop/fallback invalidates publication; rollback requires next version. See docs/livepatch.md Stage 9. Native acceptance and catalog verification pending.
+
+
+### Independent gas volume LivePatch
+Use volume-effect:PUBLICATION from MARKUP and exact matching payload identity; size must equal 1. VolumeInstance owns optical override, SceneVolumeWorld resolves resident independent gas volumes, renderer composes material without changing gas grid or sources. Do not edit shared material or replace volumes for appearance-only correction. Coupled particle graphs excluded. Reset invalidates publication. See LivePatch Stage 10. Native acceptance and catalog verification pending.

@@ -114,3 +114,7 @@ Fixture covers role and session isolation, persistence, duplicate IDs, patch env
 
 ## Stage 10 — Dedicated GPU billboard Effect proposals
 MARKUP exports gpu-effect:PUBLICATION for dedicated GPU/twin playback owners; exact publication must match candidate. Existing auth, preview, accept/rollback and receipt apply. No shared GPU pool, crystal, graph or volume edits. See LivePatch Stage 9. Native acceptance pending.
+
+
+## Stage 11 — Independent gas volume Effect proposals
+MARKUP exports volume-effect:PUBLICATION with exact identity, cell count and optical tint/opacity. Size must equal 1. Only published independent gas volumes; no grid or coupled particle mutation. Same authenticated local preview/rollback. Shared pool per-source appearance remains pending. See LivePatch Stage 10.

@@ -126,6 +126,13 @@ public:
     bool publishGpuLiveAppearance(uint64_t publication,uint64_t version,const fx::LiveFxAppearance& value) {
         return gpuPlayback_&&gpuPlayback_->publishLiveAppearance(publication,version,value);
     }
+    std::vector<fx::LiveFxTarget> volumeLiveAppearanceTargets() const {return graphVolumes_.liveAppearanceTargets();}
+    std::optional<fx::LiveFxTarget> volumeLiveAppearanceTarget(uint64_t publication) const {
+        return graphVolumes_.liveAppearanceTarget(publication);
+    }
+    bool publishVolumeLiveAppearance(uint64_t publication,uint64_t version,const fx::LiveFxAppearance& value) {
+        return graphVolumes_.publishLiveAppearance(publication,version,value);
+    }
     // This host owns particle GPU buffers/atlas AND separate sprite cache.
     // The particle batches only borrow sprite textures from this cache.
     render::GpuOwnedMemoryStats ownedGpuMemoryStats() const {

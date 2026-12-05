@@ -146,7 +146,7 @@ KERNEL_BEGIN
             incident+=u.pointColor[l].xyz*(u.pointColor[l].w*falloff*phase(dot(dir,lightDir),u.controls.w)*atten);
         }
         float ember=max(0.0f,emberSample(p)-0.999f)*1000.0f*u.limits.w*min(1.0f,max(0.0f,field.x))*ds;
-        radiance+=trans*(u.smoke.xyz*incident*opacity+u.fire.xyz*(heat*integral)+float3(8.0f,1.4f,0.15f)*ember);
+        radiance+=trans*(u.smoke.xyz*incident*opacity+u.fire.xyz*(heat*integral)+float3(8.0f,1.4f,0.15f)*float3(u.camera.w,u.sunColor.w,u.detailOffset.w)*ember);
         trans*=tr;
     }
     WRITE_COLOR(id,float4(clamp(background.rgb*trans+radiance,float3(0.0f),float3(65504.0f)),background.a));

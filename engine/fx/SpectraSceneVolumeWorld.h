@@ -49,7 +49,7 @@ public:
             error_="Volume impulse rejected";return false;
         }
         renderer_.shutdown();grid_=std::move(next);asset_=std::move(placed);settings_=std::move(lighting);
-        anchor_=anchor;deposits_.clear();error_.clear();return true;
+        anchor_=anchor;deposits_.clear();liveAppearance_.activate();error_.clear();return true;
     }
     // A trail moves injection and lights within the original grid. Follow carries the whole field.
     bool follow(float3 anchor){
@@ -71,7 +71,7 @@ public:
         for(size_t i=0;i<asset_.lights.size();++i)settings_.pointLights[i].position=asset_.lights[i].position;
         anchor_=anchor;return true;
     }
-    void shutdown(){renderer_.shutdown();grid_.reset();asset_={};settings_={};deposits_.clear();error_.clear();}
+    void shutdown(){liveAppearance_.reset();renderer_.shutdown();grid_.reset();asset_={};settings_={};deposits_.clear();error_.clear();}
     bool step(){
         if(!grid_){error_="No volume";return false;}
         auto sources=asset_.sources;
@@ -81,7 +81,7 @@ public:
     }
     bool clear(bool retrigger){
         if(!grid_||!grid_->clear()){error_=grid_?grid_->error():"No volume";return false;}
-        deposits_.clear();
+        deposits_.clear();liveAppearance_.activate();
         return !retrigger||!asset_.impulse||trigger();
     }
     bool trigger(){return grid_&&asset_.impulse&&(grid_->impulsePending()||grid_->queueImpulse(*asset_.impulse,asset_.impulseSeconds));}
@@ -122,15 +122,31 @@ public:
     GpuGasGrid* grid(){return grid_.get();}
     gfx::TextureHandle draw(gfx::Device& d,const render::PostFrame& f,gfx::TextureHandle color,gfx::TextureHandle depth){
         if(!published())return {};
-        auto out=renderer_.draw(d,*grid_,f,color,depth,asset_.material,settings_);
+        Material material;
+        const auto& value=liveAppearance_.value();
+        if(!composeLiveVolumeMaterial(asset_.material,value,material))return {};
+        auto out=renderer_.draw(d,*grid_,f,color,depth,material,settings_,
+                                {value.tint[0],value.tint[1],value.tint[2]});
         if(!out.valid())error_=renderer_.error();
         return out;
+    }
+    std::optional<fx::LiveFxTarget> liveAppearanceTarget(const std::string& name) const {
+        if(!published()||!liveAppearance_.publication())return {};
+        const auto d=asset_.simulation.dimension;
+        return fx::LiveFxTarget{-1,liveAppearance_.publication(),liveAppearance_.version(),
+                                liveAppearance_.value(),0,name,d*d*d};
+    }
+    bool publishLiveAppearance(uint64_t publication,uint64_t version,const fx::LiveFxAppearance& value) {
+        Material composed;
+        return published()&&composeLiveVolumeMaterial(asset_.material,value,composed)&&
+               liveAppearance_.publish(publication,version,value);
     }
     bool setRenderSettings(const RenderSettings& settings){if(!settings.valid())return false;settings_=settings;return true;}
 private:
     std::unique_ptr<GpuGasGrid> grid_;
     GpuVolumeRenderer renderer_;
     Asset asset_;
+    fx::LiveGpuFxAppearanceState liveAppearance_{};
     std::vector<Source> deposits_;
     RenderSettings settings_;
     float3 anchor_{};
@@ -203,6 +219,26 @@ public:
             }
             entries_.emplace(id,Entry{row->effect,row->revision,0,std::move(instance),std::move(particles),coupling,false,row->scale,row->hybrid&&row->hybrid->particleDepthAware});
         }
+    }
+    // Only independent gas volumes: coupled particle graphs are separate
+    // presentation owners and are intentionally excluded from this target list.
+    std::vector<fx::LiveFxTarget> liveAppearanceTargets() const {
+        std::vector<fx::LiveFxTarget> result;
+        for(const auto& [id,e]:entries_)if(!e.particles&&!e.failed)
+            if(auto t=e.instance->liveAppearanceTarget(e.effect))result.push_back(std::move(*t));
+        return result;
+    }
+    std::optional<fx::LiveFxTarget> liveAppearanceTarget(uint64_t publication) const {
+        if(!publication)return {};
+        for(const auto& [id,e]:entries_)if(!e.particles&&!e.failed)
+            if(auto t=e.instance->liveAppearanceTarget(e.effect);t&&t->publication==publication)return t;
+        return {};
+    }
+    bool publishLiveAppearance(uint64_t publication,uint64_t version,const fx::LiveFxAppearance& value) {
+        if(!publication)return false;
+        for(auto& [id,e]:entries_)if(!e.particles&&!e.failed)
+            if(e.instance->publishLiveAppearance(publication,version,value))return true;
+        return false;
     }
     // Explicit world-space particle deposit into a named resident volume.
     bool deposit(const std::string& identity,const Source& source){

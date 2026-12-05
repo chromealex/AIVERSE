@@ -25,8 +25,9 @@ struct LiveFxTarget {
     LiveFxAppearance appearance;
     std::uint32_t particles=0;
     std::string name;
+    std::uint32_t cells=0; // gas volume targets; never a particle count
 };
-// Dedicated owner identity, never reused across playback recreation.
+// Independent GPU presentation owner identity, never reused across host recreation.
 class LiveGpuFxAppearanceState {
 public:
     void activate() noexcept {

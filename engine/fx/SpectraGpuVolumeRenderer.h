@@ -2,6 +2,7 @@
 // Device outlives renderer and grid. No framebuffer postprocess ownership.
 #pragma once
 #include "SpectraGpuVolumeGrid.h"
+#include "FxLiveAppearance.h"
 #include "SpectraVolumeRenderShaders.h"
 #include "engine/render/Renderer3D.h"
 #include <array>
@@ -37,6 +38,18 @@ static_assert(sizeof(VolumeRenderUniforms)==352);
 inline bool supportsVolumeRender(const gfx::Device& d){
     return supportsGpuVolume(d)&&d.supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D);
 }
+// Volume bounds and cell size are simulation state; only optical properties
+// are eligible for a live appearance override.
+inline bool composeLiveVolumeMaterial(const Material& base,const fx::LiveFxAppearance& value,
+                                      Material& out) noexcept {
+    if(!base.valid()||!value.valid()||value.size!=1.f)return false;
+    auto next=base;
+    next.smokeColor={base.smokeColor.x*value.tint[0],base.smokeColor.y*value.tint[1],base.smokeColor.z*value.tint[2]};
+    next.fireColor={base.fireColor.x*value.tint[0],base.fireColor.y*value.tint[1],base.fireColor.z*value.tint[2]};
+    next.extinction*=value.tint[3];next.emission*=value.tint[3];next.emberIntensity*=value.tint[3];
+    if(!next.valid())return false;
+    out=next;return true;
+}
 class GpuVolumeRenderer final {
 public:
     GpuVolumeRenderer()=default;
@@ -59,10 +72,11 @@ public:
     // before the next write. A rejected render returns an invalid handle.
     gfx::TextureHandle draw(gfx::Device& d,GpuGasGrid& grid,const render::PostFrame& f,
             gfx::TextureHandle scene,gfx::TextureHandle depth,const Material& material,
-            const RenderSettings& settings={}){
+            const RenderSettings& settings={},render::float3 emberTint={1,1,1}){
         error_.clear();
         if(!supportsVolumeRender(d)||!d.gpuHealthy()||!d.canUpdateSharedBuffers()||!d.gpuSubmissionFence()||
-           (device_&&device_!=&d)||!material.valid()||!settings.valid()||f.width<=0||f.height<=0||
+           (device_&&device_!=&d)||!material.valid()||!settings.valid()||!between(emberTint.x,0,1)||
+           !between(emberTint.y,0,1)||!between(emberTint.z,0,1)||f.width<=0||f.height<=0||
            uint64_t(f.width)*uint64_t(f.height)>4194304ull||f.width>4096||f.height>4096)
             return fail("Unsupported or invalid HDR volume render request");
         gfx::TextureInfo sc{},dp{};
@@ -84,16 +98,16 @@ public:
            !between(f.lighting.sunIntensity,0,100))return fail("Invalid scene sun");
         u.meta={uint32_t(f.width),uint32_t(f.height),view.dimension,settings.steps};
         u.domain={view.origin.x,view.origin.y,view.origin.z,view.cellSize};
-        u.camera={d.info().renderTargetFlipY?1.f:0.f,d.info().clipDepthZeroToOne?1.f:2.f,settings.maxDistance,0};
+        u.camera={d.info().renderTargetFlipY?1.f:0.f,d.info().clipDepthZeroToOne?1.f:2.f,settings.maxDistance,emberTint.x};
         u.smoke={material.smokeColor.x,material.smokeColor.y,material.smokeColor.z,material.extinction};
         u.fire={material.fireColor.x,material.fireColor.y,material.fireColor.z,material.emission};
         const auto offset=material.smokeDetailVelocity*(float(view.tick)*kTick);
-        u.detailOffset={offset.x,offset.y,offset.z,0};
+        u.detailOffset={offset.x,offset.y,offset.z,emberTint.z};
         u.controls={material.emissionThreshold,settings.ambient,settings.shadowDistance,settings.anisotropy};
         const bool sunValid=render::length(f.lighting.sunDir)>1e-6f;
         const auto sun=sunValid?render::normalize(f.lighting.sunDir):float3{};
         u.sun={sun.x,sun.y,sun.z,sunValid?f.lighting.sunIntensity:0.f};
-        u.sunColor={std::max(0.f,f.lighting.sunColor.x),std::max(0.f,f.lighting.sunColor.y),std::max(0.f,f.lighting.sunColor.z),0};
+        u.sunColor={std::max(0.f,f.lighting.sunColor.x),std::max(0.f,f.lighting.sunColor.y),std::max(0.f,f.lighting.sunColor.z),emberTint.y};
         u.limits={float(settings.shadowSteps),float(settings.pointLights.size()),material.smokeDetail,material.emberIntensity};
         for(size_t i=0;i<settings.pointLights.size();++i){
             const auto& l=settings.pointLights[i];

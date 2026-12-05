@@ -1965,7 +1965,9 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
             [this](int id,const livepatch::EffectCandidate& candidate){
                 return prepareLivePatchEffect(id,candidate);
             },[this](uint64_t publication,const livepatch::EffectCandidate& candidate){
-                return prepareLivePatchEffect(publication,candidate,true);
+                return prepareLivePatchEffect(publication,candidate,livepatch::EffectOwner::Gpu);
+            },[this](uint64_t publication,const livepatch::EffectCandidate& candidate){
+                return prepareLivePatchEffect(publication,candidate,livepatch::EffectOwner::Volume);
             });
 #endif
     if(kind!=livepatch::Kind::Material)return {};
@@ -1983,17 +1985,19 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
         });
 }
 std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchEffect(
-        uint64_t id,const livepatch::EffectCandidate& candidate,bool gpu) {
+        uint64_t id,const livepatch::EffectCandidate& candidate,livepatch::EffectOwner kind) {
 #if defined(AIVERSE_CLIENT_NO_FX)
-    (void)id;(void)candidate;(void)gpu;return {};
+    (void)id;(void)candidate;(void)kind;return {};
 #else
     using namespace livepatch;
     if(!canRenderPausedPresentation()||!dev_||!dev_->gpuHealthy()||
        !gpuDeviceLease_.validFor(*dev_)||runtimeTextureTask_||livePatchAppearanceActive_)return {};
-    if(!gpu&&id>65535)return {};
-    if(gpu&&id!=candidate.publication)return {};
-    const auto old=gpu?fx_.gpuLiveAppearanceTarget(id):fx_.particles().liveAppearanceTarget(int(id));
-    if(!old||!old->particles||old->publication!=candidate.publication||
+    if(kind==EffectOwner::Cpu&&id>65535)return {};
+    if(kind!=EffectOwner::Cpu&&id!=candidate.publication)return {};
+    if(kind==EffectOwner::Volume&&candidate.appearance.size!=1.f)return {};
+    const auto old=kind==EffectOwner::Volume?fx_.volumeLiveAppearanceTarget(id):
+        kind==EffectOwner::Gpu?fx_.gpuLiveAppearanceTarget(id):fx_.particles().liveAppearanceTarget(int(id));
+    if(!old||(!old->particles&&!old->cells)||old->publication!=candidate.publication||
        old->version!=candidate.version||old->version>UINT64_MAX-2)return {};
     auto* const owner=sim_.get();
     const auto tick=owner->tick();
@@ -2003,15 +2007,17 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchEffect(
     };
     auto transaction=std::make_unique<TexturePreparation>(
         [safe]{return safe()?Preparation::Ready:Preparation::Failed;},
-        [this,id,candidate,safe,gpu] {
+        [this,id,candidate,safe,kind] {
             if(!safe())return Mutation::Unchanged;
-            const bool ok=gpu?fx_.publishGpuLiveAppearance(id,candidate.version,candidate.appearance):
+            const bool ok=kind==EffectOwner::Volume?fx_.publishVolumeLiveAppearance(id,candidate.version,candidate.appearance):
+                kind==EffectOwner::Gpu?fx_.publishGpuLiveAppearance(id,candidate.version,candidate.appearance):
                 fx_.particles().publishLiveAppearance(int(id),candidate.publication,candidate.version,candidate.appearance);
             return ok?Mutation::Done:Mutation::Unchanged;
         },
-        [this,id,old=*old,safe,gpu] {
+        [this,id,old=*old,safe,kind] {
             if(!safe())return Mutation::Unchanged;
-            const bool ok=gpu?fx_.publishGpuLiveAppearance(id,old.version+1,old.appearance):
+            const bool ok=kind==EffectOwner::Volume?fx_.publishVolumeLiveAppearance(id,old.version+1,old.appearance):
+                kind==EffectOwner::Gpu?fx_.publishGpuLiveAppearance(id,old.version+1,old.appearance):
                 fx_.particles().publishLiveAppearance(int(id),old.publication,old.version+1,old.appearance);
             return ok?Mutation::Done:Mutation::Unchanged;
         },
@@ -2255,21 +2261,26 @@ std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,con
 #if !defined(AIVERSE_CLIENT_NO_FX)
     const auto effects=fx_.particles().liveAppearanceTargets();
     const auto gpuEffects=fx_.gpuLiveAppearanceTargets();
-    auto appendEffect=[&](const fx::LiveFxTarget& effect,bool gpu) {
+    const auto volumeEffects=fx_.volumeLiveAppearanceTargets();
+    auto appendEffect=[&](const fx::LiveFxTarget& effect,livepatch::EffectOwner kind) {
         Json row=Json::object();row.set("publication",Json::string(std::to_string(effect.publication)));
         row.set("version",Json::string(std::to_string(effect.version)));
         row.set("name",Json::string(effect.name.substr(0,128)));
-        row.set("particles",Json::number(int64_t(effect.particles)));
+        if(kind==livepatch::EffectOwner::Volume)row.set("cells",Json::number(int64_t(effect.cells)));
+        else row.set("particles",Json::number(int64_t(effect.particles)));
         Json tint=Json::array();for(float x:effect.appearance.tint)tint.push(Json::number(double(x),6));
         row.set("tint",std::move(tint));row.set("size",Json::number(double(effect.appearance.size),6));
-        const auto address=gpu?"gpu-effect:"+std::to_string(effect.publication):"effect:"+std::to_string(effect.effect);
+        const auto address=kind==livepatch::EffectOwner::Volume?"volume-effect:"+std::to_string(effect.publication):
+            kind==livepatch::EffectOwner::Gpu?"gpu-effect:"+std::to_string(effect.publication):"effect:"+std::to_string(effect.effect);
         out+=address+" "+row.dump(-1)+"\n";
         ++count;
     };
     if(!effects.empty())out+="\nLivePatch Effect targets (active CPU billboards; whole effect, not region or visibility certified):\n";
-    for(const auto& effect:effects)appendEffect(effect,false);
+    for(const auto& effect:effects)appendEffect(effect,livepatch::EffectOwner::Cpu);
     if(!gpuEffects.empty())out+="\nLivePatch dedicated GPU/twin billboard targets (not region or visibility certified):\n";
-    for(const auto& effect:gpuEffects)appendEffect(effect,true);
+    for(const auto& effect:gpuEffects)appendEffect(effect,livepatch::EffectOwner::Gpu);
+    if(!volumeEffects.empty())out+="\nLivePatch independent gas volumes (optical tint/opacity, size must equal 1; visibility not certified):\n";
+    for(const auto& effect:volumeEffects)appendEffect(effect,livepatch::EffectOwner::Volume);
 #endif
     if(!count)return {};
     return out;

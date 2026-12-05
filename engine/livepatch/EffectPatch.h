@@ -14,14 +14,21 @@ inline std::optional<int> parseEffectAddress(std::string_view s) noexcept {
     if(r.ec!=std::errc{}||r.ptr!=s.data()+s.size()||n>65535)return {};
     return int(n);
 }
-inline std::optional<uint64_t> parseGpuEffectAddress(std::string_view s) noexcept {
-    if(!s.starts_with("gpu-effect:"))return {};
-    s.remove_prefix(11);
+inline std::optional<uint64_t> parsePublishedEffectAddress(std::string_view s,std::string_view prefix) noexcept {
+    if(!s.starts_with(prefix))return {};
+    s.remove_prefix(prefix.size());
     if(s.empty()||s.size()>20||s.front()=='0')return {};
     uint64_t n=0;const auto r=std::from_chars(s.data(),s.data()+s.size(),n);
     if(r.ec!=std::errc{}||r.ptr!=s.data()+s.size()||!n)return {};
     return n;
 }
+inline std::optional<uint64_t> parseGpuEffectAddress(std::string_view s) noexcept {
+    return parsePublishedEffectAddress(s,"gpu-effect:");
+}
+inline std::optional<uint64_t> parseVolumeEffectAddress(std::string_view s) noexcept {
+    return parsePublishedEffectAddress(s,"volume-effect:");
+}
+enum class EffectOwner { Cpu, Gpu, Volume };
 struct EffectCandidate {
     uint64_t publication=0,version=0;
     fx::LiveFxAppearance appearance;
@@ -53,9 +60,10 @@ class EffectAdapter final : public Adapter {
 public:
     using Begin=std::function<std::unique_ptr<PreparedPatch>(int,const EffectCandidate&)>;
     using BeginGpu=std::function<std::unique_ptr<PreparedPatch>(uint64_t,const EffectCandidate&)>;
-    explicit EffectAdapter(Begin begin,BeginGpu gpu={}):begin_(std::move(begin)),gpu_(std::move(gpu)){}
+    explicit EffectAdapter(Begin begin,BeginGpu gpu={},BeginGpu volume={}):begin_(std::move(begin)),gpu_(std::move(gpu)),volume_(std::move(volume)){}
     bool supports(Kind kind,std::string_view target)const noexcept override {
-        return kind==Kind::Effect&&(parseEffectAddress(target).has_value()||(gpu_&&parseGpuEffectAddress(target).has_value()));
+        return kind==Kind::Effect&&(parseEffectAddress(target).has_value()||(gpu_&&parseGpuEffectAddress(target).has_value())||
+                                   (volume_&&parseVolumeEffectAddress(target).has_value()));
     }
     std::unique_ptr<PreparedPatch> prepare(const Envelope& e,std::span<const uint8_t> bytes)override {
         if(e.kind!=Kind::Effect)return {};
@@ -63,10 +71,11 @@ public:
         if(!candidate)return {};
         if(const auto id=parseEffectAddress(e.target);id&&begin_)return begin_(*id,*candidate);
         if(const auto id=parseGpuEffectAddress(e.target);id&&gpu_&&*id==candidate->publication)return gpu_(*id,*candidate);
+        if(const auto id=parseVolumeEffectAddress(e.target);id&&volume_&&*id==candidate->publication&&candidate->appearance.size==1.f)return volume_(*id,*candidate);
         return {};
     }
 private:
     Begin begin_;
-    BeginGpu gpu_;
+    BeginGpu gpu_,volume_;
 };
 } // namespace aiverse::livepatch
