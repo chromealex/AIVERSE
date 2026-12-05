@@ -1880,8 +1880,8 @@
           "target": null,
           "title": "Функциональные объёмы и гибрид с газом",
           "titleEn": "Functional volumes and the gas hybrid",
-          "text": "Компактные объёмные поля, заданные функциями от времени, без атласов и плотных сеток; первый пример — огонь. Газовый решатель можно смешивать с такими полями, качество подстраивается под размер на экране и время кадра. Впереди проверка на GPU, кадры движка и замеры на Android.",
-          "textEn": "Compact volume fields defined by functions of time, without atlases or dense grids; fire is the first example. The gas solver can be mixed with these fields, and quality adapts to screen size and frame time. GPU validation, engine frames and Android measurements are still ahead."
+          "text": "Компактные объёмные поля, заданные функциями от времени, без атласов и плотных сеток; первый пример — огонь. Газовый решатель можно смешивать с такими полями, качество подстраивается под размер на экране и время кадра. Огонь, магическое пламя и гибрид с газовым дымом рисуются на Metal в сцене Studio; ошибки эффектов в сцене, включая сборку шейдеров, теперь видны в Studio и через MCP. Впереди Vulkan, GLES и замеры на Android.",
+          "textEn": "Compact volume fields defined by functions of time, without atlases or dense grids; fire is the first example. The gas solver can be mixed with these fields, and quality adapts to screen size and frame time. Fire, magic flame and the gas smoke hybrid render on Metal in the Studio scene; effect errors in the scene, shader builds included, are now shown in Studio and through MCP. Vulkan, GLES and Android measurements are still ahead."
         },
         {
           "status": "done",
@@ -2017,11 +2017,12 @@
           "textEn": "Playback, retargeting and work distribution have been tested. Visual comparisons across different characters remain open."
         },
         {
+          "id": "motionweave-walk-cycle-loop",
           "status": "in-progress",
           "title": "Генерация цикла ходьбы по скелету",
           "titleEn": "Generate a walk cycle from a skeleton",
-          "text": "Генератор строит цикл по скелету. Движение из BVH перенесено на персонажа VIVID. Для этого клипа остаётся убрать скачок на стыке цикла и уточнить контакт стоп с землёй.",
-          "textEn": "The generator builds a walk from a rig. A BVH motion has been retargeted to a VIVID character. That clip still needs a seamless loop and more accurate foot contact."
+          "text": "Генератор строит цикл по скелету. Движение из BVH перенесено на персонажа VIVID. Стык цикла теперь сглажен, а опорная стопа держится на месте: скольжение лодыжки упало с 3–6 до 0,1–0,4 см/с на четырёх клипах. Носок служит осью переката и не проваливается в пол, пятка при касании уходит в пол меньше. Кадры походки сняты на Mac. Впереди проверка при повороте пути и скольжение пятки в момент касания.",
+          "textEn": "The generator builds a walk from a rig. A BVH motion has been retargeted to a VIVID character. The loop seam is now blended and a planted foot stays put: ankle slip dropped from 3–6 to 0.1–0.4 cm/s on four clips. The toe is the pivot for the roll and no longer sinks into the floor, and the heel sinks less at heel strike. Frames of the walk were captured on a Mac. Still ahead: checks on a turning path and heel slide at heel strike."
         },
         {
           "status": "done",
@@ -2261,7 +2262,15 @@
       "roadmap": [
         {"id": "tissue", "status": "done", "title": "Тетраэдральные образцы", "titleEn": "Tetrahedral samples", "date": "2026-12-03"},
         {"id": "tissue-materials", "status": "done", "title": "Слоистые материалы", "titleEn": "Layered materials", "date": "2026-12-03"},
-        {"id": "haptic", "status": "in-progress", "title": "Тактильные сигналы", "titleEn": "Haptic feedback", "target": null},
+        {
+          "id": "haptic",
+          "status": "in-progress",
+          "title": "Тактильные сигналы",
+          "titleEn": "Haptic feedback",
+          "target": null,
+          "text": "Вибрация геймпадов, телефонов и браузера от столкновений, подвески машин, землетрясений, урона и событий игры; эффекты и правила в game.json, сила и отключение в профиле игрока. Тесты библиотеки и MCP проходят на Mac. Сборка клиента и проверка на устройствах впереди.",
+          "textEn": "Gamepad, phone and browser vibration from contacts, vehicle suspension, quakes, damage and game events; effects and rules in game.json, strength and off switch in the player profile. Library and MCP tests pass on Mac. The client build and device checks are still ahead."
+        },
         {"id": "physical-units", "status": "done", "title": "Физические единицы", "titleEn": "Physical units", "text": "Преобразование величин с проверкой размерности и диапазона.", "textEn": "Convert quantities with dimension and range checks.", "date": "2026-12-03"},
         {"id": "coordinate-frames", "status": "done", "title": "Системы координат и калибровка", "titleEn": "Coordinate frames and calibration", "date": "2026-12-03", "text": "Преобразования точек и смещений между системами, калибровка по четырём точкам и история по тикам.", "textEn": "Point and displacement transforms, four-point calibration and tick-indexed history."},
         {"id": "time-series", "status": "done", "title": "Временные ряды и синхронизация каналов", "titleEn": "Time series and channel synchronization", "date": "2026-12-03", "text": "Запись каналов с разной частотой, синхронные графики с пропусками, обмен данными в AITS1.", "textEn": "Record channels at different rates, inspect synchronized traces with gaps and exchange AITS1 data."},
@@ -2773,11 +2782,12 @@
           "date": "2026-11-25"
         },
         {
+          "id": "building-runtime-modules",
           "status": "in-progress",
           "title": "Независимые функциональные модули здания (ворота, входы, раскрываемая крыша)",
           "titleEn": "Independent building functional modules (gates, doors, retractable roof)",
-          "text": "Функциональные свойства определяются рецептом отдельно от сеттинга; реальные стеновые и кровельные проёмы, коллизии, runtime API и Studio UI.",
-          "textEn": "Functional recipe independent of setting; real wall and roof openings, collision, runtime API and Studio authoring."
+          "text": "Функциональные свойства определяются рецептом отдельно от сеттинга. Двери, ворота, открываемые окна и крыша открываются и закрываются во время игры с выбранной скоростью. Коллизии и навигация обновляются, состояние сохраняется, игровая логика и ИИ получают события. Тесты пройдены на Mac.",
+          "textEn": "Functional recipe independent of setting. Doors, gates, operable windows and the roof open and close during play at a chosen speed. Collision and navigation update, the state is saved, and gameplay and AI receive events. Tests passed on the Mac."
         },
         {
           "status": "in-progress",
@@ -3516,8 +3526,8 @@
           "id": "aiverse-agent-bridge",
           "title": "Agent Bridge — связь Debug-билдов с AI-агентами",
           "titleEn": "Agent Bridge — connect Debug builds to AI agents",
-          "text": "Общие сессии, замечания MARKUP и доставка LivePatch через MCP и защищённый API. Сопряжение Debug-сборки Android по одноразовому коду; проверка на устройстве и развёртывание шлюза впереди.",
-          "textEn": "Shared sessions, MARKUP feedback and LivePatch delivery through MCP and an authenticated API. A Debug Android build pairs with a one-time code; device acceptance and a deployed gateway are still ahead.",
+          "text": "Общие сессии, замечания MARKUP и доставка LivePatch через MCP и защищённый API. Мост запускается одной командой на своём компьютере в локальной сети (TLS, локальный CA, код из 8 символов), «Отправить агенту» — главная кнопка MARKUP, агент на компьютере просыпается сам, а навыки сборки спрашивают, включить ли MARKUP. Тесты моста проходят; проверка от устройства до агента впереди.",
+          "textEn": "Shared sessions, MARKUP feedback and LivePatch delivery through MCP and an authenticated API. The bridge starts with one command on your own computer on the local network (TLS, local CA, 8-character code), Send to Agent is the primary MARKUP action, the agent on the computer wakes up by itself, and the build skills ask whether to enable MARKUP. The bridge tests pass; a device-to-agent check is still ahead.",
           "status": "in-progress",
           "target": null
         },
@@ -3525,8 +3535,8 @@
           "id": "aiverse-livepatch",
           "title": "LivePatch — обновление запущенного Debug-билда",
           "titleEn": "LivePatch — update a running Debug build",
-          "text": "Транзакции патчей на паузе в Debug-билде с предпросмотром и откатом без потери игровой сессии: настройки, материалы PBR, процедурные текстуры, графы шейдеров, эффекты SpectraFX, настройки PRISMA с переключением HDR, графы постобработки и компоновщик кадра, а теперь и правка объектов игры, замена моделей и звуков. Код собран, его тесты проходят на Mac и Linux, Debug-клиент с мостом собирается. Принятая правка записывается вместе с правкой проекта, коммитом и сборкой, в которую она вошла. Проверка на устройствах впереди.",
-          "textEn": "Validated patch transactions while paused in a Debug build, with preview and rollback without losing the play session: settings, PBR materials, procedural textures, shader graphs, SpectraFX effects, PRISMA settings with HDR switching, post-processing graphs and the frame compositor, and now game object edits and model and sound replacement. The code builds, its tests pass on Mac and Linux, and the Debug client with the bridge builds. An accepted edit is recorded together with its project change, commit and the build that includes it. Device acceptance is still ahead.",
+          "text": "Транзакции патчей на паузе в Debug-билде с предпросмотром и откатом без потери игровой сессии: настройки, материалы PBR, процедурные текстуры, графы шейдеров, эффекты SpectraFX, настройки PRISMA с переключением HDR, графы постобработки и компоновщик кадра, правка объектов игры, замена моделей и звуков, а теперь и игровая логика: значения правил, параметры и код C++-модулей проекта. Тесты проходят на Mac и Linux, Debug-клиент с мостом собирается. Принятая правка записывается вместе с правкой проекта, коммитом и сборкой, в которую она вошла. Проверка на устройствах впереди.",
+          "textEn": "Validated patch transactions while paused in a Debug build, with preview and rollback without losing the play session: settings, PBR materials, procedural textures, shader graphs, SpectraFX effects, PRISMA settings with HDR switching, post-processing graphs and the frame compositor, game object edits, model and sound replacement, and now gameplay logic: rules values and the parameters and code of the project's C++ modules. Tests pass on Mac and Linux, and the Debug client with the bridge builds. An accepted edit is recorded together with its project change, commit and the build that includes it. Device acceptance is still ahead.",
           "status": "in-progress",
           "target": null
         },
@@ -3554,8 +3564,8 @@
           "target": null,
           "title": "LivePatch: правка логики становится C++ в следующей сборке",
           "titleEn": "LivePatch: logic edits become C++ for the next build",
-          "text": "Игровая логика из правки сохраняется как C++-модуль проекта с тестом и входит в следующую сборку. Lua остаётся только для логики интерфейса.",
-          "textEn": "Gameplay logic from an edit is saved as a C++ module of the project with a test and goes into the next build. Lua stays only for UI logic."
+          "text": "Игровая логика из правки сохраняется как C++-модуль проекта с тестом и входит в следующую сборку. Lua остаётся только для логики интерфейса. Уже есть: значения правил меняются на паузе с записью в игру и точным откатом; генератор создаёт C++-модуль проекта с параметрами, которые тоже меняются на лету, а логику между отметками дописывает агент. Тесты проходят на Mac; проверка на устройствах впереди.",
+          "textEn": "Gameplay logic from an edit is saved as a C++ module of the project with a test and goes into the next build. Lua stays only for UI logic. Already there: rules values change while paused, recorded in the game with exact rollback; a generator creates a project C++ module whose parameters can also change live, and the agent writes the logic between markers. Tests pass on Mac; device checks are still ahead."
         },
         {
           "id": "livepatch-carry-over",
@@ -3563,8 +3573,8 @@
           "target": null,
           "title": "LivePatch: одобренные правки сами переходят в следующую сборку",
           "titleEn": "LivePatch: approved edits carry over into the next build automatically",
-          "text": "После одобрения правка применяется к рабочей копии проекта в отдельной ветке, собирается и проверяется, а следующая сборка уже содержит её без ручных шагов.",
-          "textEn": "After approval an edit is applied to the project working copy on its own branch, built and tested, and the next build contains it with no manual steps."
+          "text": "После одобрения правка применяется к рабочей копии проекта в отдельной ветке, собирается и проверяется, а следующая сборка уже содержит её без ручных шагов. Уже есть: правка проверяется, применяется в отдельной ветке, сверяется по контрольным суммам файлов и коммитится, затем запускаются сборка и тесты; при успехе правка помечается перенесённой с номером сборки. В удалённый репозиторий ничего не отправляется.",
+          "textEn": "After approval an edit is applied to the project working copy on its own branch, built and tested, and the next build contains it with no manual steps. Already there: the edit is checked, applied on its own branch, verified against file checksums and committed, then the build and tests run; on success the edit is marked carried over with the build id. Nothing is pushed to a remote repository."
         },
         {
           "id": "livepatch-desktop-reload",
@@ -3572,8 +3582,8 @@
           "target": null,
           "title": "LivePatch: перезагрузка C++-модулей на компьютере",
           "titleEn": "LivePatch: live C++ module reload on desktop",
-          "text": "На macOS, Windows и Linux новый C++-модуль проекта подключается в запущенную Debug-сборку на границе тика; при любой ошибке остаётся прежний.",
-          "textEn": "On macOS, Windows and Linux a new C++ module of the project loads into a running Debug build at a tick boundary; on any failure the previous one stays."
+          "text": "На macOS, Windows и Linux новый C++-модуль проекта подключается в запущенную Debug-сборку на границе тика; при любой ошибке остаётся прежний. Уже есть: модуль собирается как отдельная библиотека, движок проверяет её версию и совместимость и подменяет код, сохраняя состояние модуля; запись игры при этом остаётся верной. Тест проходит на Mac; Windows и Linux впереди.",
+          "textEn": "On macOS, Windows and Linux a new C++ module of the project loads into a running Debug build at a tick boundary; on any failure the previous one stays. Already there: the module builds as a separate library, the engine checks its version and compatibility and swaps the code while keeping the module state; the game record stays valid. The test passes on Mac; Windows and Linux are still ahead."
         },
         {
           "id": "livepatch-web-wasm",
@@ -3581,8 +3591,8 @@
           "target": null,
           "title": "LivePatch: правки логики в веб-сборке через WebAssembly",
           "titleEn": "LivePatch: logic edits in web builds through WebAssembly",
-          "text": "Подключение обновлённого кода в веб-сборке как модуля WebAssembly.",
-          "textEn": "Loading updated code into a web build as a WebAssembly module."
+          "text": "Подключение обновлённого кода в веб-сборке как модуля WebAssembly. Пока решено использовать в браузере тот же путь, что на телефонах: пересборка и продолжение с того же тика. Замер подключаемых модулей WebAssembly ещё впереди.",
+          "textEn": "Loading updated code into a web build as a WebAssembly module. For now the browser uses the same path as phones: rebuild and resume from the same tick. Measuring loadable WebAssembly modules is still ahead."
         },
         {
           "id": "livepatch-mobile-relaunch",
@@ -3590,8 +3600,8 @@
           "target": null,
           "title": "LivePatch: горячий перезапуск на Android и iOS с того же тика",
           "titleEn": "LivePatch: hot relaunch from the same tick on Android and iOS",
-          "text": "На телефонах код не подменяется в работающей сборке. Можно сразу посмотреть правку в виде Lua-превью, а затем пересобрать игру с C++-модулем и продолжить с того же тика, на паузе в MARKUP, со сравнением результатов.",
-          "textEn": "Phones never swap code in a running build. An edit can be previewed at once as Lua, then the game is rebuilt with the C++ module and resumes from the same tick, paused in MARKUP, with the results compared."
+          "text": "На телефонах код не подменяется в работающей сборке. Можно сразу посмотреть правку в виде Lua-превью, а затем пересобрать игру с C++-модулем и продолжить с того же тика, на паузе в MARKUP, со сравнением результатов. Уже есть: в MARKUP есть обе кнопки, пакет перезапуска сохраняет партию и запись превью, а пересобранная игра продолжает с того же тика и пишет отчёт о совпадении. Тест проходит на Mac; запуск на Galaxy A05s и iOS впереди.",
+          "textEn": "Phones never swap code in a running build. An edit can be previewed at once as Lua, then the game is rebuilt with the C++ module and resumes from the same tick, paused in MARKUP, with the results compared. Already there: MARKUP has both buttons, the relaunch bundle keeps the match and the preview trace, and the rebuilt game resumes from the same tick and writes a parity report. The test passes on Mac; runs on a Galaxy A05s and iOS are still ahead."
         },
         {
           "id": "aiverse-markup",
@@ -4343,6 +4353,15 @@
           "textEn": "Test files are written byte for byte and the document journal compares permissions the way Windows stores them. The Studio session test passes on Windows and Mac.",
           "status": "done",
           "date": "2026-11-28"
+        },
+        {
+          "id": "build-memory",
+          "status": "in-progress",
+          "target": null,
+          "title": "Меньше памяти при компиляции движка",
+          "titleEn": "Less memory to compile the engine",
+          "text": "Тяжёлые части клиента и игрового вида больше не тянутся в каждый файл через заголовки, а отладочная информация в тестовых сборках по умолчанию только построчная. На Mac в отладочной сборке 72 затронутых файла требуют на 28% меньше пиковой памяти (135 → 98 ГиБ в сумме) и на 37% меньше времени процессора; часть файлов клиента требует 1,0 ГиБ вместо 2,9, остальные 1,6–1,9 ГиБ. Число параллельных задач не ограничивается. Замеры сделаны на Mac; полный прогон тестов ещё впереди.",
+          "textEn": "Heavy client and game view parts no longer reach every file through headers, and test builds default to line-only debug info. In a Mac Debug build the 72 affected files need 28% less peak memory (135 → 98 GiB in total) and 37% less CPU time; some client files take 1.0 GiB instead of 2.9, the rest 1.6–1.9 GiB. Build parallelism is not throttled. Measured on Mac; the full test run is still pending."
         }
       ]
     },
@@ -4412,8 +4431,8 @@
           "target": null,
           "title": "Galaxy A05s: не меньше 30 кадров/с в каждой сцене",
           "titleEn": "Galaxy A05s: 30 fps minimum in every scene",
-          "text": "Цель: каждая сцена держит на Galaxy A05s не меньше 30 кадров в секунду. Результаты замеров появятся здесь после проверки на устройстве.",
-          "textEn": "Goal: every scene holds at least 30 frames per second on a Galaxy A05s. Measurements will appear here after on-device checks."
+          "text": "Цель: каждая сцена держит на Galaxy A05s не меньше 30 кадров в секунду. Замеры показали, что на Vulkan телефон в 3–4 раза медленнее, чем на GLES: мобильные упрощения шейдеров включались только для GLES. Теперь они выбираются по типу видеокарты, а не по графическому API; добавлены облегчённая вода NEREID и снижение разрешения при нехватке времени кадра. Замеры после этих изменений ещё не проведены, 30 кадров в секунду пока не достигнуты.",
+          "textEn": "Goal: every scene holds at least 30 frames per second on a Galaxy A05s. Measurements showed the phone running 3–4 times slower on Vulkan than on GLES: the mobile shader shortcuts were enabled only for GLES. They are now chosen by GPU type, not by graphics API; a lighter NEREID water program and a resolution step-down when frame time runs short were added. These changes have not been measured on the device yet, and 30 frames per second has not been reached."
         },
         {
           "id": "gl-nonblocking-first-use-builds",

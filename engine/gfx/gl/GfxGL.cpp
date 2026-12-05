@@ -1379,7 +1379,7 @@ public:
         return !done;
     }
     static std::string shaderLog(GLuint sh) {
-        char log[2048]; GLsizei n = 0;
+        char log[8192]; GLsizei n = 0;
         glGetShaderInfoLog(sh, sizeof log, &n, log);
         return std::string(log, size_t(n));
     }
@@ -1388,11 +1388,18 @@ public:
         if (s.vsObj) { glDeleteShader(s.vsObj); s.vsObj = 0; }
         if (s.fsObj) { glDeleteShader(s.fsObj); s.fsObj = 0; }
     }
+    // Every failed program build prints its compile / link info log once (stderr: the browser console on
+    // the web). Eager requireLinkedProgram builds (terrain staged pipeline) used to fail silently: the caller
+    // only saw an invalid handle, so a WebGL2-only GLSL error left no trace before the owner threw.
+    void logBuildFailure(const GLShader& s) {
+        std::fprintf(stderr, "[gfx] shader '%s' failed: %s\n", s.label.empty() ? "?" : s.label.c_str(), error_.c_str());
+    }
     // Blocks until the program is linked (the first status query waits for the driver). Device thread only.
     bool finishBuild(GLShader& s) {
         if (s.state == GLShaderState::Ready) return true;
         if (s.state == GLShaderState::Failed) return false;
         if (s.state == GLShaderState::Source) startBuild(s);
+        if (s.state == GLShaderState::Failed) { logBuildFailure(s); return false; }
         if (s.state != GLShaderState::Linking) return false;
         GLint ok = 0;
         glGetProgramiv(s.program, GL_LINK_STATUS, &ok);
@@ -1403,13 +1410,14 @@ public:
             if (!vsOk) error_ = "vertex shader: " + shaderLog(s.vsObj);
             else if (!fsOk) error_ = "fragment shader: " + shaderLog(s.fsObj);
             else {
-                char log[2048]; GLsizei n = 0;
+                char log[8192]; GLsizei n = 0;
                 glGetProgramInfoLog(s.program, sizeof log, &n, log);
                 error_ = "link: " + std::string(log, size_t(n));
             }
             releaseShaderObjects(s);
             glDeleteProgram(s.program); s.program = 0;
             s.state = GLShaderState::Failed;
+            logBuildFailure(s);
             return false;
         }
         releaseShaderObjects(s);
@@ -1447,10 +1455,7 @@ public:
         // Never for requireLinkedProgram shaders or inside a requireLinkedPrograms pass (PendingProgramBind.h).
         if (bindMaySkipPendingProgram({deferredBuild_, parallelCompile_, blockingBinds_, s->requireLinked,
                                        passRequiresLinked_}) && buildPending(*s)) { ++s->skippedBinds; return 0; }
-        if (!finishBuild(*s)) {
-            std::fprintf(stderr, "[gfx] shader '%s': %s\n", s->label.empty() ? "?" : s->label.c_str(), error_.c_str());
-            return 0;
-        }
+        if (!finishBuild(*s)) return 0; // finishBuild printed the info log once
         return s->program;
     }
     ShaderHandle createShader(const ShaderDesc& d) override {

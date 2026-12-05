@@ -283,6 +283,18 @@ void gameCoreTests() {
     check(a->checksum() == h0, "refusals unchanged (GameCore)");
     LiveEdit hp = over; hp.value = {Fixed::kOne};
     check(a->applyLiveEdit(hp) == LiveEditResult::Ok, "hp edit");
+    {
+        // Readers (MARKUP inspector): the written value reads back; readers never change the hash.
+        const uint64_t before = a->checksum();
+        const Json values = livepatch::objectFieldValues(*a, hpTarget);
+        check(values["Unit"]["hp"].fx() == Fixed::fromRaw(Fixed::kOne) && values["Transform"]["pos"].size() == 3,
+              "objectFieldValues reads the current values");
+        check(livepatch::objectFieldValues(*a, Entity{}).members().empty(), "null entity: no values");
+        check(a->checksum() == before, "reading is side-effect free");
+        bool readable = true;
+        for (const auto& f : livepatch::objectPatchSchema(*a)["fields"].items()) readable = readable && f.getBool("readable");
+        check(readable, "GameCore fields are readable");
+    }
     LiveEdit spawn; spawn.op = LiveEditOp::Spawn; spawn.component = core.rules().types[0].id; spawn.value = {0};
     spawn.point = a->world().get<Transform>(hpTarget).pos;
     Entity made;

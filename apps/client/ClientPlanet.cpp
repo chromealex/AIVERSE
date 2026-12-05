@@ -5,6 +5,8 @@
 //   the local up;  arrows / WASD (no selection) / screen edges: move over the surface;  Tab: focus the next
 //   body;  PageUp / PageDown: camera pitch;  Space: back to the base
 #include "GameClient.h"
+#include "engine/view/game/GamePlanetRender.h"
+#include "engine/view/game/GameView.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -18,7 +20,7 @@ using platform::Key;
 bool GameClient::objectScreen(const SceneObject& o, float lift, float2& sp) const {
     const float W = platform::windowWidth(), H = platform::windowHeight();
     if (!planet()) return cam_.worldToScreen({o.pos.x, lift, o.pos.z}, W, H, sp);
-    return cam_.worldToScreen(view_.objectViewPos(o, lift), W, H, sp);
+    return cam_.worldToScreen(view_->objectViewPos(o, lift), W, H, sp);
 }
 
 // Start over the player's base on the start body. AIVERSE_PLANET_CAM="distance[,pitch deg[,body id]]"
@@ -29,14 +31,14 @@ Vec3 GameClient::simPoint(float3 g) {
 }
 
 void GameClient::fitPlanetCamera() {
-    PlanetCamera& pc = view_.planetCamera();
-    const PlanetWorld& W = view_.planets().world();
+    PlanetCamera& pc = view_->planetCamera();
+    const PlanetWorld& W = view_->planets().world();
     int body = W.start;
     float3 dir{0, 0, 0};
     // own structure first, else any own unit (spectators: player 1)
     const uint8_t me = spectator_ ? 1 : human_;
     for (int pass = 0; pass < 2 && dot(dir, dir) == 0; ++pass)
-        for (auto& o : scene_.objects)
+        for (auto& o : scene_->objects)
             if (o.owner == me && o.body >= 0 && (pass == 1 || rules_.types[o.type].structure)) { body = o.body; dir = o.pos; break; }
     float dist = -1, pitchDeg = -1;
     char id[64] = {};
@@ -45,7 +47,7 @@ void GameClient::fitPlanetCamera() {
         if (id[0] && W.find(id) >= 0) { // look at the first unit on that body (or the face 2 centre)
             body = W.find(id); dir = {0, 0, 0};
             int bestScore = -1;   // own units first, orbit units preferred
-            for (auto& o : scene_.objects) {
+            for (auto& o : scene_->objects) {
                 if (o.body != body || o.isProjectile || !o.visible) continue;
                 const int score = (o.owner == me ? 2 : 0) + ((rules_.types[o.type].layer & kLayerOrbit) ? 1 : 0);
                 if (score > bestScore) { bestScore = score; dir = o.pos; }
@@ -53,23 +55,23 @@ void GameClient::fitPlanetCamera() {
         }
     }
     if (std::getenv("AIVERSE_PLANET_CAM_FIGHT")) // testing: look at a ground unit that is fighting
-        for (auto& o : scene_.objects)
+        for (auto& o : scene_->objects)
             if (o.body >= 0 && o.hasTarget && !o.isProjectile && !(rules_.types[o.type].layer & kLayerOrbit)) { body = o.body; dir = o.pos; break; }
     if (const char* e = std::getenv("AIVERSE_PLANET_CAM_SUN")) { // testing: turn the view towards the lit side (0..1)
         const int star = W.starOf(body);
         if (star >= 0 && star != body && dot(dir, dir) > 0) {
-            const float3 sun = normalize(W.center(star, scene_.seconds) - W.center(body, scene_.seconds));
+            const float3 sun = normalize(W.center(star, scene_->seconds) - W.center(body, scene_->seconds));
             const float t = std::clamp(float(std::atof(e)), -1.0f, 1.0f);   // < 0: towards the night side
             dir = normalize(normalize(dir) * (1.0f - std::fabs(t)) + sun * t) * length(dir);
         }
     }
-    pc.reset(W, body, view_.planets().surface(body), scene_.seconds, dir);
+    pc.reset(W, body, view_->planets().surface(body), scene_->seconds, dir);
     if (dist > 0) pc.distance = dist;
     if (pitchDeg > 0) pc.pitch = pitchDeg * 3.14159265f / 180.0f;
 }
 
 void GameClient::planetCameraKeys(double dt) {
-    PlanetCamera& pc = view_.planetCamera();
+    PlanetCamera& pc = view_->planetCamera();
     const float W=platform::windowWidth(),H=platform::windowHeight();
     const bool edges=!platform::isTouchDevice() &&
         std::string(platform::name())!="web" &&
@@ -113,7 +115,7 @@ void GameClient::planetCameraKeys(double dt) {
 // Returns true when the event was consumed by the camera.
 bool GameClient::planetCameraEvent(const Event& e, bool uiWants,
                                    const std::vector<std::string>& actions) {
-    PlanetCamera& pc = view_.planetCamera();
+    PlanetCamera& pc = view_->planetCamera();
     const float H = platform::windowHeight();
     switch (e.type) {
     case EventType::MouseDown:
@@ -145,7 +147,7 @@ bool GameClient::planetCameraEvent(const Event& e, bool uiWants,
         if (fired("PlanetNextBody") ||
             (!inputShortcuts_.system().context("RTS.Planet") && e.key==Key::Tab)) {
             // Next planet with a surface; skip stars. Rebinding is supported.
-            const auto& W = view_.planets().world();
+            const auto& W = view_->planets().world();
             for (size_t k = 1; k <= W.bodies.size(); ++k) {
                 const int b = int((size_t(pc.body()) + k) % W.bodies.size());
                 if (W.bodies[size_t(b)].surface()) { pc.focus(b); break; }

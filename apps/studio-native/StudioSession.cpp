@@ -600,7 +600,12 @@ Json StudioSession::inspectorFor(const std::string& entityId) const {
                         }catch(const std::exception&){/* invalid graph: keep base inspector accessible */}
                     }
                     fields.push(readOnly(numericProp("revision","Revision",value["revision"],true)));
-                    components.push(component("SpectraSource","VFX Renderer",fields,"Authored source; runtime host binding required."));
+                    // Runtime failures of this effect in the Scene (definition, admission,
+                    // shader/pipeline, draw) are shown here, never only in a log.
+                    const auto runtimeError=spectraReport_.effectError(effect);
+                    if(!runtimeError.empty())fields.push(readOnly(prop("runtimeError","Runtime error","text",str(runtimeError))));
+                    components.push(component("SpectraSource","VFX Renderer",fields,runtimeError.empty()?
+                        "Authored source; runtime host binding required.":"Scene runtime error: see the Runtime error field and the Console."));
                     continue;
                 }
                 Json fields=Json::array();
@@ -1707,6 +1712,7 @@ Json StudioSession::agentLinkedCall(const std::string& name,const Json& args){
             return reply["result"];
         }
         auto result=ws_.call(name,args,"agent");
+        spectraReport_.annotate(name,args,result);
         if(!result.has("error") && (name=="map_open" || name=="map_new"))++graphDocumentEpoch_;
         return result;
     }catch(const std::exception& e){Json out=Json::object();out.set("error",str(e.what()));return out;}
@@ -4388,6 +4394,7 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             const bool wasDirty=ws_.map.dirty||ws_.project.rulesDirty||ws_.project.manifestDirty;
             const size_t depth=ws_.map.undoDepth(),entityCount=ws_.map.data.entities.size();
             Json result=ws_.call(op,input,"studio");
+            spectraReport_.annotate(op,input,result);
             const bool graphRead=op=="fx_graph_get" || op=="fx_graph_draft_get" || op=="texture_graph_get" || op=="animation_graph_get";
             if((graphRead || graphWrite) && result["graph"].isObject())
                 result.set("originalJson",str(result["graph"].dump()));

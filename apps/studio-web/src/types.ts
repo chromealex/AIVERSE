@@ -469,6 +469,7 @@ export interface StudioBuildingFeature {
   shaftKind?:StudioBuildingElevatorShaft;
   safetyCage?:boolean;
   roofAccess?:boolean;
+  operable?:boolean; // windows only: runtime double-hung sash
   landingDepth?:number;
   count: number;
   width: number;

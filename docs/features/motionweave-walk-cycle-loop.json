@@ -1,0 +1,173 @@
+{
+  "schema": 1,
+  "id": "motionweave-walk-cycle-loop",
+  "owner": "motionweave",
+  "changed_paths": [
+    "docs/agent-handoffs/motionweave-walk-cycle-loop-initial.md",
+    "docs/agent-handoffs/motionweave-walk-cycle-loop.md",
+    "docs/agents/feature-policy.json",
+    "docs/agents/motionweave.md",
+    "docs/devlog/systems.json",
+    "docs/evidence/walk-cycle-dec05/walk-cycle-seam.jpg",
+    "docs/evidence/walk-cycle-dec05/walk-cycle-strip.jpg",
+    "docs/evidence/walk-cycle-mac-9b166895f.json",
+    "docs/evidence/walk-cycle-mac-9b166895f.log.txt",
+    "docs/evidence/walk-cycle-mac-d844a98cd.json",
+    "docs/evidence/walk-cycle-mac-d844a98cd.log.txt",
+    "docs/features/motionweave-walk-cycle-loop.json",
+    "docs/motionweave.md",
+    "engine/character/vivid/CMakeLists.txt",
+    "engine/character/vivid/HumanWalkPreview.h",
+    "engine/render/BvhWalkCycle.h",
+    "engine/render/WalkLoopQuality.h",
+    "skills/gameplay/aiverse-motionweave/SKILL.md",
+    "tests/animation/bvh_walk_cycle.cpp",
+    "tests/vivid/mocap_walk_measure.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Seam cross-fade, full stance hold, toe pivot, walk-derived toe ground level and a sole heel in the ground pass (retargetBvhWalkCycle); loop metric measureWalkLoop. Mac job 93 at d844a98cd: planted ankles 0.1-0.4 cm/s with 0 cm drift on all four CMU walks (previous 2.8-6.2 cm/s, 1.1-2.6 cm); seam ratio <= 0.71; toe penetration <= 0.5 cm (previous up to 1.9).",
+      "evidence": [
+        "engine/render/BvhWalkCycle.h",
+        "engine/render/WalkLoopQuality.h",
+        "docs/evidence/walk-cycle-mac-d844a98cd.json",
+        "docs/agent-handoffs/motionweave-walk-cycle-loop.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Shared MotionWeave code (engine/render) used by any humanoid; VIVID only passes the new results through. No game or genre code, no new solver (existing solveTwoBoneIK), no ECS state.",
+      "evidence": [
+        "engine/render/BvhWalkCycle.h",
+        "engine/character/vivid/HumanWalkPreview.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "BvhWalkCycleOptions::lockToes/lockFullAt/loopBlendSeconds; BvhWalkCycle::toeStance/toeNode/toeLocal/seamBlendKeys; HumanMocapWalk toe fields; render::measureWalkLoop.",
+      "evidence": [
+        "engine/render/BvhWalkCycle.h",
+        "engine/render/WalkLoopQuality.h",
+        "engine/character/vivid/HumanWalkPreview.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "aiverse-motionweave skill gains a captured-walk section (retarget, seam, stance/toe lock, measurement).",
+      "evidence": [
+        "skills/gameplay/aiverse-motionweave/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Load-time retarget of a captured clip inside a host (renderbench VIVID recipe 'path.mocap'); no editable document or runtime state to expose. Existing human_* MCP tools are unchanged.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "No Studio authoring surface for captured walk import exists or is changed; the clip is built by the host at load time.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No inspected component or state added.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "The clip is derived at load from the BVH file; nothing is saved.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Produces an ordinary AnimClip consumed by existing players; no graph domain added or changed.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Load-time retarget cost not timed (two extra frame retargets per seam key, one extra stance detection per leg); no per-frame cost added.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Tested: macOS (Apple clang, Release; CTests, measurement and Metal renderbench capture). Untested for this change: Linux, Windows, web. Header-only C++20 with no platform code.",
+      "evidence": [
+        "docs/evidence/walk-cycle-mac-d844a98cd.json",
+        "docs/evidence/walk-cycle-dec05/walk-cycle-strip.jpg",
+        "docs/evidence/walk-cycle-dec05/walk-cycle-seam.jpg"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependencies; header-only additions in engine/render.",
+      "evidence": [
+        "engine/render/WalkLoopQuality.h"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "aiverse_vivid_mocap_walk_measure ran headless on the Mac over the four CMU clips (job 93, report docs/evidence/walk-cycle-mac-d844a98cd.json).",
+      "evidence": [
+        "docs/evidence/walk-cycle-mac-d844a98cd.json",
+        "tests/vivid/mocap_walk_measure.cpp"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Museum hall 6 walkers (renderbench VIVID recipe path.mocap) use humanMocapWalk unchanged; the measurement tool is a worked example of the metric.",
+      "evidence": [
+        "tests/vivid/mocap_walk_measure.cpp"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "evidence.py report on a clean checkout at d844a98cd (Mac, Release): CTest motionweave_bvh_walk_cycle and vivid_human_figure passed; the CMU measurement ran on all four clips.",
+      "evidence": [
+        "docs/evidence/walk-cycle-mac-d844a98cd.json",
+        "tests/animation/bvh_walk_cycle.cpp",
+        "tests/vivid/mocap_walk_measure.cpp"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Stage handoff with SHAs, Mac logs and measurements.",
+      "evidence": [
+        "docs/agent-handoffs/motionweave-walk-cycle-loop.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "docs/motionweave.md captured-walk section; area note in docs/agents/motionweave.md.",
+      "evidence": [
+        "docs/motionweave.md",
+        "docs/agents/motionweave.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Real Metal captures (renderbench): a filmstrip of 8 stills of the VIVID figure walking CMU 35_05 across the loop seam, and the seam frame. No web demo: renderbench is native and the CMU clips are not redistributed in the site build.",
+      "evidence": [
+        "docs/evidence/walk-cycle-dec05/walk-cycle-strip.jpg",
+        "docs/evidence/walk-cycle-dec05/walk-cycle-seam.jpg"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-motionweave"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/walk-cycle-mac-d844a98cd.json"
+  ]
+}

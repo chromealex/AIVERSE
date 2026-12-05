@@ -55,6 +55,7 @@
 #include "engine/game/GameCore.h"
 #include "engine/fx/GameFx.h"
 #include "engine/view/game/GameView.h"
+#include "engine/view/game/GameViewParts.h"   // the editor reaches into terrain, planets, overlays, fog
 #include "engine/view/game/GameModelDemandScheduler.h"
 
 namespace aiverse::spectra {

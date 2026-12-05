@@ -1,6 +1,7 @@
 // Primary native GameClient acceptance (also used by Studio hosted Play).
 // No renderer substitute, force-enable API or fake consumption result.
 #include "apps/client/GameClient.h"
+#include "engine/render/GeometryScene.h"
 #include "engine/render/RenderTargetPool.h"
 #include "engine/render/CameraPng.h"
 #include <algorithm>

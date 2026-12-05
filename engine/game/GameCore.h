@@ -113,7 +113,8 @@ public:
     Progression* progression() const override { return progression_.get(); }   // in-match progression (Progression.h); inactive without rules "progression"
     Encounters* encounters() const override { return encounters_.get(); }   // boss encounters (Encounters.h); null before setup
     Environment* environment() const override { return env_ && env_->active() ? env_.get() : nullptr; }   // map environment (Environment.h); null without one
-    const NativeModules& native() const { return native_; }   // native modules of this game (hooks: docs/native-modules.md)
+    const NativeModules& native() const { return native_; }
+    NativeModules& native() { return native_; }   // LivePatch Stage 35: offerCode (desktop Debug hot reload)   // native modules of this game (hooks: docs/native-modules.md)
     // The map the simulation was set up from when the map had a "generate" block (nullptr otherwise):
     // presentation reads terrainMaterial / heights / regions from it (agent-terrain-gen).
     const Json* generatedMap() const { return generated_.isObject() ? &generated_ : nullptr; }
@@ -345,7 +346,8 @@ public:
     void hashMechGlobal(Simulation& sim, Hasher& h);
     Fixed marketPrice(Simulation& sim, int res) const;
     void mechSetup(Simulation& sim, const Json& map);   // decks, prices, alliances (after setupMap)
-    void registerLiveEdits(Simulation& sim);   // LivePatch object-edit writers for built-in components (LiveEdits.cpp)
+    void registerLiveEdits(Simulation& sim);
+    void registerLiveRules(Simulation& sim);   // also the LivePatch live data owners "rules" and "native:<id>"   // LivePatch object-edit writers for built-in components (LiveEdits.cpp)
     void mechTunnelGather(Simulation& sim, Entity tunnel);   // pull the network's passengers into this exit
     bool applyMechEconomyCommand(Simulation& sim, const Command& cmd);   // market, trade, tribute, diplomacy, items
     void campaignAction(Simulation& sim, const TrigAction& a, const std::vector<uint8_t>& players, Entity unit, Vec3 at);
@@ -597,6 +599,7 @@ private:
     NativeModules native_;
     bool nativeFiltering_ = false;   // inside NativeModule::filterCommand's re-entry (never set between commands)
     Json matchMap_;                  // see matchMap()
+    std::shared_ptr<const Json> liveRulesBase_;   // rules JSON parsed by setup (LivePatch rules tuning, LiveEdits.cpp)
     std::unique_ptr<ScriptEngine> script_; // Lua VM (Script.h); its persistent state is the ScriptStore resource
     // foundations, traps, group teleports, charge effects (Fidelity.cpp)
     void sysFidelity(Simulation& sim);

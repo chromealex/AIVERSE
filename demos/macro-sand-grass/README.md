@@ -29,7 +29,7 @@ light to compare the same patch. The outdoor walk below runs on the native host.
 Build the browser sample with the Emscripten SDK active:
 
 ```sh
-sh demos/macro-sand-grass/web/build.sh /Volumes/KINGSTON/AIVERSE-builds/pr276-site/web-demos/macro-materials
+sh demos/macro-sand-grass/web/build.sh $BUILD_VOLUME/AIVERSE-builds/pr276-site/web-demos/macro-materials
 ```
 
 ## Run on macOS (Metal)
@@ -46,7 +46,7 @@ Run `bash demos/macro-sand-grass/run.command tree` to visit the Terra apple on t
 Run `bash demos/macro-sand-grass/run.command sediment` for the midrange trail. The two camera presets look along and across the path from approximately 1.79 m, with the same sun, post-processing and lens as the main demo. `distance` also checks the retreat from resolved pigment at 4–25 m to Base at 120 m.
 
 Generated assets, build, captures and logs go under
-/Volumes/KINGSTON/AIVERSE-builds/macro-sand-grass (KINGSTON 1 is also accepted).
+$BUILD_VOLUME/AIVERSE-builds/macro-sand-grass.
 
 Review controls (free flight above the sand and meadow terrain):
 - Click the window to capture the mouse; mouse changes view direction.

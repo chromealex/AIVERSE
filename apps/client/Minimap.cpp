@@ -4,6 +4,8 @@
 #include <cmath>
 
 #include "GameClient.h"
+#include "ClientMinimap.h"
+#include "engine/view/game/GameView.h"
 #include "engine/view/game/PlanarMinimap.h"
 #include "engine/render/TextureCache.h"
 #include "engine/world/WorldAssets.h"
@@ -11,13 +13,13 @@
 namespace aiverse::client {
 
 void GameClient::buildMinimap(const Json& map) {
-    if (planet()) minimap_.buildPlanet(*dev_, view_);
+    if (planet()) minimap_->buildPlanet(*dev_, *view_);
     else {
         const auto& gs=mod().state(*sim_);
         const auto layout=game::minimap::resolveLayout(map,manifest_,gs.grid.w,gs.grid.h);
-        minimap_.build(*dev_,gs,map.getStr("minimapBackground",manifest_.getStr("minimapBackground")),layout);
+        minimap_->build(*dev_,gs,map.getStr("minimapBackground",manifest_.getStr("minimapBackground")),layout);
     }
-    ui_.setDynamicTexture("minimap", minimap_.texture(), minimap_.width(), minimap_.height());
+    ui_.setDynamicTexture("minimap", minimap_->texture(), minimap_->width(), minimap_->height());
 }
 
 void Minimap::build(gfx::Device& dev, const GameState& gs, const std::string& background, const game::minimap::Layout& layout) {

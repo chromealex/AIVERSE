@@ -3079,6 +3079,12 @@ To put a unit shortcut beside the minimap, set `"selectionShortcut":{"type":"bui
 
 The game.json camera block accepts a shakes array. For example, `"shakes":[{"event":"unit_died","type":"fortress","amplitude":0.6,"frequency":10,"duration":0.5,"radius":30}]`. Events use view-script names. An ability event may filter by ability ID. The radius uses horizontal distance from the camera focus to the event.
 
+**Haptic feedback.** game.json `"haptics"` holds vibration effects (intensity / sharpness envelopes) and rules
+that play them from physics contacts, vehicle telemetry, PHYSIS quakes, damage, shots and sim events by name
+(`{"event": "hit", "effect": "impact", "who": "target", "magnitude": "fixed", "min": 0, "max": 40}`).
+Gamepads, phones and the web Gamepad / Vibration APIs; presentation only. Format, events and backends:
+[docs/haptics.md](haptics.md). MCP: `haptics_get`, `haptics_validate`, `haptics_set`, `haptics_preview`.
+
 ### Mouse cursors
 
 In `game.json`, map pointer states to project images. A hotspot is a pixel position measured from the top left. Put frames in display order. Each frame may be up to 256 × 256 pixels.

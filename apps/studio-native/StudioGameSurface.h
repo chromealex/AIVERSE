@@ -32,6 +32,7 @@ public:
     Json scriptLog(bool errorsOnly) const;
     Json state(bool includeScriptErrors = false) const;
     std::function<Json(uint64_t)> buildingGraphReader();
+    std::function<Json(uint64_t)> buildingModuleReader();
     Json regions() const;
     Json profile(const std::string& action,uint32_t steps);
     Json aiDataset(const std::string& epoch,uint32_t expectedTick) const;

@@ -45,6 +45,9 @@ struct LiveEditField {
     std::string component, field, title;
     LiveEditValue kind = LiveEditValue::Fixed;
     std::function<bool(Simulation&, Entity, std::span<const int64_t>)> write;
+    // Optional reader (inspectors, MARKUP): fills liveEditArity(kind) values in the write form (integers or Fixed
+    // raw) and returns true; false when the entity has no such field. Never mutates (use World::tryGetConst).
+    std::function<bool(const Simulation&, Entity, std::vector<int64_t>&)> read{};
 };
 // Spawn by logical type id (the owner's own catalogue); kNullEntity refuses with the World unchanged.
 using LiveEditSpawn = std::function<Entity(Simulation&, const std::string& type, uint8_t owner, Vec3 point)>;

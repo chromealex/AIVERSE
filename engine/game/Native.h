@@ -1,6 +1,8 @@
 // Statically linked game extensions. Mutable state lives in World for rollback.
 #pragma once
 #include "../sim/Simulation.h"
+#include <map>
+#include <memory>
 #include <optional>
 #include <span>
 
@@ -65,12 +67,38 @@ public:
     // ECS component fields in a running Debug build. Declare the writable fields once (read at load, before the
     // simulation setup completes); liveEditWrite validates first and returns false with World and NativeState
     // unchanged, true after writing. Deterministic, no events, commands or RNG: it also runs during replay.
-    struct LiveEditDecl { std::string component, field, title; LiveEditValue kind = LiveEditValue::Fixed; };
+    struct LiveEditDecl {
+        std::string component, field, title;
+        LiveEditValue kind = LiveEditValue::Fixed;
+        bool operator==(const LiveEditDecl&) const = default;
+    };
     virtual void liveEditFields(std::vector<LiveEditDecl>& /*out*/) const {}
     virtual bool liveEditWrite(GameCore&, Simulation&, NativeState&, Entity, const std::string& /*component*/,
                                const std::string& /*field*/, std::span<const int64_t> /*value*/) const {
         return false;
     }
+    // Optional current value of a declared field (MARKUP inspector): fill the write form and return true. Read-only.
+    virtual bool liveEditRead(const Simulation&, const NativeState&, Entity, const std::string& /*component*/,
+                              const std::string& /*field*/, std::vector<int64_t>& /*out*/) const {
+        return false;
+    }
+    // Opt-in LivePatch configuration reload (docs/livepatch.md Stage 33, live data target native:<id>). With
+    // liveConfigSupported() true, a running Debug build may replace this module's rules.json "config" object at a
+    // paused tick boundary; loadedConfiguration() then returns the new object. migrate = true at the reload itself:
+    // validate `next` first and return false with NativeState unchanged, or move config-derived values into state
+    // and return true. migrate = false when NativeState already matches `next` (rollback, save-state load): do not
+    // touch state, return true. Validation (LivePatch staging) calls it with migrate = true on a COPY of the state:
+    // change nothing but that state. Deterministic, no events, commands or RNG: reloads also run during replay.
+    virtual bool liveConfigSupported() const { return false; }
+    virtual bool liveConfig(GameCore&, Simulation&, NativeState&, const Json& /*previous*/, const Json& /*next*/,
+                            bool /*migrate*/) const {
+        return false;
+    }
+    // Desktop Debug code hot swap (docs/livepatch.md Stage 35, live data target code:<id>): a new build of this module
+    // replaces the running instance at a paused tick boundary and keeps NativeState. adoptState is asked first on a
+    // COPY of the state (validation) and then on the real state (migrate): return false to refuse; adjust only state
+    // values this version renamed or added. Deterministic, no events, commands or RNG.
+    virtual bool adoptState(GameCore&, Simulation&, NativeState&) const { return true; }
     // ---- optional hooks into built-in mechanics: declare the implemented ones in hooks() (NativeHook bits); a
     // module without hooks costs nothing. All of them run inside the simulation: deterministic, state in NativeState.
     virtual uint32_t hooks() const { return 0; }
@@ -147,6 +175,21 @@ public:
     bool serialize(Simulation&, Archive&) const;
     // hooks (no-ops unless a loaded module declares the bit)
     bool has(uint32_t hook) const { return (hooks_ & hook) != 0; }
+    // Stage 35 (desktop Debug hot reload): offers a loaded code version of module `id` under its content hash
+    // (64 lowercase hex). It becomes active only through the live data target code:<id> (LivePatch Kind Logic,
+    // payload {"code":"<hash>"} or {"code":"static"}). The instance must keep its library loaded (deleter).
+    bool offerCode(const std::string& id, const std::string& hash, std::shared_ptr<NativeModule> instance,
+                   std::string* why = nullptr);
+    // Loaded module ids in rules.json order (the index of each in NativeStore::modules).
+    std::vector<std::string> ids() const {
+        std::vector<std::string> out;
+        for (const auto& e : entries_) out.push_back(e.id);
+        return out;
+    }
+    std::string activeCode(const std::string& id) const {
+        for (const auto& e : entries_) if (e.id == id) return e.codeHash;
+        return {};
+    }
     void unitSpeed(GameCore&, Simulation&, Entity, Fixed& add, Fixed& mul) const;
     bool allowSend(GameCore&, Simulation&, Entity from, Entity to) const;
     void damage(GameCore&, Simulation&, Entity target, Entity source, Fixed& dmg) const;
@@ -161,12 +204,17 @@ public:
                           const Json& value, const Json& currentExtra,
                           Json& updatedExtra) const;
 private:
+    static bool compatibleCode(const NativeModule& a, const NativeModule& b);
     uint32_t hooks_ = 0;
     struct Entry {
         std::string id, config;
         uint32_t version;
         uint16_t command;
-        std::unique_ptr<NativeModule> instance;
+        std::shared_ptr<NativeModule> instance;
+        // Stage 35: code versions available to code:<id> by content hash ("static" = compiled into this binary).
+        // Kept for the lifetime of these modules: Lua functions and rollback may still refer to an older version.
+        std::map<std::string, std::shared_ptr<NativeModule>> code;
+        std::string codeHash = "static";
     };
     std::vector<Entry> entries_;
 };

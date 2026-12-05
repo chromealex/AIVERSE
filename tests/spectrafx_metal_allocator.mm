@@ -630,6 +630,46 @@ void functionalGasHybrid(gfx::Device& d){
     d.destroyTexture(color);d.destroyTexture(depth);
     std::puts("PASS functional fire + gas smoke hybrid scene HDR pixels");
 }
+// Runtime failures are attributed to the authored effect and cleared by the
+// next successful draw, so hosts (Studio Console/inspector/MCP) can show them.
+void sceneEffectErrors(gfx::Device& d){
+    namespace vol=aiverse::spectra::volume;
+    if(!vol::supportsVolumeRender(d)){std::puts("SKIP scene effect errors HDR capability");return;}
+    Json graph=Json::parse(R"({"version":2,"nodes":[],"links":[],"outputs":[]})");
+    std::string error;std::vector<std::string> errors;vol::PresentationGraph compiled;
+    require(vol::appendPreset(graph,"smoke",error)&&vol::compilePresentationGraph(graph,Json::object(),compiled,errors)&&
+            compiled.volume,"smoke graph");
+    gfx::TextureDesc desc;desc.width=desc.height=side;desc.format=gfx::PixelFormat::RGBA16F;desc.renderTarget=true;
+    auto color=d.createTexture(desc);desc.format=gfx::PixelFormat::Depth;
+    auto depth=d.createTexture(desc);desc.width=desc.height=side/2;auto wrongDepth=d.createTexture(desc);
+    require(color.valid()&&depth.valid()&&wrongDepth.valid(),"effect error targets");
+    vol::SceneVolumeWorld world;vol::SceneVolumeSource row;
+    row.identity="entity:smoke";row.effect="fx_smoke";row.revision=1;row.asset=&compiled.volumeAsset;
+    world.synchronize(d,{row},{});
+    require(world.size()==1&&world.effectErrors().empty(),"smoke admitted without errors");
+    for(int i=0;i<4;++i){Frame frame(d);world.step(vol::kTick);}
+    render::PostFrame f{};f.width=f.height=side;f.lighting.sunIntensity=0;
+    const render::float3 eye{0,1,8};f.cameraPos=eye;
+    f.viewProj=render::mat4::perspective(1.1f,1,.1f,200,d.info().clipDepthZeroToOne)*render::mat4::lookAt(eye,{0,1,0},{0,1,0});
+    {
+        Frame frame(d);
+        gfx::PassDesc pass;pass.colorTarget=color;pass.depthTarget=depth;pass.clearDepth=1;d.beginPass(pass);d.endPass();
+        require(!world.compose(d,f,color,wrongDepth).valid(),"mismatched depth rejected");
+    }
+    const auto failed=world.effectErrors();
+    std::printf("  effect error: %s\n",failed.count("fx_smoke")?failed.at("fx_smoke").c_str():"<none>");
+    require(failed.size()==1&&failed.count("fx_smoke")&&!failed.at("fx_smoke").empty()&&!world.error().empty(),
+            "draw failure attributed to its effect");
+    {
+        Frame frame(d);
+        gfx::PassDesc pass;pass.colorTarget=color;pass.depthTarget=depth;pass.clearDepth=1;d.beginPass(pass);d.endPass();
+        require(world.compose(d,f,color,depth).valid(),"valid compose");
+    }
+    require(world.effectErrors().empty(),"successful draw clears the effect error");
+    require(d.waitIdle()&&d.waitForSubmittedGpuWork(),"effect error idle");
+    world.clear();d.destroyTexture(color);d.destroyTexture(depth);d.destroyTexture(wrongDepth);
+    std::puts("PASS scene volume errors attributed per effect and cleared on success");
+}
 void sceneVolumeLifecycle(gfx::Device& d){
     namespace vol=aiverse::spectra::volume;
     if(!vol::supportsVolumeRender(d)){std::puts("SKIP scene volume HDR capability");return;}
@@ -707,6 +747,9 @@ int aiverseMain(int argc,char** argv){
             if(argc>1&&std::string(argv[1])=="--volumetric-scene"){
                 volumetricParticleScene(*d);return 0;
             }
+            if(argc>1&&std::string(argv[1])=="--scene-effect-errors"){
+                sceneEffectErrors(*d);return 0;
+            }
             if(argc>1&&std::string(argv[1])=="--functional-hybrid"){
                 functionalGasHybrid(*d);return 0;
             }
@@ -723,6 +766,7 @@ int aiverseMain(int argc,char** argv){
             volumeHdr(*d);
             sceneVolumeLifecycle(*d);
             functionalGasHybrid(*d);
+            sceneEffectErrors(*d);
             memory(*d);
             std::puts("PASS production Metal allocator acceptance");return 0;
         }catch(const std::exception& e){

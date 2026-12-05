@@ -23,6 +23,12 @@ struct BuildingApertureCommand {
     bool open=false;
     uint32_t graphDomains=0;
     uint8_t authenticatedPlayer=0; // trusted host slot; legacy callers leave zero
+    // Functional module extensions (append-only, default = legacy behaviour).
+    // toggle: the world owner resolves the direction from the committed
+    // physical state when it consumes the command (ignores `open`).
+    // stepPermille: per-tick travel for this motion (1..250), 0 = scene default.
+    bool toggle=false;
+    uint16_t stepPermille=0;
 };
 struct BuildingApertureCommandOutcome {
     Entity actor{};

@@ -446,6 +446,9 @@ int32_t onInput(android_app*, AInputEvent* ev) {
 } // namespace
 
 namespace detail {
+// Haptics (engine/platform/haptics/HapticsAndroid.cpp) reaches AiverseActivity through these.
+JNIEnv* androidGameThreadEnv() { return gameThreadEnv(); }
+jobject androidActivity() { return g_app && g_app->activity ? g_app->activity->clazz : nullptr; }
 void showSoftKeyboard(bool show, const TextInputArea&) {
     JNIEnv* env = gameThreadEnv();
     if (!env) return;
@@ -859,7 +862,11 @@ void android_main(android_app* app) {
             size_t eq = kv.find('=');
             if (eq == std::string::npos || kv.compare(0, 8, "AIVERSE_") != 0) continue;
             setenv(kv.substr(0, eq).c_str(), kv.substr(eq + 1).c_str(), 1);
-            __android_log_print(ANDROID_LOG_INFO, "AIVERSE", "[adb] %s", kv.c_str());
+            // Never echo secrets (pairing codes, tokens) into logcat.
+            const std::string key = kv.substr(0, eq);
+            const bool secret = key.find("CODE") != std::string::npos || key.find("TOKEN") != std::string::npos ||
+                                key.find("SECRET") != std::string::npos;
+            __android_log_print(ANDROID_LOG_INFO, "AIVERSE", "[adb] %s", secret ? (key + "=<redacted>").c_str() : kv.c_str());
         }
         if (args.size() > 1) __android_log_print(ANDROID_LOG_INFO, "AIVERSE", "[adb] args: %s", a.c_str());
     }

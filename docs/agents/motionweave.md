@@ -527,3 +527,15 @@ Integration branch `integration/motionweave-studio-facial-stage184`; durable sta
   `solveTwoBoneIK`, correction capped by `maxOffset`. It is not a second contact solver: graph-driven
   characters keep using `AnimationContacts`.
 - Handoff with measurements: `docs/handoffs/museum-mh-full-2026-11-30.md` (stage B).
+
+## MotionWeave captured walk — seam cross-fade, full stance hold, toe pivot, loop metric (2026-12-05, branch `feature/walk-cycle-dec05`)
+
+- Measure before changing walk code: `render::measureWalkLoop` (`engine/render/WalkLoopQuality.h`) and
+  `aiverse_vivid_mocap_walk_measure <bvh-dir> [--dump DIR]` (CMU clips staged by `tools/renderbench/museum_mocap.py`,
+  never committed). Compare against the `previous` configuration it prints (ankle-only lock, lock = stance weight,
+  linear closure); do not tune a metric threshold to make a configuration pass.
+- `retargetBvhWalkCycle` defaults: `loopBlendSeconds` 0.25 (cross-fade into the pre-loop frames; the search keeps that
+  lead-in), `lockFullAt` 0.5 (planted keys held fully), `lockToes` on (toe pivot after heel-off; toe ground level from
+  the walk, not the rest frame). Results carry `toeStance`, `toeNode`, `toeLocal`, `seamBlendKeys`.
+- `BvhWalkStanceLock` (run-time, curved paths) still holds ankles only; a run-time toe pivot is not implemented.
+- Handoff with Mac measurements: `docs/agent-handoffs/motionweave-walk-cycle-loop.md`.

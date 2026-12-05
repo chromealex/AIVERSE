@@ -55,9 +55,17 @@ public:
         std::function<std::string(const markup::Annotation&,const markup::SceneContext*)> materialContext{};
         // Writable field schema of the CURRENT simulation (LivePatch Object owner).
         std::function<std::optional<markup::EditSchema>()> editSchema{};
+        // LivePatch Stage 36 (devices that never load code): writes the relaunch bundle of a Logic proposal at the
+        // paused tick (engine/livepatch/Relaunch.h), including the preview parity trace; nullopt + reason refuses.
+        std::function<std::optional<std::string>(const livepatch::Envelope&,const std::vector<std::uint8_t>&,std::string&)> relaunchBundle{};
 #endif
     };
-    void bind(Authority a) { authority_=std::move(a); }
+    void bind(Authority a) {
+        authority_=std::move(a);
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        e2e_.on=std::getenv("AIVERSE_MARKUP_E2E")!=nullptr;
+#endif
+    }
     // Optional real renderer evidence, delivered on the UI/render owner.
     // Native opaque replay results remain explicitly limited to opaque depth.
     bool acceptPixelOwnership(markup::PixelOwnership map) {
@@ -130,6 +138,7 @@ public:
         if (!gate_.blocksGameplayInput()) {
 #if defined(AIVERSE_BRIDGE_ORIGIN)
             bridge_.update({},{}); // drain terminal receipt retries after resume
+            if(e2e_.on)e2eIdle();
 #endif
             if ((texture_.valid()||previewTexture_.valid()||liveTexture_.valid()) && cleanupPending_) {
                 cleanupPending_=false;
@@ -190,6 +199,7 @@ public:
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         bridge_.update(key_,authority_.tick());
         processPatchAction();
+        if(e2e_.on)e2eStep();
         if(refreshRequested_)return false;
 #endif
         pollRefresh(dev);
@@ -377,7 +387,9 @@ private:
 #endif
     }
 #if defined(AIVERSE_BRIDGE_ORIGIN)
-    enum class PatchAction {None,Preview,PreviewLocal,Accept,Rollback,Reject,CancelPreparation};
+    enum class PatchAction {None,Preview,PreviewLocal,Accept,Rollback,Reject,CancelPreparation,Relaunch};
+    // Stage 36: a receipt names the owner's choice when the proposal offered options.
+    std::string previewOption() const {return bridge_.offers("preview")?std::string("preview"):std::string();}
     livepatch::Barrier patchBarrier() const {
         return {bridge_.scope(epoch_),tick_.value_or(0),
             authority_.controllable&&authority_.controllable(),
@@ -429,8 +441,11 @@ private:
         const auto outcome=st=="accepted"?O::Accepted:st=="rolled_back"?O::RolledBack:
             st=="rejected"?O::Rejected:O::Failed;
         (void)history_.outcome(id,outcome);
-        if(localProposal(id))localProposal_.reset();
-        else bridge_.finishProposal(id,status);
+        if(localProposal(id)) {
+            if(st!="rejected")(void)bridge_.recordLocalPatch(localProposal_->envelope,localProposal_->payload,st);
+            localProposal_.reset();
+        }
+        else bridge_.finishProposal(id,status,st=="rejected"?std::string():previewOption());   // Stage 36 option
     }
     bool makeLocalProposal(std::string target,const std::string& payload,std::string summary) {
         if(!tick_||payload.empty())return false;
@@ -551,6 +566,20 @@ private:
             }
             const auto r=patchSession_.preview(barrier,patchActionId_);
             finishPreviewAttempt(r,patchActionId_,barrier);
+            return;
+        }
+        if(action==PatchAction::Relaunch) {
+            // Rebuild and check from the same tick: nothing is staged or applied in this build.
+            if(patchUsed_||patchSession_.phase()!=livepatch::Phase::Idle||!bridge_.proposalReady()||
+               bridge_.proposalId()!=patchActionId_||!bridge_.offers("relaunch")||!authority_.relaunchBundle||
+               !barrier.ownerSafePoint||!bridge_.proposalEnvelope()||!bridge_.proposalPayload()) {
+                status_="Relaunch refused: paused owner or proposal unavailable.";return;
+            }
+            std::string why;
+            const auto bundle=authority_.relaunchBundle(*bridge_.proposalEnvelope(),*bridge_.proposalPayload(),why);
+            if(!bundle){status_="Relaunch bundle refused: "+why;return;}
+            if(!bridge_.uploadRelaunch(*bundle)){status_="Relaunch upload refused (size or bridge busy).";return;}
+            patchUsed_=true;status_="Uploading relaunch bundle...";
             return;
         }
         if(action==PatchAction::Reject) {
@@ -888,6 +917,219 @@ private:
         }
     }
 #endif
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+    // Device acceptance driver (Debug + bridge builds only, opt-in with AIVERSE_MARKUP_E2E=1 set by the
+    // acceptance job through debug.aiverse.env*). It performs the same actions as the buttons, in order:
+    // enter MARKUP -> pair (code from AIVERSE_BRIDGE_PAIR_CODE, removed from the environment at once)
+    // -> mark the frame and write a comment -> Send to Agent -> wait for the agent's proposal -> Preview
+    // -> Accept after the verified refreshed frame -> wait for the receipt. Logs states only ("[markup-e2e]").
+    struct E2E {
+        bool on=false;
+        int step=0,frames=0;
+        std::chrono::steady_clock::time_point t{};
+    } e2e_;
+    void e2eLog(const char* what,const std::string& detail={}) {
+        std::fprintf(stderr,"[markup-e2e] step %d: %s%s%s\n",e2e_.step,what,detail.empty()?"":": ",detail.c_str());
+    }
+    void e2eNext(int step,const char* what,const std::string& detail={}) {
+        e2e_.step=step;e2e_.t=std::chrono::steady_clock::now();e2eLog(what,detail);
+    }
+    double e2eAge() const {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now()-e2e_.t).count();
+    }
+    void e2eFail(const char* what) {
+        e2eLog("FAIL",std::string(what)+" | status: "+bridge_.status()+(bridge_.hint().empty()?"":" | hint: "+bridge_.hint())+
+               (status_.empty()?"":" | markup: "+status_));
+        e2e_.on=false;
+    }
+    void e2eIdle() {
+        if(e2e_.step!=0||!authority_.controllable||!authority_.controllable())return;
+        int delay=600;
+        if(const char* d=std::getenv("AIVERSE_MARKUP_E2E_DELAY_FRAMES"))delay=std::max(30,std::atoi(d));
+        if(++e2e_.frames<delay)return;
+        e2eNext(1,"entering MARKUP (pause + capture)");
+        enter();
+    }
+    void e2eStep() {
+        const double age=e2eAge();
+        const double limit=e2e_.step==6?420.:240.;
+        if(e2e_.step>0&&e2e_.step<11&&age>limit){e2eFail("timeout");return;}
+        switch(e2e_.step) {
+        case 1:
+            if(!key_.valid()||!texture_.valid())return;
+            if(bridge_.paired()){e2eNext(3,"captured; already paired");return;}
+            // Acceptance over USB (adb reverse) when the phone is not on the computer's LAN: same TLS/CA.
+            if(const char* o=std::getenv("AIVERSE_BRIDGE_ORIGIN_E2E");o&&*o&&!bridge_.setOrigin(o)){e2eFail("bad origin override");return;}
+            if(const char* c=std::getenv("AIVERSE_BRIDGE_PAIR_CODE");c&&*c) {
+                const std::string code=c;
+#if defined(_WIN32)
+                _putenv_s("AIVERSE_BRIDGE_PAIR_CODE","");
+#else
+                unsetenv("AIVERSE_BRIDGE_PAIR_CODE");
+#endif
+                if(!bridge_.pair(code)){e2eFail("pair request not started");return;}
+                e2eNext(2,"captured frame; pairing with the bridge");
+            } else e2eFail("no pairing code in AIVERSE_BRIDGE_PAIR_CODE");
+            return;
+        case 2:
+            if(bridge_.paired())e2eNext(3,"paired");
+            else if(!bridge_.busy()&&!bridge_.hint().empty())e2eFail("pairing failed");
+            return;
+        case 3: {
+            const bool ok=session_.beginStroke(key_,markup::Tool::Rectangle,{.04f,.08f})&&
+                session_.appendPoint(key_,{.96f,.92f})&&session_.finishStroke(key_);
+            std::snprintf(comment_.data(),comment_.size(),"%s",
+                "E2E check: the marked units look too dark. Make their material brighter.");
+            if(!ok){e2eFail("mark refused");return;}
+            e2eNext(4,"frame marked and comment written");
+            return;
+        }
+        case 4:
+            if(age<8)return;
+            if(!sendToAgent()){e2eFail("Send to Agent refused");return;}
+            e2eNext(5,"Send to Agent pressed");
+            return;
+        case 5:
+            if(!bridge_.lastFeedback().empty())e2eNext(6,"feedback accepted by the bridge",bridge_.lastFeedback());
+            else if(!bridge_.busy()&&!bridge_.hint().empty())e2eFail("send failed");
+            return;
+        case 6:
+            if(bridge_.proposalReady())e2eNext(7,"agent proposal received",bridge_.proposalDescription()+
+                (bridge_.proposalNote().empty()?"":" | note: "+bridge_.proposalNote()));
+            return;
+        case 7:
+            if(age<8)return;
+            patchAction_=PatchAction::Preview;patchActionId_=bridge_.proposalId();
+            e2eNext(8,"Preview patch pressed");
+            return;
+        case 8:
+            if(patchSession_.phase()==livepatch::Phase::Preview&&patchPreviewCaptured_&&!refreshRequested_&&!refreshShot_)
+                e2eNext(9,"preview verified on the refreshed paused frame");
+            else if(patchUsed_&&patchSession_.phase()==livepatch::Phase::Idle)e2eFail("preview refused");
+            return;
+        case 9:
+            if(age<8)return;
+            if(!patchSession_.staged()){e2eFail("preview lost");return;}
+            patchAction_=PatchAction::Accept;patchActionId_=patchSession_.staged()->patchId;
+            e2eNext(10,"Accept patch pressed");
+            return;
+        case 10:
+            if(patchSession_.phase()==livepatch::Phase::Idle&&!bridge_.receiptPending()&&!bridge_.busy()&&
+               bridge_.status().find("recorded on the bridge")!=std::string::npos)
+                e2eNext(11,"accepted; receipt recorded on the bridge","DONE");
+            return;
+        default:return;
+        }
+    }
+    // Explicit user consent to upload both images and the technical task; no automatic upload on drawing.
+    bool sendToAgent() {
+        if(bridge_.busy()||patchUsed_||!patchSession_.resumeAllowed())return false;
+        auto a=session_.snapshot(key_);
+        std::vector<std::uint8_t> clean,marked;
+        if(!a||!tick_||authority_.tick()!=tick_) {status_="Complete a mark and a comment on this paused frame first.";return false;}
+        auto task=taskText(*a);
+        if(!task||!encodeImage({},clean)||!encodeImage(a->strokes,marked)) {status_="Feedback encoding failed.";return false;}
+        if(!bridge_.send(key_,*tick_,*task,clean,marked)) {status_="Feedback submission refused; check connection and size.";return false;}
+        status_.clear();
+        return true;
+    }
+    void drawBridge(bool& active,ImVec2& textMin,ImVec2& textMax) {
+        if(!bridge_.paired()) {
+            if(!ImGui::CollapsingHeader("Agent Bridge (Send to Agent)",ImGuiTreeNodeFlags_DefaultOpen))return;
+            if(!originEdited_) {
+                const auto& o=bridge_.origin();
+                std::snprintf(originText_.data(),originText_.size(),"%s",o.c_str());
+            }
+            if(ImGui::InputText("Bridge address",originText_.data(),originText_.size()))originEdited_=true;
+            if(ImGui::IsItemActive()){active=true;textMin=ImGui::GetItemRectMin();textMax=ImGui::GetItemRectMax();}
+            ImGui::InputText("Pairing code",pairingCode_.data(),pairingCode_.size(),ImGuiInputTextFlags_CharsUppercase);
+            if(ImGui::IsItemActive()){active=true;textMin=ImGui::GetItemRectMin();textMax=ImGui::GetItemRectMax();}
+            if(ImGui::Button("Pair")&&!bridge_.busy()) {
+                if(originEdited_&&!bridge_.setOrigin(originText_.data()))
+                    status_="Bridge address must look like https://192.168.1.20:8443";
+                else if(bridge_.pair(pairingCode_.data()))pairingCode_.fill(0);
+                else status_="Type the 8-character code the bridge printed (for example ABCD-2345).";
+            }
+            ImGui::TextWrapped("The phone must be on the same Wi-Fi/LAN as the computer running the bridge "
+                               "(no mobile data, guest Wi-Fi, client isolation or VPN); keep that computer awake.");
+        } else {
+            // Primary action: a full-width button above everything else.
+            const bool canSend=!bridge_.busy()&&!patchUsed_&&patchSession_.resumeAllowed()&&
+                               !bridge_.receiptPending()&&!bridge_.proposalReady();
+            ImGui::PushStyleColor(ImGuiCol_Button,ImVec4(.16f,.45f,.85f,1));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered,ImVec4(.22f,.52f,.92f,1));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive,ImVec4(.12f,.38f,.75f,1));
+            if(!canSend)ImGui::BeginDisabled();
+            const bool send=ImGui::Button(bridge_.lastFeedback().empty()?"Send to Agent":"Send again (new feedback)",
+                                          ImVec2(-1,platform::isTouchDevice()?56.f:34.f));
+            if(!canSend)ImGui::EndDisabled();
+            ImGui::PopStyleColor(3);
+            if(send)sendToAgent();
+            if(bridge_.busy())ImGui::TextUnformatted("Sending...");
+            else if(!bridge_.lastFeedback().empty()&&!bridge_.proposalReady()&&!patchUsed_&&
+                    patchSession_.phase()==livepatch::Phase::Idle)
+                ImGui::Text("Sent %llds ago. Waiting for the agent; its proposal appears here.",bridge_.secondsSinceSend());
+            // Replies arrive by themselves: a queued proposal is downloaded (not applied) automatically.
+            if(bridge_.queued()&&!bridge_.busy()&&!bridge_.proposalReady()&&!patchUsed_&&patchSession_.resumeAllowed())
+                bridge_.fetchProposal(key_,authority_.tick());
+                if(bridge_.proposalReady()&&patchSession_.phase()==livepatch::Phase::Idle&&!patchUsed_) {
+                    if(!bridge_.proposalNote().empty())
+                        ImGui::TextWrapped("Agent: %s",bridge_.proposalNote().c_str());
+                    ImGui::TextWrapped("Proposal: %s",bridge_.proposalDescription().c_str());
+                    const bool choice=!bridge_.proposalOptions().empty();
+                    if(!choice)ImGui::TextUnformatted("Agent proposal; preview while paused before accepting.");
+                    else ImGui::TextWrapped("Logic edit: this build cannot load code. Check its data equivalent now "
+                        "(preview, never saved), or rebuild with the C++ change and check from this same tick.");
+                    if((!choice||bridge_.offers("preview"))&&!refreshShot_&&!refreshRequested_&&
+                       ImGui::Button(choice?"Check now (preview)":"Preview patch")) {
+                        patchAction_=PatchAction::Preview;patchActionId_=bridge_.proposalId();
+                    }
+                    if(bridge_.offers("relaunch")&&authority_.relaunchBundle&&!refreshShot_&&!refreshRequested_) {
+                        if(choice&&bridge_.offers("preview"))ImGui::SameLine();
+                        if(ImGui::Button("Rebuild and check from this tick")) {
+                            patchAction_=PatchAction::Relaunch;patchActionId_=bridge_.proposalId();
+                        }
+                    }
+                    ImGui::SameLine();if(ImGui::Button("Reject")) {
+                        patchAction_=PatchAction::Reject;patchActionId_=bridge_.proposalId();
+                    }
+                }
+                if(patchSession_.phase()==livepatch::Phase::Staged&&patchSession_.staged()) {
+                    ImGui::TextUnformatted("Preparing resource patch; game paused.");
+                    if(ImGui::Button("Cancel preparation")) {
+                        patchAction_=PatchAction::CancelPreparation;patchActionId_=patchSession_.staged()->patchId;
+                    }
+                }
+                if(patchSession_.phase()==livepatch::Phase::Preview&&patchSession_.staged()) {
+                    ImGui::TextUnformatted("LivePatch preview active. Game remains paused.");
+                    if(patchSession_.staged()->target.starts_with("emission-effect:")||patchSession_.staged()->target.starts_with("spawn-effect:")||patchSession_.staged()->target.starts_with("program-effect:")||patchSession_.staged()->target.starts_with("graph-effect:"))
+                        ImGui::TextWrapped("Future births only. Paused frame is unchanged; accept and resume to see emission changes.");
+                    if(patchPreviewCaptured_&&!refreshRequested_&&!refreshShot_&&ImGui::Button("Accept patch")) {
+                        patchAction_=PatchAction::Accept;patchActionId_=patchSession_.staged()->patchId;
+                    }
+                    if(!refreshShot_&&!refreshRequested_&&ImGui::Button("Rollback patch")) {
+                        patchAction_=PatchAction::Rollback;patchActionId_=patchSession_.staged()->patchId;
+                    }
+                }
+                if(patchSession_.phase()==livepatch::Phase::RecoveryRequired)
+                    ImGui::TextUnformatted("Recovery required; resume blocked.");
+                if(patchUsed_&&patchSession_.resumeAllowed())
+                    ImGui::TextUnformatted("Capture a new MARKUP frame for another patch.");
+                if(bridge_.receiptPending())ImGui::TextUnformatted("Local result awaiting server receipt.");
+                if(patchSession_.phase()==livepatch::Phase::Idle&&!patchUsed_&&!bridge_.proposalReady()&&
+                   !refreshShot_&&!refreshRequested_)
+                    drawObjectEditor(active,textMin,textMax);
+                drawHistory();
+            if(ImGui::Button("Disconnect")&&!bridge_.busy()&&!bridge_.receiptPending()&&!patchSessionOpen_)bridge_.disconnect();
+        }
+        ImGui::TextWrapped("%s",bridge_.status().c_str());
+        if(!bridge_.hint().empty()) {
+            ImGui::PushStyleColor(ImGuiCol_Text,ImVec4(1.f,.78f,.35f,1));
+            ImGui::TextWrapped("%s",bridge_.hint().c_str());
+            ImGui::PopStyleColor();
+        }
+    }
+#endif
     void draw() {
         const auto display=ImGui::GetIO().DisplaySize;
         ImGui::SetNextWindowPos(ImVec2(0,0));
@@ -978,78 +1220,20 @@ private:
         if(scrubActive){active=true;textMin=scrubMin;textMax=scrubMax;}
         session_.setComment(key_,comment_.data());
 #if defined(AIVERSE_BRIDGE_ORIGIN)
-        if(ImGui::CollapsingHeader("Agent Bridge",ImGuiTreeNodeFlags_DefaultOpen)) {
-            if(!bridge_.paired()) {
-                ImGui::InputText("##pairing",pairingCode_.data(),pairingCode_.size(),ImGuiInputTextFlags_Password);
-                if(ImGui::IsItemActive()) {
-                    active=true;textMin=ImGui::GetItemRectMin();textMax=ImGui::GetItemRectMax();
-                }
-                if(ImGui::Button("Pair device")&&!bridge_.busy()) {
-                    if(bridge_.pair(pairingCode_.data()))pairingCode_.fill(0);
-                    else status_="Enter the 32-character pairing code from your agent.";
-                }
-            } else {
-                if(ImGui::Button("Send to Agent")&&!bridge_.busy()&&!patchUsed_&&patchSession_.resumeAllowed()) {
-                    // This is the explicit user consent to upload both images
-                    // and the technical task; no automatic upload on drawing.
-                    auto a=session_.snapshot(key_);
-                    std::vector<std::uint8_t> clean,marked;
-                    if(!a||!tick_||authority_.tick()!=tick_)status_="Complete a mark and comment on this paused frame.";
-                    else if(auto task=taskText(*a);task&&encodeImage({},clean)&&encodeImage(a->strokes,marked)) {
-                        if(!bridge_.send(key_,*tick_,*task,clean,marked))
-                            status_="Feedback submission refused; check connection and size.";
-                    } else status_="Feedback encoding failed.";
-                }
-                ImGui::SameLine();
-                if(ImGui::Button("Disconnect")&&!bridge_.busy()&&!bridge_.receiptPending()&&!patchSessionOpen_)bridge_.disconnect();
-                ImGui::Text("Queued proposals for last feedback: %zu",bridge_.queued());
-                if(bridge_.queued()&&!bridge_.busy()&&!patchUsed_&&patchSession_.resumeAllowed()&&ImGui::Button("Download proposal"))
-                    bridge_.fetchProposal(key_,authority_.tick());
-                if(bridge_.proposalReady()&&patchSession_.phase()==livepatch::Phase::Idle&&!patchUsed_) {
-                    ImGui::TextWrapped("Proposal: %s",bridge_.proposalDescription().c_str());
-                    ImGui::TextUnformatted("Agent proposal; preview while paused before accepting.");
-                    if(!refreshShot_&&!refreshRequested_&&ImGui::Button("Preview patch")) {
-                        patchAction_=PatchAction::Preview;patchActionId_=bridge_.proposalId();
-                    }
-                    ImGui::SameLine();if(ImGui::Button("Reject")) {
-                        patchAction_=PatchAction::Reject;patchActionId_=bridge_.proposalId();
-                    }
-                }
-                if(patchSession_.phase()==livepatch::Phase::Staged&&patchSession_.staged()) {
-                    ImGui::TextUnformatted("Preparing resource patch; game paused.");
-                    if(ImGui::Button("Cancel preparation")) {
-                        patchAction_=PatchAction::CancelPreparation;patchActionId_=patchSession_.staged()->patchId;
-                    }
-                }
-                if(patchSession_.phase()==livepatch::Phase::Preview&&patchSession_.staged()) {
-                    ImGui::TextUnformatted("LivePatch preview active. Game remains paused.");
-                    if(patchSession_.staged()->target.starts_with("emission-effect:")||patchSession_.staged()->target.starts_with("spawn-effect:")||patchSession_.staged()->target.starts_with("program-effect:")||patchSession_.staged()->target.starts_with("graph-effect:"))
-                        ImGui::TextWrapped("Future births only. Paused frame is unchanged; accept and resume to see emission changes.");
-                    if(patchPreviewCaptured_&&!refreshRequested_&&!refreshShot_&&ImGui::Button("Accept patch")) {
-                        patchAction_=PatchAction::Accept;patchActionId_=patchSession_.staged()->patchId;
-                    }
-                    if(!refreshShot_&&!refreshRequested_&&ImGui::Button("Rollback patch")) {
-                        patchAction_=PatchAction::Rollback;patchActionId_=patchSession_.staged()->patchId;
-                    }
-                }
-                if(patchSession_.phase()==livepatch::Phase::RecoveryRequired)
-                    ImGui::TextUnformatted("Recovery required; resume blocked.");
-                if(patchUsed_&&patchSession_.resumeAllowed())
-                    ImGui::TextUnformatted("Capture a new MARKUP frame for another patch.");
-                if(bridge_.receiptPending())ImGui::TextUnformatted("Local result awaiting server receipt.");
-                if(patchSession_.phase()==livepatch::Phase::Idle&&!patchUsed_&&!bridge_.proposalReady()&&
-                   !refreshShot_&&!refreshRequested_)
-                    drawObjectEditor(active,textMin,textMax);
-                drawHistory();
-            }
-            ImGui::TextWrapped("%s",bridge_.status().c_str());
-        }
+        drawBridge(active,textMin,textMax);
 #endif
         if (platform::isTouchDevice() && active!=textInput_) {
             if (active) platform::startTextInput({textMin.x,textMin.y,textMax.x-textMin.x,textMax.y-textMin.y});
             else platform::stopTextInput();
             textInput_=active;
         }
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        // With a paired bridge "Send to Agent" (above) is the primary action; manual copy/save move here.
+        const bool more=!bridge_.paired()||ImGui::CollapsingHeader("More (copy text / image, save bundle)");
+#else
+        const bool more=true;
+#endif
+        if (more) {
         if (ImGui::Button("Copy for agent")) {
             auto a=session_.snapshot(key_);
             if (a) {
@@ -1071,7 +1255,9 @@ private:
             if (!a) status_="Draw a region and enter a comment first.";
             else if (!saveBundle(*a)) status_="Bundle export failed.";
         }
-        ImGui::SameLine();const bool close=ImGui::Button("Close / resume");
+        ImGui::SameLine();
+        }
+        const bool close=ImGui::Button("Close / resume");
         ImGui::TextWrapped("%s",status_.c_str());
         ImGui::End();
         if (close) leave();
@@ -1084,6 +1270,8 @@ private:
     PatchAction patchAction_=PatchAction::None;
     std::string patchActionId_;
     std::array<char,33> pairingCode_{};
+    std::array<char,256> originText_{};
+    bool originEdited_=false;
     struct FieldEdit {bool include=false;std::array<double,3> value{};};
     std::optional<LocalProposal> localProposal_;
     markup::EditHistory history_;

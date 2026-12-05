@@ -235,11 +235,16 @@ struct LiveVolumeAppearanceDrawGate {
 class SceneVolumeWorld final {
 public:
     static constexpr size_t capacity=4;
-    void clear(){entries_.clear();depthTarget_.clear();functional_.clear();functionalRenderer_.shutdown();functionalStats_={};error_.clear();}
+    void clear(){entries_.clear();depthTarget_.clear();functional_.clear();functionalRenderer_.shutdown();functionalStats_={};error_.clear();effectErrors_.clear();}
     bool active()const{return !entries_.empty()||functional_.size()!=0;}
     bool renderable()const{if(functional_.size())return true;for(const auto& [id,e]:entries_)if(e.instance->published())return true;return false;}
     bool hasDepthParticles()const{for(const auto& [id,e]:entries_)if(e.particles&&e.particleDepthAware&&!e.failed)return true;return false;}
     const std::string& error()const{return error_;}
+    // Latest failure per authored effect name (admission, tick or HDR draw).
+    // A later successful draw of that effect removes its entry. Functional
+    // batch failures use kFunctionalBatchKey. Hosts must surface these.
+    static constexpr const char* kFunctionalBatchKey="(functional batch)";
+    const std::map<std::string,std::string>& effectErrors()const{return effectErrors_;}
     size_t size()const{return entries_.size();}
     size_t bytes()const{size_t n=functionalRenderer_.allocatedBytes();for(const auto& [id,e]:entries_)n+=e.instance->bytes();return n;}
     bool registerFunctionalAsset(const std::string& name,const functional::SceneFunctionalAsset& asset){return functional_.registerAsset(name,asset);}
@@ -257,7 +262,7 @@ public:
         functionalMaterial_=material;functionalSettings_=settings;return true;
     }
     void synchronize(gfx::Device& d,const std::vector<SceneVolumeSource>& rows,const fx::SdfResourceReader& reader){
-        error_.clear();std::map<std::string,const SceneVolumeSource*> desired;
+        error_.clear();effectErrors_.clear();std::map<std::string,const SceneVolumeSource*> desired;
         for(const auto& row:rows)if(!row.identity.empty()&&row.asset&&bounded(row.anchor,1e6f)&&between(row.scale,.001f,100.f))desired.emplace(row.identity,&row);
         for(auto it=entries_.begin();it!=entries_.end();){
             auto found=desired.find(it->first);
@@ -277,8 +282,8 @@ public:
             if(attempts++>=capacity){error_="Scene volume admission work limit";break;}
             if(entries_.size()>=capacity){error_="Scene volume capacity reached";break;}
             auto instance=std::make_unique<VolumeInstance>();
-            if(row->hybrid&&row->scale!=1.f){error_="Coupled scene particles require unit scale";continue;}
-            if(!instance->init(d,*row->asset,row->anchor,reader,row->scale,row->analytic)){error_=instance->error();continue;}
+            if(row->hybrid&&row->scale!=1.f){error_="Coupled scene particles require unit scale";effectErrors_[row->effect]=error_;continue;}
+            if(!instance->init(d,*row->asset,row->anchor,reader,row->scale,row->analytic)){error_=instance->error();effectErrors_[row->effect]=error_;continue;}
             std::unique_ptr<GraphRuntime> particles;
             ParticleVolumeCoupling coupling;
             if(row->hybrid){
@@ -288,13 +293,13 @@ public:
                 particles=std::make_unique<GraphRuntime>();
                 if(!particles->initGraph(&d,row->hybrid->graph,Json::object(),options)||
                    !particles->dataInterfaceBindings().empty()){
-                    error_="Scene hybrid requires a compatible dedicated GPU graph without live data interfaces";continue;
+                    error_="Scene hybrid requires a compatible dedicated GPU graph without live data interfaces";effectErrors_[row->effect]=error_;continue;
                 }
                 bool valid=true;
                 for(const auto& [name,value]:row->parameters)
                     if(!particles->setNamedProgramParameter(name,value,false)){valid=false;break;}
                 if(!valid||!particles->burstAt(row->anchor,row->direction)){
-                    error_="Scene hybrid initial burst rejected";continue;
+                    error_="Scene hybrid initial burst rejected";effectErrors_[row->effect]=error_;continue;
                 }
             }
             entries_.emplace(id,Entry{row->effect,row->revision,0,std::move(instance),std::move(particles),coupling,false,row->scale,row->hybrid&&row->hybrid->particleDepthAware,bool(row->analytic)});
@@ -363,9 +368,9 @@ public:
             // Initialize a paused instance with an empty field; do not advance time.
             if(!e.instance->published()&&e.phase<kTick)continue;
             for(unsigned ticks=0;ticks<4&&e.phase>=kTick;++ticks){
-                if(!e.instance->step()){error_=e.instance->error();break;}
+                if(!e.instance->step()){error_=e.instance->error();effectErrors_[e.effect]=error_;break;}
                 if(e.particles&&!e.particles->stepWithVolume(kTick,*e.instance->grid(),e.coupling.drag,e.coupling.deposit)){
-                    error_=e.particles->reason();e.failed=true;break;
+                    error_=e.particles->reason();effectErrors_[e.effect]=error_;e.failed=true;break;
                 }
                 e.phase-=kTick;
             }
@@ -383,7 +388,8 @@ public:
             auto& e=*order[i];
             auto next=e.instance->draw(d,f,result,depth,viewKey);
             e.appearanceDraw.gasDrawn(next.valid());
-            if(next.valid())result=next;else error_=e.instance->error();
+            if(next.valid()){result=next;effectErrors_.erase(e.effect);}
+            else{error_=e.instance->error();if(error_.empty())error_="Volume draw produced no HDR output";effectErrors_[e.effect]=error_;}
         }
         functionalStats_={};
         if(functional_.size()&&f.width>0&&f.height>0){
@@ -400,10 +406,11 @@ public:
                     auto* renderer=functionalRenderer_.acquire(viewKey);
                     if(renderer){
                         auto next=renderer->drawFunctionalBatch(d,sources.data(),plan.count,f,result,depth,functionalMaterial_,settings);
-                        if(next.valid())result=next;else error_=renderer->error();
+                        if(next.valid()){result=next;effectErrors_.erase(kFunctionalBatchKey);}
+                        else{error_=renderer->error();effectErrors_[kFunctionalBatchKey]=error_;}
                     }else error_="Functional secondary view capacity reached";
                 }
-            }else error_="Functional scene plan rejected";
+            }else{error_="Functional scene plan rejected";effectErrors_[kFunctionalBatchKey]=error_;}
         }
         // Depth-aware particle runtime still uses the primary prepared camera.
         if(!viewKey&&hasDepthParticles()){
@@ -452,6 +459,7 @@ private:
     RenderSettings functionalSettings_=[](){RenderSettings s;s.screenQuality.enabled=true;return s;}();
     functional::SceneFunctionalStats functionalStats_{};
     spectra::VolumetricParticleDepthTarget depthTarget_;
+    std::map<std::string,std::string> effectErrors_;
     std::string error_;
 };
 }

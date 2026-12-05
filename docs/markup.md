@@ -128,6 +128,14 @@ Each capture records a bounded performance snapshot of the same paused frame (`e
 - Region contributors: the GPU pixel ownership report now lists, per entity, pixels, depth range and `opaqueDraws` (replayed opaque draw commands of that entity in the same frame).
 - Overdraw is not measured yet and is reported as such. The paused frame renders the same scene and view, not a gameplay-load sample.
 
+## Send to Agent over the local network (bridge e2e)
+
+With a paired Agent Bridge, **Send to Agent** is the primary MARKUP action: one full-width button sends the redacted original and marked PNGs, the comment and the scene/perf context; Copy text/image and Save bundle move under "More". The device then shows the send status ("Sent Ns ago. Waiting for the agent"), downloads a queued proposal by itself (download only; nothing is applied) and shows the agent's short note, the proposal and Preview / Accept / Rollback / Reject inline. Pairing uses an 8-character code typed on the device (QR not implemented); the bridge address is editable before pairing.
+
+Where it runs: on the user's own computer on the same Wi-Fi/LAN as the device. Limits: Debug builds only (never Release); the computer stays on and awake; no mobile data, guest Wi-Fi, client isolation, VPN or corporate firewall between them; TCP port 8443 by default; a one-time certificate trust (automatic for Android Debug builds made with `--markup`). When the bridge cannot be reached, refuses the pairing or the certificate, MARKUP shows a short hint with these causes. Setup, wake-up and troubleshooting: docs/agent-bridge.md "Run it on your computer"; agent workflow: skill `aiverse-markup-bridge`.
+
+Device acceptance driver: a Debug bridge build started with `AIVERSE_MARKUP_E2E=1` (and the pairing code in `AIVERSE_BRIDGE_PAIR_CODE`, removed from the environment on use and redacted in logcat) performs the same button actions in order and logs `[markup-e2e]` steps. It is off unless that variable is set.
+
 ## Stage 9A: short clip
 
 Opt-in clip recording (F10 outside MARKUP, or **Record clip** in the panel; not in screenshot/exit-after-frames harnesses) keeps the last 4 seconds of presented frames in a ring (`engine/markup/MarkupClip.h`): sampled at most 15 fps through the existing tagged frame readback, box-downscaled on the CPU to at most 480 px on the longer side, each with device frame serial and simulation tick; at most 150 frames and 48 MiB, oldest evicted first. The clip readback never overlaps the MARKUP capture (single capture slot): MARKUP waits for an in-flight clip frame before requesting its own.

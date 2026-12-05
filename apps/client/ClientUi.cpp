@@ -10,6 +10,13 @@
 #include <cstdio>
 
 #include "GameClient.h"
+#include "ClientMinimap.h"
+#include "engine/render/Renderer3D.h"
+#include "engine/view/ModelPreview.h"
+#include "engine/view/game/GameView.h"
+#include "engine/view/game/GamePortrait.h"
+#include "engine/view/game/RegionSwipe.h"
+#include "engine/view/game/EntityActionControls.h"
 #include "RegionSettings.h"
 #include "ResourceHud.h"
 #include "engine/game/MatchChat.h"
@@ -139,7 +146,7 @@ void GameClient::initUi() {
         if(id<0||size_t(id)>=actions_.size()||!actions_[size_t(id)]){sound_.play(Cue::Error);return;}
         sound_.play(Cue::CardClick);
         actions_[size_t(id)]();
-        if(mode_==Mode::Skill){skillDragging_=true;skillOverWorld_=false;regionSwipe_.cancel();}
+        if(mode_==Mode::Skill){skillDragging_=true;skillOverWorld_=false;regionSwipe_->cancel();}
     });
     c.BindEventCallback("support_click", [this](Rml::DataModelHandle, Rml::Event&, VArgs a) {
         if(a.size()<2 || a[1].Get<float>(-1)>=0)return;
@@ -199,9 +206,9 @@ void GameClient::initUi() {
     });
     model_ = c.GetModelHandle();
 
-    shadowQuality_ = boundShadowQuality_ = int(r3d_.shadowQuality());
-    fxQuality_ = boundFxQuality_ = fx_.quality();
-    matQuality_ = boundMatQuality_ = int(r3d_.materialQuality());
+    shadowQuality_ = boundShadowQuality_ = int(r3d_->shadowQuality());
+    fxQuality_ = boundFxQuality_ = fxQuality();
+    matQuality_ = boundMatQuality_ = int(r3d_->materialQuality());
     ui_.setTranslator([this](const std::string& key) { return tr(key); });
     minimapListener_ = std::make_unique<MinimapListener>(*this);
     loadDocuments();
@@ -278,8 +285,8 @@ void GameClient::setScreen(Screen s) {
 
 void GameClient::minimapPointer(float u, float v, bool ping, bool pressed) {
     if (!sim_) return;
-    if (planet()) { minimap_.planetPointer(view_, u, v); return; }   // MinimapPlanet.cpp
-    const float3 point=minimap_.pointer(u,v);
+    if (planet()) { minimap_->planetPointer(*view_, u, v); return; }   // MinimapPlanet.cpp
+    const float3 point=minimap_->pointer(u,v);
     if (ping) { if (pressed) pingMap(point); }
     else cam_.target = point;
 }
@@ -287,7 +294,7 @@ void GameClient::minimapPointer(float u, float v, bool ping, bool pressed) {
 const SceneObject* GameClient::shortcutUnit(int type, bool idleWorker) {
     const SceneObject* first = nullptr;
     auto& world = sim_->world();
-    for (const auto& object : scene_.objects) {
+    for (const auto& object : scene_->objects) {
         if (!object.selectable(rules_) || !world.alive(object.entity)) continue;
         const auto* owner = world.tryGet<Owner>(object.entity);
         const auto* unit = world.tryGet<Unit>(object.entity);
@@ -315,21 +322,21 @@ bool GameClient::visibleSelectionUnit(Entity e) {
 
 void GameClient::renderSelectionPortrait() {
     if (portraitFailed_ || (!showPortrait_ && !ui_.usesDynamicTexture("portrait"))) return;
-    if (!selectionPortrait_.texture().valid()) {
+    if (!selectionPortrait_->texture().valid()) {
         if (!sim_ || !portraitSubject_.valid()) return;
-        if (!selectionPortrait_.init(*dev_, portraitSize_)) {
-            selectionPortrait_.shutdown();
+        if (!selectionPortrait_->init(*dev_, portraitSize_)) {
+            selectionPortrait_->shutdown();
             portraitFailed_ = true;
             std::fprintf(stderr,"[ui] could not initialize the selected unit portrait\n");
             return;
         }
-        portraitModel_.setReader([](const std::string& path,std::string& bytes) {
+        portraitModel_->setReader([](const std::string& path,std::string& bytes) {
             return platform::readContentFile(path,bytes);
         });
-        ui_.setDynamicTexture("portrait",selectionPortrait_.texture(),portraitSize_,portraitSize_,true);
+        ui_.setDynamicTexture("portrait",selectionPortrait_->texture(),portraitSize_,portraitSize_,true);
     }
     if (!sim_ || !portraitSubject_.valid() || !visibleSelectionUnit(portraitSubject_)) {
-        if (!portraitBlank_) {selectionPortrait_.clear();portraitModel_.reset();}
+        if (!portraitBlank_) {selectionPortrait_->clear();portraitModel_->reset();}
         portraitBlank_ = true;
         return;
     }
@@ -340,11 +347,11 @@ void GameClient::renderSelectionPortrait() {
     const auto& defaults = manifest_["ui"]["portrait"];
     const auto look=::aiverse::view::PortraitOptions::resolve(options,defaults,GameView::playerColor(owner));
     const auto color=GameView::playerColor(owner);
-    const bool separate=!look.model.empty() && selectionPortrait_.renderModelPreview(
-        portraitModel_,look,{color.x,color.y,color.z},time_);
+    const bool separate=!look.model.empty() && selectionPortrait_->renderModelPreview(
+        *portraitModel_,look,{color.x,color.y,color.z},time_);
     if(!separate) {
-        portraitModel_.reset();
-        selectionPortrait_.render(view_,type,owner,time_,look.yaw,look.zoom,look.focusHeight,look.background);
+        portraitModel_->reset();
+        selectionPortrait_->render(*view_,type,owner,time_,look.yaw,look.zoom,look.focusHeight,look.background);
     }
     portraitBlank_ = false;
 }
@@ -410,7 +417,7 @@ void GameClient::buildSelectionShortcut(UiState& state) {
         if (!target) return;
         if (selection_.size() == 1 && selection_.front() == target->entity) {
             if (planet() && target->body >= 0) {
-                auto& camera = view_.planetCamera();
+                auto& camera = view_->planetCamera();
                 camera.focus(target->body);
                 camera.setDir(target->pos);
             } else cam_.target = target->pos;
@@ -502,13 +509,13 @@ void GameClient::updateUi() {
         auto& gs = mod().state(*sim_);
         const float W = platform::windowWidth(), H = platform::windowHeight();
         float3 q[4];
-        if (planet()) minimap_.updatePlanet(*dev_, view_, scene_, rules_, !spectator_);
+        if (planet()) minimap_->updatePlanet(*dev_, *view_, *scene_, rules_, !spectator_);
         else {
         const bool haveQuad = groundAt(0, 0, q[0]) && groundAt(W, 0, q[1]) && groundAt(W, H, q[2]) && groundAt(0, H, q[3]);
-        minimap_.update(*dev_, gs, rules_, scene_, spectator_ ? nullptr : &gs.vision[human_], q, haveQuad, &view_.overlays().minimapMarks());
+        minimap_->update(*dev_, gs, rules_, *scene_, spectator_ ? nullptr : &gs.vision[human_], q, haveQuad, &view_->overlays().minimapMarks());
         }
         const float side = s.touch ? 150.0f : 190.0f;
-        const int imageWidth = std::max(1, minimap_.width()), imageHeight = std::max(1, minimap_.height());
+        const int imageWidth = std::max(1, minimap_->width()), imageHeight = std::max(1, minimap_->height());
         const float k = side / float(std::max(imageWidth, imageHeight));
         s.minimapStyle = fmt("width: %.0fdp; height: %.0fdp;", imageWidth * k, imageHeight * k);
     }
@@ -522,17 +529,17 @@ void GameClient::updateUi() {
     if (model_) {
         syncUiState(model_, bound_, std::move(s));
         if (shadowQuality_ != boundShadowQuality_) { // changed from the pause menu
-            r3d_.setShadowQuality(ShadowQuality(std::clamp(shadowQuality_, 0, 3)));
+            r3d_->setShadowQuality(ShadowQuality(std::clamp(shadowQuality_, 0, 3)));
             boundShadowQuality_ = shadowQuality_;
             quality_.lock();   // the player chose: no adaptive changes any more
         }
         if (matQuality_ != boundMatQuality_) { // changed from the pause menu
-            r3d_.setMaterialQuality(aiverse::render::MaterialQuality(std::clamp(matQuality_, 0, 2)));
+            r3d_->setMaterialQuality(aiverse::render::MaterialQuality(std::clamp(matQuality_, 0, 2)));
             boundMatQuality_ = matQuality_;
             quality_.lock();   // the player chose: no adaptive changes any more
         }
         if (fxQuality_ != boundFxQuality_) { // changed from the pause menu
-            fx_.setQuality(fxQuality_);
+            setFxQuality(fxQuality_);
             boundFxQuality_ = fxQuality_;
         }
     }
@@ -714,13 +721,13 @@ void GameClient::buildCommandCard(UiState& s) {
         else if(panel.layout=="support") {for(auto a:sec.actions)s.scriptSupport.push_back(a);}
         else pushSection(s, sec);
     }
-    if (regionSwipe_.enabled) {
+    if (regionSwipe_->enabled) {
         s.emptyHint=tr("controls.region_hint");
-        const auto info=regionSwipe_.infoKey();
+        const auto info=regionSwipe_->infoKey();
         if(!info.empty()){s.hasSelection=true;s.selTitle=tr(info+".title");s.selInfo.push_back(tr(info+".description"));}
-        UiSection sec{tr("controls.region_ratio",Args().num("ratio",regionSwipe_.ratio)), "list", {}};
-        for(int ratio:{35,50,100}) { UiAction a;a.label=std::to_string(ratio)+"%";a.active=regionSwipe_.ratio==ratio;
-            a.id=addAction([this,ratio]{regionSwipe_.ratio=ratio;saveRegionRatio(ratio);});sec.actions.push_back(a); }
+        UiSection sec{tr("controls.region_ratio",Args().num("ratio",regionSwipe_->ratio)), "list", {}};
+        for(int ratio:{35,50,100}) { UiAction a;a.label=std::to_string(ratio)+"%";a.active=regionSwipe_->ratio==ratio;
+            a.id=addAction([this,ratio]{regionSwipe_->ratio=ratio;saveRegionRatio(ratio);});sec.actions.push_back(a); }
         pushSection(s,sec);buildToolCard(s);return;
     }
     World& w = sim_->world();
@@ -731,7 +738,7 @@ void GameClient::buildCommandCard(UiState& s) {
         applyCardSlot(a, manifest_["commandCard"]["buttons"]["card.all_army"]);
         a.label = tr("card.all_army");
         a.id = addAction([this] {
-            for (auto& o : scene_.objects)
+            for (auto& o : scene_->objects)
                 if (o.owner == human_ && !o.isProjectile && rules_.types[o.type].selectable && !rules_.types[o.type].structure && !rules_.types[o.type].worker && !rules_.types[o.type].weapons.empty())
                     selection_.push_back(o.entity);
         });
@@ -963,10 +970,10 @@ void GameClient::buildOverlays(UiState& s) {
         row.style=fmt("left: %.1fpx; top: %.1fpx; width: %.1fpx;",(point.x-32)*k,(point.y-14)*k,64*k);
         s.worldCounters.push_back(std::move(row));
     }
-    if(regionSwipe_.enabled) {
-        entityActions_.refresh(*sim_,mod(),spectator_?0:human_,manifest_["entityActionControls"]);
-        for(const auto& box:entityActions_.screen(cam_,float(platform::windowWidth()),float(platform::windowHeight()))){
-            const auto& item=entityActions_.items()[box.index];UiItem row;
+    if(regionSwipe_->enabled) {
+        entityActions_->refresh(*sim_,mod(),spectator_?0:human_,manifest_["entityActionControls"]);
+        for(const auto& box:entityActions_->screen(cam_,float(platform::windowWidth()),float(platform::windowHeight()))){
+            const auto& item=entityActions_->items()[box.index];UiItem row;
             row.text=tr(item.label);row.warn=!item.enabled;row.progress=item.progress();
             row.sub=tr("entity_action.price",Args().num("cost",item.cost))+" / "+
                 tr(item.remaining>0?"hud.cooldown_seconds":item.enabled?"hud.ready":"entity_action.unavailable",Args().num("seconds",item.remaining));
@@ -974,11 +981,11 @@ void GameClient::buildOverlays(UiState& s) {
             s.entityActions.push_back(std::move(row));
         }
         const auto color=GameView::playerColor(human_);
-        for(auto q:regionSwipe_.controlFlags(cam_,float(platform::windowWidth()),float(platform::windowHeight()))){
+        for(auto q:regionSwipe_->controlFlags(cam_,float(platform::windowWidth()),float(platform::windowHeight()))){
             s.lines.push_back(fmt("left: %.1fpx; top: %.1fpx; width: %.1fpx; height: %.1fpx; background-color: #f5f5eb; border: 1px #142332;",(q.x-1)*k,(q.y-26)*k,2*k,26*k));
             s.lines.push_back(fmt("left: %.1fpx; top: %.1fpx; width: %.1fpx; height: %.1fpx; background-color: rgb(%d,%d,%d); border: 1px white; border-radius: 2px;",(q.x+1)*k,(q.y-25)*k,19*k,13*k,int(color.x*255),int(color.y*255),int(color.z*255)));
         }
-        const auto strokes=regionSwipe_.strokes(cam_,float(platform::windowWidth()),float(platform::windowHeight()),time_,[&](float x,float z){return view_.heightAt(mod().state(*sim_).grid,x,z);});
+        const auto strokes=regionSwipe_->strokes(cam_,float(platform::windowWidth()),float(platform::windowHeight()),time_,[&](float x,float z){return view_->heightAt(mod().state(*sim_).grid,x,z);});
         for(int layer=0;layer<2;++layer)for(const auto& stroke:strokes){
             if(stroke.shadow!=(layer==0))continue;
             const bool pass=layer==1;
@@ -987,22 +994,22 @@ void GameClient::buildOverlays(UiState& s) {
             const int red=pass?int((light+tint*color.x)*255):18,green=pass?int((light+tint*color.y)*255):31,blue=pass?int((light+tint*color.z)*255):46;
             s.lines.push_back(fmt("left: %.1fpx; top: %.1fpx; width: %.1fpx; height: %.1fpx; margin-top: %.1fpx; border-radius: %.1fpx; background-color: rgb(%d,%d,%d); opacity: %.3f; transform: rotate(%.2fdeg);",a.x*k,a.y*k,std::max(.5f,std::hypot(dx,dy)),width,-width*.5f,stroke.shadow?0:width*.5f,red,green,blue,stroke.alpha,std::atan2(dy,dx)*57.29578f));
         }
-        for(const auto& u:regionSwipe_.accepted()){
+        for(const auto& u:regionSwipe_->accepted()){
             float2 q;if(cam_.worldToScreen({float(u.x.toDouble()),.12f,float(u.z.toDouble())},float(platform::windowWidth()),float(platform::windowHeight()),q))
                 s.lines.push_back(fmt("left: %.1fpx; top: %.1fpx; width: %.1fpx; height: %.1fpx; margin-top: 0px; border: 2px #64ebffff; border-radius: %.1fpx; background-color: #46dcff40;",(q.x-7)*k,(q.y-7)*k,14*k,14*k,9*k));
         }
-        for(const auto& u:regionSwipe_.preview()){
+        for(const auto& u:regionSwipe_->preview()){
             float2 q;if(cam_.worldToScreen({float(u.x.toDouble()),.12f,float(u.z.toDouble())},float(platform::windowWidth()),float(platform::windowHeight()),q))
                 s.lines.push_back(fmt("left: %.1fpx; top: %.1fpx; width: %.1fpx; height: %.1fpx; margin-top: 0px; border: 2px #fff5aaff; border-radius: %.1fpx; background-color: #ffe67840;",(q.x-7)*k,(q.y-7)*k,14*k,14*k,9*k));
         }
-        if(regionSwipe_.dragging) {
-            const bool valid=regionSwipe_.valid();
-            s.dispatchCount=valid?std::to_string(regionSwipe_.count()):"—";
+        if(regionSwipe_->dragging) {
+            const bool valid=regionSwipe_->valid();
+            s.dispatchCount=valid?std::to_string(regionSwipe_->count()):"—";
             s.dispatchCaption=tr(valid?"controls.region_send":"controls.region_invalid");
-            s.dispatchRatio=std::to_string(regionSwipe_.previewRatio())+"%";
+            s.dispatchRatio=std::to_string(regionSwipe_->previewRatio())+"%";
             const float x=std::clamp(mouseX_+22,8.0f,std::max(8.0f,float(platform::windowWidth())-204));
             const float y=std::clamp(mouseY_-102,8.0f,std::max(8.0f,float(platform::windowHeight())-94));
-            s.dispatchStyle=fmt("left: %.0fpx; top: %.0fpx; color: %s;",x*k,y*k,!valid?"#ff9a90":regionSwipe_.favorable()?"#83e5ee":"#ffd58a");
+            s.dispatchStyle=fmt("left: %.0fpx; top: %.0fpx; color: %s;",x*k,y*k,!valid?"#ff9a90":regionSwipe_->favorable()?"#83e5ee":"#ffd58a");
         }
     }
     if (sendDrag_) {

@@ -6,6 +6,7 @@
 #include <cstdio>
 
 #include "GameClient.h"
+#include "engine/view/game/GameView.h"
 #include "engine/game/CampaignFight.h"
 #include "engine/view/game/ScriptHud.h"
 
@@ -271,7 +272,7 @@ void GameClient::steerPossessed() {
             encounterLook_.pitch = 0;
             platform::setPointerLock(true);
         }
-        const float ground = view_.heightAt(w.resource<GameState>()->grid, px, pz);
+        const float ground = view_->heightAt(w.resource<GameState>()->grid, px, pz);
         const auto* fight = w.tryGet<CampaignFight>(p);
         const float eyeDrop = fight ? float(fight->penaltyMilli) * 0.00045f : 0.0f;
         cam_ = encounterLook_.camera({px, ground + float(pos.y.toDouble()) + (crouching ? 1.0f : 1.7f) - eyeDrop, pz});
@@ -349,12 +350,12 @@ void GameClient::drawToolPreview() {
     for (int y = y0; y <= y1; ++y)
         for (int x = x0; x <= x1; ++x) {
             if (!grid.inside(x, y)) continue;
-            float h = view_.heightAt(grid, x + 0.5f, y + 0.5f) + 0.07f;
+            float h = view_->heightAt(grid, x + 0.5f, y + 0.5f) + 0.07f;
             const size_t ci = size_t(grid.index(x, y));
             if (ci < grid.dig.size() && grid.dig[ci]) h += 1.2f;   // on top of undug rock (ground fx blocks <= 1.25, fog at 1.3)
             const float a = x + 0.06f, b = x + 0.94f, c = y + 0.06f, d = y + 0.94f;
-            r3d_.triangle({a, h, c}, {a, h, d}, {b, h, d}, col);
-            r3d_.triangle({a, h, c}, {b, h, d}, {b, h, c}, col);
+            r3d_->triangle({a, h, c}, {a, h, d}, {b, h, d}, col);
+            r3d_->triangle({a, h, c}, {b, h, d}, {b, h, c}, col);
         }
 }
 

@@ -111,6 +111,8 @@ public:
     // Host publishes a detached owner-thread snapshot; clear on world teardown.
     // No live world provider is installed by the headless workspace itself.
     std::function<Json(uint64_t)> buildingGraphDiagnosticsProvider;
+    // Same host-owned pattern for live building functional module states.
+    std::function<Json(uint64_t)> buildingModuleProvider;
     // Optional native Studio asset owner. Replacements and reversible
     // first creation; headless Workspace uses the canonical graph transaction.
     std::function<void(const ProjectFileEdit&)> aiGraphReplacementPublisher;

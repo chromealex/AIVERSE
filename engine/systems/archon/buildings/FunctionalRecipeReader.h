@@ -438,6 +438,10 @@ private:
         if (item.has("positionZ")) feature.positionZ = parseNumber(item["positionZ"], label + ".positionZ");
         if (item.has("spacing")) feature.spacing = parseNumber(item["spacing"], label + ".spacing");
         if (item.has("sill")) feature.sill = parseNumber(item["sill"], label + ".sill");
+        if (item.has("operable")) {
+            if (item["operable"].type() != Json::Type::Bool) throw JsonError(label + ".operable: expected boolean");
+            feature.operable = item.getBool("operable");
+        }
         if (item.has("floor")) {
             const double num = item["floor"].toDouble(-1);
             if (!item["floor"].isNumber() || num < 0 || num > 7 || std::floor(num) != num) {

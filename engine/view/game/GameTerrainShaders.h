@@ -582,6 +582,7 @@ fragment float4 fs_main(VOut in [[stage_in]], constant TU0& u [[buffer(1)]], con
     geoN = n;
     float macroV = (dn.a - 0.5) * u.blend.y;
     float cavity = mix(1.0, 0.55 + 0.9 * dn.b, u.blend.z);
+)" R"(
     float rockW = smoothstep(u.cliff.z, u.cliff.w, 1.0 - n.y) * u.rock.w;
     albedoS = mix(albedoS, u.rock.rgb * (0.85 + 0.3 * dn.a), rockW);
     albedoS *= (1.0 + macroV) * cavity;
