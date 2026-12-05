@@ -13,8 +13,14 @@
 namespace aiverse::spectra::volume {
 class VolumeInstance final {
 public:
-    bool init(gfx::Device& device,const Asset& asset,float3 anchor={},const fx::SdfResourceReader& reader={},float scale=1.f){
+    bool init(gfx::Device& device,const Asset& asset,float3 anchor={},const fx::SdfResourceReader& reader={},float scale=1.f,const functional::SceneFunctionalAsset* analytic=nullptr){
         if(!between(scale,.001f,100.f)||!validAttachment(asset.attachment)||!supportsVolumeRender(device)||!bounded(anchor,1e6f)||!between(asset.physisWindResponse,0,20)||!between(asset.physisGravityBlend,0,1)){error_="Invalid volume anchor or GPU backend";return false;}
+        std::optional<functional::SceneFunctionalAsset> analyticPlaced;
+        if(analytic){
+            analyticPlaced=*analytic;auto& def=analyticPlaced->definition;
+            def.origin=anchor+def.origin*scale;def.drift=def.drift*scale;def.scale*=scale;
+            if(!analyticPlaced->valid()){error_="Invalid placed functional field";return false;}
+        }
         Asset placed=asset;placed.simulation.origin=placed.simulation.origin*scale+anchor;
         placed.simulation.cellSize*=scale;
         const auto place=[&](Source& s){s.position=s.position*scale+anchor;s.radius*=scale;};
@@ -50,7 +56,7 @@ public:
             error_="Volume impulse rejected";return false;
         }
         renderer_.shutdown();grid_=std::move(next);asset_=std::move(placed);settings_=std::move(lighting);
-        anchor_=anchor;deposits_.clear();error_.clear();return true;
+        anchor_=anchor;analytic_=std::move(analyticPlaced);analyticTicks_=0;deposits_.clear();error_.clear();return true;
     }
     // A trail moves injection and lights within the original grid. Follow carries the whole field.
     bool follow(float3 anchor){
@@ -58,7 +64,8 @@ public:
         if(!grid_||!bounded(anchor,1e6f))return false;
         const auto delta=anchor-anchor_;
         if(delta.x==0&&delta.y==0&&delta.z==0)return true;
-        auto next=asset_;
+        auto next=asset_;auto analyticNext=analytic_;
+        if(analyticNext){analyticNext->definition.origin=analyticNext->definition.origin+delta;if(!analyticNext->valid())return false;}
         if(next.attachment=="follow")next.simulation.origin=next.simulation.origin+delta;
         if(!next.simulation.valid())return false;
         for(auto& s:next.sources){s.position=s.position+delta;if(!s.valid())return false;}
@@ -68,21 +75,21 @@ public:
         if(next.attachment=="follow"){
             if(!grid_->translate(delta))return false;
         }else if(!grid_->translateQueuedImpulse(delta))return false;
-        asset_=std::move(next);
+        asset_=std::move(next);analytic_=std::move(analyticNext);
         for(size_t i=0;i<asset_.lights.size();++i)settings_.pointLights[i].position=asset_.lights[i].position;
         anchor_=anchor;return true;
     }
-    void shutdown(){renderer_.shutdown();grid_.reset();asset_={};settings_={};deposits_.clear();error_.clear();}
+    void shutdown(){renderer_.shutdown();grid_.reset();analytic_.reset();analyticTicks_=0;asset_={};settings_={};deposits_.clear();error_.clear();}
     bool step(){
         if(!grid_){error_="No volume";return false;}
         auto sources=asset_.sources;
         sources.insert(sources.end(),deposits_.begin(),deposits_.end());
         if(!grid_->setSources(sources)||!grid_->step()){error_=grid_->error();return false;}
-        deposits_.clear();return true;
+        deposits_.clear();if(analytic_&&analyticTicks_<uint64_t(functional::kMaxTime*60))++analyticTicks_;return true;
     }
     bool clear(bool retrigger){
         if(!grid_||!grid_->clear()){error_=grid_?grid_->error():"No volume";return false;}
-        deposits_.clear();
+        deposits_.clear();analyticTicks_=0;
         return !retrigger||!asset_.impulse||trigger();
     }
     bool trigger(){return grid_&&asset_.impulse&&(grid_->impulsePending()||grid_->queueImpulse(*asset_.impulse,asset_.impulseSeconds));}
@@ -123,13 +130,27 @@ public:
     GpuGasGrid* grid(){return grid_.get();}
     gfx::TextureHandle draw(gfx::Device& d,const render::PostFrame& f,gfx::TextureHandle color,gfx::TextureHandle depth){
         if(!published())return {};
+        if(analytic_)return drawMixed(d,f,color,depth,*analytic_,float(analyticTicks_)/60.f);
         auto out=renderer_.draw(d,*grid_,f,color,depth,asset_.material,settings_);
         if(!out.valid())error_=renderer_.error();
         return out;
     }
+    gfx::TextureHandle drawMixed(gfx::Device& d,const render::PostFrame& f,gfx::TextureHandle color,gfx::TextureHandle depth,
+            const functional::SceneFunctionalAsset& source,float seconds){
+        if(!published())return {};
+        auto settings=settings_;settings.filteredContinuousLod=source.filtered;settings.filteredFirstTransition=source.filtered;
+        // Independent authored branches add their coefficients. Do not silently
+        // gate the analytic effect by gas temperature or alter its transport.
+        functional::HybridSettings mix;mix.gasDensity=1;mix.gasEmission=1;mix.functionDensity=1;mix.functionEmission=1;
+        mix.heatCoupling=0;mix.flowSeconds=0;mix.maxFlowOffset=0;
+        auto out=renderer_.drawHybridContinuous(d,*grid_,source.definition,seconds,source.level,f,color,depth,asset_.material,settings,mix);
+        if(!out.valid())error_=renderer_.error();return out;
+    }
     bool setRenderSettings(const RenderSettings& settings){if(!settings.valid())return false;settings_=settings;return true;}
 private:
     std::unique_ptr<GpuGasGrid> grid_;
+    std::optional<functional::SceneFunctionalAsset> analytic_;
+    uint64_t analyticTicks_=0;
     GpuVolumeRenderer renderer_;
     Asset asset_;
     std::vector<Source> deposits_;
@@ -151,6 +172,7 @@ struct SceneVolumeSource {
     float3 direction{0,1,0};
     std::map<std::string,float> parameters;
     float scale=1.f;
+    const functional::SceneFunctionalAsset* analytic=nullptr; // borrowed during synchronize
 };
 // Fixed-anchor, bounded scene presentation pool. Source revision changes
 // recreate volume; ordinary moving poses do NOT reset the gas every frame.
@@ -166,6 +188,7 @@ public:
     size_t bytes()const{size_t n=functionalRenderer_.allocatedBytes();for(const auto& [id,e]:entries_)n+=e.instance->bytes();return n;}
     bool registerFunctionalAsset(const std::string& name,const functional::SceneFunctionalAsset& asset){return functional_.registerAsset(name,asset);}
     bool hasFunctionalAsset(const std::string& name)const{return functional_.hasAsset(name);}
+    const functional::SceneFunctionalAsset* functionalAsset(const std::string& name)const{return functional_.asset(name);}
     void unregisterFunctionalAsset(const std::string& name){functional_.unregisterAsset(name);}
     bool synchronizeFunctional(const std::vector<functional::SceneFunctionalSource>& rows){
         if(!functional_.synchronize(rows)){error_="Invalid functional scene snapshot";return false;}return true;
@@ -196,7 +219,7 @@ public:
             if(entries_.size()>=capacity){error_="Scene volume capacity reached";break;}
             auto instance=std::make_unique<VolumeInstance>();
             if(row->hybrid&&row->scale!=1.f){error_="Coupled scene particles require unit scale";continue;}
-            if(!instance->init(d,*row->asset,row->anchor,reader,row->scale)){error_=instance->error();continue;}
+            if(!instance->init(d,*row->asset,row->anchor,reader,row->scale,row->analytic)){error_=instance->error();continue;}
             std::unique_ptr<GraphRuntime> particles;
             ParticleVolumeCoupling coupling;
             if(row->hybrid){
