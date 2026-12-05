@@ -553,6 +553,16 @@ const SoundDef* AudioEngine::sound(SoundId id) const {
 }
 
 size_t AudioEngine::soundCount() const { return impl_->sounds.size(); }
+
+bool AudioEngine::replaceSoundClips(SoundId id, ClipList clips, ClipList* previous) {
+    if (id < 0 || size_t(id) >= impl_->sounds.size() || clips.empty()) return false;
+    for (const auto& c : clips) if (!c || c->pcm.empty() || c->channels < 1 || c->channels > 2 || c->sampleRate <= 0) return false;
+    auto& d = impl_->sounds[size_t(id)];
+    if (previous) *previous = d.clips;
+    d.clips = std::move(clips);
+    if (size_t(id) < impl_->lastVariant.size()) impl_->lastVariant[size_t(id)] = -1;
+    return true;
+}
 int AudioEngine::findGroup(std::string_view name) const {
     auto it = impl_->groupByName.find(name);
     return it == impl_->groupByName.end() ? -1 : it->second;

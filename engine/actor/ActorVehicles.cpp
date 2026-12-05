@@ -114,6 +114,8 @@ public:
                 throw std::logic_error("regionOwnership: typed passenger move report failed");
         }
     }
+    // Presentation cache (ActorHost::vehicleTelemetry): written after the step, never read by the simulation.
+    void stepped(Entity e,const vs::VehicleDrive&,const lib::mechanics::VehicleStepResult& r) override {m_.vehicleTelemetry_[e.packed()]=r.telemetry;}
     void damage(Entity victim,Fixed amount,Entity,uint8_t) override {
         if(Vehicle* v=w_.tryGet<Vehicle>(victim))v->health=std::max(0,v->health-int32_t(amount.toInt()));
     }

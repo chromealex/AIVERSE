@@ -46,6 +46,8 @@ inline const char* controllerName(SeatController controller) {
 
 // A server-owned command uses player zero. The target seat is separate from its issuer.
 inline constexpr uint16_t kSetSeatController = 0x7fff;
+// LivePatch object edit (engine/sim/LiveEdit.h): system-owned, player 0, applied only by local authority.
+inline constexpr uint16_t kLiveEditCommand = 0x7ffe;
 inline Command seatControllerCommand(uint8_t slot, SeatController controller, bool initial = false) {
     Command c;
     c.type = kSetSeatController;

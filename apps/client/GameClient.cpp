@@ -1963,6 +1963,63 @@ void GameClient::captureMarkupContext(const render::Camera& camera,std::uint64_t
 #if !defined(NDEBUG)
 std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(livepatch::Kind kind) {
     if(!canRenderPausedPresentation()||runtimeTextureTask_||livePatchAppearanceActive_)return {};
+    if(kind==livepatch::Kind::Object) {
+        // Authoritative edit at the paused barrier (Stage 31): local, not playback, not hosted, same Simulation.
+        auto* const owner=sim_.get();
+        if(!hostCanDebug())return {};
+        return std::make_unique<livepatch::ObjectPatchAdapter>(livepatch::ObjectPatchHost{owner,
+            [this,owner]{return sim_.get()==owner&&hostCanDebug()&&hostPaused()&&pendingHostSteps_==0&&
+                                !pausedPresentation_&&!pausedPresentationFault_&&!hostColor_.valid();},
+            [this](std::uint64_t tick,std::uint64_t checksum){
+                livePatchObjectExpected_.emplace(tick,checksum);livePatchObjectSceneDirty_=true;
+            }});
+    }
+    if(kind==livepatch::Kind::Model) {
+        // Stage 32: the uploaded file replaces one authored model source through GameView's hot-reload owner.
+        return std::make_unique<livepatch::ModelPatchAdapter>(livepatch::ModelPatchHost{
+            [this](const livepatch::ModelAddress& a)->std::optional<std::string>{
+                const int t=rules_.findType(a.type);
+                if(t<0||!view_.typeLoaded(uint16_t(t)))return {};
+                const auto sources=view_.modelSourcesOf(size_t(t));
+                if(a.index>=sources.size())return {};
+                return sources[a.index];
+            },
+            [](const std::string& path,const std::string& bytes){
+                std::vector<std::string> warnings;
+                // Only the uploaded file itself is readable: embedded resources only, no other path resolves.
+                auto m=render::loadModel(path,[&](const std::string& p,std::string& out){
+                    if(p!=path)return false;
+                    out=bytes;return true;
+                },&warnings);
+                return m&&!m->meshes.empty();
+            },
+            [this](const std::string& path){return view_.modelSourceOverride(path);},
+            [this](const std::string& path,std::shared_ptr<const std::string> bytes){
+                return view_.setModelSourceOverride(path,std::move(bytes));
+            },
+            [this](const std::string& path)->std::size_t{return view_.reloadModelSources({path});}});
+    }
+    if(kind==livepatch::Kind::Sound) {
+        // Stage 32: replace the clips of one loaded sound; voices already playing keep their clip.
+        return std::make_unique<livepatch::SoundPatchAdapter>(livepatch::SoundPatchHost{
+            [this](const std::string& name){return audio_.find(name)!=audio::kNoSound;},
+            [](const std::string& encoded)->std::shared_ptr<const audio::Clip>{
+                auto clip=std::make_shared<audio::Clip>();
+                std::string why;
+                // Bound decoded PCM (int16) to 64 MiB per clip; mono or stereo after decode.
+                if(!audio::decodeClipAs(encoded,0,0,*clip,why)||clip->pcm.empty()||
+                   clip->pcm.size()>32u*1024u*1024u||clip->channels<1||clip->channels>2)return nullptr;
+                clip->rms=audio::measureRms(*clip);
+                return clip;
+            },
+            [this](const std::string& name)->livepatch::SoundClips{
+                const auto* d=audio_.sound(audio_.find(name));
+                return d?d->clips:livepatch::SoundClips{};
+            },
+            [this](const std::string& name,livepatch::SoundClips clips){
+                return audio_.replaceSoundClips(audio_.find(name),std::move(clips));
+            }});
+    }
     if(kind==livepatch::Kind::PresentationSettings)
         return std::make_unique<livepatch::PrismaAdapter>([this](const livepatch::PrismaCandidate& candidate){
             return prepareLivePatchPrisma(candidate);
@@ -2672,6 +2729,13 @@ bool GameClient::renderPausedPresentation(gfx::Device& dev) {
     auto* const owner=sim_.get();
     const auto tick=owner->tick();
     constexpr std::size_t MaxCheckpointBytes=64u*1024u*1024u;
+    // After an object edit the authoritative state must be exactly the expected post-edit (or restored) state.
+    if(livePatchObjectExpected_&&livePatchObjectExpected_->first==tick) {
+        bool same=false;
+        try {same=owner->checksum()==livePatchObjectExpected_->second;} catch(...) {}
+        if(!same){pausedPresentationFault_=true;
+            std::fputs("[livepatch] object edit state mismatch at paused refresh\n",stderr);return false;}
+    }
     std::string before;
     try {before=owner->serialize();}
     catch(...) {return false;}
@@ -2897,6 +2961,20 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     }
     }
     g_stages.lap(0);   // sim (and everything before it)
+#if !defined(NDEBUG)
+    if (presentationOnly && sim_ && livePatchObjectSceneDirty_) {
+        // Stage 31: re-extract the scene read model once after an object edit; derived view inputs are kept.
+        auto layers = scene_.paintLayers; auto entityFx = scene_.entityFx; auto markers = scene_.moveMarkers;
+        sceneFromSim(*sim_, scene_, alpha, spectator_ ? 0 : human_);
+        scene_.paintLayers = std::move(layers); scene_.entityFx = std::move(entityFx); scene_.moveMarkers = std::move(markers);
+        cleanSelection();
+        for (auto& o : scene_.objects) {
+            o.selected = std::find(selection_.begin(), selection_.end(), o.entity) != selection_.end();
+            o.hovered = o.entity == hover_;
+        }
+        livePatchObjectSceneDirty_ = false;
+    }
+#endif
     if (!presentationOnly && sim_) {
         sceneFromSim(*sim_, scene_, alpha, spectator_ ? 0 : human_);
         scene_.paintLayers = viewScripts_.paintLayers();

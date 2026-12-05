@@ -378,6 +378,7 @@ add_library(aiverse_game STATIC
     engine/game/Sphere.cpp
     engine/game/Surface.cpp
     engine/game/GameCore.cpp
+    engine/game/LiveEdits.cpp
     engine/game/Planets.cpp
     engine/game/Economy.cpp
     engine/game/Units.cpp
@@ -3481,6 +3482,10 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_rts_authored_pose_test PRIVATE aiverse_runtime aiverse_game aiverse_game_view)
     target_compile_definitions(aiverse_rts_authored_pose_test PRIVATE AIVERSE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME rts_authored_pose_test COMMAND aiverse_rts_authored_pose_test)
+    # V1 visuals: vehicle body pitch / roll / drop and wheel lifts reach the host view's draw transform (CPU only).
+    add_executable(aiverse_vehicle_body_presentation_test tests/view/vehicle_body_presentation.cpp)
+    target_link_libraries(aiverse_vehicle_body_presentation_test PRIVATE aiverse_runtime aiverse_game aiverse_game_view)
+    add_test(NAME vehicle_body_presentation COMMAND aiverse_vehicle_body_presentation_test)
     add_executable(aiverse_volume_test tests/volume_test.cpp)
     target_link_libraries(aiverse_volume_test PRIVATE aiverse_pack_writer)
     add_test(NAME volume_blocks COMMAND aiverse_volume_test)
@@ -4126,6 +4131,9 @@ endif()
 if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP)
     add_executable(aiverse_geometry_preview tests/geometry/preview.cpp)
     target_link_libraries(aiverse_geometry_preview PRIVATE aiverse_runtime)
+    # V1 visuals capture fixture: a suspended car diving and rolling over a kerb (AIVERSE_SCREENSHOT).
+    add_executable(aiverse_vehicle_body_capture tests/view/vehicle_body_capture.cpp)
+    target_link_libraries(aiverse_vehicle_body_capture PRIVATE aiverse_runtime)
 endif()
 
 option(AIVERSE_ENABLE_CLOTH "Build optional presentation XPBD cloth" OFF)
@@ -7155,6 +7163,26 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_livepatch_material_tests PRIVATE AIVERSE::texture_graph_gpu aiverse_shader_graph aiverse_engine aiverse_meta_codec aiverse_pack Threads::Threads)
     add_test(NAME livepatch_material COMMAND aiverse_livepatch_material_tests)
     set_tests_properties(livepatch_material PROPERTIES LABELS "LIVEPATCH;AGENT_BRIDGE")
+endif()
+
+# LivePatch Stage 31: authoritative object edits (recorded player-0 system command, exact rollback, replay).
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_livepatch_object_tests tests/livepatch/object_patch.cpp)
+    target_include_directories(aiverse_livepatch_object_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_compile_features(aiverse_livepatch_object_tests PRIVATE cxx_std_20)
+    target_link_libraries(aiverse_livepatch_object_tests PRIVATE aiverse_game aiverse_fps)
+    add_test(NAME livepatch_object COMMAND aiverse_livepatch_object_tests)
+    set_tests_properties(livepatch_object PROPERTIES LABELS "LIVEPATCH")
+endif()
+
+# LivePatch Stage 32: model and sound uploads (framing, importer validation, owner transactions).
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_livepatch_asset_tests tests/livepatch/asset_patch.cpp)
+    target_include_directories(aiverse_livepatch_asset_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_compile_features(aiverse_livepatch_asset_tests PRIVATE cxx_std_20)
+    target_link_libraries(aiverse_livepatch_asset_tests PRIVATE aiverse_models aiverse_audio aiverse_engine)
+    add_test(NAME livepatch_asset COMMAND aiverse_livepatch_asset_tests)
+    set_tests_properties(livepatch_asset PROPERTIES LABELS "LIVEPATCH")
 endif()
 
 if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP)

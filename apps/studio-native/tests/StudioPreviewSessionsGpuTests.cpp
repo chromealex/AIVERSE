@@ -130,8 +130,8 @@ int aiverseMain(int argc,char** argv){
         require(first.pixels.rgba!=second.pixels.rgba,"Camera outputs identical");
         const auto leftPick=renderer.pick(11,a,first.frame.ticket,first.frame.generation,.5,.5);
         const auto rightPick=renderer.pick(22,b,second.frame.ticket,second.frame.generation,.5,.5);
-        require(leftPick.getBool("available")&&leftPick.getBool("hit")&&leftPick.getStr("entityId")=="red","Camera A picking mismatch");
-        require(rightPick.getBool("available")&&rightPick.getBool("hit")&&rightPick.getStr("entityId")=="green","Camera B picking mismatch");
+        require(leftPick.getBool("available")&&leftPick.getBool("hit")&&leftPick.getStr("entityId")=="red","Camera A picking mismatch: "+leftPick.dump(-1));
+        require(rightPick.getBool("available")&&rightPick.getBool("hit")&&rightPick.getStr("entityId")=="green","Camera B picking mismatch: "+rightPick.dump(-1));
         bool denied=false;
         try{(void)renderer.pick(22,a,first.frame.ticket,first.frame.generation,.5,.5);}
         catch(const std::invalid_argument&){denied=true;}

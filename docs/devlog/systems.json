@@ -3515,8 +3515,8 @@
           "id": "aiverse-livepatch",
           "title": "LivePatch — обновление запущенного Debug-билда",
           "titleEn": "LivePatch — update a running Debug build",
-          "text": "Транзакции патчей на паузе в Debug-билде с предпросмотром и откатом без потери игровой сессии: настройки, материалы PBR, процедурные текстуры, графы шейдеров, эффекты SpectraFX, настройки PRISMA с переключением HDR, графы постобработки и компоновщик кадра. Код собран, его тесты проходят на Mac и Linux, Debug-клиент с мостом собирается. Принятая правка записывается вместе с правкой проекта, коммитом и сборкой, в которую она вошла. Проверка на устройствах впереди.",
-          "textEn": "Validated patch transactions while paused in a Debug build, with preview and rollback without losing the play session: settings, PBR materials, procedural textures, shader graphs, SpectraFX effects, PRISMA settings with HDR switching, post-processing graphs and the frame compositor. The code builds, its tests pass on Mac and Linux, and the Debug client with the bridge builds. An accepted edit is recorded together with its project change, commit and the build that includes it. Device acceptance is still ahead.",
+          "text": "Транзакции патчей на паузе в Debug-билде с предпросмотром и откатом без потери игровой сессии: настройки, материалы PBR, процедурные текстуры, графы шейдеров, эффекты SpectraFX, настройки PRISMA с переключением HDR, графы постобработки и компоновщик кадра, а теперь и правка объектов игры, замена моделей и звуков. Код собран, его тесты проходят на Mac и Linux, Debug-клиент с мостом собирается. Принятая правка записывается вместе с правкой проекта, коммитом и сборкой, в которую она вошла. Проверка на устройствах впереди.",
+          "textEn": "Validated patch transactions while paused in a Debug build, with preview and rollback without losing the play session: settings, PBR materials, procedural textures, shader graphs, SpectraFX effects, PRISMA settings with HDR switching, post-processing graphs and the frame compositor, and now game object edits and model and sound replacement. The code builds, its tests pass on Mac and Linux, and the Debug client with the bridge builds. An accepted edit is recorded together with its project change, commit and the build that includes it. Device acceptance is still ahead.",
           "status": "in-progress",
           "target": null
         },
@@ -3526,8 +3526,8 @@
           "target": null,
           "title": "LivePatch: правка любых объектов в сборке",
           "titleEn": "LivePatch: edit any object in the build",
-          "text": "Положение, поля компонентов, добавление и удаление компонентов, создание и удаление объектов прямо в запущенной Debug-сборке, через обычные команды симуляции, чтобы запись игры оставалась верной.",
-          "textEn": "Transform, component fields, adding and removing components, spawning and deleting objects in a running Debug build, through the regular simulation commands so the game record stays valid."
+          "text": "Положение, поля компонентов, добавление и удаление компонентов, создание и удаление объектов прямо в запущенной Debug-сборке, через обычные команды симуляции, чтобы запись игры оставалась верной. Уже работает на паузе: сдвиг и поворот юнита, его здоровье и энергия, создание объекта по типу из правил и удаление; правка попадает в запись игры, откат возвращает точное состояние, а модули игры могут добавить свои поля. Впереди: добавление и удаление компонентов, объекты режима от первого лица и воксельного мира, проверка на устройствах.",
+          "textEn": "Transform, component fields, adding and removing components, spawning and deleting objects in a running Debug build, through the regular simulation commands so the game record stays valid. Already working while paused: moving and turning a unit, its health and energy, spawning an object by its rules type and removing one; the edit goes into the game record, rollback restores the exact state, and game modules can add their own fields. Still ahead: adding and removing components, first-person and voxel world objects, device acceptance."
         },
         {
           "id": "livepatch-assets",
@@ -3535,8 +3535,8 @@
           "target": null,
           "title": "LivePatch: загрузка ассетов в сборку",
           "titleEn": "LivePatch: asset uploads into the build",
-          "text": "Материалы, текстуры, модели, эффекты и звуки загружаются в запущенную сборку через штатные импортёры движка, с предпросмотром и откатом.",
-          "textEn": "Materials, textures, meshes, effects and sounds are uploaded into a running build through the engine importers, with preview and rollback."
+          "text": "Материалы, текстуры, модели, эффекты и звуки загружаются в запущенную сборку через штатные импортёры движка, с предпросмотром и откатом. Материалы, текстуры и эффекты уже работают; теперь добавлены замена модели типа юнита и звука по имени. Новый звук слышен после снятия с паузы. Впереди: проверка замены моделей на видеокартах Metal, Vulkan и GLES и звука на устройствах, плавность анимации у моделей со скелетом.",
+          "textEn": "Materials, textures, meshes, effects and sounds are uploaded into a running build through the engine importers, with preview and rollback. Materials, textures and effects already work; replacing a unit type model and a named sound is now added. A new sound plays once the game resumes. Still ahead: checking model replacement on Metal, Vulkan and GLES and sound on devices, and smooth animation for skinned models."
         },
         {
           "id": "livepatch-logic-cpp",
@@ -5024,6 +5024,16 @@
           "titleEn": "Vehicle suspension and road surfaces",
           "text": "В движке: пружины и амортизаторы каждого колеса с отбойником и стабилизатором (крен, клевок, приседание), одинаковое поведение при 30, 60 и 120 Гц, покрытия дорог из карты под каждым колесом в режимах с видом сверху и FPS, столкновения машин между собой в FPS и телеметрия колёс и кузова. Сохранения машин без подвески не меняются. Тесты библиотеки и FPS проходят на Mac; проверка через MCP и Studio впереди.",
           "textEn": "In the engine: per-wheel springs and dampers with bump stops and anti-roll (roll, dive, squat), the same behaviour at 30, 60 and 120 Hz, road surfaces from the map under each wheel in the top-down and FPS modes, car-to-car collisions in the FPS host, and wheel and body telemetry. Saves of cars without suspension do not change. Library and FPS tests pass on Mac; checks through MCP and Studio are still ahead."
+        },
+        {
+          "id": "vehicle-suspension-visuals",
+          "status": "in-progress",
+          "target": null,
+          "date": "2026-12-05",
+          "title": "Видимая подвеска машин",
+          "titleEn": "Visible vehicle suspension",
+          "text": "Кузов машины с подвеской клюёт при торможении, приседает при разгоне, кренится в повороте и садится на пружинах; колёса поднимаются на бордюре. Работает в режимах с видом сверху и FPS, только отображение: симуляция не меняется.",
+          "textEn": "A suspended car's body dives under braking, squats under throttle, rolls in corners and settles on its springs; a wheel rides up a kerb. In the top-down and FPS modes, presentation only: the simulation is unchanged."
         },
         {
           "id": "gameplay-lua-to-cpp",

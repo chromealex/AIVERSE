@@ -178,6 +178,14 @@ public:
     std::vector<Loot> loot(const Simulation& sim) const;
     std::vector<Vehicle> vehicles(const Simulation& sim) const;
     Entity vehicleEntity(const Simulation& sim,uint32_t id) const;   // kNullEntity when absent
+    // Presentation reads (V1 visuals, engine/view/VehicleBodyPresentation.h): the shared vehicle type of a typed
+    // vehicle, and the last step telemetry of a vehicle (wheel compressions over kerbs, surfaces, skids). The telemetry
+    // is a view cache filled by VehicleHost::stepped: never saved, hashed or read by the simulation; null before the
+    // vehicle's first step or for untyped vehicles.
+    const vehicles::VehicleType* vehicleType(int64_t type) const { return drive_.type(type); }
+    const lib::mechanics::VehicleTelemetry* vehicleTelemetry(Entity vehicle) const {
+        auto it=vehicleTelemetry_.find(vehicle.packed());return it==vehicleTelemetry_.end()?nullptr:&it->second;
+    }
     // Thin world-space host adapter: resolve integer seat slots to real
     // CharacterIndex ECS entities, then use shared vehicle group validation.
     bool vehicleRegionGroup(const Simulation& sim,Entity vehicle,
@@ -297,6 +305,8 @@ private:
     // "surface" (by collider id). Derived from the map, never saved. Empty: every wheel on the default surface.
     std::vector<lib::mechanics::VehicleSurfaceZone> vehicleSurfaceZones_;
     std::map<uint32_t,int64_t> colliderSurfaces_;
+    // Last step telemetry per vehicle entity (VehicleWorld::stepped): presentation cache only, see vehicleTelemetry.
+    std::map<uint64_t,lib::mechanics::VehicleTelemetry> vehicleTelemetry_;
     struct BuildingRegion{world::Bounds bounds;Vec3 door{};std::vector<std::pair<Vec3,Vec3>> stairs,halls;};
     std::vector<BuildingRegion> buildingRegions_;   // generated buildings: footprint (+margin), door, stair flights
     std::vector<world::Bounds> ladders_,sites_;

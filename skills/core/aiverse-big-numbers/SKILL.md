@@ -40,7 +40,7 @@ economy. Do not replace Fixed simulation geometry or fork the meta wallet.
   `number.exponent`, `number.suffixStep`, `number.suffixes` ("K|M|B|T"). Pass a lookup
   over `i18n::Localization` (`has`/`tr`); the engine itself never includes libraries.
 - Formatting never touches simulation state; format in the view from the stored value.
-- MCP `number_format` (Studio Balance panel) previews any value in every notation and language.
+- MCP `number_format_preview` (Studio Balance panel) previews any value in every notation and language.
 
 ## Persistence and build
 
