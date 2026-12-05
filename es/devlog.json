@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-05T09:13:18+00:00",
+ "generated": "2026-12-05T09:21:41+00:00",
  "lang": "es",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -183,6 +183,27 @@
     {
      "title": "Plugins",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/plugins.md"
+    }
+   ],
+   "media": []
+  },
+  {
+   "id": "2026-12-05-build-fx-sheets-catalog",
+   "date": "2026-12-05",
+   "system": "build",
+   "status": "done",
+   "title": "An empty game's pack is three times smaller: full-resolution fire sheets move to the catalog",
+   "summary": "Three full-resolution fire and smoke sheets (5.2 MB) no longer ship with every game. They are now the optional catalog package fire-smoke-flipbooks, and the pack of an empty web project went from 7.5 MB to 2.3 MB.",
+   "body": [
+    "Every game pack used to include the whole engine asset folder, with three full-resolution fire and smoke animation sheets that no built-in effect used. For a web game that was 5.2 MB of extra download.",
+    "These sheets are now in the package catalog as fire-smoke-flipbooks 1.0.0 (CC0). A project that wants full-resolution flames installs the package from the catalog. The built-in PHYSIS effects and the SpectraFX example use the half-resolution sheets that stay in the engine."
+   ],
+   "verified": "On a Mac the pack of an empty web project is 2,338,646 bytes and contains no full-resolution sheets; the SpectraFX fire and smoke scene in Studio was checked with the half-resolution sheets.",
+   "limits": "A project that referenced the full-resolution sheets in the engine assets must install the fire-smoke-flipbooks package and point to the sheets in the package.",
+   "links": [
+    {
+     "title": "PR #315",
+     "href": "https://github.com/chromealex/AIVERSE/pull/315"
     }
    ],
    "media": []
