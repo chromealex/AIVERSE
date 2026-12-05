@@ -187,6 +187,29 @@ float burnFraction(float3 p,float time,float4 flow,float4 reaction,float detail)
     if(detail>0.0f)shift=(transportNoise(float3(p.x*flow.y+9.0f,p.y*flow.y-time*flow.z,p.z*flow.y+27.0f))-0.5f)*reaction.y*detailFade(detail,0.0f);
     return 1.0f-smooth01((p.y-reaction.x+shift)/reaction.y+0.5f);
 }
+// Spatial lookup uses the exact post-transport point used by the part test.
+uint2 spatialCandidates(float3 p,uint count FIELD_ARG){
+    uint base=PART_BASE+count*8u;
+    float3 lo=PART_DATA[base].xyz,span=PART_DATA[base+1u].xyz;
+    float3 q=(p-lo)/span;
+    // Scalar comparisons also reject NaN; never turn uncertain input into empty.
+    if(!(q.x>=0.0f&&q.x<=1.0f&&q.y>=0.0f&&q.y<=1.0f&&q.z>=0.0f&&q.z<=1.0f))return uint2(0xffffffffu);
+    uint x=uint(clamp(floor(q.x*4.0f),0.0f,3.0f));
+    uint y=uint(clamp(floor(q.y*4.0f),0.0f,3.0f));
+    uint z=uint(clamp(floor(q.z*4.0f),0.0f,3.0f));
+    uint4 bits=uint4(PART_DATA[base+2u+x+4u*y+16u*z]);
+    return uint2(bits.x|(bits.y<<16u),bits.z|(bits.w<<16u));
+}
+// Portable lowest-set-bit index, only called on nonzero words.
+uint firstSpatialBit(uint word){
+    uint n=0u;
+    if((word&65535u)==0u){n+=16u;word>>=16u;}
+    if((word&255u)==0u){n+=8u;word>>=8u;}
+    if((word&15u)==0u){n+=4u;word>>=4u;}
+    if((word&3u)==0u){n+=2u;word>>=2u;}
+    if((word&1u)==0u)++n;
+    return n;
+}
 // x = density, yzw = authored scene-linear emissive source.
 MediumField functionalTierAt(float3 p,float3 maskPos,float detail FIELD_ARG){
     float4 header=PART_DATA[0];uint count=uint(header.x),mc=uint(header.y);
@@ -202,7 +225,20 @@ MediumField functionalTierAt(float3 p,float3 maskPos,float detail FIELD_ARG){
         burn=burnFraction(local,time,flow,reaction,detail);
         cooling=1.0f-burn;
     }
-    for(uint i=0u;i<count;++i){
+    bool indexed=(uint(header.z)&131072u)!=0u;
+    uint2 candidates=uint2(0u);
+    if(indexed)candidates=spatialCandidates(p,count FIELD_PASS);
+    uint cursor=0u;
+    // Increasing bit order preserves the existing accumulation order.
+    while(cursor<count){
+        uint i=cursor;
+        if(indexed){
+            if(candidates.x!=0u){i=firstSpatialBit(candidates.x);candidates.x&=candidates.x-1u;}
+            else if(candidates.y!=0u){i=32u+firstSpatialBit(candidates.y);candidates.y&=candidates.y-1u;}
+            else break;
+            if(i>=count)break;
+        }
+        cursor=i+1u;
         uint b=PART_BASE+i*8u;
         float4 c=PART_DATA[b],r=PART_DATA[b+1u],flags=PART_DATA[b+7u];
         uint partFlags=uint(flags.x);
