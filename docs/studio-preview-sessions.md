@@ -276,3 +276,7 @@ Record the exact engine/SDK revision, platform, bundle, JUnit file and manual ob
 ## Hosted Preview contract coverage (Stage 5t)
 
 The existing Studio HTML5 workflow also runs on pushes to `feature/studio-preview-sessions`. Its macOS job builds and runs the 15 non-GPU Preview/InputFlow contracts and uploads a JUnit report. The explicit `--contracts-only` gate excludes only `studio_preview_gpu` and labels the result as CI contracts only; the Mac workstation verification still requires all 16 tests including actual GPU. Hosted CI does not replace the live hardware/Hospital matrix. The workflow checks the skill catalog after native contracts.
+
+## Hosted workflow repair (Stage 5u)
+
+Stage 5t's CTest selector was corrupted by replacement-string expansion, duplicating the Windows job inside the macOS shell block. Stage 5u restores the original Windows job unchanged and repairs the complete quoted 15-case selector. Dependency-light workflow source guards run in existing Python discovery to check job uniqueness, branch trigger and selector/gate coverage. The strict workstation GPU requirement is unchanged.
