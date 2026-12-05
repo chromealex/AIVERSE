@@ -16,6 +16,7 @@
 #include "apps/studio-native/StudioSceneNavigationInput.h"
 #include "apps/studio-native/StudioSceneEditInput.h"
 #include "apps/studio-native/StudioSceneShortcutInput.h"
+#include "apps/studio-native/StudioSceneCaptureGeneration.h"
 #include "engine/data/Json.h"
 #include "StudioWizardDictation.h"
 #include "engine/platform/Platform.h"
@@ -334,7 +335,7 @@ private:
     bool sceneCaptureActive()const{return sceneEditInput_.held()||!transformDragScope_.empty();}
     void reconcileGameInputFocus();
     bool gameInputFocused_=false;
-    StudioPreviewWebOwners::View sceneInputWebOwner_=0;
+    StudioSceneCaptureGeneration sceneInputGeneration_;
     double scenePadTime_=0;
     int scenePadIndex_=-1;
     int studioNativePadIndex_=-1;

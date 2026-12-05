@@ -1036,7 +1036,7 @@ void StudioHost::reconcileGameInputFocus(){
     if(focused&&!gameInputFocused_){
         cancelScenePointer();
         releaseNativePreviewPad();
-        sceneInputWebOwner_=0;
+        sceneInputGeneration_.retire();
     }
     gameInputFocused_=focused;
 }
@@ -3915,6 +3915,7 @@ void StudioHost::sceneCameraPointer(int button,double dx,double dy,StudioSceneMo
     applySceneNavigation(sample);
 }
 void StudioHost::cancelScenePointer(){
+    sceneInputGeneration_.retire();
     const auto st=mouse_;
     const bool transformActive=!transformDragScope_.empty();
     transformDragScope_.clear();transformDragSelection_.clear();sceneEditSelection_.clear();
@@ -6248,7 +6249,7 @@ void StudioHost::forgetDestroyedPreviewPackageView(StudioPreviewWebOwners::View 
     previewPackageScopes_.forgetDestroyed(sender);
 }
 void StudioHost::closePreviewWebView(StudioPreviewWebOwners::View sender){
-    if(sender&&sceneInputWebOwner_==sender){cancelScenePointer();sceneInputWebOwner_=0;}
+    if(sender&&sceneInputGeneration_.owner()==sender)cancelScenePointer();
     previewPackageScopes_.revoke(sender);
     for(auto id:previewWebOwners_.sessions(sender)){
         const auto owner=previewWebOwners_.require(sender,id);
@@ -6578,20 +6579,59 @@ void StudioHost::handleMessage(const std::string& json,StudioPreviewWebOwners::V
         if(htmlComposite_&&req.getStr("method")=="studio.viewportInput"){
             const auto& input=req["params"];const auto kind=input.getStr("kind");
             const bool physical=kind=="scenePointer"||kind=="sceneKey"||kind=="cameraDevice"||kind=="cameraPhysical";
-            if(physical){
-                const bool cancel=input["cancel"].type()==Json::Type::Bool&&input.getBool("cancel");
+            if(physical||kind=="sceneCaptureAcquire"){
+                auto replyInput=[&](Json result){
+                    Json reply=Json::object();reply.set("id",req["id"]);reply.set("result",std::move(result));sendReply(reply);
+                };
+                auto rejected=[&]{
+                    Json result=Json::object();result.set("ok",Json::fromBool(false));
+                    result.set("captureRejected",Json::fromBool(true));replyInput(std::move(result));
+                };
+                auto id=[&](const char* key)->uint64_t{
+                    const auto v=input.getStr(key);
+                    if(!input[key].isString()||v.empty()||v.size()>20||
+                       v.find_first_not_of("0123456789")!=std::string::npos)return 0;
+                    try{const auto n=std::stoull(v);return std::to_string(n)==v?n:0;}
+                    catch(const std::exception&){return 0;}
+                };
                 const bool focused=sender&&senderFocused&&!platform_.gameFocused();
-                // Only the current native WebView owner may retire its capture.
-                // A background/retired window cannot cancel a newer owner's gesture.
+                const bool cancel=input["cancel"].type()==Json::Type::Bool&&input.getBool("cancel");
+                if(kind=="sceneCaptureAcquire"){
+                    const auto previous=id("captureGeneration");
+                    if((input.has("captureGeneration")&&!previous)||!focused||projectLoading_||
+                       !preview_||!placement_.visible||!platform_.surfaceDrawable(StudioSurface::Scene)||
+                       !sceneInputGeneration_.mayAcquire(sender,previous)){
+                        rejected();return;
+                    }
+                    // Renew an idle same-view stream without changing held pivot
+                    // state. Owner transfer or unfinished capture must cancel.
+                    if(sceneInputGeneration_.owner()!=sender||sceneCaptureActive()||sceneNavigation_.touchActive()){
+                        cancelScenePointer();
+                        const auto generation=sceneInputGeneration_.acquire(sender,0);
+                        Json result=Json::object();result.set("captureGeneration",Json::string(std::to_string(generation)));
+                        result.set("ok",Json::fromBool(generation!=0));replyInput(std::move(result));return;
+                    }
+                    const auto generation=sceneInputGeneration_.acquire(sender,previous);
+                    Json result=Json::object();result.set("captureGeneration",Json::string(std::to_string(generation)));
+                    result.set("ok",Json::fromBool(generation!=0));replyInput(std::move(result));return;
+                }
+                // Validate identity and ordering before cancellation or focus
+                // handling: an old blur/release cannot touch a new capture.
+                if(!sceneInputGeneration_.accept(sender,id("captureGeneration"),id("captureSequence"))){
+                    rejected();return;
+                }
                 if(!focused||cancel){
-                    if(sender&&sceneInputWebOwner_==sender)cancelScenePointer();
-                    Json reply=Json::object(),result=Json::object();
-                    result.set("ok",Json::fromBool(true));reply.set("id",req["id"]);reply.set("result",result);
-                    sendReply(reply);return;
+                    cancelScenePointer();
+                    Json result=Json::object();result.set("ok",Json::fromBool(cancel));replyInput(std::move(result));return;
                 }
-                if(sceneInputWebOwner_!=sender){
-                    cancelScenePointer();sceneInputWebOwner_=sender;
-                }
+                const auto generation=sceneInputGeneration_.generation();
+                try{
+                    auto result=viewportInput(input);
+                    if(sceneInputGeneration_.generation()!=generation)
+                        result.set("captureRejected",Json::fromBool(true));
+                    replyInput(std::move(result));
+                }catch(...){cancelScenePointer();throw;}
+                return;
             }
         }
         if (handleHostMethod(req)) return;

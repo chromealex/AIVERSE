@@ -438,8 +438,12 @@ if(AIVERSE_BUILD_TESTS AND APPLE)
     set_tests_properties(studio_session PROPERTIES LABELS "EDITOR" ENVIRONMENT "AIVERSE_AGENT_LINK_DIR=${CMAKE_CURRENT_BINARY_DIR}/session-test-agent-link")
 endif()
 
-# Keep the dependency-light history contract in the ordinary CTest inventory.
+# Keep dependency-light input/history contracts in the ordinary CTest inventory.
 if(AIVERSE_BUILD_TESTS)
+    add_executable(aiverse_studio_scene_capture_generation_tests tests/StudioSceneCaptureGenerationTests.cpp)
+    target_include_directories(aiverse_studio_scene_capture_generation_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    add_test(NAME studio_scene_capture_generation COMMAND aiverse_studio_scene_capture_generation_tests)
+    set_tests_properties(studio_scene_capture_generation PROPERTIES LABELS "EDITOR;INPUT")
     add_executable(aiverse_studio_wizard_dictation_tests tests/StudioWizardDictationTests.cpp)
     target_include_directories(aiverse_studio_wizard_dictation_tests PRIVATE "${PROJECT_SOURCE_DIR}")
     target_link_libraries(aiverse_studio_wizard_dictation_tests PRIVATE aiverse_engine)

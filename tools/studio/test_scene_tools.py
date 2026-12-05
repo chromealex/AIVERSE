@@ -45,7 +45,7 @@ class SceneToolsContract(unittest.TestCase):
         app = read("apps/studio-web/src/App.tsx")
         self.assertIn("queuePointer({kind:'sceneKey'", web)
         self.assertIn("queuePointer({kind:'scenePointer',phase", web)
-        self.assertIn("await invoke('studio.viewportInput',sample)", web)
+        self.assertIn("await invoke('studio.viewportInput',{...sample,captureGeneration:generation", web)
         self.assertIn("pointerQueue.current.length>=128", web)
         self.assertIn("queuePointer({kind:'scenePointer',cancel:true})", web)
         self.assertIn('if(kind=="sceneKey")', host)
@@ -114,11 +114,23 @@ class SceneToolsContract(unittest.TestCase):
         self.assertIn("if(!transformDragScope_.empty()&&!sceneEditInput_.held())return;", host)
         self.assertIn("if(sceneCaptureActive()||sceneNavigation_.touchActive())return false;", host)
         self.assertIn("if(!senderFocused||platform_.gameFocused())", host)
-        self.assertIn("if(sender&&sceneInputWebOwner_==sender)cancelScenePointer();", host)
-        self.assertIn("if(sceneInputWebOwner_!=sender)", host)
+        self.assertIn("if(sender&&sceneInputGeneration_.owner()==sender)cancelScenePointer();", host)
+        self.assertIn("if(sceneInputGeneration_.owner()!=sender||sceneCaptureActive()", host)
         self.assertIn("if(focused&&!gameInputFocused_)", host)
         self.assertIn("sceneNode.addEventListener('focusout',focusout)", web)
         self.assertIn("sceneNode.removeEventListener('focusout',focusout)", web)
+
+    def test_capture_generation_rejects_stale_edges(self):
+        host = read("apps/studio-native/StudioHost.cpp")
+        web = read("apps/studio-web/src/components/ViewportPlaceholder.tsx")
+        gate = read("apps/studio-native/StudioSceneCaptureGeneration.h")
+        self.assertIn("sceneInputGeneration_.retire();", host)
+        self.assertIn("sceneInputGeneration_.accept(sender,id", host)
+        self.assertIn("sequence<=sequence_", gate)
+        self.assertIn("if(!start)continue;", web)
+        self.assertIn("if(epoch!==queueEpoch.current||!captureGeneration.current)continue;", web)
+        self.assertIn("captureSequence:String(++captureSequence.current)", web)
+        self.assertIn("phase==='down',phase==='down'", web)
 
 class WebRobustnessContract(unittest.TestCase):
     def test_property_field_hooks_before_early_returns(self):
