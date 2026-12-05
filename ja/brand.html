@@ -22,7 +22,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../style.css?v=7c65f53e8e">
+<link rel="stylesheet" href="../style.css?v=53c5b8ef46">
 </head>
 <body>
 <header class="top">
@@ -67,25 +67,46 @@
     </div>
   </div>
   <h2 class="eyebrow">書体</h2>
-  <style>@font-face { font-family: 'AIVERSE Display'; font-weight: 700; font-display: swap; src: url('../brand/fonts/aiverse_core-display-bold.woff2') format('woff2'), url('../brand/fonts/aiverse_core-display-bold.ttf') format('truetype'); }</style>
+  <style>@font-face { font-family: 'AIVERSE Display'; font-weight: 100; font-style: normal; font-display: swap; src: url('../brand/fonts/aiverse_core-thin.woff2') format('woff2'); } @font-face { font-family: 'AIVERSE Display'; font-weight: 100; font-style: italic; font-display: swap; src: url('../brand/fonts/aiverse_core-thin-italic.woff2') format('woff2'); } @font-face { font-family: 'AIVERSE Display'; font-weight: 300; font-style: normal; font-display: swap; src: url('../brand/fonts/aiverse_core-light.woff2') format('woff2'); } @font-face { font-family: 'AIVERSE Display'; font-weight: 300; font-style: italic; font-display: swap; src: url('../brand/fonts/aiverse_core-light-italic.woff2') format('woff2'); } @font-face { font-family: 'AIVERSE Display'; font-weight: 400; font-style: normal; font-display: swap; src: url('../brand/fonts/aiverse_core-regular.woff2') format('woff2'); } @font-face { font-family: 'AIVERSE Display'; font-weight: 400; font-style: italic; font-display: swap; src: url('../brand/fonts/aiverse_core-regular-italic.woff2') format('woff2'); } @font-face { font-family: 'AIVERSE Display'; font-weight: 700; font-style: normal; font-display: swap; src: url('../brand/fonts/aiverse_core-bold.woff2') format('woff2'); } @font-face { font-family: 'AIVERSE Display'; font-weight: 700; font-style: italic; font-display: swap; src: url('../brand/fonts/aiverse_core-bold-italic.woff2') format('woff2'); } @font-face { font-family: 'AIVERSE Display'; font-weight: 900; font-style: normal; font-display: swap; src: url('../brand/fonts/aiverse_core-black.woff2') format('woff2'); } @font-face { font-family: 'AIVERSE Display'; font-weight: 900; font-style: italic; font-display: swap; src: url('../brand/fonts/aiverse_core-black-italic.woff2') format('woff2'); }</style>
   <div class="identity-font">
-    <div class="font-specimen dark">
+    <div class="font-specimen dark" id="font-specimen">
+      <div class="font-controls"><button type="button" data-w="100">Thin</button><button type="button" data-w="300">Light</button><button type="button" data-w="400">Regular</button><button type="button" data-w="700" aria-pressed="true">Bold</button><button type="button" data-w="900">Black</button><button type="button" data-italic aria-pressed="false">イタリック</button></div>
       <p class="font-logo" lang="en">AIVERSE</p>
-      <p>ЖЕЛЕЗО И ЗОЛОТО: 1250 / 3000</p>
-      <p>ABCDEFGHIJKLMNOPQRSTUVWXYZ<br>АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ<br>0123456789 .,:-!</p>
+      <p contenteditable="true" spellcheck="false">Железо и золото: 1 250 / 3 000</p>
+      <p class="font-set">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br>abcdefghijklmnopqrstuvwxyz<br>АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ<br>абвгдеёжзийклмнопрстуфхцчшщъыьэюя<br>0123456789 .,:;!?«»“”()[]/%&amp;@#№$€₽+−=←→↑↓</p>
     </div>
     <div class="font-about">
-      <p><b>AIVERSE Display Bold</b>, ロゴタイプから設計した AIVERSE の専用書体です。斜線の角度はひとつに揃え、線の端は斜めにカットし、曲線は角ばった形にしています。ラテン文字とキリル文字の大文字、数字、記号を収録し、小文字は大文字で表示されます。日本語・中国語・韓国語には Noto を使用してください。</p>
+      <p><b>AIVERSE Display</b>, ロゴタイプから設計した AIVERSE の専用書体です。斜線の角度はひとつに揃え、線の端は斜めにカットし、曲線は角ばった形にしています。Thin から Black まで 5 つのウェイトと、それぞれのイタリックがあります。ラテン文字とキリル文字、数字、記号、アクセント記号を収録。日本語・中国語・韓国語には Noto を使用してください。</p>
       <ul class="font-files">
-      <li><b class="mono">aiverse_core</b><span>ラテン文字とキリル文字（基本ファイル）</span><a download href="../brand/fonts/aiverse_core-display-bold.ttf">TTF ↓</a><a download href="../brand/fonts/aiverse_core-display-bold.woff2">WOFF2 ↓</a></li>
-      <li><b class="mono">aiverse_lat</b><span>ラテン文字・数字・記号</span><a download href="../brand/fonts/aiverse_lat-display-bold.ttf">TTF ↓</a><a download href="../brand/fonts/aiverse_lat-display-bold.woff2">WOFF2 ↓</a></li>
-      <li><b class="mono">aiverse_cyr</b><span>キリル文字・数字・記号</span><a download href="../brand/fonts/aiverse_cyr-display-bold.ttf">TTF ↓</a><a download href="../brand/fonts/aiverse_cyr-display-bold.woff2">WOFF2 ↓</a></li>
-      <li><b class="mono">aiverse_digits</b><span>ゲーム UI 用の数字と記号</span><a download href="../brand/fonts/aiverse_digits-display-bold.ttf">TTF ↓</a><a download href="../brand/fonts/aiverse_digits-display-bold.woff2">WOFF2 ↓</a></li>
-      <li><b class="mono">aiverse_full</b><span>全グリフ</span><a download href="../brand/fonts/aiverse_full-display-bold.ttf">TTF ↓</a><a download href="../brand/fonts/aiverse_full-display-bold.woff2">WOFF2 ↓</a></li>
+      <li><b class="mono">aiverse_core</b><span>アクセントなしのラテン文字とキリル文字（基本ファイル）</span><a download href="../brand/fonts/aiverse_core.zip">ZIP ↓</a></li>
+      <li><b class="mono">aiverse_lat</b><span>アクセント付きラテン文字・数字・記号</span><a download href="../brand/fonts/aiverse_lat.zip">ZIP ↓</a></li>
+      <li><b class="mono">aiverse_cyr</b><span>ウクライナ語・ベラルーシ語の文字を含むキリル文字・数字・記号</span><a download href="../brand/fonts/aiverse_cyr.zip">ZIP ↓</a></li>
+      <li><b class="mono">aiverse_digits</b><span>ゲーム UI 用の数字と記号</span><a download href="../brand/fonts/aiverse_digits.zip">ZIP ↓</a></li>
+      <li><b class="mono">aiverse_full</b><span>全グリフ</span><a download href="../brand/fonts/aiverse_full.zip">ZIP ↓</a></li>
+      <li><b class="mono">aiverse_mono</b><span>AIVERSE Mono：表やタイマー向けの等幅の数字・記号・矢印</span><a download href="../brand/fonts/aiverse_mono.zip">ZIP ↓</a></li>
       </ul>
       <p class="mono font-license">ライセンス：AIVERSE で制作するプロジェクト、AIVERSE のサイトと資料に限り使用できます。ビルドからの抽出やその他の用途での使用は禁止です。 <a href="../brand/fonts/LICENSE.txt">LICENSE.txt</a></p>
     </div>
   </div>
+  <script>
+  (function () {
+    var box = document.getElementById('font-specimen');
+    if (!box) return;
+    box.style.fontWeight = '700';
+    box.querySelectorAll('.font-controls button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (b.hasAttribute('data-italic')) {
+          var on = b.getAttribute('aria-pressed') !== 'true';
+          b.setAttribute('aria-pressed', on ? 'true' : 'false');
+          box.style.fontStyle = on ? 'italic' : 'normal';
+          return;
+        }
+        box.querySelectorAll('button[data-w]').forEach(function (o) { o.setAttribute('aria-pressed', o === b ? 'true' : 'false'); });
+        box.style.fontWeight = b.getAttribute('data-w');
+      });
+    });
+  })();
+  </script>
   <h2 class="eyebrow">カラーパレット</h2>
   <div class="identity-swatches mono"><span class="dark">#141210</span><span>#F3EFE8</span><span>#E9C3A4</span></div>
 </section>
@@ -93,13 +114,16 @@
 </main>
 
 <footer class="dark">
-<div class="wrap foot">
+<div class="wrap">
+<div class="foot">
 <a class="brand" href="./" style="color:var(--on-ink)"><img class="wordmark" src="../brand/wordmark-light.svg" width="126" height="19" alt="AIVERSE"></a>
 <div class="foot-cols">
-<div><span>サイト</span><a href="./">ホーム</a><a href="roadmap.html">ロードマップ</a><a href="releases.html">リリース</a><a href="catalog.html">カタログ</a><a href="devlog.html">開発ログ</a><a href="docs.html">ドキュメント</a><a href="brand.html">ブランドガイド</a></div>
+<div><span>エンジン</span><a href="./#pillars">機能</a><a href="./#genres">ジャンル</a><a href="./#templates">テンプレート</a><a href="catalog.html">カタログ</a><a href="brand.html">ブランドガイド</a></div>
+<div><span>開発者向け</span><a href="docs.html">ドキュメント</a><a href="devlog.html">開発ログ</a><a href="roadmap.html">ロードマップ</a><a href="releases.html">リリース</a></div>
 <div><span>コミュニティ</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a><a href="https://t.me/aiverseengine">Telegram</a></div>
 </div>
-<small>AIVERSE、MIT ライセンス</small>
+<small id="generated">AIVERSE、MIT ライセンス</small>
+</div>
 </div>
 </footer>
 

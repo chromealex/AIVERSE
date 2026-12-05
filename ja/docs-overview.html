@@ -22,7 +22,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../style.css?v=7c65f53e8e">
+<link rel="stylesheet" href="../style.css?v=53c5b8ef46">
 </head>
 <body>
 <header class="top">
@@ -204,7 +204,7 @@ platform/    packaging templates (Info.plist, Gradle project, HTML shell)</code>
 <ul><li><strong>PBR マテリアル</strong>（metallic-roughness）：ベースカラー、ノーマル、メタリック・ラフネス、オクルージョン、エミッシブ。透明モード opaque / mask / blend、両面、unlit、マテリアルバリアント（<code>KHR_materials_variants</code>）、<code>&quot;materials&quot;</code> での上書き。プレイヤーカラー：マテリアル全体、 マスクテクスチャ、テクスチャのアルファ（Warcraft III と同様）、頂点アルファのいずれか。</li><li><strong>スケルタルアニメーション</strong> を GPU で（4 影響、ボーン数は無制限）。ユニットの状態ごとのクリップ（<code>idle</code>、<code>move</code>、<code>attack</code>、<code>gather</code>、 <code>build</code>、<code>die</code>、<code>spawn</code>、<code>hit</code>、<code>cast</code>…）、滑らかな遷移、ボーンマスク付きレイヤー（歩きながら上半身で攻撃）、実際の速度に合わせた歩幅。</li><li><strong>プロシージャルアニメーション</strong> はモデルの任意のノードや形状に：揺れ、回転（風車、プロペラ）、移動距離に応じた車輪、目標を狙う砲塔、反動、 旋回時の傾き、死亡時の倒れ込みや沈み込みなど。状態や戦闘イベントで発動します。</li><li>マテリアルの<strong>品質レベル</strong>（<code>low</code> / <code>medium</code> / <code>high</code>）は影と同様に GPU で選ばれます。テスト用に <code>AIVERSE_MATERIALS=low|medium|high</code> で上書きできます。</li><li><strong>群衆</strong>：クリップをテクスチャにベイクし、同じユニットはインスタンシングで描画（アニメーションする 300 ユニットで 1801 ではなく 61 ドローコール）。距離によるモデルの LOD。画面外や遠くのアニメーションは更新頻度を下げます。</li><li><strong>高度なアニメーション</strong>：歩き/走りのブレンドスペース、加算クリップ（呼吸、反動）、地形に合わせた足の IK、目標への頭の向き、坂での乗り物の傾き、 GPU でのモーフターゲット（ブレンドシェイプ）。</li><li><strong>ソケット</strong>：手に持つ武器、背中の荷物（運んでいる資源に応じて）、弾の発射点、エフェクトの位置（煙、炎、排気）。クリップのイベントと <code>GameView::events()/effects()</code> を音とパーティクルに使います。</li><li><strong>段階</strong>：足場と建設段階、体力に応じた損傷版、出現時と死亡時のディゾルブ、選択時の輪郭線、建物を置くときの半透明のゴースト、ポートレート。</li><li><strong>形式</strong>：さらに <strong>FBX</strong>（ufbx）と圧縮テクスチャ <strong>KTX2</strong>（ETC2/BC/ASTC、GPU 上でも圧縮のまま）。<strong>Collada</strong>、<strong>3DS</strong>、<strong>PLY</strong>、 <strong>STL</strong>。ボクセル <strong>MagicaVoxel .vox</strong> と <strong>.vxl/.hva</strong>（Tiberian Sun、Red Alert 2）。ユーザーが持つゲームのコピーからのクラシック RTS の モデル：<strong>Warcraft III .mdx/.mdl</strong>（+ BLP）、<strong>Total Annihilation .3do</strong>、<strong>C&amp;C Generals .w3d</strong>（+ DDS）。assimp が読めるその他の形式 （.blend、.lwo、.x、.ms3d、.md2/.md3、.smd、.b3d…）はユーティリティ <strong>modelconv</strong> が glTF に変換します。エディターは開くときと保存するときに 自動で行い、パッケージャーは変換結果だけをパッケージに入れます。</li><li><strong>必要に応じたマテリアル</strong>：共有ライブラリ <code>materials.json</code>（<code>base</code> で継承）、モデルのノードへのマテリアル割り当て （<code>&quot;assign&quot;: {&quot;Turret&quot;: &quot;steel&quot;}</code>）、ノーマルマップとプレイヤーカラーのマスク付きのプロシージャルなシームレステクスチャ。プレビュー付きの <strong>マテリアル</strong> ウィンドウと、エージェント用の MCP 操作 <code>material_*</code> / <code>texture_generate</code>。</li></ul>
 <p>壊れたモデルがあってもゲームは壊れません：そのタイプは形状で描かれ、理由はエディターのコンソールに出ます。表示： <code>aiverse_modelview model.glb@Walk</code> または <code>aiverse_modelview --game ~/.aiverse/packages/templates/showcase</code>（ゲームのすべてのタイプを、ゲームが描くとおりに表示）。 エディターでは <strong>Models</strong> ウィンドウ（クリップ、ノード、マテリアル、ポートレート、モデルファイル保存時の再読み込み）。例： <code>~/.aiverse/packages/templates/showcase</code>。完全な形式：<a href="https://github.com/chromealex/AIVERSE/blob/main/models.md">models.md</a>。</p>
 <h2 id="ライティング">ライティング<a class="anchor" href="#ライティング" aria-label="#">#</a></h2>
-<p>ダイナミックライトは古い Android（Mali-T、Adreno 3xx/4xx）を想定しています：すべての光源を見えている地面の上の小さなライトマップに描き、 シェーダーは光源がいくつあっても 1 回のテクスチャサンプルで光を取得します。レベル：<code>off</code>、<code>low</code>（128² のマップ、1 フレームおきに更新）、 <code>medium</code>（256²）、<code>high</code>（+ スペキュラー付きのピクセル単位の光源 8 個）。影と同様に GPU で選ばれ、手動では <code>AIVERSE_LIGHTS=…</code>。対戦中に フレームが継続して予算を超えると、クライアントはライトと影を段階的に下げ（最も重く目立たないものから）、激しい戦闘の後に 1 段階戻します。 メニューで影を手動で選ぶとこの仕組みは無効になります（<code>AIVERSE_ADAPTIVE=off</code>）。</p>
+<p>ダイナミックライトは古い Android（Mali-T、Adreno 3xx/4xx）を想定しています：すべての光源を見えている地面の上の小さなライトマップに描き、 シェーダーは光源がいくつあっても 1 回のテクスチャサンプルで光を取得します。レベル：<code>off</code>、<code>low</code>（128² のマップ、1 フレームおきに更新）、 <code>medium</code>（256²）、<code>high</code>（+ スペキュラー付きのピクセル単位の光源 8 個）。影と同様に GPU で選ばれ、手動では <code>AIVERSE_LIGHTS=…</code>。対戦中に フレームが継続して予算を超えると、クライアントはライトと影を段階的に下げ（最も重く目立たないものから）、激しい戦闘の後に 1 段階戻します。 メニューで影を手動で選ぶとこの仕組みは無効になります（<code>AIVERSE_ADAPTIVE=off</code>）。マテリアルのレベルも段階に含まれます（影とライトの最上位レベルの後、低レベルの前）。30 fps より遅いフレーム（36.7 ms 超、画面の揺らぎに 10 % の余裕）は、一度も速くなかった端末でも予算超過とみなされるため、最初のフレームから 15〜25 fps の端末も段階を下げます。30 fps の画面上限はそのままです。メニューでマテリアルを手動で選んでも適応は無効になります。</p>
 <ul><li><strong>タイプと戦闘の光</strong> — <code>view.light</code>（焚き火、鍛冶場、光るキノコ）、射撃・命中・爆発の閃光、弾の光（<code>attackLight</code>、<code>projectileLight</code>、 <code>hitLight</code>、<code>deathLight</code>）、能力の光（<code>abilityLights</code>。既定では色が効果に従う：ダメージはオレンジ、回復は緑）、重い bloom の代わりの <code>halo</code> の光輪。戦場の霧は閃光を隠します。</li><li><strong>昼と夜、天候</strong> — <code>game.json</code> またはマップの <code>lighting</code> ブロック：<code>time</code>、<code>dayLength</code>、<code>nightLevel</code>、<code>clouds</code>、<code>wind</code>、<code>storm</code>（雲の影と 雷、リプレイでも同一）、<code>preset</code>：<code>desert</code>、<code>snow</code>、<code>volcanic</code>、<code>overcast</code>、<code>cave</code>（地下：永遠の夜、光源からの光のみ）。夜はエミッシブ マテリアルが明るく光り、灯りが水面に映ります。</li><li><strong>マップの光源</strong> — マップの <code>lights</code> 配列（ランタン、焚き火、溶岩）。</li><li><strong>接地影と AO</strong> — ユニットの下や建物の周りの柔らかい影。すべてのレベルで有効（タイプの <code>contactShadow</code>、<code>contactShape</code>）。</li><li><strong>エディター</strong> — 「Lighting」ウィンドウ：時刻と雷雨のプレビュー、ライトの品質レベル、光源一覧。エージェント向け：<code>light_add</code>、 <code>light_update</code>、<code>light_delete</code>、<code>light_list</code>、<code>lighting_set</code>、<code>view_lighting</code>。</li></ul>
 <p>フィールドの形式は <code>engine/view/game/GameLights.h</code> のヘッダーにあります。テスト用変数：<code>AIVERSE_TIME_OF_DAY</code>、<code>AIVERSE_NIGHT</code>、 <code>AIVERSE_CLOUDS</code>、<code>AIVERSE_STORM</code>。</p>
 <h2 id="mcp-によるメカニクスの検証">MCP によるメカニクスの検証<a class="anchor" href="#mcp-によるメカニクスの検証" aria-label="#">#</a></h2>
@@ -283,13 +283,16 @@ platform/    packaging templates (Info.plist, Gradle project, HTML shell)</code>
 </main>
 
 <footer class="dark">
-<div class="wrap foot">
+<div class="wrap">
+<div class="foot">
 <a class="brand" href="./" style="color:var(--on-ink)"><img class="wordmark" src="../brand/wordmark-light.svg" width="126" height="19" alt="AIVERSE"></a>
 <div class="foot-cols">
-<div><span>サイト</span><a href="./">ホーム</a><a href="roadmap.html">ロードマップ</a><a href="releases.html">リリース</a><a href="catalog.html">カタログ</a><a href="devlog.html">開発ログ</a><a href="docs.html">ドキュメント</a><a href="brand.html">ブランドガイド</a></div>
+<div><span>エンジン</span><a href="./#pillars">機能</a><a href="./#genres">ジャンル</a><a href="./#templates">テンプレート</a><a href="catalog.html">カタログ</a><a href="brand.html">ブランドガイド</a></div>
+<div><span>開発者向け</span><a href="docs.html">ドキュメント</a><a href="devlog.html">開発ログ</a><a href="roadmap.html">ロードマップ</a><a href="releases.html">リリース</a></div>
 <div><span>コミュニティ</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a><a href="https://t.me/aiverseengine">Telegram</a></div>
 </div>
-<small>AIVERSE、MIT ライセンス</small>
+<small id="generated">AIVERSE、MIT ライセンス</small>
+</div>
 </div>
 </footer>
 <script>window.DS_L={"none": "見つかりませんでした"};</script><script>

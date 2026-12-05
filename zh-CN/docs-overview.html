@@ -22,7 +22,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../style.css?v=7c65f53e8e">
+<link rel="stylesheet" href="../style.css?v=53c5b8ef46">
 </head>
 <body>
 <header class="top">
@@ -204,7 +204,7 @@ platform/    packaging templates (Info.plist, Gradle project, HTML shell)</code>
 <ul><li><strong>PBR 材质</strong>（metallic-roughness）：基础色、法线、金属度-粗糙度、遮蔽、自发光；opaque / mask / blend 透明模式、双面、unlit、材质变体 （<code>KHR_materials_variants</code>），在 <code>&quot;materials&quot;</code> 中覆盖。玩家颜色：作用于整个材质、通过遮罩纹理、通过纹理 alpha（同 Warcraft III）或顶点 alpha。</li><li><strong>骨骼动画</strong>在 GPU 上计算（4 个影响骨骼，骨骼数量不限），按单位状态播放片段（<code>idle</code>、<code>move</code>、<code>attack</code>、<code>gather</code>、<code>build</code>、<code>die</code>、 <code>spawn</code>、<code>hit</code>、<code>cast</code>……），平滑过渡，带骨骼遮罩的分层（边走边用上半身攻击），步频随实际速度变化。</li><li><strong>程序化动画</strong>可作用于任意模型节点或形状：摆动、旋转（风车、螺旋桨）、按行驶距离转动的车轮、瞄准目标的炮塔、后坐、转弯倾斜、死亡时倒下 和下沉等；由状态和战斗事件触发。</li><li>材质的<strong>质量档位</strong>（<code>low</code> / <code>medium</code> / <code>high</code>）像阴影一样按 GPU 选择；测试时可用 <code>AIVERSE_MATERIALS=low|medium|high</code> 强制指定。</li><li><strong>人群</strong>：动画片段烘焙进纹理，相同单位用实例化绘制（300 个带动画的单位 —— 61 次绘制调用，而不是 1801 次）；模型按距离使用 LOD；屏幕外和 远处的动画更新频率更低。</li><li><strong>高级动画</strong>：走/跑混合空间、叠加片段（呼吸、后坐）、地形上的脚部 IK、头部转向目标、载具随坡度倾斜、GPU 上的变形目标（blend shapes）。</li><li><strong>挂点</strong>：手中的武器、背上的货物（按携带的资源）、弹体发射点、特效点（烟、火、尾气）；片段事件和 <code>GameView::events()/effects()</code> 用于音效和粒子。</li><li><strong>阶段</strong>：脚手架和建造阶段、按生命值显示的损坏版本、出现和死亡时的溶解效果、选中描边、放置建筑时的半透明虚影、头像。</li><li><strong>格式</strong>：还支持 <strong>FBX</strong>（ufbx）和压缩纹理 <strong>KTX2</strong>（ETC2/BC/ASTC，在 GPU 上保持压缩）；<strong>Collada</strong>、<strong>3DS</strong>、<strong>PLY</strong>、<strong>STL</strong>； 体素 <strong>MagicaVoxel .vox</strong> 和 <strong>.vxl/.hva</strong>（Tiberian Sun、Red Alert 2）；来自用户游戏副本的经典 RTS 模型：<strong>Warcraft III .mdx/.mdl</strong> （+ BLP）、<strong>Total Annihilation .3do</strong>、<strong>C&amp;C Generals .w3d</strong>（+ DDS）。assimp 能读取的其他格式（.blend、.lwo、.x、.ms3d、 .md2/.md3、.smd、.b3d……）由 <strong>modelconv</strong> 工具转换为 glTF：编辑器在打开和保存时自动完成，打包工具只把结果放进包里。</li><li><strong>按需材质</strong>：共享材质库 <code>materials.json</code>（通过 <code>base</code> 继承），把材质指定给模型节点（<code>&quot;assign&quot;: {&quot;Turret&quot;: &quot;steel&quot;}</code>），带法线贴图和玩家 颜色遮罩的程序化无缝纹理；带预览的 <strong>材质</strong> 窗口，以及供智能体使用的 MCP 操作 <code>material_*</code> / <code>texture_generate</code>。</li></ul>
 <p>损坏的模型不会让游戏崩溃：该类型会用形状绘制，原因写入编辑器控制台。查看：<code>aiverse_modelview model.glb@Walk</code> 或 <code>aiverse_modelview --game ~/.aiverse/packages/templates/showcase</code>（按游戏的绘制方式显示游戏中的所有类型）；在编辑器中 —— <strong>Models</strong> 窗口（片段、节点、材质、 头像，保存模型文件时自动重新加载）。示例：<code>~/.aiverse/packages/templates/showcase</code>；完整格式：<a href="https://github.com/chromealex/AIVERSE/blob/main/models.md">models.md</a>。</p>
 <h2 id="光照">光照<a class="anchor" href="#光照" aria-label="#">#</a></h2>
-<p>动态光照专为老旧 Android 设备（Mali-T、Adreno 3xx/4xx）设计：所有光源都绘制到可见地面上方的一张小光照贴图中，着色器只需一次纹理采样即可 取得光照，无论光源有多少。档位：<code>off</code>、<code>low</code>（128² 贴图，隔帧更新）、<code>medium</code>（256²）、<code>high</code>（另加 8 个带高光的逐像素光源）。像阴影一样 按 GPU 选择；手动指定：<code>AIVERSE_LIGHTS=…</code>。如果对局中帧率持续不达标，客户端会逐级降低光照和阴影（先降最贵、最不明显的部分），并在激烈战斗 结束后恢复一级；在菜单中手动选择阴影会关闭此机制（<code>AIVERSE_ADAPTIVE=off</code>）。</p>
+<p>动态光照专为老旧 Android 设备（Mali-T、Adreno 3xx/4xx）设计：所有光源都绘制到可见地面上方的一张小光照贴图中，着色器只需一次纹理采样即可 取得光照，无论光源有多少。档位：<code>off</code>、<code>low</code>（128² 贴图，隔帧更新）、<code>medium</code>（256²）、<code>high</code>（另加 8 个带高光的逐像素光源）。像阴影一样 按 GPU 选择；手动指定：<code>AIVERSE_LIGHTS=…</code>。如果对局中帧率持续不达标，客户端会逐级降低光照和阴影（先降最贵、最不明显的部分），并在激烈战斗 结束后恢复一级；在菜单中手动选择阴影会关闭此机制（<code>AIVERSE_ADAPTIVE=off</code>）。材质档位也属于降级步骤（在阴影和光照的最高档之后、低档之前）；低于 30 fps 的帧（超过 36.7 ms，为屏幕抖动留 10 % 余量）即使在从未更快过的设备上也算超出预算，因此从第一帧起只有 15–25 fps 的手机也会降级；30 fps 的屏幕上限不受影响。在菜单中手动选择材质同样会关闭自适应。</p>
 <ul><li><strong>类型和战斗的光</strong> —— <code>view.light</code>（篝火、锻炉、发光蘑菇），射击、命中和爆炸的闪光，弹体光（<code>attackLight</code>、<code>projectileLight</code>、 <code>hitLight</code>、<code>deathLight</code>），技能光（<code>abilityLights</code>；默认颜色随效果而定：伤害 —— 橙色，治疗 —— 绿色），用 <code>halo</code> 光晕代替昂贵的 bloom。 战争迷雾会遮住闪光。</li><li><strong>昼夜与天气</strong> —— <code>game.json</code> 或地图中的 <code>lighting</code> 块：<code>time</code>、<code>dayLength</code>、<code>nightLevel</code>、<code>clouds</code>、<code>wind</code>、<code>storm</code>（云影和闪电， 录像中保持一致），<code>preset</code>：<code>desert</code>、<code>snow</code>、<code>volcanic</code>、<code>overcast</code>、<code>cave</code>（地下：永夜，只有光源发光）。夜晚自发光材质更亮，灯光会在 水面上反射。</li><li><strong>地图光源</strong> —— 地图中的 <code>lights</code> 数组（灯笼、篝火、熔岩）。</li><li><strong>接触阴影与 AO</strong> —— 单位下方和建筑周围的柔和阴影，在所有档位都有（类型上的 <code>contactShadow</code>、<code>contactShape</code>）。</li><li><strong>编辑器</strong> —— “Lighting”窗口：预览一天中的时间和雷暴、光照质量档位、光源列表。智能体可使用：<code>light_add</code>、<code>light_update</code>、 <code>light_delete</code>、<code>light_list</code>、<code>lighting_set</code>、<code>view_lighting</code>。</li></ul>
 <p>字段格式见 <code>engine/view/game/GameLights.h</code> 的文件头。测试变量：<code>AIVERSE_TIME_OF_DAY</code>、<code>AIVERSE_NIGHT</code>、<code>AIVERSE_CLOUDS</code>、<code>AIVERSE_STORM</code>。</p>
 <h2 id="通过-mcp-检查机制">通过 MCP 检查机制<a class="anchor" href="#通过-mcp-检查机制" aria-label="#">#</a></h2>
@@ -283,13 +283,16 @@ platform/    packaging templates (Info.plist, Gradle project, HTML shell)</code>
 </main>
 
 <footer class="dark">
-<div class="wrap foot">
+<div class="wrap">
+<div class="foot">
 <a class="brand" href="./" style="color:var(--on-ink)"><img class="wordmark" src="../brand/wordmark-light.svg" width="126" height="19" alt="AIVERSE"></a>
 <div class="foot-cols">
-<div><span>网站</span><a href="./">首页</a><a href="roadmap.html">路线图</a><a href="releases.html">版本发布</a><a href="catalog.html">资源目录</a><a href="devlog.html">开发日志</a><a href="docs.html">文档</a><a href="brand.html">品牌指南</a></div>
+<div><span>引擎</span><a href="./#pillars">功能</a><a href="./#genres">类型</a><a href="./#templates">模板</a><a href="catalog.html">资源目录</a><a href="brand.html">品牌指南</a></div>
+<div><span>开发者</span><a href="docs.html">文档</a><a href="devlog.html">开发日志</a><a href="roadmap.html">路线图</a><a href="releases.html">版本发布</a></div>
 <div><span>社区</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a><a href="https://t.me/aiverseengine">Telegram</a></div>
 </div>
-<small>AIVERSE，MIT 许可证</small>
+<small id="generated">AIVERSE，MIT 许可证</small>
+</div>
 </div>
 </footer>
 <script>window.DS_L={"none": "未找到结果"};</script><script>

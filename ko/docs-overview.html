@@ -22,7 +22,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../style.css?v=7c65f53e8e">
+<link rel="stylesheet" href="../style.css?v=53c5b8ef46">
 </head>
 <body>
 <header class="top">
@@ -204,7 +204,7 @@ platform/    packaging templates (Info.plist, Gradle project, HTML shell)</code>
 <ul><li><strong>PBR 머티리얼</strong>(metallic-roughness): 기본 색, 노멀, 메탈릭-러프니스, 오클루전, 이미시브. 투명 모드 opaque / mask / blend, 양면, unlit, 머티리얼 변형(<code>KHR_materials_variants</code>), <code>&quot;materials&quot;</code>로 덮어쓰기. 플레이어 색: 머티리얼 전체, 마스크 텍스처, 텍스처 알파(Warcraft III와 같은 방식), 버텍스 알파 중 하나.</li><li><strong>스켈레탈 애니메이션</strong>을 GPU에서(4개 영향, 본 수 제한 없음). 유닛 상태별 클립(<code>idle</code>, <code>move</code>, <code>attack</code>, <code>gather</code>, <code>build</code>, <code>die</code>, <code>spawn</code>, <code>hit</code>, <code>cast</code>…), 부드러운 전환, 본 마스크가 있는 레이어(걸으면서 상체로 공격), 실제 속도에 맞춘 보폭.</li><li><strong>절차적 애니메이션</strong>을 모델의 어떤 노드나 도형에도: 흔들림, 회전(풍차, 프로펠러), 이동 거리에 따른 바퀴, 목표를 조준하는 포탑, 반동, 선회 시 기울기, 죽을 때 쓰러지거나 가라앉기 등. 상태나 전투 이벤트로 발동합니다.</li><li>머티리얼 <strong>품질 단계</strong>(<code>low</code> / <code>medium</code> / <code>high</code>)는 그림자와 마찬가지로 GPU에 따라 정해집니다. 테스트용으로 <code>AIVERSE_MATERIALS=low|medium|high</code>로 덮어쓸 수 있습니다.</li><li><strong>군중</strong>: 클립을 텍스처에 굽고 같은 유닛은 인스턴싱으로 그립니다(애니메이션 중인 유닛 300개에서 1801 대신 61 드로 콜). 거리에 따른 모델 LOD. 화면 밖이나 먼 곳의 애니메이션은 덜 자주 갱신합니다.</li><li><strong>고급 애니메이션</strong>: 걷기/달리기 블렌드 스페이스, 가산 클립(호흡, 반동), 지형에 맞춘 발 IK, 목표를 향한 머리, 경사에서의 차량 기울기, GPU 모프 타깃(블렌드 셰이프).</li><li><strong>소켓</strong>: 손에 든 무기, 등에 진 짐(운반 중인 자원에 따라), 투사체 발사 지점, 이펙트 위치(연기, 불, 배기). 클립 이벤트와 <code>GameView::events()/effects()</code>를 소리와 파티클에 사용합니다.</li><li><strong>단계</strong>: 비계와 건설 단계, 체력에 따른 손상 버전, 등장과 사망 시 디졸브, 선택 시 외곽선, 건물을 놓을 때의 반투명 고스트, 초상화.</li><li><strong>형식</strong>: 추가로 <strong>FBX</strong>(ufbx)와 압축 텍스처 <strong>KTX2</strong>(ETC2/BC/ASTC, GPU에서도 압축된 상태). <strong>Collada</strong>, <strong>3DS</strong>, <strong>PLY</strong>, <strong>STL</strong>. 복셀 <strong>MagicaVoxel .vox</strong>와 <strong>.vxl/.hva</strong>(Tiberian Sun, Red Alert 2). 사용자가 가진 게임 사본의 고전 RTS 모델: <strong>Warcraft III .mdx/.mdl</strong> (+ BLP), <strong>Total Annihilation .3do</strong>, <strong>C&amp;C Generals .w3d</strong>(+ DDS). assimp가 읽을 수 있는 그 밖의 형식(.blend, .lwo, .x, .ms3d, .md2/.md3, .smd, .b3d…)은 유틸리티 <strong>modelconv</strong>가 glTF로 변환합니다. 에디터는 열 때와 저장할 때 자동으로 하고, 패키저는 변환 결과만 패키지에 넣습니다.</li><li><strong>필요에 따른 머티리얼</strong>: 공유 라이브러리 <code>materials.json</code>(<code>base</code>로 상속), 모델 노드에 머티리얼 할당(<code>&quot;assign&quot;: {&quot;Turret&quot;: &quot;steel&quot;}</code>), 노멀 맵과 플레이어 색 마스크가 있는 절차적 이음매 없는 텍스처. 미리 보기가 있는 <strong>머티리얼</strong> 창과 에이전트용 MCP 작업 <code>material_*</code> / <code>texture_generate</code>.</li></ul>
 <p>망가진 모델이 있어도 게임은 깨지지 않습니다: 그 타입은 도형으로 그려지고 이유는 에디터 콘솔에 나옵니다. 보기: <code>aiverse_modelview model.glb@Walk</code> 또는 <code>aiverse_modelview --game ~/.aiverse/packages/templates/showcase</code>(게임의 모든 타입을 게임이 그리는 그대로 표시). 에디터에서는 <strong>Models</strong> 창(클립, 노드, 머티리얼, 초상화, 모델 파일 저장 시 다시 불러오기). 예: <code>~/.aiverse/packages/templates/showcase</code>. 전체 형식: <a href="https://github.com/chromealex/AIVERSE/blob/main/models.md">models.md</a>.</p>
 <h2 id="라이팅">라이팅<a class="anchor" href="#라이팅" aria-label="#">#</a></h2>
-<p>동적 조명은 구형 Android(Mali-T, Adreno 3xx/4xx)를 전제로 합니다: 모든 광원을 보이는 지면 위의 작은 라이트 맵에 그리고, 셰이더는 광원이 몇 개든 텍스처 샘플 한 번으로 빛을 얻습니다. 단계: <code>off</code>, <code>low</code>(128² 맵, 한 프레임 걸러 갱신), <code>medium</code>(256²), <code>high</code>(+ 스페큘러가 있는 픽셀 단위 광원 8개). 그림자와 마찬가지로 GPU에 따라 정해지며 수동으로는 <code>AIVERSE_LIGHTS=…</code>. 대전 중 프레임이 계속 예산을 넘으면 클라이언트는 조명과 그림자를 단계적으로 낮추고(가장 무겁고 덜 눈에 띄는 것부터), 격렬한 전투가 끝나면 한 단계 되돌립니다. 메뉴에서 그림자를 직접 고르면 이 기능은 꺼집니다(<code>AIVERSE_ADAPTIVE=off</code>).</p>
+<p>동적 조명은 구형 Android(Mali-T, Adreno 3xx/4xx)를 전제로 합니다: 모든 광원을 보이는 지면 위의 작은 라이트 맵에 그리고, 셰이더는 광원이 몇 개든 텍스처 샘플 한 번으로 빛을 얻습니다. 단계: <code>off</code>, <code>low</code>(128² 맵, 한 프레임 걸러 갱신), <code>medium</code>(256²), <code>high</code>(+ 스페큘러가 있는 픽셀 단위 광원 8개). 그림자와 마찬가지로 GPU에 따라 정해지며 수동으로는 <code>AIVERSE_LIGHTS=…</code>. 대전 중 프레임이 계속 예산을 넘으면 클라이언트는 조명과 그림자를 단계적으로 낮추고(가장 무겁고 덜 눈에 띄는 것부터), 격렬한 전투가 끝나면 한 단계 되돌립니다. 메뉴에서 그림자를 직접 고르면 이 기능은 꺼집니다(<code>AIVERSE_ADAPTIVE=off</code>). 재질 단계도 단계에 포함됩니다(그림자와 조명의 최상위 단계 다음, 낮은 단계 이전). 30 fps보다 느린 프레임(36.7 ms 초과, 화면 지터에 10 % 여유)은 한 번도 더 빠르지 않았던 기기에서도 예산 초과로 간주되므로, 첫 프레임부터 15–25 fps인 휴대폰도 단계를 낮춥니다. 30 fps 화면 제한은 건드리지 않습니다. 메뉴에서 재질을 직접 고르면 적응도 꺼집니다.</p>
 <ul><li><strong>타입과 전투의 빛</strong> — <code>view.light</code>(모닥불, 대장간, 빛나는 버섯), 사격 명중 폭발 섬광, 투사체 빛(<code>attackLight</code>, <code>projectileLight</code>, <code>hitLight</code>, <code>deathLight</code>), 능력의 빛(<code>abilityLights</code>, 기본적으로 색이 효과를 따름: 피해는 주황, 회복은 초록), 무거운 bloom 대신 <code>halo</code> 광륜. 전장의 안개가 섬광을 가립니다.</li><li><strong>낮과 밤, 날씨</strong> — <code>game.json</code> 또는 맵의 <code>lighting</code> 블록: <code>time</code>, <code>dayLength</code>, <code>nightLevel</code>, <code>clouds</code>, <code>wind</code>, <code>storm</code>(구름 그림자와 번개, 리플레이에서도 동일), <code>preset</code>: <code>desert</code>, <code>snow</code>, <code>volcanic</code>, <code>overcast</code>, <code>cave</code>(지하: 영원한 밤, 광원의 빛만). 밤에는 이미시브 머티리얼이 밝게 빛나고 불빛이 수면에 비칩니다.</li><li><strong>맵 광원</strong> — 맵의 <code>lights</code> 배열(랜턴, 모닥불, 용암).</li><li><strong>접지 그림자와 AO</strong> — 유닛 아래와 건물 주변의 부드러운 그림자. 모든 단계에서 켜짐(타입의 <code>contactShadow</code>, <code>contactShape</code>).</li><li><strong>에디터</strong> — "Lighting" 창: 시각과 뇌우 미리 보기, 조명 품질 단계, 광원 목록. 에이전트용: <code>light_add</code>, <code>light_update</code>, <code>light_delete</code>, <code>light_list</code>, <code>lighting_set</code>, <code>view_lighting</code>.</li></ul>
 <p>필드 형식은 <code>engine/view/game/GameLights.h</code> 헤더에 있습니다. 테스트 변수: <code>AIVERSE_TIME_OF_DAY</code>, <code>AIVERSE_NIGHT</code>, <code>AIVERSE_CLOUDS</code>, <code>AIVERSE_STORM</code>.</p>
 <h2 id="mcp를-통한-메커니즘-검증">MCP를 통한 메커니즘 검증<a class="anchor" href="#mcp를-통한-메커니즘-검증" aria-label="#">#</a></h2>
@@ -283,13 +283,16 @@ platform/    packaging templates (Info.plist, Gradle project, HTML shell)</code>
 </main>
 
 <footer class="dark">
-<div class="wrap foot">
+<div class="wrap">
+<div class="foot">
 <a class="brand" href="./" style="color:var(--on-ink)"><img class="wordmark" src="../brand/wordmark-light.svg" width="126" height="19" alt="AIVERSE"></a>
 <div class="foot-cols">
-<div><span>사이트</span><a href="./">홈</a><a href="roadmap.html">로드맵</a><a href="releases.html">릴리스</a><a href="catalog.html">카탈로그</a><a href="devlog.html">개발 로그</a><a href="docs.html">문서</a><a href="brand.html">브랜드 가이드</a></div>
+<div><span>엔진</span><a href="./#pillars">기능</a><a href="./#genres">장르</a><a href="./#templates">템플릿</a><a href="catalog.html">카탈로그</a><a href="brand.html">브랜드 가이드</a></div>
+<div><span>개발자</span><a href="docs.html">문서</a><a href="devlog.html">개발 로그</a><a href="roadmap.html">로드맵</a><a href="releases.html">릴리스</a></div>
 <div><span>커뮤니티</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a><a href="https://t.me/aiverseengine">Telegram</a></div>
 </div>
-<small>AIVERSE, MIT 라이선스</small>
+<small id="generated">AIVERSE, MIT 라이선스</small>
+</div>
 </div>
 </footer>
 <script>window.DS_L={"none": "검색 결과 없음"};</script><script>
