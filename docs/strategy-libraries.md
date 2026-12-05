@@ -9,9 +9,23 @@ tracks the original acceptance criteria separately from package delivery.
 | turn-scheduler | `aiverselib/strategy/Turns.h` | Stable initiative order, owner/AP checks, nested LIFO reactions, round resets | Initiative changes, reaction eligibility, actual effects, tactical grid/UI and planning AI belong to integration |
 | card-runtime | `aiverselib/strategy/Cards.h` | Deck/hand/board/discard/exile, instances, priority passing, response stack, five ordered effect kinds, private projections | Arbitrary trigger/replacement language, creature targeting, automatic triggers, deck builder and authoritative transport |
 | grid-puzzles | `aiverselib/strategy/Puzzles.h` | Sokoban movement, sorted boxes, undo/redo, bounded shortest-path BFS; 0.2.0: dead cells, freeze deadlocks, A* with node budget, hints | Other puzzle families, move numbering and the puzzle bot are `puzzle-solvers` ([mechanics-packages.md](mechanics-packages.md#puzzle-solvers-puzzle-solvers-010)); generator, editor and hint UI |
-| big-numbers | `aiverselib/strategy/BigNumber.h` | Exact nonnegative integer parse/format/compare/add/subtract/multiply/divide-by-small | Signed/fractional/log/tetration numbers, prestige graph and display abbreviations |
+| big-numbers | `aiverselib/strategy/BigNumber.h` | Exact nonnegative integers (BigNumber); 0.2.0: deterministic signed BigFloat (18-digit mantissa, exponent up to 10^15, pow/root/log10/floor) and localized UI formatting (suffix, scientific, engineering, letters, full) | Tetration/hyper-operators, arbitrary-precision mantissa; layered prestige is the separate `prestige-layers` package (`aiverselib/mechanics/prestige/`) |
 | offline-production | `aiverselib/strategy/Offline.h` | Exact simultaneous affine chains by matrix exponentiation, atomic failure | Caps, consumption, unlock transitions and event-driven piecewise laws; existing LiveOps tier rewards remain authoritative |
 | production-networks | `aiverselib/strategy/Production.h` | Atomic multi-input recipes, buffers/capacity, deterministic contention and one-hop transfers | Pressure, heat, electrical networks, rail dispatch, routing UI and physical transport |
+
+## Huge numbers and prestige layers (capability I2)
+
+`BigFloat` (in `strategy/BigNumber.h`) keeps fractional and astronomically large values with
+integer-only arithmetic, so every platform produces the same bits. `formatNumber` prints them for
+UI in suffix, scientific, engineering, letters or full notation; `numberFormatFor(language)` gives
+separators and short suffixes, `applyNumberOverrides` takes them from the game's language tables.
+
+`prestige-layers` (`aiverselib/mechanics/prestige/PrestigeLayers.h`, JSON in `PrestigeData.h`,
+saves in `Persistence.h`) is an ordered graph of prestige layers: a layer's gain comes from a lower
+layer's value (root or log10 formula), and its prestige drops the lower layers it lists except what
+keep rules preserve (whole layer, single values or the reset counter, optionally after N resets).
+Preview both with MCP `number_format_preview` and `prestige_preview` (Studio Balance panel).
+Tests: `strategy_libraries`, `prestige_layers`, `idle_numbers_mcp`.
 
 ## Connect from a game's native folder
 

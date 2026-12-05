@@ -4888,6 +4888,7 @@
           "text": "Отдельная модель портрета, заданный цвет фона или цвет владельца.",
           "textEn": "Separate portrait model, authored background or owner color."
         },
+        
         {
           "id": "universal-ai",
           "status": "in-progress",

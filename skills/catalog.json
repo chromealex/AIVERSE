@@ -544,7 +544,7 @@
       "package": "big-numbers",
       "path": "skills/core/aiverse-big-numbers/SKILL.md",
       "domain": "gameplay",
-      "summary": "Exact bounded arbitrary-precision nonnegative integers",
+      "summary": "Exact bounded nonnegative integers (BigNumber), deterministic signed decimal floating numbers far beyond int64 (BigFloat: 18-digit mantissa, exponent up to 10^15, roots, log10, pow) and localized UI number formatting (suffix, scientific, engineering, letters, full)",
       "side": "simulation",
       "runtime": "header",
       "target": "AIVERSE::lib_big_numbers",
@@ -5233,6 +5233,26 @@
       "backendDependencies": [],
       "requiresOwner": null,
       "source": "libraries/include/aiverselib/Presentation.h",
+      "keywords": [],
+      "contentPackages": []
+    },
+    {
+      "id": "aiverse-prestige-layers",
+      "package": "prestige-layers",
+      "path": "skills/gameplay/aiverse-prestige-layers/SKILL.md",
+      "domain": "gameplay",
+      "summary": "Layered prestige graph over BigFloat values: ordered layers, root or log10 gain from a lower layer, atomic resets of listed lower layers with keep rules (whole layer, one value or the reset counter, optionally after N resets), JSON definitions and NativeState save/load",
+      "side": "simulation",
+      "runtime": "header",
+      "target": "AIVERSE::lib_prestige_layers",
+      "dependencies": [
+        "aiverse-big-numbers"
+      ],
+      "backendDependencies": [
+        "aiverse_engine"
+      ],
+      "requiresOwner": null,
+      "source": "libraries/include/aiverselib/mechanics/prestige/PrestigeLayers.h",
       "keywords": [],
       "contentPackages": []
     },
