@@ -9,6 +9,7 @@
 #include "tests/spectrafx_functional_filtered_lod_test.h"
 #include "tests/spectrafx_functional_spatial_index_test.h"
 #include "tests/spectrafx_functional_batch_test.h"
+#include "tests/spectrafx_functional_batch_tiles_test.h"
 #include <cmath>
 #include <cstdlib>
 using namespace aiverse::spectra::functional;
@@ -22,6 +23,7 @@ int main(){
     aiverse::spectra::functional::tests::filteredLodContracts(check);
     aiverse::spectra::functional::tests::spatialIndexContracts(check);
     aiverse::spectra::functional::tests::batchContracts(check);
+    aiverse::spectra::functional::tests::batchTileContracts(check);
     Definition d; Part p; p.center={0,0,0};p.radius={1,1,1};
     p.start=1;p.duration=2;p.period=3;p.density=2;p.temperature=3;p.emission={4,2,1};
     p.strength={0,1,0,.5f};d.parts[d.count++]=p;
@@ -393,4 +395,7 @@ int main(){
     check(kHybridMetalSource.find("uint(header.z)&131072u")!=std::string::npos);
     check(kBatchMetalSource.find("#define BATCH_VOLUME 1")!=std::string::npos);
     check(kBatchGLSLSource.find("functionalAtOffset(p,maskPos,uint(lo.w),uint(hi.w) FIELD_PASS)")!=std::string::npos);
+    check(kBatchMetalSource.find("functionalBatchMasked(p,p,candidates FIELD_PASS)")!=std::string::npos);
+    check(kBatchGLSLSource.find("functionalBatchMasked(p,maskPos,255u FIELD_PASS)")!=std::string::npos);
+    check(kBatchGLSLSource.find("PART_DATA[tileBase+tile/4u][tile%4u]")!=std::string::npos);
 }
