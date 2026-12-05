@@ -1,0 +1,61 @@
+{
+  "id": "2026-12-04-vivid-heads",
+  "date": "2026-12-04",
+  "system": "vivid",
+  "branch": "feature/medical_sdk",
+  "status": "done",
+  "title": "14 базовых голов VIVID",
+  "titleEn": "14 VIVID portrait heads",
+  "summary": "Сравните лица без причёсок при одном освещении и смешайте две формы.",
+  "summaryEn": "Compare faces without hair under matching light and blend two shapes.",
+  "body": [
+    "Распакуйте VividHeads в content проекта и откройте «Пресеты» в Character Creator. Выберите две головы из одной группы и задайте долю второй.",
+    "Кожу, брови и цвет глаз задаёт первый портрет. Причёска выбирается отдельно."
+  ],
+  "bodyEn": [
+    "Extract VividHeads under project content and open Presets in Character Creator. Choose two heads in a group and adjust the second weight.",
+    "The first portrait supplies skin, brows and eye color. Choose a hairstyle separately."
+  ],
+  "verified": "Проверили 14 форм и смесь 50/50 в Studio на Metal, включая сохранение и загрузку.",
+  "verifiedEn": "Verified 14 shapes and a 50/50 blend in Studio on Metal, including save and reload.",
+  "limits": "Для работы нужны ассеты MakeHuman из отдельного пакета. Библиотека содержит головы без тела и мимического рига.",
+  "limitsEn": "Requires a separate MakeHuman asset pack. The portraits have no body or expression rig.",
+  "links": [
+    {
+      "label": "VIVID Creator",
+      "href": "docs/vivid-creator.md"
+    }
+  ],
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-heads/ama_clay.png",
+      "caption": "Ама",
+      "captionEn": "Ama"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-heads/ama_mix.png",
+      "caption": "Ама и Ирис поровну",
+      "captionEn": "Equal parts Ama and Iris"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-heads/iris_clay.png",
+      "caption": "Ирис",
+      "captionEn": "Iris"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-heads/ren_clay.png",
+      "caption": "Рэн",
+      "captionEn": "Ren"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-heads/luca_clay.png",
+      "caption": "Лука",
+      "captionEn": "Luca"
+    },
+    {
+      "src": "docs/devlog/media/2026-12-04-vivid-heads/kofi_clay.png",
+      "caption": "Кофи",
+      "captionEn": "Kofi"
+    }
+  ]
+}

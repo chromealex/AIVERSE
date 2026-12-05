@@ -1,4 +1,5 @@
 #include "StudioMapBlocks.h"
+#include "apps/editor/core/StudioPlugin.h"
 #include "apps/editor/core/StudioInstalledPreviewPackage.h"
 #include "engine/pack/Sha256.h"
 #include "StudioHierarchyGroups.h"
@@ -1325,6 +1326,12 @@ void StudioHost::pollAgentRequests() {
             p.set("view", Json::string(view));
             (void)request("studio.humanCamera", p);
         }
+        if(r.getBool("sequence")) {
+            const auto* fixture=std::getenv("AIVERSE_VIVID_SEQUENCE_FIXTURE");
+            if(!fixture || root!=fs::path(fixture) || root.filename()!="fixture")return;
+            onScene([&] { activeHumanRenderer()->capturePortraitSequence((out/id).string()); });
+            return;
+        }
         onScene([&] { activeHumanRenderer()->captureFacialThumbnail((out / (id + ".png")).string(), false); });
     } catch (const std::exception&) {}
 }
@@ -1468,6 +1475,9 @@ Json StudioHost::natureCommand(const Json& p,bool showcase) {
     if (showcase) {
         out.set("forest",Json::fromBool(target && target->forestEnabled));
         out.set("hierarchical",Json::fromBool(!target || target->hierarchical));
+        out.set("forestTrunkInSight",Json::fromBool(display.getBool("forestTrunkInSight",false)));
+        for (const auto* key : {"forestTiles", "forestTrunks"})
+            out.set(key,Json::number(display.getInt(key)));
         out.set("forestInstances",Json::number(display.getInt("forestInstances")));
         out.set("horizon",Json::fromBool(target && target->forestHorizon));
         out.set("nature",Json::fromBool(showNature));
@@ -4989,6 +4999,17 @@ void StudioHost::clearPlayReviews() {
 }
 
 Json StudioHost::localPlayOperation(const std::string& method, const Json& params, Json& reviewSlot) {
+    if(method=="studio.gameAiDataset"){
+        const auto& project=session_->workspace().project.dir;
+        if(!game_||project.empty()||params.getStr("expectedProject")!=project||
+           game_->launchPlan().project!=project||!params["epoch"].isString()||
+           !params["expectedTick"].isNumber())
+            throw std::runtime_error("AI dataset project or request changed");
+        const auto tick=params["expectedTick"].toDouble();
+        if(!(tick>=0&&tick<=4294967295.0)||std::floor(tick)!=tick)
+            throw std::runtime_error("Invalid AI dataset tick");
+        return game_->aiDataset(params.getStr("epoch"),static_cast<uint32_t>(tick));
+    }
     if (method == "studio.gameProfile") {
         const auto& project=session_->workspace().project.dir;
         if(project.empty()||params.getStr("expectedProject")!=project)
@@ -5069,7 +5090,23 @@ Json StudioHost::localPlayOperation(const std::string& method, const Json& param
             return empty.entities(nullptr, "0", offset, limit, params.getStr("query"));
         }
         if (!game_) throw std::runtime_error("No game is running");
-        return game_->inspect(params.getStr("epoch"), params.getStr("ref"));
+        if(params.has("traceAction")&&(!params["traceAction"].isString()||
+            session_->workspace().project.dir.empty()||
+            params.getStr("expectedProject")!=session_->workspace().project.dir||
+            game_->launchPlan().project!=session_->workspace().project.dir))
+            throw std::runtime_error("AI trace project changed or invalid request");
+        const bool hasBreak=params.has("breakDefinition")||params.has("breakHash")||params.has("breakKind")||params.has("breakId");
+        const auto traceAction=params.getStr("traceAction");
+        if(hasBreak!=(traceAction=="break"))throw std::runtime_error("Incomplete or unexpected AI breakpoint configuration");
+        Json breakpoint;
+        if(hasBreak){
+            if(!params.has("breakDefinition")||!params.has("breakHash")||!params.has("breakKind")||!params.has("breakId"))
+                throw std::runtime_error("Incomplete AI breakpoint configuration");
+            breakpoint=Json::object();
+            breakpoint.set("definition",params["breakDefinition"]);breakpoint.set("definitionHash",params["breakHash"]);
+            breakpoint.set("kind",params["breakKind"]);breakpoint.set("id",params["breakId"]);
+        }
+        return game_->inspect(params.getStr("epoch"), params.getStr("ref"),traceAction,breakpoint);
     }
     if(method=="studio.previewPlayChanges"){
         reviewSlot=Json();
@@ -5081,6 +5118,14 @@ Json StudioHost::localPlayOperation(const std::string& method, const Json& param
             if(params[flag].type()!=Json::Type::Bool)throw std::runtime_error("Invalid play review options");
         const auto states=game_->mapEntityStates();
         Json p=Json::object(),r=Json::object();
+        if(states.has("spawn")) {
+            if(!params.getBool("actorSpawn") || params.getBool("positions") ||
+               params.getBool("amounts") || params.getBool("removeDead"))
+                throw std::runtime_error("Choose only the local player spawn for an actor map");
+            p.set("actorSpawn",states["spawn"]);
+        } else if(params.getBool("actorSpawn")) {
+            throw std::runtime_error("Spawn review requires an actor map");
+        }
         p.set("entities",states["entities"]);p.set("positions",params["positions"]);
         p.set("amounts",params["amounts"]);p.set("removeDead",params["removeDead"]);p.set("dryRun",Json::fromBool(true));
         r.set("id",Json::number(int64_t(0)));
@@ -5774,7 +5819,7 @@ bool StudioHost::handleHostMethod(const Json& req) {
     });
     if (method == "studio.viewportInput") return answer([&] { return viewportInput(params); });
     if (method == "studio.gameSelectEntity" || method == "studio.gameEntities" || method == "studio.gameInspect" || method == "studio.gameRegions" ||
-        method == "studio.gameProfile" || method == "studio.gameEdit" ||
+        method == "studio.gameProfile" || method == "studio.gameEdit" || method == "studio.gameAiDataset" ||
         method == "studio.previewPlayChanges" || method == "studio.keepPlayChanges") {
         return answer([&] {
             auto result = localPlayOperation(method, params, playReview_);
@@ -5901,7 +5946,7 @@ bool StudioHost::handleHostMethod(const Json& req) {
         if(!confirmClose())sendProjectCancelled(id);else openProject(importedProject_,id);
         return true;
     }
-    if (method == "studio.hubTemplates" || method == "studio.wizardPlan") {
+    if (method == "studio.pluginManager" || method == "studio.hubTemplates" || method == "studio.wizardPlan") {
         // Catalog requests and scanning the chosen artwork folder can both take time.
         const int64_t requestId = req["id"].integer();
         auto result = std::make_shared<Json>();
@@ -5910,7 +5955,8 @@ bool StudioHost::handleHostMethod(const Json& req) {
         platform_.runInBackground(
             [engineDir = session_->workspace().engineDir, approvedArt = session_->wizardArtDir(), method, params, result, error] {
                 try {
-                    if (method == "studio.wizardPlan") *result = editor::planGame(engineDir, studioWizardSpec(engineDir, params, approvedArt));
+                    if (method == "studio.pluginManager") *result = editor::manageStudioPlugins(engineDir, params.getStr("action"));
+                    else if (method == "studio.wizardPlan") *result = editor::planGame(engineDir, studioWizardSpec(engineDir, params, approvedArt));
                     else *result = hubTemplatesJson(engineDir, params);
                 }
                 catch (const std::exception& e) { *error = e.what(); }

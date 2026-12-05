@@ -10,7 +10,7 @@ inline bool studioSceneViewAgentOperation(const std::string& op){
 inline const char* studioAgentHistoryPolicy(const std::string& op){
     static const std::set<std::string> reads={
         "world_entity","world_entities","world_regions_status",
-        "geometry_stats","editor_windows","play_status","studio_runtime_entities","studio_runtime_inspect","studio_runtime_regions","studio_play_review_preview",
+        "geometry_stats","editor_windows","play_status","studio_runtime_entities","studio_runtime_inspect","studio_runtime_regions","studio_runtime_ai_dataset","studio_play_review_preview",
         "animation_editor","overlay_preview","overlay_plan_preview","overlay_placement_preview",
         "lightbake_status","lightbake_get","mcp_registry","simulation_budget_plan","game_info","rules_get","rules_list",
         "region_list","map_list","map_info","map_ascii","map_get","map_validate","entity_list","planet_forest_get",
@@ -20,7 +20,8 @@ inline const char* studioAgentHistoryPolicy(const std::string& op){
         "studio_asset_dependencies","studio_asset_recovery_storage","studio_asset_trash_list",
         "studio_asset_trash_restore_review","studio_asset_trash_cleanup_review",
         "studio_agent_history_list","studio_agent_batch_preview",
-        "studio_owner_history","studio_asset_history_reset_review"
+        "studio_owner_history","studio_asset_history_reset_review",
+        "ai_graph_list","ai_graph_get","ai_graph_catalog","ai_graph_validate","ai_graph_history_status","ai_policy_train","ai_model_list","ai_model_get","ai_model_validate","strategic_campaign_state","strategic_state"
     };
     static const std::set<std::string> map={
         "map_set","map_area","map_heightfield","map_resize","map_mirror","terrain_paint","terrain_level",
@@ -28,7 +29,7 @@ inline const char* studioAgentHistoryPolicy(const std::string& op){
         "road_toggle","player_set","player_remove","planet_forest_set","planet_forest_plant","planet_forest_move","planet_forest_remove"
     };
     static const std::set<std::string> project={"rules_set","rules_merge","rules_delete","set_manifest"};
-    static const std::set<std::string> assets={"studio_asset_meta_patch","studio_asset_folder_create","studio_asset_move_commit","studio_asset_delete"};
+    static const std::set<std::string> assets={"studio_asset_meta_patch","studio_asset_folder_create","studio_asset_move_commit","studio_asset_delete","ai_graph_set","ai_model_set"};
     if(op=="studio_preview_session")return "view";
     if(op=="studio_play_review_apply")return "map";
     if(op=="play_start"||op=="play_stop"||op=="studio_runtime_edit"||op=="studio_runtime_profile"||op=="physis_nature_preview")return "runtime";

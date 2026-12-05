@@ -75,7 +75,9 @@ inline int addHumanHairFringes(render::Model& m, const std::function<bool(const 
 // Re-derives every fringe material from its (already looked) source: same shading, graph, textures and
 // colour, blended, coverage below the source's alpha cutoff only. A source that is not alpha-tested has
 // no edge to soften: its fringe stays invisible.
-inline int syncHumanHairFringes(std::vector<render::Material>& materials) {
+enum class HairCardLayout { Authored, FittedQuarterAtlas };
+inline int syncHumanHairFringes(std::vector<render::Material>& materials,
+                                HairCardLayout layout = HairCardLayout::Authored) {
     int armed = 0;
     const std::size_t suffix = std::string(kHumanHairFringeSuffix).size();
     for (auto& f : materials) {
@@ -83,6 +85,16 @@ inline int syncHumanHairFringes(std::vector<render::Material>& materials) {
         const std::string sourceName = f.name.substr(0, f.name.size() - suffix);
         const auto it = std::find_if(materials.begin(), materials.end(), [&](const render::Material& s) { return s.name == sourceName; });
         if (it == materials.end()) { f.baseColor.w = 0; f.coverageFringe = false; continue; }
+        // The four-tile VIVID atlas has a known U span per strand strip.
+        // Set the +6 profile only for an armed pair, so subpixel coverage
+        // discarded by the mask can always be recovered by its blended twin.
+        if (it->shading == render::ShadingModel::Hair && it->name == "Hair") {
+            auto& profile = it->humanProfile.x;
+            if (profile >= 6.f && profile <= 7.f) profile -= 6.f;
+            if (layout == HairCardLayout::FittedQuarterAtlas && profile >= 0.f && profile <= 1.f &&
+                it->alpha == render::AlphaMode::Mask && it->alphaCutoff > 0.f && it->baseColor.w > 0.f)
+                profile += 6.f;
+        }
         render::Material next = *it;
         next.name = f.name;
         next.transparent = true;

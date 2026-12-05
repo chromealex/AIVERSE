@@ -1,0 +1,33 @@
+2026-12-04 Apple M3 Ultra, Debug Metal. New archives lid.Fr4w9C.
+Studio --match 678x576, 0/-16/30 degrees neutral and dramatic. Same local Ada look.
+vmx8req7n baseline, vmx8rsezj pilot, vmx8runwe final.
+Pilot lid.yaOfHy failed exact skin binding for squints (up to 0.088 mm at lower lid).
+Final uses post-relief anchors and less prominent pigment, especially visible on Ama.
+56 skin anchors and 336 vertices per portrait, 560 triangles. Each of 38 actor or 7 bust
+targets checked against the corresponding source vertex. Clay excluded.
+Local VIVID-MetaHuman-Lids-Motion.html with 42 Studio PNGs and Epic asset cmamvljro1dzt07n85fhht847.
+The strip is an approximation. No collision constraint or fluid simulation.
+Ama smile recording peaked at 242.273 ms between submitted frames. All three close blink videos showed lid closure and reopening.
+Blink closeups at .24, sequence at .58. Timing excludes readback.
+No mobile test, release, main gate or parity claim.
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.5 16.97 1.05 3.45
+ama 142 frames, median interval, p95, median submit and last completed GPU (ms) 16.87 20.35 0.88 2.7
+luca 148 frames, median interval, p95, median submit and last completed GPU (ms) 16.67 17.12 0.8 2.78
+
+vmx8req7n load ms {'ada': 11629, 'iris': 5061, 'ama': 4471, 'luca': 4068}, sampled peak studio RSS KiB 1851664 excluding helpers.
+vmx8rsezj load ms {'ada': 11792, 'iris': 4661, 'ama': 3850, 'luca': 3779}, sampled peak studio RSS KiB 1830608 excluding helpers.
+vmx8runwe load ms {'ada': 12721, 'iris': 4590, 'ama': 3834, 'luca': 3730}, sampled peak studio RSS KiB 1895504 excluding helpers.
+vmx8rvw7o load ms {'iris': 5536, 'ama': 3932, 'luca': 3767}, sampled peak studio RSS KiB 1921072 excluding helpers.
+vmx8rvw7o-ama-live-blink 678 576 120 frames, median/max ms 16.679 50.253 duration to last frame 2.16645
+vmx8rvw7o-iris-live-blink 678 576 120 frames, median/max ms 16.673 50.348 duration to last frame 2.115624
+vmx8rvw7o-luca-live-blink 678 576 120 frames, median/max ms 16.672 33.014 duration to last frame 1.998942
+vmx8rwv9a load ms {'iris': 5735, 'ama': 3863, 'luca': 3822}, sampled peak studio RSS KiB 1991600 excluding helpers.
+vmx8rwv9a-ama-live-idle 678 576 120 frames, median/max ms 16.666 17.059 duration to last frame 1.982472
+vmx8rwv9a-ama-live-smile 678 576 120 frames, median/max ms 16.675 242.273 duration to last frame 2.900928
+vmx8rwv9a-ama-live-talk 678 576 120 frames, median/max ms 16.658 50.581 duration to last frame 2.032785
+vmx8rwv9a-iris-live-idle 678 576 120 frames, median/max ms 16.666 33.911 duration to last frame 2.049391
+vmx8rwv9a-iris-live-smile 678 576 120 frames, median/max ms 16.696 34.096 duration to last frame 2.082341
+vmx8rwv9a-iris-live-talk 678 576 120 frames, median/max ms 16.668 34.163 duration to last frame 2.13253
+vmx8rwv9a-luca-live-idle 678 576 120 frames, median/max ms 16.666 50.804 duration to last frame 2.01573
+vmx8rwv9a-luca-live-smile 678 576 120 frames, median/max ms 16.661 50.227 duration to last frame 2.032581
+vmx8rwv9a-luca-live-talk 678 576 120 frames, median/max ms 16.669 33.08 duration to last frame 1.999511

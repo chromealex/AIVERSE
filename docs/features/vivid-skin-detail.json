@@ -1,0 +1,337 @@
+{
+  "schema": 1,
+  "id": "vivid-skin-detail",
+  "owner": "vivid",
+  "changed_paths": [
+    "apps/studio-web/src/panels/HumanHeadLibrary.tsx",
+    "apps/studio-web/src/panels/generated/HumanCreatorPanel.tsx",
+    "apps/studio-web/src/panels/headLibrary.ts",
+    "apps/studio-web/tests/humanCreatorSchema.test.mjs",
+    "apps/studio-web/tests/vividHeads.tsx",
+    "docs/agent-handoffs/vivid-skin-detail-initial.md",
+    "docs/agent-handoffs/vivid.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-04-vivid-skin-detail.json",
+    "docs/devlog/media/2026-12-04-vivid-skin-detail/ama.png",
+    "docs/devlog/media/2026-12-04-vivid-skin-detail/iris.png",
+    "docs/devlog/media/2026-12-04-vivid-skin-detail/luca.png",
+    "docs/devlog/systems.json",
+    "docs/evidence/vivid-aperture-mac.json",
+    "docs/evidence/vivid-aperture-mac.log.txt",
+    "docs/evidence/vivid-brow-mac.json",
+    "docs/evidence/vivid-brow-mac.log.txt",
+    "docs/evidence/vivid-cheek-mac.json",
+    "docs/evidence/vivid-cheek-mac.log.txt",
+    "docs/evidence/vivid-complexion-mac.json",
+    "docs/evidence/vivid-complexion-mac.log.txt",
+    "docs/evidence/vivid-contour-mac.json",
+    "docs/evidence/vivid-contour-mac.log.txt",
+    "docs/evidence/vivid-cornea-mac.json",
+    "docs/evidence/vivid-cornea-mac.log.txt",
+    "docs/evidence/vivid-creator-finish-mac.json",
+    "docs/evidence/vivid-creator-finish-mac.log.txt",
+    "docs/evidence/vivid-dermis-host.txt",
+    "docs/evidence/vivid-dermis-mac.json",
+    "docs/evidence/vivid-dermis-mac.log.txt",
+    "docs/evidence/vivid-enamel-mac.json",
+    "docs/evidence/vivid-enamel-mac.log.txt",
+    "docs/evidence/vivid-face-motion-mac.json",
+    "docs/evidence/vivid-face-motion-mac.log.txt",
+    "docs/evidence/vivid-fibres-mac.json",
+    "docs/evidence/vivid-fibres-mac.log.txt",
+    "docs/evidence/vivid-fold-mac.json",
+    "docs/evidence/vivid-fold-mac.log.txt",
+    "docs/evidence/vivid-framing-mac.json",
+    "docs/evidence/vivid-framing-mac.log.txt",
+    "docs/evidence/vivid-hairline-mac.json",
+    "docs/evidence/vivid-hairline-mac.log.txt",
+    "docs/evidence/vivid-header-mac.json",
+    "docs/evidence/vivid-header-mac.log.txt",
+    "docs/evidence/vivid-iris-fibres-mac.json",
+    "docs/evidence/vivid-iris-fibres-mac.log.txt",
+    "docs/evidence/vivid-lid-mac.json",
+    "docs/evidence/vivid-lid-mac.log.txt",
+    "docs/evidence/vivid-locks-mac.json",
+    "docs/evidence/vivid-locks-mac.log.txt",
+    "docs/evidence/vivid-margin-mac.json",
+    "docs/evidence/vivid-margin-mac.log.txt",
+    "docs/evidence/vivid-nasolabial-mac.json",
+    "docs/evidence/vivid-nasolabial-mac.log.txt",
+    "docs/evidence/vivid-ocular-film-mac.json",
+    "docs/evidence/vivid-ocular-film-mac.log.txt",
+    "docs/evidence/vivid-portrait-realism-mac.json",
+    "docs/evidence/vivid-portrait-realism-mac.log.txt",
+    "docs/evidence/vivid-relaxed-mac.json",
+    "docs/evidence/vivid-relaxed-mac.log.txt",
+    "docs/evidence/vivid-roots-mac.json",
+    "docs/evidence/vivid-roots-mac.log.txt",
+    "docs/evidence/vivid-sclera-mac.json",
+    "docs/evidence/vivid-sclera-mac.log.txt",
+    "docs/evidence/vivid-sequence-mac.json",
+    "docs/evidence/vivid-sequence-mac.log.txt",
+    "docs/evidence/vivid-skin-detail-host.txt",
+    "docs/evidence/vivid-skin-detail-mac.json",
+    "docs/evidence/vivid-skin-detail-mac.log.txt",
+    "docs/evidence/vivid-strand-filter-mac.json",
+    "docs/evidence/vivid-strand-filter-mac.log.txt",
+    "docs/evidence/vivid-transition-mac.json",
+    "docs/evidence/vivid-transition-mac.log.txt",
+    "docs/evidence/vivid-window-mac.json",
+    "docs/evidence/vivid-window-mac.log.txt",
+    "docs/features/annotate.json",
+    "docs/features/checkpoint.json",
+    "docs/features/coordinate-frames.json",
+    "docs/features/debrief.json",
+    "docs/features/measure.json",
+    "docs/features/medical-sdk-plugin.json",
+    "docs/features/physical-units.json",
+    "docs/features/section.json",
+    "docs/features/studio-plugin-manager.json",
+    "docs/features/time-series.json",
+    "docs/features/timebranch.json",
+    "docs/features/vivid-actors.json",
+    "docs/features/vivid-hair-geometry.json",
+    "docs/features/vivid-hair-motion.json",
+    "docs/features/vivid-heads.json",
+    "docs/features/vivid-portrait-detail.json",
+    "docs/features/vivid-portrait.json",
+    "docs/features/vivid-shape.json",
+    "docs/features/vivid-skin-detail.json",
+    "docs/features/vivid-skin.json",
+    "docs/features/volume.json",
+    "docs/features/xray.json",
+    "docs/handoff/studio-html5/vivid-skin-detail.md",
+    "docs/vivid-creator.md",
+    "docs/vivid.md",
+    "engine/character/vivid/HumanAppearance.h",
+    "engine/character/vivid/HumanAppearanceBake.h",
+    "engine/character/vivid/HumanMaterials.cpp",
+    "skills/editor/aiverse-human-creator/SKILL.md",
+    "tests/vivid/human_appearance.cpp",
+    "tests/vivid/portrait_mcp.py",
+    "tests/vivid/skin_surface.py",
+    "tools/vivid-dna-import/README.md",
+    "tools/vivid-dna-import/build_head_library.py",
+    "tools/vivid-dna-import/skin_surface.py"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Mapped skin normals and roughness, lip folds, complexion variation and scattering.",
+      "evidence": [
+        "engine/character/vivid/HumanAppearance.h",
+        "engine/character/vivid/HumanMaterials.cpp",
+        "engine/character/vivid/HumanAppearanceBake.h",
+        "apps/studio-web/src/panels/generated/HumanCreatorPanel.tsx",
+        "apps/studio-web/src/panels/headLibrary.ts",
+        "tools/vivid-dna-import/skin_surface.py",
+        "tools/vivid-dna-import/build_head_library.py"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Native PBR slots, existing appearance graph, skin BRDF and subsurface profile.",
+      "evidence": [
+        "engine/character/vivid/HumanMaterials.cpp",
+        "engine/character/vivid/HumanAppearanceBake.h",
+        "apps/studio-web/src/panels/generated/HumanCreatorPanel.tsx"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "HumanAppearance controls and mapped PBR handling in live and baked skin.",
+      "evidence": [
+        "engine/character/vivid/HumanAppearance.h",
+        "engine/character/vivid/HumanAppearanceBake.h",
+        "engine/character/vivid/HumanMaterials.cpp"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Actor roles and optional content workflow.",
+      "evidence": [
+        "skills/editor/aiverse-human-creator/SKILL.md",
+        "docs/evidence/vivid-skin-detail-mac.log.txt"
+      ]
+    },
+    "mcp": {
+      "status": "pass",
+      "note": "Schema, model-bound recipe, invalid edit, reopen and inheritance.",
+      "evidence": [
+        "apps/editor/core/HumanCreatorOps.cpp",
+        "tests/vivid/portrait_mcp.py",
+        "docs/evidence/vivid-skin-detail-mac.log.txt"
+      ]
+    },
+    "studio": {
+      "status": "pass",
+      "note": "Portrait controls, profile save / reopen and native Metal previews.",
+      "evidence": [
+        "apps/studio-web/src/panels/generated/HumanCreatorPanel.tsx",
+        "apps/studio-web/tests/vividHeads.tsx",
+        "docs/evidence/vivid-skin-detail-host.txt"
+      ]
+    },
+    "inspector": {
+      "status": "pass",
+      "note": "Skin panel sliders and material refresh for actors and busts.",
+      "evidence": [
+        "apps/studio-web/src/panels/generated/HumanCreatorPanel.tsx",
+        "apps/studio-web/src/panels/HumanHeadLibrary.tsx",
+        "docs/evidence/vivid-skin-detail-host.txt"
+      ]
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "Skin controls survive save and reopen.",
+      "evidence": [
+        "tests/vivid/portrait_mcp.py",
+        "apps/studio-web/tests/vividHeads.tsx",
+        "docs/evidence/vivid-skin-detail-mac.log.txt"
+      ]
+    },
+    "graphs": {
+      "status": "pass",
+      "note": "Bounded colour graph, mapped PBR roughness and native subsurface profile.",
+      "evidence": [
+        "engine/render/ModelShaders.h",
+        "apps/studio-web/src/panels/headLibrary.ts",
+        "docs/evidence/vivid-skin-detail-host.txt"
+      ]
+    },
+    "performance": {
+      "status": "pass",
+      "note": "Two shared surface maps per family. Recorded pack sizes and observed preview timings.",
+      "evidence": [
+        "docs/evidence/vivid-skin-detail-host.txt",
+        "docs/evidence/vivid-skin-detail-mac.log.txt",
+        "tests/vivid/human_appearance.cpp"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Mac Studio and Metal. Other systems unverified.",
+      "evidence": [
+        "docs/evidence/vivid-skin-detail-host.txt",
+        "docs/evidence/vivid-skin-detail-mac.log.txt"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "NumPy and Pillow at package generation only. Existing runtime targets.",
+      "evidence": [
+        "engine/character/vivid/HumanAppearance.h",
+        "tools/vivid-dna-import/README.md",
+        "engine/character/vivid/CMakeLists.txt"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "Material bake, legacy settings, atlas placement and roughness.",
+      "evidence": [
+        "tests/vivid/human_appearance.cpp",
+        "tests/vivid/skin_surface.py",
+        "docs/evidence/vivid-skin-detail-mac.log.txt"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Updated character and bust presets.",
+      "evidence": [
+        "docs/vivid-creator.md",
+        "apps/studio-web/src/panels/headLibrary.ts"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Appearance graph, MCP and both asset packs. Rechecked with VIVID eyes and character transfer. Rechecked with VIVID portrait refinements. Rechecked with VIVID speech. Check individual normal and roughness maps, mip detail and all style bindings. Verified matching pairs across libraries, individual map bindings, 4x sampling, lighting sweeps and 9 motion clips.",
+      "evidence": [
+        "tests/vivid/human_appearance.cpp",
+        "tests/vivid/skin_surface.py",
+        "docs/evidence/vivid-skin-detail-host.txt",
+        "docs/evidence/vivid-skin-detail-mac.log.txt",
+        "docs/evidence/vivid-creator-finish-mac.log.txt",
+        "docs/evidence/vivid-portrait-realism-mac.log.txt",
+        "docs/evidence/vivid-face-motion-mac.log.txt",
+        "docs/evidence/vivid-cheek-mac.log.txt",
+        "docs/evidence/vivid-transition-mac.log.txt",
+        "docs/evidence/vivid-fold-mac.log.txt",
+        "docs/evidence/vivid-roots-mac.log.txt",
+        "docs/evidence/vivid-strand-filter-mac.log.txt",
+        "docs/evidence/vivid-sequence-mac.log.txt",
+        "docs/evidence/vivid-enamel-mac.log.txt",
+        "docs/evidence/vivid-aperture-mac.log.txt",
+        "docs/evidence/vivid-cornea-mac.log.txt",
+        "docs/evidence/vivid-contour-mac.log.txt",
+        "docs/evidence/vivid-dermis-mac.log.txt",
+        "docs/evidence/vivid-fibres-mac.log.txt",
+        "docs/evidence/vivid-sclera-mac.log.txt",
+        "docs/evidence/vivid-lid-mac.log.txt",
+        "docs/evidence/vivid-relaxed-mac.log.txt",
+        "docs/evidence/vivid-brow-mac.log.txt",
+        "docs/evidence/vivid-complexion-mac.log.txt",
+        "docs/evidence/vivid-header-mac.log.txt",
+        "docs/evidence/vivid-window-mac.log.txt",
+        "docs/evidence/vivid-framing-mac.log.txt",
+        "docs/evidence/vivid-hairline-mac.log.txt",
+        "docs/evidence/vivid-locks-mac.log.txt",
+        "docs/evidence/vivid-ocular-film-mac.log.txt",
+        "docs/evidence/vivid-iris-fibres-mac.log.txt",
+        "docs/evidence/vivid-margin-mac.log.txt",
+        "docs/evidence/vivid-nasolabial-mac.log.txt"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Tested revision, remaining limits and next steps.",
+      "evidence": [
+        "docs/agent-handoffs/vivid.md",
+        "docs/handoff/studio-html5/vivid-skin-detail.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Preset format and workflow.",
+      "evidence": [
+        "docs/vivid-creator.md",
+        "docs/handoff/studio-html5/vivid-skin-detail.md"
+      ]
+    },
+    "publishing": {
+      "status": "pass",
+      "note": "Native Metal captures and local site. No deployment.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-04-vivid-skin-detail.json",
+        "docs/devlog/media/2026-12-04-vivid-skin-detail/iris.png",
+        "tests/studio_plugin_site.py"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-human-creator"
+    ],
+    "mcp_tools": [
+      "human_look_schema",
+      "human_look_save",
+      "human_look_get"
+    ],
+    "studio_panels": [
+      "human_creator"
+    ],
+    "studio_methods": [
+      "studio.humanAppearanceApply",
+      "studio.humanAppearanceSave",
+      "studio.humanAppearanceLoad"
+    ]
+  },
+  "test_reports": [
+    "docs/evidence/vivid-nasolabial-mac.json"
+  ]
+}

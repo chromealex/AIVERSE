@@ -169,3 +169,7 @@ system before `raid` / `death`, speed stat hook, hash), `Save.cpp` (io), `Combat
 `CMakeLists.txt` (sources, `AIVERSE::lib_boss_encounters`), `tests/tests.cpp` (include).
 
 When a boss phase spawns reinforcements, the encounter continues to update the same boss entity on the spawn tick. The boss's stopping and facing decisions are included in deterministic replay and restore checks across that transition.
+
+## Optional participant wave pacing
+
+`rules.encounters.wavePacing = {"maxRestTicks": 120}` enables an additional persistent admission window for ordinary waves. The trusted project-native owner may call `requestWaveRest(sim, player, durationTicks)` for a living nonmonster occupied participant. A successful request takes effect from the next simulation tick and lasts exactly the requested bounded duration; overlapping/pending extensions refuse. The existing `wavesAllowed` / Lua `encounters.waves_allowed(player)` result is the conjunction of the boss schedule gate and the rest gate. `waveChallengeAllowed` is a read-only admission check that also rejects pending rest; it is not permission to bypass placement or spawn a boss. No automatic changes to stock map/lane wave clocks: content must consult the ordinary-wave gate. Boss scheduling, casts, phases and already spawned actors are unchanged. The optional resource is registered only for opt-in rules. Existing games without the setting keep the old behavior. Focused rest policy passed isolated C++ checks; native owner/event fixture registered, NOT RUN.

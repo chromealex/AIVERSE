@@ -38,7 +38,7 @@ int main(){
     const auto look=vivid::HumanAppearance::fromJson(r.look());
     check(look.materials.at("ada_facemesh_head_shader_shader")=="skin"&&look.materials.at("ada_facemesh_eyeLeft_shader_shader")=="eyes"&&
           look.materials.at("ada_facemesh_eyelashes_shader_shader")=="lashes"&&look.materials.at("hair_s_coil_cardsmesh_group0_lod0_Cards_M")=="hair"&&
-          look.materials.at("f_med_nrw_top_shirt_nrm_cinematic_lambert1")=="cloth"&&!look.materials.contains("ada_facemesh_teeth_shader_shader"),"material roles");
+          look.materials.at("f_med_nrw_top_shirt_nrm_cinematic_lambert1")=="cloth"&&look.materials.at("ada_facemesh_teeth_shader_shader")=="teeth","material roles");
     check(vivid::HumanFaceShape::fromJson(r.face()).meshes.size()==2,"face selection JSON");
     {   // Runtime drivers: a "_half" joint beside its base follows half the bend.
         render::Model s;

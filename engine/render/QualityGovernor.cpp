@@ -57,7 +57,8 @@ bool QualityGovernor::update(double dt) {
     const float ms = float(dt * 1000.0) + fakeMs_;
     if (++frames_ <= kWarmupFrames) return false;
     // an isolated long frame is loading / a pause; a run of them is a device that is simply too slow
-    const bool longFrame = ms > 250.0f;
+    // >=: the platform frame clock clamps dt to 0.25 s, so in the client a longer frame arrives as exactly 250 ms
+    const bool longFrame = ms >= 250.0f;
     longRun_ = longFrame ? longRun_ + 1 : 0;
     if (longFrame && longRun_ < 3) return false;
     if (!longFrame) bestMs_ = std::min(bestMs_, std::max(ms, 6.0f));

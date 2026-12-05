@@ -1,0 +1,13 @@
+# Persistent NEREID ripple atlas — 2026-12-04
+
+Base a65c0f4f9fe67baf4d25c101adc10cef55b7905e. Separate branch codex/nereid-persistent-ripple-atlas-dec04.
+
+Replaced per-view texture allocation/retirement with a six-slot lazy pool. Each slot is RGBA32F 256x32 (128 KiB); hard requested texture cap 768 KiB excluding driver overhead. Identical exact payloads share immutable storage even while a prior view is in flight; extend slot fence to latest referencing submission. Changed content only overwrites GPU-confirmed completed slots. Zero/invalid submission, unhealthy timeline, saturation and failed checked upload fall back to uniform rendering; no waits or guessing CPU frame age. Store CPU shadow of active prefix, coalesce changed texels to one horizontal span per row, skip unchanged rows, shrink without writes, re-upload regrown tail. Failure invalidates shadow and keeps slot fenced; next eligible repair uploads entire active prefix. Shutdown destroys slots only after existing renderer idle barrier. Existing opt-in gate and legacy ABI retained; no ECS/simulation changes.
+
+Tests: extended pure packing test with allocation/reuse/immutable sharing/pressure/unknown fence/dirty spans/failed upload recovery/shrink/regrow. LENS/PRISMA gate now requires first two-event upload 64 bytes and zero uploads for identical subsequent views/frames. Renderbench exposes resident bytes, allocation/reuse/unchanged/regions/busy/failure counters. Actual repository build and native tests pending; physical FPS unmeasured. No automatic enable or main merge. CI follows the new branch independently.
+
+Changed paths: engine/render/{NereidRippleAtlas.h,Renderer3D.h,Renderer3D.cpp}, apps/renderbench/Bench.h, tests/render/{nereid_ripple_atlas.cpp,gles_capture_lens_prisma.cpp}, CI, docs/nereid/ocean-lod.md and this handoff.
+
+## Executed standalone verification
+
+Copied the exact committed header and test to a standalone directory. Verified Git blob hashes: 04289a17171b78f17b934e841dafe64e6e856889 (header), a045727be3965b386fd555e82909d01b02e78347 (test). Compiled with c++ -std=c++20 -Wall -Wextra -Werror -fsanitize=undefined and executed successfully: PASS compact ripple atlas packing and persistent slot policy. This verifies packing, immutable sharing, completion-gated slot selection, dirty spans, invalidated shadow recovery, shrink/regrow and capacity, not GPU uploads or Renderer3D compilation. Native CI run 47421067351 started on implementation commit 0254bb13d649a06bc31a35c9fb6e2c92dc8d5c3a. Documentation-only follow-up does not alter implementation source or trigger the path-filtered workflow.

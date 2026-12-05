@@ -52,8 +52,8 @@ struct SpectraFxBackendDecision {
 
 // The implemented GPU backend currently handles only simple world-space,
 // unsorted alpha/additive billboards and simple world-Y ground plane bounce.
-// Native GPU execution is currently Metal-only. Vulkan has no implemented
-// compute entry points in this AIVERSE RHI; all other RHI backends stay CPU.
+// Vulkan is opt-in. Auto keeps its historical CPU path there.
+// Feedback and sorted alpha require the Metal extensions.
 // Mesh/scene/terrain/depth collisions still stay CPU.
 inline SpectraFxBackendDecision chooseSpectraFxBackend(
         const gfx::Device& device,const SpectraFxBackendRequest& request) {
@@ -82,14 +82,14 @@ inline SpectraFxBackendDecision chooseSpectraFxBackend(
         return cpu("requested particle modules require CPU fallback");
     if(!device.gpuHealthy())
         return cpu("RHI GPU reported unhealthy; use authored CPU effect");
-    // As of this branch's RHI inspection, VulkanDevice does not implement
-    // the Device compute entry points. A future Vulkan compute backend
-    // must separately validate persistent GPU-writable storage, barriers,
-    // frame-in-flight uploads and sampled RGBA32F output before enabling
-    // this path. Do not silently turn GPU particles on when that changes.
     const auto backend=device.info().backend;
-    if(backend==gfx::Backend::Vulkan)
-        return cpu("SpectraFX Vulkan GPU evolution requires native RHI validation");
+    if(backend==gfx::Backend::Vulkan) {
+        if(request.preference!=SpectraFxExecutionPreference::Gpu)
+            return cpu("Vulkan particle evolution requires explicit GPU selection");
+        if(!device.supportsStorageTexture(gfx::PixelFormat::RGBA32F,
+                                          gfx::TextureDimension::Texture2D))
+            return cpu("Vulkan requires writable RGBA32F position textures");
+    }
     if(!device.supportsCompute() || !device.supports(gfx::PixelFormat::RGBA32F))
         return cpu("RHI compute or RGBA32F storage unavailable");
     const bool depthSort=hasFeature(request.required,SpectraFxFeature::GpuDepthSort);
@@ -105,8 +105,8 @@ inline SpectraFxBackendDecision chooseSpectraFxBackend(
     if(hasFeature(request.required,SpectraFxFeature::GpuImpactFeedback) &&
        (backend!=gfx::Backend::Metal || request.particles>4096))
         return cpu("GPU impact feedback requires Metal and <=4096 particles");
-    if(backend!=gfx::Backend::Metal)
-        return cpu("SpectraFX GPU evolution is currently Metal-only");
+    if(backend!=gfx::Backend::Metal && backend!=gfx::Backend::Vulkan)
+        return cpu("SpectraFX GPU evolution requires Metal or Vulkan");
     return {SpectraFxExecutionBackend::Gpu,true,
             depthSort?"Metal GPU-sorted alpha eligible":"GPU billboard backend eligible"};
 }

@@ -252,7 +252,7 @@ remaining inline entries. Double-click a material file in Assets to edit it.
 
 `shadowDiffusion` adds receiver-side sun-shadow smoothing to a model material.
 Set it through the library, `material_set`, Studio's **Shadow diffusion (world units)**
-field, or native `render::Material::shadowDiffusion`. Zero preserves the old lookup.
+field, glTF material `extras.aiverseShadowDiffusion`, or native `render::Material::shadowDiffusion`. Zero preserves the old lookup.
 The supported range is 0..1 world units; with metre-scale content, start around
 0.005–0.03 for subtle fabric effects. These are artistic suggestions, not measured
 physical material properties. The renderer combines the ordinary penumbra and

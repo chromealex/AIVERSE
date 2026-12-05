@@ -1,0 +1,127 @@
+{
+  "schema": 1,
+  "id": "quality-governor-clamped-long-frames",
+  "owner": "render",
+  "changed_paths": [
+    "engine/render/QualityGovernor.cpp",
+    "engine/render/QualityGovernor.h",
+    "tests/tests.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "One comparison in QualityGovernor::update changes; the header comment states the bound.",
+      "evidence": [
+        "docs/agent-handoffs/quality-governor-clamped-long-frames-initial.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "The existing governor only; no new API.",
+      "evidence": [
+        "docs/agent-handoffs/quality-governor-clamped-long-frames-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "No API change: render::QualityGovernor keeps its interface.",
+      "evidence": [
+        "docs/agent-handoffs/quality-governor-clamped-long-frames-initial.md"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new skill surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new mcp surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No on-disk contract changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Not measured: the change is one comparison per frame.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "The changed file and the test case were compiled and run with Emscripten under Node on Windows; the full test target runs in CI. No device was run: none of my devices has frames of 250 ms or longer in a match.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency.",
+      "evidence": [
+        "docs/agent-handoffs/quality-governor-clamped-long-frames-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "The correction runs outside the headless simulation runner.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new examples surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "lighting_quality_governor has a new case fed with 250 ms frames; see the handoff. No test report file is recorded.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Source revision, changed paths and verification limits are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/quality-governor-clamped-long-frames-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The comments in QualityGovernor.h and at the changed line state the reason.",
+      "evidence": [
+        "docs/agent-handoffs/quality-governor-clamped-long-frames-initial.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new publishing surface.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

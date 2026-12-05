@@ -19,12 +19,14 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
 #include "engine/gfx/Gfx.h"
 #include "engine/render/GpuOwnedMemory.h"
 #include "FxEffect.h"
+#include "FxLiveAppearance.h"
 #include "SpectraFxView.h"
 #include "SpectraSceneCollision.h"
 
@@ -156,6 +158,12 @@ public:
     bool undefine(int id);
     // Drop cached effects so the next effect() reloads them from files (editor: files changed).
     void reloadAll();
+    // Render-only overrides for resident plain CPU billboard effects.
+    // Identity changes on definition replacement/reset; no particle restart.
+    std::optional<LiveFxTarget> liveAppearanceTarget(int id) const;
+    std::vector<LiveFxTarget> liveAppearanceTargets(std::size_t limit=24) const;
+    bool publishLiveAppearance(int id,std::uint64_t publication,std::uint64_t version,
+                               const LiveFxAppearance& value) noexcept;
     const EffectDef* def(int id) const;
     const std::string& effectName(int id) const;
     const std::vector<std::string>& errors() const { return errors_; }
@@ -259,6 +267,8 @@ private:
     std::vector<std::string> errors_;
     FxStats stats_;
     uint64_t telemetryInstanceSerial_=0,telemetryUpdateSerial_=0;
+    uint64_t liveAppearanceSerial_=0;
+    uint64_t nextLiveAppearancePublication() noexcept;
     std::string error_;
 };
 

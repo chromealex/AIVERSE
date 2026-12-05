@@ -71,6 +71,10 @@ ready or merge it until native tests, editor/FPS/RTS integration and
 multi-device smoke are actually confirmed. Review Stage 56 in the handoff
 for job IDs and corrected commits.
 
+## Mandatory consumer rule (all agents)
+
+All new or changed interactive camera, viewport, gameplay, SDK, plugin and tool controls MUST consume canonical InputFlow Actions, not raw platform/DOM keys, buttons, pointer motion, wheel or gestures. Adapters only normalize and forward device samples; binding, chords, modifiers, triggers and ownership belong to InputFlow. Use separate owner-scoped contexts/instances for independent previews, gameplay and UI/modal capture; cancel on blur, capture loss and disposal. Preserve remapping and do not forward raw input to authoritative ECS. Pure camera math, programmatic setters and ordinary widget/text editing remain valid; they must not implement an alternative physical binding system. Extend the shared host API before implementing a consumer if it is missing. Review existing bypasses when touching them; test focus, ownership isolation, remapping and device parity. No genre-specific input implementation.
+
 ## Canonical InputFlow API
 
 For native CMake projects link `AIVERSE::InputFlow` (or `AIVERSE::lib_inputflow`), both aliases of the original header-only `aiverse_lib_input` target. `AIVERSE::lib_input` is retained for older projects.

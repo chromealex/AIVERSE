@@ -33,6 +33,8 @@ void main() {
     bool ok = compile("GLSL 330 core", "#version 330 core\n" + body, 330, ECoreProfile);
     ok = compile("GLSL ES 300", "#version 300 es\nprecision highp float;\nprecision highp int;\n" + body, 300, EEsProfile) && ok;
     ok = compile("Vulkan-style GLSL 450", "#version 450\n" + body, 450, ECoreProfile) && ok;
+    // The GLES client build: the static light grid body is compiled out (GameClient.cpp).
+    ok = compile("GLSL ES 300, AIVERSE_NO_LIGHT_GRID", "#version 300 es\nprecision highp float;\nprecision highp int;\n#define AIVERSE_NO_LIGHT_GRID 1\n" + body, 300, EEsProfile) && ok;
     glslang::FinalizeProcess();
     return ok ? 0 : 1;
 }

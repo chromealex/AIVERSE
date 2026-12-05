@@ -64,22 +64,6 @@ Json check(const Json& manifest, const std::string& dir, const std::string& engi
 
 } // namespace
 
-std::string base64Encode(const std::string& in) {
-    static const char* t = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string out;
-    out.reserve((in.size() + 2) / 3 * 4);
-    for (size_t i = 0; i < in.size(); i += 3) {
-        uint32_t v = uint32_t(uint8_t(in[i])) << 16;
-        if (i + 1 < in.size()) v |= uint32_t(uint8_t(in[i + 1])) << 8;
-        if (i + 2 < in.size()) v |= uint32_t(uint8_t(in[i + 2]));
-        out += t[(v >> 18) & 63];
-        out += t[(v >> 12) & 63];
-        out += i + 1 < in.size() ? t[(v >> 6) & 63] : '=';
-        out += i + 2 < in.size() ? t[v & 63] : '=';
-    }
-    return out;
-}
-
 void registerBrandingOps(Workspace& ws) {
     Workspace* w = &ws;
     auto add = [&ws](const char* name, const char* desc, const char* schema, Workspace::OpFn fn) {

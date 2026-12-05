@@ -1,0 +1,86 @@
+PASS macOS WKWebView / StudioSession / WebGL2: modeling discovery, demo creation, 420 mm, Slide anchor movement, isolate, revision 2 save/readback, restore, undo, redo {"pixels":[{"time":0,"projected":256,"lastPixel":256,"cap":[255,143,59,255]},{"time":1,"projected":274.65626453910994,"lastPixel":274,"cap":[255,143,59,255]}],"spacing":{"width":1432,"count":33,"min":8},"series":{"width":1440,"count":7,"min":8}}
+113 entries, 0 errors
+................................................s......
+----------------------------------------------------------------------
+Ran 55 tests in 0.051s
+
+OK (skipped=1)
+
+> @aiverse/studio-web@0.1.0 build
+> tsc --noEmit && vite build
+
+vite v7.3.8 building client environment for production...
+transforming...
+✓ 1973 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                          2.29 kB │ gzip:   1.08 kB
+dist/assets/sky-storm-BQB4hRNS.jpg      14.77 kB
+dist/assets/mark-D12d3ouS.png           23.01 kB
+dist/assets/sky-day-CwNvmNJ_.jpg        27.81 kB
+dist/assets/sky-dawn-CPkS8XPJ.jpg       43.49 kB
+dist/assets/sky-golden-S5uHUIjB.jpg     48.32 kB
+dist/assets/sky-dusk-Dp3AnNGr.jpg      102.83 kB
+dist/assets/index-D5um9caR.css         305.04 kB │ gzip:  53.37 kB
+dist/assets/index-DxX6tWxV.js        1,889.63 kB │ gzip: 568.28 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 2.50s
+# tests 42
+# pass 42
+# fail 0
+# skipped 0
+# tests 63
+# pass 63
+# fail 0
+# skipped 0
+# tests 9
+# pass 9
+# fail 0
+# skipped 0
+# tests 9
+# pass 9
+# fail 0
+# skipped 0
+# tests 12
+# pass 12
+# fail 0
+# skipped 0
+# tests 115
+# pass 115
+# fail 0
+# skipped 0
+# tests 13
+# pass 13
+# fail 0
+# skipped 0
+# tests 15
+# pass 15
+# fail 0
+# skipped 0
+# tests 4
+# pass 4
+# fail 0
+# skipped 0
+# tests 7
+# pass 7
+# fail 0
+# skipped 0
+# tests 11
+# pass 11
+# fail 0
+# skipped 0
+# tests 16
+# pass 16
+# fail 0
+# skipped 0
+# tests 4
+# pass 4
+# fail 0
+# skipped 0
+[100%] Built target aiverse_editor_core
+[100%] Built target aiversemcp
+[100%] Built target aiverse_studio_web_assets

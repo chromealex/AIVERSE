@@ -1,0 +1,61 @@
+{
+  "device": "Galaxy A05s SM-A057F",
+  "revision": "8714126bc62c3a16ed3b4c3b5c02e572b9255856",
+  "scope": "Test-only instrumentation returns failure after waiting for real GPU idle. No physical loss of the device was induced.",
+  "variants": [
+    {
+      "api": "gles",
+      "mode": "exit",
+      "frames": 90,
+      "markers": [],
+      "log_sha256": "fe8bf6be2e10deae5d3cab184d2e82971965ed98cd4fbdc5fbc4127def693749"
+    },
+    {
+      "api": "gles",
+      "mode": "barrier-normal",
+      "frames": 36,
+      "markers": [
+        "callback",
+        "release device",
+        "static teardown"
+      ],
+      "log_sha256": "1c0d5dbe5277889141bdabbf36c406c959bafe17bf7f5070eb7fe98fb4fbc632"
+    },
+    {
+      "api": "gles",
+      "mode": "barrier-forced",
+      "frames": 36,
+      "markers": [
+        "immediate exit"
+      ],
+      "log_sha256": "8513de7b16e96eb4b21c8193145654ebdb0f3534a8eb14b65b5cc9c12799c93e"
+    },
+    {
+      "api": "vulkan",
+      "mode": "exit",
+      "frames": 90,
+      "markers": [],
+      "log_sha256": "324ac7d26253a49a76741d1bf081d1aff34528ad448f848daf2f9f196d7a64e3"
+    },
+    {
+      "api": "vulkan",
+      "mode": "barrier-normal",
+      "frames": 36,
+      "markers": [
+        "callback",
+        "release device",
+        "static teardown"
+      ],
+      "log_sha256": "b4a20231f9a42420c72f296df34118a2df3b88157ca59b21efd8e25c2caaefb5"
+    },
+    {
+      "api": "vulkan",
+      "mode": "barrier-forced",
+      "frames": 36,
+      "markers": [
+        "immediate exit"
+      ],
+      "log_sha256": "d92ccaedef0fa50e12805758140edcd8428e019fe1cd1ce005dfd592cc523569"
+    }
+  ]
+}

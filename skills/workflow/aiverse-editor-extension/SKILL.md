@@ -33,3 +33,11 @@ description: Extend HTML5 Studio with dockable panels, project Lua widgets, inde
 - Run the registered `studio_scene_input_source_contract`, `studio_scene_shortcut_input`, `studio_scene_edit_input`, `studio_scene_navigation_input` and `studio_preview_input` tests. Source guards complement, not replace, native device, Undo and GPU acceptance. Keep the unified test runner as the user-facing entry point.
 
 Game UI uses `skills/ui/aiverse-game-screens`. This recipe uses the existing Studio host and adds no runtime library.
+
+## Optional desktop plugins
+
+Use Window → Plugin Manager to check GitHub releases and manage Medical SDK. Read local versions using `studio_plugins_status`. Compare `installed` with `active` in the current process and restart Studio and MCP after changes. Keep install, update and confirmed removal in the desktop UI. Never select executable sources from project files. See https://github.com/chromealex/AIVERSE-SDK-Medical/blob/main/docs/medical-sdk-plugin.md for versioned release assets and isolated profiles.
+
+### Dependent package panels
+
+On a host with dependency support, check the optional dependent entry in `studio_plugins_status`. Inspect its requires, active and reason fields. A registered base operation alone does not establish that the dependent package is usable. Confirm availability in tools/list, open the project and choose the package from Plugin Manager. Pass the exact expectedProject when using studio.ops and studio.op. The native host owns the contract, digest checks and binding. Remove the dependent first, then restart the host. See docs/handoff/studio-html5/dependent-packages.md.

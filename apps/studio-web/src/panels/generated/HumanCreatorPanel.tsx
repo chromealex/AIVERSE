@@ -17,6 +17,9 @@ import HumanPreviewAnimationControls from '../HumanPreviewAnimationControls';
 import HumanStudioLightingControls from '../HumanStudioLightingControls';
 import HumanSculptControls from '../HumanSculptControls';
 import HumanMakeupControls from '../HumanMakeupControls';
+import HumanHeadLibrary from '../HumanHeadLibrary';
+import HumanPortraitPresets from '../HumanPortraitLibrary';
+import HumanSkinGenerator from '../HumanSkinGenerator';
 import HumanHairstyleControls from '../HumanHairstyleControls';
 import HumanCrowdControls from '../HumanCrowdControls';
 import HumanReferenceControls from '../HumanReferenceControls';
@@ -47,16 +50,29 @@ const CATEGORIES: { id: Category; label: string; icon: typeof Sparkles; camera: 
   { id: 'clothing', label: 'Одежда', icon: Shirt, camera: 'full' },
   { id: 'pose', label: 'Поза и свет', icon: Lightbulb, camera: 'full' }];
 
+const bodyLabels: Record<string, string> = {
+  height: 'Рост', width: 'Ширина тела', depth: 'Глубина тела', shoulders: 'Ширина плеч',
+  chest: 'Ширина грудной клетки', waist: 'Ширина талии', hips: 'Ширина бёдер',
+  chestDepth: 'Глубина грудной клетки', waistDepth: 'Глубина талии', hipDepth: 'Глубина таза',
+  head: 'Размер головы', legs: 'Длина ног', torso: 'Длина торса',
+};
+const surfaceLabels: Record<string, string> = {
+  'hair.diffuseDetail': 'Фактура прядей', 'skin.complexion': 'Неоднородность тона',
+  'skin.vividLips': 'Оттенок губ VIVID', 'skin.normal': 'Сила рельефа', 'skin.pores': 'Поры',
+  'skin.roughness': 'Шероховатость', 'skin.scatter': 'Рассеивание в коже',
+  'skin.scatterMm': 'Глубина рассеивания, мм', 'skin.wrinkles': 'Мелкие складки',
+};
 function LookSliders({ groups, h, live }: { groups: string[]; h: ReturnType<typeof useHumanLook>; live: boolean }) {
-  const fields = h.info?.schema.filter(f => groups.some(g => f.key.startsWith(g + '.'))) ?? [];
+  const fields = h.info?.schema.filter(f => groups.some(g => f.key.startsWith(g + '.')) &&
+    (f.key !== 'skin.vividLips' || h.face?.meshes.includes('VividHead'))) ?? [];
   if (!fields.length) return <p className="hc-empty">Выберите персонажа в «Пресетах» и загрузите его профиль.</p>;
   return <div className="hc-vsliders">{fields.map(f => {
     const value = h.draft.values[f.key] ?? f.initial; const changed = Math.abs(value - f.initial) > 1e-6;
     return <div key={f.key} className={'hc-vrow' + (changed ? ' hc-vrow--changed' : '')}>
-      <HcSlider id={'hl-' + f.key.replace('.', '-')} label={f.label} min={f.min} max={f.max} step={(f.max - f.min) > 10 ? 1 : .001}
+      <HcSlider id={'hl-' + f.key.replace('.', '-')} label={surfaceLabels[f.key] ?? (f.key.startsWith('body.') ? bodyLabels[f.key.slice(5)] ?? f.label : f.label)} min={f.min} max={f.max} step={(f.max - f.min) > 10 ? 1 : .001}
         value={value} disabled={h.busy} onChange={v => { const next = { ...h.draft, values: { ...h.draft.values, [f.key]: v } }; h.edit(next); if (live) h.live(next, h.face); }}/>
       <button type="button" className="hc-reset" title="Сбросить к исходному" aria-label={'Сбросить ' + f.label} disabled={!changed || h.busy}
-        onClick={() => { const v = { ...h.draft.values }; delete v[f.key]; h.edit({ ...h.draft, values: v }); }}>↺</button>
+        onClick={() => { const v = { ...h.draft.values }; delete v[f.key]; const next = { ...h.draft, values: v }; h.edit(next); if (live) h.live(next, h.face); }}>↺</button>
     </div>;
   })}</div>;
 }
@@ -80,9 +96,11 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
   const bound = Boolean(pv?.bound) && pv?.guid === h.guid && Boolean(h.guid);
   const ready = Boolean(pv?.runtimeReady) && bound;
   const refresh = useCallback(() => { void h.refresh().catch(() => {}); }, [h]);
+  const headOnly = h.face?.meshes[0] === 'VividHead' && !h.draft.materials.Outfit;
   const frame = useCallback((view: Camera) => {
+    if (headOnly) view = 'full';
     setCamera(view); void invoke('studio.humanCamera', { view }).catch(() => {});
-  }, []);
+  }, [headOnly]);
   const pick = (c: typeof CATEGORIES[number]) => { setCategory(c.id); if (bound) frame(c.camera); };
   // One history for look, face blend, proportions and sculpt; restoring a
   // step re-applies it to the viewport.
@@ -105,13 +123,13 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
     if (handle) {
       let meshes = h.face?.meshes ?? [];
       if (!meshes.length && h.guid) meshes = guessFaceMeshes((await invoke('studio.humanWardrobeInfo', { guid: h.guid })).meshes);
-      if (meshes.length) f = { version: 1, meshes, landmarks: h.face?.landmarks ?? [],
+      if (meshes.length) f = { version: 1, meshes, identities: h.face?.identities, landmarks: h.face?.landmarks ?? [],
         values: blendFace(handle, Object.fromEntries(Object.keys(FACE_REGIONS).map(k => [k, 1])), h.info?.faceSchema ?? []) };
     }
     h.edit(look); if (f !== h.face) h.editFace(f);
     if (bound) await h.apply(f, look); else h.setStatus('Черновик готов — нажмите «Показать»');
   });
-  const outfit = useOutfit(h.guid);
+  const outfit = useOutfit(h.guid, h.draft.hairstyle);
   const [comparing, setComparing] = useState(false);
   const compare = (original: boolean) => { setComparing(original); void invoke('studio.humanCompare', { original }).catch(() => {}); };
   const applyNow = () => void h.apply(h.face, h.draft);
@@ -127,15 +145,21 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
   const blended = useMemo(() => blendA && blendB && looks[blendA] && looks[blendB] && h.info
     ? blendLooks(looks[blendA], looks[blendB], blend, h.info.schema) : null, [blendA, blendB, looks, blend, h.info]);
 
-  if (!project) return <StudioPanel title="Character Creator">
+  const panel = {
+    title: 'Character Creator',
+    className: 'studio-panel-human_creator',
+    'data-mac-window': (window.webkit?.messageHandlers?.aiverse && !window.__aiverseLinux) || undefined,
+  };
+  if (!project) return <StudioPanel {...panel}>
     <StudioEmptyState icon={<UserRound size={22}/>} title="Откройте проект" description="Персонажи, одежда и пресеты хранятся в проекте."/></StudioPanel>;
-  if (!nativeConnected()) return <StudioPanel title="Character Creator">
+  if (!nativeConnected()) return <StudioPanel {...panel}>
     <StudioAlert>Откройте нативный Studio: персонаж рендерится в Metal-вьюпорте.</StudioAlert></StudioPanel>;
 
   const content = () => {
     switch (category) {
       case 'presets': return <>
         <HcHeader title="Пресеты" hint="Выберите модель персонажа, затем применяйте и смешивайте сохранённые образы."/>
+        <HumanHeadLibrary key={project} h={h} onShow={() => { setAge(null); frame('full'); }}/>
         <HcCard title="Персонаж" hint={bound ? 'Показан во вьюпорте' : 'Выберите модель и нажмите «Показать»'}>
           <AssetReferencePicker value={h.guid} onChange={v => { h.setGuid(v); h.setFace(null); h.setStatus('Загрузите профиль модели'); }}
             kinds={['model']} label="Модель персонажа" disabled={h.busy}/>
@@ -148,10 +172,14 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
         <HumanMetaHumanControls guid={h.guid} draft={h.draft} face={h.face}
           onApply={(look, f) => { h.edit(look); if (f !== h.face) h.editFace(f); if (autoApply && bound) void h.apply(f, look); }}/>
         <HcCard title="Возраст" hint="Седина, фактура и цвет кожи вместе; форму лица меняйте в «Лице»">
+          <StudioCheckbox label="Закрепить седину" checked={(h.draft.values['portrait.lockGray'] ?? 0) >= .5}
+            onChange={e => h.edit({...h.draft, values:{...h.draft.values,'portrait.lockGray':e.target.checked ? 1 : 0}})}/>
           <HcSlider id="hc-age" label="Возраст" min={18} max={85} step={1} value={age ?? lookAge(h.draft.values)} disabled={!h.info}
-            format={v => Math.round(v) + ' лет'} onChange={v => { setAge(v); const look = { ...h.draft, values: { ...h.draft.values, ...ageLook(v) } }; h.edit(look); if (autoApply && bound) h.live(look, h.face); }}
+            format={v => Math.round(v) + ' лет'} onChange={v => { setAge(v); const look = { ...h.draft, values: { ...h.draft.values, ...ageLook(v, h.draft.values) } }; h.edit(look); if (autoApply && bound) h.live(look, h.face); }}
             onCommit={() => { setAge(null); commit(); }}/>
         </HcCard>
+        <HumanPortraitPresets h={h} locked={locked} live={autoApply && bound}
+          toggle={part => setLocked(previous => previous.includes(part) ? previous.filter(x => x !== part) : [...previous, part])}/>
         <HcCard title="Случайный персонаж" hint="Закреплённые части не меняются">
           <div className="hc-chips">{LOOK_PARTS.map(p => <button key={p.id} type="button" className="hc-chip" aria-pressed={locked.includes(p.id)}
             title={locked.includes(p.id) ? 'Закреплено' : 'Будет меняться'}
@@ -174,19 +202,19 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
           </div>
           {understood && <p className="hc-hint">{understood.length ? 'Понял: ' + understood.join(', ') : 'Ничего не распознал — уточните цвет волос, глаз, кожу, телосложение или форму лица, либо отправьте запрос агенту.'}</p>}
         </HcCard>
-        <HcCard title="Образы" hint="Клик применяет образ к персонажу">
+        <HcCard title="Образы" hint={h.guid ? "Сохраняются лицо, лепка и тело для выбранной модели" : "Без модели сохраняются только материалы и пропорции тела"}>
           <div className="hc-cards">{h.saved.map(n => <button key={n} type="button" className="hc-card" disabled={h.busy}
-            onClick={() => void h.run(async () => { const r = await invoke('studio.humanAppearanceLoad', { name: n }); h.edit(r.look); setProfileName(n); if (autoApply && bound) await h.apply(h.face, r.look); })}>
+            onClick={() => void h.run(async () => { const r = await h.loadPreset(n); setAge(null); setProfileName(n); if (autoApply && bound) await h.apply(r.face, r.look); })}>
             {thumbs[n] ? <img className="hc-card__thumb" src={thumbs[n]} alt=""/> : <UserRound size={22}/>}<span>{n}</span></button>)}
             {!h.saved.length && <span className="hc-hint">Сохраните первый пресет ниже.</span>}</div>
           <div className="hc-row">
             <StudioInput aria-label="Имя пресета" value={profileName} onChange={e => setProfileName(e.target.value)}/>
             <StudioButton disabled={h.busy || !/^[A-Za-z0-9_-]{1,64}$/.test(profileName)} onClick={() => void h.run(async () => {
-              await invoke('studio.humanAppearanceSave', { name: profileName, look: h.draft });
+              await h.savePreset(profileName);
               h.setSaved((await invoke('studio.humanAppearanceList', {})).looks); h.setStatus('Сохранён пресет ' + profileName);
               if (bound) {
                 // Picture for the preset card: face camera, one frame, back.
-                const back = camera; frame('face');
+                const back = camera; frame(headOnly ? 'full' : 'face');
                 await new Promise(r => setTimeout(r, 450));
                 await invoke('studio.humanLookCapture', { name: profileName }).catch(() => {});
                 await new Promise(r => setTimeout(r, 900));
@@ -218,7 +246,7 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
           ? <HumanFaceBlend guid={h.guid} face={h.face} schema={h.info?.faceSchema ?? []} disabled={h.busy || !h.guid}
               onCommit={f => { h.editFace(f); if (bound) void h.apply(f, h.draft); else h.setStatus('Форма готова — нажмите «Показать»'); }}/>
           : <HumanFaceControls key={'face' + project + h.guid} guid={h.guid} face={h.face}
-              schema={h.info?.faceSchema ?? []} onChange={f => { h.editFace(f); if (autoApply && bound) void h.apply(f, h.draft); }}
+              schema={h.info?.faceSchema ?? []} onChange={f => { h.editFace(f); if (autoApply && bound) h.live(h.draft, f); }}
               onImported={g => { h.setGuid(g); h.setFace(null); }}/>}</>;
       case 'makeup': return <HumanMakeupControls info={h.info} draft={h.draft}
           onChange={(look, live) => { h.edit(look); if (autoApply && bound) { if (live) h.live(look, h.face); else void h.apply(h.face, look); } }}/>;
@@ -229,17 +257,26 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
             if (h.info?.face?.meshes.length || !h.guid) return;
             const meshes = guessFaceMeshes((await invoke('studio.humanWardrobeInfo', { guid: h.guid })).meshes);
             if (!meshes.length) throw Error('Не нашёл меш лица: отметьте его в «Лицо → Пропорции и импорт»');
-            const f: HumanFaceShape = { version: 1, meshes, landmarks: h.face?.landmarks ?? [], values: h.face?.values ?? {} };
+            const f: HumanFaceShape = { version: 1, meshes, identities: h.face?.identities, landmarks: h.face?.landmarks ?? [], values: h.face?.values ?? {} };
             h.setFace(f); await h.apply(f, h.draft);
           }}/>;
       case 'skin': return <><HcHeader title="Кожа" hint="Тон, текстура и блеск кожи. Изменения применяются, когда вы отпускаете ползунок."/>
-        <HcCard title="Тон и поверхность"><LookSliders groups={['skin']} h={h} live={autoApply && bound}/></HcCard></>;
+        <HumanSkinGenerator h={h} live={autoApply && bound}/>
+        <HcCard title="Тон и поверхность"><LookSliders groups={['skin']} h={h} live={autoApply && bound}/></HcCard>
+        <HcCard title="Зубы и слизистая" hint="Для материалов teeth и oral"><LookSliders groups={['mouth']} h={h} live={autoApply && bound}/></HcCard></>;
       case 'eyes': return <><HcHeader title="Глаза" hint="Цвет радужки, склера и блеск. Камера приближена к лицу."/>
         <HcCard title="Радужка и склера"><LookSliders groups={['eyes']} h={h} live={autoApply && bound}/></HcCard></>;
       case 'hair': return <><HcHeader title="Волосы" hint="Цвет и финиш прядей, бровей и ресниц. Форму причёски задаёт модель волос."/>
-        <HcCard title="Волосы и ресницы"><LookSliders groups={['hair', 'lashes']} h={h} live={autoApply && bound}/></HcCard><HumanHairstyleControls guid={h.guid} outfit={outfit}/></>;
+        <HcCard title="Брови, ресницы и борода"><LookSliders groups={['brows', 'lashes', 'beard']} h={h} live={autoApply && bound}/></HcCard>
+        <HcCard title="Волосы"><div className="hc-chips">{([['Блонд',.15,.15],['Русый',.42,.18],['Рыжий',.45,.9],['Каштан',.65,.25],['Чёрный',.94,.05]] as const).map(([label,melanin,redness]) =>
+          <StudioButton key={label} onClick={() => applyDraft({'hair.melanin':melanin,'hair.redness':redness},null)}>{label}</StudioButton>)}</div>
+          <LookSliders groups={['hair']} h={h} live={autoApply && bound}/></HcCard><HumanHairstyleControls guid={h.guid} outfit={outfit} onSelect={hairstyle => h.edit({...h.draft, hairstyle})}/></>;
       case 'body': return <><HcHeader title="Тело" hint="Рост и пропорции. Одежда следует за скелетом — при крайних значениях проверьте пересечения."/>
-        <HcCard title="Пропорции"><LookSliders groups={['body']} h={h} live={autoApply && bound}/></HcCard><HcCard title="Рост" hint={pv?.baseHeight ? 'Исходная модель: ' + Math.round(pv.baseHeight * 100) + ' см' : 'Покажите персонажа, чтобы узнать рост'}>
+        <HcCard title="Пропорции" actions={<StudioButton size="sm" disabled={h.busy} onClick={() => {
+          const values = Object.fromEntries(Object.entries(h.draft.values).filter(([key]) => !key.startsWith('body.')));
+          const next = { ...h.draft, values };
+          h.edit(next); if (autoApply && bound) h.live(next, h.face);
+        }}>Сбросить тело</StudioButton>}><LookSliders groups={['body']} h={h} live={autoApply && bound}/></HcCard><HcCard title="Рост" hint={pv?.baseHeight ? 'Исходная модель: ' + Math.round(pv.baseHeight * 100) + ' см' : 'Покажите персонажа, чтобы узнать рост'}>
           {pv?.baseHeight ? <div className="hc-row">
             <StudioInput type="number" aria-label="Рост, см" min={Math.round(pv.baseHeight * 80)} max={Math.round(pv.baseHeight * 120)} step={1}
               value={Math.round(pv.baseHeight * 100 * (h.draft.values['body.height'] ?? 1))}
@@ -256,12 +293,12 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
         <details><summary>Роли материалов ({Object.keys(h.draft.materials).length})</summary><div className="hc-grid">
           {Object.entries(h.draft.materials).map(([m, role]) => <StudioField key={m} label={m} htmlFor={'role-' + m}>
             <StudioSelect id={'role-' + m} value={role} disabled={h.busy} onChange={e => h.edit({ ...h.draft, materials: { ...h.draft.materials, [m]: e.target.value } })}>
-              {['skin', 'hair', 'lashes', 'eyes', 'cloth'].map(r => <option key={r}>{r}</option>)}</StudioSelect></StudioField>)}
+              {['skin', 'hair', 'brows', 'beard', 'lashes', 'eyes', 'teeth', 'oral', 'cloth'].map(r => <option key={r}>{r}</option>)}</StudioSelect></StudioField>)}
         </div></details></>;
     }
   };
 
-  return <StudioPanel className="studio-panel-human_creator" title="Character Creator" eyebrow="VIVID"
+  return <StudioPanel {...panel} eyebrow="VIVID"
     actions={<div className="hc-row">
       <StudioTabs label="Источник" items={[{ id: 'model', label: 'Модель' }, { id: 'dna', label: 'VIVID DNA' }]} selected={source} onChange={setSource}/>
       <StudioButton size="sm" title="Открыть рабочее пространство персонажа"

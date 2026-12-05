@@ -1,0 +1,13 @@
+{
+  "sha": "06e9f2d860d2a21457d6f35f20f3dd8d78b77732",
+  "argv": [
+    "bash",
+    "-o",
+    "pipefail",
+    "-c",
+    "python3.12 tests/studio_plugin_manager.py 2>&1 | sed -E 's@/[^ ]+/plugins/@plugins/@g'"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/studio-plugin-dependencies-h01.log.txt",
+  "sha256": "6ee9c242831a9afda37ab1ddf4c2e1113ad828cdb27922e3e76d287b648e3f83"
+}

@@ -135,6 +135,13 @@ StrategicGame StrategicGame::create(const Json& def, const Json& rules, uint64_t
     g.current_ = int(def.getInt("current", 1));
     g.winner_ = int(def.getInt("winner", 0));
     g.nextArmy_ = std::max(g.nextArmy_, int(def.getInt("nextArmy", 1)));
+    if(def.has("diplomacy")){
+        g.diplomacy_=CampaignDiplomacy::read(def["diplomacy"],int(np)-1,g.turn_);
+        if(!g.diplomacy_->validResources(g.resources_))fail("diplomacy","unknown payment resource");
+        for(const auto& [res,amount]:g.diplomacy_->tradeIncome){
+            (void)amount;(void)resIndex("diplomacy.tradeIncome",res);
+        }
+    }
     for (auto& bj : def["battles"].items()) {
         BattleReport r;
         r.turn = int(bj.getInt("turn")); r.province = g.findProvince(bj.getStr("province"));
@@ -230,6 +237,7 @@ Json StrategicGame::toJson() const {
         bl.push(rj);
     }
     j.set("battles", bl);
+    if(diplomacy_)j.set("diplomacy",diplomacy_->json());
     return j;
 }
 
@@ -389,6 +397,130 @@ void StrategicGame::fight(int ai, int di) {
 
 // ---------------------------------------------------------------- orders
 
+StrategicGame::Entry StrategicGame::provinceEntry(int player,int province) const {
+    if(player<=0||size_t(player)>=playerNames_.size()||province<0||size_t(province)>=provinces_.size())return Entry::Denied;
+    if(!diplomacy_)return Entry::Conquer;
+    const auto host=provinces_[size_t(province)].owner;
+    const bool foreign=host>0&&host!=player;
+    bool transit=foreign&&diplomacy_->passage(player,host);
+    if(foreign&&!transit&&diplomacy_->protects(player,host,turn_))return Entry::Denied;
+    bool friendlyGuest=false,hostileGuest=false;
+    for(const auto& a:armies_){
+        if(a.at!=province||a.total()<=0||a.owner==player)continue;
+        if(diplomacy_->passage(player,a.owner))friendlyGuest=true;
+        else if(diplomacy_->protects(player,a.owner,turn_))return Entry::Denied;
+        else hostileGuest=true;
+    }
+    // Never use passage to attack a third party or claim a protected border.
+    if(transit)return hostileGuest?Entry::Denied:Entry::Transit;
+    if(friendlyGuest)return host==player&&!hostileGuest?Entry::Transit:Entry::Denied;
+    return Entry::Conquer;
+}
+bool StrategicGame::mayEnterProvince(int player,int province) const {
+    return provinceEntry(player,province)!=Entry::Denied;
+}
+bool StrategicGame::mayConquerProvince(int player,int province) const {
+    return provinceEntry(player,province)==Entry::Conquer;
+}
+bool StrategicGame::canBotPlay(int player) const {
+    return !diplomacy_||diplomacy_->autonomous.contains(player);
+}
+CampaignDiplomacy::Facts StrategicGame::diplomacyFacts() const {
+    CampaignDiplomacy::Facts facts;
+    for(size_t p=1;p<playerNames_.size();++p){
+        int64_t units=0,land=0,economy=0;
+        for(const auto& a:armies_)if(a.owner==int(p))
+            for(const auto& stack:a.units)units=std::min<int64_t>(1000000,units+std::max(0,stack.count));
+        for(const auto& province:provinces_)if(province.owner==int(p))++land;
+        for(const auto& stock:treasury_[p])economy=std::min<int64_t>(1000000,economy+std::clamp<int64_t>(stock.floorInt(),0,1000000));
+        facts.emplace(int64_t(p),dip::FactionFacts{int64_t(p),units,economy,land,
+            (land>0||units>0)&&diplomacy_&&diplomacy_->autonomous.contains(int64_t(p))});
+    }
+    return facts;
+}
+std::set<CampaignDiplomacy::Pair> StrategicGame::tradeRoutes() const {
+    std::set<CampaignDiplomacy::Pair> routes;
+    for(const auto& p:provinces_)if(p.owner>0)
+        for(auto neighbor:p.adj){
+            const auto b=provinces_[size_t(neighbor)].owner;
+            if(b>0&&b!=p.owner)routes.insert(dip::pairKey(p.owner,b));
+        }
+    return routes;
+}
+Json StrategicGame::diplomacyView() const {
+    auto out=Json::object();out.set("enabled",Json::fromBool(bool(diplomacy_)));
+    if(!diplomacy_)return out;
+    const auto facts=diplomacyFacts();const auto routes=tradeRoutes();
+    const dip::DiplomacyConfig config;
+    auto pairs=Json::array(),factions=Json::array(),resources=Json::array();
+    for(const auto& name:resources_)resources.push(Json::string(name));
+    for(const auto& [id,f]:facts){
+        auto row=Json::object();
+        row.set("id",Json::number(id));row.set("name",Json::string(playerNames_[size_t(id)]));
+        row.set("active",Json::fromBool(CampaignDiplomacy::active(facts,id)));
+        row.set("ai",Json::fromBool(f.ai));row.set("military",Json::number(f.military));
+        row.set("territory",Json::number(f.territory));row.set("economy",Json::number(f.economy));
+        factions.push(std::move(row));
+    }
+    for(const auto& [a,fa]:facts)for(const auto& [b,fb]:facts){
+        (void)fa;(void)fb;if(a>=b)continue;
+        auto row=Json::object(),treaties=Json::array();
+        row.set("a",Json::number(a));row.set("b",Json::number(b));
+        row.set("relation",Json::number(dip::relation(diplomacy_->state,config,a,b)));
+        row.set("route",Json::fromBool(routes.contains(dip::pairKey(a,b))));
+        row.set("protected",Json::fromBool(diplomacy_->protects(int(a),int(b),turn_)));
+        row.set("passage",Json::fromBool(diplomacy_->passage(int(a),int(b))));
+        row.set("canWar",Json::fromBool(diplomacy_->canWar(a,b,uint32_t(turn_))));
+        if(const auto it=diplomacy_->state.pairs.find(dip::pairKey(a,b));it!=diplomacy_->state.pairs.end()){
+            row.set("truceUntil",Json::number(int64_t(it->second.truceUntil)));
+            for(const auto& [t,round]:it->second.treaties){
+                auto term=Json::object();term.set("kind",Json::string(CampaignDiplomacy::treatyName(t)));
+                term.set("since",Json::number(int64_t(round)));
+                term.set("canBreak",Json::fromBool(diplomacy_->canBreak(a,b,t,uint32_t(turn_))));
+                treaties.push(std::move(term));
+            }
+        }
+        row.set("treaties",std::move(treaties));pairs.push(std::move(row));
+    }
+    out.set("factions",std::move(factions));out.set("resources",std::move(resources));
+    out.set("pairs",std::move(pairs));out.set("terms",diplomacy_->json());return out;
+}
+bool StrategicGame::diplomaticOrder(int player,const Json& order,std::string* err){
+    if(winner_||player!=current_||!diplomacy_){
+        setErr(err,"diplomacy requires the current seat of an active diplomatic campaign");return false;
+    }
+    if(!diplomacy_->request(player,order,uint32_t(turn_),diplomacyFacts(),tradeRoutes(),resources_,treasury_)){
+        setErr(err,"diplomatic request not permitted, expired, or conflicts with current terms");return false;
+    }
+    return true;
+}
+bool StrategicGame::advanceDiplomacy(int round){
+    if(!diplomacy_)return true;
+    const auto facts=diplomacyFacts();const auto routes=tradeRoutes();
+    auto next=*diplomacy_;
+    auto money=treasury_;
+    if(!next.advance(uint32_t(round),facts,routes,resources_,money))return false;
+    // Symmetric, authored commerce income once per connected pact per round;
+    // not a payment taken from the other faction's wallet. No route, no income.
+    for(const auto& pair:routes){
+        if(!next.has(pair.first,pair.second,dip::Treaty::TradePact)||next.has(pair.first,pair.second,dip::Treaty::War))continue;
+        for(const auto& [res,amount]:next.tradeIncome){
+            const auto found=std::find(resources_.begin(),resources_.end(),res);
+            if(found==resources_.end())return false;
+            const size_t index=size_t(found-resources_.begin());
+            const auto credit=Fixed::fromInt(amount);
+            for(auto p:{pair.first,pair.second}){
+                auto& stock=money[size_t(p)][index];
+                if(stock.raw>INT64_MAX-credit.raw)return false;
+                stock+=credit;
+            }
+        }
+    }
+    // Commit the policy and income together, before the next player's ordinary
+    // income stage; a failed policy or overflow cannot pay one party alone.
+    *diplomacy_=std::move(next);treasury_=std::move(money);return true;
+}
+
 bool StrategicGame::move(int player, int army, int to, std::string* err) {
     if (winner_) { setErr(err, "the campaign is over"); return false; }
     if (player != current_) { setErr(err, "not your turn"); return false; }
@@ -400,12 +532,17 @@ bool StrategicGame::move(int player, int army, int to, std::string* err) {
     const auto& adj = provinces_[size_t(a.at)].adj;
     if (std::find(adj.begin(), adj.end(), to) == adj.end()) { setErr(err, "not adjacent"); return false; }
     if (a.movesLeft <= 0) { setErr(err, "no moves left this turn"); return false; }
+    const auto entry=provinceEntry(player,to);
+    if(entry==Entry::Denied){setErr(err,"province or army protected by diplomacy");return false;}
     a.movesLeft--;
-    const int di = armyIndexAt(to, player);
-    if (di >= 0) {
+    const int di = entry==Entry::Transit?-1:armyIndexAt(to, player);
+    if(entry==Entry::Transit){
+        a.at=to; // no battle and no owner change for peaceful passage
+    }else if (di >= 0) {
         fight(ai, di);
         Army& att = armies_[size_t(ai)];
-        if (att.total() > 0 && armies_[size_t(di)].total() == 0) { att.at = to; provinces_[size_t(to)].owner = player; }
+        if (att.total() > 0 && armies_[size_t(di)].total() == 0 &&
+            (!diplomacy_||armyIndexAt(to,player)<0)) { att.at = to; provinces_[size_t(to)].owner = player; }
     } else {
         a.at = to;
         provinces_[size_t(to)].owner = player;
@@ -472,7 +609,10 @@ bool StrategicGame::endTurn(int player, std::string* err) {
         for (auto& pr : provinces_) if (pr.owner == next) has = true;
         for (auto& a : armies_) if (a.owner == next) has = true;
         if (!has) continue;
-        if (next <= current_) ++turn_;
+        if (next <= current_) {
+            if(turn_==INT32_MAX||!advanceDiplomacy(turn_+1)){setErr(err,"diplomacy round refused");return false;}
+            ++turn_;
+        }
         current_ = next;
         break;
     }
@@ -486,13 +626,13 @@ bool StrategicGame::endTurn(int player, std::string* err) {
 // ---------------------------------------------------------------- strategic AI
 
 void StrategicGame::botTurn(int player) {
-    if (winner_ || player != current_) return;
+    if (winner_ || player != current_ || !canBotPlay(player)) return;
     // recruit: the cheapest unit, as many as affordable (up to 10), in an owned province next to an enemy
     if (!recruitCost_.empty()) {
         int where = -1;
         for (size_t i = 0; i < provinces_.size() && where < 0; ++i) {
             if (provinces_[i].owner != player) continue;
-            for (int a : provinces_[i].adj) if (provinces_[size_t(a)].owner != player) { where = int(i); break; }
+            for (int a : provinces_[i].adj) if (provinces_[size_t(a)].owner != player&&mayConquerProvince(player,a)) { where = int(i); break; }
         }
         for (size_t i = 0; i < provinces_.size() && where < 0; ++i) if (provinces_[i].owner == player) where = int(i);
         if (where >= 0) {
@@ -521,6 +661,7 @@ void StrategicGame::botTurn(int player) {
             int target = -1;
             Fixed weakest{};
             for (int p : provinces_[size_t(a.at)].adj) {
+                if(!mayConquerProvince(player,p))continue;
                 const int di = armyIndexAt(p, player);
                 if (di < 0) continue;
                 const Fixed s = strength(armies_[size_t(di)]);
@@ -528,7 +669,7 @@ void StrategicGame::botTurn(int player) {
             }
             if (target < 0)
                 for (int p : provinces_[size_t(a.at)].adj)
-                    if (provinces_[size_t(p)].owner != player && armyIndexAt(p, player) < 0) { target = p; break; }
+                    if (mayConquerProvince(player,p)&&provinces_[size_t(p)].owner != player && armyIndexAt(p, player) < 0) { target = p; break; }
             if (target < 0) {
                 // breadth-first towards the nearest province we don't own
                 std::vector<int> from(provinces_.size(), -2);
@@ -537,15 +678,15 @@ void StrategicGame::botTurn(int player) {
                 int found = -1;
                 for (size_t qi = 0; qi < q.size() && found < 0; ++qi)
                     for (int nb : provinces_[size_t(q[qi])].adj) {
-                        if (from[size_t(nb)] != -2) continue;
+                        if (from[size_t(nb)] != -2||!mayEnterProvince(player,nb)) continue;
                         from[size_t(nb)] = q[qi];
-                        if (provinces_[size_t(nb)].owner != player) { found = nb; break; }
+                        if (provinces_[size_t(nb)].owner != player&&mayConquerProvince(player,nb)) { found = nb; break; }
                         q.push_back(nb);
                     }
                 if (found >= 0) {
                     int step = found;
                     while (from[size_t(step)] != a.at && from[size_t(step)] >= 0) step = from[size_t(step)];
-                    const int di = armyIndexAt(step, player);
+                    const int di = mayConquerProvince(player,step)?armyIndexAt(step, player):-1;
                     if (di < 0 || strength(armies_[size_t(di)]) * 13 / 10 < mine) target = step;
                 }
             }

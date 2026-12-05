@@ -2,6 +2,7 @@
 // for particle stages; the volume asset parser owns dense gas settings.
 #pragma once
 #include "SpectraVolumeAsset.h"
+#include "SpectraFunctionalGraph.h"
 #include "VfxGraph.h"
 #include "SpectraVolumetricParticleGraph.h"
 #include <map>
@@ -29,7 +30,8 @@ struct ParticleVolumeCoupling {
     bool valid()const{return between(drag,0,100)&&bounded(deposit,100)&&deposit.x>=0&&deposit.y>=0&&deposit.z>=0;}
 };
 struct PresentationGraph {
-    bool particles=false,volume=false;
+    bool particles=false,volume=false,functionalVolume=false;
+    functional::SceneFunctionalAsset functionalAsset;
     Json particleGraph;
     fx::EffectDef particleEffect;
     Asset volumeAsset;
@@ -40,6 +42,16 @@ inline bool compilePresentationGraph(const Json& graph,const Json& overrides,Pre
         std::vector<std::string>& errors,const fx::SdfResourceReader& reader={}){
     errors.clear();
     PresentationGraph next;
+    if(functional::hasFunctionalGraph(graph)){
+        std::string error;functional::SceneFunctionalAsset asset;Json remainder;
+        if(!functional::splitFunctionalGraph(graph,asset,remainder,error)){errors.push_back(error);return false;}
+        if(remainder["nodes"].size()){
+            if(!compilePresentationGraph(remainder,overrides,next,errors,reader))return false;
+        }else if(!overrides.isObject()||overrides.size()){
+            errors.push_back("Pure functional graph does not accept instance overrides");return false;
+        }
+        next.functionalVolume=true;next.functionalAsset=std::move(asset);output=std::move(next);return true;
+    }
     if(!hasVolume(graph)){
         Json lowered;
         if(!lowerVolumetricParticleGraph(graph,lowered,next.particleMaterial,errors,reader)||

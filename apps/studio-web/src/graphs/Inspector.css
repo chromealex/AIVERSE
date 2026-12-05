@@ -1,0 +1,39 @@
+.model-inspector { flex:1 1 auto; overflow:auto; min-height:16rem; }
+.model-inspector .clinical-content { background:var(--au-canvas); }
+.inspect-dimensions { display:grid; gap:var(--clinical-gap); margin:0; }
+.inspect-dimensions > div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:var(--clinical-gap); }
+.inspect-dimensions dt { color:var(--au-text-muted); }
+.inspect-dimensions dd { margin:0; text-align:end; }
+.model-inspector .inspect-stage { position:relative; aspect-ratio:1; width:min(100%,60vh); margin:auto; background:var(--au-canvas); }
+.inspect-stage canvas,.inspect-stage svg { position:absolute; inset:0; width:100%; height:100%; }
+.inspect-stage canvas { cursor:crosshair; }
+.inspect-stage svg { pointer-events:none; overflow:hidden; }
+.inspect-stage text { paint-order:stroke; stroke:var(--au-canvas); stroke-width:4; font:600 15px var(--studio-font); }
+.model-inspector .au-row { flex-wrap:wrap; gap:var(--au-space-2); }
+.model-inspector label { display:flex; align-items:center; gap:var(--au-space-2); min-width:0; color:var(--au-text-soft); }
+.model-inspector input,.model-inspector select { min-width:0; max-width:100%; flex:1; }
+.model-inspector input[type=range] { accent-color:var(--au-accent); }
+.model-inspector fieldset { min-width:0; display:grid; gap:var(--au-space-2); border:0; border-top:1px solid var(--au-line); padding:var(--au-space-3) 0; margin:0; }
+.model-inspector legend { color:var(--au-accent); font-weight:600; padding-inline:var(--au-space-1); }
+.model-inspector output { font-variant-numeric:tabular-nums; line-height:1.6; overflow-wrap:anywhere; }
+.model-inspector .inspect-note { color:var(--au-text-muted); line-height:1.5; margin:0; overflow-wrap:anywhere; }
+
+
+.model-inspector .medical-field {
+ display:grid; grid-template-columns:5.5rem minmax(0,1fr); align-items:center;
+ min-width:0; gap:var(--medical-field-gap); color:var(--au-text-soft);
+}
+.model-inspector .medical-field input { width:100%; }
+.model-inspector .inspect-plane { container-type:inline-size; }
+@container (max-width: 280px) {
+ .model-inspector .medical-field { grid-template-columns:minmax(0,1fr); }
+}
+.model-inspector .inspect-position { color:var(--au-accent); }
+
+.model-inspector .inspect-camera {
+ display:grid;
+ grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));
+ gap:var(--clinical-gap);
+ padding-bottom:var(--au-space-3);
+ border-bottom:1px solid var(--au-line);
+}
