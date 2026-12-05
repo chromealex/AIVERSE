@@ -27,7 +27,8 @@ public:
     bool gpuLiveAppearanceFrameReady()const{return true;}
     void renderPreparedGraphPool(const render::Lighting&,render::Renderer3D*){}
     void prepareGraphGpuFrame(Simulation&,const game::GameScene&,const render::Camera&,const render::mat4&,int,int,float) {}
-    void contributeVolumes(render::Prisma&) {}
+    void contributeVolumes(render::Prisma&,uint64_t=0) {}
+    void retainVolumeViews(const std::vector<Entity>&) {}
     void renderGpu(const render::mat4&, const render::Camera&) {}
     void render(const render::Lighting&,render::Renderer3D* = nullptr) {}
     void renderPrepared(const render::Camera3D&, const render::mat4&, int, int, const render::Lighting&,render::Renderer3D* = nullptr) {}
@@ -81,6 +82,11 @@ public:
     // ("ability:<id>"). Call before startMatch with the composed rules JSON.
     void configureEntityEffects(const Json& rulesJson, const Json& map);
     const fx::SpectraFxEntityEffects& entityEffects() const { return entities_; }
+    // Register native functional definitions before collecting scene sources.
+    bool registerFunctionalVolume(const std::string& name,const spectra::functional::SceneFunctionalAsset& asset){return graphVolumes_.registerFunctionalAsset(name,asset);}
+    void unregisterFunctionalVolume(const std::string& name){graphVolumes_.unregisterFunctionalAsset(name);}
+    bool setFunctionalVolumeSettings(const spectra::volume::Material& material,const spectra::volume::RenderSettings& settings){return graphVolumes_.setFunctionalSettings(material,settings);}
+    const spectra::functional::SceneFunctionalStats& functionalVolumeStats()const{return graphVolumes_.functionalStats();}
     void stopMatch();
     // Planet maps: particles in the camera body's local space (GameView::planetFxSpace); call before update().
     void setPlanetView(const game::GameView* view);
@@ -106,7 +112,8 @@ public:
         const render::Camera& camera,const render::mat4& viewProj,int width,int height,float dt);
     // Draw GPU-owned billboards in the still open scene pass, after render().
     void renderGpu(const render::mat4& viewProj, const render::Camera& camera);
-    void contributeVolumes(render::Prisma& prisma);
+    void contributeVolumes(render::Prisma& prisma,uint64_t viewKey=0);
+    void retainVolumeViews(const std::vector<Entity>& views);
     // After Renderer3D::render(): draws into the still open main pass.
     void render(const render::Lighting& lighting,render::Renderer3D* renderer=nullptr);
     // Reorient and draw already updated particles for another LENS camera.
@@ -247,6 +254,7 @@ private:
     lib::mechanics::SpectraSourceMirror graphSourceMirror_;
     std::unique_ptr<lib::mechanics::SpectraPresentationSystem> graphSources_;
     std::map<std::string,std::string> graphSourceAssets_;
+    std::unordered_set<std::string> functionalFileAssets_;
     std::map<std::string,spectra::volume::Asset> graphVolumeAssets_;
     spectra::volume::SceneVolumeWorld graphVolumes_;
     std::map<std::string,Json> graphVolumetricParticleGraphs_;
