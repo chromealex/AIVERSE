@@ -14,7 +14,7 @@ namespace g=aiverse::game;
 
 struct CommunityConfig {
     bool enabled{};
-    std::uint32_t deliveries{3},delegationTicks{200};
+    std::uint32_t deliveries{3},delegationTicks{200},llmReplyTicks{};
 };
 inline constexpr std::uint64_t communityWorkRight=1,communityCoordinateRight=2;
 inline constexpr std::uint32_t communityOrganizationCredits=256,communityIntelligenceCredits=65;
