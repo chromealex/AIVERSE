@@ -14,7 +14,7 @@ if [[ "$(uname -s)" == Darwin && "${GITHUB_ACTIONS:-}" != true ]]; then
     LOCAL_MAC=1
     BUILD_DIR="$KINGSTON/AIVERSE-builds/$(basename "$ROOT")/all-tests"
 fi
-JOBS=auto
+JOBS=4
 CTEST_JOBS=2
 # Debug info of the test build (CMake AIVERSE_DEBUG_INFO): "lines" keeps file:line backtraces and
 # needs much less compiler memory than full -g; --debug-info full for stepping through tests in a debugger.
@@ -32,8 +32,7 @@ AIVERSE complete test runner (from any directory)
   ./run-tests.sh --no-build       Reuse previously configured/built binaries
   ./run-tests.sh --filter REGEX   Only matching CTest (extra suites skipped)
   ./run-tests.sh --build-dir DIR  Choose build directory (local Mac: KINGSTON/AIVERSE-builds/<worktree>/all-tests; otherwise build/all-tests)
-  ./run-tests.sh --jobs N         Build parallelism (default: auto = min(CPUs, available RAM / per-job
-                                  peak), tools/buildmem/build_jobs.sh; AIVERSE_BUILD_JOB_MEMORY_MB)
+  ./run-tests.sh --jobs N         Build parallelism (default: 4)
   ./run-tests.sh --debug-info L   lines (default) | full | limited | none: debug info of the test build
   ./run-tests.sh --ctest-jobs N   CTest parallelism (default: 2)
   ./run-tests.sh --help           This help
@@ -74,10 +73,7 @@ while (( $# > 0 )); do
     esac
 done
 
-if [[ "$JOBS" == auto ]]; then
-    JOBS="$(bash "$ROOT/tools/buildmem/build_jobs.sh" --verbose)" || JOBS=4
-fi
-[[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || die "--jobs must be positive or auto"
+[[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || die "--jobs must be positive"
 case "$DEBUG_INFO" in lines|full|limited|none) ;; *) die "--debug-info must be lines, full, limited or none" ;; esac
 [[ "$CTEST_JOBS" =~ ^[1-9][0-9]*$ ]] || die "--ctest-jobs must be positive"
 [[ -n "$BUILD_DIR" ]] || die "--build-dir cannot be empty"

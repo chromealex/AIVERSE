@@ -28,9 +28,7 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
   echo "== configure"
   cmake -S . -B build/mac $GEN -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_STUDIO_HTML5=ON -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_CLIENT=ON "-DAIVERSE_STUDIO_WEB_DIST=$PWD/apps/studio-web/dist" || { echo "CONFIGURE FAILED"; exit 1; }
   echo "== build"
-  # Parallel jobs by available memory (tools/buildmem/build_jobs.sh); AIVERSE_BUILD_JOBS=N overrides.
-  JOBS="${AIVERSE_BUILD_JOBS:-$(bash tools/buildmem/build_jobs.sh --verbose)}" || JOBS=8
-  cmake --build build/mac --target aiverse_studio -j "$JOBS" || { echo "BUILD FAILED"; exit 1; }
+  cmake --build build/mac --target aiverse_studio -j 8 || { echo "BUILD FAILED"; exit 1; }
   echo "== open"
   APP=build/mac/apps/studio-native/AiverseStudioHTML5.app
   if [ -n "$PROJECT" ]; then
