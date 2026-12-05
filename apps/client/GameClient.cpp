@@ -2273,7 +2273,7 @@ std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,con
         row.set("version",Json::string(std::to_string(effect.version)));
         row.set("name",Json::string(effect.name.substr(0,128)));
         if(kind==livepatch::EffectOwner::Volume)row.set("cells",Json::number(int64_t(effect.cells)));
-        else if(effect.sourceOnly){row.set("particleCountKnown",Json::boolean(false));row.set("sizeFixed",Json::boolean(true));}
+        else if(effect.sourceOnly){row.set("particleCountKnown",Json::fromBool(false));row.set("sizeFixed",Json::fromBool(true));}
         else row.set("particles",Json::number(int64_t(effect.particles)));
         Json tint=Json::array();for(float x:effect.appearance.tint)tint.push(Json::number(double(x),6));
         row.set("tint",std::move(tint));row.set("size",Json::number(double(effect.appearance.size),6));
