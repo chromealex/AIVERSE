@@ -162,6 +162,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
   // keyboard repeat; pending bridge calls are not allowed to pile up.
   useEffect(() => {
     if (!active || !native || !gpuReady || !document.documentElement.classList.contains('native-composite')) return;
+    const sceneNode=element.current;if(!sceneNode)return;
     const keys=new Set<string>();
     let boost=false,alt=false,command=false,ctrl=false;
     let frame=0;
@@ -221,6 +222,9 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
       if(removed&&keys.size===0)void keyboard([],0,boost);
     };
     const blur=()=>{clear();queuePointer({kind:'scenePointer',cancel:true});};
+    const focusout=(event:FocusEvent)=>{
+      if(!(event.relatedTarget instanceof Node)||!sceneNode.contains(event.relatedTarget))blur();
+    };
     const visibility=()=>{if(document.hidden)blur();};
     const tick=(now:number)=>{
       frame=requestAnimationFrame(tick);
@@ -240,6 +244,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
     window.addEventListener('keydown',keydown);
     window.addEventListener('keyup',keyup);
     window.addEventListener('blur',blur);
+    sceneNode.addEventListener('focusout',focusout);
     document.addEventListener('visibilitychange',visibility);
     frame=requestAnimationFrame(tick);
     return ()=>{
@@ -249,6 +254,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu }: { ti
       window.removeEventListener('keydown',keydown);
       window.removeEventListener('keyup',keyup);
       window.removeEventListener('blur',blur);
+      sceneNode.removeEventListener('focusout',focusout);
       document.removeEventListener('visibilitychange',visibility);
     };
   },[active,native,gpuReady,send]);

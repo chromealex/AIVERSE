@@ -329,6 +329,12 @@ private:
     bool reconcileSceneCapture(); // false after invalidating an outstanding gesture
     std::string sceneEditEpoch_,sceneEditRevision_;
     std::string transformDragScope_; // native document identity and revision at capture
+    std::vector<std::string> transformDragSelection_,sceneEditSelection_;
+    bool transformSelectionCurrent() const;
+    bool sceneCaptureActive()const{return sceneEditInput_.held()||!transformDragScope_.empty();}
+    void reconcileGameInputFocus();
+    bool gameInputFocused_=false;
+    StudioPreviewWebOwners::View sceneInputWebOwner_=0;
     double scenePadTime_=0;
     int scenePadIndex_=-1;
     int studioNativePadIndex_=-1;

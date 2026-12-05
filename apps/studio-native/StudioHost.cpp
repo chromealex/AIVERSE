@@ -1031,7 +1031,17 @@ Json StudioHost::gameState(bool includeScriptErrors) {
     out.set("device", StudioGameDevice{}.json());
     return out;
 }
+void StudioHost::reconcileGameInputFocus(){
+    const bool focused=game_&&platform_.gameFocused();
+    if(focused&&!gameInputFocused_){
+        cancelScenePointer();
+        releaseNativePreviewPad();
+        sceneInputWebOwner_=0;
+    }
+    gameInputFocused_=focused;
+}
 void StudioHost::gameEvent(const platform::Event& event) {
+    reconcileGameInputFocus();
     if (game_ && platform_.surfaceDrawable(StudioSurface::Game)) game_->event(event);
 }
 void StudioHost::surfaceDetached(StudioSurface surface) {
@@ -1959,7 +1969,7 @@ void StudioHost::tickSceneGamepad(){
     // The existing game client owns native polling whenever its host exists.
     if(htmlComposite_)return;
     if(game_||!preview_||!placement_.visible||!platform_.surfaceDrawable(StudioSurface::Scene)||
-       !platform_.sceneFocused()||mouse_.active||!splineDrag_.empty()||wpDrag_.active||
+       !platform_.sceneFocused()||sceneCaptureActive()||mouse_.active||!splineDrag_.empty()||wpDrag_.active||
        !scenePickerToken_.empty()||forestPlantArm_.isObject()){
         sceneNavigation_.cancelPad();scenePadIndex_=-1;scenePadTime_=0;return;
     }
@@ -2002,6 +2012,7 @@ void StudioHost::tick() {
         });
     }
     pollScriptChanges();
+    reconcileGameInputFocus();
     tickGame();
     tickTextureGraph(session_->workspace().project.dir); // independent of Scene visibility
     // Serve the Hub as soon as it opens. A startup project must finish opening first.
@@ -2464,11 +2475,19 @@ bool StudioHost::moveBegin(double x, double y, double w, double h) {
     const auto scope=session_->graphDocumentScope().dump(-1);
     if(!onScene([&] { return preview_->beginTransformDrag(float(x), float(y), float(w), float(h)); }))return false;
     transformDragScope_=scope;
+    transformDragSelection_=session_->selectedObjectIds();
+    if(!transformSelectionCurrent()){cancelScenePointer();return false;}
+    return true;
+}
+bool StudioHost::transformSelectionCurrent()const{
+    if(!session_||transformDragSelection_.empty()||transformDragSelection_!=session_->selectedObjectIds())return false;
+    for(const auto& id:transformDragSelection_)
+        if(session_->lockedIds().contains(id)||session_->hiddenIds().contains(id))return false;
     return true;
 }
 void StudioHost::moveUpdate(double x, double y, double w, double h, bool invertSnap) {
     if(transformDragScope_.empty())return;
-    if(projectLoading_||!session_||!preview_||transformDragScope_!=session_->graphDocumentScope().dump(-1)){
+    if(projectLoading_||!session_||!preview_||transformDragScope_!=session_->graphDocumentScope().dump(-1)||!transformSelectionCurrent()){
         cancelScenePointer();return;
     }
     const std::string caption = onScene([&] {
@@ -2479,14 +2498,16 @@ void StudioHost::moveUpdate(double x, double y, double w, double h, bool invertS
 }
 void StudioHost::moveEnd() {
     if(transformDragScope_.empty())return; // orphan or duplicate release
-    if(projectLoading_||!session_||!preview_||transformDragScope_!=session_->graphDocumentScope().dump(-1)){
+    if(projectLoading_||!session_||!preview_||transformDragScope_!=session_->graphDocumentScope().dump(-1)||!transformSelectionCurrent()){
         cancelScenePointer();return;
     }
     transformDragScope_.clear(); // consume once before dispatching any edit
+    const auto capturedSelection=std::exchange(transformDragSelection_,{});
     const auto commit = onScene([&] { return preview_->endTransformDrag(); });
     lastActionCaption_.clear();
     sendEvent("viewport.action", "");
     if(commit&&(!commit->expectedRevision||
+       capturedSelection.empty()||commit->id!=capturedSelection.back()||
        *commit->expectedRevision!=session_->workspace().map.revision||
        session_->lockedIds().contains(commit->id)||session_->hiddenIds().contains(commit->id))){
         onScene([&]{preview_->clearTransformPreview();});return;
@@ -3896,7 +3917,7 @@ void StudioHost::sceneCameraPointer(int button,double dx,double dy,StudioSceneMo
 void StudioHost::cancelScenePointer(){
     const auto st=mouse_;
     const bool transformActive=!transformDragScope_.empty();
-    transformDragScope_.clear();
+    transformDragScope_.clear();transformDragSelection_.clear();sceneEditSelection_.clear();
     sceneEditInput_.cancel();sceneShortcuts_.cancel();sceneEditEpoch_.clear();sceneEditRevision_.clear();mouse_={};sceneNavigation_.cancelMotion();
     if(projectLoading_||!session_)return;
     setPivotSnap(false);
@@ -3920,12 +3941,16 @@ bool StudioHost::reconcileSceneCapture(){
     if(projectLoading_||!session_)return false;
     if(!sceneEditInput_.held()&&transformDragScope_.empty())return true;
     const auto scope=session_->graphDocumentScope();
-    const bool staleTransform=!transformDragScope_.empty()&&transformDragScope_!=scope.dump(-1);
+    const bool staleTransform=!transformDragScope_.empty()&&
+        (transformDragScope_!=scope.dump(-1)||!transformSelectionCurrent());
     // A brush owns its compound MapDoc edit and advances its own revision.
     // Other pointer gestures are read-only until release and must not rebase.
+    bool selectionChanged=sceneEditSelection_!=session_->selectedObjectIds();
+    if(mouse_.worldProcess)for(const auto& id:sceneEditSelection_)
+        if(session_->lockedIds().contains(id)||session_->hiddenIds().contains(id))selectionChanged=true;
     const bool stalePointer=sceneEditInput_.held()&&
         (sceneEditEpoch_!=scope.getStr("epoch")||
-         (mouse_.stroke?!session_->strokeActive():sceneEditRevision_!=scope.getStr("revision")));
+         (mouse_.stroke?!session_->strokeActive():sceneEditRevision_!=scope.getStr("revision")||selectionChanged));
     if(staleTransform||stalePointer){cancelScenePointer();return false;}
     return true;
 }
@@ -3934,6 +3959,7 @@ void StudioHost::sceneMouse(int phase, int button, double x, double y, double dx
     if(projectLoading_||!preview_||!session_||button<0||button>2||phase<0||phase>2||
        !finite({x,y,dx,dy,w,h})||w<2||h<2||w>20000||h>20000)return;
     if(!reconcileSceneCapture()&&phase!=0)return;
+    if(!transformDragScope_.empty()&&!sceneEditInput_.held())return; // legacy handle owns capture
     if(button!=0&&sceneEditInput_.held())return; // captured authored gesture is exclusive
     if(onScene([&]{return preview_->spectraDockMode();})){
         // FX owns its private camera; never dispatch map-authoring actions.
@@ -3951,8 +3977,9 @@ void StudioHost::sceneMouse(int phase, int button, double x, double y, double dx
         if(phase==0){
             const auto scope=session_->graphDocumentScope();
             sceneEditEpoch_=scope.getStr("epoch");sceneEditRevision_=scope.getStr("revision");
+            sceneEditSelection_=session_->selectedObjectIds();
         }
-        if(phase==2){sceneEditEpoch_.clear();sceneEditRevision_.clear();}
+        if(phase==2){sceneEditEpoch_.clear();sceneEditRevision_.clear();sceneEditSelection_.clear();}
     }
     // Embedded VFX preview is *not* the game map. Its pointer input controls
     // its isolated camera only; never pick, sculpt, paint, select, drag or
@@ -4097,7 +4124,7 @@ void StudioHost::sceneTouch(const StudioNavigationTouch& touch){
     }
     if(projectLoading_||!preview_||!session_||!touch.valid()||
        !placement_.visible||!platform_.surfaceDrawable(StudioSurface::Scene)||
-       sceneEditInput_.held()||mouse_.active||!splineDrag_.empty()||wpDrag_.active||
+       sceneCaptureActive()||mouse_.active||!splineDrag_.empty()||wpDrag_.active||
        !scenePickerToken_.empty()||forestPlantArm_.isObject()){
         sceneNavigation_.cancelDevices();return;
     }
@@ -4106,13 +4133,13 @@ void StudioHost::sceneTouch(const StudioNavigationTouch& touch){
 }
 void StudioHost::sceneMagnify(double magnification){
     if(projectLoading_||!preview_||!placement_.visible||!platform_.surfaceDrawable(StudioSurface::Scene)||
-       sceneEditInput_.held()||mouse_.active||!splineDrag_.empty()||wpDrag_.active||
+       sceneCaptureActive()||mouse_.active||!splineDrag_.empty()||wpDrag_.active||
        !scenePickerToken_.empty()||forestPlantArm_.isObject()||
        !std::isfinite(magnification)||std::abs(magnification)>2)return;
     applySceneNavigationActions(sceneNavigation_.resolveMagnify(magnification));
 }
 void StudioHost::sceneWheel(double amount) {
-    if(sceneEditInput_.held()||sceneNavigation_.touchActive()||!std::isfinite(amount)||std::abs(amount)>1000)return;
+    if(sceneCaptureActive()||sceneNavigation_.touchActive()||!std::isfinite(amount)||std::abs(amount)>1000)return;
     StudioSceneNavigationInput::Sample sample;sample.wheel=float(amount);applySceneNavigation(sample);
 }
 bool StudioHost::sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, unsigned buttons,bool repeat,bool edgeOnly) {
@@ -4199,7 +4226,7 @@ bool StudioHost::sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, u
             default:break;
         }
     }
-    if(sceneEditInput_.held()||sceneNavigation_.touchActive())return false;
+    if(sceneCaptureActive()||sceneNavigation_.touchActive())return false;
     StudioSceneNavigationInput::Sample sample;
     sample.keys[size_t(physical)]=true;sample.buttons=buttons&7u;
     sample.shift=mods.shift;sample.alt=mods.alt;sample.ctrl=mods.ctrl;sample.command=mods.command;
@@ -4769,7 +4796,7 @@ Json StudioHost::viewportInput(const Json& input) {
         samples.push(std::move(sample));batch.set("samples",std::move(samples));
         const auto parsed=readPreviewInput(batch).front();
         // Never navigate during an authored tool transaction.
-        if(mouse_.active||!splineDrag_.empty()||wpDrag_.active||!scenePickerToken_.empty()||forestPlantArm_.isObject()){
+        if(sceneCaptureActive()||mouse_.active||!splineDrag_.empty()||wpDrag_.active||!scenePickerToken_.empty()||forestPlantArm_.isObject()){
             sceneNavigation_.cancelDevices();return ok();
         }
         if(device=="touch"){
@@ -4825,6 +4852,7 @@ Json StudioHost::viewportInput(const Json& input) {
             sample.webTick=true;sample.elapsedMs=float(ms);
         }else throw std::invalid_argument("Unknown Scene physical device");
         if(sceneEditInput_.held()||sceneNavigation_.touchActive())return ok();
+        if(!transformDragScope_.empty())return ok();
         const float oldSpeed=sceneNavigation_.flySpeed();
         applySceneNavigation(sample);
         result.set("flySpeed",Json::number(double(sceneNavigation_.flySpeed()),3));
@@ -6220,6 +6248,7 @@ void StudioHost::forgetDestroyedPreviewPackageView(StudioPreviewWebOwners::View 
     previewPackageScopes_.forgetDestroyed(sender);
 }
 void StudioHost::closePreviewWebView(StudioPreviewWebOwners::View sender){
+    if(sender&&sceneInputWebOwner_==sender){cancelScenePointer();sceneInputWebOwner_=0;}
     previewPackageScopes_.revoke(sender);
     for(auto id:previewWebOwners_.sessions(sender)){
         const auto owner=previewWebOwners_.require(sender,id);
@@ -6369,6 +6398,13 @@ Json StudioHost::dispatchPreviewOperation(PreviewId owner,PreviewId id,const std
                 const auto previous=binding.camera;
                 auto samples=readPreviewInput(p);
                 StudioPreviewInput::validateSamples(samples); // fail before acquiring/polling
+                if(!senderFocused||platform_.gameFocused()){
+                    binding.input.cancel();releaseNativePreviewPad(id);binding.nativePadSource=false;
+                    result.set("camera",previewCameraJson(previous));
+                    result.set("changed",Json::fromBool(false));
+                    result.set("focus",Json::fromBool(false));
+                    return result;
+                }
                 // No raw native pad state is returned to JS. One poll sample
                 // per batch, with native foreground focus checked by the shell.
                 size_t lastNative=samples.size();
@@ -6539,6 +6575,25 @@ void StudioHost::handleMessage(const std::string& json,StudioPreviewWebOwners::V
         // never the shell route even when the grant is revoked.
         if(previewPackageScopes_.restricted(sender))return;
         if(handlePreviewBridge(req,sender,{},senderFocused))return;
+        if(htmlComposite_&&req.getStr("method")=="studio.viewportInput"){
+            const auto& input=req["params"];const auto kind=input.getStr("kind");
+            const bool physical=kind=="scenePointer"||kind=="sceneKey"||kind=="cameraDevice"||kind=="cameraPhysical";
+            if(physical){
+                const bool cancel=input["cancel"].type()==Json::Type::Bool&&input.getBool("cancel");
+                const bool focused=sender&&senderFocused&&!platform_.gameFocused();
+                // Only the current native WebView owner may retire its capture.
+                // A background/retired window cannot cancel a newer owner's gesture.
+                if(!focused||cancel){
+                    if(sender&&sceneInputWebOwner_==sender)cancelScenePointer();
+                    Json reply=Json::object(),result=Json::object();
+                    result.set("ok",Json::fromBool(true));reply.set("id",req["id"]);reply.set("result",result);
+                    sendReply(reply);return;
+                }
+                if(sceneInputWebOwner_!=sender){
+                    cancelScenePointer();sceneInputWebOwner_=sender;
+                }
+            }
+        }
         if (handleHostMethod(req)) return;
         const std::string method = req.getStr("method");
         if (method == "studio.contextAction" || method == "studio.contextMenu")

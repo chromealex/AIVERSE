@@ -105,6 +105,21 @@ class SceneToolsContract(unittest.TestCase):
         self.assertIn("if(method==\"studio.openMap\"||method==\"studio.newMap\")cancelScenePointer();", host)
         self.assertIn("shortcut.captured=sceneEditInput_.held()||!transformDragScope_.empty();", host)
 
+    def test_focus_and_selection_fence_native_capture(self):
+        host = read("apps/studio-native/StudioHost.cpp")
+        web = read("apps/studio-web/src/components/ViewportPlaceholder.tsx")
+        self.assertIn("transformDragSelection_!=session_->selectedObjectIds()", host)
+        self.assertIn("capturedSelection.empty()||commit->id!=capturedSelection.back()", host)
+        self.assertIn("sceneEditSelection_!=session_->selectedObjectIds()", host)
+        self.assertIn("if(!transformDragScope_.empty()&&!sceneEditInput_.held())return;", host)
+        self.assertIn("if(sceneCaptureActive()||sceneNavigation_.touchActive())return false;", host)
+        self.assertIn("if(!senderFocused||platform_.gameFocused())", host)
+        self.assertIn("if(sender&&sceneInputWebOwner_==sender)cancelScenePointer();", host)
+        self.assertIn("if(sceneInputWebOwner_!=sender)", host)
+        self.assertIn("if(focused&&!gameInputFocused_)", host)
+        self.assertIn("sceneNode.addEventListener('focusout',focusout)", web)
+        self.assertIn("sceneNode.removeEventListener('focusout',focusout)", web)
+
 class WebRobustnessContract(unittest.TestCase):
     def test_property_field_hooks_before_early_returns(self):
         src = read("apps/studio-web/src/components/PropertyField.tsx")
