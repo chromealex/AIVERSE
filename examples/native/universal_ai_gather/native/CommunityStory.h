@@ -76,12 +76,6 @@ inline void sampleCommunityStory(g::GameCore& game,Simulation& sim,Entity base){
     auto* p=w.tryGet<AiBudgetParticipant>(base);
     if(p){p->sampleTick=sim.tick();p->revision=std::uint64_t(sim.tick())+1;}
 }
-template<class Agents>
-bool communityDialoguePending(g::GameCore& game,Simulation& sim,Entity base,const Agents& agents,Entity actor){
-    const auto* s=sim.world().tryGetConst<CommunityStory>(base);
-    return agents.size()==3&&actor==agents[0].actor&&s&&s->narrative.inScene&&s->narrative.node==1&&
-        communityWorker(game,sim,base,actor)&&communityWorker(game,sim,base,agents[1].actor);
-}
 inline std::optional<society::Contact> communityDialogueContact(const World& w,Entity source,Entity target){
     std::optional<society::Contact> result;
     w.eachExistingConst<society::Contact>([&](Entity e,const auto& c){
@@ -89,6 +83,19 @@ inline std::optional<society::Contact> communityDialogueContact(const World& w,E
            (!result||c.trust>result->trust))result=c;
     });
     return result;
+}
+template<class Agents>
+bool communityDialoguePending(g::GameCore& game,Simulation& sim,Entity base,const Agents& agents,Entity actor){
+    const World& w=sim.world();
+    const auto* s=w.tryGetConst<CommunityStory>(base);
+    if(agents.size()!=3||actor!=agents[0].actor||!s||!s->narrative.inScene||s->narrative.node!=1||
+       !communityWorker(game,sim,base,actor)||!communityWorker(game,sim,base,agents[1].actor))return false;
+    const auto listener=agents[1].actor;
+    const auto* source=w.tryGetConst<society::Person>(actor);
+    const auto* target=w.tryGetConst<society::Person>(listener);
+    return source&&target&&source->enabled&&target->enabled&&society::valid(*source)&&society::valid(*target)&&
+        w.tryGetConst<society::DisclosureScope>(actor)&&w.tryGetConst<society::DisclosureScope>(listener)&&
+        communityDialogueContact(w,actor,listener).has_value();
 }
 // Pre-planning owner barrier. Commands are local and synchronous, and the
 // existing Quest/Narrative policies step exactly once per live depot tick.
@@ -113,7 +120,8 @@ void advanceCommunityStory(g::GameCore& game,Simulation& sim,Entity base,const A
     const bool fresh=!story->history.events.empty()&&story->history.events.back().tick==tick;
     const bool questMissing=active==next.quests.quests.end();
     const bool sceneReady=communityQuestCompleted(next)&&!next.narrative.scenesStarted&&agents.size()==3&&
-        communityWorker(game,sim,base,agents[0].actor)&&communityWorker(game,sim,base,agents[1].actor);
+        communityWorker(game,sim,base,agents[0].actor)&&communityWorker(game,sim,base,agents[1].actor)&&
+        communityDialogueContact(r,agents[0].actor,agents[1].actor).has_value();
     if(p&&p->sampleTick==tick&&fresh&&communityHasLeader(game,sim,base)&&(questMissing||sceneReady)){
         AiStoryRule rule;rule.id=questMissing?1:2;rule.triggerKind=1;
         rule.minimumCount=questMissing?2:1;rule.windowTicks=10000000;
