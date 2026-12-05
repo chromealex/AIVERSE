@@ -19,3 +19,17 @@ Next: when the log is in, record the results in docs/features/{lens-shoulder,pla
 museum-vivid-shading,idle-numbers-prestige}.json. Mark pass only for what ran, with a scrubbed log under docs/evidence/
 (no private paths). Set a roadmap item to done only if its manifest has no pending checks: none of the five would be
 done by this job alone (planar-mirrors still needs the Adreno half; lens-shoulder still needs the Studio round trip).
+
+## Stage 1 result: Mac job 51 failed at build (RESULT 4)
+Tested cd738d7e6 (main f723e550b plus this handoff). Configure passed. The build of the combined target list made
+aiverse_planar_mirror and its 33 dependency targets (aiverse_runtime, aiverse_game, STRATA and others), then stopped:
+`No rule to make target aiverse_interior_volumes_test`. Cause: aiverse_interior_volumes_test and
+aiverse_walk_controls_test are defined only when AIVERSE_BUILD_RENDERBENCH=ON (default OFF), and job 51 did not set it.
+**No test ran**: camera_behavior, planar_mirror_unit, the Metal wall pair, the museum-shine tests, subsurface,
+vivid_human_appearance and prestige_layers timing are all still NOT RUN. Only result: aiverse_planar_mirror
+compiles and links on macOS arm64 at cd738d7e6. No manifest changed.
+
+## Stage 2: corrected job 52-roadmap-small-verify-v2 (queued)
+Same tests. Configure adds -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_RENDERBENCH=ON. Each target is built on its own
+(-j 4), so one failure is reported without hiding the others. Same build tree, so the 33 targets built by job 51 are
+reused. Next: when its log is back, record the results in the five manifests as described above.
