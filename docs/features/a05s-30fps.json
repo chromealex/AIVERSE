@@ -118,8 +118,10 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
-      "evidence": []
+      "note": "Stage handoffs: initial, stage1, stage2, stage2b, stage3 (device evidence pending for stage 2 and 3).",
+      "evidence": [
+        "docs/agent-handoffs/a05s-30fps-stage3.md"
+      ]
     },
     "documentation": {
       "status": "not_run",
