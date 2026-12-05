@@ -24,7 +24,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Stage 6a source binds actual native movement receipt and physical arrival to Prediction, Counterfactual and existing online Learned; earlier collective group, motivation, memory, personality and LOD remain active.",
       "evidence": []
     },
     "architecture": {
@@ -39,7 +39,7 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Existing aiverse-behavior skill and library catalog updated; full generator check deferred.",
       "evidence": []
     },
     "mcp": {
@@ -49,7 +49,7 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Existing Runtime Inspector and existing AI graph budget settings; no new authoring owner.",
       "evidence": []
     },
     "inspector": {
@@ -89,12 +89,12 @@
     },
     "examples": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Default native universal_ai project enables decisionAnalysis and onlineLearning; finite route only, source unbuilt.",
       "evidence": []
     },
     "tests": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "User requested tests later. Legacy fixture config adjusted to preserve original scope after default demo options changed. No new tests, compilation or execution.",
       "evidence": []
     },
     "handoff": {
@@ -109,7 +109,7 @@
     },
     "publishing": {
       "status": "not_run",
-      "note": "Feature-first; acceptance deferred.",
+      "note": "Visible native example source updated; no real screenshot or web build executed.",
       "evidence": []
     }
   },
