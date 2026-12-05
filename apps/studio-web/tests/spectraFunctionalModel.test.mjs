@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFunctionalDraft,functionalProperties,replaceRecord,addRecord,removeRecord,removeMaskBit,curveValue,spatialMove,activePartCount} from '../src/panels/spectraFunctionalModel.ts';
+import {readFunctionalDraft,functionalProperties,replaceRecord,addRecord,removeRecord,removeMaskBit,curveValue,spatialMove,activePartCount,gizmoBasis,gizmoPoint,gizmoAxisEdit} from '../src/panels/spectraFunctionalModel.ts';
 const minimal=()=>({format:'aiverse.spectrafx.functional-volume',version:1,asset:{definition:{parts:[{}]}}});
 test('native defaults, preservation, immutable edits',()=>{
   const doc=minimal(),before=JSON.stringify(doc),d=readFunctionalDraft(doc);
@@ -43,4 +43,25 @@ test('authored timeline estimates repeat gaps and tier thresholds',()=>{
   assert.equal(activePartCount(d,0,3),0);assert.equal(activePartCount(d,1.5,1),0);assert.equal(activePartCount(d,1.5,1.5),1);
   assert.equal(activePartCount(d,3.5,3),0);assert.equal(activePartCount(d,5.5,3),1);
   d=replaceRecord(d,'definition',0,'timeScale',2);assert.equal(activePartCount(d,2.75,3),1);
+});
+
+test('three-dimensional gizmo edits only the chosen local axis',()=>{
+  const base=[1,2,3],close=(a,b)=>Math.abs(a-b)<1e-8;
+  for(let yaw=-3;yaw<=3;yaw+=.15)for(let pitch=-.8;pitch<=.8;pitch+=.1){
+    const basis=gizmoBasis(yaw,pitch);
+    const origin=gizmoPoint(base,basis,42);
+    for(let axis=0;axis<3;axis++){
+      const target=[...base];target[axis]+=.25;
+      const end=gizmoPoint(target,basis,42);
+      const dir=basis[axis];
+      const v=gizmoAxisEdit(base,axis,dir,42,end[0]-origin[0],end[1]-origin[1],false);
+      if(dir[0]**2+dir[1]**2<.025){assert.equal(v,null);continue;}
+      assert.ok(v.every((x,i)=>close(x,target[i])));
+      assert.deepEqual(base,[1,2,3]);
+    }
+  }
+  assert.equal(gizmoAxisEdit(base,0,[0,0],1,1,1,false),null);
+  assert.equal(gizmoAxisEdit(base,0,[1,0],0,1,1,false),null);
+  assert.deepEqual(gizmoAxisEdit(base,0,[1,0],1,-10000,0,true),[.01,2,3]);
+  assert.deepEqual(gizmoAxisEdit(base,2,[0,-1],1,0,-2000,true),[1,2,1000]);
 });
