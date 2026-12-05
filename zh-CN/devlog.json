@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-05T15:45:37+00:00",
+ "generated": "2026-12-05T17:00:10+00:00",
  "lang": "zh-CN",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -236,6 +236,40 @@
     }
    ],
    "media": []
+  },
+  {
+   "id": "2026-12-05-prisma-sediment-stochastic-tiling",
+   "date": "2026-12-05",
+   "system": "prisma",
+   "status": "in-progress",
+   "title": "Gravel without a grid: stochastic tiling removes ground texture repetition",
+   "summary": "A repeating gravel texture across a large area no longer forms a visible grid. Each ground layer can switch to stochastic tiling: in a Metal frame the image's similarity to itself one tile away dropped from 0.86–0.91 with the old method to 0.07 or less.",
+   "body": [
+    "A lattice finer than one tile now breaks up the texture tile: at each site the sample is rotated and shifted, and neighbouring sites are blended so that contrast is kept. The same code runs in the Metal, Vulkan and GL shaders and in CPU code, so TerraWeave terrain and the ground layers of game maps look the same.",
+    "The mode is enabled per layer: in game.json, over MCP (terrain_layer_tiling), in the Studio Terrain panel and on TerraWeave palette slots. It is available at the high quality tier; without it a layer renders as before."
+   ],
+   "verified": "1280×720 frames captured on a Mac (Metal) with the production terrain shader, camera 1.6 m high, 0.5 m tile. Similarity one tile away was measured in three distance bands: no detile 0.81–1.00, old detile 0.75–0.91, stochastic tiling −0.004 to 0.07, while contrast stays close to the no-detile frame. All 18 Metal shader variants compile.",
+   "limits": "Not run on Vulkan, GL, WebGL or Android, and GPU time was not measured. The Studio panel was not checked in a live session. No web demo yet.",
+   "links": [
+    {
+     "title": "Terrain skill",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/skills/world/aiverse-terrain/SKILL.md"
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-05-prisma-sediment-stochastic-tiling/01-legacy.jpg",
+     "caption": "The old detile: a grid of tiles shows on the gravel into the distance"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-05-prisma-sediment-stochastic-tiling/02-stochastic.jpg",
+     "caption": "Stochastic tiling: the same gravel with no grid and nearly the same contrast"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-05-prisma-sediment-stochastic-tiling/03-plain.jpg",
+     "caption": "For comparison: the tile with no detile at all"
+    }
+   ]
   },
   {
    "id": "2026-12-05-gameplay-vehicle-suspension-visuals",
