@@ -19,11 +19,13 @@
     "docs/agent-handoffs/haptic-feedback-initial.md",
     "docs/agent-handoffs/haptic-feedback-stage1.md",
     "docs/agent-handoffs/haptic-feedback-stage2.md",
+    "docs/agent-handoffs/haptic-feedback-stage3.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/enhanced-input-agent-handoff.md",
     "docs/enhanced-input.md",
     "docs/evidence/haptic-feedback-mac-84.log.txt",
+    "docs/evidence/haptic-feedback-mac-88.log.txt",
     "docs/features/haptic-feedback.json",
     "docs/game-format.md",
     "docs/haptics.md",
@@ -62,11 +64,11 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Mac job 84 on 46cadf53d6: haptics 1/1 and haptics_mcp 1/1 PASS; client build (GameClient, FPS client, macOS backend) and the profile test not run yet (job 88 queued).",
+      "status": "pass",
+      "note": "Mac job 88 on e0f013d2aa (code = 46cadf53d6): haptics, haptics_mcp, library_enhanced_input_config, aiverse_gameplay_tests pass; aiverse_client with GameClient, FPS client and the macOS Core Haptics backend builds.",
       "evidence": [
-        "engine/platform/Haptics.h",
-        "engine/platform/haptics/HapticsCommon.cpp"
+        "docs/evidence/haptic-feedback-mac-88.log.txt",
+        "docs/evidence/haptic-feedback-mac-84.log.txt"
       ]
     },
     "architecture": {
@@ -105,7 +107,7 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "Haptics tool panel (Gameplay group, dock right) over the haptics op group in StudioTools.h; tools/studio test_design_system, test_new_panel, test_web_bundle OK. No npm typecheck (no node_modules in the container) and no live Studio run.",
+      "note": "Haptics tool panel over the haptics op group. Container: tools/studio checks OK; tsc --noEmit on origin/main 17b62698ee with fresh deps exits 0. Mac typecheck (job 88) failed only on stale node_modules (jsonc-parser); rerun job 90. No live Studio run.",
       "evidence": [
         "apps/studio-native/StudioTools.h",
         "apps/studio-web/src/panels/toolPanels.ts"
@@ -119,11 +121,12 @@
       ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "game.json block via haptics_set (Project::saveManifest), InputFlow profile 'haptics' (optional, round trip test in enhanced_input_config_tests.cpp), client haptics.cfg; tests not run yet.",
+      "status": "pass",
+      "note": "Mac job 88: InputFlow profile haptics round trip / keep on reset / invalid rejection (library_enhanced_input_config); game.json save, read-back, removal and stale refusal through haptics_set (haptics_mcp).",
       "evidence": [
-        "tests/libraries/enhanced_input_config_tests.cpp",
-        "engine/platform/EnhancedInputConfig.h"
+        "docs/evidence/haptic-feedback-mac-88.log.txt",
+        "docs/evidence/haptic-feedback-mac-84.log.txt",
+        "tests/libraries/enhanced_input_config_tests.cpp"
       ]
     },
     "graphs": {
@@ -140,13 +143,10 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Backends: Windows XInput, Linux evdev FF_RUMBLE, macOS/iOS GameController + Core Haptics, Android Vibrator + InputDevice vibrator (JNI to AiverseActivity, VIBRATE permission), web vibrationActuator + navigator.vibrate, none. Only Linux and the no-op backend were syntax-checked; nothing exercised on a device yet.",
+      "note": "macOS arm64: all tests ran and the client with HapticsApple.mm built (no pad attached: device behaviour untested). Windows, Linux evdev, web, iOS, Android backends not built; A05s device job pending.",
       "evidence": [
-        "engine/platform/haptics/HapticsApple.mm",
-        "engine/platform/haptics/HapticsAndroid.cpp",
-        "engine/platform/haptics/HapticsWeb.cpp",
-        "engine/platform/haptics/HapticsWin.cpp",
-        "engine/platform/haptics/HapticsLinux.cpp"
+        "docs/evidence/haptic-feedback-mac-88.log.txt",
+        "docs/evidence/haptic-feedback-mac-84.log.txt"
       ]
     },
     "dependencies": {
@@ -173,12 +173,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Passed on the Mac at 46cadf53d6: haptics, haptics_mcp. Not run yet: library_enhanced_input_config (profile haptics), aiverse_gameplay_tests. No tools/agents/evidence.py report (no build in the container).",
+      "note": "All four CTests pass on the Mac (job 88), but no tools/agents/evidence.py report exists (no build in the container); the gate requires that report for PASS.",
       "evidence": [
+        "docs/evidence/haptic-feedback-mac-88.log.txt",
         "docs/evidence/haptic-feedback-mac-84.log.txt",
         "tests/haptics_tests.cpp",
-        "tests/haptics_mcp.py",
-        "tests/libraries/enhanced_input_config_tests.cpp"
+        "tests/haptics_mcp.py"
       ]
     },
     "handoff": {
@@ -187,7 +187,8 @@
       "evidence": [
         "docs/agent-handoffs/haptic-feedback-initial.md",
         "docs/agent-handoffs/haptic-feedback-stage1.md",
-        "docs/agent-handoffs/haptic-feedback-stage2.md"
+        "docs/agent-handoffs/haptic-feedback-stage2.md",
+        "docs/agent-handoffs/haptic-feedback-stage3.md"
       ]
     },
     "documentation": {
