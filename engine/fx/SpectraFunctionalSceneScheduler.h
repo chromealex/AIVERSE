@@ -19,6 +19,7 @@ struct SceneFunctionalAsset {
 };
 struct SceneFunctionalStats {
     size_t tracked=0,inactive=0,invalid=0,candidates=0,visible=0,admitted=0,deferred=0;
+    size_t worldCells=0,visibleCells=0;
     unsigned parts=0,masks=0;
 };
 struct SceneFunctionalPlan {
@@ -50,6 +51,9 @@ inline bool sceneFunctionalOnScreen(float3 lo,float3 hi,const render::mat4& vp){
 }
 class SceneFunctionalScheduler {
 public:
+    SceneFunctionalScheduler()=default;
+    SceneFunctionalScheduler(const SceneFunctionalScheduler&)=delete;
+    SceneFunctionalScheduler& operator=(const SceneFunctionalScheduler&)=delete;
     static constexpr size_t maxSources=4096,maxAssets=256;
     bool registerAsset(const std::string& name,const SceneFunctionalAsset& a){
         if(name.empty()||name.size()>512||!a.valid()||assets_.size()>=maxAssets)return false;
@@ -57,14 +61,16 @@ public:
     }
     bool hasAsset(const std::string& name)const{return assets_.count(name)!=0;}
     void unregisterAsset(const std::string& name){
+        invalidateBounds();
         for(auto it=entries_.begin();it!=entries_.end();)if(it->second.row.effect==name)it=entries_.erase(it);else ++it;
         assets_.erase(name);
     }
-    void clear(){entries_.clear();clock_=0;}
+    void clear(){invalidateBounds();entries_.clear();clock_=0;}
     size_t size()const{return entries_.size();}
     // A complete visible snapshot replaces the previous snapshot atomically.
     // Failed snapshots fail closed rather than retaining hidden/stale sources.
     bool synchronize(const std::vector<SceneFunctionalSource>& rows){
+        invalidateBounds();
         if(rows.size()>maxSources){entries_.clear();return false;}
         std::map<std::string,Entry> next;
         for(const auto& row:rows){
@@ -76,50 +82,61 @@ public:
         }
         entries_=std::move(next);return true;
     }
-    void advance(float dt){if(std::isfinite(dt)&&dt>=0)clock_+=std::min(dt,.1f);}
+    void advance(float dt){if(std::isfinite(dt)&&dt>0){clock_+=std::min(dt,.1f);invalidateBounds();}}
     bool plan(const render::mat4& vp,float3 camera,unsigned width,unsigned height,
               const ScreenQualityPolicy& policy,unsigned steps,unsigned shadows,SceneFunctionalPlan& out)const{
         if(!width||!height||!volume::bounded(camera,1e7f)||!policy.valid()||!steps||steps>128||shadows>8)return false;
-        struct Candidate {const Entry* entry;const SceneFunctionalAsset* asset;float seconds,level;unsigned parts,masks,steps,shadows;bool visible;double score;};
-        std::vector<Candidate> candidates;candidates.reserve(entries_.size());
+        refreshBounds();
+        struct Candidate {const CachedSource* cached;bool visible;double score;float pixels;};
+        std::vector<Candidate> candidates;candidates.reserve(bounds_.size());
         SceneFunctionalPlan next;next.stats.tracked=entries_.size();
-        for(const auto& kv:entries_){
-            const auto& e=kv.second;const auto& asset=assets_.at(e.row.effect);
-            const auto d=placed(e.row,asset.definition);
-            const float seconds=float(std::min(double(kMaxTime),std::max(0.,clock_-e.start)));
-            GpuProgram p;if(!compileGpuProgramContinuous(d,seconds,asset.level,p)){++next.stats.invalid;continue;}
-            if(!p.count){++next.stats.inactive;continue;}
-            const bool visible=sceneFunctionalOnScreen(p.lo,p.hi,vp);
-            const float pixels=projectedVolumePixels(p.lo,p.hi,vp,width,height);
-            float level=asset.level;unsigned selectedSteps=steps,selectedShadows=shadows;
-            if(policy.enabled){
-                ScreenQualityDecision q;
-                if(!chooseScreenQuality(policy,pixels,unsigned(std::ceil(level)),steps,shadows,{},q))return false;
-                level=std::min(level,q.detailLevel);selectedSteps=q.steps;selectedShadows=q.shadowSteps;
-                if(level!=asset.level&&!compileGpuProgramContinuous(d,seconds,level,p)){++next.stats.invalid;continue;}
-                if(!p.count){++next.stats.inactive;continue;}
+        next.stats.inactive=inactive_;next.stats.invalid=invalid_;next.stats.worldCells=cells_.size();
+        for(const auto& item:cells_){
+            const auto& cell=item.second;
+            const bool cellVisible=sceneFunctionalOnScreen(cell.lo,cell.hi,vp);
+            next.stats.visibleCells+=cellVisible;
+            for(size_t id:cell.members){
+                const auto& b=bounds_[id];
+                const bool visible=cellVisible&&sceneFunctionalOnScreen(b.lo,b.hi,vp);
+                const auto delta=(b.lo+b.hi)*.5f-camera;
+                const double distance=std::sqrt(double(render::dot(delta,delta)));
+                // For offscreen candidates the coarse world-space extent/distance
+                // is sufficient to rank reserve shadow contributors.
+                const float pixels=visible?projectedVolumePixels(b.lo,b.hi,vp,width,height):
+                    float(std::min(4096.,double(render::length(b.hi-b.lo))*std::max(width,height)/(1.+distance)));
+                const double score=b.asset->priority*(1.+std::min(double(pixels),4096.))/(1.+.01*distance);
+                candidates.push_back({&b,visible,score,pixels});next.stats.visible+=visible;
             }
-            const auto delta=(p.lo+p.hi)*.5f-camera;
-            const double distance=std::sqrt(double(render::dot(delta,delta)));
-            const double score=asset.priority*(1.+std::min(double(pixels),4096.))/(1.+.01*distance);
-            candidates.push_back({&e,&asset,seconds,level,p.count,p.maskCount,selectedSteps,selectedShadows,visible,score});
-            next.stats.visible+=visible;
         }
         next.stats.candidates=candidates.size();
         std::sort(candidates.begin(),candidates.end(),[](const Candidate& a,const Candidate& b){
             if(a.visible!=b.visible)return a.visible>b.visible;
             if(a.score!=b.score)return a.score>b.score;
-            return a.entry->row.identity<b.entry->row.identity;
+            return a.cached->entry->row.identity<b.cached->entry->row.identity;
         });
         // Never split overlapping media into approximate separately composited
         // batches. Retain all logical sources; report deferred optical sources.
         for(const auto& c:candidates){
-            if(next.count>=kBatchEffects||next.stats.parts+c.parts>kBatchParts||next.stats.masks+c.masks>kBatchMasks){++next.stats.deferred;continue;}
+            if(next.count>=kBatchEffects){++next.stats.deferred;continue;}
+            const auto& b=*c.cached;
+            auto d=placed(b.entry->row,b.asset->definition);
+            float level=b.asset->level;unsigned primary=steps,shadow=shadows,parts=b.parts,masks=b.masks;
+            if(policy.enabled){
+                // Offscreen ranking was approximate; actual admitted LOD uses projection.
+                const float pixels=c.visible?c.pixels:projectedVolumePixels(b.lo,b.hi,vp,width,height);
+                ScreenQualityDecision q;
+                if(!chooseScreenQuality(policy,pixels,unsigned(std::ceil(level)),steps,shadows,{},q))return false;
+                level=std::min(level,q.detailLevel);primary=q.steps;shadow=q.shadowSteps;
+                if(level!=b.asset->level){
+                    GpuProgram p;if(!compileGpuProgramContinuous(d,b.seconds,level,p)){++next.stats.invalid;continue;}
+                    if(!p.count){++next.stats.inactive;continue;}parts=p.count;masks=p.maskCount;
+                }
+            }
+            if(next.stats.parts+parts>kBatchParts||next.stats.masks+masks>kBatchMasks){++next.stats.deferred;continue;}
             const auto i=next.count++;
-            next.definitions[i]=placed(c.entry->row,c.asset->definition);
-            next.seconds[i]=c.seconds;next.levels[i]=c.level;next.filtered[i]=c.asset->filtered;
-            next.identities[i]=c.entry->row.identity;next.stats.parts+=c.parts;next.stats.masks+=c.masks;
-            next.primarySteps=std::max(next.primarySteps,c.steps);next.shadowSteps=std::max(next.shadowSteps,c.shadows);
+            next.definitions[i]=std::move(d);next.seconds[i]=b.seconds;next.levels[i]=level;next.filtered[i]=b.asset->filtered;
+            next.identities[i]=b.entry->row.identity;next.stats.parts+=parts;next.stats.masks+=masks;
+            next.primarySteps=std::max(next.primarySteps,primary);next.shadowSteps=std::max(next.shadowSteps,shadow);
         }
         next.stats.admitted=next.count;out=std::move(next);return true;
     }
@@ -128,6 +145,34 @@ private:
     static Definition placed(const SceneFunctionalSource& row,const Definition& base){
         auto d=base;d.origin=row.anchor+base.origin*row.scale;d.drift=base.drift*row.scale;d.scale=base.scale*row.scale;return d;
     }
+    struct CachedSource {const Entry* entry;const SceneFunctionalAsset* asset;float seconds;float3 lo,hi;unsigned parts,masks;};
+    struct WorldCell {float3 lo{},hi{};std::vector<size_t> members;};
+    void invalidateBounds(){dirty_=true;bounds_.clear();cells_.clear();}
+    // Owner-thread only. Store compact bounds rather than an entire packed
+    // program for every instance. Reused across camera plans until next sync/tick.
+    void refreshBounds()const{
+        if(!dirty_)return;
+        bounds_.clear();cells_.clear();inactive_=invalid_=0;bounds_.reserve(entries_.size());
+        for(const auto& item:entries_){
+            const auto& e=item.second;const auto& a=assets_.at(e.row.effect);
+            const auto d=placed(e.row,a.definition);
+            const float seconds=float(std::min(double(kMaxTime),std::max(0.,clock_-e.start)));
+            GpuProgram p;if(!compileGpuProgramContinuous(d,seconds,a.level,p)){++invalid_;continue;}
+            if(!p.count){++inactive_;continue;}
+            const auto center=(p.lo+p.hi)*.5f;
+            const std::array<int,3> key{int(std::floor(center.x/32)),int(std::floor(center.y/32)),int(std::floor(center.z/32))};
+            auto& cell=cells_[key];
+            if(cell.members.empty()){cell.lo=p.lo;cell.hi=p.hi;}
+            else{cell.lo=render::min3(cell.lo,p.lo);cell.hi=render::max3(cell.hi,p.hi);}
+            cell.members.push_back(bounds_.size());
+            bounds_.push_back({&e,&a,seconds,p.lo,p.hi,p.count,p.maskCount});
+        }
+        dirty_=false;
+    }
+    mutable bool dirty_=true;
+    mutable size_t inactive_=0,invalid_=0;
+    mutable std::vector<CachedSource> bounds_;
+    mutable std::map<std::array<int,3>,WorldCell> cells_;
     std::map<std::string,SceneFunctionalAsset> assets_;
     std::map<std::string,Entry> entries_;double clock_=0;
 };
