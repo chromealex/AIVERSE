@@ -2402,6 +2402,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             hybridAoFrame_.consumed&&hybridAoFrame_.published&&hybridAoFrame_.staticSceneRevision&&
             !hybridAoFrame_.rejected&&lensModelSnapshot_.dropped()==0&&
             !worldScene_&&!cavernsVisual_&&!planet();
+        fx_.retainVolumeViews(lensCameras_.host().entities());
         const auto result=lensCameras_.renderPrepared(
             lensModelSnapshot_,visualId,float(dt),
             [&](const render::CameraModelSnapshot& snapshot,
@@ -2429,6 +2430,11 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 // into each camera's still-open draw pass. No FX tick/event.
                 fx_.renderPrepared(camera.camera,renderer.viewProj(),
                                    width,height,renderer.lighting,&renderer);
+                // The prepared source snapshot belongs to the primary visibility
+                // audience. Only unrestricted LENS views may reuse it.
+                if(camera.visibilityMask==UINT32_MAX)
+                    if(auto* post=lensCameras_.host().postFx().prismaForView(camera.entity))
+                        fx_.contributeVolumes(*post,camera.entity.packed());
             },secondaryAoCoverage);
         if(std::getenv("AIVERSE_LENS_LOG") && !result.diagnostics.empty())
             std::fprintf(stderr,"[lens] submitted=%zu skipped=%zu diagnostics=%zu\n",
