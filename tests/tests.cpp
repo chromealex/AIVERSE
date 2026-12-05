@@ -14153,6 +14153,36 @@ TEST(mesh_builder_upload_releases_unpublished_vertex_buffer_on_index_failure) {
     dev.destroyBuffer(mesh.ib);
 }
 
+TEST(terrain_map_water_authored_level_is_atomic_and_clears_on_switch) {
+    fogfaulttest::Device dev;
+    game::Rules rules=skirmishRules();
+    game::TerrainRenderer terrain;
+    const render::FileReader missing=[](const std::string&,std::string&){return false;};
+    terrain.init(dev,rules,missing,"");
+    game::MapGrid grid;
+    grid.init(4,4);
+    for(auto& f:grid.flags)f=game::kCellGround;
+    const auto map=Json::parse(R"({"terrainWaterSource":"nereidWater","nereidWater":{"surfaces":[
+        {"id":1,"kind":"lake","shape":"box","center":[2,0,2],"halfExtents":[2,2],
+         "surfaceY":1.25,"bottomY":-0.5}]}})");
+    terrain.setMapWater(map);
+    CHECK(terrain.build(dev,grid,false));
+    auto published=terrain.nereidWaterManifest();
+    CHECK(published && (*published)["nereidWater"]["surfaces"][size_t(0)]["surfaceY"].toDouble()==1.25);
+    auto stale=terrain.prepareMap(dev,grid,false);
+    terrain.setMapWater(Json::object());
+    CHECK(!terrain.commitMap(stale));
+    CHECK(terrain.nereidWaterManifest()==published);
+    CHECK(terrain.build(dev,grid,false));
+    CHECK(!terrain.nereidWaterManifest());
+    terrain.setMapWater(map);
+    auto next=terrain.prepareMap(dev,grid,false);
+    CHECK(next && terrain.commitMap(next));
+    CHECK(terrain.nereidWaterManifest()!=nullptr);
+    stale.reset();
+    terrain.shutdown(dev);
+}
+
 TEST(terrain_chunk_rebuild_preserves_old_gpu_mesh_on_index_failure) {
     fogfaulttest::Device dev;
     game::Rules rules=skirmishRules();

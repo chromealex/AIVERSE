@@ -4569,3 +4569,97 @@ Compare production GLSL before and after the six-term change in an offscreen GLE
 ## 2026-12-04 • Final APK repeats
 
 Compared to the published branch, the final candidate retains only low-quality trace exclusion and constant indexing of all six terms. Two runs on Galaxy A05s returned 15.2/15.3/15.2 and 14.9/14.9/14.9 fps in the last three five-second windows. The first launch included compilation stalls and the first window was 1.2 fps. Removed test APK. The original game data and Java payload match. Keep the roadmap in progress. Test files tests/render/nereid_gles_parity.cpp and tests/render/sun_shadow_slope_glsl_test.cpp. No new render backend, settings, mesh or ABI.
+
+## 2026-12-04 • Fragment timing harness (pending device run)
+
+Source bea4ef96bf79a68c3bb394266149bbf1c44dee3d, branch codex/nereid-fragment-profile-dec04, based on e171e29dcbd07ed2e21d6877d579ba1faf78cbf7. Existing opt-in GLES parity executable now has --profile with 60 synchronized-wall-time rows across coverage, optics, wakes, local current and shader encoding/comparison modes. No production code change; no device timing or Mac quick run. See [stage handoff](../agent-handoffs/nereid-fragment-profile-2026-12-04.md) for reproduction and limits. Next execute on the device and separately measure the live opaque capture.
+
+## 2026-12-04 • Capture CPU attribution and redundant flow queries
+
+Source abd0c7dcf959b427ed68fae927a75ca66efd077e on codex/nereid-fragment-profile-dec04. Added CPU-only section timings for opaque capture and transparent mesh submission, kept GPU encoder labels stable, and bypassed per-tile CPU current sampling when a matching flow texture supplies hydraulic XYZ. Retained fallback sampling and noise scale. Extracted Python aggregation and isolated C++ policy with stub graphics/math types passed; full engine build, CTest, GPU parity and performance not run. See [stage handoff](../agent-handoffs/nereid-capture-flow-2026-12-04.md). Roadmap stays in progress; next validate actual rendering and measure capture GPU cost.
+
+## 2026-12-04 • Controlled opaque capture experiment
+
+Implementation cc52d2c3deec85822cda0ee37aef68158e48236c. Added a renderbench-only opt-in flag and per-frame water draw/skip counters; dry, capture-only and full water runs validate actual paths. No change to production render quality or shader. Copied Python counter-validation self-test passed. Native build, full script, GPU and Mac gate not run. See [stage handoff](../agent-handoffs/nereid-capture-control-2026-12-04.md). Whole-frame comparisons are indicative, not per-pass GPU timestamps; keep roadmap open.
+
+## 2026-12-04 • Conservative per-view ring range culling
+
+Source ee59906c506e2fb06cb43607d732dacce48ef533. Exact indexed bounds are cached on resident infinite ring uploads, forwarded by value through LENS geometry capture/replay and checked only in the main translucent pass against the current camera. The shared clipmap homogeneous test is reused. Capture demand and reflection selection remain unchanged; outer whole-ring ranges may remain visible. Isolated copied CPU math (stub mat4, ASan/UBSan, 100000 randomized boxes) and nine copied Python counter checks passed. Engine build, CTest, GPU A/B and Mac gate not run. See [stage handoff](../agent-handoffs/nereid-range-culling-2026-12-04.md). Roadmap stays in progress.
+
+## 2026-12-04 • Outer ring sectors
+
+Source a6cba760ac7ce735bfdc7e0ae71b148b5f67859a. Tiled outer ocean rings partition into four strips sharing the original whole-ring ripple/wind/flow sample. Grid=1 remains a single draw. Exact resident indexed bounds are reused per camera; reactive mask replays actual index ranges rather than repeating the entire mesh per tile. Copied sector emitter isolated C++20 ASan/UBSan: 135 combinations plus budget rejection PASS, including 1e8 m origin. Default 6 km: 6689 vertices, 13248 triangles, 44 submitted ranges, 23 material sample groups. Full engine, CTest, GPU parity/performance and Mac quick not run. See [stage handoff](../agent-handoffs/nereid-ring-sectors-2026-12-04.md). Roadmap stays in progress.
+
+## 2026-12-04 • Adjacent visible range batching
+
+Source 8327e8e874b26b39cb1537b978b0cdfc859ff457. Main translucent NEREID pass coalesces consecutive surviving indexed ranges with exact state/lease compatibility; no gaps filled, no packet mutation. Stats retain source ranges and additionally report encoded draw/triangle counts; debug IDs bypass batching. Isolated copied header C++20 ASan/UBSan: 100000 randomized interval comparisons (41822 valid), five fixed interval and 12 state/lease checks PASS; copied Python A/B validator PASS. Native engine build, CTest, full script, GPU image parity and Mac gate not run. See [stage handoff](../agent-handoffs/nereid-range-batching-2026-12-04.md). Roadmap stays in progress.
+
+## 2026-12-04 • Experimental mobile screen-space wave LOD
+
+Source a44d76e26a2af32cb45e264a85fd9345e5768aa1. Explicit AIVERSE_NEREID_WAVE_LOD=1 requests GLES low-shadow ring-wave filtering, default unchanged. Shared legacy GLSL expansion and MSL verified byte-identical; numerical sweep of 10001 footprint values and 21 isolated GLSL gradient readback comparisons on actual Mesa EGL/llvmpipe passed. Near/unmarked exact; distant marked changes expected. Full production lit shader, physical device, performance and Mac gate not run. See [stage handoff](../agent-handoffs/nereid-wave-lod-2026-12-04.md). Roadmap stays in progress.
+
+## 2026-12-04 • Automatic Shader LOD policy (user requirement)
+
+Canonical NEREID skill now requires automatic GPU-tier and per-camera screen-space wave detail selection, diagnostic-only overrides, fallback and real-device acceptance before default promotion. Current GLES candidate remains opt-in; no runtime change in this documentation stage. See [policy handoff](../agent-handoffs/nereid-auto-wave-lod-policy-2026-12-04.md).
+
+## 2026-12-04 • Automatic wave LOD selection
+
+Source b6126187309f7915615f0f2a3d0762621e27d27f. Auto/ForceOn/ForceOff uses shared weak-GPU classification, exact native device approval entries and existing runtime quality gates. Approval table intentionally empty pending native evidence. Separate reason/requested/status/active telemetry added. Copied C++20 policy harness with UBSan passed 64 decisions, 256 status combinations, 9 parser and 5 device/approval checks. Actual repository build, CTest, catalog and GPU/Mac gates not run. See [stage handoff](../agent-handoffs/nereid-auto-wave-lod-selection-2026-12-04.md). Roadmap stays in progress.
+
+## 2026-12-04 • Adaptive optics LOD
+
+Source 24e3a9b35fcedd54e856b60a1535006a0ca3ed5b. Independent optics candidate attenuates contact-wake probes, foam breakup and refraction distortion by per-view screen footprint; reuses undistorted depth at zero distortion. Core optical absorption, shoreline coverage, planar reflection and Metal unchanged. Shared mobile program attempts combined, wave-only, optics-only and full fallback as permitted by independent and combined approval gates; all approval lists empty. Isolated checks: 64 fallback and 32 combined gate combinations UBSan, 20001 weights, 72 software EGL readback pairs (60 unchanged, 12 expected distant differences, all isolated shore masks and cache equivalence) PASS. Full engine, CTest, full-lit shader, physical device, Mac quick and compliance not run. See [stage handoff](../agent-handoffs/nereid-optics-lod-2026-12-04.md).
+
+## 2026-12-04 • Full-resolution adaptive scene capture
+
+Source a0b197dac26fe7d34728a5ba38c7238de61de78f. Independently gated GLES Low native color+depth transfer retains full current-view resolution, with fullscreen fallback; optional conservative invisible-water capture demand rejection. GL texture metadata reports actual samples and renderbuffer readability. Six isolated Mesa GLES transfers (three sizes, RGBA8/RGBA16F and Depth24) preserved color bytes and sampled depth bits. Copied C++20 UBSan policy PASS: 64 device decisions, 16 range policies, 256 masks; copied Python A/B validators PASS. Full RHI/renderer build, native final-scene parity, CTest, physical FPS and Mac gate not run. Auto approval list empty. See [stage handoff](../agent-handoffs/nereid-adaptive-capture-2026-12-04.md). Roadmap stays in progress.
+
+
+## 2026-12-05 • Adaptive water governor acceptance checkpoint
+
+Code 56d9cf4b7aaab4a61ed78a7aac1648289a731237. GitHub standalone policy run [47434300973](https://github.com/chromealex/AIVERSE/actions/runs/47434300973) PASS: C++20 warnings-as-errors, UBSan, governor/ordered timing/transition/ripple/reflection policy and synthetic Python audit. Native GLES run [47434300851](https://github.com/chromealex/AIVERSE/actions/runs/47434300851) in progress at inspection; earlier superseded runs cancelled. No physical GPU, Metal or merged Mac acceptance claimed. Reconciled existing feature manifest changed-path coverage, left roadmap and full gates open. See [checkpoint](../agent-handoffs/nereid-governor-acceptance-2026-12-05.md). Documentation only; no native CI restart requested.
+
+
+## 2026-12-05 • Governor native acceptance and HDR replay parity
+
+Native CI 47436527736 on d3eae93b: 18/19 CTest, all builds and scripted fade capture PASS; HDR LENS same-camera parity FAIL. Platform timing candidate 11664327 standalone run 47436922613 PASS. Candidate fixes deterministic PRISMA sampling for captures and adds ordinary host evidence gate, preserves exact parity assertions. Native rerun, Metal and merged-tree Mac quick gate pending. [Stage handoff](../agent-handoffs/nereid-governor-hdr-parity-2026-12-05.md).
+
+
+## 2026-12-05 • Exact GLES restore candidate
+
+Full-cycle native run 47485164712 on c36ff5ae: 36/36 capture samples, zero endpoint/recovery mean RGB difference, 48/48 actual timing submissions PASS; CTest 18/19, remaining HDR native/shader parity FAIL. Candidate uses exact same-size GLES color/depth pixel fetch in production shader and replaces the separate fallback test shader. Strict equality retained. Native rerun required; [handoff](../agent-handoffs/nereid-hdr-exact-restore-2026-12-05.md).
+
+
+## 2026-12-05 • Native GLES acceptance
+
+Source fd50b6e1, CI 47487373072: all 19 CTest, six exact transfer/restore cases, HDR LENS/PRISMA final RGB parity, 36/36 visual frames and 48/48 live measurements PASS. Restored endpoint MAE zero. Metal strict gate 4e991366 standalone CI PASS only; actual Metal, physical GPU timings, merged Mac quick gate pending. [Acceptance handoff](../agent-handoffs/nereid-governor-gles-accepted-2026-12-05.md).
+
+## Flat map water selection • 2026-12-04
+
+Head c2994521c4db17ce34ac589342699f328395df2c
+
+- docs/agent-handoffs/flat-nereid-map-initial.md
+- docs/devlog/systems.json
+- docs/features/warcraft3-world.json
+- docs/nereid/legacy-water-migration.md
+- docs/ru/warcraft3-import.md
+- docs/warcraft3-import.md
+- engine/view/game/GameTerrain.cpp
+- engine/view/game/GameTerrainRender.cpp
+- engine/view/game/GameTerrainRender.h
+- engine/view/game/GameWaterNereid.h
+- tests/game_water_nereid_test.cpp
+- tests/tools/test_warcraft3_native_world.py
+- tools/importers/warcraft3/native_world.py
+
+terrainWaterSource=nereidWater selects the validated map block in GameView::setTerrainDetail(Json), including both staged rebuild paths. Old maps keep cell layout. No changes to simulation or origins. Mac clang++ C++20 x86_64 linked game_water_nereid_test with existing debug libraries and passed, GameTerrain.cpp and GameTerrainRender.cpp passed syntax checks, 29 importer unittests passed. The ongoing quick suite predates this change. Next verify installation, gameplay rendering and repeat merged quick.
+
+## Installation and publication coverage • 2026-12-04
+
+Head 450be52793feedfae5c7a6060aec265f38d5747f
+
+- docs/features/warcraft3-world.json
+- tests/tests.cpp
+- tests/tools/test_warcraft3_native_world.py
+
+Python unittest discovery test_warcraft3*.py passed 30/30 including strict binding, plan, install and reopening a registered 4 by 5 map. New native terrain publication case awaits rebuild of aiverse_tests after the current Mac quick. Tests and manifest only, no compatibility change. Next run terrain_map_water_authored_level_is_atomic_and_clears_on_switch.

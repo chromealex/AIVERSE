@@ -139,3 +139,41 @@
 .studio-panel-human_creator .hc-mh{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0}
 .studio-panel-human_creator .hc-mh div{display:flex;flex-direction:column;align-items:center;padding:6px 4px;border:1px solid var(--au-line);border-radius:var(--au-radius-md)}
 .studio-panel-human_creator .hc-mh b{font-size:14px}.studio-panel-human_creator .hc-mh span{font-size:10.5px;color:var(--au-text-muted);text-align:center}
+
+/* A preset crops the inner 75% of the preview. Give the face space for a 256 px card. */
+.studio-panel-human_creator .character-page > .character-viewport .asset-native-surface {
+  height: clamp(260px, 48vh, 460px);
+}
+@container studio-page (min-width: 680px) {
+  .studio-panel-human_creator .character-page > .character-viewport .asset-native-surface {
+    height: clamp(350px, 64vh, 720px);
+  }
+}
+
+.studio-panel-human_creator .hc-skin-tones {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(26px, 1fr));
+  gap: 8px;
+}
+.studio-panel-human_creator .hc-skin-tones button {
+  min-height: 28px;
+  border-radius: var(--au-radius-sm);
+  border: 1px solid var(--au-line);
+  cursor: pointer;
+}
+.studio-panel-human_creator .hc-skin-tones button[aria-pressed=true] {
+  outline: 2px solid var(--au-accent);
+  outline-offset: 2px;
+}
+
+/* A standalone WKWebView reaches under the macOS window controls.
+   The main Studio shell already reserves that area in its titlebar. */
+.studio-panel-human_creator[data-mac-window]:not(.compact-shell:has(> .titlebar) *) > .au-panel__header {
+  padding-left: 88px;
+}
+@container (max-width: 440px) {
+  .studio-panel-human_creator[data-mac-window]:not(.compact-shell:has(> .titlebar) *) > .au-panel__header {
+    padding-left: var(--page-gutter, var(--au-space-3));
+    padding-top: 44px;
+  }
+}

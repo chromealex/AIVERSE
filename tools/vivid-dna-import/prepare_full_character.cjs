@@ -109,8 +109,7 @@ const {createRequire} = require('node:module');
       const original=mat.getName().replace(/__coverage_core$/,'');
       const spec=mapping.materials.find(m=>m.material_name===original);
       if(!spec)continue;
-      const role=spec.kind==='skin'?'skin':spec.kind==='hair'?'hair':spec.kind==='cloth'?'cloth':
-        spec.face_slot==='eyelashes'?'lashes':spec.params.eye_pole_uv?'eyes':null;
+      const role=require('./bake_materials.cjs').appearanceRole(spec);
       if(role)materials[mat.getName()]=role;
     }
     fs.writeFileSync(path.join(destination,'appearance.json'),JSON.stringify({version:1,values:{},materials},null,2));

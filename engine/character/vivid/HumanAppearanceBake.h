@@ -4,12 +4,12 @@
 namespace aiverse::vivid::detail {
 using Pixel=std::array<float,4>;
 struct BakeGraph {
- enum Op { Constant,Input,Uv,Alpha,Red,Green,Multiply,Add,Subtract,Mix,Dot,Noise,Smooth,Step,Fract,Clamp,Range,Length,SetAlpha };
+ enum Op { Constant,Input,Uv,Alpha,Red,Green,Blue,Multiply,Divide,Add,Subtract,Mix,Dot,Noise,Smooth,Step,Fract,Clamp,Range,Length,SetAlpha };
  struct Instruction {Op op;int a=0,b=0,c=0;Pixel value{};};
  std::vector<Instruction> code;
  int output=0;
  BakeGraph(const Json& graph) {
-  const std::map<std::string,Op> ops={{"constant",Constant},{"input",Input},{"uv",Uv},{"alpha",Alpha},{"red",Red},{"green",Green},{"multiply",Multiply},{"add",Add},{"subtract",Subtract},{"mix",Mix},{"dot3",Dot},{"gradientNoise",Noise},{"smoothstep",Smooth},{"step",Step},{"fract",Fract},{"clamp",Clamp},{"clampRange",Range},{"length3",Length},{"setAlpha",SetAlpha}};
+  const std::map<std::string,Op> ops={{"constant",Constant},{"input",Input},{"uv",Uv},{"alpha",Alpha},{"red",Red},{"green",Green},{"blue",Blue},{"multiply",Multiply},{"divide",Divide},{"add",Add},{"subtract",Subtract},{"mix",Mix},{"dot3",Dot},{"gradientNoise",Noise},{"smoothstep",Smooth},{"step",Step},{"fract",Fract},{"clamp",Clamp},{"clampRange",Range},{"length3",Length},{"setAlpha",SetAlpha}};
   std::map<std::string,int> ids;
   for(const auto& n:graph["nodes"].items()) {
    auto found=ops.find(n.getStr("op"));if(found==ops.end())throw std::runtime_error("Appearance bake: unsupported operation");
@@ -19,12 +19,12 @@ struct BakeGraph {
    if(i.op==Constant)for(int k=0;k<4;++k)i.value[k]=float(n["value"].isNumber()?n["value"].toDouble():n["value"][size_t(k)].toDouble());
    ids.emplace(n.getStr("id"),int(code.size()));code.push_back(i);
   }
-  if(code.empty()||code.size()>128)throw std::runtime_error("Appearance bake DAG budget");
+  if(code.empty()||code.size()>192)throw std::runtime_error("Appearance bake DAG budget");
   output=ids.at(graph["outputs"].getStr("color"));
  }
  static float fract(float x){return x-std::floor(x);}
  Pixel evaluate(Pixel input,float u,float v) const {
-  std::array<Pixel,128> values{};
+  std::array<Pixel,192> values{};
   for(size_t idx=0;idx<code.size();++idx) {
    const auto& i=code[idx];const auto a=values[i.a],b=values[i.b],c=values[i.c];Pixel r{};
    float scalar=0;
@@ -37,7 +37,9 @@ struct BakeGraph {
    else if(i.op==Length)scalar=std::sqrt(a[0]*a[0]+a[1]*a[1]+a[2]*a[2]);
    for(int k=0;k<4;++k)switch(i.op) {
     case Constant:r[k]=i.value[k];break;case Input:r[k]=input[k];break;case Uv:r[k]=k==0?u:k==1?v:k==3?1:0;break;
-    case Alpha:r[k]=a[3];break;case Red:r[k]=a[0];break;case Green:r[k]=a[1];break;
+    case Alpha:r[k]=a[3];break;case Red:r[k]=a[0];break;case Green:r[k]=a[1];break;case Blue:r[k]=a[2];break;
+    // Match ShaderGraphNodes safe division, including negative tiny divisors.
+    case Divide:r[k]=a[k]/((b[k]<0?-1.f:1.f)*std::max(std::abs(b[k]),.00001f));break;
     case Multiply:r[k]=a[k]*b[k];break;case Add:r[k]=a[k]+b[k];break;case Subtract:r[k]=a[k]-b[k];break;
     case Mix:r[k]=a[k]+(b[k]-a[k])*c[k];break;case Dot:case Noise:case Length:r[k]=scalar;break;
     case Smooth:{const float t=std::clamp((c[k]-a[k])/std::max(b[k]-a[k],1e-8f),0.f,1.f);r[k]=t*t*(3-2*t);break;}
@@ -69,7 +71,7 @@ inline void bakeMaterial(render::Model& model,render::Material& material,const J
  }
  const int index=int(model.images.size());model.images.push_back(std::move(out));
  render::setImportedMaterialImage(material,&render::Material::baseTex,index);
- render::setImportedMaterialImage(material,&render::Material::mrTex,-1);
+ if(graph["outputs"].has("roughness"))render::setImportedMaterialImage(material,&render::Material::mrTex,-1);
  material.baseColor={1,1,1,1};material.shaderGraph.reset();
  for(auto& slot:material.graphTextures)slot=-1;
 }

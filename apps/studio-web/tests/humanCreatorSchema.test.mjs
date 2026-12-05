@@ -86,3 +86,163 @@ test('age control is neutral at 30 and greys and roughens with age',async()=>{
  assert.ok(ageLook(70)['hair.gray']>.7&&ageLook(70)['skin.roughness']>.75);
  assert.ok(Math.abs(lookAge(ageLook(70))-70)<=2);
 });
+
+test('portrait age survives variations, manual gray and look blending',async()=>{
+ const {randomLook,ageLook,lookAge,blendLooks}=await import('../src/panels/humanCreatorSchema.ts');
+ for(const seed of [0,.1,.5,.99]){
+  const young=randomLook(ageLook(34),[],()=>seed),old=randomLook(ageLook(70),[],()=>seed);
+  assert.equal(lookAge(young),34);assert.equal(lookAge(old),70);
+  assert.ok(young['hair.gray']<.03&&old['hair.gray']>.65);
+ }
+ const fixed={...ageLook(34),'portrait.lockGray':1,'hair.gray':.7518,'brows.gray':.2};
+ assert.equal(ageLook(70,fixed)['hair.gray'],.7518);
+ const next=randomLook(fixed,[],()=>.35);
+ assert.equal(next['hair.gray'],.7518);assert.equal(next['brows.gray'],.2);assert.equal(lookAge(next),34);
+ const a={version:1,values:fixed,materials:{},hairstyle:'abcdef0123456789abcdef0123456789'};
+ const b={version:1,values:{},materials:{}};
+ assert.equal(blendLooks(a,b,.1,[]).hairstyle,a.hairstyle);assert.equal(blendLooks(a,b,.9,[]).hairstyle,undefined);
+});
+
+import {mergeFaceRegion,presetFace,resetFaceRegion} from '../src/panels/humanCreatorSchema.ts';
+test('shape presets preserve portable v1 faces and respect the model binding and explicit neutral',()=>{
+ const face={version:1,meshes:['Head'],values:{noseTip:.02},landmarks:[]};
+ assert.equal(presetFace({look:{}},'a',face),face);
+ assert.equal(presetFace({modelGuid:'a',face:null},'a',face),null);
+ assert.equal(presetFace({modelGuid:'a',face},'a',null),face);
+ assert.throws(()=>presetFace({modelGuid:'b',face},'a',null));
+});
+test('resetting nose preserves sculpt and jaw without mutating history',()=>{
+ const face={values:{noseTip:.02,noseBridge:.03,chinWidth:.1},landmarks:[{}],meshes:['Head']};
+ const next=resetFaceRegion(face,'Нос');
+ assert.deepEqual(next.values,{chinWidth:.1});
+ assert.equal(next.landmarks,face.landmarks);
+ assert.equal(face.values.noseTip,.02);
+});
+
+test('local blending applies only the chosen zone, including neutral weights',()=>{
+ const before={chinWidth:.12,noseTip:.02,browHeight:.04};
+ assert.deepEqual(mergeFaceRegion(before,{noseBridge:.03,chinWidth:-.07},'Нос'),
+   {chinWidth:.12,browHeight:.04,noseBridge:.03});
+ assert.equal(before.noseTip,.02);
+});
+
+import * as skin from '../src/panels/humanCreatorSchema.ts';
+test('skin variants retain complexion and do not repeat before wrapping',()=>{
+ const values={'skinGen.seed':0,'skinGen.amount':.37,'skinGen.tone':.6};
+ const seen=new Set();
+ for(let i=0;i<65536;i++){
+   const patch=skin.nextSkinPattern(values);
+   assert.equal(patch['skinGen.amount'],.37);
+   assert.equal(patch['skinGen.tone'],undefined);
+   values['skinGen.seed']=patch['skinGen.seed'];
+   seen.add(values['skinGen.seed']);
+ }
+ assert.equal(seen.size,65536);
+ assert.equal(values['skinGen.seed'],0);
+ assert.equal(skin.skinFinish('Матовая',0)['skinGen.amount'],.65);
+ assert.equal(skin.skinFinish('С веснушками',.9)['skinGen.seed'],undefined);
+ assert.equal(skin.randomLook(values,['skin'])['skinGen.seed'],0);
+});
+test('blending two skin patterns chooses a discrete seed',()=>{
+ const a={values:{'skinGen.seed':7},materials:{}},b={values:{'skinGen.seed':18},materials:{}};
+ const fields=[{key:'skinGen.seed',initial:1,min:0,max:65535}];
+ assert.equal(skin.blendLooks(a,b,.49,fields).values['skinGen.seed'],7);
+ assert.equal(skin.blendLooks(a,b,.51,fields).values['skinGen.seed'],18);
+});
+
+import {portraits,blendPortrait} from '../src/panels/humanPortraitPresets.ts';
+test('portrait library keeps sculpt, age, body and model links and respects independent locks',()=>{
+ const look={version:1,materials:{Face:'skin'},hairstyle:'abc',values:{'portrait.age':61,'body.height':1.1,'skinGen.seed':77,'hair.gray':.5}};
+ const face={version:1,meshes:['Head'],landmarks:[{}],values:{jawWidth:.02}};
+ assert.equal(new Set(portraits.map(p=>p.name)).size,14);
+ assert.equal(new Set(portraits.map(p=>p.region)).size,7);
+ for(const p of portraits){
+   const schema=Object.keys({...p.skin,...p.hair,...p.iris}).map(key=>({key,initial:0}));
+   const faceSchema=Object.keys({...face.values,...p.face}).map(key=>({key,min:-1,max:1}));
+   const info={schema,faceSchema};
+   const full=blendPortrait(p,look,face,info,[],1);
+   assert.deepEqual(full.face.values,p.face);
+   assert.equal(full.face.landmarks,face.landmarks);
+   assert.equal(full.look.hairstyle,look.hairstyle);
+   assert.equal(full.look.values['body.height'],1.1);
+   assert.equal(full.look.values['portrait.age'],61);
+   assert.equal(full.look.values['hair.gray'],.5);
+   assert.equal(full.look.values['eyes.irisB'],p.iris['eyes.irisB']);
+   assert.equal(full.look.values['hair.melanin'],p.hair['hair.melanin']);
+   assert.equal(blendPortrait(p,look,face,info,[],.4).look.values['skinGen.seed'],77);
+   for(const [part,patch] of [['skin',p.skin],['eyes',p.iris],['hair',p.hair]]){
+     const locked=blendPortrait(p,look,face,info,[part],1);
+     for(const k of Object.keys(patch))assert.equal(locked.look.values[k],look.values[k]);
+   }
+   assert.equal(blendPortrait(p,look,null,info,['face'],1).face,null);
+   assert.throws(()=>blendPortrait(p,look,null,info,[],1));
+   assert.throws(()=>blendPortrait(p,look,face,info,[],NaN));
+ }
+});
+
+import {headFamilies,headRecipe,refreshPortraitLook} from '../src/panels/headLibrary.ts';
+test('head geometry blends stay in one topology and use named targets',()=>{
+ assert.equal(Object.values(headFamilies).flatMap(Object.keys).length,14);
+ const r=headRecipe('Female','iris','ama',.25,'clay');
+ assert.deepEqual(r.face.identities,{iris:.75,ama:.25});
+ assert.deepEqual(r.look.materials,{});
+ assert.equal(r.path,'VividHeads/Female/clay.gltf');
+ assert.deepEqual(headRecipe('Male','ren','ren',.5,'short').face.identities,{ren:1});
+ assert.throws(()=>headRecipe('Male','ren','iris',.5,'short'));
+ assert.throws(()=>headRecipe('Female','iris','ama',NaN,'clay'));
+ assert.equal(headRecipe('Male','luca','ren',.5,'bare').look.materials.Hair,undefined);
+});
+
+test('refresh binds missing mouth roles without overwriting artist choices',()=>{
+ const actor=headRecipe('Female','iris','ama',0,'waves',true).look;
+ const old={version:1,materials:{Teeth:'oral'},values:{'mouth.enamel':.68,'mouth.wetness':.82}};
+ const updated=refreshPortraitLook(old,actor);
+ assert.deepEqual(updated.materials,{Teeth:'oral',Tongue:'oral'});
+ assert.equal(updated.values['mouth.enamel'],.68);
+ assert.equal(updated.values['mouth.wetness'],.82);
+ assert.deepEqual(old.materials,{Teeth:'oral'});
+ assert.deepEqual(refreshPortraitLook(old,headRecipe('Male','ren','ren',0,'bare').look).materials,old.materials);
+});
+
+test('oral controls target only textured actors with mouth geometry',()=>{
+ for(const actor of [false,true])for(const style of ['clay','bare','waves','bob','long','short','curls']){
+   const {look}=headRecipe('Male','ren','luca',.5,style,actor);
+   const bound=actor && style!=='clay';
+   assert.equal(look.materials.Teeth,bound?'teeth':undefined);
+   assert.equal(look.materials.Tongue,bound?'oral':undefined);
+ }
+});
+
+test('clothed actors use the same identities, their own rig and authored eye atlas',()=>{
+ const a=headRecipe('Female','iris','ama',.5,'waves',true);
+ assert.equal(a.path,'VividActors/Female/iris-waves.gltf');
+ assert.deepEqual(a.face.identities,{iris:.5,ama:.5});
+ assert.equal(a.look.materials.Outfit,'cloth');
+ assert.equal(a.look.materials.Eyes,'eyes');
+ assert.equal(a.look.values['eyes.bakedIris'],0);
+ assert.ok(a.look.values['eyes.pupilSize'] < a.look.values['eyes.irisSize']);
+ assert.ok(a.look.values['eyes.irisB'] > a.look.values['eyes.irisR']);
+ const other=headRecipe('Female','ama','iris',0,'bare');
+ assert.equal(other.look.materials.Eyes,'eyes');
+ assert.ok(other.look.values['brows.coverage'] > a.look.values['brows.coverage']);
+ assert.ok(other.look.values['brows.melanin'] > a.look.values['brows.melanin']);
+ assert.equal(a.look.values['lashes.coverage'],.78);
+ assert.ok(other.look.values['eyes.irisB'] < other.look.values['eyes.irisR']);
+ assert.equal(a.look.values['eyes.centerV'],.703);
+ assert.equal(a.look.values['hair.diffuseDetail'],.9);
+ assert.equal(a.look.values['skin.normal'],1.1);
+ assert.equal(a.look.values['hair.shineWidth'],.32);
+ assert.equal(a.look.values['hair.shine'],.15);
+ assert.ok(a.look.values['eyes.pupilSize'] < .4*a.look.values['eyes.irisSize']);
+ assert.ok(a.look.values['eyes.scleraLightness'] >= .5 && a.look.values['eyes.redness'] > .15);
+ assert.ok(a.look.values['eyes.tearFilm'] < .55 && a.look.values['eyes.roughness'] >= .3);
+ const bust=headRecipe('Female','iris','ama',.5,'bare');
+ for(const key of ['skin.complexion','skin.vividLips','skin.normal','skin.scatterMm','eyes.lidShadow','brows.fibreDetail']){
+   assert.ok(bust.look.values[key]>0);
+   assert.equal(bust.look.values[key],a.look.values[key]);
+ }
+ assert.deepEqual(headRecipe('Female','iris','ama',0,'clay',true).look.values,{});
+ assert.equal(headRecipe('Male','ren','luca',0,'clay',true).look.materials.Skin,undefined);
+ assert.equal(headRecipe('Female','iris','ama',0,'bare').look.materials.Outfit,undefined);
+});
+

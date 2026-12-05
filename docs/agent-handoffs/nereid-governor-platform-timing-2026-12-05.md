@@ -1,0 +1,9 @@
+# NEREID platform-owned frame timing — 2026-12-05
+
+Base d3eae93b0f6cdb57ddaddcd0ded6272955b38f1a. Candidate branch codex/nereid-governor-platform-timing-dec05; main NEREID branch remains unchanged while native run 47436527736 on d3eae93b0f6cdb57ddaddcd0ded6272955b38f1a completes. Standalone run 47436527850 on that base passed; no assertion of candidate CI yet.
+
+Root cause from source inspection: renderbench main sets ownsFrame=false because platform::run wraps the draw callback in beginFrame/endFrame, but the governor accepted samples only when ownsFrame=true. Hence the ordinary native application never trained its governor despite requesting benchmark GPU timing. Scripted validation intentionally bypasses the controller and could not expose this. This candidate admits explicitly scoped native platform callbacks as well as local frame owners. Unknown external callers, prewarming, forced validation, offline video, disabled/unsettled budgets still excluded. CPU wall interval is Bench::draw work (does not include platform endFrame/presentation in external route); existing matching async GPU timings retain their semantics. Interactive preview still CPU-only. New per-row evidence-submitted and frame-owner diagnostics. No simulation or new GPU allocations.
+
+Standalone regression enumerates 384 owner/flag combinations. Candidate source not built or run at authoring time; independent policy workflow enabled for this branch. Need real adaptive benchmark with measured tier change, then fast-forward the original NEREID branch only after reviewing its current CI. No main merge.
+
+Changed: engine/render/NereidWaterGovernor.h, tests/render/nereid_water_governor.cpp, apps/renderbench/Bench.h, apps/renderbench/main.cpp, .github/workflows/nereid-governor-policy.yml, docs/features/nereid-ocean-acceptance.json, docs/agent-handoffs/nereid-governor-platform-timing-2026-12-05.md.

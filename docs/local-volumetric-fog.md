@@ -241,3 +241,16 @@ The native preview adds a fourth, very low-density OBB (`density=.004`, height
 falloff `.3`) between the three banks. This is ordinary composable local fog,
 not a second renderer or a camera-space overlay. The bank example above is kept
 minimal; add weak background haze separately when the scene calls for it.
+
+## Project configuration
+
+Studio Scene and AiverseGame read the same optional `postfx.localFog` object through Prisma::configure. A map block replaces the whole project block. Set `enabled` to false to clear it. With HDR and Medium or High quality the existing LocalFog pass integrates scattering along the depth ray. The field affects presentation only. It does not simulate transport through windows.
+
+```json
+{"postfx":{"hdr":"on","localFog":{"enabled":true,"ambient":2.65,"volumes":[
+  {"id":1,"center":[4,1,1.35],"halfExtents":[0.83,0.48,1.57],"rotation":[32,-13,0],
+   "feather":0.39,"color":[1,0.89,0.68],"density":0.29}
+]}}}
+```
+
+Supply up to eight distinct positive uint32 IDs. Distances are world units. Use either a sphere radius or three positive box half extents. Optional XYZ Euler degrees apply Z, then X, then Y. Colors are linear in [0,1], density is extinction per world unit and ambient ranges from 0 to 10. An invalid list emits a diagnostic and leaves the newly configured view clear. Runtime reveals remain host-owned. Reapply them after configuration.

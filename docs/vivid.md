@@ -2133,3 +2133,66 @@ package had them through `tools/vivid-dna-import/prepare_full_character.cjs` + `
 by SHA-256 (`tools/renderbench/museum_metahuman_maps.json`) and VividHumans reads the package's
 HumanImportManifest + appearance roles, skipping the runtime duplicates (cloth bake, card re-mask, fringe twins,
 ivory tint) for baked packages. Handoff [museum-mh-full](handoffs/museum-mh-full-2026-11-30.md).
+
+## Imported portrait controls · 2026-12-03
+
+See [Character Creator](vivid-creator.md). HumanAppearance v1 adds independent strand roles, age and manual gray lock, optional project hairstyle GUID, imported crease contrast, sclera detail and oral surfaces. Live preview and offline baking share the material graph. Existing projects remain readable. Updated profiles require a Studio build that understands the new fields. No new simulation owner or GPU material layout.
+
+## Creator 10.4 · imported identity
+
+HumanFaceShape applies 22 bind-frame controls and sculpt landmarks to the selected meshes and their LODs. HumanMaterials::applyHumanBody adds three independent depth bands to the pose copy. HumanLookPreset reads legacy appearance v1 and version 2 model-bound documents. Studio and human_look_* share validation. See [Creator](vivid-creator.md) for orientation and limits.
+
+## VIVID skin generator
+
+HumanAppearance.skinGen fields opt in to seeded pigment, flush, pore and freckle layers on imported skin materials. All look state lives in the existing appearance recipe. The material graph and CPU bake share UV operations and a bounded 192-node layered budget. Seed is an integer from 0 to 65535. Disabled recipes retain the original skin path. The shader and CPU noise implementations may differ numerically across hardware. See [Creator](vivid-creator.md).
+
+### VIVID Heads
+
+[Optional portrait library and setup](vivid-creator.md#базовые-головы-vivid).
+HumanFaceShape v1 accepts an optional identities map of up to eight nonnegative
+weights with sum at most one. The remainder belongs to the rest mesh. Apply to
+a pristine CPU model before sculpting. Named VIVID_ID_ morphs must exist on
+all selected meshes and independently authored LODs. Generated index-only
+LODs and fringe primitives share source vertices.
+
+### Dressed actors
+
+The optional [VividActors package](vivid-creator.md#персонаж-в-полный-рост) uses the
+same HumanFaceShape and appearance contracts. A root node parents the pelvis.
+One shared skin drives VividHead, VividBody, clothes and footwear. MotionWeave
+supplies the in-place preview clip. It does not change gameplay locomotion.
+The original eyeBlinkLeft/Right and mouthSmileLeft/Right retain indices 7–10.
+The revised actor library has 31 expression channels after the seven identities. The last two are cheekSquintLeft and cheekSquintRight. They lift the cheek and lower lid independently while preserving the eye, dental and tongue geometry.
+Studio blends expression changes over up to 415 ms of playback time. Lip motion starts first, followed by cheek lift at 35 ms and lid squint at 55 ms. Retargeting uses the current ARKit frame. Pausing holds that frame and choosing another expression while paused sets it immediately. The blend is local to the preview and resets on model replacement.
+The optional actor builder refines the hm08 cheek and lower eyelid regions with shared edge midpoints. The original 4,521 split head vertices remain first. Morph positions and normals carry the relief for mouthSmile, cheekSquint and eyeSquint on each side. A build-time check limits added displacement against posed triangles on all fourteen source identities. This leaves the underlying expressions and the static skin detail control separate. There is no extra per-frame texture upload. Run tests/vivid/facial_folds.py with the previous 38-target actor ZIP and the new ZIP to check compatibility.
+The speech preview interpolates FaceController visemes at four syllables per second.
+The optional actor teeth and tongue use the same attachment map for each identity
+and expression. Hair shares a zero accessor for expression deltas. The imported
+model adapter and fixed ARKit enum remain unchanged. The preview is a test loop,
+without audio alignment. See tests/vivid/REFERENCE.md for the local comparison.
+
+### VividActors portrait materials
+
+Use the [Creator workflow](vivid-creator.md) to apply the actor defaults to an existing look. The optional scalar `hair.diffuseDetail` in [0, 1] defaults to zero. Positive values select diffuse colour cards and scale the pigment with painted luminance. They disable root lookup from red, so root shading and ombré no longer have a spatial gradient. Packed attribute atlases take precedence. The eye UV adjustment is scoped to library heads and the Eyes material. Always evaluate identity edits on the pristine mesh.
+
+### VIVID actor and bust hairlines
+
+All five fitted hairstyles use 480 short root cards. Their fourth texture tile fades from transparent roots into a continuous core. The other three tiles supply longer locks. The recessed cap, roots and flyaways remain on the head joint while long actor locks retain the existing chains. Update the geometry and vivid-strands.png together. In the generator environment run `python3.12 -B tests/vivid/hair_geometry.py ARCHIVE.zip --atlas` on both packs. See tests/vivid/REFERENCE.md for the five-style Studio check.
+
+Studio enables HairCardLayout::FittedQuarterAtlas for the VividHead library. The two draws share the +6 hair profile mode. The mask and fringe use the same UV derivative to reduce coverage when a strip spans less than four pixels. The cap keeps its original coverage. The profile also varies reflection strength with diffuse atlas pigment. Authored card pairs default to their original layout. Custom UV layouts must retain that default. No asset update is required for the current four-tile library.
+
+### VIVID actor hair motion
+
+HumanGroomRuntime::stepAttached accepts contiguous equal-sized curves in animated model metres, bounded time and optional capsule contacts. Use one dedicated runtime per preview, pass fresh rest samples from the current pose each frame and rebind on generation or clip change. ActorHair maps eight bundles of six VividLock_ children to a private nodeWorld copy after body edits. It uses the existing Verlet constraints without gameplay ECS writes. In Studio long and waves have moving tips. Other styles and older assets retain the previous skin. The generator exports longitudinal glTF tangents for the existing hair lobes in GLSL and Metal. No new shader variant or simulation data is saved in a look.
+
+### Skin and lip surface detail
+
+The optional VIVID libraries share one procedural 4096² tangent normal map and one 2048² linear roughness map per group. The authored skin colour is retained. The native PBR factor multiplies roughness on mapped VividHead skin, including after appearance baking. Legacy unmapped skin retains its graph output. skin.complexion and skin.vividLips are optional normalised values with zero defaults. Only the VividHead Skin material uses the lip mask. The existing subsurface profile and two specular lobes respond to the new presets. This remains a real-time approximation with a shared pore pattern per group.
+
+### Library eyes and preset transfer
+
+Textured headRecipe presets use the editable eye graph. Shared VividHead eye UVs use a pupil-centred angular noise field, limbal band and a roughness strip at the lower rim driven by eyes.tearFilm. The existing eye shader supplies cornea refraction and reflected lights. Painted eyes and non-library materials retain their original path. New full-body libraries include VividEye_l and VividEye_r under head. humanPreviewClip adds conjugate rotations only with faceIdle enabled. The bind-space pivots are shared across identities. This is idle motion without a tracking target. The optional patient panel loads modelGuid and face from project presets, preserving blend weights during edits. No patient data is required by VIVID.
+
+### Portrait refinement
+
+VividHead materials Eyes and Brows support eyes.lidShadow and brows.fibreDetail in [0,1], both defaulting to zero. The first attenuates diffuse colour beneath a UV-space lid arch before optical highlights. The second uses coverage and texture brightness together so alpha-only and coloured brow cards both retain detail. Other imports keep their original look. Hair generation staggers roots, varies tip taper and overlaps locks at an off-centre part. Regenerate both libraries together. The existing texture layout and joint semantics remain unchanged.

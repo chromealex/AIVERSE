@@ -4,6 +4,8 @@
 #pragma once
 #include "apps/studio-native/StudioFacialPreviewBinding.h"
 #include "engine/character/vivid/HumanCreatorWorkbench.h"
+#include "engine/character/vivid/ActorHair.h"
+#include "engine/character/vivid/ActorMouth.h"
 #include "engine/character/vivid/MetaHumanAdapter.h"
 #include "engine/render/RenderDeviceLifetime.h"
 #include "engine/render/ModelAssetProvider.h"
@@ -63,6 +65,10 @@ public:
     // Makeup placement in skin UV from the shown character's face geometry
     // (lips, cheeks, eyelids, chin); throws when no face/skin is available.
     Json alignMakeup(const StudioFacialPreviewBinding& binding) const;
+    // Explicit face framing only. Never follow animated joints during playback.
+    // Returns false without modifying the camera if no usable pair is present.
+    static bool frameEyes(const render::Model& model, render::Camera& camera,
+                          const vivid::HumanAppearance* appearance=nullptr);
     // Bind-pose height of the shown character in model units (metres for glTF).
     float baseHeight() const {return model_?model_->boundsMax.y-model_->boundsMin.y:0.f;}
     std::vector<std::string> clipNames() const {std::vector<std::string> out;if(model_)for(const auto& c:model_->clips)if(!c.name.starts_with("__vivid_preview_"))out.push_back(c.name);return out;}
@@ -78,7 +84,7 @@ private:
     // face/look currently baked into the published Model.
     std::unique_ptr<render::Model> pristine_;
     Json appliedFace_,appliedLook_;
-    float expressionTime_=0; // test-expression clock (talk visemes)
+    vivid::HumanExpressionTransition expressionTransition_;
     // Live wardrobe try-on assembly (worker thread) and abandoned jobs.
     std::future<std::unique_ptr<render::Model>> tryOnJob_;
     std::vector<std::future<std::unique_ptr<render::Model>>> staleTryOn_;
@@ -93,6 +99,8 @@ private:
     lib::animation::FacialPreviewSession facial_;
     render::Animator animator_; // ONLY parent pose evaluator in this preview
     render::Pose pose_;
+    vivid::ActorHair actorHair_;
+    vivid::ActorMouth mouth_;
     int previewClipBase_=-1,activePreviewClip_=-1;
     std::vector<render::mat4> nodeWorld_;
     std::string projectRoot_,guid_;

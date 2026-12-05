@@ -3,9 +3,16 @@
   "id": "studio-play-mode-review",
   "owner": "Studio hosted game / play-mode-review",
   "changed_paths": [
+    "CMakeLists.txt",
     "apps/client/GameClient.h",
     "apps/client/HostedClient.cpp",
     "apps/client/HostedClient.h",
+    "apps/editor/core/StudioPlayTools.cpp",
+    "apps/editor/core/StudioPlayTools.h",
+    "apps/editor/core/Workspace.cpp",
+    "apps/fps/HostedActorClient.h",
+    "apps/fps/client.cpp",
+    "apps/studio-native/StudioAgentHistoryPolicy.h",
     "apps/studio-native/StudioGameLaunch.h",
     "apps/studio-native/StudioGameSurface.cpp",
     "apps/studio-native/StudioGameSurface.h",
@@ -18,13 +25,9 @@
     "apps/studio-web/src/panels/GamePanel.css",
     "apps/studio-web/src/panels/GamePanel.tsx",
     "apps/studio-web/src/types.ts",
-    "skills/editor/studio-ui/SKILL.md",
-    "apps/editor/core/StudioPlayTools.h",
-    "apps/editor/core/Workspace.cpp",
+    "docs/devlog/systems.json",
     "docs/editor-native-ecs-inspector.md",
-    "CMakeLists.txt",
-    "apps/editor/core/StudioPlayTools.cpp",
-    "apps/studio-native/StudioAgentHistoryPolicy.h"
+    "skills/editor/studio-ui/SKILL.md"
   ],
   "traits": {
     "editable": true,
@@ -34,12 +37,9 @@
   },
   "checks": {
     "implementation": {
-      "status": "pass",
-      "note": "The local paused map preview reported eleven removals. The native handler checked the token and applied once. The exact original map and edited map were recovered by one undo and one redo. The Studio suite exercised the panel contract.",
-      "evidence": [
-        "docs/evidence/studio-play-ad676e70c/studio-undo.log.txt",
-        "docs/evidence/feature-gate-e0b95cf24-web.json"
-      ]
+      "status": "not_run",
+      "note": "Local actor spawn transfer pending verification.",
+      "evidence": []
     },
     "architecture": {
       "status": "pass",

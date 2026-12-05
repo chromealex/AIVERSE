@@ -20,6 +20,7 @@
 #include "engine/sim/CommonComponents.h"
 #include "engine/game/GameCore.h"
 #include "engine/actor/ActorModule.h"
+#include <utility>
 #include "engine/render/StaticGeometryReport.h"
 #include "engine/render/GlobalGeometryPool.h"
 #include "engine/game/Script.h"
@@ -403,10 +404,38 @@ std::function<Json(uint64_t)> StudioGameSurface::buildingGraphReader(){
     return sim?sim->openDiagnosticSource("building.graph"):std::function<Json(uint64_t)>{};
 }
 bool StudioGameSurface::canReview(const editor::Workspace& ws) const {
-    return !actor_ && host_->canStep()&&studioPlaySourceMatches(launch_,ws)&&host_->currentMapIndex()==launch_.map;
+    if(!studioPlaySourceMatches(launch_,ws))return false;
+    if(actor_)return launch_.actorSession && actor_->paused() && ws.map.data.worldSpace &&
+        actor_->localPlayerSlot()!=0 && actor_->localPlayerSlot()<=ws.map.data.extra["spawns"].size();
+    return host_->canStep() && host_->currentMapIndex()==launch_.map;
 }
 Json StudioGameSurface::mapEntityStates() {
     Simulation* sim=liveSimulation();
+    if(actor_) {
+        const unsigned slot=actor_->localPlayerSlot();
+        if(!sim || !actor_->paused() || !slot || slot>200)
+            throw std::runtime_error("Pause a local actor session with a connected player");
+        const auto& authority=actor::host(std::as_const(*sim));
+        const auto player=authority.snapshot(*sim,uint8_t(slot));
+        if(player.health<=0 || player.downed || player.vehicle || !player.grounded ||
+           player.climbing || player.crouched || player.prone)
+            throw std::runtime_error("Stand upright on the ground outside a vehicle before capturing a spawn");
+        Json xyz=Json::array();
+        for(auto value:{player.pos.x,player.pos.y,player.pos.z}) {
+            if(fxAbs(value)>authority.config().worldLimit)
+                throw std::runtime_error("Player is outside the map limits");
+            xyz.push(Json::number(value));
+        }
+        Json spawn=Json::object();
+        spawn.set("slot",Json::number(int64_t(slot)));
+        spawn.set("position",std::move(xyz));
+        spawn.set("life",Json::number(int64_t(player.life)));
+        Json result=Json::object();
+        result.set("spawn",std::move(spawn));
+        result.set("entities",Json::array());
+        result.set("tick",Json::number(int64_t(sim->tick())));
+        return result;
+    }
     auto* mod=sim?dynamic_cast<game::GameCore*>(&sim->module()):nullptr;
     if(!mod)throw std::runtime_error("No game with map entities is running");
     auto& w=sim->world();

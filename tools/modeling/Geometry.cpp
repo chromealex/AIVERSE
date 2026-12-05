@@ -196,6 +196,32 @@ Mesh geometry(const Json &s, const std::atomic<bool> *cancel) {
                 size_t next = (k + 1) % p.size();
                 quad(m, rings[j][k], rings[j][next], rings[j + 1][next], rings[j + 1][k]);
             }
+    } else if (kind == "mesh" && s.has("q16")) {
+        // Indexed local coordinates in [-1,1]. Little-endian xyz then triangle indices.
+        auto data=s["q16"].str();
+        auto n=s.getInt("vertexCount");
+        require(n>0 && n<=65535 && data.size()>size_t(n)*12 && data.size()<=12*size_t(n+500000)
+                && data.size()%12==0,"invalid quantized mesh size");
+        size_t cursor=0;
+        auto nibble=[&]() -> unsigned {
+            char c=data[cursor++];
+            if (c>='0' && c<='9') return unsigned(c-'0');
+            require(c>='a' && c<='f',"invalid quantized mesh digit");
+            return unsigned(c-'a'+10);
+        };
+        auto word=[&](){
+            unsigned a=nibble(),b=nibble(),c=nibble(),d=nibble();
+            return (a<<4)|b|(c<<12)|(d<<8);
+        };
+        auto axis=[&](){return float(word())*(2.f/65535.f)-1.f;};
+        m.vertices.resize(size_t(n));
+        for (auto& v:m.vertices) v.pos={axis(),axis(),axis()};
+        while (cursor<data.size()) {
+            auto i=word();
+            require(i<unsigned(n),"quantized mesh index out of bounds");
+            m.indices.push_back(i);
+        }
+        modifier(m, Json::parse(R"({"kind":"normals"})"));
     } else if (kind == "mesh") {
         require(s["vertices"].isArray() && s["vertices"].size() <= 500000, "mesh vertices missing or oversized");
         for (auto &p : s["vertices"].items()) {

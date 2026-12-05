@@ -60,7 +60,8 @@ void ParticleSystem::render(const FxFog& fog,bool deferDisplay) {
         int n = sprites ? int(er.spriteTex.size()) : er.frames;
         const bool row = !sprites && d.row != -1;
         if (row) n = d.frameCols;
-        if (n > 1) {
+        // A one-column sheet can still select a nonzero fixed/random row.
+        if (n > 1 || (row && d.frameRows > 1)) {
             int f;
             if (d.framesBySpeed.max > 0) f = std::min(n - 1, int(speedFrac(d.framesBySpeed, render::length(p.vtot) / p.scale) * float(n)));
             else if (d.frameOverTime.curved() || d.frameOverTime.max > 0)
@@ -75,8 +76,10 @@ void ParticleSystem::render(const FxFog& fog,bool deferDisplay) {
             } else {
                 const int cell = row ? int(p.row) * d.frameCols + f : f;
                 const int cx = cell % d.frameCols, cy = cell / d.frameCols;
-                fr.u0 = er.tex.u0 + er.du * float(cx); fr.u1 = fr.u0 + er.du;
-                fr.v0 = er.tex.v0 + er.dv * float(cy); fr.v1 = fr.v0 + er.dv;
+                const float u = er.tex.u0 + er.du * float(cx);
+                const float v = er.tex.v0 + er.dv * float(cy);
+                fr.u0 = u + er.insetU; fr.u1 = u + (er.du - er.insetU);
+                fr.v0 = v + er.insetV; fr.v1 = v + (er.dv - er.insetV);
             }
         }
         if (p.flags & 1) std::swap(fr.u0, fr.u1);

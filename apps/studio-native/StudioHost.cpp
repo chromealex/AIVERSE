@@ -1,4 +1,5 @@
 #include "StudioMapBlocks.h"
+#include "apps/editor/core/StudioPlugin.h"
 #include "StudioHierarchyGroups.h"
 #include "StudioOverlayPlan.h"
 #include "engine/game/Tiles.h"
@@ -1062,6 +1063,12 @@ void StudioHost::pollAgentRequests() {
             p.set("view", Json::string(view));
             (void)request("studio.humanCamera", p);
         }
+        if(r.getBool("sequence")) {
+            const auto* fixture=std::getenv("AIVERSE_VIVID_SEQUENCE_FIXTURE");
+            if(!fixture || root!=fs::path(fixture) || root.filename()!="fixture")return;
+            onScene([&] { activeHumanRenderer()->capturePortraitSequence((out/id).string()); });
+            return;
+        }
         onScene([&] { activeHumanRenderer()->captureFacialThumbnail((out / (id + ".png")).string(), false); });
     } catch (const std::exception&) {}
 }
@@ -1205,6 +1212,9 @@ Json StudioHost::natureCommand(const Json& p,bool showcase) {
     if (showcase) {
         out.set("forest",Json::fromBool(target && target->forestEnabled));
         out.set("hierarchical",Json::fromBool(!target || target->hierarchical));
+        out.set("forestTrunkInSight",Json::fromBool(display.getBool("forestTrunkInSight",false)));
+        for (const auto* key : {"forestTiles", "forestTrunks"})
+            out.set(key,Json::number(display.getInt(key)));
         out.set("forestInstances",Json::number(display.getInt("forestInstances")));
         out.set("horizon",Json::fromBool(target && target->forestHorizon));
         out.set("nature",Json::fromBool(showNature));
@@ -4444,6 +4454,14 @@ Json StudioHost::localPlayOperation(const std::string& method, const Json& param
             if(params[flag].type()!=Json::Type::Bool)throw std::runtime_error("Invalid play review options");
         const auto states=game_->mapEntityStates();
         Json p=Json::object(),r=Json::object();
+        if(states.has("spawn")) {
+            if(!params.getBool("actorSpawn") || params.getBool("positions") ||
+               params.getBool("amounts") || params.getBool("removeDead"))
+                throw std::runtime_error("Choose only the local player spawn for an actor map");
+            p.set("actorSpawn",states["spawn"]);
+        } else if(params.getBool("actorSpawn")) {
+            throw std::runtime_error("Spawn review requires an actor map");
+        }
         p.set("entities",states["entities"]);p.set("positions",params["positions"]);
         p.set("amounts",params["amounts"]);p.set("removeDead",params["removeDead"]);p.set("dryRun",Json::fromBool(true));
         r.set("id",Json::number(int64_t(0)));
@@ -5204,7 +5222,7 @@ bool StudioHost::handleHostMethod(const Json& req) {
         if(!confirmClose())sendProjectCancelled(id);else openProject(importedProject_,id);
         return true;
     }
-    if (method == "studio.hubTemplates" || method == "studio.wizardPlan") {
+    if (method == "studio.pluginManager" || method == "studio.hubTemplates" || method == "studio.wizardPlan") {
         // Catalog requests and scanning the chosen artwork folder can both take time.
         const int64_t requestId = req["id"].integer();
         auto result = std::make_shared<Json>();
@@ -5213,7 +5231,8 @@ bool StudioHost::handleHostMethod(const Json& req) {
         platform_.runInBackground(
             [engineDir = session_->workspace().engineDir, approvedArt = session_->wizardArtDir(), method, params, result, error] {
                 try {
-                    if (method == "studio.wizardPlan") *result = editor::planGame(engineDir, studioWizardSpec(engineDir, params, approvedArt));
+                    if (method == "studio.pluginManager") *result = editor::manageStudioPlugins(engineDir, params.getStr("action"));
+                    else if (method == "studio.wizardPlan") *result = editor::planGame(engineDir, studioWizardSpec(engineDir, params, approvedArt));
                     else *result = hubTemplatesJson(engineDir, params);
                 }
                 catch (const std::exception& e) { *error = e.what(); }

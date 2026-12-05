@@ -16,5 +16,13 @@ struct NereidFlowBinding {
     bool available()const {
         return texture.valid()&&rect.z>0&&rect.w>0&&validForReplay();
     }
+    // A valid local flow texture supplies velocity and foam intensity in
+    // both lit shaders. Only noise scale is consumed from the CPU packet.
+    // Preserve the full legacy sample when a binding is unavailable.
+    template<class Sample>
+    float4 hydraulicsOrSample(float rapidScale,Sample&& sample)const {
+        if(available())return {0.f,0.f,0.f,rapidScale};
+        return sample();
+    }
 };
 }

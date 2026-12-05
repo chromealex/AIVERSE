@@ -4,6 +4,7 @@
 #include "engine/render/Model.h"
 #include <algorithm>
 #include <cmath>
+#include <cctype>
 #include <map>
 #include <span>
 #include <stdexcept>
@@ -11,6 +12,22 @@
 namespace aiverse::vivid {
 struct AppearanceField {const char* key;const char* label;float min,max,initial;};
 inline constexpr AppearanceField appearanceFields[]={
+ {"portrait.age","Appearance age",18,85,34},{"portrait.lockGray","Keep manual gray",0,1,0},
+ {"brows.melanin","Brow pigment",0,1,.65f},{"brows.gray","Gray brows",0,1,0},{"brows.coverage","Brow density",0,1.5f,1},
+ {"beard.melanin","Beard pigment",0,1,.72f},{"beard.gray","Gray beard",0,1,0},{"beard.coverage","Beard density",0,1.5f,1},
+ // Optional procedural layer. A zero amount keeps legacy graphs identical.
+ {"skinGen.amount","Generated skin mix",0,1,0},{"skinGen.seed","Skin pattern",0,65535,1},
+ {"skinGen.tone","Pigment depth",0,1,.52f},{"skinGen.warmth","Undertone",-1,1,0},
+ {"skinGen.variation","Pigment variation",0,1,.4f},{"skinGen.flush","Local flush",0,1,.25f},
+ {"skinGen.freckles","Generated freckles",0,1,.15f},{"skinGen.pores","Generated pores",0,1,.45f},
+ {"skinGen.sheen","Surface sheen",0,1,.4f},
+ {"skin.complexion","Complexion variation",0,1,0},
+ {"skin.vividLips","VIVID lip tone",0,1,0},
+ {"skin.wrinkles","Fine crease contrast",0,1,0},
+ {"mouth.enamel","Enamel brightness",.35f,1.2f,.9f},{"mouth.wetness","Tongue and gum moisture",0,1,.5f},
+ {"eyes.lidShadow","Upper lid shadow",0,1,0},
+ {"brows.fibreDetail","Brow strand detail",0,1,0},
+ {"eyes.scleraDetail","Sclera texture detail",0,1,.35f},
  {"skin.roughness","Skin roughness",.15f,1,.62f},
  {"skin.oiliness","Oiliness",0,1,.06f},{"skin.wetness","Wetness",0,1,0},
  {"skin.normal","Normal texture strength",0,2,.65f},{"skin.cavity","Cavity strength",0,1,.8f},
@@ -25,6 +42,7 @@ inline constexpr AppearanceField appearanceFields[]={
  {"hair.redness","Hair redness",0,1,.12f},{"hair.dyeR","Dye red",0,1,1},
  {"hair.dyeG","Dye green",0,1,1},{"hair.dyeB","Dye blue",0,1,1},
  {"hair.gray","Gray strand fraction",0,1,0},{"hair.grayLightness","Gray lightness",0,1,.65f},
+ {"hair.diffuseDetail","Authored strand detail",0,1,0},
  {"hair.variation","Strand colour variation",0,1,.25f},
  {"hair.rootDarkening","Root darkening",0,1,.15f},{"hair.ombre","Ombre intensity",0,1,0},
  {"hair.ombreStart","Ombre start",0,1,.55f},{"hair.ombreSoftness","Ombre softness",.02f,.5f,.2f},
@@ -45,7 +63,7 @@ inline constexpr AppearanceField appearanceFields[]={
  {"cloth.tintR","Fabric tint red",0,1,1},{"cloth.tintG","Fabric tint green",0,1,1},{"cloth.tintB","Fabric tint blue",0,1,1},
  {"cloth.saturation","Fabric saturation",0,2,1},{"cloth.exposure","Fabric exposure (stops)",-2,2,0},
  {"cloth.sheen","Fabric sheen",0,1,.55f},{"cloth.sheenRoughness","Fabric sheen roughness",.1f,1,.55f},
- {"hair.shine","Hair highlight strength",0,1,.3f},{"hair.shineWidth","Hair highlight width",0,1,.45f},
+ {"hair.shine","Hair highlight strength",0,1,.16f},{"hair.shineWidth","Hair highlight width",0,1,.45f},
  {"hair.strandCoverage","Procedural strands on cards without a coverage map",0,1,0},
  {"eyes.bakedIris","Use the package's painted iris/sclera texture",0,1,0},
  // Skin scattering (render::Subsurface preset "skin", volume mode): red mean free path in mm, melanin and
@@ -63,6 +81,8 @@ inline constexpr AppearanceField appearanceFields[]={
  {"body.depth","Body depth",.8f,1.2f,1},{"body.shoulders","Shoulder width",.8f,1.2f,1},
  {"body.chest","Chest width",.8f,1.2f,1},{"body.waist","Waist width",.75f,1.25f,1},
  {"body.hips","Hip width",.8f,1.2f,1},{"body.head","Head scale",.85f,1.15f,1},
+ {"body.chestDepth","Chest depth",.85f,1.15f,1},{"body.waistDepth","Waist depth",.85f,1.15f,1},
+ {"body.hipDepth","Hip depth",.85f,1.15f,1},
  {"body.legs","Leg length",.85f,1.15f,1},{"body.torso","Torso length",.85f,1.15f,1},
  // Makeup / detail layers: UV-space ellipses on the skin texture (centre U of
  // the face, then per-layer centre V and size), aligned once per model.
@@ -77,9 +97,18 @@ inline constexpr AppearanceField appearanceFields[]={
  {"makeup.stubble","Stubble",0,1,0},{"makeup.stubbleDensity","Stubble density",0,1,.5f},
  {"makeup.stubbleV","Stubble centre V",0,1,.25f},{"makeup.stubbleSize","Stubble size (UV)",.01f,.4f,.12f}
 };
+// Resolve old v1 profiles at import, including the coverage-core copies of cards.
+inline std::string strandRole(std::string name) {
+ for(char& c:name)c=char(std::tolower(static_cast<unsigned char>(c)));
+ if(name.find("brow")!=std::string::npos)return "brows";
+ for(auto part:{"beard","mustache","moustache","goatee","sideburn"})
+  if(name.find(part)!=std::string::npos)return "beard";
+ return "hair";
+}
 struct HumanAppearance {
  std::map<std::string,float> values;
  std::map<std::string,std::string> materials;
+ std::string hairstyle; // Project asset GUID, resolved by the wardrobe owner.
  float get(const std::string& key) const {
   if(auto it=values.find(key);it!=values.end())return it->second;
   for(const auto& f:appearanceFields)if(key==f.key)return f.initial;
@@ -87,19 +116,27 @@ struct HumanAppearance {
  }
  static HumanAppearance fromJson(const Json& j) {
   if(!j.isObject()||!j["version"].isNumber()||j["version"].toDouble()!=1)throw std::invalid_argument("Appearance version must be 1");
-  for(const auto& [k,v]:j.members())if(k!="version"&&k!="values"&&k!="materials")throw std::invalid_argument("Unknown appearance section");
+  for(const auto& [k,v]:j.members())if(k!="version"&&k!="values"&&k!="materials"&&k!="hairstyle")throw std::invalid_argument("Unknown appearance section");
   HumanAppearance a;
+  if(j.has("hairstyle")){
+   if(!j["hairstyle"].isString())throw std::invalid_argument("Invalid hairstyle GUID");
+   a.hairstyle=j.getStr("hairstyle");
+   if(a.hairstyle.size()!=32||a.hairstyle.find_first_not_of("0123456789abcdefABCDEF")!=std::string::npos)
+    throw std::invalid_argument("Invalid hairstyle GUID");
+  }
   if(!j["values"].isObject()||!j["materials"].isObject()||j["materials"].size()>128)throw std::invalid_argument("Invalid appearance objects");
   for(const auto& [k,v]:j["values"].members()) {
    const auto f=std::find_if(std::begin(appearanceFields),std::end(appearanceFields),[&](const auto& f){return k==f.key;});
    // Compared in float: the bounds are float literals (JSON 0.2 is 0.2f, not below it).
    if(f==std::end(appearanceFields)||!v.isNumber()||!std::isfinite(v.toDouble())||float(v.toDouble())<f->min||float(v.toDouble())>f->max)
     throw std::invalid_argument("Invalid appearance control: "+k);
+   if(k=="skinGen.seed" && std::floor(v.toDouble())!=v.toDouble())
+    throw std::invalid_argument("Skin pattern must be an integer");
    a.values.emplace(k,float(v.toDouble()));
   }
   for(const auto& [k,v]:j["materials"].members()) {
-   if(k.empty()||k.size()>256||!v.isString()||(v.str()!="skin"&&v.str()!="hair"&&v.str()!="lashes"&&v.str()!="eyes"&&v.str()!="cloth"))throw std::invalid_argument("Invalid appearance material role");
-   a.materials.emplace(k,v.str());
+   if(k.empty()||k.size()>256||!v.isString()||(v.str()!="skin"&&v.str()!="hair"&&v.str()!="brows"&&v.str()!="beard"&&v.str()!="teeth"&&v.str()!="oral"&&v.str()!="lashes"&&v.str()!="eyes"&&v.str()!="cloth"))throw std::invalid_argument("Invalid appearance material role");
+   a.materials.emplace(k,v.str()=="hair"?strandRole(k):v.str());
   }
   return a;
  }
@@ -107,6 +144,7 @@ struct HumanAppearance {
   auto j=Json::object(),v=Json::object(),m=Json::object();j.set("version",Json::number(int64_t(1)));
   for(const auto& f:appearanceFields)v.set(f.key,Json::number(double(get(f.key)),6));
   for(const auto& [key,role]:materials)m.set(key,Json::string(role));
+  if(!hairstyle.empty())j.set("hairstyle",Json::string(hairstyle));
   j.set("values",std::move(v));j.set("materials",std::move(m));return j;
  }
  static Json schema() {

@@ -26,6 +26,16 @@
 #include "ReflectionProbes.h"
 #include "Math3D.h"
 #include "NereidFlowBinding.h"
+#include "NereidRangeBounds.h"
+#include "NereidWaveLodPolicy.h"
+#include "NereidCapturePolicy.h"
+#include "SceneCaptureCachePolicy.h"
+#include "NereidRippleAtlas.h"
+#include "NereidRippleGpuCull.h"
+#include "NereidRippleGpuSelection.h"
+#include "NereidRippleScheduler.h"
+#include "NereidRippleFeedback.h"
+#include "NereidWaterGovernor.h"
 #include "PrismaMotionTextureInput.h"
 #include "LumaWeaveAoMotionRaster.h"
 #include "HybridAoReceiverRegion.h"
@@ -634,6 +644,9 @@ struct CameraGeometryCommand {
     uint32_t firstIndex=0,indexCount=0;
     float4 selection{};
     NereidFlowBinding waterFlow{};
+    NereidRangeBounds waterBounds{};
+    NereidRippleSelectionQuery rippleSelection{};
+    float waterDiscMorph=0.f;
 };
 
 class Renderer3D {
@@ -746,6 +759,19 @@ public:
     bool mobileShadowFilter() const { return mobileShadowFilter_; }
     // Recheck at encoding time. A prepared view can outlive its lighting settings.
     bool mobileSingleCompare() const;
+    // True only when the optional program exists and the current quality permits it.
+    bool nereidWaveLodActive() const { return mobileWaveLod_ && mobileBlendPipe_.valid() && mobileSingleCompare(); }
+    const NereidWaveLodDecision& nereidWaveLodDecision() const { return waveLodDecision_; }
+    bool nereidOpticsLodActive() const { return mobileOpticsLod_ && mobileBlendPipe_.valid() && mobileSingleCompare(); }
+    const NereidWaveLodDecision& nereidOpticsLodDecision() const { return opticsLodDecision_; }
+    const char* nereidOpticsLodStatusName() const {
+        return nereidWaveLodStatus(opticsLodDecision_,mobileOpticsLod_&&mobileBlendPipe_.valid(),
+                                   nereidOpticsLodActive());
+    }
+    const char* nereidWaveLodStatusName() const {
+        return nereidWaveLodStatus(waveLodDecision_,mobileWaveLod_&&mobileBlendPipe_.valid(),
+                                   nereidWaveLodActive());
+    }
     // Mobile Low: hosts draw units without casting into the shadow map (contact blobs instead).
     // AIVERSE_UNIT_SHADOWS=1 keeps them casting.
     bool blobUnitShadows() const {
@@ -894,7 +920,8 @@ public:
                               const std::array<float4,16>& wakeShapes={},
                               float4 wind={},float4 hydraulics={},
                                float4 rapidColor={0.84f,0.93f,0.94f,1.f},
-                               NereidFlowBinding flow={});
+                               NereidFlowBinding flow={},NereidRangeBounds bounds={},
+                               NereidRippleSelectionQuery rippleSelection={},float discMorph=0.f);
     // Editor Scene only: render selected geometry into a depth-tested mask
     // and composite its exterior silhouette in screen pixels.
     void setSceneSelectionOutline(bool enabled) { sceneSelectionOutline_ = enabled; }
@@ -1223,6 +1250,7 @@ public:
     const std::vector<RenderSection>& renderSections() const { return renderSections_; }
     void section(const char* name);
 private:
+    void cpuSection(const char* name); // subdivide CPU timings without relabeling GPU encoders
     void closeSections();
     std::vector<RenderSection> renderSections_;
     const char* sectionName_ = nullptr;
@@ -1782,6 +1810,36 @@ public:
     // Inside a custom lit draw (terrain): bind the height field for AIVERSE_*_TRACE_AT(slot).
     void bindTrace(int textureSlot);
     bool ssrActive() const { return ssrThisFrame_; }       // the scene targets are bound this frame (water SSR)
+    const NereidWaveLodDecision& nereidCaptureDecision() const { return captureDecision_; }
+    const NereidCaptureTransferStats& nereidCaptureTransferStats() const { return captureTransferStats_; }
+    const NereidRippleAtlasStats& nereidRippleAtlasStats()const{return rippleAtlasStats_;}
+    bool nereidRippleSelectionRequested()const{return rippleSelectionShader_&&rippleAtlasPipe_.valid();}
+    // Optional measured host load for the current view. Set after beginScene;
+    // missing/invalid samples remain unknown, not fabricated utilization.
+    void setNereidRippleSchedulerLoad(RippleSchedulerLoad load){rippleSchedulerLoad_=load;}
+    // Host applies one immutable quality tier after beginScene, per view.
+    void setNereidWaterTier(NereidWaterTier tier){waterGovernorBudget_=nereidWaterBudget(tier);}
+    // Host-provided per-view presentation budget, including transition values.
+    void setNereidWaterBudget(const NereidWaterBudget& budget){waterGovernorBudget_=budget;}
+    const NereidWaterBudget& nereidWaterGovernorBudget()const{return waterGovernorBudget_;}
+    // Soft resident-cache budget, applied on the next successful capture.
+    // Zero retains only the current full-size pair; retired GPU memory is separate.
+    void setSceneCaptureCacheBudget(uint64_t bytes) { sceneCaptureCacheBudget_=bytes; }
+    // Independent diagnostic switches permit transfer-only or demand-only A/B.
+    void setNereidCaptureTransferDisabled(bool off) { captureTransferDisabled_=off; }
+    void setNereidCaptureDemandDisabled(bool off) { captureDemandDisabled_=off; }
+    // Diagnostic only: retain water capture demand, skip only translucent NEREID
+    // mesh draws in the main view. Never enable for a gameplay or visual capture.
+    void setNereidCaptureOnlyDiagnostic(bool on) { nereidCaptureOnlyDiagnostic_=on; }
+    // Native diagnostic A/B: disable only conservative range rejection.
+    void setNereidRangeCullingEnabled(bool on) { nereidRangeCullingEnabled_=on; }
+    void setNereidRangeBatchingEnabled(bool on) { nereidRangeBatchingEnabled_=on; }
+    struct NereidCaptureControlStats {
+        uint32_t drawn=0, skipped=0, culled=0; // source ranges, not GPU draw count
+        uint32_t encodedDraws=0;
+        uint64_t encodedTriangles=0;
+    };
+    NereidCaptureControlStats nereidCaptureControlStats() const { return nereidCaptureControlStats_; }
 
     // Hardware ray tracing scene (engine/render/RtScene.h). Off by default: no allocation and no
     // GPU work. On: every frame the rigid opaque/transparent/alpha-tested model primitives and
@@ -2407,6 +2465,9 @@ private:
         float4 waterRapidColor{};
         uint32_t waterFirstIndex=0,waterIndexCount=0;
         NereidFlowBinding waterFlow{};
+        NereidRangeBounds waterBounds{};
+        NereidRippleSelectionQuery rippleSelection{};
+        float waterDiscMorph=0.f;
     };
     struct ModelItem {
         const Model* model; const Primitive* prim; const Material* mat;
@@ -2515,6 +2576,14 @@ private:
                           const macro::SelectedOpaqueCommand& command);
     bool initMacroTileMeshPipelines();
     bool bindMeshDrawState(const DrawItem& item);
+    void prepareRippleAtlas(gfx::PixelFormat targetFormat);
+    void retireRippleAtlas(); // release current view binding, not pooled storage
+    void destroyRippleAtlasPoolAfterIdle();
+    void prepareRippleGpuCull(uint32_t eventCount);
+    void prepareRippleGpuSelection();
+    void pollRippleFeedback();
+    void materializeDeferredRipplePackets(bool preserveGpuRows);
+    void materializeDeferredRipplePacket(DrawItem& item);
     void runMacroLocalTiles(const MacroOpaqueTileContext& context);
     void replayMacroTemporalReceivers(PostProcess& post,const gfx::PassDesc& mainPass,int w,int h);
     bool canSubmitStrataGpuPacket(const ModelItem& item,const GpuIndexedSelectionPacket& packet,int phase) const;
@@ -2601,7 +2670,7 @@ private:
     bool initTrace();
     void shutdownTrace();
     bool beginSceneCapture(int w, int h);   // SSR: opens the opaque pass into the scene targets
-    void endSceneCapture(const gfx::PassDesc& mainPass, int w, int h);   // blits colour + depth into the main pass
+    void endSceneCapture(const gfx::PassDesc& mainPass, int w, int h,bool nativeTransfer=false);
     void bindSceneTextures(int colorSlot, int depthSlot);   // after the capture: the scene targets, else placeholders
     void bindTraceTextures();                                // lit pipeline: tex3 height, tex4/tex5 scene
 
@@ -2619,6 +2688,38 @@ private:
     gfx::ShaderHandle litShader_, shadowShader_, colorShader_;
     gfx::ShaderHandle mobileBlendShader_;
     gfx::PipelineHandle mobileBlendPipe_;
+    gfx::ShaderHandle nereidDualReflectionShader_;
+    gfx::PipelineHandle nereidDualReflectionPipe_;
+    bool nereidDualReflectionAttempted_=false,nereidDualReflectionPipelineReady_=false;
+    bool prepareNereidDualReflectionPipeline(gfx::PixelFormat format);
+    gfx::ShaderHandle rippleAtlasShader_;
+    gfx::PipelineHandle rippleAtlasPipe_;
+    gfx::TextureHandle rippleAtlasTexture_;
+    std::array<gfx::TextureHandle,NereidRippleAtlas::poolSlots> rippleAtlasPool_{};
+    std::array<NereidRippleAtlasSlotState,NereidRippleAtlas::poolSlots> rippleAtlasPoolStates_{};
+    std::vector<NereidRippleAtlasRange> rippleAtlasRanges_;
+    NereidRippleAtlasStats rippleAtlasStats_{};
+    bool rippleAtlasRequested_=false,rippleAtlasBinding_=false;
+    bool rippleGpuCullRequested_=false,rippleGpuCullShader_=false;
+    gfx::ComputeHandle rippleGpuCullKernel_{};
+    struct RippleCullSlot {gfx::BufferHandle rows{};gfx::TextureHandle mask{};uint64_t fence=0;};
+    std::array<RippleCullSlot, NereidRippleAtlas::poolSlots> rippleCullSlots_{};
+    gfx::TextureHandle rippleCullMask_{};
+    bool rippleSelectionRequested_=false,rippleSelectionShader_=false;
+    RippleSchedulerMode rippleSchedulerMode_=RippleSchedulerMode::Auto;
+    RippleSchedulerLoad rippleSchedulerLoad_{};
+    NereidWaterBudget waterGovernorBudget_{};
+    bool rippleSchedulerAccepted_=false,rippleFeedbackEnabled_=false;
+    RippleFeedbackHistory rippleFeedback_{};
+    struct RippleFeedbackPending {uint64_t tag=0,epoch=0;RippleFeedbackKey key{};double cpuEncodeMs=0;};
+    std::vector<RippleFeedbackPending> rippleFeedbackPending_;
+    gfx::ComputeHandle rippleSelectionKernel_{};
+    struct RippleSelectionSlot {gfx::BufferHandle events{},rows{};gfx::TextureHandle source{},selected{};uint64_t fence=0;};
+    std::array<RippleSelectionSlot,NereidRippleAtlas::poolSlots> rippleSelectionSlots_{};
+    gfx::TextureHandle rippleSelectionTexture_{},rippleSelectionSource_{};
+    std::vector<uint8_t> rippleSelectionRows_;
+    bool mobileWaveLod_=false,mobileOpticsLod_=false;
+    NereidWaveLodDecision waveLodDecision_{},opticsLodDecision_{};
     std::array<gfx::ShaderHandle,3> macroTileMeshShaders_{};
     std::array<gfx::PipelineHandle,3> macroTileMeshPipes_{};
     bool macroTileMeshAttempted_=false;
@@ -2769,6 +2870,10 @@ private:
     // trace tier
     bool traceWanted_ = true;
     bool ssrThisFrame_ = false;
+    bool nereidCaptureOnlyDiagnostic_=false;
+    bool nereidRangeCullingEnabled_=true;
+    bool nereidRangeBatchingEnabled_=true;
+    NereidCaptureControlStats nereidCaptureControlStats_{};
     // NEREID: only the selected water plane can sample this frame's planar RTT.
     // Reset every beginScene; secondary elevations use SSR/environment only.
     bool reflectionPlaneValid_ = false;
@@ -2813,7 +2918,11 @@ private:
     bool hdrFrame_ = false;
     HeightField heightField_;
     struct SceneTarget { int w = 0, h = 0; bool hdr = false; gfx::TextureHandle color, depth; uint64_t lastUse = 0; };
-    std::vector<SceneTarget> sceneTargets_;   // one per view size (editor: Scene + Game views)
+    std::vector<SceneTarget> sceneTargets_;   // keyed by size and HDR, shared by sequential views
+    uint64_t sceneCaptureCacheBudget_=kSceneCaptureCacheBudget;
+    NereidWaveLodDecision captureDecision_{};
+    NereidCaptureTransferStats captureTransferStats_{};
+    bool captureTransferDisabled_=false,captureDemandDisabled_=false;
     gfx::TextureHandle sceneColor_, sceneDepth_;   // this frame's capture
     gfx::TextureHandle dummyDepth_, dummyHeight_;
     double graphEpoch_ = -1;

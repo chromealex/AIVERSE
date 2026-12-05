@@ -97,6 +97,10 @@ if(AIVERSE_PLATFORM MATCHES "^(macos|windows|linux)$")
     set(AIVERSE_DESKTOP ON)
 endif()
 
+option(AIVERSE_BUILD_MEDICAL_SDK "Build the separate Medical SDK package for distribution" OFF)
+if(AIVERSE_BUILD_MEDICAL_SDK AND AIVERSE_PLATFORM STREQUAL "linux")
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+endif()
 option(AIVERSE_BUILD_RENDER_SDK "Build desktop renderer language bindings" OFF)
 if(AIVERSE_BUILD_RENDER_SDK)
     if(NOT AIVERSE_DESKTOP)
@@ -271,6 +275,7 @@ add_library(aiverse_engine STATIC
     engine/data/JsonCompose.cpp
     engine/sim/Simulation.cpp
     engine/sim/Replay.cpp
+    engine/sim/ScenarioTimeline.cpp
     engine/sim/ProjectileData.cpp)
 target_include_directories(aiverse_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # PHYSIS nature simulation installs itself from a map "physis" block in
@@ -293,6 +298,21 @@ function(aiverse_keep_test_asserts target)
         $<$<CXX_COMPILER_ID:AppleClang,Clang,GNU>:-UNDEBUG>
         $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>)
 endfunction()
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    enable_testing()
+    add_executable(aiverse_physical_units_test tests/physical_units_test.cpp)
+    target_include_directories(aiverse_physical_units_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME physical_units COMMAND aiverse_physical_units_test)
+
+    add_executable(aiverse_coordinate_frames_test tests/coordinate_frames_test.cpp engine/core/Fixed.cpp)
+    target_include_directories(aiverse_coordinate_frames_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME coordinate_frames COMMAND aiverse_coordinate_frames_test)
+
+    add_executable(aiverse_time_series_test tests/time_series_test.cpp)
+    target_include_directories(aiverse_time_series_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME time_series COMMAND aiverse_time_series_test)
+endif()
+
 # ECS 2.0 opt-in correctness suites imported from feature/ecs-architecture-benchmarks.
 # This does NOT enable production parallel scheduling or change default gameplay.
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
@@ -337,6 +357,8 @@ endif()
 option(AIVERSE_ENABLE_PHYSICS "Build optional Box3D physics module" OFF)
 if(AIVERSE_ENABLE_PHYSICS)
     add_subdirectory(engine/physics)
+elseif(AIVERSE_BUILD_MEDICAL_SDK)
+    add_subdirectory(engine/physics EXCLUDE_FROM_ALL)
 endif()
 add_subdirectory(engine/meta)
 # Small, portable Caverns CPU tests, independent of optional Box3D/RHI.
@@ -496,7 +518,7 @@ elseif(UNIX)
 else()
     set(AIVERSE_PACK_HTTP engine/pack/http/HttpNone.cpp)
 endif()
-add_library(aiverse_pack STATIC engine/pack/Pack.cpp engine/pack/Sha256.cpp engine/pack/Chunks.cpp ${AIVERSE_PACK_HTTP})
+add_library(aiverse_pack STATIC engine/pack/Volume.cpp engine/pack/Pack.cpp engine/pack/Sha256.cpp engine/pack/Chunks.cpp ${AIVERSE_PACK_HTTP})
 find_package(Threads)
 if(Threads_FOUND)
     target_link_libraries(aiverse_pack PUBLIC Threads::Threads)
@@ -514,7 +536,7 @@ endif()
 target_link_libraries(aiverse_pack PRIVATE aiverse_zstd_dec)
 target_include_directories(aiverse_pack PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 if(AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_TESTS)
-    add_library(aiverse_pack_writer STATIC engine/pack/PackWriter.cpp engine/pack/Unpacker.cpp)
+    add_library(aiverse_pack_writer STATIC engine/pack/VolumeWriter.cpp engine/pack/PackWriter.cpp engine/pack/Unpacker.cpp)
     target_link_libraries(aiverse_pack_writer PUBLIC aiverse_pack aiverse_engine aiverse_zstd)
 endif()
 
@@ -747,6 +769,10 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_macro_tests PRIVATE aiverse_macro)
     add_test(NAME macro_reference COMMAND aiverse_macro_tests)
     set_tests_properties(macro_reference PROPERTIES LABELS "MACRO;Renderer3D;CPU")
+    add_executable(aiverse_gltf_shadow_diffusion_tests tests/render/gltf_shadow_diffusion.cpp)
+    target_link_libraries(aiverse_gltf_shadow_diffusion_tests PRIVATE aiverse_models)
+    add_test(NAME gltf_shadow_diffusion COMMAND aiverse_gltf_shadow_diffusion_tests)
+    set_tests_properties(gltf_shadow_diffusion PROPERTIES LABELS "Renderer3D;CPU")
     add_executable(aiverse_macro_material_tests tests/render/macro_material.cpp)
     target_link_libraries(aiverse_macro_material_tests PRIVATE aiverse_macro aiverse_models aiverse_zstd_dec)
     add_test(NAME macro_material COMMAND aiverse_macro_material_tests)
@@ -1763,6 +1789,13 @@ elseif(AIVERSE_PLATFORM STREQUAL "web")
     target_link_options(aiverse_runtime PUBLIC -sUSE_WEBGL2=1 -sMAX_WEBGL_VERSION=2 -sMIN_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1 -lidbfs.js)
 elseif(AIVERSE_PLATFORM STREQUAL "windows")
     target_link_libraries(aiverse_runtime PUBLIC opengl32 user32 gdi32 shell32)
+    option(AIVERSE_OPENXR "Enable the optional LENS OpenXR host for Windows OpenGL" OFF)
+    if(AIVERSE_OPENXR)
+        find_package(OpenXR CONFIG REQUIRED)
+        target_sources(aiverse_runtime PRIVATE engine/render/OpenXrStereo.cpp)
+        target_compile_definitions(aiverse_runtime PUBLIC AIVERSE_WITH_OPENXR=1)
+        target_link_libraries(aiverse_runtime PUBLIC OpenXR::openxr_loader)
+    endif()
 else()
     target_link_libraries(aiverse_runtime PUBLIC X11 EGL GLESv2)
     find_path(AIVERSE_XCURSOR_INCLUDE X11/Xcursor/Xcursor.h)
@@ -2899,6 +2932,12 @@ endif()
 # builds-branch tooling: index.json, and a packaged aiversemcp run from an unpacked tools-only Linux zip
 if(AIVERSE_BUILD_TESTS AND Python3_Interpreter_FOUND)
     if(TARGET aiversemcp)
+        add_test(NAME scenario_timeline_mcp COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/scenario_timeline_mcp.py
+            $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
+        add_test(NAME time_series_mcp COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/time_series_mcp.py
+            $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME selection_targeting_mcp COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/editor/selection_targeting_mcp.py
             $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
@@ -3253,6 +3292,35 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_ecs_nereid_surface_mesh_test PRIVATE
         aiverse_engine AIVERSE::lib_nereid_water)
     add_test(NAME ecs_nereid_surface_mesh_test COMMAND aiverse_ecs_nereid_surface_mesh_test)
+    add_executable(aiverse_scene_capture_cache_policy_test tests/render/scene_capture_cache_policy.cpp)
+    target_include_directories(aiverse_scene_capture_cache_policy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_scene_capture_cache_policy_test PRIVATE cxx_std_20)
+    add_test(NAME scene_capture_cache_policy COMMAND aiverse_scene_capture_cache_policy_test)
+    set_tests_properties(scene_capture_cache_policy PROPERTIES LABELS "NEREID;Render;CPU")
+    add_executable(aiverse_nereid_ripple_index_test tests/render/nereid_ripple_index.cpp)
+    target_include_directories(aiverse_nereid_ripple_index_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_nereid_ripple_index_test PRIVATE cxx_std_20)
+    add_test(NAME nereid_ripple_index COMMAND aiverse_nereid_ripple_index_test)
+    add_executable(aiverse_nereid_ripple_atlas_test tests/render/nereid_ripple_atlas.cpp)
+    target_include_directories(aiverse_nereid_ripple_atlas_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_nereid_ripple_atlas_test PRIVATE cxx_std_20)
+    add_test(NAME nereid_ripple_atlas COMMAND aiverse_nereid_ripple_atlas_test)
+    add_executable(aiverse_nereid_ripple_scheduler_test tests/render/nereid_ripple_scheduler.cpp)
+    target_include_directories(aiverse_nereid_ripple_scheduler_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_nereid_ripple_scheduler_test PRIVATE cxx_std_20)
+    add_test(NAME nereid_ripple_scheduler COMMAND aiverse_nereid_ripple_scheduler_test)
+    add_executable(aiverse_nereid_ripple_feedback_test tests/render/nereid_ripple_feedback.cpp)
+    target_include_directories(aiverse_nereid_ripple_feedback_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_nereid_ripple_feedback_test PRIVATE cxx_std_20)
+    add_test(NAME nereid_ripple_feedback COMMAND aiverse_nereid_ripple_feedback_test)
+    add_executable(aiverse_nereid_water_governor_test tests/render/nereid_water_governor.cpp)
+    target_include_directories(aiverse_nereid_water_governor_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_nereid_water_governor_test PRIVATE cxx_std_20)
+    add_test(NAME nereid_water_governor COMMAND aiverse_nereid_water_governor_test)
+    add_executable(aiverse_shader_source_storage_test tests/render/shader_source_storage.cpp)
+    target_include_directories(aiverse_shader_source_storage_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_shader_source_storage_test PRIVATE cxx_std_20)
+    add_test(NAME shader_source_storage COMMAND aiverse_shader_source_storage_test)
     # NEREID stage 7C: Renderer3D source/GLSL/MSL bridge contract.
     add_executable(aiverse_ecs_nereid_renderer_contract_test
         tests/ecs_nereid_renderer_contract_test.cpp)
@@ -3335,6 +3403,14 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_rts_authored_pose_test PRIVATE aiverse_runtime aiverse_game aiverse_game_view)
     target_compile_definitions(aiverse_rts_authored_pose_test PRIVATE AIVERSE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME rts_authored_pose_test COMMAND aiverse_rts_authored_pose_test)
+    add_executable(aiverse_volume_test tests/volume_test.cpp)
+    target_link_libraries(aiverse_volume_test PRIVATE aiverse_pack_writer)
+    add_test(NAME volume_blocks COMMAND aiverse_volume_test)
+
+    add_executable(aiverse_scenario_timeline_test tests/scenario_timeline_test.cpp)
+    target_link_libraries(aiverse_scenario_timeline_test PRIVATE aiverse_engine)
+    add_test(NAME scenario_timeline COMMAND aiverse_scenario_timeline_test)
+
     add_executable(aiverse_ecs_native_persistence_test tests/ecs_native_persistence_test.cpp)
     target_link_libraries(aiverse_ecs_native_persistence_test PRIVATE aiverse_engine)
     add_test(NAME ecs_native_persistence_test COMMAND aiverse_ecs_native_persistence_test)
@@ -3760,18 +3836,46 @@ endif()
 
 # Host authoring: shared by the editor, MCP and CPU tests.
 if(AIVERSE_DESKTOP AND (TARGET aiverse_editor_core OR AIVERSE_BUILD_TESTS))
-    add_library(aiverse_modeling STATIC tools/modeling/VolumeCsg.cpp tools/modeling/Cable.cpp tools/modeling/Geometry.cpp tools/modeling/Boolean.cpp tools/modeling/Advanced.cpp
+    add_library(aiverse_modeling STATIC tools/modeling/Inspector.cpp tools/modeling/VolumeCsg.cpp tools/modeling/Cable.cpp tools/modeling/Geometry.cpp tools/modeling/Boolean.cpp tools/modeling/Advanced.cpp
         tools/modeling/Document.cpp tools/modeling/Export.cpp tools/modeling/Clips.cpp tools/modeling/Recipes.cpp)
-    target_link_libraries(aiverse_modeling PUBLIC aiverse_models AIVERSE::cables PRIVATE AIVERSE::lib_noise)
-    target_include_directories(aiverse_modeling PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_modeling PUBLIC aiverse_models aiverse_pack AIVERSE::cables PRIVATE AIVERSE::lib_noise)
+    target_include_directories(aiverse_modeling PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 endif()
 
 if(TARGET aiverse_editor_core)
-    target_sources(aiverse_editor_core PRIVATE apps/editor/core/ModelingOps.cpp)
+    target_sources(aiverse_editor_core PRIVATE apps/editor/core/ModelingOps.cpp apps/editor/core/StudioPlugin.cpp apps/editor/core/PreviewEncoding.cpp)
+    target_link_libraries(aiverse_editor_core PRIVATE ${CMAKE_DL_LIBS})
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_modeling)
 endif()
 
+# The Medical SDK plugin (module, Studio panel, packaging, assets and tests) lives in
+# https://github.com/chromealex/AIVERSE-SDK-Medical. Its prepare.py exports this engine
+# into a separate source tree and replaces this block with cmake/MedicalSDK.cmake.
+if(AIVERSE_BUILD_MEDICAL_SDK AND TARGET aiverse_editor_core)
+    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/medical-sdk/Plugin.cpp")
+        message(FATAL_ERROR "AIVERSE_BUILD_MEDICAL_SDK needs a tree prepared by AIVERSE-SDK-Medical/prepare.py")
+    endif()
+endif()
+
 if(AIVERSE_BUILD_TESTS AND TARGET aiverse_editor_core)
+    add_executable(aiverse_inspector_tests tests/modeling/inspector.cpp)
+    target_link_libraries(aiverse_inspector_tests PRIVATE aiverse_editor_core aiverse_modeling aiverse_models aiverse_zstd_dec)
+    add_test(NAME model_inspector COMMAND aiverse_inspector_tests ${CMAKE_SOURCE_DIR}/apps/studio-web/src/graphs/inspectorDemo.json)
+    if(TARGET aiversemcp AND Python3_Interpreter_FOUND)
+        add_test(NAME studio_plugin_manager COMMAND ${Python3_EXECUTABLE} -B
+            ${CMAKE_SOURCE_DIR}/tests/studio_plugin_manager.py)
+        if(TARGET aiverse_medical_sdk AND EXISTS "${AIVERSE_MEDICAL_WEB_DIST}/panel.js")
+            add_test(NAME medical_plugin_lifecycle COMMAND ${Python3_EXECUTABLE} -B
+                ${CMAKE_SOURCE_DIR}/tests/medical_plugin.py $<TARGET_FILE:aiversemcp>
+                $<TARGET_FILE:aiverse_medical_sdk> "${AIVERSE_MEDICAL_WEB_DIST}")
+            foreach(op IN ITEMS anatomy_atlas medical_viewer)
+                add_test(NAME ${op}_mcp COMMAND ${Python3_EXECUTABLE} -B
+                    ${CMAKE_SOURCE_DIR}/tests/medical_plugin.py $<TARGET_FILE:aiversemcp>
+                    $<TARGET_FILE:aiverse_medical_sdk> "${AIVERSE_MEDICAL_WEB_DIST}" ${op})
+            endforeach()
+        endif()
+        add_test(NAME model_inspector_mcp COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/modeling/inspector_mcp.py $<TARGET_FILE:aiversemcp> ${CMAKE_SOURCE_DIR} $<TARGET_FILE:aiverse_modeling_cli>)
+    endif()
     add_executable(aiverse_modeling_tests tests/modeling/modeling.cpp)
     target_link_libraries(aiverse_modeling_tests PRIVATE aiverse_editor_core aiverse_modeling aiverse_models aiverse_zstd_dec)
     add_test(NAME modeling_authoring COMMAND aiverse_modeling_tests)
@@ -3946,6 +4050,8 @@ endif()
 option(AIVERSE_ENABLE_CLOTH "Build optional presentation XPBD cloth" OFF)
 if(AIVERSE_ENABLE_CLOTH)
     add_subdirectory(engine/cloth)
+elseif(AIVERSE_BUILD_MEDICAL_SDK)
+    add_subdirectory(engine/cloth EXCLUDE_FROM_ALL)
 endif()
 
 # Offline surface proxies reuse the model format, PNG encoder and ordinary rendering paths.
@@ -6161,6 +6267,91 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(gles_compute_source PROPERTIES LABELS "GLES;Lighting;LumaWeave;HybridTracing")
 endif()
 
+# Native production GLES color/depth copy regression. Opt in on EGL hosts;
+# an explicitly requested run must fail, not skip, without a working ES3 context.
+option(AIVERSE_GLES_CAPTURE_GPU_TESTS "Enable exact GLES color/depth transfer acceptance" OFF)
+if(AIVERSE_BUILD_TESTS AND AIVERSE_PLATFORM STREQUAL "linux" AND AIVERSE_GLES_CAPTURE_GPU_TESTS)
+    add_executable(aiverse_gles_capture_transfer_test
+        tests/render/gles_capture_transfer.cpp engine/gfx/gl/GfxGL.cpp)
+    target_include_directories(aiverse_gles_capture_transfer_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_gles_capture_transfer_test PRIVATE aiverse_engine EGL GLESv2)
+    target_compile_features(aiverse_gles_capture_transfer_test PRIVATE cxx_std_20)
+    add_test(NAME gles_capture_transfer COMMAND aiverse_gles_capture_transfer_test)
+    set_tests_properties(gles_capture_transfer PROPERTIES
+        LABELS "NEREID;GLES;RHI;GPU" TIMEOUT 90 ENVIRONMENT "EGL_PLATFORM=surfaceless")
+
+    add_executable(aiverse_nereid_gles_refraction_reuse_test tests/render/nereid_gles_parity.cpp)
+    target_include_directories(aiverse_nereid_gles_refraction_reuse_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_nereid_gles_refraction_reuse_test PRIVATE EGL GLESv2)
+    target_compile_features(aiverse_nereid_gles_refraction_reuse_test PRIVATE cxx_std_20)
+    add_test(NAME nereid_gles_refraction_reuse COMMAND aiverse_nereid_gles_refraction_reuse_test --refraction-reuse)
+    set_tests_properties(nereid_gles_refraction_reuse PROPERTIES
+        LABELS "NEREID;GLES;GPU" TIMEOUT 300 RUN_SERIAL TRUE
+        ENVIRONMENT "EGL_PLATFORM=surfaceless")
+
+    add_test(NAME nereid_gles_wake_budget_image COMMAND aiverse_nereid_gles_refraction_reuse_test --wake-budget)
+    set_tests_properties(nereid_gles_wake_budget_image PROPERTIES
+        LABELS "NEREID;GLES;GPU" TIMEOUT 300 RUN_SERIAL TRUE
+        ENVIRONMENT "EGL_PLATFORM=surfaceless")
+    add_executable(aiverse_nereid_gles_wake_budget_test tests/render/nereid_gles_wake_budget.cpp)
+    target_include_directories(aiverse_nereid_gles_wake_budget_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_nereid_gles_wake_budget_test PRIVATE EGL GLESv2)
+    target_compile_features(aiverse_nereid_gles_wake_budget_test PRIVATE cxx_std_20)
+    add_test(NAME nereid_gles_wake_budget COMMAND aiverse_nereid_gles_wake_budget_test)
+    set_tests_properties(nereid_gles_wake_budget PROPERTIES
+        LABELS "NEREID;GLES;GPU" TIMEOUT 90 ENVIRONMENT "EGL_PLATFORM=surfaceless")
+
+    add_test(NAME nereid_gles_foam_lod_image COMMAND aiverse_nereid_gles_refraction_reuse_test --foam-lod)
+    set_tests_properties(nereid_gles_foam_lod_image PROPERTIES
+        LABELS "NEREID;GLES;GPU" TIMEOUT 300 RUN_SERIAL TRUE
+        ENVIRONMENT "EGL_PLATFORM=surfaceless")
+    add_executable(aiverse_nereid_gles_foam_lod_test tests/render/nereid_gles_foam_lod.cpp)
+    target_include_directories(aiverse_nereid_gles_foam_lod_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_nereid_gles_foam_lod_test PRIVATE EGL GLESv2)
+    target_compile_features(aiverse_nereid_gles_foam_lod_test PRIVATE cxx_std_20)
+    add_test(NAME nereid_gles_foam_lod COMMAND aiverse_nereid_gles_foam_lod_test)
+    set_tests_properties(nereid_gles_foam_lod PROPERTIES
+        LABELS "NEREID;GLES;GPU" TIMEOUT 90 ENVIRONMENT "EGL_PLATFORM=surfaceless")
+
+    add_test(NAME nereid_gles_ripple_lod_image COMMAND aiverse_nereid_gles_refraction_reuse_test --ripple-lod)
+    set_tests_properties(nereid_gles_ripple_lod_image PROPERTIES
+        LABELS "NEREID;GLES;GPU" TIMEOUT 300 RUN_SERIAL TRUE
+        ENVIRONMENT "EGL_PLATFORM=surfaceless")
+    add_executable(aiverse_nereid_gles_ripple_lod_test tests/render/nereid_gles_ripple_lod.cpp)
+    target_include_directories(aiverse_nereid_gles_ripple_lod_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_nereid_gles_ripple_lod_test PRIVATE EGL GLESv2)
+    target_compile_features(aiverse_nereid_gles_ripple_lod_test PRIVATE cxx_std_20)
+    add_test(NAME nereid_gles_ripple_lod COMMAND aiverse_nereid_gles_ripple_lod_test)
+    set_tests_properties(nereid_gles_ripple_lod PROPERTIES
+        LABELS "NEREID;GLES;GPU" TIMEOUT 90 ENVIRONMENT "EGL_PLATFORM=surfaceless")
+
+    add_executable(aiverse_nereid_gles_ripple_gpu_cull_test tests/render/nereid_gles_ripple_gpu_cull.cpp engine/gfx/gl/GfxGL.cpp)
+    target_include_directories(aiverse_nereid_gles_ripple_gpu_cull_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_nereid_gles_ripple_gpu_cull_test PRIVATE aiverse_engine EGL GLESv2)
+    target_compile_features(aiverse_nereid_gles_ripple_gpu_cull_test PRIVATE cxx_std_20)
+    add_test(NAME nereid_gles_ripple_gpu_cull COMMAND aiverse_nereid_gles_ripple_gpu_cull_test)
+    set_tests_properties(nereid_gles_ripple_gpu_cull PROPERTIES
+        LABELS "NEREID;GLES;GPU" TIMEOUT 90 ENVIRONMENT "EGL_PLATFORM=surfaceless")
+
+    add_executable(aiverse_nereid_gles_ripple_selection_test tests/render/nereid_gles_ripple_selection.cpp engine/gfx/gl/GfxGL.cpp)
+    target_include_directories(aiverse_nereid_gles_ripple_selection_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_nereid_gles_ripple_selection_test PRIVATE aiverse_engine EGL GLESv2)
+    target_compile_features(aiverse_nereid_gles_ripple_selection_test PRIVATE cxx_std_20)
+    add_test(NAME nereid_gles_ripple_selection COMMAND aiverse_nereid_gles_ripple_selection_test)
+    set_tests_properties(nereid_gles_ripple_selection PROPERTIES
+        LABELS "NEREID;GLES;GPU" TIMEOUT 90 ENVIRONMENT "EGL_PLATFORM=surfaceless")
+
+    add_executable(aiverse_gles_capture_lens_prisma_test tests/render/gles_capture_lens_prisma.cpp)
+    target_include_directories(aiverse_gles_capture_lens_prisma_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_gles_capture_lens_prisma_test PRIVATE aiverse_client_runtime EGL GLESv2)
+    target_compile_features(aiverse_gles_capture_lens_prisma_test PRIVATE cxx_std_20)
+    add_test(NAME gles_capture_lens_prisma COMMAND aiverse_gles_capture_lens_prisma_test)
+    set_tests_properties(gles_capture_lens_prisma PROPERTIES
+        LABELS "NEREID;LENS;PRISMA;GLES;GPU" TIMEOUT 300 RUN_SERIAL TRUE
+        ENVIRONMENT "EGL_PLATFORM=surfaceless")
+
+endif()
+
 # Native EGL production GLDevice compute acceptance. ES3.0/WebGL2 are not
 # substitutes for ES3.1. Optional higher SSBO variants report capability skips.
 if(AIVERSE_BUILD_TESTS AND AIVERSE_PLATFORM STREQUAL "linux")
@@ -6315,6 +6506,13 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiverse_renderbench)
     set(_lighting_auto_backend any)
     if(AIVERSE_PLATFORM STREQUAL "macos")
         set(_lighting_auto_backend gpu)
+        # Native Metal only: a fallback-only run must not certify dual RTTs.
+        add_test(NAME nereid_governor_metal_dual COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/render/verify_nereid_governor_transition.py
+            $<TARGET_FILE:aiverse_renderbench> ${CMAKE_BINARY_DIR}/nereid-governor-metal
+            --mode dual --require-all-dual)
+        set_tests_properties(nereid_governor_metal_dual PROPERTIES
+            LABELS "NEREID;Metal;GPU" RUN_SERIAL TRUE TIMEOUT 650)
     endif()
     add_test(NAME lighting_native_host COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/render/lighting_native_host.py

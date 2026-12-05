@@ -1,0 +1,9 @@
+# PRISMA · stable depth sampling for AO
+
+Source 47b74db03c14e43a7d986f55ba7e4cf753d77e42 on feature/studio-plugin-dependencies. The previous mixed-material fix is documented in [Studio Scene](../handoff/studio-html5/rigid-transparency.md).
+
+In engine/render/PrismaShadersExtra.h the half-resolution gather reconstructs the actual nearest depth texel center. Rings rotate at a fixed angle. The 4 by 4 reconstruction now weights individual visibility samples with their own receiver depth before mixing and fades unsupported silhouettes to open visibility. No new passes, frame-dependent seeds, depth fetches or saved fields. The existing ambientOcclusion effect controls remain in use. Picking and lighting ownership are unchanged.
+
+Built aiverse_studio and its player dependency on macOS arm64. The [recorded CPU checks and viewport image probes](../evidence/prisma-ao-resolve.json) passed. TEST_OUT names the test directory, BUILD_ROOT the configured arm64 build and PYTHON an interpreter with Pillow. Place the capture from the rigid transparency fixture at transparent/fixture.png in the test directory. Both fragments also compiled with glslangValidator as GLSL 330 and ES 300. Real GPU runs used Metal only.
+
+In the synthetic room scene at 1280 by 800, frame 65, camera 30.2,31.3,7,41,-18, subtract the same view without AO. Mean standard deviations across three skirting strips fell from 1.115, 1.562 and 1.314 to 0.498, 0.618 and 0.924 display levels. Mean absolute adjacent differences increased from 0.305, 0.254 and 0.303 to 0.320, 0.297 and 0.339. The long bands are less pronounced. This is not evidence of zero high-frequency noise. Frame differences at 65 and 96 also occur with AO disabled. Retest grazing floors, mobile cost, motion, other backends and the merged-tree Mac quick gate before integration. The source SDK carries the camera captures and comparison method.

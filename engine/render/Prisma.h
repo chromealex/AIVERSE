@@ -421,6 +421,9 @@ public:
     const PhysicalSkySettings& physicalSky() const { return skySettings_; }
     // Explicit time permits paused/reproducible captures; negative resumes the host clock.
     void setPhysicalSkyTime(double seconds) { skyTime_=seconds; }
+    // Reproducible captures: freeze stochastic post-process sampling only.
+    // Never reset the size-cache LRU, temporal history or GPU retirement.
+    void setFixedSamplingSeed(bool fixed) { fixedSamplingSeed_=fixed; }
 
     void setSettings(PrismaSettings s);
     const PrismaSettings& settings() const { return settings_; }
@@ -961,6 +964,7 @@ private:
     gfx::TextureHandle graphTexture(const std::string& path);
     double graphEpoch_ = -1;
     uint64_t frame_ = 0;
+    bool fixedSamplingSeed_=false;
     PrismaStats stats_;
     std::string error_;
 };

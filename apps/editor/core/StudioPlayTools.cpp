@@ -46,8 +46,8 @@ void registerStudioPlayTools(Workspace& workspace, const StudioPlayHandler& hand
         "Edit one supported vital in a paused local match using the inspected tick and raw value.",
         R"({"type":"object","properties":{"expectedProject":{"type":"string"},"epoch":{"type":"string"},"ref":{"type":"string"},"expectedTick":{"type":"integer","minimum":0,"maximum":4294967295},"field":{"type":"string","enum":["hp","energy"]},"expectedRaw":{"type":"string"},"value":{"type":"string"}},"required":["expectedProject","epoch","ref","expectedTick","field","expectedRaw","value"],"additionalProperties":false})");
     add("studio_play_review_preview", "studio.previewPlayChanges",
-        "Preview selected changes from a paused local saved map and return a one-use token.",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"positions":{"type":"boolean"},"amounts":{"type":"boolean"},"removeDead":{"type":"boolean"}},"required":["expectedProject","positions","amounts","removeDead"],"additionalProperties":false})");
+        "Preview selected changes from a paused local saved map. For the local player spawn set actorSpawn alone true and the three map entity options false.",
+        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"positions":{"type":"boolean"},"amounts":{"type":"boolean"},"removeDead":{"type":"boolean"},"actorSpawn":{"type":"boolean"}},"required":["expectedProject","positions","amounts","removeDead"],"additionalProperties":false})");
     add("studio_play_review_apply", "studio.keepPlayChanges",
         "Apply the exact previously previewed local changes as one undoable map edit.",
         R"({"type":"object","properties":{"expectedProject":{"type":"string"},"token":{"type":"string"}},"required":["expectedProject","token"],"additionalProperties":false})");

@@ -1,0 +1,11 @@
+{
+  "sha": "cbcc005095481338f322a72fedeb11311b9daddb",
+  "argv": [
+    "bash",
+    "-ec",
+    "c++ -std=c++20 -mmacosx-version-min=15.6 -I. -Ithird_party/meshoptimizer/src -Ithird_party/imgui -Ithird_party/lua tests/render/local_fog.cpp engine/render/LocalFog.cpp \"$W/arm/libaiverse_engine.a\" -o \"$W/fog\"; \"$W/fog\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/prisma-local-fog-project.log.txt",
+  "sha256": "c22b2eee34b2b827f408cd9c85b6b5042ca5cd580ddc792a357a620e2310bd25"
+}

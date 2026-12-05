@@ -1,0 +1,21 @@
+/* Opt-in layout for SDK windows. Never collapse spacing when a dock gets narrower. */
+.medical-fields {
+  --medical-field-gap: max(8px, var(--au-space-2));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--medical-field-gap);
+  min-width: 0;
+}
+.medical-fields .medical-fields,
+.medical-fields .au-row,
+.medical-fields label,
+.medical-fields fieldset {
+  gap: var(--medical-field-gap);
+}
+.medical-fields .medical-vector {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--medical-field-gap);
+}
+.medical-fields .medical-vector input { width: 100%; min-width: 0; }

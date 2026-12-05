@@ -1,0 +1,16 @@
+2026-12-04 Studio Debug / Metal Apple M3 Ultra, local fixture vmx8mmoox
+204 original native snapshots, no Ada in this run. VividActors cheek.nEKP5y unchanged.
+Load ms {'iris': 5077, 'ama': 3206, 'luca': 2897}, sampled Studio peak RSS 1491088 KiB excluding helpers.
+Live speech timing windows without readback. Iris and Ama recorded while other build targets were compiling.
+iris 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.66 18.22 0.98 3.29
+ama 149 frames, median interval, p95, median submit and last completed GPU (ms) 16.66 17.93 0.81 2.92
+luca 150 frames, median interval, p95, median submit and last completed GPU (ms) 16.56 18.15 2.17 1.94
+
+The three local quarter-speed smile sequences include a paused neutral, ten samples after
+selecting smile and ten after returning to idle. ffprobe measured 21 frames each,
+Iris 8.12 s, Ama 10.08 s and Luca 8.36 s. Three idle clips have 24 frames each and
+three speech clips have 18 each. VFR preserves sparse capture timestamps. No interpolation.
+Inspected intermediate poses, cheek lift and recovery on all three actors. The head also moves
+as the underlying relaxed clip advances, so absolute pixel drift is not a morph error metric.
+Exact recovery, interrupted changes, speed and pause use native channel-level tests.
+No full-rate recording, animated skin wrinkles or visual parity claim.

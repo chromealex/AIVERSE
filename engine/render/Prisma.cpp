@@ -1,4 +1,5 @@
 #include "Prisma.h"
+#include "LocalFogData.h"
 #include "PrismaCompositor.h"
 #include <array>
 #include "../gfx/GpuTier.h"
@@ -862,6 +863,7 @@ void Prisma::configure(const Json& game, const Json& map, std::vector<std::strin
     std::vector<std::string> local;
     setSettings(parsePrisma(game, map, issues ? issues : &local));
     fogSettings_={};fogScene_.clear();fogTime_=fogEpoch_=-1;
+    readLocalFog(game,map,fogSettings_,fogScene_,issues?issues:&local);
     skySettings_=parsePhysicalSky(game,map,issues?issues:&local);
     skyEpoch_=-1;skyTime_=-1;clearPhysicalSkyAdvection();
     if (!issues) for (auto& m : local) std::fprintf(stderr, "[postfx] %s\n", m.c_str());
@@ -2725,7 +2727,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         for (auto* e : active) if (e->type == t) return e;
         return nullptr;
     };
-    const float seed = float(frame_ % 61) * 0.173f;
+    const float seed = fixedSamplingSeed_?0.f:float(frame_ % 61) * 0.173f;
 
     // Atmosphere contributes to the HDR scene before exposure, motion and temporal resolve.
     dev.setGpuPassLabel("post.sky");

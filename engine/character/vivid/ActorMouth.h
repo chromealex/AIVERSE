@@ -1,0 +1,113 @@
+#pragma once
+#include "HumanAppearance.h"
+#include "engine/render/Animation.h"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <span>
+
+namespace aiverse::vivid {
+
+// Generated VividActors share this inner lip UV seam. Capture its local
+// separations before upload releases the CPU morph data. Skinning moves both
+// lips with the head, while the jaw and expression channels deform the seam.
+class ActorMouth {
+    struct Gap {
+        float rest=0;
+        std::array<float,render::kMaxMorphTargets> delta{};
+    };
+    std::array<Gap,3> gaps_{};
+    int node_=-1, count_=0, teeth_=-1, tongue_=-1;
+    uint64_t revision_=0;
+    std::vector<render::Material> materials_;
+
+    bool sample(const render::Model& model,const render::Primitive& p) {
+        if(p.morphTargets<=0 || p.morphTargets>render::kMaxMorphTargets ||
+           size_t(p.firstVertex)+p.vertexCount>model.vertices.size() ||
+           p.morphDeltas.size()!=size_t(p.morphTargets)*p.vertexCount*6)return false;
+        constexpr render::float2 seam[]={{.90502f,.51683f},{.91372f,.51685f},
+                                        {.90530f,.52300f},{.91322f,.52347f},
+                                        {.905237f,.510648f},{.913127f,.510219f}};
+        std::array<unsigned,6> vertices{};
+        for(size_t k=0;k<vertices.size();++k) {
+            float best=0.00012f*0.00012f;
+            bool found=false;
+            for(unsigned i=0;i<p.vertexCount;++i) {
+                const auto uv=model.vertices[p.firstVertex+i].uv;
+                const float u=uv.x-seam[k].x,v=uv.y-seam[k].y;
+                const float d=u*u+v*v;
+                if(d<best){vertices[k]=i;best=d;found=true;}
+            }
+            if(!found)return false;
+        }
+        count_=p.morphTargets;
+        for(size_t i=0;i<gaps_.size();++i) {
+            const unsigned top=vertices[i*2],bottom=vertices[i*2+1];
+            auto& gap=gaps_[i];
+            gap.rest=model.vertices[p.firstVertex+top].pos.y-model.vertices[p.firstVertex+bottom].pos.y;
+            for(int j=0;j<count_;++j) {
+                const auto* y=p.morphDeltas.data()+size_t(j)*p.vertexCount*6+1;
+                gap.delta[j]=y[6*top]-y[6*bottom];
+            }
+        }
+        return true;
+    }
+public:
+    void bind(const render::Model& model) {
+        *this=ActorMouth{};
+        const int skin=model.findMaterial("Skin");
+        if(skin<0 || model.findMaterial("Teeth")<0 || model.findMaterial("Tongue")<0)return;
+        for(size_t n=0;n<model.nodes.size();++n) {
+            const int index=model.nodes[n].mesh;
+            if(index<0 || size_t(index)>=model.meshes.size())continue;
+            const auto& mesh=model.meshes[index];
+            if(mesh.name!="VividHead")continue;
+            for(const auto& p:mesh.primitives)
+                if(p.material==skin && sample(model,p)){node_=int(n);return;}
+        }
+    }
+
+    // Metres in the authored actor space. Use the middle and both flanks,
+    // clipping intersections independently before averaging.
+    float opening(std::span<const render::NodePose> pose) const {
+        if(node_<0 || size_t(node_)>=pose.size())return -1;
+        float sum=0;
+        for(const auto& gap:gaps_) {
+            float distance=gap.rest;
+            for(int j=0;j<count_;++j)distance+=gap.delta[j]*pose[node_].w[j];
+            if(!std::isfinite(distance))return -1;
+            sum+=std::max(0.f,distance);
+        }
+        return sum/3;
+    }
+
+    // One instance per preview. The renderer borrows this vector until flush.
+    const std::vector<render::Material>* overrideFor(const render::Model& model,
+            std::span<const render::NodePose> pose,const HumanAppearance& look) {
+        const float gap=opening(pose);
+        if(gap<0)return nullptr;
+        if(revision_!=model.materialRevision || materials_.size()!=model.materials.size()) {
+            materials_=model.materials;
+            revision_=model.materialRevision;
+            teeth_=model.findMaterial("Teeth");
+            tongue_=model.findMaterial("Tongue");
+        }
+        const float t=std::clamp(gap/.016f,0.f,1.f);
+        const float exposure=t*t*(3-2*t);
+        bool active=false;
+        for(const int slot:{teeth_,tongue_}) {
+            if(slot<0)continue;
+            auto& dst=materials_[slot];
+            dst.baseColor=model.materials[slot].baseColor;
+            const auto role=look.materials.find(dst.name);
+            if(role==look.materials.end() || role->second!=(slot==teeth_?"teeth":"oral"))continue;
+            const float light=slot==teeth_?.36f+.64f*exposure:.24f+.51f*exposure;
+            dst.baseColor.x*=light;
+            dst.baseColor.y*=light;
+            dst.baseColor.z*=light;
+            active=true;
+        }
+        return active?&materials_:nullptr;
+    }
+};
+}

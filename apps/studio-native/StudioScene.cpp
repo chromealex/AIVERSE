@@ -589,7 +589,7 @@ StudioScene::StudioScene(std::unique_ptr<gfx::Device> device)
     aa.effects.push_back(defaultPostFxEffect(PostFxType::Fxaa));
     antialiasing_.setSettings(std::move(aa));
     antialiasing_.setQuality(PostFxQuality::Medium);
-    renderer_.setShadowQuality(ShadowQuality::Off); // cheap editor preview until full scene parity
+    renderer_.setShadowQuality(ShadowQuality::Off); // Defer allocation until the first map draw.
     MeshBuilder builder;
     builder.color(rgba(255,255,255));
     builder.box({0,0,0}, {1,1,1});
@@ -1167,14 +1167,10 @@ void StudioScene::syncDocumentModels(
                 }
                 bool deformable=false;
                 for (const auto& mesh:model->meshes) deformable |= mesh.deformable;
-                // Rigid opaque/masked models render with their authored LODs.
-                // CPU picking uses base geometry; alpha holes/LOD silhouette
-                // are approximate until GPU ID/depth picking is available.
-                bool nonOpaque=false;
-                for(const auto& material:model->materials)
-                    nonOpaque |= render::alphaBlended(material.alpha) ||
-                                 material.transparent || material.baseColor.w<.999f;
-                if (deformable || nonOpaque ||
+                // Renderer3D sorts blended primitives separately, including panes
+                // sharing a rigid asset with an opaque frame. CPU picking still
+                // tests base triangles regardless of alpha or displayed LOD.
+                if (deformable ||
                     model->vertices.size()>1000000 || model->indices.size()>3000000) {
                     rejectedDocumentModels_.insert(path);
                     continue;
@@ -3111,6 +3107,12 @@ void StudioScene::zoom(float wheel) {
     // Unity-like dolly: zoom toward the pivot; at the minimum distance keep
     // moving forward by pushing the pivot instead of stopping.
     const float next=camera_.distance*std::exp(-wheel*0.035f);
+    if(facialMode_){
+        // The character is normalized to two units. Preserve the eye-level
+        // orbit pivot instead of pushing it forward at the world camera limit.
+        camera_.distance=std::clamp(next,.22f,12.f);
+        return;
+    }
     if(materialMode_&&macroPreviewPlane_){
         camera_.distance=std::clamp(next,1e-5f,std::max(.1f,macroPreviewHalfExtent_*8.f));
         return;
@@ -3636,6 +3638,17 @@ Json StudioScene::drawNature(int width,int height,StudioNaturePreview& state,con
     stats.set("distance",Json::number(double(camera.distance)));
     stats.set("overlayVolumesDrawn",Json::number(int64_t(overlayVolumes)));
     stats.set("overlayTiles",Json::number(int64_t(overlayTiles)));
+    const auto& forestTiles = view.forest.tiles();
+    const auto toPoint = [](const auto& v) {
+        const auto metres = [](float f) { return Fixed::fromRatio(std::llround(f * 100.), 100); };
+        return aiverse::Vec3{metres(v.x), metres(v.y), metres(v.z)};
+    };
+    const auto start = toPoint(renderer_.cameraPos());
+    const bool treeInSight = state.forestEnabled && forestTiles.spatial().cast(
+        start, toPoint(camera.target) - start).hit;
+    stats.set("forestTrunkInSight",Json::fromBool(treeInSight));
+    stats.set("forestTiles",Json::number(int64_t(forestTiles.resident())));
+    stats.set("forestTrunks",Json::number(int64_t(forestTiles.spatial().colliders().size())));
     stats.set("forestInstances",Json::number(int64_t(state.forestEnabled?view.forest.visibleInstances():0)));
     stats.set("patches",Json::number(int64_t(view.display.grassPatches())));
     stats.set("flames",Json::number(int64_t(view.display.flames())));
@@ -3860,6 +3873,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     globeReady_=false; // only the actual overview render enables picking
     if (!device_ || framebufferWidth < 2 || framebufferHeight < 2) return;
     if(spectraDockMode_) {
+        renderer_.setShadowQuality(ShadowQuality::Off);
         // A dedicated VFX authoring viewport, not the authored map.
         frameSpectraDock(framebufferWidth,framebufferHeight);
         finishReplayTransaction(); // frame scope has closed its pass and submission
@@ -3872,6 +3886,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     // This is a native isolated 3D preview. Existing Scene viewport
     // orbit/zoom/pan operate on camera_ and never mutate the project.
     if(buildingPreview_ && buildingPreviewGpuReady_){
+        renderer_.setShadowQuality(ShadowQuality::Off);
         lastFrameSignature_=0; // redraw while interactive camera is active
         beginDeviceFrame(framebufferWidth,framebufferHeight);
         StudioFrameScope scope{*device_};
@@ -3898,8 +3913,10 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     if(materialRequested || facialRequested) lastFrameSignature_=0;
     if(facialMode_!=facialRequested) {
         facialMode_=facialRequested;
+        facialFrameStart_={};
         shadowResolution_={};
         if(facialRequested)renderer_.setShadowQuality(ShadowQuality::High);
+        else renderer_.setShadowMapSize(2048); // Restore the map default after adaptive portrait rendering.
         cameraInitialized_=false;
         facialFramedGuid_.clear();
         // Facial preview overwrites renderer_.lighting; re-apply map lighting after it.
@@ -3909,7 +3926,13 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     // for native materials and the map; no HTML fake character, no second
     // Animator/Graph clock. CPU import is asynchronous; GPU publication and
     // retirement remain on this owner thread before frame submissions.
-    if(!facialRequested){renderer_.setModelLodEnabled(true);renderer_.clearShadowBounds();renderer_.setShadowQuality(ShadowQuality::Off);renderer_.lights.setQuality(LightQuality::Medium);}
+    if(!facialRequested) {
+        renderer_.setModelLodEnabled(true);
+        renderer_.clearShadowBounds();
+        renderer_.setShadowQuality(materialRequested || doc.data.planet() || caveGlobeRequested()
+            ? ShadowQuality::Off : Renderer3D::defaultQualityFor(*device_, false));
+        renderer_.lights.setQuality(LightQuality::Medium);
+    }
     if(facialRequested) {
         renderer_.setModelLodEnabled(facialBinding.previewAnimation.automaticLod);
         std::string reason;
@@ -3922,11 +3945,16 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
                 facialError_="Facial Model read lease unavailable";
                 return;
             }
+            // Full-body library actors need room for shoes in square look captures.
+            const bool actor=facialBinding.face() && facialBinding.face()->isPortraitLibrary() &&
+                facialBinding.appearance() && facialBinding.appearance()->materials.contains("Outfit");
+            const float fullDistance=actor?4.55f:4.2f;
+            const float3 fullTarget{0,actor?-.16f:0.f,0};
             // Frame every newly shown character once; later edits of the
             // same character keep the artist's camera.
             if(!cameraInitialized_ || (synced && facialFramedGuid_!=facialBinding.guid())) {
-                camera_.target={0,0,0};
-                camera_.distance=4.2f;
+                camera_.target=fullTarget;
+                camera_.distance=fullDistance;
                 camera_.pitch=.15f;
                 camera_.yaw=.0f;
                 camera_.ortho=false;
@@ -3940,12 +3968,25 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
                 // the origin: head near +0.85, chest near +0.4.
                 facialCameraSerial_=facialBinding.cameraSerial;
                 const auto& v=facialBinding.cameraView;
-                camera_.target=v=="face"?float3{0,.82f,0}:v=="torso"?float3{0,.4f,0}:float3{0,0,0};
-                camera_.distance=v=="face"?.85f:v=="torso"?2.f:4.2f;
+                camera_.target=v=="face"?float3{0,.82f,0}:v=="torso"?float3{0,.4f,0}:fullTarget;
+                // A library actor has known head proportions. Fill more of the
+                // portrait with the eyes while retaining the chin and hairline.
+                camera_.distance=v=="face"?(actor?.58f:.85f):v=="torso"?2.f:fullDistance;
                 camera_.pitch=v=="face"?.05f:.15f;camera_.yaw=0;camera_.ortho=false;tween_.active=false;
+                if(v=="face")StudioFacialGpuPreview::frameEyes(*facialGpu_.model(),camera_,
+                    facialBinding.appearance()?&*facialBinding.appearance():nullptr);
             }
+            // World near=0.5 slices ears and shoulders at the portrait
+            // distance of 0.58. Keep the compact depth range local to this pass.
+            auto portraitCamera=camera_;
+            portraitCamera.zNear=.01f;
+            portraitCamera.zFar=32.f;
+            const auto frameStart=std::chrono::steady_clock::now();
+            const double elapsed=facialFrameStart_==std::chrono::steady_clock::time_point{} ?
+                0. : std::chrono::duration<double>(frameStart-facialFrameStart_).count();
+            facialFrameStart_=frameStart;
             beginDeviceFrame(framebufferWidth,framebufferHeight);
-            renderer_.beginScene(camera_,framebufferWidth,framebufferHeight);
+            renderer_.beginScene(portraitCamera,framebufferWidth,framebufferHeight);
             renderer_.clearDynamicGiOverlay(); // map GI must not leak into the isolated facial preview
             const auto* model=facialGpu_.model();
             // Match the exact normalization used by StudioFacialGpuPreview::submit.
@@ -3970,8 +4011,19 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
                 }
             }
 
+            // Limit asynchronous compilation to this interactive actor pass.
+            // Jobs from a superseded appearance also need to leave the queue.
+            struct RestoreCompilation {
+                render::Renderer3D& renderer;
+                bool previous;
+                ~RestoreCompilation(){renderer.setAsyncPipelineCompiles(previous);}
+            } restore{renderer_,renderer_.asyncPipelineCompiles()};
+            if(actor){
+                renderer_.setAsyncPipelineCompiles(true);
+                renderer_.pollPendingModelPipelineJobs();
+            }
             const bool submitted=facialGpu_.submit(
-                renderer_,facialBinding,1.f/60.f,reason);
+                renderer_,facialBinding,float(elapsed),reason);
             gfx::PassDesc pass;
             pass.clearColor[0]=bg.x;
             pass.clearColor[1]=bg.y;
@@ -3980,7 +4032,10 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
             renderer_.render(pass,&antialiasing_);
             renderer_.resolvePostFx();
             device_->endPass();
-            if(!thumbnailPath_.empty() && submitted && synced) {
+            const bool compiling=actor && renderer_.hasPendingModelPipelineJobs();
+            if(portraitSequence_.active()) {
+                portraitSequence_.request(*device_,facialBinding.guid(),submitted && synced && !compiling,frameStart);
+            } else if(!thumbnailPath_.empty() && submitted && synced && !compiling) {
                 // Square crop of the upper middle (the head in the face
                 // camera), box-filtered down to 256 px.
                 device_->captureNextFrame([path=std::move(thumbnailPath_),crop=thumbnailCrop_](int w,int h,std::vector<uint8_t> rgba) {
@@ -4012,8 +4067,16 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
                 thumbnailPath_.clear();
             }
             device_->endFrame();
-            facialReady_=submitted && synced;
-            facialError_=!submitted?reason:loading;
+            if(portraitSequence_.active())portraitSequence_.drain(*device_);
+            facialReady_=submitted && synced && !compiling;
+            static const bool timings=std::getenv("AIVERSE_VIVID_TIMINGS")!=nullptr;
+            if(timings && facialReady_ && elapsed>0) {
+                const auto cpu=std::chrono::duration<double,std::milli>(
+                    std::chrono::steady_clock::now()-frameStart).count();
+                std::fprintf(stderr,"[vivid-frame] interval_ms=%.3f submit_ms=%.3f completed_gpu_ms=%.3f\n",
+                             elapsed*1000.,cpu,double(device_->gpuFrameMs()));
+            }
+            facialError_=!submitted?reason:compiling?"Preparing character materials":loading;
             return;
         }
         // Failed bind never displays stale model from a different GUID.

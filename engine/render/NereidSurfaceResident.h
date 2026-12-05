@@ -16,7 +16,7 @@ struct NereidSurfaceKey {
     lib::nereid::WaterSurfaceLod lod=lib::nereid::WaterSurfaceLod::Medium;
     float uvScale=0, foamWidth=0, oceanPatchRadius=0;
     uint32_t maxVertices=0;
-    uint8_t rippleTileGrid=1;
+    uint8_t rippleTileGrid=1,discGeomorphStep=0;
     double patchX=0,patchZ=0; // relevant for infinite ocean only
     double originX=0,originZ=0; // local vertex basis, retained with GPU mesh
     double originY=0;
@@ -25,7 +25,7 @@ struct NereidSurfaceKey {
     bool useGrade=false;
     bool infinite=false;
     // Infinite ocean ring policy (patchX/Z is then the ring centre).
-    bool oceanRings=false;
+    bool oceanRings=false,oceanFollowCamera=false;
     float oceanInnerCell=0;
     uint16_t oceanInnerCells=0;
 };
@@ -70,9 +70,22 @@ inline double nereidOceanHalfExtent(const lib::nereid::WaterSurfaceMeshOptions& 
     return opts.oceanRings?lib::nereid::oceanRingExtent(opts):double(opts.oceanPatchRadius);
 }
 
+// A flat camera-follow ring mesh is independent of the actual observer.
+// Canonicalize both the upload key and CPU generator inputs; preserve Y.
+inline lib::nereid::WaterSurfaceMeshOptions nereidOceanTemplateOptions(
+        lib::nereid::WaterSurfaceMeshOptions opts,bool infinite){
+    opts.oceanFollowCamera=opts.oceanFollowCamera&&infinite&&opts.oceanRings&&!opts.useGrade;
+    if(opts.oceanFollowCamera){
+        opts.preciseCamera=true;
+        opts.cameraX=opts.cameraZ=0.f;
+        opts.cameraX64=opts.cameraZ64=opts.originX=opts.originZ=0.0;
+    }
+    return opts;
+}
 inline NereidSurfaceKey makeNereidSurfaceKey(uint64_t revision,bool infinite,
         lib::nereid::WaterSurfaceMeshOptions opts,
         lib::nereid::WaterSurfaceStyle style={}) {
+    opts=nereidOceanTemplateOptions(opts,infinite);
     NereidSurfaceKey key;
     key.sourceRevision=revision;
     key.grade=opts.grade;key.useGrade=opts.useGrade;
@@ -85,10 +98,12 @@ inline NereidSurfaceKey makeNereidSurfaceKey(uint64_t revision,bool infinite,
     key.foamWidth=opts.foamWidth;
     key.maxVertices=opts.maxVertices;
     key.rippleTileGrid=opts.rippleTileGrid;
+    key.discGeomorphStep=opts.discGeomorphStep;
     key.style=style;
     if(infinite) {
         key.oceanPatchRadius=opts.oceanPatchRadius;
         key.oceanRings=opts.oceanRings;
+        key.oceanFollowCamera=opts.oceanFollowCamera;
         if(opts.oceanRings) {
             key.oceanInnerCell=float(lib::nereid::oceanRingInnerCell(opts));
             key.oceanInnerCells=opts.oceanInnerCells;
@@ -108,9 +123,9 @@ inline bool sameNereidSurfaceKey(const NereidSurfaceKey& a,
         a.infinite==b.infinite && a.lod==b.lod &&
         a.uvScale==b.uvScale && a.foamWidth==b.foamWidth &&
         a.maxVertices==b.maxVertices &&
-        a.rippleTileGrid==b.rippleTileGrid &&
+        a.rippleTileGrid==b.rippleTileGrid && a.discGeomorphStep==b.discGeomorphStep &&
         a.oceanPatchRadius==b.oceanPatchRadius &&
-        a.oceanRings==b.oceanRings && a.oceanInnerCell==b.oceanInnerCell &&
+        a.oceanRings==b.oceanRings && a.oceanFollowCamera==b.oceanFollowCamera && a.oceanInnerCell==b.oceanInnerCell &&
         a.oceanInnerCells==b.oceanInnerCells &&
         a.patchX==b.patchX && a.patchZ==b.patchZ &&
         a.originX==b.originX && a.originZ==b.originZ &&
@@ -171,6 +186,25 @@ inline size_t nereidMeshBufferBytes(const lib::nereid::WaterSurfaceMesh& mesh) {
     return vb>SIZE_MAX-ib?SIZE_MAX:vb+ib;
 }
 
+// Bounds are derived from exact uploaded indices, including grade offsets.
+inline NereidRangeBounds nereidIndexedRangeBounds(
+        const lib::nereid::WaterSurfaceMesh& mesh,
+        const lib::nereid::WaterTileRange& tile) {
+    NereidRangeBounds result;
+    if(!tile.indexCount || size_t(tile.firstIndex)>mesh.indices.size() ||
+       size_t(tile.indexCount)>mesh.indices.size()-size_t(tile.firstIndex))return result;
+    for(size_t i=tile.firstIndex;i<size_t(tile.firstIndex)+tile.indexCount;++i) {
+        const auto index=mesh.indices[i];
+        if(index>=mesh.vertices.size())return {};
+        const auto& v=mesh.vertices[index];
+        const float3 p{v.x,v.y,v.z};
+        if(!std::isfinite(p.x)||!std::isfinite(p.y)||!std::isfinite(p.z))return {};
+        if(!result.valid){result.lo=result.hi=p;result.valid=true;}
+        else {result.lo=min3(result.lo,p);result.hi=max3(result.hi,p);}
+    }
+    return result;
+}
+
 class NereidSurfaceResident final {
 public:
     NereidSurfaceResident()=default;
@@ -201,6 +235,7 @@ public:
         if(!body.enabled || !validNereidWaterStyle(style))return std::nullopt;
         const bool infinite=(!geometry || !geometry->enabled) &&
             body.footprint==lib::nereid::WaterFootprint::Infinite;
+        opts=nereidOceanTemplateOptions(opts,infinite);
         NereidPreparedSurface out;
         out.key=makeNereidSurfaceKey(sourceRevision,infinite,opts,style);
         if(infinite) {
@@ -231,7 +266,13 @@ public:
         releaseNereidWaterSurface(device,mesh_);
         mesh_=replacement;
         tiles_=prepared.cpu.tiles;
+        rangeBounds_.clear();
+        if(prepared.key.infinite&&prepared.key.oceanRings){
+            rangeBounds_.reserve(tiles_.size());
+            for(const auto& tile:tiles_)rangeBounds_.push_back(nereidIndexedRangeBounds(prepared.cpu,tile));
+        }
         key_=prepared.key;
+        gpuDiscStep_=0;
         resident_=true;
         return NereidSurfaceUpdate::Uploaded;
     }
@@ -257,16 +298,34 @@ public:
         return true;
     }
 
+    // Only the scene's admitted ungraded, centered, complete Near Disc
+    // path calls this. The immutable upload key always describes the VB.
+    uint8_t gpuDiscStep()const{return gpuDiscStep_;}
+    bool setGpuDiscStep(uint8_t step){
+        if(step>lib::nereid::kDiscGeomorphSteps)return false;
+        if(step&&(!resident_||key_.infinite||key_.useGrade||
+            key_.lod!=lib::nereid::WaterSurfaceLod::Near||key_.discGeomorphStep||
+            mesh_.indexCount!=3072||!tiles_.empty()))return false;
+        const bool changed=gpuDiscStep_!=step;gpuDiscStep_=step;return changed;
+    }
     const std::vector<lib::nereid::WaterTileRange>& tiles()const{return tiles_;}
     void drawTile(Renderer3D& renderer,const mat4& transform,
                   const lib::nereid::WaterTileRange& tile,
                   const std::array<float4,16>& ripples={},
                   const std::array<float4,16>& wakeShapes={},
-                  float4 wind={},float4 hydraulics={},NereidFlowBinding flow={})const {
-        if(resident_ && tile.indexCount>0)
+                  float4 wind={},float4 hydraulics={},NereidFlowBinding flow={},NereidRippleSelectionQuery rippleSelection={})const {
+        if(resident_ && tile.indexCount>0) {
+            NereidRangeBounds bounds;
+            if(rangeBounds_.size()==tiles_.size()&&!rangeBounds_.empty()){
+                const auto it=std::lower_bound(tiles_.begin(),tiles_.end(),tile.firstIndex,
+                    [](const auto& a,uint32_t first){return a.firstIndex<first;});
+                if(it!=tiles_.end()&&it->firstIndex==tile.firstIndex&&it->indexCount==tile.indexCount)
+                    bounds=rangeBounds_[size_t(it-tiles_.begin())];
+            }
             drawNereidWaterSurface(renderer,mesh_,key_.style,transform,
                                    ripples,tile.firstIndex,tile.indexCount,
-                                   wakeShapes,wind,hydraulics,std::move(flow));
+                                   wakeShapes,wind,hydraulics,std::move(flow),bounds,std::move(rippleSelection));
+        }
     }
     void draw(Renderer3D& renderer,const mat4& transform=mat4::identity(),
               const std::array<float4,16>& ripples={},
@@ -274,12 +333,14 @@ public:
               float4 wind={},float4 hydraulics={},NereidFlowBinding flow={}) const {
         if(resident_)drawNereidWaterSurface(renderer,mesh_,key_.style,
                                           transform,ripples,0,0,wakeShapes,
-                                          wind,hydraulics,std::move(flow));
+                                          wind,hydraulics,std::move(flow),{},{},lib::nereid::discGpuMorphFactor(gpuDiscStep_));
     }
     void release(gfx::Device& device) {
         releaseNereidWaterSurface(device,mesh_);
         tiles_.clear();
+        rangeBounds_.clear();
         resident_=false;
+        gpuDiscStep_=0;
         key_={};
     }
     bool resident() const {return resident_;}
@@ -289,8 +350,10 @@ public:
 private:
     Mesh mesh_{};
     std::vector<lib::nereid::WaterTileRange> tiles_;
+    std::vector<NereidRangeBounds> rangeBounds_;
     NereidSurfaceKey key_{};
     bool resident_=false;
+    uint8_t gpuDiscStep_=0;
 };
 
 } // namespace aiverse::render

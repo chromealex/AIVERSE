@@ -1,0 +1,31 @@
+2026-12-04 Studio Debug Apple M3 Ultra Metal, unretouched 678x576 PNGs.
+Before vmx8vk556 vmx8vlfcu. After vmx8w5cuk vmx8w6f77. Same neutral and dramatic light, eye camera 0/45/90 and 0/-16/30.
+Turn angle in degrees between consecutive edges of 780 paired-strip centre lines, 11 internal samples per guide. Two base geometries. The archive checks separately apply all seven identity targets per family.
+Alpha measured on central 8 columns of 12x20 BOX-filtered 256x320 tile crops at y=160. These metrics do not establish portrait parity.
+hairline.Z4dTis 0 filtered alpha mean, median range 145.0 131.0
+hairline.Z4dTis 1 filtered alpha mean, median range 154.8 76.0
+hairline.Z4dTis 2 filtered alpha mean, median range 160.6 76.0
+hairline.Z4dTis Female median/p95/p99/max turn [ 42.95  60.63  68.05 148.51] over 60 482
+hairline.Z4dTis Male median/p95/p99/max turn [ 43.06  60.89  69.78 148.35] over 60 498
+locks.aCpGGC 0 filtered alpha mean, median range 95.6 154.0
+locks.aCpGGC 1 filtered alpha mean, median range 165.6 74.5
+locks.aCpGGC 2 filtered alpha mean, median range 99.8 140.5
+locks.aCpGGC Female median/p95/p99/max turn [30.   38.76 42.18 51.85] over 60 0
+locks.aCpGGC Male median/p95/p99/max turn [30.04 39.44 43.14 54.04] over 60 0
+vmx8w5cuk load ms {'ada': 11475, 'iris': 4539, 'ama': 3934, 'luca': 3813} peak sampled Studio RSS KiB 1887680
+vmx8w6f77 load ms {'ada': 11961, 'iris': 4544, 'ama': 3899, 'luca': 3672} peak sampled Studio RSS KiB 1936544
+profiles iris last 30 reported frames before first capture, median interval/submit/completed GPU ms 16.678 0.885 3.604
+profiles ama last 30 reported frames before first capture, median interval/submit/completed GPU ms 16.702 0.778 2.796
+profiles luca last 30 reported frames before first capture, median interval/submit/completed GPU ms 16.689 0.821 3.161
+match iris last 30 reported frames before first capture, median interval/submit/completed GPU ms 16.653 0.857 3.064
+match ama last 30 reported frames before first capture, median interval/submit/completed GPU ms 16.718 0.799 1.965
+match luca last 30 reported frames before first capture, median interval/submit/completed GPU ms 16.716 0.845 2.114
+luca (283, 40, 377, 65) vmx8vk556 dark pixels below 35 (%) 91.7
+luca (283, 40, 377, 65) vmx8w29me dark pixels below 35 (%) 79.5
+luca (283, 40, 377, 65) vmx8w5cuk dark pixels below 35 (%) 88.9
+iris (510, 283, 557, 431) vmx8vk556 dark pixels below 35 (%) 88.0
+iris (510, 283, 557, 431) vmx8w29me dark pixels below 35 (%) 45.4
+iris (510, 283, 557, 431) vmx8w5cuk dark pixels below 35 (%) 75.8
+ama (235, 43, 396, 75) vmx8vk556 dark pixels below 35 (%) 99.2
+ama (235, 43, 396, 75) vmx8w29me dark pixels below 35 (%) 93.2
+ama (235, 43, 396, 75) vmx8w5cuk dark pixels below 35 (%) 95.5
