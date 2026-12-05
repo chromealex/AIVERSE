@@ -9,10 +9,15 @@
     "apps/client/MarkupDebugHost.h",
     "apps/client/main.cpp",
     "docs/markup.md",
+    "engine/markup/MarkupClip.h",
+    "engine/markup/MarkupEdits.h",
     "engine/markup/MarkupImage.h",
     "engine/markup/MarkupOpaqueCapture.h",
+    "engine/markup/MarkupPerf.h",
     "engine/markup/MarkupPixelPicking.h",
     "engine/markup/MarkupPixelReadback.h",
+    "engine/markup/MarkupRedact.h",
+    "engine/markup/MarkupRepro.h",
     "engine/markup/MarkupSession.h",
     "engine/platform/Platform.h",
     "engine/platform/android/PlatformAndroid.cpp",
@@ -25,7 +30,11 @@
     "engine/view/game/GameViewDraw.cpp",
     "platform/android/template/app/src/debug/AndroidManifest.xml",
     "platform/android/template/app/src/debug/java/com/aiverse/platform/MarkupClipboardProvider.java",
+    "tests/markup/markup_clip.cpp",
+    "tests/markup/markup_edits.cpp",
     "tests/markup/markup_opaque_native.cpp",
+    "tests/markup/markup_redact.cpp",
+    "tests/markup/markup_repro.cpp",
     "tests/markup/markup_session.cpp"
   ],
   "traits": {
@@ -37,7 +46,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Standalone Debug annotation/clipboard, frame-tagged scene context, bounded renderer-native opaque metadata replay wired to the primary game capture. Only eligible Metal/Vulkan scenes, full matching native resolution and supported opaque command roster; unsupported geometry and post-processing coverage remain pending. Renderer producer verified by the headless Metal fixture; no interactive client run.",
+      "note": "Standalone Debug annotation/clipboard, frame-tagged scene context, bounded renderer-native opaque metadata replay wired to the primary game capture. Only eligible Metal/Vulkan scenes, full matching native resolution and supported opaque command roster; unsupported geometry and post-processing coverage remain pending. Renderer producer verified by the headless Metal fixture; no interactive client run. Stage 5A/5B: on-device developer object edits through the LivePatch Object owner and an edit history/carry-over model (source only until the Mac run).",
       "evidence": []
     },
     "architecture": {
@@ -107,9 +116,11 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac (M3 Ultra, Debug arm64) at 20cc1cb53: markup_session and markup_opaque_metal passed (native Metal opaque replay: exact ID/depth/HDR colour parity, main-pass HDR/depth restore, stale capture, identity refresh, fallbacks, target retirement). Remaining feature tests (packaged Debug/Release client, Android/Vulkan device, clipboard) not run.",
+      "note": "Mac (M3 Ultra, Debug arm64, bridge identity) at a523568bec: markup_session, markup_edits, markup_redact, markup_clip, markup_repro, markup_opaque_metal passed (6/6), Debug aiverse_client with bridge built. Earlier: 895b6da742 (5/5), 20cc1cb53. Not run: interactive packaged Debug/Release client, Android/Vulkan device, clipboard, on-device edit/repro/clip flows.",
       "evidence": [
-        "docs/evidence/markup/stage4a-mac-20cc1cb53.log"
+        "docs/evidence/markup/stage4a-mac-20cc1cb53.log",
+        "docs/evidence/markup/stage5-8-mac-895b6da742.log",
+        "docs/evidence/markup/stage9a-mac-a523568bec.log"
       ]
     },
     "handoff": {
@@ -135,6 +146,8 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/markup/stage4a-mac-20cc1cb53.json"
+    "docs/evidence/markup/stage4a-mac-20cc1cb53.json",
+    "docs/evidence/markup/stage5-8-mac-895b6da742.json",
+    "docs/evidence/markup/stage9a-mac-a523568bec.json"
   ]
 }

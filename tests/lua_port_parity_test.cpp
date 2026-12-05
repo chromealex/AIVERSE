@@ -233,6 +233,7 @@ int main(int argc, char** argv) {
     if (argc >= 4 && std::string(argv[2]) == "--expect") {
         std::istringstream in(readFile(argv[3]));
         for (std::string l; std::getline(in, l);) {
+            while (!l.empty() && (l.back() == '\r' || l.back() == ' ' || l.back() == '\t')) l.pop_back();   // CRLF checkouts
             if (l.empty() || l[0] == '#') continue;
             const auto cut = l.find(" tick=");
             if (cut != std::string::npos) expected[l.substr(0, cut)] = l;
@@ -262,7 +263,13 @@ int main(int argc, char** argv) {
             auto it = expected.find(key);
             if (it == expected.end()) { EXPECT(false, "no baseline line"); continue; }
             ++compared;
-            if (it->second != line) { std::printf("  baseline: %s\n", it->second.c_str()); EXPECT(false, "outcome differs from the Lua baseline"); }
+            if (it->second != line) {
+                size_t at = 0;
+                while (at < line.size() && at < it->second.size() && line[at] == it->second[at]) ++at;
+                std::printf("  baseline: %s\n  first difference at byte %zu (lengths %zu / %zu)\n", it->second.c_str(), at,
+                            it->second.size(), line.size());
+                EXPECT(false, "outcome differs from the Lua baseline");
+            }
         }
     if (failures) { std::printf("FAILED: %d check(s)\n", failures); return 1; }
     std::printf("PASS lua_port_parity: %d outcome(s) compared with the Lua baseline\n", compared);

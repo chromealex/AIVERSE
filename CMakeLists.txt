@@ -5339,9 +5339,13 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_PLATFORM STREQUAL "macos")
     add_test(NAME spectrafx_metal_allocator COMMAND aiverse_spectrafx_metal_allocator_test)
     add_test(NAME spectrafx_metal_volumetric_scene
         COMMAND aiverse_spectrafx_metal_allocator_test --volumetric-scene)
+    add_test(NAME spectrafx_metal_functional_hybrid
+        COMMAND aiverse_spectrafx_metal_allocator_test --functional-hybrid)
     set_tests_properties(spectrafx_metal_allocator PROPERTIES
         LABELS "SpectraFX;MetalGPU;RHI" SKIP_RETURN_CODE 77 TIMEOUT 300)
     set_tests_properties(spectrafx_metal_volumetric_scene PROPERTIES
+        LABELS "SpectraFX;MetalGPU;Volumetrics" SKIP_RETURN_CODE 77 TIMEOUT 300)
+    set_tests_properties(spectrafx_metal_functional_hybrid PROPERTIES
         LABELS "SpectraFX;MetalGPU;Volumetrics" SKIP_RETURN_CODE 77 TIMEOUT 300)
 endif()
 
@@ -7161,6 +7165,44 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_markup_session_tests PRIVATE Threads::Threads)
     add_test(NAME markup_session COMMAND aiverse_markup_session_tests)
     set_tests_properties(markup_session PROPERTIES LABELS "MARKUP;RHI")
+endif()
+
+# MARKUP developer-edit authoring (LivePatch Object payloads) and history thread.
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_markup_edits_tests tests/markup/markup_edits.cpp)
+    target_include_directories(aiverse_markup_edits_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_markup_edits_tests PRIVATE cxx_std_20)
+    add_test(NAME markup_edits COMMAND aiverse_markup_edits_tests)
+    set_tests_properties(markup_edits PROPERTIES LABELS "MARKUP")
+endif()
+
+# MARKUP redaction: paint-over regions and text scrubbing before export.
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_markup_redact_tests tests/markup/markup_redact.cpp)
+    target_include_directories(aiverse_markup_redact_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_markup_redact_tests PRIVATE cxx_std_20)
+    add_test(NAME markup_redact COMMAND aiverse_markup_redact_tests)
+    set_tests_properties(markup_redact PROPERTIES LABELS "MARKUP")
+endif()
+
+# MARKUP short clip ring buffer.
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_markup_clip_tests tests/markup/markup_clip.cpp)
+    target_include_directories(aiverse_markup_clip_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_markup_clip_tests PRIVATE cxx_std_20)
+    add_test(NAME markup_clip COMMAND aiverse_markup_clip_tests)
+    set_tests_properties(markup_clip PROPERTIES LABELS "MARKUP")
+endif()
+
+# MARKUP repro bundle: deterministic replay to the marked frame, with developer
+# edits authored by MarkupEdits and applied by the LivePatch Object owner.
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_markup_repro_tests tests/markup/markup_repro.cpp)
+    target_include_directories(aiverse_markup_repro_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_compile_features(aiverse_markup_repro_tests PRIVATE cxx_std_20)
+    target_link_libraries(aiverse_markup_repro_tests PRIVATE aiverse_game aiverse_fps)
+    add_test(NAME markup_repro COMMAND aiverse_markup_repro_tests)
+    set_tests_properties(markup_repro PROPERTIES LABELS "MARKUP")
 endif()
 
 # MARKUP native opaque replay acceptance on the production Renderer3D/PRISMA.

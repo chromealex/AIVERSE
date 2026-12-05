@@ -22,6 +22,9 @@ struct PixelOwnership {
     std::vector<PixelOwner> owners; // token N maps to owners[N-1]
     std::vector<std::uint8_t> rgba;
     std::vector<float> depth; // optional native [0,1] device depth, not metres
+    // Optional: replayed opaque draw commands per owner token (same frame);
+    // empty when the producer did not count them.
+    std::vector<std::uint32_t> draws;
     static constexpr std::size_t MaxPixels=8388608,MaxOwners=65535;
 };
 inline std::uint32_t pixelToken(const std::uint8_t* p) noexcept {
@@ -176,6 +179,11 @@ inline std::optional<std::string> pixelOwnershipReport(const Annotation& a,const
                <<" index="<<std::uint32_t(hit.owner.entity)<<" generation="<<std::uint32_t(hit.owner.entity>>32)
                <<" pixels="<<hit.pixels;
             if(hit.depthPixels)out<<" depth01=["<<hit.minDepth<<","<<hit.maxDepth<<"] depthSamples="<<hit.depthPixels;
+            if(map.draws.size()==map.owners.size()) {
+                std::uint64_t draws=0;
+                for(std::size_t k=0;k<map.owners.size();++k)if(map.owners[k]==hit.owner)draws+=map.draws[k];
+                out<<" opaqueDraws="<<draws;
+            }
             out<<"\n";
         }
     }
