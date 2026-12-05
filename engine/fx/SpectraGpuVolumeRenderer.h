@@ -5,6 +5,7 @@
 #include "SpectraVolumeRenderShaders.h"
 #include "SpectraFunctionalGpuData.h"
 #include "SpectraFunctionalBatch.h"
+#include "SpectraFunctionalBatchTiles.h"
 #include "SpectraFunctionalSpatialIndex.h"
 #include "SpectraFunctionalScreenQuality.h"
 #include "SpectraFunctionalScopeQuality.h"
@@ -28,6 +29,7 @@ struct RenderSettings {
     float scatterFill=0; // artistic volume-light visibility remap
     uint32_t adaptiveHotWeight=0; // 0 legacy; 1..8 fixed ray bins for functional/hybrid
     functional::ScreenQualityPolicy screenQuality{};
+    bool batchTileCulling=false; // opt-in primary-ray screen masks
     bool spatialFunctionCulling=false; // opt-in, occupancy-gated spatial candidate mask
     bool forceSpatialFunctionCulling=false; // diagnostic override of occupancy gate
     bool filteredContinuousLod=false; // opt-in filtered LOD 1..3
@@ -115,11 +117,11 @@ public:
         if(!settings.valid()||!material.valid()||!supportsVolumeRender(d)||!d.gpuHealthy()||
            !d.canUpdateSharedBuffers()||!d.gpuSubmissionFence()||(device_&&device_!=&d))
             return fail("Invalid or unsupported functional batch");
-        // Batch screen policy/per-effect index admission are future work;
-        // reject unsupported requests rather than silently ignoring them.
-        if(settings.screenQuality.enabled||settings.spatialFunctionCulling||settings.filteredContinuousLod||
+        // Batch screen policy is stateless per source; one shared state
+        // pointer cannot represent independent source histories.
+        if(settings.screenQualityState||settings.spatialFunctionCulling||settings.filteredContinuousLod||
            settings.filteredFirstTransition)
-            return fail("Batch requires explicit per-effect LOD/filter and shared settings");
+            return fail("Batch requires per-effect filter settings and stateless screen quality");
         gfx::TextureInfo sc{},dp{};
         if(f.width<=0||f.height<=0||f.width>4096||f.height>4096||
            uint64_t(f.width)*uint64_t(f.height)>4194304ull||
@@ -128,8 +130,33 @@ public:
            sc.format!=gfx::PixelFormat::RGBA16F||dp.format!=gfx::PixelFormat::Depth||
            sc.width!=f.width||sc.height!=f.height||dp.width!=f.width||dp.height!=f.height)
             return fail("Functional batch requires matching separate HDR scene and depth textures");
+        RenderSettings effective=settings;
+        std::array<functional::BatchSource,functional::kBatchEffects> selected{};
+        const auto* batchSources=sources;
+        if(settings.screenQuality.enabled){
+            if(!functional::selectBatchScreenQuality(sources,count,settings.screenQuality,f.viewProj,
+                    uint32_t(f.width),uint32_t(f.height),settings.steps,settings.shadowSteps,
+                    selected,effective.steps,effective.shadowSteps))
+                return fail("Invalid batch screen quality");
+            batchSources=selected.data();
+        }
         functional::BatchPacket packet;
-        if(!functional::compileBatch(sources,count,packet))return fail("Functional batch capacity or source rejected");
+        if(!functional::compileBatch(batchSources,count,packet))return fail("Functional batch capacity or source rejected");
+        if(settings.batchTileCulling&&packet.count){
+            // Use the same world VP as the ray kernel. Ill-conditioned
+            // inversion disables tile culling, never excludes a source.
+            const auto inv=f.viewProj.inverse();
+            const auto a=f.viewProj*inv,b=inv*f.viewProj;
+            bool safe=true;
+            for(int y=0;y<4;++y)for(int x=0;x<4;++x){
+                const float expected=x==y?1.f:0.f;
+                safe=safe&&std::isfinite(a.at(y,x))&&std::isfinite(b.at(y,x))&&
+                    std::abs(a.at(y,x)-expected)<=.0001f&&std::abs(b.at(y,x)-expected)<=.0001f;
+            }
+            functional::BatchTiles tiles;
+            if(safe&&functional::buildBatchTiles(packet,f.viewProj,uint32_t(f.width),uint32_t(f.height),tiles))
+                if(!functional::appendBatchTiles(packet,tiles))return fail("Invalid batch tile packet");
+        }
         if(!packet.count)return scene;
         const auto size=packet.hi-packet.lo;
         const float span=std::max({size.x,size.y,size.z});
@@ -137,12 +164,13 @@ public:
         device_=&d;
         if(!budget_)budget_=d.acquireGpuAllocationBudget();
         if(!budget_)return fail("Functional batch ledger unavailable");
-        RenderSettings effective=settings;
         auto* timing=timingClient_.prepare(d,settings.timingQualityKey,settings.timingQuality,uint32_t(f.width),uint32_t(f.height));
         if(timing){
             const auto limits=timing->governor.limits(effective.steps,effective.shadowSteps,3);
-            // Shared timing caps sample budgets only; source levels remain authored.
-            effective.steps=limits.steps;effective.shadowSteps=limits.shadows;
+            // Shared timing caps sample budgets only; source levels remain selected.
+            effective.steps=settings.screenQuality.enabled?
+                std::min(effective.steps,std::max(limits.steps,settings.screenQuality.minSteps)):limits.steps;
+            effective.shadowSteps=limits.shadows;
         }
         auto* slot=acquireFunctionalSlot(true);
         if(!slot)return {};
@@ -360,7 +388,7 @@ private:
     static constexpr size_t kPartCapacity=(10+functional::kSpatialRows)*sizeof(render::float4)+functional::kMaxParts*sizeof(functional::GpuPart);
     static constexpr size_t kMaskCapacity=functional::kMaxMasks*sizeof(functional::GpuMask);
     static constexpr size_t kSlotBytes=kPartCapacity+kMaskCapacity;
-    static constexpr size_t kBatchPartCapacity=functional::kBatchRows*sizeof(render::float4);
+    static constexpr size_t kBatchPartCapacity=functional::kBatchCapacityRows*sizeof(render::float4);
     static constexpr size_t kBatchMaskCapacity=functional::kBatchMasks*sizeof(functional::GpuMask);
     static constexpr size_t kBatchSlotBytes=kBatchPartCapacity+kBatchMaskCapacity;
     struct FunctionalSlot {gfx::BufferHandle parts{},masks{};uint64_t fence=0;};
