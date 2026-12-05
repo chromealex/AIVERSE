@@ -11,6 +11,7 @@ Branch `feature/bridge-e2e-dec05` (from origin/main, with origin/feature/livepat
 | 0372985f3d | Android logcat redacts secret env values; e2e origin override (USB fallback); request lines kept with --quiet |
 | 62bb005f77 | docs EN (agent-bridge.md "Run it on your computer", markup.md), RU (docs/ru/agent-bridge.md), skill aiverse-markup-bridge, MARKUP question in aiverse-release-build / aiverse-publish-builds, catalog regenerated, manifest, roadmap |
 | 15d9524832, 4e03129bb4 | merges of origin/main and origin/feature/markup-dec05 (docs/markup.md: both sections kept) |
+| 9245102e18 | merge origin/main with LivePatch 36/36b: store/server/DeviceClient/MarkupDebugHost keep both sides (36b local-patch records + bridge e2e); LivePatch docs, manifest and tests/livepatch/logic_patch.cpp from main |
 
 ## What exists now
 
@@ -28,9 +29,10 @@ Branch `feature/bridge-e2e-dec05` (from origin/main, with origin/feature/livepat
 ## Evidence
 
 - Cloud container, mcp 2.2.0 venv: `python tests/agent_bridge/test_gateway.py` 5/5 OK (TLS pinned CA, untrusted CA refused, health, 413, short code, single use, wake hook, scripted MCP agent: wait/list/get/screenshot/propose with note, device fetch + MAC check + receipt accepted, pairing attempt limit 429). System python3: 5/5 OK. `test_store.py` 6/6, `test_device_http.py` 2/2 OK.
+- After the 9245102e18 merge: `python3 -m pytest -q tests/agent_bridge` 37 passed (MCP SDK installed); `catalog.py check` 314 skills OK; manifest 0 errors; layers OK.
 - Syntax-only: `g++ -fsyntax-only` of MarkupDebugHost.h (bridge on), apps/client/main.cpp (bridge on) and tools/aiversebuild/main.cpp: no errors. No full build in the container (owner rule).
 - `tools/skills/catalog.py check`: 312 skills OK; `check_layers.py` OK; `check_feature.py docs/features/aiverse-agent-bridge.json`: 0 errors.
-- Device (Galaxy A05s): first job run (09-bridge-e2e-a05s) was killed by a Mac reboot during gradle assembleDebug. Re-queued as 09-bridge-e2e-a05s-v2. NOT RUN yet.
+- Device (Galaxy A05s): first job run (09-bridge-e2e-a05s) was killed by a Mac reboot during gradle assembleDebug. Re-queued as 09-bridge-e2e-a05s-v2 (phone batch, after the A05s Vulkan bisect). NOT RUN yet; the branch is squashed to main before the device result by owner decision, device verification follows.
 
 ## Next
 
