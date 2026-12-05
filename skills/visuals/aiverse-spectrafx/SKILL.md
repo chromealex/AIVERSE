@@ -2182,3 +2182,32 @@ single-field CPU shadow-tier cap. Standalone 44608 assertions PASS, actual
 CPU previews compare 3-effect shared and independent composition. Native
 Metal/Vulkan source compilation and execution, GPU timing, GLES/A05s,
 skill catalog and full CTest NOT RUN; no FPS or production readiness claim.
+
+## Functional volumes — Stage 3V batch screen tiles (2026-12-05)
+
+Set `RenderSettings::batchTileCulling=true` to opt into camera-local
+16x16 normalized screen tiles for drawFunctionalBatch. Each tile has an
+8-bit compacted source mask, packed as 64 float4 rows (1024 bytes)
+appended to the batch part buffer. Existing source/part/mask limits
+remain 8/128/64. Conservative projected directory boxes with guard
+bands; uncertain projections include all tiles, ill-conditioned
+inverse disables tile culling. Primary field evaluation alone uses
+the tile mask; shadow and receiver paths retain all sources, receiver
+shadow processing precedes empty-tile early-out. Original ray-bin
+schedule is unchanged for nonempty tiles. No new resource binding.
+Batch slot capacity 21536 bytes, max three slots (64608 bytes), excluding
+HDR/RHI overhead.
+
+Stage 3V supersedes Stage 3U's rejection of enabled screenQuality:
+batch accepts the existing screen policy for stateless per-source LOD
+selection, never exceeds each authored BatchSource level. Shared step
+and shadow caps use maximum selected per-source request, optionally
+reduced by the existing batch timing governor. Caller must leave
+screenQualityState null; no per-source history yet. Explicit source
+filter flag retained. Global filtered LOD flags and spatialFunctionCulling
+still rejected for batch. Do not equate source visits with GPU FPS.
+CPU tests 256562 new assertions and 44608 previous batch assertions PASS.
+6-effect 144x96 CPU A/B with 96 steps and 2 shadow taps had exact
+radiance/alpha and identical display bytes; source visits fell 72.46%
+in that diagnostic. Native shader compilation/device pixels, GPU
+timing, scene/Studio, GLES/A05s and skill catalog NOT RUN.
