@@ -9,7 +9,7 @@ const tiers=['HOT','WARM','COLD'];
 const origins=['Experienced','Witnessed','Reported'];
 function Values({labels,values}:{labels:string[];values:unknown}){
  if(!Array.isArray(values))return <span>Unavailable</span>;
- return <dl className="studio-runtime__fields">{labels.map((n,i)=><div key={n}><dt>{n}</dt><dd>{text(values[i])} / 1000</dd></div>)}</dl>;
+ return <dl className="studio-runtime__fields">{labels.map((n,i)=><div key={n}><dt>{n}</dt><dd>{text(values[i])} / 1000{typeof values[i]==='number'&&Number.isFinite(values[i])&&<progress className="ai-runtime__meter" aria-label={n} max={1000} value={Math.max(0,Math.min(1000,values[i]))}/>}</dd></div>)}</dl>;
 }
 export default function AiLivingDiagnostics({data}:{data:Record<string,unknown>}){
  const memory=object(data.episodicMemory),person=object(data.personality),group=object(data.groupPlan),lod=object(data.decisionLod),goal=object(data.planningInput),proposal=object(data.planningProposal),budget=object(data.sharedBudget),prediction=object(data.prediction),learning=object(data.onlineLearning),dialogue=object(data.dialogue),story=object(data.emergentStory),intel=object(data.intelligence),organization=object(data.organization),culture=object(data.culture),culturalLearner=object(data.culturalLearner),counterfactual=object(data.counterfactual),creativity=object(data.creativity),llm=object(data.llmBridge),evolution=object(data.evolution),evolutionTrial=object(data.evolutionTrial);
@@ -110,6 +110,10 @@ export default function AiLivingDiagnostics({data}:{data:Record<string,unknown>}
    <StudioAlert>Abstract strategy coefficients, not biological traits. Fitness is measured by confirmed comparable gameplay outcomes; no guaranteed improvement.</StudioAlert>
    <dl className="studio-runtime__fields">{['valid','groupPacked','revision','ready','trialsPerGenome','eliteCount','parentCount','mutationPermille','mutationAmplitude','previousBestMilli','previousMeanMilli'].map(k=><div key={k}><dt>{k}</dt><dd>{text(evolution[k])}</dd></div>)}</dl>
    {rows(evolution.population).map((g,i)=><details key={i}><summary>Strategy {text(g.id)} · trials {text(g.samples)} / {text(evolution.trialsPerGenome)}</summary>
+    {typeof g.samples==='number'&&typeof evolution.trialsPerGenome==='number'&&evolution.trialsPerGenome>0&&<progress className="ai-runtime__meter" aria-label={'Strategy '+text(g.id)+' trial progress'} max={evolution.trialsPerGenome} value={Math.max(0,Math.min(g.samples,evolution.trialsPerGenome))}/>}
+    {typeof g.meanFitnessMilli==='number'&&Number.isFinite(g.meanFitnessMilli)&&<div className="ai-runtime__fitness" aria-label={'Measured mean fitness '+g.meanFitnessMilli}>
+      <span className="ai-runtime__fitness-axis"/><span className={'ai-runtime__fitness-value'+(g.meanFitnessMilli<0?' is-negative':'')} style={{width:Math.min(1000,Math.abs(g.meanFitnessMilli))/20+'%',left:g.meanFitnessMilli<0?(50-Math.min(1000,Math.abs(g.meanFitnessMilli))/20)+'%':'50%'}}/>
+    </div>}
     <dl className="studio-runtime__fields"><div><dt>Mean fitness</dt><dd>{text(g.meanFitnessMilli)}</dd></div><div><dt>Coefficients</dt><dd>{Array.isArray(g.genes)?g.genes.slice(0,8).map(text).join(', '):'—'}</dd></div></dl>
    </details>)}
   </details>}
