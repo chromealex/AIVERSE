@@ -119,7 +119,7 @@ void GameView::drawObject(Renderer3D& r, EntityAnim& st, const SceneObject& o, f
     const mat4 identity{};
     const bool immutablePlacement = cacheEnabled &&
         !hasFx && !tintOverride && !placement &&
-        !o.parented && !o.posed && !st.dead && !o.moving && o.build >= 1.0f &&
+        !o.parented && !o.posed && !o.vehicleBody.active && !st.dead && !o.moving && o.build >= 1.0f &&
         (t.structure || t.speed <= Fixed{}) && show == &ch &&
         L.stages.empty() && L.lods.empty() &&
         ch.staticPlacementEligible &&
@@ -158,6 +158,10 @@ void GameView::drawObject(Renderer3D& r, EntityAnim& st, const SceneObject& o, f
         base = mat4::translate(p) * mat4::rotateY(st.yaw) * tilt * mat4::rotateY(-st.yaw) * mat4::translate(-p) * base;
     }
     if (hasFx) base = base * mat4::scale({fx.scale(0), fx.scale(1), fx.scale(2)});
+    // V1 suspension: the sprung body's pitch / roll about its centre of gravity and its drop below the rest height
+    // (presentation of the authoritative VehicleState, interpolated in sceneFromSim). Flat maps only: planet
+    // placements keep their frame.
+    if (o.vehicleBody.active && !o.parented && !placement) base = ::aiverse::view::vehicleBodyFrame(o.vehicleBody, p, o.facing, o.vehicleUnitsPerMetre) * base;
     if (o.posed && !o.parented) base = authoredPoseFrame(o, st.yaw, p) * base;
     if (o.parented && !placement) base = o.parentFrame * mat4::scale({k, k * (t.structure ? grow : 1.f), k});
     if (placement) base = *placement * base;   // flat maps: untouched (bit-identical)

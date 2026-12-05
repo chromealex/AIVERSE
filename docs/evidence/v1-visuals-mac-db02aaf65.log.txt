@@ -1,0 +1,18 @@
+HEAD db02aaf657f75253c81809266a566a865ba07028
+1/3 Test #134: view_genre_boundary ..............   Passed    0.42 sec
+2/3 Test #262: rts_authored_pose_test ...........   Passed    4.95 sec
+3/3 Test #263: vehicle_body_presentation ........   Passed    4.34 sec
+100% tests passed, 0 tests failed out of 3
+vehicle body capture: tick 205 speed 11.5 m/s pitch -2.08 deg roll -2.88 deg drop -0.042 m wheel lifts FL 0.046 FR 0.084 RL -0.048 RR -0.130 m (kerb 0.12 m under FR)
+CAPTURE: $CAPTURES/v1-visuals-quarter.png
+vehicle body capture: tick 205 speed 11.5 m/s pitch -2.08 deg roll -2.88 deg drop -0.042 m wheel lifts FL 0.046 FR 0.084 RL -0.048 RR -0.130 m (kerb 0.12 m under FR)
+CAPTURE: $CAPTURES/v1-visuals-side.png
+1/1 Test #659: fps ..............................   Passed    7.28 sec
+100% tests passed, 0 tests failed out of 1
+== aiverse_tests driving
+131 checks, 0 failed
+== aiverse_tests vehicle
+9103 checks, 0 failed
+[ 62%] Built target aiverse_client_runtime
+[100%] Built target aiverse_client
+RESULT: 0

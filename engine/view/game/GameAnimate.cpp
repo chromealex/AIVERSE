@@ -571,6 +571,14 @@ void GameView::animate(EntityAnim& st, const SceneObject& o, float dt, const Map
         in.turnRate = st.turnRate;
         in.accel = st.accel;
         in.steer = o.steer;
+        // V1 suspension: wheel hub lifts (metres in the body frame) -> model units of this type's draw scale
+        float wheelLift[lib::mechanics::kVehicleMaxWheels];
+        if (o.vehicleBody.active) {
+            const float3 fixUp = ch.fix.transformDir({0, 1, 0});
+            const float toModel = o.vehicleUnitsPerMetre / std::max(L.scale * std::sqrt(dot(fixUp, fixUp)), 1e-6f);
+            for (uint8_t i = 0; i < o.vehicleBody.wheels; ++i) wheelLift[i] = o.vehicleBody.wheelLift[i] * toModel;
+            in.wheelLift = wheelLift; in.wheelCount = o.vehicleBody.wheels;
+        }
         in.phase = st.phase;
         in.state = state;
         for (int i = 0; i < kProcEvCount; ++i) in.eventAge[i] = st.eventAge[i];

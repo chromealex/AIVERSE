@@ -1362,7 +1362,8 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
             effects[o.entity.packed()]=effect;
             auto external=input.entityFrames.find(o.entity.packed());
             bases[o.entity.packed()]=external!=input.entityFrames.end()?external->second:
-                mat4::translate({o.pos.x,heightAt(grid,o.pos.x,o.pos.z),o.pos.z})
+                ::aiverse::view::vehicleBodyFrame(o.vehicleBody,{o.pos.x,heightAt(grid,o.pos.x,o.pos.z),o.pos.z},o.facing,o.vehicleUnitsPerMetre)   // V1 body (identity when inactive)
+                *mat4::translate({o.pos.x,heightAt(grid,o.pos.x,o.pos.z),o.pos.z})
                 *mat4::rotateY(std::atan2(-o.facing.z,o.facing.x))*effect;
         }
         auto frames=input.entityFx->hierarchy.resolve(bases,effects);
@@ -1422,6 +1423,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
         float yaw=state!=anims_.end()?state->second.yaw:std::atan2(-o.facing.z,o.facing.x);float k=look.scale,grow=look.construction==Construction::Grow?std::clamp(o.build,.15f,1.f):1;
         mat4 base;if(look.structure&&look.shape&&!stage)base=mat4::translate(position)*mat4::scale({look.sx*k,k*std::max(look.sx,look.sz)*.75f*grow,look.sz*k});else base=mat4::translate(position)*mat4::rotateY(yaw)*mat4::scale({k,k*(look.structure?grow:1),k});
         if(hasFx){auto tilt=mat4::rotateZ(-values.v[EntityFxValues::kPitch]*.017453292f)*mat4::rotateX(-values.v[EntityFxValues::kRoll]*.017453292f);base=mat4::translate(position)*mat4::rotateY(yaw)*tilt*mat4::rotateY(-yaw)*mat4::translate(-position)*base*mat4::scale({values.scale(0),values.scale(1),values.scale(2)});}
+        if(o.vehicleBody.active&&!o.parented)base=::aiverse::view::vehicleBodyFrame(o.vehicleBody,position,o.facing,o.vehicleUnitsPerMetre)*base;   // V1 body, as drawObject
         if(o.posed&&!o.parented)base=authoredPoseFrame(o,yaw,position)*base;
         if(o.parented)base=o.parentFrame*mat4::scale({k,k*(look.structure?grow:1),k});
         if(state!=anims_.end())base=base*state->second.objXf;base=base*ch->fix;const auto& model=*ch->model;
@@ -2126,6 +2128,9 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
     if (++out.facingFrame % 256 == 0)   // forget the facing of units gone from the scene
         for (auto it = out.facingTracks.begin(); it != out.facingTracks.end();)
             it = out.facingFrame - it->second.seen > 256 ? out.facingTracks.erase(it) : std::next(it);
+    if (out.facingFrame % 256 == 0)
+        for (auto it = out.vehicleBodyTracks.begin(); it != out.vehicleBodyTracks.end();)
+            it = out.facingFrame - it->second.seen > 256 ? out.vehicleBodyTracks.erase(it) : std::next(it);
     out.viewer = viewer;
     out.lanes = R.lanes.enabled ? &gs.lanes : nullptr;
     out.laneSignature = gs.laneSignature;
@@ -2205,7 +2210,22 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
         if (auto* c = w.tryGet<Cargo>(e)) { so.carry = float(c->amount.toDouble()); so.carryRes = c->res; }
         if (auto* od = w.tryGet<Orders>(e); od && !od->queue.empty()) so.order = uint8_t(od->queue.front().type) + 1;
         if (auto* mb = w.tryGet<Mobile>(e)) so.moving = mb->moving;
-        if (drivingCars) if (const vehicles::VehicleDrive* car = drivingCars->car(sim, e)) so.steer = float(car->controller.steer.toDouble()) * 6.2831853f;
+        if (drivingCars) if (const vehicles::VehicleDrive* car = drivingCars->car(sim, e)) {
+            so.steer = float(car->controller.steer.toDouble()) * 6.2831853f;
+            // Suspended body (V1): pose of this tick from the authoritative controller state, blended with the
+            // previous tick's like the position (presentation only; VehicleBodyPresentation.h).
+            if (const vehicles::VehicleType* vt = drivingCars->rules().type(car->type); vt && vt->def.wheeled.suspension.enabled()) {
+                const ::aiverse::view::VehicleBodyPose now = ::aiverse::view::vehicleBodyPose(vt->def, car->controller);
+                auto [it, fresh] = out.vehicleBodyTracks.try_emplace(e.packed());
+                GameScene::VehicleBodyTrack& bt = it->second;
+                if (fresh) bt.prev = bt.cur = now;
+                else if (bt.tick != sim.tick()) { bt.prev = bt.cur; bt.cur = now; }
+                bt.tick = sim.tick(); bt.seen = out.facingFrame;
+                so.vehicleBody = ::aiverse::view::lerp(bt.prev, bt.cur, alpha);
+                const float mpc = float(drivingCars->rules().metersPerCell.toDouble());
+                so.vehicleUnitsPerMetre = mpc > 0 ? 1.0f / mpc : 1.0f;
+            }
+        }
         if (auto* pr = w.tryGet<Production>(e)) projectProductionAppearance(so, R, *pr);
         if (auto* cb = w.tryGet<Combat>(e); cb && cb->target.valid() && w.alive(cb->target)) {
             if (auto* tt = w.tryGet<Transform>(cb->target)) { so.hasTarget = true; so.target = lerp(toF(tt->prevPos), toF(tt->pos), alpha); }

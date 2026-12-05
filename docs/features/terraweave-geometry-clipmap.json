@@ -427,7 +427,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Geometry, masked seams, coverage, height and GPU contract tests passed. Real Linux/Windows backend verification and full authoring checks remain open.",
+      "note": "Geometry, masked seams, coverage, height and GPU contract tests passed. Real Linux/Windows backend verification and full authoring checks remain open.\nStage 6c7k9 Mac: full main Mac runs on 43fb670dd and 0a08d06ab passed geometry_clipmap, _height, _gpu_contract, _coverage, _masked, terraweave_horizon, terraweave_forest_scene, rt_deform_visibility_caster and terraweave_mixed_luma_scene_metal (docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k9-mac-2026-12-05.md). No evidence.py report, so the check stays not_run.",
       "evidence": [
         "docs/evidence/aiv298-mac-f045f4e0b.json",
         "docs/evidence/aiv298-platform-f045f4e0b.json",
@@ -439,7 +439,8 @@
       "status": "pass",
       "note": "Integrated source revisions, verification commands, limitations and next steps in the combined handoff.",
       "evidence": [
-        "docs/agent-handoffs/aiv292-integration.md"
+        "docs/agent-handoffs/aiv292-integration.md",
+        "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k9-mac-2026-12-05.md"
       ]
     },
     "documentation": {

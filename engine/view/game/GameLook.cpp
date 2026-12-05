@@ -1782,6 +1782,8 @@ void preset(ProcAnim& p, const std::string& type, bool& special, std::string& er
     else if (type == "spin") { p.channel = ProcAnim::Rotate; p.axis = {0, 1, 0}; p.spin = 180 * kDeg; p.amp = 0; }
     else if (type == "wheel") { p.channel = ProcAnim::Rotate; p.axis = {0, 0, 1}; p.by = ProcAnim::ByDistance; p.spin = -1 / 0.2f; p.amp = 0; }
     else if (type == "steer") { p.channel = ProcAnim::Rotate; p.axis = {0, 1, 0}; p.special = ProcAnim::Steer; p.amp = 1; p.limit = 45 * kDeg; }
+    // a wheel node follows its suspension spring (V1, rules "driving" types with suspension): node + "wheel" index
+    else if (type == "suspension") { p.channel = ProcAnim::Translate; p.axis = {0, 1, 0}; p.special = ProcAnim::Suspension; p.amp = 1; p.randomPhase = false; }
     else if (type == "pulse") { p.channel = ProcAnim::Scale; p.axis = {1, 1, 1}; p.amp = 0.05f; p.freq = 1; }
     else if (type == "recoil") { p.channel = ProcAnim::Translate; p.axis = {-1, 0, 0}; p.amp = 0.15f; p.wave = ProcAnim::Const; p.on = kProcEvAttack; p.attack = 0.02f; p.decay = 12; }
     else if (type == "lunge") { p.channel = ProcAnim::Translate; p.axis = {1, 0, 0}; p.amp = 0.12f; p.wave = ProcAnim::Const; p.on = kProcEvAttack; p.attack = 0.08f; p.decay = 8; }
@@ -1808,7 +1810,7 @@ void GameView::parseProcedural(const UnitType& t, const Json& list, ModelChoice&
         bool isPreset = false;
         std::string err;
         preset(p, j.getStr("type", "custom"), isPreset, err);
-        if (!err.empty()) { warn(t, err + " (bob, hover, sway, spin, wheel, steer, pulse, recoil, lunge, shake, flap, pop, squash, lean, aim, aimPitch, look, align, fall, sink, custom)"); continue; }
+        if (!err.empty()) { warn(t, err + " (bob, hover, sway, spin, wheel, steer, suspension, pulse, recoil, lunge, shake, flap, pop, squash, lean, aim, aimPitch, look, align, fall, sink, custom)"); continue; }
         p.nodeName = j.getStr("node");
         if (j.has("channel")) {
             std::string ch = j.getStr("channel");
@@ -1850,6 +1852,8 @@ void GameView::parseProcedural(const UnitType& t, const Json& list, ModelChoice&
         if (j.has("turnSpeed")) p.turnSpeed = num(j["turnSpeed"], 180) * kDeg;
         p.scaleBySpeed = j.getBool("scaleBySpeed", p.scaleBySpeed);
         p.speedRef = num(j["speedRef"], float(t.speed.toDouble()) > 0 ? float(t.speed.toDouble()) : 1.0f);
+        if (j.has("wheel")) p.wheel = int(num(j["wheel"], -1));
+        if (p.special == ProcAnim::Suspension && (p.wheel < 0 || p.nodeName.empty())) { warn(t, "procedural suspension: needs \"node\" and \"wheel\" (the vehicle definition's wheel index)"); continue; }
         c.procs.push_back(p);
     }
 }

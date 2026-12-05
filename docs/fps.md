@@ -161,6 +161,10 @@ Opt-in vehicle contacts (absent: the old behaviour, unchanged bytes):
   asphalt, concrete, wet_asphalt, gravel, dirt, grass, sand, mud, snow, ice). Each wheel takes the zone under it, else
   the tagged collider under the car (with suspension: under the wheel).
 - A type with `wheeled.suspension` also casts under each wheel: kerbs and steps load single wheels, a wheel over an edge hangs.
+- Drawing (V1 visuals): with a local server (single player, `--listen` host) the client draws a suspended type's body
+  pitched, rolled and lowered (`view::vehicleBodyFrame`) and four wheels at their hubs, each lifted by its spring
+  compression from the step telemetry (`ActorHost::vehicleTelemetry`, a never-saved view cache), so a wheel on a kerb
+  rides on it. A remote client's snapshot has no body state: its cars stay level (wire format unchanged).
 Test: `vehicleContactsAndSurfaces` in `tests/fps/tests.cpp`.
 
 ## Races
