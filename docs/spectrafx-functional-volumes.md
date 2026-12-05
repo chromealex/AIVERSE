@@ -830,3 +830,66 @@ Metal/Vulkan compilation/execution, actual GPU timing, Studio,
 GLES/A05s and skill catalog generation NOT RUN. No merge or publication.
 Next: native GPU acceptance and timing-based admission, validate hybrid
 and continuous LOD combinations, then scene/graph/editor integration.
+
+## Stage 3U — bounded multi-effect functional batch (partial)
+
+GpuVolumeRenderer::drawFunctionalBatch takes an array of BatchSource
+(borrowed definition pointer, seconds, fractional level, filtered mode).
+Compile resolves independent GpuPrograms, discards only inactive programs
+and rejects invalid inputs or capacity overflow atomically. Maximum
+8 requested sources, 128 active packed parts and 64 masks across sources.
+Directory uses three float4 rows per effect: padded world lo/part row,
+hi/mask row, luminous flag. Embedded pure-functional headers and
+128-byte parts preserve local time, transport, LOD, independent mask
+indices, thermal and absorption parameters. No per-effect spatial table.
+Batch variant reuses common sampler with part/mask offsets; the original
+single and hybrid wrappers use zero offsets. Effect-level conservative
+box rejection precedes sampling. One fieldAt adds all independent optical
+coefficients before the existing HDR integral (including shadow queries);
+shared Material extinction/scattering, lighting and render settings apply.
+Adaptive ray bins use effect boxes rather than individual parts.
+No whole-effect image sorting or separate gas solver.
+
+One shared compute dispatch per accepted nonempty batch (source design,
+not native execution evidence), one HDR target. Separate lazily allocated
+batch slots use existing allocation ledger and submission-fence lifecycle.
+Max 1090 part float4 rows (17440 bytes) + 64 GpuMasks (3072 bytes):
+20512 logical bytes per slot, at most three slots (61536 bytes), excluding
+HDR/RHI overhead. Existing single slots unchanged. No new resource binding.
+Only used rows and mask records uploaded. A distinct optional batch
+timingQualityKey caps shared primary/shadow budgets from completed
+scope samples; per-effect detail stays authored. Caller selects explicit
+source levels/filters. Enabled screenQuality, spatialFunctionCulling
+or global filtered LOD flags rejected for this path. Automatic scene
+discovery, screen tiles, per-effect spatial tables and quality decisions,
+multi-gas/hybrid batching and Studio integration remain pending.
+GPU compute admission remains existing Metal/Vulkan-only contract.
+
+Verification: exact local Git blobs for new Batch header (079c7c90),
+contract test (02240ac6), preview (d35ad4f9), existing Field
+(e7c8e84c), GpuData (a3a1b8ac) and fire preset (6e5dc776) matched.
+Standalone C++17 -O3 -Wall -Wextra -Werror with previous minimal
+Math3D/VolumeGrid subset, contract header with isolated main:
+44608 assertions PASS, including two distinct local times, transforms,
+LOD and masks, directory/payload offsets, summed optical samples and
+directory containment, coincident integrals, invalid edits and capacity
+rejection. CPU oracle uses full chosen detail for shadows (unlike
+single-field CPU shadow cap); no GPU parity claim.
+
+Preview C++17 -O3 -fopenmp -Wall -Wextra -Werror, three overlapping
+fireNetwork instances, 39 parts, 3 masks, packed used size 5792 bytes.
+144x108, t2.1, fixed camera, ambient only, common 128 midpoint steps
+versus independent 128 steps per effect. Actual primary steps:
+1990656 common vs 5971968 separate. Each common sample may evaluate
+multiple effects; no 3x speed or FPS inference. Two opposite whole-effect
+composite orders differ on 1139 pixels, max channel difference 85/255.
+Common vs forward/reverse order differs on 370/1117 pixels respectively.
+Source preview supports modes 0 common / 1 reverse-index / 2 forward-index.
+Output still stylized; not a visual acceptance stage.
+
+Native fixture registered, not executed. Full CMake/CTest, Metal/Vulkan
+shader compile and execution, GPU timing, scene/Studio, GLES/A05s and
+skill catalog NOT RUN. No merge or publication. Next: native shader
+acceptance, conservative per-camera screen tile admission and shared
+scene-level scheduling; then automatic per-effect quality and actual
+device measurements.
