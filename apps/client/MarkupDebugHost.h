@@ -6,10 +6,13 @@
 #include "engine/livepatch/PausedFrame.h"
 #if defined(AIVERSE_BRIDGE_ORIGIN)
 #include "engine/agent_bridge/DeviceClient.h"
+#include "engine/pack/Sha256.h"
+#include <random>
 #endif
 #include "engine/markup/MarkupImage.h"
 #include "engine/markup/MarkupPixelPicking.h"
 #include "engine/markup/MarkupOpaqueCapture.h"
+#include "engine/markup/MarkupEdits.h"
 #include "engine/render/CameraPng.h"
 #include <filesystem>
 #include <fstream>
@@ -40,6 +43,8 @@ public:
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         std::function<std::unique_ptr<livepatch::Adapter>(livepatch::Kind)> materialAdapter{};
         std::function<std::string(const markup::Annotation&,const markup::SceneContext*)> materialContext{};
+        // Writable field schema of the CURRENT simulation (LivePatch Object owner).
+        std::function<std::optional<markup::EditSchema>()> editSchema{};
 #endif
     };
     void bind(Authority a) { authority_=std::move(a); }
@@ -330,10 +335,15 @@ private:
         refreshRequested_=false;refreshShot_.reset();previewKey_={};showPreview_=false;
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         bridge_.forgetFrame();
+        // An unstaged developer draft belongs to this frozen frame only.
+        if(localProposal_&&patchSession_.phase()==livepatch::Phase::Idle){
+            (void)history_.outcome(localProposal_->envelope.patchId,markup::EditOutcome::Rejected);localProposal_.reset();
+        }
+        editTarget_.clear();fieldEdits_.clear();editSchema_.reset();editRemove_=false;
 #endif
     }
 #if defined(AIVERSE_BRIDGE_ORIGIN)
-    enum class PatchAction {None,Preview,Accept,Rollback,Reject,CancelPreparation};
+    enum class PatchAction {None,Preview,PreviewLocal,Accept,Rollback,Reject,CancelPreparation};
     livepatch::Barrier patchBarrier() const {
         return {bridge_.scope(epoch_),tick_.value_or(0),
             authority_.controllable&&authority_.controllable(),
@@ -342,19 +352,105 @@ private:
                 gate_.canDraw(epoch_,true)&&authority_.canRefreshPresentation&&
                 authority_.canRefreshPresentation()};
     }
+    // Developer edits authored on the device: same Session, owner adapter and
+    // paused preview -> accept/rollback flow as agent proposals. The local
+    // verifier authenticates exactly the envelope and bytes this UI built on
+    // an explicit button press; nothing is fetched or executed from text.
+    struct LocalProposal {
+        livepatch::Envelope envelope;
+        std::vector<std::uint8_t> payload;
+        std::string summary;
+    };
+    struct LocalVerifier final:livepatch::Verifier {
+        const LocalProposal& p;
+        explicit LocalVerifier(const LocalProposal& proposal):p(proposal) {}
+        bool verify(const livepatch::Envelope& e,std::span<const std::uint8_t> bytes) noexcept override {
+            try {
+                const auto& x=p.envelope;
+                if(!(e.scope==x.scope&&e.patchId==x.patchId&&e.payloadSha256==x.payloadSha256&&
+                     e.baseRevision==x.baseRevision&&e.tick==x.tick&&e.kind==x.kind&&e.target==x.target))return false;
+                if(bytes.size()!=p.payload.size()||!std::equal(bytes.begin(),bytes.end(),p.payload.begin()))return false;
+                pack::Sha256 h;h.update(bytes.data(),bytes.size());
+                const auto d=h.finish();
+                return pack::toHex(d.data(),d.size())==e.payloadSha256;
+            } catch(...) {return false;}
+        }
+    };
+    static markup::EditDomain domainOf(livepatch::Kind k) noexcept {
+        switch(k){
+        case livepatch::Kind::Object:return markup::EditDomain::Object;
+        case livepatch::Kind::Model:case livepatch::Kind::Sound:case livepatch::Kind::Texture:return markup::EditDomain::Asset;
+        case livepatch::Kind::Ui:return markup::EditDomain::UiScript;
+        default:return markup::EditDomain::Appearance;
+        }
+    }
+    bool localProposal(const std::string& id) const noexcept {
+        return localProposal_&&localProposal_->envelope.patchId==id;
+    }
+    // Terminal result of the current proposal: agent proposals report a
+    // receipt to the bridge; developer proposals stay local (history only).
+    void resolveProposal(const std::string& id,const char* status) {
+        using O=markup::EditOutcome;
+        const std::string st=status;
+        const auto outcome=st=="accepted"?O::Accepted:st=="rolled_back"?O::RolledBack:
+            st=="rejected"?O::Rejected:O::Failed;
+        (void)history_.outcome(id,outcome);
+        if(localProposal(id))localProposal_.reset();
+        else bridge_.finishProposal(id,status);
+    }
+    bool makeLocalProposal(std::string target,const std::string& payload,std::string summary) {
+        if(!tick_||payload.empty())return false;
+        std::array<std::uint8_t,16> id{};
+        std::random_device rd;
+        for(auto& b:id)b=std::uint8_t(rd());
+        pack::Sha256 h;h.update(payload.data(),payload.size());
+        const auto d=h.finish();
+        LocalProposal p;
+        p.envelope={bridge_.scope(epoch_),pack::toHex(id.data(),id.size()),pack::toHex(d.data(),d.size()),
+                    0,*tick_,livepatch::Kind::Object,std::move(target)};
+        if(!livepatch::validEnvelope(p.envelope))return false;
+        p.payload.assign(payload.begin(),payload.end());
+        p.summary=std::move(summary);
+        markup::HistoryEntry e;
+        e.id=p.envelope.patchId;e.author=markup::EditAuthor::Developer;e.domain=markup::EditDomain::Object;
+        e.target=p.envelope.target;e.summary=p.summary.substr(0,markup::EditHistory::MaxText);e.tick=*tick_;
+        if(!history_.add(std::move(e)))return false;
+        localProposal_=std::move(p);
+        return true;
+    }
+    // Generational ECS owner under the last completed mark: certified GPU
+    // pixel ownership first, otherwise the first projected candidate.
+    std::optional<std::uint64_t> markedEntity() const {
+        const auto& strokes=session_.strokes();
+        if(strokes.empty())return {};
+        const auto& s=strokes.back();
+        if(pixelOwnership_) {
+            std::uint64_t budget=64000000;
+            if(auto r=markup::inspectPixelRegion(*pixelOwnership_,key_,s,budget);r&&!r->hits.empty())
+                return r->hits.front().owner.entity;
+        }
+        if(sceneContext_&&markup::validSceneContext(*sceneContext_,key_))
+            if(auto b=markup::bounds(s))
+                for(const auto& c:sceneContext_->candidates)
+                    if(c.screen.x>=b->left&&c.screen.x<=b->right&&c.screen.y>=b->top&&c.screen.y<=b->bottom)
+                        return c.entity;
+        return {};
+    }
     void finishPreviewAttempt(livepatch::Result r,const std::string& id,const livepatch::Barrier& barrier) {
         using R=livepatch::Result;
         if(r==R::Preparing) {
             status_="Preparing resource or compiling shader pipelines; original appearance retained.";
         } else if(r==R::Ok) {
+            (void)history_.outcome(id,markup::EditOutcome::Previewing);
             patchPreviewCaptured_=false;showPreview_=false;patchUsed_=true;
             refreshRequested_=true;status_="Patch preview published; capturing paused frame.";
         } else if(r==R::PublishFailed||r==R::PrepareFailed) {
-            bridge_.finishProposal(id,"failed");patchUsed_=true;
+            resolveProposal(id,"failed");patchUsed_=true;
             status_="Patch preparation/publication refused; original retained.";
         } else {
             if(patchSession_.phase()==livepatch::Phase::Staged)
                 (void)patchSession_.discard(barrier,id);
+            if(localProposal(id)){(void)history_.outcome(id,markup::EditOutcome::Failed);localProposal_.reset();}
             status_="LivePatch publication refused or unresolved.";
         }
     }
@@ -373,8 +469,8 @@ private:
         }
         if(action==PatchAction::CancelPreparation) {
             if(patchSession_.discard(barrier,patchActionId_)==R::Ok) {
-                bridge_.finishProposal(patchActionId_,"rejected");patchUsed_=true;
-                status_="Patch preparation cancelled; original material retained.";
+                resolveProposal(patchActionId_,"rejected");patchUsed_=true;
+                status_="Patch preparation cancelled; original retained.";
             } else status_="Preparation cancellation refused.";
             return;
         }
@@ -385,20 +481,47 @@ private:
             }
             const auto kind=bridge_.proposalKind();
             auto adapter=kind?authority_.materialAdapter(*kind):nullptr;
-            if(!adapter){status_="Material owner busy.";return;}
+            if(!adapter){status_="LivePatch owner busy or unavailable for this kind.";return;}
             if(!patchSessionOpen_) {
                 if(patchSession_.open(barrier)!=R::Ok){status_="LivePatch scope refused.";return;}
                 patchSessionOpen_=true;
             }
             const auto stage=bridge_.stageProposal(patchSession_,barrier,*adapter);
-            if(stage!=R::Ok){status_="Patch refused (unsupported, expired or stale material revision).";return;}
+            if(stage!=R::Ok){status_="Patch refused (unsupported, expired or stale revision).";return;}
+            markup::HistoryEntry e;
+            e.id=patchActionId_;e.author=markup::EditAuthor::Agent;e.domain=domainOf(*kind);
+            e.target=patchSession_.staged()?patchSession_.staged()->target:std::string{};
+            e.summary=bridge_.proposalDescription().substr(0,markup::EditHistory::MaxText);e.tick=tick_.value_or(0);
+            (void)history_.add(std::move(e));
+            const auto r=patchSession_.preview(barrier,patchActionId_);
+            finishPreviewAttempt(r,patchActionId_,barrier);
+            return;
+        }
+        if(action==PatchAction::PreviewLocal) {
+            if(patchUsed_||refreshShot_||refreshRequested_||!localProposal(patchActionId_)||
+               !authority_.materialAdapter||!barrier.ownerSafePoint||
+               localProposal_->envelope.tick!=barrier.tick||localProposal_->envelope.scope!=barrier.scope) {
+                status_="Edit preview refused: current paused owner unavailable.";return;
+            }
+            auto adapter=authority_.materialAdapter(livepatch::Kind::Object);
+            if(!adapter){status_="Object edit owner unavailable (hosted, playback or busy).";return;}
+            if(!patchSessionOpen_) {
+                if(patchSession_.open(barrier)!=R::Ok){status_="LivePatch scope refused.";return;}
+                patchSessionOpen_=true;
+            }
+            LocalVerifier verifier(*localProposal_);
+            const auto stage=patchSession_.stage(barrier,localProposal_->envelope,localProposal_->payload,verifier,*adapter);
+            if(stage!=R::Ok) {
+                (void)history_.outcome(patchActionId_,markup::EditOutcome::Failed);localProposal_.reset();
+                status_="Edit refused by the owner (unknown field, stale entity or not editable).";return;
+            }
             const auto r=patchSession_.preview(barrier,patchActionId_);
             finishPreviewAttempt(r,patchActionId_,barrier);
             return;
         }
         if(action==PatchAction::Reject) {
             if(patchSession_.phase()==livepatch::Phase::Idle&&bridge_.proposalId()==patchActionId_) {
-                bridge_.finishProposal(patchActionId_,"rejected");status_="Proposal rejected.";
+                resolveProposal(patchActionId_,"rejected");status_="Proposal rejected.";
             }
             return;
         }
@@ -408,11 +531,13 @@ private:
                 status_="Wait for a verified corrected frame before accepting.";return;
             }
             if(patchSession_.accept(barrier,patchActionId_)==R::Ok) {
-                bridge_.finishProposal(patchActionId_,"accepted");status_="Appearance accepted in running build.";
+                const bool local=localProposal(patchActionId_);
+                resolveProposal(patchActionId_,"accepted");
+                status_=local?"Edit accepted in running build (recorded in the replay at this tick).":"Patch accepted in running build.";
             } else status_="Accept refused; preview retained.";
         } else if(action==PatchAction::Rollback) {
             if(patchSession_.rollback(barrier,patchActionId_)==R::Ok) {
-                bridge_.finishProposal(patchActionId_,"rolled_back");
+                resolveProposal(patchActionId_,"rolled_back");
                 patchPreviewCaptured_=false;showPreview_=false;
                 refreshRequested_=true;status_="Original appearance restored; refreshing frame.";
             } else status_="Rollback refused; resume blocked.";
@@ -546,6 +671,82 @@ private:
             }
         }
     }
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+    // On-device developer inspector: writable fields of the marked ECS
+    // entity (or world spawn) -> one LivePatch Object proposal. The owner
+    // exposes writers only, so values shown are what will be written.
+    void drawObjectEditor(bool& active,ImVec2& textMin,ImVec2& textMax) {
+        if(!ImGui::CollapsingHeader("Edit object (developer)"))return;
+        if(ImGui::Button("Use marked object")) {
+            editSchema_=authority_.editSchema?authority_.editSchema():std::nullopt;
+            const auto e=markedEntity();
+            const auto t=e?markup::entityTarget(*e):std::nullopt;
+            if(!t)status_="No ECS owner under the last mark.";
+            else {editTarget_=*t;editRemove_=false;fieldEdits_.clear();}
+        }
+        ImGui::SameLine();
+        if(ImGui::Button("Spawn in world")) {
+            editSchema_=authority_.editSchema?authority_.editSchema():std::nullopt;
+            editTarget_="world";editRemove_=false;fieldEdits_.clear();
+        }
+        if(editTarget_.empty())return;
+        if(!editSchema_){ImGui::TextUnformatted("No writable fields registered by this game.");return;}
+        const auto& schema=*editSchema_;
+        ImGui::Text("Target: %s",editTarget_.c_str());
+        const bool world=editTarget_=="world";
+        if(!world) {
+            fieldEdits_.resize(schema.fields.size());
+            for(std::size_t i=0;i<schema.fields.size();++i) {
+                const auto& f=schema.fields[i];
+                auto& v=fieldEdits_[i];
+                ImGui::PushID(int(i));
+                ImGui::Checkbox("##set",&v.include);ImGui::SameLine();
+                const std::string label=(f.title.empty()?f.component+"."+f.field:f.title)+
+                    (f.kind==markup::FieldKind::Integer?" (integer)":"");
+                ImGui::InputScalarN(label.c_str(),ImGuiDataType_Double,v.value.data(),
+                                    int(markup::fieldArity(f.kind)),nullptr,nullptr,"%.4f");
+                ImGui::PopID();
+            }
+            if(schema.remove)ImGui::Checkbox("Delete entity",&editRemove_);
+        } else if(schema.spawn) {
+            ImGui::InputText("Type id",spawnType_.data(),spawnType_.size());
+            if(ImGui::IsItemActive()){active=true;textMin=ImGui::GetItemRectMin();textMax=ImGui::GetItemRectMax();}
+            ImGui::InputInt("Owner seat",&spawnOwner_);
+            ImGui::InputScalarN("Point",ImGuiDataType_Double,spawnPoint_.data(),3,nullptr,nullptr,"%.3f");
+        } else {
+            ImGui::TextUnformatted("This game registers no spawn owner.");return;
+        }
+        ImGui::TextWrapped("Applied at this paused tick and recorded in the replay; rollback restores the exact snapshot.");
+        if(ImGui::Button("Preview edit")) {
+            markup::ObjectEditBuilder edit(schema,editTarget_);
+            bool ok=true;std::string summary;
+            if(!world) {
+                for(std::size_t i=0;i<fieldEdits_.size()&&ok;++i) {
+                    if(!fieldEdits_[i].include)continue;
+                    const auto& f=schema.fields[i];
+                    ok=edit.set(f.component,f.field,std::span<const double>(fieldEdits_[i].value.data(),markup::fieldArity(f.kind)));
+                    summary+=(summary.empty()?"set ":", ")+f.component+"."+f.field;
+                }
+                if(ok&&editRemove_){ok=edit.remove();summary+=summary.empty()?"delete":", delete";}
+            } else {
+                ok=spawnOwner_>=0&&edit.spawn(spawnType_.data(),std::uint32_t(spawnOwner_),
+                    std::span<const double,3>(spawnPoint_));
+                summary=std::string("spawn ")+spawnType_.data();
+            }
+            const auto payload=ok?edit.payload():std::nullopt;
+            if(!payload)status_="Edit invalid: choose fields with finite values (integers where required).";
+            else if(!makeLocalProposal(editTarget_,*payload,summary))status_="Edit refused: no paired session or history full.";
+            else {patchAction_=PatchAction::PreviewLocal;patchActionId_=localProposal_->envelope.patchId;}
+        }
+    }
+    void drawHistory() {
+        if(history_.entries().empty()||!ImGui::CollapsingHeader("Edit history"))return;
+        for(const auto& e:history_.entries()) {
+            ImGui::BulletText("%s",markup::historyLine(e).c_str());
+            if(!e.summary.empty()){ImGui::SameLine();ImGui::TextDisabled("(%s)",e.summary.c_str());}
+        }
+    }
+#endif
     void draw() {
         const auto display=ImGui::GetIO().DisplaySize;
         ImGui::SetNextWindowPos(ImVec2(0,0));
@@ -634,7 +835,7 @@ private:
                     bridge_.fetchProposal(key_,authority_.tick());
                 if(bridge_.proposalReady()&&patchSession_.phase()==livepatch::Phase::Idle&&!patchUsed_) {
                     ImGui::TextWrapped("Proposal: %s",bridge_.proposalDescription().c_str());
-                    ImGui::TextUnformatted("Shared material or effect appearance; preview before accepting.");
+                    ImGui::TextUnformatted("Agent proposal; preview while paused before accepting.");
                     if(!refreshShot_&&!refreshRequested_&&ImGui::Button("Preview patch")) {
                         patchAction_=PatchAction::Preview;patchActionId_=bridge_.proposalId();
                     }
@@ -664,6 +865,10 @@ private:
                 if(patchUsed_&&patchSession_.resumeAllowed())
                     ImGui::TextUnformatted("Capture a new MARKUP frame for another patch.");
                 if(bridge_.receiptPending())ImGui::TextUnformatted("Local result awaiting server receipt.");
+                if(patchSession_.phase()==livepatch::Phase::Idle&&!patchUsed_&&!bridge_.proposalReady()&&
+                   !refreshShot_&&!refreshRequested_)
+                    drawObjectEditor(active,textMin,textMax);
+                drawHistory();
             }
             ImGui::TextWrapped("%s",bridge_.status().c_str());
         }
@@ -706,6 +911,16 @@ private:
     PatchAction patchAction_=PatchAction::None;
     std::string patchActionId_;
     std::array<char,33> pairingCode_{};
+    struct FieldEdit {bool include=false;std::array<double,3> value{};};
+    std::optional<LocalProposal> localProposal_;
+    markup::EditHistory history_;
+    std::optional<markup::EditSchema> editSchema_;
+    std::string editTarget_;
+    std::vector<FieldEdit> fieldEdits_;
+    bool editRemove_=false;
+    std::array<char,65> spawnType_{};
+    int spawnOwner_=0;
+    std::array<double,3> spawnPoint_{};
 #endif
     markup::PauseGate gate_;
     markup::Session session_;

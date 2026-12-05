@@ -111,6 +111,21 @@ int aiverseMain(int argc, char** argv) {
         ,[](const aiverse::markup::Annotation& a,const aiverse::markup::SceneContext* scene) {
             return g_client->livePatchMaterialContext(a,scene);
         }
+        ,[]() -> std::optional<aiverse::markup::EditSchema> {
+            // Read model of the running simulation's registered LivePatch
+            // Object writers (same source as livepatch::objectPatchSchema).
+            const auto* sim=g_client->simulation();
+            if(!sim)return std::nullopt;
+            aiverse::markup::EditSchema schema;
+            for(const auto& f:sim->liveEditFields()) {
+                if(!aiverse::markup::editName(f.component)||!aiverse::markup::editName(f.field))continue;
+                schema.fields.push_back({f.component,f.field,f.title,
+                    f.kind==aiverse::LiveEditValue::Integer?aiverse::markup::FieldKind::Integer:
+                    f.kind==aiverse::LiveEditValue::Vec3?aiverse::markup::FieldKind::Vec3:aiverse::markup::FieldKind::Number});
+            }
+            schema.spawn=sim->liveEditCanSpawn();schema.remove=sim->liveEditCanRemove();
+            return schema;
+        }
 #endif
     });
     cb.frame = [](gfx::Device& d,double dt) {

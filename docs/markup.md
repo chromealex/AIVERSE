@@ -89,6 +89,18 @@ CTest target `aiverse_markup_session_tests` / `markup_session` now registers the
 
 Run on the Mac in a Debug tree: `ctest --test-dir "$BUILD_ROOT" -R '^(markup_session|markup_opaque_metal)$'`. Android/Vulkan device verification remains separate.
 
+## Stage 5A/5B: on-device developer edits and history thread
+
+Debug builds with the Agent Bridge identity (paired development session) show **Edit object (developer)** under the Agent Bridge panel while MARKUP is paused and no proposal is open.
+
+- **Use marked object** selects the generational ECS owner under the last completed mark: certified GPU pixel ownership (Stage 3B) first, otherwise the first projected scene candidate inside the mark. **Spawn in world** targets the world.
+- Fields come from the running simulation's registered LivePatch Object writers (`Simulation::liveEditFields`, the same source as `livepatch::objectPatchSchema`); spawn/delete appear only when the game registers those owners. The owner currently exposes writers only, so the inspector shows the values that will be written, not the current values (reader requested from the LivePatch owner).
+- **Preview edit** builds one all-or-nothing Object payload with `markup::ObjectEditBuilder` (engine/markup/MarkupEdits.h; same limits and format as engine/livepatch/ObjectPatch.h) and stages it through the existing `livepatch::Session` and the game's Object adapter with a local verifier that authenticates exactly the envelope and bytes the UI built on that button press. The same paused preview -> refreshed frame -> Accept / Rollback flow applies; accept records the edit in the replay at the paused tick, rollback restores the exact snapshot. Hosted, network and playback sessions are refused by the owner. Developer edits are not sent to the bridge; agent proposals still report receipts.
+- **Edit history** lists every developer and agent edit of this run: outcome, carry-over (live only -> project patch created -> C++ built and tested -> applied to project / in build id), and for logic edits the apply state (applied live module vN / hot relaunch required / next build only / failed, previous module kept), the offered forms (check in Lua now / rebuild and check from the same tick), the chosen one and the Lua-vs-C++ parity result. Logic edits are labelled "C++ takes effect in the next build". Gameplay Lua is preview-only and never persisted; UI Lua may persist. Carry-over and logic states are modelled and tested (`markup_edits`) but not yet fed by the bridge store (API requested from the LivePatch owner).
+- Status strings are kind-neutral (Object, Model, Sound and appearance proposals share the flow).
+
+Not yet: current field values, asset replace from local files, logic editing entry points (open/replace a script, graph or rules file), bridge-fed carry-over states, history persistence across runs.
+
 ## Next stages
 
 1. Bind to the existing native frame capture APIs (`StudioGameSurface::captureNextFrame`, `gfx::Device::captureNextFrameTagged`). Acquire a genuine frame and its matching epoch/serial on the render owner, reject unsupported readback and resize races. Capture arbitration must not overwrite an existing capture request. Use PauseGate and require confirmed authoritative pause before capture and throughout annotation. Remote sessions without pause authority are rejected. Use Studio's native surface occlusion/reflow mechanism when showing the interactive overlay. Do not invent a rendered frame.
