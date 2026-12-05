@@ -111,9 +111,10 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "library_inputflow_voice passes on Linux (GCC, Clang, ASan/UBSan); evidence report pending.",
+      "status": "pass",
+      "note": "library_inputflow_voice on Linux GCC -Werror -pedantic recorded by tools/agents/evidence.py; Clang and ASan/UBSan run manually; macOS not run.",
       "evidence": [
+        "docs/evidence/inputflow-voice-stage66-linux.json",
         "tests/libraries/inputflow_voice_tests.cpp"
       ]
     },
@@ -145,5 +146,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/inputflow-voice-stage66-linux.json"
+  ]
 }
