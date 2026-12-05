@@ -4931,8 +4931,17 @@
           "target": null,
           "title": "Подвеска и покрытия дорог для машин",
           "titleEn": "Vehicle suspension and road surfaces",
-          "text": "Пружины и амортизаторы каждого колеса (крен, клевок, приседание), покрытия под колёсами из карты, столкновения машин в FPS и телеметрия тормозов и заносов.",
-          "textEn": "Per-wheel springs and dampers (roll, dive, squat), road surfaces under each wheel from the map, car-to-car collisions in the FPS host, and brake and skid telemetry."
+          "text": "В движке: пружины и амортизаторы каждого колеса с отбойником и стабилизатором (крен, клевок, приседание), одинаковое поведение при 30, 60 и 120 Гц, покрытия дорог из карты под каждым колесом в режимах с видом сверху и FPS, столкновения машин между собой в FPS и телеметрия колёс и кузова. Сохранения машин без подвески не меняются. Тесты библиотеки и FPS проходят на Mac; проверка через MCP и Studio впереди.",
+          "textEn": "In the engine: per-wheel springs and dampers with bump stops and anti-roll (roll, dive, squat), the same behaviour at 30, 60 and 120 Hz, road surfaces from the map under each wheel in the top-down and FPS modes, car-to-car collisions in the FPS host, and wheel and body telemetry. Saves of cars without suspension do not change. Library and FPS tests pass on Mac; checks through MCP and Studio are still ahead."
+        },
+        {
+          "id": "gameplay-lua-to-cpp",
+          "status": "in-progress",
+          "target": null,
+          "title": "Игровая логика примеров и демо переходит с Lua на C++",
+          "titleEn": "Gameplay examples and demos move from Lua to C++",
+          "text": "Игровая логика примеров и демо переносится в C++-модули проектов. Lua остаётся только для логики интерфейса.",
+          "textEn": "Gameplay logic in examples and demos moves into C++ project modules. Lua stays only for UI logic."
         }
       ]
     }
