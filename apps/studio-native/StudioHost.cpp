@@ -2326,6 +2326,7 @@ void StudioHost::renderSceneFrame() {
             out.camera = preview_->cameraState();
             out.thumbnails = preview_->takeFinishedThumbnails();
             out.drawCalls = preview_->drawCalls();
+            out.spectraStatus = preview_->spectraSceneStatus();
         });
     } catch (const std::exception& e) {
         out.error = e.what();
@@ -2364,6 +2365,9 @@ void StudioHost::publishSceneFrame(const FrameOutputs& out) {
         lastSceneFrame_ = now;
         session_->setSceneFrameStats(sceneFrameMs_, ++sceneFrameCount_);
     }
+    // SpectraFX failures (graph definition, admission, shader/pipeline, draw) are
+    // never silent: Console line, inspector field and fx_graph_* results.
+    if (session_->setSpectraSceneStatus(out.spectraStatus)) sendEvent("document.changed", "");
     for (const auto& asset : out.thumbnails) {
         Json payload = Json::object();
         payload.set("path", Json::string(asset));

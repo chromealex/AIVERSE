@@ -127,6 +127,8 @@ public:
         tween_.active=false;
         lastFrameSignature_=0;settleFrames_=30;
     }
+    // Scene SpectraFX source status (general + per-effect errors) for Console/inspector/MCP.
+    Json spectraSceneStatus()const{return spectraSources_.status();}
     Json spectraPreviewCommand(const Json& input,const std::string& project,bool frameProvenance=false) {
         spectraPreview_->setTextureBases(project.empty()?std::string{}:project+"/",spectraEngineAssetRoot_);
         const auto action=input.getStr("action","status");
