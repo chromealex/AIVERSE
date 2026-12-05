@@ -4,6 +4,7 @@
 #include "SpectraGpuVolumeGrid.h"
 #include "SpectraVolumeRenderShaders.h"
 #include "SpectraFunctionalGpuData.h"
+#include "SpectraFunctionalBatch.h"
 #include "SpectraFunctionalSpatialIndex.h"
 #include "SpectraFunctionalScreenQuality.h"
 #include "SpectraFunctionalScopeQuality.h"
@@ -74,8 +75,9 @@ public:
             if(compute_.valid())device_->destroyCompute(compute_);
             if(functionalCompute_.valid())device_->destroyCompute(functionalCompute_);
             if(hybridCompute_.valid())device_->destroyCompute(hybridCompute_);
+            if(batchCompute_.valid())device_->destroyCompute(batchCompute_);
         }
-        compute_={};functionalCompute_={};hybridCompute_={};device_=nullptr;budget_.reset();dispatches_=0;functionalUploads_=0;functionalBusyRejects_=0;
+        compute_={};functionalCompute_={};hybridCompute_={};batchCompute_={};device_=nullptr;budget_.reset();dispatches_=0;functionalUploads_=0;functionalBusyRejects_=0;
     }
     // Called after opaque scene pass ends, before tone mapping. Return a
     // borrowed HDR texture valid until resize/shutdown; no readback. The
@@ -103,6 +105,57 @@ public:
         const auto gas=grid.view();
         if(!gas.valid()||gas.device!=&d||!hybrid.valid())return fail("Invalid hybrid gas field or mixing settings");
         return drawAnalytic(d,definition,seconds,detail,f,scene,depth,material,settings,&gas,hybrid);
+    }
+    // One shared optical integral, one HDR target and primary budget per camera.
+    // Per-effect times/levels/filters are explicit; shared material and lights.
+    gfx::TextureHandle drawFunctionalBatch(gfx::Device& d,const functional::BatchSource* sources,size_t count,
+            const render::PostFrame& f,gfx::TextureHandle scene,gfx::TextureHandle depth,
+            const Material& material,const RenderSettings& settings={}){
+        error_.clear();
+        if(!settings.valid()||!material.valid()||!supportsVolumeRender(d)||!d.gpuHealthy()||
+           !d.canUpdateSharedBuffers()||!d.gpuSubmissionFence()||(device_&&device_!=&d))
+            return fail("Invalid or unsupported functional batch");
+        // Batch screen policy/per-effect index admission are future work;
+        // reject unsupported requests rather than silently ignoring them.
+        if(settings.screenQuality.enabled||settings.spatialFunctionCulling||settings.filteredContinuousLod||
+           settings.filteredFirstTransition)
+            return fail("Batch requires explicit per-effect LOD/filter and shared settings");
+        gfx::TextureInfo sc{},dp{};
+        if(f.width<=0||f.height<=0||f.width>4096||f.height>4096||
+           uint64_t(f.width)*uint64_t(f.height)>4194304ull||
+           !scene.valid()||!depth.valid()||scene==target_||scene==depth||
+           !d.textureInfo(scene,sc)||!d.textureInfo(depth,dp)||
+           sc.format!=gfx::PixelFormat::RGBA16F||dp.format!=gfx::PixelFormat::Depth||
+           sc.width!=f.width||sc.height!=f.height||dp.width!=f.width||dp.height!=f.height)
+            return fail("Functional batch requires matching separate HDR scene and depth textures");
+        functional::BatchPacket packet;
+        if(!functional::compileBatch(sources,count,packet))return fail("Functional batch capacity or source rejected");
+        if(!packet.count)return scene;
+        const auto size=packet.hi-packet.lo;
+        const float span=std::max({size.x,size.y,size.z});
+        if(!between(span,.000001f,2e7f))return fail("Invalid functional batch bounds");
+        device_=&d;
+        if(!budget_)budget_=d.acquireGpuAllocationBudget();
+        if(!budget_)return fail("Functional batch ledger unavailable");
+        RenderSettings effective=settings;
+        auto* timing=timingClient_.prepare(d,settings.timingQualityKey,settings.timingQuality,uint32_t(f.width),uint32_t(f.height));
+        if(timing){
+            const auto limits=timing->governor.limits(effective.steps,effective.shadowSteps,3);
+            // Shared timing caps sample budgets only; source levels remain authored.
+            effective.steps=limits.steps;effective.shadowSteps=limits.shadows;
+        }
+        auto* slot=acquireFunctionalSlot(true);
+        if(!slot)return {};
+        slot->fence=d.gpuSubmissionFence();
+        const size_t partBytes=packet.rowCount*sizeof(render::float4);
+        const size_t maskBytes=std::max(size_t(1),size_t(packet.maskCount))*sizeof(functional::GpuMask);
+        if(!d.updateStorageBufferChecked(slot->parts,packet.parts.data(),partBytes)||
+           !d.updateStorageBufferChecked(slot->masks,packet.masks.data(),maskBytes))
+            return fail("Functional batch storage upload rejected");
+        ++functionalUploads_;
+        GpuVolumeView view{&d,slot->parts,slot->masks,packet.lo,span/128.f,128,0};
+        Material optics=material;optics.smokeDetail=0;optics.emberIntensity=0;
+        return drawView(d,view,f,scene,depth,optics,effective,true,0,packet.minFeature,nullptr,timing,true);
     }
 private:
     gfx::TextureHandle drawAnalytic(gfx::Device& d,const functional::Definition& definition,
@@ -230,7 +283,7 @@ private:
 private:
     gfx::TextureHandle drawView(gfx::Device& d,const GpuVolumeView& view,const render::PostFrame& f,
             gfx::TextureHandle scene,gfx::TextureHandle depth,const Material& material,
-            const RenderSettings& settings,bool analytic,float seconds,float feature=0,const GpuVolumeView* gas=nullptr,functional::ScopeQualityClient::Entry* timing=nullptr){
+            const RenderSettings& settings,bool analytic,float seconds,float feature=0,const GpuVolumeView* gas=nullptr,functional::ScopeQualityClient::Entry* timing=nullptr,bool batch=false){
         error_.clear();
         if(!supportsVolumeRender(d)||!d.gpuHealthy()||!d.canUpdateSharedBuffers()||!d.gpuSubmissionFence()||
            (device_&&device_!=&d)||!material.valid()||!settings.valid()||f.width<=0||f.height<=0||
@@ -273,9 +326,11 @@ private:
         device_=&d;
         if(!budget_)budget_=d.acquireGpuAllocationBudget();
         if(!budget_)return fail("Volume render ledger unavailable");
-        auto& pipeline=gas?hybridCompute_:(analytic?functionalCompute_:compute_);
+        auto& pipeline=batch?batchCompute_:(gas?hybridCompute_:(analytic?functionalCompute_:compute_));
         if(!pipeline.valid()){
-            if(gas)pipeline=d.createCompute({render_shaders::kHybridMetalSource.c_str(),
+            if(batch)pipeline=d.createCompute({render_shaders::kBatchMetalSource.c_str(),
+                render_shaders::kBatchGLSLSource.c_str(),"SpectraFX batch volume HDR"});
+            else if(gas)pipeline=d.createCompute({render_shaders::kHybridMetalSource.c_str(),
                 render_shaders::kHybridGLSLSource.c_str(),"SpectraFX hybrid volume HDR"});
             else if(analytic)pipeline=d.createCompute({render_shaders::kFunctionalMetalSource.c_str(),
                 render_shaders::kFunctionalGLSLSource.c_str(),"SpectraFX functional volume HDR"});
@@ -305,41 +360,48 @@ private:
     static constexpr size_t kPartCapacity=(10+functional::kSpatialRows)*sizeof(render::float4)+functional::kMaxParts*sizeof(functional::GpuPart);
     static constexpr size_t kMaskCapacity=functional::kMaxMasks*sizeof(functional::GpuMask);
     static constexpr size_t kSlotBytes=kPartCapacity+kMaskCapacity;
+    static constexpr size_t kBatchPartCapacity=functional::kBatchRows*sizeof(render::float4);
+    static constexpr size_t kBatchMaskCapacity=functional::kBatchMasks*sizeof(functional::GpuMask);
+    static constexpr size_t kBatchSlotBytes=kBatchPartCapacity+kBatchMaskCapacity;
     struct FunctionalSlot {gfx::BufferHandle parts{},masks{};uint64_t fence=0;};
-    FunctionalSlot* acquireFunctionalSlot(){
+    FunctionalSlot* acquireFunctionalSlot(bool batch=false){
+        auto& slots=batch?batchSlots_:functionalSlots_;
+        const size_t partCapacity=batch?kBatchPartCapacity:kPartCapacity,maskCapacity=batch?kBatchMaskCapacity:kMaskCapacity;
+        const size_t slotBytes=partCapacity+maskCapacity;
         const auto done=device_->gpuCompletedFence();
         budget_->collect(done);
         // Prefer allocated completed slots. Allocate at most three; never overwrite
         // in-flight data or stall for a slot. Caller can reduce effect workload.
-        for(auto& slot:functionalSlots_)
+        for(auto& slot:slots)
             if(slot.parts.valid()&&slot.masks.valid()&&(!slot.fence||slot.fence<=done))return &slot;
-        for(auto& slot:functionalSlots_){
+        for(auto& slot:slots){
             if(slot.parts.valid()||slot.masks.valid())continue;
-            if(!budget_->reserve(kSlotBytes)){error_="Functional volume slot budget exhausted";return nullptr;}
+            if(!budget_->reserve(slotBytes)){error_="Functional volume slot budget exhausted";return nullptr;}
             const auto make=[&](size_t size,const char* label){
                 gfx::BufferDesc desc;desc.type=gfx::BufferType::Storage;desc.usage=gfx::Usage::Immutable;
                 desc.size=size;desc.label=label;return device_->createBuffer(desc);
             };
-            slot.parts=make(kPartCapacity,"SpectraFX functional parts persistent");
-            slot.masks=make(kMaskCapacity,"SpectraFX functional masks persistent");
+            slot.parts=make(partCapacity,"SpectraFX functional parts persistent");
+            slot.masks=make(maskCapacity,"SpectraFX functional masks persistent");
             if(!slot.parts.valid()||!slot.masks.valid()){
                 if(slot.parts.valid())device_->destroyBuffer(slot.parts);
                 if(slot.masks.valid())device_->destroyBuffer(slot.masks);
-                slot={};budget_->retire(kSlotBytes,device_->gpuSubmissionFence());
+                slot={};budget_->retire(slotBytes,device_->gpuSubmissionFence());
                 budget_->collect(done);error_="Functional volume slot allocation failed";return nullptr;
             }
-            functionalCharge_+=kSlotBytes;return &slot;
+            functionalCharge_+=slotBytes;return &slot;
         }
         ++functionalBusyRejects_;error_="Functional volume slots busy";return nullptr;
     }
     void retireFunctionalSlots(){
-        for(auto& slot:functionalSlots_){
+        const auto retire=[&](auto& slots,size_t bytes){for(auto& slot:slots){
             if(slot.parts.valid())device_->destroyBuffer(slot.parts);
             if(slot.masks.valid())device_->destroyBuffer(slot.masks);
             if(slot.parts.valid()&&slot.masks.valid()&&budget_)
-                budget_->retire(kSlotBytes,slot.fence);
+                budget_->retire(bytes,slot.fence);
             slot={};
-        }
+        }};
+        retire(functionalSlots_,kSlotBytes);retire(batchSlots_,kBatchSlotBytes);
         if(budget_)budget_->collect(device_->gpuCompletedFence());
         functionalCharge_=0;
     }
@@ -364,11 +426,11 @@ private:
     functional::ScopeQualityClient timingClient_{};
     gfx::Device* device_=nullptr;
     std::shared_ptr<gfx::GpuAllocationBudget> budget_;
-    gfx::ComputeHandle compute_{},functionalCompute_{},hybridCompute_{};
+    gfx::ComputeHandle compute_{},functionalCompute_{},hybridCompute_{},batchCompute_{};
     gfx::TextureHandle target_{};
     int width_=0,height_=0;
     size_t charge_=0,functionalCharge_=0;
-    std::array<FunctionalSlot,3> functionalSlots_{};
+    std::array<FunctionalSlot,3> functionalSlots_{},batchSlots_{};
     uint64_t functionalUploads_=0,functionalBusyRejects_=0;
     uint64_t lastFence_=0,dispatches_=0;
     std::string error_;
