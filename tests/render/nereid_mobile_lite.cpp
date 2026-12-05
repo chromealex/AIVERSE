@@ -19,9 +19,9 @@ int main() {
     check(parseNereidMobileLiteMode("1") == M::ForceOn && parseNereidMobileLiteMode("on") == M::ForceOn, "on");
     check(parseNereidMobileLiteMode("0") == M::ForceOff && parseNereidMobileLiteMode("off") == M::ForceOff, "off");
     check(parseNereidMobileLiteMode("yes") == M::Invalid, "invalid");
-    check(nereidMobileLiteRequested(M::Auto, true, false) && nereidMobileLiteRequested(M::ForceOn, true, false), "requested on GLES");
+    check(!nereidMobileLiteRequested(M::Auto, true, false) && nereidMobileLiteRequested(M::ForceOn, true, false), "opt-in on GLES (slower on Adreno 610)");
     check(!nereidMobileLiteRequested(M::ForceOff, true, false) && !nereidMobileLiteRequested(M::Invalid, true, false), "off / invalid fail closed");
-    check(!nereidMobileLiteRequested(M::ForceOn, false, false) && !nereidMobileLiteRequested(M::Auto, true, true), "not Vulkan/Metal, not diagnostic");
+    check(!nereidMobileLiteRequested(M::ForceOn, false, false) && !nereidMobileLiteRequested(M::ForceOn, true, true), "not Vulkan/Metal, not diagnostic");
 
     NereidMobileLitePacket ocean; ocean.markedWater = true; ocean.foamDepth = 0.6f;
     check(nereidMobileLiteEligible(ocean), "still ocean with contact foam");

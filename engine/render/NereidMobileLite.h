@@ -5,7 +5,7 @@
 // branch is inactive, and packs their active ripples first, so the image is identical to the mobile program
 // (tests/render/nereid_gles_parity.cpp --mobile-lite: exact RGBA). Fewer live registers and no 16-step loop
 // on still water are the only differences. Presentation only; no ECS, no simulation state.
-// AIVERSE_NEREID_MOBILE_LITE=auto (default) | 1 | 0 (0 = diagnostic A/B with the full mobile program).
+// AIVERSE_NEREID_MOBILE_LITE=1 builds and uses it (diagnostic); auto (default) and 0 keep the mobile program.
 #pragma once
 #include <array>
 #include <cmath>
@@ -21,10 +21,12 @@ inline NereidMobileLiteMode parseNereidMobileLiteMode(std::string_view value) {
     if (value == "0" || value == "off") return NereidMobileLiteMode::ForceOff;
     return NereidMobileLiteMode::Invalid;
 }
-// Exact by construction, so automatic on every GLES device that has the mobile program; an invalid value fails
-// closed (full mobile program). Diagnostic NEREID shaders keep their own single program.
+// Opt-in only (=1). Exact by construction, but on the Adreno 610 the driver compiles it into a SLOWER program:
+// nereid_gles_parity --variant-profile, full-coverage throughput, 2026-12-05: mobile 30.2 / 35.8 / 41.9 ms,
+// lite 50.8 / 66.8 / 54.8 ms (still water / optics / ripples). Auto therefore keeps the mobile program; an invalid
+// value fails closed. Diagnostic NEREID shaders keep their own single program.
 inline bool nereidMobileLiteRequested(NereidMobileLiteMode mode, bool gles, bool diagnostic) {
-    return gles && !diagnostic && (mode == NereidMobileLiteMode::Auto || mode == NereidMobileLiteMode::ForceOn);
+    return gles && !diagnostic && mode == NereidMobileLiteMode::ForceOn;
 }
 
 // The per-packet facts the lite program relies on. The thresholds are the shader's own branch conditions,
