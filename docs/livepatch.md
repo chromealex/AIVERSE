@@ -355,3 +355,18 @@ Relaunch on Web and other same-package rebuilds: when the owner chooses "Rebuild
 - On Android and iOS it is the app data, which survives `adb install -r` of the same package.
 
 A rebuilt Debug build served from the same origin, or installed over the same package, restores it at start (Stage 36 restore path) without an adb copy. A bundle written by the same build SHA (the old build restarted before the rebuild) is left in place for the rebuilt build and is not consumed. The bridge upload remains the agent's copy, and `relaunch.py android-deploy` still covers clean installs.
+
+## Stage 36b — MARKUP read model: field values, local patches, carry-over and Logic state
+
+Requested by MARKUP (its Stage 4A). All of it is generic:
+- **Field readers.** `LiveEditField::read` is optional; it fills the write form. GameCore registers readers for every built-in field. Native modules can add one with `NativeModule::liveEditRead`. `livepatch::objectFieldValues(sim, entity)` returns `{"Component":{"field":value}}`: Fixed values as decimals, Vec3 as `[x,y,z]`, and fields without a reader are left out. It is read-only (`World::tryGetConst`). `objectPatchSchema` marks every field `readable`.
+- **Locally authored patches.** The device route `/v1/local-patch` takes `feedback_id`, `patch_id`, `kind`, `target`, `payload`, `status` (`accepted`, `rolled_back` or `failed`) and `receipt`. It records a patch that the developer made in MARKUP without an agent proposal, with origin `local`. The patch joins `markup_history`, and the agent can record its project patch (carry-over) exactly as for an agent proposal. The request is idempotent; a conflicting retry is refused.
+- **Per-patch state.** MCP `livepatch_patch_state` and the device route `/v1/patch-state` return:
+  - origin, status and receipt;
+  - the offered `options` and the chosen `option`;
+  - `carry_over` (`none`, `proposed`, `applied` with a commit, `carried_over` with a commit and the build id whose build and tests passed, or `refused`) with the file list;
+  - for Logic, `logic.state`, one of: `pending`, `live_data`, `live_module` (with `version` N, the Nth accepted hot-swapped version of that module in the session, and `code`), `live_module_static`, `preview_only`, `hot_relaunch_required`, `relaunched` (with `parity`), `rejected`, `rolled_back` or `failed` (both with `previous_kept`);
+  - `next_build_only` when only a carried-over build will contain the edit, and `in_build` once it is carried over.
+
+Tests: tests/livepatch/object_patch.cpp (readers return the written value, cause no hash change, give a null entity no values, and every field is readable) and tests/agent_bridge/test_relaunch.py and test_device_http.py (local patch idempotence, role and conflicts; carry-over states; Logic states including vN, failed, preview_only with next_build_only, relaunch required and then relaunched with parity).
+

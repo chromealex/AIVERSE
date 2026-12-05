@@ -77,6 +77,11 @@ public:
                                const std::string& /*field*/, std::span<const int64_t> /*value*/) const {
         return false;
     }
+    // Optional current value of a declared field (MARKUP inspector): fill the write form and return true. Read-only.
+    virtual bool liveEditRead(const Simulation&, const NativeState&, Entity, const std::string& /*component*/,
+                              const std::string& /*field*/, std::vector<int64_t>& /*out*/) const {
+        return false;
+    }
     // Opt-in LivePatch configuration reload (docs/livepatch.md Stage 33, live data target native:<id>). With
     // liveConfigSupported() true, a running Debug build may replace this module's rules.json "config" object at a
     // paused tick boundary; loadedConfiguration() then returns the new object. migrate = true at the reload itself:

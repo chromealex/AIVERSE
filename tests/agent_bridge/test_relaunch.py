@@ -123,6 +123,57 @@ class RelaunchTests(unittest.TestCase):
         self.assertEqual(item["relaunch"]["report"],report)
         self.assertEqual(item["relaunch"]["build"],"b-2")
 
+    def test_local_patch_and_patch_state(self):
+        # A patch the developer authored in MARKUP joins history and carry-over (origin local).
+        payload=base64.b64encode(b'{"ops":[{"op":"set","component":"Unit","field":"hp","value":3}]}').decode()
+        lid="6"*32
+        with self.assertRaises(BridgeError):
+            self.store.record_local_patch(self.agent,self.fb,lid,"Object","entity:1:1",payload,"accepted","r")
+        with self.assertRaises(BridgeError):
+            self.store.record_local_patch(self.device,self.fb,lid,"Object","entity:1:1",payload,"queued","r")
+        self.assertFalse(self.store.record_local_patch(self.device,self.fb,lid,"Object","entity:1:1",payload,"accepted","r")["duplicate"])
+        self.assertTrue(self.store.record_local_patch(self.device,self.fb,lid,"Object","entity:1:1",payload,"accepted","r")["duplicate"])
+        with self.assertRaises(BridgeError):
+            self.store.record_local_patch(self.device,self.fb,lid,"Object","entity:1:1",payload,"rolled_back","r")
+        st=self.store.patch_state(self.device,lid)
+        self.assertEqual((st["origin"],st["status"],st["carry_over"]["state"]),("local","accepted","none"))
+        diff=base64.b64encode(b"--- a/maps/duel.json\n").decode()
+        self.store.record_project_patch(self.agent,lid,[{"path":"maps/duel.json","sha256":"0"*64,"bytes":1}],diff)
+        self.store.mark_project_patch(self.agent,lid,"applied","c"*40)
+        self.store.mark_project_patch(self.agent,lid,"carried_over","c"*40,"build-7")
+        st=self.store.patch_state(self.agent,lid)
+        self.assertEqual((st["carry_over"]["state"],st["carry_over"]["build"],st["carry_over"]["files"]),
+                         ("carried_over","build-7",["maps/duel.json"]))
+        self.assertEqual(self.store.history(self.agent,self.fb)["patches"][0]["origin"],"local")
+        # Logic states.
+        code=lambda h: base64.b64encode(json.dumps({"code":h}).encode()).decode()
+        p1,p2,p3="7"*32,"8"*32,"9"*32
+        for pid,h in ((p1,"e"*64),(p2,"f"*64)):
+            self.store.propose_patch(self.agent,self.fb,pid,"Logic","code:pulse",code(h))
+            self.store.report_patch(self.device,pid,"accepted","r")
+        self.assertEqual(self.store.patch_state(self.agent,p1)["logic"]["state"],"live_module")
+        self.assertEqual(self.store.patch_state(self.agent,p2)["logic"]["version"],2)
+        self.store.propose_patch(self.agent,self.fb,p3,"Logic","rules",self.payload)
+        self.assertEqual(self.store.patch_state(self.agent,p3)["logic"]["state"],"pending")
+        self.store.report_patch(self.device,p3,"failed","r")
+        logic=self.store.patch_state(self.agent,p3)["logic"]
+        self.assertEqual((logic["state"],logic["previous_kept"]),("failed",True))
+        pv,rl="a"*32,"b"*32
+        self.propose(pv); self.store.report_patch(self.device,pv,"accepted","r","preview")
+        self.store.record_project_patch(self.agent,pv,[{"path":"native/pulse/PulseModule.cpp","sha256":"0"*64,"bytes":1}],diff)
+        st=self.store.patch_state(self.agent,pv)
+        self.assertEqual((st["logic"]["state"],st["logic"]["next_build_only"],st["options"],st["option"]),
+                         ("preview_only",True,["preview","relaunch"],"preview"))
+        self.propose(rl)
+        self.store.submit_relaunch(self.device,rl,base64.b64encode(bundle(rl)).decode())
+        self.store.report_patch(self.device,rl,"relaunch","r","relaunch")
+        self.assertEqual(self.store.patch_state(self.agent,rl)["logic"]["state"],"hot_relaunch_required")
+        self.store.mark_relaunch(self.agent,rl,"built","b-9")
+        self.store.mark_relaunch(self.agent,rl,"restored","b-9",{"restored":True,"equal":True})
+        logic=self.store.patch_state(self.device,rl)["logic"]
+        self.assertEqual((logic["state"],logic["parity"]["equal"]),("relaunched",True))
+        with self.assertRaises(BridgeError): self.store.patch_state(self.agent,"0"*32)
+
     def test_relaunch_requires_offer(self):
         pid="2"*32
         self.propose(pid,("preview",))

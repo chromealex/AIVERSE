@@ -87,6 +87,11 @@ void NativeModules::load(GameCore& rts, Simulation& sim, const Json& rules,
                     auto* store = s.world().resource<NativeStore>();
                     if (!store || i >= store->modules.size() || i >= entries_.size()) return false;
                     return entries_[i].instance->liveEditWrite(rts, s, store->modules[i], e, component, name, v);
+                },
+                [this, i, component = f.component, name = f.field](const Simulation& s, Entity e, std::vector<int64_t>& out) {
+                    const auto* store = s.world().resourceConst<NativeStore>();
+                    if (!store || i >= store->modules.size() || i >= entries_.size()) return false;
+                    return entries_[i].instance->liveEditRead(s, store->modules[i], e, component, name, out);
                 }};
             if (!sim.registerLiveEditField(std::move(field)))
                 throw std::runtime_error("native module '" + entries_[i].id + "': live edit field " + f.component + "." +

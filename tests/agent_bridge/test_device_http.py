@@ -98,6 +98,12 @@ class DeviceHttpTests(unittest.TestCase):
         self.assertEqual(self.post("/v1/receipt",receipt,token)[0],400)
         status,result=self.post("/v1/receipt",dict(receipt,option="relaunch"),token)
         self.assertEqual((status,result["option"]),(200,"relaunch"))
+        local={"feedback_id":"1"*32,"patch_id":"4"*32,"kind":"Object","target":"entity:1:1",
+               "payload":PAYLOAD,"status":"accepted","receipt":"edited in MARKUP"}
+        self.assertEqual(self.post("/v1/local-patch",local,agent)[0],400)
+        self.assertEqual(self.post("/v1/local-patch",local,token)[1]["origin"],"local")
+        status,state=self.post("/v1/patch-state",{"patch_id":"3"*32},token)
+        self.assertEqual((status,state["logic"]["state"],state["options"]),(200,"hot_relaunch_required",["preview","relaunch"]))
         self.store.revoke(self.scope["session"])
         self.assertEqual(self.post("/v1/patches",{},token)[0],400)
 

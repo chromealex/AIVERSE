@@ -25,12 +25,24 @@ void GameCore::registerLiveEdits(Simulation& sim) {
             const Vec3 p = vec(v);
             t->pos = p; t->prevPos = p;
             return true;
+        },
+        [](const Simulation& s, Entity e, std::vector<int64_t>& out) {
+            const auto* t = s.world().tryGetConst<Transform>(e);
+            if (!t) return false;
+            out = {t->pos.x.raw, t->pos.y.raw, t->pos.z.raw};
+            return true;
         }});
     sim.registerLiveEditField({"Transform", "yaw", "Yaw (turns)", LiveEditValue::Fixed,
         [](Simulation& s, Entity e, std::span<const int64_t> v) {
             auto* t = s.world().tryGet<Transform>(e);
             if (!t || v[0] < 0 || v[0] >= Fixed::kOne) return false;
             t->yaw = Fixed::fromRaw(v[0]);
+            return true;
+        },
+        [](const Simulation& s, Entity e, std::vector<int64_t>& out) {
+            const auto* t = s.world().tryGetConst<Transform>(e);
+            if (!t) return false;
+            out = {t->yaw.raw};
             return true;
         }});
     // Unit.hp: (0, MaxHp stat]. Zero is a removal and goes through the Remove op (silent death owner).
@@ -40,6 +52,12 @@ void GameCore::registerLiveEdits(Simulation& sim) {
             if (!u || v[0] <= 0 || v[0] > stat(s, e, Stat::MaxHp).raw) return false;
             u->hp = Fixed::fromRaw(v[0]);
             return true;
+        },
+        [](const Simulation& s, Entity e, std::vector<int64_t>& out) {
+            const auto* u = s.world().tryGetConst<Unit>(e);
+            if (!u) return false;
+            out = {u->hp.raw};
+            return true;
         }});
     sim.registerLiveEditField({"Unit", "energy", "Energy", LiveEditValue::Fixed,
         [this](Simulation& s, Entity e, std::span<const int64_t> v) {
@@ -48,12 +66,24 @@ void GameCore::registerLiveEdits(Simulation& sim) {
                 return false;
             u->energy = Fixed::fromRaw(v[0]);
             return true;
+        },
+        [](const Simulation& s, Entity e, std::vector<int64_t>& out) {
+            const auto* u = s.world().tryGetConst<Unit>(e);
+            if (!u) return false;
+            out = {u->energy.raw};
+            return true;
         }});
     sim.registerLiveEditField({"Unit", "facing", "Facing", LiveEditValue::Vec3,
         [](Simulation& s, Entity e, std::span<const int64_t> v) {
             auto* u = s.world().tryGet<Unit>(e);
             if (!u || (v[0] == 0 && v[1] == 0 && v[2] == 0)) return false;
             u->facing = vec(v);
+            return true;
+        },
+        [](const Simulation& s, Entity e, std::vector<int64_t>& out) {
+            const auto* u = s.world().tryGetConst<Unit>(e);
+            if (!u) return false;
+            out = {u->facing.x.raw, u->facing.y.raw, u->facing.z.raw};
             return true;
         }});
     // Spawn: the normal spawn owner (footprints, surface projection, starting stats) by rules type id.

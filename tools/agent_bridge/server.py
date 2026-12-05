@@ -106,6 +106,11 @@ def build_server(store, *, local_token=None, public_url=None, issuer=None):
         return store.mark_project_patch(credential(),patch_id,status,commit_sha,build)
 
     @server.tool()
+    def livepatch_patch_state(patch_id: str) -> dict:
+        """One patch as MARKUP shows it: origin (agent proposal or local MARKUP edit), result, offered options and the choice, carry-over (none/proposed/applied/carried_over with commit and build id/refused) and for Logic how it takes effect (pending, live_data, live_module vN, preview_only, hot_relaunch_required, relaunched with parity, next_build_only, failed/rolled_back with the previous state kept)."""
+        return store.patch_state(credential(),patch_id)
+
+    @server.tool()
     def livepatch_get_relaunch(patch_id: str, bundle: bool = False) -> dict:
         """The relaunch bundle a device uploaded when its owner chose "relaunch" (tick, source build, status, parity report; with bundle=true also the LPRLN1 bytes for tools/agent_bridge/relaunch.py)."""
         return store.get_relaunch(credential(),patch_id,bundle)
