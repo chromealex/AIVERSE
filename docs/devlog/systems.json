@@ -4083,6 +4083,15 @@
       ],
       "roadmap": [
         {
+          "id": "gamepad-off-client-link",
+          "status": "done",
+          "date": "2026-12-05",
+          "title": "Клиент без модуля геймпада снова линкуется",
+          "titleEn": "The client links again without the gamepad module",
+          "text": "Имена клавиш клавиатуры для горячих клавиш теперь компилируются всегда, поэтому клиент, собранный без gamepad в packaging.engineModules, снова линкуется.",
+          "textEn": "Keyboard key names for hotkeys are now always compiled, so a client built without gamepad in packaging.engineModules links again."
+        },
+        {
           "id": "pack-unreferenced-fx-sheets",
           "status": "done",
           "date": "2026-12-05",
