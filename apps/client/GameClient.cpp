@@ -98,6 +98,10 @@ markup::PerfFrame GameClient::markupPerfSnapshot() const {
 }
 #endif
 bool GameClient::planet() const { return view_->planetMode(); }
+int GameClient::fxQuality() const { return fx_->quality(); }
+void GameClient::setFxQuality(int quality) { fx_->setQuality(quality); }
+void GameClient::fxStartMatch() { fx_->startMatch(*sim_, spectator_ ? 0 : human_, *view_, mod().state(*sim_).grid); }
+void GameClient::fxStopMatch() { fx_->stopMatch(); }
 
 bool GameClient::updateCavernsVisual(const Json& authored) {
     if(!dev_||!sim_||!authored.isObject())return false;

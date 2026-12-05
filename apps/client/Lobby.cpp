@@ -10,7 +10,6 @@
 
 #include "GameClient.h"
 #include "engine/view/game/GameView.h"
-#include "ClientFx.h"
 #include "engine/core/Hash.h"
 #include "engine/data/JsonCompose.h"
 #include "engine/game/Tiles.h"
@@ -320,7 +319,7 @@ void GameClient::startNetMatch() {
     sceneFromSim(*sim_, *scene_, 0, spectator_ ? 0 : human_);
     fitCamera();
     buildMinimap(map);
-    fx_->startMatch(*sim_, spectator_ ? 0 : human_, *view_, mod().state(*sim_).grid);
+    fxStartMatch();
     mode_ = Mode::Normal;
     notices_.clear();
     setScreen(Screen::Playing);
@@ -332,7 +331,7 @@ void GameClient::leaveNetMatch() {
     if (net_) { net_->leaveMatch(); if (!battle_) net_->refreshRooms(); }   // detach before the simulation goes away
     if (battle_) { net_.reset(); battle_ = false; }   // a battle has no lobby to return to
     natureStop();
-    fx_->stopMatch();
+    fxStopMatch();
     noticeEvents_.reset();
     city_.reset(); sim_.reset();
     bots_.clear();

@@ -599,6 +599,11 @@ private:
     bool padAiming_ = false; float padOriginX_ = 0, padOriginY_ = 0;
     void drawGamepadCursor();             // social / push / links Lua tables (ClientServices.cpp)                   // Spine skeletons in UI documents (ClientSpine.cpp, agent-bw-client)
     Indirect<ClientFx> fx_;                   // particle effects (ClientFx.cpp)
+    // fx_ through GameClient.cpp, so units that only start / stop / tune effects do not compile ClientFx.h
+    int fxQuality() const;
+    void setFxQuality(int quality);
+    void fxStartMatch();
+    void fxStopMatch();
     Indirect<world::PhysisNatureRuntime> nature_;   // PHYSIS -> SpectraFX / audio / TerraWeave / NEREID / PRISMA
     game::ViewScripts viewScripts_;       // rules "viewScripts" (docs/scripting.md): notices / effects / sounds
     std::vector<game::ViewGroundBatch> groundCanvas_;   // view.draw_ground triangles of the last view-script update

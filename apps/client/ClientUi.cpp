@@ -10,7 +10,13 @@
 #include <cstdio>
 
 #include "GameClient.h"
-#include "GameClientMembers.h"
+#include "ClientMinimap.h"
+#include "engine/render/Renderer3D.h"
+#include "engine/view/ModelPreview.h"
+#include "engine/view/game/GameView.h"
+#include "engine/view/game/GamePortrait.h"
+#include "engine/view/game/RegionSwipe.h"
+#include "engine/view/game/EntityActionControls.h"
 #include "RegionSettings.h"
 #include "ResourceHud.h"
 #include "engine/game/MatchChat.h"
@@ -201,7 +207,7 @@ void GameClient::initUi() {
     model_ = c.GetModelHandle();
 
     shadowQuality_ = boundShadowQuality_ = int(r3d_->shadowQuality());
-    fxQuality_ = boundFxQuality_ = fx_->quality();
+    fxQuality_ = boundFxQuality_ = fxQuality();
     matQuality_ = boundMatQuality_ = int(r3d_->materialQuality());
     ui_.setTranslator([this](const std::string& key) { return tr(key); });
     minimapListener_ = std::make_unique<MinimapListener>(*this);
@@ -533,7 +539,7 @@ void GameClient::updateUi() {
             quality_.lock();   // the player chose: no adaptive changes any more
         }
         if (fxQuality_ != boundFxQuality_) { // changed from the pause menu
-            fx_->setQuality(fxQuality_);
+            setFxQuality(fxQuality_);
             boundFxQuality_ = fxQuality_;
         }
     }
