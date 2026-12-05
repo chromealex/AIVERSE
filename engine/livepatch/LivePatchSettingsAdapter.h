@@ -1,6 +1,6 @@
 #pragma once
 #include "LivePatchSession.h"
-#include "libraries/include/aiverselib/runtime/HotReload.h"
+#include "engine/core/HotReload.h"
 #include <type_traits>
 #include <functional>
 
