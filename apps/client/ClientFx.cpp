@@ -678,10 +678,14 @@ void ClientFx::prepareGraphGpuFrame(Simulation& sim,const game::GameScene& scene
     }
 }
 
-void ClientFx::contributeVolumes(render::Prisma& prisma){
+void ClientFx::retainVolumeViews(const std::vector<Entity>& views){
+    std::set<uint64_t> live;for(auto e:views)if(e.valid())live.insert(e.packed());graphVolumes_.retainViews(live);
+}
+void ClientFx::contributeVolumes(render::Prisma& prisma,uint64_t viewKey){
     if(!graphVolumes_.renderable()&&!graphVolumes_.hasDepthParticles()&&!graphVolumetricParticles_.hasDepth())return;
-    prisma.setSceneHdrContributor([this](gfx::Device& d,const render::PostFrame& f,gfx::TextureHandle c,gfx::TextureHandle z){
-        const auto volume=graphVolumes_.compose(d,f,c,z);
+    prisma.setSceneHdrContributor([this,viewKey](gfx::Device& d,const render::PostFrame& f,gfx::TextureHandle c,gfx::TextureHandle z){
+        const auto volume=graphVolumes_.compose(d,f,c,z,viewKey);
+        if(viewKey)return volume;
         const auto particles=graphVolumetricParticles_.composeDepth(d,f,volume.valid()?volume:c,z);
         return particles.valid()?particles:volume;
     });
