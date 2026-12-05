@@ -130,11 +130,15 @@ int main(int argc, char** argv) {
             const ToePoints toe{shipped.toeNode, shipped.toeLocal};
             ok = report(name.c_str(), "shipped", model, shipped, toe, unitsPerMeter, limits, true) && ok;
             {
+                render::BvhWalkCycleOptions o = options; o.groundHeels = false;
+                (void)report(name.c_str(), "no-heel-ground", model, vivid::humanMocapWalk(model, motion, o), toe, unitsPerMeter, limits, false);
+            }
+            {
                 render::BvhWalkCycleOptions o = options; o.loopBlendSeconds = 0;
                 (void)report(name.c_str(), "no-seam-blend", model, vivid::humanMocapWalk(model, motion, o), toe, unitsPerMeter, limits, false);
             }
             // The 2026-11-30 behaviour: ankle lock only, lock strength = stance weight, linear loop closure.
-            options.lockToes = false; options.lockFullAt = 1.f; options.loopBlendSeconds = 0;
+            options.lockToes = false; options.lockFullAt = 1.f; options.loopBlendSeconds = 0; options.groundHeels = false;
             (void)report(name.c_str(), "previous", model, vivid::humanMocapWalk(model, motion, options), toe, unitsPerMeter, limits, false);
             options.lockStanceFeet = false;
             (void)report(name.c_str(), "no-stance-lock", model, vivid::humanMocapWalk(model, motion, options), toe, unitsPerMeter, limits, false);
