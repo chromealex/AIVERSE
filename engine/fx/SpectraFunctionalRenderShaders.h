@@ -304,10 +304,11 @@ MediumField functionalAtOffset(float3 p,float3 maskPos,uint partOffset,uint mask
     return result;
 }
 // A batch sums local coefficients BEFORE integration. No image compositing.
-MediumField functionalAt(float3 p,float3 maskPos FIELD_ARG){
 #ifdef BATCH_VOLUME
+MediumField functionalBatchMasked(float3 p,float3 maskPos,uint candidates FIELD_ARG){
     MediumField result;result.optical=float4(0.0f);result.scatter=0.0f;
     for(uint i=0u;i<uint(PART_DATA[0].x);++i){
+        if((candidates&(1u<<i))==0u)continue;
         uint row=2u+3u*i;
         float4 lo=PART_DATA[row],hi=PART_DATA[row+1u];
         if(p.x<lo.x||p.y<lo.y||p.z<lo.z||p.x>hi.x||p.y>hi.y||p.z>hi.z)continue;
@@ -315,6 +316,12 @@ MediumField functionalAt(float3 p,float3 maskPos FIELD_ARG){
         result.optical+=v.optical;result.scatter+=v.scatter;
     }
     return result;
+}
+#endif
+MediumField functionalAt(float3 p,float3 maskPos FIELD_ARG){
+#ifdef BATCH_VOLUME
+    // Shadow and receiver rays never inherit the primary camera tile mask.
+    return functionalBatchMasked(p,maskPos,255u FIELD_PASS);
 #else
     return functionalAtOffset(p,maskPos,0u,0u FIELD_PASS);
 #endif
