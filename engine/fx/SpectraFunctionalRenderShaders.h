@@ -156,11 +156,11 @@ float3 thermalTint(float k){
     if(k<=2400.0f)return mix(float3(1,0.29f,0.025f),float3(1,0.75f,0.36f),(k-1600.0f)/800.0f);
     return mix(float3(1,0.75f,0.36f),float3(1),clamp((k-2400.0f)/1600.0f,0.0f,1.0f));
 }
-float maskWeight(float3 p,uint bits,uint count FIELD_ARG){
+float maskWeight(float3 p,uint bits,uint count,uint maskOffset FIELD_ARG){
     float weight=1.0f;
     for(uint i=0u;i<count&&bits!=0u;++i,bits>>=1u){
         if((bits&1u)==0u)continue;
-        float4 c=MASK_DATA[i*3u],r=MASK_DATA[i*3u+1u],a=MASK_DATA[i*3u+2u];
+        float4 c=MASK_DATA[maskOffset+i*3u],r=MASK_DATA[maskOffset+i*3u+1u],a=MASK_DATA[maskOffset+i*3u+2u];
         float3 n=(p-c.xyz)/r.xyz;
         float distance=c.w>0.5f?max(max(abs(n.x),abs(n.y)),abs(n.z)):length(n);
         float coverage=r.w>0.0f?smooth01((1.0f-distance)/r.w):(distance<1.0f?1.0f:0.0f);
@@ -188,8 +188,8 @@ float burnFraction(float3 p,float time,float4 flow,float4 reaction,float detail)
     return 1.0f-smooth01((p.y-reaction.x+shift)/reaction.y+0.5f);
 }
 // Spatial lookup uses the exact post-transport point used by the part test.
-uint2 spatialCandidates(float3 p,uint count FIELD_ARG){
-    uint base=PART_BASE+count*8u;
+uint2 spatialCandidates(float3 p,uint count,uint partOffset FIELD_ARG){
+    uint base=partOffset+PART_BASE+count*8u;
     float3 lo=PART_DATA[base].xyz,span=PART_DATA[base+1u].xyz;
     float3 q=(p-lo)/span;
     // Scalar comparisons also reject NaN; never turn uncertain input into empty.
@@ -211,12 +211,12 @@ uint firstSpatialBit(uint word){
     return n;
 }
 // x = density, yzw = authored scene-linear emissive source.
-MediumField functionalTierAt(float3 p,float3 maskPos,float detail FIELD_ARG){
-    float4 header=PART_DATA[0];uint count=uint(header.x),mc=uint(header.y);
-    float time=header.w,global=maskWeight(maskPos,uint(header.z)&65535u,mc FIELD_PASS);
+MediumField functionalTierAt(float3 p,float3 maskPos,float detail,uint partOffset,uint maskOffset FIELD_ARG){
+    float4 header=PART_DATA[partOffset];uint count=uint(header.x),mc=uint(header.y);
+    float time=header.w,global=maskWeight(maskPos,uint(header.z)&65535u,mc,maskOffset FIELD_PASS);
     MediumField result;result.optical=float4(0.0f);result.scatter=0.0f;
     if(global<=0.0f||count==0u)return result;
-    float4 frame=PART_DATA[TRANSPORT_BASE],flow=PART_DATA[TRANSPORT_BASE+1u],reaction=PART_DATA[TRANSPORT_BASE+2u];
+    float4 frame=PART_DATA[partOffset+TRANSPORT_BASE],flow=PART_DATA[partOffset+TRANSPORT_BASE+1u],reaction=PART_DATA[partOffset+TRANSPORT_BASE+2u];
     float burn=1.0f,cooling=0.0f;
     if(flow.x>0.0f||flow.w>0.0f){
         float3 local=(p-frame.xyz)/frame.w;
@@ -227,7 +227,7 @@ MediumField functionalTierAt(float3 p,float3 maskPos,float detail FIELD_ARG){
     }
     bool indexed=(uint(header.z)&131072u)!=0u;
     uint2 candidates=uint2(0u);
-    if(indexed)candidates=spatialCandidates(p,count FIELD_PASS);
+    if(indexed)candidates=spatialCandidates(p,count,partOffset FIELD_PASS);
     uint cursor=0u;
     // Increasing bit order preserves the existing accumulation order.
     while(cursor<count){
@@ -239,7 +239,7 @@ MediumField functionalTierAt(float3 p,float3 maskPos,float detail FIELD_ARG){
             if(i>=count)break;
         }
         cursor=i+1u;
-        uint b=PART_BASE+i*8u;
+        uint b=partOffset+PART_BASE+i*8u;
         float4 c=PART_DATA[b],r=PART_DATA[b+1u],flags=PART_DATA[b+7u];
         uint partFlags=uint(flags.x);
         uint minTier=partFlags>>16u;
@@ -274,7 +274,7 @@ MediumField functionalTierAt(float3 p,float3 maskPos,float detail FIELD_ARG){
             if(detail>2.0f)noise=mix(noise,volumeNoise(np*4.3f),0.15f*detailFade(detail,2.0f));
             weight*=max(0.0f,1.0f-detailFade(detail,0.0f)*v.y*(1.0f-support)*clamp((0.55f-noise)*2.0f,0.0f,1.0f));
         }
-        weight*=maskWeight(maskPos,partFlags&65535u,mc FIELD_PASS);
+        weight*=maskWeight(maskPos,partFlags&65535u,mc,maskOffset FIELD_PASS);
         float heat=max(0.0f,1.0f-e.w*h)*(1.0f-flags.w*(1.0f-smooth01(support)));
         float3 emission=e.xyz;
         if(o.z>0.0f){
@@ -292,16 +292,32 @@ MediumField functionalTierAt(float3 p,float3 maskPos,float detail FIELD_ARG){
     }
     return result;
 }
-MediumField functionalAt(float3 p,float3 maskPos FIELD_ARG){
-    float level=clamp(PART_DATA[1].x,0.0f,3.0f);
-    if((uint(PART_DATA[0].z)&65536u)!=0u)return functionalTierAt(p,maskPos,level FIELD_PASS);
+MediumField functionalAtOffset(float3 p,float3 maskPos,uint partOffset,uint maskOffset FIELD_ARG){
+    float level=clamp(PART_DATA[partOffset+1u].x,0.0f,3.0f);
+    if((uint(PART_DATA[partOffset].z)&65536u)!=0u)return functionalTierAt(p,maskPos,level,partOffset,maskOffset FIELD_PASS);
     uint lower=uint(level);float blend=level-float(lower);
-    MediumField a=functionalTierAt(p,maskPos,float(lower) FIELD_PASS);
+    MediumField a=functionalTierAt(p,maskPos,float(lower),partOffset,maskOffset FIELD_PASS);
     if(blend<=0.0f)return a;
-    MediumField b=functionalTierAt(p,maskPos,float(lower+1u) FIELD_PASS);
+    MediumField b=functionalTierAt(p,maskPos,float(lower+1u),partOffset,maskOffset FIELD_PASS);
     MediumField result;result.optical=mix(a.optical,b.optical,blend);
     result.scatter=mix(a.scatter,b.scatter,blend);
     return result;
+}
+// A batch sums local coefficients BEFORE integration. No image compositing.
+MediumField functionalAt(float3 p,float3 maskPos FIELD_ARG){
+#ifdef BATCH_VOLUME
+    MediumField result;result.optical=float4(0.0f);result.scatter=0.0f;
+    for(uint i=0u;i<uint(PART_DATA[0].x);++i){
+        uint row=2u+3u*i;
+        float4 lo=PART_DATA[row],hi=PART_DATA[row+1u];
+        if(p.x<lo.x||p.y<lo.y||p.z<lo.z||p.x>hi.x||p.y>hi.y||p.z>hi.z)continue;
+        MediumField v=functionalAtOffset(p,maskPos,uint(lo.w),uint(hi.w) FIELD_PASS);
+        result.optical+=v.optical;result.scatter+=v.scatter;
+    }
+    return result;
+#else
+    return functionalAtOffset(p,maskPos,0u,0u FIELD_PASS);
+#endif
 }
 )VOL";
 }
