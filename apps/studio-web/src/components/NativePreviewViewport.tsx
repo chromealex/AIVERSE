@@ -3,6 +3,7 @@ import { invoke, nativeConnected } from '../bridge';
 import type { StudioPreviewCamera, StudioPreviewPick, StudioPreviewInputSample, StudioPreviewTouch, StudioPreviewPad, StudioNavigationDevices } from '../types';
 import { previewCamera, previewPickPoint, focusPreview, previewMotionMs, previewIdleMs, previewPollDelay } from './nativePreviewLogic';
 import { qualityExtent, shouldSubmitPreview, type PreviewQuality } from '../nativePreviewQuality';
+import { PreviewTelemetry, type PreviewTelemetrySnapshot } from '../nativePreviewTelemetry';
 import './NativePreviewViewport.css';
 
 export interface NativePreviewController {
@@ -50,6 +51,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
   const [quality,setQuality]=useState<PreviewQuality>('balanced');
   const [autoRefresh,setAutoRefresh]=useState(true);
   const [frameSize,setFrameSize]=useState('');
+  const [telemetry,setTelemetry]=useState<PreviewTelemetrySnapshot|null>(null);
   const qualityRef=useRef<PreviewQuality>('balanced');
   const autoRefreshRef=useRef(true);
   const [bindingKeys,setBindingKeys]=useState<string[]>([]);
@@ -68,17 +70,19 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
     return()=>{ro.disconnect();io.disconnect();document.removeEventListener('visibilitychange',visibility);};
   },[]);
   useEffect(()=>{
-    displayed.current=null;setPicked('');setInspection(null);setImage('');setFrameSize('');setBindingKeys([]);setDeviceBindings(undefined);
+    displayed.current=null;setPicked('');setInspection(null);setImage('');setFrameSize('');setTelemetry(null);setBindingKeys([]);setDeviceBindings(undefined);
     inputQueue.current=[];keys.current.clear();buttons.current=0;drag.current=null;touches.current.clear();padIndex.current=null;
     if(!project||!visible)return;
     if(!nativeConnected()){setStatus('Native Studio required');return;}
     let stopped=false,session='',ticket:string|undefined,submittedVersion=-1,appliedVersion=-1;
     let imageKey:string|undefined,lastFrameAt=-Infinity,retryAt=0;
     let timer:ReturnType<typeof setTimeout>|undefined;
+    const metrics=new PreviewTelemetry();let lastPublished=-Infinity;
+    const publish=(force=false)=>{const now=performance.now();if(!stopped&&(force||now-lastPublished>=1000)){lastPublished=now;setTelemetry(metrics.snapshot(now));}};
     const close=(id:string)=>{void invoke('studio.previewSession.close',{session:id}).catch(()=>{});};
     const stop=()=>{stopped=true;displayed.current=null;inputQueue.current=[];keys.current.clear();buttons.current=0;drag.current=null;touches.current.clear();padIndex.current=null;if(timer!==undefined)clearTimeout(timer);if(session){close(session);session='';}};
     const moving=()=>performance.now()-lastMotion.current<previewMotionMs;
-    const schedule=(pending=false)=>{if(!stopped)timer=setTimeout(()=>void step(),previewPollDelay(pending,moving()));};
+    const schedule=(pending=false)=>{if(!stopped){publish();timer=setTimeout(()=>void step(),previewPollDelay(pending,moving()));}};
     const step=async()=>{
       if(stopped||!session)return;
       const id=session;
@@ -91,6 +95,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
         if(frame.ready&&frame.ticket===ticket){
           ticket=undefined;
           if(frame.error){
+            metrics.fail();
             displayed.current=null;imageKey=undefined;setImage('');setFrameSize('');setStatus(frame.error);
             retryAt=performance.now()+previewIdleMs;
           }else if(frame.ticket&&frame.generation&&frame.width&&frame.height&&
@@ -100,11 +105,13 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
             // starving presentation when the user keeps moving the camera.
             displayed.current={session:id,ticket:frame.ticket,generation:frame.generation,
               width:frame.width,height:frame.height,version:submittedVersion};
+            metrics.deliver(performance.now(),frame.url);
             if(frame.url)setImage(frame.url);
             setFrameSize(frame.width+' × '+frame.height);
             imageKey=frame.imageKey;lastFrameAt=performance.now();retryAt=0;setStatus('');
             setInspection(previous=>previous?.objectId===frame.selection?previous:null);
           }else{
+            metrics.fail();
             displayed.current=null;imageKey=undefined;setImage('');setFrameSize('');setStatus('Invalid native preview frame');
             retryAt=performance.now()+previewIdleMs;
           }
@@ -116,6 +123,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
         // A dropped generation can retire without an output. Use native
         // pending status, not a local timeout that guesses GPU retirement.
         if(frame.pending){schedule(true);return;}
+        if(ticket)metrics.retire();
         ticket=undefined;
         const version=cameraVersion.current;
         if(appliedVersion!==version){
@@ -160,12 +168,15 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
         // Hold unchanged images under the pointer for frame-scoped picking.
         // Idle refresh otherwise keeps animated content/asset changes visible.
         if(shouldSubmitPreview(now,retryAt,needsFrame,autoRefreshRef.current,hovered.current,lastFrameAt,previewIdleMs)){
+          const startedAt=performance.now();
           const result=await invoke('studio.previewSession.submit',{session:id,...desired});
           if(stopped)return;
-          if(result.accepted&&result.ticket){ticket=result.ticket;submittedVersion=appliedVersion;}
+          if(result.accepted&&result.ticket){ticket=result.ticket;submittedVersion=appliedVersion;metrics.admit(startedAt);}
+          else if(!result.accepted)metrics.reject();
+          else throw new Error('Accepted preview submission missing ticket');
         }
         schedule(!!ticket);
-      }catch(e){if(!stopped){setImage('');setFrameSize('');imageKey=undefined;setStatus(errorText(e));stop();}}
+      }catch(e){if(!stopped){metrics.rpcError();publish(true);setImage('');setFrameSize('');imageKey=undefined;setStatus(errorText(e));stop();}}
     };
     setStatus('Loading native preview…');
     void (async()=>{
@@ -177,7 +188,7 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
         if(result.bindings?.length===7)setBindingKeys(result.bindings.map(b=>b.key));
         setDeviceBindings(result.devices);
         await step();
-      }catch(e){if(!stopped){setStatus(errorText(e));stop();}}
+      }catch(e){if(!stopped){metrics.rpcError();publish(true);setStatus(errorText(e));stop();}}
     })();
     window.addEventListener('pagehide',stop);
     return()=>{window.removeEventListener('pagehide',stop);stop();};
@@ -339,6 +350,22 @@ export default function NativePreviewViewport({project,map='',title='3D preview'
       {status&&<span className="native-preview__status" role="status">{status}</span>}
     </div>
     <small className="native-preview__hint">Click: pick · Left: orbit/pan (ortho) · {deviceBindings?.swapMouse?'Right':'Middle'}/Shift: pan · {deviceBindings?.swapMouse?'Middle':'Right'}: look · {bindingKeys.length===7?bindingKeys.slice(0,4).join('/')+' / '+bindingKeys[4]+'/'+bindingKeys[5]+': fly':'Fly: configured keys'} · Wheel: zoom · Touch: drag / pinch · Pad: {deviceBindings?.swapSticks?'right move / left look':'left move / right look'}; {deviceBindings?.swapTriggers?'RT out / LT in':'LT out / RT in'}{deviceBindings?.padButtons.length===3?' · '+deviceBindings.padButtons.map((b,i)=>['Up','Down','Focus'][i]+' '+(padButtonNames[b]??'?')).join(' / '):''}{picked?' · '+picked:''}</small>
+    {telemetry&&<details className="native-preview__telemetry">
+      <summary>Preview delivery statistics</summary>
+      <dl>
+        <dt>Last delivery</dt><dd>{telemetry.lastLatencyMs===null?'—':Math.round(telemetry.lastLatencyMs)+' ms'}</dd>
+        <dt>Mean delivery (5 s)</dt><dd>{telemetry.meanLatencyMs===null?'—':Math.round(telemetry.meanLatencyMs)+' ms'}</dd>
+        <dt>Frames / new images (5 s)</dt><dd>{telemetry.deliveryHz.toFixed(1)} / {telemetry.imageHz.toFixed(1)} Hz</dd>
+        <dt>PNG payload (5 s)</dt><dd>{(telemetry.pngBytesPerSecond/1024).toFixed(1)} KiB/s</dd>
+        <dt>Total PNG payload</dt><dd>{(telemetry.totalPngBytes/1024).toFixed(1)} KiB</dd>
+        <dt>Accepted / delivered</dt><dd>{telemetry.accepted} / {telemetry.delivered}</dd>
+        <dt>Unchanged images</dt><dd>{telemetry.unchanged}</dd>
+        <dt>Backpressure / retired</dt><dd>{telemetry.backpressured} / {telemetry.retired}</dd>
+        <dt>Failed / RPC errors</dt><dd>{telemetry.failed} / {telemetry.rpcErrors}</dd>
+        <dt>Local pending frame</dt><dd>{telemetry.pending?'1 / 1':'0 / 1'}</dd>
+      </dl>
+      <small>Client-observed submit-to-reply time; not GPU timing. PNG bytes exclude base64 and RPC overhead.</small>
+    </details>}
     {inspection&&<details className="native-preview__inspector" open>
       <summary>Preview selection · {inspection.entityId||inspection.objectId}</summary>
       {inspection.inspector&&<dl>
