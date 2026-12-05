@@ -47,93 +47,104 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Indirect<T> members + forward declarations in GameClient.h / GameView.h, tools/buildmem, AIVERSE_DEBUG_INFO; clang -fsyntax-only of all affected units (Linux, Debug/NDEBUG/NO_FX).",
+      "evidence": [
+        "docs/agent-handoffs/build-memory-initial.md"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "No genre split; no behaviour change (heap-held members keep construction/destruction order); layers check OK.",
+      "evidence": [
+        "docs/agent-handoffs/build-memory-initial.md"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Build-system and header-structure change; no user-facing feature surface.",
       "evidence": []
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Build-system and header-structure change; no user-facing feature surface.",
       "evidence": []
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Build-system and header-structure change; no user-facing feature surface.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Build-system and header-structure change; no user-facing feature surface.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Build-system and header-structure change; no user-facing feature surface.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Build-system and header-structure change; no user-facing feature surface.",
       "evidence": []
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Build-system and header-structure change; no user-facing feature surface.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Mac job 54b: 72 affected units sum peak RSS 135.0 -> 97.7 GiB, CPU 2074 -> 1304 s; client units 2.9 -> 1.0-1.9 GiB.",
+      "evidence": [
+        "docs/agent-handoffs/build-memory-initial.md"
+      ]
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Compiled syntax-only on Linux clang; Mac builds in jobs 53/54b; Windows MSVC, Android, Web not built.",
       "evidence": []
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "pass",
+      "note": "No new dependencies.",
       "evidence": []
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Build-system and header-structure change; no user-facing feature surface.",
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Build-system and header-structure change; no user-facing feature surface.",
       "evidence": []
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Mac ./run-tests.sh --quick on the branch (job 55) pending at squash time; merged-tree Mac quick gate required.",
       "evidence": []
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Stage handoff with measurements.",
+      "evidence": [
+        "docs/agent-handoffs/build-memory-initial.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "build-testing.md Build memory section, testing.md --debug-info.",
+      "evidence": [
+        "docs/agents/contracts/build-testing.md",
+        "docs/testing.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Build-system and header-structure change; no user-facing feature surface.",
       "evidence": []
     }
   },
