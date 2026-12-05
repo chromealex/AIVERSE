@@ -56,6 +56,7 @@ def audit(rows, w, h, mode, require_dual=False):
     for i, row in enumerate(rows):
         tier, div, weight, settled = expected(i)
         require(row["sample"] == i and row["nereidGovernorValidationForced"] is True, "not a deterministic validation row")
+        require(row["nereidGovernorEvidenceSubmitted"] is False, "forced capture trained adaptive governor")
         require(row["nereidGovernorTier"] == tier and row["nereidGovernorSettled"] is settled, f"tier/settled at {i}")
         require(row["nereidGovernorReflectionDivisor"] == div, f"requested divisor at {i}")
         require(abs(row["nereidGovernorReflectionWeight"]-weight) < 2e-6, f"fade at {i}")
@@ -96,11 +97,30 @@ def audit(rows, w, h, mode, require_dual=False):
     return captures, {"dualFrames": dual, "settledTiming": timings}
 
 
+def audit_adaptive(rows):
+    require(len(rows) >= 36, "missing live benchmark rows")
+    submitted = 0
+    for i, row in enumerate(rows):
+        require(row["sample"] == i and row["nereidGovernorValidationForced"] is False,
+                "live run is not an ordinary benchmark")
+        require(row["nereidGovernorFrameOwner"] in ("platform", "local"), "unrecognized frame owner")
+        require(row["nereidGovernorFps"] == 60 and row["nereidWaterDraws"] > 0, "inactive live governor fixture")
+        evidence = row["nereidGovernorEvidenceSubmitted"]
+        require(type(evidence) is bool, "missing evidence telemetry")
+        require(not evidence or row["nereidGovernorSettled"], "unsettled budget trained governor")
+        if evidence:
+            require(math.isfinite(row["cpuFrameMs"]) and row["cpuFrameMs"] > 0, "invalid CPU evidence")
+            submitted += 1
+    require(submitted > 0, "ordinary native host submitted no governor evidence")
+    return {"submittedFrames": submitted, "measuredFrames": len(rows),
+            "tiers": sorted({r["nereidGovernorTier"] for r in rows})}
+
+
 def self_test():
     rows = []
     for i in range(36):
         tier, div, weight, settled = expected(i)
-        row = dict(sample=i, nereidGovernorValidationForced=True, nereidGovernorTier=tier,
+        row = dict(sample=i, nereidGovernorValidationForced=True, nereidGovernorEvidenceSubmitted=False, nereidGovernorTier=tier,
                    nereidGovernorSettled=settled, nereidGovernorReflectionDivisor=div,
                    nereidGovernorReflectionWeight=weight, nereidReflectionEncoded=True,
                    nereidReflectionPromoted=False, nereidGovernorReflectionActualWidth=max(320//div,16),
@@ -125,7 +145,17 @@ def self_test():
         else:
             raise AssertionError(field)
     require(mae((1,1,b"\x00\x10\x20"),(1,1,b"\x03\x13\x23")) == 3., "image difference")
-    print("PASS governor transition audit (synthetic rows only)")
+    live = [dict(r, nereidGovernorValidationForced=False, nereidGovernorFps=60,
+                 nereidGovernorFrameOwner="platform", nereidGovernorEvidenceSubmitted=r["nereidGovernorSettled"])
+            for r in rows]
+    require(audit_adaptive(live)["submittedFrames"] > 0, "live evidence accepted")
+    try:
+        audit_adaptive([dict(r,nereidGovernorEvidenceSubmitted=False) for r in live])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("no evidence must fail")
+    print("PASS governor transition and live-evidence audit (synthetic rows only)")
 
 
 def fixture(out):
@@ -216,6 +246,26 @@ def main():
     if args.mode=="fade":
         require(max(result["captureChanges"])>.02,"no visible reflection fade observed")
     print("PASS native NEREID governor transition",json.dumps(result))
+    # Separate ordinary benchmark: no forced tier, no capture readback, no
+    # manufactured timing. A fast GPU may legitimately stay at Full.
+    live_scene = out/"adaptive-scene.json"
+    cfg = json.loads(scene.read_text())
+    cfg["nereidGovernorFps"] = 60
+    cfg["nereidReflectionFade"] = True
+    live_scene.write_text(json.dumps(cfg))
+    live_report = out/"adaptive-report.json"
+    live_report.unlink(missing_ok=True)
+    live_log = out/"adaptive-render.log"
+    with live_log.open("w") as stream:
+        rc = subprocess.run([str(args.binary.resolve()),"--scene",str(live_scene),"--output",str(live_report),
+              "--warmup","12","--samples","48","--camera","0","--freeze-time","0","--profile","baseline"],
+              env=env,stdout=stream,stderr=subprocess.STDOUT,timeout=300).returncode
+    require(rc==0 and live_report.is_file(), "native adaptive run failed; see adaptive-render.log")
+    live = json.loads(live_report.read_text())
+    require(live.get("complete") and not live.get("error"), "incomplete adaptive report")
+    result["liveEvidence"] = audit_adaptive(live["frames"])
+    (out/"transition-result.json").write_text(json.dumps(result,indent=2))
+    print("PASS native NEREID live evidence",json.dumps(result["liveEvidence"]))
 
 
 if __name__ == "__main__":

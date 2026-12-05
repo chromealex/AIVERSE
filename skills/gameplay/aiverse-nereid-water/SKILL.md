@@ -870,3 +870,8 @@ guards. See docs/nereid/ARCHITECTURE.md. Native GPU regression:
 `python3 tests/render/verify_nereid_flow.py <renderbench> <KINGSTON-output>`; run
 Metal and desktop GL separately. Diagnostic flow images are technical evidence,
 not final beauty screenshots.
+
+
+## Experimental adaptive presentation governor (2026-12-05)
+
+Host-owned `NereidWaterGovernor` and `NereidWaterTransition` consume ordered CPU/GPU evidence, not simulation ticks. Renderbench `nereidGovernorFps` (15–240, default off) opts in. `nereidDiscGeomorph`, `nereidDiscGpuGeomorph`, `nereidOceanFollowCamera`, `nereidReflectionFade`, `nereidReflectionDual` (Metal candidate) and `nereidReflectionDualMaxMiB` are experimental, not automatic production approvals. Do not equate scripted transition success with a physical FPS gain. Use `--nereid-governor-validation fade|dual` only for frozen baseline acceptance; the ordinary measured host path must separately submit real timing evidence. See [handoff](../../../docs/agent-handoffs/nereid-governor-hdr-parity-2026-12-05.md).

@@ -4618,3 +4618,8 @@ Source a0b197dac26fe7d34728a5ba38c7238de61de78f. Independently gated GLES Low na
 ## 2026-12-05 • Adaptive water governor acceptance checkpoint
 
 Code 56d9cf4b7aaab4a61ed78a7aac1648289a731237. GitHub standalone policy run [47434300973](https://github.com/chromealex/AIVERSE/actions/runs/47434300973) PASS: C++20 warnings-as-errors, UBSan, governor/ordered timing/transition/ripple/reflection policy and synthetic Python audit. Native GLES run [47434300851](https://github.com/chromealex/AIVERSE/actions/runs/47434300851) in progress at inspection; earlier superseded runs cancelled. No physical GPU, Metal or merged Mac acceptance claimed. Reconciled existing feature manifest changed-path coverage, left roadmap and full gates open. See [checkpoint](../agent-handoffs/nereid-governor-acceptance-2026-12-05.md). Documentation only; no native CI restart requested.
+
+
+## 2026-12-05 • Governor native acceptance and HDR replay parity
+
+Native CI 47436527736 on d3eae93b: 18/19 CTest, all builds and scripted fade capture PASS; HDR LENS same-camera parity FAIL. Platform timing candidate 11664327 standalone run 47436922613 PASS. Candidate fixes deterministic PRISMA sampling for captures and adds ordinary host evidence gate, preserves exact parity assertions. Native rerun, Metal and merged-tree Mac quick gate pending. [Stage handoff](../agent-handoffs/nereid-governor-hdr-parity-2026-12-05.md).

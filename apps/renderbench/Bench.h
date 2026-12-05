@@ -1925,6 +1925,7 @@ struct Bench {
         water.updateUnderwater(post,waterDelta);
         previousWaterPreviewTime=previewTime;
         renderer.setPresentationTime(options.freezeTime);
+        post.setFixedSamplingSeed(options.freezeTime>=0);
         lodExhibit.apply(renderer,cameraNames[size_t(ci)]);
         if(stalls.trace){char ctx[160];const auto e=camera.eye();
             std::snprintf(ctx,sizeof ctx,"{\"eye\":[%.2f,%.2f,%.2f],\"yaw\":%.3f,\"pitch\":%.3f}",e.x,e.y,e.z,camera.yaw,camera.pitch);stalls.context=ctx;}

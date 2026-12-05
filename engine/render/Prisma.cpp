@@ -2652,7 +2652,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         for (auto* e : active) if (e->type == t) return e;
         return nullptr;
     };
-    const float seed = float(frame_ % 61) * 0.173f;
+    const float seed = fixedSamplingSeed_?0.f:float(frame_ % 61) * 0.173f;
 
     // Atmosphere contributes to the HDR scene before exposure, motion and temporal resolve.
     dev.setGpuPassLabel("post.sky");

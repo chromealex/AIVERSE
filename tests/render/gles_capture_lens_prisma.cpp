@@ -99,6 +99,9 @@ Result run(gfx::Device& d,bool native,bool hdr,const Mesh& ground,const Mesh& wa
         require(post.init(d),"PRISMA init",&d);post.setQuality(PrismaQuality::High);
         auto ps=parsePrisma(Json::parse(R"({"hdr":"on","effects":[{"type":"depthOfField","intensity":1,"maxBlur":4},{"type":"bloom","threshold":2,"intensity":0.1}]})"),Json());
         ps.hdr=HdrMode::On;post.setSettings(ps);
+        // Frozen scene time alone does not freeze PRISMA composite dither.
+        // Same-camera byte parity requires identical stochastic sampling.
+        post.setFixedSamplingSeed(true);
     }
     Result result;
     for(size_t frame=0;frame<2;++frame){
@@ -186,7 +189,11 @@ Result run(gfx::Device& d,bool native,bool hdr,const Mesh& ground,const Mesh& wa
                 static_cast<unsigned long long>(v.id),frame,v.w,v.h,hdr,native,stats.nativeCopied,stats.shaderRestored,draw.drawn);
         }
         require(difference(result.views[frame][0],result.views[frame][2])>100,"independent camera projection");
-        if(frame==0)require(difference(result.views[frame][0],result.views[frame][1])==0,"same camera LENS replay parity");
+        if(frame==0){
+            const auto changed=difference(result.views[frame][0],result.views[frame][1]);
+            if(changed)std::fprintf(stderr,"LENS same-camera mismatch hdr=%d native=%d atlas=%d changedPixels=%zu\n",hdr,native,atlas,changed);
+            require(changed==0,"same camera LENS replay parity");
+        }
         d.endFrame();require(d.waitForSubmittedGpuWork()&&d.gpuHealthy(),"frame completion",&d);
     }
     snapshot.clear();require(d.waitForResourceIdle(),"shutdown GPU idle");
