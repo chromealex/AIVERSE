@@ -3605,8 +3605,8 @@
           "target": null,
           "title": "MARKUP: короткий клип 3–5 секунд",
           "titleEn": "MARKUP 3–5 second clip",
-          "text": "Вместе с кадром сохраняются несколько секунд перед ним, чтобы было видно, как возникла проблема.",
-          "textEn": "A few seconds before the frame are kept with it, so the feedback shows how the problem appeared."
+          "text": "Вместе с кадром сохраняются несколько секунд перед ним, чтобы было видно, как возникла проблема. Уже есть: запись по желанию (F10 или кнопка в панели) держит последние 4 секунды в уменьшенном виде, до 15 кадров в секунду и до 480 пикселей по длинной стороне, и в MARKUP можно выбрать любой из этих кадров и разметить его. Тесты проходят на Mac. Впереди: передача самого клипа агенту, проверка в собранном клиенте и на устройствах.",
+          "textEn": "A few seconds before the frame are kept with it, so the feedback shows how the problem appeared. Already there: optional recording (F10 or a panel button) keeps the last 4 seconds at reduced size, up to 15 frames per second and up to 480 pixels on the longer side, and in MARKUP any of these frames can be picked and annotated. Tests pass on Mac. Still ahead: sending the clip itself to an agent, and checks in a packaged client and on devices."
         },
         {
           "id": "markup-studio",
