@@ -39,3 +39,22 @@ forward-scattered light than the camera. Isotropic or nearly isotropic cases agr
 Here: clang -fsyntax-only of Renderer3D.cpp, Renderer3DReflect.cpp and reflection_probes_gpu.cpp (no errors).
 renderbench main.cpp syntax check stops only on its build-time revision defines. Nothing native ran here.
 Next: Mac job 67-mac-acceptance-r2 (rt, gpu, fx, nereid reports again); VIVID is not repeated.
+
+## State at integration (owner request: integrate before job 67 returns)
+
+Round 2 fixes are NOT RUN on Metal. Mac job 67-mac-acceptance-r2 is queued (batch 70). Until its log is back:
+
+| item | status |
+|---|---|
+| RT denoise / multi-bounce / glass / quality / governor on Metal | round 1 checks passed; recorded report exited 1 (harness scan) — NOT RUN as a passing report |
+| G1 energy, G1/G2 back-lit subsurface (foliage anisotropy 0) | round 1 numbers above; strict foliage-iso case NOT RUN |
+| Reflection probes on Metal (test now fails from shutdown) | NOT RUN with the fixed test |
+| PRISMA / probe CTest, Metal frame tests, AO cost | round 1 passed; report exited 1 — NOT RUN as a passing report |
+| SpectraFX / PHYSIS CTest | round 1 14/14 passed; report exited 1 — NOT RUN as a passing report |
+| PHYSIS wildfire frames (two-player map) | NOT RUN |
+| NEREID strict dual with the prewarm fix | NOT RUN (round 1 FAIL at frame 4) |
+| VIVID Metal CTest + stills | round 1 PASS (report recorded; stale for strict freshness after main moved), rerun in 67 |
+| Renderer3D / renderbench / probe test changes | syntax-only here; NOT RUN natively, not in a Mac quick gate yet |
+
+Manifest checks were changed only where a passing report exists (museum-vivid-shading); everything else keeps
+its earlier status.
