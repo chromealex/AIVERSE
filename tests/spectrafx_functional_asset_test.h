@@ -45,5 +45,18 @@ template<class Check> void functionalAssetContracts(Check check){
     bad=doc;bad.find("asset")->find("definition")->find("parts")->at(0).set("seed",Json::numberText("1.5"));check(!readFunctionalAsset(bad,b,error));
     bad=doc;auto* list=bad.find("asset")->find("definition")->find("parts");while(list->size()<=kMaxParts)list->push(Json::object());check(!readFunctionalAsset(bad,b,error));
     check(!presets::make("invalid",a));
+    // Studio applies a complete edited asset through the same graph compiler.
+    check(presets::make("fire",a)&&writeFunctionalGraph(a,graph,error));
+    const auto original=graph;
+    auto props=graph["nodes"][size_t(0)]["properties"];
+    props.find("asset")->find("definition")->find("parts")->at(0).set("density",Json::numberText("0.75"));
+    check(replaceFunctionalProperties(graph,"functional",props,error));
+    check(compileFunctionalGraph(graph,Json::object(),b,error)&&b.definition.parts[0].density==.75f);
+    check(graph["nodes"][size_t(0)]["position"]==original["nodes"][size_t(0)]["position"]);
+    const auto committed=graph;
+    props.find("asset")->find("definition")->set("globalMaskBits",Json::number(int64_t(65535)));
+    check(!replaceFunctionalProperties(graph,"functional",props,error)&&graph==committed);
+    check(!replaceFunctionalProperties(graph,"missing",props,error)&&graph==committed);
+    check(!replaceFunctionalProperties(graph,"functional",Json::array(),error)&&graph==committed);
 }
 }
