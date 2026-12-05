@@ -58,5 +58,28 @@ template<class Check> void functionalAssetContracts(Check check){
     check(!replaceFunctionalProperties(graph,"functional",props,error)&&graph==committed);
     check(!replaceFunctionalProperties(graph,"missing",props,error)&&graph==committed);
     check(!replaceFunctionalProperties(graph,"functional",Json::array(),error)&&graph==committed);
+    // Preserve independent gas/particle graph topology and metadata.
+    Json other=Json::parse(R"({"version":2,"parameters":{},"nodes":[{"id":"functional","type":"Spawn","properties":{"burst":16}},{"id":"out","type":"SpriteOutput","properties":{"texture":"builtin:soft"}}],"links":[{"from":"functional","to":"out"}],"outputs":["out"],"metadata":{"name":"keep"}})");
+    const auto originalOther=other;
+    check(appendFunctionalGraph(other,a,error)&&other["nodes"].size()==3&&other["outputs"].size()==2);
+    check(other["nodes"][size_t(2)].getStr("id")=="functional_2");
+    Json rest;SceneFunctionalAsset mixed;
+    check(splitFunctionalGraph(other,mixed,rest,error)&&rest==originalOther);
+    auto mixedProps=other["nodes"][size_t(2)]["properties"];
+    mixedProps.find("asset")->set("level",Json::numberText("1.5"));
+    check(replaceFunctionalProperties(other,"functional_2",mixedProps,error));
+    check(splitFunctionalGraph(other,mixed,rest,error)&&rest==originalOther&&mixed.level==1.5f);
+    const auto mixedGood=other;const auto goodRest=rest;
+    check(!appendFunctionalGraph(other,a,error)&&other==mixedGood);
+    auto cross=other;cross.find("links")->push(Json::parse(R"({"from":"functional","to":"functional_2"})"));
+    check(!splitFunctionalGraph(cross,mixed,rest,error)&&rest==goodRest&&mixed.level==1.5f);
+    auto duplicate=other;duplicate.find("outputs")->push(Json::string("functional_2"));
+    check(!splitFunctionalGraph(duplicate,mixed,rest,error)&&rest==goodRest);
+    auto missing=other;missing.find("outputs")->eraseAt(1);
+    check(!splitFunctionalGraph(missing,mixed,rest,error)&&rest==goodRest);
+    auto multiple=other;auto extra=other["nodes"][size_t(2)];extra.set("id",Json::string("extra"));multiple.find("nodes")->push(extra);multiple.find("outputs")->push(Json::string("extra"));
+    check(!splitFunctionalGraph(multiple,mixed,rest,error)&&rest==goodRest);
+    mixedProps.find("asset")->set("level",Json::numberText("4"));
+    check(!replaceFunctionalProperties(other,"functional_2",mixedProps,error)&&other==mixedGood);
 }
 }
