@@ -440,6 +440,12 @@ endif()
 
 # Keep dependency-light input/history contracts in the ordinary CTest inventory.
 if(AIVERSE_BUILD_TESTS)
+    find_program(AIVERSE_STUDIO_SCENE_NODE node)
+    if(AIVERSE_STUDIO_SCENE_NODE)
+        add_test(NAME studio_scene_input_queue COMMAND "${AIVERSE_STUDIO_SCENE_NODE}" --experimental-strip-types --test
+            "${PROJECT_SOURCE_DIR}/apps/studio-web/tests/sceneInputQueue.test.mjs")
+        set_tests_properties(studio_scene_input_queue PROPERTIES LABELS "EDITOR;INPUT")
+    endif()
     add_executable(aiverse_studio_scene_capture_generation_tests tests/StudioSceneCaptureGenerationTests.cpp)
     target_include_directories(aiverse_studio_scene_capture_generation_tests PRIVATE "${PROJECT_SOURCE_DIR}")
     add_test(NAME studio_scene_capture_generation COMMAND aiverse_studio_scene_capture_generation_tests)
