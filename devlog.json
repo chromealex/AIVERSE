@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-05T12:35:46+00:00",
+ "generated": "2026-12-05T12:59:46+00:00",
  "lang": "en",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -126,6 +126,74 @@
  ],
  "entries": [
   {
+   "id": "2026-12-05-studio-preview-sessions",
+   "date": "2026-12-05",
+   "system": "studio",
+   "status": "in-progress",
+   "title": "Independent preview windows in Studio: each session has its own camera",
+   "summary": "A Studio extension can open its own 3D preview session of a map with its own camera and receive frames from it without touching the editor's main scene. Sessions work over MCP, Lua extensions and Studio panels.",
+   "body": [
+    "Each session owns its camera, map, frames and object selection. A frame is requested and collected separately (submit and poll), so two sessions of one map show it from different sides at the same time. SpectraFX effects on the map are visible in the preview too.",
+    "The preview loads only models from the project's content/ folder and does not open arbitrary files from disk."
+   ],
+   "verified": "Run on a Mac (Metal) in the built Studio over MCP: two sessions of one map with different cameras each returned a 512×288 frame, and the main scene was captured separately for comparison.",
+   "limits": "A session frame is limited to 384×384 pixels of area. The preview refuses models outside content/, although the game and the main scene accept them. Extension windows in installed packages, Windows and Linux were not checked on this run.",
+   "links": [
+    {
+     "title": "Studio preview capture example",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/examples/studio-preview/capture.py"
+    }
+   ],
+   "media": [
+    {
+     "src": "media/docs/devlog/media/2026-12-05-studio-preview-sessions/01-session-a.png",
+     "caption": "Session A: the map with the camera at 35°"
+    },
+    {
+     "src": "media/docs/devlog/media/2026-12-05-studio-preview-sessions/02-session-b.png",
+     "caption": "Session B: the same map with the camera at 145°, frame received independently"
+    },
+    {
+     "src": "media/docs/devlog/media/2026-12-05-studio-preview-sessions/03-scene.jpg",
+     "caption": "The main Studio scene with the same camera as session A"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-05-spectrafx-functional-volumes-studio",
+   "date": "2026-12-05",
+   "system": "spectrafx",
+   "status": "in-progress",
+   "title": "SpectraFX functional volumes: first GPU frames in Studio",
+   "summary": "Fire and magic flame defined by functions of time, not a gas grid or an atlas, now render in the Studio scene on Metal. The effect is built from a ready graph preset and placed on the map with a SpectraSource component.",
+   "body": [
+    "A functional volume describes an effect as a set of parts with shape, brightness and lifetime; the engine evaluates the field while rendering, so the effect keeps no dense grid and needs no textures. The fire preset consists of flame tongues and a smoke column, the magic flame of seven parts.",
+    "The effect graph is created with the SpectraFX tools (over MCP: fx_graph_edit with the fire or magic preset, then fx_graph_set), and a map object gets a SpectraSource component with the effect name and scale. The Studio scene picks up the effect when the map is opened."
+   ],
+   "verified": "Frames captured on a Mac (Metal) in the built Studio: graphs created over MCP, three sources placed on a test map, clean scene captures at 1920×1080.",
+   "limits": "The fire plus gas smoke hybrid passes graph validation but did not draw in the scene on this run (the middle source in the overview is empty); it still needs investigation. Not checked in the game client, on GLES or on Android, and there are no performance measurements. No web demo yet.",
+   "links": [
+    {
+     "title": "SpectraFX functional volumes",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/spectrafx-functional-volumes.md"
+    }
+   ],
+   "media": [
+    {
+     "src": "media/docs/devlog/media/2026-12-05-spectrafx-functional-volumes-studio/01-overview.jpg",
+     "caption": "Three sources on a test map: fire on the left, magic flame on the right; the gas hybrid in the middle did not draw on this run"
+    },
+    {
+     "src": "media/docs/devlog/media/2026-12-05-spectrafx-functional-volumes-studio/02-fire.jpg",
+     "caption": "The fire preset: flame tongues and a smoke column, with no grid or atlas"
+    },
+    {
+     "src": "media/docs/devlog/media/2026-12-05-spectrafx-functional-volumes-studio/03-magic.jpg",
+     "caption": "Magic flame from the same system"
+    }
+   ]
+  },
+  {
    "id": "2026-12-05-render-web-gl-startup",
    "date": "2026-12-05",
    "system": "render",
@@ -191,6 +259,36 @@
     {
      "src": "media/docs/evidence/v1-visuals/v1-visuals-side.png",
      "caption": "Side view of the same moment: the body pitches forward, the rear wheels hang in droop"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-05-gameplay-universal-ai-waypoint-lab",
+   "date": "2026-12-05",
+   "system": "gameplay",
+   "status": "in-progress",
+   "title": "Character AI: four agents with different planners walk their own routes",
+   "summary": "In the Waypoint Laboratory example four autonomous agents (GOAP, HTN, a behaviour tree and an agent with a frozen trained model) reach their own route points by themselves through the game's ordinary movement and order system.",
+   "body": [
+    "The examples/native/universal_ai example is a small map where a computer player controls four agents. Each one decides in its own way, but all of them share one planning budget per tick and issue ordinary game movement orders: there is no separate path solver for the AI. A route point counts as reached only when the agent has actually walked there, not when the planner issued the order.",
+    "On top of that the living world is enabled: agents remember the orders they had accepted, have a personality and share a group plan that sends the planners down different lanes of the route. Planning state, memory and the group plan are shown in the Studio runtime inspector."
+   ],
+   "verified": "The example was built as an ordinary game client and run on a Mac (Metal) in spectator mode: at the start of the match the agents stand in the left part of the map, by second 12 all four stand on their own lanes at the right edge and stay there until second 47.",
+   "limits": "This is a laboratory example made of simple shapes, not a game; the frame does not show which agent runs which planner: only the Studio inspector shows that, and it was not captured on this run. Online learning and outcome forecasts are enabled in the rules, but their results were not checked on this run. No web demo yet.",
+   "links": [
+    {
+     "title": "Universal AI example",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/examples/native/universal_ai/README.md"
+    }
+   ],
+   "media": [
+    {
+     "src": "media/docs/devlog/media/2026-12-05-gameplay-universal-ai-waypoint-lab/01-start.jpg",
+     "caption": "Start of the match: four agents (red) in the left part of the map, the observer (blue) in the corner"
+    },
+    {
+     "src": "media/docs/devlog/media/2026-12-05-gameplay-universal-ai-waypoint-lab/02-arrived.jpg",
+     "caption": "45 seconds later: each agent has reached its own lane at the right edge of the map"
     }
    ]
   },
