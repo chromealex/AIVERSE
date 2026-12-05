@@ -321,7 +321,7 @@
         920
       ],
       "properties": {
-        "texture": "engine/fx/physis/smoke_full_8x8.png",
+        "texture": "engine/fx/physis/smoke_8x8.png",
         "frames": [
           8,
           8
@@ -739,7 +739,7 @@
         1380
       ],
       "properties": {
-        "texture": "engine/fx/physis/flame_tall_full_16x4.png",
+        "texture": "engine/fx/physis/flame_tall_16x4.png",
         "frames": [
           16,
           4

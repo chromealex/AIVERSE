@@ -784,7 +784,11 @@ def cmd_build(args):
         page.write_text(t.replace('</body>', f'<script src="{prefix}demo-player.js" defer></script></body>', 1), encoding='utf-8')
     # Owner rule: the site never uses the middle dot as a separator. Templates and data avoid it;
     # this pass catches text that comes from documents (code blocks stay as written).
+    # Web demos are pinned verified builds (site/manifest.json digests): later publishes re-read
+    # them from gh-pages and check those bytes, so the pass must not rewrite them.
     for page in [*out.rglob('*.html'), *out.rglob('*.json')]:
+        if page.relative_to(out).parts[0] == 'demos':
+            continue
         t = page.read_text(encoding='utf-8')
         if '\u00b7' not in t:
             continue

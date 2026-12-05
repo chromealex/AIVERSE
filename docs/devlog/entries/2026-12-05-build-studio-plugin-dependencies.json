@@ -1,0 +1,32 @@
+{
+  "id": "2026-12-05-build-studio-plugin-dependencies",
+  "date": "2026-12-05",
+  "system": "build",
+  "branch": "main",
+  "status": "done",
+  "author": "build",
+  "title": "Плагины Studio могут зависеть друг от друга",
+  "titleEn": "Studio plugins can depend on each other",
+  "summary": "Плагин Studio может опираться на другой плагин: Studio проверяет, что зависимость установлена и совместима, а менеджер плагинов показывает требования. Встроенный каталог предлагает Medical SDK 1.5.3.",
+  "summaryEn": "A Studio plugin can build on another plugin: Studio checks that the dependency is installed and compatible, and the Plugin Manager shows the prerequisites. The bundled catalog offers Medical SDK 1.5.3.",
+  "body": [
+    "Плагин объявляет, от какого плагина он зависит. Studio загружает его модуль, только если нужный плагин установлен и подходит по версии, и передаёт ему доступ только к объявленной зависимости. Если зависимости нет, документы проекта остаются нетронутыми.",
+    "Панель зависимого плагина открывается внутри проекта. При переключении проекта она переподключается, а запросы к старому проекту отклоняются.",
+    "Window → Plugin Manager показывает, что нужно плагину, когда требуется перезапуск Studio и MCP, и проверяет, можно ли удалить плагин: сначала удаляется зависимый, потом базовый.",
+    "Встроенный каталог менеджера указывает на опубликованный выпуск Medical SDK 1.5.3 для Mac с Apple Silicon. Размер и SHA-256 архива сверяются при установке. Hospital SDK — первый плагин, который зависит от Medical SDK; его код живёт в отдельном репозитории."
+  ],
+  "bodyEn": [
+    "A plugin declares which plugin it depends on. Studio loads its module only when the required plugin is installed and its version fits, and gives it access only to the declared dependency. If the dependency is missing, project documents stay untouched.",
+    "The dependent plugin's panel opens inside a project. When the project changes, the panel reconnects and calls aimed at the old project are refused.",
+    "Window → Plugin Manager shows what a plugin needs and when Studio and MCP must restart, and checks whether a plugin can be removed: the dependent plugin goes first, then the base one.",
+    "The bundled Plugin Manager catalog points at the published Medical SDK 1.5.3 release for Apple Silicon Macs. The archive size and SHA-256 are checked on install. Hospital SDK is the first plugin that depends on Medical SDK; its code lives in a separate repository."
+  ],
+  "verified": "В сборке Studio для arm64 проверены четыре сочетания Medical SDK и Hospital SDK: ни одного, только один из них и оба. Менеджер плагинов проверен на скачивании, установке без сети, сверке контрольных сумм, откате, восстановлении после сбоя, обновлении, отказе от понижения версии и удалении. Панель Hospital SDK открывалась в Studio и работала после перезапуска.",
+  "verifiedEn": "An arm64 Studio build was checked with four combinations of Medical SDK and Hospital SDK: neither, either one alone and both. The Plugin Manager was checked for download, offline install, checksum verification, rollback, crash recovery, update, downgrade refusal and removal. The Hospital SDK panel opened in Studio and kept working after a restart.",
+  "limits": "Пакеты плагинов пока выпускаются только для Mac с Apple Silicon; Windows не проверялся. Hospital SDK ещё не выложен в каталог плагинов. Кадры панели зависимого плагина появятся вместе с выпуском Hospital SDK.",
+  "limitsEn": "Plugin packages are built only for Apple Silicon Macs so far; Windows was not checked. Hospital SDK is not in the plugin catalog yet. Frames of the dependent plugin panel will come with the Hospital SDK release.",
+  "links": [
+    {"title": "Plugins", "href": "docs/plugins.md"}
+  ],
+  "media": []
+}

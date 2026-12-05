@@ -138,6 +138,7 @@ bool PhysicalSky::draw(gfx::Device& d,const PostFrame& f,const PhysicalSkySettin
                 u.shaftGrid={shaftCenter_.x,shaftCenter_.y,span,-1};
                 gfx::PassDesc field;field.colorTarget=shaftLight_;field.depthTarget=shaftDepth_;
                 field.clearColorEnabled=field.clearDepthEnabled=false;
+                field.requireLinkedPrograms=true; // kept until the key changes: its draw must not be skipped
                 d.beginPass(field);d.setViewport({0,0,gridSize,gridSize});d.setPipeline(pipe_);
                 d.setUniforms(0,&u,sizeof u);d.setTexture(0,source);d.setTexture(1,depth);
                 d.setTexture(2,depth);d.setTexture(3,source);d.setTexture(4,source);d.setVertexBuffer(triangle);d.draw(3);d.endPass();

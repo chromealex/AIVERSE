@@ -156,7 +156,9 @@ float3 thermalTint(float k){
     if(k<=2400.0f)return mix(float3(1,0.29f,0.025f),float3(1,0.75f,0.36f),(k-1600.0f)/800.0f);
     return mix(float3(1,0.75f,0.36f),float3(1),clamp((k-2400.0f)/1600.0f,0.0f,1.0f));
 }
-float maskWeight(float3 p,uint bits,uint count,uint maskOffset FIELD_ARG){
+)VOL"
+    // Split for the MSVC single-literal limit; adjacent pieces concatenate to the same bytes.
+    R"VOL(float maskWeight(float3 p,uint bits,uint count,uint maskOffset FIELD_ARG){
     float weight=1.0f;
     for(uint i=0u;i<count&&bits!=0u;++i,bits>>=1u){
         if((bits&1u)==0u)continue;

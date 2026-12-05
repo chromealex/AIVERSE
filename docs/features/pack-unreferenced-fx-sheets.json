@@ -1,0 +1,140 @@
+{
+  "schema": 1,
+  "id": "pack-unreferenced-fx-sheets",
+  "owner": "build",
+  "changed_paths": [
+    "engine/assets/fx/physis",
+    "examples/spectrafx/fire_smoke_v2.vfx.json",
+    "docs/packages.md",
+    "docs/ru/packages.md",
+    "docs/spectrafx.md",
+    "docs/ru/spectrafx.md"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Owner decision (delegated, 2026-12-05): the three full-resolution PHYSIS flipbooks leave engine/assets for the optional catalog package fire-smoke-flipbooks (vfx). aiversebuild is unchanged from main: it packs engine/assets, which now holds only sheets the engine names. The example graph uses the reduced engine sheets with the same frame grids.",
+      "evidence": [
+        "docs/agent-handoffs/pack-unreferenced-fx-sheets-initial.md",
+        "docs/agent-handoffs/pack-unreferenced-fx-sheets-catalog-move.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Same rule as the PBR libraries (docs/packages.md): heavy optional content lives in the catalog and a project ships what it installed. No project scan or file list in the build tool.",
+      "evidence": [
+        "docs/agent-handoffs/pack-unreferenced-fx-sheets-initial.md",
+        "docs/agent-handoffs/pack-unreferenced-fx-sheets-catalog-move.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "No API change.",
+      "evidence": [
+        "docs/agent-handoffs/pack-unreferenced-fx-sheets-initial.md"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "The correction changes packaging only and introduces no new skill surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "The correction changes packaging only and introduces no new mcp surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "The correction changes packaging only and introduces no new studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "The correction changes packaging only and introduces no new inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No on-disk contract changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "The correction changes packaging only and introduces no new graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "Pack sizes before and after are in the handoff.",
+      "evidence": [
+        "docs/agent-handoffs/pack-unreferenced-fx-sheets-initial.md"
+      ]
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Run: aiversebuild built with MSVC, packs built on Windows. Not run: gcc, clang, MinGW, macOS; no packaged game was started.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency for the engine. The optional catalog package fire-smoke-flipbooks 1.0.0 is AIVERSE-PACKAGES pull request #6 (source = this repository at a070a0637); see the handoff.",
+      "evidence": [
+        "docs/agent-handoffs/pack-unreferenced-fx-sheets-initial.md",
+        "docs/agent-handoffs/pack-unreferenced-fx-sheets-catalog-move.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "The correction runs outside the headless simulation runner.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "pass",
+      "note": "examples/spectrafx/fire_smoke_v2.vfx.json names engine/fx/physis/smoke_8x8.png and flame_tall_16x4.png (same 8x8 / 16x4 grids as the removed sheets).",
+      "evidence": [
+        "docs/agent-handoffs/pack-unreferenced-fx-sheets-catalog-move.md"
+      ]
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Python checks run in the container (see the handoff). Mac job: studio_spectrafx_fire_smoke with the reduced sheets; result in the PR comment. No packaged game was started.",
+      "evidence": [
+        "docs/agent-handoffs/pack-unreferenced-fx-sheets-catalog-move.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Source revision, changed paths and verification limits are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/pack-unreferenced-fx-sheets-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "docs/packages.md (+ru) list the package among the packages that left the engine; docs/spectrafx.md (+ru) and LICENSE-fx.txt point to it.",
+      "evidence": [
+        "docs/agent-handoffs/pack-unreferenced-fx-sheets-initial.md",
+        "docs/agent-handoffs/pack-unreferenced-fx-sheets-catalog-move.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "The correction changes packaging only and introduces no new publishing surface.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

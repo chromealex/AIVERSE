@@ -13,6 +13,7 @@
 #include "../engine/data/JsonCompose.h"
 #include "engine/ui/UiLua.h"
 #include "engine/ui/UiSpareBuffers.h"
+#include "engine/gfx/PendingProgramBind.h"
 extern "C" {
 #include <lauxlib.h>
 #include <lua.h>
@@ -5950,6 +5951,25 @@ TEST(ui_spare_buffers) {
     for (uint32_t i = 0; i < SpareBuffers::kMaxSpare; ++i) CHECK(!spare.put(gfx::BufferHandle{100 + i}, 256, 1).valid());
     CHECK(spare.put(gfx::BufferHandle{9}, 256, 1).id == 100);   // full: the oldest goes back to the caller
     CHECK(spare.size() == SpareBuffers::kMaxSpare && spare.drain().size() == SpareBuffers::kMaxSpare && spare.size() == 0);
+}
+
+TEST(gl_pending_program_bind) {
+    using gfx::PendingProgramBindState;
+    using gfx::bindMaySkipPendingProgram;
+    // Only deferred builds with a driver that builds in the background may skip draws of a building program.
+    const PendingProgramBindState skip{true, true, false, false, false};
+    CHECK(bindMaySkipPendingProgram(skip));
+    PendingProgramBindState s = skip; s.deferredBuild = false;   CHECK(!bindMaySkipPendingProgram(s));
+    s = skip; s.parallelCompile = false;                          CHECK(!bindMaySkipPendingProgram(s));
+    s = skip; s.blockingBinds = true;                             CHECK(!bindMaySkipPendingProgram(s)); // AIVERSE_BLOCKING_SHADERS
+    s = skip; s.shaderRequiresLinked = true;                      CHECK(!bindMaySkipPendingProgram(s)); // ShaderDesc::requireLinkedProgram
+    s = skip; s.passRequiresLinked = true;                        CHECK(!bindMaySkipPendingProgram(s)); // one-shot pass
+    s = skip; s.shaderRequiresLinked = s.passRequiresLinked = true; CHECK(!bindMaySkipPendingProgram(s));
+    // Every pass and shader keeps the skip unless it asks: the flags are opt-in.
+    CHECK(!gfx::PassDesc{}.requireLinkedPrograms);
+    CHECK(!gfx::RenderTargetPassDesc{}.requireLinkedPrograms);
+    CHECK(!gfx::ShaderDesc{}.requireLinkedProgram);
+    static_assert(!bindMaySkipPendingProgram(PendingProgramBindState{}), "default state never skips");
 }
 
 TEST(lighting_quality_governor) {
@@ -14190,8 +14210,16 @@ TEST(terrain_map_water_authored_level_is_atomic_and_clears_on_switch) {
     auto published=terrain.nereidWaterManifest();
     CHECK(published && (*published)["nereidWater"]["surfaces"][size_t(0)]["surfaceY"].toDouble()==1.25);
     auto stale=terrain.prepareMap(dev,grid,false);
+    const auto stagedRevision=terrain.stateRevision();
     terrain.setMapWater(Json::object());
-    CHECK(!terrain.commitMap(stale));
+    // A water change invalidates the staged candidate. commitMap is a no-throw
+    // cohort commit that terminates on a stale candidate by contract, so the
+    // staleness is observed through the checked query instead.
+    CHECK(terrain.stateRevision()!=stagedRevision);
+    bool staleRejected=false;
+    try {(void)terrain.preparedSurfaceAt(stale,grid,1.f,1.f);}
+    catch(const std::logic_error&) {staleRejected=true;}
+    CHECK(staleRejected);
     CHECK(terrain.nereidWaterManifest()==published);
     CHECK(terrain.build(dev,grid,false));
     CHECK(!terrain.nereidWaterManifest());

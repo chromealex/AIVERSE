@@ -194,7 +194,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac quick on f045f4e0b passed render_cpu_device, additive_blend_frame. Earlier reports below document historical platform coverage. No new physical mobile or Windows run.\n2026-12-04 shared header compatibility only. Existing API unchanged. Earlier platform results above are historical. Rechecked rt_material_tables, rt_scene_contract, rt_deform_visibility_caster, additive_blend_frame and client_hybrid_ao_frame on Mac.\nSTRATA grouped rendering review. Current reports cover common renderer fixtures, Metal fallback and indexed Vulkan. Prior feature-specific results above remain historical.",
+      "note": "Mac quick on f045f4e0b passed render_cpu_device, additive_blend_frame. Earlier reports below document historical platform coverage. No new physical mobile or Windows run.\n2026-12-04 shared header compatibility only. Existing API unchanged. Earlier platform results above are historical. Rechecked rt_material_tables, rt_scene_contract, rt_deform_visibility_caster, additive_blend_frame and client_hybrid_ao_frame on Mac.\nSTRATA grouped rendering review. Current reports cover common renderer fixtures, Metal fallback and indexed Vulkan. Prior feature-specific results above remain historical.\n2026-12-05: the STRATA instanced reports (strata-instanced-fixtures, -validation, -adreno) name tested commits 4dc44fc67, 3cd30c523 and 907104393, which exist neither on origin nor locally, so they are not listed as test reports. test_reports now lists the reports already cited above whose commits are known (f045f4e0b, 0a8ed3c9e, 4ad2f9ad8, daf6ebcbb and the planet mobile checks). Those runs predate later changes to this feature's files, so strict readiness reports them as stale until a new run.",
       "evidence": [
         "docs/evidence/aiv298-mac-f045f4e0b.json",
         "docs/evidence/issues-mac-quick-final-retained-20261127.json",
@@ -250,8 +250,10 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/strata-instanced-fixtures.json",
-    "docs/evidence/strata-instanced-validation.json",
-    "docs/evidence/strata-instanced-adreno.json"
+    "docs/evidence/aiv298-mac-f045f4e0b.json",
+    "docs/evidence/issues-mac-quick-final-retained-20261127.json",
+    "docs/evidence/museum-native-panels-and-blend-20261202.json",
+    "docs/evidence/museum-combined-owners-20261202.json",
+    "docs/evidence/planet-mobile-checks-20261204.json"
   ]
 }

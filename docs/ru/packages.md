@@ -110,6 +110,7 @@ WebAssembly-просмотрщик из этого репозитория и в�
 | `vegetation-pbr` (материалы: кора, атласы листвы, проекция коры, зима) | `engine/assets/materials/vegetation` | — |
 | `terrain-pbr-sources` (текстуры) | `tools/terrain/pbr_sources` | — |
 | `vegetation-pbr-sources` (текстуры) | `tools/vegetation/pbr_sources` | — |
+| `fire-smoke-flipbooks` (vfx, 2026-12-05: CC0-атласы огня и дыма в полном разрешении, mount `fx/flipbooks`) | `engine/assets/fx/physis/*_full_*` | уменьшенные листы, которые называют встроенные эффекты PHYSIS |
 
 Инструменты, которые читали эти папки, теперь берут их из каталога: `tools/terrain/install_pbr_pack.py`
 (то же, что `add terrain-pbr`), `bake_pbr_pack.py --root <копия содержимого пакета>` (исходники из

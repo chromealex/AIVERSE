@@ -3265,18 +3265,19 @@
     },
     {
       "id": "secret-state",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "layer": "simulation",
       "status": "cpp-subsystem",
       "source": "libraries/include/aiverselib/mechanics/SecretState.h",
       "skill": "skills/network/aiverse-secret-state/SKILL.md",
-      "summary": "Hidden information for authoritative servers: zones with visibility rules, per-seat opaque handles re-keyed on shuffle, reveal events, reconnect snapshots and commit/reveal rounds",
-      "notes": "Capability K2. Transport and encryption belong to engine/net; the default FNV commitment is not cryptographic. Tests: tests/libraries/policy_mechanics_tests.cpp.",
+      "summary": "Hidden information for authoritative servers: zones with visibility rules, per-seat opaque handles re-keyed on shuffle, reveal events, SHA-256 zone commitments, per-seat delta transport and reconnect snapshots over engine/net, and FNV or SHA-256 commit/reveal rounds",
+      "notes": "Capability K2. Connection encryption belongs to engine/net (SecureUdp); the default FNV CommitRound and the 64-bit handle key are not cryptographic, use SecureCommitRound and zone commitments when the server is not trusted. Tests: tests/libraries/policy_mechanics_tests.cpp.",
       "verifiedPlatforms": [],
       "runtime": "header",
       "cmakeTarget": "AIVERSE::lib_secret_state",
       "linkDependencies": [
-        "aiverse_engine"
+        "aiverse_engine",
+        "aiverse_pack"
       ],
       "packageDependencies": []
     },

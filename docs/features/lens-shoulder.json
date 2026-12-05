@@ -25,92 +25,122 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Shoulder rig mode and opt-in local character view in source (engine/render/CameraRig.h, CameraShoulder.h, engine/sim/CameraRigComponents.h, CameraSceneAsset.h, apps/fps/client.cpp, LensCameraPanel.tsx). Handoff table: shoulder rig and local avatar implemented in source; dynamic obstacles partial (depend on the host obstacle query). Open: rig and saved-map round trip in Studio, wall occlusion, respawn, capture.",
+      "evidence": [
+        "docs/agent-handoffs/lens-shoulder-initial.md",
+        "docs/agent-handoffs/lens-shoulder-2026-12-04.md",
+        "engine/render/CameraShoulder.h"
+      ]
     },
     "architecture": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Uses the existing view-relative collider set and presentation ECS; no simulation, input protocol or default camera change (handoff). No architecture review recorded.",
+      "evidence": [
+        "docs/agent-handoffs/lens-shoulder-initial.md",
+        "docs/agent-handoffs/lens-shoulder-2026-12-04.md"
+      ]
     },
     "native_api": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "render::CameraShoulder and CameraRigEvaluator::shoulderSweep (skill). Appended rig mode keeps numeric IDs 0-6. Exercised only by the unrecorded Mac camera_behavior run below.",
+      "evidence": [
+        "engine/render/CameraShoulder.h",
+        "skills/gameplay/aiverse-follow-camera/SKILL.md"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "skills/gameplay/aiverse-follow-camera/SKILL.md documents the LENS Shoulder rig and binding the view-relative obstacle query through CameraRigEvaluator::shoulderSweep. Skill catalog check passed on d298efd79.",
+      "evidence": [
+        "skills/gameplay/aiverse-follow-camera/SKILL.md",
+        "docs/evidence/feature-gate-skill-catalog-d298efd79.log.txt"
+      ]
     },
     "mcp": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No MCP surface verified for the shoulder mode.",
       "evidence": []
     },
     "studio": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Studio selects Shoulder on a targeted LENS rig (docs/camera-behaviors.md, LensCameraPanel.tsx). Not exercised in Studio (open item L-12).",
+      "evidence": [
+        "docs/camera-behaviors.md"
+      ]
     },
     "inspector": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Not verified.",
       "evidence": []
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "roadmap-windows-qa handoff (Camera persistence, head 5d67d61ba) reports Mac clang++ camera_behavior OK for shoulder mode, distance and negative offset after a JSON save/load. No recorded report, so not counted as pass.",
+      "evidence": [
+        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md"
+      ]
     },
     "graphs": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No graph integration implemented or verified.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No measurement.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Only the unrecorded Mac x86_64 camera_behavior run (handoff). Windows MinGW compiled other files of the batch, not this feature's runtime.",
+      "evidence": [
+        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md"
+      ]
     },
     "dependencies": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Reuses existing spatial queries and the view-relative collider set. feature-policy requires [] is unreviewed.",
       "evidence": []
     },
     "headless": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "tests/render/camera_behavior.cpp is a CPU test; run once on Mac per the handoff, not recorded.",
+      "evidence": [
+        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md"
+      ]
     },
     "examples": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "docs/camera-behaviors.md has a JSON snippet; no example project.",
       "evidence": []
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "No recorded test report (tools/agents/evidence.py) exists for this feature. The handoff ends with \"Tests not run. Combined verification follows the implementation batch at the user's request.\" roadmap-windows-qa handoff reports Mac camera_behavior OK (ECS target facing +X, immediate wall clearance fallback, shoulder save/load) without a recorded report. Open (L-11): clearance on both sides, view switching, loss of the rig target.",
+      "evidence": [
+        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Handoffs record branch, base and head SHAs, changed files, scope and open items, and state that no tests were run.",
+      "evidence": [
+        "docs/agent-handoffs/lens-shoulder-initial.md",
+        "docs/agent-handoffs/lens-shoulder-2026-12-04.md",
+        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md",
+        "docs/handoff/studio-html5/lens-shoulder-2026-12-04.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "docs/camera-behaviors.md section \"Shoulder camera\" documents the map JSON and Studio selection.",
+      "evidence": [
+        "docs/camera-behaviors.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No screenshots or web demo.",
       "evidence": []
     }
   },
