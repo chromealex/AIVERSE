@@ -18,10 +18,12 @@
     "apps/studio-web/src/workspaces.ts",
     "docs/agent-handoffs/haptic-feedback-initial.md",
     "docs/agent-handoffs/haptic-feedback-stage1.md",
+    "docs/agent-handoffs/haptic-feedback-stage2.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/enhanced-input-agent-handoff.md",
     "docs/enhanced-input.md",
+    "docs/evidence/haptic-feedback-mac-84.log.txt",
     "docs/features/haptic-feedback.json",
     "docs/game-format.md",
     "docs/haptics.md",
@@ -61,7 +63,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Shared system, data, sources, seven backends, client wiring, ops and panel are implemented. Container syntax-only checks (clang/gcc -fsyntax-only) passed for the test file, HapticsCommon/None/Linux, HapticsOps.cpp, apps/fps/client.cpp and apps/client/GameClient.cpp. No build or test has run yet: Mac job pending.",
+      "note": "Mac job 84 on 46cadf53d6: haptics 1/1 and haptics_mcp 1/1 PASS; client build (GameClient, FPS client, macOS backend) and the profile test not run yet (job 88 queued).",
       "evidence": [
         "engine/platform/Haptics.h",
         "engine/platform/haptics/HapticsCommon.cpp"
@@ -94,10 +96,10 @@
       ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "haptics_get, haptics_validate, haptics_set (saveManifest History step, expectedVersion), haptics_preview registered in Workspace and in the audit_registry baseline; tests/haptics_mcp.py written, not run yet.",
+      "status": "pass",
+      "note": "Mac job 84 on 46cadf53d6: haptics_mcp 1/1 through the built aiversemcp (fixture game: get, validate errors with paths, set + read-back + stale refusal + removal, previews); audit_registry haptics family PASS, tools/list == mcp_registry.",
       "evidence": [
-        "apps/editor/core/HapticsOps.cpp",
+        "docs/evidence/haptic-feedback-mac-84.log.txt",
         "tests/haptics_mcp.py"
       ]
     },
@@ -155,10 +157,10 @@
       ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Unit test runs the device system against a fake backend and the no-op platform backend; MCP ops are headless. Not run yet.",
+      "status": "pass",
+      "note": "haptics and haptics_mcp ran headless on the Mac (job 84); the device system ran against a fake backend and the no-op platform backend.",
       "evidence": [
-        "tests/haptics_tests.cpp"
+        "docs/evidence/haptic-feedback-mac-84.log.txt"
       ]
     },
     "examples": {
@@ -171,8 +173,9 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "haptics (tests/haptics_tests.cpp), library_enhanced_input_config (profile haptics), haptics_mcp written and registered in CMake; not run yet.",
+      "note": "Passed on the Mac at 46cadf53d6: haptics, haptics_mcp. Not run yet: library_enhanced_input_config (profile haptics), aiverse_gameplay_tests. No tools/agents/evidence.py report (no build in the container).",
       "evidence": [
+        "docs/evidence/haptic-feedback-mac-84.log.txt",
         "tests/haptics_tests.cpp",
         "tests/haptics_mcp.py",
         "tests/libraries/enhanced_input_config_tests.cpp"
@@ -183,7 +186,8 @@
       "note": "Initial and stage 1 handoffs; InputFlow area entry in docs/enhanced-input-agent-handoff.md.",
       "evidence": [
         "docs/agent-handoffs/haptic-feedback-initial.md",
-        "docs/agent-handoffs/haptic-feedback-stage1.md"
+        "docs/agent-handoffs/haptic-feedback-stage1.md",
+        "docs/agent-handoffs/haptic-feedback-stage2.md"
       ]
     },
     "documentation": {
