@@ -15,16 +15,28 @@
 
 namespace aiverse::building {
 
+// Canonical per-socket functional module state (doors, gates, operable
+// windows, sliding roof). The physical owner is SpatialWorld; this record
+// is the persisted ECS authority the owners are rebuilt from.
 struct BuildingEcsLeafState {
     std::string socketId;
     uint16_t physicalPermille=0;
     uint64_t revision=0;
     bool open=false;
     bool moving=false;
+    // Schema v2 ("building.scenes"): direction and per-command travel of the
+    // motion in progress (stepPermille 0 = scene default; both 0 at rest).
+    bool targetOpen=false;
+    uint16_t stepPermille=0;
 };
 inline void io(Archive& archive,BuildingEcsLeafState& record) {
     archive(record.socketId,record.physicalPermille,record.revision,
             record.open,record.moving);
+    if(archive.formatVersion>=2){
+        archive(record.targetOpen,record.stepPermille);
+        if(record.stepPermille>250||(!record.moving&&(record.targetOpen||record.stepPermille)))
+            archive.fail();
+    }
 }
 struct BuildingEcsWorldState {
     uint64_t sceneId=0;
@@ -40,6 +52,24 @@ inline void io(Archive& archive,BuildingEcsWorldState& state) {
     for(const auto& leaf:state.leaves)
         if(leaf.socketId.empty()||leaf.socketId.size()>128||
            leaf.physicalPermille>1000)archive.fail();
+}
+
+// Derived from the committed physical owner + session (never from render).
+inline std::vector<BuildingEcsLeafState> buildingEcsLeafRecords(
+    const BuildingDualLeafOwner& physics,const BuildingDualLeafGameSession& session){
+    std::vector<BuildingEcsLeafState> out;
+    const auto targets=physics.motionTargets();
+    for(const auto& pose:physics.poses()){
+        BuildingEcsLeafState leaf{pose.socketId,pose.physicalPermille,pose.revision,
+                                  pose.open,pose.moving};
+        if(pose.moving){
+            const auto it=targets.find(pose.socketId);
+            leaf.targetOpen=it!=targets.end()&&it->second;
+            leaf.stepPermille=session.activeStep();
+        }
+        out.push_back(std::move(leaf));
+    }
+    return out;
 }
 
 // Multiple independently placed scenes share one persistent ECS resource.
@@ -66,7 +96,10 @@ inline BuildingEcsWorldState* buildingEcsSceneState(World& world,uint64_t sceneI
 }
 inline void registerBuildingEcsSceneCollection(Simulation& sim,uint64_t fingerprint){
     if(!fingerprint)throw std::invalid_argument("Building namespace fingerprint required");
-    sim.registerPersistentResource<BuildingEcsSceneCollection>("building.scenes",1);
+    sim.registerPersistentResource<BuildingEcsSceneCollection>("building.scenes",2);
+    // v1 saves carry no motion direction/speed: both decode as 0 (at rest).
+    sim.registerPersistentResourceMigration<BuildingEcsSceneCollection>("building.scenes",1,
+        [](Archive& a,BuildingEcsSceneCollection& value){io(a,value);});
     sim.world().setResource<BuildingEcsSceneCollection>().namespaceFingerprint=fingerprint;
 }
 
@@ -121,10 +154,7 @@ public:
             auto& current=*buildingEcsSceneState(sim.world(),physics.sceneId());
             const auto poses=physics.poses();
             if(poses.size()>64)return fail("Building scene aperture budget exceeded");
-            current.leaves.clear();
-            for(const auto& pose:poses)current.leaves.push_back({
-                pose.socketId,pose.physicalPermille,pose.revision,
-                pose.open,pose.moving});
+            current.leaves=buildingEcsLeafRecords(physics,session);
             current.fixedTick=sim.tick();
             current.revision=physics.revision();
             current.graphAcknowledged=!physics.pendingGraphs();
@@ -197,10 +227,7 @@ public:
         record->fixedTick=sim.tick()+1;
         record->revision=physics_->revision();
         record->graphAcknowledged=!physics_->pendingGraphs()&&!physics_->faulted();
-        record->leaves.clear();
-        for(const auto& pose:poses)
-            record->leaves.push_back({pose.socketId,
-                pose.physicalPermille,pose.revision,pose.open,pose.moving});
+        record->leaves=buildingEcsLeafRecords(*physics_,*session_);
     }
 
     // Rebind the existing Simulation registration after rollback only

@@ -437,3 +437,39 @@ used for ownership transfer. Pending seat actions and links across the group
 boundary block parking. Use RegionReferenceAdmission for additional component
 types. Choose parkable components only when the host can pause their consumers
 and keeps a canonical position and stable identity available during dormancy.
+
+## W1.40 — ActorHost region residency (park far regions, wake ahead)
+
+World-space actor maps opt in through the rules block (`regionOwnership` alone keeps the old behaviour):
+
+```json
+{"regionOwnership":{"residency":{"radius":2,"maxTransitionsPerTick":4}}}
+```
+
+- One parser for host, MCP and Studio: `engine/world/RegionResidencyConfig.h`. MCP:
+  `world_region_residency_get`, `world_region_residency_validate {config}`,
+  `world_region_residency_set {config,expected}` (config `{enabled,radius,maxTransitionsPerTick}`).
+  Studio: World Persistence → Simulation LOD tab → Region residency. Save with the server stopped.
+- Observers are live characters (players and bots) and projectiles. The host raises the radius to
+  the largest interaction reach (weapon range, blast/flash/smoke, interaction, melee, bot loot goals
+  of 25 m) plus one region, so no observer can touch a parked object.
+- `actor.regionResidency` runs first in the tick: parked regions within the radius, or entered by
+  a live entity (spawn, drop, respawn), are woken at once with the installed plan
+  (`advanceAndWakeGroup`); regions beyond radius+1 whose members are all loot or arcade vehicles
+  without driver/riders are queued for parking in the shared `RegionLifecycleRuntime` (budgeted).
+  Requests still pending next tick were refused and are cancelled, so the queue head never blocks.
+- Loot and arcade vehicles are registered as paused (no clock): nothing changes them while no
+  observer is near, so the gameplay projection equals an all-resident run. Typed `VehicleDrive`
+  vehicles, characters and projectiles are never parked. Bomb mode is refused (round resets move
+  far vehicles).
+- Hosts without Transform call `RegionDormancyController::enableDormantAnchors()`: parking adds a
+  `RegionDormantAnchor` with the last canonical position, waking removes it, and the host position
+  reader must return it. ActorHost reconciliation keeps parked identities live.
+- Streamed collision: with `world.async`, `readyToStep` pins collision of parked regions about to
+  wake and prefetches the next wake ring and one second of travel through
+  `CollisionStream::prepareRegions(required,prefetch)`; the guarded wake admission requires
+  resident collision. Parked vehicles no longer pin collision around themselves.
+- Native saves carry the cold store. The portable authority WAL projection (`ActorPersistentSession`)
+  does not cover residency yet and refuses such a world (fails closed).
+- Test: `actor_region_residency_test` (park/save/restore, rollback, static and streamed seamless
+  drive with a bot, projection parity with an all-resident reference, no refused tick).

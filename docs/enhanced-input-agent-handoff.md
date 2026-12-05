@@ -1052,3 +1052,13 @@ Next: CTest voice cases in apps/studio-native/tests/StudioPanelInputTests.cpp (g
 cancel/unavailable, profile re-apply keeps voice); Mac job; Hospital SDK switches «Склад и очередь» voice to
 `createPanelVoice`.
 
+
+### Haptic preference in the InputFlow profile (feature/haptics-dec05)
+
+cab1353acb adds an optional `haptics` object to the user profile (`Profile::haptics`,
+`engine/platform/EnhancedInputConfig.h`; read/write keep version 1 and omit the key when unset) and
+`UserProfiles::setHaptics` / `hapticSettings`; `reset` keeps the preference. Haptic output itself is
+`engine/platform/Haptics.h` (docs/haptics.md), beside the gamepad backends. The FPS F10 window shows
+Vibration / Gamepad / Phone / strength. Profile round trip, keep-on-reset and invalid-value rejection are in
+`tests/libraries/enhanced_input_config_tests.cpp`: syntax-checked with -Werror -pedantic (gcc, clang), NOT RUN
+until the Mac job. Full stage record: docs/agent-handoffs/haptic-feedback-stage1.md.

@@ -5,6 +5,7 @@
 #include "Gamepad.h"
 #include "input/InputFlowCore.h"
 #include "engine/data/Json.h"
+#include "HapticsData.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -12,6 +13,7 @@
 #include <initializer_list>
 #include <limits>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -37,6 +39,9 @@ struct Rebind {
 };
 struct Profile {
     std::vector<Rebind> rebindings;
+    // Player haptic preference (HapticsData.h: on/off, strength, gamepad / phone). Absent = engine defaults;
+    // files without it keep loading and are written back without it.
+    std::optional<haptics::Settings> haptics = std::nullopt;
 };
 
 namespace detail {
@@ -478,7 +483,7 @@ inline Json writeAsset(const Asset& asset) {
 }
 inline bool readProfile(const Json& json,Profile& out,std::string* error=nullptr) {
     using namespace detail;
-    if(!fields(json,{"version","rebindings"},"inputProfile",error))return false;
+    if(!fields(json,{"version","rebindings","haptics"},"inputProfile",error))return false;
     std::int64_t version=0;
     if(!integer(json["version"],version,1,1,"inputProfile.version",error))return false;
     const Json& entries=json["rebindings"];
@@ -499,6 +504,11 @@ inline bool readProfile(const Json& json,Profile& out,std::string* error=nullptr
         if(!readControl(j["control"],entry.control,at+".control",error))return false;
         result.rebindings.push_back(std::move(entry));
     }
+    if(json.has("haptics")){
+        haptics::Settings h;std::string reason;
+        if(!haptics::parseSettings(json["haptics"],h,&reason))return fail(error,"inputProfile."+reason,"invalid haptics setting");
+        result.haptics=h;
+    }
     out=std::move(result);return true;
 }
 inline Json writeProfile(const Profile& profile) {
@@ -513,6 +523,7 @@ inline Json writeProfile(const Profile& profile) {
         list.push(std::move(item));
     }
     root.set("rebindings",std::move(list));
+    if(profile.haptics)root.set("haptics",haptics::writeSettings(*profile.haptics));
     return root;
 }
 inline bool applyProfile(ei::InputFlow& input,const Profile& profile,std::string* error=nullptr) {

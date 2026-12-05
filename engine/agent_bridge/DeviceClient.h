@@ -9,14 +9,17 @@
 #include "engine/pack/Sha256.h"
 #include "engine/meta/Encoding.h"
 #include "engine/markup/MarkupSession.h"
+#include <cctype>
 #include <chrono>
+#include <optional>
+#include <string_view>
 #include <mutex>
 #include <memory>
 #include <stdexcept>
 
 namespace aiverse::agent_bridge {
 class DeviceClient {
-    enum class Op { Pair, Feedback, Poll, Proposal, Receipt };
+    enum class Op { Pair, Feedback, Poll, Proposal, Receipt, Relaunch, LocalPatch };
     struct Reply {
         std::mutex lock;
         bool done=false;
@@ -24,6 +27,51 @@ class DeviceClient {
     };
 public:
     bool paired()const noexcept{return !token_.empty();}
+    // Bridge origin: the one built in (--bridge-origin), editable before pairing when the computer's LAN
+    // address changed. HTTPS only, no path; the TLS trust (Debug-only pinned CA) is unchanged.
+    const std::string& origin()const noexcept{return origin_;}
+    static bool validOrigin(std::string_view o) {
+        constexpr std::string_view scheme="https://";
+        if(o.size()<=scheme.size()||o.size()>253||o.substr(0,scheme.size())!=scheme)return false;
+        const auto rest=o.substr(scheme.size());
+        if(!std::isalnum(static_cast<unsigned char>(rest.front())))return false;
+        std::size_t colon=std::string_view::npos;
+        for(std::size_t i=0;i<rest.size();++i) {
+            const char c=rest[i];
+            if(c==':'){if(colon!=std::string_view::npos)return false;colon=i;continue;}
+            if(colon!=std::string_view::npos){if(c<'0'||c>'9')return false;continue;}
+            if(!std::isalnum(static_cast<unsigned char>(c))&&c!='.'&&c!='-')return false;
+        }
+        return colon==std::string_view::npos||(rest.size()-colon-1>=1&&rest.size()-colon-1<=5);
+    }
+    bool setOrigin(std::string o) {
+        while(!o.empty()&&(o.back()=='/'||o.back()==' '))o.pop_back();
+        if(paired()||busy()||!validOrigin(o))return false;
+        origin_=std::move(o);return true;
+    }
+    // Short code typed on the device ("ABCD-2345", case/spaces/dashes ignored) or a legacy 32-hex code.
+    static std::optional<std::string> pairingCode(std::string_view typed) {
+        if(livepatch::hexId(std::string(typed),32))return std::string(typed);
+        std::string code;
+        for(char c:typed) {
+            if(c==' '||c=='-')continue;
+            if(c>='a'&&c<='z')c=char(c-'a'+'A');
+            if(std::string_view("ABCDEFGHJKMNPQRSTUVWXYZ23456789").find(c)==std::string_view::npos)return std::nullopt;
+            code+=c;
+            if(code.size()>8)return std::nullopt;
+        }
+        if(code.size()!=8)return std::nullopt;
+        return code;
+    }
+    // One-line help shown on the device when the last request did not reach the bridge or was refused.
+    const std::string& hint()const noexcept{return hint_;}
+    // Agent's short reply sent with the current proposal (display only; not part of the authenticated envelope).
+    const std::string& proposalNote()const noexcept{return proposalNote_;}
+    // Seconds since the last feedback was accepted by the bridge (0 when none).
+    long long secondsSinceSend()const {
+        if(lastFeedback_.empty())return 0;
+        return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now()-sentAt_).count();
+    }
     bool busy()const noexcept{return bool(reply_);}
     const std::string& status()const noexcept{return status_;}
     std::size_t queued()const noexcept{return queued_;}
@@ -32,6 +80,25 @@ public:
         return proposal_?std::optional<livepatch::Kind>(proposal_->envelope.kind):std::nullopt;
     }
     std::string proposalId()const {return proposal_?proposal_->envelope.patchId:std::string{};}
+    // Stage 36: owner choices offered with this proposal ("preview", "relaunch"); empty = apply as before.
+    std::vector<std::string> proposalOptions()const {return proposal_?proposal_->options:std::vector<std::string>{};}
+    bool offers(std::string_view option)const {
+        if(!proposal_)return false;
+        for(const auto& o:proposal_->options)if(o==option)return true;
+        return false;
+    }
+    const livepatch::Envelope* proposalEnvelope()const noexcept{return proposal_?&proposal_->envelope:nullptr;}
+    const std::vector<std::uint8_t>* proposalPayload()const noexcept{return proposal_?&proposal_->payload:nullptr;}
+    // "Rebuild and check from the same tick": upload the relaunch bundle (engine/livepatch/Relaunch.h) of the
+    // current proposal; on success the terminal receipt "relaunch" (option relaunch) is queued.
+    bool uploadRelaunch(const std::string& bundle) {
+        constexpr std::size_t maxBundle=7u+4u+512u*1024u+15u*1024u*1024u;
+        if(!paired()||busy()||receiptPending()||!offers("relaunch")||bundle.empty()||bundle.size()>maxBundle)return false;
+        Json j=Json::object();j.set("patch_id",Json::string(proposal_->envelope.patchId));
+        j.set("bundle",Json::string(meta::enc::base64(reinterpret_cast<const std::uint8_t*>(bundle.data()),bundle.size())));
+        expectedPatch_=proposal_->envelope.patchId;
+        return request(Op::Relaunch,"/v1/relaunch",j);
+    }
     livepatch::Scope scope(std::uint64_t epoch)const {return {AIVERSE_BRIDGE_BUILD,AIVERSE_BRIDGE_PROJECT,session_,epoch};}
     livepatch::Result stageProposal(livepatch::Session& session,const livepatch::Barrier& barrier,livepatch::Adapter& adapter) {
         if(!proposal_||barrier.scope!=scope(barrier.scope.runtimeEpoch)||proposal_->feedback!=lastFeedback_)
@@ -39,20 +106,35 @@ public:
         ProposalVerifier verifier(*proposal_,token_);
         return session.stage(barrier,proposal_->envelope,proposal_->payload,verifier,adapter);
     }
-    void finishProposal(std::string id,std::string status) {
+    void finishProposal(std::string id,std::string status,std::string option={}) {
         proposal_.reset();proposalDescription_.clear();queuedId_.clear();queued_=0;
         // Retry terminal receipt on subsequent update; no simulation mutation
         // depends on network success. Receipt is only device-reported evidence.
         Json j=Json::object();j.set("patch_id",Json::string(std::move(id)));
         j.set("status",Json::string(std::move(status)));j.set("receipt",Json::string("Local LivePatch transaction resolved"));
+        if(!option.empty())j.set("option",Json::string(std::move(option)));
         pendingReceipt_=std::move(j);nextReceipt_={};
     }
     bool receiptPending()const noexcept{return pendingReceipt_.has_value();}
+    // Stage 36b: a patch the developer authored in MARKUP joins the bridge history (/v1/local-patch, origin local)
+    // under the last feedback sent. Queued and retried like receipts; nothing depends on network success.
+    bool recordLocalPatch(const livepatch::Envelope& e,const std::vector<std::uint8_t>& payload,std::string status) {
+        if(!paired()||lastFeedback_.empty()||payload.empty()||payload.size()>livepatch::Session::MaxPayload||
+           pendingLocal_.size()>=16||(status!="accepted"&&status!="rolled_back"&&status!="failed"))return false;
+        Json j=Json::object();
+        j.set("feedback_id",Json::string(lastFeedback_));j.set("patch_id",Json::string(e.patchId));
+        j.set("kind",Json::string(std::string(kindName(e.kind))));j.set("target",Json::string(e.target));
+        j.set("payload",Json::string(meta::enc::base64(payload.data(),payload.size())));
+        j.set("status",Json::string(std::move(status)));j.set("receipt",Json::string("Developer edit resolved in MARKUP"));
+        pendingLocal_.push_back(std::move(j));
+        return true;
+    }
     const std::string& proposalDescription()const noexcept{return proposalDescription_;}
     const std::string& lastFeedback()const noexcept{return lastFeedback_;}
-    bool pair(std::string code) {
-        if(paired()||busy()||!livepatch::hexId(code,32))return false;
-        Json j=Json::object();j.set("code",Json::string(std::move(code)));
+    bool pair(std::string typed) {
+        auto code=pairingCode(typed);
+        if(paired()||busy()||!code)return false;
+        Json j=Json::object();j.set("code",Json::string(std::move(*code)));
         j.set("build",Json::string(AIVERSE_BRIDGE_BUILD));
         j.set("project",Json::string(AIVERSE_BRIDGE_PROJECT));
         return request(Op::Pair,"/v1/pair",j);
@@ -61,7 +143,8 @@ public:
         // Drop the UI's reference only. The worker owns its result; late
         // callbacks cannot pair or mutate this replacement local session.
         reply_.reset();token_.clear();session_.clear();lastFeedback_.clear();
-        queued_=0;proposal_.reset();pendingReceipt_.reset();proposalDescription_.clear();queuedId_.clear();status_="Disconnected. New pairing requires a new development session.";
+        queued_=0;proposal_.reset();pendingReceipt_.reset();pendingLocal_.clear();proposalDescription_.clear();proposalNote_.clear();queuedId_.clear();hint_.clear();
+        status_="Disconnected. Pair again with a new code (run_bridge.py pair).";
     }
     bool send(markup::FrameKey key,std::uint64_t tick,const std::string& task,
               const std::vector<std::uint8_t>& original,const std::vector<std::uint8_t>& marked) {
@@ -88,7 +171,7 @@ public:
         return request(Op::Feedback,"/v1/feedback",j);
     }
     void forgetFrame() {
-        sentKey_={};sentTick_=0;queued_=0;queuedId_.clear();proposal_.reset();proposalDescription_.clear();
+        sentKey_={};sentTick_=0;queued_=0;queuedId_.clear();proposal_.reset();proposalDescription_.clear();proposalNote_.clear();
     }
     bool fetchProposal(markup::FrameKey key,std::optional<std::uint64_t> tick) {
         if(!paired()||busy()||receiptPending()||queuedId_.empty()||!sameFeedback(key,tick))return false;
@@ -98,7 +181,7 @@ public:
     }
     void update(markup::FrameKey current,std::optional<std::uint64_t> tick) {
         if(!sameFeedback(current,tick)) {
-            proposal_.reset();proposalDescription_.clear();queued_=0;queuedId_.clear();
+            proposal_.reset();proposalDescription_.clear();proposalNote_.clear();queued_=0;queuedId_.clear();
         }
         if(reply_) {
             pack::HttpReply r;
@@ -109,9 +192,10 @@ public:
             }
             reply_.reset();
             if(r.status!=200) {
-                status_="Bridge request refused or unavailable.";
+                explainFailure(r);
                 // Session may have expired/revoked; user explicitly disconnects.
             }else try{
+                hint_.clear();
                 const Json result=Json::parse(r.body);
                 if(op_==Op::Pair) {
                     const auto id=result.getStr("session"),token=result.getStr("device_token");
@@ -119,14 +203,25 @@ public:
                        result.getStr("build")!=AIVERSE_BRIDGE_BUILD||
                        result.getStr("project")!=AIVERSE_BRIDGE_PROJECT||
                        result.getInt("expires",0)<=0)throw std::runtime_error("scope");
-                    session_=id;token_=token;status_="Paired with development session.";
+                    session_=id;token_=token;status_="Paired. Mark the frame, write what is wrong, then Send to Agent.";
                 } else if(op_==Op::Feedback) {
                     if(result.getStr("feedback_id")!=expectedFeedback_)throw std::runtime_error("receipt");
-                    lastFeedback_=expectedFeedback_;status_="Feedback received by bridge. Agent must read it.";
+                    lastFeedback_=expectedFeedback_;sentAt_=std::chrono::steady_clock::now();
+                    status_="Sent to the agent. Waiting for its reply (proposals appear here).";
                 } else if(op_==Op::Receipt) {
                     if(!pendingReceipt_||result.getStr("patch_id")!=pendingReceipt_->getStr("patch_id")||
                        result.getStr("status")!=pendingReceipt_->getStr("status"))throw std::runtime_error("receipt");
-                    pendingReceipt_.reset();status_="Local result reported to bridge.";
+                    status_="Result \""+pendingReceipt_->getStr("status")+"\" recorded on the bridge; the agent can see it.";
+                    pendingReceipt_.reset();
+                } else if(op_==Op::LocalPatch) {
+                    if(pendingLocal_.empty()||result.getStr("patch_id")!=pendingLocal_.front().getStr("patch_id"))
+                        throw std::runtime_error("local patch");
+                    pendingLocal_.erase(pendingLocal_.begin());status_="Developer edit recorded in bridge history.";
+                } else if(op_==Op::Relaunch) {
+                    if(!proposal_||result.getStr("patch_id")!=expectedPatch_||proposal_->envelope.patchId!=expectedPatch_)
+                        throw std::runtime_error("relaunch");
+                    finishProposal(expectedPatch_,"relaunch","relaunch");
+                    status_="Relaunch bundle uploaded. The agent rebuilds and redeploys; the new build resumes paused at this tick.";
                 } else if(op_==Op::Poll) {
                     if(!result.isArray()||result.size()>128)throw std::runtime_error("queue");
                     queued_=0;queuedId_.clear();
@@ -162,14 +257,24 @@ public:
                     const auto expires=result.getInt("expires",0);
                     const auto now=std::time(nullptr);
                     if(expires<=0||now<=0)throw std::runtime_error("clock");
+                    std::vector<std::string> options;
+                    if(!result["options"].isNull()) {
+                        if(!result["options"].isArray()||result["options"].size()>2)throw std::runtime_error("options");
+                        for(const auto& o:result["options"].items())options.push_back(o.str());
+                        if(!validOptions(options))throw std::runtime_error("options");
+                    }
                     AuthenticatedProposal p{
                         {this->scope(current.epoch),expectedPatch_,env.getStr("payloadSha256"),
                          0,*tick,*kind,env.getStr("target")},
-                        lastFeedback_,result.getStr("mac"),std::uint64_t(expires),std::move(*bytes)};
+                        lastFeedback_,result.getStr("mac"),std::uint64_t(expires),std::move(*bytes),std::move(options)};
                     if(!verifyProposal(p,token_,std::uint64_t(now)))throw std::runtime_error("authentication");
-                    proposalDescription_=std::string(kindName(*kind))+" / "+p.envelope.target;
+                    proposalNote_.clear();
+                    for(char c:result.getStr("note").substr(0,1024))
+                        proposalNote_+=(static_cast<unsigned char>(c)<32&&c!='\n')?' ':c;
+                    proposalDescription_=std::string(kindName(*kind))+" / "+p.envelope.target+
+                        (p.options.empty()?std::string():" (choose: check now / rebuild from this tick)");
                     proposal_=std::move(p);
-                    status_="Authenticated proposal ready for local preview.";
+                    status_="Agent proposal received: preview it, then accept or roll back.";
                 }
             }catch(...) {status_="Invalid bridge reply; no changes applied.";}
         }
@@ -177,6 +282,11 @@ public:
         if(paired()&&pendingReceipt_&&!busy()&&now>=nextReceipt_) {
             nextReceipt_=now+std::chrono::seconds(5);
             request(Op::Receipt,"/v1/receipt",*pendingReceipt_);
+            return;
+        }
+        if(paired()&&!pendingLocal_.empty()&&!busy()&&now>=nextLocal_) {
+            nextLocal_=now+std::chrono::seconds(5);
+            request(Op::LocalPatch,"/v1/local-patch",pendingLocal_.front());
             return;
         }
         if(paired()&&sameFeedback(current,tick)&&!lastFeedback_.empty()&&!busy()&&!pendingReceipt_&&!proposal_&&now>=nextPoll_) {
@@ -191,10 +301,10 @@ private:
     bool request(Op op,const char* route,const Json& data) {
         if(busy())return false;
         pack::HttpCall call;
-        call.method="POST";call.url=std::string(AIVERSE_BRIDGE_ORIGIN)+route;
+        call.method="POST";call.url=origin_+route;
         call.headers.emplace_back("Content-Type","application/json");
         if(op!=Op::Pair)call.headers.emplace_back("Authorization","Bearer "+token_);
-        call.body=data.dump(-1);call.timeoutMs=15000;
+        call.body=data.dump(-1);call.timeoutMs=op==Op::Relaunch?120000:15000;
         call.forbidRedirects=true;call.maxReplyBytes=op==Op::Proposal?24u*1024u*1024u:2u*1024u*1024u;
         auto slot=std::make_shared<Reply>();
         if(!pack::httpRequest(call,[slot](pack::HttpReply result){
@@ -205,7 +315,35 @@ private:
         if(op!=Op::Poll)status_="Sending request...";
         return true;
     }
+    void explainFailure(const pack::HttpReply& r) {
+        const std::string e=r.error;
+        const auto has=[&](const char* w){return e.find(w)!=std::string::npos;};
+        if(r.status==0&&(has("ertif")||has("SSL")||has("TLS")||has("trust")||has("andshake")||has("CertPath"))) {
+            status_="Certificate refused by the device.";
+            hint_="This build does not trust the bridge certificate. Rebuild the Debug app with run_bridge.py build-args "
+                  "(it pins this computer's local CA), or restart the bridge if its certificate was regenerated.";
+        } else if(r.status==0) {
+            status_=r.timeout?"Bridge did not answer in time.":"Cannot reach the bridge.";
+            hint_="Check: the bridge is running on the computer (start-bridge) and the computer is awake; the phone is on the "
+                  "same Wi-Fi/LAN (not mobile data, guest Wi-Fi, a network with client isolation or a VPN); the address "
+                  +origin_+" is the computer's current one; its firewall allows that port.";
+        } else if(r.status==429) {
+            status_="Too many attempts; the bridge asks to wait.";
+            hint_="Wait a few minutes, then try again with a new code (run_bridge.py pair).";
+        } else if(op_==Op::Pair) {
+            status_="Pairing refused.";
+            hint_="The code is wrong, expired (5 minutes) or already used, or this app was built for another engine "
+                  "build/project. Get a new code with run_bridge.py pair; rebuild with run_bridge.py build-args if it persists.";
+        } else if(r.status==413) {
+            status_="Too large for the bridge.";hint_="Use fewer or smaller marks/images.";
+        } else {
+            status_="Bridge refused the request.";
+            hint_="The development session may have expired or the bridge restarted: Disconnect and pair again.";
+        }
+    }
     Op op_=Op::Pair;
+    std::string origin_=AIVERSE_BRIDGE_ORIGIN,hint_,proposalNote_;
+    std::chrono::steady_clock::time_point sentAt_{};
     std::shared_ptr<Reply> reply_;
     std::string session_,token_,status_="Not paired.",expectedFeedback_,lastFeedback_;
     std::size_t queued_=0;
@@ -214,6 +352,8 @@ private:
     std::string queuedId_,expectedPatch_,proposalDescription_;
     std::optional<AuthenticatedProposal> proposal_;
     std::optional<Json> pendingReceipt_;
+    std::vector<Json> pendingLocal_;
+    std::chrono::steady_clock::time_point nextLocal_{};
     std::chrono::steady_clock::time_point nextReceipt_{};
     std::chrono::steady_clock::time_point nextPoll_{};
 };

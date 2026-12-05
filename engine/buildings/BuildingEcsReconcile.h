@@ -67,6 +67,9 @@ inline bool restoreBuildingEcsLeafScene(
     // original opening, or old remote nav cells could remain stale.
     auto fullTravel=[](const world::Bounds& original){
         auto expanded=original;
+        // Operable window sashes rise by their own height (conservative
+        // for horizontal leaves: navigation tiles are keyed by X/Z).
+        expanded.max.y+=original.max.y-original.min.y;
         const Fixed dx=original.max.x-original.min.x;
         const Fixed dz=original.max.z-original.min.z;
         if(dx>=dz){
@@ -119,6 +122,7 @@ inline bool restoreBuildingEcsLeafScene(
     for(auto& leaf:state->leaves){
         leaf.revision=newRevision;
         leaf.moving=false;
+        leaf.targetOpen=false;leaf.stepPermille=0;
     }
     if(!runtime.rebindAfterRestore(freshSession,freshPhysics,spatial,
                                    freshGraphs,error)){

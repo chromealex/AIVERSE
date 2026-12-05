@@ -45,6 +45,33 @@ couldn't be compiled are listed in the commit message as unverified.
 - A compiler cache such as `ccache` may be enabled through `CMAKE_C_COMPILER_LAUNCHER` and `CMAKE_CXX_COMPILER_LAUNCHER` when installed. Put its cache on the designated external drive and verify it is actually used. It supplements the retained CMake objects; never rely on cache hits as test evidence.
 - Disable unrelated `AIVERSE_BUILD_*` options only in a dedicated focused-build tree. Keep required consumers and tests enabled for the verification being claimed. `./run-tests.sh --quick --build-dir $BUILD_ROOT/<branch>/all-tests` on the exact merged tree remains mandatory before `main`; focused builds and filtered CTest do not replace it.
 
+### Build memory (all agents, 2026-12-05)
+
+Compiler memory is a per-unit cost: keep each translation unit small at the source. Do not limit
+parallelism to work around a heavy header (owner decision 2026-12-05: builds keep the `-j` they ask for).
+
+- **Measure** with `tools/buildmem/tu_memory.py`. As compiler launcher it logs peak RSS / CPU per object
+  (`-DCMAKE_CXX_COMPILER_LAUNCHER="python3;<repo>/tools/buildmem/tu_memory.py;launch;--log;<file>;--"`, same
+  for C / OBJC / OBJCXX, or the `CMAKE_<LANG>_COMPILER_LAUNCHER` environment variables at first configure);
+  `report` lists the heaviest units, `trace` reruns them with clang `-ftime-trace`, `variants` compares flag
+  sets. `tools/buildmem/header_cost.py` prices every direct include of a header with a real unit's flags.
+- **Heavy headers.** A header included by many units must not include the headers of the members it only
+  stores. Hold such members through `aiverse::Indirect<T>` (`engine/core/Indirect.h`: one heap-owned T,
+  constructed and destroyed in member order like a plain member), forward-declare T, define the owner's
+  constructor / destructor and any accessor that touches T out of line, and let each .cpp include only the
+  part headers it uses. Value types of an API that otherwise forces a big include go to a small header
+  (`GameViewTypes.h`, `TextureGraphResidentOptions.h`, `FieldSceneLayer.h`). `GameClient.h` and `GameView.h`
+  follow this; `GameClientMembers.h` / `GameViewParts.h` bundle the parts for the implementation units.
+  Do not add a heavy include back to them: include it in the .cpp that needs it.
+- **Debug info.** CMake `AIVERSE_DEBUG_INFO` (empty = compiler default `-g`, `full`, `limited`, `lines`,
+  `none`) sets the Debug / RelWithDebInfo debug-info level; code generation does not change. `./run-tests.sh`
+  builds with `lines` (file:line backtraces); `--debug-info full` for a debugger session. Changing it rebuilds
+  the tree once.
+- Measured on the owner's Mac (Apple clang 17, Debug, run-tests configuration) before this work: median unit
+  0.27 GiB, but every unit including `apps/client/GameClient.h` peaked at 2.9-4.0 GiB (12 MB preprocessed,
+  front end dominated) and every unit including `engine/view/game/GameView.h` at 1.5-2.2 GiB. Current numbers:
+  `docs/agent-handoffs/build-memory-*.md`.
+
 ### HTML5 fast startup
 
 Use staged loading by default for HTML5 exports. Keep the bootstrap limited to the runtime and assets required to interact with the first screen. For a game with a lobby, open the menu first, fetch shared gameplay assets during matchmaking and fetch the selected map once its identity is known. For direct-to-scene exports, start with the initial playable scene and defer unrelated scenes and optional content.

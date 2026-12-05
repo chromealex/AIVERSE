@@ -104,10 +104,11 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Workload to measure: 2000-tick determinism run in prestige_layers (cubic income adds, periodic prestiges). Ops are integer math on 18-digit mantissas; prestige allocates a state copy (atomicity), add/set allocate only for new keys. No timing measured yet.",
+      "status": "pass",
+      "note": "Workload: the whole prestige_layers test binary, which includes the 2000-tick determinism run (cubic income adds, periodic prestiges), five timed runs in Mac job 52 on 5fae97c92 (main f723e550b plus handoffs only), macOS arm64, Metal, Release: 0.03-0.06 s wall, 0.02-0.03 s user per run. This is an upper bound for the whole suite, not a per-tick profile. Ops are integer math on 18-digit mantissas; prestige allocates a state copy, add/set allocate only for new keys.",
       "evidence": [
-        "tests/libraries/prestige_tests.cpp"
+        "tests/libraries/prestige_tests.cpp",
+        "docs/evidence/roadmap-small-dec05-mac.log.txt"
       ]
     },
     "platforms": {
@@ -141,12 +142,13 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Passed on the Mac on 6d2b82fd5 (strategy_libraries, prestige_layers, meta_liveops 3/3; idle_numbers_mcp 1/1; see the scrubbed log), but no tools/agents/evidence.py report exists because builds cannot run in the container; the gate requires that report for PASS.",
+      "note": "Passed on the Mac on 6d2b82fd5 (strategy_libraries, prestige_layers, meta_liveops 3/3; idle_numbers_mcp 1/1) and prestige_layers again in Mac job 52 on 5fae97c92 (main f723e550b plus handoffs only), macOS arm64, Metal, Release. No tools/agents/evidence.py report exists because builds cannot run in the container; the gate requires that report for PASS.",
       "evidence": [
         "docs/evidence/idle-numbers-prestige-mac.log.txt",
         "tests/libraries/strategy_tests.cpp",
         "tests/libraries/prestige_tests.cpp",
-        "tests/idle_numbers_mcp.py"
+        "tests/idle_numbers_mcp.py",
+        "docs/evidence/roadmap-small-dec05-mac.log.txt"
       ]
     },
     "handoff": {

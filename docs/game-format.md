@@ -2152,7 +2152,7 @@ colours per cell kind, plateaus with sharp cliff walls, ramps, soft colour trans
 "terrain": {
   "layers": [                                   // up to 4 tiling splat layers (world-space, mipmapped, wrap)
     {"id": "snow",  "texture": "textures/terrain/snow_repeat.png", "normal": "textures/terrain/snow_n_repeat.png", "scale": 6, "tint": [1, 1, 1]},
-    {"id": "earth", "texture": "textures/terrain/earth_repeat.png", "scale": 4}
+    {"id": "earth", "texture": "textures/terrain/earth_repeat.png", "scale": 4, "stochastic": true}
   ],
   "cells": {"grass": {"layer": "snow", "color": [0.9, 0.93, 0.97]},  // layer id, or {layer, color (vertex colour override)}
             "sand": "earth", "ramp": "earth", "rock": "earth", "blocked": "earth", "lakebed": "earth", "shallows": "earth", "dug": "earth"},
@@ -2166,7 +2166,7 @@ colours per cell kind, plateaus with sharp cliff walls, ramps, soft colour trans
 
 | key | meaning |
 |---|---|
-| `layers` | splat layers (≤ 4): `texture` albedo (sRGB), optional `normal` (tangent-space, +Y up), `scale` world units per repeat, `tint`. Loaded with `TextureCache::resolve(path, …, tiling)`: **never taken from an atlas page** (name them `*_repeat.png` so the packer skips them too) |
+| `layers` | splat layers (≤ 4): `texture` albedo (sRGB), optional `normal` (tangent-space, +Y up), `scale` world units per repeat, `tint`, `stochastic` (default false: on the High tier the layer is sampled through the shared sub-tile stochastic lattice, `engine/render/StochasticTileSampling.h`, so sediment / gravel / sand maps show no tile period at any distance; contrast is kept; Medium / Low unchanged; MCP `terrain_layer_tiling`). Loaded with `TextureCache::resolve(path, …, tiling)`: **never taken from an atlas page** (name them `*_repeat.png` so the packer skips them too) |
 | `cells` | cell kind → layer id or index; kinds: `grass` (.), `sand` (, no-build), `ramp` (/), `rock` (R), `blocked` (#), `lakebed` (~), `shallows` (=), `dug` (diggable rock floor). `color` overrides the vertex colour of the kind on every tier |
 | `cliff` | texture on cliff walls and steep slopes (Medium: one projection, High: triplanar + normal map) |
 | `water.mode` | `sheet` = one plane under the whole map (classic, default for cliff-level maps), `bodies` = each connected water area gets its own surface just below its lowest shore (lakes on plateaus, valleys of heightfield maps; default for heightfield maps), `auto` |
@@ -3078,6 +3078,12 @@ Set `types.<type>.constructionLoop` in audio.json to a sound name. A visible con
 To put a unit shortcut beside the minimap, set `"selectionShortcut":{"type":"builder","label":"@hud.builder","image":"icons/builder.png","hotkey":"F5"}` in game.json. Only the type is required. Alternatively use `{"idleWorker":true}` to select an own worker with an empty order queue; combine both keys to restrict the worker type. Clicking or pressing the optional hotkey a second time with that unit selected centers the camera. Custom HUDs can bind `selectionShortcuts[]` and call `act(a.id)`.
 
 The game.json camera block accepts a shakes array. For example, `"shakes":[{"event":"unit_died","type":"fortress","amplitude":0.6,"frequency":10,"duration":0.5,"radius":30}]`. Events use view-script names. An ability event may filter by ability ID. The radius uses horizontal distance from the camera focus to the event.
+
+**Haptic feedback.** game.json `"haptics"` holds vibration effects (intensity / sharpness envelopes) and rules
+that play them from physics contacts, vehicle telemetry, PHYSIS quakes, damage, shots and sim events by name
+(`{"event": "hit", "effect": "impact", "who": "target", "magnitude": "fixed", "min": 0, "max": 40}`).
+Gamepads, phones and the web Gamepad / Vibration APIs; presentation only. Format, events and backends:
+[docs/haptics.md](haptics.md). MCP: `haptics_get`, `haptics_validate`, `haptics_set`, `haptics_preview`.
 
 ### Mouse cursors
 

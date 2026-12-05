@@ -11,7 +11,7 @@
 #include <cstdlib>
 #include "../../game/GameCore.h"
 #include "engine/world/nereid/NereidSphereSwell.h"
-#include "GameView.h"
+#include "GameViewParts.h"
 #include "engine/world/TerraWeavePlanetSnowSurface.h"
 #include "engine/view/View.h"
 
@@ -32,23 +32,23 @@ uint32_t ringColor(const SceneObject& o) { return o.selected ? (o.owner == 0 ? r
 void GameView::setWorld(const Json& map) {
     planetSnowSurface_.reset();planetSnowQuarantined_=false;
     planetDetailBaseline_.clear();
-    fog_.setBlur({});
+    fog_->setBlur({});
     PlanetWorld w = loadPlanetWorld(map, &warnings_);
     loadPlanetDetailFiles(w, map, read_, &warnings_);
     discardPendingSurfaceLease();framePublication_.invalidate();
-    if(dev_)planetFlora_.setAuthoredSpecies(*dev_,w.forestManifest,read_);
-    planets_.setWorld(w);
+    if(dev_)planetFlora_->setAuthoredSpecies(*dev_,w.forestManifest,read_);
+    planets_->setWorld(w);
     planetVision_.clear();
     rebuildPlanetFlora();
-    if (!planets_.active()) return;
-    planetCam_.reset(planets_.world(), w.start, planets_.surface(w.start), 0);
+    if (!planets_->active()) return;
+    planetCam_.reset(planets_->world(), w.start, planets_->surface(w.start), 0);
 }
 
 void GameView::rebuildPlanetFlora() {
     if (!dev_) return;
     std::vector<const PlanetSurface*> surfaces;
-    for (size_t i = 0; i < planets_.world().bodies.size(); ++i) surfaces.push_back(planets_.surface(int(i)));
-    planetFlora_.setWorld(*dev_, planets_.world(), surfaces);
+    for (size_t i = 0; i < planets_->world().bodies.size(); ++i) surfaces.push_back(planets_->surface(int(i)));
+    planetFlora_->setWorld(*dev_, planets_->world(), surfaces);
 }
 
 void GameView::updateWorld(const Json& map) {
@@ -56,7 +56,7 @@ void GameView::updateWorld(const Json& map) {
         throw std::logic_error("Planet snow surface requires explicit retirement before editor updates");
     PlanetWorld w = loadPlanetWorld(map);
     loadPlanetDetailFiles(w, map, read_, nullptr);
-    const PlanetWorld& cur = planets_.world();
+    const PlanetWorld& cur = planets_->world();
     bool same = w.bodies.size() == cur.bodies.size() && !w.empty() &&
         w.forestManifest.dump(0)==cur.forestManifest.dump(0);
     for (size_t i = 0; same && i < w.bodies.size(); ++i) {
@@ -71,24 +71,24 @@ void GameView::updateWorld(const Json& map) {
         const float3 dir = planetCam_.dir();
         const float dist = planetCam_.distance;
         setWorld(map);
-        if (planets_.active() && body < int(planets_.world().bodies.size())) { // keep the view while editing
-            planetCam_.reset(planets_.world(), body, planets_.surface(body), planetSeconds_, dir);
+        if (planets_->active() && body < int(planets_->world().bodies.size())) { // keep the view while editing
+            planetCam_.reset(planets_->world(), body, planets_->surface(body), planetSeconds_, dir);
             planetCam_.distance = dist;
         }
         return;
     }
     for (size_t i = 0; i < w.bodies.size(); ++i) {
         if (!w.bodies[i].surface()) continue;
-        planets_.updateFlags(int(i), w.bodies[i].flags);
-        planets_.updateHeights(int(i), w.bodies[i].corners);
-        if (!w.bodies[i].detail.empty() && w.bodies[i].detail != cur.bodies[i].detail && planets_.detailScale(int(i)) &&
-            !planets_.updateDetail(int(i), w.bodies[i].detail)) { // drawn at another scale (tier cap): rebuild the body
+        planets_->updateFlags(int(i), w.bodies[i].flags);
+        planets_->updateHeights(int(i), w.bodies[i].corners);
+        if (!w.bodies[i].detail.empty() && w.bodies[i].detail != cur.bodies[i].detail && planets_->detailScale(int(i)) &&
+            !planets_->updateDetail(int(i), w.bodies[i].detail)) { // drawn at another scale (tier cap): rebuild the body
             const int body = planetCam_.body();
             const float3 dir = planetCam_.dir();
             const float dist = planetCam_.distance;
             setWorld(map);
-            if (planets_.active() && body < int(planets_.world().bodies.size())) {
-                planetCam_.reset(planets_.world(), body, planets_.surface(body), planetSeconds_, dir);
+            if (planets_->active() && body < int(planets_->world().bodies.size())) {
+                planetCam_.reset(planets_->world(), body, planets_->surface(body), planetSeconds_, dir);
                 planetCam_.distance = dist;
             }
             return;
@@ -101,24 +101,24 @@ void GameView::setSimWorld(std::shared_ptr<const Surface> surf, const MapGrid& g
     planetSnowSurface_.reset();planetSnowQuarantined_=false;
     if (surf) { // fog blur over the cube-sphere neighbourhood (across face seams, never into other bodies / void cells)
         auto blur = std::make_shared<PlanetFieldBlur>(surf);
-        fog_.setBlur([blur](std::vector<uint8_t>& f, int radius) { (*blur)(f, radius); });
-    } else fog_.setBlur({});
+        fog_->setBlur([blur](std::vector<uint8_t>& f, int radius) { (*blur)(f, radius); });
+    } else fog_->setBlur({});
     PlanetWorld visual = loadPlanetWorld(map, &warnings_);
     loadPlanetDetailFiles(visual, map, read_, &warnings_);
     PlanetWorld w = planetWorldFromSim(std::move(surf), grid.flags, visual);
     applyLiveSeaLevels(w,grid);
     discardPendingSurfaceLease();framePublication_.invalidate();
-    if(dev_)planetFlora_.setAuthoredSpecies(*dev_,w.forestManifest,read_);
+    if(dev_)planetFlora_->setAuthoredSpecies(*dev_,w.forestManifest,read_);
     planetDetailBaseline_.clear();planetDetailBaseline_.resize(w.bodies.size());
     for(size_t i=0;i<w.bodies.size();++i){
         const auto& body=w.bodies[i];
         if(!body.detail.empty())planetDetailBaseline_[i]={body.corners,body.detail,body.detailK};
     }
-    planets_.setWorld(w);
+    planets_->setWorld(w);
     planetVision_.clear();
     rebuildPlanetFlora();
-    if (!planets_.active()) return;
-    planetCam_.reset(planets_.world(), w.start, planets_.surface(w.start), 0);
+    if (!planets_->active()) return;
+    planetCam_.reset(planets_->world(), w.start, planets_->surface(w.start), 0);
 }
 
 bool GameView::bindPlanetSnowSurface(const MapGrid& grid,
@@ -127,7 +127,7 @@ bool GameView::bindPlanetSnowSurface(const MapGrid& grid,
     // Native collision may already have published this attempt. Never
     // resume drawing a previous surface after any failed bind.
     planetSnowQuarantined_=true;
-    const auto& current=planets_.world();
+    const auto& current=planets_->world();
     if(!dev_||!grid.surf||!current.sim||!exclusive||!exclusive()||
        current.sim->tab!=grid.surf->tab)return false;
     const auto geometry=snow?snow->geometry:grid.surf;
@@ -147,11 +147,11 @@ bool GameView::bindPlanetSnowSurface(const MapGrid& grid,
         const auto first=geometry->corners.begin()+b.cornerBase;
         if((!std::equal(first,first+count,current.bodies[i].corners.begin())||
             (fine&&fine->cells(int(i))))&&
-           (planets_.detailScale(int(i))!=0||planets_.caveSurfaceCutEpoch(int(i))!=0||
+           (planets_->detailScale(int(i))!=0||planets_->caveSurfaceCutEpoch(int(i))!=0||
             (i<planetDetailBaseline_.size()&&planetDetailBaseline_[i].scale>0)))
             return false;
     }
-    if(geometry!=current.sim||!planets_.fineSnowMeshMatches(fine,grid.surf)){
+    if(geometry!=current.sim||!planets_->fineSnowMeshMatches(fine,grid.surf)){
         if(!dev_->waitForResourceIdle()||!exclusive())return false;
         discardPendingSurfaceLease();framePublication_.invalidate();
     }
@@ -159,10 +159,10 @@ bool GameView::bindPlanetSnowSurface(const MapGrid& grid,
     // allow a later draw using a mixed terrain/collision publication.
     if(!syncPlanetGeometry(grid,geometry)||!exclusive())return false;
     // A same-Surface sea/flag synchronization can invalidate leaf attributes.
-    if(!planets_.fineSnowMeshMatches(fine,grid.surf)){
+    if(!planets_->fineSnowMeshMatches(fine,grid.surf)){
         discardPendingSurfaceLease();framePublication_.invalidate();
     }
-    if(!planets_.bindFineSnowMesh(fine,grid.surf,exclusive)||!exclusive())return false;
+    if(!planets_->bindFineSnowMesh(fine,grid.surf,exclusive)||!exclusive())return false;
     planetSnowSurface_=std::move(snow);
     planetSnowQuarantined_=false;
     return true;
@@ -174,10 +174,10 @@ bool GameView::syncSimPlanetTerrain(const MapGrid& grid){
         // Native host has to rebind after substrate changes/rollback; a
         // regular GameView::draw must not silently overwrite the snow top.
         if(planetSnowSurface_->substrate!=grid.surf||
-           planetSnowSurface_->geometry!=planets_.world().sim||
-           !planets_.fineSnowMeshMatches(planetSnowSurface_->fine,grid.surf)||
+           planetSnowSurface_->geometry!=planets_->world().sim||
+           !planets_->fineSnowMeshMatches(planetSnowSurface_->fine,grid.surf)||
            !syncPlanetGeometry(grid,planetSnowSurface_->geometry)||
-           !planets_.fineSnowMeshMatches(planetSnowSurface_->fine,grid.surf)){
+           !planets_->fineSnowMeshMatches(planetSnowSurface_->fine,grid.surf)){
             planetSnowQuarantined_=true;return false;
         }
         return true;
@@ -186,7 +186,7 @@ bool GameView::syncSimPlanetTerrain(const MapGrid& grid){
 }
 
 bool GameView::syncPlanetGeometry(const MapGrid& grid,std::shared_ptr<const Surface> geometry){
-    const auto& current=planets_.world();
+    const auto& current=planets_->world();
     if(!current.sim)return true; // editor world has its own explicit update path
     if(!grid.surf||!geometry||!dev_||geometry->tab!=grid.surf->tab||
        grid.surf->tab!=current.sim->tab)return false;
@@ -213,19 +213,19 @@ bool GameView::syncPlanetGeometry(const MapGrid& grid,std::shared_ptr<const Surf
         }
     }
     if(rebuild){
-        planets_.setWorld(next);planetVision_.clear();
+        planets_->setWorld(next);planetVision_.clear();
     }else{
         for(size_t i=0;i<next.bodies.size();++i){
             if(!next.bodies[i].surface())continue;
-            planets_.updateSeaLevel(int(i),next.bodies[i].seaLevel);
+            planets_->updateSeaLevel(int(i),next.bodies[i].seaLevel);
             if(next.bodies[i].corners!=current.bodies[i].corners)
-                planets_.updateHeights(int(i),next.bodies[i].corners);
-            planets_.updateFlags(int(i),next.bodies[i].flags);
+                planets_->updateHeights(int(i),next.bodies[i].corners);
+            planets_->updateFlags(int(i),next.bodies[i].flags);
         }
-        planets_.bindSimSurface(std::move(geometry));
+        planets_->bindSimSurface(std::move(geometry));
     }
     rebuildPlanetFlora(); // existing cosmetic scatter owner; not rooted ECS lifecycle
-    planetCam_.update(planets_.world(),planets_.surface(planetCam_.body()),planetSeconds_,0);
+    planetCam_.update(planets_->world(),planets_->surface(planetCam_.body()),planetSeconds_,0);
     pframe_=planetCam_.frame();
     return true;
 }
@@ -237,20 +237,20 @@ bool GameView::simToBody(float3 sim, int& body, float3& local) {
 }
 
 bool GameView::facePoint(int body, int face, float x, float y, float3& local) const {
-    const PlanetSurface* s = planets_.surface(body);
+    const PlanetSurface* s = planets_->surface(body);
     if (!s || face < 0 || face > 5) return false;
     local = s->surfacePoint(s->dirFromFace(face, x, y));
     return true;
 }
 
 mat4 GameView::planetFxSpace() const {
-    return pframe_.matrix() * mat4::translate(planets_.world().center(planetCam_.body(), planetSeconds_));
+    return pframe_.matrix() * mat4::translate(planets_->world().center(planetCam_.body(), planetSeconds_));
 }
 
 bool GameView::planetFxPlace(float3 sim, float lift, float3& out, float3& up) const {
     int body; float3 local;
     if (!simToBody(sim, body, local) || body != planetCam_.body()) return false;
-    const PlanetSurface* s = planets_.surface(body);
+    const PlanetSurface* s = planets_->surface(body);
     up = normalize(local);
     if (!s || lift < -1e8f) { out = local; return true; }
     const float3 ground = s->surfacePoint(up);
@@ -260,32 +260,32 @@ bool GameView::planetFxPlace(float3 sim, float lift, float3& out, float3& up) co
 }
 
 float GameView::planetFxAltitude(float3 local) const {
-    const PlanetSurface* s = planets_.surface(planetCam_.body());
+    const PlanetSurface* s = planets_->surface(planetCam_.body());
     if (!s) return 1e9f;
     const float l = length(local);
     return l - (s->radius() + s->heightAt(local * (1.0f / std::max(l, 1e-6f))));
 }
 
 float3 GameView::bodyToView(int body, float3 local) const {
-    return pframe_.toView(planets_.world().center(body, planetSeconds_) + local);
+    return pframe_.toView(planets_->world().center(body, planetSeconds_) + local);
 }
 
 const Camera& GameView::updatePlanetCamera(double seconds, float dt, int viewH) {
     (void)viewH;
     planetSeconds_ = seconds;
     const int b = planetCam_.body();
-    planetCam_.update(planets_.world(), planets_.surface(b), seconds, dt);
+    planetCam_.update(planets_->world(), planets_->surface(b), seconds, dt);
     pframe_ = planetCam_.frame();
     return planetCam_.camera();
 }
 
 bool GameView::pickPlanet(const Camera& cam, float sx, float sy, float w, float h, int& body, float3& local) const {
     float3 o, d;
-    if (!planets_.active() || !cam.screenRay(sx, sy, w, h, o, d)) return false;
+    if (!planets_->active() || !cam.screenRay(sx, sy, w, h, o, d)) return false;
     float best = 1e30f;
-    const PlanetWorld& W = planets_.world();
+    const PlanetWorld& W = planets_->world();
     for (size_t i = 0; i < W.bodies.size(); ++i) {
-        const PlanetSurface* s = planets_.surface(int(i));
+        const PlanetSurface* s = planets_->surface(int(i));
         if (!s) continue;
         const float3 c = bodyToView(int(i), {0, 0, 0});
         // body-local ray (world orientation)
@@ -303,11 +303,11 @@ bool GameView::placeObject(const SceneObject& o, int& body, float3& ground, floa
     lift = 0;
     if (o.body < 0) return false;
     body = o.body; local = o.pos;
-    const PlanetSurface* s = planets_.surface(body);
+    const PlanetSurface* s = planets_->surface(body);
     if (!s) return false;
     up = normalize(local);
     ground = s->surfacePoint(up);
-    const float sea = planets_.world().bodies[size_t(body)].seaLevel;
+    const float sea = planets_->world().bodies[size_t(body)].seaLevel;
     if (sea > -1e8f && o.navalSwell != 0) {
         // A large trough must not be treated as an orbit altitude.
         ground = up * std::max(length(ground), s->radius() + sea + o.navalSwell);
@@ -337,7 +337,7 @@ bool GameView::planetFxObjectPose(const SceneObject& o,float3& position,float3& 
            std::isfinite(direction.x)&&std::isfinite(direction.y)&&std::isfinite(direction.z);
 }
 bool GameView::planetFxTerrain(float3 local,float& relief,float& clearance,float3& up) const {
-    const auto* surface=planets_.surface(planetCam_.body());
+    const auto* surface=planets_->surface(planetCam_.body());
     const float radius=length(local);
     if(!surface||!std::isfinite(radius)||radius<=1e-5f)return false;
     up=local*(1.f/radius);
@@ -359,7 +359,7 @@ bool GameView::planetPlacement(const SceneObject& o, mat4& m) const {
 }
 
 float3 GameView::objectViewPos(const SceneObject& o, float lift) const {
-    if (!planets_.active()) return {o.pos.x, lift, o.pos.z};
+    if (!planets_->active()) return {o.pos.x, lift, o.pos.z};
     int body; float3 g, up, e, sth; float l;
     if (o.body == SceneObject::kBodyTransit) return pframe_.toView(o.pos);
     if (!placeObject(o, body, g, up, e, sth, l)) return {o.pos.x, lift, o.pos.z};
@@ -381,15 +381,15 @@ void GameView::drawPlanets(Renderer3D& r, const GameScene& s, double time, const
     planetNoShadow_ = blend > 0.5f;
     // fog of war per body: the viewer's vision of the stacked grid, faded by RtsFog and blurred over the
     // cube-sphere neighbourhood (setSimWorld), then cut per body
-    const PlanetWorld& Wd = planets_.world();
+    const PlanetWorld& Wd = planets_->world();
     planetVision_.resize(Wd.bodies.size());
     const bool fogOn = vision && !vision->empty() && Wd.sim && grid.w > 0 && vision->size() == size_t(grid.w * grid.h);
-    if (fogOn) fog_.update(*vision, grid.w, grid.h, time);
+    if (fogOn) fog_->update(*vision, grid.w, grid.h, time);
     for (size_t bi = 0; bi < Wd.bodies.size(); ++bi) {
         if (!Wd.bodies[bi].surface()) continue;
-        if (!fogOn) { planetVision_[bi].clear(); planets_.setVision(int(bi), nullptr, fog_.look()); continue; }
+        if (!fogOn) { planetVision_[bi].clear(); planets_->setVision(int(bi), nullptr, fog_->look()); continue; }
         const int N = Wd.bodies[bi].faceSize;
-        const std::vector<uint8_t>& fld = fog_.field();
+        const std::vector<uint8_t>& fld = fog_->field();
         std::vector<uint8_t>& pv = planetVision_[bi];
         pv.assign(size_t(6 * N * N), 0);
         for (int f = 0; f < 6; ++f)
@@ -398,7 +398,7 @@ void GameView::drawPlanets(Renderer3D& r, const GameScene& s, double time, const
                     const size_t c = size_t(Wd.sim->gridCell(int(bi), f, x, y));
                     pv[(size_t(f) * size_t(N) + size_t(y)) * size_t(N) + size_t(x)] = c < fld.size() ? fld[c] : 0;
                 }
-        planets_.setVision(int(bi), &pv, fog_.look());
+        planets_->setVision(int(bi), &pv, fog_->look());
     }
     if (std::getenv("AIVERSE_PLANET_DEBUG")) { // AIVERSE_PLANET_DEBUG: what the scene holds (screenshot set-ups)
         int tr = 0, orbit = 0, moon = 0;
@@ -412,13 +412,13 @@ void GameView::drawPlanets(Renderer3D& r, const GameScene& s, double time, const
     }
     const bool aoCapture=r.wantsAutomaticOpaqueAoGeometry();
     if(aoCapture&&
-       (planetCaveDraw_||!planetFlora_.instances().empty()||!s.planetForest.plants.empty()||fogOn))
+       (planetCaveDraw_||!planetFlora_->instances().empty()||!s.planetForest.plants.empty()||fogOn))
         r.rejectAutomaticOpaqueAoSource();
     if(!aoCapture){
-        planets_.draw(r, pframe_, s.seconds, planetCam_.body(), blend, s.planetSwells);
+        planets_->draw(r, pframe_, s.seconds, planetCam_.body(), blend, s.planetSwells);
         drawPlanetCaves(r,pframe_,s.seconds);
     }
-    if (dev_ && rules_ && planetGroundFx_.draw(*dev_, r, planets_, pframe_, s, time, vision, grid, groundFx_, *rules_)) {
+    if (dev_ && rules_ && planetGroundFx_->draw(*dev_, r, *planets_, pframe_, s, time, vision, grid, *groundFx_, *rules_)) {
         // In AO views the planet submission is deliberately deferred until
         // after this publication. Refuse AO until the new leaves are ready.
         if(aoCapture)r.rejectAutomaticOpaqueAoSource();
@@ -432,19 +432,19 @@ void GameView::drawPlanets(Renderer3D& r, const GameScene& s, double time, const
                         const size_t c = size_t(Wd.sim->gridCell(int(bi), f, x, y));
                         if (c < grid.flags.size()) fl[(size_t(f) * size_t(N) + size_t(y)) * size_t(N) + size_t(x)] = grid.flags[c];
                     }
-            planets_.updateFlags(int(bi), fl);
+            planets_->updateFlags(int(bi), fl);
         }
     }
     if(aoCapture){
         // Ground FX queues ordinary meshes; custom opaque terrain still
         // executes first. Capture and primary raster now borrow only the
         // post-edit buffer generation, never a freed pre-edit chunk.
-        planets_.draw(r, pframe_, s.seconds, planetCam_.body(), blend, s.planetSwells);
+        planets_->draw(r, pframe_, s.seconds, planetCam_.body(), blend, s.planetSwells);
         drawPlanetCaves(r,pframe_,s.seconds);
     }
     handleEvents(s);
     const float3 eye = r.camera().eye();
-    const PlanetWorld& W = planets_.world();
+    const PlanetWorld& W = planets_->world();
     // visibility of a body-local point: not behind its body (horizon test against the sphere)
     auto occluded = [&](int body, float3 pv) {
         const float3 c = bodyToView(body, {0, 0, 0});
@@ -478,7 +478,7 @@ void GameView::drawPlanets(Renderer3D& r, const GameScene& s, double time, const
         }
     };
     auto tangentFrame = [&](int body, float3 up, float3& east, float3& south) {
-        const PlanetSurface* sf = planets_.surface(body);
+        const PlanetSurface* sf = planets_->surface(body);
         int f; float a, b;
         sf->faceFromDir(up, f, a, b);
         float3 da = sf->dirFromFace(f, std::min(a + 0.25f, float(sf->faceSize())), b) - sf->dirFromFace(f, std::max(a - 0.25f, 0.0f), b);
@@ -488,10 +488,10 @@ void GameView::drawPlanets(Renderer3D& r, const GameScene& s, double time, const
     // TerraWeave trees and rocks: on the visible side of their body, near enough to read
     if (blend < 0.5f) {
         const float floraFar = 260.0f;
-        for (const PlanetFlora::Instance& in : planetFlora_.instances()) {
+        for (const PlanetFlora::Instance& in : planetFlora_->instances()) {
             if(PlanetFlora::treeProto(in.proto)&&size_t(in.body)<s.planetForest.managedBodies.size()&&
                s.planetForest.managedBodies[size_t(in.body)])continue;
-            const render::Model* m = planetFlora_.proto(in.proto);
+            const render::Model* m = planetFlora_->proto(in.proto);
             if (!m) continue;
             const float3 pv = bodyToView(in.body, in.local);
             const float3 d = pv - eye;
@@ -517,7 +517,7 @@ void GameView::drawPlanets(Renderer3D& r, const GameScene& s, double time, const
     if(blend<0.5f){
         for(const auto& plant:s.planetForest.plants){
             if(plant.body<0||size_t(plant.body)>=W.bodies.size())continue;
-            const auto* model=planetFlora_.forestProto(plant.species,plant.proto);
+            const auto* model=planetFlora_->forestProto(plant.species,plant.proto);
             if(!model)continue;
             const auto center=bodyToView(plant.body,plant.local);
             const auto d=center-eye;
@@ -651,7 +651,7 @@ void GameView::drawPlanets(Renderer3D& r, const GameScene& s, double time, const
         if (st.type >= looks_.size() || st.deathAge > looks_[st.type].corpse) { planetLast_.erase(it->first); it = anims_.erase(it); continue; }
         const TypeLook& L = looks_[st.type];
         auto pl = planetLast_.find(it->first);
-        if (st.seen != frame_ && st.last.visible && pl != planetLast_.end() && planets_.surface(pl->second.body)) {
+        if (st.seen != frame_ && st.last.visible && pl != planetLast_.end() && planets_->surface(pl->second.body)) {
             SceneObject o = st.last;
             o.selected = o.hovered = false;
             const float3 up = normalize(pl->second.ground);
@@ -666,11 +666,11 @@ void GameView::drawPlanets(Renderer3D& r, const GameScene& s, double time, const
     }
     for (auto& mk : s.moveMarkers) { // sim-space points (client picking)
         int body; float3 l;
-        if (!simToBody(mk, body, l) || !planets_.surface(body)) continue;
+        if (!simToBody(mk, body, l) || !planets_->surface(body)) continue;
         const float3 up = normalize(l);
         float3 east, south;
         tangentFrame(body, up, east, south);
-        ring(frameAt(body, planets_.surface(body)->surfacePoint(up), up, east, south), 0.35f, rgba(120, 255, 120, 200), 0.06f);
+        ring(frameAt(body, planets_->surface(body)->surfacePoint(up), up, east, south), 0.35f, rgba(120, 255, 120, 200), 0.06f);
     }
 }
 

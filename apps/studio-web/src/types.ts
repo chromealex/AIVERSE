@@ -399,6 +399,12 @@ export interface StudioSimulationLodConfig {
 export interface StudioSimulationLodSettings extends StudioSimulationLodConfig {
   authored:boolean;requiresRestart:boolean;
 }
+export interface StudioRegionResidencyConfig {
+  enabled:boolean;radius:number;maxTransitionsPerTick:number;
+}
+export interface StudioRegionResidencySettings extends StudioRegionResidencyConfig {
+  ownership:boolean;requiresRestart:boolean;
+}
 export interface StudioWorldOps {
   world_save_list:{params:Record<string,never>;result:{worlds:string[]}};
   world_save_create:{params:{world:string;seed:string};result:StudioWorldStatus};
@@ -470,6 +476,7 @@ export interface StudioBuildingFeature {
   shaftKind?:StudioBuildingElevatorShaft;
   safetyCage?:boolean;
   roofAccess?:boolean;
+  operable?:boolean; // windows only: runtime double-hung sash
   landingDepth?:number;
   count: number;
   width: number;

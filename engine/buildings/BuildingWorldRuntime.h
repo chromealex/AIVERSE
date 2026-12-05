@@ -14,6 +14,7 @@
 #include "engine/buildings/BuildingGraphDiagnosticsJson.h"
 #include "engine/buildings/BuildingGraphMonitor.h"
 #include "engine/buildings/BuildingRenderer3DScene.h"
+#include "engine/buildings/BuildingModuleTypes.h"
 #include "engine/scene/SceneCollisionNamespaces.h"
 #include <algorithm>
 #include <cstdint>
@@ -118,6 +119,15 @@ public:
             auto h=weak.lock();if(!h)return {};
             if(!h->graphMonitor_)h->setGraphMonitor(std::make_shared<BuildingGraphMonitor>());
             std::weak_ptr<BuildingGraphMonitor> monitor=h->graphMonitor_;
+            return [monitor](uint64_t id){if(auto m=monitor.lock())return m->read(id);return Json{};};
+        });
+        // Functional module transitions of the current tick (derived).
+        sim.world().setResource<BuildingModuleEventLog>();
+        sim.registerDiagnosticSource("building.modules",[weak]()->Simulation::DiagnosticReader{
+            auto h=weak.lock();if(!h)return {};
+            if(!h->moduleMonitor_)h->moduleMonitor_=std::make_shared<BuildingGraphMonitor>();
+            h->publishModuleMonitor();
+            std::weak_ptr<BuildingGraphMonitor> monitor=h->moduleMonitor_;
             return [monitor](uint64_t id){if(auto m=monitor.lock())return m->read(id);return Json{};};
         });
         registerBuildingEcsSceneCollection(sim,namespaces.fingerprint());
@@ -446,6 +456,78 @@ public:
         c.args={int64_t(id),int64_t(epoch_),int64_t(it-s->poses.begin())};
         return c;
     }
+    // Functional module command: open / close / toggle with optional speed
+    // (permille of travel per fixed tick, 1..250; 0 = scene default).
+    // Same Command envelope: param 0 close, 1 open, 6 toggle; args
+    // {scene, epoch, socket ordinal} plus args[3]=speed when nonzero.
+    std::optional<Command> makeModuleCommand(uint64_t id,const std::string& socket,
+            Entity actor,uint8_t player,BuildingModuleAction action,uint16_t stepPermille=0)const{
+        if(stepPermille>kBuildingModuleMaxStep)return {};
+        auto c=makeCommand(id,socket,actor,player,action==BuildingModuleAction::Open);
+        if(!c)return {};
+        if(action==BuildingModuleAction::Toggle)c->param=kBuildingModuleToggleParam;
+        if(stepPermille)c->args.push_back(int64_t(stepPermille));
+        return c;
+    }
+    // Stable socket ordinals and identities of every functional module.
+    std::vector<BuildingModuleState> moduleStates(uint64_t id)const{
+        std::vector<BuildingModuleState> out;
+        const auto* s=find(id);
+        if(!s||s->status!=Status::Active)return out;
+        const auto* all=sim_->world().resourceConst<BuildingEcsSceneCollection>();
+        if(!all)return out;
+        const auto found=all->scenes.find(id);
+        if(found==all->scenes.end())return out;
+        const auto* record=&found->second;
+        if(record->leaves.size()!=s->poses.size())return out;
+        const bool settled=ready()&&!s->physics.pendingGraphs()&&record->graphAcknowledged;
+        for(size_t i=0;i<s->poses.size();++i){
+            const auto& pose=s->poses[i];const auto& leaf=record->leaves[i];
+            if(leaf.socketId!=pose.socketId)return {};
+            BuildingModuleState m;
+            m.socketId=pose.socketId;m.kind=pose.kind;m.featureIndex=pose.featureIndex;
+            m.physicalPermille=leaf.physicalPermille;m.open=leaf.open;m.moving=leaf.moving;
+            m.targetOpen=leaf.targetOpen;
+            m.stepPermille=leaf.moving?(leaf.stepPermille?leaf.stepPermille:s->def.stepPermille):0;
+            m.revision=leaf.revision;m.traversable=settled&&leaf.open&&!leaf.moving;
+            out.push_back(std::move(m));
+        }
+        return out;
+    }
+    std::optional<BuildingModuleState> moduleState(uint64_t id,const std::string& socket)const{
+        for(auto& m:moduleStates(id))if(m.socketId==socket)return m;
+        return std::nullopt;
+    }
+    std::vector<uint64_t> sceneIds()const{
+        std::vector<uint64_t> out;for(const auto& [id,s]:scenes_){(void)s;out.push_back(id);}return out;
+    }
+    // Immutable authored content of a defined scene (CPU shell + style),
+    // e.g. for offline captures or tools; never mutated after define().
+    const RuntimeBuildingResult* generatedResult(uint64_t id)const{
+        const auto* s=find(id);return s?&s->generated:nullptr;
+    }
+    const BuildingStyle* sceneStyle(uint64_t id)const{
+        const auto* s=find(id);return s?&s->style:nullptr;
+    }
+    // Committed presentation poses (same snapshots the renderer samples).
+    std::vector<BuildingAperturePose> committedPoses(uint64_t id)const{
+        const auto* s=find(id);
+        if(!s||s->status!=Status::Active||!s->physics.attached())return {};
+        return s->physics.poses();
+    }
+    Json moduleSnapshot(uint64_t id)const{
+        const auto* s=find(id);if(!s)return Json{};
+        Json out=Json::object(),rows=Json::array(),events=Json::array();
+        out.set("sceneId",Json::string(std::to_string(id)));
+        out.set("sceneStatus",Json::number(int64_t(s->status)));
+        out.set("ready",Json::fromBool(ready()));
+        out.set("defaultStepPermille",Json::number(int64_t(s->def.stepPermille)));
+        for(const auto& m:moduleStates(id))rows.push(buildingModuleStateJson(m));
+        if(const auto* log=sim_->world().resourceConst<BuildingModuleEventLog>())
+            for(const auto& e:log->events)if(e.sceneId==id)events.push(buildingModuleEventJson(e));
+        out.set("modules",std::move(rows));out.set("events",std::move(events));
+        return out;
+    }
     // Same existing Command envelope, distinguished by bounded operation.
     // Apertures: 3 args; lifts: 4 args, param 2..5. No extra transport.
     std::optional<Command> makeLiftCommand(uint64_t id,uint32_t feature,
@@ -536,7 +618,8 @@ public:
         const auto socket=std::find_if(graph.sockets.begin(),graph.sockets.end(),
                          [&](const auto& a){return a.id==socketId;});
         if(socket==graph.sockets.end()||!buildingOperableAperture(socket->kind)||
-           socket->kind==BuildingFeatureKind::SlidingRoof)return false;
+           socket->kind==BuildingFeatureKind::SlidingRoof||
+           socket->kind==BuildingFeatureKind::Window)return false;
         const auto size=s->generated.building.constructionSize;
         float x=socket->x,z=socket->z;
         switch(socket->side){
@@ -751,10 +834,14 @@ public:
             const int material=s->style.structure.plate>=0?s->style.structure.plate:s->style.shell;
             if(material<0||size_t(material)>=s->generated.building.mesh.materials.size())
                 return fail(error,"Invalid building panel material");
-            for(const auto& pose:s->poses)
+            const int glass=s->style.window.glass;
+            for(const auto& pose:s->poses){
+                const int leafMaterial=pose.kind==BuildingFeatureKind::Window&&glass>=0&&
+                    size_t(glass)<s->generated.building.mesh.materials.size()?glass:material;
                 if(!s->session.bindMaterial(pose.socketId,
-                    s->generated.building.mesh.materials[size_t(material)],
+                    s->generated.building.mesh.materials[size_t(leafMaterial)],
                     s->def.imageResolver,error))return false;
+            }
             if(!s->liftLayout.empty()){
                 auto palette=s->style;
                 palette.materials=s->generated.building.mesh.materials;
@@ -1089,8 +1176,11 @@ private:
             return false;
         const auto* s=find(uint64_t(c.args[0]));
         if(!s||s->status!=Status::Active)return false;
-        if(c.args.size()==3&&(c.param==0||c.param==1))
-            return uint64_t(c.args[2])<s->poses.size();
+        if(c.param==0||c.param==1||c.param==kBuildingModuleToggleParam){
+            if(uint64_t(c.args[2])>=s->poses.size())return false;
+            return c.args.size()==3||(c.args.size()==4&&c.args[3]>=1&&
+                   c.args[3]<=int64_t(kBuildingModuleMaxStep));
+        }
         if(c.args.size()!=4||c.param<2||c.param>5||c.args[2]>UINT32_MAX||
            c.args[3]<0||c.args[3]>UINT32_MAX)return false;
         const auto it=s->liftLayout.find(uint32_t(c.args[2]));
@@ -1106,7 +1196,7 @@ private:
             lastError_="Building command rejected";return false;
         }
         auto* s=find(uint64_t(c.args[0]));
-        if(c.args.size()==4){
+        if(c.param>=2&&c.param<=5){
             if(s->liftQueue.size()>=1024){lastError_="Lift command queue full";return false;}
             const auto duplicate=std::find_if(s->liftQueue.begin(),s->liftQueue.end(),
                  [&](const Command& q){return q.player==c.player&&q.seq==c.seq&&(!lockstep()||q.tick==c.tick);});
@@ -1115,6 +1205,8 @@ private:
         }
         BuildingApertureCommand request{uint64_t(c.args[0]),c.units[0],commandNonce(c),
             s->poses[size_t(c.args[2])].socketId,c.param==1,s->domains,c.player};
+        request.toggle=c.param==kBuildingModuleToggleParam;
+        request.stepPermille=c.args.size()==4?uint16_t(c.args[3]):0;
         return s->runtime->enqueue(request,&lastError_);
     }
     // Retry graph ACKs BEFORE any other Simulation system can use a
@@ -1304,11 +1396,19 @@ private:
         if(error)error->clear();return true;
     }
     void advance(Simulation& sim){
-        if(!ready())return;
+        if(auto* log=sim.world().resource<BuildingModuleEventLog>()){
+            log->tick=sim.tick()+1;log->events.clear();
+        }
+        if(!ready()){publishModuleMonitor();return;}
         for(auto& [id,s]:scenes_){
-            (void)id;
             if(s->status!=Status::Active)continue;
+            std::vector<BuildingEcsLeafState> before;
+            if(const auto* r=buildingEcsSceneState(sim.world(),id))before=r->leaves;
             s->runtime->advance(sim);
+            if(const auto* r=buildingEcsSceneState(sim.world(),id))
+                if(auto* log=sim.world().resource<BuildingModuleEventLog>())
+                    buildingModuleTransitions(id,sim.tick()+1,before,r->leaves,
+                        r->graphAcknowledged,log->events);
             if(s->runtime->suspended()||s->physics.faulted()||!advanceLift(*s,sim)){
                 s->faulted=true;s->runtime->suspend();
                 if(lastError_.empty())lastError_="Building scene owner faulted";
@@ -1318,6 +1418,11 @@ private:
         if(lockstep()&&!captureLockstep()){
             recovering_=true;lastError_="Deterministic building snapshot failed";
         }
+        publishModuleMonitor();
+    }
+    void publishModuleMonitor()const noexcept{
+        if(!moduleMonitor_||shuttingDown_)return;
+        try{for(const auto& [id,scene]:scenes_){(void)scene;moduleMonitor_->publish(id,moduleSnapshot(id));}}catch(...){}
     }
     Simulation* sim_;
     world::SpatialWorld* spatial_;
@@ -1330,6 +1435,7 @@ private:
     std::string lastError_;
     std::map<uint64_t,std::unique_ptr<Scene>> scenes_;
     std::shared_ptr<BuildingGraphMonitor> graphMonitor_;
+    std::shared_ptr<BuildingGraphMonitor> moduleMonitor_; // "building.modules" diagnostic channel
 };
 
 } // namespace aiverse::building

@@ -19,7 +19,8 @@ namespace aiverse::livepatch {
 enum class Kind : std::uint8_t {
     PresentationSettings, Material, Texture, ShaderGraph, Animation, Effect, Ui,
     Object,  // Stage 31: authoritative object edits (ObjectPatch.h), local authority only
-    Model, Sound   // Stage 32: uploads (AssetPatch.h)
+    Model, Sound,  // Stage 32: uploads (AssetPatch.h)
+    Logic          // Stage 33: live data/graph reload (LogicPatch.h), local authority only
 };
 
 inline bool hexId(std::string_view s,std::size_t n) noexcept {
@@ -67,7 +68,7 @@ inline bool validKind(Kind k) noexcept {
     switch(k) {
     case Kind::PresentationSettings:case Kind::Material:case Kind::Texture:
     case Kind::ShaderGraph:case Kind::Animation:case Kind::Effect:case Kind::Ui:case Kind::Object:
-    case Kind::Model:case Kind::Sound:return true;
+    case Kind::Model:case Kind::Sound:case Kind::Logic:return true;
     }
     return false;
 }

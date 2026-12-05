@@ -44,7 +44,7 @@ TerrainControlSurface clipmapMaterial(uint slot,TerrainControlDecoded c,vec2 p,v
     float farWeight=max(smoothstep(1024.0,2048.0,extent),smoothstep(1.0,4.0,footprint));
     TerrainControlSurface s;
     if(farWeight<1.0) {
-        s=terrainControlSampleMaterial(tex3,tex4,tex5,layers,anchor,uv,gx,gy,slot,c.noDetile);
+        s=terrainControlSampleMaterial(tex3,tex4,tex5,layers,anchor,uv,gx,gy,slot,c.noDetile,((u_flags.z>>slot)&1u)!=0u);
         vec2 axis=normalize(rows.xy);
         // rows = [cos,-sin; sin,cos]. Undo authored UV rotation on the
         // sampled tangent XY before mixing materials in the world frame.
@@ -124,7 +124,7 @@ static TerrainControlSurface clipmapMaterial(constant U2& u,uint slot,TerrainCon
     float farWeight=max(smoothstep(1024.0,2048.0,extent),smoothstep(1.0,4.0,footprint));
     TerrainControlSurface s;
     if(farWeight<1.0) {
-        s=terrainControlSampleMaterial(tex3,tex4,tex5,repeatSampler,layers,anchor,uv,gx,gy,slot,c.noDetile);
+        s=terrainControlSampleMaterial(tex3,tex4,tex5,repeatSampler,layers,anchor,uv,gx,gy,slot,c.noDetile,((u.flags.z>>slot)&1u)!=0u);
         float2 axis=normalize(rows.xy);
         s.normal.xy=float2(axis.x*s.normal.x-axis.y*s.normal.y,
                           axis.y*s.normal.x+axis.x*s.normal.y);

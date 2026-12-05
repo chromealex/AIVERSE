@@ -20,6 +20,7 @@
 #include "apps/editor/core/Net.h"
 #include "apps/editor/core/WizardAgent.h"
 #include "apps/studio-native/StudioLuaPanel.h"
+#include "apps/studio-native/StudioSpectraErrorReport.h"
 namespace aiverse::studio {
 bool sameDocumentScope(const Json& supplied, const Json& current);
 class StudioSession {
@@ -34,6 +35,7 @@ public:
     editor::Workspace& workspace() { return ws_; }
     const editor::Workspace& workspace() const { return ws_; }
     void setBuildingGraphReader(std::function<Json(uint64_t)> reader){ws_.buildingGraphDiagnosticsProvider=std::move(reader);}
+    void setBuildingModuleReader(std::function<Json(uint64_t)> reader){ws_.buildingModuleProvider=std::move(reader);}
     Json buildingGraphSnapshot(uint64_t scene)const{return ws_.buildingGraphDiagnosticsProvider?ws_.buildingGraphDiagnosticsProvider(scene):Json{};}
     int selectedEntityIndex() const;
     const std::string& selectedObjectId() const { return selected_; }
@@ -107,6 +109,15 @@ public:
     bool strokeCancel();
     // Stats panel: the host reports the Scene's frame time (ms, smoothed) and its frame count.
     void setSceneFrameStats(double ms, uint64_t frames) { sceneFrameMs_=ms; sceneFrames_=frames; }
+    // Scene SpectraFX status from the render thread (UI thread). New or changed
+    // errors become Console lines; returns true when inspector state changed.
+    bool setSpectraSceneStatus(const Json& status) {
+        std::vector<StudioSpectraErrorReport::Line> lines;
+        const bool changed=spectraReport_.update(status,lines);
+        for(const auto& line:lines)ws_.log("spectrafx",line.text,line.error);
+        return changed;
+    }
+    const StudioSpectraErrorReport& spectraReport() const { return spectraReport_; }
     // Scene overlay shapes from editor/extensions.lua scene_gizmos(ctx) (empty without a project or script).
     Json extensionGizmos() { return ws_.project.dir.empty() ? Json::array() : lua_.gizmos(ws_.project.dir,luaContext()); }
     std::string previewExtensionPick(const std::string& widget,const Json& event){
@@ -244,6 +255,7 @@ private:
     Json sceneBrushJson() const;
     Json strokePoints_=Json::array(); int strokeDabs_=0;
     double sceneFrameMs_=0; uint64_t sceneFrames_=0;
+    StudioSpectraErrorReport spectraReport_;
     std::unique_ptr<editor::MapDoc::CompoundEdit> strokeTransaction_;
     std::string strokeBody_;
     uint64_t strokeHistoryMark_=0; bool stroking_=false; double strokeX_=0, strokeY_=0, strokeHeight_=0;

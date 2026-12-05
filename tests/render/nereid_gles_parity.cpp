@@ -4,6 +4,10 @@
 // --wave-lod / --optics-lod / --combined-lod: fixed-time image comparisons.
 // Add -profile to also time both variants.
 // --refraction-reuse: exact same-optics A/B with real nearest depth and route probes.
+// --mobile-lite: the lite NEREID program (AIVERSE_NEREID_MOBILE_LITE) must match the mobile program
+//   exactly for every eligible packet (no local flow, whitewater, contact wake or cascade).
+// --variant-profile: GPU throughput of the mobile variants (back-to-back full-coverage draws at 1200x540,
+//   one glFinish per batch, interleaved rounds); indicative synthetic ms per draw, not FPS.
 #include "engine/gfx/ColorSpace.h"
 #include "engine/render/Shaders.h"
 #include <EGL/egl.h>
@@ -30,7 +34,8 @@ void require(bool ok, const char* message) {
 }
 
 GLuint program(bool hdr, bool mobile, bool hardware, const std::string& fragment,bool waveLod=false,bool opticsLod=false,
-               bool disableReuse=false,bool probeReuse=false,bool disableWakeBudget=false,bool disableFoamLod=false,bool disableRippleLod=false) {
+               bool disableReuse=false,bool probeReuse=false,bool disableWakeBudget=false,bool disableFoamLod=false,bool disableRippleLod=false,
+               bool lite=false,int diagnostic=0) {
     const std::string prefix=std::string("#version 300 es\nprecision highp float;\nprecision highp int;\n")+
         (hardware ? "#define AIVERSE_HW_SHADOW 1\n" : "")+aiverse::gfx::colorShaderPrefix(false,hdr);
     GLuint p=glCreateProgram();
@@ -44,7 +49,9 @@ GLuint program(bool hdr, bool mobile, bool hardware, const std::string& fragment
             (probeReuse ? "#define AIVERSE_NEREID_REFRACTION_REUSE_PROBE 1\n" : "")+
             (disableWakeBudget ? "#define AIVERSE_NEREID_WAKE_BUDGET_DISABLED 1\n" : "")+
             (disableFoamLod ? "#define AIVERSE_NEREID_FOAM_LOD_DISABLED 1\n" : "")+
-            (disableRippleLod ? "#define AIVERSE_NEREID_RIPPLE_LOD_DISABLED 1\n" : "")+fragment);
+            (disableRippleLod ? "#define AIVERSE_NEREID_RIPPLE_LOD_DISABLED 1\n" : "")+
+            (lite ? "#define AIVERSE_NEREID_MOBILE_LITE 1\n" : "")+
+            (diagnostic ? "#define AIVERSE_NEREID_DIAGNOSTIC "+std::to_string(diagnostic)+"\n" : std::string())+fragment);
         const char* code=source.c_str();
         glShaderSource(shader,1,&code,nullptr);
         glCompileShader(shader);
@@ -157,7 +164,8 @@ void profileDraws(int mode) {
 }
 
 Image render(GLuint p,float time,int mode,bool profile=false,float scale=1.f,
-             float cameraHeight=8.f,float waterTag=-1.f,bool flip=false,float wakeDetail=2.f,float rapidScale=1.f,float rippleRadius=4.f,bool directionalWake=true) {
+             float cameraHeight=8.f,float waterTag=-1.f,bool flip=false,float wakeDetail=2.f,float rapidScale=1.f,float rippleRadius=4.f,bool directionalWake=true,
+             int throughputDraws=0,double* throughputMs=nullptr,bool packedRipples=false) {
     // std140 offsets are vec4 slots in AIVERSE_GLSL_BLOCKS and AIVERSE_GLSL_LIGHTS.
     std::array<Vec,42> draw{};
     std::array<Vec,29> frame{};
@@ -169,7 +177,15 @@ Image render(GLuint p,float time,int mode,bool profile=false,float scale=1.f,
     // Profile-only constant-color debug branch: submission/fill reference.
     if (mode<0) draw[5][0]=2.f;
     draw[38]={2,1,.4f,.6f};
-    if (mode>=2) {
+    if (mode==4) {
+        // Three events with gaps (slots 3, 9, 15); the lite program gets them packed first (0, 1, 2)
+        // as Renderer3D uploads them for it.
+        const int slots[3]={packedRipples?0:3,packedRipples?1:9,packedRipples?2:15};
+        draw[6+slots[0]]={-3,1,rippleRadius*.5f,.35f}; draw[22+slots[0]]={0,0,0,0};
+        draw[6+slots[1]]={4,-2,rippleRadius,.45f};    draw[22+slots[1]]={-.6f,.8f,1.1f,1};
+        draw[6+slots[2]]={0,0,rippleRadius,.55f};     draw[22+slots[2]]={.8f,.6f,1.3f,directionalWake?1.f:0.f};
+        draw[40]={.8f,.9f,1,wakeDetail};
+    } else if (mode>=2) {
         draw[6+15]={0,0,rippleRadius,.55f};
         draw[22+15]={.8f,.6f,1.3f,directionalWake?1.f:0.f};
         draw[39]={.9f,-.3f,.7f,rapidScale};
@@ -201,6 +217,15 @@ Image render(GLuint p,float time,int mode,bool profile=false,float scale=1.f,
     upload(0,draw); upload(1,frame); upload(2,lights);
     glUseProgram(p);
     if (profile) profileDraws(mode);
+    if (throughputDraws>0 && throughputMs) {
+        // Keep the GPU busy (clocks up): one batch of back-to-back draws, one wait.
+        glClear(GL_COLOR_BUFFER_BIT);
+        glFinish();
+        const auto start=std::chrono::steady_clock::now();
+        for (int i=0;i<throughputDraws;++i) glDrawArrays(GL_TRIANGLE_STRIP,0,4);
+        glFinish();
+        *throughputMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()/throughputDraws;
+    }
     glClear(GL_COLOR_BUFFER_BIT);
     glDrawArrays(GL_TRIANGLE_STRIP,0,4);
     Image image(width*height*4);
@@ -212,21 +237,23 @@ Image render(GLuint p,float time,int mode,bool profile=false,float scale=1.f,
 }
 
 int main(int argc,char** argv) {
-    require(argc<=2,"usage: nereid_gles_parity [reference-shader | --profile | --{wave,optics,combined}-lod[-profile] | --refraction-reuse | --wake-budget | --foam-lod | --ripple-lod]");
+    require(argc<=2,"usage: nereid_gles_parity [reference-shader | --profile | --{wave,optics,combined}-lod[-profile] | --refraction-reuse | --wake-budget | --foam-lod | --ripple-lod | --mobile-lite | --variant-profile]");
     const std::string option=argc==2?argv[1]:"";
     const bool profile=option=="--profile";
     const bool refractionReuse=option=="--refraction-reuse";
     const bool wakeBudget=option=="--wake-budget";
     const bool foamLod=option=="--foam-lod";
     const bool rippleLod=option=="--ripple-lod";
+    const bool mobileLite=option=="--mobile-lite";
+    const bool variantProfile=option=="--variant-profile";
     const bool combined=option=="--combined-lod"||option=="--combined-lod-profile";
     const bool waveLod=combined||option=="--wave-lod"||option=="--wave-lod-profile";
     const bool opticsLod=combined||option=="--optics-lod"||option=="--optics-lod-profile";
     const bool lodProfile=option=="--wave-lod-profile"||option=="--optics-lod-profile"||option=="--combined-lod-profile";
     const bool lod=waveLod||opticsLod;
-    if (profile||lodProfile) { width=1200; height=540; }
+    if (profile||lodProfile||variantProfile) { width=1200; height=540; }
     std::string reference=kLitFS;
-    if (argc==2 && !profile && !lod && !refractionReuse && !wakeBudget && !foamLod && !rippleLod) {
+    if (argc==2 && !profile && !lod && !refractionReuse && !wakeBudget && !foamLod && !rippleLod && !mobileLite && !variantProfile) {
         std::ifstream input(argv[1]);
         reference.assign(std::istreambuf_iterator<char>(input),{});
         require(!reference.empty(),"empty reference shader");
@@ -255,12 +282,72 @@ int main(int argc,char** argv) {
     bool filteredDifference=false;
     bool foamDifference=false,rippleDifference=false;
     uint64_t freshSamples=0,reusedTexels=0,reusedPositions=0;
+    int liteImages=0;
+    if (variantProfile) {
+        // Synthetic GPU throughput of the NEREID mobile variants on one plane (hardware shadow compare, LDR).
+        GLuint vbo=0, textures[7]={};
+        inputs(true,vbo,textures,true,true);
+        struct Variant { const char* name; GLuint program; int mode; };
+        const GLuint mobile=program(false,true,true,kLitFS);
+        const GLuint lite=program(false,true,true,kLitFS,false,false,false,false,false,false,false,true);
+        const GLuint liteWave=program(false,true,true,kLitFS,true,false,false,false,false,false,false,true);
+        const GLuint liteOptics=program(false,true,true,kLitFS,false,true,false,false,false,false,false,true);
+        const GLuint liteCombined=program(false,true,true,kLitFS,true,true,false,false,false,false,false,true);
+        const GLuint mobileCombined=program(false,true,true,kLitFS,true,true);
+        const GLuint basecolor=program(false,true,true,kLitFS,false,false,false,false,false,false,false,false,2);
+        for (float scale : {1.f,16.f}) for (int mode : {0,1,4}) {
+            const float cameraHeight=scale==1.f?8.f:60.f;
+            const std::vector<Variant> variants={{"fill",mobile,-1},{"mobile",mobile,mode},{"lite",lite,mode},
+                {"lite_wave",liteWave,mode},{"lite_optics",liteOptics,mode},{"lite_combined",liteCombined,mode},
+                {"mobile_combined",mobileCombined,mode},{"basecolor",basecolor,mode}};
+            const float tag=scale==1.f?-1.f:-1.25f;   // far plane: governor/LOD marker as on ring packets
+            std::vector<std::vector<double>> ms(variants.size());
+            for (int round=0;round<5;++round) for (size_t v=0;v<variants.size();++v) {
+                double t=0;
+                const bool packed=std::string(variants[v].name).rfind("lite",0)==0;
+                (void)render(variants[v].program,1.5f,variants[v].mode,false,scale,cameraHeight,tag,false,2.f,1.f,4.f,true,12,&t,packed);
+                ms[v].push_back(t);
+            }
+            for (size_t v=0;v<variants.size();++v) {
+                std::sort(ms[v].begin(),ms[v].end());
+                std::printf("variant-profile scale=%.0f mode=%d variant=%s ms_per_draw_p50=%.3f min=%.3f max=%.3f\n",
+                            scale,mode,variants[v].name,ms[v][2],ms[v][0],ms[v][4]);
+            }
+            std::fflush(stdout);
+        }
+        for (GLuint p : {mobile,lite,liteWave,liteOptics,liteCombined,mobileCombined,basecolor}) glDeleteProgram(p);
+        glDeleteBuffers(1,&vbo);
+        glDeleteTextures(7,textures);
+        eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
+        eglDestroySurface(display,surface);
+        eglDestroyContext(display,context);
+        eglTerminate(display);
+        std::puts("VARIANT PROFILE COMPLETE (synthetic GPU throughput; no scene capture, not FPS)");
+        return 0;
+    }
     for (bool hardware : {false,true}) for (bool hdr : {false,true}) {
         GLuint vbo=0, textures[7]={};
         inputs(hardware,vbo,textures,opticsLod||refractionReuse||wakeBudget||foamLod||rippleLod,refractionReuse||wakeBudget||foamLod||rippleLod);
         auto before=profile ? 0u : program(hdr,argc==2,hardware,reference,false,refractionReuse||wakeBudget||foamLod||rippleLod,refractionReuse,false,wakeBudget,foamLod,rippleLod);
         auto after=program(hdr,true,hardware,kLitFS,waveLod,opticsLod||refractionReuse||wakeBudget||foamLod||rippleLod);
-        if (rippleLod) {
+        if (mobileLite) {
+            // Every eligible packet: still/drifting water with optics, ripples and wakes, both reflection
+            // planes, near and far (LOD-marked) footprints, all four LOD program variants.
+            for(bool wave:{false,true})for(bool optics:{false,true}){
+                const GLuint mobile=program(hdr,true,hardware,kLitFS,wave,optics);
+                const GLuint lite=program(hdr,true,hardware,kLitFS,wave,optics,false,false,false,false,false,true);
+                for(float tag:{-1.f,-1.25f,-2.f,-2.25f})for(float scale:{1.f,16.f,64.f})for(int mode:{0,1,4})
+                    for(float time:{0.f,1.5f,4.5f}){
+                        const float cameraHeight=scale==1.f?8.f:200.f;
+                        auto a=render(mobile,time,mode,false,scale,cameraHeight,tag);
+                        auto b=render(lite,time,mode,false,scale,cameraHeight,tag,false,2.f,1.f,4.f,true,0,nullptr,true);
+                        require(a==b,"lite NEREID program differs from the mobile program on an eligible packet");
+                        ++liteImages;
+                    }
+                std::printf("mobile-lite hw=%d hdr=%d wave=%d optics=%d exact\n",hardware,hdr,wave,optics);
+                glDeleteProgram(mobile);glDeleteProgram(lite);
+            }
+        } else if (rippleLod) {
             for(float tag:{-1.f,-1.25f})for(float scale:{1.f,4.f,12.f,64.f})
                 for(float radius:{.5f,4.f,24.f})for(bool wake:{false,true}){
                     const float cameraHeight=scale==1.f?8.f:200.f;
@@ -417,7 +504,9 @@ int main(int argc,char** argv) {
     eglDestroySurface(display,surface);
     eglDestroyContext(display,context);
     eglTerminate(display);
-    if (rippleLod) {
+    if (mobileLite) {
+        std::printf("PASS mobile lite exact on %d eligible images\n",liteImages);
+    } else if (rippleLod) {
         require(rippleDifference,"ripple fixture never exercised filtered RGB");
         std::puts("PASS ripple LOD near/unmarked and distant alpha gates (RGB review required)");
     } else if (foamLod) {

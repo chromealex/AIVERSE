@@ -268,6 +268,7 @@ private:
         StudioScene::CameraState camera;
         std::vector<std::string> thumbnails; // Assets panel model thumbnails finished since the last frame
         uint32_t drawCalls = 0;
+        Json spectraStatus; // StudioScene::spectraSceneStatus(); null when the frame did not render
     };
     void tickAnimationPreview(StudioSurface surface);
     void tickCharacterPreview(StudioSurface surface);
