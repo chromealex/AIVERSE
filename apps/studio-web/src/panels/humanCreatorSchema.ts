@@ -1,5 +1,5 @@
 // Pure helpers for the Digital Human Creator window (no React, node-testable).
-import type { HumanCreatorField, HumanCreatorInfo, HumanLook, HumanLookField } from '../types';
+import type { HumanFaceShape, HumanPreset, HumanCreatorField, HumanCreatorInfo, HumanLook, HumanLookField } from '../types';
 
 export type CreatorValue = number | string | number[] | string[];
 
@@ -71,10 +71,10 @@ export function blendLooks(a: HumanLook, b: HumanLook, t: number, schema: HumanL
   const values: Record<string, number> = {};
   for (const f of schema) {
     const va = a.values[f.key] ?? f.initial, vb = b.values[f.key] ?? f.initial;
-    const v = va + (vb - va) * w;
+    const v = (f.key === 'portrait.lockGray' || f.key === 'skinGen.seed') ? (w < .5 ? va : vb) : va + (vb - va) * w;
     if (Math.abs(v - f.initial) > 1e-6) values[f.key] = Math.min(f.max, Math.max(f.min, v));
   }
-  return { version: 1, values, materials: { ...(w < .5 ? a.materials : b.materials) } };
+  return { ...(w < .5 ? a : b), values, materials: { ...(w < .5 ? a.materials : b.materials) } };
 }
 
 /** MetaHuman-style face blend circle: archetypes sit on a ring, the handle's
@@ -85,16 +85,38 @@ export const FACE_ARCHETYPES: FaceArchetype[] = [
   { id: 'base', label: 'Базовое', values: {} },
   { id: 'narrow', label: 'Узкое', values: { width: -0.108, jawWidth: -0.09, cheekWidth: -0.072, noseWidth: -0.072, chinLength: 0.048, height: 0.048 } },
   { id: 'broad', label: 'Широкое', values: { width: 0.12, jawWidth: 0.132, cheekWidth: 0.09, noseWidth: 0.09, mouthWidth: 0.06, height: -0.03 } },
-  { id: 'sharp', label: 'Острое', values: { cheekForward: 0.06, chinForward: 0.072, noseForward: 0.06, noseLength: 0.06, jawWidth: -0.048, browHeight: 0.036 } },
-  { id: 'soft', label: 'Мягкое', values: { cheekForward: -0.048, lipVolume: 0.042, noseLength: -0.048, chinForward: -0.048, eyeSpacing: 0.03, width: 0.036 } },
+  { id: 'sharp', label: 'Острое', values: { noseBridge: .014, noseTip: .008, browForward: .01, chinWidth: -.05, cheekForward: 0.06, chinForward: 0.072, noseForward: 0.06, noseLength: 0.06, jawWidth: -0.048, browHeight: 0.036 } },
+  { id: 'soft', label: 'Мягкое', values: { noseBridge: -.01, noseTip: -.006, browForward: -.008, chinWidth: .04, cheekForward: -0.048, lipVolume: 0.042, noseLength: -0.048, chinForward: -0.048, eyeSpacing: 0.03, width: 0.036 } },
   { id: 'long', label: 'Вытянутое', values: { height: 0.12, chinLength: 0.09, noseLength: 0.072, eyeHeight: 0.036, mouthHeight: -0.036, width: -0.048 } }];
 export const FACE_REGIONS: Record<string, string[]> = {
-  'Нос': ['noseWidth', 'noseLength', 'noseForward'],
-  'Глаза': ['eyeSpacing', 'eyeHeight'],
-  'Рот': ['mouthWidth', 'mouthHeight', 'lipVolume'],
-  'Челюсть': ['jawWidth', 'chinLength', 'chinForward'],
-  'Брови': ['browHeight'],
-  'Скулы и овал': ['cheekWidth', 'cheekForward', 'width', 'height']};
+  'Нос': ['noseWidth', 'noseLength', 'noseForward', 'noseBridge', 'noseTip', 'nostrilWidth'],
+  'Глаза': ['eyeSpacing', 'eyeHeight', 'lidOpening', 'socketDepth'],
+  'Рот': ['mouthWidth', 'mouthHeight', 'lipVolume', 'upperLip', 'lowerLip'],
+  'Челюсть': ['jawWidth', 'chinLength', 'chinForward', 'chinWidth'],
+  'Брови': ['browHeight', 'browForward', 'forehead'],
+  'Скулы и овал': ['cheekWidth', 'cheekForward', 'width', 'height', 'earWidth']};
+export function presetFace(preset: HumanPreset, guid: string, current: HumanFaceShape | null) {
+  if (!preset.modelGuid) return current;
+  if (preset.modelGuid !== guid) throw Error('Форма лица привязана к другой модели. Выберите исходного персонажа.');
+  return preset.face ?? null;
+}
+
+export function resetFaceRegion(face: HumanFaceShape, region: string): HumanFaceShape {
+  const values = { ...face.values };
+  for (const key of FACE_REGIONS[region] ?? []) delete values[key];
+  return { ...face, values };
+}
+
+export function mergeFaceRegion(current: Record<string, number>, blended: Record<string, number>, region: string | null) {
+  if (!region) return blended;
+  const values = { ...current };
+  for (const key of FACE_REGIONS[region] ?? []) {
+    if (key in blended) values[key] = blended[key];
+    else delete values[key];
+  }
+  return values;
+}
+
 /** Ring position of archetype i (unit circle, first at the top). */
 export function archetypePoint(i: number, n = FACE_ARCHETYPES.length): [number, number] {
   const a = -Math.PI / 2 + (i * 2 * Math.PI) / n; return [Math.cos(a), Math.sin(a)];
@@ -139,6 +161,24 @@ export function faceRegionAt(p: [number, number, number]): string | null {
 }
 
 // ---- Random character (with locked parts) and text description drafts ----
+// Walk all 65536 patterns without changing the chosen complexion or the rest of the character.
+export function nextSkinPattern(values: Record<string, number>) {
+  const seed = values['skinGen.seed'] ?? 1;
+  return { 'skinGen.seed': (seed * 25173 + 13849) & 65535, 'skinGen.amount': values['skinGen.amount'] || .65 };
+}
+
+const finishes = {
+  'Естественная': [.4, .25, .15, .45, .4],
+  'Матовая': [.32, .16, .06, .6, .12],
+  'С веснушками': [.62, .34, .95, .38, .32],
+  'Сияющая': [.3, .42, .08, .28, .78],
+} as const;
+export function skinFinish(name: keyof typeof finishes, amount: number) {
+  const [variation, flush, freckles, pores, sheen] = finishes[name];
+  return { 'skinGen.amount': amount || .65, 'skinGen.variation': variation, 'skinGen.flush': flush,
+    'skinGen.freckles': freckles, 'skinGen.pores': pores, 'skinGen.sheen': sheen };
+}
+
 export type LookPart = 'face' | 'skin' | 'eyes' | 'hair' | 'body';
 export const LOOK_PARTS: { id: LookPart; label: string }[] = [
   { id: 'face', label: 'Лицо' }, { id: 'skin', label: 'Кожа' }, { id: 'eyes', label: 'Глаза' }, { id: 'hair', label: 'Волосы' }, { id: 'body', label: 'Тело' }];
@@ -147,9 +187,11 @@ const EYE_COLOURS: [number, number, number][] = [[.176, .077, .045], [.3, .15, .
  *  ranges; locked parts keep the current values. rnd returns [0,1). */
 export function randomLook(current: Record<string, number>, locked: LookPart[], rnd: () => number = Math.random): Record<string, number> {
   const out = { ...current }; const r = (a: number, b: number) => +(a + (b - a) * rnd()).toFixed(4);
+  if (!locked.includes('skin') && current['skinGen.amount']) Object.assign(out, nextSkinPattern(current));
   if (!locked.includes('skin')) Object.assign(out, { 'skin.exposure': r(-.6, .6), 'skin.saturation': r(.85, 1.15), 'skin.redness': r(0, .35), 'skin.freckles': rnd() < .3 ? r(.2, .8) : 0 });
   if (!locked.includes('eyes')) { const c = EYE_COLOURS[Math.floor(rnd() * EYE_COLOURS.length)]; Object.assign(out, { 'eyes.irisR': c[0], 'eyes.irisG': c[1], 'eyes.irisB': c[2], 'eyes.redness': r(0, .15) }); }
-  if (!locked.includes('hair')) Object.assign(out, { 'hair.melanin': r(.1, .98), 'hair.redness': rnd() < .2 ? r(.6, .95) : r(0, .25), 'hair.gray': rnd() < .2 ? r(.3, .9) : 0 });
+  if (!locked.includes('hair')) Object.assign(out, { 'hair.melanin': r(.1, .98), 'hair.redness': rnd() < .2 ? r(.6, .95) : r(0, .25), 'hair.gray': (current['portrait.lockGray'] ?? 0) >= .5 ? current['hair.gray'] ?? 0 :
+    Math.min(1, Math.max(0, +(((lookAge(current) - 38) / 40) + r(-.12,.12)).toFixed(4))) });
   if (!locked.includes('body')) for (const k of ['height', 'width', 'shoulders', 'chest', 'waist', 'hips', 'legs']) out['body.' + k] = r(.93, 1.07);
   return out;
 }
@@ -158,8 +200,8 @@ export function randomHandle(rnd: () => number = Math.random): [number, number] 
 }
 interface Rule { re: RegExp; values?: Record<string, number>; face?: string; label: string }
 const RULES: Rule[] = [
-  { re: /стар|пожил|в возрасте/, values: { 'hair.gray': .6, 'skin.roughness': .78, 'skin.redness': .2 }, label: 'возраст' },
-  { re: /молод|юн/, values: { 'hair.gray': 0, 'skin.roughness': .55 }, label: 'молодой' },
+  { re: /стар|пожил|в возрасте/, values: { 'portrait.age': 62, 'hair.gray': .6, 'skin.roughness': .78, 'skin.redness': .2 }, label: 'возраст' },
+  { re: /молод|юн/, values: { 'portrait.age': 24, 'hair.gray': 0, 'skin.roughness': .55 }, label: 'молодой' },
   { re: /сед/, values: { 'hair.gray': .9, 'hair.grayLightness': .75 }, label: 'седина' },
   { re: /рыж/, values: { 'hair.melanin': .45, 'hair.redness': .9 }, label: 'рыжие волосы' },
   { re: /блонд|светловолос|белокур|светлые волосы/, values: { 'hair.melanin': .15, 'hair.redness': .2 }, label: 'светлые волосы' },
@@ -209,15 +251,15 @@ export function agentLookPrompt(text: string, name: string): string {
 
 /** One "age" control (18..85): moves grey hair, skin roughness, pores,
  *  redness and saturation together; neutral at 30. */
-export function ageLook(age: number): Record<string, number> {
+export function ageLook(age: number, current: Record<string, number> = {}): Record<string, number> {
   const a = Math.min(85, Math.max(18, age)), t = Math.max(0, (a - 30) / 55), y = Math.max(0, (30 - a) / 12);
   const r = (v: number) => Math.round(v * 1e4) / 1e4;
-  return { 'hair.gray': r(Math.min(1, Math.max(0, (a - 38) / 40))), 'hair.grayLightness': r(.6 + .25 * t),
+  return { 'portrait.age': Math.round(a), 'skin.wrinkles': r(t * .85),
+    'hair.gray': (current['portrait.lockGray'] ?? 0) >= .5 ? current['hair.gray'] ?? 0 : r(Math.min(1, Math.max(0, (a - 38) / 40))), 'hair.grayLightness': (current['portrait.lockGray'] ?? 0) >= .5 ? current['hair.grayLightness'] ?? .65 : r(.22 + .15 * t),
     'skin.roughness': r(.62 + .25 * t - .06 * y), 'skin.pores': r(.1 + .4 * t), 'skin.redness': r(.08 * y + .25 * t),
     'skin.saturation': r(1 - .18 * t + .05 * y), 'skin.cavity': r(Math.min(1, .8 + .2 * t)), 'skin.oiliness': r(.06 + .08 * y - .04 * t) };
 }
-/** Inverse estimate of the age a look shows (for the slider position). */
+/** An artistic parameter, independent of pigment and clinical data. */
 export function lookAge(values: Record<string, number>): number {
-  const g = values['hair.gray'] ?? 0, r = values['skin.roughness'] ?? .62;
-  return Math.round(Math.min(85, Math.max(18, g > 0 ? 38 + g * 40 : 30 + Math.max(-12, ((r - .62) / .25) * 55))));
+  return Math.round(Math.min(85, Math.max(18, values['portrait.age'] ?? 34)));
 }

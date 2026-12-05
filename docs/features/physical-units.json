@@ -1,0 +1,316 @@
+{
+  "schema": 1,
+  "id": "physical-units",
+  "owner": "physics",
+  "changed_paths": [
+    ".gitattributes",
+    "CMakeLists.txt",
+    "docs/agent-handoffs/physical-units-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/evidence/anatomy-atlas-mac-serial.json",
+    "docs/evidence/anatomy-atlas-mac-serial.log.txt",
+    "docs/evidence/medical-hospital-mac.json",
+    "docs/evidence/medical-hospital-mac.log.txt",
+    "docs/evidence/medical-motion-mac.json",
+    "docs/evidence/medical-motion-mac.log.txt",
+    "docs/evidence/medical-patient-mac.json",
+    "docs/evidence/medical-patient-mac.log.txt",
+    "docs/evidence/medical-patient-vivid-mac.json",
+    "docs/evidence/medical-patient-vivid-mac.log.txt",
+    "docs/evidence/medical-plugin-mac.json",
+    "docs/evidence/medical-plugin-mac.log.txt",
+    "docs/evidence/medical-rehab-mac.json",
+    "docs/evidence/medical-rehab-mac.log.txt",
+    "docs/evidence/medical-soft-body-mac.json",
+    "docs/evidence/medical-soft-body-mac.log.txt",
+    "docs/evidence/medical-viewer-mac.json",
+    "docs/evidence/medical-viewer-mac.log.txt",
+    "docs/evidence/physical-units-mac.json",
+    "docs/evidence/physical-units-mac.log.txt",
+    "docs/evidence/studio-plugin-manager-mac.json",
+    "docs/evidence/studio-plugin-manager-mac.log.txt",
+    "docs/evidence/timeline-mac.json",
+    "docs/evidence/timeline-mac.log.txt",
+    "docs/evidence/vivid-actors-mac.json",
+    "docs/evidence/vivid-actors-mac.log.txt",
+    "docs/evidence/vivid-aperture-mac.json",
+    "docs/evidence/vivid-aperture-mac.log.txt",
+    "docs/evidence/vivid-brow-mac.json",
+    "docs/evidence/vivid-brow-mac.log.txt",
+    "docs/evidence/vivid-cheek-mac.json",
+    "docs/evidence/vivid-cheek-mac.log.txt",
+    "docs/evidence/vivid-complexion-mac.json",
+    "docs/evidence/vivid-complexion-mac.log.txt",
+    "docs/evidence/vivid-contour-mac.json",
+    "docs/evidence/vivid-contour-mac.log.txt",
+    "docs/evidence/vivid-cornea-mac.json",
+    "docs/evidence/vivid-cornea-mac.log.txt",
+    "docs/evidence/vivid-creator-finish-mac.json",
+    "docs/evidence/vivid-creator-finish-mac.log.txt",
+    "docs/evidence/vivid-dermis-mac.json",
+    "docs/evidence/vivid-dermis-mac.log.txt",
+    "docs/evidence/vivid-enamel-mac.json",
+    "docs/evidence/vivid-enamel-mac.log.txt",
+    "docs/evidence/vivid-face-motion-mac.json",
+    "docs/evidence/vivid-face-motion-mac.log.txt",
+    "docs/evidence/vivid-fibres-mac.json",
+    "docs/evidence/vivid-fibres-mac.log.txt",
+    "docs/evidence/vivid-fold-mac.json",
+    "docs/evidence/vivid-fold-mac.log.txt",
+    "docs/evidence/vivid-framing-mac.json",
+    "docs/evidence/vivid-framing-mac.log.txt",
+    "docs/evidence/vivid-hair-geometry-mac.json",
+    "docs/evidence/vivid-hair-geometry-mac.log.txt",
+    "docs/evidence/vivid-hair-motion-mac.json",
+    "docs/evidence/vivid-hair-motion-mac.log.txt",
+    "docs/evidence/vivid-hairline-mac.json",
+    "docs/evidence/vivid-hairline-mac.log.txt",
+    "docs/evidence/vivid-header-mac.json",
+    "docs/evidence/vivid-header-mac.log.txt",
+    "docs/evidence/vivid-heads-mac.json",
+    "docs/evidence/vivid-heads-mac.log.txt",
+    "docs/evidence/vivid-iris-fibres-mac.json",
+    "docs/evidence/vivid-iris-fibres-mac.log.txt",
+    "docs/evidence/vivid-lid-mac.json",
+    "docs/evidence/vivid-lid-mac.log.txt",
+    "docs/evidence/vivid-locks-mac.json",
+    "docs/evidence/vivid-locks-mac.log.txt",
+    "docs/evidence/vivid-margin-mac.json",
+    "docs/evidence/vivid-margin-mac.log.txt",
+    "docs/evidence/vivid-nasolabial-mac.json",
+    "docs/evidence/vivid-nasolabial-mac.log.txt",
+    "docs/evidence/vivid-ocular-film-mac.json",
+    "docs/evidence/vivid-ocular-film-mac.log.txt",
+    "docs/evidence/vivid-portrait-detail-mac.json",
+    "docs/evidence/vivid-portrait-detail-mac.log.txt",
+    "docs/evidence/vivid-portrait-mac.json",
+    "docs/evidence/vivid-portrait-mac.log.txt",
+    "docs/evidence/vivid-portrait-realism-mac.json",
+    "docs/evidence/vivid-portrait-realism-mac.log.txt",
+    "docs/evidence/vivid-relaxed-mac.json",
+    "docs/evidence/vivid-relaxed-mac.log.txt",
+    "docs/evidence/vivid-roots-mac.json",
+    "docs/evidence/vivid-roots-mac.log.txt",
+    "docs/evidence/vivid-sclera-mac.json",
+    "docs/evidence/vivid-sclera-mac.log.txt",
+    "docs/evidence/vivid-sequence-mac.json",
+    "docs/evidence/vivid-sequence-mac.log.txt",
+    "docs/evidence/vivid-shape-mac.json",
+    "docs/evidence/vivid-shape-mac.log.txt",
+    "docs/evidence/vivid-skin-detail-mac.json",
+    "docs/evidence/vivid-skin-detail-mac.log.txt",
+    "docs/evidence/vivid-skin-mac.json",
+    "docs/evidence/vivid-skin-mac.log.txt",
+    "docs/evidence/vivid-strand-filter-mac.json",
+    "docs/evidence/vivid-strand-filter-mac.log.txt",
+    "docs/evidence/vivid-transition-mac.json",
+    "docs/evidence/vivid-transition-mac.log.txt",
+    "docs/evidence/vivid-window-mac.json",
+    "docs/evidence/vivid-window-mac.log.txt",
+    "docs/features/physical-units.json",
+    "engine/core/PhysicalUnits.h",
+    "skills/gameplay/aiverse-physics/SKILL.md",
+    "tests/physical_units_test.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": true,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Checked scaling and affine temperature conversion with signed rounding and overflow rejection.",
+      "evidence": [
+        "engine/core/PhysicalUnits.h",
+        "docs/evidence/inspector-mac.log.txt"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Stateless shared Q47.16 conversion uses Fixed without a second authority or solver.",
+      "evidence": [
+        "engine/core/PhysicalUnits.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Compiled Quantity, convert, symbol and parseUnit in C++20.",
+      "evidence": [
+        "engine/core/PhysicalUnits.h",
+        "tests/physical_units_test.cpp",
+        "docs/evidence/inspector-mac.log.txt"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Extended the existing physics recipe with a compiled conversion example and precision limits. Catalog and routing passed.",
+      "evidence": [
+        "skills/gameplay/aiverse-physics/SKILL.md",
+        "docs/evidence/inspector-mac.log.txt"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "No document operation or remotely editable object exists for this arithmetic primitive.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "No authored resource or panel in the arithmetic layer. MEASURE owns the later UI.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No component or inspectable scene state.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "Case-sensitive symbols round-trip alongside signed raw bounds for every unit. Existing saves unchanged.",
+      "evidence": [
+        "engine/core/PhysicalUnits.h",
+        "tests/physical_units_test.cpp",
+        "docs/evidence/inspector-mac.log.txt"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Pure scalar operation with no graph authoring or graph format.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "Constant-time indexed conversion without allocations or GPU work. Symbol parsing scans at most 30 definitions. Identity tested at both signed limits for all 30 units.",
+      "evidence": [
+        "engine/core/PhysicalUnits.h",
+        "tests/physical_units_test.cpp",
+        "docs/evidence/inspector-mac.log.txt"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "macOS arm64 Debug and optimized UBSan passed. Other platforms untested.",
+      "evidence": [
+        "docs/evidence/inspector-mac.log.txt"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Existing Fixed and standard C++ headers only. Test target builds without linking a renderer, physics backend or game.",
+      "evidence": [
+        "engine/core/PhysicalUnits.h",
+        "CMakeLists.txt",
+        "docs/evidence/inspector-mac.log.txt"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "Ran standalone CTest with the game client disabled.",
+      "evidence": [
+        "docs/evidence/inspector-mac.log.txt"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Compile-time 1250 mm to 1.25 m recipe matches a compiled static assertion.",
+      "evidence": [
+        "skills/gameplay/aiverse-physics/SKILL.md",
+        "tests/physical_units_test.cpp"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Filtered unified CTest 1/1 and optimized UBSan checks passed on macOS. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update. Rechecked with the VIVID skin update. Rechecked with the VIVID head library. Rechecked with the VIVID actor library. Rechecked with portrait material changes. Rechecked with the fitted hair archives. Rechecked with VIVID hair motion. Rechecked with VIVID skin detail. Rechecked with VIVID eyes and character transfer. Rechecked with VIVID portrait refinements. Rechecked with VIVID speech.",
+      "evidence": [
+        "tests/physical_units_test.cpp",
+        "docs/evidence/inspector-mac.log.txt",
+        "docs/evidence/clinical-workspace-docs.log.txt",
+        "docs/evidence/clinical-workspace-mac.log.txt",
+        "docs/evidence/clinical-sizing.log.txt",
+        "docs/evidence/timeline-mac.log.txt",
+        "docs/evidence/medical-viewer-mac.log.txt",
+        "docs/evidence/anatomy-atlas-mac-serial.log.txt",
+        "docs/evidence/medical-plugin-mac.log.txt",
+        "docs/evidence/studio-plugin-manager-mac.log.txt",
+        "docs/evidence/medical-motion-mac.log.txt",
+        "docs/evidence/medical-rehab-mac.log.txt",
+        "docs/evidence/medical-soft-body-mac.log.txt",
+        "docs/evidence/medical-patient-mac.log.txt",
+        "docs/evidence/medical-patient-vivid-mac.log.txt",
+        "docs/evidence/medical-hospital-mac.log.txt",
+        "docs/evidence/vivid-portrait-mac.log.txt",
+        "docs/evidence/vivid-shape-mac.log.txt",
+        "docs/evidence/vivid-skin-mac.log.txt",
+        "docs/evidence/vivid-heads-mac.log.txt",
+        "docs/evidence/vivid-actors-mac.log.txt",
+        "docs/evidence/vivid-portrait-detail-mac.log.txt",
+        "docs/evidence/vivid-hair-geometry-mac.log.txt",
+        "docs/evidence/vivid-hair-motion-mac.log.txt",
+        "docs/evidence/vivid-skin-detail-mac.log.txt",
+        "docs/evidence/vivid-creator-finish-mac.log.txt",
+        "docs/evidence/vivid-portrait-realism-mac.log.txt",
+        "docs/evidence/vivid-face-motion-mac.log.txt",
+        "docs/evidence/vivid-cheek-mac.log.txt",
+        "docs/evidence/vivid-transition-mac.log.txt",
+        "docs/evidence/vivid-fold-mac.log.txt",
+        "docs/evidence/vivid-roots-mac.log.txt",
+        "docs/evidence/vivid-strand-filter-mac.log.txt",
+        "docs/evidence/vivid-sequence-mac.log.txt",
+        "docs/evidence/vivid-enamel-mac.log.txt",
+        "docs/evidence/vivid-aperture-mac.log.txt",
+        "docs/evidence/vivid-cornea-mac.log.txt",
+        "docs/evidence/vivid-contour-mac.log.txt",
+        "docs/evidence/vivid-dermis-mac.log.txt",
+        "docs/evidence/vivid-fibres-mac.log.txt",
+        "docs/evidence/vivid-sclera-mac.log.txt",
+        "docs/evidence/vivid-lid-mac.log.txt",
+        "docs/evidence/vivid-relaxed-mac.log.txt",
+        "docs/evidence/vivid-brow-mac.log.txt",
+        "docs/evidence/vivid-complexion-mac.log.txt",
+        "docs/evidence/vivid-header-mac.log.txt",
+        "docs/evidence/vivid-window-mac.log.txt",
+        "docs/evidence/vivid-framing-mac.log.txt",
+        "docs/evidence/vivid-hairline-mac.log.txt",
+        "docs/evidence/vivid-locks-mac.log.txt",
+        "docs/evidence/vivid-ocular-film-mac.log.txt",
+        "docs/evidence/vivid-iris-fibres-mac.log.txt",
+        "docs/evidence/vivid-margin-mac.log.txt",
+        "docs/evidence/vivid-nasolabial-mac.log.txt"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Branch, exact SHA, build, results, limits and next module recorded.",
+      "evidence": [
+        "docs/agent-handoffs/physical-units-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Roadmap, precision, rounding, unit tags and persistence documented.",
+      "evidence": [
+        "skills/gameplay/aiverse-physics/SKILL.md",
+        "engine/core/PhysicalUnits.h"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Invisible arithmetic API. Include with the first visible measurement demo.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-physics"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/vivid-nasolabial-mac.json"
+  ]
+}

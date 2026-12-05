@@ -1,0 +1,46 @@
+{
+  "id": "2026-12-03-physics-clinical-workspace",
+  "date": "2026-12-03",
+  "system": "physics",
+  "branch": "feature/medical_sdk",
+  "status": "in-progress",
+  "title": "Модель и графики в Clinical Workspace",
+  "titleEn": "Models and traces in Clinical Workspace",
+  "summary": "В 3D Inspector и Time series параметры можно свернуть, сохранив выбранный кадр и значения полей.",
+  "summaryEn": "Collapse the controls in 3D Inspector and Time series while keeping the selected frame and field values.",
+  "body": [
+    "В Modeling откройте Graph и выберите Create inspector demo. Запустите Slide и остановите движение. Под моделью видно текущее положение среза, а справа можно изменить его скорость.",
+    "В Simulation Profiler откройте Time series и загрузите пример. На второй секунде сигнал скорости прерывается. Шкала времени остаётся под графиками, даже если убрать панель импорта."
+  ],
+  "bodyEn": [
+    "In Modeling open Graph and choose Create inspector demo. Play Slide and pause. The current cut position appears below the model and the sweep speed is editable on the right.",
+    "In Simulation Profiler load the Time series example. The speed trace breaks at two seconds. The timeline stays below the plots when you hide the import panel."
+  ],
+  "verified": "Снимки сделаны в Chrome на Mac с данными нативного редактора. Обе панели также открывались в Studio на macOS.",
+  "verifiedEn": "Captured in Chrome on Mac with native editor data. Both panels also ran in Studio on macOS.",
+  "limits": "Профиль применяется к этим двум инструментам. Остальные окна Studio сохраняют прежнюю тему.",
+  "limitsEn": "The profile applies to these two tools. The surrounding Studio windows keep their own theme.",
+  "links": [
+    {
+      "label": "Clinical Workspace",
+      "href": "docs/medical-sdk-windows.md"
+    }
+  ],
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-03-physics-clinical-workspace/clinical-inspector.png",
+      "caption": "Срез на отметке 90 мм.",
+      "captionEn": "The plane at 90 mm."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-physics-clinical-workspace/clinical-series.png",
+      "caption": "Пропуск в записи скорости на второй секунде.",
+      "captionEn": "Missing speed at two seconds."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-03-physics-clinical-workspace/clinical-narrow.png",
+      "caption": "Параметры под моделью в доке шириной 300 пикселей.",
+      "captionEn": "Controls below the model in a 300 px dock."
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 #include "StudioMapBlocks.h"
+#include "apps/editor/core/StudioPlugin.h"
 #include "StudioHierarchyGroups.h"
 #include "StudioOverlayPlan.h"
 #include "engine/game/Tiles.h"
@@ -1061,6 +1062,12 @@ void StudioHost::pollAgentRequests() {
             Json p = Json::object();
             p.set("view", Json::string(view));
             (void)request("studio.humanCamera", p);
+        }
+        if(r.getBool("sequence")) {
+            const auto* fixture=std::getenv("AIVERSE_VIVID_SEQUENCE_FIXTURE");
+            if(!fixture || root!=fs::path(fixture) || root.filename()!="fixture")return;
+            onScene([&] { activeHumanRenderer()->capturePortraitSequence((out/id).string()); });
+            return;
         }
         onScene([&] { activeHumanRenderer()->captureFacialThumbnail((out / (id + ".png")).string(), false); });
     } catch (const std::exception&) {}
@@ -5204,7 +5211,7 @@ bool StudioHost::handleHostMethod(const Json& req) {
         if(!confirmClose())sendProjectCancelled(id);else openProject(importedProject_,id);
         return true;
     }
-    if (method == "studio.hubTemplates" || method == "studio.wizardPlan") {
+    if (method == "studio.pluginManager" || method == "studio.hubTemplates" || method == "studio.wizardPlan") {
         // Catalog requests and scanning the chosen artwork folder can both take time.
         const int64_t requestId = req["id"].integer();
         auto result = std::make_shared<Json>();
@@ -5213,7 +5220,8 @@ bool StudioHost::handleHostMethod(const Json& req) {
         platform_.runInBackground(
             [engineDir = session_->workspace().engineDir, approvedArt = session_->wizardArtDir(), method, params, result, error] {
                 try {
-                    if (method == "studio.wizardPlan") *result = editor::planGame(engineDir, studioWizardSpec(engineDir, params, approvedArt));
+                    if (method == "studio.pluginManager") *result = editor::manageStudioPlugins(engineDir, params.getStr("action"));
+                    else if (method == "studio.wizardPlan") *result = editor::planGame(engineDir, studioWizardSpec(engineDir, params, approvedArt));
                     else *result = hubTemplatesJson(engineDir, params);
                 }
                 catch (const std::exception& e) { *error = e.what(); }
