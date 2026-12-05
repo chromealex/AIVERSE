@@ -43,6 +43,8 @@
 #if !defined(NDEBUG)
 #include "engine/markup/MarkupSession.h"
 #include "engine/markup/MarkupOpaqueCapture.h"
+#include "engine/markup/MarkupRepro.h"
+#include "engine/markup/MarkupPerf.h"
 #include "engine/livepatch/MaterialPatch.h"
 #include "engine/livepatch/TextureAuto.h"
 #include "engine/livepatch/ShaderGraphPatch.h"
@@ -237,6 +239,13 @@ public:
         markupContextRequested_=true;markupContextEpoch_=epoch;markupContext_.reset();
     }
     markup::OpaqueMetadataReadback::Ptr takeMarkupOpaqueCapture();
+    // MARKUP repro bundle (Debug): the marked frame and a replay MatchFile
+    // ending exactly there, written with the existing MatchFiles owner.
+    std::optional<markup::ReproPoint> markupReproPoint();
+    // CPU render sections and draw calls of the frame just rendered (the
+    // paused frame MARKUP captures). Existing Renderer3D statistics only.
+    markup::PerfFrame markupPerfSnapshot() const;
+    std::optional<Replay> writeMarkupRepro(const std::filesystem::path& dir,const markup::ReproPoint& at,std::string& error);
     std::optional<markup::SceneContext> takeMarkupContext() {
         auto value=std::move(markupContext_);markupContext_.reset();return value;
     }

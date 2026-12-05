@@ -51,7 +51,8 @@ class OpaqueMetadataReadback {
 public:
     using Ptr=std::shared_ptr<OpaqueMetadataReadback>;
     static Ptr schedule(gfx::Device& dev,FrameKey frame,std::vector<PixelOwner> owners,
-                        gfx::TextureHandle metadata,gfx::TextureHandle actualDepth) {
+                        gfx::TextureHandle metadata,gfx::TextureHandle actualDepth,
+                        std::vector<std::uint32_t> draws={}) {
         gfx::TextureInfo m{},d{};
         const auto n=std::size_t(frame.width)*frame.height;
         if(!frame.valid()||dev.frameSerial()!=frame.serial||n>MaxCapturePixels||
@@ -63,6 +64,7 @@ public:
            !d.depthReplay)return {};
         auto s=std::make_shared<OpaqueMetadataReadback>();
         s->frame_=frame;s->owners_=std::move(owners);
+        if(draws.size()==s->owners_.size())s->draws_=std::move(draws);
         if(!dev.readTextureAsync(metadata,{},[s](gfx::TextureReadbackResult r){
             std::lock_guard lock(s->mutex_);
             if(r.format!=gfx::PixelFormat::RGBA32F||r.width!=int(s->frame_.width)||
@@ -88,13 +90,16 @@ public:
         if(consumed_||!metadataDone_||!depthDone_)return {};
         consumed_=true;
         if(failed_||current!=frame_)return {};
-        return decodeOpaqueMetadata(frame_,std::move(owners_),metadata_,depth_);
+        auto map=decodeOpaqueMetadata(frame_,std::move(owners_),metadata_,depth_);
+        if(map&&draws_.size()==map->owners.size())map->draws=std::move(draws_);
+        return map;
     }
     static constexpr std::size_t MaxCapturePixels=2304000; // 1920x1200
 private:
     mutable std::mutex mutex_;
     FrameKey frame_;
     std::vector<PixelOwner> owners_;
+    std::vector<std::uint32_t> draws_;
     std::vector<std::uint8_t> metadata_,depth_;
     bool metadataDone_=false,depthDone_=false,failed_=false,consumed_=false;
 };

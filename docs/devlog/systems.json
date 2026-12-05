@@ -3568,8 +3568,8 @@
           "id": "aiverse-markup",
           "title": "MARKUP — визуальные задачи агентам",
           "titleEn": "MARKUP — visual feedback for agents",
-          "text": "Разметка игрового кадра с привязкой к контексту движка и передачей задач агенту.",
-          "textEn": "Annotate a game frame with engine context and hand off feedback to an agent.",
+          "text": "Разметка игрового кадра с привязкой к контексту движка и передачей задач агенту. В Debug-сборке с мостом к агенту разработчик теперь может на паузе выбрать отмеченный объект и поменять его поля с предпросмотром, принятием и откатом. Тесты проходят на Mac; запуск в собранном клиенте и на устройствах впереди.",
+          "textEn": "Annotate a game frame with engine context and hand off feedback to an agent. In a Debug build with the agent bridge a developer can now pick the marked object while paused and change its fields with preview, accept and rollback. Tests pass on Mac; runs in a packaged client and on devices are still ahead.",
           "status": "in-progress"
         },
         {
@@ -3578,8 +3578,8 @@
           "target": null,
           "title": "Пакет воспроизведения для замечания MARKUP",
           "titleEn": "MARKUP repro bundle",
-          "text": "К замечанию прикладываются снимок состояния ECS и журнал ввода, чтобы агент мог воспроизвести ситуацию из кадра.",
-          "textEn": "A feedback item carries an ECS state snapshot and an input log, so an agent can reproduce the situation in the frame."
+          "text": "К замечанию прикладываются снимок состояния ECS и журнал ввода, чтобы агент мог воспроизвести ситуацию из кадра. Уже есть: по согласию пользователя к пакету замечания добавляется запись партии от начала до отмеченного кадра (с принятыми правками) и её описание; при воспроизведении в Debug-клиенте запись останавливается на этом тике и сверяет контрольную сумму. Тесты проходят на Mac; воспроизведение без окна пока не поддерживается.",
+          "textEn": "A feedback item carries an ECS state snapshot and an input log, so an agent can reproduce the situation in the frame. Already there: with the user's consent the bundle gets a replay of the match from its start to the marked frame (accepted edits included) and its description; played back in a Debug client, it stops at that tick and checks the checksum. Tests pass on Mac; headless playback is not supported yet."
         },
         {
           "id": "markup-pixel-ownership",
@@ -3596,8 +3596,8 @@
           "target": null,
           "title": "MARKUP: кадр производительности",
           "titleEn": "MARKUP performance frame",
-          "text": "К замечанию можно приложить данные о времени кадра и нагрузке в момент захвата.",
-          "textEn": "A feedback item can include frame timing and load data from the moment of capture."
+          "text": "К замечанию можно приложить данные о времени кадра и нагрузке в момент захвата. Уже есть: время разделов рендера на CPU, число вызовов отрисовки, время проходов на GPU для Metal и сколько пикселей и отрисовок приходится на каждый объект в отмеченной области. Перерисовка пикселей пока не измеряется, другие графические API показывают «нет данных».",
+          "textEn": "A feedback item can include frame timing and load data from the moment of capture. Already there: CPU render section times, draw calls, GPU pass times on Metal, and how many pixels and draws each object in the marked region takes. Overdraw is not measured yet; other graphics APIs report no data."
         },
         {
           "id": "markup-clip",
@@ -3623,8 +3623,8 @@
           "target": null,
           "title": "История замечаний MARKUP и экспорт в GitHub",
           "titleEn": "MARKUP feedback history and GitHub issue export",
-          "text": "Замечания собираются в ветку обсуждения: замечание, патчи, ответы устройства, правка проекта, коммит и сборка. Эта история уже доступна агенту через MCP; выгрузка замечания в задачу GitHub впереди.",
-          "textEn": "Feedback items form a thread: the feedback, patches, device receipts, the project change, the commit and the build. Agents can already read this history through MCP; exporting an item as a GitHub issue is still ahead."
+          "text": "Замечания собираются в ветку обсуждения: замечание, патчи, ответы устройства, правка проекта, коммит и сборка. Эта история уже доступна агенту через MCP, а в самой сборке показана история правок текущего запуска с их исходом и переходом в проект. Выгрузка замечания в задачу GitHub и сохранение истории между запусками впереди.",
+          "textEn": "Feedback items form a thread: the feedback, patches, device receipts, the project change, the commit and the build. Agents can already read this history through MCP, and the build itself shows this run's edit history with each outcome and how it carries over into the project. Exporting an item as a GitHub issue and keeping the history between runs are still ahead."
         },
         {
           "id": "markup-redaction",
@@ -3632,8 +3632,8 @@
           "target": null,
           "title": "MARKUP: скрытие личных данных",
           "titleEn": "MARKUP redaction",
-          "text": "Перед отправкой агенту или в GitHub из кадра, текста и вложений убираются личные данные.",
-          "textEn": "Private data is removed from the frame, text and attachments before they go to an agent or to GitHub."
+          "text": "Перед отправкой агенту или в GitHub из кадра, текста и вложений убираются личные данные. Уже есть: закрашивание прямоугольников на кадре, замена заданных слов, локальных путей и адресов почты в тексте перед копированием, сохранением и отправкой. Замена в тексте находит не все секреты, поэтому перед отправкой стоит проверить предпросмотр. Тесты проходят на Mac.",
+          "textEn": "Private data is removed from the frame, text and attachments before they go to an agent or to GitHub. Already there: painting over rectangles on the frame, and replacing given words, local paths and e-mail addresses in the text before copying, saving and sending. Text scrubbing cannot catch every secret, so review the preview before sending. Tests pass on Mac."
         },
         {
           "id": "studio-preview-sessions",

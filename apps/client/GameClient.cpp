@@ -90,6 +90,12 @@ bool GameClient::bindLensColorTarget(int slot,uint64_t key) const {
 }
 #if !defined(NDEBUG)
 markup::OpaqueMetadataReadback::Ptr GameClient::takeMarkupOpaqueCapture() { return r3d_->takeMarkupOpaqueCapture(); }
+markup::PerfFrame GameClient::markupPerfSnapshot() const {
+    markup::PerfFrame p;std::vector<markup::PerfEntry> cpu;
+    for(const auto& s:r3d_->renderSections())cpu.push_back({markup::perfLabel(s.name),s.ms});
+    p.cpu=markup::perfAggregate(cpu);p.drawCalls=r3d_->drawCalls();
+    return p;
+}
 #endif
 bool GameClient::planet() const { return view_->planetMode(); }
 
@@ -857,6 +863,29 @@ bool GameClient::writeMatchFile(const std::string& slot, bool replay) {
     error_.clear();
     return true;
 }
+
+#if !defined(NDEBUG)
+std::optional<markup::ReproPoint> GameClient::markupReproPoint() {
+    // Local authority only, like replay slots: never a network/city/playback session.
+    if (!sim_ || netMatch_ || city_ || playback_ || mapLoading_ || mapIndex_ >= maps_.size()) return std::nullopt;
+    return markup::reproPoint(*sim_);
+}
+
+std::optional<Replay> GameClient::writeMarkupRepro(const std::filesystem::path& dir, const markup::ReproPoint& at, std::string& error) {
+    if (!sim_ || netMatch_ || city_ || playback_ || mapLoading_ || mapIndex_ >= maps_.size()) { error = "A local match is required"; return std::nullopt; }
+    const markup::ReproSource source{sim_->module().name(), manifest_.getStr("rules","rules.json"), maps_[mapIndex_].file, matchContentHash_};
+    auto replay = markup::reproReplay(*sim_, source, at);
+    if (!replay) { error = "Repro unavailable (history no longer reaches the marked frame, size limit or non-logical paths)"; return std::nullopt; }
+    MatchFile file;
+    file.map = maps_[mapIndex_].file;
+    file.setup = matchSetup_.dump();
+    file.contentHash = matchContentHash_;
+    file.seed = sim_->config().seed;
+    file.replay = *replay;
+    if (!MatchFiles::write(dir, "repro", true, file, error)) return std::nullopt;
+    return replay;
+}
+#endif
 
 bool GameClient::openMatchFile(const std::string& slot, bool replay) {
     if (netMatch_ || city_) { error_ = "Leave the network match first"; return false; }
