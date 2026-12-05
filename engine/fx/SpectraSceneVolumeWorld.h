@@ -276,6 +276,7 @@ public:
                 if(plan.count){
                     auto settings=functionalSettings_;
                     // Per-source LOD already resolved by the scheduler.
+                    if(settings.screenQuality.enabled)settings.batchMinPrimarySteps=std::max(settings.batchMinPrimarySteps,settings.screenQuality.minSteps);
                     settings.screenQuality.enabled=false;settings.steps=plan.primarySteps;settings.shadowSteps=plan.shadowSteps;
                     const auto sources=plan.sources();
                     auto next=functionalRenderer_.drawFunctionalBatch(d,sources.data(),plan.count,f,result,depth,functionalMaterial_,settings);
@@ -303,7 +304,7 @@ private:
     functional::SceneFunctionalScheduler functional_;
     GpuVolumeRenderer functionalRenderer_;
     Material functionalMaterial_{};
-    RenderSettings functionalSettings_{};
+    RenderSettings functionalSettings_=[](){RenderSettings s;s.screenQuality.enabled=true;return s;}();
     functional::SceneFunctionalStats functionalStats_{};
     spectra::VolumetricParticleDepthTarget depthTarget_;
     std::string error_;
