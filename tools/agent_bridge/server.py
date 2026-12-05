@@ -86,9 +86,9 @@ def build_server(store, *, local_token=None, public_url=None, issuer=None):
 
     @server.tool()
     def livepatch_propose(feedback_id: str, patch_id: str, kind: str,
-                          target: str, payload_base64: str) -> dict:
-        """Queue a typed resource patch proposal. Does NOT apply, approve or resume it."""
-        return store.propose_patch(credential(),feedback_id,patch_id,kind,target,payload_base64)
+                          target: str, payload_base64: str, options: list[str] | None = None) -> dict:
+        """Queue a typed resource patch proposal. Does NOT apply, approve or resume it. For a Logic edit on a device that never loads code (Android, iOS) pass options ["preview","relaunch"]: the owner chooses to check the data equivalent now (preview, never persisted) or to rebuild with the C++ module and check from the same tick (relaunch)."""
+        return store.propose_patch(credential(),feedback_id,patch_id,kind,target,payload_base64,options)
 
     @server.tool()
     def livepatch_list_results() -> list[dict]:
@@ -104,6 +104,26 @@ def build_server(store, *, local_token=None, public_url=None, issuer=None):
     def livepatch_mark_project_patch(patch_id: str, status: str, commit_sha: str = "", build: str = "") -> dict:
         """Mark a project patch applied (commit SHA), carried_over (same commit, next build and its tests passed, build id) or refused."""
         return store.mark_project_patch(credential(),patch_id,status,commit_sha,build)
+
+    @server.tool()
+    def livepatch_patch_state(patch_id: str) -> dict:
+        """One patch as MARKUP shows it: origin (agent proposal or local MARKUP edit), result, offered options and the choice, carry-over (none/proposed/applied/carried_over with commit and build id/refused) and for Logic how it takes effect (pending, live_data, live_module vN, preview_only, hot_relaunch_required, relaunched with parity, next_build_only, failed/rolled_back with the previous state kept)."""
+        return store.patch_state(credential(),patch_id)
+
+    @server.tool()
+    def livepatch_get_relaunch(patch_id: str, bundle: bool = False) -> dict:
+        """The relaunch bundle a device uploaded when its owner chose "relaunch" (tick, source build, status, parity report; with bundle=true also the LPRLN1 bytes for tools/agent_bridge/relaunch.py)."""
+        return store.get_relaunch(credential(),patch_id,bundle)
+
+    @server.tool()
+    def livepatch_mark_relaunch(patch_id: str, status: str, build: str, report: dict | None = None) -> dict:
+        """Record the relaunch steps: built (the carried-over commit was built and deployed, build id), then restored (the rebuilt build restored the bundle at the same tick; report = its parity report JSON)."""
+        return store.mark_relaunch(credential(),patch_id,status,build,report)
+
+    @server.tool()
+    def livepatch_get_project_patch(patch_id: str) -> dict:
+        """The recorded project patch of an accepted live patch (files with sha256/bytes, base64 diff, status) for tools/agent_bridge/carry_over.py."""
+        return store.get_project_patch(credential(),patch_id)
 
     @server.tool()
     def markup_history(feedback_id: str) -> dict:

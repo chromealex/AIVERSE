@@ -87,13 +87,117 @@ void NativeModules::load(GameCore& rts, Simulation& sim, const Json& rules,
                     auto* store = s.world().resource<NativeStore>();
                     if (!store || i >= store->modules.size() || i >= entries_.size()) return false;
                     return entries_[i].instance->liveEditWrite(rts, s, store->modules[i], e, component, name, v);
+                },
+                [this, i, component = f.component, name = f.field](const Simulation& s, Entity e, std::vector<int64_t>& out) {
+                    const auto* store = s.world().resourceConst<NativeStore>();
+                    if (!store || i >= store->modules.size() || i >= entries_.size()) return false;
+                    return entries_[i].instance->liveEditRead(s, store->modules[i], e, component, name, out);
                 }};
             if (!sim.registerLiveEditField(std::move(field)))
                 throw std::runtime_error("native module '" + entries_[i].id + "': live edit field " + f.component + "." +
                                          f.field + " is invalid or already registered");
         }
     }
+    // LivePatch configuration reload (Stage 33): target native:<id> for modules that opt in with liveConfig.
+    for (size_t i = 0; i < entries_.size(); ++i) {
+        if (!entries_[i].instance->liveConfigSupported()) continue;
+        LiveDataOwner owner;
+        owner.target = "native:" + entries_[i].id;
+        owner.title = "Native module " + entries_[i].id + " configuration";
+        owner.maxBytes = 64u * 1024u;
+        owner.save = [this, i](const Simulation&) { return entries_[i].config; };
+        // Pure: the module validates against a copy of its NativeState (liveConfig with migrate = true on the copy).
+        owner.fold = [this, &rts, i](const Simulation& s, const std::string& state, std::string_view payload,
+                                     std::string& next, std::string* why) {
+            try {
+                const Json j = Json::parse(std::string(payload));
+                if (!j.isObject()) { if (why) *why = "config must be a JSON object"; return false; }
+                const auto* store = s.world().resourceConst<NativeStore>();
+                if (!store || i >= store->modules.size()) { if (why) *why = "module state missing"; return false; }
+                NativeState probe = store->modules[i];
+                if (!entries_[i].instance->liveConfig(rts, const_cast<Simulation&>(s), probe, Json::parse(state), j, true)) {
+                    if (why) *why = "native module '" + entries_[i].id + "' refused the config";
+                    return false;
+                }
+                next = j.dump(-1);
+                return true;
+            } catch (const std::exception& e) { if (why) *why = e.what(); return false; }
+        };
+        owner.install = [this, &rts, i](Simulation& s, const std::string& state, bool live) {
+            auto* store = s.world().resource<NativeStore>();
+            if (!store || i >= store->modules.size()) return false;
+            if (!entries_[i].instance->liveConfig(rts, s, store->modules[i], Json::parse(entries_[i].config),
+                                                  Json::parse(state), live))
+                return false;
+            entries_[i].config = state;
+            return true;
+        };
+        if (!liveEditName(owner.target) || !sim.registerLiveData(std::move(owner)))
+            throw std::runtime_error("native module '" + entries_[i].id + "': live config target is invalid");
+    }
+    // Stage 35: code:<id> — swap the module's code version (desktop Debug hot reload; elsewhere only "static" exists).
+    for (size_t i = 0; i < entries_.size(); ++i) {
+        entries_[i].code["static"] = entries_[i].instance;
+        LiveDataOwner owner;
+        owner.target = "code:" + entries_[i].id;
+        owner.title = "Native module " + entries_[i].id + " code";
+        owner.maxBytes = 256;
+        owner.save = [this, i](const Simulation&) { return entries_[i].codeHash; };
+        owner.fold = [this, &rts, i](const Simulation& s, const std::string&, std::string_view payload,
+                                     std::string& next, std::string* why) {
+            auto fail = [&](const std::string& r) { if (why) *why = r; return false; };
+            Json j;
+            try { j = Json::parse(std::string(payload)); } catch (const std::exception& e) { return fail(e.what()); }
+            if (!j.isObject() || j.size() != 1 || !j["code"].isString()) return fail("payload: {\"code\":\"<sha256>|static\"}");
+            const std::string hash = j["code"].str();
+            const auto it = entries_[i].code.find(hash);
+            if (it == entries_[i].code.end()) return fail("code version " + hash + " is not loaded in this build");
+            if (!compatibleCode(*entries_[i].code.at("static"), *it->second)) return fail("code version changes hooks, live edit fields or config reload support");
+            const auto* store = s.world().resourceConst<NativeStore>();
+            if (!store || i >= store->modules.size()) return fail("module state missing");
+            NativeState probe = store->modules[i];
+            if (!it->second->adoptState(rts, const_cast<Simulation&>(s), probe)) return fail("the new code refuses the current state");
+            next = hash;
+            return true;
+        };
+        owner.install = [this, &rts, i](Simulation& s, const std::string& state, bool live) {
+            const auto it = entries_[i].code.find(state);
+            auto* store = s.world().resource<NativeStore>();
+            if (it == entries_[i].code.end() || !store || i >= store->modules.size()) return false;
+            if (live) {
+                NativeState probe = store->modules[i];
+                if (!it->second->adoptState(rts, s, probe)) return false;
+                store->modules[i] = std::move(probe);
+            }
+            entries_[i].instance = it->second;
+            entries_[i].codeHash = state;
+            return true;
+        };
+        if (!sim.registerLiveData(std::move(owner)))
+            throw std::runtime_error("native module '" + entries_[i].id + "': code target is invalid");
+    }
     sim.addSystem("nativeModules", [this, &rts](Simulation& s) { tick(rts, s); });
+}
+bool NativeModules::compatibleCode(const NativeModule& a, const NativeModule& b) {
+    std::vector<NativeModule::LiveEditDecl> fa, fb;
+    a.liveEditFields(fa);
+    b.liveEditFields(fb);
+    return a.hooks() == b.hooks() && a.liveConfigSupported() == b.liveConfigSupported() && fa == fb;
+}
+bool NativeModules::offerCode(const std::string& id, const std::string& hash, std::shared_ptr<NativeModule> instance,
+                              std::string* why) {
+    auto fail = [&](const std::string& r) { if (why) *why = r; return false; };
+    bool hex = hash.size() == 64;
+    for (char c : hash) hex = hex && ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'));
+    if (!hex || !instance) return fail("code hash must be 64 lowercase hex digits");
+    for (auto& e : entries_) {
+        if (e.id != id) continue;
+        if (!compatibleCode(*e.code.at("static"), *instance)) return fail("code version changes hooks, live edit fields or config reload support");
+        const auto [it, added] = e.code.emplace(hash, std::move(instance));
+        (void)it;
+        return added || fail("code version already offered");
+    }
+    return fail("module '" + id + "' is not loaded");
 }
 void NativeModules::tick(GameCore& rts, Simulation& sim) const {
     for (size_t i = 0; i < entries_.size(); ++i) {

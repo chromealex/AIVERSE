@@ -228,6 +228,30 @@ private:
     std::string lastError_;
 };
 
+// Current values of the writable fields of one entity (MARKUP inspector): {"Component":{"field":value}} where a
+// value is a decimal number (Fixed), an integer or [x,y,z]. Fields without a reader or absent on the entity are
+// left out; a stale entity yields an empty object.
+inline Json objectFieldValues(const Simulation& sim, Entity entity) {
+    Json out = Json::object();
+    if (!sim.world().alive(entity)) return out;
+    for (const auto& f : sim.liveEditFields()) {
+        if (!f.read) continue;
+        std::vector<int64_t> v;
+        if (!f.read(sim, entity, v) || v.size() != liveEditArity(f.kind)) continue;
+        Json value;
+        if (f.kind == LiveEditValue::Integer) value = Json::number(v[0]);
+        else if (f.kind == LiveEditValue::Fixed) value = Json::number(Fixed::fromRaw(v[0]));
+        else {
+            value = Json::array();
+            for (auto x : v) value.push(Json::number(Fixed::fromRaw(x)));
+        }
+        Json component = out[f.component].isObject() ? out[f.component] : Json::object();
+        component.set(f.field, std::move(value));
+        out.set(f.component, std::move(component));
+    }
+    return out;
+}
+
 // Read model for MARKUP/MCP: the writable fields of the running simulation.
 inline Json objectPatchSchema(const Simulation& sim) {
     Json fields = Json::array();
@@ -238,6 +262,7 @@ inline Json objectPatchSchema(const Simulation& sim) {
         row.set("title", Json::string(f.title));
         row.set("kind", Json::string(f.kind == LiveEditValue::Integer ? "integer"
                                      : f.kind == LiveEditValue::Vec3 ? "vec3" : "number"));
+        row.set("readable", Json::fromBool(bool(f.read)));
         fields.push(std::move(row));
     }
     Json out = Json::object();

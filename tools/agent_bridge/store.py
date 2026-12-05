@@ -19,7 +19,16 @@ MAX_SESSION_BYTES = 64 * 1024 * 1024
 MAX_TOTAL_BYTES = 512 * 1024 * 1024
 PATCH_KINDS = {"PresentationSettings", "Material", "Texture", "ShaderGraph",
                "Animation", "Effect", "Ui", "Object",
-               "Model", "Sound"}
+               "Model", "Sound", "Logic"}
+# Stage 36: what the owner may choose for a Logic proposal on a device that never loads code (Android, iOS).
+# "preview" = check now with the data equivalent (never persisted); "relaunch" = rebuild with the C++ module and
+# check from the same tick (relaunch bundle upload).
+PATCH_OPTIONS = ("preview", "relaunch")
+RELAUNCH_MAGIC = b"LPRLN1\n"
+MAX_RELAUNCH_HEADER = 512 * 1024
+MAX_RELAUNCH_SAVE = 15 * 1024 * 1024
+MAX_RELAUNCH = len(RELAUNCH_MAGIC) + 4 + MAX_RELAUNCH_HEADER + MAX_RELAUNCH_SAVE
+MAX_PARITY_REPORT = 64 * 1024
 
 
 class BridgeError(ValueError):
@@ -79,14 +88,58 @@ def digest(value):
     return hashlib.sha256(value).hexdigest()
 
 
-def proposal_auth_message(feedback_id, envelope, expires):
-    """Canonical ASCII fields. Device bearer is a session-scoped MAC key."""
+def proposal_auth_message(feedback_id, envelope, expires, options=()):
+    """Canonical ASCII fields. Device bearer is a session-scoped MAC key.
+    Stage 36: owner options (if any) are covered by the MAC as a last line "options:a,b"."""
     s = envelope["scope"]
-    return "\n".join(("AIVERSE-BRIDGE-PROPOSAL-1", feedback_id, s["buildSha"],
-                      s["projectHash"], s["sessionId"], str(s["runtimeEpoch"]),
-                      envelope["patchId"], envelope["payloadSha256"],
-                      str(envelope["baseRevision"]), str(envelope["tick"]),
-                      envelope["kind"], envelope["target"], str(expires))).encode("ascii")
+    fields = ["AIVERSE-BRIDGE-PROPOSAL-1", feedback_id, s["buildSha"],
+              s["projectHash"], s["sessionId"], str(s["runtimeEpoch"]),
+              envelope["patchId"], envelope["payloadSha256"],
+              str(envelope["baseRevision"]), str(envelope["tick"]),
+              envelope["kind"], envelope["target"], str(expires)]
+    if options:
+        fields.append("options:" + ",".join(options))
+    return "\n".join(fields).encode("ascii")
+
+
+def patch_options(value, kind):
+    """None/[] = no choice (apply as before). Otherwise a subset of PATCH_OPTIONS in canonical order, Logic only."""
+    if value is None or value == []:
+        return ()
+    require(isinstance(value, list) and all(isinstance(v, str) for v in value)
+            and len(set(value)) == len(value) and set(value) <= set(PATCH_OPTIONS), "invalid patch options")
+    require(kind == "Logic", "options apply to Logic proposals only")
+    return tuple(o for o in PATCH_OPTIONS if o in value)
+
+
+def parse_relaunch(data):
+    """Validate an LPRLN1 relaunch bundle (engine/livepatch/Relaunch.h). Returns the header."""
+    require(isinstance(data, (bytes, bytearray)) and len(data) <= MAX_RELAUNCH
+            and data[:len(RELAUNCH_MAGIC)] == RELAUNCH_MAGIC and len(data) >= len(RELAUNCH_MAGIC) + 4,
+            "not a relaunch bundle")
+    at = len(RELAUNCH_MAGIC)
+    n = int.from_bytes(data[at:at + 4], "little")
+    at += 4
+    require(0 < n <= MAX_RELAUNCH_HEADER and len(data) - at >= n, "invalid relaunch header size")
+    try:
+        header = json.loads(bytes(data[at:at + n]).decode("utf-8"))
+    except (ValueError, UnicodeError):
+        raise BridgeError("invalid relaunch header") from None
+    keys = {"version", "patchId", "buildSha", "projectHash", "tick", "checksum", "stateChecksum",
+            "saveBytes", "saveSha256", "preview"}
+    require(isinstance(header, dict) and set(header) == keys and header["version"] == 1
+            and hex_id(header["patchId"], 32) and hex_id(header["buildSha"], 40)
+            and hex_id(header["projectHash"], 64) and number(header["tick"]) and header["tick"] <= 2**32 - 1
+            and hex_id(header["checksum"], 16) and hex_id(header["stateChecksum"], 16)
+            and number(header["saveBytes"]) and 0 < header["saveBytes"] <= MAX_RELAUNCH_SAVE
+            and hex_id(header["saveSha256"], 64), "invalid relaunch identity")
+    save = bytes(data[at + n:])
+    require(len(save) == header["saveBytes"] and digest(save) == header["saveSha256"], "relaunch save mismatch")
+    preview = header["preview"]
+    require(preview is None or (isinstance(preview, dict) and preview.get("tick") == header["tick"]
+            and isinstance(preview.get("state"), list) and 0 < len(preview["state"]) <= 300),
+            "invalid preview trace")
+    return header
 
 
 def encode(value):
@@ -119,6 +172,8 @@ class Store:
                     session TEXT NOT NULL, id TEXT NOT NULL, feedback TEXT NOT NULL,
                     envelope TEXT NOT NULL, payload BLOB NOT NULL, created INTEGER NOT NULL,
                     status TEXT NOT NULL DEFAULT 'queued', receipt TEXT NOT NULL DEFAULT '',
+                    options TEXT NOT NULL DEFAULT '', choice TEXT NOT NULL DEFAULT '',
+                    origin TEXT NOT NULL DEFAULT 'agent',
                     PRIMARY KEY(session,id),
                     FOREIGN KEY(session,feedback) REFERENCES bridge_feedback(session,id));
                 CREATE TABLE IF NOT EXISTS bridge_project_patches(
@@ -127,7 +182,18 @@ class Store:
                     commit_sha TEXT NOT NULL DEFAULT '', build TEXT NOT NULL DEFAULT '',
                     created INTEGER NOT NULL, PRIMARY KEY(session,patch),
                     FOREIGN KEY(session,patch) REFERENCES bridge_patches(session,id));
+                CREATE TABLE IF NOT EXISTS bridge_relaunch(
+                    session TEXT NOT NULL, patch TEXT NOT NULL, tick INTEGER NOT NULL,
+                    bundle BLOB NOT NULL, sha TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'uploaded',
+                    build TEXT NOT NULL DEFAULT '', report TEXT NOT NULL DEFAULT '',
+                    created INTEGER NOT NULL, PRIMARY KEY(session,patch),
+                    FOREIGN KEY(session,patch) REFERENCES bridge_patches(session,id));
             """)
+            # Stage 36 columns on a store created by an earlier version.
+            columns = {r[1] for r in db.execute("PRAGMA table_info(bridge_patches)")}
+            for column, default in (("options", "''"), ("choice", "''"), ("origin", "'agent'")):
+                if column not in columns:
+                    db.execute("ALTER TABLE bridge_patches ADD COLUMN " + column + " TEXT NOT NULL DEFAULT " + default)
 
     @contextmanager
     def transaction(self):
@@ -208,7 +274,7 @@ class Store:
             ids = [r[0] for r in db.execute(
                 "SELECT id FROM bridge_sessions WHERE revoked=1 OR expires<=?",(int(time.time()),))]
             for sid in ids:
-                for table in ("bridge_project_patches","bridge_patches","bridge_feedback","bridge_tokens","bridge_pairing","bridge_bound_device"):
+                for table in ("bridge_relaunch","bridge_project_patches","bridge_patches","bridge_feedback","bridge_tokens","bridge_pairing","bridge_bound_device"):
                     db.execute("DELETE FROM "+table+" WHERE session=?",(sid,))
                 db.execute("DELETE FROM bridge_sessions WHERE id=?",(sid,))
             return len(ids)
@@ -218,7 +284,8 @@ class Store:
             where,args = (" WHERE session=?",(session,)) if session else ("",())
             feedback = db.execute("SELECT COALESCE(SUM(length(original)+length(marked)+length(CAST(task AS BLOB))),0) FROM bridge_feedback"+where,args).fetchone()[0]
             patches = db.execute("SELECT COALESCE(SUM(length(payload)+length(envelope)+length(CAST(receipt AS BLOB))),0) FROM bridge_patches"+where,args).fetchone()[0]
-            require(feedback+patches+extra<=limit,"mailbox storage quota reached")
+            relaunch = db.execute("SELECT COALESCE(SUM(length(bundle)+length(CAST(report AS BLOB))),0) FROM bridge_relaunch"+where,args).fetchone()[0]
+            require(feedback+patches+relaunch+extra<=limit,"mailbox storage quota reached")
 
     def _scope(self, db, token, role=None):
         require(hex_id(token, 64), "unauthorized")
@@ -273,8 +340,9 @@ class Store:
             require(row is not None,"feedback not found")
             return row[0] if image else dict(row)
 
-    def propose_patch(self, token, feedback_id, patch_id, kind, target, payload):
+    def propose_patch(self, token, feedback_id, patch_id, kind, target, payload, options=None):
         require(hex_id(patch_id,32) and kind in PATCH_KINDS and target_id(target),"unsupported patch")
+        chosen = ",".join(patch_options(options, kind))
         data = decode(payload,MAX_PATCH)
         with self.transaction() as db:
             scope = self._scope(db,token,"agent")
@@ -287,52 +355,247 @@ class Store:
                         "patchId":patch_id,"payloadSha256":digest(data),"baseRevision":fb["revision"],
                         "tick":fb["tick"],"kind":kind,"target":target}
             encoded = json.dumps(envelope,sort_keys=True,separators=(",",":"))
-            prior = db.execute("SELECT envelope,feedback,status FROM bridge_patches WHERE session=? AND id=?",
+            prior = db.execute("SELECT envelope,feedback,status,options FROM bridge_patches WHERE session=? AND id=?",
                                (sid,patch_id)).fetchone()
             if prior:
-                require(prior["envelope"]==encoded and prior["feedback"]==feedback_id,"patch ID conflict")
+                require(prior["envelope"]==encoded and prior["feedback"]==feedback_id
+                        and prior["options"]==chosen,"patch ID conflict")
                 return {"patch_id":patch_id,"status":prior["status"]}
             require(db.execute("SELECT COUNT(*) FROM bridge_patches WHERE session=?",(sid,)).fetchone()[0]
                     < MAX_PATCHES,"patch capacity reached")
             self._check_bytes(db,sid,len(data)+len(encoded))
-            db.execute("""INSERT INTO bridge_patches(session,id,feedback,envelope,payload,created)
-                       VALUES(?,?,?,?,?,?)""",(sid,patch_id,feedback_id,encoded,data,int(time.time())))
-            return {"patch_id":patch_id,"status":"queued"}
+            db.execute("""INSERT INTO bridge_patches(session,id,feedback,envelope,payload,created,options)
+                       VALUES(?,?,?,?,?,?,?)""",(sid,patch_id,feedback_id,encoded,data,int(time.time()),chosen))
+            result = {"patch_id":patch_id,"status":"queued"}
+            if chosen:
+                result["options"] = chosen.split(",")
+            return result
 
     def list_patches(self, token):
         with self.transaction() as db:
             sid = self._scope(db,token)["id"]
-            return [dict(r) for r in db.execute("""SELECT id,feedback,created,status,receipt
+            return [dict(r) for r in db.execute("""SELECT id,feedback,created,status,receipt,choice AS option,origin
                 FROM bridge_patches WHERE session=? ORDER BY created,id""",(sid,))]
 
     def get_patch(self, token, patch_id):
         with self.transaction() as db:
             scope = self._scope(db,token,"device")
             sid = scope["id"]
-            row = db.execute("SELECT envelope,payload,status,feedback FROM bridge_patches WHERE session=? AND id=?",
+            row = db.execute("SELECT envelope,payload,status,feedback,options FROM bridge_patches WHERE session=? AND id=?",
                              (sid,patch_id)).fetchone()
             require(row is not None and row["status"]=="queued","patch not queued")
             envelope=json.loads(row["envelope"])
+            options=row["options"].split(",") if row["options"] else []
             expires=min(scope["expires"],int(time.time())+120)
-            mac=hmac.new(token.encode("ascii"),proposal_auth_message(row["feedback"],envelope,expires),hashlib.sha256).hexdigest()
+            mac=hmac.new(token.encode("ascii"),proposal_auth_message(row["feedback"],envelope,expires,options),hashlib.sha256).hexdigest()
             return {"feedback_id":row["feedback"],"envelope":envelope,"payload":encode(row["payload"]),
-                    "expires":expires,"mac":mac,"status":"proposal_only","requires_local_approval":True}
+                    "expires":expires,"mac":mac,"status":"proposal_only","requires_local_approval":True,
+                    "options":options}
 
-    def report_patch(self, token, patch_id, status, receipt):
-        require(status in ("accepted","rejected","rolled_back","failed") and isinstance(receipt,str)
-                and len(receipt.encode("utf-8"))<=8192,"invalid receipt")
+    def report_patch(self, token, patch_id, status, receipt, option=""):
+        """Terminal device receipt. Stage 36: with owner options the receipt names the chosen option:
+        "preview" (accepted/rejected/rolled_back/failed: the preview is never persisted) or "relaunch"
+        (status relaunch, after the relaunch bundle was uploaded)."""
+        require(status in ("accepted","rejected","rolled_back","failed","relaunch") and isinstance(receipt,str)
+                and len(receipt.encode("utf-8"))<=8192 and option in ("",)+PATCH_OPTIONS,"invalid receipt")
+        require((status=="relaunch")==(option=="relaunch"),"relaunch receipt requires the relaunch option")
         with self.transaction() as db:
             sid = self._scope(db,token,"device")["id"]
-            row = db.execute("SELECT status,receipt FROM bridge_patches WHERE session=? AND id=?",
+            row = db.execute("SELECT status,receipt,options,choice FROM bridge_patches WHERE session=? AND id=?",
                              (sid,patch_id)).fetchone()
             require(row is not None,"patch not found")
+            offered = row["options"].split(",") if row["options"] else []
+            require(option=="" or option in offered,"option was not offered")
+            require(not offered or option or status=="rejected","receipt must name the chosen option")
             if row["status"]!="queued":
-                require(row["status"]==status and row["receipt"]==receipt,"terminal receipt conflict")
+                require(row["status"]==status and row["receipt"]==receipt and row["choice"]==option,
+                        "terminal receipt conflict")
             else:
+                if status=="relaunch":
+                    require(db.execute("SELECT 1 FROM bridge_relaunch WHERE session=? AND patch=?",
+                                       (sid,patch_id)).fetchone() is not None,"relaunch bundle not uploaded")
                 self._check_bytes(db,sid,len(receipt.encode("utf-8")))
-                db.execute("UPDATE bridge_patches SET status=?,receipt=? WHERE session=? AND id=?",
-                           (status,receipt,sid,patch_id))
-            return {"patch_id":patch_id,"status":status,"source":"device_reported"}
+                db.execute("UPDATE bridge_patches SET status=?,receipt=?,choice=? WHERE session=? AND id=?",
+                           (status,receipt,option,sid,patch_id))
+            result = {"patch_id":patch_id,"status":status,"source":"device_reported"}
+            if option:
+                result["option"] = option
+            return result
+
+    def record_local_patch(self, token, feedback_id, patch_id, kind, target, payload, status, receipt):
+        """Device records a patch the developer authored locally in MARKUP (no agent proposal) and its terminal
+        result, so it joins the same history and carry-over as agent proposals (origin "local")."""
+        require(hex_id(patch_id,32) and kind in PATCH_KINDS and target_id(target),"unsupported patch")
+        require(status in ("accepted","rolled_back","failed") and isinstance(receipt,str)
+                and len(receipt.encode("utf-8"))<=8192,"invalid receipt")
+        data = decode(payload,MAX_PATCH)
+        with self.transaction() as db:
+            scope = self._scope(db,token,"device")
+            sid = scope["id"]
+            fb = db.execute("SELECT epoch,tick,revision FROM bridge_feedback WHERE session=? AND id=?",
+                            (sid,feedback_id)).fetchone()
+            require(fb is not None,"feedback not found")
+            envelope = {"scope":{"buildSha":scope["build"],"projectHash":scope["project"],
+                                 "sessionId":sid,"runtimeEpoch":fb["epoch"]},
+                        "patchId":patch_id,"payloadSha256":digest(data),"baseRevision":fb["revision"],
+                        "tick":fb["tick"],"kind":kind,"target":target}
+            encoded = json.dumps(envelope,sort_keys=True,separators=(",",":"))
+            prior = db.execute("SELECT envelope,feedback,status,receipt,origin FROM bridge_patches WHERE session=? AND id=?",
+                               (sid,patch_id)).fetchone()
+            if prior:
+                require(prior["origin"]=="local" and prior["envelope"]==encoded and prior["feedback"]==feedback_id
+                        and prior["status"]==status and prior["receipt"]==receipt,"patch ID conflict")
+                return {"patch_id":patch_id,"status":status,"origin":"local","duplicate":True}
+            require(db.execute("SELECT COUNT(*) FROM bridge_patches WHERE session=?",(sid,)).fetchone()[0]
+                    < MAX_PATCHES,"patch capacity reached")
+            self._check_bytes(db,sid,len(data)+len(encoded)+len(receipt.encode("utf-8")))
+            db.execute("""INSERT INTO bridge_patches(session,id,feedback,envelope,payload,created,status,receipt,origin)
+                       VALUES(?,?,?,?,?,?,?,?,'local')""",
+                       (sid,patch_id,feedback_id,encoded,data,int(time.time()),status,receipt))
+            return {"patch_id":patch_id,"status":status,"origin":"local","duplicate":False}
+
+    def patch_state(self, token, patch_id):
+        """One patch as MARKUP shows it (agent or device of the session): origin, result, the offered options and
+        the choice, carry-over (none / proposed / applied / carried_over in a build / refused) and, for Logic,
+        how the edit takes effect (pending / live_data / live_module vN / preview_only / hot_relaunch_required /
+        relaunched with parity / next_build_only / failed or rolled_back with the previous state kept)."""
+        with self.transaction() as db:
+            sid = self._scope(db,token)["id"]
+            row = db.execute("""SELECT p.id,p.feedback,p.envelope,p.payload,p.status,p.receipt,p.options,p.choice,
+                p.origin,p.created,pp.status AS project_status,pp.manifest,pp.commit_sha,pp.build,
+                r.status AS relaunch_status,r.build AS relaunch_build,r.report AS relaunch_report,r.tick AS relaunch_tick
+                FROM bridge_patches p
+                LEFT JOIN bridge_project_patches pp ON pp.session=p.session AND pp.patch=p.id
+                LEFT JOIN bridge_relaunch r ON r.session=p.session AND r.patch=p.id
+                WHERE p.session=? AND p.id=?""",(sid,patch_id)).fetchone()
+            require(row is not None,"patch not found")
+            envelope = json.loads(row["envelope"])
+            kind, target = envelope["kind"], envelope["target"]
+            out = {"patch_id":patch_id,"feedback_id":row["feedback"],"origin":row["origin"],"kind":kind,
+                   "target":target,"tick":envelope["tick"],"status":row["status"],"receipt":row["receipt"],
+                   "options":row["options"].split(",") if row["options"] else [],"option":row["choice"]}
+            carry = {"state":"none"}
+            if row["project_status"]:
+                carry = {"state":row["project_status"],"files":[f["path"] for f in json.loads(row["manifest"])],
+                         "commit":row["commit_sha"],"build":row["build"]}
+            out["carry_over"] = carry
+            report = json.loads(row["relaunch_report"]) if row["relaunch_report"] else None
+            if row["relaunch_status"]:
+                out["relaunch"] = {"status":row["relaunch_status"],"tick":row["relaunch_tick"],
+                                   "build":row["relaunch_build"],"parity":report}
+            if kind == "Logic":
+                out["logic"] = self._logic_state(db, sid, row, target, carry, report)
+            return out
+
+    @staticmethod
+    def _logic_state(db, sid, row, target, carry, report):
+        status, option = row["status"], row["choice"]
+        state = {"queued":"pending","rejected":"rejected","rolled_back":"rolled_back","failed":"failed"}.get(status)
+        result = {}
+        if state in ("rolled_back","failed"):
+            result["previous_kept"] = True
+        elif status == "relaunch":
+            state = "relaunched" if row["relaunch_status"] == "restored" else "hot_relaunch_required"
+            if report is not None:
+                result["parity"] = report
+        elif status == "accepted" and option == "preview":
+            state = "preview_only"
+        elif status == "accepted" and target.startswith("code:"):
+            try:
+                code = json.loads(bytes(row["payload"]).decode("utf-8")).get("code","")
+            except (ValueError, UnicodeError, AttributeError):
+                code = ""
+            if code == "static":
+                state = "live_module_static"
+            else:
+                # vN: the Nth accepted hot-swapped version of this module in the session.
+                earlier = 0
+                for other in db.execute("""SELECT payload,envelope FROM bridge_patches WHERE session=? AND status='accepted'
+                                           AND created<=? AND id<>?""",(sid,row["created"],row["id"])):
+                    try:
+                        if json.loads(other["envelope"])["target"] == target and \
+                                json.loads(bytes(other["payload"]).decode("utf-8")).get("code") not in (None,"static"):
+                            earlier += 1
+                    except (ValueError, UnicodeError, AttributeError, KeyError):
+                        pass
+                state = "live_module"
+                result["version"] = earlier + 1
+                result["code"] = code
+        elif status == "accepted":
+            state = "live_data"
+        result["state"] = state
+        # The C++ form takes effect from a build: say when that is the only way the edit lands.
+        if state in ("preview_only","rejected","pending") and carry["state"] != "none":
+            result["next_build_only"] = True
+        if carry["state"] == "carried_over":
+            result["in_build"] = carry["build"]
+        return result
+
+    # ---- Stage 36: hot relaunch (devices that never load code). The device uploads a relaunch bundle at the
+    # proposal's tick; the agent fetches it, carries the C++ project patch over, builds and redeploys; the rebuilt
+    # build restores the bundle and the agent records its parity report.
+    def submit_relaunch(self, token, patch_id, bundle):
+        data = decode(bundle, MAX_RELAUNCH)
+        header = parse_relaunch(data)
+        with self.transaction() as db:
+            scope = self._scope(db,token,"device")
+            sid = scope["id"]
+            row = db.execute("SELECT envelope,status,options FROM bridge_patches WHERE session=? AND id=?",
+                             (sid,patch_id)).fetchone()
+            require(row is not None and "relaunch" in row["options"].split(","),"relaunch not offered")
+            require(row["status"] in ("queued","relaunch"),"patch already resolved")
+            envelope = json.loads(row["envelope"])
+            require(header["patchId"]==patch_id and header["buildSha"]==scope["build"]
+                    and header["projectHash"]==scope["project"] and header["tick"]==envelope["tick"],
+                    "relaunch bundle does not match the proposal")
+            sha = digest(data)
+            prior = db.execute("SELECT sha FROM bridge_relaunch WHERE session=? AND patch=?",(sid,patch_id)).fetchone()
+            if prior:
+                require(prior["sha"]==sha,"relaunch bundle conflict")
+                return {"patch_id":patch_id,"sha256":sha,"duplicate":True}
+            self._check_bytes(db,sid,len(data))
+            db.execute("""INSERT INTO bridge_relaunch(session,patch,tick,bundle,sha,created)
+                       VALUES(?,?,?,?,?,?)""",(sid,patch_id,header["tick"],data,sha,int(time.time())))
+            return {"patch_id":patch_id,"sha256":sha,"duplicate":False}
+
+    def get_relaunch(self, token, patch_id, bundle=False):
+        with self.transaction() as db:
+            sid = self._scope(db,token,"agent")["id"]
+            row = db.execute("""SELECT tick,bundle,sha,status,build,report FROM bridge_relaunch
+                             WHERE session=? AND patch=?""",(sid,patch_id)).fetchone()
+            require(row is not None,"relaunch bundle not found")
+            header = parse_relaunch(bytes(row["bundle"]))
+            out = {"patch_id":patch_id,"tick":row["tick"],"sha256":row["sha"],"status":row["status"],
+                   "build":row["build"],"from_build":header["buildSha"],"bytes":len(row["bundle"]),
+                   "preview":header["preview"] is not None,
+                   "report":json.loads(row["report"]) if row["report"] else None}
+            if bundle:
+                out["bundle_base64"] = encode(bytes(row["bundle"]))
+            return out
+
+    def mark_relaunch(self, token, patch_id, status, build="", report=None):
+        """built = the carried-over commit was built and deployed (build id); restored = the rebuilt build
+        restored the bundle at the same tick and produced its parity report (JSON object from the device)."""
+        require(status in ("built","restored") and target_id(build),"invalid relaunch status")
+        text = ""
+        if status=="restored":
+            require(isinstance(report,dict) and isinstance(report.get("restored"),bool),"parity report required")
+            text = json.dumps(report,sort_keys=True,separators=(",",":"))
+            require(len(text.encode("utf-8"))<=MAX_PARITY_REPORT,"parity report too large")
+        order = {"uploaded":0,"built":1,"restored":2}
+        with self.transaction() as db:
+            sid = self._scope(db,token,"agent")["id"]
+            row = db.execute("SELECT status,build,report FROM bridge_relaunch WHERE session=? AND patch=?",
+                             (sid,patch_id)).fetchone()
+            require(row is not None,"relaunch bundle not found")
+            if row["status"]==status:
+                require(row["build"]==build and (status!="restored" or row["report"]==text),"relaunch conflict")
+                return {"patch_id":patch_id,"status":status}
+            require(order[status]==order[row["status"]]+1,"invalid relaunch transition")
+            require(status!="restored" or row["build"]==build,"restored build must be the built one")
+            db.execute("UPDATE bridge_relaunch SET status=?,build=?,report=? WHERE session=? AND patch=?",
+                       (status,build,text,sid,patch_id))
+            return {"patch_id":patch_id,"status":status}
 
     # ---- carry-over: accepted live patch -> project patch -> applied commit/build.
     # Same store and session; the running build is never the source of truth.
@@ -361,7 +624,8 @@ class Store:
             sid=self._scope(db,token,"agent")["id"]
             row=db.execute("SELECT status FROM bridge_patches WHERE session=? AND id=?",(sid,patch_id)).fetchone()
             require(row is not None,"patch not found")
-            require(row["status"]=="accepted","only an accepted live patch yields a project patch")
+            require(row["status"] in ("accepted","relaunch"),
+                    "only an accepted (or relaunch-chosen) live patch yields a project patch")
             prior=db.execute("SELECT manifest,diff,status FROM bridge_project_patches WHERE session=? AND patch=?",
                              (sid,patch_id)).fetchone()
             if prior:
@@ -393,19 +657,39 @@ class Store:
                        (status,commit_sha,build,sid,patch_id))
             return {"patch_id":patch_id,"status":status}
 
+    def get_project_patch(self, token, patch_id):
+        """The recorded project patch (manifest + base64 unified diff) for tools/agent_bridge/carry_over.py."""
+        with self.transaction() as db:
+            sid=self._scope(db,token,"agent")["id"]
+            row=db.execute("""SELECT manifest,diff,status,commit_sha,build FROM bridge_project_patches
+                           WHERE session=? AND patch=?""",(sid,patch_id)).fetchone()
+            require(row is not None,"project patch not found")
+            return {"patch_id":patch_id,"status":row["status"],"files":json.loads(row["manifest"]),
+                    "diff_base64":base64.b64encode(bytes(row["diff"])).decode(),
+                    "commit":row["commit_sha"] or "","build":row["build"] or ""}
+
     def history(self, token, feedback_id):
         """markup -> live patches -> receipts -> project patches -> commit/build (one thread)."""
         with self.transaction() as db:
             sid=self._scope(db,token)["id"]
             require(db.execute("SELECT 1 FROM bridge_feedback WHERE session=? AND id=?",(sid,feedback_id)).fetchone()
                     is not None,"feedback not found")
-            rows=db.execute("""SELECT p.id,p.created,p.status,p.receipt,pp.status AS project_status,
-                pp.manifest,pp.commit_sha,pp.build FROM bridge_patches p
+            rows=db.execute("""SELECT p.id,p.created,p.status,p.receipt,p.options,p.choice,p.origin,pp.status AS project_status,
+                pp.manifest,pp.commit_sha,pp.build,r.status AS relaunch_status,r.build AS relaunch_build,
+                r.report AS relaunch_report,r.tick AS relaunch_tick FROM bridge_patches p
                 LEFT JOIN bridge_project_patches pp ON pp.session=p.session AND pp.patch=p.id
+                LEFT JOIN bridge_relaunch r ON r.session=p.session AND r.patch=p.id
                 WHERE p.session=? AND p.feedback=? ORDER BY p.created,p.id""",(sid,feedback_id))
             out=[]
             for r in rows:
-                item={"patch_id":r["id"],"created":r["created"],"status":r["status"],"receipt":r["receipt"]}
+                item={"patch_id":r["id"],"created":r["created"],"status":r["status"],"receipt":r["receipt"],
+                      "origin":r["origin"]}
+                if r["options"]:
+                    item["options"]=r["options"].split(",")
+                    item["option"]=r["choice"]
+                if r["relaunch_status"]:
+                    item["relaunch"]={"status":r["relaunch_status"],"tick":r["relaunch_tick"],"build":r["relaunch_build"],
+                                      "report":json.loads(r["relaunch_report"]) if r["relaunch_report"] else None}
                 if r["project_status"]:
                     item["project_patch"]={"status":r["project_status"],"files":json.loads(r["manifest"]),
                                            "commit":r["commit_sha"],"build":r["build"]}

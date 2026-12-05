@@ -131,10 +131,16 @@ int aiverseMain(int argc, char** argv) {
             schema.spawn=sim->liveEditCanSpawn();schema.remove=sim->liveEditCanRemove();
             return schema;
         }
+        ,[](const aiverse::livepatch::Envelope& e,const std::vector<std::uint8_t>& payload,std::string& why) {
+            return g_client->livePatchRelaunchBundle(e,payload,AIVERSE_BRIDGE_BUILD,AIVERSE_BRIDGE_PROJECT,why);
+        }
 #endif
     });
     cb.frame = [](gfx::Device& d,double dt) {
         markupDevice=&d;
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        if(g_client)g_client->setLivePatchBuild(AIVERSE_BRIDGE_BUILD);
+#endif
         if (!markup.frame(d,dt)) {
             if(markup.refreshRequested()) {
                 const bool verified=g_client->renderPausedPresentation(d);

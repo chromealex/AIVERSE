@@ -54,6 +54,9 @@ public:
         std::function<std::string(const markup::Annotation&,const markup::SceneContext*)> materialContext{};
         // Writable field schema of the CURRENT simulation (LivePatch Object owner).
         std::function<std::optional<markup::EditSchema>()> editSchema{};
+        // LivePatch Stage 36 (devices that never load code): writes the relaunch bundle of a Logic proposal at the
+        // paused tick (engine/livepatch/Relaunch.h), including the preview parity trace; nullopt + reason refuses.
+        std::function<std::optional<std::string>(const livepatch::Envelope&,const std::vector<std::uint8_t>&,std::string&)> relaunchBundle{};
 #endif
     };
     void bind(Authority a) { authority_=std::move(a); }
@@ -361,7 +364,9 @@ private:
 #endif
     }
 #if defined(AIVERSE_BRIDGE_ORIGIN)
-    enum class PatchAction {None,Preview,PreviewLocal,Accept,Rollback,Reject,CancelPreparation};
+    enum class PatchAction {None,Preview,PreviewLocal,Accept,Rollback,Reject,CancelPreparation,Relaunch};
+    // Stage 36: a receipt names the owner's choice when the proposal offered options.
+    std::string previewOption() const {return bridge_.offers("preview")?std::string("preview"):std::string();}
     livepatch::Barrier patchBarrier() const {
         return {bridge_.scope(epoch_),tick_.value_or(0),
             authority_.controllable&&authority_.controllable(),
@@ -414,7 +419,7 @@ private:
             st=="rejected"?O::Rejected:O::Failed;
         (void)history_.outcome(id,outcome);
         if(localProposal(id))localProposal_.reset();
-        else bridge_.finishProposal(id,status);
+        else bridge_.finishProposal(id,status,previewOption());
     }
     bool makeLocalProposal(std::string target,const std::string& payload,std::string summary) {
         if(!tick_||payload.empty())return false;
@@ -535,6 +540,20 @@ private:
             }
             const auto r=patchSession_.preview(barrier,patchActionId_);
             finishPreviewAttempt(r,patchActionId_,barrier);
+            return;
+        }
+        if(action==PatchAction::Relaunch) {
+            // Rebuild and check from the same tick: nothing is staged or applied in this build.
+            if(patchUsed_||patchSession_.phase()!=livepatch::Phase::Idle||!bridge_.proposalReady()||
+               bridge_.proposalId()!=patchActionId_||!bridge_.offers("relaunch")||!authority_.relaunchBundle||
+               !barrier.ownerSafePoint||!bridge_.proposalEnvelope()||!bridge_.proposalPayload()) {
+                status_="Relaunch refused: paused owner or proposal unavailable.";return;
+            }
+            std::string why;
+            const auto bundle=authority_.relaunchBundle(*bridge_.proposalEnvelope(),*bridge_.proposalPayload(),why);
+            if(!bundle){status_="Relaunch bundle refused: "+why;return;}
+            if(!bridge_.uploadRelaunch(*bundle)){status_="Relaunch upload refused (size or bridge busy).";return;}
+            patchUsed_=true;status_="Uploading relaunch bundle...";
             return;
         }
         if(action==PatchAction::Reject) {
@@ -914,9 +933,19 @@ private:
                     bridge_.fetchProposal(key_,authority_.tick());
                 if(bridge_.proposalReady()&&patchSession_.phase()==livepatch::Phase::Idle&&!patchUsed_) {
                     ImGui::TextWrapped("Proposal: %s",bridge_.proposalDescription().c_str());
-                    ImGui::TextUnformatted("Agent proposal; preview while paused before accepting.");
-                    if(!refreshShot_&&!refreshRequested_&&ImGui::Button("Preview patch")) {
+                    const bool choice=!bridge_.proposalOptions().empty();
+                    if(!choice)ImGui::TextUnformatted("Shared material or effect appearance; preview before accepting.");
+                    else ImGui::TextWrapped("Logic edit: this build cannot load code. Check its data equivalent now "
+                        "(preview, never saved), or rebuild with the C++ change and check from this same tick.");
+                    if((!choice||bridge_.offers("preview"))&&!refreshShot_&&!refreshRequested_&&
+                       ImGui::Button(choice?"Check now (preview)":"Preview patch")) {
                         patchAction_=PatchAction::Preview;patchActionId_=bridge_.proposalId();
+                    }
+                    if(bridge_.offers("relaunch")&&authority_.relaunchBundle&&!refreshShot_&&!refreshRequested_) {
+                        if(choice&&bridge_.offers("preview"))ImGui::SameLine();
+                        if(ImGui::Button("Rebuild and check from this tick")) {
+                            patchAction_=PatchAction::Relaunch;patchActionId_=bridge_.proposalId();
+                        }
                     }
                     ImGui::SameLine();if(ImGui::Button("Reject")) {
                         patchAction_=PatchAction::Reject;patchActionId_=bridge_.proposalId();

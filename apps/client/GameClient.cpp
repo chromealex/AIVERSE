@@ -3,6 +3,10 @@
 #include "engine/render/PrismaVolumeData.h"
 #include "engine/render/PrismaDlss.h"
 #include "engine/game/InitialVars.h"
+#if !defined(NDEBUG)
+#include "engine/livepatch/NativeParity.h"
+#include "engine/pack/Sha256.h"
+#endif
 #include "engine/data/JsonCompose.h"
 // Generic RTS game client. Everything game-specific comes from the project's data (game.json,
 // rules.json, maps): the same executable plays a Warcraft-like, a Red-Alert-like or a
@@ -39,6 +43,9 @@
 #include "ClientSplash.h"
 #include "NoticeEvents.h"
 #include "GameClient.h"
+#if AIVERSE_NATIVE_HOT_RELOAD
+#include "engine/game/NativeHotReload.h"
+#endif
 #include "engine/render/HybridAoSceneHost.h"
 #include "engine/render/RenderLightingSettings.h"
 #include "StartPlayers.h"
@@ -943,7 +950,14 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         if (!file) cityPrepare(rules, map);
         Hasher content;
         content.str(rules.dump()); content.str(map.dump());
-        if (file && !file->nativeReplay && content.value() != file->contentHash) throw std::runtime_error("Match rules or map changed");
+#if !defined(NDEBUG)
+        // LivePatch Stage 36: a relaunch restores into the rebuilt build, whose carried-over commit may change rules
+        // (a module's config); the save-state load below still checks the World it restores.
+        const bool relaunchRestore = livePatchRelaunchRestoring_;
+#else
+        constexpr bool relaunchRestore = false;
+#endif
+        if (file && !file->nativeReplay && !relaunchRestore && content.value() != file->contentHash) throw std::runtime_error("Match rules or map changed");
         candidate->setup(rules, map);
         std::vector<ComputerPlayer> restoredBots;
         if (file && !playback) {
@@ -1984,6 +1998,122 @@ void GameClient::captureMarkupContext(const render::Camera& camera,std::uint64_t
 #endif
 
 #if !defined(NDEBUG)
+// LivePatch Stage 36 — "Rebuild and check from the same tick" on a device that never loads code.
+std::optional<std::string> GameClient::livePatchRelaunchBundle(const livepatch::Envelope& e,
+                                                               const std::vector<std::uint8_t>& payload,
+                                                               const std::string& buildSha,
+                                                               const std::string& projectHash,std::string& why) {
+    if(!hostCanDebug()||!hostPaused()||pendingHostSteps_!=0||pausedPresentation_||pausedPresentationFault_||mapLoading_) {
+        why="a local paused match is required";return std::nullopt;
+    }
+    if(e.kind!=livepatch::Kind::Logic){why="relaunch applies to Logic proposals";return std::nullopt;}
+    if(e.tick!=sim_->tick()){why="the proposal is for another tick";return std::nullopt;}
+    if(!livepatch::relaunchSnapshotPortable(*sim_,&why))return std::nullopt;
+    livepatch::RelaunchBundle b;
+    b.patchId=e.patchId;b.buildSha=buildSha;b.projectHash=projectHash;b.tick=sim_->tick();
+    b.checksum=sim_->checksum();b.stateChecksum=sim_->stateChecksum();
+    // Preview parity trace from this snapshot: the data equivalent runs N ticks on the authoritative simulation,
+    // then the snapshot is restored (the recorded reload is dropped, so the preview is never persisted).
+    int ticks=60;
+    if(const char* t=std::getenv("AIVERSE_LIVEPATCH_PARITY_TICKS");t&&*t)
+        ticks=std::clamp(std::atoi(t),1,int(livepatch::kParityMaxTicks));
+    std::string previewWhy;
+    const std::string body(payload.begin(),payload.end());
+    if(auto trace=livepatch::recordParityTrace(*sim_,uint32_t(ticks),livepatch::nativeStateProbes(*sim_),
+                                               livepatch::previewReload(e.target,body),&previewWhy)) {
+        const auto digest=pack::sha256(payload.data(),payload.size());
+        trace->target=e.target;trace->payloadSha256=pack::toHex(digest.data(),digest.size());
+        b.preview=std::move(*trace);
+    } else {
+        if(sim_->checksum()!=b.checksum){why="parity trace could not restore the paused state: "+previewWhy;return std::nullopt;}
+        std::fprintf(stderr,"livepatch: relaunch bundle without preview trace: %s\n",previewWhy.c_str());
+    }
+    // The save bytes are a regular match save (the restore path is the existing save-state load).
+    const std::string slot="livepatch-relaunch";
+    if(!writeMatchFile(slot,false)){why=error_;return std::nullopt;}
+    const auto path=std::filesystem::path(saveDir())/"matches"/(slot+MatchFiles::fileSuffix(false));
+    std::ifstream in(path,std::ios::binary);
+    b.save.assign(std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>());
+    in.close();
+    std::error_code ec;std::filesystem::remove(path,ec);
+    slotsDirty_=true;
+    auto bytes=livepatch::encodeRelaunch(b,&why);
+    // Stage 37: also keep it in this app's own user data (Web: IndexedDB through IDBFS; Android/iOS: app data that
+    // survives a reinstall of the same package), where the rebuilt build at the same origin/package restores it.
+    // The bridge upload stays the authoritative copy for the agent.
+    if(bytes) {
+        std::error_code ec;
+        const auto local=std::filesystem::path(platform::userDataDir())/"livepatch"/"relaunch.lprl";
+        std::filesystem::create_directories(local.parent_path(),ec);
+        std::ofstream out(local,std::ios::binary|std::ios::trunc);
+        out.write(bytes->data(),std::streamsize(bytes->size()));
+        out.close();
+        platform::syncUserData();
+    }
+    return bytes;
+}
+
+void GameClient::livePatchRelaunchStep() {
+    auto writeReport=[this](const Json& report) {
+        const auto text=report.dump(-1);
+        std::fprintf(stderr,"LIVEPATCH RELAUNCH PARITY %s\n",text.c_str());
+        std::error_code ec;
+        const auto out=std::filesystem::path(livePatchRelaunchPath_).parent_path()/"relaunch-parity.json";
+        std::filesystem::create_directories(out.parent_path(),ec);
+        std::ofstream file(out,std::ios::binary|std::ios::trunc);
+        file<<text<<"\n";
+        file.close();
+        platform::syncUserData();
+    };
+    if(!livePatchRelaunchChecked_) {
+        if(screen_!=Screen::Menu||mapLoading_||sim_||maps_.empty()||netMatch_||city_)return;
+        livePatchRelaunchChecked_=true;
+        const char* env=std::getenv("AIVERSE_LIVEPATCH_RELAUNCH");
+        livePatchRelaunchPath_=env&&*env?std::string(env):platform::userDataDir()+"/livepatch/relaunch.lprl";
+        std::error_code ec;
+        const auto size=std::filesystem::file_size(livePatchRelaunchPath_,ec);
+        if(ec)return;   // no relaunch requested
+        Json report=Json::object();
+        report.set("restored",Json::fromBool(false));
+        // Consumed once: a crash during restore must not loop.
+        auto done=livePatchRelaunchPath_+".done";
+        std::filesystem::remove(done,ec);
+        std::string bytes;
+        if(size<=livepatch::kRelaunchMaxSave+livepatch::kRelaunchMaxHeader+16) {
+            std::ifstream in(livePatchRelaunchPath_,std::ios::binary);
+            bytes.assign(std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>());
+        }
+        std::string why;
+        auto bundle=livepatch::decodeRelaunch(bytes,&why);
+        // Written by this very build (restarted before the rebuild): keep it for the rebuilt build.
+        if(bundle&&!livePatchBuild_.empty()&&bundle->buildSha==livePatchBuild_)return;
+        std::filesystem::rename(livePatchRelaunchPath_,done,ec);
+        if(!bundle){report.set("error",Json::string(why));writeReport(report);return;}
+        const std::string slot="livepatch-relaunch";
+        const auto dir=std::filesystem::path(saveDir())/"matches";
+        std::filesystem::create_directories(dir,ec);
+        {
+            std::ofstream out(dir/(slot+MatchFiles::fileSuffix(false)),std::ios::binary|std::ios::trunc);
+            out.write(bundle->save.data(),std::streamsize(bundle->save.size()));
+        }
+        livePatchRelaunchRestoring_=true;
+        const bool opened=openMatchFile(slot,false);
+        livePatchRelaunchRestoring_=false;
+        std::filesystem::remove(dir/(slot+MatchFiles::fileSuffix(false)),ec);
+        report.set("patchId",Json::string(bundle->patchId));
+        report.set("tick",Json::number(int64_t(bundle->tick)));
+        if(!opened||!sim_) {report.set("error",Json::string("save-state load refused: "+error_));writeReport(report);return;}
+        hostPaused_=true;pendingHostSteps_=0;
+        livePatchRelaunch_=std::move(*bundle);
+        return;
+    }
+    if(!livePatchRelaunch_||mapLoading_||!sim_)return;
+    hostPaused_=true;pendingHostSteps_=0;
+    Json report=livepatch::relaunchParity(*sim_,*livePatchRelaunch_,livepatch::nativeStateProbes(*sim_));
+    livePatchRelaunch_.reset();
+    writeReport(report);
+}
+
 std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(livepatch::Kind kind) {
     if(!canRenderPausedPresentation()||runtimeTextureTask_||livePatchAppearanceActive_)return {};
     if(kind==livepatch::Kind::Object) {
@@ -1995,6 +2125,33 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
                                 !pausedPresentation_&&!pausedPresentationFault_&&!hostColor_.valid();},
             [this](std::uint64_t tick,std::uint64_t checksum){
                 livePatchObjectExpected_.emplace(tick,checksum);livePatchObjectSceneDirty_=true;
+            }});
+    }
+    if(kind==livepatch::Kind::Logic) {
+        // Stage 33: live data reload (rules tuning, native module config) at the paused barrier, same host rules
+        // as object edits; the display copy of the rules follows the simulation's tuning.
+        auto* const owner=sim_.get();
+        if(!hostCanDebug())return {};
+        return std::make_unique<livepatch::LogicPatchAdapter>(livepatch::LogicPatchHost{owner,
+            [this,owner]{return sim_.get()==owner&&hostCanDebug()&&hostPaused()&&pendingHostSteps_==0&&
+                                !pausedPresentation_&&!pausedPresentationFault_&&!hostColor_.valid();},
+            [this,owner](std::uint64_t tick,std::uint64_t checksum,const std::string& target){
+                livePatchObjectExpected_.emplace(tick,checksum);livePatchObjectSceneDirty_=true;
+                if(target=="rules"&&sim_.get()==owner)
+                    game::copyRulesTuning(static_cast<GameCore&>(owner->module()).rules(),rules_);
+            },
+            [this,owner](const std::string& target){
+#if AIVERSE_NATIVE_HOT_RELOAD
+                // Stage 35: offer the module libraries the developer's build placed in the host-chosen folder
+                // (AIVERSE_LIVEPATCH_MODULES, default livepatch-modules under the working folder). Packets name a hash only.
+                if(target.rfind("code:",0)!=0||sim_.get()!=owner)return;
+                const char* dir=std::getenv("AIVERSE_LIVEPATCH_MODULES");
+                std::string why;
+                (void)game::offerNativeCodeFolder(static_cast<GameCore&>(owner->module()).native(),
+                    dir&&*dir?dir:"livepatch-modules",target.substr(5),&why);
+#else
+                (void)target;(void)owner;
+#endif
             }});
     }
     if(kind==livepatch::Kind::Model) {
@@ -2792,6 +2949,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     const bool markupContextRequested=markupContextRequested_;
     const auto markupContextEpoch=markupContextEpoch_;
     markupContextRequested_=false;markupContextEpoch_=0;
+    if(!presentationOnly)livePatchRelaunchStep();
 #endif
     if (!presentationOnly && campaignCamera_ && (screen_ != Screen::Playing || !possessedUnit().valid() || !rules_.possession.firstPerson)) {
         cam_ = *campaignCamera_;

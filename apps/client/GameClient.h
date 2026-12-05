@@ -56,6 +56,9 @@
 #include "engine/livepatch/EffectPatch.h"
 #include "engine/livepatch/PrismaPatch.h"
 #include "engine/livepatch/ObjectPatch.h"
+#include "engine/livepatch/LogicPatch.h"
+#include "engine/livepatch/Relaunch.h"
+#include "engine/game/LiveRules.h"
 #include "engine/livepatch/AssetPatch.h"
 #endif
 #include "engine/render/RenderDeviceLifetime.h"
@@ -276,6 +279,14 @@ public:
     bool renderPausedPresentation(gfx::Device& dev);
     bool pausedPresentationFault() const noexcept {return pausedPresentationFault_;}
     std::unique_ptr<livepatch::Adapter> makeLivePatchMaterialAdapter(livepatch::Kind kind);
+    // Stage 36/37: identity of this build (Agent Bridge build SHA, Debug). A relaunch bundle written by this same
+    // build is left in place for the rebuilt build instead of being restored here.
+    void setLivePatchBuild(const char* sha){if(livePatchBuild_.empty()&&sha)livePatchBuild_=sha;}
+    // LivePatch Stage 36 (devices that never load code): the relaunch bundle of a Logic proposal at the paused
+    // tick, with the preview parity trace from the same snapshot (the preview is never persisted).
+    std::optional<std::string> livePatchRelaunchBundle(const livepatch::Envelope&, const std::vector<std::uint8_t>& payload,
+                                                       const std::string& buildSha, const std::string& projectHash,
+                                                       std::string& why);
     std::string livePatchMaterialContext(const markup::Annotation&,const markup::SceneContext*) const;
     void requestMarkupContext(std::uint64_t epoch) {
         markupContextRequested_=true;markupContextEpoch_=epoch;markupContext_.reset();
@@ -317,6 +328,12 @@ private:
     // for the next paused presentation frame (the edit changed the World the prepared scene was built from).
     std::optional<std::pair<std::uint64_t,std::uint64_t>> livePatchObjectExpected_;
     bool livePatchObjectSceneDirty_=false;
+    // Stage 36 restore at start: <user data>/livepatch/relaunch.lprl (or AIVERSE_LIVEPATCH_RELAUNCH) is loaded once
+    // through the save-state path, paused at its tick, and the parity report is written next to it.
+    void livePatchRelaunchStep();
+    bool livePatchRelaunchChecked_=false,livePatchRelaunchRestoring_=false;
+    std::optional<livepatch::RelaunchBundle> livePatchRelaunch_;
+    std::string livePatchRelaunchPath_,livePatchBuild_;
     livepatch::CpuTextureJob livePatchCpuTexture_;
     std::uint64_t livePatchTextureGeneration_=0;
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchTexture(
