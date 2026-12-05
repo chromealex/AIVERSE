@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-05T11:18:26+00:00",
+ "generated": "2026-12-05T12:35:46+00:00",
  "lang": "fr",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -211,6 +211,27 @@
     {
      "title": "Mechanics packages",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/mechanics-packages.md"
+    }
+   ],
+   "media": []
+  },
+  {
+   "id": "2026-12-05-gameplay-examples-cpp-modules",
+   "date": "2026-12-05",
+   "system": "gameplay",
+   "status": "done",
+   "title": "Example gameplay moved from Lua to C++ and plays the same",
+   "summary": "Eleven examples and demos now run their gameplay as C++ project modules, and Lua is kept only for the interface. Matches on the same seeds end exactly as they did with the old Lua logic.",
+   "body": [
+    "The idle, city-builder, colony, survival, tower defense, MOBA, action RPG and survivors examples and the orders with tower upgrade, target selection and campaign encounter demos were ported. Each got its own C++ module in the project's native/ folder, and the gameplay Lua scripts were removed.",
+    "A command in the game rules can now name a module handler (the native field): validation, cost and cooldown stay shared, and C++ performs the effect. Gameplay actions such as unit orders, buffs, owner changes and declaring victory live in one place in the engine, called by both the C++ modules and the remaining Lua API."
+   ],
+   "verified": "On a Mac 33 matches (11 projects, seeds 1–3) ended the same way as with the Lua version; saving and loading mid-match gives the same checksums, and the script and Lua tests pass.",
+   "limits": "The orders and target selection web demos on the site are still built from the earlier Lua version; they play the same, and a new build is ahead. In the orders demo the interface labels are still Lua, as intended.",
+   "links": [
+    {
+     "title": "Gameplay in C++ and Lua",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/skills/workflow/aiverse-lua-gameplay/SKILL.md"
     }
    ],
    "media": []
