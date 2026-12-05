@@ -170,6 +170,8 @@ public:
     // Exact canonical input batch, including seat changes and system commands.
     // Called after confirmation. False disables the producer for this match.
     virtual bool observe(std::uint32_t tick,std::span<const Command> batch)=0;
+    // Optional bounded reference checksum; missing means not available.
+    virtual std::optional<std::uint64_t> checksumAt(std::uint32_t) const {return {};}
 };
 using ConfirmedSystemInputFactory=std::function<std::unique_ptr<ConfirmedSystemInput>(const ConfirmedInputContext&)>;
 
@@ -187,8 +189,6 @@ struct ServerConfig {
     // who leaves (or does not come back in time) surrenders through the normal input stream, so the
     // simulation decides the match and the replay shows it. 0 = the server decides by itself.
     uint16_t surrenderCommand = 0;
-    std::uint16_t systemInputType=0; // reserved, never admitted from client frames
-    ConfirmedSystemInputFactory systemInputFactory;
     Arbiter arbiter;                      // empty = matches nobody settled end without a winner
     bool log = true;
     // Battle server mode: only ticket-authenticated players (addSecureConnection) may say Hello;
@@ -199,6 +199,8 @@ struct ServerConfig {
     TicketCheck ticketCheck;
     std::function<void(const std::string& externalId)> onExternalMatchStarted;
     std::function<void(const ExternalMatchEnd&)> onExternalMatchEnd;
+    std::uint16_t systemInputType=0; // reserved, never admitted from client frames
+    ConfirmedSystemInputFactory systemInputFactory;
 };
 
 // Parse a server config (all keys optional):
