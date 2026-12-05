@@ -16,3 +16,10 @@ envelope checks).
 
 Next: on green record an evidence report; then captures of both moves with the hand-off to ordinary locomotion
 (Mac client), skill text in aiverse-character-locomotion.
+
+### Mac result • 2026-12-05
+
+Mac job 61-roadmap-features-traversal on 75e25f8ffecfc262855ff410d322cee4c7fb7bac (Release, AppleClang), RESULT 0:
+ctest camera_behavior passed (0.57 s), fps passed (6.27 s), 2/2. Sanitized log:
+docs/evidence/traversal-presentation-mac-75e25f8ff.log.txt.
+Next: captures of wall run and grapple with the hand-off to ordinary locomotion (Mac client); skill text.
