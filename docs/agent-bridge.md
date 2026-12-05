@@ -186,3 +186,7 @@ MARKUP exports prisma-output:PUBLICATION with manual availability, toneMapping a
 
 ## Stage 28 — HDR format proposals
 MARKUP exports prisma-hdr:PUBLICATION for eligible fixed-size primary views. Same authenticated transaction with on/off/auto, alternate scene-color preparation, existing resource fences, strict format/size/pass receipt and inherited-mode rollback. See LivePatch Stage 27. Native acceptance pending.
+
+
+## Stage 29 — PRISMA post graph proposals
+MARKUP exports prisma-graph:PUBLICATION when the primary view encoded an authored postfx Shader Graph effect or every pass of its frame compositor. The agent proposes {publication,version,shaderGraph} or {publication,version,compositor} (≤64 KiB) as Kind PresentationSettings through the same authenticated transaction. The device compiles with the existing graph and compositor compilers, preflights pipelines before publication and verifies the exact graph/compositor encodes on the next same-view resolve; rollback restores inheritance. No new texture paths or camera dependencies. See LivePatch Stage 29. Native acceptance pending.

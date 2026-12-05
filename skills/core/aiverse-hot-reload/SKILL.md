@@ -117,3 +117,7 @@ Use prisma-output:PUBLICATION and strict partial toneMapping/manualExposure/manu
 
 ### PRISMA HDR format migration
 Use prisma-hdr:PUBLICATION only for listed fixed-resolution compatible views. Preflight opposite color format, existing depth and base composite before publication; keep both scene colors until preview/rollback resolved and fence-retire unused reserve. Other post targets remain lazy; verify actual format and same dimensions/tier plus compatible encoded passes, never accept fallback. No temporal/upscale/compositor/sky/fog/underwater migration in this stage. See LivePatch Stage 27; native acceptance/catalog verification pending.
+
+
+### PRISMA post graph replacement
+Use prisma-graph:PUBLICATION with exactly {publication,version,shaderGraph} (postfx domain, <=64 nodes, <=4 already resident textures) or {publication,version,compositor} (existing compositor schema, only cameraInputs the live compositor already reads). Only listed targets: the view must have encoded the graph or every compositor pass. Replace, never add/remove effects or compositors. Read the listed current graph or the authored source first and send the complete replacement. Preparation builds candidate pipelines through Prisma's existing composite/program caches; receipt is the exact graph text or full compositor pass count on the next same-view resolve, rollback restores inheritance. Commit the authored postfx change separately; the live patch is runtime-only. See LivePatch Stage 29; native acceptance pending.

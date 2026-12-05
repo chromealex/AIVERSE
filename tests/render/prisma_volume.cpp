@@ -285,6 +285,91 @@ int main() {
                "native bool authored value canonicalized to 0 or 1");
     }
 
+    // Post graph LivePatch: replace only the encoded postfx graph or the
+    // fully encoded compositor, verify exact receipt, sparse rollback.
+    {
+        const char* g1=R"({"version":1,"domain":"postfx","nodes":[{"id":"src","op":"input"}],"outputs":{"color":"src"}})";
+        const char* g2=R"({"version":1,"domain":"postfx","nodes":[{"id":"c","op":"constant","value":[0.5,0.25,0.125,1]}],"outputs":{"color":"c"}})";
+        auto profile=parsePrisma(Json::parse(std::string(R"({"hdr":"off","effects":[{"type":"shaderGraph","graph":)")+g1+"}]}"),Json());
+        expect(profile.find(PrismaType::ShaderGraph)&&profile.find(PrismaType::ShaderGraph)->enabled,"graph profile");
+        PrismaLiveTuning t;t.enable(3);
+        auto view=profile;t.apply(3,view);
+        const std::string k1=view.find(PrismaType::ShaderGraph)->shaderGraph.dump(-1);
+        t.completeGraph(3,view,false,k1,7,0);
+        expect(!t.graphTarget(),"omitted graph is not a target");
+        t.complete(3,view,false,[](PrismaType){return true;});
+        view=profile;t.apply(3,view);t.completeGraph(3,view,true,k1,7,0);
+        expect(t.graphTarget()&&t.graphTarget()->shaderGraph&&!t.graphTarget()->compositor&&t.graphTarget()->compositeMask==7,"graph target");
+        t.complete(3,view,false,[](PrismaType){return true;});
+        const auto old=*t.graphTarget();
+        const std::string payload=std::string(R"({"publication":")")+std::to_string(old.publication)+R"(","version":")"+std::to_string(old.version)+R"(","shaderGraph":)"+g2+"}";
+        const auto bytes=std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(payload.data()),payload.size());
+        auto candidate=livepatch::parsePrismaGraphCandidate(bytes);
+        expect(candidate&&candidate->shaderGraph&&!candidate->compositor&&candidate->publication==old.publication,"graph candidate");
+        expect(livepatch::parsePrismaGraphAddress("prisma-graph:7")==7&&!livepatch::parsePrismaGraphAddress("prisma-graph:07")&&!livepatch::parsePrismaAddress("prisma-graph:7"),"graph address");
+        const std::string both=std::string(R"({"publication":"1","version":"1","shaderGraph":)")+g2+R"(,"compositor":{}})";
+        expect(!livepatch::parsePrismaGraphCandidate(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(both.data()),both.size())),"exactly one graph kind");
+        const std::string material=R"({"publication":"1","version":"1","shaderGraph":{"version":1,"domain":"material","nodes":[{"id":"src","op":"input"}],"outputs":{"color":"src"}}})";
+        expect(!livepatch::parsePrismaGraphCandidate(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(material.data()),material.size())),"postfx domain only");
+        expect(!t.publishGraph(old.publication,old.version,nullptr,nullptr),"empty graph refused");
+        expect(!t.publishGraph(old.publication,old.version+1,&*candidate->shaderGraph,nullptr),"stale graph version");
+        expect(t.publishGraph(old.publication,old.version,&*candidate->shaderGraph,nullptr)&&!t.ready()&&t.graphPending(),"graph publish pending");
+        expect(!t.publish(old.publication,old.version+1,PrismaType::ColorGrade,Json::parse(R"({"exposure":1})")),"other edits wait for receipt");
+        view=profile;t.apply(3,view);
+        const std::string k2=view.find(PrismaType::ShaderGraph)->shaderGraph.dump(-1);
+        expect(k2==candidate->shaderGraph->dump(-1)&&profile.find(PrismaType::ShaderGraph)->shaderGraph.dump(-1)==k1,"override is view-local");
+        t.completeGraph(3,view,false,k2,7,0);
+        expect(t.graphPending()&&!t.graphTarget(),"fallback does not verify");
+        t.complete(3,view,false,[](PrismaType){return true;});
+        view=profile;t.apply(3,view);t.completeGraph(3,view,true,k2,7,0);
+        expect(t.ready()&&t.graphTarget()&&t.graphTarget()->version==old.version+1&&t.graphTarget()->priorGraph,"graph receipt");
+        t.complete(3,view,false,[](PrismaType){return true;});
+        expect(t.restoreGraph(old.publication,old.version+1,old,false)&&t.graphPending(),"graph rollback");
+        view=profile;t.apply(3,view);
+        expect(view.find(PrismaType::ShaderGraph)->shaderGraph.dump(-1)==k1,"rollback restores inheritance");
+        t.completeGraph(3,view,true,k1,7,0);
+        expect(t.ready()&&t.graphTarget()&&!t.graphTarget()->priorGraph&&t.graphTarget()->version==old.version+2,"rollback receipt");
+        t.complete(3,view,false,[](PrismaType){return true;});
+
+        // Compositor replacement keeps camera dependencies and requires
+        // every compiled pass to encode.
+        const Json game=Json::parse(R"({"hdr":"off","compositor":{"sources":[{"id":"cam","cameraInput":1}],
+          "targets":[{"id":"half","divisor":2},{"id":"output"}],
+          "passes":[{"id":"extract","op":"bright","inputs":["cam"],"target":"half"},
+                    {"id":"combine","op":"add","inputs":["half","scene"],"target":"output"}],"output":"output"}})");
+        auto comp=parsePrisma(game,Json());
+        expect(bool(comp.compositor),"compositor profile");
+        PrismaLiveTuning c;c.enable(3);auto cv=comp;c.apply(3,cv);
+        c.completeGraph(3,cv,false,{},0,1);
+        expect(!c.graphTarget(),"partial compositor is not a target");
+        c.complete(3,cv,false,[](PrismaType){return true;});
+        cv=comp;c.apply(3,cv);c.completeGraph(3,cv,false,{},0,2);
+        expect(c.graphTarget()&&c.graphTarget()->compositor&&c.graphTarget()->cameraInputs==std::vector<int>{1},"compositor target");
+        c.complete(3,cv,false,[](PrismaType){return true;});
+        const auto cold=*c.graphTarget();
+        const std::string cp=std::string(R"({"publication":")")+std::to_string(cold.publication)+R"(","version":")"+std::to_string(cold.version)+R"(","compositor":{"sources":[{"id":"cam","cameraInput":1}],"targets":[{"id":"output"}],"passes":[{"id":"shade","op":"shaderGraph","inputs":["cam"],"target":"output","graph":)"+g2+R"(}],"output":"output"}})";
+        auto cc=livepatch::parsePrismaGraphCandidate(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(cp.data()),cp.size()));
+        expect(cc&&cc->compositor&&cc->compositor->commands().size()==1,"compositor candidate compiled");
+        const std::string bad=R"({"publication":"1","version":"1","compositor":{"targets":[{"id":"output"}],"passes":[],"output":"output"}})";
+        expect(!livepatch::parsePrismaGraphCandidate(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(bad.data()),bad.size())),"invalid compositor refused");
+        expect(!c.publishGraph(cold.publication,cold.version,&*candidate->shaderGraph,nullptr),"no graph effect to replace");
+        expect(c.publishGraph(cold.publication,cold.version,nullptr,cc->compositor),"compositor publish");
+        cv=comp;c.apply(3,cv);
+        expect(cv.compositor==cc->compositor&&comp.compositor!=cc->compositor,"compositor override view-local");
+        c.completeGraph(3,cv,false,{},0,0);
+        expect(c.graphPending(),"unencoded compositor does not verify");
+        c.complete(3,cv,false,[](PrismaType){return true;});
+        cv=comp;c.apply(3,cv);c.completeGraph(3,cv,false,{},0,1);
+        expect(c.ready()&&c.graphTarget()&&c.graphTarget()->priorCompositor==cc->compositor,"compositor receipt");
+        c.complete(3,cv,false,[](PrismaType){return true;});
+        expect(c.restoreGraph(cold.publication,cold.version+1,cold,true),"compositor rollback");
+        cv=comp;c.apply(3,cv);
+        expect(cv.compositor==comp.compositor,"compositor inheritance restored");
+        c.completeGraph(3,cv,false,{},0,2);
+        expect(c.ready()&&c.graphTarget()&&!c.graphTarget()->priorCompositor,"compositor rollback receipt");
+        c.retireView(3);expect(!c.graphTarget()&&c.ready(),"retire clears graph state");
+    }
+
     std::printf("PRISMA volume profiles: %d failures\n",errors);
     return errors ? 1 : 0;
 }
