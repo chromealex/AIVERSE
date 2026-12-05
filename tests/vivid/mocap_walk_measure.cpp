@@ -32,6 +32,7 @@ struct Limits {
     float plantedSpeed = 0.02f;       // mean planted-ankle speed, m/s
     float plantedDrift = 0.015f;      // ankle drift within one plant, m
     float skatePerLoop = 0.06f;       // grounded heel/toe travel per loop and foot, m
+    float penetration = 0.01f;        // heel/toe below the foot-flat floor level, m
 };
 
 std::string nodeName(const render::Model& m, int n) { return n >= 0 && size_t(n) < m.nodes.size() ? m.nodes[size_t(n)].name : std::string("-"); }
@@ -82,12 +83,13 @@ bool report(const char* clipName, const char* config, const render::Model& model
     for (int s = 0; s < 2; ++s) {
         const auto& l = q.legs[size_t(s)];
         std::printf("%s{\"leg\":\"%s\",\"plants\":%d,\"planted\":%.2f,\"plantedSpeedMean_mps\":%.4f,\"plantedSpeedMax_mps\":%.4f,"
-                    "\"plantedDrift_m\":%.4f,\"skatePerLoop_m\":%.4f,\"skateHeel_m\":%.4f,\"skateToe_m\":%.4f,\"skateSpeedMax_mps\":%.3f}",
+                    "\"plantedDrift_m\":%.4f,\"skatePerLoop_m\":%.4f,\"skateHeel_m\":%.4f,\"skateToe_m\":%.4f,\"skateSpeedMax_mps\":%.3f,"
+                    "\"penetration_m\":%.4f,\"swingClearance_m\":%.4f}",
                     s ? "," : "", s ? "right" : "left", l.plants, double(l.plantedFraction), double(l.plantedSpeedMean * m),
                     double(l.plantedSpeedMax * m), double(l.plantedDrift * m), double(l.skateDistance * m), double(l.skateHeel * m), double(l.skateToe * m),
-                    double(l.skateSpeedMax * m));
+                    double(l.skateSpeedMax * m), double(l.penetration * m), double(l.swingClearance * m));
         ok = ok && l.plantedSpeedMean * m <= limits.plantedSpeed && l.plantedDrift * m <= limits.plantedDrift &&
-             l.skateDistance * m <= limits.skatePerLoop;
+             l.skateDistance * m <= limits.skatePerLoop && l.penetration * m <= limits.penetration;
     }
     std::printf("],\"withinLimits\":%s}\n", ok ? "true" : "false");
     return ok || !shipped;
@@ -113,9 +115,9 @@ int main(int argc, char** argv) {
     const float unitsPerMeter = stature / dna.anatomy.heightMeters;
     const Limits limits;
     std::printf("{\"figure\":\"vivid warm\",\"nodes\":%zu,\"stature_units\":%.3f,\"unitsPerMeter\":%.4f,\"limits\":{\"seamRatio\":%.2f,"
-                "\"seamGap_m\":%.4f,\"plantedSpeedMean_mps\":%.3f,\"plantedDrift_m\":%.3f,\"skatePerLoop_m\":%.3f}}\n",
+                "\"seamGap_m\":%.4f,\"plantedSpeedMean_mps\":%.3f,\"plantedDrift_m\":%.3f,\"skatePerLoop_m\":%.3f,\"penetration_m\":%.3f}}\n",
                 model.nodes.size(), double(stature), double(unitsPerMeter), double(limits.seamRatio), double(limits.seamGapMeters),
-                double(limits.plantedSpeed), double(limits.plantedDrift), double(limits.skatePerLoop));
+                double(limits.plantedSpeed), double(limits.plantedDrift), double(limits.skatePerLoop), double(limits.penetration));
     int measured = 0; bool ok = true;
     for (const auto& name : clips) {
         std::ifstream in(dir / name, std::ios::binary);
