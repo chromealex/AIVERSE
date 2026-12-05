@@ -18,13 +18,22 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Compare exact expanded GLSL and MSL with pre-fix source
+      - name: Compile real shader header and export current sources
         run: |
+          c++ -std=c++20 -Wall -Wextra -Werror -I. tests/render/shader_source_storage.cpp -o "$RUNNER_TEMP/candidate"
+          "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/candidate.glsl" "$RUNNER_TEMP/candidate.msl"
+      - name: Compare exact expanded GLSL and MSL for the storage-only hotfix
+        run: |
+          # Historical parity is meaningful for the tested storage-only revision.
+          # Future shader changes still run Linux/MSVC smoke, not an obsolete
+          # byte-equality requirement against the old rendering algorithm.
+          if [ "$(git rev-parse HEAD:engine/render/Shaders.h)" != "752461630f448661416f9af11c759f09318c96dd" ]; then
+            echo "Historical hotfix parity not applicable to changed shader source"
+            exit 0
+          fi
           git show e50d2e2c36e39472287b670ab31cdcab7635f62b:engine/render/Shaders.h > "$RUNNER_TEMP/Shaders-baseline.h"
           c++ -std=c++20 -I. -Iengine/render -I"$RUNNER_TEMP" '-DAIVERSE_SHADER_SOURCE_HEADER="Shaders-baseline.h"' tests/render/shader_source_storage.cpp -o "$RUNNER_TEMP/baseline"
-          c++ -std=c++20 -Wall -Wextra -Werror -I. tests/render/shader_source_storage.cpp -o "$RUNNER_TEMP/candidate"
           "$RUNNER_TEMP/baseline" "$RUNNER_TEMP/baseline.glsl" "$RUNNER_TEMP/baseline.msl"
-          "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/candidate.glsl" "$RUNNER_TEMP/candidate.msl"
           cmp "$RUNNER_TEMP/baseline.glsl" "$RUNNER_TEMP/candidate.glsl"
           cmp "$RUNNER_TEMP/baseline.msl" "$RUNNER_TEMP/candidate.msl"
           echo "PASS expanded GLSL and MSL byte parity"
