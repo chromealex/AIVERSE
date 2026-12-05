@@ -616,6 +616,11 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 131072
+        },
+        "evolution": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 131072
         }
       },
       "required": [
