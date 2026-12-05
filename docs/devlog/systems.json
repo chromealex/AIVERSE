@@ -4425,6 +4425,15 @@
           "textEn": "With deferred shader builds and KHR_parallel_shader_compile a pipeline bind starts the program build and skips its draws until the driver is done, so the programs first used in one frame build at the same time and the frame does not freeze. One-shot passes (reflection probe baking, the cached sky shaft field) still wait for a linked program."
         },
         {
+          "id": "macro-slab-shader-scope",
+          "status": "done",
+          "date": "2026-12-05",
+          "title": "Шейдер прозрачной пластины MACRO снова компилируется",
+          "titleEn": "The MACRO transparent slab shader compiles again",
+          "text": "Освещённая часть шейдера модели теперь в отдельном блоке, и вставка пластины после тонального шага обращалась к его переменным (V, L, sun, env и другим) вне их области видимости: GLSL не компилировался. Вставка копирует эти значения в конце освещённого блока и читает копии. У неосвещённых подматериалов эффекта пластины нет. GLSL и MSL изменены одинаково.",
+          "textEn": "The lit part of the model shader is now a separate block, and the slab code after the tone step used its variables (V, L, sun, env and others) out of scope, so the GLSL did not compile. The injection now copies these values at the end of the lit block and reads the copies. Unlit sub-materials get no slab effect. GLSL and MSL get the same change."
+        },
+        {
           "id": "strata-debug-view-gcc-warning",
           "status": "done",
           "date": "2026-12-05",
