@@ -95,7 +95,7 @@ AIVERSE ofrece las mecánicas en sí y hace que un agente pueda trabajar en el j
 
 | Problema | Cómo lo resuelve AIVERSE |
 |---|---|
-| **Los motores generalistas no traen jugabilidad.** Unity, Unreal y Godot ofrecen renderizado y física; la búsqueda de rutas para multitudes, el combate con combos y paradas, la IA enemiga, el orden de turnos, las reglas de cartas, la economía: cada estudio pasa meses escribiéndolos. | Las mecánicas son las piezas del motor: módulos completos de RTS y FPS más 161 bibliotecas deterministas para otros géneros. Se configuran con datos y, cuando no basta, se amplían con Lua o con C++ propio del proyecto. |
+| **Los motores generalistas no traen jugabilidad.** Unity, Unreal y Godot ofrecen renderizado y física; la búsqueda de rutas para multitudes, el combate con combos y paradas, la IA enemiga, el orden de turnos, las reglas de cartas, la economía: cada estudio pasa meses escribiéndolos. | Las mecánicas son las piezas del motor: módulos completos de RTS y FPS más 161 bibliotecas deterministas para otros géneros. Se configuran con datos y, cuando no basta, se amplían con módulos C++ propios del proyecto; Lua es para la lógica de la interfaz. |
 | **Los motores clásicos son incómodos para agentes de IA.** Escenas binarias, todo a través de una GUI, sin respuesta rápida: el agente trabaja a ciegas. | Un proyecto son archivos de texto legibles. ~190 herramientas MCP cubren mapas, reglas, terreno, UI, efectos, iluminación y builds. El agente verifica su propio trabajo: partidas entre bots, escenarios con comprobaciones de éxito/fallo, matrices de equilibrio, un linter de reglas con sugerencias «did you mean…», capturas de pantalla. |
 | **El multijugador implica desincronizaciones sin fin.** Basta un `float` para que una partida entre un iPhone y un Android se desvíe. | La simulación es idéntica bit a bit en todas partes: punto fijo en lugar de flotantes, generador aleatorio propio, sumas de verificación. La CI compara partidas en Linux x64/ARM64, Windows y macOS en cada push. Por la red solo viajan comandos; hay lockstep con rollback y un servidor con emparejamiento y veredictos basados en repeticiones. |
 | **Las GPU móviles son débiles, pero el juego debe verse bien.** | Cada función costosa —sombras, partículas, terreno, posprocesado— tiene niveles de calidad y se adapta a la GPU, desde viejas Mali y Adreno hasta Apple Silicon. |
@@ -160,9 +160,9 @@ madera, construye cinco edificios y pelea con un pico.
 }
 ```
 
-Cuando los datos no bastan, hay tres escalones: **disparadores** en JSON → **Lua** (un entorno aislado con
-matemática determinista y recarga en caliente) → los **módulos nativos en C++** del propio proyecto, que
-conectan las bibliotecas anteriores. El motor en sí no cambia: las mecánicas se añaden solo de forma
+Cuando los datos no bastan, hay dos escalones: **disparadores** en JSON → los **módulos nativos en C++** del
+propio proyecto, que conectan las bibliotecas anteriores. La lógica de juego es C++; **Lua** (un entorno aislado
+con matemática determinista y recarga en caliente) es para la lógica de la interfaz y las vistas previas en vivo. El motor en sí no cambia: las mecánicas se añaden solo de forma
 general, nunca para un juego concreto.
 
 ---
@@ -180,7 +180,7 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 | Escena | mapa `maps/*.json`: colocación de objetos, cámara, modo 2D o 3D |
 | Prefab, prefabs anidados y variantes | tipo de objeto en `rules.json`; los campos serializados (`hp`, `speed`, `damage`, `fireRate`, …) se convierten en bloques de datos |
 | ScriptableObject | datos de reglas |
-| Lógica de MonoBehaviour en C# | la porta el agente: bloques de datos → Lua → módulo nativo en C++ |
+| Lógica de MonoBehaviour en C# | la porta el agente: bloques de datos → módulo nativo en C++ |
 | Modelos, texturas, materiales, audio | se copian tal cual; materiales PBR, glTF/FBX/OBJ se cargan directamente |
 | Sprites y Tilemap | sprites de atlas y mapas de tiles |
 | ParticleSystem | `fx/*.json`, casi todos los módulos son compatibles |

@@ -195,6 +195,10 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
             if (t.speed.raw > 0 && !(t.layer & kLayerAir)) g.prepareHpaSphere(t.pathLayer);
     registerLiveEdits(sim);   // before native modules: built-in component fields win
     native_.load(*this, sim, rulesJson, nativeDefinitions_);
+    // rules commands handled in C++ ("native": module id) need that module in nativeModules
+    for (const auto& d : script_->commands())
+        if (!d.native.empty() && !native_.loaded(d.native))
+            throw std::runtime_error("commands." + d.id + ".native: module '" + d.native + "' is not listed in rules nativeModules");
 }
 
 void GameCore::setupMap(Simulation& sim, const Json& map) {

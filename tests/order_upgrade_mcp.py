@@ -8,6 +8,17 @@ import sys
 import tempfile
 
 
+def strip_project_modules(project):
+    """The generic host is not built with this demo's C++ rules (native/, docs/native-modules.md): run the
+    fixture without them. This test covers authoring, not the demo's gameplay (tests/lua_port_parity_test.cpp)."""
+    rules_file = project / "rules.json"
+    rules = json.loads(rules_file.read_text())
+    rules.pop("nativeModules", None)
+    for command in rules.get("commands", {}).values():
+        command.pop("native", None)
+    rules_file.write_text(json.dumps(rules, indent=2) + "\n")
+
+
 def verify(binary, engine, project):
     path = "types.outpost.view.showUpgradeTarget"
     calls = [
@@ -55,5 +66,6 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         project = Path(tmp) / "courtyard"
         shutil.copytree(Path(engine) / "demos/order-upgrade", project)
+        strip_project_modules(project)
         verify(binary, engine, project)
     print("PASS local order template and upgrade appearance authoring, rollback and project reopen")
