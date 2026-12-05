@@ -1133,3 +1133,67 @@ CTest, browser interactions, GPU shaders/device preview, A05s and skill
 catalog NOT RUN. No merge or publication. Next: native acceptance first,
 then 3D gizmos, continuous live preview and mixed functional/gas/particle
 graph editing with measured GPU performance.
+
+## Stage 3Z — mixed presentation, live authoring and secondary views (source)
+
+One independent FunctionalVolumeOutput can coexist with existing gas and
+particle nodes. splitFunctionalGraph verifies envelope, unique IDs/outputs,
+one functional output and absence of cross-domain links; it validates
+the standalone asset and delegates remainder compilation to the existing
+presentation graph compiler. Mixed authoring operations addFunctional,
+addParticleBranch and addVolume, with whole-presentation validation on
+replaceFunctionalProperties. Pure functional graph behavior remains strict.
+Client and Native Studio no longer discard other branches when loading
+a functional graph. Existing particle parameter schema belongs to the
+particle branch only; functional coefficients remain authored.
+
+For a colocated gas + functional source, SceneVolumeSource borrows the
+functional asset at admission; VolumeInstance owns the placed definition,
+applies its gas attachment translation policy, advances analytic age on
+accepted gas ticks and uses existing drawHybridContinuous. Unity density/
+emission weights, zero heat gate/backtrace for independent authored
+branches; shared gas material/lighting. Other functional sources still
+use the scene batch scheduler. Gas instances remain bounded by existing
+capacity. Different gas instances and particles are not part of one
+global optical integral. No new shader layout or solver.
+
+Studio mixed graph canvas retains the specialized functional inspector.
+Local 3D support gizmo projects three authored axes, permits translation/
+radius edits with bounded axis math and orbit angles. This is a separate
+schematic, not a gizmo drawn inside the native density viewport.
+Live apply is opt-in, debounced 450 ms, native validation before publishing
+draft changes. Existing Auto-reload sends preserveTime, and native
+StudioSpectraPreview swaps only the functional definition if the remaining
+graph and GPU options are unchanged; preserve clock, playback and other
+runtime branches. Otherwise perform existing full load. Native preview
+uses mixed gas/functional integration where applicable. No direct
+cross-domain graph links, no checkpoint/replay support for volume graphs.
+
+Managed unrestricted LENS secondary cameras register the existing
+PRISMA scene HDR contributor after forward geometry and before resolve.
+Reuse the prepared primary visibility snapshot and simulation state, no
+extra tick. VolumeViewRenderers owns primary and up to four secondary
+renderers, uses existing fence retirement/ledger and live camera keys.
+Camera-local functional scheduler and HDR target; no change to scene
+batch 8/128/64 caps. Restricted visibility masks and depth-aware particles
+in secondary cameras are deliberately excluded. No forced HDR settings.
+This is source integration, not native execution acceptance.
+
+Verification: exact local functional graph d3883ff1, model 5f1d6472,
+C++ test 9dd65f8b and TS test 82154bb9 hashes verified. Standalone
+C++20 -O3 -Wall -Wextra -Werror with prior minimal dependencies and
+Json.cpp exact 0b1ccb5b, linker section GC: 1262522 assertions PASS,
+including 11 additional mixed split/append/edit checks. Strict standalone
+TS model typecheck and six Node22 tests PASS (includes 1048576 mask
+remaps and local-axis transformation tests). CPU preview changed inverted
+box mask center X .48->.03, radius X .5->.35 using exact TS model;
+128x128 at t=2.1 using existing Stage3X asset_preview, 1677 changed
+display pixels. Not a native GPU or mixed-gas capture.
+New full-engine mixed presentation and view ownership fixture registered,
+not executed. Full CMake/CTest, React/Vite, native host and LENS,
+Metal/Vulkan shader compile/execution, actual Studio live preview,
+A05s timings, package closure and skill catalog NOT RUN.
+No merge/publish, photorealistic acceptance or production-ready claim.
+Stop further feature expansion before native acceptance. Explicit
+remaining limitations: native viewport overlay, secondary depth-aware
+particles/restricted audiences, cross-domain links and larger batching.
