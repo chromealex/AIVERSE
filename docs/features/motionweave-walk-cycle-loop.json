@@ -3,9 +3,19 @@
   "id": "motionweave-walk-cycle-loop",
   "owner": "motionweave",
   "changed_paths": [
+    "docs/agent-handoffs/motionweave-walk-cycle-loop-initial.md",
+    "docs/agent-handoffs/motionweave-walk-cycle-loop.md",
+    "docs/agents/feature-policy.json",
+    "docs/agents/motionweave.md",
+    "docs/devlog/systems.json",
+    "docs/features/motionweave-walk-cycle-loop.json",
+    "docs/motionweave.md",
     "engine/character/vivid/CMakeLists.txt",
+    "engine/character/vivid/HumanWalkPreview.h",
     "engine/render/BvhWalkCycle.h",
     "engine/render/WalkLoopQuality.h",
+    "skills/gameplay/aiverse-motionweave/SKILL.md",
+    "tests/animation/bvh_walk_cycle.cpp",
     "tests/vivid/mocap_walk_measure.cpp"
   ],
   "traits": {
@@ -17,97 +27,126 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Seam cross-fade, full stance hold, toe pivot and walk-derived toe ground level in retargetBvhWalkCycle; loop metric measureWalkLoop. Pending the Mac evidence report of job 89.",
+      "evidence": [
+        "engine/render/BvhWalkCycle.h",
+        "engine/render/WalkLoopQuality.h",
+        "docs/agent-handoffs/motionweave-walk-cycle-loop.md"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Shared MotionWeave code (engine/render) used by any humanoid; VIVID only passes the new results through. No game or genre code, no new solver (existing solveTwoBoneIK), no ECS state.",
+      "evidence": [
+        "engine/render/BvhWalkCycle.h",
+        "engine/character/vivid/HumanWalkPreview.h"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "BvhWalkCycleOptions::lockToes/lockFullAt/loopBlendSeconds; BvhWalkCycle::toeStance/toeNode/toeLocal/seamBlendKeys; HumanMocapWalk toe fields; render::measureWalkLoop.",
+      "evidence": [
+        "engine/render/BvhWalkCycle.h",
+        "engine/render/WalkLoopQuality.h",
+        "engine/character/vivid/HumanWalkPreview.h"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "aiverse-motionweave skill gains a captured-walk section (retarget, seam, stance/toe lock, measurement).",
+      "evidence": [
+        "skills/gameplay/aiverse-motionweave/SKILL.md"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Load-time retarget of a captured clip inside a host (renderbench VIVID recipe 'path.mocap'); no editable document or runtime state to expose. Existing human_* MCP tools are unchanged.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No Studio authoring surface for captured walk import exists or is changed; the clip is built by the host at load time.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No inspected component or state added.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The clip is derived at load from the BVH file; nothing is saved.",
       "evidence": []
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Produces an ordinary AnimClip consumed by existing players; no graph domain added or changed.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Load-time cost of the retarget (two extra source-frame retargets per seam key, one extra stance detection per leg) not timed; no per-frame cost added (run-time BvhWalkStanceLock unchanged).",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "macOS (Apple clang, Release) pending job 89; Linux/Windows/web builds not run for this change.",
       "evidence": []
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "No new dependencies; header-only additions in engine/render.",
+      "evidence": [
+        "engine/render/WalkLoopQuality.h"
+      ]
     },
     "headless": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "aiverse_vivid_mocap_walk_measure is a headless measurement over real CMU clips; pending job 89.",
+      "evidence": [
+        "tests/vivid/mocap_walk_measure.cpp"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Museum hall 6 walkers (renderbench VIVID recipe path.mocap) use humanMocapWalk unchanged; the measurement tool is a worked example of the metric.",
+      "evidence": [
+        "tests/vivid/mocap_walk_measure.cpp"
+      ]
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "tests/animation/bvh_walk_cycle.cpp (toe pivot, seam cross-fade, loop metric) and vivid_human_figure passed on the Mac in jobs 76-78 at earlier SHAs; the evidence.py report of job 89 is pending.",
+      "evidence": [
+        "tests/animation/bvh_walk_cycle.cpp",
+        "docs/agent-handoffs/motionweave-walk-cycle-loop.md"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Stage handoff with SHAs, Mac logs and measurements.",
+      "evidence": [
+        "docs/agent-handoffs/motionweave-walk-cycle-loop.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "docs/motionweave.md captured-walk section; area note in docs/agents/motionweave.md.",
+      "evidence": [
+        "docs/motionweave.md",
+        "docs/agents/motionweave.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Real renderbench capture (filmstrip across the loop seam) pending job 89; no web demo (renderbench native only).",
       "evidence": []
     }
   },
   "integrations": {
-    "skills": [],
+    "skills": [
+      "aiverse-motionweave"
+    ],
     "mcp_tools": [],
     "studio_panels": [],
     "studio_methods": []
