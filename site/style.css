@@ -675,6 +675,13 @@ a.badge-ink { color: var(--on-ink); }
 .plugin-preview img { display: block; width: 100%; }
 .plugin-card .cat-body { min-width: 0; padding: clamp(20px,3vw,48px); gap: 20px; }
 .plugin-card .cat-body h2 { font-size: clamp(28px,3vw,42px); }
+/* Plugin symbol beside the name (brand guide p. 6): the symbol is 1.7 cap heights (H) and half an H from
+   the name. The plugin templates' square canvas (86 units) has the symbol at ~70, so the box is 2.1 H. */
+.plugin-title { display: flex; align-items: center; gap: .225em; gap: .3cap; font: 600 clamp(28px,3vw,42px) var(--display); }
+.plugin-title h2 { min-width: 0; }
+.plugin-logo { flex: none; width: 1.575em; height: 1.575em; width: 2.1cap; height: 2.1cap; object-fit: contain; }
+.plugin-title-themed .plugin-logo-dark, .dark .plugin-title-themed .plugin-logo-light { display: none; }
+.dark .plugin-title-themed .plugin-logo-dark { display: block; }
 .plugin-card .cat-meta { flex-wrap: wrap; }
 .plugin-card code { display: block; margin-top: 10px; overflow-wrap: anywhere; }
 .plugin-guide { padding: 16px 0 72px; }
