@@ -225,6 +225,9 @@ public:
     // Current state blob of a target (the owner's save() when it was never reloaded).
     std::string liveDataState(std::string_view target) const;
     bool liveDataChanged(std::string_view target) const;
+    // Recorded reloads that this process could not apply during replay (for example a code:<id> version that is not
+    // loaded here): the replay diverges from that tick; replay tools report it.
+    uint32_t liveDataReplayRefusals() const { return liveDataReplayRefusals_; }
     bool addStepGate(StepGate gate);
     bool readyToStep();
     bool setupComplete()const noexcept{return setupComplete_;}
@@ -355,7 +358,8 @@ private:
     struct LiveDataSlot { std::shared_ptr<const std::string> base, current; uint64_t hash = 0; };
     std::vector<LiveDataOwner> liveDataOwners_;
     std::map<std::string, LiveDataSlot> liveData_;   // targets reloaded at least once
-    LiveDataAssembler liveDataAssembly_;             // transient: chunks of one tick, never across ticks
+    LiveDataAssembler liveDataAssembly_;
+    uint32_t liveDataReplayRefusals_ = 0;             // transient: chunks of one tick, never across ticks
     bool foldInstallLiveData(const std::string& target, std::string_view payload, bool live, std::string* why);
     bool installLiveDataState(const std::string& target, std::shared_ptr<const std::string> state);
     void runLiveDataChunk(const Command& cmd);

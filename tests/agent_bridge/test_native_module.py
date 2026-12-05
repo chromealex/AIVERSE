@@ -42,6 +42,13 @@ class NativeModuleTests(unittest.TestCase):
                                            "Pulse (LivePatch Stage 34 golden)",LOGIC)
             cpp={rel:new for rel,_,new in changes}["native/pulse/PulseModule.cpp"]
             self.assertEqual(cpp,(ROOT/"tests/livepatch/generated/PulseModule.cpp").read_text())
+            self.assertIn("AIVERSE_NATIVE_MODULE_EXPORT(pulse, 1, createPulseModule)",cpp)   # Stage 35 hot library
+            v2=dict(LOGIC,TICK=LOGIC["TICK"].replace("+= state","+= 2 * state"))
+            q=project(pathlib.Path(tmp)/"v2")
+            cpp2={rel:new for rel,_,new in native_module.generate(q,"pulse",[native_module.parse_param(x) for x in PARAMS],
+                                                                   "Pulse (LivePatch Stage 34 golden)",v2)}
+            self.assertEqual(cpp2["native/pulse/PulseModule.cpp"],
+                             (ROOT/"tests/livepatch/generated/v2/PulseModule.cpp").read_text())
             self.assertIn("aiverse_native_module(ID pulse VERSION 1 ENTRY createPulseModule",
                           {rel:new for rel,_,new in changes}["native/pulse/CMakeLists.txt"])
             rules={rel:new for rel,_,new in changes}["rules.json"]

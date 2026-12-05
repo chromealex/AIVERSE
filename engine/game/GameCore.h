@@ -113,7 +113,8 @@ public:
     Progression* progression() const override { return progression_.get(); }   // in-match progression (Progression.h); inactive without rules "progression"
     Encounters* encounters() const override { return encounters_.get(); }   // boss encounters (Encounters.h); null before setup
     Environment* environment() const override { return env_ && env_->active() ? env_.get() : nullptr; }   // map environment (Environment.h); null without one
-    const NativeModules& native() const { return native_; }   // native modules of this game (hooks: docs/native-modules.md)
+    const NativeModules& native() const { return native_; }
+    NativeModules& native() { return native_; }   // LivePatch Stage 35: offerCode (desktop Debug hot reload)   // native modules of this game (hooks: docs/native-modules.md)
     // The map the simulation was set up from when the map had a "generate" block (nullptr otherwise):
     // presentation reads terrainMaterial / heights / regions from it (agent-terrain-gen).
     const Json* generatedMap() const { return generated_.isObject() ? &generated_ : nullptr; }

@@ -23,6 +23,8 @@ struct LogicPatchHost {
     // Optional: authoritative checksum the paused refresh must now see at this tick (post-reload after publication,
     // pre-reload after rollback), and the target whose data changed (the client refreshes its display copies).
     std::function<void(uint64_t tick, uint64_t checksum, const std::string& target)> changed;
+    // Optional: called before staging a target (Stage 35: the host offers newly built code:<id> versions).
+    std::function<void(const std::string& target)> beforePrepare;
 };
 
 class PreparedLogicPatch final : public PreparedPatch {
@@ -98,6 +100,7 @@ public:
         if (!host_.sim || !host_.editable || !host_.editable() || host_.sim->hasCommandSink() ||
             e.tick != host_.sim->tick() || !supports(e.kind, e.target))
             return nullptr;
+        if (host_.beforePrepare) host_.beforePrepare(e.target);
         const std::string bytes(reinterpret_cast<const char*>(payload.data()), payload.size());
         if (!host_.sim->checkLiveData(e.target, bytes, &lastError_)) return nullptr;   // pure: no mutation
         auto p = std::make_unique<PreparedLogicPatch>(host_, e.tick, e.target, bytes);

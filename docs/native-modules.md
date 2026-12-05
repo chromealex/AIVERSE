@@ -2,7 +2,7 @@
 
 Lua and C++ can be used in the same project. C++ modules are statically linked into the game, editor, headless runner
 and server executables. Adding a module does not require changing the engine sources. After changing C++ a rebuild and
-restart are needed; DLL/dylib and hot reload are not used. The mechanism does not depend on a dynamic loader and is
+restart are needed; shipped builds never load DLL/dylib code (desktop Debug builds can opt in to hot reload, see below). The mechanism does not depend on a dynamic loader and is
 meant for iOS, Android and web as well.
 
 ## Quick start
@@ -72,6 +72,14 @@ rules.json change, carried over by the agent.
 `tools/agent_bridge/native_module.py new --project DIR --id ID --param NAME:KIND=DEFAULT[:MIN]` writes
 `native/<id>/` and the rules.json entry for a new module with validated, live-reloadable parameters
 (docs/livepatch.md, Stage 34). Write the logic between the LOGIC markers; regeneration keeps it.
+
+### Hot reload on desktop Debug builds
+
+With `-DAIVERSE_NATIVE_HOT_RELOAD=ON` each module is also built as `<build>/livepatch-modules/<id>.<ext>`; a running
+desktop Debug client swaps to a rebuilt version through the LivePatch Logic target `code:<id>` (docs/livepatch.md,
+Stage 35). State stays in NativeState; implement `adoptState` when a new version renames or adds state values.
+Generated modules already contain the `AIVERSE_NATIVE_MODULE_EXPORT` entry. iOS, Android and Web never load code:
+they use the next build or the Stage 36 hot relaunch.
 
 ## Editor with project modules
 

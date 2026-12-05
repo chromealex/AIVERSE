@@ -39,6 +39,9 @@
 #include "ClientSplash.h"
 #include "NoticeEvents.h"
 #include "GameClient.h"
+#if AIVERSE_NATIVE_HOT_RELOAD
+#include "engine/game/NativeHotReload.h"
+#endif
 #include "engine/render/HybridAoSceneHost.h"
 #include "engine/render/RenderLightingSettings.h"
 #include "StartPlayers.h"
@@ -1986,6 +1989,19 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
                 livePatchObjectExpected_.emplace(tick,checksum);livePatchObjectSceneDirty_=true;
                 if(target=="rules"&&sim_.get()==owner)
                     game::copyRulesTuning(static_cast<GameCore&>(owner->module()).rules(),rules_);
+            },
+            [this,owner](const std::string& target){
+#if AIVERSE_NATIVE_HOT_RELOAD
+                // Stage 35: offer the module libraries the developer's build placed in the host-chosen folder
+                // (AIVERSE_LIVEPATCH_MODULES, default livepatch-modules under the working folder). Packets name a hash only.
+                if(target.rfind("code:",0)!=0||sim_.get()!=owner)return;
+                const char* dir=std::getenv("AIVERSE_LIVEPATCH_MODULES");
+                std::string why;
+                (void)game::offerNativeCodeFolder(static_cast<GameCore&>(owner->module()).native(),
+                    dir&&*dir?dir:"livepatch-modules",target.substr(5),&why);
+#else
+                (void)target;(void)owner;
+#endif
             }});
     }
     if(kind==livepatch::Kind::Model) {

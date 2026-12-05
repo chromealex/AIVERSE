@@ -227,7 +227,7 @@ void Simulation::runLiveDataChunk(const Command& cmd){
     auto done=liveDataAssembly_.feed(cmd);
     if(!done)return;
     const auto n=events_.size();
-    (void)foldInstallLiveData(done->target,done->payload,true,nullptr);   // the live path refused nothing it recorded
+    if(!foldInstallLiveData(done->target,done->payload,true,nullptr))++liveDataReplayRefusals_;
     events_.resize(n);
     world_.flush();
 }

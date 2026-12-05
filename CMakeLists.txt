@@ -487,6 +487,13 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/libraries/behavior/shared-planning.json)
 endif()
 include(engine/game/native/Build.cmake)
+# LivePatch Stage 35: loader of hot-reloadable native module libraries (desktop only; tests and opt-in Debug hosts).
+if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND (AIVERSE_BUILD_TESTS OR AIVERSE_NATIVE_HOT_RELOAD))
+    add_library(aiverse_native_hot STATIC engine/game/NativeHotReload.cpp)
+    target_include_directories(aiverse_native_hot PUBLIC "${PROJECT_SOURCE_DIR}")
+    target_compile_features(aiverse_native_hot PUBLIC cxx_std_20)
+    target_link_libraries(aiverse_native_hot PUBLIC aiverse_game aiverse_pack ${CMAKE_DL_LIBS})
+endif()
 # agent-mech: mechanics of the top-100 strategy games plan (stances, transports, ...)
 file(GLOB AIVERSE_MECH_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/engine/game/Mech*.cpp)
 target_sources(aiverse_game PRIVATE ${AIVERSE_MECH_SOURCES} engine/game/Save.cpp engine/game/Campaign.cpp   # + save states, campaigns
@@ -3070,6 +3077,12 @@ foreach(t ${AIVERSE_GAME_CLIENT_TARGETS})
         target_sources(${t} PRIVATE apps/client/ClientBaked.cpp)   # agent-lightbake
     endif()
 endforeach()
+# LivePatch Stage 35: desktop Debug native code hot reload in the game client (opt-in, AIVERSE_NATIVE_HOT_RELOAD).
+if(AIVERSE_NATIVE_HOT_RELOAD AND TARGET aiverse_client AND TARGET aiverse_native_hot)
+    target_link_libraries(aiverse_client PRIVATE aiverse_native_hot)
+    target_compile_definitions(aiverse_client PRIVATE AIVERSE_NATIVE_HOT_RELOAD=1)
+    set_target_properties(aiverse_client PROPERTIES ENABLE_EXPORTS ON)
+endif()
 # Editor: play the project as in the game client, hosted in the Game window or in AiverseGame (apps/editor/EditorClientPlay.cpp)
 set(_aiverse_test_hosted_view OFF)
 if(AIVERSE_BUILD_TESTS AND (AIVERSE_PLATFORM STREQUAL "linux" OR AIVERSE_PLATFORM STREQUAL "macos"))
@@ -7176,6 +7189,21 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_livepatch_native_tests PRIVATE aiverse_game aiverse_fps)
     add_test(NAME livepatch_native COMMAND aiverse_livepatch_native_tests)
     set_tests_properties(livepatch_native PROPERTIES LABELS "LIVEPATCH")
+endif()
+
+# LivePatch Stage 35: desktop shared-library hot reload of a generated native module (code:<id> live data target).
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
+    aiverse_native_hot_library(TARGET aiverse_livepatch_pulse_v2 ID pulse
+        OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/livepatch-test-modules" SOURCES tests/livepatch/generated/v2/PulseModule.cpp)
+    add_executable(aiverse_livepatch_hot_tests tests/livepatch/native_hot.cpp tests/livepatch/generated/PulseModule.cpp)
+    target_include_directories(aiverse_livepatch_hot_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_compile_features(aiverse_livepatch_hot_tests PRIVATE cxx_std_20)
+    target_link_libraries(aiverse_livepatch_hot_tests PRIVATE aiverse_native_hot aiverse_fps)
+    set_target_properties(aiverse_livepatch_hot_tests PROPERTIES ENABLE_EXPORTS ON)
+    target_compile_definitions(aiverse_livepatch_hot_tests PRIVATE AIVERSE_PULSE_V2_LIB="$<TARGET_FILE:aiverse_livepatch_pulse_v2>")
+    add_dependencies(aiverse_livepatch_hot_tests aiverse_livepatch_pulse_v2)
+    add_test(NAME livepatch_hot COMMAND aiverse_livepatch_hot_tests)
+    set_tests_properties(livepatch_hot PROPERTIES LABELS "LIVEPATCH")
 endif()
 
 # LivePatch Stage 32: model and sound uploads (framing, importer validation, owner transactions).

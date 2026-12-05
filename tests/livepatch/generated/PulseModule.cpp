@@ -91,3 +91,8 @@ public:
 } // namespace
 
 std::unique_ptr<NativeModule> createPulseModule() { return std::make_unique<PulseModule>(); }
+
+#if defined(AIVERSE_NATIVE_HOT)   // desktop Debug hot-reload library (docs/livepatch.md Stage 35)
+#include "engine/game/NativeAbi.h"
+AIVERSE_NATIVE_MODULE_EXPORT(pulse, 1, createPulseModule)
+#endif
