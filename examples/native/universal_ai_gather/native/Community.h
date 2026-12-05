@@ -67,7 +67,7 @@ void setupCommunity(Simulation& sim,Entity base,const Agents& agents,const Slots
         w.add<AiIntelligenceComponent>(a.actor);
         AiPersonalityComponent personality;
         personality.personality.traits[static_cast<std::size_t>(AiTrait::Discipline)]=
-            static_cast<std::uint16_t>(400+std::min<std::uint32_t>(a.definition,6)*100);
+            static_cast<std::uint16_t>(400+std::min<std::uint32_t>(a.definition==4?1u:a.definition,6)*100);
         w.add<AiPersonalityComponent>(a.actor,personality);
         w.add<society::Person>(a.actor);
         w.add<society::DisclosureScope>(a.actor,society::DisclosureScope{topics,topics});
