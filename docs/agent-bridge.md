@@ -101,6 +101,10 @@ The same authenticated Texture proposal accepts LPIMG1 binary PBR image sets in 
 
 Kind ShaderGraph selects the same authenticated resource-preview transaction. Send the exact advertised material publication/version and a bounded material-domain fragment Shader Graph v1, as described in LivePatch Stage 7. The existing renderer warms old/new pipelines before publication; on failure or cancellation the last-good material remains active. All six platforms share this contract; actual backend pipeline readiness depends on the device. No raw GLSL/MSL, external dependency upload or vertex deformation in this stage. No transport change or device acceptance.
 
+## Stage 9 — SPECTRAFX Effect proposals
+
+Kind Effect now supports exact resident effect:ID targets from MARKUP's active CPU billboard list, with publication/version and bounded tint/size payload as specified in LivePatch Stage 8. Uses the same HMAC scope, pause, preview/accept/rollback and receipt contract. Whole effect, not a per-particle or screen-region edit. No emission graph replacement, GPU pool or volume changes in this stage. No transport change or device acceptance.
+
 ## Verification
 
 python3 tests/agent_bridge/test_store.py
