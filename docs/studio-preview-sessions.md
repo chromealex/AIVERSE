@@ -259,3 +259,16 @@ Only the five physical Scene RPC kinds time out after 1500 ms in the shared brid
 ## Native capture watchdog (Stage 5r)
 
 Composite Scene leases expire after 4000 ms without accepted input, using a host monotonic clock. The native UI tick and admission path check expiry before accepting a new sample. Expiry retires the generation and invokes the existing full capture rollback/reset path (no commit). Focused HTML5 Scene sends a lease-only heartbeat at 500 ms intervals when the FIFO is idle, including during stationary gestures; it never acquires a generation or sends a camera/action sample. Heartbeat has the same 1500 ms physical RPC deadline; rejection clears local capture without automatically reacquiring. A late or wrong-owner sample cannot extend a retired lease. Heartbeat and watchdog expiration counters appear in existing diagnostics. Intervals are initial policy, not hardware measurements. Native UI thread must run to execute cancellation; a completed action is not undone. Native OS/legacy and independent preview protocols unchanged; rebuild the matching Studio web/native bundle. Full platform acceptance pending.
+
+## Strict Preview acceptance gate (Stage 5s)
+
+Run `bash tools/studio/verify_mac.sh` from the exact integration checkout. The single Studio CTest run now has a strict 16-test Preview Sessions JUnit gate; missing, skipped, duplicate, failed or unreadable required results fail verification even when CTest itself exits zero. Unrelated optional skipped tests are unchanged. The Mac entrypoint checks the skill catalog and Node 22+ before building, and deletes any previous JUnit report before invoking CTest. The headless runner additionally compiles and executes the portable capture generation/watchdog contract. Neither headless nor the JUnit gate replaces live-device acceptance.
+
+Manual acceptance on the matching native and web bundle (use a disposable project or copy):
+- Hold a stationary gizmo drag, brush stroke, touch gesture and pivot for at least 8 seconds; verify no premature expiry while heartbeat advances.
+- Interrupt transport with a gesture active; allow at least 4 seconds after the last admitted activity and resume the UI thread; verify a watchdog increment, rollback of uncommitted edits, and no new Undo entry. Restore transport and perform a fresh intentional gesture; no stale sample may replay.
+- Transfer focus between Scene, Game and independent preview windows; verify old owner releases and held/repeating keys or non-neutral controller samples cannot move the new owner.
+- Complete one valid authored gesture; verify single-step Undo/Redo. Check native touch/trackpad and real pad neutral reacquisition.
+- Open independent Studio and Hospital previews, check package scope/owner isolation and surviving camera output when closing another preview. Verify actual Metal rendering/picking and readback.
+
+Record the exact engine/SDK revision, platform, bundle, JUnit file and manual observations. Do not mark the feature ready or merge from this gate alone.
