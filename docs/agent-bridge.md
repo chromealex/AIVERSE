@@ -198,3 +198,5 @@ Same store/session: accepted live patch → project patch (files + diff) → app
 LivePatch Stage 31 adds proposal kind `Object` (authoritative object edits of a local paused Debug session: field set, spawn, remove; recorded as a replayable system command; exact snapshot rollback). Build payloads with tools/agent_bridge/pack_object.py. Hosted/network sessions refuse. See docs/livepatch.md Stage 31.
 
 LivePatch Stage 32 adds proposal kinds `Model` and `Sound` (LPMDL1 / LPSND1 packets from tools/agent_bridge/pack_asset.py; bytes only, validated by the engine importers on the device, published through the existing view hot-reload and audio owners, rollback to the previous asset). See docs/livepatch.md Stage 32.
+
+LivePatch Stage 33 adds proposal kind `Logic` (live data reload of a registered simulation owner: `rules` tuning, `native:<id>` module config; recorded as replayable player-0 chunk commands; exact snapshot rollback). Build payloads with tools/agent_bridge/pack_logic.py. Hosted/network sessions refuse. See docs/livepatch.md Stage 33.

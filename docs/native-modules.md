@@ -56,6 +56,17 @@ the same tick), so it must be deterministic, emit no events or commands and not 
 are registered first; a module cannot replace them. The persisted form of an accepted edit is still the
 project change (map/config/code), never the running build.
 
+### Live configuration reload (LivePatch, Debug builds)
+
+A module can let a running local Debug build replace its rules.json `config` object at a paused tick boundary
+(docs/livepatch.md, Stage 33, Logic target `native:<id>`): return true from `liveConfigSupported()` and implement
+`liveConfig(GameCore&, Simulation&, NativeState&, const Json& previous, const Json& next, bool migrate) const`.
+With migrate = true (the reload itself, live and in replay) validate `next` first and return false with
+NativeState unchanged, or move config-derived values into NativeState and return true. With migrate = false
+(rollback, save-state load) NativeState already matches: do not touch it, return true. Deterministic, no events,
+commands or RNG. `loadedConfiguration(id)` returns the new object afterwards. The persisted form is the
+rules.json change, carried over by the agent.
+
 ## Editor with project modules
 
 On macOS, Windows and Linux, open **Build → Project C++ modules** in HTML Studio. The list shows each module required by the open project's rules and whether the running Studio contains it. Choose **Build Studio with project modules** to start a background build. Follow the output in the Build window. Choose **Show log file** to locate the active transcript in the engine's `logs/native-editor-*.log`.

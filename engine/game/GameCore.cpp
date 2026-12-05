@@ -30,6 +30,7 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     const Json mapRules = applyMapRules(baseRules, map);
     const Json& rulesJson = mapRules.isObject() ? mapRules : baseRules;
     rules_ = loadRules(rulesJson);
+    liveRulesBase_ = std::make_shared<const Json>(rulesJson);   // LivePatch rules tuning folds over this (Stage 33)
     sim.world().setResource<GameState>();
     // map generation (map "generate" / world body "generate"): deterministic, regenerated identically by every
     // client, the server arbiter and replays ("seed": "match" = the match seed). Maps without it are untouched.

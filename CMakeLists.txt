@@ -7157,6 +7157,16 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(livepatch_object PROPERTIES LABELS "LIVEPATCH")
 endif()
 
+# LivePatch Stage 33: live data reload (recorded chunk commands, rules tuning owner, rollback, replay, save load).
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_livepatch_logic_tests tests/livepatch/logic_patch.cpp)
+    target_include_directories(aiverse_livepatch_logic_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_compile_features(aiverse_livepatch_logic_tests PRIVATE cxx_std_20)
+    target_link_libraries(aiverse_livepatch_logic_tests PRIVATE aiverse_game aiverse_fps)
+    add_test(NAME livepatch_logic COMMAND aiverse_livepatch_logic_tests)
+    set_tests_properties(livepatch_logic PROPERTIES LABELS "LIVEPATCH")
+endif()
+
 # LivePatch Stage 32: model and sound uploads (framing, importer validation, owner transactions).
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_livepatch_asset_tests tests/livepatch/asset_patch.cpp)

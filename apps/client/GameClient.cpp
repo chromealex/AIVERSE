@@ -1974,6 +1974,20 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
                 livePatchObjectExpected_.emplace(tick,checksum);livePatchObjectSceneDirty_=true;
             }});
     }
+    if(kind==livepatch::Kind::Logic) {
+        // Stage 33: live data reload (rules tuning, native module config) at the paused barrier, same host rules
+        // as object edits; the display copy of the rules follows the simulation's tuning.
+        auto* const owner=sim_.get();
+        if(!hostCanDebug())return {};
+        return std::make_unique<livepatch::LogicPatchAdapter>(livepatch::LogicPatchHost{owner,
+            [this,owner]{return sim_.get()==owner&&hostCanDebug()&&hostPaused()&&pendingHostSteps_==0&&
+                                !pausedPresentation_&&!pausedPresentationFault_&&!hostColor_.valid();},
+            [this,owner](std::uint64_t tick,std::uint64_t checksum,const std::string& target){
+                livePatchObjectExpected_.emplace(tick,checksum);livePatchObjectSceneDirty_=true;
+                if(target=="rules"&&sim_.get()==owner)
+                    game::copyRulesTuning(static_cast<GameCore&>(owner->module()).rules(),rules_);
+            }});
+    }
     if(kind==livepatch::Kind::Model) {
         // Stage 32: the uploaded file replaces one authored model source through GameView's hot-reload owner.
         return std::make_unique<livepatch::ModelPatchAdapter>(livepatch::ModelPatchHost{

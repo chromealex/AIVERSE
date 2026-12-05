@@ -65,6 +65,17 @@ public:
                                const std::string& /*field*/, std::span<const int64_t> /*value*/) const {
         return false;
     }
+    // Opt-in LivePatch configuration reload (docs/livepatch.md Stage 33, live data target native:<id>). With
+    // liveConfigSupported() true, a running Debug build may replace this module's rules.json "config" object at a
+    // paused tick boundary; loadedConfiguration() then returns the new object. migrate = true at the reload itself:
+    // validate `next` first and return false with NativeState unchanged, or move config-derived values into state
+    // and return true. migrate = false when NativeState already matches `next` (rollback, save-state load): do not
+    // touch state, return true. Deterministic, no events, commands or RNG: reloads also run during replay.
+    virtual bool liveConfigSupported() const { return false; }
+    virtual bool liveConfig(GameCore&, Simulation&, NativeState&, const Json& /*previous*/, const Json& /*next*/,
+                            bool /*migrate*/) const {
+        return false;
+    }
     // ---- optional hooks into built-in mechanics: declare the implemented ones in hooks() (NativeHook bits); a
     // module without hooks costs nothing. All of them run inside the simulation: deterministic, state in NativeState.
     virtual uint32_t hooks() const { return 0; }

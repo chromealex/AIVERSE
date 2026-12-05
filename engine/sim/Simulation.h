@@ -21,6 +21,7 @@
 #include "../core/Random.h"
 #include "../data/Json.h"
 #include "Command.h"
+#include "LiveData.h"
 #include "LiveEdit.h"
 #include "PersistentEcs.h"
 
@@ -119,6 +120,8 @@ struct SimSnapshot {
     size_t executedCount = 0;
     std::vector<PlayerInfo> players;
     std::map<uint8_t, uint32_t> seqByPlayer;
+    // LivePatch live data (LiveData.h): the state blob of every reloaded target at the snapshot (shared, cheap).
+    std::map<std::string, std::shared_ptr<const std::string>> liveData;
 };
 
 struct SimConfig {
@@ -209,6 +212,19 @@ public:
     // unchanged) before setup, with a network command sink, when a player-0 command is already pending for
     // the current tick, for malformed edits, unregistered fields, stale entities or a refusing owner.
     LiveEditResult applyLiveEdit(const LiveEdit& edit, Entity* spawned = nullptr);
+    // LivePatch live data reload (LiveData.h, docs/livepatch.md Stage 33). Owners register during setup; a reload
+    // folds the payload into the owner's state, installs it NOW (same boundary rules as applyLiveEdit, plus
+    // recordCommands, since the command log is what save states and replays re-apply) and records the payload
+    // as player-0 chunk commands at the current tick.
+    bool registerLiveData(LiveDataOwner owner);
+    const std::vector<LiveDataOwner>& liveDataOwners() const { return liveDataOwners_; }
+    const LiveDataOwner* liveDataOwner(std::string_view target) const;
+    // Pure validation against the current state; the owner's reason in *why.
+    bool checkLiveData(std::string_view target, std::string_view payload, std::string* why = nullptr) const;
+    LiveEditResult applyLiveData(std::string_view target, std::string_view payload, std::string* why = nullptr);
+    // Current state blob of a target (the owner's save() when it was never reloaded).
+    std::string liveDataState(std::string_view target) const;
+    bool liveDataChanged(std::string_view target) const;
     bool addStepGate(StepGate gate);
     bool readyToStep();
     bool setupComplete()const noexcept{return setupComplete_;}
@@ -336,6 +352,14 @@ private:
     LiveEditRemove liveEditRemove_;
     LiveEditResult checkLiveEdit(const LiveEdit& edit) const;
     bool runLiveEdit(const Command& cmd, Entity* spawned);
+    struct LiveDataSlot { std::shared_ptr<const std::string> base, current; uint64_t hash = 0; };
+    std::vector<LiveDataOwner> liveDataOwners_;
+    std::map<std::string, LiveDataSlot> liveData_;   // targets reloaded at least once
+    LiveDataAssembler liveDataAssembly_;             // transient: chunks of one tick, never across ticks
+    bool foldInstallLiveData(const std::string& target, std::string_view payload, bool live, std::string* why);
+    bool installLiveDataState(const std::string& target, std::shared_ptr<const std::string> state);
+    void runLiveDataChunk(const Command& cmd);
+    bool reinstallLiveDataFromLog();
     std::map<std::string,ConfiguredDiagnosticFactory> diagnosticSources_;
     bool diagnosticPauseRequested_=false;
     bool setupComplete_=false;

@@ -93,6 +93,35 @@ void NativeModules::load(GameCore& rts, Simulation& sim, const Json& rules,
                                          f.field + " is invalid or already registered");
         }
     }
+    // LivePatch configuration reload (Stage 33): target native:<id> for modules that opt in with liveConfig.
+    for (size_t i = 0; i < entries_.size(); ++i) {
+        if (!entries_[i].instance->liveConfigSupported()) continue;
+        LiveDataOwner owner;
+        owner.target = "native:" + entries_[i].id;
+        owner.title = "Native module " + entries_[i].id + " configuration";
+        owner.maxBytes = 64u * 1024u;
+        owner.save = [this, i](const Simulation&) { return entries_[i].config; };
+        owner.fold = [](const Simulation&, const std::string&, std::string_view payload, std::string& next,
+                        std::string* why) {
+            try {
+                const Json j = Json::parse(std::string(payload));
+                if (!j.isObject()) { if (why) *why = "config must be a JSON object"; return false; }
+                next = j.dump(-1);
+                return true;
+            } catch (const std::exception& e) { if (why) *why = e.what(); return false; }
+        };
+        owner.install = [this, &rts, i](Simulation& s, const std::string& state, bool live) {
+            auto* store = s.world().resource<NativeStore>();
+            if (!store || i >= store->modules.size()) return false;
+            if (!entries_[i].instance->liveConfig(rts, s, store->modules[i], Json::parse(entries_[i].config),
+                                                  Json::parse(state), live))
+                return false;
+            entries_[i].config = state;
+            return true;
+        };
+        if (!liveEditName(owner.target) || !sim.registerLiveData(std::move(owner)))
+            throw std::runtime_error("native module '" + entries_[i].id + "': live config target is invalid");
+    }
     sim.addSystem("nativeModules", [this, &rts](Simulation& s) { tick(rts, s); });
 }
 void NativeModules::tick(GameCore& rts, Simulation& sim) const {
