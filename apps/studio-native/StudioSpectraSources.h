@@ -30,7 +30,7 @@ public:
         for(const auto& name:functionalFileAssets_)volumeWorld_.unregisterFunctionalAsset(name);
         functionalFileAssets_.clear();
         volumetricDefinitions_.clear();volumetricDepth_.clear();
-        definitions_.clear();schemas_.clear();project_.clear();mapPath_.clear();error_.clear();
+        definitions_.clear();schemas_.clear();project_.clear();mapPath_.clear();error_.clear();effectErrors_.clear();
         dataRegistry_.reset();externalRegistry_=false;
         collisionRegistry_.reset();
         revision_=UINT64_MAX;ready_=false;
@@ -66,6 +66,22 @@ public:
             volumeWorld_.active()||volumetricWorld_.active());
     }
     const std::string& error()const{return error_;}
+    // Host-visible runtime status: the latest general error plus the latest
+    // error per authored effect (definition, admission, tick, HDR draw).
+    // Studio shows it in the Console, the inspector and fx_graph_* results.
+    Json status()const{
+        Json effects=Json::object();
+        const auto add=[&](const std::string& name,const std::string& why){
+            if(effects.size()>=64||why.empty())return;
+            effects.set(name,Json::string(why.size()>1200?why.substr(0,1200):why));
+        };
+        for(const auto& [name,why]:effectErrors_)add(name,why);
+        for(const auto& [name,why]:volumeWorld_.effectErrors())add(name,why);
+        Json out=Json::object();
+        out.set("error",Json::string(error_.size()>1200?error_.substr(0,1200):error_));
+        out.set("effects",std::move(effects));
+        return out;
+    }
     bool hasVolumes()const{return volumeWorld_.renderable()||volumeWorld_.hasDepthParticles();}
     bool hasVolumetricDepth()const{return volumetricWorld_.hasDepth();}
     gfx::TextureHandle composeVolumes(gfx::Device& d,const render::PostFrame& f,gfx::TextureHandle color,gfx::TextureHandle depth){return volumeWorld_.compose(d,f,color,depth);}
@@ -107,7 +123,7 @@ public:
         std::vector<spectra::functional::SceneFunctionalSource> functionalVolumes;
         std::vector<spectra::SceneVolumetricParticleSource> volumetricParticles;
         std::set<std::string> seen;
-        error_.clear();
+        error_.clear();effectErrors_.clear();
         for(size_t i=0;i<doc.data.entities.size()&&rows.size()+gpuRows.size()+volumes.size()+volumetricParticles.size()+functionalVolumes.size()<65536;++i){
             const auto& entity=doc.data.entities[i];
             const auto& value=entity.extra["components"]["SpectraSource"];
@@ -120,14 +136,14 @@ public:
                 // Ordinal identities cannot survive structural document changes.
                 if(entity.id.empty())identity+=":"+std::to_string(doc.revision);
                 if(!ready_&&!initialize(device))return;
-                if(!volumeWorld_.hasFunctionalAsset(source.effect)&&!define(source.effect))continue;
+                if(!volumeWorld_.hasFunctionalAsset(source.effect)&&!define(source.effect)){effectErrors_[source.effect]=error_;continue;}
                 const auto* analytic=volumeWorld_.functionalAsset(source.effect);
                 const bool hasGas=volumeDefinitions_.count(source.effect)!=0;
                 // Pure functional files have no particle parameter schema.
                 // Mixed graph overrides belong to the existing particle branch.
                 const bool hasOther=schemas_.count(source.effect)!=0;
                 if(analytic&&!hasGas){
-                    if(!hasOther&&!source.parameters.empty()){error_="Pure functional source does not accept graph overrides";continue;}
+                    if(!hasOther&&!source.parameters.empty()){error_="Pure functional source does not accept graph overrides";effectErrors_[source.effect]=error_;continue;}
                     const auto p=editor::authoredLocalTransform(entity).position;
                     functionalVolumes.push_back({identity,source.effect,source.revision,
                         {float(p.x.toDouble()),float(p.y.toDouble()),float(p.z.toDouble())},float(source.scale.toDouble())});
@@ -135,7 +151,7 @@ public:
                 }
                 std::array<float,8> values{};
                 if(!lib::mechanics::resolveSpectraSourceParameters(source,schemas_.at(source.effect),values)){
-                    error_="Invalid instance parameter override: "+source.effect;continue;
+                    error_="Invalid instance parameter override: "+source.effect;effectErrors_[source.effect]=error_;continue;
                 }
                 const auto transform=editor::authoredLocalTransform(entity);
                 const auto p=transform.position;
@@ -165,7 +181,11 @@ public:
                 lib::mechanics::SpectraSourceSnapshot row{identity,source,{float(p.x.toDouble()),float(p.y.toDouble()),float(p.z.toDouble())},{0,1,0}};
                 if(source.scale.raw==(1_fx).raw&&gpuDefinitions_.count(source.effect))gpuRows.push_back(std::move(row));
                 else rows.push_back(std::move(row));
-            }catch(const std::exception& e){error_=e.what();}
+            }catch(const std::exception& e){
+                error_=e.what();
+                const auto effect=value.getStr("effect");
+                if(!effect.empty()&&effect.size()<=512)effectErrors_[effect]=error_;
+            }
         }
         volumeWorld_.synchronize(device,volumes,fx::projectSdfReader(project_));
         volumeWorld_.synchronizeFunctional(functionalVolumes);
@@ -371,6 +391,7 @@ private:
     std::map<std::string,spectra::volume::SceneHybridDefinition> hybridDefinitions_;
     std::set<std::string> definitions_,gpuDefinitions_,hidden_,functionalFileAssets_;
     std::map<std::string,spectra::InstanceParameterTable> schemas_;
+    std::map<std::string,std::string> effectErrors_;
     std::string project_,mapPath_,error_;
     uint64_t revision_=UINT64_MAX;
     bool ready_=false;

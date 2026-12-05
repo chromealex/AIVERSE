@@ -1,0 +1,11 @@
+HEAD 75e25f8ffecfc262855ff410d322cee4c7fb7bac
+Test project $BUILD_ROOT
+    Start 158: camera_behavior
+1/2 Test #158: camera_behavior ..................   Passed    0.57 sec
+    Start 621: fps
+2/2 Test #621: fps ..............................   Passed    6.27 sec
+
+100% tests passed, 0 tests failed out of 2
+
+Total Test time (real) =   6.90 sec
+RESULT: 0

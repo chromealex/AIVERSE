@@ -168,18 +168,30 @@
           "name": "where",
           "type": "point"
         }
-      ]
+      ],
+      "native": "survivors_rules"
     },
     "power": {
       "label": "Power",
-      "hotkey": "1"
+      "hotkey": "1",
+      "native": "survivors_rules"
     },
     "speed": {
       "label": "Speed",
-      "hotkey": "2"
+      "hotkey": "2",
+      "native": "survivors_rules"
     }
   },
-  "scripts": [
-    "scripts/game.lua"
+  "nativeModules": [
+    {
+      "id": "survivors_rules",
+      "config": {
+        "choices": {
+          "power": "damage",
+          "speed": "speed"
+        },
+        "victoryKills": 12
+      }
+    }
   ]
 }

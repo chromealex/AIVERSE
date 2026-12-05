@@ -103,6 +103,12 @@ bool setCursorImage(const uint8_t* rgba, int width, int height, int hotX, int ho
 const char* name();       // "macos", "ios", "android", "web", "windows", "linux"
 void requestQuit();        // Android's Back button arrives as Key::Escape; quit from your own menu
 void setTitle(const std::string& title);
+// Render resolution at run time, relative to this device's default (1 = default: 720 lines, 540 on a weak mobile
+// GPU; 0.5 .. 1). Fewer pixels to shade; the display scales the frame up, UI and touch keep logical points.
+// Applied between frames, a Resized event follows. Android only (window buffers / Vulkan swapchain); false
+// elsewhere and when AIVERSE_RENDER_SCALE fixes the scale. Used by render::QualityGovernor's resolution steps.
+bool setRenderScaleFactor(float factor);
+float renderScaleFactor();
 
 // --- screen ---
 // Parts of the window covered by hardware or system UI: notch / Dynamic Island, rounded corners,

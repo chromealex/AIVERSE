@@ -86,10 +86,9 @@ Actual latest C++/TypeScript/Metal verification has NOT yet completed.
 This new functional shell is a simple modular building, not yet a full
 fusion with the earlier sci-fi armour/curved massing grammar. The old
 armoured building presets still have visual doors on closed hulls; do not
-claim those are enterable. Open fractions currently generate a new CPU
-mesh/collision state; smooth real-time animation needs moving GPU-owned
-subnodes and safe physics/navmesh publication rather than regeneration
-every frame. Next add windows, loading ramps, hinged/roller shutters,
+claim those are enterable. The recipe `open` fraction is the spawn pose only;
+runtime opening and closing is ECS state (see "Runtime functional modules"
+below), never a regeneration of the mesh. Next add windows, loading ramps, hinged/roller shutters,
 roof landing pads, service hatches and positional placement per face.
 
 
@@ -431,3 +430,65 @@ after physical platform collider and ECS actor position publication succeeds.
 
 No compile/runtime/network verification of this stage was performed
 at user request; treat all new interfaces as source-level integration pending.
+
+
+## Runtime functional modules (open / close / toggle during play)
+
+Doors, small and large gates, the sliding roof and windows marked
+`"operable": true` are runtime modules of `BuildingWorldRuntime`. The
+recipe `open` value is only their pose at spawn. Example recipe:
+`engine/assets/building-recipes/functional-modules.json`. Skill:
+`skills/world/aiverse-building-modules/SKILL.md`.
+
+State. The persistent ECS resource `BuildingEcsSceneCollection`
+(schema "building.scenes" v2) holds, per socket, the committed position
+(0..1000 permille), open/moving, the direction and the per-command speed of
+the motion in progress. v1 saves load through a registered migration (at
+rest, no direction/speed). `BuildingDualLeafOwner` remains the only writer
+of leaf colliders in `world::SpatialWorld`; each committed step publishes a
+graph change so the regional `nav::Mesh` and gameplay owners rebuild before
+the next system may use them. Presentation animates committed steps only.
+
+Commands. `BuildingWorldRuntime::makeModuleCommand(scene, socket, actor,
+player, Open|Close|Toggle, stepPermille)` builds the shared `Command`
+(param 0 close, 1 open, 6 toggle; args scene, epoch, socket ordinal and an
+optional speed of 1..250 permille per fixed tick; 0 = the scene default).
+Toggle is resolved when the owner consumes the command: fully open closes,
+anything else opens. One motion per building at a time; later commands wait
+in order. `requestBuildingModule` (authenticated host ingress) and
+`requestBuildingModuleFromSystem` (AI or gameplay systems inside the tick)
+wrap it. `buildingModuleStepForDuration(ms, tickRate)` converts a travel
+time to a speed.
+
+Operable windows. A double-hung sash: the upper pane is static glazing of
+the shell; the lower sash is a moving leaf (two halves) that rises by its
+own height behind the fixed pane. Fully raised, its colliders are released
+because the fixed pane occupies that space. The legacy single-slab
+`BuildingApertureOwner` refuses operable windows.
+
+Queries and events. `moduleStates(scene)` / `moduleState(scene, socket)`
+return position, direction, speed and `traversable` (committed,
+graph-acknowledged, fully open). Every tick the "building.world" system
+rewrites the World resource `BuildingModuleEventLog` with transitions:
+started-opening, started-closing, opened, closed, stalled (a body with
+`BuildingPhysicalExtent` blocks the swept volume) and reversed. Systems
+registered after "building.world" read `buildingModuleEvents(world)`.
+
+Saves and replay. Authoritative checkpoints restore positions and do not
+resume a motion. `RecoveryMode::DeterministicLockstep` also restores the
+motion in progress, its speed and queued commands (schema
+"building.lockstep" v2, v1 migration).
+
+Tools. MCP `building_module_simulate` runs the real owners headless for a
+style and recipe and a scripted command list (speed or `durationMs`,
+optional blockers) and returns the per-tick states, a SpatialWorld
+passability check through each closed aperture, native nav reachability
+through entrances, events and rerun + snapshot-restore checksum parity.
+`building_module_list` reads a running play session through the
+"building.modules" diagnostic channel. Studio: Building Generator, Runtime
+page, "Runtime modules" (Open/Close/Toggle per module, speed, command tick,
+timeline, events, live view), and the "Operable sash" checkbox for windows.
+
+Tests: `building_functional_modules` (tests/building_modules_test.cpp),
+`tools/mcp/test_building_modules_stdio.py`; captures:
+`aiverse_building_modules_capture <engine> <out>` (headless Renderer3D, CPU device).

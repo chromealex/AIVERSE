@@ -183,7 +183,8 @@ void ActorHost::synchronizeRegionOwnership(Simulation& sim) {
         for(auto packed:candidates) {
             const auto e=Entity::fromPacked(packed);
             if(view.alive(e) && (view.has<Loot>(e) || (soloCharacters && view.has<CharacterBody>(e))))tracked.push_back(e);
-            else retireHandle(packed);
+            // Parked (residency) entities lose Loot but stay live in the ledger.
+            else if(!(view.alive(e) && view.has<world::RegionDormant>(e)))retireHandle(packed);
         }
     } else {
     view.eachExistingConst<CharacterBody>([&](Entity e,const CharacterBody&) {
@@ -240,6 +241,15 @@ void ActorHost::synchronizeRegionOwnership(Simulation& sim) {
         if(!nextIdentity.bind(entity.packed(),stable))
             throw std::logic_error("regionOwnership: conflicting identity index");
     }
+    // Parked entities (residency) have no tracked component but stay live:
+    // they keep their ledger owner and identity until woken or retired.
+    if(!lootOnly)view.eachExistingConst<world::RegionDormant>([&](Entity e,const world::RegionDormant&) {
+        const auto* tag=view.tryGetConst<world::RegionStableIdentity>(e);
+        const auto* entry=tag?ledger->find(tag->id):nullptr;
+        if(!tag || !entry || !entry->live || !present.insert(tag->id).second ||
+           !nextIdentity.bind(e.packed(),tag->id))
+            throw std::logic_error("regionOwnership: invalid parked entity identity");
+    });
 
     // Reject orphaned car backlinks before migrating anyone. World-space
     // character seat references use Vehicle.id, not Entity::index.

@@ -1,0 +1,177 @@
+{
+  "schema": 1,
+  "id": "sediment-stochastic-tiling",
+  "owner": "prisma",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/editor/core/TerrainDetailOps.cpp",
+    "apps/studio-native/StudioTools.h",
+    "docs/game-format.md",
+    "engine/render/GeometryClipmapPbrShaders.h",
+    "engine/render/GeometryClipmapVirtualShaders.h",
+    "engine/render/StochasticTileSampling.h",
+    "engine/render/TerrainControlMaterial.h",
+    "engine/render/TerrainControlPbrBinding.h",
+    "engine/render/TerrainControlSamplingShaders.h",
+    "engine/view/game/GameTerrainLook.cpp",
+    "engine/view/game/GameTerrainRender.cpp",
+    "engine/view/game/GameTerrainRender.h",
+    "engine/view/game/GameTerrainShaders.h",
+    "engine/world/TerrainControlMap.h",
+    "skills/world/aiverse-terrain/SKILL.md",
+    "tests/render/TilePeriodMetric.h",
+    "tests/render/stochastic_tile_frame.cpp",
+    "tests/render/stochastic_tile_glsl_test.cpp",
+    "tests/render/stochastic_tile_metal_compile.mm",
+    "tests/render/stochastic_tile_test.cpp",
+    "tests/terrain_control_map_test.cpp"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Mac (M3 Ultra, Metal) at 85a5a8c84a: all feature targets and consumers (aiverse_game_view, aiverse_editor_core, aiversemcp) built; stochastic_tile, terrain_control_map, stochastic_tile_frame and stochastic_tile_metal_compile pass.",
+      "evidence": [
+        "docs/evidence/sediment-tiling-mac-stage1b.json"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "One shared kernel reused by both ground renderers; no new renderer, pass or texture. Height channel deliberately unchanged so relief, displacement, GI and CPU terrain queries stay consistent. MACRO model sediment sampling (PR276) is left unchanged; migrating it onto this kernel is a follow-up with its own captures.",
+      "evidence": [
+        "engine/render/StochasticTileSampling.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "TerrainMaterialSlot::stochasticTiling, TerrainControlResolvedPalette::stochasticMask, TerrainLook::Layer::stochastic and the kernel API compile in the engine and tests on the Mac; terrain_control_map asserts the mask.",
+      "evidence": [
+        "docs/evidence/sediment-tiling-mac-stage1b.json"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "skills/world/aiverse-terrain/SKILL.md documents when and how to enable stochastic tiling.",
+      "evidence": [
+        "skills/world/aiverse-terrain/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "pass",
+      "note": "Built aiversemcp audit on the Mac: tools/list == mcp_registry; feature registration \"registered\", tools [terrain_layer_tiling], missing []. Live authoring through a project not exercised.",
+      "evidence": [
+        "apps/editor/core/TerrainDetailOps.cpp"
+      ]
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Studio terrain tool panel allowlists terrain_layer_tiling (schema-generated form). Live Studio check pending.",
+      "evidence": [
+        "apps/studio-native/StudioTools.h"
+      ]
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Editable through the Studio terrain tool panel form generated from the terrain_layer_tiling schema (the layer list is the inspected state). Live check pending.",
+      "evidence": [
+        "apps/studio-native/StudioTools.h"
+      ]
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "game.json / rules.json key terrain.layers[i].stochastic (default false keeps old games unchanged); TerraWeave palette slots are host-supplied native data with no file format.",
+      "evidence": [
+        "docs/game-format.md"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Sampling kernel inside fixed terrain shaders; no authoring graph owns terrain splat sampling.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Fetch budget by construction: per stochastic channel 3 taps + 1 coarsest-mip read (legacy detile 4 taps); game terrain High tier only, Medium/Low unchanged so mobile tiers (A05s) have no added cost. GPU time not measured.",
+      "evidence": [
+        "engine/render/StochasticTileSampling.h"
+      ]
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Metal: offline compile of 18 MSL libraries (clipmap direct/VT/feedback, game terrain tiers 0-2 x detail x HDR) and native frame PASS. GLSL ES/GL, Vulkan, WebGL and Android runtime untested.",
+      "evidence": [
+        "docs/evidence/sediment-tiling-mac-stage1b.json"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new libraries; tests use the vendored glslang and the existing client runtime.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Presentation only; headless simulation does not render terrain.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "pass",
+      "note": "stochastic_tile_frame renders the production terrainControlSampleMaterial in plain/legacy/stochastic modes on Metal; captures committed.",
+      "evidence": [
+        "docs/evidence/sediment-tiling-20261205/legacy-vs-stochastic.webp",
+        "docs/evidence/sediment-tiling-20261205/metrics.csv"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Mac ctest 4/4 (terrain_control_map, stochastic_tile, stochastic_tile_frame, stochastic_tile_metal_compile). stochastic_tile_glsl needs aiverse_glslang (Vulkan configurations only) and was not built on the Mac: GLSL compile is NOT verified.",
+      "evidence": [
+        "docs/evidence/sediment-tiling-mac-stage1b.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Stage handoffs 1 and 2.",
+      "evidence": [
+        "docs/handoffs/prisma-stage-sediment-tiling-1.md",
+        "docs/handoffs/prisma-stage-sediment-tiling-2.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "docs/game-format.md layer key, skill, kernel header contract.",
+      "evidence": [
+        "docs/game-format.md"
+      ]
+    },
+    "publishing": {
+      "status": "pass",
+      "note": "Real Metal captures (plain, legacy, stochastic, legacy-vs-stochastic) and metrics.csv; legacy one-tile correlation .75-.91, stochastic -.004..+.07 near/mid/far, contrast kept (std .0644 vs .0644 near).",
+      "evidence": [
+        "docs/evidence/sediment-tiling-20261205/legacy-vs-stochastic.webp",
+        "docs/evidence/sediment-tiling-20261205/metrics.csv"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-terrain"
+    ],
+    "mcp_tools": [
+      "terrain_layer_tiling"
+    ],
+    "studio_panels": [
+      "terrain"
+    ],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/sediment-tiling-mac-stage1b.json"
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "sha": "783cc5f722f7003b65eeb04bca3bc10f7612a330",
+  "argv": [
+    "bash",
+    "ops-job",
+    "40-lua2cpp-parity.sh",
+    "(Mac Release: build aiverse_lua_port_parity_test aiverse_tests aiverse_headless aiversemcp aiverse_ecs_native_rts_integration_test; Lua baseline from 601497adf; C++ parity; aiverse_tests script|lua; checksum fixtures lua_lab/triggerlab; ctest selection_targeting_mcp order_upgrade_mcp native_simulation_checks_mcp ecs_native_rts_integration_test; tests/agent_bridge/test_carry_over.py)"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/lua2cpp-mac-783cc5f72.log.txt",
+  "sha256": "a4edfb228c467a7a0daac0e19b183fc6c702228a85630197277da65f2415e353"
+}

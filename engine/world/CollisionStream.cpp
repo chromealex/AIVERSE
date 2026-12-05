@@ -119,6 +119,22 @@ bool CollisionStream::prepareRegions(std::span<const Bounds> regions,size_t requ
     auto status=stream_->update({},pins,requests,publications,[this](Cell c,const auto& p){return publish(c,p);},[this](Cell c){retire(c);});
     return status.complete();
 }
+bool CollisionStream::prepareRegions(std::span<const Bounds> required,std::span<const Bounds> prefetch,
+                                     size_t requests,size_t publications) {
+    if(prefetch.empty())return prepareRegions(required,requests,publications);
+    std::vector<Bounds> all(required.begin(),required.end());
+    all.insert(all.end(),prefetch.begin(),prefetch.end());
+    // Required cells come first in the pin list so they are requested first.
+    auto pins=assets_.intersecting(required);
+    if(canFitRegions(all)) {
+        for(const Cell cell:assets_.intersecting(all))
+            if(std::find(pins.begin(),pins.end(),cell)==pins.end())pins.push_back(cell);
+    }
+    const auto status=stream_->update({},pins,requests,publications,[this](Cell c,const auto& p){return publish(c,p);},[this](Cell c){retire(c);});
+    if(!status.error.empty())return false;
+    for(const Cell cell:assets_.intersecting(required))if(!stream_->ready(cell))return false;
+    return true;
+}
 bool CollisionStream::covers(Bounds region)const {
     auto cells=assets_.intersecting({&region,1});for(auto c:cells)if(!stream_->ready(c))return false;return true;
 }

@@ -229,6 +229,13 @@ void testMaterial(){
     auto gpu=resolveTerrainControlPalette(p,resolved,handles,resources);
     require(gpu&&gpu->usedMask==((1u<<0)|(1u<<17)|(1u<<31))&&gpu->slots[17].values[1]==5.f,
             "stable material slots resolved independently");
+    require(gpu->stochasticMask==0u,"stochastic tiling is opt-in");
+    {
+        auto q=p;q[17]->stochasticTiling=true;
+        const auto s=resolveTerrainControlPalette(q,resolved,handles,resources);
+        require(s&&s->stochasticMask==(1u<<17)&&s->usedMask==gpu->usedMask&&s->slots[17].values==gpu->slots[17].values,
+                "stochastic tiling slot mask (U2 flags.z)");
+    }
     resolved[2].layers.height=8;
     require(!resolveTerrainControlPalette(p,resolved,handles,resources),"array layer range rejected");
     resolved[2].layers.height=7;resources[1].format=PixelFormat::RGBA8_sRGB;

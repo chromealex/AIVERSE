@@ -226,7 +226,10 @@
       "consumable": false
     }
   },
-  "scripts": [
-    "scripts/game.lua"
+  "nativeModules": [
+    {
+      "id": "tower_defense_rules",
+      "config": {}
+    }
   ]
 }

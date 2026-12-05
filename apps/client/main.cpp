@@ -106,15 +106,41 @@ int aiverseMain(int argc, char** argv) {
         [] { return g_client->canRenderPausedPresentation(); },
         [] { return g_client->pausedPresentationFault(); },
         {} // MARKUP owns and guards its own LivePatch session.
+        ,[] { return g_client->markupReproPoint(); }
+        ,[]() -> std::optional<aiverse::markup::PerfFrame> { return g_client->markupPerfSnapshot(); }
+        ,[](const std::filesystem::path& dir,const aiverse::markup::ReproPoint& at,std::string& error) {
+            return g_client->writeMarkupRepro(dir,at,error);
+        }
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         ,[](aiverse::livepatch::Kind kind) {return g_client->makeLivePatchMaterialAdapter(kind);}
         ,[](const aiverse::markup::Annotation& a,const aiverse::markup::SceneContext* scene) {
             return g_client->livePatchMaterialContext(a,scene);
         }
+        ,[]() -> std::optional<aiverse::markup::EditSchema> {
+            // Read model of the running simulation's registered LivePatch
+            // Object writers (same source as livepatch::objectPatchSchema).
+            const auto* sim=g_client->simulation();
+            if(!sim)return std::nullopt;
+            aiverse::markup::EditSchema schema;
+            for(const auto& f:sim->liveEditFields()) {
+                if(!aiverse::markup::editName(f.component)||!aiverse::markup::editName(f.field))continue;
+                schema.fields.push_back({f.component,f.field,f.title,
+                    f.kind==aiverse::LiveEditValue::Integer?aiverse::markup::FieldKind::Integer:
+                    f.kind==aiverse::LiveEditValue::Vec3?aiverse::markup::FieldKind::Vec3:aiverse::markup::FieldKind::Number});
+            }
+            schema.spawn=sim->liveEditCanSpawn();schema.remove=sim->liveEditCanRemove();
+            return schema;
+        }
+        ,[](const aiverse::livepatch::Envelope& e,const std::vector<std::uint8_t>& payload,std::string& why) {
+            return g_client->livePatchRelaunchBundle(e,payload,AIVERSE_BRIDGE_BUILD,AIVERSE_BRIDGE_PROJECT,why);
+        }
 #endif
     });
     cb.frame = [](gfx::Device& d,double dt) {
         markupDevice=&d;
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        if(g_client)g_client->setLivePatchBuild(AIVERSE_BRIDGE_BUILD);
+#endif
         if (!markup.frame(d,dt)) {
             if(markup.refreshRequested()) {
                 const bool verified=g_client->renderPausedPresentation(d);

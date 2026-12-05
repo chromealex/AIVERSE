@@ -19,6 +19,7 @@ inline std::string_view kindName(livepatch::Kind k) noexcept {
     case K::Object:return "Object";
     case K::Model:return "Model";
     case K::Sound:return "Sound";
+    case K::Logic:return "Logic";
     }
     return {};
 }
@@ -26,7 +27,7 @@ inline std::optional<livepatch::Kind> parseKind(std::string_view name) noexcept 
     for(auto k:{livepatch::Kind::PresentationSettings,livepatch::Kind::Material,
         livepatch::Kind::Texture,livepatch::Kind::ShaderGraph,livepatch::Kind::Animation,
         livepatch::Kind::Effect,livepatch::Kind::Ui,livepatch::Kind::Object,
-        livepatch::Kind::Model,livepatch::Kind::Sound})if(kindName(k)==name)return k;
+        livepatch::Kind::Model,livepatch::Kind::Sound,livepatch::Kind::Logic})if(kindName(k)==name)return k;
     return {};
 }
 struct AuthenticatedProposal {
@@ -34,19 +35,29 @@ struct AuthenticatedProposal {
     std::string feedback,mac;
     std::uint64_t expires{};
     std::vector<std::uint8_t> payload;
+    // Stage 36: owner choices offered with a Logic proposal on a device that never loads code
+    // ("preview", "relaunch"; canonical order). Covered by the MAC as a last line when present.
+    std::vector<std::string> options{};
 };
+inline bool validOptions(const std::vector<std::string>& o) noexcept {
+    if(o.size()>2)return false;
+    if(o.size()==2)return o[0]=="preview"&&o[1]=="relaunch";
+    return o.empty()||o[0]=="preview"||o[0]=="relaunch";
+}
 inline std::string proposalAuthMessage(const AuthenticatedProposal& p) {
     const auto& e=p.envelope;
     return "AIVERSE-BRIDGE-PROPOSAL-1\n"+p.feedback+"\n"+e.scope.buildSha+"\n"+
         e.scope.projectHash+"\n"+e.scope.sessionId+"\n"+std::to_string(e.scope.runtimeEpoch)+"\n"+
         e.patchId+"\n"+e.payloadSha256+"\n"+std::to_string(e.baseRevision)+"\n"+
-        std::to_string(e.tick)+"\n"+std::string(kindName(e.kind))+"\n"+e.target+"\n"+std::to_string(p.expires);
+        std::to_string(e.tick)+"\n"+std::string(kindName(e.kind))+"\n"+e.target+"\n"+std::to_string(p.expires)+
+        (p.options.empty()?std::string():"\noptions:"+p.options[0]+(p.options.size()>1?","+p.options[1]:std::string()));
 }
 inline bool verifyProposal(const AuthenticatedProposal& p,std::string_view token,std::uint64_t now) {
     if(!livepatch::validEnvelope(p.envelope)||!livepatch::hexId(p.feedback,32)||
        !livepatch::hexId(p.mac,64)||!livepatch::hexId(token,64)||!now||
        p.expires<=now||p.expires-now>120||p.payload.empty()||
-       p.payload.size()>livepatch::Session::MaxPayload)return false;
+       p.payload.size()>livepatch::Session::MaxPayload||!validOptions(p.options)||
+       (!p.options.empty()&&p.envelope.kind!=livepatch::Kind::Logic))return false;
     const auto expected=meta::enc::unhex(p.mac);
     const auto mac=meta::enc::hmacSha256(token,proposalAuthMessage(p));
     if(!expected||!meta::enc::equalBytes(expected->data(),expected->size(),mac.data(),mac.size()))return false;

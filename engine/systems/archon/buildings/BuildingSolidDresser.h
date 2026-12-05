@@ -20,6 +20,11 @@ public:
                                const BuildingGraphSolid& solid,
                                int hull, int trim, int dark, int ground) {
         const auto& sm = style.structure;
+        // An operable window sash is a moving leaf but stays glazing.
+        if (solid.part == BuildingGraphPart::DoorLeaf && solid.featureIndex < recipe.features.size() &&
+            recipe.features[solid.featureIndex].kind == BuildingFeatureKind::Window) {
+            return style.window.glass >= 0 ? style.window.glass : trim;
+        }
         auto resolveFeatureMaterial = [&](int fallback) -> int {
             if (solid.featureIndex < recipe.features.size()) {
                 const auto& feat = recipe.features[solid.featureIndex];

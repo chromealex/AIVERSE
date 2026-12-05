@@ -3,6 +3,7 @@
 // overrides, clip mapping and procedural animation presets. Problems become warnings with the
 // type id, never errors: a broken model must not stop a game from starting.
 #include "GameView.h"
+#include "Game2DView.h"
 #include "engine/view/ModelPoseRetarget.h"
 #include "engine/view/ModelPublicationEpoch.h"
 #include "GameModelStreaming.h"

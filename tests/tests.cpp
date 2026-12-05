@@ -6138,6 +6138,44 @@ TEST(lighting_quality_governor_absolute_materials) {
     const auto ra = run(a, 90, noisy(7)), rb = run(b, 90, noisy(7));
     CHECK(!ra.empty() && ra == rb && a.stepsDown() == b.stepsDown() && a.stepsUp() == b.stepsUp());
 }
+// A05s 30 fps: resolution steps after the tiers (host opt-in: platform::setRenderScaleFactor on Android).
+// Fill-bound synthetic cost: frame = 10 ms + 45 ms x pixel share (scale^2). CPU only.
+TEST(lighting_quality_governor_resolution) {
+    using render::QualityGovernor;
+    auto run = [](QualityGovernor& g, double seconds, auto frameMs) {
+        int changes = 0;
+        for (double t = 0; t < seconds;) { const double ms = frameMs(g); changes += g.update(ms / 1000.0) ? 1 : 0; t += ms / 1000.0; }
+        return changes;
+    };
+    auto fill = [](const QualityGovernor& g) { return 10.0 + 45.0 * double(g.resolutionScale() * g.resolutionScale()); };
+    {   // off by default: the floor stays the floor
+        QualityGovernor g; g.reset(1, 1, 0);
+        CHECK(run(g, 30, fill) == 0 && g.resolutionLevel() == 0 && g.resolutionScale() == 1.0f);
+    }
+    {   // tiers already at the floor, 55 ms (far over 36.7 ms): one jump to 2/3 within the first windows, then it holds
+        QualityGovernor g; g.setResolutionSteps(2); g.reset(1, 1, 0);
+        CHECK(g.resolutionSteps() == 2);
+        CHECK(run(g, 7, fill) == 1 && g.resolutionLevel() == 2 && g.netStepsDown() == 2);
+        CHECK(run(g, 120, fill) == 0);   // 30 ms now; 0.8 would be 38.8 ms: no step back up (no oscillation)
+        // the scene gets light (camera away from the water): resolution comes back one level at a time
+        auto light = [](const QualityGovernor& q) { return 6.0 + 9.0 * double(q.resolutionScale() * q.resolutionScale()); };
+        run(g, 200, light);
+        CHECK(g.resolutionLevel() == 0 && g.netStepsDown() == 0 && g.shadows() == 1);
+    }
+    {   // medium tiers at 40 ms: tiers first, resolution last (one level at a time: 40 ms is not far over)
+        QualityGovernor g; g.setResolutionSteps(2); g.reset(2, 2, 1);
+        run(g, 24, [](const QualityGovernor&) { return 40.0; });
+        CHECK(g.shadows() == 1 && g.lights() == 1 && g.materials() == 0 && g.resolutionLevel() <= 1);
+        run(g, 20, [](const QualityGovernor&) { return 40.0; });
+        CHECK(g.resolutionLevel() == 2);
+    }
+    {   // the setting survives reset(), the level does not; steps are clamped
+        QualityGovernor g; g.setResolutionSteps(9); g.reset(1, 1, 0);
+        CHECK(g.resolutionSteps() == QualityGovernor::kResolutionLevels - 1 && g.resolutionLevel() == 0);
+        g.setResolutionSteps(-1);
+        CHECK(g.resolutionSteps() == 0);
+    }
+}
 
 // ---------------- Native plugins bridge, store and ads services (platforms agent) ----------------
 #include "engine/platform/PluginJson.h"
@@ -6287,6 +6325,7 @@ TEST(store_and_ads_through_mock_plugins) {
 #include "engine/platform/Platform.h"
 #include "engine/view/game/GameOverlayData.h"
 #include "engine/view/game/GameView.h"
+#include "engine/view/game/GameViewParts.h"
 #include "../engine/roads/RoadView.h"
 #include "engine/view/game/GameShoreView.h"
 

@@ -8,12 +8,31 @@ simulation scripts) - always a violation. "viewScripts" are presentation Lua
 under ui/ are UI logic and allowed. Any other .lua file not referenced by UI is
 reported as unclassified.
 
+Exempt projects (EXEMPT below) are reported as "exempt" notes and never fail: they are fixtures that test the
+Lua API that remains for UI logic and LivePatch previews, not shipped gameplay.
+
 Usage: lua_policy.py <project-dir> [--json]  (exit 1 on violations)
 """
 import argparse
 import json
 import sys
 from pathlib import Path, PurePosixPath
+
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+# Repository-relative project folders allowed to keep simulation Lua, with the reason (docs/lua-coverage.md).
+EXEMPT = {
+    "tests/checksums/games/lua_lab": "checksum fixture of the Lua API kept for UI logic and LivePatch previews "
+                                     "(tests lua_lab_prototypes and tests/checksums); not shipped gameplay",
+}
+
+
+def exemption(project):
+    try:
+        rel = Path(project).resolve().relative_to(REPO_ROOT).as_posix()
+    except ValueError:
+        return None
+    return EXEMPT.get(rel)
 
 
 def safe_relative(path):
@@ -36,6 +55,9 @@ def _script_lists(doc):
 
 def audit(project):
     root = Path(project)
+    reason = exemption(root)
+    if reason is not None:
+        return [{"level": "exempt", "file": ".", "rule": "exempt-project", "detail": reason}]
     findings = []
     referenced = set()
     sources = [root / "rules.json"] + sorted((root / "maps").glob("*.json")) if (root / "maps").is_dir() \
