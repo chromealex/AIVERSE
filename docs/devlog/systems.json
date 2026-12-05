@@ -2007,6 +2007,7 @@
           "textEn": "Playback, retargeting and work distribution have been tested. Visual comparisons across different characters remain open."
         },
         {
+          "id": "motionweave-walk-cycle-loop",
           "status": "in-progress",
           "title": "Генерация цикла ходьбы по скелету",
           "titleEn": "Generate a walk cycle from a skeleton",

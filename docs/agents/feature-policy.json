@@ -84,6 +84,7 @@
     "studio-windows-worker-lifetime": {"requires": [], "roadmap": {"system": "studio", "id": "studio-windows-worker-lifetime"}, "api_paths": []},
     "studio-windows-session-end": {"requires": [], "roadmap": {"system": "studio", "id": "studio-windows-session-end"}, "api_paths": []},
     "engine-layer-ownership": {"requires": [], "roadmap": {"system": "build", "id": "engine-layer-ownership"}, "api_paths": []},
+    "motionweave-walk-cycle-loop": {"requires": [], "roadmap": {"system": "motionweave", "id": "motionweave-walk-cycle-loop"}, "api_paths": ["engine/render/BvhWalkCycle.h", "engine/render/WalkLoopQuality.h"]},
     "museum-walk-controls": {"requires": [], "roadmap": {"system": "inputflow", "id": "museum-walk-controls"}, "api_paths": []},
     "renderbench-terra-landscape": {"requires": [], "roadmap": {"system": "terraweave", "id": "renderbench-terra-landscape"}, "api_paths": []},
     "renderbench-loading-screen": {"requires": [], "roadmap": {"system": "build", "id": "renderbench-loading-screen"}, "api_paths": ["engine/splash/SplashBoot.h"]},
