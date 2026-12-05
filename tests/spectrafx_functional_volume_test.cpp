@@ -8,6 +8,7 @@
 #include "tests/spectrafx_functional_timing_quality_test.h"
 #include "tests/spectrafx_functional_filtered_lod_test.h"
 #include "tests/spectrafx_functional_spatial_index_test.h"
+#include "tests/spectrafx_functional_batch_test.h"
 #include <cmath>
 #include <cstdlib>
 using namespace aiverse::spectra::functional;
@@ -20,6 +21,7 @@ int main(){
     aiverse::spectra::functional::tests::timingQualityContracts(check);
     aiverse::spectra::functional::tests::filteredLodContracts(check);
     aiverse::spectra::functional::tests::spatialIndexContracts(check);
+    aiverse::spectra::functional::tests::batchContracts(check);
     Definition d; Part p; p.center={0,0,0};p.radius={1,1,1};
     p.start=1;p.duration=2;p.period=3;p.density=2;p.temperature=3;p.emission={4,2,1};
     p.strength={0,1,0,.5f};d.parts[d.count++]=p;
@@ -381,12 +383,14 @@ int main(){
         networkChanged+=old!=now;
     }
     check(networkChanged>0);
-    check(kFunctionalMetalSource.find("functionalTierAt(p,maskPos,float(lower+1u) FIELD_PASS)")!=std::string::npos);
+    check(kFunctionalMetalSource.find("functionalTierAt(p,maskPos,float(lower+1u),partOffset,maskOffset FIELD_PASS)")!=std::string::npos);
     check(kHybridGLSLSource.find("partFlags&65535u")!=std::string::npos);
     check(kFunctionalGLSLSource.find("if(activation<=0.0f)continue;")!=std::string::npos);
-    check(kFunctionalMetalSource.find("if((uint(PART_DATA[0].z)&65536u)!=0u)return functionalTierAt(p,maskPos,level FIELD_PASS);")!=std::string::npos);
+    check(kFunctionalMetalSource.find("if((uint(PART_DATA[partOffset].z)&65536u)!=0u)return functionalTierAt(p,maskPos,level,partOffset,maskOffset FIELD_PASS);")!=std::string::npos);
     check(kHybridGLSLSource.find("uint(header.z)&65535u")!=std::string::npos);
-    check(kFunctionalMetalSource.find("if(indexed)candidates=spatialCandidates(p,count FIELD_PASS)")!=std::string::npos);
+    check(kFunctionalMetalSource.find("if(indexed)candidates=spatialCandidates(p,count,partOffset FIELD_PASS)")!=std::string::npos);
     check(kHybridGLSLSource.find("PART_BASE+count*8u")!=std::string::npos);
     check(kHybridMetalSource.find("uint(header.z)&131072u")!=std::string::npos);
+    check(kBatchMetalSource.find("#define BATCH_VOLUME 1")!=std::string::npos);
+    check(kBatchGLSLSource.find("functionalAtOffset(p,maskPos,uint(lo.w),uint(hi.w) FIELD_PASS)")!=std::string::npos);
 }
