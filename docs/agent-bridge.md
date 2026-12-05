@@ -126,3 +126,7 @@ Existing gpu-effect:PUBLICATION covers individual live sources in homogeneous GP
 
 ## Stage 13 — Volumetric particle graph proposals
 MARKUP exports volume-particle-effect:PUBLICATION for eligible independent volume-material GPU graphs. Existing exact authenticated transaction with size=1 and optical tint/opacity. Inline and detached HDR depth paths; capture refused on edited draw failure. Graph pool source routing still pending. See LivePatch Stage 12.
+
+
+## Stage 14 — Graph GPU-owned procedural source proposals
+MARKUP exports eligible graph GPU sources as gpu-effect:PUBLICATION with sizeFixed=true, particleCountKnown=false. Exact source identity, 16 non-neutral overrides per group, draw-only tint/opacity and prepared replay on pause. CPU-owned allocation and expanded/custom material paths excluded. See LivePatch Stage 13; native acceptance pending.

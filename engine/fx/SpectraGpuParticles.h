@@ -174,6 +174,27 @@ struct ComputeStats {
     size_t gpuGrowthCopiedBytes=0;
 };
 
+// A bounded draw-only lookup for GPU-owned compact graph records. Numeric
+// lanes avoid NaN/denormal canonicalization of bitcast float attributes.
+inline constexpr size_t kGraphLiveAppearanceLimit=16;
+inline render::float4 graphLiveSourceKey(uint64_t token) noexcept {
+    return {float(token&65535ull),float((token>>16)&65535ull),
+            float((token>>32)&65535ull),float((token>>48)&65535ull)};
+}
+struct GraphLiveAppearanceTable {
+    std::array<render::float4,kGraphLiveAppearanceLimit> keys{},tints{};
+    size_t count=0;
+    bool add(uint64_t token,const fx::LiveFxAppearance& value) noexcept {
+        if(!token||!value.valid()||value.size!=1.f||count>=keys.size())return false;
+        const auto key=graphLiveSourceKey(token);
+        for(size_t i=0;i<count;++i)
+            if(keys[i].x==key.x&&keys[i].y==key.y&&keys[i].z==key.z&&keys[i].w==key.w)return false;
+        keys[count]=key;
+        tints[count]={value.tint[0],value.tint[1],value.tint[2],value.tint[3]};
+        ++count;return true;
+    }
+};
+
 // Caller owns the Device and must release this class before destroying it.
 // For Metal, step() must run between beginFrame/endFrame and OUTSIDE passes;
 // draw() runs inside the scene's still-open depth-tested pass.
@@ -240,7 +261,13 @@ public:
     }
     bool drawWithVolumeDepth(gfx::TextureHandle opaqueDepth,const fx::FxFog& fog={},
                              const fx::LiveFxAppearance& appearance={});
-    void draw(const fx::FxFog& fog = {},const fx::LiveFxAppearance& appearance={}); // inside render pass
+    bool liveGraphAppearanceEligible() const noexcept {
+        return gpuActive()&&gpuAllocationActive_&&proceduralActive_&&!desc_.volumeMaterial.enabled&&
+               viewReady_&&verticesReady_&&!gpuResetDirty_&&!gpuStagingDirty_&&pipeline_.valid()&&
+               desc_.quality!=fx::FxQuality::Off&&drawCount_>0;
+    }
+    void draw(const fx::FxFog& fog = {},const fx::LiveFxAppearance& appearance={},
+              const GraphLiveAppearanceTable& sources={}); // inside render pass
     ComputeBackend backend() const { return backend_; }
     bool ready() const { return initialized_; }
     bool gpuActive() const { return initialized_ && backend_ != ComputeBackend::Cpu; }
@@ -337,6 +364,8 @@ private:
     static_assert(sizeof(Vertex)==40);
     static_assert(sizeof(Uniforms)==352);
     static_assert(sizeof(DrawUniforms)==144);
+    struct GraphDrawUniforms {DrawUniforms base;std::array<render::float4,kGraphLiveAppearanceLimit> keys,tints;};
+    static_assert(sizeof(GraphDrawUniforms)==656);
     struct VolumeDrawUniforms {DrawUniforms base;render::float4 lightDir,lightColor,lightControl;render::mat4 invVP;render::float4 depthControl,lodControl,sparseControl,liveTint;};
     static_assert(sizeof(VolumeDrawUniforms)==320);
 

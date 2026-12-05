@@ -43,7 +43,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 8: authenticated SPECTRAFX Effect proposal for render-only tint/opacity/size of active eligible CPU billboard effects, exact definition publication/version and rollback. Stage 9 adds dedicated GPU/twin billboard multipliers and exact publication address; Stage 10 adds independent gas volume optical appearance; Stage 11 adds per-source shared GPU billboard appearance; Stage 12 adds independent volumetric particle graph optical appearance; full effect graph and graph pools pending.",
+      "note": "Stage 8: authenticated SPECTRAFX Effect proposal for render-only tint/opacity/size of active eligible CPU billboard effects, exact definition publication/version and rollback. Stage 9 adds dedicated GPU/twin billboard multipliers and exact publication address; Stage 10 adds independent gas volume optical appearance; Stage 11 adds per-source shared GPU billboard appearance; Stage 12 adds independent volumetric particle graph optical appearance; Stage 13 adds GPU-owned procedural graph pool source tint/opacity; CPU-owned/expanded/custom graph pools and full effect graph pending.",
       "evidence": []
     },
     "architecture": {

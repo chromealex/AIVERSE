@@ -57,3 +57,7 @@ Use gpu-effect:PUBLICATION from MARKUP for individual shared arena source. Never
 
 ### Volumetric particle graph LivePatch
 Use volume-particle-effect:PUBLICATION from MARKUP, matching payload, size=1. SceneVolumetricParticleWorld owns per-entry appearance; pass optical tint to ComputeParticles volume draw only. Keep particle state, emission, culling, sorting and geometry unchanged. GLSL/MSL uniform layouts must agree. Both inline and depth composition must verify edited draws; do not capture failed preview. Exclude coupled gas/particle graph and graph pools. Native acceptance/catalog verification pending.
+
+
+### Graph GPU-owned procedural pool LivePatch
+Use gpu-effect:PUBLICATION for marked sizeFixed sources, size=1. GpuPoolWorld owns logical source appearance; preserve full uint64 token in four numeric lanes of compact records, bounded 16-entry lookup in procedural draw uniform. No per-source simulation or draw, no GPU readback, no use of group count as source count. Prepared replay uses published view; reject expanded/custom-material/CPU-owned paths and size edits. See LivePatch Stage 13; native acceptance/catalog verification pending.

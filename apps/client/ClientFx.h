@@ -25,6 +25,7 @@ public:
     void prepareGpuFrame(float, const render::Camera&) {}
     bool prepareGpuLiveAppearanceFrame(){return true;}
     bool gpuLiveAppearanceFrameReady()const{return true;}
+    void renderPreparedGraphPool(const render::Lighting&,render::Renderer3D*){}
     void prepareGraphGpuFrame(Simulation&,const game::GameScene&,const render::Camera&,const render::mat4&,int,int,float) {}
     void contributeVolumes(render::Prisma&) {}
     void renderGpu(const render::mat4&, const render::Camera&) {}
@@ -97,7 +98,10 @@ public:
     // inside beginFrame and outside all GPU render/compute passes.
     void prepareGpuFrame(float dt,const render::Camera& camera);
     bool prepareGpuLiveAppearanceFrame(){return !gpuPlayback_||planet_||gpuPlayback_->prepareLiveAppearanceFrame();}
-    bool gpuLiveAppearanceFrameReady()const{return (!gpuPlayback_||planet_||gpuPlayback_->liveAppearanceFrameReady())&&graphVolumetricParticles_.liveAppearanceFrameReady();}
+    bool gpuLiveAppearanceFrameReady()const{return (!gpuPlayback_||planet_||gpuPlayback_->liveAppearanceFrameReady())&&graphVolumetricParticles_.liveAppearanceFrameReady()&&graphPool_.liveAppearanceFrameReady()&&graphPoolPreviewReady_;}
+    void renderPreparedGraphPool(const render::Lighting& lighting,render::Renderer3D* renderer){
+        graphPoolPreviewReady_=!graphPool_.ready()||(!graphPoolResetPending_&&graphPool_.drawPrepared({lighting.fogColor,lighting.fogDensity},renderer));
+    }
     void prepareGraphGpuFrame(Simulation& sim,const game::GameScene& scene,
         const render::Camera& camera,const render::mat4& viewProj,int width,int height,float dt);
     // Draw GPU-owned billboards in the still open scene pass, after render().
@@ -122,13 +126,17 @@ public:
     fx::ParticleSystem& particles() { return ps_; }
     const fx::ParticleSystem& particles() const { return ps_; }
     std::vector<fx::LiveFxTarget> gpuLiveAppearanceTargets() const {
-        return gpuPlayback_?gpuPlayback_->liveAppearanceTargets():std::vector<fx::LiveFxTarget>{};
+        auto result=gpuPlayback_?gpuPlayback_->liveAppearanceTargets():std::vector<fx::LiveFxTarget>{};
+        if(!graphPoolResetPending_)for(auto& t:graphPool_.liveAppearanceTargets())result.push_back(std::move(t));
+        return result;
     }
     std::optional<fx::LiveFxTarget> gpuLiveAppearanceTarget(uint64_t publication) const {
-        return gpuPlayback_?gpuPlayback_->liveAppearanceTarget(publication):std::nullopt;
+        if(gpuPlayback_)if(auto t=gpuPlayback_->liveAppearanceTarget(publication))return t;
+        return graphPoolResetPending_?std::nullopt:graphPool_.liveAppearanceTarget(publication);
     }
     bool publishGpuLiveAppearance(uint64_t publication,uint64_t version,const fx::LiveFxAppearance& value) {
-        return gpuPlayback_&&gpuPlayback_->publishLiveAppearance(publication,version,value);
+        if(gpuPlayback_&&gpuPlayback_->publishLiveAppearance(publication,version,value))return true;
+        return !graphPoolResetPending_&&graphPool_.publishLiveAppearance(publication,version,value);
     }
     std::vector<fx::LiveFxTarget> volumeLiveAppearanceTargets() const {return graphVolumes_.liveAppearanceTargets();}
     std::optional<fx::LiveFxTarget> volumeLiveAppearanceTarget(uint64_t publication) const {
@@ -211,6 +219,7 @@ private:
     std::unique_ptr<spectra::GpuEcsAttachmentPresenter> graphGpuSources_;
     std::map<std::string,spectra::InstanceParameterTable> graphGpuSchemas_;
     bool graphPoolOpen_=false,graphPoolResetPending_=false,graphSourcesPrepared_=false;
+    bool graphPoolPreviewReady_=true;
     uint64_t graphSourceEpoch_=1;
     uint64_t graphSourceTick_=0;
     bool graphSourceHaveTick_=false;

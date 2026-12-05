@@ -2000,7 +2000,7 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchEffect(
     const auto old=kind==EffectOwner::VolumeParticle?fx_.volumeParticleLiveAppearanceTarget(id):
         kind==EffectOwner::Volume?fx_.volumeLiveAppearanceTarget(id):
         kind==EffectOwner::Gpu?fx_.gpuLiveAppearanceTarget(id):fx_.particles().liveAppearanceTarget(int(id));
-    if(!old||(!old->particles&&!old->cells)||old->publication!=candidate.publication||
+    if(!old||(!old->particles&&!old->cells&&!old->sourceOnly)||old->publication!=candidate.publication||
        old->version!=candidate.version||old->version>UINT64_MAX-2)return {};
     auto* const owner=sim_.get();
     const auto tick=owner->tick();
@@ -2273,6 +2273,7 @@ std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,con
         row.set("version",Json::string(std::to_string(effect.version)));
         row.set("name",Json::string(effect.name.substr(0,128)));
         if(kind==livepatch::EffectOwner::Volume)row.set("cells",Json::number(int64_t(effect.cells)));
+        else if(effect.sourceOnly){row.set("particleCountKnown",Json::boolean(false));row.set("sizeFixed",Json::boolean(true));}
         else row.set("particles",Json::number(int64_t(effect.particles)));
         Json tint=Json::array();for(float x:effect.appearance.tint)tint.push(Json::number(double(x),6));
         row.set("tint",std::move(tint));row.set("size",Json::number(double(effect.appearance.size),6));
@@ -2284,7 +2285,7 @@ std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,con
     };
     if(!effects.empty())out+="\nLivePatch Effect targets (active CPU billboards; whole effect, not region or visibility certified):\n";
     for(const auto& effect:effects)appendEffect(effect,livepatch::EffectOwner::Cpu);
-    if(!gpuEffects.empty())out+="\nLivePatch dedicated GPU/twin and shared GPU billboard sources (not region or visibility certified):\n";
+    if(!gpuEffects.empty())out+="\nLivePatch dedicated GPU/twin, shared GPU and eligible graph GPU sources (not region or visibility certified):\n";
     for(const auto& effect:gpuEffects)appendEffect(effect,livepatch::EffectOwner::Gpu);
     if(!volumeEffects.empty())out+="\nLivePatch independent gas volumes (optical tint/opacity, size must equal 1; visibility not certified):\n";
     for(const auto& effect:volumeEffects)appendEffect(effect,livepatch::EffectOwner::Volume);
@@ -2804,6 +2805,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         r3d_.render(pass, mainPost);
         view_.noteRenderedFrame(r3d_.profile().cameraModelTriangles, r3d_.profile().triangles[0], r3d_.drawCalls());
         fx_.render(r3d_.lighting,&r3d_);
+        if(presentationOnly)fx_.renderPreparedGraphPool(r3d_.lighting,&r3d_);
         // GPU billboards share this scene depth/pass; no separate pass and no
         // duplicate CPU draw of GPU-owned hybrid emitter instances.
         fx_.renderGpu(r3d_.viewProj(),shakenCam);

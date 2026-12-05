@@ -407,8 +407,9 @@ bool ComputeParticles::initGpu() {
         pd.attrs[0]={0,gfx::VertexFormat::Float3,0};
         pd.attrs[1]={1,gfx::VertexFormat::Float2,12};
         pd.attrs[2]={2,gfx::VertexFormat::UByte4N,20};
-        if(materialActive)pd.attrs[3]={3,gfx::VertexFormat::Float4,24};
-        pd.attrCount=proceduralActive_&&!vulkan?0:(materialActive?4:3);
+        const bool proceduralSourceAttribute=proceduralActive_&&vulkan&&!desc_.volumeMaterial.enabled;
+        if(materialActive||proceduralSourceAttribute)pd.attrs[3]={3,gfx::VertexFormat::Float4,24};
+        pd.attrCount=proceduralActive_&&!vulkan?0:((materialActive||proceduralSourceAttribute)?4:3);
         pd.stride=proceduralActive_&&!vulkan?0:sizeof(Vertex);
         pd.vertexPerInstance=proceduralActive_&&vulkan;
         pd.indexType=wideIndices?gfx::IndexType::UInt32:gfx::IndexType::UInt16;
@@ -1588,9 +1589,10 @@ bool ComputeParticles::drawWithVolumeDepth(gfx::TextureHandle opaqueDepth,const 
     drawVolumeDepth_=opaqueDepth;draw(fog,appearance);drawVolumeDepth_={};
     return stats_.drawCalls!=0||drawCount_==0;
 }
-void ComputeParticles::draw(const fx::FxFog& fog,const fx::LiveFxAppearance& appearance) {
+void ComputeParticles::draw(const fx::FxFog& fog,const fx::LiveFxAppearance& appearance,const GraphLiveAppearanceTable& sources) {
     stats_.drawCalls=0;
     if(appearance!=fx::LiveFxAppearance{}&&(!desc_.volumeMaterial.enabled||!validLiveVolumeAppearance(appearance)))return;
+    if(sources.count&&(sources.count>kGraphLiveAppearanceLimit||!liveGraphAppearanceEligible()))return;
     if(!initialized_||!viewReady_||desc_.quality==fx::FxQuality::Off)return;
     if(backend_==ComputeBackend::Cpu) {
         cpu_.render(fog);stats_.drawCalls=uint32_t(cpu_.stats().drawCalls);return;
@@ -1637,6 +1639,10 @@ void ComputeParticles::draw(const fx::FxFog& fog,const fx::LiveFxAppearance& app
             {m.adaptiveLod?1.f:0.f,float(m.minimumSteps),m.lodSmallPixels,m.lodFullPixels},volumeSparseControl_,
             {appearance.tint[0],appearance.tint[1],appearance.tint[2],appearance.tint[3]}};
         device_->setUniforms(0,&v,sizeof(v));
+    }else if(proceduralActive_){
+        u.params[3]=float(sources.count);
+        const GraphDrawUniforms g{u,sources.keys,sources.tints};
+        device_->setUniforms(0,&g,sizeof(g));
     }else device_->setUniforms(0,&u,sizeof(u));
     if(!desc_.volumeMaterial.enabled)device_->setTexture(0,texture_);
     else if(volumeTexture_.valid()){

@@ -262,6 +262,13 @@ public:
     bool step(float dt);
     void draw(const fx::FxFog& fog = {},render::Renderer3D* renderer=nullptr);
     void endPresentationFrame();
+    std::vector<fx::LiveFxTarget> liveAppearanceTargets(size_t limit=24) const;
+    std::optional<fx::LiveFxTarget> liveAppearanceTarget(uint64_t publication) const;
+    bool publishLiveAppearance(uint64_t publication,uint64_t version,const fx::LiveFxAppearance& value);
+    // Replay the already-published view/record stream, without opening a
+    // normal frame, ticking sources, flushing children or stepping compute.
+    bool drawPrepared(const fx::FxFog& fog={},render::Renderer3D* renderer=nullptr);
+    bool liveAppearanceFrameReady() const noexcept;
 
     // Scene-level visual rollback reset; clears ALL effects registered to
     // this pool, not a single GPU birth. Do not invoke mid-encoder.
@@ -344,6 +351,8 @@ private:
         float accumulatedRate=0, accumulatedDistance=0, elapsed=0;
         std::vector<fx::FxHandle> cpuHandles;
         size_t cpuHandlePruneAt=64; // amortized pruning of finished handles
+        fx::LiveGpuFxAppearanceState appearance;
+        bool emitted=false,appearancePending=false;
     };
     struct Group {
         std::string key;
@@ -360,6 +369,8 @@ private:
         std::string collisionChild{};
         std::shared_ptr<GpuCollisionBatch> collisionInbox{}; // one completed batch, weak callback lease
     };
+    std::optional<fx::LiveFxTarget> liveTarget(const Source& source) const;
+    bool drawPublishedGroups(const fx::FxFog& fog);
     void retireUnusedGroups();
     bool defineCompiled(const std::string& name,const fx::EffectDef& effect,
                         const GraphRuntimeOptions& options,

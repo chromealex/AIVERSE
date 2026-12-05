@@ -696,6 +696,13 @@ kernel void cs_main(uint2 gid [[thread_position_in_grid]],
         Vertex record{};
         record.x=active?centre.x:0.0f;record.y=active?centre.y:0.0f;record.z=active?centre.z:0.0f;
         record.u=halfSize;record.v=active?clamp(p.positionAge.w/max(p.velocityLife.w,0.01f),0.0f,1.0f):0.0f;record.rgba=rgba;
+#ifdef SPECTRA_GPU_OWNED_ALLOCATION
+        // Four numeric 16-bit lanes preserve all token bits through the
+        // unchanged 40-byte compact record and Vulkan float attributes.
+        const uint2 token=owners[slot];
+        record.g0=float(token.x&65535u);record.g1=float(token.x>>16u);
+        record.g2=float(token.y&65535u);record.g3=float(token.y>>16u);
+#endif
         vertices[ordinal]=record;
         return;
     }
@@ -729,7 +736,7 @@ inline constexpr const char* kProceduralBillboardMetal=R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 struct Record { float x,y,z,u,v; uint rgba; float g0,g1,g2,g3; };
-struct U0 { float4x4 viewProj; float4 fog,camPos,params,right,up; };
+struct U0 { float4x4 viewProj; float4 fog,camPos,params,right,up; float4 sourceKeys[16],sourceTints[16]; };
 struct VOut { float4 pos [[position]]; float2 uv; half4 col; };
 vertex VOut vs_main(uint vertexIndex [[vertex_id]],uint instance [[instance_id]],
                     device const Record* records [[buffer(0)]],
@@ -741,6 +748,9 @@ vertex VOut vs_main(uint vertexIndex [[vertex_id]],uint instance [[instance_id]]
     const float3 at=float3(p.x,p.y,p.z)+p.u*(u.right.xyz*corners[j].x+u.up.xyz*corners[j].y);
     float4 c=float4(float(p.rgba&255u),float((p.rgba>>8)&255u),
                     float((p.rgba>>16)&255u),float((p.rgba>>24)&255u))/255.0f;
+    const float4 key=float4(p.g0,p.g1,p.g2,p.g3);
+    for(uint i=0u;i<min(uint(u.params.w),16u);++i)
+        if(all(key==u.sourceKeys[i])){c*=u.sourceTints[i];break;}
     VOut o;o.pos=u.viewProj*float4(at,1.0f);o.uv=uv[j];
     const float f=1.0f-exp(-length(at-u.camPos.xyz)*u.fog.w);
     c.rgb=mix(c.rgb,mix(u.fog.rgb*mix(1.0f,c.a,u.params.y),float3(1.0f),u.params.z),f*(1.0f-u.params.x));
@@ -1389,6 +1399,11 @@ void main(){
         Vertex record=Vertex(0.0,0.0,0.0,0.0,0.0,0u,0.0,0.0,0.0,0.0);
         record.x=particleActive?centre.x:0.0;record.y=particleActive?centre.y:0.0;record.z=particleActive?centre.z:0.0;
         record.u=halfSize;record.v=particleActive?clamp(p.positionAge.w/max(p.velocityLife.w,0.01),0.0,1.0):0.0;record.rgba=rgba;
+#ifdef SPECTRA_GPU_OWNED_ALLOCATION
+        uvec2 token=owners[slot];
+        record.g0=float(token.x&65535u);record.g1=float(token.x>>16u);
+        record.g2=float(token.y&65535u);record.g3=float(token.y>>16u);
+#endif
         vertices[ordinal]=record;
         return;
     }
@@ -1443,10 +1458,11 @@ void main(){
  if(id==0u){newCounters[0]=count;newCounters[1]=u.y-count;newCounters[2]=0u;newCounters[3]=0u;newCounters[4]=count;newCounters[5]=count;newCounters[6]=oldCounters[6];newCounters[7]=oldCounters[7];}
 }
 )GLSL";
-inline constexpr const char* kProceduralBillboardGLSLVertex = R"GLSL(layout(std140) uniform U0 {mat4 u_viewProj;vec4 u_fog;vec4 u_camPos;vec4 u_params;vec4 u_right;vec4 u_up;};
+inline constexpr const char* kProceduralBillboardGLSLVertex = R"GLSL(layout(std140) uniform U0 {mat4 u_viewProj;vec4 u_fog;vec4 u_camPos;vec4 u_params;vec4 u_right;vec4 u_up;vec4 u_sourceKeys[16];vec4 u_sourceTints[16];};
 layout(location=0) in vec3 a_pos;
 layout(location=1) in vec2 a_size;
 layout(location=2) in vec4 a_col;
+layout(location=3) in highp vec4 a_sourceKey;
 out mediump vec2 v_uv;
 out lowp vec4 v_col;
 void main(){
@@ -1456,7 +1472,9 @@ void main(){
  vec3 at=a_pos+a_size.x*(u_right.xyz*corners[j].x+u_up.xyz*corners[j].y);
  gl_Position=u_viewProj*vec4(at,1.0);v_uv=uv[j];
  float f=1.0-exp(-length(at-u_camPos.xyz)*u_fog.w);
- vec4 c=a_col;c.rgb=mix(c.rgb,mix(u_fog.rgb*mix(1.0,c.a,u_params.y),vec3(1.0),u_params.z),f*(1.0-u_params.x));
+ vec4 c=a_col;
+ for(int i=0;i<min(int(u_params.w),16);++i)if(all(equal(a_sourceKey,u_sourceKeys[i]))){c*=u_sourceTints[i];break;}
+ c.rgb=mix(c.rgb,mix(u_fog.rgb*mix(1.0,c.a,u_params.y),vec3(1.0),u_params.z),f*(1.0-u_params.x));
  c.a*=1.0-f*u_params.x;v_col=c;
 }
 )GLSL";
@@ -1465,7 +1483,7 @@ uniform lowp sampler2D tex0;
 in mediump vec2 v_uv;
 in lowp vec4 v_col;
 out lowp vec4 o_color;
-layout(std140) uniform U0 {mat4 u_viewProj;vec4 u_fog;vec4 u_camPos;vec4 u_params;vec4 u_right;vec4 u_up;};
+layout(std140) uniform U0 {mat4 u_viewProj;vec4 u_fog;vec4 u_camPos;vec4 u_params;vec4 u_right;vec4 u_up;vec4 u_sourceKeys[16];vec4 u_sourceTints[16];};
 void main(){
  vec4 c=texture(tex0,v_uv)*v_col;
 #if AIVERSE_HDR

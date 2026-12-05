@@ -36,6 +36,17 @@ int main() {
     check(!parseVolumeParticleEffectAddress("volume-particle-effect:0"));
     check(!parseVolumeParticleEffectAddress("volume-particle-effect:01"));
     check(!parseVolumeParticleEffectAddress("volume-effect:123"));
+    const auto key=aiverse::spectra::graphLiveSourceKey(0xfedcba9876543210ull);
+    check(key.x==0x3210&&key.y==0x7654&&key.z==0xba98&&key.w==0xfedc);
+    aiverse::spectra::GraphLiveAppearanceTable table;
+    check(!table.add(0,{}));
+    check(!table.add(1,{{1,1,1,1},2.f}));
+    check(table.add(0x100000001ull,{{.5f,.2f,1.f,.4f},1.f}));
+    check(!table.add(0x100000001ull,{}));
+    check(table.add(1,{}));
+    check(table.keys[0].z==1&&table.keys[1].z==0&&table.tints[0].w==.4f);
+    for(uint64_t i=2;i<=15;++i)check(table.add(i,{}));
+    check(table.count==aiverse::spectra::kGraphLiveAppearanceLimit&&!table.add(16,{}));
     check(aiverse::spectra::ComputeParticles::validLiveVolumeAppearance({}));
     check(aiverse::spectra::ComputeParticles::validLiveVolumeAppearance({{.5f,.2f,1.f,0.f},1.f}));
     check(!aiverse::spectra::ComputeParticles::validLiveVolumeAppearance({{1,1,1,1},2.f}));

@@ -365,6 +365,7 @@ PoolSourceId GpuPoolWorld::createSource(const std::string& effectName) {
         source.token=nextSourceToken_++;
         source.gpu=binding->second.gpu;
         source.gpuIndex=binding->second.gpuIndex;
+    if(source.gpu)source.appearance.activate();
         ++stats_.activeSources;
         reason_.clear();
         return {sourceWorldEpoch_,slot,source.generation};
@@ -384,6 +385,7 @@ PoolSourceId GpuPoolWorld::createSource(const std::string& effectName) {
     source.token=nextSourceToken_++;
     source.gpu=binding->second.gpu;
     source.gpuIndex=binding->second.gpuIndex;
+    if(source.gpu)source.appearance.activate();
     ++stats_.activeSources;
     reason_.clear();
     return {sourceWorldEpoch_,slot,source.generation};
@@ -423,6 +425,7 @@ bool GpuPoolWorld::retireSource(PoolSourceId id) {
     source->active=false;source->paused=false;
     source->effectName.clear();source->bindingRevision=0;
     source->values={};source->token=0;source->cpuHandles.clear();
+    source->appearance.reset();source->emitted=source->appearancePending=false;
     source->continuous={};source->transformAttached=false;
     if(!source->exhausted)freeSourceSlots_.push_back(id.slot);
     if(stats_.activeSources>0)--stats_.activeSources;
@@ -522,6 +525,7 @@ bool GpuPoolWorld::emitSource(PoolSourceId id,fx::float3 position,
     fx::FxHandle cpuHandle{};
     const bool emitted=burstImpl(source.effectName,position,direction,tint,
                                   &values,source.token,&cpuHandle);
+    if(emitted&&source.gpu)source.emitted=true;
     if(emitted && !source.gpu && cpuHandle.valid()) {
         // Drop handles whose instances finished (no particles left) so a
         // long-lived source does not grow to the cap and pay O(n) erases.
@@ -878,12 +882,80 @@ void GpuPoolWorld::draw(const fx::FxFog& fog,render::Renderer3D* renderer) {
     drawn_=true;
     cpu_.draw(fog,renderer);
     stats_.cpuDrawCalls=uint32_t(cpu_.stats().drawCalls);
-    stats_.gpuDrawCalls=0;
-    for(auto& group:gpuGroups_) {
-        if(!group.live() || !group.stepOk)continue; // never replay stale last-frame vertices
-        group.particles->draw(fog);
-        stats_.gpuDrawCalls+=group.particles->stats().drawCalls;
+    drawPublishedGroups(fog);
+}
+
+std::optional<fx::LiveFxTarget> GpuPoolWorld::liveTarget(const Source& source) const {
+    if(!initialized_||presentationBlocked()||!source.active||!source.emitted||!source.gpu||
+       !source.token||!source.appearance.publication()||source.gpuIndex>=gpuGroups_.size())return {};
+    const auto binding=bindings_.find(source.effectName);
+    if(binding==bindings_.end()||binding->second.revision!=source.bindingRevision)return {};
+    const auto& group=gpuGroups_[source.gpuIndex];
+    if(!group.live()||!group.stepOk||!group.particles->liveGraphAppearanceEligible())return {};
+    // The logical source emitted, but its exact current live count is not
+    // known without GPU readback. Never mislabel the group count as its own.
+    return fx::LiveFxTarget{-1,source.appearance.publication(),source.appearance.version(),
+                            source.appearance.value(),0,source.effectName,0,true};
+}
+std::vector<fx::LiveFxTarget> GpuPoolWorld::liveAppearanceTargets(size_t limit) const {
+    std::vector<fx::LiveFxTarget> result;
+    for(const auto& source:sources_)if(auto t=liveTarget(source))result.push_back(std::move(*t));
+    std::sort(result.begin(),result.end(),[](const auto& a,const auto& b){return a.publication<b.publication;});
+    if(result.size()>limit)result.resize(limit);
+    return result;
+}
+std::optional<fx::LiveFxTarget> GpuPoolWorld::liveAppearanceTarget(uint64_t publication) const {
+    if(!publication)return {};
+    for(const auto& source:sources_)if(source.appearance.publication()==publication)return liveTarget(source);
+    return {};
+}
+bool GpuPoolWorld::publishLiveAppearance(uint64_t publication,uint64_t version,const fx::LiveFxAppearance& value) {
+    if(!publication||!value.valid()||value.size!=1.f||frameOpen_)return false;
+    for(auto& source:sources_)if(source.appearance.publication()==publication){
+        if(!liveTarget(source))return false;
+        size_t used=0;
+        for(const auto& other:sources_)if(&other!=&source&&other.active&&other.gpu&&other.gpuIndex==source.gpuIndex&&
+            other.appearance.value()!=fx::LiveFxAppearance{})++used;
+        if(value!=fx::LiveFxAppearance{}&&used>=kGraphLiveAppearanceLimit)return false;
+        if(!source.appearance.publish(publication,version,value))return false;
+        source.appearancePending=true;return true;
     }
+    return false;
+}
+bool GpuPoolWorld::liveAppearanceFrameReady() const noexcept {
+    for(const auto& source:sources_)if(source.active&&source.appearancePending)return false;
+    return true;
+}
+bool GpuPoolWorld::drawPublishedGroups(const fx::FxFog& fog) {
+    stats_.gpuDrawCalls=0;
+    bool ok=true;
+    for(size_t i=0;i<gpuGroups_.size();++i){
+        auto& group=gpuGroups_[i];
+        if(!group.live()||!group.stepOk)continue;
+        GraphLiveAppearanceTable table;
+        bool pending=false,valid=true;
+        for(auto& source:sources_)if(source.active&&source.gpu&&source.gpuIndex==i){
+            pending|=source.appearancePending;
+            if(source.appearance.value()!=fx::LiveFxAppearance{}){
+                const auto binding=bindings_.find(source.effectName);
+                if(binding==bindings_.end()||binding->second.revision!=source.bindingRevision)continue;
+                if(!table.add(source.token,source.appearance.value()))valid=false;
+            }
+        }
+        if(!valid){ok=false;continue;}
+        group.particles->draw(fog,{},table);
+        const auto draws=group.particles->stats().drawCalls;
+        stats_.gpuDrawCalls+=draws;
+        if((pending||table.count)&&!draws){ok=false;continue;}
+        if(pending)for(auto& source:sources_)if(source.active&&source.gpu&&source.gpuIndex==i)
+            source.appearancePending=false;
+    }
+    return ok&&liveAppearanceFrameReady();
+}
+bool GpuPoolWorld::drawPrepared(const fx::FxFog& fog,render::Renderer3D* renderer) {
+    if(!initialized_||presentationBlocked()||frameOpen_)return false;
+    cpu_.draw(fog,renderer);
+    return drawPublishedGroups(fog);
 }
 
 void GpuPoolWorld::endPresentationFrame() {
@@ -962,6 +1034,7 @@ bool GpuPoolWorld::resetForRollback() {
         source.active=false;source.paused=false;
         source.effectName.clear();source.bindingRevision=0;
         source.values={};source.token=0;source.cpuHandles.clear();
+        source.appearance.reset();source.emitted=source.appearancePending=false;
         source.continuous={};source.transformAttached=false;
         if(!source.exhausted)freeSourceSlots_.push_back(i);
     }
