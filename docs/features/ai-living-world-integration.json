@@ -24,7 +24,9 @@
     "examples/native/universal_ai_gather/README.md",
     "tests/ecs_ai_gather_gamecore_test.cpp",
     "docs/agent-handoffs/ai-living-world-integration-stage6b-20261205.md",
-    "docs/agent-handoffs/ai-living-world-integration-stage6c1-20261205.md"
+    "docs/agent-handoffs/ai-living-world-integration-stage6c1-20261205.md",
+    "examples/native/universal_ai_gather/native/CommunityStory.h",
+    "docs/agent-handoffs/ai-living-world-integration-stage6c2-20261205.md"
   ],
   "traits": {
     "editable": true,
@@ -35,7 +37,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 6a source binds actual native movement receipt and physical arrival to Prediction, Counterfactual and existing online Learned; earlier collective group, motivation, memory, personality and LOD remain active. Stage 6b planned: extend existing Gather Lab with optional persistent organization, actual deposit/termination-driven culture and SOCIETY, repeatable finite work quota, role- and learned-practice-biased slot ranking under existing reservation/economy owners. Stage 6b source: native Gather Lab depot organization, leader election, appointments, expiring delegation, real deposit/termination culture receipts, individual preference/affect, SOCIETY message propagation and actual slot utility bias. Stage 6c1 source: firsthand intelligence receipts, current SOCIETY-gated assessment, canonical deposit event story history; no narrative owner dispatch.",
+      "note": "Stage 6a source binds actual native movement receipt and physical arrival to Prediction, Counterfactual and existing online Learned; earlier collective group, motivation, memory, personality and LOD remain active. Stage 6b planned: extend existing Gather Lab with optional persistent organization, actual deposit/termination-driven culture and SOCIETY, repeatable finite work quota, role- and learned-practice-biased slot ranking under existing reservation/economy owners. Stage 6b source: native Gather Lab depot organization, leader election, appointments, expiring delegation, real deposit/termination culture receipts, individual preference/affect, SOCIETY message propagation and actual slot utility bias. Stage 6c1 source: firsthand intelligence receipts, current SOCIETY-gated assessment, canonical deposit event story history; no narrative owner dispatch. Stage 6c2 source: repeated same-worker confirmed deliveries trigger an existing Quest Journal quest, three subsequent deposits complete it, and a later deposit may start a Narrative scene. A fixed live worker pair uses SOCIETY disclosure and trust plus contextual Dialogue scoring and the existing shared action gate. Canonical quest journal and narrative state persist on the depot; both owner policies step once per live tick. Acceptance deferred.",
       "evidence": []
     },
     "architecture": {
@@ -50,7 +52,7 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "Behavior skill and catalog updated through stage 6c1; generator/check not run.",
+      "note": "Behavior skill and catalog updated through stage 6c2; generator/check not run.",
       "evidence": []
     },
     "mcp": {
@@ -70,7 +72,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Uses existing persistent governance, culture, personality, memory, SOCIETY and gather state; verification deferred. Existing intelligence and emergent story components attached; persistence acceptance pending.",
+      "note": "Uses existing persistent governance, culture, personality, memory, SOCIETY and gather state; verification deferred. Existing intelligence and emergent story components attached; persistence acceptance pending. Canonical narrative and quest state on depot; verification deferred.",
       "evidence": []
     },
     "graphs": {
@@ -80,7 +82,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Stage 6c1 reserves 449 credits per visit, 1796 total for four participants; intelligence cap 65, event collection outside decision grant. No measured performance.",
+      "note": "Stage 6c2 reserves 17,219 credits per visit, 68,876 for four participants. Story cap 16,514 worst-case one-rule scan; Dialogue cap 256. No measured performance.",
       "evidence": []
     },
     "platforms": {
@@ -110,11 +112,12 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 6a, 6b, and 6c1 source and limitations documented.",
+      "note": "Stage 6a through 6c2 source and limitations documented.",
       "evidence": [
         "docs/agent-handoffs/ai-living-world-integration-stage6a-20261205.md",
         "docs/agent-handoffs/ai-living-world-integration-stage6b-20261205.md",
-        "docs/agent-handoffs/ai-living-world-integration-stage6c1-20261205.md"
+        "docs/agent-handoffs/ai-living-world-integration-stage6c1-20261205.md",
+        "docs/agent-handoffs/ai-living-world-integration-stage6c2-20261205.md"
       ]
     },
     "documentation": {
@@ -123,7 +126,8 @@
       "evidence": [
         "docs/agent-handoffs/ai-living-world-integration-stage6a-20261205.md",
         "docs/agent-handoffs/ai-living-world-integration-stage6b-20261205.md",
-        "docs/agent-handoffs/ai-living-world-integration-stage6c1-20261205.md"
+        "docs/agent-handoffs/ai-living-world-integration-stage6c1-20261205.md",
+        "docs/agent-handoffs/ai-living-world-integration-stage6c2-20261205.md"
       ]
     },
     "publishing": {
