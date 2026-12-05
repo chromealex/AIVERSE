@@ -101,8 +101,8 @@
           "status": "in-progress",
           "title": "GPU Geometry Clipmap для рельефа",
           "titleEn": "GPU Geometry Clipmap for terrain",
-          "text": "Проверяем передачу изменённой области атласа в MinGW. Переиспользуемая сетка вокруг камеры, обновление высот на GPU и плавные переходы детализации. Идёт проверка смещённых поверхностей на Mac. Настройки карты подключаются к Studio и MCP. Проверяем сборку обновления дальних страниц в GCC и теста Vulkan в Clang.",
-          "textEn": "Check changed atlas rectangles under MinGW. Reusable camera-centred grids, GPU height updates and seamless detail transitions. Native Metal pixel testing covers receiver depth, albedo and signed world normals. Camera-local pigment and streamed height have passed native Metal sampling. The native terrain host applies authored topology and routing mode. Decoded material raster integration is in progress. Studio and MCP persist map settings. Checking GCC far-page updates and Clang Vulkan test compilation."
+          "text": "Переиспользуемая сетка вокруг камеры, обновление высот на GPU и плавные переходы детализации. На Mac (Metal) попиксельно проверены глубина, альбедо и нормали принимающей поверхности, а пигмент вокруг камеры и подгружаемые высоты прошли проверку выборки. Нативный хост рельефа применяет заданную топологию и режим маршрутизации. Идёт подключение декодированных растров материалов. Настройки карты сохраняются в Studio и MCP. CPU-тесты сетки, горизонта, леса и теней от деформаций прошли на Mac в полном прогоне тестов main. Проверяем сборку на Windows и Linux и тест Vulkan.",
+          "textEn": "Reusable camera-centred grids, GPU height updates and seamless detail transitions. On Mac (Metal) per-pixel tests cover receiver depth, albedo and world normals, and camera-local pigment and streamed height have passed sampling. The native terrain host applies authored topology and routing mode. Decoded material raster integration is in progress. Studio and MCP persist map settings. The clipmap, horizon, forest and deformation-shadow CPU tests passed on Mac in the full main test run. Builds on Windows and Linux and the Vulkan test are being checked."
         },
         {
           "id": "terraweave-impostor-contour",
@@ -1308,10 +1308,13 @@
           "textEn": "Feather the hairline, orient highlights along locks and account for shoulder contact."
         },
         {
-          "id": "vivid-hair-geometry", "status": "done", "date": "2026-12-04",
-          "title": "Геометрия причёсок VIVID", "titleEn": "VIVID hair geometry",
-          "text": "Подогнать пряди к форме головы, добавить тонкие волоски на лбу и висках и разделить силуэты пяти причёсок и смягчить тонкие пряди на расстоянии.",
-          "textEn": "Fit five hairstyles to editable heads and filter thin strands using their projected width."
+          "id": "vivid-hair-geometry",
+          "status": "done",
+          "date": "2026-12-04",
+          "title": "Геометрия причёсок VIVID",
+          "titleEn": "VIVID hair geometry",
+          "text": "Подогнать пряди к форме головы, добавить тонкие волоски на лбу и висках, разделить силуэты пяти причёсок и смягчать тонкие пряди на расстоянии по их видимой ширине.",
+          "textEn": "Fit strands to the head shape, add fine hairs on the forehead and temples, separate the silhouettes of five hairstyles and soften thin strands at a distance by their projected width."
         },
         {
           "id": "vivid-portrait-detail", "status": "done", "date": "2026-12-04",
@@ -1332,7 +1335,7 @@
           "title": "Библиотека голов VIVID",
           "titleEn": "VIVID head library",
           "text": "Смешивать разные формы головы, сохраняя индивидуальную геометрию глаз, носа и губ. Сравнивать лица при одинаковом освещении.",
-          "textEn": "Blend different head shapes and compare eye, nose and lip geometry under matching light."
+          "textEn": "Blend different head shapes while keeping each one's own eye, nose and lip geometry. Compare faces under matching light."
         },
         {
           "id": "vivid-skin",
@@ -3152,7 +3155,7 @@
           "title": "Дрейф по течению",
           "titleEn": "Drift with the current",
           "text": "Течение сносит корабли и плавающие обломки даже без команды движения. Дрейф включается для каждого моря отдельно. При переходе между гранями планеты объекты остаются на воде и не пересекают закрытый берег.",
-          "textEn": "Currents carry ships and floating debris across cube faces even when idle. Enable drift per sea. Blocked shore cells stop the drift."
+          "textEn": "Currents carry ships and floating debris even without a move order. Drift is enabled per sea. Crossing between planet faces, objects stay on the water and do not cross a blocked shore."
         },
         {
           "id": "planet-wave-sync",
@@ -3587,8 +3590,8 @@
           "id": "aiverse-markup",
           "title": "MARKUP — визуальные задачи агентам",
           "titleEn": "MARKUP — visual feedback for agents",
-          "text": "Разметка игрового кадра с привязкой к контексту движка и передачей задач агенту.",
-          "textEn": "Annotate a game frame with engine context and hand off feedback to an agent.",
+          "text": "Разметка игрового кадра с привязкой к контексту движка и передачей задач агенту. В Debug-сборке с мостом к агенту разработчик теперь может на паузе выбрать отмеченный объект и поменять его поля с предпросмотром, принятием и откатом. Тесты проходят на Mac; запуск в собранном клиенте и на устройствах впереди.",
+          "textEn": "Annotate a game frame with engine context and hand off feedback to an agent. In a Debug build with the agent bridge a developer can now pick the marked object while paused and change its fields with preview, accept and rollback. Tests pass on Mac; runs in a packaged client and on devices are still ahead.",
           "status": "in-progress"
         },
         {
@@ -3597,8 +3600,8 @@
           "target": null,
           "title": "Пакет воспроизведения для замечания MARKUP",
           "titleEn": "MARKUP repro bundle",
-          "text": "К замечанию прикладываются снимок состояния ECS и журнал ввода, чтобы агент мог воспроизвести ситуацию из кадра.",
-          "textEn": "A feedback item carries an ECS state snapshot and an input log, so an agent can reproduce the situation in the frame."
+          "text": "К замечанию прикладываются снимок состояния ECS и журнал ввода, чтобы агент мог воспроизвести ситуацию из кадра. Уже есть: по согласию пользователя к пакету замечания добавляется запись партии от начала до отмеченного кадра (с принятыми правками) и её описание; при воспроизведении в Debug-клиенте запись останавливается на этом тике и сверяет контрольную сумму. Тесты проходят на Mac; воспроизведение без окна пока не поддерживается.",
+          "textEn": "A feedback item carries an ECS state snapshot and an input log, so an agent can reproduce the situation in the frame. Already there: with the user's consent the bundle gets a replay of the match from its start to the marked frame (accepted edits included) and its description; played back in a Debug client, it stops at that tick and checks the checksum. Tests pass on Mac; headless playback is not supported yet."
         },
         {
           "id": "markup-pixel-ownership",
@@ -3606,8 +3609,8 @@
           "target": null,
           "title": "MARKUP: чей это пиксель — интерфейс, прозрачность, постэффекты",
           "titleEn": "MARKUP pixel ownership for UI, transparency and post effects",
-          "text": "Отмеченная область указывает не только на непрозрачные объекты, но и на элементы интерфейса, прозрачные материалы и вклад постобработки.",
-          "textEn": "A marked region points not only to opaque objects but also to UI elements, transparent materials and the post-processing contribution."
+          "text": "Отмеченная область указывает не только на непрозрачные объекты, но и на элементы интерфейса, прозрачные материалы и вклад постобработки. Для непрозрачных объектов на Metal владелец каждого пикселя уже определяется точно, а сам кадр при этом не меняется. Впереди интерфейс, прозрачность, постэффекты, Vulkan и проверка на устройствах.",
+          "textEn": "A marked region points not only to opaque objects but also to UI elements, transparent materials and the post-processing contribution. For opaque objects on Metal the owner of every pixel is already found exactly, and the frame itself does not change. UI, transparency, post effects, Vulkan and device checks are still ahead."
         },
         {
           "id": "markup-performance-frame",
@@ -3615,8 +3618,8 @@
           "target": null,
           "title": "MARKUP: кадр производительности",
           "titleEn": "MARKUP performance frame",
-          "text": "К замечанию можно приложить данные о времени кадра и нагрузке в момент захвата.",
-          "textEn": "A feedback item can include frame timing and load data from the moment of capture."
+          "text": "К замечанию можно приложить данные о времени кадра и нагрузке в момент захвата. Уже есть: время разделов рендера на CPU, число вызовов отрисовки, время проходов на GPU для Metal и сколько пикселей и отрисовок приходится на каждый объект в отмеченной области. Перерисовка пикселей пока не измеряется, другие графические API показывают «нет данных».",
+          "textEn": "A feedback item can include frame timing and load data from the moment of capture. Already there: CPU render section times, draw calls, GPU pass times on Metal, and how many pixels and draws each object in the marked region takes. Overdraw is not measured yet; other graphics APIs report no data."
         },
         {
           "id": "markup-clip",
@@ -3642,8 +3645,8 @@
           "target": null,
           "title": "История замечаний MARKUP и экспорт в GitHub",
           "titleEn": "MARKUP feedback history and GitHub issue export",
-          "text": "Замечания собираются в ветку обсуждения: замечание, патчи, ответы устройства, правка проекта, коммит и сборка. Эта история уже доступна агенту через MCP; выгрузка замечания в задачу GitHub впереди.",
-          "textEn": "Feedback items form a thread: the feedback, patches, device receipts, the project change, the commit and the build. Agents can already read this history through MCP; exporting an item as a GitHub issue is still ahead."
+          "text": "Замечания собираются в ветку обсуждения: замечание, патчи, ответы устройства, правка проекта, коммит и сборка. Эта история уже доступна агенту через MCP, а в самой сборке показана история правок текущего запуска с их исходом и переходом в проект. Выгрузка замечания в задачу GitHub и сохранение истории между запусками впереди.",
+          "textEn": "Feedback items form a thread: the feedback, patches, device receipts, the project change, the commit and the build. Agents can already read this history through MCP, and the build itself shows this run's edit history with each outcome and how it carries over into the project. Exporting an item as a GitHub issue and keeping the history between runs are still ahead."
         },
         {
           "id": "markup-redaction",
@@ -3651,8 +3654,8 @@
           "target": null,
           "title": "MARKUP: скрытие личных данных",
           "titleEn": "MARKUP redaction",
-          "text": "Перед отправкой агенту или в GitHub из кадра, текста и вложений убираются личные данные.",
-          "textEn": "Private data is removed from the frame, text and attachments before they go to an agent or to GitHub."
+          "text": "Перед отправкой агенту или в GitHub из кадра, текста и вложений убираются личные данные. Уже есть: закрашивание прямоугольников на кадре, замена заданных слов, локальных путей и адресов почты в тексте перед копированием, сохранением и отправкой. Замена в тексте находит не все секреты, поэтому перед отправкой стоит проверить предпросмотр. Тесты проходят на Mac.",
+          "textEn": "Private data is removed from the frame, text and attachments before they go to an agent or to GitHub. Already there: painting over rectangles on the frame, and replacing given words, local paths and e-mail addresses in the text before copying, saving and sending. Text scrubbing cannot catch every secret, so review the preview before sending. Tests pass on Mac."
         },
         {
           "id": "studio-preview-sessions",
@@ -3696,8 +3699,8 @@
           "date": "2026-12-02",
           "title": "Обновить подписи файлов проектов Windows",
           "titleEn": "Update Windows project file labels",
-          "text": "Обновить подписи файлов проектов Windows.",
-          "textEn": "Explorer identifies the project file type and the registering application."
+          "text": "Проводник Windows показывает тип файла проекта и приложение, которое его зарегистрировало.",
+          "textEn": "Windows Explorer shows the project file type and the application that registered it."
         },
         {
           "status": "in-progress",
@@ -3989,8 +3992,8 @@
           "id": "warcraft3-world",
           "title": "Игровые правила, вода, растительность и проходимость Warcraft III",
           "titleEn": "Warcraft III gameplay rules, water, vegetation and pathing",
-          "text": "Импортёр переносит уровни воды, проходимость и параметры юнитов. Проверяем, совпадают ли берега и высота воды в редакторе и игре.",
-          "textEn": "The importer transfers water levels, pathing and unit properties. Shorelines and water heights are being compared in the editor and game."
+          "text": "Импортёр переносит уровни воды, проходимость и параметры юнитов. Проверяем, совпадают ли берега и высота воды в редакторе и игре. Движок на Mac загружает импортированную прямоугольную карту с водой и проходимостью, пути по ней находятся.",
+          "textEn": "The importer transfers water levels, pathing and unit properties. Shorelines and water heights are being compared in the editor and game. On Mac the engine loads an imported rectangular map with its water and pathing, and finds paths across it."
         }
       ],
       "includes": [
@@ -4245,8 +4248,8 @@
           "date": "2026-12-02",
           "title": "Проверять шаблоны из установленного каталога Linux",
           "titleEn": "Check Linux templates against the installed catalog",
-          "text": "Проверять установленные шаблоны и нативный пример сетевой сессии.",
-          "textEn": "Packaged MCP resolves its resources and uses the configured external templates. The native session fixture follows the actor rules schema. The arm64 software runner tests the Vulkan fallback. Linux x64 retains ray-query coverage."
+          "text": "Упакованный MCP находит свои ресурсы и использует настроенные внешние шаблоны. Нативный пример сетевой сессии следует схеме правил актёров. На arm64 программный рендер проверяет запасной путь Vulkan. На Linux x64 остаётся проверка трассировки лучей.",
+          "textEn": "Packaged MCP resolves its resources and uses the configured external templates. The native network session example follows the actor rules schema. On arm64 a software renderer tests the Vulkan fallback. Linux x64 keeps the ray tracing coverage."
         },
         {"id": "renderbench-loading-screen", "status": "done", "title": "Быстрый вход в музей", "titleEn": "Faster museum startup", "date": "2026-12-02"},
         {
@@ -4531,8 +4534,8 @@
           "date": "2026-12-02",
           "title": "Восстановить клавиши просмотра модели",
           "titleEn": "Restore model viewer shortcuts",
-          "text": "Восстановить клавиши просмотра модели.",
-          "textEn": "The material, variant, pause and team keys are evaluated outside the Space loop."
+          "text": "Клавиши материала, варианта, паузы и команды в просмотре модели снова работают.",
+          "textEn": "The material, variant, pause and team keys work again in the model viewer."
         },
         {
           "id": "rtdeform-buffer-size",
@@ -4852,8 +4855,8 @@
           "id": "traversal-presentation",
           "title": "Анимации и камера новых движений",
           "titleEn": "Animation and camera for the new moves",
-          "text": "Персонаж уже может бежать по стене и использовать крюк. Для этих движений нужны согласованные анимации и поведение камеры.",
-          "textEn": "Characters can already run along walls and use a grappling hook. Matching animations and camera behaviour are still needed."
+          "text": "Персонаж уже может бежать по стене и использовать крюк, и эти позы теперь передаются по сети другим игрокам. Для этих движений нужны согласованные анимации и поведение камеры.",
+          "textEn": "Characters can already run along walls and use a grappling hook, and these poses are now sent over the network to other players. Matching animations and camera behaviour are still needed."
         },
         {
           "status": "done",
@@ -5037,12 +5040,13 @@
         },
         {
           "id": "gameplay-lua-to-cpp",
-          "status": "in-progress",
+          "status": "done",
           "target": null,
           "title": "Игровая логика примеров и демо переходит с Lua на C++",
           "titleEn": "Gameplay examples and demos move from Lua to C++",
-          "text": "Игровая логика примеров и демо переносится в C++-модули проектов. Lua остаётся только для логики интерфейса.",
-          "textEn": "Gameplay logic in examples and demos moves into C++ project modules. Lua stays only for UI logic."
+          "text": "Игровая логика одиннадцати примеров и демо (idle, city-builder, colony, survival, tower defense, MOBA, action RPG, survivors, приказы и улучшение башни, выбор целей, сценарий кампании) теперь — C++-модули проектов. Команда из правил может вызвать обработчик модуля; общие игровые действия одни и те же для C++ и Lua. Lua остаётся только для логики интерфейса.",
+          "textEn": "Gameplay logic of eleven examples and demos (idle, city-builder, colony, survival, tower defense, MOBA, action RPG, survivors, orders and tower upgrade, target selection, a campaign encounter) is now C++ project modules. A rules command can call a module handler; the shared gameplay actions are the same for C++ and Lua. Lua stays only for UI logic.",
+          "date": "2026-12-05"
         }
       ]
     }

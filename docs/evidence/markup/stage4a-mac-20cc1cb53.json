@@ -1,0 +1,7 @@
+{
+  "sha": "20cc1cb53d48082725e10835c2159751bbd15c29",
+  "argv": ["ctest", "--test-dir", "$BUILD_ROOT/markup-debug", "-R", "^(markup_session|markup_opaque_metal)$", "--output-on-failure", "-j", "1"],
+  "exit_code": 0,
+  "log": "docs/evidence/markup/stage4a-mac-20cc1cb53.log",
+  "sha256": "e3cdb7c47666cb93984379077d5429ff46c4498d06429b6160789b090665841b"
+}

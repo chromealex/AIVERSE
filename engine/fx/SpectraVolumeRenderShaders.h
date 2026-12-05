@@ -100,6 +100,8 @@ uint rayBinMask(float2 interval,float2 hit){
     return ((1u<<(last+1u))-1u)&~((1u<<first)-1u);
 }
 // Two masks, bounded scans; no per-pixel sort, arrays or voxel payload.
+// Kernel locals never reuse a resource parameter name (parts/masks/cells/solid):
+// MSL rejects a local that redeclares a kernel parameter, GLSL silently shadows it.
 uint2 rayOccupancy(float3 eye,float3 dir,float2 hit FIELD_ARG){
     uint occupied=0u,hot=0u;
 #ifdef BATCH_VOLUME
@@ -137,9 +139,9 @@ uint2 rayOccupancy(float3 eye,float3 dir,float2 hit FIELD_ARG){
 #endif
     return uint2(occupied,hot);
 }
-uint rayWeight(uint2 masks,uint bin,uint hotWeight){
+uint rayWeight(uint2 rayMasks,uint bin,uint hotWeight){
     uint bit=1u<<bin;
-    return (masks.x&bit)==0u?0u:((masks.y&bit)!=0u?hotWeight:1u);
+    return (rayMasks.x&bit)==0u?0u:((rayMasks.y&bit)!=0u?hotWeight:1u);
 }
 #endif
 float phase(float cosine,float g){
@@ -259,14 +261,14 @@ KERNEL_BEGIN
     float3 radiance=float3(0.0f);
 #if defined(FUNCTIONAL_VOLUME) || defined(HYBRID_VOLUME)
     bool adaptive=u.controls.x>=1.0f;
-    uint2 masks=uint2(0u);uint hotWeight=uint(clamp(u.controls.x,1.0f,8.0f));
+    uint2 rayMasks=uint2(0u);uint hotWeight=uint(clamp(u.controls.x,1.0f,8.0f));
     uint runs=0u,total=0u,prefix=0u,previous=0u,bin=0u,left=0u,runSteps=0u;
     float runStart=hit.x,runDs=ds;
     if(adaptive){
-        masks=rayOccupancy(eye,dir,hit FIELD_PASS);
-        if(masks.x==0u){WRITE_COLOR(id,background);return;}
+        rayMasks=rayOccupancy(eye,dir,hit FIELD_PASS);
+        if(rayMasks.x==0u){WRITE_COLOR(id,background);return;}
         uint last=0u;
-        for(uint k=0u;k<16u;++k){uint w=rayWeight(masks,k,hotWeight);total+=w;if(w>0u&&w!=last)++runs;last=w;}
+        for(uint k=0u;k<16u;++k){uint w=rayWeight(rayMasks,k,hotWeight);total+=w;if(w>0u&&w!=last)++runs;last=w;}
         adaptive=runs>0u&&runs<=steps;
     }
 #endif
@@ -276,10 +278,10 @@ KERNEL_BEGIN
 #if defined(FUNCTIONAL_VOLUME) || defined(HYBRID_VOLUME)
         if(adaptive){
             if(left==0u){
-                while(bin<16u&&rayWeight(masks,bin,hotWeight)==0u)++bin;
+                while(bin<16u&&rayWeight(rayMasks,bin,hotWeight)==0u)++bin;
                 if(bin>=16u)break;
-                uint start=bin,w=rayWeight(masks,bin,hotWeight);
-                do{++bin;}while(bin<16u&&rayWeight(masks,bin,hotWeight)==w);
+                uint start=bin,w=rayWeight(rayMasks,bin,hotWeight);
+                do{++bin;}while(bin<16u&&rayWeight(rayMasks,bin,hotWeight)==w);
                 prefix+=(bin-start)*w;
                 uint cumulative=(steps-runs)*prefix/total;
                 runSteps=1u+cumulative-previous;previous=cumulative;left=runSteps;

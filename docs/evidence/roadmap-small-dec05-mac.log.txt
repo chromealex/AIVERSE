@@ -1,0 +1,72 @@
+# Mac job 52-roadmap-small-verify-v2 (macOS arm64, Apple Silicon, Metal, Release), branch feature/roadmap-small-dec05
+# Extract of the job log; private build paths removed.
+HEAD 5fae97c92ab797905178b06750a6f02137ebbc71
+BUILT aiverse_camera_behavior_tests
+BUILT aiverse_planar_mirror
+BUILT aiverse_interior_volumes_test
+BUILT aiverse_walk_controls_test
+BUILD FAILED aiverse_ssr_shader_compile_test
+make: *** No rule to make target `aiverse_ssr_shader_compile_test'.  Stop.
+BUILD FAILED aiverse_light_shaders_glsl_test
+make: *** No rule to make target `aiverse_light_shaders_glsl_test'.  Stop.
+BUILD FAILED aiverse_subsurface_tests
+make: *** No rule to make target `aiverse_subsurface_tests'.  Stop.
+BUILT aiverse_vivid_human_appearance_tests
+BUILT aiverse_prestige_layers_tests
+BUILT aiverse_museum_range_content_test
+1/7 Test #119: museum_range_content .............   Passed    0.96 sec
+2/7 Test #160: camera_behavior ..................   Passed    0.94 sec
+3/7 Test #305: prestige_layers ..................   Passed    1.03 sec
+4/7 Test #352: interior_volumes .................   Passed    0.42 sec
+5/7 Test  #59: vivid_human_appearance ...........   Passed    1.79 sec
+6/7 Test #353: walk_controls ....................   Passed    1.21 sec
+7/7 Test #371: planar_mirror_unit ...............   Passed    2.64 sec
+100% tests passed, 0 tests failed out of 7
+mirror active=0 candidates=1 target=480x270 fraction=0.379 cpu=0.053 ms draws=8
+mirror: reflected red (592,332) = 0.78 0.05 0.04, behind-mirror green (345,250) = 0.51 0.58 0.67
+off: reflected red (592,332) = 0.05 0.05 0.05, behind-mirror green (345,250) = 0.05 0.05 0.05
+planar_mirror gpu: ok
+mirror active=0 candidates=1 target=480x270 fraction=0.379 cpu=0.067 ms draws=8
+mirror: reflected red (592,332) = 0.78 0.05 0.04, behind-mirror green (345,250) = 0.51 0.58 0.67
+off: reflected red (592,332) = 0.05 0.05 0.05, behind-mirror green (345,250) = 0.05 0.05 0.05
+planar_mirror gpu: ok
+== prestige_layers timed run 1
+real 0.06
+user 0.02
+sys 0.00
+== prestige_layers timed run 2
+real 0.04
+user 0.02
+sys 0.00
+== prestige_layers timed run 3
+real 0.04
+user 0.02
+sys 0.00
+== prestige_layers timed run 4
+real 0.03
+user 0.02
+sys 0.00
+== prestige_layers timed run 5
+real 0.05
+user 0.03
+sys 0.01
+RESULT-DETAIL rc=4
+RESULT: 4
+
+# Mac job 53-roadmap-small-glsl (macOS arm64, Release, -DAIVERSE_VULKAN=ON for the vendored glslang; CPU shader front ends)
+HEAD 5fae97c92ab797905178b06750a6f02137ebbc71
+BUILT aiverse_ssr_shader_compile_test
+BUILT aiverse_light_shaders_glsl_test
+BUILT aiverse_subsurface_tests
+1/3 Test #518: light_shaders_glsl ...............   Passed    1.19 sec
+2/3 Test #166: ssr_shader_compile ...............   Passed   17.48 sec
+3/3 Test #438: subsurface .......................   Passed   47.36 sec
+100% tests passed, 0 tests failed out of 3
+RESULT-DETAIL rc=0
+RESULT: 0
+
+# Mac job 54-roadmap-small-hair-fringe (macOS arm64, Metal tree of job 52, Release)
+HEAD 34131978cd48bf847b6e07a0925c0d3d259424e5
+1/1 Test #653: vivid_human_hair_fringe ..........   Passed    1.07 sec
+100% tests passed, 0 tests failed out of 1
+RESULT: 0

@@ -14,9 +14,30 @@
 #include "tests/spectrafx_functional_asset_test.h"
 #include "tests/spectrafx_functional_mixed_presentation_test.h"
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
+#include <regex>
 using namespace aiverse::spectra::functional;
 static void check(bool b){if(!b)std::abort();}
+// Metal rejects a kernel local that redeclares a kernel parameter (GLSL
+// silently shadows the global buffer instead). Regression for the Mac capture
+// where the functional + gas hybrid pipeline never compiled on Metal because
+// the ray-bin local was named like the hybrid masks buffer.
+static bool kernelLocalsAvoidParameters(const std::string& source,const char* label){
+    const auto define=source.find("#define KERNEL_BEGIN ");
+    const auto open=source.find('(',define),close=source.find(") {",define);
+    const auto body=source.find("\nKERNEL_BEGIN");
+    if(define==std::string::npos||open==std::string::npos||close==std::string::npos||body==std::string::npos)return false;
+    const std::string params=source.substr(open+1,close-open-1),kernel=source.substr(body);
+    static const std::regex name(R"(([A-Za-z_][A-Za-z0-9_]*)\s*\[\[)");
+    bool ok=true;
+    for(std::sregex_iterator it(params.begin(),params.end(),name),end;it!=end;++it){
+        const std::string param=(*it)[1];
+        const std::regex local("\\b(?:const\\s+)?(?:u?int[234]?|float[234]?|bool|MediumField)\\s+(?:[A-Za-z_][A-Za-z0-9_]*\\s*(?:=[^,;]*)?,\\s*)*"+param+"\\s*[=;,]");
+        if(std::regex_search(kernel,local)){std::fprintf(stderr,"%s kernel local redeclares parameter '%s'\n",label,param.c_str());ok=false;}
+    }
+    return ok;
+}
 int main(){
     aiverse::spectra::functional::tests::rayPlanContracts(check);
     aiverse::spectra::functional::tests::rayBinContracts(check);
@@ -153,6 +174,10 @@ int main(){
     hybrid.gasDensity=0;hybrid.gasEmission=0;check(hybrid.valid());
     check(kHybridMetalSource.find("device const float4* parts [[buffer(2)]]")!=std::string::npos);
     check(kHybridMetalSource.find("device const float4* masks [[buffer(3)]]")!=std::string::npos);
+    check(kernelLocalsAvoidParameters(kHybridMetalSource,"hybrid Metal")&&
+          kernelLocalsAvoidParameters(kFunctionalMetalSource,"functional Metal")&&
+          kernelLocalsAvoidParameters(kBatchMetalSource,"batch Metal")&&
+          kernelLocalsAvoidParameters(kMetalSource,"gas Metal"));
     check(kHybridGLSLSource.find("binding=14) readonly buffer Parts")!=std::string::npos);
     check(kHybridGLSLSource.find("binding=15) readonly buffer Masks")!=std::string::npos);
     check(kHybridGLSLSource.find("#define PART_BASE 10u")!=std::string::npos);

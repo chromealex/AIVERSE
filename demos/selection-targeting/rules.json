@@ -63,14 +63,19 @@
   "commands": {
     "enable_oaks": {
       "label": "Select oaks",
-      "hotkey": "E"
+      "hotkey": "E",
+      "native": "selection_range"
     },
     "disable_oaks": {
       "label": "Pass through oaks",
-      "hotkey": "D"
+      "hotkey": "D",
+      "native": "selection_range"
     }
   },
-  "scripts": [
-    "scripts/selection.lua"
+  "nativeModules": [
+    {
+      "id": "selection_range",
+      "config": {"plain": "oak", "marked": "markedOak"}
+    }
   ]
 }

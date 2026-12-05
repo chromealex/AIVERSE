@@ -187,6 +187,50 @@ int aiverseMain(int argc,char** argv){
         settle(renderer);const auto globeFrame=take(renderer,33,*tg);verifyPixels(globeFrame);
         renderer.closeOwner(33);settle(renderer);
 
+        // Game model roots: an authored models/ path (not under content/) must
+        // render in an independent preview like the game and the main Scene;
+        // paths escaping the project and symlinked roots must still fail closed.
+        {
+            fs::create_directories(root/"models");
+            {
+                std::ofstream obj(root/"models"/"box.obj");
+                obj<<"v -.5 0 -.5\nv .5 0 -.5\nv .5 1 -.5\nv -.5 1 -.5\nv -.5 0 .5\nv .5 0 .5\nv .5 1 .5\nv -.5 1 .5\n"
+                     "f 1 3 2\nf 1 4 3\nf 5 6 7\nf 5 7 8\nf 1 2 6\nf 1 6 5\nf 4 7 3\nf 4 8 7\nf 1 5 8\nf 1 8 4\nf 2 3 7\nf 2 7 6\n";
+                require(bool(obj),"Failed to write models/ fixture");
+            }
+            const auto modelMap=[&](const char* asset){
+                auto doc=std::make_shared<editor::MapDoc>();
+                doc->reset(8,8);doc->path=(root/"maps"/"models-root.json").string();
+                doc->data.entities.push_back(primitive("box",2,(std::string(R"({"components":{"StaticModel":{"asset":")")+asset+
+                    R"(","materials":{"*":{"color":[1,0,0,1],"unlit":true}}}}})").c_str()));
+                return snapshot(root,doc);
+            };
+            const auto renderMap=[&](Preview::Id owner,const Preview::Snapshot& snap){
+                const auto session=renderer.open(owner,snap.document,left);
+                const auto ticket=renderer.submit(owner,session,160,160,snap);
+                require(bool(ticket),"models/ preview frame not admitted");
+                settle(renderer);auto frame=take(renderer,owner,*ticket);
+                renderer.closeOwner(owner);settle(renderer);
+                return frame;
+            };
+            const auto models=renderMap(55,modelMap("models/box.obj"));
+            require(models.error.empty(),"models/ model rejected by preview: "+models.error);
+            verifyPixels(models);
+            require(dominant(models.pixels.rgba,0)>128,"models/ model absent from preview");
+            const auto escape=renderMap(56,modelMap("../box.obj"));
+            require(!escape.error.empty()&&escape.pixels.rgba.empty(),"Model path escaping the project published pixels");
+            std::error_code linkError;
+            fs::create_directory_symlink(root/"models",root/"linked",linkError);
+            if(!linkError){
+                const auto linked=renderMap(57,modelMap("linked/box.obj"));
+                require(!linked.error.empty()&&linked.pixels.rgba.empty(),"Symlinked model root published pixels");
+            }
+            if(argc==2){
+                const fs::path output=argv[1];fs::create_directories(output);
+                require(render::cameraWritePngRgba8((output/"preview-models-root.png").string(),160,160,models.pixels.rgba),"Evidence write failed");
+            }
+        }
+
         // Strict material failure: no successful pixels for a missing texture.
         fs::remove(root/"content"/"red.tga");
         const auto missing=renderer.open(44,source.document,left);
