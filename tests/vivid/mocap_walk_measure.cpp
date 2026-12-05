@@ -14,7 +14,9 @@
 #include "engine/render/WalkLoopQuality.h"
 #include <cstdio>
 #include <cstring>
+#include <array>
 #include <filesystem>
+#include <utility>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -33,9 +35,12 @@ struct Limits {
 
 std::string nodeName(const render::Model& m, int n) { return n >= 0 && size_t(n) < m.nodes.size() ? m.nodes[size_t(n)].name : std::string("-"); }
 
+using ToePoints = std::pair<std::array<int, 2>, std::array<render::float3, 2>>;
 bool report(const char* clipName, const char* config, const render::Model& model, const vivid::HumanMocapWalk& walk,
-            float unitsPerMeter, const Limits& limits, bool shipped) {
-    const auto q = render::measureWalkLoop(model, walk.clip, walk.legs, walk.stance, walk.keyTime);
+            const ToePoints& toe, float unitsPerMeter, const Limits& limits, bool shipped) {
+    render::WalkLoopQualityOptions qo;
+    qo.toeNode = toe.first; qo.toeLocal = toe.second;   // the same toe point for every configuration
+    const auto q = render::measureWalkLoop(model, walk.clip, walk.legs, walk.stance, walk.keyTime, qo);
     const float m = 1.f / unitsPerMeter;
     std::printf("{\"clip\":\"%s\",\"config\":\"%s\",\"frames\":[%d,%d],\"cycles\":%d,\"duration\":%.4f,\"stride_m\":%.4f,"
                 "\"speed_mps\":%.3f,\"loopMismatch\":%.3f,\"maxStanceSlide_m\":%.4f,"
@@ -86,9 +91,18 @@ int main(int argc, char** argv) {
         try {
             const auto motion = render::parseBvhMotion(std::string(std::istreambuf_iterator<char>(in), {}));
             render::BvhWalkCycleOptions options; options.name = "mocap:" + name;
-            ok = report(name.c_str(), "shipped", model, vivid::humanMocapWalk(model, motion, options), unitsPerMeter, limits, true) && ok;
+            const auto shipped = vivid::humanMocapWalk(model, motion, options);
+            const ToePoints toe{shipped.toeNode, shipped.toeLocal};
+            ok = report(name.c_str(), "shipped", model, shipped, toe, unitsPerMeter, limits, true) && ok;
+            for (float blend : {0.1f, 0.25f}) {   // seam cross-fade candidates
+                render::BvhWalkCycleOptions b = options; b.loopBlendSeconds = blend;
+                const std::string config = "loop-blend-" + std::to_string(int(blend * 1000)) + "ms";
+                (void)report(name.c_str(), config.c_str(), model, vivid::humanMocapWalk(model, motion, b), toe, unitsPerMeter, limits, false);
+            }
+            options.lockToes = false;   // the 2026-11-30 behaviour: ankle lock only
+            (void)report(name.c_str(), "ankle-lock-only", model, vivid::humanMocapWalk(model, motion, options), toe, unitsPerMeter, limits, false);
             options.lockStanceFeet = false;
-            (void)report(name.c_str(), "no-stance-lock", model, vivid::humanMocapWalk(model, motion, options), unitsPerMeter, limits, false);
+            (void)report(name.c_str(), "no-stance-lock", model, vivid::humanMocapWalk(model, motion, options), toe, unitsPerMeter, limits, false);
             ++measured;
         } catch (const std::exception& ex) {
             std::printf("{\"clip\":\"%s\",\"error\":\"%s\"}\n", name.c_str(), ex.what());

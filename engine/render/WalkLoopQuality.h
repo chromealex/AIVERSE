@@ -25,6 +25,10 @@ struct WalkLoopQualityOptions {
     float contactHeight = -1;        // model units above the floor that count as ground contact (<0: 2 % of the leg)
     float floorY = 1e30f;            // floor height in model space (1e30: lowest bind ankle minus its contact offset)
     float plantedWeight = 0.5f;      // stance weight at or above which the leg counts as planted
+    // Toe contact per leg (point `toeLocal` in node `toeNode`'s space, e.g. BvhWalkCycle::toeNode/toeLocal);
+    // -1: the leg's ball joint, else a virtual toe a quarter leg length ahead of the ankle on the floor.
+    std::array<int, 2> toeNode{-1, -1};
+    std::array<float3, 2> toeLocal{};
 };
 
 struct WalkLegQuality {
@@ -166,19 +170,20 @@ inline WalkLoopQuality measureWalkLoop(const Model& model, const AnimClip& clip,
         if (!valid(leg.ankle)) continue;
         const mat4 ankleBindInv = bindWorld[size_t(leg.ankle)].inverse();
         const float3 ankleBind = bindWorld[size_t(leg.ankle)].transformPoint({});
-        // Contact points rigid with the foot: the ball joint if any, else a virtual toe; a virtual heel.
-        // In bind they lie on the floor level the ground pass keeps (the bind ankle height).
-        std::vector<std::pair<int, float3>> contacts;   // node, point in that node's space
+        // Contact points rigid with the foot: a virtual heel under the ankle and the toe (given point, ball
+        // joint, or a virtual toe). Each counts as grounded within `contactHeight` of its own bind height
+        // (the level the ground pass keeps).
+        struct Contact { int node; float3 local; float bindY; };
+        std::vector<Contact> contacts;
+        const auto add = [&](int node, float3 local) { contacts.push_back({node, local, bindWorld[size_t(node)].transformPoint(local).y}); };
         const float footReach = 0.25f * std::max(legLength, 1e-3f);
         {
             float3 heel = ankleBind - forward * (0.05f * std::max(legLength, 1e-3f)); heel.y = floorY;
-            contacts.push_back({leg.ankle, ankleBindInv.transformPoint(heel)});
-            if (valid(leg.ball)) contacts.push_back({leg.ball, float3{}});
-            else { float3 toe = ankleBind + forward * footReach; toe.y = floorY; contacts.push_back({leg.ankle, ankleBindInv.transformPoint(toe)}); }
+            add(leg.ankle, ankleBindInv.transformPoint(heel));
+            if (valid(options.toeNode[size_t(side)])) add(options.toeNode[size_t(side)], options.toeLocal[size_t(side)]);
+            else if (valid(leg.ball)) add(leg.ball, float3{});
+            else { float3 toe = ankleBind + forward * footReach; toe.y = floorY; add(leg.ankle, ankleBindInv.transformPoint(toe)); }
         }
-        // Ground pass reference: the lowest contact height in bind (with a ball joint it sits above the floor).
-        float contactFloor = 1e30f;
-        for (const auto& [node, local] : contacts) contactFloor = std::min(contactFloor, bindWorld[size_t(node)].transformPoint(local).y);
         const auto& w = stance[size_t(side)];
         const bool haveStance = w.size() >= size_t(N + 1);
         int planted = 0; float sum = 0; int count = 0;
@@ -202,10 +207,10 @@ inline WalkLoopQuality measureWalkLoop(const Model& model, const AnimClip& clip,
                 }
             }
             if (measure)
-                for (const auto& [node, local] : contacts) {
-                    const float3 c0 = W[size_t(k)][size_t(node)].transformPoint(local) + shift;
-                    const float3 c1 = W[size_t(k + 1)][size_t(node)].transformPoint(local) + shift;
-                    if (std::max(c0.y, c1.y) - contactFloor > contactHeight) continue;
+                for (const Contact& c : contacts) {
+                    const float3 c0 = W[size_t(k)][size_t(c.node)].transformPoint(c.local) + shift;
+                    const float3 c1 = W[size_t(k + 1)][size_t(c.node)].transformPoint(c.local) + shift;
+                    if (std::max(c0.y, c1.y) - c.bindY > contactHeight) continue;
                     const float d = length(horizontal(c1 - c0));
                     lq.skateDistance += d;
                     lq.skateSpeedMax = std::max(lq.skateSpeedMax, d / dt);
