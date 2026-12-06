@@ -244,3 +244,7 @@ Implementation `9cda75ab05017093f07f6a8bb8a191fdbdc8cf16` registers `sun_vsm_cli
 ### Virtual sun shadow maps — stage 02 (2026-12-06)
 
 `sun_shadow_cascade_settings` CTest registered (label Render;Lighting;VSM) at `8d8ae38e170b84e9fc802f82bfe0b23e9fc305c4`. Verifies conventional cascade authoring defaults, map override and validation; `sun_vsm_clipmap` remains stage 01's CPU residency test. Both NOT RUN in this session; no merged-tree quick gate evidence. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-02.md`.
+
+### Virtual sun shadow maps — stage 03 (2026-12-06)
+
+`sun_vsm_depth_atlas` (default target `aiverse_sun_vsm_depth_atlas_test`) added on `89736cd5c9844e57d1258968b4408bcb89c39097`, label Render;Lighting;VSM. Mock RHI tests bounded depth storage, clear/load/tile scissor, actual fence publication, invalidation, failed table update and release. No compile or CTest was run; mock evidence cannot establish real Metal/Vulkan pixel correctness. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-03.md`.
