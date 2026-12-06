@@ -23,6 +23,7 @@ class LocalVsmCasterPages {
 public:
     using Binding=LocalShadowRasterBank::Binding;
     using Draw=SunVsmCasterPages::Draw;
+    explicit LocalVsmCasterPages(int physicalPages=kLocalVsmReferencePhysicalPages):physicalPages_(physicalPages){}
     void begin(){binding_={};stats_={};}
     void suspend(){begin();previous_.clear();epoch_=0;}
     const LocalVsmCasterPageStats& stats()const{return stats_;}
@@ -93,7 +94,7 @@ public:
             stats_.casters=current.size();stats_.dirtyRegions=changes.size();
             stats_.excludedRegions=excluded.size();stats_.fullInvalidation=full;stats_.complete=true;
             if(!attempted_&&jobs&&!requests.empty()){
-                attempted_=true;ready_=bank_.initialize(d,kLocalVsmReferencePhysicalPages);
+                attempted_=true;ready_=bank_.initialize(d,physicalPages_);
             }
             if(!ready_){previous_.clear();epoch_=0;return false;}
             binding_=bank_.update(d,set,requests,jobs,casters,changes,excluded,true,full,
@@ -109,6 +110,7 @@ public:
     }
     void releaseAfterIdle(){bank_.releaseAfterIdle();suspend();attempted_=ready_=false;projections_={};lastFence_=0;}
 private:
+    const int physicalPages_;
     LocalShadowRasterBank bank_;
     Binding binding_{};
     LocalShadowProjectionSet projections_{};
