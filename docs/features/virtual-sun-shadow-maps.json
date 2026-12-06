@@ -70,7 +70,7 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "Existing aiverse-lighting skill documents cascade authoring and VSM implementation status; catalog check NOT RUN.",
+      "note": "Existing aiverse-lighting skill documents cascade authoring and stage 6 native diagnostic source contract. Catalog checks NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -130,7 +130,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Initial delivery record and stage 1/2/3/4/5 handoffs committed; full feature evidence pending.",
+      "note": "Initial delivery record and stage 1-6 handoffs committed; full feature evidence pending.",
       "evidence": []
     },
     "documentation": {

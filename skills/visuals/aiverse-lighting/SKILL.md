@@ -282,3 +282,7 @@ Do not enable or advertise a VSM project switch until the depth-atlas pass,
 shader sampling, quality/governor integration and GPU acceptance are complete.
 See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-01.md` and the feature
 manifest for remaining work.
+
+### Native VSM caster diagnostic (in progress)
+
+`Renderer3D::requestSunVsmCasterPages(certifiedWorldEpoch)` is a development-only reference path. Call after beginScene and setting complete finite scene shadow bounds, before any draw submissions. The host must submit all relevant casters, even offscreen, and guarantee exact geometry revisions and immutable immediate mesh buffers within the epoch. Do not use the legacy shadow bounds as proof of coverage. Only certified rigid opaque source geometry is admitted; unsupported source refuses the view. The atlas and feedback stats may be read natively; there is no production sampling or project VSM switch yet. Use the stage 06 handoff and native/CPU CTests for verification, not a feature-complete claim.

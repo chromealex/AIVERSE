@@ -256,3 +256,7 @@ At `6b5f0c13c1bc066def821035817e109ced9d9cec`, register `sun_vsm_depth_atlas_met
 ### Virtual sun shadow maps — stage 05 (2026-12-06)
 
 `sun_vsm_receiver_feedback` (target `aiverse_sun_vsm_receiver_feedback_test`) registered at `869f2bfeb078900093b25f34246975759f397f25`. CPU projection, receiver reconstruction/selection, depth conventions, epoch and request expansion fixtures. Build/CTest and native shader readbacks NOT RUN. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-05.md`.
+
+### Virtual sun shadow maps — stage 06 (2026-12-06)
+
+At `d28c818fccfa996df4b339749544e7263bfa8332`, register `sun_vsm_caster_roster` and native `sun_vsm_renderer_casters_metal` / `sun_vsm_renderer_casters_vulkan`. Exact snapshot invalidation plus real Renderer3D/PRISMA receiver feedback and atlas lifecycle fixture. No compilation or execution in this API-only session; **NOT RUN**. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-06.md`.
