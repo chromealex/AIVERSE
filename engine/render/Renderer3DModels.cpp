@@ -742,10 +742,11 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         ?(particleSide==2?uint8_t(particleOwner_.surface.appearance.keys[3]):nativeLayout):0;
     const uint16_t particleLayouts=uint16_t(nativeLayout)|(uint16_t(ownerLayout)<<8);
     const bool singleCompare = !shadow && !opaqueUnlit && mobileSingleCompare();
-    const ModelShaderKey skey{shaderKey, selectedGraph, gfx::BlendMode::Opaque, gbufferKey, subsurface, macroAppearance,tilePass,macroSlab,particleSide,particleOwnerMode,sediment,particleLayouts,surfaceRay,singleCompare,sunVsmReceiver};
+    const bool splitSunVsm=sunVsmReceiver&&sunVsmSplitRequested_;
+    const ModelShaderKey skey{shaderKey, selectedGraph, gfx::BlendMode::Opaque, gbufferKey, subsurface, macroAppearance,tilePass,macroSlab,particleSide,particleOwnerMode,sediment,particleLayouts,surfaceRay,singleCompare,sunVsmReceiver,splitSunVsm};
     const auto blendMode=particleSide==2?gfx::BlendMode::Alpha:blend ? (outline ? gfx::BlendMode::Alpha :
         alphaBlended(it.mat->alpha) ? materialBlendMode(it.mat->alpha) : gfx::BlendMode::Alpha) : gfx::BlendMode::Opaque;
-    const ModelShaderKey pkey{pipeKey, selectedGraph, blendMode, gbufferKey, subsurface, macroAppearance,tilePass,macroSlab,particleSide,particleOwnerMode,sediment,particleLayouts,surfaceRay,singleCompare,sunVsmReceiver};
+    const ModelShaderKey pkey{pipeKey, selectedGraph, blendMode, gbufferKey, subsurface, macroAppearance,tilePass,macroSlab,particleSide,particleOwnerMode,sediment,particleLayouts,surfaceRay,singleCompare,sunVsmReceiver,splitSunVsm};
     for (auto& [k, p] : modelPipes_) if (k == pkey) {
         if(warmingPipelines_ && !p.valid())warmingFailed_=true;
         if(environment&&!p.valid())modelError_="HDR environment model pipeline unavailable";
@@ -1009,7 +1010,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             modelError_="particle material shader interface mismatch";
             return {};
         }
-        if(sunVsmReceiver&&!sun_vsm_sampling_shader::injectReceiverVariant(vs,fs,msl,true)){
+        if(sunVsmReceiver&&!sun_vsm_sampling_shader::injectReceiverVariant(vs,fs,msl,true,splitSunVsm)){
             ShaderEntry failedEntry;failedEntry.failed=true;
             modelShaders_.push_back({skey,failedEntry});modelPipes_.push_back({pkey,{}});
             return {};
@@ -1036,7 +1037,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         if(macroAppearance>=3)sd.textureSlots=std::max(sd.textureSlots,macro::heightReliefTextureSlots);
         if(particleSide==2&&particleOwnerMode==4)sd.textureSlots=std::max(sd.textureSlots,16);
         if(probeSlot>=0)sd.textureSlots=std::max(sd.textureSlots,probeSlot+1);
-        if(sunVsmReceiver){sd.textureSlots=kSunVsmPageTableSlot+1;sd.requireLinkedProgram=true;}
+        if(sunVsmReceiver){sd.textureSlots=(splitSunVsm?kSunVsmDynamicTableSlot:kSunVsmPageTableSlot)+1;sd.requireLinkedProgram=true;}
         sd.label = sunVsmReceiver?"sun VSM model receiver":surfaceRay?"MACRO surface ray model":macroSlab?"MACRO dielectric slab":tileReplay?"MACRO tile model":shadow ? "model shadow" : "model"; // U5/tex9: lights, tex10: height field
         ShaderEntry e;
         if (warmingPipelines_ || asyncPipelineCompiles_) e.job=dev_->createShaderAsync(sd);
