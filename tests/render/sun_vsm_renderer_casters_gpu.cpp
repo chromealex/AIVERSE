@@ -381,6 +381,18 @@ struct Fixture {
         const SunVsmWorldBounds stableBounds{{-1,-8,-1},{49,8,17}};
         AIVERSE_TEST_CHECK(terrain->appendSunVsmResidentBounds(full,expected)&&full.finish(actual)&&
             sunVsmContainsBounds(stableBounds,actual));
+        using StreamCell=TerrainMutationCoordinator::SunVsmStreamCell;
+        const std::vector<StreamCell> manifest{
+            {expected[0],{{-.5f,-7,-.5f},{16.5f,7,16.5f}}},
+            {expected[1],{{31.5f,-7,-.5f},{48.5f,7,16.5f}}}};
+        SunVsmEnvelopeBuilder streamed;
+        AIVERSE_TEST_CHECK(terrain->appendSunVsmStreamedBounds(streamed,manifest,terrain->soilRevision()));
+        SunVsmEnvelopeBuilder incomplete;
+        AIVERSE_TEST_CHECK(!terrain->appendSunVsmStreamedBounds(incomplete,
+            std::span<const StreamCell>(manifest.data(),1),terrain->soilRevision()));
+        auto bad=manifest;bad[0].bounds.hi.x=1;
+        SunVsmEnvelopeBuilder narrow;
+        AIVERSE_TEST_CHECK(!terrain->appendSunVsmStreamedBounds(narrow,bad,terrain->soilRevision()));
         const auto oldFirst=terrain->clipmapResident(expected[0])->sunVsmPublicationGeneration();
         const auto oldSecond=terrain->clipmapResident(expected[1])->sunVsmPublicationGeneration();
         AIVERSE_TEST_CHECK(oldFirst&&oldSecond&&oldFirst!=oldSecond);
