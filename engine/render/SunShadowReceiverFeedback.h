@@ -15,47 +15,111 @@ namespace aiverse::render {
 struct SunVsmReceiverFeedbackStats {
     uint64_t capturedFence=0,consumedFence=0;
     size_t receiverRequests=0,expandedRequests=0,staleRequests=0;
-    size_t targetBytesEstimate=0;
+    size_t targetBytesEstimate=0,readbackBytesPerCapture=0;
+    size_t duplicateRequests=0,omittedRequests=0;
+    uint64_t feedbackAgeFences=0,expiredCaptures=0;
+    unsigned samplePhase=0;
+    bool expired=false;
     int sourceWidth=0,sourceHeight=0,feedbackWidth=0,feedbackHeight=0;
     bool pending=false,validFrame=false,downsampled=false;
     gfx::VirtualTextureFeedbackStats decoder;
 };
 
-// Bound filter-neighbour expansion to the declared clip window. Requests
-// from other sun/depth/world epochs cannot alias. A one-page halo suffices
-// only for filters bounded to at most one page; future wider kernels must
-// request additional support or take the conventional fallback.
+// Dense scratch is indexed by the existing toroidal key. A current clip
+// window is bijective, so this is exact after decoding against the captured
+// frame and rejecting addresses outside the current frame. No GPU ownership.
+inline constexpr size_t kSunVsmFeedbackKeyCount=
+    size_t(kSunVsmLevels)*kSunVsmPagesPerLevel*kSunVsmPagesPerLevel;
+inline constexpr uint64_t kSunVsmMaxFeedbackAgeFences=8;
+inline bool sunVsmFeedbackFresh(uint64_t captured,uint64_t current){
+    return captured&&current>=captured&&current-captured<=kSunVsmMaxFeedbackAgeFences;
+}
+struct SunVsmRequestScratch {
+    std::vector<int32_t> indices;
+    std::vector<SunVsmRequest> candidates;
+    void reserve(){
+        indices.resize(kSunVsmFeedbackKeyCount);
+        candidates.reserve(kSunVsmFeedbackKeyCount);
+    }
+};
+inline size_t sunVsmFeedbackIndex(const SunVsmPage& p){
+    const auto k=p.key();
+    return (size_t(k.layer)*kSunVsmPagesPerLevel+size_t(k.y))*kSunVsmPagesPerLevel+size_t(k.x);
+}
+// Direct requests take precedence over halo requests at the output cap.
+// Duplicate direct requests keep their maximum priority, duplicate halo
+// requests keep the strongest neighbour priority. Missing support never
+// implies complete coverage: the sampling path still checks every tap.
+inline void sunVsmExpandReceiverRequests(std::span<const gfx::VirtualTextureVisibleRegion> regions,
+        const SunVsmFrame& captured,const SunVsmFrame& current,
+        std::vector<SunVsmRequest>& out,SunVsmReceiverFeedbackStats& stats,
+        SunVsmRequestScratch& scratch,size_t limit=kSunVsmMaxRequests) {
+    out.clear();stats.receiverRequests=stats.expandedRequests=stats.staleRequests=0;
+    stats.duplicateRequests=stats.omittedRequests=0;
+    limit=std::min(limit,kSunVsmMaxRequests);
+    if(!captured.valid()||!current.valid()||captured.spaceRevision!=current.spaceRevision){
+        stats.staleRequests=regions.size();return;
+    }
+    scratch.reserve();
+    auto& indices=scratch.indices;
+    auto& candidates=scratch.candidates;
+    std::fill(indices.begin(),indices.end(),-1);candidates.clear();
+    auto add=[&](SunVsmRequest r,size_t directCount,bool halo){
+        const auto key=sunVsmFeedbackIndex(r.page);
+        auto& i=indices[key];
+        if(i>=0){
+            ++stats.duplicateRequests;
+            // Do not let a neighbour overwrite the direct receiver rank.
+            if(!halo||size_t(i)>=directCount)
+                candidates[size_t(i)].priority=std::max(candidates[size_t(i)].priority,r.priority);
+        }else{
+            i=int32_t(candidates.size());candidates.push_back(r);
+        }
+    };
+    const size_t count=std::min(regions.size(),kSunVsmMaxRequests);
+    stats.omittedRequests=regions.size()-count;
+    for(size_t i=0;i<count;++i){
+        auto r=sunVsmFeedbackRequest(regions[i],captured,current);
+        if(!r.page.valid()){++stats.staleRequests;continue;}
+        r.priority=std::max(1,r.priority);
+        add(r,0,false);
+    }
+    const size_t direct=candidates.size();
+    for(size_t i=0;i<direct;++i){
+        const auto r=candidates[i];
+        for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x){
+            if(!x&&!y)continue;
+            const SunVsmPage n{r.page.level,r.page.x+x,r.page.y+y};
+            if(current.contains(n))add({n,std::max(1,r.priority/8)},direct,true);
+        }
+    }
+    const auto rank=[](const auto& a,const auto& b){
+        return a.priority!=b.priority?a.priority>b.priority:a.page<b.page;
+    };
+    // Index scratch is no longer used after ranking.
+    std::sort(candidates.begin(),candidates.begin()+direct,rank);
+    std::sort(candidates.begin()+direct,candidates.end(),rank);
+    const size_t take=std::min(limit,candidates.size());
+    out.assign(candidates.begin(),candidates.begin()+take);
+    stats.receiverRequests=std::min(direct,take);
+    stats.expandedRequests=take;
+    stats.omittedRequests+=candidates.size()-take;
+}
 inline void sunVsmExpandReceiverRequests(std::span<const gfx::VirtualTextureVisibleRegion> regions,
         const SunVsmFrame& captured,const SunVsmFrame& current,
         std::vector<SunVsmRequest>& out,SunVsmReceiverFeedbackStats& stats) {
-    out.clear();stats.receiverRequests=stats.expandedRequests=stats.staleRequests=0;
-    // Keep direct requests first, then their lower-priority neighbours.
-    // The existing page scheduler will deduplicate/rank this bounded list.
-    for(const auto& region:regions){
-        const auto r=sunVsmFeedbackRequest(region,captured,current);
-        if(!r.page.valid()){++stats.staleRequests;continue;}
-        if(out.size()==kSunVsmMaxRequests)break;
-        out.push_back(r);
-    }
-    stats.receiverRequests=out.size();
-    for(size_t i=0;i<stats.receiverRequests&&out.size()<kSunVsmMaxRequests;++i){
-        const auto r=out[i];
-        for(int y=-1;y<=1&&out.size()<kSunVsmMaxRequests;++y)
-            for(int x=-1;x<=1&&out.size()<kSunVsmMaxRequests;++x){
-                if(!x&&!y)continue;
-                const SunVsmPage n{r.page.level,r.page.x+x,r.page.y+y};
-                if(current.contains(n))out.push_back({n,std::max(1,r.priority/8)});
-            }
-    }
-    stats.expandedRequests=out.size();
+    SunVsmRequestScratch scratch;
+    sunVsmExpandReceiverRequests(regions,captured,current,out,stats,scratch);
 }
 
 class SunShadowReceiverFeedback {
 public:
-    // Full 1080p diagnostic reference. One RGBA8 feedback + depth attachment
-    // (the native pipeline ABI), fixed lifetime; no zoom-driven reallocation.
-    static constexpr int maxWidth=1920,maxHeight=1080;
+    // Fixed half-1080p reference target; discovery is decimated, never the
+    // receiver footprint. Keep native attachment ABI and avoid reallocating
+    // in-flight targets on viewport resize.
+    static constexpr int maxWidth=960,maxHeight=540;
     static constexpr size_t targetBytes=size_t(maxWidth)*maxHeight*8;
+    static constexpr size_t readbackBytes=size_t(maxWidth)*maxHeight*4;
     bool initialize(gfx::Device& d) {
         if(attempted_)return ready_;
         attempted_=true;
@@ -64,7 +128,7 @@ public:
         constexpr size_t bytes=targetBytes+6*sizeof(float)+3*sizeof(uint16_t);
         if(!budget||!budget->reserve(bytes))return false;
         gpu_=&d;budget_=std::move(budget);charged_=bytes;
-        stats_.targetBytesEstimate=targetBytes;
+        stats_.targetBytesEstimate=targetBytes;stats_.readbackBytesPerCapture=readbackBytes;
         auto cfg=sunVsmFeedbackConfig();
         cfg.maxReadbackPixels=size_t(maxWidth)*maxHeight;
         gfx::VirtualTexturePrefetchConfig prefetch;
@@ -86,7 +150,7 @@ public:
         constexpr uint16_t indices[]={0,1,2};
         vb_=d.createBuffer({gfx::BufferType::Vertex,gfx::Usage::Immutable,sizeof(vertices),vertices});
         ib_=d.createBuffer({gfx::BufferType::Index,gfx::Usage::Immutable,sizeof(indices),indices});
-        regions_.reserve(kSunVsmMaxRequests);requests_.reserve(kSunVsmMaxRequests);
+        regions_.reserve(kSunVsmMaxRequests);requests_.reserve(kSunVsmMaxRequests);scratch_.reserve();
         ready_=vb_.valid()&&ib_.valid();return ready_;
     }
     // At the start of the selected primary render. Keep previous visibility
@@ -98,16 +162,23 @@ public:
         if(tracker_.update(sun,bounds,epoch))frame_=tracker_.projection().frameAt(focus);
         if(pass_.takeVisibleRegions(regions_,&stats_.decoder)){
             consumedFrame_=capturedFrame_;
-            stats_.consumedFence=stats_.capturedFence;
+            stats_.consumedFence=stats_.capturedFence;stats_.expired=false;
         }
-        sunVsmExpandReceiverRequests(regions_,consumedFrame_,frame_,requests_,stats_);
+        const auto fence=gpu_->gpuSubmissionFence();
+        stats_.feedbackAgeFences=fence>=stats_.consumedFence&&stats_.consumedFence?
+            fence-stats_.consumedFence:0;
+        if(stats_.consumedFence&&!stats_.expired&&!sunVsmFeedbackFresh(stats_.consumedFence,fence)){
+            regions_.clear();consumedFrame_={};stats_.expired=true;++stats_.expiredCaptures;
+        }
+        sunVsmExpandReceiverRequests(regions_,consumedFrame_,frame_,requests_,stats_,scratch_);
         stats_.pending=pass_.pending();stats_.validFrame=frame_.valid();
         return frame_.valid();
     }
     // After the resolved scene pass closes, before PRISMA consumes depth.
     // Native source must be a stored single-sample depth texture. A
-    // sample at 1080p corresponds to one source pixel (larger views are
-    // explicitly downsampled). Never read or interrupt the active main pass.
+    // sample at or below 960x540 corresponds to one source pixel. Larger
+    // views rotate deterministic sub-cell samples; coverage is approximate.
+    // Never read or interrupt the active main pass.
     bool capture(gfx::TextureHandle depth,const mat4& viewProj,float3 eye) {
         if(!ready_||!gpu_||!frame_.valid()||!depth.valid()||
            pass_.pending()||pass_.readyToSubmit())return false;
@@ -117,10 +188,11 @@ public:
         gfx::TextureInfo info{};
         if(!d.textureInfo(depth,info)||info.format!=gfx::PixelFormat::Depth||
            info.sampleCount!=1||!info.depthReplay||info.width<1||info.height<1)return false;
+        const int w=std::min(info.width,maxWidth),h=std::min(info.height,maxHeight);
+        const unsigned phase=nextPhase_&3u;
         SunVsmFeedbackUniforms uniforms;
         if(!sunVsmMakeFeedbackUniforms(tracker_.projection(),frame_,viewProj,eye,info.width,info.height,
-                                       d.info().clipDepthZeroToOne,uniforms))return false;
-        const int w=std::min(info.width,maxWidth),h=std::min(info.height,maxHeight);
+                                       d.info().clipDepthZeroToOne,uniforms,w,h,phase))return false;
         if(!pass_.renderAndCapture([&](gfx::Device& gpu){
             gpu.setViewport({0,0,w,h});gpu.setScissor({0,0,w,h});
             if(!gpu.setPipelineChecked(pipe_))return false;
@@ -129,6 +201,7 @@ public:
             return gpu.drawIndexedChecked(3,0,0,1,true)&&gpu.gpuHealthy();
         }))return false;
         capturedFrame_=frame_;stats_.capturedFence=fence;stats_.pending=true;
+        stats_.samplePhase=phase;if(w<info.width||h<info.height)nextPhase_=(phase+1u)&3u;
         stats_.sourceWidth=info.width;stats_.sourceHeight=info.height;
         stats_.feedbackWidth=w;stats_.feedbackHeight=h;stats_.downsampled=w<info.width||h<info.height;
         return true;
@@ -150,7 +223,7 @@ public:
         }
         gpu_=nullptr;budget_.reset();charged_=0;pipe_={};shader_={};vb_={};ib_={};
         tracker_.invalidate();frame_={};capturedFrame_={};consumedFrame_={};
-        regions_.clear();requests_.clear();stats_={};ready_=attempted_=false;
+        regions_.clear();requests_.clear();scratch_={};stats_={};nextPhase_=0;ready_=attempted_=false;
     }
 private:
     gfx::Device* gpu_=nullptr;
@@ -165,6 +238,8 @@ private:
     std::vector<gfx::VirtualTextureVisibleRegion> regions_;
     std::vector<SunVsmRequest> requests_;
     SunVsmReceiverFeedbackStats stats_;
+    SunVsmRequestScratch scratch_;
+    unsigned nextPhase_=0;
     bool attempted_=false,ready_=false;
 };
 } // namespace aiverse::render
