@@ -83,6 +83,26 @@ void run(){
     roster.accept(p.spaceRevision);
     changed.alphaEpoch=0;
     roster.begin();AIVERSE_TEST_CHECK(!roster.add(changed)&&!roster.seal(p,envelope,true));
+    // Domain-local changes, reclassification and overflow are independent.
+    roster.begin();AIVERSE_TEST_CHECK(roster.add(a)&&roster.add(b)&&roster.seal(p,envelope,true));
+    AIVERSE_TEST_CHECK(roster.stats().staticFullInvalidation&&roster.stats().dynamicFullInvalidation);
+    roster.accept(p.spaceRevision);
+    roster.begin();AIVERSE_TEST_CHECK(roster.add(a)&&roster.add(moved)&&roster.seal(p,envelope,true));
+    AIVERSE_TEST_CHECK(roster.staticChanges().empty()&&roster.dynamicChanges().size()==2&&
+                       !roster.stats().staticFullInvalidation&&!roster.stats().dynamicFullInvalidation);
+    roster.accept(p.spaceRevision);
+    auto promoted=moved;promoted.staticCaster=true;
+    roster.begin();AIVERSE_TEST_CHECK(roster.add(a)&&roster.add(promoted)&&roster.seal(p,envelope,true));
+    AIVERSE_TEST_CHECK(roster.staticChanges().size()==1&&roster.dynamicChanges().size()==1);
+    roster.accept(p.spaceRevision);
+    roster.begin();AIVERSE_TEST_CHECK(roster.add(a)&&roster.add(promoted));
+    for(size_t i=0;i<kSunVsmMaxCasterChanges+1;++i)AIVERSE_TEST_CHECK(roster.add(record(i+10,2,false)));
+    AIVERSE_TEST_CHECK(roster.seal(p,envelope,true)&&roster.stats().fullInvalidation&&
+        roster.stats().dynamicFullInvalidation&&!roster.stats().staticFullInvalidation&&roster.staticChanges().empty());
+    roster.accept(p.spaceRevision);
+    roster.begin();AIVERSE_TEST_CHECK(roster.add(a)&&roster.add(promoted)&&roster.seal(p,envelope,true));
+    AIVERSE_TEST_CHECK(roster.stats().dynamicFullInvalidation&&!roster.stats().staticFullInvalidation&&roster.staticChanges().empty());
+    roster.accept(p.spaceRevision);
     // Bounded local invalidation; a mass edit becomes a full refresh.
     roster.begin();for(size_t i=0;i<kSunVsmMaxCasterChanges+1;++i)AIVERSE_TEST_CHECK(roster.add(record(i+10,2)));
     AIVERSE_TEST_CHECK(roster.seal(p,envelope,true)&&roster.stats().fullInvalidation&&roster.changes().empty());
