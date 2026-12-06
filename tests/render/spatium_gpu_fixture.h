@@ -2,6 +2,7 @@
 #include "engine/spatial/GpuQuery.h"
 #include "spatium_gpu_grid_fixture.h"
 #include "spatium_gpu_wide_fixture.h"
+#include "spatium_gpu_morton_fixture.h"
 #include <algorithm>
 #include <array>
 #include <iostream>
@@ -86,6 +87,7 @@ inline int run(gfx::Device& d) {
         std::cout<<"SPATIUM native GPU AABB/frustum parity PASS\n";
         runGrid(d);
         runWide(d);
+        runMorton(d);
         return 0;
     } catch(const std::exception& e) {
         std::cerr<<"SPATIUM native GPU FAIL: "<<e.what()<<'\n';
