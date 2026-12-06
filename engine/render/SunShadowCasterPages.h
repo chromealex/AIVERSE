@@ -240,6 +240,12 @@ public:
         stats_.sampleBindingReady=binding_.valid();
         return binding_.valid();
     }
+    // Borrowed current-frame resources only. A consumer must also pack
+    // and validate the matching projection/window/fence via sunVsmPackSampling.
+    // No implicit production shader activation.
+    SunVsmDepthBinding bindingForFrame(uint64_t fence)const{
+        return binding_.valid()&&binding_.frameFence==fence?binding_:SunVsmDepthBinding{};
+    }
     // Diagnostic readback only, not a shader binding.
     gfx::TextureHandle depthForReadback()const{
         return binding_.valid()?atlas_.depthForReadback():gfx::TextureHandle{};

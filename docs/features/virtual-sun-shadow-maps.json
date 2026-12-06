@@ -14,6 +14,7 @@
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-04.md",
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-05.md",
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-06.md",
+    "docs/agent-handoffs/virtual-sun-shadow-maps-stage-07.md",
     "docs/agents/feature-policy.json",
     "docs/agents/lighting.md",
     "docs/devlog/systems.json",
@@ -37,14 +38,19 @@
     "engine/render/SunShadowFeedbackShaders.h",
     "engine/render/SunShadowProjection.h",
     "engine/render/SunShadowReceiverFeedback.h",
+    "engine/render/SunShadowSampling.h",
+    "engine/render/SunShadowSamplingShaders.h",
+    "engine/render/SunShadowSelectionShaders.h",
     "skills/visuals/aiverse-lighting/SKILL.md",
     "tests/render/sun_shadow_cascade_settings.cpp",
+    "tests/render/sun_shadow_slope_glsl_test.cpp",
     "tests/render/sun_vsm_caster_roster.cpp",
     "tests/render/sun_vsm_clipmap.cpp",
     "tests/render/sun_vsm_depth_atlas.cpp",
     "tests/render/sun_vsm_depth_atlas_gpu.cpp",
     "tests/render/sun_vsm_receiver_feedback.cpp",
-    "tests/render/sun_vsm_renderer_casters_gpu.cpp"
+    "tests/render/sun_vsm_renderer_casters_gpu.cpp",
+    "tests/render/sun_vsm_sampling.cpp"
   ],
   "traits": {
     "editable": true,
@@ -55,7 +61,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stages 1-6 source: bounded depth atlas, stable projection, shared receiver feedback, and explicit certified finite-world rigid caster capture before camera/LOD culling with exact snapshot invalidation and checked page raster. Alpha/deformed/custom/streamed producers, runtime sampling/governor remain pending. Compilation NOT RUN. Rigid opaque overrides/variants and material masks use the ordinary source rules; unsupported source refuses the view.",
+      "note": "Stages 1-7 source: clipmap/cache, bounded atlas, resolved-depth feedback, certified rigid caster pages, frame-qualified sampling ABI and shared GLSL/MSL per-texel 4x4 tent PCF with bounded slope and whole-filter coarse/conventional fallback; optional direct lit/model source injection. Production pipeline activation, general caster support and governor pending. Compilation NOT RUN.",
       "evidence": []
     },
     "architecture": {
@@ -125,7 +131,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "sun_vsm_caster_roster CPU exact snapshot/invalidation fixture plus sun_vsm_renderer_casters_metal/vulkan real Renderer3D -> PRISMA depth feedback -> atlas lifecycle tests registered. All NOT RUN.",
+      "note": "sun_vsm_sampling CPU address/filter/slope/fallback and source-injection fixture; existing slope GLSL compile fixture extended; native atlas fixture extended to real virtual PCF RGBA readback. All NOT RUN.",
       "evidence": []
     },
     "handoff": {

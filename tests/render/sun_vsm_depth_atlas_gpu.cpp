@@ -1,6 +1,7 @@
 // Real, offscreen production RHI acceptance of persistent sun VSM depth
 // tiles. No alternate allocator, fake GPU or native backend-specific raster.
 #include "engine/render/SunShadowDepthAtlas.h"
+#include "engine/render/SunShadowSamplingShaders.h"
 #if defined(AIVERSE_SUN_VSM_TEST_VULKAN)
 #include "engine/gfx/vulkan/Vulkan.h"
 #endif
@@ -41,6 +42,12 @@ struct Fixture {
     Rect pageA{},pageB{};
     size_t initialDraws=0, changedDraws=0;
     bool redraw=false;
+    ShaderHandle probeShader;
+    PipelineHandle probePipeline;
+    BufferHandle probeVB;
+    TextureHandle probeColor,probeDepth;
+    std::vector<uint8_t> probePixels;
+    bool probeCaptured=false;
 
     bool init() {
         if(!atlas.initialize(gpu,2))return false;
@@ -61,7 +68,72 @@ struct Fixture {
         }
         const uint16_t ids[]={0,1,2};
         indices=gpu.createBuffer({BufferType::Index,Usage::Immutable,sizeof(ids),ids});
-        return indices.valid();
+        if(!indices.valid())return false;
+        const std::string probeFS=std::string(sun_vsm_sampling_shader::glslStruct)+R"(
+layout(std140) uniform U0 {SunVsmSampleU params;};
+uniform highp sampler2D tex0;
+uniform highp sampler2DArray tex1;
+in vec2 screen;
+layout(location=0) out vec4 result;
+)"+sun_vsm_sampling_shader::glslHelpers()+R"(
+void main(){
+    int i=int(floor(screen.x*4.0));
+    float x=i==0?.2:i==1?1.2:i==2?.9375:2.5;
+    float v=sunVsmVisibility(params,vec3(x,.3,.6),vec3(0,0,1),10.0,.001,tex0,tex1);
+    result=vec4(vec3(v>=0.0?v:.125),1.0);
+}
+)";
+        const std::string probeMSL=std::string("#include <metal_stdlib>\nusing namespace metal;\n")+
+            sun_vsm_sampling_shader::metalStruct+sun_vsm_sampling_shader::metalHelpers()+R"(
+struct In{float2 p [[attribute(0)]];};
+struct Out{float4 pos [[position]];float2 screen;};
+vertex Out vs_main(In v [[stage_in]]){Out o;o.pos=float4(v.p,0,1);o.screen=v.p*.5+.5;return o;}
+fragment float4 fs_main(Out in [[stage_in]],constant SunVsmSampleU& params [[buffer(1)]],
+    depth2d<float> tex0 [[texture(0)]],texture2d_array<float,access::read> tex1 [[texture(1)]]){
+    int i=int(floor(in.screen.x*4.0));
+    float x=i==0?.2:i==1?1.2:i==2?.9375:2.5;
+    float v=sunVsmVisibility(params,float3(x,.3,.6),float3(0,0,1),10.0,.001,tex0,tex1);
+    return float4(float3(v>=0.0?v:.125),1);
+}
+)";
+        ShaderDesc probe;probe.glslVertex=
+            "layout(location=0) in vec2 a_pos;out vec2 screen;void main(){screen=a_pos*.5+.5;gl_Position=vec4(a_pos,0,1);}";
+        probe.glslFragment=probeFS.c_str();probe.msl=probeMSL.c_str();
+        probe.uniformSlots=1;probe.textureSlots=2;probe.requireLinkedProgram=true;probe.label="VSM virtual PCF probe";
+        probeShader=gpu.createShader(probe);if(!probeShader.valid())return false;
+        PipelineDesc pp;pp.shader=probeShader;pp.attrs[0]={0,VertexFormat::Float2,0};
+        pp.attrCount=1;pp.stride=2*sizeof(float);pp.cull=CullMode::None;
+        pp.depthTest=pp.depthWrite=false;
+        probePipeline=gpu.createPipeline(pp);if(!probePipeline.valid())return false;
+        constexpr float pv[]={-1,-1,3,-1,-1,3};
+        probeVB=gpu.createBuffer({BufferType::Vertex,Usage::Immutable,sizeof(pv),pv});
+        TextureDesc target;target.width=4;target.height=1;target.renderTarget=true;target.format=PixelFormat::RGBA8;
+        probeColor=gpu.createTexture(target);target.format=PixelFormat::Depth;probeDepth=gpu.createTexture(target);
+        return probeVB.valid()&&probeColor.valid()&&probeDepth.valid();
+    }
+
+    void samplePages(const SunVsmDepthBinding& binding){
+        SunVsmProjection p;p.right={1,0,0};p.up={0,1,0};p.towardsSun={0,0,1};
+        p.worldEpoch=1;p.spaceRevision=binding.frame.spaceRevision;p.minLightZ=0;p.maxLightZ=1;
+        SunVsmSamplingUniforms u;
+        AIVERSE_TEST_CHECK(sunVsmPackSampling(binding,p,gpu.gpuSubmissionFence(),4,1,
+                                               gpu.info().clipDepthZeroToOne,0,u));
+        RenderTargetPassDesc pass;pass.colorCount=1;pass.colors[0].texture=probeColor;pass.depth.texture=probeDepth;
+        pass.requireLinkedPrograms=true;
+        AIVERSE_TEST_CHECK(gpu.beginRenderTargets(pass));
+        {
+            struct End{Device& d;~End(){d.endPass();}} end{gpu};
+            gpu.setViewport({0,0,4,1});gpu.setScissor({});
+            AIVERSE_TEST_CHECK(gpu.setPipelineChecked(probePipeline));
+            gpu.setTexture(0,binding.atlas);gpu.setTexture(1,binding.table);
+            gpu.setUniforms(0,&u,sizeof(u));gpu.setVertexBuffer(probeVB);gpu.setIndexBuffer(indices);
+            AIVERSE_TEST_CHECK(gpu.drawIndexedChecked(3,0,0,1,true));
+        }
+        AIVERSE_TEST_CHECK(gpu.readColorTextureAsync(probeColor,
+            [this](int w,int h,std::vector<uint8_t> rgba){
+                if(w!=4||h!=1||rgba.size()!=16){captureFailed=true;return;}
+                probePixels=std::move(rgba);probeCaptured=true;
+            }));
     }
 
     bool draw(Device& d,const SunVsmRasterPage& p,SunVsmPage a,SunVsmPage b) {
@@ -102,6 +174,13 @@ struct Fixture {
         return value;
     }
     void verify() const {
+        AIVERSE_TEST_CHECK(probeCaptured&&probePixels.size()==16);
+        const int expectedProbe[]={0,255,128,32};
+        for(int i=0;i<4;++i){
+            for(int channel=0;channel<3;++channel)
+                AIVERSE_TEST_CHECK(std::abs(int(probePixels[size_t(i)*4+channel])-expectedProbe[i])<=1);
+            AIVERSE_TEST_CHECK(probePixels[size_t(i)*4+3]==255);
+        }
         AIVERSE_TEST_CHECK(first.size()==size_t(W)*H*sizeof(float));
         AIVERSE_TEST_CHECK(second.size()==first.size());
         AIVERSE_TEST_CHECK(initialDraws==2&&changedDraws==1&&pageA.w==128&&pageB.w==128);
@@ -131,7 +210,7 @@ struct Fixture {
             AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
             struct EndFrame {Device& d;~EndFrame(){d.endFrame();}} end{gpu};
             AIVERSE_TEST_CHECK(!captureFailed);
-            if(phase==Phase::FirstRead&&depthCaptured)phase=Phase::Dirty;
+            if(phase==Phase::FirstRead&&depthCaptured&&probeCaptured)phase=Phase::Dirty;
             if(phase==Phase::SecondRead&&depthCaptured){phase=Phase::Done;continue;}
             if(phase==Phase::Dirty)redraw=true;
             const auto changes=phase==Phase::Dirty?std::span<const SunVsmCasterChange>(dirty)
@@ -150,7 +229,7 @@ struct Fixture {
                 AIVERSE_TEST_CHECK(st.pagesRendered==0);
             if(binding.valid()&&st.residentPages==2){
                 AIVERSE_TEST_CHECK(st.pagesRendered==0&&st.tableReady);
-                if(phase==Phase::Fill){capture(first);phase=Phase::FirstRead;}
+                if(phase==Phase::Fill){capture(first);samplePages(binding);phase=Phase::FirstRead;}
                 else if(phase==Phase::Refill){capture(second);phase=Phase::SecondRead;}
             }
         }
@@ -170,6 +249,11 @@ struct Fixture {
         if(indices.valid())gpu.destroyBuffer(indices);
         if(pipeline.valid())gpu.destroyPipeline(pipeline);
         if(shader.valid())gpu.destroyShader(shader);
+        if(probePipeline.valid())gpu.destroyPipeline(probePipeline);
+        if(probeShader.valid())gpu.destroyShader(probeShader);
+        if(probeVB.valid())gpu.destroyBuffer(probeVB);
+        if(probeColor.valid())gpu.destroyTexture(probeColor);
+        if(probeDepth.valid())gpu.destroyTexture(probeDepth);
         return gpu.gpuHealthy();
     }
 };

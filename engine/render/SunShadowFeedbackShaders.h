@@ -2,6 +2,7 @@
 // body for GLSL/MSL; no material, lighting or postprocess colour conversion.
 #pragma once
 #include "SunShadowProjection.h"
+#include "SunShadowSelectionShaders.h"
 #include <array>
 #include <string>
 
@@ -42,18 +43,7 @@ layout(location=0) in vec2 a_pos;
 out vec2 v_screen;
 void main(){v_screen=a_pos*.5+.5;gl_Position=vec4(a_pos,0.0,1.0);}
 )";
-inline constexpr char shared[]=R"(
-VSM_FN vec4 vsmWorld(VSM_MAT inv, vec2 uv,float depth,float zeroToOne) {
-    return inv*vec4(uv*2.0-1.0,zeroToOne>.5?depth:2.0*depth-1.0,1.0);
-}
-VSM_FN bool vsmWorldValid(vec4 p){return VSM_FINITE(p)&&p.w>1.e-8;}
-VSM_FN vec3 vsmLight(vec3 w,vec3 r,vec3 u,vec3 s){return vec3(dot(r,w),dot(u,w),dot(s,w));}
-VSM_FN float vsmQualityLimit(float d){
-    if(d<=50.0)return .02;
-    if(d<=400.0)return .02+(d-50.0)*(.04/350.0);
-    return .06*(d/400.0);
-}
-)";
+inline constexpr const char* shared=sun_vsm_selection_shader::source;
 inline constexpr char body[]=R"(
     vec2 uv=(clamp(floor(screen*source.xy),vec2(0.0),source.xy-1.0)+.5)/source.xy;
     float z=VSM_DEPTH(uv);
@@ -70,20 +60,9 @@ inline constexpr char body[]=R"(
     float footprint=max(length(qx-q.xy),length(qy-q.xy));
     float dist=length(world-eye.xyz);
     if(!VSM_FINITE(vec2(footprint,dist)))VSM_RETURN(vec4(0.0));
-    float wanted=min(footprint,vsmQualityLimit(dist));
-    ivec2 finest=ivec2(0),best=ivec2(0);
-    int firstLevel=-1,bestLevel=-1;
-    for(int l=0;l<8;++l){
-        vec4 win=windows[l];
-        vec2 cell=floor(q.xy/win.z);
-        vec2 local=cell-win.xy;
-        if(VSM_OUTSIDE(local))continue;
-        ivec2 page=ivec2(cell);
-        if(firstLevel<0){firstLevel=l;finest=page;}
-        if(win.w<=wanted){bestLevel=l;best=page;}
-    }
-    if(bestLevel<0){bestLevel=firstLevel;best=finest;}
+    int bestLevel=vsmChooseLevel(q.xy,dist,footprint,windows);
     if(bestLevel<0)VSM_RETURN(vec4(0.0));
+    ivec2 best=ivec2(floor(q.xy/windows[bestLevel].z));
     ivec2 wrapped=(best%128+128)%128;
     VSM_RETURN(VSM_ENCODE(ivec4(wrapped,0,bestLevel)));
 )";
@@ -99,6 +78,7 @@ in vec2 v_screen;
 layout(location=0) out vec4 outFeedback;
 #define VSM_FN
 #define VSM_MAT mat4
+#define VSM_WINDOWS vec4 windows[8]
 #define VSM_FINITE(v) (!any(isnan(v))&&!any(isinf(v)))
 #define VSM_OUTSIDE(v) (any(lessThan(v,vec2(1.0)))||any(greaterThanEqual(v,vec2(127.0))))
 #define VSM_DEPTH(uv) texelFetch(tex0,ivec2((uv)*source.xy),0).r
@@ -119,6 +99,7 @@ using namespace metal;
 #define ivec4 int4
 #define VSM_FN inline
 #define VSM_MAT float4x4
+#define VSM_WINDOWS constant float4* windows
 #define VSM_FINITE(v) all(isfinite(v))
 #define VSM_OUTSIDE(v) (any((v)<float2(1.0))||any((v)>=float2(127.0)))
 #define VSM_DEPTH(uv) tex0.sample(nearestDepth,float2((uv).x,1.0-(uv).y))
