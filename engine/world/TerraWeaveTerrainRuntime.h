@@ -584,6 +584,62 @@ public:
         }
         submitResidentTerrain(renderer,origin,true);
     }
+    // Authoritative finite manifest in presentation/world coordinates, not
+    // inferred from residency. Bounds must cover all possible shadow geometry
+    // of the cell at the supplied soil revision, including unloaded edits.
+    struct SunVsmStreamCell {
+        world::Cell cell;
+        render::SunVsmWorldBounds bounds;
+    };
+    bool appendSunVsmStreamedBounds(render::SunVsmEnvelopeBuilder& envelope,
+            std::span<const SunVsmStreamCell> manifest,uint64_t soil,
+            TerrainPatchRenderOriginCm origin={})const{
+        if(manifest.empty()||manifest.size()>65536||soil!=earth_.revision()||
+           !pending_.empty()||!deferred_.empty()||surfaceEpoch_||!surfaceGroupReady()||
+           grass_||grassRhi_.residentPatches()!=0)return envelope.reject();
+        auto resident=residents_.begin();
+        size_t missing=0;
+        for(size_t i=0;i<manifest.size();++i){
+            const auto& entry=manifest[i];
+            if(entry.cell.y!=0||!entry.bounds.valid()||
+               (i&&!(manifest[i-1].cell<entry.cell)))return envelope.reject();
+            if(resident!=residents_.end()&&resident->first<entry.cell)return envelope.reject();
+            if(resident!=residents_.end()&&resident->first==entry.cell){
+                render::SunVsmEnvelopeBuilder actual;
+                render::SunVsmWorldBounds box;
+                if(resident->second.cell()!=entry.cell||
+                   !resident->second.appendSunVsmBounds(actual,origin)||!actual.finish(box)||
+                   box.lo.x<entry.bounds.lo.x||box.lo.y<entry.bounds.lo.y||box.lo.z<entry.bounds.lo.z||
+                   box.hi.x>entry.bounds.hi.x||box.hi.y>entry.bounds.hi.y||box.hi.z>entry.bounds.hi.z)
+                    return envelope.reject();
+                ++resident;
+            }else if(++missing>256)return envelope.reject();
+            if(!envelope.append(entry.bounds))return envelope.reject();
+        }
+        return resident==residents_.end()||envelope.reject();
+    }
+    // Same owner barrier, manifest, origin and revisions as preflight.
+    // Unknown or stale coverage refuses VSM without suppressing ordinary draws.
+    void drawSunVsmStreamed(render::Renderer3D& renderer,
+            std::span<const SunVsmStreamCell> manifest,uint64_t soil,uint64_t publication,
+            TerrainPatchRenderOriginCm origin={})const{
+        if(renderer.wantsSunVsmCasterSources()){
+            render::SunVsmEnvelopeBuilder proof;
+            if(!publication||publication!=lumaPresentationRevision_||
+               !appendSunVsmStreamedBounds(proof,manifest,soil,origin)){
+                renderer.rejectSunVsmCasterSource();
+            }else{
+                for(const auto& entry:manifest){
+                    if(residents_.find(entry.cell)==residents_.end()&&
+                       !renderer.excludeSunVsmCasterSource(entry.bounds.lo,entry.bounds.hi)){
+                        renderer.rejectSunVsmCasterSource();
+                        break;
+                    }
+                }
+            }
+        }
+        submitResidentTerrain(renderer,origin,true);
+    }
     // includeGrass=false only for the mixed host which already submitted it.
     void draw(render::Renderer3D& renderer,
               TerrainPatchRenderOriginCm origin={},bool includeGrass=true) const {
