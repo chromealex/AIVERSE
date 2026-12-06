@@ -1643,7 +1643,7 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d) {
             record.geometryRevision=m->geometryRevision;record.materialRevision=m->materialRevision;
             record.instance=d.persistentId;record.node=uint32_t(n);record.primitive=uint32_t(i);
             record.layout=SunVsmCasterLayout::Model;record.doubleSided=mat.doubleSided;
-            record.staticCaster=(d.flags&kDrawStatic)!=0;
+            record.staticCaster=d.sunVsmStaticCaster||(d.flags&kDrawStatic)!=0;
             if(masked){
                 // Reuse ordinary phase-0 shader permutation and U2 pack.
                 // No retained Model/Material pointer in either roster snapshot.
