@@ -25,6 +25,12 @@ int main() {
     check(editDecimal(-0.0,false)==std::optional<std::string>("0"),"negative zero");
     check(editDecimal(2.0,false)==std::optional<std::string>("2"),"trailing zeros");
     check(editDecimal(7,true)==std::optional<std::string>("7"),"integer");
+    check(editDecimal(-7,true)==std::optional<std::string>("-7"),"negative integer");
+    check(editDecimal(-2.25,false)==std::optional<std::string>("-2.25"),"negative decimal");
+    check(editDecimal(1.23456,false)==std::optional<std::string>("1.2346"),"four digits, rounded");
+    check(editDecimal(0.05,false)==std::optional<std::string>("0.05"),"leading fraction zero");
+    check(editDecimal(-0.00001,false)==std::optional<std::string>("0"),"rounds to zero without sign");
+    check(editDecimal(1.0e9,false)==std::optional<std::string>("1000000000"),"largest magnitude");
     check(!editDecimal(7.5,true),"fractional integer refused");
     check(!editDecimal(1e12,false)&&!editDecimal(std::nan(""),false),"range/NaN refused");
 

@@ -7,9 +7,9 @@
 // mutates the simulation itself: the existing LivePatch session, verifier
 // and owner adapters apply and roll back edits at the paused barrier.
 #include <array>
-#include <charconv>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <optional>
 #include <span>
 #include <string>
@@ -56,15 +56,18 @@ inline std::optional<std::string> entityTarget(std::uint64_t packed) {
 inline std::optional<std::string> editDecimal(double v,bool integer) {
     if(!std::isfinite(v)||std::fabs(v)>1.0e9)return {};
     if(integer&&v!=std::floor(v))return {};
+    if(integer)return std::to_string(std::int64_t(v));
+    // snprintf, not std::to_chars for double: that is unavailable before
+    // macOS 13.3 / iOS 16.3, below the presets' deployment targets. The
+    // locale's decimal point is dropped and '.' written instead.
     std::array<char,48> buf{};
-    const auto r=integer?std::to_chars(buf.data(),buf.data()+buf.size(),std::int64_t(v)):
-        std::to_chars(buf.data(),buf.data()+buf.size(),v,std::chars_format::fixed,4);
-    if(r.ec!=std::errc{})return {};
-    std::string s(buf.data(),r.ptr);
-    if(!integer) {
-        while(!s.empty()&&s.back()=='0')s.pop_back();
-        if(!s.empty()&&s.back()=='.')s.pop_back();
-    }
+    const int n=std::snprintf(buf.data(),buf.size(),"%.4f",v);
+    if(n<6||n>=int(buf.size()))return {};
+    std::string s(buf.data(),buf.data()+n-4);
+    while(!s.empty()&&(s.back()<'0'||s.back()>'9'))s.pop_back();
+    std::string frac(buf.data()+n-4,buf.data()+n);
+    while(!frac.empty()&&frac.back()=='0')frac.pop_back();
+    if(!frac.empty())s+="."+frac;
     if(s=="-0")s="0";
     return s;
 }
