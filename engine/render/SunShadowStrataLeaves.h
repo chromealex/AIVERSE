@@ -8,12 +8,19 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <memory>
 #include <vector>
 
 namespace aiverse::render {
 struct SunVsmStrataLeaf {
     uint32_t firstIndex=0,indexCount=0; // relative to primitive sidecar
     SunVsmWorldBounds local{};
+};
+struct SunVsmStrataBinding {
+    gfx::BufferHandle index{};
+    uint32_t firstIndex=0;
+    std::shared_ptr<const std::vector<SunVsmStrataLeaf>> leaves;
+    bool valid()const{return index.valid()&&leaves&&!leaves->empty();}
 };
 inline constexpr size_t kSunVsmMaxStrataLeaves=4096;
 inline constexpr size_t kSunVsmMaxStrataProofIndices=3u*1024u*1024u;
