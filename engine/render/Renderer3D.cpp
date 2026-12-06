@@ -887,7 +887,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;sunVsmSplitRequested_=false;sunVsmPageJobs_=kSunVsmMaxPageJobs;
     localVsmFeedbackEpoch_=0;localVsmFeedbackPrepared_=false;localVsmFaceBudget_=16;
     localVsmCasterRequested_=localVsmOnly_=false;localVsmLumaSources_.reset();
-    if(localVsmCasterPages_)localVsmCasterPages_->begin();
+    if(localVsmCasterPages_)localVsmCasterPages_->suspend();
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};
     if(sunVsmCasterPages_)sunVsmCasterPages_->suspend();
     opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_={};
@@ -1057,7 +1057,7 @@ bool Renderer3D::requestSunVsmCasterPages(uint64_t epoch,uint64_t alphaEpoch,boo
     const SunVsmWorldBounds envelope{source.lo,source.hi};
     if(!envelope.valid())return false;
     sunVsmSourceBounds_=source;
-    if(!sunVsmCasterPages_)sunVsmCasterPages_=std::make_shared<SunVsmCasterPages>();
+    if(!sunVsmCasterPages_)sunVsmCasterPages_=std::make_shared<SunVsmCasterPages>(vsmDirectionalPhysicalPages_);
     sunVsmCasterPages_->begin();
     sunVsmCasterRequested_=sunVsmCasterCollecting_=true;sunVsmCasterEpoch_=epoch;sunVsmAlphaEpoch_=alphaEpoch;sunVsmSplitRequested_=split;
     sunVsmPageJobs_=clampSunVsmPageJobs(pageJobs);
@@ -1065,6 +1065,13 @@ bool Renderer3D::requestSunVsmCasterPages(uint64_t epoch,uint64_t alphaEpoch,boo
     return true;
 }
 
+bool Renderer3D::configureVirtualShadowPagePools(int totalPages,int directionalPerDomain,int localPages){
+    if(sunVsmCasterPages_||localVsmCasterPages_)return false;
+    const VirtualShadowPoolBudget budget{totalPages,directionalPerDomain,localPages};
+    if(!budget.valid())return false;
+    vsmDirectionalPhysicalPages_=directionalPerDomain;vsmLocalPhysicalPages_=localPages;
+    return true;
+}
 bool Renderer3D::requestLocalVsmCasterPages(uint64_t epoch,uint64_t alphaEpoch,
         size_t faceBudget,int totalPageJobs){
     if(!epoch||!faceBudget||localVsmCasterRequested_||modelDrawInvocation_||
@@ -1342,7 +1349,7 @@ void Renderer3D::renderSunVsmCasterPages() {
         if(sunVsmSplitRequested_&&st.dynamicDepth.frameFence==fence)spent+=st.dynamicDepth.jobsScheduled;
     }
     if(local){
-        if(!localVsmCasterPages_)localVsmCasterPages_=std::make_shared<LocalVsmCasterPages>();
+        if(!localVsmCasterPages_)localVsmCasterPages_=std::make_shared<LocalVsmCasterPages>(vsmLocalPhysicalPages_);
         localVsmCasterPages_->update(*dev_,localVsmRegistry_->projections(),
             roster.draws(),roster.excludedWorldBounds(),
             {sunVsmSourceBounds_.lo,sunVsmSourceBounds_.hi},sunVsmCasterEpoch_,
