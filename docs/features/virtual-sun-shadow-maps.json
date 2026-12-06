@@ -17,6 +17,7 @@
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-07.md",
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-08.md",
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-09.md",
+    "docs/agent-handoffs/virtual-sun-shadow-maps-stage-10.md",
     "docs/agents/feature-policy.json",
     "docs/agents/lighting.md",
     "docs/devlog/systems.json",
@@ -63,7 +64,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stages 1-8 source: stable clipmaps, atlas, resolved receiver feedback, certified rigid caster pages, shared PCF and opt-in native primary colour consumer for immediate meshes and plain direct opaque models. Conventional PSO retained on unsupported/failed optional source. Production settings, general caster support, dynamic overlay, governor and acceptance pending. Compilation NOT RUN. Stage 9 source adds bounded per-filter page translation cache and float precision refusal; no production activation.",
+      "note": "Stages 1-8 source: stable clipmaps, atlas, resolved receiver feedback, certified rigid caster pages, shared PCF and opt-in native primary colour consumer for immediate meshes and plain direct opaque models. Conventional PSO retained on unsupported/failed optional source. Production settings, general caster support, dynamic overlay, governor and acceptance pending. Compilation NOT RUN. Stage 9 source adds bounded per-filter page translation cache and float precision refusal; no production activation. Stage 10 in progress: explicit alpha-resource certificate and ordinary rigid model shadow pipeline reuse.",
       "evidence": []
     },
     "architecture": {
