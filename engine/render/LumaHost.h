@@ -131,7 +131,7 @@ struct LumaHost {
             // Dynamic sources must supply their own lifetime; never infer it
             // from a particle index. World epoch distinguishes scene reloads.
             light.virtualShadowLifetime=point.virtualShadowLifetime;
-            if(localShadows.admitted()&&shadowModeWantsMap(light.shadowMode)&&
+            if(localShadows.certified&&shadowModeWantsMap(light.shadowMode)&&
                !light.virtualShadowLifetime)light.virtualShadowLifetime=1;
             next.push_back(light);
         }
@@ -226,12 +226,19 @@ struct LumaHost {
     // Host calls after beginScene and before any geometry, only with a
     // verified complete matching raster/BVH domain (author setting alone
     // never certifies it). This runtime does not infer caster completeness.
+    bool localShadowRequested()const{
+        return localShadows.wantsMaps()||std::any_of(sources.lights().begin(),sources.lights().end(),[](const auto& light){
+            return light.castsShadows&&(light.kind==LumaLightKind::Point||light.kind==LumaLightKind::Spot)&&
+                (light.shadowMode==ShadowVisibilityMode::Hybrid||light.shadowMode==ShadowVisibilityMode::VirtualShadowMaps||
+                 (light.shadowMode==ShadowVisibilityMode::Auto&&light.virtualShadowLifetime));
+        });
+    }
     bool requestLocalShadows(Renderer3D& renderer,const SunVsmWorldBounds& envelope,
             uint64_t worldEpoch,bool matchingCasterDomain){
         localShadowReason="rayTraced";
-        if(!localShadows.wantsMaps())return false;
+        if(!localShadowRequested())return false;
         localShadowReason="uncertified";
-        if(!localShadows.admitted()||!matchingCasterDomain||hasRegion||!envelope.valid())return false;
+        if(!localShadows.certified||!matchingCasterDomain||hasRegion||!envelope.valid())return false;
         localShadowReason="unpublished";
         if(!enabled||!published||dynamicDirty||!pipeline||!worldEpoch||
            pipeline->screen().sourceRevision()!=sources.revision()||
