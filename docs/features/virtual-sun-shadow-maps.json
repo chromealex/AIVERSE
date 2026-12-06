@@ -77,7 +77,7 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "Existing aiverse-lighting skill documents cascade authoring and stage 6 native diagnostic source contract. Catalog checks NOT RUN.",
+      "note": "Existing aiverse-lighting skill documents cascade and explicit stage 8 native reference colour contract; catalog NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -107,7 +107,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Diagnostic fixed 1024-page atlas and 32-page per-frame budget; 64MiB estimated depth, 512KiB page table, fixed 1080p feedback targets. Caster cap 65536, local invalidation cap 256. No production sizing or performance evidence. Stage 7 reference shader evaluates conventional cascade before virtual filter; actual runtime activation and optimized fallback are pending.",
+      "note": "Diagnostic fixed 1024-page atlas and 32-page per-frame budget; 64MiB estimated depth, 512KiB page table, fixed 1080p feedback targets. Caster cap 65536, local invalidation cap 256. No production sizing or performance evidence. Stage 7 reference shader evaluates conventional cascade before virtual filter; actual runtime activation and optimized fallback are pending. Stage 8 explicit direct colour reference keeps both conventional maps and conventional filter cost. Production GPU timing, bounded feedback optimization and QualityGovernor pending.",
       "evidence": []
     },
     "platforms": {
@@ -137,7 +137,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Initial delivery record and stage 1-7 handoffs committed; full feature evidence pending.",
+      "note": "Initial delivery record and stage 1-8 handoffs committed; full feature evidence pending.",
       "evidence": []
     },
     "documentation": {

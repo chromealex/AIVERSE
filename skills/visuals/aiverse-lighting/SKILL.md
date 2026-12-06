@@ -286,3 +286,7 @@ manifest for remaining work.
 ### Native VSM caster diagnostic (in progress)
 
 `Renderer3D::requestSunVsmCasterPages(certifiedWorldEpoch)` is a development-only reference path. Call after beginScene and setting complete finite scene shadow bounds, before any draw submissions. The host must submit all relevant casters, even offscreen, and guarantee exact geometry revisions and immutable immediate mesh buffers within the epoch. Do not use the legacy shadow bounds as proof of coverage. Only certified rigid opaque source geometry is admitted; unsupported source refuses the view. The atlas and feedback stats may be read natively; there is no production sampling or project VSM switch yet. Use the stage 06 handoff and native/CPU CTests for verification, not a feature-complete claim.
+
+### Native VSM reference colour path (in progress)
+
+The development-only `Renderer3D::requestSunVsmLighting(certifiedWorldEpoch)` uses the same complete source certificate as the depth-only diagnostic, with explicit High/native/direct draw policy and ordinary resolved PRISMA primary view. It must be called before submissions; do not infer coverage from a camera-filtered draw list. Optional lit/model shaders use current-fence depth/table at 25/26; unsupported or failed variants retain conventional shadows. No default activation or game.json VSM key yet. `sunVsmLightingStats()` counts checked VSM draws, not pixels. Stage 08 handoff describes admission, reference cost and unrun native tests.

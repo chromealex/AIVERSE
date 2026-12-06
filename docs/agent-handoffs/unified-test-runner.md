@@ -264,3 +264,7 @@ At `d28c818fccfa996df4b339749544e7263bfa8332`, register `sun_vsm_caster_roster` 
 ### Virtual sun shadow maps — stage 07 (2026-12-06)
 
 At `5113b099a7d0bf19b819eb3015101130d7ec5b44`, add `sun_vsm_sampling` and extend `sun_shadow_slope_glsl` plus native `sun_vsm_depth_atlas_metal/vulkan` with actual virtual filter probe and asynchronous RGBA8 comparison. No build or execution in API-only session; **NOT RUN**. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-07.md`.
+
+### Virtual sun shadow maps — stage 08 (2026-12-06)
+
+At `76b481411dccc7e5f8ddd59946f366183e07eebc`, extend `sun_vsm_renderer_casters_metal/vulkan` with checked native lit/model VSM colour admission, output RGBA8 A/B and byte-identical unsupported-alpha conventional fallback. Small 512 reference map is fixture-only. All tests/build/Metal acceptance **NOT RUN**. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-08.md`.
