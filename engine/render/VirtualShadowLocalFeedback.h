@@ -55,7 +55,7 @@ inline void localShadowExpandRequests(std::span<const gfx::VirtualTextureVisible
                 const int face=localShadowPointFace(ray);
                 for(size_t layer=0;layer<current.frame.maps.size();++layer){
                     const auto& id=current.frame.maps[layer];
-                    if(!id.valid()||id.light!=p.map.light||id.lifetime!=p.map.lifetime||
+                    if(!id.valid()||id.owner!=p.map.owner||id.light!=p.map.light||id.lifetime!=p.map.lifetime||
                        id.kind!=VirtualShadowLightKind::Point||id.face!=face)continue;
                     const auto& dst=current.projections[layer];
                     const float z=dot(dst.forward,ray);
