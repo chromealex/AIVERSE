@@ -16,12 +16,12 @@ static uint64_t digest(std::span<const uint32_t> ids){
 }
 int main(){
     constexpr uint32_t queryCount=32,repeats=5;
-    std::cout<<"count,layout,flat_batch_us,compact_batch_us,compact_cold_build_us,node_bytes,entry_bytes\n";
+    std::cout<<"count,layout,flat_batch_us,compact_batch_us,compact_cold_build_us,node_bytes,entry_bytes,selected\n";
     for(uint32_t count:{1024u,16384u,65536u}){
         for(uint64_t layout:{1u,2u}){
             std::vector<GpuBounds> rows(count);
             uint32_t seed=1234567;
-            auto random=[&](){seed=1664525u*seed+1013904223u;return seed;};
+            auto random=[&](){seed^=seed<<13u;seed^=seed>>17u;seed^=seed<<5u;return seed;};
             for(auto& b:rows){
                 for(size_t a=0;a<3;++a){
                     float x=float(random()%100000u)*.1f-5000.f;
@@ -45,7 +45,7 @@ int main(){
             SpatialWorkload workload{1,layout,count,0,queryCount,SpatialSemantics::FloatAabb,
                                      SpatialResidency::Cpu,SpatialResidency::Cpu,false};
             size_t nodeBytes=0,entryBytes=0;
-            uint64_t checksum=0;
+            uint64_t checksum=1469598103934665603ull;
             for(uint32_t sample=0;sample<=repeats;++sample){
                 auto start=Clock::now();
                 const auto tree=buildGpuQuantizedBvh(rows,8,{64,16});
@@ -65,7 +65,7 @@ int main(){
                 if(flat!=reference||compact!=reference){
                     std::cerr<<"SPATIUM benchmark parity failure\n";return 1;
                 }
-                for(const auto& ids:compact)checksum^=digest(ids);
+                for(const auto& ids:compact){checksum^=digest(ids);checksum*=1099511628211ull;}
                 if(!sample)continue;
                 flatTimes.push_back(flatUs);treeTimes.push_back(treeUs);buildTimes.push_back(build);
                 if(!calibration.record(workload,SpatialBackend::CpuPresentationFlat,
@@ -73,9 +73,23 @@ int main(){
                    !calibration.record(workload,SpatialBackend::CpuCompact,
                     SpatialMeasurement::CpuWall,{0,0,treeUs,0,0,0,build},sample))return 2;
             }
+            // Isolated presentation decision with no finite memory/work cap.
+            // Unknown peak allocation/work is represented by UINT64_MAX,
+            // not by pretending the logical node/entry payload is peak usage.
+            const std::array candidates{
+                SpatialCandidate{SpatialBackend::CpuPresentationFlat,true,true,true,UINT64_MAX,0,UINT64_MAX},
+                SpatialCandidate{SpatialBackend::CpuCompact,true,true,true,UINT64_MAX,0,UINT64_MAX}};
+            SpatialRoutePolicy policy{};
+            policy.fallback=SpatialBackend::CpuPresentationFlat;
+            policy.maxCpuBytes=policy.maxWork=UINT64_MAX;
+            policy.minDwell=0;
+            const auto route=chooseSpatialRoute(workload,candidates,calibration,policy,
+                SpatialBackend::CpuPresentationFlat,repeats,0);
+            if(!route.valid())return 4;
+            const auto selected=route.backend==SpatialBackend::CpuCompact?"compact":"flat";
             const auto median=[](std::vector<double>& v){std::sort(v.begin(),v.end());return v[v.size()/2];};
             std::cout<<count<<','<<layout<<','<<median(flatTimes)<<','<<median(treeTimes)<<','
-                     <<median(buildTimes)<<','<<nodeBytes<<','<<entryBytes<<" checksum="<<checksum<<'\n';
+                     <<median(buildTimes)<<','<<nodeBytes<<','<<entryBytes<<','<<selected<<" checksum="<<checksum<<'\n';
             if(!calibration.find(workload,SpatialBackend::CpuCompact,repeats,3,100))return 3;
         }
     }
