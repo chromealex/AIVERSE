@@ -362,3 +362,8 @@ Owner requested genre- and light-independent VSM. `VirtualShadowPageCache<Policy
 ### Local VSM perspective raster (Stage 36)
 
 `VirtualShadowLocalProjection.h` defines spot and point-face perspective transforms, canonical Y-up UV, face order +X/-X/+Y/-Y/+Z/-Z, depth-preserving page crop, receiver coordinates and conservative caster bounds (full map on near-plane crossing). `LocalShadowRasterBank` routes a complete host-certified caster list through the common GPU atlas, with checked depth callback and projection revision validation. Local lights in a bank share physical pages. Local receiver shader, automatic light registration, conventional fallback binding in Renderer3D and global budget arbitration remain pending. Native tests added but not executed.
+
+
+### Local VSM sampling (Stage 37)
+
+`VirtualShadowLocalSampling.h` packs the current non-split binding and same certified projection set used for raster into a 416-byte per-light ABI. `VirtualShadowLocalSamplingShaders.h` shares GLSL/MSL weighted 4x4 PCF over exact page-table entries. Point filtering requires six consistent faces and remaps taps across cube seams with perspective depth at the receiver radial distance; no area-light soft-shadow claim. Negative visibility means fallback for the complete filter, never unoccluded light. Spot map-edge taps also decline. Native spot probe and CPU cube seam fixtures added, not run. Actual Renderer3D light/receiver activation and local feedback remain pending.
