@@ -454,3 +454,7 @@ Keep separate per-stage handoffs and distinguish visual geometry from physics.
 - Handoff `docs/handoffs/museum-trees2-2026-11-30.md`; test `terraweave_tree_life`.
 - Hosts that borrow exported materials for a life model must clear `vertexOcclusion`/`backOcclusion`
   (COLOR_0 is the age tint, not baked AO). `walk.pitchDegrees` sets the initial walk look pitch.
+
+### VSM stage 18 — finite mutable resident terrain reference
+
+The existing TerrainPatchResident publication owns a VSM-only monotonic nonreused geometry generation on each successful actual GPU model replacement. No new terrain generator, collider publisher, authoritative state or texture owner. TerrainMutationCoordinator can append complete finite authored cell bounds and submit the same committed terrain via drawSunVsmFinite after its normal owner barrier; expected cells must come from the complete authored domain, not current residency. Stale publication, pending/deferred edit, missing cell, derived surface/grass or invalid bounds refuse the VSM view, preserving ordinary terrain. Use a stable world envelope; only changed tile caster records differ when edits publish before the next certified view. Partial streaming and GameClient/Studio are not enabled. See docs/agent-handoffs/virtual-sun-shadow-maps-stage-18.md; native tests NOT RUN.
