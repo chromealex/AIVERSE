@@ -88,7 +88,9 @@ int main() {
 
     HistoryEntry lua;lua.id="00000000000000000000000000000002";lua.domain=EditDomain::Logic;lua.language="lua";
     lua.target="script:ai";
-    check(!h.add(lua),"logic edit needs offered forms");
+    HistoryEntry direct;direct.id="direct";direct.domain=EditDomain::Logic;
+    check(h.add(direct),"desktop logic without choices");
+    check(!h.choose(direct.id,LogicOption::RebuildSameTick),"no unoffered choice");
     lua.options=std::uint8_t(LogicOption::LuaPreviewNow)|std::uint8_t(LogicOption::RebuildSameTick);
     check(h.add(lua)&&!h.find(lua.id)->persist,"gameplay Lua never persisted");
     check(h.choose(lua.id,LogicOption::LuaPreviewNow)&&!h.choose(lua.id,LogicOption::RebuildSameTick),"one choice");
@@ -111,6 +113,12 @@ int main() {
     check(line.find("applied live (module v4)")!=std::string::npos&&
           line.find("Lua/C++ parity: 1 difference(s)")!=std::string::npos&&
           line.find("C++ takes effect in the next build")!=std::string::npos,"logic line");
+
+    HistoryEntry relaunch;relaunch.id="relaunch";relaunch.domain=EditDomain::Logic;
+    relaunch.options=std::uint8_t(LogicOption::RebuildSameTick);
+    check(h.add(relaunch)&&!h.outcome(relaunch.id,EditOutcome::RelaunchRequested),"relaunch needs explicit choice");
+    check(h.choose(relaunch.id,LogicOption::RebuildSameTick)&&h.outcome(relaunch.id,EditOutcome::RelaunchRequested),"record relaunch request");
+    check(!h.outcome(relaunch.id,EditOutcome::Accepted)&&historyLine(*h.find(relaunch.id)).find("relaunch requested")!=std::string::npos,"request is not acceptance");
 
     HistoryEntry ui;ui.id="00000000000000000000000000000004";ui.domain=EditDomain::UiScript;ui.language="lua";
     ui.target="ui:hud";
