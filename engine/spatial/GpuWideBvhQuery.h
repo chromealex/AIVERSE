@@ -1,5 +1,5 @@
 #pragma once
-#include "GpuWideBvhTypes.h"
+#include "GpuQuantizedBvhTypes.h"
 #include "GpuGridQuery.h"
 
 namespace aiverse::spatial {
@@ -26,17 +26,55 @@ bool validNode(WideNode n,uint at,uint end,uint entries) {
 }
 )S";
 
-inline std::string metalSource() {
+inline constexpr char kPlainStorage[]=R"S(
+#define STORAGE_NODE WideNode
+#define READ_ROOT(n) (n)
+#define READ_NODE(n,frame) (n)
+)S";
+inline constexpr char kQuantizedStorage[]=R"S(
+struct PackedNode { uvec4 a,b; };
+WideNode decodeRoot(PackedNode n) {
+    WideNode root;
+    root.bounds.lo=vec4(uintBitsToFloat(n.a.x),uintBitsToFloat(n.a.y),uintBitsToFloat(n.a.z),0.0f);
+    root.bounds.hi=vec4(uintBitsToFloat(n.a.w),uintBitsToFloat(n.b.x),uintBitsToFloat(n.b.y),0.0f);
+    root.info=uvec4(n.b.z,0u,n.b.w,0u);
+    return root;
+}
+WideNode decodeNode(PackedNode n,Bounds frame) {
+    WideNode outNode;
+    outNode.info=n.b;
+    outNode.bounds.lo=vec4(0.0f);
+    outNode.bounds.hi=vec4(0.0f);
+    if(outNode.info.w!=0u)return outNode;
+    if(!validBounds(frame)){outNode.info.w=1u;return outNode;}
+    for(uint a=0u;a<3u;++a){
+        uint low=n.a[a]&65535u,high=n.a[a]>>16u;
+        if(low>high){outNode.info.w=1u;return outNode;}
+        float lo=frame.lo[a],hi=frame.hi[a],extent=hi-lo;
+        float pad=(abs(lo)+abs(hi)+abs(extent))*2e-6f+1e-30f;
+        outNode.bounds.lo[a]=lo+extent*(float(low)*(1.0f/65535.0f))-pad;
+        outNode.bounds.hi[a]=lo+extent*(float(high)*(1.0f/65535.0f))+pad;
+    }
+    return outNode;
+}
+#define STORAGE_NODE PackedNode
+#define READ_ROOT(n) decodeRoot(n)
+#define READ_NODE(n,frame) decodeNode(n,frame)
+)S";
+
+inline std::string metalSource(bool quantized=false) {
     return std::string(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec4 float4
 #define uvec4 uint4
 #define floatBitsToUint as_type<uint>
+#define uintBitsToFloat as_type<float>
 struct Bounds { float4 lo,hi; };
 struct Params { float4 lo,hi; float4 planes[6]; uint4 info; };
-)S")+gpu_query_detail::kPredicate+gpu_grid_detail::kBlockPredicate+kTraversal+R"S(
+)S")+gpu_query_detail::kPredicate+gpu_grid_detail::kBlockPredicate+kTraversal+
+        (quantized?kQuantizedStorage:kPlainStorage)+R"S(
 struct WideParams { Params query; uint4 tree; };
-kernel void cs_main(device const WideNode* nodes [[buffer(0)]],
+kernel void cs_main(device const STORAGE_NODE* nodes [[buffer(0)]],
                     device const GridEntry* entries [[buffer(1)]],
                     device uint* indices [[buffer(2)]],
                     device atomic_uint* counters [[buffer(3)]],
@@ -44,13 +82,13 @@ kernel void cs_main(device const WideNode* nodes [[buffer(0)]],
                     uint r [[thread_position_in_grid]]) {
     if(r>=args.tree.y)return;
     const Params p=args.query;
-    const WideNode root=nodes[r];
+    const WideNode root=READ_ROOT(nodes[r]);
     if(!validRoot(root,args.tree)){
         atomic_fetch_or_explicit(counters+2,1u,memory_order_relaxed);return;
     }
     uint at=root.info.x,end=root.info.z;
     for(uint step=0u;step<127u && at<end;++step) {
-        const WideNode n=nodes[at];
+        const WideNode n=READ_NODE(nodes[at],root.bounds);
         if(!validNode(n,at,end,p.info.x)){
             atomic_fetch_or_explicit(counters+2,1u,memory_order_relaxed);return;
         }
@@ -76,13 +114,14 @@ kernel void cs_main(device const WideNode* nodes [[buffer(0)]],
 )S";
 }
 
-inline std::string glslSource() {
+inline std::string glslSource(bool quantized=false) {
     return std::string(R"S(#version 450
 layout(local_size_x=64) in;
 struct Bounds { vec4 lo,hi; };
 struct Params { vec4 lo,hi; vec4 planes[6]; uvec4 info; };
-)S")+gpu_query_detail::kPredicate+gpu_grid_detail::kBlockPredicate+kTraversal+R"S(
-layout(std430,binding=0) readonly buffer Nodes { WideNode nodes[]; };
+)S")+gpu_query_detail::kPredicate+gpu_grid_detail::kBlockPredicate+kTraversal+
+        (quantized?kQuantizedStorage:kPlainStorage)+R"S(
+layout(std430,binding=0) readonly buffer Nodes { STORAGE_NODE nodes[]; };
 layout(std430,binding=1) readonly buffer Entries { GridEntry entries[]; };
 layout(std430,binding=2) writeonly buffer Indices { uint indices[]; };
 layout(std430,binding=3) buffer Counters { uint counters[]; };
@@ -90,11 +129,11 @@ layout(std140,binding=8) uniform WideParams { Params p; uvec4 tree; };
 void main() {
     uint r=gl_GlobalInvocationID.x;
     if(r>=tree.y)return;
-    WideNode root=nodes[r];
+    WideNode root=READ_ROOT(nodes[r]);
     if(!validRoot(root,tree)){atomicOr(counters[2],1u);return;}
     uint at=root.info.x,end=root.info.z;
     for(uint step=0u;step<127u && at<end;++step) {
-        WideNode n=nodes[at];
+        WideNode n=READ_NODE(nodes[at],root.bounds);
         if(!validNode(n,at,end,p.info.x)){atomicOr(counters[2],1u);return;}
         if(!wideVisible(n,p)){at=n.info.z;continue;}
         if(n.info.y==0u){++at;continue;}
@@ -124,11 +163,12 @@ void main() {
 struct GpuWideBuffers {
     gfx::BufferHandle nodes{},entries{},indices{},counters{};
 };
-class GpuWideBvhQuery {
+template<bool Quantized=false>
+class BasicGpuWideBvhQuery {
 public:
-    GpuWideBvhQuery()=default;
-    GpuWideBvhQuery(const GpuWideBvhQuery&)=delete;
-    GpuWideBvhQuery& operator=(const GpuWideBvhQuery&)=delete;
+    BasicGpuWideBvhQuery()=default;
+    BasicGpuWideBvhQuery(const BasicGpuWideBvhQuery&)=delete;
+    BasicGpuWideBvhQuery& operator=(const BasicGpuWideBvhQuery&)=delete;
     static bool supported(const gfx::Device& d){return GpuGridQuery::supported(d);}
     bool initialize(gfx::Device& d) {
         if((owner_&&owner_!=&d)||!supported(d))return false;
@@ -136,9 +176,9 @@ public:
         owner_=&d;
         reset_=gpu_query_detail::createKernel(d,gpu_query_detail::kResetMsl,
             gpu_query_detail::kResetGlsl,"SPATIUM wide BVH reset",1u);
-        const auto m=gpu_wide_detail::metalSource(),g=gpu_wide_detail::glslSource();
+        const auto m=gpu_wide_detail::metalSource(Quantized),g=gpu_wide_detail::glslSource(Quantized);
         query_=gpu_query_detail::createKernel(d,m.c_str(),g.c_str(),
-            "SPATIUM wide BVH traversal",15u);
+            Quantized?"SPATIUM quantized wide BVH traversal":"SPATIUM wide BVH traversal",15u);
         if(!reset_.valid()||!query_.valid()){shutdown(d);return false;}
         return true;
     }
@@ -154,7 +194,7 @@ public:
             const gfx::BufferHandle h[]={b.nodes,b.entries,b.indices,b.counters};
             for(size_t i=0;i<4;++i)
                 for(size_t j=0;j<i;++j)if(h[i]==h[j])return false;
-            if(!gpu_query_detail::bufferFits(d,b.nodes,nodes*sizeof(GpuWideNode))||
+            if(!gpu_query_detail::bufferFits(d,b.nodes,nodes*(Quantized?sizeof(GpuQuantizedNode):sizeof(GpuWideNode)))||
                !gpu_query_detail::bufferFits(d,b.entries,count*sizeof(GpuGridEntry))||
                !gpu_query_detail::bufferFits(d,b.indices,count*sizeof(uint32_t)))return false;
         }
@@ -186,5 +226,8 @@ private:
     gfx::Device* owner_=nullptr;
     gfx::ComputeHandle reset_{},query_{};
 };
+
+using GpuWideBvhQuery=BasicGpuWideBvhQuery<false>;
+using GpuQuantizedBvhQuery=BasicGpuWideBvhQuery<true>;
 
 } // namespace aiverse::spatial
