@@ -388,6 +388,26 @@ struct Fixture {
         AIVERSE_TEST_CHECK(terrain->buildSunVsmStreamManifest(authored,generated,generatedSoil));
         AIVERSE_TEST_CHECK(generated.size()==2&&generatedSoil==terrain->soilRevision());
         const auto initialSamples=terrain->sunVsmManifestHeightSamples();
+        // Exercise the pure owner journal on a detached copy; the live
+        // terrain's GPU publication and authoritative soil stay unchanged.
+        auto journal=*terrainEarth;
+        const auto initialCursor=journal.mutationCursor();
+        const auto initialSnapshot=journal.snapshot();
+        journal.setHeight({8,8},100);
+        size_t dirtyRegions=0;
+        AIVERSE_TEST_CHECK(journal.visitMutationRegionsSince(initialCursor,
+            [&](const RectCm& dirty){
+                ++dirtyRegions;
+                AIVERSE_TEST_CHECK(dirty.minX==800&&dirty.minZ==800);
+            })&&dirtyRegions==1);
+        const auto editedCursor=journal.mutationCursor();
+        journal.setSnapshot(initialSnapshot);
+        AIVERSE_TEST_CHECK(journal.mutationCursor()!=editedCursor&&
+            !journal.visitMutationRegionsSince(editedCursor,[](const RectCm&){}));
+        const auto oldCursor=journal.mutationCursor();
+        for(int i=0;i<65;++i)journal.setHeight({8,8},i+1);
+        AIVERSE_TEST_CHECK(!journal.visitMutationRegionsSince(oldCursor,[](const RectCm&){}));
+
         AIVERSE_TEST_CHECK(initialSamples>0);
         AIVERSE_TEST_CHECK(terrain->buildSunVsmStreamManifest(authored,generated,generatedSoil));
         AIVERSE_TEST_CHECK(terrain->sunVsmManifestHeightSamples()==0);
