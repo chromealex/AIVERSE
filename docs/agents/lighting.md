@@ -372,3 +372,8 @@ Owner requested genre- and light-independent VSM. `VirtualShadowPageCache<Policy
 ### Local VSM feedback (Stage 38)
 
 `LocalShadowReceiverFeedback` owns a bounded 480x270 native VT feedback pass. Each sample reconstructs a receiver from stored scene depth and selects one of up to 16 registered projection layers via rotating multiplexing. Capture identity and exact projection matrix qualify requests; feedback expires after 16 fences. Ranked direct requests and conservative page halos include point-face edge neighbours. Discovery is approximate, not a coverage proof. Local raster bank can consume these requests via explicit host orchestration; Renderer3D activation and shared directional/local budget remain pending.
+
+
+### Local VSM registration (Stage 39)
+
+Opt in with a nonzero stable `PointLight::key` and `virtualShadowLifetime` (advance on key recycling), then call `Renderer3D::requestLocalVsmReceiverFeedback(worldEpoch, faceBudget)` after beginScene. The per-primary-view `VirtualShadowLightRegistry` ranks up to the existing 1024 submitted lights, selects at most 16 projection layers, preserves retained slots, changes revisions on exact projection edits or world replacement, rejects duplicate keys, and admits point cubes atomically. High-quality primary PRISMA views automatically prepare/capture local feedback. This is diagnostic discovery, not local depth raster or material activation. Legacy lights remain unchanged. Global allocation arbitration is pending; tests not run.
