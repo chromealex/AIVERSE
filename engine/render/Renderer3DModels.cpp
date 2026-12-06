@@ -1538,7 +1538,7 @@ bool Renderer3D::sunCasterVisible(const mat4& world, float3 mn, float3 mx) const
 }
 
 void Renderer3D::captureSunVsmModel(const ModelDraw& d) {
-    if(!sunVsmCasterRequested_||!sunVsmCasterPages_)return;
+    if(!sunVsmCasterCollecting_||!sunVsmCasterPages_)return;
     auto& roster=sunVsmCasterPages_->roster();
     if(roster.stats().refusal!=SunVsmCasterRefusal::None||
        !(d.layers&visibilityMask_)||(d.flags&(kDrawNoCastShadow|kDrawTransparent)))return;
@@ -1549,17 +1549,19 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d) {
     const auto* m=d.model;
     if(!m||!m->vb.valid()||!m->ib.valid()||!m->geometryRevision||!m->materialRevision||
        m->geometry||m->bspVisibility||d.vertexOverride.valid()||d.vertexOverrideCount||
-       d.baked||d.pose||d.useVertexParameters||d.maxVertexOffsetMetres!=0||
+       d.baked||d.useVertexParameters||d.maxVertexOffsetMetres!=0||
        d.gpuIndexed.valid()||!d.gpuIndexedPrimitives.empty()||!d.gpuShadowPrimitives.empty()||
        d.geometry.clusters||d.geometry.shadowClusters||d.hostSelectedRigidLod||d.lodLevel>0||
-       d.nodeMask||d.primitiveMaterialFilter>=0||d.materialMask||d.variant>=0||
-       d.materials||d.nodeMaterial||!m->materialTechniques.bySource.empty()){
+       (d.nodeMask&&(d.nodeMask->size()!=m->nodes.size()||d.persistentId||
+                     d.staticCache||(d.flags&kDrawStatic)))||
+       (d.variant<0&&!m->materialTechniques.bySource.empty())){
         roster.refuse(SunVsmCasterRefusal::UnsupportedGeometry);return;
     }
     // Original uploaded LOD0 nodes and primitives, not the camera-selected
     // ModelItems, shadow proxy batches, or a separately registered RT model.
     const auto& pose=d.nodeWorld?*d.nodeWorld:m->bindWorld;
     if(pose.size()!=m->nodes.size()||m->nodes.empty()||m->materials.empty()||
+       m->order.size()!=m->nodes.size()||
        m->gpuBaseVertex>uint32_t(std::numeric_limits<int32_t>::max())){
         roster.refuse(SunVsmCasterRefusal::Incomplete);return;
     }
@@ -1567,7 +1569,17 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d) {
     if(!dev_->bufferInfo(m->vb,vb)||!dev_->bufferInfo(m->ib,ib)){
         roster.refuse(SunVsmCasterRefusal::InvalidRange);return;
     }
-    for(size_t n=0;n<m->nodes.size();++n){
+    const auto& mats=d.materials&&d.materials->size()>=m->materials.size()?*d.materials:m->materials;
+    // Match the ordinary node/material routing exactly for rigid opaque
+    // primitives, including live overrides, authored variants and masks.
+    // The captured cull mode, existence and geometry are the complete
+    // opaque shadow state; RGB-only material changes need not dirty depth.
+    for(int nodeIndex:m->order){
+        if(nodeIndex<0||size_t(nodeIndex)>=m->nodes.size()){
+            roster.refuse(SunVsmCasterRefusal::InvalidRange);return;
+        }
+        const size_t n=size_t(nodeIndex);
+        if(d.nodeMask&&!(*d.nodeMask)[n])continue;
         const auto& node=m->nodes[n];
         if(node.mesh<0)continue;
         if(size_t(node.mesh)>=m->meshes.size()){
@@ -1577,11 +1589,19 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d) {
         const mat4 world=d.world*pose[n];
         for(size_t i=0;i<mesh.primitives.size();++i){
             const auto& prim=mesh.primitives[i];
-            if(!prim.indexCount)continue;
-            if(prim.material<0||size_t(prim.material)>=m->materials.size()){
+            if(!prim.indexCount||(d.primitiveMaterialFilter>=0&&prim.material!=d.primitiveMaterialFilter))continue;
+            if(d.materialMask&&(prim.material<0||size_t(prim.material)>=d.materialMask->size()||
+                               !(*d.materialMask)[size_t(prim.material)]))continue;
+            int material=prim.material;
+            if(d.variant>=0&&size_t(d.variant)<prim.variantMaterial.size()&&
+               prim.variantMaterial[size_t(d.variant)]>=0)
+                material=prim.variantMaterial[size_t(d.variant)];
+            if(d.nodeMaterial&&n<d.nodeMaterial->size()&&(*d.nodeMaterial)[n]>=0&& &mats==d.materials)
+                material=(*d.nodeMaterial)[n];
+            if(material<0||size_t(material)>=mats.size()){
                 roster.refuse(SunVsmCasterRefusal::InvalidRange);return;
             }
-            const auto& mat=m->materials[size_t(prim.material)];
+            const auto& mat=mats[size_t(material)];
             if(!mat.castShadow||mat.transparent||alphaBlended(mat.alpha))continue;
             if(mat.alpha!=AlphaMode::Opaque||mat.shaderGraph||
                (mat.macroParticleMix.material>=0&&mat.macroParticleMix.fraction>0)){
@@ -1616,7 +1636,7 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d) {
 void Renderer3D::drawModel(const ModelDraw& d) {
     // Opt-in source capture BEFORE wind/LOD/camera/shadow culling and
     // packet-cache reuse. It does not change ordinary rendering.
-    if(sunVsmCasterRequested_)captureSunVsmModel(d);
+    if(sunVsmCasterCollecting_)captureSunVsmModel(d);
     ProfileTimer timer(profiling_?&profile_.submitMs:nullptr);
     const Model* m = d.model;
     if (!m || !m->vb.valid() || m->nodes.empty()) return;

@@ -361,7 +361,7 @@ void Renderer3D::shutdown() {
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;
     if(sunVsmCasterPages_){sunVsmCasterPages_->releaseAfterIdle();sunVsmCasterPages_.reset();}
     for(auto& pipe:sunVsmRigidModelPipes_){if(pipe.valid())dev_->destroyPipeline(pipe);pipe={};}
-    sunVsmCasterRequested_=sunVsmCasterPipesAttempted_=false;sunVsmCasterEpoch_=0;
+    sunVsmCasterRequested_=sunVsmCasterCollecting_=sunVsmCasterPipesAttempted_=false;sunVsmCasterEpoch_=0;
     if(!macroTileScratch_.shutdown(*dev_))
         throw std::runtime_error("Renderer3D shutdown: MACRO tile scratch completion failed");
     macroReplayViewScheduler_.clear();
@@ -612,7 +612,7 @@ void Renderer3D::setPresentationTime(float seconds) {
 
 void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;
-    sunVsmCasterRequested_=false;sunVsmCasterEpoch_=0;
+    sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=0;
     if(sunVsmCasterPages_)sunVsmCasterPages_->begin();
     rippleSchedulerLoad_={};waterGovernorBudget_={};
     customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
@@ -857,7 +857,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
 }
 
 void Renderer3D::discardSceneSubmission() noexcept {
-    sunVsmCasterRequested_=false;sunVsmCasterEpoch_=0;
+    sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=0;
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;
     if(sunVsmCasterPages_)sunVsmCasterPages_->suspend();
     opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_={};
@@ -1016,12 +1016,13 @@ bool Renderer3D::requestSunVsmCasterPages(uint64_t epoch) {
     if(!epoch||!dev_||!dev_->supportsPersistentDepthAtlas()||
        !geometryMainView_||auxiliaryModelPass_||!hasShadowBounds_||
        quality_!=ShadowQuality::High||modelDrawInvocation_||!modelItems_.empty()||
-       !items_.empty()||!customShadow_.empty()||modelSubmissionMainEncoded_||
+       !items_.empty()||!customShadow_.empty()||!customOpaque_.empty()||modelSubmissionMainEncoded_||
        sunVsmCasterRequested_)return false;
-    if(!SunVsmWorldBounds{shadowBoundsMin_,shadowBoundsMax_}.valid())return false;
+    const SunVsmWorldBounds envelope{shadowBoundsMin_,shadowBoundsMax_};
+    if(!envelope.valid())return false;
     if(!sunVsmCasterPages_)sunVsmCasterPages_=std::make_shared<SunVsmCasterPages>();
     sunVsmCasterPages_->begin();
-    sunVsmCasterRequested_=true;sunVsmCasterEpoch_=epoch;
+    sunVsmCasterRequested_=sunVsmCasterCollecting_=true;sunVsmCasterEpoch_=epoch;
     requestSunVsmReceiverFeedback(epoch);
     return true;
 }
@@ -3546,6 +3547,8 @@ void Renderer3D::captureMarkupOpaque(const gfx::PassDesc& mainPass,int w,int h) 
 #endif
 
 void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
+    // The primary roster is sealed against later auxiliary-pass submissions.
+    sunVsmCasterCollecting_=false;
     automaticAoCaptureAllowed_=false;
     renderSections_.clear(); sectionName_ = nullptr;
     nereidCaptureControlStats_={};

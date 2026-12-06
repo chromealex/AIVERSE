@@ -2780,7 +2780,7 @@ private:
     bool sunVsmFeedbackPrepared_=false;
     std::shared_ptr<SunVsmCasterPages> sunVsmCasterPages_;
     std::array<gfx::PipelineHandle,2> sunVsmRigidModelPipes_{};
-    bool sunVsmCasterRequested_=false,sunVsmCasterPipesAttempted_=false;
+    bool sunVsmCasterRequested_=false,sunVsmCasterCollecting_=false,sunVsmCasterPipesAttempted_=false;
     uint64_t sunVsmCasterEpoch_=0;
     int shadowSize_ = 0;
     int highShadowSize_ = 2048;

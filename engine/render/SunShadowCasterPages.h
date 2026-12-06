@@ -10,6 +10,8 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <iterator>
+#include <functional>
 #include <span>
 #include <tuple>
 #include <vector>

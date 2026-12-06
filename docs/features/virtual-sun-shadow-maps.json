@@ -43,7 +43,8 @@
     "tests/render/sun_vsm_clipmap.cpp",
     "tests/render/sun_vsm_depth_atlas.cpp",
     "tests/render/sun_vsm_depth_atlas_gpu.cpp",
-    "tests/render/sun_vsm_receiver_feedback.cpp"
+    "tests/render/sun_vsm_receiver_feedback.cpp",
+    "tests/render/sun_vsm_renderer_casters_gpu.cpp"
   ],
   "traits": {
     "editable": true,
@@ -54,7 +55,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stages 1-6 source: bounded depth atlas, stable projection, shared receiver feedback, and explicit certified finite-world rigid caster capture before camera/LOD culling with exact snapshot invalidation and checked page raster. Alpha/deformed/custom/streamed producers, runtime sampling/governor remain pending. Compilation NOT RUN.",
+      "note": "Stages 1-6 source: bounded depth atlas, stable projection, shared receiver feedback, and explicit certified finite-world rigid caster capture before camera/LOD culling with exact snapshot invalidation and checked page raster. Alpha/deformed/custom/streamed producers, runtime sampling/governor remain pending. Compilation NOT RUN. Rigid opaque overrides/variants and material masks use the ordinary source rules; unsupported source refuses the view.",
       "evidence": []
     },
     "architecture": {
@@ -124,7 +125,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "sun_vsm_caster_roster CPU exact snapshot/invalidation fixture added to earlier CPU/mock/native atlas and feedback tests. All NOT RUN.",
+      "note": "sun_vsm_caster_roster CPU exact snapshot/invalidation fixture plus sun_vsm_renderer_casters_metal/vulkan real Renderer3D -> PRISMA depth feedback -> atlas lifecycle tests registered. All NOT RUN.",
       "evidence": []
     },
     "handoff": {
