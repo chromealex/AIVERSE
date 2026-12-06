@@ -3938,6 +3938,11 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     section("shadow.spot");
     renderSpotShadow();   // High: the main spot light's shadow map (Renderer3DReflect.cpp)
     section("lights.map");
+    // Legacy direct light owner only. Luma's maps belong to its own
+    // sidecar and must not also attenuate or duplicate legacy sources.
+    lights.clearLocalVsmLightMap();
+    if(localVsmCasterPages_&&!localVsmLumaSources_&&geometryMainView_&&!auxiliaryModelPass_)
+        lights.acceptLocalVsmLightMap(*localVsmCasterPages_);
     lights.renderMap();
     section("vt.feedback");
 
