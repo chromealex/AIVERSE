@@ -17,7 +17,9 @@
     "docs/agent-handoffs/process-simulation-h10-stage1.md",
     "CMakeLists.txt",
     "docs/agent-handoffs/process-simulation-h11c.md",
-    "docs/agent-handoffs/process-simulation-h12b.md"
+    "docs/agent-handoffs/process-simulation-h12b.md",
+    "libraries/include/aiverselib/process/ProcessOptimizer.h",
+    "docs/agent-handoffs/process-simulation-h13.md"
   ],
   "traits": {
     "editable": false,
@@ -28,7 +30,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H12b calendars and non-preemptive priorities in shared solver; focused and full verification pending.",
+      "note": "H13 planned: bounded exact search over explicit pool capacity/calendar choices, integer costs, common random seeds, completion and waiting constraints, deterministic ranked feasible results.",
       "evidence": [
         "libraries/include/aiverselib/process/ProcessSimulation.h"
       ]
@@ -105,7 +107,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "H12b fixture extended for calendar boundaries, idle opening, excess occupancy, priorities and old regressions; results pending.",
+      "note": "H13 verification pending.",
       "evidence": [
         "tests/libraries/process_simulation_tests.cpp",
         "CMakeLists.txt",
