@@ -1,4 +1,5 @@
 #include "WorldScene.h"
+#include "engine/render/SunShadowProjection.h"
 #include "engine/buildings/BuildingRenderer3DScene.h"
 #include "TerraWeaveForestManifest.h"
 #include "TerraWeaveHorizonManifest.h"
@@ -857,6 +858,22 @@ bool WorldScene::completeHybridAoCoverage(uint32_t primitiveBudget,
     return primitives!=0;
 }
 
+bool WorldScene::appendSunVsmResidentBounds(render::SunVsmEnvelopeBuilder& envelope,Cell origin,int size)const{
+    // Reuse the existing all-manifest-resident rigid proof, NOT the
+    // regional AO halo path. Sun rays can cross the entire finite world.
+    if(size<=0||!completeHybridAoCoverage(1024,{},origin,size))return envelope.reject();
+    for(const auto& [cell,chunk]:resident_){
+        const auto offset=render::mat4::translate(visual(relativeTo(assets_.origin(cell),origin,size)));
+        for(const auto& instance:chunk->instances){
+            const auto& m=chunk->models[instance.model];
+            if(m->geometry||m->bspVisibility||m->hasPortableImageAlias()||
+               !envelope.append({m->boundsMin,m->boundsMax},offset*instance.transform))
+                return envelope.reject();
+        }
+    }
+    return true;
+}
+
 bool WorldScene::appendLumaRigidCasters(const render::Renderer3D& renderer,Cell origin,int size,
         std::span<const Cell> runtimeReplacementCells,
         std::vector<render::GeometryClipmapLumaSceneCaster>& out,size_t limit)const {
@@ -943,6 +960,13 @@ void WorldScene::drawImpl(render::Renderer3D& renderer,Cell origin,int size,
                           render::LumaMixedCasterRoster* roster,bool captureEmbeddedBuildings,
                           bool captureEmbeddedForest,bool captureEmbeddedHorizon) {
 
+    // Refuse the VSM certificate independently of the ordinary draw. Never
+    // infer the finite sun-ray domain from regional camera residency.
+    const bool vsm=renderer.wantsSunVsmCasterSources();
+    if(vsm){
+        render::SunVsmEnvelopeBuilder proof;
+        if(!appendSunVsmResidentBounds(proof,origin,size))renderer.rejectSunVsmCasterSource();
+    }
     // A native caller cannot accidentally certify an incomplete streamed
     // world simply by opening the automatic capture before draw().
     if(renderer.wantsAutomaticOpaqueAoGeometry() &&
@@ -978,6 +1002,7 @@ void WorldScene::drawImpl(render::Renderer3D& renderer,Cell origin,int size,
             render::ModelDraw draw;
             draw.model=chunk->models[instance.model].get();
             draw.world=offset*instance.transform;
+            draw.sunVsmStaticCaster=vsm;
             if(roster&&!roster->failed()){
                 if(!roster->policyMatches(renderer)||!draw.model||!draw.model->vb.valid()||!draw.model->ib.valid())
                     roster->rejectOwner();
