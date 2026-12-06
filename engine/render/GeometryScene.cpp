@@ -448,6 +448,7 @@ void GeometryScene::loadTransactional(gfx::Device& dev,const Json& json,const Fi
     strataPortableRenderingEnabled_=staged->strataPortableRenderingEnabled_;
     strataLodHysteresisFraction_=staged->strataLodHysteresisFraction_;
     strataReflectionFinest_=staged->strataReflectionFinest_;
+    sunVsmStrataLeafSelectionEnabled_=staged->sunVsmStrataLeafSelectionEnabled_;
     strataMergeClusters_=staged->strataMergeClusters_;
     strataShadowErrorScale_=staged->strataShadowErrorScale_;
     strataAutoSelect_=staged->strataAutoSelect_;
@@ -478,6 +479,7 @@ void GeometryScene::copyStrataConfigFrom(const GeometryScene& o) {
     strataPortableRenderingEnabled_=o.strataPortableRenderingEnabled_;
     strataLodHysteresisFraction_=o.strataLodHysteresisFraction_;
     strataReflectionFinest_=o.strataReflectionFinest_;
+    sunVsmStrataLeafSelectionEnabled_=o.sunVsmStrataLeafSelectionEnabled_;
     strataMergeClusters_=o.strataMergeClusters_;
     strataShadowErrorScale_=o.strataShadowErrorScale_;
     strataAutoSelect_=o.strataAutoSelect_;
@@ -833,6 +835,21 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
         }
 #endif
         if(hlod_&&!instances_.empty()){std::vector<size_t> ids(instances_.size());std::iota(ids.begin(),ids.end(),0);buildGroup(dev,std::move(ids));}
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+        std::map<const Model*,std::shared_ptr<strata::PortableSource>> sunVsmPreparedSources;
+        if(sunVsmStrataLeafSelectionEnabled_&&strataPortableRenderingEnabled_&&strataStaging_&&
+           !strataMergeClusters_&&!strataStreamingIndexBudgetBytes_&&!strataStreamingSceneBudgetBytes_&&
+           !strataGlobalIndexBudgetBytes_){
+            for(const auto& [key,model]:models_){
+                if(!model)continue;
+                const auto* asset=strataStaging_->find(key);
+                if(!asset)continue;
+                auto source=std::make_shared<strata::PortableSource>();
+                source->prepareSunVsmLeafProof(*model,*asset);
+                sunVsmPreparedSources.emplace(model.get(),std::move(source));
+            }
+        }
+#endif
         const auto uploadStart=std::chrono::steady_clock::now();
         for (auto& [key, model] : models_) {
             bool fetchOnly = false;
@@ -979,7 +996,9 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
                         continue; // original Model remains Legacy
                     }
                 }
-                auto source=std::make_shared<strata::PortableSource>();
+                auto prepared=sunVsmPreparedSources.find(model.get());
+                auto source=prepared==sunVsmPreparedSources.end()?std::make_shared<strata::PortableSource>():
+                    std::move(prepared->second);
                 // Scene-authored STRATA draws adjacent clusters as one primitive.
                 source->setMergeAdjacentClusters(strataMergeClusters_);
                 // One draw per material instead of one per cluster.
@@ -1876,7 +1895,13 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i,const mat4* par
         // partial material fallback. Do not submit a second ordinary draw.
         ModelDraw source;source.model=i.model;source.world=d.world;source.layers=i.layers;
         source.sunVsmStaticCaster=true;
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+        const auto portable=strataPortableSources_.find(i.model);
+        r.captureSunVsmModel(source,sunVsmStrataLeafSelectionEnabled_&&i.strataRoute&&
+            portable!=strataPortableSources_.end()?portable->second.get():nullptr);
+#else
         r.captureSunVsmModel(source);
+#endif
         ++stats_.sunVsmOriginalInstances;
     }
     const auto submit=[&](const ModelDraw& selected){
