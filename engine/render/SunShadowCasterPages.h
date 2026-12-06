@@ -228,6 +228,7 @@ public:
     std::span<const SunVsmCasterDraw> draws()const{return current_;}
     std::span<const SunVsmBounds> lightBounds()const{return lightBounds_;}
     std::span<const SunVsmBounds> excludedLightBounds()const{return excludedLight_;}
+    std::span<const SunVsmWorldBounds> excludedWorldBounds()const{return excludedWorld_;}
     std::span<const SunVsmCasterChange> changes()const{return changes_;}
     std::span<const SunVsmCasterChange> staticChanges()const{return staticChanges_;}
     std::span<const SunVsmCasterChange> dynamicChanges()const{return dynamicChanges_;}
