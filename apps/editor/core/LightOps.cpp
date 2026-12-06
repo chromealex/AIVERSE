@@ -84,7 +84,8 @@ void registerLightOps(Workspace& ws) {
     add("light_list", "Decorative lights of the open map ('lights') and its 'lighting' block (time of day, dayLength, clouds, storm).",
         "{}", [w](const Json&) {
             Json r = okJson();
-            const Json& extra = w->map.data.extra;
+            const Json document=w->map.data.worldSpace?w->map.toJson():Json{};
+            const Json& extra=w->map.data.worldSpace?document:w->map.data.extra;
             r.set("lights", extra["lights"].isArray() ? extra["lights"] : Json::array());
             r.set("lighting", extra["lighting"]);
             return r;
@@ -136,6 +137,19 @@ void registerLightOps(Workspace& ws) {
             "storm": {"type": "number"}, "preset": {"type": "string", "enum": ["", "desert", "snow", "volcanic", "overcast", "cave"]},
             "sunVsmMode": {"type":"string","enum":["off","auto","combined","split"]}, "sunVsmPageJobs":{"type":"integer","minimum":0,"maximum":32},
             "remove": {"type": "boolean"}}})", [w](const Json& p) {
+            if(w->map.data.worldSpace){
+                // The FPS document is serialized through the same validated
+                // actor_set transaction as Studio's world-space light edit.
+                Json draft=w->map.toJson();
+                const Json before=draft["lighting"];
+                patchMapLighting(draft,p);
+                if(draft["lighting"]!=before){
+                    Json input=Json::object();input.set("map",draft);
+                    const auto result=w->call("actor_set",input,"lighting_set");
+                    if(result.has("error"))throw std::runtime_error(result.getStr("error"));
+                }
+                Json r=okJson();r.set("lighting",w->map.toJson()["lighting"]);return r;
+            }
             Json& extra = w->map.data.extra;
             Json draft=Json::object();
             if(extra.has("lighting"))draft.set("lighting",extra["lighting"]);
