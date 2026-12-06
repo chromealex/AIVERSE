@@ -21,7 +21,8 @@ inline bool localShadowSamePosition(float3 a,float3 b){
 }
 inline bool localShadowPackSampling(const LocalShadowRasterBank::Binding& b,
         const LocalShadowProjectionSet& set,uint64_t light,uint64_t lifetime,
-        uint64_t fence,LocalShadowSampleUniforms& out){
+        uint64_t fence,LocalShadowSampleUniforms& out,
+        ShadowSourceOwner owner=ShadowSourceOwner::Legacy){
     out={};
     if(!b.valid()||b.split()||!set.valid()||!light||!lifetime||b.frameFence!=fence||
        b.frame.maps!=set.frame.maps)return false;
@@ -31,7 +32,7 @@ inline bool localShadowPackSampling(const LocalShadowRasterBank::Binding& b,
     unsigned mask=0;
     for(size_t layer=0;layer<set.frame.maps.size();++layer){
         const auto& id=set.frame.maps[layer];
-        if(!id.valid()||id.light!=light||id.lifetime!=lifetime)continue;
+        if(!id.valid()||id.owner!=owner||id.light!=light||id.lifetime!=lifetime)continue;
         const auto& p=set.projections[layer];
         if(first&&(p.map.kind!=first->map.kind||!localShadowSamePosition(p.position,first->position)||
            p.nearPlane!=first->nearPlane||p.farPlane!=first->farPlane))return false;
