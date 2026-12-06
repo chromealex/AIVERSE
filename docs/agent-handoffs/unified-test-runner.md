@@ -268,3 +268,7 @@ At `5113b099a7d0bf19b819eb3015101130d7ec5b44`, add `sun_vsm_sampling` and extend
 ### Virtual sun shadow maps — stage 08 (2026-12-06)
 
 At `76b481411dccc7e5f8ddd59946f366183e07eebc`, extend `sun_vsm_renderer_casters_metal/vulkan` with checked native lit/model VSM colour admission, output RGBA8 A/B and byte-identical unsupported-alpha conventional fallback. Small 512 reference map is fixture-only. All tests/build/Metal acceptance **NOT RUN**. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-08.md`.
+
+### Virtual sun shadow maps — stage 09 (2026-12-06)
+
+At `a8f61d01307f02653c25b1c1f5f7950bd9b055ea`, retain `sun_vsm_sampling`, `sun_shadow_slope_glsl` and native `sun_vsm_depth_atlas_metal/vulkan` with bounded per-filter translation cache, signed four-page corner CPU tests and expanded native RGBA8 probe. Repository build/CTest and native acceptance **NOT RUN**. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-09.md`.
