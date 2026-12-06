@@ -74,7 +74,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "CPU facade, sparse updates, multi-resolution hash, BVH2/4/8 and compact float presentation traversal; GPU flat, grid, wide/quantized wide traversal, Morton BVH8 construction, topology-stable refit, dirty-only leaf/ancestor mutation and native GPU compact encoding authored. Sparse indirect scheduling, adaptive rebuild, radix sort/LBVH, dirty-root compression, temporal cache, routing calibration and engine-wide migration pending. Stage 9: exact revision-keyed CPU/GPU visibility cache with per-object version refresh and conservative invalidation.",
+      "note": "CPU facade, sparse updates, multi-resolution hash, BVH2/4/8 and compact float presentation traversal; GPU flat, grid, wide/quantized wide traversal, Morton BVH8 construction, topology-stable and dirty-only refit, native GPU compression and revision-keyed CPU/GPU temporal AABB/frustum cache authored. Sparse indirect scheduling, adaptive rebuild, radix sort/LBVH, dirty-root compression, moving-camera incremental traversal, occlusion/HZB integration, routing calibration and engine-wide migration pending.",
       "evidence": []
     },
     "architecture": {
@@ -84,7 +84,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Stage 8 adds GpuMortonMaintenance, GpuMortonDirtyBinding, planMortonMaintenance and CPU selective-refit reference. No engine callers switched.",
+      "note": "Stage 9 adds TemporalVisibilityCpu, GpuTemporalVisibility, TemporalVisibilityKey/Stamp and borrowed GPU cache storage ABI. No engine callers switched.",
       "evidence": []
     },
     "skill": {
@@ -119,12 +119,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Stage 8 one dirty ordinal refreshes at most one leaf, one intermediate parent and one root; flags still scanned across the forest and budgets include full refresh fallback. GPU compact record 32 vs 48 bytes; plain and compact buffers coexist during maintenance. No physical GPU timings, peak VRAM or routing calibration.",
+      "note": "Stage 9 identical certified query+revision+storage reuse skips all compute dispatches; contiguous revision refresh tests only changed object versions but scans all state/versions and compacts all results. Eight bytes cache state per object, excluding input versions and output. No hardware timings or measured speedup.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Stage 8 direct GLES GLSL compile/link and execution verified on software Mesa llvmpipe outside native AIVERSE RHI. Metal/MSL, Vulkan and full GLES RHI acceptance not run. Earlier NEON runtime remains unverified.",
+      "note": "Stage 9 direct GLES GLSL compile/link and execution verified on software Mesa llvmpipe outside native AIVERSE RHI. Metal/MSL, Vulkan and full GLES RHI acceptance not run. Earlier NEON runtime remains unverified.",
       "evidence": []
     },
     "dependencies": {
@@ -144,12 +144,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 8 exact standalone CPU fixture and dependencies verified by Git blob hashes: GCC/Clang and Clang ASan/UBSan PASS (12 scene sizes, 408 queries). Isolated direct GLES 3.2 Mesa llvmpipe GLSL execution PASS (47 build/update scenarios, 188 direct device AABB/frustum queries and 799 CPU queries on readback). Full CTest and native AIVERSE RHI acceptance NOT RUN.",
+      "note": "Stage 9 exact standalone CPU fixture and dependencies verified by Git blob hashes: GCC/Clang and Clang ASan/UBSan PASS (245 queries). Isolated direct GLES 3.2 Mesa llvmpipe GLSL execution PASS (152 queries across four scene sizes, state/counters/results checked). Full CTest and native AIVERSE RHI acceptance NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stages 1-8 handoffs record scope, blockers and next steps.",
+      "note": "Stages 1-9 handoffs record scope, blockers and next steps.",
       "evidence": []
     },
     "documentation": {
