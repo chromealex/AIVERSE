@@ -3,6 +3,7 @@
 #include "engine/render/VirtualShadowLightRegistry.h"
 #include "engine/render/VirtualShadowVisibilityProvider.h"
 #include "engine/render/LumaWeaveShadowGpuPacket.h"
+#include "engine/render/LumaWeaveShadowKernel.h"
 #include "engine/fx/FxLumaBridge.h"
 #include "tests/AlwaysCheck.h"
 #include <algorithm>
@@ -15,6 +16,20 @@ using namespace aiverse::render;
 static bool near(float a,float b,float eps=.0005f){return std::abs(a-b)<eps;}
 
 int main() {
+    // All four variants must contain both exact and stochastic lookup
+    // anchors. A changed upstream shader must refuse generation, not
+    // silently compile a ray-only kernel with a mismatched ABI.
+    for(bool pbr:{false,true}){
+        const auto m=luma_vsm_kernel::metal(pbr),g=luma_vsm_kernel::glsl(pbr);
+        AIVERSE_TEST_CHECK(!m.empty()&&!g.empty());
+        AIVERSE_TEST_CHECK(m.find("vsmWords [[buffer(6)]]")!=std::string::npos&&
+            m.find("lumaVsmLookup(selectedId")!=std::string::npos&&
+            (m.find("rgb*visibility")!=std::string::npos)==pbr);
+        AIVERSE_TEST_CHECK(g.find("binding=10) uniform sampler2DArray")!=std::string::npos&&
+            g.find("cellData[wordBase+(i)]")!=std::string::npos&&
+            g.find("lumaVsmLookup(selectedId")!=std::string::npos&&
+            g.find("exact+=c*visibility")!=std::string::npos);
+    }
     LumaWeaveRegistry registry;
     std::vector<LumaLight> many;
     for(uint64_t i=1;i<=32;++i) {
