@@ -84,6 +84,8 @@ class VirtualShadowLightRegistry;
 class LocalShadowReceiverFeedback;
 class LocalVsmCasterPages;
 class LumaWeaveRegistry;
+struct LumaGpuInputPacket;
+struct LumaVsmGpuPacket;
 class SunVsmCasterPages;
 namespace hybrid { struct HybridAoGeometrySnapshot; struct HybridAoGpuGeometrySnapshot;
     struct HybridAoAutomaticCaptureSettings; struct HybridAoAutomaticCaptureStats; class HybridAoRendererCapture; }
@@ -290,6 +292,8 @@ public:
     // Zero disables. Called outside passes before mirrors/transparency/UI.
     // Outside GPU passes, after scene staging and before RT/MRT admission.
     virtual void prepareOpaqueAoGeometry(Renderer3D&) {}
+    // Current-frame opt-in local shadow sidecar handoff outside encoders.
+    virtual void acceptLocalVsmShadowPacket(Renderer3D&) {}
     virtual uint64_t opaqueIndirectDiffuseTargetBudget() const { return 0; }
     virtual hybrid::HybridAoReflectionReplayRequest opaqueAoReflectionReplayRequest() const {return {};}
     virtual void acceptOpaqueAoReplayReference(gfx::TextureHandle) {}
@@ -753,9 +757,14 @@ public:
     bool configureVirtualShadowPagePools(int totalPages,int directionalPerDomain,int localPages);
     bool requestLocalVsmCasterPages(uint64_t worldEpoch,uint64_t alphaEpoch=0,
         size_t faceBudget=16,int totalPageJobs=kSunVsmMaxPageJobs);
+    // geometryRevision is an explicit host certificate that raster and
+    // Luma fallback geometry represent the same complete caster domain.
+    // Zero retains diagnostic raster only, never publishes a GPU sidecar.
     bool requestLocalVsmLumaCasterPages(const LumaWeaveRegistry& sources,
         uint64_t worldEpoch,uint64_t alphaEpoch=0,size_t faceBudget=16,
-        int totalPageJobs=kSunVsmMaxPageJobs);
+        int totalPageJobs=kSunVsmMaxPageJobs,uint64_t geometryRevision=0);
+    bool buildLumaVsmGpuPacket(const LumaGpuInputPacket& sources,uint64_t geometryRevision,
+        LumaVsmGpuPacket& out)const;
     const LocalVsmCasterPages* localVsmCasterPages()const{return localVsmCasterPages_.get();}
     // Diagnostic finite-world caster route. Call BEFORE drawModel/drawMesh,
     // after beginScene and setting explicit complete world shadow bounds.
@@ -2868,6 +2877,7 @@ private:
     std::shared_ptr<LocalShadowReceiverFeedback> localVsmFeedback_;
     std::shared_ptr<LocalVsmCasterPages> localVsmCasterPages_;
     std::shared_ptr<const LumaWeaveRegistry> localVsmLumaSources_;
+    uint64_t localVsmLumaGeometryRevision_=0;
     bool localVsmCasterRequested_=false,localVsmOnly_=false;
     int vsmDirectionalPhysicalPages_=1024,vsmLocalPhysicalPages_=256;
     uint64_t localVsmFeedbackEpoch_=0;
