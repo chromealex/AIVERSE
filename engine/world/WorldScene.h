@@ -27,7 +27,7 @@
 #include "engine/world/TerraWeaveGeometryClipmapManifest.h"
 #include "engine/world/TerraWeaveHorizonAdaptiveQuality.h"
 
-namespace aiverse::render { class LumaMixedCasterRoster; }
+namespace aiverse::render { class LumaMixedCasterRoster; class SunVsmEnvelopeBuilder; }
 namespace aiverse::building { class BuildingRenderer3DScene; }
 namespace aiverse::terraweave { class TerraWeaveForestScene; class TerraWeaveHorizonScene;
     struct NativeTerrainSceneFrame; struct TerraWeaveMixedLumaSceneResult;
@@ -65,6 +65,10 @@ public:
     bool completeHybridAoCoverage(uint32_t primitiveBudget,
         const render::hybrid::HybridAoReceiverRegion& region={},
         Cell origin={},int originCellSize=1,uint32_t* primitiveCount=nullptr) const;
+    // VSM accepts only a complete all-manifest-resident rigid source in this
+    // finite reference route. The host still certifies all other domains,
+    // immutable resource epochs and the actual render origin.
+    bool appendSunVsmResidentBounds(render::SunVsmEnvelopeBuilder&,Cell origin,int originCellSize)const;
     // Captures authored chunk ModelDraws and optionally actual embedded
     // building shell/aperture/lift ModelDraws. Other providers still need
     // separate host certification. Do not collect an opted-in owner twice.
