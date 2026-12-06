@@ -15,6 +15,7 @@
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-05.md",
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-06.md",
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-07.md",
+    "docs/agent-handoffs/virtual-sun-shadow-maps-stage-08.md",
     "docs/agents/feature-policy.json",
     "docs/agents/lighting.md",
     "docs/devlog/systems.json",
@@ -61,7 +62,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stages 1-7 source: clipmap/cache, bounded atlas, resolved-depth feedback, certified rigid caster pages, frame-qualified sampling ABI and shared GLSL/MSL per-texel 4x4 tent PCF with bounded slope and whole-filter coarse/conventional fallback; optional direct lit/model source injection. Production pipeline activation, general caster support and governor pending. Compilation NOT RUN.",
+      "note": "Stages 1-8 source: stable clipmaps, atlas, resolved receiver feedback, certified rigid caster pages, shared PCF and opt-in native primary colour consumer for immediate meshes and plain direct opaque models. Conventional PSO retained on unsupported/failed optional source. Production settings, general caster support, dynamic overlay, governor and acceptance pending. Compilation NOT RUN.",
       "evidence": []
     },
     "architecture": {

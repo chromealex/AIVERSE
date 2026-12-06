@@ -7,6 +7,7 @@
 #include "SurfaceGBuffer.h"
 #include "Renderer3D.h"
 #include "SunShadowCasterPages.h"
+#include "SunShadowSamplingShaders.h"
 #include "BspVisibility.h"
 #include "../gfx/GpuTier.h"
 #include "../gfx/metal/MetalIndirectSlots.h"
@@ -529,7 +530,8 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
                                               bool gpuInstances, bool instancePalette,
                                               bool allowMacroAppearance, uint8_t* macroApplied, bool allowMacroAnalytic,
                                               uint8_t tilePass,int forcedMacroMode,uint8_t screenDetailMask,bool* slabApplied,
-                                              std::shared_ptr<const macro::SurfaceRayShaderSource> surfaceRay,bool checkedMacro) {
+                                              std::shared_ptr<const macro::SurfaceRayShaderSource> surfaceRay,bool checkedMacro,
+                                              bool sunVsmReceiver) {
     if(macroApplied)*macroApplied=0;
     if(slabApplied)*slabApplied=false;
     if(checkedMacro&&(phase!=1||instanced||gpuInstances||instancePalette||tilePass||
@@ -698,6 +700,16 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const int probeSlot=modelReflectionProbeSlot(usedTextureSlots,giPhase,shadow,materialCapture);
     // Only a single plain colour draw can prove that no fragment is discarded.
     // Mixed batches, auxiliary outputs and authored effects keep the general shader.
+    // Explicit secondary PSO request; leave the ordinary material/geometry
+    // permutation selection untouched. Reject unqualified source variants.
+    if(sunVsmReceiver&&(phase!=1||!sunVsmColourResourcesCurrent()||gpuInstances||instancePalette||
+       tileReplay||checkedMacro||surfaceRay||mask||blend||lodFade||skinned||baked||morph||
+       !it.rigid||it.vertexOverride.valid()||it.displacedVertexSource||it.gpuIndexed.valid()||
+       it.gpuLodAvailable||it.mat->shaderGraph||materialPalette||materialCapture||gbufferMrt||
+       aoReplayExecuting_||it.gi||dynamicGi||environment||vtSampling||subsurface||macroAppearance||
+       macroSlab||particleSide||it.mat->shadowDiffusion>0.f||it.mat->thinTransmission>0.f||
+       it.mat->shading!=ShadingModel::Pbr||
+       usedTextureSlots>kSunVsmAtlasSlot||probeSlot>=kSunVsmAtlasSlot))return {};
     const bool opaqueUnlit = phase == 1 && !instanced && !gpuInstances && !materialPalette &&
         !blend && !lodFade && !normalMap && !graph && !vtSampling && !materialCapture &&
         !gbufferMrt && !aoReplayExecuting_ && !studioDebugMode_ && !drawCallDebug_ &&
@@ -730,10 +742,10 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         ?(particleSide==2?uint8_t(particleOwner_.surface.appearance.keys[3]):nativeLayout):0;
     const uint16_t particleLayouts=uint16_t(nativeLayout)|(uint16_t(ownerLayout)<<8);
     const bool singleCompare = !shadow && !opaqueUnlit && mobileSingleCompare();
-    const ModelShaderKey skey{shaderKey, selectedGraph, gfx::BlendMode::Opaque, gbufferKey, subsurface, macroAppearance,tilePass,macroSlab,particleSide,particleOwnerMode,sediment,particleLayouts,surfaceRay,singleCompare};
+    const ModelShaderKey skey{shaderKey, selectedGraph, gfx::BlendMode::Opaque, gbufferKey, subsurface, macroAppearance,tilePass,macroSlab,particleSide,particleOwnerMode,sediment,particleLayouts,surfaceRay,singleCompare,sunVsmReceiver};
     const auto blendMode=particleSide==2?gfx::BlendMode::Alpha:blend ? (outline ? gfx::BlendMode::Alpha :
         alphaBlended(it.mat->alpha) ? materialBlendMode(it.mat->alpha) : gfx::BlendMode::Alpha) : gfx::BlendMode::Opaque;
-    const ModelShaderKey pkey{pipeKey, selectedGraph, blendMode, gbufferKey, subsurface, macroAppearance,tilePass,macroSlab,particleSide,particleOwnerMode,sediment,particleLayouts,surfaceRay,singleCompare};
+    const ModelShaderKey pkey{pipeKey, selectedGraph, blendMode, gbufferKey, subsurface, macroAppearance,tilePass,macroSlab,particleSide,particleOwnerMode,sediment,particleLayouts,surfaceRay,singleCompare,sunVsmReceiver};
     for (auto& [k, p] : modelPipes_) if (k == pkey) {
         if(warmingPipelines_ && !p.valid())warmingFailed_=true;
         if(environment&&!p.valid())modelError_="HDR environment model pipeline unavailable";
@@ -997,6 +1009,11 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             modelError_="particle material shader interface mismatch";
             return {};
         }
+        if(sunVsmReceiver&&!sun_vsm_sampling_shader::injectReceiverVariant(vs,fs,msl,true)){
+            ShaderEntry failedEntry;failedEntry.failed=true;
+            modelShaders_.push_back({skey,failedEntry});modelPipes_.push_back({pkey,{}});
+            return {};
+        }
         gfx::ShaderDesc sd;
         // A separate mesh compilation is safe only for the unmodified rigid
         // permutation. Graphs, displacement and additional vertex bindings stay indexed.
@@ -1019,7 +1036,8 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         if(macroAppearance>=3)sd.textureSlots=std::max(sd.textureSlots,macro::heightReliefTextureSlots);
         if(particleSide==2&&particleOwnerMode==4)sd.textureSlots=std::max(sd.textureSlots,16);
         if(probeSlot>=0)sd.textureSlots=std::max(sd.textureSlots,probeSlot+1);
-        sd.label = surfaceRay?"MACRO surface ray model":macroSlab?"MACRO dielectric slab":tileReplay?"MACRO tile model":shadow ? "model shadow" : "model"; // U5/tex9: lights, tex10: height field
+        if(sunVsmReceiver){sd.textureSlots=kSunVsmPageTableSlot+1;sd.requireLinkedProgram=true;}
+        sd.label = sunVsmReceiver?"sun VSM model receiver":surfaceRay?"MACRO surface ray model":macroSlab?"MACRO dielectric slab":tileReplay?"MACRO tile model":shadow ? "model shadow" : "model"; // U5/tex9: lights, tex10: height field
         ShaderEntry e;
         if (warmingPipelines_ || asyncPipelineCompiles_) e.job=dev_->createShaderAsync(sd);
         else e.shader = dev_->createShader(sd);
@@ -4178,10 +4196,32 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         else surfaceGBufferBroken_=true;
     }
     if (!ph.valid()){if(aoReplayCapture_&&phase==1)aoReplayComplete_=false;return false;}
+    bool virtualReceiver=false;
+    // Obtain the baseline pipeline first. Optional compiler/pipeline
+    // failure never replaces a valid ordinary draw with missing geometry.
+    if(submit&&phase==1&&sunVsmColourResourcesCurrent()&&!tilePass&&!checkedMacro&&
+       !gpuInstances&&!instancePalette&&!macroApplied&&!surfaceRayBound&&!slabApplied&&
+       it.mat&&it.model&&!(it.flags&(kDrawNoReceiveShadow|kDrawUnlit|kDrawActorReveal))&&
+       !it.model->hasPortableImageAlias()&&!it.materialRole&&!it.particleSide&&
+       it.rigid&&it.mat->alpha==AlphaMode::Opaque&&it.tint.w>=.99f&&it.dissolve<=0&&
+       !it.mat->shaderGraph&&!it.paletteMaterials){
+        // No VSM-specific state leaked into an unrelated ordinary compile
+        // error. The existing cache owns/polls/retire-fences optional PSOs.
+        const auto savedError=modelError_;
+        const auto candidate=modelPipeline(it,phase,instanced,false,false,false,nullptr,false,
+            0,-1,screenDetail,nullptr,{},false,true);
+        modelError_=savedError;
+        if(candidate.valid()&&dev_->setPipelineChecked(candidate)&&bindSunVsmReceiverTextures()){
+            ph=candidate;virtualReceiver=true;
+        }else{
+            ++sunVsmLightingStats_.pipelineFallbacks;
+            currentPipe_={};lastItem_=nullptr;
+        }
+    }
     if (!(ph == currentPipe_)) {
         if(tilePass||checkedMacro){
             if(!dev_->setPipelineChecked(ph))return false;
-        }else if(!surfaceRayBound)dev_->setPipeline(ph);
+        }else if(!surfaceRayBound&&!virtualReceiver)dev_->setPipeline(ph);
         currentPipe_ = ph;
         // RT reflections replace the reflections of opaque models: the light map's glossy "lit ground along the
         // reflected ray" estimate (dynLight ds) is off for them while a traced scene is published (no double count).
@@ -4487,7 +4527,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         if(it.model->hasPortableImageAlias())++macroSurfaceRayBudget_.stats.portableDraws;
     }else {
         bool encoded=false;
-        if (phase==1 && !gpuInstances && it.model->hasPortableImageAlias() &&
+        if (phase==1 && !virtualReceiver && !gpuInstances && it.model->hasPortableImageAlias() &&
             dev_->info().backend==gfx::Backend::Metal && (count==1 || (count>1 && (it.flags&kDrawStatic))) &&
             instData_.size()>=36) {
             struct MeshDraw { float instance[36]; mat4 view; ModelMaterialUniforms material; };
@@ -4520,6 +4560,10 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         else if (!encoded)
             dev_->drawIndexed(it.indexCount, it.firstIndex + it.model->gpuFirstIndex,
                               int32_t(it.model->gpuBaseVertex), count);
+    }
+    if(sunVsmColourPass_&&phase==1){
+        if(virtualReceiver)++sunVsmLightingStats_.modelDraws;
+        else ++sunVsmLightingStats_.conventionalModelDraws;
     }
     // Capture the actual indexed batch and source range for exact replay.
     if(aoReplayCapture_&&phase==1)recordAoReplay(items,count);

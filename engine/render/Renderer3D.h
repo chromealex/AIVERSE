@@ -726,6 +726,19 @@ public:
     // Unadmitted caster domains refuse the entire VSM view.
     bool requestSunVsmCasterPages(uint64_t certifiedWorldEpoch);
     const SunVsmCasterPages* sunVsmCasterPages()const{return sunVsmCasterPages_.get();}
+    // Experimental colour consumer. Same COMPLETE finite-world source
+    // certificate as requestSunVsmCasterPages; call before any submissions.
+    // Requires explicit direct CPU draw policy (GPU-authored/MDI off) and
+    // an ordinary resolved single-sample primary scene pass. Default off.
+    bool requestSunVsmLighting(uint64_t certifiedWorldEpoch);
+    struct SunVsmLightingStats {
+        bool requested=false,admitted=false;
+        uint64_t bindingFence=0;
+        uint64_t meshDraws=0,modelDraws=0;
+        uint64_t conventionalMeshDraws=0,conventionalModelDraws=0;
+        uint64_t pipelineFallbacks=0;
+    };
+    const SunVsmLightingStats& sunVsmLightingStats()const{return sunVsmLightingStats_;}
     void setShadowQuality(ShadowQuality q);
     // Desktop/benchmark override of the High-tier map size (2048 default). Low/Medium keep their sizes.
     int shadowMapSize() const { return shadowSize_; }
@@ -2590,7 +2603,8 @@ private:
                                       bool allowMacroAppearance = false, uint8_t* macroApplied = nullptr,
                                       bool allowMacroAnalytic = true,uint8_t tilePass=0,int forcedMacroMode=-1,
                                       uint8_t screenDetailMask=0xff,bool* slabApplied=nullptr,
-                                      std::shared_ptr<const macro::SurfaceRayShaderSource> surfaceRay={},bool checkedMacro=false);
+                                      std::shared_ptr<const macro::SurfaceRayShaderSource> surfaceRay={},bool checkedMacro=false,
+                                      bool sunVsmReceiver=false);
     bool macroSlabCandidate(const ModelItem& item)const;
     void recordModelSubmission(const ModelItem& item,int phase,
                                ModelSubmissionKind kind,
@@ -2695,6 +2709,11 @@ private:
     void renderFarSunShadow();
     void captureSunVsmModel(const ModelDraw& d);
     void renderSunVsmCasterPages();
+    bool prepareSunVsmColour(const gfx::PassDesc& pass,int width,int height);
+    bool bindSunVsmReceiverTextures();
+    bool sunVsmColourResourcesCurrent()const;
+    gfx::PipelineHandle sunVsmLitPipeline();
+    void closeSunVsmColour()noexcept{sunVsmColourPass_=false;}
     // Sun caster culling: the main map or, when active, the far cascade sees the box.
     bool sunCasterVisible(const mat4& world, float3 mn, float3 mx) const;
     void uploadFrameUniforms(bool forShadow,CustomSunFrame* snapshot=nullptr);
@@ -2782,6 +2801,11 @@ private:
     std::array<gfx::PipelineHandle,2> sunVsmRigidModelPipes_{};
     bool sunVsmCasterRequested_=false,sunVsmCasterCollecting_=false,sunVsmCasterPipesAttempted_=false;
     uint64_t sunVsmCasterEpoch_=0;
+    bool sunVsmColourRequested_=false,sunVsmColourPass_=false,sunVsmLitAttempted_=false;
+    gfx::ShaderHandle sunVsmLitShader_{};
+    gfx::PipelineHandle sunVsmLitPipe_{};
+    SunVsmLightingStats sunVsmLightingStats_{};
+    gfx::PixelFormat sunVsmColourFormat_=gfx::PixelFormat::RGBA8;
     int shadowSize_ = 0;
     int highShadowSize_ = 2048;
     float shadowTexelWorld_ = 0.05f;   // world size of one shadow-map texel
@@ -3459,8 +3483,9 @@ private:
         uint16_t particleLayouts=0; // primary / coverage-owner shape families for mixed programs
         std::shared_ptr<const macro::SurfaceRayShaderSource> surfaceRay; // canonical cache entry, not material pointer
         bool mobileSingleCompare=false;
+        bool sunVsmReceiver=false;
         bool operator==(const ModelShaderKey& other) const {
-            if (mobileSingleCompare != other.mobileSingleCompare) return false;
+            if (mobileSingleCompare != other.mobileSingleCompare || sunVsmReceiver!=other.sunVsmReceiver) return false;
             if (variant != other.variant || blend != other.blend || gbuffer != other.gbuffer ||
                 subsurface != other.subsurface || macroAppearance != other.macroAppearance || sedimentSampling!=other.sedimentSampling || particleLayouts!=other.particleLayouts ||
                 macroTilePass != other.macroTilePass || macroSlab != other.macroSlab || particleSide!=other.particleSide || particleOwnerMode!=other.particleOwnerMode || surfaceRay!=other.surfaceRay) return false;
