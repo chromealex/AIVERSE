@@ -28,6 +28,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <functional>
+#include <initializer_list>
 #include <memory>
 #include <mutex>
 
@@ -428,14 +429,28 @@ private:
         case livepatch::Kind::Object:return markup::EditDomain::Object;
         case livepatch::Kind::Model:case livepatch::Kind::Sound:case livepatch::Kind::Texture:return markup::EditDomain::Asset;
         case livepatch::Kind::Ui:return markup::EditDomain::UiScript;
+        case livepatch::Kind::Logic:return markup::EditDomain::Logic;
         default:return markup::EditDomain::Appearance;
         }
+    }
+    void rememberAgentProposal() {
+        const auto* env=bridge_.proposalEnvelope();
+        if(!env||history_.find(env->patchId))return;
+        markup::HistoryEntry e;
+        e.id=env->patchId;e.author=markup::EditAuthor::Agent;e.domain=domainOf(env->kind);
+        e.target=env->target;e.summary=bridge_.proposalDescription().substr(0,markup::EditHistory::MaxText);
+        e.tick=env->tick;
+        if(e.domain==markup::EditDomain::Logic) {
+            if(bridge_.offers("preview"))e.options|=std::uint8_t(markup::LogicOption::LuaPreviewNow);
+            if(bridge_.offers("relaunch"))e.options|=std::uint8_t(markup::LogicOption::RebuildSameTick);
+        }
+        (void)history_.add(std::move(e));
     }
     bool localProposal(const std::string& id) const noexcept {
         return localProposal_&&localProposal_->envelope.patchId==id;
     }
-    // Terminal result of the current proposal: agent proposals report a
-    // receipt to the bridge; developer proposals stay local (history only).
+    // Terminal result: agent receipts and eligible developer-authored edits
+    // join the bridge history; local outcomes do not depend on HTTPS success.
     void resolveProposal(const std::string& id,const char* status) {
         using O=markup::EditOutcome;
         const std::string st=status;
@@ -538,11 +553,8 @@ private:
             }
             const auto stage=bridge_.stageProposal(patchSession_,barrier,*adapter);
             if(stage!=R::Ok){status_="Patch refused (unsupported, expired or stale revision).";return;}
-            markup::HistoryEntry e;
-            e.id=patchActionId_;e.author=markup::EditAuthor::Agent;e.domain=domainOf(*kind);
-            e.target=patchSession_.staged()?patchSession_.staged()->target:std::string{};
-            e.summary=bridge_.proposalDescription().substr(0,markup::EditHistory::MaxText);e.tick=tick_.value_or(0);
-            (void)history_.add(std::move(e));
+            rememberAgentProposal();
+            if(bridge_.offers("preview"))(void)history_.choose(patchActionId_,markup::LogicOption::LuaPreviewNow);
             const auto r=patchSession_.preview(barrier,patchActionId_);
             finishPreviewAttempt(r,patchActionId_,barrier);
             return;
@@ -580,11 +592,15 @@ private:
             const auto bundle=authority_.relaunchBundle(*bridge_.proposalEnvelope(),*bridge_.proposalPayload(),why);
             if(!bundle){status_="Relaunch bundle refused: "+why;return;}
             if(!bridge_.uploadRelaunch(*bundle)){status_="Relaunch upload refused (size or bridge busy).";return;}
+            rememberAgentProposal();
+            (void)history_.choose(patchActionId_,markup::LogicOption::RebuildSameTick);
+            (void)history_.outcome(patchActionId_,markup::EditOutcome::RelaunchRequested);
             patchUsed_=true;status_="Uploading relaunch bundle...";
             return;
         }
         if(action==PatchAction::Reject) {
             if(patchSession_.phase()==livepatch::Phase::Idle&&bridge_.proposalId()==patchActionId_) {
+                rememberAgentProposal();
                 resolveProposal(patchActionId_,"rejected");status_="Proposal rejected.";
             }
             return;
@@ -920,11 +936,69 @@ private:
             else {patchAction_=PatchAction::PreviewLocal;patchActionId_=localProposal_->envelope.patchId;}
         }
     }
+    // Display the authenticated bridge's report separately from the local
+    // transaction. Unknown/missing values never become successful outcomes.
+    static std::string historyLabel(const std::string& value,std::initializer_list<std::string_view> allowed) {
+        for(auto x:allowed)if(value==x)return value;
+        return "unknown";
+    }
+    static void drawBridgeHistoryState(const Json& state) {
+        const auto status=historyLabel(state.getStr("status"),{"queued","accepted","rejected","rolled_back","failed","relaunch"});
+        const auto carry=historyLabel(state["carry_over"].getStr("state"),{"none","proposed","applied","carried_over","refused"});
+        ImGui::TextWrapped("Bridge snapshot: %s; project carry-over: %s",status.c_str(),carry.c_str());
+        // Build ids and commits are identifiers, never file paths or markup.
+        const auto safeId=[](const std::string& id){
+            if(id.empty()||id.size()>64)return false;
+            for(char c:id)if(!((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||
+                               c=='-'||c=='_'||c=='.'||c=='+'))return false;
+            return true;
+        };
+        const auto build=state["carry_over"].getStr("build");
+        const auto commit=state["carry_over"].getStr("commit");
+        if(safeId(build))ImGui::TextWrapped("Build: %s",build.c_str());
+        if(safeId(commit))ImGui::TextWrapped("Commit: %s",commit.c_str());
+        const auto& options=state["options"];
+        if(options.isArray()&&options.size()<=2&&!options.items().empty()) {
+            std::string text;
+            for(const auto& o:options.items()) {
+                if(!text.empty())text+=", ";
+                text+=historyLabel(o.str(),{"preview","relaunch"});
+            }
+            ImGui::TextWrapped("Offered: %s",text.c_str());
+        }
+        const auto option=state.getStr("option");
+        if(!option.empty())ImGui::TextWrapped("Selected: %s",historyLabel(option,{"preview","relaunch"}).c_str());
+        const auto& logic=state["logic"];
+        if(logic.isObject()) {
+            const auto label=historyLabel(logic.getStr("state"),{"pending","live_data","live_module","live_module_static",
+                "preview_only","hot_relaunch_required","relaunched","rejected","rolled_back","failed"});
+            ImGui::TextWrapped("Logic: %s",label.c_str());
+            if(label=="live_module"&&logic.getInt("version",0)>0)
+                ImGui::Text("Module version: %lld",static_cast<long long>(logic.getInt("version")));
+            if(logic.getBool("previous_kept"))ImGui::TextUnformatted("Previous module retained.");
+            if(logic.getBool("next_build_only"))ImGui::TextUnformatted("C++ change in a later build only.");
+            const auto& parity=logic["parity"];
+            if(parity.isObject()) {
+                if(!parity.getBool("restored")||!parity.getBool("comparable")||parity["equal"].type()!=Json::Type::Bool)
+                    ImGui::TextUnformatted("Lua/C++ parity: not comparable or not reported.");
+                else {
+                    ImGui::Text("Lua/C++ parity: %s",parity.getBool("equal")?"match":"differs");
+                    if(parity["differences"].isArray())ImGui::Text("Reported differences: %zu",parity["differences"].size());
+                }
+            }
+        }
+    }
     void drawHistory() {
         if(history_.entries().empty()||!ImGui::CollapsingHeader("Edit history"))return;
         for(const auto& e:history_.entries()) {
+            ImGui::PushID(e.id.c_str());
             ImGui::BulletText("%s",markup::historyLine(e).c_str());
             if(!e.summary.empty()){ImGui::SameLine();ImGui::TextDisabled("(%s)",e.summary.c_str());}
+            if(bridge_.paired()&&ImGui::Button("Refresh bridge status")) {
+                if(!bridge_.fetchPatchState(e.id))status_="History refresh unavailable (bridge busy or receipt pending).";
+            }
+            if(const auto* state=bridge_.patchStateFor(e.id))drawBridgeHistoryState(*state);
+            ImGui::PopID();
         }
     }
 #endif
@@ -1084,6 +1158,7 @@ private:
             if(bridge_.queued()&&!bridge_.busy()&&!bridge_.proposalReady()&&!patchUsed_&&patchSession_.resumeAllowed())
                 bridge_.fetchProposal(key_,authority_.tick());
                 if(bridge_.proposalReady()&&patchSession_.phase()==livepatch::Phase::Idle&&!patchUsed_) {
+                    rememberAgentProposal();
                     if(!bridge_.proposalNote().empty())
                         ImGui::TextWrapped("Agent: %s",bridge_.proposalNote().c_str());
                     ImGui::TextWrapped("Proposal: %s",bridge_.proposalDescription().c_str());
