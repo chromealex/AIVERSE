@@ -5,6 +5,7 @@
 #include "engine/render/Prisma.h"
 #include "engine/render/SunShadowReceiverFeedback.h"
 #include "engine/render/SunShadowCasterPages.h"
+#include "engine/render/SunShadowSampling.h"
 #if defined(AIVERSE_SUN_VSM_TEST_VULKAN)
 #include "engine/gfx/vulkan/Vulkan.h"
 #endif
@@ -102,12 +103,12 @@ struct Fixture {
     }
     SunVsmCasterPageStats frame(float x,bool remove=false,bool unsupported=false,
                                  bool lighting=true,bool readColour=false,uint64_t alphaEpoch=0,
-                                 bool readAtlas=false){
+                                 bool readAtlas=false,bool split=false){
         AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
         struct End {gfx::Device& d;~End(){d.endFrame();}} end{gpu};
         renderer.beginScene(camera,W,H);
-        if(lighting)AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(1,alphaEpoch));
-        else AIVERSE_TEST_CHECK(renderer.requestSunVsmCasterPages(1,alphaEpoch));
+        if(lighting)AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(1,alphaEpoch,split));
+        else AIVERSE_TEST_CHECK(renderer.requestSunVsmCasterPages(1,alphaEpoch,split));
         renderer.drawMesh(floor,{}, {.7f,.7f,.7f,1},kDrawNoCastShadow);
         ModelDraw fixed;fixed.model=model.get();fixed.world=mat4::translate({-1,0,0});
         fixed.persistentId=1;fixed.flags=kDrawStatic;
@@ -163,22 +164,24 @@ struct Fixture {
         // The production page owner relies on normal asynchronous fences.
         AIVERSE_TEST_CHECK(gpu.waitForResourceIdle());
     }
-    SunVsmCasterPageStats settle(float x,bool remove=false,bool mask=false,uint64_t epoch=0){
+    SunVsmCasterPageStats settle(float x,bool remove=false,bool mask=false,uint64_t epoch=0,bool split=false){
         for(int i=0;i<50;++i){
-            auto s=frame(x,remove,mask,true,false,epoch);complete();
+            auto s=frame(x,remove,mask,true,false,epoch,false,split);complete();
             if(mask&&s.roster.refusal==SunVsmCasterRefusal::Pipeline)continue;
             AIVERSE_TEST_CHECK(s.roster.complete&&s.refusal==SunVsmCasterRefusal::None);
-            AIVERSE_TEST_CHECK(s.depth.pagesFailed==0);
+            AIVERSE_TEST_CHECK(s.depth.pagesFailed==0&&(!split||s.dynamicDepth.pagesFailed==0));
             const auto& lighting=renderer.sunVsmLightingStats();
             if(s.sampleBindingReady&&s.depth.residentPages>0&&s.depth.pendingPages==0&&
                s.depth.requests>0&&s.depth.requestMisses==0&&s.depth.pagesRendered==0&&
+               (!split||(s.dynamicDepth.residentPages>0&&s.dynamicDepth.pendingPages==0&&
+                         s.dynamicDepth.requestMisses==0&&s.dynamicDepth.pagesRendered==0))&&
                lighting.requested&&lighting.admitted&&lighting.meshDraws>0&&lighting.modelDraws>0)
                 return s;
         }
         throw std::runtime_error("VSM receiver/caster atlas did not converge");
     }
-    std::vector<uint8_t> readFrame(float x,bool unsupported,bool lighting){
-        frame(x,false,unsupported,lighting,true);complete();
+    std::vector<uint8_t> readFrame(float x,bool unsupported,bool lighting,bool split=false){
+        frame(x,false,unsupported,lighting,true,0,false,split);complete();
         for(int i=0;i<16&&!imageDone;++i){
             AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
             gpu.endFrame();complete();
@@ -233,6 +236,54 @@ struct Fixture {
         gfx::TextureUploadDesc upload;upload.width=upload.height=4;
         upload.rowPitchBytes=16;upload.data=pixels.data();
         AIVERSE_TEST_CHECK(gpu.updateTextureRegion(maskTexture,upload));
+    }
+    void splitCache(){
+        if(gpu.maxFragmentTextureSlots()<=kSunVsmDynamicTableSlot){
+            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+            struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
+            renderer.beginScene(camera,W,H);
+            AIVERSE_TEST_CHECK(!renderer.requestSunVsmLighting(1,0,true));
+            renderer.discardSceneSubmission();
+            std::puts("SKIP split VSM colour: native device has fewer than 29 fragment texture slots");
+            return;
+        }
+        // Mode switches must invalidate the old combined/static interpretation.
+        const auto first=frame(2,false,false,true,false,0,false,true);complete();
+        AIVERSE_TEST_CHECK(first.splitRequested&&first.roster.complete&&
+            first.roster.staticFullInvalidation&&first.roster.dynamicFullInvalidation);
+        const auto stable=settle(2,false,false,0,true);
+        AIVERSE_TEST_CHECK(stable.splitRequested&&stable.sampleBindingReady&&
+            stable.depth.depthBytesEstimate==size_t(64)*1024*1024&&
+            stable.dynamicDepth.depthBytesEstimate==stable.depth.depthBytesEstimate);
+        const auto splitImage=readFrame(2,false,true,true);
+        // Previous stable receiver demand is consumed on the first moved frame.
+        // Old/new dynamic bounds dirty only the dynamic atlas.
+        const auto moved=frame(3,false,false,true,false,0,false,true);complete();
+        AIVERSE_TEST_CHECK(moved.roster.complete&&!moved.roster.staticFullInvalidation&&
+            moved.roster.staticDirtyRegions==0&&moved.roster.dynamicDirtyRegions>0&&
+            moved.depth.pagesRendered==0&&moved.encodedStaticCasters==0&&
+            moved.dynamicDepth.pagesRendered>0&&moved.dynamicDepth.pagesFailed==0);
+        settle(3,false,false,0,true);
+        const auto removed=frame(3,true,false,true,false,0,false,true);complete();
+        AIVERSE_TEST_CHECK(removed.roster.complete&&removed.roster.staticDirtyRegions==0&&
+            removed.roster.dynamicDirtyRegions>0&&removed.roster.dynamicCasters==0&&
+            removed.encodedStaticCasters==0&&removed.encodedDynamicCasters==0&&
+            removed.dynamicDepth.pagesRendered>0);
+        settle(3,true,false,0,true);
+        // Incomplete masked domain refuses BOTH caches.
+        const auto refused=frame(3,false,true,true,false,0,false,true);complete();
+        AIVERSE_TEST_CHECK(!refused.roster.complete&&!refused.sampleBindingReady&&
+            !renderer.sunVsmLightingStats().admitted&&
+            refused.depth.residentPages==0&&refused.dynamicDepth.residentPages==0);
+        settle(2,false,false,0,true);
+        const auto reset=frame(2);complete();
+        AIVERSE_TEST_CHECK(!reset.splitRequested&&reset.roster.fullInvalidation);
+        settle(2);
+        const auto combinedImage=readFrame(2,false,true);
+        AIVERSE_TEST_CHECK(splitImage.size()==combinedImage.size());
+        for(size_t i=0;i<splitImage.size();++i)
+            AIVERSE_TEST_CHECK(std::abs(int(splitImage[i])-int(combinedImage[i]))<=1);
+        std::puts("PASS split VSM: static cache reuse, dynamic move/remove, refusal, mode switch and RGBA8 parity");
     }
     void run(){
         const auto stable=settle(1);
@@ -296,6 +347,7 @@ struct Fixture {
         requireRemovedCoverage(cut,empty);
         const auto recovered=settle(2);
         AIVERSE_TEST_CHECK(recovered.roster.complete&&recovered.sampleBindingReady);
+        splitCache();
         std::printf("PASS Renderer3D VSM caster pages %s: static=%zu, moved=%zu, removed=%zu, resident=%zu\n",
             gpu.info().name.c_str(),stable.roster.staticCasters,moved.roster.dirtyRegions,
             removed.roster.dirtyRegions,recovered.depth.residentPages);
