@@ -74,6 +74,15 @@ void run(){
     for(const auto& d:roster.changes()){oldDirty|=d.oldBounds.touches(oldPage);newDirty|=d.newBounds.touches(newPage);}
     AIVERSE_TEST_CHECK(oldDirty&&newDirty);
     roster.accept(p.spaceRevision);
+    // A replacement may reuse both handle IDs and Model-local revisions.
+    // Its owner generation is independent of the global light/world epoch.
+    auto replaced=moved;replaced.sourceGeneration=73;
+    roster.begin();AIVERSE_TEST_CHECK(roster.add(a)&&roster.add(replaced)&&roster.seal(p,envelope,true));
+    AIVERSE_TEST_CHECK(!roster.stats().fullInvalidation&&roster.stats().unchanged==1&&
+        roster.staticChanges().empty()&&roster.dynamicChanges().size()==2);
+    roster.accept(p.spaceRevision);
+    roster.begin();AIVERSE_TEST_CHECK(roster.add(a)&&roster.add(moved)&&roster.seal(p,envelope,true));
+    roster.accept(p.spaceRevision);
     // Same buffer IDs, changed revision: never accept stale depth.
     roster.begin();AIVERSE_TEST_CHECK(roster.add(record(1,0,true,2))&&roster.add(moved));
     AIVERSE_TEST_CHECK(roster.seal(p,envelope,true)&&roster.changes().size()==2);
