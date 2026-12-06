@@ -23,19 +23,19 @@ struct SunVsmSampleU {
 };
 )";
 inline constexpr char body[]=R"(
-VSM_FN float vsmStoredDepth(VSM_U,ivec2 texel,int level,VSM_TEXTURES){
+VSM_FN int vsmPageSlot(VSM_U,ivec2 page,int level,VSM_TEXTURES){
     vec4 win=u.windows[level];
-    // Integer floor division, including negative absolute virtual texels.
-    ivec2 page=ivec2(floor(vec2(texel)/128.0));
     vec2 localPage=vec2(page)-win.xy;
-    if(VSM_WINDOW_MISS(localPage))return -1.0;
+    if(VSM_WINDOW_MISS(localPage))return -1;
     ivec2 wrapped=(page%128+128)%128;
     ivec4 entry=ivec4(floor(VSM_TABLE(wrapped,level)*255.0+.5));
     int slot=entry.x+256*entry.y;
-    if(entry.w<128||entry.z!=0||slot<0||slot>=int(u.layoutInfo.z))return -1.0;
+    if(entry.w<128||entry.z!=0||slot<0||slot>=int(u.layoutInfo.z))return -1;
+    return slot;
+}
+VSM_FN float vsmStoredDepth(VSM_U,ivec2 local,int slot,VSM_TEXTURES){
     int columns=int(u.layoutInfo.x),rows=int(u.layoutInfo.y);
     if(columns<1||rows<1)return -1.0;
-    ivec2 local=texel-page*128;
     int topRow=slot/columns;
     ivec2 physical=ivec2((slot%columns)*128+local.x,
         u.layoutInfo.w>.5?topRow*128+127-local.y:(rows-1-topRow)*128+local.y);
@@ -61,8 +61,14 @@ VSM_FN float vsmFilterLevel(VSM_U,vec2 q,float d,vec2 gradient,int level,VSM_TEX
     vec2 center=q/win.w-.5;
     ivec2 base=ivec2(floor(center));
     float result=0.0,weight=0.0;
-    // Separable tent over 4x4 integer texels. Each individual lookup goes
-    // through the toroidal virtual table, never adjacent physical slots.
+    // A 4x4 footprint spans at most 2x2 pages. Cache translations only
+    // inside this filter attempt, never across levels, pixels or frames.
+    // Floor signed absolute coordinates once; offsets from origin are >=0.
+    ivec2 first=base-ivec2(1);
+    ivec2 origin=ivec2(floor(vec2(first)/128.0));
+    ivec2 firstLocal=first-origin*128;
+    ivec4 slots=ivec4(-2);
+    // Keep tap order, weights and per-texel depth checks unchanged.
     // Zero-weight taps do not require a page. No mixing fallback per tap.
     for(int y=-1;y<=2;++y)for(int x=-1;x<=2;++x){
         ivec2 texel=base+ivec2(x,y);
@@ -70,7 +76,16 @@ VSM_FN float vsmFilterLevel(VSM_U,vec2 q,float d,vec2 gradient,int level,VSM_TEX
         vec2 w=max(vec2(0.0),2.0-abs(delta));
         float a=w.x*w.y;
         if(a<=0.0)continue;
-        float z=vsmStoredDepth(u,texel,level,atlas,table);
+        ivec2 local=firstLocal+ivec2(x+1,y+1);
+        ivec2 offset=local/128;
+        int key=offset.x+2*offset.y;
+        int slot=slots[key];
+        if(slot==-2){
+            slot=vsmPageSlot(u,origin+offset,level,atlas,table);
+            if(slot<0)return -1.0;
+            slots[key]=slot;
+        }
+        float z=vsmStoredDepth(u,local-offset*128,slot,atlas,table);
         if(z<0.0)return -1.0;
         float compare=d+dot(gradient,delta*win.w);
         result+=step(compare,z)*a;weight+=a;
