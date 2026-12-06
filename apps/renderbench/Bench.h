@@ -2063,7 +2063,7 @@ struct Bench {
         const bool sunVsmSourceReady=sunVsm.enabled()&&sunVsmSourceEligible(terrainVisible);
         // Initial matching-domain route: only the immutable primary model,
         // whose exact CPU caster triangles seeded the Luma BVH at init.
-        const bool lumaVsmReady=luma.enabled&&luma.localShadows.admitted()&&
+        const bool lumaVsmReady=luma.enabled&&luma.localShadows.certified&&luma.localShadowRequested()&&
             !sunVsm.enabled()&&!movingLightTotal()&&!hasGeometryScene&&
             !config.has("models")&&!config.has("terra")&&
             sunVsmSourceEligible(terrainVisible,true);
@@ -2084,7 +2084,7 @@ struct Bench {
         renderer.beginScene(options.profile=="hdr"
             ?post.jitteredCamera(camera,rw,rh):screen.jittered(camera,rw,rh),rw,rh);}
         requestBenchSunVsm(d,sunVsmSourceReady);
-        if(luma.enabled&&luma.localShadows.wantsMaps())
+        if(luma.enabled&&luma.localShadowRequested())
             luma.requestLocalShadows(renderer,sunVsmEnvelope,1,lumaVsmReady);
         if(!sunVsmSubmitted)sunVsmPolicy.reset();
         renderer.setNereidWaterBudget(waterBudget);
