@@ -65,9 +65,7 @@ inline GpuWideNode decodeQuantizedNode(const GpuQuantizedNode& node,
 // Only accept packets produced by the trusted wide builder. Invalid bounds
 // are retained as bypass nodes; if any decoded axis cannot enclose the
 // original node, bypass that node rather than clipping a visible object.
-inline GpuQuantizedPacket buildGpuQuantizedBvh(std::span<const GpuBounds> input,
-                                              uint32_t width=8,GpuGridConfig config={}) {
-    auto wide=buildGpuWideBvh(input,width,config);
+inline GpuQuantizedPacket quantizeTrustedWidePacket(GpuWidePacket wide) {
     GpuQuantizedPacket out;
     out.entries=std::move(wide.entries);
     out.roots=wide.roots;out.width=wide.width;
@@ -101,6 +99,10 @@ inline GpuQuantizedPacket buildGpuQuantizedBvh(std::span<const GpuBounds> input,
         }
     }
     return out;
+}
+inline GpuQuantizedPacket buildGpuQuantizedBvh(std::span<const GpuBounds> input,
+                                              uint32_t width=8,GpuGridConfig config={}) {
+    return quantizeTrustedWidePacket(buildGpuWideBvh(input,width,config));
 }
 struct QuantizedCpuStats {
     size_t visitedNodes=0,testedEntries=0,invalidBounds=0;
