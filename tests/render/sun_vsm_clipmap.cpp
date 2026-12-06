@@ -114,6 +114,27 @@ void cache() {
             "new light space invalidates ready page");
 }
 
+void zeroBudget() {
+    SunVsmPageCache c;
+    require(c.initialize(2), "bounded two page pool");
+    const auto f=SunVsmFrame::at(0,0,1);
+    require(c.setFrame(f),"initial frame");
+    const auto a=f.pageAt(.1,.1,0),b=f.pageAt(2.1,.1,0);
+    std::vector<SunVsmRequest> req{{a,2},{b,1}};
+    std::vector<SunVsmJob> jobs;
+    c.plan(req,0,jobs);
+    require(jobs.empty()&&c.planStats().missingBeforePlan==2,"zero cap schedules nothing");
+    c.plan(req,2,jobs);
+    require(jobs.size()==2&&c.finish(jobs[0],true)&&c.finish(jobs[1],true),"initial pages");
+    const auto clean=c.resolve(b);
+    c.invalidateCaster({.01,.01,.2,.2},{.01,.01,.2,.2});
+    c.plan(req,0,jobs);
+    require(jobs.empty()&&!c.resolve(a).valid()&&c.resolve(b).generation==clean.generation,
+            "zero cap does not retain invalidated depth or discard clean pages");
+    require(c.planStats().deferred==1,"dirty request deferred");
+    c.plan(req,1,jobs);
+    require(jobs.size()==1&&jobs[0].page==a&&c.finish(jobs[0],true),"resume dirty page");
+}
 void pendingAlias() {
     SunVsmPageCache c;
     require(c.initialize(1), "one page pool");
@@ -144,6 +165,7 @@ int main() {
         feedback();
         cache();
         pendingAlias();
+        zeroBudget();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "Sun VSM clipmap test FAILED: %s\n", e.what());
         return 1;
