@@ -367,3 +367,8 @@ Owner requested genre- and light-independent VSM. `VirtualShadowPageCache<Policy
 ### Local VSM sampling (Stage 37)
 
 `VirtualShadowLocalSampling.h` packs the current non-split binding and same certified projection set used for raster into a 416-byte per-light ABI. `VirtualShadowLocalSamplingShaders.h` shares GLSL/MSL weighted 4x4 PCF over exact page-table entries. Point filtering requires six consistent faces and remaps taps across cube seams with perspective depth at the receiver radial distance; no area-light soft-shadow claim. Negative visibility means fallback for the complete filter, never unoccluded light. Spot map-edge taps also decline. Native spot probe and CPU cube seam fixtures added, not run. Actual Renderer3D light/receiver activation and local feedback remain pending.
+
+
+### Local VSM feedback (Stage 38)
+
+`LocalShadowReceiverFeedback` owns a bounded 480x270 native VT feedback pass. Each sample reconstructs a receiver from stored scene depth and selects one of up to 16 registered projection layers via rotating multiplexing. Capture identity and exact projection matrix qualify requests; feedback expires after 16 fences. Ranked direct requests and conservative page halos include point-face edge neighbours. Discovery is approximate, not a coverage proof. Local raster bank can consume these requests via explicit host orchestration; Renderer3D activation and shared directional/local budget remain pending.
