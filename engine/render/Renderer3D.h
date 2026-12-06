@@ -2882,7 +2882,7 @@ private:
     int vsmDirectionalPhysicalPages_=1024,vsmLocalPhysicalPages_=256;
     uint64_t localVsmFeedbackEpoch_=0;
     size_t localVsmFaceBudget_=16;
-    bool localVsmFeedbackPrepared_=false;
+    bool localVsmFeedbackPrepared_=false,localVsmGroundPrepared_=false;
     ShadowBoundsState sunVsmSourceBounds_{};
     uint64_t sunVsmFeedbackEpoch_=0;
     bool sunVsmFeedbackPrepared_=false;
