@@ -25,6 +25,7 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
+#include <span>
 #include "../gfx/Gfx.h"
 #include "Math3D.h"
 #include "StaticLightGrid.h"
@@ -57,6 +58,10 @@ struct PointLight {
     // as a point at `pos`): sourceRadius > 0 = sphere, halfLength > 0 = tube
     // along `dir` (a tube is never a spot).
     float sourceRadius = 0, halfLength = 0;
+    // Explicit local VSM opt-in. key must be stable/nonzero; owner advances
+    // lifetime when recycling a key for another ECS light. No legacy light
+    // automatically becomes a shadow caster.
+    uint64_t virtualShadowLifetime=0;
 
     void makeSpot(float3 direction, float coneAngleDeg, float softness = 0.6f) {
         dir = normalize(direction);
@@ -174,6 +179,7 @@ public:
     void add(const PointLight& l);
     void add(float3 pos, float radius, float3 color, float intensity = 1) { add(PointLight{pos, radius, color, intensity}); }
     size_t count() const { return lights_.size(); }
+    std::span<const PointLight> submittedLights()const{return lights_;}
     // Glow sprite only (no light, not counted): e.g. the visible emitter of a
     // light shaded by another owner (LumaWeave). Same look as PointLight::halo.
     void addHalo(float3 pos, float size, float3 color, float alpha = 1);
