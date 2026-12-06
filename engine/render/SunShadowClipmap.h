@@ -3,6 +3,7 @@
 #pragma once
 
 #include "engine/gfx/VirtualTextureFeedback.h"
+#include "VirtualShadowPageCache.h"
 
 #include <algorithm>
 #include <array>
@@ -15,12 +16,12 @@
 
 namespace aiverse::render {
 
-inline constexpr int kSunVsmPageTexels = 128;
+inline constexpr int kSunVsmPageTexels = kVirtualShadowPageTexels;
 inline constexpr int kSunVsmPagesPerLevel = 128;
 inline constexpr int kSunVsmLevels = 8;
 inline constexpr double kSunVsmBaseTexel = 15.0 / 2048.0;
 inline constexpr int64_t kSunVsmCoordinateLimit = int64_t{1} << 29;
-inline constexpr size_t kSunVsmMaxRequests = 65536;
+inline constexpr size_t kSunVsmMaxRequests = kVirtualShadowMaxRequests;
 
 inline double sunVsmTexel(int level) {
     return level >= 0 && level < kSunVsmLevels
@@ -213,190 +214,24 @@ struct SunVsmBounds {
 
 // A bounded list of conservative sun-ray exclusions. Every page at every
 // level intersecting an omitted source is unsafe, including filter neighbours.
-inline constexpr size_t kSunVsmMaxExcludedBounds=256;
+inline constexpr size_t kSunVsmMaxExcludedBounds=kVirtualShadowMaxExcludedBounds;
 inline bool sunVsmPageExcluded(SunVsmPage page,std::span<const SunVsmBounds> bounds) {
     return std::any_of(bounds.begin(),bounds.end(),[&](const auto& b){return b.touches(page);});
 }
 
-struct SunVsmJob {
-    SunVsmPage page;
-    gfx::VirtualPageAllocation allocation;
+// Directional specialization of the shared physical page cache.
+struct SunVsmPagePolicy {
+    using Page=SunVsmPage;
+    using Frame=SunVsmFrame;
+    using Bounds=SunVsmBounds;
+    using Request=SunVsmRequest;
+    static constexpr int tilesX=kSunVsmPagesPerLevel,tilesY=kSunVsmPagesPerLevel,layers=kSunVsmLevels;
+    static bool preserves(const Frame& old,const Frame& next,Page page){
+        return old.spaceRevision==next.spaceRevision&&next.contains(page);
+    }
 };
-struct SunVsmPlanStats {
-    size_t requested = 0, readyBeforePlan = 0, missingBeforePlan = 0;
-    size_t scheduled = 0, deferred = 0, invalid = 0, omitted = 0, excluded = 0;
-};
-
-// CPU residency adapter for render-generated pages. The RHI owner MUST call
-// mutation/scheduling at an ordered GPU boundary (or after retiring previous
-// table readers); a pending write is never evicted/recycled until its actual
-// completion/cancellation. The adapter does not provide GPU synchronization.
-// Metadata holds only absolute coordinates and invalidation identity;
-// physical mappings, pending ownership, LRU and generation IDs are in the
-// existing VirtualTexturePageCache.
-class SunVsmPageCache {
-public:
-    bool initialize(int physicalPages) {
-        if (pages_.stats().capacity || physicalPages < 1 || physicalPages > 4096)
-            return false;
-        if (!pages_.initialize(kSunVsmPagesPerLevel, kSunVsmPagesPerLevel,
-                               1, kSunVsmLevels, physicalPages)) return false;
-        slots_.resize(size_t(physicalPages));
-        scratch_.reserve(kSunVsmMaxRequests);
-        return true;
-    }
-    // Only after the GPU owner retired all work referencing this atlas/table.
-    void resetAfterGpuRetired() {
-        pages_.clear();
-        slots_.clear();
-        scratch_.clear();
-        excluded_.clear();coverageValid_=true;
-        frame_ = {};
-        planStats_ = {};
-    }
-
-    bool setFrame(const SunVsmFrame& f) {
-        if (slots_.empty() || !f.valid()) return false;
-        const bool changedSpace = frame_.spaceRevision != f.spaceRevision;
-        invalidateIf([&](SunVsmPage p) { return changedSpace || !f.contains(p); });
-        frame_ = f;
-        return true;
-    }
-
-    void invalidateAll() { invalidateIf([](SunVsmPage) { return true; }); }
-
-    // Directional-light projection of both old and new caster bounds. Invalid
-    // coverage must invalidate conservatively rather than preserve bad depth.
-    void invalidateCaster(SunVsmBounds oldBounds, SunVsmBounds newBounds) {
-        if (!oldBounds.valid() || !newBounds.valid()) {
-            invalidateAll();
-            return;
-        }
-        invalidateIf([&](SunVsmPage p) {
-            return oldBounds.touches(p) || newBounds.touches(p);
-        });
-    }
-
-    // Apply BEFORE completing outstanding writes. Removing an exclusion
-    // permits fresh scheduling, never resurrects its old physical mapping.
-    bool setExcludedBounds(std::span<const SunVsmBounds> bounds) {
-        if(bounds.size()>kSunVsmMaxExcludedBounds||
-           std::any_of(bounds.begin(),bounds.end(),[](const auto& b){return !b.valid();})){
-            invalidateAll();excluded_.clear();coverageValid_=false;return false;
-        }
-        excluded_.assign(bounds.begin(),bounds.end());coverageValid_=true;
-        if(!excluded_.empty())
-            invalidateIf([&](SunVsmPage p){return sunVsmPageExcluded(p,excluded_);});
-        return true;
-    }
-
-    gfx::VirtualPageAllocation resolve(SunVsmPage p) const {
-        if (!coverageValid_||!frame_.contains(p)) return {};
-        const auto a = pages_.resolve(p.key());
-        if (!a.valid() || size_t(a.physicalSlice) >= slots_.size()) return {};
-        const auto& s = slots_[size_t(a.physicalSlice)];
-        return s.page == p && s.generation == a.generation && !s.stale
-            ? a : gfx::VirtualPageAllocation{};
-    }
-
-    // Requests can be duplicated (filter neighbours, multiple receivers).
-    // Count each unique key once; retain highest priority; deterministic ties.
-    // Pin the highest-priority visible resident set while reserving misses so
-    // a camera pan does not evict pages it is about to reuse.
-    void plan(std::span<const SunVsmRequest> requests, size_t pageBudget,
-              std::vector<SunVsmJob>& out) {
-        out.clear();
-        scratch_.clear();
-        planStats_ = {};
-        if (!coverageValid_ || !frame_.valid() || slots_.empty()) return;
-        const size_t count = std::min(requests.size(), kSunVsmMaxRequests);
-        planStats_.omitted = requests.size() - count;
-        for (size_t i = 0; i < count; ++i) {
-            const auto& r = requests[i];
-            if(!frame_.contains(r.page))++planStats_.invalid;
-            else if(sunVsmPageExcluded(r.page,excluded_))++planStats_.excluded;
-            else scratch_.push_back(r);
-        }
-        std::sort(scratch_.begin(), scratch_.end(), [](const auto& a, const auto& b) {
-            if (a.page == b.page) return a.priority > b.priority;
-            return a.page < b.page;
-        });
-        scratch_.erase(std::unique(scratch_.begin(), scratch_.end(),
-            [](const auto& a, const auto& b) { return a.page == b.page; }), scratch_.end());
-        std::sort(scratch_.begin(), scratch_.end(), [](const auto& a, const auto& b) {
-            if (a.priority != b.priority) return a.priority > b.priority;
-            return a.page < b.page;
-        });
-        planStats_.requested = scratch_.size();
-        const size_t admitted = std::min(scratch_.size(), slots_.size());
-        for (size_t i = 0; i < scratch_.size(); ++i) {
-            const auto p = scratch_[i].page;
-            if (resolve(p).valid()) {
-                ++planStats_.readyBeforePlan;
-                if (i < admitted) { pages_.touch(p.key()); pages_.pin(p.key()); }
-            } else {
-                ++planStats_.missingBeforePlan;
-            }
-        }
-        const size_t budget = std::min(pageBudget, slots_.size());
-        for (size_t i = 0; i < admitted && out.size() < budget; ++i) {
-            const auto p = scratch_[i].page;
-            if (resolve(p).valid()) continue;
-            const auto a = pages_.reserve(p.key());
-            if (!a.valid() || !a.needsUpload) continue;
-            slots_[size_t(a.physicalSlice)] = {p, a.generation, false};
-            out.push_back({p, a});
-        }
-        for (size_t i = 0; i < admitted; ++i)
-            if (resolve(scratch_[i].page).valid()) pages_.pin(scratch_[i].page.key(), false);
-        planStats_.scheduled = out.size();
-        // Pre-plan misses that did not become new jobs (including pending).
-        planStats_.deferred = planStats_.missingBeforePlan - planStats_.scheduled;
-    }
-
-    // Called after the corresponding GPU render really completed, or after
-    // cancellation guarantees it can no longer write. A dirty pending page
-    // cannot publish even if the original render succeeded.
-    bool finish(const SunVsmJob& job, bool success) {
-        const auto a = job.allocation;
-        if (!a.valid() || !job.page.valid() || size_t(a.physicalSlice) >= slots_.size())
-            return false;
-        auto& slot = slots_[size_t(a.physicalSlice)];
-        if (slot.page != job.page || slot.generation != a.generation) return false;
-        const bool publish = success && !slot.stale && frame_.contains(job.page);
-        if (!pages_.complete(job.page.key(), a, publish)) return false;
-        if (!publish) slot = {};
-        return publish;
-    }
-
-    // The existing VirtualTexturePageTable consumes this exact residency.
-    // Clip levels are layers, with a single VT mip per layer. Its dirty rows
-    // must be fully synchronized before binding a changed table to shaders.
-    const gfx::VirtualTexturePageCache& residency() const { return pages_; }
-    gfx::VirtualPageStats stats() const { return pages_.stats(); }
-    const SunVsmPlanStats& planStats() const { return planStats_; }
-
-private:
-    struct SlotIdentity {
-        SunVsmPage page;
-        uint64_t generation = 0;
-        bool stale = false;
-    };
-    template<class Predicate>
-    void invalidateIf(Predicate predicate) {
-        for (auto& s : slots_) {
-            if (!s.generation || !predicate(s.page)) continue;
-            if (pages_.evict(s.page.key())) s = {};
-            else s.stale = true; // pending: wait for actual completion
-        }
-    }
-    gfx::VirtualTexturePageCache pages_;
-    std::vector<SlotIdentity> slots_;
-    std::vector<SunVsmRequest> scratch_;
-    std::vector<SunVsmBounds> excluded_;
-    bool coverageValid_=true;
-    SunVsmFrame frame_;
-    SunVsmPlanStats planStats_;
-};
+using SunVsmJob=VirtualShadowPageJob<SunVsmPage>;
+using SunVsmPlanStats=VirtualShadowPlanStats;
+using SunVsmPageCache=VirtualShadowPageCache<SunVsmPagePolicy>;
 
 } // namespace aiverse::render
