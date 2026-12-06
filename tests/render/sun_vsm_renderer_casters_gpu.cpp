@@ -11,6 +11,8 @@
 #include "engine/render/Prisma.h"
 #include "engine/render/SunShadowReceiverFeedback.h"
 #include "engine/render/SunShadowCasterPages.h"
+#include "engine/render/VirtualShadowLocalCasterPages.h"
+#include "engine/render/LumaWeaveLights.h"
 #include "engine/render/SunShadowSampling.h"
 #if defined(AIVERSE_SUN_VSM_TEST_VULKAN)
 #include "engine/gfx/vulkan/Vulkan.h"
@@ -277,6 +279,54 @@ struct Fixture {
             moved.encodedStaticCasters==0&&moved.dynamicDepth.jobsScheduled>0);
         settle(3,false,false,0,true);
         settle(2);
+    }
+    void sharedLocalCasterPages(){
+        LumaWeaveRegistry sources;
+        LumaLight lamp;lamp.key=(uint64_t(9)<<32)|7;lamp.kind=LumaLightKind::Spot;
+        lamp.position={0,6,0};lamp.direction={0,-1,0};lamp.radius=16;
+        lamp.cosOuter=.5f;lamp.cosInner=.8f;lamp.virtualShadowLifetime=1;
+        lamp.shadowMode=ShadowVisibilityMode::Hybrid;
+        sources.publish({lamp});
+        auto submit=[&](bool directional,float x,int jobs,bool refuse){
+            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+            struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
+            renderer.beginScene(camera,W,H);
+            if(directional)AIVERSE_TEST_CHECK(renderer.requestSunVsmCasterPages(17,0,false,jobs));
+            AIVERSE_TEST_CHECK(renderer.requestLocalVsmLumaCasterPages(sources,17,0,16,jobs));
+            AIVERSE_TEST_CHECK(renderer.lights.count()==0);
+            renderer.drawMesh(floor,{}, {.7f,.7f,.7f,1},kDrawStatic);
+            ModelDraw moving;moving.model=model.get();moving.persistentId=2;
+            moving.world=mat4::translate({x,0,0});renderer.drawModel(moving);
+            if(refuse)renderer.rejectSunVsmCasterSource();
+            renderer.render(output,&prisma);
+            const auto* local=renderer.localVsmCasterPages();
+            AIVERSE_TEST_CHECK(local!=nullptr);
+            const auto st=local->stats();
+            const auto fence=gpu.gpuSubmissionFence();
+            AIVERSE_TEST_CHECK(!local->bindingForFrame(fence+1).valid());
+            AIVERSE_TEST_CHECK(st.sampleBindingReady==local->bindingForFrame(fence).valid());
+            size_t spent=st.depth.frameFence==fence?st.depth.jobsScheduled:0;
+            const auto* sun=renderer.sunVsmCasterPages();
+            if(sun&&sun->stats().depth.frameFence==fence)spent+=sun->stats().depth.jobsScheduled;
+            AIVERSE_TEST_CHECK(spent<=size_t(jobs));
+            renderer.resolvePrisma();gpu.endPass();
+            AIVERSE_TEST_CHECK(gpu.gpuHealthy()&&renderer.modelError().empty());
+            return st;
+        };
+        bool ready=false;
+        for(int i=0;i<60&&!ready;++i){
+            const auto st=submit(false,1,16,false);complete();
+            AIVERSE_TEST_CHECK(st.complete&&st.casters>=2&&st.depth.pagesFailed==0);
+            ready=st.sampleBindingReady&&st.depth.residentPages>0;
+        }
+        AIVERSE_TEST_CHECK(ready);
+        const auto both=submit(true,1,16,false);complete();
+        AIVERSE_TEST_CHECK(both.complete&&both.depth.poolCapacity==kLocalVsmReferencePhysicalPages);
+        const auto move=submit(true,2,0,false);complete();
+        AIVERSE_TEST_CHECK(move.complete&&!move.fullInvalidation&&move.changedCasters>0&&
+            move.depth.jobsScheduled==0);
+        const auto rejected=submit(false,2,16,true);complete();
+        AIVERSE_TEST_CHECK(!rejected.sampleBindingReady&&!rejected.complete);
     }
     void residentSources(){
         MeshBuilder box;box.box({0,.5f,0},{.5f,1,.5f});
@@ -802,6 +852,7 @@ struct Fixture {
         splitCache();
         budgetPolicy(false);budgetPolicy(true);
         rigidPoseMotion();
+        sharedLocalCasterPages();
         residentSources();
 #if defined(AIVERSE_SUN_VSM_TEST_STRATA)
         residentStrataSources();
