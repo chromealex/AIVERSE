@@ -302,3 +302,7 @@ Optional second argument `certifiedAlphaEpoch` to the native reference request e
 ### VSM split static/dynamic reference cache (stage 11)
 
 The optional third boolean `splitStaticDynamic` on native VSM caster/lighting requests keeps independent static and dynamic page caches. Existing calls stay combined. Use only a complete certified source; `kDrawStatic` selects the static domain but edits still invalidate it. Split colour requires 29 slots, two current-fence depth/table pairs and the same projection/windows. Filter uses min of both depths per tap, not multiplication of filtered visibility. Missing domains/pages must use coarser or conventional fallback. Reference memory doubles to two 64 MiB depth estimates plus two tables; no performance or native acceptance claim. See stage 11 handoff.
+
+### VSM bounded receiver feedback and split scheduling (stage 12)
+
+Native reference feedback reads a fixed 960x540 target (2,073,600 RGBA8 bytes per capture), with rotating sample phase only on decimated axes; actual source-pixel footprint is preserved. Demand remains advisory, not a coverage certificate. Direct/halo keys are deduplicated and ranked in the current window; completed visibility expires after eight submission fences, exact unchanged window demand is reused. Split allocation remains two equal pools, but the dynamic layer can borrow unused static page jobs under the total 32 job limit. Diagnostics expose readback bytes, sample phase, demand reuse/expiry, duplicates and per-domain budgets. No measured GPU speedup; see stage 12 handoff.
