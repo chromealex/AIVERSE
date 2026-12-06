@@ -13,6 +13,7 @@
 #include "LumaWeaveGpuPacket.h"
 #include "LumaWeaveShadowGpuUpload.h"
 #include "LumaWeaveShadowKernel.h"
+#include "LumaWeaveShadowDiagnostics.h"
 #include "LumaWeaveFullscreenMetalShader.h"
 #include "LumaWeavePbrMetalShader.h"
 #include "LumaWeaveDenoiseMetalShader.h"
@@ -94,6 +95,7 @@ public:
         bool materialShaded=false; // true = already BRDF reflected, no albedo multiply
         bool gpuCasterStatusGated=false,gpuCasterStatusReadbackQueued=false;
         bool virtualShadows=false; // hybrid kernel encoded, not a measured hit count
+        bool shadowCountersQueued=false;
     };
     struct Completion {
         bool completed=false,success=false;
@@ -171,7 +173,7 @@ public:
             for(auto h:{casterExpand_,casterRefit_,pbrCaster_,pbrAlpha_,pbrAlphaCaster_,pbrRelief_,pbrReliefCaster_,pbrTerrainRelief_,pbrTerrainReliefCaster_,clusterCasterScan_,clusterCasterExpand_})
                 if(h.valid())dev_->destroyCompute(h);
         }
-        vsmDirect_={};vsmAttempted_={};
+        vsmDirect_={};vsmAttempted_={};vsmCounters_.clear();vsmDiagnostics_=false;
         dev_=nullptr;vulkan_=false;direct_={};denoise_={};pbr_={};pbrDenoise_={};marker_={};
         lightBuffer_={};clusterBuffer_={};indexBuffer_={};
         triangleBuffer_={};nodeBuffer_={};
@@ -195,6 +197,7 @@ public:
     // The compute completion marker is insufficient for HDR draw sampling.
     size_t collectRetiredTextures() {
         if(!dev_)return 0;
+        vsmCounters_.collect(*dev_);
         vsmShadowUpload_.collect(*dev_);
         return retiredTextures_.collect(lumaWeaveCompletedFence(*dev_),
             [this](gfx::TextureHandle h){dev_->destroyTexture(h);});
@@ -274,10 +277,13 @@ public:
         vsmShadowUpload_.revoke();
         if(dev_)vsmShadowUpload_.collect(*dev_);
     }
+    void setVirtualShadowDiagnostics(bool enabled){vsmDiagnostics_=enabled;}
+    const LumaVsmCounterReport& virtualShadowCounters()const{return vsmCounters_.latest();}
+    uint64_t droppedVirtualShadowCounterReadbacks()const{return vsmCounters_.dropped();}
     bool stageVirtualShadowPacket(const LumaVsmGpuPacket& packet){
         revokeVirtualShadowPacket();
         if(!ready()||!sourcesReady_||!geometryReady_)return false;
-        if(!vsmShadowUpload_.publish(*dev_,packet,sourcePacket_,geometryRevision_,vulkan_))return false;
+        if(!vsmShadowUpload_.publish(*dev_,packet,sourcePacket_,geometryRevision_,vulkan_,vsmDiagnostics_))return false;
         // An older ray or map result must not be composed while this view
         // waits for a new direct dispatch (including busy/resize refusal).
         invalidateHistory();return true;
@@ -644,9 +650,9 @@ public:
         p.control={nodeCount_,frameSeed,width_,dev_->info().clipDepthZeroToOne?1u:0u};
         const bool shaded=surface.complete() && pbrAvailable();
         const auto vsm=virtualShadowBinding();
-        const auto hybridPipe=(!gpuCaster&&!alpha&&vsm.valid()&&(!vulkan_||vsm.wordBase))?ensureVirtualShadowPipeline(shaded):gfx::ComputeHandle{};
+        const auto hybridPipe=(!gpuCaster&&!alpha&&vsm.valid()&&(!vulkan_||vsm.wordBase))?ensureVirtualShadowPipeline(shaded,vsm.counterWord!=0):gfx::ComputeHandle{};
         bool hybrid=hybridPipe.valid();
-        if(hybrid){invalidateHistory();p.prevEye.x=float(vsm.wordBase);}
+        if(hybrid){invalidateHistory();p.prevEye.x=float(vsm.wordBase);p.prevEye.y=float(vsm.counterWord);}
         // A diffuse history is not compatible with a newly material-reflected
         // GGX output, nor vice versa. Never reproject across mode switches.
         if(gpuCaster||alpha||(historyValid_ && confirmedShaded_!=shaded))historyValid_=false;
@@ -782,6 +788,8 @@ public:
                 exact?pixels*worstCandidates_:pixels*(uint64_t(samples)+1u)*sources,shaded,
                 gpuCaster,gpuCaster&&pending_&&pending_->casterReadQueued};
         result.virtualShadows=hybrid;
+        if(hybrid&&vsm.counterWord)result.shadowCountersQueued=vsmCounters_.queue(*dev_,vsm,result.serial,
+            exact?pixels*worstCandidates_:pixels*samples);
         return result;
     }
 
@@ -836,6 +844,7 @@ public:
 
     Completion poll() {
         Completion result;
+        if(dev_)vsmCounters_.collect(*dev_);
         // Queue-ordered backend (Metal): a submitted dispatch is complete for every LATER GPU command (same
         // queue, hazard tracked), so it becomes the confirmed history now instead of when the CPU sees its
         // fence. Without this the host waited for the GPU every frame with moving lights (CPU/GPU serialized).
@@ -873,11 +882,11 @@ public:
     }
 
 private:
-    gfx::ComputeHandle ensureVirtualShadowPipeline(bool shaded){
-        const size_t i=shaded?1:0;
+    gfx::ComputeHandle ensureVirtualShadowPipeline(bool shaded,bool diagnostics){
+        const size_t i=(shaded?1:0)+(diagnostics?2:0);
         if(vsmAttempted_[i])return vsmDirect_[i];
         vsmAttempted_[i]=true;
-        const auto m=luma_vsm_kernel::metal(shaded),g=luma_vsm_kernel::glsl(shaded);
+        const auto m=luma_vsm_kernel::metal(shaded,diagnostics),g=luma_vsm_kernel::glsl(shaded,diagnostics);
         if(m.empty()||g.empty())return {};
         gfx::ComputeDesc desc;desc.msl=m.c_str();desc.glsl=g.c_str();
         desc.label=shaded?"Luma VSM hybrid GGX":"Luma VSM hybrid diffuse";
@@ -1012,8 +1021,8 @@ private:
     gfx::Device* dev_=nullptr;
     bool vulkan_=false,queueOrdered_=false;
     gfx::ComputeHandle direct_{},denoise_{},pbr_{},pbrDenoise_{};
-    std::array<gfx::ComputeHandle,2> vsmDirect_{};
-    std::array<bool,2> vsmAttempted_{};
+    std::array<gfx::ComputeHandle,4> vsmDirect_{};
+    std::array<bool,4> vsmAttempted_{};
     gfx::ComputeHandle casterExpand_{},casterRefit_{},pbrCaster_{},pbrAlpha_{},pbrAlphaCaster_{},pbrRelief_{},pbrReliefCaster_{},pbrTerrainRelief_{},pbrTerrainReliefCaster_{};
     gfx::ComputeHandle clusterCasterScan_{},clusterCasterExpand_{};
     GiGpuCasterFrameStamp gpuCasterStamp_{},alphaStamp_{};
@@ -1030,6 +1039,8 @@ private:
     bool pagedGeometryActive_=false;
     LumaGpuInputPacket sourcePacket_;
     LumaVsmGpuUpload vsmShadowUpload_;
+    LumaVsmCounterReadbacks vsmCounters_;
+    bool vsmDiagnostics_=false;
     LumaScreenSettings settings_{};
     uint32_t width_=0,height_=0,confirmedWidth_=0,confirmedHeight_=0;
     uint32_t nodeCount_=0,confirmedIndex_=0,pendingIndex_=0;
