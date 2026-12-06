@@ -80,7 +80,7 @@ inline LocalShadowTap localShadowFilterTap(const LocalShadowSampleUniforms& u,
     const auto& src=u.faces[size_t(face)];
     int target=face;
     float depth=centerDepth;
-    if(u.position.w==2.f&&(x<0||y<0||x>=kLocalShadowResolution||y>=kLocalShadowResolution)){
+    if(u.position.w==2.f){
         const float a=2.f*(float(x)+.5f)/kLocalShadowResolution-1.f;
         const float b=2.f*(float(y)+.5f)/kLocalShadowResolution-1.f;
         const auto ray=localShadowXYZ(src.forward)+localShadowXYZ(src.right)*a+localShadowXYZ(src.up)*b;
@@ -88,8 +88,11 @@ inline LocalShadowTap localShadowFilterTap(const LocalShadowSampleUniforms& u,
         if(target<0)return {};
         float2 uv{};
         if(!localShadowProjectDelta(u.faces[size_t(target)],normalize(ray)*radius,uv,depth))return {};
-        x=std::clamp(int(uv.x*kLocalShadowResolution),0,kLocalShadowResolution-1);
-        y=std::clamp(int(uv.y*kLocalShadowResolution),0,kLocalShadowResolution-1);
+        // On the original face retain the exact integer tap address.
+        if(target!=face){
+            x=std::clamp(int(uv.x*kLocalShadowResolution),0,kLocalShadowResolution-1);
+            y=std::clamp(int(uv.y*kLocalShadowResolution),0,kLocalShadowResolution-1);
+        }
     }
     LocalShadowTap tap{int(u.faces[size_t(target)].params.w),x,y,depth};
     return tap.valid()?tap:LocalShadowTap{};
