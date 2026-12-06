@@ -37,6 +37,7 @@ struct SunVsmCasterDraw {
     uint32_t firstIndex=0,indexCount=0,baseVertex=0;
     uint64_t geometryRevision=0,materialRevision=0,instance=0;
     uint64_t sourceGeneration=0;
+    uint64_t vertexStreamRevision=0; // exact content identity, not a handle generation
     uint32_t node=0,primitive=0;
     SunVsmCasterLayout layout=SunVsmCasterLayout::Mesh;
     bool doubleSided=false,staticCaster=false;
@@ -62,7 +63,7 @@ struct SunVsmCasterDraw {
     }
     auto key()const {
         return std::tie(vertex.id,index.id,firstIndex,indexCount,baseVertex,
-            geometryRevision,materialRevision,sourceGeneration,instance,node,primitive,layout,
+            geometryRevision,materialRevision,sourceGeneration,vertexStreamRevision,instance,node,primitive,layout,
             doubleSided,staticCaster,alphaEpoch,alphaBase.id,alphaCoverage.id,
             world,worldBox);
     }
@@ -77,6 +78,7 @@ struct SunVsmCasterDraw {
            uint64_t(firstIndex)+indexCount>std::numeric_limits<uint32_t>::max()||
            baseVertex>uint32_t(std::numeric_limits<int32_t>::max())||
            !geometryRevision||!materialRevision||!bounds().valid())return false;
+        if(vertexStreamRevision&&(staticCaster||layout!=SunVsmCasterLayout::Model||alphaEpoch||strataLeaves.valid()))return false;
         if(alphaEpoch){
             if(layout!=SunVsmCasterLayout::Model||!alphaBase.valid()||!alphaPipeline.valid())return false;
             for(float x:alphaU2)if(!std::isfinite(x))return false;
