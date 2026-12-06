@@ -8,7 +8,7 @@ Measured on web: see Verification.
 
 ## Change
 
-Code commit: fa6e11a3b0 (base: main 139da2913d).
+Commits (base: main 139da2913d): fa6e11a3b0 code and tests, 620f57aabd ghost test, a2b8a00fe1 GameView comment, plus the docs commits.
 
 - `engine/roads/RoadView.cpp`, `engine/roads/RoadView.h`: new private `RoadView::ensureKit(dev)`. It holds the former kit code of `init` (kit textures, materials, the paint atlas from `roads/markings.png` or generated, the verge atlas) and runs once. `prepareRebuild` calls it on the published owner when the network is not empty or a road-tool ghost is on, before the candidate copies `images_`/`materials_`. The legacy `draw` path calls it before a direct `buildGhost`. `init` keeps the decal pipeline and the paint texture cache set-up and clears `materials_`.
 - `engine/view/game/GameShoreView.cpp`, `engine/view/game/GameShoreView.h`: new private `GameShoreView::ensureKit(dev)` with the former kit code of `init` (road kit textures, shore textures, custom `shoreTypes` textures through the reader). `prepareRebuild` calls it when the water network is not empty. `init` clears `materials_`.
@@ -29,7 +29,7 @@ Readers of the kit (`images_`, `materials_`, `paint_`, `verge_`, `buildingKit_`)
 
 Known costs and behaviour changes:
 - The first road, road ghost or shore that appears mid-session costs a one-time generation hitch in that frame. The same holds for the first frame of a map with roads or shores and for the first frame after a reload of such a map.
-- A kit allocation failure no longer aborts `init`; it throws from the first `prepareRebuild` that needs the kit (inside the frame transaction, which rolls back). The comment "Prepare BOTH GPU kits before replacing the live map views" in `engine/view/game/GameView.cpp` now describes only the parts left in `init`; GameView was not edited here.
+- A kit allocation failure no longer aborts `init`; it throws from the first `prepareRebuild` that needs the kit (inside the frame transaction, which rolls back). The comment before the road and shore `init` in `engine/view/game/GameView.cpp` (it said "Prepare BOTH GPU kits") now says when the kits are made (a2b8a00fe1); GameView code is unchanged.
 - A warning about an unreadable custom shore texture now appears at the first shore build, not at `init`.
 
 ## Verification
@@ -45,7 +45,7 @@ Windows 11, MSVC (Visual Studio 2022), Release, target `aiverse_tests` at fa6e11
 - ✅ `aiverse_tests shore`: 7 tests, 97 checks, 0 failed.
 - ✅ `aiverse_tests view`: 48 tests, 646 checks, 0 failed.
 - ✅ `aiverse_tests lens`: 40 tests, 469 checks, 0 failed.
-- ✅ Whole `aiverse_tests`: 851 tests, 275843 checks, 0 failed.
+- ✅ Whole `aiverse_tests`: 851 tests, 275843 checks, 0 failed (at fa6e11a3b0); at a2b8a00fe1: 852 tests, 275847 checks, 0 failed.
 - ✅ The tests fail on the old engine code (engine sources of this commit reverted, tests kept): the new test fails 5 of 16 checks (textures created at init, both views own kit textures on a map without networks), and both partial-kit tests fail (no failure from `prepareRebuild`).
 - ✅ New `road_kit_is_generated_for_a_ghost_without_a_network` (separate commit): a road-tool ghost on a map without `roadNetwork` makes the kit in `prepareRebuild`. 4 checks, 0 failed; with the ghost condition removed from `prepareRebuild` it fails 1 of 4. `aiverse_tests road` after it: 201 checks, 0 failed.
 - ⚪ Linux, macOS: not run.
@@ -75,4 +75,3 @@ Road map (`road_race` template, `maps/start.json` has `roadNetwork`): the roads 
 
 - The Mac quick gate before main.
 - Possible next saving: on a map with both networks GameShoreView still generates its own copy of the road kit textures.
-- The comment "Prepare BOTH GPU kits before replacing the live map views" in `engine/view/game/GameView.cpp` is now partly out of date (left alone here).
