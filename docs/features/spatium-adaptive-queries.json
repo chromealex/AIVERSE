@@ -50,7 +50,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "CPU facade, sparse bounds updates, GPU flat AABB/frustum query and GPU compaction implemented; GPU traversal for grid/BVH, engine migration, wide BVH, structural updates and temporal visibility pending. Stage 4: multi-resolution CPU hash and CPU-cooked sparse GPU grid packet/compute traversal.",
+      "note": "CPU facade, sparse bounds updates, multi-resolution hash grid, GPU flat and CPU-cooked sparse grid AABB/frustum query and GPU compaction implemented. GPU-native grid construction/refit, wide BVH, structural facade updates, temporal visibility and engine-wide migration pending.",
       "evidence": []
     },
     "architecture": {
@@ -60,7 +60,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "CPU AdaptiveSpatial and engine/spatial/GpuFlatQuery API present. No existing engine callers migrated; native RHI compile/runtime not yet verified.",
+      "note": "AdaptiveSpatial, HierarchicalSpatial, GpuFlatQuery and GpuGridQuery API present. No existing engine callers migrated; native RHI compile/runtime not yet verified.",
       "evidence": []
     },
     "skill": {
@@ -95,12 +95,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "GPU resident output and sparse refit work counters; no measured CPU/GPU timings yet.",
+      "note": "Stage 4 isolated CPU packet probe tested as few as 10 of 646 entries after block culling, not a measured latency or GPU speedup. Auto hierarchical selection is opt-in pending benchmark.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Metal/Vulkan/GLES3.1 shader sources and native parity runners registered; no native backend runtime certification. Unsupported backends reject compute.",
+      "note": "Metal/Vulkan/GLES3.1 grid shaders and native parity fixtures committed; shader compile and native GPU runtime unverified.",
       "evidence": []
     },
     "dependencies": {
@@ -120,12 +120,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Native and standalone stage 4 acceptance pending.",
+      "note": "Stage 3 isolated CPU packet/oracle passed GCC/Clang. Stage 4 isolated probe against byte-matched GpuGridTypes/GpuQueryTypes passed GCC/Clang (646 entries, 382 blocks, 66 queries). Standalone CTest integer grid and native GPU tests NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 1, 2 and 3 handoffs document scope, blockers and next steps.",
+      "note": "Stages 1-4 handoffs record scope, blockers and next steps.",
       "evidence": []
     },
     "documentation": {
