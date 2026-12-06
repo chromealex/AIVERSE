@@ -370,7 +370,7 @@ void Renderer3D::shutdown() {
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;
     if(sunVsmCasterPages_){sunVsmCasterPages_->releaseAfterIdle();sunVsmCasterPages_.reset();}
     for(auto& pipe:sunVsmRigidModelPipes_){if(pipe.valid())dev_->destroyPipeline(pipe);pipe={};}
-    sunVsmCasterRequested_=sunVsmCasterCollecting_=sunVsmCasterPipesAttempted_=false;sunVsmCasterEpoch_=0;
+    sunVsmCasterRequested_=sunVsmCasterCollecting_=sunVsmCasterPipesAttempted_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;
     if(sunVsmLitPipe_.valid())dev_->destroyPipeline(sunVsmLitPipe_);
     if(sunVsmLitShader_.valid())dev_->destroyShader(sunVsmLitShader_);
     sunVsmLitPipe_={};sunVsmLitShader_={};sunVsmLitAttempted_=false;
@@ -626,7 +626,7 @@ void Renderer3D::setPresentationTime(float seconds) {
 void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     sunVsmColourRequested_=sunVsmColourPass_=false;sunVsmLightingStats_={};
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;
-    sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=0;
+    sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;
     if(sunVsmCasterPages_)sunVsmCasterPages_->begin();
     rippleSchedulerLoad_={};waterGovernorBudget_={};
     customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
@@ -872,7 +872,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
 
 void Renderer3D::discardSceneSubmission() noexcept {
     sunVsmColourRequested_=sunVsmColourPass_=false;sunVsmLightingStats_={};
-    sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=0;
+    sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;
     if(sunVsmCasterPages_)sunVsmCasterPages_->suspend();
     opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_={};
@@ -1027,7 +1027,7 @@ void Renderer3D::computeFarShadowMatrix(const Camera& cam) {
                           ++farFramesSince_ >= farRefreshFrames_;
 }
 
-bool Renderer3D::requestSunVsmCasterPages(uint64_t epoch) {
+bool Renderer3D::requestSunVsmCasterPages(uint64_t epoch,uint64_t alphaEpoch) {
     if(!epoch||!dev_||!dev_->supportsPersistentDepthAtlas()||
        !geometryMainView_||auxiliaryModelPass_||!hasShadowBounds_||
        quality_!=ShadowQuality::High||modelDrawInvocation_||!modelItems_.empty()||
@@ -1037,18 +1037,18 @@ bool Renderer3D::requestSunVsmCasterPages(uint64_t epoch) {
     if(!envelope.valid())return false;
     if(!sunVsmCasterPages_)sunVsmCasterPages_=std::make_shared<SunVsmCasterPages>();
     sunVsmCasterPages_->begin();
-    sunVsmCasterRequested_=sunVsmCasterCollecting_=true;sunVsmCasterEpoch_=epoch;
+    sunVsmCasterRequested_=sunVsmCasterCollecting_=true;sunVsmCasterEpoch_=epoch;sunVsmAlphaEpoch_=alphaEpoch;
     requestSunVsmReceiverFeedback(epoch);
     return true;
 }
 
-bool Renderer3D::requestSunVsmLighting(uint64_t epoch) {
+bool Renderer3D::requestSunVsmLighting(uint64_t epoch,uint64_t alphaEpoch) {
     if(!dev_||dev_->maxFragmentTextureSlots()<=kSunVsmPageTableSlot||
        dev_->maxUniformBytes()<sizeof(SunVsmExtendedFrameUniforms)||
        hwShadowCompare_||mobileGlslBackend(*dev_)||modelMultiDrawEnabled_||gpuAuthoredDrawEnabled_)
         return false;
     if(dev_->info().backend!=gfx::Backend::Metal&&dev_->info().backend!=gfx::Backend::Vulkan)return false;
-    if(!requestSunVsmCasterPages(epoch))return false;
+    if(!requestSunVsmCasterPages(epoch,alphaEpoch))return false;
     sunVsmColourRequested_=true;sunVsmLightingStats_.requested=true;
     return true;
 }
@@ -1183,17 +1183,33 @@ void Renderer3D::renderSunVsmCasterPages() {
     sunVsmCasterPages_->update(*dev_,feedback.projection(),feedback.frame(),
         {shadowBoundsMin_,shadowBoundsMax_},feedback.requests(),true,
         [&](const SunVsmCasterDraw& record,const mat4& pageMatrix){
-            const auto pipe=record.layout==SunVsmCasterLayout::Mesh?
-                shadowPipe_:sunVsmRigidModelPipes_[record.doubleSided?1:0];
+            const auto pipe=record.alphaEpoch?record.alphaPipeline:
+                record.layout==SunVsmCasterLayout::Mesh?shadowPipe_:
+                sunVsmRigidModelPipes_[record.doubleSided?1:0];
             if(!dev_->setPipelineChecked(pipe))return false;
             // Bind the existing shadow shader ABI without changing the
             // renderer's conventional near/far matrices or render counters.
             FrameUniforms frame{};
             std::memcpy(frame.lightViewProj,pageMatrix.m,sizeof frame.lightViewProj);
             dev_->setUniforms(1,&frame,sizeof frame);
-            DrawUniforms u{};
-            std::copy(record.world.begin(),record.world.end(),u.model);
-            dev_->setUniforms(0,&u,sizeof u);
+            if(record.alphaEpoch){
+                // Ordinary single-instance model shadow ABI: MU0, MU2,
+                // base alpha and optional R8 coverage. No camera/LOD replay.
+                gfx::TextureInfo info{};
+                if(record.alphaEpoch!=sunVsmAlphaEpoch_||!dev_->textureInfo(record.alphaBase,info)||
+                   (record.alphaCoverage.valid()&&!dev_->textureInfo(record.alphaCoverage,info)))return false;
+                std::array<float,36> instance{};
+                std::copy(record.world.begin(),record.world.end(),instance.begin());
+                instance[16]=instance[17]=instance[18]=instance[19]=instance[32]=1.f;
+                dev_->setUniforms(0,instance.data(),sizeof instance);
+                dev_->setUniforms(2,record.alphaU2.data(),sizeof record.alphaU2);
+                dev_->setTexture(1,record.alphaBase);
+                if(record.alphaCoverage.valid())dev_->setTexture(15,record.alphaCoverage);
+            }else{
+                DrawUniforms u{};
+                std::copy(record.world.begin(),record.world.end(),u.model);
+                dev_->setUniforms(0,&u,sizeof u);
+            }
             dev_->setVertexBuffer(record.vertex);dev_->setIndexBuffer(record.index);
             return dev_->drawIndexedChecked(record.indexCount,record.firstIndex,
                        int32_t(record.baseVertex),1,true)&&dev_->gpuHealthy();
