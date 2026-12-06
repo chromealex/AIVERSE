@@ -30,9 +30,9 @@ int main(int argc,char** argv) {
         const auto after=get();check(after.getStr("direct")=="luma","set missing");
         check(after["hybridAo"].getStr("mode")=="software"&&after["hybridAo"].getBool("certified")&&after["hybridAo"].getInt("samples")==4,"hybrid AO settings normalized");
         check(before["localShadows"].getStr("mode")=="rayTraced"&&!before["localShadows"].getBool("certified"),"local shadows legacy default");
-        check(!call("studio.renderLightingSet",Json::parse(R"({"patch":{"localShadows":{"mode":"hybrid","certified":true,"faceBudget":12,"pageJobs":8}}})")).has("error"),"local shadow settings");
+        check(!call("studio.renderLightingSet",Json::parse(R"({"patch":{"localShadows":{"mode":"hybrid","certified":true,"diagnostics":true,"faceBudget":12,"pageJobs":8}}})")).has("error"),"local shadow settings");
         auto hybrid=get();
-        check(hybrid["localShadows"].getStr("mode")=="hybrid"&&hybrid["localShadows"].getBool("certified")&&hybrid["localShadows"].getInt("faceBudget")==12,"local shadow normalized");
+        check(hybrid["localShadows"].getStr("mode")=="hybrid"&&hybrid["localShadows"].getBool("certified")&&hybrid["localShadows"].getInt("faceBudget")==12&&hybrid["localShadows"].getBool("diagnostics"),"local shadow normalized");
         check(!call("studio.renderLightingSet",Json::parse(R"({"patch":{"localShadows":{"certified":false}}})")).has("error"),"local certificate revoke");
         check(!call("studio.renderLightingSet",Json::parse(R"({"patch":{"localShadows":{"pageJobs":4}}})")).has("error")&&!get()["localShadows"].getBool("certified")&&get()["localShadows"].getInt("faceBudget")==12,"partial local patch preserves revocation and budget");
         check(!call("studio.undo").has("error")&&!get()["localShadows"].getBool("certified"),"undo page budget");
