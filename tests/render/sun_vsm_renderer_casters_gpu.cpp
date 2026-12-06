@@ -106,7 +106,7 @@ struct Fixture {
     SunVsmCasterPageStats frame(float x,bool remove=false,bool unsupported=false,
                                  bool lighting=true,bool readColour=false,uint64_t alphaEpoch=0,
                                  bool readAtlas=false,bool split=false,int pageJobs=kSunVsmMaxPageJobs,
-                                 bool resident=false,bool rejectSource=false){
+                                 bool resident=false,bool rejectSource=false,bool poseMotion=false){
         AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
         struct End {gfx::Device& d;~End(){d.endFrame();}} end{gpu};
         renderer.beginScene(camera,W,H);
@@ -123,9 +123,15 @@ struct Fixture {
         ModelDraw fixed;fixed.model=model.get();fixed.world=mat4::translate({-1,0,0});
         fixed.persistentId=1;fixed.flags=kDrawStatic;
         renderer.drawModel(fixed);
+        std::vector<mat4> currentPose;
         if(!remove){
             ModelDraw moving;moving.model=unsupported?maskModel.get():model.get();moving.persistentId=2;
             moving.world=mat4::translate({x,0,0});
+            if(poseMotion&&!unsupported){
+                currentPose=model->bindWorld;
+                for(auto& node:currentPose)node=moving.world*node;
+                moving.world=mat4{};moving.nodeWorld=&currentPose;
+            }
             if(unsupported)moving.materials=&masked;
             renderer.drawModel(moving);
         }
@@ -248,6 +254,19 @@ struct Fixture {
         gfx::TextureUploadDesc upload;upload.width=upload.height=4;
         upload.rowPitchBytes=16;upload.data=pixels.data();
         AIVERSE_TEST_CHECK(gpu.updateTextureRegion(maskTexture,upload));
+    }
+    void rigidPoseMotion(){
+        if(gpu.maxFragmentTextureSlots()<=kSunVsmDynamicTableSlot)return;
+        const auto stable=settle(2,false,false,0,true);
+        const auto same=frame(2,false,false,true,false,0,false,true,32,false,false,true);complete();
+        AIVERSE_TEST_CHECK(same.roster.complete&&same.roster.unchanged==stable.roster.casters&&
+            same.roster.staticDirtyRegions==0&&same.roster.dynamicDirtyRegions==0);
+        const auto moved=frame(3,false,false,true,false,0,false,true,32,false,false,true);complete();
+        AIVERSE_TEST_CHECK(moved.roster.complete&&!moved.roster.fullInvalidation&&
+            moved.roster.staticDirtyRegions==0&&moved.roster.dynamicDirtyRegions>0&&
+            moved.encodedStaticCasters==0&&moved.dynamicDepth.jobsScheduled>0);
+        settle(3,false,false,0,true);
+        settle(2);
     }
     void residentSources(){
         MeshBuilder box;box.box({0,.5f,0},{.5f,1,.5f});
@@ -424,6 +443,7 @@ struct Fixture {
         AIVERSE_TEST_CHECK(recovered.roster.complete&&recovered.sampleBindingReady);
         splitCache();
         budgetPolicy(false);budgetPolicy(true);
+        rigidPoseMotion();
         residentSources();
         std::printf("PASS Renderer3D VSM caster pages %s: static=%zu, moved=%zu, removed=%zu, resident=%zu\n",
             gpu.info().name.c_str(),stable.roster.staticCasters,moved.roster.dirtyRegions,
