@@ -53,8 +53,9 @@ public:
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         std::function<std::unique_ptr<livepatch::Adapter>(livepatch::Kind)> materialAdapter{};
         std::function<std::string(const markup::Annotation&,const markup::SceneContext*)> materialContext{};
-        // Writable field schema of the CURRENT simulation (LivePatch Object owner).
-        std::function<std::optional<markup::EditSchema>()> editSchema{};
+        // Writable field schema and optional current values from the CURRENT
+        // simulation (LivePatch Object owner). nullopt target = world spawn.
+        std::function<std::optional<markup::EditSchema>(std::optional<std::uint64_t>)> editSchema{};
         // LivePatch Stage 36 (devices that never load code): writes the relaunch bundle of a Logic proposal at the
         // paused tick (engine/livepatch/Relaunch.h), including the preview parity trace; nullopt + reason refuses.
         std::function<std::optional<std::string>(const livepatch::Envelope&,const std::vector<std::uint8_t>&,std::string&)> relaunchBundle{};
@@ -843,20 +844,29 @@ private:
     }
 #if defined(AIVERSE_BRIDGE_ORIGIN)
     // On-device developer inspector: writable fields of the marked ECS
-    // entity (or world spawn) -> one LivePatch Object proposal. The owner
-    // exposes writers only, so values shown are what will be written.
+    // entity (or world spawn) -> one LivePatch Object proposal. Read once
+    // from the paused owner when selecting a target, never on every UI frame.
     void drawObjectEditor(bool& active,ImVec2& textMin,ImVec2& textMax) {
         if(!ImGui::CollapsingHeader("Edit object (developer)"))return;
         if(ImGui::Button("Use marked object")) {
-            editSchema_=authority_.editSchema?authority_.editSchema():std::nullopt;
+            editTarget_.clear();editRemove_=false;fieldEdits_.clear();editSchema_.reset();
             const auto e=markedEntity();
             const auto t=e?markup::entityTarget(*e):std::nullopt;
             if(!t)status_="No ECS owner under the last mark.";
-            else {editTarget_=*t;editRemove_=false;fieldEdits_.clear();}
+            else {
+                editSchema_=authority_.editSchema?authority_.editSchema(e):std::nullopt;
+                if(!editSchema_)status_="Object is stale or no longer editable.";
+                else {
+                    editTarget_=*t;
+                    fieldEdits_.resize(editSchema_->fields.size());
+                    for(std::size_t i=0;i<fieldEdits_.size();++i)
+                        if(const auto& current=editSchema_->fields[i].current)fieldEdits_[i].value=*current;
+                }
+            }
         }
         ImGui::SameLine();
         if(ImGui::Button("Spawn in world")) {
-            editSchema_=authority_.editSchema?authority_.editSchema():std::nullopt;
+            editSchema_=authority_.editSchema?authority_.editSchema(std::nullopt):std::nullopt;
             editTarget_="world";editRemove_=false;fieldEdits_.clear();
         }
         if(editTarget_.empty())return;
@@ -875,6 +885,7 @@ private:
                     (f.kind==markup::FieldKind::Integer?" (integer)":"");
                 ImGui::InputScalarN(label.c_str(),ImGuiDataType_Double,v.value.data(),
                                     int(markup::fieldArity(f.kind)),nullptr,nullptr,"%.4f");
+                if(!f.current)ImGui::TextDisabled("Current value unavailable; enter a replacement before selecting.");
                 ImGui::PopID();
             }
             if(schema.remove)ImGui::Checkbox("Delete entity",&editRemove_);
