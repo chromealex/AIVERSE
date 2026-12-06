@@ -1,4 +1,5 @@
 #include "engine/render/SunShadowCasterPages.h"
+#include "engine/render/VirtualShadowLocalCasterPages.h"
 #include "engine/render/SunShadowRigidPose.h"
 #include "engine/render/SunShadowStrataLeaves.h"
 #include "tests/AlwaysCheck.h"
@@ -225,7 +226,24 @@ void predeformedStreamIdentity(){
     changed.staticCaster=false;changed.vertexStreamCount=0;AIVERSE_TEST_CHECK(!changed.valid());
     changed.vertexStreamCount=8;changed.sourceGeneration=0;AIVERSE_TEST_CHECK(!changed.valid());
 }
+void sharedShadowBudget(){
+    AIVERSE_TEST_CHECK(VirtualShadowPoolBudget{}.valid());
+    const VirtualShadowPoolBudget compact{1024,384,256};
+    const VirtualShadowPoolBudget overflow{1023,384,256};
+    const VirtualShadowPoolBudget invalid{4097,384,256};
+    AIVERSE_TEST_CHECK(compact.valid()&&!overflow.valid()&&!invalid.valid());
+    for(size_t total=0;total<=32;++total){
+        const auto even=virtualShadowDirectionalQuota(total,true,true,2);
+        const auto odd=virtualShadowDirectionalQuota(total,true,true,3);
+        AIVERSE_TEST_CHECK(even<=total&&odd<=total&&even+odd==total);
+        AIVERSE_TEST_CHECK(virtualShadowDirectionalQuota(total,true,false,2)==total&&
+            virtualShadowDirectionalQuota(total,false,true,2)==0);
+        for(size_t actual=0;actual<=even;++actual)
+            AIVERSE_TEST_CHECK(actual+sunVsmRemainingPageBudget(total,actual)==total);
+    }
+}
 void run(){
+    sharedShadowBudget();
     predeformedStreamIdentity();
     strataReceiverDemands();
     strataStreamRanges();
