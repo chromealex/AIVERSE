@@ -20,6 +20,17 @@ int main() {
     check(entityTarget((std::uint64_t(3)<<32)|17u)==std::optional<std::string>("entity:17:3"),"entity target");
     check(!entityTarget(UINT32_MAX),"invalid index refused");
 
+    // Current inspector values: preserve zero, negative and vector values;
+    // absent, malformed or unrepresentable reads stay unknown.
+    const std::array<double,3> currentPos{1.25,0,-4};
+    const std::array<double,1> currentZero{0}, fraction{0.5}, huge{1e12}, nan{std::nan("")};
+    check(checkedFieldValue(FieldKind::Vec3,currentPos)==std::optional<std::array<double,3>>(currentPos),"current vec3");
+    check(checkedFieldValue(FieldKind::Integer,currentZero).has_value(),"known zero");
+    check(!checkedFieldValue(FieldKind::Integer,fraction),"invalid integer read");
+    check(!checkedFieldValue(FieldKind::Vec3,currentZero),"bad reader arity");
+    check(!checkedFieldValue(FieldKind::Number,huge)&&!checkedFieldValue(FieldKind::Number,nan),"unrepresentable read");
+    check(!schema.fields[0].current,"unknown reader by default");
+
     // Decimal formatting: locale independent, bounded, integer exactness.
     check(editDecimal(1.5,false)==std::optional<std::string>("1.5"),"decimal");
     check(editDecimal(-0.0,false)==std::optional<std::string>("0"),"negative zero");
