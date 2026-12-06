@@ -142,6 +142,10 @@ Opt-in clip recording (F10 outside MARKUP, or **Record clip** in the panel; not 
 
 Inside MARKUP the **Clip frame** slider shows any recorded frame (right end = live paused frame). Selecting a frame rebinds the annotation to that frame (marks on the previous frame are dropped) and exports carry its serial, tick and a "clip frame" note. Scene candidates, GPU ownership, repro and the performance frame belong to the live paused frame and are omitted for clip frames; LivePatch preview and paused refresh are only available on the live frame. Readback of every sampled frame costs GPU bandwidth; keep it off unless needed.
 
+## Stage 10A: current object field values (source implementation)
+
+The standalone Debug inspector takes a read-only snapshot of the registered LiveEdit field readers when selecting the marked entity. Both index and generation must still be alive; selecting a stale target clears the previous form. Scalar, integer and vector values prefill the editable form without selecting any writes. Missing, invalid or out-of-range values are labelled unavailable; the owner remains the only authority for validating and applying a replacement. Selection of the world spawn target does not read entity fields. Native compilation and interactive device acceptance are pending.
+
 ## Next stages
 
 1. Bind to the existing native frame capture APIs (`StudioGameSurface::captureNextFrame`, `gfx::Device::captureNextFrameTagged`). Acquire a genuine frame and its matching epoch/serial on the render owner, reject unsupported readback and resize races. Capture arbitration must not overwrite an existing capture request. Use PauseGate and require confirmed authoritative pause before capture and throughout annotation. Remote sessions without pause authority are rejected. Use Studio's native surface occlusion/reflow mechanism when showing the interactive overlay. Do not invent a rendered frame.
