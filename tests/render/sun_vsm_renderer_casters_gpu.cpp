@@ -410,7 +410,8 @@ struct Fixture {
 
     void legacyLocalLightMap(){
         renderer.lights.setQuality(LightQuality::High);
-        auto submit=[&](bool vsm,bool refuse,bool off){
+        struct Capture{gfx::TextureReadbackResult image;bool done=false;};
+        auto submit=[&](bool vsm,bool refuse,bool off,std::shared_ptr<Capture> read={}){
             AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
             struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
             renderer.beginScene(camera,W,H);
@@ -431,6 +432,13 @@ struct Fixture {
             if(!vsm||refuse||off)AIVERSE_TEST_CHECK(stats.localVsmMapDraws==0);
             if(stats.localVsmMapDraws==2)AIVERSE_TEST_CHECK(stats.perPixel==0);
             renderer.resolvePrisma();gpu.endPass();
+            if(read){
+                LightUniforms uniforms{};gfx::TextureHandle map{};
+                AIVERSE_TEST_CHECK(renderer.lights.rasterSurfaceSnapshot(gpu,uniforms,map)&&map.valid());
+                AIVERSE_TEST_CHECK(gpu.readTextureAsync(map,{},[read](gfx::TextureReadbackResult r){
+                    read->image=std::move(r);read->done=true;
+                }));
+            }
             AIVERSE_TEST_CHECK(gpu.gpuHealthy()&&renderer.modelError().empty());
             return stats;
         };
@@ -440,10 +448,17 @@ struct Fixture {
             ready=stats.localVsmMapDraws==2;
         }
         AIVERSE_TEST_CHECK(ready);
-        const auto rejected=submit(true,true,false);complete();
+        auto rejectedMap=std::make_shared<Capture>(),ordinaryMap=std::make_shared<Capture>();
+        const auto rejected=submit(true,true,false,rejectedMap);complete();
         AIVERSE_TEST_CHECK(rejected.localVsmMapDraws==0&&rejected.perPixel==1);
-        const auto ordinary=submit(false,false,false);complete();
+        const auto ordinary=submit(false,false,false,ordinaryMap);complete();
         AIVERSE_TEST_CHECK(ordinary.localVsmMapDraws==0&&ordinary.perPixel==1);
+        for(int i=0;i<16&&(!rejectedMap->done||!ordinaryMap->done);++i){
+            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());gpu.endFrame();complete();
+        }
+        AIVERSE_TEST_CHECK(rejectedMap->done&&ordinaryMap->done&&rejectedMap->image.success()&&
+            ordinaryMap->image.success()&&rejectedMap->image.format==gfx::PixelFormat::RGBA8&&
+            rejectedMap->image.pixels==ordinaryMap->image.pixels&&!ordinaryMap->image.pixels.empty());
         const auto unshadowed=submit(true,false,true);complete();
         AIVERSE_TEST_CHECK(unshadowed.localVsmMapDraws==0&&unshadowed.perPixel==2);
     }
