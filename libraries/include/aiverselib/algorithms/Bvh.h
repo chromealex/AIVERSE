@@ -3,14 +3,20 @@
 #include <span>
 #include <limits>
 namespace aiverse::lib::algorithms {
-template<std::size_t N,class Id=uint64_t> class Bvh {
+template<std::size_t N,class Id=uint64_t,std::size_t Width=2> class Bvh {
+    static_assert(N>0&&(Width==2||Width==4||Width==8));
 public:
     using Grid=SpatialGrid<N,Id>;
     using Bounds=typename Grid::Bounds;
     using Point=typename Grid::Point;
     struct Entry {Id id;Bounds bounds;};
 private:
-    struct Node {Bounds bounds;size_t begin,end,left=0,right=0,parent=0;bool leaf=true;};
+    struct Node {
+        Bounds bounds;
+        size_t begin,end,parent=0;
+        std::array<size_t,Width> children{};
+        size_t childCount=0;
+    };
     std::vector<Entry> entries_;
     std::vector<Node> nodes_;
     size_t leafSize_=8;
@@ -26,30 +32,46 @@ private:
     size_t buildNode(size_t begin,size_t end,size_t parent=0){
         Bounds b=entries_[begin].bounds;
         for(size_t i=begin+1;i<end;++i)b=merge(b,entries_[i].bounds);
-        size_t index=nodes_.size();nodes_.push_back({b,begin,end,0,0,parent,true});
+        size_t index=nodes_.size();nodes_.push_back({b,begin,end,parent,{ },0});
         if(end-begin<=leafSize_){
             for(size_t j=begin;j<end;++j)leaves_[j]=index;
             return index;
         }
         size_t axis=0;
         for(size_t i=1;i<N;++i)if(uint64_t(b.max[i])-uint64_t(b.min[i])>uint64_t(b.max[axis])-uint64_t(b.min[axis]))axis=i;
-        size_t mid=begin+(end-begin)/2;
-        std::nth_element(entries_.begin()+begin,entries_.begin()+mid,entries_.begin()+end,[axis](const Entry&a,const Entry&b){
+        const size_t count=end-begin;
+        const size_t groups=std::min<size_t>(Width,1+(count-1)/leafSize_);
+        const auto less=[axis](const Entry& a,const Entry& b){
             if(a.bounds.min[axis]!=b.bounds.min[axis])return a.bounds.min[axis]<b.bounds.min[axis];
-            if(a.bounds.max[axis]!=b.bounds.max[axis])return a.bounds.max[axis]<b.bounds.max[axis];return a.id<b.id;
-        });
-        const size_t left=buildNode(begin,mid,index),right=buildNode(mid,end,index);
-        nodes_[index].leaf=false;nodes_[index].left=left;nodes_[index].right=right;return index;
+            if(a.bounds.max[axis]!=b.bounds.max[axis])return a.bounds.max[axis]<b.bounds.max[axis];
+            return a.id<b.id;
+        };
+        // Balanced contiguous partitions; use the existing binary median path
+        // for Width=2. Wide nodes make at most Width-1 partial partitions.
+        size_t first=begin;
+        for(size_t g=0;g<groups;++g){
+            const size_t n=count/groups+(g>=groups-count%groups?1:0);
+            const size_t last=first+n;
+            if(last<end)std::nth_element(entries_.begin()+first,entries_.begin()+last,entries_.begin()+end,less);
+            const size_t child=buildNode(first,last,index);
+            nodes_[index].children[g]=child;
+            first=last;
+        }
+        nodes_[index].childCount=groups;
+        return index;
     }
     void queryNode(size_t i,const Bounds& b,std::vector<Id>& out)const{
         const auto& n=nodes_[i];if(!overlap(n.bounds,b))return;
-        if(n.leaf){for(size_t j=n.begin;j<n.end;++j)if(overlap(entries_[j].bounds,b))out.push_back(entries_[j].id);}
-        else{queryNode(n.left,b,out);queryNode(n.right,b,out);}
+        if(!n.childCount){for(size_t j=n.begin;j<n.end;++j)if(overlap(entries_[j].bounds,b))out.push_back(entries_[j].id);}
+        else for(size_t c=0;c<n.childCount;++c)queryNode(n.children[c],b,out);
     }
     void refreshNode(size_t i){
         auto& n=nodes_[i];
-        if(n.leaf){n.bounds=entries_[n.begin].bounds;for(size_t j=n.begin+1;j<n.end;++j)n.bounds=merge(n.bounds,entries_[j].bounds);}
-        else n.bounds=merge(nodes_[n.left].bounds,nodes_[n.right].bounds);
+        if(!n.childCount){n.bounds=entries_[n.begin].bounds;for(size_t j=n.begin+1;j<n.end;++j)n.bounds=merge(n.bounds,entries_[j].bounds);}
+        else {
+            n.bounds=nodes_[n.children[0]].bounds;
+            for(size_t c=1;c<n.childCount;++c)n.bounds=merge(n.bounds,nodes_[n.children[c]].bounds);
+        }
     }
 public:
     struct RefitStats {size_t changedEntries=0,visitedNodes=0;};
@@ -113,6 +135,7 @@ public:
     }
     size_t size()const{return entries_.size();}
     size_t nodeCount()const{return nodes_.size();}
+    static constexpr size_t fanout() noexcept{return Width;}
 };
 template<class Id=uint64_t> using Bvh2D=Bvh<2,Id>;
 template<class Id=uint64_t> using Bvh3D=Bvh<3,Id>;
