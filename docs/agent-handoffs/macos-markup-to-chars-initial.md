@@ -29,7 +29,7 @@ The first version (dda4e50837) scaled by 10000 and rounded to an integer. It giv
 - ✅ Old and new `editDecimal` compared on MSVC: 13.2 million values (random in ±1e9, ±10, ±0.01, and fifth-digit ties), 0 differences; 0.9 million more under the `de-DE` locale (decimal comma), 0 differences.
 - Fork CI, macOS (`cmake --preset macos`, Xcode 16.4, macOS 15 runner), targets `aiverse_markup_edits_tests` and `aiverse_markup_repro_tests`:
   - ❌ main 27dae8195f (run 47645536334): the error above.
-  - result for this branch: see the PR.
+  - ✅ this branch at 137d7f3b82 (run 47645741906): both targets build; `markup_edits` and `markup_repro` pass. (The other `markup_*` tests matched the filter but were not built in this targeted run: "Not Run".)
 
 ## Not run
 
