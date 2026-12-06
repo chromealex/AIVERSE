@@ -121,8 +121,23 @@ void PortableSource::prepareSunVsmLeafProof(const Model& source,const ModelAsset
         sunVsmProofSource_=&source;sunVsmProofAsset_=&asset;sunVsmProofRevision_=source.geometryRevision;
     }catch(...){sunVsmLeafProofs_.clear();}
 }
+size_t PortableSource::retainSunVsmDiskReference(size_t remainingSceneBytes)noexcept{
+    sunVsmDiskReferenceBytes_=0;
+    if(!sunVsmDiskStream_||!streaming_||!asset_||sunVsmLeafProofs_.empty())return 0;
+    const size_t limit=std::min(remainingSceneBytes,size_t(16)*1024*1024);
+    size_t bytes=0;
+    // Keep the existing immutable archive reference, rather than copying
+    // individual leaf payloads. The disk owner compares every uploaded
+    // page against these exact words, not only its archive checksum.
+    for(const auto& part:asset_->primitives){
+        const auto& indices=part.geometry.indices;
+        if(indices.empty()||indices.capacity()>(limit-bytes)/sizeof(uint32_t))return 0;
+        bytes+=indices.capacity()*sizeof(uint32_t);
+    }
+    sunVsmDiskReferenceBytes_=bytes;return bytes;
+}
 SunVsmStrataBinding PortableSource::sunVsmLeafBinding(const Model& source,uint32_t mesh,uint32_t primitive)const{
-    if(!validFor(source)||sunVsmDiskStream_||sidecarSkipped_||!indexBuffer_.valid()||
+    if(!validFor(source)||(sunVsmDiskStream_&&!sunVsmDiskReferenceBytes_)||sidecarSkipped_||!indexBuffer_.valid()||
        sunVsmProofSource_!=&source||sunVsmProofAsset_!=asset_||
        sunVsmProofRevision_!=source.geometryRevision)return {};
     const auto proof=sunVsmLeafProofs_.find({mesh,primitive});
@@ -133,6 +148,8 @@ SunVsmStrataBinding PortableSource::sunVsmLeafBinding(const Model& source,uint32
         if(!safePrimitive(source,mesh,primitive,entry.material))return {};
         if(streaming_){
             if(!sunVsmResidencyEpoch_)return {};
+            // Refuse if the owner subsequently discarded the reference.
+            if(sunVsmDiskStream_&&entry.geometry.indices.empty())return {};
             try{
                 const auto key=std::pair{mesh,primitive};
                 auto cached=sunVsmResidentRanges_.find(key);
@@ -493,7 +510,7 @@ bool PortableSource::stage(gfx::Device& dev,const Model& source,
     pooledIndices_=std::move(pooled);
     dedicated_=dedicated;
     streaming_=std::move(streaming);
-    if(streaming_&&!sunVsmDiskStream_&&!sunVsmLeafProofs_.empty())
+    if(streaming_&&!sunVsmLeafProofs_.empty())
         try{sunVsmResidencyEpoch_=std::make_shared<const uint8_t>(0);}catch(...){}
 
     // Compacted submission gathers from a compressed copy of the combined
@@ -590,7 +607,7 @@ bool PortableSource::updateResidency(
     if(!macroClusterPatches_.empty())try{macroClusterEpoch_=std::make_shared<const uint8_t>(0);}catch(...){}
     if(!updated)return false;
     indexBuffer_=streaming_->buffer();
-    if(!sunVsmDiskStream_&&!sunVsmLeafProofs_.empty())
+    if(!sunVsmLeafProofs_.empty())
         try{sunVsmResidencyEpoch_=std::make_shared<const uint8_t>(0);}catch(...){}
     stats_.residentIndexBytes=streaming_->stats().activeBytes;
     return true;
@@ -1076,7 +1093,7 @@ void PortableSource::shutdown(gfx::Device& dev){
     firstIndex_=indexCount_=baseVertex_=0;
     sourceGeometryRevision_=sourceMaterialRevision_=0;
     primitiveOffsets_.clear(); legacyMaterialMask_.clear();
-    sunVsmResidencyEpoch_.reset();sunVsmResidentRanges_.clear();sunVsmDiskStream_=false;
+    sunVsmResidencyEpoch_.reset();sunVsmResidentRanges_.clear();sunVsmDiskStream_=false;sunVsmDiskReferenceBytes_=0;
     sunVsmLeafProofs_.clear();sunVsmProofSource_=nullptr;sunVsmProofAsset_=nullptr;sunVsmProofRevision_=0;
     cpuGather_=false;
     cpuIndices_.clear();
