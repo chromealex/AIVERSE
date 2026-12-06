@@ -315,33 +315,37 @@ struct Fixture {
         residentScene=std::make_unique<GeometryScene>();
         auto source=std::make_unique<Model>();source->path="vsm-strata-quad";
         source->batching.autoLod=false;
-        source->vertices.resize(4);
-        for(size_t i=0;i<4;++i){
-            auto& v=source->vertices[i];v.pos={(i&1)?1.f:0.f,(i&2)?1.f:0.f,0.f};
+        source->vertices.resize(8);
+        for(size_t i=0;i<8;++i){
+            auto& v=source->vertices[i];v.pos={(i&4?4.f:0.f)+(i&1?1.f:0.f),(i&2)?1.f:0.f,0.f};
             v.nrm={0,0,1};v.uv={(i&1)?1.f:0.f,(i&2)?1.f:0.f};
         }
-        source->indices={0,1,2,1,3,2};
+        source->indices={0,1,2,1,3,2,4,5,6,5,7,6};
         source->materials.emplace_back();source->materials[0].doubleSided=true;
-        Primitive p{};p.material=0;p.indexCount=6;p.vertexCount=4;
-        p.boundsMin={0,0,0};p.boundsMax={1,1,0};
+        Primitive p{};p.material=0;p.indexCount=12;p.vertexCount=8;
+        p.boundsMin={0,0,0};p.boundsMax={5,1,0};
         MeshDef mesh;mesh.boundsMin=p.boundsMin;mesh.boundsMax=p.boundsMax;
         mesh.primitives.push_back(p);source->meshes.push_back(std::move(mesh));
         Node node;node.mesh=0;source->nodes.push_back(node);source->finalize();
-        auto staging=std::make_shared<strata::SceneStaging>();
+        strata::BuildOptions buildOptions;buildOptions.maxTriangles=2;
+        auto staging=std::make_shared<strata::SceneStaging>(buildOptions);
         staging->setAllowPreparedRootLods(true);staging->setTolerateSourceSeamDefects(true);
         strata::prepareStrataOnlySource(*source);
         AIVERSE_TEST_CHECK(staging->stage("probe",*source));
         std::map<std::string,std::unique_ptr<Model>> sources;
         sources.emplace("probe",std::move(source));
-        residentScene->loadPrepared(gpu,Json::parse(R"({"version":1,"strata":{"enabled":true,"select":"all"},
+        residentScene->setSunVsmStrataLeafSelectionEnabled(true);
+        residentScene->loadPrepared(gpu,Json::parse(R"({"version":1,"strata":{"enabled":true,"select":"all","mergeClusters":false},
             "instances":[{"id":"near","model":"probe","position":[0,0,1]},
             {"id":"offscreen","model":"probe","position":[24,0,0]}]})"),std::move(sources),2000000,{},std::move(staging));
         residentScene->setRuntimeOptions(false,false,false,false);
         AIVERSE_TEST_CHECK(residentScene->stats().strataPortableSources==1);
         const auto base=settle(2);
         bool ready=false;
+        uint64_t avoided=0;size_t selectedPages=0;
         for(int i=0;i<60;++i){
             const auto stats=frame(2,false,false,true,false,0,false,false,32,true);complete();
+            avoided+=stats.strataTrianglesAvoided;selectedPages+=stats.strataPageSelections;
             AIVERSE_TEST_CHECK(stats.roster.complete&&stats.roster.casters==base.roster.casters+2&&
                 stats.roster.staticCasters==base.roster.staticCasters+2&&residentScene->stats().sunVsmOriginalInstances==2&&
                 residentScene->stats().submitted==2);
@@ -349,6 +353,7 @@ struct Fixture {
                stats.depth.requestMisses==0&&stats.depth.pagesRendered==0){ready=true;break;}
         }
         AIVERSE_TEST_CHECK(ready&&residentScene->stats().strataPortableDraws>0);
+        AIVERSE_TEST_CHECK(avoided>0&&selectedPages>0);
         const auto saved=camera;camera.distance*=2;camera.yaw+=.3f;
         const auto movedView=frame(2,false,false,true,false,0,false,false,32,true);complete();
         AIVERSE_TEST_CHECK(movedView.roster.complete&&movedView.roster.unchanged==movedView.roster.casters&&
