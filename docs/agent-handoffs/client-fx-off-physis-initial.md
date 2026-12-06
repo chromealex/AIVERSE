@@ -30,7 +30,7 @@ Fork CI, Web (Emscripten 3.1.74), `-DAIVERSE_CLIENT_WITH_FX=OFF`, with the -Werr
 
 Windows MSVC 2022, Release, `aiverse_client` with `AIVERSE_CLIENT_WITH_FX=OFF`: builds and links with the change (it also linked before, see above).
 
-Linux x64 gcc, default options (fx on), PHYSIS and nature tests (run 47660786309): see the PR.
+Linux x64 gcc, default options (fx on), PHYSIS tests (run 47660786309): 47 of 47 pass.
 
 ## Not run
 
