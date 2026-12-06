@@ -88,6 +88,12 @@ export default function RenderLightingControls({ projectPath }: { projectPath: s
               <option value="yes">Author certifies matching raster and BVH domains</option>
             </StudioSelect>
           </StudioField>
+          <StudioField label="GPU shadow counters (debug)" htmlFor="local-shadow-diagnostics">
+            <StudioSelect id="local-shadow-diagnostics" value={shadows.diagnostics?'on':'off'} disabled={busy || settings.direct!=='luma'}
+              onChange={event=>updateShadows({diagnostics:event.target.value==='on'})}>
+              <option value="off">Off (normal rendering)</option><option value="on">On (atomic instrumentation)</option>
+            </StudioSelect>
+          </StudioField>
           {([['faceBudget','Projection faces',1,16],['pageJobs','Page jobs per frame',0,32]] as const).map(([key,label,min,max])=>
             <StudioField key={key} label={label} htmlFor={'local-shadow-'+key}>
               <StudioInput key={String(shadows[key])} id={'local-shadow-'+key} type="number" defaultValue={shadows[key]}
