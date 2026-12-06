@@ -3636,8 +3636,8 @@
           "id": "aiverse-markup",
           "title": "MARKUP — визуальные задачи агентам",
           "titleEn": "MARKUP — visual feedback for agents",
-          "text": "Разметка игрового кадра с привязкой к контексту движка и передачей задач агенту. В Debug-сборке с мостом к агенту разработчик теперь может на паузе выбрать отмеченный объект и поменять его поля с предпросмотром, принятием и откатом. Тесты проходят на Mac; запуск в собранном клиенте и на устройствах впереди.",
-          "textEn": "Annotate a game frame with engine context and hand off feedback to an agent. In a Debug build with the agent bridge a developer can now pick the marked object while paused and change its fields with preview, accept and rollback. Tests pass on Mac; runs in a packaged client and on devices are still ahead.",
+          "text": "Разметка игрового кадра с привязкой к контексту движка и передачей задач агенту. В Debug-сборке с мостом к агенту разработчик теперь может на паузе выбрать отмеченный объект и поменять его поля с предпросмотром, принятием и откатом. Тесты проходят на Mac; далее — текущие значения полей и синхронизация истории с LivePatch, затем проверка в собранном клиенте и на устройствах.",
+          "textEn": "Annotate a game frame with engine context and hand off feedback to an agent. In a Debug build with the agent bridge a developer can now pick the marked object while paused and change its fields with preview, accept and rollback. Tests pass on Mac; next are current field values and LivePatch history synchronization, then runs in a packaged client and on devices.",
           "status": "in-progress"
         },
         {
