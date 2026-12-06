@@ -1304,6 +1304,10 @@ private:
 };
 
 void GameView::draw(Renderer3D& r, const GameScene& input, double time, const std::vector<uint8_t>* vision, const MapGrid& grid) {
+    // Until the complete surface/terrain/actor/FX owners certify their
+    // sources, an accidental opt-in must not sample a partial game view.
+    // Keep ordinary visibility/fog semantics and all conventional draws.
+    if(r.wantsSunVsmCasterSources())r.rejectSunVsmCasterSource();
     if(nativeGraphCallbackActive_ || strictAppearanceReload_)
         throw std::logic_error("GameView draw during appearance transaction");
     if(planets_->active()&&!syncSimPlanetTerrain(grid))
