@@ -14,7 +14,8 @@
     "libraries/catalog.json",
     "skills/catalog.json",
     "tests/libraries/CMakeLists.txt",
-    "docs/agent-handoffs/process-simulation-h10-stage1.md"
+    "docs/agent-handoffs/process-simulation-h10-stage1.md",
+    "CMakeLists.txt"
   ],
   "traits": {
     "editable": false,
@@ -102,9 +103,11 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "H10 initial source and tests; verification pending.",
+      "note": "Isolated GCC and Clang C++20 fixture passed for the exact source blobs of 88df49a2. Root and standalone CTest wired; configured CTest, catalog checks and full engine gates NOT RUN. No clean-checkout evidence report yet.",
       "evidence": [
-        "tests/libraries/process_simulation_tests.cpp"
+        "tests/libraries/process_simulation_tests.cpp",
+        "CMakeLists.txt",
+        "tests/libraries/CMakeLists.txt"
       ]
     },
     "handoff": {
