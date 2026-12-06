@@ -9,6 +9,8 @@
 #include "engine/render/SunShadowCascadeSettings.h"
 #include "engine/render/SunShadowCasterPages.h"
 #include "engine/render/SunShadowReceiverFeedback.h"
+#include "engine/render/SunShadowSampling.h"
+#include "engine/gfx/GpuTier.h"
 #include "engine/render/PrismaScreenLighting.h"
 #include "SceneAssets.h"
 #include "engine/world/NereidManifestHost.h"
@@ -1278,7 +1280,7 @@ struct Bench {
         // certified caster submission today. Never infer completeness from
         // a JSON flag, a baked light snapshot or current camera visibility.
         // Match direct draw policy only for this explicitly opted-in route.
-        if(sunVsm.enabled()&&sunVsmSourceEligible()){
+        if(sunVsm.enabled()&&sunVsmSourceEligible()&&sunVsmDeviceEligible(d)){
             renderer.setModelMultiDrawEnabled(false);
             renderer.setGpuAuthoredDrawEnabled(false);
             renderer.setModelLodEnabled(false);
@@ -1736,10 +1738,18 @@ struct Bench {
         return options.profile!="low"&&options.profile!="full"&&!luma.enabled&&!dynamicGi.enabled&&
             water.configuredSurfaces()==0;
     }
-    void requestBenchSunVsm(){
+    bool sunVsmDeviceEligible(const gfx::Device& d)const{
+        const auto backend=d.info().backend;
+        return !platform::isTouchDevice()&&
+            (backend==gfx::Backend::Metal||backend==gfx::Backend::Vulkan)&&
+            !gfx::isMobileGpu(d.info().name)&&d.supportsPersistentDepthAtlas()&&
+            d.maxFragmentTextureSlots()>(sunVsm.split()?kSunVsmDynamicTableSlot:kSunVsmPageTableSlot);
+    }
+    void requestBenchSunVsm(gfx::Device& d){
         sunVsmSubmitted=false;sunVsmReason="off";
         if(!sunVsm.enabled())return;
         if(!sunVsmSourceEligible()){sunVsmReason="uncertified_source_or_profile";return;}
+        if(!sunVsmDeviceEligible(d)){sunVsmReason="unsupported_device";return;}
         // Single immutable resident Model, no external updates, all nodes
         // submitted before culling. Renderer still checks the exact roster,
         // masks, bounds, native backend and receiver pass.
@@ -1750,6 +1760,7 @@ struct Bench {
         Json j=Json::object();
         j.set("mode",Json::string(sunVsmModeName(sunVsm.mode)));
         j.set("pageJobs",Json::number(int64_t(sunVsm.pageJobs)));
+        j.set("requestedSplit",Json::fromBool(sunVsm.split()));
         j.set("submitted",Json::fromBool(sunVsmSubmitted));
         const auto& light=renderer.sunVsmLightingStats();
         j.set("admitted",Json::fromBool(sunVsmSubmitted&&light.admitted));
@@ -2027,7 +2038,7 @@ struct Bench {
             ?post.renderSizeForOutput(width,height):std::pair{width,height};
         renderer.beginScene(options.profile=="hdr"
             ?post.jitteredCamera(camera,rw,rh):screen.jittered(camera,rw,rh),rw,rh);}
-        requestBenchSunVsm();
+        requestBenchSunVsm(d);
         renderer.setNereidWaterBudget(waterBudget);
         if(config.has("macroMode"))
             renderer.setMacroAutoDetail(config.getStr("macroMode")=="auto");
