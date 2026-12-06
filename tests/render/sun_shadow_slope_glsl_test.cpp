@@ -13,6 +13,7 @@
 #include "engine/view/game/GameTerrainShaders.h"
 #include "engine/render/Shaders.h"
 #include "engine/render/SunShadowSamplingShaders.h"
+#include "engine/render/SunShadowFeedbackShaders.h"
 #include <cstdio>
 #include <string>
 static bool compile(const char* label, const std::string& src, int version, EProfile profile) {
@@ -97,6 +98,9 @@ int main() {
             "#version 450\n#define AIVERSE_VULKAN 1\n"+aiverse::gfx::colorShaderPrefix(false,false)+defs+g,
             450,ECoreProfile)&&ok;
     }
+    ok=compile("VSM decimated feedback GLSL 450 Vulkan",
+        "#version 450\n#define AIVERSE_VULKAN 1\n"+aiverse::render::sun_vsm_feedback_shader::glsl(),
+        450,ECoreProfile)&&ok;
     auto has = [&](const char* label, const std::string& src, const char* what) {
         const bool found = src.find(what) != std::string::npos;
         std::printf("%s: %s\n", label, found ? "OK" : "FAILED");
