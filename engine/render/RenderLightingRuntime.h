@@ -74,7 +74,7 @@ struct RenderLightingRuntime {
         out+=" · Direct: ";out+=direct&&direct->enabled?"Luma":"standard";
         if(indirect&&!indirect->fallback.empty())out+=" · "+indirect->fallback;
         if(direct&&!direct->fallback.empty())out+=" · "+direct->fallback;
-        if(direct&&direct->enabled&&direct->localShadows.wantsMaps())out+=" · Local shadows: "+direct->localShadowStatus();
+        if(direct&&direct->enabled&&direct->localShadowRequested())out+=" · Local shadows: "+direct->localShadowStatus();
         if(hybridAo.requested())out+=" · Hybrid AO: "+hybridAo.status();
         return out;
     }
