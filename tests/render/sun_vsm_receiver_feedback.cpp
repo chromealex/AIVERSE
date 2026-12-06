@@ -1,6 +1,8 @@
 #include "engine/render/SunShadowReceiverFeedback.h"
 #include "engine/render/VirtualShadowLocalFeedback.h"
 #include "engine/render/VirtualShadowLightRegistry.h"
+#include "engine/render/VirtualShadowLegacyGroundDemand.h"
+#include "engine/render/VirtualShadowLightMapShader.h"
 #include "tests/AlwaysCheck.h"
 #include <cstdio>
 #include <cmath>
@@ -177,6 +179,35 @@ void localReceiver(){
     AIVERSE_TEST_CHECK(glsl.find("aiverseEncodeFeedback")!=std::string::npos&&
                        msl.find("aiverse_encode_feedback")!=std::string::npos);
 }
+void legacyGroundFeedback(){
+    PointLight spot;spot.key=11;spot.virtualShadowLifetime=1;spot.shadowMode=ShadowVisibilityMode::Hybrid;
+    spot.pos={0,5,0};spot.groundY=0;spot.radius=10;spot.makeSpot({0,-1,0},80);
+    PointLight point;point.key=12;point.virtualShadowLifetime=1;point.shadowMode=ShadowVisibilityMode::Hybrid;
+    point.pos={1,4,0};point.groundY=0;point.radius=10;
+    std::vector<PointLight> lights{spot,point};
+    VirtualShadowLightRegistry registry;
+    AIVERSE_TEST_CHECK(registry.prepare(lights,{},19,7));
+    const auto set=registry.projections();
+    std::vector<LocalShadowRequest> requests,repeat;
+    AIVERSE_TEST_CHECK(legacyLocalShadowGroundRequests(lights,set,-8,-8,16,256,requests)&&!requests.empty());
+    AIVERSE_TEST_CHECK(legacyLocalShadowGroundRequests(lights,set,-8,-8,16,256,repeat)&&requests.size()==repeat.size());
+    bool haveSpot=false,havePoint=false;
+    for(size_t i=0;i<requests.size();++i){
+        const auto& r=requests[i];
+        AIVERSE_TEST_CHECK(set.frame.contains(r.page)&&r.priority>0&&r.page==repeat[i].page&&r.priority==repeat[i].priority);
+        haveSpot|=r.page.map.light==11;havePoint|=r.page.map.light==12;
+    }
+    AIVERSE_TEST_CHECK(haveSpot&&havePoint&&requests.size()<=2*64*16);
+    lights[0].pos.x+=1;lights[1].virtualShadowLifetime++;
+    AIVERSE_TEST_CHECK(legacyLocalShadowGroundRequests(lights,set,-8,-8,16,256,requests)&&requests.empty());
+    AIVERSE_TEST_CHECK(!legacyLocalShadowGroundRequests(lights,set,0,0,0,256,requests)&&requests.empty());
+    const auto glsl=local_vsm_light_map_shader::glsl(),msl=local_vsm_light_map_shader::metal();
+    AIVERSE_TEST_CHECK(!glsl.empty()&&!msl.empty()&&
+        glsl.find("sampler2DArray tex2")!=std::string::npos&&
+        msl.find("texture2d_array<float,access::read> tex2")!=std::string::npos&&
+        glsl.find("visibility < 0.0 && v_src.w")!=std::string::npos&&
+        msl.find("visibility < 0.0 && in.src.w")!=std::string::npos);
+}
 void localLightRegistry(){
     auto spot=[](uint32_t key,float power,float3 p){
         PointLight l;l.key=key;l.virtualShadowLifetime=1;l.pos=p;l.intensity=power;
@@ -224,7 +255,7 @@ void localLightRegistry(){
 }
 }
 int main(){
-    try{envelope();projection();receiver();localReceiver();localLightRegistry();}
+    try{envelope();projection();receiver();localReceiver();localLightRegistry();legacyGroundFeedback();}
     catch(const std::exception& e){std::fprintf(stderr,"Sun VSM receiver feedback: %s\n",e.what());return 1;}
     std::puts("Sun VSM stable projection and receiver selection contract OK");return 0;
 }
