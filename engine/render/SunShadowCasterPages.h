@@ -4,6 +4,7 @@
 // revisions and (opt-in) masked texture generations. No default activation.
 #pragma once
 #include "SunShadowProjection.h"
+#include "SunShadowStrataLeaves.h"
 #include "SunShadowDepthAtlas.h"
 #include "QualityGovernor.h"
 #include <algorithm>
@@ -12,6 +13,7 @@
 #include <cstring>
 #include <limits>
 #include <iterator>
+#include <map>
 #include <functional>
 #include <span>
 #include <tuple>
@@ -47,6 +49,8 @@ struct SunVsmCasterDraw {
     std::array<float,40> alphaU2{};
     // Keep by-value state only, including for previous snapshots. Never
     // retain pointers into Model, material overrides or frame pose arrays.
+    // Current-frame optimization only; exact original record stays the key.
+    SunVsmStrataBinding strataLeaves{};
     std::array<float,16> world{};
     std::array<float,6> worldBox{};
     SunVsmWorldBounds bounds()const {
@@ -209,7 +213,9 @@ public:
     // invalidation stream. A refused/incomplete frame cannot advance history.
     void accept(uint64_t revision){
         if(!stats_.complete||!sealed_||!revision)return;
-        previous_=current_;previousRevision_=revision;
+        previous_=current_;
+        for(auto& d:previous_)d.strataLeaves={}; // history never owns sidecars
+        previousRevision_=revision;
     }
     void forgetHistory(){previous_.clear();previousRevision_=0;}
     void suspend(){begin();forgetHistory();}
@@ -258,6 +264,8 @@ struct SunVsmCasterPageStats {
     size_t testedCasters=0,encodedCasters=0;
     size_t encodedStaticCasters=0,encodedDynamicCasters=0;
     uint64_t encodedTriangles=0;
+    size_t strataPageSelections=0,strataRangeDraws=0;
+    uint64_t strataTrianglesAvoided=0;
     bool sampleBindingReady=false;
     SunVsmCasterRefusal refusal=SunVsmCasterRefusal::None;
 };
@@ -318,6 +326,11 @@ public:
         }
         const auto draws=roster_.draws();
         const auto bounds=roster_.lightBounds();
+        // Project bounded leaf metadata lazily, once per touched caster.
+        // Fall back to the original primitive on any proof/budget refusal.
+        std::map<size_t,std::vector<SunVsmBounds>> strataProjected;
+        size_t remainingLeaves=65536;
+        std::vector<SunVsmStrataPageRange> selected;
         auto encode=[&](const SunVsmRasterPage& page,int domain){
             mat4 matrix;
             if(!p.pageMatrix(page.page,d.info().clipDepthZeroToOne,matrix))return false;
@@ -325,11 +338,49 @@ public:
                 if(domain>=0&&draws[i].staticCaster!=(domain==0))continue;
                 ++stats_.testedCasters;
                 if(!bounds[i].touches(page.page))continue;
-                if(!draw(draws[i],matrix))return false;
+                const auto& original=draws[i];
+                bool optimized=false;
+                const auto& leaf=original.strataLeaves;
+                if(!original.alphaEpoch&&leaf.valid()){
+                    auto found=strataProjected.find(i);
+                    if(found==strataProjected.end()&&leaf.leaves->size()<=remainingLeaves){
+                        remainingLeaves-=leaf.leaves->size();
+                        std::vector<SunVsmBounds> projected;
+                        (void)sunVsmProjectStrataLeaves(*leaf.leaves,original.matrix(),p,projected);
+                        found=strataProjected.emplace(i,std::move(projected)).first;
+                    }
+                    if(found!=strataProjected.end()&&!found->second.empty()&&
+                       sunVsmSelectStrataPageRanges(*leaf.leaves,found->second,page.page,selected)&&
+                       selected.size()<=64){
+                        uint64_t indices=0;
+                        gfx::BufferInfo ib{};
+                        bool valid=d.bufferInfo(leaf.index,ib);
+                        for(const auto& range:selected){
+                            const uint64_t end=uint64_t(leaf.firstIndex)+range.firstIndex+range.indexCount;
+                            if(end>UINT32_MAX||end*sizeof(uint32_t)>ib.logicalBytes)valid=false;
+                            indices+=range.indexCount;
+                        }
+                        if(valid&&indices<original.indexCount){
+                            for(const auto& range:selected){
+                                auto part=original;
+                                part.index=leaf.index;part.firstIndex=leaf.firstIndex+range.firstIndex;
+                                part.indexCount=range.indexCount;part.strataLeaves={};
+                                if(!draw(part,matrix))return false; // partial write must not publish
+                            }
+                            ++stats_.strataPageSelections;stats_.strataRangeDraws+=selected.size();
+                            stats_.strataTrianglesAvoided+=(original.indexCount-indices)/3;
+                            stats_.encodedTriangles+=indices/3;optimized=true;
+                        }
+                    }
+                }
+                if(!optimized){
+                    if(!draw(original,matrix))return false;
+                    stats_.encodedTriangles+=original.indexCount/3;
+                }
                 ++stats_.encodedCasters;
                 if(draws[i].staticCaster)++stats_.encodedStaticCasters;
                 else ++stats_.encodedDynamicCasters;
-                stats_.encodedTriangles+=draws[i].indexCount/3;
+
             }
             return true; // empty, completely certified tile is valid
         };
