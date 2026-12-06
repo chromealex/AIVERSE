@@ -4304,8 +4304,8 @@
           "date": "2026-12-06",
           "title": "Повторная Android-сборка в ту же папку на Windows",
           "titleEn": "Repeated Android build into the same folder on Windows",
-          "text": "Вторая Android-сборка в тот же --out останавливалась с ошибкой remove_all: в старом Gradle-проекте есть пути длиннее 260 символов. Теперь aiversebuild удаляет такие папки через длинную форму пути \\\\?\\.",
-          "textEn": "A second Android build into the same --out stopped with a remove_all error: the old Gradle project holds paths over 260 characters. aiversebuild now removes such folders through the \\\\?\\ long path form."
+          "text": "Вторая Android-сборка в тот же --out останавливалась с ошибкой remove_all: в старом Gradle-проекте есть пути длиннее 260 символов. Теперь aiversebuild в сборке MSVC удаляет такие папки через длинную форму пути \\\\?\\.",
+          "textEn": "A second Android build into the same --out stopped with a remove_all error: the old Gradle project holds paths over 260 characters. The MSVC build of aiversebuild now removes such folders through the \\\\?\\ long path form."
         },
         {
           "id": "minimap-background-packaging",

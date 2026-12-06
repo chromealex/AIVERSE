@@ -18,8 +18,10 @@ inline std::string quote(const std::filesystem::path& p) {
 
 // remove_all for build trees. Gradle and CMake trees (app/build/intermediates, app/.cxx) go past MAX_PATH
 // (260) on Windows, where remove_all with a plain path stops half way; the \\?\ form has no such limit.
+// shortcut: MSVC only (the released Windows aiversebuild); MinGW's remove_all failed on \\?\ under Wine in CI,
+// so it keeps the plain path and its 260 character limit; use Win32 calls there if a MinGW build ever ships.
 inline std::uintmax_t removeTree(const std::filesystem::path& p, std::error_code& ec) {
-#if defined(_WIN32)
+#if defined(_MSC_VER)
     std::filesystem::path a = std::filesystem::absolute(p, ec);
     if (ec) return 0;
     a = a.lexically_normal();   // \\?\ takes backslashes only, no "." or ".."

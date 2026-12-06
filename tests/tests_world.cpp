@@ -1122,21 +1122,30 @@ TEST(aiversebuild_remove_tree_long_paths) {
     std::error_code ec;
     aiverse::build::removeTree(root, ec);
     fs::path deep = root;
+    // over 260 chars only where removeTree takes the long form (MSVC); elsewhere a short tree of the same shape
+#if defined(_MSC_VER)
     while (deep.native().size() < 300) deep /= std::string(40, 'd');
-    // creating it needs the same long form on Windows; this checks removal, not creation
-    fs::path made = deep;
-#if defined(_WIN32)
-    made = L"\\\\?\\" + fs::absolute(deep).lexically_normal().wstring();
+    // creating it needs the long form too; this checks removal, not creation
+    const fs::path made = L"\\\\?\\" + fs::absolute(deep).lexically_normal().wstring();
+#else
+    deep = deep / "app" / "build";
+    const fs::path made = deep;
 #endif
     fs::create_directories(made, ec);
     CHECK(!ec);
     std::ofstream(made / "graph.bin") << "x";
     CHECK(fs::exists(made / "graph.bin", ec));
     ec.clear();
-    aiverse::build::removeTree(root.string() + "/", ec);   // a trailing separator and '/' as given on the command line
+#if defined(_MSC_VER)
+    aiverse::build::removeTree(root.string() + "/", ec);   // the long form must also take a trailing separator and '/'
+#else
+    aiverse::build::removeTree(root, ec);
+#endif
+    if (ec) std::printf("  removeTree: %d %s\n", ec.value(), ec.message().c_str());
     CHECK(!ec);
     CHECK(!fs::exists(root, ec));
     aiverse::build::removeTree(root, ec);   // a missing tree is not an error
+    if (ec) std::printf("  removeTree (missing): %d %s\n", ec.value(), ec.message().c_str());
     CHECK(!ec);
 }
 

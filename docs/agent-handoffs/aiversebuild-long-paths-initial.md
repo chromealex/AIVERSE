@@ -1,6 +1,6 @@
 # Repeated Android build into the same folder on Windows
 
-Base: main at 27dae8195f. Code commit: f36194e7cf on branch `fix/aiversebuild-long-paths`.
+Base: main at 27dae8195f. Code commits on branch `fix/aiversebuild-long-paths`: f36194e7cf (fix), then the MSVC-only gate (see `git log -- tools/aiversebuild/ShellPath.h`).
 
 ## Problem
 
@@ -15,15 +15,17 @@ On Windows a second `aiversebuild --target android` into the same `--out` stops 
 
 ## Change
 
-- `tools/aiversebuild/ShellPath.h`: `removeTree(path[, ec])`. On Windows it makes the path absolute and normal and removes it in the `\\?\` form (`\\?\UNC\` for network shares), which has no 260 character limit. On other hosts it is `std::filesystem::remove_all`. The throwing overload keeps the old `remove_all` error text.
+- `tools/aiversebuild/ShellPath.h`: `removeTree(path[, ec])`. With MSVC (the toolchain of the released Windows `aiversebuild`, `release.yml`) it makes the path absolute and normal and removes it in the `\\?\` form (`\\?\UNC\` for network shares), which has no 260 character limit. Everywhere else it is `std::filesystem::remove_all` as before. The throwing overload keeps the old `remove_all` error text.
+- MinGW keeps the plain path: in the first fork CI round the `\\?\` form under MinGW (Wine) created the tree but `remove_all` failed on it; the error code was not printed, so the cause is not known. A MinGW `aiversebuild` therefore still has the 260 character limit; Win32 calls (`FindFirstFileW`/`DeleteFileW`/`RemoveDirectoryW`) would cover it if one ships.
 - `tools/aiversebuild/main.cpp`: the four places that delete a Gradle project or an old intermediate folder use it (`buildAndroid` project, `keepProject` twice, the old `_build`/`_pack`/`_audio`/`_estimate` folders). The three `ec` calls failed silently before and left old files behind.
-- `tests/tests_world.cpp`: `aiversebuild_remove_tree_long_paths` builds a tree with a path over 300 characters, removes it through a path given with `/` and a trailing separator, and checks that a missing tree is not an error.
+- `tests/tests_world.cpp`: `aiversebuild_remove_tree_long_paths`. With MSVC it builds a tree with a path over 300 characters and removes it through a path given with `/` and a trailing separator; elsewhere a short tree of the same shape. It checks that a missing tree is not an error and prints the error code on failure.
 
 ## Tests
 
 - Windows 11, MSVC 2022 Release: before, the second Android build into the same `--out` fails as above (16 files of 260+ characters left). After, the same command passes the Gradle project step; the old `app/build` and `app/.cxx` are gone and no file of 260+ characters is left. The build was stopped at the `gradle wrapper` step, the APK itself was not rebuilt.
 - Windows 11, MSVC 2022 Release: `aiverse_tests aiversebuild_remove_tree` passes (5 checks).
-- Linux gcc and MinGW: fork CI, results in the PR.
+- First fork CI round (fix for all Windows compilers, `-Werror` off because main does not build with it): Linux gcc passes; MinGW (Wine) fails the new test at the removal checks. Hence the MSVC-only gate.
+- Linux gcc and MinGW after the gate: fork CI, results in the PR.
 
 ## Not run
 

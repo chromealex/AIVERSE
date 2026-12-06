@@ -16,7 +16,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "aiversebuild removes the old Gradle project with removeTree (tools/aiversebuild/ShellPath.h): on Windows it passes the absolute path in the \\\\?\\ form, so remove_all is not limited to 260 characters. Before, a second Android build into the same --out stopped with 'remove_all: The directory is not empty' because the old project's app/build/intermediates holds paths of 260 characters and more.",
+      "note": "aiversebuild removes the old Gradle project with removeTree (tools/aiversebuild/ShellPath.h): with MSVC (the released Windows aiversebuild) it passes the absolute path in the \\\\?\\ form, so remove_all is not limited to 260 characters. Before, a second Android build into the same --out stopped with 'remove_all: The directory is not empty' because the old project's app/build/intermediates holds paths of 260 characters and more. MinGW keeps the plain path and the 260 character limit (the long form failed there in CI).",
       "evidence": [
         "docs/agent-handoffs/aiversebuild-long-paths-initial.md"
       ]
@@ -72,7 +72,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Windows MSVC; Linux and macOS take the unchanged remove_all path. See the handoff.",
+      "note": "Windows MSVC gets the fix; MinGW, Linux and macOS take the unchanged remove_all path. See the handoff.",
       "evidence": [
         "docs/agent-handoffs/aiversebuild-long-paths-initial.md"
       ]
