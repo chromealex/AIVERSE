@@ -1674,7 +1674,14 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     overlay_.render();
     ui_.setTarget(hostColor_, hostDepth_);   // linear UI blending reopens this pass
     static const bool hideUi = [] { const char* e = std::getenv("AIVERSE_GEOMETRY_ONLY"); return e && *e && *e != '0'; }();
-    if (!hideUi || !sim_) ui_.render();
+    if (!hideUi || !sim_) {
+#if !defined(NDEBUG)
+        if(markupContextRequested&&markupContextEpoch&&hostPaused()&&sim_&&fbW()>0&&fbH()>0)
+            markupUiCoverage_=ui_.renderMarkupCoverage({markupContextEpoch,dev.frameSerial(),std::uint32_t(fbW()),std::uint32_t(fbH())});
+        else
+#endif
+            ui_.render();
+    }
     if (!presentationOnly && cursors_.enabled() && !platform::isTouchDevice())
         cursors_.show(platform::pointerLocked() ? std::string{} : cursorState(), time_);
     dev.endPass();
