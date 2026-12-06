@@ -3655,8 +3655,8 @@
           "target": null,
           "title": "MARKUP: чей это пиксель — интерфейс, прозрачность, постэффекты",
           "titleEn": "MARKUP pixel ownership for UI, transparency and post effects",
-          "text": "Отмеченная область указывает не только на непрозрачные объекты, но и на элементы интерфейса, прозрачные материалы и вклад постобработки. Для непрозрачных объектов на Metal владелец каждого пикселя уже определяется точно, а сам кадр при этом не меняется. Впереди интерфейс, прозрачность, постэффекты, Vulkan и проверка на устройствах.",
-          "textEn": "A marked region points not only to opaque objects but also to UI elements, transparent materials and the post-processing contribution. For opaque objects on Metal the owner of every pixel is already found exactly, and the frame itself does not change. UI, transparency, post effects, Vulkan and device checks are still ahead."
+          "text": "Отмеченная область указывает не только на непрозрачные объекты, но и на элементы интерфейса, прозрачные материалы и вклад постобработки. Для непрозрачных объектов на Metal владелец каждого пикселя уже определяется точно, а сам кадр при этом не меняется. В работе — консервативная диагностика перекрытия интерфейсом RmlUi по фактическим командам кадра; точные ID интерфейса, прозрачность, постэффекты, Vulkan и устройства ещё впереди.",
+          "textEn": "A marked region points not only to opaque objects but also to UI elements, transparent materials and the post-processing contribution. For opaque objects on Metal the owner of every pixel is already found exactly, and the frame itself does not change. In progress: conservative RmlUi overlap diagnostics from actual frame submissions; exact UI IDs, transparency, post effects, Vulkan and device checks are still ahead."
         },
         {
           "id": "markup-performance-frame",
