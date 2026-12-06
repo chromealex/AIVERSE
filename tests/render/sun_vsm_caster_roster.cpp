@@ -1,4 +1,5 @@
 #include "engine/render/SunShadowCasterPages.h"
+#include "engine/render/SunShadowRigidPose.h"
 #include "tests/AlwaysCheck.h"
 #include <cstdio>
 
@@ -12,7 +13,31 @@ SunVsmCasterDraw record(uint64_t instance,float x,bool stationary=true,uint64_t 
                                              {0,0,0},{.4f,1,.4f}));
     return d;
 }
+void rigidPoseBounds(){
+    Model m;
+    m.nodes.resize(2);m.nodes[0].mesh=0;m.nodes[1].mesh=0;
+    m.meshes.resize(1);m.meshes[0].primitives.resize(1);
+    auto& prim=m.meshes[0].primitives[0];
+    prim.indexCount=3;prim.boundsMin={-1,0,-1};prim.boundsMax={1,2,1};
+    std::vector<mat4> pose{mat4{},mat4::translate({5,0,0})};
+    SunVsmWorldBounds actual;
+    const SunVsmWorldBounds motion{{-10,-10,-10},{10,10,10}};
+    AIVERSE_TEST_CHECK(sunVsmRigidPoseBounds(m,mat4{},pose,actual)&&
+        sunVsmPoseInsideEnvelope(actual,motion)&&actual.hi.x>=6);
+    pose[1]=mat4::translate({8,0,0});
+    AIVERSE_TEST_CHECK(sunVsmRigidPoseBounds(m,mat4{},pose,actual)&&
+        sunVsmPoseInsideEnvelope(actual,motion)&&actual.hi.x>=9);
+    pose[1]=mat4::translate({11,0,0});
+    AIVERSE_TEST_CHECK(sunVsmRigidPoseBounds(m,mat4{},pose,actual)&&
+        !sunVsmPoseInsideEnvelope(actual,motion));
+    AIVERSE_TEST_CHECK(!sunVsmRigidPoseBounds(m,mat4{},std::span<const mat4>(pose.data(),1),actual));
+    prim.morphTargets=1;
+    AIVERSE_TEST_CHECK(!sunVsmRigidPoseBounds(m,mat4{},pose,actual));
+    prim.morphTargets=0;m.nodes[0].skin=0;
+    AIVERSE_TEST_CHECK(!sunVsmRigidPoseBounds(m,mat4{},pose,actual));
+}
 void run(){
+    rigidPoseBounds();
     AIVERSE_TEST_CHECK(sunVsmSplitStaticBudget(32,false,0,9,false,true)==16);
     AIVERSE_TEST_CHECK(sunVsmSplitStaticBudget(32,true,0,9,false,true)==8);
     AIVERSE_TEST_CHECK(sunVsmSplitStaticBudget(32,true,9,0,true,false)==24);
