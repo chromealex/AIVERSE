@@ -157,7 +157,7 @@ inline SpatialRouteDecision chooseSpatialRoute(const SpatialWorkload& w,
         }
         return found&&eligible(*found)?found:nullptr;
     };
-    const auto* fallback=candidate(policy.fallback);
+    const auto* fallback=spatialGpu(policy.fallback)?nullptr:candidate(policy.fallback);
     if(policy.authoritative){
         if(!fallback||w.semantics!=SpatialSemantics::IntegerAabb||
            w.input==SpatialResidency::Gpu||w.output==SpatialResidency::Gpu)return {};
@@ -166,7 +166,14 @@ inline SpatialRouteDecision chooseSpatialRoute(const SpatialWorkload& w,
     const auto* base=candidate(current);
     if(!base)base=fallback;
     if(!base)return {};
-    const auto* baseline=calibration.find(w,base->backend,now,policy.minimumSamples,policy.maxSampleAge);
+    auto* baseline=calibration.find(w,base->backend,now,policy.minimumSamples,policy.maxSampleAge);
+    // Expired/missing physical evidence cannot retain a GPU route. A CPU
+    // fallback must also be admissible before any GPU candidate is selected.
+    if(spatialGpu(base->backend)&&(!baseline||!fallback)){
+        base=fallback;
+        if(!base)return {};
+        baseline=calibration.find(w,base->backend,now,policy.minimumSamples,policy.maxSampleAge);
+    }
     if(!baseline)return {base->backend,SpatialRouteReason::Uncalibrated,0};
     auto result=SpatialRouteDecision{base->backend,SpatialRouteReason::MeasuredKeep,baseline->recurringUs};
     if(current==base->backend&&(now<lastSwitch||now-lastSwitch<policy.minDwell)){
@@ -175,7 +182,7 @@ inline SpatialRouteDecision chooseSpatialRoute(const SpatialWorkload& w,
     // Require a valid comparative baseline. Switch overhead is amortized
     // over a caller-specified conservative expected residency horizon.
     for(const auto& c:candidates){
-        if(c.backend==base->backend||!candidate(c.backend))continue;
+        if(c.backend==base->backend||!candidate(c.backend)||(spatialGpu(c.backend)&&!fallback))continue;
         const auto* profile=calibration.find(w,c.backend,now,policy.minimumSamples,policy.maxSampleAge);
         if(!profile)continue;
         const double cost=profile->recurringUs+profile->switchUs/double(policy.horizon);
