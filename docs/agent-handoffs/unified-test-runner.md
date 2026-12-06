@@ -300,3 +300,7 @@ Extend `sun_vsm_receiver_feedback` for finite transformed source envelopes, capa
 ### Virtual sun shadow maps — stage 16 (2026-12-06)
 
 Extend `sun_vsm_caster_roster` for current rigid pose bounds and invalid animation domains, and `sun_vsm_renderer_casters_metal/vulkan` for node-matrix movement, equivalent transform replay and static cache reuse. Run a qualified Renderbench rigid animated scene and finite TerraWeave Earthworks tile-only scene including incomplete upload fallback and recovery. No repository build/CTest, Renderbench or native GPU acceptance executed. See stage 16 handoff.
+
+### Virtual sun shadow maps — stage 17 (2026-12-06)
+
+Extend `sun_vsm_renderer_casters_metal/vulkan` with an in-memory prestaged native portable STRATA scene when AIVERSE_BUILD_STRATA is enabled: actual portable submissions, exact original source roster counts including offscreen instance, camera-change stability and GPU frontier refusal. Native build/CTest, STRATA alias receiver parity and real GPU A/B **NOT RUN**. See stage 17 handoff.
