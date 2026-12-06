@@ -15,6 +15,10 @@ public:
     using Bounds = typename Tree::Bounds;
     using Entry = typename Tree::Entry;
     enum class Backend { Auto, Flat, HashGrid, Bvh };
+    struct UpdateStats {
+        std::size_t changedEntries = 0;
+        std::size_t visitedBvhNodes = 0;
+    };
     struct Config {
         Backend backend = Backend::Auto;
         int64_t cellSize = 64;
@@ -34,6 +38,10 @@ private:
         for (std::size_t i = 0; i < N; ++i)
             if (b.min[i] > b.max[i])
                 throw std::invalid_argument("invalid spatial bounds");
+    }
+
+    static typename Grid::Bounds gridBounds(const Bounds& b) {
+        return {b.min, b.max};
     }
 
     static bool overlap(const Bounds& a, const Bounds& b) {
@@ -95,7 +103,7 @@ public:
             break;
         case Backend::HashGrid: {
             auto& grid = next.template emplace<Grid>(config.cellSize);
-            for (const auto& e : sorted) grid.upsert(e.id, e.bounds);
+            for (const auto& e : sorted) grid.upsert(e.id, gridBounds(e.bounds));
             break;
         }
         case Backend::Bvh:
@@ -109,6 +117,53 @@ public:
         backend_ = selected;
     }
 
+    // Update existing IDs at an exclusive publication barrier. Validate the
+    // complete batch first. Membership changes use build(); Auto keeps the
+    // selected backend until an explicit rebuild. Allocation failures in the
+    // existing hash grid are not a transactional recovery guarantee.
+    UpdateStats update(std::span<const Entry> changes) {
+        if (auto* tree = std::get_if<Tree>(&storage_)) {
+            const auto stats = tree->refitChanged(changes);
+            return {stats.changedEntries, stats.visitedNodes};
+        }
+        Flat sorted(changes.begin(), changes.end());
+        for (const auto& e : sorted) validate(e.bounds);
+        std::sort(sorted.begin(), sorted.end(),
+                  [](const Entry& a, const Entry& b) { return a.id < b.id; });
+        for (std::size_t i = 1; i < sorted.size(); ++i)
+            if (sorted[i - 1].id == sorted[i].id)
+                throw std::invalid_argument("duplicate spatial id");
+
+        UpdateStats stats;
+        if (auto* flat = std::get_if<Flat>(&storage_)) {
+            std::vector<std::size_t> positions;
+            positions.reserve(sorted.size());
+            for (const auto& e : sorted) {
+                auto it = std::lower_bound(flat->begin(), flat->end(), e.id,
+                    [](const Entry& a, const Id& id) { return a.id < id; });
+                if (it == flat->end() || !(it->id == e.id))
+                    throw std::invalid_argument("unknown spatial id");
+                positions.push_back(static_cast<std::size_t>(it - flat->begin()));
+            }
+            for (std::size_t i = 0; i < sorted.size(); ++i) {
+                auto& b = (*flat)[positions[i]].bounds;
+                const auto& next = sorted[i].bounds;
+                if (b.min == next.min && b.max == next.max) continue;
+                b = next;
+                ++stats.changedEntries;
+            }
+        } else {
+            auto& grid = std::get<Grid>(storage_);
+            for (const auto& e : sorted)
+                if (!grid.contains(e.id))
+                    throw std::invalid_argument("unknown spatial id");
+            for (const auto& e : sorted)
+                if (grid.updateExisting(e.id, gridBounds(e.bounds)))
+                    ++stats.changedEntries;
+        }
+        return stats;
+    }
+
     // Inclusive integer AABB; sorted, unique IDs for every backend.
     void query(const Bounds& bounds, std::vector<Id>& out) const {
         validate(bounds);
@@ -117,7 +172,7 @@ public:
             for (const auto& e : *flat)
                 if (overlap(bounds, e.bounds)) out.push_back(e.id);
         } else if (const auto* grid = std::get_if<Grid>(&storage_)) {
-            grid->query(bounds, out);
+            grid->query(gridBounds(bounds), out);
         } else {
             std::get<Tree>(storage_).query(bounds, out);
         }
