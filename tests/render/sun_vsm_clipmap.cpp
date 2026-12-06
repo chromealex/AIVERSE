@@ -1,6 +1,7 @@
 #include "engine/render/SunShadowClipmap.h"
 #include "engine/render/VirtualShadowLocalPages.h"
 #include "engine/render/VirtualShadowLocalProjection.h"
+#include "engine/render/VirtualShadowLocalSampling.h"
 #include "engine/gfx/VirtualTexturePageTable.h"
 
 #include <cstdio>
@@ -267,6 +268,56 @@ void localProjection(){
     require(localShadowPointFace({1,1,1})==0&&localShadowPointFace({0,0,0})==-1,
         "deterministic seam tie and degenerate direction");
 }
+void localSampling(){
+    LocalShadowProjectionSet set;
+    for(int face=0;face<6;++face){
+        set.frame.maps[size_t(face)]={17,3,1,VirtualShadowLightKind::Point,uint8_t(face)};
+        require(localShadowPointProjection(set.frame.maps[size_t(face)],{},.1f,20,set.projections[size_t(face)]),
+            "complete point projection set");
+    }
+    LocalShadowRasterBank::Binding binding;
+    binding.atlas={1};binding.table={2};binding.layout=VirtualShadowAtlasLayout::make(4);
+    binding.frame=set.frame;binding.frameFence=9;binding.renderTargetFlipY=true;
+    LocalShadowSampleUniforms u;
+    require(localShadowPackSampling(binding,set,17,3,9,u),"pack point sampling ABI");
+    require(!localShadowPackSampling(binding,set,17,3,10,u),"stale fence refused");
+    require(localShadowPackSampling(binding,set,17,3,9,u),"repack");
+    // +X/+Y seam: positive weighted taps on both faces are mandatory.
+    unsigned seen=0;
+    auto fetch=[&](const LocalShadowTap& t,float& depth){
+        seen|=1u<<t.layer;depth=t.layer==0?1.f:0.f;return true;
+    };
+    const float v=localShadowVisibility(u,{4,4,0},0,fetch);
+    require((seen&1u)&&(seen&4u)&&v>0&&v<1,"cross-face PCF mixes actual taps");
+    require(localShadowVisibility(u,{4,4,0},0,[](const LocalShadowTap& t,float& z){
+        z=1;return t.layer!=2;})<0,"missing seam page refuses whole filter");
+    seen=0;
+    const auto full=localShadowVisibility(u,{4,0,0},0,[&](const LocalShadowTap& t,float& z){
+        seen|=1u<<t.layer;z=1;return true;});
+    require(full==1&&seen==1,"fully resident face lit");
+    const auto addr=localShadowPhysicalAddress(binding,{0,130,131,.5f},{1,0,0,255});
+    require(addr.valid()&&addr.x==130&&addr.y==124,"local physical atlas orientation");
+    require(!localShadowPhysicalAddress(binding,{0,130,131,.5f},{1,0,0,0}).valid(),
+        "missing mapping refused");
+    // Spot coverage at the center crosses virtual page boundaries.
+    LocalShadowProjectionSet spot;
+    spot.frame.maps[0]={22,1,1,VirtualShadowLightKind::Spot,0};
+    require(localShadowSpotProjection(spot.frame.maps[0],{},{0,0,-1},.70710678f,.1f,20,spot.projections[0]),
+        "spot sample projection");
+    binding.frame=spot.frame;
+    require(localShadowPackSampling(binding,spot,22,1,9,u),"spot packet");
+    unsigned pages=0;
+    require(localShadowVisibility(u,{0,0,-4},0,[&](const LocalShadowTap& t,float& z){
+        pages|=1u<<((t.x/128==64?1:0)+(t.y/128==64?2:0));z=1;return true;})==1&&
+        pages==15,"spot PCF crosses four pages");
+    require(localShadowVisibility(u,{0,0,-4},0,[](const LocalShadowTap& t,float& z){
+        z=1;return t.x/128!=64;})<0,"missing spot neighbour refuses whole filter");
+    require(localShadowVisibility(u,{0,0,4},0,[](const LocalShadowTap&,float& z){z=1;return true;})<0,
+        "behind spot refused");
+    // Sampling an incomplete cube is never admitted.
+    set.frame.maps[5]={};set.projections[5]={};binding.frame=set.frame;
+    require(!localShadowPackSampling(binding,set,17,3,9,u),"partial cube refused");
+}
 }
 int main() {
     try {
@@ -277,6 +328,7 @@ int main() {
         zeroBudget();
         localSharedPool();
         localProjection();
+        localSampling();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "Sun VSM clipmap test FAILED: %s\n", e.what());
         return 1;
