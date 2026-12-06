@@ -22,8 +22,6 @@ inline bool replace(std::string& s,std::string_view a,std::string_view b){
 }
 inline std::string glsl(){
     std::string s=shaders::kLightMapFS;
-    const auto prefix=std::string(local_vsm_sampling_shader::glslStruct)+
-        local_vsm_sampling_shader::glslHelpers();
     if(!replace(s,"layout(std140) uniform U0 { mat4 u_spotVP; vec4 u_spotInfo; };",
         std::string(local_vsm_sampling_shader::glslStruct)+
         "layout(std140) uniform U0 { mat4 u_spotVP; vec4 u_spotInfo; LocalVsmSampleU u_local; };")||
@@ -43,12 +41,12 @@ inline std::string metal(){
     std::string s=shaders::kLightMapMSL;
     if(!replace(s,"struct MapU { float4x4 spotVP; float4 spotInfo; };",
         std::string(local_vsm_sampling_shader::metalStruct)+local_vsm_sampling_shader::metalHelpers()+
-        "\nstruct MapU { float4x4 spotVP; float4 spotInfo; LocalVsmSampleU local; };")||
+        "\nstruct MapU { float4x4 spotVP; float4 spotInfo; LocalVsmSampleU sampleData; };")||
        !replace(s,"sampler s0 [[sampler(0)]]) {",
           "sampler s0 [[sampler(0)]], depth2d<float> tex1 [[texture(1)]], texture2d_array<float,access::read> tex2 [[texture(2)]]) {")||
        !replace(s,"    if (in.cone.x > -1.5)",R"(    float3 receiver=float3(in.src.x+in.uv.x*in.cone.z,in.src.z+0.05,in.src.y+in.uv.y*in.cone.z);
     float visibility=-1.0;
-    if(f>0.0)visibility=localVsmVisibility(u.local,receiver,0.0,tex1,tex2);
+    if(f>0.0)visibility=localVsmVisibility(u.sampleData,receiver,0.0,tex1,tex2);
     if (in.cone.x > -1.5)")||
        !replace(s,"if (in.src.w > 0.5 && f > 0.0)","if (visibility < 0.0 && in.src.w > 0.5 && f > 0.0)")||
        !replace(s,"    return float4(in.col * f, 1.0);",
