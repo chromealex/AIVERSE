@@ -367,7 +367,7 @@ void Renderer3D::shutdown() {
         sunVsmReceiverFeedback_->releaseAfterIdle();
         sunVsmReceiverFeedback_.reset();
     }
-    sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;
+    sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};
     if(sunVsmCasterPages_){sunVsmCasterPages_->releaseAfterIdle();sunVsmCasterPages_.reset();}
     for(auto& pipe:sunVsmRigidModelPipes_){if(pipe.valid())dev_->destroyPipeline(pipe);pipe={};}
     sunVsmCasterRequested_=sunVsmCasterCollecting_=sunVsmCasterPipesAttempted_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;sunVsmSplitRequested_=false;sunVsmPageJobs_=kSunVsmMaxPageJobs;
@@ -625,7 +625,7 @@ void Renderer3D::setPresentationTime(float seconds) {
 
 void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     sunVsmColourRequested_=sunVsmColourPass_=false;sunVsmLightingStats_={};
-    sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;
+    sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};
     sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;sunVsmSplitRequested_=false;sunVsmPageJobs_=kSunVsmMaxPageJobs;
     if(sunVsmCasterPages_)sunVsmCasterPages_->begin();
     rippleSchedulerLoad_={};waterGovernorBudget_={};
@@ -873,7 +873,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
 void Renderer3D::discardSceneSubmission() noexcept {
     sunVsmColourRequested_=sunVsmColourPass_=false;sunVsmLightingStats_={};
     sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;sunVsmSplitRequested_=false;sunVsmPageJobs_=kSunVsmMaxPageJobs;
-    sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;
+    sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};
     if(sunVsmCasterPages_)sunVsmCasterPages_->suspend();
     opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_={};
     resetAutomaticOpaqueAoGeometry();
@@ -1027,14 +1027,21 @@ void Renderer3D::computeFarShadowMatrix(const Camera& cam) {
                           ++farFramesSince_ >= farRefreshFrames_;
 }
 
+bool Renderer3D::setSunVsmSourceBounds(float3 lo,float3 hi){
+    if(sunVsmCasterRequested_||sunVsmFeedbackEpoch_||!SunVsmWorldBounds{lo,hi}.valid())return false;
+    sunVsmSourceBounds_={true,lo,hi};return true;
+}
+
 bool Renderer3D::requestSunVsmCasterPages(uint64_t epoch,uint64_t alphaEpoch,bool split,int pageJobs) {
     if(!epoch||!dev_||!dev_->supportsPersistentDepthAtlas()||
-       !geometryMainView_||auxiliaryModelPass_||!hasShadowBounds_||
+       !geometryMainView_||auxiliaryModelPass_||(!hasShadowBounds_&&!sunVsmSourceBounds_.set)||
        quality_!=ShadowQuality::High||modelDrawInvocation_||!modelItems_.empty()||
        !items_.empty()||!customShadow_.empty()||!customOpaque_.empty()||modelSubmissionMainEncoded_||
        sunVsmCasterRequested_)return false;
-    const SunVsmWorldBounds envelope{shadowBoundsMin_,shadowBoundsMax_};
+    const auto source=sunVsmSourceBounds_.set?sunVsmSourceBounds_:shadowBoundsState();
+    const SunVsmWorldBounds envelope{source.lo,source.hi};
     if(!envelope.valid())return false;
+    sunVsmSourceBounds_=source;
     if(!sunVsmCasterPages_)sunVsmCasterPages_=std::make_shared<SunVsmCasterPages>();
     sunVsmCasterPages_->begin();
     sunVsmCasterRequested_=sunVsmCasterCollecting_=true;sunVsmCasterEpoch_=epoch;sunVsmAlphaEpoch_=alphaEpoch;sunVsmSplitRequested_=split;
@@ -1211,7 +1218,7 @@ void Renderer3D::renderSunVsmCasterPages() {
     if(!(diagnosticModelPassMask_&1u))roster.refuse(SunVsmCasterRefusal::Incomplete);
     const auto& feedback=*sunVsmReceiverFeedback_;
     sunVsmCasterPages_->update(*dev_,feedback.projection(),feedback.frame(),
-        {shadowBoundsMin_,shadowBoundsMax_},feedback.requests(),true,
+        {sunVsmSourceBounds_.lo,sunVsmSourceBounds_.hi},feedback.requests(),true,
         [&](const SunVsmCasterDraw& record,const mat4& pageMatrix){
             const auto pipe=record.alphaEpoch?record.alphaPipeline:
                 record.layout==SunVsmCasterLayout::Mesh?shadowPipe_:
@@ -3719,15 +3726,16 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // Synchronize persistent scene staging before any rendering passes.
     // Model shader bindings and GPU culling remain on the legacy path.
     section("scene.prepare");
-    if(sunVsmFeedbackEpoch_ && geometryMainView_ && hasShadowBounds_ &&
+    if(sunVsmFeedbackEpoch_ && geometryMainView_ && (hasShadowBounds_||sunVsmSourceBounds_.set) &&
        quality_==ShadowQuality::High && post && post->active() &&
        dev_->supportsPersistentDepthAtlas()) {
         if(!sunVsmReceiverFeedback_) {
             sunVsmReceiverFeedback_=std::make_shared<SunShadowReceiverFeedback>();
             sunVsmReceiverFeedback_->initialize(*dev_);
         }
+        const auto source=sunVsmSourceBounds_.set?sunVsmSourceBounds_:shadowBoundsState();
         sunVsmFeedbackPrepared_=sunVsmReceiverFeedback_->prepare(lighting.sunDir,
-            {shadowBoundsMin_,shadowBoundsMax_},cam_.target,sunVsmFeedbackEpoch_);
+            {source.lo,source.hi},cam_.target,sunVsmFeedbackEpoch_);
     }
     syncPersistentModels();
     // GPU command generation must complete encoding before render passes.
