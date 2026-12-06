@@ -1570,8 +1570,16 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
     }
     if((d.tint.w<.99f&&!(d.flags&kDrawKeepShadow))||d.dissolve>0)return;
     const auto* m=d.model;
+    const bool predeformed=d.vertexOverride.valid()||d.vertexOverrideCount;
+    if(predeformed&&(!m||!d.sunVsmSourceGeneration||!d.sunVsmVertexStreamRevision||
+       !std::isfinite(d.sunVsmVertexStreamLocalOffset)||d.sunVsmVertexStreamLocalOffset<0||
+       d.sunVsmVertexStreamLocalOffset>kSunVsmFiniteWorldLimit||
+       (d.flags&kDrawStatic)||d.sunVsmStaticCaster||d.staticCache||
+       !modelVertexOverrideGpuReady(*dev_,*m,d.vertexOverride,d.vertexOverrideCount))){
+        roster.refuse(SunVsmCasterRefusal::UnsupportedGeometry);return;
+    }
     if(!m||!m->vb.valid()||!m->ib.valid()||!m->geometryRevision||!m->materialRevision||
-       m->geometry||m->bspVisibility||m->hasPortableImageAlias()||d.vertexOverride.valid()||d.vertexOverrideCount||
+       m->geometry||m->bspVisibility||m->hasPortableImageAlias()||
        d.baked||d.useVertexParameters||d.maxVertexOffsetMetres!=0||
        d.gpuIndexed.valid()||!d.gpuIndexedPrimitives.empty()||!d.gpuShadowPrimitives.empty()||
        d.geometry.clusters||d.geometry.shadowClusters||d.hostSelectedRigidLod||d.lodLevel>0||
@@ -1589,7 +1597,8 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
         roster.refuse(SunVsmCasterRefusal::Incomplete);return;
     }
     gfx::BufferInfo vb{},ib{};
-    if(!dev_->bufferInfo(m->vb,vb)||!dev_->bufferInfo(m->ib,ib)){
+    if(!dev_->bufferInfo(predeformed?d.vertexOverride:m->vb,vb)||!dev_->bufferInfo(m->ib,ib)||
+       (predeformed&&uint64_t(d.vertexOverrideCount)*sizeof(ModelVertex)>vb.logicalBytes)){
         roster.refuse(SunVsmCasterRefusal::InvalidRange);return;
     }
     const auto& mats=d.materials&&d.materials->size()>=m->materials.size()?*d.materials:m->materials;
@@ -1630,7 +1639,8 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
                (mat.macroParticleMix.material>=0&&mat.macroParticleMix.fraction>0)){
                 roster.refuse(SunVsmCasterRefusal::UnsupportedMaterial);return;
             }
-            if(node.skin>=0||mesh.deformable||prim.morphTargets||!prim.jointPalette.empty()){
+            if(node.skin>=0||!prim.jointPalette.empty()||(!predeformed&&(mesh.deformable||prim.morphTargets))||
+               (predeformed&&masked)){
                 roster.refuse(SunVsmCasterRefusal::UnsupportedGeometry);return;
             }
             const uint64_t first=uint64_t(m->gpuFirstIndex)+prim.firstIndex;
@@ -1642,10 +1652,11 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
                 roster.refuse(SunVsmCasterRefusal::InvalidRange);return;
             }
             SunVsmCasterDraw record;
-            record.vertex=m->vb;record.index=m->ib;record.firstIndex=uint32_t(first);
+            record.vertex=predeformed?d.vertexOverride:m->vb;record.index=m->ib;record.firstIndex=uint32_t(first);
             record.indexCount=prim.indexCount;record.baseVertex=m->gpuBaseVertex;
             record.geometryRevision=m->geometryRevision;record.materialRevision=m->materialRevision;
             record.sourceGeneration=d.sunVsmSourceGeneration;
+            if(predeformed)record.vertexStreamRevision=d.sunVsmVertexStreamRevision;
             record.instance=d.persistentId;record.node=uint32_t(n);record.primitive=uint32_t(i);
             record.layout=SunVsmCasterLayout::Model;record.doubleSided=mat.doubleSided;
             record.staticCaster=d.sunVsmStaticCaster||(d.flags&kDrawStatic)!=0;
@@ -1688,13 +1699,15 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
                 static_assert(sizeof(mu)==sizeof(record.alphaU2));
                 std::memcpy(record.alphaU2.data(),&mu,sizeof mu);
             }
-            if(!sunVsmSetCasterTransform(record,world,prim.boundsMin,prim.boundsMax)){
+            const float offset=predeformed?d.sunVsmVertexStreamLocalOffset:0.f;
+            const float3 margin{offset,offset,offset};
+            if(!sunVsmSetCasterTransform(record,world,prim.boundsMin-margin,prim.boundsMax+margin)){
                 roster.refuse(SunVsmCasterRefusal::Bounds);return;
             }
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
             // Exact equivalent depth geometry only. Original record remains
             // the invalidation identity and fallback for every page.
-            if(portable&&!masked)record.strataLeaves=portable->sunVsmLeafBinding(
+            if(portable&&!masked&&!predeformed)record.strataLeaves=portable->sunVsmLeafBinding(
                 *m,uint32_t(node.mesh),uint32_t(i));
 #endif
             if(!roster.add(std::move(record)))return;
