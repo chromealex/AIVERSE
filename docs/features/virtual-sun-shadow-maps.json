@@ -20,6 +20,7 @@
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-10.md",
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-11.md",
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-12.md",
+    "docs/agent-handoffs/virtual-sun-shadow-maps-stage-13.md",
     "docs/agents/feature-policy.json",
     "docs/agents/lighting.md",
     "docs/devlog/systems.json",
@@ -33,6 +34,8 @@
     "engine/gfx/metal/GfxMetal.mm",
     "engine/gfx/vulkan/VkDevice.h",
     "engine/gfx/vulkan/VkDraw.cpp",
+    "engine/render/QualityGovernor.cpp",
+    "engine/render/QualityGovernor.h",
     "engine/render/Renderer3D.cpp",
     "engine/render/Renderer3D.h",
     "engine/render/Renderer3DModels.cpp",
@@ -55,7 +58,8 @@
     "tests/render/sun_vsm_depth_atlas_gpu.cpp",
     "tests/render/sun_vsm_receiver_feedback.cpp",
     "tests/render/sun_vsm_renderer_casters_gpu.cpp",
-    "tests/render/sun_vsm_sampling.cpp"
+    "tests/render/sun_vsm_sampling.cpp",
+    "tests/tests_view.cpp"
   ],
   "traits": {
     "editable": true,
@@ -66,7 +70,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stages 1-8 source: stable clipmaps, atlas, resolved receiver feedback, certified rigid caster pages, shared PCF and opt-in native primary colour consumer for immediate meshes and plain direct opaque models. Conventional PSO retained on unsupported/failed optional source. Production settings, general caster support, dynamic overlay, governor and acceptance pending. Compilation NOT RUN. Stage 9 source adds bounded per-filter page translation cache and float precision refusal; no production activation. Stage 10 source: explicit alpha-resource certificate, ordinary phase-0 rigid masked model shadow PSO/U2 reuse, resolved RGBA/R8 handles and exact local invalidation; unqualified masked casters still refuse. Stage 11 source: opt-in split static/dynamic depth caches, domain-local invalidation/overflow, matching current-fence pairing, separate native colour PSOs and min-depth union before PCF; combined path remains default. Stage 12 source: fixed 960x540 phase-decimated receiver feedback, exact unique ranked direct/halo requests, expiry and identical-window demand reuse, split budget bias and same-frame static-to-dynamic unused quota transfer.",
+      "note": "Stages 1-8 source: stable clipmaps, atlas, resolved receiver feedback, certified rigid caster pages, shared PCF and opt-in native primary colour consumer for immediate meshes and plain direct opaque models. Conventional PSO retained on unsupported/failed optional source. Production settings, general caster support, dynamic overlay, governor and acceptance pending. Compilation NOT RUN. Stage 9 source adds bounded per-filter page translation cache and float precision refusal; no production activation. Stage 10 source: explicit alpha-resource certificate, ordinary phase-0 rigid masked model shadow PSO/U2 reuse, resolved RGBA/R8 handles and exact local invalidation; unqualified masked casters still refuse. Stage 11 source: opt-in split static/dynamic depth caches, domain-local invalidation/overflow, matching current-fence pairing, separate native colour PSOs and min-depth union before PCF; combined path remains default. Stage 12 source: fixed 960x540 phase-decimated receiver feedback, exact unique ranked direct/halo requests, expiry and identical-window demand reuse, split budget bias and same-frame static-to-dynamic unused quota transfer. Stage 13 scope: optional existing QualityGovernor page-budget rungs and per-request renderer budget; no implicit caster certification or activation.",
       "evidence": []
     },
     "architecture": {
