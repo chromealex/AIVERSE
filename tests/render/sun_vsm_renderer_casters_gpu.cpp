@@ -13,6 +13,8 @@
 #include "engine/render/SunShadowCasterPages.h"
 #include "engine/render/VirtualShadowLocalCasterPages.h"
 #include "engine/render/LumaWeaveShadowGpuUpload.h"
+#include "engine/render/LumaWeaveScreenMetal.h"
+#include "engine/render/VirtualShadowLightRegistry.h"
 #include "engine/render/LumaWeaveLights.h"
 #include "engine/render/SunShadowSampling.h"
 #if defined(AIVERSE_SUN_VSM_TEST_VULKAN)
@@ -40,6 +42,9 @@ struct Fixture {
     RenderDeviceLifetime lifetime;
     Renderer3D renderer;
     LumaVsmGpuUpload localShadowUpload;
+    LocalShadowDepthAtlas hybridProbeAtlas;
+    LumaWeaveScreenMetal hybridProbeProducer;
+    std::array<gfx::TextureHandle,4> hybridProbeTextures{};
     Prisma prisma;
     std::unique_ptr<Model> model,maskModel;
     std::unique_ptr<GeometryScene> residentScene;
@@ -282,6 +287,113 @@ struct Fixture {
         settle(3,false,false,0,true);
         settle(2);
     }
+    // Deliberately different atlas/BVH sentinel values distinguish actual
+    // kernel selection and missing-page fallback. This fixture is NOT a
+    // claim that these two diagnostic caster domains are geometrically equal.
+    void hybridShadowKernelProbe(){
+        constexpr int side=8;
+        LumaWeaveRegistry sources;
+        LumaLight lamp;lamp.key=(uint64_t(19)<<32)|11;
+        lamp.kind=LumaLightKind::Spot;lamp.position={0,0,0};lamp.direction={0,0,-1};
+        lamp.radius=20;lamp.intensity=8;lamp.cosOuter=.70710678f;lamp.cosInner=.9f;
+        lamp.virtualShadowLifetime=9;lamp.shadowMode=ShadowVisibilityMode::Hybrid;
+        sources.publish({lamp});
+        LumaWeaveClusters clusters;clusters.rebuild(sources,{});
+        const auto packet=packLumaSources(sources,clusters);
+        VirtualShadowLightRegistry registry;
+        AIVERSE_TEST_CHECK(registry.prepare(sources,{},71,1));
+        const auto set=registry.projections();
+        const auto page=set.frame.pageAt(0,.50390625,.50390625);
+        AIVERSE_TEST_CHECK(page.valid());
+        const std::array<LocalShadowRequest,1> requests{{{page,100}}};
+        AIVERSE_TEST_CHECK(hybridProbeAtlas.initialize(gpu,1));
+        LumaScreenSettings settings;settings.exact=true;
+        AIVERSE_TEST_CHECK(hybridProbeProducer.initialize(gpu,settings)&&hybridProbeProducer.pbrAvailable());
+        const auto wall=GiGpuBvh::fromPackedTriangles({
+            {{-5,-5,-1.5f,0},{5,-5,-1.5f,0},{5,5,-1.5f,0},{}},
+            {{-5,-5,-1.5f,0},{5,5,-1.5f,0},{-5,5,-1.5f,0},{}}});
+        AIVERSE_TEST_CHECK(hybridProbeProducer.setSources(packet)&&hybridProbeProducer.setGeometry(wall,91));
+        gfx::TextureDesc t;t.width=side;t.height=side;t.mipLevels=1;t.filter=gfx::Filter::Nearest;
+        t.format=gfx::PixelFormat::RGBA8;t.renderTarget=true;
+        hybridProbeTextures[0]=gpu.createTexture(t);
+        t.format=gfx::PixelFormat::Depth;hybridProbeTextures[1]=gpu.createTexture(t);
+        std::array<uint8_t,side*side*4> pixels{};
+        for(int i=0;i<side*side;++i){pixels[i*4]=pixels[i*4+1]=pixels[i*4+2]=255;}
+        t.format=gfx::PixelFormat::RGBA8;t.renderTarget=false;t.data=pixels.data();
+        hybridProbeTextures[2]=gpu.createTexture(t);
+        for(int i=0;i<side*side;++i){pixels[i*4]=pixels[i*4+1]=0;pixels[i*4+2]=255;pixels[i*4+3]=128;}
+        hybridProbeTextures[3]=gpu.createTexture(t);
+        for(auto h:hybridProbeTextures)AIVERSE_TEST_CHECK(h.valid());
+        auto clearDepth=[&](){
+            gfx::RenderTargetPassDesc pass;
+            pass.colorCount=1;pass.colors[0].texture=hybridProbeTextures[0];
+            pass.depth.texture=hybridProbeTextures[1];pass.depth.clear=true;pass.clearDepth=.5f;
+            AIVERSE_TEST_CHECK(gpu.beginRenderTargets(pass));gpu.endPass();
+        };
+        bool ready=false;
+        for(int i=0;i<16&&!ready;++i){
+            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+            {
+                struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
+                const auto b=hybridProbeAtlas.update(set.frame,requests,1,{},false,
+                    [](gfx::Device&,const LocalShadowDepthAtlas::RasterPage&){return true;});
+                ready=b.valid();
+            }
+            complete();
+        }
+        AIVERSE_TEST_CHECK(ready);
+        auto probe=[&](bool pbr,uint32_t samples,bool hit,bool hybrid){
+            auto read=std::make_shared<gfx::TextureReadbackResult>();
+            auto done=std::make_shared<bool>(false);
+            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+            {
+                struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
+                hybridProbeProducer.poll();
+                AIVERSE_TEST_CHECK(!hybridProbeProducer.busy()&&hybridProbeProducer.resize(side,side));
+                const auto b=hybridProbeAtlas.update(set.frame,requests,0,{},false,
+                    [](gfx::Device&,const LocalShadowDepthAtlas::RasterPage&){return true;});
+                AIVERSE_TEST_CHECK(b.valid());
+                LumaVsmGpuPacket shadows;
+                AIVERSE_TEST_CHECK(packLumaVsmGpuPacket(sources,packet,b,set,
+                    {71,91,sources.revision(),gpu.gpuSubmissionFence()},shadows));
+                if(hybrid)AIVERSE_TEST_CHECK(hybridProbeProducer.stageVirtualShadowPacket(shadows));
+                else hybridProbeProducer.revokeVirtualShadowPacket();
+                clearDepth();
+                const float center=hit?.0234375f:.8f;
+                const float z=gpu.info().clipDepthZeroToOne?-3.5f:-3.f;
+                const auto inv=mat4::translate({center,center,z})*mat4::scale({.03f,.03f,1});
+                LumaWeaveScreenMetal::SurfaceInputs surface{};
+                if(pbr)surface={hybridProbeTextures[2],hybridProbeTextures[3],hybridProbeTextures[1]};
+                const auto submission=hybridProbeProducer.dispatch(hybridProbeTextures[1],side,side,
+                    inv,inv.inverse(),{0,0,0},samples,123,surface);
+                AIVERSE_TEST_CHECK(submission.encoded&&submission.virtualShadows==hybrid&&submission.materialShaded==pbr);
+                const auto out=hybridProbeProducer.encodedOutput(submission.serial);
+                AIVERSE_TEST_CHECK(out.valid()&&gpu.readTextureAsync(out,{},[read,done](gfx::TextureReadbackResult r){
+                    *read=std::move(r);*done=true;
+                }));
+            }
+            complete();
+            for(int i=0;i<16&&(!*done||hybridProbeProducer.busy());++i){
+                AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+                hybridProbeProducer.poll();gpu.endFrame();complete();
+            }
+            AIVERSE_TEST_CHECK(*done&&!hybridProbeProducer.busy()&&read->success()&&
+                read->format==gfx::PixelFormat::RGBA16F&&read->pixels.size()==side*side*8u);
+            uint16_t red=0;
+            std::memcpy(&red,read->pixels.data()+(size_t(3)*side+3)*8,2);
+            if(hybrid)AIVERSE_TEST_CHECK(!hybridProbeProducer.confirmedOutput().valid());
+            return red;
+        };
+        for(bool pbr:{false,true})for(uint32_t samples:{0u,1u}){
+            const auto mapped=probe(pbr,samples,true,true);
+            const auto missing=probe(pbr,samples,false,true);
+            const auto ray=probe(pbr,samples,true,false);
+            AIVERSE_TEST_CHECK(mapped>0x2000u&&mapped<0x7c00u&&missing==0&&ray==0);
+        }
+        AIVERSE_TEST_CHECK(hybridProbeProducer.drainRetiredAfterGpuIdle()&&hybridProbeProducer.shutdown());
+        hybridProbeAtlas.releaseAfterIdle();
+    }
+
     void sharedLocalCasterPages(){
         LumaWeaveRegistry sources;
         LumaLight lamp;lamp.key=(uint64_t(9)<<32)|7;lamp.kind=LumaLightKind::Spot;
@@ -879,6 +991,7 @@ struct Fixture {
         budgetPolicy(false);budgetPolicy(true);
         rigidPoseMotion();
         sharedLocalCasterPages();
+        hybridShadowKernelProbe();
         residentSources();
 #if defined(AIVERSE_SUN_VSM_TEST_STRATA)
         residentStrataSources();
@@ -893,6 +1006,10 @@ struct Fixture {
         if(!gpu.waitForResourceIdle())throw std::runtime_error("native device idle failed");
         if(residentScene&&rendererReady)residentScene->detachRenderer(renderer);
         AIVERSE_TEST_CHECK(localShadowUpload.shutdown());
+        hybridProbeProducer.poll();
+        AIVERSE_TEST_CHECK(hybridProbeProducer.drainRetiredAfterGpuIdle()&&hybridProbeProducer.shutdown());
+        hybridProbeAtlas.releaseAfterIdle();
+        for(auto& h:hybridProbeTextures)if(h.valid()){gpu.destroyTexture(h);h={};}
         if(rendererReady)renderer.shutdown();
         if(residentScene)residentScene->shutdown(gpu);
         if(terrain)terrain->shutdown(gpu,terrainSpatial);
