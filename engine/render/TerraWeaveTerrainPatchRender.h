@@ -233,6 +233,11 @@ public:
     uint64_t sunVsmPublicationGeneration()const noexcept{return sunVsmGeneration_;}
     // Only the actual committed rigid visual model, never collision geometry.
     bool appendSunVsmBounds(render::SunVsmEnvelopeBuilder& envelope,TerrainPatchRenderOriginCm origin)const{
+        // Reject extreme rebases before integer subtraction in the shared
+        // presentation transform. int32 cell * 4096 m * 100 fits this range.
+        constexpr int64_t safeOrigin=1000000000000000LL;
+        if(origin.x < -safeOrigin||origin.x>safeOrigin||origin.y < -safeOrigin||origin.y>safeOrigin||
+           origin.z < -safeOrigin||origin.z>safeOrigin)return envelope.reject();
         if(!resident_||!sunVsmGeneration_||!model_||surfaceEpoch_||!surfaceHoles_.empty()||
            !model_->vb.valid()||!model_->ib.valid())return envelope.reject();
         render::SunVsmWorldBounds actual;
