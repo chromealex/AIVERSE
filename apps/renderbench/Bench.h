@@ -2065,7 +2065,7 @@ struct Bench {
         else if(!dynamicGi.attach(renderer)){fail("dynamicGI receiver admission failed");if(ownsFrame)d.endFrame();return;}
         {auto s=stalls.scope("scene.submit/model");
         ModelDraw md;md.model=model.get();if(mainNodeWorld.size()==model->nodes.size())md.nodeWorld=&mainNodeWorld;
-        if(sunVsmSubmitted)md.flags|=kDrawStatic;
+        if(sunVsmSubmitted)md.sunVsmStaticCaster=true;
         renderer.drawModel(md);}
         {auto s=stalls.scope("scene.submit/geometryScene");
         if(hasGeometryScene)geometryScene.draw(renderer);}
