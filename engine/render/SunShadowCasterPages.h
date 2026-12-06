@@ -204,11 +204,31 @@ private:
     bool sealed_=false;
 };
 
+// Bias the first domain's quota using last-frame demand and current exact
+// invalidation. The second domain gets the first's unused job budget in
+// this frame. Keep a minimum share when both domains might need new pages.
+inline size_t sunVsmSplitStaticBudget(size_t total,bool history,
+        size_t previousStaticMisses,size_t previousDynamicMisses,
+        bool staticDirty,bool dynamicDirty){
+    if(total<2)return total;
+    const size_t minimum=std::max(size_t(1),total/4);
+    if(history){
+        const bool staticBusy=previousStaticMisses>0||staticDirty;
+        const bool dynamicBusy=previousDynamicMisses>0||dynamicDirty;
+        if(staticBusy&&!dynamicBusy)return total-minimum;
+        if(!staticBusy&&dynamicBusy)return minimum;
+    }
+    return total/2;
+}
+inline size_t sunVsmRemainingPageBudget(size_t total,size_t scheduled){
+    return total-std::min(total,scheduled);
+}
 struct SunVsmCasterPageStats {
     SunVsmCasterRosterStats roster;
     SunVsmDepthStats depth; // combined, or static in split mode
     SunVsmDepthStats dynamicDepth;
     bool splitRequested=false;
+    size_t staticPageBudget=0,dynamicPageBudget=0;
     size_t testedCasters=0,encodedCasters=0;
     size_t encodedStaticCasters=0,encodedDynamicCasters=0;
     uint64_t encodedTriangles=0;
@@ -223,7 +243,7 @@ class SunVsmCasterPages {
 public:
     using Draw=std::function<bool(const SunVsmCasterDraw&,const mat4&)>;
     void begin(){roster_.begin();stats_={};binding_={};}
-    void suspend(){roster_.suspend();stats_={};binding_={};}
+    void suspend(){roster_.suspend();stats_={};binding_={};splitBudgetHistory_=false;}
     SunVsmCasterRoster& roster(){return roster_;}
     const SunVsmCasterPageStats& stats()const{return stats_;}
     bool update(gfx::Device& d,const SunVsmProjection& p,const SunVsmFrame& f,
@@ -232,17 +252,18 @@ public:
         binding_={};stats_={};stats_.splitRequested=split;
         const auto fence=d.gpuSubmissionFence();
         if(!fence||fence<=lastFence_||!f.valid()||f.spaceRevision!=p.spaceRevision||!draw){
-            roster_.forgetHistory();stats_.refusal=SunVsmCasterRefusal::WrongFrame;return false;
+            roster_.forgetHistory();splitBudgetHistory_=false;
+            stats_.refusal=SunVsmCasterRefusal::WrongFrame;return false;
         }
         lastFence_=fence;
         // The primary atlas changes meaning on a mode switch. Its old
         // combined/static contents must never be treated as the new domain.
-        if(!modeKnown_||previousSplit_!=split)roster_.forgetHistory();
+        if(!modeKnown_||previousSplit_!=split){roster_.forgetHistory();splitBudgetHistory_=false;}
         modeKnown_=true;previousSplit_=split;
         const bool sealed=roster_.seal(p,envelope,complete);
         stats_.roster=roster_.stats();
         if(!sealed){
-            stats_.refusal=stats_.roster.refusal;
+            splitBudgetHistory_=false;stats_.refusal=stats_.roster.refusal;
             if(atlas_.ready())atlas_.update(f,{},0,{},true,{});
             if(dynamicAtlas_.ready())dynamicAtlas_.update(f,{},0,{},true,{});
             stats_.depth=atlas_.stats();stats_.dynamicDepth=dynamicAtlas_.stats();return false;
@@ -253,7 +274,7 @@ public:
             atlas_.initialize(d,kSunVsmReferencePhysicalPages);
         }
         if(!atlas_.ready()){
-            roster_.forgetHistory();
+            roster_.forgetHistory();splitBudgetHistory_=false;
             if(attempted_)stats_.refusal=SunVsmCasterRefusal::Atlas;
             stats_.depth=atlas_.stats();return false;
         }
@@ -262,7 +283,7 @@ public:
             dynamicAtlas_.initialize(d,kSunVsmReferencePhysicalPages);
         }
         if(split&&!dynamicAtlas_.ready()){
-            roster_.forgetHistory();
+            roster_.forgetHistory();splitBudgetHistory_=false;
             if(dynamicAttempted_)stats_.refusal=SunVsmCasterRefusal::Atlas;
             stats_.depth=atlas_.stats();stats_.dynamicDepth=dynamicAtlas_.stats();return false;
         }
@@ -284,14 +305,20 @@ public:
             return true; // empty, completely certified tile is valid
         };
         if(split){
-            // Preserve the combined work bound: 16 static + 16 dynamic
-            // page jobs. Both layers render the same receiver demand.
-            const size_t budget=kSunVsmReferencePageBudget/2;
+            // Preserve the total 32 job bound, but do not waste a static
+            // reservation on resident or already-pending static pages.
+            const size_t budget=sunVsmSplitStaticBudget(kSunVsmReferencePageBudget,splitBudgetHistory_,
+                previousStaticMisses_,previousDynamicMisses_,
+                stats_.roster.staticFullInvalidation||stats_.roster.staticDirtyRegions>0,
+                stats_.roster.dynamicFullInvalidation||stats_.roster.dynamicDirtyRegions>0);
+            stats_.staticPageBudget=budget;
             auto a=atlas_.update(f,requests,budget,roster_.staticChanges(),
                 stats_.roster.staticFullInvalidation,[&](gfx::Device&,const SunVsmRasterPage& page){
                     return encode(page,0);
                 });
-            auto b=dynamicAtlas_.update(f,requests,kSunVsmReferencePageBudget-budget,roster_.dynamicChanges(),
+            stats_.dynamicPageBudget=sunVsmRemainingPageBudget(kSunVsmReferencePageBudget,
+                atlas_.stats().frameFence==fence?atlas_.stats().jobsScheduled:budget);
+            auto b=dynamicAtlas_.update(f,requests,stats_.dynamicPageBudget,roster_.dynamicChanges(),
                 stats_.roster.dynamicFullInvalidation,[&](gfx::Device&,const SunVsmRasterPage& page){
                     return encode(page,1);
                 });
@@ -302,9 +329,12 @@ public:
                 return encode(page,-1);
             });
         stats_.depth=atlas_.stats();
-        if(stats_.depth.frameFence==fence&&(!split||stats_.dynamicDepth.frameFence==fence))
+        if(stats_.depth.frameFence==fence&&(!split||stats_.dynamicDepth.frameFence==fence)){
             roster_.accept(p.spaceRevision);
-        else roster_.forgetHistory();
+            splitBudgetHistory_=split;
+            previousStaticMisses_=stats_.depth.requestMisses;
+            previousDynamicMisses_=stats_.dynamicDepth.requestMisses;
+        }else{roster_.forgetHistory();splitBudgetHistory_=false;}
         stats_.sampleBindingReady=binding_.valid();
         return binding_.valid();
     }
@@ -329,5 +359,7 @@ private:
     SunVsmCasterPageStats stats_;
     uint64_t lastFence_=0;
     bool attempted_=false,dynamicAttempted_=false,modeKnown_=false,previousSplit_=false;
+    bool splitBudgetHistory_=false;
+    size_t previousStaticMisses_=0,previousDynamicMisses_=0;
 };
 } // namespace aiverse::render
