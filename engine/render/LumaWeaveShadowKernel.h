@@ -47,10 +47,10 @@ LVK_FN float lumaVsmLookup(uint id,LumaLight light,vec3 world,vec3 normal,LVK_AR
     return localVsmVisibility(u,world+normal*.02,0.0,atlas,table);
 }
 )";
-inline std::string metalLookup(){
+inline std::string metalLookup(bool diagnostics=false){
     auto helpers=local_vsm_sampling_shader::metalHelpers();
     if(!replaceOnce(helpers,"constant LocalVsmSampleU& u","thread const LocalVsmSampleU& u"))return {};
-    return std::string(local_vsm_sampling_shader::metalStruct)+helpers+R"(
+    auto result=std::string(local_vsm_sampling_shader::metalStruct)+helpers+R"(
 #define vec3 float3
 #define uvec4 uint4
 #define LVK_FN inline
@@ -67,9 +67,22 @@ inline std::string metalLookup(){
 #undef LVK_WORD
 #undef LVK_FLOAT
 )";
+    if(diagnostics){
+        if(!replaceOnce(result,"device const uint4* words,uint sourceCount,",
+            "device uint4* words,uint counterWord,uint sourceCount,"))return {};
+        const auto count=R"(atomic_fetch_add_explicit(reinterpret_cast<device atomic_uint*>(words+counterWord)+)";
+        auto hit=[&](int i){return std::string(count)+std::to_string(i)+",1u,memory_order_relaxed);";};
+        if(!replaceOnce(result,"if(light.settings.z<=.5)return 1.0;","if(light.settings.z<=.5){"+hit(3)+"return 1.0;}")||
+           !replaceOnce(result,"if(route.x==4u)return 1.0;","if(route.x==4u){"+hit(3)+"return 1.0;}")||
+           !replaceOnce(result,"(identity.z==0u&&identity.w==0u))return -1.0;",
+              "(identity.z==0u&&identity.w==0u)){"+hit(2)+"return -1.0;}")||
+           !replaceOnce(result,"return localVsmVisibility(u,world+normal*.02,0.0,atlas,table);",
+              "float v=localVsmVisibility(u,world+normal*.02,0.0,atlas,table);if(v>=0.0){"+hit(0)+"}else{"+hit(1)+"}return v;"))return {};
+    }
+    return result;
 }
-inline std::string glslLookup(){
-    return std::string(local_vsm_sampling_shader::glslStruct)+local_vsm_sampling_shader::glslHelpers()+R"(
+inline std::string glslLookup(bool diagnostics=false){
+    auto result=std::string(local_vsm_sampling_shader::glslStruct)+local_vsm_sampling_shader::glslHelpers()+R"(
 layout(set=0,binding=9) uniform sampler2D lumaVsmAtlas;
 layout(set=0,binding=10) uniform sampler2DArray lumaVsmTable;
 #define LVK_FN
@@ -84,10 +97,20 @@ layout(set=0,binding=10) uniform sampler2DArray lumaVsmTable;
 #undef LVK_WORD
 #undef LVK_FLOAT
 )";
+    if(diagnostics){
+        if(!replaceOnce(result,"uint wordBase,uint sourceCount,","uint wordBase,uint counterWord,uint sourceCount,"))return {};
+        if(!replaceOnce(result,"if(light.settings.z<=.5)return 1.0;","if(light.settings.z<=.5){atomicAdd(cellData[counterWord].w,1u);return 1.0;}")||
+           !replaceOnce(result,"if(route.x==4u)return 1.0;","if(route.x==4u){atomicAdd(cellData[counterWord].w,1u);return 1.0;}")||
+           !replaceOnce(result,"(identity.z==0u&&identity.w==0u))return -1.0;",
+             "(identity.z==0u&&identity.w==0u)){atomicAdd(cellData[counterWord].z,1u);return -1.0;}")||
+           !replaceOnce(result,"return localVsmVisibility(u,world+normal*.02,0.0,atlas,table);",
+             "float v=localVsmVisibility(u,world+normal*.02,0.0,atlas,table);if(v>=0.0)atomicAdd(cellData[counterWord].x,1u);else atomicAdd(cellData[counterWord].y,1u);return v;"))return {};
+    }
+    return result;
 }
-inline std::string metal(bool pbr){
+inline std::string metal(bool pbr,bool diagnostics=false){
     std::string s=pbr?AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR:AIVERSE_MSL_LUMAWEAVE_FULLSCREEN;
-    const auto helper=metalLookup();
+    const auto helper=metalLookup(diagnostics);
     if(helper.empty()||!replaceOnce(s,"kernel void cs_main(",helper+"\nkernel void cs_main(")||
        !replaceOnce(s,"constant LumaScreenParams& p [[buffer(8)]],",
           "device const uint4* vsmWords [[buffer(6)]],\n    depth2d<float> vsmAtlas [[texture(6)]],\n    texture2d_array<float,access::read> vsmTable [[texture(7)]],\n    constant LumaScreenParams& p [[buffer(8)]],")||
@@ -117,11 +140,27 @@ inline std::string metal(bool pbr){
            !replaceOnce(s,"if(!blocked)direct+=contribution*(totalWeight/weight);",
               "if(!blocked)direct+=contribution*(totalWeight/weight)*(visibility>=0.0f?visibility:1.0f);"))return {};
     }
+    if(diagnostics){
+        if(!replaceOnce(s,"device const uint4* vsmWords [[buffer(6)]]","device uint4* vsmWords [[buffer(6)]]"))return {};
+        // Both lookup calls need the exact counter offset. Keep all other
+        // shader variants and shadow-ratio code unchanged.
+        const std::string from="vsmWords,p.limits.x",to="vsmWords,uint(p.prevEye.y),p.limits.x";
+        size_t at=0,n=0;while((at=s.find(from,at))!=std::string::npos){s.replace(at,from.size(),to);at+=to.size();++n;}
+        if(n!=2)return {};
+        const std::string rayCount="atomic_fetch_add_explicit(reinterpret_cast<device atomic_uint*>(vsmWords+uint(p.prevEye.y))+4,1u,memory_order_relaxed);";
+        if(pbr){
+            if(!replaceOnce(s,"if(!lumaShadowVisible(light,world,N,shadowRng,triangles,nodes,p.control.x,float2(pixelRadius,lumaSourceRadius(light))))continue;",
+                "const float3 origin=world+N*.02f;const float3 ray=lumaShadowTarget(light,origin,shadowRng)-origin;const float distance=length(ray);"
+                "if(distance>.05f){"+rayCount+"const float limit=distance-.03f;if(traceBvh(origin,ray/distance,limit,triangles,nodes,p.control.x).distance<limit)continue;}")||
+               !replaceOnce(s,"occluded=traceBvh(",rayCount+"occluded=traceBvh("))return {};
+        }else if(!replaceOnce(s,"if(traceBvh(start,ray/distance,limit,triangles,nodes,",rayCount+"if(traceBvh(start,ray/distance,limit,triangles,nodes,")||
+                  !replaceOnce(s,"blocked=traceBvh(",rayCount+"blocked=traceBvh("))return {};
+    }
     return s;
 }
-inline std::string glsl(bool pbr){
+inline std::string glsl(bool pbr,bool diagnostics=false){
     std::string s=pbr?luma_vk::kDirectPbr:luma_vk::kDirect;
-    if(!replaceOnce(s,"void main() {",glslLookup()+"\nvoid main() {")||
+    if(!replaceOnce(s,"void main() {",glslLookup(diagnostics)+"\nvoid main() {")||
        !replaceOnce(s,"LumaLight selected=lights[0];","LumaLight selected=lights[0];uint selectedId=0u;")||
        !replaceOnce(s,"weight=w;selected=l;contribution=c;break;","weight=w;selected=l;selectedId=id;contribution=c;break;")||
        !replaceOnce(s,"if(l.settings.z>0.5 && p.control.x!=0u) {",
@@ -134,6 +173,17 @@ inline std::string glsl(bool pbr){
           "if(visibility<0.0 && selected.settings.z>0.5 && p.control.x!=0u) {")||
        !replaceOnce(s,"if(!blocked)direct+=contribution*(totalWeight/weight);",
           "if(!blocked)direct+=contribution*(totalWeight/weight)*(visibility>=0.0?visibility:1.0);"))return {};
+    if(diagnostics){
+        if(!replaceOnce(s,"readonly buffer Cells { uvec4 cellData[]; };","buffer Cells { uvec4 cellData[]; };"))return {};
+        const std::string from="uint(p.prevEye.x),p.limits.x",to="uint(p.prevEye.x),uint(p.prevEye.y),p.limits.x";
+        size_t at=0,n=0;while((at=s.find(from,at))!=std::string::npos){s.replace(at,from.size(),to);at+=to.size();++n;}
+        if(n!=2)return {};
+        const std::string rayCount="atomicAdd(cellData[uint(p.prevEye.y)+1u].x,1u);";
+        if(!replaceOnce(s,"if(!lumaShadowVisible(l,world,normal,shadowRng,vec2(pixelRadius,lumaSourceRadius(l))))continue;",
+            "vec3 start=world+normal*0.02;vec3 ray=lumaShadowTarget(l,start,shadowRng)-start;float distance=length(ray);"
+            "if(distance>0.05){"+rayCount+"float limit=distance-0.03;if(traceDistance(start,ray/distance,limit,p.control.x)<limit)continue;}")||
+           !replaceOnce(s,"blocked=traceDistance(",rayCount+"blocked=traceDistance("))return {};
+    }
     return s;
 }
 } // namespace luma_vsm_kernel
