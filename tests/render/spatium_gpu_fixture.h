@@ -3,6 +3,7 @@
 #include "spatium_gpu_grid_fixture.h"
 #include "spatium_gpu_wide_fixture.h"
 #include "spatium_gpu_morton_fixture.h"
+#include "spatium_gpu_maintenance_fixture.h"
 #include <algorithm>
 #include <array>
 #include <iostream>
@@ -88,6 +89,7 @@ inline int run(gfx::Device& d) {
         runGrid(d);
         runWide(d);
         runMorton(d);
+        runMaintenance(d);
         return 0;
     } catch(const std::exception& e) {
         std::cerr<<"SPATIUM native GPU FAIL: "<<e.what()<<'\n';
