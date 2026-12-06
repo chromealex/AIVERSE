@@ -616,6 +616,7 @@ private:
     render::RenderLightingRuntime lightingRuntime_;
     std::unique_ptr<render::Model> lightingModel_;
     uint64_t lightingRevision_ = std::numeric_limits<uint64_t>::max();
+    uint64_t localShadowWorldEpoch_=0;
     std::string lightingStatus_ = "Preview geometry · GI: off · Direct: standard";
     render::Mesh cube_;
     render::Mesh studioCyclorama_;
