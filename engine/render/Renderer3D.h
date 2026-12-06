@@ -724,13 +724,17 @@ public:
     // advance the epoch on resource replacement or untracked in-place writes.
     // Model geometry revisions must follow Model::markGeometryChanged().
     // Unadmitted caster domains refuse the entire VSM view.
-    bool requestSunVsmCasterPages(uint64_t certifiedWorldEpoch);
+    // Nonzero certifiedAlphaEpoch additionally certifies the current contents,
+    // lifetime and sampler state of every submitted alpha-mask texture (including
+    // R8 coverage); advance it on in-place writes or untracked sampler changes.
+    // Zero retains the original whole-view refusal for masked casters.
+    bool requestSunVsmCasterPages(uint64_t certifiedWorldEpoch,uint64_t certifiedAlphaEpoch=0);
     const SunVsmCasterPages* sunVsmCasterPages()const{return sunVsmCasterPages_.get();}
     // Experimental colour consumer. Same COMPLETE finite-world source
     // certificate as requestSunVsmCasterPages; call before any submissions.
     // Requires explicit direct CPU draw policy (GPU-authored/MDI off) and
     // an ordinary resolved single-sample primary scene pass. Default off.
-    bool requestSunVsmLighting(uint64_t certifiedWorldEpoch);
+    bool requestSunVsmLighting(uint64_t certifiedWorldEpoch,uint64_t certifiedAlphaEpoch=0);
     struct SunVsmLightingStats {
         bool requested=false,admitted=false;
         uint64_t bindingFence=0;
@@ -2800,7 +2804,7 @@ private:
     std::shared_ptr<SunVsmCasterPages> sunVsmCasterPages_;
     std::array<gfx::PipelineHandle,2> sunVsmRigidModelPipes_{};
     bool sunVsmCasterRequested_=false,sunVsmCasterCollecting_=false,sunVsmCasterPipesAttempted_=false;
-    uint64_t sunVsmCasterEpoch_=0;
+    uint64_t sunVsmCasterEpoch_=0,sunVsmAlphaEpoch_=0;
     bool sunVsmColourRequested_=false,sunVsmColourPass_=false,sunVsmLitAttempted_=false;
     gfx::ShaderHandle sunVsmLitShader_{};
     gfx::PipelineHandle sunVsmLitPipe_{};
