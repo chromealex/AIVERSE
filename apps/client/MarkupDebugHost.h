@@ -17,6 +17,7 @@
 #include "engine/markup/MarkupRedact.h"
 #include "engine/markup/MarkupPerf.h"
 #include "engine/markup/MarkupClip.h"
+#include "engine/markup/MarkupUiCoverage.h"
 #include "engine/render/CameraPng.h"
 #include <filesystem>
 #include <fstream>
@@ -61,6 +62,7 @@ public:
         // paused tick (engine/livepatch/Relaunch.h), including the preview parity trace; nullopt + reason refuses.
         std::function<std::optional<std::string>(const livepatch::Envelope&,const std::vector<std::uint8_t>&,std::string&)> relaunchBundle{};
 #endif
+        std::function<std::optional<markup::UiCoverage>()> takeUiCoverage{};
     };
     void bind(Authority a) {
         authority_=std::move(a);
@@ -185,6 +187,7 @@ public:
                     if (!ensureLayer(dev)) { leave(); return false; }
                     key_=ready;session_.beginFrame(key_);
                     if(sceneContext_ && !markup::validSceneContext(*sceneContext_,key_)) sceneContext_.reset();
+                    if(uiCoverage_&&!uiCoverage_->matches(key_))uiCoverage_.reset();
                     original_=std::move(pixels);
                 } else if (std::chrono::steady_clock::now()-requested_>std::chrono::seconds(5)) {
                     leave();return false;
@@ -245,6 +248,7 @@ public:
         reproPoint_=authority_.reproPoint?authority_.reproPoint():std::nullopt;
         sceneContext_=authority_.takeSceneContext ? authority_.takeSceneContext() : std::nullopt;
         opaqueReadback_=authority_.takeOpaqueContext ? authority_.takeOpaqueContext() : nullptr;
+        uiCoverage_=authority_.takeUiCoverage?authority_.takeUiCoverage():std::nullopt;
         mapIndex_=authority_.mapIndex ? authority_.mapIndex() : std::nullopt;
         auto shot=std::make_shared<Shot>();shot_=shot;
         requested_=std::chrono::steady_clock::now();
@@ -262,7 +266,7 @@ public:
     }
 
      void shutdown(gfx::Device& dev) {
-        shot_.reset();gate_.runtimeReplaced();session_.invalidate();pixelOwnership_.reset();opaqueReadback_.reset();
+        shot_.reset();gate_.runtimeReplaced();session_.invalidate();pixelOwnership_.reset();opaqueReadback_.reset();uiCoverage_.reset();
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         patchSession_.ownerResetConfirmed();patchSessionOpen_=false;
         bridge_.disconnect();pairingCode_.fill(0);
@@ -374,7 +378,7 @@ private:
         if (focused_ && authority_.restoreInput) authority_.restoreInput();
         shot_.reset();session_.invalidate();key_={};cleanupPending_=true;
         std::vector<std::uint8_t>().swap(original_);
-        sceneContext_.reset();pixelOwnership_.reset();opaqueReadback_.reset();reproPoint_.reset();includeRepro_=false;perf_.reset();
+        sceneContext_.reset();pixelOwnership_.reset();opaqueReadback_.reset();uiCoverage_.reset();reproPoint_.reset();includeRepro_=false;perf_.reset();
         clipIndex_=-1;clipSelect_.reset();liveKey_={};std::vector<std::uint8_t>().swap(liveOriginal_);liveTick_.reset();
         if(clipClearPending_){clip_.clear();clipClearPending_=false;}
         redactions_.clear();redactStart_.reset();redactMode_=false;scrubTerms_.fill(0);
@@ -485,10 +489,16 @@ private:
     }
     // Generational ECS owner under the last completed mark: certified GPU
     // pixel ownership first, otherwise the first projected candidate.
+    bool markedUiOverlap() const {
+        const auto& strokes=session_.strokes();
+        return uiCoverage_&&!strokes.empty()&&uiCoverage_->possibleOverlap(key_,strokes.back()).value_or(false);
+    }
     std::optional<std::uint64_t> markedEntity() const {
         const auto& strokes=session_.strokes();
         if(strokes.empty())return {};
         const auto& s=strokes.back();
+        // Never silently select a potentially UI-covered opaque/projected entity.
+        if(markedUiOverlap())return {};
         if(pixelOwnership_) {
             std::uint64_t budget=64000000;
             if(auto r=markup::inspectPixelRegion(*pixelOwnership_,key_,s,budget);r&&!r->hits.empty())
@@ -671,6 +681,7 @@ private:
                 *text+=*report;
             }
         }
+        if(text&&uiCoverage_)if(auto report=markup::uiCoverageReport(a,*uiCoverage_))*text+=*report;
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         if(text&&authority_.materialContext) {
             *text+=authority_.materialContext(a,sceneContext_?&*sceneContext_:nullptr);
@@ -868,7 +879,7 @@ private:
             editTarget_.clear();editRemove_=false;fieldEdits_.clear();editSchema_.reset();
             const auto e=markedEntity();
             const auto t=e?markup::entityTarget(*e):std::nullopt;
-            if(!t)status_="No ECS owner under the last mark.";
+            if(!t)status_=markedUiOverlap()?"Possible RmlUi overlap: mark an unobstructed object instead.":"No ECS owner under the last mark.";
             else {
                 editSchema_=authority_.editSchema?authority_.editSchema(e):std::nullopt;
                 if(!editSchema_)status_="Object is stale or no longer editable.";
@@ -1226,6 +1237,8 @@ private:
         ImGui::TextUnformatted(opaqueReadback_?"GPU opaque ownership: pending":
             pixelOwnership_?"GPU opaque ownership: available (not final colour)":
             "GPU opaque ownership: unavailable; projected candidates only");
+        if(uiCoverage_&&uiCoverage_->matches(key_))
+            ImGui::TextUnformatted(uiCoverage_->fullFrame?"RmlUi bounds: full-frame conservative fallback":"RmlUi bounds: available (possible overlap, not IDs)");
         const auto avail=ImGui::GetContentRegionAvail();
         float controls=platform::isTouchDevice()?325.f:265.f;
 #if defined(AIVERSE_BRIDGE_ORIGIN)
@@ -1397,6 +1410,7 @@ private:
     bool includeRepro_=false;
     std::optional<markup::PixelOwnership> pixelOwnership_;
     markup::OpaqueMetadataReadback::Ptr opaqueReadback_;
+    std::optional<markup::UiCoverage> uiCoverage_;
     std::vector<std::uint8_t> original_;
     std::shared_ptr<Shot> shot_;
     std::chrono::steady_clock::time_point requested_;
