@@ -733,6 +733,9 @@ public:
     // required texels must be resident in both. Default stays combined.
     // pageJobs is the total per-view cap across both pools (0..32). Zero
     // processes invalidation and pending completion but schedules no jobs.
+    // Optional view-local complete envelope, independent of conventional
+    // shadow fitting. Set after beginScene and before requesting VSM.
+    bool setSunVsmSourceBounds(float3 lo,float3 hi);
     bool requestSunVsmCasterPages(uint64_t certifiedWorldEpoch,uint64_t certifiedAlphaEpoch=0,
                                   bool splitStaticDynamic=false,int pageJobs=kSunVsmMaxPageJobs);
     const SunVsmCasterPages* sunVsmCasterPages()const{return sunVsmCasterPages_.get();}
@@ -2810,6 +2813,7 @@ private:
     bool sceneSelectionOutline_ = false, selectionMaskPass_ = false;
 
     std::shared_ptr<SunShadowReceiverFeedback> sunVsmReceiverFeedback_;
+    ShadowBoundsState sunVsmSourceBounds_{};
     uint64_t sunVsmFeedbackEpoch_=0;
     bool sunVsmFeedbackPrepared_=false;
     std::shared_ptr<SunVsmCasterPages> sunVsmCasterPages_;
