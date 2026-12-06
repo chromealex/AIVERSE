@@ -7,6 +7,8 @@
 #include "engine/platform/Platform.h"
 #include "engine/render/Prisma.h"
 #include "engine/render/SunShadowCascadeSettings.h"
+#include "engine/render/SunShadowCasterPages.h"
+#include "engine/render/SunShadowReceiverFeedback.h"
 #include "engine/render/PrismaScreenLighting.h"
 #include "SceneAssets.h"
 #include "engine/world/NereidManifestHost.h"
@@ -161,6 +163,9 @@ struct Bench {
     Json config,report=Json::object(),rows=Json::array();
     platform::HostedView content;
     Renderer3D renderer;
+    SunVsmSettings sunVsm;
+    bool sunVsmSubmitted=false;
+    std::string sunVsmReason;
     Prisma post;
     PrismaScreenLighting screen;
     SceneAssets additions;
@@ -1257,7 +1262,7 @@ struct Bench {
                     if(k!="sun"&&k!="sky"&&k!="points")throw std::runtime_error("look.probeGI accepts sun, sky, points");
                     gi.set(k,v);}
                 view.set("probeGI",gi);}
-            else if(key=="sunColor"||key=="sunIntensity"||key=="skyColor"||key=="groundColor"||key=="fogDensity"||key=="fogColor"||key=="screenBounce"||key=="shadowSoftness"||key=="shadowMapSize"||key=="sunDirection"||key=="sunShadowCascade"||key=="sunShadowCascadeSize"||key=="sunShadowCascadeRefresh")view.set(key,value);
+            else if(key=="sunColor"||key=="sunIntensity"||key=="skyColor"||key=="groundColor"||key=="fogDensity"||key=="fogColor"||key=="screenBounce"||key=="shadowSoftness"||key=="shadowMapSize"||key=="sunDirection"||key=="sunShadowCascade"||key=="sunShadowCascadeSize"||key=="sunShadowCascadeRefresh"||key=="sunVsmMode"||key=="sunVsmPageJobs")view.set(key,value);
             else if(key=="lod"||key=="culling"||key=="waterReflections"){if(value.type()!=Json::Type::Bool)throw std::runtime_error("look "+key+" must be a boolean");}
             else throw std::runtime_error("look: unknown key "+key);
         }
@@ -1268,6 +1273,16 @@ struct Bench {
         if(!renderer.lights.setStaticRadiance(SceneAssets::vector3(gi["points"],{1,1,1}),SceneAssets::vector3(gi["sun"],{}),SceneAssets::vector3(gi["sky"],{})))throw std::runtime_error("invalid probeGI radiance");
         if(report.getBool("probeEnvironmentPrecombined",false))renderer.lights.setStaticRadiance(SceneAssets::vector3(gi["points"],{1,1,1}),{1,1,1},{});
         renderer.setShadowBounds(model->boundsMin,model->boundsMax);
+        sunVsm=parseSunVsmSettings(config,config["look"]);
+        // Only the immutable resident main model route has a complete
+        // certified caster submission today. Never infer completeness from
+        // a JSON flag, a baked light snapshot or current camera visibility.
+        // Match direct draw policy only for this explicitly opted-in route.
+        if(sunVsm.enabled()&&sunVsmSourceEligible()){
+            renderer.setModelMultiDrawEnabled(false);
+            renderer.setGpuAuthoredDrawEnabled(false);
+            renderer.setModelLodEnabled(false);
+        }
         if(config.has("macroShadowRadius")){
             const auto radius=config["macroShadowRadius"].toDouble(-1);
             if(!config.has("macroMode")||!std::isfinite(radius)||radius<.5||radius>20.)
@@ -1702,6 +1717,58 @@ struct Bench {
             consumeWaterGovernorSample(camera,sample);
         });
     }
+    bool sunVsmSourceEligible()const{
+        if(!model||!additions.assets.empty()||hasGeometryScene||streaming.enabled||
+           !mainNodeWorld.empty()||animatedGeometry.enabled||options.walk||
+           !options.tourPath.empty()||options.previewSeconds>0||options.macroReview||
+           config.has("streaming")||config.has("geometryScene")||config.has("vivid")||
+           config.has("terra")||config.has("virtualTextures")||config.has("modelWindRig")||
+           config.has("macroMode")||config.has("materialGraphs")||config.has("models")&&config["models"].size()!=0||
+           config.has("walk")||config.has("planarMirrors")||config.has("reflectionProbes")||
+           model->hasPortableImageAlias()||!SunVsmWorldBounds{model->boundsMin,model->boundsMax}.valid())return false;
+        return options.profile!="low"&&options.profile!="full"&&!luma.enabled&&!dynamicGi.enabled&&
+            water.configuredSurfaces()==0;
+    }
+    void requestBenchSunVsm(){
+        sunVsmSubmitted=false;sunVsmReason="off";
+        if(!sunVsm.enabled())return;
+        if(!sunVsmSourceEligible()){sunVsmReason="uncertified_source_or_profile";return;}
+        // Single immutable resident Model, no external updates, all nodes
+        // submitted before culling. Renderer still checks the exact roster,
+        // masks, bounds, native backend and receiver pass.
+        sunVsmSubmitted=renderer.requestSunVsmLighting(1,1,sunVsm.split(),sunVsm.pageJobs);
+        sunVsmReason=sunVsmSubmitted?"requested":"renderer_refused";
+    }
+    Json sunVsmReport()const{
+        Json j=Json::object();
+        j.set("mode",Json::string(sunVsmModeName(sunVsm.mode)));
+        j.set("pageJobs",Json::number(int64_t(sunVsm.pageJobs)));
+        j.set("submitted",Json::fromBool(sunVsmSubmitted));
+        const auto& light=renderer.sunVsmLightingStats();
+        j.set("admitted",Json::fromBool(sunVsmSubmitted&&light.admitted));
+        j.set("reason",Json::string(sunVsmSubmitted?(light.admitted?"binding_ready":"pending_or_fallback"):sunVsmReason));
+        if(sunVsmSubmitted){
+            j.set("meshDraws",Json::number(int64_t(light.meshDraws)));
+            j.set("modelDraws",Json::number(int64_t(light.modelDraws)));
+            j.set("pipelineFallbacks",Json::number(int64_t(light.pipelineFallbacks)));
+            if(const auto* owner=renderer.sunVsmCasterPages()){
+                const auto& s=owner->stats();
+                j.set("rosterComplete",Json::fromBool(s.roster.complete));
+                j.set("refusal",Json::number(int64_t(s.refusal)));
+                j.set("residentPages",Json::number(int64_t(s.depth.residentPages)));
+                j.set("dynamicResidentPages",Json::number(int64_t(s.dynamicDepth.residentPages)));
+                j.set("jobsScheduled",Json::number(int64_t(s.depth.jobsScheduled+s.dynamicDepth.jobsScheduled)));
+                j.set("requestMisses",Json::number(int64_t(s.depth.requestMisses+s.dynamicDepth.requestMisses)));
+                j.set("depthBytesEstimate",Json::number(int64_t(s.depth.depthBytesEstimate+s.dynamicDepth.depthBytesEstimate)));
+            }
+            if(const auto* feedback=renderer.sunVsmReceiverFeedback()){
+                const auto& s=feedback->stats();
+                j.set("receiverRequests",Json::number(int64_t(s.receiverRequests)));
+                j.set("readbackBytesPerCapture",Json::number(int64_t(s.readbackBytesPerCapture)));
+            }
+        }
+        return j;
+    }
     void draw(gfx::Device& d) {
         if(requestedGraphicsTier>=0&&requestedGraphicsTier!=appliedGraphicsTier)applyWalkQuality(requestedGraphicsTier);
         if(done)return;
@@ -1953,6 +2020,7 @@ struct Bench {
             ?post.renderSizeForOutput(width,height):std::pair{width,height};
         renderer.beginScene(options.profile=="hdr"
             ?post.jitteredCamera(camera,rw,rh):screen.jittered(camera,rw,rh),rw,rh);}
+        requestBenchSunVsm();
         renderer.setNereidWaterBudget(waterBudget);
         if(config.has("macroMode"))
             renderer.setMacroAutoDetail(config.getStr("macroMode")=="auto");
@@ -1962,7 +2030,9 @@ struct Bench {
         if(options.walk&&dynamicGi.enabled&&!dynamicGi.converged&&!dynamicGi.relighting)renderer.clearDynamicGiOverlay();
         else if(!dynamicGi.attach(renderer)){fail("dynamicGI receiver admission failed");if(ownsFrame)d.endFrame();return;}
         {auto s=stalls.scope("scene.submit/model");
-        ModelDraw md;md.model=model.get();if(mainNodeWorld.size()==model->nodes.size())md.nodeWorld=&mainNodeWorld;renderer.drawModel(md);}
+        ModelDraw md;md.model=model.get();if(mainNodeWorld.size()==model->nodes.size())md.nodeWorld=&mainNodeWorld;
+        if(sunVsmSubmitted)md.flags|=kDrawStatic;
+        renderer.drawModel(md);}
         {auto s=stalls.scope("scene.submit/geometryScene");
         if(hasGeometryScene)geometryScene.draw(renderer);}
         {auto s=stalls.scope("scene.submit/streaming");
@@ -1995,6 +2065,7 @@ struct Bench {
         range.drawEffects(renderer);   // particles into the open scene pass, before post resolves it
 #endif
         renderer.resolvePrisma();
+        if(sunVsm.enabled())report.set("sunVsm",sunVsmReport());
         renderScope.reset();
         if(options.macroReview)macroHud.frame(camera,width,height,renderer,post,reviewFly.speed,
             config.getStr("macroMode")=="auto",mainNodeWorld.empty());
@@ -2305,6 +2376,7 @@ struct Bench {
             r.set("submittedModelTriangles",Json::number(int64_t(stats.triangles)));
             r.set("cameraModelTriangles",Json::number(int64_t(renderer.profile().cameraModelTriangles)));
             r.set("sunShadowModelTriangles",Json::number(int64_t(renderer.profile().triangles[0])));
+            if(sunVsm.enabled())r.set("sunVsm",sunVsmReport());
             Json cameraLods=Json::array();for(auto n:stats.cameraLodNodes)cameraLods.push(Json::number(int64_t(n)));r.set("cameraLodNodes",cameraLods);
             r.set("rigidHeroTriangles",Json::number(int64_t(stats.rigidHeroTriangles)));
             r.set("rigidHeroDenials",Json::number(int64_t(stats.rigidHeroDenials)));
