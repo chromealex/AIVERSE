@@ -591,6 +591,53 @@ public:
         world::Cell cell;
         render::SunVsmWorldBounds bounds;
     };
+    // Build from authoritative sparse occupancy and all Earthworks lattice
+    // corners influencing each tile. Bilinear samples and stitched edges
+    // cannot exceed these extrema. Bound work; never approximate unknown
+    // heights using the camera LOD or a sparse probe.
+    bool buildSunVsmStreamManifest(const SparseTerrainAuthoring& authored,
+            std::vector<SunVsmStreamCell>& out,uint64_t& soil,
+            TerrainPatchRenderOriginCm origin={})const{
+        out.clear();soil=0;
+        constexpr int64_t safeOrigin=1000000000000000LL;
+        if(&authored.heightSource()!=&earth_||authored.chunkSizeMetres()!=cellSizeMetres_||
+           !authored.chunkCount()||surfaceEpoch_||
+           origin.x < -safeOrigin||origin.x>safeOrigin||
+           origin.y < -safeOrigin||origin.y>safeOrigin||
+           origin.z < -safeOrigin||origin.z>safeOrigin)return false;
+        const auto revision=earth_.revision();
+        const int64_t span=int64_t(cellSizeMetres_)*100,step=earth_.spacingCm();
+        size_t remaining=1000000;
+        std::vector<SunVsmStreamCell> staged;
+        try{
+            staged.reserve(authored.chunkCount());
+            for(const auto cell:authored.chunks()){
+                const int64_t x=int64_t(cell.x)*span,z=int64_t(cell.z)*span;
+                const int64_t x0=detail::floorDiv(x,step),x1=detail::floorDiv(x+span,step)+1;
+                const int64_t z0=detail::floorDiv(z,step),z1=detail::floorDiv(z+span,step)+1;
+                const uint64_t count=uint64_t(x1-x0+1)*uint64_t(z1-z0+1);
+                if(count>remaining)return false;
+                remaining-=size_t(count);
+                int32_t lo=std::numeric_limits<int32_t>::max(),hi=std::numeric_limits<int32_t>::min();
+                for(int64_t iz=z0;iz<=z1;++iz)for(int64_t ix=x0;ix<=x1;++ix){
+                    const auto h=earth_.heightAt({ix,iz});
+                    lo=std::min(lo,h);hi=std::max(hi,h);
+                }
+                // Slack covers float mesh transforms, integer interpolation
+                // rounding and the existing envelope builder's margin.
+                constexpr float pad=.05f;
+                const render::SunVsmWorldBounds bounds{
+                    {float(x-origin.x)*.01f-pad,float(int64_t(lo)-origin.y)*.01f-pad,
+                     float(z-origin.z)*.01f-pad},
+                    {float(x+span-origin.x)*.01f+pad,float(int64_t(hi)-origin.y)*.01f+pad,
+                     float(z+span-origin.z)*.01f+pad}};
+                if(!bounds.valid())return false;
+                staged.push_back({cell,bounds});
+            }
+        }catch(const std::exception&){return false;}
+        if(revision!=earth_.revision())return false;
+        out.swap(staged);soil=revision;return true;
+    }
     bool appendSunVsmStreamedBounds(render::SunVsmEnvelopeBuilder& envelope,
             std::span<const SunVsmStreamCell> manifest,uint64_t soil,
             TerrainPatchRenderOriginCm origin={})const{
