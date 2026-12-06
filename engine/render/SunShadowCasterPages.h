@@ -5,6 +5,7 @@
 #pragma once
 #include "SunShadowProjection.h"
 #include "SunShadowDepthAtlas.h"
+#include "QualityGovernor.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -19,10 +20,10 @@
 namespace aiverse::render {
 inline constexpr size_t kSunVsmMaxCasters=65536;
 inline constexpr size_t kSunVsmMaxCasterChanges=256;
-// Fixed internal reference policy; NOT a new user quality control. The
-// production pool size and governor have not been accepted on hardware.
+// Fixed reference pool size. Work is capped by the optional host budget;
+// production pool size and performance have not been accepted on hardware.
 inline constexpr int kSunVsmReferencePhysicalPages=1024;
-inline constexpr size_t kSunVsmReferencePageBudget=32;
+inline constexpr size_t kSunVsmReferencePageBudget=kSunVsmMaxPageJobs;
 
 enum class SunVsmCasterLayout : uint8_t { Mesh,Model };
 enum class SunVsmCasterRefusal : uint8_t {
@@ -228,7 +229,7 @@ struct SunVsmCasterPageStats {
     SunVsmDepthStats depth; // combined, or static in split mode
     SunVsmDepthStats dynamicDepth;
     bool splitRequested=false;
-    size_t staticPageBudget=0,dynamicPageBudget=0;
+    size_t totalPageBudget=0,staticPageBudget=0,dynamicPageBudget=0;
     size_t testedCasters=0,encodedCasters=0;
     size_t encodedStaticCasters=0,encodedDynamicCasters=0;
     uint64_t encodedTriangles=0;
@@ -248,8 +249,10 @@ public:
     const SunVsmCasterPageStats& stats()const{return stats_;}
     bool update(gfx::Device& d,const SunVsmProjection& p,const SunVsmFrame& f,
                 const SunVsmWorldBounds& envelope,std::span<const SunVsmRequest> requests,
-                bool complete,const Draw& draw,bool split=false) {
+                bool complete,const Draw& draw,bool split=false,int pageJobs=kSunVsmMaxPageJobs) {
         binding_={};stats_={};stats_.splitRequested=split;
+        const size_t totalBudget=size_t(clampSunVsmPageJobs(pageJobs));
+        stats_.totalPageBudget=totalBudget;
         const auto fence=d.gpuSubmissionFence();
         if(!fence||fence<=lastFence_||!f.valid()||f.spaceRevision!=p.spaceRevision||!draw){
             roster_.forgetHistory();splitBudgetHistory_=false;
@@ -269,7 +272,7 @@ public:
             stats_.depth=atlas_.stats();stats_.dynamicDepth=dynamicAtlas_.stats();return false;
         }
         // No physical allocation until some receiver demand exists.
-        if(!attempted_&&!requests.empty()){
+        if(!attempted_&&totalBudget&&!requests.empty()){
             attempted_=true;
             atlas_.initialize(d,kSunVsmReferencePhysicalPages);
         }
@@ -278,7 +281,7 @@ public:
             if(attempted_)stats_.refusal=SunVsmCasterRefusal::Atlas;
             stats_.depth=atlas_.stats();return false;
         }
-        if(split&&!dynamicAttempted_&&!requests.empty()){
+        if(split&&!dynamicAttempted_&&totalBudget&&!requests.empty()){
             dynamicAttempted_=true;
             dynamicAtlas_.initialize(d,kSunVsmReferencePhysicalPages);
         }
@@ -305,9 +308,9 @@ public:
             return true; // empty, completely certified tile is valid
         };
         if(split){
-            // Preserve the total 32 job bound, but do not waste a static
+            // Preserve the host's total job bound, but do not waste a static
             // reservation on resident or already-pending static pages.
-            const size_t budget=sunVsmSplitStaticBudget(kSunVsmReferencePageBudget,splitBudgetHistory_,
+            const size_t budget=sunVsmSplitStaticBudget(totalBudget,splitBudgetHistory_,
                 previousStaticMisses_,previousDynamicMisses_,
                 stats_.roster.staticFullInvalidation||stats_.roster.staticDirtyRegions>0,
                 stats_.roster.dynamicFullInvalidation||stats_.roster.dynamicDirtyRegions>0);
@@ -316,7 +319,7 @@ public:
                 stats_.roster.staticFullInvalidation,[&](gfx::Device&,const SunVsmRasterPage& page){
                     return encode(page,0);
                 });
-            stats_.dynamicPageBudget=sunVsmRemainingPageBudget(kSunVsmReferencePageBudget,
+            stats_.dynamicPageBudget=sunVsmRemainingPageBudget(totalBudget,
                 atlas_.stats().frameFence==fence?atlas_.stats().jobsScheduled:budget);
             auto b=dynamicAtlas_.update(f,requests,stats_.dynamicPageBudget,roster_.dynamicChanges(),
                 stats_.roster.dynamicFullInvalidation,[&](gfx::Device&,const SunVsmRasterPage& page){
@@ -324,7 +327,7 @@ public:
                 });
             binding_=sunVsmPairDepthBindings(a,b);
             stats_.dynamicDepth=dynamicAtlas_.stats();
-        }else binding_=atlas_.update(f,requests,kSunVsmReferencePageBudget,roster_.changes(),
+        }else binding_=atlas_.update(f,requests,totalBudget,roster_.changes(),
             stats_.roster.fullInvalidation,[&](gfx::Device&,const SunVsmRasterPage& page){
                 return encode(page,-1);
             });
