@@ -352,3 +352,8 @@ GeometryScene can now enumerate exact resident original rigid sources for CPU po
 ### Virtual sun shadow maps — stages 20–26 (2026-12-06)
 
 Finite sparse terrain has an authored occupancy manifest, conservative Earthworks lattice extrema, bounded transient mutation-region history and owner-bound stream certificate. Native host may call prepareNativeTerrainSunVsm after publication with a stable full-scene envelope; the host still certifies other owners and selects the checked draw. Generic composite hosts remain conventional. Renderer fixtures exercise combined/split residency transitions; native depth-atlas fixture now reads actual RGBA8 page-table entries before exclusion, while blocked, before fence publication and after recovery. No compile/native GPU acceptance yet. See stage 20–26 handoffs.
+
+
+### Universal Virtual Shadow Maps (Stage 35)
+
+Owner requested genre- and light-independent VSM. `VirtualShadowPageCache<Policy>` and `VirtualShadowDepthAtlas<Policy>` now own common residency, checked page raster/clear, fenced publication, table uploads and physical GPU allocation. Directional clipmaps use compatibility aliases in SunShadow*. `LocalShadowPagePolicy` is a bounded 16-layer local-light bank with spot/point-face identities including lifetime and projection revision; identical UVs across lights never alias. The existing feedback codec bounds a bank to 16 layers, not a scene's future light count. Local projection matrices, receiver shading, actual light selection, multi-bank coordination and global directional/local budget remain to implement; Area is reserved only. No native test results yet.
