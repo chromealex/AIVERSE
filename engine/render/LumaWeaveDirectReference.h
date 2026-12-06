@@ -69,7 +69,8 @@ public:
                                      const LumaDirectQuery& query,
                                      uint32_t sampleBudget,
                                      const GiGpuBvh* shadowBvh=nullptr,
-                                     const LumaWeaveClusters* clusters=nullptr) {
+                                     const LumaWeaveClusters* clusters=nullptr,
+                                     const ShadowVisibilityProvider* provider=nullptr) {
         if(sampleBudget<1 || sampleBudget>kMaxShadowSamples)
             throw std::invalid_argument("LumaWeave samples must be 1..64");
         const auto candidates=prepare(registry,query,clusters);
@@ -187,10 +188,10 @@ private:
     static float shadowVisibility(const LumaWeaveRegistry& registry,const LumaDirectQuery& query,
                          float3 normal,const LumaLight& light,const GiGpuBvh* bvh,
                          const ShadowVisibilityProvider* provider,LumaDirectStats& stats){
-        // Preserve the historic CPU unshadowed reference when no provider,
-        // lifetime or explicit mode is requested. Opted-in misses must not
+        // Preserve the historic CPU unshadowed reference when no lifetime or explicit mode is requested,
+        // even if another source in the scene uses a provider. Opted-in misses must not
         // silently become lit if no fallback geometry is available.
-        if(light.shadowMode==ShadowVisibilityMode::Auto&&!light.virtualShadowLifetime&&!provider)
+        if(light.shadowMode==ShadowVisibilityMode::Auto&&!light.virtualShadowLifetime)
             return shadowed(query.position,normal,light,bvh,stats)?0.f:1.f;
         ShadowVisibilityQuery request{{ShadowSourceOwner::Luma,light.key,light.virtualShadowLifetime},
             query.shadowStamp,query.position,normal};
