@@ -1,4 +1,5 @@
 #include "engine/render/SunShadowClipmap.h"
+#include "engine/render/VirtualShadowLocalPages.h"
 #include "engine/gfx/VirtualTexturePageTable.h"
 
 #include <cstdio>
@@ -158,6 +159,60 @@ void pendingAlias() {
     require(jobs.size()==1 && c.finish(jobs[0],true) && c.resolve(alias).valid() &&
             !c.resolve(p).valid(), "new alias safely published");
 }
+void localSharedPool(){
+    using namespace aiverse::gfx;
+    LocalShadowFrame f;
+    const VirtualShadowMapIdentity spot{1,1,1,VirtualShadowLightKind::Spot,0};
+    const VirtualShadowMapIdentity point0{2,1,1,VirtualShadowLightKind::Point,0};
+    const VirtualShadowMapIdentity point1{2,1,1,VirtualShadowLightKind::Point,1};
+    f.maps[0]=spot;f.maps[1]=point0;f.maps[2]=point1;
+    require(f.valid(),"local light frame");
+    auto duplicate=f;duplicate.maps[3]=spot;
+    require(!duplicate.valid(),"duplicate light face rejected");
+    const auto a=f.pageAt(0,.1,.2),b=f.pageAt(1,.1,.2),c=f.pageAt(2,.1,.2);
+    require(a.valid()&&b.valid()&&c.valid()&&a.key()!=b.key()&&b.key()!=c.key(),
+            "equal UVs from different lights and faces cannot alias");
+    LocalShadowPageCache cache;
+    require(cache.initialize(3)&&cache.setFrame(f),"shared local pool");
+    std::vector<LocalShadowRequest> requests{{a,10},{b,5},{c,1}};
+    std::vector<LocalShadowJob> jobs;
+    cache.plan(requests,2,jobs);
+    require(jobs.size()==2&&jobs[0].page==a&&jobs[1].page==b,"shared priority and page budget");
+    require(cache.finish(jobs[0],true)&&cache.finish(jobs[1],true),"publish distinct local pages");
+    const auto keep=cache.resolve(b);
+    cache.plan(requests,1,jobs);
+    require(jobs.size()==1&&jobs[0].page==c,"third local page pending");
+    const auto pending=jobs[0];
+    auto replacement=f;replacement.maps[2].projectionRevision=2;
+    const auto next=replacement.pageAt(2,.1,.2);
+    require(next.key()==c.key()&&next!=c,"layer reuses same key with changed identity");
+    require(cache.setFrame(replacement),"advance one projection");
+    require(cache.resolve(b).generation==keep.generation,"other light face unaffected");
+    require(!localShadowFeedbackRequest(c.key(),1,f,replacement).page.valid(),
+            "old feedback cannot address replaced face");
+    require(localShadowFeedbackRequest(b.key(),1,f,replacement).page==b,"unaffected feedback retained");
+    requests={{next,10}};
+    cache.plan(requests,1,jobs);
+    require(jobs.empty()&&cache.stats().pending==1,"reused layer waits for pending completion");
+    require(!cache.finish(pending,true),"stale face write cannot publish");
+    cache.plan(requests,1,jobs);
+    require(jobs.size()==1&&cache.finish(jobs[0],true),"new local projection publishes");
+    const auto before=cache.resolve(next);
+    const auto rect=LocalShadowPagePolicy::rasterBounds(a);
+    cache.invalidateCaster(rect,rect);
+    require(!cache.resolve(a).valid()&&cache.resolve(b).generation==keep.generation&&
+            cache.resolve(next).generation==before.generation,"caster changes scoped to one map");
+    VirtualTexturePageTable table;
+    require(table.initialize(kLocalShadowTiles,kLocalShadowTiles,1,kLocalShadowLayers),
+            "shared local page table");
+    table.rebuild(cache.residency());
+    require(table.entry(a.x,a.y,a.layer)[3]==0&&table.entry(b.x,b.y,b.layer)[3]==255&&
+            table.entry(next.x,next.y,next.layer)[3]==255,"no cross-light table alias");
+    // Layer reuse after deletion must distinguish a recycled ECS identity.
+    auto recycled=replacement;recycled.maps[1].lifetime=2;
+    require(cache.setFrame(recycled)&&!cache.resolve(b).valid()&&cache.resolve(next).valid(),
+            "light lifetime is part of cache identity");
+}
 }
 int main() {
     try {
@@ -166,6 +221,7 @@ int main() {
         cache();
         pendingAlias();
         zeroBudget();
+        localSharedPool();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "Sun VSM clipmap test FAILED: %s\n", e.what());
         return 1;
