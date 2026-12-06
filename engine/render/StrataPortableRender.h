@@ -197,6 +197,11 @@ public:
                       PortableCpuIndexCapture* capture = nullptr);
     bool validFor(const Model& source) const;
     SunVsmStrataBinding sunVsmLeafBinding(const Model& source,uint32_t mesh,uint32_t primitive)const;
+    // Advisory demand merged by GeometryScene before its existing upload budget.
+    void collectSunVsmResidencyDemands(const mat4& world,const SunVsmProjection& projection,
+        const SunVsmFrame& frame,std::span<const SunVsmRequest> requests,
+        size_t& remainingTests,size_t& remainingLeaves,size_t& remainingRecords,
+        std::vector<IndexDemand>& out)const;
     // Same live staging generation, not merely the same source address.
     bool ownsAlias(const Model& alias) const noexcept {
         return imageAliasProof_&&alias.portableImageAliasProof.lock()==imageAliasProof_&&
