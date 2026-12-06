@@ -15,7 +15,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "editDecimal formats the four-digit decimal with snprintf("%.4f") and writes the decimal point itself, instead of floating-point std::to_chars, which is unavailable before macOS 13.3 / iOS 16.3 and stops the macOS CI build of main. Output is unchanged.",
+      "note": "editDecimal formats the four-digit decimal with snprintf %.4f and writes the decimal point itself, instead of floating-point std::to_chars, which is unavailable before macOS 13.3 / iOS 16.3 and stops the macOS CI build of main. Output is unchanged.",
       "evidence": [
         "docs/agent-handoffs/macos-markup-to-chars-initial.md"
       ]
@@ -65,13 +65,13 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_applicable",
-      "note": "Formats one number per edited field in the developer inspector.",
+      "status": "not_run",
+      "note": "Not measured: formats one number per edited field in the developer inspector.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Windows MSVC: test passes. Fork CI: see the handoff. Not run: macOS, iOS.",
+      "note": "Windows MSVC: test passes. Fork CI macOS (preset macos, targeted): see the handoff. Not run: iOS, full macOS build.",
       "evidence": [
         "docs/agent-handoffs/macos-markup-to-chars-initial.md"
       ]
@@ -94,8 +94,8 @@
       "evidence": []
     },
     "tests": {
-      "status": "pass",
-      "note": "markup_edits gets six more editDecimal cases (sign, rounding, leading fraction zero, largest magnitude); they pass with the old and the new code. Old and new output compared on 13.2 million values (random in ±1e9, ±10, ±0.01, and fifth-digit ties), also under the de-DE locale: 0 differences (MSVC).",
+      "status": "not_run",
+      "note": "Results in the handoff; the owner's Mac gate has not run. markup_edits gets six more editDecimal cases (sign, rounding, leading fraction zero, largest magnitude); they pass with the old and the new code. Old and new output compared on 13.2 million values (random in ±1e9, ±10, ±0.01, and fifth-digit ties), also under the de-DE locale: 0 differences (MSVC).",
       "evidence": [
         "docs/agent-handoffs/macos-markup-to-chars-initial.md"
       ]

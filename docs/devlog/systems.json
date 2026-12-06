@@ -4159,8 +4159,8 @@
           "date": "2026-12-06",
           "title": "Сборка macOS в CI: editDecimal без std::to_chars для double",
           "titleEn": "macOS CI build: editDecimal without std::to_chars for double",
-          "text": "MarkupEdits.h editDecimal форматирует четыре знака после точки через snprintf("%.4f") и сам ставит точку. std::to_chars для double недоступен до macOS 13.3 / iOS 16.3 и останавливал сборку macOS в CI. Результат тот же.",
-          "textEn": "MarkupEdits.h editDecimal formats the four fractional digits with snprintf("%.4f") and writes the decimal point itself. std::to_chars for double is unavailable before macOS 13.3 / iOS 16.3 and stopped the macOS CI build. The output is the same."
+          "text": "MarkupEdits.h editDecimal форматирует четыре знака после точки через snprintf %.4f и сам ставит точку. std::to_chars для double недоступен до macOS 13.3 / iOS 16.3 и останавливал сборку macOS в CI. Результат тот же.",
+          "textEn": "MarkupEdits.h editDecimal formats the four fractional digits with snprintf %.4f and writes the decimal point itself. std::to_chars for double is unavailable before macOS 13.3 / iOS 16.3 and stopped the macOS CI build. The output is the same."
         },
         {
           "id": "pack-unreferenced-fx-sheets",
