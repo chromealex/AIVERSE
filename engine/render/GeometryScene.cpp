@@ -1405,6 +1405,7 @@ bool GeometryScene::appendSunVsmResidentBounds(SunVsmEnvelopeBuilder& envelope,s
     return true;
 }
 void GeometryScene::drawExactPlaced(Renderer3D& r,const mat4& parent){
+    if(r.wantsSunVsmCasterSources())r.rejectSunVsmCasterSource(); // placed domain not yet certified
     if(hlod_||strataStagingEnabled_||strataPortableRenderingEnabled_)
         throw std::logic_error("GeometryScene exact placement requires unsimplified sources");
     stats_.submitted=0;stats_.surfaceProxiesSubmitted=0;
