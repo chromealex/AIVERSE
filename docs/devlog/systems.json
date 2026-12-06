@@ -4783,6 +4783,15 @@
           "text": "В инспекторе материалов Studio можно настроить просвечивание тонких поверхностей и рассеяние света в объёме. Есть пресеты для листьев, кожи, воска и снега. Отрисовку проверили на Metal, в WebGL 2 и в программных реализациях GLES 3 и Vulkan.",
           "textEn": "The Studio Materials inspector controls transmission through thin surfaces and scattering inside solid materials. Presets cover leaves, skin, wax and snow. Rendering was checked on Metal, WebGL 2 and software implementations of GLES 3 and Vulkan.",
           "date": "2026-12-04"
+        },
+        {
+          "id": "virtual-sun-shadow-maps",
+          "status": "in-progress",
+          "title": "Виртуальные карты солнечных теней",
+          "titleEn": "Virtual sun shadow maps",
+          "target": null,
+          "text": "Страничные клипмапы солнечных теней с адаптивным разрешением, ограниченным пулом памяти и кешированием неизменной геометрии.",
+          "textEn": "Paged sun-shadow clipmaps with adaptive resolution, bounded memory and cached unchanged geometry."
         }
       ]
     },
