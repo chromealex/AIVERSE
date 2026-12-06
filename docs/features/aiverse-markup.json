@@ -35,7 +35,8 @@
     "tests/markup/markup_opaque_native.cpp",
     "tests/markup/markup_redact.cpp",
     "tests/markup/markup_repro.cpp",
-    "tests/markup/markup_session.cpp"
+    "tests/markup/markup_session.cpp",
+    "docs/devlog/systems.json"
   ],
   "traits": {
     "editable": true,
@@ -46,7 +47,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Standalone Debug annotation/clipboard, frame-tagged scene context, bounded renderer-native opaque metadata replay wired to the primary game capture. Only eligible Metal/Vulkan scenes, full matching native resolution and supported opaque command roster; unsupported geometry and post-processing coverage remain pending. Renderer producer verified by the headless Metal fixture; no interactive client run. Stage 5A/5B: on-device developer object edits through the LivePatch Object owner and an edit history/carry-over model (source only until the Mac run).",
+      "note": "Standalone Debug annotation/clipboard, frame-tagged scene context, bounded renderer-native opaque metadata replay wired to the primary game capture. Only eligible Metal/Vulkan scenes, full matching native resolution and supported opaque command roster; unsupported geometry and post-processing coverage remain pending. Renderer producer verified by the headless Metal fixture; no interactive client run. Stage 5A/5B: on-device developer object edits through the LivePatch Object owner and an edit history/carry-over model (source only until the Mac run). Stage 10 in progress: bind inspector to owner readers; synchronize bridge history, then expand coverage. No new acceptance.",
       "evidence": []
     },
     "architecture": {
@@ -116,7 +117,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac (M3 Ultra, Debug arm64, bridge identity) at a523568bec: markup_session, markup_edits, markup_redact, markup_clip, markup_repro, markup_opaque_metal passed (6/6), Debug aiverse_client with bridge built. Earlier: 895b6da742 (5/5), 20cc1cb53. Not run: interactive packaged Debug/Release client, Android/Vulkan device, clipboard, on-device edit/repro/clip flows.",
+      "note": "Mac (M3 Ultra, Debug arm64, bridge identity) at a523568bec: markup_session, markup_edits, markup_redact, markup_clip, markup_repro, markup_opaque_metal passed (6/6), Debug aiverse_client with bridge built. Earlier: 895b6da742 (5/5), 20cc1cb53. Not run: interactive packaged Debug/Release client, Android/Vulkan device, clipboard, on-device edit/repro/clip flows. Stage 10 not run.",
       "evidence": [
         "docs/evidence/markup/stage4a-mac-20cc1cb53.log",
         "docs/evidence/markup/stage5-8-mac-895b6da742.log",
