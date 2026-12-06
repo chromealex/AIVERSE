@@ -1,6 +1,7 @@
 #include "engine/markup/MarkupSession.h"
 #include "engine/markup/MarkupImage.h"
 #include "engine/markup/MarkupPixelPicking.h"
+#include "engine/markup/MarkupUiCoverage.h"
 #include "engine/markup/MarkupOpaqueCapture.h"
 #include "engine/render/CameraPng.h"
 #include <cstdlib>
@@ -133,6 +134,29 @@ int main() {
     scene.candidates[0].screen.x=nan;
     check(!validSceneContext(scene,a));
     // Synthetic exact-size ID attachments; not a claim of GPU execution.
+    // Real UI adapter uses these bounds only as a conservative overlap test.
+    const FrameKey uiFrame{7,55,100,100};
+    UiCoverage ui;ui.frame=uiFrame;ui.recorded=true;
+    const Stroke uiMark{Tool::Rectangle,{{.1f,.1f},{.2f,.2f}}};
+    const Stroke clearMark{Tool::Rectangle,{{.7f,.7f},{.8f,.8f}}};
+    check(ui.possibleOverlap(uiFrame,uiMark)==false);
+    ui.add(12,12,16,16);
+    check(ui.possibleOverlap(uiFrame,uiMark)==true);
+    check(ui.possibleOverlap(uiFrame,clearMark)==false);
+    auto staleUi=uiFrame;++staleUi.serial;
+    check(!ui.possibleOverlap(staleUi,uiMark).has_value());
+    check(uiCoverageReport({uiFrame,{uiMark,clearMark},"test"},ui)->find("possible RmlUi overlap")!=std::string::npos);
+    ui.add(0,0,1,1,true);
+    check(ui.fullFrame&&ui.possibleOverlap(uiFrame,clearMark)==true);
+    UiCoverage capped;capped.frame=uiFrame;capped.recorded=true;
+    for(std::size_t i=0;i<=UiCoverage::MaxBounds;++i)capped.add(1,1,2,2);
+    check(capped.fullFrame&&capped.regions.empty());
+    UiCoverage offscreen;offscreen.frame=uiFrame;offscreen.recorded=true;
+    offscreen.add(-20,-20,-10,-10);
+    check(offscreen.possibleOverlap(uiFrame,uiMark)==false);
+    offscreen.add(0,0,std::numeric_limits<double>::quiet_NaN(),1);
+    check(offscreen.fullFrame);
+
     const FrameKey pixelFrame{8,77,32,32};
     PixelOwnership ownership;
     ownership.frame=pixelFrame;
