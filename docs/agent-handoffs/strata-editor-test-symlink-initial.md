@@ -12,7 +12,8 @@ On Windows without Developer Mode and without administrator rights, `strata_edit
 
 ## Tests
 
-Results are in the PR.
+- Windows 11, MSVC 2022 Release, user without symlink rights (Developer Mode off): before, `strata_editor` exits 0xc0000409 with no output and leaves its temp folder; after, passes (0.3 s), temp folder removed.
+- Linux x64 gcc, fork CI run 47670537846 (symlinks allowed, all cases run): passes.
 
 ## Not run
 
