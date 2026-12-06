@@ -11,6 +11,7 @@
 #pragma once
 #include <cstdlib>
 #include "LumaWeaveGpuPacket.h"
+#include "LumaWeaveShadowGpuUpload.h"
 #include "LumaWeaveFullscreenMetalShader.h"
 #include "LumaWeavePbrMetalShader.h"
 #include "LumaWeaveDenoiseMetalShader.h"
@@ -153,7 +154,8 @@ public:
         if(pending_ || retiredTextures_.pendingCount() ||
            !graphicsReaders_.canRelease(dev_?lumaWeaveCompletedFence(*dev_):0))
             return false;
-        if(!pagedGeometry_.shutdown())return false;
+        if(!vsmShadowUpload_.canRelease()||!pagedGeometry_.shutdown())return false;
+        if(!vsmShadowUpload_.shutdown())return false;
         if(dev_) {
             for(auto b:{marker_,lightBuffer_,clusterBuffer_,indexBuffer_,triangleBuffer_,nodeBuffer_})
                 if(b.valid())dev_->destroyBuffer(b);
@@ -189,6 +191,7 @@ public:
     // The compute completion marker is insufficient for HDR draw sampling.
     size_t collectRetiredTextures() {
         if(!dev_)return 0;
+        vsmShadowUpload_.collect(*dev_);
         return retiredTextures_.collect(lumaWeaveCompletedFence(*dev_),
             [this](gfx::TextureHandle h){dev_->destroyTexture(h);});
     }
@@ -199,6 +202,7 @@ public:
         if(dev_)retiredTextures_.drainAfterGpuIdle(
             [this](gfx::TextureHandle h){dev_->destroyTexture(h);});
         graphicsReaders_.afterGpuIdle();pagedGeometry_.afterGpuIdle();
+        if(dev_)vsmShadowUpload_.collect(*dev_);
         return true;
     }
 
@@ -260,6 +264,21 @@ public:
     const LumaScreenSettings& settings() const{return settings_;}
 
     // No buffer release/reallocation while an old GPU command can read it.
+    // Same-submission transport only; the existing direct kernels do not
+    // read this sidecar until the dedicated hybrid variants are admitted.
+    void revokeVirtualShadowPacket(){
+        vsmShadowUpload_.revoke();
+        if(dev_)vsmShadowUpload_.collect(*dev_);
+    }
+    bool stageVirtualShadowPacket(const LumaVsmGpuPacket& packet){
+        revokeVirtualShadowPacket();
+        if(!ready()||busy()||!sourcesReady_||!geometryReady_)return false;
+        return vsmShadowUpload_.publish(*dev_,packet,sourcePacket_,geometryRevision_);
+    }
+    LumaVsmGpuBinding virtualShadowBinding()const{
+        if(!ready()||!sourcesReady_||!geometryReady_)return {};
+        return vsmShadowUpload_.bindingForFrame(*dev_,sourceRevision_,sourcePacket_.clusterGeneration,geometryRevision_);
+    }
     bool setSources(const LumaGpuInputPacket& packet) {
         if(!ready()||busy()||!dev_->canUpdateSharedBuffers()||
            packet.lights.size()>LumaWeaveRegistry::kMaxSources ||
@@ -305,6 +324,7 @@ public:
         dev_->destroyBuffer(lightBuffer_);dev_->destroyBuffer(clusterBuffer_);
         dev_->destroyBuffer(indexBuffer_);
         lightBuffer_=lights;clusterBuffer_=cells;indexBuffer_=indices;
+        vsmShadowUpload_.revoke();
         sourcePacket_=std::move(staged);
         {
             const bool bounded=sourcePacket_.uniforms.cellSize.w>.5f;
@@ -975,6 +995,7 @@ private:
     LumaWeavePagedGeometryUpload pagedGeometry_;
     bool pagedGeometryActive_=false;
     LumaGpuInputPacket sourcePacket_;
+    LumaVsmGpuUpload vsmShadowUpload_;
     LumaScreenSettings settings_{};
     uint32_t width_=0,height_=0,confirmedWidth_=0,confirmedHeight_=0;
     uint32_t nodeCount_=0,confirmedIndex_=0,pendingIndex_=0;
