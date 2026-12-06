@@ -73,5 +73,44 @@ int main() {
     rejected = false;
     try { (void)run(invalid); } catch (const std::invalid_argument&) { rejected = true; }
     CHECK(rejected);
-    std::cout << "process simulation deterministic contention, bundles, leases, horizon and paired scenarios PASS\n";
+    // Calendar wakes blocked work even when no service completion is pending.
+    Scenario shift{20, {{1,1,{{0,0},{5,1},{8,0},{12,1}}}}, {
+        {1,0,{{1,5}}}, {2,1,{{1,2}}}, {3,6,{{1,2}}, {}, 10}
+    }};
+    const auto sr = run(shift);
+    CHECK(sr.jobs[0].completedAt == 10 && sr.jobs[0].observedWait == 5);
+    CHECK(sr.jobs[1].completedAt == 16 && sr.jobs[2].completedAt == 14);
+    CHECK(sr.pools[0].busyTime == 9 && sr.pools[0].availableSlotTime == 11);
+    CHECK(sr.pools[0].overCapacitySlotTime == 2 && sr.pools[0].availableAtEnd == 1);
+    // Priorities do not preempt running service. Equal priority retains FIFO.
+    Scenario urgent{20, {{1,1}}, {{1,0,{{1,6}}},{2,1,{{1,2}}},{3,2,{{1,2}},{},100},{4,3,{{1,2}}}}};
+    const auto ur = run(urgent);
+    CHECK(ur.jobs[0].completedAt == 6 && ur.jobs[2].completedAt == 8);
+    CHECK(ur.jobs[1].completedAt == 10 && ur.jobs[3].completedAt == 12);
+    CHECK(ur.jobs[2].priority == 100);
+    // All resources of a bundle must be open at the same time.
+    Scenario windows{25, {{1,1,{{0,0},{4,1},{9,0}}},{2,1,{{0,0},{6,1}}}}, {{1,0,{{1,5,0,{2}}}}}};
+    const auto wr = run(windows);
+    CHECK(wr.jobs[0].completedAt == 11 && wr.jobs[0].observedWait == 6);
+    CHECK(wr.pools[0].overCapacitySlotTime == 2 && wr.pools[1].overCapacitySlotTime == 0);
+    // No demand: still account full scheduled capacity and changes.
+    Scenario empty{20, {{1,2,{{0,0},{5,2},{10,1}}}}, {}};
+    CHECK(run(empty).pools[0].availableSlotTime == 20);
+    Scenario closed{20, {{1,1,{{0,0}}}}, {{1,0,{{1,1}}}}};
+    const auto cr = run(closed);
+    CHECK(cr.queued == 1 && cr.jobs[0].observedWait == 20 && cr.pools[0].availableSlotTime == 0);
+    CHECK(cr.pools[0].availableAtEnd == 0 && cr.pools[0].busyTime == 0);
+    auto open = closed; open.pools[0].calendar.clear();
+    CHECK(compare(closed,open,3,8).meanCompletedDelta == 1);
+    auto badCalendar = shift; badCalendar.pools[0].calendar.push_back({12,1});
+    rejected = false;
+    try { (void)run(badCalendar); } catch (const std::invalid_argument&) { rejected = true; }
+    CHECK(rejected);
+    badCalendar = shift; badCalendar.pools[0].calendar[0].capacity = 2;
+    rejected = false;
+    try { (void)run(badCalendar); } catch (const std::invalid_argument&) { rejected = true; }
+    CHECK(rejected);
+    std::reverse(urgent.jobs.begin(),urgent.jobs.end());
+    CHECK(run(urgent) == ur);
+    std::cout << "process simulation deterministic contention, bundles, leases, calendars and priorities PASS\n";
 }

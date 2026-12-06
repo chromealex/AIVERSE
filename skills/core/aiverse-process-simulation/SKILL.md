@@ -7,3 +7,5 @@ Build an immutable Scenario from an authorized snapshot, then call `run(scenario
 H10 core only: oldest eligible (FIFO for a single pool), fixed capacity, uniform duration jitter, fixed arrival population, clipped horizon. Paired p05/p95 are empirical scenario deltas, not validated predictive intervals. Do not promise operational or medical outcomes.
 
 H11c: use `Step.additionalPools` for atomic one-slot bundles and `Job.retainedPools` for whole-job leases (retained IDs disjoint from all transient pools). Include cleanup as the final step to hold a bed or asset through cleanup. No partial acquisition; retained occupancy includes waiting. Do not treat auxiliary resources as independent clinical decisions.
+
+H12b: `Pool.calendar` changes the dispatch limit at explicit timestamps; zero closes a resource, never cancels active work. Inspect scheduled slot time and over-capacity slot time separately. `Job.priority` 0..100 selects the highest eligible request without preemption; equal priorities keep queue order. Never infer a clinical priority.

@@ -28,7 +28,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H12b planned: deterministic capacity calendars, non-preemptive service and priority queues; integrated scheduled/over-capacity slot time.",
+      "note": "H12b calendars and non-preemptive priorities in shared solver; focused and full verification pending.",
       "evidence": [
         "libraries/include/aiverselib/process/ProcessSimulation.h"
       ]
@@ -105,7 +105,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "H12b verification pending.",
+      "note": "H12b fixture extended for calendar boundaries, idle opening, excess occupancy, priorities and old regressions; results pending.",
       "evidence": [
         "tests/libraries/process_simulation_tests.cpp",
         "CMakeLists.txt",
@@ -117,7 +117,8 @@
       "note": "H10 initial source and tests; verification pending.",
       "evidence": [
         "docs/agent-handoffs/process-simulation-h10-stage1.md",
-        "docs/agent-handoffs/process-simulation-h11c.md"
+        "docs/agent-handoffs/process-simulation-h11c.md",
+        "docs/agent-handoffs/process-simulation-h12b.md"
       ]
     },
     "documentation": {
