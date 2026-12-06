@@ -2,6 +2,7 @@
 // caster atlas. This is a pipeline/diagnostic acceptance fixture, not a
 // VSM lighting sampling or performance claim.
 #include "engine/render/Renderer3D.h"
+#include "engine/render/GeometryScene.h"
 #include "engine/render/Prisma.h"
 #include "engine/render/SunShadowReceiverFeedback.h"
 #include "engine/render/SunShadowCasterPages.h"
@@ -30,6 +31,7 @@ struct Fixture {
     Renderer3D renderer;
     Prisma prisma;
     std::unique_ptr<Model> model,maskModel;
+    std::unique_ptr<GeometryScene> residentScene;
     gfx::TextureHandle maskTexture{};
     Mesh floor{};
     gfx::PassDesc output;
@@ -103,10 +105,18 @@ struct Fixture {
     }
     SunVsmCasterPageStats frame(float x,bool remove=false,bool unsupported=false,
                                  bool lighting=true,bool readColour=false,uint64_t alphaEpoch=0,
-                                 bool readAtlas=false,bool split=false,int pageJobs=kSunVsmMaxPageJobs){
+                                 bool readAtlas=false,bool split=false,int pageJobs=kSunVsmMaxPageJobs,
+                                 bool resident=false,bool rejectSource=false){
         AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
         struct End {gfx::Device& d;~End(){d.endFrame();}} end{gpu};
         renderer.beginScene(camera,W,H);
+        if(resident){
+            SunVsmEnvelopeBuilder proof;SunVsmWorldBounds envelope;
+            AIVERSE_TEST_CHECK(residentScene&&proof.append({{-12,-4,-12},{12,8,12}})&&
+                residentScene->appendSunVsmResidentBounds(proof,2)&&proof.finish(envelope));
+            AIVERSE_TEST_CHECK(envelope.hi.x>20&&renderer.setSunVsmSourceBounds(envelope.lo,envelope.hi));
+            AIVERSE_TEST_CHECK(renderer.shadowBoundsState().hi.x==12);
+        }
         if(lighting)AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(1,alphaEpoch,split,pageJobs));
         else AIVERSE_TEST_CHECK(renderer.requestSunVsmCasterPages(1,alphaEpoch,split,pageJobs));
         renderer.drawMesh(floor,{}, {.7f,.7f,.7f,1},kDrawNoCastShadow);
@@ -119,6 +129,8 @@ struct Fixture {
             if(unsupported)moving.materials=&masked;
             renderer.drawModel(moving);
         }
+        if(resident)residentScene->draw(renderer);
+        if(rejectSource)renderer.rejectSunVsmCasterSource();
         renderer.render(output,&prisma);
         const auto* owner=renderer.sunVsmCasterPages();
         AIVERSE_TEST_CHECK(owner!=nullptr);
@@ -236,6 +248,37 @@ struct Fixture {
         gfx::TextureUploadDesc upload;upload.width=upload.height=4;
         upload.rowPitchBytes=16;upload.data=pixels.data();
         AIVERSE_TEST_CHECK(gpu.updateTextureRegion(maskTexture,upload));
+    }
+    void residentSources(){
+        MeshBuilder box;box.box({0,.5f,0},{.5f,1,.5f});
+        Material material;material.doubleSided=true;
+        std::map<std::string,std::unique_ptr<Model>> sources;
+        auto source=modelFromParts("vsm-resident",{{"box",&box,material,mat4{}}});
+        AIVERSE_TEST_CHECK(source!=nullptr);source->batching.autoLod=false;
+        sources.emplace("vsm-resident",std::move(source));
+        residentScene=std::make_unique<GeometryScene>();
+        residentScene->loadPrepared(gpu,Json::parse(R"({"version":1,"instances":[
+            {"id":"near","model":"vsm-resident","position":[0,0,1]},
+            {"id":"offscreen","model":"vsm-resident","position":[24,0,0]}]})"),std::move(sources));
+        SunVsmEnvelopeBuilder mismatch;
+        AIVERSE_TEST_CHECK(!residentScene->appendSunVsmResidentBounds(mismatch,1));
+        const auto base=settle(2);
+        bool ready=false;
+        for(int i=0;i<60;++i){
+            const auto stats=frame(2,false,false,true,false,0,false,false,32,true);complete();
+            AIVERSE_TEST_CHECK(stats.roster.complete&&stats.roster.staticCasters==base.roster.staticCasters+2);
+            AIVERSE_TEST_CHECK(residentScene->stats().submitted==2);
+            if(stats.sampleBindingReady&&stats.depth.requests>0&&stats.depth.pendingPages==0&&
+               stats.depth.requestMisses==0){ready=true;break;}
+        }
+        AIVERSE_TEST_CHECK(ready);
+        const auto refusal=frame(2,false,false,true,false,0,false,false,32,true,true);complete();
+        AIVERSE_TEST_CHECK(!refusal.roster.complete&&!refusal.sampleBindingReady&&
+            refusal.roster.refusal==SunVsmCasterRefusal::Incomplete&&refusal.depth.residentPages==0&&
+            !renderer.sunVsmLightingStats().admitted);
+        const auto recovery=frame(2,false,false,true,false,0,false,false,32,true);complete();
+        AIVERSE_TEST_CHECK(recovery.roster.complete&&recovery.roster.fullInvalidation);
+        settle(2);
     }
     void budgetPolicy(bool split){
         if(split&&gpu.maxFragmentTextureSlots()<=kSunVsmDynamicTableSlot)return;
@@ -381,13 +424,16 @@ struct Fixture {
         AIVERSE_TEST_CHECK(recovered.roster.complete&&recovered.sampleBindingReady);
         splitCache();
         budgetPolicy(false);budgetPolicy(true);
+        residentSources();
         std::printf("PASS Renderer3D VSM caster pages %s: static=%zu, moved=%zu, removed=%zu, resident=%zu\n",
             gpu.info().name.c_str(),stable.roster.staticCasters,moved.roster.dirtyRegions,
             removed.roster.dirtyRegions,recovered.depth.residentPages);
     }
     void release(){
         if(!gpu.waitForResourceIdle())throw std::runtime_error("native device idle failed");
+        if(residentScene&&rendererReady)residentScene->detachRenderer(renderer);
         if(rendererReady)renderer.shutdown();
+        if(residentScene)residentScene->shutdown(gpu);
         if(prismaReady)prisma.shutdown();
         if(model)releaseModel(gpu,*model);
         if(maskModel)releaseModel(gpu,*maskModel);
