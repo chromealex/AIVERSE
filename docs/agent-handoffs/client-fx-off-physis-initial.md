@@ -36,9 +36,11 @@ Windows MSVC 2022, Release, `aiverse_client` with `AIVERSE_CLIENT_WITH_FX=OFF`: 
 
 Linux x64 gcc, default options (fx on), PHYSIS tests (run 47660786309): 47 of 47 pass.
 
+Phones, fx-off APK from this branch (`aiversebuild --target android`; skirmish template without `fx/`, `packaging.engineModules: ["gamepad"]`; an empty list also needs #320): Tornado Valley and Firestorm Valley with `--spectate`, 60 s each, on Galaxy S7 (Android 8) and OnePlus Nord 2 (Android 13). `[physis] nature presentation on`, first map frame drawn, no crash. A Galaxy J5 cannot install the APK (32-bit only).
+
 ## Not run
 
-macOS; an fx-off APK on a phone; a game with a PHYSIS map in an fx-off client.
+macOS.
 
 ## Next step
 
