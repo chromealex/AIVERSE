@@ -43,6 +43,7 @@
 #include "StaticCrossModelBatchPolicy.h"
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
 #include "StrataGpuCulling.h"
+#include "StrataPortableRender.h"
 #endif
 #include "GiMainCpuBridge.h"
 #include "GiMainGpuBridge.h"
@@ -1556,7 +1557,10 @@ bool Renderer3D::sunCasterVisible(const mat4& world, float3 mn, float3 mx) const
            (farRenderThisFrame_ && modelBoxVisible(farLightViewProj_ * world, mn, mx));
 }
 
-void Renderer3D::captureSunVsmModel(const ModelDraw& d) {
+void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSource* portable) {
+#if !defined(AIVERSE_STRATA_STAGING_ENABLED)
+    (void)portable;
+#endif
     if(!sunVsmCasterCollecting_||!sunVsmCasterPages_)return;
     auto& roster=sunVsmCasterPages_->roster();
     if(roster.stats().refusal!=SunVsmCasterRefusal::None||
@@ -1687,6 +1691,12 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d) {
             if(!sunVsmSetCasterTransform(record,world,prim.boundsMin,prim.boundsMax)){
                 roster.refuse(SunVsmCasterRefusal::Bounds);return;
             }
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+            // Exact equivalent depth geometry only. Original record remains
+            // the invalidation identity and fallback for every page.
+            if(portable&&!masked)record.strataLeaves=portable->sunVsmLeafBinding(
+                *m,uint32_t(node.mesh),uint32_t(i));
+#endif
             if(!roster.add(std::move(record)))return;
         }
     }
