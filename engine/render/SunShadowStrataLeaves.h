@@ -178,6 +178,40 @@ inline bool sunVsmSelectStrataPageRanges(std::span<const SunVsmStrataLeaf> leave
         out.swap(selected);return true; // empty is a fully verified empty page
     }catch(...){return false;}
 }
+// Advisory streaming demand only. Direct feedback requests precede the
+// halo in the existing ranked list. Bounds and work budgets are independent
+// of GPU upload budgets; missing leaves never change raster completeness.
+struct SunVsmStrataDemandHit {uint32_t node=0;float priority=0;};
+inline bool sunVsmCollectStrataDemandHits(std::span<const SunVsmStrataLeaf> leaves,
+        std::span<const SunVsmBounds> projected,std::span<const SunVsmRequest> requests,
+        const SunVsmFrame& frame,size_t& remainingTests,size_t limit,
+        std::vector<SunVsmStrataDemandHit>& out){
+    out.clear();
+    if(!frame.valid()||leaves.empty()||leaves.size()!=projected.size()||
+       leaves.size()>kSunVsmMaxStrataLeaves)return false;
+    const size_t pageCount=std::min(requests.size(),size_t(32));
+    if(!pageCount||!limit)return true;
+    try{
+        std::vector<SunVsmStrataDemandHit> hits;
+        for(size_t i=0;i<leaves.size();++i){
+            if(!projected[i].valid()||leaves[i].node==strata::invalidNode)return false;
+            for(size_t j=0;j<pageCount;++j){
+                if(!remainingTests)return false;
+                --remainingTests;
+                if(!frame.contains(requests[j].page)||!projected[i].touches(requests[j].page))continue;
+                // Always below ordinary camera/shadow/reflection priorities
+                // (2 or 3). Rank earlier receiver requests ahead of later ones.
+                hits.push_back({leaves[i].node,1.f-float(j)/64.f});
+                break;
+            }
+        }
+        std::sort(hits.begin(),hits.end(),[](const auto& a,const auto& b){
+            return a.priority!=b.priority?a.priority>b.priority:a.node<b.node;
+        });
+        if(hits.size()>limit)hits.resize(limit);
+        out.swap(hits);return true;
+    }catch(...){return false;}
+}
 // A transient light-plane BVH over already proven full-resolution leaves.
 // Spatial partitioning does not depend on index order or camera LOD. Internal
 // bounds are unions of projected children, not simplified parent geometry.
