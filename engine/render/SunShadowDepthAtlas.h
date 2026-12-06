@@ -1,0 +1,392 @@
+// Render-generated sun shadow page pool. The shared virtual texture cache
+// owns mapping/eviction and the shared page table owns RGBA8 indirection.
+// This owner adds only persistent depth storage, checked raster work and
+// fenced publication. One owner per primary view; never share mutable
+// mappings between simultaneously rendered independent cameras.
+#pragma once
+#include "SunShadowClipmap.h"
+#include "engine/gfx/VirtualTexturePageTable.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <span>
+#include <vector>
+
+namespace aiverse::render {
+
+inline constexpr int kSunVsmMaxPhysicalPages = 4096;
+inline constexpr size_t kSunVsmTableBytes =
+    size_t(kSunVsmPagesPerLevel) * kSunVsmPagesPerLevel * kSunVsmLevels * 4;
+
+struct SunVsmAtlasLayout {
+    int capacity = 0, columns = 0, rows = 0;
+    static SunVsmAtlasLayout make(int count) {
+        if (count < 1 || count > kSunVsmMaxPhysicalPages) return {};
+        int columns = 1;
+        while (columns * columns < count) ++columns;
+        return {count, columns, (count + columns - 1) / columns};
+    }
+    bool valid() const {
+        return capacity > 0 && capacity <= kSunVsmMaxPhysicalPages &&
+            columns > 0 && columns <= 64 && rows > 0 && rows <= 64 &&
+            columns * rows >= capacity;
+    }
+    int width() const { return valid() ? columns * kSunVsmPageTexels : 0; }
+    int height() const { return valid() ? rows * kSunVsmPageTexels : 0; }
+    // Conservative D32 estimate; not a query of native allocator overhead.
+    size_t depthBytes() const { return size_t(width()) * size_t(height()) * 4; }
+    gfx::Rect pageRect(int slot) const {
+        if (!valid() || slot < 0 || slot >= capacity) return {};
+        // RHI pixel rectangles are always top-left based. The shader must
+        // translate this into the sampled render target orientation.
+        return {(slot % columns) * kSunVsmPageTexels,
+                (slot / columns) * kSunVsmPageTexels,
+                kSunVsmPageTexels, kSunVsmPageTexels};
+    }
+};
+
+inline SunVsmBounds sunVsmRasterBounds(SunVsmPage page) {
+    if (!page.valid()) return {1,1,0,0};
+    const double s = sunVsmPageSpan(page.level);
+    return {double(page.x)*s, double(page.y)*s,
+            double(page.x+1)*s, double(page.y+1)*s};
+}
+
+struct SunVsmCasterChange {
+    SunVsmBounds oldBounds, newBounds;
+};
+struct SunVsmRasterPage {
+    SunVsmPage page;
+    SunVsmBounds lightPlane;
+    gfx::Rect rect;
+};
+struct SunVsmDepthBinding {
+    gfx::TextureHandle atlas, table;
+    SunVsmAtlasLayout layout;
+    SunVsmFrame frame;
+    uint64_t frameFence = 0;
+    bool renderTargetFlipY = false;
+    bool valid() const {
+        return atlas.valid() && table.valid() && layout.valid() &&
+            frame.valid() && frameFence != 0;
+    }
+};
+struct SunVsmDepthStats {
+    size_t poolCapacity = 0, residentPages = 0, pendingPages = 0;
+    size_t depthBytesEstimate = 0, tableBytes = 0, chargedBytes = 0;
+    size_t requests = 0, requestMisses = 0, jobsScheduled = 0;
+    size_t pagesRendered = 0, pagesFailed = 0, pagesPublished = 0;
+    size_t deferred = 0, omitted = 0, invalidRequests = 0, tableUploadBytes = 0;
+    uint64_t evictions = 0, frameFence = 0;
+    bool tableReady = false, sampleable = false;
+    // The sample is asynchronous and belongs to the reported fence, not
+    // necessarily to the current frame. No sample is not a zero-ms result.
+    bool gpuTimingValid = false;
+    uint64_t gpuTimingFence = 0;
+    double gpuMs = 0.0;
+};
+
+namespace sun_vsm_detail {
+// A clipped full-page triangle at depth 1.0, with an explicit ALWAYS write
+// pipeline. Unlike attachment clear, this preserves every adjacent tile.
+inline constexpr float clearVertices[] = {-1,-1, 3,-1, -1,3};
+inline constexpr uint16_t clearIndices[] = {0,1,2};
+inline constexpr char clearVs[] = R"(
+layout(location=0) in vec2 a_pos;
+void main() { gl_Position=vec4(a_pos,1.0,1.0); }
+)";
+inline constexpr char clearFs[] = R"(
+void main() {}
+)";
+inline constexpr char clearMsl[] = R"(
+#include <metal_stdlib>
+using namespace metal;
+struct In { float2 p [[attribute(0)]]; };
+vertex float4 vs_main(In v [[stage_in]]) { return float4(v.p,1.0,1.0); }
+)";
+} // namespace sun_vsm_detail
+
+class SunShadowDepthAtlas {
+public:
+    // The callback is invoked inside a checked depth-only render pass.
+    // It must encode ALL relevant casters with the stable light basis and
+    // depth interval of frame.spaceRevision, honoring the supplied page rect.
+    // It must not open another pass, clear an attachment, or sample this atlas.
+    // Return false for any incomplete/unverified caster draw, even when some
+    // commands were already encoded. The tile then remains unavailable.
+    using DrawPage = std::function<bool(gfx::Device&, const SunVsmRasterPage&)>;
+
+    SunShadowDepthAtlas() = default;
+    SunShadowDepthAtlas(const SunShadowDepthAtlas&) = delete;
+    SunShadowDepthAtlas& operator=(const SunShadowDepthAtlas&) = delete;
+    SunShadowDepthAtlas(SunShadowDepthAtlas&&) = delete;
+    SunShadowDepthAtlas& operator=(SunShadowDepthAtlas&&) = delete;
+
+    // Outside encoders, on the device owner thread. Fixed size until release.
+    // Allocation failure is sticky for this owner; partially allocated
+    // resources stay owned until the host's explicit GPU-idle shutdown.
+    bool initialize(gfx::Device& gpu, int physicalPages) {
+        if (device_) return false;
+        const auto layout = SunVsmAtlasLayout::make(physicalPages);
+        if (!layout.valid() || !gpu.gpuHealthy() ||
+            !gpu.supportsPersistentDepthAtlas() || !gpu.supportsRenderTargetPasses() ||
+            !gpu.supportsTextureDimension(gfx::TextureDimension::Texture2DArray))
+            return false;
+        auto budget = gpu.acquireGpuAllocationBudget();
+        const size_t bytes = layout.depthBytes() + kSunVsmTableBytes +
+            sizeof(sun_vsm_detail::clearVertices) + sizeof(sun_vsm_detail::clearIndices);
+        if (!budget || !budget->reserve(bytes)) return false;
+        device_ = &gpu;
+        budget_ = std::move(budget);
+        chargedBytes_ = bytes;
+        layout_ = layout;
+        if (!cache_.initialize(physicalPages) ||
+            !table_.initialize(kSunVsmPagesPerLevel,kSunVsmPagesPerLevel,1,kSunVsmLevels))
+            return false;
+        jobs_.reserve(size_t(physicalPages));
+        pending_.reserve(size_t(physicalPages));
+        gfx::TextureDesc depth;
+        depth.width = layout.width();
+        depth.height = layout.height();
+        depth.format = gfx::PixelFormat::Depth;
+        depth.renderTarget = true;
+        depth.filter = gfx::Filter::Nearest;
+        depth.mipLevels = 1;
+        depth.label = "sun VSM depth atlas";
+        atlas_ = gpu.createTexture(depth);
+        if (!atlas_.valid()) return false;
+        // Initialize all array layers explicitly through the existing table
+        // uploader. Until every row is uploaded, no binding can escape.
+        tableGpu_ = table_.createGpuTexture(gpu, true);
+        if (!tableGpu_.valid()) return false;
+        gfx::ShaderDesc shader;
+        shader.glslVertex = sun_vsm_detail::clearVs;
+        shader.glslFragment = sun_vsm_detail::clearFs;
+        shader.msl = sun_vsm_detail::clearMsl;
+        shader.uniformSlots = 0;
+        shader.requireLinkedProgram = true;
+        shader.label = "sun VSM page clear";
+        clearShader_ = gpu.createShader(shader);
+        if (!clearShader_.valid()) return false;
+        gfx::PipelineDesc pipe;
+        pipe.shader = clearShader_;
+        pipe.attrs[0] = {0,gfx::VertexFormat::Float2,0};
+        pipe.attrCount = 1;
+        pipe.stride = 2 * sizeof(float);
+        pipe.depthOnly = true;
+        pipe.colorWrite = false;
+        pipe.depthTest = pipe.depthWrite = pipe.depthAlwaysWrite = true;
+        pipe.cull = gfx::CullMode::None;
+        pipe.label = "sun VSM page depth overwrite";
+        clearPipe_ = gpu.createPipeline(pipe);
+        if (!clearPipe_.valid()) return false;
+        clearVB_ = gpu.createBuffer({gfx::BufferType::Vertex,gfx::Usage::Immutable,
+            sizeof(sun_vsm_detail::clearVertices),sun_vsm_detail::clearVertices,"sun VSM clear vertices"});
+        clearIB_ = gpu.createBuffer({gfx::BufferType::Index,gfx::Usage::Immutable,
+            sizeof(sun_vsm_detail::clearIndices),sun_vsm_detail::clearIndices,"sun VSM clear indices"});
+        ready_ = clearVB_.valid() && clearIB_.valid();
+        snapshotStats();
+        return ready_;
+    }
+
+    bool ready() const { return ready_; }
+    const SunVsmDepthStats& stats() const { return stats_; }
+
+    // One update per GPU frame, outside render/compute passes, BEFORE any
+    // sampling of this owner in the frame. Metal/Vulkan order atlas writes
+    // and page-table transfers on the same graphics queue. Publication also
+    // waits for the actual page-writing fence, not elapsed frame counts.
+    // Caller must supply a complete invalidation stream; use invalidateAll
+    // on any unprovable geometry/caster/light/depth change. A missing page
+    // always uses the existing conventional shadow fallback in the consumer.
+    SunVsmDepthBinding update(const SunVsmFrame& frame,
+            std::span<const SunVsmRequest> requests, size_t pageBudget,
+            std::span<const SunVsmCasterChange> changes, bool invalidateAll,
+            const DrawPage& draw) {
+        if (!ready_ || !device_ || !device_->gpuHealthy() || !frame.valid())
+            return {};
+        auto& gpu = *device_;
+        const uint64_t fence = gpu.gpuSubmissionFence();
+        if (!fence || fence <= lastUpdateFence_) return {};
+        lastUpdateFence_ = fence;
+        const auto previousTiming = stats_;
+        stats_ = {};
+        stats_.frameFence = fence;
+        stats_.gpuTimingValid = previousTiming.gpuTimingValid;
+        stats_.gpuTimingFence = previousTiming.gpuTimingFence;
+        stats_.gpuMs = previousTiming.gpuMs;
+        collectTiming();
+        if (!cache_.setFrame(frame)) { snapshotStats(); return {}; }
+        if (invalidateAll) cache_.invalidateAll();
+        else for (const auto& change : changes)
+            cache_.invalidateCaster(change.oldBounds, change.newBounds);
+
+        // Mark stale writes before accepting completions from the old view.
+        const uint64_t completed = gpu.gpuCompletedFence();
+        size_t keep = 0;
+        for (const auto& p : pending_) {
+            if (p.fence > completed) { pending_[keep++] = p; continue; }
+            if (cache_.finish(p.job,p.encoded)) ++stats_.pagesPublished;
+        }
+        pending_.resize(keep);
+
+        cache_.plan(requests,draw ? pageBudget : 0,jobs_);
+        const auto& plan = cache_.planStats();
+        stats_.requests = plan.requested;
+        stats_.requestMisses = plan.missingBeforePlan; // requested pages, not per-pixel misses
+        stats_.jobsScheduled = plan.scheduled;
+        stats_.deferred = plan.deferred;
+        stats_.omitted = plan.omitted;
+        stats_.invalidRequests = plan.invalid;
+
+        if (!jobs_.empty()) encodePages(fence,draw);
+        // Even when encoding failed, old evicted mappings must disappear.
+        // Partial table flush is never sampleable.
+        table_.rebuild(cache_.residency());
+        if (table_.pendingRows())
+            stats_.tableUploadBytes = table_.flush(gpu,tableGpu_,kSunVsmTableBytes);
+        snapshotStats();
+        stats_.tableReady = table_.pendingRows() == 0 && gpu.gpuHealthy();
+        stats_.sampleable = stats_.tableReady && atlasInitialized_ && stats_.residentPages > 0;
+        if (!stats_.sampleable) return {};
+        return {atlas_,tableGpu_,layout_,frame,fence,gpu.info().renderTargetFlipY};
+    }
+
+    // Diagnostic-only: never bind this raw handle for shading. The normal
+    // sample path must use the valid binding returned by update().
+    gfx::TextureHandle depthForReadback() const { return atlasInitialized_ ? atlas_ : gfx::TextureHandle{}; }
+
+    // Caller MUST have already established the renderer's device-idle
+    // barrier, including pending readback/timing callbacks. No hidden waits.
+    void releaseAfterIdle() {
+        if (!device_) return;
+        auto& gpu = *device_;
+        if (timingTag_) gpu.gpuScopeTimingRouter().cancel(timingTag_);
+        if (clearPipe_.valid()) gpu.destroyPipeline(clearPipe_);
+        if (clearShader_.valid()) gpu.destroyShader(clearShader_);
+        if (clearVB_.valid()) gpu.destroyBuffer(clearVB_);
+        if (clearIB_.valid()) gpu.destroyBuffer(clearIB_);
+        if (atlas_.valid()) gpu.destroyTexture(atlas_);
+        if (tableGpu_.valid()) gpu.destroyTexture(tableGpu_);
+        if (budget_ && chargedBytes_) budget_->retire(chargedBytes_,0);
+        budget_.reset();
+        chargedBytes_ = 0;
+        cache_.resetAfterGpuRetired();
+        table_.clear();
+        jobs_.clear();
+        pending_.clear();
+        clearPipe_ = {}; clearShader_ = {}; clearVB_ = {}; clearIB_ = {};
+        atlas_ = {}; tableGpu_ = {}; layout_ = {};
+        timingTag_ = timingFence_ = lastUpdateFence_ = 0;
+        atlasInitialized_ = ready_ = false;
+        stats_ = {};
+        device_ = nullptr;
+    }
+
+private:
+    struct Pending {
+        SunVsmJob job;
+        uint64_t fence = 0;
+        bool encoded = false;
+    };
+    void snapshotStats() {
+        const auto s = cache_.stats();
+        stats_.poolCapacity = s.capacity;
+        stats_.residentPages = s.resident;
+        stats_.pendingPages = s.pending;
+        stats_.evictions = s.evictions;
+        stats_.depthBytesEstimate = layout_.depthBytes();
+        stats_.tableBytes = tableGpu_.valid() ? kSunVsmTableBytes : 0;
+        stats_.chargedBytes = chargedBytes_;
+    }
+    void collectTiming() {
+        if (!timingTag_) return;
+        auto& router = device_->gpuScopeTimingRouter();
+        router.poll(*device_);
+        if (auto sample = router.take(timingTag_)) {
+            stats_.gpuTimingValid = sample->valid &&
+                std::isfinite(sample->milliseconds) && sample->milliseconds >= 0;
+            stats_.gpuTimingFence = timingFence_;
+            stats_.gpuMs = stats_.gpuTimingValid ? sample->milliseconds : 0;
+            timingTag_ = timingFence_ = 0;
+        } else {
+            const auto completed = device_->gpuCompletedFence();
+            if (completed > timingFence_ && completed - timingFence_ > 240) {
+                router.cancel(timingTag_);
+                timingTag_ = timingFence_ = 0;
+            }
+        }
+    }
+    bool clearTile(const gfx::Rect& rect) {
+        auto& gpu = *device_;
+        gpu.setViewport(rect);
+        gpu.setScissor(rect);
+        if (!gpu.setPipelineChecked(clearPipe_)) return false;
+        gpu.setVertexBuffer(clearVB_);
+        gpu.setIndexBuffer(clearIB_);
+        return gpu.drawIndexedChecked(3,0,0,1,true);
+    }
+    void encodePages(uint64_t fence, const DrawPage& draw) {
+        auto& gpu = *device_;
+        gfx::RenderTargetPassDesc pass;
+        pass.depth.texture = atlas_;
+        pass.depth.clear = !atlasInitialized_;
+        pass.clearDepth = 1;
+        pass.requireLinkedPrograms = true;
+        bool timed = false;
+        if (!timingTag_) {
+            timingTag_ = gpu.gpuScopeTimingRouter().begin(gpu);
+            timed = timingTag_ != 0;
+            if (timed) timingFence_ = fence;
+        }
+        if (!gpu.beginRenderTargets(pass)) {
+            if (timed) { gpu.endGpuScope(); gpu.gpuScopeTimingRouter().cancel(timingTag_); timingTag_ = timingFence_ = 0; }
+            for (const auto& job : jobs_) { cache_.finish(job,false); ++stats_.pagesFailed; }
+            return;
+        }
+        // A whole-atlas clear is needed once, only before any resident
+        // pages exist. Every later batch loads existing depth and clears
+        // precisely the tiles that it will overwrite.
+        const bool initial = !atlasInitialized_;
+        atlasInitialized_ = true;
+        for (const auto& job : jobs_) {
+            const auto rect = layout_.pageRect(job.allocation.physicalSlice);
+            bool encoded = rect.w > 0 && gpu.gpuHealthy();
+            try {
+                if (encoded) {
+                    if (initial) { gpu.setViewport(rect); gpu.setScissor(rect); }
+                    else encoded = clearTile(rect);
+                }
+                if (encoded) encoded = draw(gpu,{job.page,sunVsmRasterBounds(job.page),rect});
+            } catch (...) { encoded = false; }
+            // Even a rejected callback may have recorded a partial write.
+            // Retain its pending ownership until the same fence completes.
+            pending_.push_back({job,fence,encoded});
+            if (encoded) ++stats_.pagesRendered;
+            else ++stats_.pagesFailed;
+        }
+        gpu.setScissor({});
+        gpu.endPass();
+        if (timed) gpu.endGpuScope();
+    }
+    gfx::Device* device_ = nullptr;
+    std::shared_ptr<gfx::GpuAllocationBudget> budget_;
+    size_t chargedBytes_ = 0;
+    SunVsmAtlasLayout layout_;
+    SunVsmPageCache cache_;
+    gfx::VirtualTexturePageTable table_;
+    gfx::TextureHandle atlas_,tableGpu_;
+    gfx::ShaderHandle clearShader_;
+    gfx::PipelineHandle clearPipe_;
+    gfx::BufferHandle clearVB_,clearIB_;
+    std::vector<SunVsmJob> jobs_;
+    std::vector<Pending> pending_;
+    SunVsmDepthStats stats_;
+    uint64_t timingTag_ = 0,timingFence_ = 0,lastUpdateFence_ = 0;
+    bool ready_ = false,atlasInitialized_ = false;
+};
+} // namespace aiverse::render

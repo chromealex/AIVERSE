@@ -10,16 +10,26 @@
     "docs/agent-handoffs/virtual-sun-shadow-maps-initial.md",
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-01.md",
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-02.md",
+    "docs/agent-handoffs/virtual-sun-shadow-maps-stage-03.md",
     "docs/agents/feature-policy.json",
     "docs/agents/lighting.md",
     "docs/devlog/systems.json",
     "docs/features/virtual-sun-shadow-maps.json",
+    "engine/gfx/Gfx.h",
+    "engine/gfx/cpu/GfxCpu.cpp",
+    "engine/gfx/d3d/GfxDirect3D.cpp",
+    "engine/gfx/gl/GfxGL.cpp",
+    "engine/gfx/metal/GfxMetal.mm",
+    "engine/gfx/vulkan/VkDevice.h",
+    "engine/gfx/vulkan/VkDraw.cpp",
     "engine/render/Renderer3D.cpp",
     "engine/render/SunShadowCascadeSettings.h",
     "engine/render/SunShadowClipmap.h",
+    "engine/render/SunShadowDepthAtlas.h",
     "skills/visuals/aiverse-lighting/SKILL.md",
     "tests/render/sun_shadow_cascade_settings.cpp",
-    "tests/render/sun_vsm_clipmap.cpp"
+    "tests/render/sun_vsm_clipmap.cpp",
+    "tests/render/sun_vsm_depth_atlas.cpp"
   ],
   "traits": {
     "editable": true,
@@ -30,7 +40,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stages 1-2 source: CPU clipmap and shared VT cache adapter; existing far cascade exposed to project/map lighting using shared bench parser. VSM depth atlas, shader sampling and governor pending. Compilation NOT RUN.",
+      "note": "Stages 1-3 source: shared CPU clipmap/residency, game far cascade, bounded 2D depth-atlas owner with checked page raster callbacks, fenced publication, shared table and timing router. Renderer caster/feedback integration and sampling pending. Compilation NOT RUN.",
       "evidence": []
     },
     "architecture": {
@@ -75,7 +85,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification; no GPU or CPU acceptance evidence yet.",
+      "note": "Stage 3 fixed atlas allocation and shared GPU budget charge; 4096-page hard ceiling (8192x8192 D32 estimate 256 MiB plus table). Actual pool sizing, timing, memory and campus acceptance NOT RUN.",
       "evidence": []
     },
     "platforms": {
@@ -100,12 +110,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "sun_vsm_clipmap and sun_shadow_cascade_settings registered with CTest. New and existing regression tests NOT RUN.",
+      "note": "sun_vsm_clipmap, sun_shadow_cascade_settings and sun_vsm_depth_atlas mock-RHI contract registered with CTest. New and existing regression tests NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Initial delivery record and separate stage 1/2 handoffs committed; full feature evidence pending.",
+      "note": "Initial delivery record and stage 1/2 handoffs committed; stage 3 handoff follows source commit. Complete feature evidence pending.",
       "evidence": []
     },
     "documentation": {
