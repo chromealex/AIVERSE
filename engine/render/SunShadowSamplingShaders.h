@@ -55,7 +55,7 @@ VSM_FN vec2 vsmReceiverGradient(VSM_U,vec3 normal){
     if(slope>slopeLimit)gradient*=slopeLimit/slope;
     return gradient;
 }
-VSM_FN float vsmFilterLevel(VSM_U,vec2 q,float d,vec2 gradient,int level,VSM_TEXTURES){
+VSM_FN float vsmFilterLevel(VSM_U,vec2 q,float d,vec2 gradient,int level,VSM_FILTER_TEXTURES){
     vec4 win=u.windows[level];
     if(VSM_OUTSIDE(floor(q/win.z)-win.xy)||!(d>=0.0&&d<=1.0))return -1.0;
     vec2 center=q/win.w-.5;
@@ -72,6 +72,9 @@ VSM_FN float vsmFilterLevel(VSM_U,vec2 q,float d,vec2 gradient,int level,VSM_TEX
     ivec2 origin=ivec2(floor(vec2(first)/128.0));
     ivec2 firstLocal=first-origin*128;
     ivec4 slots=ivec4(-2);
+#if defined(VSM_SPLIT_LAYER)
+    ivec4 dynamicSlots=ivec4(-2);
+#endif
     // Keep tap order, weights and per-texel depth checks unchanged.
     // Zero-weight taps do not require a page. No mixing fallback per tap.
     for(int y=-1;y<=2;++y)for(int x=-1;x<=2;++x){
@@ -91,13 +94,26 @@ VSM_FN float vsmFilterLevel(VSM_U,vec2 q,float d,vec2 gradient,int level,VSM_TEX
         }
         float z=vsmStoredDepth(u,local-offset*128,slot,atlas,table);
         if(z<0.0)return -1.0;
+#if defined(VSM_SPLIT_LAYER)
+        if(u.source.w>.5){
+            int ds=dynamicSlots[key];
+            if(ds==-2){
+                ds=vsmPageSlot(u,origin+offset,level,dynamicAtlas,dynamicTable);
+                if(ds<0)return -1.0;
+                dynamicSlots[key]=ds;
+            }
+            float dz=vsmStoredDepth(u,local-offset*128,ds,dynamicAtlas,dynamicTable);
+            if(dz<0.0)return -1.0;
+            z=min(z,dz); // union before comparison and PCF, never after
+        }
+#endif
         float compare=d+dot(gradient,delta*win.w);
         result+=step(compare,z)*a;weight+=a;
     }
     return weight>0.0?result/weight:-1.0;
 }
 VSM_FN float sunVsmVisibility(VSM_U,vec3 world,vec3 normal,float distanceToEye,
-                             float footprint,VSM_TEXTURES){
+                             float footprint,VSM_FILTER_TEXTURES){
     if(u.depthRange.w<.5||!VSM_FINITE(vec4(world,footprint))||
        !VSM_FINITE(vec4(normal,distanceToEye)))return -1.0;
     float nlen=length(normal);
@@ -118,7 +134,7 @@ VSM_FN float sunVsmVisibility(VSM_U,vec3 world,vec3 normal,float distanceToEye,
         vec3 p=vsmLight(world+normal*(texel*u.depthRange.z*(.35+k)),
                         u.right.xyz,u.up.xyz,u.towardsSun.xyz);
         float d=(u.depthRange.y-p.z)/range-.25*texel/range;
-        float visibility=vsmFilterLevel(u,p.xy,d,gradient,l,atlas,table);
+        float visibility=vsmFilterLevel(u,p.xy,d,gradient,l,VSM_FILTER_ARGS);
         if(visibility>=0.0)return visibility;
     }
     return -1.0;
@@ -144,7 +160,7 @@ VSM_FN float sunVsmFootprint(VSM_U,vec3 world,VSM_MAT vp,VSM_MAT inv){
     return max(length(qx-q),length(qy-q));
 }
 )";
-inline std::string glslHelpers(){
+inline std::string glslHelpers(bool dualCap=false){
     std::string s=R"(
 #define VSM_FN
 #define VSM_MAT mat4
@@ -158,6 +174,14 @@ inline std::string glslHelpers(){
 #define VSM_TABLE(p,l) texelFetch(table,ivec3(p,l),0)
 #define VSM_ATLAS(p) texelFetch(atlas,p,0).r
 )";
+    s+=dualCap?R"(
+#define VSM_SPLIT_LAYER 1
+#define VSM_FILTER_TEXTURES VSM_TEXTURES,highp sampler2D dynamicAtlas,highp sampler2DArray dynamicTable
+#define VSM_FILTER_ARGS atlas,table,dynamicAtlas,dynamicTable
+)":R"(
+#define VSM_FILTER_TEXTURES VSM_TEXTURES
+#define VSM_FILTER_ARGS atlas,table
+)";
     s+=sun_vsm_selection_shader::source;s+=body;
     s+=R"(
 #undef VSM_FN
@@ -169,12 +193,15 @@ inline std::string glslHelpers(){
 #undef VSM_SMALL_SOURCE
 #undef VSM_U
 #undef VSM_TEXTURES
+#undef VSM_FILTER_TEXTURES
+#undef VSM_FILTER_ARGS
+#undef VSM_SPLIT_LAYER
 #undef VSM_TABLE
 #undef VSM_ATLAS
 )";
     return s;
 }
-inline std::string metalHelpers(){
+inline std::string metalHelpers(bool dualCap=false){
     std::string s=R"(
 #define vec2 float2
 #define vec3 float3
@@ -194,6 +221,14 @@ inline std::string metalHelpers(){
 #define VSM_ATLAS(p) atlas.sample(sunVsmNearest,(float2(p)+.5)/(u.layoutInfo.xy*128.0),metal::level(0))
 constexpr sampler sunVsmNearest(coord::normalized,address::clamp_to_edge,filter::nearest);
 )";
+    s+=dualCap?R"(
+#define VSM_SPLIT_LAYER 1
+#define VSM_FILTER_TEXTURES VSM_TEXTURES,depth2d<float> dynamicAtlas,texture2d_array<float,access::read> dynamicTable
+#define VSM_FILTER_ARGS atlas,table,dynamicAtlas,dynamicTable
+)":R"(
+#define VSM_FILTER_TEXTURES VSM_TEXTURES
+#define VSM_FILTER_ARGS atlas,table
+)";
     s+=sun_vsm_selection_shader::source;s+=body;
     s+=R"(
 #undef VSM_FN
@@ -205,6 +240,9 @@ constexpr sampler sunVsmNearest(coord::normalized,address::clamp_to_edge,filter:
 #undef VSM_SMALL_SOURCE
 #undef VSM_U
 #undef VSM_TEXTURES
+#undef VSM_FILTER_TEXTURES
+#undef VSM_FILTER_ARGS
+#undef VSM_SPLIT_LAYER
 #undef VSM_TABLE
 #undef VSM_ATLAS
 #undef vec2
@@ -243,10 +281,10 @@ inline constexpr char metalCascadeAnchor[]=
 // variants: do not introduce a nonuniform branch around its derivatives.
 // Optimizing that fallback is a later measured production task. Displaced
 // and thin-sheet receivers retain the conventional path for now.
-inline bool injectReceiverVariant(std::string& vs,std::string& fs,std::string& msl,bool model){
+inline bool injectReceiverVariant(std::string& vs,std::string& fs,std::string& msl,bool model,bool dualCap=false){
     std::string v=vs,g=fs,m=msl;
     if(!extendFrame(v,model,false)||!extendFrame(g,model,false)||!extendFrame(m,model,true))return false;
-    std::string gw=std::string(glslCascadeAnchor)+glslHelpers()+R"(
+    std::string gw=std::string(glslCascadeAnchor)+glslHelpers(dualCap)+R"(
 uniform highp sampler2D tex25;
 uniform highp sampler2DArray tex26;
 float sunVsmCascadeAt(vec3 wpos,vec3 n,float diffusion,bool displacedPlane,bool thinSheet){
@@ -260,7 +298,7 @@ float sunVsmCascadeAt(vec3 wpos,vec3 n,float diffusion){
     return sunVsmCascadeAt(wpos,n,diffusion,false,false);
 }
 )";
-    std::string mw=std::string(metalCascadeAnchor)+metalHelpers()+R"(
+    std::string mw=std::string(metalCascadeAnchor)+metalHelpers(dualCap)+R"(
 static float sunVsmCascadeAt(constant U1& f,float3 wpos,float3 n,float2 fragCoord,
     depth2d<float> sm,sampler ss,float diffusion,depth2d<float> fm,bool displacedPlane,bool thinSheet,
     depth2d<float> atlas,texture2d_array<float,access::read> table){
@@ -271,6 +309,13 @@ static float sunVsmCascadeAt(constant U1& f,float3 wpos,float3 n,float2 fragCoor
     return v>=0.0?v:fallback;
 }
 )";
+    if(dualCap){
+        if(!once(gw,"uniform highp sampler2DArray tex26;","uniform highp sampler2DArray tex26;\nuniform highp sampler2D tex27;\nuniform highp sampler2DArray tex28;")||
+           !once(gw,"footprint,tex25,tex26);","footprint,tex25,tex26,tex27,tex28);")||
+           !once(mw,"depth2d<float> atlas,texture2d_array<float,access::read> table){",
+                    "depth2d<float> atlas,texture2d_array<float,access::read> table,depth2d<float> dynamicAtlas,texture2d_array<float,access::read> dynamicTable){")||
+           !once(mw,"footprint,atlas,table);","footprint,atlas,table,dynamicAtlas,dynamicTable);"))return false;
+    }
     if(!once(g,glslCascadeAnchor,gw)||!once(m,metalCascadeAnchor,mw))return false;
     // Native direct argument path only. ICB/mesh-stage promotion needs its
     // own table binding/validation and is forbidden for this permutation.
@@ -298,6 +343,20 @@ static float sunVsmCascadeAt(constant U1& f,float3 wpos,float3 n,float2 fragCoor
             "sunVsmCascadeAt(f, wpos, n, fragCoord, sm, ss, 0.0, fm, false, false, atlas, table)")||
            !once(m,"shadowFactor(u, f, in.wpos, n, in.pos.xy, tex0, s0, tex3, s3, tex24)",
             "shadowFactor(u, f, in.wpos, n, in.pos.xy, tex0, s0, tex3, s3, tex24, tex25, tex26)"))return false;
+    }
+    if(dualCap){
+        if(!once(m,"texture2d_array<float,access::read> tex26 [[texture(26)]]",
+                   "texture2d_array<float,access::read> tex26 [[texture(26)]],\n"
+                   "depth2d<float> tex27 [[texture(27)]],\n"
+                   "texture2d_array<float,access::read> tex28 [[texture(28)]]"))return false;
+        if(model){
+            if(!once(m,"thin > 0.0f, tex25, tex26)","thin > 0.0f, tex25, tex26, tex27, tex28)"))return false;
+        }else{
+            if(!once(m,"texture2d_array<float,access::read> table) {\n    return u.params.z",
+                       "texture2d_array<float,access::read> table, depth2d<float> dynamicAtlas, texture2d_array<float,access::read> dynamicTable) {\n    return u.params.z")||
+               !once(m,"false, false, atlas, table)","false, false, atlas, table, dynamicAtlas, dynamicTable)")||
+               !once(m,"tex3, s3, tex24, tex25, tex26)","tex3, s3, tex24, tex25, tex26, tex27, tex28)"))return false;
+        }
     }
     vs.swap(v);fs.swap(g);msl.swap(m);return true;
 }
