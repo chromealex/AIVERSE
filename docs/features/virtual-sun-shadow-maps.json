@@ -6,7 +6,14 @@
     "CMakeLists.txt",
     "apps/client/GameClient.cpp",
     "apps/client/GameClientMatch.cpp",
+    "apps/editor/core/LightOps.cpp",
     "apps/renderbench/Bench.h",
+    "apps/studio-native/StudioFpsLightingDocument.h",
+    "apps/studio-native/StudioLightingValidation.h",
+    "apps/studio-web/src/panels/LightingPanel.tsx",
+    "apps/studio-web/src/panels/lightingSchema.ts",
+    "apps/studio-web/src/types.ts",
+    "apps/studio-web/tests/lightingSchema.test.mjs",
     "docs/agent-handoffs/unified-test-runner.md",
     "docs/agent-handoffs/virtual-sun-shadow-maps-initial.md",
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-01.md",
@@ -22,6 +29,7 @@
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-11.md",
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-12.md",
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-13.md",
+    "docs/agent-handoffs/virtual-sun-shadow-maps-stage-14.md",
     "docs/agents/feature-policy.json",
     "docs/agents/lighting.md",
     "docs/devlog/systems.json",
@@ -71,7 +79,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stages 1-8 source: stable clipmaps, atlas, resolved receiver feedback, certified rigid caster pages, shared PCF and opt-in native primary colour consumer for immediate meshes and plain direct opaque models. Conventional PSO retained on unsupported/failed optional source. Production settings, general caster support, dynamic overlay, governor and acceptance pending. Compilation NOT RUN. Stage 9 source adds bounded per-filter page translation cache and float precision refusal; no production activation. Stage 10 source: explicit alpha-resource certificate, ordinary phase-0 rigid masked model shadow PSO/U2 reuse, resolved RGBA/R8 handles and exact local invalidation; unqualified masked casters still refuse. Stage 11 source: opt-in split static/dynamic depth caches, domain-local invalidation/overflow, matching current-fence pairing, separate native colour PSOs and min-depth union before PCF; combined path remains default. Stage 12 source: fixed 960x540 phase-decimated receiver feedback, exact unique ranked direct/halo requests, expiry and identical-window demand reuse, split budget bias and same-frame static-to-dynamic unused quota transfer. Stage 13 source: optional existing QualityGovernor page-budget rungs 32/16/8, bounded native per-view combined/split job cap, zero-job invalidation/completion and PRISMA tier isolation; production host activation still pending.",
+      "note": "Stages 1-8 source: stable clipmaps, atlas, resolved receiver feedback, certified rigid caster pages, shared PCF and opt-in native primary colour consumer for immediate meshes and plain direct opaque models. Conventional PSO retained on unsupported/failed optional source. Production settings, general caster support, dynamic overlay, governor and acceptance pending. Compilation NOT RUN. Stage 9 source adds bounded per-filter page translation cache and float precision refusal; no production activation. Stage 10 source: explicit alpha-resource certificate, ordinary phase-0 rigid masked model shadow PSO/U2 reuse, resolved RGBA/R8 handles and exact local invalidation; unqualified masked casters still refuse. Stage 11 source: opt-in split static/dynamic depth caches, domain-local invalidation/overflow, matching current-fence pairing, separate native colour PSOs and min-depth union before PCF; combined path remains default. Stage 12 source: fixed 960x540 phase-decimated receiver feedback, exact unique ranked direct/halo requests, expiry and identical-window demand reuse, split budget bias and same-frame static-to-dynamic unused quota transfer. Stage 13 source: optional existing QualityGovernor page-budget rungs 32/16/8, bounded native per-view combined/split job cap, zero-job invalidation/completion and PRISMA tier isolation; production host activation still pending. Stage 14 scope: shared authored mode/budget, conservative certified renderbench host, Studio/MCP map authoring, ordinary game fallback until complete source exists.",
       "evidence": []
     },
     "architecture": {
