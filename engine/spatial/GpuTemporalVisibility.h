@@ -78,7 +78,8 @@ struct GpuTemporalVisibilityBuffers {
 // One cache instance per world/view/pass (switching identities cold-starts).
 // All buffers are borrowed. Caller certifies immutable versions and bounds,
 // stable ordinal identity, exclusive mutation and last-consumer fence leases.
-// Advance storageEpoch on external writes, reallocation or handle recycling;
+// Advance storageEpoch on external writes to cache state/results/counters,
+// reallocation or handle recycling (ordinary versioned source writes are OK);
 // invalidate on a device error. Reuse is an encode receipt, not GPU completion.
 // Counter reserved1 = number of bounds tests in the last encoded update;
 // Reuse issues no dispatch, so counters retain their previous values.
