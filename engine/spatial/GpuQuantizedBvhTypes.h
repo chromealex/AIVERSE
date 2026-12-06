@@ -1,5 +1,6 @@
 #pragma once
 #include "GpuWideBvhTypes.h"
+#include "SpatialSimd.h"
 #include <bit>
 
 namespace aiverse::spatial {
@@ -100,5 +101,64 @@ inline GpuQuantizedPacket buildGpuQuantizedBvh(std::span<const GpuBounds> input,
         }
     }
     return out;
+}
+struct QuantizedCpuStats {
+    size_t visitedNodes=0,testedEntries=0,invalidBounds=0;
+};
+
+// CPU presentation backend for the same compact immutable packet. Its
+// leaf tests use exact input bounds; quantization affects only broad phase.
+// Root directory and visited ranges are checked, but callers must supply
+// a trusted builder packet (not arbitrary externally serialized nodes).
+inline QuantizedCpuStats queryQuantizedBvhCpu(const GpuQuantizedPacket& packet,
+                                              const GpuQueryParams& p,
+                                              std::vector<uint32_t>& out) {
+    if(!validGpuQuery(p)||p.info[0]!=packet.entries.size()||
+       (packet.width!=4&&packet.width!=8)||packet.roots>packet.nodes.size()||
+       packet.nodes.size()>2*packet.entries.size()||
+       (packet.entries.empty()!=packet.nodes.empty())||
+       (packet.entries.empty()!=(packet.roots==0)))
+        throw std::invalid_argument("invalid compact BVH query packet");
+    std::vector<uint32_t> result;
+    QuantizedCpuStats stats{};
+    uint32_t previous=packet.roots;
+    for(uint32_t r=0;r<packet.roots;++r){
+        const auto info=quantizedRootInfo(packet.nodes[r]);
+        const auto root=quantizedRootBounds(packet.nodes[r]);
+        uint32_t at=info[0],end=info[2];
+        if(at!=previous||at>=end||end>packet.nodes.size()||end-at>kWideRootNodeBudget)
+            throw std::invalid_argument("invalid compact BVH root");
+        while(at<end){
+            const auto n=decodeQuantizedNode(packet.nodes[at],root);
+            const auto first=n.info[0],count=n.info[1],escape=n.info[2];
+            if(escape<=at||escape>end||n.info[3]>1||
+               (!count&&(first||escape-at<3))||
+               (count&&(count>kGridBlockSize||first>packet.entries.size()||
+                        count>packet.entries.size()-first||escape!=at+1)))
+                throw std::invalid_argument("invalid compact BVH node");
+            ++stats.visitedNodes;
+            const bool visible=n.info[3]||
+                (p.info[1]==uint32_t(QueryMode::Aabb)?spatialVisibleSimd(n.bounds,p):wideNodeVisible(n,p));
+            if(!visible){at=escape;continue;}
+            if(!count){++at;continue;}
+            stats.testedEntries+=count;
+            for(uint32_t j=0;j<count;++j){
+                const auto& e=packet.entries[first+j];
+                if(e.info[0]>=packet.entries.size())
+                    throw std::invalid_argument("invalid compact BVH entry");
+                if(!validGpuBounds(e.bounds))++stats.invalidBounds;
+                if(spatialVisibleSimd(e.bounds,p))result.push_back(e.info[0]);
+            }
+            at=escape;
+        }
+        previous=end;
+    }
+    if(previous!=packet.nodes.size())throw std::invalid_argument("uncovered compact BVH nodes");
+    std::sort(result.begin(),result.end());
+    if(result.size()>packet.entries.size()||
+       std::adjacent_find(result.begin(),result.end())!=result.end())
+        throw std::invalid_argument("duplicate compact BVH result");
+    out.swap(result);
+    return stats;
 }
 } // namespace aiverse::spatial
