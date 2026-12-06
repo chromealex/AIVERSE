@@ -46,7 +46,8 @@ struct SpatialWorkload {
 
 // Nonoverlapping critical-path phase costs for one complete batch, in us.
 // The caller must not sum overlapping CPU and GPU work or use encode time
-// as GPU completion time. switchUs is additional one-time transition cost.
+// as GPU completion time. switchUs is additional one-time transition cost,
+// conservatively bounded across the source routes for this workload.
 struct SpatialCostSample {
     double buildUs=0,updateUs=0,queryUs=0,compactUs=0,transferUs=0,syncUs=0,switchUs=0;
     double recurring()const{return buildUs+updateUs+queryUs+compactUs+transferUs+syncUs;}
@@ -72,7 +73,8 @@ public:
     // Measurements are certified by their producer. Reject software GPU and
     // mismatched clocks; a GPU sample must represent completed physical work.
     bool record(const SpatialWorkload& workload,SpatialBackend backend,
-                SpatialMeasurement source,const SpatialCostSample& sample,uint64_t tick){
+                SpatialMeasurement source,const SpatialCostSample& sample,uint64_t tick,
+                uint64_t maxGap=600){
         if(!workload.valid()||!spatialCompatible(backend,workload.semantics)||!sample.valid()||
            !tick||source!=(spatialGpu(backend)?SpatialMeasurement::PhysicalGpuCompleted:SpatialMeasurement::CpuWall))
             return false;
@@ -90,6 +92,11 @@ public:
         }
         // A producer reports at most one observation per monotonic tick.
         if(tick<=it->lastTick)return false;
+        // Do not revive a stale calibrated profile with one fresh sample.
+        if(tick-it->lastTick>maxGap){
+            *it={workload,backend,tick,1,sample.recurring(),sample.switchUs};
+            return true;
+        }
         constexpr double alpha=.25;
         it->recurringUs+=(sample.recurring()-it->recurringUs)*alpha;
         it->switchUs+=(sample.switchUs-it->switchUs)*alpha;
@@ -97,6 +104,7 @@ public:
         if(it->samples<UINT32_MAX)++it->samples;
         return true;
     }
+    // Borrowed pointer is valid only until the next calibration mutation.
     const SpatialProfile* find(const SpatialWorkload& w,SpatialBackend b,uint64_t now,
                                uint32_t minimumSamples,uint64_t maxAge)const{
         for(const auto& p:profiles_)
