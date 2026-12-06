@@ -17,7 +17,7 @@ struct SunVsmReceiverFeedbackStats {
     size_t receiverRequests=0,expandedRequests=0,staleRequests=0;
     size_t targetBytesEstimate=0,readbackBytesPerCapture=0;
     size_t duplicateRequests=0,omittedRequests=0;
-    uint64_t feedbackAgeFences=0,expiredCaptures=0;
+    uint64_t feedbackAgeFences=0,expiredCaptures=0,requestRebuilds=0,requestReuses=0;
     unsigned samplePhase=0;
     bool expired=false;
     int sourceWidth=0,sourceHeight=0,feedbackWidth=0,feedbackHeight=0;
@@ -33,6 +33,14 @@ inline constexpr size_t kSunVsmFeedbackKeyCount=
 inline constexpr uint64_t kSunVsmMaxFeedbackAgeFences=8;
 inline bool sunVsmFeedbackFresh(uint64_t captured,uint64_t current){
     return captured&&current>=captured&&current-captured<=kSunVsmMaxFeedbackAgeFences;
+}
+inline bool sunVsmSameFeedbackFrame(const SunVsmFrame& a,const SunVsmFrame& b){
+    if(!a.valid()||!b.valid()||a.spaceRevision!=b.spaceRevision)return false;
+    for(int l=0;l<kSunVsmLevels;++l){
+        const auto x=a.windows[size_t(l)],y=b.windows[size_t(l)];
+        if(x.minX!=y.minX||x.minY!=y.minY)return false;
+    }
+    return true;
 }
 struct SunVsmRequestScratch {
     std::vector<int32_t> indices;
@@ -60,6 +68,7 @@ inline void sunVsmExpandReceiverRequests(std::span<const gfx::VirtualTextureVisi
     if(!captured.valid()||!current.valid()||captured.spaceRevision!=current.spaceRevision){
         stats.staleRequests=regions.size();return;
     }
+    if(regions.empty())return;
     scratch.reserve();
     auto& indices=scratch.indices;
     auto& candidates=scratch.candidates;
@@ -157,20 +166,26 @@ public:
     // only while its captured coordinate epoch remains valid; always decode
     // toroidal addresses against the original frame, not the current window.
     bool prepare(float3 sun,const SunVsmWorldBounds& bounds,float3 focus,uint64_t epoch) {
-        frame_={};requests_.clear();stats_.validFrame=false;
-        if(!ready_||!gpu_||!gpu_->gpuHealthy())return false;
+        const auto previousFrame=frame_;
+        frame_={};stats_.validFrame=false;
+        if(!ready_||!gpu_||!gpu_->gpuHealthy()){requests_.clear();return false;}
         if(tracker_.update(sun,bounds,epoch))frame_=tracker_.projection().frameAt(focus);
-        if(pass_.takeVisibleRegions(regions_,&stats_.decoder)){
+        const bool consumed=pass_.takeVisibleRegions(regions_,&stats_.decoder);
+        if(consumed){
             consumedFrame_=capturedFrame_;
             stats_.consumedFence=stats_.capturedFence;stats_.expired=false;
         }
         const auto fence=gpu_->gpuSubmissionFence();
         stats_.feedbackAgeFences=fence>=stats_.consumedFence&&stats_.consumedFence?
             fence-stats_.consumedFence:0;
-        if(stats_.consumedFence&&!stats_.expired&&!sunVsmFeedbackFresh(stats_.consumedFence,fence)){
+        const bool expire=stats_.consumedFence&&!stats_.expired&&!sunVsmFeedbackFresh(stats_.consumedFence,fence);
+        if(expire){
             regions_.clear();consumedFrame_={};stats_.expired=true;++stats_.expiredCaptures;
         }
-        sunVsmExpandReceiverRequests(regions_,consumedFrame_,frame_,requests_,stats_,scratch_);
+        if(consumed||expire||!sunVsmSameFeedbackFrame(previousFrame,frame_)){
+            sunVsmExpandReceiverRequests(regions_,consumedFrame_,frame_,requests_,stats_,scratch_);
+            ++stats_.requestRebuilds;
+        }else ++stats_.requestReuses;
         stats_.pending=pass_.pending();stats_.validFrame=frame_.valid();
         return frame_.valid();
     }
