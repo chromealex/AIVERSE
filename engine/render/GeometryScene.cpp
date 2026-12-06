@@ -1,6 +1,6 @@
 #include <cstdlib>
 #include "GeometryScene.h"
-#include "SunShadowProjection.h"
+#include "SunShadowRigidPose.h"
 #include "StrataAutoSelect.h"
 #include "Renderer3D.h"
 #include "LumaRigidModelCasterSource.h"
@@ -1390,7 +1390,7 @@ bool GeometryScene::completeRigidAoSources(size_t expected)const{
     return true;
 }
 bool GeometryScene::appendSunVsmResidentBounds(SunVsmEnvelopeBuilder& envelope,size_t expected)const{
-    if(hlod_||strataStagingEnabled_||strataPortableRenderingEnabled_||strataRenderPreviewEnabled_||
+    if(hlod_||strataRenderPreviewEnabled_||strataVulkanGpuIndirectEnabled_||strataGpuCullingEnabled_||
        strataInsetPass_||!warnings_.empty()||instances_.size()!=expected||expected>65536)
         return envelope.reject();
     for(const auto& instance:instances_){
@@ -1400,7 +1400,11 @@ bool GeometryScene::appendSunVsmResidentBounds(SunVsmEnvelopeBuilder& envelope,s
            model->hasPortableImageAlias()||!model->vb.valid()||!model->ib.valid()||
            !model->skins.empty()||!model->clips.empty())
             return envelope.reject();
-        if(!envelope.append({model->boundsMin,model->boundsMax},instance.world))return false;
+        // Portable aliases may change their compacted index buffer every
+        // camera frame. Only the original immutable full source qualifies.
+        SunVsmWorldBounds actual;
+        if(!sunVsmRigidPoseBounds(*model,instance.world,model->bindWorld,actual)||
+           !envelope.append(actual))return envelope.reject();
     }
     return true;
 }
@@ -1518,6 +1522,7 @@ void GeometryScene::drawTranslated(Renderer3D& r,float3 translation){
     drawInternal(r,&parent);
 }
 void GeometryScene::drawInternal(Renderer3D& r,const mat4* parent){
+    stats_.sunVsmOriginalInstances=0;
     if(r.wantsSunVsmCasterSources()){
         SunVsmEnvelopeBuilder proof;
         if(parent||!appendSunVsmResidentBounds(proof,instances_.size()))
@@ -1864,7 +1869,19 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i,const mat4* par
     ModelDraw d;d.model=i.model;d.world=parent?(*parent)*i.world:i.world;d.geometry=geometryEnabled_?i.policy:GeometryPolicy{};d.staticCache=cacheEnabled_?&i.cache:nullptr;d.layers=i.layers;
     // Classification only for a certified VSM request; ordinary draw policy
     // remains unchanged on all other frames.
-    if(r.wantsSunVsmCasterSources())d.sunVsmStaticCaster=true;
+    const bool captureOriginal=r.wantsSunVsmCasterSources();
+    if(captureOriginal){
+        // drawInternal already checked the complete resident source set.
+        // Capture the original once, before any camera frontier/alias or
+        // partial material fallback. Do not submit a second ordinary draw.
+        ModelDraw source;source.model=i.model;source.world=d.world;source.layers=i.layers;
+        source.sunVsmStaticCaster=true;
+        r.captureSunVsmModel(source);
+        ++stats_.sunVsmOriginalInstances;
+    }
+    const auto submit=[&](const ModelDraw& selected){
+        r.drawModelImpl(selected,!captureOriginal);
+    };
     if(i.surfaceProxy&&surfacesEnabled_){
         const auto mn=i.min,mx=i.max;
         if(geometryErrorPixels(r.viewProj(),mn,mx,length(mx-mn),r.sceneWidth(),r.sceneHeight(),r.clipDepthZeroToOne())<=i.proxyPixels){
@@ -1985,7 +2002,7 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i,const mat4* par
                     rest.materialMask=&staged->second->legacyMaterialMask();
                     rest.staticCache=nullptr;
                     rest.persistentId=0;
-                    r.drawModel(rest);++stats_.submitted;
+                    submit(rest);++stats_.submitted;
                 }
                 stats_.strataLodHysteresisTransitions+=
                     staged->second->stats().hysteresisTransitions-
@@ -2137,7 +2154,7 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i,const mat4* par
         }catch(const std::exception&){ok=false;}
         lumaCasterComplete_=ok;
     }
-    r.drawModel(d);++stats_.submitted;
+    submit(d);++stats_.submitted;
 }
 
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
