@@ -15,7 +15,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "On GLES3 (WebGL, Android) a staged terrain shader that the driver rejects prints the driver log once. A compile rejection with a log is now marked failed like a link rejection; before, it printed nothing and was rebuilt every frame. An empty log (lost context) stays retryable.",
+      "note": "On GLES3 (WebGL, Android) a staged terrain shader rejected at compile time with a driver log is marked failed like a link rejection. Before, it was compiled again and printed again every frame.",
       "evidence": [
         "docs/agent-handoffs/terrain-staged-shader-error-log-initial.md"
       ]
@@ -93,7 +93,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "New test terrain_staged_compile_rejection_with_log_is_not_rebuilt_each_frame (fake GLES3 device). Windows MSVC: aiverse_tests passes (275841 checks, 0 failed); the new test fails with the code of main. No test report file is recorded.",
+      "note": "New test terrain_staged_compile_rejection_with_log_is_not_rebuilt_each_frame (fake GLES3 device). Windows MSVC: aiverse_tests passes at e140e84d3a (851 tests, 275841 checks, 0 failed); the new test fails with the code of main. No test report file is recorded.",
       "evidence": [
         "docs/agent-handoffs/terrain-staged-shader-error-log-initial.md"
       ]

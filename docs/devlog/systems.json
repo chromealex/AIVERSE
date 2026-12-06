@@ -1625,11 +1625,11 @@
         {
           "id": "terrain-staged-shader-error-log",
           "status": "done",
-          "date": "2026-12-05",
-          "title": "Отклонённый шейдер рельефа пишет причину в лог",
-          "titleEn": "A rejected terrain shader logs the reason",
-          "text": "На GLES3 (WebGL, Android) шейдер рельефа, который драйвер отверг при компиляции или сборке программы, теперь один раз пишет лог драйвера. Отвергнутый при компиляции больше не пересобирается каждый кадр. Раньше причина не печаталась, и для неё нужна была отдельная сборка.",
-          "textEn": "On GLES3 (WebGL, Android) a terrain shader that the driver rejects at compile or link time now prints the driver log once. A compile rejection is no longer rebuilt every frame. Before, the reason was not printed, and finding it took a separate build."
+          "date": "2026-12-06",
+          "title": "Отклонённый при компиляции шейдер рельефа не пересобирается каждый кадр",
+          "titleEn": "A terrain shader rejected at compile time is not rebuilt every frame",
+          "text": "На GLES3 (WebGL, Android) шейдер рельефа, который драйвер отверг при компиляции с логом, помечается как отвергнутый, как и при ошибке сборки программы. Раньше он компилировался и печатал ошибку заново в каждом кадре.",
+          "textEn": "On GLES3 (WebGL, Android) a terrain shader that the driver rejects at compile time with a log is marked failed, like a link rejection. Before, it was compiled and printed again in every frame."
         },
         {
           "status": "done",
