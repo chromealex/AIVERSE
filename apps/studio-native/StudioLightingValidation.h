@@ -10,6 +10,7 @@ inline bool validLightingScalar(std::string_view key, double value) {
     if (key == "time" || key == "clouds" || key == "storm" || key == "nightLevel")
         return value >= 0 && value <= 1;
     if (key == "dayLength") return value >= 0 && value <= 100000000;
+    if (key == "sunVsmPageJobs") return value >= 0 && value <= 32 && std::floor(value)==value;
     return false;
 }
 inline bool validLightScalar(std::string_view key, double value) {
