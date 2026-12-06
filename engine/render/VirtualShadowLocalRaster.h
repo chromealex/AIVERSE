@@ -42,7 +42,12 @@ public:
     using Binding=VirtualShadowDepthBinding<LocalShadowFrame>;
     using Change=VirtualShadowCasterChange<LocalShadowBounds>;
     using Draw=std::function<bool(gfx::Device&,uint64_t,const mat4&)>;
-    bool initialize(gfx::Device& d,int physicalPages){return atlas_.initialize(d,physicalPages);}
+    bool initialize(gfx::Device& d,int physicalPages){
+        if(device_)return false;
+        // Keep ownership even when initialization is partial; explicit
+        // releaseAfterIdle is required before reuse.
+        device_=&d;return atlas_.initialize(d,physicalPages);
+    }
     const VirtualShadowDepthStats& depthStats()const{return atlas_.stats();}
     const LocalShadowRasterStats& rasterStats()const{return stats_;}
 
@@ -56,7 +61,7 @@ public:
         stats_={};
         const bool reset=!historyValid_||invalidateAll;
         historyValid_=false;
-        if(!complete||!draw||!set.valid()||casters.size()>65536||
+        if(device_!=&d||!d.gpuHealthy()||!complete||!draw||!set.valid()||casters.size()>65536||
            changes.size()>256||excluded.size()>kVirtualShadowMaxExcludedBounds)return {};
         // An unchanged identity is a promise of an unchanged projection.
         // Refuse rather than publish an old page with a different matrix.
@@ -108,8 +113,9 @@ public:
         }
         return binding;
     }
-    void releaseAfterIdle(){atlas_.releaseAfterIdle();previous_={};historyValid_=false;stats_={};}
+    void releaseAfterIdle(){atlas_.releaseAfterIdle();device_=nullptr;previous_={};historyValid_=false;stats_={};}
 private:
+    gfx::Device* device_=nullptr;
     LocalShadowDepthAtlas atlas_;
     LocalShadowProjectionSet previous_{};
     bool historyValid_=false;
