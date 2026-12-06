@@ -248,3 +248,7 @@ Implementation `9cda75ab05017093f07f6a8bb8a191fdbdc8cf16` registers `sun_vsm_cli
 ### Virtual sun shadow maps — stage 03 (2026-12-06)
 
 `sun_vsm_depth_atlas` (default target `aiverse_sun_vsm_depth_atlas_test`) added on `89736cd5c9844e57d1258968b4408bcb89c39097`, label Render;Lighting;VSM. Mock RHI tests bounded depth storage, clear/load/tile scissor, actual fence publication, invalidation, failed table update and release. No compile or CTest was run; mock evidence cannot establish real Metal/Vulkan pixel correctness. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-03.md`.
+
+### Virtual sun shadow maps — stage 04 (2026-12-06)
+
+At `6b5f0c13c1bc066def821035817e109ced9d9cec`, register `sun_vsm_depth_atlas_metal` on macOS and `sun_vsm_depth_atlas_vulkan` with the desktop Vulkan backend. Both use the native offscreen depth oracle; Vulkan may skip 77 if no device. No compilation or execution in this API-only session; **NOT RUN**. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-04.md`.

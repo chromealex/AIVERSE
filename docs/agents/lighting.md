@@ -284,3 +284,7 @@ Source commit `8d8ae38e170b84e9fc802f82bfe0b23e9fc305c4`: shared `SunShadowCasca
 ### Virtual sun shadow maps — stage 03 (2026-12-06)
 
 `engine/render/SunShadowDepthAtlas.h` owns the bounded render-generated depth atlas, shared VT table, checked scissored tile clear, fenced pending page publication and device timing/byte diagnostics. RHI opt-in `supportsPersistentDepthAtlas` / `depthAlwaysWrite` is native Metal/Vulkan (Vulkan requires depth-store). Do not clear the whole atlas after its initial clear; no callback may publish incomplete casters or sample the write target. A binding is valid only for the update's view/frame, after complete page-table flush; missing pages use conventional fallback. Explicit shutdown after GPU-idle. Renderer and shader sampling not connected, all compilation/GPU checks NOT RUN. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-03.md`.
+
+### Virtual sun shadow maps — stage 04 (2026-12-06)
+
+Native regression fixture `tests/render/sun_vsm_depth_atlas_gpu.cpp` exercises the real persistent atlas: two initial pages, a deeper half-tile replacement, clear of the uncovered half and bit-identical neighboring depth, using real fences and D32 async readback. CTest Metal/Vulkan variants are registered; source-only, **NOT RUN**. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-04.md`.
