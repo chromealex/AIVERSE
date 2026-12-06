@@ -377,3 +377,8 @@ Owner requested genre- and light-independent VSM. `VirtualShadowPageCache<Policy
 ### Local VSM registration (Stage 39)
 
 Opt in with a nonzero stable `PointLight::key` and `virtualShadowLifetime` (advance on key recycling), then call `Renderer3D::requestLocalVsmReceiverFeedback(worldEpoch, faceBudget)` after beginScene. The per-primary-view `VirtualShadowLightRegistry` ranks up to the existing 1024 submitted lights, selects at most 16 projection layers, preserves retained slots, changes revisions on exact projection edits or world replacement, rejects duplicate keys, and admits point cubes atomically. High-quality primary PRISMA views automatically prepare/capture local feedback. This is diagnostic discovery, not local depth raster or material activation. Legacy lights remain unchanged. Global allocation arbitration is pending; tests not run.
+
+
+### VSM + LumaWeave hybrid shadow visibility (Stage 40)
+
+See `docs/virtual-shadow-maps-lumaweave-plan.md`. `ShadowVisibilityProvider` returns visibility only, qualified by source owner/key/lifetime and source/world/geometry/frame stamp. `VirtualShadowLightRegistry` accepts native 64-bit Luma keys without routing Luma-owned lights through legacy LightSystem. The CPU Luma direct reference can use exact local VSM PCF or existing BVH fallback, applying visibility once to the contribution; missing both paths is explicitly incomplete for opted-in shadow sources. Sphere/tube stay on rays. Default non-opted-in references remain unchanged. Mode fields are not yet interpreted by production GPU shaders; the 80-byte Luma GPU light ABI, indirect GI and reflection paths remain unchanged. Native integration follows the plan. Tests added, not run.
