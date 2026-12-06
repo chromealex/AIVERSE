@@ -178,7 +178,30 @@ void strataStreamRanges(){
     AIVERSE_TEST_CHECK(sunVsmResolveStrataRanges(binding,joined,result)&&
         result.size()==1&&result[0].firstIndex==17&&result[0].indexCount==9);
 }
+void strataReceiverDemands(){
+    const std::vector<SunVsmStrataLeaf> leaves{
+        {0,3,{},10},{3,3,{},11},{6,3,{},12}};
+    const std::vector<SunVsmBounds> bounds{
+        {.1,.1,.2,.2},{3.1,.1,3.2,.2},{10.1,.1,10.2,.2}};
+    const auto frame=SunVsmFrame::at(0,0,1);
+    const std::array<SunVsmRequest,2> req{{
+        {frame.pageAt(3.1,.1,0),100},{frame.pageAt(.1,.1,0),50}}};
+    std::vector<SunVsmStrataDemandHit> hits;
+    size_t tests=100;
+    AIVERSE_TEST_CHECK(sunVsmCollectStrataDemandHits(leaves,bounds,req,frame,tests,10,hits));
+    AIVERSE_TEST_CHECK(hits.size()==2&&hits[0].node==11&&hits[1].node==10&&
+        hits[0].priority>hits[1].priority&&hits[0].priority<2.f);
+    tests=100;
+    AIVERSE_TEST_CHECK(sunVsmCollectStrataDemandHits(leaves,bounds,req,frame,tests,1,hits)&&
+        hits.size()==1&&hits[0].node==11);
+    tests=1;
+    AIVERSE_TEST_CHECK(!sunVsmCollectStrataDemandHits(leaves,bounds,req,frame,tests,10,hits)&&hits.empty());
+    const std::array<SunVsmRequest,1> outside{{{SunVsmPage{0,10000,10000},100}}};
+    tests=100;
+    AIVERSE_TEST_CHECK(sunVsmCollectStrataDemandHits(leaves,bounds,outside,frame,tests,10,hits)&&hits.empty());
+}
 void run(){
+    strataReceiverDemands();
     strataStreamRanges();
     strataPageTree();
     strataPageLeaves();
