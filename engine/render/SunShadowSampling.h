@@ -7,16 +7,18 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <utility>
 
 namespace aiverse::render {
 inline constexpr int kSunVsmAtlasSlot=25,kSunVsmPageTableSlot=26;
+inline constexpr int kSunVsmDynamicAtlasSlot=27,kSunVsmDynamicTableSlot=28;
 inline constexpr int kSunVsmFilterSide=4,kSunVsmMaxFallbackLevels=3;
 inline constexpr double kSunVsmSlopeMetresPerMetre=2.0;
 
 struct alignas(16) SunVsmSamplingUniforms {
     float4 right{},up{},towardsSun{};
     float4 depthRange{}; // min,max,normal bias (texels),enabled
-    float4 source{};     // source width,height,clip zero-to-one,reserved
+    float4 source{};     // source width,height,clip zero-to-one,split depth flag
     float4 layout{};     // physical columns,rows,capacity,renderTargetFlipY
     std::array<float4,kSunVsmLevels> windows{};
 };
@@ -37,7 +39,7 @@ inline bool sunVsmPackSampling(const SunVsmDepthBinding& binding,
     out.up={p.up.x,p.up.y,p.up.z,0};
     out.towardsSun={p.towardsSun.x,p.towardsSun.y,p.towardsSun.z,0};
     out.depthRange={p.minLightZ,p.maxLightZ,normalBiasTexels,1};
-    out.source={float(width),float(height),zeroToOne?1.f:0.f,0};
+    out.source={float(width),float(height),zeroToOne?1.f:0.f,binding.split()?1.f:0.f};
     out.layout={float(binding.layout.columns),float(binding.layout.rows),
                 float(binding.layout.capacity),binding.renderTargetFlipY?1.f:0.f};
     for(int l=0;l<kSunVsmLevels;++l){
@@ -80,6 +82,18 @@ inline float2 sunVsmReceiverGradient(const SunVsmProjection& p,float3 normal){
     if(!std::isfinite(slope))return {};
     if(slope>limit){g.x*=limit/slope;g.y*=limit/slope;}
     return g;
+}
+// CPU reference of the split-layer union. Never multiply filtered
+// visibilities: both domains must be complete at EACH positive-weight tap.
+template<class StaticFetch,class DynamicFetch>
+auto sunVsmUnionFetch(StaticFetch staticFetch,DynamicFetch dynamicFetch){
+    return [staticFetch=std::move(staticFetch),dynamicFetch=std::move(dynamicFetch)]
+        (const SunVsmTexelAddress& a,float& z)mutable{
+        float x=0,y=0;
+        if(!staticFetch(a,x)||!dynamicFetch(a,y)||
+           !std::isfinite(x)||!std::isfinite(y)||x<0||x>1||y<0||y>1)return false;
+        z=std::min(x,y);return true;
+    };
 }
 struct SunVsmFilterResult {
     int level=-1;
