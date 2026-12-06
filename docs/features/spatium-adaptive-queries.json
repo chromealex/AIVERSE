@@ -24,7 +24,13 @@
     "tests/render/spatium_gpu_fixture.h",
     "tests/render/spatium_gpu_metal.mm",
     "tests/render/spatium_gpu_vulkan.cpp",
-    "tests/render/spatium_gpu_gles.cpp"
+    "tests/render/spatium_gpu_gles.cpp",
+    "libraries/include/aiverselib/algorithms/HierarchicalSpatial.h",
+    "engine/spatial/GpuGridTypes.h",
+    "engine/spatial/GpuGridQuery.h",
+    "tests/libraries/spatium_grid.cpp",
+    "tests/render/spatium_gpu_grid_fixture.h",
+    "docs/agent-handoffs/spatium-stage04-grid.md"
   ],
   "traits": {
     "editable": false,
@@ -44,7 +50,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "CPU facade, sparse bounds updates, GPU flat AABB/frustum query and GPU compaction implemented; GPU traversal for grid/BVH, engine migration, wide BVH, structural updates and temporal visibility pending.",
+      "note": "CPU facade, sparse bounds updates, GPU flat AABB/frustum query and GPU compaction implemented; GPU traversal for grid/BVH, engine migration, wide BVH, structural updates and temporal visibility pending. Stage 4: multi-resolution CPU hash and CPU-cooked sparse GPU grid packet/compute traversal.",
       "evidence": []
     },
     "architecture": {
@@ -114,7 +120,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Standalone GPU packet/oracle fixture compiled and passed on GCC and Clang from byte-matched source blobs. Full committed checkout CTest, CPU sparse fixture and native GPU runtime tests NOT RUN.",
+      "note": "Native and standalone stage 4 acceptance pending.",
       "evidence": []
     },
     "handoff": {
