@@ -38,7 +38,12 @@ struct UiCoverage {
     }
     // nullopt means no certified same-frame bounds or invalid mark.
     std::optional<bool> possibleOverlap(FrameKey current,const Stroke& stroke)const {
-        if(!matches(current)||stroke.points.size()<2)return {};
+        if(!matches(current)||stroke.points.size()<2||stroke.points.size()>Session::MaxPoints||
+           (stroke.tool!=Tool::Pen&&stroke.points.size()!=2))return {};
+        switch(stroke.tool) {
+        case Tool::Pen:case Tool::Rectangle:case Tool::Ellipse:case Tool::Arrow:break;
+        default:return {};
+        }
         auto b=bounds(stroke);
         if(!b)return {};
         if(fullFrame)return true;
