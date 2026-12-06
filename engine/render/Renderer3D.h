@@ -22,6 +22,7 @@
 #include "../gfx/Gfx.h"
 #include "../gfx/VirtualTextureFeedbackPass.h"
 #include "Lights.h"
+#include "QualityGovernor.h"
 #include "PlanarMirror.h"
 #include "ReflectionProbes.h"
 #include "Math3D.h"
@@ -730,15 +731,17 @@ public:
     // Zero retains the original whole-view refusal for masked casters.
     // splitStaticDynamic opts into two equal persistent depth pools; all
     // required texels must be resident in both. Default stays combined.
+    // pageJobs is the total per-view cap across both pools (0..32). Zero
+    // processes invalidation and pending completion but schedules no jobs.
     bool requestSunVsmCasterPages(uint64_t certifiedWorldEpoch,uint64_t certifiedAlphaEpoch=0,
-                                  bool splitStaticDynamic=false);
+                                  bool splitStaticDynamic=false,int pageJobs=kSunVsmMaxPageJobs);
     const SunVsmCasterPages* sunVsmCasterPages()const{return sunVsmCasterPages_.get();}
     // Experimental colour consumer. Same COMPLETE finite-world source
     // certificate as requestSunVsmCasterPages; call before any submissions.
     // Requires explicit direct CPU draw policy (GPU-authored/MDI off) and
     // an ordinary resolved single-sample primary scene pass. Default off.
     bool requestSunVsmLighting(uint64_t certifiedWorldEpoch,uint64_t certifiedAlphaEpoch=0,
-                               bool splitStaticDynamic=false);
+                               bool splitStaticDynamic=false,int pageJobs=kSunVsmMaxPageJobs);
     struct SunVsmLightingStats {
         bool requested=false,admitted=false;
         uint64_t bindingFence=0;
@@ -2809,6 +2812,7 @@ private:
     std::array<gfx::PipelineHandle,2> sunVsmRigidModelPipes_{};
     bool sunVsmCasterRequested_=false,sunVsmCasterCollecting_=false,sunVsmCasterPipesAttempted_=false;
     uint64_t sunVsmCasterEpoch_=0,sunVsmAlphaEpoch_=0;
+    int sunVsmPageJobs_=kSunVsmMaxPageJobs;
     bool sunVsmColourRequested_=false,sunVsmColourPass_=false,sunVsmSplitRequested_=false;
     std::array<bool,2> sunVsmLitAttempted_{};
     std::array<gfx::ShaderHandle,2> sunVsmLitShader_{};
