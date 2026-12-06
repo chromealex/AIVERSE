@@ -1723,9 +1723,16 @@ struct Bench {
            !options.tourPath.empty()||options.previewSeconds>0||options.macroReview||
            config.has("streaming")||config.has("geometryScene")||config.has("vivid")||
            config.has("terra")||config.has("virtualTextures")||config.has("modelWindRig")||
-           config.has("macroMode")||config.has("materialGraphs")||config.has("models")&&config["models"].size()!=0||
+           config.has("macroMode")||config.has("materialGraphs")||config["models"].size()!=0||
            config.has("walk")||config.has("planarMirrors")||config.has("reflectionProbes")||
+           config.has("nereidWater")||lodExhibit.enabled||
            model->hasPortableImageAlias()||!SunVsmWorldBounds{model->boundsMin,model->boundsMax}.valid())return false;
+        #ifdef AIVERSE_BENCH_TERRA
+        if(terra.enabled)return false;
+        #endif
+        #ifdef AIVERSE_BENCH_RANGE
+        if(range.enabled)return false;
+        #endif
         return options.profile!="low"&&options.profile!="full"&&!luma.enabled&&!dynamicGi.enabled&&
             water.configuredSurfaces()==0;
     }
