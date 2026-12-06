@@ -106,7 +106,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Diagnostic fixed 1024-page atlas and 32-page per-frame budget; 64MiB estimated depth, 512KiB page table, fixed 1080p feedback targets. Caster cap 65536, local invalidation cap 256. No production sizing or performance evidence.",
+      "note": "Diagnostic fixed 1024-page atlas and 32-page per-frame budget; 64MiB estimated depth, 512KiB page table, fixed 1080p feedback targets. Caster cap 65536, local invalidation cap 256. No production sizing or performance evidence. Stage 7 reference shader evaluates conventional cascade before virtual filter; actual runtime activation and optimized fallback are pending.",
       "evidence": []
     },
     "platforms": {
@@ -136,7 +136,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Initial delivery record and stage 1-6 handoffs committed; full feature evidence pending.",
+      "note": "Initial delivery record and stage 1-7 handoffs committed; full feature evidence pending.",
       "evidence": []
     },
     "documentation": {

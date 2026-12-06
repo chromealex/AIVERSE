@@ -296,3 +296,7 @@ Native regression fixture `tests/render/sun_vsm_depth_atlas_gpu.cpp` exercises t
 ### Virtual sun shadow maps — stage 06 (2026-12-06)
 
 `SunShadowCasterPages.h` connects resolved receiver demand to a bounded atlas using exact pre-culling rigid opaque caster snapshots, conservative projected bounds, static/dynamic classification, local move/remove/revision invalidation and checked ordinary opaque shadow raster. The explicit native diagnostic `Renderer3D::requestSunVsmCasterPages(epoch)` requires a host-certified complete finite-world caster envelope and source lifetime/revision discipline. It is not a game setting. Uncertified, alpha, displaced, deformed, STRATA and custom caster domains refuse; existing shadows stay active. No separate dynamic overlay or production VSM sampling yet. CPU/native fixtures registered, NOT RUN. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-06.md`.
+
+### Virtual sun shadow maps — stage 07 (2026-12-06)
+
+`SunShadowSampling.h` / `SunShadowSamplingShaders.h` define frame-qualified receiver ABI and common GLSL/MSL per-texel 4x4 tent PCF, same shared level selection as feedback, bounded physical slope, complete-filter coarse retry and explicit conventional cascade miss. `injectReceiverVariant` prepares optional direct native lit/model sources; default shader constants and runtime bindings are unchanged. Existing cascade evaluated first in the reference variant; not production performance. Native sampling probe and compile/CPU fixtures registered, NOT RUN. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-07.md`.

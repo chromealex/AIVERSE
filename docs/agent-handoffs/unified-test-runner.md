@@ -260,3 +260,7 @@ At `6b5f0c13c1bc066def821035817e109ced9d9cec`, register `sun_vsm_depth_atlas_met
 ### Virtual sun shadow maps — stage 06 (2026-12-06)
 
 At `d28c818fccfa996df4b339749544e7263bfa8332`, register `sun_vsm_caster_roster` and native `sun_vsm_renderer_casters_metal` / `sun_vsm_renderer_casters_vulkan`. Exact snapshot invalidation plus real Renderer3D/PRISMA receiver feedback and atlas lifecycle fixture. No compilation or execution in this API-only session; **NOT RUN**. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-06.md`.
+
+### Virtual sun shadow maps — stage 07 (2026-12-06)
+
+At `5113b099a7d0bf19b819eb3015101130d7ec5b44`, add `sun_vsm_sampling` and extend `sun_shadow_slope_glsl` plus native `sun_vsm_depth_atlas_metal/vulkan` with actual virtual filter probe and asynchronous RGBA8 comparison. No build or execution in API-only session; **NOT RUN**. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-07.md`.
