@@ -838,8 +838,8 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
         std::map<const Model*,std::shared_ptr<strata::PortableSource>> sunVsmPreparedSources;
         if(sunVsmStrataLeafSelectionEnabled_&&strataPortableRenderingEnabled_&&strataStaging_&&
-           !strataMergeClusters_&&!strataStreamingIndexBudgetBytes_&&!strataStreamingSceneBudgetBytes_&&
-           !strataGlobalIndexBudgetBytes_){
+           (!strataMergeClusters_||strataStreamingIndexBudgetBytes_||strataStreamingSceneBudgetBytes_||
+            strataGlobalIndexBudgetBytes_)){
             for(const auto& [key,model]:models_){
                 if(!model)continue;
                 const auto* asset=strataStaging_->find(key);
