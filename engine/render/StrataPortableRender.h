@@ -259,6 +259,9 @@ private:
     void prepareSunVsmLeafProof(const Model& source,const ModelAsset& asset);
     std::shared_ptr<const uint8_t> sunVsmResidencyEpoch_;
     bool sunVsmDiskStream_=false;
+    size_t sunVsmDiskReferenceBytes_=0;
+    // Opt-in scene owner reserves existing immutable CPU payload; no copy.
+    size_t retainSunVsmDiskReference(size_t remainingSceneBytes)noexcept;
     mutable std::map<std::pair<uint32_t,uint32_t>,
         std::shared_ptr<const std::vector<SunVsmStrataPageRange>>> sunVsmResidentRanges_;
     const Model* sunVsmProofSource_=nullptr;
