@@ -508,6 +508,14 @@ struct ModelDraw {
     // replace Models and may recycle their GPU handle IDs/revision values.
     // Advance on every new actual source generation, never on a camera pan.
     uint64_t sunVsmSourceGeneration=0;
+    // Explicit VSM-only certificate for the actual dedicated predeformed
+    // vertexOverride stream. Advance revision on every content change,
+    // including recycled buffers; keep bytes stable through GPU submission.
+    // Bound is a conservative maximum absolute displacement on EACH local
+    // axis from original primitive bounds, not a world-space radius.
+    // Zero revision disables admission; zero displacement is permitted.
+    uint64_t sunVsmVertexStreamRevision=0;
+    float sunVsmVertexStreamLocalOffset=0;
 };
 
 enum DrawFlags : uint32_t {
