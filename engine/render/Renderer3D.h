@@ -500,6 +500,9 @@ struct ModelDraw {
     // Explicit ECS identity for debug ownership; never infer from cache/attachment IDs.
     std::optional<std::uint64_t> markupEntity{};
 #endif
+    // VSM-only static/dynamic classification; does not opt ordinary
+    // rendering into a static cache, batching path or different LOD.
+    bool sunVsmStaticCaster=false;
 };
 
 enum DrawFlags : uint32_t {
