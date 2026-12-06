@@ -4154,6 +4154,15 @@
       ],
       "roadmap": [
         {
+          "id": "mingw-find-root-path",
+          "status": "done",
+          "date": "2026-12-06",
+          "title": "MinGW: заголовки и библиотеки только из sysroot MinGW",
+          "titleEn": "MinGW: headers and libraries only from the MinGW sysroot",
+          "text": "Toolchain-файл MinGW задаёт CMAKE_FIND_ROOT_PATH рядом с компилятором. Раньше find_package(SQLite3) находил SQLite хоста Linux, и -isystem /usr/include ломал сборку aiversemcp.",
+          "textEn": "The MinGW toolchain file sets CMAKE_FIND_ROOT_PATH next to the compiler. Before, find_package(SQLite3) found the Linux host SQLite, and -isystem /usr/include broke the aiversemcp build."
+        },
+        {
           "id": "pack-unreferenced-fx-sheets",
           "status": "done",
           "date": "2026-12-05",
