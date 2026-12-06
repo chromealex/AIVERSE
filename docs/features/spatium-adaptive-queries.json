@@ -15,7 +15,11 @@
     "tests/libraries/CMakeLists.txt",
     "libraries/include/aiverselib/algorithms/Bvh.h",
     "libraries/include/aiverselib/algorithms/Spatial.h",
-    "docs/agent-handoffs/spatium-stage02.md"
+    "docs/agent-handoffs/spatium-stage02.md",
+    "engine/spatial/GpuQueryTypes.h",
+    "engine/spatial/GpuQuery.h",
+    "tests/libraries/spatium_gpu_contract.cpp",
+    "docs/agent-handoffs/spatium-stage03-gpu.md"
   ],
   "traits": {
     "editable": false,
@@ -35,7 +39,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "CPU facade supports AABB/point/batch and sparse bounds updates; membership mutation, engine migration, wide BVH, GPU and temporal visibility pending.",
+      "note": "CPU facade supports AABB/point/batch and sparse bounds updates; membership mutation, engine migration, wide BVH, GPU and temporal visibility pending. Owner requested GPU algorithms; stage 3 adds flat GPU AABB/frustum query and resident compaction, subject to native parity.",
       "evidence": []
     },
     "architecture": {
