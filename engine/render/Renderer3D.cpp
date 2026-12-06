@@ -1235,6 +1235,14 @@ void Renderer3D::renderSunVsmCasterPages() {
     // Even when every requested page is already resident, validate the
     // current certified coverage handles before exposing the old depth.
     for(const auto& record:roster.draws()){
+        if(record.vertexStreamRevision){
+            gfx::BufferInfo vb{},ib{};
+            if(!dev_->bufferInfo(record.vertex,vb)||!dev_->bufferInfo(record.index,ib)||
+               uint64_t(record.vertexStreamCount)*sizeof(ModelVertex)>vb.logicalBytes||
+               (uint64_t(record.firstIndex)+record.indexCount)*sizeof(uint32_t)>ib.logicalBytes){
+                roster.refuse(SunVsmCasterRefusal::InvalidRange);break;
+            }
+        }
         if(!record.alphaEpoch)continue;
         gfx::TextureInfo info{};
         if(record.alphaEpoch!=sunVsmAlphaEpoch_||!dev_->textureInfo(record.alphaBase,info)||
