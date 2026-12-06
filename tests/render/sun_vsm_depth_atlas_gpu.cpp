@@ -129,10 +129,11 @@ fragment float4 fs_main(Out in [[stage_in]],constant SunVsmSampleU& params [[buf
             gpu.setUniforms(0,&u,sizeof(u));gpu.setVertexBuffer(probeVB);gpu.setIndexBuffer(indices);
             AIVERSE_TEST_CHECK(gpu.drawIndexedChecked(3,0,0,1,true));
         }
-        AIVERSE_TEST_CHECK(gpu.readColorTextureAsync(probeColor,
-            [this](int w,int h,std::vector<uint8_t> rgba){
-                if(w!=4||h!=1||rgba.size()!=16){captureFailed=true;return;}
-                probePixels=std::move(rgba);probeCaptured=true;
+        AIVERSE_TEST_CHECK(gpu.readTextureAsync(probeColor,{},
+            [this](TextureReadbackResult image){
+                if(image.width!=4||image.height!=1||image.format!=PixelFormat::RGBA8||
+                   image.pixels.size()!=16){captureFailed=true;return;}
+                probePixels=std::move(image.pixels);probeCaptured=true;
             }));
     }
 

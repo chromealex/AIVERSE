@@ -172,7 +172,7 @@ inline std::string metalHelpers(){
 #define VSM_U constant SunVsmSampleU& u
 #define VSM_TEXTURES depth2d<float> atlas,texture2d_array<float,access::read> table
 #define VSM_TABLE(p,l) table.read(uint2(p),uint(l),0)
-#define VSM_ATLAS(p) atlas.sample(sunVsmNearest,(float2(p)+.5)/(u.layoutInfo.xy*128.0),level(0))
+#define VSM_ATLAS(p) atlas.sample(sunVsmNearest,(float2(p)+.5)/(u.layoutInfo.xy*128.0),metal::level(0))
 constexpr sampler sunVsmNearest(coord::normalized,address::clamp_to_edge,filter::nearest);
 )";
     s+=sun_vsm_selection_shader::source;s+=body;
