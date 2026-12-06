@@ -34,6 +34,7 @@ inline bool validLightText(std::string_view key, std::string_view value) {
     if (key == "name") return value.size() <= 128;
     if (key == "type") return value == "point" || value == "spot";
     if (key == "bake") return value == "realtime" || value == "mixed" || value == "baked";
+    if (key == "shadowMode") return value=="auto"||value=="vsm"||value=="rayTraced"||value=="hybrid"||value=="off";
     return false;
 }
 inline bool validLightBoolean(std::string_view key) {
