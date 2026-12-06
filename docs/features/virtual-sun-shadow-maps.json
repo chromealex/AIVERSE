@@ -4,14 +4,21 @@
   "owner": "render",
   "changed_paths": [
     "CMakeLists.txt",
+    "apps/client/GameClientMatch.cpp",
+    "apps/renderbench/Bench.h",
     "docs/agent-handoffs/unified-test-runner.md",
     "docs/agent-handoffs/virtual-sun-shadow-maps-initial.md",
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-01.md",
+    "docs/agent-handoffs/virtual-sun-shadow-maps-stage-02.md",
     "docs/agents/feature-policy.json",
     "docs/agents/lighting.md",
     "docs/devlog/systems.json",
     "docs/features/virtual-sun-shadow-maps.json",
+    "engine/render/Renderer3D.cpp",
+    "engine/render/SunShadowCascadeSettings.h",
     "engine/render/SunShadowClipmap.h",
+    "skills/visuals/aiverse-lighting/SKILL.md",
+    "tests/render/sun_shadow_cascade_settings.cpp",
     "tests/render/sun_vsm_clipmap.cpp"
   ],
   "traits": {
@@ -23,7 +30,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 1 source: CPU clipmap geometry, feedback address conversion and shared VT cache adapter. Renderer/GPU integration pending; compilation NOT RUN.",
+      "note": "Stages 1-2 source: CPU clipmap and shared VT cache adapter; existing far cascade exposed to project/map lighting using shared bench parser. VSM depth atlas, shader sampling and governor pending. Compilation NOT RUN.",
       "evidence": []
     },
     "architecture": {
@@ -38,7 +45,7 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "Pending implementation and verification; no GPU or CPU acceptance evidence yet.",
+      "note": "Existing aiverse-lighting skill documents cascade authoring and VSM implementation status; catalog check NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -93,12 +100,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "sun_vsm_clipmap registered with CTest. New and existing regression tests NOT RUN.",
+      "note": "sun_vsm_clipmap and sun_shadow_cascade_settings registered with CTest. New and existing regression tests NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Initial delivery record and stage 1 handoff committed; complete feature handoff and evidence pending.",
+      "note": "Initial delivery record and stage 1 handoff committed; stage 2 handoff follows source commit. Complete feature evidence pending.",
       "evidence": []
     },
     "documentation": {
@@ -113,7 +120,9 @@
     }
   },
   "integrations": {
-    "skills": [],
+    "skills": [
+      "aiverse-lighting"
+    ],
     "mcp_tools": [],
     "studio_panels": [],
     "studio_methods": []

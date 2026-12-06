@@ -6,6 +6,7 @@
 #include "engine/render/LightGridCache.h"
 #include "engine/platform/Platform.h"
 #include "engine/render/Prisma.h"
+#include "engine/render/SunShadowCascadeSettings.h"
 #include "engine/render/PrismaScreenLighting.h"
 #include "SceneAssets.h"
 #include "engine/world/NereidManifestHost.h"
@@ -1302,15 +1303,14 @@ struct Bench {
         if(view.has("shadowMapSize")&&options.profile!="low"){const double size=view["shadowMapSize"].toDouble();
             if(size!=2048&&size!=4096&&size!=8192)throw std::runtime_error("look shadowMapSize must be 2048, 4096 or 8192");
             if(!renderer.setShadowMapSize(int(size)))throw std::runtime_error("shadow map allocation failed");}
-        if(view.has("sunShadowCascade")&&options.profile!="low"){   // far sun cascade radius (m), Renderer3D::setSunShadowCascade
-            const double radius=view["sunShadowCascade"].toDouble(),size=view["sunShadowCascadeSize"].toDouble(4096);
-            if(!std::isfinite(radius)||radius<0||radius>20000)throw std::runtime_error("look sunShadowCascade must be 0..20000 m");
-            if(size!=2048&&size!=4096&&size!=8192)throw std::runtime_error("look sunShadowCascadeSize must be 2048, 4096 or 8192");
-            const double refresh=view["sunShadowCascadeRefresh"].toDouble(1);
-            if(!(refresh>=1&&refresh<=16))throw std::runtime_error("look sunShadowCascadeRefresh must be 1..16 frames");
-            renderer.setSunShadowCascadeRefresh(int(refresh));
-            if(!renderer.setSunShadowCascade(float(radius),int(size)))
-                std::fprintf(stderr,"[bench] sun shadow cascade unavailable on this device\n");}
+        if(options.profile!="low"){
+            const auto cascade = parseSunShadowCascadeSettings(view);
+            renderer.setSunShadowCascadeRefresh(cascade.refresh);
+            if(!renderer.setSunShadowCascade(cascade.radius,cascade.size)){
+                renderer.setSunShadowCascade(0.0f,cascade.size);
+                std::fprintf(stderr,"[bench] sun shadow cascade unavailable; using near shadow map\n");
+            }
+        }
         PrismaSettings s;s.hdr=options.profile=="low"?HdrMode::Off:HdrMode::On;
         if(options.profile=="hdr"||options.profile=="full")s=parsePrisma(Json::parse(R"({"hdr":"on","effects":[{"type":"bloom","threshold":1.5,"intensity":0.25},{"type":"fxaa"}]})"),Json());
         if(options.profile=="full")s=parsePrisma(Json::parse(R"({"hdr":"on","effects":[{"type":"bloom","threshold":1.5,"intensity":0.25}]})"),Json());

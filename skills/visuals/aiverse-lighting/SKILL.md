@@ -263,3 +263,22 @@ across `reset`) plus 10 % jitter, 36.7 ms; a steady 30 fps cap never steps. Pass
 `reset(shadows, lights, materials)` to include it; a manual menu choice calls `lock()`. Testing: `AIVERSE_ADAPTIVE=off`,
 `AIVERSE_ADAPTIVE_FAKE_MS=<ms>`, `AIVERSE_ADAPTIVE_MIN_FPS=<fps>` (0 = relative bound only), `AIVERSE_MATERIALS=low|medium|high`; the client logs `[quality] down|up:` with the
 window mean and the previous step's gain. Tests: `aiverse_tests lighting_quality_governor` (CPU only).
+
+## Far sun cascade and virtual sun shadow map work
+
+For the existing conventional far cascade, author the same keys in project
+`game.json` lighting or in renderbench view/look. Example project lighting:
+`{"lighting":{"sunShadowCascade":450,"sunShadowCascadeSize":4096,"sunShadowCascadeRefresh":1}}`.
+Radius is metres (0 disables), size is 2048/4096/8192, refresh is 1..16 frames.
+Map lighting overrides project keys individually. The far cascade shader
+currently exists for Metal/Vulkan; devices without its texture binding use the
+near map. Low/Off do not render or sample the far cascade. Medium and High
+can use the authored far cascade until VSM is integrated. These project
+changes are in-progress and have not yet been compiled or captured.
+
+VSM is not yet a runtime feature: `engine/render/SunShadowClipmap.h` provides
+the CPU clipmap/residency foundation on the existing virtual texture cache.
+Do not enable or advertise a VSM project switch until the depth-atlas pass,
+shader sampling, quality/governor integration and GPU acceptance are complete.
+See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-01.md` and the feature
+manifest for remaining work.
