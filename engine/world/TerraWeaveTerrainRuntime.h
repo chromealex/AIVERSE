@@ -250,6 +250,8 @@ public:
     // models and collision remain pinned until the rebuilt replacement
     // succeeds; every resident tile receives the current soil revision.
     void invalidateAllResident(){
+        sunVsmHeightCache_.clear();
+        sunVsmCachedOverrides_.clear();
         auto next=pending_;
         for(const auto& [cell,patch]:residents_){
             (void)patch;
@@ -595,6 +597,7 @@ public:
     // corners influencing each tile. Bilinear samples and stitched edges
     // cannot exceed these extrema. Bound work; never approximate unknown
     // heights using the camera LOD or a sparse probe.
+    size_t sunVsmManifestHeightSamples()const noexcept{return sunVsmManifestHeightSamples_;}
     bool buildSunVsmStreamManifest(const SparseTerrainAuthoring& authored,
             std::vector<SunVsmStreamCell>& out,uint64_t& soil,
             TerrainPatchRenderOriginCm origin={})const{
@@ -609,6 +612,38 @@ public:
         const int64_t span=int64_t(cellSizeMetres_)*100,step=earth_.spacingCm();
         size_t remaining=1000000;
         std::vector<SunVsmStreamCell> staged;
+        // Exact override comparison also detects same-revision snapshot
+        // restores. Cache absolute height ranges, independent of rebasing.
+        const auto& overrides=earth_.overrides();
+        if(sunVsmCachedOverrides_!=overrides){
+            auto old=sunVsmCachedOverrides_.begin();
+            auto now=overrides.begin();
+            auto invalidate=[&](const auto& key){
+                for(auto it=sunVsmHeightCache_.begin();it!=sunVsmHeightCache_.end();){
+                    const int64_t x=int64_t(it->first.x)*span,z=int64_t(it->first.z)*span;
+                    if(key.x>=detail::floorDiv(x,step)&&key.x<=detail::floorDiv(x+span,step)+1&&
+                       key.z>=detail::floorDiv(z,step)&&key.z<=detail::floorDiv(z+span,step)+1)
+                        it=sunVsmHeightCache_.erase(it);
+                    else ++it;
+                }
+            };
+            // Bound comparison/invalidation cost for large edits.
+            size_t changes=0;
+            while(old!=sunVsmCachedOverrides_.end()||now!=overrides.end()){
+                if(old!=sunVsmCachedOverrides_.end()&&now!=overrides.end()&&old->first==now->first){
+                    if(old->second!=now->second){invalidate(now->first);++changes;}
+                    ++old;++now;
+                }else if(now==overrides.end()||(old!=sunVsmCachedOverrides_.end()&&old->first<now->first)){
+                    invalidate(old->first);++old;++changes;
+                }else{invalidate(now->first);++now;++changes;}
+                if(changes>=32){sunVsmHeightCache_.clear();break;}
+            }
+            sunVsmCachedOverrides_=overrides;
+        }
+        // Occupancy may change without a soil revision.
+        for(auto it=sunVsmHeightCache_.begin();it!=sunVsmHeightCache_.end();)
+            if(!authored.contains(it->first))it=sunVsmHeightCache_.erase(it);else ++it;
+        sunVsmManifestHeightSamples_=0;
         try{
             staged.reserve(authored.chunkCount());
             for(const auto cell:authored.chunks()){
@@ -616,12 +651,19 @@ public:
                 const int64_t x0=detail::floorDiv(x,step),x1=detail::floorDiv(x+span,step)+1;
                 const int64_t z0=detail::floorDiv(z,step),z1=detail::floorDiv(z+span,step)+1;
                 const uint64_t count=uint64_t(x1-x0+1)*uint64_t(z1-z0+1);
-                if(count>remaining)return false;
-                remaining-=size_t(count);
-                int32_t lo=std::numeric_limits<int32_t>::max(),hi=std::numeric_limits<int32_t>::min();
-                for(int64_t iz=z0;iz<=z1;++iz)for(int64_t ix=x0;ix<=x1;++ix){
-                    const auto h=earth_.heightAt({ix,iz});
-                    lo=std::min(lo,h);hi=std::max(hi,h);
+                int32_t lo,hi;
+                if(const auto cached=sunVsmHeightCache_.find(cell);cached!=sunVsmHeightCache_.end()){
+                    lo=cached->second.first;hi=cached->second.second;
+                }else{
+                    if(count>remaining)return false;
+                    remaining-=size_t(count);
+                    lo=std::numeric_limits<int32_t>::max();hi=std::numeric_limits<int32_t>::min();
+                    for(int64_t iz=z0;iz<=z1;++iz)for(int64_t ix=x0;ix<=x1;++ix){
+                        const auto h=earth_.heightAt({ix,iz});
+                        lo=std::min(lo,h);hi=std::max(hi,h);
+                    }
+                    sunVsmManifestHeightSamples_+=size_t(count);
+                    sunVsmHeightCache_.emplace(cell,std::make_pair(lo,hi));
                 }
                 // Slack covers float mesh transforms, integer interpolation
                 // rounding and the existing envelope builder's margin.
@@ -900,6 +942,9 @@ private:
         pending_.swap(next);
     }
 
+    mutable std::map<world::Cell,std::pair<int32_t,int32_t>> sunVsmHeightCache_;
+    mutable std::map<EarthVertex,int32_t> sunVsmCachedOverrides_;
+    mutable size_t sunVsmManifestHeightSamples_=0;
     EarthworksLayer& earth_;
     RootSupportRegistry* roots_=nullptr;
     GrassCoverRegistry* grass_=nullptr;
