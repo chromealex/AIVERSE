@@ -63,6 +63,22 @@ public:
         erase(id);objects_.emplace(id,b);
         if(small)visit(lo,hi,[&](const Point&p){cells_[p].push_back(id);});else large_.push_back(id);
     }
+    bool contains(Id id)const{return objects_.contains(id);}
+    // Keep bucket memberships intact when an object moves within the same
+    // cell range (or remains in the oversized fallback).
+    bool updateExisting(Id id,Bounds b){
+        for(size_t i=0;i<N;++i)if(b.min[i]>b.max[i])throw std::invalid_argument("invalid bounds");
+        auto it=objects_.find(id);
+        if(it==objects_.end())throw std::invalid_argument("unknown spatial id");
+        const auto& old=it->second;
+        if(old.min==b.min&&old.max==b.max)return false;
+        Point oldLo{},oldHi{},newLo{},newHi{};
+        const bool oldSmall=range(old,oldLo,oldHi),newSmall=range(b,newLo,newHi);
+        if((!oldSmall&&!newSmall)||(oldSmall&&newSmall&&oldLo==newLo&&oldHi==newHi))
+            it->second=b;
+        else upsert(id,b);
+        return true;
+    }
     void upsertPoint(Id id,Point p){upsert(id,{p,p});}
     void query(Bounds b,std::vector<Id>& out)const{
         for(size_t i=0;i<N;++i)if(b.min[i]>b.max[i])throw std::invalid_argument("invalid bounds");
