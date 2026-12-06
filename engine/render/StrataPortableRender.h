@@ -257,6 +257,10 @@ private:
     friend class aiverse::render::GeometryScene;
     // Called only at the scene's pre-upload immutable source barrier.
     void prepareSunVsmLeafProof(const Model& source,const ModelAsset& asset);
+    std::shared_ptr<const uint8_t> sunVsmResidencyEpoch_;
+    bool sunVsmDiskStream_=false;
+    mutable std::map<std::pair<uint32_t,uint32_t>,
+        std::shared_ptr<const std::vector<SunVsmStrataPageRange>>> sunVsmResidentRanges_;
     const Model* sunVsmProofSource_=nullptr;
     const ModelAsset* sunVsmProofAsset_=nullptr;
     uint64_t sunVsmProofRevision_=0;
