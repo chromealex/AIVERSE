@@ -29,9 +29,23 @@ inline bool editName(std::string_view s) noexcept {
 
 enum class FieldKind : std::uint8_t { Integer, Number, Vec3 };
 inline std::size_t fieldArity(FieldKind k) noexcept {return k==FieldKind::Vec3?3:1;}
+// The owner may omit a current value (write-only or absent field). Never
+// fabricate a read result from an empty vector, and don't initialize a
+// writable form from a value it cannot represent.
+inline std::optional<std::array<double,3>> checkedFieldValue(FieldKind kind,std::span<const double> values) noexcept {
+    if(values.size()!=fieldArity(kind))return {};
+    std::array<double,3> out{};
+    for(std::size_t i=0;i<values.size();++i) {
+        const double v=values[i];
+        if(!std::isfinite(v)||std::fabs(v)>1.0e9||(kind==FieldKind::Integer&&v!=std::floor(v)))return {};
+        out[i]=v;
+    }
+    return out;
+}
 struct EditableField {
     std::string component, field, title;
     FieldKind kind=FieldKind::Number;
+    std::optional<std::array<double,3>> current{};
 };
 // Host-supplied read model (livepatch::objectPatchSchema of the CURRENT
 // simulation). Unknown fields are refused here and again by the owner.
