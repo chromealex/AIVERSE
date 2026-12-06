@@ -32,22 +32,22 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation, owner review and committed-tree verification; no acceptance claimed.",
+      "note": "Initial CPU facade implemented for AABB, point and batch queries over Flat, HashGrid and Bvh; full engine-wide migration, dynamic updates, GPU and temporal visibility are pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "Pending implementation, owner review and committed-tree verification; no acceptance claimed.",
+      "note": "Existing spatial package reused; engine must not include libraries. Canonical implementation must move to engine ownership before native engine adoption, without compatibility mirrors.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "Pending implementation, owner review and committed-tree verification; no acceptance claimed.",
+      "note": "Initial public C++ header added; no native engine integration or build verification yet.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Pending implementation, owner review and committed-tree verification; no acceptance claimed.",
+      "note": "Existing two spatial skills updated; generated catalog check pending.",
       "evidence": []
     },
     "mcp": {
@@ -77,7 +77,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation, owner review and committed-tree verification; no acceptance claimed.",
+      "note": "Deterministic heuristic only; no benchmark or acceleration claim.",
       "evidence": []
     },
     "platforms": {
@@ -102,17 +102,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation, owner review and committed-tree verification; no acceptance claimed.",
+      "note": "CPU parity fixture and CTest target committed; not run because no repository checkout/network access in build environment.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Pending implementation, owner review and committed-tree verification; no acceptance claimed.",
+      "note": "Stage handoff records exact implementation SHA, migration plan and blocked checks.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Pending implementation, owner review and committed-tree verification; no acceptance claimed.",
+      "note": "Roadmap and feature policy updated; migration details in stage handoff.",
       "evidence": []
     },
     "publishing": {
