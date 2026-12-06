@@ -387,6 +387,14 @@ struct Fixture {
         uint64_t generatedSoil=0;
         AIVERSE_TEST_CHECK(terrain->buildSunVsmStreamManifest(authored,generated,generatedSoil));
         AIVERSE_TEST_CHECK(generated.size()==2&&generatedSoil==terrain->soilRevision());
+        const auto initialSamples=terrain->sunVsmManifestHeightSamples();
+        AIVERSE_TEST_CHECK(initialSamples>0);
+        AIVERSE_TEST_CHECK(terrain->buildSunVsmStreamManifest(authored,generated,generatedSoil));
+        AIVERSE_TEST_CHECK(terrain->sunVsmManifestHeightSamples()==0);
+        AIVERSE_TEST_CHECK(terrain->buildSunVsmStreamManifest(authored,generated,generatedSoil,{100,0,100}));
+        AIVERSE_TEST_CHECK(terrain->sunVsmManifestHeightSamples()==0);
+        AIVERSE_TEST_CHECK(terrain->buildSunVsmStreamManifest(authored,generated,generatedSoil));
+
         SunVsmEnvelopeBuilder generatedProof;
         AIVERSE_TEST_CHECK(terrain->appendSunVsmStreamedBounds(generatedProof,generated,generatedSoil));
         using StreamCell=TerrainMutationCoordinator::SunVsmStreamCell;
@@ -440,6 +448,11 @@ struct Fixture {
         AIVERSE_TEST_CHECK(!terrain->appendSunVsmStreamedBounds(staleManifest,generated,generatedSoil));
         AIVERSE_TEST_CHECK(terrain->buildSunVsmStreamManifest(authored,generated,generatedSoil));
         AIVERSE_TEST_CHECK(generated[0].bounds.lo.y<-.5f);
+        AIVERSE_TEST_CHECK(terrain->sunVsmManifestHeightSamples()>0&&
+            terrain->sunVsmManifestHeightSamples()<=initialSamples);
+        AIVERSE_TEST_CHECK(terrain->buildSunVsmStreamManifest(authored,generated,generatedSoil));
+        AIVERSE_TEST_CHECK(terrain->sunVsmManifestHeightSamples()==0);
+
         SunVsmEnvelopeBuilder editedManifest;
         AIVERSE_TEST_CHECK(terrain->appendSunVsmStreamedBounds(editedManifest,generated,generatedSoil));
         const auto edited=draw(terrain->sunVsmPresentationRevision());complete();
