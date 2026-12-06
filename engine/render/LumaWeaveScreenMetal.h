@@ -645,7 +645,7 @@ public:
         const bool shaded=surface.complete() && pbrAvailable();
         const auto vsm=virtualShadowBinding();
         const auto hybridPipe=(!gpuCaster&&!alpha&&vsm.valid()&&(!vulkan_||vsm.wordBase))?ensureVirtualShadowPipeline(shaded):gfx::ComputeHandle{};
-        const bool hybrid=hybridPipe.valid();
+        bool hybrid=hybridPipe.valid();
         if(hybrid){invalidateHistory();p.prevEye.x=float(vsm.wordBase);}
         // A diffuse history is not compatible with a newly material-reflected
         // GGX output, nor vice versa. Never reproject across mode switches.
@@ -720,6 +720,14 @@ public:
             } else ratioHistory_=false;
         } else ratioHistory_=false;
         directEncoded=directEncoded && encodeDirect(p,raw_,ratio_[ratioRead].valid()?ratio_[ratioRead]:raw_,uint32_t(pixels));
+        // If a native hybrid encoder refuses the optional resources,
+        // retry the ordinary full direct path while the device is healthy.
+        // The second ordered dispatch overwrites every logical output pixel;
+        // never reuse a partial hybrid image or enable shadow-ratio history.
+        if(!directEncoded&&hybrid&&dev_->gpuHealthy()){
+            hybrid=false;p.prevEye={};p.grid.limits[1]=0;
+            directEncoded=encodeDirect(p,raw_,ratio_[ratioRead].valid()?ratio_[ratioRead]:raw_,uint32_t(pixels));
+        }
 
         if(!directEncoded) { queueFence(currentVP,eye,confirmedIndex_,false);return result; }
         DenoiseParams denoise;
