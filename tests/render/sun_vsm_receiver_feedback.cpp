@@ -66,6 +66,9 @@ void receiver() {
     VirtualTextureVisibleRegion r;r.u0=double(key.x)/128;r.v0=double(key.y)/128;r.layer=0;r.desiredMip=0;r.priority=80;
     regions.push_back(r);std::vector<SunVsmRequest> req;SunVsmReceiverFeedbackStats stats;
     const auto current=p.frameAt({1,0,0});
+    AIVERSE_TEST_CHECK(sunVsmSameFeedbackFrame(f,f)&&!sunVsmSameFeedbackFrame(f,current)&&
+        !sunVsmSameFeedbackFrame(f,SunVsmFrame::at(0,0,p.spaceRevision+1))&&
+        !sunVsmSameFeedbackFrame(f,SunVsmFrame{}));
     sunVsmExpandReceiverRequests(regions,f,current,req,stats);
     AIVERSE_TEST_CHECK(req.size()==9&&req[0].page==page&&stats.receiverRequests==1);
     for(size_t i=1;i<req.size();++i)AIVERSE_TEST_CHECK(req[i].priority==10&&current.contains(req[i].page));
