@@ -34,6 +34,7 @@ struct SunVsmCasterDraw {
     gfx::BufferHandle vertex,index;
     uint32_t firstIndex=0,indexCount=0,baseVertex=0;
     uint64_t geometryRevision=0,materialRevision=0,instance=0;
+    uint64_t sourceGeneration=0;
     uint32_t node=0,primitive=0;
     SunVsmCasterLayout layout=SunVsmCasterLayout::Mesh;
     bool doubleSided=false,staticCaster=false;
@@ -57,7 +58,7 @@ struct SunVsmCasterDraw {
     }
     auto key()const {
         return std::tie(vertex.id,index.id,firstIndex,indexCount,baseVertex,
-            geometryRevision,materialRevision,instance,node,primitive,layout,
+            geometryRevision,materialRevision,sourceGeneration,instance,node,primitive,layout,
             doubleSided,staticCaster,alphaEpoch,alphaBase.id,alphaCoverage.id,
             world,worldBox);
     }
