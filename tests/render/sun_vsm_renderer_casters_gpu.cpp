@@ -240,15 +240,17 @@ struct Fixture {
     void budgetPolicy(bool split){
         if(split&&gpu.maxFragmentTextureSlots()<=kSunVsmDynamicTableSlot)return;
         settle(2,false,false,0,split);
-        const auto frozen=frame(3,false,false,true,false,0,false,split,0);complete();
+        QualityGovernor governor;governor.reset(3,2,-1,0);
+        const auto frozen=frame(3,false,false,true,false,0,false,split,governor.sunVsmPageJobs());complete();
         AIVERSE_TEST_CHECK(frozen.roster.complete&&!frozen.roster.fullInvalidation&&
             frozen.roster.dirtyRegions>0&&frozen.totalPageBudget==0&&
             frozen.depth.jobsScheduled==0&&frozen.dynamicDepth.jobsScheduled==0);
         const auto& dirty=split?frozen.dynamicDepth:frozen.depth;
         AIVERSE_TEST_CHECK(dirty.requestMisses>0&&dirty.pagesRendered==0);
+        governor.reset(3,2,-1,8);
         size_t jobs=0;
         for(int i=0;i<4;++i){
-            const auto limited=frame(3,false,false,true,false,0,false,split,8);complete();
+            const auto limited=frame(3,false,false,true,false,0,false,split,governor.sunVsmPageJobs());complete();
             AIVERSE_TEST_CHECK(limited.roster.complete&&limited.totalPageBudget==8&&
                 limited.depth.jobsScheduled+limited.dynamicDepth.jobsScheduled<=8&&
                 limited.depth.pagesFailed==0&&limited.dynamicDepth.pagesFailed==0);
