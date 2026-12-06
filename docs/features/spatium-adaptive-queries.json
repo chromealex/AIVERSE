@@ -35,7 +35,12 @@
     "engine/spatial/GpuWideBvhQuery.h",
     "tests/libraries/spatium_wide_bvh.cpp",
     "tests/render/spatium_gpu_wide_fixture.h",
-    "docs/agent-handoffs/spatium-stage05-wide-bvh.md"
+    "docs/agent-handoffs/spatium-stage05-wide-bvh.md",
+    "engine/spatial/GpuQuantizedBvhTypes.h",
+    "engine/spatial/SpatialSimd.h",
+    "tests/libraries/spatium_quantized_bvh.cpp",
+    "tests/render/spatium_gpu_quantized_fixture.h",
+    "docs/agent-handoffs/spatium-stage06-quantized-bvh.md"
   ],
   "traits": {
     "editable": false,
@@ -55,7 +60,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "CPU facade, sparse bounds updates, multi-resolution hash grid, scalar BVH2/4/8; GPU flat, sparse-grid and stackless wide BVH forest AABB/frustum query and GPU compaction implemented. GPU-native build/refit, quantized/SIMD layout, structural facade updates, temporal visibility and engine-wide migration pending.",
+      "note": "CPU facade, sparse bounds updates, multi-resolution hash grid, scalar BVH2/4/8; GPU flat, sparse-grid and stackless wide BVH forest AABB/frustum query and GPU compaction implemented. GPU-native build/refit, quantized/SIMD layout, structural facade updates, temporal visibility and engine-wide migration pending. Stage 6: compact root-local quantized wide BVH and SIMD presentation reference.",
       "evidence": []
     },
     "architecture": {
