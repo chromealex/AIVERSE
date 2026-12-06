@@ -3,6 +3,7 @@
 // VSM lighting sampling or performance claim.
 #include "engine/render/Renderer3D.h"
 #include "engine/render/GeometryScene.h"
+#include "engine/world/TerraWeaveTerrainRuntime.h"
 #if defined(AIVERSE_SUN_VSM_TEST_STRATA)
 #include "engine/render/StrataModelAdapter.h"
 #endif
@@ -35,6 +36,9 @@ struct Fixture {
     Prisma prisma;
     std::unique_ptr<Model> model,maskModel;
     std::unique_ptr<GeometryScene> residentScene;
+    std::unique_ptr<terraweave::EarthworksLayer> terrainEarth;
+    std::unique_ptr<terraweave::TerrainMutationCoordinator> terrain;
+    world::SpatialWorld terrainSpatial;
     gfx::TextureHandle maskTexture{};
     Mesh floor{};
     gfx::PassDesc output;
@@ -357,6 +361,72 @@ struct Fixture {
         settle(2);
     }
 #endif
+    void mutableTerrainSources(){
+        using namespace aiverse::terraweave;
+        complete();
+        terrainEarth=std::make_unique<EarthworksLayer>(100,[](int64_t,int64_t){return int32_t(0);});
+        terrain=std::make_unique<TerrainMutationCoordinator>(*terrainEarth,16,3);
+        const std::vector<world::Cell> expected{{0,0,0},{2,0,0}};
+        const auto ids=[](world::Cell c){return uint32_t(1000+c.x*100);};
+        auto publish=[&](size_t budget){
+            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+            struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
+            return terrain->publishVisible(gpu,terrainSpatial,expected,budget,ids);
+        };
+        AIVERSE_TEST_CHECK(publish(1)==1);complete();
+        SunVsmEnvelopeBuilder partial;
+        AIVERSE_TEST_CHECK(!terrain->appendSunVsmResidentBounds(partial,expected));
+        AIVERSE_TEST_CHECK(publish(2)==1);complete();
+        SunVsmEnvelopeBuilder full;SunVsmWorldBounds actual;
+        const SunVsmWorldBounds stableBounds{{-1,-8,-1},{49,8,17}};
+        AIVERSE_TEST_CHECK(terrain->appendSunVsmResidentBounds(full,expected)&&full.finish(actual)&&
+            sunVsmContainsBounds(stableBounds,actual));
+        const auto oldFirst=terrain->clipmapResident(expected[0])->sunVsmPublicationGeneration();
+        const auto oldSecond=terrain->clipmapResident(expected[1])->sunVsmPublicationGeneration();
+        AIVERSE_TEST_CHECK(oldFirst&&oldSecond&&oldFirst!=oldSecond);
+        const auto savedCamera=camera;camera.target={8,0,8};
+        auto draw=[&](uint64_t publication){
+            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+            struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
+            renderer.beginScene(camera,W,H);
+            AIVERSE_TEST_CHECK(renderer.setSunVsmSourceBounds(stableBounds.lo,stableBounds.hi));
+            AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(2));
+            terrain->drawSunVsmFinite(renderer,expected,publication);
+            renderer.render(output,&prisma);
+            const auto stats=renderer.sunVsmCasterPages()->stats();
+            renderer.resolvePrisma();gpu.endPass();
+            AIVERSE_TEST_CHECK(gpu.gpuHealthy());return stats;
+        };
+        bool ready=false;
+        for(int i=0;i<60;++i){
+            const auto s=draw(terrain->sunVsmPresentationRevision());complete();
+            AIVERSE_TEST_CHECK(s.roster.complete&&s.roster.casters==2&&s.roster.staticCasters==2);
+            if(s.sampleBindingReady&&s.depth.residentPages>0&&s.depth.pendingPages==0&&
+               s.depth.requestMisses==0&&s.depth.pagesRendered==0){ready=true;break;}
+        }
+        AIVERSE_TEST_CHECK(ready);
+        const auto before=terrain->sunVsmPresentationRevision();
+        EarthworkBrush brush;brush.centerXcm=800;brush.centerZcm=800;brush.radiusCm=200;brush.depthCm=100;
+        AIVERSE_TEST_CHECK(!terrain->excavate(brush,1).earth.vertices.empty());
+        SunVsmEnvelopeBuilder pending;
+        AIVERSE_TEST_CHECK(!terrain->appendSunVsmResidentBounds(pending,expected));
+        // Complete the replacement at this owner barrier before the next
+        // rendered frame. The unchanged tile must keep its exact identity.
+        AIVERSE_TEST_CHECK(publish(2)==1);complete();
+        AIVERSE_TEST_CHECK(terrain->sunVsmPresentationRevision()!=before&&
+            terrain->clipmapResident(expected[0])->sunVsmPublicationGeneration()!=oldFirst&&
+            terrain->clipmapResident(expected[1])->sunVsmPublicationGeneration()==oldSecond);
+        const auto edited=draw(terrain->sunVsmPresentationRevision());complete();
+        AIVERSE_TEST_CHECK(edited.roster.complete&&!edited.roster.fullInvalidation&&
+            edited.roster.unchanged==1&&edited.roster.added==1&&edited.roster.removed==1&&
+            edited.roster.staticDirtyRegions==2&&edited.roster.dynamicDirtyRegions==0);
+        const auto refused=draw(before);complete();
+        AIVERSE_TEST_CHECK(!refused.roster.complete&&!refused.sampleBindingReady&&
+            refused.roster.refusal==SunVsmCasterRefusal::Incomplete);
+        const auto recovered=draw(terrain->sunVsmPresentationRevision());complete();
+        AIVERSE_TEST_CHECK(recovered.roster.complete&&recovered.roster.fullInvalidation);
+        camera=savedCamera;
+    }
     void budgetPolicy(bool split){
         if(split&&gpu.maxFragmentTextureSlots()<=kSunVsmDynamicTableSlot)return;
         settle(2,false,false,0,split);
@@ -506,6 +576,7 @@ struct Fixture {
 #if defined(AIVERSE_SUN_VSM_TEST_STRATA)
         residentStrataSources();
 #endif
+        mutableTerrainSources();
         std::printf("PASS Renderer3D VSM caster pages %s: static=%zu, moved=%zu, removed=%zu, resident=%zu\n",
             gpu.info().name.c_str(),stable.roster.staticCasters,moved.roster.dirtyRegions,
             removed.roster.dirtyRegions,recovered.depth.residentPages);
@@ -515,6 +586,7 @@ struct Fixture {
         if(residentScene&&rendererReady)residentScene->detachRenderer(renderer);
         if(rendererReady)renderer.shutdown();
         if(residentScene)residentScene->shutdown(gpu);
+        if(terrain)terrain->shutdown(gpu,terrainSpatial);
         if(prismaReady)prisma.shutdown();
         if(model)releaseModel(gpu,*model);
         if(maskModel)releaseModel(gpu,*maskModel);
