@@ -1,7 +1,7 @@
 // Reference finite-world rigid caster producer for the existing sun VSM
 // depth atlas. No camera-dependent shadow LOD or frustum-culling input.
-// The host must certify COMPLETE source submission and stable GPU geometry
-// revisions. This stage is diagnostic only; it does not sample VSM in lighting.
+// The host must certify COMPLETE source submission, stable GPU geometry
+// revisions and (opt-in) masked texture generations. No default activation.
 #pragma once
 #include "SunShadowProjection.h"
 #include "SunShadowDepthAtlas.h"
@@ -58,9 +58,14 @@ struct SunVsmCasterDraw {
         return std::tie(vertex.id,index.id,firstIndex,indexCount,baseVertex,
             geometryRevision,materialRevision,instance,node,primitive,layout,
             doubleSided,staticCaster,alphaEpoch,alphaBase.id,alphaCoverage.id,
-            alphaU2,world,worldBox);
+            world,worldBox);
     }
-    bool operator<(const SunVsmCasterDraw& b)const{return key()<b.key();}
+    bool operator<(const SunVsmCasterDraw& b)const{
+        const auto order=key()<=>b.key();
+        if(order<0)return true;
+        if(order>0)return false;
+        return alphaEpoch&&alphaU2<b.alphaU2;
+    }
     bool valid()const {
         if(!vertex.valid()||!index.valid()||!indexCount||indexCount%3||
            uint64_t(firstIndex)+indexCount>std::numeric_limits<uint32_t>::max()||
