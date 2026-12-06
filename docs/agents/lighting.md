@@ -276,3 +276,7 @@ docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
 
 - `engine/render/SunShadowClipmap.h` defines the stable signed sun-space lattice, toroidal clip windows, receiver footprint selection and a render-produced page adapter over the existing `gfx::VirtualTexturePageCache`. Clip levels use VT logical layers, not mip ancestors; immutable feedback windows preserve absolute addressing. Caster invalidation accepts old/new light-plane bounds. Pending stale writes cannot publish or be recycled before completion.
 - Stage 1 is CPU source only; renderer, depth atlas, shader sampling and game settings are not wired. No GPU ordering/quality/performance evidence yet. Preserve the existing slope bound and fallback. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-01.md`.
+
+### Virtual sun shadow maps — stage 02 (2026-12-06)
+
+Source commit `8d8ae38e170b84e9fc802f82bfe0b23e9fc305c4`: shared `SunShadowCascadeSettings.h` parser, game/player conventional cascade authoring and renderbench reuse. Map keys override project lighting individually. Low/Off skip far rendering/sampling; explicit radius zero retires the target. Metal/Vulkan support requires the existing fragment texture binding. No shader fork, no runtime VSM activation yet. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-02.md`. Compilation and captures NOT RUN.

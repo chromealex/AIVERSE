@@ -240,3 +240,7 @@ Not run: an older Xcode that still accepts 11.0, the `ios` preset, Linux, Window
 ## Virtual sun shadow maps — 2026-12-06
 
 Implementation `9cda75ab05017093f07f6a8bb8a191fdbdc8cf16` registers `sun_vsm_clipmap` (default target `aiverse_sun_vsm_clipmap_test`) in the ordinary CTest list so the unified runner can discover it. The fixture exercises CPU clipmap addresses, shared VT feedback/table/cache, budget and invalidation. Build and CTest **NOT RUN**; Mac merged-tree quick gate remains mandatory. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-01.md`.
+
+### Virtual sun shadow maps — stage 02 (2026-12-06)
+
+`sun_shadow_cascade_settings` CTest registered (label Render;Lighting;VSM) at `8d8ae38e170b84e9fc802f82bfe0b23e9fc305c4`. Verifies conventional cascade authoring defaults, map override and validation; `sun_vsm_clipmap` remains stage 01's CPU residency test. Both NOT RUN in this session; no merged-tree quick gate evidence. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-02.md`.

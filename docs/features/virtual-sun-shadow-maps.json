@@ -105,7 +105,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Initial delivery record and stage 1 handoff committed; stage 2 handoff follows source commit. Complete feature evidence pending.",
+      "note": "Initial delivery record and separate stage 1/2 handoffs committed; full feature evidence pending.",
       "evidence": []
     },
     "documentation": {
