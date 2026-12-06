@@ -72,7 +72,7 @@
     },
     {
       "id": "spatial",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "layer": "simulation",
       "status": "cpp-foundation",
       "source": "libraries/include/aiverselib/algorithms/Spatial.h",
@@ -86,6 +86,7 @@
       "packageDependencies": [],
       "dependencies": [
         "libraries/include/aiverselib/algorithms/Bvh.h",
+        "libraries/include/aiverselib/algorithms/AdaptiveSpatial.h",
         "libraries/include/aiverselib/algorithms/SpatialTree.h",
         "skills/core/aiverse-spatial/SKILL.md"
       ]
