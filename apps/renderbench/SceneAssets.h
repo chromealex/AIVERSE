@@ -9,6 +9,7 @@
 #include "FocusRibbons.h"
 #include "ModelInstances.h"
 #include "engine/render/SunShadowRigidPose.h"
+#include "engine/render/VirtualShadowHostSettings.h"
 #include <optional>
 #include "engine/render/MeshOcclusionCache.h"
 #include <chrono>
@@ -255,6 +256,7 @@ struct SceneAssets {
                 throw std::runtime_error("recipe point light out of range");
             auto srgb=[](float value){return value<=.0031308f?12.92f*value:1.055f*std::pow(value,1.0f/2.4f)-.055f;};
             light.color={srgb(color.x),srgb(color.y),srgb(color.z)};light.key=uint32_t(lights.size()+1);
+            light.shadowMode=parseShadowVisibilityMode(entry.getStr("shadowMode","auto"));
             // Optional per-light baked shadow resolution: wide lights whose shadows fall on far walls need more.
             const double shadowResolution=entry["shadowResolution"].toDouble(0);
             if(shadowResolution!=0&&(!std::isfinite(shadowResolution)||shadowResolution<16||shadowResolution>256||std::floor(shadowResolution)!=shadowResolution))
