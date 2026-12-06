@@ -4,6 +4,7 @@
 #include "engine/render/VirtualShadowVisibilityProvider.h"
 #include "engine/render/LumaWeaveShadowGpuPacket.h"
 #include "engine/render/LumaWeaveShadowKernel.h"
+#include "engine/render/VirtualShadowHostSettings.h"
 #include "engine/fx/FxLumaBridge.h"
 #include "tests/AlwaysCheck.h"
 #include <algorithm>
@@ -16,6 +17,17 @@ using namespace aiverse::render;
 static bool near(float a,float b,float eps=.0005f){return std::abs(a-b)<eps;}
 
 int main() {
+    {
+        const auto defaults=localShadowHostPolicy({});
+        AIVERSE_TEST_CHECK(defaults.mode==ShadowVisibilityMode::RayTraced&&!defaults.certified);
+        const auto configured=localShadowHostPolicy(aiverse::Json::parse(R"({"mode":"hybrid","certified":true,"faceBudget":12,"pageJobs":0})"));
+        AIVERSE_TEST_CHECK(configured.admitted()&&configured.faceBudget==12&&configured.pageJobs==0);
+        LumaLight off;off.key=1;off.shadowMode=ShadowVisibilityMode::Off;off.castsShadows=true;
+        const auto gpu=packLumaGpuLight(off);
+        AIVERSE_TEST_CHECK(gpu.settings.z==0&&sizeof(gpu)==80);
+        off.shadowMode=ShadowVisibilityMode::RayTraced;
+        AIVERSE_TEST_CHECK(packLumaGpuLight(off).settings.z==1);
+    }
     // All four variants must contain both exact and stochastic lookup
     // anchors. A changed upstream shader must refuse generation, not
     // silently compile a ray-only kernel with a mismatched ABI.
