@@ -2,6 +2,7 @@
 // tiles. No alternate allocator, fake GPU or native backend-specific raster.
 #include "engine/render/SunShadowDepthAtlas.h"
 #include "engine/render/VirtualShadowLocalRaster.h"
+#include "engine/render/VirtualShadowLocalSamplingShaders.h"
 #include "engine/render/SunShadowSamplingShaders.h"
 #if defined(AIVERSE_SUN_VSM_TEST_VULKAN)
 #include "engine/gfx/vulkan/Vulkan.h"
@@ -37,6 +38,8 @@ struct Fixture {
     LocalShadowRasterBank localBank;
     ShaderHandle localShader{};
     PipelineHandle localPipeline{};
+    ShaderHandle localProbeShader{};
+    PipelineHandle localProbePipeline{};
     std::array<BufferHandle,2> localVertices{};
     ShaderHandle shader;
     PipelineHandle pipeline;
@@ -300,6 +303,47 @@ vertex float4 vs_main(In v [[stage_in]],constant float4x4& vp [[buffer(1)]]) {
         pipe.attrCount=1;pipe.stride=3*sizeof(float);pipe.depthOnly=true;
         pipe.colorWrite=false;pipe.cull=CullMode::None;
         localPipeline=gpu.createPipeline(pipe);AIVERSE_TEST_CHECK(localPipeline.valid());
+        // Compile the actual shared receiver helper in the native backend.
+        const std::string probeFS=std::string(local_vsm_sampling_shader::glslStruct)+R"(
+layout(std140) uniform U0 {LocalVsmSampleU params;};
+uniform highp sampler2D tex0;
+uniform highp sampler2DArray tex1;
+in vec2 screen;
+layout(location=0) out vec4 result;
+)"+local_vsm_sampling_shader::glslHelpers()+R"(
+void main(){
+    int i=int(floor(screen.x*8.0))%4;
+    vec3 world=i==0?vec3(.0078125,.0078125,-1.0):
+        i==1?vec3(.0234375,.0234375,-3.0):
+        i==2?vec3(.6,.6,-3.0):vec3(0,0,1);
+    float v=localVsmVisibility(params,world,0.0,tex0,tex1);
+    result=vec4(vec3(v>=0.0?v:.125),1.0);
+}
+)";
+        const std::string probeMSL=std::string("#include <metal_stdlib>\nusing namespace metal;\n")+
+            local_vsm_sampling_shader::metalStruct+local_vsm_sampling_shader::metalHelpers()+R"(
+struct In{float2 p [[attribute(0)]];};
+struct Out{float4 pos [[position]];float2 screen;};
+vertex Out vs_main(In v [[stage_in]]){Out o;o.pos=float4(v.p,0,1);o.screen=v.p*.5+.5;return o;}
+fragment float4 fs_main(Out in [[stage_in]],constant LocalVsmSampleU& params [[buffer(1)]],
+    depth2d<float> tex0 [[texture(0)]],texture2d_array<float,access::read> tex1 [[texture(1)]]){
+    int i=int(floor(in.screen.x*8.0))%4;
+    float3 world=i==0?float3(.0078125,.0078125,-1.0):
+        i==1?float3(.0234375,.0234375,-3.0):
+        i==2?float3(.6,.6,-3.0):float3(0,0,1);
+    float v=localVsmVisibility(params,world,0.0,tex0,tex1);
+    return float4(float3(v>=0.0?v:.125),1.0);
+}
+)";
+        ShaderDesc probe;probe.glslVertex=
+            "layout(location=0) in vec2 a_pos;out vec2 screen;void main(){screen=a_pos*.5+.5;gl_Position=vec4(a_pos,0,1);}";
+        probe.glslFragment=probeFS.c_str();probe.msl=probeMSL.c_str();
+        probe.uniformSlots=1;probe.textureSlots=2;probe.requireLinkedProgram=true;probe.label="local VSM PCF probe";
+        localProbeShader=gpu.createShader(probe);AIVERSE_TEST_CHECK(localProbeShader.valid());
+        PipelineDesc pp;pp.shader=localProbeShader;pp.attrs[0]={0,VertexFormat::Float2,0};
+        pp.attrCount=1;pp.stride=2*sizeof(float);pp.cull=CullMode::None;
+        pp.depthTest=pp.depthWrite=false;
+        localProbePipeline=gpu.createPipeline(pp);AIVERSE_TEST_CHECK(localProbePipeline.valid());
         LocalShadowProjectionSet set;
         set.frame.maps[0]={101,1,1,VirtualShadowLightKind::Spot,0};
         set.frame.maps[1]={102,1,1,VirtualShadowLightKind::Point,5};
@@ -345,6 +389,7 @@ vertex float4 vs_main(In v [[stage_in]],constant float4x4& vp [[buffer(1)]]) {
             std::vector<uint8_t> depth;
         };
         auto capture=std::make_shared<Readback>();
+        auto receiverCapture=std::make_shared<Readback>();
         bool settled=false;
         for(int i=0;i<32&&!settled;++i){
             AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
@@ -358,17 +403,40 @@ vertex float4 vs_main(In v [[stage_in]],constant float4x4& vp [[buffer(1)]]) {
                         capture->failed=w!=W||h!=H||bytes.size()!=size_t(W)*H*sizeof(float);
                         capture->depth=std::move(bytes);capture->done=true;
                     }));
+                    LocalShadowSampleUniforms u;
+                    AIVERSE_TEST_CHECK(localShadowPackSampling(binding,set,101,1,gpu.gpuSubmissionFence(),u));
+                    RenderTargetPassDesc pass;pass.colorCount=1;pass.colors[0].texture=probeColor;
+                    pass.depth.texture=probeDepth;pass.requireLinkedPrograms=true;
+                    AIVERSE_TEST_CHECK(gpu.beginRenderTargets(pass));
+                    {
+                        struct EndPass{Device& d;~EndPass(){d.endPass();}} endPass{gpu};
+                        gpu.setViewport({0,0,8,1});gpu.setScissor({});
+                        AIVERSE_TEST_CHECK(gpu.setPipelineChecked(localProbePipeline));
+                        gpu.setTexture(0,binding.atlas);gpu.setTexture(1,binding.table);
+                        gpu.setUniforms(0,&u,sizeof(u));gpu.setVertexBuffer(probeVB);gpu.setIndexBuffer(indices);
+                        AIVERSE_TEST_CHECK(gpu.drawIndexedChecked(3,0,0,1,true));
+                    }
+                    AIVERSE_TEST_CHECK(gpu.readTextureAsync(probeColor,{},[receiverCapture](TextureReadbackResult image){
+                        receiverCapture->failed=image.width!=8||image.height!=1||
+                            image.format!=PixelFormat::RGBA8||image.pixels.size()!=32;
+                        receiverCapture->depth=std::move(image.pixels);receiverCapture->done=true;
+                    }));
                     settled=true;
                 }
             }
             AIVERSE_TEST_CHECK(gpu.waitForResourceIdle());
         }
         AIVERSE_TEST_CHECK(settled&&drawCalls==2);
-        for(int i=0;i<16&&!capture->done;++i){
+        for(int i=0;i<16&&(!capture->done||!receiverCapture->done);++i){
             AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());gpu.endFrame();
             AIVERSE_TEST_CHECK(gpu.waitForResourceIdle());
         }
-        AIVERSE_TEST_CHECK(capture->done&&!capture->failed);
+        AIVERSE_TEST_CHECK(capture->done&&!capture->failed&&receiverCapture->done&&!receiverCapture->failed);
+        const int expectedProbe[]={255,0,32,32};
+        for(int i=0;i<8;++i){
+            for(int c=0;c<3;++c)AIVERSE_TEST_CHECK(std::abs(int(receiverCapture->depth[size_t(i)*4+c])-expectedProbe[i%4])<=1);
+            AIVERSE_TEST_CHECK(receiverCapture->depth[size_t(i)*4+3]==255);
+        }
         std::array<float,2> actual{{at(capture->depth,64,64),at(capture->depth,192,64)}};
         std::sort(actual.begin(),actual.end());std::sort(expected.begin(),expected.end());
         for(size_t i=0;i<2;++i)AIVERSE_TEST_CHECK(std::abs(actual[i]-expected[i])<.0005f);
@@ -437,6 +505,8 @@ vertex float4 vs_main(In v [[stage_in]],constant float4x4& vp [[buffer(1)]]) {
         for(auto v:localVertices)if(v.valid())gpu.destroyBuffer(v);
         if(localPipeline.valid())gpu.destroyPipeline(localPipeline);
         if(localShader.valid())gpu.destroyShader(localShader);
+        if(localProbePipeline.valid())gpu.destroyPipeline(localProbePipeline);
+        if(localProbeShader.valid())gpu.destroyShader(localProbeShader);
         for(auto v:vertices)if(v.valid())gpu.destroyBuffer(v);
         if(indices.valid())gpu.destroyBuffer(indices);
         if(pipeline.valid())gpu.destroyPipeline(pipeline);
