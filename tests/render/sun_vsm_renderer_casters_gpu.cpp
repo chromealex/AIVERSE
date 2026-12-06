@@ -415,6 +415,17 @@ struct Fixture {
         AIVERSE_TEST_CHECK(terrain->sunVsmManifestHeightSamples()==0);
         AIVERSE_TEST_CHECK(terrain->buildSunVsmStreamManifest(authored,generated,generatedSoil));
 
+        TerrainMutationCoordinator::SunVsmStreamCertificate certificate;
+        SunVsmEnvelopeBuilder certificateProof;
+        AIVERSE_TEST_CHECK(terrain->prepareSunVsmStreamCertificate(authored,certificateProof,certificate));
+        AIVERSE_TEST_CHECK(certificate.cellCount()==2&&
+            terrain->sunVsmStreamCertificateCurrent(authored,certificate));
+        AIVERSE_TEST_CHECK(!terrain->sunVsmStreamCertificateCurrent(authored,certificate,{100,0,0}));
+        const std::vector<world::Cell> changedOccupancy{{0,0,0},{3,0,0}};
+        authored.restore(changedOccupancy);
+        AIVERSE_TEST_CHECK(!terrain->sunVsmStreamCertificateCurrent(authored,certificate));
+        authored.restore(expected);
+        AIVERSE_TEST_CHECK(terrain->sunVsmStreamCertificateCurrent(authored,certificate));
         SunVsmEnvelopeBuilder generatedProof;
         AIVERSE_TEST_CHECK(terrain->appendSunVsmStreamedBounds(generatedProof,generated,generatedSoil));
         using StreamCell=TerrainMutationCoordinator::SunVsmStreamCell;
@@ -464,6 +475,7 @@ struct Fixture {
         AIVERSE_TEST_CHECK(terrain->sunVsmPresentationRevision()!=before&&
             terrain->clipmapResident(expected[0])->sunVsmPublicationGeneration()!=oldFirst&&
             terrain->clipmapResident(expected[1])->sunVsmPublicationGeneration()==oldSecond);
+        AIVERSE_TEST_CHECK(!terrain->sunVsmStreamCertificateCurrent(authored,certificate));
         SunVsmEnvelopeBuilder staleManifest;
         AIVERSE_TEST_CHECK(!terrain->appendSunVsmStreamedBounds(staleManifest,generated,generatedSoil));
         AIVERSE_TEST_CHECK(terrain->buildSunVsmStreamManifest(authored,generated,generatedSoil));
