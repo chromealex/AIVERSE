@@ -294,3 +294,7 @@ The development-only `Renderer3D::requestSunVsmLighting(certifiedWorldEpoch)` us
 ### VSM bounded PCF page translation (stage 09)
 
 The native reference filter caches up to four page translations per attempt; individual positive-weight taps still read actual depth and any required missing page rejects the whole level. Do not equate this static fetch bound with GPU timing. Conventional filtering is still evaluated first. Very large absolute texel coordinates fall back rather than risking inaccurate addressing. See stage 09 handoff; tests NOT RUN.
+
+### VSM certified rigid alpha casters (stage 10)
+
+Optional second argument `certifiedAlphaEpoch` to the native reference request enables rigid masked model casters only under complete world submission and stable texture contents/samplers/lifetime. Zero remains conservative whole-view refusal for masked sources. Advance the certificate for untracked/in-place updates, including R8 coverage; handle and live material U2 edits are separately tracked. Ordinary phase-0 alpha shadow shader and UV/cutoff pack are reused; masked colour receivers remain conventional. No production setting or default activation. Tests NOT RUN; see stage 10 handoff.
