@@ -1295,7 +1295,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                         quality_.materials(), double(quality_.resolutionScale()), double(quality_.windowMeanMs()), double(quality_.bestFrameMs()),
                         quality_.hasStepGain() ? double(quality_.lastStepGainPct()) : 0.0);
             std::fflush(stdout);
-            // post effects follow: one tier down per applied governor step (back up with it), but keep the cheap look (low)
+            // post effects follow non-VSM quality steps (back up with them), but keep the cheap look (low)
             if (!hostPostQuality_ && prismaBase_ != render::PrismaQuality::Off)
                 prisma_->setQuality(render::PrismaQuality(std::max(1, int(prismaBase_) - quality_.netNonVsmStepsDown())));
         }
