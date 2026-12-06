@@ -1178,6 +1178,17 @@ void Renderer3D::renderSunVsmCasterPages() {
     }
     if(!shadowPipe_.valid()||!sunVsmRigidModelPipes_[0].valid()||!sunVsmRigidModelPipes_[1].valid())
         roster.refuse(SunVsmCasterRefusal::Pipeline);
+    // Even when every requested page is already resident, validate the
+    // current certified coverage handles before exposing the old depth.
+    for(const auto& record:roster.draws()){
+        if(!record.alphaEpoch)continue;
+        gfx::TextureInfo info{};
+        if(record.alphaEpoch!=sunVsmAlphaEpoch_||!dev_->textureInfo(record.alphaBase,info)||
+           info.sampleCount!=1||(record.alphaCoverage.valid()&&
+           (!dev_->textureInfo(record.alphaCoverage,info)||info.sampleCount!=1))){
+            roster.refuse(SunVsmCasterRefusal::UnsupportedMaterial);break;
+        }
+    }
     if(!(diagnosticModelPassMask_&1u))roster.refuse(SunVsmCasterRefusal::Incomplete);
     const auto& feedback=*sunVsmReceiverFeedback_;
     sunVsmCasterPages_->update(*dev_,feedback.projection(),feedback.frame(),
