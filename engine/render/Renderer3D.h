@@ -80,6 +80,8 @@ namespace macro { struct TileReplayContext; struct TileModelUniforms; struct Sur
 namespace rt { struct RtDrawObject; class RtSceneTables; }
 class Renderer3D;
 class SunShadowReceiverFeedback;
+class VirtualShadowLightRegistry;
+class LocalShadowReceiverFeedback;
 class SunVsmCasterPages;
 namespace hybrid { struct HybridAoGeometrySnapshot; struct HybridAoGpuGeometrySnapshot;
     struct HybridAoAutomaticCaptureSettings; struct HybridAoAutomaticCaptureStats; class HybridAoRendererCapture; }
@@ -734,6 +736,14 @@ public:
     // activate virtual shading, allocate a depth atlas or certify casters.
     void requestSunVsmReceiverFeedback(uint64_t worldEpoch) { sunVsmFeedbackEpoch_=worldEpoch; }
     const SunShadowReceiverFeedback* sunVsmReceiverFeedback() const { return sunVsmReceiverFeedback_.get(); }
+    // Explicit primary-view local VSM discovery. Actual submitted opt-in
+    // lights are registered automatically at render; conventional lighting
+    // is unchanged until the local depth/receiver consumer is admitted.
+    void requestLocalVsmReceiverFeedback(uint64_t worldEpoch,size_t faceBudget=16){
+        localVsmFeedbackEpoch_=worldEpoch;localVsmFaceBudget_=std::min(faceBudget,size_t(16));
+    }
+    const VirtualShadowLightRegistry* localVsmLightRegistry()const{return localVsmRegistry_.get();}
+    const LocalShadowReceiverFeedback* localVsmReceiverFeedback()const{return localVsmFeedback_.get();}
     // Diagnostic finite-world caster route. Call BEFORE drawModel/drawMesh,
     // after beginScene and setting explicit complete world shadow bounds.
     // The host certifies every relevant offscreen caster is submitted and
@@ -2841,6 +2851,11 @@ private:
     bool sceneSelectionOutline_ = false, selectionMaskPass_ = false;
 
     std::shared_ptr<SunShadowReceiverFeedback> sunVsmReceiverFeedback_;
+    std::shared_ptr<VirtualShadowLightRegistry> localVsmRegistry_;
+    std::shared_ptr<LocalShadowReceiverFeedback> localVsmFeedback_;
+    uint64_t localVsmFeedbackEpoch_=0;
+    size_t localVsmFaceBudget_=16;
+    bool localVsmFeedbackPrepared_=false;
     ShadowBoundsState sunVsmSourceBounds_{};
     uint64_t sunVsmFeedbackEpoch_=0;
     bool sunVsmFeedbackPrepared_=false;
