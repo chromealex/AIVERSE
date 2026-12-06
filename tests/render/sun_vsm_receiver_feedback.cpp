@@ -7,6 +7,27 @@
 using namespace aiverse::render;
 using namespace aiverse::gfx;
 namespace {
+void envelope() {
+    SunVsmEnvelopeBuilder b;
+    SunVsmWorldBounds out;
+    AIVERSE_TEST_CHECK(!b.finish(out));
+    const SunVsmWorldBounds local{{-1,-2,-3},{1,2,3}};
+    AIVERSE_TEST_CHECK(b.append(local)&&b.append(local,mat4::translate({20,4,-10})*
+        mat4::scale({-2,1,1})));
+    AIVERSE_TEST_CHECK(b.count()==2&&b.finish(out)&&out.lo.x<=-1&&out.lo.z<=-13&&
+        out.hi.x>=22&&out.hi.y>=6&&out.hi.z>=3&&out.lo.x>-1.02f&&out.hi.x<22.02f);
+    const auto saved=out;
+    AIVERSE_TEST_CHECK(!b.append(local,mat4::translate({9000,0,0}))&&!b.finish(out));
+    AIVERSE_TEST_CHECK(out.lo.x==saved.lo.x&&out.hi.x==saved.hi.x&&!b.append(local));
+    SunVsmEnvelopeBuilder affine;
+    mat4 invalid;invalid.m[3]=.1f;
+    AIVERSE_TEST_CHECK(!affine.append(local,invalid)&&!affine.finish(out));
+    SunVsmEnvelopeBuilder malformed;
+    AIVERSE_TEST_CHECK(!malformed.append({{1,0,0},{0,1,1}})&&!malformed.finish(out));
+    SunVsmEnvelopeBuilder bounded;
+    for(size_t i=0;i<65536;++i)AIVERSE_TEST_CHECK(bounded.append(local));
+    AIVERSE_TEST_CHECK(!bounded.append(local)&&!bounded.finish(out));
+}
 void projection() {
     SunVsmProjectionTracker tracker;
     const SunVsmWorldBounds bounds{{-250,-10,-150},{250,60,150}};
@@ -109,7 +130,7 @@ void receiver() {
 }
 }
 int main(){
-    try{projection();receiver();}
+    try{envelope();projection();receiver();}
     catch(const std::exception& e){std::fprintf(stderr,"Sun VSM receiver feedback: %s\n",e.what());return 1;}
     std::puts("Sun VSM stable projection and receiver selection contract OK");return 0;
 }
