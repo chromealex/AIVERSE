@@ -14,6 +14,17 @@
 namespace aiverse::render {
 inline constexpr int kVirtualShadowPageTexels=128;
 inline constexpr int kVirtualShadowMaxPhysicalPages=4096;
+// Fixed per-renderer reservation policy; split directional can hold two
+// persistent pools simultaneously. Actual GPU bytes are additionally
+// charged to the existing device allocation budget by each atlas.
+struct VirtualShadowPoolBudget {
+    int total=2304,directionalPerDomain=1024,local=256;
+    bool valid()const noexcept{
+        return total>0&&total<=kVirtualShadowMaxPhysicalPages&&
+            directionalPerDomain>0&&local>0&&
+            int64_t(directionalPerDomain)*2+local<=total;
+    }
+};
 inline constexpr size_t kVirtualShadowMaxRequests=65536;
 inline constexpr size_t kVirtualShadowMaxExcludedBounds=256;
 
