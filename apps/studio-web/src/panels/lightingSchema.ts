@@ -8,14 +8,14 @@ export interface LightEntry {
   pattern?: string; rate?: number; flicker?: number;
   angle?: number; pitch?: number; yaw?: number; sweep?: number; sweepSpeed?: number;
   x?: number; z?: number; height?: number; radius?: number; intensity?: number;
-  name?: string; type?: string; nightOnly?: boolean; electric?: boolean; bake?: string;
+  name?: string; type?: string; nightOnly?: boolean; electric?: boolean; bake?: string; shadowMode?: 'auto'|'vsm'|'rayTraced'|'hybrid'|'off';
 }
 export interface LightingState {
   lighting: (Partial<Record<LightingScalarKey, number>> & {preset?:string; sunVsmMode?:SunVsmMode}) | null;
   lights: LightEntry[];
 }
 export const LIGHTING_KEYS: readonly LightingScalarKey[] = ['time', 'dayLength', 'nightLevel', 'clouds', 'storm', 'sunVsmPageJobs'];
-export const LIGHT_EDITABLE_KEYS = ['name','type','x','z','height','radius','intensity','halo','flicker','pattern','rate','angle','pitch','yaw','sweep','sweepSpeed','nightOnly','electric','bake'] as const;
+export const LIGHT_EDITABLE_KEYS = ['name','type','x','z','height','radius','intensity','halo','flicker','pattern','rate','angle','pitch','yaw','sweep','sweepSpeed','nightOnly','electric','bake','shadowMode'] as const;
 export type LightEditableKey = typeof LIGHT_EDITABLE_KEYS[number];
 
 export function lightingProperties(state: LightingState): FieldDescriptor[] {
@@ -40,6 +40,10 @@ export function lightProperties(light: LightEntry): FieldDescriptor[] {
   const pattern = light.pattern ?? 'steady';
   const fields: FieldDescriptor[] = [
     {key:'name',label:'Name',type:'text',value:light.name ?? ''},
+    {key:'shadowMode',label:'Luma shadow mode',type:'text',value:light.shadowMode ?? 'auto',options:[
+      {label:'Scene default',value:'auto'},{label:'Virtual maps + fallback',value:'vsm'},
+      {label:'Hybrid',value:'hybrid'},{label:'Ray traced',value:'rayTraced'},{label:'Off',value:'off'}],
+      description:'Luma only; virtual maps require a certified scene and current pages.'},
     {key:'type',label:'Type',type:'text',value:light.type ?? (spot ? 'spot' : 'point'),options:[{label:'Point',value:'point'},{label:'Spot',value:'spot'}]},
     {key:'x',label:'Position X',type:'number',value:light.x ?? 0,min:-1000000,max:1000000,step:.1},
     {key:'z',label:'Position Z',type:'number',value:light.z ?? 0,min:-1000000,max:1000000,step:.1},
