@@ -732,6 +732,14 @@ public:
             } else ratioHistory_=false;
         } else ratioHistory_=false;
         directEncoded=directEncoded && encodeDirect(p,raw_,ratio_[ratioRead].valid()?ratio_[ratioRead]:raw_,uint32_t(pixels));
+        // Counter instrumentation is optional: if its encoder refuses,
+        // retry the uninstrumented hybrid variant first. Never publish
+        // counters from a partially encoded diagnostic attempt.
+        if(!directEncoded&&hybrid&&counted&&dev_->gpuHealthy()){
+            counted=false;hybridPipe=ensureVirtualShadowPipeline(shaded,false);
+            if(hybridPipe.valid())
+                directEncoded=encodeDirect(p,raw_,ratio_[ratioRead].valid()?ratio_[ratioRead]:raw_,uint32_t(pixels));
+        }
         // If a native hybrid encoder refuses the optional resources,
         // retry the ordinary full direct path while the device is healthy.
         // The second ordered dispatch overwrites every logical output pixel;
