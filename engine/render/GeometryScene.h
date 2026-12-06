@@ -25,6 +25,7 @@ class SunVsmEnvelopeBuilder;
 class GeometryScene {
 public:
     struct Stats { uint32_t instances=0, groups=0, proxies=0, submitted=0, surfaceProxiesSubmitted=0;
+        size_t sunVsmStreamingDemandRecords=0,sunVsmStreamingDemandTests=0;
         uint64_t sunVsmDiskReferenceBytes=0; // retained existing CPU index capacity
         uint32_t sunVsmOriginalInstances=0; // original source capture attempts, not GPU acceptance
         uint32_t strataSources=0, strataPrimitives=0, strataSkippedSources=0,
