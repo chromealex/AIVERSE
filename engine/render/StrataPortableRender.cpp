@@ -98,6 +98,9 @@ macro::SurfaceRayStrataPatches buildMacroClusterPatches(const Model& source,cons
 void PortableSource::prepareSunVsmLeafProof(const Model& source,const ModelAsset& asset){
     sunVsmLeafProofs_.clear();sunVsmProofSource_=nullptr;sunVsmProofAsset_=nullptr;
     sunVsmProofRevision_=0;
+    // CPU arrays must be the exact source of the forthcoming upload, not
+    // optional retained picking data from an already uploaded model.
+    if(source.vb.valid()||source.ib.valid()||!source.uploadPrepared)return;
     try{
         size_t remaining=kSunVsmMaxStrataProofIndices;
         size_t leafBudget=16384;
