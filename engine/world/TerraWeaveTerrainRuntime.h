@@ -553,14 +553,39 @@ public:
     void drawGrass(render::Renderer3D& renderer,TerrainPatchRenderOriginCm origin={})const{
         if(surfaceGroupReady())grassRhi_.draw(renderer,{origin.x,origin.y,origin.z});
     }
+    // Expected must be the full authored finite domain, NOT a list inferred
+    // from residentCells(). The host supplies a stable world envelope and
+    // certifies all other owners and resource lifetime/alpha epochs.
+    bool appendSunVsmResidentBounds(render::SunVsmEnvelopeBuilder& envelope,
+            std::span<const world::Cell> expected,TerrainPatchRenderOriginCm origin={})const{
+        if(expected.empty()||expected.size()>65536||expected.size()!=residents_.size()||
+           !pending_.empty()||!deferred_.empty()||surfaceEpoch_||!surfaceGroupReady()||
+           grassRhi_.residentPatches()!=0||!std::is_sorted(expected.begin(),expected.end())||
+           std::adjacent_find(expected.begin(),expected.end())!=expected.end())return envelope.reject();
+        size_t i=0;
+        for(const auto& [cell,patch]:residents_){
+            if(cell!=expected[i++]||cell.y!=0||patch.cell()!=cell||
+               !patch.appendSunVsmBounds(envelope,origin))return envelope.reject();
+        }
+        return true;
+    }
+    // Same committed ordinary terrain submission; certify only the exact
+    // preflight publication. Failure refuses VSM, not the normal draw.
+    void drawSunVsmFinite(render::Renderer3D& renderer,std::span<const world::Cell> expected,
+            uint64_t publication,TerrainPatchRenderOriginCm origin={})const{
+        if(renderer.wantsSunVsmCasterSources()){
+            render::SunVsmEnvelopeBuilder proof;
+            if(!publication||publication!=lumaPresentationRevision_||
+               !appendSunVsmResidentBounds(proof,expected,origin))renderer.rejectSunVsmCasterSource();
+        }
+        submitResidentTerrain(renderer,origin,true);
+    }
     // includeGrass=false only for the mixed host which already submitted it.
     void draw(render::Renderer3D& renderer,
               TerrainPatchRenderOriginCm origin={},bool includeGrass=true) const {
-        if(!surfaceGroupReady())return;
-        for(const auto& [cell,patch]:residents_){
-            (void)cell;patch.submit(renderer,origin);
-        }
-        if(includeGrass)drawGrass(renderer,origin);
+        // Generic/streamed calls do not prove complete sun-ray coverage.
+        if(renderer.wantsSunVsmCasterSources())renderer.rejectSunVsmCasterSource();
+        submitResidentTerrain(renderer,origin,includeGrass);
     }
 
     // Read-only validation for the opt-in geometry clipmap diagnostic host.
@@ -594,6 +619,7 @@ public:
               TerrainPatchRenderOriginCm origin,
               std::span<const world::Cell> suppressed,uint64_t revision,
               bool allowCertifiedSurfaceGroup=false,bool includeGrass=true)const {
+        if(renderer.wantsSunVsmCasterSources())renderer.rejectSunVsmCasterSource();
         if(!visitClipmapFallback(suppressed,revision,allowCertifiedSurfaceGroup,
                 [&](const TerrainPatchResident& patch){patch.submit(renderer,origin);return true;}))
             throw std::logic_error("TerraWeave stale clipmap presentation selection");
@@ -701,6 +727,11 @@ public:
     }
 
 private:
+    void submitResidentTerrain(render::Renderer3D& renderer,TerrainPatchRenderOriginCm origin,bool includeGrass)const{
+        if(!surfaceGroupReady())return;
+        for(const auto& [cell,patch]:residents_){(void)cell;patch.submit(renderer,origin);}
+        if(includeGrass)drawGrass(renderer,origin);
+    }
     template<class Visit>
     bool visitClipmapFallback(std::span<const world::Cell> suppressed,uint64_t revision,
             bool allowCertifiedSurfaceGroup,Visit&& visit)const{
