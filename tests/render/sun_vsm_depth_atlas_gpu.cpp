@@ -1,6 +1,7 @@
 // Real, offscreen production RHI acceptance of persistent sun VSM depth
 // tiles. No alternate allocator, fake GPU or native backend-specific raster.
 #include "engine/render/SunShadowDepthAtlas.h"
+#include "engine/render/VirtualShadowLocalRaster.h"
 #include "engine/render/SunShadowSamplingShaders.h"
 #if defined(AIVERSE_SUN_VSM_TEST_VULKAN)
 #include "engine/gfx/vulkan/Vulkan.h"
@@ -33,6 +34,10 @@ struct Fixture {
     explicit Fixture(Device& d):gpu(d){}
     Device& gpu;
     SunShadowDepthAtlas atlas;
+    LocalShadowRasterBank localBank;
+    ShaderHandle localShader{};
+    PipelineHandle localPipeline{};
+    std::array<BufferHandle,2> localVertices{};
     ShaderHandle shader;
     PipelineHandle pipeline;
     std::array<BufferHandle,3> vertices{};
@@ -272,6 +277,111 @@ fragment float4 fs_main(Out in [[stage_in]],constant SunVsmSampleU& params [[buf
         AIVERSE_TEST_CHECK(restored&&valid(entry(*restored,a)));
     }
 
+    void verifyLocalRaster(){
+        AIVERSE_TEST_CHECK(gpu.waitForResourceIdle()&&localBank.initialize(gpu,2));
+        ShaderDesc sh;
+        sh.glslVertex=R"(
+layout(location=0) in vec3 a_pos;
+layout(std140) uniform U0 {mat4 vp;};
+void main(){gl_Position=vp*vec4(a_pos,1.0);}
+)";
+        sh.glslFragment=fs;
+        sh.msl=R"(
+#include <metal_stdlib>
+using namespace metal;
+struct In{float3 p [[attribute(0)]];};
+vertex float4 vs_main(In v [[stage_in]],constant float4x4& vp [[buffer(1)]]) {
+    return vp*float4(v.p,1);
+}
+)";
+        sh.uniformSlots=1;sh.requireLinkedProgram=true;sh.label="local VSM perspective fixture";
+        localShader=gpu.createShader(sh);AIVERSE_TEST_CHECK(localShader.valid());
+        PipelineDesc pipe;pipe.shader=localShader;pipe.attrs[0]={0,VertexFormat::Float3,0};
+        pipe.attrCount=1;pipe.stride=3*sizeof(float);pipe.depthOnly=true;
+        pipe.colorWrite=false;pipe.cull=CullMode::None;
+        localPipeline=gpu.createPipeline(pipe);AIVERSE_TEST_CHECK(localPipeline.valid());
+        LocalShadowProjectionSet set;
+        set.frame.maps[0]={101,1,1,VirtualShadowLightKind::Spot,0};
+        set.frame.maps[1]={102,1,1,VirtualShadowLightKind::Point,5};
+        AIVERSE_TEST_CHECK(localShadowSpotProjection(set.frame.maps[0],{0,0,0},{0,0,-1},
+            .70710678f,.1f,20,set.projections[0]));
+        AIVERSE_TEST_CHECK(localShadowPointProjection(set.frame.maps[1],{30,0,0},.1f,20,set.projections[1]));
+        AIVERSE_TEST_CHECK(set.valid());
+        std::array<LocalShadowRequest,2> requests{{
+            {set.frame.pageAt(0,.503,.503),100},{set.frame.pageAt(1,.503,.503),90}}};
+        std::array<LocalShadowRasterCaster,2> casters{};
+        std::array<float,2> expected{};
+        for(int i=0;i<2;++i){
+            const auto& p=set.projections[size_t(i)];
+            const float distance=i?4.f:2.f;
+            const auto rect=LocalShadowPagePolicy::rasterBounds(requests[size_t(i)].page);
+            const float cx=float((rect.minX+rect.maxX)*.5),cy=float((rect.minY+rect.maxY)*.5);
+            const auto center=p.position+p.forward*distance+
+                p.right*((2*cx-1)*distance*p.halfTangent)+p.up*((2*cy-1)*distance*p.halfTangent);
+            const float radius=distance*p.halfTangent/float(kLocalShadowTiles)*.8f;
+            const std::array<float3,3> verts{{center-p.right*radius-p.up*radius,
+                center+p.right*radius-p.up*radius,center+p.up*radius}};
+            auto lo=verts[0],hi=verts[0];
+            float words[9]{};
+            for(size_t j=0;j<verts.size();++j){
+                lo=min3(lo,verts[j]);hi=max3(hi,verts[j]);
+                words[j*3]=verts[j].x;words[j*3+1]=verts[j].y;words[j*3+2]=verts[j].z;
+            }
+            casters[size_t(i)]={uint64_t(i+1),{lo,hi}};
+            localVertices[size_t(i)]=gpu.createBuffer({BufferType::Vertex,Usage::Immutable,sizeof(words),words});
+            AIVERSE_TEST_CHECK(localVertices[size_t(i)].valid());
+            float2 uv{};
+            AIVERSE_TEST_CHECK(p.receiver(center,uv,expected[size_t(i)]));
+        }
+        size_t drawCalls=0;
+        auto drawLocal=[&](Device& d,uint64_t token,const mat4& matrix){
+            if(token<1||token>2||!d.setPipelineChecked(localPipeline))return false;
+            d.setUniforms(0,matrix.m,sizeof(matrix.m));d.setVertexBuffer(localVertices[size_t(token-1)]);
+            d.setIndexBuffer(indices);++drawCalls;
+            return d.drawIndexedChecked(3,0,0,1,true);
+        };
+        struct Readback {
+            bool done=false,failed=false;
+            std::vector<uint8_t> depth;
+        };
+        auto capture=std::make_shared<Readback>();
+        bool settled=false;
+        for(int i=0;i<32&&!settled;++i){
+            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+            {
+                struct End{Device& d;~End(){d.endFrame();}} end{gpu};
+                const auto binding=localBank.update(gpu,set,requests,2,casters,{}, {},true,false,drawLocal);
+                const auto& st=localBank.depthStats();
+                AIVERSE_TEST_CHECK(st.pagesFailed==0&&st.pendingPages+st.residentPages<=2);
+                if(binding.valid()&&st.residentPages==2&&st.pendingPages==0){
+                    AIVERSE_TEST_CHECK(gpu.readDepthTextureAsync(binding.atlas,[capture](int w,int h,std::vector<uint8_t> bytes){
+                        capture->failed=w!=W||h!=H||bytes.size()!=size_t(W)*H*sizeof(float);
+                        capture->depth=std::move(bytes);capture->done=true;
+                    }));
+                    settled=true;
+                }
+            }
+            AIVERSE_TEST_CHECK(gpu.waitForResourceIdle());
+        }
+        AIVERSE_TEST_CHECK(settled&&drawCalls==2);
+        for(int i=0;i<16&&!capture->done;++i){
+            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());gpu.endFrame();
+            AIVERSE_TEST_CHECK(gpu.waitForResourceIdle());
+        }
+        AIVERSE_TEST_CHECK(capture->done&&!capture->failed);
+        std::array<float,2> actual{{at(capture->depth,64,64),at(capture->depth,192,64)}};
+        std::sort(actual.begin(),actual.end());std::sort(expected.begin(),expected.end());
+        for(size_t i=0;i<2;++i)AIVERSE_TEST_CHECK(std::abs(actual[i]-expected[i])<.0005f);
+        // Same projection identity cannot change the light matrix.
+        auto invalid=set;invalid.projections[0].position.x+=1.f;
+        AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+        {
+            struct End{Device& d;~End(){d.endFrame();}} end{gpu};
+            AIVERSE_TEST_CHECK(!localBank.update(gpu,invalid,requests,2,casters,{}, {},true,false,drawLocal).valid());
+        }
+        AIVERSE_TEST_CHECK(gpu.waitForResourceIdle());
+    }
+
     bool run() {
         const auto frame=SunVsmFrame::at(0,0,1);
         const auto a=frame.pageAt(.1,.1,0),b=frame.pageAt(1,.1,0);
@@ -313,6 +423,7 @@ fragment float4 fs_main(Out in [[stage_in]],constant SunVsmSampleU& params [[buf
         AIVERSE_TEST_CHECK(phase==Phase::Done&&!captureFailed);
         verify();
         verifyExcludedSource(frame,a,b,req,interior);
+        verifyLocalRaster();
         std::printf("PASS sun VSM native depth atlas: %s; 2 initial pages, 1 dirty page, untouched neighbour bit-identical, half-page clear at depth 1\n",
                     gpu.info().name.c_str());
         return true;
@@ -322,7 +433,10 @@ fragment float4 fs_main(Out in [[stage_in]],constant SunVsmSampleU& params [[buf
         // Do not free pending callback resources before the established
         // actual idle barrier. The fixture itself stays alive through release.
         if(!gpu.waitForResourceIdle())return false;
-        atlas.releaseAfterIdle();
+        atlas.releaseAfterIdle();localBank.releaseAfterIdle();
+        for(auto v:localVertices)if(v.valid())gpu.destroyBuffer(v);
+        if(localPipeline.valid())gpu.destroyPipeline(localPipeline);
+        if(localShader.valid())gpu.destroyShader(localShader);
         for(auto v:vertices)if(v.valid())gpu.destroyBuffer(v);
         if(indices.valid())gpu.destroyBuffer(indices);
         if(pipeline.valid())gpu.destroyPipeline(pipeline);
