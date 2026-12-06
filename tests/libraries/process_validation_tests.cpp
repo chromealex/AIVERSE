@@ -18,7 +18,7 @@ int main() {
     CHECK(randomized.jobs[2].arrival>=15 && randomized.jobs[2].arrival<=25);
     std::reverse(s.jobs.begin(),s.jobs.end());
     CHECK(validateCandidate(s,l,h)==validateCandidate(Scenario{40,{{1,1}},{{1,0,{{1,8}}},{2,10,{{1,8}}},{3,20,{{1,8}},{},100}}},l,h));
-    CHECK(algorithms::deriveSeed(l.seed,0,0)!=algorithms::deriveSeed(l.seed,0x484f4c44535256ULL,0));
+    CHECK(aiverse::lib::algorithms::deriveSeed(l.seed,0,0)!=aiverse::lib::algorithms::deriveSeed(l.seed,0x484f4c44535256ULL,0));
     std::vector<PoolChoices> choices{{1,{{1,{1,1},0},{2,{1,3},1}}}};
     l.budget=1;auto ranked=optimize(s,choices,l);
     CHECK(ranked.ranked.size()==2);

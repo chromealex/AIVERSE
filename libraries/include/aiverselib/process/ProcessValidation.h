@@ -30,6 +30,8 @@ inline void validateHoldout(const Scenario& s,const OptimizeLimits& limits,const
         throw std::invalid_argument("holdout simulation budget");
 }
 inline Scenario holdoutDemand(const Scenario& base,const HoldoutLimits& h,std::uint64_t arrivalSeed,bool peak) {
+    if (base.horizon<=0 || base.horizon>maxTime || h.arrivalJitter<0 || h.arrivalJitter>maxTime ||
+        h.peakPermille<1000 || h.peakPermille>4000) throw std::invalid_argument("holdout demand limits");
     Scenario s=base;
     Time origin=base.horizon;
     for (const auto& j:base.jobs) origin=std::min(origin,j.arrival);
