@@ -1567,7 +1567,7 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d) {
     if((d.tint.w<.99f&&!(d.flags&kDrawKeepShadow))||d.dissolve>0)return;
     const auto* m=d.model;
     if(!m||!m->vb.valid()||!m->ib.valid()||!m->geometryRevision||!m->materialRevision||
-       m->geometry||m->bspVisibility||d.vertexOverride.valid()||d.vertexOverrideCount||
+       m->geometry||m->bspVisibility||m->hasPortableImageAlias()||d.vertexOverride.valid()||d.vertexOverrideCount||
        d.baked||d.useVertexParameters||d.maxVertexOffsetMetres!=0||
        d.gpuIndexed.valid()||!d.gpuIndexedPrimitives.empty()||!d.gpuShadowPrimitives.empty()||
        d.geometry.clusters||d.geometry.shadowClusters||d.hostSelectedRigidLod||d.lodLevel>0||
@@ -1692,9 +1692,13 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d) {
 }
 
 void Renderer3D::drawModel(const ModelDraw& d) {
+    drawModelImpl(d,true);
+}
+void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
     // Opt-in source capture BEFORE wind/LOD/camera/shadow culling and
-    // packet-cache reuse. It does not change ordinary rendering.
-    if(sunVsmCasterCollecting_)captureSunVsmModel(d);
+    // packet-cache reuse. Only GeometryScene may supply the complete
+    // original source separately before submitting a portable cut.
+    if(captureVsm&&sunVsmCasterCollecting_)captureSunVsmModel(d);
     ProfileTimer timer(profiling_?&profile_.submitMs:nullptr);
     const Model* m = d.model;
     if (!m || !m->vb.valid() || m->nodes.empty()) return;
