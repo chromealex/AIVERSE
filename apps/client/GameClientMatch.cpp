@@ -273,10 +273,9 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         quality_.reset(int(r3d_->shadowQuality()), int(r3d_->lights.quality()), int(r3d_->materialQuality()));
         // resolution steps after the tiers where the platform can change the render size at run time (Android);
         // every match starts at the device's default resolution
-        // Opt-in (AIVERSE_RESOLUTION_GOVERNOR=1) until it has device evidence: the a05s-30fps branch APK with the
-        // rung on by default crashed on every launch on the Galaxy A05s (GLES and Vulkan, during map load), and a weak
-        // GPU starts at the floor tiers, so the rung was the first step the governor took.
-        static const bool resolutionRung = [] { const char* e = std::getenv("AIVERSE_RESOLUTION_GOVERNOR"); return e && *e == '1'; }();
+        // On by default; AIVERSE_RESOLUTION_GOVERNOR=0 turns it off. Galaxy A05s (09-terrain-gles-a05s, NEREID wet ocean):
+        // the governor settles at 2/3 (800x360), wet 38.7 / 38.0 fps GLES and 37.2 fps Vulkan, dry stays 1200x540 at 60 fps.
+        static const bool resolutionRung = [] { const char* e = std::getenv("AIVERSE_RESOLUTION_GOVERNOR"); return !(e && *e == '0'); }();
         quality_.setResolutionSteps(resolutionRung && platform::setRenderScaleFactor(1.0f) ?
                                     render::QualityGovernor::kResolutionLevels - 1 : 0);
     } catch (const std::exception& e) {
