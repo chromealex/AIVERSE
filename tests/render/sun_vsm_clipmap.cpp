@@ -1,5 +1,6 @@
 #include "engine/render/SunShadowClipmap.h"
 #include "engine/render/VirtualShadowLocalPages.h"
+#include "engine/render/VirtualShadowLocalProjection.h"
 #include "engine/gfx/VirtualTexturePageTable.h"
 
 #include <cstdio>
@@ -213,6 +214,59 @@ void localSharedPool(){
     require(cache.setFrame(recycled)&&!cache.resolve(b).valid()&&cache.resolve(next).valid(),
             "light lifetime is part of cache identity");
 }
+void localProjection(){
+    const VirtualShadowMapIdentity id{1,1,1,VirtualShadowLightKind::Spot,0};
+    LocalShadowProjection spot;
+    require(localShadowSpotProjection(id,{0,0,0},{0,0,-1},.70710678f,.1f,100,spot),
+        "spot perspective");
+    LocalShadowFrame frame;frame.maps[0]=id;
+    float2 uv{};float depth=0;
+    require(spot.receiver({0,0,-5},uv,depth)&&std::abs(uv.x-.5f)<1e-5f&&
+        std::abs(uv.y-.5f)<1e-5f&&depth>0&&depth<1,"spot receiver center");
+    require(!spot.receiver({0,0,5},uv,depth),"behind light refused");
+    require(!spot.receiver({20,0,-5},uv,depth),"outside cone refused");
+    require(!spot.receiver({0,0,-101},uv,depth),"outside far plane refused");
+    const auto page=frame.pageAt(0,.63,.24);
+    const auto rect=LocalShadowPagePolicy::rasterBounds(page);
+    const float u=float((rect.minX+rect.maxX)*.5),v=float((rect.minY+rect.maxY)*.5);
+    const float3 p=spot.position+spot.forward*5.f+
+        spot.right*((2*u-1)*5*spot.halfTangent)+spot.up*((2*v-1)*5*spot.halfTangent);
+    for(bool zeroToOne:{false,true}){
+        mat4 full,crop;
+        require(spot.matrix(zeroToOne,full)&&spot.pageMatrix(page,zeroToOne,crop),"page matrices");
+        const auto a=full*float4{p.x,p.y,p.z,1},b=crop*float4{p.x,p.y,p.z,1};
+        require(std::abs(b.x/b.w)<1e-4f&&std::abs(b.y/b.w)<1e-4f&&a.z==b.z&&a.w==b.w,
+            "page crop preserves depth and maps center to origin");
+        auto corner=spot.position+spot.forward*5.f+
+            spot.right*((2*float(rect.minX)-1)*5*spot.halfTangent)+
+            spot.up*((2*float(rect.minY)-1)*5*spot.halfTangent);
+        const auto c=crop*float4{corner.x,corner.y,corner.z,1};
+        require(std::abs(c.x/c.w+1)<1e-4f&&std::abs(c.y/c.w+1)<1e-4f,"page lower edge");
+    }
+    LocalShadowBounds bounds;
+    require(spot.projectBounds({{-.01f,-.01f,-5.1f},{.01f,.01f,-5}},bounds)==
+        LocalShadowCoverage::Intersects&&bounds.touches(frame.pageAt(0,.5,.5))&&
+        !bounds.touches(frame.pageAt(0,.1,.1)),"small caster local coverage");
+    require(spot.projectBounds({{-1,-1,-1},{1,1,1}},bounds)==LocalShadowCoverage::Intersects&&
+        bounds.minX==0&&bounds.maxX==1&&bounds.minY==0&&bounds.maxY==1,"near crossing conservative");
+    require(spot.projectBounds({{10,10,-2},{11,11,-1}},bounds)==LocalShadowCoverage::Outside,
+        "outside common clip plane");
+    require(spot.projectBounds({{1,0,0},{0,0,0}},bounds)==LocalShadowCoverage::Invalid,
+        "invalid box not mistaken for outside");
+    require(!localShadowSpotProjection(id,{},{0,0,-1},-.2f,.1f,100,spot),"unsupported wide cone refused");
+    const float3 axes[]={{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
+    for(int face=0;face<6;++face){
+        LocalShadowProjection cube;
+        const VirtualShadowMapIdentity map{2,1,1,VirtualShadowLightKind::Point,uint8_t(face)};
+        require(localShadowPointProjection(map,{1,2,3},.05f,20,cube),"cube face");
+        require(localShadowPointFace(axes[face])==face,"canonical face");
+        require(cube.receiver(cube.position+axes[face]*2.f,uv,depth)&&
+            std::abs(uv.x-.5f)<1e-5f&&std::abs(uv.y-.5f)<1e-5f,"face center");
+        require(!cube.receiver(cube.position-axes[face]*2.f,uv,depth),"opposite face rejected");
+    }
+    require(localShadowPointFace({1,1,1})==0&&localShadowPointFace({0,0,0})==-1,
+        "deterministic seam tie and degenerate direction");
+}
 }
 int main() {
     try {
@@ -222,6 +276,7 @@ int main() {
         pendingAlias();
         zeroBudget();
         localSharedPool();
+        localProjection();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "Sun VSM clipmap test FAILED: %s\n", e.what());
         return 1;
