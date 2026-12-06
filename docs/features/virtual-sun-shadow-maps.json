@@ -3,10 +3,14 @@
   "id": "virtual-sun-shadow-maps",
   "owner": "render",
   "changed_paths": [
+    "CMakeLists.txt",
+    "docs/agent-handoffs/virtual-sun-shadow-maps-initial.md",
+    "docs/agent-handoffs/virtual-sun-shadow-maps-stage-01.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/features/virtual-sun-shadow-maps.json",
-    "docs/agent-handoffs/virtual-sun-shadow-maps-initial.md"
+    "engine/render/SunShadowClipmap.h",
+    "tests/render/sun_vsm_clipmap.cpp"
   ],
   "traits": {
     "editable": true,
@@ -17,7 +21,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification; no GPU or CPU acceptance evidence yet.",
+      "note": "Stage 1 source: CPU clipmap geometry, feedback address conversion and shared VT cache adapter. Renderer/GPU integration pending; compilation NOT RUN.",
       "evidence": []
     },
     "architecture": {
@@ -87,7 +91,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification; no GPU or CPU acceptance evidence yet.",
+      "note": "sun_vsm_clipmap registered with CTest. New and existing regression tests NOT RUN.",
       "evidence": []
     },
     "handoff": {
