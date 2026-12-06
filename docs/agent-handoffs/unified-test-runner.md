@@ -296,3 +296,7 @@ Extend `sun_shadow_cascade_settings`, existing Studio lighting validation/docume
 ### Virtual sun shadow maps — stage 15 (2026-12-06)
 
 Extend `sun_vsm_receiver_feedback` for finite transformed source envelopes, capacity and fail-closed refusal; extend `sun_vsm_renderer_casters_metal/vulkan` with resident GeometryScene near/offscreen sources, independent conventional bounds, explicit omission refusal and recovery. Renderbench multi-resident path and WorldScene full-residency proof need native and streaming regression checks. Repository build/CTest and native acceptance **NOT RUN**. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-15.md`.
+
+### Virtual sun shadow maps — stage 16 (2026-12-06)
+
+Extend `sun_vsm_caster_roster` for current rigid pose bounds and invalid animation domains, and `sun_vsm_renderer_casters_metal/vulkan` for node-matrix movement, equivalent transform replay and static cache reuse. Run a qualified Renderbench rigid animated scene and finite TerraWeave Earthworks tile-only scene including incomplete upload fallback and recovery. No repository build/CTest, Renderbench or native GPU acceptance executed. See stage 16 handoff.
