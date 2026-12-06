@@ -142,6 +142,8 @@ public:
     }
     uint64_t surfaceEpoch()const noexcept{return surfaceEpoch_;}
     uint64_t lumaPresentationRevision()const noexcept{return lumaPresentationRevision_;}
+    // Same owner publication clock; no separate VSM terrain revision.
+    uint64_t sunVsmPresentationRevision()const noexcept{return lumaPresentationRevision_;}
     // Captures actual resident/visual identity, not merely soil revision:
     // adaptive visual-only publication can change triangles at the same soil.
     bool lumaFallbackRosterCurrent(std::span<const world::Cell> cells,
@@ -551,6 +553,8 @@ public:
     // revision. The original baked terrain draw must be suppressed by host
     // when a live patch is drawn, or z-fighting will occur.
     void drawGrass(render::Renderer3D& renderer,TerrainPatchRenderOriginCm origin={})const{
+        if(renderer.wantsSunVsmCasterSources()&&(grass_||grassRhi_.residentPatches()!=0))
+            renderer.rejectSunVsmCasterSource();
         if(surfaceGroupReady())grassRhi_.draw(renderer,{origin.x,origin.y,origin.z});
     }
     // Expected must be the full authored finite domain, NOT a list inferred
@@ -560,7 +564,7 @@ public:
             std::span<const world::Cell> expected,TerrainPatchRenderOriginCm origin={})const{
         if(expected.empty()||expected.size()>65536||expected.size()!=residents_.size()||
            !pending_.empty()||!deferred_.empty()||surfaceEpoch_||!surfaceGroupReady()||
-           grassRhi_.residentPatches()!=0||!std::is_sorted(expected.begin(),expected.end())||
+           grass_||grassRhi_.residentPatches()!=0||!std::is_sorted(expected.begin(),expected.end())||
            std::adjacent_find(expected.begin(),expected.end())!=expected.end())return envelope.reject();
         size_t i=0;
         for(const auto& [cell,patch]:residents_){
