@@ -2541,6 +2541,24 @@ struct Bench {
         report.set("lumaClusterOverflows",Json::number(int64_t(luma.clusterStats.overflows)));
         report.set("lumaClusterBounded",Json::fromBool(luma.clusterStats.bounded));
         if(luma.enabled){report.set("lumaLocalShadowStatus",Json::string(luma.localShadowStatus()));
+            if(luma.localShadows.diagnostics){
+                const auto& screen=luma.pipeline->screen();
+                const auto& measured=screen.virtualShadowCounters();
+                Json shadow=Json::object();
+                shadow.set("available",Json::fromBool(measured.available));
+                shadow.set("submissionSerial",Json::number(int64_t(measured.serial)));
+                shadow.set("frameFence",Json::string(std::to_string(measured.stamp.frameFence)));
+                shadow.set("droppedReadbacks",Json::number(int64_t(screen.droppedVirtualShadowCounterReadbacks())));
+                if(measured.available){
+                    const auto& c=measured.counters;
+                    shadow.set("mapHits",Json::number(int64_t(c.mapHits)));
+                    shadow.set("mapMisses",Json::number(int64_t(c.mapMisses)));
+                    shadow.set("rayOnly",Json::number(int64_t(c.rayOnly)));
+                    shadow.set("unshadowed",Json::number(int64_t(c.unshadowed)));
+                    shadow.set("rayQueries",Json::number(int64_t(c.rayQueries)));
+                }
+                report.set("lumaShadowCounters",shadow);
+            }
             const auto& q=luma.pipeline->stats().quality;
             report.set("lumaLastWidth",Json::number(int64_t(q.width)));report.set("lumaLastHeight",Json::number(int64_t(q.height)));
             report.set("lumaLastWorstCandidateEvaluations",Json::number(int64_t(q.worstCandidateEvaluations)));
