@@ -295,9 +295,9 @@ struct SceneAssets {
             a.ribbons.apply(*a.model,picks);
             focusedRibbons+=a.ribbons.count;
             if(a.detailGrid.step){a.detailGrid.draw(r,*a.model);continue;}
-            if(!a.animated&&!a.instances.empty()){drawModelInstances(r,*a.model,a.transform,a.instances,nullptr,vsm?kDrawStatic:0);continue;}
+            if(!a.animated&&!a.instances.empty()){drawModelInstances(r,*a.model,a.transform,a.instances,nullptr,vsm);continue;}
             ModelDraw md;md.model=a.model.get();md.world=a.transform;
-            if(vsm)md.flags|=kDrawStatic;
+            if(vsm)md.sunVsmStaticCaster=true;
             if(a.animated){md.nodeWorld=&a.world;md.pose=&a.pose;}
             else if(a.nodeOverride.size()==a.model->nodes.size())md.nodeWorld=&a.nodeOverride;
             r.drawModel(md);
