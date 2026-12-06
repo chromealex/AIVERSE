@@ -12,6 +12,7 @@
 #include "engine/render/SunShadowReceiverFeedback.h"
 #include "engine/render/SunShadowCasterPages.h"
 #include "engine/render/VirtualShadowLocalCasterPages.h"
+#include "engine/render/LumaWeaveShadowGpuUpload.h"
 #include "engine/render/LumaWeaveLights.h"
 #include "engine/render/SunShadowSampling.h"
 #if defined(AIVERSE_SUN_VSM_TEST_VULKAN)
@@ -38,6 +39,7 @@ struct Fixture {
     gfx::Device& gpu;
     RenderDeviceLifetime lifetime;
     Renderer3D renderer;
+    LumaVsmGpuUpload localShadowUpload;
     Prisma prisma;
     std::unique_ptr<Model> model,maskModel;
     std::unique_ptr<GeometryScene> residentScene;
@@ -287,12 +289,17 @@ struct Fixture {
         lamp.cosOuter=.5f;lamp.cosInner=.8f;lamp.virtualShadowLifetime=1;
         lamp.shadowMode=ShadowVisibilityMode::Hybrid;
         sources.publish({lamp});
+        LumaWeaveClusters clusters;clusters.rebuild(sources,{});
+        const auto gpuPacket=packLumaSources(sources,clusters);
+        auto bytes=std::make_shared<std::vector<uint8_t>>();
+        std::vector<uint8_t> expectedBytes;
+        bool queued=false;
         auto submit=[&](bool directional,float x,int jobs,bool refuse){
             AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
             struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
             renderer.beginScene(camera,W,H);
             if(directional)AIVERSE_TEST_CHECK(renderer.requestSunVsmCasterPages(17,0,false,jobs));
-            AIVERSE_TEST_CHECK(renderer.requestLocalVsmLumaCasterPages(sources,17,0,16,jobs));
+            AIVERSE_TEST_CHECK(renderer.requestLocalVsmLumaCasterPages(sources,17,0,16,jobs,81));
             AIVERSE_TEST_CHECK(renderer.lights.count()==0);
             renderer.drawMesh(floor,{}, {.7f,.7f,.7f,1},kDrawStatic);
             ModelDraw moving;moving.model=model.get();moving.persistentId=2;
@@ -310,6 +317,20 @@ struct Fixture {
             if(sun&&sun->stats().depth.frameFence==fence)spent+=sun->stats().depth.jobsScheduled;
             AIVERSE_TEST_CHECK(spent<=size_t(jobs));
             renderer.resolvePrisma();gpu.endPass();
+            LumaVsmGpuPacket sidecar;
+            const bool packed=renderer.buildLumaVsmGpuPacket(gpuPacket,81,sidecar);
+            AIVERSE_TEST_CHECK(packed==st.sampleBindingReady);
+            LumaVsmGpuPacket wrong;
+            AIVERSE_TEST_CHECK(!renderer.buildLumaVsmGpuPacket(gpuPacket,82,wrong));
+            if(packed&&!queued){
+                AIVERSE_TEST_CHECK(localShadowUpload.publish(gpu,sidecar,gpuPacket,81));
+                const auto binding=localShadowUpload.bindingForFrame(gpu,gpuPacket.sourceRevision,gpuPacket.clusterGeneration,81);
+                AIVERSE_TEST_CHECK(binding.valid()&&binding.sourceCount==1&&binding.mapCount==1);
+                AIVERSE_TEST_CHECK(!localShadowUpload.bindingForFrame(gpu,gpuPacket.sourceRevision,gpuPacket.clusterGeneration,82).valid());
+                expectedBytes=sidecar.serialize();
+                AIVERSE_TEST_CHECK(gpu.readBufferAsync(binding.sidecar,binding.bytes,[bytes](std::vector<uint8_t> value){*bytes=std::move(value);}));
+                queued=true;
+            }
             AIVERSE_TEST_CHECK(gpu.gpuHealthy()&&renderer.modelError().empty());
             return st;
         };
@@ -319,7 +340,12 @@ struct Fixture {
             AIVERSE_TEST_CHECK(st.complete&&st.casters>=2&&st.depth.pagesFailed==0);
             ready=st.sampleBindingReady&&st.depth.residentPages>0;
         }
-        AIVERSE_TEST_CHECK(ready);
+        AIVERSE_TEST_CHECK(ready&&queued);
+        for(int i=0;i<16&&bytes->empty();++i){
+            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());gpu.endFrame();complete();
+        }
+        AIVERSE_TEST_CHECK(*bytes==expectedBytes&&!expectedBytes.empty());
+        AIVERSE_TEST_CHECK(localShadowUpload.shutdown());
         const auto both=submit(true,1,16,false);complete();
         AIVERSE_TEST_CHECK(both.complete&&both.depth.poolCapacity==kLocalVsmReferencePhysicalPages);
         const auto move=submit(true,2,0,false);complete();
@@ -866,6 +892,7 @@ struct Fixture {
     void release(){
         if(!gpu.waitForResourceIdle())throw std::runtime_error("native device idle failed");
         if(residentScene&&rendererReady)residentScene->detachRenderer(renderer);
+        AIVERSE_TEST_CHECK(localShadowUpload.shutdown());
         if(rendererReady)renderer.shutdown();
         if(residentScene)residentScene->shutdown(gpu);
         if(terrain)terrain->shutdown(gpu,terrainSpatial);
