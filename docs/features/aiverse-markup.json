@@ -42,7 +42,8 @@
     "engine/ui/UiLayer.h",
     "engine/ui/UiLayer.cpp",
     "engine/ui/UiInternal.h",
-    "engine/ui/UiRender.cpp"
+    "engine/ui/UiRender.cpp",
+    "tests/markup/markup_ui_coverage.cpp"
   ],
   "traits": {
     "editable": true,
