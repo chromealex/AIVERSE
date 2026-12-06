@@ -4600,6 +4600,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
             releaseModel(*device_,*lightingModel_);lightingModel_.reset();
         }
         lightingRevision_=doc.revision;
+        ++localShadowWorldEpoch_; // independent of undo/reopen document revision
         lightingStatus_="Preview geometry · GI: off · Direct: standard";
         if(!planetaryChart&&(useLighting || fpsProject)) {
             std::set<std::string> modelIds;
@@ -4767,6 +4768,17 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     if(!planetaryChart&&(!lightingRuntime_.direct || !lightingRuntime_.direct->enabled))
         for(const auto& light:activeLights)renderer_.lights.add(light);
     lightingRuntime_.update(*device_,renderer_,view.target);
+    // Only the single shared preview model is certified here. Imported
+    // instances, drag previews, alternate terrain and FX remain on rays.
+    if(lightingRuntime_.direct&&lightingRuntime_.direct->localShadows.wantsMaps()){
+        const bool complete=aoCoverage&&legacyLightingGeometry&&lightingModel_&&
+            modelInstances_.empty()&&drag_.id.empty()&&mapWater_.configuredSurfaces()==0&&
+            nereid_.configuredSurfaces()==0&&!spectraPreview_->active()&&!spectraSources_.animated();
+        SunVsmWorldBounds envelope;
+        SunVsmEnvelopeBuilder proof;
+        const bool bounded=complete&&proof.append({lightingModel_->boundsMin,lightingModel_->boundsMax})&&proof.finish(envelope);
+        lightingRuntime_.requestLocalShadows(renderer_,envelope,localShadowWorldEpoch_,bounded);
+    }
     if(lightingRuntime_.indirect || lightingRuntime_.direct)lightingStatus_=lightingRuntime_.status();
 
     if(staticScenery_ && staticScenery_->loaded && !cavernsPreview_.isolate() && !planetaryChart)
@@ -5256,7 +5268,8 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     } else prismaReportProject_.clear();
     spectraSources_.finish();
     lightingRuntime_.finishHybridAo(renderer_);
-    if(lightingRuntime_.hybridAo.requested())lightingStatus_=lightingRuntime_.status();
+    if(lightingRuntime_.hybridAo.requested()||
+       (lightingRuntime_.direct&&lightingRuntime_.direct->localShadows.wantsMaps()))lightingStatus_=lightingRuntime_.status();
     lightingRuntime_.presented();
 
     if(lodDiagnostics_&&++diagnosticFrames_%120==0){
