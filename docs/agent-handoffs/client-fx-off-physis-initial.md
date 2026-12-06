@@ -4,7 +4,7 @@ Base: main at 27dae8195f. Code commit 367b03b2b3 (`engine/world/PhysisNatureRunt
 
 ## Problem
 
-A game client built with `AIVERSE_CLIENT_WITH_FX=OFF` does not link on web:
+A game client built with `AIVERSE_CLIENT_WITH_FX=OFF` does not link on web and Android:
 
 ```
 wasm-ld: error: lto.tmp: undefined symbol: aiverse::fx::ParticleSystem::stop(aiverse::fx::FxHandle)
@@ -28,13 +28,17 @@ Fork CI, Web (Emscripten 3.1.74), `-DAIVERSE_CLIENT_WITH_FX=OFF`, with the -Werr
 - ❌ main 27dae8195f (run 47657714899): the undefined symbols above.
 - ✅ this branch (run 47657747825): links; the web smoke test passes.
 
+Fork CI, Android arm64 native library (NDK), `-DAIVERSE_CLIENT_WITH_FX=OFF`, with #326:
+- ❌ main 27dae8195f (run 47663523081): the same undefined symbols (`ld.lld`).
+- ✅ this branch (run 47663525781): links.
+
 Windows MSVC 2022, Release, `aiverse_client` with `AIVERSE_CLIENT_WITH_FX=OFF`: builds and links with the change (it also linked before, see above).
 
 Linux x64 gcc, default options (fx on), PHYSIS tests (run 47660786309): 47 of 47 pass.
 
 ## Not run
 
-macOS, Android; a game with a PHYSIS map in an fx-off client.
+macOS; an fx-off APK on a phone; a game with a PHYSIS map in an fx-off client.
 
 ## Next step
 
