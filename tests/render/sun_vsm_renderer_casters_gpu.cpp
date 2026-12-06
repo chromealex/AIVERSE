@@ -496,6 +496,45 @@ struct Fixture {
             refused.roster.refusal==SunVsmCasterRefusal::Incomplete);
         const auto recovered=draw(terrain->sunVsmPresentationRevision());complete();
         AIVERSE_TEST_CHECK(recovered.roster.complete&&recovered.roster.fullInvalidation);
+        // Real owner residency transitions, with a fixed authored envelope.
+        // Do not change the world epoch just because a tile leaves residency.
+        auto streamDraw=[&](bool split){
+            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+            struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
+            renderer.beginScene(camera,W,H);
+            TerrainMutationCoordinator::SunVsmStreamCertificate cert;
+            SunVsmEnvelopeBuilder proof;SunVsmWorldBounds actualBounds;
+            AIVERSE_TEST_CHECK(terrain->prepareSunVsmStreamCertificate(authored,proof,cert)&&
+                proof.finish(actualBounds)&&sunVsmContainsBounds(stableBounds,actualBounds));
+            AIVERSE_TEST_CHECK(renderer.setSunVsmSourceBounds(stableBounds.lo,stableBounds.hi));
+            AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(2,0,split));
+            terrain->drawSunVsmStreamed(renderer,authored,cert);
+            renderer.render(output,&prisma);
+            const auto stats=renderer.sunVsmCasterPages()->stats();
+            renderer.resolvePrisma();gpu.endPass();
+            AIVERSE_TEST_CHECK(gpu.gpuHealthy());return stats;
+        };
+        auto pin=[&](std::span<const world::Cell> cells){
+            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+            struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
+            return terrain->publishVisible(gpu,terrainSpatial,cells,2,ids);
+        };
+        for(bool split:{false,true}){
+            if(split&&gpu.maxFragmentTextureSlots()<=kSunVsmDynamicTableSlot)continue;
+            const auto all=streamDraw(split);complete();
+            AIVERSE_TEST_CHECK(all.roster.complete&&all.roster.casters==2&&all.roster.excludedSources==0);
+            const auto kept=terrain->clipmapResident(expected[0])->sunVsmPublicationGeneration();
+            pin(std::span<const world::Cell>(expected.data(),1));complete();
+            AIVERSE_TEST_CHECK(terrain->residentTiles()==1);
+            const auto missing=streamDraw(split);complete();
+            AIVERSE_TEST_CHECK(missing.roster.complete&&missing.roster.casters==1&&
+                missing.roster.excludedSources==1&&!missing.roster.fullInvalidation&&missing.roster.unchanged==1);
+            AIVERSE_TEST_CHECK(pin(expected)==1);complete();
+            AIVERSE_TEST_CHECK(terrain->clipmapResident(expected[0])->sunVsmPublicationGeneration()==kept);
+            const auto restored=streamDraw(split);complete();
+            AIVERSE_TEST_CHECK(restored.roster.complete&&restored.roster.casters==2&&
+                restored.roster.excludedSources==0&&!restored.roster.fullInvalidation&&restored.roster.unchanged==1);
+        }
         camera=savedCamera;
     }
     void budgetPolicy(bool split){
