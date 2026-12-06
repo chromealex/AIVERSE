@@ -4,6 +4,7 @@
 // Area is reserved for a future sampling/projection provider.
 #pragma once
 #include "VirtualShadowDepthAtlas.h"
+#include "ShadowVisibilityProvider.h"
 #include <array>
 #include <cmath>
 #include <tuple>
@@ -14,15 +15,16 @@ struct VirtualShadowMapIdentity {
     uint64_t light=0,lifetime=0,projectionRevision=0;
     VirtualShadowLightKind kind=VirtualShadowLightKind::Spot;
     uint8_t face=0;
+    ShadowSourceOwner owner=ShadowSourceOwner::Legacy;
     bool valid()const {
-        return light&&lifetime&&projectionRevision&&
+        return light&&lifetime&&projectionRevision&&owner<=ShadowSourceOwner::Luma&&
             ((kind==VirtualShadowLightKind::Spot&&face==0)||
              (kind==VirtualShadowLightKind::Point&&face<6));
     }
     bool operator==(const VirtualShadowMapIdentity&)const=default;
     bool operator<(const VirtualShadowMapIdentity& b)const{
-        return std::tie(light,lifetime,projectionRevision,kind,face)<
-               std::tie(b.light,b.lifetime,b.projectionRevision,b.kind,b.face);
+        return std::tie(owner,light,lifetime,projectionRevision,kind,face)<
+               std::tie(b.owner,b.light,b.lifetime,b.projectionRevision,b.kind,b.face);
     }
 };
 inline constexpr int kLocalShadowTiles=128,kLocalShadowLayers=16;
@@ -50,7 +52,7 @@ struct LocalShadowFrame {
             any=true;
             // Do not admit two projections/lifetimes for the same light face.
             for(size_t j=0;j<i;++j)
-                if(maps[j].light==m.light&&
+                if(maps[j].owner==m.owner&&maps[j].light==m.light&&
                    (maps[j].face==m.face||maps[j].lifetime!=m.lifetime||
                     maps[j].kind!=m.kind))return false;
         }
