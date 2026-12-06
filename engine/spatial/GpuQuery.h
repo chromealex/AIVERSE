@@ -11,7 +11,9 @@ namespace gpu_query_detail {
 inline constexpr char kPredicate[]=R"S(
 bool validBounds(Bounds b) {
     for(uint k=0u;k<3u;++k)
-        if(!(abs(b.lo[k])<=1e15f && abs(b.hi[k])<=1e15f && b.lo[k]<=b.hi[k]))
+        if((floatBitsToUint(b.lo[k])&0x7fffffffu)>0x7f7fffffu ||
+           (floatBitsToUint(b.hi[k])&0x7fffffffu)>0x7f7fffffu ||
+           !(abs(b.lo[k])<=1e15f && abs(b.hi[k])<=1e15f && b.lo[k]<=b.hi[k]))
             return false;
     return true;
 }
@@ -37,6 +39,7 @@ inline std::string metalSource() {
     return std::string(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec4 float4
+#define floatBitsToUint as_type<uint>
 struct Bounds { float4 lo,hi; };
 struct Params { float4 lo,hi; float4 planes[6]; uint4 info; };
 )S")+kPredicate+R"S(
