@@ -37,3 +37,6 @@ Owner direction, 2026-12-07. Branch feature/virtual-sun-shadow-maps, starting at
 
 - Stage 42: source-ordinal and 64-bit identity sidecar ABI, geometry/world/source/fence qualification, canonical projection validation, immutable GPU storage upload with three fenced slots, Renderer3D -> Luma PostProcess transport implemented. Existing direct kernels remain ray-only. CPU and native storage readback fixtures added; not run.
 - Stage 43: next — native compute layout and checked shader variants, shadow history invalidation on provider transitions, same-submission sampling and BVH fallback.
+
+- Stage 43: ordinary opaque diffuse/PBR Metal and Vulkan hybrid direct variants, exact and sampled visibility, Vulkan packed CSR sidecar, BVH miss/optional encoding fallback and conservative history policy implemented in source. Native sentinel fixture added, not run; checked alpha/relief/GPU-refit variants, measured route counters, real-geometry HDR A/B and automatic host activation remain open.
+- Stage 44: next — expose production host opt-in and renderer/Studio settings; preserve complete caster certificate and Luma ownership. Complete GPU mode handling (including Off without resident maps), diagnostics and actual native parity before acceptance.
