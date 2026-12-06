@@ -2745,6 +2745,7 @@ private:
     friend class GeometryScene;
     void drawModelImpl(const ModelDraw& d,bool captureVsm);
     void captureSunVsmModel(const ModelDraw& d,const strata::PortableSource* portable=nullptr);
+    const SunShadowReceiverFeedback* sunVsmStreamingFeedback()const;
     void renderSunVsmCasterPages();
     bool prepareSunVsmColour(const gfx::PassDesc& pass,int width,int height);
     bool bindSunVsmReceiverTextures();
