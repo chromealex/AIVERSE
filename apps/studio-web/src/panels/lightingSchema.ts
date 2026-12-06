@@ -1,6 +1,8 @@
 // Data-driven descriptions for the editor's HTML5 Lighting Inspector.
 import type { FieldDescriptor } from '../propertyLogic';
-export type LightingScalarKey = 'time' | 'dayLength' | 'nightLevel' | 'clouds' | 'storm';
+export type LightingScalarKey = 'time' | 'dayLength' | 'nightLevel' | 'clouds' | 'storm' | 'sunVsmPageJobs';
+export type SunVsmMode = 'off' | 'auto' | 'combined' | 'split';
+export const SUN_VSM_MODES: readonly SunVsmMode[] = ['off','auto','combined','split'];
 export interface LightEntry {
   entityId?: string; color?: number[]; halo?: number | boolean;
   pattern?: string; rate?: number; flicker?: number;
@@ -9,10 +11,10 @@ export interface LightEntry {
   name?: string; type?: string; nightOnly?: boolean; electric?: boolean; bake?: string;
 }
 export interface LightingState {
-  lighting: (Partial<Record<LightingScalarKey, number>> & {preset?:string}) | null;
+  lighting: (Partial<Record<LightingScalarKey, number>> & {preset?:string; sunVsmMode?:SunVsmMode}) | null;
   lights: LightEntry[];
 }
-export const LIGHTING_KEYS: readonly LightingScalarKey[] = ['time', 'dayLength', 'nightLevel', 'clouds', 'storm'];
+export const LIGHTING_KEYS: readonly LightingScalarKey[] = ['time', 'dayLength', 'nightLevel', 'clouds', 'storm', 'sunVsmPageJobs'];
 export const LIGHT_EDITABLE_KEYS = ['name','type','x','z','height','radius','intensity','halo','flicker','pattern','rate','angle','pitch','yaw','sweep','sweepSpeed','nightOnly','electric','bake'] as const;
 export type LightEditableKey = typeof LIGHT_EDITABLE_KEYS[number];
 
@@ -24,7 +26,9 @@ export function lightingProperties(state: LightingState): FieldDescriptor[] {
     { key: 'dayLength', label: 'Day length (s)', type: 'number', value: values.dayLength ?? 1200, min: 0, max: 100000000, step: 1 },
     { key: 'nightLevel', label: 'Night light', type: 'number', value: values.nightLevel ?? .18, min: 0, max: 1, step: .01 },
     { key: 'clouds', label: 'Clouds', type: 'number', value: values.clouds ?? 0, min: 0, max: 1, step: .01 },
-    { key: 'storm', label: 'Storm', type: 'number', value: values.storm ?? 0, min: 0, max: 1, step: .01 }
+    { key: 'storm', label: 'Storm', type: 'number', value: values.storm ?? 0, min: 0, max: 1, step: .01 },
+    { key: 'sunVsmPageJobs', label: 'VSM page jobs/frame', type: 'number', value: values.sunVsmPageJobs ?? 32, min: 0, max: 32, step: 1,
+      description: 'Requested cap; zero pauses new pages, not invalidation.' }
   ];
 }
 export function lightColor(light:LightEntry):number[] {
