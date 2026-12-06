@@ -357,3 +357,8 @@ Finite sparse terrain has an authored occupancy manifest, conservative Earthwork
 ### Universal Virtual Shadow Maps (Stage 35)
 
 Owner requested genre- and light-independent VSM. `VirtualShadowPageCache<Policy>` and `VirtualShadowDepthAtlas<Policy>` now own common residency, checked page raster/clear, fenced publication, table uploads and physical GPU allocation. Directional clipmaps use compatibility aliases in SunShadow*. `LocalShadowPagePolicy` is a bounded 16-layer local-light bank with spot/point-face identities including lifetime and projection revision; identical UVs across lights never alias. The existing feedback codec bounds a bank to 16 layers, not a scene's future light count. Local projection matrices, receiver shading, actual light selection, multi-bank coordination and global directional/local budget remain to implement; Area is reserved only. No native test results yet.
+
+
+### Local VSM perspective raster (Stage 36)
+
+`VirtualShadowLocalProjection.h` defines spot and point-face perspective transforms, canonical Y-up UV, face order +X/-X/+Y/-Y/+Z/-Z, depth-preserving page crop, receiver coordinates and conservative caster bounds (full map on near-plane crossing). `LocalShadowRasterBank` routes a complete host-certified caster list through the common GPU atlas, with checked depth callback and projection revision validation. Local lights in a bank share physical pages. Local receiver shader, automatic light registration, conventional fallback binding in Renderer3D and global budget arbitration remain pending. Native tests added but not executed.
