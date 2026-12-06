@@ -44,7 +44,12 @@
     "engine/spatial/GpuMortonBvhBuild.h",
     "tests/libraries/spatium_morton_bvh.cpp",
     "tests/render/spatium_gpu_morton_fixture.h",
-    "docs/agent-handoffs/spatium-stage07-morton.md"
+    "docs/agent-handoffs/spatium-stage07-morton.md",
+    "engine/spatial/GpuMortonMaintenance.h",
+    "engine/spatial/GpuMortonMaintenanceTypes.h",
+    "tests/libraries/spatium_morton_maintenance.cpp",
+    "tests/render/spatium_gpu_maintenance_fixture.h",
+    "docs/agent-handoffs/spatium-stage08-maintenance.md"
   ],
   "traits": {
     "editable": false,
@@ -64,7 +69,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "CPU facade, sparse updates, multi-resolution hash, BVH2/4/8 and compact float presentation traversal; GPU flat, grid, wide/quantized wide traversal and Morton-ordered balanced BVH8 GPU construction and topology-stable refit authored. GPU quantized construction/refit, radix sort/LBVH, dirty-only GPU updates, temporal cache, routing calibration and engine-wide migration pending.",
+      "note": "CPU facade, sparse updates, multi-resolution hash, BVH2/4/8 and compact float presentation traversal; GPU flat, grid, wide/quantized wide traversal and Morton-ordered balanced BVH8 GPU construction and topology-stable refit authored. GPU quantized construction/refit, radix sort/LBVH, dirty-only GPU updates, temporal cache, routing calibration and engine-wide migration pending. Stage 8: selective leaf/ancestor GPU refit and root-local GPU compression.",
       "evidence": []
     },
     "architecture": {
