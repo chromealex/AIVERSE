@@ -1237,8 +1237,13 @@ private:
         ImGui::TextUnformatted(opaqueReadback_?"GPU opaque ownership: pending":
             pixelOwnership_?"GPU opaque ownership: available (not final colour)":
             "GPU opaque ownership: unavailable; projected candidates only");
-        if(uiCoverage_&&uiCoverage_->matches(key_))
+        if(uiCoverage_&&uiCoverage_->matches(key_)) {
             ImGui::TextUnformatted(uiCoverage_->fullFrame?"RmlUi bounds: full-frame conservative fallback":"RmlUi bounds: available (possible overlap, not IDs)");
+            const auto& alpha=uiCoverage_->alphaEvidence;
+            ImGui::TextUnformatted(alpha&&alpha->available(key_)?"RmlUi linear layer alpha: available (diagnostic)":
+                alpha&&alpha->frame==key_&&!alpha->done?"RmlUi linear layer alpha: pending":
+                "RmlUi linear layer alpha: unavailable (bounds only)");
+        }
         const auto avail=ImGui::GetContentRegionAvail();
         float controls=platform::isTouchDevice()?325.f:265.f;
 #if defined(AIVERSE_BRIDGE_ORIGIN)
