@@ -108,6 +108,8 @@ struct SunVsmCasterRosterStats {
     size_t casters=0,staticCasters=0,dynamicCasters=0;
     size_t added=0,removed=0,unchanged=0,dirtyRegions=0;
     bool fullInvalidation=false,complete=false;
+    bool staticFullInvalidation=false,dynamicFullInvalidation=false;
+    size_t staticDirtyRegions=0,dynamicDirtyRegions=0;
     SunVsmCasterRefusal refusal=SunVsmCasterRefusal::None;
 };
 
@@ -118,7 +120,8 @@ struct SunVsmCasterRosterStats {
 class SunVsmCasterRoster {
 public:
     void begin(){
-        current_.clear();lightBounds_.clear();changes_.clear();stats_={};sealed_=false;
+        current_.clear();lightBounds_.clear();changes_.clear();
+        staticChanges_.clear();dynamicChanges_.clear();stats_={};sealed_=false;
     }
     void refuse(SunVsmCasterRefusal why){
         if(stats_.refusal==SunVsmCasterRefusal::None)stats_.refusal=why;
@@ -148,16 +151,23 @@ public:
         }
         stats_.casters=current_.size();
         stats_.fullInvalidation=previousRevision_!=p.spaceRevision;
+        stats_.staticFullInvalidation=stats_.dynamicFullInvalidation=stats_.fullInvalidation;
         if(!stats_.fullInvalidation){
             size_t i=0,j=0;
             auto dirty=[&](const SunVsmCasterDraw& d){
-                if(stats_.fullInvalidation)return;
-                if(changes_.size()>=kSunVsmMaxCasterChanges){
-                    changes_.clear();stats_.fullInvalidation=true;return;
-                }
                 const auto b=p.projectBounds(d.bounds());
-                if(!b.valid()){changes_.clear();stats_.fullInvalidation=true;return;}
-                changes_.push_back({b,b});
+                auto append=[&](auto& changes,bool& full){
+                    if(full)return;
+                    if(!b.valid()||changes.size()>=kSunVsmMaxCasterChanges){
+                        changes.clear();full=true;return;
+                    }
+                    changes.push_back({b,b});
+                };
+                append(changes_,stats_.fullInvalidation);
+                // Even if the combined stream overflows, keep the other
+                // domain's exact invalidation history independent.
+                if(d.staticCaster)append(staticChanges_,stats_.staticFullInvalidation);
+                else append(dynamicChanges_,stats_.dynamicFullInvalidation);
             };
             while(i<previous_.size()||j<current_.size()){
                 if(j==current_.size()||(i<previous_.size()&&previous_[i]<current_[j])){
@@ -167,7 +177,8 @@ public:
                 }else{++i;++j;++stats_.unchanged;}
             }
         }else stats_.added=current_.size();
-        stats_.dirtyRegions=changes_.size();stats_.complete=true;
+        stats_.dirtyRegions=changes_.size();stats_.staticDirtyRegions=staticChanges_.size();
+        stats_.dynamicDirtyRegions=dynamicChanges_.size();stats_.complete=true;
         return true;
     }
     // Called only when the atlas update has accepted this frame's
@@ -182,10 +193,12 @@ public:
     std::span<const SunVsmCasterDraw> draws()const{return current_;}
     std::span<const SunVsmBounds> lightBounds()const{return lightBounds_;}
     std::span<const SunVsmCasterChange> changes()const{return changes_;}
+    std::span<const SunVsmCasterChange> staticChanges()const{return staticChanges_;}
+    std::span<const SunVsmCasterChange> dynamicChanges()const{return dynamicChanges_;}
 private:
     std::vector<SunVsmCasterDraw> current_,previous_;
     std::vector<SunVsmBounds> lightBounds_;
-    std::vector<SunVsmCasterChange> changes_;
+    std::vector<SunVsmCasterChange> changes_,staticChanges_,dynamicChanges_;
     SunVsmCasterRosterStats stats_;
     uint64_t previousRevision_=0;
     bool sealed_=false;
@@ -193,8 +206,11 @@ private:
 
 struct SunVsmCasterPageStats {
     SunVsmCasterRosterStats roster;
-    SunVsmDepthStats depth;
+    SunVsmDepthStats depth; // combined, or static in split mode
+    SunVsmDepthStats dynamicDepth;
+    bool splitRequested=false;
     size_t testedCasters=0,encodedCasters=0;
+    size_t encodedStaticCasters=0,encodedDynamicCasters=0;
     uint64_t encodedTriangles=0;
     bool sampleBindingReady=false;
     SunVsmCasterRefusal refusal=SunVsmCasterRefusal::None;
@@ -212,19 +228,24 @@ public:
     const SunVsmCasterPageStats& stats()const{return stats_;}
     bool update(gfx::Device& d,const SunVsmProjection& p,const SunVsmFrame& f,
                 const SunVsmWorldBounds& envelope,std::span<const SunVsmRequest> requests,
-                bool complete,const Draw& draw) {
-        binding_={};stats_={};
+                bool complete,const Draw& draw,bool split=false) {
+        binding_={};stats_={};stats_.splitRequested=split;
         const auto fence=d.gpuSubmissionFence();
         if(!fence||fence<=lastFence_||!f.valid()||f.spaceRevision!=p.spaceRevision||!draw){
             roster_.forgetHistory();stats_.refusal=SunVsmCasterRefusal::WrongFrame;return false;
         }
         lastFence_=fence;
+        // The primary atlas changes meaning on a mode switch. Its old
+        // combined/static contents must never be treated as the new domain.
+        if(!modeKnown_||previousSplit_!=split)roster_.forgetHistory();
+        modeKnown_=true;previousSplit_=split;
         const bool sealed=roster_.seal(p,envelope,complete);
         stats_.roster=roster_.stats();
         if(!sealed){
             stats_.refusal=stats_.roster.refusal;
             if(atlas_.ready())atlas_.update(f,{},0,{},true,{});
-            stats_.depth=atlas_.stats();return false;
+            if(dynamicAtlas_.ready())dynamicAtlas_.update(f,{},0,{},true,{});
+            stats_.depth=atlas_.stats();stats_.dynamicDepth=dynamicAtlas_.stats();return false;
         }
         // No physical allocation until some receiver demand exists.
         if(!attempted_&&!requests.empty()){
@@ -236,23 +257,53 @@ public:
             if(attempted_)stats_.refusal=SunVsmCasterRefusal::Atlas;
             stats_.depth=atlas_.stats();return false;
         }
+        if(split&&!dynamicAttempted_&&!requests.empty()){
+            dynamicAttempted_=true;
+            dynamicAtlas_.initialize(d,kSunVsmReferencePhysicalPages);
+        }
+        if(split&&!dynamicAtlas_.ready()){
+            roster_.forgetHistory();
+            if(dynamicAttempted_)stats_.refusal=SunVsmCasterRefusal::Atlas;
+            stats_.depth=atlas_.stats();stats_.dynamicDepth=dynamicAtlas_.stats();return false;
+        }
         const auto draws=roster_.draws();
         const auto bounds=roster_.lightBounds();
-        binding_=atlas_.update(f,requests,kSunVsmReferencePageBudget,roster_.changes(),
+        auto encode=[&](const SunVsmRasterPage& page,int domain){
+            mat4 matrix;
+            if(!p.pageMatrix(page.page,d.info().clipDepthZeroToOne,matrix))return false;
+            for(size_t i=0;i<draws.size();++i){
+                if(domain>=0&&draws[i].staticCaster!=(domain==0))continue;
+                ++stats_.testedCasters;
+                if(!bounds[i].touches(page.page))continue;
+                if(!draw(draws[i],matrix))return false;
+                ++stats_.encodedCasters;
+                if(draws[i].staticCaster)++stats_.encodedStaticCasters;
+                else ++stats_.encodedDynamicCasters;
+                stats_.encodedTriangles+=draws[i].indexCount/3;
+            }
+            return true; // empty, completely certified tile is valid
+        };
+        if(split){
+            // Preserve the combined work bound: 16 static + 16 dynamic
+            // page jobs. Both layers render the same receiver demand.
+            const size_t budget=kSunVsmReferencePageBudget/2;
+            auto a=atlas_.update(f,requests,budget,roster_.staticChanges(),
+                stats_.roster.staticFullInvalidation,[&](gfx::Device&,const SunVsmRasterPage& page){
+                    return encode(page,0);
+                });
+            auto b=dynamicAtlas_.update(f,requests,kSunVsmReferencePageBudget-budget,roster_.dynamicChanges(),
+                stats_.roster.dynamicFullInvalidation,[&](gfx::Device&,const SunVsmRasterPage& page){
+                    return encode(page,1);
+                });
+            binding_=sunVsmPairDepthBindings(a,b);
+            stats_.dynamicDepth=dynamicAtlas_.stats();
+        }else binding_=atlas_.update(f,requests,kSunVsmReferencePageBudget,roster_.changes(),
             stats_.roster.fullInvalidation,[&](gfx::Device&,const SunVsmRasterPage& page){
-                mat4 matrix;
-                if(!p.pageMatrix(page.page,d.info().clipDepthZeroToOne,matrix))return false;
-                for(size_t i=0;i<draws.size();++i){
-                    ++stats_.testedCasters;
-                    if(!bounds[i].touches(page.page))continue;
-                    if(!draw(draws[i],matrix))return false;
-                    ++stats_.encodedCasters;
-                    stats_.encodedTriangles+=draws[i].indexCount/3;
-                }
-                return true; // empty, completely certified tile is valid
+                return encode(page,-1);
             });
         stats_.depth=atlas_.stats();
-        if(stats_.depth.frameFence==fence)roster_.accept(p.spaceRevision);
+        if(stats_.depth.frameFence==fence&&(!split||stats_.dynamicDepth.frameFence==fence))
+            roster_.accept(p.spaceRevision);
         else roster_.forgetHistory();
         stats_.sampleBindingReady=binding_.valid();
         return binding_.valid();
@@ -268,14 +319,15 @@ public:
         return binding_.valid()?atlas_.depthForReadback():gfx::TextureHandle{};
     }
     void releaseAfterIdle(){
-        atlas_.releaseAfterIdle();suspend();attempted_=false;lastFence_=0;
+        atlas_.releaseAfterIdle();dynamicAtlas_.releaseAfterIdle();suspend();
+        attempted_=dynamicAttempted_=modeKnown_=false;lastFence_=0;
     }
 private:
     SunVsmCasterRoster roster_;
-    SunShadowDepthAtlas atlas_;
+    SunShadowDepthAtlas atlas_,dynamicAtlas_;
     SunVsmDepthBinding binding_;
     SunVsmCasterPageStats stats_;
     uint64_t lastFence_=0;
-    bool attempted_=false;
+    bool attempted_=false,dynamicAttempted_=false,modeKnown_=false,previousSplit_=false;
 };
 } // namespace aiverse::render
