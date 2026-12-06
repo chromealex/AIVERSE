@@ -1,5 +1,6 @@
 #pragma once
 #include "engine/spatial/GpuQuery.h"
+#include "spatium_gpu_grid_fixture.h"
 #include <algorithm>
 #include <array>
 #include <iostream>
@@ -82,6 +83,7 @@ inline int run(gfx::Device& d) {
         query.shutdown(d);
         for(auto h:{b.bounds,b.indices,b.counters,small})d.destroyBuffer(h);
         std::cout<<"SPATIUM native GPU AABB/frustum parity PASS\n";
+        runGrid(d);
         return 0;
     } catch(const std::exception& e) {
         std::cerr<<"SPATIUM native GPU FAIL: "<<e.what()<<'\n';
