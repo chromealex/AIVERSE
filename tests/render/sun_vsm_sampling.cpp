@@ -75,13 +75,49 @@ void run(){
     SunVsmSamplingUniforms u;
     AIVERSE_TEST_CHECK(sunVsmPackSampling(b,p,9,1920,1080,true,1.5f,u)&&u.depthRange.w==1);
     AIVERSE_TEST_CHECK(!sunVsmPackSampling(b,p,10,1920,1080,true,1.5f,u)&&u.depthRange.w==0);
+    // Independent domains: each half is shadowed by a DIFFERENT layer.
+    // Product of already filtered visibilities would leak 25% of light.
+    auto left=[](const SunVsmTexelAddress& a,float& z){
+        z=a.page.x==0?.2f:.8f;return true;
+    };
+    auto right=[](const SunVsmTexelAddress& a,float& z){
+        z=a.page.x==1?.2f:.8f;return true;
+    };
+    const auto leftFilter=sunVsmFilterLevel(b.frame,0,span,.3,.5,{},left);
+    const auto rightFilter=sunVsmFilterLevel(b.frame,0,span,.3,.5,{},right);
+    AIVERSE_TEST_CHECK(leftFilter.valid()&&rightFilter.valid()&&
+        std::abs(leftFilter.visibility-.5f)<1e-5f&&std::abs(rightFilter.visibility-.5f)<1e-5f);
+    auto both=sunVsmUnionFetch(left,right);
+    AIVERSE_TEST_CHECK(sunVsmFilterLevel(b.frame,0,span,.3,.5,{},both).visibility==0);
+    auto absent=[](const SunVsmTexelAddress& a,float& z){
+        z=1;return a.page.x==0;
+    };
+    auto incomplete=sunVsmUnionFetch(left,absent);
+    AIVERSE_TEST_CHECK(!sunVsmFilterLevel(b.frame,0,span,.3,.5,{},incomplete).valid());
+    auto d=b;d.atlas={3};d.table={4};
+    const auto paired=sunVsmPairDepthBindings(b,d);
+    AIVERSE_TEST_CHECK(paired.valid()&&paired.split()&&paired.dynamicAtlas.id==3&&
+        sunVsmPackSampling(paired,p,9,1920,1080,true,1.5f,u)&&u.source.w==1);
+    auto wrong=d;wrong.frameFence++;
+    AIVERSE_TEST_CHECK(!sunVsmPairDepthBindings(b,wrong).valid());
+    wrong=d;wrong.frame.windows[0].minX++;
+    AIVERSE_TEST_CHECK(!sunVsmPairDepthBindings(b,wrong).valid());
+    wrong=d;wrong.layout=SunVsmAtlasLayout::make(8);
+    AIVERSE_TEST_CHECK(!sunVsmPairDepthBindings(b,wrong).valid());
+    wrong=d;wrong.renderTargetFlipY=!b.renderTargetFlipY;
+    AIVERSE_TEST_CHECK(!sunVsmPairDepthBindings(b,wrong).valid());
+    AIVERSE_TEST_CHECK(!sunVsmPairDepthBindings(b,b).valid());
+    auto partial=b;partial.dynamicAtlas={3};
+    AIVERSE_TEST_CHECK(!partial.valid());
     using namespace aiverse::render::shaders;
-    for(bool model:{false,true}){
+    for(bool model:{false,true})for(bool split:{false,true}){
         std::string vs=model?kModelVS:kLitVS,fs=model?kModelFS:kLitFS,msl=model?kModelMSL:kLitMSL;
-        AIVERSE_TEST_CHECK(sun_vsm_sampling_shader::injectReceiverVariant(vs,fs,msl,model));
+        AIVERSE_TEST_CHECK(sun_vsm_sampling_shader::injectReceiverVariant(vs,fs,msl,model,split));
         AIVERSE_TEST_CHECK(fs.find("sunVsmCascadeAt(")!=std::string::npos&&
                            fs.find("sampler2DArray tex26")!=std::string::npos&&
                            msl.find("texture(26)")!=std::string::npos);
+        AIVERSE_TEST_CHECK((fs.find("sampler2DArray tex28")!=std::string::npos)==split&&
+                           (msl.find("texture(28)")!=std::string::npos)==split);
     }
 }
 }
