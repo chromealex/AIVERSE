@@ -288,3 +288,7 @@ At `defd91122e7542b7faeb1a226267cb7841693891`, extend `sun_vsm_receiver_feedback
 ### Virtual sun shadow maps — stage 13 (2026-12-06)
 
 At `44bd868a1666b059dd4bf5dd3c309be3729bad69`, extend `aiverse_tests lighting_quality_governor_sun_vsm_budget`, `sun_vsm_clipmap` and `sun_vsm_renderer_casters_metal/vulkan` with optional governor down/up rungs, authored cap/legacy/lock isolation, zero-budget invalidation, and actual governor cap feeding combined/split native requests. Repository build/CTest and native acceptance **NOT RUN**. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-13.md`.
+
+### Virtual sun shadow maps — stage 14 (2026-12-06)
+
+Extend `sun_shadow_cascade_settings`, existing Studio lighting validation/document and web lighting schema tests, and `scene_entity_mcp` for VSM mode/budget, atomic invalid-input refusal, undo/redo/save/reopen. Renderbench reports VSM admission and actual submitted receiver draws on the eligible resident-model route. Run prior VSM native suites and a fixed direct-draw scene A/B before acceptance. Build, CTest, MCP, Studio, and real GPU captures **NOT RUN**. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-14.md`.
