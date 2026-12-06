@@ -11,13 +11,23 @@ struct alignas(16) SunVsmFeedbackUniforms {
     mat4 inverseViewProj;
     float4 eye,right,up,towardsSun,depthRange,source;
     std::array<float4,kSunVsmLevels> windows{};
+    float4 grid{}; // actual feedback extent, sub-cell offsets in feedback pixels
 };
-static_assert(sizeof(SunVsmFeedbackUniforms)==(4+6+kSunVsmLevels)*16);
+static_assert(sizeof(SunVsmFeedbackUniforms)==(4+7+kSunVsmLevels)*16);
 
+// Rotate four deterministic sub-cell samples only on decimated axes.
+// An undecimated axis always addresses the exact original pixel centre.
+inline float2 sunVsmFeedbackPhase(int width,int height,int w,int h,unsigned phase){
+    return {w<width?((phase&1u)?.25f:-.25f):0.f,
+            h<height?((phase&2u)?.25f:-.25f):0.f};
+}
 inline bool sunVsmMakeFeedbackUniforms(const SunVsmProjection& p,const SunVsmFrame& f,
-        const mat4& viewProj,float3 eye,int width,int height,bool zeroToOne,SunVsmFeedbackUniforms& out) {
+        const mat4& viewProj,float3 eye,int width,int height,bool zeroToOne,SunVsmFeedbackUniforms& out,
+        int feedbackWidth=0,int feedbackHeight=0,unsigned phase=0) {
     if(!p.valid()||!f.valid()||f.spaceRevision!=p.spaceRevision||width<1||height<1||
        !sunVsmFinitePoint(eye))return false;
+    const int w=feedbackWidth?feedbackWidth:width,h=feedbackHeight?feedbackHeight:height;
+    if(w<1||h<1||w>width||h>height)return false;
     for(float a:viewProj.m)if(!std::isfinite(a))return false;
     const auto inv=viewProj.inverse(),identity=viewProj*inv;
     for(int col=0;col<4;++col)for(int row=0;row<4;++row){
@@ -31,6 +41,8 @@ inline bool sunVsmMakeFeedbackUniforms(const SunVsmProjection& p,const SunVsmFra
     out.towardsSun={p.towardsSun.x,p.towardsSun.y,p.towardsSun.z,0};
     out.depthRange={p.minLightZ,p.maxLightZ,0,0};
     out.source={float(width),float(height),zeroToOne?1.f:0.f,0};
+    const auto offset=sunVsmFeedbackPhase(width,height,w,h,phase);
+    out.grid={float(w),float(h),offset.x,offset.y};
     for(int l=0;l<kSunVsmLevels;++l){
         const auto& w=f.windows[size_t(l)];
         out.windows[size_t(l)]={float(w.minX),float(w.minY),float(sunVsmPageSpan(l)),float(sunVsmTexel(l))};
@@ -45,7 +57,10 @@ void main(){v_screen=a_pos*.5+.5;gl_Position=vec4(a_pos,0.0,1.0);}
 )";
 inline constexpr const char* shared=sun_vsm_selection_shader::source;
 inline constexpr char body[]=R"(
-    vec2 uv=(clamp(floor(screen*source.xy),vec2(0.0),source.xy-1.0)+.5)/source.xy;
+    // Sample an actual source pixel, not interpolated depth. Grid spacing
+    // affects discovery only; footprint below remains one SOURCE pixel.
+    vec2 sampleScreen=screen+grid.zw/grid.xy;
+    vec2 uv=(clamp(floor(sampleScreen*source.xy),vec2(0.0),source.xy-1.0)+.5)/source.xy;
     float z=VSM_DEPTH(uv);
     if(!(z>=0.0&&z<1.0))VSM_RETURN(vec4(0.0));
     vec4 h=vsmWorld(inverseViewProj,uv,z,source.z);
@@ -72,6 +87,7 @@ layout(std140) uniform U0 {
     mat4 inverseViewProj;
     vec4 eye,right,up,towardsSun,depthRange,source;
     vec4 windows[8];
+    vec4 grid;
 };
 uniform highp sampler2D tex0;
 in vec2 v_screen;
@@ -109,6 +125,7 @@ struct U0 {
     float4x4 inverseViewProj;
     float4 eye,right,up,towardsSun,depthRange,source;
     float4 windows[8];
+    float4 grid;
 };
 struct In {float2 p [[attribute(0)]];};
 struct Out {float4 pos [[position]];float2 screen;};
@@ -124,7 +141,7 @@ fragment float4 fs_main(Out in [[stage_in]],constant U0& u [[buffer(1)]],
     const float2 screen=in.screen;
     const float4x4 inverseViewProj=u.inverseViewProj;
     const float4 eye=u.eye,right=u.right,up=u.up,towardsSun=u.towardsSun,
-                 depthRange=u.depthRange,source=u.source;
+                 depthRange=u.depthRange,source=u.source,grid=u.grid;
 #define windows u.windows
 )";
     s+=body;s+="\n#undef windows\n}\n";return s;
