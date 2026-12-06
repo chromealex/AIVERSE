@@ -2805,7 +2805,6 @@ private:
     gfx::ShaderHandle sunVsmLitShader_{};
     gfx::PipelineHandle sunVsmLitPipe_{};
     SunVsmLightingStats sunVsmLightingStats_{};
-    gfx::PixelFormat sunVsmColourFormat_=gfx::PixelFormat::RGBA8;
     int shadowSize_ = 0;
     int highShadowSize_ = 2048;
     float shadowTexelWorld_ = 0.05f;   // world size of one shadow-map texel

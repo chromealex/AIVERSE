@@ -132,7 +132,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "sun_vsm_sampling CPU address/filter/slope/fallback and source-injection fixture; existing slope GLSL compile fixture extended; native atlas fixture extended to real virtual PCF RGBA readback. All NOT RUN.",
+      "note": "Native Renderer3D caster fixture now requires checked VSM lit/model colour draws, actual RGBA8 A/B difference vs small conventional reference, exact unsupported-alpha fallback output and recovery. Prior CPU/GLSL/native tests remain registered. All NOT RUN.",
       "evidence": []
     },
     "handoff": {

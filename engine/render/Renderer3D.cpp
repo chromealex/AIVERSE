@@ -1092,7 +1092,6 @@ bool Renderer3D::prepareSunVsmColour(const gfx::PassDesc& pass,int w,int h) {
     SunVsmSamplingUniforms check;
     if(!sunVsmPackSampling(b,sunVsmReceiverFeedback_->projection(),fence,w,h,
                            clipDepthZeroToOne(),shadowNormalBiasTexels_,check))return false;
-    sunVsmColourFormat_=colour.format;
     sunVsmLightingStats_.bindingFence=fence;sunVsmLightingStats_.admitted=true;
     sunVsmColourPass_=true;return true;
 }
@@ -4062,7 +4061,17 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         dev_->setIndexBuffer(it.mesh->ib);
         const uint32_t drawCount=mergedIndexCount?mergedIndexCount:
             (it.waterIndexCount?it.waterIndexCount:it.mesh->indexCount);
-        dev_->drawIndexed(drawCount,it.waterFirstIndex);
+        if(virtualReceiver){
+            if(!dev_->drawIndexedChecked(drawCount,it.waterFirstIndex,0,1,true)){
+                // Native checked draw refuses before encoding on a healthy
+                // device. Do not retry after device loss.
+                if(!dev_->gpuHealthy())return;
+                ++sunVsmLightingStats_.pipelineFallbacks;
+                virtualReceiver=false;opaqueMeshPipe=litPipe_;
+                if(!dev_->setPipelineChecked(litPipe_))return;
+                dev_->drawIndexed(drawCount,it.waterFirstIndex);
+            }
+        }else dev_->drawIndexed(drawCount,it.waterFirstIndex);
         if(sunVsmColourPass_&&it.color.w>=.99f){
             if(virtualReceiver)++sunVsmLightingStats_.meshDraws;
             else ++sunVsmLightingStats_.conventionalMeshDraws;

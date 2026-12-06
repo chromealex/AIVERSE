@@ -4196,6 +4196,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         else surfaceGBufferBroken_=true;
     }
     if (!ph.valid()){if(aoReplayCapture_&&phase==1)aoReplayComplete_=false;return false;}
+    const auto conventionalPipe=ph;
     bool virtualReceiver=false;
     // Obtain the baseline pipeline first. Optional compiler/pipeline
     // failure never replaces a valid ordinary draw with missing geometry.
@@ -4515,6 +4516,17 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     if(checkedMacro){
         if(!dev_->drawIndexedChecked(it.indexCount,it.firstIndex+it.model->gpuFirstIndex,
              int32_t(it.model->gpuBaseVertex),count,canonicalVulkan)||!dev_->gpuHealthy())return false;
+    }else if(virtualReceiver){
+        if(!dev_->drawIndexedChecked(it.indexCount,it.firstIndex+it.model->gpuFirstIndex,
+                int32_t(it.model->gpuBaseVertex),count,canonicalVulkan)){
+            if(!dev_->gpuHealthy())return false;
+            ++sunVsmLightingStats_.pipelineFallbacks;
+            virtualReceiver=false;ph=conventionalPipe;currentPipe_={};lastItem_=nullptr;
+            if(!dev_->setPipelineChecked(ph))return false;
+            currentPipe_=ph;
+            if(!dev_->drawIndexedChecked(it.indexCount,it.firstIndex+it.model->gpuFirstIndex,
+                    int32_t(it.model->gpuBaseVertex),count,canonicalVulkan))return false;
+        }
     }else if(surfaceRayBound){
         if(!dev_->drawIndexedChecked(it.indexCount,it.firstIndex+it.model->gpuFirstIndex,
                int32_t(it.model->gpuBaseVertex),count,canonicalVulkan)){
