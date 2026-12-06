@@ -54,7 +54,11 @@
     "engine/spatial/GpuTemporalVisibility.h",
     "tests/libraries/spatium_temporal_visibility.cpp",
     "tests/render/spatium_gpu_temporal_fixture.h",
-    "docs/agent-handoffs/spatium-stage09-temporal.md"
+    "docs/agent-handoffs/spatium-stage09-temporal.md",
+    "engine/spatial/SpatialPerformanceRouter.h",
+    "tests/libraries/spatium_performance_router.cpp",
+    "tests/libraries/spatium_performance_bench.cpp",
+    "docs/agent-handoffs/spatium-stage10-router.md"
   ],
   "traits": {
     "editable": false,
@@ -74,7 +78,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "CPU facade, sparse updates, multi-resolution hash, BVH2/4/8 and compact float presentation traversal; GPU flat, grid, wide/quantized wide traversal, Morton BVH8 construction, topology-stable and dirty-only refit, native GPU compression and revision-keyed CPU/GPU temporal AABB/frustum cache authored. Sparse indirect scheduling, adaptive rebuild, radix sort/LBVH, dirty-root compression, moving-camera incremental traversal, occlusion/HZB integration, routing calibration and engine-wide migration pending.",
+      "note": "CPU facade, sparse updates, multi-resolution hash, BVH2/4/8 and compact float presentation traversal; GPU flat, grid, wide/quantized wide traversal, Morton BVH8 construction, topology-stable and dirty-only refit, native GPU compression and revision-keyed CPU/GPU temporal AABB/frustum cache authored. Stage 10 adds calibrated backend-neutral planning with semantic, parity, resource and measured-cost gates. Native telemetry producer, live route publication, sparse indirect scheduling, adaptive rebuild, radix sort/LBVH, dirty-root compression, moving-camera incremental traversal, occlusion/HZB and engine-wide migration pending.",
       "evidence": []
     },
     "architecture": {
@@ -84,7 +88,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Stage 9 adds TemporalVisibilityCpu, GpuTemporalVisibility, TemporalVisibilityKey/Stamp and borrowed GPU cache storage ABI. No engine callers switched.",
+      "note": "Stage 10 adds SpatialCalibration, SpatialWorkload, SpatialCandidate, SpatialRoutePolicy and chooseSpatialRoute pure planner. No native consumer or telemetry owner wired.",
       "evidence": []
     },
     "skill": {
@@ -119,12 +123,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Stage 9 identical certified query+revision+storage reuse skips all compute dispatches; contiguous revision refresh tests only changed object versions but scans all state/versions and compacts all results. Eight bytes cache state per object, excluding input versions and output. No hardware timings or measured speedup.",
+      "note": "Stage 10 measured x86 AMD EPYC 9V74 GCC -O2 medians for uniform 65536-object static scene, 32 AABB queries: flat 7651.11 us, compressed 653.839 us, compact cold build 31448 us. Six workloads selected compact under a 60-batch horizon without finite memory/work caps in isolated GCC/Clang benchmark. Static float presentation only; no physical GPU or M3 Ultra timing, dynamic or integer calibration. Profiles are exact-workload, bounded, and reject software GPU.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Stage 9 direct GLES GLSL compile/link and execution verified on software Mesa llvmpipe outside native AIVERSE RHI. Metal/MSL, Vulkan and full GLES RHI acceptance not run. Earlier NEON runtime remains unverified.",
+      "note": "Stage 10 policy and CPU benchmark verified on x86 GCC/Clang. Earlier direct Mesa GLSL software execution is not admissible physical GPU calibration. Metal/MSL, Vulkan and full GLES RHI acceptance not run; NEON runtime remains unverified.",
       "evidence": []
     },
     "dependencies": {
@@ -144,12 +148,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 9 exact standalone CPU fixture and dependencies verified by Git blob hashes: GCC/Clang and Clang ASan/UBSan PASS (245 queries). Isolated direct GLES 3.2 Mesa llvmpipe GLSL execution PASS (152 queries across four scene sizes, state/counters/results checked). Full CTest and native AIVERSE RHI acceptance NOT RUN.",
+      "note": "Stage 10 byte-matched exact standalone policy test: GCC/Clang and Clang ASan/UBSan PASS. Exact CPU benchmark GCC/Clang PASS with 6 workloads, 32 queries x 6 repetitions per workload, parity against flat oracle. GPU route policy uses synthetic physical-certified samples in unit tests only; physical GPU measurement and native AIVERSE RHI acceptance NOT RUN. Full CTest NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stages 1-9 handoffs record scope, blockers and next steps.",
+      "note": "Stages 1-10 handoffs record scope, blockers and next steps.",
       "evidence": []
     },
     "documentation": {
