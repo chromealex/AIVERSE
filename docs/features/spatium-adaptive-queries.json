@@ -69,7 +69,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "CPU facade, sparse updates, multi-resolution hash, BVH2/4/8 and compact float presentation traversal; GPU flat, grid, wide/quantized wide traversal and Morton-ordered balanced BVH8 GPU construction and topology-stable refit authored. GPU quantized construction/refit, radix sort/LBVH, dirty-only GPU updates, temporal cache, routing calibration and engine-wide migration pending. Stage 8: selective leaf/ancestor GPU refit and root-local GPU compression.",
+      "note": "CPU facade, sparse updates, multi-resolution hash, BVH2/4/8 and compact float presentation traversal; GPU flat, grid, wide/quantized wide traversal, Morton BVH8 construction, topology-stable refit, dirty-only leaf/ancestor mutation and native GPU compact encoding authored. Sparse indirect scheduling, adaptive rebuild, radix sort/LBVH, dirty-root compression, temporal cache, routing calibration and engine-wide migration pending.",
       "evidence": []
     },
     "architecture": {
@@ -79,7 +79,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Stage 7 adds planMortonBvh, sortMortonCpu, buildMortonBvhCpu, GpuMortonBvhBuilder and borrowed permutation/output ABI. No existing engine consumer switched.",
+      "note": "Stage 8 adds GpuMortonMaintenance, GpuMortonDirtyBinding, planMortonMaintenance and CPU selective-refit reference. No engine callers switched.",
       "evidence": []
     },
     "skill": {
@@ -114,12 +114,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Stage 7 one-million-entry plan: 144532 node records including root directory, 20 merge rounds, 24 build dispatches vs 3 refit dispatches. Logical work estimate 293519532 vs 2519532, not measured execution time. No performance routing calibrated.",
+      "note": "Stage 8 one dirty ordinal refreshes at most one leaf, one intermediate parent and one root; flags still scanned across the forest and budgets include full refresh fallback. GPU compact record 32 vs 48 bytes; plain and compact buffers coexist during maintenance. No physical GPU timings, peak VRAM or routing calibration.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Stage 7 direct GLES GLSL compile/link and compute execution verified on software Mesa llvmpipe, bypassing native AIVERSE RHI; Metal/MSL, Vulkan and full GLES RHI acceptance not run. Earlier NEON runtime remains unverified.",
+      "note": "Stage 8 direct GLES GLSL compile/link and execution verified on software Mesa llvmpipe outside native AIVERSE RHI. Metal/MSL, Vulkan and full GLES RHI acceptance not run. Earlier NEON runtime remains unverified.",
       "evidence": []
     },
     "dependencies": {
@@ -139,12 +139,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 7 exact standalone CPU fixture and dependency headers verified by Git blob hashes: GCC/Clang and Clang ASan/UBSan PASS (43 cases, 1462 queries). Isolated direct GLES 3.2 Mesa llvmpipe GLSL execution PASS (24 build/refit cases, 48 direct GPU AABB/frustum queries and 408 CPU AABB queries on readback). Full CTest and native AIVERSE RHI acceptance NOT RUN.",
+      "note": "Stage 8 exact standalone CPU fixture and dependencies verified by Git blob hashes: GCC/Clang and Clang ASan/UBSan PASS (12 scene sizes, 408 queries). Isolated direct GLES 3.2 Mesa llvmpipe GLSL execution PASS (47 build/update scenarios, 188 direct device AABB/frustum queries and 799 CPU queries on readback). Full CTest and native AIVERSE RHI acceptance NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stages 1-7 handoffs record scope, blockers and next steps.",
+      "note": "Stages 1-8 handoffs record scope, blockers and next steps.",
       "evidence": []
     },
     "documentation": {
