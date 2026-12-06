@@ -266,6 +266,7 @@ struct SunVsmCasterPageStats {
     uint64_t encodedTriangles=0;
     size_t strataPageSelections=0,strataRangeDraws=0;
     uint64_t strataTrianglesAvoided=0;
+    size_t strataTreeBuilds=0,strataTreeVisits=0,strataTreeBudgetFallbacks=0;
     bool sampleBindingReady=false;
     SunVsmCasterRefusal refusal=SunVsmCasterRefusal::None;
 };
@@ -328,8 +329,12 @@ public:
         const auto bounds=roster_.lightBounds();
         // Project bounded leaf metadata lazily, once per touched caster.
         // Fall back to the original primitive on any proof/budget refusal.
-        std::map<size_t,std::vector<SunVsmBounds>> strataProjected;
-        size_t remainingLeaves=65536;
+        struct ProjectedStrata {
+            std::vector<SunVsmBounds> bounds;
+            SunVsmStrataPageTree tree;
+        };
+        std::map<size_t,ProjectedStrata> strataProjected;
+        size_t remainingLeaves=65536,remainingTreeVisits=262144;
         std::vector<SunVsmStrataPageRange> selected;
         auto encode=[&](const SunVsmRasterPage& page,int domain){
             mat4 matrix;
@@ -345,13 +350,21 @@ public:
                     auto found=strataProjected.find(i);
                     if(found==strataProjected.end()&&leaf.leaves->size()<=remainingLeaves){
                         remainingLeaves-=leaf.leaves->size();
-                        std::vector<SunVsmBounds> projected;
-                        (void)sunVsmProjectStrataLeaves(*leaf.leaves,original.matrix(),p,projected);
+                        ProjectedStrata projected;
+                        if(sunVsmProjectStrataLeaves(*leaf.leaves,original.matrix(),p,projected.bounds)&&
+                           projected.tree.build(*leaf.leaves,projected.bounds))++stats_.strataTreeBuilds;
                         found=strataProjected.emplace(i,std::move(projected)).first;
                     }
-                    if(found!=strataProjected.end()&&!found->second.empty()&&
-                       sunVsmSelectStrataPageRanges(*leaf.leaves,found->second,page.page,selected)&&
-                       selected.size()<=64){
+                    bool rangesReady=false;
+                    if(found!=strataProjected.end()&&found->second.tree.valid()){
+                        size_t visits=0;
+                        rangesReady=found->second.tree.select(*leaf.leaves,found->second.bounds,
+                            page.page,selected,visits,remainingTreeVisits);
+                        remainingTreeVisits-=visits;
+                        stats_.strataTreeVisits+=visits;
+                        if(!rangesReady)++stats_.strataTreeBudgetFallbacks;
+                    }
+                    if(rangesReady&&selected.size()<=64){
                         uint64_t indices=0;
                         gfx::BufferInfo ib{};
                         bool valid=d.bufferInfo(leaf.index,ib);
