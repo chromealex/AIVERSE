@@ -750,6 +750,13 @@ public:
     // upstream source cannot be enumerated. Does not change normal draws.
     bool wantsSunVsmCasterSources()const noexcept{return sunVsmCasterCollecting_;}
     void rejectSunVsmCasterSource() noexcept;
+    // Explicit unavailable-source coverage, NOT a residency inference.
+    // Call after requesting VSM, for every omitted source in the complete
+    // authored domain. Bounds must cover its possible shadow geometry;
+    // the stable source envelope must include them. Every intersecting
+    // light-plane page falls back, at all levels and in both depth domains.
+    // If any omitted source has unknown bounds, reject the entire view.
+    bool excludeSunVsmCasterSource(float3 lo,float3 hi);
     // Experimental colour consumer. Same COMPLETE finite-world source
     // certificate as requestSunVsmCasterPages; call before any submissions.
     // Requires explicit direct CPU draw policy (GPU-authored/MDI off) and

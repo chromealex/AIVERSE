@@ -1055,6 +1055,11 @@ void Renderer3D::rejectSunVsmCasterSource() noexcept {
         sunVsmCasterPages_->roster().refuse(SunVsmCasterRefusal::Incomplete);
 }
 
+bool Renderer3D::excludeSunVsmCasterSource(float3 lo,float3 hi) {
+    if(!sunVsmCasterCollecting_||!sunVsmCasterPages_)return false;
+    return sunVsmCasterPages_->roster().exclude({lo,hi});
+}
+
 bool Renderer3D::requestSunVsmLighting(uint64_t epoch,uint64_t alphaEpoch,bool split,int pageJobs) {
     if(!dev_||dev_->maxFragmentTextureSlots()<=(split?kSunVsmDynamicTableSlot:kSunVsmPageTableSlot)||
        dev_->maxUniformBytes()<sizeof(SunVsmExtendedFrameUniforms)||

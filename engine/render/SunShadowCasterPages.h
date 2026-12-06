@@ -108,6 +108,7 @@ inline bool sunVsmContainsBounds(const SunVsmWorldBounds& envelope,const SunVsmW
 }
 struct SunVsmCasterRosterStats {
     size_t casters=0,staticCasters=0,dynamicCasters=0;
+    size_t excludedSources=0; // accounted-for, not rasterizable this view
     size_t added=0,removed=0,unchanged=0,dirtyRegions=0;
     bool fullInvalidation=false,complete=false;
     bool staticFullInvalidation=false,dynamicFullInvalidation=false;
@@ -123,7 +124,8 @@ class SunVsmCasterRoster {
 public:
     void begin(){
         current_.clear();lightBounds_.clear();changes_.clear();
-        staticChanges_.clear();dynamicChanges_.clear();stats_={};sealed_=false;
+        staticChanges_.clear();dynamicChanges_.clear();excludedWorld_.clear();
+        excludedLight_.clear();stats_={};sealed_=false;
     }
     void refuse(SunVsmCasterRefusal why){
         if(stats_.refusal==SunVsmCasterRefusal::None)stats_.refusal=why;
@@ -135,11 +137,31 @@ public:
         if(current_.size()>=kSunVsmMaxCasters){refuse(SunVsmCasterRefusal::Capacity);return false;}
         current_.push_back(std::move(d));return true;
     }
+    // Host must enumerate EVERY omitted source, with a conservative bound
+    // covering its full possible shadow geometry in the stable envelope.
+    // Unknown or excessive coverage refuses the entire view, not just a tile.
+    bool exclude(SunVsmWorldBounds bounds){
+        if(sealed_||stats_.refusal!=SunVsmCasterRefusal::None)return false;
+        if(!bounds.valid()){refuse(SunVsmCasterRefusal::Bounds);return false;}
+        if(excludedWorld_.size()>=kSunVsmMaxExcludedBounds){
+            refuse(SunVsmCasterRefusal::Capacity);return false;
+        }
+        excludedWorld_.push_back(bounds);return true;
+    }
     bool seal(const SunVsmProjection& p,const SunVsmWorldBounds& envelope,bool complete){
         if(sealed_)return false;
         sealed_=true;
         if(!complete||!p.valid()||!envelope.valid())refuse(SunVsmCasterRefusal::Incomplete);
         if(stats_.refusal!=SunVsmCasterRefusal::None){forgetHistory();return false;}
+        for(const auto& world:excludedWorld_){
+            if(!sunVsmContainsBounds(envelope,world)){
+                refuse(SunVsmCasterRefusal::Bounds);forgetHistory();return false;
+            }
+            const auto b=p.projectBounds(world);
+            if(!b.valid()){refuse(SunVsmCasterRefusal::Bounds);forgetHistory();return false;}
+            excludedLight_.push_back(b);
+        }
+        stats_.excludedSources=excludedLight_.size();
         std::sort(current_.begin(),current_.end());
         lightBounds_.reserve(current_.size());
         for(const auto& d:current_){
@@ -194,12 +216,14 @@ public:
     const SunVsmCasterRosterStats& stats()const{return stats_;}
     std::span<const SunVsmCasterDraw> draws()const{return current_;}
     std::span<const SunVsmBounds> lightBounds()const{return lightBounds_;}
+    std::span<const SunVsmBounds> excludedLightBounds()const{return excludedLight_;}
     std::span<const SunVsmCasterChange> changes()const{return changes_;}
     std::span<const SunVsmCasterChange> staticChanges()const{return staticChanges_;}
     std::span<const SunVsmCasterChange> dynamicChanges()const{return dynamicChanges_;}
 private:
     std::vector<SunVsmCasterDraw> current_,previous_;
-    std::vector<SunVsmBounds> lightBounds_;
+    std::vector<SunVsmBounds> lightBounds_,excludedLight_;
+    std::vector<SunVsmWorldBounds> excludedWorld_;
     std::vector<SunVsmCasterChange> changes_,staticChanges_,dynamicChanges_;
     SunVsmCasterRosterStats stats_;
     uint64_t previousRevision_=0;
@@ -319,19 +343,19 @@ public:
             auto a=atlas_.update(f,requests,budget,roster_.staticChanges(),
                 stats_.roster.staticFullInvalidation,[&](gfx::Device&,const SunVsmRasterPage& page){
                     return encode(page,0);
-                });
+                },roster_.excludedLightBounds());
             stats_.dynamicPageBudget=sunVsmRemainingPageBudget(totalBudget,
                 atlas_.stats().frameFence==fence?atlas_.stats().jobsScheduled:budget);
             auto b=dynamicAtlas_.update(f,requests,stats_.dynamicPageBudget,roster_.dynamicChanges(),
                 stats_.roster.dynamicFullInvalidation,[&](gfx::Device&,const SunVsmRasterPage& page){
                     return encode(page,1);
-                });
+                },roster_.excludedLightBounds());
             binding_=sunVsmPairDepthBindings(a,b);
             stats_.dynamicDepth=dynamicAtlas_.stats();
         }else binding_=atlas_.update(f,requests,totalBudget,roster_.changes(),
             stats_.roster.fullInvalidation,[&](gfx::Device&,const SunVsmRasterPage& page){
                 return encode(page,-1);
-            });
+            },roster_.excludedLightBounds());
         stats_.depth=atlas_.stats();
         if(stats_.depth.frameFence==fence&&(!split||stats_.dynamicDepth.frameFence==fence)){
             roster_.accept(p.spaceRevision);

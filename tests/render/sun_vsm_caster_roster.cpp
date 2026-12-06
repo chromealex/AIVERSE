@@ -36,8 +36,46 @@ void rigidPoseBounds(){
     prim.morphTargets=0;m.nodes[0].skin=0;
     AIVERSE_TEST_CHECK(!sunVsmRigidPoseBounds(m,mat4{},pose,actual));
 }
+void streamedCoverage(){
+    const SunVsmWorldBounds envelope{{-100,-100,-100},{100,100,100}};
+    SunVsmProjectionTracker tracker;
+    AIVERSE_TEST_CHECK(tracker.update({0,1,0},envelope,1));
+    const auto p=tracker.projection();
+    const auto frame=p.frameAt({0,0,0});
+    SunVsmCasterRoster roster;
+    const SunVsmWorldBounds missing{{-.1f,0,-.1f},{.1f,20,.1f}};
+    roster.begin();
+    AIVERSE_TEST_CHECK(roster.exclude(missing)&&roster.seal(p,envelope,true));
+    AIVERSE_TEST_CHECK(roster.stats().excludedSources==1);
+    const auto blocked=frame.pageAt(0,0,0);
+    const auto pending=frame.pageAt(-.2,-.2,0);
+    const auto clean=frame.pageAt(10,10,0);
+    AIVERSE_TEST_CHECK(blocked.valid()&&pending.valid()&&clean.valid()&&blocked!=pending);
+    for(int level=0;level<kSunVsmLevels;++level)
+        AIVERSE_TEST_CHECK(sunVsmPageExcluded(frame.pageAt(0,0,level),roster.excludedLightBounds()));
+    SunVsmPageCache cache;
+    AIVERSE_TEST_CHECK(cache.initialize(4)&&cache.setFrame(frame));
+    const std::array<SunVsmRequest,3> requests{{{blocked,3},{pending,2},{clean,1}}};
+    std::vector<SunVsmJob> jobs;
+    cache.plan(requests,3,jobs);
+    AIVERSE_TEST_CHECK(jobs.size()==3&&cache.finish(jobs[0],true)&&cache.finish(jobs[2],true));
+    AIVERSE_TEST_CHECK(cache.setExcludedBounds(roster.excludedLightBounds()));
+    AIVERSE_TEST_CHECK(!cache.resolve(blocked).valid()&&cache.resolve(clean).valid());
+    AIVERSE_TEST_CHECK(!cache.finish(jobs[1],true)); // late write cannot reappear
+    cache.plan(requests,3,jobs);
+    AIVERSE_TEST_CHECK(jobs.empty()&&cache.planStats().excluded==2);
+    AIVERSE_TEST_CHECK(cache.setExcludedBounds({}));
+    cache.plan(requests,3,jobs);
+    AIVERSE_TEST_CHECK(jobs.size()==2&&cache.resolve(clean).valid());
+    roster.begin();
+    AIVERSE_TEST_CHECK(roster.exclude({{101,0,0},{102,1,1}})&&!roster.seal(p,envelope,true));
+    roster.begin();
+    for(size_t i=0;i<kSunVsmMaxExcludedBounds;++i)AIVERSE_TEST_CHECK(roster.exclude(missing));
+    AIVERSE_TEST_CHECK(!roster.exclude(missing)&&!roster.seal(p,envelope,true));
+}
 void run(){
     rigidPoseBounds();
+    streamedCoverage();
     AIVERSE_TEST_CHECK(sunVsmSplitStaticBudget(32,false,0,9,false,true)==16);
     AIVERSE_TEST_CHECK(sunVsmSplitStaticBudget(32,true,0,9,false,true)==8);
     AIVERSE_TEST_CHECK(sunVsmSplitStaticBudget(32,true,9,0,true,false)==24);

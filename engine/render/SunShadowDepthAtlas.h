@@ -100,6 +100,7 @@ struct SunVsmDepthStats {
     size_t requests = 0, requestMisses = 0, jobsScheduled = 0;
     size_t pagesRendered = 0, pagesFailed = 0, pagesPublished = 0;
     size_t deferred = 0, omitted = 0, invalidRequests = 0, tableUploadBytes = 0;
+    size_t excludedRequests = 0; // raw requests blocked by missing-source coverage
     uint64_t evictions = 0, frameFence = 0;
     bool tableReady = false, sampleable = false;
     // The sample is asynchronous and belongs to the reported fence, not
@@ -225,7 +226,7 @@ public:
     SunVsmDepthBinding update(const SunVsmFrame& frame,
             std::span<const SunVsmRequest> requests, size_t pageBudget,
             std::span<const SunVsmCasterChange> changes, bool invalidateAll,
-            const DrawPage& draw) {
+            const DrawPage& draw,std::span<const SunVsmBounds> excluded={}) {
         if (!ready_ || !device_ || !device_->gpuHealthy() || !frame.valid())
             return {};
         auto& gpu = *device_;
@@ -244,6 +245,9 @@ public:
         else for (const auto& change : changes)
             cache_.invalidateCaster(change.oldBounds, change.newBounds);
 
+        // Mark missing-source footprints before accepting even already-completed writes.
+        if(!cache_.setExcludedBounds(excluded)) { snapshotStats(); return {}; }
+
         // Mark stale writes before accepting completions from the old view.
         const uint64_t completed = gpu.gpuCompletedFence();
         size_t keep = 0;
@@ -261,6 +265,7 @@ public:
         stats_.deferred = plan.deferred;
         stats_.omitted = plan.omitted;
         stats_.invalidRequests = plan.invalid;
+        stats_.excludedRequests = plan.excluded;
 
         if (!jobs_.empty()) encodePages(fence,draw);
         // Even when encoding failed, old evicted mappings must disappear.

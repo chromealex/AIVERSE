@@ -211,13 +211,20 @@ struct SunVsmBounds {
     }
 };
 
+// A bounded list of conservative sun-ray exclusions. Every page at every
+// level intersecting an omitted source is unsafe, including filter neighbours.
+inline constexpr size_t kSunVsmMaxExcludedBounds=256;
+inline bool sunVsmPageExcluded(SunVsmPage page,std::span<const SunVsmBounds> bounds) {
+    return std::any_of(bounds.begin(),bounds.end(),[&](const auto& b){return b.touches(page);});
+}
+
 struct SunVsmJob {
     SunVsmPage page;
     gfx::VirtualPageAllocation allocation;
 };
 struct SunVsmPlanStats {
     size_t requested = 0, readyBeforePlan = 0, missingBeforePlan = 0;
-    size_t scheduled = 0, deferred = 0, invalid = 0, omitted = 0;
+    size_t scheduled = 0, deferred = 0, invalid = 0, omitted = 0, excluded = 0;
 };
 
 // CPU residency adapter for render-generated pages. The RHI owner MUST call
@@ -243,6 +250,7 @@ public:
         pages_.clear();
         slots_.clear();
         scratch_.clear();
+        excluded_.clear();coverageValid_=true;
         frame_ = {};
         planStats_ = {};
     }
@@ -269,8 +277,21 @@ public:
         });
     }
 
+    // Apply BEFORE completing outstanding writes. Removing an exclusion
+    // permits fresh scheduling, never resurrects its old physical mapping.
+    bool setExcludedBounds(std::span<const SunVsmBounds> bounds) {
+        if(bounds.size()>kSunVsmMaxExcludedBounds||
+           std::any_of(bounds.begin(),bounds.end(),[](const auto& b){return !b.valid();})){
+            invalidateAll();excluded_.clear();coverageValid_=false;return false;
+        }
+        excluded_.assign(bounds.begin(),bounds.end());coverageValid_=true;
+        if(!excluded_.empty())
+            invalidateIf([&](SunVsmPage p){return sunVsmPageExcluded(p,excluded_);});
+        return true;
+    }
+
     gfx::VirtualPageAllocation resolve(SunVsmPage p) const {
-        if (!frame_.contains(p)) return {};
+        if (!coverageValid_||!frame_.contains(p)) return {};
         const auto a = pages_.resolve(p.key());
         if (!a.valid() || size_t(a.physicalSlice) >= slots_.size()) return {};
         const auto& s = slots_[size_t(a.physicalSlice)];
@@ -287,13 +308,14 @@ public:
         out.clear();
         scratch_.clear();
         planStats_ = {};
-        if (!frame_.valid() || slots_.empty()) return;
+        if (!coverageValid_ || !frame_.valid() || slots_.empty()) return;
         const size_t count = std::min(requests.size(), kSunVsmMaxRequests);
         planStats_.omitted = requests.size() - count;
         for (size_t i = 0; i < count; ++i) {
             const auto& r = requests[i];
-            if (frame_.contains(r.page)) scratch_.push_back(r);
-            else ++planStats_.invalid;
+            if(!frame_.contains(r.page))++planStats_.invalid;
+            else if(sunVsmPageExcluded(r.page,excluded_))++planStats_.excluded;
+            else scratch_.push_back(r);
         }
         std::sort(scratch_.begin(), scratch_.end(), [](const auto& a, const auto& b) {
             if (a.page == b.page) return a.priority > b.priority;
@@ -371,6 +393,8 @@ private:
     gfx::VirtualTexturePageCache pages_;
     std::vector<SlotIdentity> slots_;
     std::vector<SunVsmRequest> scratch_;
+    std::vector<SunVsmBounds> excluded_;
+    bool coverageValid_=true;
     SunVsmFrame frame_;
     SunVsmPlanStats planStats_;
 };
