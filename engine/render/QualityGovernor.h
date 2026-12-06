@@ -78,6 +78,12 @@ public:
     int stepsDown() const { return down_; }
     int stepsUp() const { return ups_; }
     int netStepsDown() const { return down_ - ups_; }   // steps currently applied
+    // VSM page-work changes must not implicitly reduce unrelated post effects.
+    int sunVsmPageStepsDown() const {
+        return int(startSunVsmPageJobs_>16&&sunVsmPageJobs_<=16)+
+               int(startSunVsmPageJobs_>kSunVsmMinAdaptivePageJobs&&sunVsmPageJobs_<=kSunVsmMinAdaptivePageJobs);
+    }
+    int netNonVsmStepsDown() const { return netStepsDown()-sunVsmPageStepsDown(); }
     bool lastChangeDown() const { return lastDown_; }
     float bestFrameMs() const { return bestMs_; }
     // Mean frame time of the last complete 2 s window (ms, 0 before the first one).
