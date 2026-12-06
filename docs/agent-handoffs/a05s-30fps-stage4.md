@@ -24,8 +24,9 @@ its 03/05/08/10/11 did not run (lock collision, RESULT 2).
 turns it off. lighting.md rule and the manifest updated.
 
 ## Tests
-Container: `g++ -fsyntax-only apps/client/GameClientMatch.cpp`. Screenshot brightness of the 09-terrain run: job
-09-a05s-shots (Mac only, no phone). 03/05/08/10/11: job 09-a05s-accept re-queued. Mac CTest not run.
+Container: `g++ -fsyntax-only apps/client/GameClientMatch.cpp`. Screenshot brightness of the 09-terrain run (job
+09-a05s-shots, RESULT 0): no black frame, wet ~64 / dry ~127 mean luma; every wet run logs `[quality] down ... resolution
+0.667` then render 800x360. Squashed into main by the integrator. 03/05/08/10/11: job 09-a05s-accept re-queued. Mac CTest not run.
 
 ## Next
-Black-screen check result; then 03 (STRATA, skirmish first frame), 05 (STRATA), 08 (bench), 10 (Vulkan bisect), 11.
+03 (STRATA, skirmish first frame), 05 (STRATA), 08 (bench), 10 (Vulkan bisect), 11.
