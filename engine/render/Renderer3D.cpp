@@ -6,6 +6,7 @@
 #include "VirtualShadowLightRegistry.h"
 #include "VirtualShadowLocalFeedback.h"
 #include "VirtualShadowLocalCasterPages.h"
+#include "LumaWeaveShadowGpuPacket.h"
 #include "SunShadowCasterPages.h"
 #include "SunShadowSamplingShaders.h"
 #include <cstddef>
@@ -374,7 +375,7 @@ void Renderer3D::shutdown() {
         sunVsmReceiverFeedback_.reset();
     }
     localVsmFeedbackEpoch_=0;localVsmFeedbackPrepared_=false;localVsmFaceBudget_=16;
-    localVsmCasterRequested_=localVsmOnly_=false;localVsmLumaSources_.reset();
+    localVsmCasterRequested_=localVsmOnly_=false;localVsmLumaSources_.reset();localVsmLumaGeometryRevision_=0;
     if(localVsmCasterPages_)localVsmCasterPages_->begin();
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};
     if(sunVsmCasterPages_){sunVsmCasterPages_->releaseAfterIdle();sunVsmCasterPages_.reset();}
@@ -635,7 +636,7 @@ void Renderer3D::setPresentationTime(float seconds) {
 void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     sunVsmColourRequested_=sunVsmColourPass_=false;sunVsmLightingStats_={};
     localVsmFeedbackEpoch_=0;localVsmFeedbackPrepared_=false;localVsmFaceBudget_=16;
-    localVsmCasterRequested_=localVsmOnly_=false;localVsmLumaSources_.reset();
+    localVsmCasterRequested_=localVsmOnly_=false;localVsmLumaSources_.reset();localVsmLumaGeometryRevision_=0;
     if(localVsmCasterPages_)localVsmCasterPages_->begin();
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};
     sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;sunVsmSplitRequested_=false;sunVsmPageJobs_=kSunVsmMaxPageJobs;
@@ -886,7 +887,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     sunVsmColourRequested_=sunVsmColourPass_=false;sunVsmLightingStats_={};
     sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;sunVsmSplitRequested_=false;sunVsmPageJobs_=kSunVsmMaxPageJobs;
     localVsmFeedbackEpoch_=0;localVsmFeedbackPrepared_=false;localVsmFaceBudget_=16;
-    localVsmCasterRequested_=localVsmOnly_=false;localVsmLumaSources_.reset();
+    localVsmCasterRequested_=localVsmOnly_=false;localVsmLumaSources_.reset();localVsmLumaGeometryRevision_=0;
     if(localVsmCasterPages_)localVsmCasterPages_->suspend();
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};
     if(sunVsmCasterPages_)sunVsmCasterPages_->suspend();
@@ -1089,14 +1090,27 @@ bool Renderer3D::requestLocalVsmCasterPages(uint64_t epoch,uint64_t alphaEpoch,
     return true;
 }
 bool Renderer3D::requestLocalVsmLumaCasterPages(const LumaWeaveRegistry& sources,
-        uint64_t epoch,uint64_t alphaEpoch,size_t faceBudget,int totalPageJobs){
+        uint64_t epoch,uint64_t alphaEpoch,size_t faceBudget,int totalPageJobs,uint64_t geometryRevision){
     // Snapshot the authoritative Luma registry, never enqueue into legacy.
     std::shared_ptr<const LumaWeaveRegistry> snapshot;
     try{snapshot=std::make_shared<const LumaWeaveRegistry>(sources);}catch(...){return false;}
     if(!requestLocalVsmCasterPages(epoch,alphaEpoch,faceBudget,totalPageJobs))return false;
-    localVsmLumaSources_=std::move(snapshot);return true;
+    localVsmLumaSources_=std::move(snapshot);localVsmLumaGeometryRevision_=geometryRevision;return true;
 }
 
+bool Renderer3D::buildLumaVsmGpuPacket(const LumaGpuInputPacket& sources,uint64_t geometryRevision,
+        LumaVsmGpuPacket& out)const{
+    out={};
+    if(!dev_||!dev_->gpuHealthy()||!geometryMainView_||auxiliaryModelPass_||
+       !localVsmLumaSources_||!localVsmCasterPages_||!geometryRevision||
+       geometryRevision!=localVsmLumaGeometryRevision_||!sunVsmCasterEpoch_||
+       !localVsmCasterPages_->stats().complete)return false;
+    const auto fence=dev_->gpuSubmissionFence();
+    const auto binding=localVsmCasterPages_->bindingForFrame(fence);
+    return packLumaVsmGpuPacket(*localVsmLumaSources_,sources,binding,
+        localVsmCasterPages_->projections(),
+        {sunVsmCasterEpoch_,geometryRevision,sources.sourceRevision,fence},out);
+}
 const SunShadowReceiverFeedback* Renderer3D::sunVsmStreamingFeedback()const {
     // Advisory previous completed feedback, before any new residency
     // mutation. Do not initialize, capture or consume GPU feedback here.
@@ -3920,6 +3934,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         renderSunVsmCasterPages();
     }
 
+    if(post&&post->active())post->acceptLocalVsmShadowPacket(*this);
     section("shadow.spot");
     renderSpotShadow();   // High: the main spot light's shadow map (Renderer3DReflect.cpp)
     section("lights.map");
