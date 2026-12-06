@@ -1350,7 +1350,14 @@ void Renderer3D::renderSunVsmCasterPages() {
         };
     const auto fence=dev_->gpuSubmissionFence();
     const auto total=size_t(sunVsmPageJobs_);
-    const bool localDemand=local&&!localVsmFeedback_->requests().empty();
+    std::vector<LocalShadowRequest> groundRequests;
+    std::span<const LocalShadowRequest> localRequests;
+    if(local){
+        if(localVsmLumaSources_)localRequests=localVsmFeedback_->requests();
+        else if(lights.localVsmGroundRequests(localVsmRegistry_->projections(),groundRequests))
+            localRequests=groundRequests;
+    }
+    const bool localDemand=local&&!localRequests.empty();
     const auto directionalBudget=virtualShadowDirectionalQuota(total,directional,localDemand,fence);
     size_t spent=0;
     if(directional){
@@ -1367,7 +1374,7 @@ void Renderer3D::renderSunVsmCasterPages() {
         localVsmCasterPages_->update(*dev_,localVsmRegistry_->projections(),
             roster.draws(),roster.excludedWorldBounds(),
             {sunVsmSourceBounds_.lo,sunVsmSourceBounds_.hi},sunVsmCasterEpoch_,
-            localVsmFeedback_->requests(),sunVsmRemainingPageBudget(total,spent),
+            localRequests,sunVsmRemainingPageBudget(total,spent),
             roster.stats().refusal==SunVsmCasterRefusal::None&&(!directional||roster.stats().complete),encode);
     }
     if(!directional)sunVsmCasterPages_->suspend();
