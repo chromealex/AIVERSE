@@ -88,6 +88,7 @@ namespace strata {
     struct ModelAsset;
     class GpuMetadataScene;
     class GpuClusterCulling;
+    class PortableSource;
 }
 
 class GiMainGpuBridge;
@@ -2743,7 +2744,7 @@ private:
     // source from its camera-selected portable raster submissions.
     friend class GeometryScene;
     void drawModelImpl(const ModelDraw& d,bool captureVsm);
-    void captureSunVsmModel(const ModelDraw& d);
+    void captureSunVsmModel(const ModelDraw& d,const strata::PortableSource* portable=nullptr);
     void renderSunVsmCasterPages();
     bool prepareSunVsmColour(const gfx::PassDesc& pass,int width,int height);
     bool bindSunVsmReceiverTextures();
