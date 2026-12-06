@@ -2,6 +2,7 @@
 #include "../gfx/GpuTier.h"
 #include "LightShaders.h"
 #include "VirtualShadowLightMapShader.h"
+#include "VirtualShadowLegacyGroundDemand.h"
 #include "VirtualShadowLocalCasterPages.h"
 #include <algorithm>
 #include <chrono>
@@ -484,10 +485,16 @@ bool LightSystem::ensureLocalVsmMapPipeline(){
     pd.depthTest=pd.depthWrite=false;pd.label="legacy local VSM ground light map";
     localVsmMapPipe_=dev_->createPipeline(pd);return localVsmMapPipe_.valid();
 }
+bool LightSystem::localVsmGroundRequests(const LocalShadowProjectionSet& set,
+        std::vector<LocalShadowRequest>& out)const{
+    out.clear();
+    return dev_&&quality_==LightQuality::High&&!staticPointLightsActive()&&map_.valid()&&
+        legacyLocalShadowGroundRequests(lights_,set,originX_,originZ_,extent_,mapSize_,out);
+}
 bool LightSystem::acceptLocalVsmLightMap(const LocalVsmCasterPages& owner){
     clearLocalVsmLightMap();
     if(!dev_||!dev_->gpuHealthy()||quality_!=LightQuality::High||staticPointLightsActive()||
-       dev_->maxFragmentTextureSlots()<3||dev_->maxUniformBytes()<sizeof(LocalVsmLightMapUniforms)||
+       !spotShadow_.valid()||dev_->maxFragmentTextureSlots()<3||dev_->maxUniformBytes()<sizeof(LocalVsmLightMapUniforms)||
        (dev_->info().backend!=gfx::Backend::Metal&&dev_->info().backend!=gfx::Backend::Vulkan)||
        !owner.stats().complete||!owner.stats().sampleBindingReady)return false;
     const auto fence=dev_->gpuSubmissionFence();
