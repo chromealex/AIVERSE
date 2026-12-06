@@ -137,10 +137,12 @@ void registerLightOps(Workspace& ws) {
             "sunVsmMode": {"type":"string","enum":["off","auto","combined","split"]}, "sunVsmPageJobs":{"type":"integer","minimum":0,"maximum":32},
             "remove": {"type": "boolean"}}})", [w](const Json& p) {
             Json& extra = w->map.data.extra;
-            Json draft=extra;
+            Json draft=Json::object();
+            if(extra.has("lighting"))draft.set("lighting",extra["lighting"]);
             patchMapLighting(draft,p); // validation before history or mutation
             w->map.beginEdit();
-            extra=std::move(draft);
+            if(draft.has("lighting"))extra.set("lighting",draft["lighting"]);
+            else extra.erase("lighting");
             w->map.touched();
             Json r = okJson();
             r.set("lighting", extra["lighting"]);
