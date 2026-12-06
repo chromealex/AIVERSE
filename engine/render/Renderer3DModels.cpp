@@ -1641,6 +1641,7 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d) {
             record.vertex=m->vb;record.index=m->ib;record.firstIndex=uint32_t(first);
             record.indexCount=prim.indexCount;record.baseVertex=m->gpuBaseVertex;
             record.geometryRevision=m->geometryRevision;record.materialRevision=m->materialRevision;
+            record.sourceGeneration=d.sunVsmSourceGeneration;
             record.instance=d.persistentId;record.node=uint32_t(n);record.primitive=uint32_t(i);
             record.layout=SunVsmCasterLayout::Model;record.doubleSided=mat.doubleSided;
             record.staticCaster=d.sunVsmStaticCaster||(d.flags&kDrawStatic)!=0;
