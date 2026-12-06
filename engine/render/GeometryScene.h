@@ -239,6 +239,8 @@ public:
     // is pooled when supported, dedicated on GLES3. Default OFF.
     // Scene must be reloaded after changing this option.
     void setStrataPortableRenderingEnabled(bool on) { strataPortableRenderingEnabled_=on; }
+    // Opt-in before load; no extra GPU allocation or CPU geometry retention.
+    void setSunVsmStrataLeafSelectionEnabled(bool on){sunVsmStrataLeafSelectionEnabled_=on;}
     // strata.select auto: "<model>: strata|lod (<reason>)" per source of the last load.
     const std::vector<std::string>& strataSelectDecisions() const { return strataSelectDecisions_; }
     bool strataPortableRenderingEnabled() const { return strataPortableRenderingEnabled_; }
@@ -552,6 +554,7 @@ private:
     // Planar water reflections: true = finest frontier (safe default);
     // false = reuse the main-camera frontier (mirror sees similar distances).
     bool strataReflectionFinest_=true;
+    bool sunVsmStrataLeafSelectionEnabled_=false;
     bool strataMergeClusters_=false; // scene "strata" block turns it on
     // Sun shadow pass error tolerance multiplier (the shadow map covers the
     // whole map; per-branch detail there forces the finest frontier).
