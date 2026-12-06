@@ -110,6 +110,7 @@
     "terraweave-arbor-shoots": {"requires": [], "roadmap": {"system": "terraweave", "id": "terraweave-arbor-shoots"}, "api_paths": ["engine/world/TerraWeaveArborShoots.h"]},
     "terraweave-impostor-contour": {"requires": ["impostor-mask-authoring"], "roadmap": {"system": "terraweave", "id": "terraweave-impostor-contour"}, "api_paths": ["engine/render/TerraWeaveImpostorAtlas.h", "engine/render/TerraWeaveForestAdapter.h"]},
     "minimap-background-packaging": {"requires": [], "roadmap": {"system": "build", "id": "minimap-background-packaging"}, "api_paths": []},
+    "livepatch-hot-test-windows": {"requires": [], "roadmap": {"system": "build", "id": "livepatch-hot-test-windows"}, "api_paths": []},
     "night-sky": {"requires": [], "roadmap": {"system": "prisma", "id": "night-sky"}, "api_paths": ["engine/render/PhysicalSky.h"]},
     "sediment-stochastic-tiling": {"requires": [], "roadmap": {"system": "prisma", "id": "sediment-stochastic-tiling"}, "api_paths": ["engine/render/StochasticTileSampling.h", "engine/world/TerrainControlMap.h"]},
     "native-sky-skill": {"requires": [], "roadmap": {"system": "prisma", "id": "native-sky-skill"}, "api_paths": []},

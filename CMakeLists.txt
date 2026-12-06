@@ -7463,7 +7463,9 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
 endif()
 
 # LivePatch Stage 35: desktop shared-library hot reload of a generated native module (code:<id> live data target).
-if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
+# Not on Windows: a DLL cannot leave engine symbols to be resolved from the host at load time, as the module
+# does on Linux and macOS (-undefined dynamic_lookup), so pulse.dll does not link with MSVC or MinGW.
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND NOT WIN32)
     aiverse_native_hot_library(TARGET aiverse_livepatch_pulse_v2 ID pulse
         OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/livepatch-test-modules" SOURCES tests/livepatch/generated/v2/PulseModule.cpp)
     add_executable(aiverse_livepatch_hot_tests tests/livepatch/native_hot.cpp tests/livepatch/generated/PulseModule.cpp)

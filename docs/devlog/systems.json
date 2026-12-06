@@ -4154,6 +4154,15 @@
       ],
       "roadmap": [
         {
+          "id": "livepatch-hot-test-windows",
+          "status": "done",
+          "date": "2026-12-06",
+          "title": "Сборка Windows: тестовый hot-reload модуль LivePatch не собирается на Windows",
+          "titleEn": "Windows build: the LivePatch hot-reload test module is not built on Windows",
+          "text": "pulse.dll (aiverse_livepatch_pulse_v2) берёт символы движка из хоста при загрузке, как на Linux и macOS; DLL так не умеет, и сборка MSVC и MinGW останавливалась. Модуль и тест livepatch_hot собираются только вне Windows.",
+          "textEn": "pulse.dll (aiverse_livepatch_pulse_v2) takes engine symbols from the host at load time, as on Linux and macOS; a DLL cannot, and the MSVC and MinGW builds stopped. The module and the livepatch_hot test are built only outside Windows."
+        },
+        {
           "id": "pack-unreferenced-fx-sheets",
           "status": "done",
           "date": "2026-12-05",
