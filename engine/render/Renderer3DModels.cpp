@@ -6,6 +6,7 @@
 #include "RtMaterials.h"
 #include "SurfaceGBuffer.h"
 #include "Renderer3D.h"
+#include "SunShadowCasterPages.h"
 #include "BspVisibility.h"
 #include "../gfx/GpuTier.h"
 #include "../gfx/metal/MetalIndirectSlots.h"
@@ -1536,7 +1537,86 @@ bool Renderer3D::sunCasterVisible(const mat4& world, float3 mn, float3 mx) const
            (farRenderThisFrame_ && modelBoxVisible(farLightViewProj_ * world, mn, mx));
 }
 
+void Renderer3D::captureSunVsmModel(const ModelDraw& d) {
+    if(!sunVsmCasterRequested_||!sunVsmCasterPages_)return;
+    auto& roster=sunVsmCasterPages_->roster();
+    if(roster.stats().refusal!=SunVsmCasterRefusal::None||
+       !(d.layers&visibilityMask_)||(d.flags&(kDrawNoCastShadow|kDrawTransparent)))return;
+    if(!std::isfinite(d.tint.w)||!std::isfinite(d.dissolve)){
+        roster.refuse(SunVsmCasterRefusal::UnsupportedMaterial);return;
+    }
+    if((d.tint.w<.99f&&!(d.flags&kDrawKeepShadow))||d.dissolve>0)return;
+    const auto* m=d.model;
+    if(!m||!m->vb.valid()||!m->ib.valid()||!m->geometryRevision||!m->materialRevision||
+       m->geometry||m->bspVisibility||d.vertexOverride.valid()||d.vertexOverrideCount||
+       d.baked||d.pose||d.useVertexParameters||d.maxVertexOffsetMetres!=0||
+       d.gpuIndexed.valid()||!d.gpuIndexedPrimitives.empty()||!d.gpuShadowPrimitives.empty()||
+       d.geometry.clusters||d.geometry.shadowClusters||d.hostSelectedRigidLod||d.lodLevel>0||
+       d.nodeMask||d.primitiveMaterialFilter>=0||d.materialMask||d.variant>=0||
+       d.materials||d.nodeMaterial||!m->materialTechniques.bySource.empty()){
+        roster.refuse(SunVsmCasterRefusal::UnsupportedGeometry);return;
+    }
+    // Original uploaded LOD0 nodes and primitives, not the camera-selected
+    // ModelItems, shadow proxy batches, or a separately registered RT model.
+    const auto& pose=d.nodeWorld?*d.nodeWorld:m->bindWorld;
+    if(pose.size()!=m->nodes.size()||m->nodes.empty()||m->materials.empty()||
+       m->gpuBaseVertex>uint32_t(std::numeric_limits<int32_t>::max())){
+        roster.refuse(SunVsmCasterRefusal::Incomplete);return;
+    }
+    gfx::BufferInfo vb{},ib{};
+    if(!dev_->bufferInfo(m->vb,vb)||!dev_->bufferInfo(m->ib,ib)){
+        roster.refuse(SunVsmCasterRefusal::InvalidRange);return;
+    }
+    for(size_t n=0;n<m->nodes.size();++n){
+        const auto& node=m->nodes[n];
+        if(node.mesh<0)continue;
+        if(size_t(node.mesh)>=m->meshes.size()){
+            roster.refuse(SunVsmCasterRefusal::InvalidRange);return;
+        }
+        const auto& mesh=m->meshes[size_t(node.mesh)];
+        const mat4 world=d.world*pose[n];
+        for(size_t i=0;i<mesh.primitives.size();++i){
+            const auto& prim=mesh.primitives[i];
+            if(!prim.indexCount)continue;
+            if(prim.material<0||size_t(prim.material)>=m->materials.size()){
+                roster.refuse(SunVsmCasterRefusal::InvalidRange);return;
+            }
+            const auto& mat=m->materials[size_t(prim.material)];
+            if(!mat.castShadow||mat.transparent||alphaBlended(mat.alpha))continue;
+            if(mat.alpha!=AlphaMode::Opaque||mat.shaderGraph||
+               (mat.macroParticleMix.material>=0&&mat.macroParticleMix.fraction>0)){
+                roster.refuse(SunVsmCasterRefusal::UnsupportedMaterial);return;
+            }
+            if(node.skin>=0||mesh.deformable||prim.morphTargets||!prim.jointPalette.empty()){
+                roster.refuse(SunVsmCasterRefusal::UnsupportedGeometry);return;
+            }
+            const uint64_t first=uint64_t(m->gpuFirstIndex)+prim.firstIndex;
+            const uint64_t end=first+prim.indexCount;
+            const uint64_t vertexEnd=uint64_t(m->gpuBaseVertex)+prim.firstVertex+prim.vertexCount;
+            if(first>std::numeric_limits<uint32_t>::max()||end>std::numeric_limits<uint32_t>::max()||
+               end*sizeof(uint32_t)>ib.logicalBytes||!prim.vertexCount||
+               vertexEnd*sizeof(ModelVertex)>vb.logicalBytes){
+                roster.refuse(SunVsmCasterRefusal::InvalidRange);return;
+            }
+            SunVsmCasterDraw record;
+            record.vertex=m->vb;record.index=m->ib;record.firstIndex=uint32_t(first);
+            record.indexCount=prim.indexCount;record.baseVertex=m->gpuBaseVertex;
+            record.geometryRevision=m->geometryRevision;record.materialRevision=m->materialRevision;
+            record.instance=d.persistentId;record.node=uint32_t(n);record.primitive=uint32_t(i);
+            record.layout=SunVsmCasterLayout::Model;record.doubleSided=mat.doubleSided;
+            record.staticCaster=(d.flags&kDrawStatic)!=0;
+            if(!sunVsmSetCasterTransform(record,world,prim.boundsMin,prim.boundsMax)){
+                roster.refuse(SunVsmCasterRefusal::Bounds);return;
+            }
+            if(!roster.add(std::move(record)))return;
+        }
+    }
+}
+
 void Renderer3D::drawModel(const ModelDraw& d) {
+    // Opt-in source capture BEFORE wind/LOD/camera/shadow culling and
+    // packet-cache reuse. It does not change ordinary rendering.
+    if(sunVsmCasterRequested_)captureSunVsmModel(d);
     ProfileTimer timer(profiling_?&profile_.submitMs:nullptr);
     const Model* m = d.model;
     if (!m || !m->vb.valid() || m->nodes.empty()) return;

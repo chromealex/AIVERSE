@@ -13,6 +13,7 @@
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-03.md",
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-04.md",
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-05.md",
+    "docs/agent-handoffs/virtual-sun-shadow-maps-stage-06.md",
     "docs/agents/feature-policy.json",
     "docs/agents/lighting.md",
     "docs/devlog/systems.json",
@@ -28,7 +29,9 @@
     "engine/gfx/vulkan/VkDraw.cpp",
     "engine/render/Renderer3D.cpp",
     "engine/render/Renderer3D.h",
+    "engine/render/Renderer3DModels.cpp",
     "engine/render/SunShadowCascadeSettings.h",
+    "engine/render/SunShadowCasterPages.h",
     "engine/render/SunShadowClipmap.h",
     "engine/render/SunShadowDepthAtlas.h",
     "engine/render/SunShadowFeedbackShaders.h",
@@ -36,6 +39,7 @@
     "engine/render/SunShadowReceiverFeedback.h",
     "skills/visuals/aiverse-lighting/SKILL.md",
     "tests/render/sun_shadow_cascade_settings.cpp",
+    "tests/render/sun_vsm_caster_roster.cpp",
     "tests/render/sun_vsm_clipmap.cpp",
     "tests/render/sun_vsm_depth_atlas.cpp",
     "tests/render/sun_vsm_depth_atlas_gpu.cpp",
@@ -50,7 +54,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stages 1-5 source: clipmap/cache and bounded atlas, conventional game cascade, native depth fixture, stable light-space projection and actual resolved-depth VT receiver feedback diagnostic in Renderer3D. Page caster producer and runtime sampling/governor remain pending. Compilation NOT RUN.",
+      "note": "Stages 1-6 source: bounded depth atlas, stable projection, shared receiver feedback, and explicit certified finite-world rigid caster capture before camera/LOD culling with exact snapshot invalidation and checked page raster. Alpha/deformed/custom/streamed producers, runtime sampling/governor remain pending. Compilation NOT RUN.",
       "evidence": []
     },
     "architecture": {
@@ -95,7 +99,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Fixed 1080p reference feedback allocation plus bounded atlas; one async feedback capture outstanding. Full-resolution RGBA8 readback/CPU decode is a correctness reference, not production performance acceptance. Actual measurements pending.",
+      "note": "Diagnostic fixed 1024-page atlas and 32-page per-frame budget; 64MiB estimated depth, 512KiB page table, fixed 1080p feedback targets. Caster cap 65536, local invalidation cap 256. No production sizing or performance evidence.",
       "evidence": []
     },
     "platforms": {
@@ -120,7 +124,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "sun_vsm_receiver_feedback CPU geometry/feedback fixture registered in addition to earlier CPU/mock/native atlas CTests. All NOT RUN.",
+      "note": "sun_vsm_caster_roster CPU exact snapshot/invalidation fixture added to earlier CPU/mock/native atlas and feedback tests. All NOT RUN.",
       "evidence": []
     },
     "handoff": {

@@ -3,6 +3,7 @@
 #include "LodDebugPalette.h"
 #include "Renderer3D.h"
 #include "SunShadowReceiverFeedback.h"
+#include "SunShadowCasterPages.h"
 #include "RtScene.h"
 #include "../gfx/GpuTier.h"
 #include "Shaders.h"
@@ -358,6 +359,9 @@ void Renderer3D::shutdown() {
         sunVsmReceiverFeedback_.reset();
     }
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;
+    if(sunVsmCasterPages_){sunVsmCasterPages_->releaseAfterIdle();sunVsmCasterPages_.reset();}
+    for(auto& pipe:sunVsmRigidModelPipes_){if(pipe.valid())dev_->destroyPipeline(pipe);pipe={};}
+    sunVsmCasterRequested_=sunVsmCasterPipesAttempted_=false;sunVsmCasterEpoch_=0;
     if(!macroTileScratch_.shutdown(*dev_))
         throw std::runtime_error("Renderer3D shutdown: MACRO tile scratch completion failed");
     macroReplayViewScheduler_.clear();
@@ -608,6 +612,8 @@ void Renderer3D::setPresentationTime(float seconds) {
 
 void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;
+    sunVsmCasterRequested_=false;sunVsmCasterEpoch_=0;
+    if(sunVsmCasterPages_)sunVsmCasterPages_->begin();
     rippleSchedulerLoad_={};waterGovernorBudget_={};
     customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
     customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
@@ -851,6 +857,9 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
 }
 
 void Renderer3D::discardSceneSubmission() noexcept {
+    sunVsmCasterRequested_=false;sunVsmCasterEpoch_=0;
+    sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;
+    if(sunVsmCasterPages_)sunVsmCasterPages_->suspend();
     opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_={};
     resetAutomaticOpaqueAoGeometry();
     dynamicGiAtlas_={};
@@ -1001,6 +1010,95 @@ void Renderer3D::computeFarShadowMatrix(const Camera& cam) {
     farShadowActive_ = true;
     farRenderThisFrame_ = !farSampleValid_ || dot(L, farSampleSunDir_) < 0.99999f ||
                           ++farFramesSince_ >= farRefreshFrames_;
+}
+
+bool Renderer3D::requestSunVsmCasterPages(uint64_t epoch) {
+    if(!epoch||!dev_||!dev_->supportsPersistentDepthAtlas()||
+       !geometryMainView_||auxiliaryModelPass_||!hasShadowBounds_||
+       quality_!=ShadowQuality::High||modelDrawInvocation_||!modelItems_.empty()||
+       !items_.empty()||!customShadow_.empty()||modelSubmissionMainEncoded_||
+       sunVsmCasterRequested_)return false;
+    if(!SunVsmWorldBounds{shadowBoundsMin_,shadowBoundsMax_}.valid())return false;
+    if(!sunVsmCasterPages_)sunVsmCasterPages_=std::make_shared<SunVsmCasterPages>();
+    sunVsmCasterPages_->begin();
+    sunVsmCasterRequested_=true;sunVsmCasterEpoch_=epoch;
+    requestSunVsmReceiverFeedback(epoch);
+    return true;
+}
+
+void Renderer3D::renderSunVsmCasterPages() {
+    if(!sunVsmCasterPages_)return;
+    if(!sunVsmCasterRequested_||!sunVsmFeedbackPrepared_||!sunVsmReceiverFeedback_||
+       !geometryMainView_||auxiliaryModelPass_||quality_!=ShadowQuality::High||
+       sunVsmFeedbackEpoch_!=sunVsmCasterEpoch_||
+       sunVsmReceiverFeedback_->projection().worldEpoch!=sunVsmCasterEpoch_){
+        sunVsmCasterPages_->suspend();return;
+    }
+    sunVsmCasterRequested_=false;
+    auto& roster=sunVsmCasterPages_->roster();
+    // The unversioned custom shadow callbacks can submit arbitrary depth;
+    // never publish a partial shadow map if they are present.
+    if(!customShadow_.empty()||!customOpaque_.empty())
+        roster.refuse(SunVsmCasterRefusal::UnsupportedGeometry);
+    for(const auto& it:items_){
+        if(roster.stats().refusal!=SunVsmCasterRefusal::None)break;
+        if(it.flags&(kDrawNoCastShadow|kDrawUnlit))continue;
+        if(!std::isfinite(it.color.w)){roster.refuse(SunVsmCasterRefusal::UnsupportedMaterial);break;}
+        if(it.color.w<.99f)continue;
+        if(!it.mesh||it.flags&(kDrawWaterSurface|kDrawNereidCascade)){
+            roster.refuse(SunVsmCasterRefusal::UnsupportedGeometry);break;
+        }
+        if(!it.mesh->indexCount)continue;
+        SunVsmCasterDraw record;
+        record.vertex=it.mesh->vb;record.index=it.mesh->ib;record.indexCount=it.mesh->indexCount;
+        record.layout=SunVsmCasterLayout::Mesh;
+        record.geometryRevision=record.materialRevision=sunVsmCasterEpoch_;
+        record.staticCaster=(it.flags&kDrawStatic)!=0;
+        gfx::BufferInfo ib{},vb{};
+        if(!dev_->bufferInfo(record.index,ib)||!dev_->bufferInfo(record.vertex,vb)||
+           uint64_t(record.indexCount)*sizeof(uint32_t)>ib.logicalBytes||vb.logicalBytes<sizeof(MeshVertex)||
+           !sunVsmSetCasterTransform(record,it.model,it.mesh->boundsMin,it.mesh->boundsMax)){
+            roster.refuse(SunVsmCasterRefusal::InvalidRange);break;
+        }
+        if(!roster.add(std::move(record)))break;
+    }
+    // Same production opaque sun-shadow VS and depth bias, specialized
+    // only for the existing ModelVertex layout and double-sided material.
+    // Do not call ordinary renderModels(0): that queue is camera/LOD culled.
+    if(roster.stats().refusal==SunVsmCasterRefusal::None&&!sunVsmCasterPipesAttempted_){
+        sunVsmCasterPipesAttempted_=true;
+        for(size_t i=0;i<sunVsmRigidModelPipes_.size();++i){
+            gfx::PipelineDesc sp;
+            sp.shader=shadowShader_;sp.attrs[0]={0,gfx::VertexFormat::Float3,0};
+            sp.attrCount=1;sp.stride=sizeof(ModelVertex);sp.indexType=gfx::IndexType::UInt32;
+            sp.depthOnly=true;sp.cull=i?gfx::CullMode::None:gfx::CullMode::Back;
+            sp.depthBiasConstant=2.f;sp.depthBiasSlope=2.5f;
+            sp.label="sun VSM rigid caster";
+            sunVsmRigidModelPipes_[i]=dev_->createPipeline(sp);
+        }
+    }
+    if(!shadowPipe_.valid()||!sunVsmRigidModelPipes_[0].valid()||!sunVsmRigidModelPipes_[1].valid())
+        roster.refuse(SunVsmCasterRefusal::Pipeline);
+    if(!(diagnosticModelPassMask_&1u))roster.refuse(SunVsmCasterRefusal::Incomplete);
+    const auto& feedback=*sunVsmReceiverFeedback_;
+    sunVsmCasterPages_->update(*dev_,feedback.projection(),feedback.frame(),
+        {shadowBoundsMin_,shadowBoundsMax_},feedback.requests(),true,
+        [&](const SunVsmCasterDraw& record,const mat4& pageMatrix){
+            const auto pipe=record.layout==SunVsmCasterLayout::Mesh?
+                shadowPipe_:sunVsmRigidModelPipes_[record.doubleSided?1:0];
+            if(!dev_->setPipelineChecked(pipe))return false;
+            // Bind the existing shadow shader ABI without changing the
+            // renderer's conventional near/far matrices or render counters.
+            FrameUniforms frame{};
+            std::memcpy(frame.lightViewProj,pageMatrix.m,sizeof frame.lightViewProj);
+            dev_->setUniforms(1,&frame,sizeof frame);
+            DrawUniforms u{};
+            std::copy(record.world.begin(),record.world.end(),u.model);
+            dev_->setUniforms(0,&u,sizeof u);
+            dev_->setVertexBuffer(record.vertex);dev_->setIndexBuffer(record.index);
+            return dev_->drawIndexedChecked(record.indexCount,record.firstIndex,
+                       int32_t(record.baseVertex),1,true)&&dev_->gpuHealthy();
+        });
 }
 
 void Renderer3D::renderFarSunShadow() {
@@ -3522,6 +3620,10 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     }
     section("shadow.sunFar");
     renderFarSunShadow();
+    if(sunVsmCasterPages_){
+        section("shadow.vsmPages");
+        renderSunVsmCasterPages();
+    }
 
     section("shadow.spot");
     renderSpotShadow();   // High: the main spot light's shadow map (Renderer3DReflect.cpp)

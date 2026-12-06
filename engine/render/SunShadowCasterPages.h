@@ -1,0 +1,256 @@
+// Reference finite-world rigid caster producer for the existing sun VSM
+// depth atlas. No camera-dependent shadow LOD or frustum-culling input.
+// The host must certify COMPLETE source submission and stable GPU geometry
+// revisions. This stage is diagnostic only; it does not sample VSM in lighting.
+#pragma once
+#include "SunShadowProjection.h"
+#include "SunShadowDepthAtlas.h"
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#include <span>
+#include <tuple>
+#include <vector>
+
+namespace aiverse::render {
+inline constexpr size_t kSunVsmMaxCasters=65536;
+inline constexpr size_t kSunVsmMaxCasterChanges=256;
+// Fixed internal reference policy; NOT a new user quality control. The
+// production pool size and governor have not been accepted on hardware.
+inline constexpr int kSunVsmReferencePhysicalPages=1024;
+inline constexpr size_t kSunVsmReferencePageBudget=32;
+
+enum class SunVsmCasterLayout : uint8_t { Mesh,Model };
+enum class SunVsmCasterRefusal : uint8_t {
+    None,Incomplete,UnsupportedGeometry,UnsupportedMaterial,InvalidRange,
+    Bounds,Capacity,Pipeline,Atlas,WrongFrame
+};
+struct SunVsmCasterDraw {
+    gfx::BufferHandle vertex,index;
+    uint32_t firstIndex=0,indexCount=0,baseVertex=0;
+    uint64_t geometryRevision=0,materialRevision=0,instance=0;
+    uint32_t node=0,primitive=0;
+    SunVsmCasterLayout layout=SunVsmCasterLayout::Mesh;
+    bool doubleSided=false,staticCaster=false;
+    // Keep by-value state only, including for previous snapshots. Never
+    // retain pointers into Model, material overrides or frame pose arrays.
+    std::array<float,16> world{};
+    std::array<float,6> worldBox{};
+    SunVsmWorldBounds bounds()const {
+        return {{worldBox[0],worldBox[1],worldBox[2]},
+                {worldBox[3],worldBox[4],worldBox[5]}};
+    }
+    mat4 matrix()const {
+        mat4 m;std::copy(world.begin(),world.end(),m.m);return m;
+    }
+    auto key()const {
+        return std::tie(vertex.id,index.id,firstIndex,indexCount,baseVertex,
+            geometryRevision,materialRevision,instance,node,primitive,layout,
+            doubleSided,staticCaster,world,worldBox);
+    }
+    bool operator<(const SunVsmCasterDraw& b)const{return key()<b.key();}
+    bool valid()const {
+        if(!vertex.valid()||!index.valid()||!indexCount||indexCount%3||
+           uint64_t(firstIndex)+indexCount>std::numeric_limits<uint32_t>::max()||
+           baseVertex>uint32_t(std::numeric_limits<int32_t>::max())||
+           !geometryRevision||!materialRevision||!bounds().valid())return false;
+        for(float x:world)if(!std::isfinite(x))return false;
+        return world[3]==0&&world[7]==0&&world[11]==0&&world[15]==1;
+    }
+};
+
+inline bool sunVsmSetCasterTransform(SunVsmCasterDraw& d,const mat4& world,
+                                     float3 localMin,float3 localMax) {
+    if(!sunVsmFinitePoint(localMin)||!sunVsmFinitePoint(localMax)||
+       localMin.x>localMax.x||localMin.y>localMax.y||localMin.z>localMax.z)return false;
+    for(float a:world.m)if(!std::isfinite(a))return false;
+    if(world.m[3]!=0||world.m[7]!=0||world.m[11]!=0||world.m[15]!=1)return false;
+    float3 lo{1e30f,1e30f,1e30f},hi{-1e30f,-1e30f,-1e30f};
+    for(int i=0;i<8;++i){
+        const auto w=world.transformPoint({i&1?localMax.x:localMin.x,
+                                         i&2?localMax.y:localMin.y,
+                                         i&4?localMax.z:localMin.z});
+        if(!sunVsmFinitePoint(w))return false;
+        lo=min3(lo,w);hi=max3(hi,w);
+    }
+    std::copy(std::begin(world.m),std::end(world.m),d.world.begin());
+    d.worldBox={lo.x,lo.y,lo.z,hi.x,hi.y,hi.z};
+    return d.valid();
+}
+
+inline bool sunVsmContainsBounds(const SunVsmWorldBounds& envelope,const SunVsmWorldBounds& b){
+    return envelope.valid()&&b.valid()&&
+        b.lo.x>=envelope.lo.x&&b.lo.y>=envelope.lo.y&&b.lo.z>=envelope.lo.z&&
+        b.hi.x<=envelope.hi.x&&b.hi.y<=envelope.hi.y&&b.hi.z<=envelope.hi.z;
+}
+struct SunVsmCasterRosterStats {
+    size_t casters=0,staticCasters=0,dynamicCasters=0;
+    size_t added=0,removed=0,unchanged=0,dirtyRegions=0;
+    bool fullInvalidation=false,complete=false;
+    SunVsmCasterRefusal refusal=SunVsmCasterRefusal::None;
+};
+
+// Exact multiset difference, not a hash or a heuristic stationary timer.
+// A move is one removed old record + one added new record; their separate
+// bounds dirty both footprints without invalidating the gap between them.
+// This also handles anonymous repeated geometry, deletion, and reordering.
+class SunVsmCasterRoster {
+public:
+    void begin(){
+        current_.clear();lightBounds_.clear();changes_.clear();stats_={};sealed_=false;
+    }
+    void refuse(SunVsmCasterRefusal why){
+        if(stats_.refusal==SunVsmCasterRefusal::None)stats_.refusal=why;
+        stats_.complete=false;
+    }
+    bool add(SunVsmCasterDraw d){
+        if(sealed_||stats_.refusal!=SunVsmCasterRefusal::None)return false;
+        if(!d.valid()){refuse(SunVsmCasterRefusal::InvalidRange);return false;}
+        if(current_.size()>=kSunVsmMaxCasters){refuse(SunVsmCasterRefusal::Capacity);return false;}
+        current_.push_back(std::move(d));return true;
+    }
+    bool seal(const SunVsmProjection& p,const SunVsmWorldBounds& envelope,bool complete){
+        if(sealed_)return false;
+        sealed_=true;
+        if(!complete||!p.valid()||!envelope.valid())refuse(SunVsmCasterRefusal::Incomplete);
+        if(stats_.refusal!=SunVsmCasterRefusal::None){forgetHistory();return false;}
+        std::sort(current_.begin(),current_.end());
+        lightBounds_.reserve(current_.size());
+        for(const auto& d:current_){
+            if(!sunVsmContainsBounds(envelope,d.bounds())){
+                refuse(SunVsmCasterRefusal::Bounds);forgetHistory();return false;
+            }
+            const auto b=p.projectBounds(d.bounds());
+            if(!b.valid()){refuse(SunVsmCasterRefusal::Bounds);forgetHistory();return false;}
+            lightBounds_.push_back(b);
+            if(d.staticCaster)++stats_.staticCasters;else ++stats_.dynamicCasters;
+        }
+        stats_.casters=current_.size();
+        stats_.fullInvalidation=previousRevision_!=p.spaceRevision;
+        if(!stats_.fullInvalidation){
+            size_t i=0,j=0;
+            auto dirty=[&](const SunVsmCasterDraw& d){
+                if(stats_.fullInvalidation)return;
+                if(changes_.size()>=kSunVsmMaxCasterChanges){
+                    changes_.clear();stats_.fullInvalidation=true;return;
+                }
+                const auto b=p.projectBounds(d.bounds());
+                if(!b.valid()){changes_.clear();stats_.fullInvalidation=true;return;}
+                changes_.push_back({b,b});
+            };
+            while(i<previous_.size()||j<current_.size()){
+                if(j==current_.size()||(i<previous_.size()&&previous_[i]<current_[j])){
+                    dirty(previous_[i++]);++stats_.removed;
+                }else if(i==previous_.size()||current_[j]<previous_[i]){
+                    dirty(current_[j++]);++stats_.added;
+                }else{++i;++j;++stats_.unchanged;}
+            }
+        }else stats_.added=current_.size();
+        stats_.dirtyRegions=changes_.size();stats_.complete=true;
+        return true;
+    }
+    // Called only when the atlas update has accepted this frame's
+    // invalidation stream. A refused/incomplete frame cannot advance history.
+    void accept(uint64_t revision){
+        if(!stats_.complete||!sealed_||!revision)return;
+        previous_=current_;previousRevision_=revision;
+    }
+    void forgetHistory(){previous_.clear();previousRevision_=0;}
+    void suspend(){begin();forgetHistory();}
+    const SunVsmCasterRosterStats& stats()const{return stats_;}
+    std::span<const SunVsmCasterDraw> draws()const{return current_;}
+    std::span<const SunVsmBounds> lightBounds()const{return lightBounds_;}
+    std::span<const SunVsmCasterChange> changes()const{return changes_;}
+private:
+    std::vector<SunVsmCasterDraw> current_,previous_;
+    std::vector<SunVsmBounds> lightBounds_;
+    std::vector<SunVsmCasterChange> changes_;
+    SunVsmCasterRosterStats stats_;
+    uint64_t previousRevision_=0;
+    bool sealed_=false;
+};
+
+struct SunVsmCasterPageStats {
+    SunVsmCasterRosterStats roster;
+    SunVsmDepthStats depth;
+    size_t testedCasters=0,encodedCasters=0;
+    uint64_t encodedTriangles=0;
+    bool sampleBindingReady=false;
+    SunVsmCasterRefusal refusal=SunVsmCasterRefusal::None;
+};
+
+// Per-renderer diagnostic owner. The host supplies the ordinary rigid sun
+// shadow pipeline bindings, preserving shader/depth bias semantics. Only
+// checked draws may publish. Uncertified sources never expose a binding.
+class SunVsmCasterPages {
+public:
+    using Draw=std::function<bool(const SunVsmCasterDraw&,const mat4&)>;
+    void begin(){roster_.begin();stats_={};binding_={};}
+    void suspend(){roster_.suspend();stats_={};binding_={};}
+    SunVsmCasterRoster& roster(){return roster_;}
+    const SunVsmCasterPageStats& stats()const{return stats_;}
+    bool update(gfx::Device& d,const SunVsmProjection& p,const SunVsmFrame& f,
+                const SunVsmWorldBounds& envelope,std::span<const SunVsmRequest> requests,
+                bool complete,const Draw& draw) {
+        binding_={};stats_={};
+        const auto fence=d.gpuSubmissionFence();
+        if(!fence||fence<=lastFence_||!f.valid()||f.spaceRevision!=p.spaceRevision||!draw){
+            roster_.forgetHistory();stats_.refusal=SunVsmCasterRefusal::WrongFrame;return false;
+        }
+        lastFence_=fence;
+        const bool sealed=roster_.seal(p,envelope,complete);
+        stats_.roster=roster_.stats();
+        if(!sealed){
+            stats_.refusal=stats_.roster.refusal;
+            if(atlas_.ready())atlas_.update(f,{},0,{},true,{});
+            stats_.depth=atlas_.stats();return false;
+        }
+        // No physical allocation until some receiver demand exists.
+        if(!attempted_&&!requests.empty()){
+            attempted_=true;
+            atlas_.initialize(d,kSunVsmReferencePhysicalPages);
+        }
+        if(!atlas_.ready()){
+            roster_.forgetHistory();
+            if(attempted_)stats_.refusal=SunVsmCasterRefusal::Atlas;
+            stats_.depth=atlas_.stats();return false;
+        }
+        const auto draws=roster_.draws();
+        const auto bounds=roster_.lightBounds();
+        binding_=atlas_.update(f,requests,kSunVsmReferencePageBudget,roster_.changes(),
+            stats_.roster.fullInvalidation,[&](gfx::Device&,const SunVsmRasterPage& page){
+                mat4 matrix;
+                if(!p.pageMatrix(page.page,d.info().clipDepthZeroToOne,matrix))return false;
+                for(size_t i=0;i<draws.size();++i){
+                    ++stats_.testedCasters;
+                    if(!bounds[i].touches(page.page))continue;
+                    if(!draw(draws[i],matrix))return false;
+                    ++stats_.encodedCasters;
+                    stats_.encodedTriangles+=draws[i].indexCount/3;
+                }
+                return true; // empty, completely certified tile is valid
+            });
+        stats_.depth=atlas_.stats();
+        if(stats_.depth.frameFence==fence)roster_.accept(p.spaceRevision);
+        else roster_.forgetHistory();
+        stats_.sampleBindingReady=binding_.valid();
+        return binding_.valid();
+    }
+    // Diagnostic readback only, not a shader binding.
+    gfx::TextureHandle depthForReadback()const{
+        return binding_.valid()?atlas_.depthForReadback():gfx::TextureHandle{};
+    }
+    void releaseAfterIdle(){
+        atlas_.releaseAfterIdle();suspend();attempted_=false;lastFence_=0;
+    }
+private:
+    SunVsmCasterRoster roster_;
+    SunShadowDepthAtlas atlas_;
+    SunVsmDepthBinding binding_;
+    SunVsmCasterPageStats stats_;
+    uint64_t lastFence_=0;
+    bool attempted_=false;
+};
+} // namespace aiverse::render

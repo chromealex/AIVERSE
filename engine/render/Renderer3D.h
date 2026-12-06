@@ -79,6 +79,7 @@ namespace macro { struct TileReplayContext; struct TileModelUniforms; struct Sur
 namespace rt { struct RtDrawObject; class RtSceneTables; }
 class Renderer3D;
 class SunShadowReceiverFeedback;
+class SunVsmCasterPages;
 namespace hybrid { struct HybridAoGeometrySnapshot; struct HybridAoGpuGeometrySnapshot;
     struct HybridAoAutomaticCaptureSettings; struct HybridAoAutomaticCaptureStats; class HybridAoRendererCapture; }
 struct RtFrameResources;                // RtReflections.h (RT reflections, stage 4)
@@ -716,6 +717,15 @@ public:
     // activate virtual shading, allocate a depth atlas or certify casters.
     void requestSunVsmReceiverFeedback(uint64_t worldEpoch) { sunVsmFeedbackEpoch_=worldEpoch; }
     const SunShadowReceiverFeedback* sunVsmReceiverFeedback() const { return sunVsmReceiverFeedback_.get(); }
+    // Diagnostic finite-world caster route. Call BEFORE drawModel/drawMesh,
+    // after beginScene and setting explicit complete world shadow bounds.
+    // The host certifies every relevant offscreen caster is submitted and
+    // immutable mesh contents remain unchanged within this world epoch;
+    // advance the epoch on resource replacement or untracked in-place writes.
+    // Model geometry revisions must follow Model::markGeometryChanged().
+    // Unadmitted caster domains refuse the entire VSM view.
+    bool requestSunVsmCasterPages(uint64_t certifiedWorldEpoch);
+    const SunVsmCasterPages* sunVsmCasterPages()const{return sunVsmCasterPages_.get();}
     void setShadowQuality(ShadowQuality q);
     // Desktop/benchmark override of the High-tier map size (2048 default). Low/Medium keep their sizes.
     int shadowMapSize() const { return shadowSize_; }
@@ -2683,6 +2693,8 @@ private:
     void computeShadowMatrix(const Camera3D& cam, float aspect);
     void computeFarShadowMatrix(const Camera3D& cam);
     void renderFarSunShadow();
+    void captureSunVsmModel(const ModelDraw& d);
+    void renderSunVsmCasterPages();
     // Sun caster culling: the main map or, when active, the far cascade sees the box.
     bool sunCasterVisible(const mat4& world, float3 mn, float3 mx) const;
     void uploadFrameUniforms(bool forShadow,CustomSunFrame* snapshot=nullptr);
@@ -2766,6 +2778,10 @@ private:
     std::shared_ptr<SunShadowReceiverFeedback> sunVsmReceiverFeedback_;
     uint64_t sunVsmFeedbackEpoch_=0;
     bool sunVsmFeedbackPrepared_=false;
+    std::shared_ptr<SunVsmCasterPages> sunVsmCasterPages_;
+    std::array<gfx::PipelineHandle,2> sunVsmRigidModelPipes_{};
+    bool sunVsmCasterRequested_=false,sunVsmCasterPipesAttempted_=false;
+    uint64_t sunVsmCasterEpoch_=0;
     int shadowSize_ = 0;
     int highShadowSize_ = 2048;
     float shadowTexelWorld_ = 0.05f;   // world size of one shadow-map texel
