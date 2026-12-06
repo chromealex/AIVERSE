@@ -27,6 +27,40 @@ struct SunVsmWorldBounds {
                       std::abs(hi.x),std::abs(hi.y),std::abs(hi.z)})<=kSunVsmFiniteWorldLimit;
     }
 };
+// Host-side finite envelope builder. It is not a completeness certificate:
+// each source owner must enumerate every possible caster/receiver and
+// retain its immutable resources. A single invalid source poisons the
+// builder; never publish a partial envelope after an omitted source.
+class SunVsmEnvelopeBuilder {
+public:
+    bool append(const SunVsmWorldBounds& local,const mat4& world=mat4{}) {
+        if(failed_)return false;
+        if(!local.valid())return reject();
+        for(float x:world.m)if(!std::isfinite(x))return reject();
+        if(world.m[3]!=0||world.m[7]!=0||world.m[11]!=0||world.m[15]!=1)return reject();
+        SunVsmWorldBounds b{{1e30f,1e30f,1e30f},{-1e30f,-1e30f,-1e30f}};
+        for(int i=0;i<8;++i){
+            const auto p=world.transformPoint({i&1?local.hi.x:local.lo.x,
+                i&2?local.hi.y:local.lo.y,i&4?local.hi.z:local.lo.z});
+            if(!sunVsmFinitePoint(p))return reject();
+            b.lo=min3(b.lo,p);b.hi=max3(b.hi,p);
+        }
+        if(!b.valid())return reject();
+        if(count_){bounds_.lo=min3(bounds_.lo,b.lo);bounds_.hi=max3(bounds_.hi,b.hi);}
+        else bounds_=b;
+        ++count_;return true;
+    }
+    bool reject(){failed_=true;return false;}
+    bool finish(SunVsmWorldBounds& out)const{
+        if(failed_||!count_||!bounds_.valid())return false;
+        out=bounds_;return true;
+    }
+    size_t count()const{return count_;}
+private:
+    SunVsmWorldBounds bounds_{};
+    size_t count_=0;
+    bool failed_=false;
+};
 struct SunVsmProjection {
     float3 right{},up{},towardsSun{};
     float minLightZ=0,maxLightZ=0;
