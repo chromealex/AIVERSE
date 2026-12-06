@@ -11,12 +11,14 @@ template<std::size_t N, class Id = uint64_t>
 class AdaptiveSpatial {
 public:
     using Tree = Bvh<N, Id>;
+    using Tree4 = Bvh<N, Id, 4>;
+    using Tree8 = Bvh<N, Id, 8>;
     using Grid = SpatialHash<N, Id>;
     using MultiGrid = HierarchicalSpatial<N, Id>;
     using Point = typename Tree::Point;
     using Bounds = typename Tree::Bounds;
     using Entry = typename Tree::Entry;
-    enum class Backend { Auto, Flat, HashGrid, Bvh, HierarchicalGrid };
+    enum class Backend { Auto, Flat, HashGrid, Bvh, HierarchicalGrid, Bvh4, Bvh8 };
     struct UpdateStats {
         std::size_t changedEntries = 0;
         std::size_t visitedBvhNodes = 0;
@@ -30,11 +32,13 @@ public:
         std::size_t gridLevels = 16;
         // Explicit opt-in until comparative cost measurements are available.
         bool preferHierarchicalGrid = false;
+        // 2 retains the old Auto policy; 4/8 opt into the wider tree.
+        std::size_t preferredBvhWidth = 2;
     };
 
 private:
     using Flat = std::vector<Entry>;
-    using Storage = std::variant<Flat, Grid, Tree, MultiGrid>;
+    using Storage = std::variant<Flat, Grid, Tree, MultiGrid, Tree4, Tree8>;
     Storage storage_;
     std::size_t size_ = 0;
     Backend backend_ = Backend::Flat;
@@ -83,7 +87,8 @@ public:
     // queries; const readers may use independent output buffers concurrently.
     void build(std::span<const Entry> input, Config config = {}) {
         if (config.cellSize <= 0 || !config.leafSize || !config.gridLevels ||
-            config.gridLevels > MultiGrid::maxLevels)
+            config.gridLevels > MultiGrid::maxLevels ||
+            (config.preferredBvhWidth != 2 && config.preferredBvhWidth != 4 && config.preferredBvhWidth != 8))
             throw std::invalid_argument("invalid spatial configuration");
         Flat sorted(input.begin(), input.end());
         for (const auto& e : sorted) validate(e.bounds);
@@ -101,7 +106,8 @@ public:
             else if (config.localQueries && config.preferHierarchicalGrid)
                 selected = Backend::HierarchicalGrid;
             else
-                selected = Backend::Bvh;
+                selected = config.preferredBvhWidth == 4 ? Backend::Bvh4 :
+                           config.preferredBvhWidth == 8 ? Backend::Bvh8 : Backend::Bvh;
         }
         const auto count = sorted.size();
         Storage next;
@@ -122,6 +128,12 @@ public:
         case Backend::Bvh:
             next.template emplace<Tree>().build(sorted, config.leafSize);
             break;
+        case Backend::Bvh4:
+            next.template emplace<Tree4>().build(sorted, config.leafSize);
+            break;
+        case Backend::Bvh8:
+            next.template emplace<Tree8>().build(sorted, config.leafSize);
+            break;
         default:
             throw std::invalid_argument("invalid spatial backend");
         }
@@ -136,6 +148,14 @@ public:
     // existing hash grid are not a transactional recovery guarantee.
     UpdateStats update(std::span<const Entry> changes) {
         if (auto* tree = std::get_if<Tree>(&storage_)) {
+            const auto stats = tree->refitChanged(changes);
+            return {stats.changedEntries, stats.visitedNodes};
+        }
+        if (auto* tree = std::get_if<Tree4>(&storage_)) {
+            const auto stats = tree->refitChanged(changes);
+            return {stats.changedEntries, stats.visitedNodes};
+        }
+        if (auto* tree = std::get_if<Tree8>(&storage_)) {
             const auto stats = tree->refitChanged(changes);
             return {stats.changedEntries, stats.visitedNodes};
         }
@@ -191,6 +211,10 @@ public:
             grid->query(gridBounds(bounds), out);
         } else if (const auto* multi = std::get_if<MultiGrid>(&storage_)) {
             multi->query(gridBounds(bounds), out);
+        } else if (const auto* tree4 = std::get_if<Tree4>(&storage_)) {
+            tree4->query(bounds, out);
+        } else if (const auto* tree8 = std::get_if<Tree8>(&storage_)) {
+            tree8->query(bounds, out);
         } else {
             std::get<Tree>(storage_).query(bounds, out);
         }
