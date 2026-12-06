@@ -208,6 +208,70 @@ fragment float4 fs_main(Out in [[stage_in]],constant SunVsmSampleU& params [[buf
         }
     }
 
+    // Exercise the real GPU page table, not just CPU cache statistics.
+    // Keep a known clean neighbour resident while one source is unavailable.
+    void verifyExcludedSource(const SunVsmFrame& frame,SunVsmPage a,SunVsmPage b,
+            std::span<const SunVsmRequest> req,const SunVsmBounds& interior){
+        const std::array<SunVsmBounds,1> excluded{{interior}};
+        struct TableRead {
+            bool done=false,failed=false;
+            std::vector<uint8_t> bytes;
+        };
+        auto captureTable=[&](const SunVsmDepthBinding& binding){
+            auto read=std::make_shared<TableRead>();
+            TextureReadbackDesc desc;desc.arrayLayer=0;
+            AIVERSE_TEST_CHECK(gpu.readTextureAsync(binding.table,desc,[read](TextureReadbackResult image){
+                read->failed=image.width!=128||image.height!=128||
+                    image.format!=PixelFormat::RGBA8||image.pixels.size()!=128u*128u*4u;
+                read->bytes=std::move(image.pixels);read->done=true;
+            }));
+            return read;
+        };
+        auto waitTable=[&](const std::shared_ptr<TableRead>& read){
+            AIVERSE_TEST_CHECK(gpu.waitForResourceIdle());
+            for(int i=0;i<16&&!read->done;++i){
+                AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());gpu.endFrame();
+                AIVERSE_TEST_CHECK(gpu.waitForResourceIdle());
+            }
+            AIVERSE_TEST_CHECK(read->done&&!read->failed);
+        };
+        auto entry=[](const TableRead& read,SunVsmPage p){
+            const auto key=p.key();
+            const auto offset=(size_t(key.y)*128+size_t(key.x))*4;
+            std::array<uint8_t,4> value{};
+            std::memcpy(value.data(),read.bytes.data()+offset,4);return value;
+        };
+        auto valid=[](const std::array<uint8_t,4>& v){return v[3]>=128&&v[2]==0;};
+        auto encode=[&](Device& d,const SunVsmRasterPage& p){return draw(d,p,a,b);};
+        auto readFrame=[&](std::span<const SunVsmBounds> mask,size_t jobs){
+            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+            struct End{Device& d;~End(){d.endFrame();}} end{gpu};
+            const auto binding=atlas.update(frame,req,jobs,{},false,encode,mask);
+            AIVERSE_TEST_CHECK(binding.valid()&&atlas.stats().tableReady&&atlas.stats().pagesFailed==0);
+            return captureTable(binding);
+        };
+        const auto before=readFrame({},0);waitTable(before);
+        const auto clean=entry(*before,b);
+        AIVERSE_TEST_CHECK(valid(entry(*before,a))&&valid(clean));
+        const auto unavailable=readFrame(excluded,2);waitTable(unavailable);
+        AIVERSE_TEST_CHECK(!valid(entry(*unavailable,a))&&entry(*unavailable,b)==clean);
+        AIVERSE_TEST_CHECK(atlas.stats().excludedRequests==1&&atlas.stats().jobsScheduled==0);
+        // Removing the exclusion alone cannot resurrect the old mapping.
+        const auto unblocked=readFrame({},0);waitTable(unblocked);
+        AIVERSE_TEST_CHECK(!valid(entry(*unblocked,a))&&entry(*unblocked,b)==clean);
+        redraw=false;
+        const auto pending=readFrame({},1);waitTable(pending);
+        AIVERSE_TEST_CHECK(!valid(entry(*pending,a))&&entry(*pending,b)==clean);
+        AIVERSE_TEST_CHECK(atlas.stats().jobsScheduled==1);
+        std::shared_ptr<TableRead> restored;
+        for(int i=0;i<16;++i){
+            restored=readFrame({},0);waitTable(restored);
+            AIVERSE_TEST_CHECK(entry(*restored,b)==clean);
+            if(valid(entry(*restored,a)))break;
+        }
+        AIVERSE_TEST_CHECK(restored&&valid(entry(*restored,a)));
+    }
+
     bool run() {
         const auto frame=SunVsmFrame::at(0,0,1);
         const auto a=frame.pageAt(.1,.1,0),b=frame.pageAt(1,.1,0);
@@ -248,6 +312,7 @@ fragment float4 fs_main(Out in [[stage_in]],constant SunVsmSampleU& params [[buf
         }
         AIVERSE_TEST_CHECK(phase==Phase::Done&&!captureFailed);
         verify();
+        verifyExcludedSource(frame,a,b,req,interior);
         std::printf("PASS sun VSM native depth atlas: %s; 2 initial pages, 1 dirty page, untouched neighbour bit-identical, half-page clear at depth 1\n",
                     gpu.info().name.c_str());
         return true;
