@@ -15,12 +15,20 @@ namespace aiverse::render {
 struct SunVsmStrataLeaf {
     uint32_t firstIndex=0,indexCount=0; // relative to primitive sidecar
     SunVsmWorldBounds local{};
+    uint32_t node=strata::invalidNode;
 };
+struct SunVsmStrataPageRange {uint32_t firstIndex=0,indexCount=0;};
 struct SunVsmStrataBinding {
     gfx::BufferHandle index{};
     uint32_t firstIndex=0;
     std::shared_ptr<const std::vector<SunVsmStrataLeaf>> leaves;
-    bool valid()const{return index.valid()&&leaves&&!leaves->empty();}
+    // Streamed ranges are absolute GPU index offsets, in proof leaf order.
+    // Zero count marks a missing leaf. The owner revokes the epoch before
+    // any residency mutation, even when the arena buffer handle is reused.
+    std::shared_ptr<const std::vector<SunVsmStrataPageRange>> residentRanges;
+    std::weak_ptr<const uint8_t> residencyEpoch;
+    bool valid()const{return index.valid()&&leaves&&!leaves->empty()&&
+        (!residentRanges||(residentRanges->size()==leaves->size()&&!residencyEpoch.expired()));}
 };
 inline constexpr size_t kSunVsmMaxStrataLeaves=4096;
 inline constexpr size_t kSunVsmMaxStrataProofIndices=3u*1024u*1024u;
@@ -70,7 +78,7 @@ inline bool sunVsmBuildStrataLeaves(const strata::Asset& asset,
                 actual.push_back(sunVsmOrientedTriangle(a,b,c));
             }
             count+=node.indexCount;
-            leaves.push_back({node.firstIndex,node.indexCount,box});
+            leaves.push_back({node.firstIndex,node.indexCount,box,uint32_t(n)});
         }
         if(count!=original.size())return false;
         std::sort(expected.begin(),expected.end());std::sort(actual.begin(),actual.end());
@@ -81,7 +89,48 @@ inline bool sunVsmBuildStrataLeaves(const strata::Asset& asset,
         out.swap(leaves);return true;
     }catch(...){return false;}
 }
-struct SunVsmStrataPageRange {uint32_t firstIndex=0,indexCount=0;};
+// Translate selected logical ranges to current absolute GPU offsets. A
+// missing leaf or stale epoch refuses the entire primitive/page selection.
+// No parent approximation and no demand/upload from the shadow pass.
+inline bool sunVsmResolveStrataRanges(const SunVsmStrataBinding& binding,
+        std::span<const SunVsmStrataPageRange> selected,
+        std::vector<SunVsmStrataPageRange>& out,size_t maxRanges=64){
+    out.clear();
+    if(!binding.valid())return false;
+    try{
+        std::vector<SunVsmStrataPageRange> staged;
+        auto append=[&](uint64_t first,uint32_t count){
+            if(!count||count%3||first+count>UINT32_MAX)return false;
+            if(!staged.empty()&&uint64_t(staged.back().firstIndex)+staged.back().indexCount==first)
+                staged.back().indexCount+=count;
+            else{
+                if(staged.size()>=maxRanges)return false;
+                staged.push_back({uint32_t(first),count});
+            }
+            return true;
+        };
+        for(const auto& range:selected){
+            const uint64_t end=uint64_t(range.firstIndex)+range.indexCount;
+            if(!range.indexCount||range.indexCount%3||end>UINT32_MAX)return false;
+            if(!binding.residentRanges){
+                if(!append(uint64_t(binding.firstIndex)+range.firstIndex,range.indexCount))return false;
+                continue;
+            }
+            const auto& leaves=*binding.leaves;
+            auto it=std::lower_bound(leaves.begin(),leaves.end(),range.firstIndex,
+                [](const auto& leaf,uint32_t first){return leaf.firstIndex<first;});
+            uint64_t cursor=range.firstIndex;
+            while(cursor<end){
+                if(it==leaves.end()||it->firstIndex!=cursor||!it->indexCount||
+                   cursor+it->indexCount>end)return false;
+                const auto& gpu=(*binding.residentRanges)[size_t(it-leaves.begin())];
+                if(gpu.indexCount!=it->indexCount||!append(gpu.firstIndex,gpu.indexCount))return false;
+                cursor+=it->indexCount;++it;
+            }
+        }
+        out.swap(staged);return true;
+    }catch(...){return false;}
+}
 // Preproject once per immutable caster/view, then use the same conservative
 // intersection predicate as ordinary VSM caster records.
 inline bool sunVsmProjectStrataLeaves(std::span<const SunVsmStrataLeaf> leaves,
