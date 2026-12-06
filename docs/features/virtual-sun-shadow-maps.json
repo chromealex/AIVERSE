@@ -11,6 +11,7 @@
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-01.md",
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-02.md",
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-03.md",
+    "docs/agent-handoffs/virtual-sun-shadow-maps-stage-04.md",
     "docs/agents/feature-policy.json",
     "docs/agents/lighting.md",
     "docs/devlog/systems.json",
@@ -29,7 +30,8 @@
     "skills/visuals/aiverse-lighting/SKILL.md",
     "tests/render/sun_shadow_cascade_settings.cpp",
     "tests/render/sun_vsm_clipmap.cpp",
-    "tests/render/sun_vsm_depth_atlas.cpp"
+    "tests/render/sun_vsm_depth_atlas.cpp",
+    "tests/render/sun_vsm_depth_atlas_gpu.cpp"
   ],
   "traits": {
     "editable": true,
@@ -90,7 +92,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification; no GPU or CPU acceptance evidence yet.",
+      "note": "Native atlas capability in Metal/Vulkan source; real offscreen depth readback tests added, not run. GLSL/MSL VSM sampling and non-native fallback integration pending.",
       "evidence": []
     },
     "dependencies": {
@@ -110,7 +112,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "sun_vsm_clipmap, sun_shadow_cascade_settings and sun_vsm_depth_atlas mock-RHI contract registered with CTest. New and existing regression tests NOT RUN.",
+      "note": "CPU sun_vsm_clipmap, sun_shadow_cascade_settings, sun_vsm_depth_atlas mock contract, and real offscreen native sun_vsm_depth_atlas_metal/vulkan fixtures registered. All NOT RUN.",
       "evidence": []
     },
     "handoff": {
