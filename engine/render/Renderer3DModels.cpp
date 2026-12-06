@@ -1650,6 +1650,9 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d) {
                 const auto coverage=resolvedMaterialAlphaCoverage(*m,mat);
                 const auto sampling=modelSamplingPlan(dev_->maxFragmentTextureSlots(),0,false,false,
                     false,false,coverage.valid(),false);
+                if(modelUsedTextureSlots(sampling,0,true,false,false)>dev_->maxFragmentTextureSlots()){
+                    roster.refuse(SunVsmCasterRefusal::UnsupportedMaterial);return;
+                }
                 record.alphaEpoch=sunVsmAlphaEpoch_;
                 record.alphaBase=base.valid()?base:white_;
                 if(sampling.alphaR8)record.alphaCoverage=coverage;
@@ -1657,8 +1660,9 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d) {
                 // Do not certify a temporarily missing authored texture as
                 // opaque white. R8 coverage must also be resident if selected.
                 if((mat.baseTex>=0&&!base.valid()&&!record.alphaCoverage.valid())||
-                   !dev_->textureInfo(record.alphaBase,info)||
-                   (record.alphaCoverage.valid()&&!dev_->textureInfo(record.alphaCoverage,info))||
+                   !dev_->textureInfo(record.alphaBase,info)||info.sampleCount!=1||info.format==gfx::PixelFormat::Depth||
+                   (record.alphaCoverage.valid()&&(!dev_->textureInfo(record.alphaCoverage,info)||
+                     info.sampleCount!=1||info.format!=gfx::PixelFormat::R8))||
                    !std::isfinite(mat.alphaCutoff)||mat.alphaCutoff<0||mat.alphaCutoff>1||
                    !std::isfinite(mat.baseColor.w)||mat.baseColor.w<0||mat.baseColor.w>1){
                     roster.refuse(SunVsmCasterRefusal::UnsupportedMaterial);return;
