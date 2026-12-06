@@ -370,10 +370,10 @@ void Renderer3D::shutdown() {
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;
     if(sunVsmCasterPages_){sunVsmCasterPages_->releaseAfterIdle();sunVsmCasterPages_.reset();}
     for(auto& pipe:sunVsmRigidModelPipes_){if(pipe.valid())dev_->destroyPipeline(pipe);pipe={};}
-    sunVsmCasterRequested_=sunVsmCasterCollecting_=sunVsmCasterPipesAttempted_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;
-    if(sunVsmLitPipe_.valid())dev_->destroyPipeline(sunVsmLitPipe_);
-    if(sunVsmLitShader_.valid())dev_->destroyShader(sunVsmLitShader_);
-    sunVsmLitPipe_={};sunVsmLitShader_={};sunVsmLitAttempted_=false;
+    sunVsmCasterRequested_=sunVsmCasterCollecting_=sunVsmCasterPipesAttempted_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;sunVsmSplitRequested_=false;
+    for(auto pipe:sunVsmLitPipe_)if(pipe.valid())dev_->destroyPipeline(pipe);
+    for(auto shader:sunVsmLitShader_)if(shader.valid())dev_->destroyShader(shader);
+    sunVsmLitPipe_={};sunVsmLitShader_={};sunVsmLitAttempted_={};
     sunVsmColourRequested_=sunVsmColourPass_=false;sunVsmLightingStats_={};
     if(!macroTileScratch_.shutdown(*dev_))
         throw std::runtime_error("Renderer3D shutdown: MACRO tile scratch completion failed");
@@ -626,7 +626,7 @@ void Renderer3D::setPresentationTime(float seconds) {
 void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     sunVsmColourRequested_=sunVsmColourPass_=false;sunVsmLightingStats_={};
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;
-    sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;
+    sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;sunVsmSplitRequested_=false;
     if(sunVsmCasterPages_)sunVsmCasterPages_->begin();
     rippleSchedulerLoad_={};waterGovernorBudget_={};
     customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
@@ -872,7 +872,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
 
 void Renderer3D::discardSceneSubmission() noexcept {
     sunVsmColourRequested_=sunVsmColourPass_=false;sunVsmLightingStats_={};
-    sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;
+    sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;sunVsmSplitRequested_=false;
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;
     if(sunVsmCasterPages_)sunVsmCasterPages_->suspend();
     opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_={};
@@ -1027,7 +1027,7 @@ void Renderer3D::computeFarShadowMatrix(const Camera& cam) {
                           ++farFramesSince_ >= farRefreshFrames_;
 }
 
-bool Renderer3D::requestSunVsmCasterPages(uint64_t epoch,uint64_t alphaEpoch) {
+bool Renderer3D::requestSunVsmCasterPages(uint64_t epoch,uint64_t alphaEpoch,bool split) {
     if(!epoch||!dev_||!dev_->supportsPersistentDepthAtlas()||
        !geometryMainView_||auxiliaryModelPass_||!hasShadowBounds_||
        quality_!=ShadowQuality::High||modelDrawInvocation_||!modelItems_.empty()||
@@ -1037,18 +1037,18 @@ bool Renderer3D::requestSunVsmCasterPages(uint64_t epoch,uint64_t alphaEpoch) {
     if(!envelope.valid())return false;
     if(!sunVsmCasterPages_)sunVsmCasterPages_=std::make_shared<SunVsmCasterPages>();
     sunVsmCasterPages_->begin();
-    sunVsmCasterRequested_=sunVsmCasterCollecting_=true;sunVsmCasterEpoch_=epoch;sunVsmAlphaEpoch_=alphaEpoch;
+    sunVsmCasterRequested_=sunVsmCasterCollecting_=true;sunVsmCasterEpoch_=epoch;sunVsmAlphaEpoch_=alphaEpoch;sunVsmSplitRequested_=split;
     requestSunVsmReceiverFeedback(epoch);
     return true;
 }
 
-bool Renderer3D::requestSunVsmLighting(uint64_t epoch,uint64_t alphaEpoch) {
-    if(!dev_||dev_->maxFragmentTextureSlots()<=kSunVsmPageTableSlot||
+bool Renderer3D::requestSunVsmLighting(uint64_t epoch,uint64_t alphaEpoch,bool split) {
+    if(!dev_||dev_->maxFragmentTextureSlots()<=(split?kSunVsmDynamicTableSlot:kSunVsmPageTableSlot)||
        dev_->maxUniformBytes()<sizeof(SunVsmExtendedFrameUniforms)||
        hwShadowCompare_||mobileGlslBackend(*dev_)||modelMultiDrawEnabled_||gpuAuthoredDrawEnabled_)
         return false;
     if(dev_->info().backend!=gfx::Backend::Metal&&dev_->info().backend!=gfx::Backend::Vulkan)return false;
-    if(!requestSunVsmCasterPages(epoch,alphaEpoch))return false;
+    if(!requestSunVsmCasterPages(epoch,alphaEpoch,split))return false;
     sunVsmColourRequested_=true;sunVsmLightingStats_.requested=true;
     return true;
 }
@@ -1058,7 +1058,7 @@ bool Renderer3D::sunVsmColourResourcesCurrent()const {
        !sunVsmReceiverFeedback_||!geometryMainView_||auxiliaryModelPass_||probeBakePass_||
        quality_!=ShadowQuality::High||!shadowMap_.valid())return false;
     const auto b=sunVsmCasterPages_->bindingForFrame(dev_->gpuSubmissionFence());
-    return b.valid()&&b.frame.spaceRevision==sunVsmReceiverFeedback_->projection().spaceRevision&&
+    return b.valid()&&b.split()==sunVsmSplitRequested_&&b.frame.spaceRevision==sunVsmReceiverFeedback_->projection().spaceRevision&&
            b.frameFence==sunVsmLightingStats_.bindingFence;
 }
 
@@ -1089,6 +1089,14 @@ bool Renderer3D::prepareSunVsmColour(const gfx::PassDesc& pass,int w,int h) {
        atlas.format!=gfx::PixelFormat::Depth||atlas.width!=b.layout.width()||atlas.height!=b.layout.height()||
        table.format!=gfx::PixelFormat::RGBA8||table.width!=kSunVsmPagesPerLevel||table.height!=kSunVsmPagesPerLevel)
         return false;
+    if(b.split()!=sunVsmSplitRequested_)return false;
+    if(b.split()){
+        if(dev_->maxFragmentTextureSlots()<=kSunVsmDynamicTableSlot||
+           !dev_->textureInfo(b.dynamicAtlas,atlas)||!dev_->textureInfo(b.dynamicTable,table)||
+           atlas.format!=gfx::PixelFormat::Depth||atlas.width!=b.layout.width()||atlas.height!=b.layout.height()||
+           table.format!=gfx::PixelFormat::RGBA8||table.width!=kSunVsmPagesPerLevel||table.height!=kSunVsmPagesPerLevel)
+            return false;
+    }
     SunVsmSamplingUniforms check;
     if(!sunVsmPackSampling(b,sunVsmReceiverFeedback_->projection(),fence,w,h,
                            clipDepthZeroToOne(),shadowNormalBiasTexels_,check))return false;
@@ -1101,28 +1109,33 @@ bool Renderer3D::bindSunVsmReceiverTextures() {
     const auto b=sunVsmCasterPages_->bindingForFrame(dev_->gpuSubmissionFence());
     dev_->setTexture(kSunVsmAtlasSlot,b.atlas);
     dev_->setTexture(kSunVsmPageTableSlot,b.table);
+    if(b.split()){
+        dev_->setTexture(kSunVsmDynamicAtlasSlot,b.dynamicAtlas);
+        dev_->setTexture(kSunVsmDynamicTableSlot,b.dynamicTable);
+    }
     return dev_->gpuHealthy();
 }
 
 gfx::PipelineHandle Renderer3D::sunVsmLitPipeline() {
     if(!sunVsmColourResourcesCurrent())return {};
-    if(!sunVsmLitAttempted_){
-        sunVsmLitAttempted_=true;
+    const size_t mode=sunVsmSplitRequested_?1:0;
+    if(!sunVsmLitAttempted_[mode]){
+        sunVsmLitAttempted_[mode]=true;
         std::string vs=shaders::kLitVS,fs=shaders::kLitFS,msl=shaders::kLitMSL;
-        if(!sun_vsm_sampling_shader::injectReceiverVariant(vs,fs,msl,false))return {};
+        if(!sun_vsm_sampling_shader::injectReceiverVariant(vs,fs,msl,false,sunVsmSplitRequested_))return {};
         gfx::ShaderDesc s;s.glslVertex=vs.c_str();s.glslFragment=fs.c_str();s.msl=msl.c_str();
-        s.uniformSlots=3;s.textureSlots=kSunVsmPageTableSlot+1;
+        s.uniformSlots=3;s.textureSlots=(sunVsmSplitRequested_?kSunVsmDynamicTableSlot:kSunVsmPageTableSlot)+1;
         s.requireLinkedProgram=true;s.label="sun VSM lit receiver";
-        sunVsmLitShader_=dev_->createShader(s);
-        if(!sunVsmLitShader_.valid())return {};
-        gfx::PipelineDesc p;p.shader=sunVsmLitShader_;
+        sunVsmLitShader_[mode]=dev_->createShader(s);
+        if(!sunVsmLitShader_[mode].valid())return {};
+        gfx::PipelineDesc p;p.shader=sunVsmLitShader_[mode];
         p.attrs[0]={0,gfx::VertexFormat::Float3,0};p.attrs[1]={1,gfx::VertexFormat::Float3,12};
         p.attrs[2]={2,gfx::VertexFormat::UByte4N,24};p.attrCount=3;
         p.stride=sizeof(MeshVertex);p.indexType=gfx::IndexType::UInt32;
         p.label="sun VSM lit receiver";
-        sunVsmLitPipe_=dev_->createPipeline(p);
+        sunVsmLitPipe_[mode]=dev_->createPipeline(p);
     }
-    return sunVsmLitPipe_;
+    return sunVsmLitPipe_[mode];
 }
 
 void Renderer3D::renderSunVsmCasterPages() {
@@ -1224,7 +1237,7 @@ void Renderer3D::renderSunVsmCasterPages() {
             dev_->setVertexBuffer(record.vertex);dev_->setIndexBuffer(record.index);
             return dev_->drawIndexedChecked(record.indexCount,record.firstIndex,
                        int32_t(record.baseVertex),1,true)&&dev_->gpuHealthy();
-        });
+        },sunVsmSplitRequested_);
 }
 
 void Renderer3D::renderFarSunShadow() {
