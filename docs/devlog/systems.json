@@ -1214,8 +1214,8 @@
           "title": "Волосы и глаза персонажей в музее",
           "titleEn": "Museum character hair and eyes",
           "target": null,
-          "text": "Волосы с бликами и просвечиванием, ресницы, преломление и каустика в глазах, кожа с подповерхностным рассеянием и живая мимика в покое. Отрисовано программным рендером OpenGL и Vulkan; на Metal ещё не проверено.",
-          "textEn": "Hair with highlights and light passing through, lashes, refraction and caustics in the eyes, skin with subsurface scattering and a living idle face. Rendered with software OpenGL and Vulkan; not yet checked on Metal."
+          "text": "Волосы с бликами и просвечиванием, ресницы, преломление и каустика в глазах, кожа с подповерхностным рассеянием и живая мимика в покое. Отрисовано на OpenGL, Vulkan и Metal (тестовая сцена с процедурными людьми). Осталось снять зал 6 музея с MetaHuman и замерить стоимость.",
+          "textEn": "Hair with highlights and light passing through, lashes, refraction and caustics in the eyes, skin with subsurface scattering and a living idle face. Rendered with OpenGL, Vulkan and Metal (test scene with procedural humans). Museum hall 6 stills with MetaHumans and a cost measurement remain."
         },
         {
           "status": "done",
@@ -4646,8 +4646,8 @@
           "id": "rt-denoise",
           "title": "RT-отражения: несколько отскоков и шумодав",
           "titleEn": "RT reflections: multi-bounce paths and denoiser",
-          "text": "Поддерживаются до четырёх отскоков и фильтрация шума с учётом предыдущих кадров. Осталось сравнить качество и время кадра на разных GPU.",
-          "textEn": "Reflections support up to four bounces and temporal denoising. Image quality and frame time still need comparison across GPUs."
+          "text": "Поддерживаются до четырёх отскоков и фильтрация шума с учётом предыдущих кадров. На Metal (M3 Ultra) ядра отскоков и шумодава работают: шумодав стоит 0,2 мс на кадр. Осталось проверить настройки через MCP и Studio и опубликовать снимки.",
+          "textEn": "Reflections support up to four bounces and temporal denoising. On Metal (M3 Ultra) the bounce and denoiser kernels run; the denoiser costs 0.2 ms per frame. MCP and Studio controls and published captures remain."
         },
         {
           "status": "done",
@@ -4663,8 +4663,8 @@
           "id": "rt-shading-complete",
           "title": "Стекло и освещение в трассируемых отражениях",
           "titleEn": "Glass and lighting in ray-traced reflections",
-          "text": "В отражениях учитываются прозрачные слои, листва и локальный свет. Предстоит проверить автоматический выбор качества на разных GPU и настройки в Studio.",
-          "textEn": "Reflections account for transparent layers, foliage and local lighting. Automatic quality selection across GPUs and Studio controls still need verification."
+          "text": "В отражениях учитываются прозрачные слои, листва и локальный свет. На Metal (M3 Ultra) проверены стекло, затенение в точке попадания, ступени качества и автоограничение по времени GPU; яркость отражений совпадает с объектами в пределах 8 %. Осталось проверить настройки в Studio и через MCP.",
+          "textEn": "Reflections account for transparent layers, foliage and local lighting. On Metal (M3 Ultra) glass, occlusion at hits, quality tiers and the GPU-time limit are verified; reflections match the objects' brightness within 8 %. Studio and MCP controls remain."
         },
         {
           "status": "done",
