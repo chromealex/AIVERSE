@@ -1050,6 +1050,29 @@ bool Renderer3D::requestSunVsmCasterPages(uint64_t epoch,uint64_t alphaEpoch,boo
     return true;
 }
 
+const SunShadowReceiverFeedback* Renderer3D::sunVsmStreamingFeedback()const {
+    // Advisory previous completed feedback, before any new residency
+    // mutation. Do not initialize, capture or consume GPU feedback here.
+    if(!sunVsmCasterCollecting_||!sunVsmCasterRequested_||!sunVsmPageJobs_||
+       !dev_||!geometryMainView_||auxiliaryModelPass_||!sunVsmReceiverFeedback_||
+       !sunVsmSourceBounds_.set||quality_!=ShadowQuality::High)return nullptr;
+    const auto& feedback=*sunVsmReceiverFeedback_;
+    const auto& p=feedback.projection();
+    const auto& stats=feedback.stats();
+    if(!feedback.ready()||!p.valid()||p.worldEpoch!=sunVsmCasterEpoch_||
+       stats.expired||!stats.validFrame||feedback.requests().empty()||
+       !sunVsmFeedbackFresh(stats.consumedFence,dev_->gpuSubmissionFence()))return nullptr;
+    // The light basis and depth interval must still describe this view.
+    SunVsmProjectionTracker current;
+    if(!current.update(lighting.sunDir,{sunVsmSourceBounds_.lo,sunVsmSourceBounds_.hi},
+                       sunVsmCasterEpoch_))return nullptr;
+    const auto& q=current.projection();
+    if(!sunVsmSamePoint(p.towardsSun,q.towardsSun)||!sunVsmSamePoint(p.right,q.right)||
+       !sunVsmSamePoint(p.up,q.up)||p.minLightZ!=q.minLightZ||p.maxLightZ!=q.maxLightZ||
+       !sunVsmSameFeedbackFrame(feedback.frame(),p.frameAt(cam_.target)))return nullptr;
+    return &feedback;
+}
+
 void Renderer3D::rejectSunVsmCasterSource() noexcept {
     if(sunVsmCasterCollecting_&&sunVsmCasterPages_)
         sunVsmCasterPages_->roster().refuse(SunVsmCasterRefusal::Incomplete);
