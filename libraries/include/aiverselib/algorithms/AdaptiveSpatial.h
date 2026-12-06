@@ -1,5 +1,6 @@
 #pragma once
 #include "Bvh.h"
+#include "HierarchicalSpatial.h"
 #include <variant>
 
 namespace aiverse::lib::algorithms {
@@ -11,10 +12,11 @@ class AdaptiveSpatial {
 public:
     using Tree = Bvh<N, Id>;
     using Grid = SpatialHash<N, Id>;
+    using MultiGrid = HierarchicalSpatial<N, Id>;
     using Point = typename Tree::Point;
     using Bounds = typename Tree::Bounds;
     using Entry = typename Tree::Entry;
-    enum class Backend { Auto, Flat, HashGrid, Bvh };
+    enum class Backend { Auto, Flat, HashGrid, Bvh, HierarchicalGrid };
     struct UpdateStats {
         std::size_t changedEntries = 0;
         std::size_t visitedBvhNodes = 0;
@@ -25,11 +27,14 @@ public:
         std::size_t flatLimit = 64;
         std::size_t leafSize = 8;
         bool localQueries = false;
+        std::size_t gridLevels = 16;
+        // Explicit opt-in until comparative cost measurements are available.
+        bool preferHierarchicalGrid = false;
     };
 
 private:
     using Flat = std::vector<Entry>;
-    using Storage = std::variant<Flat, Grid, Tree>;
+    using Storage = std::variant<Flat, Grid, Tree, MultiGrid>;
     Storage storage_;
     std::size_t size_ = 0;
     Backend backend_ = Backend::Flat;
@@ -77,7 +82,8 @@ public:
     // Rebuild is transactional for validation errors. No writes may overlap
     // queries; const readers may use independent output buffers concurrently.
     void build(std::span<const Entry> input, Config config = {}) {
-        if (config.cellSize <= 0 || !config.leafSize)
+        if (config.cellSize <= 0 || !config.leafSize || !config.gridLevels ||
+            config.gridLevels > MultiGrid::maxLevels)
             throw std::invalid_argument("invalid spatial configuration");
         Flat sorted(input.begin(), input.end());
         for (const auto& e : sorted) validate(e.bounds);
@@ -92,6 +98,8 @@ public:
                 selected = Backend::Flat;
             else if (config.localQueries && cheapGrid(sorted, config.cellSize))
                 selected = Backend::HashGrid;
+            else if (config.localQueries && config.preferHierarchicalGrid)
+                selected = Backend::HierarchicalGrid;
             else
                 selected = Backend::Bvh;
         }
@@ -103,6 +111,11 @@ public:
             break;
         case Backend::HashGrid: {
             auto& grid = next.template emplace<Grid>(config.cellSize);
+            for (const auto& e : sorted) grid.upsert(e.id, gridBounds(e.bounds));
+            break;
+        }
+        case Backend::HierarchicalGrid: {
+            auto& grid = next.template emplace<MultiGrid>(config.cellSize, config.gridLevels);
             for (const auto& e : sorted) grid.upsert(e.id, gridBounds(e.bounds));
             break;
         }
@@ -153,13 +166,16 @@ public:
                 ++stats.changedEntries;
             }
         } else {
-            auto& grid = std::get<Grid>(storage_);
-            for (const auto& e : sorted)
-                if (!grid.contains(e.id))
-                    throw std::invalid_argument("unknown spatial id");
-            for (const auto& e : sorted)
-                if (grid.updateExisting(e.id, gridBounds(e.bounds)))
-                    ++stats.changedEntries;
+            auto apply = [&](auto& grid) {
+                for (const auto& e : sorted)
+                    if (!grid.contains(e.id))
+                        throw std::invalid_argument("unknown spatial id");
+                for (const auto& e : sorted)
+                    if (grid.updateExisting(e.id, gridBounds(e.bounds)))
+                        ++stats.changedEntries;
+            };
+            if (auto* grid = std::get_if<Grid>(&storage_)) apply(*grid);
+            else apply(std::get<MultiGrid>(storage_));
         }
         return stats;
     }
@@ -173,6 +189,8 @@ public:
                 if (overlap(bounds, e.bounds)) out.push_back(e.id);
         } else if (const auto* grid = std::get_if<Grid>(&storage_)) {
             grid->query(gridBounds(bounds), out);
+        } else if (const auto* multi = std::get_if<MultiGrid>(&storage_)) {
+            multi->query(gridBounds(bounds), out);
         } else {
             std::get<Tree>(storage_).query(bounds, out);
         }
