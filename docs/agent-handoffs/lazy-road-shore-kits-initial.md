@@ -48,7 +48,12 @@ Windows 11, MSVC (Visual Studio 2022), Release, target `aiverse_tests` at the co
 - ✅ Whole `aiverse_tests`: 851 tests, 275843 checks, 0 failed (code commit, before the rebase); after the rebase on 27dae8195f, at fd1d9f9022: 852 tests, 275847 checks, 0 failed.
 - ✅ The tests fail on the old engine code (engine sources of this commit reverted, tests kept): the new test fails 5 of 16 checks (textures created at init, both views own kit textures on a map without networks), and both partial-kit tests fail (no failure from `prepareRebuild`).
 - ✅ New `road_kit_is_generated_for_a_ghost_without_a_network` (separate commit): a road-tool ghost on a map without `roadNetwork` makes the kit in `prepareRebuild`. 4 checks, 0 failed; with the ghost condition removed from `prepareRebuild` it fails 1 of 4. `aiverse_tests road` after it: 201 checks, 0 failed.
-- ⚪ Linux, macOS: not run.
+
+Fork CI, `WERROR ON`, this branch + the -Werror fixes of #326 (run 47640152942):
+- ✅ Web (Emscripten 3.1.74): builds; the web smoke test passes.
+- ✅ Linux x64 gcc: builds; 695 of 697 tests pass, the new tests among them. The first attempt was killed at test 156 (`rt_hit_lighting_vulkan` running); the re-run passed it.
+- ❌ Not from this change: `macro_appearance_shaders` (fails on main, #322) and `aiverse_battle_tests` (aborts at start, also on main).
+- ⚪ macOS, Linux clang, arm64: not run.
 
 Web, measured with the code commit applied to main 61bf38b45 + the WebGL fixes of #325 and #321 (the branch base 139da2913d was not built for web). Emscripten 3.1.74 Release, same build tree for before and after, interleaved runs, LAN server.
 
