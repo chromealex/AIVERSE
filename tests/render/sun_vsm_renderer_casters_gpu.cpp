@@ -497,8 +497,17 @@ struct Fixture {
         const auto recovered=draw(terrain->sunVsmPresentationRevision());complete();
         AIVERSE_TEST_CHECK(recovered.roster.complete&&recovered.roster.fullInvalidation);
         // Real owner residency transitions, with a fixed authored envelope.
-        // Do not change the world epoch just because a tile leaves residency.
-        auto streamDraw=[&](bool split){
+        // Frame both cells so the readback has nonvacuous affected pages.
+        camera.target={24,0,8};camera.distance=56;
+        struct StreamTables {
+            SunVsmFrame frame{};
+            std::vector<SunVsmBounds> excluded;
+            std::array<std::array<std::vector<uint8_t>,kSunVsmLevels>,2> bytes;
+            size_t reads=0;
+            bool failed=false;
+        };
+        auto streamDraw=[&](bool split,int pageJobs=kSunVsmMaxPageJobs,
+                const std::shared_ptr<StreamTables>& capture={}){
             AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
             struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
             renderer.beginScene(camera,W,H);
@@ -507,33 +516,107 @@ struct Fixture {
             AIVERSE_TEST_CHECK(terrain->prepareSunVsmStreamCertificate(authored,proof,cert)&&
                 proof.finish(actualBounds)&&sunVsmContainsBounds(stableBounds,actualBounds));
             AIVERSE_TEST_CHECK(renderer.setSunVsmSourceBounds(stableBounds.lo,stableBounds.hi));
-            AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(2,0,split));
+            AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(2,0,split,pageJobs));
             terrain->drawSunVsmStreamed(renderer,authored,cert);
             renderer.render(output,&prisma);
-            const auto stats=renderer.sunVsmCasterPages()->stats();
+            const auto* owner=renderer.sunVsmCasterPages();
+            AIVERSE_TEST_CHECK(owner!=nullptr);
+            const auto stats=owner->stats();
             renderer.resolvePrisma();gpu.endPass();
+            if(capture&&stats.sampleBindingReady&&stats.depth.pendingPages==0&&
+               (!split||stats.dynamicDepth.pendingPages==0)){
+                const auto binding=owner->bindingForFrame(gpu.gpuSubmissionFence());
+                AIVERSE_TEST_CHECK(binding.valid()&&binding.split()==split);
+                capture->frame=binding.frame;
+                const auto excluded=owner->roster().excludedLightBounds();
+                capture->excluded.assign(excluded.begin(),excluded.end());
+                for(int domain=0;domain<(split?2:1);++domain)
+                    for(int l=0;l<kSunVsmLevels;++l){
+                        gfx::TextureReadbackDesc desc;desc.arrayLayer=l;
+                        const auto table=domain==0?binding.table:binding.dynamicTable;
+                        AIVERSE_TEST_CHECK(gpu.readTextureAsync(table,desc,
+                            [capture,domain,l](gfx::TextureReadbackResult image){
+                                if(image.width!=128||image.height!=128||
+                                   image.format!=gfx::PixelFormat::RGBA8||
+                                   image.pixels.size()!=128u*128u*4u)capture->failed=true;
+                                else capture->bytes[size_t(domain)][size_t(l)]=std::move(image.pixels);
+                                ++capture->reads;
+                            }));
+                    }
+            }
             AIVERSE_TEST_CHECK(gpu.gpuHealthy());return stats;
+        };
+        auto waitTables=[&](const std::shared_ptr<StreamTables>& tables,bool split){
+            const size_t count=size_t(split?2:1)*kSunVsmLevels;
+            for(int i=0;i<16&&tables->reads<count;++i){
+                AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());gpu.endFrame();complete();
+            }
+            AIVERSE_TEST_CHECK(!tables->failed&&tables->reads==count&&tables->frame.valid());
+        };
+        auto settledTables=[&](bool split){
+            for(int i=0;i<90;++i){
+                auto tables=std::make_shared<StreamTables>();
+                const auto st=streamDraw(split,kSunVsmMaxPageJobs,tables);complete();
+                AIVERSE_TEST_CHECK(st.roster.complete&&st.depth.pagesFailed==0&&
+                    (!split||st.dynamicDepth.pagesFailed==0));
+                if(tables->frame.valid()){
+                    waitTables(tables,split);
+                    if(st.depth.requestMisses==0&&st.depth.jobsScheduled==0&&
+                       (!split||(st.dynamicDepth.requestMisses==0&&st.dynamicDepth.jobsScheduled==0)))
+                        return tables;
+                }
+            }
+            throw std::runtime_error("VSM streamed page tables did not settle");
         };
         auto pin=[&](std::span<const world::Cell> cells){
             AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
             struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
             return terrain->publishVisible(gpu,terrainSpatial,cells,2,ids);
         };
+        auto validEntry=[](const uint8_t* v){return v[3]>=128&&v[2]==0;};
+        auto sameFrame=[](const SunVsmFrame& a,const SunVsmFrame& b){
+            if(a.spaceRevision!=b.spaceRevision)return false;
+            for(int l=0;l<kSunVsmLevels;++l)
+                if(a.windows[size_t(l)].minX!=b.windows[size_t(l)].minX||
+                   a.windows[size_t(l)].minY!=b.windows[size_t(l)].minY)return false;
+            return true;
+        };
         for(bool split:{false,true}){
             if(split&&gpu.maxFragmentTextureSlots()<=kSunVsmDynamicTableSlot)continue;
             const auto all=streamDraw(split);complete();
             AIVERSE_TEST_CHECK(all.roster.complete&&all.roster.casters==2&&all.roster.excludedSources==0);
+            const auto initial=settledTables(split);
             const auto kept=terrain->clipmapResident(expected[0])->sunVsmPublicationGeneration();
             pin(std::span<const world::Cell>(expected.data(),1));complete();
             AIVERSE_TEST_CHECK(terrain->residentTiles()==1);
-            const auto missing=streamDraw(split);complete();
+            // Zero new jobs isolates table invalidation from cache eviction.
+            auto blocked=std::make_shared<StreamTables>();
+            const auto missing=streamDraw(split,0,blocked);complete();waitTables(blocked,split);
             AIVERSE_TEST_CHECK(missing.roster.complete&&missing.roster.casters==1&&
                 missing.roster.excludedSources==1&&!missing.roster.fullInvalidation&&missing.roster.unchanged==1);
+            AIVERSE_TEST_CHECK(blocked->excluded.size()==1&&sameFrame(initial->frame,blocked->frame));
             AIVERSE_TEST_CHECK(pin(expected)==1);complete();
             AIVERSE_TEST_CHECK(terrain->clipmapResident(expected[0])->sunVsmPublicationGeneration()==kept);
-            const auto restored=streamDraw(split);complete();
+            const auto restored=streamDraw(split,0);complete();
             AIVERSE_TEST_CHECK(restored.roster.complete&&restored.roster.casters==2&&
                 restored.roster.excludedSources==0&&!restored.roster.fullInvalidation&&restored.roster.unchanged==1);
+            const auto final=settledTables(split);
+            AIVERSE_TEST_CHECK(final->excluded.empty()&&sameFrame(initial->frame,final->frame));
+            for(int domain=0;domain<(split?2:1);++domain){
+                size_t removed=0,preserved=0,recoveredPages=0;
+                for(int l=0;l<kSunVsmLevels;++l)for(int y=0;y<128;++y)for(int x=0;x<128;++x){
+                    const auto page=blocked->frame.fromKey({0,x,y,l});
+                    const size_t offset=(size_t(y)*128+size_t(x))*4;
+                    const auto* old=initial->bytes[size_t(domain)][size_t(l)].data()+offset;
+                    const auto* now=blocked->bytes[size_t(domain)][size_t(l)].data()+offset;
+                    const auto* end=final->bytes[size_t(domain)][size_t(l)].data()+offset;
+                    if(sunVsmPageExcluded(page,blocked->excluded)){
+                        AIVERSE_TEST_CHECK(!validEntry(now));
+                        if(validEntry(old)){++removed;if(validEntry(end))++recoveredPages;}
+                    }else if(validEntry(old)&&std::memcmp(old,now,4)==0)++preserved;
+                }
+                AIVERSE_TEST_CHECK(removed>0&&preserved>0&&recoveredPages>0);
+            }
         }
         camera=savedCamera;
     }
