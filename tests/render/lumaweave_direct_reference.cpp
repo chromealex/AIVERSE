@@ -1,5 +1,7 @@
 #include "engine/render/LumaWeaveDirectReference.h"
 #include "engine/render/LumaWeaveGpuPacket.h"
+#include "engine/render/VirtualShadowLightRegistry.h"
+#include "engine/render/VirtualShadowVisibilityProvider.h"
 #include "engine/fx/FxLumaBridge.h"
 #include "tests/AlwaysCheck.h"
 #include <algorithm>
@@ -114,6 +116,78 @@ int main() {
     AIVERSE_TEST_CHECK(shadowed.direct.y>0);
     const auto bounded=LumaWeaveDirectReference::estimate(registry,wallQuery,8,&blockers);
     AIVERSE_TEST_CHECK(bounded.stats.shadowRays<=8 && bounded.stats.samples==8);
+
+    // Shared shadow provider changes visibility, never source energy.
+    {
+        LumaWeaveRegistry hybrid;
+        LumaLight lamp=right;
+        lamp.key=(uint64_t(9)<<32)|6u;
+        lamp.kind=LumaLightKind::Spot;lamp.direction={-1,0,0};
+        lamp.cosOuter=.6f;lamp.cosInner=.9f;
+        lamp.virtualShadowLifetime=17;lamp.shadowMode=ShadowVisibilityMode::Hybrid;
+        hybrid.publish({lamp});
+        auto query=wallQuery;
+        query.shadowStamp={1,2,hybrid.revision(),4};
+        VirtualShadowLightRegistry maps;
+        AIVERSE_TEST_CHECK(maps.prepare(hybrid,{},1,16)&&maps.stats().selectedFaces==1);
+        const auto set=maps.projections();
+        bool found=false;
+        for(const auto& id:set.frame.maps)if(id.valid()){
+            AIVERSE_TEST_CHECK(id.light==lamp.key&&id.lifetime==17&&id.owner==ShadowSourceOwner::Luma);
+            found=true;
+        }
+        AIVERSE_TEST_CHECK(found);
+        LocalShadowRasterBank::Binding binding;
+        binding.atlas={1};binding.table={2};binding.layout=VirtualShadowAtlasLayout::make(4);
+        binding.frame=set.frame;binding.frameFence=4;
+        LocalVsmVisibilityProvider lit(binding,set,query.shadowStamp,
+            [](const auto&,const LocalShadowTap&,float& z){z=1;return true;});
+        const auto visible=LumaWeaveDirectReference::exact(hybrid,query,&blockers,nullptr,&lit);
+        AIVERSE_TEST_CHECK(visible.complete()&&visible.direct.x>0&&visible.stats.virtualMapHits==1&&
+            visible.stats.shadowRays==0);
+        const auto estimated=LumaWeaveDirectReference::estimate(hybrid,query,8,&blockers,nullptr,&lit);
+        AIVERSE_TEST_CHECK(estimated.complete()&&near(estimated.direct.x,visible.direct.x)&&
+            estimated.stats.virtualMapHits==8&&estimated.stats.shadowRays==0);
+        LocalVsmVisibilityProvider missing(binding,set,query.shadowStamp,
+            [](const auto&,const LocalShadowTap&,float&){return false;});
+        const auto fallback=LumaWeaveDirectReference::exact(hybrid,query,&blockers,nullptr,&missing);
+        AIVERSE_TEST_CHECK(fallback.complete()&&near(fallback.direct.x,0)&&
+            fallback.stats.virtualMapMisses==1&&fallback.stats.shadowRays==1);
+        const auto unavailable=LumaWeaveDirectReference::exact(hybrid,query,nullptr,nullptr,&missing);
+        AIVERSE_TEST_CHECK(!unavailable.complete()&&unavailable.stats.unavailableShadows==1);
+        auto stale=query;++stale.shadowStamp.geometryRevision;
+        const auto staleResult=LumaWeaveDirectReference::exact(hybrid,stale,&blockers,nullptr,&lit);
+        AIVERSE_TEST_CHECK(staleResult.complete()&&staleResult.stats.virtualMapHits==0&&
+            staleResult.stats.shadowRays==1&&near(staleResult.direct.x,0));
+        struct Fractional final : ShadowVisibilityProvider {
+            ShadowVisibilityResult sample(const ShadowVisibilityQuery&)const override{
+                return {.25f,ShadowVisibilityPath::VirtualMap};
+            }
+        } fractional;
+        const auto partial=LumaWeaveDirectReference::exact(hybrid,query,&blockers,nullptr,&fractional);
+        AIVERSE_TEST_CHECK(partial.complete()&&near(partial.direct.x,visible.direct.x*.25f)&&
+            partial.stats.shadowRays==0);
+        lamp.shadowMode=ShadowVisibilityMode::RayTraced;
+        hybrid.publish({lamp});query.shadowStamp.sourceRevision=hybrid.revision();
+        const auto rayOnly=LumaWeaveDirectReference::exact(hybrid,query,&blockers,nullptr,&fractional);
+        AIVERSE_TEST_CHECK(rayOnly.complete()&&rayOnly.stats.shadowRays==1&&rayOnly.stats.virtualMapHits==0);
+        lamp.shadowMode=ShadowVisibilityMode::Off;
+        hybrid.publish({lamp});query.shadowStamp.sourceRevision=hybrid.revision();
+        const auto offMode=LumaWeaveDirectReference::exact(hybrid,query,&blockers,nullptr,&fractional);
+        AIVERSE_TEST_CHECK(offMode.complete()&&offMode.stats.shadowRays==0&&near(offMode.direct.x,visible.direct.x));
+        lamp.shadowMode=ShadowVisibilityMode::Hybrid;lamp.kind=LumaLightKind::Sphere;lamp.sourceRadius=.1f;
+        hybrid.publish({lamp});query.shadowStamp.sourceRevision=hybrid.revision();
+        const auto areaRay=LumaWeaveDirectReference::exact(hybrid,query,&blockers,nullptr,&fractional);
+        AIVERSE_TEST_CHECK(areaRay.complete()&&areaRay.stats.virtualMapHits==0&&areaRay.stats.shadowRays==1);
+        AIVERSE_TEST_CHECK(!maps.prepare(hybrid,{},1,16)); // no area map approximation
+        // Same numeric key/lifetime from two direct-light owners never aliases.
+        const std::array<VirtualShadowLightSource,2> mixed{{
+            {{ShadowSourceOwner::Legacy,6,17},VirtualShadowLightKind::Spot,{},{0,0,-1},{1,1,1},10,1,-1,0,.7f},
+            {{ShadowSourceOwner::Luma,6,17},VirtualShadowLightKind::Spot,{},{0,0,-1},{1,1,1},10,1,-1,0,.7f}}};
+        AIVERSE_TEST_CHECK(maps.prepareSources(mixed,{},1,2)&&maps.stats().selectedFaces==2&&
+            maps.stats().duplicateKeys==0);
+        AIVERSE_TEST_CHECK(maps.projections().frame.maps[0].owner!=maps.projections().frame.maps[1].owner);
+    }
 
     bool rejected=false;
     try {(void)LumaWeaveDirectReference::estimate(registry,q,0);}
