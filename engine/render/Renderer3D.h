@@ -78,6 +78,7 @@ namespace aiverse::render {
 namespace macro { struct TileReplayContext; struct TileModelUniforms; struct SurfaceRayShaderSource; class SurfaceRaySourceCache; }
 namespace rt { struct RtDrawObject; class RtSceneTables; }
 class Renderer3D;
+class SunShadowReceiverFeedback;
 namespace hybrid { struct HybridAoGeometrySnapshot; struct HybridAoGpuGeometrySnapshot;
     struct HybridAoAutomaticCaptureSettings; struct HybridAoAutomaticCaptureStats; class HybridAoRendererCapture; }
 struct RtFrameResources;                // RtReflections.h (RT reflections, stage 4)
@@ -709,6 +710,12 @@ public:
     struct ShadowBoundsState { bool set=false; float3 lo{}, hi{}; };
     ShadowBoundsState shadowBoundsState() const { return {hasShadowBounds_, shadowBoundsMin_, shadowBoundsMax_}; }
     void restoreShadowBounds(const ShadowBoundsState& s) { shadowBoundsMin_=s.lo; shadowBoundsMax_=s.hi; hasShadowBounds_=s.set; }
+    // Opt-in diagnostic reference only. Request after beginScene, for a
+    // primary view with explicit scene shadow bounds and resolved PRISMA depth.
+    // The host's nonzero epoch distinguishes scene replacement. Does not
+    // activate virtual shading, allocate a depth atlas or certify casters.
+    void requestSunVsmReceiverFeedback(uint64_t worldEpoch) { sunVsmFeedbackEpoch_=worldEpoch; }
+    const SunShadowReceiverFeedback* sunVsmReceiverFeedback() const { return sunVsmReceiverFeedback_.get(); }
     void setShadowQuality(ShadowQuality q);
     // Desktop/benchmark override of the High-tier map size (2048 default). Low/Medium keep their sizes.
     int shadowMapSize() const { return shadowSize_; }
@@ -2756,6 +2763,9 @@ private:
     int sceneSelectionWidth_ = 0, sceneSelectionHeight_ = 0;
     bool sceneSelectionOutline_ = false, selectionMaskPass_ = false;
 
+    std::shared_ptr<SunShadowReceiverFeedback> sunVsmReceiverFeedback_;
+    uint64_t sunVsmFeedbackEpoch_=0;
+    bool sunVsmFeedbackPrepared_=false;
     int shadowSize_ = 0;
     int highShadowSize_ = 2048;
     float shadowTexelWorld_ = 0.05f;   // world size of one shadow-map texel

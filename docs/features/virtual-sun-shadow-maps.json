@@ -12,11 +12,14 @@
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-02.md",
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-03.md",
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-04.md",
+    "docs/agent-handoffs/virtual-sun-shadow-maps-stage-05.md",
     "docs/agents/feature-policy.json",
     "docs/agents/lighting.md",
     "docs/devlog/systems.json",
     "docs/features/virtual-sun-shadow-maps.json",
     "engine/gfx/Gfx.h",
+    "engine/gfx/VirtualTextureFeedbackPass.h",
+    "engine/gfx/VirtualTextureFeedbackRuntime.h",
     "engine/gfx/cpu/GfxCpu.cpp",
     "engine/gfx/d3d/GfxDirect3D.cpp",
     "engine/gfx/gl/GfxGL.cpp",
@@ -24,14 +27,19 @@
     "engine/gfx/vulkan/VkDevice.h",
     "engine/gfx/vulkan/VkDraw.cpp",
     "engine/render/Renderer3D.cpp",
+    "engine/render/Renderer3D.h",
     "engine/render/SunShadowCascadeSettings.h",
     "engine/render/SunShadowClipmap.h",
     "engine/render/SunShadowDepthAtlas.h",
+    "engine/render/SunShadowFeedbackShaders.h",
+    "engine/render/SunShadowProjection.h",
+    "engine/render/SunShadowReceiverFeedback.h",
     "skills/visuals/aiverse-lighting/SKILL.md",
     "tests/render/sun_shadow_cascade_settings.cpp",
     "tests/render/sun_vsm_clipmap.cpp",
     "tests/render/sun_vsm_depth_atlas.cpp",
-    "tests/render/sun_vsm_depth_atlas_gpu.cpp"
+    "tests/render/sun_vsm_depth_atlas_gpu.cpp",
+    "tests/render/sun_vsm_receiver_feedback.cpp"
   ],
   "traits": {
     "editable": true,
@@ -42,7 +50,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stages 1-3 source: shared CPU clipmap/residency, game far cascade, bounded 2D depth-atlas owner with checked page raster callbacks, fenced publication, shared table and timing router. Renderer caster/feedback integration and sampling pending. Compilation NOT RUN.",
+      "note": "Stages 1-5 source: clipmap/cache and bounded atlas, conventional game cascade, native depth fixture, stable light-space projection and actual resolved-depth VT receiver feedback diagnostic in Renderer3D. Page caster producer and runtime sampling/governor remain pending. Compilation NOT RUN.",
       "evidence": []
     },
     "architecture": {
@@ -87,7 +95,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Stage 3 fixed atlas allocation and shared GPU budget charge; 4096-page hard ceiling (8192x8192 D32 estimate 256 MiB plus table). Actual pool sizing, timing, memory and campus acceptance NOT RUN.",
+      "note": "Fixed 1080p reference feedback allocation plus bounded atlas; one async feedback capture outstanding. Full-resolution RGBA8 readback/CPU decode is a correctness reference, not production performance acceptance. Actual measurements pending.",
       "evidence": []
     },
     "platforms": {
@@ -112,7 +120,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "CPU sun_vsm_clipmap, sun_shadow_cascade_settings, sun_vsm_depth_atlas mock contract, and real offscreen native sun_vsm_depth_atlas_metal/vulkan fixtures registered. All NOT RUN.",
+      "note": "sun_vsm_receiver_feedback CPU geometry/feedback fixture registered in addition to earlier CPU/mock/native atlas CTests. All NOT RUN.",
       "evidence": []
     },
     "handoff": {

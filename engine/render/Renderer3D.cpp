@@ -2,6 +2,7 @@
 #include <atomic>
 #include "LodDebugPalette.h"
 #include "Renderer3D.h"
+#include "SunShadowReceiverFeedback.h"
 #include "RtScene.h"
 #include "../gfx/GpuTier.h"
 #include "Shaders.h"
@@ -352,6 +353,11 @@ void Renderer3D::shutdown() {
     // Live renderer shaders and buffers also require a completed GPU frame.
     if(!dev_->waitForResourceIdle())
         throw std::runtime_error("Renderer3D shutdown: GPU idle barrier failed");
+    if(sunVsmReceiverFeedback_) {
+        sunVsmReceiverFeedback_->releaseAfterIdle();
+        sunVsmReceiverFeedback_.reset();
+    }
+    sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;
     if(!macroTileScratch_.shutdown(*dev_))
         throw std::runtime_error("Renderer3D shutdown: MACRO tile scratch completion failed");
     macroReplayViewScheduler_.clear();
@@ -601,6 +607,7 @@ void Renderer3D::setPresentationTime(float seconds) {
 }
 
 void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
+    sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;
     rippleSchedulerLoad_={};waterGovernorBudget_={};
     customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
     customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
@@ -2620,6 +2627,12 @@ void Renderer3D::resolvePrisma() {
     const auto displayDepth=resolvedDepthSource_;
     post_ = nullptr;
     dev_->endPass();
+    if(sunVsmFeedbackPrepared_&&sunVsmReceiverFeedback_&&resolvedDepthSource_.valid()){
+        section("shadow.vsmReceiverFeedback");
+        sunVsmReceiverFeedback_->capture(resolvedDepthSource_,viewProj_,camPos_);
+        section("post.motion");
+    }
+    sunVsmFeedbackPrepared_=false;sunVsmFeedbackEpoch_=0;
     auto depthConsumer=std::move(sceneDepthConsumer_);
     sceneDepthConsumer_={};
     if(depthConsumer&&resolvedDepthSource_.valid())depthConsumer(*dev_,resolvedDepthSource_,viewProj_,camPos_);
@@ -3448,6 +3461,16 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // Synchronize persistent scene staging before any rendering passes.
     // Model shader bindings and GPU culling remain on the legacy path.
     section("scene.prepare");
+    if(sunVsmFeedbackEpoch_ && geometryMainView_ && hasShadowBounds_ &&
+       quality_==ShadowQuality::High && post && post->active() &&
+       dev_->supportsPersistentDepthAtlas()) {
+        if(!sunVsmReceiverFeedback_) {
+            sunVsmReceiverFeedback_=std::make_shared<SunShadowReceiverFeedback>();
+            sunVsmReceiverFeedback_->initialize(*dev_);
+        }
+        sunVsmFeedbackPrepared_=sunVsmReceiverFeedback_->prepare(lighting.sunDir,
+            {shadowBoundsMin_,shadowBoundsMax_},cam_.target,sunVsmFeedbackEpoch_);
+    }
     syncPersistentModels();
     // GPU command generation must complete encoding before render passes.
     // Metal guarantees command order between compute and render encoders.
