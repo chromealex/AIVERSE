@@ -88,11 +88,12 @@ int main() {
                  450, ECoreProfile) && ok;
     ok = compile("model FS GLSL 450 Vulkan (far cascade)", "#version 450\n#define AIVERSE_VULKAN 1\n" +
                  aiverse::gfx::colorShaderPrefix(false, false) + defs + kModelFS, 450, ECoreProfile) && ok;
-    for(bool model:{false,true}){
+    for(bool model:{false,true})for(bool split:{false,true}){
         std::string v=model?kModelVS:kLitVS,g=model?kModelFS:kLitFS,m=model?kModelMSL:kLitMSL;
-        const bool injected=aiverse::render::sun_vsm_sampling_shader::injectReceiverVariant(v,g,m,model);
+        const bool injected=aiverse::render::sun_vsm_sampling_shader::injectReceiverVariant(v,g,m,model,split);
         ok=injected&&ok;
-        if(injected)ok=compile(model?"VSM model GLSL 450 Vulkan":"VSM lit GLSL 450 Vulkan",
+        if(injected)ok=compile(split?(model?"split VSM model GLSL 450 Vulkan":"split VSM lit GLSL 450 Vulkan"):
+            (model?"VSM model GLSL 450 Vulkan":"VSM lit GLSL 450 Vulkan"),
             "#version 450\n#define AIVERSE_VULKAN 1\n"+aiverse::gfx::colorShaderPrefix(false,false)+defs+g,
             450,ECoreProfile)&&ok;
     }
