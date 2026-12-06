@@ -870,6 +870,7 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
             // Root reservations are admitted BEFORE any GPU index upload:
             // models that cannot fit their roots stay intact on Legacy.
             std::map<std::string,size_t> streamingBudgets;
+            size_t sunVsmDiskReferenceBudget=64u*1024u*1024u;
             const bool streamingRequested = strataStreamingIndexBudgetBytes_ ||
                                             strataStreamingSceneBudgetBytes_ ||
                                             strataGlobalIndexBudgetBytes_;
@@ -1032,6 +1033,9 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
                         }
                     }
                 }
+                const size_t vsmDiskReferenceBytes=source->retainSunVsmDiskReference(sunVsmDiskReferenceBudget);
+                sunVsmDiskReferenceBudget-=vsmDiskReferenceBytes;
+                stats_.sunVsmDiskReferenceBytes+=vsmDiskReferenceBytes;
                 source->setDebugCaptureEnabled(strataDebugView_.enabled);
                 strataPortableSources_.emplace(model.get(), std::move(source));
                 ++stats_.strataPortableSources;
@@ -1040,7 +1044,7 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
                 // Only the portable disk path is allowed to drop its
                 // redundant STRATA CPU index arrays. Diagnostic/metadata
                 // paths still require raw indices and must retain them.
-                const bool canReleaseCpu = !retainLumaCasterGeometry_&&diskApplicable &&
+                const bool canReleaseCpu = !vsmDiskReferenceBytes && !retainLumaCasterGeometry_&&diskApplicable &&
                     strataDropArchivedCpuIndicesEnabled_ &&
                     !strataStagingEnabled_ && !strataGpuMetadataEnabled_ &&
                     !strataGpuCullingEnabled_ && !strataRenderPreviewEnabled_;
@@ -1049,7 +1053,7 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
                         discardArchivedCpuIndices(key);
                     stats_.strataArchivedCpuIndexBytesFreed+=freed;
                     stats_.strataArchivedCpuIndexSources+=freed!=0;
-                }else if(diskApplicable && strataDropArchivedCpuIndicesEnabled_){
+                }else if(!vsmDiskReferenceBytes && diskApplicable && strataDropArchivedCpuIndicesEnabled_){
                     warnings_.push_back("STRATA kept CPU index payload for diagnostic source "+key);
                 }
                 // Compacted submission keeps its own compressed index copy,
