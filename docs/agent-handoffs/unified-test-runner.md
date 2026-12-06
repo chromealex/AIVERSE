@@ -284,3 +284,7 @@ At `cd3547b69bac11ae063f0e870431a9e82f942a34`, extend `sun_vsm_caster_roster`, `
 ### Virtual sun shadow maps — stage 12 (2026-12-06)
 
 At `defd91122e7542b7faeb1a226267cb7841693891`, extend `sun_vsm_receiver_feedback`, `sun_vsm_caster_roster`, `sun_shadow_slope_glsl` and `sun_vsm_renderer_casters_metal/vulkan` with reduced feedback grid, phase/halo/expiry/clip-frame tests, feedback GLSL compile fixture and split page job redistribution. Repository build/CTest and native acceptance **NOT RUN**. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-12.md`.
+
+### Virtual sun shadow maps — stage 13 (2026-12-06)
+
+At `44bd868a1666b059dd4bf5dd3c309be3729bad69`, extend `aiverse_tests lighting_quality_governor_sun_vsm_budget`, `sun_vsm_clipmap` and `sun_vsm_renderer_casters_metal/vulkan` with optional governor down/up rungs, authored cap/legacy/lock isolation, zero-budget invalidation, and actual governor cap feeding combined/split native requests. Repository build/CTest and native acceptance **NOT RUN**. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-13.md`.
