@@ -82,6 +82,8 @@ class Renderer3D;
 class SunShadowReceiverFeedback;
 class VirtualShadowLightRegistry;
 class LocalShadowReceiverFeedback;
+class LocalVsmCasterPages;
+class LumaWeaveRegistry;
 class SunVsmCasterPages;
 namespace hybrid { struct HybridAoGeometrySnapshot; struct HybridAoGpuGeometrySnapshot;
     struct HybridAoAutomaticCaptureSettings; struct HybridAoAutomaticCaptureStats; class HybridAoRendererCapture; }
@@ -744,6 +746,14 @@ public:
     }
     const VirtualShadowLightRegistry* localVsmLightRegistry()const{return localVsmRegistry_.get();}
     const LocalShadowReceiverFeedback* localVsmReceiverFeedback()const{return localVsmFeedback_.get();}
+    // Opt in before scene draws. If directional VSM is also desired, request
+    // it first with the same world/alpha epoch and total page-job budget.
+    bool requestLocalVsmCasterPages(uint64_t worldEpoch,uint64_t alphaEpoch=0,
+        size_t faceBudget=16,int totalPageJobs=kSunVsmMaxPageJobs);
+    bool requestLocalVsmLumaCasterPages(const LumaWeaveRegistry& sources,
+        uint64_t worldEpoch,uint64_t alphaEpoch=0,size_t faceBudget=16,
+        int totalPageJobs=kSunVsmMaxPageJobs);
+    const LocalVsmCasterPages* localVsmCasterPages()const{return localVsmCasterPages_.get();}
     // Diagnostic finite-world caster route. Call BEFORE drawModel/drawMesh,
     // after beginScene and setting explicit complete world shadow bounds.
     // The host certifies every relevant offscreen caster is submitted and
@@ -2853,6 +2863,9 @@ private:
     std::shared_ptr<SunShadowReceiverFeedback> sunVsmReceiverFeedback_;
     std::shared_ptr<VirtualShadowLightRegistry> localVsmRegistry_;
     std::shared_ptr<LocalShadowReceiverFeedback> localVsmFeedback_;
+    std::shared_ptr<LocalVsmCasterPages> localVsmCasterPages_;
+    std::shared_ptr<const LumaWeaveRegistry> localVsmLumaSources_;
+    bool localVsmCasterRequested_=false,localVsmOnly_=false;
     uint64_t localVsmFeedbackEpoch_=0;
     size_t localVsmFaceBudget_=16;
     bool localVsmFeedbackPrepared_=false;
