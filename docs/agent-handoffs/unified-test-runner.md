@@ -292,3 +292,7 @@ At `44bd868a1666b059dd4bf5dd3c309be3729bad69`, extend `aiverse_tests lighting_qu
 ### Virtual sun shadow maps — stage 14 (2026-12-06)
 
 Extend `sun_shadow_cascade_settings`, existing Studio lighting validation/document and web lighting schema tests, and `scene_entity_mcp` for VSM mode/budget, atomic invalid-input refusal, undo/redo/save/reopen. Renderbench reports VSM admission and actual submitted receiver draws on the eligible resident-model route. Run prior VSM native suites and a fixed direct-draw scene A/B before acceptance. Build, CTest, MCP, Studio, and real GPU captures **NOT RUN**. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-14.md`.
+
+### Virtual sun shadow maps — stage 15 (2026-12-06)
+
+Extend `sun_vsm_receiver_feedback` for finite transformed source envelopes, capacity and fail-closed refusal; extend `sun_vsm_renderer_casters_metal/vulkan` with resident GeometryScene near/offscreen sources, independent conventional bounds, explicit omission refusal and recovery. Renderbench multi-resident path and WorldScene full-residency proof need native and streaming regression checks. Repository build/CTest and native acceptance **NOT RUN**. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-15.md`.
