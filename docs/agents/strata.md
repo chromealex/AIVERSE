@@ -668,3 +668,8 @@ See `docs/strata.md` and the Stage 23 tools handoff for limits and verification.
 ### VSM integration — stage 17 (2026-12-06)
 
 The opt-in native VSM reference consumes GeometryScene's complete original rigid model set before CPU portable STRATA selects the camera cut. GeometryScene retains ownership of both original resources and ordinary selected draws. Renderer3D captures the original full-resolution index range once; no duplicate ordinary render submission or use of transient alias indices for persistent VSM page identity. Existing STRATA selection, streaming and parity gates stay unchanged. HLOD, surface proxies, GPU-selected frontiers and unavailable original geometry refuse the VSM certificate. Alias receivers remain conventional. No STRATA page-local raster optimization or native parity claim. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-17.md`.
+
+
+### VSM exact leaf selection (stages 29–32)
+
+`GeometryScene::setSunVsmStrataLeafSelectionEnabled(true)` before load opts into exact full-resolution leaf proof and page-local raster. Original source buffers remain available for fallback. In-memory streaming uses revocable resident spans. Archive-backed sources may also participate while the original immutable CPU index reference is retained (16 MiB/source, 64 MiB/scene capacity cap); disk uploads already compare exact words to this retained source. Never qualify checksum-only pages after CPU index discard. No additional GPU allocations or shadow-specific streaming demands. Native verification pending.
