@@ -1,5 +1,6 @@
 #include <cstdlib>
 #include "GeometryScene.h"
+#include "SunShadowProjection.h"
 #include "StrataAutoSelect.h"
 #include "Renderer3D.h"
 #include "LumaRigidModelCasterSource.h"
@@ -1388,6 +1389,21 @@ bool GeometryScene::completeRigidAoSources(size_t expected)const{
     }
     return true;
 }
+bool GeometryScene::appendSunVsmResidentBounds(SunVsmEnvelopeBuilder& envelope,size_t expected)const{
+    if(hlod_||strataStagingEnabled_||strataPortableRenderingEnabled_||strataRenderPreviewEnabled_||
+       strataInsetPass_||!warnings_.empty()||instances_.size()!=expected||expected>65536)
+        return envelope.reject();
+    for(const auto& instance:instances_){
+        const auto* model=instance.model;
+        if(!model||instance.surfaceProxy||instance.policy.clusters||instance.policy.shadowClusters||
+           instance.policy.occlusion||instance.policy.occluder||model->geometry||model->bspVisibility||
+           model->hasPortableImageAlias()||!model->vb.valid()||!model->ib.valid()||
+           !model->skins.empty()||!model->clips.empty())
+            return envelope.reject();
+        if(!envelope.append({model->boundsMin,model->boundsMax},instance.world))return false;
+    }
+    return true;
+}
 void GeometryScene::drawExactPlaced(Renderer3D& r,const mat4& parent){
     if(hlod_||strataStagingEnabled_||strataPortableRenderingEnabled_)
         throw std::logic_error("GeometryScene exact placement requires unsimplified sources");
@@ -1840,6 +1856,9 @@ static uint64_t strataAliasSignature(const Model& alias){
 #endif
 void GeometryScene::drawInstance(Renderer3D& r,const Instance& i,const mat4* parent){
     ModelDraw d;d.model=i.model;d.world=parent?(*parent)*i.world:i.world;d.geometry=geometryEnabled_?i.policy:GeometryPolicy{};d.staticCache=cacheEnabled_?&i.cache:nullptr;d.layers=i.layers;
+    // Classification only for a certified VSM request; ordinary draw policy
+    // remains unchanged on all other frames.
+    if(r.wantsSunVsmCasterSources())d.flags|=kDrawStatic;
     if(i.surfaceProxy&&surfacesEnabled_){
         const auto mn=i.min,mx=i.max;
         if(geometryErrorPixels(r.viewProj(),mn,mx,length(mx-mn),r.sceneWidth(),r.sceneHeight(),r.clipDepthZeroToOne())<=i.proxyPixels){
