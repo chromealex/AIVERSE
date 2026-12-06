@@ -8,6 +8,7 @@
 #include "ShadowGeometry.h"
 #include "FocusRibbons.h"
 #include "ModelInstances.h"
+#include "engine/render/SunShadowProjection.h"
 #include "engine/render/MeshOcclusionCache.h"
 #include <chrono>
 #include <fstream>
@@ -265,7 +266,27 @@ struct SceneAssets {
         preparedSeconds=seconds;
     }
     int focusedRibbons=0;
+    bool appendSunVsmResidentBounds(SunVsmEnvelopeBuilder& envelope,size_t expected)const{
+        if(assets.size()!=expected||expected>65536)return envelope.reject();
+        for(const auto& a:assets){
+            const auto* m=a.model.get();
+            if(!m||a.animated||a.detailGrid.step||!a.ribbons.blades.empty()||!a.nodeOverride.empty()||
+               m->geometry||m->bspVisibility||m->hasPortableImageAlias()||!m->vb.valid()||!m->ib.valid()||
+               !m->skins.empty()||!m->clips.empty())return envelope.reject();
+            const SunVsmWorldBounds local{m->boundsMin,m->boundsMax};
+            if(a.instances.empty()){
+                if(!envelope.append(local,a.transform))return false;
+            }else for(const auto& i:a.instances)
+                if(!envelope.append(local,i.world))return false;
+        }
+        return true;
+    }
     void draw(Renderer3D& r,float seconds,bool lightEnabled) {
+        const bool vsm=r.wantsSunVsmCasterSources();
+        if(vsm){
+            SunVsmEnvelopeBuilder proof;
+            if(!appendSunVsmResidentBounds(proof,assets.size()))r.rejectSunVsmCasterSource();
+        }
         prepareAnimation(seconds);
         FocusRibbons::Picks picks{};
         for(const auto& a:assets)a.ribbons.rank(r.camera(),picks);
@@ -274,8 +295,9 @@ struct SceneAssets {
             a.ribbons.apply(*a.model,picks);
             focusedRibbons+=a.ribbons.count;
             if(a.detailGrid.step){a.detailGrid.draw(r,*a.model);continue;}
-            if(!a.animated&&!a.instances.empty()){drawModelInstances(r,*a.model,a.transform,a.instances);continue;}
+            if(!a.animated&&!a.instances.empty()){drawModelInstances(r,*a.model,a.transform,a.instances,nullptr,vsm?kDrawStatic:0);continue;}
             ModelDraw md;md.model=a.model.get();md.world=a.transform;
+            if(vsm)md.flags|=kDrawStatic;
             if(a.animated){md.nodeWorld=&a.world;md.pose=&a.pose;}
             else if(a.nodeOverride.size()==a.model->nodes.size())md.nodeWorld=&a.nodeOverride;
             r.drawModel(md);
