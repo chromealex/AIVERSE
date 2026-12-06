@@ -2,6 +2,7 @@
 // tiles. No alternate allocator, fake GPU or native backend-specific raster.
 #include "engine/render/SunShadowDepthAtlas.h"
 #include "engine/render/VirtualShadowLocalRaster.h"
+#include "engine/render/VirtualShadowLocalFeedback.h"
 #include "engine/render/VirtualShadowLocalSamplingShaders.h"
 #include "engine/render/SunShadowSamplingShaders.h"
 #if defined(AIVERSE_SUN_VSM_TEST_VULKAN)
@@ -36,6 +37,7 @@ struct Fixture {
     Device& gpu;
     SunShadowDepthAtlas atlas;
     LocalShadowRasterBank localBank;
+    LocalShadowReceiverFeedback localFeedback;
     ShaderHandle localShader{};
     PipelineHandle localPipeline{};
     ShaderHandle localProbeShader{};
@@ -450,6 +452,50 @@ fragment float4 fs_main(Out in [[stage_in]],constant LocalVsmSampleU& params [[b
         AIVERSE_TEST_CHECK(gpu.waitForResourceIdle());
     }
 
+    void verifyLocalFeedback(){
+        AIVERSE_TEST_CHECK(gpu.waitForResourceIdle()&&localFeedback.initialize(gpu));
+        LocalShadowProjectionSet set;
+        for(int i=0;i<2;++i){
+            const auto layer=size_t(i*3);
+            set.frame.maps[layer]={uint64_t(201+i),1,1,VirtualShadowLightKind::Spot,0};
+            AIVERSE_TEST_CHECK(localShadowSpotProjection(set.frame.maps[layer],{0,0,2},
+                {0,0,-1},.70710678f,.1f,20,set.projections[layer]));
+        }
+        // Real stored depth, known inverse VP: both spot frusta cover
+        // all eight source pixels. The multiplexed capture must request both.
+        AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+        {
+            struct End{Device& d;~End(){d.endFrame();}} end{gpu};
+            RenderTargetPassDesc pass;pass.colorCount=1;pass.colors[0].texture=probeColor;
+            pass.depth.texture=probeDepth;pass.depth.clear=true;pass.clearDepth=.5f;
+            AIVERSE_TEST_CHECK(gpu.beginRenderTargets(pass));gpu.endPass();
+            AIVERSE_TEST_CHECK(localFeedback.prepare(set)&&localFeedback.capture(probeDepth,mat4{}));
+        }
+        AIVERSE_TEST_CHECK(gpu.waitForResourceIdle());
+        bool complete=false;
+        for(int i=0;i<16&&!complete;++i){
+            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+            {
+                struct End{Device& d;~End(){d.endFrame();}} end{gpu};
+                AIVERSE_TEST_CHECK(localFeedback.prepare(set));
+                if(localFeedback.stats().consumedFence){
+                    const auto req=localFeedback.requests();
+                    bool first=false,second=false;
+                    for(const auto& r:req){first|=r.page.layer==0;second|=r.page.layer==3;
+                        AIVERSE_TEST_CHECK(set.frame.contains(r.page));}
+                    AIVERSE_TEST_CHECK(first&&second&&localFeedback.stats().direct>0);
+                    auto changed=set;changed.frame.maps[0].projectionRevision=2;
+                    changed.projections[0].map=changed.frame.maps[0];
+                    AIVERSE_TEST_CHECK(localFeedback.prepare(changed));
+                    for(const auto& r:localFeedback.requests())AIVERSE_TEST_CHECK(r.page.layer==3);
+                    AIVERSE_TEST_CHECK(!localFeedback.requests().empty());complete=true;
+                }
+            }
+            AIVERSE_TEST_CHECK(gpu.waitForResourceIdle());
+        }
+        AIVERSE_TEST_CHECK(complete);
+    }
+
     bool run() {
         const auto frame=SunVsmFrame::at(0,0,1);
         const auto a=frame.pageAt(.1,.1,0),b=frame.pageAt(1,.1,0);
@@ -492,6 +538,7 @@ fragment float4 fs_main(Out in [[stage_in]],constant LocalVsmSampleU& params [[b
         verify();
         verifyExcludedSource(frame,a,b,req,interior);
         verifyLocalRaster();
+        verifyLocalFeedback();
         std::printf("PASS sun VSM native depth atlas: %s; 2 initial pages, 1 dirty page, untouched neighbour bit-identical, half-page clear at depth 1\n",
                     gpu.info().name.c_str());
         return true;
@@ -501,7 +548,7 @@ fragment float4 fs_main(Out in [[stage_in]],constant LocalVsmSampleU& params [[b
         // Do not free pending callback resources before the established
         // actual idle barrier. The fixture itself stays alive through release.
         if(!gpu.waitForResourceIdle())return false;
-        atlas.releaseAfterIdle();localBank.releaseAfterIdle();
+        atlas.releaseAfterIdle();localBank.releaseAfterIdle();localFeedback.releaseAfterIdle();
         for(auto v:localVertices)if(v.valid())gpu.destroyBuffer(v);
         if(localPipeline.valid())gpu.destroyPipeline(localPipeline);
         if(localShader.valid())gpu.destroyShader(localShader);
