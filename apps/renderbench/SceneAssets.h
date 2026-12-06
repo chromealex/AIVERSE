@@ -8,7 +8,8 @@
 #include "ShadowGeometry.h"
 #include "FocusRibbons.h"
 #include "ModelInstances.h"
-#include "engine/render/SunShadowProjection.h"
+#include "engine/render/SunShadowRigidPose.h"
+#include <optional>
 #include "engine/render/MeshOcclusionCache.h"
 #include <chrono>
 #include <fstream>
@@ -26,6 +27,9 @@ struct SceneAsset {
     DetailGrid detailGrid;
     std::vector<ModelInstance> instances;   // entry "instances": several draws of one model
     bool animated=false,lightingCaster=true;
+    // Authored world-space envelope, verified against the actual rigid
+    // node pose each frame; never used to clip ordinary model rendering.
+    std::optional<SunVsmWorldBounds> sunVsmMotionBounds;
     std::string path, id;             // recipe "path" and optional "id"
     std::vector<mat4> nodeOverride;   // static asset: per-node world matrices replacing bindWorld (e.g. a flipped switch rocker)
 };
@@ -121,6 +125,18 @@ struct SceneAssets {
             a.transform=mat4::translate(vector3(entry["translation"]))*mat4::scale(scale);
             a.instances=parseModelInstances(entry,scale);
             a.detailGrid.read(entry);
+            if(entry.has("sunVsmMotionBounds")){
+                const auto& b=entry["sunVsmMotionBounds"];
+                auto point=[](const Json& v){
+                    if(!v.isArray()||v.size()!=3||!v[0].isNumber()||!v[1].isNumber()||!v[2].isNumber())
+                        throw std::runtime_error("sunVsmMotionBounds requires min/max xyz");
+                    return float3{float(v[0].toDouble()),float(v[1].toDouble()),float(v[2].toDouble())};
+                };
+                if(!b.isObject()||b.size()!=2)throw std::runtime_error("invalid sunVsmMotionBounds");
+                const SunVsmWorldBounds box{point(b["min"]),point(b["max"])};
+                if(!box.valid())throw std::runtime_error("sunVsmMotionBounds outside finite world");
+                a.sunVsmMotionBounds=box;
+            }
             std::string source;Json gltf;
             if(std::filesystem::path(path).extension()==".gltf"&&read(path,source))gltf=Json::parse(source);
             for(const auto& problem:problems) {
@@ -270,9 +286,18 @@ struct SceneAssets {
         if(assets.size()!=expected||expected>65536)return envelope.reject();
         for(const auto& a:assets){
             const auto* m=a.model.get();
-            if(!m||a.animated||a.detailGrid.step||!a.ribbons.blades.empty()||!a.nodeOverride.empty()||
+            if(!m||a.detailGrid.step||!a.ribbons.blades.empty()||!a.nodeOverride.empty()||
                m->geometry||m->bspVisibility||m->hasPortableImageAlias()||!m->vb.valid()||!m->ib.valid()||
-               !m->skins.empty()||!m->clips.empty())return envelope.reject();
+               !m->skins.empty())return envelope.reject();
+            if(a.animated){
+                SunVsmWorldBounds actual;
+                if(!a.sunVsmMotionBounds||!a.instances.empty()||
+                   !sunVsmRigidPoseBounds(*m,a.transform,a.world,actual)||
+                   !sunVsmPoseInsideEnvelope(actual,*a.sunVsmMotionBounds)||
+                   !envelope.append(*a.sunVsmMotionBounds))return envelope.reject();
+                continue;
+            }
+            if(!m->clips.empty())return envelope.reject();
             const SunVsmWorldBounds local{m->boundsMin,m->boundsMax};
             if(a.instances.empty()){
                 if(!envelope.append(local,a.transform))return false;
@@ -282,12 +307,12 @@ struct SceneAssets {
         return true;
     }
     void draw(Renderer3D& r,float seconds,bool lightEnabled) {
+        prepareAnimation(seconds);
         const bool vsm=r.wantsSunVsmCasterSources();
         if(vsm){
             SunVsmEnvelopeBuilder proof;
             if(!appendSunVsmResidentBounds(proof,assets.size()))r.rejectSunVsmCasterSource();
         }
-        prepareAnimation(seconds);
         FocusRibbons::Picks picks{};
         for(const auto& a:assets)a.ribbons.rank(r.camera(),picks);
         focusedRibbons=0;
@@ -297,7 +322,7 @@ struct SceneAssets {
             if(a.detailGrid.step){a.detailGrid.draw(r,*a.model);continue;}
             if(!a.animated&&!a.instances.empty()){drawModelInstances(r,*a.model,a.transform,a.instances,nullptr,vsm);continue;}
             ModelDraw md;md.model=a.model.get();md.world=a.transform;
-            if(vsm)md.sunVsmStaticCaster=true;
+            if(vsm&&!a.animated)md.sunVsmStaticCaster=true;
             if(a.animated){md.nodeWorld=&a.world;md.pose=&a.pose;}
             else if(a.nodeOverride.size()==a.model->nodes.size())md.nodeWorld=&a.nodeOverride;
             r.drawModel(md);
