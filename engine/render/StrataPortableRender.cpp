@@ -95,6 +95,52 @@ macro::SurfaceRayStrataPatches buildMacroClusterPatches(const Model& source,cons
 }
 } // namespace
 
+void PortableSource::prepareSunVsmLeafProof(const Model& source,const ModelAsset& asset){
+    sunVsmLeafProofs_.clear();sunVsmProofSource_=nullptr;sunVsmProofAsset_=nullptr;
+    sunVsmProofRevision_=0;
+    try{
+        size_t remaining=kSunVsmMaxStrataProofIndices;
+        size_t leafBudget=16384;
+        for(const auto& entry:asset.primitives){
+            if(!safePrimitive(source,entry.mesh,entry.primitive,entry.material))continue;
+            const auto& p=source.meshes[entry.mesh].primitives[entry.primitive];
+            if(p.firstIndex>source.indices.size()||p.indexCount>source.indices.size()-p.firstIndex||
+               p.indexCount>remaining)continue;
+            remaining-=p.indexCount;
+            std::vector<SunVsmStrataLeaf> leaves;
+            if(!sunVsmBuildStrataLeaves(entry.geometry,
+                std::span<const uint32_t>(source.indices).subspan(p.firstIndex,p.indexCount),
+                source.vertices,leaves)||leaves.size()>leafBudget)continue;
+            leafBudget-=leaves.size();
+            sunVsmLeafProofs_.emplace(std::pair{entry.mesh,entry.primitive},
+                std::make_shared<const std::vector<SunVsmStrataLeaf>>(std::move(leaves)));
+        }
+        sunVsmProofSource_=&source;sunVsmProofAsset_=&asset;sunVsmProofRevision_=source.geometryRevision;
+    }catch(...){sunVsmLeafProofs_.clear();}
+}
+SunVsmStrataBinding PortableSource::sunVsmLeafBinding(const Model& source,uint32_t mesh,uint32_t primitive)const{
+    if(!validFor(source)||streaming_||sidecarSkipped_||!indexBuffer_.valid()||
+       sunVsmProofSource_!=&source||sunVsmProofAsset_!=asset_||
+       sunVsmProofRevision_!=source.geometryRevision)return {};
+    const auto proof=sunVsmLeafProofs_.find({mesh,primitive});
+    if(proof==sunVsmLeafProofs_.end()||primitiveOffsets_.size()!=asset_->primitives.size())return {};
+    for(size_t i=0;i<asset_->primitives.size();++i){
+        const auto& entry=asset_->primitives[i];
+        if(entry.mesh!=mesh||entry.primitive!=primitive)continue;
+        if(!safePrimitive(source,mesh,primitive,entry.material))return {};
+        const uint64_t start=uint64_t(firstIndex_)+primitiveOffsets_[i];
+        gfx::BufferInfo ib{};
+        if(!device_->bufferInfo(indexBuffer_,ib)||start>UINT32_MAX)return {};
+        for(const auto& leaf:*proof->second){
+            const auto end=uint64_t(leaf.firstIndex)+leaf.indexCount;
+            if(uint64_t(primitiveOffsets_[i])+end>indexCount_||
+               start+end>UINT32_MAX||(start+end)*sizeof(uint32_t)>ib.logicalBytes)return {};
+        }
+        return {indexBuffer_,uint32_t(start),proof->second};
+    }
+    return {};
+}
+
 bool PortableSource::validFor(const Model& source) const {
     return source_==&source && imageAliasProof_ &&
            imageAliasProof_->source(device_)==&source && device_ && device_->gpuHealthy() &&
@@ -996,6 +1042,7 @@ void PortableSource::shutdown(gfx::Device& dev){
     firstIndex_=indexCount_=baseVertex_=0;
     sourceGeometryRevision_=sourceMaterialRevision_=0;
     primitiveOffsets_.clear(); legacyMaterialMask_.clear();
+    sunVsmLeafProofs_.clear();sunVsmProofSource_=nullptr;sunVsmProofAsset_=nullptr;sunVsmProofRevision_=0;
     cpuGather_=false;
     cpuIndices_.clear();
     sidecarSkipped_=false;
