@@ -42,3 +42,6 @@ it does not provide a separate runtime implementation. Pin the engine revision f
 
 ## Common Spatial library
 For new algorithms use `AIVERSE::lib_spatial` and `<aiverselib/algorithms/Spatial.h>`, `Bvh.h`, `SpatialTree.h`. Read `skills/core/aiverse-spatial/SKILL.md` for API and determinism constraints. Existing GameCore queries retain their current behavior until explicitly migrated. EVOLVE already uses common BVH. No build/tests yet.
+
+## SPATIUM CPU snapshot (in progress)
+Include `<aiverselib/algorithms/AdaptiveSpatial.h>` from `AIVERSE::lib_spatial`. The facade reuses existing integer AABB BVH and hash grid, plus a small sorted flat scan. Build from stable unique IDs and inclusive bounds; `query`, `queryPoint`, and CSR `queryBatch` return sorted unique IDs. `Config::backend` explicitly selects Flat, HashGrid or Bvh; Auto uses count, local-query hint and conservative cell replication bound, not benchmark-calibrated timing. Do not retain the derived index across ECS rollback without rebuilding at the publication barrier. No native engine consumer has been migrated. No GPU or incremental updates yet. CPU parity fixture: `spatium_cpu_parity` (not run at this stage). Existing gameplay, physics and renderer paths remain authoritative until owner-reviewed parity migration.
