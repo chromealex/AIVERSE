@@ -7344,6 +7344,15 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(markup_session PROPERTIES LABELS "MARKUP;RHI")
 endif()
 
+# MARKUP frame-tagged conservative UI geometry coverage.
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_markup_ui_coverage_tests tests/markup/markup_ui_coverage.cpp)
+    target_include_directories(aiverse_markup_ui_coverage_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_markup_ui_coverage_tests PRIVATE cxx_std_20)
+    add_test(NAME markup_ui_coverage COMMAND aiverse_markup_ui_coverage_tests)
+    set_tests_properties(markup_ui_coverage PROPERTIES LABELS "MARKUP")
+endif()
+
 # MARKUP developer-edit authoring (LivePatch Object payloads) and history thread.
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_markup_edits_tests tests/markup/markup_edits.cpp)
