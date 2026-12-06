@@ -304,3 +304,7 @@ Extend `sun_vsm_caster_roster` for current rigid pose bounds and invalid animati
 ### Virtual sun shadow maps — stage 17 (2026-12-06)
 
 Extend `sun_vsm_renderer_casters_metal/vulkan` with an in-memory prestaged native portable STRATA scene when AIVERSE_BUILD_STRATA is enabled: actual portable submissions, exact original source roster counts including offscreen instance, camera-change stability and GPU frontier refusal. Native build/CTest, STRATA alias receiver parity and real GPU A/B **NOT RUN**. See stage 17 handoff.
+
+### Virtual sun shadow maps — stage 18 (2026-12-06)
+
+Extend `sun_vsm_caster_roster` with reused-handle/owner-generation identity and `sun_vsm_renderer_casters_metal/vulkan` with real TerrainMutationCoordinator partial residency, two finite published patches, single-tile excavation, unchanged neighbour identity and local old/new footprint invalidation, stale publication refusal and recovery. Build and CTest NOT RUN. Include existing TerraWeave runtime and native mixed-scene regressions before acceptance. See stage 18 handoff.
