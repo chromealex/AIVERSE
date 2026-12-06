@@ -47,11 +47,11 @@ struct LumaShadowSourcePolicy {
 struct LumaGpuInputPacket {
     uint64_t sourceRevision=0;
     uint64_t clusterGeneration=0; // view/camera origin may change with sources unchanged
-    std::vector<LumaShadowSourcePolicy> shadowSources; // same ordinal; not part of legacy GPU upload
     std::vector<LumaGpuLight> lights;             // sorted by stable LumaLight::key
     std::vector<LumaGpuClusterEntry> cells;        // 16-byte entries
     std::vector<uint32_t> candidateIndices;       // sorted registry indices
     LumaGpuGridUniforms uniforms{};
+    std::vector<LumaShadowSourcePolicy> shadowSources; // same ordinal; not part of legacy GPU upload
     size_t totalBytes() const {
         return lights.size()*sizeof(LumaGpuLight)+
                cells.size()*sizeof(LumaGpuClusterEntry)+
