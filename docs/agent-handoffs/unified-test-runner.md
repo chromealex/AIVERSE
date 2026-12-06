@@ -236,3 +236,7 @@ Results on `7d3f4ebc0`:
 - Full `./run-tests.sh`: NOT COMPLETED. Configure and build passed, CTest had reached 549 of 552 (544 passed, 5 skipped, none failed) when the owner asked to stop the run. The extra suites other than the two above were NOT RUN on this commit.
 
 Not run: an older Xcode that still accepts 11.0, the `ios` preset, Linux, Windows and the web build. The packager `aiversebuild macos` passes the same 11.0 and takes the same path only when it uses the Xcode generator; it was built, not run.
+
+## Virtual sun shadow maps — 2026-12-06
+
+Implementation `9cda75ab05017093f07f6a8bb8a191fdbdc8cf16` registers `sun_vsm_clipmap` (default target `aiverse_sun_vsm_clipmap_test`) in the ordinary CTest list so the unified runner can discover it. The fixture exercises CPU clipmap addresses, shared VT feedback/table/cache, budget and invalidation. Build and CTest **NOT RUN**; Mac merged-tree quick gate remains mandatory. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-01.md`.

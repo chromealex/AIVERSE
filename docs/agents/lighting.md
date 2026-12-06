@@ -271,3 +271,8 @@ docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
   (`mobileSingleCompare`), the NEREID mobile water programs and their LOD policies, and the client's host prelude
   (`AIVERSE_NO_LIGHT_GRID`, `AIVERSE_HW_SHADOW` on touch devices). The Vulkan backend applies `setGlslPrelude` like GL.
   Do not gate a mobile shading shortcut on `Backend::GLES3` alone: Vulkan on the Galaxy A05s otherwise ran the desktop path.
+
+## Virtual sun shadows — clipmap CPU foundation (2026-12-06)
+
+- `engine/render/SunShadowClipmap.h` defines the stable signed sun-space lattice, toroidal clip windows, receiver footprint selection and a render-produced page adapter over the existing `gfx::VirtualTexturePageCache`. Clip levels use VT logical layers, not mip ancestors; immutable feedback windows preserve absolute addressing. Caster invalidation accepts old/new light-plane bounds. Pending stale writes cannot publish or be recycled before completion.
+- Stage 1 is CPU source only; renderer, depth atlas, shader sampling and game settings are not wired. No GPU ordering/quality/performance evidence yet. Preserve the existing slope bound and fallback. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-01.md`.
