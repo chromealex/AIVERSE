@@ -35,7 +35,7 @@ class SunVsmEnvelopeBuilder {
 public:
     bool append(const SunVsmWorldBounds& local,const mat4& world=mat4{}) {
         if(failed_)return false;
-        if(!local.valid())return reject();
+        if(count_>=65536||!local.valid())return reject();
         for(float x:world.m)if(!std::isfinite(x))return reject();
         if(world.m[3]!=0||world.m[7]!=0||world.m[11]!=0||world.m[15]!=1)return reject();
         SunVsmWorldBounds b{{1e30f,1e30f,1e30f},{-1e30f,-1e30f,-1e30f}};
@@ -53,7 +53,10 @@ public:
     bool reject(){failed_=true;return false;}
     bool finish(SunVsmWorldBounds& out)const{
         if(failed_||!count_||!bounds_.valid())return false;
-        out=bounds_;return true;
+        // A composed node transform can round differently than a model AABB
+        // transformed in two steps. Keep a centimetre of conservative slack.
+        const float3 margin{.01f,.01f,.01f},limit{kSunVsmFiniteWorldLimit,kSunVsmFiniteWorldLimit,kSunVsmFiniteWorldLimit};
+        out={max3(bounds_.lo-margin,limit*-1.f),min3(bounds_.hi+margin,limit)};return out.valid();
     }
     size_t count()const{return count_;}
 private:
