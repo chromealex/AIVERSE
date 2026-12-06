@@ -736,6 +736,10 @@ public:
     bool requestSunVsmCasterPages(uint64_t certifiedWorldEpoch,uint64_t certifiedAlphaEpoch=0,
                                   bool splitStaticDynamic=false,int pageJobs=kSunVsmMaxPageJobs);
     const SunVsmCasterPages* sunVsmCasterPages()const{return sunVsmCasterPages_.get();}
+    // Presentation owners must refuse an active certificate when an
+    // upstream source cannot be enumerated. Does not change normal draws.
+    bool wantsSunVsmCasterSources()const noexcept{return sunVsmCasterCollecting_;}
+    void rejectSunVsmCasterSource() noexcept;
     // Experimental colour consumer. Same COMPLETE finite-world source
     // certificate as requestSunVsmCasterPages; call before any submissions.
     // Requires explicit direct CPU draw policy (GPU-authored/MDI off) and
