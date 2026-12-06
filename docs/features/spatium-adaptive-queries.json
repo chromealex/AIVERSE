@@ -64,7 +64,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "CPU facade, sparse updates, multi-resolution hash, scalar integer BVH2/4/8; float presentation compressed BVH CPU traversal with SSE2/NEON/scalar AABB; GPU flat, sparse-grid, wide and quantized wide BVH traversal/compaction authored. GPU-native build/refit, integer SIMD/SoA, temporal cache, routing calibration and engine-wide migration pending. Stage 7: GPU Morton ordering, bounded wide forest construction and topology-stable refit.",
+      "note": "CPU facade, sparse updates, multi-resolution hash, BVH2/4/8 and compact float presentation traversal; GPU flat, grid, wide/quantized wide traversal and Morton-ordered balanced BVH8 GPU construction and topology-stable refit authored. GPU quantized construction/refit, radix sort/LBVH, dirty-only GPU updates, temporal cache, routing calibration and engine-wide migration pending.",
       "evidence": []
     },
     "architecture": {
@@ -74,7 +74,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Stage 6 adds buildGpuQuantizedBvh, queryQuantizedBvhCpu, GpuQuantizedBvhQuery and spatial AABB SIMD. No engine callers switched.",
+      "note": "Stage 7 adds planMortonBvh, sortMortonCpu, buildMortonBvhCpu, GpuMortonBvhBuilder and borrowed permutation/output ABI. No existing engine consumer switched.",
       "evidence": []
     },
     "skill": {
@@ -109,12 +109,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Stage 6 node record 48 to 32 bytes, exact logical node buffer BVH4 132576 to 88384 bytes and BVH8 114048 to 76032 bytes for 2182 objects. Entry bytes unchanged; no measured latency/bandwidth gains.",
+      "note": "Stage 7 one-million-entry plan: 144532 node records including root directory, 20 merge rounds, 24 build dispatches vs 3 refit dispatches. Logical work estimate 293519532 vs 2519532, not measured execution time. No performance routing calibrated.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "SSE2 and forced scalar CPU verified on x86; NEON authored not executed. Metal/Vulkan/GLES3.1 compact shaders and native fixtures authored but not compiled or run.",
+      "note": "Stage 7 direct GLES GLSL compile/link and compute execution verified on software Mesa llvmpipe, bypassing native AIVERSE RHI; Metal/MSL, Vulkan and full GLES RHI acceptance not run. Earlier NEON runtime remains unverified.",
       "evidence": []
     },
     "dependencies": {
@@ -134,12 +134,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 6 exact checked-in CPU fixture and dependency headers verified by Git blob hashes and compiled/run standalone on GCC and Clang x86 SSE2; forced scalar GCC and Clang ASan/UBSan also PASS. Committed-tree CTest and native GPU/NEON runtime NOT RUN.",
+      "note": "Stage 7 exact standalone CPU fixture and dependency headers verified by Git blob hashes: GCC/Clang and Clang ASan/UBSan PASS (43 cases, 1462 queries). Isolated direct GLES 3.2 Mesa llvmpipe GLSL execution PASS (24 build/refit cases, 48 direct GPU AABB/frustum queries and 408 CPU AABB queries on readback). Full CTest and native AIVERSE RHI acceptance NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stages 1-6 handoffs record scope, blockers and next steps.",
+      "note": "Stages 1-7 handoffs record scope, blockers and next steps.",
       "evidence": []
     },
     "documentation": {
