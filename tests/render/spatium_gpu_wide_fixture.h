@@ -10,11 +10,13 @@ namespace aiverse::spatial::test {
 inline void wideRequire(bool ok,const char* why,const gfx::Device& d) {
     if(!ok)throw std::runtime_error(std::string(why)+": "+d.lastError());
 }
-inline void runWide(gfx::Device& d) {
-    if(!GpuWideBvhQuery::supported(d)){
+template<bool Quantized>
+inline void runWideVariant(gfx::Device& d) {
+    using Query=BasicGpuWideBvhQuery<Quantized>;
+    if(!Query::supported(d)){
         std::cout<<"OPTIONAL SKIP SPATIUM wide BVH capability\n";return;
     }
-    GpuWideBvhQuery query;
+    Query query;
     wideRequire(query.initialize(d),"compile wide BVH kernels",d);
     std::vector<GpuBounds> rows;
     for(uint32_t i=0;i<2049;++i){
@@ -28,9 +30,13 @@ inline void runWide(gfx::Device& d) {
     rows.push_back({{std::numeric_limits<float>::quiet_NaN(),0,0,0},{1,1,1,0}});
     rows.push_back({{-1e15f,-1e15f,-1e15f,0},{1e15f,1e15f,1e15f,0}});
     for(uint32_t width:{4u,8u}){
-        const auto packet=buildGpuWideBvh(rows,width,{8,12});
+        const auto packet=[&]{
+            if constexpr(Quantized)return buildGpuQuantizedBvh(rows,width,{8,12});
+            else return buildGpuWideBvh(rows,width,{8,12});
+        }();
         auto malformed=packet.nodes;
-        malformed[0].info[0]=0;
+        if constexpr(Quantized)malformed[0].b[2]=0;
+        else malformed[0].info[0]=0;
         d.beginFrame(8,8);
         auto allocate=[&](size_t size,const void* data=nullptr){
             gfx::BufferDesc bd{};
@@ -40,11 +46,11 @@ inline void runWide(gfx::Device& d) {
             return h;
         };
         GpuWideBuffers buffers{
-            allocate(packet.nodes.size()*sizeof(GpuWideNode),packet.nodes.data()),
+            allocate(packet.nodes.size()*sizeof(packet.nodes[0]),packet.nodes.data()),
             allocate(packet.entries.size()*sizeof(GpuGridEntry),packet.entries.data()),
             allocate(rows.size()*sizeof(uint32_t)),
             allocate(sizeof(GpuQueryCounters))};
-        const auto bad=allocate(malformed.size()*sizeof(GpuWideNode),malformed.data());
+        const auto bad=allocate(malformed.size()*sizeof(packet.nodes[0]),malformed.data());
         GpuWideParams p{};
         p.query.info[0]=uint32_t(rows.size());
         p.tree={uint32_t(packet.nodes.size()),packet.roots,width,0};
@@ -89,8 +95,12 @@ inline void runWide(gfx::Device& d) {
             }
         }
         for(auto h:{buffers.nodes,buffers.entries,buffers.indices,buffers.counters,bad})d.destroyBuffer(h);
-        std::cout<<"SPATIUM native GPU BVH"<<width<<" parity PASS\n";
+        std::cout<<"SPATIUM native GPU "<<(Quantized?"quantized ":"")<<"BVH"<<width<<" parity PASS\n";
     }
     query.shutdown(d);
+}
+inline void runWide(gfx::Device& d) {
+    runWideVariant<false>(d);
+    runWideVariant<true>(d);
 }
 } // namespace aiverse::spatial::test
