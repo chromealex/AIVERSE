@@ -35,6 +35,9 @@ public:
         const SunVsmWorldBounds& envelope,uint64_t epoch,
         std::span<const LocalShadowRequest> requests,size_t jobs,bool complete,const Draw& draw){
         begin();stats_.pageBudget=jobs;
+        const auto fence=d.gpuSubmissionFence();
+        if(!fence||fence<=lastFence_){suspend();return false;}
+        lastFence_=fence;
         if(!complete||!epoch||!set.valid()||!envelope.valid()||!draw||
            draws.size()>kSunVsmMaxCasters){suspend();return false;}
         try{
@@ -98,19 +101,19 @@ public:
                     return token&&token<=draws.size()&&draw(draws[size_t(token-1)],matrix);
                 });
             stats_.depth=bank_.depthStats();stats_.raster=bank_.rasterStats();
-            if(stats_.depth.frameFence==d.gpuSubmissionFence()&&stats_.depth.tableReady){
+            if(stats_.depth.frameFence==fence&&stats_.depth.tableReady){
                 previous_.swap(current);epoch_=epoch;projections_=set;
             }else{previous_.clear();epoch_=0;}
             stats_.sampleBindingReady=binding_.valid();return binding_.valid();
         }catch(...){suspend();return false;}
     }
-    void releaseAfterIdle(){bank_.releaseAfterIdle();suspend();attempted_=ready_=false;projections_={};}
+    void releaseAfterIdle(){bank_.releaseAfterIdle();suspend();attempted_=ready_=false;projections_={};lastFence_=0;}
 private:
     LocalShadowRasterBank bank_;
     Binding binding_{};
     LocalShadowProjectionSet projections_{};
     std::vector<SunVsmCasterDraw> previous_;
-    uint64_t epoch_=0;
+    uint64_t epoch_=0,lastFence_=0;
     LocalVsmCasterPageStats stats_{};
     bool attempted_=false,ready_=false;
 };
