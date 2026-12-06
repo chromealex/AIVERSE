@@ -1517,6 +1517,11 @@ void GeometryScene::drawTranslated(Renderer3D& r,float3 translation){
     drawInternal(r,&parent);
 }
 void GeometryScene::drawInternal(Renderer3D& r,const mat4* parent){
+    if(r.wantsSunVsmCasterSources()){
+        SunVsmEnvelopeBuilder proof;
+        if(parent||!appendSunVsmResidentBounds(proof,instances_.size()))
+            r.rejectSunVsmCasterSource();
+    }
     // STRATA triangle budget: steer the pixel-error threshold so the STRATA
     // triangles of a frame stay near the budget. Triangle count falls roughly
     // with the square of the threshold, so step by the square root of the
