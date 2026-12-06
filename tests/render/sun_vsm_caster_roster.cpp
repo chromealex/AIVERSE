@@ -1,5 +1,6 @@
 #include "engine/render/SunShadowCasterPages.h"
 #include "engine/render/SunShadowRigidPose.h"
+#include "engine/render/SunShadowStrataLeaves.h"
 #include "tests/AlwaysCheck.h"
 #include <cstdio>
 
@@ -73,7 +74,48 @@ void streamedCoverage(){
     for(size_t i=0;i<kSunVsmMaxExcludedBounds;++i)AIVERSE_TEST_CHECK(roster.exclude(missing));
     AIVERSE_TEST_CHECK(!roster.exclude(missing)&&!roster.seal(p,envelope,true));
 }
+void strataPageLeaves(){
+    std::vector<ModelVertex> vertices(6);
+    vertices[0].pos={.1f,0,.1f};vertices[1].pos={.3f,0,.1f};vertices[2].pos={.1f,0,.3f};
+    vertices[3].pos={10.1f,0,.1f};vertices[4].pos={10.3f,0,.1f};vertices[5].pos={10.1f,0,.3f};
+    const std::vector<uint32_t> original{0,1,2,3,4,5};
+    strata::Asset asset;
+    asset.roots={0,1};asset.nodes.resize(2);asset.bounds.resize(2);
+    asset.indices={1,2,0,4,5,3}; // cyclic rotations preserve oriented triangles
+    for(size_t n=0;n<2;++n){
+        asset.nodes[n].firstIndex=uint32_t(n*3);
+        asset.nodes[n].indexCount=3;asset.nodes[n].resident=true;
+        const float x=n?10.f:0.f;
+        asset.bounds[n]={{x,0,0},{x+.5f,0,.5f}};
+    }
+    std::vector<SunVsmStrataLeaf> leaves;
+    AIVERSE_TEST_CHECK(sunVsmBuildStrataLeaves(asset,original,vertices,leaves)&&leaves.size()==2);
+    SunVsmProjectionTracker tracker;
+    AIVERSE_TEST_CHECK(tracker.update({0,1,0},{{-20,-20,-20},{20,20,20}},1));
+    const auto p=tracker.projection();const auto frame=p.frameAt({0,0,0});
+    std::vector<SunVsmBounds> projected;
+    AIVERSE_TEST_CHECK(sunVsmProjectStrataLeaves(leaves,mat4{},p,projected));
+    const auto q=p.project(vertices[0].pos);
+    std::vector<SunVsmStrataPageRange> selected;
+    AIVERSE_TEST_CHECK(sunVsmSelectStrataPageRanges(leaves,projected,frame.pageAt(q.x,q.y,0),selected)&&
+        selected.size()==1&&selected[0].firstIndex==0&&selected[0].indexCount==3);
+    const auto coarse=frame.pageAt(q.x,q.y,7);
+    // A wide page can merge contiguous leaf ranges; no simplified parents.
+    const std::vector<SunVsmBounds> both{projected[0],projected[0]};
+    AIVERSE_TEST_CHECK(sunVsmSelectStrataPageRanges(leaves,both,coarse,selected)&&
+        selected.size()==1&&selected[0].indexCount==6);
+    const auto empty=frame.pageAt(25,25,0);
+    AIVERSE_TEST_CHECK(sunVsmSelectStrataPageRanges(leaves,projected,empty,selected)&&selected.empty());
+    std::swap(asset.indices[0],asset.indices[1]);
+    AIVERSE_TEST_CHECK(!sunVsmBuildStrataLeaves(asset,original,vertices,leaves)&&leaves.empty());
+    std::swap(asset.indices[0],asset.indices[1]);
+    asset.bounds[0].max[0]=.15f;
+    AIVERSE_TEST_CHECK(!sunVsmBuildStrataLeaves(asset,original,vertices,leaves));
+    asset.bounds[0].max[0]=.5f;asset.nodes[0].resident=false;
+    AIVERSE_TEST_CHECK(!sunVsmBuildStrataLeaves(asset,original,vertices,leaves));
+}
 void run(){
+    strataPageLeaves();
     rigidPoseBounds();
     streamedCoverage();
     AIVERSE_TEST_CHECK(sunVsmSplitStaticBudget(32,false,0,9,false,true)==16);
