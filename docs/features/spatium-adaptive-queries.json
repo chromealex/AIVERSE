@@ -39,7 +39,12 @@
     "engine/spatial/GpuQuantizedBvhTypes.h",
     "engine/spatial/SpatialSimd.h",
     "tests/libraries/spatium_quantized_bvh.cpp",
-    "docs/agent-handoffs/spatium-stage06-quantized-bvh.md"
+    "docs/agent-handoffs/spatium-stage06-quantized-bvh.md",
+    "engine/spatial/GpuMortonBvhTypes.h",
+    "engine/spatial/GpuMortonBvhBuild.h",
+    "tests/libraries/spatium_morton_bvh.cpp",
+    "tests/render/spatium_gpu_morton_fixture.h",
+    "docs/agent-handoffs/spatium-stage07-morton.md"
   ],
   "traits": {
     "editable": false,
@@ -59,7 +64,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "CPU facade, sparse updates, multi-resolution hash, scalar integer BVH2/4/8; float presentation compressed BVH CPU traversal with SSE2/NEON/scalar AABB; GPU flat, sparse-grid, wide and quantized wide BVH traversal/compaction authored. GPU-native build/refit, integer SIMD/SoA, temporal cache, routing calibration and engine-wide migration pending.",
+      "note": "CPU facade, sparse updates, multi-resolution hash, scalar integer BVH2/4/8; float presentation compressed BVH CPU traversal with SSE2/NEON/scalar AABB; GPU flat, sparse-grid, wide and quantized wide BVH traversal/compaction authored. GPU-native build/refit, integer SIMD/SoA, temporal cache, routing calibration and engine-wide migration pending. Stage 7: GPU Morton ordering, bounded wide forest construction and topology-stable refit.",
       "evidence": []
     },
     "architecture": {
