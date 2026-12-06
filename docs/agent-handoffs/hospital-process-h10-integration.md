@@ -1,0 +1,3 @@
+# Temporary Hospital SDK H10 development pin
+
+Base 1514932cd109827c7d6fe03ef00ccd57d8b59be7 (the SDK's previous engine lock). Shared H10 header blob fdafdc7c75317aa384e54b24a5046b636af8569f is exactly the source from feature/process-simulation-h10 implementation 88df49a2d887c4f74933a5e1bc882e869aa1bc16. Random.h blob 6576f72e3d2548f2b6810012c6622d076597c287 matches both bases. No other engine behavior changed. Temporary integration branch for SDK compilation only, not a feature delivery or main merge. Catalog, root/standalone tests and readiness stay on the main-based feature branch. Full SDK and Mac gate NOT RUN. Re-pin after both upstream integrations are accepted.
