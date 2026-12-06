@@ -717,6 +717,52 @@ public:
         }
         submitResidentTerrain(renderer,origin,true);
     }
+    // Owner-generated certificate. Private payload prevents callers from
+    // changing the manifest independently of its source identity.
+    class SunVsmStreamCertificate {
+        friend class TerrainMutationCoordinator;
+        std::vector<SunVsmStreamCell> cells_;
+        const TerrainMutationCoordinator* owner_=nullptr;
+        const SparseTerrainAuthoring* authored_=nullptr;
+        TerrainPatchRenderOriginCm origin_{};
+        uint64_t soil_=0,mutation_=0,publication_=0;
+    public:
+        size_t cellCount()const noexcept{return cells_.size();}
+    };
+    bool sunVsmStreamCertificateCurrent(const SparseTerrainAuthoring& authored,
+            const SunVsmStreamCertificate& cert,TerrainPatchRenderOriginCm origin={})const{
+        if(cert.owner_!=this||cert.authored_!=&authored||&authored.heightSource()!=&earth_||
+           authored.chunkSizeMetres()!=cellSizeMetres_||!cert.mutation_||
+           cert.mutation_!=earth_.mutationCursor()||cert.soil_!=earth_.revision()||
+           cert.publication_!=lumaPresentationRevision_||
+           cert.origin_.x!=origin.x||cert.origin_.y!=origin.y||cert.origin_.z!=origin.z||
+           cert.cells_.empty()||cert.cells_.size()!=authored.chunkCount())return false;
+        // Exact occupancy check also catches same-count replacement/restore.
+        for(const auto& entry:cert.cells_)if(!authored.contains(entry.cell))return false;
+        return true;
+    }
+    bool prepareSunVsmStreamCertificate(const SparseTerrainAuthoring& authored,
+            render::SunVsmEnvelopeBuilder& envelope,SunVsmStreamCertificate& cert,
+            TerrainPatchRenderOriginCm origin={})const{
+        cert=SunVsmStreamCertificate{};
+        SunVsmStreamCertificate next;
+        next.owner_=this;next.authored_=&authored;next.origin_=origin;
+        next.mutation_=earth_.mutationCursor();next.publication_=lumaPresentationRevision_;
+        if(!buildSunVsmStreamManifest(authored,next.cells_,next.soil_,origin)||
+           !sunVsmStreamCertificateCurrent(authored,next,origin)||
+           !appendSunVsmStreamedBounds(envelope,next.cells_,next.soil_,origin))
+            return envelope.reject();
+        cert=std::move(next);return true;
+    }
+    void drawSunVsmStreamed(render::Renderer3D& renderer,const SparseTerrainAuthoring& authored,
+            const SunVsmStreamCertificate& cert,TerrainPatchRenderOriginCm origin={})const{
+        if(renderer.wantsSunVsmCasterSources()&&!sunVsmStreamCertificateCurrent(authored,cert,origin)){
+            renderer.rejectSunVsmCasterSource();
+            submitResidentTerrain(renderer,origin,true);
+            return;
+        }
+        drawSunVsmStreamed(renderer,cert.cells_,cert.soil_,cert.publication_,origin);
+    }
     // includeGrass=false only for the mixed host which already submitted it.
     void draw(render::Renderer3D& renderer,
               TerrainPatchRenderOriginCm origin={},bool includeGrass=true) const {
