@@ -348,3 +348,7 @@ GeometryScene can now enumerate exact resident original rigid sources for CPU po
 ### Virtual sun shadow maps — stage 19 (2026-12-06)
 
 `Renderer3D::excludeSunVsmCasterSource(lo,hi)` accepts explicit conservative bounds for every unavailable source in the stable authored envelope, after a certified VSM request. Every intersecting light-plane page at every level is unavailable in both depth domains; cached mappings and pending writes are invalidated before completion, and new jobs are filtered. Unknown/invalid/overflow coverage refuses the view. This is a shared renderer primitive, not a proof of terrain or WorldScene streaming completeness; generic hosts still refuse. CPU/native tests NOT RUN. See stage 19 handoff.
+
+### Virtual sun shadow maps — stages 20–26 (2026-12-06)
+
+Finite sparse terrain has an authored occupancy manifest, conservative Earthworks lattice extrema, bounded transient mutation-region history and owner-bound stream certificate. Native host may call prepareNativeTerrainSunVsm after publication with a stable full-scene envelope; the host still certifies other owners and selects the checked draw. Generic composite hosts remain conventional. Renderer fixtures exercise combined/split residency transitions; native depth-atlas fixture now reads actual RGBA8 page-table entries before exclusion, while blocked, before fence publication and after recovery. No compile/native GPU acceptance yet. See stage 20–26 handoffs.
