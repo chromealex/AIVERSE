@@ -60,6 +60,29 @@ void run(){
     roster.begin();AIVERSE_TEST_CHECK(roster.add(anonymous)&&roster.seal(p,envelope,true));
     AIVERSE_TEST_CHECK(roster.stats().removed==1&&roster.stats().unchanged==1&&roster.changes().size()==1);
     roster.accept(p.spaceRevision);
+    // Alpha identity is exact by value, independent of temporary PSO handles.
+    auto mask=record(9,2);mask.layout=SunVsmCasterLayout::Model;
+    mask.alphaEpoch=1;mask.alphaBase={3};mask.alphaPipeline={4};
+    mask.alphaU2[3]=1;mask.alphaU2[12]=.5f;
+    roster.begin();AIVERSE_TEST_CHECK(roster.add(a)&&roster.add(mask)&&roster.seal(p,envelope,true));
+    roster.accept(p.spaceRevision);
+    auto checkEdit=[&](SunVsmCasterDraw next){
+        roster.begin();AIVERSE_TEST_CHECK(roster.add(a)&&roster.add(next)&&roster.seal(p,envelope,true));
+        AIVERSE_TEST_CHECK(!roster.stats().fullInvalidation&&roster.stats().unchanged==1&&
+                           roster.stats().removed==1&&roster.stats().added==1&&roster.changes().size()==2);
+        roster.accept(p.spaceRevision);mask=next;
+    };
+    auto changed=mask;changed.alphaU2[12]=.75f;checkEdit(changed); // live cutoff
+    changed=mask;changed.alphaU2[16]=.25f;checkEdit(changed); // live UV offset
+    changed=mask;changed.alphaBase={5};checkEdit(changed); // texture replacement
+    changed=mask;changed.alphaCoverage={6};checkEdit(changed); // R8 route
+    changed=mask;++changed.alphaEpoch;checkEdit(changed); // in-place content/sampler
+    changed=mask;changed.alphaPipeline={7};
+    roster.begin();AIVERSE_TEST_CHECK(roster.add(a)&&roster.add(changed)&&roster.seal(p,envelope,true));
+    AIVERSE_TEST_CHECK(roster.stats().unchanged==2&&roster.changes().empty());
+    roster.accept(p.spaceRevision);
+    changed.alphaEpoch=0;
+    roster.begin();AIVERSE_TEST_CHECK(!roster.add(changed)&&!roster.seal(p,envelope,true));
     // Bounded local invalidation; a mass edit becomes a full refresh.
     roster.begin();for(size_t i=0;i<kSunVsmMaxCasterChanges+1;++i)AIVERSE_TEST_CHECK(roster.add(record(i+10,2)));
     AIVERSE_TEST_CHECK(roster.seal(p,envelope,true)&&roster.stats().fullInvalidation&&roster.changes().empty());
