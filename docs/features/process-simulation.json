@@ -35,7 +35,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H13c planned: independent deterministic holdout draws, fixed-population randomized arrivals and temporal peak compression, per-run feasibility and empirical statistics; never rerank with holdout.",
+      "note": "H13c holdout implemented; focused verification pending.",
       "evidence": [
         "libraries/include/aiverselib/process/ProcessSimulation.h"
       ]
@@ -117,7 +117,8 @@
         "tests/libraries/process_simulation_tests.cpp",
         "CMakeLists.txt",
         "tests/libraries/CMakeLists.txt",
-        "tests/libraries/process_optimizer_tests.cpp"
+        "tests/libraries/process_optimizer_tests.cpp",
+        "tests/libraries/process_validation_tests.cpp"
       ]
     },
     "handoff": {
@@ -128,7 +129,8 @@
         "docs/agent-handoffs/process-simulation-h11c.md",
         "docs/agent-handoffs/process-simulation-h12b.md",
         "docs/agent-handoffs/process-simulation-h13.md",
-        "docs/agent-handoffs/process-simulation-h13b.md"
+        "docs/agent-handoffs/process-simulation-h13b.md",
+        "docs/agent-handoffs/process-simulation-h13c.md"
       ]
     },
     "documentation": {

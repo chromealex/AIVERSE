@@ -13,3 +13,5 @@ H12b: `Pool.calendar` changes the dispatch limit at explicit timestamps; zero cl
 H13: use `ProcessOptimizer.h` for exact bounded enumeration over explicitly priced capacity/calendar options. Supply hard completion and wait constraints (including per-priority-group bound). All candidates use common seeds. Do not equate synthetic feasibility with clinical or financial validation.
 
 H13b: when inserting deterministic transport steps, give stochastic service steps stable sampleKey values (original index+1); duplicate effective stochastic keys are invalid. Use lowestElapsed and completion constraints when travel time matters, rather than queue wait alone. Elapsed duration is observed and censored at horizon.
+
+H13c: use ProcessValidation.h to validate already selected candidates on separate deterministic seed domains, nominal arrival jitter and compressed peak arrivals. Do not select or rerank on the holdout; report failures and empirical uncertainty. Fixed demand volume is not increased by compression.
