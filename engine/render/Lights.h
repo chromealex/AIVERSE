@@ -28,6 +28,7 @@
 #include <span>
 #include "../gfx/Gfx.h"
 #include "Math3D.h"
+#include "ShadowVisibilityProvider.h"
 #include "StaticLightGrid.h"
 #include "InteriorVolumes.h"
 #include "GpuOwnedMemory.h"
@@ -62,6 +63,7 @@ struct PointLight {
     // lifetime when recycling a key for another ECS light. No legacy light
     // automatically becomes a shadow caster.
     uint64_t virtualShadowLifetime=0;
+    ShadowVisibilityMode shadowMode=ShadowVisibilityMode::Auto; // local VSM selection only until consumer integration
 
     void makeSpot(float3 direction, float coneAngleDeg, float softness = 0.6f) {
         dir = normalize(direction);
