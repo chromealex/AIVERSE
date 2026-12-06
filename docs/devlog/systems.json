@@ -4154,6 +4154,15 @@
       ],
       "roadmap": [
         {
+          "id": "client-fx-off-physis",
+          "status": "done",
+          "date": "2026-12-06",
+          "title": "Веб-клиент без модуля fx снова линкуется",
+          "titleEn": "The web client without the fx module links again",
+          "text": "PhysisNatureRuntime вызывал SpectraFX и в клиенте, собранном с AIVERSE_CLIENT_WITH_FX=OFF, хотя там нет частиц. Эти вызовы теперь не компилируются без fx. aiversebuild выключает fx для проектов с packaging.engineModules без FX-ресурсов, и такие проекты для веба снова собираются.",
+          "textEn": "PhysisNatureRuntime called SpectraFX also in a client built with AIVERSE_CLIENT_WITH_FX=OFF, which has no particles. Those calls are no longer compiled without fx. aiversebuild turns fx off for projects with packaging.engineModules and no FX resources, so such projects build for web again."
+        },
+        {
           "id": "pack-unreferenced-fx-sheets",
           "status": "done",
           "date": "2026-12-05",
