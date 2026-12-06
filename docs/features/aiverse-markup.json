@@ -36,7 +36,8 @@
     "tests/markup/markup_redact.cpp",
     "tests/markup/markup_repro.cpp",
     "tests/markup/markup_session.cpp",
-    "docs/devlog/systems.json"
+    "docs/devlog/systems.json",
+    "engine/agent_bridge/DeviceClient.h"
   ],
   "traits": {
     "editable": true,
@@ -47,7 +48,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Standalone Debug annotation/clipboard, frame-tagged scene context, bounded renderer-native opaque metadata replay wired to the primary game capture. Only eligible Metal/Vulkan scenes, full matching native resolution and supported opaque command roster; unsupported geometry and post-processing coverage remain pending. Renderer producer verified by the headless Metal fixture; no interactive client run. Stage 5A/5B: on-device developer object edits through the LivePatch Object owner and an edit history/carry-over model (source only until the Mac run). Stage 10 in progress: bind inspector to owner readers; synchronize bridge history, then expand coverage. No new acceptance. Stage 10A source: current value snapshot on entity selection, stale generation refused, unknown values labelled, writes remain opt-in.",
+      "note": "Standalone Debug annotation/clipboard, frame-tagged scene context, bounded renderer-native opaque metadata replay wired to the primary game capture. Only eligible Metal/Vulkan scenes, full matching native resolution and supported opaque command roster; unsupported geometry and post-processing coverage remain pending. Renderer producer verified by the headless Metal fixture; no interactive client run. Stage 5A/5B: on-device developer object edits through the LivePatch Object owner and an edit history/carry-over model (source only until the Mac run). Stage 10 in progress: bind inspector to owner readers; synchronize bridge history, then expand coverage. No new acceptance. Stage 10A source: current value snapshot on entity selection, stale generation refused, unknown values labelled, writes remain opt-in. Stage 10B in progress: explicit read-only patch-state refresh in MARKUP history; no bridge state may change local simulation or transaction outcomes.",
       "evidence": []
     },
     "architecture": {
