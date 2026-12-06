@@ -19,7 +19,12 @@
     "engine/spatial/GpuQueryTypes.h",
     "engine/spatial/GpuQuery.h",
     "tests/libraries/spatium_gpu_contract.cpp",
-    "docs/agent-handoffs/spatium-stage03-gpu.md"
+    "docs/agent-handoffs/spatium-stage03-gpu.md",
+    "CMakeLists.txt",
+    "tests/render/spatium_gpu_fixture.h",
+    "tests/render/spatium_gpu_metal.mm",
+    "tests/render/spatium_gpu_vulkan.cpp",
+    "tests/render/spatium_gpu_gles.cpp"
   ],
   "traits": {
     "editable": false,
@@ -39,7 +44,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "CPU facade supports AABB/point/batch and sparse bounds updates; membership mutation, engine migration, wide BVH, GPU and temporal visibility pending. Owner requested GPU algorithms; stage 3 adds flat GPU AABB/frustum query and resident compaction, subject to native parity.",
+      "note": "CPU facade, sparse bounds updates, GPU flat AABB/frustum query and GPU compaction implemented; GPU traversal for grid/BVH, engine migration, wide BVH, structural updates and temporal visibility pending.",
       "evidence": []
     },
     "architecture": {
@@ -49,7 +54,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Initial public C++ header added; no native engine integration or build verification yet.",
+      "note": "CPU AdaptiveSpatial and engine/spatial/GpuFlatQuery API present. No existing engine callers migrated; native RHI compile/runtime not yet verified.",
       "evidence": []
     },
     "skill": {
@@ -84,12 +89,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Sparse work counters implemented; no timings or measured superiority.",
+      "note": "GPU resident output and sparse refit work counters; no measured CPU/GPU timings yet.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation, owner review and committed-tree verification; no acceptance claimed.",
+      "note": "Metal/Vulkan/GLES3.1 shader sources and native parity runners registered; no native backend runtime certification. Unsupported backends reject compute.",
       "evidence": []
     },
     "dependencies": {
@@ -109,12 +114,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "CPU fixture covers initial parity and sparse updates, no-op work and atomic validation; CTest NOT RUN (checkout unavailable).",
+      "note": "Standalone GPU packet/oracle fixture compiled and passed on GCC and Clang from byte-matched source blobs. Full committed checkout CTest, CPU sparse fixture and native GPU runtime tests NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage handoff records exact implementation SHA, migration plan and blocked checks.",
+      "note": "Stage 1, 2 and 3 handoffs document scope, blockers and next steps.",
       "evidence": []
     },
     "documentation": {
