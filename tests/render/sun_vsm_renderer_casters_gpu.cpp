@@ -381,6 +381,14 @@ struct Fixture {
         const SunVsmWorldBounds stableBounds{{-1,-8,-1},{49,8,17}};
         AIVERSE_TEST_CHECK(terrain->appendSunVsmResidentBounds(full,expected)&&full.finish(actual)&&
             sunVsmContainsBounds(stableBounds,actual));
+        SparseTerrainAuthoring authored(*terrainEarth,16);
+        authored.restore(expected);
+        std::vector<TerrainMutationCoordinator::SunVsmStreamCell> generated;
+        uint64_t generatedSoil=0;
+        AIVERSE_TEST_CHECK(terrain->buildSunVsmStreamManifest(authored,generated,generatedSoil));
+        AIVERSE_TEST_CHECK(generated.size()==2&&generatedSoil==terrain->soilRevision());
+        SunVsmEnvelopeBuilder generatedProof;
+        AIVERSE_TEST_CHECK(terrain->appendSunVsmStreamedBounds(generatedProof,generated,generatedSoil));
         using StreamCell=TerrainMutationCoordinator::SunVsmStreamCell;
         const std::vector<StreamCell> manifest{
             {expected[0],{{-.5f,-7,-.5f},{16.5f,7,16.5f}}},
@@ -428,6 +436,12 @@ struct Fixture {
         AIVERSE_TEST_CHECK(terrain->sunVsmPresentationRevision()!=before&&
             terrain->clipmapResident(expected[0])->sunVsmPublicationGeneration()!=oldFirst&&
             terrain->clipmapResident(expected[1])->sunVsmPublicationGeneration()==oldSecond);
+        SunVsmEnvelopeBuilder staleManifest;
+        AIVERSE_TEST_CHECK(!terrain->appendSunVsmStreamedBounds(staleManifest,generated,generatedSoil));
+        AIVERSE_TEST_CHECK(terrain->buildSunVsmStreamManifest(authored,generated,generatedSoil));
+        AIVERSE_TEST_CHECK(generated[0].bounds.lo.y<-.5f);
+        SunVsmEnvelopeBuilder editedManifest;
+        AIVERSE_TEST_CHECK(terrain->appendSunVsmStreamedBounds(editedManifest,generated,generatedSoil));
         const auto edited=draw(terrain->sunVsmPresentationRevision());complete();
         AIVERSE_TEST_CHECK(edited.roster.complete&&!edited.roster.fullInvalidation&&
             edited.roster.unchanged==1&&edited.roster.added==1&&edited.roster.removed==1&&
