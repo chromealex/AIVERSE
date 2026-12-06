@@ -7,7 +7,8 @@
 // minimum frame rate (setMinFps, default 30 fps) plus 10 % for display jitter, 36.7 ms. A device that is capped
 // at 30 fps from the start keeps its tiers (33.3 ms is neither); a device that is slow from its first frame
 // (40 or 68 ms) still steps down. A step needs most frames of two 2 s windows slow.
-// Steps, cheapest loss first: lights High->Medium, shadows High->Medium, materials High->Medium,
+// Steps, cheapest loss first: lights High->Medium, optional VSM page budget 32->16->8 while High shadows,
+// shadows High->Medium, materials High->Medium,
 // shadows ->Low, materials ->Low, lights ->Low; none goes below Low. Materials take part only when reset()
 // gets a material tier (render::MaterialQuality 0 low .. 2 high; it also selects the terrain shader tier).
 // A step that brought no gain is not taken back (frame time is the only signal on web and it does not say
@@ -33,6 +34,13 @@
 
 namespace aiverse::render {
 
+// Native VSM reference work bound, not an atlas size or shadow quality tier.
+inline constexpr int kSunVsmMaxPageJobs=32;
+inline constexpr int kSunVsmMinAdaptivePageJobs=8;
+inline constexpr int clampSunVsmPageJobs(int jobs) noexcept {
+    return jobs<0?0:jobs>kSunVsmMaxPageJobs?kSunVsmMaxPageJobs:jobs;
+}
+
 class QualityGovernor {
 public:
     // Minimum frame rate the ladder defends: a frame longer than 1000 / minFps * kFrameJitter ms is slow even when
@@ -52,8 +60,15 @@ public:
     float absoluteSlowMs() const { return absoluteMs_; }   // 0 when off
     // tiers as ints: ShadowQuality / LightQuality (0 off .. 3 high), MaterialQuality (0 low .. 2 high);
     // materials < 0: the host keeps the material tier out of the ladder.
-    void reset(int shadows, int lights, int materials = -1);
-    // Feed the frame time (seconds); true when the tiers changed (read shadows()/lights()).
+    // sunVsmPageJobs < 0: no VSM budget rung (legacy behavior). Opt in only
+    // for a host that actually requests certified VSM and consumes the cap.
+    // 0 is an authored no-new-jobs cap, not a request to enable VSM.
+    void reset(int shadows, int lights, int materials = -1, int sunVsmPageJobs = -1);
+    bool managesSunVsmPageJobs() const { return startSunVsmPageJobs_>=0; }
+    // Unmanaged callers retain the reference cap; the host still chooses
+    // whether to request VSM. Below High the renderer refuses VSM anyway.
+    int sunVsmPageJobs() const { return managesSunVsmPageJobs()?sunVsmPageJobs_:kSunVsmMaxPageJobs; }
+    // Feed frame time (seconds); true when a tier, page cap or resolution changed.
     bool update(double dt);
     void lock() { locked_ = true; }
     bool locked() const { return locked_; }
@@ -78,6 +93,7 @@ private:
     bool tiersAtFloor() const;
 
     int shadows_ = 2, lights_ = 2, materials_ = -1, startShadows_ = 2, startLights_ = 2, startMaterials_ = -1;
+    int sunVsmPageJobs_=-1,startSunVsmPageJobs_=-1;
     int down_ = 0, ups_ = 0, resolution_ = 0, resolutionSteps_ = 0;
     int frames_ = 0, windowFrames_ = 0, windowSlow_ = 0, slowWindows_ = 0, longRun_ = 0;
     double windowTime_ = 0, windowFrameMs_ = 0, sinceChange_ = 0, fastTime_ = 0;
