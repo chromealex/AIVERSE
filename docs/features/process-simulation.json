@@ -15,7 +15,8 @@
     "skills/catalog.json",
     "tests/libraries/CMakeLists.txt",
     "docs/agent-handoffs/process-simulation-h10-stage1.md",
-    "CMakeLists.txt"
+    "CMakeLists.txt",
+    "docs/agent-handoffs/process-simulation-h11c.md"
   ],
   "traits": {
     "editable": false,
@@ -26,7 +27,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H10 initial source and tests; verification pending.",
+      "note": "H11c planned: extend same event solver with atomic resource bundles and whole-job retained resources; transient/retained pool classes disjoint to prevent circular hold-and-wait.",
       "evidence": [
         "libraries/include/aiverselib/process/ProcessSimulation.h"
       ]
@@ -103,7 +104,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Isolated GCC and Clang C++20 fixture passed for the exact source blobs of 88df49a2. Root and standalone CTest wired; configured CTest, catalog checks and full engine gates NOT RUN. No clean-checkout evidence report yet.",
+      "note": "H11c verification pending; earlier H10 isolated test evidence retained in its handoff.",
       "evidence": [
         "tests/libraries/process_simulation_tests.cpp",
         "CMakeLists.txt",
