@@ -5,6 +5,7 @@
 #include "engine/render/LumaWeaveShadowGpuPacket.h"
 #include "engine/render/LumaWeaveShadowKernel.h"
 #include "engine/render/VirtualShadowHostSettings.h"
+#include "engine/render/LumaWeaveShadowGpuUpload.h"
 #include "engine/fx/FxLumaBridge.h"
 #include "tests/AlwaysCheck.h"
 #include <algorithm>
@@ -19,6 +20,10 @@ static bool near(float a,float b,float eps=.0005f){return std::abs(a-b)<eps;}
 int main() {
     {
         const auto defaults=localShadowHostPolicy({});
+        AIVERSE_TEST_CHECK(!defaults.diagnostics);
+        const LumaVsmGpuCounters valid{20,5,3,2,8};
+        const LumaVsmGpuCounters bad{20,5,3,2,9};
+        AIVERSE_TEST_CHECK(valid.evaluations()==30&&valid.valid(30)&&!valid.valid(29)&&!bad.valid(30));
         AIVERSE_TEST_CHECK(defaults.mode==ShadowVisibilityMode::RayTraced&&!defaults.certified);
         const auto configured=localShadowHostPolicy(aiverse::Json::parse(R"({"mode":"hybrid","certified":true,"faceBudget":12,"pageJobs":0})"));
         AIVERSE_TEST_CHECK(configured.admitted()&&configured.faceBudget==12&&configured.pageJobs==0);
@@ -33,6 +38,10 @@ int main() {
     // silently compile a ray-only kernel with a mismatched ABI.
     for(bool pbr:{false,true}){
         const auto m=luma_vsm_kernel::metal(pbr),g=luma_vsm_kernel::glsl(pbr);
+        const auto mc=luma_vsm_kernel::metal(pbr,true),gc=luma_vsm_kernel::glsl(pbr,true);
+        AIVERSE_TEST_CHECK(!mc.empty()&&!gc.empty()&&mc.find("reinterpret_cast<device atomic_uint*>")!=std::string::npos&&
+            gc.find("atomicAdd(cellData[uint(p.prevEye.y)+1u].x,1u)")!=std::string::npos&&
+            gc.find("readonly buffer Cells")==std::string::npos&&g.find("readonly buffer Cells")!=std::string::npos);
         AIVERSE_TEST_CHECK(!m.empty()&&!g.empty());
         AIVERSE_TEST_CHECK(m.find("vsmWords [[buffer(6)]]")!=std::string::npos&&
             m.find("lumaVsmLookup(selectedId")!=std::string::npos&&
