@@ -269,7 +269,8 @@ public:
 
     // Called after the renderer's local atlas raster, outside encoders.
     // Upload is opt-in via the matching geometry certificate in the caster
-    // request. No effect on lighting until a native variant consumes it.
+    // request. The ordinary opaque hybrid compute variant may consume it;
+    // unsupported checked variants retain their existing ray path.
     void acceptLocalVsmShadowPacket(Renderer3D& renderer) override{
         producer_.revokeVirtualShadowPacket();
         if(!enabled_||!ready()||!sourcesPublished_||!geometryPublished_||!rtPacket_||
