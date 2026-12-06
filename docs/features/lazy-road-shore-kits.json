@@ -68,13 +68,15 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "The saving was measured with an experiment build that skipped the kits; this branch itself has not been measured on devices yet. See the handoff.",
-      "evidence": []
+      "status": "pass",
+      "note": "Web, code commit on main 61bf38b45 + #325 + #321: first map frame on a map without roads/shores Galaxy S7 -48%, Galaxy J5 -60%, iPad -27%, iPhone 8 about -30% (2 runs); repeat visit S7 -44%, J5 -69%, iPad -31%; road map S7 -18%. See the handoff.",
+      "evidence": [
+        "docs/agent-handoffs/lazy-road-shore-kits-initial.md"
+      ]
     },
     "platforms": {
       "status": "not_run",
-      "note": "Windows MSVC aiverse_tests only; see the handoff. Linux, macOS and web were not run.",
+      "note": "Windows MSVC aiverse_tests; web (Emscripten 3.1.74) measured on devices with the code commit on an older main; see the handoff. Linux and macOS were not run.",
       "evidence": []
     },
     "dependencies": {

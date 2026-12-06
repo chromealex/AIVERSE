@@ -4,7 +4,7 @@
 
 `RoadView::init` generated every road kit texture on the CPU (`roadkit::texture` for all materials) plus the marking atlas and the verge atlas (`roadkit::vergeAtlas`), and uploaded them. `GameShoreView::init` generated the road kit textures again plus the shore stone, rock, sand and foam textures. GameView initialises both views on every map load. Only a map with a `roadNetwork` draws roads and only a map with a `waterNetwork` draws shores, but every map paid for the generation.
 
-An experiment build that skipped the kit textures measured on web: Galaxy S7 Chrome first map frame 11.8 s to 8.7 s, Galaxy J5 about 4 s earlier at the same point, desktop about 0.8 s of 2.4 s. These numbers come from that experiment build, not from this branch.
+Measured on web: see Verification.
 
 ## Change
 
@@ -47,9 +47,32 @@ Windows 11, MSVC (Visual Studio 2022), Release, target `aiverse_tests` at fa6e11
 - ✅ `aiverse_tests lens`: 40 tests, 469 checks, 0 failed.
 - ✅ Whole `aiverse_tests`: 851 tests, 275843 checks, 0 failed.
 - ✅ The tests fail on the old engine code (engine sources of this commit reverted, tests kept): the new test fails 5 of 16 checks (textures created at init, both views own kit textures on a map without networks), and both partial-kit tests fail (no failure from `prepareRebuild`).
-- ⚪ Linux, macOS, web builds and device timings of this branch: not run.
+- ✅ New `road_kit_is_generated_for_a_ghost_without_a_network` (separate commit): a road-tool ghost on a map without `roadNetwork` makes the kit in `prepareRebuild`. 4 checks, 0 failed; with the ghost condition removed from `prepareRebuild` it fails 1 of 4. `aiverse_tests road` after it: 201 checks, 0 failed.
+- ⚪ Linux, macOS: not run.
+
+Web, measured with the code commit applied to main 61bf38b45 + the WebGL fixes of #325 and #321 (the branch base 139da2913d was not built for web). Emscripten 3.1.74 Release, same build tree for before and after, interleaved runs, LAN server.
+
+Skirmish template, `maps/valley.json` (no roads, no shores), cold load (`Cache-Control: no-store`), first map frame, median of 3:
+
+| Device | Before | After | Change |
+|---|---|---|---|
+| Galaxy S7, Chrome | 12,168 ms | 6,347 ms | -48% |
+| Galaxy J5, Chrome | 24,688 ms | 9,794 ms | -60% (first frame varies a lot on J5; the `Loading Lua plugin` line: 13,904 -> 5,828 ms) |
+| iPhone 8, Safari | 6,434 ms | 3,990 / 5,337 ms (2 runs) | about -30%; ⚠️ 3rd run lost: Safari blocked WebGL after repeated context losses |
+| iPad, Safari | 1,527 ms | 1,122 ms | -27% |
+
+Repeat visit (HTTP cache and wasm code cache on), one run each: Galaxy S7 11,642 -> 6,476 ms (-44%), Galaxy J5 19,716 -> 6,202 ms (-69%), iPad 1,375 -> 947 ms (-31%).
+
+Frame rate after the first frame: same on every device.
+
+Galaxy S7 CPU profile from navigation to `map assets ready`: 12,544 -> 6,924 ms. Everything that disappears is kit work: the road kit noise functions, the shore noise, the `markings.png` decode and the `glGetError` checks of the kit uploads.
+
+Road map (`road_race` template, `maps/start.json` has `roadNetwork`): the roads look the same before and after (desktop Chrome screenshots). The work moves into the first map frame instead of being removed. Galaxy S7 first map frame 12,078 -> 9,890 ms (-18%), Galaxy J5 23,927 -> 20,883 ms (-13%, noisy). No QualityGovernor step in any run.
+
+- ⚠️ No map with `waterNetwork` exists in the repository or in the templates: the shore path is covered by the unit test only.
 
 ## Next
 
-- Measure this branch on the web minimum devices (Galaxy S7, iPhone 8) and desktop: first map frame on a map without roads and shores, and on a map with them.
 - The Mac quick gate before main.
+- Possible next saving: on a map with both networks GameShoreView still generates its own copy of the road kit textures.
+- The comment "Prepare BOTH GPU kits before replacing the live map views" in `engine/view/game/GameView.cpp` is now partly out of date (left alone here).
