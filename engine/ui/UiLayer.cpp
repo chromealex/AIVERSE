@@ -398,6 +398,19 @@ void UiLayer::setTarget(gfx::TextureHandle color, gfx::TextureHandle depth) {
     if (impl_) { impl_->targetColor = color; impl_->targetDepth = depth; }
 }
 
+#if !defined(NDEBUG)
+std::optional<markup::UiCoverage> UiLayer::renderMarkupCoverage(markup::FrameKey frame) {
+    if(!context()||!frame.valid()) {render();return {};}
+    Impl& m=*impl_;
+    markup::UiCoverage result;result.frame=frame;
+    struct Reset { UiRenderer& renderer; ~Reset(){renderer.setMarkupCoverage(nullptr);} } reset{m.renderer};
+    m.renderer.setMarkupCoverage(&result);
+    render();
+    if(!result.recorded)return {};
+    return result;
+}
+#endif
+
 void UiLayer::render() {
     if (!context()) return;
     Impl& m = *impl_;
