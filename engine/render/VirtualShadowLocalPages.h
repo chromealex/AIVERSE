@@ -50,7 +50,9 @@ struct LocalShadowFrame {
             any=true;
             // Do not admit two projections/lifetimes for the same light face.
             for(size_t j=0;j<i;++j)
-                if(maps[j].light==m.light&&maps[j].face==m.face)return false;
+                if(maps[j].light==m.light&&
+                   (maps[j].face==m.face||maps[j].lifetime!=m.lifetime||
+                    maps[j].kind!=m.kind))return false;
         }
         return any;
     }
