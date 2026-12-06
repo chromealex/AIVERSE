@@ -3419,6 +3419,23 @@
         "aiverse_engine"
       ],
       "packageDependencies": []
+    },
+    {
+      "id": "process-simulation",
+      "version": "0.1.0",
+      "layer": "simulation",
+      "status": "cpp-foundation",
+      "source": "libraries/include/aiverselib/process/ProcessSimulation.h",
+      "skill": "skills/core/aiverse-process-simulation/SKILL.md",
+      "summary": "Deterministic discrete-event what-if scenarios with FIFO resource contention, multistep jobs and paired seeded comparisons",
+      "notes": "H10 bounded pure analytical scenarios, not ECS authority; integration and platform acceptance pending.",
+      "verifiedPlatforms": [],
+      "cmakeTarget": "AIVERSE::lib_process_simulation",
+      "runtime": "header",
+      "linkDependencies": [],
+      "packageDependencies": [
+        "random"
+      ]
     }
   ]
 }
