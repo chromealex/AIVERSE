@@ -728,13 +728,17 @@ public:
     // lifetime and sampler state of every submitted alpha-mask texture (including
     // R8 coverage); advance it on in-place writes or untracked sampler changes.
     // Zero retains the original whole-view refusal for masked casters.
-    bool requestSunVsmCasterPages(uint64_t certifiedWorldEpoch,uint64_t certifiedAlphaEpoch=0);
+    // splitStaticDynamic opts into two equal persistent depth pools; all
+    // required texels must be resident in both. Default stays combined.
+    bool requestSunVsmCasterPages(uint64_t certifiedWorldEpoch,uint64_t certifiedAlphaEpoch=0,
+                                  bool splitStaticDynamic=false);
     const SunVsmCasterPages* sunVsmCasterPages()const{return sunVsmCasterPages_.get();}
     // Experimental colour consumer. Same COMPLETE finite-world source
     // certificate as requestSunVsmCasterPages; call before any submissions.
     // Requires explicit direct CPU draw policy (GPU-authored/MDI off) and
     // an ordinary resolved single-sample primary scene pass. Default off.
-    bool requestSunVsmLighting(uint64_t certifiedWorldEpoch,uint64_t certifiedAlphaEpoch=0);
+    bool requestSunVsmLighting(uint64_t certifiedWorldEpoch,uint64_t certifiedAlphaEpoch=0,
+                               bool splitStaticDynamic=false);
     struct SunVsmLightingStats {
         bool requested=false,admitted=false;
         uint64_t bindingFence=0;
@@ -2805,9 +2809,10 @@ private:
     std::array<gfx::PipelineHandle,2> sunVsmRigidModelPipes_{};
     bool sunVsmCasterRequested_=false,sunVsmCasterCollecting_=false,sunVsmCasterPipesAttempted_=false;
     uint64_t sunVsmCasterEpoch_=0,sunVsmAlphaEpoch_=0;
-    bool sunVsmColourRequested_=false,sunVsmColourPass_=false,sunVsmLitAttempted_=false;
-    gfx::ShaderHandle sunVsmLitShader_{};
-    gfx::PipelineHandle sunVsmLitPipe_{};
+    bool sunVsmColourRequested_=false,sunVsmColourPass_=false,sunVsmSplitRequested_=false;
+    std::array<bool,2> sunVsmLitAttempted_{};
+    std::array<gfx::ShaderHandle,2> sunVsmLitShader_{};
+    std::array<gfx::PipelineHandle,2> sunVsmLitPipe_{};
     SunVsmLightingStats sunVsmLightingStats_{};
     int shadowSize_ = 0;
     int highShadowSize_ = 2048;
@@ -3486,9 +3491,9 @@ private:
         uint16_t particleLayouts=0; // primary / coverage-owner shape families for mixed programs
         std::shared_ptr<const macro::SurfaceRayShaderSource> surfaceRay; // canonical cache entry, not material pointer
         bool mobileSingleCompare=false;
-        bool sunVsmReceiver=false;
+        bool sunVsmReceiver=false,sunVsmSplit=false;
         bool operator==(const ModelShaderKey& other) const {
-            if (mobileSingleCompare != other.mobileSingleCompare || sunVsmReceiver!=other.sunVsmReceiver) return false;
+            if (mobileSingleCompare != other.mobileSingleCompare || sunVsmReceiver!=other.sunVsmReceiver || sunVsmSplit!=other.sunVsmSplit) return false;
             if (variant != other.variant || blend != other.blend || gbuffer != other.gbuffer ||
                 subsurface != other.subsurface || macroAppearance != other.macroAppearance || sedimentSampling!=other.sedimentSampling || particleLayouts!=other.particleLayouts ||
                 macroTilePass != other.macroTilePass || macroSlab != other.macroSlab || particleSide!=other.particleSide || particleOwnerMode!=other.particleOwnerMode || surfaceRay!=other.surfaceRay) return false;
