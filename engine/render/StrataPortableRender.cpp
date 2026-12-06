@@ -122,7 +122,7 @@ void PortableSource::prepareSunVsmLeafProof(const Model& source,const ModelAsset
     }catch(...){sunVsmLeafProofs_.clear();}
 }
 SunVsmStrataBinding PortableSource::sunVsmLeafBinding(const Model& source,uint32_t mesh,uint32_t primitive)const{
-    if(!validFor(source)||streaming_||sidecarSkipped_||!indexBuffer_.valid()||
+    if(!validFor(source)||sunVsmDiskStream_||sidecarSkipped_||!indexBuffer_.valid()||
        sunVsmProofSource_!=&source||sunVsmProofAsset_!=asset_||
        sunVsmProofRevision_!=source.geometryRevision)return {};
     const auto proof=sunVsmLeafProofs_.find({mesh,primitive});
@@ -131,6 +131,30 @@ SunVsmStrataBinding PortableSource::sunVsmLeafBinding(const Model& source,uint32
         const auto& entry=asset_->primitives[i];
         if(entry.mesh!=mesh||entry.primitive!=primitive)continue;
         if(!safePrimitive(source,mesh,primitive,entry.material))return {};
+        if(streaming_){
+            if(!sunVsmResidencyEpoch_)return {};
+            try{
+                const auto key=std::pair{mesh,primitive};
+                auto cached=sunVsmResidentRanges_.find(key);
+                if(cached==sunVsmResidentRanges_.end()){
+                    std::vector<SunVsmStrataPageRange> ranges;
+                    ranges.reserve(proof->second->size());
+                    gfx::BufferInfo ib{};
+                    if(!device_->bufferInfo(indexBuffer_,ib))return {};
+                    for(const auto& leaf:*proof->second){
+                        const auto span=streaming_->span(uint32_t(i),leaf.node);
+                        const uint64_t end=uint64_t(span.firstIndex)+span.indexCount;
+                        if(span.valid()&&span.indexCount==leaf.indexCount&&end<=UINT32_MAX&&
+                           end*sizeof(uint32_t)<=ib.logicalBytes)
+                            ranges.push_back({span.firstIndex,span.indexCount});
+                        else ranges.push_back({});
+                    }
+                    cached=sunVsmResidentRanges_.emplace(key,
+                        std::make_shared<const std::vector<SunVsmStrataPageRange>>(std::move(ranges))).first;
+                }
+                return {indexBuffer_,0,proof->second,cached->second,sunVsmResidencyEpoch_};
+            }catch(...){return {};}
+        }
         const uint64_t start=uint64_t(firstIndex_)+primitiveOffsets_[i];
         gfx::BufferInfo ib{};
         if(!device_->bufferInfo(indexBuffer_,ib)||start>UINT32_MAX)return {};
@@ -399,6 +423,7 @@ bool PortableSource::stage(gfx::Device& dev,const Model& source,
     // GLES3 normally has dedicated vertex/index buffers; allocate ONLY an
     // immutable auxiliary index stream, NEVER duplicate its vertex data.
     std::unique_ptr<IndexResidency> streaming;
+    sunVsmDiskStream_=bool(diskPages);
     if(indexBudgetBytes){
         streaming=std::make_unique<IndexResidency>();
         if(!streaming->initialize(dev,asset,indexBudgetBytes,error,
@@ -468,6 +493,9 @@ bool PortableSource::stage(gfx::Device& dev,const Model& source,
     pooledIndices_=std::move(pooled);
     dedicated_=dedicated;
     streaming_=std::move(streaming);
+    if(streaming_&&!sunVsmDiskStream_&&!sunVsmLeafProofs_.empty())
+        try{sunVsmResidencyEpoch_=std::make_shared<const uint8_t>(0);}catch(...){}
+
     // Compacted submission gathers from a compressed copy of the combined
     // stream; the owner may then release the asset's full 32-bit indices.
     cpuGather_=compactSelection_ && !streaming_;
@@ -553,6 +581,7 @@ bool PortableSource::updateResidency(
     // All instances of this source are preflighted before ANY drawModel()
     // submission in this epoch. Never repack a buffer mid-Renderer3D render.
     invalidateCpuCapture();
+    sunVsmResidencyEpoch_.reset();sunVsmResidentRanges_.clear();
     // In-place arenas may recycle the same handle/offset. Revoke every
     // old alias even on a failed or unchanged update; issue a new token
     // only for subsequently prepared draws. Immutable face patches survive.
@@ -561,6 +590,8 @@ bool PortableSource::updateResidency(
     if(!macroClusterPatches_.empty())try{macroClusterEpoch_=std::make_shared<const uint8_t>(0);}catch(...){}
     if(!updated)return false;
     indexBuffer_=streaming_->buffer();
+    if(!sunVsmDiskStream_&&!sunVsmLeafProofs_.empty())
+        try{sunVsmResidencyEpoch_=std::make_shared<const uint8_t>(0);}catch(...){}
     stats_.residentIndexBytes=streaming_->stats().activeBytes;
     return true;
 }
@@ -1045,6 +1076,7 @@ void PortableSource::shutdown(gfx::Device& dev){
     firstIndex_=indexCount_=baseVertex_=0;
     sourceGeometryRevision_=sourceMaterialRevision_=0;
     primitiveOffsets_.clear(); legacyMaterialMask_.clear();
+    sunVsmResidencyEpoch_.reset();sunVsmResidentRanges_.clear();sunVsmDiskStream_=false;
     sunVsmLeafProofs_.clear();sunVsmProofSource_=nullptr;sunVsmProofAsset_=nullptr;sunVsmProofRevision_=0;
     cpuGather_=false;
     cpuIndices_.clear();
