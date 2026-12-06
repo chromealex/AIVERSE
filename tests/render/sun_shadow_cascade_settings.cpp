@@ -29,7 +29,27 @@ int main() {
             catch (const std::runtime_error&) { rejected = true; }
             require(rejected, invalid);
         }
-        std::cout << "sun shadow cascade settings PASS\n";
+        using namespace aiverse::render;
+        const auto defaults=parseSunVsmSettings(Json{});
+        require(!defaults.enabled()&&defaults.pageJobs==32,"VSM stays opt-in");
+        const auto vsmProject=Json::parse(R"({"sunVsmMode":"split","sunVsmPageJobs":16})");
+        const auto inherited=parseSunVsmSettings(vsmProject);
+        require(inherited.enabled()&&inherited.split()&&inherited.pageJobs==16,"split project");
+        const auto overrideMode=parseSunVsmSettings(vsmProject,Json::parse(R"({"sunVsmMode":"off"})"));
+        require(!overrideMode.enabled()&&overrideMode.pageJobs==16,"explicit map off");
+        const auto overrideBudget=parseSunVsmSettings(vsmProject,Json::parse(R"({"sunVsmPageJobs":0})"));
+        require(overrideBudget.split()&&overrideBudget.pageJobs==0,"explicit zero budget");
+        require(!parseSunVsmSettings(Json::parse(R"({"sunVsmMode":"auto"})")).split(),"auto chooses combined");
+        for(const char* invalid:{
+            R"({"sunVsmMode":null})",R"({"sunVsmMode":true})",R"({"sunVsmMode":"vsm"})",
+            R"({"sunVsmPageJobs":-1})",R"({"sunVsmPageJobs":33})",
+            R"({"sunVsmPageJobs":8.5})",R"({"sunVsmPageJobs":"8"})",R"({"sunVsmPageJobs":null})"}){
+            bool rejected=false;
+            try{(void)parseSunVsmSettings(vsmProject,Json::parse(invalid));}
+            catch(const std::runtime_error&){rejected=true;}
+            require(rejected,invalid);
+        }
+        std::cout << "sun shadow cascade and VSM settings PASS\n";
         return 0;
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
