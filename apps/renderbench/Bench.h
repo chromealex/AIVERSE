@@ -167,6 +167,8 @@ struct Bench {
     Renderer3D renderer;
     SunVsmSettings sunVsm;
     bool sunVsmSubmitted=false;
+    size_t sunVsmSourceInstances=0,sunVsmExpectedGeometryInstances=0;
+    SunVsmWorldBounds sunVsmEnvelope{};
     std::string sunVsmReason;
     Prisma post;
     PrismaScreenLighting screen;
@@ -1155,6 +1157,7 @@ struct Bench {
             geometryScene.setStrataContentDirectory(content.contentRoot);   // strata.streaming.diskPages
             geometryScene.load(d,geometryJson,[](const std::string& path,std::string& out){return platform::readContentFile(path,out);});
             hasGeometryScene=true;
+            sunVsmExpectedGeometryInstances=geometryJson["instances"].size();
             {
                 const Json strataLoad=BenchStreaming::strataLoadReport(geometryScene,0);
                 BenchStreaming::printStrataLoad("geometryScene",strataLoad);
@@ -1276,11 +1279,10 @@ struct Bench {
         if(report.getBool("probeEnvironmentPrecombined",false))renderer.lights.setStaticRadiance(SceneAssets::vector3(gi["points"],{1,1,1}),{1,1,1},{});
         renderer.setShadowBounds(model->boundsMin,model->boundsMax);
         sunVsm=parseSunVsmSettings(config,config["look"]);
-        // Only the immutable resident main model route has a complete
-        // certified caster submission today. Never infer completeness from
-        // a JSON flag, a baked light snapshot or current camera visibility.
-        // Match direct draw policy only for this explicitly opted-in route.
-        if(sunVsm.enabled()&&sunVsmSourceEligible()&&sunVsmDeviceEligible(d)){
+        // All ordinary resident source owners must enumerate their complete
+        // finite envelope before enabling the direct reference path.
+        // Never infer completeness from current camera visibility.
+        if(sunVsm.enabled()&&sunVsmDeviceEligible(d)&&sunVsmSourceEligible()){
             renderer.setModelMultiDrawEnabled(false);
             renderer.setGpuAuthoredDrawEnabled(false);
             renderer.setModelLodEnabled(false);
@@ -1719,24 +1721,33 @@ struct Bench {
             consumeWaterGovernorSample(camera,sample);
         });
     }
-    bool sunVsmSourceEligible()const{
-        if(!model||!additions.assets.empty()||hasGeometryScene||streaming.enabled||
+    bool sunVsmSourceEligible(){
+        sunVsmSourceInstances=0;sunVsmEnvelope={};
+        if(!model||streaming.enabled||
            !mainNodeWorld.empty()||animatedGeometry.enabled||options.walk||
            !options.tourPath.empty()||options.previewSeconds>0||options.macroReview||
-           config.has("streaming")||config.has("geometryScene")||config.has("vivid")||
+           config.has("streaming")||config.has("vivid")||
            config.has("terra")||config.has("virtualTextures")||config.has("modelWindRig")||
-           config.has("macroMode")||config.has("materialGraphs")||config["models"].size()!=0||
+           config.has("macroMode")||config.has("materialGraphs")||
            config.has("walk")||config.has("planarMirrors")||config.has("reflectionProbes")||
-           config.has("nereidWater")||lodExhibit.enabled||
-           model->hasPortableImageAlias()||!SunVsmWorldBounds{model->boundsMin,model->boundsMax}.valid())return false;
-        #ifdef AIVERSE_BENCH_TERRA
+           config.has("nereidWater")||lodExhibit.enabled||report["assetWarnings"].size()!=0||
+           model->geometry||model->bspVisibility||model->hasPortableImageAlias()||
+           !model->vb.valid()||!model->ib.valid()||!model->skins.empty()||!model->clips.empty()||
+           config.has("geometryScene")!=hasGeometryScene)return false;
+#ifdef AIVERSE_BENCH_TERRA
         if(terra.enabled)return false;
-        #endif
-        #ifdef AIVERSE_BENCH_RANGE
+#endif
+#ifdef AIVERSE_BENCH_RANGE
         if(range.enabled)return false;
-        #endif
-        return options.profile!="low"&&options.profile!="full"&&!luma.enabled&&!dynamicGi.enabled&&
-            water.configuredSurfaces()==0;
+#endif
+        if(options.profile=="low"||options.profile=="full"||luma.enabled||dynamicGi.enabled||
+           water.configuredSurfaces()!=0)return false;
+        SunVsmEnvelopeBuilder proof;
+        if(!proof.append({model->boundsMin,model->boundsMax})||
+           !additions.appendSunVsmResidentBounds(proof,config["models"].size())||
+           (hasGeometryScene&&!geometryScene.appendSunVsmResidentBounds(proof,sunVsmExpectedGeometryInstances))||
+           !proof.finish(sunVsmEnvelope)||proof.count()>kSunVsmMaxCasters)return false;
+        sunVsmSourceInstances=proof.count();return true;
     }
     bool sunVsmDeviceEligible(const gfx::Device& d)const{
         const auto backend=d.info().backend;
@@ -1750,9 +1761,13 @@ struct Bench {
         if(!sunVsm.enabled())return;
         if(!sunVsmSourceEligible()){sunVsmReason="uncertified_source_or_profile";return;}
         if(!sunVsmDeviceEligible(d)){sunVsmReason="unsupported_device";return;}
-        // Single immutable resident Model, no external updates, all nodes
-        // submitted before culling. Renderer still checks the exact roster,
-        // masks, bounds, native backend and receiver pass.
+        // Resident immutable sources, no external updates, all instances
+        // submitted before culling. Renderer checks the actual primitives,
+        // masks, bounds, backend and receiver pass again. Leave conventional
+        // shadow fitting untouched for fallback and matched A/B.
+        if(!renderer.setSunVsmSourceBounds(sunVsmEnvelope.lo,sunVsmEnvelope.hi)){
+            sunVsmReason="source_bounds_refused";return;
+        }
         sunVsmSubmitted=renderer.requestSunVsmLighting(1,1,sunVsm.split(),sunVsm.pageJobs);
         sunVsmReason=sunVsmSubmitted?"requested":"renderer_refused";
     }
@@ -1761,6 +1776,7 @@ struct Bench {
         j.set("mode",Json::string(sunVsmModeName(sunVsm.mode)));
         j.set("pageJobs",Json::number(int64_t(sunVsm.pageJobs)));
         j.set("requestedSplit",Json::fromBool(sunVsm.split()));
+        j.set("sourceInstances",Json::number(int64_t(sunVsmSourceInstances)));
         j.set("submitted",Json::fromBool(sunVsmSubmitted));
         const auto& light=renderer.sunVsmLightingStats();
         j.set("admitted",Json::fromBool(sunVsmSubmitted&&light.admitted));
