@@ -2,7 +2,6 @@
 #include <aiverselib/algorithms/Random.h>
 #include <algorithm>
 #include <cstdint>
-#include <deque>
 #include <map>
 #include <queue>
 #include <set>
@@ -17,8 +16,8 @@ using Time = std::int64_t;
 using Id = std::uint32_t;
 inline constexpr Time maxTime = 366LL * 24 * 60 * 60 * 1000;
 struct Pool { Id id; std::uint32_t capacity; };
-struct Step { Id pool; Time duration; Time jitter = 0; };
-struct Job { Id id; Time arrival; std::vector<Step> steps; };
+struct Step { Id pool; Time duration; Time jitter = 0; std::vector<Id> additionalPools{}; };
+struct Job { Id id; Time arrival; std::vector<Step> steps; std::vector<Id> retainedPools{}; };
 struct Scenario { Time horizon; std::vector<Pool> pools; std::vector<Job> jobs; };
 enum class State { queued, inService, completed };
 struct JobResult {
@@ -32,7 +31,7 @@ struct PoolResult {
     Id id;
     std::uint32_t capacity;
     Time busyTime; // sum over slots, clipped to horizon
-    std::uint32_t maxQueue, queuedAtEnd, inServiceAtEnd;
+    std::uint32_t maxQueue, queuedAtEnd, inServiceAtEnd; // occupied slots, including retained leases
     bool operator==(const PoolResult&) const = default;
 };
 struct Result {
@@ -50,19 +49,39 @@ inline std::size_t validate(const Scenario& s) {
     for (const auto& p : s.pools)
         if (!p.id || !p.capacity || p.capacity > 100000 || !pools.insert(p.id).second)
             throw std::invalid_argument("invalid or duplicate pool");
-    std::size_t steps = 0;
+    std::size_t work = 0;
+    std::set<Id> transient, retained;
     for (const auto& j : s.jobs) {
         if (!j.id || !jobs.insert(j.id).second || j.arrival < 0 ||
-            j.arrival >= s.horizon || j.steps.empty() || j.steps.size() > 1024)
+            j.arrival >= s.horizon || j.steps.empty() || j.steps.size() > 1024 ||
+            j.retainedPools.size() > 16)
             throw std::invalid_argument("invalid or duplicate job");
-        steps += j.steps.size();
-        if (steps > 1000000) throw std::invalid_argument("process step budget");
-        for (const auto& k : j.steps)
+        std::set<Id> held;
+        for (Id id : j.retainedPools) {
+            if (!pools.contains(id) || !held.insert(id).second)
+                throw std::invalid_argument("invalid or duplicate retained pool");
+            retained.insert(id);
+        }
+        work += held.size();
+        for (const auto& k : j.steps) {
             if (!pools.contains(k.pool) || k.duration <= 0 || k.duration > maxTime ||
-                k.jitter < 0 || k.jitter >= k.duration || k.jitter > maxTime - k.duration)
+                k.jitter < 0 || k.jitter >= k.duration || k.jitter > maxTime - k.duration ||
+                k.additionalPools.size() > 16)
                 throw std::invalid_argument("invalid process step");
+            std::set<Id> bundle{k.pool};
+            for (Id id : k.additionalPools)
+                if (!pools.contains(id) || !bundle.insert(id).second)
+                    throw std::invalid_argument("invalid or duplicate step pool");
+            transient.insert(bundle.begin(), bundle.end());
+            work += bundle.size();
+            if (work > 1000000) throw std::invalid_argument("process claim budget");
+        }
     }
-    return steps;
+    // A held resource is never requested mid-job, even by another job.
+    // Atomic transient bundles + disjoint retained pools prevent hold-and-wait cycles.
+    for (Id id : retained)
+        if (transient.contains(id)) throw std::invalid_argument("retained and step pools must be disjoint");
+    return work;
 }
 inline Time sampledDuration(const Step& step, std::uint64_t seed, Id job, std::size_t index) {
     if (!step.jitter) return step.duration;
@@ -72,18 +91,22 @@ inline Time sampledDuration(const Step& step, std::uint64_t seed, Id job, std::s
 }
 inline Result run(const Scenario& s, std::uint64_t seed = 0) {
     validate(s);
+    using Key = std::tuple<Time, Id, std::size_t>;
     struct Cursor {
         std::size_t step = 0;
         State state = State::queued;
         Time queuedAt = 0, wait = 0, completedAt = -1;
+        Id blocked = 0;
+        std::vector<Id> requested;
     };
     struct PoolState {
         PoolResult metrics;
-        std::deque<std::size_t> waiting;
+        Time lastChange = 0;
+        std::set<Key> waiting; // only the requests currently blocked on this pool
     };
     struct Event {
         Time at;
-        bool arrival; // completion before arrival at same timestamp
+        bool arrival;
         Id id;
         std::size_t index;
     };
@@ -93,25 +116,44 @@ inline Result run(const Scenario& s, std::uint64_t seed = 0) {
     std::priority_queue<Event, std::vector<Event>, decltype(later)> events(later);
     std::map<Id, PoolState> pools;
     for (const auto& p : s.pools)
-        pools.emplace(p.id, PoolState{PoolResult{p.id, p.capacity, 0, 0, 0, 0}, {}});
+        pools.emplace(p.id, PoolState{PoolResult{p.id, p.capacity, 0, 0, 0, 0}, 0, {}});
     std::vector<Cursor> cursors(s.jobs.size());
+    std::set<Key> candidates;
+    std::set<Id> touched;
+    auto available = [](const PoolState& p) {
+        return p.metrics.inServiceAtEnd < p.metrics.capacity;
+    };
+    auto offer = [&](Id id) {
+        auto& p = pools.at(id);
+        if (available(p) && !p.waiting.empty()) candidates.insert(*p.waiting.begin());
+    };
+    auto account = [](PoolState& p, Time now) {
+        p.metrics.busyTime += (now - p.lastChange) * p.metrics.inServiceAtEnd;
+        p.lastChange = now;
+    };
+    auto release = [&](Id id, Time now) {
+        auto& p = pools.at(id);
+        account(p, now);
+        --p.metrics.inServiceAtEnd;
+        offer(id);
+    };
     for (std::size_t i = 0; i < s.jobs.size(); ++i)
         events.push(Event{s.jobs[i].arrival, true, s.jobs[i].id, i});
+    std::size_t attempts = 0;
     while (!events.empty() && events.top().at <= s.horizon) {
         const Time now = events.top().at;
-        // Handle the whole timestamp before dispatch. Equal-time requests use job ID.
-        std::map<Id, std::vector<std::size_t>> incoming;
-        std::set<Id> touched;
+        // Release all completions and enqueue arrivals before any dispatch.
         while (!events.empty() && events.top().at == now) {
             const Event e = events.top();
             events.pop();
             auto& c = cursors[e.index];
             const auto& job = s.jobs[e.index];
             if (!e.arrival) {
-                const Id released = job.steps[c.step].pool;
-                --pools.at(released).metrics.inServiceAtEnd;
-                touched.insert(released);
+                const auto& step = job.steps[c.step];
+                release(step.pool, now);
+                for (Id id : step.additionalPools) release(id, now);
                 if (++c.step == job.steps.size()) {
+                    for (Id id : job.retainedPools) release(id, now);
                     c.state = State::completed;
                     c.completedAt = now;
                     continue;
@@ -119,36 +161,59 @@ inline Result run(const Scenario& s, std::uint64_t seed = 0) {
             }
             c.state = State::queued;
             c.queuedAt = now;
-            const Id pool = job.steps[c.step].pool;
-            incoming[pool].push_back(e.index);
-            touched.insert(pool);
+            const auto& step = job.steps[c.step];
+            c.requested = step.additionalPools;
+            c.requested.push_back(step.pool);
+            if (!c.step) c.requested.insert(c.requested.end(), job.retainedPools.begin(), job.retainedPools.end());
+            std::sort(c.requested.begin(), c.requested.end());
+            for (Id id : c.requested) {
+                ++pools.at(id).metrics.queuedAtEnd;
+                touched.insert(id);
+            }
+            candidates.emplace(now, job.id, e.index);
         }
-        for (auto& [id, list] : incoming) {
-            std::sort(list.begin(), list.end(), [&](auto a, auto b) {
-                return s.jobs[a].id < s.jobs[b].id;
-            });
-            auto& waiting = pools.at(id).waiting;
-            for (auto i : list) waiting.push_back(i);
+        // Oldest eligible request wins (queue time, then stable ID). A blocked
+        // request is indexed by one unavailable pool; release wakes its head.
+        // No partial acquisition. A blocked request cannot idle unrelated pools.
+        while (now < s.horizon && !candidates.empty()) {
+            if (++attempts > 20000000) throw std::invalid_argument("process dispatch budget");
+            const auto key = *candidates.begin();
+            candidates.erase(candidates.begin());
+            const auto i = std::get<2>(key);
+            auto& c = cursors[i];
+            const auto& job = s.jobs[i];
+            if (c.blocked) {
+                const Id old = c.blocked;
+                pools.at(old).waiting.erase(key);
+                c.blocked = 0;
+                offer(old);
+            }
+            for (Id id : c.requested)
+                if (!available(pools.at(id))) { c.blocked = id; break; }
+            if (c.blocked) {
+                pools.at(c.blocked).waiting.insert(key);
+                continue;
+            }
+            for (Id id : c.requested) {
+                auto& p = pools.at(id);
+                account(p, now);
+                ++p.metrics.inServiceAtEnd;
+                --p.metrics.queuedAtEnd;
+                touched.insert(id);
+            }
+            c.requested.clear();
+            c.wait += now - c.queuedAt;
+            c.state = State::inService;
+            const Time duration = sampledDuration(job.steps[c.step], seed, job.id, c.step);
+            events.push(Event{now + duration, false, job.id, i});
         }
         for (Id id : touched) {
-            auto& p = pools.at(id);
-            auto& m = p.metrics;
-            while (now < s.horizon && !p.waiting.empty() && m.inServiceAtEnd < m.capacity) {
-                const auto i = p.waiting.front();
-                p.waiting.pop_front();
-                auto& c = cursors[i];
-                const auto& job = s.jobs[i];
-                c.wait += now - c.queuedAt;
-                c.state = State::inService;
-                ++m.inServiceAtEnd;
-                const Time duration = sampledDuration(job.steps[c.step], seed, job.id, c.step);
-                m.busyTime += std::min(duration, s.horizon - now);
-                events.push(Event{now + duration, false, job.id, i});
-            }
-            m.queuedAtEnd = static_cast<std::uint32_t>(p.waiting.size());
+            auto& m = pools.at(id).metrics;
             m.maxQueue = std::max(m.maxQueue, m.queuedAtEnd);
         }
+        touched.clear();
     }
+    for (auto& [id, p] : pools) account(p, s.horizon);
     Result out;
     Time waitSum = 0;
     for (std::size_t i = 0; i < s.jobs.size(); ++i) {
