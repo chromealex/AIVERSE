@@ -664,3 +664,7 @@ catalog. The shared editor/MCP operations `strata_capabilities` and
 `strata_model_analyze` provide read-only compiled-support and CPU import results;
 they never enable GPU parity gates or certify measured rendering performance.
 See `docs/strata.md` and the Stage 23 tools handoff for limits and verification.
+
+### VSM integration — stage 17 (2026-12-06)
+
+The opt-in native VSM reference consumes GeometryScene's complete original rigid model set before CPU portable STRATA selects the camera cut. GeometryScene retains ownership of both original resources and ordinary selected draws. Renderer3D captures the original full-resolution index range once; no duplicate ordinary render submission or use of transient alias indices for persistent VSM page identity. Existing STRATA selection, streaming and parity gates stay unchanged. HLOD, surface proxies, GPU-selected frontiers and unavailable original geometry refuse the VSM certificate. Alias receivers remain conventional. No STRATA page-local raster optimization or native parity claim. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-17.md`.
