@@ -1043,6 +1043,11 @@ bool Renderer3D::requestSunVsmCasterPages(uint64_t epoch,uint64_t alphaEpoch,boo
     return true;
 }
 
+void Renderer3D::rejectSunVsmCasterSource() noexcept {
+    if(sunVsmCasterCollecting_&&sunVsmCasterPages_)
+        sunVsmCasterPages_->roster().refuse(SunVsmCasterRefusal::Incomplete);
+}
+
 bool Renderer3D::requestSunVsmLighting(uint64_t epoch,uint64_t alphaEpoch,bool split,int pageJobs) {
     if(!dev_||dev_->maxFragmentTextureSlots()<=(split?kSunVsmDynamicTableSlot:kSunVsmPageTableSlot)||
        dev_->maxUniformBytes()<sizeof(SunVsmExtendedFrameUniforms)||
