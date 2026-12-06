@@ -69,7 +69,7 @@ inline bool legacyLocalShadowGroundRequests(std::span<const PointLight> lights,
                 const float radial=length(delta);
                 const float planar=(delta.x*delta.x+delta.z*delta.z)/(l.radius*l.radius);
                 if(!(planar<1.f)||!std::isfinite(radial)||radial<=0)continue;
-                if(l.spot()&&(radial>=l.radius||dot(delta/radial,l.dir)<=l.cosOuter))continue;
+                if(l.spot()&&(radial>=l.radius||dot(delta*(1.f/radial),l.dir)<=l.cosOuter))continue;
                 const int face=l.spot()?0:localShadowPointFace(delta);
                 if(face<0)continue;
                 float2 uv{};float depth=0;
@@ -97,9 +97,10 @@ inline bool legacyLocalShadowGroundRequests(std::span<const PointLight> lights,
                 }
             }
         }
+        if(demand.size()>kVirtualShadowMaxRequests)return false;
         out.reserve(demand.size());
         for(const auto& [p,priority]:demand)out.push_back({p,priority});
-        return out.size()<=kVirtualShadowMaxRequests;
+        return true;
     }catch(...){out.clear();return false;}
 }
 } // namespace aiverse::render
