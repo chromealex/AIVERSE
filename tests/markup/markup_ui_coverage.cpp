@@ -36,5 +36,26 @@ int main() {
     check(arrows.possibleOverlap(uiFrame,{Tool::Arrow,{{.5f,.5f},{.9f,.9f}}})==false);
     auto epoch=uiFrame;++epoch.epoch;check(!arrows.possibleOverlap(epoch,uiMark));
     auto resize=uiFrame;++resize.width;check(!arrows.possibleOverlap(resize,uiMark));
-    std::cout << "MARKUP UI coverage: 15 checks passed\n";
+    // The alpha readback snapshot must remain independently frame-tagged;
+    // a pending, malformed or stale snapshot cannot report zero coverage.
+    const FrameKey smallFrame{9,67,4,4};
+    const Stroke quadrant{Tool::Rectangle,{{0.f,0.f},{.5f,.5f}}};
+    UiCoverage withAlpha;withAlpha.frame=smallFrame;withAlpha.recorded=true;
+    withAlpha.alphaEvidence=std::make_shared<UiAlphaEvidence>();
+    auto& alpha=*withAlpha.alphaEvidence;alpha.frame=smallFrame;
+    std::uint64_t alphaBudget=16;
+    check(!alpha.inspect(smallFrame,quadrant,alphaBudget)&&alphaBudget==16);
+    check(uiCoverageReport({smallFrame,{quadrant},"test"},withAlpha)->find("alpha: pending")!=std::string::npos);
+    alpha.done=true;
+    check(!alpha.available(smallFrame));
+    alpha.alpha.resize(16);alpha.alpha[1]=128;alpha.alpha[4]=255;
+    check(alpha.available(smallFrame));
+    auto otherFrame=smallFrame;++otherFrame.serial;
+    check(!alpha.inspect(otherFrame,quadrant,alphaBudget)&&alphaBudget==16);
+    auto stats=alpha.inspect(smallFrame,quadrant,alphaBudget);
+    check(stats&&stats->pixels==4&&stats->partial==1&&stats->opaque==1&&alphaBudget==12);
+    check(uiCoverageReport({smallFrame,{quadrant},"test"},withAlpha)->find("zero=2 partial=1 opaque=1")!=std::string::npos);
+    withAlpha.uncertain();
+    check(withAlpha.possibleOverlap(smallFrame,quadrant)==true); // diagnostic alpha does not relax guard
+    std::cout << "MARKUP UI coverage: bounds and alpha snapshot checks passed\n";
 }
