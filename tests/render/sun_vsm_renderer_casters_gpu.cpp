@@ -262,7 +262,9 @@ struct Fixture {
         AIVERSE_TEST_CHECK(moved.roster.complete&&!moved.roster.staticFullInvalidation&&
             moved.roster.staticDirtyRegions==0&&moved.roster.dynamicDirtyRegions>0&&
             moved.depth.pagesRendered==0&&moved.encodedStaticCasters==0&&
-            moved.dynamicDepth.pagesRendered>0&&moved.dynamicDepth.pagesFailed==0);
+            moved.dynamicDepth.pagesRendered>0&&moved.dynamicDepth.pagesFailed==0&&
+            moved.dynamicPageBudget==kSunVsmReferencePageBudget&&
+            moved.depth.jobsScheduled+moved.dynamicDepth.jobsScheduled<=kSunVsmReferencePageBudget);
         settle(3,false,false,0,true);
         const auto removed=frame(3,true,false,true,false,0,false,true);complete();
         AIVERSE_TEST_CHECK(removed.roster.complete&&removed.roster.staticDirtyRegions==0&&
@@ -292,7 +294,11 @@ struct Fixture {
         AIVERSE_TEST_CHECK(stable.depth.depthBytesEstimate==size_t(64)*1024*1024);
         const auto* feedback=renderer.sunVsmReceiverFeedback();
         AIVERSE_TEST_CHECK(feedback&&feedback->stats().receiverRequests>0&&
-                           feedback->stats().consumedFence>0);
+                           feedback->stats().consumedFence>0&&
+                           feedback->stats().readbackBytesPerCapture==960u*540u*4u&&
+                           feedback->stats().targetBytesEstimate==960u*540u*8u&&
+                           feedback->stats().feedbackWidth==W&&feedback->stats().feedbackHeight==H&&
+                           !feedback->stats().downsampled&&!feedback->stats().expired);
         const auto baseline=readFrame(1,false,false);
         AIVERSE_TEST_CHECK(!renderer.sunVsmLightingStats().requested&&
                            renderer.sunVsmLightingStats().meshDraws==0&&renderer.sunVsmLightingStats().modelDraws==0);
