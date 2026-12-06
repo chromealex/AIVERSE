@@ -9,6 +9,7 @@
 #include "GlobalGeometryPool.h"
 #include "StrataIndexResidency.h"
 #include "StrataDebugView.h"
+#include "SunShadowStrataLeaves.h"
 
 #include <memory>
 #include <map>
@@ -19,6 +20,7 @@
 #include <string>
 #include <vector>
 
+namespace aiverse::render { class GeometryScene; }
 namespace aiverse::render::strata {
 
 // The owning Renderer3D draws the same prepared alias Model in main,
@@ -194,6 +196,7 @@ public:
                       PortableCompactBuffer* compact = nullptr,
                       PortableCpuIndexCapture* capture = nullptr);
     bool validFor(const Model& source) const;
+    SunVsmStrataBinding sunVsmLeafBinding(const Model& source,uint32_t mesh,uint32_t primitive)const;
     // Same live staging generation, not merely the same source address.
     bool ownsAlias(const Model& alias) const noexcept {
         return imageAliasProof_&&alias.portableImageAliasProof.lock()==imageAliasProof_&&
@@ -251,6 +254,13 @@ public:
     const std::vector<uint8_t>& legacyMaterialMask() const { return legacyMaterialMask_; }
     bool partial() const { return !legacyMaterialMask_.empty(); }
 private:
+    friend class aiverse::render::GeometryScene;
+    // Called only at the scene's pre-upload immutable source barrier.
+    void prepareSunVsmLeafProof(const Model& source,const ModelAsset& asset);
+    const Model* sunVsmProofSource_=nullptr;
+    const ModelAsset* sunVsmProofAsset_=nullptr;
+    uint64_t sunVsmProofRevision_=0;
+    std::map<std::pair<uint32_t,uint32_t>,std::shared_ptr<const std::vector<SunVsmStrataLeaf>>> sunVsmLeafProofs_;
     gfx::Device* device_ = nullptr; // borrowed: index handles belong to this RHI device
     const Model* source_ = nullptr; // borrowed, never dereference after unload
     std::shared_ptr<const PortableImageAliasProof> imageAliasProof_;
