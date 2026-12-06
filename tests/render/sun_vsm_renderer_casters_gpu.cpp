@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <array>
 #include <cstring>
+#include <cmath>
 #include <map>
 #include <memory>
 #include <stdexcept>
