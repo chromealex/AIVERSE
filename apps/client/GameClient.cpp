@@ -1297,7 +1297,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             std::fflush(stdout);
             // post effects follow: one tier down per applied governor step (back up with it), but keep the cheap look (low)
             if (!hostPostQuality_ && prismaBase_ != render::PrismaQuality::Off)
-                prisma_->setQuality(render::PrismaQuality(std::max(1, int(prismaBase_) - quality_.netStepsDown())));
+                prisma_->setQuality(render::PrismaQuality(std::max(1, int(prismaBase_) - quality_.netNonVsmStepsDown())));
         }
 
         if (!playback_ && (!hostFrozen || singleStep)) {
