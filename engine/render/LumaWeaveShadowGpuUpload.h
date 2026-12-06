@@ -1,11 +1,23 @@
 // Immutable same-submission transport. No depth texture ownership: the
 // Renderer3D atlas owner keeps the resources live through the real fence.
-// Stage 42 only uploads; stage 43 will bind this in a checked compute variant.
+// Optional diagnostic tail is writable by the current hybrid kernel only.
 #pragma once
 #include "LumaWeaveShadowGpuPacket.h"
 #include <memory>
 
 namespace aiverse::render {
+// Diagnostic tail (not part of immutable packet ABI). Each hybrid visibility
+// evaluation increments one route; rayQueries counts actual traversal calls.
+struct LumaVsmGpuCounters {
+    uint32_t mapHits=0,mapMisses=0,rayOnly=0,unshadowed=0;
+    uint32_t rayQueries=0,reserved0=0,reserved1=0,reserved2=0;
+    uint64_t evaluations()const{return uint64_t(mapHits)+mapMisses+rayOnly+unshadowed;}
+    bool valid(uint64_t maximum)const{
+        return evaluations()<=maximum&&rayQueries<=uint64_t(mapMisses)+rayOnly&&
+            !reserved0&&!reserved1&&!reserved2;
+    }
+};
+static_assert(sizeof(LumaVsmGpuCounters)==32);
 struct LumaVsmGpuBinding {
     gfx::BufferHandle sidecar{};
     gfx::TextureHandle atlas{},table{};
@@ -14,6 +26,7 @@ struct LumaVsmGpuBinding {
     uint32_t sourceCount=0,mapCount=0;
     size_t bytes=0;
     uint32_t wordBase=0; // 16-byte word offset; Vulkan combined CSR prefix
+    uint32_t counterWord=0; // optional diagnostic tail, absolute 16-byte word offset
     bool valid()const{return sidecar.valid()&&atlas.valid()&&table.valid()&&stamp.valid()&&
         clusterGeneration&&sourceCount&&mapCount&&bytes<=kLumaVsmMaxPacketBytes;}
 };
@@ -24,7 +37,7 @@ public:
     LumaVsmGpuUpload(const LumaVsmGpuUpload&)=delete;
     LumaVsmGpuUpload& operator=(const LumaVsmGpuUpload&)=delete;
     bool publish(gfx::Device& d,const LumaVsmGpuPacket& packet,
-                 const LumaGpuInputPacket& sources,uint64_t geometry,bool combineVulkanCsr=false){
+                 const LumaGpuInputPacket& sources,uint64_t geometry,bool combineVulkanCsr=false,bool diagnostics=false){
         current_={};
         const auto fence=d.gpuSubmissionFence();
         if((device_&&device_!=&d)||!fence||fence<=lastFence_||
@@ -63,6 +76,12 @@ public:
                 data.swap(combined);
             }catch(...){return false;}
         }
+        uint32_t counterWord=0;
+        if(diagnostics){
+            if(data.size()%16||data.size()/16>=1u<<24)return false;
+            counterWord=uint32_t(data.size()/16);
+            try{data.resize(data.size()+sizeof(LumaVsmGpuCounters),0);}catch(...){return false;}
+        }
         if(!budget_)budget_=d.acquireGpuAllocationBudget();
         if(!budget_||!budget_->reserve(data.size()))return false;
         device_=&d;
@@ -77,7 +96,7 @@ public:
         gfx::BufferInfo info{};
         if(!d.bufferInfo(handle,info)||info.logicalBytes<data.size()||!info.computeStorageBindable)return false;
         current_={handle,packet.binding.atlas,packet.binding.table,packet.stamp,
-            packet.clusterGeneration,uint32_t(packet.sources.size()),uint32_t(packet.maps.size()),sidecarBytes,wordBase};
+            packet.clusterGeneration,uint32_t(packet.sources.size()),uint32_t(packet.maps.size()),sidecarBytes,wordBase,counterWord};
         return true;
     }
     void revoke(){current_={};}
