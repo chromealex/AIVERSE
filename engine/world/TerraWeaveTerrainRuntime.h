@@ -251,7 +251,7 @@ public:
     // succeeds; every resident tile receives the current soil revision.
     void invalidateAllResident(){
         sunVsmHeightCache_.clear();
-        sunVsmCachedOverrides_.clear();
+        sunVsmCachedMutation_=0;
         auto next=pending_;
         for(const auto& [cell,patch]:residents_){
             (void)patch;
@@ -612,34 +612,22 @@ public:
         const int64_t span=int64_t(cellSizeMetres_)*100,step=earth_.spacingCm();
         size_t remaining=1000000;
         std::vector<SunVsmStreamCell> staged;
-        // Exact override comparison also detects same-revision snapshot
-        // restores. Cache absolute height ranges, independent of rebasing.
-        const auto& overrides=earth_.overrides();
-        if(sunVsmCachedOverrides_!=overrides){
-            auto old=sunVsmCachedOverrides_.begin();
-            auto now=overrides.begin();
-            auto invalidate=[&](const auto& key){
-                for(auto it=sunVsmHeightCache_.begin();it!=sunVsmHeightCache_.end();){
-                    const int64_t x=int64_t(it->first.x)*span,z=int64_t(it->first.z)*span;
-                    if(key.x>=detail::floorDiv(x,step)&&key.x<=detail::floorDiv(x+span,step)+1&&
-                       key.z>=detail::floorDiv(z,step)&&key.z<=detail::floorDiv(z+span,step)+1)
-                        it=sunVsmHeightCache_.erase(it);
-                    else ++it;
-                }
-            };
-            // Bound comparison/invalidation cost for large edits.
-            size_t changes=0;
-            while(old!=sunVsmCachedOverrides_.end()||now!=overrides.end()){
-                if(old!=sunVsmCachedOverrides_.end()&&now!=overrides.end()&&old->first==now->first){
-                    if(old->second!=now->second){invalidate(now->first);++changes;}
-                    ++old;++now;
-                }else if(now==overrides.end()||(old!=sunVsmCachedOverrides_.end()&&old->first<now->first)){
-                    invalidate(old->first);++old;++changes;
-                }else{invalidate(now->first);++now;++changes;}
-                if(changes>=32){sunVsmHeightCache_.clear();break;}
+        // Transient owner journal detects external edits and same-revision
+        // restores without copying the authoritative sparse height map.
+        const auto cursor=earth_.mutationCursor();
+        if(!earth_.visitMutationRegionsSince(sunVsmCachedMutation_,[&](const RectCm& dirty){
+            for(auto it=sunVsmHeightCache_.begin();it!=sunVsmHeightCache_.end();){
+                const int64_t x=int64_t(it->first.x)*span,z=int64_t(it->first.z)*span;
+                const int64_t x0=detail::floorDiv(x,step)*step;
+                const int64_t x1=(detail::floorDiv(x+span,step)+1)*step;
+                const int64_t z0=detail::floorDiv(z,step)*step;
+                const int64_t z1=(detail::floorDiv(z+span,step)+1)*step;
+                if(x0<=dirty.maxX&&x1>=dirty.minX&&z0<=dirty.maxZ&&z1>=dirty.minZ)
+                    it=sunVsmHeightCache_.erase(it);
+                else ++it;
             }
-            sunVsmCachedOverrides_=overrides;
-        }
+        }))sunVsmHeightCache_.clear();
+        sunVsmCachedMutation_=cursor;
         // Occupancy may change without a soil revision.
         for(auto it=sunVsmHeightCache_.begin();it!=sunVsmHeightCache_.end();)
             if(!authored.contains(it->first))it=sunVsmHeightCache_.erase(it);else ++it;
@@ -677,7 +665,7 @@ public:
                 staged.push_back({cell,bounds});
             }
         }catch(const std::exception&){return false;}
-        if(revision!=earth_.revision())return false;
+        if(revision!=earth_.revision()||cursor!=earth_.mutationCursor())return false;
         out.swap(staged);soil=revision;return true;
     }
     bool appendSunVsmStreamedBounds(render::SunVsmEnvelopeBuilder& envelope,
@@ -943,7 +931,7 @@ private:
     }
 
     mutable std::map<world::Cell,std::pair<int32_t,int32_t>> sunVsmHeightCache_;
-    mutable std::map<EarthVertex,int32_t> sunVsmCachedOverrides_;
+    mutable uint64_t sunVsmCachedMutation_=0;
     mutable size_t sunVsmManifestHeightSamples_=0;
     EarthworksLayer& earth_;
     RootSupportRegistry* roots_=nullptr;
