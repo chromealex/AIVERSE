@@ -4770,7 +4770,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     lightingRuntime_.update(*device_,renderer_,view.target);
     // Only the single shared preview model is certified here. Imported
     // instances, drag previews, alternate terrain and FX remain on rays.
-    if(lightingRuntime_.direct&&lightingRuntime_.direct->localShadows.wantsMaps()){
+    if(lightingRuntime_.direct&&lightingRuntime_.direct->localShadowRequested()){
         const bool complete=aoCoverage&&legacyLightingGeometry&&lightingModel_&&
             modelInstances_.empty()&&drag_.id.empty()&&mapWater_.configuredSurfaces()==0&&
             nereid_.configuredSurfaces()==0&&!spectraPreview_->active()&&!spectraSources_.animated();
@@ -5269,7 +5269,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     spectraSources_.finish();
     lightingRuntime_.finishHybridAo(renderer_);
     if(lightingRuntime_.hybridAo.requested()||
-       (lightingRuntime_.direct&&lightingRuntime_.direct->localShadows.wantsMaps()))lightingStatus_=lightingRuntime_.status();
+       (lightingRuntime_.direct&&lightingRuntime_.direct->localShadowRequested()))lightingStatus_=lightingRuntime_.status();
     lightingRuntime_.presented();
 
     if(lodDiagnostics_&&++diagnosticFrames_%120==0){
