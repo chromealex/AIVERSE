@@ -66,7 +66,7 @@ inline LumaGpuLight packLumaGpuLight(const LumaLight& light){
             {light.direction.x,light.direction.y,light.direction.z,
              light.kind==LumaLightKind::Spot ? light.cosOuter :
              light.kind==LumaLightKind::Tube ? light.halfLength : -2.0f},
-            {light.cosInner,light.importanceBias,light.castsShadows?1.0f:0.0f,
+            {light.cosInner,light.importanceBias,light.castsShadows&&light.shadowMode!=ShadowVisibilityMode::Off?1.0f:0.0f,
              light.kind>=LumaLightKind::Sphere ? light.sourceRadius : 0.0f},
             {uint32_t(light.key),uint32_t(light.key>>32),
              uint32_t(light.kind),light.contributesToGi?1u:0u}
