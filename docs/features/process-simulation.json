@@ -20,7 +20,8 @@
     "docs/agent-handoffs/process-simulation-h12b.md",
     "libraries/include/aiverselib/process/ProcessOptimizer.h",
     "docs/agent-handoffs/process-simulation-h13.md",
-    "tests/libraries/process_optimizer_tests.cpp"
+    "tests/libraries/process_optimizer_tests.cpp",
+    "docs/agent-handoffs/process-simulation-h13b.md"
   ],
   "traits": {
     "editable": false,
@@ -31,7 +32,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H13 shared optimizer implemented; verification pending.",
+      "note": "H13b stable service sampling keys and elapsed-duration objective; focused verification in handoff, full gate pending.",
       "evidence": [
         "libraries/include/aiverselib/process/ProcessSimulation.h"
       ]
@@ -123,7 +124,8 @@
         "docs/agent-handoffs/process-simulation-h10-stage1.md",
         "docs/agent-handoffs/process-simulation-h11c.md",
         "docs/agent-handoffs/process-simulation-h12b.md",
-        "docs/agent-handoffs/process-simulation-h13.md"
+        "docs/agent-handoffs/process-simulation-h13.md",
+        "docs/agent-handoffs/process-simulation-h13b.md"
       ]
     },
     "documentation": {

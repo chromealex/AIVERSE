@@ -29,5 +29,19 @@ int main() {
     bool rejected=false; calendar[0].options[0].pool.calendar.push_back({0,1});
     try {(void)optimize(c,calendar,l);}catch(const std::invalid_argument&){rejected=true;}
     CHECK(rejected);
-    std::cout << "optimizer exact search, constraints, calendars, deterministic rank PASS\n";
+    // A deterministic inserted travel step must not perturb the keyed service draw.
+    Step keyed{1,5,3,{},1};
+    CHECK(sampledDuration(keyed,17,1,0)==sampledDuration(keyed,17,1,3));
+    Scenario near{30,{{1,1}},{{1,0,{{1,5,3,{},1}}}}};
+    auto far=near; far.jobs[0].steps.insert(far.jobs[0].steps.begin(),Step{1,7});
+    std::vector<PoolChoices> only{{1,{{1,{1,1},0}}}};
+    l={};l.minCompleted=1;l.repeats=20;l.objective=Objective::lowestElapsed;
+    const auto nr=optimize(near,only,l), fr=optimize(far,only,l);
+    CHECK(nr.ranked[0].meanWait==0 && fr.ranked[0].meanWait==0);
+    CHECK(fr.ranked[0].meanElapsed-nr.ranked[0].meanElapsed==7);
+    CHECK(rankLess(nr.ranked[0],fr.ranked[0],l.objective));
+    l.maxMeanElapsed=8; CHECK(optimize(far,only,l).ranked.empty());
+    auto duplicate=near;duplicate.jobs[0].steps.push_back(keyed);
+    rejected=false;try{(void)run(duplicate);}catch(const std::invalid_argument&){rejected=true;}CHECK(rejected);
+    std::cout << "optimizer exact search, constraints, calendars, deterministic rank and elapsed PASS\n";
 }

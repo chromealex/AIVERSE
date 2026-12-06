@@ -17,7 +17,7 @@ using Id = std::uint32_t;
 inline constexpr Time maxTime = 366LL * 24 * 60 * 60 * 1000;
 struct CapacityChange { Time at; std::uint32_t capacity; };
 struct Pool { Id id; std::uint32_t capacity; std::vector<CapacityChange> calendar{}; };
-struct Step { Id pool; Time duration; Time jitter = 0; std::vector<Id> additionalPools{}; };
+struct Step { Id pool; Time duration; Time jitter = 0; std::vector<Id> additionalPools{}; std::uint32_t sampleKey = 0; };
 struct Job { Id id; Time arrival; std::vector<Step> steps; std::vector<Id> retainedPools{}; std::uint32_t priority = 0; };
 struct Scenario { Time horizon; std::vector<Pool> pools; std::vector<Job> jobs; };
 enum class State { queued, inService, completed };
@@ -77,7 +77,13 @@ inline std::size_t validate(const Scenario& s) {
             retained.insert(id);
         }
         work += held.size();
+        std::set<std::size_t> sampleKeys;
+        std::size_t stepIndex = 0;
         for (const auto& k : j.steps) {
+            const auto key = k.sampleKey ? std::size_t(k.sampleKey - 1) : stepIndex;
+            ++stepIndex;
+            if (k.jitter && !sampleKeys.insert(key).second)
+                throw std::invalid_argument("duplicate stochastic step key");
             if (!pools.contains(k.pool) || k.duration <= 0 || k.duration > maxTime ||
                 k.jitter < 0 || k.jitter >= k.duration || k.jitter > maxTime - k.duration ||
                 k.additionalPools.size() > 16)
@@ -100,7 +106,7 @@ inline std::size_t validate(const Scenario& s) {
 inline Time sampledDuration(const Step& step, std::uint64_t seed, Id job, std::size_t index) {
     if (!step.jitter) return step.duration;
     // Keyed draws: unaffected by event order or resource capacities.
-    algorithms::Pcg32 rng(algorithms::deriveSeed(seed, job, index));
+    algorithms::Pcg32 rng(algorithms::deriveSeed(seed, job, step.sampleKey ? step.sampleKey - 1 : index));
     return step.duration - step.jitter + Time(*rng.below(std::uint64_t(2 * step.jitter + 1)));
 }
 inline Result run(const Scenario& s, std::uint64_t seed = 0) {

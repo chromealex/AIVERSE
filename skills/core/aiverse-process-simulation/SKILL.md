@@ -11,3 +11,5 @@ H11c: use `Step.additionalPools` for atomic one-slot bundles and `Job.retainedPo
 H12b: `Pool.calendar` changes the dispatch limit at explicit timestamps; zero closes a resource, never cancels active work. Inspect scheduled slot time and over-capacity slot time separately. `Job.priority` 0..100 selects the highest eligible request without preemption; equal priorities keep queue order. Never infer a clinical priority.
 
 H13: use `ProcessOptimizer.h` for exact bounded enumeration over explicitly priced capacity/calendar options. Supply hard completion and wait constraints (including per-priority-group bound). All candidates use common seeds. Do not equate synthetic feasibility with clinical or financial validation.
+
+H13b: when inserting deterministic transport steps, give stochastic service steps stable sampleKey values (original index+1); duplicate effective stochastic keys are invalid. Use lowestElapsed and completion constraints when travel time matters, rather than queue wait alone. Elapsed duration is observed and censored at horizon.
