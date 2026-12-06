@@ -288,3 +288,7 @@ Source commit `8d8ae38e170b84e9fc802f82bfe0b23e9fc305c4`: shared `SunShadowCasca
 ### Virtual sun shadow maps — stage 04 (2026-12-06)
 
 Native regression fixture `tests/render/sun_vsm_depth_atlas_gpu.cpp` exercises the real persistent atlas: two initial pages, a deeper half-tile replacement, clear of the uncovered half and bit-identical neighboring depth, using real fences and D32 async readback. CTest Metal/Vulkan variants are registered; source-only, **NOT RUN**. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-04.md`.
+
+### Virtual sun shadow maps — stage 05 (2026-12-06)
+
+`SunShadowProjection.h` owns the camera-independent sun basis and normalized depth encoding. `SunShadowReceiverFeedback.h` / `SunShadowFeedbackShaders.h` reuse the VT decoder/pass for visible receiver page IDs from the actual resolved scene depth, with immutable capture windows and stale revision rejection. Explicit per-view `Renderer3D::requestSunVsmReceiverFeedback` is diagnostic-only; High, finite shadow bounds and active PRISMA required. The conventional shadow projection is not a caster completeness certificate. No runtime VSM sampling or page raster producer yet. Compilation and native feedback checks NOT RUN. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-05.md`.
