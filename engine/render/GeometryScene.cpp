@@ -12,6 +12,7 @@
 #include "StrataGpuCulling.h"
 #include "StrataRenderRouting.h"
 #include "StrataPortableRender.h"
+#include "SunShadowReceiverFeedback.h"
 #include "LumaStrataCasterSource.h"
 #include "StrataGpuCasterFrontier.h"
 #include "MacroSurfaceRayStrataProof.h"
@@ -1236,6 +1237,10 @@ void GeometryScene::updateStrataStreamingBeforeDraw(Renderer3D& r,const mat4* pa
     const bool forceFinest=r.lights.reflectionsWanted()&&strataReflectionFinest_;
     std::map<const Model*,std::vector<strata::IndexDemand>> requests;
     std::set<const Model*> failed;
+    std::map<const Model*,std::vector<strata::IndexDemand>> vsmRequests;
+    const auto* vsm=sunVsmStrataLeafSelectionEnabled_&&!parent?r.sunVsmStreamingFeedback():nullptr;
+    size_t vsmTests=262144,vsmLeaves=16384,vsmRecords=4096;
+    stats_.sunVsmStreamingDemandRecords=0;stats_.sunVsmStreamingDemandTests=0;
     // Preflight ALL instances before submitting ANY Renderer3D ModelDraw.
     // One shared source buffer generation covers the complete draw epoch,
     // including independent main, shadow and reflection passes.
@@ -1262,8 +1267,30 @@ void GeometryScene::updateStrataStreamingBeforeDraw(Renderer3D& r,const mat4* pa
                strataLodHysteresisFraction_)){
             failed.insert(instance.model);
             list.clear(); // keep roots; don't promote a partial view plan
+        }else if(vsm&&instance.strataRoute&&(instance.layers&r.visibilityMask())&&
+                  vsmRecords&&vsmTests&&vsmLeaves){
+            it->second->collectSunVsmResidencyDemands(instance.world,vsm->projection(),
+                vsm->frame(),vsm->requests(),vsmTests,vsmLeaves,vsmRecords,
+                vsmRequests[instance.model]);
         }
     }
+    // Merge advisory hints only after ordinary view plans succeed. Existing
+    // residency arbitration and shared transfer accounting stay authoritative.
+    for(auto& [model,hints]:vsmRequests){
+        if(failed.count(model))continue;
+        std::sort(hints.begin(),hints.end(),[](const auto& a,const auto& b){
+            if(a.primitive!=b.primitive)return a.primitive<b.primitive;
+            if(a.node!=b.node)return a.node<b.node;
+            return a.priority>b.priority;
+        });
+        hints.erase(std::unique(hints.begin(),hints.end(),[](const auto& a,const auto& b){
+            return a.primitive==b.primitive&&a.node==b.node;
+        }),hints.end());
+        auto& list=requests[model];
+        list.insert(list.end(),hints.begin(),hints.end());
+        stats_.sunVsmStreamingDemandRecords+=hints.size();
+    }
+    stats_.sunVsmStreamingDemandTests=262144-vsmTests;
     stats_.strataStreamingIndexBytes=0;
     stats_.strataStreamingEvictions=0;
     stats_.strataStreamingArenaBytes=0;
