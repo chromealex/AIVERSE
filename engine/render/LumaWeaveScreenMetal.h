@@ -650,7 +650,13 @@ public:
         p.control={nodeCount_,frameSeed,width_,dev_->info().clipDepthZeroToOne?1u:0u};
         const bool shaded=surface.complete() && pbrAvailable();
         const auto vsm=virtualShadowBinding();
-        const auto hybridPipe=(!gpuCaster&&!alpha&&vsm.valid()&&(!vulkan_||vsm.wordBase))?ensureVirtualShadowPipeline(shaded,vsm.counterWord!=0):gfx::ComputeHandle{};
+        const bool eligibleHybrid=!gpuCaster&&!alpha&&vsm.valid()&&(!vulkan_||vsm.wordBase);
+        bool counted=eligibleHybrid&&vsm.counterWord!=0;
+        auto hybridPipe=eligibleHybrid?ensureVirtualShadowPipeline(shaded,counted):gfx::ComputeHandle{};
+        // Optional diagnostics must not remove the ordinary hybrid path.
+        if(counted&&!hybridPipe.valid()){
+            counted=false;hybridPipe=ensureVirtualShadowPipeline(shaded,false);
+        }
         bool hybrid=hybridPipe.valid();
         if(hybrid){invalidateHistory();p.prevEye.x=float(vsm.wordBase);p.prevEye.y=float(vsm.counterWord);}
         // A diffuse history is not compatible with a newly material-reflected
@@ -788,7 +794,7 @@ public:
                 exact?pixels*worstCandidates_:pixels*(uint64_t(samples)+1u)*sources,shaded,
                 gpuCaster,gpuCaster&&pending_&&pending_->casterReadQueued};
         result.virtualShadows=hybrid;
-        if(hybrid&&vsm.counterWord)result.shadowCountersQueued=vsmCounters_.queue(*dev_,vsm,result.serial,
+        if(hybrid&&counted)result.shadowCountersQueued=vsmCounters_.queue(*dev_,vsm,result.serial,
             exact?pixels*worstCandidates_:pixels*samples);
         return result;
     }
