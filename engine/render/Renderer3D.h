@@ -2728,6 +2728,10 @@ private:
     void computeShadowMatrix(const Camera3D& cam, float aspect);
     void computeFarShadowMatrix(const Camera3D& cam);
     void renderFarSunShadow();
+    // GeometryScene alone can separate one complete original caster
+    // source from its camera-selected portable raster submissions.
+    friend class GeometryScene;
+    void drawModelImpl(const ModelDraw& d,bool captureVsm);
     void captureSunVsmModel(const ModelDraw& d);
     void renderSunVsmCasterPages();
     bool prepareSunVsmColour(const gfx::PassDesc& pass,int width,int height);
