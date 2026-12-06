@@ -27,7 +27,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H11c planned: extend same event solver with atomic resource bundles and whole-job retained resources; transient/retained pool classes disjoint to prevent circular hold-and-wait.",
+      "note": "H11c atomic bundles and retained leases implemented in same solver; verification pending.",
       "evidence": [
         "libraries/include/aiverselib/process/ProcessSimulation.h"
       ]
@@ -104,7 +104,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "H11c verification pending; earlier H10 isolated test evidence retained in its handoff.",
+      "note": "H11c focused fixture extended; fresh verification pending.",
       "evidence": [
         "tests/libraries/process_simulation_tests.cpp",
         "CMakeLists.txt",
@@ -114,7 +114,10 @@
     "handoff": {
       "status": "not_run",
       "note": "H10 initial source and tests; verification pending.",
-      "evidence": []
+      "evidence": [
+        "docs/agent-handoffs/process-simulation-h10-stage1.md",
+        "docs/agent-handoffs/process-simulation-h11c.md"
+      ]
     },
     "documentation": {
       "status": "not_run",

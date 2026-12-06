@@ -37,5 +37,41 @@ int main() {
     base.jobs[0].steps[0].duration = 0;
     try { (void)run(base); } catch (const std::invalid_argument&) { rejected = true; }
     CHECK(rejected);
-    std::cout << "process simulation deterministic contention, horizon and paired scenarios PASS\n";
+    // Atomic bundles: job 2 cannot reserve pool 1 while pool 2 is occupied.
+    Scenario bundle{30, {{1,1},{2,1},{3,1}}, {
+        {1,0,{{2,10}}}, {2,1,{{1,5,0,{2,3}}}}, {3,2,{{1,3}}}
+    }};
+    const auto br = run(bundle);
+    CHECK(br.jobs[0].completedAt == 10 && br.jobs[1].completedAt == 15 && br.jobs[2].completedAt == 5);
+    CHECK(br.jobs[1].observedWait == 9 && br.jobs[2].observedWait == 0);
+    CHECK(br.pools[0].busyTime == 8 && br.pools[1].busyTime == 15 && br.pools[2].busyTime == 5);
+    // Retain pool 4 across service, waiting for another pool and cleanup.
+    Scenario beds{40, {{1,1},{2,1},{3,1},{4,1}}, {
+        {1,0,{{1,2},{2,4,0,{3}},{1,3}},{4}},
+        {2,1,{{1,2},{2,4,0,{3}},{1,3}},{4}},
+        {3,0,{{2,10}}}
+    }};
+    const auto held = run(beds);
+    CHECK(held.jobs[0].completedAt == 17 && held.jobs[0].observedWait == 8);
+    CHECK(held.jobs[1].completedAt == 26 && held.jobs[1].observedWait == 16);
+    CHECK(held.pools[3].busyTime == 26 && held.pools[3].inServiceAtEnd == 0);
+    auto clipped = beds; clipped.horizon = 5;
+    const auto censor = run(clipped);
+    CHECK(censor.jobs[0].state == State::queued && censor.pools[3].inServiceAtEnd == 1);
+    CHECK(censor.pools[3].busyTime == 5 && censor.pools[3].queuedAtEnd == 1);
+    auto expanded = beds; expanded.pools[3].capacity = 2;
+    CHECK(compare(beds, expanded, 8, 77).meanWaitDelta < 0);
+    std::reverse(beds.jobs.begin(), beds.jobs.end());
+    std::reverse(beds.pools.begin(), beds.pools.end());
+    CHECK(run(beds) == held);
+    // Reject a pool used both as retained and transient, and duplicate claims.
+    auto invalid = beds; invalid.jobs[0].steps[0].additionalPools.push_back(4);
+    rejected = false;
+    try { (void)run(invalid); } catch (const std::invalid_argument&) { rejected = true; }
+    CHECK(rejected);
+    invalid = bundle; invalid.jobs[1].steps[0].additionalPools.push_back(1);
+    rejected = false;
+    try { (void)run(invalid); } catch (const std::invalid_argument&) { rejected = true; }
+    CHECK(rejected);
+    std::cout << "process simulation deterministic contention, bundles, leases, horizon and paired scenarios PASS\n";
 }
