@@ -30,7 +30,12 @@
     "engine/spatial/GpuGridQuery.h",
     "tests/libraries/spatium_grid.cpp",
     "tests/render/spatium_gpu_grid_fixture.h",
-    "docs/agent-handoffs/spatium-stage04-grid.md"
+    "docs/agent-handoffs/spatium-stage04-grid.md",
+    "engine/spatial/GpuWideBvhTypes.h",
+    "engine/spatial/GpuWideBvhQuery.h",
+    "tests/libraries/spatium_wide_bvh.cpp",
+    "tests/render/spatium_gpu_wide_fixture.h",
+    "docs/agent-handoffs/spatium-stage05-wide-bvh.md"
   ],
   "traits": {
     "editable": false,
@@ -50,7 +55,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "CPU facade, sparse bounds updates, multi-resolution hash grid, GPU flat and CPU-cooked sparse grid AABB/frustum query and GPU compaction implemented. GPU-native grid construction/refit, wide BVH, structural facade updates, temporal visibility and engine-wide migration pending.",
+      "note": "CPU facade, sparse bounds updates, multi-resolution hash grid, GPU flat and CPU-cooked sparse grid AABB/frustum query and GPU compaction implemented. GPU-native grid construction/refit, wide BVH, structural facade updates, temporal visibility and engine-wide migration pending. Stage 5 extends the existing CPU BVH with configurable fanout and adds a CPU-cooked wide GPU forest traversal.",
       "evidence": []
     },
     "architecture": {
