@@ -1282,12 +1282,8 @@ struct Bench {
         // All ordinary resident source owners must enumerate their complete
         // finite envelope before enabling the direct reference path.
         // Never infer completeness from current camera visibility.
-        if(sunVsm.enabled())additions.prepareAnimation(0);
-        if(sunVsm.enabled()&&sunVsmDeviceEligible(d)&&sunVsmSourceEligible()){
-            renderer.setModelMultiDrawEnabled(false);
-            renderer.setGpuAuthoredDrawEnabled(false);
-            renderer.setModelLodEnabled(false);
-        }
+        // The direct draw policy is scoped per qualified frame below.
+        // Asynchronously published terrain may become complete later.
         if(config.has("macroShadowRadius")){
             const auto radius=config["macroShadowRadius"].toDouble(-1);
             if(!config.has("macroMode")||!std::isfinite(radius)||radius<.5||radius>20.)
@@ -1722,21 +1718,22 @@ struct Bench {
             consumeWaterGovernorSample(camera,sample);
         });
     }
-    bool sunVsmSourceEligible(){
+    bool sunVsmSourceEligible(bool terrainVisible){
         sunVsmSourceInstances=0;sunVsmEnvelope={};
         if(!model||streaming.enabled||
            !mainNodeWorld.empty()||animatedGeometry.enabled||options.walk||
            !options.tourPath.empty()||options.previewSeconds>0||options.macroReview||
            config.has("streaming")||config.has("vivid")||
-           config.has("terra")||config.has("virtualTextures")||config.has("modelWindRig")||
+           config.has("virtualTextures")||config.has("modelWindRig")||
            config.has("macroMode")||config.has("materialGraphs")||
            config.has("walk")||config.has("planarMirrors")||config.has("reflectionProbes")||
            config.has("nereidWater")||lodExhibit.enabled||report["assetWarnings"].size()!=0||
            model->geometry||model->bspVisibility||model->hasPortableImageAlias()||
            !model->vb.valid()||!model->ib.valid()||!model->skins.empty()||!model->clips.empty()||
            config.has("geometryScene")!=hasGeometryScene)return false;
-#ifdef AIVERSE_BENCH_TERRA
-        if(terra.enabled)return false;
+#ifndef AIVERSE_BENCH_TERRA
+        if(config.has("terra"))return false;
+        (void)terrainVisible;
 #endif
 #ifdef AIVERSE_BENCH_RANGE
         if(range.enabled)return false;
@@ -1746,8 +1743,11 @@ struct Bench {
         SunVsmEnvelopeBuilder proof;
         if(!proof.append({model->boundsMin,model->boundsMax})||
            !additions.appendSunVsmResidentBounds(proof,config["models"].size())||
-           (hasGeometryScene&&!geometryScene.appendSunVsmResidentBounds(proof,sunVsmExpectedGeometryInstances))||
-           !proof.finish(sunVsmEnvelope)||proof.count()>kSunVsmMaxCasters)return false;
+           (hasGeometryScene&&!geometryScene.appendSunVsmResidentBounds(proof,sunVsmExpectedGeometryInstances)))return false;
+#ifdef AIVERSE_BENCH_TERRA
+        if((config.has("terra")||terra.enabled)&&!terra.appendSunVsmResidentBounds(proof,terrainVisible))return false;
+#endif
+        if(!proof.finish(sunVsmEnvelope)||proof.count()>kSunVsmMaxCasters)return false;
         sunVsmSourceInstances=proof.count();return true;
     }
     bool sunVsmDeviceEligible(const gfx::Device& d)const{
@@ -1757,10 +1757,10 @@ struct Bench {
             !gfx::isMobileGpu(d.info().name)&&d.supportsPersistentDepthAtlas()&&
             d.maxFragmentTextureSlots()>(sunVsm.split()?kSunVsmDynamicTableSlot:kSunVsmPageTableSlot);
     }
-    void requestBenchSunVsm(gfx::Device& d){
+    void requestBenchSunVsm(gfx::Device& d,bool sourceReady){
         sunVsmSubmitted=false;sunVsmReason="off";
         if(!sunVsm.enabled())return;
-        if(!sunVsmSourceEligible()){sunVsmReason="uncertified_source_or_profile";return;}
+        if(!sourceReady){sunVsmReason="uncertified_source_or_profile";return;}
         if(!sunVsmDeviceEligible(d)){sunVsmReason="unsupported_device";return;}
         // Resident immutable GPU resources, with exact current rigid poses;
         // all instances
@@ -2050,6 +2050,19 @@ struct Bench {
         lodExhibit.apply(renderer,cameraNames[size_t(ci)]);
         if(stalls.trace){char ctx[160];const auto e=camera.eye();
             std::snprintf(ctx,sizeof ctx,"{\"eye\":[%.2f,%.2f,%.2f],\"yaw\":%.3f,\"pitch\":%.3f}",e.x,e.y,e.z,camera.yaw,camera.pitch);stalls.context=ctx;}
+        const float sceneSeconds=animatedGeometry.enabled?lightingPoseSeconds:options.freezeTime>=0?options.freezeTime:options.previewSeconds>0?float(previewTime+options.tourStart):float(view<int(cameras.size())?frame:options.warmup+options.samples-1)/60.0f;
+        if(sunVsm.enabled())additions.prepareAnimation(sceneSeconds);
+        bool terrainVisible=true;
+#ifdef AIVERSE_BENCH_TERRA
+        terrainVisible=terra.visibleFrom(camera.eye());
+#endif
+        const bool sunVsmSourceReady=sunVsm.enabled()&&sunVsmSourceEligible(terrainVisible);
+        std::optional<Renderer3D::ScopedModelRenderPolicyOverride> sunVsmPolicy;
+        if(sunVsmSourceReady&&sunVsmDeviceEligible(d)){
+            auto policy=renderer.modelRenderPolicyOverrides();
+            policy.multiDraw=policy.gpuAuthored=policy.lod=false;
+            sunVsmPolicy.emplace(renderer,policy);
+        }
         auto submitScope=stalls.scopePtr("scene.submit");   // beginScene .. draws
         {auto s=stalls.scope("scene.submit/beginScene");
         // HDR-only profile has no initialized screen-lighting wrapper.
@@ -2060,9 +2073,8 @@ struct Bench {
             ?post.renderSizeForOutput(width,height):std::pair{width,height};
         renderer.beginScene(options.profile=="hdr"
             ?post.jitteredCamera(camera,rw,rh):screen.jittered(camera,rw,rh),rw,rh);}
-        const float sceneSeconds=animatedGeometry.enabled?lightingPoseSeconds:options.freezeTime>=0?options.freezeTime:options.previewSeconds>0?float(previewTime+options.tourStart):float(view<int(cameras.size())?frame:options.warmup+options.samples-1)/60.0f;
-        if(sunVsm.enabled())additions.prepareAnimation(sceneSeconds);
-        requestBenchSunVsm(d);
+        requestBenchSunVsm(d,sunVsmSourceReady);
+        if(!sunVsmSubmitted)sunVsmPolicy.reset();
         renderer.setNereidWaterBudget(waterBudget);
         if(config.has("macroMode"))
             renderer.setMacroAutoDetail(config.getStr("macroMode")=="auto");
@@ -2080,7 +2092,7 @@ struct Bench {
         {auto s=stalls.scope("scene.submit/streaming");
         streaming.observeView(camera,float(width)/float(height));streaming.draw(renderer);}
 #ifdef AIVERSE_BENCH_TERRA
-        {auto s=stalls.scope("scene.submit/terra");terra.draw(renderer,terra.visibleFrom(camera.eye()));}
+        {auto s=stalls.scope("scene.submit/terra");terra.draw(renderer,terrainVisible);}
 #endif
         water.draw(renderer);
 #ifdef AIVERSE_BENCH_RANGE
