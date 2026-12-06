@@ -322,3 +322,7 @@ Before a certified native request, enumerate every source owner into `SunVsmEnve
 ### VSM rigid animation and finite terrain sources (stage 16)
 
 Use the existing pose evaluator and `sunVsmRigidPoseBounds(model,world,nodeWorld,bounds)` to check the actual rigid primitive envelope. Animated Renderbench resident models need explicit world-space `sunVsmMotionBounds` and must remain inside it; keep immutable geometry/material/alpha resources and classify motion as dynamic. No skin/morph or animated GI certificate. A complete finite Earthworks tile-only Renderbench scene may join after all authored tiles are uploaded, only while visible, without forest/Horizon/graph material routes. Missing tiles, moving outside the declared envelope or unsupported sources preserve conventional shadows. No general GameClient/Studio activation or measured GPU acceptance. See stage 16 handoff.
+
+### VSM original-source STRATA reference (stage 17)
+
+Complete finite resident GeometryScene CPU portable STRATA sources can cast into native VSM using the original immutable uploaded Model ranges, independent of camera-selected aliases. The existing GeometryScene/Renderer3D owners capture each original once; do not capture selected compacted aliases or draw original geometry twice. Preserve explicit world/alpha certificates and the ordinary fallback. Alias receivers remain conventional; GPU-selected frontiers, HLOD/proxies and nonresident original sources are not certified. Full original triangles are rasterized, not per-page cluster frontiers. Native acceptance pending.
