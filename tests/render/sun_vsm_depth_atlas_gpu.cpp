@@ -77,9 +77,15 @@ in vec2 screen;
 layout(location=0) out vec4 result;
 )"+sun_vsm_sampling_shader::glslHelpers()+R"(
 void main(){
-    int i=int(floor(screen.x*4.0));
+    int i=int(floor(screen.x*8.0));
     float x=i==0?.2:i==1?1.2:i==2?.9375:2.5;
     float v=sunVsmVisibility(params,vec3(x,.3,.6),vec3(0,0,1),10.0,.001,tex0,tex1);
+    if(i>=4){
+        float t=params.windows[0].w;
+        vec2 q=i==4?vec2(1.2,126.5*t):i==5?vec2(1.2,127.0*t):
+               i==6?vec2(128.0*t,127.0*t):vec2(-.2,.3);
+        v=vsmFilterLevel(params,q,.4,vec2(0),0,tex0,tex1);
+    }
     result=vec4(vec3(v>=0.0?v:.125),1.0);
 }
 )";
@@ -90,9 +96,15 @@ struct Out{float4 pos [[position]];float2 screen;};
 vertex Out vs_main(In v [[stage_in]]){Out o;o.pos=float4(v.p,0,1);o.screen=v.p*.5+.5;return o;}
 fragment float4 fs_main(Out in [[stage_in]],constant SunVsmSampleU& params [[buffer(1)]],
     depth2d<float> tex0 [[texture(0)]],texture2d_array<float,access::read> tex1 [[texture(1)]]){
-    int i=int(floor(in.screen.x*4.0));
+    int i=int(floor(in.screen.x*8.0));
     float x=i==0?.2:i==1?1.2:i==2?.9375:2.5;
     float v=sunVsmVisibility(params,float3(x,.3,.6),float3(0,0,1),10.0,.001,tex0,tex1);
+    if(i>=4){
+        float t=params.windows[0].w;
+        float2 q=i==4?float2(1.2,126.5*t):i==5?float2(1.2,127.0*t):
+                 i==6?float2(128.0*t,127.0*t):float2(-.2,.3);
+        v=vsmFilterLevel(params,q,.4,float2(0),0,tex0,tex1);
+    }
     return float4(float3(v>=0.0?v:.125),1);
 }
 )";
@@ -107,7 +119,7 @@ fragment float4 fs_main(Out in [[stage_in]],constant SunVsmSampleU& params [[buf
         probePipeline=gpu.createPipeline(pp);if(!probePipeline.valid())return false;
         constexpr float pv[]={-1,-1,3,-1,-1,3};
         probeVB=gpu.createBuffer({BufferType::Vertex,Usage::Immutable,sizeof(pv),pv});
-        TextureDesc target;target.width=4;target.height=1;target.renderTarget=true;target.format=PixelFormat::RGBA8;
+        TextureDesc target;target.width=8;target.height=1;target.renderTarget=true;target.format=PixelFormat::RGBA8;
         probeColor=gpu.createTexture(target);target.format=PixelFormat::Depth;probeDepth=gpu.createTexture(target);
         return probeVB.valid()&&probeColor.valid()&&probeDepth.valid();
     }
@@ -116,14 +128,14 @@ fragment float4 fs_main(Out in [[stage_in]],constant SunVsmSampleU& params [[buf
         SunVsmProjection p;p.right={1,0,0};p.up={0,1,0};p.towardsSun={0,0,1};
         p.worldEpoch=1;p.spaceRevision=binding.frame.spaceRevision;p.minLightZ=0;p.maxLightZ=1;
         SunVsmSamplingUniforms u;
-        AIVERSE_TEST_CHECK(sunVsmPackSampling(binding,p,gpu.gpuSubmissionFence(),4,1,
+        AIVERSE_TEST_CHECK(sunVsmPackSampling(binding,p,gpu.gpuSubmissionFence(),8,1,
                                                gpu.info().clipDepthZeroToOne,0,u));
         RenderTargetPassDesc pass;pass.colorCount=1;pass.colors[0].texture=probeColor;pass.depth.texture=probeDepth;
         pass.requireLinkedPrograms=true;
         AIVERSE_TEST_CHECK(gpu.beginRenderTargets(pass));
         {
             struct End{Device& d;~End(){d.endPass();}} end{gpu};
-            gpu.setViewport({0,0,4,1});gpu.setScissor({});
+            gpu.setViewport({0,0,8,1});gpu.setScissor({});
             AIVERSE_TEST_CHECK(gpu.setPipelineChecked(probePipeline));
             gpu.setTexture(0,binding.atlas);gpu.setTexture(1,binding.table);
             gpu.setUniforms(0,&u,sizeof(u));gpu.setVertexBuffer(probeVB);gpu.setIndexBuffer(indices);
@@ -131,8 +143,8 @@ fragment float4 fs_main(Out in [[stage_in]],constant SunVsmSampleU& params [[buf
         }
         AIVERSE_TEST_CHECK(gpu.readTextureAsync(probeColor,{},
             [this](TextureReadbackResult image){
-                if(image.width!=4||image.height!=1||image.format!=PixelFormat::RGBA8||
-                   image.pixels.size()!=16){captureFailed=true;return;}
+                if(image.width!=8||image.height!=1||image.format!=PixelFormat::RGBA8||
+                   image.pixels.size()!=32){captureFailed=true;return;}
                 probePixels=std::move(image.pixels);probeCaptured=true;
             }));
     }
@@ -175,9 +187,9 @@ fragment float4 fs_main(Out in [[stage_in]],constant SunVsmSampleU& params [[buf
         return value;
     }
     void verify() const {
-        AIVERSE_TEST_CHECK(probeCaptured&&probePixels.size()==16);
-        const int expectedProbe[]={0,255,128,32};
-        for(int i=0;i<4;++i){
+        AIVERSE_TEST_CHECK(probeCaptured&&probePixels.size()==32);
+        const int expectedProbe[]={0,255,128,32,255,32,32,32};
+        for(int i=0;i<8;++i){
             for(int channel=0;channel<3;++channel)
                 AIVERSE_TEST_CHECK(std::abs(int(probePixels[size_t(i)*4+channel])-expectedProbe[i])<=1);
             AIVERSE_TEST_CHECK(probePixels[size_t(i)*4+3]==255);
