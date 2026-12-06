@@ -63,7 +63,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stages 1-8 source: stable clipmaps, atlas, resolved receiver feedback, certified rigid caster pages, shared PCF and opt-in native primary colour consumer for immediate meshes and plain direct opaque models. Conventional PSO retained on unsupported/failed optional source. Production settings, general caster support, dynamic overlay, governor and acceptance pending. Compilation NOT RUN. Stage 9 scope: bounded per-filter page translation cache; no production activation.",
+      "note": "Stages 1-8 source: stable clipmaps, atlas, resolved receiver feedback, certified rigid caster pages, shared PCF and opt-in native primary colour consumer for immediate meshes and plain direct opaque models. Conventional PSO retained on unsupported/failed optional source. Production settings, general caster support, dynamic overlay, governor and acceptance pending. Compilation NOT RUN. Stage 9 source adds bounded per-filter page translation cache and float precision refusal; no production activation.",
       "evidence": []
     },
     "architecture": {
@@ -78,7 +78,7 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "Existing aiverse-lighting skill documents cascade and explicit stage 8 native reference colour contract; catalog NOT RUN.",
+      "note": "Existing aiverse-lighting skill documents cascade and stage 9 native reference filter; catalog NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -108,7 +108,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Diagnostic fixed 1024-page atlas and 32-page per-frame budget; 64MiB estimated depth, 512KiB page table, fixed 1080p feedback targets. Caster cap 65536, local invalidation cap 256. No production sizing or performance evidence. Stage 7 reference shader evaluates conventional cascade before virtual filter; actual runtime activation and optimized fallback are pending. Stage 8 explicit direct colour reference keeps both conventional maps and conventional filter cost. Production GPU timing, bounded feedback optimization and QualityGovernor pending. Stage 9 targets redundant page-table fetches, retaining conventional filter cost; no measured speedup.",
+      "note": "Diagnostic fixed 1024-page atlas and 32-page per-frame budget; 64MiB estimated depth, 512KiB page table, fixed 1080p feedback targets. Caster cap 65536, local invalidation cap 256. No production sizing or performance evidence. Stage 7 reference shader evaluates conventional cascade before virtual filter; actual runtime activation and optimized fallback are pending. Stage 8 explicit direct colour reference keeps both conventional maps and conventional filter cost. Production GPU timing, bounded feedback optimization and QualityGovernor pending. Stage 9 targets redundant page-table fetches, retaining conventional filter cost; no measured speedup. Static source bound: 1 to 4 distinct page lookups per complete filter, up to 16 depth reads; no GPU timing.",
       "evidence": []
     },
     "platforms": {
@@ -138,7 +138,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Initial delivery record and stage 1-8 handoffs committed; full feature evidence pending.",
+      "note": "Initial delivery record and stage 1-9 handoffs; full feature evidence pending.",
       "evidence": []
     },
     "documentation": {
