@@ -1,5 +1,6 @@
 #include "engine/render/SunShadowReceiverFeedback.h"
 #include "engine/render/VirtualShadowLocalFeedback.h"
+#include "engine/render/VirtualShadowLightRegistry.h"
 #include "tests/AlwaysCheck.h"
 #include <cstdio>
 #include <cmath>
@@ -176,9 +177,54 @@ void localReceiver(){
     AIVERSE_TEST_CHECK(glsl.find("aiverseEncodeFeedback")!=std::string::npos&&
                        msl.find("aiverse_encode_feedback")!=std::string::npos);
 }
+void localLightRegistry(){
+    auto spot=[](uint32_t key,float power,float3 p){
+        PointLight l;l.key=key;l.virtualShadowLifetime=1;l.pos=p;l.intensity=power;
+        l.radius=10;l.makeSpot({0,0,-1},60);return l;
+    };
+    auto point=spot(3,10,{});
+    point.cosOuter=-2;point.cosInner=-2;
+    std::vector<PointLight> lights{spot(1,5,{}),spot(2,4,{}),point};
+    VirtualShadowLightRegistry registry;
+    AIVERSE_TEST_CHECK(registry.prepare(lights,{},1,8));
+    AIVERSE_TEST_CHECK(registry.stats().selectedLights==3&&registry.stats().selectedFaces==8);
+    const auto first=registry.projections();
+    std::reverse(lights.begin(),lights.end());
+    AIVERSE_TEST_CHECK(registry.prepare(lights,{},1,8)&&
+        registry.projections().frame.maps==first.frame.maps&&registry.stats().retainedFaces==8);
+    // Radiometric changes do not change a light's projection identity.
+    for(auto& l:lights)if(l.key==1){l.intensity=2;l.color={.9f,.8f,.7f};}
+    AIVERSE_TEST_CHECK(registry.prepare(lights,{},1,8)&&registry.projections().frame.maps==first.frame.maps);
+    for(auto& l:lights)if(l.key==2)l.pos.x+=1;
+    AIVERSE_TEST_CHECK(registry.prepare(lights,{},1,8)&&registry.stats().retainedFaces==7);
+    auto moved=registry.projections();
+    for(size_t i=0;i<moved.frame.maps.size();++i){
+        if(first.frame.maps[i].light==2)AIVERSE_TEST_CHECK(moved.frame.maps[i]!=first.frame.maps[i]);
+        else AIVERSE_TEST_CHECK(moved.frame.maps[i]==first.frame.maps[i]);
+    }
+    for(auto& l:lights)if(l.key==3)++l.virtualShadowLifetime;
+    AIVERSE_TEST_CHECK(registry.prepare(lights,{},1,8)&&registry.stats().retainedFaces==2);
+    AIVERSE_TEST_CHECK(registry.prepare(lights,{},1,5)&&registry.stats().selectedFaces==2&&
+        registry.stats().budgetDeclined==1); // never admit a partial cube
+    lights.push_back(lights.front()); // duplicates refuse that key
+    AIVERSE_TEST_CHECK(registry.prepare(lights,{},1,8)&&registry.stats().duplicateKeys==2);
+    // World replacement invalidates even identical projection parameters.
+    const auto old=registry.projections();
+    AIVERSE_TEST_CHECK(registry.prepare(lights,{},2,8)&&registry.stats().retainedFaces==0);
+    for(const auto& a:old.frame.maps)if(a.valid())
+        for(const auto& b:registry.projections().frame.maps)if(b.valid())AIVERSE_TEST_CHECK(a!=b);
+    // Stress one bank with the entire existing LightSystem submission cap.
+    lights.clear();
+    for(uint32_t i=1;i<=LightSystem::kMaxLights;++i)
+        lights.push_back(spot(i,float(i),{}));
+    AIVERSE_TEST_CHECK(registry.prepare(lights,{},3,16)&&registry.stats().eligible==1024&&
+        registry.stats().selectedLights==16&&registry.stats().budgetDeclined==1008);
+    for(const auto& m:registry.projections().frame.maps)AIVERSE_TEST_CHECK(m.light>=1009);
+    AIVERSE_TEST_CHECK(!registry.prepare(lights,{},3,0)&&!registry.projections().valid());
+}
 }
 int main(){
-    try{envelope();projection();receiver();localReceiver();}
+    try{envelope();projection();receiver();localReceiver();localLightRegistry();}
     catch(const std::exception& e){std::fprintf(stderr,"Sun VSM receiver feedback: %s\n",e.what());return 1;}
     std::puts("Sun VSM stable projection and receiver selection contract OK");return 0;
 }
