@@ -267,6 +267,7 @@ struct SunVsmCasterPageStats {
     size_t strataPageSelections=0,strataRangeDraws=0;
     uint64_t strataTrianglesAvoided=0;
     size_t strataTreeBuilds=0,strataTreeVisits=0,strataTreeBudgetFallbacks=0;
+    size_t strataStreamedSelections=0,strataStreamedFallbacks=0;
     bool sampleBindingReady=false;
     SunVsmCasterRefusal refusal=SunVsmCasterRefusal::None;
 };
@@ -335,7 +336,7 @@ public:
         };
         std::map<size_t,ProjectedStrata> strataProjected;
         size_t remainingLeaves=65536,remainingTreeVisits=262144;
-        std::vector<SunVsmStrataPageRange> selected;
+        std::vector<SunVsmStrataPageRange> selected,resolved;
         auto encode=[&](const SunVsmRasterPage& page,int domain){
             mat4 matrix;
             if(!p.pageMatrix(page.page,d.info().clipDepthZeroToOne,matrix))return false;
@@ -364,23 +365,26 @@ public:
                         stats_.strataTreeVisits+=visits;
                         if(!rangesReady)++stats_.strataTreeBudgetFallbacks;
                     }
-                    if(rangesReady&&selected.size()<=64){
+                    const bool resolvedReady=rangesReady&&sunVsmResolveStrataRanges(leaf,selected,resolved);
+                    if(rangesReady&&!resolvedReady&&leaf.residentRanges)++stats_.strataStreamedFallbacks;
+                    if(resolvedReady){
                         uint64_t indices=0;
                         gfx::BufferInfo ib{};
                         bool valid=d.bufferInfo(leaf.index,ib);
-                        for(const auto& range:selected){
-                            const uint64_t end=uint64_t(leaf.firstIndex)+range.firstIndex+range.indexCount;
+                        for(const auto& range:resolved){
+                            const uint64_t end=uint64_t(range.firstIndex)+range.indexCount;
                             if(end>UINT32_MAX||end*sizeof(uint32_t)>ib.logicalBytes)valid=false;
                             indices+=range.indexCount;
                         }
                         if(valid&&indices<original.indexCount){
-                            for(const auto& range:selected){
+                            for(const auto& range:resolved){
                                 auto part=original;
-                                part.index=leaf.index;part.firstIndex=leaf.firstIndex+range.firstIndex;
+                                part.index=leaf.index;part.firstIndex=range.firstIndex;
                                 part.indexCount=range.indexCount;part.strataLeaves={};
                                 if(!draw(part,matrix))return false; // partial write must not publish
                             }
-                            ++stats_.strataPageSelections;stats_.strataRangeDraws+=selected.size();
+                            ++stats_.strataPageSelections;stats_.strataRangeDraws+=resolved.size();
+                            if(leaf.residentRanges)++stats_.strataStreamedSelections;
                             stats_.strataTrianglesAvoided+=(original.indexCount-indices)/3;
                             stats_.encodedTriangles+=indices/3;optimized=true;
                         }
