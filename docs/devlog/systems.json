@@ -1214,8 +1214,8 @@
           "title": "Волосы и глаза персонажей в музее",
           "titleEn": "Museum character hair and eyes",
           "target": null,
-          "text": "Волосы с бликами и просвечиванием, ресницы, преломление и каустика в глазах, кожа с подповерхностным рассеянием и живая мимика в покое. Отрисовано программным рендером OpenGL и Vulkan; на Metal ещё не проверено.",
-          "textEn": "Hair with highlights and light passing through, lashes, refraction and caustics in the eyes, skin with subsurface scattering and a living idle face. Rendered with software OpenGL and Vulkan; not yet checked on Metal."
+          "text": "Волосы с бликами и просвечиванием, ресницы, преломление и каустика в глазах, кожа с подповерхностным рассеянием и живая мимика в покое. Отрисовано на OpenGL, Vulkan и Metal (тестовая сцена с процедурными людьми). Осталось снять зал 6 музея с MetaHuman и замерить стоимость.",
+          "textEn": "Hair with highlights and light passing through, lashes, refraction and caustics in the eyes, skin with subsurface scattering and a living idle face. Rendered with OpenGL, Vulkan and Metal (test scene with procedural humans). Museum hall 6 stills with MetaHumans and a cost measurement remain."
         },
         {
           "status": "done",
@@ -2021,8 +2021,8 @@
           "status": "in-progress",
           "title": "Генерация цикла ходьбы по скелету",
           "titleEn": "Generate a walk cycle from a skeleton",
-          "text": "Генератор строит цикл по скелету. Движение из BVH перенесено на персонажа VIVID. Стык цикла теперь сглажен, а опорная стопа держится на месте: скольжение лодыжки упало с 3–6 до 0,1–0,4 см/с на четырёх клипах. Впереди кадры походки и проверка при повороте пути.",
-          "textEn": "The generator builds a walk from a rig. A BVH motion has been retargeted to a VIVID character. The loop seam is now blended and a planted foot stays put: ankle slip dropped from 3–6 to 0.1–0.4 cm/s on four clips. Frames of the walk and checks on a turning path are still ahead."
+          "text": "Генератор строит цикл по скелету. Движение из BVH перенесено на персонажа VIVID. Стык цикла теперь сглажен, а опорная стопа держится на месте: скольжение лодыжки упало с 3–6 до 0,1–0,4 см/с на четырёх клипах. Носок служит осью переката и не проваливается в пол, пятка при касании уходит в пол меньше. Кадры походки сняты на Mac. Впереди проверка при повороте пути и скольжение пятки в момент касания.",
+          "textEn": "The generator builds a walk from a rig. A BVH motion has been retargeted to a VIVID character. The loop seam is now blended and a planted foot stays put: ankle slip dropped from 3–6 to 0.1–0.4 cm/s on four clips. The toe is the pivot for the roll and no longer sinks into the floor, and the heel sinks less at heel strike. Frames of the walk were captured on a Mac. Still ahead: checks on a turning path and heel slide at heel strike."
         },
         {
           "status": "done",
@@ -4385,12 +4385,13 @@
         },
         {
           "id": "build-memory",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-05",
           "target": null,
           "title": "Меньше памяти при компиляции движка",
           "titleEn": "Less memory to compile the engine",
-          "text": "Тяжёлые части клиента и игрового вида больше не тянутся в каждый файл через заголовки, а отладочная информация в тестовых сборках по умолчанию только построчная. На Mac в отладочной сборке 72 затронутых файла требуют на 28% меньше пиковой памяти (135 → 98 ГиБ в сумме) и на 37% меньше времени процессора; часть файлов клиента требует 1,0 ГиБ вместо 2,9, остальные 1,6–1,9 ГиБ. Число параллельных задач не ограничивается. Замеры сделаны на Mac; полный прогон тестов ещё впереди.",
-          "textEn": "Heavy client and game view parts no longer reach every file through headers, and test builds default to line-only debug info. In a Mac Debug build the 72 affected files need 28% less peak memory (135 → 98 GiB in total) and 37% less CPU time; some client files take 1.0 GiB instead of 2.9, the rest 1.6–1.9 GiB. Build parallelism is not throttled. Measured on Mac; the full test run is still pending."
+          "text": "Тяжёлые части клиента и игрового вида больше не тянутся в каждый файл через заголовки, а отладочная информация в тестовых сборках по умолчанию только построчная. На Mac в отладочной сборке 72 затронутых файла требуют на 28% меньше пиковой памяти (135 → 98 ГиБ в сумме) и на 37% меньше времени процессора; часть файлов клиента требует 1,0 ГиБ вместо 2,9, остальные 1,6–1,9 ГиБ. Число параллельных задач не ограничивается. Полный прогон тестов на Mac проходит.",
+          "textEn": "Heavy client and game view parts no longer reach every file through headers, and test builds default to line-only debug info. In a Mac Debug build the 72 affected files need 28% less peak memory (135 → 98 GiB in total) and 37% less CPU time; some client files take 1.0 GiB instead of 2.9, the rest 1.6–1.9 GiB. Build parallelism is not throttled. The full Mac test run passes."
         }
       ]
     },
@@ -4645,8 +4646,8 @@
           "id": "rt-denoise",
           "title": "RT-отражения: несколько отскоков и шумодав",
           "titleEn": "RT reflections: multi-bounce paths and denoiser",
-          "text": "Поддерживаются до четырёх отскоков и фильтрация шума с учётом предыдущих кадров. Осталось сравнить качество и время кадра на разных GPU.",
-          "textEn": "Reflections support up to four bounces and temporal denoising. Image quality and frame time still need comparison across GPUs."
+          "text": "Поддерживаются до четырёх отскоков и фильтрация шума с учётом предыдущих кадров. На Metal (M3 Ultra) ядра отскоков и шумодава работают: шумодав стоит 0,2 мс на кадр. Осталось проверить настройки через MCP и Studio и опубликовать снимки.",
+          "textEn": "Reflections support up to four bounces and temporal denoising. On Metal (M3 Ultra) the bounce and denoiser kernels run; the denoiser costs 0.2 ms per frame. MCP and Studio controls and published captures remain."
         },
         {
           "status": "done",
@@ -4662,8 +4663,8 @@
           "id": "rt-shading-complete",
           "title": "Стекло и освещение в трассируемых отражениях",
           "titleEn": "Glass and lighting in ray-traced reflections",
-          "text": "В отражениях учитываются прозрачные слои, листва и локальный свет. Предстоит проверить автоматический выбор качества на разных GPU и настройки в Studio.",
-          "textEn": "Reflections account for transparent layers, foliage and local lighting. Automatic quality selection across GPUs and Studio controls still need verification."
+          "text": "В отражениях учитываются прозрачные слои, листва и локальный свет. На Metal (M3 Ultra) проверены стекло, затенение в точке попадания, ступени качества и автоограничение по времени GPU; яркость отражений совпадает с объектами в пределах 8 %. Осталось проверить настройки в Studio и через MCP.",
+          "textEn": "Reflections account for transparent layers, foliage and local lighting. On Metal (M3 Ultra) glass, occlusion at hits, quality tiers and the GPU-time limit are verified; reflections match the objects' brightness within 8 %. Studio and MCP controls remain."
         },
         {
           "status": "done",

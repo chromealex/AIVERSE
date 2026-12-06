@@ -625,6 +625,7 @@ private:
     void setFxQuality(int quality);
     void fxStartMatch();
     void fxStopMatch();
+    void fxConfigureEntityEffects(const Json& map);   // data-declared entity effects (SpectraFX)
     Indirect<world::PhysisNatureRuntime> nature_;   // PHYSIS -> SpectraFX / audio / TerraWeave / NEREID / PRISMA
     game::ViewScripts viewScripts_;       // rules "viewScripts" (docs/scripting.md): notices / effects / sounds
     std::vector<game::ViewGroundBatch> groundCanvas_;   // view.draw_ground triangles of the last view-script update

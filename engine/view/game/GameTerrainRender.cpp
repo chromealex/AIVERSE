@@ -1761,6 +1761,10 @@ TerrainRenderer::prepareFrameVisible(
             sd.requireLinkedProgram=true;
             pending->shader_=dev_->createShader(sd);
             if(!pending->shader_.valid()) {
+                // Every backend: name the variant and the compiler log before
+                // falling back (the owner throws when no tier is left).
+                std::fprintf(stderr,"[terrain] staged tier %d%s shader: %s\n",tier,
+                             detailOn_?" detail":"",dev_->lastError().c_str());
                 // A link rejection is deterministic for this device and variant.
                 // Leave allocation/context failures retryable.
                 if(dev_->info().backend==gfx::Backend::GLES3 &&

@@ -13,6 +13,6 @@ Unknown keys are rejected. Shipped profiles live in `libraries/devices/profiles/
 
 Zones: `ZoneTracker` maps receivers to zones and switches a device's zone to the strongest smoothed receiver zone only after it leads by `hysteresisDb` for `dwellMs`; the first zone is taken at once; `expire(device, now)` reports a lost device after `staleMs`. Integer math: the same ordered input replays the same transitions; `snapshot()`/`restore()` let a stateless host persist the tracker between uploads. Room-level presence, not trilateration.
 
-Rules: feed authoritative simulation only through the project's own command or event path (never raw sightings into ECS); keep vendor profiles as data; do not add a second BLE decoder elsewhere. Verify a vendor profile with a recorded capture before claiming support. Test: CTest `library_devicelink` (target devicelink_tests).
+Rules: feed authoritative simulation only through the project's own command or event path (never raw sightings into ECS); keep vendor profiles as data; do not add a second BLE decoder elsewhere. Verify a vendor profile with a recorded capture before claiming support. Test: CTest `library_devicelink` (binary aiverse_library_devicelink_tests).
 
 MCP: `devicelink_profile_check` (validate profiles, list IDs) and `devicelink_decode` (decode a captured upload with an envelope profile) — finish a vendor profile from a real capture before claiming support.

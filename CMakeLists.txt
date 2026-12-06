@@ -2121,7 +2121,9 @@ if(AIVERSE_BUILD_CLIENT)
         target_link_libraries(aiverse_client PRIVATE aiverse_game_audio)
         aiverse_package_app(aiverse_client)
         set(AIVERSE_CLIENT_TARGET aiverse_client)
-        target_compile_definitions(aiverse_client PRIVATE AIVERSE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")   # actor / voxel hosts: engine dir in a dev build
+        if(NOT EMSCRIPTEN)   # web builds ship to the site: never embed the local source path in index.wasm
+                target_compile_definitions(aiverse_client PRIVATE AIVERSE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")   # actor / voxel hosts: engine dir in a dev build
+        endif()
         # actor (first / third person) and voxel projects run in the same client (apps/client/main.cpp dispatches
         # on game.json "module"); their hosts are added in engine/actor and engine/voxel (aiverse_client_hosts)
     endif()
@@ -2507,7 +2509,9 @@ if(AIVERSE_BUILD_TESTS)
     target_link_libraries(aiverse_remote_tests PRIVATE aiverse_meta_codec aiverse_net_game aiverse_pack)
     target_compile_definitions(aiverse_remote_tests PRIVATE AIVERSE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME aiverse_remote_tests COMMAND aiverse_remote_tests)
-    add_executable(aiverse_tests tests/tests.cpp)
+    # One suite in ordered parts (build memory; run order = part order, see tests/UnitTests.h).
+    add_executable(aiverse_tests tests/tests.cpp tests/tests_content.cpp tests/tests_view.cpp tests/tests_model_formats.cpp
+        tests/tests_world.cpp tests/tests_script_commands.cpp tests/tests_editor.cpp tests/tests_gameplay_kits.cpp)
     target_link_libraries(aiverse_tests PRIVATE aiverse_game aiverse_i18n aiverse_pack_writer aiverse_models)
     target_link_libraries(aiverse_tests PRIVATE aiverse_postfx_data)   # postfx agent
     # This recording-RHI target compiles Renderer3D directly rather than
@@ -3111,7 +3115,11 @@ endif()
 
 # The game client's core (GameClient: menus, script UI, view scripts, input, audio): AiverseGame's
 # main.cpp adds only the entry point; the editor's Game window hosts the same code (apps/editor/ClientHost.cpp).
-set(AIVERSE_CLIENT_CORE_SOURCES apps/client/ClientLoading.cpp apps/client/GameClient.cpp apps/client/ClientUi.cpp apps/client/ClientActions.cpp apps/client/ClientScript.cpp
+# GameClient is split by responsibility (build memory): GameClient.cpp (members, init, frame, render
+# services), input, match lifecycle and the Debug LivePatch / MARKUP hooks.
+set(AIVERSE_GAME_CLIENT_SOURCES apps/client/GameClient.cpp apps/client/GameClientInput.cpp
+    apps/client/GameClientMatch.cpp apps/client/GameClientLivePatch.cpp)
+set(AIVERSE_CLIENT_CORE_SOURCES apps/client/ClientLoading.cpp ${AIVERSE_GAME_CLIENT_SOURCES} apps/client/ClientUi.cpp apps/client/ClientActions.cpp apps/client/ClientScript.cpp
     apps/client/ClientScriptCmd.cpp apps/client/ClientScriptUi.cpp apps/client/Minimap.cpp apps/client/Lobby.cpp apps/client/ClientFx.cpp
     apps/client/ClientPlanet.cpp apps/client/MinimapPlanet.cpp apps/client/ClientRegionInput.cpp
     apps/client/ClientBaked.cpp   # ClientBaked: the map's baked lighting (agent-lightbake)
@@ -3122,7 +3130,7 @@ foreach(t ${AIVERSE_GAME_CLIENT_TARGETS})
         target_link_libraries(${t} PRIVATE aiverse_content_reader)   # streamed world: worker-thread project reader
         # GameClient uses Caverns payload types even with optional physics disabled.
         target_include_directories(${t} PRIVATE "${PROJECT_SOURCE_DIR}/third_party/box3d/include")
-        target_sources(${t} PRIVATE apps/client/GameClient.cpp)
+        target_sources(${t} PRIVATE ${AIVERSE_GAME_CLIENT_SOURCES})
         target_sources(${t} PRIVATE apps/client/ClientBaked.cpp)   # agent-lightbake
     endif()
 endforeach()
@@ -6206,6 +6214,30 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_link_libraries(aiverse_stochastic_tile_glsl_test PRIVATE aiverse_glslang aiverse_macro)
         add_test(NAME stochastic_tile_glsl COMMAND aiverse_stochastic_tile_glsl_test)
         set_tests_properties(stochastic_tile_glsl PROPERTIES LABELS "PRISMA;TerraWeave;SHADERS")
+    endif()
+    # Every terrain GLSL variant as the GL / WebGL2 backend builds it (header-only, every platform):
+    # CPU check for GLSL ES 3.00 reserved identifiers always; glslangValidator compile + link of each
+    # ES 300 / GL 330 vertex+fragment pair when the validator is installed (macOS has no vendored glslang).
+    add_executable(aiverse_terrain_webgl_glsl_test tests/render/terrain_webgl_glsl.cpp)
+    target_include_directories(aiverse_terrain_webgl_glsl_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_terrain_webgl_glsl_test PRIVATE cxx_std_20)
+    add_test(NAME terrain_webgl_glsl_reserved COMMAND aiverse_terrain_webgl_glsl_test)
+    set_tests_properties(terrain_webgl_glsl_reserved PROPERTIES LABELS "RENDER;TERRAIN;SHADERS")
+    find_package(Python3 QUIET COMPONENTS Interpreter)
+    find_program(AIVERSE_GLSLANG_VALIDATOR NAMES glslangValidator)
+    if(Python3_Interpreter_FOUND AND AIVERSE_GLSLANG_VALIDATOR)
+        add_test(NAME terrain_webgl_glsl
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/render/check_terrain_webgl_glsl.py"
+                    $<TARGET_FILE:aiverse_terrain_webgl_glsl_test>)
+        set_tests_properties(terrain_webgl_glsl PROPERTIES LABELS "RENDER;TERRAIN;SHADERS")
+    endif()
+    if(TARGET aiverse_gfx_vulkan)
+        # Same variants through the Vulkan translator and the vendored glslang (SPIR-V, both stages linked).
+        add_executable(aiverse_terrain_vulkan_glsl_test tests/render/terrain_vulkan_glsl.cpp)
+        target_include_directories(aiverse_terrain_vulkan_glsl_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(aiverse_terrain_vulkan_glsl_test PRIVATE aiverse_gfx_vulkan aiverse_glslang)
+        add_test(NAME terrain_vulkan_glsl COMMAND aiverse_terrain_vulkan_glsl_test)
+        set_tests_properties(terrain_vulkan_glsl PROPERTIES LABELS "RENDER;TERRAIN;SHADERS;VULKAN")
     endif()
     add_executable(aiverse_terraweave_model_test tests/terraweave_model_test.cpp)
     target_link_libraries(aiverse_terraweave_model_test PRIVATE aiverse_models aiverse_zstd_dec)

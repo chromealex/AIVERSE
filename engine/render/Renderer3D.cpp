@@ -485,6 +485,7 @@ void Renderer3D::shutdown() {
     litShader_=mobileBlendShader_=shadowShader_=colorShader_={};
     rippleAtlasShader_={};rippleAtlasPipe_={};rippleAtlasRequested_=false;rippleAtlasStats_={};
     nereidDualReflectionShader_={};nereidDualReflectionPipe_={};nereidDualReflectionAttempted_=nereidDualReflectionPipelineReady_=false;
+    nereidTaggedReflectionSeen_=nereidDualReflectionWarm_=false;
     mobileWaveLod_=mobileOpticsLod_=false;
     waveLodDecision_={};opticsLodDecision_={};captureDecision_={};captureTransferStats_={};
     shadowSize_=0;
@@ -2777,7 +2778,11 @@ void Renderer3D::pollRippleFeedback(){
     }
 }
 bool Renderer3D::prepareNereidDualReflectionPipeline(gfx::PixelFormat format){
-    if(!waterGovernorBudget_.reflectionSecondaryDivisor||!dev_->gpuHealthy()||
+    // Needed this frame only during a dual transition; prepared (not used) as soon as a tagged water
+    // surface has been reflected, so the asynchronous Metal HDR variant is ready when one starts.
+    const bool wanted=waterGovernorBudget_.reflectionSecondaryDivisor!=0;
+    nereidDualReflectionWarm_=false;
+    if((!wanted&&!nereidTaggedReflectionSeen_)||!dev_->gpuHealthy()||
        dev_->info().backend!=gfx::Backend::Metal||dev_->maxFragmentTextureSlots()<8||
        rippleAtlasRequested_||drawCallDebug_||studioDebugMode_!=0||std::getenv("AIVERSE_NEREID_DIAGNOSTIC"))return false;
     if(!nereidDualReflectionAttempted_){
@@ -2796,8 +2801,9 @@ bool Renderer3D::prepareNereidDualReflectionPipeline(gfx::PixelFormat format){
             if(!nereidDualReflectionPipe_.valid()){dev_->destroyShader(nereidDualReflectionShader_);nereidDualReflectionShader_={};}
         }
     }
-    return nereidDualReflectionPipe_.valid()&&
+    nereidDualReflectionWarm_=nereidDualReflectionPipe_.valid()&&
         dev_->warmPipelineColorStatus(nereidDualReflectionPipe_,format)==gfx::Device::PipelineColorWarmStatus::Ready;
+    return wanted&&nereidDualReflectionWarm_;
 }
 void Renderer3D::prepareRippleAtlas(gfx::PixelFormat targetFormat){
     retireRippleAtlas();
