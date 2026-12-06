@@ -2207,6 +2207,15 @@
       "id": "network",
       "roadmap": [
         {
+          "id": "battle-load-bot-member-order",
+          "status": "done",
+          "date": "2026-12-06",
+          "title": "Battle load: симуляция бота живёт дольше его сетевого клиента",
+          "titleEn": "Battle load: a bot's simulation outlives its network client",
+          "text": "В конце прогона runBattleLoad симуляция бота удалялась раньше его NetClient, и деструктор RollbackSession обращался к уже освобождённой памяти (AddressSanitizer: heap-use-after-free; glibc: corrupted size vs. prev_size). Теперь симуляция объявлена первой, как в GameClient и netbot.",
+          "textEn": "At the end of a runBattleLoad run a bot's simulation was destroyed before its NetClient, and the RollbackSession destructor touched freed memory (AddressSanitizer: heap-use-after-free; glibc: corrupted size vs. prev_size). The simulation is now declared first, as in GameClient and netbot."
+        },
+        {
           "id": "devicelink",
           "status": "in-progress",
           "title": "DeviceLink: подключение любых беспроводных устройств",
