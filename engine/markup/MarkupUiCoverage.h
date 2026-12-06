@@ -1,9 +1,59 @@
 #pragma once
 // MARKUP Stage 11A: conservative bounds of actual RmlUi draw submissions.
-// Not an ID/alpha pass, not a proof of pixel ownership or final colour.
+// Bounds and optional real linear-layer alpha, not proof of element identity or final colour.
 #include "MarkupSession.h"
+#include "MarkupAlphaStats.h"
+#include <memory>
 
 namespace aiverse::markup {
+
+// Bounding rectangle for both conservative geometry and alpha diagnostics.
+// Ellipses and closed pen paths use their bounds, not a shape rasterization.
+inline std::optional<Bounds> uiQueryBounds(FrameKey frame,const Stroke& stroke) {
+    if(!frame.valid()||stroke.points.size()<2||stroke.points.size()>Session::MaxPoints||
+       (stroke.tool!=Tool::Pen&&stroke.points.size()!=2))return {};
+    switch(stroke.tool) {
+    case Tool::Pen:case Tool::Rectangle:case Tool::Ellipse:case Tool::Arrow:break;
+    default:return {};
+    }
+    auto b=bounds(stroke);
+    if(!b)return {};
+    if(stroke.tool==Tool::Arrow) {
+        const auto tip=stroke.points.back();
+        b=Bounds{float(tip.x-5./frame.width),float(tip.y-5./frame.height),
+                 float(tip.x+5./frame.width),float(tip.y+5./frame.height)};
+    } else if(stroke.tool==Tool::Pen) {
+        b->left-=2.f/frame.width;b->right+=2.f/frame.width;
+        b->top-=2.f/frame.height;b->bottom+=2.f/frame.height;
+    }
+    return b;
+}
+
+// The RHI completion callback runs on the graphics owner thread. No GPU
+// handle or borrowed scene/UI pointer is retained by this shared snapshot.
+struct UiAlphaEvidence {
+    FrameKey frame{};
+    bool done=false;
+    std::vector<std::uint8_t> alpha;
+    bool available(FrameKey current)const noexcept {
+        return done&&frame.valid()&&current==frame&&validUiAlphaSize(frame.width,frame.height)&&
+            alpha.size()==std::size_t(frame.width)*frame.height;
+    }
+    std::optional<UiAlphaStats> inspect(FrameKey current,const Stroke& stroke,std::uint64_t& budget)const {
+        if(!available(current))return {};
+        const auto b=uiQueryBounds(frame,stroke);
+        if(!b)return {};
+        const auto floorPixel=[](float v,std::uint32_t extent) {
+            return std::uint32_t(std::floor(double(std::clamp(v,0.f,1.f))*extent));
+        };
+        const auto ceilPixel=[](float v,std::uint32_t extent) {
+            return std::uint32_t(std::ceil(double(std::clamp(v,0.f,1.f))*extent));
+        };
+        return inspectUiAlpha(frame.width,frame.height,alpha,
+            floorPixel(b->left,frame.width),floorPixel(b->top,frame.height),
+            ceilPixel(b->right,frame.width),ceilPixel(b->bottom,frame.height),budget);
+    }
+};
 
 struct UiCoverage {
     FrameKey frame{};
@@ -11,6 +61,7 @@ struct UiCoverage {
     std::vector<Bounds> regions; // normalized, top-down framebuffer coordinates
     bool recorded=false, fullFrame=false;
     std::uint32_t draws=0;
+    std::shared_ptr<UiAlphaEvidence> alphaEvidence;
 
     // Uncertain transforms or capacity overflow conservatively cover the frame.
     void uncertain() {
@@ -38,23 +89,10 @@ struct UiCoverage {
     }
     // nullopt means no certified same-frame bounds or invalid mark.
     std::optional<bool> possibleOverlap(FrameKey current,const Stroke& stroke)const {
-        if(!matches(current)||stroke.points.size()<2||stroke.points.size()>Session::MaxPoints||
-           (stroke.tool!=Tool::Pen&&stroke.points.size()!=2))return {};
-        switch(stroke.tool) {
-        case Tool::Pen:case Tool::Rectangle:case Tool::Ellipse:case Tool::Arrow:break;
-        default:return {};
-        }
-        auto b=bounds(stroke);
+        if(!matches(current))return {};
+        const auto b=uiQueryBounds(frame,stroke);
         if(!b)return {};
         if(fullFrame)return true;
-        if(stroke.tool==Tool::Arrow) {
-            const auto tip=stroke.points.back();
-            b=Bounds{float(tip.x-5./frame.width),float(tip.y-5./frame.height),
-                     float(tip.x+5./frame.width),float(tip.y+5./frame.height)};
-        } else if(stroke.tool==Tool::Pen) {
-            b->left-=2.f/frame.width;b->right+=2.f/frame.width;
-            b->top-=2.f/frame.height;b->bottom+=2.f/frame.height;
-        }
         for(const auto& region:regions)
             if(b->left<=region.right&&b->right>=region.left&&b->top<=region.bottom&&b->bottom>=region.top)
                 return true;
@@ -65,11 +103,23 @@ struct UiCoverage {
 inline std::optional<std::string> uiCoverageReport(const Annotation& a,const UiCoverage& ui) {
     if(!ui.matches(a.frame)||a.strokes.empty()||a.strokes.size()>Session::MaxStrokes)return {};
     std::ostringstream out;
-    out<<"\nRmlUi submitted geometry: "<<ui.draws<<" draws; conservative bounds only (not element IDs or alpha coverage).\n";
+    out<<"\nRmlUi submitted geometry: "<<ui.draws<<" draws; conservative draw bounds (not element IDs).\n";
     if(ui.fullFrame)out<<"  Bounds uncertain: conservatively cover the full frame.\n";
+    const bool alphaReady=ui.alphaEvidence&&ui.alphaEvidence->available(a.frame);
+    if(alphaReady)out<<"  Linear layer alpha: native UNORM8 texels, region bounding rectangles (not element IDs).\n";
+    else out<<"  Linear layer alpha: "<<(ui.alphaEvidence&&ui.alphaEvidence->frame==a.frame&&!ui.alphaEvidence->done?"pending":"unavailable")<<".\n";
+    std::uint64_t alphaBudget=16000000;
     for(std::size_t i=0;i<a.strokes.size();++i) {
         const auto overlap=ui.possibleOverlap(a.frame,a.strokes[i]);
         out<<"  Region "<<i+1<<": "<<(!overlap?"unknown":*overlap?"possible RmlUi overlap; opaque owner may be behind UI":"no RmlUi draw bounds overlap")<<"\n";
+        if(alphaReady) {
+            const auto stats=ui.alphaEvidence->inspect(a.frame,a.strokes[i],alphaBudget);
+            if(stats)out<<"    Alpha bounds pixels="<<stats->pixels
+                <<" zero="<<stats->pixels-stats->partial-stats->opaque
+                <<" partial="<<stats->partial<<" opaque="<<stats->opaque
+                <<" maxAlpha8="<<unsigned(stats->maxAlpha)<<" alphaSum8="<<stats->alphaSum<<"\n";
+            else out<<"    Alpha bounds unavailable (empty/invalid region or work limit).\n";
+        }
     }
     out<<"  Other HUD/overlays, transparent scene and post-processing are not certified.\n";
     return out.str();
