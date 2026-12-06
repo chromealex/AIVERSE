@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "features": {
-    "spatium-adaptive-queries": {"requires":[],"roadmap":{"system":"ecs","id":"spatium-adaptive-queries"},"api_paths":["libraries/include/aiverselib/algorithms/AdaptiveSpatial.h","engine/spatial/GpuQueryTypes.h","engine/spatial/GpuQuery.h"]},
+    "spatium-adaptive-queries": {"requires":[],"roadmap":{"system":"ecs","id":"spatium-adaptive-queries"},"api_paths":["libraries/include/aiverselib/algorithms/AdaptiveSpatial.h","engine/spatial/GpuQueryTypes.h","engine/spatial/GpuQuery.h","libraries/include/aiverselib/algorithms/HierarchicalSpatial.h","engine/spatial/GpuGridTypes.h","engine/spatial/GpuGridQuery.h"]},
     "haptic-feedback": {"requires": [], "roadmap": {"system": "physics", "id": "haptic"}, "api_paths": ["engine/platform/Haptics.h", "engine/platform/HapticsData.h", "engine/platform/HapticSources.h"]},
     "idle-numbers-prestige": {"requires": [], "roadmap": {"system": "gameplay", "id": "idle-numbers-prestige"}, "api_paths": ["libraries/include/aiverselib/strategy/BigNumber.h", "libraries/include/aiverselib/mechanics/prestige/PrestigeLayers.h"]},
     "vehicle-suspension-surfaces": {"requires": [], "roadmap": {"system": "gameplay", "id": "vehicle-suspension-surfaces"}, "api_paths": ["engine/mechanics/VehicleControllers.h", "engine/mechanics/VehicleSurfaces.h"]},
