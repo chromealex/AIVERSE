@@ -27,7 +27,7 @@ export function lightingProperties(state: LightingState): FieldDescriptor[] {
     { key: 'nightLevel', label: 'Night light', type: 'number', value: values.nightLevel ?? .18, min: 0, max: 1, step: .01 },
     { key: 'clouds', label: 'Clouds', type: 'number', value: values.clouds ?? 0, min: 0, max: 1, step: .01 },
     { key: 'storm', label: 'Storm', type: 'number', value: values.storm ?? 0, min: 0, max: 1, step: .01 },
-    { key: 'sunVsmPageJobs', label: 'VSM page jobs/frame', type: 'number', value: values.sunVsmPageJobs ?? 32, min: 0, max: 32, step: 1,
+    { key: 'sunVsmPageJobs', label: 'VSM page jobs/frame', type: 'number', value: values.sunVsmPageJobs ?? 32, min: 0, max: 32, step: 1, integer:true,
       description: 'Requested cap; zero pauses new pages, not invalidation.' }
   ];
 }
