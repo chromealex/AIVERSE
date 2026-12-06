@@ -21,6 +21,14 @@ inline void localShadowExpandRequests(std::span<const gfx::VirtualTextureVisible
     if(!captured.valid()||!current.valid()){stats.stale=regions.size();return;}
     limit=std::min(limit,kVirtualShadowMaxRequests);
     std::map<LocalShadowPage,int> direct,halo;
+    size_t droppedHalo=0;
+    auto addHalo=[&](LocalShadowPage p,int priority){
+        if(!p.valid()||direct.count(p))return;
+        auto it=halo.find(p);
+        if(it!=halo.end())it->second=std::max(it->second,priority);
+        else if(halo.size()<kVirtualShadowMaxRequests)halo.emplace(p,priority);
+        else ++droppedHalo;
+    };
     auto rank=[](const auto& a,const auto& b){
         return a.priority!=b.priority?a.priority>b.priority:a.page<b.page;
     };
@@ -57,15 +65,13 @@ inline void localShadowExpandRequests(std::span<const gfx::VirtualTextureVisible
                     const auto center=current.frame.pageAt(int(layer),u,v);
                     if(center.valid())for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx){
                         LocalShadowPage edge{center.map,center.layer,center.x+dx,center.y+dy};
-                        if(edge.valid()&&!direct.count(edge)&&halo.size()<kVirtualShadowMaxRequests)
-                            halo[edge]=std::max(halo[edge],std::max(1,priority/8));
+                        addHalo(edge,std::max(1,priority/8));
                     }
                     break;
                 }
                 continue;
             }
-            if(n.valid()&&!direct.count(n)&&halo.size()<kVirtualShadowMaxRequests)
-                halo[n]=std::max(halo[n],std::max(1,priority/8));
+            addHalo(n,std::max(1,priority/8));
         }
     }
     std::vector<LocalShadowRequest> ranked;
@@ -78,7 +84,7 @@ inline void localShadowExpandRequests(std::span<const gfx::VirtualTextureVisible
     const auto take=std::min(limit,ranked.size());
     out.assign(ranked.begin(),ranked.begin()+take);
     stats.direct=std::min(take,directCount);stats.expanded=take;
-    stats.omitted=ranked.size()-take+(regions.size()-std::min(regions.size(),kVirtualShadowMaxRequests));
+    stats.omitted=droppedHalo+ranked.size()-take+(regions.size()-std::min(regions.size(),kVirtualShadowMaxRequests));
 }
 class LocalShadowReceiverFeedback {
 public:
@@ -115,7 +121,7 @@ public:
         ready_=vb_.valid()&&ib_.valid();return ready_;
     }
     bool prepare(const LocalShadowProjectionSet& set){
-        requests_.clear();
+        requests_.clear();current_={};
         if(!ready_||!device_||!device_->gpuHealthy()||!set.valid())return false;
         current_=set;
         if(pass_.takeVisibleRegions(regions_)){
