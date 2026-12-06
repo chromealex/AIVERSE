@@ -309,6 +309,7 @@ struct Fixture {
         AIVERSE_TEST_CHECK(hybridProbeAtlas.initialize(gpu,1));
         LumaScreenSettings settings;settings.exact=true;
         AIVERSE_TEST_CHECK(hybridProbeProducer.initialize(gpu,settings)&&hybridProbeProducer.pbrAvailable());
+        hybridProbeProducer.setVirtualShadowDiagnostics(true);
         const auto wall=GiGpuBvh::fromPackedTriangles({
             {{-5,-5,-1.5f,0},{5,-5,-1.5f,0},{5,5,-1.5f,0},{}},
             {{-5,-5,-1.5f,0},{5,5,-1.5f,0},{-5,5,-1.5f,0},{}}});
@@ -345,6 +346,7 @@ struct Fixture {
         auto probe=[&](bool pbr,uint32_t samples,bool hit,bool hybrid){
             auto read=std::make_shared<gfx::TextureReadbackResult>();
             auto done=std::make_shared<bool>(false);
+            uint64_t counterSerial=0;
             AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
             {
                 struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
@@ -367,13 +369,16 @@ struct Fixture {
                 const auto submission=hybridProbeProducer.dispatch(hybridProbeTextures[1],side,side,
                     inv,inv.inverse(),{0,0,0},samples,123,surface);
                 AIVERSE_TEST_CHECK(submission.encoded&&submission.virtualShadows==hybrid&&submission.materialShaded==pbr);
+                AIVERSE_TEST_CHECK(submission.shadowCountersQueued==hybrid);
+                if(hybrid)counterSerial=submission.serial;
                 const auto out=hybridProbeProducer.encodedOutput(submission.serial);
                 AIVERSE_TEST_CHECK(out.valid()&&gpu.readTextureAsync(out,{},[read,done](gfx::TextureReadbackResult r){
                     *read=std::move(r);*done=true;
                 }));
             }
             complete();
-            for(int i=0;i<16&&(!*done||hybridProbeProducer.busy());++i){
+            for(int i=0;i<16&&(!*done||hybridProbeProducer.busy()||
+                (hybrid&&hybridProbeProducer.virtualShadowCounters().serial!=counterSerial));++i){
                 AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
                 hybridProbeProducer.poll();gpu.endFrame();complete();
             }
@@ -381,7 +386,16 @@ struct Fixture {
                 read->format==gfx::PixelFormat::RGBA16F&&read->pixels.size()==side*side*8u);
             uint16_t red=0;
             std::memcpy(&red,read->pixels.data()+(size_t(3)*side+3)*8,2);
-            if(hybrid)AIVERSE_TEST_CHECK(!hybridProbeProducer.confirmedOutput().valid());
+            if(hybrid){
+                AIVERSE_TEST_CHECK(!hybridProbeProducer.confirmedOutput().valid());
+                const auto& measured=hybridProbeProducer.virtualShadowCounters();
+                const auto& c=measured.counters;
+                AIVERSE_TEST_CHECK(measured.available&&measured.serial==counterSerial&&
+                    measured.stamp.geometryRevision==91&&c.evaluations()>0&&c.rayOnly==0&&c.unshadowed==0&&
+                    c.rayQueries==c.mapMisses);
+                if(hit)AIVERSE_TEST_CHECK(c.mapHits>0);
+                else AIVERSE_TEST_CHECK(c.mapHits==0&&c.mapMisses>0&&c.rayQueries>0);
+            }
             return red;
         };
         for(bool pbr:{false,true})for(uint32_t samples:{0u,1u}){
