@@ -16,7 +16,8 @@
     "tests/libraries/CMakeLists.txt",
     "docs/agent-handoffs/process-simulation-h10-stage1.md",
     "CMakeLists.txt",
-    "docs/agent-handoffs/process-simulation-h11c.md"
+    "docs/agent-handoffs/process-simulation-h11c.md",
+    "docs/agent-handoffs/process-simulation-h12b.md"
   ],
   "traits": {
     "editable": false,
@@ -27,7 +28,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H11c atomic bundles and retained leases implemented in same solver; verification pending.",
+      "note": "H12b planned: deterministic capacity calendars, non-preemptive service and priority queues; integrated scheduled/over-capacity slot time.",
       "evidence": [
         "libraries/include/aiverselib/process/ProcessSimulation.h"
       ]
@@ -104,7 +105,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "H11c focused fixture extended; fresh verification pending.",
+      "note": "H12b verification pending.",
       "evidence": [
         "tests/libraries/process_simulation_tests.cpp",
         "CMakeLists.txt",
