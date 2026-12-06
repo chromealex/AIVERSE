@@ -50,6 +50,15 @@ void receiver() {
         SunVsmFeedbackUniforms u;
         AIVERSE_TEST_CHECK(sunVsmMakeFeedbackUniforms(p,f,vp,cam.eye(),1920,1080,zeroToOne,u));
         AIVERSE_TEST_CHECK(u.source.x==1920&&u.source.y==1080&&u.source.z==(zeroToOne?1:0));
+        AIVERSE_TEST_CHECK(u.grid.x==1920&&u.grid.y==1080&&u.grid.z==0&&u.grid.w==0);
+        for(unsigned phase=0;phase<4;++phase){
+            AIVERSE_TEST_CHECK(sunVsmMakeFeedbackUniforms(p,f,vp,cam.eye(),1920,1080,zeroToOne,u,960,540,phase));
+            AIVERSE_TEST_CHECK(u.source.x==1920&&u.source.y==1080&&u.grid.x==960&&u.grid.y==540&&
+                u.grid.z==((phase&1u)?.25f:-.25f)&&u.grid.w==((phase&2u)?.25f:-.25f));
+        }
+        AIVERSE_TEST_CHECK(sunVsmMakeFeedbackUniforms(p,f,vp,cam.eye(),1920,1080,zeroToOne,u,960,1080,3));
+        AIVERSE_TEST_CHECK(u.grid.z==.25f&&u.grid.w==0);
+        AIVERSE_TEST_CHECK(!sunVsmMakeFeedbackUniforms(p,f,vp,cam.eye(),1920,1080,zeroToOne,u,1921,540,0));
         AIVERSE_TEST_CHECK(!sunVsmReceiverSelection(p,f,vp.inverse(),cam.eye(),{.5f,.5f},1,1920,1080,zeroToOne).page.valid());
     }
     std::vector<VirtualTextureVisibleRegion> regions;
@@ -62,6 +71,35 @@ void receiver() {
     for(size_t i=1;i<req.size();++i)AIVERSE_TEST_CHECK(req[i].priority==10&&current.contains(req[i].page));
     sunVsmExpandReceiverRequests(regions,f,SunVsmFrame::at(0,0,p.spaceRevision+1),req,stats);
     AIVERSE_TEST_CHECK(req.empty()&&stats.staleRequests==1);
+    // Adjacent signed pages cross the toroidal wrap (127 -> 0).
+    // Two 3x3 halos union to 12 pages rather than 18 entries.
+    auto regionFor=[](SunVsmPage p,int priority){
+        const auto k=p.key();VirtualTextureVisibleRegion v;
+        v.u0=double(k.x)/128;v.v0=double(k.y)/128;v.layer=k.layer;
+        v.desiredMip=0;v.priority=priority;return v;
+    };
+    const SunVsmPage other{page.level,page.x+1,page.y};
+    regions={regionFor(page,10),regionFor(other,80),regionFor(page,40)};
+    SunVsmRequestScratch scratch;
+    sunVsmExpandReceiverRequests(regions,f,current,req,stats,scratch);
+    AIVERSE_TEST_CHECK(req.size()==12&&stats.receiverRequests==2&&
+        stats.expandedRequests==12&&stats.duplicateRequests==7&&stats.omittedRequests==0);
+    AIVERSE_TEST_CHECK(req[0].page==other&&req[0].priority==80&&req[1].page==page&&req[1].priority==40);
+    for(size_t i=0;i<req.size();++i)for(size_t j=0;j<i;++j)
+        AIVERSE_TEST_CHECK(req[i].page!=req[j].page);
+    const auto expected=req;
+    std::reverse(regions.begin(),regions.end());
+    sunVsmExpandReceiverRequests(regions,f,current,req,stats,scratch);
+    for(size_t i=0;i<expected.size();++i)
+        AIVERSE_TEST_CHECK(req[i].page==expected[i].page&&req[i].priority==expected[i].priority);
+    sunVsmExpandReceiverRequests(regions,f,current,req,stats,scratch,3);
+    AIVERSE_TEST_CHECK(req.size()==3&&stats.receiverRequests==2&&stats.omittedRequests==9&&req[2].priority==10);
+    sunVsmExpandReceiverRequests(regions,f,current,req,stats,scratch,1);
+    AIVERSE_TEST_CHECK(req.size()==1&&req[0].page==other&&stats.omittedRequests==11);
+    AIVERSE_TEST_CHECK(sunVsmFeedbackFresh(10,10)&&sunVsmFeedbackFresh(10,18)&&
+        !sunVsmFeedbackFresh(10,19)&&!sunVsmFeedbackFresh(10,9)&&!sunVsmFeedbackFresh(0,1));
+    static_assert(SunShadowReceiverFeedback::targetBytes==960u*540u*8u);
+    static_assert(SunShadowReceiverFeedback::readbackBytes==960u*540u*4u);
     const auto glsl=sun_vsm_feedback_shader::glsl(),msl=sun_vsm_feedback_shader::metal();
     AIVERSE_TEST_CHECK(glsl.find("aiverseEncodeFeedback")!=std::string::npos&&
                        msl.find("aiverse_encode_feedback")!=std::string::npos);
