@@ -284,6 +284,7 @@ struct SunVsmCasterPageStats {
 class SunVsmCasterPages {
 public:
     using Draw=std::function<bool(const SunVsmCasterDraw&,const mat4&)>;
+    explicit SunVsmCasterPages(int physicalPages=kSunVsmReferencePhysicalPages):physicalPages_(physicalPages){}
     void begin(){roster_.begin();stats_={};binding_={};}
     void suspend(){roster_.suspend();stats_={};binding_={};splitBudgetHistory_=false;}
     SunVsmCasterRoster& roster(){return roster_;}
@@ -316,7 +317,7 @@ public:
         // No physical allocation until some receiver demand exists.
         if(!attempted_&&totalBudget&&!requests.empty()){
             attempted_=true;
-            atlas_.initialize(d,kSunVsmReferencePhysicalPages);
+            atlas_.initialize(d,physicalPages_);
         }
         if(!atlas_.ready()){
             roster_.forgetHistory();splitBudgetHistory_=false;
@@ -325,7 +326,7 @@ public:
         }
         if(split&&!dynamicAttempted_&&totalBudget&&!requests.empty()){
             dynamicAttempted_=true;
-            dynamicAtlas_.initialize(d,kSunVsmReferencePhysicalPages);
+            dynamicAtlas_.initialize(d,physicalPages_);
         }
         if(split&&!dynamicAtlas_.ready()){
             roster_.forgetHistory();splitBudgetHistory_=false;
@@ -456,6 +457,7 @@ public:
         attempted_=dynamicAttempted_=modeKnown_=false;lastFence_=0;
     }
 private:
+    const int physicalPages_;
     SunVsmCasterRoster roster_;
     SunShadowDepthAtlas atlas_,dynamicAtlas_;
     SunVsmDepthBinding binding_;
