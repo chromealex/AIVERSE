@@ -6,6 +6,7 @@
 #include "engine/world/TerraWeaveTerrainRuntime.h"
 #if defined(AIVERSE_SUN_VSM_TEST_STRATA)
 #include "engine/render/StrataModelAdapter.h"
+#include "engine/render/StrataDiskPages.h"
 #endif
 #include "engine/render/Prisma.h"
 #include "engine/render/SunShadowReceiverFeedback.h"
@@ -16,6 +17,8 @@
 #endif
 #include "tests/AlwaysCheck.h"
 #include <cstdio>
+#include <chrono>
+#include <filesystem>
 #include <array>
 #include <cstring>
 #include <cmath>
@@ -307,7 +310,8 @@ struct Fixture {
         settle(2);
     }
 #if defined(AIVERSE_SUN_VSM_TEST_STRATA)
-    void residentStrataSources(){
+    void residentStrataSources(bool disk=false){
+        if(disk&&!gpu.canUpdateSharedBuffers())return;
         // This fixture owns the synthetic CPU source. Stage in-memory
         // before publication, just like the native mixed-scene test.
         complete();
@@ -332,6 +336,23 @@ struct Fixture {
         staging->setAllowPreparedRootLods(true);staging->setTolerateSourceSeamDefects(true);
         strata::prepareStrataOnlySource(*source);
         AIVERSE_TEST_CHECK(staging->stage("probe",*source));
+        struct TemporaryArchive {
+            std::filesystem::path folder;
+            ~TemporaryArchive(){if(!folder.empty()){std::error_code ec;std::filesystem::remove_all(folder,ec);}}
+        } archive;
+        if(disk){
+            const auto stamp=std::chrono::steady_clock::now().time_since_epoch().count();
+            const auto folder=std::filesystem::temp_directory_path()/("aiverse-vsm-strata-"+std::to_string(stamp));
+            AIVERSE_TEST_CHECK(std::filesystem::create_directory(folder));
+            archive.folder=folder;
+            const auto* asset=staging->find("probe");
+            AIVERSE_TEST_CHECK(asset&&strata::DiskIndexPages::writeArchive(
+                (folder/strata::DiskIndexPages::archiveFilename("probe")).string(),*asset));
+            residentScene->setStrataStreamingIndexBudgetBytes(1024*1024);
+            residentScene->setStrataIncrementalIndexStreamingEnabled(true);
+            residentScene->setStrataDiskPageDirectory(folder.string());
+            residentScene->setStrataDropArchivedCpuIndicesEnabled(true);
+        }
         std::map<std::string,std::unique_ptr<Model>> sources;
         sources.emplace("probe",std::move(source));
         residentScene->setSunVsmStrataLeafSelectionEnabled(true);
@@ -340,12 +361,18 @@ struct Fixture {
             {"id":"offscreen","model":"probe","position":[24,0,0]}]})"),std::move(sources),2000000,{},std::move(staging));
         residentScene->setRuntimeOptions(false,false,false,false);
         AIVERSE_TEST_CHECK(residentScene->stats().strataPortableSources==1);
+        if(disk){
+            const auto& st=residentScene->stats();
+            AIVERSE_TEST_CHECK(st.strataDiskArchiveSources==1&&st.sunVsmDiskReferenceBytes>0&&
+                st.sunVsmDiskReferenceBytes<=16u*1024u*1024u&&st.strataArchivedCpuIndexBytesFreed==0);
+        }
         const auto base=settle(2);
         bool ready=false;
-        uint64_t avoided=0;size_t selectedPages=0;
+        uint64_t avoided=0;size_t selectedPages=0,streamedSelections=0,rangeDraws=0;
         for(int i=0;i<60;++i){
             const auto stats=frame(2,false,false,true,false,0,false,false,32,true);complete();
             avoided+=stats.strataTrianglesAvoided;selectedPages+=stats.strataPageSelections;
+            streamedSelections+=stats.strataStreamedSelections;rangeDraws+=stats.strataRangeDraws;
             AIVERSE_TEST_CHECK(stats.roster.complete&&stats.roster.casters==base.roster.casters+2&&
                 stats.roster.staticCasters==base.roster.staticCasters+2&&residentScene->stats().sunVsmOriginalInstances==2&&
                 residentScene->stats().submitted==2);
@@ -354,6 +381,7 @@ struct Fixture {
         }
         AIVERSE_TEST_CHECK(ready&&residentScene->stats().strataPortableDraws>0);
         AIVERSE_TEST_CHECK(avoided>0&&selectedPages>0);
+        if(disk)AIVERSE_TEST_CHECK(streamedSelections>0&&rangeDraws>0);
         const auto saved=camera;camera.distance*=2;camera.yaw+=.3f;
         const auto movedView=frame(2,false,false,true,false,0,false,false,32,true);complete();
         AIVERSE_TEST_CHECK(movedView.roster.complete&&movedView.roster.unchanged==movedView.roster.casters&&
@@ -364,6 +392,10 @@ struct Fixture {
         AIVERSE_TEST_CHECK(!residentScene->appendSunVsmResidentBounds(denied,2));
         residentScene->setStrataGpuCullingEnabled(false);
         settle(2);
+        if(disk){
+            complete();residentScene->detachRenderer(renderer);residentScene->shutdown(gpu);
+            residentScene.reset(); // close the worker before deleting its archive
+        }
     }
 #endif
     void mutableTerrainSources(){
@@ -773,6 +805,7 @@ struct Fixture {
         residentSources();
 #if defined(AIVERSE_SUN_VSM_TEST_STRATA)
         residentStrataSources();
+        residentStrataSources(true);
 #endif
         mutableTerrainSources();
         std::printf("PASS Renderer3D VSM caster pages %s: static=%zu, moved=%zu, removed=%zu, resident=%zu\n",
