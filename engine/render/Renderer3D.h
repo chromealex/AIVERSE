@@ -748,6 +748,9 @@ public:
     const LocalShadowReceiverFeedback* localVsmReceiverFeedback()const{return localVsmFeedback_.get();}
     // Opt in before scene draws. If directional VSM is also desired, request
     // it first with the same world/alpha epoch and total page-job budget.
+    // Configure before either caster owner is created. Includes capacity
+    // reserved for both directional domains, even if split is inactive.
+    bool configureVirtualShadowPagePools(int totalPages,int directionalPerDomain,int localPages);
     bool requestLocalVsmCasterPages(uint64_t worldEpoch,uint64_t alphaEpoch=0,
         size_t faceBudget=16,int totalPageJobs=kSunVsmMaxPageJobs);
     bool requestLocalVsmLumaCasterPages(const LumaWeaveRegistry& sources,
@@ -2866,6 +2869,7 @@ private:
     std::shared_ptr<LocalVsmCasterPages> localVsmCasterPages_;
     std::shared_ptr<const LumaWeaveRegistry> localVsmLumaSources_;
     bool localVsmCasterRequested_=false,localVsmOnly_=false;
+    int vsmDirectionalPhysicalPages_=1024,vsmLocalPhysicalPages_=256;
     uint64_t localVsmFeedbackEpoch_=0;
     size_t localVsmFaceBudget_=16;
     bool localVsmFeedbackPrepared_=false;
