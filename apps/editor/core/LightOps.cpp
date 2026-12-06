@@ -1,6 +1,7 @@
 #include "SceneEntityOps.h"
 #include "apps/editor/core/DocumentLightIdentity.h"
 #include "LightOps.h"
+#include "engine/render/SunShadowCascadeSettings.h"
 #include <stdexcept>
 #include <string>
 
@@ -68,6 +69,9 @@ void patchMapLighting(Json& document, const Json& patch) {
         if (key == "preset" && value.isString() && value.str().empty()) block.erase(key);
         else if (key != "remove") block.set(key,value);
     }
+    // Validate before committing the new lighting block. Authoring does not
+    // grant the renderer a complete-caster certificate.
+    (void)render::parseSunVsmSettings(block);
     document.set("lighting",std::move(block));
 }
 
@@ -126,14 +130,17 @@ void registerLightOps(Workspace& ws) {
     add("lighting_set", "Set the map's 'lighting' block (overrides game.json 'lighting', which set_manifest edits): time 0..1 "
         "(0 midnight, 0.25 dawn, 0.5 noon, 0.75 dusk), dayLength = game seconds per day (0 = time stays), nightLevel 0..1, "
         "clouds 0..1, cloudStrength, cloudScale, wind [x,z] cells/s, storm 0..1 (overcast + lightning), preset desert | snow | volcanic | "
-        "overcast | cave (cave = underground: permanent night, only lights). Omitted fields are kept; an empty preset inherits the project palette; remove=true deletes the block.",
+        "overcast | cave (cave = underground: permanent night, only lights). sunVsmMode off|auto|combined|split and sunVsmPageJobs 0..32 request VSM; runtime may fall back until the source is certified. Omitted fields are kept; an empty preset inherits the project palette; remove=true deletes the block.",
         R"({"properties": {"time": {"type": "number"}, "dayLength": {"type": "number"}, "nightLevel": {"type": "number"}, "clouds": {"type": "number"},
             "cloudStrength": {"type": "number"}, "cloudScale": {"type": "number"}, "wind": {"type": "array", "items": {"type": "number"}},
             "storm": {"type": "number"}, "preset": {"type": "string", "enum": ["", "desert", "snow", "volcanic", "overcast", "cave"]},
+            "sunVsmMode": {"type":"string","enum":["off","auto","combined","split"]}, "sunVsmPageJobs":{"type":"integer","minimum":0,"maximum":32},
             "remove": {"type": "boolean"}}})", [w](const Json& p) {
             Json& extra = w->map.data.extra;
+            Json draft=extra;
+            patchMapLighting(draft,p); // validation before history or mutation
             w->map.beginEdit();
-            patchMapLighting(extra,p);
+            extra=std::move(draft);
             w->map.touched();
             Json r = okJson();
             r.set("lighting", extra["lighting"]);
