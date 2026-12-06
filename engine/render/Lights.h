@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <vector>
 #include <span>
+#include <memory>
 #include "../gfx/Gfx.h"
 #include "Math3D.h"
 #include "ShadowVisibilityProvider.h"
@@ -35,6 +36,8 @@
 #include "OffscreenTargetLifetime.h"
 
 namespace aiverse::render {
+class LocalVsmCasterPages;
+struct LocalVsmLegacyLightMapState;
 
 enum class IndirectQuality { Off, Mobile, High };
 
@@ -101,6 +104,7 @@ struct LightStats {
     int nereidSecondaryW=0,nereidSecondaryH=0;
     uint64_t nereidReflectionPairBytes=0;
     float mapMs = 0, reflMs = 0;
+    int localVsmMapLights=0,localVsmMapDraws=0; // encoded map splats, not resident pixel hits
 };
 
 class LightSystem {
@@ -201,13 +205,16 @@ public:
     bool spotShadowRequested()const {
         return quality_==LightQuality::High&&dev_&&spotShadow_.valid()&&spotShadowSize_>=64&&
             std::any_of(lights_.begin(),lights_.end(),[](const PointLight& l){
-                return l.spot()&&l.intensity>=0.2f&&(l.rank>=0?l.rank:l.intensity)>0.f&&l.radius>0.f;
+                return l.shadowMode!=ShadowVisibilityMode::Off&&l.spot()&&l.intensity>=0.2f&&(l.rank>=0?l.rank:l.intensity)>0.f&&l.radius>0.f;
             });
     }
     void invalidateSpotShadowForFrame()noexcept{shadowLight_=-1;}
     gfx::PassDesc spotShadowPass() const;
     int spotShadowSize() const { return spotShadowSize_; }
     const mat4& spotShadowMatrix() const { return spotVP_; }
+    // Current-frame borrow, after the ordinary spot pass; no Luma ownership.
+    bool acceptLocalVsmLightMap(const LocalVsmCasterPages& owner);
+    void clearLocalVsmLightMap()noexcept{localVsmMap_.reset();}
     void renderMap();            // Renderer3D::render, before the main pass (own render pass)
     // After setPipeline() of a lit pipeline: light uniforms + light map texture (+ the water
     // reflection texture for the lit shader).
@@ -273,6 +280,11 @@ private:
     OffscreenTargetRetirement* targetRetirement_=nullptr; // borrowed
     uint64_t standaloneTargetOrphans_=0,standaloneRetirementIdleFailures_=0;
     gfx::ShaderHandle shader_, haloShader_;
+    gfx::ShaderHandle localVsmMapShader_{};
+    gfx::PipelineHandle localVsmMapPipe_{};
+    bool localVsmMapAttempted_=false;
+    std::shared_ptr<LocalVsmLegacyLightMapState> localVsmMap_;
+    bool ensureLocalVsmMapPipeline();
     gfx::PipelineHandle pipe_, haloPipe_;
     gfx::BufferHandle vb_, haloVB_;
     size_t vbCursor_ = 0, haloCursor_ = 0, beamCursor_ = 0, decalCursor_ = 0;
