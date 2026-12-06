@@ -66,7 +66,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stages 1-8 source: stable clipmaps, atlas, resolved receiver feedback, certified rigid caster pages, shared PCF and opt-in native primary colour consumer for immediate meshes and plain direct opaque models. Conventional PSO retained on unsupported/failed optional source. Production settings, general caster support, dynamic overlay, governor and acceptance pending. Compilation NOT RUN. Stage 9 source adds bounded per-filter page translation cache and float precision refusal; no production activation. Stage 10 source: explicit alpha-resource certificate, ordinary phase-0 rigid masked model shadow PSO/U2 reuse, resolved RGBA/R8 handles and exact local invalidation; unqualified masked casters still refuse. Stage 11 source: opt-in split static/dynamic depth caches, domain-local invalidation/overflow, matching current-fence pairing, separate native colour PSOs and min-depth union before PCF; combined path remains default. Stage 12 scope: bounded half-resolution receiver feedback, unique prioritized halo demand, expiry and work-conserving split page budget.",
+      "note": "Stages 1-8 source: stable clipmaps, atlas, resolved receiver feedback, certified rigid caster pages, shared PCF and opt-in native primary colour consumer for immediate meshes and plain direct opaque models. Conventional PSO retained on unsupported/failed optional source. Production settings, general caster support, dynamic overlay, governor and acceptance pending. Compilation NOT RUN. Stage 9 source adds bounded per-filter page translation cache and float precision refusal; no production activation. Stage 10 source: explicit alpha-resource certificate, ordinary phase-0 rigid masked model shadow PSO/U2 reuse, resolved RGBA/R8 handles and exact local invalidation; unqualified masked casters still refuse. Stage 11 source: opt-in split static/dynamic depth caches, domain-local invalidation/overflow, matching current-fence pairing, separate native colour PSOs and min-depth union before PCF; combined path remains default. Stage 12 source: fixed 960x540 phase-decimated receiver feedback, exact unique ranked direct/halo requests, expiry and identical-window demand reuse, split budget bias and same-frame static-to-dynamic unused quota transfer.",
       "evidence": []
     },
     "architecture": {
@@ -81,7 +81,7 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "Lighting skill includes explicit stage 11 split cache contract; catalog NOT RUN.",
+      "note": "Lighting skill includes stage 12 feedback and scheduling contract; catalog NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -111,7 +111,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Diagnostic fixed 1024-page atlas and 32-page per-frame budget; 64MiB estimated depth, 512KiB page table, fixed 1080p feedback targets. Caster cap 65536, local invalidation cap 256. No production sizing or performance evidence. Stage 7 reference shader evaluates conventional cascade before virtual filter; actual runtime activation and optimized fallback are pending. Stage 8 explicit direct colour reference keeps both conventional maps and conventional filter cost. Production GPU timing, bounded feedback optimization and QualityGovernor pending. Stage 9 targets redundant page-table fetches, retaining conventional filter cost; no measured speedup. Static source bound: 1 to 4 distinct page lookups per complete filter, up to 16 depth reads; no GPU timing. Stage 10 adds a bounded 40-float material packet plus three handles and coverage epoch per roster record (current/previous); opaque comparisons skip the alpha packet. No measured memory/CPU/GPU overhead. Split reference has two 1024-page pools (128 MiB total D32 estimate plus 1 MiB tables), fixed total 32 page jobs/frame (16+16), up to 8 table lookups and 32 depth reads per full PCF attempt, no measured timing. Empty domains still allocate; moving pending pages may use cascades.",
+      "note": "Diagnostic fixed 1024-page atlas and 32-page per-frame budget; 64MiB estimated depth, 512KiB page table, fixed 1080p feedback targets. Caster cap 65536, local invalidation cap 256. No production sizing or performance evidence. Stage 7 reference shader evaluates conventional cascade before virtual filter; actual runtime activation and optimized fallback are pending. Stage 8 explicit direct colour reference keeps both conventional maps and conventional filter cost. Production GPU timing, bounded feedback optimization and QualityGovernor pending. Stage 9 targets redundant page-table fetches, retaining conventional filter cost; no measured speedup. Static source bound: 1 to 4 distinct page lookups per complete filter, up to 16 depth reads; no GPU timing. Stage 10 adds a bounded 40-float material packet plus three handles and coverage epoch per roster record (current/previous); opaque comparisons skip the alpha packet. No measured memory/CPU/GPU overhead. Split reference has two 1024-page pools (128 MiB total D32 estimate plus 1 MiB tables), fixed total 32 page jobs/frame (16+16), up to 8 table lookups and 32 depth reads per full PCF attempt, no measured timing. Empty domains still allocate; moving pending pages may use cascades. Stage 12 fixed feedback target estimate 4,147,200 bytes vs 16,588,800; RGBA8 full-target readback 2,073,600 vs 8,294,400 bytes/capture. Static job quota 8/16/24 under 32 total; dynamic takes remaining after static scheduled jobs. No measured GPU or CPU timing.",
       "evidence": []
     },
     "platforms": {
@@ -136,12 +136,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Native Renderer3D caster fixture now requires checked VSM lit/model colour draws, actual RGBA8 A/B difference vs small conventional reference, exact unsupported-alpha fallback output and recovery. Prior CPU/GLSL/native tests remain registered. All NOT RUN. Stage 9 adds signed/corner and zero-weight boundary regression cases; NOT RUN. Stage 10 adds CPU roster exact material/cutoff/UV/texture/generation changes and native resident atlas/table depth readback comparing solid, cutout and fully discarded card; existing uncertified fallback retained. NOT RUN. Stage 11 extends CPU domain-local overflow/reclassification, current-fence pairing and depth union tests, split GLSL permutations, native move/remove, refusal, mode switch and RGBA8 parity fixture; NOT RUN.",
+      "note": "Native Renderer3D caster fixture now requires checked VSM lit/model colour draws, actual RGBA8 A/B difference vs small conventional reference, exact unsupported-alpha fallback output and recovery. Prior CPU/GLSL/native tests remain registered. All NOT RUN. Stage 9 adds signed/corner and zero-weight boundary regression cases; NOT RUN. Stage 10 adds CPU roster exact material/cutoff/UV/texture/generation changes and native resident atlas/table depth readback comparing solid, cutout and fully discarded card; existing uncertified fallback retained. NOT RUN. Stage 11 extends CPU domain-local overflow/reclassification, current-fence pairing and depth union tests, split GLSL permutations, native move/remove, refusal, mode switch and RGBA8 parity fixture; NOT RUN. Stage 12 fixtures cover phase/source footprint, halo dedup/priority/cap, frame identity/expiry, budget bounds, native readback and quota diagnostics, GLSL feedback compile; NOT RUN. Independent JS arithmetic checked 2,073,600 phase sample locations and 20,955 quota cases; not repository execution.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Initial delivery record and stage 1-11 handoffs; full feature evidence pending.",
+      "note": "Initial delivery record and stage 1-12 handoffs; full feature evidence pending.",
       "evidence": []
     },
     "documentation": {
