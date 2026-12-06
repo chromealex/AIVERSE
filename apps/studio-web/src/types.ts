@@ -951,7 +951,7 @@ export interface StudioParams {
   'studio.renderLighting': Record<string, never>;
   'studio.renderLightingSet': { patch: RenderLightingPatch };
   'studio.lighting': Record<string, never>;
-  'studio.lightingSet': ({ key: import('./panels/lightingSchema').LightingScalarKey; value: number } | { key:'preset'; value:string } | { key:'remove'; value:true } | { key:'weather'; value:StudioPreviewWeather }) & {expectedDocumentEpoch?:string};
+  'studio.lightingSet': ({ key: import('./panels/lightingSchema').LightingScalarKey; value: number } | { key:'preset'; value:string } | {key:'sunVsmMode';value:import('./panels/lightingSchema').SunVsmMode} | { key:'remove'; value:true } | { key:'weather'; value:StudioPreviewWeather }) & {expectedDocumentEpoch?:string};
   'studio.lightBakeJob': {action:'start'|'cancel'|'status'; expectedDocumentEpoch:string; force?:boolean};
   'studio.lightBakeDisplay': {enabled?:boolean};
   'studio.lightBakeAtlas': { expectedDocumentEpoch:string; hash:string; page:number; channel:'lightmap'|'mask' };
