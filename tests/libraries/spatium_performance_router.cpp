@@ -65,6 +65,9 @@ int main(){
     p.fallback=B::GpuFlat;check(!choose(B::Count).valid());p.fallback=B::CpuPresentationFlat;
     p.minimumSamples=4;check(choose().reason==R::Uncalibrated);p.minimumSamples=3;
     check(!chooseSpatialRoute(w,std::array{candidates[0],candidates[0]},c,p,B::Count,100,1).valid());
+    check(c.record(w,B::GpuFlat,SpatialMeasurement::PhysicalGpuCompleted,{0,0,1},1000));
+    check(!c.find(w,B::GpuFlat,1000,3,600)); // one sample cannot revive stale history
+    check(c.find(w,B::GpuFlat,1000,1,600)->recurringUs==1);
     // Bounded calibration storage and exact workload separation.
     c.clear();
     for(uint64_t i=1;i<=200;++i){
