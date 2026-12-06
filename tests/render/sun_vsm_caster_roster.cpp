@@ -13,6 +13,15 @@ SunVsmCasterDraw record(uint64_t instance,float x,bool stationary=true,uint64_t 
     return d;
 }
 void run(){
+    AIVERSE_TEST_CHECK(sunVsmSplitStaticBudget(32,false,0,9,false,true)==16);
+    AIVERSE_TEST_CHECK(sunVsmSplitStaticBudget(32,true,0,9,false,true)==8);
+    AIVERSE_TEST_CHECK(sunVsmSplitStaticBudget(32,true,9,0,true,false)==24);
+    AIVERSE_TEST_CHECK(sunVsmSplitStaticBudget(32,true,9,9,false,false)==16);
+    AIVERSE_TEST_CHECK(sunVsmSplitStaticBudget(32,true,0,0,false,false)==16);
+    AIVERSE_TEST_CHECK(sunVsmSplitStaticBudget(0,true,9,0,true,false)==0);
+    for(size_t jobs=0;jobs<=32;++jobs)
+        AIVERSE_TEST_CHECK(jobs+sunVsmRemainingPageBudget(32,jobs)==32);
+    AIVERSE_TEST_CHECK(sunVsmRemainingPageBudget(32,99)==0);
     const SunVsmWorldBounds envelope{{-100,-100,-100},{100,100,100}};
     SunVsmProjectionTracker tracker;
     AIVERSE_TEST_CHECK(tracker.update({0,1,0},envelope,1));
