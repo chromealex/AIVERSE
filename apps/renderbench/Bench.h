@@ -1779,6 +1779,10 @@ struct Bench {
         j.set("pageJobs",Json::number(int64_t(sunVsm.pageJobs)));
         j.set("requestedSplit",Json::fromBool(sunVsm.split()));
         j.set("sourceInstances",Json::number(int64_t(sunVsmSourceInstances)));
+        if(hasGeometryScene&&sunVsmSubmitted){
+            j.set("geometryOriginalCaptureAttempts",Json::number(int64_t(geometryScene.stats().sunVsmOriginalInstances)));
+            j.set("strataPortableSources",Json::number(int64_t(geometryScene.stats().strataPortableSources)));
+        }
         j.set("submitted",Json::fromBool(sunVsmSubmitted));
         const auto& light=renderer.sunVsmLightingStats();
         j.set("admitted",Json::fromBool(sunVsmSubmitted&&light.admitted));
