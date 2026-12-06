@@ -3,6 +3,9 @@
 // VSM lighting sampling or performance claim.
 #include "engine/render/Renderer3D.h"
 #include "engine/render/GeometryScene.h"
+#if defined(AIVERSE_SUN_VSM_TEST_STRATA)
+#include "engine/render/StrataModelAdapter.h"
+#endif
 #include "engine/render/Prisma.h"
 #include "engine/render/SunShadowReceiverFeedback.h"
 #include "engine/render/SunShadowCasterPages.h"
@@ -286,7 +289,7 @@ struct Fixture {
         for(int i=0;i<60;++i){
             const auto stats=frame(2,false,false,true,false,0,false,false,32,true);complete();
             AIVERSE_TEST_CHECK(stats.roster.complete&&stats.roster.staticCasters==base.roster.staticCasters+2);
-            AIVERSE_TEST_CHECK(residentScene->stats().submitted==2);
+            AIVERSE_TEST_CHECK(residentScene->stats().submitted==2&&residentScene->stats().sunVsmOriginalInstances==2);
             if(stats.sampleBindingReady&&stats.depth.requests>0&&stats.depth.pendingPages==0&&
                stats.depth.requestMisses==0){ready=true;break;}
         }
@@ -299,6 +302,61 @@ struct Fixture {
         AIVERSE_TEST_CHECK(recovery.roster.complete&&recovery.roster.fullInvalidation);
         settle(2);
     }
+#if defined(AIVERSE_SUN_VSM_TEST_STRATA)
+    void residentStrataSources(){
+        // This fixture owns the synthetic CPU source. Stage in-memory
+        // before publication, just like the native mixed-scene test.
+        complete();
+        if(residentScene){residentScene->detachRenderer(renderer);residentScene->shutdown(gpu);}
+        residentScene=std::make_unique<GeometryScene>();
+        auto source=std::make_unique<Model>();source->path="vsm-strata-quad";
+        source->batching.autoLod=false;
+        source->vertices.resize(4);
+        for(size_t i=0;i<4;++i){
+            auto& v=source->vertices[i];v.pos={(i&1)?1.f:0.f,(i&2)?1.f:0.f,0.f};
+            v.nrm={0,0,1};v.uv={(i&1)?1.f:0.f,(i&2)?1.f:0.f};
+        }
+        source->indices={0,1,2,1,3,2};
+        source->materials.emplace_back();source->materials[0].doubleSided=true;
+        Primitive p{};p.material=0;p.indexCount=6;p.vertexCount=4;
+        p.boundsMin={0,0,0};p.boundsMax={1,1,0};
+        MeshDef mesh;mesh.boundsMin=p.boundsMin;mesh.boundsMax=p.boundsMax;
+        mesh.primitives.push_back(p);source->meshes.push_back(std::move(mesh));
+        Node node;node.mesh=0;source->nodes.push_back(node);source->finalize();
+        auto staging=std::make_shared<strata::SceneStaging>();
+        staging->setAllowPreparedRootLods(true);staging->setTolerateSourceSeamDefects(true);
+        strata::prepareStrataOnlySource(*source);
+        AIVERSE_TEST_CHECK(staging->stage("probe",*source));
+        std::map<std::string,std::unique_ptr<Model>> sources;
+        sources.emplace("probe",std::move(source));
+        residentScene->loadPrepared(gpu,Json::parse(R"({"version":1,"strata":{"enabled":true,"select":"all"},
+            "instances":[{"id":"near","model":"probe","position":[0,0,1]},
+            {"id":"offscreen","model":"probe","position":[24,0,0]}]})"),std::move(sources),2000000,{},std::move(staging));
+        residentScene->setRuntimeOptions(false,false,false,false);
+        AIVERSE_TEST_CHECK(residentScene->stats().strataPortableSources==1);
+        const auto base=settle(2);
+        bool ready=false;
+        for(int i=0;i<60;++i){
+            const auto stats=frame(2,false,false,true,false,0,false,false,32,true);complete();
+            AIVERSE_TEST_CHECK(stats.roster.complete&&stats.roster.casters==base.roster.casters+2&&
+                stats.roster.staticCasters==base.roster.staticCasters+2&&residentScene->stats().sunVsmOriginalInstances==2&&
+                residentScene->stats().submitted==2);
+            if(stats.sampleBindingReady&&stats.depth.residentPages>0&&stats.depth.pendingPages==0&&
+               stats.depth.requestMisses==0&&stats.depth.pagesRendered==0){ready=true;break;}
+        }
+        AIVERSE_TEST_CHECK(ready&&residentScene->stats().strataPortableDraws>0);
+        const auto saved=camera;camera.distance*=2;camera.yaw+=.3f;
+        const auto movedView=frame(2,false,false,true,false,0,false,false,32,true);complete();
+        AIVERSE_TEST_CHECK(movedView.roster.complete&&movedView.roster.unchanged==movedView.roster.casters&&
+            !movedView.roster.fullInvalidation&&movedView.roster.dirtyRegions==0);
+        camera=saved;
+        SunVsmEnvelopeBuilder denied;
+        residentScene->setStrataGpuCullingEnabled(true);
+        AIVERSE_TEST_CHECK(!residentScene->appendSunVsmResidentBounds(denied,2));
+        residentScene->setStrataGpuCullingEnabled(false);
+        settle(2);
+    }
+#endif
     void budgetPolicy(bool split){
         if(split&&gpu.maxFragmentTextureSlots()<=kSunVsmDynamicTableSlot)return;
         settle(2,false,false,0,split);
@@ -445,6 +503,9 @@ struct Fixture {
         budgetPolicy(false);budgetPolicy(true);
         rigidPoseMotion();
         residentSources();
+#if defined(AIVERSE_SUN_VSM_TEST_STRATA)
+        residentStrataSources();
+#endif
         std::printf("PASS Renderer3D VSM caster pages %s: static=%zu, moved=%zu, removed=%zu, resident=%zu\n",
             gpu.info().name.c_str(),stable.roster.staticCasters,moved.roster.dirtyRegions,
             removed.roster.dirtyRegions,recovered.depth.residentPages);
