@@ -63,6 +63,64 @@ int main() {
         baseline.query(all, expected);
         check(actual == expected);
     }
+    // Movement parity against a freshly rebuilt flat reference. Include
+    // same-cell moves, cross-cell moves, oversized transitions and no-ops.
+    for (auto backend : {Backend::Flat, Backend::HashGrid, Backend::Bvh, Backend::Auto}) {
+        Index moving, reference;
+        config.backend = backend;
+        moving.build(entries, config);
+        auto next = entries;
+        auto move = [&](uint64_t id, Index::Bounds b) {
+            auto it = std::find_if(next.begin(), next.end(), [&](const auto& e) {return e.id == id;});
+            check(it != next.end());
+            it->bounds = b;
+            return *it;
+        };
+        std::vector<Index::Entry> changes{
+            move(0, {{-249,-179,-29},{-246,-175,-24}}),
+            move(1, {{1000,1000,1000},{1003,1004,1005}}),
+            move(2, {{lo,2,2},{hi,3,3}}),
+            move(700, {{-5,-5,-5},{5,5,5}}),
+            move(3, {{-199,-180,3},{-196,-176,8}})
+        };
+        const auto stats = moving.update(changes);
+        check(stats.changedEntries == 4);
+        if (moving.backend() == Backend::Bvh)
+            check(stats.visitedBvhNodes > 0 && stats.visitedBvhNodes < 64);
+        else check(stats.visitedBvhNodes == 0);
+        const auto repeat = moving.update(changes);
+        check(repeat.changedEntries == 0 && repeat.visitedBvhNodes == 0);
+        Index::Config flatConfig;
+        flatConfig.backend = Backend::Flat;
+        reference.build(next, flatConfig);
+        auto compare = [&](Index::Bounds b) {
+            reference.query(b, expected);
+            moving.query(b, actual);
+            check(actual == expected);
+        };
+        compare({{lo,lo,lo},{hi,hi,hi}});
+        compare({{999,999,999},{1004,1005,1006}});
+        compare({{hi,2,2},{hi,2,2}});
+        compare({{lo,0,0},{lo,0,0}});
+        for (int64_t x = -300; x < 300; x += 13)
+            compare({{x,-22,-9},{x+21,66,33}});
+        for (auto bad : {
+            std::vector<Index::Entry>{changes.front(), {99999,{{0,0,0},{1,1,1}}}},
+            std::vector<Index::Entry>{changes.front(), changes.front()},
+            std::vector<Index::Entry>{changes.front(), {1,{{2,0,0},{1,1,1}}}}
+        }) {
+            // First valid entry would move again if validation were not atomic.
+            bad.front().bounds = {{400,400,400},{401,401,401}};
+            bool rejected = false;
+            try { moving.update(bad); }
+            catch (const std::invalid_argument&) { rejected = true; }
+            check(rejected);
+            compare({{400,400,400},{401,401,401}});
+            compare({{-250,-180,-30},{-240,-170,-20}});
+        }
+        check(moving.update(std::span<const Index::Entry>{}).changedEntries == 0);
+        check(moving.size() == entries.size());
+    }
     Index index;
     config.backend = Backend::Auto;
     index.build(std::span<const Index::Entry>{}, config);
