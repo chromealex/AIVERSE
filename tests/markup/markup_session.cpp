@@ -145,6 +145,8 @@ int main() {
     check(ui.possibleOverlap(uiFrame,clearMark)==false);
     auto staleUi=uiFrame;++staleUi.serial;
     check(!ui.possibleOverlap(staleUi,uiMark).has_value());
+    check(!ui.possibleOverlap(uiFrame,{static_cast<Tool>(255),{{.1f,.1f},{.2f,.2f}}}));
+    check(!ui.possibleOverlap(uiFrame,{Tool::Rectangle,{{.1f,.1f},{.2f,.2f},{.3f,.3f}}}));
     check(uiCoverageReport({uiFrame,{uiMark,clearMark},"test"},ui)->find("possible RmlUi overlap")!=std::string::npos);
     ui.add(0,0,1,1,true);
     check(ui.fullFrame&&ui.possibleOverlap(uiFrame,clearMark)==true);
