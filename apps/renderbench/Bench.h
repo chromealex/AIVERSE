@@ -1282,6 +1282,7 @@ struct Bench {
         // All ordinary resident source owners must enumerate their complete
         // finite envelope before enabling the direct reference path.
         // Never infer completeness from current camera visibility.
+        if(sunVsm.enabled())additions.prepareAnimation(0);
         if(sunVsm.enabled()&&sunVsmDeviceEligible(d)&&sunVsmSourceEligible()){
             renderer.setModelMultiDrawEnabled(false);
             renderer.setGpuAuthoredDrawEnabled(false);
@@ -1761,7 +1762,8 @@ struct Bench {
         if(!sunVsm.enabled())return;
         if(!sunVsmSourceEligible()){sunVsmReason="uncertified_source_or_profile";return;}
         if(!sunVsmDeviceEligible(d)){sunVsmReason="unsupported_device";return;}
-        // Resident immutable sources, no external updates, all instances
+        // Resident immutable GPU resources, with exact current rigid poses;
+        // all instances
         // submitted before culling. Renderer checks the actual primitives,
         // masks, bounds, backend and receiver pass again. Leave conventional
         // shadow fitting untouched for fallback and matched A/B.
@@ -1788,6 +1790,10 @@ struct Bench {
             if(const auto* owner=renderer.sunVsmCasterPages()){
                 const auto& s=owner->stats();
                 j.set("rosterComplete",Json::fromBool(s.roster.complete));
+                j.set("staticCasters",Json::number(int64_t(s.roster.staticCasters)));
+                j.set("dynamicCasters",Json::number(int64_t(s.roster.dynamicCasters)));
+                j.set("staticDirtyRegions",Json::number(int64_t(s.roster.staticDirtyRegions)));
+                j.set("dynamicDirtyRegions",Json::number(int64_t(s.roster.dynamicDirtyRegions)));
                 j.set("refusal",Json::number(int64_t(s.refusal)));
                 j.set("residentPages",Json::number(int64_t(s.depth.residentPages)));
                 j.set("dynamicResidentPages",Json::number(int64_t(s.dynamicDepth.residentPages)));
@@ -2054,6 +2060,8 @@ struct Bench {
             ?post.renderSizeForOutput(width,height):std::pair{width,height};
         renderer.beginScene(options.profile=="hdr"
             ?post.jitteredCamera(camera,rw,rh):screen.jittered(camera,rw,rh),rw,rh);}
+        const float sceneSeconds=animatedGeometry.enabled?lightingPoseSeconds:options.freezeTime>=0?options.freezeTime:options.previewSeconds>0?float(previewTime+options.tourStart):float(view<int(cameras.size())?frame:options.warmup+options.samples-1)/60.0f;
+        if(sunVsm.enabled())additions.prepareAnimation(sceneSeconds);
         requestBenchSunVsm(d);
         renderer.setNereidWaterBudget(waterBudget);
         if(config.has("macroMode"))
@@ -2080,7 +2088,6 @@ struct Bench {
         range.draw(renderer);}
 #endif
         lodExhibit.overlay(renderer,camera,width,height);
-        const float sceneSeconds=animatedGeometry.enabled?lightingPoseSeconds:options.freezeTime>=0?options.freezeTime:options.previewSeconds>0?float(previewTime+options.tourStart):float(view<int(cameras.size())?frame:options.warmup+options.samples-1)/60.0f;
         {auto s=stalls.scope("scene.submit/additions");
         additions.draw(renderer,sceneSeconds,options.profile!="low" && !luma.enabled);}
         try {auto s=stalls.scope("scene.submit/movingLights");publishMovingLights(d,camera,sceneSeconds);} catch(const std::exception& e){fail(e.what());if(ownsFrame)d.endFrame();return;}
