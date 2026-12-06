@@ -1763,12 +1763,19 @@ TerrainRenderer::prepareFrameVisible(
             if(!pending->shader_.valid()) {
                 // Every backend: name the variant and the compiler log before
                 // falling back (the owner throws when no tier is left).
+                const std::string& err=dev_->lastError();
                 std::fprintf(stderr,"[terrain] staged tier %d%s shader: %s\n",tier,
-                             detailOn_?" detail":"",dev_->lastError().c_str());
-                // A link rejection is deterministic for this device and variant.
-                // Leave allocation/context failures retryable.
+                             detailOn_?" detail":"",err.c_str());
+                // A link rejection, or a compile rejection with a log, is deterministic
+                // for this device and variant: stop rebuilding (and printing) it every
+                // frame. Leave allocation/context failures (no log) retryable.
+                const auto rejected=[&err](const char* prefix,bool needLog) {
+                    const size_t n=std::char_traits<char>::length(prefix);
+                    return err.rfind(prefix,0)==0 && (!needLog || err.size()>n);
+                };
                 if(dev_->info().backend==gfx::Backend::GLES3 &&
-                   dev_->lastError().rfind("link: ",0)==0)
+                   (rejected("link: ",false) || rejected("vertex shader: ",true) ||
+                    rejected("fragment shader: ",true)))
                     shaderFailed_[slot]=true;
                 continue;
             }

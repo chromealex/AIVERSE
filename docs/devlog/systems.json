@@ -1623,6 +1623,15 @@
           "textEn": "Shared stochastic tiling for repeating ground maps: a lattice finer than one tile, a rotation and shift per site, and a contrast-preserving blend. It is enabled per ground layer (game.json, MCP terrain_layer_tiling, the Studio Terrain panel) and per TerraWeave palette slot. In a Metal frame the similarity one tile away dropped from 0.86–0.91 with the old detile to 0.07 or less, with contrast nearly unchanged. Still ahead: checks on Vulkan, GL, WebGL and Android and a GPU time measurement."
         },
         {
+          "id": "terrain-staged-shader-error-log",
+          "status": "done",
+          "date": "2026-12-06",
+          "title": "Отклонённый при компиляции шейдер рельефа не пересобирается каждый кадр",
+          "titleEn": "A terrain shader rejected at compile time is not rebuilt every frame",
+          "text": "На GLES3 (WebGL, Android) шейдер рельефа, который драйвер отверг при компиляции с логом, помечается как отвергнутый, как и при ошибке сборки программы. Раньше он компилировался и печатал ошибку заново в каждом кадре.",
+          "textEn": "On GLES3 (WebGL, Android) a terrain shader that the driver rejects at compile time with a log is marked failed, like a link rejection. Before, it was compiled and printed again in every frame."
+        },
+        {
           "status": "done",
           "date": "2026-11-18",
           "title": "Архитектура и план миграции",

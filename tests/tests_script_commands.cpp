@@ -3593,6 +3593,52 @@ TEST(lens_stage47b3b_primary_pipeline_is_staged_before_draw) {
     terrain.shutdown(dev);renderer.shutdown();
 }
 
+// GLES3 rejects the higher staged terrain tiers. A compile log means the source is wrong for this device:
+// the tier is not rebuilt every frame. An empty log (lost context, allocation) stays retryable.
+TEST(terrain_staged_compile_rejection_with_log_is_not_rebuilt_each_frame) {
+    struct Device : fogfaulttest::Device {
+        std::string error;
+        size_t rejected=0;
+        gfx::ShaderHandle createShader(const gfx::ShaderDesc& d) override {
+            const std::string label=d.label?d.label:"";
+            if(label=="terrain staged pipeline" &&
+               std::string(d.glslFragment).find("#define TERRAIN_TIER 0\n")==std::string::npos) {
+                ++rejected;
+                return {};
+            }
+            return fogfaulttest::Device::createShader(d);
+        }
+        const std::string& lastError() const override {return error;}
+    };
+    for(const bool withLog:{true,false}) {
+        Device dev;
+        dev.error=withLog?"fragment shader: ERROR: 0:1: 'patch' : Illegal use of reserved word":
+                          "fragment shader: ";
+        CHECK(dev.info().backend==gfx::Backend::GLES3);
+        game::Rules rules=skirmishRules();
+        const render::FileReader missing=[](const std::string&,std::string&){return false;};
+        game::TerrainRenderer terrain;
+        terrain.init(dev,rules,missing,"");
+        game::MapGrid grid;grid.init(4,4);
+        for(auto& f:grid.flags)f=game::kCellGround;
+        CHECK(terrain.build(dev,grid,false));
+        render::Renderer3D renderer;CHECK(renderer.init(dev));
+        render::Camera camera;
+        camera.target={2,0,2};camera.distance=25;camera.pitch=1.0f;
+        renderer.beginScene(camera,640,480);
+        auto first=terrain.prepareFrameVisible(renderer,grid,nullptr,nullptr);
+        CHECK(first!=nullptr);
+        CHECK(dev.rejected>0); // the test needs a higher tier than 0
+        terrain.commitFrame(std::move(first));
+        const size_t afterFirst=dev.rejected;
+        auto second=terrain.prepareFrameVisible(renderer,grid,nullptr,nullptr);
+        CHECK(second!=nullptr);
+        terrain.commitFrame(std::move(second));
+        CHECK(withLog?dev.rejected==afterFirst:dev.rejected>afterFirst);
+        terrain.shutdown(dev);renderer.shutdown();
+    }
+}
+
 TEST(lens_stage47b3a_detail_lod_candidate_rollback_and_submission_only_draw) {
     fogfaulttest::Device dev;
     game::Rules rules=skirmishRules();
