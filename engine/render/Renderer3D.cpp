@@ -374,7 +374,7 @@ void Renderer3D::shutdown() {
         sunVsmReceiverFeedback_->releaseAfterIdle();
         sunVsmReceiverFeedback_.reset();
     }
-    localVsmFeedbackEpoch_=0;localVsmFeedbackPrepared_=false;localVsmFaceBudget_=16;
+    localVsmFeedbackEpoch_=0;localVsmFeedbackPrepared_=false;localVsmGroundPrepared_=false;localVsmFaceBudget_=16;
     localVsmCasterRequested_=localVsmOnly_=false;localVsmLumaSources_.reset();localVsmLumaGeometryRevision_=0;
     if(localVsmCasterPages_)localVsmCasterPages_->begin();
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};
@@ -635,7 +635,7 @@ void Renderer3D::setPresentationTime(float seconds) {
 
 void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     sunVsmColourRequested_=sunVsmColourPass_=false;sunVsmLightingStats_={};
-    localVsmFeedbackEpoch_=0;localVsmFeedbackPrepared_=false;localVsmFaceBudget_=16;
+    localVsmFeedbackEpoch_=0;localVsmFeedbackPrepared_=false;localVsmGroundPrepared_=false;localVsmFaceBudget_=16;
     localVsmCasterRequested_=localVsmOnly_=false;localVsmLumaSources_.reset();localVsmLumaGeometryRevision_=0;
     if(localVsmCasterPages_)localVsmCasterPages_->begin();
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};
@@ -886,7 +886,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
 void Renderer3D::discardSceneSubmission() noexcept {
     sunVsmColourRequested_=sunVsmColourPass_=false;sunVsmLightingStats_={};
     sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;sunVsmSplitRequested_=false;sunVsmPageJobs_=kSunVsmMaxPageJobs;
-    localVsmFeedbackEpoch_=0;localVsmFeedbackPrepared_=false;localVsmFaceBudget_=16;
+    localVsmFeedbackEpoch_=0;localVsmFeedbackPrepared_=false;localVsmGroundPrepared_=false;localVsmFaceBudget_=16;
     localVsmCasterRequested_=localVsmOnly_=false;localVsmLumaSources_.reset();localVsmLumaGeometryRevision_=0;
     if(localVsmCasterPages_)localVsmCasterPages_->suspend();
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};
@@ -1247,8 +1247,9 @@ void Renderer3D::renderSunVsmCasterPages() {
     const bool directional=common&&!localVsmOnly_&&sunVsmFeedbackPrepared_&&sunVsmReceiverFeedback_&&
         sunVsmFeedbackEpoch_==sunVsmCasterEpoch_&&
         sunVsmReceiverFeedback_->projection().worldEpoch==sunVsmCasterEpoch_;
-    const bool local=common&&localVsmCasterRequested_&&localVsmFeedbackPrepared_&&
-        localVsmFeedback_&&localVsmRegistry_&&localVsmFeedbackEpoch_==sunVsmCasterEpoch_;
+    const bool local=common&&localVsmCasterRequested_&&localVsmRegistry_&&
+        localVsmFeedbackEpoch_==sunVsmCasterEpoch_&&
+        (localVsmLumaSources_?(localVsmFeedbackPrepared_&&localVsmFeedback_):localVsmGroundPrepared_);
     if(!local&&localVsmCasterPages_)localVsmCasterPages_->suspend();
     if(!directional&&!local){sunVsmCasterPages_->suspend();return;}
     sunVsmCasterRequested_=false;localVsmCasterRequested_=false;
@@ -3026,7 +3027,7 @@ void Renderer3D::resolvePrisma() {
         localVsmFeedback_->capture(resolvedDepthSource_,viewProj_);
         section("post.motion");
     }
-    localVsmFeedbackPrepared_=false;localVsmFeedbackEpoch_=0;
+    localVsmFeedbackPrepared_=false;localVsmGroundPrepared_=false;localVsmFeedbackEpoch_=0;
     sunVsmFeedbackPrepared_=false;sunVsmFeedbackEpoch_=0;
     auto depthConsumer=std::move(sceneDepthConsumer_);
     sceneDepthConsumer_={};
@@ -3870,14 +3871,16 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         sunVsmFeedbackPrepared_=sunVsmReceiverFeedback_->prepare(lighting.sunDir,
             {source.lo,source.hi},cam_.target,sunVsmFeedbackEpoch_);
     }
+    const bool legacyGround=localVsmCasterRequested_&&!localVsmLumaSources_;
     if(localVsmFeedbackEpoch_&&geometryMainView_&&!auxiliaryModelPass_&&
-       (localVsmLumaSources_||lights.quality()==LightQuality::High)&&post&&post->active()&&
+       (localVsmLumaSources_||lights.quality()==LightQuality::High)&&(legacyGround||(post&&post->active()))&&
        dev_->supportsPersistentDepthAtlas()){
         if(!localVsmRegistry_)localVsmRegistry_=std::make_shared<VirtualShadowLightRegistry>();
         const bool registered=localVsmLumaSources_?
             localVsmRegistry_->prepare(*localVsmLumaSources_,cam_.target,localVsmFeedbackEpoch_,localVsmFaceBudget_):
             localVsmRegistry_->prepare(lights.submittedLights(),cam_.target,localVsmFeedbackEpoch_,localVsmFaceBudget_);
-        if(registered){
+        if(registered&&legacyGround)localVsmGroundPrepared_=true;
+        else if(registered){
             if(!localVsmFeedback_){
                 localVsmFeedback_=std::make_shared<LocalShadowReceiverFeedback>();
                 localVsmFeedback_->initialize(*dev_);
