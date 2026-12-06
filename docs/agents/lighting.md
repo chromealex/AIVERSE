@@ -308,3 +308,7 @@ Native regression fixture `tests/render/sun_vsm_depth_atlas_gpu.cpp` exercises t
 ### Virtual sun shadow maps — stage 09 (2026-12-06)
 
 Shared GLSL/MSL filter resolves at most four distinct page slots per 4x4 PCF attempt, lazily after positive-weight checks. Depth reads, order, slope, coarse retry and conventional fallback are unchanged within the supported precision envelope. Absolute texel coordinates beyond the float half-texel safety envelope refuse the attempt. Native probe extends missing-edge and zero-weight coverage; CPU oracle checks signed four-page corners. No measured GPU speedup or native acceptance yet. See stage 09 handoff.
+
+### Virtual sun shadow maps — stage 10 (2026-12-06)
+
+`Renderer3D::requestSunVsmCasterPages(worldEpoch, alphaEpoch)` and `requestSunVsmLighting(worldEpoch, alphaEpoch)` admit rigid model AlphaMode::Mask casters only with an explicit nonzero alpha-resource certificate. The host must keep actual texture contents, sampler state and handles stable through submission, and advance alphaEpoch on untracked/in-place changes; replacement handles and exact U2 changes also invalidate old/new bounds. Reuse ordinary phase-0 model PSO and material pack, including tex1 RGBA and optional tex15 R8 coverage. No alpha graph/deformed/STRATA/custom caster admission and no masked colour receiver variant. Incomplete certification or missing resources preserve conventional fallback. Native atlas depth and page-table readback fixtures added, NOT RUN. See stage 10 handoff.
