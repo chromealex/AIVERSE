@@ -70,11 +70,30 @@ struct SunVsmDepthBinding {
     SunVsmFrame frame;
     uint64_t frameFence = 0;
     bool renderTargetFlipY = false;
+    // Optional independently fenced dynamic layer, with exactly the same
+    // physical layout and virtual frame. Only pairDepthBindings may attach it.
+    gfx::TextureHandle dynamicAtlas{},dynamicTable{};
+    bool split()const{return dynamicAtlas.valid()&&dynamicTable.valid();}
     bool valid() const {
         return atlas.valid() && table.valid() && layout.valid() &&
-            frame.valid() && frameFence != 0;
+            frame.valid() && frameFence != 0 &&
+            dynamicAtlas.valid()==dynamicTable.valid() &&
+            (!split()||(atlas.id!=dynamicAtlas.id&&table.id!=dynamicTable.id));
     }
 };
+// Never publish one domain as the complete combined shadow. Both tables
+// must belong to this fence, same light basis, depth interval and windows.
+inline SunVsmDepthBinding sunVsmPairDepthBindings(SunVsmDepthBinding a,const SunVsmDepthBinding& b){
+    if(!a.valid()||!b.valid()||a.split()||b.split()||a.frameFence!=b.frameFence||
+       a.frame.spaceRevision!=b.frame.spaceRevision||a.renderTargetFlipY!=b.renderTargetFlipY||
+       a.layout.capacity!=b.layout.capacity||a.layout.columns!=b.layout.columns||
+       a.layout.rows!=b.layout.rows||a.atlas.id==b.atlas.id||a.table.id==b.table.id)return {};
+    for(int l=0;l<kSunVsmLevels;++l){
+        const auto x=a.frame.windows[size_t(l)],y=b.frame.windows[size_t(l)];
+        if(x.minX!=y.minX||x.minY!=y.minY)return {};
+    }
+    a.dynamicAtlas=b.atlas;a.dynamicTable=b.table;return a;
+}
 struct SunVsmDepthStats {
     size_t poolCapacity = 0, residentPages = 0, pendingPages = 0;
     size_t depthBytesEstimate = 0, tableBytes = 0, chargedBytes = 0;
