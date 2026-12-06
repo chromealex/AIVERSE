@@ -136,6 +136,45 @@ size_t PortableSource::retainSunVsmDiskReference(size_t remainingSceneBytes)noex
     }
     sunVsmDiskReferenceBytes_=bytes;return bytes;
 }
+void PortableSource::collectSunVsmResidencyDemands(const mat4& world,
+        const SunVsmProjection& projection,const SunVsmFrame& frame,
+        std::span<const SunVsmRequest> requests,size_t& remainingTests,
+        size_t& remainingLeaves,size_t& remainingRecords,std::vector<IndexDemand>& out)const{
+    if(!streaming_||!source_||!validFor(*source_)||
+       (sunVsmDiskStream_&&!sunVsmDiskReferenceBytes_)||
+       sunVsmProofSource_!=source_||sunVsmProofAsset_!=asset_||
+       sunVsmProofRevision_!=source_->geometryRevision||
+       !projection.valid()||frame.spaceRevision!=projection.spaceRevision||
+       requests.empty()||source_->bindWorld.size()!=source_->nodes.size())return;
+    try{
+        std::vector<SunVsmBounds> projected;
+        std::vector<SunVsmStrataDemandHit> hits;
+        for(size_t p=0;p<asset_->primitives.size();++p){
+            if(!remainingTests||!remainingLeaves||!remainingRecords)return;
+            const auto& entry=asset_->primitives[p];
+            const auto proof=sunVsmLeafProofs_.find({entry.mesh,entry.primitive});
+            if(proof==sunVsmLeafProofs_.end()||
+               !safePrimitive(*source_,entry.mesh,entry.primitive,entry.material)||
+               (sunVsmDiskStream_&&entry.geometry.indices.empty())||
+               !source_->materials[entry.material].castShadow)continue;
+            const auto& leaves=*proof->second;
+            for(size_t n=0;n<source_->nodes.size();++n){
+                if(source_->nodes[n].mesh!=int(entry.mesh))continue;
+                if(!remainingTests||!remainingRecords||leaves.size()>remainingLeaves)return;
+                remainingLeaves-=leaves.size();
+                if(!sunVsmProjectStrataLeaves(leaves,world*source_->bindWorld[n],projection,projected))continue;
+                if(!sunVsmCollectStrataDemandHits(leaves,projected,requests,frame,
+                    remainingTests,remainingRecords,hits))continue;
+                for(const auto& hit:hits){
+                    if(!remainingRecords)return;
+                    out.push_back({uint32_t(p),hit.node,hit.priority});
+                    --remainingRecords;
+                }
+            }
+        }
+    }catch(...){/* Advisory hints may be omitted; ordinary demand survives. */}
+}
+
 SunVsmStrataBinding PortableSource::sunVsmLeafBinding(const Model& source,uint32_t mesh,uint32_t primitive)const{
     if(!validFor(source)||(sunVsmDiskStream_&&!sunVsmDiskReferenceBytes_)||sidecarSkipped_||!indexBuffer_.valid()||
        sunVsmProofSource_!=&source||sunVsmProofAsset_!=asset_||
