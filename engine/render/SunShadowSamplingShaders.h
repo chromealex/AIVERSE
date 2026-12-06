@@ -59,6 +59,10 @@ VSM_FN float vsmFilterLevel(VSM_U,vec2 q,float d,vec2 gradient,int level,VSM_TEX
     vec4 win=u.windows[level];
     if(VSM_OUTSIDE(floor(q/win.z)-win.xy)||!(d>=0.0&&d<=1.0))return -1.0;
     vec2 center=q/win.w-.5;
+    // Keep absolute texel arithmetic within the float half-texel precision
+    // envelope before converting to signed integer coordinates. Distant
+    // levels outside this envelope retry coarser or use the cascade.
+    if(!VSM_FINITE(center)||abs(center.x)>4194300.0||abs(center.y)>4194300.0)return -1.0;
     ivec2 base=ivec2(floor(center));
     float result=0.0,weight=0.0;
     // A 4x4 footprint spans at most 2x2 pages. Cache translations only
