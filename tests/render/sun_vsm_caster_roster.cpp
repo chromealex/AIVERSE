@@ -152,7 +152,34 @@ void strataPageTree(){
     AIVERSE_TEST_CHECK(!tree.build(leaves,bounds)&&!tree.valid());
     AIVERSE_TEST_CHECK(!tree.select(leaves,bounds,near,selected,visits)&&selected.empty());
 }
+void strataStreamRanges(){
+    auto leaves=std::make_shared<const std::vector<SunVsmStrataLeaf>>(
+        std::vector<SunVsmStrataLeaf>{{0,3,{}},{3,6,{}},{12,3,{}}});
+    auto epoch=std::make_shared<const uint8_t>(0);
+    SunVsmStrataBinding binding;
+    binding.index={2};binding.leaves=leaves;
+    binding.residentRanges=std::make_shared<const std::vector<SunVsmStrataPageRange>>(
+        std::vector<SunVsmStrataPageRange>{{30,3},{100,6},{}});
+    binding.residencyEpoch=epoch;
+    std::vector<SunVsmStrataPageRange> result;
+    const std::array<SunVsmStrataPageRange,1> joined{{{0,9}}},missing{{{12,3}}};
+    AIVERSE_TEST_CHECK(sunVsmResolveStrataRanges(binding,joined,result)&&
+        result.size()==2&&result[0].firstIndex==30&&result[1].firstIndex==100);
+    AIVERSE_TEST_CHECK(!sunVsmResolveStrataRanges(binding,joined,result,1)&&result.empty());
+    AIVERSE_TEST_CHECK(!sunVsmResolveStrataRanges(binding,missing,result)&&result.empty());
+    AIVERSE_TEST_CHECK(sunVsmResolveStrataRanges(binding,{},result)&&result.empty());
+    binding.residentRanges=std::make_shared<const std::vector<SunVsmStrataPageRange>>(
+        std::vector<SunVsmStrataPageRange>{{30,3},{33,6},{200,3}});
+    AIVERSE_TEST_CHECK(sunVsmResolveStrataRanges(binding,joined,result)&&
+        result.size()==1&&result[0].firstIndex==30&&result[0].indexCount==9);
+    epoch.reset();
+    AIVERSE_TEST_CHECK(!binding.valid()&&!sunVsmResolveStrataRanges(binding,joined,result)&&result.empty());
+    binding.residentRanges.reset();binding.firstIndex=17;
+    AIVERSE_TEST_CHECK(sunVsmResolveStrataRanges(binding,joined,result)&&
+        result.size()==1&&result[0].firstIndex==17&&result[0].indexCount==9);
+}
 void run(){
+    strataStreamRanges();
     strataPageTree();
     strataPageLeaves();
     rigidPoseBounds();
