@@ -11,7 +11,7 @@ namespace gpu_query_detail {
 inline constexpr char kPredicate[]=R"S(
 bool validBounds(Bounds b) {
     for(uint k=0u;k<3u;++k)
-        if(!(abs(b.lo[k])<=1e15 && abs(b.hi[k])<=1e15 && b.lo[k]<=b.hi[k]))
+        if(!(abs(b.lo[k])<=1e15f && abs(b.hi[k])<=1e15f && b.lo[k]<=b.hi[k]))
             return false;
     return true;
 }
@@ -23,10 +23,10 @@ bool queryVisible(Bounds b, Params p) {
     }
     for(uint k=0u;k<p.info.z;++k) {
         vec4 n=p.planes[k];
-        float x=n.x*(n.x>=0.0?b.hi.x:b.lo.x);
-        float y=n.y*(n.y>=0.0?b.hi.y:b.lo.y);
-        float z=n.z*(n.z>=0.0?b.hi.z:b.lo.z);
-        float margin=(abs(x)+abs(y)+abs(z)+abs(n.w))*2e-6+1e-6;
+        float x=n.x*(n.x>=0.0f?b.hi.x:b.lo.x);
+        float y=n.y*(n.y>=0.0f?b.hi.y:b.lo.y);
+        float z=n.z*(n.z>=0.0f?b.hi.z:b.lo.z);
+        float margin=(abs(x)+abs(y)+abs(z)+abs(n.w))*2e-6f+1e-6f;
         if(((x+y)+z)+n.w < -margin) return false;
     }
     return true;
@@ -156,10 +156,10 @@ public:
         if(owner_!=&d||!reset_.valid()||!query_.valid()||!supported(d)||
            !validGpuQuery(p)||!d.frameSerial())return false;
         const size_t count=p.info[0];
-        if(!gpu_query_detail::bufferFits(d,b.counters,sizeof(GpuQueryCounters))||
-           b.counters==b.bounds||b.counters==b.indices||b.bounds==b.indices)
+        if(!gpu_query_detail::bufferFits(d,b.counters,sizeof(GpuQueryCounters)))
             return false;
-        if(count && (!gpu_query_detail::bufferFits(d,b.bounds,count*sizeof(GpuBounds))||
+        if(count && (b.counters==b.bounds||b.counters==b.indices||b.bounds==b.indices||
+                     !gpu_query_detail::bufferFits(d,b.bounds,count*sizeof(GpuBounds))||
                      !gpu_query_detail::bufferFits(d,b.indices,count*sizeof(uint32_t))))
             return false;
 
