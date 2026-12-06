@@ -15,9 +15,10 @@ namespace aiverse::lib::process {
 using Time = std::int64_t;
 using Id = std::uint32_t;
 inline constexpr Time maxTime = 366LL * 24 * 60 * 60 * 1000;
-struct Pool { Id id; std::uint32_t capacity; };
+struct CapacityChange { Time at; std::uint32_t capacity; };
+struct Pool { Id id; std::uint32_t capacity; std::vector<CapacityChange> calendar{}; };
 struct Step { Id pool; Time duration; Time jitter = 0; std::vector<Id> additionalPools{}; };
-struct Job { Id id; Time arrival; std::vector<Step> steps; std::vector<Id> retainedPools{}; };
+struct Job { Id id; Time arrival; std::vector<Step> steps; std::vector<Id> retainedPools{}; std::uint32_t priority = 0; };
 struct Scenario { Time horizon; std::vector<Pool> pools; std::vector<Job> jobs; };
 enum class State { queued, inService, completed };
 struct JobResult {
@@ -25,6 +26,7 @@ struct JobResult {
     State state;
     Time observedWait;
     Time completedAt; // -1 if censored by horizon
+    std::uint32_t priority = 0;
     bool operator==(const JobResult&) const = default;
 };
 struct PoolResult {
@@ -32,6 +34,8 @@ struct PoolResult {
     std::uint32_t capacity;
     Time busyTime; // sum over slots, clipped to horizon
     std::uint32_t maxQueue, queuedAtEnd, inServiceAtEnd; // occupied slots, including retained leases
+    Time availableSlotTime = 0, overCapacitySlotTime = 0;
+    std::uint32_t availableAtEnd = 0;
     bool operator==(const PoolResult&) const = default;
 };
 struct Result {
@@ -46,15 +50,25 @@ inline std::size_t validate(const Scenario& s) {
         s.pools.size() > 4096 || s.jobs.size() > 100000)
         throw std::invalid_argument("process scenario limits");
     std::set<Id> pools, jobs;
-    for (const auto& p : s.pools)
-        if (!p.id || !p.capacity || p.capacity > 100000 || !pools.insert(p.id).second)
-            throw std::invalid_argument("invalid or duplicate pool");
     std::size_t work = 0;
+    for (const auto& p : s.pools) {
+        if (!p.id || !p.capacity || p.capacity > 100000 || !pools.insert(p.id).second ||
+            p.calendar.size() > 1024)
+            throw std::invalid_argument("invalid or duplicate pool");
+        Time previous = -1;
+        for (const auto& c : p.calendar) {
+            if (c.at <= previous || c.at < 0 || c.at >= s.horizon || c.capacity > p.capacity)
+                throw std::invalid_argument("invalid capacity calendar");
+            previous = c.at;
+        }
+        work += p.calendar.size();
+        if (work > 1000000) throw std::invalid_argument("process calendar budget");
+    }
     std::set<Id> transient, retained;
     for (const auto& j : s.jobs) {
         if (!j.id || !jobs.insert(j.id).second || j.arrival < 0 ||
             j.arrival >= s.horizon || j.steps.empty() || j.steps.size() > 1024 ||
-            j.retainedPools.size() > 16)
+            j.retainedPools.size() > 16 || j.priority > 100)
             throw std::invalid_argument("invalid or duplicate job");
         std::set<Id> held;
         for (Id id : j.retainedPools) {
@@ -91,7 +105,7 @@ inline Time sampledDuration(const Step& step, std::uint64_t seed, Id job, std::s
 }
 inline Result run(const Scenario& s, std::uint64_t seed = 0) {
     validate(s);
-    using Key = std::tuple<Time, Id, std::size_t>;
+    using Key = std::tuple<std::uint32_t, Time, Id, std::size_t>;
     struct Cursor {
         std::size_t step = 0;
         State state = State::queued;
@@ -115,20 +129,28 @@ inline Result run(const Scenario& s, std::uint64_t seed = 0) {
     };
     std::priority_queue<Event, std::vector<Event>, decltype(later)> events(later);
     std::map<Id, PoolState> pools;
-    for (const auto& p : s.pools)
-        pools.emplace(p.id, PoolState{PoolResult{p.id, p.capacity, 0, 0, 0, 0}, 0, {}});
+    std::map<Time, std::vector<std::pair<Id,std::uint32_t>>> calendar;
+    for (const auto& p : s.pools) {
+        pools.emplace(p.id, PoolState{PoolResult{p.id, p.capacity, 0, 0, 0, 0, 0, 0, p.capacity}, 0, {}});
+        for (const auto& c : p.calendar) calendar[c.at].emplace_back(p.id,c.capacity);
+    }
     std::vector<Cursor> cursors(s.jobs.size());
     std::set<Key> candidates;
     std::set<Id> touched;
     auto available = [](const PoolState& p) {
-        return p.metrics.inServiceAtEnd < p.metrics.capacity;
+        return p.metrics.inServiceAtEnd < p.metrics.availableAtEnd;
     };
     auto offer = [&](Id id) {
         auto& p = pools.at(id);
         if (available(p) && !p.waiting.empty()) candidates.insert(*p.waiting.begin());
     };
     auto account = [](PoolState& p, Time now) {
-        p.metrics.busyTime += (now - p.lastChange) * p.metrics.inServiceAtEnd;
+        const auto dt = now - p.lastChange;
+        auto& m = p.metrics;
+        m.busyTime += dt * m.inServiceAtEnd;
+        m.availableSlotTime += dt * m.availableAtEnd;
+        if (m.inServiceAtEnd > m.availableAtEnd)
+            m.overCapacitySlotTime += dt * (m.inServiceAtEnd - m.availableAtEnd);
         p.lastChange = now;
     };
     auto release = [&](Id id, Time now) {
@@ -140,8 +162,22 @@ inline Result run(const Scenario& s, std::uint64_t seed = 0) {
     for (std::size_t i = 0; i < s.jobs.size(); ++i)
         events.push(Event{s.jobs[i].arrival, true, s.jobs[i].id, i});
     std::size_t attempts = 0;
-    while (!events.empty() && events.top().at <= s.horizon) {
-        const Time now = events.top().at;
+    while (!events.empty() || !calendar.empty()) {
+        const Time nextEvent = events.empty() ? s.horizon + 1 : events.top().at;
+        const Time nextCalendar = calendar.empty() ? s.horizon + 1 : calendar.begin()->first;
+        const Time now = std::min(nextEvent,nextCalendar);
+        if (now > s.horizon) break;
+        // Calendar changes are effective before dispatch at this timestamp.
+        // Running work is never interrupted: excess occupancy becomes over-capacity time.
+        if (nextCalendar == now) {
+            for (const auto& [id,capacity] : calendar.begin()->second) {
+                auto& p = pools.at(id);
+                account(p, now);
+                p.metrics.availableAtEnd = capacity;
+                offer(id);
+            }
+            calendar.erase(calendar.begin());
+        }
         // Release all completions and enqueue arrivals before any dispatch.
         while (!events.empty() && events.top().at == now) {
             const Event e = events.top();
@@ -170,16 +206,16 @@ inline Result run(const Scenario& s, std::uint64_t seed = 0) {
                 ++pools.at(id).metrics.queuedAtEnd;
                 touched.insert(id);
             }
-            candidates.emplace(now, job.id, e.index);
+            candidates.emplace(100 - job.priority, now, job.id, e.index);
         }
-        // Oldest eligible request wins (queue time, then stable ID). A blocked
+        // Highest priority eligible request wins, then queue time and stable ID. A blocked
         // request is indexed by one unavailable pool; release wakes its head.
         // No partial acquisition. A blocked request cannot idle unrelated pools.
         while (now < s.horizon && !candidates.empty()) {
             if (++attempts > 20000000) throw std::invalid_argument("process dispatch budget");
             const auto key = *candidates.begin();
             candidates.erase(candidates.begin());
-            const auto i = std::get<2>(key);
+            const auto i = std::get<3>(key);
             auto& c = cursors[i];
             const auto& job = s.jobs[i];
             if (c.blocked) {
@@ -222,7 +258,7 @@ inline Result run(const Scenario& s, std::uint64_t seed = 0) {
         else if (c.state == State::inService) ++out.inService;
         else ++out.completed;
         waitSum += c.wait;
-        out.jobs.push_back({s.jobs[i].id, c.state, c.wait, c.completedAt});
+        out.jobs.push_back({s.jobs[i].id, c.state, c.wait, c.completedAt, s.jobs[i].priority});
     }
     if (!s.jobs.empty()) out.meanObservedWait = waitSum / Time(s.jobs.size());
     std::sort(out.jobs.begin(), out.jobs.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
