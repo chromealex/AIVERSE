@@ -19,6 +19,7 @@ namespace strata { struct ModelAsset; struct CookRecord; struct PortableCompactB
     struct RenderCandidate; enum class RenderPass : uint8_t; }
 class Renderer3D;
 class LumaMixedCasterRoster;
+class SunVsmEnvelopeBuilder;
 // Static presentation geometry, never collision or simulation objects. HLOD proxies merge
 // compatible materials and use bounded-error cluster simplification. Sources stay available.
 class GeometryScene {
@@ -204,6 +205,10 @@ public:
     // Exact one-primitive resident sources for generated immutable geometry.
     // Read-only proof; no STRATA/HLOD/proxy or dropped-model substitution.
     bool completeRigidAoSources(size_t expected)const;
+    // Exact resident original model owners only; no HLOD, surface proxies,
+    // STRATA or cluster substitutions. Caller supplies complete other domains
+    // and source lifetime/revision proof. No draws or allocations here.
+    bool appendSunVsmResidentBounds(SunVsmEnvelopeBuilder& envelope,size_t expectedInstances)const;
     void setRuntimeOptions(bool hlod,bool geometry,bool surfaces,bool cache) { hlod_=hlod;geometryEnabled_=geometry;surfacesEnabled_=surfaces;cacheEnabled_=cache; }
     // Opt-in staging only: prepare auxiliary CPU Strata assets at load time,
     // but keep the existing GeometryScene/Renderer3D draw path authoritative.
