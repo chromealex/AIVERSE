@@ -73,6 +73,10 @@ inline std::string metalLookup(bool diagnostics=false){
         const auto count=R"(atomic_fetch_add_explicit(reinterpret_cast<device atomic_uint*>(words+counterWord)+)";
         auto hit=[&](int i){return std::string(count)+std::to_string(i)+",1u,memory_order_relaxed);";};
         if(!replaceOnce(result,"if(light.settings.z<=.5)return 1.0;","if(light.settings.z<=.5){"+hit(3)+"return 1.0;}")||
+           !replaceOnce(result,"head.w!=48u+32u*head.y)return -1.0;",
+              "head.w!=48u+32u*head.y){"+hit(5)+"return -1.0;}")||
+           !replaceOnce(result,"route.z!=id||route.w!=light.identity.z)return -1.0;",
+              "route.z!=id||route.w!=light.identity.z){"+hit(5)+"return -1.0;}")||
            !replaceOnce(result,"if(route.x==4u)return 1.0;","if(route.x==4u){"+hit(3)+"return 1.0;}")||
            !replaceOnce(result,"(identity.z==0u&&identity.w==0u))return -1.0;",
               "(identity.z==0u&&identity.w==0u)){"+hit(2)+"return -1.0;}")||
@@ -100,6 +104,10 @@ layout(set=0,binding=10) uniform sampler2DArray lumaVsmTable;
     if(diagnostics){
         if(!replaceOnce(result,"uint wordBase,uint sourceCount,","uint wordBase,uint counterWord,uint sourceCount,"))return {};
         if(!replaceOnce(result,"if(light.settings.z<=.5)return 1.0;","if(light.settings.z<=.5){atomicAdd(cellData[counterWord].w,1u);return 1.0;}")||
+           !replaceOnce(result,"head.w!=48u+32u*head.y)return -1.0;",
+              "head.w!=48u+32u*head.y){atomicAdd(cellData[counterWord+1u].y,1u);return -1.0;}")||
+           !replaceOnce(result,"route.z!=id||route.w!=light.identity.z)return -1.0;",
+              "route.z!=id||route.w!=light.identity.z){atomicAdd(cellData[counterWord+1u].y,1u);return -1.0;}")||
            !replaceOnce(result,"if(route.x==4u)return 1.0;","if(route.x==4u){atomicAdd(cellData[counterWord].w,1u);return 1.0;}")||
            !replaceOnce(result,"(identity.z==0u&&identity.w==0u))return -1.0;",
              "(identity.z==0u&&identity.w==0u)){atomicAdd(cellData[counterWord].z,1u);return -1.0;}")||
