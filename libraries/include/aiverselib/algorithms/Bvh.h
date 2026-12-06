@@ -3,13 +3,16 @@
 #include <span>
 #include <limits>
 namespace aiverse::lib::algorithms {
+template<std::size_t N,class Id>
+struct BvhEntry {Id id;typename SpatialGrid<N,Id>::Bounds bounds;};
+
 template<std::size_t N,class Id=uint64_t,std::size_t Width=2> class Bvh {
     static_assert(N>0&&(Width==2||Width==4||Width==8));
 public:
     using Grid=SpatialGrid<N,Id>;
     using Bounds=typename Grid::Bounds;
     using Point=typename Grid::Point;
-    struct Entry {Id id;Bounds bounds;};
+    using Entry=BvhEntry<N,Id>;
 private:
     struct Node {
         Bounds bounds;
@@ -139,4 +142,6 @@ public:
 };
 template<class Id=uint64_t> using Bvh2D=Bvh<2,Id>;
 template<class Id=uint64_t> using Bvh3D=Bvh<3,Id>;
+template<std::size_t N,class Id=uint64_t> using Bvh4=Bvh<N,Id,4>;
+template<std::size_t N,class Id=uint64_t> using Bvh8=Bvh<N,Id,8>;
 }
