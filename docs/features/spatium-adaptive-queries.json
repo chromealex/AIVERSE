@@ -49,7 +49,12 @@
     "engine/spatial/GpuMortonMaintenanceTypes.h",
     "tests/libraries/spatium_morton_maintenance.cpp",
     "tests/render/spatium_gpu_maintenance_fixture.h",
-    "docs/agent-handoffs/spatium-stage08-maintenance.md"
+    "docs/agent-handoffs/spatium-stage08-maintenance.md",
+    "engine/spatial/TemporalVisibilityTypes.h",
+    "engine/spatial/GpuTemporalVisibility.h",
+    "tests/libraries/spatium_temporal_visibility.cpp",
+    "tests/render/spatium_gpu_temporal_fixture.h",
+    "docs/agent-handoffs/spatium-stage09-temporal.md"
   ],
   "traits": {
     "editable": false,
@@ -69,7 +74,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "CPU facade, sparse updates, multi-resolution hash, BVH2/4/8 and compact float presentation traversal; GPU flat, grid, wide/quantized wide traversal, Morton BVH8 construction, topology-stable refit, dirty-only leaf/ancestor mutation and native GPU compact encoding authored. Sparse indirect scheduling, adaptive rebuild, radix sort/LBVH, dirty-root compression, temporal cache, routing calibration and engine-wide migration pending.",
+      "note": "CPU facade, sparse updates, multi-resolution hash, BVH2/4/8 and compact float presentation traversal; GPU flat, grid, wide/quantized wide traversal, Morton BVH8 construction, topology-stable refit, dirty-only leaf/ancestor mutation and native GPU compact encoding authored. Sparse indirect scheduling, adaptive rebuild, radix sort/LBVH, dirty-root compression, temporal cache, routing calibration and engine-wide migration pending. Stage 9: exact revision-keyed CPU/GPU visibility cache with per-object version refresh and conservative invalidation.",
       "evidence": []
     },
     "architecture": {
