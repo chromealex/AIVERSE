@@ -271,6 +271,7 @@ public:
     void begin(){roster_.begin();stats_={};binding_={};}
     void suspend(){roster_.suspend();stats_={};binding_={};splitBudgetHistory_=false;}
     SunVsmCasterRoster& roster(){return roster_;}
+    const SunVsmCasterRoster& roster()const{return roster_;}
     const SunVsmCasterPageStats& stats()const{return stats_;}
     bool update(gfx::Device& d,const SunVsmProjection& p,const SunVsmFrame& f,
                 const SunVsmWorldBounds& envelope,std::span<const SunVsmRequest> requests,
