@@ -1,0 +1,30 @@
+# Virtual Shadow Maps + LumaWeave integration plan
+
+Owner direction, 2026-12-07. Branch feature/virtual-sun-shadow-maps, starting at 9398b1ea. This plan supersedes the local-light-only integration sequence; continue existing directional VSM, STRATA and deformable caster work. All stages must leave a handoff, update feature evidence, and distinguish implemented source from actual native acceptance.
+
+## Architecture and invariants
+
+- One shadow visibility contract for directional, spot, point and later area providers. Lighting evaluation, BRDF, light importance and HDR composition remain with their current owner. VSM supplies visibility, not radiance.
+- LumaWeave remains authoritative for its own direct lights, including 64-bit keys and particle namespaces. Never enqueue Luma-owned lights into LightSystem to obtain a shadow map. Do not truncate IDs or conflate legacy and Luma ownership.
+- Modes Auto, VirtualShadowMaps, RayTraced, Hybrid, Off. Default is Auto with unchanged legacy ray behavior until a certified provider is admitted. VirtualShadowMaps and Hybrid request VSM preferentially, but unavailable/stale/incomplete maps must use an existing correct ray/conventional fallback; absent fallback is an explicit unavailable result. Off is the only explicit unshadowed override (existing castsShadows=false remains authoritative).
+- Spot/point supported by local VSM; sphere/tube retain existing representative-point ray shadows. Area VSM and soft area shadows are separate research and implementation, not implied by point PCF.
+- Preserve exact source lifetime, world and geometry revision, frame fence, projection and map identity. All positive-weight filter taps must resolve before accepting visibility; no lit default on a page miss. No combining VSM and ray visibility twice for the same direct contribution.
+- GI remains independent: no camera-local VSM reuse for offscreen probe rays or indirect transport without a separate completeness contract. RT reflections also keep their current independent visibility until separately qualified.
+- Existing RHI resource budgets and fences own all GPU allocations, shared between providers. No second atlas per light. Primary-view feedback is approximate discovery only.
+
+## Implementation stages
+
+40. Shared ShadowVisibilityProvider CPU policy, explicit source modes/lifetime; generic 64-bit shadow registry with legacy and Luma adapters; Luma CPU exact/importance reference consumes fractional visibility once and preserves BVH fallback. No GPU ABI change until native transport implemented.
+41. Shared certified caster roster/local atlas runtime, directional + local page job and allocation arbitration, stable per-view banks, local receiver feedback and frame bindings; reuse scene/STRATA sources, no second submission.
+42. Publish bounded GPU shadow sidecar keyed by exact Luma source ordinal and 64-bit identity, source revision, world/caster revision and current fence; Metal/Vulkan resource layout, lifetime and history invalidation. Do not change existing 80-byte light ABI until all consumers agree.
+43. Luma Metal and Vulkan direct kernels (diffuse, PBR, Exact and sampled) evaluate VSM visibility when qualified, otherwise existing BVH ray. Keep ray-only Exact default unless explicitly opted in; verify no loss of energy or stale history. Add backend counters for map hits, misses, ray fallback and unavailability.
+44. Renderer3D/legacy local-light consumer and LumaHost/RenderLightingRuntime plumbing; authoring settings and Studio/MCP. No ownership conflict with static grid or Luma post-process. Legacy default unchanged. Native Metal/Vulkan A/B image tests, page miss/moving light/geometry/ID reuse tests.
+45. Multiple banks and global budget, feedback prioritization, STRATA local page culling, deformable/alpha/wind parity, stress with 1024 legacy and 4096 Luma sources. Measure GPU/CPU time and VRAM, not assumed speedup.
+46. Area-light policy, quality governor, docs/skill catalog, complete QA on native devices and merge only after owner acceptance.
+
+## Acceptance
+
+- Shared CPU oracle tests: fractional visibility, exact and importance-weighted accumulation, 64-bit key isolation, explicit unavailable result, stale snapshots, ray fallback, Off and castsShadows=false, area routing.
+- Native: actual D32 depth, page table, shader visibility and HDR color readbacks; compare VSM/ray hard-shadow regions and PCF edges separately, missing taps must trace or use qualified conventional shadow. Preserve static cache when dynamic casters move.
+- No additional direct light when changing shadow provider. GI and reflection transport remain unchanged unless separately tested. All previous VSM/lighting/Luma/STRATA tests must pass.
+- Report native compile/test status honestly; no performance or visual parity claims before measurements.
