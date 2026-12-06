@@ -1656,7 +1656,10 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
             record.indexCount=prim.indexCount;record.baseVertex=m->gpuBaseVertex;
             record.geometryRevision=m->geometryRevision;record.materialRevision=m->materialRevision;
             record.sourceGeneration=d.sunVsmSourceGeneration;
-            if(predeformed)record.vertexStreamRevision=d.sunVsmVertexStreamRevision;
+            if(predeformed){
+                record.vertexStreamRevision=d.sunVsmVertexStreamRevision;
+                record.vertexStreamCount=d.vertexOverrideCount;
+            }
             record.instance=d.persistentId;record.node=uint32_t(n);record.primitive=uint32_t(i);
             record.layout=SunVsmCasterLayout::Model;record.doubleSided=mat.doubleSided;
             record.staticCaster=d.sunVsmStaticCaster||(d.flags&kDrawStatic)!=0;
