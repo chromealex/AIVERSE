@@ -267,6 +267,19 @@ public:
         return producer_.confirmExternalCompletion(serial,success);
     }
 
+    // Called after the renderer's local atlas raster, outside encoders.
+    // Upload is opt-in via the matching geometry certificate in the caster
+    // request. No effect on lighting until a native variant consumes it.
+    void acceptLocalVsmShadowPacket(Renderer3D& renderer) override{
+        producer_.revokeVirtualShadowPacket();
+        if(!enabled_||!ready()||!sourcesPublished_||!geometryPublished_||!rtPacket_||
+           legacy_.count()!=0||(legacy_.staticPointLightsActive()&&!composeWithStaticGrid_))return;
+        LumaVsmGpuPacket packet;
+        if(renderer.buildLumaVsmGpuPacket(*rtPacket_,producer_.geometryRevision(),packet))
+            producer_.stageVirtualShadowPacket(packet);
+    }
+    LumaVsmGpuBinding localVsmGpuBinding()const{return producer_.virtualShadowBinding();}
+
     bool publishSources(const LumaWeaveRegistry& sources,
                         const LumaWeaveClusters& clusters) {
         if(!ready())return false;
