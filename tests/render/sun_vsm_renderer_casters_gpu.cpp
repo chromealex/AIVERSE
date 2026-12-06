@@ -103,12 +103,12 @@ struct Fixture {
     }
     SunVsmCasterPageStats frame(float x,bool remove=false,bool unsupported=false,
                                  bool lighting=true,bool readColour=false,uint64_t alphaEpoch=0,
-                                 bool readAtlas=false,bool split=false){
+                                 bool readAtlas=false,bool split=false,int pageJobs=kSunVsmMaxPageJobs){
         AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
         struct End {gfx::Device& d;~End(){d.endFrame();}} end{gpu};
         renderer.beginScene(camera,W,H);
-        if(lighting)AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(1,alphaEpoch,split));
-        else AIVERSE_TEST_CHECK(renderer.requestSunVsmCasterPages(1,alphaEpoch,split));
+        if(lighting)AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(1,alphaEpoch,split,pageJobs));
+        else AIVERSE_TEST_CHECK(renderer.requestSunVsmCasterPages(1,alphaEpoch,split,pageJobs));
         renderer.drawMesh(floor,{}, {.7f,.7f,.7f,1},kDrawNoCastShadow);
         ModelDraw fixed;fixed.model=model.get();fixed.world=mat4::translate({-1,0,0});
         fixed.persistentId=1;fixed.flags=kDrawStatic;
@@ -237,6 +237,30 @@ struct Fixture {
         upload.rowPitchBytes=16;upload.data=pixels.data();
         AIVERSE_TEST_CHECK(gpu.updateTextureRegion(maskTexture,upload));
     }
+    void budgetPolicy(bool split){
+        if(split&&gpu.maxFragmentTextureSlots()<=kSunVsmDynamicTableSlot)return;
+        settle(2,false,false,0,split);
+        const auto frozen=frame(3,false,false,true,false,0,false,split,0);complete();
+        AIVERSE_TEST_CHECK(frozen.roster.complete&&!frozen.roster.fullInvalidation&&
+            frozen.roster.dirtyRegions>0&&frozen.totalPageBudget==0&&
+            frozen.depth.jobsScheduled==0&&frozen.dynamicDepth.jobsScheduled==0);
+        const auto& dirty=split?frozen.dynamicDepth:frozen.depth;
+        AIVERSE_TEST_CHECK(dirty.requestMisses>0&&dirty.pagesRendered==0);
+        size_t jobs=0;
+        for(int i=0;i<4;++i){
+            const auto limited=frame(3,false,false,true,false,0,false,split,8);complete();
+            AIVERSE_TEST_CHECK(limited.roster.complete&&limited.totalPageBudget==8&&
+                limited.depth.jobsScheduled+limited.dynamicDepth.jobsScheduled<=8&&
+                limited.depth.pagesFailed==0&&limited.dynamicDepth.pagesFailed==0);
+            jobs+=limited.depth.jobsScheduled+limited.dynamicDepth.jobsScheduled;
+        }
+        AIVERSE_TEST_CHECK(jobs>0);
+        const auto recovered=settle(3,false,false,0,split);
+        AIVERSE_TEST_CHECK(recovered.totalPageBudget==kSunVsmReferencePageBudget&&recovered.sampleBindingReady);
+        settle(2,false,false,0,false);
+        std::printf("PASS VSM page cap: %s zero-budget invalidation, 8-job cap and recovery\n",
+            split?"split":"combined");
+    }
     void splitCache(){
         if(gpu.maxFragmentTextureSlots()<=kSunVsmDynamicTableSlot){
             AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
@@ -354,6 +378,7 @@ struct Fixture {
         const auto recovered=settle(2);
         AIVERSE_TEST_CHECK(recovered.roster.complete&&recovered.sampleBindingReady);
         splitCache();
+        budgetPolicy(false);budgetPolicy(true);
         std::printf("PASS Renderer3D VSM caster pages %s: static=%zu, moved=%zu, removed=%zu, resident=%zu\n",
             gpu.info().name.c_str(),stable.roster.staticCasters,moved.roster.dirtyRegions,
             removed.roster.dirtyRegions,recovered.depth.residentPages);
