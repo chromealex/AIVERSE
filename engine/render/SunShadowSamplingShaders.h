@@ -56,6 +56,12 @@ VSM_FN vec2 vsmReceiverGradient(VSM_U,vec3 normal){
     return gradient;
 }
 VSM_FN float vsmFilterLevel(VSM_U,vec2 q,float d,vec2 gradient,int level,VSM_FILTER_TEXTURES){
+    // A mismatched frame packet must never sample only half a split shadow.
+#if defined(VSM_SPLIT_LAYER)
+    if(u.source.w!=1.0)return -1.0;
+#else
+    if(u.source.w!=0.0)return -1.0;
+#endif
     vec4 win=u.windows[level];
     if(VSM_OUTSIDE(floor(q/win.z)-win.xy)||!(d>=0.0&&d<=1.0))return -1.0;
     vec2 center=q/win.w-.5;
@@ -95,17 +101,15 @@ VSM_FN float vsmFilterLevel(VSM_U,vec2 q,float d,vec2 gradient,int level,VSM_FIL
         float z=vsmStoredDepth(u,local-offset*128,slot,atlas,table);
         if(z<0.0)return -1.0;
 #if defined(VSM_SPLIT_LAYER)
-        if(u.source.w>.5){
-            int ds=dynamicSlots[key];
-            if(ds==-2){
-                ds=vsmPageSlot(u,origin+offset,level,dynamicAtlas,dynamicTable);
-                if(ds<0)return -1.0;
-                dynamicSlots[key]=ds;
-            }
-            float dz=vsmStoredDepth(u,local-offset*128,ds,dynamicAtlas,dynamicTable);
-            if(dz<0.0)return -1.0;
-            z=min(z,dz); // union before comparison and PCF, never after
+        int ds=dynamicSlots[key];
+        if(ds==-2){
+            ds=vsmPageSlot(u,origin+offset,level,dynamicAtlas,dynamicTable);
+            if(ds<0)return -1.0;
+            dynamicSlots[key]=ds;
         }
+        float dz=vsmStoredDepth(u,local-offset*128,ds,dynamicAtlas,dynamicTable);
+        if(dz<0.0)return -1.0;
+        z=min(z,dz); // union before comparison and PCF, never after
 #endif
         float compare=d+dot(gradient,delta*win.w);
         result+=step(compare,z)*a;weight+=a;
