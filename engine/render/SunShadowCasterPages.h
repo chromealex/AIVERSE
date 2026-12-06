@@ -36,6 +36,13 @@ struct SunVsmCasterDraw {
     uint32_t node=0,primitive=0;
     SunVsmCasterLayout layout=SunVsmCasterLayout::Mesh;
     bool doubleSided=false,staticCaster=false;
+    // Explicit host-certified coverage generation; zero means ordinary opaque.
+    // Handles are borrowed only during this submission; previous records
+    // retain identity for invalidation, never for GPU access.
+    uint64_t alphaEpoch=0;
+    gfx::TextureHandle alphaBase{},alphaCoverage{};
+    gfx::PipelineHandle alphaPipeline{};
+    std::array<float,40> alphaU2{};
     // Keep by-value state only, including for previous snapshots. Never
     // retain pointers into Model, material overrides or frame pose arrays.
     std::array<float,16> world{};
@@ -50,7 +57,8 @@ struct SunVsmCasterDraw {
     auto key()const {
         return std::tie(vertex.id,index.id,firstIndex,indexCount,baseVertex,
             geometryRevision,materialRevision,instance,node,primitive,layout,
-            doubleSided,staticCaster,world,worldBox);
+            doubleSided,staticCaster,alphaEpoch,alphaBase.id,alphaCoverage.id,
+            alphaU2,world,worldBox);
     }
     bool operator<(const SunVsmCasterDraw& b)const{return key()<b.key();}
     bool valid()const {
@@ -58,6 +66,10 @@ struct SunVsmCasterDraw {
            uint64_t(firstIndex)+indexCount>std::numeric_limits<uint32_t>::max()||
            baseVertex>uint32_t(std::numeric_limits<int32_t>::max())||
            !geometryRevision||!materialRevision||!bounds().valid())return false;
+        if(alphaEpoch){
+            if(layout!=SunVsmCasterLayout::Model||!alphaBase.valid()||!alphaPipeline.valid())return false;
+            for(float x:alphaU2)if(!std::isfinite(x))return false;
+        }else if(alphaBase.valid()||alphaCoverage.valid()||alphaPipeline.valid())return false;
         for(float x:world)if(!std::isfinite(x))return false;
         return world[3]==0&&world[7]==0&&world[11]==0&&world[15]==1;
     }
