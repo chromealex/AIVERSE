@@ -212,8 +212,10 @@ void localSharedPool(){
             table.entry(next.x,next.y,next.layer)[3]==255,"no cross-light table alias");
     // Layer reuse after deletion must distinguish a recycled ECS identity.
     auto recycled=replacement;recycled.maps[1].lifetime=2;
-    require(cache.setFrame(recycled)&&!cache.resolve(b).valid()&&cache.resolve(next).valid(),
-            "light lifetime is part of cache identity");
+    require(!recycled.valid(),"mixed lifetime cube rejected");
+    recycled.maps[2].lifetime=2;
+    require(cache.setFrame(recycled)&&!cache.resolve(b).valid()&&!cache.resolve(next).valid(),
+            "light lifetime is part of every face cache identity");
 }
 void localProjection(){
     const VirtualShadowMapIdentity id{1,1,1,VirtualShadowLightKind::Spot,0};
