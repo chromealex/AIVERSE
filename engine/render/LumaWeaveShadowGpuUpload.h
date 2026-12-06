@@ -13,6 +13,7 @@ struct LumaVsmGpuBinding {
     uint64_t clusterGeneration=0;
     uint32_t sourceCount=0,mapCount=0;
     size_t bytes=0;
+    uint32_t wordBase=0; // 16-byte word offset; Vulkan combined CSR prefix
     bool valid()const{return sidecar.valid()&&atlas.valid()&&table.valid()&&stamp.valid()&&
         clusterGeneration&&sourceCount&&mapCount&&bytes<=kLumaVsmMaxPacketBytes;}
 };
@@ -23,7 +24,7 @@ public:
     LumaVsmGpuUpload(const LumaVsmGpuUpload&)=delete;
     LumaVsmGpuUpload& operator=(const LumaVsmGpuUpload&)=delete;
     bool publish(gfx::Device& d,const LumaVsmGpuPacket& packet,
-                 const LumaGpuInputPacket& sources,uint64_t geometry){
+                 const LumaGpuInputPacket& sources,uint64_t geometry,bool combineVulkanCsr=false){
         current_={};
         const auto fence=d.gpuSubmissionFence();
         if((device_&&device_!=&d)||!fence||fence<=lastFence_||
@@ -43,6 +44,25 @@ public:
         std::vector<uint8_t> data;
         try{data=packet.serialize();}catch(...){return false;}
         if(data.empty())return false;
+        const size_t sidecarBytes=data.size();
+        uint32_t wordBase=0;
+        if(combineVulkanCsr){
+            if(d.info().backend!=gfx::Backend::Vulkan||
+               sources.cells.empty()||sources.cells.size()>LumaWeaveClusters::kMaxCells||
+               sources.candidateIndices.size()>(1u<<20))return false;
+            const size_t cells=sources.cells.size()*sizeof(LumaGpuClusterEntry);
+            const size_t refs=sources.candidateIndices.size()*sizeof(uint32_t);
+            const size_t prefix=cells+(refs+15)/16*16;
+            if(prefix/16>=1u<<24)return false; // exact float word offset in unused prevEye.x
+            wordBase=uint32_t(prefix/16);
+            try{
+                std::vector<uint8_t> combined(prefix+data.size(),0);
+                std::memcpy(combined.data(),sources.cells.data(),cells);
+                if(refs)std::memcpy(combined.data()+cells,sources.candidateIndices.data(),refs);
+                std::memcpy(combined.data()+prefix,data.data(),data.size());
+                data.swap(combined);
+            }catch(...){return false;}
+        }
         if(!budget_)budget_=d.acquireGpuAllocationBudget();
         if(!budget_||!budget_->reserve(data.size()))return false;
         device_=&d;
@@ -57,7 +77,7 @@ public:
         gfx::BufferInfo info{};
         if(!d.bufferInfo(handle,info)||info.logicalBytes<data.size()||!info.computeStorageBindable)return false;
         current_={handle,packet.binding.atlas,packet.binding.table,packet.stamp,
-            packet.clusterGeneration,uint32_t(packet.sources.size()),uint32_t(packet.maps.size()),data.size()};
+            packet.clusterGeneration,uint32_t(packet.sources.size()),uint32_t(packet.maps.size()),sidecarBytes,wordBase};
         return true;
     }
     void revoke(){current_={};}
