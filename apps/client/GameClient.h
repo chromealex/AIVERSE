@@ -45,6 +45,7 @@
 #include "engine/markup/MarkupOpaqueCapture.h"
 #include "engine/markup/MarkupRepro.h"
 #include "engine/markup/MarkupPerf.h"
+#include "engine/markup/MarkupUiCoverage.h"
 #include "engine/livepatch/MaterialPatch.h"
 #include "engine/livepatch/TextureAuto.h"
 #include "engine/livepatch/ShaderGraphPatch.h"
@@ -247,9 +248,12 @@ public:
                                                        std::string& why);
     std::string livePatchMaterialContext(const markup::Annotation&,const markup::SceneContext*) const;
     void requestMarkupContext(std::uint64_t epoch) {
-        markupContextRequested_=true;markupContextEpoch_=epoch;markupContext_.reset();
+        markupContextRequested_=true;markupContextEpoch_=epoch;markupContext_.reset();markupUiCoverage_.reset();
     }
     markup::OpaqueMetadataReadback::Ptr takeMarkupOpaqueCapture();
+    std::optional<markup::UiCoverage> takeMarkupUiCoverage() {
+        auto value=std::move(markupUiCoverage_);markupUiCoverage_.reset();return value;
+    }
     // MARKUP repro bundle (Debug): the marked frame and a replay MatchFile
     // ending exactly there, written with the existing MatchFiles owner.
     std::optional<markup::ReproPoint> markupReproPoint();
@@ -305,6 +309,7 @@ private:
     bool markupContextRequested_=false;
     std::uint64_t markupContextEpoch_=0;
     std::optional<markup::SceneContext> markupContext_;
+    std::optional<markup::UiCoverage> markupUiCoverage_;
     void captureMarkupContext(const render::Camera& camera,std::uint64_t serial,float width,float height);
 #endif
     bool hostPaused_ = false;
