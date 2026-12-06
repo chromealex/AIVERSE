@@ -280,3 +280,7 @@ At `c51d99acb0c206a7cda6665ccad08ac349ac94b6`, extend `sun_vsm_caster_roster` an
 ### Virtual sun shadow maps — stage 11 (2026-12-06)
 
 At `cd3547b69bac11ae063f0e870431a9e82f942a34`, extend `sun_vsm_caster_roster`, `sun_vsm_sampling`, `sun_shadow_slope_glsl`, and `sun_vsm_renderer_casters_metal/vulkan` with split-domain invalidation, per-tap depth union, current-fence pairing, independent native receiver variants, move/remove, refusal, mode switch and RGBA8 parity. Build/CTest and native acceptance **NOT RUN**. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-11.md`.
+
+### Virtual sun shadow maps — stage 12 (2026-12-06)
+
+At `defd91122e7542b7faeb1a226267cb7841693891`, extend `sun_vsm_receiver_feedback`, `sun_vsm_caster_roster`, `sun_shadow_slope_glsl` and `sun_vsm_renderer_casters_metal/vulkan` with reduced feedback grid, phase/halo/expiry/clip-frame tests, feedback GLSL compile fixture and split page job redistribution. Repository build/CTest and native acceptance **NOT RUN**. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-12.md`.
