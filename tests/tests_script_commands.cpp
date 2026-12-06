@@ -1684,6 +1684,29 @@ TEST(road_and_shore_kits_are_generated_only_for_a_network) {
     CHECK(shores.pendingGpuRetirements()==0);
 }
 
+TEST(road_kit_is_generated_for_a_ghost_without_a_network) {
+    // The road tool's ghost (RoadView::Ghost) draws with the kit on a map
+    // that has no roadNetwork yet: the frame prepare path must build it.
+    fogfaulttest::Device dev;
+    const render::FileReader missing=[](const std::string&,std::string&){return false;};
+    const auto flat=[](float,float){return 0.0f;};
+    roads::RoadView roads;
+    roads.init(dev,Json(),missing);
+    roads.setMap(Json::parse(R"({"name":"bare"})"));
+    roads.commitRebuild(roads.prepareRebuild(dev,flat,true));
+    CHECK(roads.ownedGpuMemoryStats().textures==0);
+    roads::RoadView::Ghost ghost;
+    ghost.on=true;
+    ghost.net=oneAsphaltRoad(roads);
+    roads.setGhost(ghost);
+    auto candidate=roads.prepareRebuild(dev,flat);
+    CHECK(candidate!=nullptr);
+    CHECK(roads.ownedGpuMemoryStats().textures>0);
+    roads.commitRebuild(std::move(candidate));
+    roads.shutdown(dev);
+    CHECK(roads.pendingGpuRetirements()==0);
+}
+
 TEST(road_and_shore_staged_reload_preserves_cpu_runtime_settings) {
     roads::RoadView roads,stagedRoads;
     game::GameShoreView shores,stagedShores;
