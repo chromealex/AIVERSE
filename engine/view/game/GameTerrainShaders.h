@@ -631,7 +631,6 @@ fragment float4 fs_main(VOut in [[stage_in]], constant TU0& u [[buffer(1)]], con
             n = planarNormal(n, normalize(tn));
         }
 #endif
-)" R"(
 
 #if TERRAIN_TIER >= 2
         if(u.pbr.x>0.5 && u.pbr.w>0.5) {
