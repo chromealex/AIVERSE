@@ -10,6 +10,8 @@
     "apps/renderbench/Bench.h",
     "apps/studio-native/StudioFpsLightingDocument.h",
     "apps/studio-native/StudioLightingValidation.h",
+    "apps/studio-native/tests/StudioFpsLightingDocumentTests.cpp",
+    "apps/studio-native/tests/StudioLightingValidationTests.cpp",
     "apps/studio-web/src/panels/LightingPanel.tsx",
     "apps/studio-web/src/panels/lightingSchema.ts",
     "apps/studio-web/src/types.ts",
@@ -59,6 +61,7 @@
     "engine/render/SunShadowSamplingShaders.h",
     "engine/render/SunShadowSelectionShaders.h",
     "skills/visuals/aiverse-lighting/SKILL.md",
+    "tests/editor/scene_entity_mcp.py",
     "tests/render/sun_shadow_cascade_settings.cpp",
     "tests/render/sun_shadow_slope_glsl_test.cpp",
     "tests/render/sun_vsm_caster_roster.cpp",
@@ -79,7 +82,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stages 1-8 source: stable clipmaps, atlas, resolved receiver feedback, certified rigid caster pages, shared PCF and opt-in native primary colour consumer for immediate meshes and plain direct opaque models. Conventional PSO retained on unsupported/failed optional source. Production settings, general caster support, dynamic overlay, governor and acceptance pending. Compilation NOT RUN. Stage 9 source adds bounded per-filter page translation cache and float precision refusal; no production activation. Stage 10 source: explicit alpha-resource certificate, ordinary phase-0 rigid masked model shadow PSO/U2 reuse, resolved RGBA/R8 handles and exact local invalidation; unqualified masked casters still refuse. Stage 11 source: opt-in split static/dynamic depth caches, domain-local invalidation/overflow, matching current-fence pairing, separate native colour PSOs and min-depth union before PCF; combined path remains default. Stage 12 source: fixed 960x540 phase-decimated receiver feedback, exact unique ranked direct/halo requests, expiry and identical-window demand reuse, split budget bias and same-frame static-to-dynamic unused quota transfer. Stage 13 source: optional existing QualityGovernor page-budget rungs 32/16/8, bounded native per-view combined/split job cap, zero-job invalidation/completion and PRISMA tier isolation; production host activation still pending. Stage 14 scope: shared authored mode/budget, conservative certified renderbench host, Studio/MCP map authoring, ordinary game fallback until complete source exists.",
+      "note": "Stages 1-8 source: stable clipmaps, atlas, resolved receiver feedback, certified rigid caster pages, shared PCF and opt-in native primary colour consumer for immediate meshes and plain direct opaque models. Conventional PSO retained on unsupported/failed optional source. Production settings, general caster support, dynamic overlay, governor and acceptance pending. Compilation NOT RUN. Stage 9 source adds bounded per-filter page translation cache and float precision refusal; no production activation. Stage 10 source: explicit alpha-resource certificate, ordinary phase-0 rigid masked model shadow PSO/U2 reuse, resolved RGBA/R8 handles and exact local invalidation; unqualified masked casters still refuse. Stage 11 source: opt-in split static/dynamic depth caches, domain-local invalidation/overflow, matching current-fence pairing, separate native colour PSOs and min-depth union before PCF; combined path remains default. Stage 12 source: fixed 960x540 phase-decimated receiver feedback, exact unique ranked direct/halo requests, expiry and identical-window demand reuse, split budget bias and same-frame static-to-dynamic unused quota transfer. Stage 13 source: optional existing QualityGovernor page-budget rungs 32/16/8, bounded native per-view combined/split job cap, zero-job invalidation/completion and PRISMA tier isolation; production host activation still pending. Stage 14 source: shared mode/budget authoring, conservative single resident-model Renderbench route with native device/caster checks and report, existing Studio/MCP map edits, GameClient validation and conventional fallback. General game/Studio preview caster certification, actual adaptive game activation and acceptance remain pending.",
       "evidence": []
     },
     "architecture": {
@@ -89,22 +92,22 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Explicit certifiedAlphaEpoch, splitStaticDynamic and pageJobs optional parameters (default zero/false/32); QualityGovernor optional fourth reset parameter -1 unmanaged or authored 0..32. Split colour requires 29 fragment slots. Source-only, native build NOT RUN.",
+      "note": "Explicit certifiedAlphaEpoch, splitStaticDynamic and pageJobs optional parameters (default zero/false/32); QualityGovernor optional fourth reset parameter -1 unmanaged or authored 0..32. Split colour requires 29 fragment slots. Source-only, native build NOT RUN. Stage 14 adds shared parseSunVsmSettings; mode off/auto/combined/split and integer pageJobs 0..32. Renderbench auto selects combined only after source/device preflight.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Lighting skill includes stage 13 optional VSM page budget governor; catalog NOT RUN.",
+      "note": "Lighting skill includes stage 14 authoring, host qualification and report semantics; catalog NOT RUN.",
       "evidence": []
     },
     "mcp": {
       "status": "not_run",
-      "note": "Pending implementation and verification; no GPU or CPU acceptance evidence yet.",
+      "note": "Existing lighting_set and light_list extended with validated VSM mode/budget authoring on map documents; native world-space edits use actor_set, no GPU admission claim. MCP fixture added, NOT RUN.",
       "evidence": []
     },
     "studio": {
       "status": "not_run",
-      "note": "Pending implementation and verification; no GPU or CPU acceptance evidence yet.",
+      "note": "Existing Lighting panel and typed studio.lighting/studio.lightingSet bridge expose VSM authoring intent; preview remains conventional. Native and web fixtures added, NOT RUN.",
       "evidence": []
     },
     "inspector": {
@@ -114,7 +117,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending implementation and verification; no GPU or CPU acceptance evidence yet.",
+      "note": "Project/map per-key inheritance, map native undo/redo/save and world-space actor_set path extended for VSM intent. Save/reopen test added, NOT RUN.",
       "evidence": []
     },
     "graphs": {
@@ -124,7 +127,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Diagnostic fixed 1024-page atlas and 32-page per-frame budget; 64MiB estimated depth, 512KiB page table, fixed 1080p feedback targets. Caster cap 65536, local invalidation cap 256. No production sizing or performance evidence. Stage 7 reference shader evaluates conventional cascade before virtual filter; actual runtime activation and optimized fallback are pending. Stage 8 explicit direct colour reference keeps both conventional maps and conventional filter cost. Production GPU timing, bounded feedback optimization and QualityGovernor pending. Stage 9 targets redundant page-table fetches, retaining conventional filter cost; no measured speedup. Static source bound: 1 to 4 distinct page lookups per complete filter, up to 16 depth reads; no GPU timing. Stage 10 adds a bounded 40-float material packet plus three handles and coverage epoch per roster record (current/previous); opaque comparisons skip the alpha packet. No measured memory/CPU/GPU overhead. Split reference has two 1024-page pools (128 MiB total D32 estimate plus 1 MiB tables), fixed total 32 page jobs/frame (16+16), up to 8 table lookups and 32 depth reads per full PCF attempt, no measured timing. Empty domains still allocate; moving pending pages may use cascades. Stage 12 fixed feedback target estimate 4,147,200 bytes vs 16,588,800; RGBA8 full-target readback 2,073,600 vs 8,294,400 bytes/capture. Static job quota 8/16/24 under 32 total; dynamic takes remaining after static scheduled jobs. No measured GPU or CPU timing. Stage 13 opt-in job cap 32->16->8 before lowering High shadow tier, no new work at zero cap; atlas size/filter/readback costs unchanged. Frame-time governor, not direct GPU timer control; no measured performance.",
+      "note": "Diagnostic fixed 1024-page atlas and 32-page per-frame budget; 64MiB estimated depth, 512KiB page table, fixed 1080p feedback targets. Caster cap 65536, local invalidation cap 256. No production sizing or performance evidence. Stage 7 reference shader evaluates conventional cascade before virtual filter; actual runtime activation and optimized fallback are pending. Stage 8 explicit direct colour reference keeps both conventional maps and conventional filter cost. Production GPU timing, bounded feedback optimization and QualityGovernor pending. Stage 9 targets redundant page-table fetches, retaining conventional filter cost; no measured speedup. Static source bound: 1 to 4 distinct page lookups per complete filter, up to 16 depth reads; no GPU timing. Stage 10 adds a bounded 40-float material packet plus three handles and coverage epoch per roster record (current/previous); opaque comparisons skip the alpha packet. No measured memory/CPU/GPU overhead. Split reference has two 1024-page pools (128 MiB total D32 estimate plus 1 MiB tables), fixed total 32 page jobs/frame (16+16), up to 8 table lookups and 32 depth reads per full PCF attempt, no measured timing. Empty domains still allocate; moving pending pages may use cascades. Stage 12 fixed feedback target estimate 4,147,200 bytes vs 16,588,800; RGBA8 full-target readback 2,073,600 vs 8,294,400 bytes/capture. Static job quota 8/16/24 under 32 total; dynamic takes remaining after static scheduled jobs. No measured GPU or CPU timing. Stage 13 opt-in job cap 32->16->8 before lowering High shadow tier, no new work at zero cap; atlas size/filter/readback costs unchanged. Frame-time governor, not direct GPU timer control; no measured performance. Stage 14 fixed Renderbench records actual submission/admission, checked receiver draws, misses and budget; no measured performance. Eligible opt-in benchmark disables model LOD/MDI/GPU-authored draw policy; A/B must match settings.",
       "evidence": []
     },
     "platforms": {
@@ -149,12 +152,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Native Renderer3D caster fixture now requires checked VSM lit/model colour draws, actual RGBA8 A/B difference vs small conventional reference, exact unsupported-alpha fallback output and recovery. Prior CPU/GLSL/native tests remain registered. All NOT RUN. Stage 9 adds signed/corner and zero-weight boundary regression cases; NOT RUN. Stage 10 adds CPU roster exact material/cutoff/UV/texture/generation changes and native resident atlas/table depth readback comparing solid, cutout and fully discarded card; existing uncertified fallback retained. NOT RUN. Stage 11 extends CPU domain-local overflow/reclassification, current-fence pairing and depth union tests, split GLSL permutations, native move/remove, refusal, mode switch and RGBA8 parity fixture; NOT RUN. Stage 12 fixtures cover phase/source footprint, halo dedup/priority/cap, frame identity/expiry, budget bounds, native readback and quota diagnostics, GLSL feedback compile; NOT RUN. Independent JS arithmetic checked 2,073,600 phase sample locations and 20,955 quota cases; not repository execution. Stage 13 adds governor ladder/recovery/authored cap/lock/legacy tests, clipmap zero-budget invalidation and native combined/split cap fixture; NOT RUN. Independent JS arithmetic checked 33 authored caps and 14,036 budget cases, not repository execution.",
+      "note": "Native Renderer3D caster fixture now requires checked VSM lit/model colour draws, actual RGBA8 A/B difference vs small conventional reference, exact unsupported-alpha fallback output and recovery. Prior CPU/GLSL/native tests remain registered. All NOT RUN. Stage 9 adds signed/corner and zero-weight boundary regression cases; NOT RUN. Stage 10 adds CPU roster exact material/cutoff/UV/texture/generation changes and native resident atlas/table depth readback comparing solid, cutout and fully discarded card; existing uncertified fallback retained. NOT RUN. Stage 11 extends CPU domain-local overflow/reclassification, current-fence pairing and depth union tests, split GLSL permutations, native move/remove, refusal, mode switch and RGBA8 parity fixture; NOT RUN. Stage 12 fixtures cover phase/source footprint, halo dedup/priority/cap, frame identity/expiry, budget bounds, native readback and quota diagnostics, GLSL feedback compile; NOT RUN. Independent JS arithmetic checked 2,073,600 phase sample locations and 20,955 quota cases; not repository execution. Stage 13 adds governor ladder/recovery/authored cap/lock/legacy tests, clipmap zero-budget invalidation and native combined/split cap fixture; NOT RUN. Independent JS arithmetic checked 33 authored caps and 14,036 budget cases, not repository execution. Stage 14 settings parser, Studio native/web authoring and real MCP persistence tests added; NOT RUN. No certified production game or native scene A/B evidence.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Initial delivery record and stage 1-13 handoffs; full feature evidence pending.",
+      "note": "Initial delivery record and stage 1-14 handoffs; full feature evidence pending.",
       "evidence": []
     },
     "documentation": {
@@ -172,9 +175,17 @@
     "skills": [
       "aiverse-lighting"
     ],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "mcp_tools": [
+      "lighting_set",
+      "light_list"
+    ],
+    "studio_panels": [
+      "lighting"
+    ],
+    "studio_methods": [
+      "studio.lighting",
+      "studio.lightingSet"
+    ]
   },
   "test_reports": []
 }
