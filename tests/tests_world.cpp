@@ -1114,6 +1114,32 @@ TEST(postfx_neutral_lut_png) {
 }
 #endif
 
+// ---- aiversebuild: a rebuild into the same --out removes the old Gradle project, whose deepest files pass 260 chars
+#include "tools/aiversebuild/ShellPath.h"
+TEST(aiversebuild_remove_tree_long_paths) {
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() / "aiverse_remove_tree_test";
+    std::error_code ec;
+    aiverse::build::removeTree(root, ec);
+    fs::path deep = root;
+    while (deep.native().size() < 300) deep /= std::string(40, 'd');
+    // creating it needs the same long form on Windows; this checks removal, not creation
+    fs::path made = deep;
+#if defined(_WIN32)
+    made = L"\\\\?\\" + fs::absolute(deep).lexically_normal().wstring();
+#endif
+    fs::create_directories(made, ec);
+    CHECK(!ec);
+    std::ofstream(made / "graph.bin") << "x";
+    CHECK(fs::exists(made / "graph.bin", ec));
+    ec.clear();
+    aiverse::build::removeTree(root.string() + "/", ec);   // a trailing separator and '/' as given on the command line
+    CHECK(!ec);
+    CHECK(!fs::exists(root, ec));
+    aiverse::build::removeTree(root, ec);   // a missing tree is not an error
+    CHECK(!ec);
+}
+
 // ---- toolchains agent: what each build target needs (tools/aiversebuild/Toolchains.h), fake HOME
 #include "tools/aiversebuild/Toolchains.h"
 TEST(toolchain_detection_fake_home) {
