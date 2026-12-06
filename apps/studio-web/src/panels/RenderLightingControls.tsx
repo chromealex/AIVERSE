@@ -79,7 +79,7 @@ export default function RenderLightingControls({ projectPath }: { projectPath: s
             <option value="off">Off</option>
           </StudioSelect>
         </StudioField>
-        {shadows.mode!=='rayTraced' && shadows.mode!=='off' && <>
+        {settings.direct==='luma' && <>
           <StudioAlert>Experimental: only a complete matching opaque preview caster domain can use virtual maps. Other scenes and missing pages keep BVH shadows. Individual lights can override the default.</StudioAlert>
           <StudioField label="Caster coverage" htmlFor="local-shadow-certified">
             <StudioSelect id="local-shadow-certified" value={shadows.certified?'yes':'no'} disabled={busy || settings.direct!=='luma'}
