@@ -9,3 +9,5 @@ H10 core only: oldest eligible (FIFO for a single pool), fixed capacity, uniform
 H11c: use `Step.additionalPools` for atomic one-slot bundles and `Job.retainedPools` for whole-job leases (retained IDs disjoint from all transient pools). Include cleanup as the final step to hold a bed or asset through cleanup. No partial acquisition; retained occupancy includes waiting. Do not treat auxiliary resources as independent clinical decisions.
 
 H12b: `Pool.calendar` changes the dispatch limit at explicit timestamps; zero closes a resource, never cancels active work. Inspect scheduled slot time and over-capacity slot time separately. `Job.priority` 0..100 selects the highest eligible request without preemption; equal priorities keep queue order. Never infer a clinical priority.
+
+H13: use `ProcessOptimizer.h` for exact bounded enumeration over explicitly priced capacity/calendar options. Supply hard completion and wait constraints (including per-priority-group bound). All candidates use common seeds. Do not equate synthetic feasibility with clinical or financial validation.

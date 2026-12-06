@@ -19,7 +19,8 @@
     "docs/agent-handoffs/process-simulation-h11c.md",
     "docs/agent-handoffs/process-simulation-h12b.md",
     "libraries/include/aiverselib/process/ProcessOptimizer.h",
-    "docs/agent-handoffs/process-simulation-h13.md"
+    "docs/agent-handoffs/process-simulation-h13.md",
+    "tests/libraries/process_optimizer_tests.cpp"
   ],
   "traits": {
     "editable": false,
@@ -30,7 +31,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H13 planned: bounded exact search over explicit pool capacity/calendar choices, integer costs, common random seeds, completion and waiting constraints, deterministic ranked feasible results.",
+      "note": "H13 shared optimizer implemented; verification pending.",
       "evidence": [
         "libraries/include/aiverselib/process/ProcessSimulation.h"
       ]
@@ -111,7 +112,8 @@
       "evidence": [
         "tests/libraries/process_simulation_tests.cpp",
         "CMakeLists.txt",
-        "tests/libraries/CMakeLists.txt"
+        "tests/libraries/CMakeLists.txt",
+        "tests/libraries/process_optimizer_tests.cpp"
       ]
     },
     "handoff": {
@@ -120,7 +122,8 @@
       "evidence": [
         "docs/agent-handoffs/process-simulation-h10-stage1.md",
         "docs/agent-handoffs/process-simulation-h11c.md",
-        "docs/agent-handoffs/process-simulation-h12b.md"
+        "docs/agent-handoffs/process-simulation-h12b.md",
+        "docs/agent-handoffs/process-simulation-h13.md"
       ]
     },
     "documentation": {
