@@ -114,7 +114,46 @@ void strataPageLeaves(){
     asset.bounds[0].max[0]=.5f;asset.nodes[0].resident=false;
     AIVERSE_TEST_CHECK(!sunVsmBuildStrataLeaves(asset,original,vertices,leaves));
 }
+void strataPageTree(){
+    // Deliberately permute spatial positions relative to index order.
+    // The hierarchy must produce exactly the linear reference ranges.
+    std::vector<SunVsmStrataLeaf> leaves;
+    std::vector<SunVsmBounds> bounds;
+    constexpr size_t count=256;
+    for(size_t i=0;i<count;++i){
+        const auto j=(i*73)%count;
+        const double x=double(j%16)*2-16.0,y=double(j/16)*2-16.0;
+        leaves.push_back({uint32_t(i*3),3,{}});
+        bounds.push_back({x,y,x+.35,y+.35});
+    }
+    SunVsmStrataPageTree tree;
+    AIVERSE_TEST_CHECK(tree.build(leaves,bounds)&&tree.valid());
+    const auto frame=SunVsmFrame::at(0,0,1);
+    std::vector<SunVsmStrataPageRange> linear,selected;
+    size_t visits=0;
+    for(int l=0;l<kSunVsmLevels;++l){
+        for(int x=-12;x<=12;x+=3)for(int y=-12;y<=12;y+=3){
+            const auto page=frame.pageAt(x,y,l);
+            AIVERSE_TEST_CHECK(page.valid());
+            AIVERSE_TEST_CHECK(sunVsmSelectStrataPageRanges(leaves,bounds,page,linear));
+            AIVERSE_TEST_CHECK(tree.select(leaves,bounds,page,selected,visits));
+            AIVERSE_TEST_CHECK(selected.size()==linear.size());
+            for(size_t i=0;i<linear.size();++i)
+                AIVERSE_TEST_CHECK(selected[i].firstIndex==linear[i].firstIndex&&
+                    selected[i].indexCount==linear[i].indexCount);
+        }
+    }
+    const auto near=frame.pageAt(-15.9,-15.9,0);
+    AIVERSE_TEST_CHECK(tree.select(leaves,bounds,near,selected,visits)&&
+        !selected.empty()&&visits<count);
+    AIVERSE_TEST_CHECK(!tree.select(leaves,bounds,near,selected,visits,1)&&
+        selected.empty()&&visits==1);
+    bounds[0].minX=100;
+    AIVERSE_TEST_CHECK(!tree.build(leaves,bounds)&&!tree.valid());
+    AIVERSE_TEST_CHECK(!tree.select(leaves,bounds,near,selected,visits)&&selected.empty());
+}
 void run(){
+    strataPageTree();
     strataPageLeaves();
     rigidPoseBounds();
     streamedCoverage();
