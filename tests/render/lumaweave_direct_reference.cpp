@@ -2,6 +2,7 @@
 #include "engine/render/LumaWeaveGpuPacket.h"
 #include "engine/render/VirtualShadowLightRegistry.h"
 #include "engine/render/VirtualShadowVisibilityProvider.h"
+#include "engine/render/LumaWeaveShadowGpuPacket.h"
 #include "engine/fx/FxLumaBridge.h"
 #include "tests/AlwaysCheck.h"
 #include <algorithm>
@@ -140,6 +141,30 @@ int main() {
         LocalShadowRasterBank::Binding binding;
         binding.atlas={1};binding.table={2};binding.layout=VirtualShadowAtlasLayout::make(4);
         binding.frame=set.frame;binding.frameFence=4;
+        LumaWeaveClusters shadowClusters;
+        shadowClusters.rebuild(hybrid,{});
+        const auto gpuPacket=packLumaSources(hybrid,shadowClusters);
+        LumaVsmGpuPacket sidecar;
+        AIVERSE_TEST_CHECK(packLumaVsmGpuPacket(hybrid,gpuPacket,binding,set,query.shadowStamp,sidecar));
+        AIVERSE_TEST_CHECK(sidecar.sources.size()==1&&sidecar.maps.size()==1&&
+            sidecar.sources[0].identity[0]==6&&sidecar.sources[0].identity[1]==9&&
+            sidecar.sources[0].identity[2]==17&&sidecar.sources[0].route[1]==0&&
+            sidecar.header.counts[3]==80&&sidecar.serialize().size()==496);
+        AIVERSE_TEST_CHECK(sidecar.matches(gpuPacket,2,4)&&!sidecar.matches(gpuPacket,3,4)&&
+            !sidecar.matches(gpuPacket,2,5));
+        auto tampered=sidecar;tampered.maps[0].position.x+=1;
+        AIVERSE_TEST_CHECK(!tampered.matches(gpuPacket,2,4));
+        tampered=sidecar;tampered.sources[0].identity[1]^=1;
+        AIVERSE_TEST_CHECK(!tampered.matches(gpuPacket,2,4));
+        tampered=sidecar;tampered.sources[0].route[1]=1;
+        AIVERSE_TEST_CHECK(!tampered.matches(gpuPacket,2,4));
+        auto foreign=gpuPacket;foreign.lights[0].positionRadius.x+=1;
+        AIVERSE_TEST_CHECK(!packLumaVsmGpuPacket(hybrid,foreign,binding,set,query.shadowStamp,tampered));
+        foreign=gpuPacket;foreign.shadowSources[0].lifetime++;
+        AIVERSE_TEST_CHECK(!packLumaVsmGpuPacket(hybrid,foreign,binding,set,query.shadowStamp,tampered));
+        // Same source revision/ordinal alone cannot prove exact geometry or identity.
+        auto wrongStamp=query.shadowStamp;++wrongStamp.frameFence;
+        AIVERSE_TEST_CHECK(!packLumaVsmGpuPacket(hybrid,gpuPacket,binding,set,wrongStamp,tampered));
         LocalVsmVisibilityProvider lit(binding,set,query.shadowStamp,
             [](const auto&,const LocalShadowTap&,float& z){z=1;return true;});
         const auto visible=LumaWeaveDirectReference::exact(hybrid,query,&blockers,nullptr,&lit);
