@@ -1718,7 +1718,7 @@ struct Bench {
             consumeWaterGovernorSample(camera,sample);
         });
     }
-    bool sunVsmSourceEligible(bool terrainVisible){
+    bool sunVsmSourceEligible(bool terrainVisible,bool forLuma=false){
         sunVsmSourceInstances=0;sunVsmEnvelope={};
         if(!model||streaming.enabled||
            !mainNodeWorld.empty()||animatedGeometry.enabled||options.walk||
@@ -1738,7 +1738,7 @@ struct Bench {
 #ifdef AIVERSE_BENCH_RANGE
         if(range.enabled)return false;
 #endif
-        if(options.profile=="low"||options.profile=="full"||luma.enabled||dynamicGi.enabled||
+        if(options.profile=="low"||options.profile=="full"||(!forLuma&&luma.enabled)||dynamicGi.enabled||
            water.configuredSurfaces()!=0)return false;
         SunVsmEnvelopeBuilder proof;
         if(!proof.append({model->boundsMin,model->boundsMax})||
@@ -2061,6 +2061,12 @@ struct Bench {
         terrainVisible=terra.visibleFrom(camera.eye());
 #endif
         const bool sunVsmSourceReady=sunVsm.enabled()&&sunVsmSourceEligible(terrainVisible);
+        // Initial matching-domain route: only the immutable primary model,
+        // whose exact CPU caster triangles seeded the Luma BVH at init.
+        const bool lumaVsmReady=luma.enabled&&luma.localShadows.admitted()&&
+            !sunVsm.enabled()&&!movingLightTotal()&&!hasGeometryScene&&
+            !config.has("models")&&!config.has("terra")&&
+            sunVsmSourceEligible(terrainVisible,true);
         std::optional<Renderer3D::ScopedModelRenderPolicyOverride> sunVsmPolicy;
         if(sunVsmSourceReady&&sunVsmDeviceEligible(d)){
             auto policy=renderer.modelRenderPolicyOverrides();
@@ -2078,6 +2084,8 @@ struct Bench {
         renderer.beginScene(options.profile=="hdr"
             ?post.jitteredCamera(camera,rw,rh):screen.jittered(camera,rw,rh),rw,rh);}
         requestBenchSunVsm(d,sunVsmSourceReady);
+        if(luma.enabled&&luma.localShadows.wantsMaps())
+            luma.requestLocalShadows(renderer,sunVsmEnvelope,1,lumaVsmReady);
         if(!sunVsmSubmitted)sunVsmPolicy.reset();
         renderer.setNereidWaterBudget(waterBudget);
         if(config.has("macroMode"))
@@ -2532,7 +2540,8 @@ struct Bench {
         report.set("lumaClusterMaxCellLights",Json::number(int64_t(luma.clusterStats.maxCellLights)));
         report.set("lumaClusterOverflows",Json::number(int64_t(luma.clusterStats.overflows)));
         report.set("lumaClusterBounded",Json::fromBool(luma.clusterStats.bounded));
-        if(luma.enabled){const auto& q=luma.pipeline->stats().quality;
+        if(luma.enabled){report.set("lumaLocalShadowStatus",Json::string(luma.localShadowStatus()));
+            const auto& q=luma.pipeline->stats().quality;
             report.set("lumaLastWidth",Json::number(int64_t(q.width)));report.set("lumaLastHeight",Json::number(int64_t(q.height)));
             report.set("lumaLastWorstCandidateEvaluations",Json::number(int64_t(q.worstCandidateEvaluations)));
             report.set("lumaLastSamples",Json::number(int64_t(q.samples)));report.set("lumaLastIdle",Json::fromBool(luma.pipeline->stats().idle));}
