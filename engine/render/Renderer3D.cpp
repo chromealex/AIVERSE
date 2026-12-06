@@ -3,6 +3,8 @@
 #include "LodDebugPalette.h"
 #include "Renderer3D.h"
 #include "SunShadowReceiverFeedback.h"
+#include "VirtualShadowLightRegistry.h"
+#include "VirtualShadowLocalFeedback.h"
 #include "SunShadowCasterPages.h"
 #include "SunShadowSamplingShaders.h"
 #include <cstddef>
@@ -363,10 +365,13 @@ void Renderer3D::shutdown() {
     // Live renderer shaders and buffers also require a completed GPU frame.
     if(!dev_->waitForResourceIdle())
         throw std::runtime_error("Renderer3D shutdown: GPU idle barrier failed");
+    if(localVsmFeedback_){localVsmFeedback_->releaseAfterIdle();localVsmFeedback_.reset();}
+    localVsmRegistry_.reset();
     if(sunVsmReceiverFeedback_) {
         sunVsmReceiverFeedback_->releaseAfterIdle();
         sunVsmReceiverFeedback_.reset();
     }
+    localVsmFeedbackEpoch_=0;localVsmFeedbackPrepared_=false;localVsmFaceBudget_=16;
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};
     if(sunVsmCasterPages_){sunVsmCasterPages_->releaseAfterIdle();sunVsmCasterPages_.reset();}
     for(auto& pipe:sunVsmRigidModelPipes_){if(pipe.valid())dev_->destroyPipeline(pipe);pipe={};}
@@ -625,6 +630,7 @@ void Renderer3D::setPresentationTime(float seconds) {
 
 void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     sunVsmColourRequested_=sunVsmColourPass_=false;sunVsmLightingStats_={};
+    localVsmFeedbackEpoch_=0;localVsmFeedbackPrepared_=false;localVsmFaceBudget_=16;
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};
     sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;sunVsmSplitRequested_=false;sunVsmPageJobs_=kSunVsmMaxPageJobs;
     if(sunVsmCasterPages_)sunVsmCasterPages_->begin();
@@ -873,6 +879,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
 void Renderer3D::discardSceneSubmission() noexcept {
     sunVsmColourRequested_=sunVsmColourPass_=false;sunVsmLightingStats_={};
     sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;sunVsmSplitRequested_=false;sunVsmPageJobs_=kSunVsmMaxPageJobs;
+    localVsmFeedbackEpoch_=0;localVsmFeedbackPrepared_=false;localVsmFaceBudget_=16;
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};
     if(sunVsmCasterPages_)sunVsmCasterPages_->suspend();
     opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_={};
@@ -2930,6 +2937,12 @@ void Renderer3D::resolvePrisma() {
         sunVsmReceiverFeedback_->capture(resolvedDepthSource_,viewProj_,camPos_);
         section("post.motion");
     }
+    if(localVsmFeedbackPrepared_&&localVsmFeedback_&&resolvedDepthSource_.valid()){
+        section("shadow.localVsmReceiverFeedback");
+        localVsmFeedback_->capture(resolvedDepthSource_,viewProj_);
+        section("post.motion");
+    }
+    localVsmFeedbackPrepared_=false;localVsmFeedbackEpoch_=0;
     sunVsmFeedbackPrepared_=false;sunVsmFeedbackEpoch_=0;
     auto depthConsumer=std::move(sceneDepthConsumer_);
     sceneDepthConsumer_={};
@@ -3772,6 +3785,19 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         const auto source=sunVsmSourceBounds_.set?sunVsmSourceBounds_:shadowBoundsState();
         sunVsmFeedbackPrepared_=sunVsmReceiverFeedback_->prepare(lighting.sunDir,
             {source.lo,source.hi},cam_.target,sunVsmFeedbackEpoch_);
+    }
+    if(localVsmFeedbackEpoch_&&geometryMainView_&&!auxiliaryModelPass_&&
+       lights.quality()==LightQuality::High&&post&&post->active()&&
+       dev_->supportsPersistentDepthAtlas()){
+        if(!localVsmRegistry_)localVsmRegistry_=std::make_shared<VirtualShadowLightRegistry>();
+        if(localVsmRegistry_->prepare(lights.submittedLights(),cam_.target,
+                                     localVsmFeedbackEpoch_,localVsmFaceBudget_)){
+            if(!localVsmFeedback_){
+                localVsmFeedback_=std::make_shared<LocalShadowReceiverFeedback>();
+                localVsmFeedback_->initialize(*dev_);
+            }
+            localVsmFeedbackPrepared_=localVsmFeedback_->prepare(localVsmRegistry_->projections());
+        }
     }
     syncPersistentModels();
     // GPU command generation must complete encoding before render passes.
