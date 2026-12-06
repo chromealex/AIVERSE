@@ -2205,6 +2205,17 @@
     },
     {
       "id": "network",
+      "roadmap": [
+        {
+          "id": "devicelink",
+          "status": "in-progress",
+          "title": "DeviceLink: подключение любых беспроводных устройств",
+          "titleEn": "DeviceLink: connect any wireless device",
+          "text": "Метки, браслеты, датчики и шлюзы любых производителей подключаются через профили JSON: стандартные форматы iBeacon, Eddystone и BTHome встроены, комната устройства определяется по силе сигнала с защитой от дрожания.",
+          "textEn": "Tags, wristbands, sensors and gateways from any vendor connect through JSON profiles: iBeacon, Eddystone and BTHome are built in, and a device's room comes from signal strength with hysteresis.",
+          "date": "2026-12-05"
+        }
+      ],
       "name": "Сеть и сервер",
       "nameEn": "Networking and server",
       "doc": "docs/battle-net.md",
@@ -3296,6 +3307,15 @@
     {
       "id": "inputflow",
       "roadmap": [
+        {
+          "id": "inputflow-voice",
+          "status": "in-progress",
+          "title": "Голосовые команды в InputFlow",
+          "titleEn": "Voice commands in InputFlow",
+          "text": "Произнесённые команды становятся обычными действиями ввода: фразы со словами и числами на русском и английском, контексты, приоритеты и переназначение работают как для клавиш; без подтверждения рискованные действия не выполняются.",
+          "textEn": "Spoken commands become ordinary input actions: Russian and English phrases with words and numbers, while contexts, priorities and rebinding work as for keys; risky actions still need confirmation.",
+          "date": "2026-12-05"
+        },
         {"id": "museum-walk-controls", "status": "done", "title": "Управление прогулкой в музее", "titleEn": "Museum walk interactions", "date": "2026-12-02"},
         {
           "id": "museum-ios-quality",
@@ -3305,6 +3325,15 @@
           "text": "В музее на iPhone можно выбрать один из трёх уровней графики и переключаться между утром, днём, вечером и ночью. Выбранное качество сохраняется после перезапуска.",
           "textEn": "The iPhone museum offers three graphics quality levels and four times of day. The app remembers the selected quality across launches.",
           "date": "2026-12-04"
+        },
+        {
+          "id": "studio-panel-input",
+          "status": "in-progress",
+          "title": "Действия ввода для 2D-панелей Studio",
+          "titleEn": "InputFlow actions for 2D Studio panels",
+          "text": "Планы и схемы в панелях Studio и пакетов получают выбор, перетаскивание, панорамирование, масштаб, поворот, удаление и отмену через общий InputFlow с переназначением клавиш.",
+          "textEn": "Plans and schematics in Studio and package panels get select, drag, pan, zoom, rotate, delete and cancel through the shared InputFlow with rebindable keys.",
+          "date": "2026-12-05"
         }
       ],
       "name": "InputFlow",
@@ -4356,12 +4385,13 @@
         },
         {
           "id": "build-memory",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-05",
           "target": null,
           "title": "Меньше памяти при компиляции движка",
           "titleEn": "Less memory to compile the engine",
-          "text": "Тяжёлые части клиента и игрового вида больше не тянутся в каждый файл через заголовки, а отладочная информация в тестовых сборках по умолчанию только построчная. На Mac в отладочной сборке 72 затронутых файла требуют на 28% меньше пиковой памяти (135 → 98 ГиБ в сумме) и на 37% меньше времени процессора; часть файлов клиента требует 1,0 ГиБ вместо 2,9, остальные 1,6–1,9 ГиБ. Число параллельных задач не ограничивается. Замеры сделаны на Mac; полный прогон тестов ещё впереди.",
-          "textEn": "Heavy client and game view parts no longer reach every file through headers, and test builds default to line-only debug info. In a Mac Debug build the 72 affected files need 28% less peak memory (135 → 98 GiB in total) and 37% less CPU time; some client files take 1.0 GiB instead of 2.9, the rest 1.6–1.9 GiB. Build parallelism is not throttled. Measured on Mac; the full test run is still pending."
+          "text": "Тяжёлые части клиента и игрового вида больше не тянутся в каждый файл через заголовки, а отладочная информация в тестовых сборках по умолчанию только построчная. На Mac в отладочной сборке 72 затронутых файла требуют на 28% меньше пиковой памяти (135 → 98 ГиБ в сумме) и на 37% меньше времени процессора; часть файлов клиента требует 1,0 ГиБ вместо 2,9, остальные 1,6–1,9 ГиБ. Число параллельных задач не ограничивается. Полный прогон тестов на Mac проходит.",
+          "textEn": "Heavy client and game view parts no longer reach every file through headers, and test builds default to line-only debug info. In a Mac Debug build the 72 affected files need 28% less peak memory (135 → 98 GiB in total) and 37% less CPU time; some client files take 1.0 GiB instead of 2.9, the rest 1.6–1.9 GiB. Build parallelism is not throttled. The full Mac test run passes."
         }
       ]
     },

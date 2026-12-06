@@ -1832,6 +1832,9 @@ public:
     // Host-provided per-view presentation budget, including transition values.
     void setNereidWaterBudget(const NereidWaterBudget& budget){waterGovernorBudget_=budget;}
     const NereidWaterBudget& nereidWaterGovernorBudget()const{return waterGovernorBudget_;}
+    // True once the dual fresh-reflection pipeline is compiled for the current target format
+    // (prepared after the first reflected NEREID water surface, before any transition needs it).
+    bool nereidDualReflectionWarm()const{return nereidDualReflectionWarm_;}
     // Soft resident-cache budget, applied on the next successful capture.
     // Zero retains only the current full-size pair; retired GPU memory is separate.
     void setSceneCaptureCacheBudget(uint64_t bytes) { sceneCaptureCacheBudget_=bytes; }
@@ -2706,6 +2709,10 @@ private:
     gfx::ShaderHandle nereidDualReflectionShader_;
     gfx::PipelineHandle nereidDualReflectionPipe_;
     bool nereidDualReflectionAttempted_=false,nereidDualReflectionPipelineReady_=false;
+    // A tagged NEREID water surface was reflected: the dual pipeline (and its asynchronous HDR
+    // variant on Metal) is prepared ahead of the first governor transition, so the transition's
+    // first frames do not fall back to the single target while it compiles.
+    bool nereidTaggedReflectionSeen_=false,nereidDualReflectionWarm_=false;
     bool prepareNereidDualReflectionPipeline(gfx::PixelFormat format);
     gfx::ShaderHandle rippleAtlasShader_;
     gfx::PipelineHandle rippleAtlasPipe_;

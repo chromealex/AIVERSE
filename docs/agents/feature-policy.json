@@ -173,7 +173,10 @@
     "pack-unreferenced-fx-sheets": {"requires": [], "roadmap": {"system": "build", "id": "pack-unreferenced-fx-sheets"}, "api_paths": []},
     "secret-state-transport": {"requires": [], "roadmap": {"system": "gameplay", "id": "secret-state-transport"}, "api_paths": ["libraries/include/aiverselib/mechanics/SecretState.h"]},
     "gameplay-lua-to-cpp": {"requires": [], "roadmap": {"system": "gameplay", "id": "gameplay-lua-to-cpp"}, "api_paths": ["engine/game/GameCore.h", "engine/game/Native.h", "engine/game/Script.h"]},
-    "a05s-30fps": {"requires": [], "roadmap": {"system": "render", "id": "a05s-30fps"}, "api_paths": ["engine/render/NereidMobileLite.h"]}
+    "a05s-30fps": {"requires": [], "roadmap": {"system": "render", "id": "a05s-30fps"}, "api_paths": ["engine/render/NereidMobileLite.h"]},
+    "devicelink": {"requires": [], "roadmap": {"system": "network", "id": "devicelink"}, "api_paths": ["libraries/include/aiverselib/devices/DeviceLink.h", "libraries/include/aiverselib/devices/Frames.h", "libraries/include/aiverselib/devices/Profiles.h", "libraries/include/aiverselib/devices/Zones.h"]},
+    "studio-panel-input": {"requires": [], "roadmap": {"system": "inputflow", "id": "studio-panel-input"}, "api_paths": ["apps/studio-native/StudioPanelInput.h", "apps/studio-native/StudioPanelInputHost.h", "apps/studio-web/src/ui/panelInput.ts"]},
+    "inputflow-voice": {"requires": [], "roadmap": {"system": "inputflow", "id": "inputflow-voice"}, "api_paths": ["engine/platform/input/VoiceInput.h", "engine/platform/input/InputFlowCore.h"]}
   },
   "claims": []
 }
