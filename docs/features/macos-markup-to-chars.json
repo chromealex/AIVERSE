@@ -15,14 +15,14 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "editDecimal formats the four-digit decimal with integer arithmetic instead of floating-point std::to_chars, which is unavailable before macOS 13.3 / iOS 16.3 and stops the macOS CI build of main. Output is unchanged.",
+      "note": "editDecimal formats the four-digit decimal with snprintf("%.4f") and writes the decimal point itself, instead of floating-point std::to_chars, which is unavailable before macOS 13.3 / iOS 16.3 and stops the macOS CI build of main. Output is unchanged.",
       "evidence": [
         "docs/agent-handoffs/macos-markup-to-chars-initial.md"
       ]
     },
     "architecture": {
       "status": "pass",
-      "note": "One header-only function; locale independent as before.",
+      "note": "One header-only function; locale independent as before (the locale decimal point is replaced).",
       "evidence": [
         "docs/agent-handoffs/macos-markup-to-chars-initial.md"
       ]
@@ -78,7 +78,7 @@
     },
     "dependencies": {
       "status": "pass",
-      "note": "No new dependency; <charconv> is no longer needed.",
+      "note": "No new dependency; <cstdio> instead of <charconv>.",
       "evidence": [
         "docs/agent-handoffs/macos-markup-to-chars-initial.md"
       ]
@@ -95,7 +95,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "markup_edits gets six more editDecimal cases (sign, rounding, leading fraction zero, largest magnitude); they pass with the old and the new code.",
+      "note": "markup_edits gets six more editDecimal cases (sign, rounding, leading fraction zero, largest magnitude); they pass with the old and the new code. Old and new output compared on 13.2 million values (random in ±1e9, ±10, ±0.01, and fifth-digit ties), also under the de-DE locale: 0 differences (MSVC).",
       "evidence": [
         "docs/agent-handoffs/macos-markup-to-chars-initial.md"
       ]

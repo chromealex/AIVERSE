@@ -9,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <optional>
 #include <span>
 #include <string>
@@ -55,17 +56,19 @@ inline std::optional<std::string> entityTarget(std::uint64_t packed) {
 inline std::optional<std::string> editDecimal(double v,bool integer) {
     if(!std::isfinite(v)||std::fabs(v)>1.0e9)return {};
     if(integer&&v!=std::floor(v))return {};
-    // Integer arithmetic only: std::to_chars for double is unavailable before
-    // macOS 13.3 / iOS 16.3, below the presets' deployment targets.
-    const std::int64_t q=std::llround(integer?v:v*10000.0);
-    const std::uint64_t m=q<0?0-std::uint64_t(q):std::uint64_t(q);
-    const std::uint64_t scale=integer?1:10000;
-    std::string s=(q<0?"-":"")+std::to_string(m/scale);
-    if(!integer) {
-        std::string frac=std::to_string(m%scale+scale).substr(1);
-        while(!frac.empty()&&frac.back()=='0')frac.pop_back();
-        if(!frac.empty())s+="."+frac;
-    }
+    if(integer)return std::to_string(std::int64_t(v));
+    // snprintf, not std::to_chars for double: that is unavailable before
+    // macOS 13.3 / iOS 16.3, below the presets' deployment targets. The
+    // locale's decimal point is dropped and '.' written instead.
+    std::array<char,48> buf{};
+    const int n=std::snprintf(buf.data(),buf.size(),"%.4f",v);
+    if(n<6||n>=int(buf.size()))return {};
+    std::string s(buf.data(),buf.data()+n-4);
+    while(!s.empty()&&(s.back()<'0'||s.back()>'9'))s.pop_back();
+    std::string frac(buf.data()+n-4,buf.data()+n);
+    while(!frac.empty()&&frac.back()=='0')frac.pop_back();
+    if(!frac.empty())s+="."+frac;
+    if(s=="-0")s="0";
     return s;
 }
 
