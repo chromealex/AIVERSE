@@ -290,3 +290,7 @@ manifest for remaining work.
 ### Native VSM reference colour path (in progress)
 
 The development-only `Renderer3D::requestSunVsmLighting(certifiedWorldEpoch)` uses the same complete source certificate as the depth-only diagnostic, with explicit High/native/direct draw policy and ordinary resolved PRISMA primary view. It must be called before submissions; do not infer coverage from a camera-filtered draw list. Optional lit/model shaders use current-fence depth/table at 25/26; unsupported or failed variants retain conventional shadows. No default activation or game.json VSM key yet. `sunVsmLightingStats()` counts checked VSM draws, not pixels. Stage 08 handoff describes admission, reference cost and unrun native tests.
+
+### VSM bounded PCF page translation (stage 09)
+
+The native reference filter caches up to four page translations per attempt; individual positive-weight taps still read actual depth and any required missing page rejects the whole level. Do not equate this static fetch bound with GPU timing. Conventional filtering is still evaluated first. Very large absolute texel coordinates fall back rather than risking inaccurate addressing. See stage 09 handoff; tests NOT RUN.
