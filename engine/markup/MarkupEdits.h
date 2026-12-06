@@ -144,7 +144,7 @@ private:
 // ---- History thread per markup -------------------------------------------
 enum class EditAuthor : std::uint8_t { Developer, Agent };
 enum class EditDomain : std::uint8_t { Appearance, Object, Asset, Logic, UiScript };
-enum class EditOutcome : std::uint8_t { Proposed, Previewing, Accepted, Rejected, RolledBack, Failed };
+enum class EditOutcome : std::uint8_t { Proposed, Previewing, Accepted, Rejected, RolledBack, Failed, RelaunchRequested };
 // Carry-over of an ACCEPTED edit into the next build; only advances.
 enum class CarryOver : std::uint8_t { LiveOnly, ProjectPatch, CppBuiltTested, InBuild };
 // Logic edits: how the running build took the change.
@@ -178,7 +178,8 @@ inline const char* outcomeName(EditOutcome o) noexcept {
     switch(o){
     case EditOutcome::Proposed:return "proposed";case EditOutcome::Previewing:return "previewing (paused)";
     case EditOutcome::Accepted:return "accepted";case EditOutcome::Rejected:return "rejected";
-    case EditOutcome::RolledBack:return "rolled back";default:return "failed";
+    case EditOutcome::RolledBack:return "rolled back";
+    case EditOutcome::RelaunchRequested:return "relaunch requested";default:return "failed";
     }
 }
 inline const char* carryName(CarryOver c) noexcept {
@@ -210,10 +211,10 @@ inline std::string historyLine(const HistoryEntry& e) {
             s+="; ";s+=logicName(e.logic);
             if(e.logic==LogicApply::AppliedLive&&e.moduleVersion)s+=" (module v"+std::to_string(e.moduleVersion)+")";
         }
-        if(e.chosen)s+=*e.chosen==LogicOption::LuaPreviewNow?"; checked in Lua now":"; rebuilt and checked from the same tick";
+        if(e.chosen)s+=*e.chosen==LogicOption::LuaPreviewNow?"; selected check now":"; selected rebuild from the same tick";
         if(e.parity==Parity::Match)s+="; Lua/C++ parity: match";
         else if(e.parity==Parity::Differs)s+="; Lua/C++ parity: "+std::to_string(e.differences.size())+" difference(s)";
-        s+=". C++ takes effect in the next build";
+        if(e.chosen)s+=". C++ takes effect in the next build";
     }
     return s;
 }
@@ -230,7 +231,9 @@ public:
         if(entries_.size()>=MaxEntries||e.id.empty()||e.id.size()>64||find(e.id)||
            e.target.size()>MaxText||e.summary.size()>MaxText||e.outcome!=EditOutcome::Proposed||
            e.carry!=CarryOver::LiveOnly||e.logic!=LogicApply::None||e.chosen||e.parity!=Parity::Unknown)return false;
-        if(e.domain==EditDomain::Logic&&!e.options)return false; // agent must offer at least one form
+        // A direct desktop Logic patch has no mobile relaunch choices.
+        if(e.options&~std::uint8_t(3))return false;
+        if(e.domain!=EditDomain::Logic&&e.options)return false;
         e.persist=mayPersist(e.domain,e.language);
         entries_.push_back(std::move(e));return true;
     }
@@ -239,7 +242,9 @@ public:
         auto* e=find(id);
         if(!e)return false;
         const auto cur=e->outcome;
-        const bool ok=(cur==EditOutcome::Proposed&&(next==EditOutcome::Previewing||next==EditOutcome::Rejected||next==EditOutcome::Failed))||
+        const bool relaunch=next==EditOutcome::RelaunchRequested&&e->domain==EditDomain::Logic&&
+            e->chosen==LogicOption::RebuildSameTick;
+        const bool ok=(cur==EditOutcome::Proposed&&(next==EditOutcome::Previewing||next==EditOutcome::Rejected||next==EditOutcome::Failed||relaunch))||
             (cur==EditOutcome::Previewing&&(next==EditOutcome::Accepted||next==EditOutcome::RolledBack||next==EditOutcome::Failed));
         if(ok)e->outcome=next;
         return ok;
