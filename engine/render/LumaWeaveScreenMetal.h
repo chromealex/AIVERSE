@@ -268,16 +268,19 @@ public:
     const LumaScreenSettings& settings() const{return settings_;}
 
     // No buffer release/reallocation while an old GPU command can read it.
-    // Same-submission transport only; the existing direct kernels do not
-    // read this sidecar until the dedicated hybrid variants are admitted.
+    // Same-submission immutable transport. A previous compute may still
+    // be pending: the upload owner retains separate fenced buffers.
     void revokeVirtualShadowPacket(){
         vsmShadowUpload_.revoke();
         if(dev_)vsmShadowUpload_.collect(*dev_);
     }
     bool stageVirtualShadowPacket(const LumaVsmGpuPacket& packet){
         revokeVirtualShadowPacket();
-        if(!ready()||busy()||!sourcesReady_||!geometryReady_)return false;
-        return vsmShadowUpload_.publish(*dev_,packet,sourcePacket_,geometryRevision_,vulkan_);
+        if(!ready()||!sourcesReady_||!geometryReady_)return false;
+        if(!vsmShadowUpload_.publish(*dev_,packet,sourcePacket_,geometryRevision_,vulkan_))return false;
+        // An older ray or map result must not be composed while this view
+        // waits for a new direct dispatch (including busy/resize refusal).
+        invalidateHistory();return true;
     }
     LumaVsmGpuBinding virtualShadowBinding()const{
         if(!ready()||!sourcesReady_||!geometryReady_)return {};
