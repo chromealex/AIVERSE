@@ -34,3 +34,6 @@ Owner direction, 2026-12-07. Branch feature/virtual-sun-shadow-maps, starting at
 - Stage 40: shared CPU visibility contract and Luma CPU oracle implemented; native validation pending.
 - Stage 41: Renderer3D shared original caster collection, local-only/combined raster and explicit Luma source snapshot; current-fence local binding, local invalidation, shared page-job budget and bounded fixed reservations for directional split + local pools implemented. Separate physical pools remain; dynamic cross-pool redistribution and multiple banks are still pending. Native fixture added, not run.
 - Stage 42: next — source-revision/fence qualified GPU sidecar and native transport.
+
+- Stage 42: source-ordinal and 64-bit identity sidecar ABI, geometry/world/source/fence qualification, canonical projection validation, immutable GPU storage upload with three fenced slots, Renderer3D -> Luma PostProcess transport implemented. Existing direct kernels remain ray-only. CPU and native storage readback fixtures added; not run.
+- Stage 43: next — native compute layout and checked shader variants, shadow history invalidation on provider transitions, same-submission sampling and BVH fallback.
