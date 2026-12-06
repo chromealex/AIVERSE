@@ -1863,7 +1863,7 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i,const mat4* par
     ModelDraw d;d.model=i.model;d.world=parent?(*parent)*i.world:i.world;d.geometry=geometryEnabled_?i.policy:GeometryPolicy{};d.staticCache=cacheEnabled_?&i.cache:nullptr;d.layers=i.layers;
     // Classification only for a certified VSM request; ordinary draw policy
     // remains unchanged on all other frames.
-    if(r.wantsSunVsmCasterSources())d.flags|=kDrawStatic;
+    if(r.wantsSunVsmCasterSources())d.sunVsmStaticCaster=true;
     if(i.surfaceProxy&&surfacesEnabled_){
         const auto mn=i.min,mx=i.max;
         if(geometryErrorPixels(r.viewProj(),mn,mx,length(mx-mn),r.sceneWidth(),r.sceneHeight(),r.clipDepthZeroToOne())<=i.proxyPixels){
