@@ -272,3 +272,7 @@ At `76b481411dccc7e5f8ddd59946f366183e07eebc`, extend `sun_vsm_renderer_casters_
 ### Virtual sun shadow maps — stage 09 (2026-12-06)
 
 At `a8f61d01307f02653c25b1c1f5f7950bd9b055ea`, retain `sun_vsm_sampling`, `sun_shadow_slope_glsl` and native `sun_vsm_depth_atlas_metal/vulkan` with bounded per-filter translation cache, signed four-page corner CPU tests and expanded native RGBA8 probe. Repository build/CTest and native acceptance **NOT RUN**. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-09.md`.
+
+### Virtual sun shadow maps — stage 10 (2026-12-06)
+
+At `c51d99acb0c206a7cda6665ccad08ac349ac94b6`, extend `sun_vsm_caster_roster` and `sun_vsm_renderer_casters_metal/vulkan` with exact masked material/texture invalidation and actual resident depth comparison using a single textured card. Keep unqualified-mask byte-identical conventional fallback and recovery. No repository build/CTest or native acceptance, **NOT RUN**. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-10.md`.
