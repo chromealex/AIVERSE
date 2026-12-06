@@ -1,4 +1,5 @@
 #include "engine/render/SunShadowReceiverFeedback.h"
+#include "engine/render/VirtualShadowLocalFeedback.h"
 #include "tests/AlwaysCheck.h"
 #include <cstdio>
 #include <cmath>
@@ -128,9 +129,56 @@ void receiver() {
     AIVERSE_TEST_CHECK(glsl.find("aiverseEncodeFeedback")!=std::string::npos&&
                        msl.find("aiverse_encode_feedback")!=std::string::npos);
 }
+void localReceiver(){
+    LocalShadowProjectionSet set;
+    set.frame.maps[0]={31,1,1,VirtualShadowLightKind::Spot,0};
+    AIVERSE_TEST_CHECK(localShadowSpotProjection(set.frame.maps[0],{0,0,2},{0,0,-1},
+        .70710678f,.1f,20,set.projections[0]));
+    for(int face=0;face<6;++face){
+        const auto layer=size_t(face+3);
+        set.frame.maps[layer]={32,1,1,VirtualShadowLightKind::Point,uint8_t(face)};
+        AIVERSE_TEST_CHECK(localShadowPointProjection(set.frame.maps[layer],{},.1f,20,set.projections[layer]));
+    }
+    LocalShadowFeedbackUniforms u;
+    AIVERSE_TEST_CHECK(localShadowMakeFeedbackUniforms(set,mat4{},1920,1080,480,270,true,true,5,u));
+    AIVERSE_TEST_CHECK(u.control.x==7&&u.control.y==5&&u.layers[0].x==0&&u.layers[1].x==3&&
+        u.layers[6].x==8&&u.grid.z==.25f&&u.grid.w==-.25f);
+    AIVERSE_TEST_CHECK(!localShadowMakeFeedbackUniforms(set,mat4{},1920,1080,1921,270,true,true,5,u));
+    auto region=[](int layer,int x,int y,int priority){
+        VirtualTextureVisibleRegion v;v.layer=layer;v.desiredMip=0;
+        v.u0=double(x)/128;v.v0=double(y)/128;v.priority=priority;return v;
+    };
+    std::vector<VirtualTextureVisibleRegion> regions{region(0,64,64,90),region(0,64,64,30)};
+    std::vector<LocalShadowRequest> requests;
+    LocalShadowFeedbackStats stats;
+    localShadowExpandRequests(regions,set,set,requests,stats);
+    AIVERSE_TEST_CHECK(stats.direct==1&&requests.size()==9&&requests[0].priority==90);
+    regions.push_back(region(3,64,127,100)); // +X upper edge crosses to +Y
+    localShadowExpandRequests(regions,set,set,requests,stats);
+    AIVERSE_TEST_CHECK(stats.direct==2&&requests[0].page.layer==3);
+    bool seam=false;
+    for(const auto& r:requests){
+        seam|=r.page.layer==5;
+        AIVERSE_TEST_CHECK(set.frame.contains(r.page));
+    }
+    AIVERSE_TEST_CHECK(seam);
+    localShadowExpandRequests(regions,set,set,requests,stats,1);
+    AIVERSE_TEST_CHECK(requests.size()==1&&requests[0].page.layer==3&&stats.omitted>0);
+    auto changed=set;
+    changed.frame.maps[0].projectionRevision=2;
+    changed.projections[0].map=changed.frame.maps[0];
+    localShadowExpandRequests(regions,set,changed,requests,stats);
+    AIVERSE_TEST_CHECK(stats.direct==1&&stats.stale==2);
+    changed=set;changed.projections[0].position.x+=1;
+    localShadowExpandRequests(regions,set,changed,requests,stats);
+    AIVERSE_TEST_CHECK(stats.direct==1&&stats.stale==2); // same identity, changed matrix
+    const auto glsl=local_vsm_feedback_shader::glsl(),msl=local_vsm_feedback_shader::metal();
+    AIVERSE_TEST_CHECK(glsl.find("aiverseEncodeFeedback")!=std::string::npos&&
+                       msl.find("aiverse_encode_feedback")!=std::string::npos);
+}
 }
 int main(){
-    try{envelope();projection();receiver();}
+    try{envelope();projection();receiver();localReceiver();}
     catch(const std::exception& e){std::fprintf(stderr,"Sun VSM receiver feedback: %s\n",e.what());return 1;}
     std::puts("Sun VSM stable projection and receiver selection contract OK");return 0;
 }
