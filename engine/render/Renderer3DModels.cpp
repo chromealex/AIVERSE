@@ -1588,10 +1588,9 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d) {
         roster.refuse(SunVsmCasterRefusal::InvalidRange);return;
     }
     const auto& mats=d.materials&&d.materials->size()>=m->materials.size()?*d.materials:m->materials;
-    // Match the ordinary node/material routing exactly for rigid opaque
-    // primitives, including live overrides, authored variants and masks.
-    // The captured cull mode, existence and geometry are the complete
-    // opaque shadow state; RGB-only material changes need not dirty depth.
+    // Match ordinary rigid node/material routing including live overrides,
+    // variants and masks. Masked depth additionally snapshots the resolved
+    // phase-0 material bindings and explicit coverage generation.
     for(int nodeIndex:m->order){
         if(nodeIndex<0||size_t(nodeIndex)>=m->nodes.size()){
             roster.refuse(SunVsmCasterRefusal::InvalidRange);return;
@@ -1621,7 +1620,8 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d) {
             }
             const auto& mat=mats[size_t(material)];
             if(!mat.castShadow||mat.transparent||alphaBlended(mat.alpha))continue;
-            if(mat.alpha!=AlphaMode::Opaque||mat.shaderGraph||
+            const bool masked=mat.alpha==AlphaMode::Mask;
+            if((mat.alpha!=AlphaMode::Opaque&&(!masked||!sunVsmAlphaEpoch_))||mat.shaderGraph||
                (mat.macroParticleMix.material>=0&&mat.macroParticleMix.fraction>0)){
                 roster.refuse(SunVsmCasterRefusal::UnsupportedMaterial);return;
             }
@@ -1643,6 +1643,41 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d) {
             record.instance=d.persistentId;record.node=uint32_t(n);record.primitive=uint32_t(i);
             record.layout=SunVsmCasterLayout::Model;record.doubleSided=mat.doubleSided;
             record.staticCaster=(d.flags&kDrawStatic)!=0;
+            if(masked){
+                // Reuse ordinary phase-0 shader permutation and U2 pack.
+                // No retained Model/Material pointer in either roster snapshot.
+                const auto base=resolvedMaterialTexture(*m,mat,&Material::baseTex);
+                const auto coverage=resolvedMaterialAlphaCoverage(*m,mat);
+                const auto sampling=modelSamplingPlan(dev_->maxFragmentTextureSlots(),0,false,false,
+                    false,false,coverage.valid(),false);
+                record.alphaEpoch=sunVsmAlphaEpoch_;
+                record.alphaBase=base.valid()?base:white_;
+                if(sampling.alphaR8)record.alphaCoverage=coverage;
+                gfx::TextureInfo info{};
+                // Do not certify a temporarily missing authored texture as
+                // opaque white. R8 coverage must also be resident if selected.
+                if((mat.baseTex>=0&&!base.valid()&&!record.alphaCoverage.valid())||
+                   !dev_->textureInfo(record.alphaBase,info)||
+                   (record.alphaCoverage.valid()&&!dev_->textureInfo(record.alphaCoverage,info))||
+                   !std::isfinite(mat.alphaCutoff)||mat.alphaCutoff<0||mat.alphaCutoff>1||
+                   !std::isfinite(mat.baseColor.w)||mat.baseColor.w<0||mat.baseColor.w>1){
+                    roster.refuse(SunVsmCasterRefusal::UnsupportedMaterial);return;
+                }
+                ModelItem item{};
+                item.model=m;item.prim=&prim;item.mat=&mat;item.rigid=true;
+                item.nodeIndex=uint32_t(n);item.meshIndex=uint32_t(node.mesh);
+                item.joints=item.morph=-1;item.world=world;item.tint=d.tint;
+                const auto savedError=modelError_;
+                record.alphaPipeline=modelPipeline(item,0,false);
+                modelError_=savedError;
+                if(!record.alphaPipeline.valid()){
+                    roster.refuse(SunVsmCasterRefusal::Pipeline);return;
+                }
+                const auto mu=packModelMaterialU2(mat,resolvedLinearEmissive(*m,mat),
+                    resolvedLinearBaseColor(*m,mat),resolvedBc5Normal(*m,mat));
+                static_assert(sizeof(mu)==sizeof(record.alphaU2));
+                std::memcpy(record.alphaU2.data(),&mu,sizeof mu);
+            }
             if(!sunVsmSetCasterTransform(record,world,prim.boundsMin,prim.boundsMax)){
                 roster.refuse(SunVsmCasterRefusal::Bounds);return;
             }
