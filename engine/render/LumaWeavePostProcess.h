@@ -280,6 +280,7 @@ public:
             producer_.stageVirtualShadowPacket(packet);
     }
     LumaVsmGpuBinding localVsmGpuBinding()const{return producer_.virtualShadowBinding();}
+    void setLocalShadowDiagnostics(bool enabled){producer_.setVirtualShadowDiagnostics(enabled);}
 
     bool publishSources(const LumaWeaveRegistry& sources,
                         const LumaWeaveClusters& clusters) {
