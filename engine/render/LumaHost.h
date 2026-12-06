@@ -142,7 +142,8 @@ struct LumaHost {
         pipeline=std::make_unique<LumaWeavePostProcess>(downstream,legacy);
         if(!pipeline->initialize(d))throw std::runtime_error("Luma initialization failed: "+d.lastError());
         pipeline->setEnabled(true);pipeline->setQuality(quality);pipeline->setExactShadowDownsample(exactShadowDownsample);
-        pipeline->setStaticGridComposition(composeWithStaticGrid);enabled=true;
+        pipeline->setStaticGridComposition(composeWithStaticGrid);
+        pipeline->setLocalShadowDiagnostics(localShadows.diagnostics);enabled=true;
         {   // the declared rooms bound the receivers too (shadow casters stop at them)
             std::vector<std::pair<render::float3,render::float3>> boxes;
             for(const auto& r:regions)boxes.push_back({r.min,r.max});
