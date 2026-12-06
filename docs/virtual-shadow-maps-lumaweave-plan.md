@@ -28,3 +28,9 @@ Owner direction, 2026-12-07. Branch feature/virtual-sun-shadow-maps, starting at
 - Native: actual D32 depth, page table, shader visibility and HDR color readbacks; compare VSM/ray hard-shadow regions and PCF edges separately, missing taps must trace or use qualified conventional shadow. Preserve static cache when dynamic casters move.
 - No additional direct light when changing shadow provider. GI and reflection transport remain unchanged unless separately tested. All previous VSM/lighting/Luma/STRATA tests must pass.
 - Report native compile/test status honestly; no performance or visual parity claims before measurements.
+
+## Implementation progress
+
+- Stage 40: shared CPU visibility contract and Luma CPU oracle implemented; native validation pending.
+- Stage 41: Renderer3D shared original caster collection, local-only/combined raster and explicit Luma source snapshot; current-fence local binding, local invalidation, shared page-job budget and bounded fixed reservations for directional split + local pools implemented. Separate physical pools remain; dynamic cross-pool redistribution and multiple banks are still pending. Native fixture added, not run.
+- Stage 42: next — source-revision/fence qualified GPU sidecar and native transport.
