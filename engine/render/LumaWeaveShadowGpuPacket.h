@@ -43,6 +43,7 @@ struct LumaVsmGpuPacket {
                uint32_t(geometry),uint32_t(geometry>>32)}||
            header.sourceFence!=std::array<uint32_t,4>{uint32_t(stamp.sourceRevision),uint32_t(stamp.sourceRevision>>32),
                uint32_t(fence),uint32_t(fence>>32)})return false;
+        std::array<bool,kLocalShadowLayers> usedMaps{};
         for(size_t i=0;i<sources.size();++i){
             const auto& row=sources[i];const auto& policy=p.shadowSources[i];const auto& light=p.lights[i];
             if(row.identity!=std::array<uint32_t,4>{uint32_t(policy.key),uint32_t(policy.key>>32),
@@ -50,9 +51,38 @@ struct LumaVsmGpuPacket {
                row.identity[0]!=light.identity[0]||row.identity[1]!=light.identity[1]||
                row.route[0]!=uint32_t(policy.mode)||row.route[2]!=i||row.route[3]!=light.identity[2]||
                !shadowModeValid(policy.mode))return false;
-            if(row.route[1]!=kLumaVsmNoMap&&(row.route[1]>=maps.size()||!policy.lifetime||
-               !shadowModeWantsMap(policy.mode)||light.settings.z<=.5f||light.identity[2]>1u))return false;
+            if(row.route[1]==kLumaVsmNoMap)continue;
+            const size_t index=row.route[1];
+            if(index>=maps.size()||usedMaps[index]||!policy.lifetime||
+               !shadowModeWantsMap(policy.mode)||light.settings.z<=.5f||light.identity[2]>1u)return false;
+            usedMaps[index]=true;
+            // Reconstruct the canonical projection set from the actual
+            // uploaded light and bound map identities. Reject misrouted
+            // map records or edited uniform bytes before GPU upload.
+            LocalShadowProjectionSet set;
+            set.frame=binding.frame;
+            for(size_t layer=0;layer<set.frame.maps.size();++layer){
+                const auto& id=set.frame.maps[layer];
+                if(!id.valid())continue;
+                if(id.owner!=ShadowSourceOwner::Luma||id.light!=policy.key||id.lifetime!=policy.lifetime){
+                    set.frame.maps[layer]={};continue;
+                }
+                const float far=light.positionRadius.w;
+                const float near=std::clamp(far*.001f,.001f,.05f);
+                const auto pos=localShadowXYZ(light.positionRadius);
+                const bool spot=light.identity[2]==uint32_t(LumaLightKind::Spot);
+                const bool ok=spot?localShadowSpotProjection(id,pos,localShadowXYZ(light.directionCone),
+                    light.directionCone.w,near,far,set.projections[layer]):
+                    localShadowPointProjection(id,pos,near,far,set.projections[layer]);
+                if(!ok)return false;
+            }
+            auto isolated=binding;isolated.frame=set.frame;
+            LocalShadowSampleUniforms expected;
+            if(!localShadowPackSampling(isolated,set,policy.key,policy.lifetime,fence,
+                expected,ShadowSourceOwner::Luma)||
+                std::memcmp(&expected,&maps[index],sizeof expected)!=0)return false;
         }
+        for(size_t i=0;i<maps.size();++i)if(!usedMaps[i])return false;
         return true;
     }
     std::vector<uint8_t> serialize()const{
