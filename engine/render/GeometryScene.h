@@ -25,6 +25,7 @@ class SunVsmEnvelopeBuilder;
 class GeometryScene {
 public:
     struct Stats { uint32_t instances=0, groups=0, proxies=0, submitted=0, surfaceProxiesSubmitted=0;
+        uint32_t sunVsmOriginalInstances=0; // original source capture attempts, not GPU acceptance
         uint32_t strataSources=0, strataPrimitives=0, strataSkippedSources=0,
                  strataSkippedPrimitives=0, strataFailures=0;
         uint64_t strataNodes=0, strataMeshlets=0, strataIndexBytes=0;
@@ -205,8 +206,10 @@ public:
     // Exact one-primitive resident sources for generated immutable geometry.
     // Read-only proof; no STRATA/HLOD/proxy or dropped-model substitution.
     bool completeRigidAoSources(size_t expected)const;
-    // Exact resident original model owners only; no HLOD, surface proxies,
-    // STRATA or cluster substitutions. Caller supplies complete other domains
+    // Exact resident original model owners only; portable STRATA may use
+    // its original resident source independent of the selected camera cut.
+    // No HLOD, surface proxy, GPU-only frontier or legacy geometry clusters.
+    // Caller supplies complete other domains
     // and source lifetime/revision proof. No draws or allocations here.
     bool appendSunVsmResidentBounds(SunVsmEnvelopeBuilder& envelope,size_t expectedInstances)const;
     void setRuntimeOptions(bool hlod,bool geometry,bool surfaces,bool cache) { hlod_=hlod;geometryEnabled_=geometry;surfacesEnabled_=surfaces;cacheEnabled_=cache; }
