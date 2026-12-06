@@ -55,7 +55,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "CPU facade, sparse bounds updates, multi-resolution hash grid, GPU flat and CPU-cooked sparse grid AABB/frustum query and GPU compaction implemented. GPU-native grid construction/refit, wide BVH, structural facade updates, temporal visibility and engine-wide migration pending. Stage 5 extends the existing CPU BVH with configurable fanout and adds a CPU-cooked wide GPU forest traversal.",
+      "note": "CPU facade, sparse bounds updates, multi-resolution hash grid, scalar BVH2/4/8; GPU flat, sparse-grid and stackless wide BVH forest AABB/frustum query and GPU compaction implemented. GPU-native build/refit, quantized/SIMD layout, structural facade updates, temporal visibility and engine-wide migration pending.",
       "evidence": []
     },
     "architecture": {
@@ -65,7 +65,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "AdaptiveSpatial, HierarchicalSpatial, GpuFlatQuery and GpuGridQuery API present. No existing engine callers migrated; native RHI compile/runtime not yet verified.",
+      "note": "AdaptiveSpatial, HierarchicalSpatial, Bvh4/8, GpuFlatQuery, GpuGridQuery and GpuWideBvhQuery API present. No existing engine callers migrated; native RHI compile/runtime not yet verified.",
       "evidence": []
     },
     "skill": {
@@ -100,12 +100,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Stage 4 isolated CPU packet probe tested as few as 10 of 646 entries after block culling, not a measured latency or GPU speedup. Auto hierarchical selection is opt-in pending benchmark.",
+      "note": "Stage 5 isolated integer probe: BVH2/4/8 nodes 1025/854/587, sparse two-object refit visits 11/7/5; GPU packet probe: 33 roots, BVH4/8 nodes including directory 2762/2376, min tested 5 of 2182, max traversal visits 125/175. Work counts only, not latency or GPU speedup. Auto retains binary default.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Metal/Vulkan/GLES3.1 grid shaders and native parity fixtures committed; shader compile and native GPU runtime unverified.",
+      "note": "Metal/Vulkan/GLES3.1 flat, grid and wide BVH shader sources and native parity fixtures committed; shader compile and native GPU runtime unverified.",
       "evidence": []
     },
     "dependencies": {
@@ -125,12 +125,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 3 isolated CPU packet/oracle passed GCC/Clang. Stage 4 isolated probe against byte-matched GpuGridTypes/GpuQueryTypes passed GCC/Clang (646 entries, 382 blocks, 66 queries). Standalone CTest integer grid and native GPU tests NOT RUN.",
+      "note": "Stage 3/4 isolated CPU packet probes passed; stage 5 byte-matched headers tested with GCC/Clang: integer BVH2/4/8 parity and sparse refit (4097 entries, 150 queries each in 2D and 3D), GPU wide packet CPU traversal (2182 entries, 66 queries each for width 4 and 8). Committed-tree CTest and native GPU tests NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stages 1-4 handoffs record scope, blockers and next steps.",
+      "note": "Stages 1-5 handoffs record scope, blockers and next steps.",
       "evidence": []
     },
     "documentation": {
