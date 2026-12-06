@@ -5,6 +5,7 @@
 #include "SunShadowReceiverFeedback.h"
 #include "VirtualShadowLightRegistry.h"
 #include "VirtualShadowLocalFeedback.h"
+#include "VirtualShadowLocalCasterPages.h"
 #include "SunShadowCasterPages.h"
 #include "SunShadowSamplingShaders.h"
 #include <cstddef>
@@ -367,11 +368,14 @@ void Renderer3D::shutdown() {
         throw std::runtime_error("Renderer3D shutdown: GPU idle barrier failed");
     if(localVsmFeedback_){localVsmFeedback_->releaseAfterIdle();localVsmFeedback_.reset();}
     localVsmRegistry_.reset();
+    if(localVsmCasterPages_){localVsmCasterPages_->releaseAfterIdle();localVsmCasterPages_.reset();}
     if(sunVsmReceiverFeedback_) {
         sunVsmReceiverFeedback_->releaseAfterIdle();
         sunVsmReceiverFeedback_.reset();
     }
     localVsmFeedbackEpoch_=0;localVsmFeedbackPrepared_=false;localVsmFaceBudget_=16;
+    localVsmCasterRequested_=localVsmOnly_=false;localVsmLumaSources_.reset();
+    if(localVsmCasterPages_)localVsmCasterPages_->begin();
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};
     if(sunVsmCasterPages_){sunVsmCasterPages_->releaseAfterIdle();sunVsmCasterPages_.reset();}
     for(auto& pipe:sunVsmRigidModelPipes_){if(pipe.valid())dev_->destroyPipeline(pipe);pipe={};}
@@ -631,6 +635,8 @@ void Renderer3D::setPresentationTime(float seconds) {
 void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     sunVsmColourRequested_=sunVsmColourPass_=false;sunVsmLightingStats_={};
     localVsmFeedbackEpoch_=0;localVsmFeedbackPrepared_=false;localVsmFaceBudget_=16;
+    localVsmCasterRequested_=localVsmOnly_=false;localVsmLumaSources_.reset();
+    if(localVsmCasterPages_)localVsmCasterPages_->begin();
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};
     sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;sunVsmSplitRequested_=false;sunVsmPageJobs_=kSunVsmMaxPageJobs;
     if(sunVsmCasterPages_)sunVsmCasterPages_->begin();
@@ -880,6 +886,8 @@ void Renderer3D::discardSceneSubmission() noexcept {
     sunVsmColourRequested_=sunVsmColourPass_=false;sunVsmLightingStats_={};
     sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;sunVsmSplitRequested_=false;sunVsmPageJobs_=kSunVsmMaxPageJobs;
     localVsmFeedbackEpoch_=0;localVsmFeedbackPrepared_=false;localVsmFaceBudget_=16;
+    localVsmCasterRequested_=localVsmOnly_=false;localVsmLumaSources_.reset();
+    if(localVsmCasterPages_)localVsmCasterPages_->begin();
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};
     if(sunVsmCasterPages_)sunVsmCasterPages_->suspend();
     opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_={};
@@ -1057,10 +1065,35 @@ bool Renderer3D::requestSunVsmCasterPages(uint64_t epoch,uint64_t alphaEpoch,boo
     return true;
 }
 
+bool Renderer3D::requestLocalVsmCasterPages(uint64_t epoch,uint64_t alphaEpoch,
+        size_t faceBudget,int totalPageJobs){
+    if(!epoch||!faceBudget||localVsmCasterRequested_||modelDrawInvocation_||
+       !modelItems_.empty()||!items_.empty()||modelSubmissionMainEncoded_)return false;
+    const int jobs=clampSunVsmPageJobs(totalPageJobs);
+    if(sunVsmCasterRequested_){
+        if(!sunVsmCasterCollecting_||sunVsmCasterEpoch_!=epoch||
+           sunVsmAlphaEpoch_!=alphaEpoch||sunVsmPageJobs_!=jobs)return false;
+    }else{
+        if(!requestSunVsmCasterPages(epoch,alphaEpoch,false,jobs))return false;
+        localVsmOnly_=true;sunVsmFeedbackEpoch_=0;
+    }
+    localVsmCasterRequested_=true;
+    requestLocalVsmReceiverFeedback(epoch,faceBudget);
+    return true;
+}
+bool Renderer3D::requestLocalVsmLumaCasterPages(const LumaWeaveRegistry& sources,
+        uint64_t epoch,uint64_t alphaEpoch,size_t faceBudget,int totalPageJobs){
+    // Snapshot the authoritative Luma registry, never enqueue into legacy.
+    std::shared_ptr<const LumaWeaveRegistry> snapshot;
+    try{snapshot=std::make_shared<const LumaWeaveRegistry>(sources);}catch(...){return false;}
+    if(!requestLocalVsmCasterPages(epoch,alphaEpoch,faceBudget,totalPageJobs))return false;
+    localVsmLumaSources_=std::move(snapshot);return true;
+}
+
 const SunShadowReceiverFeedback* Renderer3D::sunVsmStreamingFeedback()const {
     // Advisory previous completed feedback, before any new residency
     // mutation. Do not initialize, capture or consume GPU feedback here.
-    if(!sunVsmCasterCollecting_||!sunVsmCasterRequested_||!sunVsmPageJobs_||
+    if(localVsmOnly_||!sunVsmCasterCollecting_||!sunVsmCasterRequested_||!sunVsmPageJobs_||
        !dev_||!geometryMainView_||auxiliaryModelPass_||!sunVsmReceiverFeedback_||
        !sunVsmSourceBounds_.set||quality_!=ShadowQuality::High)return nullptr;
     const auto& feedback=*sunVsmReceiverFeedback_;
@@ -1188,13 +1221,16 @@ gfx::PipelineHandle Renderer3D::sunVsmLitPipeline() {
 
 void Renderer3D::renderSunVsmCasterPages() {
     if(!sunVsmCasterPages_)return;
-    if(!sunVsmCasterRequested_||!sunVsmFeedbackPrepared_||!sunVsmReceiverFeedback_||
-       !geometryMainView_||auxiliaryModelPass_||quality_!=ShadowQuality::High||
-       sunVsmFeedbackEpoch_!=sunVsmCasterEpoch_||
-       sunVsmReceiverFeedback_->projection().worldEpoch!=sunVsmCasterEpoch_){
-        sunVsmCasterPages_->suspend();return;
-    }
-    sunVsmCasterRequested_=false;
+    const bool common=sunVsmCasterRequested_&&geometryMainView_&&!auxiliaryModelPass_&&
+        quality_==ShadowQuality::High;
+    const bool directional=common&&!localVsmOnly_&&sunVsmFeedbackPrepared_&&sunVsmReceiverFeedback_&&
+        sunVsmFeedbackEpoch_==sunVsmCasterEpoch_&&
+        sunVsmReceiverFeedback_->projection().worldEpoch==sunVsmCasterEpoch_;
+    const bool local=common&&localVsmCasterRequested_&&localVsmFeedbackPrepared_&&
+        localVsmFeedback_&&localVsmRegistry_&&localVsmFeedbackEpoch_==sunVsmCasterEpoch_;
+    if(!local&&localVsmCasterPages_)localVsmCasterPages_->suspend();
+    if(!directional&&!local){sunVsmCasterPages_->suspend();return;}
+    sunVsmCasterRequested_=false;localVsmCasterRequested_=false;
     auto& roster=sunVsmCasterPages_->roster();
     // The unversioned custom shadow callbacks can submit arbitrary depth;
     // never publish a partial shadow map if they are present.
@@ -1259,10 +1295,7 @@ void Renderer3D::renderSunVsmCasterPages() {
         }
     }
     if(!(diagnosticModelPassMask_&1u))roster.refuse(SunVsmCasterRefusal::Incomplete);
-    const auto& feedback=*sunVsmReceiverFeedback_;
-    sunVsmCasterPages_->update(*dev_,feedback.projection(),feedback.frame(),
-        {sunVsmSourceBounds_.lo,sunVsmSourceBounds_.hi},feedback.requests(),true,
-        [&](const SunVsmCasterDraw& record,const mat4& pageMatrix){
+    const auto encode=[&](const SunVsmCasterDraw& record,const mat4& pageMatrix){
             const auto pipe=record.alphaEpoch?record.alphaPipeline:
                 record.layout==SunVsmCasterLayout::Mesh?shadowPipe_:
                 sunVsmRigidModelPipes_[record.doubleSided?1:0];
@@ -1293,7 +1326,30 @@ void Renderer3D::renderSunVsmCasterPages() {
             dev_->setVertexBuffer(record.vertex);dev_->setIndexBuffer(record.index);
             return dev_->drawIndexedChecked(record.indexCount,record.firstIndex,
                        int32_t(record.baseVertex),1,true)&&dev_->gpuHealthy();
-        },sunVsmSplitRequested_,sunVsmPageJobs_);
+        };
+    const auto fence=dev_->gpuSubmissionFence();
+    const auto total=size_t(sunVsmPageJobs_);
+    const bool localDemand=local&&!localVsmFeedback_->requests().empty();
+    const auto directionalBudget=virtualShadowDirectionalQuota(total,directional,localDemand,fence);
+    size_t spent=0;
+    if(directional){
+        const auto& feedback=*sunVsmReceiverFeedback_;
+        sunVsmCasterPages_->update(*dev_,feedback.projection(),feedback.frame(),
+            {sunVsmSourceBounds_.lo,sunVsmSourceBounds_.hi},feedback.requests(),true,
+            encode,sunVsmSplitRequested_,int(directionalBudget));
+        const auto& st=sunVsmCasterPages_->stats();
+        if(st.depth.frameFence==fence)spent+=st.depth.jobsScheduled;
+        if(sunVsmSplitRequested_&&st.dynamicDepth.frameFence==fence)spent+=st.dynamicDepth.jobsScheduled;
+    }
+    if(local){
+        if(!localVsmCasterPages_)localVsmCasterPages_=std::make_shared<LocalVsmCasterPages>();
+        localVsmCasterPages_->update(*dev_,localVsmRegistry_->projections(),
+            roster.draws(),roster.excludedWorldBounds(),
+            {sunVsmSourceBounds_.lo,sunVsmSourceBounds_.hi},sunVsmCasterEpoch_,
+            localVsmFeedback_->requests(),sunVsmRemainingPageBudget(total,spent),
+            roster.stats().refusal==SunVsmCasterRefusal::None&&(!directional||roster.stats().complete),encode);
+    }
+    if(!directional)sunVsmCasterPages_->suspend();
 }
 
 void Renderer3D::renderFarSunShadow() {
@@ -3787,11 +3843,13 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
             {source.lo,source.hi},cam_.target,sunVsmFeedbackEpoch_);
     }
     if(localVsmFeedbackEpoch_&&geometryMainView_&&!auxiliaryModelPass_&&
-       lights.quality()==LightQuality::High&&post&&post->active()&&
+       (localVsmLumaSources_||lights.quality()==LightQuality::High)&&post&&post->active()&&
        dev_->supportsPersistentDepthAtlas()){
         if(!localVsmRegistry_)localVsmRegistry_=std::make_shared<VirtualShadowLightRegistry>();
-        if(localVsmRegistry_->prepare(lights.submittedLights(),cam_.target,
-                                     localVsmFeedbackEpoch_,localVsmFaceBudget_)){
+        const bool registered=localVsmLumaSources_?
+            localVsmRegistry_->prepare(*localVsmLumaSources_,cam_.target,localVsmFeedbackEpoch_,localVsmFaceBudget_):
+            localVsmRegistry_->prepare(lights.submittedLights(),cam_.target,localVsmFeedbackEpoch_,localVsmFaceBudget_);
+        if(registered){
             if(!localVsmFeedback_){
                 localVsmFeedback_=std::make_shared<LocalShadowReceiverFeedback>();
                 localVsmFeedback_->initialize(*dev_);
