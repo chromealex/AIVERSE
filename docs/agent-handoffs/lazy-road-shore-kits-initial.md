@@ -60,8 +60,9 @@ Skirmish template, `maps/valley.json` (no roads, no shores), cold load (`Cache-C
 | Galaxy J5, Chrome | 24,688 ms | 9,794 ms | -60% (first frame varies a lot on J5; the `Loading Lua plugin` line: 13,904 -> 5,828 ms) |
 | iPhone 8, Safari | 6,434 ms | 3,990 / 5,337 ms (2 runs) | about -30%; ⚠️ 3rd run lost: Safari blocked WebGL after repeated context losses |
 | iPad, Safari | 1,527 ms | 1,122 ms | -27% |
+| OnePlus Nord 2, Chrome | 8,578 ms | 8,513 ms | same (map assets 6,510 -> 4,806 ms; the first frame then waits for the `model` shader programs) |
 
-Repeat visit (HTTP cache and wasm code cache on), one run each: Galaxy S7 11,642 -> 6,476 ms (-44%), Galaxy J5 19,716 -> 6,202 ms (-69%), iPad 1,375 -> 947 ms (-31%).
+Repeat visit (HTTP cache and wasm code cache on), one run each: Galaxy S7 11,642 -> 6,476 ms (-44%), Galaxy J5 19,716 -> 6,202 ms (-69%), OnePlus Nord 2 8,024 -> 5,060 ms (-37%), iPad 1,375 -> 947 ms (-31%), iPhone 8 5,737 -> 5,845 ms (same).
 
 Frame rate after the first frame: same on every device.
 
