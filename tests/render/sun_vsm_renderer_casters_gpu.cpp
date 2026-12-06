@@ -10,6 +10,9 @@
 #endif
 #include "tests/AlwaysCheck.h"
 #include <cstdio>
+#include <array>
+#include <cstring>
+#include <map>
 #include <memory>
 #include <stdexcept>
 #include <vector>
@@ -24,7 +27,8 @@ struct Fixture {
     RenderDeviceLifetime lifetime;
     Renderer3D renderer;
     Prisma prisma;
-    std::unique_ptr<Model> model;
+    std::unique_ptr<Model> model,maskModel;
+    gfx::TextureHandle maskTexture{};
     Mesh floor{};
     gfx::PassDesc output;
     bool rendererReady=false,prismaReady=false;
@@ -32,6 +36,13 @@ struct Fixture {
     std::vector<Material> masked;
     std::vector<uint8_t> image;
     bool imageDone=false,imageFailed=false;
+    std::vector<uint8_t> atlasDepth;
+    std::array<std::vector<uint8_t>,kSunVsmLevels> atlasTable;
+    SunVsmAtlasLayout capturedLayout{};
+    int atlasReads=0;
+    bool atlasFailed=false;
+    using Coverage=std::map<int,size_t>; // virtual layer and wrapped page -> occupied depth texels
+
     bool init(){
         const auto lease=lifetime.lease();
         renderer.setGpuDeviceLease(lease);prisma.setGpuDeviceLease(lease);
@@ -61,7 +72,24 @@ struct Fixture {
         if(!model)return false;
         model->batching.autoLod=false;
         if(!uploadModel(gpu,*model))return false;
-        masked=model->materials;for(auto& m:masked)m.alpha=AlphaMode::Mask;
+        // A single horizontal quad with an explicit UV chart: no back
+        // face or closed volume can fill its cutout in light space.
+        MeshBuilder card;
+        card.quad({-.5f,1,-.5f},{-.5f,1,.5f},{.5f,1,.5f},{.5f,1,-.5f});
+        maskModel=modelFromParts("sun-vsm-alpha-card",{{"card",&card,mat,mat4{}}});
+        if(!maskModel)return false;
+        maskModel->batching.autoLod=false;
+        for(auto& v:maskModel->vertices)v.uv={v.pos.x+.5f,v.pos.z+.5f};
+        if(!uploadModel(gpu,*maskModel))return false;
+        std::array<uint8_t,64> pixels;pixels.fill(255);
+        gfx::TextureDesc maskDesc;maskDesc.width=maskDesc.height=4;
+        maskDesc.filter=gfx::Filter::Nearest;maskDesc.data=pixels.data();
+        maskTexture=gpu.createTexture(maskDesc);if(!maskTexture.valid())return false;
+        auto& alphaImage=maskModel->images.emplace_back();
+        alphaImage.width=alphaImage.height=4;alphaImage.tex=maskTexture;alphaImage.borrowedTexture=true;
+        masked=maskModel->materials;
+        for(auto& m:masked){m.alpha=AlphaMode::Mask;m.baseTex=int(maskModel->images.size()-1);}
+
         floor=MeshBuilder().box({0,-.08f,0},{5,.1f,5}).upload(gpu);
         if(!floor.vb.valid()||!floor.ib.valid())return false;
         gfx::TextureDesc td;td.width=W;td.height=H;td.renderTarget=true;
@@ -72,18 +100,19 @@ struct Fixture {
         return output.colorTarget.valid()&&output.depthTarget.valid();
     }
     SunVsmCasterPageStats frame(float x,bool remove=false,bool unsupported=false,
-                                 bool lighting=true,bool readColour=false){
+                                 bool lighting=true,bool readColour=false,uint64_t alphaEpoch=0,
+                                 bool readAtlas=false){
         AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
         struct End {gfx::Device& d;~End(){d.endFrame();}} end{gpu};
         renderer.beginScene(camera,W,H);
-        if(lighting)AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(1));
-        else AIVERSE_TEST_CHECK(renderer.requestSunVsmCasterPages(1));
+        if(lighting)AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(1,alphaEpoch));
+        else AIVERSE_TEST_CHECK(renderer.requestSunVsmCasterPages(1,alphaEpoch));
         renderer.drawMesh(floor,{}, {.7f,.7f,.7f,1},kDrawNoCastShadow);
         ModelDraw fixed;fixed.model=model.get();fixed.world=mat4::translate({-1,0,0});
         fixed.persistentId=1;fixed.flags=kDrawStatic;
         renderer.drawModel(fixed);
         if(!remove){
-            ModelDraw moving;moving.model=model.get();moving.persistentId=2;
+            ModelDraw moving;moving.model=unsupported?maskModel.get():model.get();moving.persistentId=2;
             moving.world=mat4::translate({x,0,0});
             if(unsupported)moving.materials=&masked;
             renderer.drawModel(moving);
@@ -104,6 +133,27 @@ struct Fixture {
                     imageDone=true;
                 }));
         }
+        if(readAtlas){
+            const auto binding=owner->bindingForFrame(gpu.gpuSubmissionFence());
+            AIVERSE_TEST_CHECK(binding.valid()&&stats.depth.pendingPages==0&&stats.depth.requestMisses==0);
+            capturedLayout=binding.layout;atlasDepth.clear();atlasReads=0;atlasFailed=false;
+            for(auto& layer:atlasTable)layer.clear();
+            AIVERSE_TEST_CHECK(gpu.readDepthTextureAsync(binding.atlas,[this](int w,int h,std::vector<uint8_t> bytes){
+                if(w!=capturedLayout.width()||h!=capturedLayout.height()||
+                   bytes.size()!=size_t(w)*h*sizeof(float))atlasFailed=true;
+                else atlasDepth=std::move(bytes);
+                ++atlasReads;
+            }));
+            for(int l=0;l<kSunVsmLevels;++l){
+                gfx::TextureReadbackDesc request;request.arrayLayer=l;
+                AIVERSE_TEST_CHECK(gpu.readTextureAsync(binding.table,request,[this,l](gfx::TextureReadbackResult result){
+                    if(result.width!=128||result.height!=128||result.format!=gfx::PixelFormat::RGBA8||
+                       result.pixels.size()!=128u*128u*4u)atlasFailed=true;
+                    else atlasTable[size_t(l)]=std::move(result.pixels);
+                    ++atlasReads;
+                }));
+            }
+        }
         AIVERSE_TEST_CHECK(renderer.modelError().empty()&&gpu.gpuHealthy());
         return stats;
     }
@@ -112,9 +162,10 @@ struct Fixture {
         // The production page owner relies on normal asynchronous fences.
         AIVERSE_TEST_CHECK(gpu.waitForResourceIdle());
     }
-    SunVsmCasterPageStats settle(float x,bool remove=false){
+    SunVsmCasterPageStats settle(float x,bool remove=false,bool mask=false,uint64_t epoch=0){
         for(int i=0;i<50;++i){
-            auto s=frame(x,remove);complete();
+            auto s=frame(x,remove,mask,true,false,epoch);complete();
+            if(mask&&s.roster.refusal==SunVsmCasterRefusal::Pipeline)continue;
             AIVERSE_TEST_CHECK(s.roster.complete&&s.refusal==SunVsmCasterRefusal::None);
             AIVERSE_TEST_CHECK(s.depth.pagesFailed==0);
             const auto& lighting=renderer.sunVsmLightingStats();
@@ -133,6 +184,54 @@ struct Fixture {
         }
         AIVERSE_TEST_CHECK(imageDone&&!imageFailed&&image.size()==size_t(W)*H*4);
         return image;
+    }
+    Coverage readCoverage(uint64_t epoch){
+        settle(2,false,true,epoch);
+        frame(2,false,true,true,false,epoch,true);complete();
+        for(int i=0;i<16&&atlasReads<kSunVsmLevels+1;++i){
+            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());gpu.endFrame();complete();
+        }
+        AIVERSE_TEST_CHECK(!atlasFailed&&atlasReads==kSunVsmLevels+1);
+        Coverage result;
+        for(int l=0;l<kSunVsmLevels;++l){
+            const auto& table=atlasTable[size_t(l)];
+            for(int p=0;p<128*128;++p){
+                const auto* entry=table.data()+size_t(p)*4;
+                if(entry[3]<128||entry[2]!=0)continue;
+                const auto rect=capturedLayout.pageRect(int(entry[0])+256*int(entry[1]));
+                AIVERSE_TEST_CHECK(rect.w==128);
+                size_t covered=0;
+                for(int y=rect.y;y<rect.y+rect.h;++y)for(int x=rect.x;x<rect.x+rect.w;++x){
+                    float depth=0;
+                    std::memcpy(&depth,atlasDepth.data()+
+                        (size_t(y)*capturedLayout.width()+size_t(x))*sizeof(float),sizeof depth);
+                    AIVERSE_TEST_CHECK(std::isfinite(depth)&&depth>=0&&depth<=1);
+                    covered+=depth<.999999f;
+                }
+                result[l*128*128+p]=covered;
+            }
+        }
+        atlasDepth.clear();
+        AIVERSE_TEST_CHECK(!result.empty());return result;
+    }
+    void requireRemovedCoverage(const Coverage& before,const Coverage& after){
+        size_t smaller=0;
+        for(const auto& [page,count]:before){
+            const auto it=after.find(page);
+            if(it==after.end())continue; // feedback may change; compare same virtual page
+            AIVERSE_TEST_CHECK(it->second<=count);
+            smaller+=it->second<count;
+        }
+        AIVERSE_TEST_CHECK(smaller>0);
+    }
+    void cutMaskTexture(){
+        std::array<uint8_t,64> pixels;pixels.fill(255);
+        for(int y=0;y<4;++y)for(int x=0;x<2;++x)pixels[size_t(y*4+x)*4+3]=0;
+        AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+        struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
+        gfx::TextureUploadDesc upload;upload.width=upload.height=4;
+        upload.rowPitchBytes=16;upload.data=pixels.data();
+        AIVERSE_TEST_CHECK(gpu.updateTextureRegion(maskTexture,upload));
     }
     void run(){
         const auto stable=settle(1);
@@ -179,6 +278,21 @@ struct Fixture {
         const auto refusedOrdinary=readFrame(2,true,false);
         const auto refusedVirtual=readFrame(2,true,true);
         AIVERSE_TEST_CHECK(refusedOrdinary==refusedVirtual);
+        const auto solid=readCoverage(1);
+        cutMaskTexture();complete();
+        const auto textureEdit=frame(2,false,true,true,false,2);complete();
+        AIVERSE_TEST_CHECK(textureEdit.roster.complete&&!textureEdit.roster.fullInvalidation&&
+                           textureEdit.roster.dirtyRegions>0&&textureEdit.roster.unchanged>0);
+        const auto cut=readCoverage(2);
+        requireRemovedCoverage(solid,cut);
+        // Same texture handle and epoch, exact live U2 change still dirties
+        // every affected page. Fully rejected card leaves only fixed casters.
+        for(auto& m:masked)m.baseColor.w=0;
+        const auto factorEdit=frame(2,false,true,true,false,2);complete();
+        AIVERSE_TEST_CHECK(factorEdit.roster.complete&&!factorEdit.roster.fullInvalidation&&
+                           factorEdit.roster.dirtyRegions>0);
+        const auto empty=readCoverage(2);
+        requireRemovedCoverage(cut,empty);
         const auto recovered=settle(2);
         AIVERSE_TEST_CHECK(recovered.roster.complete&&recovered.sampleBindingReady);
         std::printf("PASS Renderer3D VSM caster pages %s: static=%zu, moved=%zu, removed=%zu, resident=%zu\n",
@@ -190,6 +304,8 @@ struct Fixture {
         if(rendererReady)renderer.shutdown();
         if(prismaReady)prisma.shutdown();
         if(model)releaseModel(gpu,*model);
+        if(maskModel)releaseModel(gpu,*maskModel);
+        if(maskTexture.valid())gpu.destroyTexture(maskTexture);
         if(floor.vb.valid())gpu.destroyBuffer(floor.vb);
         if(floor.ib.valid())gpu.destroyBuffer(floor.ib);
         if(output.colorTarget.valid())gpu.destroyTexture(output.colorTarget);
