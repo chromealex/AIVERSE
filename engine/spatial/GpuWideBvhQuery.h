@@ -155,7 +155,7 @@ void main() {
 }
 } // namespace gpu_wide_detail
 
-// Trusted immutable CPU-built packet. The kernel checks visited ranges and
+// Trusted immutable CPU- or GPU-built packet. The kernel checks visited ranges and
 // escape links; it does not certify partition completeness or containment.
 // Caller owns buffers and leases through the last consumer fence.
 // Output/counter ABI is identical to GpuGridQuery. invalidPacket != 0
