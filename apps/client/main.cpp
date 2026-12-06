@@ -145,6 +145,7 @@ int aiverseMain(int argc, char** argv) {
             return g_client->livePatchRelaunchBundle(e,payload,AIVERSE_BRIDGE_BUILD,AIVERSE_BRIDGE_PROJECT,why);
         }
 #endif
+        ,[] { return g_client->takeMarkupUiCoverage(); }
     });
     cb.frame = [](gfx::Device& d,double dt) {
         markupDevice=&d;
