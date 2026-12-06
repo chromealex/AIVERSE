@@ -200,7 +200,33 @@ void strataReceiverDemands(){
     tests=100;
     AIVERSE_TEST_CHECK(sunVsmCollectStrataDemandHits(leaves,bounds,outside,frame,tests,10,hits)&&hits.empty());
 }
+void predeformedStreamIdentity(){
+    SunVsmProjectionTracker tracker;
+    const SunVsmWorldBounds envelope{{-100,-100,-100},{100,100,100}};
+    AIVERSE_TEST_CHECK(tracker.update({0,1,0},envelope,1));
+    const auto p=tracker.projection();
+    const auto fixed=record(1,0,true);
+    auto stream=record(2,10,false);
+    stream.layout=SunVsmCasterLayout::Model;
+    stream.sourceGeneration=37;stream.vertexStreamRevision=1;stream.vertexStreamCount=8;
+    AIVERSE_TEST_CHECK(stream.valid());
+    SunVsmCasterRoster roster;
+    roster.begin();AIVERSE_TEST_CHECK(roster.add(fixed)&&roster.add(stream)&&roster.seal(p,envelope,true));
+    roster.accept(p.spaceRevision);
+    auto changed=stream;++changed.vertexStreamRevision;
+    roster.begin();AIVERSE_TEST_CHECK(roster.add(fixed)&&roster.add(changed)&&roster.seal(p,envelope,true));
+    AIVERSE_TEST_CHECK(!roster.stats().fullInvalidation&&roster.stats().unchanged==1&&
+        roster.stats().removed==1&&roster.stats().added==1&&
+        roster.staticChanges().empty()&&roster.dynamicChanges().size()==2);
+    roster.accept(p.spaceRevision);
+    roster.begin();AIVERSE_TEST_CHECK(roster.add(fixed)&&roster.add(changed)&&roster.seal(p,envelope,true));
+    AIVERSE_TEST_CHECK(roster.stats().unchanged==2&&roster.changes().empty());
+    changed.staticCaster=true;AIVERSE_TEST_CHECK(!changed.valid());
+    changed.staticCaster=false;changed.vertexStreamCount=0;AIVERSE_TEST_CHECK(!changed.valid());
+    changed.vertexStreamCount=8;changed.sourceGeneration=0;AIVERSE_TEST_CHECK(!changed.valid());
+}
 void run(){
+    predeformedStreamIdentity();
     strataReceiverDemands();
     strataStreamRanges();
     strataPageTree();
