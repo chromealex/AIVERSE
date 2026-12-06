@@ -129,4 +129,102 @@ inline bool sunVsmSelectStrataPageRanges(std::span<const SunVsmStrataLeaf> leave
         out.swap(selected);return true; // empty is a fully verified empty page
     }catch(...){return false;}
 }
+// A transient light-plane BVH over already proven full-resolution leaves.
+// Spatial partitioning does not depend on index order or camera LOD. Internal
+// bounds are unions of projected children, not simplified parent geometry.
+class SunVsmStrataPageTree {
+public:
+    bool build(std::span<const SunVsmStrataLeaf> leaves,
+               std::span<const SunVsmBounds> projected){
+        nodes_.clear();order_.clear();leafCount_=0;
+        if(leaves.empty()||leaves.size()!=projected.size()||
+           leaves.size()>kSunVsmMaxStrataLeaves)return false;
+        try{
+            order_.resize(leaves.size());
+            for(size_t i=0;i<leaves.size();++i){
+                const auto& leaf=leaves[i];
+                if(!projected[i].valid()||!leaf.indexCount||leaf.indexCount%3||
+                   uint64_t(leaf.firstIndex)+leaf.indexCount>UINT32_MAX||
+                   (i&&uint64_t(leaves[i-1].firstIndex)+leaves[i-1].indexCount>leaf.firstIndex)){
+                    nodes_.clear();order_.clear();return false;
+                }
+                order_[i]=uint32_t(i);
+            }
+            nodes_.reserve(leaves.size()*2-1);
+            buildNode(projected,0,uint32_t(leaves.size()));
+            leafCount_=leaves.size();return true;
+        }catch(...){nodes_.clear();order_.clear();return false;}
+    }
+    bool valid()const noexcept{return leafCount_!=0&&!nodes_.empty();}
+    // A work-limit refusal is transactional: no partial list may reach raster.
+    bool select(std::span<const SunVsmStrataLeaf> leaves,
+            std::span<const SunVsmBounds> projected,SunVsmPage page,
+            std::vector<SunVsmStrataPageRange>& out,size_t& visits,
+            size_t maxVisits=2*kSunVsmMaxStrataLeaves)const{
+        out.clear();visits=0;
+        if(!valid()||!page.valid()||leaves.size()!=leafCount_||
+           projected.size()!=leafCount_)return false;
+        try{
+            std::vector<uint32_t> hits;
+            std::array<uint32_t,32> stack{};
+            size_t pending=1;stack[0]=0;
+            while(pending){
+                if(visits>=maxVisits)return false;
+                const auto& n=nodes_[stack[--pending]];++visits;
+                if(!n.bounds.touches(page))continue;
+                if(n.count){
+                    for(uint32_t i=n.first;i<n.first+n.count;++i){
+                        if(visits>=maxVisits)return false;
+                        ++visits;
+                        const auto id=order_[i];
+                        if(projected[id].touches(page))hits.push_back(id);
+                    }
+                }else{
+                    if(pending+2>stack.size())return false;
+                    stack[pending++]=n.left;stack[pending++]=n.right;
+                }
+            }
+            std::sort(hits.begin(),hits.end()); // original index order
+            std::vector<SunVsmStrataPageRange> selected;
+            for(const auto id:hits){
+                const auto& leaf=leaves[id];
+                if(!selected.empty()&&uint64_t(selected.back().firstIndex)+selected.back().indexCount==leaf.firstIndex)
+                    selected.back().indexCount+=leaf.indexCount;
+                else selected.push_back({leaf.firstIndex,leaf.indexCount});
+            }
+            out.swap(selected);return true;
+        }catch(...){return false;}
+    }
+private:
+    struct Node{
+        SunVsmBounds bounds{};
+        uint32_t first=0,count=0,left=0,right=0;
+    };
+    uint32_t buildNode(std::span<const SunVsmBounds> projected,uint32_t first,uint32_t count){
+        const auto id=uint32_t(nodes_.size());
+        Node n; n.bounds=projected[order_[first]];
+        for(uint32_t i=first+1;i<first+count;++i){
+            const auto& b=projected[order_[i]];
+            n.bounds.minX=std::min(n.bounds.minX,b.minX);n.bounds.minY=std::min(n.bounds.minY,b.minY);
+            n.bounds.maxX=std::max(n.bounds.maxX,b.maxX);n.bounds.maxY=std::max(n.bounds.maxY,b.maxY);
+        }
+        nodes_.push_back(n);
+        if(count<=4){nodes_[id].first=first;nodes_[id].count=count;return id;}
+        const bool x=n.bounds.maxX-n.bounds.minX>=n.bounds.maxY-n.bounds.minY;
+        const uint32_t mid=first+count/2;
+        std::nth_element(order_.begin()+first,order_.begin()+mid,order_.begin()+first+count,
+            [&](uint32_t a,uint32_t b){
+                const auto& aa=projected[a];const auto& bb=projected[b];
+                const double ca=x?aa.minX*.5+aa.maxX*.5:aa.minY*.5+aa.maxY*.5;
+                const double cb=x?bb.minX*.5+bb.maxX*.5:bb.minY*.5+bb.maxY*.5;
+                return ca!=cb?ca<cb:a<b;
+            });
+        const auto left=buildNode(projected,first,mid-first);
+        const auto right=buildNode(projected,mid,first+count-mid);
+        nodes_[id].left=left;nodes_[id].right=right;return id;
+    }
+    std::vector<Node> nodes_;
+    std::vector<uint32_t> order_;
+    size_t leafCount_=0;
+};
 } // namespace aiverse::render
