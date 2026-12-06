@@ -334,3 +334,8 @@ At the committed terrain owner barrier, provide the complete sorted authored fin
 **Streamed caster coverage (stage 19):** only an exhaustive authored source owner may call `Renderer3D::excludeSunVsmCasterSource(lo,hi)` for each unavailable source after requesting VSM. Use conservative full possible shadow geometry bounds in the stable world envelope. Intersecting pages at all levels are invalidated and skipped in both domains; unknown coverage must reject the entire view. Generic streamed terrain remains unqualified. Tests NOT RUN.
 
 - VSM streamed finite terrain: use the owner-bound generated certificate and stable authored scene envelope via prepareNativeTerrainSunVsm. Missing sources exclude intersecting pages; never infer complete coverage from residency. Stages 20–26 add mutation-region caching and native GPU page-table recovery fixture; native acceptance remains unrun.
+
+
+## Local virtual shadows with LumaWeave (experimental)
+
+See `docs/virtual-shadow-maps-lumaweave-plan.md` and Stage 44 handoff. Author `renderLighting.localShadows` (Renderbench: `luma.localShadows`) with `mode`, `certified`, `faceBudget`, `pageJobs`; `shadowMode` per light overrides the default (`auto` inherits). Default `rayTraced`, certificate false. The host must independently prove matching complete opaque raster and Luma BVH caster domains before `requestLocalShadows`; never enable solely from a JSON certificate. Initial native routes are limited to immutable primary model or single Studio preview model. Unsupported or missing maps retain BVH visibility; Off clears Luma's existing GPU shadow flag. Do not claim native acceptance, performance, legacy LightSystem sampling or full scene coverage from source integration alone.
