@@ -298,3 +298,7 @@ The native reference filter caches up to four page translations per attempt; ind
 ### VSM certified rigid alpha casters (stage 10)
 
 Optional second argument `certifiedAlphaEpoch` to the native reference request enables rigid masked model casters only under complete world submission and stable texture contents/samplers/lifetime. Zero remains conservative whole-view refusal for masked sources. Advance the certificate for untracked/in-place updates, including R8 coverage; handle and live material U2 edits are separately tracked. Ordinary phase-0 alpha shadow shader and UV/cutoff pack are reused; masked colour receivers remain conventional. No production setting or default activation. Tests NOT RUN; see stage 10 handoff.
+
+### VSM split static/dynamic reference cache (stage 11)
+
+The optional third boolean `splitStaticDynamic` on native VSM caster/lighting requests keeps independent static and dynamic page caches. Existing calls stay combined. Use only a complete certified source; `kDrawStatic` selects the static domain but edits still invalidate it. Split colour requires 29 slots, two current-fence depth/table pairs and the same projection/windows. Filter uses min of both depths per tap, not multiplication of filtered visibility. Missing domains/pages must use coarser or conventional fallback. Reference memory doubles to two 64 MiB depth estimates plus two tables; no performance or native acceptance claim. See stage 11 handoff.
