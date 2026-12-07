@@ -97,6 +97,8 @@ public:
         // Stage16.3 opt-in exclusive GPU indexed raster routing.
         uint64_t strataVulkanGpuCandidates=0, strataVulkanGpuPrepared=0;
         uint64_t strataVulkanGpuDeclined=0;
+        // Encode/attempt counters, not actual GPU raster or timing evidence.
+        uint64_t strataSpatialBatchBuilds=0,strataSpatialBatchPackets=0,strataSpatialBatchFallbacks=0;
         uint64_t strataGpuTemporalSubmissions=0;
         uint32_t strataGpuTemporalHistories=0;
         uint64_t strataGpuTemporalBytes=0, strataGpuTemporalColdStarts=0;
