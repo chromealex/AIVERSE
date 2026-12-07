@@ -7,6 +7,7 @@
 #include "apps/studio-native/StudioScene.h"
 #include "apps/studio-native/StudioLightBakeJob.h"
 #include "apps/studio-native/StudioGameSurface.h"
+#include "apps/studio-native/StudioMarkupReviewedDraft.h"
 #include "apps/studio-native/StudioViewportLayout.h"
 #include "apps/studio-native/StudioRenderThread.h"
 #include "apps/studio-native/StudioPreviewRenderer.h"
@@ -444,9 +445,13 @@ private:
     bool gamePostOverride_=false;
     std::shared_ptr<const Json> gamePostSnapshot_;
     std::unique_ptr<StudioGameSurface> game_;
-    struct GameMarkupPreview {std::string lease,id,text,png;StudioMarkupInspectorGate inspectGate{};};
+    struct GameMarkupPreview {
+        std::string lease,id,text,png;
+        StudioMarkupInspectorGate inspectGate{};
+        StudioMarkupReviewedDraft<Json> objectReview{};
+    };
     std::optional<GameMarkupPreview> gameMarkupPreview_;
-    std::uint64_t gameMarkupPreviewSerial_=0;
+    std::uint64_t gameMarkupPreviewSerial_=0,gameMarkupObjectReviewSerial_=0;
     struct SceneMarkupSession {
         StudioSceneDocument document;
         std::string lease;

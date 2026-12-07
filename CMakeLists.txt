@@ -7392,6 +7392,11 @@ endif()
 
 # MARKUP Studio-only owner lease (portable).
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_markup_reviewed_draft_tests tests/markup/markup_reviewed_draft.cpp)
+    target_include_directories(aiverse_markup_reviewed_draft_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_markup_reviewed_draft_tests PRIVATE cxx_std_20)
+    add_test(NAME markup_reviewed_draft COMMAND aiverse_markup_reviewed_draft_tests)
+    set_tests_properties(markup_reviewed_draft PROPERTIES LABELS "MARKUP;EDITOR;LIVEPATCH")
     add_executable(aiverse_markup_object_authority_tests tests/markup/markup_object_authority.cpp)
     target_include_directories(aiverse_markup_object_authority_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(aiverse_markup_object_authority_tests PRIVATE cxx_std_20)

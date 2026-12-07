@@ -6196,10 +6196,25 @@ bool StudioHost::handleHostMethod(const Json& req) {
                         result.set("inspection",Json::string(std::move(inspection)));
                         result.set("livePatchFields",detail["livePatchFields"]);
                     } else if(action=="objectDraft") {
+                        // Only the native, canonical result is retained; never
+                        // trust a draft payload supplied by the WebView.
+                        if(gameMarkupPreview_)gameMarkupPreview_->objectReview.clear();
                         if(!gameMarkupPreview_||gameMarkupPreview_->lease!=lease||
                            gameMarkupPreview_->id!=params.getStr("previewId"))
                             throw std::runtime_error("Review a current MARKUP preview before drafting");
-                        result.set("objectDraft",game_->markupObjectDraft(gameMarkupPreview_->inspectGate,params));
+                        const auto draft=game_->markupObjectDraft(gameMarkupPreview_->inspectGate,params);
+                        Json request=Json::object();
+                        for(const auto* field:{"ref","component","field","expectedCurrent","proposed"})
+                            request.set(field,Json::string(params.getStr(field)));
+                        if(gameMarkupObjectReviewSerial_==UINT64_MAX)
+                            throw std::runtime_error("MARKUP review ID exhausted; restart Studio");
+                        const auto id=std::to_string(++gameMarkupObjectReviewSerial_);
+                        const StudioMarkupReviewBinding binding{session_->workspace().project.dir,
+                            lease,gameMarkupPreview_->id,frame->key,frame->tick};
+                        if(!gameMarkupPreview_->objectReview.issue(id,binding,std::move(request),draft))
+                            throw std::runtime_error("MARKUP review binding refused");
+                        result.set("objectDraft",draft);
+                        result.set("objectReviewId",Json::string(id));
                     } else if(action=="copyText"||action=="copyImage") {
                         if(!gameMarkupPreview_||gameMarkupPreview_->lease!=lease||
                            gameMarkupPreview_->id!=params.getStr("previewId"))
@@ -6224,6 +6239,11 @@ bool StudioHost::handleHostMethod(const Json& req) {
         result.set("active",Json::fromBool(game_->markupActive()));
         result.set("ready",Json::fromBool(game_->markupFrame()!=nullptr));
         result.set("refreshAvailable",Json::fromBool(game_->markupRefreshAvailable()));
+#if !defined(NDEBUG)
+        // Status remains visible during a pending/failed verified readback.
+        // No publication route is enabled by this read-only response.
+        result.set("objectTransaction",game_->markupObjectStatus());
+#endif
         result.set("lease",Json::string(game_->markupLease()));
         result.set("error",Json::string(game_->markupCaptureError()));
         if(const auto* frame=game_->markupFrame()) {
