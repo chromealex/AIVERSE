@@ -129,7 +129,7 @@ bool GpuMetadataScene::stage(gfx::Device& dev, const std::string& sourceKey,
     if (auto it = entries_.find(sourceKey); it != entries_.end()) {
         // Never overwrite live metadata while GPU might reference it. The
         // scene owner must explicitly shutdown/reload for a newer revision.
-        if (find(sourceKey, model).valid()) return true;
+        if (findCasterMetadata(sourceKey, model, asset).valid()) return true;
         ++stats_.failed;
         warnings_.push_back("Strata GPU metadata: source changed; reload required: " + sourceKey);
         return false;
@@ -173,6 +173,21 @@ bool GpuMetadataScene::stage(gfx::Device& dev, const std::string& sourceKey,
         return false;
     }
 
+    // Cache the exact union from the validated immutable staging source.
+    std::vector<ClusterBounds> localBounds;
+    localBounds.reserve(asset.primitives.size());
+    for (const auto& primitive : asset.primitives) {
+        const auto& bounds = primitive.geometry.bounds;
+        if (bounds.empty()) { ++stats_.failed; return false; }
+        ClusterBounds united = bounds.front();
+        for (const auto& bound : bounds) {
+            for (uint32_t axis = 0; axis < 3; ++axis) {
+                if (bound.min[axis] < united.min[axis]) united.min[axis] = bound.min[axis];
+                if (bound.max[axis] > united.max[axis]) united.max[axis] = bound.max[axis];
+            }
+        }
+        localBounds.push_back(united);
+    }
     std::vector<uint32_t> indices;
     indices.reserve(size_t(indexCount));
     for (const auto& primitive : asset.primitives)
@@ -237,6 +252,7 @@ bool GpuMetadataScene::stage(gfx::Device& dev, const std::string& sourceKey,
     record.sourceVb = model.vb;
     record.sourceIb = model.ib;
     record.bytes = payload.size();
+    record.localBounds = std::move(localBounds);
     entries_.emplace(sourceKey, std::move(record));
     ++stats_.sources;
     ++stats_.indexedSources;
@@ -267,20 +283,10 @@ gfx::BufferHandle GpuMetadataScene::findCasterMetadata(const std::string& key,
 bool GpuMetadataScene::localClusterBounds(const std::string& key,
         const Model& model, const ModelAsset& asset, uint32_t primitive,
         ClusterBounds& out) const {
-    if (!findCasterMetadata(key, model, asset).valid() ||
-        primitive >= asset.primitives.size()) return false;
-    const auto& geometry = asset.primitives[primitive].geometry;
-    if (geometry.bounds.empty() ||
-        geometry.bounds.size() != geometry.nodes.size()) return false;
-    ClusterBounds result = geometry.bounds.front();
-    for (const auto& bound : geometry.bounds) {
-        if (!finiteBounds(bound)) return false;
-        for (uint32_t axis = 0; axis < 3; ++axis) {
-            if (bound.min[axis] < result.min[axis]) result.min[axis] = bound.min[axis];
-            if (bound.max[axis] > result.max[axis]) result.max[axis] = bound.max[axis];
-        }
-    }
-    out = result;
+    const auto it = entries_.find(key);
+    if (it == entries_.end() || !findCasterMetadata(key, model, asset).valid() ||
+        primitive >= it->second.localBounds.size()) return false;
+    out = it->second.localBounds[primitive];
     return true;
 }
 
