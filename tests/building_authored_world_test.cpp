@@ -13,8 +13,11 @@ public:
     std::string name()const override{return "authored-bim-world-test";}
     static world::Bounds bodyBounds(const Transform& t){
         const auto r=Fixed::fromRatio(1,10);
-        return {{t.pos.x-r,t.pos.y,t.pos.z-r},
-                {t.pos.x+r,t.pos.y+Fixed::fromRatio(3,10),t.pos.z+r}};
+        // Existing motor's transform represents standing surface; keep a
+        // small contact skin so fixed-point ride rounding never penetrates it.
+        const auto skin=Fixed::fromRatio(5,1000);
+        return {{t.pos.x-r,t.pos.y+skin,t.pos.z-r},
+                {t.pos.x+r,t.pos.y+skin+Fixed::fromRatio(3,10),t.pos.z+r}};
     }
     void setup(Simulation& sim,const Json&,const Json&)override{
         CHECK(namespaces.define("instances/buildings/imported",1)&&namespaces.seal());
@@ -259,6 +262,7 @@ int main(int argc,char** argv){
             return std::pair{game->actorCollider,game->actorGeneration};
         };
         CHECK(assignAuthoredBuildingAgentGoal(sim.world(),rt,game->actor,1,0,1,entry,cabin,exit,goal));
+        CHECK(!assignBuildingAgentGoal(sim.world(),game->actor,1,"lower","upper"));
         bool rode=false,finished=false;
         for(int i=0;i<500;++i){
             auto& route=sim.world().get<BuildingAuthoredAgentRoute>(game->actor);
@@ -271,6 +275,7 @@ int main(int argc,char** argv){
         }
         CHECK(rode&&finished&&!rt.authoredActorRiding(1,game->actor)&&rt.authoredTripCount(1)==0);
         CHECK(buildingAgentAt(sim.world(),game->actor,goal));
+        CHECK(clearAuthoredBuildingAgentGoal(sim.world(),rt,game->actor));
         sim.world().get<Transform>(game->actor).pos={-50_fx,0_fx,-50_fx};
         game->rebuildActor(sim,44);
         CHECK(rt.unload(1)&&game->namespaces.activeCount()==0&&!game->navigation.built());
