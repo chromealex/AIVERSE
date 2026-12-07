@@ -23,6 +23,10 @@ GameCore SpatialHash delegates reset, insertion and query traversal to `engine/s
 
 SpatialWorld's sparse map/set and oversized index are replaced by the shared `OrderedSpatialGrid<3,uint32_t>`. Raw Fixed coordinates, integer floor mapping, inclusive bounds, 4096-cell limit, sorted unique IDs and equal-fraction tie rules remain. The shared set-bucket policy avoids duplicate candidate accumulation; it also stores a derived copy of collider bounds, so memory/performance must still be measured. Wide query cell coordinates are now int64, and malformed collider coordinates are checked without signed absolute-value overflow. Inverted bounds keep the old literal overlap behavior by scanning the authoritative map. The existing public streaming Cell type is unchanged. Box/triangle narrow phase, Collider generations, publication/streaming API and callers remain unchanged. Exact linked SpatialWorld/Fixed/TriangleCollision fixture passed on GCC and Clang and under sanitizers. Actual CollisionStream, actor, terrain/caverns integration, deterministic replay and Box3D runtime tests remain unverified.
 
+## Stage 14 — PHYSIS field candidates
+
+PHYSIS FieldBuckets now delegates to shared `BudgetedPointBuckets<2>`. The new backend preserves append ordinal order, whole-cell candidates, independent per-type reference budgets, overflow/global fallback and allocation-free point traversal. Signed floor/capped range math is shared with SpatialGrid via IntegerCellRange.h; prior collision regression passes. PHYSIS retains typed data, COW snapshot, exact force/radial/time policies and public FieldSpatialIndex API; no simulation owner or persistence change. The generic old/new ordered-stream fixture passes; full native PHYSIS sampling/diagnostics/rollback acceptance remains pending.
+
 ## Next migration batches (discovered candidates)
 
 | Area | Candidate paths | Required preservation before replacing |
@@ -31,7 +35,7 @@ SpatialWorld's sparse map/set and oversized index are replaced by the shared `Or
 | Spherical world (shared traversal migrated, topology retained) | Surface bucket traversal / bucketsAround | Preserve spherical topology, seams and conservative candidate coverage; do not treat as a planar grid. |
 | World collision (shared broad phase migrated) | `engine/world/SpatialWorld.cpp`, `TriangleCollision.cpp` | Separate broad phase from narrow phase, preserve contact and ray hit order, tie breaks and deterministic replay. |
 | Box3D dynamics | `engine/physics/Scene.h`, `World.h`, vendor Box3D | Review query adapters and native broad-phase ownership; keep the physics solver's internal acceleration as a backend rather than introduce duplicate rigid-body authority. |
-| PHYSIS | `engine/physis/PhysisSpatialIndex.h` | Signed coordinates, generation and ownership rules, deterministic fixed-point semantics. |
+| PHYSIS (field index source migrated) | `engine/physis/PhysisSpatialIndex.h` | Signed coordinates, generation and ownership rules, deterministic fixed-point semantics. |
 | Terrain / caverns / water | `engine/world/TerraWeaveCavernsSdfSpatialIndex.h`, `TerraWeaveCavernsRaycast.h`; TerraWeave/NEREID consumers | Preserve streaming and revision invalidation, SDF/terrain narrow phase, water contact semantics. |
 | Rendering | `engine/render/Geometry.cpp` (geometryBoxVisible), StrataView and shader callers | Six homogeneous clip planes are not the View four-side-plane predicate; preserve transform, depth convention and renderer ownership. |
 | GI / lighting | `engine/render/GiGpuBvh.h`, `LumaWeaveDdgiSpatialIndex.h`, `LumaWeaveDdgiSpatialLookup.h`, `LumaWeaveDdgiSpatialGpu.h`, `LumaWeaveHybridAoGpuMorton.h`, `engine/bake/Bvh.h` | Preserve triangle traversal, ray hit semantics, packed layouts, GPU lifetime and owner-specific acceleration structures. |
