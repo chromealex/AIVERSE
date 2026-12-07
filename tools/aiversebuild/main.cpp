@@ -816,6 +816,7 @@ const SimModule kSimModules[] = {
     {"arsenal", "AIVERSE_GAME_WITH_ARSENAL", [](const Json& r) { return r["arsenal"].isObject(); }, nullptr},
     {"progression", "AIVERSE_GAME_WITH_PROGRESSION", aiverse::build::progressionModuleUsed, nullptr},
     {"computer-player", "AIVERSE_GAME_WITH_COMPUTER_PLAYER", nullptr, aiverse::build::builtinComputerModuleUsed},
+    {"actor-systems", "AIVERSE_GAME_WITH_ACTOR_SYSTEMS", nullptr, aiverse::build::actorSystemsModuleUsed},
     {"mapgen", "AIVERSE_GAME_WITH_MAPGEN", nullptr, [](const Json& m) {
         if (m["generate"].isObject()) return true;
         for (const auto& b : m["world"]["bodies"].items()) if (b["generate"].isObject()) return true;
@@ -840,18 +841,22 @@ std::array<bool, kSimModuleCount> simModulesUsed(const Options& o) {
     std::error_code ec;
     for (auto it = fs::recursive_directory_iterator(o.project / "maps", ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
         if (it->is_regular_file(ec) && it->path().extension() == ".json") maps.push_back(it->path());
-    // Unknown maps cannot establish that local built-in AI is unused.
-    auto keepBuiltin = [&] {
+    // Unknown maps cannot establish that local built-in AI or the actor
+    // host is unused. Native project code can construct world-space maps.
+    auto keep = [&](const char* name) {
         for(size_t i=0;i<kSimModuleCount;++i)
-            if(std::string(kSimModules[i].name)=="computer-player")used[i]=true;
+            if(std::string(kSimModules[i].name)==name)used[i]=true;
     };
-    if(maps.empty()|| (ec&&fs::exists(o.project / "maps")))keepBuiltin();
+    auto keepUnknown = [&] {keep("computer-player");keep("actor-systems");};
+    if(maps.empty()|| (ec&&fs::exists(o.project / "maps")))keepUnknown();
+    if(o.gameJson.getStr("module")=="actor" || fs::exists(o.project / "native" / "CMakeLists.txt"))
+        keep("actor-systems");
     for (const auto& path : maps) {
         try {
             const Json m = Json::parseFile(path.string());
             if (m["rules"].isObject()) checkRules(m["rules"]);
             for (size_t i = 0; i < kSimModuleCount; ++i) if (kSimModules[i].inMap && kSimModules[i].inMap(m)) used[i] = true;
-        } catch (const std::exception&) {keepBuiltin();}
+        } catch (const std::exception&) {keepUnknown();}
     }
     return used;
 }
@@ -916,9 +921,10 @@ std::string engineModuleVars(const Options& o) {
     const std::array<bool, kSimModuleCount> simUsed = simModulesUsed(o);
     for (size_t i = 0; i < kSimModuleCount; ++i) {
         if (automatic) sim[i] = sim[i] || simUsed[i];
-        // Preserve pre-existing explicit module lists: maps with possible
-        // built-in AI always retain this newly selectable policy.
-        if(std::string(kSimModules[i].name)=="computer-player"&&simUsed[i])sim[i]=true;
+        // Preserve older explicit module lists: maps that may require
+        // newly selectable host/AI policies keep those policies.
+        const std::string name=kSimModules[i].name;
+        if((name=="computer-player"||name=="actor-systems"||name=="progression")&&simUsed[i])sim[i]=true;
         if (!sim[i] && simUsed[i])
             die(std::string("packaging.engineModules: данные игры используют ") + kSimModules[i].name + "; добавьте модуль " + kSimModules[i].name);
     }

@@ -1,4 +1,4 @@
-name: GameCore packaged progression module
+name: GameCore packaged optional modules
 on:
   pull_request:
     paths:
@@ -8,6 +8,9 @@ on:
       - 'engine/game/ComputerPlayer*.cpp'
       - 'engine/game/ComputerPlayer.h'
       - 'apps/client/GameClientMatch.cpp'
+      - 'apps/client/main.cpp'
+      - 'engine/game/HostSystems.cpp'
+      - 'engine/actor/CMakeLists.txt'
       - 'tools/aiversebuild/SimModuleEvidence.h'
       - 'tools/aiversebuild/main.cpp'
       - 'tests/build/progression_module_evidence.cpp'
@@ -43,6 +46,12 @@ jobs:
           npm install --no-save playwright@1.48.2
           npx playwright install --with-deps chromium
           node platform/web/smoke.mjs build/web progression-off-smoke
+      - name: Link with actor host disabled (grid gameplay and world libraries retained)
+        run: |
+          cmake -S . -B build/web -DAIVERSE_GAME_WITH_ACTOR_SYSTEMS=OFF
+          cmake --build build/web --target aiverse_client
+          test -s build/web/index.wasm
+          node platform/web/smoke.mjs build/web actor-off-smoke
       - name: Link with built-in computer policy also disabled
         run: |
           cmake -S . -B build/web -DAIVERSE_GAME_WITH_COMPUTER_PLAYER=OFF

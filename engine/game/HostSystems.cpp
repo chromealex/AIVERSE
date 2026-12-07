@@ -2,11 +2,18 @@
 // One host for every project; grid systems are not set up when one of these runs (docs/no-genre-split.md).
 #include "GameCore.h"
 #include "../actor/ActorModule.h"
+#include <stdexcept>
 #include "../voxel/VoxelGame.h"
 
 namespace aiverse::game {
 std::shared_ptr<HostSystems> GameCore::makeHostSystems(const Json& rules, const Json& map) {
-    if (worldSpaceMap(map)) return std::make_shared<actor::ActorHost>();
+    if (worldSpaceMap(map)) {
+#if defined(AIVERSE_GAME_NO_ACTOR_SYSTEMS)
+        throw std::runtime_error("World-space actor systems are not in this build; add actor-systems to packaging.engineModules");
+#else
+        return std::make_shared<actor::ActorHost>();
+#endif
+    }
     if (rules["voxelGame"].isObject()) return std::make_shared<voxelgame::VoxelHost>();
     return nullptr;
 }
@@ -14,8 +21,13 @@ std::shared_ptr<HostSystems> GameCore::makeHostSystems(const Json& rules, const 
 
 namespace aiverse::actor {
 ActorHost* tryHost(Simulation& sim) {
+#if defined(AIVERSE_GAME_NO_ACTOR_SYSTEMS)
+    (void)sim;
+    return nullptr;
+#else
     auto* core = dynamic_cast<game::GameCore*>(&sim.module());
     return core ? dynamic_cast<ActorHost*>(core->systems()) : nullptr;
+#endif
 }
 ActorHost& host(Simulation& sim) {
     if (auto* a = tryHost(sim)) return *a;

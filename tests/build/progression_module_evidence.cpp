@@ -18,5 +18,12 @@ int main(){
                           R"({"players":[{"controller":"human"}],"world":{"bodies":[{"generate":{}}]}})"})
         if(!builtinComputerModuleUsed(Json::parse(json)))return 4;
     if(builtinComputerModuleUsed(Json::parse(R"({"players":[{"controller":"human"},{"controller":"empty"}]})")))return 5;
-    std::cout<<"PASS progression and built-in computer player module evidence\n";
+    using aiverse::build::actorSystemsModuleUsed;
+    for(const char* json:{"{}",R"({"players":[{"controller":"human"}],"tiles":[]})"})
+        if(actorSystemsModuleUsed(Json::parse(json)))return 6;
+    for(const char* json:{"null",R"({"colliders":[],"spawns":[]})",R"({"spawns":[]})",
+                          R"({"colliders":false})",R"({"generate":{}})",
+                          R"({"world":{"bodies":[{"generate":{}}]}})"})
+        if(!actorSystemsModuleUsed(Json::parse(json)))return 7;
+    std::cout<<"PASS progression, built-in computer player and actor module evidence\n";
 }

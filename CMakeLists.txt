@@ -449,7 +449,18 @@ add_library(aiverse_game STATIC
     engine/game/Fidelity.cpp
     engine/game/ModesData.cpp
     engine/game/Modes.cpp)
-target_link_libraries(aiverse_game PUBLIC aiverse_fps aiverse_voxelgame)   # actor / voxel systems: engine/actor, engine/voxel CMakeLists
+# World-space actor host is optional in packaged clients; shared world
+# geometry, streaming and collision remain available independently.
+option(AIVERSE_GAME_WITH_ACTOR_SYSTEMS "Include world-space actor simulation systems" ON)
+target_link_libraries(aiverse_game PUBLIC aiverse_world aiverse_voxelgame)
+if(AIVERSE_GAME_WITH_ACTOR_SYSTEMS)
+    target_link_libraries(aiverse_game PUBLIC aiverse_fps)
+else()
+    if(AIVERSE_BUILD_EDITOR OR AIVERSE_BUILD_TESTS OR AIVERSE_BUILD_HEADLESS OR AIVERSE_BUILD_SERVER OR AIVERSE_BUILD_STUDIO_HTML5)
+        message(FATAL_ERROR "AIVERSE_GAME_WITH_ACTOR_SYSTEMS=OFF is for packaged clients only")
+    endif()
+    target_compile_definitions(aiverse_game PUBLIC AIVERSE_GAME_NO_ACTOR_SYSTEMS=1)
+endif() CMakeLists
 target_link_libraries(aiverse_game PUBLIC aiverse_engine)
 # Shared recurring work policy for data-driven population decisions.
 # The one vehicle system of every host (docs/driving.md, AGENTS.md "no genre split"): components, the per-tick step,

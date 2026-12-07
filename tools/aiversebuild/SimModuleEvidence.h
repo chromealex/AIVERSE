@@ -20,4 +20,13 @@ inline bool builtinComputerModuleUsed(const Json& map) {
     }
     return false;
 }
+// Match GameCore::worldSpaceMap. Incomplete/malformed actor map markers
+// and generated maps conservatively keep the host for full validation.
+inline bool actorSystemsModuleUsed(const Json& map) {
+    if(!map.isObject()||!map["colliders"].isNull()||!map["spawns"].isNull()||
+       !map["generate"].isNull())return true;
+    for(const auto& body:map["world"]["bodies"].items())
+        if(!body["generate"].isNull())return true;
+    return false;
+}
 }

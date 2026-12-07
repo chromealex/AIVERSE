@@ -53,6 +53,11 @@ int aiverseMain(int argc, char** argv) {
     const std::string module = projectModule(project);
 #if defined(AIVERSE_CLIENT_ACTOR)
     if (module == "actor") return actorClientMain(argc, argv);
+#elif defined(AIVERSE_GAME_NO_ACTOR_SYSTEMS)
+    if (module == "actor") {
+        std::fprintf(stderr, "Actor systems are not in this build; add actor-systems to packaging.engineModules\n");
+        return 1;
+    }
 #endif
 #if defined(AIVERSE_CLIENT_VOXEL)
     if (module == "voxel") return voxelClientMain(argc, argv);
