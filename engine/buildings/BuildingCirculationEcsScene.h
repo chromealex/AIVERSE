@@ -614,7 +614,7 @@ private:
             for(uint32_t i=0;i<count&&ar.ok();++i){
                 uint64_t key=0,rev=0;uint32_t lift=0;Vec3 pos{};
                 ar(key,lift,rev,pos);
-                if(!ar.ok()||!key||(i&&key<=previous)){ar.fail();return;}
+                if(!ar.ok()||!Entity::fromPacked(key).valid()||(i&&key<=previous)){ar.fail();return;}
                 previous=key;
                 c.riders.emplace(key,lift);saved.appliedRevisions.emplace(key,rev);
                 saved.riderPositions.emplace(key,pos);
