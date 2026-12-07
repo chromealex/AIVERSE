@@ -101,7 +101,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "CPU facade, sparse updates, multi-resolution hash, BVH2/4/8 and compact float presentation traversal; GPU flat, grid, wide/quantized wide traversal, Morton BVH8 construction, topology-stable and dirty-only refit, native GPU compression and revision-keyed CPU/GPU temporal AABB/frustum cache authored. Stage 10 adds calibrated backend-neutral planning with semantic, parity, resource and measured-cost gates. Native telemetry producer, live route publication, sparse indirect scheduling, adaptive rebuild, radix sort/LBVH, dirty-root compression, moving-camera incremental traversal, occlusion/HZB and engine-wide migration pending. Stage 11: engine-owned integer primitives, EVOLVE deterministic adapter and shared legacy-compatible View frustum predicates; audit remaining first-party consumers. Stage 12: canonical ordered dense bucket backend with GameCore planar/spherical adapter and crowd candidate-window reuse.",
+      "note": "CPU facade, sparse updates, multi-resolution hash, BVH2/4/8 and compact float presentation traversal; GPU flat, grid, wide/quantized wide traversal, Morton BVH8 construction, topology-stable and dirty-only refit, native GPU compression and revision-keyed CPU/GPU temporal AABB/frustum cache authored. Stage 10 adds calibrated backend-neutral planning with semantic, parity, resource and measured-cost gates. Native telemetry producer, live route publication, sparse indirect scheduling, adaptive rebuild, radix sort/LBVH, dirty-root compression, moving-camera incremental traversal, occlusion/HZB and engine-wide migration pending. Stage 11: engine-owned integer primitives, EVOLVE deterministic adapter and shared legacy-compatible View frustum predicates; audit remaining first-party consumers. Stage 12: canonical ordered dense bucket backend with GameCore planar/spherical adapter and crowd candidate-window reuse. Ordered dense backend and GameCore/MechCrowd source migration implemented. Other consumer migration and complete checkout audit pending.",
       "evidence": []
     },
     "architecture": {
@@ -111,7 +111,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "EVOLVE uses AdaptiveSpatial2D pinned to deterministic BVH2; View AABB/sphere tests use shared exact plane predicates and the GPU CPU-oracle uses separate conservative predicates. Source migration for these consumers only; native integration pending.",
+      "note": "Stage 11 EVOLVE and View shared predicates; stage 12 GameCore SpatialHash reset/insert/query delegate to shared DenseBuckets<Entity>, MechCrowd reuses ordered traversal and candidate window. Surface topology and Save.cpp field order preserved. Native build and replay pending.",
       "evidence": []
     },
     "skill": {
@@ -136,7 +136,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending implementation, owner review and committed-tree verification; no acceptance claimed.",
+      "note": "GameCore SpatialHash inherits the same cell,w,h,buckets,used fields with unchanged explicit archive function. Independent copies checked in isolated fixture; native save/load and rollback not run.",
       "evidence": []
     },
     "graphs": {
@@ -146,7 +146,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Stage 10 measured x86 AMD EPYC 9V74 GCC -O2 medians for uniform 65536-object static scene, 32 AABB queries: flat 7651.11 us, compressed 653.839 us, compact cold build 31448 us. Six workloads selected compact under a 60-batch horizon without finite memory/work caps in isolated GCC/Clang benchmark. Static float presentation only; no physical GPU or M3 Ultra timing, dynamic or integer calibration. Profiles are exact-workload, bounded, and reject software GPU. Stage 11 migration performance not measured.",
+      "note": "Stage 10 measured x86 AMD EPYC 9V74 GCC -O2 medians for uniform 65536-object static scene, 32 AABB queries: flat 7651.11 us, compressed 653.839 us, compact cold build 31448 us. Six workloads selected compact under a 60-batch horizon without finite memory/work caps in isolated GCC/Clang benchmark. Static float presentation only; no physical GPU or M3 Ultra timing, dynamic or integer calibration. Profiles are exact-workload, bounded, and reject software GPU. Stage 11 migration performance not measured. Stage 12 preserves sparse traversal threshold; no migration timing measured.",
       "evidence": []
     },
     "platforms": {
@@ -171,12 +171,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 10 byte-matched exact standalone policy test: GCC/Clang and Clang ASan/UBSan PASS. Exact CPU benchmark GCC/Clang PASS with 6 workloads, 32 queries x 6 repetitions per workload, parity against flat oracle. GPU route policy uses synthetic physical-certified samples in unit tests only; physical GPU measurement and native AIVERSE RHI acceptance NOT RUN. Full CTest NOT RUN. Stage 11 exact byte-matched standalone migration fixture passes GCC and Clang C++20 with warnings as errors and Clang ASan/UBSan: 2025 integer queries and 51005 plane cases. Python 3.11 audit syntax and synthetic tracked-repository gate PASS (legacy path rejects, canonical path accepts). Expanded native View test and full checkout CTest NOT RUN (DNS).",
+      "note": "Stage 10 byte-matched exact standalone policy test: GCC/Clang and Clang ASan/UBSan PASS. Exact CPU benchmark GCC/Clang PASS with 6 workloads, 32 queries x 6 repetitions per workload, parity against flat oracle. GPU route policy uses synthetic physical-certified samples in unit tests only; physical GPU measurement and native AIVERSE RHI acceptance NOT RUN. Full CTest NOT RUN. Stage 11 exact byte-matched standalone migration fixture passes GCC and Clang C++20 with warnings as errors and Clang ASan/UBSan: 2025 integer queries and 51005 plane cases. Python 3.11 audit syntax and synthetic tracked-repository gate PASS (legacy path rejects, canonical path accepts). Expanded native View test and full checkout CTest NOT RUN (DNS). Stage 12 exact checked-in header and fixture matched Git blob hashes; GCC and Clang C++20 with warnings as errors, and Clang ASan/UBSan all PASS (16000 ordered queries, 6567 sparse cases, 128000 crowd window checks). Native planar/spherical adapter fixture added in tests_world.cpp but not run. Full checkout still fails DNS.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stages 1-11 handoffs record scope, blockers and next steps; migration ledger tracks discovered candidates and acceptance criteria.",
+      "note": "Stages 1-12 handoffs and migration ledger record actual evidence and next steps.",
       "evidence": []
     },
     "documentation": {
