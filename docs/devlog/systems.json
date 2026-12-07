@@ -4790,8 +4790,8 @@
           "title": "Виртуальные карты солнечных теней",
           "titleEn": "Virtual sun shadow maps",
           "target": null,
-          "text": "Страничные клипмапы солнечных теней с адаптивным разрешением, ограниченным пулом памяти и кешированием неизменной геометрии. В работе: независимый проверенный каталог WorldScene и покрытие выгруженных чанков.",
-          "textEn": "Paged sun-shadow clipmaps with adaptive resolution, bounded memory and cached unchanged geometry. In progress: independently verified finite WorldScene catalog and omitted rigid chunk coverage."
+          "text": "Страничные клипмапы солнечных теней с адаптивным разрешением, ограниченным пулом памяти и кешированием неизменной геометрии. В работе: сертификация статического превью Studio и диагностика хоста GameClient.",
+          "textEn": "Paged sun-shadow clipmaps with adaptive resolution, bounded memory and cached unchanged geometry. In progress: certified Studio static preview and GameClient host diagnostics."
         }
       ]
     },
