@@ -2118,6 +2118,7 @@ void RoadView::shutdown(gfx::Device& dev) {
     if(!dev_)return;
     if(dev_!=&dev)throw std::logic_error("road View GPU owner mismatch");
     ++stateRevision_;
+    sunVsmBuildComplete_=false;sunVsmReceipt_.reset();
     release(dev);
     for (auto& p : propModels_) retirement_.retireModel(dev,p.model);
     propModels_.clear();
@@ -2311,6 +2312,7 @@ void RoadView::buildUnpublished(gfx::Device& dev,
     // models, materials, surface samples and decals must remain untouched.
     dirty_ = false;
     ghostDirty_ = true;
+    sunVsmBuildComplete_=true;
     if (net_.empty()) return;
     const float cm = cellMeters_;
     const RoadGround ground = [&](Vec2 p) { return Fixed::fromRaw(int64_t(std::llround(double(heightAt(f(p.x), f(p.y)) * cm) * 65536.0))); };
@@ -2319,7 +2321,7 @@ void RoadView::buildUnpublished(gfx::Device& dev,
     mesh.build();
     std::map<std::string, std::vector<roadkit::Tri>> shapes;
     for (auto& p : mesh.props) {
-        if (!p.model.empty()) { const int k = propModel(dev, p.model); if (k >= 0) props_.push_back({k, p.xf}); continue; }
+        if (!p.model.empty()) { const int k = propModel(dev, p.model); if (k >= 0) props_.push_back({k, p.xf}); else sunVsmBuildComplete_=false; continue; }
         const float3 at = p.xf.transformPoint({0, 0, 0});
         const int64_t cx = int64_t(std::floor(at.x / float(kChunk))), cz = int64_t(std::floor(at.z / float(kChunk)));
         addShapes(mesh.chunks[(cx << 32) ^ (cz & 0xffffffff)], p.shape, p.xf, 1.0f / cm, shapes);
@@ -2422,7 +2424,7 @@ void RoadView::buildUnpublished(gfx::Device& dev,
     for (auto& [key, a] : mesh.chunks) {
         if (a.empty()) continue;
         auto m = toModel("roads", a, images_, materials_);
-        if (!m) continue;
+        if (!m){sunVsmBuildComplete_=false;continue;}
         try {
             if (!uploadModel(dev,*m))
                 throw std::runtime_error("GPU Model upload returned false");
@@ -2432,6 +2434,7 @@ void RoadView::buildUnpublished(gfx::Device& dev,
             if(status==FailedModelUploadDisposition::OrphanedWithoutGpuProof)
                 warnings_.push_back("road chunk: GPU completion unavailable; partial Model quarantined");
             warnings_.push_back(std::string("road chunk: ")+e.what());
+            sunVsmBuildComplete_=false;
             if(strictStaging_)throw; // no partially published batch
         }
     }
@@ -2468,6 +2471,7 @@ void RoadView::buildUnpublished(gfx::Device& dev,
 
 struct RoadView::PreparedRebuild {
     gfx::Device* device=nullptr;
+    uint64_t sourceRevision=0;
     std::unique_ptr<RoadView> staged;
     size_t priorImageCount=0;
     bool replaceGeometry=false,replaceFilm=false,replacePuddles=false,replaceGhost=false;
@@ -2507,6 +2511,7 @@ std::shared_ptr<RoadView::PreparedRebuild> RoadView::prepareRebuild(
     if(!needsVisualPreparation() && !forceGround)return {};
     auto candidate=std::make_shared<PreparedRebuild>();
     candidate->device=&dev;
+    candidate->sourceRevision=stateRevision_;
     candidate->priorImageCount=images_.size();
     // Full map topology requires resampling the road and wheel surface
     // even when the authored road network itself is unchanged.
@@ -2525,6 +2530,7 @@ std::shared_ptr<RoadView::PreparedRebuild> RoadView::prepareRebuild(
     staged.cellMeters_=cellMeters_;
     staged.net_=net_;
     staged.hasNet_=hasNet_;
+    staged.shift_=shift_;
     staged.ghost_=ghost_;
     staged.ghostDirty_=candidate->replaceGhost;
     staged.wet_=wet_;
@@ -2606,6 +2612,7 @@ void RoadView::commitRebuild(std::shared_ptr<PreparedRebuild> candidate) noexcep
     for(auto& p:propModels_)retirement_.retireModel(*dev_,p.model);
     propModels_.clear();
     chunks_.swap(staged.chunks_);
+    sunVsmBuildComplete_=staged.sunVsmBuildComplete_;
     props_.swap(staged.props_);
     propModels_.swap(staged.propModels_);
     images_.swap(staged.images_);
@@ -2766,6 +2773,7 @@ float RoadView::candidateSurfaceAt(const std::shared_ptr<PreparedRebuild>& c,
 }
 void RoadView::drawCandidate(const std::shared_ptr<PreparedRebuild>& c,Renderer3D& r) {
     if(!c){drawPrepared(r);return;}
+    if(r.wantsSunVsmCasterSources())r.rejectSunVsmCasterSource();
     if(c->committed || c->device!=dev_)throw std::logic_error("Road: stale candidate draw");
     auto& n=*c->staged;
     const auto exchange=[&]() noexcept {
@@ -2788,7 +2796,50 @@ void RoadView::draw(Renderer3D& r, const std::function<float(float, float)>& hei
     buildWeather(*dev_);
     drawPrepared(r);
 }
+bool RoadView::captureSunVsmSurface(SunVsmSurfaceReceipt& proof,const Renderer3D& r,
+        uint64_t expectedRevision)const{
+    if(!dev_||!r.modelPacketDeviceMatches(*dev_)||!dev_->gpuHealthy()||
+       !sunVsmBuildComplete_||dirty_||ghost_.on||ghostModel_||
+       decalMesh_.vb.valid()||vergeMesh_.vb.valid()||filmMesh_.vb.valid()||
+       puddleMesh_.vb.valid()||!sunVsmFinitePoint(shift_)||
+       (active()&&chunks_.empty()&&props_.empty()))return false;
+    proof.renderer=&r;proof.device=dev_;proof.revision=expectedRevision;
+    proof.fence=dev_->gpuSubmissionFence();
+    if(!proof.fence)return false;
+    const mat4 shift=mat4::translate(shift_);
+    for(const auto& c:chunks_)if(!proof.add(c.model.get(),shift))return false;
+    for(const auto& p:props_){
+        if(p.model<0||size_t(p.model)>=propModels_.size()||
+           !proof.add(propModels_[size_t(p.model)].get(),shift*p.xf))return false;
+    }
+    return true;
+}
+bool RoadView::appendSunVsmBounds(SunVsmEnvelopeBuilder& envelope,const Renderer3D& r,
+        const std::shared_ptr<PreparedRebuild>& candidate)const{
+    sunVsmReceipt_.reset();
+    try{
+        const RoadView* source=this;
+        uint64_t expected=stateRevision_;
+        if(candidate){
+            if(candidate->device!=dev_||candidate->committed||!candidate->staged||
+               candidate->sourceRevision!=stateRevision_||!candidate->replaceGeometry||
+               expected==std::numeric_limits<uint64_t>::max())return envelope.reject();
+            source=candidate->staged.get();++expected;
+        }
+        SunVsmSurfaceReceipt proof;
+        if(!source->captureSunVsmSurface(proof,r,expected)||!proof.append(envelope))return envelope.reject();
+        sunVsmReceipt_=std::move(proof);return true;
+    }catch(...){return envelope.reject();}
+}
 void RoadView::drawPrepared(Renderer3D& r) {
+    if(r.wantsSunVsmCasterSources()){
+        auto receipt=std::exchange(sunVsmReceipt_,{});
+        try{
+            SunVsmSurfaceReceipt current;
+            if(!receipt||!captureSunVsmSurface(current,r,stateRevision_)||!receipt->matches(current))
+                r.rejectSunVsmCasterSource();
+        }catch(...){r.rejectSunVsmCasterSource();}
+    }
     const bool shifted = shift_.x != 0 || shift_.y != 0 || shift_.z != 0;   // floating-origin hosts (setWorldShift)
     const mat4 shift = mat4::translate(shift_);
     for (auto& c : chunks_) {

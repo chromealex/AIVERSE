@@ -1,6 +1,7 @@
 #include "engine/render/SunShadowCasterPages.h"
 #include "engine/render/VirtualShadowLocalCasterPages.h"
 #include "engine/render/SunShadowRigidPose.h"
+#include "engine/render/SunShadowSurfaceSource.h"
 #include "engine/render/SunShadowWindPose.h"
 #include "engine/render/SunShadowImpostorSource.h"
 #include "engine/render/SunShadowStrataLeaves.h"
@@ -16,6 +17,26 @@ SunVsmCasterDraw record(uint64_t instance,float x,bool stationary=true,uint64_t 
     AIVERSE_TEST_CHECK(sunVsmSetCasterTransform(d,mat4::translate({x,0,0}),
                                              {0,0,0},{.4f,1,.4f}));
     return d;
+}
+void rigidSurfaceIdentity(){
+    Model m;
+    m.vb={1};m.ib={2};m.nodes.resize(1);m.nodes[0].mesh=0;
+    m.bindWorld={mat4{}};m.order={0};m.meshes.resize(1);m.materials.resize(2);
+    m.batching.autoLod=false;
+    m.materials[0].shading=ShadingModel::Pbr;
+    m.materials[0].alpha=AlphaMode::Opaque;
+    m.materials[1].alpha=AlphaMode::Mask; // unused copied material kit slot
+    auto& p=m.meshes[0].primitives.emplace_back();
+    p.indexCount=3;p.material=0;p.boundsMin={0,0,0};p.boundsMax={1,1,1};
+    SunVsmSurfaceReceipt a,b;
+    a.fence=b.fence=3;a.revision=b.revision=4;
+    AIVERSE_TEST_CHECK(a.add(&m,mat4{})&&b.add(&m,mat4{})&&a.matches(b));
+    SunVsmEnvelopeBuilder envelope;SunVsmWorldBounds bounds;
+    AIVERSE_TEST_CHECK(a.append(envelope)&&envelope.finish(bounds));
+    b.models.clear();AIVERSE_TEST_CHECK(b.add(&m,mat4::translate({1,0,0}))&&!a.matches(b));
+    b.models.clear();++m.geometryRevision;
+    AIVERSE_TEST_CHECK(b.add(&m,mat4{})&&!a.matches(b));
+    p.material=1;AIVERSE_TEST_CHECK(!b.add(&m,mat4{}));
 }
 void nativeTerrainLodSelection(){
     const auto a=nextSunVsmTerrainUpload(),b=nextSunVsmTerrainUpload();
@@ -673,7 +694,7 @@ void run(){
 }
 }
 int main(){
-    try{nativeTerrainLodSelection();nativeTerrainIdentity();run();}
+    try{rigidSurfaceIdentity();nativeTerrainLodSelection();nativeTerrainIdentity();run();}
     catch(const std::exception& e){std::fprintf(stderr,"Sun VSM caster roster: %s\n",e.what());return 1;}
     std::puts("Sun VSM exact caster roster, old/new invalidation and coverage refusal OK");return 0;
 }
