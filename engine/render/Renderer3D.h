@@ -757,6 +757,18 @@ public:
     bool configureVirtualShadowPagePools(int totalPages,int directionalPerDomain,int localPages);
     bool requestLocalVsmCasterPages(uint64_t worldEpoch,uint64_t alphaEpoch=0,
         size_t faceBudget=16,int totalPageJobs=kSunVsmMaxPageJobs);
+    // Explicit alternative full 3D direct-light route for opaque Mesh
+    // receivers. At most eight submitted lights; other materials keep the
+    // ordinary light map. Requires active post depth feedback. Does not
+    // replace the directional sun visibility path.
+    bool requestLocalVsmSurfaceLighting(uint64_t worldEpoch,uint64_t alphaEpoch=0,
+        size_t faceBudget=16,int totalPageJobs=kSunVsmMaxPageJobs);
+    struct LocalVsmSurfaceStats{
+        bool requested=false,admitted=false;
+        uint64_t bindingFence=0,meshDraws=0,pipelineFallbacks=0;
+        size_t lights=0,mapLights=0;
+    };
+    const LocalVsmSurfaceStats& localVsmSurfaceStats()const{return localVsmSurfaceStats_;}
     // geometryRevision is an explicit host certificate that raster and
     // Luma fallback geometry represent the same complete caster domain.
     // Zero retains diagnostic raster only, never publishes a GPU sidecar.
@@ -2791,6 +2803,7 @@ private:
     bool bindSunVsmReceiverTextures();
     bool sunVsmColourResourcesCurrent()const;
     gfx::PipelineHandle sunVsmLitPipeline();
+    gfx::PipelineHandle localVsmSurfaceLitPipeline();
     void closeSunVsmColour()noexcept{sunVsmColourPass_=false;}
     // Sun caster culling: the main map or, when active, the far cascade sees the box.
     bool sunCasterVisible(const mat4& world, float3 mn, float3 mx) const;
@@ -2879,6 +2892,10 @@ private:
     std::shared_ptr<const LumaWeaveRegistry> localVsmLumaSources_;
     uint64_t localVsmLumaGeometryRevision_=0;
     bool localVsmCasterRequested_=false,localVsmOnly_=false;
+    bool localVsmSurfaceRequested_=false,localVsmSurfaceAttempted_=false;
+    gfx::ShaderHandle localVsmSurfaceShader_{};
+    gfx::PipelineHandle localVsmSurfacePipe_{};
+    LocalVsmSurfaceStats localVsmSurfaceStats_{};
     int vsmDirectionalPhysicalPages_=1024,vsmLocalPhysicalPages_=256;
     uint64_t localVsmFeedbackEpoch_=0;
     size_t localVsmFaceBudget_=16;
