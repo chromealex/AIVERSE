@@ -226,7 +226,7 @@ bool StudioGameSurface::beginMarkupCapture() {
 bool StudioGameSurface::endMarkupCapture() {
     if(!markupActive())return true;
     markupFrame_.reset();markupReadback_.reset();
-    if(markupEpoch_!=runtimeEpoch_||!liveSimulation()||!host_->canControl()) {
+    if(markupEpoch_!=runtimeEpoch_||!liveSimulation()||!host_->canDebug()) {
         discardMarkupCapture();return true;
     }
     using A=markup::PauseGate::Action;using P=markup::PauseGate::Phase;
