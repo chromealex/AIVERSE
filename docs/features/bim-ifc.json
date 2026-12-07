@@ -68,7 +68,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.3a planned: explicit directly aggregated rectangular landing and railing solids, preview evidence only.",
+      "note": "H15c.3a explicit directly aggregated rectangular stair parts; preview evidence only.",
       "evidence": []
     },
     "architecture": {
@@ -140,7 +140,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Native CI 47786753420 at 49bf4c5d passed 7/7 named static box CTests; new stair parts tests pending.",
+      "note": "Native CI 47786753420 at 49bf4c5d passed 7/7 named tests. New stair parts helper isolated Python 4/4 PASS; actual IFC parser and integrated extraction not run.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py",
@@ -158,7 +158,8 @@
         "tests/physics/static_box_ecs.cpp",
         "tests/physics/static_box_persistence.cpp",
         "tests/physics/static_box_registry.cpp",
-        "tests/physics/static_box_simulation.cpp"
+        "tests/physics/static_box_simulation.cpp",
+        "tools/importers/bim/test_ifc_stair_parts.py"
       ]
     },
     "handoff": {

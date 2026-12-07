@@ -30,3 +30,5 @@ For opt-in ECS ownership, `StaticBoxAssetRef` and `StaticBoxEcsBindings` are doc
 Static BIM asset references may opt into the existing persistent ECS registry and ordered physics owner slot via `StaticBoxPersistence.h` / `StaticBoxSimulation.h` (see docs/bim-ifc.md). Save only immutable reference fields; invalidate transient bodies on restore and unload. Actual native registry, scheduler and backend acceptance remain pending.
 
 Static box scheduler integration requires explicit single-authority physics admission and no network command sink; do not install twice. Run static_box_simulation and the earlier static_box CTests on a complete native checkout before host adoption. Static collision reference restoration is not dynamic Box3D snapshot restoration.
+
+For explicit rectangular stair parts use the optional stairParts evidence in docs/bim-ifc.md; only directly aggregated supported landing and railing solids, never infer missing rail coverage or activate incomplete stair geometry. Prior Linux static-box native CI passed seven tests; SDK adoption remains separate.

@@ -8,6 +8,7 @@ from ifc_stair_dimensions import stair_dimensions
 from ifc_stair_geometry import extract_stair_geometry
 from ifc_slab_openings import slab_openings
 from ifc_stair_voids import stair_void_candidates
+from ifc_stair_parts import stair_parts
 
 VERSION = "0.8.5"
 MAX_BYTES = 64 * 1024 * 1024
@@ -309,6 +310,17 @@ def extract(model, placement, unit_scale, np):
                 diagnostics.append({"id":guid(element),"type":element.is_a(),
                                     "reason":"unsupported or unverified straight stair Body geometry"})
         out["verticalConnectors"].append(row)
+    accepted_stair_ids = {row["id"] for row in out["verticalConnectors"] if row["kind"] == "stairs"}
+    stair_owners = {e.id():guid(e) for e in connectors if guid(e) in accepted_stair_ids}
+    if stair_owners:
+        parts, part_diagnostics = stair_parts(
+            model.by_type("IfcRelAggregates"), stair_owners,
+            {r.RelatingBuildingElement.id() for r in model.by_type("IfcRelVoidsElement")},
+            ids | {d["openingId"] for d in out["doors"]} |
+            {v[k] for v in voids for k in ("id","slabId")}, prism, guid)
+        if parts:
+            out["stairParts"] = parts
+        diagnostics.extend(part_diagnostics)
     links = stair_void_candidates(out["verticalConnectors"], voids, supported_spaces)
     if links:
         out["stairVoidCandidates"] = links
