@@ -70,7 +70,10 @@
     "docs/agent-handoffs/bim-ifc-stage5d.md",
     "tools/importers/bim/stair_assembly.py",
     "tools/importers/bim/test_stair_assembly.py",
-    "docs/agent-handoffs/bim-ifc-stage5e.md"
+    "docs/agent-handoffs/bim-ifc-stage5e.md",
+    "tools/importers/bim/lift_shaft.py",
+    "tools/importers/bim/test_lift_shaft.py",
+    "docs/agent-handoffs/bim-ifc-stage6a.md"
   ],
   "traits": {
     "editable": false,
@@ -81,7 +84,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.3e bounded synthetic single-flight assembly and separate resource geometry; actual IFC inventory/runtime not activated.",
+      "note": "H15c.4a in progress: explicit synthetic shaft wall geometry, through apertures, and optional cabin envelope travel interval.",
       "evidence": []
     },
     "architecture": {
