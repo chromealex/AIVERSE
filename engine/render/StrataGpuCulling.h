@@ -206,6 +206,13 @@ public:
     bool dispatchSpatialDiagnostic(gfx::Device& dev,gfx::BufferHandle metadata,
         const std::vector<GpuSceneInstance>& instances,const GpuPassConfig& config,
         const SpatialDiagnosticInput& input,GpuSelectionSubmission& out);
+    // Check cross-slot leases before the caller writes external buffers.
+    // True is admission only, not validation of capacity/certification or
+    // a reservation. Serialize preflight, upload and dispatch on RHI thread.
+    bool canPrepareSpatialDiagnostic(const gfx::Device& dev,
+        const SpatialDiagnosticInput& input) const {
+        return spatialPrefilter_.canPrepare(dev,input);
+    }
     // Reset retained acceleration validity after owner/device invalidation.
     // Does not retire the prior GPU fence or authorize buffer reuse.
     void invalidateSpatialDiagnostic(){spatialPrefilter_.invalidate();}
