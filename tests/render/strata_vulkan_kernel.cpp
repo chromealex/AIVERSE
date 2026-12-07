@@ -3,6 +3,7 @@
 // owner's final native driver-enabled build. No success is presumed here.
 #include "engine/render/StrataGpuCulling.h"
 #include "engine/render/StrataSpatialAdaptive.h"
+#include "engine/render/StrataSpatialIndirectProbe.h"
 #include "engine/render/StrataVulkanCullingShaders.h"
 #include "engine/render/StrataGpuCasterFrontier.h"
 #include "engine/render/GiGpuCasterRefitMetal.h"
@@ -332,11 +333,22 @@ static void testVerifiedSpatialNegative(gfx::Device& dev,gfx::BufferHandle metad
     GpuSelectionSubmission result;
     AIVERSE_TEST_CHECK(culling.dispatchSpatialDiagnostic(dev,metadata,instances,view,input,result));
     AIVERSE_TEST_CHECK(result.valid()&&result.spatialPrefilterApplied&&!result.indirect.valid());
-    bool selected=false,maskReady=false;
+    bool selected=false,maskReady=false,commandsReady=false;
+    GpuSelectionReadback selectedResult;
+    std::vector<uint8_t> commands;
+    AIVERSE_TEST_CHECK(culling.requestVerifiedSpatialIndirectReadback(dev,result,[&](auto bytes){
+        commands=std::move(bytes);commandsReady=true;
+    }));
+    auto forged=result;forged.capacity+=1;
+    bool refusedCallback=false;
+    AIVERSE_TEST_CHECK(!culling.requestVerifiedSpatialIndirectReadback(dev,forged,[&](auto bytes){
+        AIVERSE_TEST_CHECK(bytes.empty()&&!refusedCallback);refusedCallback=true;
+    }));
+    AIVERSE_TEST_CHECK(refusedCallback);
     AIVERSE_TEST_CHECK(culling.requestReadback(dev,result,[&](GpuSelectionReadback read){
         AIVERSE_TEST_CHECK(compareGpuSelection(asset,instances,view,firstIndex,read));
         AIVERSE_TEST_CHECK(read.counters.produced==1&&read.counters.examined==1);
-        selected=true;
+        selectedResult=std::move(read);selected=true;
     }));
     AIVERSE_TEST_CHECK(dev.readBufferAsync(input.mask,8,[&](auto bytes){
         std::array<uint32_t,2> mask{};
@@ -345,22 +357,27 @@ static void testVerifiedSpatialNegative(gfx::Device& dev,gfx::BufferHandle metad
         maskReady=true;
     }));
     dev.endFrame();
-    for(int i=0;i<16&&(!selected||!maskReady);++i){dev.beginFrame(64,64);dev.endFrame();}
-    AIVERSE_TEST_CHECK(selected&&maskReady&&dev.waitForSubmittedGpuWork());
+    for(int i=0;i<16&&(!selected||!maskReady||!commandsReady);++i){dev.beginFrame(64,64);dev.endFrame();}
+    AIVERSE_TEST_CHECK(selected&&maskReady&&commandsReady&&dev.waitForSubmittedGpuWork());
+    AIVERSE_TEST_CHECK(validateSpatialIndirectBytes(commands,selectedResult,view));
     // Same negative candidate, but now the actual instance is outside.
     // The verified branch may skip the terminal root with no legacy visits.
     instances[0]=makeGpuSceneInstance(mat4::translate({11.5f,0,0}),0,7001);
-    selected=false;
+    selected=false;commandsReady=false;commands.clear();
     dev.beginFrame(64,64);input.frameSerial=dev.frameSerial();
     AIVERSE_TEST_CHECK(culling.dispatchSpatialDiagnostic(dev,metadata,instances,view,input,result));
+    AIVERSE_TEST_CHECK(culling.requestVerifiedSpatialIndirectReadback(dev,result,[&](auto bytes){
+        commands=std::move(bytes);commandsReady=true;
+    }));
     AIVERSE_TEST_CHECK(culling.requestReadback(dev,result,[&](GpuSelectionReadback read){
         AIVERSE_TEST_CHECK(compareGpuSelection(asset,instances,view,firstIndex,read));
         AIVERSE_TEST_CHECK(read.counters.produced==0&&read.counters.examined==0);
-        selected=true;
+        selectedResult=std::move(read);selected=true;
     }));
     dev.endFrame();
-    for(int i=0;i<16&&!selected;++i){dev.beginFrame(64,64);dev.endFrame();}
-    AIVERSE_TEST_CHECK(selected&&dev.waitForSubmittedGpuWork());
+    for(int i=0;i<16&&(!selected||!commandsReady);++i){dev.beginFrame(64,64);dev.endFrame();}
+    AIVERSE_TEST_CHECK(selected&&commandsReady&&dev.waitForSubmittedGpuWork());
+    AIVERSE_TEST_CHECK(validateSpatialIndirectBytes(commands,selectedResult,view));
     culling.shutdown(dev);for(auto h:owned)dev.destroyBuffer(h);
     std::cout<<"[strata-vulkan] verified negative mask recovery and rejection PASS\n";
 }
@@ -491,6 +508,30 @@ static bool testOwnedSpatialVulkan(gfx::Device& dev){
     return true;
 }
 
+static void testSpatialIndirectBytes(){
+    GpuPassConfig view{};view.maxOutputClusters=2;view.baseVertex=7;
+    view.gpuFallbackEnabled=true;view.gpuFallbackFirstIndex=12;
+    view.gpuFallbackIndexCount=6;view.gpuFallbackBaseVertex=7;
+    using Command=gfx::DrawIndexedIndirectCommand;
+    std::array<Command,2> commands{{{3,1,400,7,0},{0,0,0,0,0}}};
+    auto bytes=[&](){return std::span(reinterpret_cast<const uint8_t*>(commands.data()),sizeof(commands));};
+    GpuSelectionReadback read;
+    read.status=GpuSelectionReadback::Status::Valid;read.counters.produced=1;
+    read.ranges={{1,400,3,0,0,0,0,0}};
+    AIVERSE_TEST_CHECK(validateSpatialIndirectBytes(bytes(),read,view));
+    commands[0].baseVertex=8;AIVERSE_TEST_CHECK(!validateSpatialIndirectBytes(bytes(),read,view));
+    commands[0].baseVertex=7;commands[1].instanceCount=1;
+    AIVERSE_TEST_CHECK(!validateSpatialIndirectBytes(bytes(),read,view));
+    commands[1]={0,0,0,0,0};commands[0]={6,1,12,7,0};
+    read.status=GpuSelectionReadback::Status::Overflow;read.counters.overflow=1;
+    AIVERSE_TEST_CHECK(validateSpatialIndirectBytes(bytes(),read,view));
+    commands[1].indexCount=3;AIVERSE_TEST_CHECK(!validateSpatialIndirectBytes(bytes(),read,view));
+    commands[1].indexCount=0;commands[0].firstIndex=13;
+    AIVERSE_TEST_CHECK(!validateSpatialIndirectBytes(bytes(),read,view));
+    commands[0].firstIndex=12;read.status=GpuSelectionReadback::Status::ReadbackFailed;
+    AIVERSE_TEST_CHECK(!validateSpatialIndirectBytes(bytes(),read,view));
+}
+
 static void testSpatialParityComparison(){
     GpuSelectionReadback a,b;
     a.status=b.status=GpuSelectionReadback::Status::Valid;
@@ -521,6 +562,7 @@ int main(int argc,char** argv) {
         return 2;
     }
     testSpatialParityComparison();
+    testSpatialIndirectBytes();
     std::string error;
     std::vector<uint32_t> spirv;
     AIVERSE_TEST_CHECK(aiverse::gfx::vk::compileComputeProgram(
