@@ -3903,7 +3903,8 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
                                 uint8_t* appliedScreenDetail,
                                 std::shared_ptr<const macro::SurfaceRayShaderSource> forcedSurfaceRay,
                                 uint32_t selectedRayIndexBound,macro::SelectedOpaqueCommand* boundGraph,
-                                macro::SurfaceRayBatchReceipt* batchGraph,bool checkedMacro) {
+                                macro::SurfaceRayBatchReceipt* batchGraph,bool checkedMacro,bool checkedStrataIcb) {
+    if(checkedStrataIcb&&(submit||!gpuInstances||count!=1||phase!=1||tilePass||instancePalette))return false;
     if(appliedMacro)*appliedMacro=0;
     if(appliedScreenDetail)*appliedScreenDetail=macro::screenDetailAll;
     const bool nativeReceiver=tilePass==uint8_t(macro::TileModelPass::NativeReceiver);
@@ -4112,7 +4113,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     }
     if (!ph.valid()){if(aoReplayCapture_&&phase==1)aoReplayComplete_=false;return false;}
     if (!(ph == currentPipe_)) {
-        if(tilePass||checkedMacro){
+        if(tilePass||checkedMacro||checkedStrataIcb){
             if(!dev_->setPipelineChecked(ph))return false;
         }else if(!surfaceRayBound)dev_->setPipeline(ph);
         currentPipe_ = ph;
@@ -4902,9 +4903,10 @@ bool Renderer3D::strataMetalIcbItemEligible(uint32_t item)const{
        quality_!=ShadowQuality::Off||lights.reflectionsWanted()||reflectionProbesBound()||
        modelEnvironment_.valid()||dynamicGiAtlas_.valid()||modelVirtualTextureResolver_||
        drawCallDebug_||studioDebugMode_||lumaMaterialCapture_||lumaSurfaceCapture_||
-       surfaceGBufferRequested_||macroTemporalTracking_||macroOpaqueTilePass_||
+       surfaceGBufferRequested_||surfaceGBufferPass_||sceneSelectionOutline_||selectionMaskPass_||
+       rtReflectionsFrame_||macroSurfaceRayEnabled_||macroTemporalTracking_||macroOpaqueTilePass_||
        macroSurfaceRayMainPass_||macroSelectedCommands_.active()||
-       aoReplayCapture_||aoReplayExecuting_||aoMotionRasterPass_||
+       aoReplayCapture_||aoReplayExecuting_||aoMotionRasterPass_||aoMotionDeformedRasterPass_||
        !strataDiagnosticViewFrame_||strataDiagnosticViewFrame_!=dev_->frameSerial())return false;
     const auto& q=*strataMetalIcbRequest_;const auto& it=modelItems_[item];
     return it.model&&it.model==q.model&&it.prim&&it.mat&&it.inView&&it.rigid&&
@@ -4960,12 +4962,14 @@ bool Renderer3D::submitStrataMetalIcbProbe(uint32_t item,int phase){
             // Existing PBR path binds the real pipeline, textures, samplers,
             // U1..U7 and pooled geometry. The ICB owns only instance rows
             // and selected index commands. Do not issue a CPU draw here.
+            struct UniformBinding {gfx::Device& d;~UniformBinding(){d.setGpuIcbUniformBinding(false);}} binding{*dev_};
             dev_->setGpuIcbUniformBinding(true);
+            currentPipe_={};lastItem_=nullptr;
             uint8_t appliedMacro=0;
-            const bool bound=drawModelBatch(&item,1,phase,false,true,false,&appliedMacro);
+            const bool bound=drawModelBatch(&item,1,phase,false,true,false,&appliedMacro,
+                nullptr,0,-1,nullptr,{},0,nullptr,nullptr,false,true);
             if(bound&&!appliedMacro&&dev_->gpuHealthy())
                 ok=q.probe->execute(*dev_,*q.owner,q.key,*q.model,*q.asset,q.instance,q.view,current);
-            dev_->setGpuIcbUniformBinding(false);
         }
     }
     if(!ok){
