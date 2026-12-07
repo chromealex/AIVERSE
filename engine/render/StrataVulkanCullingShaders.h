@@ -141,7 +141,13 @@ void main(){
     mat4 clip=params.viewProjection*instance.objectToWorld;
 #if defined(STRATA_SPATIAL_MASK)
     // A nonzero status or malformed mask never authorizes a rejection.
-    if(spatialMask.words[0]==0u&&spatialMask.words[tid+1u]==0u){
+#if defined(STRATA_SPATIAL_VERIFY_NEGATIVE)
+    // Stateless verified variants use this field for the shared mask base.
+    const uint maskOrdinal=params.temporalHasPrevious+tid+1u;
+#else
+    const uint maskOrdinal=tid+1u;
+#endif
+    if(spatialMask.words[0]==0u&&spatialMask.words[maskOrdinal]==0u){
 #if defined(STRATA_SPATIAL_VERIFY_NEGATIVE)
         // The legacy traversal decides refinement BEFORE frustum rejection.
         // A root outside the clip volume is therefore insufficient if it
