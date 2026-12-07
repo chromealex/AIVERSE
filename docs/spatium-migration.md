@@ -15,12 +15,16 @@ Issue #341. Stage 11. The goal is to migrate first-party spatial-query implement
 | `engine/spatial/GpuQueryTypes.h` | Conservative presentation AABB/frustum oracle | Shared conservative CPU predicate; shader code unchanged. Isolated formula parity passes. |
 | `engine/view/game/GameTerrainRender.cpp`, `GamePlanetRender.cpp`, `GameView.cpp` | Existing View visibility callers | Consume shared predicates via the existing Frustum interface; scene-level parity unverified. |
 
+## Stage 12 — ordered GameCore buckets
+
+GameCore SpatialHash delegates reset, insertion and query traversal to `engine/spatial/DenseBuckets.h`. Inherited fields retain the explicit archive contract (`cell,w,h,buckets,used`); no new state is serialized. Planar negative-coordinate truncation after Fixed flooring, clipped radius window, row-major order, insertion order, repeated IDs and sparse threshold are preserved for valid legacy inputs. Extreme integer arithmetic is widened/saturated; invalid grid dimensions are rejected instead of undefined behavior. Spherical bucket topology remains owned by Surface; shared backend visits the returned ordered bucket IDs. MechCrowd uses common cell/window and rectangle traversal helpers; its flat-array fine grid, contact math and ECS order are unchanged. Existing movement returns through the spherical path before MechCrowd. Isolated ordered parity passed; native adapter, save/load, movement/replay and performance checks remain pending.
+
 ## Next migration batches (discovered candidates)
 
 | Area | Candidate paths | Required preservation before replacing |
 |---|---|---|
-| GameCore dense grid | `engine/game/MapGrid.h`, `MapGrid.cpp`, `MechCrowd.cpp`, `GameState.h` | Candidate broad phase, row-major bucket order then insertion order, sparse bucket order, fixed-point radius expansion. Preserve callback ordering and duplicates where legacy requires them. |
-| Spherical world | Surface bucket traversal / bucketsAround | Preserve spherical topology, seams and conservative candidate coverage; do not treat as a planar grid. |
+| GameCore dense grid (source migrated, native acceptance pending) | `engine/game/MapGrid.h`, `MapGrid.cpp`, `MechCrowd.cpp`, `GameState.h` | Candidate broad phase, row-major bucket order then insertion order, sparse bucket order, fixed-point radius expansion. Preserve callback ordering and duplicates where legacy requires them. |
+| Spherical world (shared traversal migrated, topology retained) | Surface bucket traversal / bucketsAround | Preserve spherical topology, seams and conservative candidate coverage; do not treat as a planar grid. |
 | World collision | `engine/world/SpatialWorld.cpp`, `TriangleCollision.cpp` | Separate broad phase from narrow phase, preserve contact and ray hit order, tie breaks and deterministic replay. |
 | PHYSIS | `engine/physis/PhysisSpatialIndex.h` | Signed coordinates, generation and ownership rules, deterministic fixed-point semantics. |
 | Terrain / caverns / water | `engine/world/TerraWeaveCavernsSdfSpatialIndex.h`, `TerraWeaveCavernsRaycast.h`; TerraWeave/NEREID consumers | Preserve streaming and revision invalidation, SDF/terrain narrow phase, water contact semantics. |
