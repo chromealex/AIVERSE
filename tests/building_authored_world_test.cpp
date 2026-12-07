@@ -1,0 +1,123 @@
+#include "engine/buildings/BuildingWorldRuntime.h"
+#include <iostream>
+#include <stdexcept>
+using namespace aiverse;
+using namespace aiverse::building;
+#define CHECK(x) do{if(!(x))throw std::runtime_error(std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);}while(false)
+
+class AuthoredModule final:public GameModule{
+public:
+    explicit AuthoredModule(Json resource):doc(std::move(resource)){}
+    std::string name()const override{return "authored-bim-world-test";}
+    static world::Bounds bodyBounds(const Transform& t){
+        const auto r=Fixed::fromRatio(1,10);
+        return {{t.pos.x-r,t.pos.y,t.pos.z-r},
+                {t.pos.x+r,t.pos.y+Fixed::fromRatio(3,10),t.pos.z+r}};
+    }
+    void setup(Simulation& sim,const Json&,const Json&)override{
+        CHECK(namespaces.define("instances/buildings/imported",1)&&namespaces.seal());
+        runtime=BuildingWorldRuntime::install(sim,spatial,namespaces,0x6b4d,
+            BuildingWorldRuntime::commonOwnerPolicy());
+        CHECK(runtime);
+        const auto& motion=doc["motion"];
+        const auto& xz=motion["platformXZMm"];
+        const auto mm=[](int64_t n){return Fixed::fromRatio(n,1000);};
+        const Vec3 p{mm((xz[0].integer()+xz[2].integer())/2),
+                     mm(motion["floors"][size_t(0)]["platformYmm"].integer()+
+                        motion["floorThicknessMm"].integer()+5),
+                     mm((xz[1].integer()+xz[3].integer())/2)};
+        actor=sim.world().create();
+        sim.world().add<Transform>(actor,Transform{p,p,{}});
+        sim.world().add<Owner>(actor,Owner{1});
+        CHECK(spatial.add({41,bodyBounds(sim.world().get<Transform>(actor))}));
+        actorCollider=41;actorGeneration=spatial.colliderGeneration(41);
+        BuildingWorldRuntime::Definition d;
+        d.sceneId=1;d.instanceKey="instances/buildings/imported";
+        d.authorize=[](Entity,const std::string&,bool){return false;};
+        d.reachable=[](Entity,const world::Bounds&){return false;};
+        d.canUnload=[](){return true;};
+        d.physicalPublication=[this](const std::map<uint32_t,world::Bounds>& shapes,
+                                      const std::set<uint32_t>&,std::string*){
+            ++publications;return shapes.empty()||shapes.size()>1;
+        };
+        const world::Bounds envelope{{-10_fx,-10_fx,-10_fx},{10_fx,20_fx,10_fx}};
+        std::vector<world::Bounds> statics{{{30_fx,0_fx,30_fx},{31_fx,1_fx,31_fx}}};
+        CHECK(runtime->defineAuthored(std::move(d),std::move(statics),doc,17,envelope,
+                                    [](uint32_t,uint32_t){return false;}));
+        auto admit=[this](Entity e,const Transform&,uint32_t feature,uint32_t){
+            return e==actor&&feature==17;
+        };
+        auto stage=[this](const world::SpatialWorld& w,const std::map<uint64_t,uint32_t>& riders,
+                          int64_t delta,std::vector<world::BoxUpdate>& updates){
+            if(riders.empty())return true;
+            if(riders.size()!=1||!riders.contains(actor.packed())||
+               w.colliderGeneration(actorCollider)!=actorGeneration)return false;
+            auto b=w.colliders().at(actorCollider).bounds;
+            const auto dy=Fixed::fromRatio(delta,1000);b.min.y+=dy;b.max.y+=dy;
+            updates.push_back({actorCollider,actorGeneration,b,actor.packed()});
+            return true;
+        };
+        auto refresh=[this](const world::SpatialWorld& w,const std::vector<world::BoxUpdate>&){
+            actorGeneration=w.colliderGeneration(actorCollider);
+        };
+        CHECK(runtime->configureAuthoredPassengers(1,
+            [](Entity,const Transform& t)->std::optional<world::Bounds>{return bodyBounds(t);},
+            admit,admit,stage,refresh));
+    }
+    void applyCommand(Simulation&,const Command&)override{}
+    void hashState(Simulation& sim,Hasher& h)override{h.v3(sim.world().get<Transform>(actor).pos);}
+    int result(Simulation&)override{return 0;}
+    bool serializeState(Simulation& sim,Archive& ar)override{
+        auto& t=sim.world().get<Transform>(actor);ar(t.pos,t.prevPos,t.yaw);return ar.ok();
+    }
+    void rebuildActor(Simulation& sim,uint32_t id){
+        spatial.remove(actorCollider);actorCollider=id;
+        CHECK(spatial.add({id,bodyBounds(sim.world().get<Transform>(actor))}));
+        actorGeneration=spatial.colliderGeneration(id);
+    }
+    std::string checkpoint(const Simulation& sim)const{
+        return sim.world().resourceConst<BuildingAuthoredLiftWorldCheckpoints>()->scenes.at(1);
+    }
+    Json doc;world::SpatialWorld spatial;scene::SceneCollisionNamespaces namespaces;
+    std::shared_ptr<BuildingWorldRuntime> runtime;Entity actor{};
+    uint32_t actorCollider=0;uint64_t actorGeneration=0;unsigned publications=0;
+};
+int main(int argc,char** argv){
+    try{
+        CHECK(argc==2);
+        auto module=std::make_unique<AuthoredModule>(Json::parseFile(argv[1]));
+        auto* game=module.get();
+        SimConfig cfg;cfg.tickRate=20;cfg.inputDelayTicks=1;
+        Simulation sim(cfg,std::move(module));
+        sim.setup(Json::object(),Json::parse(R"({"players":[{"name":"Operator"}]})"));
+        auto& rt=*game->runtime;
+        CHECK(rt.ready()&&rt.authoredLiftFrame(1)&&game->publications);
+        const auto vacant=sim.serialize();CHECK(!vacant.empty());
+        CHECK(rt.boardAuthoredLift(1,game->actor));
+        CHECK(!rt.unload(1)&&!rt.retireActor(game->actor));
+        CHECK(rt.requestAuthoredLiftDestination(1,game->actor,1));
+        for(int i=0;i<20;++i)sim.step();
+        CHECK(rt.ready());
+        AuthoredWorldLiftOwner::BuildingAuthoredLiftCheckpoint cp;
+        CHECK(AuthoredWorldLiftOwner::decodeAuthoredCheckpoint(game->checkpoint(sim),cp));
+        CHECK(cp.circulation.lifts.at(17).state.phase==lib::systems::BuildingLiftPhase::Traveling);
+        const auto moving=sim.serialize();CHECK(!moving.empty());
+        for(int i=0;i<7;++i)sim.step();
+        CHECK(rt.ready());const auto expected=game->checkpoint(sim);
+        CHECK(sim.deserialize(moving));CHECK(!rt.ready());
+        game->rebuildActor(sim,42);
+        CHECK(rt.reconcile()&&rt.ready());
+        for(int i=0;i<7;++i)sim.step();
+        CHECK(rt.ready()&&game->checkpoint(sim)==expected);
+        CHECK(sim.deserialize(vacant));game->rebuildActor(sim,43);
+        CHECK(rt.reconcile()&&rt.ready());
+        CHECK(!sim.world().has<BuildingLiftPassenger>(game->actor)||
+              !sim.world().get<BuildingLiftPassenger>(game->actor).attached);
+        sim.world().get<Transform>(game->actor).pos={-50_fx,0_fx,-50_fx};
+        game->rebuildActor(sim,44);
+        CHECK(rt.unload(1)&&game->namespaces.activeCount()==0);
+        CHECK(rt.shutdown());game->spatial.remove(44);
+        CHECK(game->spatial.colliders().empty());
+        std::cout<<"PASS authored world occupied save, restore, deterministic resume, unload\n";return 0;
+    }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
+}
