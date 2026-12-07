@@ -5970,10 +5970,14 @@ bool StudioHost::handleHostMethod(const Json& req) {
                             platform::setClipboardText(gameMarkupPreview_->text);
                             result.set("message",Json::string("Text clipboard write requested. Select the preview text if clipboard is unavailable."));
                         } else {
+#if !defined(NDEBUG)
                             const auto& png=gameMarkupPreview_->png;
                             if(!platform::setClipboardPng(std::vector<uint8_t>(png.begin(),png.end())))
                                 throw std::runtime_error("Image clipboard unavailable on this host");
                             result.set("message",Json::string("Annotated image copied."));
+#else
+                            throw std::runtime_error("Image clipboard requires a Debug Studio host.");
+#endif
                         }
                     } else throw std::runtime_error("Unknown MARKUP operation");
                 }
