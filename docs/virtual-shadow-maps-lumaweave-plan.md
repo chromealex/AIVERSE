@@ -88,3 +88,5 @@ Owner direction, 2026-12-07. Branch feature/virtual-sun-shadow-maps, starting at
 - Stage 44.5f4 (in progress): reconcile explicit finite authored forest chunk occupancy against a current residency publication; exclude only certified unavailable bounds and reject camera-thinned resident lists. Native acceptance pending.
 
 - Stage 44.5f4 source: ArborForestAdapter::submitSunVsmCovered reconciles a complete finite owner-supplied occupied chunk list with explicit current resident chunk IDs and exact resident placement membership. Omitted chunk bounds use the existing roster exclusion and shared local/directional fallback; origin/revision mismatch, thinning of resident placements or invalid coverage refuses the view. Owner must supply conservative bounds and advance publication on changes. Host wiring and tests pending.
+
+- Stage 44.5f5 (in progress): connect finite synchronous ForestScene ownership to existing coverage and conservative original-prototype bounds, without treating observer-derived chunks as a complete domain.
