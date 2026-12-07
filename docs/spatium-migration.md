@@ -96,3 +96,7 @@ The explicit single-item Renderer3D ICB probe remains experimental. The strict P
 ## Stage 30A — bounded Metal multi-item diagnostic routing
 
 Queue independent per-item requests after the full original draw roster. Multi-item admission requires explicit disabled ordinary instancing, multidraw and generic GPU-authored draws. Ambiguous coincident source/transform matches, duplicate probe/item/token, roster changes and special passes fail closed. No default production change or performance claim.
+
+## Stage 30B — native multi-item acceptance fixture
+
+The existing opt-in Metal PBR test family now includes a separate three-original fixture with two independently queued ICB probes sharing one spatial mask and one ordinary draw. Strict pixel, status and instance-count checks are required; native execution remains pending.
