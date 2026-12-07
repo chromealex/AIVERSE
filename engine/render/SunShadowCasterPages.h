@@ -32,6 +32,26 @@ enum class SunVsmCasterRefusal : uint8_t {
     None,Incomplete,UnsupportedGeometry,UnsupportedMaterial,InvalidRange,
     Bounds,Capacity,Pipeline,Atlas,WrongFrame
 };
+// Bounded immutable snapshot of the existing model shadow U3/U4 ABI.
+// Exact values participate in history comparison, not pointer identity or
+// a lossy pose hash. Texture content revision is separately host-certified.
+inline constexpr size_t kSunVsmMaxAnimationCasters=1024;
+struct SunVsmAnimationPacket {
+    bool skin=false,morph=false;
+    gfx::TextureHandle morphTexture{};
+    std::array<float,size_t(kMaxPaletteJoints)*12> joints{};
+    std::array<float,2*kMaxMorphTargets+8> weights{};
+    auto key()const{return std::tie(skin,morph,morphTexture.id,joints,weights);}
+    bool valid()const{
+        if(morph!=morphTexture.valid())return false;
+        for(float v:joints)if(!std::isfinite(v))return false;
+        for(float v:weights)if(!std::isfinite(v))return false;
+        if(morph&&(weights[132]<1||weights[133]<1||weights[133]>kMaxMorphTargets||
+                   weights[130]<1||weights[131]<1||weights[131]>kMaxMorphTargets))return false;
+        return true;
+    }
+};
+static_assert(kMaxPaletteJoints==80&&kMaxMorphTargets==64);
 struct SunVsmCasterDraw {
     gfx::BufferHandle vertex,index;
     uint32_t firstIndex=0,indexCount=0,baseVertex=0;
@@ -39,6 +59,9 @@ struct SunVsmCasterDraw {
     uint64_t sourceGeneration=0;
     uint64_t vertexStreamRevision=0; // exact content identity, not a handle generation
     uint32_t vertexStreamCount=0;
+    uint64_t animationRevision=0;
+    std::shared_ptr<const SunVsmAnimationPacket> animation;
+    gfx::PipelineHandle animationPipeline{};
     uint32_t node=0,primitive=0;
     SunVsmCasterLayout layout=SunVsmCasterLayout::Mesh;
     bool doubleSided=false,staticCaster=false;
@@ -64,7 +87,7 @@ struct SunVsmCasterDraw {
     }
     auto key()const {
         return std::tie(vertex.id,index.id,firstIndex,indexCount,baseVertex,
-            geometryRevision,materialRevision,sourceGeneration,vertexStreamRevision,vertexStreamCount,instance,node,primitive,layout,
+            geometryRevision,materialRevision,sourceGeneration,vertexStreamRevision,vertexStreamCount,animationRevision,instance,node,primitive,layout,
             doubleSided,staticCaster,alphaEpoch,alphaBase.id,alphaCoverage.id,
             world,worldBox);
     }
@@ -72,6 +95,8 @@ struct SunVsmCasterDraw {
         const auto order=key()<=>b.key();
         if(order<0)return true;
         if(order>0)return false;
+        if(bool(animation)!=bool(b.animation))return bool(animation)<bool(b.animation);
+        if(animation&&animation->key()!=b.animation->key())return animation->key()<b.animation->key();
         return alphaEpoch&&alphaU2<b.alphaU2;
     }
     bool valid()const {
@@ -82,6 +107,9 @@ struct SunVsmCasterDraw {
         if(bool(vertexStreamRevision)!=bool(vertexStreamCount))return false;
         if(vertexStreamRevision&&(!sourceGeneration||staticCaster||layout!=SunVsmCasterLayout::Model||
            baseVertex||alphaEpoch||strataLeaves.valid()))return false;
+        if(bool(animationRevision)!=bool(animation)||bool(animation)!=animationPipeline.valid())return false;
+        if(animation&&(!sourceGeneration||staticCaster||layout!=SunVsmCasterLayout::Model||
+           baseVertex||vertexStreamRevision||alphaEpoch||strataLeaves.valid()||!animation->valid()))return false;
         if(alphaEpoch){
             if(layout!=SunVsmCasterLayout::Model||!alphaBase.valid()||!alphaPipeline.valid())return false;
             for(float x:alphaU2)if(!std::isfinite(x))return false;
@@ -132,7 +160,7 @@ struct SunVsmCasterRosterStats {
 class SunVsmCasterRoster {
 public:
     void begin(){
-        current_.clear();lightBounds_.clear();changes_.clear();
+        current_.clear();animationCasters_=0;lightBounds_.clear();changes_.clear();
         staticChanges_.clear();dynamicChanges_.clear();excludedWorld_.clear();
         excludedLight_.clear();stats_={};sealed_=false;
     }
@@ -143,9 +171,13 @@ public:
     bool add(SunVsmCasterDraw d){
         if(sealed_||stats_.refusal!=SunVsmCasterRefusal::None)return false;
         if(!d.valid()){refuse(SunVsmCasterRefusal::InvalidRange);return false;}
-        if(current_.size()>=kSunVsmMaxCasters){refuse(SunVsmCasterRefusal::Capacity);return false;}
+        if(current_.size()>=kSunVsmMaxCasters||(d.animation&&!animationCapacityAvailable())){
+            refuse(SunVsmCasterRefusal::Capacity);return false;
+        }
+        if(d.animation)++animationCasters_;
         current_.push_back(std::move(d));return true;
     }
+    bool animationCapacityAvailable()const{return animationCasters_<kSunVsmMaxAnimationCasters;}
     // Host must enumerate EVERY omitted source, with a conservative bound
     // covering its full possible shadow geometry in the stable envelope.
     // Unknown or excessive coverage refuses the entire view, not just a tile.
@@ -239,6 +271,7 @@ private:
     std::vector<SunVsmCasterChange> changes_,staticChanges_,dynamicChanges_;
     SunVsmCasterRosterStats stats_;
     uint64_t previousRevision_=0;
+    size_t animationCasters_=0;
     bool sealed_=false;
 };
 
@@ -354,7 +387,7 @@ public:
                 const auto& original=draws[i];
                 bool optimized=false;
                 const auto& leaf=original.strataLeaves;
-                if(!original.alphaEpoch&&leaf.valid()){
+                if(!original.alphaEpoch&&!original.animation&&leaf.valid()){
                     auto found=strataProjected.find(i);
                     if(found==strataProjected.end()&&leaf.leaves->size()<=remainingLeaves){
                         remainingLeaves-=leaf.leaves->size();

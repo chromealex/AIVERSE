@@ -257,6 +257,32 @@ void predeformedStreamIdentity(){
     changed.staticCaster=false;changed.vertexStreamCount=0;AIVERSE_TEST_CHECK(!changed.valid());
     changed.vertexStreamCount=8;changed.sourceGeneration=0;AIVERSE_TEST_CHECK(!changed.valid());
 }
+void shaderAnimationIdentity(){
+    SunVsmProjectionTracker tracker;
+    const SunVsmWorldBounds envelope{{-100,-100,-100},{100,100,100}};
+    AIVERSE_TEST_CHECK(tracker.update({0,1,0},envelope,1));
+    const auto p=tracker.projection();
+    auto a=record(2,10,false);a.layout=SunVsmCasterLayout::Model;
+    a.sourceGeneration=12;a.animationRevision=1;a.animationPipeline={3};
+    auto pose=std::make_shared<SunVsmAnimationPacket>();pose->skin=true;
+    pose->joints[0]=pose->joints[5]=pose->joints[10]=1;
+    a.animation=pose;
+    const auto fixed=record(1,0,true);
+    SunVsmCasterRoster roster;
+    roster.begin();AIVERSE_TEST_CHECK(a.valid()&&roster.add(fixed)&&roster.add(a)&&roster.seal(p,envelope,true));
+    roster.accept(p.spaceRevision);
+    auto b=a;auto next=std::make_shared<SunVsmAnimationPacket>(*pose);next->joints[3]=.25f;b.animation=next;
+    roster.begin();AIVERSE_TEST_CHECK(roster.add(fixed)&&roster.add(b)&&roster.seal(p,envelope,true));
+    AIVERSE_TEST_CHECK(roster.stats().unchanged==1&&roster.dynamicChanges().size()==2&&roster.staticChanges().empty());
+    roster.accept(p.spaceRevision);
+    b.animation=std::make_shared<const SunVsmAnimationPacket>(*next); // same values, different allocation
+    roster.begin();AIVERSE_TEST_CHECK(roster.add(fixed)&&roster.add(b)&&roster.seal(p,envelope,true));
+    AIVERSE_TEST_CHECK(roster.stats().unchanged==2&&roster.changes().empty());
+    b.staticCaster=true;AIVERSE_TEST_CHECK(!b.valid());b.staticCaster=false;
+    b.animationRevision=0;AIVERSE_TEST_CHECK(!b.valid());b.animationRevision=1;
+    auto bad=std::make_shared<SunVsmAnimationPacket>(*next);bad->joints[0]=std::numeric_limits<float>::quiet_NaN();
+    b.animation=bad;AIVERSE_TEST_CHECK(!b.valid());
+}
 void sharedShadowBudget(){
     AIVERSE_TEST_CHECK(VirtualShadowPoolBudget{}.valid());
     const VirtualShadowPoolBudget compact{1024,384,256};
@@ -276,6 +302,7 @@ void sharedShadowBudget(){
 void run(){
     sharedShadowBudget();
     predeformedStreamIdentity();
+    shaderAnimationIdentity();
     strataReceiverDemands();
     strataStreamRanges();
     strataPageTree();

@@ -173,7 +173,7 @@ public:
                     if(!token||token>draws.size())return false;
                     const size_t slot=size_t(token-1);const auto& original=draws[slot];
                     const auto& leaf=original.strataLeaves;
-                    if(original.alphaEpoch||original.vertexStreamRevision||!leaf.valid())
+                    if(original.alphaEpoch||original.vertexStreamRevision||original.animation||!leaf.valid())
                         return fullDraw(gpu,token,matrix);
                     const auto key=std::make_pair(slot,page.layer);
                     auto found=projected.find(key);

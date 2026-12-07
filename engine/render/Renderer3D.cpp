@@ -1347,6 +1347,15 @@ void Renderer3D::renderSunVsmCasterPages() {
                 roster.refuse(SunVsmCasterRefusal::InvalidRange);break;
             }
         }
+        if(record.animation&&record.animation->morph){
+            gfx::TextureInfo info{};const auto& a=*record.animation;
+            if(!dev_->textureInfo(a.morphTexture,info)||info.format!=gfx::PixelFormat::RGBA32F||
+               info.sampleCount!=1||info.width!=int(a.weights[132])||info.height<=0||
+               uint64_t(a.weights[128])+uint64_t(a.weights[130])*uint64_t(a.weights[131])*2>
+                    uint64_t(info.width)*uint64_t(info.height)){
+                roster.refuse(SunVsmCasterRefusal::InvalidRange);break;
+            }
+        }
         if(!record.alphaEpoch)continue;
         gfx::TextureInfo info{};
         if(record.alphaEpoch!=sunVsmAlphaEpoch_||!dev_->textureInfo(record.alphaBase,info)||
@@ -1357,7 +1366,7 @@ void Renderer3D::renderSunVsmCasterPages() {
     }
     if(!(diagnosticModelPassMask_&1u))roster.refuse(SunVsmCasterRefusal::Incomplete);
     const auto encode=[&](const SunVsmCasterDraw& record,const mat4& pageMatrix){
-            const auto pipe=record.alphaEpoch?record.alphaPipeline:
+            const auto pipe=record.animation?record.animationPipeline:record.alphaEpoch?record.alphaPipeline:
                 record.layout==SunVsmCasterLayout::Mesh?shadowPipe_:
                 sunVsmRigidModelPipes_[record.doubleSided?1:0];
             if(!dev_->setPipelineChecked(pipe))return false;
@@ -1366,7 +1375,23 @@ void Renderer3D::renderSunVsmCasterPages() {
             FrameUniforms frame{};
             std::memcpy(frame.lightViewProj,pageMatrix.m,sizeof frame.lightViewProj);
             dev_->setUniforms(1,&frame,sizeof frame);
-            if(record.alphaEpoch){
+            if(record.animation){
+                // Exactly the ordinary model shadow vertex shader and
+                // current immutable U3/U4 snapshot. Opaque fragment does
+                // not read material; zero U2 is safe for unused UV output.
+                std::array<float,36> instance{};
+                std::copy(record.world.begin(),record.world.end(),instance.begin());
+                instance[16]=instance[17]=instance[18]=instance[19]=instance[32]=1.f;
+                const std::array<float,40> material{};
+                dev_->setUniforms(0,instance.data(),sizeof instance);
+                dev_->setUniforms(2,material.data(),sizeof material);
+                const auto& a=*record.animation;
+                if(a.skin)dev_->setUniforms(3,a.joints.data(),sizeof a.joints);
+                if(a.morph){
+                    dev_->setUniforms(4,a.weights.data(),sizeof a.weights);
+                    dev_->setTexture(8,a.morphTexture);
+                }
+            }else if(record.alphaEpoch){
                 // Ordinary single-instance model shadow ABI: MU0, MU2,
                 // base alpha and optional R8 coverage. No camera/LOD replay.
                 gfx::TextureInfo info{};

@@ -50,7 +50,7 @@ struct Fixture {
     LumaWeaveScreenMetal hybridProbeProducer;
     std::array<gfx::TextureHandle,4> hybridProbeTextures{};
     Prisma prisma;
-    std::unique_ptr<Model> model,maskModel,predeformedModel;
+    std::unique_ptr<Model> model,maskModel,predeformedModel,shaderAnimatedModel;
     std::array<gfx::BufferHandle,2> predeformedBuffers{};
     std::unique_ptr<GeometryScene> residentScene;
     std::unique_ptr<terraweave::EarthworksLayer> terrainEarth;
@@ -612,6 +612,63 @@ struct Fixture {
             submit(1,true,directional,local);complete();
             submit(1,false,directional,local);complete();
         }
+    }
+
+    void certifiedShaderAnimationReceiver(){
+        MeshBuilder box;box.box({0,.5f,0},{.5f,1,.5f});
+        Material mat;mat.doubleSided=true;
+        shaderAnimatedModel=modelFromParts("vsm-shader-animation",{{"box",&box,mat,mat4{}}});
+        AIVERSE_TEST_CHECK(shaderAnimatedModel!=nullptr);
+        auto& model=*shaderAnimatedModel;model.batching.autoLod=false;
+        // Real original mesh with one-joint skin and one morph channel.
+        // No predeformed override buffer is supplied.
+        size_t meshNode=0;
+        while(meshNode<model.nodes.size()&&model.nodes[meshNode].mesh<0)++meshNode;
+        AIVERSE_TEST_CHECK(meshNode<model.nodes.size());
+        const int meshIndex=model.nodes[meshNode].mesh;
+        auto& mesh=model.meshes[size_t(meshIndex)];mesh.deformable=true;
+        for(auto& prim:mesh.primitives){
+            prim.jointPalette={0};prim.morphTargets=1;
+            prim.morphDeltas.assign(size_t(prim.vertexCount)*6,0.f);
+            for(size_t v=0;v<prim.vertexCount;++v)prim.morphDeltas[v*6+1]=.25f;
+        }
+        for(auto& v:model.vertices){v.joints[0]=0;v.weights[0]=255;}
+        const int joint=int(model.nodes.size());model.nodes.emplace_back();
+        Skin skin;skin.joints={joint};skin.inverseBind={mat4{}};
+        model.skins.push_back(std::move(skin));model.nodes[meshNode].skin=0;
+        model.finalize();
+        AIVERSE_TEST_CHECK(uploadModel(gpu,model,true)&&model.morphTex.valid());
+        renderer.lights.setQuality(LightQuality::High);
+        auto submit=[&](float weight,bool certified){
+            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+            struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
+            renderer.beginScene(camera,W,H);
+            const bool local=gpu.maxFragmentTextureSlots()>=32;
+            AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(206,0,false,32));
+            if(local)AIVERSE_TEST_CHECK(renderer.requestLocalVsmSurfaceLighting(206,0,1,32));
+            PointLight spot;spot.key=952;spot.virtualShadowLifetime=1;
+            spot.pos={0,6,0};spot.radius=16;spot.intensity=2;spot.makeSpot({0,-1,0},80);
+            renderer.lights.add(spot);
+            renderer.drawMesh(floor,{}, {.7f,.7f,.7f,1},kDrawStatic);
+            auto world=model.bindWorld;world[size_t(joint)]=mat4::translate({weight*.25f,0,0});
+            std::vector<NodePose> pose(model.nodes.size());pose[meshNode].w[0]=weight;
+            ModelDraw draw;draw.model=&model;draw.nodeWorld=&world;draw.pose=&pose;
+            draw.world=mat4::translate({1,0,0});draw.persistentId=206;
+            draw.sunVsmSourceGeneration=1;draw.sunVsmAnimationRevision=certified?1:0;
+            draw.sunVsmAnimationBoundsMin={-2,-2,-2};draw.sunVsmAnimationBoundsMax={2,3,2};
+            renderer.drawModel(draw);renderer.render(output,&prisma);
+            const auto stats=renderer.sunVsmLightingStats();
+            const auto ls=renderer.localVsmSurfaceStats();
+            if(!certified)AIVERSE_TEST_CHECK(!stats.animatedModelDraws&&!ls.animatedModelDraws);
+            renderer.resolvePrisma();gpu.endPass();
+            AIVERSE_TEST_CHECK(gpu.gpuHealthy()&&renderer.modelError().empty());
+            return stats.animatedModelDraws==1&&(!local||ls.animatedModelDraws==1);
+        };
+        bool ready=false;
+        for(int i=0;i<90&&!ready;++i){ready=submit(.25f,true);complete();}
+        AIVERSE_TEST_CHECK(ready);
+        submit(.75f,true);complete();
+        submit(.75f,false);complete();
     }
 
     void sharedLocalCasterPages(){
@@ -1223,6 +1280,7 @@ struct Fixture {
         legacyLocalLightMap();
         legacyLocalSurface();
         certifiedPredeformedReceiver();
+        certifiedShaderAnimationReceiver();
         hybridShadowKernelProbe();
         residentSources();
 #if defined(AIVERSE_SUN_VSM_TEST_STRATA)
@@ -1253,6 +1311,7 @@ struct Fixture {
         if(maskModel)releaseModel(gpu,*maskModel);
         for(auto& b:predeformedBuffers)if(b.valid())gpu.destroyBuffer(b);
         if(predeformedModel)releaseModel(gpu,*predeformedModel);
+        if(shaderAnimatedModel)releaseModel(gpu,*shaderAnimatedModel);
         if(maskTexture.valid())gpu.destroyTexture(maskTexture);
         if(floor.vb.valid())gpu.destroyBuffer(floor.vb);
         if(floor.ib.valid())gpu.destroyBuffer(floor.ib);
