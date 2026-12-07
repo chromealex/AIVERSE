@@ -4,6 +4,7 @@
 #include "engine/render/StrataGpuCulling.h"
 #include "engine/render/StrataSpatialAdaptive.h"
 #include "engine/render/StrataSpatialIndirectProbe.h"
+#include "engine/render/StrataSpatialBatchMask.h"
 #include "engine/render/StrataVulkanCullingShaders.h"
 #include "engine/render/StrataGpuCasterFrontier.h"
 #include "engine/render/GiGpuCasterRefitMetal.h"
@@ -469,6 +470,56 @@ static void testVerifiedSpatialOverflow(gfx::Device& dev){
     std::cout<<"[strata-vulkan] verified spatial GPU overflow fallback PASS\n";
 }
 
+// One persistent spatial query per source/view; independent per-primitive
+// diagnostic consumers must address the original batch ordinal rather than
+// their local dispatch index. The geometry is moved between frames.
+static void testSharedSpatialBatch(gfx::Device& dev,const GpuMetadataScene& owner,
+    const Model& model,const ModelAsset& asset,uint32_t firstIndex){
+    StrataSpatialBatchMask batch{SpatialSnapshotGpuLimits{16,8u*1024u*1024u,UINT64_MAX,true}};
+    std::vector<GpuSceneInstance> instances;
+    for(uint32_t i=0;i<16;++i)
+        instances.push_back(makeGpuSceneInstance(mat4::translate({i<8?0.f:12.f,0,0}),0,9000+i));
+    GpuPassConfig view{};view.viewProjection=mat4::identity();
+    view.width=640;view.height=480;view.maxOutputClusters=8;
+    view.clipDepthZeroToOne=dev.info().clipDepthZeroToOne;
+    for(uint32_t step=0;step<5;++step){
+        if(step==3)instances[0]=makeGpuSceneInstance(mat4::translate({12.f,0,0}),0,9000);
+        if(step==4)view.viewProjection=mat4::translate({-12.f,0,0});
+        dev.beginFrame(64,64);
+        AIVERSE_TEST_CHECK(batch.prepare(dev,owner,"vk-spatial",model,asset,instances,view,1,1,true));
+        AIVERSE_TEST_CHECK(!batch.prepare(dev,owner,"vk-spatial",model,asset,instances,view,1,1,true));
+        GpuSelectionSubmission refused;
+        AIVERSE_TEST_CHECK(!batch.dispatchOrdinal(dev,owner,"vk-spatial",model,asset,16,
+            instances[0],view,refused)&&!refused.valid());
+        AIVERSE_TEST_CHECK(!batch.dispatchOrdinal(dev,owner,"vk-spatial",model,asset,8,
+            instances[0],view,refused)&&!refused.valid());
+        auto otherView=view;otherView.errorThresholdPixels*=2;
+        AIVERSE_TEST_CHECK(!batch.dispatchOrdinal(dev,owner,"vk-spatial",model,asset,0,
+            instances[0],otherView,refused)&&!refused.valid());
+        uint32_t ready=0;
+        for(uint32_t ordinal:{15u,0u,8u,7u}){
+            GpuSelectionSubmission s;
+            AIVERSE_TEST_CHECK(batch.dispatchOrdinal(dev,owner,"vk-spatial",model,asset,
+                ordinal,instances[ordinal],view,s));
+            AIVERSE_TEST_CHECK(s.valid()&&s.spatialPrefilterApplied&&!s.indirect.valid());
+            const bool inside=step==4?(ordinal>=8||ordinal==0):(ordinal<8&&!(step>=3&&ordinal==0));
+            AIVERSE_TEST_CHECK(batch.requestReadback(dev,s,[&,ordinal,inside](GpuSelectionReadback r){
+                AIVERSE_TEST_CHECK(compareGpuSelection(asset,{instances[ordinal]},view,firstIndex,r));
+                AIVERSE_TEST_CHECK(r.counters.produced==uint32_t(inside)&&r.counters.examined==uint32_t(inside));
+                ++ready;
+            }));
+        }
+        dev.endFrame();
+        for(int i=0;i<16&&ready<4;++i){dev.beginFrame(64,64);dev.endFrame();}
+        AIVERSE_TEST_CHECK(ready==4&&dev.waitForSubmittedGpuWork());
+        AIVERSE_TEST_CHECK(!batch.dispatchOrdinal(dev,owner,"vk-spatial",model,asset,0,
+            instances[0],view,refused));
+    }
+    AIVERSE_TEST_CHECK(batch.accelerationLogicalBytes()>0&&batch.accelerationLogicalBytes()<=8u*1024u*1024u);
+    AIVERSE_TEST_CHECK(batch.shutdown(dev));
+    std::cout<<"[strata-vulkan] shared batch mask diagnostic parity PASS cases=20\n";
+}
+
 static bool testOwnedSpatialVulkan(gfx::Device& dev){
     using Route=spatial::MortonSnapshotRoute;
     if(!dev.supportsBufferPushConstantCompute(8)||!dev.supportsStorageUniformCompute(9)||
@@ -584,6 +635,7 @@ static bool testOwnedSpatialVulkan(gfx::Device& dev){
     changedInstances=instances;
     changedInstances[0]=makeGpuSceneInstance(mat4::translate({.2f,0,0}),0,3000);
     AIVERSE_TEST_CHECK(!adaptive.hasExactParity(dev,owner,"vk-spatial",model,asset,changedInstances,view,1,2));
+    testSharedSpatialBatch(dev,owner,model,asset,binding.firstIndex);
     testVerifiedSpatialNegative(dev,owner,model,asset,binding.firstIndex);
     testVerifiedSpatialOverflow(dev);
     model.markMaterialChanged();
