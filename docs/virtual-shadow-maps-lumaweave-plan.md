@@ -125,3 +125,5 @@ Example opt-in within the existing Renderbench terra object (other scene setting
 ```
 
 Cells are signed lattice indices, not centimetre positions; this block explicitly restricts the normal forest domain too. The ceiling is maximum local WindRig component in thousandths of a metre (0..1000), not physical wind speed. Exceeding it or thinning resident placements keeps conventional shadows. No default activation or hardware validation.
+
+- Stage 44.5f8 (in progress): finite WorldScene complete authored landscape publication and explicit native forest source envelope; partial authored world chunks still refuse until independently certified.
