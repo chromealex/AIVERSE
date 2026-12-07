@@ -618,6 +618,63 @@ static void testCompleteBatchCalibration(gfx::Device& dev,const GpuMetadataScene
     std::cout<<"[strata-vulkan] complete-group calibration evidence PASS\n";
 }
 
+// Explicit physical calibration with a changing exact capture. Both
+// camera positions have the same cost class but see different tokens.
+// Polling must validate the original trial, not the current transforms.
+static void testDynamicBatchCalibration(gfx::Device& dev,const GpuMetadataScene& owner,
+    const Model& model,const ModelAsset& asset){
+    using Route=spatial::MortonCostRoute;
+    StrataSpatialBatchCalibration calibration{SpatialSnapshotGpuLimits{4,8u*1024u*1024u,UINT64_MAX,true}};
+    calibration.setDynamicWorkloads(dev,true);
+    std::vector<GpuSceneInstance> instances;
+    for(uint32_t i=0;i<4;++i)
+        instances.push_back(makeGpuSceneInstance(mat4::translate({i<2?0.f:12.f,0,0}),0,9700+i));
+    GpuPassConfig view{};view.viewProjection=mat4::identity();
+    view.width=640;view.height=480;view.maxOutputClusters=8;
+    view.clipDepthZeroToOne=dev.info().clipDepthZeroToOne;
+    bool enough=false;
+    for(int frame=0;frame<100&&!enough;++frame){
+        instances[0].objectToWorld[12]=.001f*float(frame);
+        view.viewProjection=mat4::translate({frame%2?-12.f:0.f,0,0});
+        dev.beginFrame(64,64);
+        calibration.step(dev,owner,"vk-spatial",model,asset,instances,view,1,1);
+        enough=calibration.estimate(Route::Legacy).samples>=3&&
+            calibration.estimate(Route::Rebuild).samples>=3&&
+            calibration.estimate(Route::FullRefit).samples>=3;
+        dev.endFrame();
+    }
+    AIVERSE_TEST_CHECK(enough);
+    for(int i=0;i<16&&calibration.pending();++i){
+        view.viewProjection=mat4::translate({i%2?-12.f:0.f,0,0});
+        dev.beginFrame(64,64);
+        calibration.pollCompleted(dev,owner,"vk-spatial",model,asset,instances,view,1,1);
+        dev.endFrame();
+    }
+    AIVERSE_TEST_CHECK(!calibration.pending()&&dev.waitForSubmittedGpuWork());
+    dev.beginFrame(64,64);
+    view.viewProjection=mat4::identity();
+    const auto baseline=calibration.estimateFor(dev,owner,"vk-spatial",model,asset,
+        instances,view,1,1,Route::Legacy);
+    AIVERSE_TEST_CHECK(baseline.samples>=3);
+    auto movedView=view;movedView.viewProjection=mat4::translate({-12.f,0,0});
+    AIVERSE_TEST_CHECK(calibration.estimateFor(dev,owner,"vk-spatial",model,asset,
+        instances,movedView,1,1,Route::Legacy).samples==baseline.samples);
+    auto different=instances;different[0].objectToWorld[12]=6.f;
+    AIVERSE_TEST_CHECK(calibration.estimateFor(dev,owner,"vk-spatial",model,asset,
+        different,view,1,1,Route::Legacy).samples==0);
+    different=instances;++different[0].instanceToken;
+    AIVERSE_TEST_CHECK(calibration.estimateFor(dev,owner,"vk-spatial",model,asset,
+        different,view,1,1,Route::Legacy).samples==0);
+    AIVERSE_TEST_CHECK(calibration.estimateFor(dev,owner,"vk-spatial",model,asset,
+        instances,view,1,2,Route::Legacy).samples==0);
+    calibration.setDynamicWorkloads(dev,false);
+    AIVERSE_TEST_CHECK(calibration.estimateFor(dev,owner,"vk-spatial",model,asset,
+        instances,view,1,1,Route::Legacy).samples==0);
+    dev.endFrame();
+    AIVERSE_TEST_CHECK(dev.waitForSubmittedGpuWork()&&calibration.shutdown(dev));
+    std::cout<<"[strata-vulkan] dynamic whole-group calibration evidence PASS\n";
+}
+
 static bool testOwnedSpatialVulkan(gfx::Device& dev,bool requireCalibration=false){
     using Route=spatial::MortonSnapshotRoute;
     if(!dev.supportsBufferPushConstantCompute(8)||!dev.supportsStorageUniformCompute(9)||
@@ -735,7 +792,10 @@ static bool testOwnedSpatialVulkan(gfx::Device& dev,bool requireCalibration=fals
     changedInstances[0]=makeGpuSceneInstance(mat4::translate({.2f,0,0}),0,3000);
     AIVERSE_TEST_CHECK(!adaptive.hasExactParity(dev,owner,"vk-spatial",model,asset,changedInstances,view,1,2));
     testSharedSpatialBatch(dev,owner,model,asset,binding.firstIndex);
-    if(requireCalibration)testCompleteBatchCalibration(dev,owner,model,asset);
+    if(requireCalibration){
+        testCompleteBatchCalibration(dev,owner,model,asset);
+        testDynamicBatchCalibration(dev,owner,model,asset);
+    }
     testVerifiedSpatialNegative(dev,owner,model,asset,binding.firstIndex);
     testVerifiedSpatialOverflow(dev);
     model.markMaterialChanged();
