@@ -21,4 +21,13 @@ static_assert(std::is_same_v<
 static_assert(std::is_same_v<decltype(std::declval<client::ClientFx&>().renderPrepared(
     std::declval<const render::Camera3D&>(), std::declval<const render::mat4&>(),
     1, 1, std::declval<const render::Lighting&>())), void>);
+// Finite source proofs are independent of gameplay and scoped to the
+// actual native renderer; a host cannot pass just a resident instance count.
+static_assert(std::is_same_v<decltype(&game::GameView::appendSunVsmGeometryBounds),
+    bool(game::GameView::*)(render::SunVsmEnvelopeBuilder&)const>);
+static_assert(std::is_same_v<decltype(&game::GameView::appendSunVsmStaticViewBounds),
+    bool(game::GameView::*)(render::SunVsmEnvelopeBuilder&,const game::GameScene&,
+        const std::vector<uint8_t>*,const render::Renderer3D&)const>);
+static_assert(std::is_same_v<decltype(&game::Rts2DView::sunVsmEmptySource),
+    bool(game::Rts2DView::*)()const>);
 int main(){return 0;}

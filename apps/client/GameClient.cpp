@@ -1698,6 +1698,9 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             r3d_->lighting.fogDensity = 0;
         }
         fx_->contributeVolumes(*prisma_);
+        if(sunVsmSubmitted&&(view_->sunVsmGeometryRevision()!=sunVsmViewRevision_||
+           (worldScene_?worldScene_->lumaAuthoredGeometryRevision():0)!=sunVsmRigidWorldRevision_))
+            r3d_->rejectSunVsmCasterSource();
         r3d_->render(pass, mainPost);
         if(sunVsmSubmitted)reportSunVsm(r3d_->sunVsmLightingStats().admitted?
             "binding ready":"pending or fallback");

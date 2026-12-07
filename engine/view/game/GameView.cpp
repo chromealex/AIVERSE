@@ -1995,6 +1995,12 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
         if(hasTerrain_ && !tiles && terrain_->shaderFog())
             terrain_->setFog(&fog_->field(),fog_->look(),surfaceLease->fogChanged);
     }
+    // Late provider callbacks may have produced state after the original
+    // owner preflight. Do not retain admission if any empty-source
+    // assumption or publication revision changed during this view.
+    if(r.wantsSunVsmCasterSources()&&(!receipt||
+       receipt->revision!=sunVsmGeometryRevision_||
+       !sunVsmStaticViewEligible(input,vision)))r.rejectSunVsmCasterSource();
     if(!publication.finish())
         throw std::logic_error("GameView: incomplete visual frame publication");
     if(animationLease)animationLease->commit();
