@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { PointerEvent as ReactPointerEvent } from 'react';
 import { invoke } from '../bridge';
 import type { StudioMarkupPoint, StudioMarkupResult, StudioMarkupScope, StudioMarkupStroke, StudioMarkupTool, StudioMarkupObjectField, StudioMarkupObjectDraft, StudioMarkupObjectTransaction, StudioMarkupHistoryEntry } from '../types';
-import { StudioAlert, StudioButton, StudioField, StudioInput, StudioTextarea, StudioSelect } from '../ui';
+import { StudioAlert, StudioButton, StudioField, StudioInput, StudioTextarea, StudioSelect, createPanelInput } from '../ui';
+import type { PanelInputEvent } from '../ui';
 import { gameMarkupPoint } from './gameMarkupGeometry';
 import './GameMarkup.css';
 
@@ -17,9 +17,6 @@ function frameFrom(v:StudioMarkupResult,surface:'game'|'scene'):Frame {
     !Number.isInteger(v.width)||!Number.isInteger(v.height)||!v.width||!v.height||
     v.width<1||v.height<1||v.width>1280||v.height>1280)throw Error('Invalid native MARKUP frame');
   return {epoch:v.epoch,serial:v.serial,tick:v.tick,revision:v.revision,width:v.width,height:v.height,image:v.image};
-}
-function pointOnImage(svg:SVGSVGElement,frame:Frame,x:number,y:number,clamp:boolean):StudioMarkupPoint|null {
-  return gameMarkupPoint(svg.getBoundingClientRect(),frame.width,frame.height,x,y,clamp);
 }
 function markGraphic(s:DraftStroke,f:Frame,key:number,arrowId:string) {
   const first=s.points[0],last=s.points[s.points.length-1];
@@ -67,8 +64,11 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
     // Keep recovery controls visible even when the native readback failed.
     if(tx?.refreshFailed||tx?.state==='recovery')callbacks.current.onReady(true);
   };
-  const [error,setError]=useState(''),[message,setMessage]=useState(''),[working,setWorking]=useState(false);
-  const drag=useRef<{pointer:number;stroke:DraftStroke}|null>(null);
+  const [error,setError]=useState(''),[message,setMessage]=useState(''),[rpcWorking,setWorking]=useState(false);
+  const [drawingPending,setDrawingPending]=useState(false);
+  const drawingPendingRef=useRef(false),drawingSvg=useRef<SVGSVGElement|null>(null);
+  const working=rpcWorking||drawingPending;
+  const drag=useRef<{stroke:DraftStroke}|null>(null);
   const live=useRef(false),work=useRef(false),refreshing=useRef(false),captureGeneration=useRef(0);
   const [refreshAvailable,setRefreshAvailable]=useState(false);
   const callbacks=useRef({onReady,onClosed,onError});callbacks.current={onReady,onClosed,onError};
@@ -106,41 +106,77 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
     return ()=>{stopped=true;live.current=false;window.clearInterval(timer);};
   },[scope,method,surface]);
   const invalidate=()=>{setComparisonReview(null);setPreview(null);setInspection(null);clearDraft();setMessage('');setError('');};
-  const pointerDown=(e:ReactPointerEvent<SVGSVGElement>)=>{
-    if(!frame||work.current||drag.current||e.button!==0||
-      (tool==='redact'?redactions.length>=32:strokes.length>=128))return;
-    const point=pointOnImage(e.currentTarget,frame,e.clientX,e.clientY,false);
-    if(!point)return;
-    e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);
-    invalidate();
-    const stroke={tool,points:[point]};drag.current={pointer:e.pointerId,stroke};setActive(stroke);
-  };
-  const append=(e:ReactPointerEvent<SVGSVGElement>)=>{
-    const d=drag.current;if(!frame||!d||d.pointer!==e.pointerId)return;
-    const p=pointOnImage(e.currentTarget,frame,e.clientX,e.clientY,true);if(!p)return;
-    const last=d.stroke.points[d.stroke.points.length-1];
-    if(last[0]===p[0]&&last[1]===p[1])return;
-    const points=d.stroke.tool==='pen'?(d.stroke.points.length<1024?[...d.stroke.points,p]:d.stroke.points):[d.stroke.points[0],p];
-    d.stroke={tool:d.stroke.tool,points};setActive(d.stroke);
-  };
-  const finish=(e:ReactPointerEvent<SVGSVGElement>)=>{
-    if(drag.current?.pointer!==e.pointerId)return;
-    append(e);
-    const s=drag.current.stroke;drag.current=null;setActive(null);
-    const a=s.points[0],b=s.points[s.points.length-1];
-    if(s.points.length<2)return;
-    if(s.tool==='redact'){
-      if(a[0]!==b[0]&&a[1]!==b[1])setRedactions(v=>[...v,[a,b]]);
-    }else if(s.points.some(p=>p[0]!==a[0]||p[1]!==a[1])){
-      const completed:StudioMarkupStroke={tool:s.tool,points:s.points};
-      setStrokes(v=>[...v,completed]);
-    }
-  };
-  const cancel=(e:ReactPointerEvent<SVGSVGElement>)=>{
-    if(drag.current?.pointer===e.pointerId){drag.current=null;setActive(null);}
-  };
+  const drawingEnabled=!!frame&&!transaction&&!beforeFrame;
+  const drawingLatest=useRef({frame,drawingEnabled,tool,strokes,redactions,invalidate});
+  drawingLatest.current={frame,drawingEnabled,tool,strokes,redactions,invalidate};
+  useEffect(()=>{
+    const svg=drawingSvg.current;
+    if(!svg||!frame||!drawingEnabled)return;
+    const generation=captureGeneration.current;
+    let attached=true,geometry=svg.getBoundingClientRect();
+    const current=()=>attached&&live.current&&drawingLatest.current.frame===frame&&
+      drawingLatest.current.drawingEnabled&&generation===captureGeneration.current;
+    const cancelDraft=()=>{drag.current=null;setActive(null);};
+    const receive=(events:PanelInputEvent[])=>{
+      if(!current())return;
+      if(work.current){cancelDraft();return;}
+      const rect=svg.getBoundingClientRect();
+      if(rect.width!==geometry.width||rect.height!==geometry.height){
+        geometry=rect;input.cancel();return;
+      }
+      const point=(e:PanelInputEvent,clamp:boolean)=>gameMarkupPoint(
+        {left:0,top:0,width:geometry.width,height:geometry.height},frame.width,frame.height,e.x,e.y,clamp);
+      const appendPoint=(e:PanelInputEvent)=>{
+        const d=drag.current,p=point(e,true);if(!d||!p)return;
+        const last=d.stroke.points[d.stroke.points.length-1];
+        if(last[0]===p[0]&&last[1]===p[1])return;
+        const points=d.stroke.tool==='pen'?(d.stroke.points.length<1024?[...d.stroke.points,p]:d.stroke.points):[d.stroke.points[0],p];
+        d.stroke={tool:d.stroke.tool,points};setActive(d.stroke);
+      };
+      for(const event of events){
+        if(event.kind==='dragCancel'||event.kind==='cancel'){cancelDraft();continue;}
+        if(event.kind==='dragStart'){
+          const latest=drawingLatest.current,p=point(event,false);
+          if(!p||drag.current||(latest.tool==='redact'?latest.redactions.length>=32:latest.strokes.length>=128))continue;
+          latest.invalidate();
+          const stroke={tool:latest.tool,points:[p]};drag.current={stroke};setActive(stroke);
+        }else if(event.kind==='drag')appendPoint(event);
+        else if(event.kind==='dragEnd'&&drag.current){
+          appendPoint(event);const s=drag.current.stroke;cancelDraft();
+          const a=s.points[0],b=s.points[s.points.length-1];if(s.points.length<2)continue;
+          if(s.tool==='redact'){
+            if(a[0]!==b[0]&&a[1]!==b[1])setRedactions(v=>v.length<32?[...v,[a,b]]:v);
+          }else if(s.points.some(p=>p[0]!==a[0]||p[1]!==a[1])){
+            const completed:StudioMarkupStroke={tool:s.tool,points:s.points};
+            setStrokes(v=>v.length<128?[...v,completed]:v);
+          }
+        }
+      }
+    };
+    const input=createPanelInput(async(_method,{samples})=>{
+      const result=await invoke(method,{...scope,action:'drawingInput',frameEpoch:frame.epoch,serial:frame.serial,samples});
+      if(!result.active||!result.ready||result.epoch!==frame.epoch||result.serial!==frame.serial||
+         result.lease!==scope.lease||!Array.isArray(result.drawingEvents))throw Error('Native MARKUP drawing frame changed');
+      return {events:result.drawingEvents,focused:result.drawingFocused};
+    },{
+      panel:'markup',viewport:surface,gestureOnly:true,onEvents:receive,
+      onCancel:()=>{if(current())cancelDraft();},
+      onPending:pending=>{if(attached){drawingPendingRef.current=pending;setDrawingPending(pending);}},
+      onError:e=>{if(current()){cancelDraft();setError(String(e));}}
+    });
+    const detach=input.attach(svg);
+    const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(()=>{
+      const rect=svg.getBoundingClientRect();
+      if(rect.width!==geometry.width||rect.height!==geometry.height){geometry=rect;input.cancel();}
+    });
+    observer?.observe(svg);
+    return ()=>{
+      attached=false;observer?.disconnect();detach();drag.current=null;
+      drawingPendingRef.current=false;if(live.current){setActive(null);setDrawingPending(false);}
+    };
+  },[scope,method,surface,frame,drawingEnabled]);
   const review=async()=>{
-    if(!frame||work.current||drag.current||!comment.trim()||!strokes.length)return;
+    if(!frame||work.current||drawingPendingRef.current||drag.current||!comment.trim()||!strokes.length)return;
     work.current=true;setWorking(true);invalidate();
     try{
       const r=await invoke(method,{...scope,action:'preview',draft:{epoch:frame.epoch,serial:frame.serial,strokes,comment,redactions,terms}});
@@ -151,14 +187,14 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
     finally{work.current=false;if(live.current)setWorking(false);}
   };
   const copy=async(action:'copyText'|'copyImage'|'historySave')=>{
-    if(!preview||work.current)return;work.current=true;setWorking(true);setError('');setMessage('');
+    if(!preview||work.current||drawingPendingRef.current) return;work.current=true;setWorking(true);setError('');setMessage('');
     try{const r=await invoke(method,{...scope,action,previewId:preview.previewId});
       if(live.current){setMessage(r.message||'Native result unavailable');if(action==='historySave')setHistory(null);}
     }catch(e){if(live.current)setError(String(e));}
     finally{work.current=false;if(live.current)setWorking(false);}
   };
   const reviewOutcome=async()=>{
-    if(surface!=='game'||work.current||drag.current||transaction||!outcomeFrameAvailable||!frame)return;
+    if(surface!=='game'||work.current||drawingPendingRef.current||drag.current||transaction||!outcomeFrameAvailable||!frame)return;
     const serial=frame.serial;
     work.current=true;setWorking(true);setError('');setMessage('');setComparisonReview(null);
     try{
@@ -172,7 +208,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
     finally{work.current=false;if(live.current)setWorking(false);}
   };
   const saveOutcome=async(mode:'metadata'|'comparison')=>{
-    if(surface!=='game'||work.current||drag.current||transaction||!outcomeAvailable)return;
+    if(surface!=='game'||work.current||drawingPendingRef.current||drag.current||transaction||!outcomeAvailable)return;
     if(mode==='comparison'&&(!outcomeFrameAvailable||!comparisonReview||comparisonReview.serial!==frame?.serial))return;
     work.current=true;setWorking(true);setError('');setMessage('');
     try{
@@ -184,7 +220,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
     finally{work.current=false;if(live.current)setWorking(false);}
   };
   const historyAction=async(action:'historyList'|'historyOpen'|'historyDelete',historyId='')=>{
-    if(work.current||drag.current||transaction)return;
+    if(work.current||drawingPendingRef.current||drag.current||transaction)return;
     work.current=true;setWorking(true);setError('');setMessage('');
     try{
       if(action==='historyDelete'){
@@ -212,7 +248,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
     finally{work.current=false;if(live.current)setWorking(false);}
   };
   const inspect=async(ref:string)=>{
-    if(surface!=='game'||!preview||work.current||!preview.inspectCandidates.includes(ref))return;
+    if(surface!=='game'||!preview||work.current||drawingPendingRef.current||!preview.inspectCandidates.includes(ref))return;
     work.current=true;setWorking(true);setError('');setInspection(null);clearDraft();
     try{
       const r=await invoke('studio.gameMarkup',{...scope,action:'inspect',previewId:preview.previewId,ref});
@@ -224,7 +260,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
   };
   const chosen=fieldIndex!==''?inspection?.fields[Number(fieldIndex)]:undefined;
   const reviewObjectDraft=async()=>{
-    if(surface!=='game'||!preview||!inspection||!frame||!chosen||!proposed.trim()||work.current)return;
+    if(surface!=='game'||!preview||!inspection||!frame||!chosen||!proposed.trim()||work.current||drawingPendingRef.current) return;
     work.current=true;setWorking(true);setError('');clearObjectReview();
     try{
       const r=await invoke('studio.gameMarkup',{...scope,action:'objectDraft',previewId:preview.previewId,
@@ -237,7 +273,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
     finally{work.current=false;if(live.current)setWorking(false);}
   };
   const refresh=async()=>{
-    if(surface!=='game'||!frame?.tick||!refreshAvailable||work.current||drag.current)return;
+    if(surface!=='game'||!frame?.tick||!refreshAvailable||work.current||drawingPendingRef.current||drag.current)return;
     ++captureGeneration.current;
     refreshing.current=true;work.current=true;setWorking(true);setError('');
     try{
@@ -252,7 +288,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
     finally{refreshing.current=false;work.current=false;if(live.current)setWorking(false);}
   };
   const objectAction=async(action:'objectPreview'|'objectAccept'|'objectRollback')=>{
-    if(surface!=='game'||work.current||drag.current)return;
+    if(surface!=='game'||work.current||drawingPendingRef.current||drag.current)return;
     const patch=transaction?.patchId;
     if(action==='objectPreview'){
       if(!scopeAvailable||!preview||!reviewId||!objectDraft||!frame||transaction)return;
@@ -326,8 +362,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
       <StudioButton size="sm" disabled={working} onClick={onClose}>Close</StudioButton>
     </div>
     <div className="game-markup__image">
-      <svg viewBox={'0 0 '+frame.width+' '+frame.height} preserveAspectRatio="xMidYMid meet" aria-label="Captured native frame, draw to annotate"
-        onPointerDown={pointerDown} onPointerMove={append} onPointerUp={finish} onPointerCancel={cancel} onLostPointerCapture={cancel}>
+      <svg ref={drawingSvg} tabIndex={0} viewBox={'0 0 '+frame.width+' '+frame.height} preserveAspectRatio="xMidYMid meet" aria-label="Captured native frame, draw to annotate">
         <defs><marker id={arrowId} markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto-start-reverse"><path className="game-markup__arrow" d="M0 0 L6 3 L0 6 Z"/></marker></defs>
         <image href={frame.image} width={frame.width} height={frame.height} preserveAspectRatio="none"/>
         <g className="game-markup__marks">

@@ -22,6 +22,9 @@ export type PanelInputOptions = {
   viewport:string;            // one InputFlow context per drawing surface
   onEvents:(events:PanelInputEvent[])=>void;
   onError?:(error:unknown)=>void;
+  onPending?:(pending:boolean)=>void;
+  onCancel?:()=>void;
+  gestureOnly?:boolean; // optional pointer-only drawing surface; omit idle hover/wheel samples
 };
 const MAX_BATCH=64;
 
@@ -31,6 +34,9 @@ export class PanelInput {
   private held=new Set<string>();
   private buttons=0;
   private last=0;
+  private generation=0;
+  private pointerId:number|null=null;
+  private needsReset=false;
   constructor(private invoke:PanelInputInvoke,private options:PanelInputOptions){}
   // Install capture listeners on one element; returns the detach function.
   attach(element:HTMLElement|SVGElement){
@@ -41,16 +47,23 @@ export class PanelInput {
     };
     const pointer=(e:PointerEvent)=>{
       if(e.pointerType==='touch'&&!e.isPrimary)return;
+      if(this.pointerId!==null&&this.pointerId!==e.pointerId)return;
+      if(this.options.gestureOnly&&this.pointerId===null)return;
       this.buttons=e.buttons&7;
       this.push({cancel:false,buttons:this.buttons,...point(e),keys:[...this.held]});
+      if(!this.buttons)this.pointerId=null;
     };
     const down=(e:PointerEvent)=>{
+      if(e.pointerType==='touch'&&!e.isPrimary)return;
+      if(this.pointerId!==null&&this.pointerId!==e.pointerId)return;
       (element as HTMLElement).focus?.({preventScroll:true});
-      try{element.setPointerCapture(e.pointerId);}catch{/* detached element */}
-      if(e.button!==0)e.preventDefault();
+      try{element.setPointerCapture(e.pointerId);}catch{if(this.options.gestureOnly){this.cancel();return;}}
+      this.pointerId=e.pointerId;
+      if(e.button!==0||this.options.gestureOnly)e.preventDefault();
       pointer(e);
     };
     const wheel=(e:WheelEvent)=>{
+      if(this.options.gestureOnly)return;
       e.preventDefault();
       const scale=e.deltaMode===1?40:e.deltaMode===2?800:1;
       this.push({cancel:false,buttons:this.buttons,...point(e),wheel:Math.max(-8192,Math.min(8192,e.deltaY*scale)),keys:[...this.held]});
@@ -67,17 +80,19 @@ export class PanelInput {
       this.push({cancel:false,buttons:this.buttons,keys:[...this.held]});
     };
     const cancel=()=>this.cancel();
+    const lost=()=>{if(this.buttons)this.cancel();};
     const menu=(e:Event)=>e.preventDefault();
     const keyDown=key(true),keyUp=key(false);
     const add=(type:string,fn:EventListener,opts?:AddEventListenerOptions)=>element.addEventListener(type,fn,opts);
     add('pointerdown',down as EventListener);add('pointermove',pointer as EventListener);add('pointerup',pointer as EventListener);
-    add('pointercancel',cancel);add('lostpointercapture',(()=>{if(this.buttons)cancel();}) as EventListener);
+    add('pointercancel',cancel);add('lostpointercapture',lost);
     add('wheel',wheel as EventListener,{passive:false});add('keydown',keyDown as EventListener);add('keyup',keyUp as EventListener);
     add('blur',cancel);add('contextmenu',menu);
     window.addEventListener('blur',cancel);
+    if(this.options.gestureOnly)this.cancel(); // neutral handshake for a newly delivered frame
     return ()=>{
       element.removeEventListener('pointerdown',down as EventListener);element.removeEventListener('pointermove',pointer as EventListener);
-      element.removeEventListener('pointerup',pointer as EventListener);element.removeEventListener('pointercancel',cancel);
+      element.removeEventListener('pointerup',pointer as EventListener);element.removeEventListener('pointercancel',cancel);element.removeEventListener('lostpointercapture',lost);
       element.removeEventListener('wheel',wheel as EventListener);element.removeEventListener('keydown',keyDown as EventListener);
       element.removeEventListener('keyup',keyUp as EventListener);element.removeEventListener('blur',cancel);
       element.removeEventListener('contextmenu',menu);window.removeEventListener('blur',cancel);
@@ -86,16 +101,25 @@ export class PanelInput {
   }
   // Focus or capture lost: the host cancels a held gesture.
   cancel(){
-    this.held.clear();this.buttons=0;
+    this.resetLocal();
+    this.needsReset=false;
     this.queue=[{cancel:true}];
+    this.options.onPending?.(true);
     this.drain();
+  }
+  private resetLocal(){
+    ++this.generation;
+    this.held.clear();this.buttons=0;this.pointerId=null;this.last=0;
+    this.options.onCancel?.();
   }
   private push(sample:PanelInputSample){
     const now=performance.now();
     sample.seconds=this.last?Math.min(1,Math.max(0,(now-this.last)/1000)):0;
     this.last=now;
-    if(this.queue.length>=MAX_BATCH)this.queue=[{cancel:true}];
-    else this.queue.push(sample);
+    if(this.queue.length>=MAX_BATCH){this.cancel();return;}
+    if(this.needsReset){this.queue.push({cancel:true});this.needsReset=false;}
+    this.queue.push(sample);
+    this.options.onPending?.(true);
     this.drain();
   }
   private async drain(){
@@ -103,13 +127,18 @@ export class PanelInput {
     this.running=true;
     try{
       while(this.queue.length){
-        const samples=this.queue.splice(0,MAX_BATCH);
+        const samples=this.queue.splice(0,MAX_BATCH),generation=this.generation;
         try{
           const reply=await this.invoke('studio.panelInput',{panel:this.options.panel,viewport:this.options.viewport,samples});
+          if(generation!==this.generation)continue;
+          if(reply.focused===false){this.resetLocal();this.queue=[];this.needsReset=true;continue;}
           if(reply.events.length)this.options.onEvents(reply.events);
-        }catch(error){this.options.onError?.(error);this.queue=[];this.held.clear();this.buttons=0;}
+        }catch(error){
+          if(generation!==this.generation)continue;
+          this.resetLocal();this.queue=[];this.needsReset=true;this.options.onError?.(error);
+        }
       }
-    }finally{this.running=false;}
+    }finally{this.running=false;this.options.onPending?.(false);}
   }
 }
 // Push-to-talk session for one panel viewport: grammar once, then start → poll until done (or cancel).
