@@ -86,6 +86,7 @@ bool Renderer3D::strataSpatialDiagnosticPass(const gfx::Device& device,
         GpuIndexedPass pass,float errorPixels,uint32_t capacity,
         strata::GpuPassConfig& out) const {
     if(dev_!=&device||!device.gpuHealthy()||!device.frameSerial()||
+       strataDiagnosticViewFrame_!=device.frameSerial()||
        !device.gpuSubmissionFence()||!device.canUpdateSharedBuffers()||
        !std::isfinite(errorPixels)||errorPixels<=0.f||errorPixels>10000.f||
        !capacity||capacity>2048) return false;
