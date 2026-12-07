@@ -272,9 +272,11 @@ export interface StudioMarkupScope {expectedProject:string;expectedEpoch:string;
 export interface StudioMarkupObjectField {component:string;field:string;kind:'integer'|'number'|'vec3';current:string}
 export interface StudioMarkupObjectDraft {state:'draft_only';target:string;payload:string;before:string;proposed:string;epoch:string;serial:string;tick:string}
 export interface StudioMarkupObjectTransaction {active:boolean;state?:'preview'|'restoring'|'recovery'|'staged'|'resolving';patchId?:string;refreshFailed?:boolean;acceptAvailable?:boolean;rollbackAvailable?:boolean}
+export interface StudioMarkupHistoryEntry {id:string;surface:'game'|'scene'|'invalid';summary:string}
 export interface StudioMarkupResult {
   active:boolean;ready:boolean;error?:string;lease?:string;epoch?:string;serial?:string;tick?:string;revision?:string;
   width?:number;height?:number;image?:string;previewId?:string;text?:string;message?:string;
+  history?:StudioMarkupHistoryEntry[];historyId?:string;historySurface?:'game'|'scene';
   inspectCandidates?:string[];inspection?:string;livePatchFields?:StudioMarkupObjectField[];objectDraft?:StudioMarkupObjectDraft;refreshAvailable?:boolean;objectReviewId?:string;objectScopeAvailable?:boolean;objectTransaction?:StudioMarkupObjectTransaction;
 }
 export interface StudioGameState { playerHistory?: { assetResidency?: StudioAssetResidency | null; geometryPool?: { allocatedBytes: number; occupiedBytes: number; pages: number; models: number }; epoch: string; tickRate?: number; units?: number; projectiles?: number; resourceNames?: Record<string,string>; samples: StudioPlayerSample[] }; geometrySource?:"Scene"; geometry?:StaticGeometryReport|null; roleLabel?:string; simulationSpeed?:number; selectedLiveRef?:string; selectedLiveRefs?:string[]; selectedLiveNames?:Record<string,string>; scriptErrors?: StudioScriptMessage[]; device:StudioGameDevice; epoch?:string;canReviewPlayChanges?:boolean;runtimeDebugEdited?:boolean; markupActive?:boolean; paused: boolean; canControl: boolean; canStep: boolean; active: boolean; loading: boolean; progress: number; inMatch: boolean; tick: number; error: string }
@@ -710,7 +712,9 @@ export interface StudioParams {
   'studio.gameMarkup': {action:'start';expectedProject:string;expectedEpoch:string}
     | (StudioMarkupScope & {action:'status'|'frame'|'close'})
     | (StudioMarkupScope & {action:'preview';draft:StudioMarkupDraft})
-    | (StudioMarkupScope & {action:'copyText'|'copyImage';previewId:string})
+    | (StudioMarkupScope & {action:'historyList'})
+    | (StudioMarkupScope & {action:'historyOpen'|'historyDelete';historyId:string})
+    | (StudioMarkupScope & {action:'copyText'|'copyImage'|'historySave';previewId:string})
     | (StudioMarkupScope & {action:'inspect';previewId:string;ref:string})
     | (StudioMarkupScope & {action:'objectDraft';previewId:string;ref:string;component:string;field:string;expectedCurrent:string;proposed:string})
     | (StudioMarkupScope & {action:'refresh';serial:string;tick:string})
@@ -720,7 +724,9 @@ export interface StudioParams {
   'studio.sceneMarkup': {action:'start';expectedProject:string;expectedEpoch:string;document:StudioGraphDocumentScope}
     | (StudioMarkupScope & {action:'status'|'frame'|'close'})
     | (StudioMarkupScope & {action:'preview';draft:StudioMarkupDraft})
-    | (StudioMarkupScope & {action:'copyText'|'copyImage';previewId:string});
+    | (StudioMarkupScope & {action:'historyList'})
+    | (StudioMarkupScope & {action:'historyOpen'|'historyDelete';historyId:string})
+    | (StudioMarkupScope & {action:'copyText'|'copyImage'|'historySave';previewId:string});
   'studio.gameState': { scriptErrors?: boolean; geometryProject?: string; statisticsProject?: string; afterTick?: number; epoch?: string };
   'studio.gameProfile': {expectedProject:string;action:'status'|'start'|'stop';steps?:number};
   'studio.gameRegions': {expectedProject:string};

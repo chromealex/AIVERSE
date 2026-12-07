@@ -3641,6 +3641,15 @@
           "status": "in-progress"
         },
         {
+          "id": "markup-studio-feedback-history",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP: постоянная локальная история",
+          "titleEn": "MARKUP: persistent local feedback history",
+          "text": "Сохранение проверенных замечаний Game и Scene, повторное открытие, локальное удаление. История транзакций и экспорт ещё в работе.",
+          "textEn": "Save reviewed Game and Scene feedback, reopen and delete local records. Transaction history and export remain in progress."
+        },
+        {
           "id": "markup-studio-local-object-review",
           "status": "in-progress",
           "target": null,

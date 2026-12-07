@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { invoke } from '../bridge';
-import type { StudioMarkupPoint, StudioMarkupResult, StudioMarkupScope, StudioMarkupStroke, StudioMarkupTool, StudioMarkupObjectField, StudioMarkupObjectDraft, StudioMarkupObjectTransaction } from '../types';
+import type { StudioMarkupPoint, StudioMarkupResult, StudioMarkupScope, StudioMarkupStroke, StudioMarkupTool, StudioMarkupObjectField, StudioMarkupObjectDraft, StudioMarkupObjectTransaction, StudioMarkupHistoryEntry } from '../types';
 import { StudioAlert, StudioButton, StudioField, StudioInput, StudioTextarea, StudioSelect } from '../ui';
 import { gameMarkupPoint } from './gameMarkupGeometry';
 import './GameMarkup.css';
@@ -39,6 +39,8 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
   const [comment,setComment]=useState(''),[terms,setTerms]=useState('');
   const [active,setActive]=useState<DraftStroke|null>(null);
   const [preview,setPreview]=useState<Preview|null>(null);
+  const [history,setHistory]=useState<StudioMarkupHistoryEntry[]|null>(null);
+  const [archived,setArchived]=useState<{id:string;surface:string;text:string;image:string}|null>(null);
   const [inspection,setInspection]=useState<{ref:string;text:string;fields:StudioMarkupObjectField[]}|null>(null);
   const [fieldIndex,setFieldIndex]=useState(''),[proposed,setProposed]=useState('');
   const [objectDraft,setObjectDraft]=useState<StudioMarkupObjectDraft|null>(null);
@@ -142,10 +144,31 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
     }catch(e){if(live.current)setError(String(e));}
     finally{work.current=false;if(live.current)setWorking(false);}
   };
-  const copy=async(action:'copyText'|'copyImage')=>{
+  const copy=async(action:'copyText'|'copyImage'|'historySave')=>{
     if(!preview||work.current)return;work.current=true;setWorking(true);setError('');setMessage('');
     try{const r=await invoke(method,{...scope,action,previewId:preview.previewId});
-      if(live.current)setMessage(r.message||'Clipboard result unavailable');
+      if(live.current){setMessage(r.message||'Native result unavailable');if(action==='historySave')setHistory(null);}
+    }catch(e){if(live.current)setError(String(e));}
+    finally{work.current=false;if(live.current)setWorking(false);}
+  };
+  const historyAction=async(action:'historyList'|'historyOpen'|'historyDelete',historyId='')=>{
+    if(work.current||drag.current||transaction)return;
+    work.current=true;setWorking(true);setError('');setMessage('');
+    try{
+      const result=action==='historyList'?await invoke(method,{...scope,action}):
+        await invoke(method,{...scope,action,historyId});
+      if(!live.current)return;
+      if(action==='historyOpen'){
+        if(result.historyId!==historyId||typeof result.text!=='string'||
+           !result.image?.startsWith('data:image/png;base64,')||!result.historySurface)
+          throw Error('Invalid archived MARKUP record');
+        setArchived({id:historyId,surface:result.historySurface,text:result.text,image:result.image});
+      }else if(action==='historyDelete'){
+        setArchived(null);setHistory(v=>v?.filter(row=>row.id!==historyId)??null);setMessage(result.message??'');
+      }else{
+        if(!Array.isArray(result.history))throw Error('Local MARKUP history unavailable');
+        setHistory(result.history.slice(0,32));setArchived(null);
+      }
     }catch(e){if(live.current)setError(String(e));}
     finally{work.current=false;if(live.current)setWorking(false);}
   };
@@ -258,6 +281,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
       <StudioButton size="sm" disabled={working||!!active||!strokes.length} onClick={()=>{invalidate();setStrokes(v=>v.slice(0,-1));}}>Undo mark</StudioButton>
       <StudioButton size="sm" disabled={working||!!active||!redactions.length} onClick={()=>{invalidate();setRedactions(v=>v.slice(0,-1));}}>Undo redaction</StudioButton>
       {surface==='game'&&<StudioButton size="sm" disabled={working||!!active||!refreshAvailable} onClick={()=>void refresh()}>Refresh frame (clears marks)</StudioButton>}
+      <StudioButton size="sm" disabled={working||!!active} onClick={()=>void historyAction('historyList')}>Local history</StudioButton>
       <StudioButton size="sm" disabled={working} onClick={onClose}>Close</StudioButton>
     </div>
     <div className="game-markup__image">
@@ -287,6 +311,23 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
       </div>
       {error&&<StudioAlert tone="danger">{error}</StudioAlert>}
       {message&&<StudioAlert>{message}</StudioAlert>}
+      {history&&<div className="au-stack">
+        <div className="au-row"><strong>Saved local feedback</strong><StudioButton size="sm" disabled={working} onClick={()=>{setHistory(null);setArchived(null);}}>Hide history</StudioButton></div>
+        <StudioAlert>Archived records are read-only and do not restore the world or current annotation.</StudioAlert>
+        {!history.length&&<span>No saved feedback for this project.</span>}
+        {history.map(row=><div key={row.id} className="au-stack">
+          <span>{row.surface} · {row.id.slice(0,8)} · {row.summary}</span>
+          <div className="au-row">
+            <StudioButton size="sm" disabled={working||row.surface==='invalid'} onClick={()=>void historyAction('historyOpen',row.id)}>Open</StudioButton>
+            <StudioButton size="sm" disabled={working} onClick={()=>void historyAction('historyDelete',row.id)}>Delete local record</StudioButton>
+          </div>
+        </div>)}
+        {archived&&<div className="au-stack">
+          <strong>Archived {archived.surface} feedback · {archived.id.slice(0,8)}</strong>
+          <img className="game-markup__preview" src={archived.image} alt="Archived reviewed redacted MARKUP"/>
+          <StudioTextarea readOnly value={archived.text} rows={8}/>
+        </div>}
+      </div>}
       {preview&&<>
         <StudioAlert>Review the exact exported image and text. Copying is local and does not send anything to an agent.</StudioAlert>
         <img className="game-markup__preview" src={preview.image} alt="Redacted annotated export preview"/>
@@ -335,6 +376,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
         <div className="au-row">
           <StudioButton disabled={working} onClick={()=>void copy('copyText')}>Copy text</StudioButton>
           <StudioButton disabled={working} onClick={()=>void copy('copyImage')}>Copy image</StudioButton>
+          <StudioButton disabled={working} onClick={()=>void copy('historySave')}>Save local feedback</StudioButton>
         </div>
       </>}
     </div>

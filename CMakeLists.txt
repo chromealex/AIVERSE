@@ -7392,6 +7392,11 @@ endif()
 
 # MARKUP Studio-only owner lease (portable).
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_markup_history_tests tests/markup/markup_history.cpp engine/pack/Sha256.cpp)
+    target_include_directories(aiverse_markup_history_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_markup_history_tests PRIVATE cxx_std_20)
+    add_test(NAME markup_history COMMAND aiverse_markup_history_tests)
+    set_tests_properties(markup_history PROPERTIES LABELS "MARKUP;EDITOR")
     add_executable(aiverse_markup_frame_delivery_tests tests/markup/markup_frame_delivery.cpp)
     target_include_directories(aiverse_markup_frame_delivery_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(aiverse_markup_frame_delivery_tests PRIVATE cxx_std_20)

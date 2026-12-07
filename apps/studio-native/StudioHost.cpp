@@ -35,6 +35,7 @@
 #include "apps/studio-native/StudioHumanLookDocument.h"
 #include "apps/studio-native/StudioGameInput.h"
 #include "apps/studio-native/StudioMarkupDraft.h"
+#include "apps/studio-native/StudioMarkupHistory.h"
 #if !defined(NDEBUG) && __has_include("StudioMarkupBuildIdentity.generated.h")
 #include "StudioMarkupBuildIdentity.generated.h"
 #endif
@@ -67,6 +68,50 @@ namespace fs = std::filesystem;
 
 namespace {
 std::vector<StudioPreviewInput::Sample> readPreviewInput(const Json& p);
+StudioMarkupHistory localMarkupHistory(const std::string& project) {
+    // The local path is used only to derive a private namespace; never returned
+    // or persisted as feedback metadata. Manifest edits do not change history.
+    if(project.empty())throw std::runtime_error("Open a project before using MARKUP history");
+    std::error_code ec;
+    const auto canonical=fs::canonical(project,ec);
+    if(ec||!fs::is_directory(canonical,ec)||ec)throw std::runtime_error("MARKUP project unavailable");
+    const auto root=platform::userDataDir();
+    if(root.empty())throw std::runtime_error("MARKUP local storage unavailable");
+    auto folder=fs::path(root)/"studio-markup-history";
+    fs::create_directories(folder,ec);
+    if(ec||!platform::plainDirectory(folder))throw std::runtime_error("MARKUP history folder unavailable");
+    folder/=StudioMarkupHistory::digest(canonical.generic_string());
+    fs::create_directory(folder,ec);
+    if(ec||!platform::plainDirectory(folder))throw std::runtime_error("MARKUP project history unavailable");
+    return StudioMarkupHistory(std::move(folder));
+}
+Json markupHistoryRead(const std::string& project,const Json& params) {
+    auto history=localMarkupHistory(project);
+    Json result=Json::object();
+    const auto action=params.getStr("action");
+    if(action=="historyList") {
+        Json rows=Json::array();
+        for(const auto& entry:history.list()){
+            Json row=Json::object();row.set("id",Json::string(entry.id));
+            row.set("surface",Json::string(entry.surface));row.set("summary",Json::string(entry.summary));
+            rows.push(std::move(row));
+        }
+        result.set("history",std::move(rows));
+    }else{
+        if(!params["historyId"].isString())throw std::runtime_error("MARKUP record ID required");
+        const auto id=params.getStr("historyId");
+        if(action=="historyDelete"){
+            history.erase(id);result.set("message",Json::string("Local MARKUP record deleted."));
+        }else if(action=="historyOpen"){
+            const auto record=history.load(id);
+            result.set("historyId",Json::string(id));
+            result.set("historySurface",Json::string(record.surface));
+            result.set("text",Json::string(record.text));
+            result.set("image",Json::string("data:image/png;base64,"+editor::base64Encode(record.png)));
+        }else throw std::runtime_error("Unknown MARKUP history operation");
+    }
+    return result;
+}
 fs::path previewInputProfilePath(){
     // Editor-only user preferences, never a project/gameplay asset.
     const auto root=platform::userDataDir();
@@ -5411,10 +5456,16 @@ Json StudioHost::sceneMarkupCommand(const Json& params) {
                     result.set("previewId",Json::string(id));result.set("text",Json::string(scrubbed));
                     cache=GameMarkupPreview{lease,id,std::move(scrubbed),std::move(png)};
                 }
-            } else if(action=="copyText"||action=="copyImage") {
+            } else if(action=="historyList"||action=="historyOpen"||action=="historyDelete") {
+                result=markupHistoryRead(session_->workspace().project.dir,params);
+            } else if(action=="historySave"||action=="copyText"||action=="copyImage") {
                 if(!cache||cache->lease!=lease||cache->id!=params.getStr("previewId"))
                     throw std::runtime_error("Prepare and review a new Scene MARKUP preview first");
-                if(action=="copyText") {
+                if(action=="historySave"){
+                    auto history=localMarkupHistory(session_->workspace().project.dir);
+                    result.set("historyId",Json::string(history.save({"scene",cache->text,cache->png})));
+                    result.set("message",Json::string("Reviewed feedback saved locally."));
+                } else if(action=="copyText") {
                     platform::setClipboardText(cache->text);
                     result.set("message",Json::string("Text clipboard write requested. Select the preview text if unavailable."));
                 } else {
@@ -6366,11 +6417,17 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
                             throw std::runtime_error("MARKUP review binding refused");
                         result.set("objectDraft",draft);
                         result.set("objectReviewId",Json::string(id));
-                    } else if(action=="copyText"||action=="copyImage") {
+                    } else if(action=="historyList"||action=="historyOpen"||action=="historyDelete") {
+                        result=markupHistoryRead(session_->workspace().project.dir,params);
+                    } else if(action=="historySave"||action=="copyText"||action=="copyImage") {
                         if(!gameMarkupPreview_||gameMarkupPreview_->lease!=lease||
                            gameMarkupPreview_->id!=params.getStr("previewId"))
                             throw std::runtime_error("Prepare and review a new MARKUP preview first");
-                        if(action=="copyText") {
+                        if(action=="historySave"){
+                            auto history=localMarkupHistory(session_->workspace().project.dir);
+                            result.set("historyId",Json::string(history.save({"game",gameMarkupPreview_->text,gameMarkupPreview_->png})));
+                            result.set("message",Json::string("Reviewed feedback saved locally."));
+                        } else if(action=="copyText") {
                             platform::setClipboardText(gameMarkupPreview_->text);
                             result.set("message",Json::string("Text clipboard write requested. Select the preview text if clipboard is unavailable."));
                         } else {
