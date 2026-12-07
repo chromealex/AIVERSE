@@ -173,7 +173,7 @@ int main() {
     check(report && report->find("generation=2")!=std::string::npos && report->find("opaque only")!=std::string::npos);
     auto authored=ownership;
     authored.domain=PixelOwnerDomain::AuthoredScene;
-    authored.owners={{pixelFrame.epoch,1},{pixelFrame.epoch,2}};
+    authored.owners={{pixelFrame.epoch,1},{pixelFrame.epoch,2},{pixelFrame.epoch,1}};
     check(!validPixelOwnership(authored,pixelFrame));
     check(validPixelOwnership(authored,pixelFrame,PixelOwnerDomain::AuthoredScene));
     check(!pixelOwnershipReport({pixelFrame,{area},"test"},authored));

@@ -1,4 +1,5 @@
 #include "apps/studio-native/StudioSceneMarkupCapture.h"
+#include "engine/markup/MarkupPixelIdentity.h"
 #include <cstdlib>
 #include <iostream>
 #include <limits>
@@ -68,5 +69,26 @@ int main() {
     for(std::size_t i=0;i<SceneMarkupOwnerRoster::MaxIds;++i)
         if(!cappedRoster.token("entity:@id-"+std::to_string(i),exists))std::abort();
     check(!cappedRoster.token("entity:@overflow",exists)&&cappedRoster.resolve(SceneMarkupOwnerRoster::MaxIds));
+    using namespace aiverse::markup;
+    PixelOwnership pixels;
+    pixels.frame={doc.epoch,21,8,4};
+    pixels.coverage=PixelCoverage::OpaqueOnly;
+    pixels.owners={{doc.epoch,1},{doc.epoch,2}};
+    pixels.rgba=rgba;
+    pixels.domain=PixelOwnerDomain::AuthoredScene;
+    check(validPixelOwnership(pixels,pixels.frame,PixelOwnerDomain::AuthoredScene));
+    check(!validPixelOwnership(pixels,pixels.frame));
+    check(!validPixelOwnership(pixels,{doc.epoch,22,8,4},PixelOwnerDomain::AuthoredScene));
+    pixels.owners[0].world=doc.epoch+1;
+    check(!validPixelOwnership(pixels,pixels.frame,PixelOwnerDomain::AuthoredScene));
+    pixels.owners[0]={doc.epoch,(std::uint64_t(2)<<32)|1};
+    check(!validPixelOwnership(pixels,pixels.frame,PixelOwnerDomain::AuthoredScene));
+    pixels.owners[0]={doc.epoch,0};
+    check(!validPixelOwnership(pixels,pixels.frame,PixelOwnerDomain::AuthoredScene));
+    pixels.owners[0]={doc.epoch,1};
+    check(!validPixelOwnership(pixels,pixels.frame,static_cast<PixelOwnerDomain>(100)));
+    pixels.domain=PixelOwnerDomain::RuntimeEcs;
+    check(validPixelOwnership(pixels,pixels.frame));
+    check(!validPixelOwnership(pixels,pixels.frame,PixelOwnerDomain::AuthoredScene));
     std::cout<<"Scene MARKUP capture: "<<count<<" checks passed\n";
 }
