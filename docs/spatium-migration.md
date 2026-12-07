@@ -51,6 +51,10 @@ Geometry and STRATA CPU final visibility use shared exact eight-corner homogeneo
 
 Explicit dispatchSpatialDiagnostic composes existing Morton build and Wide BVH query, followed by checked GPU candidate mask and a separate STRATA selector variant. Mask invalidity retains all; encoded refusal publishes no filtered receipt. Certified conservative source bounds, matching legacy frustum, complete valid resident metadata and exclusive caller buffer leases are prerequisites. Stateless frustum passes only; production indirect commands not exposed. Full STRATA/RHI/physical device acceptance remains outstanding; no default scene integration or measured routing. Generic CPU mask and direct software GLES reset/mark parity pass; native Metal and Vulkan compile fixtures authored but not executed.
 
+## Stage 21 — persistent STRATA diagnostic snapshots
+
+The existing explicit spatial diagnostic route accepts owner-certified snapshot epochs and retained build/inverse handles. Rebuild, FullRefit, DirtyRefit and Reuse select the existing SPATIUM GPU kernels; the frustum query and candidate mask run for every submission. One outstanding fence at a time (including partial refusal and transient calls); no implicit wait or multi-flight ring. Explicit invalidation and observed device failure clear retained validity. Exact standalone policy test passes; six-step native Metal sequence authored but not executed. Bounds/dirty producers and measured runtime selection remain owner integration work, not production activation.
+
 ## Next migration batches (discovered candidates)
 
 | Area | Candidate paths | Required preservation before replacing |
