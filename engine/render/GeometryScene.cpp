@@ -14,6 +14,7 @@
 #include "StrataSpatialBatchCalibration.h"
 #include "StrataMetalIcbProbe.h"
 #include "StrataMetalIcbRoster.h"
+#include "StrataMetalFrameCost.h"
 #include "StrataRenderRouting.h"
 #include "StrataPortableRender.h"
 #include "LumaStrataCasterSource.h"
@@ -192,6 +193,63 @@ bool GeometryScene::dispatchStrataGpuView(
 #else
     (void)device; (void)sourceKey; (void)pass; (void)frameSerial; (void)out;
     return false;
+#endif
+}
+
+bool GeometryScene::describeStrataSceneMetalCost(const Renderer3D& renderer,gfx::Device& device,
+    const std::string& sourceKey,uint32_t capacity,uint64_t workloadEpoch,
+    strata::MetalFrameCostKey& out)const{
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    if(!workloadEpoch||!capacity||capacity>256||!strataGpuMetadata_||!strataStaging_||
+       strataGpuDevice_!=&device||!device.gpuHealthy()||
+       device.info().backend!=gfx::Backend::Metal||
+       device.info().executionKind!=gfx::GpuExecutionKind::Physical)return false;
+    const auto it=models_.find(sourceKey);
+    const auto* asset=strataStaging_->find(sourceKey);
+    if(it==models_.end()||!it->second||!asset||!asset->sourceSeamsCertified||
+       asset->primitives.size()!=1||!asset->primitives[0].geometry.seamCertified||
+       it->second->bindWorld.size()!=1||it->second->nodes.size()!=1)return false;
+    const auto& model=*it->second;
+    if(!strataGpuMetadata_->findCasterMetadata(sourceKey,model,*asset).valid())return false;
+    const auto originals=renderer.strataMetalIcbOriginalCount();
+    if(!originals||originals>strata::kMetalIcbMaxRoster)return false;
+    strata::GpuPassConfig view;
+    if(!renderer.strataSpatialDiagnosticPass(device,GpuIndexedPass::MainOpaque,errorPixels_,capacity,view))return false;
+    strata::MetalFrameCostKey key{};
+    key.workloadEpoch=workloadEpoch;key.geometryRevision=model.geometryRevision;
+    key.materialRevision=model.materialRevision;key.width=uint32_t(view.width);key.height=uint32_t(view.height);
+    key.originals=uint32_t(originals);key.device=&device;key.scope=this;
+    key.source=&model;key.renderer=&renderer;key.capacity=capacity;
+    key.errorPixels=view.errorThresholdPixels;key.clipDepthZeroToOne=view.clipDepthZeroToOne;
+    key.setProjection(view.viewProjection.m);
+    for(size_t j=0;j<instances_.size();++j){
+        const auto& instance=instances_[j];
+        if(instance.model!=&model)continue;
+        if(!instance.strataRoute||instance.surfaceProxy||key.probes>=key.originals||j>=UINT32_MAX)return false;
+        const auto world=instance.world*model.bindWorld[0];
+        const auto ordinal=key.probes++;
+        if(!key.setProbe(ordinal,uint32_t(j+1),world.m))return false;
+    }
+    if(!key.valid())return false;
+    out=key;return true;
+#else
+    (void)renderer;(void)device;(void)sourceKey;(void)capacity;(void)workloadEpoch;(void)out;
+    return false;
+#endif
+}
+
+uint32_t GeometryScene::queueStrataSceneMetalProbesMeasured(Renderer3D& renderer,gfx::Device& device,
+    const std::string& sourceKey,uint32_t capacity,uint64_t workloadEpoch,
+    const strata::MetalFrameCostPolicy& evidence,bool selectionVerified,bool rasterVerified){
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    if(!selectionVerified||!rasterVerified)return 0;
+    strata::MetalFrameCostKey key;
+    if(!describeStrataSceneMetalCost(renderer,device,sourceKey,capacity,workloadEpoch,key)||
+       !evidence.prefer(key,device.frameSerial(),true))return 0;
+    return queueStrataSceneMetalProbes(renderer,device,sourceKey,capacity,selectionVerified,rasterVerified,true);
+#else
+    (void)renderer;(void)device;(void)sourceKey;(void)capacity;(void)workloadEpoch;
+    (void)evidence;(void)selectionVerified;(void)rasterVerified;return 0;
 #endif
 }
 

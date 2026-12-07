@@ -413,6 +413,8 @@ struct Fixture {
         if(costPhase&&costIndex>=0){
             cost=&costSamples[size_t(costIndex)];
             cost->key={1,source.geometryRevision,source.materialRevision,kWidth,kHeight,originalCount(),probeCount()};
+            cost->key.device=&d;cost->key.scope=this;cost->key.source=&source;cost->key.renderer=&renderer;
+            cost->key.capacity=8;cost->key.errorPixels=.01f;
             cost->route=mode==Mode::Legacy?strata::MetalFrameRoute::Legacy:strata::MetalFrameRoute::SpatialIcb;
             cost->frame=d.frameSerial();
             cost->physical=d.info().executionKind==gfx::GpuExecutionKind::Physical;
@@ -459,6 +461,17 @@ struct Fixture {
                 if(mixedGeneric&&i!=3)draw.flags|=kDrawStatic;
                 renderer.drawModel(draw);
                 instances.push_back(strata::makeGpuSceneInstance(draw.world*source.bindWorld[0],0,12345+i));
+            }
+            if(cost){
+                cost->key.clipDepthZeroToOne=renderer.clipDepthZeroToOne();
+                cost->key.setProjection(renderer.viewProj().m);
+                for(uint32_t i=0;i<probeCount();++i){
+                    const auto& inst=instances[probeOrdinal(i)];
+                    if(!cost->key.setProbe(i,inst.instanceToken,inst.objectToWorld)){
+                        fail("invalid cost roster identity");return;
+                    }
+                }
+                if(!cost->key.valid()){fail("invalid frame cost identity");return;}
             }
             modelSubmissions[size_t(mode)]=originalCount();
             if(requireIcb&&(mode==Mode::Fine||mode==Mode::Coarse)){

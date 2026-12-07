@@ -13,7 +13,7 @@
 namespace aiverse::render {
 namespace strata { struct ModelAsset; struct CookRecord; struct PortableCompactBuffer; class SceneStaging; class GpuMetadataScene; struct ViewConfig; struct ViewPlan;
     struct GpuSceneInstance; struct GpuPassConfig; struct GpuSelectionSubmission;
-    struct GpuSelectionReadback; class GpuClusterCulling; class StrataSpatialAdaptive; class StrataSpatialBatchMask; class StrataSpatialBatchCalibration; class StrataSceneMetalProbes; struct SpatialParityReport;
+    struct GpuSelectionReadback; class GpuClusterCulling; class StrataSpatialAdaptive; class StrataSpatialBatchMask; class StrataSpatialBatchCalibration; class StrataSceneMetalProbes; struct MetalFrameCostKey; class MetalFrameCostPolicy; struct SpatialParityReport;
     class PortableSource;
     struct PortableLodHistory;
     struct RenderCandidate; enum class RenderPass : uint8_t; }
@@ -307,6 +307,17 @@ public:
     uint32_t queueStrataSceneMetalProbes(Renderer3D& renderer,gfx::Device& device,
         const std::string& sourceKey,uint32_t capacity,bool selectionVerified,
         bool rasterVerified,bool costVerified);
+    // Exact current workload description for a host-owned paired calibration.
+    // Host epoch must cover non-probed draws, lighting, build and policy.
+    // This does not schedule GPU work or certify the deployed workload.
+    bool describeStrataSceneMetalCost(const Renderer3D& renderer,gfx::Device& device,
+        const std::string& sourceKey,uint32_t capacity,uint64_t workloadEpoch,
+        strata::MetalFrameCostKey& out)const;
+    // Explicit measured admission; a stale, unrelated or unprofitable key
+    // leaves originals on the ordinary path. No default automatic routing.
+    uint32_t queueStrataSceneMetalProbesMeasured(Renderer3D& renderer,gfx::Device& device,
+        const std::string& sourceKey,uint32_t capacity,uint64_t workloadEpoch,
+        const strata::MetalFrameCostPolicy& evidence,bool selectionVerified,bool rasterVerified);
     // Explicit isolated calibration frame; do not invoke inside a render
     // pass or live draw traversal. Repeated calls alternate whole groups.
     bool stepStrataSpatialBatchCalibration(gfx::Device& device,

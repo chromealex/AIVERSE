@@ -1007,6 +1007,7 @@ public:
     // Explicit diagnostic view capture after beginScene, outside encoders.
     // Main and current near sun view only; auxiliary callers must supply
     // their own exact camera/dimensions rather than reuse the main view.
+    size_t strataMetalIcbOriginalCount()const{return modelItems_.size();}
     bool strataSpatialDiagnosticPass(const gfx::Device& device,
         GpuIndexedPass pass,float errorPixels,uint32_t capacity,
         strata::GpuPassConfig& out) const;

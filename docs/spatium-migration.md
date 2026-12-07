@@ -132,3 +132,7 @@ An additional default-off diagnostic flag permits the existing generic GPU group
 ## Stage 32D — shared presentation-work budget
 
 Explicit scene-owned Metal groups reserve logical work on the existing Device before optional mask and selection work. Fixed aggregate ceilings per frame: 16 items, 1024 command slots, 262144 estimated source-node visits and 131072 range-pair comparisons. No refund on failed encoding; deny the whole requested group rather than change capacity. Existing fence owners remain responsible for actual allocation lifetime. This does not cap GPU milliseconds, memory, mask maintenance or direct diagnostic callers. Default routing remains unchanged.
+
+## Stage 32E — measured scene admission (explicit)
+
+Metal frame-cost keys now include process-local device, scene/fixture scope, source and renderer identity, exact projection and ordered probe transforms/tokens, selection capacity, threshold, clip convention, dimensions and revisions. The host epoch must additionally change for non-probed draws, lighting, policy, build or reused lifetimes. GeometryScene can describe its current key and explicitly queue using fresh profitable paired evidence plus independent selection/raster acceptance. Fixture evidence cannot cross into a scene. This is not a trusted attestation or automatic runtime sampling; native acceptance remains pending.
