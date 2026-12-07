@@ -165,7 +165,8 @@
         "docs/evidence/markup/stage11b-ui-alpha.log",
         "docs/evidence/markup/stage11c-reactive-stats.log",
         "docs/evidence/markup/stage11d-post-execution.log",
-        "docs/evidence/markup/stage12a-studio-capture.log"
+        "docs/evidence/markup/stage12a-studio-capture.log",
+        "docs/evidence/markup/stage12b-studio-pointer-geometry.log"
       ]
     },
     "handoff": {
@@ -199,6 +200,7 @@
     "docs/evidence/markup/stage11b-ui-alpha.json",
     "docs/evidence/markup/stage11c-reactive-stats.json",
     "docs/evidence/markup/stage11d-post-execution.json",
-    "docs/evidence/markup/stage12a-studio-capture.json"
+    "docs/evidence/markup/stage12a-studio-capture.json",
+    "docs/evidence/markup/stage12b-studio-pointer-geometry.json"
   ]
 }
