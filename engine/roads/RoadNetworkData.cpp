@@ -117,7 +117,7 @@ RoadNetwork parseRoadNetwork(const Json& j, const std::vector<RoadTypeDef>& type
                 RoadDriveway r;
                 r.at = d.getFx("at", Fixed::fromRatio(1, 2));
                 if (r.at < Fixed{} || r.at > Fixed::fromInt(1)) throw std::runtime_error(w + ".at: 0..1 along the edge");
-                const int side = d.getInt("side", 1);
+                const int64_t side = d.getInt("side", 1);
                 if (side != 1 && side != -1) throw std::runtime_error(w + ".side: 1 (right of a -> b) or -1");
                 r.side = int8_t(side);
                 r.width = d.getFx("width", r.width);
