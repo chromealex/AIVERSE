@@ -55,11 +55,17 @@ int main(){
     p.start=1;p.duration=2;p.period=3;p.density=2;p.temperature=3;p.emission={4,2,1};
     p.strength={0,1,0,.5f};d.parts[d.count++]=p;
     Field f; Sample s;
+#if defined(AIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT)
+    // Keep the reported expression and layout available for native ARM64
+    // reproduction, since diagnostic output can mask the failure.
+    check(f.compile(d));check(f.sample({},0,0,s)&&s.density==0);
+#else
     // Separate the reported ARM64 GCC Release failure (#340) into stages.
     // No tolerance is appropriate for a temporally inactive part.
     if(!f.compile(d)){std::fputs("functional volume: initial compile failed\n",stderr);std::abort();}
     if(!f.sample({},0,0,s)){std::fputs("functional volume: pre-start sample failed\n",stderr);std::abort();}
     if(s.density!=0){std::fprintf(stderr,"functional volume: pre-start density %.9g (expected zero)\n",double(s.density));std::abort();}
+#endif
     check(f.sample({},2,0,s)&&std::abs(s.density-2)<1e-5f);
     check(f.sample({},5,0,s)&&std::abs(s.density-2)<1e-5f);
     check(f.sample({},3.5f,0,s)&&s.density==0);

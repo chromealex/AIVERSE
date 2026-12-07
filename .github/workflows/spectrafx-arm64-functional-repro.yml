@@ -1,0 +1,47 @@
+name: SpectraFX ARM64 Release reproduction
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/spectrafx-arm64-functional-repro.yml'
+      - 'tests/spectrafx_functional_volume_test.cpp'
+      - 'engine/fx/SpectraFunctional*.h'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reproduce:
+    runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: original-O3
+            flags: '-O3 -DNDEBUG -DAIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT'
+          - variant: diagnostic-O3
+            flags: '-O3 -DNDEBUG'
+          - variant: no-contract-O3
+            flags: '-O3 -DNDEBUG -DAIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT -ffp-contract=off'
+          - variant: original-O2
+            flags: '-O2 -DNDEBUG -DAIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT'
+          - variant: sanitized-O3
+            flags: '-O3 -g -DNDEBUG -DAIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT -fsanitize=address,undefined -fno-omit-frame-pointer'
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          uname -m
+          g++ --version
+          test "$(uname -m)" = aarch64
+          python3 tools/pkg/fetch_templates.py
+          sudo apt-get update -q
+          sudo apt-get install -y -q ninja-build libx11-dev libegl-dev libgles-dev
+      - name: Configure and build exact functional volume target
+        env:
+          FLAGS: ${{ matrix.flags }}
+        run: |
+          cmake --preset linux-release -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_COMPILE_WARNING_AS_ERROR=ON "-DCMAKE_CXX_FLAGS_RELEASE=$FLAGS" "-DCMAKE_EXE_LINKER_FLAGS=$FLAGS"
+          cmake --build build/linux-release --parallel 3 --target aiverse_spectrafx_functional_volume_test
+      - name: Repeat Release test without altering instrumentation
+        env:
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: ctest --test-dir build/linux-release -R '^spectrafx_functional_volume$' --repeat until-fail:10 --output-on-failure
