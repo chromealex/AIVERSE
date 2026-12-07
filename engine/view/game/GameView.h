@@ -709,7 +709,9 @@ public:
     bool submitSunVsmCheckedGeometryReplay(render::Renderer3D&,const GameScene&,
         const MapGrid&,double,uint64_t,uint64_t)const;
     bool submitSunVsmCheckedResidentReplay(render::Renderer3D&,const GameScene&,
-        const MapGrid&,double,uint64_t,uint64_t,uint64_t view);
+        const MapGrid&,double,uint64_t,uint64_t,uint64_t view,
+        render::SunVsmResidentSelection selection=render::SunVsmResidentSelection::ExactOnly,
+        float errorPixels=1.f);
     bool finishSunVsmCheckedResidentReplay(render::Renderer3D&);
     uint64_t sunVsmGeometryRevision()const noexcept{return sunVsmGeometryRevision_;}
     bool sunVsmGeometryPublished()const noexcept{return sunVsmExpectedGeometry_.has_value();}

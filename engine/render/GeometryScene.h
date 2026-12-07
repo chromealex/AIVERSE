@@ -223,9 +223,7 @@ public:
     // Explicit native experiment: attempt exact resident packets per
     // instance, otherwise submit the original once. Never reuse primary
     // alias storage. Finish after all post/replay consumers are complete.
-    enum class SunVsmResidentSelection : uint8_t {
-        ExactOnly, PreferCoarseConventional, PreferCoarseDirectional
-    };
+    using SunVsmResidentSelection=render::SunVsmResidentSelection;
     struct SunVsmResidentReplayStats {
         size_t coarsePackets=0,exactPackets=0,originalFallbacks=0,coarseRefusals=0;
         size_t poolExhaustedInstances=0; // packet capacity, not logical record budget
@@ -245,6 +243,7 @@ public:
     // the primary atlas publication alive; no replay before beginScene.
     bool finishCheckedSunVsmResidentReplay(Renderer3D&);
     size_t pendingCheckedSunVsmResidentPackets()const noexcept;
+    size_t pendingCheckedSunVsmResidentRecords()const noexcept;
     void setRuntimeOptions(bool hlod,bool geometry,bool surfaces,bool cache) { hlod_=hlod;geometryEnabled_=geometry;surfacesEnabled_=surfaces;cacheEnabled_=cache; }
     // Opt-in staging only: prepare auxiliary CPU Strata assets at load time,
     // but keep the existing GeometryScene/Renderer3D draw path authoritative.

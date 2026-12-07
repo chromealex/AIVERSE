@@ -1518,6 +1518,14 @@ size_t GeometryScene::pendingCheckedSunVsmResidentPackets()const noexcept{
 #endif
 }
 
+size_t GeometryScene::pendingCheckedSunVsmResidentRecords()const noexcept{
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    return sunVsmResidentPacketPool_?sunVsmResidentPacketPool_->records():0;
+#else
+    return 0;
+#endif
+}
+
 bool GeometryScene::setSunVsmResidentPacketLimit(size_t maxPackets)noexcept{
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
     if(!maxPackets||maxPackets>strata::ResidentViewPacketPool::kMaxPackets||

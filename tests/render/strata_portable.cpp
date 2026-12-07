@@ -901,6 +901,24 @@ static void testCoarseResidentReceiverReceipt(){
     }
 }
 
+static void testResidentBenchmarkPolicy(){
+    using S=SunVsmResidentSelection;
+    for(bool fixed:{false,true})for(bool checked:{false,true})
+        for(bool resident:{false,true})for(bool experiment:{false,true}){
+            const auto normal=sunVsmResidentBenchmarkPolicy(fixed,checked,resident,experiment,"","");
+            AIVERSE_TEST_CHECK(normal.selection==S::ExactOnly&&!normal.refused);
+            const auto diagnostic=sunVsmResidentBenchmarkPolicy(fixed,checked,resident,experiment,"directional","8");
+            if(fixed&&checked&&resident&&experiment)
+                AIVERSE_TEST_CHECK(diagnostic.selection==S::PreferCoarseDirectional&&!diagnostic.refused&&diagnostic.errorPixels==8.f);
+            else AIVERSE_TEST_CHECK(diagnostic.selection==S::ExactOnly&&diagnostic.refused);
+        }
+    AIVERSE_TEST_CHECK(sunVsmResidentBenchmarkPolicy(true,true,true,true,"conventional","").selection==
+        S::PreferCoarseConventional);
+    for(auto invalid:{"0","-1","nan","65","1.5","8junk"," 8"})
+        AIVERSE_TEST_CHECK(sunVsmResidentBenchmarkPolicy(true,true,true,true,"directional",invalid).refused);
+    AIVERSE_TEST_CHECK(sunVsmResidentBenchmarkPolicy(true,true,true,true,"on","8").refused);
+    AIVERSE_TEST_CHECK(sunVsmResidentBenchmarkPolicy(true,true,true,true,"off","bad").selection==S::ExactOnly);
+}
 static void testResidentRasterRoles(){
     using Role=SunVsmResidentRasterRole;
     for(int phase=0;phase<=4;++phase)for(bool main:{false,true})
@@ -947,6 +965,7 @@ static void testResidentRasterPassAccounting(){
 }
 
 int main(){
+    testResidentBenchmarkPolicy();
     testResidentRasterPassAccounting();
     testResidentRasterRoles();
     testCoarseResidentReceiverReceipt();

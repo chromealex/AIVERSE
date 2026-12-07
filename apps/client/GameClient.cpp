@@ -1864,12 +1864,25 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         fx_->retainVolumeViews(lensCameras_->host().entities());
         std::optional<render::Renderer3D::ScopedModelRenderPolicyOverride> checkedLensPolicy;
         bool checkedLensAttempted=false,checkedLensReplaced=false;
-        const char* residentFlag=std::getenv("AIVERSE_VSM_CHECKED_LENS_STRATA");
-        bool residentReplay=residentReplayReady&&residentFlag&&std::strcmp(residentFlag,"1")==0;
+        const auto env=[](const char* key)->std::string_view{
+            const char* value=std::getenv(key);return value?std::string_view(value):std::string_view{};
+        };
+        bool residentReplay=residentReplayReady&&env("AIVERSE_VSM_CHECKED_LENS_STRATA")=="1";
+        // Unverified native diagnostic only, never a production switch.
+        // The extra experiment flag is required even with all existing
+        // checked fixed-terrain benchmark flags set.
+        const auto residentBenchmark=render::sunVsmResidentBenchmarkPolicy(
+            lensSunVsmFixedTerrain&&env("AIVERSE_VSM_FIXED_TERRAIN")=="1",
+            env("AIVERSE_VSM_CHECKED_LENS")=="1",residentReplay,
+            env("AIVERSE_VSM_CHECKED_LENS_COARSE_EXPERIMENT")=="1",
+            env("AIVERSE_VSM_CHECKED_LENS_COARSE"),env("AIVERSE_VSM_CHECKED_LENS_COARSE_PIXELS"));
+        bool residentReplaySubmitted=false;
+        double residentSubmitUs=0;
         auto submitLens=[&](const render::CameraModelSnapshot& snapshot,
                 const render::EcsCameraView& camera,render::Renderer3D& renderer){
                 checkedLensPolicy.reset();
                 checkedLensAttempted=checkedLensReplaced=false;
+                residentReplaySubmitted=false;residentSubmitUs=0;
                 if(lensSunVsmBounds&&lensSunVsmFixedTerrain&&camera.visibilityMask==UINT32_MAX)
                     renderer.setSunVsmFixedTerrainBase(true);
                 if(!lensSunVsmPublication.expired()&&lensSunVsmVisualEpoch==visualId.presentationFrame&&
@@ -1909,12 +1922,19 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                     // Fixed terrain and static scene originals are independently
                     // enumerated; selected primary STRATA aliases never replay
                     // in the checked lane. Remaining model packets replay once.
-                    if(snapshot.canSubmitFinalizedModels(renderer.modelRenderPolicyOverrides(),true)&&
-                       (residentReplay?
-                        view_->submitSunVsmCheckedResidentReplay(renderer,*scene_,
-                            mod().state(*sim_).grid,time_,visualId.presentationFrame,sunVsmViewRevision_,camera.entity.packed()):
-                        view_->submitSunVsmCheckedGeometryReplay(renderer,*scene_,
-                            mod().state(*sim_).grid,time_,visualId.presentationFrame,sunVsmViewRevision_))){
+                    const auto replaceGeometry=[&](){
+                        if(!snapshot.canSubmitFinalizedModels(renderer.modelRenderPolicyOverrides(),true))return false;
+                        if(!residentReplay)return view_->submitSunVsmCheckedGeometryReplay(renderer,*scene_,
+                            mod().state(*sim_).grid,time_,visualId.presentationFrame,sunVsmViewRevision_);
+                        const auto start=std::chrono::steady_clock::now();
+                        residentReplaySubmitted=view_->submitSunVsmCheckedResidentReplay(renderer,*scene_,
+                            mod().state(*sim_).grid,time_,visualId.presentationFrame,sunVsmViewRevision_,
+                            camera.entity.packed(),residentBenchmark.selection,residentBenchmark.errorPixels);
+                        residentSubmitUs=std::chrono::duration<double,std::micro>(
+                            std::chrono::steady_clock::now()-start).count();
+                        return residentReplaySubmitted;
+                    };
+                    if(replaceGeometry()){
                         checkedLensReplaced=true;
                         snapshot.submitGeometry(renderer);
                         // The policy was checked before any scene packets were
@@ -1943,6 +1963,34 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                         static_cast<unsigned long long>(renderer.profile().cameraModelTriangles),
                         unsigned(renderer.profile().cachedModels),
                         static_cast<unsigned long long>(st.residentStrataModelDraws));
+                    if(residentReplaySubmitted){
+                        const auto& sceneGeometry=view_->geometryScene();
+                        const auto selection=sceneGeometry.sunVsmResidentReplayStats();
+                        const auto& raster=renderer.modelStats().sunVsmResidentRaster;
+                        using Pass=render::SunVsmResidentRasterPass;
+                        const auto* owner=renderer.sunVsmCasterPages();
+                        // Page-write counts are reported only with an owner.
+                        // CPU submit timing excludes the render/post passes;
+                        // receipt triangles are not encoded GPU triangles.
+                        std::fprintf(stderr,
+                            "[lens vsm resident] view=%llu mode=%s config_refused=%d error_px=%.1f submit_us=%.2f coarse_packets=%zu exact_packets=%zu original_fallbacks=%zu coarse_refusals=%zu pool_full=%zu retained_packets=%zu retained_records=%zu receipt_original_tri=%llu receipt_selected_tri=%llu camera_coarse_tri=%llu shadow_original_tri=%llu coarse_virtual_draws=%llu coarse_conventional_draws=%llu checked_draw_failures=%llu unexpected_passes=%llu atlas_owner=%d page_writes=%zu dynamic_page_writes=%zu\n",
+                            static_cast<unsigned long long>(camera.entity.packed()),
+                            render::sunVsmResidentSelectionName(residentBenchmark.selection),int(residentBenchmark.refused),
+                            double(residentBenchmark.errorPixels),residentSubmitUs,
+                            selection.coarsePackets,selection.exactPackets,selection.originalFallbacks,
+                            selection.coarseRefusals,selection.poolExhaustedInstances,
+                            sceneGeometry.pendingCheckedSunVsmResidentPackets(),sceneGeometry.pendingCheckedSunVsmResidentRecords(),
+                            static_cast<unsigned long long>(selection.coarseOriginalTriangles),
+                            static_cast<unsigned long long>(selection.coarseSelectedTriangles),
+                            static_cast<unsigned long long>(raster.receiverTriangles[size_t(Pass::Camera)]),
+                            static_cast<unsigned long long>(raster.originalTriangles[size_t(Pass::SunNear)]),
+                            static_cast<unsigned long long>(st.coarseResidentVirtualDraws),
+                            static_cast<unsigned long long>(st.coarseResidentConventionalDraws),
+                            static_cast<unsigned long long>(raster.checkedDrawFailures),
+                            static_cast<unsigned long long>(raster.unexpectedPasses),
+                            int(owner!=nullptr),owner?size_t(owner->stats().depth.pagesRendered):size_t(0),
+                            owner?size_t(owner->stats().dynamicDepth.pagesRendered):size_t(0));
+                    }
                 }
                 checkedLensPolicy.reset();
                 // The already updated particle population is reprojected

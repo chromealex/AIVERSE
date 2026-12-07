@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <array>
 #include <cstddef>
+#include <string_view>
 
 namespace aiverse::render {
 // An explicit per-item role, independent of frustum reculling. Ordinary
@@ -9,6 +10,48 @@ namespace aiverse::render {
 // Deliberate per-submission experiment; ordinary coarse routing remains
 // conventional. No production host opts into this directional permission.
 enum class SunVsmCoarseReceiverMode : uint8_t { Conventional, DiagnosticDirectional };
+
+enum class SunVsmResidentSelection : uint8_t {
+    ExactOnly, PreferCoarseConventional, PreferCoarseDirectional
+};
+struct SunVsmResidentBenchmarkPolicy {
+    SunVsmResidentSelection selection=SunVsmResidentSelection::ExactOnly;
+    float errorPixels=1.f;
+    bool refused=false;
+};
+// Pure host policy. The existing fixed-terrain/checked/resident gates and
+// an additional explicit experimental gate must all hold. Invalid input
+// retains the exact lane, never enables coarse by accident. Discrete
+// pixel thresholds keep benchmark A/B configurations reproducible.
+constexpr SunVsmResidentBenchmarkPolicy sunVsmResidentBenchmarkPolicy(
+        bool fixedTerrain,bool checked,bool resident,bool experiment,
+        std::string_view mode,std::string_view pixels) noexcept {
+    SunVsmResidentBenchmarkPolicy result;
+    if(mode.empty()||mode=="exact"||mode=="off")return result;
+    if(!fixedTerrain||!checked||!resident||!experiment||
+       (mode!="conventional"&&mode!="directional")){
+        result.refused=true;return result;
+    }
+    if(pixels.empty()||pixels=="1")result.errorPixels=1.f;
+    else if(pixels=="2")result.errorPixels=2.f;
+    else if(pixels=="4")result.errorPixels=4.f;
+    else if(pixels=="8")result.errorPixels=8.f;
+    else if(pixels=="16")result.errorPixels=16.f;
+    else if(pixels=="32")result.errorPixels=32.f;
+    else if(pixels=="64")result.errorPixels=64.f;
+    else{result.refused=true;return result;}
+    result.selection=mode=="directional"?SunVsmResidentSelection::PreferCoarseDirectional:
+        SunVsmResidentSelection::PreferCoarseConventional;
+    return result;
+}
+constexpr const char* sunVsmResidentSelectionName(SunVsmResidentSelection selection) noexcept {
+    switch(selection){
+    case SunVsmResidentSelection::ExactOnly:return "exact";
+    case SunVsmResidentSelection::PreferCoarseConventional:return "coarse-conventional";
+    case SunVsmResidentSelection::PreferCoarseDirectional:return "coarse-directional";
+    }
+    return "invalid";
+}
 
 enum class SunVsmResidentRasterRole : uint8_t {
     Ordinary,

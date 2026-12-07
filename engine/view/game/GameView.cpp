@@ -1408,11 +1408,12 @@ bool GameView::submitSunVsmCheckedGeometryReplay(Renderer3D& r,const GameScene& 
 }
 
 bool GameView::submitSunVsmCheckedResidentReplay(Renderer3D& r,const GameScene& scene,
-        const MapGrid& grid,double seconds,uint64_t epoch,uint64_t geometryRevision,uint64_t view){
+        const MapGrid& grid,double seconds,uint64_t epoch,uint64_t geometryRevision,uint64_t view,
+        render::SunVsmResidentSelection selection,float errorPixels){
     if(!sunVsmCheckedReplayEligible(scene,grid,seconds,epoch,geometryRevision)){
         r.rejectSunVsmCasterSource();return false;
     }
-    return geometryScene_->submitCheckedSunVsmResidentReplay(r,*sunVsmExpectedGeometry_,view);
+    return geometryScene_->submitCheckedSunVsmResidentReplay(r,*sunVsmExpectedGeometry_,view,selection,errorPixels);
 }
 bool GameView::finishSunVsmCheckedResidentReplay(Renderer3D& r){
     return geometryScene_->finishCheckedSunVsmResidentReplay(r);
