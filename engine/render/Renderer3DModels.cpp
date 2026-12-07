@@ -42,6 +42,7 @@
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
 #include "StrataGpuCulling.h"
 #include "StrataMetalIcbProbe.h"
+#include "StrataMetalIcbRoster.h"
 #endif
 #include "GiMainCpuBridge.h"
 #include "GiMainGpuBridge.h"
@@ -77,7 +78,7 @@ struct StrataMetalRendererRequest {
     GpuPassConfig view{};
     GpuSelectionSubmission selection{};
     MetalIcbInstanceRow row{};
-    uint32_t item=UINT32_MAX;
+    uint32_t item=kMetalIcbInvalidItem;
     size_t rosterSize=0;
     bool prepared=false;
 };
@@ -4876,10 +4877,10 @@ bool Renderer3D::queueStrataMetalIcbProbe(strata::StrataMetalIcbProbe& probe,
         bool rasterVerified,bool costVerified){
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
     if(!selectionVerified||!rasterVerified||!costVerified||!dev_||
-       strataMetalIcbRequests_.size()>=16||modelSubmissionMainEncoded_||
+       strataMetalIcbRequests_.size()>=strata::kMetalIcbMaxRoster||modelSubmissionMainEncoded_||
        dev_->info().backend!=gfx::Backend::Metal||!dev_->supportsGpuEncodedIcb()||
        dev_->info().executionKind!=gfx::GpuExecutionKind::Physical||
-       strataDiagnosticViewFrame_!=dev_->frameSerial()||modelItems_.empty()||modelItems_.size()>16||
+       strataDiagnosticViewFrame_!=dev_->frameSerial()||modelItems_.empty()||modelItems_.size()>strata::kMetalIcbMaxRoster||
        !asset.sourceSeamsCertified||
        asset.primitives.size()!=1||!asset.primitives[0].geometry.seamCertified||
        !selector.ownsVerifiedMetalSelection(*dev_,selection,
@@ -4889,16 +4890,14 @@ bool Renderer3D::queueStrataMetalIcbProbe(strata::StrataMetalIcbProbe& probe,
     q->key=sourceKey;q->instance=instance;q->view=pass;q->selection=selection;
     // Match an unambiguous original renderer item; coincident instances
     // cannot be distinguished by a source/transform receipt alone.
-    for(uint32_t i=0;i<modelItems_.size();++i){
-        const auto& it=modelItems_[i];
-        if(it.model!=&source||std::memcmp(instance.objectToWorld,it.world.m,sizeof(it.world.m)))continue;
-        if(q->item!=UINT32_MAX)return false;
-        q->item=i;
-    }
+    q->item=strata::uniqueMetalIcbItem(modelItems_.size(),&source,instance.objectToWorld,
+        [&](uint32_t i){const auto& it=modelItems_[i];return strata::MetalIcbRosterEntry{it.model,it.world.m};});
     q->rosterSize=modelItems_.size();
-    if(q->item==UINT32_MAX||!strataMetalIcbItemEligible(q->item,*q))return false;
-    for(const auto& old:strataMetalIcbRequests_)
-        if(old->item==q->item||old->probe==q->probe||old->instance.instanceToken==instance.instanceToken)return false;
+    if(!strata::canQueueMetalIcbKey(q->rosterSize,strataMetalIcbRequests_.size(),
+        {q->item,q->probe,instance.instanceToken},[&](size_t i){
+            const auto& old=*strataMetalIcbRequests_[i];
+            return strata::MetalIcbRequestKey{old.item,old.probe,old.instance.instanceToken};
+        })||!strataMetalIcbItemEligible(q->item,*q))return false;
     strataMetalIcbRequests_.push_back(std::move(q));
     return true;
 #else

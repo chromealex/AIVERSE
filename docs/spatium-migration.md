@@ -100,3 +100,7 @@ Queue independent per-item requests after the full original draw roster. Multi-i
 ## Stage 30B — native multi-item acceptance fixture
 
 The existing opt-in Metal PBR test family now includes a separate three-original fixture with two independently queued ICB probes sharing one spatial mask and one ordinary draw. Strict pixel, status and instance-count checks are required; native execution remains pending.
+
+## Stage 30C — CPU roster admission contract
+
+The bounded exact identity and duplicate guards are now shared pure CPU predicates exercised by an ordinary SPATIUM CTest fixture. Renderer uses the same helpers. Native renderer and physical Metal acceptance remain separate gates.
