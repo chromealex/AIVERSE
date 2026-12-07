@@ -99,6 +99,12 @@ public:
                            const Model& uploadedModel) const;
     gfx::BufferHandle findCasterMetadata(const std::string& key,const Model& model,
                                         const ModelAsset& asset)const;
+    // Union of every staged cluster bound, including nonresident descendants.
+    // Requires the exact immutable asset and live pooled metadata revision.
+    // This is a local-space bound only, not a spatial culling certificate.
+    bool localClusterBounds(const std::string& key, const Model& model,
+                            const ModelAsset& asset, uint32_t primitive,
+                            ClusterBounds& out) const;
     // Read-only pooled buffer/index range, safe only while the source Model
     // and GpuMetadataScene stay live. No draw commands are submitted here.
     struct IndexBinding {
