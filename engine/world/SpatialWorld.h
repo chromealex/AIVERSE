@@ -19,7 +19,11 @@ bool intersect(Vec3 start, Vec3 delta, const Bounds& box, Fixed& t, Vec3& normal
 struct Collider { uint32_t id=0; Bounds bounds; uint64_t generation=0; };
 // Expected generation 0 means the ID must be absent. Existing triangles
 // cannot be replaced by this box-only operation.
-struct BoxUpdate { uint32_t id=0; uint64_t expectedGeneration=0; Bounds bounds{}; };
+struct BoxUpdate { uint32_t id=0; uint64_t expectedGeneration=0; Bounds bounds{};
+    // Optional caller-owned rigid group for relative-motion validation.
+    // SpatialWorld itself does not persist or interpret this metadata.
+    uint64_t rigidGroup=0;
+};
 struct Hit { bool hit=false; uint32_t id=0; Fixed fraction=1_fx; Vec3 normal{}; };
 // Sparse cells; very large colliders use a bounded overflow list instead of filling millions of cells.
 class SpatialWorld {
