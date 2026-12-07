@@ -33,18 +33,24 @@
     "tools/importers/bim/test_orthogonal_mesh.py",
     "docs/agent-handoffs/bim-ifc-stage4e.md",
     "tools/importers/bim/test_orthogonal_collision.py",
-    "docs/agent-handoffs/bim-ifc-stage4f.md"
+    "docs/agent-handoffs/bim-ifc-stage4f.md",
+    "engine/physics/StaticBoxBatch.h",
+    "engine/physics/StaticBoxScene.h",
+    "tests/physics/static_box_batch.cpp",
+    "tests/physics/static_box_scene.cpp",
+    "CMakeLists.txt",
+    "docs/agent-handoffs/bim-ifc-stage4g.md"
   ],
   "traits": {
     "editable": false,
-    "simulation": false,
+    "simulation": true,
     "visible": false,
-    "runtime": false
+    "runtime": true
   },
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.2f offline static box descriptors reuse the exact mesh grid; runtime and export gates unchanged.",
+      "note": "H15c.2g planned: optional Scene static box batch registration and rollback; no ECS authority or IFC export activation.",
       "evidence": []
     },
     "architecture": {
@@ -54,7 +60,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "H15 offline import foundation planned; verification pending.",
+      "note": "Planned explicit host-owned Scene adapter; full native build pending.",
       "evidence": []
     },
     "skill": {
@@ -81,7 +87,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "H15 offline import foundation planned; verification pending.",
+      "note": "Host ECS asset/instance lifetime and persistence not yet wired; transient physics handles must not be serialized.",
       "evidence": []
     },
     "graphs": {
