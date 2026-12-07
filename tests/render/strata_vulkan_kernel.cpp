@@ -297,12 +297,12 @@ static void testCheckedCasterVulkan(gfx::Device& dev){
 
 // Owner-backed diagnostic parity: unlike the synthetic metadata fixture,
 // these bounds and metadata are derived from the same staged pooled asset.
-static void testOwnedSpatialVulkan(gfx::Device& dev){
+static bool testOwnedSpatialVulkan(gfx::Device& dev){
     using Route=spatial::MortonSnapshotRoute;
     if(!dev.supportsBufferPushConstantCompute(8)||!dev.supportsStorageUniformCompute(9)||
        !dev.supportsMultiDrawIndirect()){
         std::cout<<"[strata-vulkan] owned SPATIUM SKIP: required RHI caps unavailable\n";
-        return;
+        return false;
     }
     Model model;model.vertices.resize(3);model.indices={0,1,2};
     model.vertices[0].pos={-.2f,-.2f,.4f};
@@ -382,13 +382,15 @@ static void testOwnedSpatialVulkan(gfx::Device& dev){
     AIVERSE_TEST_CHECK(adaptive.shutdown(dev)&&spatialOwner.shutdown(dev)&&noBudget.shutdown(dev));
     owner.shutdown(dev);releaseModelGeometryPool(dev,model);
     std::cout<<"[strata-vulkan] owned SPATIUM parity PASS cases=8\n";
+    return true;
 }
 
 int main(int argc,char** argv) {
     const bool compileOnly=argc==2 && std::string(argv[1])=="--compile-only";
-    const bool requireDevice=argc==2 && std::string(argv[1])=="--require-device";
+    const bool requireSpatial=argc==2 && std::string(argv[1])=="--require-spatium";
+    const bool requireDevice=requireSpatial||(argc==2 && std::string(argv[1])=="--require-device");
     if(argc>2 || (argc==2 && !compileOnly && !requireDevice)) {
-        std::cerr<<"usage: strata_vulkan_kernel [--compile-only|--require-device]\n";
+        std::cerr<<"usage: strata_vulkan_kernel [--compile-only|--require-device|--require-spatium]\n";
         return 2;
     }
     std::string error;
@@ -421,6 +423,7 @@ int main(int argc,char** argv) {
                  <<" compute unsupported\n";
         return requireDevice ? 1 : 77;
     }
+    if(requireSpatial)return testOwnedSpatialVulkan(*device)?0:1;
     testComputeLayouts(*device);
     const auto asset=sample();
     std::vector<uint8_t> metadata;
