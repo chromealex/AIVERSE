@@ -547,6 +547,11 @@ public:
         if(it==s->authoredTrips.end())return false;
         s->authoredTrips.erase(it);return true;
     }
+    bool hasAuthoredTrip(uint64_t id,Entity actor)const{
+        const auto* s=find(id);
+        return s&&std::any_of(s->authoredTrips.begin(),s->authoredTrips.end(),
+            [&](const auto& trip){return trip.actor==actor;});
+    }
     size_t authoredTripCount(uint64_t id)const{
         const auto* s=find(id);return s?s->authoredTrips.size():0;
     }
