@@ -325,17 +325,33 @@ inline void advanceAuthoredBuildingAgent(Simulation& sim,BuildingWorldRuntime& r
         r.path=std::move(next);r.waypoint=0;r.navRevision=revision;return true;
     };
     const auto follow=[&](Vec3 target){
-        if(r.navRevision!=rt.agentNavRevision(r.sceneId)&&!pathTo(target)){stop();return false;}
+        const auto revision=rt.agentNavRevision(r.sceneId);
+        if(!revision){stop();return false;}
+        if((r.path.empty()||r.navRevision!=revision)&&!pathTo(target)){stop();return false;}
         if(r.waypoint<r.path.size()&&move(r.path[r.waypoint],BuildingAgentMoveKind::Ground))++r.waypoint;
-        return r.waypoint>=r.path.size();
+        return !r.path.empty()&&r.waypoint>=r.path.size()&&at(target);
     };
     const auto prepareCrossing=[&](Vec3 target,uint32_t floor,bool boarding){
         const auto p=position();const auto volume=rt.authoredActorBounds(r.sceneId,actor);
         if(!p||!volume)return false;
         target.y=p->y; // horizontal threshold traversal, preserve motor feet offset
-        const auto d=target-*p;
-        const world::Bounds to{volume->min+d,volume->max+d};
-        if(!rt.validateAuthoredMotorPassage(r.sceneId,floor,*volume,to,boarding))return false;
+        const auto valid=[&](Vec3 candidate){
+            const auto d=candidate-*p;
+            const world::Bounds to{volume->min+d,volume->max+d};
+            return rt.validateAuthoredMotorPassage(r.sceneId,floor,*volume,to,boarding);
+        };
+        if(!valid(target)){
+            // The motor may stop within its arrival tolerance. Preserve
+            // the actual tangent coordinate for a straight normal-axis
+            // crossing, not a diagonal or a snapped Transform. Larger
+            // misalignments still require explicit motor repositioning.
+            const auto epsilon=Fixed::fromRatio(5,1000);
+            auto alongZ=target;alongZ.x=p->x;
+            auto alongX=target;alongX.z=p->z;
+            if(fxAbs(target.x-p->x)<=epsilon&&valid(alongZ))target=alongZ;
+            else if(fxAbs(target.z-p->z)<=epsilon&&valid(alongX))target=alongX;
+            else return false;
+        }
         r.crossingFrom=*volume;r.crossingTarget=target;r.crossing=true;
         return true;
     };
