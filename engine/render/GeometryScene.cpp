@@ -198,6 +198,7 @@ bool GeometryScene::stepStrataSpatialBatchCalibration(gfx::Device& device,
             mp.refitWork,maintenance.work});
         strataSpatialBatchCalibration_=std::make_shared<strata::StrataSpatialBatchCalibration>(limits);
     }
+    strataSpatialBatchCalibration_->setDynamicWorkloads(device,strataSpatialBatchDynamicWorkloads_);
     return scheduleTrial?strataSpatialBatchCalibration_->step(device,*strataGpuMetadata_,sourceKey,model,*asset,
         roster,pass,1,1):strataSpatialBatchCalibration_->pollCompleted(device,*strataGpuMetadata_,
         sourceKey,model,*asset,roster,pass,1,1);
@@ -660,6 +661,7 @@ void GeometryScene::copyStrataConfigFrom(const GeometryScene& o) {
     strataSpatialBatchRasterVerified_=o.strataSpatialBatchRasterVerified_;
     strataSpatialBatchCostVerified_=o.strataSpatialBatchCostVerified_;
     strataSpatialBatchMeasuredRouting_=o.strataSpatialBatchMeasuredRouting_;
+    strataSpatialBatchDynamicWorkloads_=o.strataSpatialBatchDynamicWorkloads_;
     strataVulkanGpuSelectionParityVerified_=o.strataVulkanGpuSelectionParityVerified_;
     strataVulkanGpuRasterParityVerified_=o.strataVulkanGpuRasterParityVerified_;
     strataGpuTemporalParityVerified_=o.strataGpuTemporalParityVerified_;
@@ -1928,6 +1930,8 @@ bool GeometryScene::tryStrataVulkanGpuDraw(
                                 instances_[j].world*instance.model->bindWorld[0],0,uint32_t(j+1)));
                     // Epoch 1 is local to this scene-owned adapter. Exact
                     // metadata/asset/model revision changes also cold-start.
+                    if(strataSpatialBatchCalibration_)
+                        strataSpatialBatchCalibration_->setDynamicWorkloads(dev,strataSpatialBatchDynamicWorkloads_);
                     const auto measuredGate=[&](spatial::MortonSnapshotRoute route){
                         return !strataSpatialBatchMeasuredRouting_||
                             (strataSpatialBatchCalibration_&&strataSpatialBatchCalibration_->prefer(
