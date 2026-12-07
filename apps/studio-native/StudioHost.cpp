@@ -1240,6 +1240,7 @@ void StudioHost::tickAgentScreenshot() {
             fail("Start a play-test and show the Game viewport to capture its frame.");
             return;
         }
+        if(game_->markupActive()) {fail("Close MARKUP before requesting an agent Game screenshot.");return;}
         const auto& device=session_->agentScreenshotDevice();
         if (!gameShotDeadline_) {
             gameShotEpoch_=game_->runtimeEpoch();
@@ -1319,7 +1320,12 @@ void StudioHost::tickAgentScreenshot() {
     if (window) {
         windowShotDeadline_=platform_.now()+8;
         platform_.captureStudioWindow(std::move(capture));
-    } else if (game) game_->captureNextFrame(std::move(capture));
+    } else if (game) {
+        if(!game_->captureNextFrame(std::move(capture))) {
+            session_->finishAgentScreenshot("",0,0,"Game drawable capture is busy. Retry when the previous capture completes.");
+            agentShot_.reset();gameShotDeadline_=0;
+        }
+    }
     else if(scene){
         sceneShotDeadline_=platform_.now()+12;
         const auto document=session_->agentSceneDocument();
