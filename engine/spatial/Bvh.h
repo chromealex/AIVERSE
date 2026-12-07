@@ -64,10 +64,13 @@ private:
         nodes_[index].childCount=groups;
         return index;
     }
-    void queryNode(size_t i,const Bounds& b,std::vector<Id>& out)const{
+    template<class Visitor>
+    void visitNode(size_t i,const Bounds& b,Visitor& visitor)const{
         const auto& n=nodes_[i];if(!overlap(n.bounds,b))return;
-        if(!n.childCount){for(size_t j=n.begin;j<n.end;++j)if(overlap(entries_[j].bounds,b))out.push_back(entries_[j].id);}
-        else for(size_t c=0;c<n.childCount;++c)queryNode(n.children[c],b,out);
+        if(!n.childCount){
+            for(size_t j=n.begin;j<n.end;++j)
+                if(overlap(entries_[j].bounds,b))visitor(entries_[j].id);
+        }else for(size_t c=0;c<n.childCount;++c)visitNode(n.children[c],b,visitor);
     }
     void refreshNode(size_t i){
         auto& n=nodes_[i];
@@ -92,8 +95,25 @@ public:
         std::sort(next.positions_.begin(),next.positions_.end(),[](const auto& a,const auto& b){return a.first<b.first;});
         *this=std::move(next);
     }
+    // Allocation-free traversal: visitation order is tree-dependent, not
+    // stable-ID order. Only use for order-independent reductions or when the
+    // caller does its own ordering. No mutation during the visitor.
+    template<class Visitor>
+    void visitOverlapping(const Bounds& b,Visitor&& visitor)const{
+        validate(b);
+        if(!nodes_.empty())visitNode(0,b,visitor);
+    }
+    template<class Visitor>
+    void visitPoint(const Point& p,Visitor&& visitor)const{
+        visitOverlapping({p,p},visitor);
+    }
     void query(const Bounds& b,std::vector<Id>& out)const{
-        validate(b);out.clear();if(!nodes_.empty())queryNode(0,b,out);std::sort(out.begin(),out.end());
+        validate(b);out.clear();
+        if(!nodes_.empty()){
+            auto collect=[&](Id id){out.push_back(id);};
+            visitNode(0,b,collect);
+        }
+        std::sort(out.begin(),out.end());
     }
     void queryPoint(const Point& p,std::vector<Id>& out)const{query({p,p},out);}
     // Refit existing topology; input must contain exactly the original IDs.
