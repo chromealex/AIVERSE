@@ -20,6 +20,32 @@ SunVsmCasterDraw record(uint64_t instance,float x,bool stationary=true,uint64_t 
                                              {0,0,0},{.4f,1,.4f}));
     return d;
 }
+void morphActorBounds(){
+    const SunVsmWorldBounds base{{0,0,0},{1,1,1}};
+    const std::array<SunVsmWorldBounds,2> delta{{{{-1,0,0},{2,0,0}},{{0,1,0},{0,3,0}}}};
+    const float weights[]={-2.f,1.5f};
+    SunVsmWorldBounds box;
+    AIVERSE_TEST_CHECK(sunVsmMorphBox(base,delta,weights,box));
+    AIVERSE_TEST_CHECK(box.lo.x<=-4&&box.hi.x>=3&&box.lo.y<=1.5f&&box.hi.y>=5.5f);
+    const float invalid[]={std::numeric_limits<float>::infinity(),0};
+    AIVERSE_TEST_CHECK(!sunVsmMorphBox(base,delta,invalid,box));
+    Model m;m.vb={1};m.ib={2};m.morphTex={3};m.morphTexWidth=2048;
+    m.batching.autoLod=false;m.nodes.resize(1);m.nodes[0].mesh=0;
+    m.order={0};m.bindWorld.resize(1);m.meshes.resize(1);m.meshes[0].deformable=true;
+    m.materials.resize(1);m.materials[0].shading=ShadingModel::Pbr;
+    m.materials[0].alpha=AlphaMode::Opaque;
+    auto& p=m.meshes[0].primitives.emplace_back();
+    p.indexCount=3;p.vertexCount=3;p.morphTargets=1;p.morphDeltas.resize(18);
+    m.vertices.resize(3);m.indices={0,1,2};
+    for(size_t i=0;i<3;++i){m.vertices[i].pos={float(i),0,0};p.morphDeltas[i*6]=2.f;}
+    m.sunVsmSkinCatalog=captureSunVsmSkinCatalog(m);
+    AIVERSE_TEST_CHECK(bool(m.sunVsmSkinCatalog));
+    m.vertices.clear();m.indices.clear();p.morphDeltas.clear();
+    m.nodes[0].weights[0]=-2.f;
+    ModelDraw d;d.model=&m;d.persistentId=9;d.sunVsmSourceGeneration=1;
+    AIVERSE_TEST_CHECK(sunVsmCertifyActorDraw(d,box)&&box.lo.x<=-4&&box.hi.x>=-2);
+    m.morphTex={4};AIVERSE_TEST_CHECK(!sunVsmCertifySkinActorDraw(d,box));
+}
 void skinActorBounds(){
     Model m;m.vb={1};m.ib={2};m.batching.autoLod=false;
     m.nodes.resize(3);m.nodes[0].mesh=0;m.nodes[0].skin=0;
@@ -781,7 +807,7 @@ void run(){
 }
 }
 int main(){
-    try{skinActorBounds();actorCoverage();groundCoverage();rigidSurfaceIdentity();nativeTerrainLodSelection();nativeTerrainIdentity();run();}
+    try{morphActorBounds();skinActorBounds();actorCoverage();groundCoverage();rigidSurfaceIdentity();nativeTerrainLodSelection();nativeTerrainIdentity();run();}
     catch(const std::exception& e){std::fprintf(stderr,"Sun VSM caster roster: %s\n",e.what());return 1;}
     std::puts("Sun VSM exact caster roster, old/new invalidation and coverage refusal OK");return 0;
 }

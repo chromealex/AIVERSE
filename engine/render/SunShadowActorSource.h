@@ -91,14 +91,17 @@ inline bool sunVsmRigidActorDrawBounds(const ModelDraw& d,SunVsmWorldBounds& out
 // in the same model use their normal node transforms. One conservative
 // union of skinned model-space bounds is shared by the existing shader ABI.
 inline bool sunVsmCertifySkinActorDraw(ModelDraw& d,SunVsmWorldBounds& out){
-    if(!sunVsmActorMaterialGeometry(d,true)||!d.nodeWorld||d.baked||
+    if(!sunVsmActorMaterialGeometry(d,true)||d.baked||
        (d.flags&kDrawStatic)||d.sunVsmStaticCaster||d.staticCache)return false;
     const auto& m=*d.model;
     if(!m.sunVsmSkinCatalog||!m.sunVsmSkinCatalog->matches(m)||m.geometry||
        m.bspVisibility||m.hasPortableImageAlias()||m.geometryPoolPage||
-       d.nodeWorld->size()!=m.nodes.size()||
+       (d.nodeWorld&&d.nodeWorld->size()!=m.nodes.size())||
        (d.pose&&d.pose->size()!=m.nodes.size()))return false;
-    SunVsmEnvelopeBuilder skinned,world;
+    const auto& pose=d.nodeWorld?*d.nodeWorld:m.bindWorld;
+    if(pose.size()!=m.nodes.size())return false;
+    SunVsmEnvelopeBuilder animated,world;
+    std::vector<mat4> animationTransforms;
     for(size_t n=0;n<m.nodes.size();++n){
         const auto& node=m.nodes[n];
         if(node.mesh<0)continue;
@@ -107,18 +110,30 @@ inline bool sunVsmCertifySkinActorDraw(ModelDraw& d,SunVsmWorldBounds& out){
         const auto& mesh=m.meshes[mi];
         for(size_t pi=0;pi<mesh.primitives.size();++pi){
             const auto& p=mesh.primitives[pi];
-            if(p.morphTargets)return false;
+            const float* weights=d.pose?(*d.pose)[n].w:node.weights;
             if(node.skin>=0){
-                if(size_t(node.skin)>=m.skins.size()||p.jointPalette.empty())return false;
+                if(!d.nodeWorld||size_t(node.skin)>=m.skins.size()||p.jointPalette.empty())return false;
                 SunVsmWorldBounds bounds;
-                if(!sunVsmSkinPrimitiveBounds(m,mi,pi,m.skins[size_t(node.skin)],*d.nodeWorld,bounds)||
-                   !skinned.append(bounds))return false;
-            }else if(!p.jointPalette.empty()||mesh.deformable||
-                     !world.append({p.boundsMin,p.boundsMax},d.world*(*d.nodeWorld)[n]))return false;
+                if(!sunVsmSkinPrimitiveBounds(m,mi,pi,m.skins[size_t(node.skin)],pose,bounds,weights)||
+                   !animated.append(bounds))return false;
+                animationTransforms.push_back(d.world);
+            }else if(!p.jointPalette.empty())return false;
+            else if(p.morphTargets){
+                SunVsmWorldBounds bounds;
+                if(!sunVsmMorphPrimitiveBounds(m,mi,pi,weights,bounds)||
+                   !animated.append(bounds))return false;
+                animationTransforms.push_back(d.world*pose[n]);
+            }else if(!world.append({p.boundsMin,p.boundsMax},d.world*pose[n]))return false;
         }
     }
     SunVsmWorldBounds local;
-    if(!skinned.finish(local)||!world.append(local,d.world)||!world.finish(out))return false;
+    // Existing ModelDraw animation ABI has one shared local box. Its
+    // union may contain both model-space skin and node-local morph boxes.
+    // Prove the exact conservative box under EVERY actual transform.
+    if(!animated.finish(local)||animationTransforms.empty())return false;
+    for(const auto& transform:animationTransforms)
+        if(!world.append(local,transform))return false;
+    if(!world.finish(out))return false;
     d.sunVsmAnimationRevision=m.geometryRevision;
     d.sunVsmAnimationBoundsMin=local.lo;d.sunVsmAnimationBoundsMax=local.hi;
     return true;
