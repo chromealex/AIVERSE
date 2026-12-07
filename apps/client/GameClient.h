@@ -47,6 +47,7 @@
 #include "engine/markup/MarkupPerf.h"
 #include "engine/markup/MarkupUiCoverage.h"
 #include "engine/markup/MarkupReactiveCoverage.h"
+#include "engine/markup/MarkupPostExecution.h"
 #include "engine/livepatch/MaterialPatch.h"
 #include "engine/livepatch/TextureAuto.h"
 #include "engine/livepatch/ShaderGraphPatch.h"
@@ -249,11 +250,14 @@ public:
                                                        std::string& why);
     std::string livePatchMaterialContext(const markup::Annotation&,const markup::SceneContext*) const;
     void requestMarkupContext(std::uint64_t epoch) {
-        markupContextRequested_=true;markupContextEpoch_=epoch;markupContext_.reset();markupUiCoverage_.reset();markupReactiveCoverage_.reset();
+        markupContextRequested_=true;markupContextEpoch_=epoch;markupContext_.reset();markupUiCoverage_.reset();markupReactiveCoverage_.reset();markupPostExecution_.reset();
     }
     markup::OpaqueMetadataReadback::Ptr takeMarkupOpaqueCapture();
     std::shared_ptr<markup::ReactiveCoverage> takeMarkupReactiveCoverage() {
         return std::exchange(markupReactiveCoverage_,{});
+    }
+    std::optional<markup::PostExecution> takeMarkupPostExecution() {
+        return std::exchange(markupPostExecution_,{});
     }
     std::optional<markup::UiCoverage> takeMarkupUiCoverage() {
         auto value=std::move(markupUiCoverage_);markupUiCoverage_.reset();return value;
@@ -315,6 +319,7 @@ private:
     std::optional<markup::SceneContext> markupContext_;
     std::optional<markup::UiCoverage> markupUiCoverage_;
     std::shared_ptr<markup::ReactiveCoverage> markupReactiveCoverage_;
+    std::optional<markup::PostExecution> markupPostExecution_;
     void captureMarkupContext(const render::Camera& camera,std::uint64_t serial,float width,float height);
 #endif
     bool hostPaused_ = false;
