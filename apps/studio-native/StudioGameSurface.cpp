@@ -45,6 +45,7 @@ StudioGameSurface::StudioGameSurface(std::unique_ptr<gfx::Device> device):device
 }
 StudioGameSurface::~StudioGameSurface() {
     // HostedClient stops and drains by a real GPU idle/fence before device dies.
+    discardMarkupCapture();
     actor_.reset();
     host_.reset();
     lifetime_->retire();
@@ -60,7 +61,7 @@ void StudioGameSurface::start(const StudioGameLaunch& plan,const std::string& as
     host_->start(*device_,plan.project,assets,lifetime_->lease(),plan.map,plan.localSeat);
     if (plan.camera) { const auto& c=*plan.camera; host_->setStartCamera(c[0],c[1],c[2],c[3],c[4]); }
 }
-void StudioGameSurface::stop() { aiTraceReader_={};aiTraceRef_.clear();aiTraceEpoch_.clear();actor_.reset();matchObserved_=false;runtimeDebugEdited_=false;++runtimeEpoch_;worldProcessDiagnostics_.reset(); host_->suspendInput();host_->stop();host_->collectGpuRetirements();drainRetiredClients(); }
+void StudioGameSurface::stop() { discardMarkupCapture();aiTraceReader_={};aiTraceRef_.clear();aiTraceEpoch_.clear();actor_.reset();matchObserved_=false;runtimeDebugEdited_=false;++runtimeEpoch_;worldProcessDiagnostics_.reset(); host_->suspendInput();host_->stop();host_->collectGpuRetirements();drainRetiredClients(); }
 // Each GameClient's UiLayer owns the process-wide RmlUi instance, so two live clients corrupt it (a second
 // Rml::Shutdown at close faults). Studio stops outside a GPU frame, where the client gets no completion
 // fence and collectGpuRetirements never frees it: release it here after a real GPU idle instead.
@@ -70,9 +71,11 @@ void StudioGameSurface::drainRetiredClients() {
     catch (const std::exception& e) { std::fprintf(stderr,"[studio] hosted client retirement deferred: %s\n",e.what()); }
 }
 void StudioGameSurface::setDevice(const StudioGameDevice& profile) {
+    if(markupActive())throw std::runtime_error("Close MARKUP before changing the Game device");
     (void)profile.profile();suspend();profile_=profile;
 }
 void StudioGameSurface::setSimulationSpeed(double speed) {
+    if(markupActive())throw std::runtime_error("Close MARKUP before changing simulation speed");
     if (!(speed >= 0.25 && speed <= 16)) throw std::runtime_error("Game speed must be between 0.25 and 16");
     if (actor_ || !host_->setSpeed(speed)) throw std::runtime_error("Speed requires a local match");
 }
@@ -81,6 +84,7 @@ void StudioGameSurface::control(const std::string& action) {
         if (!actor_ && !host_->active()) throw std::runtime_error("Start a game before restarting");
         start(launch_,assets_);return;
     }
+    if(markupActive())throw std::runtime_error("Close MARKUP before controlling the game");
     if (actor_) {
         if (action=="pause" || action=="resume") actor_->pause(action=="pause");
         else if (action=="step" && actor_->paused()) actor_->step();
@@ -101,6 +105,7 @@ void StudioGameSurface::control(const std::string& action) {
     if (!ok) throw std::runtime_error("Control unavailable: use a loaded local match; Step requires editor Pause and a closed game menu");
 }
 void StudioGameSurface::suspend() {
+    pollMarkupCapture();
     if (actor_) {
         platform::Event lost{};lost.type=platform::EventType::FocusLost;
         actor_->event(lost);
@@ -109,6 +114,10 @@ void StudioGameSurface::suspend() {
     }
 }
 void StudioGameSurface::event(const platform::Event& event) {
+    if(markupActive()) {
+        if(event.type==platform::EventType::FocusLost)host_->suspendInput();
+        return;
+    }
     if (actor_) {
         auto local=event;
         local.x/=inputScale_;local.y/=inputScale_;
@@ -121,6 +130,7 @@ void StudioGameSurface::event(const platform::Event& event) {
     host_->event(event);
 }
 void StudioGameSurface::frame(int w,int h,float pw,float ph,double dt,bool focused) {
+    pollMarkupCapture();
     host_->collectGpuRetirements();
     if ((!actor_ && !host_->active()) || w<2 || h<2) return;
     const auto logical=profile_.size(pw,ph);
@@ -130,13 +140,15 @@ void StudioGameSurface::frame(int w,int h,float pw,float ph,double dt,bool focus
         catch(const std::exception& e) {error_=e.what();stop();}
         return;
     }
-    host_->place(0,0,inputScale_,focused);
+    host_->place(0,0,inputScale_,focused&&!markupActive());
     device_->beginFrame(w,h);
     try {
         // A loading step may not draw yet; initialize the actual drawable.
         gfx::PassDesc clear;device_->beginPass(clear);device_->endPass();
         host_->frame(std::clamp(dt,0.0,0.1),{}, {},w,h,logical.first,logical.second,profile_.profile().touch,profile_.insets());
+        scheduleMarkupCapture(w,h);
         device_->endFrame();
+        pollMarkupCapture();
         const bool match=host_->inMatch();
         if(match && !matchObserved_){
             if (!actor_ && launch_.startSpeed!=1) setSimulationSpeed(launch_.startSpeed);
@@ -164,7 +176,112 @@ Simulation* StudioGameSurface::liveSimulation() const {
 }
 bool StudioGameSurface::paused() const {return actor_?actor_->paused():host_->paused();}
 bool StudioGameSurface::canControl() const {return actor_ || host_->canControl();}
-bool StudioGameSurface::canStep() const {return actor_?actor_->paused():host_->canStep();}
+bool StudioGameSurface::canStep() const {return !markupActive()&&(actor_?actor_->paused():host_->canStep());}
+bool StudioGameSurface::captureNextFrame(gfx::Device::CaptureFn callback) {
+    if(markupActive()||!callback)return false;
+    auto ticket=captureSlot_.acquire();
+    if(!ticket)return false;
+    device_->captureNextFrame([ticket,callback=std::move(callback)](int w,int h,std::vector<std::uint8_t> rgba) mutable {
+        StudioCaptureSlot::Complete complete{ticket};
+        callback(w,h,std::move(rgba));
+    });
+    return true;
+}
+void StudioGameSurface::discardMarkupCapture() noexcept {
+    // Stop/restart is a runtime replacement; never resume a new authority.
+    markupGate_.runtimeReplaced();markupEpoch_=markupTick_=0;
+    markupReadback_.reset();markupFrame_.reset();markupDeadline_={};
+}
+bool StudioGameSurface::beginMarkupCapture() {
+    if(markupActive())return false;
+    markupCaptureError_.clear();
+    const auto* sim=liveSimulation();
+    if(actor_||!matchObserved_||!sim||!host_->canDebug()||captureSlot_.busy()) {
+        markupCaptureError_="MARKUP requires a loaded controllable local match and a free capture slot.";
+        return false;
+    }
+    // An in-game menu or other pause owner is not an editor pause.
+    if(host_->paused()&&!host_->canStep()) {
+        markupCaptureError_="Close the game menu before MARKUP.";return false;
+    }
+    markupEpoch_=runtimeEpoch_;markupTick_=sim->tick();
+    using A=markup::PauseGate::Action;
+    const auto action=markupGate_.enter(markupEpoch_,true,host_->paused());
+    if(action==A::Rejected){discardMarkupCapture();return false;}
+    if(action==A::Pause) {
+        // HostedClient::setPaused is synchronous; no pending async authority.
+        if(!host_->setPaused(true)||!host_->paused()) {
+            (void)markupGate_.pauseRejected(markupEpoch_);discardMarkupCapture();
+            markupCaptureError_="Game pause refused.";return false;
+        }
+        if(markupGate_.pauseConfirmed(markupEpoch_,true)!=A::Capture) {
+            markupCaptureError_="Game pause acknowledgement refused.";
+            (void)endMarkupCapture();return false;
+        }
+    }
+    host_->suspendInput();
+    markupDeadline_=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+    return true;
+}
+bool StudioGameSurface::endMarkupCapture() {
+    if(!markupActive())return true;
+    markupFrame_.reset();markupReadback_.reset();
+    if(markupEpoch_!=runtimeEpoch_||!liveSimulation()||!host_->canControl()) {
+        discardMarkupCapture();return true;
+    }
+    using A=markup::PauseGate::Action;using P=markup::PauseGate::Phase;
+    const auto action=markupGate_.phase()==P::AwaitResume?A::Resume:markupGate_.leave(markupEpoch_,host_->paused());
+    if(action==A::Rejected)return false;
+    if(action==A::Resume) {
+        if(host_->paused()&&!host_->setPaused(false)) {
+            markupCaptureError_="Resume refused by the game owner; close or stop the session.";return false;
+        }
+        if(!markupGate_.resumeConfirmed(markupEpoch_,host_->paused()))return false;
+    }
+    host_->suspendInput();discardMarkupCapture();return true;
+}
+void StudioGameSurface::pollMarkupCapture() {
+    if(!markupActive())return;
+    using P=markup::PauseGate::Phase;
+    if(markupGate_.phase()==P::AwaitResume)return; // explicit end retry, not automatic resume loop
+    const auto* sim=liveSimulation();
+    if(markupEpoch_!=runtimeEpoch_||!sim||!host_->canDebug()||!host_->paused()||sim->tick()!=markupTick_) {
+        markupCaptureError_="Runtime or paused tick changed; MARKUP capture cancelled.";
+        (void)endMarkupCapture();return;
+    }
+    if(markupGate_.phase()!=P::AwaitFrame)return;
+    if(markupReadback_&&markupReadback_->ready()) {
+        auto frame=markupReadback_->take(markupEpoch_,markupTick_,true);
+        markupReadback_.reset();
+        if(frame&&markupGate_.frameReady(frame->key,true)) {
+            markupFrame_=std::move(*frame);return;
+        }
+        markupCaptureError_="Tagged Game readback failed or did not match the requested frame.";
+        (void)endMarkupCapture();return;
+    }
+    if(std::chrono::steady_clock::now()>=markupDeadline_) {
+        markupCaptureError_="Game MARKUP capture timed out.";
+        (void)endMarkupCapture();
+    }
+}
+void StudioGameSurface::scheduleMarkupCapture(int w,int h) {
+    if(markupGate_.phase()!=markup::PauseGate::Phase::AwaitFrame||markupReadback_)return;
+    const auto* sim=liveSimulation();
+    if(markupEpoch_!=runtimeEpoch_||!sim||!host_->canDebug()||!host_->paused()||sim->tick()!=markupTick_)return;
+    const markup::FrameKey key{markupEpoch_,device_->frameSerial(),std::uint32_t(w),std::uint32_t(h)};
+    if(!StudioMarkupFrame::validKey(key)||!device_->gpuHealthy()) {
+        markupCaptureError_="Game device has no eligible tagged capture frame.";
+        (void)endMarkupCapture();return;
+    }
+    auto ticket=captureSlot_.acquire();
+    if(!ticket)return; // watchdog handles an unexpectedly occupied device slot
+    auto readback=std::make_shared<StudioMarkupReadback>(key,markupTick_);
+    markupReadback_=readback;
+    device_->captureNextFrameTagged([ticket,readback](std::uint64_t serial,int width,int height,std::vector<std::uint8_t> rgba) {
+        StudioCaptureSlot::Complete complete{ticket};
+        readback->finish(serial,width,height,std::move(rgba));
+    });
+}
 std::shared_ptr<const world::NaturePresentationFrame> StudioGameSurface::natureFrame(float x,float z,float radius) {
     const auto* sim=canControl()?liveSimulation():nullptr;
     if(!sim||sim->tick()==0)return {};
@@ -182,6 +299,7 @@ std::shared_ptr<const world::NaturePresentationFrame> StudioGameSurface::natureF
     return frame;
 }
 Json StudioGameSurface::physisFieldEdit(const editor::Workspace& ws,const Json& request,bool apply) {
+    if(apply&&markupActive())throw std::runtime_error("Close MARKUP before editing live fields");
     // Field edits intentionally accept authored changes since launch, on the same map only.
     auto* sim=canControl() && launchedMapCurrent() && launch_.project==ws.project.dir &&
         launch_.sourceMap==ws.map.path ? liveSimulation():nullptr;
@@ -410,7 +528,7 @@ std::function<Json(uint64_t)> StudioGameSurface::buildingModuleReader(){
     return sim?sim->openDiagnosticSource("building.modules"):std::function<Json(uint64_t)>{};
 }
 bool StudioGameSurface::canReview(const editor::Workspace& ws) const {
-    if(!studioPlaySourceMatches(launch_,ws))return false;
+    if(markupActive()||!studioPlaySourceMatches(launch_,ws))return false;
     if(actor_)return launch_.actorSession && actor_->paused() && ws.map.data.worldSpace &&
         actor_->localPlayerSlot()!=0 && actor_->localPlayerSlot()<=ws.map.data.extra["spawns"].size();
     return host_->canStep() && host_->currentMapIndex()==launch_.map;
@@ -600,6 +718,7 @@ Json StudioGameSurface::inspect(const std::string& epoch,const std::string& ref,
     auto* sim=liveSimulation();
     Json out=inspector_.inspect(sim,std::to_string(runtimeEpoch_),epoch,ref);
     if(!traceAction.empty()){
+        if(markupActive()&&traceAction!="status")throw std::runtime_error("Close MARKUP before changing AI trace state");
         if(traceAction!="start"&&traceAction!="status"&&traceAction!="stop"&&traceAction!="break"&&
            traceAction!="continue"&&traceAction!="step")
             throw std::runtime_error("Invalid AI trace action");
