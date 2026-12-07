@@ -41,6 +41,7 @@ public:
     bool gpuHealthy() const override{return healthy;}
     bool supportsCompute() const override{return true;}
     std::uint64_t frameSerial() const override{return currentFrame;}
+    std::uint64_t gpuSubmissionFence() const override{return inFrame?currentFrame:0;}
 
     gfx::BufferHandle createBuffer(const gfx::BufferDesc& d) override {
         if(!d.size)return {};
@@ -196,6 +197,47 @@ void completePendingBatch() {
     const auto stats=retirement.stats();
     require(stats.completedResources==2 && stats.completedBatches==1,
             "multi-actor retirement stats wrong");
+}
+
+void shadowStreamCertificate() {
+    FakeMetal dev;Fixture fixture;
+    auto& model=fixture.model;
+    model.geometryRevision=1;
+    model.nodes.resize(1);model.nodes[0].mesh=0;
+    auto& prim=model.meshes[0].primitives[0];
+    prim.boundsMin={0,0,0};prim.boundsMax={1,0,0};
+    auto first=createActor(dev,fixture);auto second=createActor(dev,fixture);
+    FaceFrame face{};face.values[static_cast<size_t>(Channel::JawOpen)]=.5f;
+    dev.beginFrame(16,16);
+    require(first->dispatch(face,fixture.mapping)&&second->dispatch(face,fixture.mapping),"shadow stream dispatch");
+    render::ModelDraw a,b;a.model=b.model=&model;
+    require(first->attach(a)&&second->attach(b),"shadow stream attach");
+    require(a.sunVsmSourceGeneration&&b.sunVsmSourceGeneration&&a.sunVsmSourceGeneration!=b.sunVsmSourceGeneration&&
+        a.sunVsmVertexStreamRevision==dev.currentFrame&&a.sunVsmVertexStreamLocalOffset>=.001f,
+        "missing exact actor stream certificate");
+    const auto generation=a.sunVsmSourceGeneration,revision=a.sunVsmVertexStreamRevision;
+    render::float3 lo{},hi{};
+    require(first->sharedAsset()->positionEnvelope(lo,hi)&&lo.x<=0&&hi.x>=1&&lo.y<=0&&hi.y>=0,
+        "immutable morph interval missing");
+    dev.endFrame();
+    dev.beginFrame(16,16);
+    render::ModelDraw stale;stale.model=&model;
+    require(!first->attach(stale),"stale actor stream accepted");
+    require(first->dispatch(face,fixture.mapping),"next stream dispatch");
+    render::ModelDraw next;next.model=&model;
+    require(first->attach(next)&&next.sunVsmSourceGeneration==generation&&next.sunVsmVertexStreamRevision!=revision,
+        "stream revision did not advance");
+    ++model.geometryRevision;
+    render::ModelDraw edited;edited.model=&model;
+    require(first->attach(edited)&&!edited.sunVsmVertexStreamRevision,"stale model certificate reused");
+    dev.endFrame();
+    require(first->shutdownAfterIdle()&&second->shutdownAfterIdle(),"shadow stream cleanup");
+    model.nodes[0].skin=0;
+    auto skinned=createActor(dev,fixture);
+    dev.beginFrame(16,16);require(skinned->dispatch(face,fixture.mapping),"skinned stream dispatch");
+    render::ModelDraw draw;draw.model=&model;
+    require(skinned->attach(draw)&&!draw.sunVsmVertexStreamRevision,"pre-skin stream falsely certified");
+    dev.endFrame();require(skinned->shutdownAfterIdle(),"skinned stream cleanup");
 }
 
 void sharedImmutableGpuAsset() {
@@ -357,6 +399,7 @@ int main() {
     try {
         completePendingBatch();
         sharedImmutableGpuAsset();
+        shadowStreamCertificate();
         manyActorStress();
         failedTokenAndRecovery();
         unsupportedMarkersAndWrongDevice();

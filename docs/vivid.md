@@ -2196,3 +2196,7 @@ Textured headRecipe presets use the editable eye graph. Shared VividHead eye UVs
 ### Portrait refinement
 
 VividHead materials Eyes and Brows support eyes.lidShadow and brows.fibreDetail in [0,1], both defaulting to zero. The first attenuates diffuse colour beneath a UV-space lid arch before optical highlights. The second uses coverage and texture brightness together so alpha-only and coloured brow cards both retain detail. Other imports keep their original look. Hair generation staggers roots, varies tip taper and overlaps locks at an off-centre part. Regenerate both libraries together. The existing texture layout and joint semantics remain unchanged.
+
+## VSM integration — Stage 44.5e1 (lighting integration branch)
+
+GpuMorphSharedAsset retains a conservative all-weights position interval derived from the exact immutable sparse CSR upload. GpuActorStream automatically fills the existing VSM vertex-stream certificate for final node-local morph-only output, with unique actor publication generation, matching model geometry revision and current successful submission fence/frame. No GPU readback, second deformation solver or change to ordinary attachment. Pre-skin streams, pooled geometry and unsupported source routes are not certified. Full scene VSM activation and native depth/colour parity remain pending; tests NOT RUN. See [stage handoff](agent-handoffs/virtual-sun-shadow-maps-stage-44-5e1.md).

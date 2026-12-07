@@ -2,10 +2,53 @@
 #include "VividComputePipeline.h"
 
 #include <algorithm>
+#include <atomic>
+#include <cmath>
+#include "engine/render/SunShadowProjection.h"
 #include <limits>
 #include <utility>
 
 namespace aiverse::vivid {
+namespace {
+// No pointer/address or recycled GPU handle is used as a lifetime ID.
+uint64_t nextShadowSourceGeneration() noexcept {
+    static std::atomic<uint64_t> next{1};
+    auto id=next.load(std::memory_order_relaxed);
+    while(id!=std::numeric_limits<uint64_t>::max()){
+        if(next.compare_exchange_weak(id,id+1,std::memory_order_relaxed))return id;
+    }
+    return 0;
+}
+// The current VSM predeformed path accepts final node-local streams, not
+// VIVID output followed by shader skinning. Cover every original primitive
+// with the entire immutable output envelope; intentionally conservative for
+// multi-primitive assets. No dependency on retained CPU Model vertices.
+bool shadowStreamOffset(const render::Model& model,const GpuMorphSharedAsset& asset,float& out) noexcept {
+    out=0;
+    if(!model.geometryRevision||model.nodes.empty()||model.geometry||model.bspVisibility||
+       model.hasPortableImageAlias()||model.geometryPoolPage||model.gpuBaseVertex||model.gpuFirstIndex)return false;
+    render::float3 lo{},hi{};
+    if(!asset.positionEnvelope(lo,hi)||!render::SunVsmWorldBounds{lo,hi}.valid())return false;
+    double margin=0.;size_t primitives=0;
+    for(const auto& node:model.nodes){
+        if(node.mesh<0)continue;
+        if(node.skin>=0||size_t(node.mesh)>=model.meshes.size())return false;
+        for(const auto& p:model.meshes[size_t(node.mesh)].primitives){
+            if(!p.indexCount)continue;
+            if(!p.jointPalette.empty()||!p.vertexCount||
+               uint64_t(p.firstVertex)+p.vertexCount>asset.vertexCount()||
+               !render::SunVsmWorldBounds{p.boundsMin,p.boundsMax}.valid())return false;
+            margin=std::max({margin,double(p.boundsMin.x)-lo.x,double(p.boundsMin.y)-lo.y,
+                double(p.boundsMin.z)-lo.z,double(hi.x)-p.boundsMax.x,double(hi.y)-p.boundsMax.y,
+                double(hi.z)-p.boundsMax.z});
+            ++primitives;
+        }
+    }
+    if(!primitives||margin>=render::kSunVsmFiniteWorldLimit)return false;
+    out=std::nextafter(float(margin+.001),std::numeric_limits<float>::infinity());
+    return std::isfinite(out)&&out<=render::kSunVsmFiniteWorldLimit;
+}
+}
 
 bool GpuActorStream::initialize(gfx::Device& device,
                                 const render::Model& model,
@@ -98,6 +141,9 @@ bool GpuActorStream::initializeShared(gfx::Device& device,
     model_=&model;
     shared_=std::move(asset);
     weights_=std::move(actorWeights);
+    shadowEnvelopeReady_=shadowStreamOffset(model,*shared_,shadowLocalOffset_);
+    shadowGeometryRevision_=model.geometryRevision;
+    shadowSourceGeneration_=shadowEnvelopeReady_?nextShadowSourceGeneration():0;
     lastAttemptedFrame_=lastCompletedFrame_=lastEncodedFence_=0;
     return true;
 }
@@ -179,6 +225,19 @@ bool GpuActorStream::attach(render::ModelDraw& draw) const noexcept {
         return false;
     draw.vertexOverride=packedOutput_;
     draw.vertexOverrideCount=static_cast<std::uint32_t>(vertexCount());
+    // Existing callers need no extra VSM field wiring. Never overwrite an
+    // explicit host certificate; only advertise our own proof when the
+    // actual successful stream belongs to this exact submission and model.
+    if(shadowEnvelopeReady_&&shadowSourceGeneration_&&lastEncodedFence_&&
+       lastEncodedFence_==device_->gpuSubmissionFence()&&device_->gpuHealthy()&&
+       model_->geometryRevision==shadowGeometryRevision_&&
+       !draw.sunVsmSourceGeneration&&!draw.sunVsmVertexStreamRevision&&
+       !draw.sunVsmStaticCaster&&!draw.staticCache&&!draw.useVertexParameters&&
+       draw.maxVertexOffsetMetres==0){
+        draw.sunVsmSourceGeneration=shadowSourceGeneration_;
+        draw.sunVsmVertexStreamRevision=lastCompletedFrame_;
+        draw.sunVsmVertexStreamLocalOffset=shadowLocalOffset_;
+    }
     return true;
 }
 
@@ -208,6 +267,7 @@ void GpuActorStream::releaseAfterGpuCompletion() noexcept {
     device_=nullptr;
     model_=nullptr;
     weights_.clear();
+    shadowEnvelopeReady_=false;shadowSourceGeneration_=shadowGeometryRevision_=0;shadowLocalOffset_=0;
     lastAttemptedFrame_=lastCompletedFrame_=lastEncodedFence_=0;
     error_.clear();
 }

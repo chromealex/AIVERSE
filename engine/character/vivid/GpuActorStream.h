@@ -84,6 +84,10 @@ private:
     std::uint64_t lastAttemptedFrame_ = 0;
     std::uint64_t lastCompletedFrame_ = 0; // both compute dispatches encoded
     std::uint64_t lastEncodedFence_ = 0;
+    // Optional VSM provenance belongs to this exact actor publication.
+    std::uint64_t shadowSourceGeneration_=0,shadowGeometryRevision_=0;
+    float shadowLocalOffset_=0;
+    bool shadowEnvelopeReady_=false;
     std::string error_;
 };
 
