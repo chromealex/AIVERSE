@@ -3945,7 +3945,7 @@
           "title": "MARKUP: InputFlow и изоляция ввода",
           "titleEn": "MARKUP: InputFlow and input ownership",
           "text": "Перенос горячих клавиш и жестов MARKUP на общие контексты InputFlow, переназначение и отмена при потере фокуса.",
-          "textEn": "Standalone shortcuts migrated in source; native frame-bound annotation gesture admission is in progress, then HTML5 panel gestures and verification."
+          "textEn": "Standalone shortcuts and frame-bound drawing migrated in source; HTML5 native-owned panel gestures and verification in progress."
         },
         {
           "id": "markup-studio-agent-review",
