@@ -8,3 +8,7 @@ Base 466bbd7bf0fe588d9d35eb63d0cc07d2167d19e2. Existing main diagnostic commit 4
 - Sanitized O3 never ran: GCC 13 emits maybe-uninitialized in libstdc++ std_function.h under the sanitizer build; -Werror blocks compilation.
 - ae71a8fb20b1ab24b0159b20ddef4d0417b21b6f adds -Wno-error=maybe-uninitialized to the diagnostic sanitizer matrix entry only. Warnings remain visible; normal Release and production flags remain unchanged. New CI result pending; this is not a fix for the runtime abort.
 - Next: inspect ASan/UBSan result, isolate the failed invariant and examine FP contraction and initialization before proposing a narrowly scoped production fix; verify unmodified O3 on native ARM64 and full CI. Do not merge or close #340 yet.
+
+## Stage 3 — optimized backtrace capture
+
+Commit 45d3c076a35e0ec1f45b320c5505958422a75000 adds a separate native ARM64 debug-original-O3 matrix entry (-O3 -g -fno-crossjumping, original assertion). These flags match the reporter's failing debug experiment. On a failed repeat, rerun the exact CTest executable and arguments under GDB, respecting the CTest working directory, with a 30-frame backtrace and ASLR enabled. The failing CTest step remains failed. The baseline O3, O2, no-contract and sanitizer variants are retained; no production or test source changes. Debugger rerun may perturb reproduction and optimized source attribution may be ambiguous. New run not yet validated. Next: compare actual backtrace and sanitizer evidence; do not infer a production fix solely from disabling contraction.
