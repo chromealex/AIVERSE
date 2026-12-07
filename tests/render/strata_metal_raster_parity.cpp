@@ -50,6 +50,7 @@ struct Fixture {
     std::string failure;
     std::array<std::vector<uint8_t>,4> captures{};
     std::array<bool,4> received{};
+    std::array<bool,4> statusReceived{};
     std::array<uint32_t,4> shadowDraws{};
     std::array<uint32_t,4> opaqueDraws{};
     std::array<uint32_t,4> modelSubmissions{};
@@ -274,6 +275,10 @@ struct Fixture {
         if (failed) return;
         for (bool got : received)
             if (!got) { fail("missing real GPU screenshot"); return; }
+        if(requireIcb&&(!statusReceived[size_t(Mode::Fine)]||
+                       !statusReceived[size_t(Mode::Coarse)])){
+            fail("missing actual GPU ICB selection/fallback status");return;
+        }
         const auto& empty = captures[size_t(Mode::Empty)];
         const auto& legacy = captures[size_t(Mode::Legacy)];
         const auto& a = captures[size_t(Mode::Fine)];
@@ -317,7 +322,7 @@ struct Fixture {
                 return;
             }
         std::puts("[strata-raster] PASS: real Renderer3D legacy vs fine/coarse source-page pixel parity");
-        if(requireIcb)std::puts("[strata-raster] PASS: Metal ICB PBR selection/fallback through Renderer3D");
+        if(requireIcb)std::puts("[strata-raster] PASS: Metal ICB PBR selection and GPU-confirmed original fallback through Renderer3D");
         else std::puts("[strata-raster] PASS: sun shadow and main passes submitted through same renderer");
         std::puts("[strata-raster] PASS: exclusive one-ModelDraw-per-frame, no second GPU geometry pool");
     }
@@ -329,6 +334,7 @@ struct Fixture {
         if (frame > 43) {
             bool all = true;
             for (bool got : received) all = all && got;
+            if(requireIcb)all=all&&statusReceived[size_t(Mode::Fine)]&&statusReceived[size_t(Mode::Coarse)];
             if (all) { verify(); platform::requestQuit(); }
             return;
         }
@@ -397,6 +403,21 @@ struct Fixture {
         if (frame == 37) capture(d,Mode::Coarse);
         if (!renderer.modelError().empty()) fail(renderer.modelError());
         d.endPass();
+        // Metal blits are forbidden inside the graphics pass. Sample the
+        // same frames used for the image A/B, and wait for both callbacks.
+        if(requireIcb&&(frame==26||frame==37)){
+            using Status=strata::StrataMetalIcbProbe::ExecutionStatus;
+            const auto idx=size_t(mode);
+            const auto expected=mode==Mode::Fine?Status::Selected:Status::OriginalFallback;
+            if(!icbProbe.requestExecutionStatus(d,[this,idx,expected](Status actual){
+                if(actual!=expected){fail("PBR ICB GPU status disagrees with expected selection/overflow");return;}
+                statusReceived[idx]=true;
+                std::printf("[strata-raster] GPU ICB status=%s\n",
+                    actual==Status::Selected?"selected":"original-fallback");
+            })||icbProbe.requestExecutionStatus(d,[](Status){})){
+                fail("PBR ICB status readback admission/duplicate guard");return;
+            }
+        }
     }
 
     void shutdown() {

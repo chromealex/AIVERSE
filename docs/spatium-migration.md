@@ -88,3 +88,7 @@ Each migrated consumer requires old/new ordered-result parity (not merely equal 
 ## Stage 22–23C — STRATA diagnostic owner and measured route
 
 The owner-backed STRATA snapshot, three independent completed-fence slots, exact ordinal deltas, stable domain, owned checked uploads and diagnostic legacy fallback are implemented in source. The existing spatial performance router shares provenance and improvement predicates with the STRATA maintenance-route policy, but the latter keeps CPU encode and GPU scope durations separate and uses their sum only as an explicitly diagnostic cost proxy. Do not publish it as a nonoverlapping critical-path sample. Native RHI device classification excludes CPU/software, virtual and unknown adapters from physical calibration; native Metal simulator is not admitted. Device type is driver-reported, not a hardware attestation. Production Renderer3D routing, native parity, actual GPU measurements and merged-tree gates remain pending. See `docs/agent-handoffs/spatium-stage23c-physical-telemetry.md`.
+
+## Stage 29D — Metal PBR acceptance status (in progress)
+
+The explicit single-item Renderer3D ICB probe remains experimental. The strict PBR fixture must pair pixel parity with actual GPU argument status for the selected and overflow-to-original capture frames. Readback is a post-pass diagnostic only; it cannot grant production admission or trigger a second draw. Native physical Metal execution and calibrated cost remain required before widening routing. See `docs/agent-handoffs/spatium-stage29d-metal-pbr-status.md`.

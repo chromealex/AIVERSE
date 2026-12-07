@@ -3,6 +3,10 @@
 #include "StrataMetalIcbInstanceRows.h"
 #include "StrataVulkanIndirectContract.h"
 #include "StrataSpatialParity.h"
+#include <cstring>
+#include <functional>
+#include <utility>
+#include <vector>
 
 namespace aiverse::render::strata {
 
@@ -12,6 +16,9 @@ namespace aiverse::render::strata {
 // One probe per frame; three retained slots; one-shot execution.
 class StrataMetalIcbProbe {
 public:
+    enum class ExecutionStatus { Selected, OriginalFallback, Invalid };
+    using StatusCallback=std::function<void(ExecutionStatus)>;
+
     StrataMetalIcbProbe()=default;
     StrataMetalIcbProbe(const StrataMetalIcbProbe&)=delete;
     StrataMetalIcbProbe& operator=(const StrataMetalIcbProbe&)=delete;
@@ -41,6 +48,7 @@ public:
         device_=&d;lastFrame_=frame;active_=nullptr;
         // Reserve before any writes/encode; partial failure remains leased.
         slot.fence=fence;slot.token=0;slot.consumed=false;
+        slot.executed=false;slot.statusRequested=false;
         if(!allocate(d,slot))return false;
         const MetalIcbArgumentParams params{selection.capacity,count,binding.firstIndex,binding.indexCount,
             contract.originalFirstIndex,contract.originalIndexCount,uint32_t(contract.pooledBaseVertex),
@@ -85,7 +93,26 @@ public:
         active_->consumed=true;
         struct Binding {gfx::Device& d;~Binding(){d.setGpuIcbUniformBinding(false);}} binding{d};
         d.setGpuIcbUniformBinding(true);
-        return d.executeGpuEncodedIndexedIcb(active_->token)&&d.gpuHealthy();
+        active_->executed=d.executeGpuEncodedIndexedIcb(active_->token)&&d.gpuHealthy();
+        return active_->executed;
+    }
+
+    // Explicit diagnostic readback only, after the graphics pass closes.
+    // Never use this asynchronous result to admit or replay a draw. No
+    // command buffer or slot pointer escapes; the backend owns the copy.
+    bool requestExecutionStatus(gfx::Device& d,StatusCallback callback){
+        if(device_!=&d||!active_||!callback||!d.gpuHealthy()||
+           !active_->executed||active_->statusRequested||
+           active_->frame!=d.frameSerial()||active_->fence!=d.gpuSubmissionFence())return false;
+        const bool accepted=d.readBufferAsync(active_->status,sizeof(uint32_t),
+            [callback=std::move(callback)](std::vector<uint8_t> bytes){
+                uint32_t status=UINT32_MAX;
+                if(bytes.size()==sizeof(status))std::memcpy(&status,bytes.data(),sizeof(status));
+                callback(status==0?ExecutionStatus::Selected:
+                    status==1?ExecutionStatus::OriginalFallback:ExecutionStatus::Invalid);
+            });
+        if(accepted)active_->statusRequested=true;
+        return accepted;
     }
 
     bool shutdown(gfx::Device& d){
@@ -103,7 +130,8 @@ public:
 private:
     struct Slot{
         gfx::BufferHandle commands{},status{},metadata{};
-        uint64_t frame=0,fence=0;uint32_t token=0;bool consumed=false;
+        uint64_t frame=0,fence=0;uint32_t token=0;
+        bool consumed=false,executed=false,statusRequested=false;
         const GpuMetadataScene* owner=nullptr;const Model* model=nullptr;const ModelAsset* asset=nullptr;
         std::string key;
         VulkanIndirectContract contract{};
