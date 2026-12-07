@@ -113,9 +113,11 @@ public:
             size_t(maintenance.inverseBytes),size_t(count)*4,size_t(maintenance.flagBytes)};
         for(size_t i=0;i<handleCount;++i)
             if(!spatial::gpu_query_detail::bufferFits(d,handles[i],bytes[i]))return false;
+        // Pin device identity even if a later pipeline initialization fails.
+        owner_=&d;
         if(!build_.initialize(d)||!query_.initialize(d)||!mask_.initialize(d)||
            (persistent&&!maintenance_.initialize(d)))return false;
-        owner_=&d;lastFence_=d.gpuSubmissionFence();
+        lastFence_=d.gpuSubmissionFence();
         // Invalidate before any encoding: failed mutation/query cannot be
         // published. Keep the prior fence even on partial failure.
         warm_=false;
