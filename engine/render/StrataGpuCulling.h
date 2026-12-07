@@ -206,6 +206,9 @@ public:
     bool dispatchSpatialDiagnostic(gfx::Device& dev,gfx::BufferHandle metadata,
         const std::vector<GpuSceneInstance>& instances,const GpuPassConfig& config,
         const SpatialDiagnosticInput& input,GpuSelectionSubmission& out);
+    // Reset retained acceleration validity after owner/device invalidation.
+    // Does not retire the prior GPU fence or authorize buffer reuse.
+    void invalidateSpatialDiagnostic(){spatialPrefilter_.invalidate();}
     // Explicit Metal/Vulkan shadow frontier, not a main raster selection.
     // Always disables frustum culling/temporal hysteresis and uses checked
     // uploads in a dedicated current-fence slot. One rigid primitive only.
