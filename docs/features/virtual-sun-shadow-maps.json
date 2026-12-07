@@ -125,6 +125,8 @@
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-44-5f10e2l.md",
     "engine/render/TerraWeaveHorizonScene.h",
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-44-5f10e2m.md",
+    "engine/render/TerraWeaveHorizonVsmCoverage.h",
+    "docs/agent-handoffs/virtual-sun-shadow-maps-stage-44-5f10e2n.md",
     "engine/render/Animation.cpp",
     "engine/render/Model.h",
     "engine/render/Model.cpp",

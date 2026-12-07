@@ -1,0 +1,61 @@
+#pragma once
+#include "engine/render/SunShadowProjection.h"
+#include <array>
+#include <span>
+#include <vector>
+
+namespace aiverse::terraweave {
+// Explicit host-authored partition of possible Horizon caster geometry.
+// IDs identify disjoint owner groups, NOT camera-selected bake cells.
+// Bounds include every possible caster of each group (including padding).
+struct HorizonVsmCoverageCell {
+    uint64_t id=0;
+    std::array<int64_t,3> loCm{},hiCm{};
+};
+inline bool horizonVsmRebase(const HorizonVsmCoverageCell& cell,
+        const std::array<int64_t,3>& origin,render::SunVsmWorldBounds& out){
+    constexpr int64_t limit=1000000000000LL;
+    float lo[3],hi[3];
+    for(size_t i=0;i<3;++i){
+        if(cell.loCm[i]<-limit||cell.hiCm[i]>limit||
+           cell.loCm[i]>cell.hiCm[i]||origin[i]<-limit||origin[i]>limit)return false;
+        const double a=double(cell.loCm[i]-origin[i])*.01;
+        const double b=double(cell.hiCm[i]-origin[i])*.01;
+        if(a < -render::kSunVsmFiniteWorldLimit||b > render::kSunVsmFiniteWorldLimit)return false;
+        lo[i]=std::nextafter(float(a),-std::numeric_limits<float>::infinity());
+        hi[i]=std::nextafter(float(b),std::numeric_limits<float>::infinity());
+    }
+    const render::SunVsmWorldBounds next{{lo[0],lo[1],lo[2]},{hi[0],hi[1],hi[2]}};
+    if(!next.valid())return false;
+    out=next;return true;
+}
+struct HorizonVsmCoverage {
+    uint64_t sourceRevision=0;
+    std::vector<HorizonVsmCoverageCell> cells;
+    // The host explicitly attests completeness and disjoint near/far
+    // ownership. No inference from loaded chunks or overlapping AABBs.
+    bool complete=false,disjointNearForest=false;
+    bool plan(uint64_t revision,const std::array<int64_t,3>& origin,
+            std::span<const uint64_t> represented,
+            render::SunVsmEnvelopeBuilder& envelope,
+            std::vector<render::SunVsmWorldBounds>& omitted)const{
+        if(!complete||!disjointNearForest||!revision||sourceRevision!=revision||
+           cells.empty()||cells.size()>256||represented.size()>cells.size()||
+           !std::is_sorted(represented.begin(),represented.end())||
+           std::adjacent_find(represented.begin(),represented.end())!=represented.end())
+            return envelope.reject();
+        std::vector<render::SunVsmWorldBounds> next;
+        uint64_t previous=0;size_t matched=0;
+        for(const auto& cell:cells){
+            render::SunVsmWorldBounds box;
+            if(cell.id<=previous||!horizonVsmRebase(cell,origin,box)||!envelope.append(box))
+                return envelope.reject();
+            previous=cell.id;
+            if(std::binary_search(represented.begin(),represented.end(),cell.id))++matched;
+            else next.push_back(box);
+        }
+        if(matched!=represented.size())return envelope.reject();
+        omitted.swap(next);return true;
+    }
+};
+} // namespace aiverse::terraweave

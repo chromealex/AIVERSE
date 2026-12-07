@@ -14,6 +14,7 @@
 #include "engine/world/TerraWeaveHorizonArchive.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/render/SunShadowRigidPose.h"
+#include "engine/render/TerraWeaveHorizonVsmCoverage.h"
 #include "engine/world/AsyncChunkStream.h"
 #include "engine/render/TerraWeaveForestAdapter.h"
 #include <atomic>
@@ -726,6 +727,7 @@ public:
     // Resident-only proof: never interpret a camera-selected region as
     // the complete authored world. A host must separately certify coverage
     // and absence of duplicate near-forest casters.
+    uint64_t sunVsmCoverageSourceRevision()const noexcept{return sourceRevision_;}
     bool sunVsmResidentCasterBounds(ForestRenderOriginCm origin,
             render::SunVsmWorldBounds& out) const {
         if(!lumaForestCasterReady()||!activeBake_||!activeCell_||!requestedCell_||

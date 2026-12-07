@@ -377,6 +377,26 @@ int main() {
     AIVERSE_TEST_CHECK(guardedRestored.nearWeldSlopeFallback);
     AIVERSE_TEST_CHECK(guardedRestored.nearSeamSamples.empty());
 
+    // Absolute centimetre coordinates stay exact across large origin shifts.
+    {
+        HorizonVsmCoverage coverage;coverage.sourceRevision=7;
+        coverage.complete=coverage.disjointNearForest=true;
+        coverage.cells={{1,{100000000,0,100000000},{100000100,100,100000100}},
+                        {2,{100000200,0,100000200},{100000300,100,100000300}}};
+        const std::array<int64_t,3> origin{100000000,0,100000000};
+        const std::array<uint64_t,1> present{1};
+        aiverse::render::SunVsmEnvelopeBuilder proof;
+        std::vector<aiverse::render::SunVsmWorldBounds> omitted;
+        AIVERSE_TEST_CHECK(coverage.plan(7,origin,present,proof,omitted)&&omitted.size()==1);
+        AIVERSE_TEST_CHECK(omitted[0].lo.x<=2.f&&omitted[0].hi.x>=3.f);
+        aiverse::render::SunVsmEnvelopeBuilder stale;
+        AIVERSE_TEST_CHECK(!coverage.plan(8,origin,present,stale,omitted));
+        aiverse::render::SunVsmEnvelopeBuilder far;
+        AIVERSE_TEST_CHECK(!coverage.plan(7,{0,0,0},present,far,omitted));
+        aiverse::render::SunVsmEnvelopeBuilder foreign;
+        const std::array<uint64_t,1> unknown{3};
+        AIVERSE_TEST_CHECK(!coverage.plan(7,origin,unknown,foreign,omitted));
+    }
     // Constructor should prepare a *bounded* async scheduler without requiring
     // an initialized graphics device. Actual GPU upload has a separate test.
     TerraWeaveHorizonScene scene(terrain,climate,settings);
