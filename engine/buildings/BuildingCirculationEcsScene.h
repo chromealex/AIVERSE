@@ -128,8 +128,22 @@ public:
     struct AuthoredPhysicsLease {uint32_t id=0;uint64_t generation=0;};
     using AuthoredPhysicsLookup=std::function<std::optional<AuthoredPhysicsLease>(Entity,const Body&)>;
     using AuthoredPhysicsRefresh=std::function<void(uint32_t,uint64_t)>;
+    using AuthoredCompoundPhysicsLookup=std::function<std::optional<std::vector<AuthoredPhysicsLease>>(Entity,const Body&)>;
     bool configureAuthoredPhysicsAdapter(AuthoredPhysicsLookup lookup,
                                          AuthoredPhysicsRefresh refresh){
+        if(!lookup)return false;
+        return configureAuthoredCompoundPhysicsAdapter(
+            [lookup=std::move(lookup)](Entity actor,const Body& body)
+                ->std::optional<std::vector<AuthoredPhysicsLease>>{
+                const auto lease=lookup(actor,body);
+                if(!lease)return {};
+                return std::vector<AuthoredPhysicsLease>{*lease};
+            },std::move(refresh));
+    }
+    // One rigid group per live ECS entity. No separate physics registry.
+    // The lookup must return the entire current collider inventory.
+    bool configureAuthoredCompoundPhysicsAdapter(AuthoredCompoundPhysicsLookup lookup,
+                                                  AuthoredPhysicsRefresh refresh){
         if(!ecs_||!lookup||!refresh)return false;
         return scene_.configureAuthoredPassengerPhysics(
             [this,lookup=std::move(lookup)](const world::SpatialWorld& spatial,
@@ -143,15 +157,17 @@ public:
                     const auto* marker=ecs_->tryGet<BuildingLiftPassenger>(actor);
                     if(!body||!marker||!marker->attached||marker->sceneId!=sceneId_||
                        marker->liftFeature!=feature)return false;
-                    const auto lease=lookup(actor,*body);
-                    if(!lease||!lease->id||!lease->generation||
-                       !seen.insert(lease->id).second||!spatial.isBoxCollider(lease->id)||
-                       spatial.colliderGeneration(lease->id)!=lease->generation)return false;
-                    if(!delta)continue;
-                    auto box=spatial.colliders().at(lease->id).bounds;
-                    const auto dy=buildingFixedMm(delta);
-                    box.min.y+=dy;box.max.y+=dy;
-                    updates.push_back({lease->id,lease->generation,box});
+                    const auto leases=lookup(actor,*body);
+                    if(!leases||leases->empty()||leases->size()>256)return false;
+                    for(const auto& lease:*leases){
+                        if(!lease.id||!lease.generation||
+                           !seen.insert(lease.id).second||!spatial.isBoxCollider(lease.id)||
+                           spatial.colliderGeneration(lease.id)!=lease.generation)return false;
+                        auto box=spatial.colliders().at(lease.id).bounds;
+                        const auto dy=buildingFixedMm(delta);
+                        box.min.y+=dy;box.max.y+=dy;
+                        updates.push_back({lease.id,lease.generation,box,key});
+                    }
                 }
                 return true;
             },
