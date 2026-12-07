@@ -149,6 +149,13 @@ public:
         return authoredPassengerLanding(feature,floor)&&
             authored_->fitsLandingPassage(host_.lifts().at(feature),floor,from,to);
     }
+    bool hasClearAuthoredLanding(uint32_t feature,uint32_t floor,
+                                 const world::Bounds& from,const world::Bounds& to,
+                                 uint32_t actorId,uint64_t actorGeneration,Fixed tolerance)const{
+        return authoredPassengerLanding(feature,floor)&&
+            authored_->hasClearSupportedLanding(host_.lifts().at(feature),floor,from,to,
+                                               actorId,actorGeneration,tolerance);
+    }
     bool requestAuthoredDestination(uint32_t feature,uint32_t floor){
         if(!authoredPassengers_||!authoredFrame()||feature!=authoredFeature_)return false;
         const auto& lift=host_.lifts().at(feature);
