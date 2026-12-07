@@ -211,7 +211,7 @@ public:
         ++lumaPresentationRevision_;
         patches_.clear();
         finiteCatalog_.reset();finiteCatalogRevision_=0;
-        preparedSunVsmFrame_.reset();
+        // Preserve any pending receipt until submission rejects its stale revision.
         ++revision_;
         if (revision_ == 0) revision_ = 1;
         // Live async jobs capture immutable configuration snapshots. Removing
@@ -778,6 +778,7 @@ public:
     bool appendSunVsmFiniteBounds(render::SunVsmEnvelopeBuilder& envelope,
             const gfx::Device& device,const render::wind::SceneWind& sceneWind,
             ForestRenderOriginCm origin,float maxLocalWind) const {
+        preparedSunVsmAttempt_=true;
         preparedSunVsmFrame_.reset();
         auto frame=prepareSunVsmFinite(device,sceneWind,origin,maxLocalWind);
         if(!frame)return envelope.reject();
@@ -793,13 +794,14 @@ public:
         // Never reuse it for another device, origin, wind or publication.
         auto frame=std::move(preparedSunVsmFrame_);
         preparedSunVsmFrame_.reset();
+        const bool attempted=std::exchange(preparedSunVsmAttempt_,false);
         if(!renderer.modelPacketDeviceMatches(device)){
             renderer.rejectSunVsmCasterSource();return false;
         }
         if(!renderer.wantsSunVsmCasterSources()){
             submit(renderer,origin);return false;
         }
-        if(!frame)frame=prepareSunVsmFinite(device,renderer.sceneWind(),origin,maxLocalWind);
+        if(!frame&&!attempted)frame=prepareSunVsmFinite(device,renderer.sceneWind(),origin,maxLocalWind);
         if(!frame||!frame->current(*this,device,renderer.sceneWind(),origin,maxLocalWind)){
             submit(renderer,origin);return false;
         }
@@ -1203,6 +1205,7 @@ private:
     std::shared_ptr<const FiniteCatalog> finiteCatalog_;
     uint64_t finiteCatalogRevision_=0;
     mutable std::optional<FiniteSunVsmFrame> preparedSunVsmFrame_;
+    mutable bool preparedSunVsmAttempt_=false;
     std::vector<FoliageSpecies> species_;
     std::set<ForestTreeIdentity> removed_;
     std::set<ForestTreeIdentity> fallen_;
