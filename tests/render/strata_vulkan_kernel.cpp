@@ -675,6 +675,40 @@ static void testDynamicBatchCalibration(gfx::Device& dev,const GpuMetadataScene&
     std::cout<<"[strata-vulkan] dynamic whole-group calibration evidence PASS\n";
 }
 
+// Strict physical automatic scheduling acceptance. Small explicit
+// window budget is deliberately exhausted; no speedup is required.
+static void testAutomaticBatchCalibration(gfx::Device& dev,const GpuMetadataScene& owner,
+    const Model& model,const ModelAsset& asset){
+    using Auto=StrataSpatialBatchCalibration::AutoResult;
+    using Route=spatial::MortonCostRoute;
+    StrataSpatialBatchCalibration calibration{SpatialSnapshotGpuLimits{4,8u*1024u*1024u,UINT64_MAX,true}};
+    spatial::MortonBatchTrialLimits limits;
+    limits.minFrameGap=4;limits.maxAttemptsPerWindow=2;limits.windowFrames=128;
+    std::vector<GpuSceneInstance> instances;
+    for(uint32_t i=0;i<4;++i)
+        instances.push_back(makeGpuSceneInstance(mat4::translate({i<2?0.f:12.f,0,0}),0,9900+i));
+    GpuPassConfig view{};view.viewProjection=mat4::identity();
+    view.width=640;view.height=480;view.maxOutputClusters=8;
+    view.clipDepthZeroToOne=dev.info().clipDepthZeroToOne;
+    uint32_t scheduled=0,polled=0,denied=0;
+    for(int i=0;i<48;++i){
+        dev.beginFrame(64,64);
+        const auto result=calibration.automaticTick(dev,owner,"vk-spatial",model,asset,instances,view,1,1,limits);
+        if(result==Auto::Scheduled)++scheduled;
+        if(result==Auto::Polled)++polled;
+        if(result==Auto::BudgetDenied)++denied;
+        AIVERSE_TEST_CHECK(result!=Auto::Refused);
+        AIVERSE_TEST_CHECK(calibration.automaticTick(dev,owner,"vk-spatial",model,asset,
+            instances,view,1,1,limits)==Auto::Refused);
+        dev.endFrame();
+    }
+    AIVERSE_TEST_CHECK(scheduled==2&&polled==2&&denied>0&&!calibration.pending());
+    AIVERSE_TEST_CHECK(calibration.estimate(Route::Legacy).samples==1&&
+        calibration.estimate(Route::Rebuild).samples==1);
+    AIVERSE_TEST_CHECK(dev.waitForSubmittedGpuWork()&&calibration.shutdown(dev));
+    std::cout<<"[strata-vulkan] automatic batch trial budget PASS\n";
+}
+
 static bool testOwnedSpatialVulkan(gfx::Device& dev,bool requireCalibration=false){
     using Route=spatial::MortonSnapshotRoute;
     if(!dev.supportsBufferPushConstantCompute(8)||!dev.supportsStorageUniformCompute(9)||
@@ -795,6 +829,7 @@ static bool testOwnedSpatialVulkan(gfx::Device& dev,bool requireCalibration=fals
     if(requireCalibration){
         testCompleteBatchCalibration(dev,owner,model,asset);
         testDynamicBatchCalibration(dev,owner,model,asset);
+        testAutomaticBatchCalibration(dev,owner,model,asset);
     }
     testVerifiedSpatialNegative(dev,owner,model,asset,binding.firstIndex);
     testVerifiedSpatialOverflow(dev);
