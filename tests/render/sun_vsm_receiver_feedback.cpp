@@ -247,7 +247,8 @@ void combinedSurfaceShaders(){
             fs.find("sampler2DArray tex30;")!=std::string::npos&&
             fs.find("sampler2DShadow tex31;")!=std::string::npos&&
             msl.find("tex31 [[texture(31)]]")!=std::string::npos&&
-            msl.find("s31 [[sampler(31)]]")!=std::string::npos&&
+            msl.find("constexpr sampler localSurfaceSpotCompare")!=std::string::npos&&
+            msl.find("[[sampler(31)]]")==std::string::npos&&msl.find("[[sampler(27)]]")==std::string::npos&&
             (fs.find("sampler2DArray tex28;")!=std::string::npos)==split);
         const auto v=vs,g=fs,m=msl;
         AIVERSE_TEST_CHECK(!local_vsm_surface_shader::injectCombined(vs,fs,msl,model,split)&&vs==v&&fs==g&&msl==m);

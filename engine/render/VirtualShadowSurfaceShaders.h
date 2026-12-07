@@ -147,9 +147,10 @@ struct LocalSurfaceU {
 #define vec3 float3
 #define vec4 float4
 #define LSS_FN inline
-#define LSS_U constant LocalSurfaceU& u,depth2d<float> spot,sampler spotSampler
+constexpr sampler localSurfaceSpotCompare(coord::normalized,address::clamp_to_edge,filter::linear,compare_func::less_equal);
+#define LSS_U constant LocalSurfaceU& u,depth2d<float> spot
 #define LSS_MAP_ARGS ,depth2d<float> atlas,texture2d_array<float,access::read> table
-#define LSS_CALL_ARGS u,spot,spotSampler,atlas,table
+#define LSS_CALL_ARGS u,spot,atlas,table
 #define LSS_SPOTVP u.spotVP
 #define LSS_SPOTINFO u.spotInfo
 #define LSS_INFO u.info
@@ -157,8 +158,8 @@ struct LocalSurfaceU {
 #define LSS_LIGHT_AT(i) u.lights[i]
 #define LSS_RSQRT(x) rsqrt(x)
 #define LSS_OUTSIDE(v) (any((v)<float2(0.0))||any((v)>float2(1.0)))
-#define LSS_COMPARE(uv,d) spot.sample_compare(spotSampler,uv,d)
-#define LSS_FALLBACK(w) localSurfaceSpotFallback(u,spot,spotSampler,w)
+#define LSS_COMPARE(uv,d) spot.sample_compare(localSurfaceSpotCompare,uv,d)
+#define LSS_FALLBACK(w) localSurfaceSpotFallback(u,spot,w)
 )"+body+undefines+R"(
 #undef vec2
 #undef vec3
@@ -173,8 +174,8 @@ inline bool injectMesh(std::string& fs,std::string& msl){
        !replace(g,anchor,"float ambientVisibility=interiorSky(v_wpos,n);vec3 local=localSurfaceDirect(v_wpos,n,V,u_params.y,tex27,tex25,tex26);")||
        !replace(m,"fragment float4 fs_main(VOut in [[stage_in]],",metalHelpers()+"\nfragment float4 fs_main(VOut in [[stage_in]],")||
        !replace(m,"depth2d<float> tex24 [[texture(24)]]) {",
-          "depth2d<float> tex24 [[texture(24)]], constant LocalSurfaceU& localU [[buffer(4)]], depth2d<float> tex25 [[texture(25)]], texture2d_array<float,access::read> tex26 [[texture(26)]], depth2d<float> tex27 [[texture(27)]], sampler s27 [[sampler(27)]]) {")||
-       !replace(m,native,"float ambientVisibility=interiorSky(l,in.wpos,n);float3 local=localSurfaceDirect(in.wpos,n,V,u.params.y,localU,tex27,s27,tex25,tex26);"))return false;
+          "depth2d<float> tex24 [[texture(24)]], constant LocalSurfaceU& localU [[buffer(4)]], depth2d<float> tex25 [[texture(25)]], texture2d_array<float,access::read> tex26 [[texture(26)]], depth2d<float> tex27 [[texture(27)]]) {")||
+       !replace(m,native,"float ambientVisibility=interiorSky(l,in.wpos,n);float3 local=localSurfaceDirect(in.wpos,n,V,u.params.y,localU,tex27,tex25,tex26);"))return false;
     fs.swap(g);msl.swap(m);return true;
 }
 // Plain PBR uses U0..U5; the optional local packet occupies U6 (Metal
@@ -188,9 +189,9 @@ inline bool injectModel(std::string& fs,std::string& msl){
           "float ambientVisibility=interiorSky(v_wpos,n);LocalSurfaceLobes localLobes=localSurfacePbr(v_wpos,n,V,rough,tex27,tex25,tex26);vec3 dd=localLobes.diffuse,ds=localLobes.specular;")||
        !replace(m,"fragment float4 fs_main(",metalHelpers()+"\nfragment float4 fs_main(")||
        !replace(m,"depth2d<float> tex24 [[texture(24)]]\n#endif",
-          "depth2d<float> tex24 [[texture(24)]], constant LocalSurfaceU& localU [[buffer(7)]], depth2d<float> tex25 [[texture(25)]], texture2d_array<float,access::read> tex26 [[texture(26)]], depth2d<float> tex27 [[texture(27)]], sampler s27 [[sampler(27)]]\n#endif")||
+          "depth2d<float> tex24 [[texture(24)]], constant LocalSurfaceU& localU [[buffer(7)]], depth2d<float> tex25 [[texture(25)]], texture2d_array<float,access::read> tex26 [[texture(26)]], depth2d<float> tex27 [[texture(27)]]\n#endif")||
        !replace(m,"float3 dd,ds;float ambientVisibility;dynLight(lu,tex9,s9,in.wpos,n,V,rough,dd,ds,ambientVisibility,ao);",
-          "float ambientVisibility=interiorSky(lu,in.wpos,n);LocalSurfaceLobes localLobes=localSurfacePbr(in.wpos,n,V,rough,localU,tex27,s27,tex25,tex26);float3 dd=localLobes.diffuse,ds=localLobes.specular;"))return false;
+          "float ambientVisibility=interiorSky(lu,in.wpos,n);LocalSurfaceLobes localLobes=localSurfacePbr(in.wpos,n,V,rough,localU,tex27,tex25,tex26);float3 dd=localLobes.diffuse,ds=localLobes.specular;"))return false;
     fs.swap(g);msl.swap(m);return true;
 }
 // Inject local first, relocate only its newly introduced resource names,
@@ -217,9 +218,7 @@ inline bool injectCombined(std::string& vs,std::string& fs,std::string& msl,bool
        relocate(m,"tex27","tex31")!=2||
        relocate(m,"texture(25)","texture(29)")!=1||
        relocate(m,"texture(26)","texture(30)")!=1||
-       relocate(m,"texture(27)","texture(31)")!=1||
-       relocate(m,"sampler(27)","sampler(31)")!=1||
-       relocate(m,"s27","s31")!=2)return false;
+       relocate(m,"texture(27)","texture(31)")!=1)return false;
     if(!sun_vsm_sampling_shader::injectReceiverVariant(v,g,m,model,split))return false;
     vs.swap(v);fs.swap(g);msl.swap(m);return true;
 }
