@@ -28,6 +28,8 @@ struct Fixture {
     GpuClusterCulling culling;
     SpatialSnapshotGpu ownedSpatial{SpatialSnapshotGpuLimits{16,8u*1024u*1024u,UINT64_MAX}};
     bool ownedReuseSubmitted=false;
+    uint32_t verifiedStep=0;
+    SpatialDiagnosticInput verifiedInput{};
     std::vector<gfx::BufferHandle> spatialScratch;
     SpatialDiagnosticInput persistentInput{};
     std::array<spatial::GpuBounds,16> persistentBounds{};
@@ -346,9 +348,67 @@ struct Fixture {
         }
     }
 
+    // Fault injection: all three probes have the same negative spatial
+    // mask. Fine visible and fine outside both require legacy refinement;
+    // only coarse outside can skip its root after the exact GPU check.
+    void submitVerifiedCase(gfx::Device& dev){
+        const auto plan=spatial::planMortonBvh(1);
+        auto& input=verifiedInput;
+        if(!verifiedStep){
+            const spatial::GpuBounds wrong{{11.5f,-.5f,.2f,0},{12.5f,.5f,.8f,0}};
+            auto allocate=[&](size_t size,const void* initial=nullptr){
+                gfx::BufferDesc desc{};desc.type=gfx::BufferType::Storage;
+                desc.size=size;desc.data=initial;
+                auto h=dev.createBuffer(desc);if(h.valid())spatialScratch.push_back(h);return h;
+            };
+            input.metadata=gpu.find("fixture",model);
+            input.build={allocate(sizeof(wrong),&wrong),allocate(sizeof(spatial::MortonKey)),
+                allocate(sizeof(spatial::MortonKey)),allocate(plan.leaves*sizeof(spatial::GpuWideNode)),
+                allocate(sizeof(spatial::GpuGridEntry)),allocate(plan.nodes*sizeof(spatial::GpuWideNode))};
+            input.indices=allocate(4);input.counters=allocate(sizeof(spatial::GpuQueryCounters));
+            input.mask=allocate(8);input.domain=wrong;
+            input.query.info={1,uint32_t(spatial::QueryMode::Frustum),6,0};
+            input.query.planes={{{1,0,0,1},{-1,0,0,1},{0,1,0,1},
+                                {0,-1,0,1},{0,0,1,1},{0,0,-1,1}}};
+            input.topologyRevision=1;input.certified=true;input.verifyNegativeMask=true;
+            input.maxLogicalBytes=spatialDiagnosticLogicalBytes(plan);
+            input.maxBuildWork=plan.buildWork;
+        }
+        input.frameSerial=dev.frameSerial();
+        GpuPassConfig pass{};
+        pass.viewProjection=mat4::identity();pass.width=800;pass.height=600;
+        pass.clipDepthZeroToOne=dev.info().clipDepthZeroToOne;
+        pass.errorThresholdPixels=verifiedStep==2?5000.f:1.f;
+        pass.maxOutputClusters=8;
+        const std::vector<GpuSceneInstance> instances{makeGpuSceneInstance(
+            mat4::translate({verifiedStep?12.f:0.f,0,0}),0,8001)};
+        GpuSelectionSubmission selection;
+        if(!culling.dispatchSpatialDiagnostic(dev,input.metadata,instances,pass,input,selection)||
+           !selection.spatialPrefilterApplied||selection.indirect.valid()){
+            fail("verified negative Metal dispatch: "+dev.lastError());return;
+        }
+        spatialFence=dev.gpuSubmissionFence();
+        const uint32_t produced=verifiedStep?0u:2u,examined=verifiedStep==2?0u:3u;
+        ++requested;
+        if(!culling.requestReadback(dev,selection,[this,instances,pass,produced,examined](GpuSelectionReadback read){
+            ++received;std::string reason;
+            if(!compareGpuSelection(source,instances,pass,pooledIndexBase,read,&reason)||
+               read.counters.produced!=produced||read.counters.examined!=examined)
+                fail("verified negative Metal selection parity: "+reason);
+        }))fail("verified negative Metal readback");
+        ++requested;
+        if(!dev.readBufferAsync(input.mask,8,[this](std::vector<uint8_t> bytes){
+            ++received;std::array<uint32_t,2> mask{};
+            if(bytes.size()!=sizeof(mask)){fail("verified Metal mask size");return;}
+            std::memcpy(mask.data(),bytes.data(),sizeof(mask));
+            if(mask!=std::array<uint32_t,2>{0,0})fail("expected negative Metal mask");
+        }))fail("verified Metal mask readback");
+        ++verifiedStep;
+    }
+
     void frame(gfx::Device& dev) {
         ++frameCount;
-        if (failed || (submitted && persistentStep==6 && ownedReuseSubmitted && received == requested)) {
+        if (failed || (submitted && persistentStep==6 && ownedReuseSubmitted && verifiedStep==3 && received == requested)) {
             platform::requestQuit();
             return;
         }
@@ -363,6 +423,9 @@ struct Fixture {
             else if(persistentStep==6&&!ownedReuseSubmitted&&received==requested&&
                 dev.gpuCompletedFence()>=spatialFence){
                 ownedReuseSubmitted=true;submitOwnedCase(dev,true);
+            }else if(persistentStep==6&&ownedReuseSubmitted&&verifiedStep<3&&
+                received==requested&&dev.gpuCompletedFence()>=spatialFence){
+                submitVerifiedCase(dev);
             }
             return;
         }
@@ -427,7 +490,7 @@ int aiverseMain(int, char**) {
     callbacks.frame = [&](gfx::Device& dev, double) { fixture.frame(dev); };
     callbacks.shutdown = [&] { fixture.shutdown(); };
     platform::run(cfg, callbacks);
-    if (fixture.failed || fixture.requested != 23 || fixture.received != 23)
+    if (fixture.failed || fixture.requested != 29 || fixture.received != 29)
         return 1;
     return 0;
 }
