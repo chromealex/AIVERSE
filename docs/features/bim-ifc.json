@@ -1,0 +1,116 @@
+{
+  "schema": 1,
+  "id": "bim-ifc",
+  "owner": "import",
+  "changed_paths": [
+    "docs/devlog/systems.json",
+    "docs/agents/feature-policy.json",
+    "docs/features/bim-ifc.json",
+    "docs/agent-handoffs/bim-ifc-initial.md"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "H15 offline import foundation planned; verification pending.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "H15 offline import foundation planned; verification pending.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "H15 offline import foundation planned; verification pending.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "H15 offline import foundation planned; verification pending.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "H15 offline import foundation planned; verification pending.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "H15 offline import foundation planned; verification pending.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "H15 offline import foundation planned; verification pending.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "H15 offline import foundation planned; verification pending.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "H15 offline import foundation planned; verification pending.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "H15 offline import foundation planned; verification pending.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "H15 offline import foundation planned; verification pending.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "H15 offline import foundation planned; verification pending.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "H15 offline import foundation planned; verification pending.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "H15 offline import foundation planned; verification pending.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "H15 offline import foundation planned; verification pending.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "H15 offline import foundation planned; verification pending.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "H15 offline import foundation planned; verification pending.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "H15 offline import foundation planned; verification pending.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

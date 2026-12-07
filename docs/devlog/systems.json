@@ -4014,6 +4014,7 @@
       "essence": "Импортёр проектов переносит сцены, модели и анимации. Импортёр Warcraft III создаёт карту AIVERSE с рельефом и размещает объекты, для которых нашёл модели.",
       "essenceEn": "The project importer converts scenes, models and animations. The Warcraft III importer creates an AIVERSE map with terrain and places objects with resolved models.",
       "roadmap": [
+        {"id":"bim-ifc","status":"in-progress","title":"Импорт семантических данных IFC","titleEn":"IFC semantic data import","text":"Нейтральное извлечение помещений, этажей и проёмов; диагностика неподдерживаемой геометрии.","textEn":"Neutral extraction of spaces, storeys and openings; diagnostics for unsupported geometry."},
         {
           "status": "done",
           "target": null,
