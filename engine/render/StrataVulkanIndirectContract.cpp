@@ -148,6 +148,8 @@ bool validateVulkanIndirectSubmission(
     if(device.info().backend!=gfx::Backend::Vulkan ||
        !device.supportsCompute() || !device.gpuHealthy() ||
        !device.frameSerial() || !submission.gpuIndirectPrepared() ||
+       submission.spatialPrefilterApplied ||
+       submission.spatialMaintenance!=spatial::MortonSnapshotRoute::Refused ||
        submission.frameSerial!=device.frameSerial() ||
        submission.frameSerial!=prepared.expectedFrameSerial ||
        submission.submittedInstances!=1 ||
