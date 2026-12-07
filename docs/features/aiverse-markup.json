@@ -156,7 +156,8 @@
       "note": "Pending implementation and verification. Stage 12I-A: explicit local project-scoped reviewed-feedback history for Game and Scene MARKUP. Versioned immutable text/redacted PNG records with SHA-256 integrity/deduplication, staged writes, capped storage, read-only reopening and explicit deletion. No raw image, replay, object transaction outcome, before/after persistence or remote upload. Browser and native integration remain unverified. Isolated storage fixture passed; native end-to-end reopening still pending. Stage 12I-B1 source: terminal Object outcome receipt issued only by the existing transaction coordinator on accepted verified frame or verified rollback readback; fixed-size evidence includes patch ID, before/final frame keys, tick, checksums and command counts. Studio surface exposes the receipt only after owner release. Explicit local outcome save reuses reviewed redacted feedback PNG and scrubbed metadata, binds lease/project/runtime and links the source feedback content ID. No final image persistence, automatic history or external export yet. Integrated acceptance pending. Stage 12I-B2 source: versioned paired-image local outcome archive, byte-compatible single-image legacy records, separately reviewed final-frame redaction bound to terminal receipt and trusted WebView delivery, explicit before-only or reviewed-comparison save, paired history reopening. Existing aggregate quota unchanged. Isolated history fixture 38/38 default and optimized; integrated native/HTML/GPU acceptance pending. Standalone history and external agent export remain pending.",
       "evidence": [
         "docs/evidence/markup/stage12ia-history.log",
-        "docs/evidence/markup/stage12ib1-outcome.log"
+        "docs/evidence/markup/stage12ib1-outcome.log",
+        "docs/evidence/markup/stage12ib2-comparison.log"
       ]
     },
     "graphs": {
@@ -215,7 +216,8 @@
         "docs/evidence/markup/stage12hb2c2-native-identity.log",
         "docs/evidence/markup/stage12hb2c3-frame-delivery.log",
         "docs/evidence/markup/stage12ia-history.log",
-        "docs/evidence/markup/stage12ib1-outcome.log"
+        "docs/evidence/markup/stage12ib1-outcome.log",
+        "docs/evidence/markup/stage12ib2-comparison.log"
       ]
     },
     "handoff": {
