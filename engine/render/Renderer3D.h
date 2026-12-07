@@ -2891,6 +2891,7 @@ private:
     uint32_t debugMainDrawId_ = 0;
     static float4 drawCallDebugColor(uint32_t drawId);
     int sceneW_ = 0, sceneH_ = 0;
+    uint64_t strataDiagnosticViewFrame_=0; // captured only by beginScene
     PostProcess* post_ = nullptr;      // set by render() when the hook is active, cleared by resolvePrisma()
     gfx::PassDesc postOut_;
     gfx::TextureHandle resolvedDepthSource_;
