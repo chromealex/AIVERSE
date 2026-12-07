@@ -447,6 +447,16 @@ if(AIVERSE_BUILD_TESTS AND APPLE)
     add_executable(aiverse_studio_panel_input_tests tests/StudioPanelInputTests.cpp
         "${PROJECT_SOURCE_DIR}/engine/data/Json.cpp" "${PROJECT_SOURCE_DIR}/engine/core/Fixed.cpp")
     target_include_directories(aiverse_studio_panel_input_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    # StudioPanelInputOwners::closeSender/cancelAll call the speech backend.
+    # Link the same implementation as Studio; this fixture does not start
+    # microphone recognition or require a permission prompt.
+    if(APPLE)
+        target_sources(aiverse_studio_panel_input_tests PRIVATE ../editor/EditorSpeech_mac.mm)
+        target_link_libraries(aiverse_studio_panel_input_tests PRIVATE
+            "-framework Foundation" "-framework AVFoundation" "-framework Speech")
+    else()
+        target_sources(aiverse_studio_panel_input_tests PRIVATE ../editor/EditorSpeech.cpp)
+    endif()
     add_test(NAME studio_panel_input COMMAND aiverse_studio_panel_input_tests)
     set_tests_properties(studio_panel_input PROPERTIES LABELS "EDITOR;INPUT")
     add_executable(aiverse_studio_preview_sessions_tests tests/StudioPreviewSessionsTests.cpp)
