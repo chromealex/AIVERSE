@@ -46,14 +46,19 @@ public:
         const world::Bounds lower{{30_fx,0_fx,30_fx},{34_fx,1_fx,34_fx}};
         const world::Bounds upper{{30_fx,3_fx,30_fx},{34_fx,4_fx,34_fx}};
         const world::Bounds wall{{32_fx,1_fx,30_fx},{Fixed::fromRatio(65,2),3_fx,32_fx}};
-        std::vector<world::Bounds> statics{upper,wall,lower};
+        // Synthetic south-facing lift: explicit walkable landing slabs
+        // outside the door, in the same anchor-relative Y-up frame.
+        const world::Bounds nearLower{{Fixed::fromRatio(1,2),Fixed::fromRatio(4,5),0_fx},{2_fx,1_fx,2_fx}};
+        const world::Bounds nearUpper{{Fixed::fromRatio(1,2),Fixed::fromRatio(19,5),0_fx},{2_fx,4_fx,2_fx}};
+        std::vector<world::Bounds> statics{upper,wall,lower,nearUpper,nearLower};
         CHECK(runtime->defineAuthored(std::move(d),std::move(statics),doc,17,envelope,
                                     [](uint32_t,uint32_t){return false;}));
         nav::Config navConfig;
-        navConfig.width=8;navConfig.depth=8;navConfig.originX=30_fx;navConfig.originZ=30_fx;
-        navConfig.cell=Fixed::fromRatio(1,2);navConfig.tile=4;navConfig.maxSpans=128;
+        navConfig.width=72;navConfig.depth=76;navConfig.originX=-2_fx;navConfig.originZ=-4_fx;
+        navConfig.cell=Fixed::fromRatio(1,2);navConfig.tile=8;navConfig.maxSpans=256;
         CHECK(!runtime->configureAuthoredNavigation(1,navigation,navConfig,{wall,wall}));
-        CHECK(runtime->configureAuthoredNavigation(1,navigation,navConfig,{lower,upper}));
+        CHECK(runtime->configureAuthoredNavigation(1,navigation,navConfig,{lower,upper,nearLower,nearUpper}));
+        navigation.setRefreshTelemetryEnabled(true);
         auto admit=[this](Entity e,const Transform&,uint32_t feature,uint32_t){
             return e==actor&&feature==17;
         };
@@ -117,6 +122,17 @@ int main(int argc,char** argv){
         const Vec3 wallPoint{Fixed::fromRatio(129,4),1_fx,31_fx};
         CHECK(!game->navigation.locate(wallPoint,Fixed::fromRatio(1,20)));
         CHECK(!rt.route(1,"lower","upper").reachable);
+        const auto x=Fixed::fromRatio(5,4);
+        const Vec3 entry{ x,1_fx,Fixed::fromRatio(3,4) };
+        const Vec3 exit{ x,4_fx,Fixed::fromRatio(3,4) };
+        const Vec3 start{ x,1_fx,Fixed::fromRatio(7,4) };
+        const Vec3 goal{ x,4_fx,Fixed::fromRatio(7,4) };
+        BuildingWorldRuntime::AuthoredTripPlan tripPlan;
+        CHECK(rt.planAuthoredTrip(1,0,1,start,entry,exit,goal,tripPlan));
+        CHECK(tripPlan.walkToLanding.size()>=2&&tripPlan.walkFromLanding.size()>=2&&
+              tripPlan.navRevision==game->navigation.revision());
+        CHECK(!rt.planAuthoredTrip(1,0,1,lowerStart,lowerGoal,upperGoal,upperGoal,tripPlan));
+        CHECK(!rt.planAuthoredTrip(1,0,0,start,entry,exit,goal,tripPlan));
 
         const auto shapes=rt.authoredGraphCollision(1);
         CHECK(shapes&&shapes->size()>1);
@@ -154,11 +170,29 @@ int main(int argc,char** argv){
         }));
         CHECK(submitted==initial.nodes.size());
         const auto vacant=sim.serialize();CHECK(!vacant.empty());
+        using Phase=BuildingWorldRuntime::AuthoredTripPhase;
+        CHECK(rt.enqueueAuthoredTrip(1,game->actor,0,1));
+        CHECK(!rt.enqueueAuthoredTrip(1,game->actor,0,1));
+        CHECK(rt.authoredTripPhase(1,game->actor)==Phase::EnterCabin);
+        CHECK(!rt.callAuthoredLift(1,1)&&!rt.unload(1));
+        const auto waiting=sim.world().create();
+        sim.world().add<Transform>(waiting,Transform{start,start,{}});
+        CHECK(rt.enqueueAuthoredTrip(1,waiting,1,0));
+        CHECK(rt.authoredTripCount(1)==2&&rt.authoredTripPhase(1,waiting)==Phase::Queued);
+        CHECK(!rt.boardAuthoredLift(1,waiting)&&rt.cancelAuthoredTrip(1,waiting));
+        CHECK(rt.authoredTripCount(1)==1);
+        sim.world().destroy(waiting);
+        const auto navBeforeBoard=game->navigation.revision();
         CHECK(rt.boardAuthoredLift(1,game->actor));
+        CHECK(game->navigation.revision()==navBeforeBoard); // rider binding does not dirty static nav
+        CHECK(!rt.cancelAuthoredTrip(1,game->actor));
         CHECK(!rt.unload(1)&&!rt.retireActor(game->actor));
-        CHECK(rt.requestAuthoredLiftDestination(1,game->actor,1));
-        for(int i=0;i<20;++i)sim.step();
+        CHECK(rt.authoredTripPhase(1,game->actor)==Phase::Ride);
+        // Dispatch requests destination on its own fixed-tick barrier.
+        for(int i=0;i<21;++i)sim.step();
         CHECK(rt.ready());
+        const auto refresh=game->navigation.lastRefreshTelemetry();
+        CHECK(refresh&&refresh->rebuiltTiles<game->navigation.tileCount());
         AuthoredWorldLiftOwner::BuildingAuthoredLiftCheckpoint cp;
         CHECK(AuthoredWorldLiftOwner::decodeAuthoredCheckpoint(game->checkpoint(sim),cp));
         CHECK(cp.circulation.lifts.at(17).state.phase==lib::systems::BuildingLiftPhase::Traveling);
@@ -173,6 +207,7 @@ int main(int argc,char** argv){
         CHECK(sim.deserialize(moving));CHECK(!rt.ready());
         game->rebuildActor(sim,42);
         CHECK(rt.reconcile()&&rt.ready());
+        CHECK(rt.authoredTripCount(1)==0); // transient requests are intentionally discarded
         CHECK(game->navigation.built()&&!game->navigation.dirty());
         for(int i=0;i<7;++i)sim.step();
         CHECK(rt.ready()&&game->checkpoint(sim)==expected);
