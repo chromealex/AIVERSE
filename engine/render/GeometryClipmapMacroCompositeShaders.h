@@ -58,6 +58,9 @@ inline std::string terrainMacroCompositeGlsl() {
     return anchor+s;
 }
 inline std::string terrainMacroArrayAnchorMsl() {
+#if defined(__EMSCRIPTEN__)
+    return {};
+#endif
     std::string anchor=macro::kCompositeMsl;
     const auto end=anchor.find("MacroRayHit macroTraceComposite(");
     if(end==std::string::npos)throw std::logic_error("MACRO canonical anchor");
@@ -72,6 +75,9 @@ inline std::string terrainMacroArrayAnchorMsl() {
     return anchor;
 }
 inline std::string terrainMacroCompositeMsl() {
+#if defined(__EMSCRIPTEN__)
+    return {};
+#endif
     auto anchor=terrainMacroArrayAnchorMsl();
     auto s=terrainMacroCanonicalCompositeBody(terrainMacroAnalyticBody(true));
     terrainVirtualReplace(s,",texture2d<float> heightTex,MacroRayHit substrate",

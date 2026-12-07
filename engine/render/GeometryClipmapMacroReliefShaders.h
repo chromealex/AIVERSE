@@ -26,6 +26,9 @@ inline std::string terrainMacroHeightGlsl() {
     return g;
 }
 inline std::string terrainMacroHeightMsl() {
+#if defined(__EMSCRIPTEN__)
+    return {};
+#endif
     std::string m=macro::kHeightReliefMsl;
     terrainVirtualReplace(m,"heightTex.read(uint2(p),0)","heightTex.read(uint2(p),layer,0)");
     terrainVirtualReplace(m,"float4 shape,float4 view,float grainCell,bool denseAuthored,uint fineSeed,texture2d<float> heightTex)",

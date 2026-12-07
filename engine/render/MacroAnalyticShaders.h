@@ -579,6 +579,10 @@ vec3 macroGrainAlbedo(vec3 base,MacroRayHit hit,vec2 du,vec2 dv,
 )GLSL");
 inline const std::string kAnalyticGlsl=std::string(kAnalyticGlslPrefix)+kCrystalGlsl+
     kAnalyticGlslCrystal+kAnalyticGlslTrace;
+// WebGL has no Metal backend; keep the source interface without its payload.
+#if defined(__EMSCRIPTEN__)
+inline const std::string kAnalyticMsl;
+#else
 inline const std::string kAnalyticMsl=std::string(R"MSL(
 struct MacroRayHit {
     float3 position;
@@ -1145,6 +1149,7 @@ float3 macroGrainAlbedo(float3 base,MacroRayHit hit,float2 du,float2 dv,
     return mix(chart,mix(grainField,grainTint,pigment.y),pigment.x*hit.visibility);
 }
 )MSL";
+#endif
 
 inline void replaceAnalyticTail(std::string& text,size_t from,std::string_view old,
                                 std::string_view next) {
@@ -1200,6 +1205,9 @@ inline bool analyticMslDepthOutput(std::string& m) {
 }
 
 inline bool injectAnalyticShaders(std::string& fs,std::string& msl,bool buildMsl) {
+#if defined(__EMSCRIPTEN__)
+    if(buildMsl)return false; // Unsupported backend; do not mutate sources.
+#endif
     if(fs.find("macroTraceGrains")!=std::string::npos||(buildMsl && msl.find("macroTraceGrains")!=std::string::npos))return false;
     std::string g=fs,m;
     if(buildMsl)m=msl;

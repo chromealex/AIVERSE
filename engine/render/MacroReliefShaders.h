@@ -196,6 +196,10 @@ MacroRayHit macroTraceHeight(vec3 position,vec3 normal,vec2 uv,
     return result;
 }
 )GLSL");
+// WebGL has no Metal backend; keep the source interface without its payload.
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kHeightReliefMsl="";
+#else
 inline constexpr const char* kHeightReliefMsl=R"MSL(
 float macroHeightTexel(texture2d<float> heightTex,int2 cell,int2 size,float bound,float encoding) {
     // Traversal starts in [-1,size) and advances at most 64 cells;
@@ -385,8 +389,12 @@ MacroRayHit macroTraceHeight(float3 position,float3 normal,float2 uv,
     return result;
 }
 )MSL";
+#endif
 
 inline bool injectHeightReliefShaders(std::string& fs,std::string& msl,bool buildMsl) {
+#if defined(__EMSCRIPTEN__)
+    if(buildMsl)return false; // Unsupported backend; do not mutate sources.
+#endif
     std::string g=fs,m;
     if(buildMsl)m=msl;
     if(!injectAnalyticShaders(g,m,buildMsl))return false;

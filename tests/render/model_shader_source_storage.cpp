@@ -8,6 +8,9 @@
 #include "engine/render/MacroTileCaptureShaders.h"
 #include "engine/render/MacroTileCompositionShaders.h"
 #include "engine/render/MacroTileFeatherShaders.h"
+#include "engine/fx/SpectraFxCrystalParticleShaders.h"
+#include "engine/render/GeometryClipmapMacroCompositeShaders.h"
+#include "engine/render/GeometryClipmapMacroReliefShaders.h"
 #include <fstream>
 #include <iostream>
 #include <string>
@@ -24,7 +27,8 @@ constexpr const char* kNativeOnlySources[]={
     macro::kScreenResolveMetal,macro::kScreenResolveVulkan,
     macro::kTileCaptureMetal,macro::kTileCaptureVulkan,
     macro::kTileCompositeMetal,macro::kTileCompositeVulkan,
-    macro::kTileFeatherMetal,macro::kTileFeatherVulkan,macro::kSlabMsl
+    macro::kTileFeatherMetal,macro::kTileFeatherVulkan,macro::kSlabMsl,
+    macro::kAppearanceMsl,macro::kHeightReliefMsl,macro::kCompositeMsl,macro::kCrystalMsl
 };
 constexpr bool nativeStorageContract(){
     for(const auto* source:kNativeOnlySources){
@@ -46,6 +50,27 @@ int main(int argc,char** argv) {
        !unique(fs,"    } // lit material\n")) {
         std::cerr<<"FAIL source injection markers\n";return 1;
     }
+    const auto& crystalMetal=aiverse::fx::gpu_render_shaders::kCrystalParticleMetal;
+    const auto& crystalFragment=aiverse::fx::gpu_render_shaders::kCrystalParticleFS;
+    if(crystalFragment.find("macroClipCrystalArm(")==std::string::npos){
+        std::cerr<<"FAIL SpectraFX GLSL crystal kernel\n";return 1;
+    }
+#if defined(__EMSCRIPTEN__)
+    if(!macro::kAnalyticMsl.empty()||!crystalMetal.empty()||
+       !macro::particleOwnerKernel(true,true).empty()||
+       !shaders::terrainAppearanceChartKernel(true).empty()||
+       !shaders::terrainMacroAnalyticBody(true).empty()||
+       !shaders::terrainMacroHeightMsl().empty()||
+       !shaders::terrainMacroArrayAnchorMsl().empty()||
+       !shaders::terrainMacroCompositeMsl().empty()){
+        std::cerr<<"FAIL native MSL retained or generated\n";return 1;
+    }
+#else
+    if(macro::kAnalyticMsl.size()<10000||crystalMetal.size()<1000||
+       crystalMetal.find("macroClipCrystalArm(")==std::string::npos){
+        std::cerr<<"FAIL native MSL missing\n";return 1;
+    }
+#endif
     auto v=vs,g=fs;
     if(!subsurface::injectGlslVertex(v)||!subsurface::injectGlsl(g)){
         std::cerr<<"FAIL Subsurface GLSL injection\n";return 1;
@@ -55,6 +80,22 @@ int main(int argc,char** argv) {
         std::cerr<<"FAIL MACRO appearance GLSL injection\n";return 1;
     }
 #if defined(__EMSCRIPTEN__)
+    for(unsigned mode=1;mode<=4;++mode){
+        g=fs;std::string metal="unchanged";
+        const bool ok=mode==1?macro::injectAppearanceShaders(g,metal,true):
+            mode==2?macro::injectAnalyticShaders(g,metal,true):
+            mode==3?macro::injectHeightReliefShaders(g,metal,true):
+                    macro::injectCompositeReliefShaders(g,metal,true);
+        if(ok||g!=fs||metal!="unchanged"){
+            std::cerr<<"FAIL unsupported MACRO Metal request\n";return 1;
+        }
+    }
+    v=vs;g=fs;
+    std::string particleMetal="unchanged";
+    if(macro::injectParticleMix(v,g,particleMetal,1,0,0,0,0,true)||
+       v!=vs||g!=fs||particleMetal!="unchanged"){
+        std::cerr<<"FAIL unsupported particle Metal request\n";return 1;
+    }
     g=fs;
     std::string unusedMetal="unchanged";
     if(macro::injectSlabTransmissionShaders(g,unusedMetal,true)||

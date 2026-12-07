@@ -10,6 +10,9 @@ namespace aiverse::render::shaders {
 // Optional ModelDraw normal-map orientation and directional micro-shadow inputs
 // are absent from this ABI. Specialize those inputs before binding the terrain chart.
 inline std::string terrainMacroAnalyticBody(bool metal) {
+#if defined(__EMSCRIPTEN__)
+    if(metal)return {};
+#endif
     std::string body=metal?macro::kAnalyticMsl:macro::kAnalyticGlsl;
     const auto drop=[&](std::string_view begin,std::string_view end) {
         const auto first=body.find(begin),last=body.find(end,first);

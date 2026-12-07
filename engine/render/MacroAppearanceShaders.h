@@ -269,6 +269,10 @@ float macroMicrofacetDirect(float legacyD,float legacyVis,float rough,float stre
     return (!isnan(result)&&!isinf(result))&&result>=0.0?result:legacy;
 }
 )GLSL");
+// WebGL has no Metal backend; keep the source interface without its payload.
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kAppearanceMsl="";
+#else
 inline constexpr const char* kAppearanceMsl=R"MSL(
 struct MacroAppearanceU { float4 metric,detail; uint4 keys; };
 bool macroFinite2(float2 v){return all(isfinite(v));}
@@ -529,6 +533,7 @@ float macroMicrofacetDirect(float legacyD,float legacyVis,float rough,float stre
     return isfinite(result)&&result>=0.0f?result:legacy;
 }
 )MSL";
+#endif
 
 inline bool replaceAppearanceAnchor(std::string& text,std::string_view anchor,
                                     const std::string& replacement) {
@@ -541,6 +546,9 @@ inline bool replaceAppearanceAnchor(std::string& text,std::string_view anchor,
 // fragment permutation without another U6 consumer. The base shader
 // source remains byte-for-byte unchanged on failure or opt-out.
 inline bool injectAppearanceShaders(std::string& fs,std::string& msl,bool buildMsl) {
+#if defined(__EMSCRIPTEN__)
+    if(buildMsl)return false; // Unsupported backend; do not mutate sources.
+#endif
     if(fs.find("macroRefineAlbedo")!=std::string::npos||
        (buildMsl && msl.find("macroRefineAlbedo")!=std::string::npos))return false;
     std::string g=fs,m;

@@ -76,6 +76,10 @@ bool macroCrystalShapeHit(uint grainLayout,vec3 q,vec3 d,float minRay,float maxR
     return found;
 }
 )GLSL");
+// WebGL has no Metal backend; keep the source interface without its payload.
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kCrystalMsl="";
+#else
 inline constexpr const char* kCrystalMsl=R"MSL(
 // Normalized crystal prisms, identical topology to MacroCrystal.h.
 // Clip a broad slab first; only candidates intersecting the bounding
@@ -147,4 +151,5 @@ bool macroCrystalShapeHit(uint layout,float3 q,float3 d,float minRay,float maxRa
     return found;
 }
 )MSL";
+#endif
 } // namespace aiverse::render::macro

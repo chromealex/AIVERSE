@@ -35,6 +35,10 @@ MacroRayHit macroTraceComposite(vec3 position,vec3 normal,vec2 uv,
         viewProj,metric,keys,grain,shape,view,sunDirection,shadowStrength,supportTex,normalOptions,heightTex,substrate,heightRange);
 }
 )GLSL");
+// WebGL has no Metal backend; keep the source interface without its payload.
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kCompositeMsl="";
+#else
 inline constexpr const char* kCompositeMsl=R"MSL(
 bool macroAnchorHeight(texture2d<float> heightTex,float2 uv,int2 size,float bound,thread float& height) {
     float encoding=bound<0.0f?0.0f:1.0f;bound=abs(bound);
@@ -67,6 +71,7 @@ MacroRayHit macroTraceComposite(float3 position,float3 normal,float2 uv,
         viewProj,metric,keys,grain,shape,view,sunDirection,shadowStrength,supportTex,supportSampler,normalOptions,heightTex,substrate,heightRange);
 }
 )MSL";
+#endif
 
 // Reuse the calibrated pigment and tangent slopes below a chart texel.
 // Integer rotations keep both bands periodic across repeated charts. The
@@ -125,6 +130,9 @@ inline std::string sedimentFacetSource(bool metal) {
 }
 
 inline bool injectCompositeReliefShaders(std::string& fs,std::string& msl,bool buildMsl) {
+#if defined(__EMSCRIPTEN__)
+    if(buildMsl)return false; // Unsupported backend; do not mutate sources.
+#endif
     std::string g=fs,m;
     if(buildMsl)m=msl;
     if(!injectAnalyticShaders(g,m,buildMsl))return false;
