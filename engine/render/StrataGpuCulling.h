@@ -129,6 +129,7 @@ struct GpuSelectionSubmission {
     // One exclusive prefix end per selected range, plus a zero start.
     gfx::BufferHandle casterOffsets;
     bool spatialPrefilterApplied = false; // diagnostic encode receipt; mask may fail open
+    spatial::MortonSnapshotRoute spatialMaintenance=spatial::MortonSnapshotRoute::Refused;
     bool valid() const {
         return ranges.valid() && counters.valid() && capacity != 0 &&
                frameSerial != 0;

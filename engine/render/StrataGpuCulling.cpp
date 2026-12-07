@@ -667,6 +667,7 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
         const GpuPassConfig& config,uint64_t frameSerial,GpuSelectionSubmission& out,
         bool checkedCaster,const SpatialDiagnosticInput* spatialInput) {
     const bool filtered=spatialInput!=nullptr;
+    auto spatialMaintenance=spatial::MortonSnapshotRoute::Refused;
     const bool vulkan=dev.info().backend==gfx::Backend::Vulkan;
     const bool casterVk=vulkan&&checkedCaster;
     const bool indirectVk=vulkan&&!checkedCaster;
@@ -841,11 +842,11 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
         // Consume slot before any partial filtered encode. External buffers
         // remain leased by the caller, including on failure.
         for(auto h:spatialInput->handles())
-            if(h==slot.instances||h==slot.ranges||h==slot.counters||
-               h==slot.indirect||h==slot.casterOffsets)return false;
+            if(h.valid()&&(h==slot.instances||h==slot.ranges||h==slot.counters||
+               h==slot.indirect||h==slot.casterOffsets))return false;
         ++cursors_[index];
         slot.spatialDevice=&dev;slot.spatialFence=dev.gpuSubmissionFence();
-        if(!spatialPrefilter_.prepare(dev,*spatialInput,uint32_t(instances.size()),gpuMetadataV2)||
+        if(!spatialPrefilter_.prepare(dev,*spatialInput,uint32_t(instances.size()),gpuMetadataV2,spatialMaintenance)||
            !dev.updateStorageBufferChecked(slot.instances,instances.data(),inputBytes))return false;
     }else dev.updateBuffer(slot.instances, instances.data(), inputBytes);
     // GPU-only temporal mask reset; the previous frame's buffer is
@@ -962,6 +963,7 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
     ready.counters = slot.counters;
     if(indirectVk&&!filtered)ready.indirect=slot.indirect;
     ready.spatialPrefilterApplied=filtered;
+    ready.spatialMaintenance=spatialMaintenance;
     ready.capacity = config.maxOutputClusters;
     ready.submittedInstances = uint32_t(instances.size());
     ready.frameSerial = frameSerial;
