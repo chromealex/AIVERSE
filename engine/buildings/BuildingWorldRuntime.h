@@ -449,9 +449,58 @@ public:
         s->authoredStage=std::move(stage);s->authoredCommitted=std::move(committed);
         if(error)error->clear();return true;
     }
+    // Native AI/motor dispatch queue. One active reservation at a time,
+    // with an existing ECS rider binding as the sole occupancy authority.
+    // Pending requests are deliberately transient on authoritative recovery:
+    // AI must replan, while already-boarded riders remain in the checkpoint.
+    struct AuthoredTripRequest {Entity actor{};uint32_t fromFloor=0,toFloor=0;};
+    enum class AuthoredTripPhase:uint8_t {Unavailable,Queued,WaitingForCabin,EnterCabin,Ride,ExitCabin};
+    bool enqueueAuthoredTrip(uint64_t id,Entity actor,uint32_t fromFloor,uint32_t toFloor){
+        auto* s=find(id);
+        if(!authoredPassengerReady(s)||!sim_->world().alive(actor)||
+           !sim_->world().tryGetConst<Transform>(actor)||fromFloor==toFloor||
+           s->authoredTrips.size()>=256)return false;
+        const auto& lift=s->circulation.scene().host().lifts().at(s->authoredFeature);
+        if(fromFloor>=lift.floorCount()||toFloor>=lift.floorCount()||
+           (s->authoredTrips.empty()&&lift.snapshot().passengerCount))return false;
+        const auto* marker=sim_->world().tryGetConst<BuildingLiftPassenger>(actor);
+        if(marker&&marker->attached)return false;
+        for(const auto& [otherId,other]:scenes_){
+            (void)otherId;
+            for(const auto& trip:other->authoredTrips)if(trip.actor==actor)return false;
+        }
+        s->authoredTrips.push_back({actor,fromFloor,toFloor});
+        return true;
+    }
+    bool cancelAuthoredTrip(uint64_t id,Entity actor){
+        auto* s=find(id);
+        if(!authoredPassengerReady(s)||
+           s->circulation.scene().host().isRider(actor.packed(),s->authoredFeature))return false;
+        const auto it=std::find_if(s->authoredTrips.begin(),s->authoredTrips.end(),
+            [&](const auto& trip){return trip.actor==actor;});
+        if(it==s->authoredTrips.end())return false;
+        s->authoredTrips.erase(it);return true;
+    }
+    size_t authoredTripCount(uint64_t id)const{
+        const auto* s=find(id);return s?s->authoredTrips.size():0;
+    }
+    AuthoredTripPhase authoredTripPhase(uint64_t id,Entity actor)const{
+        const auto* s=find(id);
+        if(!authoredPassengerReady(s)||!sim_->world().alive(actor))return AuthoredTripPhase::Unavailable;
+        const auto it=std::find_if(s->authoredTrips.begin(),s->authoredTrips.end(),
+            [&](const auto& trip){return trip.actor==actor;});
+        if(it==s->authoredTrips.end())return AuthoredTripPhase::Unavailable;
+        if(it!=s->authoredTrips.begin())return AuthoredTripPhase::Queued;
+        const auto& lift=s->circulation.scene().host().lifts().at(s->authoredFeature);
+        if(lift.snapshot().phase==BuildingLiftPhase::Offline)return AuthoredTripPhase::Unavailable;
+        if(s->circulation.scene().host().isRider(actor.packed(),s->authoredFeature))
+            return lift.readyAt(it->toFloor)?AuthoredTripPhase::ExitCabin:AuthoredTripPhase::Ride;
+        return lift.readyAt(it->fromFloor)?AuthoredTripPhase::EnterCabin:AuthoredTripPhase::WaitingForCabin;
+    }
     bool boardAuthoredLift(uint64_t id,Entity actor){
         auto* s=find(id);
-        if(!authoredPassengerReady(s)||!sim_->world().alive(actor))return false;
+        if(!authoredPassengerReady(s)||!sim_->world().alive(actor)||
+           (!s->authoredTrips.empty()&&authoredTripPhase(id,actor)!=AuthoredTripPhase::EnterCabin))return false;
         const auto* body=sim_->world().tryGetConst<Transform>(actor);
         if(!body)return false;
         const auto volume=s->authoredBodyBounds(actor,*body);
@@ -480,6 +529,9 @@ public:
     bool requestAuthoredLiftDestination(uint64_t id,Entity actor,uint32_t floor){
         auto* s=find(id);
         if(!authoredPassengerReady(s)||
+           (!s->authoredTrips.empty()&&(s->authoredTrips.front().actor!=actor||
+             s->authoredTrips.front().toFloor!=floor||
+             authoredTripPhase(id,actor)!=AuthoredTripPhase::Ride))||
            !s->circulation.requestAuthoredDestination(actor,s->authoredFeature,floor))return false;
         return commitAuthoredAction(*s);
     }
@@ -487,16 +539,21 @@ public:
                          const world::Bounds& from,uint32_t colliderId,uint64_t generation){
         auto* s=find(id);
         if(!authoredPassengerReady(s)||
+           (!s->authoredTrips.empty()&&(s->authoredTrips.front().actor!=actor||
+             s->authoredTrips.front().toFloor!=floor||
+             authoredTripPhase(id,actor)!=AuthoredTripPhase::ExitCabin))||
            !s->circulation.exitAuthoredOntoSupportedLanding(actor,s->authoredFeature,floor,
                from,s->authoredBodyBounds,colliderId,generation))return false;
-        return commitAuthoredAction(*s);
+        if(!commitAuthoredAction(*s))return false;
+        if(!s->authoredTrips.empty())s->authoredTrips.erase(s->authoredTrips.begin());
+        return true;
     }
 
     // Trusted native owner command only, not a network admission path.
     bool callAuthoredLift(uint64_t id,uint32_t floor){
         auto* s=find(id);
         if(!s||!s->authoredResource||!ready()||s->status!=Status::Active||
-           s->physics.pendingGraphs()||!s->circulation.callAuthored(floor))return false;
+           s->physics.pendingGraphs()||!s->authoredTrips.empty()||!s->circulation.callAuthored(floor))return false;
         return commitAuthoredAction(*s);
     }
     // Native graph consumer readback during the existing graph ACK barrier.
@@ -597,7 +654,7 @@ public:
             if(!graphicsDetached(*s)||!s->def.canUnload()||
                buildingEcsSweptOccupied(sim_->world(),s->bounds,s->bounds)||
                s->physics.moving()||s->physics.pendingGraphs()||s->session.queued()||
-               !s->liftQueue.empty()||!s->circulation.canUnload()||!liftsIdle(*s))
+               !s->liftQueue.empty()||!s->authoredTrips.empty()||!s->circulation.canUnload()||!liftsIdle(*s))
                 return fail(error,"Building is occupied, moving or GPU-resident");
             if(!ownsPhysical(*s))return fail(error,"Building collider lease mismatch");
             if(epoch_==INT64_MAX||s->physics.revision()==UINT64_MAX)
@@ -634,7 +691,7 @@ public:
         for(auto& [id,s]:scenes_){
             (void)id;
             s->recovered=false;
-            s->liftQueue.clear();
+            s->liftQueue.clear();s->authoredTrips.clear();
             if(s->runtime)s->runtime->suspend();
         }
     }
@@ -987,6 +1044,8 @@ public:
             (void)id;
             if(s->runtime)s->runtime->retireActor(actor);
             s->circulation.clearActorCommandSequence(actor);
+            s->authoredTrips.erase(std::remove_if(s->authoredTrips.begin(),s->authoredTrips.end(),
+                [&](const auto& trip){return trip.actor==actor;}),s->authoredTrips.end());
             s->liftQueue.erase(std::remove_if(s->liftQueue.begin(),s->liftQueue.end(),
                 [&](const Command& c){return !c.units.empty()&&c.units[0]==actor;}),s->liftQueue.end());
             if(s->status==Status::Active&&!s->liftLayout.empty()){
@@ -1237,6 +1296,7 @@ private:
         BuildingCirculationEcsScene<Transform> circulation;
         BuildingLiftRenderState liftRender;
         std::vector<Command> liftQueue;
+        std::vector<AuthoredTripRequest> authoredTrips;
         std::optional<scene::SceneCollisionNamespaces::Lease> lease;
         std::map<uint32_t,world::Bounds> statics;
         std::map<std::string,BuildingDualLeafIds> leafIds;
@@ -1577,7 +1637,7 @@ private:
         s.router={};s.router.setTimingEnabled(bool(graphMonitor_));s.statics.clear();s.leafIds.clear();s.platformIds.clear();
         s.landingIds.clear();s.authoredIds.clear();s.liftQueue.clear();s.lease.reset();
         s.runtime.reset();s.shell.reset();s.renderer.reset();s.liftRender.clear();
-        s.authoredNavCommitted.clear();
+        s.authoredNavCommitted.clear();s.authoredTrips.clear();
         s.status=Status::Unloaded;s.removeRevision=0;s.faulted=false;
     }
     bool dropPhysical(Scene& s,std::string* error){
@@ -1683,6 +1743,33 @@ private:
         }
         state->revision=commit.revision;state->graphAcknowledged=commit.graphsAcknowledged;
         if(!commit.graphsAcknowledged)lastError_=commit.error;
+        return true;
+    }
+    bool dispatchAuthoredTrip(Scene& s){
+        if(s.authoredTrips.empty()||s.physics.pendingGraphs())return true;
+        auto& riders=s.circulation.scene().host().riderBindings();
+        // Recycled entities cannot inherit reservations. Occupied stale
+        // markers are corruption, not permission to drop a passenger.
+        while(!s.authoredTrips.empty()&&!sim_->world().alive(s.authoredTrips.front().actor)){
+            if(riders.contains(s.authoredTrips.front().actor.packed()))return false;
+            s.authoredTrips.erase(s.authoredTrips.begin());
+        }
+        if(s.authoredTrips.empty())return true;
+        const auto trip=s.authoredTrips.front();
+        const auto& lift=s.circulation.scene().host().lifts().at(s.authoredFeature);
+        if(riders.contains(trip.actor.packed())){
+            if(riders.size()!=1)return false;
+            if(lift.readyAt(trip.fromFloor)&&
+               s.circulation.requestAuthoredDestination(trip.actor,s.authoredFeature,trip.toFloor))
+                return commitAuthoredAction(s);
+        }else{
+            if(!riders.empty())return false;
+            // Do not move the actor; the existing motor boards at the
+            // open source landing through boardAuthoredLift().
+            if(lift.readyAt(lift.snapshot().currentFloor)&&!lift.readyAt(trip.fromFloor)&&
+               s.circulation.callAuthored(trip.fromFloor))
+                return commitAuthoredAction(s);
+        }
         return true;
     }
     bool advanceLift(Scene& s,Simulation& sim){
@@ -1875,7 +1962,7 @@ private:
                 if(auto* log=sim.world().resource<BuildingModuleEventLog>())
                     buildingModuleTransitions(id,sim.tick()+1,before,r->leaves,
                         r->graphAcknowledged,log->events);
-            if(s->runtime->suspended()||s->physics.faulted()||!advanceLift(*s,sim)){
+            if(s->runtime->suspended()||s->physics.faulted()||!advanceLift(*s,sim)||!dispatchAuthoredTrip(*s)){
                 s->faulted=true;s->runtime->suspend();
                 if(lastError_.empty())lastError_="Building scene owner faulted";
                 return;
