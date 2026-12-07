@@ -470,3 +470,6 @@ Finite merged WindRig Flora now admits High/Medium/Low in the same complete auth
 ### VSM integration — Stage 44.5f3 (lighting integration branch)
 
 Finite merged Flora admits authored impostors when configureLumaImpostorCasters(true) was used before prototype construction (same alpha visibility owner, not a second atlas). Fresh dedicated upload and exact retained alpha receipt required. The actual camera-facing card, selected azimuth material, rigid bark and optional canonical canopy graph are captured once, with conservative local bounds. Impostor shadows are representation-exact, not true 3D silhouettes; streamed/thinned sources remain conventional. Native/CPU tests NOT RUN.
+
+### VSM integration — Stage 44.5f4 (lighting integration branch)
+The opt-in finite forest coverage API requires complete occupied chunk identities and stable authored placement keys, independent explicit residency, current owner publication and matching render origin. It checks exact resident membership before the existing finite WindRig/impostor draw path and publishes unavailable chunk envelopes via Renderer3D::excludeSunVsmCasterSource. Ordinary camera streaming remains uncertified. Caller must supply full conservative deformation/representation bounds and stable scene envelope; no new simulation authority. Native/CPU tests NOT RUN.

@@ -41,6 +41,74 @@ struct ForestCameraCm {
     int64_t x = 0, z = 0;
 };
 
+// Borrowed presentation-only snapshot. The forest owner supplies the complete
+// authored occupied chunks independently of camera selection, and a current
+// authoritative residency publication. Chunk IDs are scoped to this owner.
+// Bounds are conservative render-world metres at origin, including every
+// possible representation, wind, lean and placement in an unavailable chunk.
+using ForestSunVsmPlacementKey = std::pair<uint32_t,uint64_t>;
+struct ForestSunVsmChunkOccupancy {
+    uint64_t chunkId=0;
+    render::SunVsmWorldBounds bounds{};
+    std::vector<ForestSunVsmPlacementKey> placements;
+};
+struct ForestSunVsmCoverage {
+    uint64_t publication=0;
+    ForestRenderOriginCm origin{};
+    std::vector<ForestSunVsmChunkOccupancy> occupied;
+    std::vector<uint64_t> residentChunks;
+};
+inline constexpr size_t kForestSunVsmMaxChunks=256;
+inline constexpr size_t kForestSunVsmMaxOccupancy=65536;
+
+// Validate exact membership, never infer residency from a camera-thinned
+// batch list. All resident trees must be submitted exactly once. Unavailable
+// chunks are excluded as whole conservative envelopes, not fake casters.
+// The caller must obtain currentPublication from the actual owner and advance
+// it on occupancy/residency/bounds changes, not from the borrowed snapshot.
+inline std::optional<std::vector<render::SunVsmWorldBounds>>
+forestSunVsmOmittedBounds(const ForestSunVsmCoverage& coverage,
+        uint64_t currentPublication,ForestRenderOriginCm origin,
+        const std::vector<FloraBatch>& batches) {
+    if(!currentPublication||coverage.publication!=currentPublication||
+       coverage.origin.x!=origin.x||coverage.origin.y!=origin.y||coverage.origin.z!=origin.z||
+       coverage.occupied.size()>kForestSunVsmMaxChunks||
+       coverage.residentChunks.size()>coverage.occupied.size()||batches.size()>512)
+        return std::nullopt;
+    std::set<uint64_t> resident;
+    for(auto id:coverage.residentChunks)
+        if(!id||!resident.insert(id).second)return std::nullopt;
+    std::set<uint64_t> chunks;
+    std::set<ForestSunVsmPlacementKey> authored,expected;
+    std::vector<render::SunVsmWorldBounds> omitted;
+    for(const auto& chunk:coverage.occupied){
+        if(!chunk.chunkId||!chunks.insert(chunk.chunkId).second||
+           chunk.placements.empty()||!chunk.bounds.valid()||
+           chunk.placements.size()>kForestSunVsmMaxOccupancy-authored.size())
+            return std::nullopt;
+        const bool available=resident.contains(chunk.chunkId);
+        for(const auto& key:chunk.placements){
+            if(!key.first||!key.second||!authored.insert(key).second)return std::nullopt;
+            if(available){
+                if(expected.size()>=512)return std::nullopt;
+                expected.insert(key);
+            }
+        }
+        if(!available)omitted.push_back(chunk.bounds);
+    }
+    for(auto id:resident)if(!chunks.contains(id))return std::nullopt;
+    size_t submitted=0;
+    for(const auto& batch:batches){
+        if(!batch.speciesId||batch.instances.size()>512-submitted)return std::nullopt;
+        submitted+=batch.instances.size();
+        for(const auto& v:batch.instances)
+            if(v.speciesId!=batch.speciesId||expected.erase({v.speciesId,v.key})!=1)
+                return std::nullopt;
+    }
+    if(!expected.empty())return std::nullopt;
+    return omitted;
+}
+
 enum class ArborTreeGeometry : uint8_t { Auto, PerBranch, Merged };
 
 class ArborForestAdapter {
@@ -739,6 +807,30 @@ public:
         }
         for(const auto& d:certified)renderer.drawModel(d);
         return true;
+    }
+
+    // The host first requests VSM with a stable full-scene envelope containing
+    // resident AND omitted chunks. It must not derive coverage from batches.
+    // Reuse the finite authored draw path and existing renderer exclusions;
+    // if anything fails, ordinary submitted geometry is still drawn once.
+    bool submitSunVsmCovered(render::Renderer3D& renderer,gfx::Device& device,
+            const std::vector<FloraBatch>& batches,ForestRenderOriginCm origin,
+            const ForestSunVsmCoverage& coverage,uint64_t currentPublication) const {
+        if(!renderer.modelPacketDeviceMatches(device)){
+            renderer.rejectSunVsmCasterSource();return false;
+        }
+        if(!renderer.wantsSunVsmCasterSources()){
+            submit(renderer,batches,origin);return false;
+        }
+        const auto omitted=forestSunVsmOmittedBounds(coverage,currentPublication,origin,batches);
+        if(!omitted){submit(renderer,batches,origin);return false;}
+        for(const auto& bounds:*omitted)
+            if(!renderer.excludeSunVsmCasterSource(bounds.lo,bounds.hi)){
+                submit(renderer,batches,origin);return false;
+            }
+        // Membership has been proved for every resident authored placement;
+        // every other occupied chunk has an explicit unavailable-source bound.
+        return submitSunVsmFinite(renderer,device,batches,origin,true);
     }
 
     // Ordinary camera-streamed Flora is not a full-domain certificate.

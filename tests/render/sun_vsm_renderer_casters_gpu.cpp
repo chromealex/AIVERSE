@@ -974,6 +974,35 @@ struct Fixture {
         auto impostor=high;impostor[0].lod=terraweave::TreeLOD::Impostor;
         auto mixedCard=high;mixedCard[0].instances.resize(1);
         mixedCard.push_back({profile.speciesId,terraweave::TreeLOD::Impostor,{second}});
+        using terraweave::forestSunVsmOmittedBounds;
+        terraweave::ForestSunVsmCoverage coverage;
+        coverage.publication=1;
+        coverage.occupied={
+            {11,{{-8,-2,-8},{0,10,8}},{{profile.speciesId,first.key}}},
+            {12,{{0,-2,-8},{8,10,8}},{{profile.speciesId,second.key}}}};
+        coverage.residentChunks={11,12};
+        auto oneCard=impostor;oneCard[0].instances.resize(1);
+        auto allBounds=forestSunVsmOmittedBounds(coverage,1,{},impostor);
+        AIVERSE_TEST_CHECK(allBounds&&allBounds->empty());
+        AIVERSE_TEST_CHECK(!forestSunVsmOmittedBounds(coverage,1,{},oneCard));
+        AIVERSE_TEST_CHECK(!forestSunVsmOmittedBounds(coverage,2,{},impostor));
+        AIVERSE_TEST_CHECK(!forestSunVsmOmittedBounds(coverage,1,{1,0,0},impostor));
+        coverage.residentChunks={11};coverage.publication=2;
+        auto omitted=forestSunVsmOmittedBounds(coverage,2,{},oneCard);
+        AIVERSE_TEST_CHECK(omitted&&omitted->size()==1&&(*omitted)[0].lo.x==0);
+        AIVERSE_TEST_CHECK(!forestSunVsmOmittedBounds(coverage,2,{},impostor));
+        auto duplicate=coverage;duplicate.occupied[1].placements[0]=duplicate.occupied[0].placements[0];
+        AIVERSE_TEST_CHECK(!forestSunVsmOmittedBounds(duplicate,2,{},oneCard));
+        auto unknown=coverage;unknown.residentChunks.push_back(99);
+        AIVERSE_TEST_CHECK(!forestSunVsmOmittedBounds(unknown,2,{},oneCard));
+        auto malformed=coverage;malformed.occupied[1].bounds.lo.x=9;
+        AIVERSE_TEST_CHECK(!forestSunVsmOmittedBounds(malformed,2,{},oneCard));
+        auto tooMany=coverage;tooMany.occupied.resize(terraweave::kForestSunVsmMaxChunks+1);
+        AIVERSE_TEST_CHECK(!forestSunVsmOmittedBounds(tooMany,2,{},oneCard));
+        auto repeated=oneCard;repeated[0].instances.push_back(first);
+        AIVERSE_TEST_CHECK(!forestSunVsmOmittedBounds(coverage,2,{},repeated));
+        auto wrongSpecies=oneCard;wrongSpecies[0].speciesId++;
+        AIVERSE_TEST_CHECK(!forestSunVsmOmittedBounds(coverage,2,{},wrongSpecies));
         terraweave::ForestWindState wind;wind.xCmPerSec=100;wind.gustPermille=200;
         forest.setWind(wind);
         renderer.setSceneWind({});
@@ -981,10 +1010,12 @@ struct Fixture {
         const bool local=gpu.maxFragmentTextureSlots()>=32;
         struct Result{SunVsmCasterPageStats pages{};bool ready=false;uint64_t generation=0,cardGeneration=0;
             size_t cards=0,canopy=0;std::array<float,40> cardUv{};std::array<float,16> cardWorld{};};
-        auto submit=[&](uint64_t tick,bool completeAuthored,const std::vector<terraweave::FloraBatch>& batches,bool stale=false,uint64_t alphaEpoch=1){
+        auto submit=[&](uint64_t tick,bool completeAuthored,const std::vector<terraweave::FloraBatch>& batches,bool stale=false,uint64_t alphaEpoch=1,
+                        const terraweave::ForestSunVsmCoverage* covered=nullptr,uint64_t publication=0){
             AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
             struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
             renderer.beginScene(camera,W,H);
+            if(covered)AIVERSE_TEST_CHECK(renderer.setSunVsmSourceBounds({-100,-100,-100},{100,100,100}));
             AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(213,alphaEpoch,false,32));
             if(local)AIVERSE_TEST_CHECK(renderer.requestLocalVsmSurfaceLighting(213,alphaEpoch,1,32));
             PointLight spot;spot.key=956;spot.virtualShadowLifetime=1;
@@ -994,7 +1025,9 @@ struct Fixture {
             ModelDraw fixed;fixed.model=model.get();fixed.world=mat4::translate({0,0,-2});
             fixed.flags=kDrawStatic;fixed.persistentId=214;renderer.drawModel(fixed);
             forest.setPresentationTick(tick);
-            const bool admitted=forest.submitSunVsmFinite(renderer,gpu,batches,{},completeAuthored);
+            const bool admitted=covered?
+                forest.submitSunVsmCovered(renderer,gpu,batches,{},*covered,publication):
+                forest.submitSunVsmFinite(renderer,gpu,batches,{},completeAuthored);
             AIVERSE_TEST_CHECK(admitted==(completeAuthored&&!stale));
             renderer.render(output,&prisma);
             Result result;
@@ -1093,6 +1126,13 @@ struct Fixture {
             turned.cardWorld!=cardStable.cardWorld&&turned.cardUv!=cardStable.cardUv&&
             turned.pages.roster.dynamicDirtyRegions>0&&turned.pages.roster.staticDirtyRegions==0);
         camera.yaw=oldYaw;
+        const auto missing=submit(13,true,oneCard,false,1,&coverage,2);complete();
+        AIVERSE_TEST_CHECK(missing.pages.roster.complete&&missing.pages.roster.excludedSources==1);
+        submit(13,false,oneCard,false,1,&coverage,3);complete(); // stale publication
+        coverage.residentChunks={11,12};coverage.publication=3;
+        submit(13,false,oneCard,false,1,&coverage,3);complete(); // resident but camera-thinned
+        const auto restored=submit(13,true,impostor,false,1,&coverage,3);complete();
+        AIVERSE_TEST_CHECK(restored.pages.roster.complete&&restored.pages.roster.excludedSources==0);
         submit(13,true,impostor,false,0);complete(); // missing alpha epoch
         submit(13,false,high);complete();
         forest.billboardPrototype(profile.speciesId)->markMaterialChanged();
