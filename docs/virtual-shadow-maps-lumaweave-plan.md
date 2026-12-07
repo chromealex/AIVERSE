@@ -98,3 +98,30 @@ Owner direction, 2026-12-07. Branch feature/virtual-sun-shadow-maps, starting at
 - Stage 44.5f6 source: one-shot owner frame receipt shared by envelope/submission with exact revision, device, origin, scene wind and local ceiling plus per-species live bound checks. Failed or stale envelope preparation refuses rather than recomputing behind it. Immutable finite catalog shared with existing async worker snapshots; actual owner publication remains authoritative, async candidate cells clipped to finite domain. Spatial wind maximum uses max node/fallback norm plus conservative integer lerp/feather/macro rounding slack. Native sync/async fixture added, NOT RUN.
 
 - Stage 44.5f7 (in progress): strict authored finite forest manifest and Renderbench primary-view host; keep other incomplete scene providers conventional.
+
+- Stage 44.5f7 source: strict terraweaveForest.sunVsmFinite manifest and first native Renderbench host. Forest-only or complete ordinary tile+forest recipes use final height/filter catalog, exact same-device scene wind, explicit authored ceiling, full source envelope and one-shot submission. Horizon/graph/hidden/incomplete terrain and shared Luma route refuse. WorldScene manifest loader recognizes the new domain but its VSM gate remains conventional; authored terrain provider completeness must be addressed before activation. CPU tests added, NOT RUN.
+
+Example opt-in within the existing Renderbench terra object (other scene settings and the ordinary sunVsmMode opt-in are still required):
+
+```json
+{
+  "terraweaveForest": {
+    "hierarchicalWind": true,
+    "retainLumaCasterGeometry": true,
+    "explicitRigidLod": true,
+    "lumaImpostorCasters": true,
+    "chunkSizeCm": 400,
+    "radiusChunks": 0,
+    "maxResidentChunks": 1,
+    "spacingCm": 200,
+    "densityPermille": 1000,
+    "sunVsmFinite": {
+      "cells": [[-1, 0], [0, 0]],
+      "maxLocalWindPermille": 50
+    },
+    "species": [{"id": 91, "branches": 4, "minHeightCm": 240, "maxHeightCm": 260}]
+  }
+}
+```
+
+Cells are signed lattice indices, not centimetre positions; this block explicitly restricts the normal forest domain too. The ceiling is maximum local WindRig component in thousandths of a metre (0..1000), not physical wind speed. Exceeding it or thinning resident placements keeps conventional shadows. No default activation or hardware validation.
