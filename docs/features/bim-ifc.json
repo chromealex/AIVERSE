@@ -140,7 +140,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 1 handoff records focused tests and blockers; no main readiness.",
+      "note": "Stage 4g handoff records exact implementation SHA, actual isolated tests and native blockers.",
       "evidence": [
         "docs/agent-handoffs/bim-ifc-stage1.md",
         "docs/agent-handoffs/bim-ifc-stage2.md",
@@ -150,7 +150,8 @@
         "docs/agent-handoffs/bim-ifc-stage4c.md",
         "docs/agent-handoffs/bim-ifc-stage4d.md",
         "docs/agent-handoffs/bim-ifc-stage4e.md",
-        "docs/agent-handoffs/bim-ifc-stage4f.md"
+        "docs/agent-handoffs/bim-ifc-stage4f.md",
+        "docs/agent-handoffs/bim-ifc-stage4g.md"
       ]
     },
     "documentation": {
