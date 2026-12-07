@@ -24,6 +24,8 @@
 #include <fstream>
 #include "engine/render/ImGuiLayer.h"
 #include "engine/platform/Platform.h"
+#include "apps/client/MarkupShortcutInput.h"
+#include "engine/platform/EnhancedInputProfileIO.h"
 #include "imgui.h"
 #include <array>
 #include <chrono>
@@ -115,23 +117,18 @@ public:
 
     bool event(const platform::Event& e) {
         using E=platform::EventType;
-        const bool toggle=e.type==E::KeyDown && e.key==platform::Key::F9 && !e.repeat;
-        if (!gate_.blocksGameplayInput()) {
-            if(e.type==E::KeyDown&&e.key==platform::Key::F10&&!e.repeat&&clipAllowed()) {
-                clipOn_=!clipOn_;if(!clipOn_)clip_.clear();
-                return true;
-            }
-            const bool touch=e.type==E::TouchBegin && platform::isTouchDevice() &&
-                touchButtonVisible() && containsTouchButton(e.x,e.y);
-            if (!toggle && !touch) return false;
-            enter();
-            return true;
-        }
-        if (toggle || (e.type==E::KeyDown && e.key==platform::Key::Escape && !e.repeat)) {
-            leave(); return true;
-        }
-        if (e.type==E::FocusLost) {focused_=false;if (key_.valid()) session_.cancelStroke(key_);}
-        if (e.type==E::FocusGained) focused_=true;
+        loadShortcutProfile();
+        const bool modal=gate_.blocksGameplayInput();
+        if(e.type==E::FocusLost){focused_=false;if(key_.valid())session_.cancelStroke(key_);redactStart_.reset();}
+        if(e.type==E::FocusGained)focused_=true;
+        const bool hit=e.type==E::TouchBegin&&!modal&&touchButtonVisible()&&containsTouchButton(e.x,e.y);
+        const auto routed=shortcuts_.route(e,modal,clipAllowed(),hit);
+        using Command=MarkupShortcutInput::Command;
+        if(routed.command==Command::Toggle){if(modal)leave();else enter();return true;}
+        if(routed.command==Command::Clip&&!modal){clipOn_=!clipOn_;if(!clipOn_)clip_.clear();return true;}
+        if(routed.command==Command::Close&&modal){leave();return true;}
+        if(routed.consumed)return true;
+        if(!modal)return false;
         if (initialized_) {ContextScope scope;layer_.handleEvent(e);}
         // Keep gameplay pointer, keyboard, touch and text events isolated.
         return e.type!=E::QuitRequested && e.type!=E::OpenFile;
@@ -273,6 +270,7 @@ public:
     }
 
      void shutdown(gfx::Device& dev) {
+        shortcuts_.reset();
         shot_.reset();gate_.runtimeReplaced();session_.invalidate();pixelOwnership_.reset();opaqueReadback_.reset();uiCoverage_.reset();reactiveCoverage_.reset();postExecution_.reset();
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         patchSession_.ownerResetConfirmed();patchSessionOpen_=false;
@@ -287,6 +285,32 @@ public:
     }
 
 private:
+    // Separate local InputFlow profile: canonical JSON schema and stable mapping IDs.
+    // Read once after platform initialization; malformed or foreign mappings keep defaults.
+    void loadShortcutProfile(){
+        if(shortcutProfileLoaded_)return;
+        const auto root=platform::userDataDir();
+        if(root.empty())return;
+        shortcutProfileLoaded_=true;
+        const auto path=std::filesystem::path(root)/"markup-input-profile.json";
+        std::error_code ec;
+        const auto size=std::filesystem::file_size(path,ec);
+        if(ec||size>65536)return;
+        platform::enhanced_config::Profile profile;
+        if(!platform::enhanced_config::loadProfileFile(path,profile))return;
+        auto keys=MarkupShortcutInput::defaults;
+        std::array<bool,3> seen{};
+        for(const auto& binding:profile.rebindings){
+            bool found=false;
+            for(std::size_t i=0;i<keys.size();++i){
+                if(binding.context!=MarkupShortcutInput::contexts[i]||binding.mappingId!=MarkupShortcutInput::ids[i])continue;
+                if(seen[i]||binding.control.device!=mfi::Device::Keyboard||binding.control.deviceIndex!=0)return;
+                keys[i]=platform::Key(binding.control.code);seen[i]=true;found=true;break;
+            }
+            if(!found)return;
+        }
+        (void)shortcuts_.configure(keys);
+    }
     struct ContextScope {
         ImGuiContext* previous=ImGui::GetCurrentContext();
         ~ContextScope() {ImGui::SetCurrentContext(previous);}
@@ -1363,6 +1387,8 @@ private:
         if (close) leave();
     }
     Authority authority_;
+    MarkupShortcutInput shortcuts_;
+    bool shortcutProfileLoaded_=false;
 #if defined(AIVERSE_BRIDGE_ORIGIN)
     agent_bridge::DeviceClient bridge_;
     livepatch::Session patchSession_;
