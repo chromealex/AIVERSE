@@ -85,6 +85,10 @@ namespace strata {
     struct ModelAsset;
     class GpuMetadataScene;
     class GpuClusterCulling;
+    class StrataMetalIcbProbe;
+    struct StrataMetalRendererRequest;
+    struct GpuSceneInstance;
+    struct GpuSelectionSubmission;
     struct GpuPassConfig;
 }
 
@@ -539,6 +543,7 @@ struct ModelRenderStats {
     // Stage 16.3: main opaque, one-primitive Vulkan STRATA route only.
     uint64_t strataGpuCandidates=0, strataGpuSubmitted=0;
     uint64_t strataGpuRejected=0, strataGpuFallbackDraws=0;
+    uint64_t strataMetalIcbPrepared=0,strataMetalIcbSubmitted=0,strataMetalIcbFallbacks=0;
     uint64_t strataGpuSunShadowSubmitted=0;
     uint64_t strataGpuSpotShadowSubmitted=0;
     uint64_t strataGpuReflectionSubmitted=0;
@@ -1005,6 +1010,16 @@ public:
     bool strataSpatialDiagnosticPass(const gfx::Device& device,
         GpuIndexedPass pass,float errorPixels,uint32_t capacity,
         strata::GpuPassConfig& out) const;
+    // Experimental single-item native Metal PBR route. The caller retains
+    // the staged source, selector and probe through the last GPU fence.
+    // Queue after drawModel and before render; the renderer packs its own
+    // exact instance/material state. Acceptance gates are independent.
+    bool queueStrataMetalIcbProbe(strata::StrataMetalIcbProbe& probe,
+        const strata::GpuClusterCulling& selector,const strata::GpuMetadataScene& owner,
+        const std::string& sourceKey,const Model& source,const strata::ModelAsset& asset,
+        const strata::GpuSceneInstance& instance,const strata::GpuPassConfig& pass,
+        const strata::GpuSelectionSubmission& selection,bool selectionVerified,
+        bool rasterVerified,bool costVerified);
     // Optional VT sampling for built-in model material shaders. Resolver
     // returns the physical atlas/page-table domain for a given model and
     // material; it must only query existing GPU allocations (render thread).
@@ -2646,6 +2661,9 @@ private:
                            uint32_t instanceMaterial = 0) const;
     bool drawModelIndirectBatch(const uint32_t* items, uint32_t count, int phase,
                                 bool instancePalette = false);
+    bool prepareStrataMetalIcbProbe();
+    bool submitStrataMetalIcbProbe(uint32_t item,int phase);
+    bool strataMetalIcbItemEligible(uint32_t item)const;
     void prepareGpuModelDraws();
     void renderModels(int phase);   // 0 shadow, 1 opaque, 2 blended, 3 outlines, 4 depth of transparent objects
     // Stage16.4c: compute for auxiliary cameras ONLY outside the active
@@ -3075,6 +3093,7 @@ private:
     std::string materialScheme_ = "default";
     MaterialQuality matQuality_ = MaterialQuality::High;
     std::vector<ModelItem> modelItems_;
+    std::shared_ptr<strata::StrataMetalRendererRequest> strataMetalIcbRequest_;
     StrataPreviewStats strataPreviewStats_{};
     // Immutable rigid packet templates; views / shadows / depth are replayed
     // for the current camera. Stored items own no GPU or Model resources.
