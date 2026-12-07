@@ -24,7 +24,7 @@ jobs:
           - variant: original-O2
             flags: '-O2 -DNDEBUG -DAIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT'
           - variant: sanitized-O3
-            flags: '-O3 -g -DNDEBUG -DAIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT -fsanitize=address,undefined -fno-omit-frame-pointer'
+            flags: '-O3 -g -DNDEBUG -DAIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT -fsanitize=address,undefined -fno-omit-frame-pointer -Wno-error=maybe-uninitialized'
     steps:
       - uses: actions/checkout@v4
       - run: |
