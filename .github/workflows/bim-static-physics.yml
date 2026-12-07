@@ -20,6 +20,8 @@ on:
       - 'engine/buildings/BuildingCirculationHost.h'
       - 'engine/buildings/BuildingCirculationScene.h'
       - 'engine/buildings/BuildingCirculationEcsScene.h'
+      - 'engine/buildings/BuildingLiftEcsBridge.h'
+      - 'engine/buildings/BuildingWorldRuntime.h'
       - 'tests/building_lift_authored_ecs.cpp'
       - 'tests/spatial_box_batch.cpp'
       - 'CMakeLists.txt'
