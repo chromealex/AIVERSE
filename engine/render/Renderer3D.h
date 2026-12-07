@@ -75,7 +75,7 @@
 #include <array>
 #include <unordered_map>
 
-namespace aiverse::game { class TerrainRenderer; }
+namespace aiverse::game { class TerrainRenderer; class GameGroundFx; }
 namespace aiverse::roads { class RoadView; }
 namespace aiverse::render {
 namespace macro { struct TileReplayContext; struct TileModelUniforms; struct SurfaceRayShaderSource; class SurfaceRaySourceCache; }
@@ -2633,6 +2633,7 @@ private:
         NereidRangeBounds waterBounds{};
         NereidRippleSelectionQuery rippleSelection{};
         float waterDiscMorph=0.f;
+        bool sunVsmExplicitGroundCaster=false;
     };
     struct ModelItem {
         const Model* model; const Primitive* prim; const Material* mat;
@@ -2836,6 +2837,9 @@ private:
     // source from its camera-selected portable raster submissions.
     friend class GeometryScene;
     friend class ::aiverse::game::TerrainRenderer;
+    friend class ::aiverse::game::GameGroundFx;
+    bool addSunVsmGroundMesh(const SunVsmCasterDraw&);
+    void drawSunVsmGroundRock(const Mesh&);
     friend class ::aiverse::roads::RoadView;
     // Only the audited road owner may register its conventional colour-only overlay.
     bool queueSunVsmRoadOverlay(CustomDraw fn);

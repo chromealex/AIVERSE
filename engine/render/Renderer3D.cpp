@@ -1337,7 +1337,7 @@ void Renderer3D::renderSunVsmCasterPages() {
         roster.refuse(SunVsmCasterRefusal::UnsupportedGeometry);
     for(const auto& it:items_){
         if(roster.stats().refusal!=SunVsmCasterRefusal::None)break;
-        if(it.flags&(kDrawNoCastShadow|kDrawUnlit))continue;
+        if(it.sunVsmExplicitGroundCaster||it.flags&(kDrawNoCastShadow|kDrawUnlit))continue;
         if(!std::isfinite(it.color.w)){roster.refuse(SunVsmCasterRefusal::UnsupportedMaterial);break;}
         if(it.color.w<.99f)continue;
         if(!it.mesh||it.flags&(kDrawWaterSurface|kDrawNereidCascade)){
@@ -1633,6 +1633,26 @@ void Renderer3D::renderFarSunShadow() {
     farSampleSunDir_ = normalize(lighting.sunDir);
     farSampleValid_ = true;
     farFramesSince_ = 0;
+}
+
+bool Renderer3D::addSunVsmGroundMesh(const SunVsmCasterDraw& record){
+    if(!sunVsmCasterCollecting_||!sunVsmCasterPages_)return false;
+    gfx::BufferInfo vb{},ib{};
+    if(!dev_||!geometryMainView_||auxiliaryModelPass_||!record.valid()||
+       record.layout!=SunVsmCasterLayout::Mesh||record.staticCaster||
+       !record.sourceGeneration||record.firstIndex||record.baseVertex||
+       !dev_->bufferInfo(record.vertex,vb)||!dev_->bufferInfo(record.index,ib)||
+       vb.logicalBytes<sizeof(MeshVertex)||
+       uint64_t(record.indexCount)*sizeof(uint32_t)>ib.logicalBytes){
+        rejectSunVsmCasterSource();return false;
+    }
+    return sunVsmCasterPages_->roster().add(record);
+}
+void Renderer3D::drawSunVsmGroundRock(const Mesh& mesh){
+    // Retain original conventional caster flags, colour and camera tap.
+    // Only the VSM roster skips this duplicate of the all-chunk record.
+    drawMeshSnapshot(mesh,mat4{},{1,1,1,1},0,.12f);
+    items_.back().sunVsmExplicitGroundCaster=true;
 }
 
 void Renderer3D::drawMeshSnapshot(const Mesh& mesh,const mat4& model,float4 color,

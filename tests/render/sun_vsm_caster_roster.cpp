@@ -2,6 +2,7 @@
 #include "engine/render/VirtualShadowLocalCasterPages.h"
 #include "engine/render/SunShadowRigidPose.h"
 #include "engine/render/SunShadowSurfaceSource.h"
+#include "engine/render/SunShadowGroundSource.h"
 #include "engine/render/SunShadowWindPose.h"
 #include "engine/render/SunShadowImpostorSource.h"
 #include "engine/render/SunShadowStrataLeaves.h"
@@ -17,6 +18,20 @@ SunVsmCasterDraw record(uint64_t instance,float x,bool stationary=true,uint64_t 
     AIVERSE_TEST_CHECK(sunVsmSetCasterTransform(d,mat4::translate({x,0,0}),
                                              {0,0,0},{.4f,1,.4f}));
     return d;
+}
+void groundCoverage(){
+    const auto a=nextSunVsmGroundMeshGeneration(),b=nextSunVsmGroundMeshGeneration();
+    AIVERSE_TEST_CHECK(a&&b>a);
+    AIVERSE_TEST_CHECK(sunVsmGroundChunkComplete(true,false,true,false,a));
+    AIVERSE_TEST_CHECK(!sunVsmGroundChunkComplete(true,true,true,false,a));
+    AIVERSE_TEST_CHECK(!sunVsmGroundChunkComplete(true,false,false,false,a));
+    AIVERSE_TEST_CHECK(!sunVsmGroundChunkComplete(true,false,true,false,0));
+    AIVERSE_TEST_CHECK(sunVsmGroundChunkComplete(false,true,false,false,0));
+    AIVERSE_TEST_CHECK(!sunVsmGroundChunkComplete(false,true,true,false,a));
+    AIVERSE_TEST_CHECK(!sunVsmGroundChunkComplete(false,false,false,true,a));
+    const std::array<uint8_t,3> authored{0,1,0},stale{0,0,0};
+    AIVERSE_TEST_CHECK(sunVsmGroundMemoryMatches(authored,authored,3));
+    AIVERSE_TEST_CHECK(!sunVsmGroundMemoryMatches(authored,stale,3));
 }
 void rigidSurfaceIdentity(){
     Model m;
@@ -707,7 +722,7 @@ void run(){
 }
 }
 int main(){
-    try{rigidSurfaceIdentity();nativeTerrainLodSelection();nativeTerrainIdentity();run();}
+    try{groundCoverage();rigidSurfaceIdentity();nativeTerrainLodSelection();nativeTerrainIdentity();run();}
     catch(const std::exception& e){std::fprintf(stderr,"Sun VSM caster roster: %s\n",e.what());return 1;}
     std::puts("Sun VSM exact caster roster, old/new invalidation and coverage refusal OK");return 0;
 }

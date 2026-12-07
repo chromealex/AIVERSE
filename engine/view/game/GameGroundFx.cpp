@@ -1,5 +1,6 @@
 #include "GameGroundFx.h"
 #include "../../render/NativeMeshBatch.h"
+#include "../../render/SunShadowCasterPages.h"
 #include "../../data/JsonCompose.h"
 #include "GameGroundFxShaders.h"
 #include "GameView.h"
@@ -385,6 +386,7 @@ void GameGroundFx::shutdown(gfx::Device& dev) {
     textures_.shutdown();
     dev_ = nullptr;
     invalid_ = true;
+    sunVsmReceipt_.reset();
     ++publicationRevision_;
 }
 
@@ -716,6 +718,7 @@ void GameGroundFx::buildDig(Chunk& c, int cx, int cy, const MapGrid& g, const Ga
     setMesh(c.rock, rb);
     setMesh(c.veins, vb);
     setMesh(c.gems, gb);
+    c.sunVsmRockGeneration=nextSunVsmGroundMeshGeneration();
     c.dD = false;
 }
 
@@ -1281,6 +1284,7 @@ void GameGroundFx::drawCandidate(const std::shared_ptr<PreparedFrame>& frame,
         Renderer3D& r,const GameScene& s,double time,
         const std::vector<uint8_t>* vision,const MapGrid& g,const GameView& v) {
     if(!frame){drawPrepared(r,s,time,vision,g,v);return;}
+    if(r.wantsSunVsmCasterSources())r.rejectSunVsmCasterSource();
     if(frame->owner_!=this || frame->revision_!=publicationRevision_ || frame->committed_)
         throw std::logic_error("GroundFX: stale candidate draw");
     auto& next=*frame->staged_;
@@ -1311,15 +1315,133 @@ void GameGroundFx::drawCandidate(const std::shared_ptr<PreparedFrame>& frame,
     exchange();
 }
 
+struct GameGroundFx::SunVsmGroundReceipt {
+    const Renderer3D* renderer=nullptr;
+    const gfx::Device* device=nullptr;
+    uint64_t revision=0,fence=0;
+    std::vector<SunVsmCasterDraw> rocks;
+    // Noncasting vein/gem draws are tracked separately for receiver bounds.
+    std::vector<SunVsmCasterDraw> companions;
+    std::vector<int> visible;
+};
+
+std::shared_ptr<GameGroundFx::SunVsmGroundReceipt>
+GameGroundFx::captureSunVsmGround(const Renderer3D& r,const MapGrid& g,uint64_t expectedRevision)const{
+    if(!dev_||!r.modelPacketDeviceMatches(*dev_)||!dev_->gpuHealthy()||
+       !rules_||invalid_||geomDirty_||!mapMatches(g.w,g.h)||g.w<=0||g.h<=0||
+       chunksX_!=(int64_t(g.w)+kChunk-1)/kChunk||
+       chunksY_!=(int64_t(g.h)+kChunk-1)/kChunk||
+       uint64_t(chunksX_)*uint64_t(chunksY_)!=chunks_.size()||
+       chunks_.size()>=kSunVsmMaxCasters)return {};
+    const size_t count=size_t(g.w)*size_t(g.h);
+    const bool dig=useD_&&dig_.on;
+    if(dig&&!sunVsmGroundMemoryMatches(g.dig,memD_,count))return {};
+    // Only the native rock domain and ordinary no-cast companions are
+    // admitted in this stage. Other actual decal packets remain unqualified.
+    if(lane_.on&&lanes_.indexCount)return {};
+    auto proof=std::make_shared<SunVsmGroundReceipt>();
+    proof->renderer=&r;proof->device=dev_;proof->revision=expectedRevision;
+    proof->fence=dev_->gpuSubmissionFence();proof->visible=visible_;
+    if(!proof->fence)return {};
+    std::vector<uint8_t> seen(chunks_.size(),0);
+    for(int i:visible_){
+        if(i<0||size_t(i)>=chunks_.size()||seen[size_t(i)]++)return {};
+        const auto& c=chunks_[size_t(i)];
+        if((useT_&&terr_.on&&(c.fill.indexCount||c.border.indexCount))||
+           (useC_&&conc_.on&&c.concrete.indexCount)||(useR_&&road_.on&&c.road.indexCount)||
+           (dig&&c.marks.indexCount))return {};
+    }
+    if(!dig)return proof;
+    const auto add=[&](const Mesh& mesh,uint64_t generation,uint64_t instance,
+            std::vector<SunVsmCasterDraw>& out){
+        if(!mesh.indexCount)return !mesh.vb.valid()&&!mesh.ib.valid();
+        if(!generation||out.size()>=kSunVsmMaxCasters)return false;
+        gfx::BufferInfo vb{},ib{};
+        if(!dev_->bufferInfo(mesh.vb,vb)||!dev_->bufferInfo(mesh.ib,ib)||
+           vb.logicalBytes<sizeof(MeshVertex)||
+           uint64_t(mesh.indexCount)*sizeof(uint32_t)>ib.logicalBytes)return false;
+        SunVsmCasterDraw d;
+        d.vertex=mesh.vb;d.index=mesh.ib;d.indexCount=mesh.indexCount;
+        d.geometryRevision=d.sourceGeneration=generation;d.materialRevision=1;
+        d.instance=instance;
+        if(!sunVsmSetCasterTransform(d,mat4{},mesh.boundsMin,mesh.boundsMax))return false;
+        out.push_back(std::move(d));return true;
+    };
+    for(size_t i=0;i<chunks_.size();++i){
+        const auto& c=chunks_[i];
+        const int cx=int(i%size_t(chunksX_))*kChunk,cy=int(i/size_t(chunksX_))*kChunk;
+        bool occupied=false;
+        for(int y=cy;y<std::min(g.h,cy+kChunk);++y)
+            for(int x=cx;x<std::min(g.w,cx+kChunk);++x)
+                occupied|=g.dig[size_t(y)*size_t(g.w)+size_t(x)]!=0;
+        if(!sunVsmGroundChunkComplete(occupied,c.dD,c.rock.indexCount!=0,
+            c.veins.indexCount||c.gems.indexCount,c.sunVsmRockGeneration))return {};
+        if(!add(c.rock,c.sunVsmRockGeneration,uint64_t(i)+1,proof->rocks)||
+           !add(c.veins,c.sunVsmRockGeneration,uint64_t(i)*2+1,proof->companions)||
+           !add(c.gems,c.sunVsmRockGeneration,uint64_t(i)*2+2,proof->companions))return {};
+    }
+    return proof;
+}
+
+bool GameGroundFx::appendSunVsmBounds(SunVsmEnvelopeBuilder& envelope,const Renderer3D& r,
+        const MapGrid& g,const std::shared_ptr<PreparedFrame>& candidate)const{
+    sunVsmReceipt_.reset();
+    try{
+        const GameGroundFx* source=this;
+        uint64_t expected=publicationRevision_;
+        if(candidate){
+            if(candidate->owner_!=this||candidate->device_!=dev_||candidate->committed_||
+               candidate->revision_!=publicationRevision_||!candidate->staged_||
+               expected==std::numeric_limits<uint64_t>::max())return envelope.reject();
+            source=candidate->staged_.get();++expected;
+        }
+        auto proof=source->captureSunVsmGround(r,g,expected);
+        if(!proof)return envelope.reject();
+        for(const auto* domain:{&proof->rocks,&proof->companions})
+            for(const auto& d:*domain)if(!envelope.append(d.bounds()))return envelope.reject();
+        sunVsmReceipt_=std::move(proof);return true;
+    }catch(...){return envelope.reject();}
+}
+
+bool GameGroundFx::submitSunVsmGround(Renderer3D& r,const MapGrid& g){
+    const auto proof=std::exchange(sunVsmReceipt_,{});
+    if(!r.wantsSunVsmCasterSources())return false;
+    const auto reject=[&](){r.rejectSunVsmCasterSource();return false;};
+    if(!proof||proof->renderer!=&r||proof->device!=dev_||!dev_||
+       proof->revision!=publicationRevision_||proof->fence!=dev_->gpuSubmissionFence())return reject();
+    try{
+        auto current=captureSunVsmGround(r,g,publicationRevision_);
+        if(!current||current->visible!=proof->visible||current->fence!=proof->fence)return reject();
+        const auto same=[](const auto& a,const auto& b){
+            if(a.size()!=b.size())return false;
+            for(size_t i=0;i<a.size();++i)if(a[i]<b[i]||b[i]<a[i])return false;
+            return true;
+        };
+        if(!same(current->rocks,proof->rocks)||!same(current->companions,proof->companions))return reject();
+        for(const auto& record:current->rocks)
+            if(!r.addSunVsmGroundMesh(record))return reject();
+        return true;
+    }catch(...){return reject();}
+}
+
 void GameGroundFx::drawPrepared(Renderer3D& r,const GameScene& /*s*/,double /*time*/,
                                const std::vector<uint8_t>* vision,
                                const MapGrid& g,const GameView& v) {
-    if(!dev_ || !rules_ || g.w<=0 || g.h<=0)return;
+    if(!dev_ || !rules_ || g.w<=0 || g.h<=0){
+        if(r.wantsSunVsmCasterSources())r.rejectSunVsmCasterSource();
+        return;
+    }
+    bool qualified=false;
+    if(!vision||vision->empty())qualified=submitSunVsmGround(r,g);
+    else if(r.wantsSunVsmCasterSources())r.rejectSunVsmCasterSource();
     // rock blocks: ordinary lit opaque meshes (cast and receive sun shadows, point lights)
     if (useD_ && dig_.on)
         for (int ci : visible_) {
             Chunk& c = chunks_[size_t(ci)];
-            if (c.rock.indexCount) r.drawMeshSnapshot(c.rock, mat4{}, {1, 1, 1, 1}, 0, 0.12f);
+            if(c.rock.indexCount){
+                if(qualified)r.drawSunVsmGroundRock(c.rock);
+                else r.drawMeshSnapshot(c.rock,mat4{},{1,1,1,1},0,.12f);
+            }
             if (c.veins.indexCount) r.drawMeshSnapshot(c.veins, mat4{}, {1, 1, 1, 1}, kDrawNoCastShadow, 0.9f, 0.25f);
             if (c.gems.indexCount) {
                 float glow = 0.0f;
@@ -1392,6 +1514,10 @@ void GameGroundFx::drawPrepared(Renderer3D& r,const GameScene& /*s*/,double /*ti
         if(useD_ && dig_.on)
             append(chunks_[size_t(ci)].marks,nullptr,{},0.6f,
                    hi_?0.4f:0.0f,0.1f);
+    if(qualified){
+        if(packets.empty())return;
+        r.rejectSunVsmCasterSource();
+    }
     const gfx::PipelineHandle pipeline=pipe_;
     r.drawCustom([&r,pipeline,packets=std::move(packets)](gfx::Device& dev) {
         dev.setPipeline(pipeline);
