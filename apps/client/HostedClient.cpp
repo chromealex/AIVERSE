@@ -336,6 +336,13 @@ bool HostedClient::studioObjectPatchBarrier() {
     if(!client_||!currentEpochValid()||step_<kSteps||!dev_->gpuHealthy())return false;
     Scope scope(*this);return client_->studioObjectPatchBarrier();
 }
+bool HostedClient::withStudioObjectPatch(const std::function<bool()>& operation) {
+    if(!operation||!client_||!currentEpochValid()||step_<kSteps||!dev_->gpuHealthy())return false;
+    // Preparation, publication and restoration all execute under the actual
+    // HostedView, not merely a preflight that temporarily installs it.
+    Scope scope(*this);
+    return client_->studioObjectPatchBarrier()&&operation();
+}
 std::unique_ptr<livepatch::Adapter> HostedClient::acquireStudioObjectPatch() {
     if(!client_||!currentEpochValid()||step_<kSteps||!dev_->gpuHealthy()||studioObjectPatchLocked())return {};
     suspendInput();

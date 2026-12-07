@@ -6,6 +6,9 @@
 namespace aiverse::livepatch {
 class StudioObjectAuthority {
 public:
+    StudioObjectAuthority()=default;
+    StudioObjectAuthority(const StudioObjectAuthority&)=delete;
+    StudioObjectAuthority& operator=(const StudioObjectAuthority&)=delete;
     bool acquire(const void* owner,std::uint64_t tick,bool eligible) noexcept {
         if(locked()||!owner||!eligible)return false;
         owner_=owner;tick_=tick;return true;

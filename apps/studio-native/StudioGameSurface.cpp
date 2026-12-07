@@ -200,7 +200,7 @@ void StudioGameSurface::frame(int w,int h,float pw,float ph,double dt,bool focus
                 if(markupObjectRun_) {
                     StudioMarkupObjectTransaction::PresentationReceipt receipt;
                     const auto read=[&]()->std::optional<StudioMarkupStateStamp>{
-                        const auto* sim=liveSimulation();
+                        auto* sim=liveSimulation();
                         if(!sim||!host_->studioObjectPatchBarrier())return {};
                         return StudioMarkupStateStamp{sim->checksum(),sim->executedCommands().size()};
                     };
@@ -392,7 +392,7 @@ void StudioGameSurface::pollMarkupCapture() {
             (void)endMarkupCapture();return;
         }
     }
-    const auto* sim=liveSimulation();
+    auto* sim=liveSimulation();
     if(markupEpoch_!=runtimeEpoch_||!sim||!host_->canDebug()||!host_->paused()||sim->tick()!=markupTick_) {
 #if !defined(NDEBUG)
         if(markupObjectRun_) {failMarkupObjectRefresh("Object authority changed; Stop required.");return;}
@@ -401,6 +401,7 @@ void StudioGameSurface::pollMarkupCapture() {
         (void)endMarkupCapture();return;
     }
 #if !defined(NDEBUG)
+    if(markupObjectRun_&&markupObjectRun_->refreshFailed)return;
     if(markupFrame_&&markupOwnersPending_) {
         if(markupOwnersPending_->ready()) {
             auto owners=markupOwnersPending_->take(markupFrame_->key);
@@ -644,7 +645,8 @@ void StudioGameSurface::failMarkupObjectRefresh(const char* reason) {
     if(!markupObjectRun_)return;
     // Do not release the pause or publish an uncertified image.
     markupObjectRun_->refreshFailed=true;markupObjectRun_->receipt.reset();
-    markupReadback_.reset();markupOwnersPending_.reset();markupOwners_.reset();markupUi_.reset();
+    if(markupFrame_)(void)markupGate_.requestRefresh(markupFrame_->key,host_->paused());
+    markupFrame_.reset();markupReadback_.reset();markupOwnersPending_.reset();markupOwners_.reset();markupUi_.reset();
     markupCaptureError_=reason;
 }
 bool StudioGameSurface::markupObjectPreview(const livepatch::Scope& scope,const StudioMarkupInspectorGate& gate,
@@ -660,13 +662,14 @@ bool StudioGameSurface::markupObjectPreview(const livepatch::Scope& scope,const 
     if(!owner)return false;
     markupObjectRun_=std::move(run);
     const auto read=[&]()->std::optional<StudioMarkupStateStamp>{
-        const auto* sim=liveSimulation();
+        auto* sim=liveSimulation();
         if(!sim||!host_->studioObjectPatchBarrier())return {};
         return StudioMarkupStateStamp{sim->checksum(),sim->executedCommands().size()};
     };
     auto& tx=markupObjectRun_->transaction;
     const auto frame=markupFrame_->key;
     try {
+        const bool ran=host_->withStudioObjectPatch([&]{
         if(tx.open(markupObjectBarrier(),frame)!=R::Ok){
             if(!finishMarkupObject())failMarkupObjectRefresh("Object owner release refused; Stop required.");
             return false;
@@ -688,6 +691,11 @@ bool StudioGameSurface::markupObjectPreview(const livepatch::Scope& scope,const 
             failMarkupObjectRefresh("Object refresh admission refused; rollback or Stop required.");return false;
         }
         return true;
+        });
+        if(!ran&&markupObjectRun_&&!markupObjectRun_->refreshFailed) {
+            if(!finishMarkupObject())failMarkupObjectRefresh("Object native barrier refused; Stop required.");
+        }
+        return ran;
     }catch(...) {
         // An exception is never evidence that publication did not happen.
         failMarkupObjectRefresh("Object transaction exception; Stop required.");return false;
@@ -697,29 +705,33 @@ bool StudioGameSurface::markupObjectAccept(const std::string& patchId,const std:
     if(!markupObjectRun_||markupObjectRun_->refreshFailed||markupObjectRun_->closeRequested||
        !markupFrame_||serial!=std::to_string(markupFrame_->key.serial))return false;
     const auto read=[&]()->std::optional<StudioMarkupStateStamp>{
-        const auto* sim=liveSimulation();
+        auto* sim=liveSimulation();
         if(!sim||!host_->studioObjectPatchBarrier())return {};
         return StudioMarkupStateStamp{sim->checksum(),sim->executedCommands().size()};
     };
-    if(markupObjectRun_->transaction.accept(markupObjectBarrier(),patchId,markupFrame_->key,read)!=livepatch::Result::Ok)return false;
-    runtimeDebugEdited_=true;
-    if(!finishMarkupObject()){failMarkupObjectRefresh("Accepted Object owner release refused; Stop required.");return false;}
-    return true;
+    return host_->withStudioObjectPatch([&]{
+        if(markupObjectRun_->transaction.accept(markupObjectBarrier(),patchId,markupFrame_->key,read)!=livepatch::Result::Ok)return false;
+        runtimeDebugEdited_=true;
+        if(!finishMarkupObject()){failMarkupObjectRefresh("Accepted Object owner release refused; Stop required.");return false;}
+        return true;
+    });
 }
 bool StudioGameSurface::markupObjectRollback(const std::string& patchId) {
     if(!markupObjectRun_)return false;
     const auto read=[&]()->std::optional<StudioMarkupStateStamp>{
-        const auto* sim=liveSimulation();
+        auto* sim=liveSimulation();
         if(!sim||!host_->studioObjectPatchBarrier())return {};
         return StudioMarkupStateStamp{sim->checksum(),sim->executedCommands().size()};
     };
-    if(markupObjectRun_->transaction.rollback(markupObjectBarrier(),patchId,read)!=livepatch::Result::Ok){
-        markupCaptureError_="Object rollback refused; simulation remains paused.";return false;
-    }
-    if(!queueMarkupObjectRefresh()){
-        failMarkupObjectRefresh("Restored Object frame admission refused; Stop required.");return false;
-    }
-    return true;
+    const bool restored=host_->withStudioObjectPatch([&]{
+        if(markupObjectRun_->transaction.rollback(markupObjectBarrier(),patchId,read)!=livepatch::Result::Ok)return false;
+        if(!queueMarkupObjectRefresh()){
+            failMarkupObjectRefresh("Restored Object frame admission refused; Stop required.");return false;
+        }
+        return true;
+    });
+    if(!restored&&!markupObjectRun_->refreshFailed)markupCaptureError_="Object rollback refused; simulation remains paused.";
+    return restored;
 }
 Json StudioGameSurface::markupObjectStatus() const {
     Json result=Json::object();
@@ -749,6 +761,9 @@ void StudioGameSurface::scheduleMarkupCapture(int w,int h) {
     if(markupEpoch_!=runtimeEpoch_||!sim||!host_->canDebug()||!host_->paused()||sim->tick()!=markupTick_)return;
     const markup::FrameKey key{markupEpoch_,device_->frameSerial(),std::uint32_t(w),std::uint32_t(h)};
     if(!StudioMarkupFrame::validKey(key)||!device_->gpuHealthy()) {
+#if !defined(NDEBUG)
+        if(markupObjectRun_){failMarkupObjectRefresh("Object device cannot capture; rollback or Stop required.");return;}
+#endif
         markupCaptureError_="Game device has no eligible tagged capture frame.";
         (void)endMarkupCapture();return;
     }

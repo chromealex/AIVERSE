@@ -7,6 +7,7 @@
 // inside), keys while the Game window has focus. On a touch device profile the left button is a finger.
 #pragma once
 #include <memory>
+#include <functional>
 #include <optional>
 #include <vector>
 #include <cstdint>
@@ -104,6 +105,7 @@ private:
 #if !defined(NDEBUG)
     bool studioObjectPatchLocked() const noexcept;
     bool studioObjectPatchBarrier();
+    bool withStudioObjectPatch(const std::function<bool()>& operation);
     std::unique_ptr<livepatch::Adapter> acquireStudioObjectPatch();
     bool releaseStudioObjectPatch();
 #endif
