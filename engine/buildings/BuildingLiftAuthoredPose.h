@@ -86,6 +86,7 @@ public:
                 out.floors_.push_back(y);
             }
             const auto metres=[](int64_t mm){return float(double(mm)/1000.);};
+            out.platformBoundsMm_=bounds;out.floorThicknessMm_=thick;
             out.platform_={feature,out.floors_.front(),metres(bounds[0]),metres(bounds[1]),
                           metres(bounds[2]),metres(bounds[3]),metres(thick),1};
             const uint32_t validMask=(1u<<out.floors_.size())-1u;
@@ -124,6 +125,20 @@ public:
             if(error)error->clear();
             return out;
         }catch(const std::invalid_argument& e){if(error)*error=e.what();return {};}
+    }
+    // Exact imported platform footprint in fixed-point coordinates.
+    // These are support bounds, not a claim about overhead/door clearance.
+    bool supportsPassenger(const Controller& controller,Vec3 minimum,Vec3 maximum,
+                           Fixed feetTolerance)const{
+        const auto& state=controller.snapshot();
+        if(!controller.readyAt(state.currentFloor)||!project(controller)||
+           minimum.x>=maximum.x||minimum.y>=maximum.y||minimum.z>=maximum.z||
+           feetTolerance<Fixed::fromInt(0)||feetTolerance>Fixed::fromRatio(100,1000))return false;
+        const auto mm=[](int64_t n){return Fixed::fromRatio(n,1000);};
+        const auto top=mm(state.platformYmm+floorThicknessMm_);
+        return minimum.x>=mm(platformBoundsMm_[0])&&maximum.x<=mm(platformBoundsMm_[2])&&
+               minimum.z>=mm(platformBoundsMm_[1])&&maximum.z<=mm(platformBoundsMm_[3])&&
+               fxAbs(minimum.y-top)<=feetTolerance;
     }
     bool initialize(Controller& controller,std::string* error=nullptr)const{
         return controller.initializeAuthored(floors_,platform_,error);
@@ -167,6 +182,8 @@ public:
         return frame;
     }
 private:
+    std::array<int64_t,4> platformBoundsMm_{};
+    int64_t floorThicknessMm_=0;
     int64_t reference_=0;
     Pose platform_{};
     std::vector<int64_t> floors_;
