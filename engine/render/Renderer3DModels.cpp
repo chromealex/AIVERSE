@@ -41,6 +41,7 @@
 #include "StaticCrossModelBatchPolicy.h"
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
 #include "StrataGpuCulling.h"
+#include "StrataMetalIcbProbe.h"
 #endif
 #include "GiMainCpuBridge.h"
 #include "GiMainGpuBridge.h"
@@ -62,6 +63,24 @@
 #include <limits>
 
 namespace aiverse::render {
+
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+namespace strata {
+struct StrataMetalRendererRequest {
+    StrataMetalIcbProbe* probe=nullptr;
+    const GpuClusterCulling* selector=nullptr;
+    const GpuMetadataScene* owner=nullptr;
+    const Model* model=nullptr;
+    const ModelAsset* asset=nullptr;
+    std::string key;
+    GpuSceneInstance instance{};
+    GpuPassConfig view{};
+    GpuSelectionSubmission selection{};
+    MetalIcbInstanceRow row{};
+    bool prepared=false;
+};
+}
+#endif
 
 namespace {
 static_assert(sizeof(macro::AppearanceGpuParams)==gfx::gpuIcbMacroUniformBytes(1));
@@ -4846,6 +4865,123 @@ bool Renderer3D::drawModelIndirectBatch(const uint32_t* items, uint32_t count, i
     return true;
 }
 
+bool Renderer3D::queueStrataMetalIcbProbe(strata::StrataMetalIcbProbe& probe,
+        const strata::GpuClusterCulling& selector,const strata::GpuMetadataScene& owner,
+        const std::string& sourceKey,const Model& source,const strata::ModelAsset& asset,
+        const strata::GpuSceneInstance& instance,const strata::GpuPassConfig& pass,
+        const strata::GpuSelectionSubmission& selection,bool selectionVerified,
+        bool rasterVerified,bool costVerified){
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    if(!selectionVerified||!rasterVerified||!costVerified||!dev_||
+       strataMetalIcbRequest_||modelSubmissionMainEncoded_||
+       dev_->info().backend!=gfx::Backend::Metal||!dev_->supportsGpuEncodedIcb()||
+       dev_->info().executionKind!=gfx::GpuExecutionKind::Physical||
+       strataDiagnosticViewFrame_!=dev_->frameSerial()||modelItems_.size()!=1||
+       modelItems_[0].model!=&source||!asset.sourceSeamsCertified||
+       asset.primitives.size()!=1||!asset.primitives[0].geometry.seamCertified||
+       !selector.ownsVerifiedMetalSelection(*dev_,selection,
+           owner.findCasterMetadata(sourceKey,source,asset),instance,pass))return false;
+    auto q=std::make_shared<strata::StrataMetalRendererRequest>();
+    q->probe=&probe;q->selector=&selector;q->owner=&owner;q->model=&source;q->asset=&asset;
+    q->key=sourceKey;q->instance=instance;q->view=pass;q->selection=selection;
+    strataMetalIcbRequest_=std::move(q);
+    if(!strataMetalIcbItemEligible(0)){strataMetalIcbRequest_.reset();return false;}
+    return true;
+#else
+    (void)probe;(void)selector;(void)owner;(void)sourceKey;(void)source;(void)asset;
+    (void)instance;(void)pass;(void)selection;(void)selectionVerified;(void)rasterVerified;(void)costVerified;
+    return false;
+#endif
+}
+
+bool Renderer3D::strataMetalIcbItemEligible(uint32_t item)const{
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    if(!strataMetalIcbRequest_||!dev_||!dev_->gpuHealthy()||
+       !dev_->supportsGpuEncodedIcb()||dev_->info().backend!=gfx::Backend::Metal||
+       modelItems_.size()!=1||item!=0||!geometryMainView_||auxiliaryModelPass_||
+       quality_!=ShadowQuality::Off||lights.reflectionsWanted()||reflectionProbesBound()||
+       modelEnvironment_.valid()||dynamicGiAtlas_.valid()||modelVirtualTextureResolver_||
+       drawCallDebug_||studioDebugMode_||lumaMaterialCapture_||lumaSurfaceCapture_||
+       surfaceGBufferRequested_||macroTemporalTracking_||macroOpaqueTilePass_||
+       macroSurfaceRayMainPass_||macroSelectedCommands_.active()||
+       aoReplayCapture_||aoReplayExecuting_||aoMotionRasterPass_||
+       !strataDiagnosticViewFrame_||strataDiagnosticViewFrame_!=dev_->frameSerial())return false;
+    const auto& q=*strataMetalIcbRequest_;const auto& it=modelItems_[item];
+    return it.model&&it.model==q.model&&it.prim&&it.mat&&it.inView&&it.rigid&&
+        it.nodeIndex==0&&it.meshIndex==0&&it.primitiveIndex==0&&
+        it.model->meshes.size()==1&&it.model->meshes[0].primitives.size()==1&&
+        it.prim==&it.model->meshes[0].primitives[0]&&it.prim->material>=0&&
+        size_t(it.prim->material)<it.model->materials.size()&&
+        it.mat==&it.model->materials[size_t(it.prim->material)]&&
+        it.firstIndex==it.prim->firstIndex&&it.indexCount==it.prim->indexCount&&
+        it.joints<0&&it.morph<0&&!it.baked&&!it.gi&&!it.paletteMaterials&&
+        !it.materialRole&&!it.shadowRole&&!it.particleSide&&!it.gpuLodAvailable&&
+        !it.vertexOverride.valid()&&!it.displacedVertexSource&&!it.geometry.occlusion&&
+        !it.gpuIndexed.valid()&&!it.gpuShadowIndexed.valid()&&
+        it.mat->shading==ShadingModel::Pbr&&it.mat->alpha==AlphaMode::Opaque&&
+        !it.mat->transparent&&!it.mat->shaderGraph&&!it.mat->macroSurfaceRay&&
+        !macro::fusedMacroMaterialEnabled(*it.mat)&&!subsurfaceShaderActive(*it.mat)&&
+        !transparentItem(it.flags)&&!(it.flags&(kDrawUnlit|kDrawFadeDepth|kDrawActorReveal))&&
+        it.tint.w>=.99f&&it.outline.w==0.f&&it.dissolve<=0.f&&
+        it.lodThreshold>=1.f&&!it.lodInvert&&q.view.width==sceneW_&&q.view.height==sceneH_&&
+        q.view.clipDepthZeroToOne==dev_->info().clipDepthZeroToOne&&
+        !std::memcmp(q.view.viewProjection.m,viewProj_.m,sizeof(viewProj_.m))&&
+        !std::memcmp(q.instance.objectToWorld,it.world.m,sizeof(it.world.m));
+#else
+    (void)item;return false;
+#endif
+}
+
+bool Renderer3D::prepareStrataMetalIcbProbe(){
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    if(!strataMetalIcbRequest_)return false;
+    auto& q=*strataMetalIcbRequest_;
+    if(q.prepared)return strataMetalIcbItemEligible(0);
+    if(!strataMetalIcbItemEligible(0))return false;
+    packModelInstance(modelItems_[0],1,{1,1,1,1},q.row.data());
+    q.prepared=q.probe->prepare(*dev_,*q.selector,*q.owner,q.key,*q.model,*q.asset,
+        q.instance,q.view,q.selection,q.row);
+    if(q.prepared)++modelStats_.strataMetalIcbPrepared;
+    return q.prepared;
+#else
+    return false;
+#endif
+}
+
+bool Renderer3D::submitStrataMetalIcbProbe(uint32_t item,int phase){
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    if(phase!=1||!geometryMainView_||auxiliaryModelPass_||!strataMetalIcbRequest_)return false;
+    auto& q=*strataMetalIcbRequest_;
+    bool ok=false;
+    if(q.prepared&&strataMetalIcbItemEligible(item)){
+        strata::MetalIcbInstanceRow current{};
+        packModelInstance(modelItems_[item],1,{1,1,1,1},current.data());
+        if(q.probe->matches(*dev_,*q.owner,q.key,*q.model,*q.asset,q.instance,q.view,current)){
+            // Existing PBR path binds the real pipeline, textures, samplers,
+            // U1..U7 and pooled geometry. The ICB owns only instance rows
+            // and selected index commands. Do not issue a CPU draw here.
+            dev_->setGpuIcbUniformBinding(true);
+            uint8_t appliedMacro=0;
+            const bool bound=drawModelBatch(&item,1,phase,false,true,false,&appliedMacro);
+            if(bound&&!appliedMacro&&dev_->gpuHealthy())
+                ok=q.probe->execute(*dev_,*q.owner,q.key,*q.model,*q.asset,q.instance,q.view,current);
+            dev_->setGpuIcbUniformBinding(false);
+        }
+    }
+    if(!ok){
+        ++modelStats_.strataMetalIcbFallbacks;currentPipe_={};lastItem_=nullptr;
+        return false;
+    }
+    ++modelStats_.strataMetalIcbSubmitted;
+    recordModelSubmission(modelItems_[item],phase,ModelSubmissionKind::GpuIcb,currentPipe_);
+    lastItem_=&modelItems_[item];
+    ++drawCalls_;++profile_.draws[size_t(phase)];++profile_.instances[size_t(phase)];
+    return true;
+#else
+    (void)item;(void)phase;return false;
+#endif
+}
+
 void Renderer3D::prepareGpuModelDraws() {
     gpuModelCommandsReady_ = false;
     gpuModelFrame_ = 0;
@@ -4867,6 +5003,9 @@ void Renderer3D::prepareGpuModelDraws() {
     gpuPreflightGroups_ = gpuBatchCacheHits_ = gpuBatchCacheMisses_ = 0;
     gpuModelSlots_.clear();
     gpuModelRecords_.clear();
+    // Exclusive experimental single-item route. Other ICB grouping is
+    // bypassed only if this exact renderer candidate was prepared.
+    if(prepareStrataMetalIcbProbe())return;
     // Dynamic probe GI uses the ICB argument-buffer tex13 and inherited U6.
     // Baked lightmaps/probes and deforming/graph models keep their own fallback.
 
@@ -6904,6 +7043,10 @@ void Renderer3D::renderModels(int phase) {
         // successful indirect submission REPLACES (does not duplicate)
         // this exact original draw. No other pass is eligible.
         const ModelItem& strataItem=modelItems_[order_[i]];
+        if(phase==1&&strataMetalIcbRequest_&&geometryMainView_&&!auxiliaryModelPass_){
+            if(submitStrataMetalIcbProbe(order_[i],phase)){++i;continue;}
+            if(!dev_->gpuHealthy())return;
+        }
         const auto& packet=phase==0
             ? (auxiliaryModelPass_ ? strataItem.gpuSpotShadowIndexed
                                    : strataItem.gpuShadowIndexed)
