@@ -4790,8 +4790,8 @@
           "title": "Виртуальные карты солнечных теней",
           "titleEn": "Virtual sun shadow maps",
           "target": null,
-          "text": "Страничные клипмапы солнечных теней с адаптивным разрешением, ограниченным пулом памяти и кешированием неизменной геометрии. В работе: фиксированный Terrain LOD для сертифицируемого межкамерного benchmark, проверка источников теней и нативная приёмка.",
-          "textEn": "Paged sun-shadow clipmaps with adaptive resolution, bounded memory and cached unchanged geometry. In progress: fixed terrain LOD for certified multi-view benchmark, caster source validation and native acceptance."
+          "text": "Страничные клипмапы солнечных теней с адаптивным разрешением, ограниченным пулом памяти и кешированием неизменной геометрии. В работе: точное сравнение набора источников теней дополнительных камер с главным атласом, фиксированный Terrain и нативная приёмка.",
+          "textEn": "Paged sun-shadow clipmaps with adaptive resolution, bounded memory and cached unchanged geometry. In progress: exact secondary caster-cohort comparison against the primary atlas, fixed terrain and native acceptance."
         }
       ]
     },
