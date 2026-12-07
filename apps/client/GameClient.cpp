@@ -1575,7 +1575,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             // masked world/forest routes continue to refuse in the renderer.
             const auto* encounters=mod().encounters();
             if(geometryOnly&&geometryShadows&&spectator_&&!presentationOnly&&
-               !planet()&&!cavernsVisual_&&!lensCamerasActive_&&mode_==Mode::Normal&&
+               !planet()&&!cavernsVisual_&&(!lensCamerasActive_||geometryTerrain)&&mode_==Mode::Normal&&
                groundCanvas_.empty()&&pendingPings_.empty()&&pendingOrders_.empty()&&
                (!encounters||!encounters->active())&&
                (!hybridAoController_||!hybridAoController_->requested())&&
@@ -1589,7 +1589,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 render::SunVsmEnvelopeBuilder proof;
                 render::SunVsmWorldBounds envelope;
                 if((!worldScene_||worldScene_->appendSunVsmResidentBounds(proof,{},1))&&
-                   (geometryTerrain?view_->appendSunVsmTerrainBenchmarkBounds(proof,*scene_,*r3d_,gs.grid,time_):
+                   (geometryTerrain?view_->appendSunVsmTerrainBenchmarkBounds(proof,*scene_,*r3d_,gs.grid,time_,lensCamerasActive_):
                     view_->appendSunVsmStaticViewBounds(proof,*scene_,nullptr,*r3d_))&&
                    proof.finish(envelope)){
                     const auto viewRevision=view_->sunVsmGeometryRevision();

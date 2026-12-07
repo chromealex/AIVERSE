@@ -717,7 +717,8 @@ public:
     // suppressed exactly as in geometry-only mode. Not general gameplay.
     void setGeometryTerrainBenchmark(bool on){geometryTerrainBenchmark_=on;}
     bool appendSunVsmTerrainBenchmarkBounds(render::SunVsmEnvelopeBuilder&,
-        const GameScene&,render::Renderer3D&,const MapGrid&,double time);
+        const GameScene&,render::Renderer3D&,const MapGrid&,double time,
+        bool deferredLens=false);
     // Corner panel for STRATA benchmarks/screenshots: route (STRATA/LOD),
     // cooked or built, debug view mode, this frame's triangles, draw calls
     // and frame time. Drawn when AIVERSE_GEOMETRY_ONLY or AIVERSE_STRATA_DEBUG is set.
@@ -1124,10 +1125,11 @@ private:
         bool terrainBenchmark=false;
         const MapGrid* grid=nullptr;
         uint64_t terrainGeneration=0,gridSignature=0;
-        bool topologyCandidate=false;
+        bool topologyCandidate=false,deferredLens=false;
     };
     mutable std::optional<SunVsmViewReceipt> sunVsmViewReceipt_;
-    bool sunVsmStaticViewEligible(const GameScene&,const std::vector<uint8_t>*)const;
+    bool sunVsmStaticViewEligible(const GameScene&,const std::vector<uint8_t>*,
+        bool allowDeferredLens=false)const;
     bool geometryTerrainBenchmark_=false;
     bool geometryOnly_ = false, strataDebugInset_ = false, insetFlipY_ = false;
     uint32_t insetTexture_ = 0;
