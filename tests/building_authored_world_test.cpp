@@ -224,7 +224,9 @@ int main(int argc,char** argv){
         sim.world().get<Transform>(game->actor).pos=start;
         game->rebuildActor(sim,43);
         const auto& xz=game->doc["motion"]["platformXZMm"];
-        const Vec3 cabin{Fixed::fromRatio(5,4),start.y,
+        // A 2 mm tangential mismatch must not turn a horizontal threshold
+        // traversal into a diagonal crossing or an unverified snap.
+        const Vec3 cabin{Fixed::fromRatio(5,4)+Fixed::fromRatio(2,1000),start.y,
             Fixed::fromRatio(xz[1].integer()+xz[3].integer(),2000)};
         BuildingAgentMotor motor;
         motor.stop=[](Simulation&,Entity){};
@@ -263,6 +265,12 @@ int main(int argc,char** argv){
         };
         CHECK(assignAuthoredBuildingAgentGoal(sim.world(),rt,game->actor,1,0,1,entry,cabin,exit,goal));
         CHECK(!assignBuildingAgentGoal(sim.world(),game->actor,1,"lower","upper"));
+        // A lost derived path at the current revision is not arrival.
+        auto& pendingRoute=sim.world().get<BuildingAuthoredAgentRoute>(game->actor);
+        pendingRoute.path.clear();pendingRoute.waypoint=0;
+        advanceAuthoredBuildingAgent(sim,rt,game->actor,pendingRoute,motor,exitLease);
+        CHECK(pendingRoute.phase==BuildingAuthoredAgentPhase::Approach);
+        CHECK(!pendingRoute.path.empty());
         bool rode=false,finished=false;
         for(int i=0;i<500;++i){
             auto& route=sim.world().get<BuildingAuthoredAgentRoute>(game->actor);
