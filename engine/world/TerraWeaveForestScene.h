@@ -249,19 +249,18 @@ public:
         using Key = std::pair<int64_t, int64_t>;
         std::vector<Key> candidates;
         const int64_t radius = settings_.radiusChunks;
-        for (int64_t dz = -radius; dz <= radius; ++dz) {
-            for (int64_t dx = -radius; dx <= radius; ++dx) {
-                const int64_t x = (cx + dx) * side;
-                const int64_t z = (cz + dz) * side;
+        spatial::visitCellRange(
+            std::array<int64_t,2>{cx-radius,cz-radius},
+            std::array<int64_t,2>{cx+radius,cz+radius},[&](const auto& key){
+                const int64_t x=key[0]*side,z=key[1]*side;
                 // Each scatter candidate samples +/-100cm for slope.
                 if (x < -kWorldLimitCm + 100 ||
                     z < -kWorldLimitCm + 100 ||
                     x + side > kWorldLimitCm - 100 ||
                     z + side > kWorldLimitCm - 100)
-                    continue;
-                candidates.push_back({cx + dx, cz + dz});
-            }
-        }
+                    return;
+                candidates.push_back({key[0],key[1]});
+        });
         std::sort(candidates.begin(), candidates.end(),
                   [cx, cz](Key a, Key b) {
                       const int64_t ax = a.first - cx, az = a.second - cz;

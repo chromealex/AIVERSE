@@ -65,6 +65,14 @@ public:
         const auto* bucket=local(p);
         return global_.size()+(bucket?bucket->size():0);
     }
+    // Boolean predicates do not depend on visitation order. Check the
+    // global fallback first, as in legacy exclusion masks, and stop on hit.
+    template<class Predicate>bool anyCandidate(const Point& p,Predicate&& predicate)const {
+        for(auto id:global_)if(predicate(id))return true;
+        const auto* bucket=local(p);
+        if(bucket)for(auto id:*bucket)if(predicate(id))return true;
+        return false;
+    }
     template<class Fn>void forEachCandidate(const Point& p,Fn&& fn)const {
         const auto* bucket=local(p);
         size_t i=0,j=0;

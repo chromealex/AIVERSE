@@ -4,10 +4,10 @@
 #pragma once
 
 #include "engine/world/TerraWeave.h"
+#include "engine/spatial/BudgetedPointBuckets.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <map>
 #include <utility>
 #include <stdexcept>
 #include <vector>
@@ -33,24 +33,11 @@ class FoliageExclusionMask {
 public:
     void addBuilding(RectCm rect) {
         validateRect(rect);
-        const size_t index = buildings_.size();
+        // RectCm is half-open; the shared integer cell index is inclusive.
+        // Retain the old 256-reference per-building limit. Aggregate
+        // postings use a bounded fallback rather than silently dropping masks.
         buildings_.push_back(rect);
-        // Most collision boxes cover a handful of 64m buckets. Index
-        // those locally instead of scanning every building in a streamed
-        // city for each candidate tree. Very large shapes stay in one
-        // overflow list to bound indexing allocations.
-        const int64_t firstX = detail::floorDiv(rect.minX, kBucketCm);
-        const int64_t lastX = detail::floorDiv(rect.maxX - 1, kBucketCm);
-        const int64_t firstZ = detail::floorDiv(rect.minZ, kBucketCm);
-        const int64_t lastZ = detail::floorDiv(rect.maxZ - 1, kBucketCm);
-        const int64_t cells = (lastX - firstX + 1) * (lastZ - firstZ + 1);
-        if (cells > 256) {
-            broadBuildings_.push_back(index);
-            return;
-        }
-        for (int64_t z = firstZ; z <= lastZ; ++z)
-            for (int64_t x = firstX; x <= lastX; ++x)
-                buildingBuckets_[{x, z}].push_back(index);
+        buildingIndex_.append({rect.minX,rect.minZ},{rect.maxX-1,rect.maxZ-1});
     }
     void addRoad(BufferedRoadCm road) {
         validate(road.a); validate(road.b);
@@ -67,15 +54,9 @@ public:
 
     bool excludes(int64_t x, int64_t z) const {
         validate({x, z});
-        for (size_t i : broadBuildings_)
-            if (buildings_[i].contains(x, z)) return true;
-        const auto bucket = buildingBuckets_.find({
-            detail::floorDiv(x, kBucketCm),
-            detail::floorDiv(z, kBucketCm)
-        });
-        if (bucket != buildingBuckets_.end())
-            for (size_t i : bucket->second)
-                if (buildings_[i].contains(x, z)) return true;
+        if(buildingIndex_.anyCandidate({x,z},[&](size_t i){
+            return buildings_[i].contains(x,z);
+        }))return true;
         for (const auto& p : water_) if (insidePolygon(p.vertices, x, z)) return true;
         for (const auto& p : footprints_) if (insidePolygon(p.vertices, x, z)) return true;
         for (const BufferedRoadCm& r : roads_)
@@ -143,8 +124,7 @@ private:
         return inside;
     }
     std::vector<RectCm> buildings_;
-    std::map<std::pair<int64_t, int64_t>, std::vector<size_t>> buildingBuckets_;
-    std::vector<size_t> broadBuildings_;
+    spatial::BudgetedPointBuckets<2> buildingIndex_{{kBucketCm,256,4000000}};
     std::vector<BufferedRoadCm> roads_;
     std::vector<ExclusionPolygonCm> water_, footprints_;
 };
