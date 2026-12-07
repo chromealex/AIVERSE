@@ -233,6 +233,26 @@ void localSurfaceModelShader(){
     const auto original=fs;
     AIVERSE_TEST_CHECK(!local_vsm_surface_shader::injectModel(fs,msl)&&fs==original&&msl=="invalid");
 }
+void combinedSurfaceShaders(){
+    AIVERSE_TEST_CHECK(localVsmSurfaceSlotsFit(28,false)&&!localVsmSurfaceSlotsFit(27,false)&&
+        !localVsmSurfaceSlotsFit(31,true)&&localVsmSurfaceSlotsFit(32,true));
+    for(bool model:{false,true})for(bool split:{false,true}){
+        std::string vs=model?shaders::kModelVS:shaders::kLitVS;
+        std::string fs=model?shaders::kModelFS:shaders::kLitFS;
+        std::string msl=model?shaders::kModelMSL:shaders::kLitMSL;
+        AIVERSE_TEST_CHECK(local_vsm_surface_shader::injectCombined(vs,fs,msl,model,split));
+        AIVERSE_TEST_CHECK(fs.find("sampler2D tex25;")!=std::string::npos&&
+            fs.find("sampler2DArray tex26;")!=std::string::npos&&
+            fs.find("sampler2D tex29;")!=std::string::npos&&
+            fs.find("sampler2DArray tex30;")!=std::string::npos&&
+            fs.find("sampler2DShadow tex31;")!=std::string::npos&&
+            msl.find("tex31 [[texture(31)]]")!=std::string::npos&&
+            msl.find("s31 [[sampler(31)]]")!=std::string::npos&&
+            (fs.find("sampler2DArray tex28;")!=std::string::npos)==split);
+        const auto v=vs,g=fs,m=msl;
+        AIVERSE_TEST_CHECK(!local_vsm_surface_shader::injectCombined(vs,fs,msl,model,split)&&vs==v&&fs==g&&msl==m);
+    }
+}
 void legacyGroundFeedback(){
     PointLight spot;spot.key=11;spot.virtualShadowLifetime=1;spot.shadowMode=ShadowVisibilityMode::Hybrid;
     spot.pos={0,5,0};spot.groundY=0;spot.radius=10;spot.makeSpot({0,-1,0},80);
@@ -309,7 +329,7 @@ void localLightRegistry(){
 }
 }
 int main(){
-    try{envelope();projection();receiver();localReceiver();localLightRegistry();legacyGroundFeedback();localSurfacePacket();localSurfaceModelShader();}
+    try{envelope();projection();receiver();localReceiver();localLightRegistry();legacyGroundFeedback();localSurfacePacket();localSurfaceModelShader();combinedSurfaceShaders();}
     catch(const std::exception& e){std::fprintf(stderr,"Sun VSM receiver feedback: %s\n",e.what());return 1;}
     std::puts("Sun VSM stable projection and receiver selection contract OK");return 0;
 }

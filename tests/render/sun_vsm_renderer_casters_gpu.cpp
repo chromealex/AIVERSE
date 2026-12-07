@@ -465,10 +465,11 @@ struct Fixture {
 
     void legacyLocalSurface(){
         renderer.lights.setQuality(LightQuality::High);
-        auto submit=[&](bool vsm,bool refused,int count){
+        auto submit=[&](bool vsm,bool refused,int count,bool directional=false,bool split=false){
             AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
             struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
             renderer.beginScene(camera,W,H);
+            if(directional)AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(202,0,split,32));
             if(vsm)AIVERSE_TEST_CHECK(renderer.requestLocalVsmSurfaceLighting(202,0,7,32));
             PointLight spot;spot.key=911;spot.virtualShadowLifetime=1;
             spot.pos={0,6,0};spot.radius=16;spot.intensity=2;spot.makeSpot({0,-1,0},80);
@@ -488,7 +489,8 @@ struct Fixture {
                 renderer.lights.stats().localVsmMapDraws==0);
             if(!vsm||refused||count>8)AIVERSE_TEST_CHECK(!stats.admitted&&stats.meshDraws==0&&stats.modelDraws==0);
             if(stats.admitted)AIVERSE_TEST_CHECK(stats.bindingFence==gpu.gpuSubmissionFence()&&
-                stats.lights==size_t(count)&&stats.mapLights==2&&stats.meshDraws==2);
+                stats.lights==size_t(count)&&stats.mapLights==2);
+            if(!directional)AIVERSE_TEST_CHECK(stats.combinedMeshDraws==0&&stats.combinedModelDraws==0);
             renderer.resolvePrisma();gpu.endPass();
             AIVERSE_TEST_CHECK(gpu.gpuHealthy()&&renderer.modelError().empty());
             return stats;
@@ -501,6 +503,18 @@ struct Fixture {
         submit(true,false,9);complete();
         submit(true,true,2);complete();
         submit(false,false,2);complete();
+        if(gpu.maxFragmentTextureSlots()>=32){
+            for(bool split:{false,true}){
+                bool both=false;
+                for(int i=0;i<90&&!both;++i){
+                    const auto st=submit(true,false,2,true,split);complete();
+                    both=st.combinedMeshDraws==2&&st.combinedModelDraws==1;
+                }
+                AIVERSE_TEST_CHECK(both);
+                const auto refused=submit(true,true,2,true,split);complete();
+                AIVERSE_TEST_CHECK(!refused.combinedMeshDraws&&!refused.combinedModelDraws);
+            }
+        }else std::puts("SKIP combined sun/local VSM: requires 32 fragment texture slots");
     }
 
     void sharedLocalCasterPages(){

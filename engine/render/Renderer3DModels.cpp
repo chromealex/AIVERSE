@@ -532,16 +532,16 @@ bool Renderer3D::localVsmSurfaceModelCurrent()const{
     const auto* p=localVsmSurfaceModelPacket_;
     return p&&p->valid()&&dev_&&dev_->gpuHealthy()&&
         p->fence==dev_->gpuSubmissionFence()&&geometryMainView_&&!auxiliaryModelPass_&&
-        !sunVsmColourPass_&&!lumaMaterialCapture_&&!lumaSurfaceCapture_&&
+        !lumaMaterialCapture_&&!lumaSurfaceCapture_&&
         !surfaceGBufferPass_&&!specularGBufferPass_&&!aoReplayExecuting_;
 }
-bool Renderer3D::bindLocalVsmSurfaceModel(){
-    if(!localVsmSurfaceModelCurrent())return false;
+bool Renderer3D::bindLocalVsmSurfaceModel(bool combined){
+    if(!localVsmSurfaceModelCurrent()||!localVsmSurfaceSlotsFit(dev_->maxFragmentTextureSlots(),combined))return false;
     const auto& p=*localVsmSurfaceModelPacket_;
     dev_->setUniforms(6,&p.uniforms,sizeof(p.uniforms));
-    dev_->setTexture(kLocalVsmSurfaceAtlasSlot,p.atlas);
-    dev_->setTexture(kLocalVsmSurfaceTableSlot,p.table);
-    dev_->setTexture(kLocalVsmSurfaceSpotSlot,p.spot);
+    dev_->setTexture(localVsmSurfaceAtlasSlot(combined),p.atlas);
+    dev_->setTexture(localVsmSurfaceTableSlot(combined),p.table);
+    dev_->setTexture(localVsmSurfaceSpotSlot(combined),p.spot);
     return dev_->gpuHealthy();
 }
 
@@ -729,7 +729,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
        macroSlab||particleSide||it.mat->shadowDiffusion>0.f||it.mat->thinTransmission>0.f||
        it.mat->shading!=ShadingModel::Pbr||
        usedTextureSlots>kSunVsmAtlasSlot||probeSlot>=kSunVsmAtlasSlot))return {};
-    if(localSurfaceReceiver&&(sunVsmReceiver||phase!=1||!localVsmSurfaceModelCurrent()||
+    if(localSurfaceReceiver&&(!localVsmSurfaceSlotsFit(dev_->maxFragmentTextureSlots(),sunVsmReceiver)||phase!=1||!localVsmSurfaceModelCurrent()||
        instanced||gpuInstances||instancePalette||tileReplay||checkedMacro||surfaceRay||
        mask||blend||lodFade||skinned||baked||morph||!it.rigid||it.vertexOverride.valid()||
        it.displacedVertexSource||it.gpuIndexed.valid()||it.gpuLodAvailable||it.mat->shaderGraph||
@@ -1038,12 +1038,13 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             modelError_="particle material shader interface mismatch";
             return {};
         }
-        if(sunVsmReceiver&&!sun_vsm_sampling_shader::injectReceiverVariant(vs,fs,msl,true,splitSunVsm)){
+        if(sunVsmReceiver&&!(localSurfaceReceiver?local_vsm_surface_shader::injectCombined(vs,fs,msl,true,splitSunVsm):
+           sun_vsm_sampling_shader::injectReceiverVariant(vs,fs,msl,true,splitSunVsm))){
             ShaderEntry failedEntry;failedEntry.failed=true;
             modelShaders_.push_back({skey,failedEntry});modelPipes_.push_back({pkey,{}});
             return {};
         }
-        if(localSurfaceReceiver&&!local_vsm_surface_shader::injectModel(fs,msl)){
+        if(localSurfaceReceiver&&!sunVsmReceiver&&!local_vsm_surface_shader::injectModel(fs,msl)){
             ShaderEntry failedEntry;failedEntry.failed=true;
             modelShaders_.push_back({skey,failedEntry});modelPipes_.push_back({pkey,{}});
             return {};
@@ -1072,9 +1073,9 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         if(probeSlot>=0)sd.textureSlots=std::max(sd.textureSlots,probeSlot+1);
         if(sunVsmReceiver){sd.textureSlots=(splitSunVsm?kSunVsmDynamicTableSlot:kSunVsmPageTableSlot)+1;sd.requireLinkedProgram=true;}
         if(localSurfaceReceiver){
-            sd.uniformSlots=7;sd.textureSlots=kLocalVsmSurfaceSpotSlot+1;sd.requireLinkedProgram=true;
+            sd.uniformSlots=7;sd.textureSlots=localVsmSurfaceSpotSlot(sunVsmReceiver)+1;sd.requireLinkedProgram=true;
         }
-        sd.label = localSurfaceReceiver?"local VSM PBR model receiver":sunVsmReceiver?"sun VSM model receiver":surfaceRay?"MACRO surface ray model":macroSlab?"MACRO dielectric slab":tileReplay?"MACRO tile model":shadow ? "model shadow" : "model"; // U5/tex9: lights, tex10: height field
+        sd.label = localSurfaceReceiver?(sunVsmReceiver?"combined VSM PBR model receiver":"local VSM PBR model receiver"):sunVsmReceiver?"sun VSM model receiver":surfaceRay?"MACRO surface ray model":macroSlab?"MACRO dielectric slab":tileReplay?"MACRO tile model":shadow ? "model shadow" : "model"; // U5/tex9: lights, tex10: height field
         ShaderEntry e;
         if (warmingPipelines_ || asyncPipelineCompiles_) e.job=dev_->createShaderAsync(sd);
         else e.shader = dev_->createShader(sd);
@@ -4315,15 +4316,29 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         // No VSM-specific state leaked into an unrelated ordinary compile
         // error. The existing cache owns/polls/retire-fences optional PSOs.
         const auto savedError=modelError_;
-        const auto candidate=modelPipeline(it,phase,instanced,false,false,false,nullptr,false,
-            0,-1,screenDetail,nullptr,{},false,true);
-        modelError_=savedError;
-        if(candidate.valid()&&dev_->setPipelineChecked(candidate)&&bindSunVsmReceiverTextures()){
-            ph=candidate;virtualReceiver=true;
-        }else{
-            ++sunVsmLightingStats_.pipelineFallbacks;
-            currentPipe_={};lastItem_=nullptr;
+        // Prefer the combined permutation, but keep the directional
+        // receiver if the local permutation or packet cannot be consumed.
+        if(!instanced&&localVsmSurfaceModelCurrent()){
+            const auto both=modelPipeline(it,phase,false,false,false,false,nullptr,false,
+                0,-1,screenDetail,nullptr,{},false,true,true);
+            if(both.valid()&&dev_->setPipelineChecked(both)&&bindSunVsmReceiverTextures()&&bindLocalVsmSurfaceModel(true)){
+                ph=both;virtualReceiver=true;localSurfaceReceiver=true;
+            }else{
+                ++localVsmSurfaceStats_.pipelineFallbacks;
+                currentPipe_={};lastItem_=nullptr;
+            }
         }
+        if(!virtualReceiver){
+            const auto candidate=modelPipeline(it,phase,instanced,false,false,false,nullptr,false,
+                0,-1,screenDetail,nullptr,{},false,true);
+            if(candidate.valid()&&dev_->setPipelineChecked(candidate)&&bindSunVsmReceiverTextures()){
+                ph=candidate;virtualReceiver=true;
+            }else{
+                ++sunVsmLightingStats_.pipelineFallbacks;
+                currentPipe_={};lastItem_=nullptr;
+            }
+        }
+        modelError_=savedError;
     }
     if(submit&&phase==1&&!virtualReceiver&&localVsmSurfaceModelCurrent()&&!tilePass&&!checkedMacro&&
        !instanced&&!gpuInstances&&!instancePalette&&!macroApplied&&!surfaceRayBound&&!slabApplied&&
@@ -4644,7 +4659,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
                 int32_t(it.model->gpuBaseVertex),count,canonicalVulkan)){
             if(!dev_->gpuHealthy())return false;
             if(localSurfaceReceiver)++localVsmSurfaceStats_.pipelineFallbacks;
-            else ++sunVsmLightingStats_.pipelineFallbacks;
+            if(virtualReceiver)++sunVsmLightingStats_.pipelineFallbacks;
             virtualReceiver=false;localSurfaceReceiver=false;ph=conventionalPipe;currentPipe_={};lastItem_=nullptr;
             if(!dev_->setPipelineChecked(ph))return false;
             currentPipe_=ph;
@@ -4697,7 +4712,10 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
             dev_->drawIndexed(it.indexCount, it.firstIndex + it.model->gpuFirstIndex,
                               int32_t(it.model->gpuBaseVertex), count);
     }
-    if(localSurfaceReceiver)++localVsmSurfaceStats_.modelDraws;
+    if(localSurfaceReceiver){
+        ++localVsmSurfaceStats_.modelDraws;
+        if(virtualReceiver)++localVsmSurfaceStats_.combinedModelDraws;
+    }
     if(sunVsmColourPass_&&phase==1){
         if(virtualReceiver)++sunVsmLightingStats_.modelDraws;
         else ++sunVsmLightingStats_.conventionalModelDraws;

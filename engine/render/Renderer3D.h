@@ -759,14 +759,14 @@ public:
         size_t faceBudget=16,int totalPageJobs=kSunVsmMaxPageJobs);
     // Explicit alternative full 3D direct-light route for opaque Mesh
     // and qualified ordinary rigid PBR ModelDraw receivers. At most eight submitted lights; other materials keep the
-    // ordinary light map. Requires active post depth feedback. Does not
-    // replace the directional sun visibility path.
+    // ordinary light map. Requires active post depth feedback. Request sun
+    // lighting first for the combined route (32 fragment texture slots).
     bool requestLocalVsmSurfaceLighting(uint64_t worldEpoch,uint64_t alphaEpoch=0,
         size_t faceBudget=16,int totalPageJobs=kSunVsmMaxPageJobs);
     struct LocalVsmSurfaceStats{
         bool requested=false,admitted=false;
         uint64_t bindingFence=0,meshDraws=0,pipelineFallbacks=0;
-        uint64_t modelDraws=0;
+        uint64_t modelDraws=0,combinedMeshDraws=0,combinedModelDraws=0;
         size_t lights=0,mapLights=0;
     };
     const LocalVsmSurfaceStats& localVsmSurfaceStats()const{return localVsmSurfaceStats_;}
@@ -2803,10 +2803,10 @@ private:
     bool prepareSunVsmColour(const gfx::PassDesc& pass,int width,int height);
     bool bindSunVsmReceiverTextures();
     bool sunVsmColourResourcesCurrent()const;
-    gfx::PipelineHandle sunVsmLitPipeline();
+    gfx::PipelineHandle sunVsmLitPipeline(bool combined=false);
     gfx::PipelineHandle localVsmSurfaceLitPipeline();
     bool localVsmSurfaceModelCurrent()const;
-    bool bindLocalVsmSurfaceModel();
+    bool bindLocalVsmSurfaceModel(bool combined=false);
     void closeSunVsmColour()noexcept{sunVsmColourPass_=false;}
     // Sun caster culling: the main map or, when active, the far cascade sees the box.
     bool sunCasterVisible(const mat4& world, float3 mn, float3 mx) const;
@@ -2914,9 +2914,9 @@ private:
     uint64_t sunVsmCasterEpoch_=0,sunVsmAlphaEpoch_=0;
     int sunVsmPageJobs_=kSunVsmMaxPageJobs;
     bool sunVsmColourRequested_=false,sunVsmColourPass_=false,sunVsmSplitRequested_=false;
-    std::array<bool,2> sunVsmLitAttempted_{};
-    std::array<gfx::ShaderHandle,2> sunVsmLitShader_{};
-    std::array<gfx::PipelineHandle,2> sunVsmLitPipe_{};
+    std::array<bool,4> sunVsmLitAttempted_{};
+    std::array<gfx::ShaderHandle,4> sunVsmLitShader_{};
+    std::array<gfx::PipelineHandle,4> sunVsmLitPipe_{};
     SunVsmLightingStats sunVsmLightingStats_{};
     int shadowSize_ = 0;
     int highShadowSize_ = 2048;

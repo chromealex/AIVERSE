@@ -1,6 +1,7 @@
 #pragma once
 #include "VirtualShadowSurfaceLights.h"
 #include "VirtualShadowLocalSamplingShaders.h"
+#include "SunShadowSamplingShaders.h"
 #include <string>
 #include <string_view>
 
@@ -191,5 +192,35 @@ inline bool injectModel(std::string& fs,std::string& msl){
        !replace(m,"float3 dd,ds;float ambientVisibility;dynLight(lu,tex9,s9,in.wpos,n,V,rough,dd,ds,ambientVisibility,ao);",
           "float ambientVisibility=interiorSky(lu,in.wpos,n);LocalSurfaceLobes localLobes=localSurfacePbr(in.wpos,n,V,rough,localU,tex27,s27,tex25,tex26);float3 dd=localLobes.diffuse,ds=localLobes.specular;"))return false;
     fs.swap(g);msl.swap(m);return true;
+}
+// Inject local first, relocate only its newly introduced resource names,
+// then append the directional receiver. Both injectors are transactional.
+inline bool injectCombined(std::string& vs,std::string& fs,std::string& msl,bool model,bool split){
+    static_assert(kSunVsmDynamicTableSlot<kCombinedVsmLocalAtlasSlot);
+    auto v=vs,g=fs,m=msl;
+    // Refuse an unknown source rather than rename unrelated material resources.
+    for(const char* token:{"tex25","tex26","tex27","tex28","tex29","tex30","tex31",
+                          "texture(25)","texture(26)","texture(27)","texture(28)",
+                          "texture(29)","texture(30)","texture(31)","sampler(27)","sampler(31)"})
+        if(g.find(token)!=std::string::npos||m.find(token)!=std::string::npos)return false;
+    if(!(model?injectModel(g,m):injectMesh(g,m)))return false;
+    const auto relocate=[](std::string& source,std::string_view from,std::string_view to){
+        size_t count=0,pos=0;
+        while((pos=source.find(from,pos))!=std::string::npos){
+            source.replace(pos,from.size(),to);pos+=to.size();++count;
+        }
+        return count;
+    };
+    if(relocate(g,"tex25","tex29")!=2||relocate(g,"tex26","tex30")!=2||
+       relocate(g,"tex27","tex31")!=2||
+       relocate(m,"tex25","tex29")!=2||relocate(m,"tex26","tex30")!=2||
+       relocate(m,"tex27","tex31")!=2||
+       relocate(m,"texture(25)","texture(29)")!=1||
+       relocate(m,"texture(26)","texture(30)")!=1||
+       relocate(m,"texture(27)","texture(31)")!=1||
+       relocate(m,"sampler(27)","sampler(31)")!=1||
+       relocate(m,"s27","s31")!=2)return false;
+    if(!sun_vsm_sampling_shader::injectReceiverVariant(v,g,m,model,split))return false;
+    vs.swap(v);fs.swap(g);msl.swap(m);return true;
 }
 } // namespace aiverse::render::local_vsm_surface_shader

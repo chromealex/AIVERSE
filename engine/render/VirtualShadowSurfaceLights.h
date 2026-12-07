@@ -10,6 +10,12 @@
 namespace aiverse::render {
 inline constexpr size_t kLocalVsmSurfaceLights=8;
 inline constexpr int kLocalVsmSurfaceAtlasSlot=25,kLocalVsmSurfaceTableSlot=26,kLocalVsmSurfaceSpotSlot=27;
+// Reserve the same non-overlapping high slots for both directional modes.
+inline constexpr int kCombinedVsmLocalAtlasSlot=29,kCombinedVsmLocalTableSlot=30,kCombinedVsmLocalSpotSlot=31;
+inline constexpr int localVsmSurfaceAtlasSlot(bool combined){return combined?kCombinedVsmLocalAtlasSlot:kLocalVsmSurfaceAtlasSlot;}
+inline constexpr int localVsmSurfaceTableSlot(bool combined){return combined?kCombinedVsmLocalTableSlot:kLocalVsmSurfaceTableSlot;}
+inline constexpr int localVsmSurfaceSpotSlot(bool combined){return combined?kCombinedVsmLocalSpotSlot:kLocalVsmSurfaceSpotSlot;}
+inline constexpr bool localVsmSurfaceSlotsFit(int slots,bool combined){return slots>localVsmSurfaceSpotSlot(combined);}
 struct alignas(16) LocalVsmSurfaceLight {
     float4 positionRadius{},energyInner{},directionOuter{};
     float4 control{}; // x conventional spot fallback, y explicit Off

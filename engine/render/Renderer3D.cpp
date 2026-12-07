@@ -1098,7 +1098,7 @@ bool Renderer3D::requestLocalVsmCasterPages(uint64_t epoch,uint64_t alphaEpoch,
 }
 bool Renderer3D::requestLocalVsmSurfaceLighting(uint64_t epoch,uint64_t alphaEpoch,
         size_t faceBudget,int totalPageJobs){
-    if(!dev_||sunVsmColourRequested_||dev_->maxFragmentTextureSlots()<=kLocalVsmSurfaceSpotSlot||
+    if(!dev_||!localVsmSurfaceSlotsFit(dev_->maxFragmentTextureSlots(),sunVsmColourRequested_)||
        dev_->maxUniformBytes()<sizeof(LocalVsmSurfaceUniforms)||
        (dev_->info().backend!=gfx::Backend::Metal&&dev_->info().backend!=gfx::Backend::Vulkan))return false;
     if(!requestLocalVsmCasterPages(epoch,alphaEpoch,faceBudget,totalPageJobs))return false;
@@ -1233,16 +1233,17 @@ bool Renderer3D::bindSunVsmReceiverTextures() {
     return dev_->gpuHealthy();
 }
 
-gfx::PipelineHandle Renderer3D::sunVsmLitPipeline() {
-    if(!sunVsmColourResourcesCurrent())return {};
-    const size_t mode=sunVsmSplitRequested_?1:0;
+gfx::PipelineHandle Renderer3D::sunVsmLitPipeline(bool combined) {
+    if(!sunVsmColourResourcesCurrent()||(combined&&!localVsmSurfaceSlotsFit(dev_->maxFragmentTextureSlots(),true)))return {};
+    const size_t mode=(sunVsmSplitRequested_?1:0)+(combined?2:0);
     if(!sunVsmLitAttempted_[mode]){
         sunVsmLitAttempted_[mode]=true;
         std::string vs=shaders::kLitVS,fs=shaders::kLitFS,msl=shaders::kLitMSL;
-        if(!sun_vsm_sampling_shader::injectReceiverVariant(vs,fs,msl,false,sunVsmSplitRequested_))return {};
+        if(!(combined?local_vsm_surface_shader::injectCombined(vs,fs,msl,false,sunVsmSplitRequested_):
+             sun_vsm_sampling_shader::injectReceiverVariant(vs,fs,msl,false,sunVsmSplitRequested_)))return {};
         gfx::ShaderDesc s;s.glslVertex=vs.c_str();s.glslFragment=fs.c_str();s.msl=msl.c_str();
-        s.uniformSlots=3;s.textureSlots=(sunVsmSplitRequested_?kSunVsmDynamicTableSlot:kSunVsmPageTableSlot)+1;
-        s.requireLinkedProgram=true;s.label="sun VSM lit receiver";
+        s.uniformSlots=combined?4:3;s.textureSlots=(combined?kCombinedVsmLocalSpotSlot:(sunVsmSplitRequested_?kSunVsmDynamicTableSlot:kSunVsmPageTableSlot))+1;
+        s.requireLinkedProgram=true;s.label=combined?"combined sun/local VSM lit receiver":"sun VSM lit receiver";
         sunVsmLitShader_[mode]=dev_->createShader(s);
         if(!sunVsmLitShader_[mode].valid())return {};
         gfx::PipelineDesc p;p.shader=sunVsmLitShader_[mode];
@@ -4262,7 +4263,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // contribution added to the already accumulated map.
     LocalVsmSurfacePacket surfaceLights;
     gfx::PipelineHandle surfaceLit{};
-    if(!capture&&localVsmSurfaceRequested_&&!sunVsmColourRequested_&&localVsmCasterPages_&&post_&&post_->active()&&
+    if(!capture&&localVsmSurfaceRequested_&&localVsmCasterPages_&&post_&&post_->active()&&
        geometryMainView_&&!auxiliaryModelPass_&&!probeBakePass_&&!hwShadowCompare_&&
        !drawCallDebug_&&!studioDebugMode_&&!sceneSelectionOutline_&&!rippleAtlasBinding_&&
        !surfaceGBufferRequested_&&!post_->wantsSurfaceGBuffer()&&!post_->wantsSpecularGBuffer()&&
@@ -4276,8 +4277,9 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
            colour.width==sw&&colour.height==sh&&depth.width==sw&&depth.height==sh&&
            (colour.format==gfx::PixelFormat::RGBA8||colour.format==gfx::PixelFormat::RGBA16F)&&
            lights.buildLocalVsmSurfacePacket(*localVsmCasterPages_,surfaceLights)){
-            surfaceLit=localVsmSurfaceLitPipeline();
-            if(surfaceLit.valid()){
+            surfaceLit=sunVsmColourResourcesCurrent()?sunVsmLitPipeline(true):localVsmSurfaceLitPipeline();
+            // Model admission depends on the packet, not on mesh shader success.
+            if(surfaceLights.valid()){
                 localVsmSurfaceStats_.admitted=true;
                 localVsmSurfaceStats_.bindingFence=surfaceLights.fence;
                 localVsmSurfaceStats_.lights=size_t(surfaceLights.uniforms.info.x);
@@ -4285,6 +4287,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
             }
         }
     }
+    const bool surfaceLitCombined=sunVsmColourPass_;
     if (!capture) dev_->beginPass(mainPass);
     dev_->setViewport({0, 0, sw, sh});
     for(uint32_t source=0;source<customOpaque_.size();++source) {
@@ -4313,15 +4316,16 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         bool virtualReceiver=false,surfaceReceiver=false;
         // Untagged glossy puddles can also select the water branch in the
         // ordinary lit shader. Keep them on that established path.
-        if(surfaceLit.valid()&&it.color.w>=.99f&&it.specular<.85f&&
+        const bool combinedSurface=sunVsmColourPass_;
+        if(surfaceLit.valid()&&combinedSurface==surfaceLitCombined&&it.color.w>=.99f&&it.specular<.85f&&
            !(it.flags&(kDrawWaterSurface|kDrawNereidCascade|kDrawUnlit|kDrawNoReceiveShadow))&&
            surfaceLights.fence==dev_->gpuSubmissionFence()){
-            if(dev_->setPipelineChecked(surfaceLit)){
+            if(dev_->setPipelineChecked(surfaceLit)&&(!combinedSurface||bindSunVsmReceiverTextures())){
                 dev_->setUniforms(3,&surfaceLights.uniforms,sizeof(surfaceLights.uniforms));
-                dev_->setTexture(kLocalVsmSurfaceAtlasSlot,surfaceLights.atlas);
-                dev_->setTexture(kLocalVsmSurfaceTableSlot,surfaceLights.table);
-                dev_->setTexture(kLocalVsmSurfaceSpotSlot,surfaceLights.spot);
-                opaqueMeshPipe=surfaceLit;surfaceReceiver=true;
+                dev_->setTexture(localVsmSurfaceAtlasSlot(combinedSurface),surfaceLights.atlas);
+                dev_->setTexture(localVsmSurfaceTableSlot(combinedSurface),surfaceLights.table);
+                dev_->setTexture(localVsmSurfaceSpotSlot(combinedSurface),surfaceLights.spot);
+                opaqueMeshPipe=surfaceLit;surfaceReceiver=true;virtualReceiver=combinedSurface;
             }else ++localVsmSurfaceStats_.pipelineFallbacks;
         }
         if(surfaceLit.valid()&&!surfaceReceiver){
@@ -4329,7 +4333,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         }
         // The transparent path later owns its own blend pipeline. Never
         // change it here, and keep water/no-receive/unlit on the legacy PSO.
-        if(sunVsmColourPass_&&it.color.w>=.99f){
+        if(!surfaceReceiver&&sunVsmColourPass_&&it.color.w>=.99f){
             const bool wants=!(it.flags&(kDrawWaterSurface|kDrawNereidCascade|kDrawUnlit|kDrawNoReceiveShadow));
             if(wants&&virtualLit.valid()&&sunVsmColourResourcesCurrent()){
                 if(opaqueMeshPipe==virtualLit||dev_->setPipelineChecked(virtualLit)){
@@ -4350,12 +4354,14 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         const uint32_t drawCount=mergedIndexCount?mergedIndexCount:
             (it.waterIndexCount?it.waterIndexCount:it.mesh->indexCount);
         if(surfaceReceiver){
-            if(dev_->drawIndexedChecked(drawCount,it.waterFirstIndex,0,1,true))
+            if(dev_->drawIndexedChecked(drawCount,it.waterFirstIndex,0,1,true)){
                 ++localVsmSurfaceStats_.meshDraws;
-            else{
+                if(virtualReceiver)++localVsmSurfaceStats_.combinedMeshDraws;
+            }else{
                 if(!dev_->gpuHealthy())return;
                 ++localVsmSurfaceStats_.pipelineFallbacks;
-                surfaceReceiver=false;opaqueMeshPipe=litPipe_;
+                if(virtualReceiver)++sunVsmLightingStats_.pipelineFallbacks;
+                surfaceReceiver=false;virtualReceiver=false;opaqueMeshPipe=litPipe_;
                 if(!dev_->setPipelineChecked(litPipe_))return;
                 dev_->drawIndexed(drawCount,it.waterFirstIndex);
             }
@@ -4461,7 +4467,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         struct ResetLocalSurface { const LocalVsmSurfacePacket*& packet;
             ~ResetLocalSurface(){packet=nullptr;}
         } resetLocalSurface{localVsmSurfaceModelPacket_};
-        if(surfaceLit.valid()&&surfaceLights.valid()&&!gbufferPass&&
+        if(surfaceLights.valid()&&!gbufferPass&&
            !surfaceGBufferStatus_.requested&&!hiZPass)
             localVsmSurfaceModelPacket_=&surfaceLights;
         renderModels(1);
