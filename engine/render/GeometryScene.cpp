@@ -231,6 +231,15 @@ uint32_t GeometryScene::queueStrataSceneMetalProbes(Renderer3D& renderer,gfx::De
     if(!strataSceneMetalProbes_)strataSceneMetalProbes_=std::make_shared<strata::StrataSceneMetalProbes>();
     auto& owner=*strataSceneMetalProbes_;
     owner.attemptedFrame=device.frameSerial();
+    // Shared device charge before any mask/selector/ICB GPU work. Refuse
+    // the whole group instead of silently lowering the requested capacity.
+    using Budget=gfx::GpuPresentationWorkBudget;
+    const auto work=Budget::plan(uint32_t(roster.size()),capacity,asset->primitives[0].geometry.nodes.size());
+    if(device.gpuPresentationWorkBudget().reserve(device.frameSerial(),device.gpuSubmissionFence(),
+        device.gpuCompletedFence(),work)!=Budget::Result::Accepted){
+        ++stats_.strataMetalSceneBudgetDenied;return 0;
+    }
+    ++stats_.strataMetalSceneBudgetAccepted;
     if(!owner.batch.prepare(device,*strataGpuMetadata_,sourceKey,model,*asset,roster,view,1,1,true))return 0;
     uint32_t queued=0;
     for(uint32_t ordinal=0;ordinal<roster.size()&&device.gpuHealthy();++ordinal){

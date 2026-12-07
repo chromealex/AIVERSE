@@ -102,6 +102,7 @@ public:
         uint64_t strataSpatialAutoTrials=0,strataSpatialAutoBudgetDenied=0,
                  strataSpatialAutoWaiting=0,strataSpatialAutoPolled=0,strataSpatialAutoRefused=0,
                  strataSpatialAutoDeviceDenied=0;
+        uint64_t strataMetalSceneBudgetAccepted=0,strataMetalSceneBudgetDenied=0;
         uint64_t strataGpuTemporalSubmissions=0;
         uint32_t strataGpuTemporalHistories=0;
         uint64_t strataGpuTemporalBytes=0, strataGpuTemporalColdStarts=0;

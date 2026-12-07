@@ -38,6 +38,7 @@
 #include "engine/gfx/GpuTimingRouter.h"
 #include "engine/gfx/GpuAllocationBudget.h"
 #include "engine/gfx/GpuBackgroundWorkBudget.h"
+#include "engine/gfx/GpuPresentationWorkBudget.h"
 
 namespace aiverse::gfx {
 
@@ -1123,6 +1124,8 @@ public:
     // Shared device-local admission for opt-in background GPU compute.
     GpuBackgroundWorkBudget& gpuBackgroundWorkBudget(){return backgroundWorkBudget_;}
     const GpuBackgroundWorkBudget& gpuBackgroundWorkBudget()const{return backgroundWorkBudget_;}
+    GpuPresentationWorkBudget& gpuPresentationWorkBudget(){return presentationWorkBudget_;}
+    const GpuPresentationWorkBudget& gpuPresentationWorkBudget()const{return presentationWorkBudget_;}
     std::vector<GpuTiming> takeLegacyGpuScopeTimings(){
         gpuScopeTimingRouter_.poll(*this);
         std::vector<GpuTiming> out;
@@ -1529,6 +1532,7 @@ private:
     GpuTimingRouter gpuTimingRouter_{};
     GpuScopeTimingRouter gpuScopeTimingRouter_{};
     GpuBackgroundWorkBudget backgroundWorkBudget_{};
+    GpuPresentationWorkBudget presentationWorkBudget_{};
     std::shared_ptr<GpuAllocationBudget> allocationBudget_;
     GpuAllocationBudget transferBudget_{};
 };

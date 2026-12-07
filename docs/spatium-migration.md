@@ -128,3 +128,7 @@ Opt-in native test `strata_metal_spatium_pbr_cost` first verifies five-original 
 ## Stage 32C — explicit mixed generic Metal ICB
 
 An additional default-off diagnostic flag permits the existing generic GPU grouping beside successfully prepared SPATIUM probes only under explicit non-adaptive authored policy without HiZ or GPU LOD/fade. All queued originals are excluded from generic selection/cache and checked again at execution. Already-covered generic items are barriers to ordinary batching in the mixed pass. Native five-original fixture requires two generic, two SPATIUM and one ordinary original, with exact pixel/status parity. Native execution and cost comparison are still pending.
+
+## Stage 32D — shared presentation-work budget
+
+Explicit scene-owned Metal groups reserve logical work on the existing Device before optional mask and selection work. Fixed aggregate ceilings per frame: 16 items, 1024 command slots, 262144 estimated source-node visits and 131072 range-pair comparisons. No refund on failed encoding; deny the whole requested group rather than change capacity. Existing fence owners remain responsible for actual allocation lifetime. This does not cap GPU milliseconds, memory, mask maintenance or direct diagnostic callers. Default routing remains unchanged.
