@@ -25,8 +25,14 @@ void actorCoverage(){
     const SunVsmWorldBounds domain{{-10,-10,-10},{10,10,10}},inside{{0,0,0},{1,1,1}},outside{{0,0,0},{11,1,1}};
     AIVERSE_TEST_CHECK(!roster.begin({2,2},domain));
     AIVERSE_TEST_CHECK(roster.begin({2,1},domain)&&!roster.complete());
+    AIVERSE_TEST_CHECK(!roster.consumeAttachment(1,0,inside));
+    AIVERSE_TEST_CHECK(roster.begin({2,1},domain));
     AIVERSE_TEST_CHECK(roster.consume(1,inside)&&!roster.complete());
+    AIVERSE_TEST_CHECK(roster.consumeAttachment(1,0,inside));
+    AIVERSE_TEST_CHECK(roster.consumeAttachment(1,1,inside));
     AIVERSE_TEST_CHECK(roster.consume(2,inside)&&roster.complete());
+    AIVERSE_TEST_CHECK(!roster.consumeAttachment(1,0,inside)&&!roster.complete());
+    AIVERSE_TEST_CHECK(roster.begin({2},domain)&&roster.consume(2,inside));
     AIVERSE_TEST_CHECK(!roster.consume(2,inside)&&!roster.complete());
     AIVERSE_TEST_CHECK(roster.begin({1},domain)&&!roster.consume(1,outside));
     AIVERSE_TEST_CHECK(roster.begin({1},domain)&&!roster.consume(2,inside));

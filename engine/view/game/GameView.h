@@ -883,6 +883,8 @@ private:
         render::mat4 local;
         uint32_t when = 0;             // ProcState bits, 0 = always
         int carry = -2;                // -2 not cargo, -1 any cargo, >= 0 resource index
+        uint64_t modelGeneration=0;
+        bool socketValid=true;
     };
     struct Fx { std::string effect; int node = -1; render::float3 offset; uint32_t when = 0; float hpBelow = 2, intensity = 1; };
     struct AdditiveSpec { int clip = -1; uint32_t when = 0; float weight = 1; };
@@ -906,6 +908,7 @@ private:
         bool staticAnimateEligible = false;      // additionally excludes authored model clips
         int variant = -1;                         // KHR_materials_variants index
         std::vector<Attachment> attach;
+        bool attachmentsComplete=true;
         std::vector<WeaponPose> weaponPoses; int weaponMask=-1;
         std::vector<Fx> fx;
         std::vector<AdditiveSpec> additive;

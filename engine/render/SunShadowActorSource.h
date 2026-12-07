@@ -10,9 +10,10 @@ struct SunVsmActorRoster {
     SunVsmWorldBounds domain{};
     std::vector<uint64_t> expected;
     std::vector<uint8_t> seen;
+    std::vector<std::pair<uint64_t,uint32_t>> attachments;
     bool refused=false;
     bool begin(std::vector<uint64_t> ids,SunVsmWorldBounds bounds){
-        refused=true;expected.clear();seen.clear();
+        refused=true;expected.clear();seen.clear();attachments.clear();
         if(!bounds.valid()||ids.size()>4096)return false;
         std::sort(ids.begin(),ids.end());
         if((!ids.empty()&&!ids.front())||std::adjacent_find(ids.begin(),ids.end())!=ids.end())return false;
@@ -26,6 +27,17 @@ struct SunVsmActorRoster {
         auto& bit=seen[size_t(i-expected.begin())];
         if(bit){refused=true;return false;}
         bit=1;return true;
+    }
+    bool consumeAttachment(uint64_t parent,uint32_t slot,const SunVsmWorldBounds& actual){
+        const auto i=std::lower_bound(expected.begin(),expected.end(),parent);
+        if(refused||i==expected.end()||*i!=parent||!seen[size_t(i-expected.begin())]||
+           !sunVsmPoseInsideEnvelope(actual,domain)||attachments.size()>=16384){
+            refused=true;return false;
+        }
+        const auto key=std::pair{parent,slot};
+        const auto a=std::lower_bound(attachments.begin(),attachments.end(),key);
+        if(a!=attachments.end()&&*a==key){refused=true;return false;}
+        attachments.insert(a,key);return true;
     }
     bool complete()const{
         return !refused&&std::all_of(seen.begin(),seen.end(),[](uint8_t b){return b==1;});
