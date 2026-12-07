@@ -1881,8 +1881,8 @@ bool GeometryScene::tryStrataVulkanGpuDraw(
                                 instances_[j].world*instance.model->bindWorld[0],0,uint32_t(j+1)));
                     // Epoch 1 is local to this scene-owned adapter. Exact
                     // metadata/asset/model revision changes also cold-start.
-                    strataSpatialBatch_->prepare(dev,*strataGpuMetadata_,key,*instance.model,
-                        *staged,roster,batchView,1,1,true);
+                    if(strataSpatialBatch_->prepare(dev,*strataGpuMetadata_,key,*instance.model,
+                        *staged,roster,batchView,1,1,true))++stats_.strataSpatialBatchBuilds;
                 }
                 if(strataSpatialBatch_){
                     strata::GpuClusterCulling* batchOwner=nullptr;
@@ -1890,7 +1890,8 @@ bool GeometryScene::tryStrataVulkanGpuDraw(
                         key,*instance.model,*staged,ordinal,gpuInstance,batchView,
                         strataSpatialBatchSelectionVerified_,strataSpatialBatchRasterVerified_,
                         strataSpatialBatchCostVerified_,submission,batchOwner);
-                    if(usedBatch)commandOwner=batchOwner;
+                    if(usedBatch){commandOwner=batchOwner;++stats_.strataSpatialBatchPackets;}
+                    else ++stats_.strataSpatialBatchFallbacks;
                 }
             }
             if(!usedBatch&&(!strataGpuCulling_->dispatch(dev,metadata,
