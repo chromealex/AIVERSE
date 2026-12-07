@@ -18,6 +18,12 @@ public:
     using ReadState=std::function<std::optional<StudioMarkupStateStamp>()>;
     using Result=livepatch::Result;
     using Phase=livepatch::Phase;
+    struct PresentationReceipt {
+        markup::FrameKey frame{};
+        StudioMarkupStateStamp state{};
+        std::string patchId;
+        std::uint64_t revision=0;
+    };
     Result open(const livepatch::Barrier& b,markup::FrameKey frame) {
         if(!frame.valid()||frame.epoch!=b.scope.runtimeEpoch)return Result::WrongScope;
         if(opened_)return Result::WrongPhase;
@@ -41,12 +47,15 @@ public:
         const auto before=state(read);
         if(!before||before->executedCommands==UINT64_MAX)return Result::UnsafeBarrier;
         const auto target="entity:"+std::to_string(std::uint32_t(packed))+":"+std::to_string(std::uint32_t(packed>>32));
-        const auto proposal=livepatch::createLocalProposal(b.scope,session_.revision(),b.tick,
+        auto proposal=livepatch::createLocalProposal(b.scope,session_.revision(),b.tick,
             livepatch::Kind::Object,target,payload);
         if(!proposal)return Result::InvalidPatch;
         livepatch::LocalVerifier verifier(*proposal);
         const auto result=session_.stage(b,proposal->envelope,proposal->payload,verifier,owner);
-        if(result==Result::Ok){before_=before;published_.reset();reviewed_.reset();}
+        if(result==Result::Ok){
+            before_=before;published_.reset();reviewed_.reset();
+            reviewId_=std::move(proposal->envelope.patchId);
+        }
         return result;
     }
     Result preview(const livepatch::Barrier& b,std::string_view id,markup::FrameKey frame,
@@ -65,18 +74,34 @@ public:
         }
         return Result::Ok;
     }
-    // Called only after actual verified paused presentation AND matching
-    // tagged image readback. A redraw request alone is not a receipt.
-    Result verifiedReadback(const livepatch::Barrier& b,markup::FrameKey frame,const ReadState& read) {
+    // Call ONLY after the actual verified paused presentation succeeds,
+    // before scheduling its tagged GPU readback. Preserve this receipt in
+    // the callback owner; never regenerate it when the callback completes.
+    Result presentationVerified(const livepatch::Barrier& b,markup::FrameKey frame,
+                                const ReadState& read,PresentationReceipt& receipt)const {
         if(auto r=barrier(b);r!=Result::Ok)return r;
         if(!rollbackPending_&&session_.phase()!=Phase::Preview)return Result::WrongPhase;
-        if(!frame.valid()||frame.epoch!=base_.epoch||frame.width!=base_.width||
-           frame.height!=base_.height||frame.serial<=floor_)return Result::InvalidPatch;
+        if(!freshFrame(frame))return Result::InvalidPatch;
         const auto expected=rollbackPending_?before_:published_;
         if(!expected||state(read)!=expected)return Result::StaleRevision;
-        floor_=frame.serial;
-        if(rollbackPending_){base_=frame;clearReceipts();}
-        else reviewed_=frame;
+        receipt={frame,*expected,reviewId_,session_.revision()};
+        return Result::Ok;
+    }
+    // Require the immutable submission receipt AND the real tagged frame.
+    // In particular a preview callback that arrives after rollback cannot
+    // masquerade as an image of the restored world.
+    Result verifiedReadback(const livepatch::Barrier& b,const PresentationReceipt& receipt,
+                            markup::FrameKey actual,const ReadState& read) {
+        if(auto r=barrier(b);r!=Result::Ok)return r;
+        if(!rollbackPending_&&session_.phase()!=Phase::Preview)return Result::WrongPhase;
+        if(!freshFrame(actual)||receipt.frame!=actual)return Result::InvalidPatch;
+        if(reviewId_.empty()||receipt.patchId!=reviewId_)return Result::WrongPatch;
+        if(receipt.revision!=session_.revision())return Result::StaleRevision;
+        const auto expected=rollbackPending_?before_:published_;
+        if(!expected||receipt.state!=*expected||state(read)!=expected)return Result::StaleRevision;
+        floor_=actual.serial;
+        if(rollbackPending_){base_=actual;clearReceipts();}
+        else reviewed_=actual;
         return Result::Ok;
     }
     Result accept(const livepatch::Barrier& b,std::string_view id,markup::FrameKey frame,const ReadState& read) {
@@ -115,7 +140,7 @@ public:
     void ownerResetConfirmed() noexcept {session_.ownerResetConfirmed();resetIdentity();}
     bool resumeAllowed()const noexcept{return session_.resumeAllowed()&&!rollbackPending_&&!recovery_;}
     bool rollbackRefreshPending()const noexcept{return rollbackPending_;}
-    Phase phase()const noexcept{return session_.phase();}
+    Phase phase()const noexcept{return recovery_?Phase::RecoveryRequired:session_.phase();}
     std::string_view patchId()const noexcept {
         const auto* envelope=session_.staged();
         return envelope?std::string_view(envelope->patchId):std::string_view{};
@@ -132,12 +157,19 @@ private:
         if(!b.localAuthority||!b.paused||!b.ownerSafePoint)return Result::UnsafeBarrier;
         return Result::Ok;
     }
-    void clearReceipts() noexcept {before_.reset();published_.reset();reviewed_.reset();rollbackPending_=false;}
+    bool freshFrame(markup::FrameKey frame)const noexcept {
+        return frame.valid()&&frame.epoch==base_.epoch&&frame.width==base_.width&&
+            frame.height==base_.height&&frame.serial>floor_;
+    }
+    void clearReceipts() noexcept {
+        before_.reset();published_.reset();reviewed_.reset();reviewId_.clear();rollbackPending_=false;
+    }
     void resetIdentity() noexcept {
         clearReceipts();scope_={};base_={};tick_=floor_=0;opened_=recovery_=false;
     }
     livepatch::Session session_;
     livepatch::Scope scope_;
+    std::string reviewId_;
     markup::FrameKey base_{};
     std::uint64_t tick_=0,floor_=0;
     bool opened_=false,rollbackPending_=false,recovery_=false;
