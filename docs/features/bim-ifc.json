@@ -87,7 +87,10 @@
     "docs/building-runtime-circulation.md",
     "tests/building_lift_authored.cpp",
     "tools/importers/bim/lift_motion_layout.py",
-    "tools/importers/bim/test_lift_motion_layout.py"
+    "tools/importers/bim/test_lift_motion_layout.py",
+    "engine/buildings/BuildingLiftAuthoredCollision.h",
+    "tests/building_lift_authored_collision.cpp",
+    "docs/agent-handoffs/bim-ifc-stage6e.md"
   ],
   "traits": {
     "editable": false,
@@ -98,7 +101,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.4d explicit authored initialization and read-only node pose projection reusing existing lift controller; no SDK runtime wiring.",
+      "note": "H15c.4e in progress: immutable exact local box inventory and fixed-coordinate SpatialWorld publication for imported lift geometry.",
       "evidence": []
     },
     "architecture": {
