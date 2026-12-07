@@ -15,8 +15,9 @@ namespace aiverse::studio {
 class StudioMarkupHistory {
 public:
     static constexpr std::size_t MaxText=256u*1024u,MaxPng=8u*1024u*1024u,
-        MaxRecords=32,MaxBytes=64u*1024u*1024u,HeaderBytes=17;
-    struct Record {std::string surface,text,png;};
+        MaxRecords=32,MaxBytes=64u*1024u*1024u,HeaderBytes=17,PairHeaderBytes=21;
+    static constexpr std::size_t MaxRecordBytes=PairHeaderBytes+MaxText+2*MaxPng;
+    struct Record {std::string surface,text,png;std::string finalPng{};};
     struct Entry {std::string id,surface,summary;};
     explicit StudioMarkupHistory(std::filesystem::path dir):dir_(std::move(dir)){}
     static std::string digest(std::string_view data) {
@@ -29,23 +30,31 @@ public:
     static std::string encode(const Record& record) {
         if((record.surface!="game"&&record.surface!="scene")||record.text.empty()||
            record.text.size()>MaxText||record.text.find('\0')!=std::string::npos||
-           !validPng(record.png))throw std::runtime_error("Invalid reviewed MARKUP record");
-        std::string bytes="AIVMARK1";
+           !validPng(record.png)||(!record.finalPng.empty()&&
+               (record.surface!="game"||!validPng(record.finalPng))))
+            throw std::runtime_error("Invalid reviewed MARKUP record");
+        // Preserve the exact encoding and content ID of all single-image records.
+        std::string bytes=record.finalPng.empty()?"AIVMARK1":"AIVMARK2";
         bytes+=record.surface=="game"?'G':'S';
         put(bytes,static_cast<std::uint32_t>(record.text.size()));
         put(bytes,static_cast<std::uint32_t>(record.png.size()));
-        bytes+=record.text;bytes+=record.png;
+        if(!record.finalPng.empty())put(bytes,static_cast<std::uint32_t>(record.finalPng.size()));
+        bytes+=record.text;bytes+=record.png;bytes+=record.finalPng;
         return bytes;
     }
     static Record decode(std::string_view bytes) {
-        if(bytes.size()<HeaderBytes||bytes.substr(0,8)!="AIVMARK1"||
-           (bytes[8]!='G'&&bytes[8]!='S'))throw std::runtime_error("Unsupported MARKUP record");
-        const auto t=get(bytes,9),p=get(bytes,13);
-        if(!t||t>MaxText||p>MaxPng||bytes.size()!=HeaderBytes+std::size_t(t)+p)
+        if(bytes.size()<HeaderBytes||(bytes[8]!='G'&&bytes[8]!='S'))
+            throw std::runtime_error("Unsupported MARKUP record");
+        const bool pair=bytes.substr(0,8)=="AIVMARK2";
+        if(!pair&&bytes.substr(0,8)!="AIVMARK1")throw std::runtime_error("Unsupported MARKUP record");
+        const auto header=pair?PairHeaderBytes:HeaderBytes;
+        if(bytes.size()<header||(pair&&bytes[8]!='G'))throw std::runtime_error("Invalid MARKUP pair header");
+        const auto t=get(bytes,9),p=get(bytes,13),f=pair?get(bytes,17):0u;
+        if(!t||t>MaxText||p>MaxPng||f>MaxPng||(pair&&!f)||bytes.size()!=header+std::size_t(t)+p+f)
             throw std::runtime_error("Invalid MARKUP record lengths");
-        Record record{bytes[8]=='G'?"game":"scene",std::string(bytes.substr(HeaderBytes,t)),
-            std::string(bytes.substr(HeaderBytes+t,p))};
-        if(record.text.find('\0')!=std::string::npos||!validPng(record.png))
+        Record record{bytes[8]=='G'?"game":"scene",std::string(bytes.substr(header,t)),
+            std::string(bytes.substr(header+t,p)),std::string(bytes.substr(header+t+p,f))};
+        if(record.text.find('\0')!=std::string::npos||!validPng(record.png)||(pair&&!validPng(record.finalPng)))
             throw std::runtime_error("Invalid MARKUP record data");
         return record;
     }
@@ -72,7 +81,7 @@ public:
         if(ec||!std::filesystem::is_regular_file(status)||std::filesystem::is_symlink(status))
             throw std::runtime_error("MARKUP record unavailable");
         const auto size=std::filesystem::file_size(path,ec);
-        if(ec||size<HeaderBytes||size>HeaderBytes+MaxText+MaxPng)
+        if(ec||size<HeaderBytes||size>MaxRecordBytes)
             throw std::runtime_error("Invalid MARKUP record size");
         std::ifstream in(path,std::ios::binary);
         std::string bytes(static_cast<std::size_t>(size),'\0');
@@ -150,7 +159,7 @@ private:
             if(!validId(id)||!std::filesystem::is_regular_file(status)||std::filesystem::is_symlink(status))continue;
             const auto size=it->file_size(ec);
             if(ec)break;
-            if(size>HeaderBytes+MaxText+MaxPng||size>MaxBytes-total||result.size()>=MaxRecords)
+            if(size>MaxRecordBytes||size>MaxBytes-total||result.size()>=MaxRecords)
                 throw std::runtime_error("MARKUP history exceeds its storage limits");
             const auto time=it->last_write_time(ec);
             if(ec)break;

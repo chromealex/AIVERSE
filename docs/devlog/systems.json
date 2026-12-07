@@ -3641,6 +3641,15 @@
           "status": "in-progress"
         },
         {
+          "id": "markup-studio-comparison-history",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP: архив сравнительных кадров",
+          "titleEn": "MARKUP: archived comparison frames",
+          "text": "Отдельное маскирование финального кадра и сохранение проверенной пары изображений. Изолированное хранение проверено; нативная интеграция ожидает проверки.",
+          "textEn": "Independent final-frame redaction and reviewed pair persistence. Isolated storage verified; native integration pending."
+        },
+        {
           "id": "markup-studio-object-outcome-history",
           "status": "in-progress",
           "target": null,

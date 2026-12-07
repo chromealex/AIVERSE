@@ -108,6 +108,8 @@ Json markupHistoryRead(const std::string& project,const Json& params) {
             result.set("historySurface",Json::string(record.surface));
             result.set("text",Json::string(record.text));
             result.set("image",Json::string("data:image/png;base64,"+editor::base64Encode(record.png)));
+            if(!record.finalPng.empty())
+                result.set("finalImage",Json::string("data:image/png;base64,"+editor::base64Encode(record.finalPng)));
         }else throw std::runtime_error("Unknown MARKUP history operation");
     }
     return result;
@@ -6230,6 +6232,12 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
                 gameMarkupOutcomeArchive_->before==outcome->beforeFrame&&gameMarkupOutcomeArchive_->tick==outcome->tick&&
                 outcome->beforeFrame.epoch==game_->runtimeEpoch();
         };
+        const auto outcomeFrameAvailable=[&] {
+            if(!outcomeAvailable())return false;
+            const auto* frame=game_->markupFrame();
+            const auto& outcome=*game_->markupObjectOutcome();
+            return frame&&frame->key==outcome.finalFrame&&frame->tick==outcome.tick;
+        };
         const auto requireLocal=[&] {
             if(!sameView||!senderFocused||!game_||projectLoading_||
                params.getStr("lease")!=game_->markupLease()||
@@ -6360,12 +6368,57 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
                                 throw std::runtime_error("Object acceptance refused; inspect recovery status");
                         } else result.set("message",Json::string("Accept cancelled."));
                     }
+                } else if(action=="historyReviewOutcome") {
+                    requireLocal();
+                    if(gameMarkupOutcomeArchive_){
+                        gameMarkupOutcomeArchive_->finalPng.clear();
+                        gameMarkupOutcomeArchive_->finalReviewId.clear();
+                        gameMarkupOutcomeArchive_->finalReviewFrame={};
+                    }
+                    if(transactionActive||!outcomeFrameAvailable())
+                        throw std::runtime_error("Verified final Object frame unavailable");
+                    const auto* frame=game_->markupFrame();
+                    if(!params["serial"].isString()||params.getStr("serial")!=std::to_string(frame->key.serial)||
+                       !gameMarkupDelivery_.matches(sender,lease,frame->key))
+                        throw std::runtime_error("Review the current final frame first");
+                    const auto& rects=params["redactions"];
+                    if(!rects.isArray()||rects.size()>markup::Redactions::MaxRects)
+                        throw std::runtime_error("Invalid final-frame redaction list");
+                    markup::Redactions redactions;
+                    for(const auto& rect:rects.items()){
+                        if(!rect.isArray()||rect.size()!=2||
+                           !redactions.addRect({studioMarkupPoint(rect.items()[0]),studioMarkupPoint(rect.items()[1])}))
+                            throw std::runtime_error("Invalid final-frame redaction rectangle");
+                    }
+                    auto image=markup::attachmentImage(frame->key,frame->rgba,{},1280);
+                    if(!image)throw std::runtime_error("Final Object image conversion failed");
+                    // Never reuse masks from the before frame implicitly.
+                    markup::applyRedactions(*image,redactions.rects());
+                    auto png=encodePng(image->rgba,image->width,image->height);
+                    if(png.empty()||png.size()>StudioMarkupHistory::MaxPng)
+                        throw std::runtime_error("Final Object image limit exceeded");
+                    auto& archive=*gameMarkupOutcomeArchive_;
+                    const auto& outcome=*game_->markupObjectOutcome();
+                    archive.finalReviewId=StudioMarkupHistory::digest(std::string(outcome.id())+png);
+                    archive.finalReviewFrame=frame->key;
+                    archive.finalPng=std::move(png);
+                    result.set("outcomeReviewId",Json::string(archive.finalReviewId));
+                    result.set("image",Json::string("data:image/png;base64,"+editor::base64Encode(archive.png)));
+                    result.set("finalImage",Json::string("data:image/png;base64,"+editor::base64Encode(archive.finalPng)));
+                    result.set("serial",Json::string(std::to_string(frame->key.serial)));
                 } else if(action=="historySaveOutcome") {
                     requireLocal();
                     if(transactionActive||!outcomeAvailable())
                         throw std::runtime_error("Verified terminal Object outcome unavailable");
                     const auto& archive=*gameMarkupOutcomeArchive_;
                     const auto& outcome=*game_->markupObjectOutcome();
+                    const auto mode=params.getStr("mode");
+                    const bool pair=mode=="comparison";
+                    if(!pair&&mode!="metadata")throw std::runtime_error("Choose an explicit local archive mode");
+                    if(pair&&(!outcomeFrameAvailable()||!params["outcomeReviewId"].isString()||
+                       archive.finalReviewId.empty()||params.getStr("outcomeReviewId")!=archive.finalReviewId||
+                       archive.finalReviewFrame!=outcome.finalFrame||archive.finalPng.empty()))
+                        throw std::runtime_error("Review the verified redacted comparison before saving");
                     const auto state=outcome.kind==StudioMarkupObjectOutcome::Kind::Accepted?"Accepted":"Rolled back (restored frame verified)";
                     std::ostringstream report;report.imbue(std::locale::classic());
                     report<<"MARKUP Object outcome: "<<state<<"\n"<<archive.text
@@ -6377,11 +6430,12 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
                           <<"\nFinal verified frame serial: "<<outcome.finalFrame.serial
                           <<"\nBefore checksum: "<<outcome.before.checksum<<" / commands: "<<outcome.before.executedCommands
                           <<"\nFinal checksum: "<<outcome.final.checksum<<" / commands: "<<outcome.final.executedCommands
-                          <<"\nImage: reviewed redacted annotation before the edit; no final image saved.\n"
+                          <<(pair?"\nImages: reviewed redacted before annotation and separately reviewed final verified frame.\n":
+                                  "\nImage: reviewed redacted annotation before the edit; no final image saved.\n")
                           <<"Local runtime outcome only; not a project save or replay.";
                     auto history=localMarkupHistory(archive.project);
                     result.set("historyId",Json::string(history.save({"game",
-                        markup::scrubText(report.str(),archive.scrubTerms),archive.png})));
+                        markup::scrubText(report.str(),archive.scrubTerms),archive.png,pair?archive.finalPng:std::string{}})));
                     result.set("message",Json::string("Verified Object outcome saved locally."));
                 } else if(transactionActive&&action!="status"&&action!="frame") {
                     throw std::runtime_error("Resolve the Object transaction before further MARKUP operations");
@@ -6505,6 +6559,7 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
         result.set("objectTransaction",game_->markupObjectStatus());
 #if defined(AIVERSE_STUDIO_MARKUP_LOCAL_OBJECT)
         result.set("objectOutcomeAvailable",Json::fromBool(outcomeAvailable()));
+        result.set("objectOutcomeFrameAvailable",Json::fromBool(outcomeFrameAvailable()));
         result.set("objectScopeAvailable",Json::fromBool(gameMarkupOwner_==sender&&sender&&gameMarkupScope_&&
             game_->markupActive()&&gameMarkupScope_->runtimeEpoch==game_->runtimeEpoch()));
 #else

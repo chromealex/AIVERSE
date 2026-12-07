@@ -469,6 +469,8 @@ private:
         markup::FrameKey before{};
         std::uint64_t tick=0;
         std::vector<std::string> scrubTerms;
+        std::string finalPng{},finalReviewId{};
+        markup::FrameKey finalReviewFrame{};
     };
     std::optional<MarkupOutcomeArchive> gameMarkupOutcomeArchive_;
 #endif

@@ -40,13 +40,15 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
   const [active,setActive]=useState<DraftStroke|null>(null);
   const [preview,setPreview]=useState<Preview|null>(null);
   const [history,setHistory]=useState<StudioMarkupHistoryEntry[]|null>(null);
-  const [archived,setArchived]=useState<{id:string;surface:string;text:string;image:string}|null>(null);
+  const [archived,setArchived]=useState<{id:string;surface:string;text:string;image:string;finalImage?:string}|null>(null);
   const [inspection,setInspection]=useState<{ref:string;text:string;fields:StudioMarkupObjectField[]}|null>(null);
   const [fieldIndex,setFieldIndex]=useState(''),[proposed,setProposed]=useState('');
   const [objectDraft,setObjectDraft]=useState<StudioMarkupObjectDraft|null>(null);
   const [reviewId,setReviewId]=useState('');
   const [scopeAvailable,setScopeAvailable]=useState(false);
   const [outcomeAvailable,setOutcomeAvailable]=useState(false);
+  const [outcomeFrameAvailable,setOutcomeFrameAvailable]=useState(false);
+  const [comparisonReview,setComparisonReview]=useState<{id:string;serial:string;before:string;final:string}|null>(null);
   const [transaction,setTransaction]=useState<StudioMarkupObjectTransaction|null>(null);
   const [beforeFrame,setBeforeFrame]=useState<Frame|null>(null);
   const [comparedDraft,setComparedDraft]=useState<StudioMarkupObjectDraft|null>(null);
@@ -56,6 +58,8 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
   const nativeStatus=(result:StudioMarkupResult)=>{
     setScopeAvailable(result.objectScopeAvailable===true);
     setOutcomeAvailable(result.objectOutcomeAvailable===true);
+    setOutcomeFrameAvailable(result.objectOutcomeFrameAvailable===true);
+    if(!result.objectOutcomeFrameAvailable)setComparisonReview(null);
     const tx=result.objectTransaction?.active===true?result.objectTransaction:null;
     setTransaction(tx);
     setVerifiedSerial(tx?.acceptAvailable&&result.ready?result.serial??'':'');
@@ -101,7 +105,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
     void poll();const timer=window.setInterval(()=>void poll(),600);
     return ()=>{stopped=true;live.current=false;window.clearInterval(timer);};
   },[scope,method,surface]);
-  const invalidate=()=>{setPreview(null);setInspection(null);clearDraft();setMessage('');setError('');};
+  const invalidate=()=>{setComparisonReview(null);setPreview(null);setInspection(null);clearDraft();setMessage('');setError('');};
   const pointerDown=(e:ReactPointerEvent<SVGSVGElement>)=>{
     if(!frame||work.current||drag.current||e.button!==0||
       (tool==='redact'?redactions.length>=32:strokes.length>=128))return;
@@ -153,11 +157,27 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
     }catch(e){if(live.current)setError(String(e));}
     finally{work.current=false;if(live.current)setWorking(false);}
   };
-  const saveOutcome=async()=>{
-    if(surface!=='game'||work.current||transaction||!outcomeAvailable)return;
+  const reviewOutcome=async()=>{
+    if(surface!=='game'||work.current||drag.current||transaction||!outcomeFrameAvailable||!frame)return;
+    const serial=frame.serial;
+    work.current=true;setWorking(true);setError('');setMessage('');setComparisonReview(null);
+    try{
+      const result=await invoke('studio.gameMarkup',{...scope,action:'historyReviewOutcome',serial,redactions});
+      if(!result.outcomeReviewId||result.serial!==serial||
+         !result.image?.startsWith('data:image/png;base64,')||
+         !result.finalImage?.startsWith('data:image/png;base64,'))
+        throw Error('Verified comparison review unavailable');
+      if(live.current)setComparisonReview({id:result.outcomeReviewId,serial,before:result.image,final:result.finalImage});
+    }catch(e){if(live.current)setError(String(e));}
+    finally{work.current=false;if(live.current)setWorking(false);}
+  };
+  const saveOutcome=async(mode:'metadata'|'comparison')=>{
+    if(surface!=='game'||work.current||drag.current||transaction||!outcomeAvailable)return;
+    if(mode==='comparison'&&(!outcomeFrameAvailable||!comparisonReview||comparisonReview.serial!==frame?.serial))return;
     work.current=true;setWorking(true);setError('');setMessage('');
     try{
-      const result=await invoke('studio.gameMarkup',{...scope,action:'historySaveOutcome'});
+      const result=await invoke('studio.gameMarkup',{...scope,action:'historySaveOutcome',mode,
+        outcomeReviewId:mode==='comparison'?comparisonReview?.id:undefined});
       if(!result.historyId)throw Error('Verified Object archive unavailable');
       if(live.current){setMessage(result.message??'Verified outcome saved');setHistory(null);}
     }catch(e){if(live.current)setError(String(e));}
@@ -174,7 +194,9 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
         if(result.historyId!==historyId||typeof result.text!=='string'||
            !result.image?.startsWith('data:image/png;base64,')||!result.historySurface)
           throw Error('Invalid archived MARKUP record');
-        setArchived({id:historyId,surface:result.historySurface,text:result.text,image:result.image});
+        if(result.finalImage!==undefined&&!result.finalImage.startsWith('data:image/png;base64,'))
+          throw Error('Invalid archived final MARKUP image');
+        setArchived({id:historyId,surface:result.historySurface,text:result.text,image:result.image,finalImage:result.finalImage});
       }else if(action==='historyDelete'){
         setArchived(null);setHistory(v=>v?.filter(row=>row.id!==historyId)??null);setMessage(result.message??'');
       }else{
@@ -293,7 +315,8 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
       <StudioButton size="sm" disabled={working||!!active||!strokes.length} onClick={()=>{invalidate();setStrokes(v=>v.slice(0,-1));}}>Undo mark</StudioButton>
       <StudioButton size="sm" disabled={working||!!active||!redactions.length} onClick={()=>{invalidate();setRedactions(v=>v.slice(0,-1));}}>Undo redaction</StudioButton>
       {surface==='game'&&<StudioButton size="sm" disabled={working||!!active||!refreshAvailable} onClick={()=>void refresh()}>Refresh frame (clears marks)</StudioButton>}
-      {surface==='game'&&outcomeAvailable&&<StudioButton size="sm" disabled={working||!!active} onClick={()=>void saveOutcome()}>Save verified Object outcome</StudioButton>}
+      {surface==='game'&&outcomeAvailable&&<StudioButton size="sm" disabled={working||!!active} onClick={()=>void saveOutcome('metadata')}>Save outcome (before only)</StudioButton>}
+      {surface==='game'&&outcomeFrameAvailable&&<StudioButton size="sm" disabled={working||!!active} onClick={()=>void reviewOutcome()}>Review Before / Final</StudioButton>}
       <StudioButton size="sm" disabled={working||!!active} onClick={()=>void historyAction('historyList')}>Local history</StudioButton>
       <StudioButton size="sm" disabled={working} onClick={onClose}>Close</StudioButton>
     </div>
@@ -324,6 +347,15 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
       </div>
       {error&&<StudioAlert tone="danger">{error}</StudioAlert>}
       {message&&<StudioAlert>{message}</StudioAlert>}
+      {surface==='game'&&outcomeFrameAvailable&&<StudioAlert>For a comparison archive, select Redact and draw new masks on the final frame if needed, then Review Before / Final. Original masks are not copied automatically.</StudioAlert>}
+      {comparisonReview&&comparisonReview.serial===frame.serial&&outcomeFrameAvailable&&<div className="au-stack">
+        <StudioAlert>Review both images for confidential content. Save comparison writes exactly these two reviewed images locally; it does not send them to an agent.</StudioAlert>
+        <div className="game-markup__comparison">
+          <figure><figcaption>Before · reviewed annotation</figcaption><img src={comparisonReview.before} alt="Reviewed redacted before image"/></figure>
+          <figure><figcaption>Final · verified result or restored frame</figcaption><img src={comparisonReview.final} alt="Reviewed redacted final image"/></figure>
+        </div>
+        <StudioButton disabled={working||!!active} onClick={()=>void saveOutcome('comparison')}>Save reviewed comparison</StudioButton>
+      </div>}
       {history&&<div className="au-stack">
         <div className="au-row"><strong>Saved local feedback</strong><StudioButton size="sm" disabled={working} onClick={()=>{setHistory(null);setArchived(null);}}>Hide history</StudioButton></div>
         <StudioAlert>Archived records are read-only and do not restore the world or current annotation.</StudioAlert>
@@ -337,7 +369,10 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
         </div>)}
         {archived&&<div className="au-stack">
           <strong>Archived {archived.surface} feedback · {archived.id.slice(0,8)}</strong>
-          <img className="game-markup__preview" src={archived.image} alt="Archived reviewed redacted MARKUP"/>
+          {archived.finalImage?<div className="game-markup__comparison">
+            <figure><figcaption>Before</figcaption><img src={archived.image} alt="Archived redacted before image"/></figure>
+            <figure><figcaption>Final verified frame</figcaption><img src={archived.finalImage} alt="Archived redacted final image"/></figure>
+          </div>:<img className="game-markup__preview" src={archived.image} alt="Archived reviewed redacted MARKUP"/>}
           <StudioTextarea readOnly value={archived.text} rows={8}/>
         </div>}
       </div>}
