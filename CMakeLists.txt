@@ -4433,6 +4433,13 @@ if(AIVERSE_BUILD_STRATA)
                 set_tests_properties(strata_vulkan_spatium_owner PROPERTIES
                     LABELS "STRATA;SPATIUM;GPU;Vulkan" TIMEOUT 180 RUN_SERIAL TRUE)
             endif()
+            option(AIVERSE_SPATIUM_VULKAN_CALIBRATION_TESTS "Require physical Vulkan complete-batch calibration acceptance" OFF)
+            if(AIVERSE_SPATIUM_VULKAN_CALIBRATION_TESTS)
+                add_test(NAME strata_vulkan_spatium_calibration
+                    COMMAND aiverse_strata_vulkan_kernel_tests --require-spatium-calibration)
+                set_tests_properties(strata_vulkan_spatium_calibration PROPERTIES
+                    LABELS "STRATA;SPATIUM;GPU;Vulkan;Performance" TIMEOUT 300 RUN_SERIAL TRUE)
+            endif()
         endif()
         add_executable(aiverse_strata_render_routing_tests
             tests/render/strata_render_routing.cpp)
