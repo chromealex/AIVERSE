@@ -1578,6 +1578,8 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             const char* status=planet()?"planetary source not certified":
                 cavernsVisual_?"cavern source not certified":
                 !view_->sunVsmGeometryPublished()?"GameView authored geometry not published":
+                worldScene_&&worldScene_->vegetationOwnershipPublished()?
+                    "joint vegetation ownership published; composite game not certified":
                 worldScene_&&worldScene_->sunVsmForestLandscapeReady()?
                     "finite forest landscape ready; composite game not certified":
                     "composite game not certified";
@@ -1602,9 +1604,15 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 render::SunVsmEnvelopeBuilder proof;
                 render::SunVsmWorldBounds envelope;
                 const bool finiteForest=worldScene_&&worldScene_->sunVsmForestLandscapeReady();
-                if((!worldScene_||(finiteForest?
-                    worldScene_->appendSunVsmResidentBounds(proof,{},1,dev,r3d_->sceneWind()):
-                    worldScene_->appendSunVsmResidentBounds(proof,{},1)))&&
+                const bool jointVegetation=worldScene_&&worldScene_->horizonScene();
+                // A Horizon owner always selects the joint proof, even while
+                // its ownership/region is pending. Never retry a Forest-only
+                // certificate for a world that also submits distant casters.
+                const bool worldCertified=!worldScene_||(jointVegetation?
+                    worldScene_->appendSunVsmForestHorizonBounds(proof,{},1,*r3d_,dev):
+                    (finiteForest?worldScene_->appendSunVsmResidentBounds(proof,{},1,dev,r3d_->sceneWind()):
+                        worldScene_->appendSunVsmResidentBounds(proof,{},1)));
+                if(worldCertified&&
                    (geometryTerrain?view_->appendSunVsmTerrainBenchmarkBounds(proof,*scene_,*r3d_,gs.grid,time_,lensCamerasActive_):
                     view_->appendSunVsmStaticViewBounds(proof,*scene_,nullptr,*r3d_))&&
                    proof.finish(envelope)){
@@ -1619,11 +1627,12 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                     sunVsmPolicy.emplace(*r3d_,policy);
                     sunVsmSubmitted=sunVsmWorldEpoch_&&
                         r3d_->setSunVsmSourceBounds(envelope.lo,envelope.hi)&&
-                        r3d_->requestSunVsmLighting(sunVsmWorldEpoch_,finiteForest?sunVsmWorldEpoch_:0,
+                        r3d_->requestSunVsmLighting(sunVsmWorldEpoch_,(finiteForest||jointVegetation)?sunVsmWorldEpoch_:0,
                             sunVsmSettings_.split(),sunVsmSettings_.pageJobs);
                     if(!sunVsmSubmitted){sunVsmPolicy.reset();status="renderer refused; conventional";}
-                }else status=geometryTerrain?"terrain benchmark source incomplete; conventional":
-                    "static benchmark source incomplete; conventional";
+                }else status=jointVegetation?"joint Forest/Horizon benchmark source incomplete; conventional":
+                    (geometryTerrain?"terrain benchmark source incomplete; conventional":
+                    "static benchmark source incomplete; conventional");
             }
 #endif
             if(!sunVsmSubmitted)reportSunVsm(status);
