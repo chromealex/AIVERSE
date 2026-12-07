@@ -191,6 +191,7 @@ inline GeometryClipmapPbrShaderSource geometryClipmapPbrShaderSource(bool transi
     }
     s.fragment=std::string(AIVERSE_GLSL_FRAME)+AIVERSE_GLSL_SHADOW+
         AIVERSE_GLSL_TERRAIN_PBR+kTerrainControlGLSL+kGeometryClipmapPbrFragmentGLSL;
+#if !defined(__EMSCRIPTEN__)
     s.metal=transition?kGeometryClipmapTransitionMSL:kGeometryClipmapMSL;
     const auto fragment=s.metal.find("#ifndef AIVERSE_CLIPMAP_DEPTH_ONLY");
     if(fragment==std::string::npos)throw std::logic_error("Clipmap PBR vertex source marker");
@@ -202,6 +203,7 @@ inline GeometryClipmapPbrShaderSource geometryClipmapPbrShaderSource(bool transi
     }
     s.metal+=std::string(AIVERSE_MSL_FRAME)+AIVERSE_MSL_SHADOW+
         AIVERSE_MSL_TERRAIN_PBR+kTerrainControlMSL+kGeometryClipmapPbrFragmentMSL;
+#endif
     return s;
 }
 } // namespace aiverse::render::shaders

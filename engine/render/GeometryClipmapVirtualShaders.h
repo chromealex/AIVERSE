@@ -312,12 +312,14 @@ inline GeometryClipmapPbrShaderSource geometryClipmapVirtualShaderSource(bool tr
         s.fragment=terrainVirtualPrefix(kGeometryClipmapPbrFragmentGLSL,"uniform highp sampler2D tex2;")+
             kTerrainVirtualUniformGLSL+gfx::kVirtualTextureGLSL+kTerrainControlGLSL+kTerrainVirtualTapGLSL+
             gfx::kVirtualTextureFeedbackGLSL+gfx::kVirtualTextureFeedbackMaterialGLSL+kTerrainVirtualFeedbackGLSL;
+#if !defined(__EMSCRIPTEN__)
         const auto frame=s.metal.find("struct U1 {");
         if(frame==std::string::npos)throw std::logic_error("Terrain VT frame marker");
         s.metal.resize(frame);
         s.metal+=terrainVirtualPrefix(kGeometryClipmapPbrFragmentMSL,"static TerrainControlSurface clipmapMaterial(")+
             kTerrainVirtualUniformMSL+gfx::kVirtualTextureMSL+kTerrainControlMSL+kTerrainVirtualTapMSL+
             gfx::kVirtualTextureFeedbackMSL+gfx::kVirtualTextureFeedbackMaterialMSL+kTerrainVirtualFeedbackMSL;
+#endif
         return s;
     }
     const std::string glMarker="TerrainControlSurface clipmapMaterial(";
@@ -326,6 +328,7 @@ inline GeometryClipmapPbrShaderSource geometryClipmapVirtualShaderSource(bool tr
     terrainVirtualReplace(s.fragment,
         "terrainControlSampleMaterial(tex3,tex4,tex5,layers,anchor,uv,gx,gy,slot,c.noDetile,((u_flags.z>>slot)&1u)!=0u)",
         "terrainVirtualMaterial(layers,anchor,uv,gx,gy,slot,c.noDetile,((u_flags.z>>slot)&1u)!=0u)");
+#if !defined(__EMSCRIPTEN__)
     const std::string mslMarker="static TerrainControlSurface clipmapMaterial(";
     terrainVirtualReplace(s.metal,mslMarker,std::string(kTerrainVirtualUniformMSL)+
         gfx::kVirtualTextureMSL+kTerrainVirtualTapMSL+kTerrainVirtualColorMSL+mslMarker);
@@ -343,6 +346,7 @@ inline GeometryClipmapPbrShaderSource geometryClipmapVirtualShaderSource(bool tr
         "texture2d_array<float> tex7 [[texture(7)]],texture2d_array<float,access::read> tex8 [[texture(8)]],"
         "texture2d_array<float> tex9 [[texture(9)]],texture2d_array<float,access::read> tex10 [[texture(10)]],"
         "texture2d_array<float> tex11 [[texture(11)]],texture2d_array<float,access::read> tex12 [[texture(12)]]) {");
+#endif
     return s;
 }
 } // namespace aiverse::render::shaders

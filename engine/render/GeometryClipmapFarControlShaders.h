@@ -69,6 +69,7 @@ inline GeometryClipmapPbrShaderSource geometryClipmapFarControlShaderSource(
     terrainVirtualReplace(s.fragment,
         "terrainControlRead(tex2,cell,u_control.xy,u_control.z,u_flags.x)",
         "terrainControlReadFar(tex2,"+name+",cell,u_control.xy,u_control.z,u_flags.x)");
+#if !defined(__EMSCRIPTEN__)
     const std::string entry="fragment float4 fs_main(VOut in [[stage_in]],";
     terrainVirtualReplace(s.metal,entry,std::string(kTerrainFarControlMSL)+entry+
         "constant U4& farControl [[buffer(5)]],texture2d<float,access::read> "+
@@ -76,6 +77,7 @@ inline GeometryClipmapPbrShaderSource geometryClipmapFarControlShaderSource(
     terrainVirtualReplace(s.metal,
         "terrainControlRead(tex2,cell,u.control.xy,u.control.z,u.flags.x)",
         "terrainControlReadFar(tex2,"+name+",cell,u.control.xy,u.control.z,u.flags.x,farControl)");
+#endif
     return s;
 }
 } // namespace aiverse::render::shaders

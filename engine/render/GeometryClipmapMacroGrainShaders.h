@@ -100,20 +100,24 @@ inline GeometryClipmapPbrShaderSource geometryClipmapMacroGrainShaderSource(
         geometryClipmapMacroReplayShaderSource(transition,virtualColor,far,true,native);
     terrainVirtualReplace(s.fragment,"void main() {",terrainMacroAnalyticBody(false)+
         kTerrainMacroGrainGLSL+"\nvoid main() {");
+#if !defined(__EMSCRIPTEN__)
     const std::string entry=main||native?"fragment float4 fs_main(VOut in [[stage_in]],":
         "fragment TerrainMacroTileOut fs_main(VOut in [[stage_in]],";
     terrainVirtualReplace(s.metal,entry,terrainMacroAnalyticBody(true)+kTerrainMacroGrainMSL+entry+
         "constant TerrainMacroGrainU& macroGrains [[buffer(7)]],");
+#endif
     // Invalid material controls may render the authored default, but
     // cannot certify this fragment's analytic material identity.
     terrainVirtualReplace(s.fragment,
         "    if((u_flags.y&(1u<<c.baseSlot))==0u||(u_flags.y&(1u<<c.overlaySlot))==0u)",
         "    bool macroControlValid=(u_flags.y&(1u<<c.baseSlot))!=0u&&(u_flags.y&(1u<<c.overlaySlot))!=0u;\n"
         "    if(!macroControlValid)");
+#if !defined(__EMSCRIPTEN__)
     terrainVirtualReplace(s.metal,
         "    if((u.flags.y&(1u<<c.baseSlot))==0u||(u.flags.y&(1u<<c.overlaySlot))==0u)",
         "    bool macroControlValid=(u.flags.y&(1u<<c.baseSlot))!=0u&&(u.flags.y&(1u<<c.overlaySlot))!=0u;\n"
         "    if(!macroControlValid)");
+#endif
     const std::string anchor="    TerrainControlSurface s;\n    if(c.weight>=1.0)";
     std::string g=R"GLSL(    uint macroSlot=c.weight>=1.0?c.overlaySlot:c.baseSlot;
     TerrainMacroGrainSlot mg=u_terrainGrains[int(macroSlot)];
@@ -124,6 +128,7 @@ inline GeometryClipmapPbrShaderSource geometryClipmapMacroGrainShaderSource(
     vec3 macroTerrainPosition=v_position,macroTerrainNormal=macroGeom;
     bool macroTerrainHit=false;
 )GLSL";
+#if !defined(__EMSCRIPTEN__)
     std::string m=R"MSL(    uint macroSlot=c.weight>=1.0f?c.overlaySlot:c.baseSlot;
     TerrainMacroGrainSlot mg=macroGrains.slots[macroSlot];
     float3 macroGeom=terrainControlSafeNormal(cross(px,py));
@@ -134,6 +139,7 @@ inline GeometryClipmapPbrShaderSource geometryClipmapMacroGrainShaderSource(
     float3 macroTerrainPosition=in.world,macroTerrainNormal=macroGeom;
     bool macroTerrainHit=false;
 )MSL";
+#endif
     if(trace){
         g+=R"GLSL(    if(macroTerrainEligible) {
         MacroRayHit hit=macroTraceGrains(v_position,macroGeom,p+u_macroChartOffset.xy,px,py,dx,dy,
@@ -147,6 +153,7 @@ inline GeometryClipmapPbrShaderSource geometryClipmapMacroGrainShaderSource(
         }
     }
 )GLSL";
+#if !defined(__EMSCRIPTEN__)
         m+=R"MSL(    if(macroTerrainEligible) {
         MacroRayHit hit=macroTraceGrains(in.world,macroGeom,p+macroTerrain.chartOffset.xy,px,py,dx,dy,
             f.camPos.xyz,true,in.position.z,f.viewProj,mg.metric,mg.keys,mg.grain,mg.shape,mg.view);
@@ -159,27 +166,39 @@ inline GeometryClipmapPbrShaderSource geometryClipmapMacroGrainShaderSource(
         }
     }
 )MSL";
+#endif
     }
     terrainVirtualReplace(s.fragment,anchor,g+anchor);
+#if !defined(__EMSCRIPTEN__)
     terrainVirtualReplace(s.metal,anchor,m+anchor);
+#endif
     const std::string normal="    vec3 normal=terrainControlSafeNormal(tangent*s.normal.x+bitangent*s.normal.y+g*max(s.normal.z,0.001));";
+#if !defined(__EMSCRIPTEN__)
     const std::string normalM="    float3 normal=terrainControlSafeNormal(tangent*s.normal.x+bitangent*s.normal.y+g*max(s.normal.z,0.001));";
+#endif
     terrainVirtualReplace(s.fragment,normal,normal+"\n    if(macroTerrainHit)normal=macroRotateNormal(normal,g,macroTerrainNormal);");
+#if !defined(__EMSCRIPTEN__)
     terrainVirtualReplace(s.metal,normalM,normalM+"\n    if(macroTerrainHit)normal=macroRotateNormal(normal,g,macroTerrainNormal);");
+#endif
     // Sample existing terrain material at the hit chart; retain its PBR
     // and procedural colour once, rather than adding the appearance twice.
     terrainVirtualReplace(s.fragment,"u_camPos.xyz-v_position","u_camPos.xyz-macroTerrainPosition",2);
     terrainVirtualReplace(s.fragment,"shadowAt(v_position,g)","shadowAt(macroTerrainPosition,g)");
+#if !defined(__EMSCRIPTEN__)
     terrainVirtualReplace(s.metal,"f.camPos.xyz-in.world","f.camPos.xyz-macroTerrainPosition",2);
     terrainVirtualReplace(s.metal,"shadowAt(f,in.world,g,","shadowAt(f,macroTerrainPosition,g,");
+#endif
     const std::string colour="o_colour=vec4(rtsEncodeScene(rtsToneScene(col,u_skyColor.w>0.5)),1.0);";
+#if !defined(__EMSCRIPTEN__)
     const std::string colourM="return float4(rtsEncodeScene(rtsToneScene(col,f.skyColor.w>0.5)),1.0);";
+#endif
     if(trace)terrainVirtualReplace(s.fragment,colour,"gl_FragDepth=macroTerrainDepth;\n    "+colour);
     if(!main){
         const std::string state=candidate?"(macroTerrainHit?1.0:0.0)":"(macroTerrainEligible?2.0:1.0)";
         terrainVirtualReplace(s.fragment,"vec4(gl_FragCoord.z,macroTileOwner.xy,macroTileOwner.w)",
             "vec4(macroTerrainDepth,macroTileOwner.xy,"+state+")");
     }
+#if !defined(__EMSCRIPTEN__)
     if(main){
         terrainVirtualReplace(s.metal,"fragment float4 fs_main(VOut in [[stage_in]],",
             "struct TerrainMacroMainOut { float4 color [[color(0)]]; float depth [[depth(any)]]; };\n"
@@ -202,6 +221,7 @@ inline GeometryClipmapPbrShaderSource geometryClipmapMacroGrainShaderSource(
                       " o.depth=macroTerrainDepth;return o;":
                       "o.metadata=float4(macroTerrainDepth,macroTile.owner.xy,macroTerrainEligible?2.0f:1.0f);return o;");
     }
+#endif
     return s;
 }
 } // namespace aiverse::render::shaders
