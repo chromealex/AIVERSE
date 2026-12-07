@@ -89,6 +89,16 @@ else()
     endif()
 endif()
 if(TARGET aiverse_studio)
+    find_package(Git QUIET)
+    set(markup_identity_header "${CMAKE_CURRENT_BINARY_DIR}/StudioMarkupBuildIdentity.generated.h")
+    add_custom_target(aiverse_studio_markup_identity
+        COMMAND "${CMAKE_COMMAND}" "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}"
+            "-DSOURCE_ROOT=${PROJECT_SOURCE_DIR}" "-DOUTPUT_HEADER=${markup_identity_header}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/StudioMarkupBuildIdentity.cmake"
+        BYPRODUCTS "${markup_identity_header}"
+        VERBATIM)
+    add_dependencies(aiverse_studio aiverse_studio_markup_identity)
+    target_include_directories(aiverse_studio PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
     if(TARGET aiversebuild)
         add_custom_target(aiverse_studio_build_tool
             COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:aiverse_studio>"

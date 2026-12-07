@@ -35,6 +35,9 @@
 #include "apps/studio-native/StudioHumanLookDocument.h"
 #include "apps/studio-native/StudioGameInput.h"
 #include "apps/studio-native/StudioMarkupDraft.h"
+#if !defined(NDEBUG) && __has_include("StudioMarkupBuildIdentity.generated.h")
+#include "StudioMarkupBuildIdentity.generated.h"
+#endif
 #include "apps/studio-native/StudioBuildingGeneration.h"
 #include "apps/studio-native/StudioBuildingPanelPreview.h"
 #include "apps/studio-native/StudioTerrainGeometry.h"
@@ -1040,7 +1043,16 @@ void StudioHost::startGame(const StudioGameLaunch& plan) {
     buildingGraphOverlayScene_=0;rebuildOverlay();
     session_->setBuildingGraphReader({});session_->setBuildingModuleReader({});
     clearPlayReviews();
+    gameMarkupPreview_.reset();
+#if !defined(NDEBUG)
+    gameMarkupScope_.reset();
+    gameMarkupLaunchProject_=plan.project;
+    gameMarkupLaunchHash_=markupProjectHash(plan.project);
+#endif
     game_->start(plan, engineRoot_ + "/engine/assets");
+#if !defined(NDEBUG)
+    if(gameMarkupLaunchHash_!=markupProjectHash(plan.project))gameMarkupLaunchHash_.reset();
+#endif
     if(plan.map){
         wpLivePlanetProject_=plan.project;
         wpLivePlanetMapPath_=session_->workspace().map.path;
@@ -1051,6 +1063,11 @@ void StudioHost::startGame(const StudioGameLaunch& plan) {
 }
 void StudioHost::stopGame() {
     gameMarkupPreview_.reset();
+#if !defined(NDEBUG)
+    gameMarkupScope_.reset();
+    gameMarkupLaunchHash_.reset();
+    gameMarkupLaunchProject_.clear();
+#endif
     if (!game_) return;
     buildingGraphOverlayScene_=0;
     session_->setBuildingGraphReader({});session_->setBuildingModuleReader({});
@@ -6129,6 +6146,17 @@ bool StudioHost::handleHostMethod(const Json& req) {
             if(!game_->beginMarkupCapture())
                 throw std::runtime_error(game_->markupCaptureError().empty()?"MARKUP is already active. Close it or wait for its lease to expire.":game_->markupCaptureError());
             gameMarkupPreview_.reset();
+#if !defined(NDEBUG)
+            gameMarkupScope_.reset();
+#if defined(AIVERSE_STUDIO_MARKUP_BUILD_SHA)
+            if(gameMarkupLaunchHash_&&gameMarkupLaunchProject_==session_->workspace().project.dir) {
+                const auto current=markupProjectHash(gameMarkupLaunchProject_);
+                const auto nonce=markupSessionNonce();
+                if(current&&nonce)gameMarkupScope_=markupNativeScope(AIVERSE_STUDIO_MARKUP_BUILD_SHA,
+                    *gameMarkupLaunchHash_,*current,*nonce,game_->runtimeEpoch());
+            }
+#endif
+#endif
         } else {
             const auto lease=params.getStr("lease");
             if(lease.empty()||lease.size()>48||lease!=game_->markupLease()) {
@@ -6142,6 +6170,9 @@ bool StudioHost::handleHostMethod(const Json& req) {
             }
             if(action=="close") {
                 gameMarkupPreview_.reset();
+#if !defined(NDEBUG)
+                gameMarkupScope_.reset();
+#endif
                 if(!game_->endMarkupCapture())throw std::runtime_error("Game owner refused to resume. Retry Close or Stop the game.");
             } else {
                 if(!game_->renewMarkupLease(lease))throw std::runtime_error("MARKUP lease expired");
@@ -6243,6 +6274,9 @@ bool StudioHost::handleHostMethod(const Json& req) {
         // Status remains visible during a pending/failed verified readback.
         // No publication route is enabled by this read-only response.
         result.set("objectTransaction",game_->markupObjectStatus());
+        result.set("objectScopeAvailable",Json::fromBool(gameMarkupScope_&&game_->markupActive()&&
+            gameMarkupScope_->runtimeEpoch==game_->runtimeEpoch()));
+        // Scope is native-only: never serialize the nonce or project identity.
 #endif
         result.set("lease",Json::string(game_->markupLease()));
         result.set("error",Json::string(game_->markupCaptureError()));

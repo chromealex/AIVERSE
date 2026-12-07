@@ -238,3 +238,7 @@ c++ -std=c++20 -Wall -Wextra -Werror -I. tests/markup/markup_session.cpp -o "$BU
 ```
 
 The portable fixture is registered in CMake/CTest as markup_session. No compilation or hardware test has been performed for Stage 3B.
+
+### Studio native transaction provenance (Debug)
+
+Stage 12H-B2-C1: native one-shot reviewed draft storage and read-only transaction status. Stage 12H-B2-C2: exact manifest-byte SHA-256, native entropy nonce and clean Git build identity are wired into the local Studio capture; no mutation RPC, scope disclosure or runtime publication. Portable and integrated verification pending. A missing or dirty Git source tree produces an empty build identity rather than a guessed SHA. A local manifest exceeding 16 MiB or missing entropy leaves draft-only operation. No session nonce is returned to the WebView.

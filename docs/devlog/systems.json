@@ -3641,6 +3641,15 @@
           "status": "in-progress"
         },
         {
+          "id": "markup-studio-native-provenance",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP: локальный контекст транзакции Studio",
+          "titleEn": "MARKUP: local Studio transaction provenance",
+          "text": "Привязка проверенного черновика к сборке, проекту и сеансу. Нативная проверка и интерфейс предпросмотра остаются в работе.",
+          "textEn": "Bind the reviewed draft to build, project and session. Native validation and preview UI remain in progress."
+        },
+        {
           "id": "markup-repro-bundle",
           "status": "in-progress",
           "target": null,

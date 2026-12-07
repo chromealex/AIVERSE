@@ -8,6 +8,9 @@
 #include "apps/studio-native/StudioLightBakeJob.h"
 #include "apps/studio-native/StudioGameSurface.h"
 #include "apps/studio-native/StudioMarkupReviewedDraft.h"
+#if !defined(NDEBUG)
+#include "apps/studio-native/StudioMarkupNativeIdentity.h"
+#endif
 #include "apps/studio-native/StudioViewportLayout.h"
 #include "apps/studio-native/StudioRenderThread.h"
 #include "apps/studio-native/StudioPreviewRenderer.h"
@@ -452,6 +455,11 @@ private:
     };
     std::optional<GameMarkupPreview> gameMarkupPreview_;
     std::uint64_t gameMarkupPreviewSerial_=0,gameMarkupObjectReviewSerial_=0;
+#if !defined(NDEBUG)
+    std::optional<std::string> gameMarkupLaunchHash_;
+    std::string gameMarkupLaunchProject_;
+    std::optional<livepatch::Scope> gameMarkupScope_;
+#endif
     struct SceneMarkupSession {
         StudioSceneDocument document;
         std::string lease;

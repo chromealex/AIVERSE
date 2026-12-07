@@ -7392,6 +7392,11 @@ endif()
 
 # MARKUP Studio-only owner lease (portable).
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_markup_native_identity_tests tests/markup/markup_native_identity.cpp engine/pack/Sha256.cpp)
+    target_include_directories(aiverse_markup_native_identity_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_markup_native_identity_tests PRIVATE cxx_std_20)
+    add_test(NAME markup_native_identity COMMAND aiverse_markup_native_identity_tests)
+    set_tests_properties(markup_native_identity PROPERTIES LABELS "MARKUP;EDITOR;LIVEPATCH")
     add_executable(aiverse_markup_reviewed_draft_tests tests/markup/markup_reviewed_draft.cpp)
     target_include_directories(aiverse_markup_reviewed_draft_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(aiverse_markup_reviewed_draft_tests PRIVATE cxx_std_20)
