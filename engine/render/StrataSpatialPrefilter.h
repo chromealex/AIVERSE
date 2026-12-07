@@ -31,7 +31,7 @@ struct SpatialDiagnosticInput {
     gfx::BufferHandle inverse{},dirtyOrdinals{},dirtyFlags{};
     // Explicit independent storage slot; zero preserves Stage 21 behavior.
     uint32_t storageSlot=0;
-    // Vulkan diagnostic-only exact verification of negative mask decisions.
+    // Metal/Vulkan diagnostic-only exact verification of negative mask decisions.
     bool verifyNegativeMask=false;
     std::array<gfx::BufferHandle,12> handles()const{
         return {build.source,build.keysA,build.keysB,build.leaves,build.entries,
