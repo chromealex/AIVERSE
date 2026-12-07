@@ -138,11 +138,32 @@ void main(){
        rootBase>rootCount||primitiveRoots>rootCount-rootBase){
         invalid();return;
     }
-#if defined(STRATA_SPATIAL_MASK)
-    // Invalid mask retains all instances. Only the diagnostic variant binds it.
-    if(spatialMask.words[0]==0u&&spatialMask.words[tid+1u]==0u)return;
-#endif
     mat4 clip=params.viewProjection*instance.objectToWorld;
+#if defined(STRATA_SPATIAL_MASK)
+    // A nonzero status or malformed mask never authorizes a rejection.
+    if(spatialMask.words[0]==0u&&spatialMask.words[tid+1u]==0u){
+#if defined(STRATA_SPATIAL_VERIFY_NEGATIVE)
+        // The legacy traversal decides refinement BEFORE frustum rejection.
+        // A root outside the clip volume is therefore insufficient if it
+        // could refine. Prove only terminal, resident roots rejected by the
+        // exact legacy clip test. All uncertainty falls through unchanged.
+        bool proven=params.frustumCull!=0u&&params.hysteresisFraction==0.0&&
+            primitiveRoots>0u&&primitiveRoots<=64u;
+        for(uint r=0u;proven&&r<primitiveRoots;++r){
+            uint root=wordAt(rootsOffset+4u*(rootBase+r));
+            if(root<nodeBase||root>=nodeBase+nodeLength){proven=false;break;}
+            Node n=getNode(nodesOffset,root);
+            if(n.resident==0u||bad(vec4(n.low,0.0))||bad(vec4(n.high,0.0))||
+               any(greaterThan(n.low,n.high))||
+               (n.children!=0u&&projectedError(clip,n)>params.thresholdPixels)||
+               !outside(clip,n)){proven=false;break;}
+        }
+        if(proven)return;
+#else
+        return;
+#endif
+    }
+#endif
     // The host enables this guard only for one instance. A failed bound
     // sets invalid so the existing safety pass emits the whole original
     // fallback (which is itself included in the certified cap).
@@ -239,6 +260,15 @@ inline const char* vulkanSpatialCullingShader(){
     static const std::string source=[](){
         std::string s=vulkanGpuCullingShader();
         s.insert(s.find('\n')+1,"#define STRATA_SPATIAL_MASK 1\n");
+        return s;
+    }();
+    return source.c_str();
+}
+// Separate guarded diagnostic variant; no production admission change.
+inline const char* vulkanSpatialVerifiedCullingShader(){
+    static const std::string source=[](){
+        std::string s=vulkanSpatialCullingShader();
+        s.insert(s.find('\n')+1,"#define STRATA_SPATIAL_VERIFY_NEGATIVE 1\n");
         return s;
     }();
     return source.c_str();
