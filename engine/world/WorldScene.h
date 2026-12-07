@@ -69,6 +69,12 @@ public:
     // finite reference route. The host still certifies all other domains,
     // immutable resource epochs and the actual render origin.
     bool appendSunVsmResidentBounds(render::SunVsmEnvelopeBuilder&,Cell origin,int originCellSize)const;
+    // Explicit finite forest route. Call before requesting VSM on the
+    // same owner thread/view; draw consumes the preparation once.
+    // The host still supplies the whole-scene envelope and epochs.
+    bool appendSunVsmResidentBounds(render::SunVsmEnvelopeBuilder&,Cell origin,int originCellSize,
+        gfx::Device&,const render::wind::SceneWind&)const;
+    bool sunVsmForestLandscapeReady()const;
     // Captures authored chunk ModelDraws and optionally actual embedded
     // building shell/aperture/lift ModelDraws. Other providers still need
     // separate host certification. Do not collect an opted-in owner twice.
@@ -330,6 +336,18 @@ public:
         return terraForest_.get();
     }
 private:
+    bool completeRigidCoverage(uint32_t,const render::hybrid::HybridAoReceiverRegion&,
+        Cell,int,uint32_t*,bool allowFiniteForest)const;
+    bool allSunVsmAuthoredCellsResident()const;
+    bool appendSunVsmRigidBounds(render::SunVsmEnvelopeBuilder&,Cell,int,bool allowFiniteForest)const;
+    struct SunVsmForestPreparation {
+        gfx::Device* device=nullptr;
+        Cell origin{};
+        int size=0;
+        uint64_t authoredRevision=0,forestRevision=0;
+    };
+    mutable std::optional<SunVsmForestPreparation> sunVsmForestPreparation_;
+    uint64_t sunVsmLandscapeAuthoredRevision_=0,sunVsmLandscapeForestGeneration_=0;
     void drawImpl(render::Renderer3D&,Cell,int,render::LumaMixedCasterRoster*,bool captureEmbeddedBuildings=false,
                   bool captureEmbeddedForest=false,bool captureEmbeddedHorizon=false);
     struct Instance { size_t model=0;render::mat4 transform; };

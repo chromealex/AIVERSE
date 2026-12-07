@@ -14,6 +14,7 @@
 #include <cmath>
 #include <mutex>
 #include <stdexcept>
+#include <utility>
 
 namespace aiverse::world {
 namespace {
@@ -521,6 +522,19 @@ void WorldScene::update(gfx::Device& device,std::span<const Vec3> observers,int 
         resident_.erase(it);
         ++lumaAuthoredGeometryRevision_;
     },uploadBytes_);
+    // A forest catalog generated from only camera-resident authored
+    // terrain/obstacles is not a complete shadow domain. On the transition
+    // to full authored residency publish one complete landscape snapshot,
+    // even if the last chunk had no terrain/placement boxes.
+    const bool finiteForest=terraForest_&&terraForest_->hasSunVsmFiniteDomain();
+    const bool completeLandscape=finiteForest&&allSunVsmAuthoredCellsResident();
+    if(finiteForest){
+        if(!completeLandscape){
+            sunVsmLandscapeAuthoredRevision_=0;
+            sunVsmLandscapeForestGeneration_=0;
+        }else if(sunVsmLandscapeAuthoredRevision_!=lumaAuthoredGeometryRevision_)
+            landscapeChanged=true;
+    }
     if((terraForest_ || terraHorizon_) &&
        (landscapeChanged || vegetationClearingsDirty_ ||
         vegetationPhenologyDirty_ || vegetationTerrainDirty_)){
@@ -646,6 +660,14 @@ void WorldScene::update(gfx::Device& device,std::span<const Vec3> observers,int 
                     return terraweave::heightAtCm(fallback,x,z);
                 },
                 mask);
+            if(finiteForest&&completeLandscape){
+                sunVsmLandscapeAuthoredRevision_=lumaAuthoredGeometryRevision_;
+                sunVsmLandscapeForestGeneration_=0;
+                // The provider setter just invalidated resident patches and
+                // canceled old async requests. Rebuild before streaming.
+                if(!vegetationTerrain_&&terraForest_->refreshSunVsmFiniteDomain())
+                    sunVsmLandscapeForestGeneration_=terraForest_->generationRevision();
+            }
         }
         if(terraHorizon_){
             // An immutable source snapshot is shared by each in-flight
@@ -772,6 +794,12 @@ render::GpuOwnedMemoryStats WorldScene::ownedGpuMemoryStats(
 bool WorldScene::completeHybridAoCoverage(uint32_t primitiveBudget,
         const render::hybrid::HybridAoReceiverRegion& region,
         Cell origin,int originCellSize,uint32_t* primitiveCount) const {
+    return completeRigidCoverage(primitiveBudget,region,origin,originCellSize,primitiveCount,false);
+}
+
+bool WorldScene::completeRigidCoverage(uint32_t primitiveBudget,
+        const render::hybrid::HybridAoReceiverRegion& region,
+        Cell origin,int originCellSize,uint32_t* primitiveCount,bool allowFiniteForest)const {
     if(primitiveCount)*primitiveCount=0;
     // All authored cells in the ray-support domain must be published.
     // The full-scene path keeps its original all-manifest residency gate.
@@ -816,7 +844,7 @@ bool WorldScene::completeHybridAoCoverage(uint32_t primitiveBudget,
     }
     // These optional presentation producers have independent coverage and
     // deformation rules. Residency alone cannot certify their geometry.
-    if(terraForest_ || terraHorizon_ || vegetationTerrain_ ||
+    if((terraForest_&&!allowFiniteForest) || terraHorizon_ || vegetationTerrain_ ||
        !replacedTerrainTiles_.empty() || !buildingRenderOwner_.expired() ||
        !buildingRenderOwners_.empty() || nereidWater_.surfaceCount() ||
        floodVisual_.cells() || cascades_.count() || confluences_.count())
@@ -858,10 +886,55 @@ bool WorldScene::completeHybridAoCoverage(uint32_t primitiveBudget,
     return primitives!=0;
 }
 
+bool WorldScene::allSunVsmAuthoredCellsResident()const{
+    if(assets_.chunks.empty()||assets_.chunks.size()>1024||
+       assets_.chunks.size()!=resident_.size())return false;
+    for(const auto& [cell,asset]:assets_.chunks){
+        (void)asset;
+        const auto found=resident_.find(cell);
+        if(found==resident_.end()||!found->second)return false;
+    }
+    return true;
+}
+
+bool WorldScene::sunVsmForestLandscapeReady()const{
+    return terraForest_&&terraForestReady_&&terraForest_->hasSunVsmFiniteDomain()&&
+        terraForest_->settings().sunVsmMaxLocalWind.has_value()&&
+        !vegetationTerrain_&&!vegetationTerrainDirty_&&!vegetationClearingsDirty_&&
+        lastVegetationHeights_&&allSunVsmAuthoredCellsResident()&&
+        sunVsmLandscapeAuthoredRevision_==lumaAuthoredGeometryRevision_&&
+        sunVsmLandscapeForestGeneration_!=0&&
+        sunVsmLandscapeForestGeneration_==terraForest_->generationRevision();
+}
+
 bool WorldScene::appendSunVsmResidentBounds(render::SunVsmEnvelopeBuilder& envelope,Cell origin,int size)const{
-    // Reuse the existing all-manifest-resident rigid proof, NOT the
-    // regional AO halo path. Sun rays can cross the entire finite world.
-    if(size<=0||!completeHybridAoCoverage(1024,{},origin,size))return envelope.reject();
+    sunVsmForestPreparation_.reset();
+    return appendSunVsmRigidBounds(envelope,origin,size,false);
+}
+
+bool WorldScene::appendSunVsmResidentBounds(render::SunVsmEnvelopeBuilder& envelope,Cell origin,int size,
+        gfx::Device& device,const render::wind::SceneWind& wind)const{
+    sunVsmForestPreparation_.reset();
+    if(!terraForest_)return appendSunVsmRigidBounds(envelope,origin,size,false);
+    // Existing forest submission has no vertical rebase. Bound the
+    // integer origin multiplication before constructing centimetres.
+    if(size<=0||size>4096||origin.y!=0||!sunVsmForestLandscapeReady()||
+       !appendSunVsmRigidBounds(envelope,origin,size,true))return envelope.reject();
+    const int64_t factor=int64_t(size)*100;
+    const terraweave::ForestRenderOriginCm forestOrigin{
+        int64_t(origin.x)*factor,0,int64_t(origin.z)*factor};
+    if(!terraForest_->appendSunVsmFiniteBounds(envelope,device,wind,forestOrigin,
+            *terraForest_->settings().sunVsmMaxLocalWind))return envelope.reject();
+    sunVsmForestPreparation_=SunVsmForestPreparation{&device,origin,size,
+        lumaAuthoredGeometryRevision_,terraForest_->lumaPresentationRevision()};
+    return true;
+}
+
+bool WorldScene::appendSunVsmRigidBounds(render::SunVsmEnvelopeBuilder& envelope,Cell origin,int size,
+        bool allowFiniteForest)const{
+    // Reuse the all-manifest-resident rigid proof, NOT regional AO.
+    if(size<=0||!completeRigidCoverage(1024,{},origin,size,nullptr,allowFiniteForest))
+        return envelope.reject();
     for(const auto& [cell,chunk]:resident_){
         const auto offset=render::mat4::translate(visual(relativeTo(assets_.origin(cell),origin,size)));
         for(const auto& instance:chunk->instances){
@@ -963,9 +1036,19 @@ void WorldScene::drawImpl(render::Renderer3D& renderer,Cell origin,int size,
     // Refuse the VSM certificate independently of the ordinary draw. Never
     // infer the finite sun-ray domain from regional camera residency.
     const bool vsm=renderer.wantsSunVsmCasterSources();
+    const auto forestPreparation=std::exchange(sunVsmForestPreparation_,std::nullopt);
+    bool forestVsm=false;
     if(vsm){
         render::SunVsmEnvelopeBuilder proof;
-        if(!appendSunVsmResidentBounds(proof,origin,size))renderer.rejectSunVsmCasterSource();
+        if(terraForest_){
+            forestVsm=!roster&&forestPreparation&&forestPreparation->device&&
+                forestPreparation->origin==origin&&forestPreparation->size==size&&
+                forestPreparation->authoredRevision==lumaAuthoredGeometryRevision_&&
+                forestPreparation->forestRevision==terraForest_->lumaPresentationRevision()&&
+                renderer.modelPacketDeviceMatches(*forestPreparation->device)&&
+                sunVsmForestLandscapeReady()&&appendSunVsmRigidBounds(proof,origin,size,true);
+            if(!forestVsm)renderer.rejectSunVsmCasterSource();
+        }else if(!appendSunVsmRigidBounds(proof,origin,size,false))renderer.rejectSunVsmCasterSource();
     }
     // A native caller cannot accidentally certify an incomplete streamed
     // world simply by opening the automatic capture before draw().
@@ -1016,7 +1099,13 @@ void WorldScene::drawImpl(render::Renderer3D& renderer,Cell origin,int size,
         // Match the existing forest raster origin exactly (its Y is zero).
         const terraweave::ForestRenderOriginCm forestOrigin{
             int64_t(origin.x)*factor,0,int64_t(origin.z)*factor};
-        const auto submit=[&]{terraForest_->submit(renderer,forestOrigin);};
+        const auto submit=[&]{
+            if(forestVsm)
+                terraForest_->submitSunVsmFinite(renderer,
+                    *forestPreparation->device,forestOrigin,
+                    *terraForest_->settings().sunVsmMaxLocalWind);
+            else terraForest_->submit(renderer,forestOrigin);
+        };
         if(roster&&captureEmbeddedForest&&!roster->failed()){
             // A nonzero vertical world rebase is not representable by the
             // existing WorldScene forest route. Debug skeleton draws are
@@ -1107,6 +1196,8 @@ void WorldScene::shutdown(gfx::Device& device) {
     {std::lock_guard lock(cache_->mutex);cache_->models.clear();}
     nereidFlowObstructions_.clear();
     lastVegetationHeights_.reset();lastVegetationMask_.reset();
+    sunVsmForestPreparation_.reset();
+    sunVsmLandscapeAuthoredRevision_=sunVsmLandscapeForestGeneration_=0;
     floodVisual_.shutdown(device);
     nereidWater_.shutdown(device);
     cascades_.shutdown(device);

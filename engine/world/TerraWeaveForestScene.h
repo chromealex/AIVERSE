@@ -841,6 +841,7 @@ public:
 
     const ForestSceneSettings& settings() const { return settings_; }
     uint64_t lumaPresentationRevision()const noexcept{return lumaPresentationRevision_;}
+    uint64_t generationRevision()const noexcept{return revision_;}
     // Must be called on the owning update thread, before destroying captured
     // terrain snapshots or callback contexts. Also called by the destructor.
     void shutdownAsync() {
