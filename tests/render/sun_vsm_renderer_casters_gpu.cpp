@@ -463,6 +463,46 @@ struct Fixture {
         AIVERSE_TEST_CHECK(unshadowed.localVsmMapDraws==0&&unshadowed.perPixel==2);
     }
 
+    void legacyLocalSurface(){
+        renderer.lights.setQuality(LightQuality::High);
+        auto submit=[&](bool vsm,bool refused,int count){
+            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+            struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
+            renderer.beginScene(camera,W,H);
+            if(vsm)AIVERSE_TEST_CHECK(renderer.requestLocalVsmSurfaceLighting(202,0,7,32));
+            PointLight spot;spot.key=911;spot.virtualShadowLifetime=1;
+            spot.pos={0,6,0};spot.radius=16;spot.intensity=2;spot.makeSpot({0,-1,0},80);
+            PointLight point;point.key=912;point.virtualShadowLifetime=1;
+            point.pos={2,4,0};point.radius=12;point.intensity=2;
+            renderer.lights.add(spot);renderer.lights.add(point);
+            for(int i=2;i<count;++i)renderer.lights.add({float(i)*.1f,2,1},3,{1,1,1},.1f);
+            renderer.drawMesh(floor,{}, {.7f,.7f,.7f,1},kDrawNoCastShadow);
+            // Same XZ footprint, a second receiver at a different height.
+            renderer.drawMesh(floor,mat4::translate({0,1.3f,0})*mat4::scale({.35f,1,.35f}),
+                {.7f,.7f,.7f,1},kDrawNoCastShadow);
+            ModelDraw draw;draw.model=model.get();draw.world=mat4::translate({1,0,0});renderer.drawModel(draw);
+            if(refused)renderer.rejectSunVsmCasterSource();
+            renderer.render(output,&prisma);
+            const auto stats=renderer.localVsmSurfaceStats();
+            AIVERSE_TEST_CHECK(stats.requested==vsm&&renderer.lights.stats().mapQuads==count&&
+                renderer.lights.stats().localVsmMapDraws==0);
+            if(!vsm||refused||count>8)AIVERSE_TEST_CHECK(!stats.admitted&&stats.meshDraws==0);
+            if(stats.admitted)AIVERSE_TEST_CHECK(stats.bindingFence==gpu.gpuSubmissionFence()&&
+                stats.lights==size_t(count)&&stats.mapLights==2&&stats.meshDraws==2);
+            renderer.resolvePrisma();gpu.endPass();
+            AIVERSE_TEST_CHECK(gpu.gpuHealthy()&&renderer.modelError().empty());
+            return stats;
+        };
+        bool ready=false;
+        for(int i=0;i<60&&!ready;++i){
+            const auto st=submit(true,false,2);complete();ready=st.meshDraws==2;
+        }
+        AIVERSE_TEST_CHECK(ready);
+        submit(true,false,9);complete();
+        submit(true,true,2);complete();
+        submit(false,false,2);complete();
+    }
+
     void sharedLocalCasterPages(){
         LumaWeaveRegistry sources;
         LumaLight lamp;lamp.key=(uint64_t(9)<<32)|7;lamp.kind=LumaLightKind::Spot;
@@ -1061,6 +1101,7 @@ struct Fixture {
         rigidPoseMotion();
         sharedLocalCasterPages();
         legacyLocalLightMap();
+        legacyLocalSurface();
         hybridShadowKernelProbe();
         residentSources();
 #if defined(AIVERSE_SUN_VSM_TEST_STRATA)
