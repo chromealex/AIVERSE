@@ -169,7 +169,7 @@ bool GeometryScene::dispatchStrataGpuView(
 }
 
 bool GeometryScene::stepStrataSpatialBatchCalibration(gfx::Device& device,
-    const std::string& sourceKey,const strata::GpuPassConfig& pass){
+    const std::string& sourceKey,const strata::GpuPassConfig& pass,bool scheduleTrial){
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
     if(!strataGpuCullingEnabled_||!strataGpuMetadataEnabled_||!strataStagingEnabled_||
        !strataGpuMetadata_||!strataStaging_||strataGpuDevice_!=&device||
@@ -190,6 +190,7 @@ bool GeometryScene::stepStrataSpatialBatchCalibration(gfx::Device& device,
     }
     if(roster.size()<2)return false;
     if(!strataSpatialBatchCalibration_){
+        if(!scheduleTrial)return false;
         strata::SpatialSnapshotGpuLimits limits{16,8u*1024u*1024u,0,true};
         const auto mp=spatial::planMortonBvh(limits.capacity);
         const auto maintenance=spatial::planMortonMaintenance(mp,mp.entries);
@@ -197,10 +198,11 @@ bool GeometryScene::stepStrataSpatialBatchCalibration(gfx::Device& device,
             mp.refitWork,maintenance.work});
         strataSpatialBatchCalibration_=std::make_shared<strata::StrataSpatialBatchCalibration>(limits);
     }
-    return strataSpatialBatchCalibration_->step(device,*strataGpuMetadata_,sourceKey,model,*asset,
-        roster,pass,1,1);
+    return scheduleTrial?strataSpatialBatchCalibration_->step(device,*strataGpuMetadata_,sourceKey,model,*asset,
+        roster,pass,1,1):strataSpatialBatchCalibration_->pollCompleted(device,*strataGpuMetadata_,
+        sourceKey,model,*asset,roster,pass,1,1);
 #else
-    (void)device;(void)sourceKey;(void)pass;
+    (void)device;(void)sourceKey;(void)pass;(void)scheduleTrial;
     return false;
 #endif
 }
