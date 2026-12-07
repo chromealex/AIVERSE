@@ -99,6 +99,8 @@ public:
         uint64_t strataVulkanGpuDeclined=0;
         // Encode/attempt counters, not actual GPU raster or timing evidence.
         uint64_t strataSpatialBatchBuilds=0,strataSpatialBatchPackets=0,strataSpatialBatchFallbacks=0;
+        uint64_t strataSpatialAutoTrials=0,strataSpatialAutoBudgetDenied=0,
+                 strataSpatialAutoWaiting=0,strataSpatialAutoPolled=0,strataSpatialAutoRefused=0;
         uint64_t strataGpuTemporalSubmissions=0;
         uint32_t strataGpuTemporalHistories=0;
         uint64_t strataGpuTemporalBytes=0, strataGpuTemporalColdStarts=0;
@@ -290,6 +292,11 @@ public:
     // Does not relax source, parity or current-frame mask ownership.
     void setStrataSpatialBatchDynamicWorkloads(bool enabled){
         strataSpatialBatchDynamicWorkloads_=enabled;
+    }
+    // Additional default-off production-frame calibration. Fixed logical
+    // admission limits; independent selection/raster/cost gates still apply.
+    void setStrataSpatialBatchAutoCalibration(bool enabled){
+        strataSpatialBatchAutoCalibration_=enabled;
     }
     // Explicit isolated calibration frame; do not invoke inside a render
     // pass or live draw traversal. Repeated calls alternate whole groups.
@@ -607,6 +614,7 @@ private:
     bool strataSpatialBatchRasterVerified_=false,strataSpatialBatchCostVerified_=false;
     bool strataSpatialBatchMeasuredRouting_=true;
     bool strataSpatialBatchDynamicWorkloads_=false;
+    bool strataSpatialBatchAutoCalibration_=false;
     bool strataVulkanGpuSelectionParityVerified_=false;
     bool strataVulkanGpuRasterParityVerified_=false;
     bool strataGpuTemporalParityVerified_=false;
