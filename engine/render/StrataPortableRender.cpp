@@ -96,6 +96,7 @@ macro::SurfaceRayStrataPatches buildMacroClusterPatches(const Model& source,cons
 } // namespace
 
 void PortableSource::prepareSunVsmLeafProof(const Model& source,const ModelAsset& asset){
+    if(device_||source_)return; // do not mutate a published sidecar
     sunVsmLeafProofs_.clear();sunVsmProofSource_=nullptr;sunVsmProofAsset_=nullptr;
     sunVsmProofRevision_=0;
     // CPU arrays must be the exact source of the forthcoming upload, not
@@ -687,6 +688,17 @@ bool ResidentViewPacket::current(const gfx::Device& device)const noexcept{
         alias_.materialRevision==source->materialRevision;
 }
 
+bool ResidentViewPacket::matchesExactReceiver(const gfx::Device& device,
+        const Model& original,uint64_t view,const mat4& world,const mat4& projection,
+        int width,int height,bool zeroToOne)const noexcept{
+    if(!exactOriginal_||!forceFinest_||sourceIdentity_!=&original||view_!=view||
+       passes_.empty()||!current(device)||!std::equal(world.m,world.m+16,world_.m))
+        return false;
+    const auto& main=passes_.front();
+    return main.width==width&&main.height==height&&main.clipDepthZeroToOne==zeroToOne&&
+        std::equal(projection.m,projection.m+16,main.viewProjection.m);
+}
+
 bool ResidentViewPacket::matches(const gfx::Device& device,uint64_t view,
         const mat4& world,std::span<const PortablePassView> passes,bool forceFinest)const noexcept{
     if(view!=view_||forceFinest!=forceFinest_||passes.size()!=passes_.size()||
@@ -717,6 +729,26 @@ std::unique_ptr<const ResidentViewPacket> PortableSource::prepareResidentViewPac
         packet->fence_=device_->gpuSubmissionFence();packet->forceFinest_=forceFinest;
         packet->sourceVertex_=sourceVertexBuffer_;packet->sourceIndex_=sourceIndexBuffer_;
         packet->sourceFirst_=sourceFirstIndex_;packet->sourceBase_=baseVertex_;
+        // Use the pre-upload exact triangle multiset/bounds proof, not
+        // merely equal index counts or a post-upload retained CPU copy.
+        if(forceFinest&&!passes.empty()&&asset_&&source_&&
+           sunVsmProofSource_==source_&&sunVsmProofAsset_==asset_&&
+           sunVsmProofRevision_==source_->geometryRevision&&
+           sunVsmLeafProofs_.size()==asset_->primitives.size()){
+            packet->exactOriginal_=true;
+            for(const auto& entry:asset_->primitives){
+                const auto binding=sunVsmLeafBinding(*source_,entry.mesh,entry.primitive);
+                if(!binding.valid()||binding.residentRanges||
+                   binding.index!=packet->alias_.ib){
+                    packet->exactOriginal_=false;break;
+                }
+            }
+        }
+        // Only the checked indexed stream was certified, not a separately
+        // cooked meshlet table. Exact receiver packets use indexed ranges.
+        if(packet->exactOriginal_)
+            for(auto& mesh:packet->alias_.meshes)for(auto& prim:mesh.primitives)
+                prim.meshletRange={};
         if(!packet->current(*device_)){
             fail(error,"auxiliary Strata packet source or fence changed");return {};
         }

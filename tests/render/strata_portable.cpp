@@ -64,6 +64,11 @@ public:
     void destroyBuffer(gfx::BufferHandle h) override {
         if(data_.erase(h.id))++releases;
     }
+    bool bufferInfo(gfx::BufferHandle h,gfx::BufferInfo& out)const override{
+        const auto it=data_.find(h.id);
+        if(it==data_.end())return false;
+        out={};out.logicalBytes=it->second.size();return true;
+    }
     gfx::TextureHandle createTexture(const gfx::TextureDesc&) override{return {};}
     void updateTexture(gfx::TextureHandle,int,int,int,int,const void*,int) override {}
     void destroyTexture(gfx::TextureHandle) override {}
@@ -808,7 +813,45 @@ static void testCompactedCasterCapture(){
     dev.destroyBuffer(source.vb);dev.destroyBuffer(source.ib);
     AIVERSE_TEST_CHECK(dev.data_.empty());
 }
+static void testExactResidentReceiverReceipt(){
+    for(bool wrongWinding:{false,true}){
+        Recorder dev(gfx::Backend::Metal,false);
+        Model source=makeModel();source.uploadPrepared=true;
+        auto asset=makeAsset();
+        if(wrongWinding)std::swap(asset.primitives[0].geometry.indices[6],
+                                  asset.primitives[0].geometry.indices[7]);
+        PortableSource staged;
+        staged.prepareSunVsmLeafProof(source,asset);
+        gfx::BufferDesc desc{};desc.type=gfx::BufferType::Vertex;
+        desc.size=source.vertices.size()*sizeof(ModelVertex);desc.data=source.vertices.data();
+        source.vb=dev.createBuffer(desc);desc.type=gfx::BufferType::Index;
+        desc.size=source.indices.size()*sizeof(uint32_t);desc.data=source.indices.data();
+        source.ib=dev.createBuffer(desc);
+        std::string error;AIVERSE_TEST_CHECK(staged.stage(dev,source,asset,&error));
+        dev.testSubmissionFence_=5;dev.testCompletedFence_=4;
+        const auto world=mat4::identity();
+        const std::vector<PortablePassView> passes{{mat4::identity(),800,600,true,1.f}};
+        auto packet=staged.prepareResidentViewPacket(9,world,passes,true,&error);
+        AIVERSE_TEST_CHECK(packet&&packet->matches(dev,9,world,passes,true));
+        AIVERSE_TEST_CHECK(packet->matchesExactReceiver(dev,source,9,world,world,800,600,true)==!wrongWinding);
+        AIVERSE_TEST_CHECK(!packet->matchesExactReceiver(dev,source,10,world,world,800,600,true)&&
+            !packet->matchesExactReceiver(dev,source,9,world,world,801,600,true)&&
+            !packet->matchesExactReceiver(dev,source,9,world,world,800,600,false));
+        auto coarse=staged.prepareResidentViewPacket(9,world,passes,false,&error);
+        AIVERSE_TEST_CHECK(coarse&&!coarse->matchesExactReceiver(dev,source,9,world,world,800,600,true));
+        // A post-upload call must not replace the live pre-upload proof.
+        staged.prepareSunVsmLeafProof(source,asset);
+        AIVERSE_TEST_CHECK(packet->matchesExactReceiver(dev,source,9,world,world,800,600,true)==!wrongWinding);
+        source.markMaterialChanged();
+        AIVERSE_TEST_CHECK(!packet->matchesExactReceiver(dev,source,9,world,world,800,600,true));
+        packet.reset();coarse.reset();staged.shutdown(dev);
+        dev.destroyBuffer(source.vb);dev.destroyBuffer(source.ib);
+        AIVERSE_TEST_CHECK(dev.data_.empty());
+    }
+}
+
 int main(){
+    testExactResidentReceiverReceipt();
     testCompactedCasterCapture();
     testPortableReliefProvenance();
     testStreamingFrameTelemetryDelta();

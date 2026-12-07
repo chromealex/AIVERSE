@@ -46,7 +46,7 @@ class ResidentViewPacket final {
     gfx::BufferHandle sourceVertex_{},sourceIndex_{};
     uint32_t sourceFirst_=0,sourceBase_=0;
     uint64_t view_=0,fence_=0;
-    bool forceFinest_=false;
+    bool forceFinest_=false,exactOriginal_=false;
     ResidentViewPacket()=default;
 public:
     ResidentViewPacket(const ResidentViewPacket&)=delete;
@@ -55,6 +55,11 @@ public:
     uint64_t view()const noexcept{return view_;}
     uint64_t fence()const noexcept{return fence_;}
     bool current(const gfx::Device& device)const noexcept;
+    // A conservative first receiver route: exact original oriented leaf
+    // triangles only. A coarse selection is never admitted by this receipt.
+    bool matchesExactReceiver(const gfx::Device&,const Model& original,uint64_t view,
+        const mat4& world,const mat4& viewProjection,int width,int height,
+        bool clipDepthZeroToOne)const noexcept;
     bool matches(const gfx::Device& device,uint64_t view,const mat4& world,
                  std::span<const PortablePassView> passes,bool forceFinest)const noexcept;
 };
@@ -269,6 +274,9 @@ public:
     std::unique_ptr<const ResidentViewPacket> prepareResidentViewPacket(
         uint64_t view,const mat4& world,const std::vector<PortablePassView>& passes,
         bool forceFinestForUnspecifiedPass,std::string* error=nullptr);
+    // Optional exact leaf proof: call before the immutable original upload,
+    // after upload preparation. Cannot replace a staged source's proof.
+    void prepareSunVsmLeafProof(const Model& source,const ModelAsset& asset);
     bool validFor(const Model& source) const;
     SunVsmStrataBinding sunVsmLeafBinding(const Model& source,uint32_t mesh,uint32_t primitive)const;
     // Advisory demand merged by GeometryScene before its existing upload budget.
@@ -337,8 +345,6 @@ private:
     bool prepareModelImpl(const mat4&,const std::vector<PortablePassView>&,
                           bool,Model&,std::string*,PortableLodHistory*,float,
                           PortableCompactBuffer*,PortableCpuIndexCapture*,bool isolated);
-    // Called only at the scene's pre-upload immutable source barrier.
-    void prepareSunVsmLeafProof(const Model& source,const ModelAsset& asset);
     std::shared_ptr<const uint8_t> sunVsmResidencyEpoch_;
     bool sunVsmDiskStream_=false;
     size_t sunVsmDiskReferenceBytes_=0;
