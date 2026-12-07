@@ -36,6 +36,11 @@ public:
             key_=timingKey;scene_=scene;sourceEpoch_=sourceEpoch;
             metadata_=metadata;revision_=model.geometryRevision;
         }
+        // Historical A/B evidence is an additional gate, not a substitute
+        // for independent backend acceptance. Only an exact captured input
+        // may authorize an ordinary adaptive diagnostic selection.
+        parityCertified=parityCertified&&hasExactParity(d,owner,key,model,asset,
+            instances,pass,scene,sourceEpoch);
         const bool measured=timingKey.count==instances.size()&&timing_.prepare(d,timingKey,frame);
         const auto baseline=timing_.estimate(Route::Legacy);
         const bool baselineDue=!lastBaseline_||frame-lastBaseline_>=8||baseline.samples<3;
@@ -49,7 +54,7 @@ public:
             if(trial)lastTrial_=frame;
             const auto gate=[&](spatial::MortonSnapshotRoute predicted){
                 Route route=Route::Legacy;
-                return spatial::mortonCostRoute(predicted,route)&&
+                return predicted==evidence_.route&&spatial::mortonCostRoute(predicted,route)&&
                     (trial||timing_.prefer(route,parityCertified,true));
             };
             const bool ok=spatial_.dispatch(d,owner,key,model,asset,instances,pass,
@@ -82,6 +87,7 @@ public:
         if(pendingParity_||(device_&&device_!=&d)||!frame||frame<=lastFrame_||
             !fence||!d.gpuHealthy()||!d.canUpdateSharedBuffers()||!scene||!sourceEpoch)
             return false;
+        evidence_={}; // new trial supersedes prior evidence, including on refusal
         PreparedSpatialSnapshot packet;
         if(!prepareSpatialSnapshot(owner,key,model,asset,instances,pass,frame,packet)||
            pass.maxOutputClusters>2048)return false;
@@ -115,7 +121,8 @@ public:
         parityReport_.status=SpatialParityStatus::Pending;
         parityReport_.route=filtered.spatialMaintenance;
         parityPacket_=std::move(packet);parityPass_=pass;
-        parityFirstIndex_=binding.firstIndex;pendingParity_=std::move(state);
+        parityFirstIndex_=binding.firstIndex;parityMaterialRevision_=model.materialRevision;
+        pendingParity_=std::move(state);
         return true;
     }
 
@@ -139,6 +146,7 @@ public:
            parityPacket_.owner!=&owner||parityPacket_.model!=&model||
            parityPacket_.asset!=&asset||parityPacket_.sourceKey!=key||
            model.geometryRevision!=parityReport_.sourceRevision||
+           model.materialRevision!=parityMaterialRevision_||
            parityPacket_.metadata!=owner.findCasterMetadata(key,model,asset)||
            !owner.indexBinding(key,model,binding)||binding.firstIndex!=parityFirstIndex_){
             parityReport_.status=SpatialParityStatus::Expired;
@@ -156,11 +164,41 @@ public:
             compareGpuSelection(asset,parityPacket_.instances,parityPass_,parityFirstIndex_,a)&&
             compareGpuSelection(asset,parityPacket_.instances,parityPass_,parityFirstIndex_,b);
         parityReport_.status=equal?SpatialParityStatus::Matched:SpatialParityStatus::Mismatch;
+        if(equal){
+            evidence_.owner=&owner;evidence_.model=&model;evidence_.asset=&asset;
+            evidence_.metadata=parityPacket_.metadata;
+            evidence_.key=key;evidence_.scene=scene;evidence_.sourceEpoch=sourceEpoch;
+            evidence_.geometryRevision=model.geometryRevision;
+            evidence_.materialRevision=model.materialRevision;
+            evidence_.firstIndex=parityFirstIndex_;
+            evidence_.frame=parityReport_.frame;evidence_.fence=parityReport_.fence;
+            evidence_.route=parityReport_.route;evidence_.pass=parityPass_;
+            evidence_.instances=std::move(parityPacket_.instances);
+        }else evidence_={};
         clearParityProbe();
         if(!equal){timing_.reset(d);spatial_.invalidate();lastTrial_=lastBaseline_=0;}
         return parityReport_;
     }
     bool parityProbePending()const{return bool(pendingParity_);}
+    // Exact diagnostic evidence; not a raster or production certificate.
+    bool hasExactParity(const gfx::Device& d,const GpuMetadataScene& owner,
+        const std::string& key,const Model& model,const ModelAsset& asset,
+        const std::vector<GpuSceneInstance>& instances,const GpuPassConfig& pass,
+        uint64_t scene,uint64_t sourceEpoch)const{
+        const auto& e=evidence_;
+        const auto frame=d.frameSerial();
+        GpuMetadataScene::IndexBinding binding;
+        return device_==&d&&d.gpuHealthy()&&!pendingParity_&&e.frame&&e.fence&&
+            frame>=e.frame&&frame-e.frame<=128&&
+            spatial::mortonSnapshotFenceReady(e.fence,d.gpuCompletedFence())&&
+            e.owner==&owner&&e.model==&model&&e.asset==&asset&&e.key==key&&
+            e.scene==scene&&e.sourceEpoch==sourceEpoch&&
+            e.geometryRevision==model.geometryRevision&&e.materialRevision==model.materialRevision&&
+            e.metadata.valid()&&e.metadata==owner.findCasterMetadata(key,model,asset)&&
+            owner.indexBinding(key,model,binding)&&binding.firstIndex==e.firstIndex&&
+            e.route!=spatial::MortonSnapshotRoute::Refused&&
+            sameSpatialParityPass(e.pass,pass)&&sameSpatialParityInstances(e.instances,instances);
+    }
 
     bool requestReadback(gfx::Device& d,const GpuSelectionSubmission& s,
                          GpuSelectionReadbackFn callback){
@@ -172,7 +210,7 @@ public:
     void invalidate(gfx::Device& d){
         if(device_&&device_!=&d)return;
         timing_.reset(d);spatial_.invalidate();key_={};
-        clearParityProbe();parityReport_={};
+        clearParityProbe();parityReport_={};evidence_={};
         lastTrial_=lastBaseline_=0;
     }
     bool shutdown(gfx::Device& d){
@@ -181,13 +219,27 @@ public:
             if(!spatial::mortonSnapshotFenceReady(fence,d.gpuCompletedFence()))return false;
         if(!spatial_.shutdown(d))return false;
         timing_.reset(d);legacy_.shutdown(d);
-        clearParityProbe();parityReport_={};
+        clearParityProbe();parityReport_={};evidence_={};
         legacyFences_={};device_=nullptr;lastFrame_=lastTrial_=lastBaseline_=0;
         key_={};scene_=sourceEpoch_=revision_=0;metadata_={};
         return true;
     }
 private:
-    void clearParityProbe(){pendingParity_.reset();parityPacket_={};parityPass_={};parityFirstIndex_=0;}
+    struct ExactEvidence {
+        const GpuMetadataScene* owner=nullptr;
+        const Model* model=nullptr;
+        const ModelAsset* asset=nullptr;
+        gfx::BufferHandle metadata{};
+        std::string key;
+        uint64_t scene=0,sourceEpoch=0,geometryRevision=0,materialRevision=0,frame=0,fence=0;
+        uint32_t firstIndex=0;
+        spatial::MortonSnapshotRoute route=spatial::MortonSnapshotRoute::Refused;
+        GpuPassConfig pass{};
+        std::vector<GpuSceneInstance> instances;
+    };
+    ExactEvidence evidence_{};
+    uint64_t parityMaterialRevision_=0;
+    void clearParityProbe(){pendingParity_.reset();parityPacket_={};parityPass_={};parityFirstIndex_=0;parityMaterialRevision_=0;}
     std::shared_ptr<SpatialParityReadbacks> pendingParity_;
     PreparedSpatialSnapshot parityPacket_{};
     GpuPassConfig parityPass_{};
