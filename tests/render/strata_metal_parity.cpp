@@ -2,6 +2,7 @@
 // The normal Renderer3D remains the sole production draw owner.
 // Opt-in native test; requires a macOS Metal layer, NOT a recording RHI.
 #include "engine/render/StrataGpuCulling.h"
+#include "engine/render/StrataSpatialAdaptive.h"
 #include "engine/render/StrataGpuScene.h"
 #include "engine/render/GlobalGeometryPool.h"
 #include "engine/platform/Platform.h"
@@ -25,6 +26,8 @@ struct Fixture {
     ModelAsset source;
     GpuMetadataScene gpu;
     GpuClusterCulling culling;
+    SpatialSnapshotGpu ownedSpatial{SpatialSnapshotGpuLimits{16,8u*1024u*1024u,UINT64_MAX}};
+    bool ownedReuseSubmitted=false;
     std::vector<gfx::BufferHandle> spatialScratch;
     SpatialDiagnosticInput persistentInput{};
     std::array<spatial::GpuBounds,16> persistentBounds{};
@@ -303,9 +306,49 @@ struct Fixture {
         ++persistentStep;
     }
 
+    // Three independent acceleration snapshots in one GPU frame. Fourth
+    // request must refuse rather than overwrite any leased slot.
+    // The small immutable fixture is an explicit test-only certification.
+    void submitOwnedCase(gfx::Device& dev,bool reuse) {
+        GpuPassConfig pass{};
+        pass.viewProjection=mat4::identity();
+        pass.width=800;pass.height=600;
+        pass.clipDepthZeroToOne=dev.info().clipDepthZeroToOne;
+        pass.errorThresholdPixels=1.f;pass.maxOutputClusters=64;
+        std::vector<GpuSceneInstance> instances;
+        for(uint32_t i=0;i<16;++i)
+            instances.push_back(makeGpuSceneInstance(mat4::translate(
+                {i<8?0.f:12.f,0.f,0.f}),0,2000+i));
+        const auto expected=reuse?spatial::MortonSnapshotRoute::Reuse:
+            spatial::MortonSnapshotRoute::Rebuild;
+        for(uint32_t i=0;i<(reuse?1u:3u);++i){
+            GpuSelectionSubmission selection;
+            if(!ownedSpatial.dispatch(dev,gpu,"fixture",model,source,instances,pass,
+                1,1,true,selection)||!selection.spatialPrefilterApplied||
+                selection.indirect.valid()||selection.spatialMaintenance!=expected){
+                fail("owned spatial route/dispatch");return;
+            }
+            ++requested;
+            if(!ownedSpatial.requestReadback(dev,selection,[this,instances,pass](GpuSelectionReadback result){
+                ++received;
+                std::string reason;
+                if(!compareGpuSelection(source,instances,pass,pooledIndexBase,result,&reason)||
+                    result.counters.produced!=16||result.counters.examined!=24)
+                    fail("owned spatial parity: "+reason);
+            })) {fail("owned spatial readback");return;}
+        }
+        if(!reuse){
+            GpuSelectionSubmission refused;
+            if(ownedSpatial.dispatch(dev,gpu,"fixture",model,source,instances,pass,1,1,true,refused)||
+                refused.valid()||!ownedSpatial.accelerationLogicalBytes()||
+                ownedSpatial.accelerationLogicalBytes()>8u*1024u*1024u)
+                fail("owned spatial busy slot or budget admission");
+        }
+    }
+
     void frame(gfx::Device& dev) {
         ++frameCount;
-        if (failed || (submitted && persistentStep==6 && received == requested)) {
+        if (failed || (submitted && persistentStep==6 && ownedReuseSubmitted && received == requested)) {
             platform::requestQuit();
             return;
         }
@@ -317,6 +360,10 @@ struct Fixture {
         if (submitted){
             if(persistentStep<6&&received==requested&&dev.gpuCompletedFence()>=spatialFence)
                 submitPersistentCase(dev);
+            else if(persistentStep==6&&!ownedReuseSubmitted&&received==requested&&
+                dev.gpuCompletedFence()>=spatialFence){
+                ownedReuseSubmitted=true;submitOwnedCase(dev,true);
+            }
             return;
         }
         submitted = true;
@@ -343,6 +390,7 @@ struct Fixture {
         overflow.maxOutputClusters = 1;
         submitCase("bounded-output", overflow, {a,b}, 4, true);
         submitSpatialCase(fine);
+        if(!failed)submitOwnedCase(dev,false);
     }
 
     void shutdown() {
@@ -351,6 +399,7 @@ struct Fixture {
             fail("spatial scratch fence wait failed");
             return; // retain resources until device teardown; no unsafe early release
         }
+        if(!ownedSpatial.shutdown(*device)){fail("owned spatial shutdown before fence");return;}
         culling.shutdown(*device);
         for(auto h:spatialScratch)device->destroyBuffer(h);
         spatialScratch.clear();
@@ -378,7 +427,7 @@ int aiverseMain(int, char**) {
     callbacks.frame = [&](gfx::Device& dev, double) { fixture.frame(dev); };
     callbacks.shutdown = [&] { fixture.shutdown(); };
     platform::run(cfg, callbacks);
-    if (fixture.failed || fixture.requested != 19 || fixture.received != 19)
+    if (fixture.failed || fixture.requested != 23 || fixture.received != 23)
         return 1;
     return 0;
 }
