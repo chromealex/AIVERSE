@@ -121,6 +121,97 @@ inline void sunVsmExpandReceiverRequests(std::span<const gfx::VirtualTextureVisi
     sunVsmExpandReceiverRequests(regions,captured,current,out,stats,scratch);
 }
 
+// Advisory demand only: never a caster-cohort certificate or GPU lease.
+// Each capture carries its own tracker-local revision and absolute pages.
+inline constexpr size_t kSunVsmMaxSecondaryViews=7;
+struct SunVsmViewDemand {
+    SunVsmProjection projection{};
+    SunVsmFrame frame{};
+    uint64_t capturedFence=0;
+    std::vector<SunVsmRequest> requests;
+};
+struct SunVsmSecondaryDemand {
+    std::vector<SunVsmViewDemand> views;
+    bool bounded()const{
+        if(views.size()>kSunVsmMaxSecondaryViews)return false;
+        for(const auto& v:views)if(v.requests.size()>kSunVsmMaxRequests)return false;
+        return true;
+    }
+};
+struct SunVsmMultiViewStats {
+    size_t acceptedViews=0,rejectedViews=0,outsideRequests=0,duplicateRequests=0,omittedRequests=0;
+};
+inline bool sunVsmCompatibleDemand(const SunVsmProjection& primary,const SunVsmViewDemand& v,uint64_t fence){
+    const auto& p=v.projection;
+    return primary.valid()&&primary.audience.unrestricted()&&p.valid()&&p.audience.unrestricted()&&
+        primary.audience.sameAudience(p.audience)&&primary.audience.view!=p.audience.view&&
+        primary.worldEpoch==p.worldEpoch&&v.frame.valid()&&v.frame.spaceRevision==p.spaceRevision&&
+        sunVsmFeedbackFresh(v.capturedFence,fence)&&v.capturedFence<fence&&
+        sunVsmSamePoint(primary.right,p.right)&&sunVsmSamePoint(primary.up,p.up)&&
+        sunVsmSamePoint(primary.towardsSun,p.towardsSun)&&
+        primary.minLightZ==p.minLightZ&&primary.maxLightZ==p.maxLightZ;
+}
+// A single primary clip window is authoritative. Never merge wrapped keys
+// across windows: first check absolute coordinates, then deduplicate. Each
+// accepted view gets one NEW page per round, primary first, then stable view
+// identity order. The existing cache sorts priorities again, so encode the
+// round-robin rank in the priority. Its existing physical/job quotas remain
+// authoritative. Single-view fallback retains the original request ranks.
+inline bool sunVsmMergeViewDemand(const SunVsmProjection& projection,const SunVsmFrame& frame,
+        std::span<const SunVsmRequest> primary,const SunVsmSecondaryDemand& secondary,
+        uint64_t fence,std::vector<SunVsmRequest>& out,SunVsmMultiViewStats& stats,
+        size_t limit=kSunVsmMaxRequests){
+    out.clear();stats={};limit=std::min(limit,kSunVsmMaxRequests);
+    if(!projection.valid()||!frame.valid()||frame.spaceRevision!=projection.spaceRevision||
+       primary.size()>kSunVsmMaxRequests||!secondary.bounded())return false;
+    std::array<const SunVsmViewDemand*,kSunVsmMaxSecondaryViews> sorted{};
+    size_t count=0;
+    for(const auto& v:secondary.views)sorted[count++]=&v;
+    std::sort(sorted.begin(),sorted.begin()+count,[](auto a,auto b){
+        return a->projection.audience.view<b->projection.audience.view;
+    });
+    struct Cursor {
+        std::span<const SunVsmRequest> requests;
+        const SunVsmFrame* source=nullptr;
+        size_t next=0;
+    };
+    std::array<Cursor,kSunVsmMaxSecondaryViews+1> cursors{};
+    cursors[0]={primary,&frame,0};
+    size_t active=1;
+    for(size_t i=0;i<count;++i){
+        const auto& v=*sorted[i];const auto id=v.projection.audience.view;
+        const bool duplicate=(i&&sorted[i-1]->projection.audience.view==id)||
+            (i+1<count&&sorted[i+1]->projection.audience.view==id);
+        if(duplicate||v.requests.empty()||!sunVsmCompatibleDemand(projection,v,fence)){
+            ++stats.rejectedViews;continue;
+        }
+        cursors[active++]={v.requests,&v.frame,0};++stats.acceptedViews;
+    }
+    if(!stats.acceptedViews)return false;
+    std::vector<uint8_t> seen(kSunVsmFeedbackKeyCount,0);
+    out.reserve(std::min(limit,primary.size()+size_t(256)));
+    bool progress=true;
+    while(progress){
+        progress=false;
+        for(size_t i=0;i<active;++i){
+            auto& cursor=cursors[i];
+            while(cursor.next<cursor.requests.size()){
+                const auto r=cursor.requests[cursor.next++];
+                if(!cursor.source->contains(r.page)||!frame.contains(r.page)){
+                    ++stats.outsideRequests;continue;
+                }
+                const auto key=sunVsmFeedbackIndex(r.page);
+                if(seen[key]){++stats.duplicateRequests;continue;}
+                seen[key]=1;progress=true;
+                if(out.size()<limit)out.push_back({r.page,int(kSunVsmMaxRequests-out.size())});
+                else ++stats.omittedRequests;
+                break;
+            }
+        }
+    }
+    return true;
+}
+
 class SunShadowReceiverFeedback {
 public:
     // Fixed half-1080p reference target; discovery is decimated, never the
@@ -220,6 +311,16 @@ public:
         stats_.sourceWidth=info.width;stats_.sourceHeight=info.height;
         stats_.feedbackWidth=w;stats_.feedbackHeight=h;stats_.downsampled=w<info.width||h<info.height;
         return true;
+    }
+    // Host-owned snapshot after prepare; capture is asynchronous and demand
+    // remains advisory. No references into reusable feedback scratch escape.
+    bool snapshotDemand(SunVsmViewDemand& out)const{
+        out={};
+        if(!ready_||!gpu_||!stats_.validFrame||stats_.expired||
+           !sunVsmFeedbackFresh(stats_.consumedFence,gpu_->gpuSubmissionFence())||
+           !tracker_.projection().valid()||requests_.empty())return false;
+        out.projection=tracker_.projection();out.frame=frame_;
+        out.capturedFence=stats_.consumedFence;out.requests=requests_;return true;
     }
     const SunVsmProjection& projection()const{return tracker_.projection();}
     const SunVsmFrame& frame()const{return frame_;}

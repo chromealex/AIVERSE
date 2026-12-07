@@ -381,6 +381,7 @@ void Renderer3D::shutdown() {
     localVsmSurfaceRequested_=false;localVsmSurfaceStats_={};
     if(localVsmCasterPages_)localVsmCasterPages_->begin();
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};sunVsmAudience_={};sunVsmAudienceChanged_=false;
+    sunVsmSecondaryDemand_.reset();
     sunVsmBorrowRequested_=false;sunVsmBorrowed_.reset();sunVsmBorrowOwner_=sunVsmBorrowEpoch_=0;
     if(sunVsmCasterPages_){sunVsmCasterPages_->releaseAfterIdle();sunVsmCasterPages_.reset();}
     for(auto& pipe:sunVsmRigidModelPipes_){if(pipe.valid())dev_->destroyPipeline(pipe);pipe={};}
@@ -650,6 +651,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     localVsmSurfaceRequested_=false;localVsmSurfaceStats_={};
     if(localVsmCasterPages_)localVsmCasterPages_->begin();
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};sunVsmAudience_={};sunVsmAudienceChanged_=false;
+    sunVsmSecondaryDemand_.reset();
     sunVsmBorrowRequested_=false;sunVsmBorrowed_.reset();sunVsmBorrowOwner_=sunVsmBorrowEpoch_=0;
     sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;sunVsmSplitRequested_=false;sunVsmPageJobs_=kSunVsmMaxPageJobs;
     if(sunVsmCasterPages_)sunVsmCasterPages_->begin();
@@ -903,6 +905,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     localVsmSurfaceRequested_=false;localVsmSurfaceStats_={};
     if(localVsmCasterPages_)localVsmCasterPages_->suspend();
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};sunVsmAudience_={};sunVsmAudienceChanged_=false;
+    sunVsmSecondaryDemand_.reset();
     sunVsmBorrowRequested_=false;sunVsmBorrowed_.reset();sunVsmBorrowOwner_=sunVsmBorrowEpoch_=0;
     if(sunVsmCasterPages_)sunVsmCasterPages_->suspend();
     opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_={};
@@ -1099,6 +1102,17 @@ std::shared_ptr<const SunVsmPagePublication> Renderer3D::currentBorrowedSunVsm()
        !std::isfinite(length(lighting.sunDir))||
        !sunVsmSamePoint(normalize(lighting.sunDir),source->projection.towardsSun))return {};
     return source;
+}
+
+bool Renderer3D::setSunVsmSecondaryDemand(const SunVsmSecondaryDemand& demand){
+    if(!sunVsmCasterRequested_||!sunVsmCasterCollecting_||sunVsmBorrowRequested_||localVsmOnly_||
+       sunVsmAudienceChanged_||!sunVsmAudience_.unrestricted()||!sunVsmAudience_.audience||
+       modelDrawInvocation_||!modelItems_.empty()||!items_.empty()||!customShadow_.empty()||
+       !customOpaque_.empty()||modelSubmissionMainEncoded_||!demand.bounded())return false;
+    if(demand.views.empty()){sunVsmSecondaryDemand_.reset();return true;}
+    try{sunVsmSecondaryDemand_=std::make_shared<const SunVsmSecondaryDemand>(demand);}
+    catch(...){return false;}
+    return true;
 }
 
 bool Renderer3D::setSunVsmSourceBounds(float3 lo,float3 hi){
@@ -1656,8 +1670,20 @@ void Renderer3D::renderSunVsmCasterPages() {
     size_t spent=0;
     if(directional){
         const auto& feedback=*sunVsmReceiverFeedback_;
+        auto requests=feedback.requests();
+        std::vector<SunVsmRequest> merged;
+        if(sunVsmSecondaryDemand_){
+            SunVsmMultiViewStats demandStats;
+            if(sunVsmMergeViewDemand(feedback.projection(),feedback.frame(),requests,
+                    *sunVsmSecondaryDemand_,fence,merged,demandStats))requests=merged;
+            sunVsmLightingStats_.secondaryDemandViews=demandStats.acceptedViews;
+            sunVsmLightingStats_.secondaryDemandRejected=demandStats.rejectedViews;
+            sunVsmLightingStats_.secondaryDemandOutside=demandStats.outsideRequests;
+            sunVsmLightingStats_.secondaryDemandDuplicates=demandStats.duplicateRequests;
+            sunVsmLightingStats_.secondaryDemandOmitted=demandStats.omittedRequests;
+        }
         sunVsmCasterPages_->update(*dev_,feedback.projection(),feedback.frame(),
-            {sunVsmSourceBounds_.lo,sunVsmSourceBounds_.hi},feedback.requests(),true,
+            {sunVsmSourceBounds_.lo,sunVsmSourceBounds_.hi},requests,true,
             encode,sunVsmSplitRequested_,int(directionalBudget),encodeInstances,instanceLimit_);
         const auto& st=sunVsmCasterPages_->stats();
         if(st.depth.frameFence==fence)spent+=st.depth.jobsScheduled;

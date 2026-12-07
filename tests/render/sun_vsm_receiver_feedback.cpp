@@ -14,6 +14,47 @@
 using namespace aiverse::render;
 using namespace aiverse::gfx;
 namespace {
+void multiViewDemand(){
+    const SunVsmWorldBounds bounds{{-250,-10,-150},{250,60,150}};
+    SunVsmProjectionTracker primaryTracker,secondaryTracker;
+    const SunVsmAudience a{1,3,1,UINT32_MAX,0},b{1,4,1,UINT32_MAX,0},d{1,5,1,UINT32_MAX,0};
+    AIVERSE_TEST_CHECK(primaryTracker.update({0,1,0},bounds,9,a));
+    AIVERSE_TEST_CHECK(secondaryTracker.update({1,1,0},bounds,9,b));
+    AIVERSE_TEST_CHECK(secondaryTracker.update({0,1,0},bounds,9,b));
+    const auto p=primaryTracker.projection(),q=secondaryTracker.projection();
+    const auto f=p.frameAt({0,0,0}),g=q.frameAt({0,0,0});
+    AIVERSE_TEST_CHECK(p.spaceRevision!=q.spaceRevision);
+    const SunVsmPage p0{0,0,0},p1{0,1,0},p2{0,2,0},p3{0,3,0},p4{0,4,0};
+    const std::vector<SunVsmRequest> primary{{p0,100},{p1,99},{p2,98}};
+    SunVsmViewDemand second{q,g,10,{{p0,1000},{p3,999},{p1,998}}};
+    auto third=second;third.projection.audience=d;third.requests={{p4,1},{p3,1}};
+    SunVsmSecondaryDemand batch{{third,second}};
+    SunVsmMultiViewStats stats;std::vector<SunVsmRequest> out,repeat;
+    AIVERSE_TEST_CHECK(sunVsmMergeViewDemand(p,f,primary,batch,11,out,stats,4));
+    AIVERSE_TEST_CHECK(stats.acceptedViews==2&&stats.duplicateRequests==3&&stats.omittedRequests==1);
+    AIVERSE_TEST_CHECK(out.size()==4&&out[0].page==p0&&out[1].page==p3&&out[2].page==p4&&out[3].page==p1);
+    for(size_t i=1;i<out.size();++i)AIVERSE_TEST_CHECK(out[i-1].priority>out[i].priority);
+    std::reverse(batch.views.begin(),batch.views.end());
+    AIVERSE_TEST_CHECK(sunVsmMergeViewDemand(p,f,primary,batch,11,repeat,stats,4));
+    for(size_t i=0;i<out.size();++i)AIVERSE_TEST_CHECK(out[i].page==repeat[i].page&&out[i].priority==repeat[i].priority);
+    // Duplicate view identities, stale fences, incompatible policy and basis.
+    batch.views={second,second};
+    AIVERSE_TEST_CHECK(!sunVsmMergeViewDemand(p,f,primary,batch,11,out,stats)&&out.empty()&&stats.rejectedViews==2);
+    batch.views={second};
+    AIVERSE_TEST_CHECK(!sunVsmMergeViewDemand(p,f,primary,batch,19,out,stats));
+    AIVERSE_TEST_CHECK(!sunVsmMergeViewDemand(p,f,primary,batch,10,out,stats));
+    batch.views[0].projection.audience.policyRevision++;
+    AIVERSE_TEST_CHECK(!sunVsmMergeViewDemand(p,f,primary,batch,11,out,stats));
+    batch.views[0]=second;batch.views[0].projection.minLightZ-=64;
+    AIVERSE_TEST_CHECK(!sunVsmMergeViewDemand(p,f,primary,batch,11,out,stats));
+    // Same wrapped key in another window must never alias the primary page.
+    batch.views[0]=second;batch.views[0].frame=SunVsmFrame::at(128*sunVsmPageSpan(0),0,q.spaceRevision);
+    batch.views[0].requests={{{0,128,0},100}};
+    AIVERSE_TEST_CHECK(sunVsmMergeViewDemand(p,f,primary,batch,11,out,stats)&&stats.outsideRequests==1);
+    AIVERSE_TEST_CHECK(out.size()==primary.size()&&out[0].page==p0);
+    batch.views.resize(kSunVsmMaxSecondaryViews+1);
+    AIVERSE_TEST_CHECK(!sunVsmMergeViewDemand(p,f,primary,batch,11,out,stats)&&out.empty());
+}
 void envelope() {
     SunVsmEnvelopeBuilder b;
     SunVsmWorldBounds out;
@@ -336,7 +377,7 @@ void localLightRegistry(){
 }
 }
 int main(){
-    try{envelope();projection();receiver();localReceiver();localLightRegistry();legacyGroundFeedback();localSurfacePacket();localSurfaceModelShader();combinedSurfaceShaders();}
+    try{multiViewDemand();envelope();projection();receiver();localReceiver();localLightRegistry();legacyGroundFeedback();localSurfacePacket();localSurfaceModelShader();combinedSurfaceShaders();}
     catch(const std::exception& e){std::fprintf(stderr,"Sun VSM receiver feedback: %s\n",e.what());return 1;}
     std::puts("Sun VSM stable projection and receiver selection contract OK");return 0;
 }

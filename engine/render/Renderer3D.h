@@ -83,6 +83,7 @@ namespace macro { struct TileReplayContext; struct TileModelUniforms; struct Sur
 namespace rt { struct RtDrawObject; class RtSceneTables; }
 class Renderer3D;
 class SunShadowReceiverFeedback;
+struct SunVsmSecondaryDemand;
 class VirtualShadowLightRegistry;
 class LocalShadowReceiverFeedback;
 class LocalVsmCasterPages;
@@ -787,6 +788,9 @@ public:
     // caster cohort (including omitted regions). Receiver-only, no writes.
     bool requestBorrowedSunVsmLighting(std::weak_ptr<const SunVsmPagePublication>,
         const SunVsmAudience&,uint64_t ownerPublication,uint64_t worldEpoch);
+    // Optional bounded, immutable copy of host-collected secondary demand.
+    // Set after primary caster request and before submitting geometry.
+    bool setSunVsmSecondaryDemand(const SunVsmSecondaryDemand&);
     const SunShadowReceiverFeedback* sunVsmReceiverFeedback() const { return sunVsmReceiverFeedback_.get(); }
     // Explicit primary-view local VSM discovery. Actual submitted opt-in
     // lights are registered automatically at render; conventional lighting
@@ -883,6 +887,8 @@ public:
         uint64_t pipelineFallbacks=0,predeformedModelDraws=0,animatedModelDraws=0,bakedModelDraws=0,animatedMaskModelDraws=0,windModelDraws=0;
         uint64_t animatedInstancedDraws=0,animatedInstanceMembers=0;
         bool borrowedPages=false;
+        size_t secondaryDemandViews=0,secondaryDemandRejected=0,secondaryDemandOutside=0;
+        size_t secondaryDemandDuplicates=0,secondaryDemandOmitted=0;
     };
     const SunVsmLightingStats& sunVsmLightingStats()const{return sunVsmLightingStats_;}
     void setShadowQuality(ShadowQuality q);
@@ -2975,6 +2981,7 @@ private:
     bool sceneSelectionOutline_ = false, selectionMaskPass_ = false;
 
     std::shared_ptr<SunShadowReceiverFeedback> sunVsmReceiverFeedback_;
+    std::shared_ptr<const SunVsmSecondaryDemand> sunVsmSecondaryDemand_;
     std::shared_ptr<VirtualShadowLightRegistry> localVsmRegistry_;
     std::shared_ptr<LocalShadowReceiverFeedback> localVsmFeedback_;
     std::shared_ptr<LocalVsmCasterPages> localVsmCasterPages_;
