@@ -5,6 +5,7 @@
 #include "engine/render/StrataSpatialAdaptive.h"
 #include "engine/render/StrataSpatialIndirectProbe.h"
 #include "engine/render/StrataSpatialBatchMask.h"
+#include "engine/render/StrataSpatialBatchCalibration.h"
 #include "engine/render/StrataVulkanCullingShaders.h"
 #include "engine/render/StrataGpuCasterFrontier.h"
 #include "engine/render/GiGpuCasterRefitMetal.h"
@@ -571,7 +572,53 @@ static void testSharedSpatialBatch(gfx::Device& dev,const GpuMetadataScene& owne
     std::cout<<"[strata-vulkan] shared batch mask diagnostic parity PASS cases=20\n";
 }
 
-static bool testOwnedSpatialVulkan(gfx::Device& dev){
+static void testCompleteBatchCalibration(gfx::Device& dev,const GpuMetadataScene& owner,
+    const Model& model,const ModelAsset& asset){
+    using Route=spatial::MortonCostRoute;
+    using Maintenance=spatial::MortonSnapshotRoute;
+    StrataSpatialBatchCalibration calibration{SpatialSnapshotGpuLimits{4,8u*1024u*1024u,UINT64_MAX,true}};
+    std::vector<GpuSceneInstance> instances;
+    for(uint32_t i=0;i<4;++i)
+        instances.push_back(makeGpuSceneInstance(mat4::translate({i<2?0.f:12.f,0,0}),0,9500+i));
+    GpuPassConfig view{};view.viewProjection=mat4::identity();
+    view.width=640;view.height=480;view.maxOutputClusters=8;
+    view.clipDepthZeroToOne=dev.info().clipDepthZeroToOne;
+    dev.beginFrame(64,64);
+    AIVERSE_TEST_CHECK(!calibration.prefer(dev,owner,"vk-spatial",model,asset,instances,view,1,1,Maintenance::Reuse));
+    dev.endFrame();
+    AIVERSE_TEST_CHECK(dev.info().executionKind==gfx::GpuExecutionKind::Physical);
+    bool enough=false;
+    for(int frame=0;frame<100&&!enough;++frame){
+        dev.beginFrame(64,64);
+        calibration.step(dev,owner,"vk-spatial",model,asset,instances,view,1,1);
+        enough=calibration.estimate(Route::Legacy).samples>=3&&
+            calibration.estimate(Route::Rebuild).samples>=3&&calibration.estimate(Route::Reuse).samples>=3;
+        dev.endFrame();
+    }
+    AIVERSE_TEST_CHECK(enough);
+    for(int i=0;i<16&&calibration.pending();++i){
+        dev.beginFrame(64,64);
+        calibration.pollCompleted(dev,owner,"vk-spatial",model,asset,instances,view,1,1);
+        dev.endFrame();
+    }
+    AIVERSE_TEST_CHECK(!calibration.pending()&&dev.waitForSubmittedGpuWork());
+    dev.beginFrame(64,64);
+    auto changed=instances;changed[0].objectToWorld[12]+=.25f;
+    AIVERSE_TEST_CHECK(!calibration.prefer(dev,owner,"vk-spatial",model,asset,changed,view,1,1,Maintenance::Reuse));
+    AIVERSE_TEST_CHECK(!calibration.prefer(dev,owner,"vk-spatial",model,asset,instances,view,1,2,Maintenance::Reuse));
+    for(auto route:{Route::Legacy,Route::Rebuild,Route::Reuse}){
+        const auto e=calibration.estimate(route);
+        AIVERSE_TEST_CHECK(e.samples>=3&&e.gpuMs>0&&e.cpuMs>=0);
+        std::cout<<"[strata-vulkan] batch calibration route="<<int(route)
+            <<" samples="<<e.samples<<" cpu_ms="<<e.cpuMs<<" gpu_ms="<<e.gpuMs<<'\n';
+    }
+    dev.endFrame();
+    AIVERSE_TEST_CHECK(dev.waitForSubmittedGpuWork()&&calibration.shutdown(dev));
+    // No speedup assertion: a small batch may legitimately favor legacy.
+    std::cout<<"[strata-vulkan] complete-group calibration evidence PASS\n";
+}
+
+static bool testOwnedSpatialVulkan(gfx::Device& dev,bool requireCalibration=false){
     using Route=spatial::MortonSnapshotRoute;
     if(!dev.supportsBufferPushConstantCompute(8)||!dev.supportsStorageUniformCompute(9)||
        !dev.supportsMultiDrawIndirect()){
@@ -688,6 +735,7 @@ static bool testOwnedSpatialVulkan(gfx::Device& dev){
     changedInstances[0]=makeGpuSceneInstance(mat4::translate({.2f,0,0}),0,3000);
     AIVERSE_TEST_CHECK(!adaptive.hasExactParity(dev,owner,"vk-spatial",model,asset,changedInstances,view,1,2));
     testSharedSpatialBatch(dev,owner,model,asset,binding.firstIndex);
+    if(requireCalibration)testCompleteBatchCalibration(dev,owner,model,asset);
     testVerifiedSpatialNegative(dev,owner,model,asset,binding.firstIndex);
     testVerifiedSpatialOverflow(dev);
     model.markMaterialChanged();
@@ -747,10 +795,11 @@ static void testSpatialParityComparison(){
 
 int main(int argc,char** argv) {
     const bool compileOnly=argc==2 && std::string(argv[1])=="--compile-only";
-    const bool requireSpatial=argc==2 && std::string(argv[1])=="--require-spatium";
+    const bool requireCalibration=argc==2 && std::string(argv[1])=="--require-spatium-calibration";
+    const bool requireSpatial=requireCalibration||(argc==2 && std::string(argv[1])=="--require-spatium");
     const bool requireDevice=requireSpatial||(argc==2 && std::string(argv[1])=="--require-device");
     if(argc>2 || (argc==2 && !compileOnly && !requireDevice)) {
-        std::cerr<<"usage: strata_vulkan_kernel [--compile-only|--require-device|--require-spatium]\n";
+        std::cerr<<"usage: strata_vulkan_kernel [--compile-only|--require-device|--require-spatium|--require-spatium-calibration]\n";
         return 2;
     }
     testSpatialParityComparison();
@@ -785,7 +834,7 @@ int main(int argc,char** argv) {
                  <<" compute unsupported\n";
         return requireDevice ? 1 : 77;
     }
-    if(requireSpatial)return testOwnedSpatialVulkan(*device)?0:1;
+    if(requireSpatial)return testOwnedSpatialVulkan(*device,requireCalibration)?0:1;
     testComputeLayouts(*device);
     const auto asset=sample();
     std::vector<uint8_t> metadata;
