@@ -1,5 +1,6 @@
 #include "WorldScene.h"
 #include "engine/render/SunShadowProjection.h"
+#include "engine/render/SunShadowRigidPose.h"
 #include "engine/buildings/BuildingRenderer3DScene.h"
 #include "TerraWeaveForestManifest.h"
 #include "TerraWeaveHorizonManifest.h"
@@ -98,6 +99,15 @@ WorldScene::WorldScene(const Json& manifest,AssetReader reader,std::shared_ptr<r
         vegetationHorizonAdaptiveConfig_=terraHorizon_->adaptiveQualityConfig();
     }
     auto verified=assets_.verifiedReader(reader);
+    if(manifest.has("sunVsmPartialWorld")&&manifest["sunVsmPartialWorld"].type()!=Json::Type::Bool)
+        throw JsonError("world.sunVsmPartialWorld: expected boolean");
+    sunVsmPartialWorld_=manifest.getBool("sunVsmPartialWorld");
+    if(sunVsmPartialWorld_){
+        if(!terraForest_||!terraForest_->hasSunVsmFiniteDomain()||
+           !terraForest_->settings().sunVsmMaxLocalWind||terraHorizon_)
+            throw JsonError("world.sunVsmPartialWorld: requires explicit finite forest without Horizon");
+        buildSunVsmPartialCatalog(verified);
+    }
     stream_=std::make_unique<AsyncChunkStream>(assets_.limits,assets_.stagingBytes,assets_.maxJobs,[this,verified](Cell cell){return prepare(cell,verified);});
     for(const auto& [cell,asset]:assets_.chunks){if(asset.bytes>uploadBytes_)throw JsonError("world.chunk: reservation exceeds maxUploadBytes");if(!stream_->add(cell,asset.bytes))throw JsonError("world.chunk: staging budget too small");}
 }
@@ -404,6 +414,76 @@ std::shared_ptr<WorldScene::Prepared> WorldScene::prepare(Cell cell,const AssetR
     }
     return out;
 }
+// Validate original rigid geometry while it is decoded, before upload,
+// and repeat the same proof against actual resident resources at submission.
+// Unsupported deformation cannot acquire a guessed missing-source box.
+bool WorldScene::describeSunVsmChunk(const Prepared& chunk,
+        std::optional<SunVsmLocalBox>& bounds,size_t& primitives,size_t& nodes,bool requireGpu)const{
+    bounds.reset();
+    render::SunVsmEnvelopeBuilder envelope;
+    for(const auto& instance:chunk.instances){
+        if(instance.model>=chunk.models.size())return false;
+        const auto& m=chunk.models[instance.model];
+        if(!m||(requireGpu&&(!m->vb.valid()||!m->ib.valid()))||
+           m->geometry||m->bspVisibility||m->hasPortableImageAlias()||
+           !m->skins.empty()||!m->clips.empty()||m->nodes.size()!=m->bindWorld.size()||
+           m->nodes.size()>65536-nodes)return false;
+        nodes+=m->nodes.size();
+        for(const auto& mat:m->materials)if(mat.shaderGraph)return false;
+        for(const auto& n:m->nodes){
+            if(n.runtimeMutable||n.skin>=0)return false;
+            if(n.mesh<0)continue;
+            if(size_t(n.mesh)>=m->meshes.size())return false;
+            const auto& mesh=m->meshes[size_t(n.mesh)];
+            if(mesh.deformable)return false;
+            for(const auto& p:mesh.primitives){
+                if(!p.indexCount||p.morphTargets||!p.jointPalette.empty()||primitives>=1024)return false;
+                ++primitives;
+            }
+        }
+        render::SunVsmWorldBounds actual;
+        if(!render::sunVsmRigidPoseBounds(*m,instance.transform,m->bindWorld,actual)||
+           !envelope.append(actual)||!envelope.append({m->boundsMin,m->boundsMax},instance.transform))
+            return false;
+    }
+    if(!chunk.instances.empty()){
+        render::SunVsmWorldBounds box;
+        if(!envelope.finish(box))return false;
+        bounds=SunVsmLocalBox{box.lo,box.hi};
+    }
+    return true;
+}
+
+void WorldScene::buildSunVsmPartialCatalog(const AssetReader& verified){
+    // Explicit finite reference: bounded reservation sum before any decode.
+    // Decode one cell at a time with the same hash-verified normal loader.
+    // Never retain decoded model data for unavailable chunks.
+    constexpr size_t maxBytes=64u*1024u*1024u;
+    if(assets_.chunks.empty()||assets_.chunks.size()>256)
+        throw JsonError("world.sunVsmPartialWorld: expected 1..256 authored cells");
+    size_t reserved=0;
+    for(const auto& [cell,asset]:assets_.chunks){
+        (void)cell;
+        if(asset.bytes>maxBytes-reserved)
+            throw JsonError("world.sunVsmPartialWorld: authored decode reservation budget exceeded");
+        reserved+=asset.bytes;
+    }
+    size_t primitives=0,nodes=0;
+    for(const auto& [cell,asset]:assets_.chunks){
+        (void)asset;
+        auto decoded=prepare(cell,verified);
+        std::optional<SunVsmLocalBox> box;
+        if(!decoded||!describeSunVsmChunk(*decoded,box,primitives,nodes,false))
+            throw JsonError("world.sunVsmPartialWorld: unsupported authored rigid source");
+        auto landscape=std::make_shared<Prepared>();
+        landscape->terrainResolution=decoded->terrainResolution;
+        landscape->terrainHeightsCm=std::move(decoded->terrainHeightsCm);
+        landscape->placementBoxes=std::move(decoded->placementBoxes);
+        sunVsmAuthoredLandscape_.emplace(cell,std::move(landscape));
+        sunVsmAuthoredBounds_.emplace(cell,std::move(box));
+    }
+}
+
 // A cell eviction stops all new draws of its Models but may race with
 // already submitted GPU work AND async CPU workers borrowing shared Models.
 // Retain ONE manager-owned shared_ptr per unique Model until every other
@@ -527,11 +607,16 @@ void WorldScene::update(gfx::Device& device,std::span<const Vec3> observers,int 
     // to full authored residency publish one complete landscape snapshot,
     // even if the last chunk had no terrain/placement boxes.
     const bool finiteForest=terraForest_&&terraForest_->hasSunVsmFiniteDomain();
-    const bool completeLandscape=finiteForest&&allSunVsmAuthoredCellsResident();
+    const bool completeLandscape=finiteForest&&(sunVsmPartialWorld_?
+        sunVsmAuthoredLandscape_.size()==assets_.chunks.size():allSunVsmAuthoredCellsResident());
     if(finiteForest){
         if(!completeLandscape){
             sunVsmLandscapeAuthoredRevision_=0;
             sunVsmLandscapeForestGeneration_=0;
+        }else if(sunVsmPartialWorld_){
+            // Authored terrain/footprints no longer vary with residency.
+            // Initial publication and actual landscape mutations still refresh.
+            landscapeChanged=!sunVsmLandscapeAuthoredRevision_;
         }else if(sunVsmLandscapeAuthoredRevision_!=lumaAuthoredGeometryRevision_)
             landscapeChanged=true;
     }
@@ -573,7 +658,8 @@ void WorldScene::update(gfx::Device& device,std::span<const Vec3> observers,int 
             mutableMask->addBuilding(r);
             ++boxes;
         }
-        for(const auto& [cell,prepared]:resident_){
+        const auto& landscapeCells=sunVsmPartialWorld_?sunVsmAuthoredLandscape_:resident_;
+        for(const auto& [cell,prepared]:landscapeCells){
             if(prepared->terrainResolution){
                 terraweave::AuthoredHeightTileCm tile;
                 tile.resolution=prepared->terrainResolution;
@@ -803,10 +889,13 @@ bool WorldScene::completeRigidCoverage(uint32_t primitiveBudget,
     if(primitiveCount)*primitiveCount=0;
     // All authored cells in the ray-support domain must be published.
     // The full-scene path keeps its original all-manifest residency gate.
+    const bool partial=allowFiniteForest&&sunVsmPartialWorld_;
     if(!primitiveBudget||primitiveBudget>1024||assets_.chunks.empty()||
-       resident_.empty()||resident_.size()>1024||!region.valid())
+       (!partial&&resident_.empty())||resident_.size()>1024||!region.valid())
         return false;
-    if(!region.enabled||assets_.chunks.size()==resident_.size()){
+    if(partial){
+        if(region.enabled||sunVsmAuthoredBounds_.size()!=assets_.chunks.size())return false;
+    }else if(!region.enabled||assets_.chunks.size()==resident_.size()){
         if(assets_.chunks.size()!=resident_.size())return false;
         for(const auto& [cell,asset]:assets_.chunks){
             (void)asset;
@@ -883,7 +972,7 @@ bool WorldScene::completeRigidCoverage(uint32_t primitiveBudget,
         }
     }
     if(primitiveCount)*primitiveCount=primitives;
-    return primitives!=0;
+    return primitives!=0||partial;
 }
 
 bool WorldScene::allSunVsmAuthoredCellsResident()const{
@@ -901,8 +990,11 @@ bool WorldScene::sunVsmForestLandscapeReady()const{
     return terraForest_&&terraForestReady_&&terraForest_->hasSunVsmFiniteDomain()&&
         terraForest_->settings().sunVsmMaxLocalWind.has_value()&&
         !vegetationTerrain_&&!vegetationTerrainDirty_&&!vegetationClearingsDirty_&&
-        lastVegetationHeights_&&allSunVsmAuthoredCellsResident()&&
-        sunVsmLandscapeAuthoredRevision_==lumaAuthoredGeometryRevision_&&
+        lastVegetationHeights_&&
+        (sunVsmPartialWorld_?(sunVsmAuthoredLandscape_.size()==assets_.chunks.size()&&
+            sunVsmLandscapeAuthoredRevision_!=0):
+            (allSunVsmAuthoredCellsResident()&&
+             sunVsmLandscapeAuthoredRevision_==lumaAuthoredGeometryRevision_))&&
         sunVsmLandscapeForestGeneration_!=0&&
         sunVsmLandscapeForestGeneration_==terraForest_->generationRevision();
 }
@@ -931,10 +1023,33 @@ bool WorldScene::appendSunVsmResidentBounds(render::SunVsmEnvelopeBuilder& envel
 }
 
 bool WorldScene::appendSunVsmRigidBounds(render::SunVsmEnvelopeBuilder& envelope,Cell origin,int size,
-        bool allowFiniteForest)const{
-    // Reuse the all-manifest-resident rigid proof, NOT regional AO.
+        bool allowFiniteForest,render::Renderer3D* exclusions)const{
+    // Reuse all-resident proof or the explicitly verified finite catalog.
+    // Never infer unavailable world geometry from the regional AO halo.
     if(size<=0||!completeRigidCoverage(1024,{},origin,size,nullptr,allowFiniteForest))
         return envelope.reject();
+    if(allowFiniteForest&&sunVsmPartialWorld_){
+        size_t primitives=0,nodes=0;
+        for(const auto& [cell,local]:sunVsmAuthoredBounds_){
+            const auto found=resident_.find(cell);
+            if(found!=resident_.end()){
+                std::optional<SunVsmLocalBox> live;
+                if(!found->second||!describeSunVsmChunk(*found->second,live,primitives,nodes,true)||
+                   live.has_value()!=local.has_value())return envelope.reject();
+                if(live&&!render::sunVsmPoseInsideEnvelope({live->first,live->second},
+                        {local->first,local->second}))return envelope.reject();
+            }
+            if(!local)continue; // verified no authored render instances
+            const auto offset=render::mat4::translate(visual(relativeTo(assets_.origin(cell),origin,size)));
+            render::SunVsmEnvelopeBuilder cellProof;
+            render::SunVsmWorldBounds world;
+            if(!cellProof.append({local->first,local->second},offset)||
+               !cellProof.finish(world)||!envelope.append(world))return envelope.reject();
+            if(exclusions&&found==resident_.end()&&
+               !exclusions->excludeSunVsmCasterSource(world.lo,world.hi))return envelope.reject();
+        }
+        return true;
+    }
     for(const auto& [cell,chunk]:resident_){
         const auto offset=render::mat4::translate(visual(relativeTo(assets_.origin(cell),origin,size)));
         for(const auto& instance:chunk->instances){
@@ -1046,7 +1161,7 @@ void WorldScene::drawImpl(render::Renderer3D& renderer,Cell origin,int size,
                 forestPreparation->authoredRevision==lumaAuthoredGeometryRevision_&&
                 forestPreparation->forestRevision==terraForest_->lumaPresentationRevision()&&
                 renderer.modelPacketDeviceMatches(*forestPreparation->device)&&
-                sunVsmForestLandscapeReady()&&appendSunVsmRigidBounds(proof,origin,size,true);
+                sunVsmForestLandscapeReady()&&appendSunVsmRigidBounds(proof,origin,size,true,&renderer);
             if(!forestVsm)renderer.rejectSunVsmCasterSource();
         }else if(!appendSunVsmRigidBounds(proof,origin,size,false))renderer.rejectSunVsmCasterSource();
     }
@@ -1198,6 +1313,7 @@ void WorldScene::shutdown(gfx::Device& device) {
     lastVegetationHeights_.reset();lastVegetationMask_.reset();
     sunVsmForestPreparation_.reset();
     sunVsmLandscapeAuthoredRevision_=sunVsmLandscapeForestGeneration_=0;
+    sunVsmAuthoredLandscape_.clear();sunVsmAuthoredBounds_.clear();
     floodVisual_.shutdown(device);
     nereidWater_.shutdown(device);
     cascades_.shutdown(device);

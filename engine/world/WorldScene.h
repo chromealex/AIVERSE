@@ -339,7 +339,8 @@ private:
     bool completeRigidCoverage(uint32_t,const render::hybrid::HybridAoReceiverRegion&,
         Cell,int,uint32_t*,bool allowFiniteForest)const;
     bool allSunVsmAuthoredCellsResident()const;
-    bool appendSunVsmRigidBounds(render::SunVsmEnvelopeBuilder&,Cell,int,bool allowFiniteForest)const;
+    bool appendSunVsmRigidBounds(render::SunVsmEnvelopeBuilder&,Cell,int,bool allowFiniteForest,
+        render::Renderer3D* exclusions=nullptr)const;
     struct SunVsmForestPreparation {
         gfx::Device* device=nullptr;
         Cell origin{};
@@ -363,6 +364,15 @@ private:
         std::vector<int32_t> terrainHeightsCm;
         std::vector<Bounds> placementBoxes; // local-space collision footprints
     };
+    // Independent immutable CPU-only authored source catalog. Prepared
+    // records retain landscape metadata only; no model/texture/GPU handles.
+    using SunVsmLocalBox=std::pair<render::float3,render::float3>;
+    bool describeSunVsmChunk(const Prepared&,std::optional<SunVsmLocalBox>&,
+        size_t& primitives,size_t& nodes,bool requireGpu)const;
+    void buildSunVsmPartialCatalog(const AssetReader&);
+    bool sunVsmPartialWorld_=false;
+    std::map<Cell,std::shared_ptr<Prepared>> sunVsmAuthoredLandscape_;
+    std::map<Cell,std::optional<SunVsmLocalBox>> sunVsmAuthoredBounds_;
     struct ModelCache;
     WorldAssets assets_;
     std::shared_ptr<render::ModelTextureCache> textures_;
