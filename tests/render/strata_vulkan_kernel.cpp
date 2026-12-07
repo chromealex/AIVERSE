@@ -2,6 +2,7 @@
 // The test is authored in the feature branch; execution is deferred to the
 // owner's final native driver-enabled build. No success is presumed here.
 #include "engine/render/StrataGpuCulling.h"
+#include "engine/render/StrataSpatialAdaptive.h"
 #include "engine/render/StrataVulkanCullingShaders.h"
 #include "engine/render/StrataGpuCasterFrontier.h"
 #include "engine/render/GiGpuCasterRefitMetal.h"
@@ -294,6 +295,95 @@ static void testCheckedCasterVulkan(gfx::Device& dev){
     std::cout<<"[strata-vulkan] checked caster GPU expansion/refit/status PASS\n";
 }
 
+// Owner-backed diagnostic parity: unlike the synthetic metadata fixture,
+// these bounds and metadata are derived from the same staged pooled asset.
+static void testOwnedSpatialVulkan(gfx::Device& dev){
+    using Route=spatial::MortonSnapshotRoute;
+    if(!dev.supportsBufferPushConstantCompute(8)||!dev.supportsStorageUniformCompute(9)||
+       !dev.supportsMultiDrawIndirect()){
+        std::cout<<"[strata-vulkan] owned SPATIUM SKIP: required RHI caps unavailable\n";
+        return;
+    }
+    Model model;model.vertices.resize(3);model.indices={0,1,2};
+    model.vertices[0].pos={-.2f,-.2f,.4f};
+    model.vertices[1].pos={.2f,-.2f,.4f};
+    model.vertices[2].pos={0,.2f,.4f};
+    model.nodes.resize(1);model.nodes[0].mesh=0;model.bindWorld={mat4::identity()};
+    model.order={0};model.meshes.resize(1);model.materials.resize(1);
+    aiverse::render::Primitive p;p.indexCount=p.vertexCount=3;
+    model.meshes[0].primitives.push_back(p);
+    auto asset=sample();asset.primitives[0].material=0;
+    asset.primitives[0].geometry.nodes[0].materialGroup=0;
+    GpuMetadataScene owner;
+    SpatialSnapshotGpu spatialOwner{SpatialSnapshotGpuLimits{16,8u*1024u*1024u,UINT64_MAX}};
+    SpatialSnapshotGpu noBudget{SpatialSnapshotGpuLimits{16,1,UINT64_MAX}};
+    StrataSpatialAdaptive adaptive{SpatialSnapshotGpuLimits{16,8u*1024u*1024u,UINT64_MAX}};
+    dev.beginFrame(64,64);
+    AIVERSE_TEST_CHECK(uploadModelToGeometryPool(dev,model));
+    AIVERSE_TEST_CHECK(owner.stage(dev,"vk-spatial",model,asset));
+    GpuMetadataScene::IndexBinding binding;
+    AIVERSE_TEST_CHECK(owner.indexBinding("vk-spatial",model,binding));
+    GpuPassConfig view{};view.viewProjection=mat4::identity();
+    view.width=640;view.height=480;view.maxOutputClusters=32;
+    view.clipDepthZeroToOne=dev.info().clipDepthZeroToOne;
+    std::vector<GpuSceneInstance> instances;
+    for(uint32_t i=0;i<16;++i)
+        instances.push_back(makeGpuSceneInstance(mat4::translate({i<8?0.f:12.f,0,0}),0,3000+i));
+    unsigned requested=0,received=0;
+    auto read=[&](const GpuSelectionSubmission& result,const auto& request){
+        ++requested;
+        AIVERSE_TEST_CHECK(request(result,[&,snapshot=instances,pass=view](GpuSelectionReadback data){
+            std::string reason;
+            AIVERSE_TEST_CHECK(compareGpuSelection(asset,snapshot,pass,binding.firstIndex,data,&reason));
+            AIVERSE_TEST_CHECK(data.counters.produced==8);
+            ++received;
+        }));
+    };
+    auto submit=[&](Route expected,uint64_t epoch=1){
+        GpuSelectionSubmission result;
+        AIVERSE_TEST_CHECK(spatialOwner.dispatch(dev,owner,"vk-spatial",model,asset,
+            instances,view,1,epoch,true,result));
+        AIVERSE_TEST_CHECK(result.valid()&&result.spatialPrefilterApplied&&
+            !result.indirect.valid()&&result.spatialMaintenance==expected);
+        read(result,[&](const auto& s,auto cb){return spatialOwner.requestReadback(dev,s,std::move(cb));});
+    };
+    auto drain=[&](){
+        dev.endFrame();
+        for(int i=0;i<12&&received!=requested;++i){dev.beginFrame(64,64);dev.endFrame();}
+        AIVERSE_TEST_CHECK(received==requested);
+        AIVERSE_TEST_CHECK(dev.waitForSubmittedGpuWork());
+    };
+    GpuSelectionSubmission refused;
+    AIVERSE_TEST_CHECK(!noBudget.dispatch(dev,owner,"vk-spatial",model,asset,
+        instances,view,1,1,true,refused)&&!refused.valid()&&noBudget.accelerationLogicalBytes()==0);
+    for(int i=0;i<3;++i)submit(Route::Rebuild);
+    AIVERSE_TEST_CHECK(!spatialOwner.dispatch(dev,owner,"vk-spatial",model,asset,
+        instances,view,1,1,true,refused)&&!refused.valid());
+    AIVERSE_TEST_CHECK(!spatialOwner.shutdown(dev));
+    AIVERSE_TEST_CHECK(spatialOwner.accelerationLogicalBytes()<=8u*1024u*1024u);
+    drain();
+    dev.beginFrame(64,64);submit(Route::Reuse);drain();
+    instances[0]=makeGpuSceneInstance(mat4::translate({.1f,0,0}),0,3000);
+    dev.beginFrame(64,64);submit(Route::DirtyRefit);drain();
+    for(uint32_t i=1;i<4;++i)
+        instances[i]=makeGpuSceneInstance(mat4::translate({.1f,0,0}),0,3000+i);
+    dev.beginFrame(64,64);submit(Route::FullRefit);drain();
+    dev.beginFrame(64,64);submit(Route::Rebuild,2);drain();
+    // Without independent parity evidence the adaptive adapter must use
+    // legacy, even if diagnostic trials are enabled.
+    dev.beginFrame(64,64);
+    GpuSelectionSubmission baseline;
+    AIVERSE_TEST_CHECK(adaptive.dispatch(dev,owner,"vk-spatial",model,asset,
+        instances,view,1,2,{1,2,16},false,true,baseline));
+    AIVERSE_TEST_CHECK(baseline.valid()&&!baseline.spatialPrefilterApplied&&!baseline.indirect.valid());
+    read(baseline,[&](const auto& s,auto cb){return adaptive.requestReadback(dev,s,std::move(cb));});
+    drain();
+    AIVERSE_TEST_CHECK(requested==8&&received==8);
+    AIVERSE_TEST_CHECK(adaptive.shutdown(dev)&&spatialOwner.shutdown(dev)&&noBudget.shutdown(dev));
+    owner.shutdown(dev);releaseModelGeometryPool(dev,model);
+    std::cout<<"[strata-vulkan] owned SPATIUM parity PASS cases=8\n";
+}
+
 int main(int argc,char** argv) {
     const bool compileOnly=argc==2 && std::string(argv[1])=="--compile-only";
     const bool requireDevice=argc==2 && std::string(argv[1])=="--require-device";
@@ -511,6 +601,7 @@ int main(int argc,char** argv) {
     device->destroyBuffer(gpuMetadata);
     testVulkanTemporalParity(*device);
     testCheckedCasterVulkan(*device);
+    testOwnedSpatialVulkan(*device);
     std::cout<<"[strata-vulkan] compute GPU selection parity PASS\n";
     return 0;
 }
