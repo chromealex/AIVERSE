@@ -1,5 +1,6 @@
 #pragma once
 #include "StrataGpuCulling.h"
+#include <cstring>
 #include <algorithm>
 #include <memory>
 
@@ -42,6 +43,33 @@ inline bool equalSpatialSelection(const GpuSelectionReadback& a,
     const auto left=keys(a),right=keys(b);
     // Duplicate selected records are not a valid matching frontier.
     return left==right&&std::adjacent_find(left.begin(),left.end())==left.end();
+}
+
+// Full selector inputs, not merely a camera hash or source revision.
+// Explicit comparison avoids padding bytes and keeps unsupported modes
+// distinct. Both matrices and instance transforms use the exact float ABI.
+inline bool sameSpatialParityPass(const GpuPassConfig& a,const GpuPassConfig& b){
+    return std::memcmp(a.viewProjection.m,b.viewProjection.m,sizeof(a.viewProjection.m))==0&&
+        a.width==b.width&&a.height==b.height&&a.clipDepthZeroToOne==b.clipDepthZeroToOne&&
+        a.frustumCull==b.frustumCull&&a.errorThresholdPixels==b.errorThresholdPixels&&
+        a.maxOutputClusters==b.maxOutputClusters&&a.baseVertex==b.baseVertex&&
+        a.gpuFallbackEnabled==b.gpuFallbackEnabled&&
+        a.gpuFallbackFirstIndex==b.gpuFallbackFirstIndex&&
+        a.gpuFallbackIndexCount==b.gpuFallbackIndexCount&&
+        a.gpuFallbackBaseVertex==b.gpuFallbackBaseVertex&&
+        a.hysteresisFraction==b.hysteresisFraction&&a.temporalPassId==b.temporalPassId&&
+        a.temporalNodeCount==b.temporalNodeCount&&a.temporalRevision==b.temporalRevision&&
+        a.maxRasterIndexCount==b.maxRasterIndexCount;
+}
+inline bool sameSpatialParityInstances(const std::vector<GpuSceneInstance>& a,
+                                      const std::vector<GpuSceneInstance>& b){
+    if(a.size()!=b.size()||a.empty()||a.size()>4096)return false;
+    for(size_t i=0;i<a.size();++i)
+        if(a[i].instanceToken!=b[i].instanceToken||a[i].primitiveIndex!=b[i].primitiveIndex||
+           a[i].enabled!=b[i].enabled||a[i].reserved!=b[i].reserved||
+           std::memcmp(a[i].objectToWorld,b[i].objectToWorld,sizeof(a[i].objectToWorld))!=0)
+            return false;
+    return true;
 }
 
 // Callbacks retain only bounded readback storage, never the scene or
