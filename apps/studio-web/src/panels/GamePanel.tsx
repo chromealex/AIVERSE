@@ -178,7 +178,7 @@ export default function GamePanel({snapshot,connected,busy,setBusy,showPanel}:St
       {!actorSession && <StudioButton disabled={!loaded||busy||!!state?.active} onClick={()=>void act('menu')} title="Start from the project's own menus"><Menu size={14}/>Project menu</StudioButton>}
       <StudioButton disabled={!loaded||busy} onClick={()=>void launchStandalone()} title="Open the saved project in AiverseGame"><ExternalLink size={14}/>Standalone player</StudioButton>
       {markupScope?<StudioButton variant="primary" disabled={busy} onClick={()=>void closeMarkup()}>Close MARKUP</StudioButton>:
-        <StudioButton disabled={!connected||busy||!state?.inMatch||!state.canControl||actorSession} onClick={()=>void startMarkup()}>MARKUP</StudioButton>}
+        <StudioButton disabled={!connected||busy||!state?.inMatch||!state.canControl||actorSession||!!state.markupActive} onClick={()=>void startMarkup()}>MARKUP</StudioButton>}
       <StudioButton disabled={!state?.active||busy||!!markupScope} onClick={()=>void control('restart')}><RotateCcw size={14}/>Restart</StudioButton>
       <StudioButton disabled={!state?.active||busy||!!markupScope} onClick={()=>{setReviewOpen(v=>!v);setReview(null);setActorSpawn(false)}}>Review changes</StudioButton>
     </>}
@@ -227,6 +227,7 @@ export default function GamePanel({snapshot,connected,busy,setBusy,showPanel}:St
     </div>}
     {kept&&<StudioAlert>{kept}</StudioAlert>}
     {markupScope&&!markupReady&&<StudioAlert>MARKUP: waiting for the paused native frame.</StudioAlert>}
+    {!markupScope&&state?.markupActive&&<StudioAlert tone="warning">Another MARKUP lease is active. Close its panel or allow its 15-second lease to expire.</StudioAlert>}
     <div ref={area} className="studio-game__area studio-game__markup-host">
     <div style={surfaceStyle} ref={surface} className={'studio-game__surface'+(framed?' studio-game__surface--device':'')}
       data-orientation={device?.landscape?'landscape':'portrait'} aria-label="Native Game viewport">
