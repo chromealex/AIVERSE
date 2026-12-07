@@ -425,11 +425,10 @@ public:
                 volume->min.y<box->max.y&&volume->max.y>box->min.y&&
                 volume->min.z<box->max.z&&volume->max.z>box->min.z))return false;
         }
-        // Validate the proposed complete physical inventory before boarding.
+        // Validate the complete prospective inventory before mutating ECS.
         auto proposed=s->circulation.scene().host().riderBindings();
-        if(!proposed.emplace(actor.packed(),feature).second)return false;
-        // The stage policy may require an already-bound marker, so its
-        // canonical inventory is checked after binding and before motion.
+        if(!proposed.emplace(actor.packed(),feature).second||
+           !s->circulation.scene().validateAuthoredPassengerInventory(proposed))return false;
         if(!s->circulation.boardAuthored(actor,feature))return false;
         return commitAuthoredAction(*s);
     }
@@ -453,7 +452,7 @@ public:
         auto* s=find(id);
         if(!s||!s->authoredResource||!ready()||s->status!=Status::Active||
            s->physics.pendingGraphs()||!s->circulation.callAuthored(floor))return false;
-        return s->authoredBoard?commitAuthoredAction(*s):true;
+        return commitAuthoredAction(*s);
     }
     std::optional<BuildingLiftAuthoredFrame> authoredLiftFrame(uint64_t id)const{
         const auto* s=find(id);
@@ -1516,6 +1515,12 @@ private:
         std::string bytes;
         if(!all||!s.circulation.captureAuthoredCheckpoint(cp)||
            !AuthoredWorldLiftOwner::encodeAuthoredCheckpoint(cp,bytes))return false;
+        size_t total=bytes.size();
+        for(const auto& [id,other]:all->scenes){
+            if(id==s.def.sceneId)continue;
+            if(other.size()>64u*1024u*1024u-total)return false;
+            total+=other.size();
+        }
         all->scenes[s.def.sceneId]=std::move(bytes);
         out=std::move(cp.circulation);
         return true;
