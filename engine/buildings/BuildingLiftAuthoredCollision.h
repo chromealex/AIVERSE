@@ -141,6 +141,52 @@ public:
         }
         return true;
     }
+    // Conservative landing validation for a straight completed crossing.
+    // The motor supplies the actor's current box lease (or zero for a body
+    // without a SpatialWorld collider). Never ignore an unverified ID.
+    // Only solid external boxes can establish full-footprint floor support;
+    // triangle bounds are blockers, not proof of a supporting surface.
+    bool hasClearSupportedLanding(const Controller& controller,uint32_t floor,
+                                  const world::Bounds& from,const world::Bounds& to,
+                                  uint32_t actorId,uint64_t actorGeneration,
+                                  Fixed tolerance)const{
+        const auto zero=Fixed::fromInt(0);
+        if(tolerance<zero||tolerance>Fixed::fromRatio(100,1000)||
+           !fitsLandingPassage(controller,floor,from,to))return false;
+        if(actorId){
+            if(!actorGeneration||leases_.contains(actorId)||
+               spatial_->colliderGeneration(actorId)!=actorGeneration||
+               !same(spatial_->colliders().at(actorId).bounds,to))return false;
+        }else if(actorGeneration)return false;
+        const world::Bounds swept{
+            {fxMin(from.min.x,to.min.x),fxMin(from.min.y,to.min.y),fxMin(from.min.z,to.min.z)},
+            {fxMax(from.max.x,to.max.x),fxMax(from.max.y,to.max.y),fxMax(from.max.z,to.max.z)}};
+        for(auto id:spatial_->query(swept)){
+            if(id==actorId)continue;
+            const auto& c=spatial_->colliders().at(id).bounds;
+            if(swept.min.x<c.max.x&&swept.max.x>c.min.x&&
+               swept.min.y<c.max.y&&swept.max.y>c.min.y&&
+               swept.min.z<c.max.z&&swept.max.z>c.min.z)return false;
+        }
+        // Reject destinations still on the cabin footprint, including
+        // partial overlap; support must belong to the external world.
+        const auto pose=controller.platformPose();
+        const auto x0=Fixed::fromRatio(int64_t(std::llround(double(pose.x0)*1000.)),1000);
+        const auto x1=Fixed::fromRatio(int64_t(std::llround(double(pose.x1)*1000.)),1000);
+        const auto z0=Fixed::fromRatio(int64_t(std::llround(double(pose.z0)*1000.)),1000);
+        const auto z1=Fixed::fromRatio(int64_t(std::llround(double(pose.z1)*1000.)),1000);
+        if(to.min.x<x1&&to.max.x>x0&&to.min.z<z1&&to.max.z>z0)return false;
+        const world::Bounds below{{to.min.x,to.min.y-tolerance-Fixed::fromRatio(1,1000),to.min.z},
+                                  {to.max.x,to.min.y,to.max.z}};
+        for(auto id:spatial_->query(below)){
+            if(id==actorId||leases_.contains(id)||!spatial_->isBoxCollider(id))continue;
+            const auto& c=spatial_->colliders().at(id).bounds;
+            if(c.min.x<=to.min.x&&c.max.x>=to.max.x&&
+               c.min.z<=to.min.z&&c.max.z>=to.max.z&&
+               c.max.y<=to.min.y&&to.min.y-c.max.y<=tolerance)return true;
+        }
+        return false;
+    }
     // Query only committed geometry under the existing world owner phase.
     // The motor supplies the complete body bounds, not just its origin.
     bool admitsPassenger(const Controller& controller,const world::Bounds& body,
