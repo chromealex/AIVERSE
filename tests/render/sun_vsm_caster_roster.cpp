@@ -76,6 +76,24 @@ void rigidPoseBounds(){
     AIVERSE_TEST_CHECK(!sunVsmRigidPoseBounds(m,mat4{},pose,actual));
     prim.morphTargets=0;m.nodes[0].skin=0;
     AIVERSE_TEST_CHECK(!sunVsmRigidPoseBounds(m,mat4{},pose,actual));
+    // Native preview admission requires an immutable opaque representation.
+    // These are synthetic handles; this is a CPU geometry proof, not GPU QA.
+    m.nodes[0].skin=-1;
+    m.bindWorld={mat4{},mat4::translate({5,0,0})};
+    m.materials.resize(1);m.materials[0].shading=ShadingModel::Pbr;
+    m.materials[0].alpha=AlphaMode::Opaque;prim.material=0;
+    m.batching.autoLod=false;m.vb={1};m.ib={2};
+    AIVERSE_TEST_CHECK(sunVsmOpaqueRigidPreviewBounds(m,actual)&&actual.hi.x>=6);
+    m.materials[0].alpha=AlphaMode::Mask;
+    AIVERSE_TEST_CHECK(!sunVsmOpaqueRigidPreviewBounds(m,actual));
+    m.materials[0].alpha=AlphaMode::Opaque;m.nodes[1].runtimeMutable=true;
+    AIVERSE_TEST_CHECK(!sunVsmOpaqueRigidPreviewBounds(m,actual));
+    m.nodes[1].runtimeMutable=false;m.batching.autoLod=true;
+    AIVERSE_TEST_CHECK(!sunVsmOpaqueRigidPreviewBounds(m,actual));
+    m.batching.autoLod=false;prim.material=1;
+    AIVERSE_TEST_CHECK(!sunVsmOpaqueRigidPreviewBounds(m,actual));
+    prim.material=0;m.vb={};
+    AIVERSE_TEST_CHECK(!sunVsmOpaqueRigidPreviewBounds(m,actual));
 }
 void streamedCoverage(){
     const SunVsmWorldBounds envelope{{-100,-100,-100},{100,100,100}};

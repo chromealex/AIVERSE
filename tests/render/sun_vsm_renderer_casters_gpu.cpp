@@ -11,6 +11,7 @@
 #include "engine/render/Prisma.h"
 #include "engine/render/SunShadowReceiverFeedback.h"
 #include "engine/render/SunShadowCasterPages.h"
+#include "engine/render/SunShadowRigidPose.h"
 #include "engine/render/VirtualShadowLocalCasterPages.h"
 #include "engine/render/GiMainCpuBridge.h"
 #include "engine/render/ModelVertexStreamOverride.h"
@@ -1383,6 +1384,32 @@ struct Fixture {
             sunVsmSamePoint(initial.first.hi,restored.first.hi));
     }
 
+    // The Studio clean preview uses this exact native model/epoch route,
+    // with an explicit finite envelope and no alpha certificate.
+    void opaquePreviewOwner(){
+        SunVsmWorldBounds bounds;
+        AIVERSE_TEST_CHECK(sunVsmOpaqueRigidPreviewBounds(*model,bounds));
+        for(bool split:{false,true}){
+            if(split&&gpu.maxFragmentTextureSlots()<=kSunVsmDynamicTableSlot)continue;
+            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+            struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
+            renderer.beginScene(camera,W,H);
+            auto policy=renderer.modelRenderPolicyOverrides();
+            policy.multiDraw=policy.gpuAuthored=policy.lod=false;
+            Renderer3D::ScopedModelRenderPolicyOverride scoped(renderer,policy);
+            AIVERSE_TEST_CHECK(renderer.setSunVsmSourceBounds(bounds.lo,bounds.hi));
+            AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(split?510:509,0,split,32));
+            ModelDraw draw;draw.model=model.get();draw.sunVsmStaticCaster=true;
+            renderer.drawModel(draw);
+            renderer.render(output,&prisma);
+            const auto* pages=renderer.sunVsmCasterPages();AIVERSE_TEST_CHECK(pages);
+            AIVERSE_TEST_CHECK(pages->stats().roster.complete&&pages->stats().roster.staticCasters>0);
+            renderer.resolvePrisma();gpu.endPass();
+            AIVERSE_TEST_CHECK(gpu.gpuHealthy()&&renderer.modelError().empty());
+        }
+        complete();
+    }
+
     void certifiedWindReceiver(){
         MeshBuilder box;box.box({0,.5f,0},{.5f,1,.5f});
         Material mat;mat.doubleSided=true;mat.vertexColors=false;
@@ -2079,6 +2106,7 @@ struct Fixture {
         finiteForestSceneOwner(true);
         finiteWorldForestOwner();
         finiteWorldForestOwner(true);
+        opaquePreviewOwner();
         hybridShadowKernelProbe();
         residentSources();
 #if defined(AIVERSE_SUN_VSM_TEST_STRATA)
