@@ -316,11 +316,15 @@ bool HostedClient::canDebug() const { return canControl() && client_->hostCanDeb
 #if !defined(NDEBUG)
 bool HostedClient::requestMarkupOpaque(std::uint64_t epoch) {
     if(!epoch||!canDebug()||!paused()||!inMatch())return false;
-    Scope scope(*this);client_->requestMarkupOpaqueOnly(epoch);return true;
+    Scope scope(*this);client_->requestMarkupOpaqueAndUi(epoch);return true;
 }
 std::shared_ptr<markup::OpaqueMetadataReadback> HostedClient::takeMarkupOpaque() {
     if(!client_||!currentEpochValid())return {};
     Scope scope(*this);return client_->takeMarkupOpaqueCapture();
+}
+std::optional<markup::UiCoverage> HostedClient::takeMarkupUiCoverage() {
+    if(!client_||!currentEpochValid())return {};
+    Scope scope(*this);return client_->takeMarkupUiCoverage();
 }
 #endif
 bool HostedClient::paused() const { return client_ && step_ >= kSteps && client_->hostPaused(); }

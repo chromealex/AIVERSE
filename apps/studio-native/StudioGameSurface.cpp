@@ -155,7 +155,12 @@ void StudioGameSurface::frame(int w,int h,float pw,float ph,double dt,bool focus
 #endif
         host_->frame(std::clamp(dt,0.0,0.1),{}, {},w,h,logical.first,logical.second,profile_.profile().touch,profile_.insets());
 #if !defined(NDEBUG)
-        if(requestOwners)markupOwnersPending_=host_->takeMarkupOpaque();
+        if(requestOwners) {
+            markupOwnersPending_=host_->takeMarkupOpaque();
+            markupUi_=host_->takeMarkupUiCoverage();
+            // Bounds are sufficient for admission; do not retain the alpha image.
+            if(markupUi_)markupUi_->alphaEvidence.reset();
+        }
 #endif
         scheduleMarkupCapture(w,h);
         device_->endFrame();
@@ -203,7 +208,7 @@ void StudioGameSurface::discardMarkupCapture() noexcept {
     markupGate_.runtimeReplaced();markupEpoch_=markupTick_=0;
     markupReadback_.reset();markupFrame_.reset();markupDeadline_={};markupLeaseDeadline_={};
 #if !defined(NDEBUG)
-    markupOwnersPending_.reset();markupOwners_.reset();
+    markupOwnersPending_.reset();markupOwners_.reset();markupUi_.reset();
 #endif
 }
 bool StudioGameSurface::beginMarkupCapture() {
@@ -249,7 +254,7 @@ bool StudioGameSurface::endMarkupCapture() {
     if(!markupActive())return true;
     markupFrame_.reset();markupReadback_.reset();
 #if !defined(NDEBUG)
-    markupOwnersPending_.reset();markupOwners_.reset();
+    markupOwnersPending_.reset();markupOwners_.reset();markupUi_.reset();
 #endif
     if(markupEpoch_!=runtimeEpoch_||!liveSimulation()||!host_->canDebug()) {
         discardMarkupCapture();return true;
@@ -318,6 +323,52 @@ std::optional<std::string> StudioGameSurface::markupOwnershipReport(const markup
     (void)annotation;
 #endif
     return {};
+}
+StudioMarkupInspectorGate StudioGameSurface::markupInspectorCandidates(const markup::Annotation& annotation) const {
+    StudioMarkupInspectorGate gate(annotation.frame);
+#if !defined(NDEBUG)
+    const auto* sim=liveSimulation();
+    if(!markupFrame_||!markupOwners_||!markupUi_||!sim||!host_->canDebug()||!host_->paused()||
+       markupEpoch_!=runtimeEpoch_||sim->tick()!=markupTick_||annotation.frame!=markupFrame_->key||
+       !markupUi_->matches(annotation.frame)||
+       !studioMarkupOwnersCurrent(markupOwners_->frame,annotation.frame,1,markupOwners_->owners,
+         [&](std::uint32_t index,std::uint32_t generation){return sim->world().alive(Entity{index,generation});}))
+        return gate;
+    std::uint64_t budget=64000000;
+    for(const auto& stroke:annotation.strokes) {
+        const auto overlap=markupUi_->possibleOverlap(annotation.frame,stroke);
+        if(!overlap||*overlap)continue;
+        const auto region=markup::inspectPixelRegion(*markupOwners_,annotation.frame,stroke,budget);
+        if(!region||region->budgetExceeded||region->invalidToken)continue;
+        for(const auto& hit:region->hits)gate.offer(hit.owner.entity,hit.pixels,overlap,true);
+        if(gate.refs().size()>=StudioMarkupInspectorGate::MaxCandidates)break;
+    }
+#endif
+    return gate;
+}
+Json StudioGameSurface::markupInspect(const StudioMarkupInspectorGate& gate,const std::string& ref) {
+#if !defined(NDEBUG)
+    auto* sim=liveSimulation();
+    if(markupFrame_&&markupOwners_&&markupUi_&&sim&&host_->canDebug()&&host_->paused()&&
+       markupEpoch_==runtimeEpoch_&&sim->tick()==markupTick_&&markupUi_->matches(markupFrame_->key)&&
+       gate.permits(markupFrame_->key,ref)&&
+       studioMarkupOwnersCurrent(markupOwners_->frame,markupFrame_->key,1,markupOwners_->owners,
+         [&](std::uint32_t index,std::uint32_t generation){return sim->world().alive(Entity{index,generation});})) {
+        const auto epoch=std::to_string(runtimeEpoch_);
+        const auto out=inspector_.inspect(sim,epoch,epoch,ref);
+        Json result=Json::object();
+        for(const auto* field:{"ref","epoch","tick","runtimeName","typeName","components","stats","ownership"})
+            if(out.has(field))result.set(field,out[field]);
+        // Read the existing domain values directly; canStep() intentionally
+        // rejects writes during MARKUP. No edit adapter is invoked here.
+        result.set("runtimeFields",StudioRuntimeEdit::describe(*sim,editor::worldEntity(std::stoull(ref))));
+        result.set("runtimeEditAvailable",Json::fromBool(false));
+        return result;
+    }
+#else
+    (void)gate;(void)ref;
+#endif
+    throw std::runtime_error("MARKUP inspector candidate is unavailable or stale");
 }
 void StudioGameSurface::scheduleMarkupCapture(int w,int h) {
     if(markupGate_.phase()!=markup::PauseGate::Phase::AwaitFrame||markupReadback_)return;

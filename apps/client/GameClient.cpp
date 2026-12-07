@@ -1718,8 +1718,8 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     static const bool hideUi = [] { const char* e = std::getenv("AIVERSE_GEOMETRY_ONLY"); return e && *e && *e != '0'; }();
     if (!hideUi || !sim_) {
 #if !defined(NDEBUG)
-        if(markupContextRequested&&markupContextEpoch&&hostPaused()&&sim_&&fbW()>0&&fbH()>0)
-            markupUiCoverage_=ui_.renderMarkupCoverage({markupContextEpoch,dev.frameSerial(),std::uint32_t(fbW()),std::uint32_t(fbH())});
+        if(markupOpaqueEpoch&&hostPaused()&&sim_&&fbW()>0&&fbH()>0)
+            markupUiCoverage_=ui_.renderMarkupCoverage({markupOpaqueEpoch,dev.frameSerial(),std::uint32_t(fbW()),std::uint32_t(fbH())});
         else
 #endif
             ui_.render();

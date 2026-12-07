@@ -14,6 +14,9 @@
 #include "engine/gfx/Gfx.h"
 #include "engine/render/RenderDeviceLifetime.h"
 #include "engine/platform/Platform.h"
+#if !defined(NDEBUG)
+#include "engine/markup/MarkupUiCoverage.h"
+#endif
 
 namespace aiverse { class Simulation; class Json; }
 namespace aiverse::client { class GameClient; }
@@ -81,6 +84,7 @@ public:
 #if !defined(NDEBUG)
     bool requestMarkupOpaque(std::uint64_t epoch);
     std::shared_ptr<markup::OpaqueMetadataReadback> takeMarkupOpaque();
+    std::optional<markup::UiCoverage> takeMarkupUiCoverage();
 #endif
     bool paused() const;
     bool canStep() const;

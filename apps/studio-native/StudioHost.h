@@ -444,7 +444,7 @@ private:
     bool gamePostOverride_=false;
     std::shared_ptr<const Json> gamePostSnapshot_;
     std::unique_ptr<StudioGameSurface> game_;
-    struct GameMarkupPreview {std::string lease,id,text,png;};
+    struct GameMarkupPreview {std::string lease,id,text,png;StudioMarkupInspectorGate inspectGate{};};
     std::optional<GameMarkupPreview> gameMarkupPreview_;
     std::uint64_t gameMarkupPreviewSerial_=0;
     struct SceneMarkupSession {

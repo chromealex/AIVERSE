@@ -6170,13 +6170,25 @@ bool StudioHost::handleHostMethod(const Json& req) {
                             context+="Opaque replay checked against main depth; transparency, HUD and equal-depth ownership are not certified.\n";
                             context+=*owners;
                         } else context+="Marked-pixel ownership: unavailable in Studio for this frame.\n";
+                        auto inspectGate=game_->markupInspectorCandidates(draft.annotation);
+                        Json candidates=Json::array();
+                        for(const auto& ref:inspectGate.refs())candidates.push(Json::string(ref));
+                        result.set("inspectCandidates",std::move(candidates));
                         context+="Automatic ECS selection and LivePatch target: unavailable.\n";
                         auto scrubbed=markup::scrubText(context+*text,draft.redactions.terms());
                         auto id=std::to_string(++gameMarkupPreviewSerial_);
                         result.set("previewId",Json::string(id));
                         result.set("text",Json::string(scrubbed));
                         result.set("image",Json::string("data:image/png;base64,"+editor::base64Encode(png)));
-                        gameMarkupPreview_=GameMarkupPreview{lease,std::move(id),std::move(scrubbed),std::move(png)};
+                        gameMarkupPreview_=GameMarkupPreview{lease,std::move(id),std::move(scrubbed),std::move(png),std::move(inspectGate)};
+                    } else if(action=="inspect") {
+                        if(!gameMarkupPreview_||gameMarkupPreview_->lease!=lease||
+                           gameMarkupPreview_->id!=params.getStr("previewId")||!params["ref"].isString())
+                            throw std::runtime_error("Review a current MARKUP preview before inspecting");
+                        const auto detail=game_->markupInspect(gameMarkupPreview_->inspectGate,params.getStr("ref"));
+                        auto inspection=detail.dump(2);
+                        if(inspection.size()>256u*1024u)throw std::runtime_error("MARKUP inspector result exceeds the local display limit");
+                        result.set("inspection",Json::string(std::move(inspection)));
                     } else if(action=="copyText"||action=="copyImage") {
                         if(!gameMarkupPreview_||gameMarkupPreview_->lease!=lease||
                            gameMarkupPreview_->id!=params.getStr("previewId"))

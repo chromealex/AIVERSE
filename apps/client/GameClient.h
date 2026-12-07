@@ -252,9 +252,9 @@ public:
     void requestMarkupContext(std::uint64_t epoch) {
         markupContextRequested_=true;markupContextEpoch_=epoch;markupOpaqueCapture_.reset();markupContext_.reset();markupUiCoverage_.reset();markupReactiveCoverage_.reset();markupPostExecution_.reset();
     }
-    // Studio needs only the primary opaque diagnostic, not the other Debug attachments.
-    void requestMarkupOpaqueOnly(std::uint64_t epoch) {
-        markupOpaqueOnlyEpoch_=epoch;markupOpaqueCapture_.reset();
+    // Studio needs primary opaque and conservative UI coverage, not the other Debug attachments.
+    void requestMarkupOpaqueAndUi(std::uint64_t epoch) {
+        markupOpaqueOnlyEpoch_=epoch;markupOpaqueCapture_.reset();markupUiCoverage_.reset();
     }
     markup::OpaqueMetadataReadback::Ptr takeMarkupOpaqueCapture();
     std::shared_ptr<markup::ReactiveCoverage> takeMarkupReactiveCoverage() {

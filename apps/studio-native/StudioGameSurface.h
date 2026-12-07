@@ -2,6 +2,7 @@
 #include <deque>
 #include <chrono>
 #include "apps/studio-native/StudioMarkupCapture.h"
+#include "apps/studio-native/StudioMarkupInspectorGate.h"
 #include "engine/markup/MarkupSession.h"
 #if !defined(NDEBUG)
 #include "engine/markup/MarkupOpaqueCapture.h"
@@ -71,6 +72,8 @@ public:
     bool markupActive() const noexcept {return markupGate_.blocksGameplayInput();}
     const StudioMarkupFrame* markupFrame() const noexcept {return markupFrame_?&*markupFrame_:nullptr;}
     std::optional<std::string> markupOwnershipReport(const markup::Annotation& annotation) const;
+    StudioMarkupInspectorGate markupInspectorCandidates(const markup::Annotation& annotation) const;
+    Json markupInspect(const StudioMarkupInspectorGate& gate,const std::string& ref);
     const std::string& markupCaptureError() const noexcept {return markupCaptureError_;}
     std::string markupLease() const {return markupActive()?std::to_string(markupEpoch_)+":"+std::to_string(markupLeaseSerial_):std::string{};}
     bool renewMarkupLease(const std::string& lease);
@@ -126,6 +129,7 @@ private:
 #if !defined(NDEBUG)
     markup::OpaqueMetadataReadback::Ptr markupOwnersPending_;
     std::optional<markup::PixelOwnership> markupOwners_;
+    std::optional<markup::UiCoverage> markupUi_;
 #endif
     std::string markupCaptureError_;
     void discardMarkupCapture() noexcept;

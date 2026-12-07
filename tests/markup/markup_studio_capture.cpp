@@ -1,4 +1,5 @@
 #include "apps/studio-native/StudioMarkupCapture.h"
+#include "apps/studio-native/StudioMarkupInspectorGate.h"
 #include <cstdlib>
 #include <iostream>
 using namespace aiverse::studio;
@@ -62,5 +63,24 @@ int main() {
     check(!studioMarkupOwnersCurrent(key,key,1,std::vector<Owner>{{1,(std::uint64_t(8)<<32)|7}},alive));
     check(!studioMarkupOwnersCurrent(key,key,1,std::vector<Owner>{{1,UINT32_MAX}},[](auto,auto){return true;}));
     check(!studioMarkupOwnersCurrent(key,key,1,std::vector<Owner>{owners[0],{2,owners[0].entity}},alive));
+    StudioMarkupInspectorGate inspector(key);
+    check(!inspector.offer(7,1,std::nullopt,true));
+    check(!inspector.offer(7,1,true,true));
+    check(!inspector.offer(7,1,false,false));
+    check(!inspector.offer(7,0,false,true));
+    check(!inspector.offer(UINT32_MAX,1,false,true));
+    check(!inspector.offer(0,1,false,true));
+    const auto ref=owners.front().entity;
+    check(inspector.offer(ref,2,false,true));
+    check(!inspector.offer(ref,3,false,true));
+    check(inspector.permits(key,std::to_string(ref)));
+    check(!inspector.permits({4,13,8,4},std::to_string(ref)));
+    check(!inspector.permits({5,12,8,4},std::to_string(ref)));
+    check(!inspector.permits(key,"7"));
+    check(!StudioMarkupInspectorGate{}.offer(ref,1,false,true));
+    for(std::uint64_t i=1;i<StudioMarkupInspectorGate::MaxCandidates;++i)
+        if(!inspector.offer(i,1,false,true))std::abort();
+    check(inspector.refs().size()==StudioMarkupInspectorGate::MaxCandidates);
+    check(!inspector.offer(100,1,false,true));
     std::cout<<"Studio MARKUP capture: "<<count<<" checks passed\n";
 }

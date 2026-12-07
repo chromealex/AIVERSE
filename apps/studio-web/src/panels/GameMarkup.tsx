@@ -8,7 +8,7 @@ import './GameMarkup.css';
 
 type Tool=StudioMarkupTool|'redact';
 type Frame={epoch:string;serial:string;tick?:string;revision?:string;width:number;height:number;image:string};
-type Preview={previewId:string;text:string;image:string};
+type Preview={previewId:string;text:string;image:string;inspectCandidates:string[]};
 type DraftStroke={tool:Tool;points:StudioMarkupPoint[]};
 type Props={scope:StudioMarkupScope;surface?:'game'|'scene';onReady:(ready:boolean)=>void;onClosed:()=>void;onError:(error:string)=>void;onClose:()=>void};
 
@@ -39,6 +39,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
   const [comment,setComment]=useState(''),[terms,setTerms]=useState('');
   const [active,setActive]=useState<DraftStroke|null>(null);
   const [preview,setPreview]=useState<Preview|null>(null);
+  const [inspection,setInspection]=useState<{ref:string;text:string}|null>(null);
   const [error,setError]=useState(''),[message,setMessage]=useState(''),[working,setWorking]=useState(false);
   const drag=useRef<{pointer:number;stroke:DraftStroke}|null>(null);
   const live=useRef(false),work=useRef(false);
@@ -55,7 +56,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
         if(stopped)return;
         if(!result.active){if(result.error)callbacks.current.onError(result.error);callbacks.current.onClosed();return;}
         if(result.error)callbacks.current.onError(result.error);
-        if(!result.ready&&loaded){loaded=false;setFrame(null);setPreview(null);callbacks.current.onReady(false);}
+        if(!result.ready&&loaded){loaded=false;setFrame(null);setPreview(null);setInspection(null);callbacks.current.onReady(false);}
         if(result.ready&&!loaded){
           const value=frameFrom(await invoke(method,{...scope,action:'frame'}),surface);
           if(stopped)return;
@@ -67,7 +68,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
     void poll();const timer=window.setInterval(()=>void poll(),600);
     return ()=>{stopped=true;live.current=false;window.clearInterval(timer);};
   },[scope,method,surface]);
-  const invalidate=()=>{setPreview(null);setMessage('');setError('');};
+  const invalidate=()=>{setPreview(null);setInspection(null);setMessage('');setError('');};
   const pointerDown=(e:ReactPointerEvent<SVGSVGElement>)=>{
     if(!frame||work.current||drag.current||e.button!==0||
       (tool==='redact'?redactions.length>=32:strokes.length>=128))return;
@@ -107,7 +108,8 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
     try{
       const r=await invoke(method,{...scope,action:'preview',draft:{epoch:frame.epoch,serial:frame.serial,strokes,comment,redactions,terms}});
       if(!r.previewId||typeof r.text!=='string'||!r.image?.startsWith('data:image/png;base64,'))throw Error('Invalid native export preview');
-      if(live.current)setPreview({previewId:r.previewId,text:r.text,image:r.image});
+      const inspectCandidates=surface==='game'&&Array.isArray(r.inspectCandidates)?r.inspectCandidates.filter(v=>typeof v==='string'&&/^[0-9]{1,20}$/.test(v)).slice(0,32):[];
+      if(live.current)setPreview({previewId:r.previewId,text:r.text,image:r.image,inspectCandidates});
     }catch(e){if(live.current)setError(String(e));}
     finally{work.current=false;if(live.current)setWorking(false);}
   };
@@ -115,6 +117,16 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
     if(!preview||work.current)return;work.current=true;setWorking(true);setError('');setMessage('');
     try{const r=await invoke(method,{...scope,action,previewId:preview.previewId});
       if(live.current)setMessage(r.message||'Clipboard result unavailable');
+    }catch(e){if(live.current)setError(String(e));}
+    finally{work.current=false;if(live.current)setWorking(false);}
+  };
+  const inspect=async(ref:string)=>{
+    if(surface!=='game'||!preview||work.current||!preview.inspectCandidates.includes(ref))return;
+    work.current=true;setWorking(true);setError('');setInspection(null);
+    try{
+      const r=await invoke('studio.gameMarkup',{...scope,action:'inspect',previewId:preview.previewId,ref});
+      if(typeof r.inspection!=='string')throw Error('Native MARKUP inspection unavailable');
+      if(live.current)setInspection({ref,text:r.inspection});
     }catch(e){if(live.current)setError(String(e));}
     finally{work.current=false;if(live.current)setWorking(false);}
   };
@@ -159,6 +171,16 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
       {preview&&<>
         <StudioAlert>Review the exact exported image and text. Copying is local and does not send anything to an agent.</StudioAlert>
         <img className="game-markup__preview" src={preview.image} alt="Redacted annotated export preview"/>
+        {surface==='game'&&<div className="au-stack">
+          <strong>Marked ECS objects · local read-only</strong>
+          <StudioAlert>Opaque candidates only, with no possible RmlUi bounds overlap. Other HUD, transparency and equal-depth ownership are not certified. Choose explicitly; no selection or edit is applied.</StudioAlert>
+          {preview.inspectCandidates.length?<div className="au-row">
+            {preview.inspectCandidates.map(ref=><StudioButton key={ref} size="sm" disabled={working} aria-pressed={inspection?.ref===ref} onClick={()=>void inspect(ref)}>Inspect {ref}</StudioButton>)}
+          </div>:<span>No eligible candidates. Review again if GPU evidence is still pending.</span>}
+          {inspection&&<StudioField label={'Entity '+inspection.ref} htmlFor={id+'-inspection'}>
+            <StudioTextarea id={id+'-inspection'} readOnly value={inspection.text} rows={10}/>
+          </StudioField>}
+        </div>}
         <StudioField label="Agent task" htmlFor={id+'-export'}>
           <StudioTextarea id={id+'-export'} readOnly value={preview.text} rows={5}/>
         </StudioField>
