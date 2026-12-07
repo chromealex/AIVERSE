@@ -122,3 +122,6 @@ CTest CPU targets cover snapshot policy, dirty delta, measured route and numeric
 
 ## SPATIUM Stage 28A — trial admission budget
 `MortonBatchTrialBudget.h` bounds monotonic attempt frequency, fixed-window attempt count, group size, logical node work and requested readback bytes before automatic calibration. Count failed attempts too; do not treat logical admission as a GPU millisecond limit or authoritative simulation policy. Isolated exact-blob CPU fixture passed GCC, Clang and ASan/UBSan.
+
+## SPATIUM Stage 28B — shared RHI admission
+Automatic SPATIUM calibration uses the generic device-owned `engine/gfx/GpuBackgroundWorkBudget.h` in addition to local limits. No scene reset can release its in-flight fence; count failed attempts. It is an owner-thread logical reservation for optional background compute, not a time or memory guarantee. CPU regression passed GCC/Clang/ASan+UBSan.
