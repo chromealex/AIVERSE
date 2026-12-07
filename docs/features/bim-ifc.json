@@ -120,7 +120,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Prior 770875f5 native CI 47803676311 passed all 13 CTests (including Python fixture setup) and 19 Python unit tests; new mode pending.",
+      "note": "Native sparse SpatialWorld and vacant authored ECS fixture verified at 2f0af92f, CI 47806365828; actual host and SDK adoption pending.",
       "evidence": []
     },
     "skill": {
@@ -157,7 +157,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Sparse touched-cell staging replaces world copy, 10000 unrelated-collider regression authored, wall-clock benchmark not run.",
+      "note": "10000 unrelated colliders sparse batch and ECS regression passed in CI 47806365828; no throughput or update-latency benchmark.",
       "evidence": []
     },
     "platforms": {
@@ -182,7 +182,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Actual prior CI 47803676311: 13/13 CTests including fixture and 19/19 Python tests. New sparse and ECS authored cases in queued run 47806365828 at 2f0af92f; no new PASS claimed.",
+      "note": "Native CI 47806365828 on 2f0af92f: 15/15 distinct CTest entries (14 native and fixture setup), 19/19 Python tests; logs verified. Full feature acceptance pending.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py",
