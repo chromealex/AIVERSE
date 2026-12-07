@@ -212,12 +212,52 @@ static void testBackend(gfx::Backend backend,bool mdi){
     AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{},true,
                                renderModel,&error));
     AIVERSE_TEST_CHECK(renderModel.meshes[0].primitives.size()==2);
+    // Independent auxiliary selection must not invalidate the main view's
+    // CPU capture, mutate its frontier/debug publication or upload indices.
+    {
+        staged.setDebugCaptureEnabled(true);
+        PortableCpuIndexCapture mainCapture;
+        AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,
+            renderModel,&error,nullptr,0,nullptr,&mainCapture));
+        AIVERSE_TEST_CHECK(mainCapture.valid()&&mainCapture.indexCount()==6);
+        const auto primaryIndices=staged.capturedCpuIndices(renderModel,mat4::identity(),mainCapture,0,0);
+        AIVERSE_TEST_CHECK(primaryIndices.size()==3);
+        const auto primaryFirst=renderModel.meshes[0].primitives[0].firstIndex;
+        const auto primaryDebug=staged.debugSelection();
+        const auto before=staged.stats();
+        const auto allocations=dev.allocs,releases=dev.releases;
+        const auto bytes=dev.data_;
+        Model auxiliary;
+        AIVERSE_TEST_CHECK(staged.prepareResidentViewAlias(mat4::identity(),{coarse},false,auxiliary,&error));
+        AIVERSE_TEST_CHECK(auxiliary.vb==renderModel.vb&&auxiliary.ib==renderModel.ib&&
+            auxiliary.gpuFirstIndex==renderModel.gpuFirstIndex&&staged.ownsAlias(auxiliary));
+        AIVERSE_TEST_CHECK(auxiliary.meshes[0].primitives.size()==1&&
+            renderModel.meshes[0].primitives.size()==2&&
+            renderModel.meshes[0].primitives[0].firstIndex==primaryFirst);
+        AIVERSE_TEST_CHECK(staged.capturedCpuIndices(renderModel,mat4::identity(),mainCapture,0,0).data()==primaryIndices.data());
+        AIVERSE_TEST_CHECK(staged.debugSelection().size()==primaryDebug.size());
+        for(size_t k=0;k<primaryDebug.size();++k)
+            AIVERSE_TEST_CHECK(staged.debugSelection()[k].primitive==primaryDebug[k].primitive&&
+                staged.debugSelection()[k].node==primaryDebug[k].node);
+        AIVERSE_TEST_CHECK(!auxiliary.macroSurfaceRayStrataAliasCatalog);
+        AIVERSE_TEST_CHECK(!staged.prepareResidentViewAlias(mat4::identity(),{},false,auxiliary,&error));
+        AIVERSE_TEST_CHECK(!staged.prepareResidentViewAlias(mat4::identity(),{fine},false,original,&error));
+        AIVERSE_TEST_CHECK(auxiliary.meshes[0].primitives.size()==1);
+        AIVERSE_TEST_CHECK(staged.stats().drawPreparations==before.drawPreparations&&
+            staged.stats().fallbackPreparations==before.fallbackPreparations&&
+            staged.stats().selectedClusters==before.selectedClusters&&
+            staged.stats().forcedFinest==before.forcedFinest);
+        AIVERSE_TEST_CHECK(dev.allocs==allocations&&dev.releases==releases&&dev.data_==bytes);
+        AIVERSE_TEST_CHECK(staged.capturedCpuIndices(renderModel,mat4::identity(),mainCapture,0,0).size()==3);
+        staged.setDebugCaptureEnabled(false);
+    }
     // A source Model can be reuploaded without an explicit revision bump.
     // Dedicated and pooled sidecars must refuse old VB/IB identities and
     // old page offsets, leaving the current output alias unchanged.
     const auto savedVB=original.vb;
     original.vb=gfx::BufferHandle{savedVB.id+1000};
     AIVERSE_TEST_CHECK(!staged.validFor(original));
+    AIVERSE_TEST_CHECK(!staged.prepareResidentViewAlias(mat4::identity(),{fine},false,renderModel,&error));
     AIVERSE_TEST_CHECK(!staged.prepareModel(mat4::identity(),{fine},false,
                                 renderModel,&error));
     AIVERSE_TEST_CHECK(renderModel.meshes[0].primitives.size()==2);
@@ -343,6 +383,9 @@ static void testStreamedPortable(gfx::Backend backend) {
     AIVERSE_TEST_CHECK(!staged.stage(dev,source,asset,&error,23));
     AIVERSE_TEST_CHECK(staged.stage(dev,source,asset,&error,48));
     AIVERSE_TEST_CHECK(staged.streamingEnabled());
+    Model refusedAuxiliary;
+    AIVERSE_TEST_CHECK(!staged.prepareResidentViewAlias(mat4::identity(),{fine},false,refusedAuxiliary,&error));
+    AIVERSE_TEST_CHECK(!refusedAuxiliary.vb.valid());
     AIVERSE_TEST_CHECK(staged.stats().residentIndexBytes==24);
     const auto rootBuffer=staged.indexBuffer();
     Model alias;
@@ -683,6 +726,10 @@ static void testCompactedCasterCapture(){
     PortableSource staged;staged.setCompactSelection(true);
     std::string error;AIVERSE_TEST_CHECK(staged.stage(dev,source,asset,&error));
     AIVERSE_TEST_CHECK(staged.compactSelection());
+    Model refusedAuxiliary;
+    const PortablePassView auxiliaryPass{mat4::identity(),800,600,true,1.f};
+    AIVERSE_TEST_CHECK(!staged.prepareResidentViewAlias(mat4::identity(),{auxiliaryPass},false,refusedAuxiliary,&error));
+    AIVERSE_TEST_CHECK(!refusedAuxiliary.vb.valid());
     // The compressed immutable store is the actual compact upload source.
     asset.primitives[0].geometry.indices.clear();
     PortableCompactBuffer compact;

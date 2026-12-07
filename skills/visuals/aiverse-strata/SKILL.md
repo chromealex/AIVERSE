@@ -46,6 +46,8 @@ To see chunks (selected clusters) and geometry, use `engine/render/StrataDebugVi
 
 Use `engine/render/StrataModelAdapter.h`, `engine/render/StrataView.h`, `engine/render/StrataRenderRouting.h` and `engine/render/GeometryScene.h`; reuse existing ownership and fallback paths. STRATA is presentation data, never authoritative ECS state. Do not duplicate genre engines or claim that staging enables rendering. Preserve animated/skinned/morph/material exclusions and source-wide seam checks.
 
+For independent auxiliary camera planning, `PortableSource::prepareResidentViewAlias` reuses the fully resident immutable sidecar with separate host-owned alias metadata. It refuses streaming, compacted and partial sources and does not invalidate the primary capture or publish debug/history state. Keep the source and sidecar alive through consumption; this is not VSM receiver or GPU acceptance. Run `strata_portable` for the CPU isolation contract.
+
 Before batching or renderer edits read `docs/metal-batching-agent-handoff.md`. Keep experimental flags and GPU parity gates default OFF. CPU hierarchy/seam validation is distinct from backend execution, visual parity and same-scene CPU/GPU A/B/A measurements. Vulkan compile-only success is not GPU execution; unavailable runtime is SKIP, strict device acceptance must fail when unavailable.
 
 For this workspace, place builds, temporary files, caches and evidence on KINGSTON under /Volumes/KINGSTON/AIVERSE-builds. Run focused STRATA CTests and skill catalog/audit checks; run real backend fixtures only where devices are available. Report architecture, backend, skips and NOT RUN coverage explicitly. Do not infer speedups from fewer nodes, commands or copied bytes.

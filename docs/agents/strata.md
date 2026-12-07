@@ -673,3 +673,7 @@ The opt-in native VSM reference consumes GeometryScene's complete original rigid
 ### VSM exact leaf selection (stages 29–32)
 
 `GeometryScene::setSunVsmStrataLeafSelectionEnabled(true)` before load opts into exact full-resolution leaf proof and page-local raster. Original source buffers remain available for fallback. In-memory streaming uses revocable resident spans. Archive-backed sources may also participate while the original immutable CPU index reference is retained (16 MiB/source, 64 MiB/scene capacity cap); disk uploads already compare exact words to this retained source. Never qualify checksum-only pages after CPU index discard. No additional GPU allocations or shadow-specific streaming demands. Native verification pending.
+
+### VSM auxiliary resident frontier (stage 44.5f10e4o)
+
+`PortableSource::prepareResidentViewAlias` builds a separate CPU alias over a complete immutable resident index sidecar using the shared STRATA selector. It does not publish primary debug/temporal/capture state, allocate or upload GPU buffers, issue draws, or authorize VSM receiver shaders. Reject streaming, compacted-only, partial or stale sources. The host must keep the original and sidecar alive until auxiliary consumers complete and own distinct alias storage. Keep VSM casters on the original full-resolution source. Native receiver admission and lifetime integration remain gated; tests NOT RUN.

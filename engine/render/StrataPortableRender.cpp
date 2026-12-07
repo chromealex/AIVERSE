@@ -659,11 +659,31 @@ bool PortableSource::prepareModel(
         Model& output,std::string* error,
         PortableLodHistory* temporalHistory,float hysteresisFraction,
         PortableCompactBuffer* compact,PortableCpuIndexCapture* capture){
-    invalidateCpuCapture();
+    return prepareModelImpl(instanceWorld,passes,forceFinestForUnspecifiedPass,
+        output,error,temporalHistory,hysteresisFraction,compact,capture,false);
+}
+
+bool PortableSource::prepareResidentViewAlias(
+        const mat4& instanceWorld,const std::vector<PortablePassView>& passes,
+        bool forceFinestForUnspecifiedPass,Model& output,std::string* error){
+    if(error)error->clear();
+    if(&output==source_||streaming_||compactSelection()||sidecarSkipped_||
+       partial()||!indexBuffer_.valid())
+        return fail(error,"auxiliary Strata view requires an independent alias and complete immutable resident sidecar");
+    return prepareModelImpl(instanceWorld,passes,forceFinestForUnspecifiedPass,
+        output,error,nullptr,0.f,nullptr,nullptr,true);
+}
+
+bool PortableSource::prepareModelImpl(
+        const mat4& instanceWorld,const std::vector<PortablePassView>& passes,
+        bool forceFinestForUnspecifiedPass,Model& output,std::string* error,
+        PortableLodHistory* temporalHistory,float hysteresisFraction,
+        PortableCompactBuffer* compact,PortableCpuIndexCapture* capture,bool isolated){
+    if(!isolated)invalidateCpuCapture();
     if(capture)capture->reset();
     if(error)error->clear();
     const auto reject=[&](const char* reason){
-        ++stats_.fallbackPreparations;
+        if(!isolated)++stats_.fallbackPreparations;
         return fail(error,reason);
     };
     if(!source_ || !imageAliasProof_ || imageAliasProof_->source()!=source_ ||
@@ -735,7 +755,7 @@ bool PortableSource::prepareModel(
     }
     const bool compacting=compact && compactSelection() && !streaming_;
     std::shared_ptr<macro::SurfaceRayStrataAliasCatalog> macroAlias;
-    if(!compacting&&!mergeAdjacent_&&macro::surfaceRayStrataReplayOptIn()&&
+    if(!isolated&&!compacting&&!mergeAdjacent_&&macro::surfaceRayStrataReplayOptIn()&&
        macroClusterEpoch_&&!macroClusterPatches_.empty()){
         try{
             macroAlias=std::shared_ptr<macro::SurfaceRayStrataAliasCatalog>(new macro::SurfaceRayStrataAliasCatalog());
@@ -885,7 +905,7 @@ bool PortableSource::prepareModel(
                 lo={std::min(lo.x,b.min[0]),std::min(lo.y,b.min[1]),std::min(lo.z,b.min[2])};
                 hi={std::max(hi.x,b.max[0]),std::max(hi.y,b.max[1]),std::max(hi.z,b.max[2])};
                 compactSignature=(compactSignature^(uint64_t(i)<<32^n))*1099511628211ull;
-                if(debugCapture_)debugPicks.push_back({uint32_t(i),n});
+                if(!isolated&&debugCapture_)debugPicks.push_back({uint32_t(i),n});
                 ++selected;
                 continue;
             }
@@ -929,7 +949,7 @@ bool PortableSource::prepareModel(
                 out.push_back(std::move(prim));
                 mergeEntry=i;
             }
-            if(debugCapture_)debugPicks.push_back({uint32_t(i),n});
+            if(!isolated&&debugCapture_)debugPicks.push_back({uint32_t(i),n});
             ++selected;
         }
     }
@@ -1099,10 +1119,12 @@ bool PortableSource::prepareModel(
             capture->world_=instanceWorld;capture->count_=captureCount;
         }else capture->reset();
     }
-    if(debugCapture_)debugSelection_=std::move(debugPicks);
-    ++stats_.drawPreparations;
-    stats_.selectedClusters+=selected;
-    stats_.forcedFinest=forceFinestForUnspecifiedPass;
+    if(!isolated){
+        if(debugCapture_)debugSelection_=std::move(debugPicks);
+        ++stats_.drawPreparations;
+        stats_.selectedClusters+=selected;
+        stats_.forcedFinest=forceFinestForUnspecifiedPass;
+    }
     return true;
 }
 

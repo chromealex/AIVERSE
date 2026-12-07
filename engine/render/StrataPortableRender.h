@@ -195,6 +195,16 @@ public:
                       float hysteresisFraction = 0.f,
                       PortableCompactBuffer* compact = nullptr,
                       PortableCpuIndexCapture* capture = nullptr);
+    // Independent auxiliary view selection over an immutable, complete,
+    // fully resident sidecar. No compact buffers, streaming, temporal state,
+    // primary CPU capture invalidation, debug publication or MACRO receipts.
+    // Output must be a separate host-owned alias, retained with its source
+    // and sidecar until all consumers have finished. On refusal unchanged.
+    // This is geometry selection, NOT a VSM colour-receiver certificate.
+    bool prepareResidentViewAlias(const mat4& instanceWorld,
+                      const std::vector<PortablePassView>& passes,
+                      bool forceFinestForUnspecifiedPass,
+                      Model& output, std::string* error = nullptr);
     bool validFor(const Model& source) const;
     SunVsmStrataBinding sunVsmLeafBinding(const Model& source,uint32_t mesh,uint32_t primitive)const;
     // Advisory demand merged by GeometryScene before its existing upload budget.
@@ -260,6 +270,9 @@ public:
     bool partial() const { return !legacyMaterialMask_.empty(); }
 private:
     friend class aiverse::render::GeometryScene;
+    bool prepareModelImpl(const mat4&,const std::vector<PortablePassView>&,
+                          bool,Model&,std::string*,PortableLodHistory*,float,
+                          PortableCompactBuffer*,PortableCpuIndexCapture*,bool isolated);
     // Called only at the scene's pre-upload immutable source barrier.
     void prepareSunVsmLeafProof(const Model& source,const ModelAsset& asset);
     std::shared_ptr<const uint8_t> sunVsmResidencyEpoch_;
