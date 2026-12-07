@@ -104,7 +104,7 @@ struct alignas(16) GpuSelectionUniforms {
     uint32_t frustumCull = 1;
     uint32_t reserved = 0;
     uint32_t temporalNodeCount = 0;
-    uint32_t temporalHasPrevious = 0;
+    uint32_t temporalHasPrevious = 0; // verified stateless batch: mask base ordinal
     float hysteresisFraction = 0.f;
     uint32_t temporalReserved = 0; // Vulkan: optional aggregate raster index cap (same ABI)
 };
