@@ -21,7 +21,7 @@ public:
         bool parityCertified,bool allowTrials,GpuSelectionSubmission& out) {
         out={};
         const auto frame=d.frameSerial(),fence=d.gpuSubmissionFence();
-        if((device_&&device_!=&d)||!frame||frame<=lastFrame_||!fence||
+        if(pendingParity_||(device_&&device_!=&d)||!frame||frame<=lastFrame_||!fence||
             !d.canUpdateSharedBuffers()||instances.empty()||instances.size()>4096||
             !pass.frustumCull||pass.hysteresisFraction!=0.f||pass.gpuFallbackEnabled||
             pass.maxRasterIndexCount||!pass.maxOutputClusters||pass.maxOutputClusters>2048)
