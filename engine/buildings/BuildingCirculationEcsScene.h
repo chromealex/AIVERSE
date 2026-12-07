@@ -427,6 +427,27 @@ public:
         std::map<uint64_t,uint64_t> appliedRevisions;
         std::map<uint64_t,Vec3> riderPositions;
     };
+    // Deterministic little-endian envelope; no transient collider leases or
+    // callbacks on disk. Decode into a staged value and require exact EOF.
+    static bool encodeAuthoredCheckpoint(const BuildingAuthoredLiftCheckpoint& saved,
+                                         std::string& out){
+        if(!validAuthoredEnvelope(saved))return false;
+        auto staged=saved;
+        std::string bytes;
+        Archive ar(&bytes);
+        archiveAuthoredEnvelope(ar,staged);
+        if(!ar.ok())return false;
+        out=std::move(bytes);return true;
+    }
+    static bool decodeAuthoredCheckpoint(const std::string& bytes,
+                                         BuildingAuthoredLiftCheckpoint& out){
+        if(bytes.size()>kAuthoredResourceLimit+4096)return false;
+        BuildingAuthoredLiftCheckpoint staged;
+        Archive ar(bytes);
+        archiveAuthoredEnvelope(ar,staged);
+        if(!ar.ok()||ar.remaining()!=0||!validAuthoredEnvelope(staged))return false;
+        out=std::move(staged);return true;
+    }
     // Restore only after ECS bodies, markers and physical shapes have been
     // rebuilt by their existing owners. No board calls or replayed deltas.
     bool restoreAuthoredCheckpoint(World& ecs,world::SpatialWorld& spatial,nav::Mesh* navmesh,
@@ -529,6 +550,77 @@ public:
     const BuildingCirculationScene& scene()const noexcept{return scene_;}
     uint64_t sceneId()const noexcept{return sceneId_;}
 private:
+    static constexpr size_t kAuthoredResourceLimit=16u*1024u*1024u;
+    static bool validAuthoredEnvelope(const BuildingAuthoredLiftCheckpoint& saved){
+        using Controller=lib::systems::BuildingLiftController;
+        const auto& c=saved.circulation;
+        if(saved.schema!=1||!saved.sceneId||saved.resourceIdentity.empty()||
+           saved.resourceIdentity.size()>kAuthoredResourceLimit||c.lifts.size()!=1||
+           c.riders.size()>Controller::kMaxPassengers||
+           saved.appliedRevisions.size()!=c.riders.size()||
+           saved.riderPositions.size()!=c.riders.size())return false;
+        const auto& [feature,cp]=*c.lifts.begin();
+        const auto& state=cp.state;
+        if(state.featureIndex!=feature||!state.revision||state.revision==UINT64_MAX||
+           state.phase>lib::systems::BuildingLiftPhase::Offline||
+           state.currentFloor>=8||state.targetFloor>=8||
+           state.platformYmm < -100000000||state.platformYmm>100000000||
+           state.passengerCount!=c.riders.size()||cp.travelRemainder<0||
+           cp.travelRemainder>=1000)return false;
+        const bool timed=state.phase==lib::systems::BuildingLiftPhase::Closing||
+                         state.phase==lib::systems::BuildingLiftPhase::Opening;
+        if(timed?state.phaseElapsedMs>=Controller::kDoorTimeMs:state.phaseElapsedMs!=0)
+            return false;
+        for(const auto& [key,lift]:c.riders){
+            const auto rev=saved.appliedRevisions.find(key);
+            if(!Entity::fromPacked(key).valid()||lift!=feature||
+               rev==saved.appliedRevisions.end()||!rev->second||
+               rev->second>state.revision||!saved.riderPositions.contains(key))return false;
+        }
+        return true;
+    }
+    static void archiveAuthoredEnvelope(Archive& ar,BuildingAuthoredLiftCheckpoint& saved){
+        uint32_t magic=0x50434c42u; // BLCP in little-endian byte order
+        ar(magic,saved.schema,saved.sceneId);
+        if(!ar.ok()||magic!=0x50434c42u||saved.schema!=1){ar.fail();return;}
+        uint32_t n=uint32_t(saved.resourceIdentity.size());
+        ar(n);
+        if(!ar.ok()||!n||n>kAuthoredResourceLimit||
+           (!ar.writing()&&n>ar.remaining())){ar.fail();return;}
+        if(!ar.writing())saved.resourceIdentity.resize(n);
+        ar.block(saved.resourceIdentity.data(),n);
+        if(!ar.ok())return;
+        auto& c=saved.circulation;
+        uint32_t feature=ar.writing()?c.lifts.begin()->first:0;
+        lib::systems::BuildingLiftCheckpoint cp{};
+        if(ar.writing())cp=c.lifts.begin()->second;
+        auto& state=cp.state;
+        ar(feature,state.featureIndex,state.phase,state.currentFloor,state.targetFloor,
+           state.platformYmm,state.phaseElapsedMs,state.revision,state.passengerCount,
+           cp.travelRemainder);
+        if(!ar.ok())return;
+        if(!ar.writing())c.lifts.emplace(feature,cp);
+        uint32_t count=uint32_t(c.riders.size());
+        ar(count);
+        if(!ar.ok()||count>lib::systems::BuildingLiftController::kMaxPassengers){ar.fail();return;}
+        if(ar.writing()){
+            for(const auto& [key,lift]:c.riders){
+                auto id=key;auto f=lift;auto rev=saved.appliedRevisions.at(key);
+                auto pos=saved.riderPositions.at(key);
+                ar(id,f,rev,pos);
+            }
+        }else{
+            uint64_t previous=0;
+            for(uint32_t i=0;i<count&&ar.ok();++i){
+                uint64_t key=0,rev=0;uint32_t lift=0;Vec3 pos{};
+                ar(key,lift,rev,pos);
+                if(!ar.ok()||!key||(i&&key<=previous)){ar.fail();return;}
+                previous=key;
+                c.riders.emplace(key,lift);saved.appliedRevisions.emplace(key,rev);
+                saved.riderPositions.emplace(key,pos);
+            }
+        }
+    }
     static bool validatePassengers(World& ecs,uint64_t sceneId,
                                    const BuildingCirculationCheckpoint& saved){
         std::map<uint64_t,uint32_t> found;
