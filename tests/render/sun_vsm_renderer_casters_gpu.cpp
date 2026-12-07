@@ -2261,6 +2261,47 @@ struct Fixture {
                         gpu.endPass();
                         readReflection(splitReflection);readAuxDepth(splitSpot,splitFar);
 
+                        // Independent real mirror/probe capture on the same
+                        // borrowed view. Keep it outside the water/depth A/B:
+                        // a baked probe changes the lighting of the baseline.
+                        const auto savedProbes=renderer.reflectionProbes();
+                        const bool savedProbeEnabled=renderer.reflectionProbesEnabled();
+                        const auto savedMirrors=renderer.planarMirrors();
+                        ReflectionProbe probe;probe.id="vsm-coarse-probe";
+                        probe.position={0,1,3};probe.boxMin={-4,-1,-4};
+                        probe.boxMax={4,4,4};probe.resolution=32;
+                        renderer.setReflectionProbes({probe});
+                        renderer.setReflectionProbesEnabled(true);
+                        renderer.rebakeReflectionProbes(0);
+                        PlanarMirror mirror;mirror.id="vsm-coarse-mirror";
+                        mirror.center={0,.04f,0};mirror.normal={0,1,0};mirror.up={0,0,1};
+                        mirror.halfWidth=3;mirror.halfHeight=3;mirror.minScreenFraction=0;
+                        renderer.setPlanarMirrors({mirror});
+                        renderer.beginScene(camera,W,H);
+                        AIVERSE_TEST_CHECK(renderer.requestCheckedBorrowedSunVsmLighting(lease,secondary,603,602));
+                        ground();
+                        auto probePacket=exactStrataSource.prepareResidentViewPacket(secondary.view,world,views,false,&error);
+                        AIVERSE_TEST_CHECK(probePacket&&probePacket->matchesCoarseReceiver(gpu,m,secondary.view,world,
+                            renderer.viewProj(),W,H,renderer.clipDepthZeroToOne()));
+                        exactStrataPackets.push_back(std::move(probePacket));
+                        AIVERSE_TEST_CHECK(renderer.submitDiagnosticSunVsmCoarseResidentPacket(*exactStrataPackets.back(),m,world));
+                        renderer.rejectSunVsmCasterSource();
+                        renderer.render(output);gpu.endPass();
+                        const auto& extra=renderer.modelStats().sunVsmResidentRaster;
+                        AIVERSE_TEST_CHECK(renderer.reflectionProbeStats().bakedThisFrame==1&&
+                            renderer.reflectionProbeStats().baked==1&&renderer.planarMirrorStats().active==0);
+                        AIVERSE_TEST_CHECK(!extra.checkedDrawFailures&&!extra.unexpectedPasses&&
+                            extra.originalTriangles[size_t(Pass::ProbeShadow)]==4&&
+                            extra.originalTriangles[size_t(Pass::ProbeColour)]>=4&&
+                            extra.originalTriangles[size_t(Pass::PlanarMirror)]==4&&
+                            extra.originalTriangles[size_t(Pass::Camera)]==0&&
+                            extra.receiverTriangles[size_t(Pass::Camera)]==2);
+                        for(size_t n=0;n<extra.kPasses;++n)
+                            if(n!=size_t(Pass::Camera))AIVERSE_TEST_CHECK(extra.receiverTriangles[n]==0);
+                        renderer.setReflectionProbes(savedProbes);
+                        renderer.setReflectionProbesEnabled(savedProbeEnabled);
+                        renderer.setPlanarMirrors(savedMirrors);
+
                         renderer.beginScene(camera,W,H);auxiliary();originalDraw();
                         renderer.render(output);gpu.endPass();
                         readReflection(originalReflection);readAuxDepth(originalSpot,originalFar);
