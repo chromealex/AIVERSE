@@ -163,8 +163,13 @@ public:
         }
         // A failed attempt consumes a reservation too; do not retry an
         // unsupported timer/encoder or allocate repeatedly in the same frame.
-        if(instances.size()>16||!autoBudget_.reserve(frame,uint32_t(instances.size()),
-            asset.primitives[0].geometry.nodes.size(),pass.maxOutputClusters,limits))
+        const auto& geometry=asset.primitives[0].geometry;
+        // Allow for the verified-negative root precheck as well as the
+        // subsequent traversal. Source staging certifies disjoint trees.
+        const uint64_t nodes=geometry.nodes.size(),roots=geometry.roots.size();
+        if(instances.size()>16||nodes>UINT64_MAX-roots||
+           !autoBudget_.reserve(frame,uint32_t(instances.size()),nodes+roots,
+            pass.maxOutputClusters,limits))
             return AutoResult::BudgetDenied;
         return step(d,owner,key,model,asset,instances,pass,scene,sourceEpoch)?
             AutoResult::Scheduled:AutoResult::Refused;
