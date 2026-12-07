@@ -10,6 +10,7 @@
 #endif
 #include "engine/render/Prisma.h"
 #include "engine/render/SunShadowReceiverFeedback.h"
+#include "engine/render/CameraSunVsmFeedbackPool.h"
 #include "engine/render/SunShadowCasterPages.h"
 #include "engine/render/SunShadowActorSource.h"
 #include "engine/render/SunShadowRigidPose.h"
@@ -285,6 +286,46 @@ struct Fixture {
             }
             complete();
         }
+    }
+    void independentSecondaryFeedback(){
+        CameraSunVsmFeedbackPool pool;
+        AIVERSE_TEST_CHECK(pool.init(gpu));
+        const SunVsmAudience primary{1,3,1,UINT32_MAX,0},secondary{1,4,1,UINT32_MAX,0};
+        const SunVsmWorldBounds bounds{{-12,-4,-12},{12,8,12}};
+        SunVsmProjectionTracker tracker;
+        AIVERSE_TEST_CHECK(tracker.update(renderer.lighting.sunDir,bounds,111,primary));
+        const auto projection=tracker.projection();
+        bool ready=false;
+        for(int i=0;i<32&&!ready;++i){
+            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+            {
+                struct End {gfx::Device& d;~End(){d.endFrame();}} end{gpu};
+                const auto demand=pool.collect(projection);
+                if(!demand.views.empty()){
+                    AIVERSE_TEST_CHECK(demand.views.size()==1&&demand.views[0].sourceDevice==&gpu&&
+                        demand.views[0].projection.audience==secondary&&
+                        demand.views[0].capturedFence<gpu.gpuSubmissionFence());
+                    ready=true;
+                }
+                pool.beginReplay();renderer.beginScene(camera,W,H);
+                AIVERSE_TEST_CHECK(pool.attach(renderer,secondary,bounds,111));
+                AIVERSE_TEST_CHECK(!pool.attach(renderer,secondary,bounds,111));
+                renderer.drawMesh(floor,{}, {.7f,.7f,.7f,1},kDrawNoCastShadow);
+                ModelDraw fixed;fixed.model=model.get();fixed.persistentId=1;fixed.flags=kDrawStatic;
+                renderer.drawModel(fixed);
+                renderer.render(output,&prisma);
+                AIVERSE_TEST_CHECK(!renderer.sunVsmLightingStats().requested);
+                renderer.resolvePrisma();gpu.endPass();
+                AIVERSE_TEST_CHECK(gpu.gpuHealthy());
+            }
+            complete();
+        }
+        AIVERSE_TEST_CHECK(ready&&pool.ownerCount()==1);
+        pool.beginReplay();
+        AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+        AIVERSE_TEST_CHECK(pool.collect(projection).views.empty());
+        gpu.endFrame();complete();pool.shutdownAfterGpuIdle();
+        AIVERSE_TEST_CHECK(pool.ownerCount()==0);
     }
     void waterReceiver(){
         for(bool split:{false,true}){
@@ -2204,6 +2245,7 @@ struct Fixture {
         const auto recovered=settle(2);
         AIVERSE_TEST_CHECK(recovered.roster.complete&&recovered.sampleBindingReady);
         borrowedReceiver();
+        independentSecondaryFeedback();
         waterReceiver();
         splitCache();
         budgetPolicy(false);budgetPolicy(true);

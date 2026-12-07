@@ -84,6 +84,7 @@ namespace rt { struct RtDrawObject; class RtSceneTables; }
 class Renderer3D;
 class SunShadowReceiverFeedback;
 struct SunVsmSecondaryDemand;
+struct SunVsmWorldBounds;
 class VirtualShadowLightRegistry;
 class LocalShadowReceiverFeedback;
 class LocalVsmCasterPages;
@@ -791,6 +792,10 @@ public:
     // Optional bounded, immutable copy of host-collected secondary demand.
     // Set after primary caster request and before submitting geometry.
     bool setSunVsmSecondaryDemand(const SunVsmSecondaryDemand&);
+    // Independent, receiver-only producer owned by the camera host. Does
+    // not certify casters, borrow pages or alter the primary feedback owner.
+    bool requestSecondarySunVsmFeedback(std::shared_ptr<SunShadowReceiverFeedback>,
+        const SunVsmAudience&,const SunVsmWorldBounds&,uint64_t worldEpoch);
     const SunShadowReceiverFeedback* sunVsmReceiverFeedback() const { return sunVsmReceiverFeedback_.get(); }
     // Explicit primary-view local VSM discovery. Actual submitted opt-in
     // lights are registered automatically at render; conventional lighting
@@ -2982,6 +2987,11 @@ private:
 
     std::shared_ptr<SunShadowReceiverFeedback> sunVsmReceiverFeedback_;
     std::shared_ptr<const SunVsmSecondaryDemand> sunVsmSecondaryDemand_;
+    std::shared_ptr<SunShadowReceiverFeedback> sunVsmSecondaryFeedback_;
+    ShadowBoundsState sunVsmSecondaryFeedbackBounds_{};
+    SunVsmAudience sunVsmSecondaryFeedbackAudience_{};
+    uint64_t sunVsmSecondaryFeedbackEpoch_=0;
+    bool sunVsmSecondaryFeedbackPrepared_=false;
     std::shared_ptr<VirtualShadowLightRegistry> localVsmRegistry_;
     std::shared_ptr<LocalShadowReceiverFeedback> localVsmFeedback_;
     std::shared_ptr<LocalVsmCasterPages> localVsmCasterPages_;

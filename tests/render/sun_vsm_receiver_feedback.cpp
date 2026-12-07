@@ -30,6 +30,7 @@ void multiViewDemand(){
     auto third=second;third.projection.audience=d;third.requests={{p4,1},{p3,1}};
     SunVsmSecondaryDemand batch{{third,second}};
     SunVsmMultiViewStats stats;std::vector<SunVsmRequest> out,repeat;
+    AIVERSE_TEST_CHECK(second.sourceDevice==nullptr);
     AIVERSE_TEST_CHECK(sunVsmMergeViewDemand(p,f,primary,batch,11,out,stats,4));
     AIVERSE_TEST_CHECK(stats.acceptedViews==2&&stats.duplicateRequests==3&&stats.omittedRequests==1);
     AIVERSE_TEST_CHECK(out.size()==4&&out[0].page==p0&&out[1].page==p3&&out[2].page==p4&&out[3].page==p1);

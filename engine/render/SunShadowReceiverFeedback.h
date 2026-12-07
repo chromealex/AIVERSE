@@ -13,7 +13,7 @@
 
 namespace aiverse::render {
 struct SunVsmReceiverFeedbackStats {
-    uint64_t capturedFence=0,consumedFence=0;
+    uint64_t capturedFence=0,consumedFence=0,preparedFence=0;
     size_t receiverRequests=0,expandedRequests=0,staleRequests=0;
     size_t targetBytesEstimate=0,readbackBytesPerCapture=0;
     size_t duplicateRequests=0,omittedRequests=0;
@@ -129,6 +129,7 @@ struct SunVsmViewDemand {
     SunVsmFrame frame{};
     uint64_t capturedFence=0;
     std::vector<SunVsmRequest> requests;
+    const gfx::Device* sourceDevice=nullptr; // advisory identity, no ownership
 };
 struct SunVsmSecondaryDemand {
     std::vector<SunVsmViewDemand> views;
@@ -258,9 +259,21 @@ public:
     // toroidal addresses against the original frame, not the current window.
     bool prepare(float3 sun,const SunVsmWorldBounds& bounds,float3 focus,uint64_t epoch,SunVsmAudience audience={}) {
         const auto previousFrame=frame_;
-        frame_={};stats_.validFrame=false;
+        frame_={};stats_.validFrame=false;stats_.preparedFence=0;
         if(!ready_||!gpu_||!gpu_->gpuHealthy()){requests_.clear();return false;}
         if(tracker_.update(sun,bounds,epoch,audience))frame_=tracker_.projection().frameAt(focus);
+        if(frame_.valid())stats_.preparedFence=gpu_->gpuSubmissionFence();
+        return consumeFeedback(previousFrame);
+    }
+    // Poll a secondary producer at the next host frame boundary without
+    // changing the last actual camera projection or its prepared fence.
+    bool pollDemand(){
+        if(!ready_||!gpu_||!gpu_->gpuHealthy()||!frame_.valid())return false;
+        return consumeFeedback(frame_);
+    }
+    bool belongsTo(const gfx::Device& d)const{return gpu_==&d;}
+private:
+    bool consumeFeedback(const SunVsmFrame& previousFrame){
         const bool consumed=pass_.takeVisibleRegions(regions_,&stats_.decoder);
         if(consumed){
             consumedFrame_=capturedFrame_;
@@ -280,6 +293,7 @@ public:
         stats_.pending=pass_.pending();stats_.validFrame=frame_.valid();
         return frame_.valid();
     }
+public:
     // After the resolved scene pass closes, before PRISMA consumes depth.
     // Native source must be a stored single-sample depth texture. A
     // sample at or below 960x540 corresponds to one source pixel. Larger
@@ -320,7 +334,7 @@ public:
            !sunVsmFeedbackFresh(stats_.consumedFence,gpu_->gpuSubmissionFence())||
            !tracker_.projection().valid()||requests_.empty())return false;
         out.projection=tracker_.projection();out.frame=frame_;
-        out.capturedFence=stats_.consumedFence;out.requests=requests_;return true;
+        out.capturedFence=stats_.consumedFence;out.requests=requests_;out.sourceDevice=gpu_;return true;
     }
     const SunVsmProjection& projection()const{return tracker_.projection();}
     const SunVsmFrame& frame()const{return frame_;}

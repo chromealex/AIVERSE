@@ -4,6 +4,7 @@
 #pragma once
 #include "CameraRuntimeHost.h"
 #include "CameraVisualFrame.h"
+#include "CameraSunVsmFeedbackPool.h"
 #include <functional>
 #include <memory>
 #include <string>
@@ -13,6 +14,7 @@
 namespace aiverse::render {
 class CameraClientAdapter {
     CameraRuntimeHost host_;
+    CameraSunVsmFeedbackPool sunVsmFeedback_;
     bool loaded_=false;
     uint64_t frame_=0;
 public:
@@ -41,11 +43,13 @@ public:
         return true;
     }
     bool init(gfx::Device& device,Renderer3D& renderer) {
-        return loaded_ && host_.init(device,renderer);
+        if(!loaded_||!host_.init(device,renderer))return false;
+        return sunVsmFeedback_.init(device);
     }
     template<class SceneSubmit>
     CameraExecutionResult render(double seconds,float dt,SceneSubmit&& submit,
                                   Vec3 renderOrigin={}) {
+        sunVsmFeedback_.beginReplay();
         return host_.render(++frame_,seconds,dt,
                             std::forward<SceneSubmit>(submit),renderOrigin);
     }
@@ -86,6 +90,7 @@ public:
     CameraExecutionResult renderPrepared(const PreparedFrame& frame,
             CameraVisualFrameId id,float dt,SubmitFn&& submit,
             Vec3 renderOrigin={},AfterScene&& afterScene=nullptr,bool aoCoverageReady=false) {
+        sunVsmFeedback_.beginReplay();
         if(!loaded_ || !id.valid())return {};
         auto visual=makeCameraVisualFrame(frame,id,std::forward<SubmitFn>(submit));
         return host_.render(++frame_,id.seconds,dt,
@@ -115,6 +120,30 @@ public:
                 submit(prepared,camera,renderer);
             },renderOrigin,std::forward<AfterScene>(afterScene),aoCoverageReady);
     }
+    // Optional feedback-only replay, independent of caster equivalence.
+    // The host may also request certified borrowing in its submit callback,
+    // before draws. Feedback is useful even with conventional shadows.
+    template<class PreparedFrame,class SubmitFn,class AfterScene=std::nullptr_t>
+    CameraExecutionResult renderPreparedWithSunVsmFeedback(const PreparedFrame& frame,
+            CameraVisualFrameId id,float dt,const SunVsmAudience& primaryAudience,
+            const SunVsmWorldBounds& bounds,uint64_t worldEpoch,SubmitFn&& submit,
+            Vec3 renderOrigin={},AfterScene&& afterScene=nullptr,bool aoCoverageReady=false){
+        return renderPrepared(frame,id,dt,
+            [&](const PreparedFrame& prepared,const EcsCameraView& camera,Renderer3D& renderer){
+                SunVsmAudience audience=primaryAudience;
+                audience.view=camera.entity.packed();audience.layers=camera.visibilityMask;
+                if(primaryAudience.unrestricted()&&primaryAudience.sameAudience(audience)&&
+                   primaryAudience.view!=audience.view&&!camera.camera.obliqueClip)
+                    sunVsmFeedback_.attach(renderer,audience,bounds,worldEpoch);
+                submit(prepared,camera,renderer);
+            },renderOrigin,std::forward<AfterScene>(afterScene),aoCoverageReady);
+    }
+    // Call inside the next GPU frame, before the primary caster update.
+    SunVsmSecondaryDemand collectSunVsmSecondaryDemand(const SunVsmProjection& primary){
+        return sunVsmFeedback_.collect(primary);
+    }
+    size_t sunVsmFeedbackOwnerCount()const{return sunVsmFeedback_.ownerCount();}
+    void invalidateSunVsmFeedback(){sunVsmFeedback_.beginReplay();}
     // Owner-frame hook before any new scene/camera submissions.
     void collectRetiredTargets() {host_.collectRetiredTargets();}
     bool loaded()const{return loaded_;}
@@ -122,6 +151,7 @@ public:
     const CameraRuntimeHost& host()const{return host_;}
     void shutdownAfterGpuIdle() {
         host_.shutdownAfterGpuIdle();
+        sunVsmFeedback_.shutdownAfterGpuIdle();
         loaded_=false;frame_=0;
     }
 };

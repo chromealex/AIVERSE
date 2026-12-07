@@ -382,6 +382,8 @@ void Renderer3D::shutdown() {
     if(localVsmCasterPages_)localVsmCasterPages_->begin();
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};sunVsmAudience_={};sunVsmAudienceChanged_=false;
     sunVsmSecondaryDemand_.reset();
+    sunVsmSecondaryFeedback_.reset();sunVsmSecondaryFeedbackBounds_={};
+    sunVsmSecondaryFeedbackAudience_={};sunVsmSecondaryFeedbackEpoch_=0;sunVsmSecondaryFeedbackPrepared_=false;
     sunVsmBorrowRequested_=false;sunVsmBorrowed_.reset();sunVsmBorrowOwner_=sunVsmBorrowEpoch_=0;
     if(sunVsmCasterPages_){sunVsmCasterPages_->releaseAfterIdle();sunVsmCasterPages_.reset();}
     for(auto& pipe:sunVsmRigidModelPipes_){if(pipe.valid())dev_->destroyPipeline(pipe);pipe={};}
@@ -652,6 +654,8 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     if(localVsmCasterPages_)localVsmCasterPages_->begin();
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};sunVsmAudience_={};sunVsmAudienceChanged_=false;
     sunVsmSecondaryDemand_.reset();
+    sunVsmSecondaryFeedback_.reset();sunVsmSecondaryFeedbackBounds_={};
+    sunVsmSecondaryFeedbackAudience_={};sunVsmSecondaryFeedbackEpoch_=0;sunVsmSecondaryFeedbackPrepared_=false;
     sunVsmBorrowRequested_=false;sunVsmBorrowed_.reset();sunVsmBorrowOwner_=sunVsmBorrowEpoch_=0;
     sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;sunVsmSplitRequested_=false;sunVsmPageJobs_=kSunVsmMaxPageJobs;
     if(sunVsmCasterPages_)sunVsmCasterPages_->begin();
@@ -906,6 +910,8 @@ void Renderer3D::discardSceneSubmission() noexcept {
     if(localVsmCasterPages_)localVsmCasterPages_->suspend();
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};sunVsmAudience_={};sunVsmAudienceChanged_=false;
     sunVsmSecondaryDemand_.reset();
+    sunVsmSecondaryFeedback_.reset();sunVsmSecondaryFeedbackBounds_={};
+    sunVsmSecondaryFeedbackAudience_={};sunVsmSecondaryFeedbackEpoch_=0;sunVsmSecondaryFeedbackPrepared_=false;
     sunVsmBorrowRequested_=false;sunVsmBorrowed_.reset();sunVsmBorrowOwner_=sunVsmBorrowEpoch_=0;
     if(sunVsmCasterPages_)sunVsmCasterPages_->suspend();
     opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_={};
@@ -1109,10 +1115,23 @@ bool Renderer3D::setSunVsmSecondaryDemand(const SunVsmSecondaryDemand& demand){
        sunVsmAudienceChanged_||!sunVsmAudience_.unrestricted()||!sunVsmAudience_.audience||
        modelDrawInvocation_||!modelItems_.empty()||!items_.empty()||!customShadow_.empty()||
        !customOpaque_.empty()||modelSubmissionMainEncoded_||!demand.bounded())return false;
+    for(const auto& view:demand.views)if(view.sourceDevice!=dev_)return false;
     if(demand.views.empty()){sunVsmSecondaryDemand_.reset();return true;}
     try{sunVsmSecondaryDemand_=std::make_shared<const SunVsmSecondaryDemand>(demand);}
     catch(...){return false;}
     return true;
+}
+
+bool Renderer3D::requestSecondarySunVsmFeedback(std::shared_ptr<SunShadowReceiverFeedback> producer,
+        const SunVsmAudience& audience,const SunVsmWorldBounds& bounds,uint64_t epoch){
+    if(!dev_||!producer||!producer->ready()||!producer->belongsTo(*dev_)||
+       producer==sunVsmReceiverFeedback_||!epoch||!bounds.valid()||!audience.audience||
+       !audience.unrestricted()||audience.layers!=visibilityMask_||!geometryMainView_||
+       auxiliaryModelPass_||sunVsmCasterRequested_||sunVsmFeedbackEpoch_||
+       sunVsmSecondaryFeedback_||modelDrawInvocation_||!items_.empty()||!modelItems_.empty()||
+       !customShadow_.empty()||!customOpaque_.empty()||modelSubmissionMainEncoded_)return false;
+    sunVsmSecondaryFeedback_=std::move(producer);sunVsmSecondaryFeedbackBounds_={true,bounds.lo,bounds.hi};
+    sunVsmSecondaryFeedbackAudience_=audience;sunVsmSecondaryFeedbackEpoch_=epoch;return true;
 }
 
 bool Renderer3D::setSunVsmSourceBounds(float3 lo,float3 hi){
@@ -3342,6 +3361,7 @@ void Renderer3D::resolvePrisma() {
     if(dev_)checkGpuDevice(*dev_);
     if (!post_) {
         sceneDepthConsumer_={};resolvedDepthSource_={};
+        sunVsmSecondaryFeedback_.reset();sunVsmSecondaryFeedbackPrepared_=false;
         objectMotionStats_ = {};
         objectMotionStats_.reactiveCallbacksDropped =
             static_cast<uint32_t>(motionReactiveDraws_.size());
@@ -3363,6 +3383,13 @@ void Renderer3D::resolvePrisma() {
         sunVsmReceiverFeedback_->capture(resolvedDepthSource_,viewProj_,camPos_);
         section("post.motion");
     }
+    if(sunVsmSecondaryFeedbackPrepared_&&sunVsmSecondaryFeedback_&&resolvedDepthSource_.valid()&&
+       sunVsmSecondaryFeedbackAudience_.layers==visibilityMask_){
+        section("shadow.vsmSecondaryFeedback");
+        sunVsmSecondaryFeedback_->capture(resolvedDepthSource_,viewProj_,camPos_);
+        section("post.motion");
+    }
+    sunVsmSecondaryFeedback_.reset();sunVsmSecondaryFeedbackPrepared_=false;
     if(localVsmFeedbackPrepared_&&localVsmFeedback_&&resolvedDepthSource_.valid()){
         section("shadow.localVsmReceiverFeedback");
         localVsmFeedback_->capture(resolvedDepthSource_,viewProj_);
@@ -4212,6 +4239,15 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         const auto source=sunVsmSourceBounds_.set?sunVsmSourceBounds_:shadowBoundsState();
         sunVsmFeedbackPrepared_=sunVsmReceiverFeedback_->prepare(lighting.sunDir,
             {source.lo,source.hi},cam_.target,sunVsmFeedbackEpoch_,sunVsmAudience_);
+    }
+    sunVsmSecondaryFeedbackPrepared_=false;
+    if(sunVsmSecondaryFeedback_&&sunVsmSecondaryFeedbackEpoch_&&!sunVsmCasterRequested_&&
+       !sunVsmFeedbackEpoch_&&geometryMainView_&&!auxiliaryModelPass_&&
+       sunVsmSecondaryFeedbackAudience_.layers==visibilityMask_&&
+       post&&post->active()&&dev_->gpuHealthy()){
+        const auto& b=sunVsmSecondaryFeedbackBounds_;
+        sunVsmSecondaryFeedbackPrepared_=sunVsmSecondaryFeedback_->prepare(lighting.sunDir,
+            {b.lo,b.hi},cam_.target,sunVsmSecondaryFeedbackEpoch_,sunVsmSecondaryFeedbackAudience_);
     }
     const bool legacyGround=localVsmCasterRequested_&&!localVsmLumaSources_&&!localVsmSurfaceRequested_;
     const bool legacyVirtualDirectAllowed=!post||!post->active()||post->allowsLegacyLocalVsmDirect();
