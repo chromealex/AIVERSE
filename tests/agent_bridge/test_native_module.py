@@ -139,5 +139,40 @@ class CarryOverTests(unittest.TestCase):
             with self.assertRaises(carry_over.CarryError): carry_over.carry(p,"zz",bundle)
 
 
+    def test_project_relative_patch_paths_and_clean_index(self):
+        for nested in (False, True):
+            with self.subTest(nested=nested), tempfile.TemporaryDirectory() as tmp:
+                root = pathlib.Path(tmp)
+                p = root / "game with spaces" if nested else root
+                p.mkdir(exist_ok=True)
+                (p / "rules.json").write_text("{}\n")
+                if nested:
+                    (root / "rules.json").write_text("outside\n")
+                subprocess.run(["git", "init", "-q", "-b", "work"], cwd=root, check=True)
+                subprocess.run(["git", "add", "."], cwd=root, check=True)
+                subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t",
+                                "commit", "-qm", "base"], cwd=root, check=True)
+                bundle = native_module.bundle(native_module.generate(p, "pulse", [], None, LOGIC))
+                extra = native_module.bundle([("extra.txt", None, "extra\n")])
+                bad = dict(bundle, diff_base64=base64.b64encode(
+                    base64.b64decode(bundle["diff_base64"]) +
+                    base64.b64decode(extra["diff_base64"])).decode())
+                with self.assertRaisesRegex(carry_over.CarryError, "diff paths"):
+                    carry_over.carry(p, "4"*32, bad)
+                self.assertFalse((p / "extra.txt").exists())
+                if nested:
+                    (root / "rules.json").write_text("staged outside\n")
+                    subprocess.run(["git", "add", "rules.json"], cwd=root, check=True)
+                    with self.assertRaisesRegex(carry_over.CarryError, "uncommitted"):
+                        carry_over.carry(p, "4"*32, bundle)
+                    subprocess.run(["git", "checkout", "HEAD", "--", "rules.json"], cwd=root, check=True)
+                result = carry_over.carry(p, "4"*32, bundle)
+                self.assertEqual(result["status"], "applied")
+                self.assertTrue((p / "native/pulse/CMakeLists.txt").is_file())
+                if nested:
+                    self.assertEqual((root / "rules.json").read_text(), "outside\n")
+                    self.assertFalse((root / "native").exists())
+
+
 if __name__=="__main__":
     unittest.main()
