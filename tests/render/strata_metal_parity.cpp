@@ -447,6 +447,10 @@ struct Fixture {
         MetalIcbArgumentParams params{selection.capacity,8,binding.firstIndex,binding.indexCount,
             contract.originalFirstIndex,contract.originalIndexCount,uint32_t(contract.pooledBaseVertex),
             instances[0].instanceToken,contract.primitiveOrdinal,contract.expectedMaterial};
+        // Test-only wrong owner token: the GPU must replace even a valid
+        // selected frontier with the original primitive, never a partial draw.
+        const bool wrongToken=icbStep==3;
+        if(wrongToken)++params.token;
         if(!icbArguments.dispatch(dev,selection,params,icbCommands,icbStatus)){
             fail("Metal ICB argument conversion");return;
         }
@@ -455,14 +459,19 @@ struct Fixture {
         const bool overflow=icbStep==2;
         const uint32_t expected=icbStep==1?0u:2u;
         guarded.maxOutputClusters=params.commandCapacity;
-        const auto check=[this,reads,instances,pass,guarded,overflow,expected](){
+        const auto check=[this,reads,instances,pass,guarded,overflow,wrongToken,expected](){
             ++received;
             if(++reads->ready!=3)return;
-            if(reads->status!=uint32_t(overflow)||
+            auto commandOracle=reads->selection;
+            if(wrongToken){
+                commandOracle.status=GpuSelectionReadback::Status::Invalid;
+                commandOracle.counters.invalid=1;
+            }
+            if(reads->status!=uint32_t(overflow||wrongToken)||
                reads->selection.counters.produced!=expected||
                (overflow?reads->selection.status!=GpuSelectionReadback::Status::Overflow:
                 !compareGpuSelection(source,instances,pass,pooledIndexBase,reads->selection))||
-               !validateSpatialIndirectBytes(reads->bytes,reads->selection,guarded))
+               !validateSpatialIndirectBytes(reads->bytes,commandOracle,guarded))
                 fail("Metal ICB selection/command/fallback mismatch");
         };
         ++requested;
@@ -484,7 +493,7 @@ struct Fixture {
 
     void frame(gfx::Device& dev) {
         ++frameCount;
-        if (failed || (submitted && persistentStep==6 && ownedReuseSubmitted && verifiedStep==3 && icbStep==3 && received == requested)) {
+        if (failed || (submitted && persistentStep==6 && ownedReuseSubmitted && verifiedStep==3 && icbStep==4 && received == requested)) {
             platform::requestQuit();
             return;
         }
@@ -502,7 +511,7 @@ struct Fixture {
             }else if(persistentStep==6&&ownedReuseSubmitted&&verifiedStep<3&&
                 received==requested&&dev.gpuCompletedFence()>=spatialFence){
                 submitVerifiedCase(dev);
-            }else if(verifiedStep==3&&icbStep<3&&received==requested&&
+            }else if(verifiedStep==3&&icbStep<4&&received==requested&&
                 dev.gpuCompletedFence()>=spatialFence){
                 submitIcbArgumentCase(dev);
             }
@@ -572,7 +581,7 @@ int aiverseMain(int, char**) {
     callbacks.frame = [&](gfx::Device& dev, double) { fixture.frame(dev); };
     callbacks.shutdown = [&] { fixture.shutdown(); };
     platform::run(cfg, callbacks);
-    if (fixture.failed || fixture.requested != 38 || fixture.received != 38)
+    if (fixture.failed || fixture.requested != 41 || fixture.received != 41)
         return 1;
     return 0;
 }
