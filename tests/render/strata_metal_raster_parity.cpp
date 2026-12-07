@@ -47,6 +47,7 @@ struct Fixture {
     uint32_t firstIndex = 0;
     int frame = 0;
     bool failed = false;
+    bool verified = false;
     std::string failure;
     std::array<std::vector<uint8_t>,4> captures{};
     std::array<bool,4> received{};
@@ -325,6 +326,7 @@ struct Fixture {
         if(requireIcb)std::puts("[strata-raster] PASS: Metal ICB PBR selection and GPU-confirmed original fallback through Renderer3D");
         else std::puts("[strata-raster] PASS: sun shadow and main passes submitted through same renderer");
         std::puts("[strata-raster] PASS: exclusive one-ModelDraw-per-frame, no second GPU geometry pool");
+        verified=true;
     }
 
     void runFrame(gfx::Device& d) {
@@ -454,7 +456,7 @@ int aiverseMain(int,char**) {
     cb.frame=[&](gfx::Device& d,double) { fixture.runFrame(d); };
     cb.shutdown=[&] { fixture.shutdown(); };
     platform::run(cfg,cb);
-    if (fixture.failed) return 1;
+    if (fixture.failed || !fixture.verified) return 1;
     for (bool got : fixture.received) if (!got) return 1;
     return 0;
 }
