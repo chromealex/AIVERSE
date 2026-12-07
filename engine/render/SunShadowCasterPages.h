@@ -38,7 +38,7 @@ enum class SunVsmCasterRefusal : uint8_t {
 // a lossy pose hash. Texture content revision is separately host-certified.
 inline constexpr size_t kSunVsmMaxAnimationCasters=1024;
 struct SunVsmAnimationPacket {
-    bool skin=false,morph=false,baked=false,windRig=false;
+    bool skin=false,morph=false,baked=false,windRig=false,canopyWind=false;
     gfx::TextureHandle morphTexture{},bakedTexture{};
     std::array<gfx::TextureHandle,2> windTextures{};
     std::array<int,2> windHeights{};
@@ -48,7 +48,7 @@ struct SunVsmAnimationPacket {
     std::array<float,kMaxPaletteJoints> bakedPalette{};
     std::array<float,size_t(kMaxPaletteJoints)*12> joints{};
     std::array<float,2*kMaxMorphTargets+8> weights{};
-    auto key()const{return std::tie(skin,morph,baked,windRig,morphTexture.id,bakedTexture.id,
+    auto key()const{return std::tie(skin,morph,baked,windRig,canopyWind,morphTexture.id,bakedTexture.id,
         windTextures[0].id,windTextures[1].id,windHeights,windParameters,
         bakedJoints,bakedRows,bakedPaletteCount,bakedSample,bakedPalette,joints,weights);}
     bool valid()const{
@@ -57,11 +57,16 @@ struct SunVsmAnimationPacket {
         if(windRig){
             // Canonical packed WindRig + mask library (64 texels per row).
             // Owner certifies actual table contents, indices and bounds.
-            if(skin||morph||baked||!windTextures[0].valid()||!windTextures[1].valid()||
+            if(skin||morph||baked||canopyWind||!windTextures[0].valid()||!windTextures[1].valid()||
                windHeights[0]<1||windHeights[0]>4096||windHeights[1]<1||windHeights[1]>32||
                windParameters[3]<0||windParameters[3]>1)return false;
-        }else if(windTextures[0].valid()||windTextures[1].valid()||
-                 windHeights!=std::array<int,2>{}||windParameters!=std::array<float,4>{})return false;
+        }else{
+            if(windTextures[0].valid()||windTextures[1].valid()||windHeights!=std::array<int,2>{})return false;
+            if(canopyWind){
+                if(skin||morph||baked||std::abs(windParameters[0])>1||std::abs(windParameters[1])>1||
+                   std::abs(windParameters[2])>4096||windParameters[3]<0||windParameters[3]>1)return false;
+            }else if(windParameters!=std::array<float,4>{})return false;
+        }
         for(float v:bakedSample)if(!std::isfinite(v))return false;
         for(float v:bakedPalette)if(!std::isfinite(v))return false;
         if(baked){
@@ -158,7 +163,8 @@ struct SunVsmCasterDraw {
            baseVertex||strataLeaves.valid()||!animation->valid()))return false;
         // Dedicated pre-skin streams permit only palette animation, no second morph.
         if(vertexStreamRevision&&animation&&(!animation->skin||animation->morph||
-           animation->baked||animation->windRig||animationInstancedPipeline.valid()))return false;
+           animation->baked||animation->windRig||animation->canopyWind||animationInstancedPipeline.valid()))return false;
+        if(animation&&animation->canopyWind&&(!alphaEpoch||animationInstancedPipeline.valid()))return false;
         if(alphaEpoch){
             if(layout!=SunVsmCasterLayout::Model||!alphaBase.valid()||!alphaPipeline.valid()||
                (animation&&alphaPipeline!=animationPipeline))return false;

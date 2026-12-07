@@ -551,7 +551,7 @@ bool Renderer3D::bindLocalVsmSurfaceModel(bool combined){
 static bool sunVsmEquivalentCutout(const Material& mat){
     return mat.alpha==AlphaMode::Mask&&mat.shading==ShadingModel::Pbr&&
         !mat.transparent&&!mat.vertexColors&&!mat.coverageFringe&&
-        (!mat.shaderGraph||mat.shaderGraph==wind::windRigGraph())&&
+        (!mat.shaderGraph||mat.shaderGraph==wind::windRigGraph()||mat.shaderGraph==terraweave::canopyWindGraph())&&
         mat.team!=TeamMode::BaseAlpha&&mat.team!=TeamMode::VertexAlpha&&
         std::isfinite(mat.alphaCutoff)&&mat.alphaCutoff>=0&&mat.alphaCutoff<=1&&
         std::isfinite(mat.baseColor.w)&&mat.baseColor.w>=0&&mat.baseColor.w<=1;
@@ -744,9 +744,12 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         it.sunVsmCertifiedShaderPose&&(!it.vertexOverride.valid()||
             (vsmStream&&skinned&&!baked&&!morph));
     const bool vsmWind=(sunVsmReceiver||localSurfaceReceiver)&&
-        it.sunVsmCertifiedWind&&selectedGraph==wind::windRigGraph()&&
+        it.sunVsmCertifiedWind&&
+        ((selectedGraph==wind::windRigGraph()&&sampling.graphSlot==13)||
+         (selectedGraph==terraweave::canopyWindGraph()&&it.mat->shaderGraph==selectedGraph)||
+         (!selectedGraph&&!it.mat->shaderGraph))&&
         !dynamicGi&&!availableVirtual&&!environment&&!skinned&&!baked&&!morph&&
-        !it.vertexOverride.valid()&&sampling.graphSlot==13;
+        !it.vertexOverride.valid();
     const bool vsmGeometry=(it.rigid&&!it.vertexOverride.valid())||vsmStream||vsmShaderPose||vsmWind;
     const bool vsmMask=mask&&sunVsmAlphaEpoch_&&(vsmStream||vsmShaderPose||vsmWind)&&
         sunVsmEquivalentCutout(*it.mat)&&(!instanced||vsmWind||(vsmShaderPose&&baked&&!morph));
@@ -1678,6 +1681,17 @@ static bool sunVsmCertifiedShaderAnimation(const ModelDraw& d,bool windRig=false
         (!d.nodeWorld||d.nodeWorld->size()==model->nodes.size())&&
         (!d.pose||d.pose->size()==model->nodes.size());
 }
+// The finite impostor owner has checked the exact retained alpha upload.
+// Keep this route narrow and distinct from arbitrary vertex graphs.
+static bool sunVsmCertifiedImpostor(const ModelDraw& d){
+    return d.sunVsmImpostorCaster&&sunVsmCertifiedShaderAnimation(d,true)&&
+        !d.hostSelectedRigidLod&&d.lodLevel<=0&&!d.nodeWorld&&!d.pose&&!d.nodeMask&&
+        !d.nodeMaterial&&d.variant<0&&d.model->nodes.size()==1&&
+        d.model->bindWorld.size()==1&&d.model->meshes.size()==1&&
+        d.model->nodes[0].mesh==0&&d.model->nodes[0].skin<0&&
+        d.model->skins.empty()&&d.model->meshes[0].lods.empty()&&
+        d.model->meshes[0].primitives.size()==2&&canonicalCanopyParamsValid(d.vertexParameters);
+}
 void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSource* portable) {
 #if !defined(AIVERSE_STRATA_STAGING_ENABLED)
     (void)portable;
@@ -1696,7 +1710,9 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
     const bool certifiedAnimation=sunVsmCertifiedShaderAnimation(d,false,certifiedStream);
     const bool certifiedWind=sunVsmCertifiedShaderAnimation(d,true)&&
         windDebugView_==wind::WindDebugView::Off;
+    const bool impostor=certifiedWind&&sunVsmCertifiedImpostor(d)&&!portable;
     const bool windHostLod=certifiedWind&&d.hostSelectedRigidLod&&!portable;
+    if(d.sunVsmImpostorCaster&&!impostor){roster.refuse(SunVsmCasterRefusal::UnsupportedGeometry);return;}
     float4 bakedRows{};
     if(d.baked&&(!certifiedAnimation||!m||!sunVsmBakedRows(*m,*d.baked,bakedRows))){
         roster.refuse(SunVsmCasterRefusal::UnsupportedGeometry);return;
@@ -1767,9 +1783,12 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
             const auto& mat=mats[size_t(material)];
             if(!mat.castShadow||mat.transparent||alphaBlended(mat.alpha))continue;
             const bool masked=mat.alpha==AlphaMode::Mask;
-            const bool windCaster=mat.shaderGraph==wind::windRigGraph();
+            const bool packedWind=mat.shaderGraph==wind::windRigGraph();
+            const bool canopyCaster=impostor&&mat.shaderGraph==terraweave::canopyWindGraph();
+            const bool windCaster=packedWind||canopyCaster;
             if((mat.alpha!=AlphaMode::Opaque&&(!masked||!sunVsmAlphaEpoch_))||
-               (mat.shaderGraph&&!windCaster)||(windHostLod&&!windCaster)||
+               (impostor&&(!masked||!sunVsmEquivalentCutout(mat)||packedWind))||
+               (mat.shaderGraph&&!windCaster)||(windHostLod&&!packedWind)||
                (mat.macroParticleMix.material>=0&&mat.macroParticleMix.fraction>0)){
                 roster.refuse(SunVsmCasterRefusal::UnsupportedMaterial);return;
             }
@@ -1780,7 +1799,7 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
                (predeformed&&(windCaster||(skin&&!certifiedAnimation)))||
                (!predeformed&&mesh.deformable&&!shaderAnimation)||
                (windCaster&&(!certifiedWind||skin||prim.morphTargets||mat.vertexColors||
-                    mat.shading!=ShadingModel::Pbr||dev_->maxFragmentTextureSlots()<15))||
+                    mat.shading!=ShadingModel::Pbr||(packedWind&&dev_->maxFragmentTextureSlots()<15)))||
                (shaderAnimation&&((windCaster?!certifiedWind:!certifiedAnimation)||portable))||
                ((predeformed||shaderAnimation)&&masked&&!sunVsmEquivalentCutout(mat))){
 
@@ -1814,7 +1833,11 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
                 try{packet=std::make_shared<SunVsmAnimationPacket>();}catch(...){
                     roster.refuse(SunVsmCasterRefusal::Capacity);return;
                 }
-                if(windCaster){
+                if(canopyCaster){
+                    packet->canopyWind=true;
+                    packet->windParameters={d.vertexParameters.x,d.vertexParameters.y,
+                        d.vertexParameters.z,d.vertexParameters.w};
+                }else if(packedWind){
                     packet->windRig=true;
                     packet->windParameters={d.vertexParameters.x,d.vertexParameters.y,
                         d.vertexParameters.z,d.vertexParameters.w};
@@ -1916,10 +1939,10 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
                 // No retained Model/Material pointer in either roster snapshot.
                 const auto base=resolvedMaterialTexture(*m,mat,&Material::baseTex);
                 const auto coverage=resolvedMaterialAlphaCoverage(*m,mat);
-                const auto sampling=modelSamplingPlan(dev_->maxFragmentTextureSlots(),windCaster?2:0,windCaster,false,
+                const auto sampling=modelSamplingPlan(dev_->maxFragmentTextureSlots(),packedWind?2:0,windCaster,false,
                     false,false,coverage.valid(),false);
                 if((windCaster&&!sampling.graph)||
-                   modelUsedTextureSlots(sampling,windCaster?2:0,true,false,false)>dev_->maxFragmentTextureSlots()){
+                   modelUsedTextureSlots(sampling,packedWind?2:0,true,false,false)>dev_->maxFragmentTextureSlots()){
                     roster.refuse(SunVsmCasterRefusal::UnsupportedMaterial);return;
                 }
                 record.alphaEpoch=sunVsmAlphaEpoch_;
@@ -2012,6 +2035,7 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
         sunVsmCertifiedPredeformed(*dev_,d);
     const bool certifiedVsmWind=sunVsmCasterCollecting_&&
         windDebugView_==wind::WindDebugView::Off&&sunVsmCertifiedShaderAnimation(d,true);
+    const bool certifiedVsmImpostor=certifiedVsmWind&&sunVsmCertifiedImpostor(d);
     const bool certifiedVsmAnimation=sunVsmCasterCollecting_&&
         (sunVsmCertifiedShaderAnimation(d,false,certifiedVsmStream)||certifiedVsmWind);
     // Same admitted source for ray tracing, before camera/shadow culling.
@@ -2813,7 +2837,9 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
                it.morph<0 && it.gi!=1 && it.mat->shaderGraph)
                 it.anim=d.vertexParameters;
             const int certifiedWindMesh=hostRigidLod?hostRigidLodMesh(*m,node,d.lodLevel):node.mesh;
-            it.sunVsmCertifiedWind=certifiedVsmWind&&it.mat->shaderGraph==wind::windRigGraph()&&
+            it.sunVsmCertifiedWind=certifiedVsmWind&&
+                (it.mat->shaderGraph==wind::windRigGraph()||
+                 (certifiedVsmImpostor&&(!it.mat->shaderGraph||it.mat->shaderGraph==terraweave::canopyWindGraph())))&&
                 it.joints<0&&!it.baked&&it.morph<0&&!it.gi&&!customVertexStream&&
                 meshIndex==certifiedWindMesh&&materialRole==0&&shadowRole==0;
             it.shadowRole = shadowRole;

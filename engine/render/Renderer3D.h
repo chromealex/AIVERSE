@@ -545,6 +545,9 @@ struct ModelDraw {
     // Unskinned primitives in a mixed model retain the stream local offset.
     uint64_t sunVsmAnimationRevision=0;
     float3 sunVsmAnimationBoundsMin{},sunVsmAnimationBoundsMax{};
+    // Explicit owner-issued finite alpha impostor certificate, including
+    // exact current camera-facing world/UV and optional canonical canopy.
+    bool sunVsmImpostorCaster=false;
 };
 
 enum DrawFlags : uint32_t {

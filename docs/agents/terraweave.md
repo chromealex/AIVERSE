@@ -466,3 +466,7 @@ ArborForestAdapter::submitSunVsmFinite explicitly accepts a complete finite auth
 ### VSM integration — Stage 44.5f2 (lighting integration branch)
 
 Finite merged WindRig Flora now admits High/Medium/Low in the same complete authored list. Each selected original indexed mesh has its own upload-qualified bounds; exact hostSelectedRigidLod is shared by ordinary raster and VSM. No independent shadow LOD or camera-driven replacement in the certified route. Impostors and streamed/thinned lists remain conventional; CPU/native tests NOT RUN.
+
+### VSM integration — Stage 44.5f3 (lighting integration branch)
+
+Finite merged Flora admits authored impostors when configureLumaImpostorCasters(true) was used before prototype construction (same alpha visibility owner, not a second atlas). Fresh dedicated upload and exact retained alpha receipt required. The actual camera-facing card, selected azimuth material, rigid bark and optional canonical canopy graph are captured once, with conservative local bounds. Impostor shadows are representation-exact, not true 3D silhouettes; streamed/thinned sources remain conventional. Native/CPU tests NOT RUN.

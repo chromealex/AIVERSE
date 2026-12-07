@@ -12,6 +12,7 @@
 #include "engine/render/TerraWeaveVertexWind.h"
 #include "engine/render/TerraWeaveArborWind.h"
 #include "engine/render/SunShadowWindPose.h"
+#include "engine/render/SunShadowImpostorSource.h"
 #include "engine/world/TerraWeaveWindField.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/world/TerraWeaveFlora.h"
@@ -310,6 +311,7 @@ public:
     bool uploadModels(gfx::Device& device) {
         uploadStarted_=true;
         const bool proveWind=hierarchicalWind_&&retainLumaCasterGeometry_&&treeGeometry()==ArborTreeGeometry::Merged;
+        const bool proveImpostor=proveWind&&lumaImpostorCasters_;
         std::set<const render::Model*> freshlyUploaded;
         const auto upload = [&](auto& registry) {
             for (auto& [id, model] : registry) {
@@ -336,11 +338,19 @@ public:
                     sunVsmWindSources_.emplace(id,std::move(*proof));
             }
         }
+        if(proveImpostor)for(const auto& [id,model]:billboards_){
+            const auto old=sunVsmImpostorSources_.find(id);
+            if(old!=sunVsmImpostorSources_.end()&&old->second.current(device,*model))continue;
+            sunVsmImpostorSources_.erase(id);
+            if(!freshlyUploaded.contains(model.get()))continue;
+            if(auto proof=render::prepareSunVsmImpostorSource(device,*model))
+                sunVsmImpostorSources_.emplace(id,std::move(*proof));
+        }
         return true;
     }
 
     void releaseModels(gfx::Device& device) {
-        sunVsmWindSources_.clear();
+        sunVsmWindSources_.clear();sunVsmImpostorSources_.clear();
         for (auto& [id, model] : models_) {
             (void)id;
             render::releaseModel(device, *model);
@@ -591,7 +601,7 @@ public:
     }
 
     // Explicit finite authored placement owner. The caller guarantees that
-    // these authored High/Medium/Low batches contain EVERY forest caster in the certified world
+    // these authored mesh/impostor batches contain EVERY forest caster in the certified world
     // domain (not buildFloraBatches' camera-thinned streaming snapshot).
     // Only the retained, merged, canonical WindRig route is admitted here.
     // Request VSM and a stable full-scene envelope/alpha epoch first.
@@ -613,16 +623,24 @@ public:
         size_t count=0;
         std::set<std::pair<uint32_t,uint64_t>> ids;
         std::map<const render::Model*,const render::SunVsmPackedWindSource*> proofs;
+        std::map<const render::Model*,const render::SunVsmImpostorSource*> impostorProofs;
         for(const auto& batch:batches){
-            if((batch.lod!=TreeLOD::High&&batch.lod!=TreeLOD::Medium&&batch.lod!=TreeLOD::Low)||
+            if((batch.lod!=TreeLOD::High&&batch.lod!=TreeLOD::Medium&&batch.lod!=TreeLOD::Low&&batch.lod!=TreeLOD::Impostor)||
                batch.instances.size()>512-count)return fallback();
             if(const auto habit=rootProfiles_.find(batch.speciesId);
                habit!=rootProfiles_.end()&&habit->second.habit==PlantHabit::Grass)return fallback();
             if(!batch.instances.empty()){
-                const auto proof=sunVsmWindSources_.find(batch.speciesId);
-                const auto* model=prototype(batch.speciesId);
-                if(!model||proof==sunVsmWindSources_.end()||!proof->second.current(device,*model))return fallback();
-                proofs.emplace(model,&proof->second);
+                if(batch.lod==TreeLOD::Impostor){
+                    const auto proof=sunVsmImpostorSources_.find(batch.speciesId);
+                    const auto* model=billboardPrototype(batch.speciesId);
+                    if(!model||proof==sunVsmImpostorSources_.end()||!proof->second.current(device,*model))return fallback();
+                    impostorProofs.emplace(model,&proof->second);
+                }else{
+                    const auto proof=sunVsmWindSources_.find(batch.speciesId);
+                    const auto* model=prototype(batch.speciesId);
+                    if(!model||proof==sunVsmWindSources_.end()||!proof->second.current(device,*model))return fallback();
+                    proofs.emplace(model,&proof->second);
+                }
             }
             for(const auto& v:batch.instances)
                 if(!v.key||!ids.emplace(v.speciesId,v.key).second)return fallback();
@@ -638,7 +656,33 @@ public:
             original.push_back(d);
             if(!valid)return;
             if(!d.model||!d.persistentId||!persistent.insert(d.persistentId).second||
-               d.nodeWorld||d.vertexOverride.valid()||d.lodLevel<0||d.lodLevel>2){valid=false;return;}
+               d.nodeWorld||d.vertexOverride.valid()){valid=false;return;}
+            if(const auto card=impostorProofs.find(d.model);card!=impostorProofs.end()){
+                const auto* proof=card->second;
+                if(!d.materials||d.materials->size()!=2||d.lodLevel>0||d.hostSelectedRigidLod||
+                   animationCasters>1022||!proof->material(*d.model,(*d.materials)[0],false)||
+                   !proof->material(*d.model,(*d.materials)[1],true)||
+                   !render::modelCpuFiniteAffine(d.world)){valid=false;return;}
+                animationCasters+=2;
+                render::ModelDraw out=d;
+                // Preserve Flora's actual camera-facing transform and UV
+                // override; never turn the card toward the shadow camera.
+                // The bark stays rigid. The foliage uses the existing
+                // texture-free canopy graph (zero inputs when calm).
+                if(!out.useVertexParameters)out.vertexParameters={0,0,0,0};
+                out.useVertexParameters=true;
+                render::SunVsmWorldBounds bounds;
+                if(!render::sunVsmCanopyBounds(proof->local,out.vertexParameters,bounds)){
+                    valid=false;return;
+                }
+                out.flags&=~uint32_t(render::kDrawStatic);
+                out.sunVsmStaticCaster=false;out.sunVsmImpostorCaster=true;
+                out.sunVsmSourceGeneration=proof->generation;
+                out.sunVsmAnimationRevision=proof->generation;
+                out.sunVsmAnimationBoundsMin=bounds.lo;out.sunVsmAnimationBoundsMax=bounds.hi;
+                certified.push_back(std::move(out));return;
+            }
+            if(d.lodLevel<0||d.lodLevel>2){valid=false;return;}
             // Match the exact owning prototype and current immutable upload.
             const auto found=proofs.find(d.model);
             if(found==proofs.end()){valid=false;return;}
@@ -878,6 +922,7 @@ private:
     std::map<uint32_t,std::vector<render::Material>> seasonalNearMaterials_;
     std::map<uint32_t,std::vector<std::vector<render::Material>>> seasonalBillboardMaterials_;
     std::map<uint32_t,render::SunVsmPackedWindSource> sunVsmWindSources_;
+    std::map<uint32_t,render::SunVsmImpostorSource> sunVsmImpostorSources_;
     std::map<uint32_t, std::unique_ptr<render::Model>> models_;
     std::map<uint32_t, std::unique_ptr<render::Model>> billboards_;
     // Lifetime of these vectors covers all queued ModelDraws until render().

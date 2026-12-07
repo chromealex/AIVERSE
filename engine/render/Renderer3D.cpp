@@ -1402,8 +1402,9 @@ void Renderer3D::renderSunVsmCasterPages() {
                 const std::array<float,40> material{};
                 const auto& a=*record.animation;
                 if(a.baked)std::copy(a.bakedSample.begin(),a.bakedSample.end(),instance.begin()+28);
-                if(a.windRig){
+                if(a.windRig||a.canopyWind)
                     std::copy(a.windParameters.begin(),a.windParameters.end(),instance.begin()+28);
+                if(a.windRig){
                     dev_->setTexture(13,a.windTextures[0]);dev_->setTexture(14,a.windTextures[1]);
                 }
                 dev_->setUniforms(0,instance.data(),sizeof instance);

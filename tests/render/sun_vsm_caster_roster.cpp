@@ -2,6 +2,7 @@
 #include "engine/render/VirtualShadowLocalCasterPages.h"
 #include "engine/render/SunShadowRigidPose.h"
 #include "engine/render/SunShadowWindPose.h"
+#include "engine/render/SunShadowImpostorSource.h"
 #include "engine/render/SunShadowStrataLeaves.h"
 #include "tests/AlwaysCheck.h"
 #include <cstdio>
@@ -35,6 +36,23 @@ void packedWindBounds(){
     AIVERSE_TEST_CHECK(proof.bounds(0,2,{0,0,0,0},high)&&proof.bounds(2,7,{0,0,0,0},low)&&high.hi.y>low.hi.y);
     AIVERSE_TEST_CHECK(!proof.bounds(2,4,{0,0,0,0},low)&&!proof.bounds(3,7,{0,0,0,0},low)&&
         !proof.bounds(-1,2,{0,0,0,0},low));
+}
+void canopyImpostorBounds(){
+    SunVsmWorldBounds local{{-1,0,0},{1,3,.02f}},moved;
+    AIVERSE_TEST_CHECK(sunVsmCanopyBounds(local,{.5f,-.2f,1,1},moved)&&
+        moved.lo.x<=-1.625f&&moved.hi.z>=.27f&&moved.hi.y>=3.f);
+    AIVERSE_TEST_CHECK(!sunVsmCanopyBounds(local,{2,0,0,0},moved));
+    SunVsmAnimationPacket packet;packet.canopyWind=true;packet.windParameters={.2f,0,1,.5f};
+    AIVERSE_TEST_CHECK(packet.valid());
+    packet.windTextures[0]={1};AIVERSE_TEST_CHECK(!packet.valid());packet.windTextures[0]={};
+    packet.skin=true;AIVERSE_TEST_CHECK(!packet.valid());packet.skin=false;
+    auto card=record(42,0,false);card.layout=SunVsmCasterLayout::Model;
+    card.sourceGeneration=1;card.animationRevision=1;card.animationPipeline={3};
+    card.animation=std::make_shared<SunVsmAnimationPacket>(packet);
+    AIVERSE_TEST_CHECK(!card.valid()); // no alpha certificate
+    card.alphaEpoch=1;card.alphaBase={4};card.alphaPipeline={3};
+    AIVERSE_TEST_CHECK(card.valid()&&!sunVsmBatchableAnimation(card));
+    card.animationInstancedPipeline={5};AIVERSE_TEST_CHECK(!card.valid());
 }
 void rigidPoseBounds(){
     Model m;
@@ -467,6 +485,7 @@ void run(){
     strataPageLeaves();
     rigidPoseBounds();
     packedWindBounds();
+    canopyImpostorBounds();
     streamedCoverage();
     AIVERSE_TEST_CHECK(sunVsmSplitStaticBudget(32,false,0,9,false,true)==16);
     AIVERSE_TEST_CHECK(sunVsmSplitStaticBudget(32,true,0,9,false,true)==8);
