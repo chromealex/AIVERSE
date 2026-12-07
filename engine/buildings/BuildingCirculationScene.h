@@ -282,7 +282,21 @@ public:
                 auto stageBoxes=[&](){
                     riderBoxes.clear();
                     const auto delta=preview.snapshot().platformYmm-lift.snapshot().platformYmm;
-                    return !passengerBoxStage_||passengerBoxStage_(spatial,host_.riderBindings(),delta,riderBoxes);
+                    if(!passengerBoxStage_)return true;
+                    if(!passengerBoxStage_(spatial,host_.riderBindings(),delta,riderBoxes)||
+                       !authored_->validatePassengerBoxes(riderBoxes))return false;
+                    std::set<uint64_t> groups;
+                    const auto dy=Fixed::fromRatio(delta,1000);
+                    for(const auto& update:riderBoxes){
+                        if(!host_.riderBindings().contains(update.rigidGroup))return false;
+                        const auto& old=spatial.colliders().at(update.id).bounds;
+                        if(update.bounds.min.x!=old.min.x||update.bounds.max.x!=old.max.x||
+                           update.bounds.min.z!=old.min.z||update.bounds.max.z!=old.max.z||
+                           update.bounds.min.y!=old.min.y+dy||update.bounds.max.y!=old.max.y+dy)
+                            return false;
+                        groups.insert(update.rigidGroup);
+                    }
+                    return groups.size()==host_.riderBindings().size();
                 };
                 if(!stageBoxes())return fail("Authored passenger physics staging failed");
                 auto checked=authored_->preflight(preview,riderBoxes);
