@@ -210,9 +210,11 @@ public:
         }
         if(refreshRequested_)return false;
 #if defined(AIVERSE_BRIDGE_ORIGIN)
-        bridge_.update(key_,authority_.tick());
-        processPatchAction();
-        if(e2e_.on)e2eStep();
+        if(clipIndex_<0){
+            bridge_.update(key_,authority_.tick());
+            processPatchAction();
+            if(e2e_.on)e2eStep();
+        }else bridge_.update({},{});
         if(refreshRequested_)return false;
 #endif
         pollRefresh(dev);
@@ -286,9 +288,14 @@ public:
         if (dev.waitIdle()) {
             if (texture_.valid()) dev.destroyTexture(texture_);
             if (previewTexture_.valid()) dev.destroyTexture(previewTexture_);
+            if (liveTexture_.valid()) dev.destroyTexture(liveTexture_);
             if (layerCreated_) layer_.shutdown();
         }
-        texture_={};previewTexture_={};refreshShot_.reset();initialized_=false;layerCreated_=false;
+        texture_={};previewTexture_={};liveTexture_={};refreshShot_.reset();
+        clipShot_.reset();clip_.clear();clipOn_=false;clipClearPending_=false;
+        clipIndex_=-1;clipSelect_.reset();clipPerf_={};
+        std::vector<std::uint8_t>().swap(original_);std::vector<std::uint8_t>().swap(liveOriginal_);
+        initialized_=false;layerCreated_=false;
     }
 
 private:
@@ -513,7 +520,7 @@ private:
         else bridge_.finishProposal(id,status,st=="rejected"?std::string():previewOption());   // Stage 36 option
     }
     bool makeLocalProposal(std::string target,const std::string& payload,std::string summary) {
-        if(!tick_||payload.empty())return false;
+        if(clipIndex_>=0||!tick_||payload.empty())return false;
         auto proposal=livepatch::createLocalProposal(bridge_.scope(epoch_),0,*tick_,
             livepatch::Kind::Object,std::move(target),payload,std::move(summary));
         if(!proposal)return false;
@@ -729,7 +736,7 @@ private:
             else *text+="\nPRISMA execution report unavailable for this frame.\n";
         }
 #if defined(AIVERSE_BRIDGE_ORIGIN)
-        if(text&&authority_.materialContext) {
+        if(text&&clipIndex_<0&&authority_.materialContext) {
             *text+=authority_.materialContext(a,sceneContext_?&*sceneContext_:nullptr);
             *text+="\nSupported live correction: Material; target material:TYPE:CHOICE:INDEX; payload UTF-8 JSON with exact publication/version strings, baseColor (linear RGB), roughness and metallic in [0,1]. Shared appearance, not a per-entity edit.\n";
             *text+="Supported texture correction: Texture; same material target; payload {publication,version,graph}. Texture Graph v1, size <=512, <=32 procedural nodes, outputs color, normal, metallicRoughness, ao, emissive. No external files or custom kernels. CPU/GPU Auto; supported procedural graphs can use CPU generation when resident GPU compute is unavailable.\n";
@@ -748,7 +755,7 @@ private:
 #endif
         // Scrub developer-listed terms, absolute local paths and e-mail
         // addresses from every exported text (copy, bundle, bridge).
-        if(text&&perf_&&perf_->serial==key_.serial)*text+=markup::perfReport(*perf_);
+        if(text&&clipIndex_<0&&perf_&&perf_->serial==key_.serial)*text+=markup::perfReport(*perf_);
         if(text&&clipIndex_>=0)*text+="\nClip frame: earlier presented frame (downscaled); not the paused simulation state.\n";
         if(text)*text=markup::scrubText(*text,redactions_.terms());
         return text;
@@ -830,13 +837,22 @@ private:
     void selectClipFrame(gfx::Device& dev,int i) {
         if(i==clipIndex_)return;
 #if defined(AIVERSE_BRIDGE_ORIGIN)
-        if(patchSession_.phase()!=livepatch::Phase::Idle){status_="Resolve the LivePatch preview first.";return;}
+        if(patchSession_.phase()!=livepatch::Phase::Idle||patchSessionOpen_||
+           patchAction_!=PatchAction::None||localProposal_||bridge_.busy()||
+           bridge_.receiptPending()||bridge_.proposalReady()||!bridge_.lastFeedback().empty()){
+            status_="Close this live feedback session before browsing clip frames.";return;
+        }
 #endif
         if(refreshShot_||refreshRequested_||session_.activeStroke()||redactStart_)return;
         const auto* f=i>=0?clip_.at(std::size_t(i)):nullptr;
         if(i>=0&&!f)return;
         if(!dev.waitForResourceIdle()){status_="GPU retirement unavailable; clip frame not shown.";return;}
         applyDrawing(drawing_.clear());
+        // A new image needs its own review and pixel masks, even when
+        // switching back to the original live frame. Keep text scrub terms.
+        redactions_.clearRects();redactStart_.reset();redactEnd_.reset();
+        comment_.fill(0);includeRepro_=false;showPreview_=false;previewKey_={};
+        if(previewTexture_.valid()){dev.destroyTexture(previewTexture_);previewTexture_={};}
         if(clipIndex_<0) { // keep the live paused frame to return to it
             liveKey_=key_;liveOriginal_=original_;liveTick_=tick_;liveTexture_=texture_;texture_={};
         } else if(texture_.valid()) {dev.destroyTexture(texture_);texture_={};}
@@ -1172,7 +1188,7 @@ private:
     }
     // Explicit user consent to upload both images and the technical task; no automatic upload on drawing.
     bool sendToAgent() {
-        if(bridge_.busy()||patchUsed_||!patchSession_.resumeAllowed())return false;
+        if(clipIndex_>=0||bridge_.busy()||patchUsed_||!patchSession_.resumeAllowed())return false;
         auto a=session_.snapshot(key_);
         std::vector<std::uint8_t> clean,marked;
         if(!a||!tick_||authority_.tick()!=tick_) {status_="Complete a mark and a comment on this paused frame first.";return false;}
@@ -1384,7 +1400,8 @@ private:
         if(scrubActive){active=true;textMin=scrubMin;textMax=scrubMax;}
         session_.setComment(key_,comment_.data());
 #if defined(AIVERSE_BRIDGE_ORIGIN)
-        drawBridge(active,textMin,textMax);
+        if(clipIndex_<0)drawBridge(active,textMin,textMax);
+        else ImGui::TextUnformatted("Historical clip: local copy/save only; return to live frame for Agent Bridge and edits.");
 #endif
         if (platform::isTouchDevice() && active!=textInput_) {
             if (active) platform::startTextInput({textMin.x,textMin.y,textMax.x-textMin.x,textMax.y-textMin.y});
@@ -1393,7 +1410,7 @@ private:
         }
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         // With a paired bridge "Send to Agent" (above) is the primary action; manual copy/save move here.
-        const bool more=!bridge_.paired()||ImGui::CollapsingHeader("More (copy text / image, save bundle)");
+        const bool more=clipIndex_>=0||!bridge_.paired()||ImGui::CollapsingHeader("More (copy text / image, save bundle)");
 #else
         const bool more=true;
 #endif
