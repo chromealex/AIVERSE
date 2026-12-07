@@ -5,11 +5,13 @@ set -euo pipefail
 bash -n "${BASH_SOURCE[0]}"
 automated_only=0
 with_release=0
+with_mcp=0
 for arg in "$@"; do
     case "$arg" in
         --automated-only) automated_only=1 ;;
         --with-release) with_release=1 ;;
-        *) echo 'Usage: markup-stage12-mac.sh [--automated-only] [--with-release]' >&2; exit 2 ;;
+        --with-mcp) with_mcp=1 ;;
+        *) echo 'Usage: markup-stage12-mac.sh [--automated-only] [--with-release] [--with-mcp]' >&2; exit 2 ;;
     esac
 done
 [[ "$(uname -s)" == Darwin ]] || { echo 'MARKUP native acceptance requires macOS and Metal.' >&2; exit 2; }
@@ -90,6 +92,25 @@ if any(n not in cases or cases[n].get('status') in ('notrun','disabled','skipped
     raise SystemExit('Required Release fixtures missing, skipped or failed')
 print('Release client compiled; three portable Release fixtures passed (not runtime acceptance).')
 PY
+fi
+if [[ "$with_mcp" == 1 ]]; then
+    # Workspace registry and bundled executable are independent of Agent Bridge.
+    ctest --test-dir "$build" -C Debug --output-on-failure --no-tests=error \
+        --output-junit "$report_dir/markup-mcp.xml" -R '^studio_(mcp_registry|standalone_bundle)$'
+    python3 - "$report_dir/markup-mcp.xml" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+cases = {c.attrib['name']: c for c in ET.parse(sys.argv[1]).getroot().iter('testcase')}
+required = {'studio_mcp_registry', 'studio_standalone_bundle'}
+if any(n not in cases or cases[n].get('status') in ('notrun','disabled','skipped') or
+       any(cases[n].find(tag) is not None for tag in ('failure','error','skipped')) for n in required):
+    raise SystemExit('Required Workspace MCP tests missing, skipped or failed')
+print('Workspace MCP registry and Studio bundle checks passed.')
+PY
+    # Caller supplies a pre-installed isolated Python environment; never install
+    # packages or reuse an actual project/session credential in the runner.
+    bridge_python="${AIVERSE_BRIDGE_PYTHON:-python3}"
+    "$bridge_python" -B tools/agent_bridge/audit_markup.py
 fi
 python3 tools/skills/catalog.py check
 [[ "$(git rev-parse HEAD)" == "$sha" && -z "$(git status --porcelain --untracked-files=all)" ]] || { echo 'Checkout changed during verification.' >&2; exit 1; }
