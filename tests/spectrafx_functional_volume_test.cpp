@@ -324,8 +324,16 @@ int main(){
                 const float value=plumeSupport(xx,yy,zz,2.1f,13,.78f,1,1,1.3f,tier,roll);
                 check(std::isfinite(value)&&value>=0&&value<=1.00001f);
                 if(value>0)check(std::abs(xx)<=2&&std::abs(zz)<=2);
-                if(tier==0||roll==0)
-                    check(value==plumeSupport(xx,yy,zz,2.1f,13,.78f,1,1,1.3f,tier));
+                if(tier==0||roll==0){
+                    const float neutral=plumeSupport(xx,yy,zz,2.1f,13,.78f,1,1,1.3f,tier);
+                    // The same analytic support can be inlined differently at
+                    // these two call sites (e.g. contracted vs separate FP ops).
+                    // Require identical occupancy and a tight numerical match,
+                    // not bit-identical rounding of nonzero optical coefficients.
+                    check(std::isfinite(neutral)&&neutral>=0&&neutral<=1.00001f);
+                    check((value==0)==(neutral==0));
+                    check(std::abs(value-neutral)<=1e-6f);
+                }
             }
         }
     }
