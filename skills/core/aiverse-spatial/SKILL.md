@@ -149,3 +149,6 @@ Senses reuses a temporary ordered ordinal CPU BVH for sight, hearing, trails and
 
 ## SPATIUM Stages 36A–36B — picking and spatial regions
 `SpatialPredicates.h` supplies validated `rayAabbPickInterval` with explicit direct/inverse arithmetic, caller near/far bounds and transactional distance output; model bounds remain broad phase only. `evenOddContains` preserves strict crossing and source precision. MARKUP uses X-fastest integer traversal on nonempty pixel bounds. Keep visual geometry, alpha, deformation, rendered ownership, pixel budget and selection policy with the owners. Native acceptance pending.
+
+## SPATIUM Stages 37A–37D — native acceptance preparation
+`docs/spatium-integration-audit.md` records divergence, partial known overlaps and reviewed owner boundaries. `tools/spatial/native_acceptance.py` runs exact registered CPU and owner regression tests, optional strict Metal/Vulkan native tests and serial CPU benchmark, with clean source provenance and required-test JUnit skip refusal. Use a dedicated external build directory and prepared Studio bundle. Catalog check is read-only; regenerate and commit stale output before acceptance. Focused tests do not replace the required merged-tree quick gate. No native result or measured speedup yet.

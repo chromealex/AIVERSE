@@ -6703,7 +6703,28 @@ endif()
 
 # SPATIUM flat GPU query: native RHI acceptance against CPU oracle.
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
-    foreach(_spatium_fixture IN ITEMS morton_snapshot morton_delta morton_measured_route legacy_clip_envelope morton_batch_workload morton_batch_trial_budget device_background_budget metal_icb_instance_rows metal_icb_roster metal_icb_reservations metal_frame_cost presentation_work_budget ddgi_cell_range)
+    # Register historical standalone regressions as ordinary native CTests.
+    # This also makes the unified root runner discover them.
+    add_executable(aiverse_spatium_base_tests tests/libraries/spatium.cpp)
+    target_include_directories(aiverse_spatium_base_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_spatium_base_tests PRIVATE cxx_std_20)
+    add_test(NAME spatium_base COMMAND aiverse_spatium_base_tests)
+    set_tests_properties(spatium_base PROPERTIES LABELS "SPATIUM" TIMEOUT 60)
+    if(TARGET aiverse_world)
+        add_executable(aiverse_spatium_collision_tests tests/libraries/spatium_collision.cpp)
+        target_include_directories(aiverse_spatium_collision_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(aiverse_spatium_collision_tests PRIVATE aiverse_world)
+        target_compile_features(aiverse_spatium_collision_tests PRIVATE cxx_std_20)
+        add_test(NAME spatium_collision COMMAND aiverse_spatium_collision_tests)
+        set_tests_properties(spatium_collision PROPERTIES LABELS "SPATIUM" TIMEOUT 60)
+    endif()
+    foreach(_spatium_fixture IN ITEMS
+        budgeted_buckets candidate_mask caverns clip dense_buckets grid migration morton_bvh
+        morton_maintenance performance_router quantized_bvh temporal_visibility terrain_selection terraweave water_bvh wide_bvh
+        morton_snapshot morton_delta morton_measured_route legacy_clip_envelope
+        morton_batch_workload morton_batch_trial_budget device_background_budget
+        metal_icb_instance_rows metal_icb_roster metal_icb_reservations metal_frame_cost
+        presentation_work_budget ddgi_cell_range)
         add_executable(aiverse_spatium_${_spatium_fixture}_tests tests/libraries/spatium_${_spatium_fixture}.cpp)
         target_include_directories(aiverse_spatium_${_spatium_fixture}_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_features(aiverse_spatium_${_spatium_fixture}_tests PRIVATE cxx_std_20)
@@ -6714,6 +6735,12 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         add_test(NAME ${_spatium_test_name} COMMAND aiverse_spatium_${_spatium_fixture}_tests)
         set_tests_properties(${_spatium_test_name} PROPERTIES LABELS "SPATIUM" TIMEOUT 60)
     endforeach()
+    # Timings are diagnostic measurements, not fixed speedup thresholds.
+    add_executable(aiverse_spatium_performance_bench tests/libraries/spatium_performance_bench.cpp)
+    target_include_directories(aiverse_spatium_performance_bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_spatium_performance_bench PRIVATE cxx_std_20)
+    add_test(NAME spatium_performance_bench COMMAND aiverse_spatium_performance_bench)
+    set_tests_properties(spatium_performance_bench PROPERTIES LABELS "SPATIUM;Performance" TIMEOUT 180 RUN_SERIAL TRUE)
     add_executable(aiverse_spatium_gpu_contract tests/libraries/spatium_gpu_contract.cpp)
     target_include_directories(aiverse_spatium_gpu_contract PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(aiverse_spatium_gpu_contract PRIVATE cxx_std_20)

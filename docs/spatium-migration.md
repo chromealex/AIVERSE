@@ -180,3 +180,7 @@ Model primitive broad phase now uses shared direct ray/AABB predicate at its exi
 ## Stage 36B — Spatial region selection
 
 MARKUP polygon containment uses shared even-odd predicate with unchanged scalar promotion and strict crossings. Pixel-region inspection uses shared x-fastest inclusive iterator only on nonempty clamped half-open pixel bounds; work budget, sample centers, owner-token validity, ordering, depth and report behavior stay in MARKUP. Not a new GPU picking route. Shared fixture authored; native acceptance pending.
+
+## Stages 37A–37D — integration and focused acceptance preparation
+
+See `docs/spatium-integration-audit.md` for exact branch divergence, known overlaps and owner exclusions. Historical CPU fixtures and the existing serial CPU performance benchmark are restored to root CTest registration. `tools/spatial/native_acceptance.py` requires exact registered test names, clean SHA provenance, catalog checks and rejects missing/skipped JUnit tests. It can probe main integration without checking out or merging. Physical native acceptance, actual timings, conflict resolution, complete audit and merged-tree quick gate remain pending. No new production route or main merge.
