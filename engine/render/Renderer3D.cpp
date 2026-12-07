@@ -3728,7 +3728,10 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&
         !tileInventory&&!rigidInventory&&!receiverInventory&&!macroOpaqueTilePass_&&
         !macroTemporalTracking_&&!macroSurfaceRayEnabled_&&!capture&&
-        !drawCallDebug_&&studioDebugMode_==0&&!sceneSelectionOutline_&&
+        !drawCallDebug_&&studioDebugMode_==0&&
+        // Scene's separate selection mask is composited after opaque replay.
+        // Authored evidence covers only main opaque depth, never that overlay.
+        (!sceneSelectionOutline_||markupOpaqueRequest_.domain==markup::PixelOwnerDomain::AuthoredScene)&&
         !dynamicGiAtlas_.valid()&&!modelEnvironment_.valid()&&!rtReflectionsFrame_&&
         (!gpuModelCommandsReady_||(!gpuHiZEnabled_||!GpuDrawPolicy::current().hiZ))&&
         (!gpuModelCommandsReady_||std::none_of(modelItems_.begin(),modelItems_.end(),

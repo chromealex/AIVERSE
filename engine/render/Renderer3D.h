@@ -2503,7 +2503,7 @@ private:
         uint64_t drawInvocation=0;
 #if !defined(NDEBUG)
         std::optional<std::uint64_t> markupEntity{};
-    std::optional<std::uint32_t> markupAuthoredToken{};
+        std::optional<std::uint32_t> markupAuthoredToken{};
 #endif
         uint32_t vertexOverrideCount=0;
         bool displacedVertexSource=false;

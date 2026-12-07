@@ -4948,9 +4948,9 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
             render::ModelDraw draw;draw.model=cached.primitive;draw.world=world;draw.materials=&cached.materials;
             if(mapSelectionOutline() && (entity.id==selectedId||selection_.count(entity.id)))draw.outline={.25f,.62f,1.0f,.035f};
             else if(!cleanMapOutput() && entity.id==hover_)draw.outline={.62f,.8f,1.0f,.02f};
-            #if !defined(NDEBUG)
+#if !defined(NDEBUG)
             tagMarkupModel(draw,entity.id,doc);
-            #endif
+#endif
             renderer_.drawModel(draw);
             continue;
         }

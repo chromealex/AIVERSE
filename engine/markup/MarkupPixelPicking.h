@@ -40,6 +40,7 @@ inline std::array<std::uint8_t,4> encodePixelToken(std::uint32_t id) noexcept {
 inline bool validPixelOwnership(const PixelOwnership& m,FrameKey frame,
                                 PixelOwnerDomain expected=PixelOwnerDomain::RuntimeEcs) noexcept {
     const auto n=std::size_t(frame.width)*frame.height;
+    if(expected!=PixelOwnerDomain::RuntimeEcs&&expected!=PixelOwnerDomain::AuthoredScene)return false;
     if(!frame.valid() || m.frame!=frame || m.domain!=expected || n>PixelOwnership::MaxPixels ||
        m.rgba.size()!=n*4 || (!m.depth.empty() && m.depth.size()!=n) ||
        m.owners.size()>PixelOwnership::MaxOwners) return false;
@@ -49,7 +50,7 @@ inline bool validPixelOwnership(const PixelOwnership& m,FrameKey frame,
     }
     for(const auto& owner:m.owners)
         if(!owner.world || std::uint32_t(owner.entity)==UINT32_MAX ||
-           (expected==PixelOwnerDomain::AuthoredScene&&(!owner.entity||owner.entity>UINT32_MAX-1))) return false;
+           (expected==PixelOwnerDomain::AuthoredScene&&(owner.world!=frame.epoch||!owner.entity||owner.entity>UINT32_MAX-1))) return false;
     return true;
 }
 struct PixelHit {

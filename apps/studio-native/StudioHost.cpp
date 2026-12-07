@@ -5345,7 +5345,7 @@ Json StudioHost::sceneMarkupCommand(const Json& params) {
                         const auto& pixels=*sceneMarkup_->ownership;
                         std::uint64_t budget=64000000;
                         std::ostringstream regions;regions.imbue(std::locale::classic());
-                        regions<<"Authored model opaque ownership (main depth agreement; not HUD, transparency or equal-depth attribution):\n";
+                        regions<<"Authored model opaque ownership (main depth agreement; not overlays, HUD, transparency or equal-depth attribution):\n";
                         std::size_t emitted=0;
                         bool valid=true;
                         for(std::size_t i=0;i<draft->annotation.strokes.size();++i) {
@@ -5354,8 +5354,13 @@ Json StudioHost::sceneMarkupCommand(const Json& params) {
                             if(!report){valid=false;break;}
                             regions<<"Region "<<i+1<<": ";
                             if(report->budgetExceeded||report->invalidToken){regions<<"unavailable\n";continue;}
-                            regions<<"samples="<<report->pixels<<" unresolved="<<report->unresolved
-                                   <<" nonECS="<<report->nonEcs<<"\n";
+                            using Shape=markup::RegionPixelReport::Shape;
+                            const char* shape=report->shape==Shape::Polygon?"closed freehand":
+                                report->shape==Shape::ArrowTip?"arrow tip":
+                                report->shape==Shape::Ellipse?"ellipse":
+                                report->shape==Shape::OpenPenBounds?"open pen bounds":"rectangle";
+                            regions<<shape<<", samples="<<report->pixels<<" unresolved="<<report->unresolved
+                                   <<" non-authored="<<report->nonEcs<<"\n";
                             std::size_t count=0;
                             for(const auto& hit:report->hits) {
                                 if(count>=32||emitted>=128){regions<<"  owner list truncated\n";break;}
