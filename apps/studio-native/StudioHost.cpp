@@ -1119,7 +1119,16 @@ void StudioHost::restartGame() {
         throw std::runtime_error("Select a player on the current map before restarting");
     auto plan=studioGameLaunch(session_->workspace(),old.map.has_value(),old.localSeat);
     plan.camera=old.camera;
+    gameMarkupPreview_.reset();
+#if !defined(NDEBUG)
+    gameMarkupScope_.reset();
+    gameMarkupLaunchProject_=plan.project;
+    gameMarkupLaunchHash_=markupProjectHash(plan.project);
+#endif
     game_->start(plan,engineRoot_+"/engine/assets");gameFrameTime_=0;
+#if !defined(NDEBUG)
+    if(gameMarkupLaunchHash_!=markupProjectHash(plan.project))gameMarkupLaunchHash_.reset();
+#endif
     wpLivePlanetProject_=plan.project;
     wpLivePlanetMapPath_=plan.map?session_->workspace().map.path:std::string{};
     wpLivePlanetRevision_=plan.map?session_->workspace().map.revision:0;
@@ -1172,6 +1181,10 @@ void StudioHost::tickGame() {
     gameFrameTime_ = now;
     if (!game_) {gameMarkupPreview_.reset();session_->setBuildingGraphReader({});session_->setBuildingModuleReader({});return;}
     game_->pollMarkupCapture();
+#if !defined(NDEBUG)
+    if(!game_->markupActive()||(gameMarkupScope_&&gameMarkupScope_->runtimeEpoch!=game_->runtimeEpoch()))
+        gameMarkupScope_.reset();
+#endif
     if(gameMarkupPreview_&&gameMarkupPreview_->lease!=game_->markupLease())gameMarkupPreview_.reset();
     const auto invalidate=[&]{
         if(!wpLiveSnapshot_.getBool("active"))return;
@@ -6233,6 +6246,14 @@ bool StudioHost::handleHostMethod(const Json& req) {
                         if(!gameMarkupPreview_||gameMarkupPreview_->lease!=lease||
                            gameMarkupPreview_->id!=params.getStr("previewId"))
                             throw std::runtime_error("Review a current MARKUP preview before drafting");
+#if !defined(NDEBUG)
+                        if(gameMarkupScope_) {
+                            const auto current=markupProjectHash(gameMarkupLaunchProject_);
+                            if(!current||*current!=gameMarkupScope_->projectHash||
+                               gameMarkupLaunchProject_!=session_->workspace().project.dir||
+                               gameMarkupScope_->runtimeEpoch!=game_->runtimeEpoch())gameMarkupScope_.reset();
+                        }
+#endif
                         const auto draft=game_->markupObjectDraft(gameMarkupPreview_->inspectGate,params);
                         Json request=Json::object();
                         for(const auto* field:{"ref","component","field","expectedCurrent","proposed"})
