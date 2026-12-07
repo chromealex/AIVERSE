@@ -79,6 +79,26 @@ public:
         commandAuthority_.reset();return true;
     }
     bool callAuthored(uint32_t floor){return ecs_&&scene_.callAuthored(floor);}
+    using AuthoredAdmission=typename BuildingLiftEcsBridge<Body>::AuthoredAdmission;
+    bool enableAuthoredPassengers(AuthoredAdmission board,AuthoredAdmission exit){
+        if(!ecs_||!board||!exit||!scene_.enableAuthoredPassengers())return false;
+        authoredBoard_=std::move(board);authoredExit_=std::move(exit);return true;
+    }
+    bool boardAuthored(Entity actor,uint32_t feature){
+        if(!ecs_||!authoredBoard_||!scene_.authoredFrame())return false;
+        const auto it=scene_.host().lifts().find(feature);
+        if(it==scene_.host().lifts().end()||
+           !scene_.authoredPassengerLanding(feature,it->second.snapshot().currentFloor))return false;
+        return ecsBridge_.boardAuthored(*ecs_,scene_.host(),sceneId_,actor,feature,authoredBoard_);
+    }
+    bool exitAuthored(Entity actor,uint32_t feature,uint32_t floor){
+        return ecs_&&authoredExit_&&scene_.authoredPassengerLanding(feature,floor)&&
+            ecsBridge_.exitAuthored(*ecs_,scene_.host(),sceneId_,actor,feature,floor,authoredExit_);
+    }
+    bool requestAuthoredDestination(Entity actor,uint32_t feature,uint32_t floor){
+        return ecs_&&ecs_->alive(actor)&&scene_.host().isRider(actor.packed(),feature)&&
+            scene_.requestAuthoredDestination(feature,floor);
+    }
     bool attachLandingDoors(world::SpatialWorld& spatial,nav::Mesh* navmesh,
                             const std::map<BuildingLiftDoorKey,BuildingLiftDoorIds>& ids,
                             std::string* error=nullptr){
@@ -219,6 +239,18 @@ public:
             out.complete=false;out.error="No ECS World is attached";
             return out;
         }
+        if(scene_.authoredMode()){
+            for(const auto& [key,feature]:scene_.host().riderBindings()){
+                const auto actor=Entity::fromPacked(key);
+                const auto* marker=ecs_->tryGet<BuildingLiftPassenger>(actor);
+                if(!ecs_->alive(actor)||!ecs_->tryGet<Body>(actor)||!marker||
+                   !marker->attached||marker->sceneId!=sceneId_||marker->liftFeature!=feature){
+                    scene_.fault(navmesh);lastPublishComplete_=false;
+                    out.complete=false;out.world.published=false;
+                    out.error="Authored rider ownership invalid before movement";return out;
+                }
+            }
+        }
         out.world=scene_.update(spatial,navmesh,milliseconds);
         // Consume ONLY successfully committed platform/rider pairs.
         out.actors=ecsBridge_.applyPublished(
@@ -261,6 +293,7 @@ public:
         BuildingCirculationCheckpoint staged;
         if(!scene_.host().captureCheckpoint(staged)||
            !validatePassengers(*ecs_,sceneId_,staged))return false;
+        if(scene_.authoredMode()&&!staged.riders.empty())return false; // occupied restore not supported yet
         out=std::move(staged);return true;
     }
     bool rebuildNavigation(const nav::Mesh& mesh,std::string* error=nullptr){
@@ -280,6 +313,7 @@ public:
                 });
         }
         scene_.detach(spatial,navmesh);
+        authoredBoard_={};authoredExit_={};
         ecs_=nullptr;sceneId_=0;lastPublishComplete_=false;
     }
     BuildingCirculationScene& scene()noexcept{return scene_;}
@@ -322,6 +356,7 @@ private:
         }
         return true; // missing door metadata cannot be considered clear
     }
+    AuthoredAdmission authoredBoard_,authoredExit_;
     World* ecs_=nullptr;
     BuildingCirculationScene scene_;
     BuildingLiftEcsBridge<Body> ecsBridge_;
