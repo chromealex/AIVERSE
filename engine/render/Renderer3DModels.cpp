@@ -4954,6 +4954,7 @@ bool Renderer3D::submitStrataMetalIcbProbe(uint32_t item,int phase){
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
     if(phase!=1||!geometryMainView_||auxiliaryModelPass_||!strataMetalIcbRequest_)return false;
     auto& q=*strataMetalIcbRequest_;
+    const auto previousError=modelError_;
     bool ok=false;
     if(q.prepared&&strataMetalIcbItemEligible(item)){
         strata::MetalIcbInstanceRow current{};
@@ -4974,6 +4975,7 @@ bool Renderer3D::submitStrataMetalIcbProbe(uint32_t item,int phase){
     }
     if(!ok){
         ++modelStats_.strataMetalIcbFallbacks;currentPipe_={};lastItem_=nullptr;
+        if(dev_->gpuHealthy())modelError_=previousError;
         return false;
     }
     ++modelStats_.strataMetalIcbSubmitted;
