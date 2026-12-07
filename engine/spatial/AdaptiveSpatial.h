@@ -90,6 +90,22 @@ public:
             config.gridLevels > MultiGrid::maxLevels ||
             (config.preferredBvhWidth != 2 && config.preferredBvhWidth != 4 && config.preferredBvhWidth != 8))
             throw std::invalid_argument("invalid spatial configuration");
+        // Explicit tree routes already validate and sort inside Bvh::build.
+        // Avoid a redundant copy/sort for deterministic pinned consumers.
+        if (config.backend == Backend::Bvh || config.backend == Backend::Bvh4 ||
+            config.backend == Backend::Bvh8) {
+            Storage next;
+            if (config.backend == Backend::Bvh)
+                next.template emplace<Tree>().build(input, config.leafSize);
+            else if (config.backend == Backend::Bvh4)
+                next.template emplace<Tree4>().build(input, config.leafSize);
+            else
+                next.template emplace<Tree8>().build(input, config.leafSize);
+            storage_ = std::move(next);
+            size_ = input.size();
+            backend_ = config.backend;
+            return;
+        }
         Flat sorted(input.begin(), input.end());
         for (const auto& e : sorted) validate(e.bounds);
         std::sort(sorted.begin(), sorted.end(),

@@ -131,7 +131,8 @@ public:
                 if(d==0){if(from[i]<b.min[i]||from[i]>b.max[i]){lo=1;hi=0;}continue;}
                 auto a=(static_cast<long double>(b.min[i])-from[i])/d;
                 auto z=(static_cast<long double>(b.max[i])-from[i])/d;
-                if(a>z)std::swap(a,z);lo=std::max(lo,a);hi=std::min(hi,z);
+                if(a>z)std::swap(a,z);
+                lo=std::max(lo,a);hi=std::min(hi,z);
             }
             if(lo<=hi)hits.emplace_back(lo,id);
         }

@@ -99,12 +99,12 @@
     },
     "architecture": {
       "status": "not_run",
-      "note": "Existing spatial package reused; engine must not include libraries. Canonical implementation must move to engine ownership before native engine adoption, without compatibility mirrors.",
+      "note": "Canonical integer spatial headers moved to engine/spatial; package target and namespace unchanged. Engine does not include libraries. Full layer/catalog validation pending.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "Stage 10 adds SpatialCalibration, SpatialWorkload, SpatialCandidate, SpatialRoutePolicy and chooseSpatialRoute pure planner. No native consumer or telemetry owner wired.",
+      "note": "EVOLVE uses the shared deterministic binary backend through AdaptiveSpatial2D; source include migration complete for discovered callers. Full committed-tree integration not yet verified.",
       "evidence": []
     },
     "skill": {

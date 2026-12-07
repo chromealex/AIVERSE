@@ -29,7 +29,8 @@ private:
         for(size_t i=0;i<N;++i){a.min[i]=std::min(a.min[i],b.min[i]);a.max[i]=std::max(a.max[i],b.max[i]);}return a;
     }
     static bool overlap(const Bounds&a,const Bounds&b){
-        for(size_t i=0;i<N;++i)if(a.max[i]<b.min[i]||b.max[i]<a.min[i])return false;return true;
+        for(size_t i=0;i<N;++i)if(a.max[i]<b.min[i]||b.max[i]<a.min[i])return false;
+        return true;
     }
     static void validate(const Bounds& b){for(size_t i=0;i<N;++i)if(b.min[i]>b.max[i])throw std::invalid_argument("invalid BVH bounds");}
     size_t buildNode(size_t begin,size_t end,size_t parent=0){

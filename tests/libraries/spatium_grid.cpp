@@ -1,4 +1,4 @@
-#include <aiverselib/algorithms/AdaptiveSpatial.h>
+#include "engine/spatial/AdaptiveSpatial.h"
 #include "engine/spatial/GpuGridTypes.h"
 #include <cstdlib>
 #include <iostream>
