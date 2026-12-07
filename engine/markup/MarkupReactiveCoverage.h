@@ -19,13 +19,8 @@ struct ReactiveCoverage {
             weights.size()==std::size_t(frame.width)*frame.height;
     }
     std::optional<Unorm8RegionStats> inspect(FrameKey current,const Stroke& stroke,std::uint64_t& budget)const {
-        if(!available(current)||stroke.points.size()<2||stroke.points.size()>Session::MaxPoints||
-           (stroke.tool!=Tool::Pen&&stroke.points.size()!=2))return {};
-        switch(stroke.tool) {
-        case Tool::Pen:case Tool::Rectangle:case Tool::Ellipse:case Tool::Arrow:break;
-        default:return {};
-        }
-        const auto b=bounds(stroke);
+        if(!available(current))return {};
+        const auto b=diagnosticMarkBounds(frame,stroke);
         if(!b)return {};
         const auto low=[](float v,std::uint32_t extent) {
             return std::uint32_t(std::floor(double(std::clamp(v,0.f,1.f))*extent));
@@ -49,7 +44,7 @@ inline std::optional<std::string> reactiveCoverageReport(const Annotation& a,con
         out<<"  Mask readback: "<<(m.done?"unavailable":"pending")<<".\n";
         return out.str();
     }
-    out<<"  Native red-channel UNORM8; statistics over mark bounding rectangles.\n";
+    out<<"  Native red-channel UNORM8; bounding rectangles, arrow-tip 5-pixel radius bounds, pen bounds expanded by 2 pixels.\n";
     std::uint64_t budget=16000000;
     for(std::size_t i=0;i<a.strokes.size();++i) {
         const auto s=m.inspect(a.frame,a.strokes[i],budget);
