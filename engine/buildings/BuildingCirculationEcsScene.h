@@ -427,6 +427,35 @@ public:
         std::map<uint64_t,uint64_t> appliedRevisions;
         std::map<uint64_t,Vec3> riderPositions;
     };
+    // Restore only after ECS bodies, markers and physical shapes have been
+    // rebuilt by their existing owners. No board calls or replayed deltas.
+    bool restoreAuthoredCheckpoint(World& ecs,world::SpatialWorld& spatial,nav::Mesh* navmesh,
+                                   const Json& doc,uint32_t feature,
+                                   const BuildingLiftAuthoredCollision::Ids& ids,
+                                   uint64_t sceneId,const BuildingAuthoredLiftCheckpoint& saved,
+                                   BuildingCirculationScene::ObstructionProbe probe,
+                                   AuthoredAdmission board,AuthoredAdmission exit,
+                                   BuildingCirculationScene::PassengerBoxStage stage,
+                                   BuildingCirculationScene::PassengerBoxCommitted committed,
+                                   std::string* error=nullptr){
+        if(ecs_||!probe||!board||!exit||!stage||!committed||
+           !validateAuthoredCheckpoint(ecs,doc,sceneId,saved)){
+            if(error)*error="Authored checkpoint or restore owner policy invalid";
+            return false;
+        }
+        if(!scene_.attachAuthored(spatial,navmesh,doc,feature,ids,std::move(probe),
+                error,&saved.circulation,std::move(stage),std::move(committed)))return false;
+        if(saved.circulation.riders.empty()&&!scene_.enableAuthoredPassengers()){
+            scene_.detach(spatial,navmesh);
+            if(error)*error="Could not enable restored authored passengers";
+            return false;
+        }
+        ecs_=&ecs;sceneId_=sceneId;
+        authoredBoard_=std::move(board);authoredExit_=std::move(exit);
+        commandAuthority_.reset();lastPublishComplete_=true;
+        if(error)error->clear();
+        return true;
+    }
     bool captureAuthoredCheckpoint(BuildingAuthoredLiftCheckpoint& out)const{
         if(!ecs_||!scene_.authoredFrame()||!lastPublishComplete_||
            scene_.authoredResourceIdentity().empty())return false;
