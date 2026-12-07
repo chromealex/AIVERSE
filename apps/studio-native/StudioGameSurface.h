@@ -1,5 +1,8 @@
 #pragma once
 #include <deque>
+#include <chrono>
+#include "apps/studio-native/StudioMarkupCapture.h"
+#include "engine/markup/MarkupSession.h"
 #include "StudioPhysisFieldEdit.h"
 #include "apps/fps/HostedActorClient.h"
 #include "apps/client/HostedClient.h"
@@ -55,7 +58,16 @@ public:
     bool active() const { return actor_ || host_->active(); }
     size_t retiredClients() const { return host_->pendingRetiredClients(); }
     const StudioGameDevice& deviceProfile() const { return profile_; }
-    void captureNextFrame(gfx::Device::CaptureFn callback) { device_->captureNextFrame(std::move(callback)); }
+    // Both agent screenshots and MARKUP share this drawable capture slot.
+    bool captureNextFrame(gfx::Device::CaptureFn callback);
+    // Native editor-owner API. A future annotation host must call end on
+    // close; the pause remains owned until then, not merely until readback.
+    bool beginMarkupCapture();
+    bool endMarkupCapture();
+    void pollMarkupCapture();
+    bool markupActive() const noexcept {return markupGate_.blocksGameplayInput();}
+    const StudioMarkupFrame* markupFrame() const noexcept {return markupFrame_?&*markupFrame_:nullptr;}
+    const std::string& markupCaptureError() const noexcept {return markupCaptureError_;}
     uint64_t runtimeEpoch() const { return runtimeEpoch_; }
     std::optional<uint64_t> physisTick() const;
     Json physisFrame(const Json& params) const;
@@ -98,5 +110,14 @@ private:
     uint64_t runtimeEpoch_=0;
     bool matchObserved_=false;
     bool runtimeDebugEdited_=false;
+    StudioCaptureSlot captureSlot_;
+    markup::PauseGate markupGate_;
+    std::uint64_t markupEpoch_=0,markupTick_=0;
+    std::chrono::steady_clock::time_point markupDeadline_{};
+    std::shared_ptr<StudioMarkupReadback> markupReadback_;
+    std::optional<StudioMarkupFrame> markupFrame_;
+    std::string markupCaptureError_;
+    void discardMarkupCapture() noexcept;
+    void scheduleMarkupCapture(int w,int h);
 };
 }
