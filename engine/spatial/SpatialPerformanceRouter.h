@@ -18,6 +18,17 @@ enum class SpatialBackend : uint8_t {
 enum class SpatialSemantics : uint8_t { IntegerAabb,FloatAabb,FloatFrustum };
 enum class SpatialResidency : uint8_t { Cpu,Gpu,Both };
 enum class SpatialMeasurement : uint8_t { CpuWall,PhysicalGpuCompleted,SoftwareGpu };
+// Shared measurement-provenance gate. Compute completion on a software or
+// unknown adapter is not physical GPU calibration, even if its timer works.
+inline constexpr bool spatialMeasurementAdmissible(bool gpu,SpatialMeasurement source){
+    return source==(gpu?SpatialMeasurement::PhysicalGpuCompleted:SpatialMeasurement::CpuWall);
+}
+// Shared relative-improvement rule; callers must supply comparable costs.
+inline bool spatialMeasuredImprovement(double candidate,double baseline,double fraction){
+    return std::isfinite(candidate)&&std::isfinite(baseline)&&std::isfinite(fraction)&&
+        candidate>=0&&baseline>0&&fraction>=0&&fraction<1&&
+        candidate<baseline*(1-fraction);
+}
 inline constexpr bool spatialGpu(SpatialBackend b){
     return b>=SpatialBackend::GpuFlat&&b<SpatialBackend::Count;
 }
@@ -76,7 +87,7 @@ public:
                 SpatialMeasurement source,const SpatialCostSample& sample,uint64_t tick,
                 uint64_t maxGap=600){
         if(!workload.valid()||!spatialCompatible(backend,workload.semantics)||!sample.valid()||
-           !tick||source!=(spatialGpu(backend)?SpatialMeasurement::PhysicalGpuCompleted:SpatialMeasurement::CpuWall))
+           !tick||!spatialMeasurementAdmissible(spatialGpu(backend),source))
             return false;
         auto it=std::find_if(profiles_.begin(),profiles_.end(),[&](const auto& p){
             return p.backend==backend&&p.workload==workload;
@@ -199,7 +210,7 @@ inline SpatialRouteDecision chooseSpatialRoute(const SpatialWorkload& w,
         }
     }
     if(result.backend!=base->backend&&
-       !(result.estimatedUs<baseline->recurringUs*(1-policy.minImprovement)))
+       !spatialMeasuredImprovement(result.estimatedUs,baseline->recurringUs,policy.minImprovement))
         return {base->backend,SpatialRouteReason::Hysteresis,baseline->recurringUs};
     return result;
 }
