@@ -39,6 +39,10 @@ CaveSnapshotSpatialIndex now uses shared BudgetedPointBvh<3,uint32_t> for both s
 
 Rectangular building exclusion uses BudgetedPointBuckets<2> with short-circuit anyCandidate; 64 m cells, 256 postings per building, new 4,000,000 total posting cap with conservative global fallback. Exact half-open contains, road and polygon predicates unchanged. Road/polygon indexing is deliberately deferred because existing degenerate polygon edges can accept points outside their geometric AABB; changing their behavior is a separate owner-reviewed fix. TerraWeave scatter, terrain planner and synchronous/asynchronous forest residency plus recruited presentation share checked integer range traversal. Existing deterministic seed/order, terrain tile scoring, hysteresis, grass snap, worker scheduling and owner boundaries unchanged. Standalone actual mask/scatter/streaming parity fixture passes. ForestScene RHI compilation and native integration remain unverified. Other forest selection indices, specialized terrain queries and planetary owner integration remain candidate work.
 
+## Stage 18 — TerraWeave road/polygon masks and forest selection
+
+Roads, polygon water masks and rotated footprints use shared budgeted point candidates; exact legacy predicates unchanged, including global fallback for zero-length polygon edges. Each category has bounded postings and oversized fallback. Resident forest nearest/rectangle queries traverse the existing ordered cell map; local recruited queries collect IDs from existing chunk buckets and restore identity order, while wide queries retain the full original scan. No new owner or persistent index. Isolated mask and map parity passes; native ForestScene compilation/lifecycle and physical performance remain unverified. Specialized terrain/planet query consumers remain candidates for the later full inventory.
+
 ## Next migration batches (discovered candidates)
 
 | Area | Candidate paths | Required preservation before replacing |
