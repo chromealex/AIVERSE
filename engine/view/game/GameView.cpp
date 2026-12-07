@@ -1337,9 +1337,23 @@ bool GameView::sunVsmStaticViewEligible(const GameScene& scene,const std::vector
 bool GameView::appendSunVsmStaticViewBounds(render::SunVsmEnvelopeBuilder& envelope,
         const GameScene& scene,const std::vector<uint8_t>* vision,const Renderer3D& r)const{
     sunVsmViewReceipt_.reset();
-    if(!dev_||!r.modelPacketDeviceMatches(*dev_)||!sunVsmStaticViewEligible(scene,vision)||
+    if(geometryTerrainBenchmark_||!dev_||!r.modelPacketDeviceMatches(*dev_)||!sunVsmStaticViewEligible(scene,vision)||
        !appendSunVsmGeometryBounds(envelope))return envelope.reject();
     sunVsmViewReceipt_=SunVsmViewReceipt{sunVsmGeometryRevision_,&scene,&r};
+    return true;
+}
+
+bool GameView::appendSunVsmTerrainBenchmarkBounds(render::SunVsmEnvelopeBuilder& envelope,
+        const GameScene& scene,const Renderer3D& r,const MapGrid& grid)const{
+    sunVsmViewReceipt_.reset();
+    if(!geometryTerrainBenchmark_||!dev_||!hasTerrain_||
+       (pendingSurfaceLease_&&pendingSurfaceLease_->topology)||
+       !r.modelPacketDeviceMatches(*dev_)||!sunVsmStaticViewEligible(scene,nullptr)||
+       !terrain_->sunVsmDryResidentTerrain()||
+       !appendSunVsmGeometryBounds(envelope)||
+       !terrain_->appendSunVsmNextTerrainBounds(envelope,r,grid))return envelope.reject();
+    sunVsmViewReceipt_=SunVsmViewReceipt{sunVsmGeometryRevision_,&scene,&r,true,
+        &grid,terrainGeneration_,mapLeaseFingerprint(grid)};
     return true;
 }
 
@@ -1348,10 +1362,18 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     // culled actors and custom providers remain explicitly uncertified.
     const auto receipt=sunVsmViewReceipt_;
     sunVsmViewReceipt_.reset();
+    const auto receiptMatchesTerrain=[&](){
+        return receipt&&receipt->terrainBenchmark==geometryTerrainBenchmark_&&
+            (!receipt->terrainBenchmark||(receipt->grid==&grid&&
+             receipt->terrainGeneration==terrainGeneration_&&
+             receipt->gridSignature==mapLeaseFingerprint(grid)&&hasTerrain_&&
+             terrain_->sunVsmDryResidentTerrain()&&
+             !(pendingSurfaceLease_&&pendingSurfaceLease_->topology)));
+    };
     if(r.wantsSunVsmCasterSources()){
         render::SunVsmEnvelopeBuilder proof;
         if(!receipt||receipt->revision!=sunVsmGeometryRevision_||receipt->scene!=&input||
-           receipt->renderer!=&r||!sunVsmStaticViewEligible(input,vision)||
+           receipt->renderer!=&r||!receiptMatchesTerrain()||!sunVsmStaticViewEligible(input,vision)||
            !appendSunVsmGeometryBounds(proof))r.rejectSunVsmCasterSource();
     }
     if(nativeGraphCallbackActive_ || strictAppearanceReload_)
@@ -1621,7 +1643,15 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
                     a,b,.5f,rgba(196,164,112,235),.04f});
     });
     } else {
-        // Geometry-only: the surface owners publish an empty frame.
+        // Explicit geometry+terrain benchmark: use the same committed
+        // primary Terrain draw after the ordinary owner transaction.
+        // Never reinterpret a deferred LENS candidate as committed.
+        if(geometryTerrainBenchmark_&&hasTerrain_&&!tiles&&!surfaceLease){
+            layers.append("benchmark terrain",LayerPhase::Geometry,[&]{
+                terrain_->draw(r,grid,vision,groundFx_->drawsDig());
+            });
+        }else if(geometryTerrainBenchmark_&&r.wantsSunVsmCasterSources())
+            r.rejectSunVsmCasterSource();
         publication.mark(Epoch::Terrain);
         publication.mark(Epoch::Ground);
         publication.mark(Epoch::Roads);
@@ -1999,7 +2029,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     // owner preflight. Do not retain admission if any empty-source
     // assumption or publication revision changed during this view.
     if(r.wantsSunVsmCasterSources()&&(!receipt||
-       receipt->revision!=sunVsmGeometryRevision_||
+       receipt->revision!=sunVsmGeometryRevision_||!receiptMatchesTerrain()||
        !sunVsmStaticViewEligible(input,vision)))r.rejectSunVsmCasterSource();
     if(!publication.finish())
         throw std::logic_error("GameView: incomplete visual frame publication");

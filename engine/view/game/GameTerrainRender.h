@@ -151,6 +151,11 @@ public:
     bool appendSunVsmPreparedTerrainBounds(render::SunVsmEnvelopeBuilder&,
         const render::Renderer3D&,const MapGrid&)const;
     bool submitSunVsmPreparedTerrainSources(render::Renderer3D&,const MapGrid&)const;
+    // Fully resident dry non-detail terrain only. Preflight before the next
+    // ordinary owner frame transaction; exact draw identity must survive it.
+    bool appendSunVsmNextTerrainBounds(render::SunVsmEnvelopeBuilder&,
+        const render::Renderer3D&,const MapGrid&)const;
+    bool sunVsmDryResidentTerrain()const noexcept;
     bool canPrepareMap() const noexcept {
         return dev_ && built_ && texturesLoaded_;
     }
@@ -272,7 +277,7 @@ private:
     struct SunVsmTerrainReceipt;
     mutable std::shared_ptr<const SunVsmTerrainReceipt> sunVsmTerrainReceipt_;
     std::shared_ptr<const SunVsmTerrainReceipt> captureSunVsmPreparedTerrain(
-        const render::Renderer3D&,const MapGrid&)const;
+        const render::Renderer3D&,const MapGrid&,bool beforeFrame=false)const;
     void commitMapVisible(PreparedMap& candidate) noexcept;
     bool buildInternal(gfx::Device& dev,const MapGrid& g,bool flatDig);
     void loadTextures(gfx::Device& dev);

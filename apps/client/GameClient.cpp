@@ -1538,6 +1538,12 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         // AIVERSE_GEOMETRY_SHADOWS=1.
         static const bool geometryOnly = [] { const char* e = std::getenv("AIVERSE_GEOMETRY_ONLY"); return e && *e && *e != '0'; }();
         static const bool geometryShadows = [] { const char* e = std::getenv("AIVERSE_GEOMETRY_SHADOWS"); return e && *e && *e != '0'; }();
+        // Deliberate opt-in extension of the existing benchmark. No
+        // ordinary gameplay surface or visibility policy is changed.
+        static const bool geometryTerrain=[]{
+            const char* e=std::getenv("AIVERSE_GEOMETRY_TERRAIN");return e&&*e&&*e!='0';
+        }();
+        view_->setGeometryTerrainBenchmark(geometryOnly&&geometryTerrain);
         if (geometryOnly) {
             view_->setGeometryOnly(true);
             quality_.lock(); // fixed tiers: the adaptive governor would change what is measured
@@ -1583,7 +1589,8 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 render::SunVsmEnvelopeBuilder proof;
                 render::SunVsmWorldBounds envelope;
                 if((!worldScene_||worldScene_->appendSunVsmResidentBounds(proof,{},1))&&
-                   view_->appendSunVsmStaticViewBounds(proof,*scene_,nullptr,*r3d_)&&
+                   (geometryTerrain?view_->appendSunVsmTerrainBenchmarkBounds(proof,*scene_,*r3d_,gs.grid):
+                    view_->appendSunVsmStaticViewBounds(proof,*scene_,nullptr,*r3d_))&&
                    proof.finish(envelope)){
                     const auto viewRevision=view_->sunVsmGeometryRevision();
                     const auto worldRevision=worldScene_?worldScene_->lumaAuthoredGeometryRevision():0;
@@ -1599,7 +1606,8 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                         r3d_->requestSunVsmLighting(sunVsmWorldEpoch_,0,
                             sunVsmSettings_.split(),sunVsmSettings_.pageJobs);
                     if(!sunVsmSubmitted){sunVsmPolicy.reset();status="renderer refused; conventional";}
-                }else status="static benchmark source incomplete; conventional";
+                }else status=geometryTerrain?"terrain benchmark source incomplete; conventional":
+                    "static benchmark source incomplete; conventional";
             }
 #endif
             if(!sunVsmSubmitted)reportSunVsm(status);

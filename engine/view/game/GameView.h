@@ -713,6 +713,11 @@ public:
     // geometry scene and nothing of the map surface (terrain, water, roads,
     // ground effects). Used for clean STRATA/LOD geometry benchmarks.
     void setGeometryOnly(bool on) { geometryOnly_ = on; }
+    // Explicit benchmark extension; all other surface providers remain
+    // suppressed exactly as in geometry-only mode. Not general gameplay.
+    void setGeometryTerrainBenchmark(bool on){geometryTerrainBenchmark_=on;}
+    bool appendSunVsmTerrainBenchmarkBounds(render::SunVsmEnvelopeBuilder&,
+        const GameScene&,const render::Renderer3D&,const MapGrid&)const;
     // Corner panel for STRATA benchmarks/screenshots: route (STRATA/LOD),
     // cooked or built, debug view mode, this frame's triangles, draw calls
     // and frame time. Drawn when AIVERSE_GEOMETRY_ONLY or AIVERSE_STRATA_DEBUG is set.
@@ -1116,9 +1121,13 @@ private:
         uint64_t revision=0;
         const GameScene* scene=nullptr;
         const render::Renderer3D* renderer=nullptr;
+        bool terrainBenchmark=false;
+        const MapGrid* grid=nullptr;
+        uint64_t terrainGeneration=0,gridSignature=0;
     };
     mutable std::optional<SunVsmViewReceipt> sunVsmViewReceipt_;
     bool sunVsmStaticViewEligible(const GameScene&,const std::vector<uint8_t>*)const;
+    bool geometryTerrainBenchmark_=false;
     bool geometryOnly_ = false, strataDebugInset_ = false, insetFlipY_ = false;
     uint32_t insetTexture_ = 0;
     struct StrataHudFrame { double tris = 0, legacyTris = 0, draws = 0, ms = 0; } strataHud_;
