@@ -1589,8 +1589,11 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             if (!shadowsSet && !geometryShadows) { r3d_->setShadowQuality(render::ShadowQuality::Off); shadowsSet = true; }
         }
 #if !defined(NDEBUG)
-        if(markupContextRequested&&markupContextEpoch&&hostPaused()&&sim_)
+        if(markupContextRequested&&markupContextEpoch&&hostPaused()&&sim_) {
             r3d_->requestMarkupOpaqueCapture(markupContextEpoch,1,fbW(),fbH());
+            if(fbW()>0&&fbH()>0)
+                r3d_->requestMarkupReactiveCapture({markupContextEpoch,dev.frameSerial(),std::uint32_t(fbW()),std::uint32_t(fbH())});
+        }
 #endif
         view_->draw(*r3d_, *scene_, time_, spectator_ ? nullptr : &gs.vision[human_], gs.grid);
 #if !defined(NDEBUG)
@@ -1654,6 +1657,10 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             });
         r3d_->lighting.fogDensity = fogBase;
         r3d_->resolvePrisma();   // post effects (if any) under the HUD
+#if !defined(NDEBUG)
+        // Consume before any secondary camera can reset its own renderer state.
+        if(markupContextRequested)markupReactiveCoverage_=r3d_->takeMarkupReactiveCapture();
+#endif
         finishHybridAo();
         g_stages.lap(5);   // render
         prisma_->clearCameraVolumes();
