@@ -352,6 +352,15 @@ bool Renderer3D::requestSunShadowDepthReadback(
            dev_->readDepthTextureAsync(shadowMap_, std::move(callback));
 }
 
+bool Renderer3D::requestFarSunShadowDepthReadback(
+    gfx::Device::DepthReadFn callback) const {
+    return dev_&&dev_->gpuHealthy()&&modelSubmissionMainEncoded_&&
+        farShadowActive_&&farRenderThisFrame_&&farSampleValid_&&
+        quality_!=ShadowQuality::Off&&quality_!=ShadowQuality::Low&&
+        farShadowMap_.valid()&&farShadowSize_>0&&
+        dev_->readDepthTextureAsync(farShadowMap_,std::move(callback));
+}
+
 bool Renderer3D::requestPlanarReflectionColorReadback(
     gfx::Device::ColorReadFn callback) const {
     return dev_ && reflectionPlaneValid_ &&

@@ -467,6 +467,13 @@ gfx::PassDesc LightSystem::spotShadowPass() const {
     return p;
 }
 
+bool LightSystem::requestSpotShadowDepthReadback(gfx::Device::DepthReadFn callback) const {
+    return dev_&&dev_->gpuHealthy()&&quality_==LightQuality::High&&
+        shadowLight_>=0&&size_t(shadowLight_)<lights_.size()&&
+        spotShadow_.valid()&&spotShadowSize_>=64&&
+        dev_->readDepthTextureAsync(spotShadow_,std::move(callback));
+}
+
 bool LightSystem::ensureLocalVsmMapPipeline(){
     if(localVsmMapAttempted_)return localVsmMapPipe_.valid();
     localVsmMapAttempted_=true;

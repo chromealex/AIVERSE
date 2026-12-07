@@ -2171,21 +2171,23 @@ struct Fixture {
             // describe the same plane. This does not certify arbitrary LODs.
             AIVERSE_TEST_CHECK(std::abs(int(coarseVirtualPixels->pixels[i])-int(primaryPixels->pixels[i]))<=1);
         }
-        // Exercise real additional raster passes independently of the
-        // main pixel test. The atlas may be refused; split routing must
-        // still preserve full original geometry. Both culling settings.
+        // Real auxiliary readback A/B. Use LDR for the water RTT diagnostic,
+        // which intentionally refuses HDR targets instead of converting them.
         const auto priorLightQuality=renderer.lights.quality();
-        const bool priorWater=renderer.lights.reflectionsWanted();
+        const bool priorWater=renderer.lights.waterReflections();
+        const auto priorPolicy=renderer.modelRenderPolicyOverrides();
         const auto priorCascade=renderer.sunShadowCascadeRadius();
         const auto priorCascadeSize=renderer.farShadowMapSize();
         const auto priorRefresh=renderer.sunShadowCascadeRefresh();
         renderer.lights.setQuality(LightQuality::High);
         renderer.lights.setWaterReflections(true);
-        AIVERSE_TEST_CHECK(renderer.setSunShadowCascade(20.f,512));
+        const bool farSupported=gpu.maxFragmentTextureSlots()>Renderer3D::kSunFarShadowSlot;
+        if(farSupported)AIVERSE_TEST_CHECK(renderer.setSunShadowCascade(20.f,512));
+        else std::puts("[vsm-coarse] auxiliary far-depth lane unavailable: fragment slots");
         renderer.setSunShadowCascadeRefresh(1);
         for(bool cull:{true,false}){
             renderer.setModelCullingEnabled(cull);
-            // Do not register water or lights as VSM casters.
+            // The water is translucent and explicitly no-cast.
             const auto auxiliary=[&](){
                 ground();
                 renderer.drawMesh(floor,mat4::translate({0,.12f,0}),{.16f,.27f,.44f,.58f},
@@ -2193,40 +2195,120 @@ struct Fixture {
                 PointLight spot;spot.pos={0,5,4};spot.radius=15;spot.intensity=2;spot.key=1001;
                 spot.makeSpot({0,-4,-3},100.f);renderer.lights.add(spot);
             };
-            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
-            {
-                struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
-                renderer.beginScene(camera,W,H);
-                AIVERSE_TEST_CHECK(renderer.setSunVsmAudience(primary)&&renderer.requestSunVsmLighting(602,0,false,32));
-                ground();originalDraw();renderer.render(output,&prisma);
-                const auto lease=renderer.publishSunVsmForViews(603);
-                AIVERSE_TEST_CHECK(!lease.expired());
-                renderer.resolvePrisma();gpu.endPass();
-                renderer.beginScene(camera,W,H);
-                AIVERSE_TEST_CHECK(renderer.requestCheckedBorrowedSunVsmLighting(lease,secondary,603,602));
-                auxiliary();
-                const std::vector<strata::PortablePassView> views{{renderer.viewProj(),W,H,renderer.clipDepthZeroToOne(),10000.f}};
-                auto packet=exactStrataSource.prepareResidentViewPacket(secondary.view,world,views,false,&error);
-                AIVERSE_TEST_CHECK(packet&&packet->matchesCoarseReceiver(gpu,m,secondary.view,world,
-                    renderer.viewProj(),W,H,renderer.clipDepthZeroToOne()));
-                exactStrataPackets.push_back(std::move(packet));
-                AIVERSE_TEST_CHECK(renderer.submitDiagnosticSunVsmCoarseResidentPacket(*exactStrataPackets.back(),m,world));
-                renderer.rejectSunVsmCasterSource();
-                renderer.render(output,&prisma);
-                using Pass=SunVsmResidentRasterPass;
-                const auto& raster=renderer.modelStats().sunVsmResidentRaster;
-                const auto original=[&](Pass p){return raster.originalTriangles[size_t(p)];};
-                AIVERSE_TEST_CHECK(!raster.checkedDrawFailures&&!raster.unexpectedPasses&&
-                    original(Pass::SunNear)==4&&original(Pass::SunFar)==4&&original(Pass::Spot)==4&&
-                    original(Pass::WaterReflection)>=4&&original(Pass::Camera)==0&&
-                    raster.receiverTriangles[size_t(Pass::Camera)]==2&&renderer.lights.stats().reflection);
-                for(size_t n=0;n<raster.kPasses;++n)
-                    if(n!=size_t(Pass::Camera))AIVERSE_TEST_CHECK(raster.receiverTriangles[n]==0);
-                renderer.resolvePrisma();gpu.endPass();
+            auto splitReflection=std::make_shared<Capture>(),originalReflection=std::make_shared<Capture>(),
+                emptyReflection=std::make_shared<Capture>(),splitSpot=std::make_shared<Capture>(),
+                originalSpot=std::make_shared<Capture>(),splitFar=std::make_shared<Capture>(),
+                originalFar=std::make_shared<Capture>();
+            const auto readReflection=[&](const std::shared_ptr<Capture>& dst){
+                const auto& stats=renderer.lights.stats();
+                const int w=stats.reflW,h=stats.reflH;
+                AIVERSE_TEST_CHECK(stats.reflection&&w>0&&h>0);
+                AIVERSE_TEST_CHECK(renderer.requestPlanarReflectionColorReadback(
+                    [dst,w,h](int rw,int rh,std::vector<uint8_t> bytes){
+                        dst->failed=rw!=w||rh!=h||bytes.size()!=size_t(w)*h*4u;
+                        if(!dst->failed)dst->pixels=std::move(bytes);
+                        dst->done=true;
+                    }));
+            };
+            const auto depthCallback=[](const std::shared_ptr<Capture>& dst,int size){
+                return [dst,size](int w,int h,std::vector<uint8_t> bytes){
+                    dst->failed=w!=size||h!=size||bytes.size()!=size_t(size)*size*sizeof(float);
+                    if(!dst->failed)dst->pixels=std::move(bytes);
+                    dst->done=true;
+                };
+            };
+            const auto readAuxDepth=[&](const std::shared_ptr<Capture>& spot,const std::shared_ptr<Capture>& far){
+                AIVERSE_TEST_CHECK(renderer.lights.requestSpotShadowDepthReadback(
+                    depthCallback(spot,renderer.lights.spotShadowSize())));
+                if(farSupported)AIVERSE_TEST_CHECK(renderer.requestFarSunShadowDepthReadback(
+                    depthCallback(far,renderer.farShadowMapSize())));
+            };
+            // An intervening ordinary view may suspend the atlas. Wait for
+            // an actual readable same-fence primary publication; never keep
+            // a weak lease across the covering GPU completion boundary.
+            bool rendered=false;
+            for(int attempt=0;attempt<50&&!rendered;++attempt){
+                AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+                {
+                    struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
+                    renderer.beginScene(camera,W,H);
+                    AIVERSE_TEST_CHECK(renderer.setSunVsmAudience(primary)&&renderer.requestSunVsmLighting(602,0,false,32));
+                    ground();originalDraw();renderer.render(output,&prisma);
+                    const auto lease=renderer.publishSunVsmForViews(603);
+                    renderer.resolvePrisma();gpu.endPass();
+                    if(!lease.expired()){
+                        renderer.beginScene(camera,W,H);
+                        AIVERSE_TEST_CHECK(renderer.requestCheckedBorrowedSunVsmLighting(lease,secondary,603,602));
+                        auxiliary();
+                        const std::vector<strata::PortablePassView> views{{renderer.viewProj(),W,H,renderer.clipDepthZeroToOne(),10000.f}};
+                        auto packet=exactStrataSource.prepareResidentViewPacket(secondary.view,world,views,false,&error);
+                        AIVERSE_TEST_CHECK(packet&&packet->matchesCoarseReceiver(gpu,m,secondary.view,world,
+                            renderer.viewProj(),W,H,renderer.clipDepthZeroToOne()));
+                        exactStrataPackets.push_back(std::move(packet));
+                        AIVERSE_TEST_CHECK(renderer.submitDiagnosticSunVsmCoarseResidentPacket(*exactStrataPackets.back(),m,world));
+                        renderer.rejectSunVsmCasterSource();
+                        renderer.render(output); // genuine LDR water RTT
+                        using Pass=SunVsmResidentRasterPass;
+                        const auto& raster=renderer.modelStats().sunVsmResidentRaster;
+                        const auto original=[&](Pass p){return raster.originalTriangles[size_t(p)];};
+                        AIVERSE_TEST_CHECK(!raster.checkedDrawFailures&&!raster.unexpectedPasses&&
+                            original(Pass::SunNear)==4&&original(Pass::Spot)==4&&
+                            original(Pass::WaterReflection)>=4&&original(Pass::Camera)==0&&
+                            raster.receiverTriangles[size_t(Pass::Camera)]==2);
+                        if(farSupported)AIVERSE_TEST_CHECK(original(Pass::SunFar)==4);
+                        for(size_t n=0;n<raster.kPasses;++n)
+                            if(n!=size_t(Pass::Camera))AIVERSE_TEST_CHECK(raster.receiverTriangles[n]==0);
+                        gpu.endPass();
+                        readReflection(splitReflection);readAuxDepth(splitSpot,splitFar);
+
+                        renderer.beginScene(camera,W,H);auxiliary();originalDraw();
+                        renderer.render(output);gpu.endPass();
+                        readReflection(originalReflection);readAuxDepth(originalSpot,originalFar);
+
+                        renderer.beginScene(camera,W,H);auxiliary(); // empty-model control
+                        renderer.render(output);gpu.endPass();
+                        readReflection(emptyReflection);
+                        rendered=true;
+                    }
+                }
+                complete();
             }
-            complete();
+            AIVERSE_TEST_CHECK(rendered);
+            const auto done=[&](){
+                return splitReflection->done&&originalReflection->done&&emptyReflection->done&&
+                    splitSpot->done&&originalSpot->done&&(!farSupported||(splitFar->done&&originalFar->done));
+            };
+            for(int n=0;n<16&&!done();++n){
+                AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());gpu.endFrame();complete();
+            }
+            AIVERSE_TEST_CHECK(done());
+            const auto compareDepth=[](const std::shared_ptr<Capture>& split,const std::shared_ptr<Capture>& original){
+                AIVERSE_TEST_CHECK(!split->failed&&!original->failed&&!original->pixels.empty()&&
+                    split->pixels==original->pixels);
+                float lo=1.f,hi=0.f;
+                for(size_t offset=0;offset<original->pixels.size();offset+=sizeof(float)){
+                    float d;std::memcpy(&d,original->pixels.data()+offset,sizeof(d));
+                    AIVERSE_TEST_CHECK(std::isfinite(d)&&d>=0.f&&d<=1.f);
+                    lo=std::min(lo,d);hi=std::max(hi,d);
+                }
+                AIVERSE_TEST_CHECK(lo<hi); // not two identical cleared maps
+            };
+            AIVERSE_TEST_CHECK(!splitReflection->failed&&!originalReflection->failed&&!emptyReflection->failed&&
+                splitReflection->pixels.size()==originalReflection->pixels.size()&&
+                originalReflection->pixels.size()==emptyReflection->pixels.size()&&
+                !originalReflection->pixels.empty());
+            size_t changed=0;
+            for(size_t n=0;n<originalReflection->pixels.size();++n){
+                AIVERSE_TEST_CHECK(std::abs(int(splitReflection->pixels[n])-int(originalReflection->pixels[n]))<=1);
+                if(std::abs(int(originalReflection->pixels[n])-int(emptyReflection->pixels[n]))>1)++changed;
+            }
+            AIVERSE_TEST_CHECK(changed>0); // real model visible in the RTT
+            compareDepth(splitSpot,originalSpot);
+            if(farSupported)compareDepth(splitFar,originalFar);
+            std::printf("[vsm-coarse] auxiliary culling=%d reflection changed=%zu spot depth bytes=%zu far depth bytes=%zu\n",
+                int(cull),changed,originalSpot->pixels.size(),farSupported?originalFar->pixels.size():size_t(0));
         }
-        renderer.setModelCullingEnabled(true);
+        renderer.setModelRenderPolicyOverrides(priorPolicy);
         renderer.lights.setQuality(priorLightQuality);
         renderer.lights.setWaterReflections(priorWater);
         AIVERSE_TEST_CHECK(renderer.setSunShadowCascade(priorCascade,priorCascadeSize));

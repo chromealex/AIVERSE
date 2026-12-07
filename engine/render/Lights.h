@@ -213,6 +213,9 @@ public:
     }
     void invalidateSpotShadowForFrame()noexcept{shadowLight_=-1;}
     gfx::PassDesc spotShadowPass() const;
+    // Diagnostic only; call after the renderer's spot and main encoders
+    // are closed. Does not expose the owned texture or wait for the GPU.
+    bool requestSpotShadowDepthReadback(gfx::Device::DepthReadFn callback) const;
     int spotShadowSize() const { return spotShadowSize_; }
     const mat4& spotShadowMatrix() const { return spotVP_; }
     // Current-frame borrow, after the ordinary spot pass; no Luma ownership.
