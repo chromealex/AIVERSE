@@ -499,6 +499,7 @@ public:
            s->authoredTrips.size()>=256)return false;
         const auto& lift=s->circulation.scene().host().lifts().at(s->authoredFeature);
         if(fromFloor>=lift.floorCount()||toFloor>=lift.floorCount()||
+           lift.snapshot().phase==BuildingLiftPhase::Offline||
            (s->authoredTrips.empty()&&lift.snapshot().passengerCount))return false;
         const auto* marker=sim_->world().tryGetConst<BuildingLiftPassenger>(actor);
         if(marker&&marker->attached)return false;
@@ -538,6 +539,12 @@ public:
         auto* s=find(id);
         if(!authoredPassengerReady(s)||!sim_->world().alive(actor)||
            (!s->authoredTrips.empty()&&authoredTripPhase(id,actor)!=AuthoredTripPhase::EnterCabin))return false;
+        // A pending reservation in another scene cannot acquire a second
+        // lift through the direct native boarding API.
+        for(const auto& [otherId,other]:scenes_){
+            if(otherId==id)continue;
+            for(const auto& trip:other->authoredTrips)if(trip.actor==actor)return false;
+        }
         const auto* body=sim_->world().tryGetConst<Transform>(actor);
         if(!body)return false;
         const auto volume=s->authoredBodyBounds(actor,*body);
