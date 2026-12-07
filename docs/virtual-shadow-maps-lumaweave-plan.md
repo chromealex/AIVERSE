@@ -96,3 +96,5 @@ Owner direction, 2026-12-07. Branch feature/virtual-sun-shadow-maps, starting at
 - Stage 44.5f6 (in progress): reuse one finite ForestScene frame snapshot for envelope/submission, share immutable authored catalog with existing async stream workers, certify spatial wind maximum with interpolation slack.
 
 - Stage 44.5f6 source: one-shot owner frame receipt shared by envelope/submission with exact revision, device, origin, scene wind and local ceiling plus per-species live bound checks. Failed or stale envelope preparation refuses rather than recomputing behind it. Immutable finite catalog shared with existing async worker snapshots; actual owner publication remains authoritative, async candidate cells clipped to finite domain. Spatial wind maximum uses max node/fallback norm plus conservative integer lerp/feather/macro rounding slack. Native sync/async fixture added, NOT RUN.
+
+- Stage 44.5f7 (in progress): strict authored finite forest manifest and Renderbench primary-view host; keep other incomplete scene providers conventional.
