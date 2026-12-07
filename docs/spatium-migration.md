@@ -43,6 +43,10 @@ Rectangular building exclusion uses BudgetedPointBuckets<2> with short-circuit a
 
 Roads, polygon water masks and rotated footprints use shared budgeted point candidates; exact legacy predicates unchanged, including global fallback for zero-length polygon edges. Each category has bounded postings and oversized fallback. Resident forest nearest/rectangle queries traverse the existing ordered cell map; local recruited queries collect IDs from existing chunk buckets and restore identity order, while wide queries retain the full original scan. No new owner or persistent index. Isolated mask and map parity passes; native ForestScene compilation/lifecycle and physical performance remain unverified. Specialized terrain/planet query consumers remain candidates for the later full inventory.
 
+## Stage 19 — STRATA homogeneous clip predicates
+
+Geometry and STRATA CPU final visibility use shared exact eight-corner homogeneous clip rejection; CPU LOD coarsening selects its existing depth convention. STRATA Metal/Vulkan source assembly uses one shared shader predicate with existing [-w,w] final-selection semantics and nonfinite fail-open. Projected error, cluster hierarchy, residency, temporal state, GPU metadata and draw ownership unchanged. Exact CPU predicate and isolated software GLES fragment parity pass. Full native STRATA shaders/selection/draws are not verified; no GPU BVH/Morton backend integration or measured culling benefit claimed. Remaining scene-level culling, conservative clipmap and other render consumers need separate semantic review.
+
 ## Next migration batches (discovered candidates)
 
 | Area | Candidate paths | Required preservation before replacing |
