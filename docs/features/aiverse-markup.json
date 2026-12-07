@@ -152,7 +152,9 @@
     "persistence": {
       "status": "not_run",
       "note": "Pending implementation and verification. Stage 12I-A: explicit local project-scoped reviewed-feedback history for Game and Scene MARKUP. Versioned immutable text/redacted PNG records with SHA-256 integrity/deduplication, staged writes, capped storage, read-only reopening and explicit deletion. No raw image, replay, object transaction outcome, before/after persistence or remote upload. Browser and native integration remain unverified. Isolated storage fixture passed; native end-to-end reopening still pending.",
-      "evidence": []
+      "evidence": [
+        "docs/evidence/markup/stage12ia-history.log"
+      ]
     },
     "graphs": {
       "status": "not_run",
@@ -208,7 +210,8 @@
         "docs/evidence/markup/stage12hb2a-object-transaction.log",
         "docs/evidence/markup/stage12hb2b-object-authority.log",
         "docs/evidence/markup/stage12hb2c2-native-identity.log",
-        "docs/evidence/markup/stage12hb2c3-frame-delivery.log"
+        "docs/evidence/markup/stage12hb2c3-frame-delivery.log",
+        "docs/evidence/markup/stage12ia-history.log"
       ]
     },
     "handoff": {
