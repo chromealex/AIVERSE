@@ -2799,9 +2799,13 @@ void RoadView::draw(Renderer3D& r, const std::function<float(float, float)>& hei
     drawPrepared(r);
 }
 bool RoadView::captureSunVsmSurface(SunVsmSurfaceReceipt& proof,const Renderer3D& r,
-        uint64_t expectedRevision)const{
+        uint64_t expectedRevision,const PreparedRebuild* weatherCandidate)const{
+    const RoadView* weather=weatherCandidate?weatherCandidate->staged.get():nullptr;
+    if(weatherCandidate&&(!weather||weatherCandidate->replaceGeometry||
+       weatherCandidate->replaceGhost&&weather->ghostModel_))return false;
     if(!dev_||!r.modelPacketDeviceMatches(*dev_)||!dev_->gpuHealthy()||
-       !sunVsmBuildComplete_||dirty_||ghost_.on||ghostModel_||
+       !sunVsmBuildComplete_||dirty_||ghost_.on||
+       (weatherCandidate&&weatherCandidate->replaceGhost?bool(weather->ghostModel_):bool(ghostModel_))||
        !sunVsmFinitePoint(shift_)||
        (active()&&chunks_.empty()&&props_.empty()))return false;
     proof.renderer=&r;proof.device=dev_;proof.revision=expectedRevision;
@@ -2815,8 +2819,10 @@ bool RoadView::captureSunVsmSurface(SunVsmSurfaceReceipt& proof,const Renderer3D
            !dev_->textureInfo(tex.tex,image)||image.sampleCount!=1)return false;
         proof.overlays[slot]=mesh.vb.id;proof.overlays[slot+1]=mesh.quads;return true;
     };
+    const auto& film=weatherCandidate&&weatherCandidate->replaceFilm?weather->filmMesh_:filmMesh_;
+    const auto& puddle=weatherCandidate&&weatherCandidate->replacePuddles?weather->puddleMesh_:puddleMesh_;
     if(!overlay(decalMesh_,paint_,0)||!overlay(vergeMesh_,verge_,2)||
-       !overlay(filmMesh_,verge_,4)||!overlay(puddleMesh_,verge_,6))return false;
+       !overlay(film,verge_,4)||!overlay(puddle,verge_,6))return false;
     proof.overlays[8]=paint_.tex.id;proof.overlays[9]=verge_.tex.id;
     const mat4 shift=mat4::translate(shift_);
     for(const auto& c:chunks_)if(!proof.add(c.model.get(),shift))return false;
@@ -2834,12 +2840,14 @@ bool RoadView::appendSunVsmBounds(SunVsmEnvelopeBuilder& envelope,const Renderer
         uint64_t expected=stateRevision_;
         if(candidate){
             if(candidate->device!=dev_||candidate->committed||!candidate->staged||
-               candidate->sourceRevision!=stateRevision_||!candidate->replaceGeometry||
+               candidate->sourceRevision!=stateRevision_||
                expected==std::numeric_limits<uint64_t>::max())return envelope.reject();
-            source=candidate->staged.get();++expected;
+            if(candidate->replaceGeometry)source=candidate->staged.get();
+            ++expected;
         }
         SunVsmSurfaceReceipt proof;
-        if(!source->captureSunVsmSurface(proof,r,expected)||!proof.append(envelope))return envelope.reject();
+        const auto* weather=candidate&&!candidate->replaceGeometry?candidate.get():nullptr;
+        if(!source->captureSunVsmSurface(proof,r,expected,weather)||!proof.append(envelope))return envelope.reject();
         sunVsmReceipt_=std::move(proof);return true;
     }catch(...){return envelope.reject();}
 }

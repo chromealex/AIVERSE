@@ -18,7 +18,7 @@ struct SunVsmSurfaceModelIdentity {
 // Generated surface chunks copy the entire material kit. Validate only
 // materials referenced by actual primitives, not unrelated unused slots.
 inline bool sunVsmSurfaceModel(const Model* model,const mat4& world,
-        SunVsmSurfaceModelIdentity& out){
+        SunVsmSurfaceModelIdentity& out,bool noncastingBlend=false){
     if(!model||!model->vb.valid()||!model->ib.valid()||!model->clips.empty()||
        model->batching.autoLod||!model->materialTechniques.bySource.empty()||
        model->order.size()!=model->nodes.size())return false;
@@ -32,7 +32,10 @@ inline bool sunVsmSurfaceModel(const Model* model,const mat4& world,
             if(!p.indexCount||p.indexCount%3||p.material<0||
                size_t(p.material)>=model->materials.size()||!p.variantMaterial.empty())return false;
             const auto& mat=model->materials[size_t(p.material)];
-            if(mat.alpha!=AlphaMode::Opaque||mat.transparent||mat.shaderGraph||
+            if(noncastingBlend){
+                if(mat.alpha!=AlphaMode::Blend||!mat.transparent||mat.castShadow)return false;
+            }else if(mat.alpha!=AlphaMode::Opaque||mat.transparent)return false;
+            if(mat.shaderGraph||
                mat.shading!=ShadingModel::Pbr||
                (mat.macroParticleMix.material>=0&&mat.macroParticleMix.fraction>0))return false;
         }
@@ -49,7 +52,7 @@ struct SunVsmSurfaceReceipt {
     const void* renderer=nullptr;
     const gfx::Device* device=nullptr;
     uint64_t revision=0,fence=0;
-    std::vector<SunVsmSurfaceModelIdentity> models;
+    std::vector<SunVsmSurfaceModelIdentity> models,noncasting;
     // Colour-only auxiliary handle identities; not depth caster records.
     std::array<uint32_t,10> overlays{};
     bool add(const Model* model,const mat4& world){
@@ -58,15 +61,21 @@ struct SunVsmSurfaceReceipt {
         if(!sunVsmSurfaceModel(model,world,row))return false;
         models.push_back(row);return true;
     }
+    bool addNoncastingBlend(const Model* model,const mat4& world){
+        if(noncasting.size()>=65536)return false;
+        SunVsmSurfaceModelIdentity row;
+        if(!sunVsmSurfaceModel(model,world,row,true))return false;
+        noncasting.push_back(row);return true;
+    }
     bool append(SunVsmEnvelopeBuilder& envelope)const{
-        for(const auto& m:models)if(!envelope.append({
+        for(const auto* domain:{&models,&noncasting})for(const auto& m:*domain)if(!envelope.append({
             {m.bounds[0],m.bounds[1],m.bounds[2]},
             {m.bounds[3],m.bounds[4],m.bounds[5]}}))return false;
         return true;
     }
     bool matches(const SunVsmSurfaceReceipt& b)const{
         return renderer==b.renderer&&device==b.device&&revision==b.revision&&
-            fence&&fence==b.fence&&models==b.models&&overlays==b.overlays;
+            fence&&fence==b.fence&&models==b.models&&noncasting==b.noncasting&&overlays==b.overlays;
     }
 };
 } // namespace aiverse::render

@@ -892,12 +892,13 @@ void GameShoreView::draw(Renderer3D& r, const std::function<float(float, float)>
 bool GameShoreView::captureSunVsmSurface(SunVsmSurfaceReceipt& proof,const Renderer3D& r,
         uint64_t expectedRevision)const{
     if(!dev_||!r.modelPacketDeviceMatches(*dev_)||!dev_->gpuHealthy()||
-       !sunVsmBuildComplete_||dirty_||!transparent_.empty()||
+       !sunVsmBuildComplete_||dirty_||
        (active()&&chunks_.empty()&&props_.empty()))return false;
     proof.renderer=&r;proof.device=dev_;proof.revision=expectedRevision;
     proof.fence=dev_->gpuSubmissionFence();
     if(!proof.fence)return false;
     for(const auto& c:chunks_)if(!proof.add(c.get(),mat4{}))return false;
+    for(const auto& c:transparent_)if(!proof.addNoncastingBlend(c.get(),mat4{}))return false;
     for(const auto& p:props_){
         if(p.model<0||size_t(p.model)>=propModels_.size()||
            !proof.add(propModels_[size_t(p.model)].model.get(),p.xf))return false;

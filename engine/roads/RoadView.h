@@ -180,7 +180,7 @@ private:
     bool sunVsmBuildComplete_=false;
     mutable std::optional<render::SunVsmSurfaceReceipt> sunVsmReceipt_;
     bool captureSunVsmSurface(render::SunVsmSurfaceReceipt&,const render::Renderer3D&,
-        uint64_t expectedRevision)const;
+        uint64_t expectedRevision,const PreparedRebuild* weatherCandidate=nullptr)const;
     // GPU kit uploads may throw before images_ receives ownership. Preserve
     // this unpublished kit for an idle-gated shutdown or recovery retry.
     std::unique_ptr<render::Model> buildingKit_;

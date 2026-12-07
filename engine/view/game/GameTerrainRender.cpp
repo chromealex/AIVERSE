@@ -2008,6 +2008,7 @@ bool TerrainRenderer::appendSunVsmResidentTerrainBounds(
         return envelope.append(*l.sunVsmMorphBounds);
     };
     if(!append(apron_))return false;
+    if(hasWater_&&!envelope.append({water_.boundsMin,water_.boundsMax}))return false;
     for(const auto& chunk:chunks_){
         if(!chunk.valid||chunk.lods.empty())return envelope.reject();
         bool resident=false;
@@ -2030,13 +2031,15 @@ struct TerrainRenderer::SunVsmTerrainReceipt {
     uint64_t revision=0,fence=0;
     uint64_t expectedRevision=0;
     bool stagedCandidate=false;
+    std::array<uint32_t,3> waterHandles{};
+    std::array<float,10> waterState{};
     std::vector<SunVsmCasterDraw> draws;
 };
 
 std::shared_ptr<const TerrainRenderer::SunVsmTerrainReceipt>
 TerrainRenderer::captureSunVsmPreparedTerrain(const Renderer3D& r,const MapGrid& g,
         bool beforeFrame,const PreparedFrame* candidate)const{
-    if((!frameFieldsPrepared_&&!beforeFrame)||(beforeFrame&&!sunVsmDryResidentTerrain())||
+    if((!frameFieldsPrepared_&&!beforeFrame)||(beforeFrame&&!sunVsmResidentTerrainWithLegacyWater())||
        (beforeFrame&&!candidate&&detailOn_)||!built_||!dev_||!look_.render||!mapSurfaceEnabled_||
        (gpuDeviceLease_.device()&&!gpuDeviceLease_.validFor(*dev_))||
        !r.modelPacketDeviceMatches(*dev_)||!dev_->gpuHealthy()||
@@ -2055,6 +2058,18 @@ TerrainRenderer::captureSunVsmPreparedTerrain(const Renderer3D& r,const MapGrid&
     if(beforeFrame&&publicationRevision_==std::numeric_limits<uint64_t>::max())return {};
     receipt->expectedRevision=publicationRevision_+uint64_t(beforeFrame);
     receipt->stagedCandidate=candidate!=nullptr;
+    if(!sunVsmResidentTerrainWithLegacyWater())return {};
+    if(hasWater_){
+        gfx::BufferInfo vb{},ib{};
+        const SunVsmWorldBounds waterBounds{water_.boundsMin,water_.boundsMax};
+        if(!waterBounds.valid()||!dev_->bufferInfo(water_.vb,vb)||
+           !dev_->bufferInfo(water_.ib,ib)||vb.logicalBytes<sizeof(MeshVertex)||
+           uint64_t(water_.indexCount)*sizeof(uint32_t)>ib.logicalBytes)return {};
+        receipt->waterHandles={water_.vb.id,water_.ib.id,water_.indexCount};
+        receipt->waterState={waterBounds.lo.x,waterBounds.lo.y,waterBounds.lo.z,
+            waterBounds.hi.x,waterBounds.hi.y,waterBounds.hi.z,
+            look_.waterColor.x,look_.waterColor.y,look_.waterColor.z,look_.waterColor.w};
+    }
     if(candidate){
         if(candidate->owner_!=this||candidate->device_!=dev_||candidate->committed_||
            candidate->revision_!=publicationRevision_||candidate->lods_.size()>16)return {};
@@ -2119,9 +2134,13 @@ bool TerrainRenderer::appendSunVsmPreparedTerrainBounds(
     }catch(...){return envelope.reject();}
 }
 
-bool TerrainRenderer::sunVsmDryResidentTerrain()const noexcept{
-    return built_&&look_.render&&mapSurfaceEnabled_&&!hasWater_&&
-        !water_.indexCount&&!nereidWater_&&!authoredWater_;
+bool TerrainRenderer::sunVsmResidentTerrainWithLegacyWater()const noexcept{
+    if(!built_||!look_.render||!mapSurfaceEnabled_||nereidWater_||authoredWater_)return false;
+    if(!hasWater_)return !water_.indexCount&&!water_.vb.valid()&&!water_.ib.valid();
+    const auto c=look_.waterColor;
+    return water_.vb.valid()&&water_.ib.valid()&&water_.indexCount&&water_.indexCount%3==0&&
+        std::isfinite(c.x)&&std::isfinite(c.y)&&std::isfinite(c.z)&&std::isfinite(c.w)&&
+        c.w>=0.f&&c.w<.99f&&SunVsmWorldBounds{water_.boundsMin,water_.boundsMax}.valid();
 }
 bool TerrainRenderer::appendSunVsmNextTerrainBounds(
         SunVsmEnvelopeBuilder& envelope,const Renderer3D& r,const MapGrid& g)const{
@@ -2179,10 +2198,11 @@ bool TerrainRenderer::submitSunVsmPreparedTerrainSources(Renderer3D& r,const Map
        receipt->fence!=dev_->gpuSubmissionFence())return reject();
     if(publicationRevision_!=receipt->expectedRevision||
        ((receipt->stagedCandidate||receipt->revision!=receipt->expectedRevision)&&
-        !sunVsmDryResidentTerrain()))return reject();
+        !sunVsmResidentTerrainWithLegacyWater()))return reject();
     try {
         const auto current=captureSunVsmPreparedTerrain(r,g);
-        if(!current||current->draws.size()!=receipt->draws.size())return reject();
+        if(!current||current->draws.size()!=receipt->draws.size()||
+           current->waterHandles!=receipt->waterHandles||current->waterState!=receipt->waterState)return reject();
         // Compare exact record identity, including LOD upload, camera and
         // thresholds. A late change or failed publication poisons the roster.
         for(size_t i=0;i<current->draws.size();++i){

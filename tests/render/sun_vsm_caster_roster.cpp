@@ -32,6 +32,18 @@ void rigidSurfaceIdentity(){
     a.fence=b.fence=3;a.revision=b.revision=4;
     AIVERSE_TEST_CHECK(a.add(&m,mat4{})&&b.add(&m,mat4{})&&a.matches(b));
     b.overlays[0]=42;AIVERSE_TEST_CHECK(!a.matches(b));b.overlays[0]=0;
+    Model foam;
+    foam.vb={5};foam.ib={6};foam.nodes.resize(1);foam.nodes[0].mesh=0;
+    foam.bindWorld={mat4{}};foam.order={0};foam.meshes.resize(1);foam.materials.resize(1);
+    foam.batching.autoLod=false;
+    foam.materials[0].shading=ShadingModel::Pbr;foam.materials[0].alpha=AlphaMode::Blend;
+    foam.materials[0].transparent=true;foam.materials[0].castShadow=false;
+    auto& fp=foam.meshes[0].primitives.emplace_back();
+    fp.indexCount=3;fp.material=0;fp.boundsMin={0,0,0};fp.boundsMax={1,1,1};
+    AIVERSE_TEST_CHECK(!a.add(&foam,mat4{})&&a.addNoncastingBlend(&foam,mat4{})&&!a.matches(b));
+    AIVERSE_TEST_CHECK(b.addNoncastingBlend(&foam,mat4{})&&a.matches(b));
+    foam.materials[0].castShadow=true;
+    AIVERSE_TEST_CHECK(!b.addNoncastingBlend(&foam,mat4{}));
     SunVsmEnvelopeBuilder envelope;SunVsmWorldBounds bounds;
     AIVERSE_TEST_CHECK(a.append(envelope)&&envelope.finish(bounds));
     b.models.clear();AIVERSE_TEST_CHECK(b.add(&m,mat4::translate({1,0,0}))&&!a.matches(b));

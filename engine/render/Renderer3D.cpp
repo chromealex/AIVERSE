@@ -823,7 +823,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     reflectionPlaneY_ = 0.f;
     opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_={};
     resetAutomaticOpaqueAoGeometry();automaticAoCaptureAllowed_=true;
-    items_.clear(); meshSnapshots_.clear(); lines_.clear(); tris_.clear(); custom_.clear(); customOpaque_.clear(); customShadow_.clear(); customFeedback_.clear();
+    items_.clear(); meshSnapshots_.clear(); lines_.clear(); tris_.clear(); custom_.clear(); sunVsmRoadOverlayCount_=0; customOpaque_.clear(); customShadow_.clear(); customFeedback_.clear();
     customAoReplays_.clear();customAoCertifiedOpaque_=0;customAoReplayFailed_=false;
     motionReactiveDraws_.clear();
     displayDraws_.clear(); // per-scene extensions register after beginScene

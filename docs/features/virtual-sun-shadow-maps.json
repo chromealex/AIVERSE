@@ -101,6 +101,7 @@
     "engine/render/SunShadowSurfaceSource.h",
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-44-5f10d1.md",
     "docs/agent-handoffs/virtual-sun-shadow-maps-stage-44-5f10d2.md",
+    "docs/agent-handoffs/virtual-sun-shadow-maps-stage-44-5f10d3.md",
     "engine/roads/RoadView.h",
     "engine/roads/RoadView.cpp",
     "engine/view/game/GameShoreView.h",

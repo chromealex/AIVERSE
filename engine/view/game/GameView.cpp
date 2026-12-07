@@ -1398,7 +1398,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
              receipt->deferredLens==deferredLens&&receipt->grid==&grid&&
              receipt->terrainGeneration==terrainGeneration_&&
              receipt->gridSignature==mapLeaseFingerprint(grid)&&hasTerrain_&&
-             (afterCommit?(terrain_->sunVsmDryResidentTerrain()&&
+             (afterCommit?(terrain_->sunVsmResidentTerrainWithLegacyWater()&&
                  !(pendingSurfaceLease_&&pendingSurfaceLease_->topology)):
                  (pendingSurfaceLease_&&pendingSurfaceLease_->topology==receipt->topologyCandidate&&
                   pendingSurfaceLease_->matches(*this,r,input,time,vision,grid)))));
