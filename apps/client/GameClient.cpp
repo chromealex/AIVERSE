@@ -1640,6 +1640,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                     policy.multiDraw=policy.gpuAuthored=policy.lod=false;
                     sunVsmPolicy.emplace(*r3d_,policy);
                     sunVsmSubmitted=sunVsmWorldEpoch_&&
+                        r3d_->setSunVsmAudience({1,3,1,UINT32_MAX,0})&&
                         r3d_->setSunVsmSourceBounds(envelope.lo,envelope.hi)&&
                         r3d_->requestSunVsmLighting(sunVsmWorldEpoch_,(finiteForest||jointVegetation)?sunVsmWorldEpoch_:0,
                             sunVsmSettings_.split(),sunVsmSettings_.pageJobs);

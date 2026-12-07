@@ -165,11 +165,11 @@ public:
     // At the start of the selected primary render. Keep previous visibility
     // only while its captured coordinate epoch remains valid; always decode
     // toroidal addresses against the original frame, not the current window.
-    bool prepare(float3 sun,const SunVsmWorldBounds& bounds,float3 focus,uint64_t epoch) {
+    bool prepare(float3 sun,const SunVsmWorldBounds& bounds,float3 focus,uint64_t epoch,SunVsmAudience audience={}) {
         const auto previousFrame=frame_;
         frame_={};stats_.validFrame=false;
         if(!ready_||!gpu_||!gpu_->gpuHealthy()){requests_.clear();return false;}
-        if(tracker_.update(sun,bounds,epoch))frame_=tracker_.projection().frameAt(focus);
+        if(tracker_.update(sun,bounds,epoch,audience))frame_=tracker_.projection().frameAt(focus);
         const bool consumed=pass_.takeVisibleRegions(regions_,&stats_.decoder);
         if(consumed){
             consumedFrame_=capturedFrame_;

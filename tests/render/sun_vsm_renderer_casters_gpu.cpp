@@ -2198,6 +2198,25 @@ struct Fixture {
 };
 }
 int main(){
+    {
+        using namespace aiverse::render;
+        const SunVsmAudience a{1,3,1,UINT32_MAX,0},b{1,4,1,UINT32_MAX,0};
+        const SunVsmAudience restricted{1,4,1,1u,2};
+        AIVERSE_TEST_CHECK(a.unrestricted()&&b.unrestricted()&&!restricted.unrestricted());
+        AIVERSE_TEST_CHECK(a!=b&&a.sameAudience(b));
+        AIVERSE_TEST_CHECK(sunVsmMayShareCasterPublication(a,b,10,10,2,2));
+        AIVERSE_TEST_CHECK(!sunVsmMayShareCasterPublication(a,b,10,11,2,2));
+        AIVERSE_TEST_CHECK(!sunVsmMayShareCasterPublication(a,restricted,10,10,2,2));
+        AIVERSE_TEST_CHECK(!sunVsmMayShareCasterPublication({},b,10,10,2,2));
+        SunVsmProjectionTracker tracker;
+        const SunVsmWorldBounds bounds{{-10,-10,-10},{10,10,10}};
+        AIVERSE_TEST_CHECK(tracker.update({0,1,0},bounds,1,a));
+        const auto first=tracker.projection().spaceRevision;
+        AIVERSE_TEST_CHECK(tracker.update({0,1,0},bounds,1,a)&&tracker.projection().spaceRevision==first);
+        AIVERSE_TEST_CHECK(tracker.update({0,1,0},bounds,1,b)&&tracker.projection().spaceRevision!=first);
+        const auto second=tracker.projection().spaceRevision;
+        AIVERSE_TEST_CHECK(tracker.update({0,1,0},bounds,1,a)&&tracker.projection().spaceRevision!=second);
+    }
     AIVERSE_TEST_CHECK(aiverse::render::sunVsmFullAudience(0,false,UINT32_MAX));
     AIVERSE_TEST_CHECK(!aiverse::render::sunVsmFullAudience(1,false,UINT32_MAX));
     AIVERSE_TEST_CHECK(!aiverse::render::sunVsmFullAudience(0,true,UINT32_MAX));

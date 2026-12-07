@@ -380,7 +380,7 @@ void Renderer3D::shutdown() {
     localVsmCasterRequested_=localVsmOnly_=false;localVsmLumaSources_.reset();localVsmLumaGeometryRevision_=0;
     localVsmSurfaceRequested_=false;localVsmSurfaceStats_={};
     if(localVsmCasterPages_)localVsmCasterPages_->begin();
-    sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};
+    sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};sunVsmAudience_={};sunVsmAudienceChanged_=false;
     if(sunVsmCasterPages_){sunVsmCasterPages_->releaseAfterIdle();sunVsmCasterPages_.reset();}
     for(auto& pipe:sunVsmRigidModelPipes_){if(pipe.valid())dev_->destroyPipeline(pipe);pipe={};}
     if(sunVsmTerrainPipe_.valid())dev_->destroyPipeline(sunVsmTerrainPipe_);
@@ -648,7 +648,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     localVsmCasterRequested_=localVsmOnly_=false;localVsmLumaSources_.reset();localVsmLumaGeometryRevision_=0;
     localVsmSurfaceRequested_=false;localVsmSurfaceStats_={};
     if(localVsmCasterPages_)localVsmCasterPages_->begin();
-    sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};
+    sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};sunVsmAudience_={};sunVsmAudienceChanged_=false;
     sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;sunVsmSplitRequested_=false;sunVsmPageJobs_=kSunVsmMaxPageJobs;
     if(sunVsmCasterPages_)sunVsmCasterPages_->begin();
     rippleSchedulerLoad_={};waterGovernorBudget_={};
@@ -900,7 +900,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     localVsmCasterRequested_=localVsmOnly_=false;localVsmLumaSources_.reset();localVsmLumaGeometryRevision_=0;
     localVsmSurfaceRequested_=false;localVsmSurfaceStats_={};
     if(localVsmCasterPages_)localVsmCasterPages_->suspend();
-    sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};
+    sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};sunVsmAudience_={};sunVsmAudienceChanged_=false;
     if(sunVsmCasterPages_)sunVsmCasterPages_->suspend();
     opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_={};
     resetAutomaticOpaqueAoGeometry();
@@ -1054,6 +1054,13 @@ void Renderer3D::computeFarShadowMatrix(const Camera& cam) {
                           ++farFramesSince_ >= farRefreshFrames_;
 }
 
+bool Renderer3D::setSunVsmAudience(const SunVsmAudience& scope){
+    if(!scope.unrestricted()||scope.layers!=visibilityMask_||sunVsmCasterRequested_||
+       sunVsmFeedbackEpoch_||localVsmFeedbackEpoch_||modelDrawInvocation_||
+       !modelItems_.empty()||!items_.empty()||modelSubmissionMainEncoded_)return false;
+    sunVsmAudience_=scope;return true;
+}
+
 bool Renderer3D::setSunVsmSourceBounds(float3 lo,float3 hi){
     if(!SunVsmWorldBounds{lo,hi}.valid())return false;
     if(sunVsmCasterRequested_||sunVsmFeedbackEpoch_)
@@ -1066,6 +1073,7 @@ bool Renderer3D::setSunVsmSourceBounds(float3 lo,float3 hi){
 
 bool Renderer3D::requestSunVsmCasterPages(uint64_t epoch,uint64_t alphaEpoch,bool split,int pageJobs) {
     if(!epoch||!dev_||!dev_->supportsPersistentDepthAtlas()||
+       !sunVsmAudience_.unrestricted()||sunVsmAudienceChanged_||sunVsmAudience_.layers!=visibilityMask_||
        !geometryMainView_||auxiliaryModelPass_||(!hasShadowBounds_&&!sunVsmSourceBounds_.set)||
        quality_!=ShadowQuality::High||modelDrawInvocation_||!modelItems_.empty()||
        !items_.empty()||!customShadow_.empty()||!customOpaque_.empty()||modelSubmissionMainEncoded_||
@@ -1145,12 +1153,13 @@ const SunShadowReceiverFeedback* Renderer3D::sunVsmStreamingFeedback()const {
     const auto& p=feedback.projection();
     const auto& stats=feedback.stats();
     if(!feedback.ready()||!p.valid()||p.worldEpoch!=sunVsmCasterEpoch_||
+       p.audience!=sunVsmAudience_||sunVsmAudienceChanged_||
        stats.expired||!stats.validFrame||feedback.requests().empty()||
        !sunVsmFeedbackFresh(stats.consumedFence,dev_->gpuSubmissionFence()))return nullptr;
     // The light basis and depth interval must still describe this view.
     SunVsmProjectionTracker current;
     if(!current.update(lighting.sunDir,{sunVsmSourceBounds_.lo,sunVsmSourceBounds_.hi},
-                       sunVsmCasterEpoch_))return nullptr;
+                       sunVsmCasterEpoch_,sunVsmAudience_))return nullptr;
     const auto& q=current.projection();
     if(!sunVsmSamePoint(p.towardsSun,q.towardsSun)||!sunVsmSamePoint(p.right,q.right)||
        !sunVsmSamePoint(p.up,q.up)||p.minLightZ!=q.minLightZ||p.maxLightZ!=q.maxLightZ||
@@ -1230,7 +1239,8 @@ bool Renderer3D::queueSunVsmTerrainOpaque(CustomDraw fn){
 }
 
 bool Renderer3D::sunVsmColourResourcesCurrent()const {
-    if(!sunVsmColourPass_||!dev_||!dev_->gpuHealthy()||!sunVsmCasterPages_||
+    if(!sunVsmColourPass_||sunVsmAudienceChanged_||sunVsmAudience_.layers!=visibilityMask_||
+       !dev_||!dev_->gpuHealthy()||!sunVsmCasterPages_||
        !sunVsmReceiverFeedback_||!geometryMainView_||auxiliaryModelPass_||probeBakePass_||
        quality_!=ShadowQuality::High||!shadowMap_.valid())return false;
     const auto b=sunVsmCasterPages_->bindingForFrame(dev_->gpuSubmissionFence());
@@ -1338,10 +1348,12 @@ gfx::PipelineHandle Renderer3D::localVsmSurfaceLitPipeline(){
 void Renderer3D::renderSunVsmCasterPages() {
     if(!sunVsmCasterPages_)return;
     const bool common=sunVsmCasterRequested_&&geometryMainView_&&!auxiliaryModelPass_&&
+        !sunVsmAudienceChanged_&&sunVsmAudience_.unrestricted()&&sunVsmAudience_.layers==visibilityMask_&&
         quality_==ShadowQuality::High;
     const bool directional=common&&!localVsmOnly_&&sunVsmFeedbackPrepared_&&sunVsmReceiverFeedback_&&
         sunVsmFeedbackEpoch_==sunVsmCasterEpoch_&&
-        sunVsmReceiverFeedback_->projection().worldEpoch==sunVsmCasterEpoch_;
+        sunVsmReceiverFeedback_->projection().worldEpoch==sunVsmCasterEpoch_&&
+        sunVsmReceiverFeedback_->projection().audience==sunVsmAudience_;
     const bool local=common&&localVsmCasterRequested_&&localVsmRegistry_&&
         localVsmFeedbackEpoch_==sunVsmCasterEpoch_&&
         ((localVsmLumaSources_||localVsmSurfaceRequested_)?(localVsmFeedbackPrepared_&&localVsmFeedback_):localVsmGroundPrepared_);
@@ -4111,7 +4123,8 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // Synchronize persistent scene staging before any rendering passes.
     // Model shader bindings and GPU culling remain on the legacy path.
     section("scene.prepare");
-    if(sunVsmFeedbackEpoch_ && geometryMainView_ && (hasShadowBounds_||sunVsmSourceBounds_.set) &&
+    if(sunVsmFeedbackEpoch_ && !sunVsmAudienceChanged_&&sunVsmAudience_.unrestricted()&&
+       sunVsmAudience_.layers==visibilityMask_&&geometryMainView_ && (hasShadowBounds_||sunVsmSourceBounds_.set) &&
        quality_==ShadowQuality::High && post && post->active() &&
        dev_->supportsPersistentDepthAtlas()) {
         if(!sunVsmReceiverFeedback_) {
@@ -4120,7 +4133,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         }
         const auto source=sunVsmSourceBounds_.set?sunVsmSourceBounds_:shadowBoundsState();
         sunVsmFeedbackPrepared_=sunVsmReceiverFeedback_->prepare(lighting.sunDir,
-            {source.lo,source.hi},cam_.target,sunVsmFeedbackEpoch_);
+            {source.lo,source.hi},cam_.target,sunVsmFeedbackEpoch_,sunVsmAudience_);
     }
     const bool legacyGround=localVsmCasterRequested_&&!localVsmLumaSources_&&!localVsmSurfaceRequested_;
     const bool legacyVirtualDirectAllowed=!post||!post->active()||post->allowsLegacyLocalVsmDirect();

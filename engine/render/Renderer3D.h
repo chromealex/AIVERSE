@@ -6,6 +6,7 @@
 //         the main pass is left open so the caller can draw UI, then calls device.endPass()]
 #pragma once
 #include "Geometry.h"
+#include "SunShadowAudience.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -774,6 +775,10 @@ public:
     // The host's nonzero epoch distinguishes scene replacement. Does not
     // activate virtual shading, allocate a depth atlas or certify casters.
     void requestSunVsmReceiverFeedback(uint64_t worldEpoch) { sunVsmFeedbackEpoch_=worldEpoch; }
+    // Set before opening a VSM request; the current reference route only
+    // admits unrestricted audiences. Feedback and pages remain per view.
+    bool setSunVsmAudience(const SunVsmAudience&);
+    const SunVsmAudience& sunVsmAudience()const noexcept{return sunVsmAudience_;}
     const SunShadowReceiverFeedback* sunVsmReceiverFeedback() const { return sunVsmReceiverFeedback_.get(); }
     // Explicit primary-view local VSM discovery. Actual submitted opt-in
     // lights are registered automatically at render; conventional lighting
@@ -983,7 +988,12 @@ public:
     // Camera layer mask for model draws of the current view (LENS
     // CameraComponent::visibilityMask). beginScene resets it to all layers;
     // set it after beginScene. Meshes, sprites and terrain ignore it.
-    void setVisibilityMask(uint32_t mask) { visibilityMask_ = mask; }
+    void setVisibilityMask(uint32_t mask) {
+        if(mask!=visibilityMask_&&(sunVsmCasterRequested_||sunVsmFeedbackEpoch_)){
+            rejectSunVsmCasterSource();sunVsmAudienceChanged_=true;
+        }
+        visibilityMask_=mask;
+    }
     uint32_t visibilityMask() const { return visibilityMask_; }
     bool modelPacketDeviceMatches(const gfx::Device& dev)const noexcept{return dev_==&dev;}
     // Conservative graph-admission proof for the checked texture-free
@@ -2972,6 +2982,8 @@ private:
     size_t localVsmFaceBudget_=16;
     bool localVsmFeedbackPrepared_=false,localVsmGroundPrepared_=false;
     ShadowBoundsState sunVsmSourceBounds_{};
+    SunVsmAudience sunVsmAudience_{};
+    bool sunVsmAudienceChanged_=false;
     uint64_t sunVsmFeedbackEpoch_=0;
     bool sunVsmFeedbackPrepared_=false;
     std::shared_ptr<SunVsmCasterPages> sunVsmCasterPages_;

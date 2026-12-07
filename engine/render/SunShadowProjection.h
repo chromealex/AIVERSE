@@ -2,6 +2,7 @@
 // Finite-world reference path: an explicit complete caster envelope is
 // required before a raster consumer may certify pages. No frustum-fitted Z.
 #pragma once
+#include "SunShadowAudience.h"
 #include "Math3D.h"
 #include "SunShadowClipmap.h"
 #include <algorithm>
@@ -68,7 +69,8 @@ struct SunVsmProjection {
     float3 right{},up{},towardsSun{};
     float minLightZ=0,maxLightZ=0;
     uint64_t worldEpoch=0,spaceRevision=0;
-    bool valid() const {return worldEpoch&&spaceRevision&&maxLightZ>minLightZ;}
+    SunVsmAudience audience{};
+    bool valid() const {return worldEpoch&&spaceRevision&&audience.valid()&&maxLightZ>minLightZ;}
     float3 project(float3 p)const {
         return {dot(right,p),dot(up,p),dot(towardsSun,p)};
     }
@@ -120,8 +122,8 @@ public:
     // Bounds are scene/caster bounds, not moving camera bounds. Padding and
     // 64m snapping allow motion within the declared envelope. Changes in
     // light basis, normalized depth interval or scene epoch invalidate.
-    bool update(float3 sun,const SunVsmWorldBounds& box,uint64_t epoch) {
-        if(!epoch||!box.valid()||!sunVsmFinitePoint(sun)||length(sun)<1e-6f||
+    bool update(float3 sun,const SunVsmWorldBounds& box,uint64_t epoch,SunVsmAudience audience={}) {
+        if(!epoch||!audience.valid()||!box.valid()||!sunVsmFinitePoint(sun)||length(sun)<1e-6f||
            !std::isfinite(length(sun))){invalidate();return false;}
         SunVsmProjection next;
         next.towardsSun=normalize(sun);
@@ -136,8 +138,8 @@ public:
         }
         next.minLightZ=std::floor((lo-8.f)/64.f)*64.f;
         next.maxLightZ=std::ceil((hi+8.f)/64.f)*64.f;
-        next.worldEpoch=epoch;
-        if(projection_.valid()&&projection_.worldEpoch==epoch&&
+        next.worldEpoch=epoch;next.audience=audience;
+        if(projection_.valid()&&projection_.worldEpoch==epoch&&projection_.audience==audience&&
            sunVsmSamePoint(projection_.towardsSun,next.towardsSun)&&
            sunVsmSamePoint(projection_.right,next.right)&&sunVsmSamePoint(projection_.up,next.up)&&
            projection_.minLightZ==next.minLightZ&&projection_.maxLightZ==next.maxLightZ)
