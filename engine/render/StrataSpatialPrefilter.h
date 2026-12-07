@@ -29,6 +29,8 @@ struct SpatialDiagnosticInput {
     // retained build handle and inverse immutable between submissions.
     spatial::MortonSnapshotUpdate persistent{};
     gfx::BufferHandle inverse{},dirtyOrdinals{},dirtyFlags{};
+    // Explicit independent storage slot; zero preserves Stage 21 behavior.
+    uint32_t storageSlot=0;
     std::array<gfx::BufferHandle,12> handles()const{
         return {build.source,build.keysA,build.keysB,build.leaves,build.entries,
                 build.nodes,indices,counters,mask,inverse,dirtyOrdinals,dirtyFlags};
@@ -43,7 +45,7 @@ inline uint64_t spatialPersistentLogicalBytes(const spatial::MortonBvhPlan& plan
     return spatialDiagnosticLogicalBytes(plan)+maintenance.inverseBytes+
            uint64_t(plan.entries)*4+maintenance.flagBytes;
 }
-class StrataSpatialPrefilter {
+class StrataSpatialPrefilterSlot {
     spatial::GpuMortonBvhBuilder build_;
     spatial::GpuWideBvhQuery query_;
     spatial::GpuCandidateMask mask_;
@@ -154,5 +156,80 @@ public:
         owner_=nullptr;lastFence_=0;warm_=false;stamp_={};permutation_={};binding_={};
         retained_={};metadata_={};domain_={};
     }
+};
+// Bounded independent diagnostic caches. Each slot has its own pipelines,
+// permutation, maintenance binding and fence. External mutable handles
+// must be disjoint across slots even after completion, while retained.
+// Metadata may be shared read-only, never aliased to another slot's scratch.
+// Caller must check admission BEFORE updating borrowed buffers, and retain
+// resources through the selector and any subsequent consumers.
+class StrataSpatialPrefilter {
+public:
+    static constexpr uint32_t kStorageSlots=3;
+    bool canPrepare(const gfx::Device& d,const SpatialDiagnosticInput& input) const {
+        if ((owner_&&owner_!=&d)||input.storageSlot>=kStorageSlots||
+            !d.gpuHealthy()||!d.gpuSubmissionFence()||
+            !input.frameSerial||input.frameSerial!=d.frameSerial()||
+            !input.metadata.valid()) return false;
+        const auto& slot=leases_[input.storageSlot];
+        if (!spatial::mortonSnapshotFenceReady(slot.fence,d.gpuCompletedFence()))
+            return false;
+        const auto handles=input.handles();
+        for (size_t i=0;i<handles.size();++i) {
+            if (!handles[i].valid()) continue;
+            if (handles[i]==input.metadata) return false;
+            for (size_t j=0;j<i;++j) if (handles[i]==handles[j]) return false;
+        }
+        for (uint32_t i=0;i<kStorageSlots;++i) {
+            if (i==input.storageSlot) continue;
+            const auto& other=leases_[i];
+            for (auto h:handles) {
+                if (!h.valid()) continue;
+                if (h==other.metadata) return false;
+                for (auto o:other.handles) if (h==o) return false;
+            }
+            for (auto o:other.handles)
+                if (o.valid()&&o==input.metadata) return false;
+        }
+        return true;
+    }
+    bool prepare(gfx::Device& d,const SpatialDiagnosticInput& input,uint32_t count,
+                 gfx::BufferHandle metadata,spatial::MortonSnapshotRoute& route) {
+        route=spatial::MortonSnapshotRoute::Refused;
+        if (input.metadata!=metadata||!canPrepare(d,input)) return false;
+        owner_=&d;
+        auto& lease=leases_[input.storageSlot];
+        auto& slot=slots_[input.storageSlot];
+        const auto handles=input.handles();
+        if (lease.handles!=handles||lease.metadata!=metadata) slot.invalidate();
+        lease.handles=handles;
+        lease.metadata=metadata;
+        // Reserve conservatively before any encoder can touch the handles.
+        // Partial failure never releases this fence early.
+        lease.fence=d.gpuSubmissionFence();
+        if (!slot.prepare(d,input,count,metadata,route)) {
+            slot.invalidate();
+            return false;
+        }
+        return true;
+    }
+    void invalidate() {
+        for (auto& slot:slots_) slot.invalidate();
+    }
+    // Same explicit settled-device shutdown contract as Stage 21.
+    void shutdown(gfx::Device& d) {
+        if (owner_&&owner_!=&d) return;
+        for (auto& slot:slots_) slot.shutdown(d);
+        leases_={};owner_=nullptr;
+    }
+private:
+    struct Lease {
+        uint64_t fence=0;
+        gfx::BufferHandle metadata{};
+        std::array<gfx::BufferHandle,12> handles{};
+    };
+    const gfx::Device* owner_=nullptr;
+    std::array<Lease,kStorageSlots> leases_{};
+    std::array<StrataSpatialPrefilterSlot,kStorageSlots> slots_{};
 };
 } // namespace aiverse::render::strata
