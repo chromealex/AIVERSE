@@ -21,7 +21,8 @@ public:
         if(owner_&&owner_!=&d)return false;
         owner_=&d;
         if(activeTag_)return false;
-        if(!d.gpuHealthy()||!key.valid()||!frame||frame!=d.frameSerial()){
+        if(d.info().executionKind!=gfx::GpuExecutionKind::Physical||
+           !d.gpuHealthy()||!key.valid()||!frame||frame!=d.frameSerial()){
             reset(d);return false;
         }
         if(!(key==key_)||frame<frame_){reset(d);owner_=&d;}
@@ -33,7 +34,8 @@ public:
             if(frame<p.frame||frame-p.frame>128){router.cancel(p.tag);p={};continue;}
             if(!d.gpuCompletedFence()||d.gpuCompletedFence()<p.fence)continue;
             if(auto sample=router.take(p.tag)){
-                if(sample->valid)policy_.record(key_,p.route,p.frame,p.cpuMs,sample->milliseconds);
+                if(sample->valid)policy_.record(key_,p.route,p.frame,p.cpuMs,sample->milliseconds,
+                    spatial::SpatialMeasurement::PhysicalGpuCompleted);
                 p={};
             }
         }
@@ -44,6 +46,7 @@ public:
     // If timing is unsupported, the host may still run an untimed trial.
     bool begin(gfx::Device& d) {
         if(owner_!=&d||activeTag_||!key_.valid()||frame_!=d.frameSerial()||
+           d.info().executionKind!=gfx::GpuExecutionKind::Physical||
            !d.gpuHealthy()||!d.gpuSubmissionFence())return false;
         bool free=false;for(const auto& p:pending_)if(!p.tag){free=true;break;}
         if(!free)return false;
@@ -59,7 +62,8 @@ public:
         const double cpu=std::chrono::duration<double,std::milli>(Clock::now()-start_).count();
         const auto tag=activeTag_,fence=activeFence_;
         activeTag_=activeFence_=0;
-        if(accepted&&d.gpuHealthy()&&frame_==d.frameSerial()&&fence==d.gpuSubmissionFence())
+        if(accepted&&d.info().executionKind==gfx::GpuExecutionKind::Physical&&
+           d.gpuHealthy()&&frame_==d.frameSerial()&&fence==d.gpuSubmissionFence())
             for(auto& p:pending_)if(!p.tag){p={tag,fence,frame_,actual,cpu};return;}
         d.gpuScopeTimingRouter().cancel(tag);
     }
