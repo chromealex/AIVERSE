@@ -486,7 +486,7 @@ struct Fixture {
             const auto stats=renderer.localVsmSurfaceStats();
             AIVERSE_TEST_CHECK(stats.requested==vsm&&renderer.lights.stats().mapQuads==count&&
                 renderer.lights.stats().localVsmMapDraws==0);
-            if(!vsm||refused||count>8)AIVERSE_TEST_CHECK(!stats.admitted&&stats.meshDraws==0);
+            if(!vsm||refused||count>8)AIVERSE_TEST_CHECK(!stats.admitted&&stats.meshDraws==0&&stats.modelDraws==0);
             if(stats.admitted)AIVERSE_TEST_CHECK(stats.bindingFence==gpu.gpuSubmissionFence()&&
                 stats.lights==size_t(count)&&stats.mapLights==2&&stats.meshDraws==2);
             renderer.resolvePrisma();gpu.endPass();
@@ -495,7 +495,7 @@ struct Fixture {
         };
         bool ready=false;
         for(int i=0;i<60&&!ready;++i){
-            const auto st=submit(true,false,2);complete();ready=st.meshDraws==2;
+            const auto st=submit(true,false,2);complete();ready=st.meshDraws==2&&st.modelDraws==1;
         }
         AIVERSE_TEST_CHECK(ready);
         submit(true,false,9);complete();

@@ -8,6 +8,7 @@
 #include "Renderer3D.h"
 #include "SunShadowCasterPages.h"
 #include "SunShadowSamplingShaders.h"
+#include "VirtualShadowSurfaceShaders.h"
 #include "BspVisibility.h"
 #include "../gfx/GpuTier.h"
 #include "../gfx/metal/MetalIndirectSlots.h"
@@ -527,12 +528,29 @@ bool Renderer3D::macroSlabCandidate(const ModelItem& it)const {
     return !resolveModelVirtualTexture(*it.model,*it.mat,vt);
 }
 
+bool Renderer3D::localVsmSurfaceModelCurrent()const{
+    const auto* p=localVsmSurfaceModelPacket_;
+    return p&&p->valid()&&dev_&&dev_->gpuHealthy()&&
+        p->fence==dev_->gpuSubmissionFence()&&geometryMainView_&&!auxiliaryModelPass_&&
+        !sunVsmColourPass_&&!lumaMaterialCapture_&&!lumaSurfaceCapture_&&
+        !surfaceGBufferPass_&&!specularGBufferPass_&&!aoReplayExecuting_;
+}
+bool Renderer3D::bindLocalVsmSurfaceModel(){
+    if(!localVsmSurfaceModelCurrent())return false;
+    const auto& p=*localVsmSurfaceModelPacket_;
+    dev_->setUniforms(6,&p.uniforms,sizeof(p.uniforms));
+    dev_->setTexture(kLocalVsmSurfaceAtlasSlot,p.atlas);
+    dev_->setTexture(kLocalVsmSurfaceTableSlot,p.table);
+    dev_->setTexture(kLocalVsmSurfaceSpotSlot,p.spot);
+    return dev_->gpuHealthy();
+}
+
 gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bool instanced,
                                               bool gpuInstances, bool instancePalette,
                                               bool allowMacroAppearance, uint8_t* macroApplied, bool allowMacroAnalytic,
                                               uint8_t tilePass,int forcedMacroMode,uint8_t screenDetailMask,bool* slabApplied,
                                               std::shared_ptr<const macro::SurfaceRayShaderSource> surfaceRay,bool checkedMacro,
-                                              bool sunVsmReceiver) {
+                                              bool sunVsmReceiver,bool localSurfaceReceiver) {
     if(macroApplied)*macroApplied=0;
     if(slabApplied)*slabApplied=false;
     if(checkedMacro&&(phase!=1||instanced||gpuInstances||instancePalette||tilePass||
@@ -711,6 +729,15 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
        macroSlab||particleSide||it.mat->shadowDiffusion>0.f||it.mat->thinTransmission>0.f||
        it.mat->shading!=ShadingModel::Pbr||
        usedTextureSlots>kSunVsmAtlasSlot||probeSlot>=kSunVsmAtlasSlot))return {};
+    if(localSurfaceReceiver&&(sunVsmReceiver||phase!=1||!localVsmSurfaceModelCurrent()||
+       instanced||gpuInstances||instancePalette||tileReplay||checkedMacro||surfaceRay||
+       mask||blend||lodFade||skinned||baked||morph||!it.rigid||it.vertexOverride.valid()||
+       it.displacedVertexSource||it.gpuIndexed.valid()||it.gpuLodAvailable||it.mat->shaderGraph||
+       materialPalette||materialCapture||gbufferMrt||aoReplayExecuting_||it.gi||lightmap||probes||
+       dynamicGi||environment||vtSampling||subsurface||macroAppearance||macroSlab||particleSide||
+       it.mat->shadowDiffusion>0.f||it.mat->thinTransmission>0.f||it.mat->sssStrength>0.f||
+       it.mat->shading!=ShadingModel::Pbr||probeSlot>=0||usedTextureSlots>kLocalVsmSurfaceAtlasSlot))
+        return {};
     const bool opaqueUnlit = phase == 1 && !instanced && !gpuInstances && !materialPalette &&
         !blend && !lodFade && !normalMap && !graph && !vtSampling && !materialCapture &&
         !gbufferMrt && !aoReplayExecuting_ && !studioDebugMode_ && !drawCallDebug_ &&
@@ -744,10 +771,10 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const uint16_t particleLayouts=uint16_t(nativeLayout)|(uint16_t(ownerLayout)<<8);
     const bool singleCompare = !shadow && !opaqueUnlit && mobileSingleCompare();
     const bool splitSunVsm=sunVsmReceiver&&sunVsmSplitRequested_;
-    const ModelShaderKey skey{shaderKey, selectedGraph, gfx::BlendMode::Opaque, gbufferKey, subsurface, macroAppearance,tilePass,macroSlab,particleSide,particleOwnerMode,sediment,particleLayouts,surfaceRay,singleCompare,sunVsmReceiver,splitSunVsm};
+    const ModelShaderKey skey{shaderKey, selectedGraph, gfx::BlendMode::Opaque, gbufferKey, subsurface, macroAppearance,tilePass,macroSlab,particleSide,particleOwnerMode,sediment,particleLayouts,surfaceRay,singleCompare,sunVsmReceiver,splitSunVsm,localSurfaceReceiver};
     const auto blendMode=particleSide==2?gfx::BlendMode::Alpha:blend ? (outline ? gfx::BlendMode::Alpha :
         alphaBlended(it.mat->alpha) ? materialBlendMode(it.mat->alpha) : gfx::BlendMode::Alpha) : gfx::BlendMode::Opaque;
-    const ModelShaderKey pkey{pipeKey, selectedGraph, blendMode, gbufferKey, subsurface, macroAppearance,tilePass,macroSlab,particleSide,particleOwnerMode,sediment,particleLayouts,surfaceRay,singleCompare,sunVsmReceiver,splitSunVsm};
+    const ModelShaderKey pkey{pipeKey, selectedGraph, blendMode, gbufferKey, subsurface, macroAppearance,tilePass,macroSlab,particleSide,particleOwnerMode,sediment,particleLayouts,surfaceRay,singleCompare,sunVsmReceiver,splitSunVsm,localSurfaceReceiver};
     for (auto& [k, p] : modelPipes_) if (k == pkey) {
         if(warmingPipelines_ && !p.valid())warmingFailed_=true;
         if(environment&&!p.valid())modelError_="HDR environment model pipeline unavailable";
@@ -1016,6 +1043,11 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             modelShaders_.push_back({skey,failedEntry});modelPipes_.push_back({pkey,{}});
             return {};
         }
+        if(localSurfaceReceiver&&!local_vsm_surface_shader::injectModel(fs,msl)){
+            ShaderEntry failedEntry;failedEntry.failed=true;
+            modelShaders_.push_back({skey,failedEntry});modelPipes_.push_back({pkey,{}});
+            return {};
+        }
         gfx::ShaderDesc sd;
         // A separate mesh compilation is safe only for the unmodified rigid
         // permutation. Graphs, displacement and additional vertex bindings stay indexed.
@@ -1039,7 +1071,10 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         if(particleSide==2&&particleOwnerMode==4)sd.textureSlots=std::max(sd.textureSlots,16);
         if(probeSlot>=0)sd.textureSlots=std::max(sd.textureSlots,probeSlot+1);
         if(sunVsmReceiver){sd.textureSlots=(splitSunVsm?kSunVsmDynamicTableSlot:kSunVsmPageTableSlot)+1;sd.requireLinkedProgram=true;}
-        sd.label = sunVsmReceiver?"sun VSM model receiver":surfaceRay?"MACRO surface ray model":macroSlab?"MACRO dielectric slab":tileReplay?"MACRO tile model":shadow ? "model shadow" : "model"; // U5/tex9: lights, tex10: height field
+        if(localSurfaceReceiver){
+            sd.uniformSlots=7;sd.textureSlots=kLocalVsmSurfaceSpotSlot+1;sd.requireLinkedProgram=true;
+        }
+        sd.label = localSurfaceReceiver?"local VSM PBR model receiver":sunVsmReceiver?"sun VSM model receiver":surfaceRay?"MACRO surface ray model":macroSlab?"MACRO dielectric slab":tileReplay?"MACRO tile model":shadow ? "model shadow" : "model"; // U5/tex9: lights, tex10: height field
         ShaderEntry e;
         if (warmingPipelines_ || asyncPipelineCompiles_) e.job=dev_->createShaderAsync(sd);
         else e.shader = dev_->createShader(sd);
@@ -4268,7 +4303,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     }
     if (!ph.valid()){if(aoReplayCapture_&&phase==1)aoReplayComplete_=false;return false;}
     const auto conventionalPipe=ph;
-    bool virtualReceiver=false;
+    bool virtualReceiver=false,localSurfaceReceiver=false;
     // Obtain the baseline pipeline first. Optional compiler/pipeline
     // failure never replaces a valid ordinary draw with missing geometry.
     if(submit&&phase==1&&sunVsmColourResourcesCurrent()&&!tilePass&&!checkedMacro&&
@@ -4290,10 +4325,27 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
             currentPipe_={};lastItem_=nullptr;
         }
     }
+    if(submit&&phase==1&&!virtualReceiver&&localVsmSurfaceModelCurrent()&&!tilePass&&!checkedMacro&&
+       !instanced&&!gpuInstances&&!instancePalette&&!macroApplied&&!surfaceRayBound&&!slabApplied&&
+       it.mat&&it.model&&!(it.flags&(kDrawNoReceiveShadow|kDrawUnlit|kDrawActorReveal))&&
+       !it.model->hasPortableImageAlias()&&!it.materialRole&&!it.particleSide&&it.rigid&&
+       it.mat->alpha==AlphaMode::Opaque&&it.tint.w>=.99f&&it.dissolve<=0&&
+       !it.mat->shaderGraph&&!it.paletteMaterials){
+        const auto savedError=modelError_;
+        const auto candidate=modelPipeline(it,phase,false,false,false,false,nullptr,false,
+            0,-1,screenDetail,nullptr,{},false,false,true);
+        modelError_=savedError;
+        if(candidate.valid()&&dev_->setPipelineChecked(candidate)&&bindLocalVsmSurfaceModel()){
+            ph=candidate;localSurfaceReceiver=true;
+        }else{
+            ++localVsmSurfaceStats_.pipelineFallbacks;
+            currentPipe_={};lastItem_=nullptr;
+        }
+    }
     if (!(ph == currentPipe_)) {
         if(tilePass||checkedMacro){
             if(!dev_->setPipelineChecked(ph))return false;
-        }else if(!surfaceRayBound&&!virtualReceiver)dev_->setPipeline(ph);
+        }else if(!surfaceRayBound&&!virtualReceiver&&!localSurfaceReceiver)dev_->setPipeline(ph);
         currentPipe_ = ph;
         // RT reflections replace the reflections of opaque models: the light map's glossy "lit ground along the
         // reflected ray" estimate (dynLight ds) is off for them while a traced scene is published (no double count).
@@ -4587,12 +4639,13 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     if(checkedMacro){
         if(!dev_->drawIndexedChecked(it.indexCount,it.firstIndex+it.model->gpuFirstIndex,
              int32_t(it.model->gpuBaseVertex),count,canonicalVulkan)||!dev_->gpuHealthy())return false;
-    }else if(virtualReceiver){
+    }else if(virtualReceiver||localSurfaceReceiver){
         if(!dev_->drawIndexedChecked(it.indexCount,it.firstIndex+it.model->gpuFirstIndex,
                 int32_t(it.model->gpuBaseVertex),count,canonicalVulkan)){
             if(!dev_->gpuHealthy())return false;
-            ++sunVsmLightingStats_.pipelineFallbacks;
-            virtualReceiver=false;ph=conventionalPipe;currentPipe_={};lastItem_=nullptr;
+            if(localSurfaceReceiver)++localVsmSurfaceStats_.pipelineFallbacks;
+            else ++sunVsmLightingStats_.pipelineFallbacks;
+            virtualReceiver=false;localSurfaceReceiver=false;ph=conventionalPipe;currentPipe_={};lastItem_=nullptr;
             if(!dev_->setPipelineChecked(ph))return false;
             currentPipe_=ph;
             if(!dev_->drawIndexedChecked(it.indexCount,it.firstIndex+it.model->gpuFirstIndex,
@@ -4644,6 +4697,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
             dev_->drawIndexed(it.indexCount, it.firstIndex + it.model->gpuFirstIndex,
                               int32_t(it.model->gpuBaseVertex), count);
     }
+    if(localSurfaceReceiver)++localVsmSurfaceStats_.modelDraws;
     if(sunVsmColourPass_&&phase==1){
         if(virtualReceiver)++sunVsmLightingStats_.modelDraws;
         else ++sunVsmLightingStats_.conventionalModelDraws;

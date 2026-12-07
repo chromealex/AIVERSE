@@ -758,7 +758,7 @@ public:
     bool requestLocalVsmCasterPages(uint64_t worldEpoch,uint64_t alphaEpoch=0,
         size_t faceBudget=16,int totalPageJobs=kSunVsmMaxPageJobs);
     // Explicit alternative full 3D direct-light route for opaque Mesh
-    // receivers. At most eight submitted lights; other materials keep the
+    // and qualified ordinary rigid PBR ModelDraw receivers. At most eight submitted lights; other materials keep the
     // ordinary light map. Requires active post depth feedback. Does not
     // replace the directional sun visibility path.
     bool requestLocalVsmSurfaceLighting(uint64_t worldEpoch,uint64_t alphaEpoch=0,
@@ -766,6 +766,7 @@ public:
     struct LocalVsmSurfaceStats{
         bool requested=false,admitted=false;
         uint64_t bindingFence=0,meshDraws=0,pipelineFallbacks=0;
+        uint64_t modelDraws=0;
         size_t lights=0,mapLights=0;
     };
     const LocalVsmSurfaceStats& localVsmSurfaceStats()const{return localVsmSurfaceStats_;}
@@ -2689,7 +2690,7 @@ private:
                                       bool allowMacroAnalytic = true,uint8_t tilePass=0,int forcedMacroMode=-1,
                                       uint8_t screenDetailMask=0xff,bool* slabApplied=nullptr,
                                       std::shared_ptr<const macro::SurfaceRayShaderSource> surfaceRay={},bool checkedMacro=false,
-                                      bool sunVsmReceiver=false);
+                                      bool sunVsmReceiver=false,bool localSurfaceReceiver=false);
     bool macroSlabCandidate(const ModelItem& item)const;
     void recordModelSubmission(const ModelItem& item,int phase,
                                ModelSubmissionKind kind,
@@ -2804,6 +2805,8 @@ private:
     bool sunVsmColourResourcesCurrent()const;
     gfx::PipelineHandle sunVsmLitPipeline();
     gfx::PipelineHandle localVsmSurfaceLitPipeline();
+    bool localVsmSurfaceModelCurrent()const;
+    bool bindLocalVsmSurfaceModel();
     void closeSunVsmColour()noexcept{sunVsmColourPass_=false;}
     // Sun caster culling: the main map or, when active, the far cascade sees the box.
     bool sunCasterVisible(const mat4& world, float3 mn, float3 mx) const;
@@ -2896,6 +2899,8 @@ private:
     gfx::ShaderHandle localVsmSurfaceShader_{};
     gfx::PipelineHandle localVsmSurfacePipe_{};
     LocalVsmSurfaceStats localVsmSurfaceStats_{};
+    // Borrowed only for the synchronous primary opaque model pass.
+    const LocalVsmSurfacePacket* localVsmSurfaceModelPacket_=nullptr;
     int vsmDirectionalPhysicalPages_=1024,vsmLocalPhysicalPages_=256;
     uint64_t localVsmFeedbackEpoch_=0;
     size_t localVsmFaceBudget_=16;
@@ -3590,9 +3595,9 @@ private:
         uint16_t particleLayouts=0; // primary / coverage-owner shape families for mixed programs
         std::shared_ptr<const macro::SurfaceRayShaderSource> surfaceRay; // canonical cache entry, not material pointer
         bool mobileSingleCompare=false;
-        bool sunVsmReceiver=false,sunVsmSplit=false;
+        bool sunVsmReceiver=false,sunVsmSplit=false,localSurfaceReceiver=false;
         bool operator==(const ModelShaderKey& other) const {
-            if (mobileSingleCompare != other.mobileSingleCompare || sunVsmReceiver!=other.sunVsmReceiver || sunVsmSplit!=other.sunVsmSplit) return false;
+            if (mobileSingleCompare != other.mobileSingleCompare || sunVsmReceiver!=other.sunVsmReceiver || sunVsmSplit!=other.sunVsmSplit || localSurfaceReceiver!=other.localSurfaceReceiver) return false;
             if (variant != other.variant || blend != other.blend || gbuffer != other.gbuffer ||
                 subsurface != other.subsurface || macroAppearance != other.macroAppearance || sedimentSampling!=other.sedimentSampling || particleLayouts!=other.particleLayouts ||
                 macroTilePass != other.macroTilePass || macroSlab != other.macroSlab || particleSide!=other.particleSide || particleOwnerMode!=other.particleOwnerMode || surfaceRay!=other.surfaceRay) return false;

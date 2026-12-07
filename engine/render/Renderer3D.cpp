@@ -4455,7 +4455,17 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         gpuHiZEarly_=gpuHiZ_.early();
         if(gpuHiZEarly_.valid())gpuHiZReplay_.reserve(gpuModelRecords_.size());
     }
-    renderModels(1);
+    {
+        // Restrict the borrow to this synchronous ordinary colour pass.
+        // Auxiliary capture and Hi-Z replays must not inherit it.
+        struct ResetLocalSurface { const LocalVsmSurfacePacket*& packet;
+            ~ResetLocalSurface(){packet=nullptr;}
+        } resetLocalSurface{localVsmSurfaceModelPacket_};
+        if(surfaceLit.valid()&&surfaceLights.valid()&&!gbufferPass&&
+           !surfaceGBufferStatus_.requested&&!hiZPass)
+            localVsmSurfaceModelPacket_=&surfaceLights;
+        renderModels(1);
+    }
     gpuHiZEarly_={};
     if(hiZPass){
         dev_->endPass();
