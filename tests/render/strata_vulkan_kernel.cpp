@@ -682,6 +682,8 @@ static void testAutomaticBatchCalibration(gfx::Device& dev,const GpuMetadataScen
     using Auto=StrataSpatialBatchCalibration::AutoResult;
     using Route=spatial::MortonCostRoute;
     StrataSpatialBatchCalibration calibration{SpatialSnapshotGpuLimits{4,8u*1024u*1024u,UINT64_MAX,true}};
+    StrataSpatialBatchCalibration competingScene{SpatialSnapshotGpuLimits{4,8u*1024u*1024u,UINT64_MAX,true}};
+    const auto acceptedBefore=dev.gpuBackgroundWorkBudget().stats().accepted;
     spatial::MortonBatchTrialLimits limits;
     limits.minFrameGap=4;limits.maxAttemptsPerWindow=2;limits.windowFrames=128;
     std::vector<GpuSceneInstance> instances;
@@ -694,7 +696,14 @@ static void testAutomaticBatchCalibration(gfx::Device& dev,const GpuMetadataScen
     for(int i=0;i<48;++i){
         dev.beginFrame(64,64);
         const auto result=calibration.automaticTick(dev,owner,"vk-spatial",model,asset,instances,view,1,1,limits);
-        if(result==Auto::Scheduled)++scheduled;
+        if(result==Auto::Scheduled){
+            ++scheduled;
+            // Another independent scene with its own local budget must
+            // not encode a trial on this device while the fence is live.
+            AIVERSE_TEST_CHECK(competingScene.automaticTick(dev,owner,"vk-spatial",
+                model,asset,instances,view,2,1,limits)==Auto::DeviceBudgetDenied);
+            AIVERSE_TEST_CHECK(!competingScene.pending());
+        }
         if(result==Auto::Polled)++polled;
         if(result==Auto::BudgetDenied)++denied;
         AIVERSE_TEST_CHECK(result!=Auto::Refused);
@@ -705,7 +714,8 @@ static void testAutomaticBatchCalibration(gfx::Device& dev,const GpuMetadataScen
     AIVERSE_TEST_CHECK(scheduled==2&&polled==2&&denied>0&&!calibration.pending());
     AIVERSE_TEST_CHECK(calibration.estimate(Route::Legacy).samples==1&&
         calibration.estimate(Route::Rebuild).samples==1);
-    AIVERSE_TEST_CHECK(dev.waitForSubmittedGpuWork()&&calibration.shutdown(dev));
+    AIVERSE_TEST_CHECK(dev.gpuBackgroundWorkBudget().stats().accepted==acceptedBefore+2);
+    AIVERSE_TEST_CHECK(dev.waitForSubmittedGpuWork()&&competingScene.shutdown(dev)&&calibration.shutdown(dev));
     std::cout<<"[strata-vulkan] automatic batch trial budget PASS\n";
 }
 
