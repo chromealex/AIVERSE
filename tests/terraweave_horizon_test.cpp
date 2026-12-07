@@ -35,6 +35,21 @@ int main() {
         groups[1].area.minX=0;groups[1].id=1;
         AIVERSE_TEST_CHECK(!VegetationOwnershipCatalog::build(9,domain,groups));
     }
+    {
+        const VegetationOwnershipRect domain{-200,-200,300,300};
+        const std::vector<std::pair<int64_t,int64_t>> cells{{-1,-1},{0,-1},{-1,0}};
+        auto partition=VegetationOwnershipCatalog::fromForestCells(2,domain,100,cells);
+        AIVERSE_TEST_CHECK(partition&&partition->current(2));
+        for(int64_t z=-200;z<300;z+=50)for(int64_t x=-200;x<300;x+=50){
+            const bool near=(x>=-100&&x<100&&z>=-100&&z<0)||
+                            (x>=-100&&x<0&&z>=0&&z<100);
+            AIVERSE_TEST_CHECK(partition->owns(near?VegetationOwner::Forest:VegetationOwner::Horizon,x,z));
+        }
+        AIVERSE_TEST_CHECK(!partition->find(300,0));
+        AIVERSE_TEST_CHECK(!VegetationOwnershipCatalog::fromForestCells(2,{0,0,300,300},100,cells));
+        auto duplicate=cells;duplicate.push_back(cells.front());
+        AIVERSE_TEST_CHECK(!VegetationOwnershipCatalog::fromForestCells(2,domain,100,duplicate));
+    }
     TerrainSettings terrain;
     terrain.seed=1537;
     terrain.baseHeightCm=450;

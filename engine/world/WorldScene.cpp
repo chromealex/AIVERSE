@@ -88,6 +88,24 @@ WorldScene::WorldScene(const Json& manifest,AssetReader reader,std::shared_ptr<r
     // manifest has no terraweaveForest block.
     terraForest_=forestSceneFromManifest(manifest,reader);
     terraHorizon_=horizonSceneFromManifest(manifest,terraForest_.get(),reader);
+    // Explicit finite-world opt-in. The already authored Forest cell list
+    // determines ownership; no camera/residency-dependent partition.
+    if(manifest.has("vegetationOwnership")){
+        const auto& policy=manifest["vegetationOwnership"];
+        if(!policy.isObject()||!policy.has("domainCm")||!policy["domainCm"].isArray()||
+           policy["domainCm"].size()!=4||!terraForest_||!terraHorizon_)
+            throw JsonError("world.vegetationOwnership: expected domainCm [minX,minZ,maxX,maxZ] and both vegetation owners");
+        const auto& values=policy["domainCm"];
+        for(size_t i=0;i<4;++i)
+            if(!values[i].isNumber()||values[i].fx().raw%Fixed::kOne!=0||
+               values[i].integer() < -terraweave::kWorldLimitCm||values[i].integer()>terraweave::kWorldLimitCm)
+                throw JsonError("world.vegetationOwnership.domainCm: invalid signed world centimetres");
+        const terraweave::VegetationOwnershipRect domain{
+            values[0].integer(),values[1].integer(),values[2].integer(),values[3].integer()};
+        auto catalog=terraForest_->buildVegetationOwnership(1,domain);
+        if(!catalog||!setVegetationOwnership(std::make_shared<const terraweave::VegetationOwnershipCatalog>(std::move(*catalog))))
+            throw JsonError("world.vegetationOwnership: finite Forest cells do not fit bounded partition");
+    }
     if(terraHorizon_) {
         // Honor optional manifest presentationQuality in the WorldScene
         // getters as well as the direct HorizonScene runtime policies.

@@ -4,6 +4,10 @@
 #include <optional>
 #include <span>
 #include <vector>
+#include <map>
+#include <set>
+#include <tuple>
+#include <utility>
 
 namespace aiverse::terraweave {
 // Fixed world-centimetre half-open ownership rectangles. Membership is
@@ -75,6 +79,57 @@ public:
         VegetationOwnershipCatalog out;
         out.revision_=revision;out.domain_=domain;out.groups_.assign(groups.begin(),groups.end());
         return out;
+    }
+    // Derive a deterministic partition from authored finite scatter cells.
+    // The complement inside the explicitly authored domain belongs to
+    // Horizon. Outside that domain neither generator owns vegetation.
+    static std::optional<VegetationOwnershipCatalog> fromForestCells(
+            uint64_t revision,VegetationOwnershipRect domain,int64_t side,
+            std::span<const std::pair<int64_t,int64_t>> cells){
+        constexpr int64_t limit=1000000000000LL;
+        if(!revision||!domain.valid()||side<100||side>100000||
+           cells.empty()||cells.size()>256)return {};
+        std::set<std::pair<int64_t,int64_t>> forest;
+        std::vector<int64_t> xs{domain.minX,domain.maxX},zs{domain.minZ,domain.maxZ};
+        for(const auto& key:cells){
+            if(key.first < -limit/side||key.first > limit/side||
+               key.second < -limit/side||key.second > limit/side||
+               !forest.insert(key).second)return {};
+            const int64_t x=key.first*side,z=key.second*side;
+            if(!domain.contains({x,z,x+side,z+side}))return {};
+            xs.push_back(x);xs.push_back(x+side);zs.push_back(z);zs.push_back(z+side);
+        }
+        const auto unique=[](auto& v){std::sort(v.begin(),v.end());v.erase(std::unique(v.begin(),v.end()),v.end());};
+        unique(xs);unique(zs);
+        const auto floorCell=[side](int64_t x){return x/side-(x%side<0?1:0);};
+        const auto owner=[&](size_t x,size_t z){
+            return forest.contains({floorCell(xs[x]),floorCell(zs[z])})?
+                VegetationOwner::Forest:VegetationOwner::Horizon;
+        };
+        using Run=std::tuple<int64_t,int64_t,VegetationOwner>;
+        std::map<Run,size_t> previous;
+        std::vector<VegetationOwnershipGroup> groups;
+        for(size_t z=0;z+1<zs.size();++z){
+            std::map<Run,size_t> next;
+            for(size_t x=0;x+1<xs.size();){
+                const auto kind=owner(x,z);
+                size_t end=x+1;
+                while(end+1<xs.size()&&owner(end,z)==kind)++end;
+                const Run run{xs[x],xs[end],kind};
+                const auto found=previous.find(run);
+                if(found!=previous.end()){
+                    groups[found->second].area.maxZ=zs[z+1];
+                    next.emplace(run,found->second);
+                }else{
+                    if(groups.size()>=256)return {};
+                    next.emplace(run,groups.size());
+                    groups.push_back({uint64_t(groups.size()+1),{xs[x],zs[z],xs[end],zs[z+1]},kind});
+                }
+                x=end;
+            }
+            previous.swap(next);
+        }
+        return build(revision,domain,groups);
     }
     uint64_t revision()const noexcept{return revision_;}
     bool current(uint64_t revision)const noexcept{return revision&&revision_==revision;}

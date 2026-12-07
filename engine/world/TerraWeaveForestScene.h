@@ -289,6 +289,11 @@ public:
 
     // Refresh after invalidate(), before streaming the new generation.
     bool hasSunVsmFiniteDomain()const noexcept{return !finiteDomainCells_.empty();}
+    std::optional<VegetationOwnershipCatalog> buildVegetationOwnership(uint64_t revision,
+            VegetationOwnershipRect domain)const{
+        const std::vector<SunVsmForestCell> cells(finiteDomainCells_.begin(),finiteDomainCells_.end());
+        return VegetationOwnershipCatalog::fromForestCells(revision,domain,settings_.chunkSizeCm,cells);
+    }
     bool refreshSunVsmFiniteDomain() {
         if(finiteDomainCells_.empty()||!patches_.empty()||!asyncCatalog_.empty())return false;
         auto catalog=buildSunVsmFiniteCatalog(finiteDomainCells_);
