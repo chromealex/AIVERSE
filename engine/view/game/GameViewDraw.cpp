@@ -354,7 +354,7 @@ void GameView::drawObject(Renderer3D& r, EntityAnim& st, const SceneObject& o, f
             if(!exactPose||tintOverride||placement||st.dead||hasFx||
                !ch.attachmentsComplete||!show->fx.empty()||
                !(finalDraw.layers&r.visibilityMask())||
-               !sunVsmRigidActorDrawBounds(finalDraw,actual)||
+               !sunVsmCertifyActorDraw(finalDraw,actual)||
                !sunVsmActorFrame_->consume(finalDraw.persistentId,actual))
                 r.rejectSunVsmCasterSource();
         }catch(...){r.rejectSunVsmCasterSource();}

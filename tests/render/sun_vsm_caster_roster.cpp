@@ -20,6 +20,31 @@ SunVsmCasterDraw record(uint64_t instance,float x,bool stationary=true,uint64_t 
                                              {0,0,0},{.4f,1,.4f}));
     return d;
 }
+void skinActorBounds(){
+    Model m;m.vb={1};m.ib={2};m.batching.autoLod=false;
+    m.nodes.resize(3);m.nodes[0].mesh=0;m.nodes[0].skin=0;
+    m.order={0,1,2};m.bindWorld.resize(3);m.skins.resize(1);
+    m.skins[0].joints={1,2};m.skins[0].inverseBind.resize(2);
+    m.meshes.resize(1);m.meshes[0].deformable=true;m.materials.resize(1);
+    m.materials[0].shading=ShadingModel::Pbr;m.materials[0].alpha=AlphaMode::Opaque;
+    auto& p=m.meshes[0].primitives.emplace_back();
+    p.indexCount=3;p.vertexCount=3;p.jointPalette={0,1};
+    m.vertices.resize(3);m.indices={0,1,2};
+    for(size_t i=0;i<3;++i){
+        auto& v=m.vertices[i];v.pos={float(i),0,0};
+        v.joints[0]=0;v.joints[1]=1;v.weights[0]=128;v.weights[1]=127;
+    }
+    m.sunVsmSkinCatalog=captureSunVsmSkinCatalog(m);
+    AIVERSE_TEST_CHECK(bool(m.sunVsmSkinCatalog));
+    m.vertices.clear();m.indices.clear();
+    auto pose=m.bindWorld;pose[1]=mat4::translate({-5,0,0});pose[2]=mat4::translate({10,0,0});
+    ModelDraw d;d.model=&m;d.persistentId=9;d.sunVsmSourceGeneration=1;d.nodeWorld=&pose;
+    SunVsmWorldBounds box;
+    AIVERSE_TEST_CHECK(sunVsmCertifyActorDraw(d,box)&&d.sunVsmAnimationRevision);
+    AIVERSE_TEST_CHECK(box.lo.x<=-5&&box.hi.x>=12);
+    m.markGeometryChanged();
+    AIVERSE_TEST_CHECK(!sunVsmCertifySkinActorDraw(d,box));
+}
 void actorCoverage(){
     SunVsmActorRoster roster;
     const SunVsmWorldBounds domain{{-10,-10,-10},{10,10,10}},inside{{0,0,0},{1,1,1}},outside{{0,0,0},{11,1,1}};
@@ -756,7 +781,7 @@ void run(){
 }
 }
 int main(){
-    try{actorCoverage();groundCoverage();rigidSurfaceIdentity();nativeTerrainLodSelection();nativeTerrainIdentity();run();}
+    try{skinActorBounds();actorCoverage();groundCoverage();rigidSurfaceIdentity();nativeTerrainLodSelection();nativeTerrainIdentity();run();}
     catch(const std::exception& e){std::fprintf(stderr,"Sun VSM caster roster: %s\n",e.what());return 1;}
     std::puts("Sun VSM exact caster roster, old/new invalidation and coverage refusal OK");return 0;
 }

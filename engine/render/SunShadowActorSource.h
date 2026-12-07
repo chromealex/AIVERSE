@@ -3,6 +3,7 @@
 #pragma once
 #include "Renderer3D.h"
 #include "SunShadowRigidPose.h"
+#include "SunShadowSkinSource.h"
 #include <vector>
 
 namespace aiverse::render {
@@ -47,7 +48,7 @@ struct SunVsmActorRoster {
 // Exact rigid node pose (including a rigid articulated vehicle). No
 // displacement, skin, morph, shader graph, alternate geometry or masks.
 // Material overrides are checked for the actual referenced primitive.
-inline bool sunVsmRigidActorDrawBounds(const ModelDraw& d,SunVsmWorldBounds& out){
+inline bool sunVsmActorMaterialGeometry(const ModelDraw& d,bool skin){
     const auto* m=d.model;
     if(!m||!m->vb.valid()||!m->ib.valid()||!d.persistentId||
        !d.sunVsmSourceGeneration||d.tint.w!=1.f||d.dissolve!=0.f||
@@ -67,7 +68,7 @@ inline bool sunVsmRigidActorDrawBounds(const ModelDraw& d,SunVsmWorldBounds& out
         if(node.mesh<0)continue;
         if(size_t(node.mesh)>=m->meshes.size())return false;
         const auto& mesh=m->meshes[size_t(node.mesh)];
-        if(!mesh.lods.empty()||mesh.deformable)return false;
+        if(!mesh.lods.empty()||(!skin&&mesh.deformable))return false;
         for(const auto& p:mesh.primitives){
             if(!p.indexCount||p.indexCount%3||!p.vertexCount||p.material<0||
                size_t(p.material)>=mats.size()||!p.variantMaterial.empty())return false;
@@ -78,7 +79,51 @@ inline bool sunVsmRigidActorDrawBounds(const ModelDraw& d,SunVsmWorldBounds& out
                 return false;
         }
     }
-    const auto& pose=d.nodeWorld?*d.nodeWorld:m->bindWorld;
-    return sunVsmRigidPoseBounds(*m,d.world,pose,out);
+    return true;
+}
+inline bool sunVsmRigidActorDrawBounds(const ModelDraw& d,SunVsmWorldBounds& out){
+    if(!sunVsmActorMaterialGeometry(d,false))return false;
+    const auto& m=*d.model;
+    const auto& pose=d.nodeWorld?*d.nodeWorld:m.bindWorld;
+    return sunVsmRigidPoseBounds(m,d.world,pose,out);
+}
+// Current exact shader palette, not animation clip bounds. Rigid companions
+// in the same model use their normal node transforms. One conservative
+// union of skinned model-space bounds is shared by the existing shader ABI.
+inline bool sunVsmCertifySkinActorDraw(ModelDraw& d,SunVsmWorldBounds& out){
+    if(!sunVsmActorMaterialGeometry(d,true)||!d.nodeWorld||d.baked||
+       (d.flags&kDrawStatic)||d.sunVsmStaticCaster||d.staticCache)return false;
+    const auto& m=*d.model;
+    if(!m.sunVsmSkinCatalog||!m.sunVsmSkinCatalog->matches(m)||m.geometry||
+       m.bspVisibility||m.hasPortableImageAlias()||m.geometryPoolPage||
+       d.nodeWorld->size()!=m.nodes.size()||
+       (d.pose&&d.pose->size()!=m.nodes.size()))return false;
+    SunVsmEnvelopeBuilder skinned,world;
+    for(size_t n=0;n<m.nodes.size();++n){
+        const auto& node=m.nodes[n];
+        if(node.mesh<0)continue;
+        const size_t mi=size_t(node.mesh);
+        if(mi>=m.meshes.size())return false;
+        const auto& mesh=m.meshes[mi];
+        for(size_t pi=0;pi<mesh.primitives.size();++pi){
+            const auto& p=mesh.primitives[pi];
+            if(p.morphTargets)return false;
+            if(node.skin>=0){
+                if(size_t(node.skin)>=m.skins.size()||p.jointPalette.empty())return false;
+                SunVsmWorldBounds bounds;
+                if(!sunVsmSkinPrimitiveBounds(m,mi,pi,m.skins[size_t(node.skin)],*d.nodeWorld,bounds)||
+                   !skinned.append(bounds))return false;
+            }else if(!p.jointPalette.empty()||mesh.deformable||
+                     !world.append({p.boundsMin,p.boundsMax},d.world*(*d.nodeWorld)[n]))return false;
+        }
+    }
+    SunVsmWorldBounds local;
+    if(!skinned.finish(local)||!world.append(local,d.world)||!world.finish(out))return false;
+    d.sunVsmAnimationRevision=m.geometryRevision;
+    d.sunVsmAnimationBoundsMin=local.lo;d.sunVsmAnimationBoundsMax=local.hi;
+    return true;
+}
+inline bool sunVsmCertifyActorDraw(ModelDraw& d,SunVsmWorldBounds& out){
+    return sunVsmRigidActorDrawBounds(d,out)||sunVsmCertifySkinActorDraw(d,out);
 }
 } // namespace aiverse::render

@@ -5,6 +5,7 @@
 #include "AlphaCoverageMips.h"
 #include <filesystem>
 #include "Model.h"
+#include "SunShadowSkinSource.h"
 #include "MacroSurfaceRayPlanarModel.h"
 #include "ExrTexture.h"
 #include "DdsTexture.h"
@@ -1289,6 +1290,7 @@ bool uploadModel(gfx::Device& dev, Model& m, bool keepCpu,
         // The CPU arrays still describe the exact newly uploaded VB/IB.
         // An optional certificate failure never fails the ordinary upload.
         m.macroSurfaceRayPlanarCatalog=macro::captureSurfaceRayPlanarCatalog(m);
+        m.sunVsmSkinCatalog=captureSunVsmSkinCatalog(m);
     }
     // A single Image cannot have conflicting alpha-test policies or also be
     // linear data/blended alpha. Keep those cases and authored compressed/VT
