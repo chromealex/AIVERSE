@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Focused MARKUP acceptance. Does not replace interactive Studio or merged-tree QA.
 set -euo pipefail
+# Fail before expensive builds if a later compound command is malformed.
+bash -n "${BASH_SOURCE[0]}"
 automated_only=0
 with_release=0
 for arg in "$@"; do
@@ -77,15 +79,7 @@ if [[ "$with_release" == 1 ]]; then
     cmake --build "$release" --config Release --parallel "$jobs" --target aiverse_client \
         aiverse_markup_clip_tests aiverse_markup_perf_tests aiverse_markup_fresh_recheck_tests
     ctest --test-dir "$release" -C Release --output-on-failure --no-tests=error \
-        --output-junit "$report_dir/markup-release.xml" -R '^markup_(clip|perf|fresh_recheck)
-[[ "$(git rev-parse HEAD)" == "$sha" && -z "$(git status --porcelain --untracked-files=all)" ]] || { echo 'Checkout changed during verification.' >&2; exit 1; }
-echo 'Focused automated MARKUP checks passed; live native capture, agent and retention workflow still require interactive acceptance.'
-if [[ "$automated_only" == 1 ]]; then
-    echo 'AUTOMATED-ONLY: no strict readiness or interactive acceptance claimed.'
-else
-    python3 tools/agents/check_feature.py docs/features/aiverse-markup.json --ready
-fi
-
+        --output-junit "$report_dir/markup-release.xml" -R '^markup_(clip|perf|fresh_recheck)$'
     python3 - "$report_dir/markup-release.xml" <<'PY'
 import sys
 import xml.etree.ElementTree as ET
