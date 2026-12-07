@@ -2538,6 +2538,8 @@ std::shared_ptr<RoadView::PreparedRebuild> RoadView::prepareRebuild(
     staged.weatherSet_=weatherSet_;
     staged.mapWet_=mapWet_;
     staged.mapPuddles_=mapPuddles_;
+    // Borrow live immutable overlay texture refs; the candidate owns no cache.
+    staged.paint_=paint_;staged.verge_=verge_;
     staged.images_=images_;
     staged.materials_=materials_;
     staged.painted_=painted_;
