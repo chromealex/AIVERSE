@@ -116,11 +116,15 @@ public:
                 [navmesh](const world::Bounds& b){if(navmesh)markBuildingNavCollisionChanged(*navmesh,b);}))
             return fail("Authored lift collision registration failed");
         host_=std::move(staged);authored_=std::move(owner);authoredWorld_=&spatial;
+        authoredResourceIdentity_=doc.dump(0);
         authoredFeature_=feature;obstructionProbe_=std::move(probe);
         attached_=true;faulted_=false;
         if(error)error->clear();
         return true;
     }
+    // Exact serialized authored resource identity. Keep it separate from
+    // transient collider IDs and generations, which are rebuilt on load.
+    const std::string& authoredResourceIdentity()const noexcept{return authoredResourceIdentity_;}
     bool authoredMode()const noexcept{return bool(authored_);}
     bool usesSpatialWorld(const world::SpatialWorld& spatial)const noexcept{
         return !authored_||authoredWorld_==&spatial;
@@ -355,7 +359,7 @@ public:
             if(!usesSpatialWorld(spatial)){fault(navmesh);return;}
             if(!authored_->detach([navmesh](const world::Bounds& b){if(navmesh)markBuildingNavCollisionChanged(*navmesh,b);})&&navmesh)
                 navmesh->markAllDirty();
-            authored_.reset();authoredWorld_=nullptr;authoredFeature_=0;authoredPassengers_=false;
+            authored_.reset();authoredWorld_=nullptr;authoredFeature_=0;authoredPassengers_=false;authoredResourceIdentity_.clear();
             passengerBoxStage_={};passengerBoxCommitted_={};
             host_.clear();attached_=false;faulted_=false;obstructionProbe_={};
             return;
@@ -387,6 +391,7 @@ private:
     std::unique_ptr<BuildingLiftAuthoredCollision> authored_;
     world::SpatialWorld* authoredWorld_=nullptr;
     uint32_t authoredFeature_=0;
+    std::string authoredResourceIdentity_;
     bool authoredPassengers_=false;
     PassengerBoxStage passengerBoxStage_;
     PassengerBoxCommitted passengerBoxCommitted_;
