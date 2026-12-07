@@ -6653,6 +6653,13 @@ endif()
 
 # SPATIUM flat GPU query: native RHI acceptance against CPU oracle.
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    foreach(_spatium_fixture IN ITEMS morton_snapshot morton_delta morton_measured_route legacy_clip_envelope)
+        add_executable(aiverse_spatium_${_spatium_fixture}_tests tests/libraries/spatium_${_spatium_fixture}.cpp)
+        target_include_directories(aiverse_spatium_${_spatium_fixture}_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_compile_features(aiverse_spatium_${_spatium_fixture}_tests PRIVATE cxx_std_20)
+        add_test(NAME spatium_${_spatium_fixture} COMMAND aiverse_spatium_${_spatium_fixture}_tests)
+        set_tests_properties(spatium_${_spatium_fixture} PROPERTIES LABELS "SPATIUM" TIMEOUT 60)
+    endforeach()
     add_executable(aiverse_spatium_gpu_contract tests/libraries/spatium_gpu_contract.cpp)
     target_include_directories(aiverse_spatium_gpu_contract PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(aiverse_spatium_gpu_contract PRIVATE cxx_std_20)
