@@ -134,7 +134,7 @@ public:
         scope.retain=true;entry->nextSpatial=!spatialTrial;return true;
     }
 
-    enum class AutoResult : uint8_t { Refused, Waiting, Polled, Scheduled, BudgetDenied };
+    enum class AutoResult : uint8_t { Refused, Waiting, Polled, Scheduled, BudgetDenied, DeviceBudgetDenied };
     // Called at a frame boundary before ordinary draw selection. One pending
     // trial, no synchronous wait, no drawable result. A logical budget is
     // admission only: actual CPU/GPU milliseconds are not hard bounded.
@@ -167,10 +167,24 @@ public:
         // Allow for the verified-negative root precheck as well as the
         // subsequent traversal. Source staging certifies disjoint trees.
         const uint64_t nodes=geometry.nodes.size(),roots=geometry.roots.size();
+        // Local limits may be stricter than the fixed shared device cap.
+        // Commit local cadence only if the device accepted the reservation.
+        auto proposed=autoBudget_;
         if(instances.size()>16||nodes>UINT64_MAX-roots||
-           !autoBudget_.reserve(frame,uint32_t(instances.size()),nodes+roots,
+           !proposed.reserve(frame,uint32_t(instances.size()),nodes+roots,
             pass.maxOutputClusters,limits))
             return AutoResult::BudgetDenied;
+        const uint64_t count=instances.size();
+        if(nodes+roots>gfx::GpuBackgroundWorkBudget::kMaxLogicalWork/count)
+            return AutoResult::BudgetDenied;
+        const uint64_t readback=count*(sizeof(GpuSelectionCounters)+
+            uint64_t(pass.maxOutputClusters)*(sizeof(GpuSelectedCluster)+
+                sizeof(gfx::DrawIndexedIndirectCommand)));
+        if(d.gpuBackgroundWorkBudget().reserve(frame,d.gpuSubmissionFence(),
+            d.gpuCompletedFence(),count*(nodes+roots),readback)!=
+                gfx::GpuBackgroundWorkBudget::Result::Accepted)
+            return AutoResult::DeviceBudgetDenied;
+        autoBudget_=proposed;
         return step(d,owner,key,model,asset,instances,pass,scene,sourceEpoch)?
             AutoResult::Scheduled:AutoResult::Refused;
     }
