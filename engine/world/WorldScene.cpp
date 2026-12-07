@@ -885,7 +885,7 @@ bool WorldScene::completeHybridAoCoverage(uint32_t primitiveBudget,
 
 bool WorldScene::completeRigidCoverage(uint32_t primitiveBudget,
         const render::hybrid::HybridAoReceiverRegion& region,
-        Cell origin,int originCellSize,uint32_t* primitiveCount,bool allowFiniteForest)const {
+        Cell origin,int originCellSize,uint32_t* primitiveCount,bool allowFiniteForest,bool allowHorizon)const {
     if(primitiveCount)*primitiveCount=0;
     // All authored cells in the ray-support domain must be published.
     // The full-scene path keeps its original all-manifest residency gate.
@@ -933,7 +933,7 @@ bool WorldScene::completeRigidCoverage(uint32_t primitiveBudget,
     }
     // These optional presentation producers have independent coverage and
     // deformation rules. Residency alone cannot certify their geometry.
-    if((terraForest_&&!allowFiniteForest) || terraHorizon_ || vegetationTerrain_ ||
+    if((terraForest_&&!allowFiniteForest) || (terraHorizon_&&!allowHorizon) || vegetationTerrain_ ||
        !replacedTerrainTiles_.empty() || !buildingRenderOwner_.expired() ||
        !buildingRenderOwners_.empty() || nereidWater_.surfaceCount() ||
        floodVisual_.cells() || cascades_.count() || confluences_.count())
@@ -1000,13 +1000,13 @@ bool WorldScene::sunVsmForestLandscapeReady()const{
 }
 
 bool WorldScene::appendSunVsmResidentBounds(render::SunVsmEnvelopeBuilder& envelope,Cell origin,int size)const{
-    sunVsmForestPreparation_.reset();
+    sunVsmForestPreparation_.reset();sunVsmHorizonPreparation_={};sunVsmHorizonWorldRevision_=0;
     return appendSunVsmRigidBounds(envelope,origin,size,false);
 }
 
 bool WorldScene::appendSunVsmResidentBounds(render::SunVsmEnvelopeBuilder& envelope,Cell origin,int size,
         gfx::Device& device,const render::wind::SceneWind& wind)const{
-    sunVsmForestPreparation_.reset();
+    sunVsmForestPreparation_.reset();sunVsmHorizonPreparation_={};sunVsmHorizonWorldRevision_=0;
     if(!terraForest_)return appendSunVsmRigidBounds(envelope,origin,size,false);
     // Existing forest submission has no vertical rebase. Bound the
     // integer origin multiplication before constructing centimetres.
@@ -1022,11 +1022,25 @@ bool WorldScene::appendSunVsmResidentBounds(render::SunVsmEnvelopeBuilder& envel
     return true;
 }
 
+bool WorldScene::appendSunVsmHorizonBounds(render::SunVsmEnvelopeBuilder& envelope,Cell origin,int size,
+        const render::Renderer3D& renderer,gfx::Device& device,
+        const terraweave::HorizonVsmCoverage& catalog,uint64_t representedId)const{
+    sunVsmForestPreparation_.reset();sunVsmHorizonPreparation_={};sunVsmHorizonWorldRevision_=0;
+    if(!terraHorizon_||terraForest_||size<=0||size>4096||origin.y!=0||
+       !appendSunVsmRigidBounds(envelope,origin,size,false,nullptr,true))return envelope.reject();
+    const int64_t factor=int64_t(size)*100;
+    const terraweave::ForestRenderOriginCm local{int64_t(origin.x)*factor,0,int64_t(origin.z)*factor};
+    if(!terraHorizon_->prepareSunVsmCoverage(envelope,renderer,device,catalog,representedId,
+            local,sunVsmHorizonPreparation_))return envelope.reject();
+    sunVsmHorizonWorldRevision_=lumaAuthoredGeometryRevision_;
+    return true;
+}
+
 bool WorldScene::appendSunVsmRigidBounds(render::SunVsmEnvelopeBuilder& envelope,Cell origin,int size,
-        bool allowFiniteForest,render::Renderer3D* exclusions)const{
+        bool allowFiniteForest,render::Renderer3D* exclusions,bool allowHorizon)const{
     // Reuse all-resident proof or the explicitly verified finite catalog.
     // Never infer unavailable world geometry from the regional AO halo.
-    if(size<=0||!completeRigidCoverage(1024,{},origin,size,nullptr,allowFiniteForest))
+    if(size<=0||!completeRigidCoverage(1024,{},origin,size,nullptr,allowFiniteForest,allowHorizon))
         return envelope.reject();
     if(allowFiniteForest&&sunVsmPartialWorld_){
         size_t primitives=0,nodes=0;
@@ -1152,7 +1166,9 @@ void WorldScene::drawImpl(render::Renderer3D& renderer,Cell origin,int size,
     // infer the finite sun-ray domain from regional camera residency.
     const bool vsm=renderer.wantsSunVsmCasterSources();
     const auto forestPreparation=std::exchange(sunVsmForestPreparation_,std::nullopt);
-    bool forestVsm=false;
+    auto horizonPreparation=std::exchange(sunVsmHorizonPreparation_,terraweave::TerraWeaveHorizonScene::SunVsmCoverageReceipt{});
+    const auto horizonRevision=std::exchange(sunVsmHorizonWorldRevision_,uint64_t(0));
+    bool forestVsm=false,horizonVsm=false;
     if(vsm){
         render::SunVsmEnvelopeBuilder proof;
         if(terraForest_){
@@ -1163,6 +1179,11 @@ void WorldScene::drawImpl(render::Renderer3D& renderer,Cell origin,int size,
                 renderer.modelPacketDeviceMatches(*forestPreparation->device)&&
                 sunVsmForestLandscapeReady()&&appendSunVsmRigidBounds(proof,origin,size,true,&renderer);
             if(!forestVsm)renderer.rejectSunVsmCasterSource();
+        }else if(terraHorizon_){
+            horizonVsm=!roster&&size>0&&size<=4096&&origin.y==0&&horizonPreparation.owner==terraHorizon_.get()&&
+                horizonPreparation.device&&horizonRevision==lumaAuthoredGeometryRevision_&&terraHorizon_->ready()&&
+                appendSunVsmRigidBounds(proof,origin,size,false,nullptr,true);
+            if(!horizonVsm)renderer.rejectSunVsmCasterSource();
         }else if(!appendSunVsmRigidBounds(proof,origin,size,false))renderer.rejectSunVsmCasterSource();
     }
     // A native caller cannot accidentally certify an incomplete streamed
@@ -1237,7 +1258,10 @@ void WorldScene::drawImpl(render::Renderer3D& renderer,Cell origin,int size,
         const int64_t factor=int64_t(size)*100;
         const terraweave::ForestRenderOriginCm horizonOrigin{
             int64_t(origin.x)*factor,0,int64_t(origin.z)*factor};
-        const auto submit=[&]{terraHorizon_->submit(renderer,horizonOrigin);};
+        const auto submit=[&]{
+            if(horizonVsm)terraHorizon_->submitSunVsmCovered(renderer,*horizonPreparation.device,horizonOrigin,horizonPreparation);
+            else terraHorizon_->submit(renderer,horizonOrigin);
+        };
         if(roster&&captureEmbeddedHorizon&&!roster->failed()){
             if(origin.y!=0||!terraHorizon_->lumaForestCasterReady()){
                 roster->rejectOwner();submit();
@@ -1311,7 +1335,7 @@ void WorldScene::shutdown(gfx::Device& device) {
     {std::lock_guard lock(cache_->mutex);cache_->models.clear();}
     nereidFlowObstructions_.clear();
     lastVegetationHeights_.reset();lastVegetationMask_.reset();
-    sunVsmForestPreparation_.reset();
+    sunVsmForestPreparation_.reset();sunVsmHorizonPreparation_={};sunVsmHorizonWorldRevision_=0;
     sunVsmLandscapeAuthoredRevision_=sunVsmLandscapeForestGeneration_=0;
     sunVsmAuthoredLandscape_.clear();sunVsmAuthoredBounds_.clear();
     floodVisual_.shutdown(device);

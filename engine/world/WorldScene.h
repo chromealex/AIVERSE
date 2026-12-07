@@ -26,6 +26,7 @@
 #include "engine/world/TerraWeaveHorizonPresentationQuality.h"
 #include "engine/world/TerraWeaveGeometryClipmapManifest.h"
 #include "engine/world/TerraWeaveHorizonAdaptiveQuality.h"
+#include "engine/render/TerraWeaveHorizonScene.h"
 
 namespace aiverse::render { class LumaMixedCasterRoster; class SunVsmEnvelopeBuilder; }
 namespace aiverse::building { class BuildingRenderer3DScene; }
@@ -77,6 +78,10 @@ public:
     bool appendSunVsmResidentBounds(render::SunVsmEnvelopeBuilder&,Cell origin,int originCellSize,
         gfx::Device&,const render::wind::SceneWind&)const;
     bool sunVsmForestLandscapeReady()const;
+    // Explicit host-certified Horizon-only world route. Near Forest remains
+    // disallowed until a joint ownership certificate is available.
+    bool appendSunVsmHorizonBounds(render::SunVsmEnvelopeBuilder&,Cell,int,
+        const render::Renderer3D&,gfx::Device&,const terraweave::HorizonVsmCoverage&,uint64_t representedId)const;
     // Captures authored chunk ModelDraws and optionally actual embedded
     // building shell/aperture/lift ModelDraws. Other providers still need
     // separate host certification. Do not collect an opted-in owner twice.
@@ -339,10 +344,10 @@ public:
     }
 private:
     bool completeRigidCoverage(uint32_t,const render::hybrid::HybridAoReceiverRegion&,
-        Cell,int,uint32_t*,bool allowFiniteForest)const;
+        Cell,int,uint32_t*,bool allowFiniteForest,bool allowHorizon=false)const;
     bool allSunVsmAuthoredCellsResident()const;
     bool appendSunVsmRigidBounds(render::SunVsmEnvelopeBuilder&,Cell,int,bool allowFiniteForest,
-        render::Renderer3D* exclusions=nullptr)const;
+        render::Renderer3D* exclusions=nullptr,bool allowHorizon=false)const;
     struct SunVsmForestPreparation {
         gfx::Device* device=nullptr;
         Cell origin{};
@@ -350,6 +355,8 @@ private:
         uint64_t authoredRevision=0,forestRevision=0;
     };
     mutable std::optional<SunVsmForestPreparation> sunVsmForestPreparation_;
+    mutable terraweave::TerraWeaveHorizonScene::SunVsmCoverageReceipt sunVsmHorizonPreparation_;
+    mutable uint64_t sunVsmHorizonWorldRevision_=0;
     uint64_t sunVsmLandscapeAuthoredRevision_=0,sunVsmLandscapeForestGeneration_=0;
     void drawImpl(render::Renderer3D&,Cell,int,render::LumaMixedCasterRoster*,bool captureEmbeddedBuildings=false,
                   bool captureEmbeddedForest=false,bool captureEmbeddedHorizon=false);
