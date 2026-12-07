@@ -81,6 +81,7 @@
 #include "tools/aiversebuild/Plugins.h"
 #include "tools/aiversebuild/Toolchains.h"
 #include "tools/aiversebuild/ToolchainUtil.h"
+#include "tools/aiversebuild/SimModuleEvidence.h"
 #include "tools/models/ModelConvert.h"
 
 #ifndef AIVERSE_SOURCE_DIR
@@ -813,6 +814,7 @@ const SimModule kSimModules[] = {
     {"commerce", "AIVERSE_GAME_WITH_COMMERCE", [](const Json& r) { return r["commerce"].isObject(); }, nullptr},
     {"careers", "AIVERSE_GAME_WITH_CAREERS", [](const Json& r) { return r["careers"].isObject(); }, nullptr},
     {"arsenal", "AIVERSE_GAME_WITH_ARSENAL", [](const Json& r) { return r["arsenal"].isObject(); }, nullptr},
+    {"progression", "AIVERSE_GAME_WITH_PROGRESSION", aiverse::build::progressionModuleUsed, nullptr},
     {"mapgen", "AIVERSE_GAME_WITH_MAPGEN", nullptr, [](const Json& m) {
         if (m["generate"].isObject()) return true;
         for (const auto& b : m["world"]["bodies"].items()) if (b["generate"].isObject()) return true;
@@ -862,7 +864,12 @@ std::string engineModuleVars(const Options& o) {
     const Json& perTarget = packaging["targets"][o.profile];
     const Json& modules = perTarget.has("engineModules") ? perTarget["engineModules"] : packaging["engineModules"];
     // A build folder reused after "module" changed must not keep the scene client.
-    if (modules.isNull()) return " -DAIVERSE_SCENE_CLIENT=OFF";
+    if (modules.isNull()) {
+        // A reused CMake cache must not retain an explicit previous module selection.
+        std::string flags = " -DAIVERSE_SCENE_CLIENT=OFF";
+        for (const auto& m : kSimModules) flags += std::string(" -D") + m.var + "=ON";
+        return flags;
+    }
     if (!modules.isArray()) die("packaging.engineModules: ожидается массив имён модулей");
     bool strata = false, autolod = false, vulkan = false, spine = false, gamepad = false, fx = false, fbx = false, legacyModels = false, obj = false, blp = false, city = false;
     std::array<bool, kSimModuleCount> sim{};

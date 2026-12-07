@@ -170,7 +170,7 @@ DAE, MDX/MDL, 3DO and W3D loaders), `obj` (runtime OBJ loader), `blp`
 (BLP1/BLP2 texture decoding), `city-client` (persistent city server client),
 and the simulation systems that run only when their data asks for them:
 `traffic` (rules `"traffic"`), `bw-ai` (rules `ai.controller: "bw"`),
-`encounters`, `commerce`, `careers`, `arsenal` (rules blocks of those names)
+`encounters`, `commerce`, `careers`, `arsenal`, `progression` (rules blocks of those names)
 and `mapgen` (maps or world bodies with a `"generate"` block).
 `["auto"]` selects Spine and gamepad from `game.json`, FX from project JSON
 and FX assets, model importers/BLP from source files, and the simulation systems from the
