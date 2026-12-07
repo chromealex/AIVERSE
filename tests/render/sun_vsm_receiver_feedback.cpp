@@ -3,6 +3,8 @@
 #include "engine/render/VirtualShadowLightRegistry.h"
 #include "engine/render/VirtualShadowLegacyGroundDemand.h"
 #include "engine/render/VirtualShadowLightMapShader.h"
+#include "engine/render/VirtualShadowSurfaceShaders.h"
+#include "engine/render/Shaders.h"
 #include "tests/AlwaysCheck.h"
 #include <cstdio>
 #include <cmath>
@@ -179,6 +181,42 @@ void localReceiver(){
     AIVERSE_TEST_CHECK(glsl.find("aiverseEncodeFeedback")!=std::string::npos&&
                        msl.find("aiverse_encode_feedback")!=std::string::npos);
 }
+void localSurfacePacket(){
+    PointLight spot;spot.key=11;spot.virtualShadowLifetime=1;
+    spot.pos={0,5,0};spot.radius=10;spot.makeSpot({0,-1,0},80);
+    PointLight point;point.key=12;point.virtualShadowLifetime=1;
+    point.pos={1,4,0};point.radius=10;
+    PointLight off;off.key=13;off.pos={0,1,1};off.shadowMode=ShadowVisibilityMode::Off;
+    std::vector<PointLight> lights{spot,point,off};
+    VirtualShadowLightRegistry registry;
+    AIVERSE_TEST_CHECK(registry.prepare(lights,{},19,7));
+    const auto set=registry.projections();
+    LocalShadowRasterBank::Binding binding;
+    binding.atlas={1};binding.table={2};binding.frame=set.frame;binding.frameFence=31;
+    binding.layout=VirtualShadowAtlasLayout::make(8);
+    LocalVsmSurfacePacket packet;
+    auto pack=[&](uint64_t fence=31){
+        return packLocalVsmSurfaceLights(lights,binding,set,fence,0,mat4{},512,true,false,{3},packet);
+    };
+    AIVERSE_TEST_CHECK(pack()&&packet.valid()&&packet.uniforms.info.x==3&&packet.uniforms.info.y==2);
+    AIVERSE_TEST_CHECK(packet.uniforms.lights[0].control.x==1&&packet.uniforms.lights[0].map.position.w==1&&
+        packet.uniforms.lights[1].map.position.w==2&&packet.uniforms.lights[2].control.y==1&&
+        packet.uniforms.lights[2].map.position.w==0);
+    AIVERSE_TEST_CHECK(!pack(32)&&!packet.valid());
+    lights[1].virtualShadowLifetime++;
+    AIVERSE_TEST_CHECK(pack()&&packet.uniforms.info.y==1&&packet.uniforms.lights[1].map.position.w==0);
+    lights[0].pos.x+=1;
+    AIVERSE_TEST_CHECK(!pack()&&!packet.valid());
+    lights[0]=spot;lights[1]=point;
+    lights.resize(9,off);
+    AIVERSE_TEST_CHECK(!pack()&&!packet.valid()); // never silently truncate a ninth light
+    std::string fs=shaders::kLitFS,msl=shaders::kLitMSL;
+    AIVERSE_TEST_CHECK(local_vsm_surface_shader::injectMesh(fs,msl));
+    AIVERSE_TEST_CHECK(fs.find("localSurfaceDirect(v_wpos,n,V")!=std::string::npos&&
+        msl.find("localSurfaceDirect(in.wpos,n,V")!=std::string::npos&&
+        fs.find("float ambientVisibility;vec3 local=dynamicLightAmbient(v_wpos")==std::string::npos&&
+        msl.find("constant LocalSurfaceU& localU [[buffer(4)]]")!=std::string::npos);
+}
 void legacyGroundFeedback(){
     PointLight spot;spot.key=11;spot.virtualShadowLifetime=1;spot.shadowMode=ShadowVisibilityMode::Hybrid;
     spot.pos={0,5,0};spot.groundY=0;spot.radius=10;spot.makeSpot({0,-1,0},80);
@@ -255,7 +293,7 @@ void localLightRegistry(){
 }
 }
 int main(){
-    try{envelope();projection();receiver();localReceiver();localLightRegistry();legacyGroundFeedback();}
+    try{envelope();projection();receiver();localReceiver();localLightRegistry();legacyGroundFeedback();localSurfacePacket();}
     catch(const std::exception& e){std::fprintf(stderr,"Sun VSM receiver feedback: %s\n",e.what());return 1;}
     std::puts("Sun VSM stable projection and receiver selection contract OK");return 0;
 }
