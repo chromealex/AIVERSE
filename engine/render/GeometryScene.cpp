@@ -305,6 +305,7 @@ void GeometryScene::retireResident(gfx::Device& dev,[[maybe_unused]] bool comple
     models_.clear();
     warnings_.clear();
     stats_={};
+    sunVsmResidentReplayStats_={};
     proxyVertices_=0;
 }
 size_t GeometryScene::pendingGpuRetirements() const noexcept {
@@ -1517,6 +1518,17 @@ size_t GeometryScene::pendingCheckedSunVsmResidentPackets()const noexcept{
 #endif
 }
 
+bool GeometryScene::setSunVsmResidentPacketLimit(size_t maxPackets)noexcept{
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    if(!maxPackets||maxPackets>strata::ResidentViewPacketPool::kMaxPackets||
+       sunVsmResidentPacketPool_||!sunVsmResidentTickets_.empty())return false;
+    sunVsmResidentPacketLimit_=maxPackets;
+    return true;
+#else
+    (void)maxPackets;return false;
+#endif
+}
+
 bool GeometryScene::submitCheckedSunVsmResidentReplay(Renderer3D& r,size_t expected,uint64_t view,
         SunVsmResidentSelection selection,float errorPixels){
     sunVsmResidentReplayStats_={};
@@ -1526,7 +1538,10 @@ bool GeometryScene::submitCheckedSunVsmResidentReplay(Renderer3D& r,size_t expec
        (coarse&&(!std::isfinite(errorPixels)||errorPixels<=0.f||errorPixels>64.f)))return false;
     const auto originalOnly=[&](){
         const bool ok=submitCheckedSunVsmReplay(r,expected);
-        if(ok)sunVsmResidentReplayStats_.originalFallbacks=expected;
+        if(ok){
+            sunVsmResidentReplayStats_.originalFallbacks=expected;
+            if(coarse)sunVsmResidentReplayStats_.coarseRefusals=expected;
+        }
         return ok;
     };
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
@@ -1548,20 +1563,23 @@ bool GeometryScene::submitCheckedSunVsmResidentReplay(Renderer3D& r,size_t expec
     auto& dev=*strataPortableDevice_;
     try{
         if(!sunVsmResidentPacketPool_)
-            sunVsmResidentPacketPool_=std::make_shared<strata::ResidentViewPacketPool>(dev);
-        sunVsmResidentTickets_.reserve(strata::ResidentViewPacketPool::kMaxPackets);
+            sunVsmResidentPacketPool_=std::make_shared<strata::ResidentViewPacketPool>(dev,
+                sunVsmResidentPacketLimit_?sunVsmResidentPacketLimit_:strata::ResidentViewPacketPool::kMaxPackets);
+        sunVsmResidentTickets_.reserve(sunVsmResidentPacketPool_->packetCapacity());
     }catch(...){return originalOnly();}
     auto& pool=*sunVsmResidentPacketPool_;
     pool.collect();
     const std::vector<strata::PortablePassView> passes{{r.viewProj(),r.sceneWidth(),
         r.sceneHeight(),r.clipDepthZeroToOne(),coarse?errorPixels:1.f}};
     for(const auto& instance:instances_){
-        bool submitted=false;
-        if(instance.strataRoute&&pool.size()<strata::ResidentViewPacketPool::kMaxPackets){
+        bool submitted=false,coarseSubmitted=false;
+        const bool full=pool.size()>=pool.packetCapacity();
+        if(instance.strataRoute&&full)++sunVsmResidentReplayStats_.poolExhaustedInstances;
+        if(instance.strataRoute&&!full){
             const auto staged=strataPortableSources_.find(instance.model);
             if(staged!=strataPortableSources_.end()&&staged->second){
                 const auto attempt=[&](bool simplified){
-                    if(pool.size()>=strata::ResidentViewPacketPool::kMaxPackets)return false;
+                    if(pool.size()>=pool.packetCapacity())return false;
                     auto packet=staged->second->prepareResidentViewPacket(view,instance.world,passes,!simplified);
                     if(!packet)return false;
                     const bool certified=simplified?
@@ -1600,13 +1618,13 @@ bool GeometryScene::submitCheckedSunVsmResidentReplay(Renderer3D& r,size_t expec
                     }else ++sunVsmResidentReplayStats_.exactPackets;
                     return true;
                 };
-                if(coarse){
-                    submitted=attempt(true);
-                    if(!submitted)++sunVsmResidentReplayStats_.coarseRefusals;
-                }
+                if(coarse)submitted=coarseSubmitted=attempt(true);
                 if(!submitted)submitted=attempt(false);
             }
         }
+        // Every instance is accounted for, including non-STRATA sources,
+        // full packet capacity and missing sidecars (not just attempted cuts).
+        if(coarse&&!coarseSubmitted)++sunVsmResidentReplayStats_.coarseRefusals;
         if(!submitted){
             ++sunVsmResidentReplayStats_.originalFallbacks;
             ModelDraw source;source.model=instance.model;source.world=instance.world;

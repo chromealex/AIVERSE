@@ -109,6 +109,7 @@ public:
     bool retainsSource(const Model& source)const noexcept;
     size_t size()const noexcept{return entries_.size();}
     size_t records()const noexcept{return records_;}
+    size_t packetCapacity()const noexcept{return maxPackets_;}
     bool empty()const noexcept{return entries_.empty();}
 };
 // Opt-in temporal history of the SELECTED LOD frontier. Its owner is ONE

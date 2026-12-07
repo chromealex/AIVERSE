@@ -6,6 +6,7 @@
 #include "engine/world/TerraWeaveTerrainRuntime.h"
 #if defined(AIVERSE_SUN_VSM_TEST_STRATA)
 #include "engine/render/StrataModelAdapter.h"
+#include "engine/render/StrataCooked.h"
 #include "engine/render/StrataDiskPages.h"
 #include "engine/render/StrataPortableRender.h"
 #endif
@@ -2386,6 +2387,156 @@ struct Fixture {
         AIVERSE_TEST_CHECK(renderer.setSunShadowCascade(priorCascade,priorCascadeSize));
         renderer.setSunShadowCascadeRefresh(priorRefresh);
     }
+    void guaranteedCoarseSceneOwner(){
+        // Deterministic two-triangle parent over four exact oriented leaves,
+        // loaded through the real cooked archive and GeometryScene pre-upload
+        // proof path. No dependency on a simplifier choosing a particular cut.
+        complete();
+        if(residentScene){residentScene->detachRenderer(renderer);residentScene->shutdown(gpu);}
+        residentScene=std::make_unique<GeometryScene>();
+        auto source=std::make_unique<Model>();source->path="vsm-coarse-owner";
+        source->batching.autoLod=false;
+        source->vertices.resize(5);
+        for(size_t n=0;n<4;++n){
+            auto& v=source->vertices[n];v.pos={(n&1)?1.f:-1.f,(n&2)?2.f:0.f,0.f};
+            v.nrm={0,0,1};v.uv={(n&1)?1.f:0.f,(n&2)?1.f:0.f};
+        }
+        auto& centre=source->vertices[4];centre.pos={0,1,0};centre.nrm={0,0,1};centre.uv={.5f,.5f};
+        source->indices={0,1,4,1,3,4,3,2,4,2,0,4};
+        source->materials.emplace_back();source->materials[0].doubleSided=true;
+        Primitive p{};p.material=0;p.indexCount=12;p.vertexCount=5;
+        p.boundsMin={-1,0,0};p.boundsMax={1,2,0};
+        MeshDef mesh;mesh.boundsMin=p.boundsMin;mesh.boundsMax=p.boundsMax;
+        mesh.primitives.push_back(p);source->meshes.push_back(std::move(mesh));
+        Node node;node.mesh=0;source->nodes.push_back(node);source->finalize();
+        strata::prepareStrataOnlySource(*source);
+        const auto& original=source->meshes[0].primitives[0];
+        AIVERSE_TEST_CHECK(original.indexCount==12&&original.firstIndex<=source->indices.size()&&
+            original.indexCount<=source->indices.size()-original.firstIndex);
+        const auto* idx=source->indices.data()+original.firstIndex;
+        std::array<uint32_t,4> corners{UINT32_MAX,UINT32_MAX,UINT32_MAX,UINT32_MAX};
+        for(size_t n=0;n<12;++n){
+            AIVERSE_TEST_CHECK(idx[n]<source->vertices.size());
+            const auto v=source->vertices[idx[n]].pos;
+            if((v.x==-1.f||v.x==1.f)&&(v.y==0.f||v.y==2.f)&&v.z==0.f)
+                corners[(v.x==1.f?1u:0u)|(v.y==2.f?2u:0u)]=idx[n];
+        }
+        for(const auto corner:corners)AIVERSE_TEST_CHECK(corner!=UINT32_MAX);
+        strata::ModelAsset cooked;
+        // Synthetic single-primitive planar chart: parent and leaves share
+        // exactly the four boundary edges, with no cross-material seams.
+        // This is a fixture certificate only; production staging unchanged.
+        cooked.sourceSeamsCertified=true;
+        auto& part=cooked.primitives.emplace_back();
+        part.mesh=0;part.primitive=0;part.material=uint32_t(original.material);
+        auto& g=part.geometry;g.seamCertified=true;
+        g.indices={corners[0],corners[1],corners[2],corners[1],corners[3],corners[2]};
+        g.indices.insert(g.indices.end(),idx,idx+12);
+        g.roots={0};g.nodes.resize(3);g.bounds.resize(3);
+        g.nodes[0].firstChild=1;g.nodes[0].childCount=2;g.nodes[0].geometricError=.001f;
+        g.nodes[0].indexCount=6;
+        g.nodes[1].firstIndex=6;g.nodes[1].indexCount=6;
+        g.nodes[2].firstIndex=12;g.nodes[2].indexCount=6;
+        for(size_t n=0;n<3;++n){
+            g.nodes[n].resident=true;g.nodes[n].materialGroup=part.material;
+            g.bounds[n]={{-1,0,-.01f},{1,2,.01f}};
+        }
+        strata::BuildOptions options;
+        const auto bytes=strata::encodeCookedAsset(cooked,strata::cookKey(*source,options,true,true));
+        AIVERSE_TEST_CHECK(!bytes.empty());
+        auto staging=std::make_shared<strata::SceneStaging>(options);
+        staging->setAllowPreparedRootLods(true);staging->setTolerateSourceSeamDefects(true);
+        strata::CookIo io;io.cookedOnly=true;
+        io.read=[&](const std::string& name,std::string& out){
+            if(name!=strata::cookedFilename("coarse"))return false;
+            out=bytes;return true;
+        };
+        staging->setCookIo(std::move(io));
+        AIVERSE_TEST_CHECK(staging->stage("coarse",*source)&&staging->stats().cookedLoadedSources==1);
+        staging->setCookIo({});
+        std::map<std::string,std::unique_ptr<Model>> sources;
+        sources.emplace("coarse",std::move(source));
+        residentScene->setSunVsmStrataLeafSelectionEnabled(true);
+        residentScene->loadPrepared(gpu,Json::parse(R"({"version":1,"strata":{"enabled":true,"select":"all","mergeClusters":false},
+            "instances":[{"id":"left","model":"coarse","position":[-1.2,0,1]},
+            {"id":"right","model":"coarse","position":[1.2,0,1]}]})"),std::move(sources),2000000,{},std::move(staging));
+        residentScene->setRuntimeOptions(false,false,false,false);
+        AIVERSE_TEST_CHECK(residentScene->stats().strataPortableSources==1&&residentScene->instanceCount()==2);
+        AIVERSE_TEST_CHECK(!residentScene->setSunVsmResidentPacketLimit(0)&&
+            !residentScene->setSunVsmResidentPacketLimit(129)&&residentScene->setSunVsmResidentPacketLimit(1));
+        using Selection=GeometryScene::SunVsmResidentSelection;
+        const SunVsmAudience primary{1,3,1,UINT32_MAX,0},secondary{1,4,1,UINT32_MAX,0},third{1,5,1,UINT32_MAX,0};
+        const auto ground=[&](){renderer.drawMesh(floor,{}, {.7f,.7f,.7f,1},kDrawNoCastShadow);};
+        // Repeat on two actual submission fences: prove capacity is reused
+        // only after explicit CPU detachment AND covering GPU completion.
+        for(int round=0;round<2;++round){
+            bool ready=false;
+            for(int n=0;n<60&&!ready;++n){
+                AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+                {
+                    struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
+                    renderer.beginScene(camera,W,H);
+                    SunVsmEnvelopeBuilder proof;SunVsmWorldBounds envelope;
+                    AIVERSE_TEST_CHECK(proof.append({{-12,-4,-12},{12,8,12}})&&
+                        residentScene->appendSunVsmResidentBounds(proof,2)&&proof.finish(envelope));
+                    AIVERSE_TEST_CHECK(renderer.setSunVsmAudience(primary)&&
+                        renderer.setSunVsmSourceBounds(envelope.lo,envelope.hi)&&
+                        renderer.requestSunVsmLighting(701,0,false,32));
+                    ground();residentScene->draw(renderer);renderer.render(output,&prisma);
+                    const auto lease=renderer.publishSunVsmForViews(702);
+                    renderer.resolvePrisma();gpu.endPass();
+                    if(!lease.expired()){
+                        renderer.beginScene(camera,W,H);
+                        AIVERSE_TEST_CHECK(renderer.requestCheckedBorrowedSunVsmLighting(lease,secondary,702,701));
+                        ground();
+                        AIVERSE_TEST_CHECK(residentScene->submitCheckedSunVsmResidentReplay(renderer,2,secondary.view,
+                            Selection::PreferCoarseDirectional,16.f));
+                        const auto chosen=residentScene->sunVsmResidentReplayStats();
+                        AIVERSE_TEST_CHECK(chosen.coarsePackets==1&&chosen.exactPackets==0&&chosen.originalFallbacks==1&&
+                            chosen.coarseRefusals==1&&chosen.poolExhaustedInstances==1&&
+                            chosen.coarseOriginalTriangles==4&&chosen.coarseSelectedTriangles==2&&
+                            residentScene->pendingCheckedSunVsmResidentPackets()==1);
+                        AIVERSE_TEST_CHECK(!residentScene->setSunVsmResidentPacketLimit(2)&&
+                            !residentScene->finishCheckedSunVsmResidentReplay(renderer));
+                        renderer.render(output,&prisma);
+                        const auto& lighting=renderer.sunVsmLightingStats();
+                        const auto& raster=renderer.modelStats().sunVsmResidentRaster;
+                        using Pass=SunVsmResidentRasterPass;
+                        AIVERSE_TEST_CHECK(lighting.admitted&&lighting.borrowCohortMatched&&
+                            lighting.coarseResidentVirtualDraws==1&&
+                            raster.receiverTriangles[size_t(Pass::Camera)]==2&&
+                            raster.originalTriangles[size_t(Pass::Camera)]==0&&
+                            raster.originalTriangles[size_t(Pass::SunNear)]==4&&
+                            !raster.checkedDrawFailures&&!raster.unexpectedPasses);
+                        const auto* owner=renderer.sunVsmCasterPages();
+                        AIVERSE_TEST_CHECK(owner&&owner->stats().depth.pagesRendered==0);
+                        renderer.resolvePrisma();gpu.endPass();
+                        AIVERSE_TEST_CHECK(residentScene->finishCheckedSunVsmResidentReplay(renderer)&&
+                            residentScene->pendingCheckedSunVsmResidentPackets()==1);
+                        renderer.beginScene(camera,W,H);
+                        AIVERSE_TEST_CHECK(renderer.requestCheckedBorrowedSunVsmLighting(lease,third,702,701));
+                        ground();
+                        AIVERSE_TEST_CHECK(residentScene->submitCheckedSunVsmResidentReplay(renderer,2,third.view,
+                            Selection::PreferCoarseDirectional,16.f));
+                        const auto exhausted=residentScene->sunVsmResidentReplayStats();
+                        AIVERSE_TEST_CHECK(exhausted.coarsePackets==0&&exhausted.exactPackets==0&&
+                            exhausted.originalFallbacks==2&&exhausted.coarseRefusals==2&&
+                            exhausted.poolExhaustedInstances==2);
+                        renderer.render(output,&prisma);
+                        AIVERSE_TEST_CHECK(renderer.sunVsmLightingStats().admitted&&renderer.sunVsmLightingStats().borrowCohortMatched&&
+                            renderer.sunVsmLightingStats().coarseResidentVirtualDraws==0&&owner->stats().depth.pagesRendered==0);
+                        renderer.resolvePrisma();gpu.endPass();
+                        AIVERSE_TEST_CHECK(residentScene->finishCheckedSunVsmResidentReplay(renderer));
+                        ready=true;
+                    }
+                }
+                complete();
+            }
+            AIVERSE_TEST_CHECK(ready&&residentScene->collectRetired(gpu)&&
+                residentScene->pendingCheckedSunVsmResidentPackets()==0);
+        }
+        residentScene->detachRenderer(renderer);residentScene->shutdown(gpu);residentScene.reset();
+    }
     void residentStrataSources(bool disk=false){
         if(disk&&!gpu.canUpdateSharedBuffers())return;
         // This fixture owns the synthetic CPU source. Stage in-memory
@@ -2916,6 +3067,7 @@ struct Fixture {
         residentStrataSources();
         residentStrataSources(true);
         exactStrataReceiver();
+        guaranteedCoarseSceneOwner();
 #endif
         mutableTerrainSources();
         std::printf("PASS Renderer3D VSM caster pages %s: static=%zu, moved=%zu, removed=%zu, resident=%zu\n",

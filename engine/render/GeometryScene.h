@@ -228,6 +228,7 @@ public:
     };
     struct SunVsmResidentReplayStats {
         size_t coarsePackets=0,exactPackets=0,originalFallbacks=0,coarseRefusals=0;
+        size_t poolExhaustedInstances=0; // packet capacity, not logical record budget
         uint64_t coarseOriginalTriangles=0,coarseSelectedTriangles=0;
     };
     // Per-call explicit diagnostic policy, no stored production setting.
@@ -237,6 +238,9 @@ public:
     bool submitCheckedSunVsmResidentReplay(Renderer3D&,size_t expectedInstances,uint64_t view,
         SunVsmResidentSelection selection=SunVsmResidentSelection::ExactOnly,float errorPixels=1.f);
     SunVsmResidentReplayStats sunVsmResidentReplayStats()const noexcept{return sunVsmResidentReplayStats_;}
+    // Native diagnostic only; lower the existing bounded pool before it is
+    // created. Never replace a live pool or change an outstanding ticket.
+    bool setSunVsmResidentPacketLimit(size_t maxPackets)noexcept;
     // Explicit host boundary after all render/post/replay readers. Keeps
     // the primary atlas publication alive; no replay before beginScene.
     bool finishCheckedSunVsmResidentReplay(Renderer3D&);
@@ -550,6 +554,7 @@ private:
     std::vector<uint64_t> sunVsmResidentTickets_;
     Renderer3D* sunVsmResidentRenderer_=nullptr; // identity, explicit finish required
     SunVsmResidentReplayStats sunVsmResidentReplayStats_{}; // last explicit replay call only
+    size_t sunVsmResidentPacketLimit_=0; // zero uses the canonical default
     // Reservation tokens are released AFTER GPU sidecars are destroyed.
     std::map<const Model*,uint64_t> strataGlobalIndexLeases_;
     std::map<const Instance*, std::unique_ptr<Model>> strataPortableDrawModels_;
