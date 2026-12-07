@@ -2,6 +2,7 @@
 #include "StrataSpatialBatchMask.h"
 #include "StrataSpatialIndirectProbe.h"
 #include "engine/spatial/MortonBatchWorkload.h"
+#include "engine/spatial/MortonBatchTrialBudget.h"
 #include <chrono>
 
 namespace aiverse::render::strata {
@@ -133,6 +134,42 @@ public:
         scope.retain=true;entry->nextSpatial=!spatialTrial;return true;
     }
 
+    enum class AutoResult : uint8_t { Refused, Waiting, Polled, Scheduled, BudgetDenied };
+    // Called at a frame boundary before ordinary draw selection. One pending
+    // trial, no synchronous wait, no drawable result. A logical budget is
+    // admission only: actual CPU/GPU milliseconds are not hard bounded.
+    AutoResult automaticTick(gfx::Device& d,const GpuMetadataScene& owner,const std::string& key,
+        const Model& model,const ModelAsset& asset,const std::vector<GpuSceneInstance>& instances,
+        const GpuPassConfig& pass,uint64_t scene,uint64_t sourceEpoch,
+        const spatial::MortonBatchTrialLimits& limits={}){
+        const auto frame=d.frameSerial();
+        if((device_&&device_!=&d)||!frame||frame<=lastAutoFrame_||
+           !d.gpuHealthy()||!d.canUpdateSharedBuffers()||!d.gpuSubmissionFence()||
+           d.info().backend!=gfx::Backend::Vulkan||
+           d.info().executionKind!=gfx::GpuExecutionKind::Physical||
+           !scene||!sourceEpoch||!limits.valid()||asset.primitives.size()!=1)
+            return AutoResult::Refused;
+        lastAutoFrame_=frame;
+        if(pending_){
+            if(matches(owner,key,model,asset,instances,pass,scene,sourceEpoch)){
+                poll(d,asset);
+                return pending_?AutoResult::Waiting:AutoResult::Polled;
+            }
+            // Never drop a live outstanding trial just to issue another.
+            if(!spatial::mortonSnapshotFenceReady(pendingFence_,d.gpuCompletedFence()))
+                return AutoResult::Waiting;
+            resetEvidence(d);batch_.invalidate();
+            return AutoResult::Polled;
+        }
+        // A failed attempt consumes a reservation too; do not retry an
+        // unsupported timer/encoder or allocate repeatedly in the same frame.
+        if(instances.size()>16||!autoBudget_.reserve(frame,uint32_t(instances.size()),
+            asset.primitives[0].geometry.nodes.size(),pass.maxOutputClusters,limits))
+            return AutoResult::BudgetDenied;
+        return step(d,owner,key,model,asset,instances,pass,scene,sourceEpoch)?
+            AutoResult::Scheduled:AutoResult::Refused;
+    }
+
     // Only a calibrated exact group (or an explicitly enabled comparable
     // cost class) and measured maintenance route can admit production.
     // Caller must still provide independent selection/raster gates.
@@ -193,6 +230,7 @@ public:
         if(!batch_.shutdown(d))return false;
         resetEvidence(d);legacy_.shutdown(d);legacyFences_={};
         identity_={};pass_={};device_=nullptr;lastFrame_=scene_=sourceEpoch_=materialRevision_=0;
+        autoBudget_.reset();lastAutoFrame_=0;
         return true;
     }
 private:
@@ -260,6 +298,8 @@ private:
     PreparedSpatialSnapshot identity_{};
     GpuPassConfig pass_{};
     bool dynamic_=false;
+    spatial::MortonBatchTrialBudget autoBudget_;
+    uint64_t lastAutoFrame_=0;
     spatial::MortonBatchCostBank bank_;
     spatial::MortonBatchWorkload activeWorkload_{},pendingWorkload_{};
     PreparedSpatialSnapshot trialSnapshot_{};
