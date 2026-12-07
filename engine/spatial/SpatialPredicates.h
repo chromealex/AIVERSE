@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -33,6 +34,52 @@ inline bool planeRejectsSphere(const std::array<float,4>& plane,
                               float radius,float normalLength) noexcept {
     return plane[0]*center[0]+plane[1]*center[1]+plane[2]*center[2]+plane[3]<
            -radius*normalLength;
+}
+
+// Ray/AABB contracts deliberately differ. Direct division preserves the
+// runtime GI shader's near-parallel test; the reciprocal policy preserves the
+// offline baker's signed-direction floor and far endpoint expansion.
+// Neither contract changes caller validation, traversal or triangle tests.
+template<class Point>
+inline bool rayAabbDirect(const Point& lower,const Point& upper,
+                          const Point& origin,const Point& direction,
+                          float maxDist,float parallelEpsilon) noexcept {
+    float lo=0,hi=maxDist;
+    for(std::size_t k=0;k<3;++k){
+        const float p=origin[k],d=direction[k],mn=lower[k],mx=upper[k];
+        if(std::abs(d)<parallelEpsilon){
+            if(p<mn||p>mx)return false;
+            continue;
+        }
+        float t0=(mn-p)/d,t1=(mx-p)/d;
+        if(t0>t1)std::swap(t0,t1);
+        lo=std::max(lo,t0);
+        hi=std::min(hi,t1);
+        if(lo>hi)return false;
+    }
+    return true;
+}
+
+template<class Point>
+inline std::array<float,3> rayAabbFlooredInverse(const Point& direction,float epsilon) noexcept {
+    std::array<float,3> inv{};
+    for(std::size_t k=0;k<3;++k)
+        inv[k]=1.0f/(std::fabs(direction[k])>epsilon?direction[k]:epsilon);
+    return inv;
+}
+
+template<class Bounds,class Point>
+inline bool rayAabbReciprocal(const Bounds& lower,const Bounds& upper,
+                              const Point& origin,const Point& inverse,
+                              float maxDist,float farScale,float& nearDist) noexcept {
+    float lo=0,hi=maxDist;
+    for(std::size_t k=0;k<3;++k){
+        float a=(lower[k]-origin[k])*inverse[k],b=(upper[k]-origin[k])*inverse[k];
+        if(a>b)std::swap(a,b);
+        lo=std::max(lo,a);hi=std::min(hi,b*farScale);
+    }
+    nearDist=lo;
+    return lo<=hi;
 }
 
 } // namespace aiverse::spatial

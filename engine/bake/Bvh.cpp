@@ -1,4 +1,5 @@
 #include "Bvh.h"
+#include "../spatial/SpatialPredicates.h"
 #include <algorithm>
 #include <cmath>
 
@@ -97,22 +98,15 @@ void Bvh::build(std::vector<BvhTri> tris) {
 
 template <bool Any> bool Bvh::trace(float3 org, float3 dir, float tmax, BvhHit* hit) const {
     if (nodes_.empty()) return false;
-    const float inv[3] = {1.0f / (std::fabs(dir.x) > 1e-12f ? dir.x : 1e-12f), 1.0f / (std::fabs(dir.y) > 1e-12f ? dir.y : 1e-12f),
-                          1.0f / (std::fabs(dir.z) > 1e-12f ? dir.z : 1e-12f)};
-    const float o[3] = {org.x, org.y, org.z};
+    const auto inv = aiverse::spatial::rayAabbFlooredInverse(
+        std::array<float,3>{dir.x,dir.y,dir.z},1e-12f);
+    const std::array<float,3> o{org.x,org.y,org.z};
     uint32_t stack[64]; int sp = 0;
     stack[sp++] = 0;
     bool found = false;
     float best = tmax;
     auto slab = [&](const Node& n, float& tn) {
-        float t0 = 0, t1 = best;
-        for (int a = 0; a < 3; ++a) {
-            float ta = (n.bmin[a] - o[a]) * inv[a], tb = (n.bmax[a] - o[a]) * inv[a];
-            if (ta > tb) std::swap(ta, tb);
-            t0 = std::max(t0, ta); t1 = std::min(t1, tb * 1.0000004f);
-        }
-        tn = t0;
-        return t0 <= t1;
+        return aiverse::spatial::rayAabbReciprocal(n.bmin,n.bmax,o,inv,best,1.0000004f,tn);
     };
     while (sp > 0) {
         const Node& n = nodes_[stack[--sp]];

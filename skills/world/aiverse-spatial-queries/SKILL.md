@@ -155,3 +155,6 @@ CTest CPU targets cover snapshot policy, dirty delta, measured route and numeric
 
 ## SPATIUM Stage 33B — normalized finite-grid addressing
 `FloatCellRange.h` also provides `clampedNormalizedFloatCellRange`: closed AABB insertion into an owner-sized finite grid with cell-unit edge padding, double floor then clamp and transactional refusal. SpectraFX retains its 4x4x4 packed 64-bit masks, 66 rows, float point lookup, GPU shader ABI and full-scan fallback. This helper is not the signed unbounded DDGI address contract and must not replace shader point addressing. Frozen legacy mask/row parity and invalid/boundary checks authored in the existing SpectraFX functional volume fixture; not run. Native GPU and catalog gates pending.
+
+## SPATIUM Stage 33C — ray/AABB slab contracts
+`SpatialPredicates.h` provides `rayAabbDirect`, `rayAabbFlooredInverse`, and `rayAabbReciprocal`. Runtime GI uses its original direct divide/parallel epsilon; the light baker uses its original reciprocal floor and far expansion. Preserve traversal order, owner validation, alpha handling, triangle intersection and packed GPU layouts. Do not substitute one policy for the other. Frozen predicate parity authored in the GI validator fixture; build/native acceptance pending.
