@@ -1,4 +1,5 @@
 #include "engine/render/TerraWeaveHorizonModel.h"
+#include "engine/world/VegetationOwnershipCatalog.h"
 #include "engine/render/TerraWeaveHorizonScene.h"
 #include "engine/world/TerraWeaveWorldHeightSource.h"
 #include "engine/render/TerraWeaveHorizonClip.h"
@@ -14,6 +15,23 @@
 using namespace aiverse::terraweave;
 
 int main() {
+    {
+        const VegetationOwnershipRect domain{-100,-100,100,100};
+        std::vector<VegetationOwnershipGroup> groups{
+            {1,{-100,-100,0,100},VegetationOwner::Forest},
+            {2,{0,-100,100,100},VegetationOwner::Horizon}};
+        const auto catalog=VegetationOwnershipCatalog::build(9,domain,groups);
+        AIVERSE_TEST_CHECK(catalog&&catalog->current(9)&&!catalog->current(10));
+        AIVERSE_TEST_CHECK(catalog->find(-1,0)&&catalog->find(-1,0)->owner==VegetationOwner::Forest);
+        AIVERSE_TEST_CHECK(catalog->find(0,0)&&catalog->find(0,0)->owner==VegetationOwner::Horizon);
+        AIVERSE_TEST_CHECK(!catalog->find(100,0));
+        groups[1].area.minX=-1;
+        AIVERSE_TEST_CHECK(!VegetationOwnershipCatalog::build(9,domain,groups));
+        groups[1].area.minX=1;
+        AIVERSE_TEST_CHECK(!VegetationOwnershipCatalog::build(9,domain,groups));
+        groups[1].area.minX=0;groups[1].id=1;
+        AIVERSE_TEST_CHECK(!VegetationOwnershipCatalog::build(9,domain,groups));
+    }
     TerrainSettings terrain;
     terrain.seed=1537;
     terrain.baseHeightCm=450;
