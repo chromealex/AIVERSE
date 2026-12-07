@@ -2800,12 +2800,22 @@ bool RoadView::captureSunVsmSurface(SunVsmSurfaceReceipt& proof,const Renderer3D
         uint64_t expectedRevision)const{
     if(!dev_||!r.modelPacketDeviceMatches(*dev_)||!dev_->gpuHealthy()||
        !sunVsmBuildComplete_||dirty_||ghost_.on||ghostModel_||
-       decalMesh_.vb.valid()||vergeMesh_.vb.valid()||filmMesh_.vb.valid()||
-       puddleMesh_.vb.valid()||!sunVsmFinitePoint(shift_)||
+       !sunVsmFinitePoint(shift_)||
        (active()&&chunks_.empty()&&props_.empty()))return false;
     proof.renderer=&r;proof.device=dev_;proof.revision=expectedRevision;
     proof.fence=dev_->gpuSubmissionFence();
     if(!proof.fence)return false;
+    const auto overlay=[&](const SpriteMesh& mesh,const TextureRef& tex,size_t slot){
+        if(!mesh.vb.valid())return mesh.quads==0;
+        gfx::BufferInfo vb{};gfx::TextureInfo image{};
+        if(!mesh.quads||!tex.valid()||!dev_->bufferInfo(mesh.vb,vb)||
+           uint64_t(mesh.quads)*4*sizeof(SpriteVertex)>vb.logicalBytes||
+           !dev_->textureInfo(tex.tex,image)||image.sampleCount!=1)return false;
+        proof.overlays[slot]=mesh.vb.id;proof.overlays[slot+1]=mesh.quads;return true;
+    };
+    if(!overlay(decalMesh_,paint_,0)||!overlay(vergeMesh_,verge_,2)||
+       !overlay(filmMesh_,verge_,4)||!overlay(puddleMesh_,verge_,6))return false;
+    proof.overlays[8]=paint_.tex.id;proof.overlays[9]=verge_.tex.id;
     const mat4 shift=mat4::translate(shift_);
     for(const auto& c:chunks_)if(!proof.add(c.model.get(),shift))return false;
     for(const auto& p:props_){
@@ -2832,13 +2842,14 @@ bool RoadView::appendSunVsmBounds(SunVsmEnvelopeBuilder& envelope,const Renderer
     }catch(...){return envelope.reject();}
 }
 void RoadView::drawPrepared(Renderer3D& r) {
+    bool qualified=false;
+    auto receipt=std::exchange(sunVsmReceipt_,{});
     if(r.wantsSunVsmCasterSources()){
-        auto receipt=std::exchange(sunVsmReceipt_,{});
         try{
             SunVsmSurfaceReceipt current;
-            if(!receipt||!captureSunVsmSurface(current,r,stateRevision_)||!receipt->matches(current))
-                r.rejectSunVsmCasterSource();
-        }catch(...){r.rejectSunVsmCasterSource();}
+            qualified=receipt&&captureSunVsmSurface(current,r,stateRevision_)&&receipt->matches(current);
+        }catch(...){qualified=false;}
+        if(!qualified)r.rejectSunVsmCasterSource();
     }
     const bool shifted = shift_.x != 0 || shift_.y != 0 || shift_.z != 0;   // floating-origin hosts (setWorldShift)
     const mat4 shift = mat4::translate(shift_);
@@ -2861,7 +2872,7 @@ void RoadView::drawPrepared(Renderer3D& r) {
         const mat4 projection=shifted?r.viewProj()*shift:r.viewProj();
         const bool receivesShadows=r.shadowQuality()>=ShadowQuality::Medium;
         SpriteBatch* spriteBatch=&decalBatch_; // pipeline owner, stable until idle-safe shutdown
-        r.drawCustom([&r,spriteBatch,decal,verge,film,puddle,
+        auto colour=[&r,spriteBatch,decal,verge,film,puddle,
                       paint,vergeTexture,projection,receivesShadows](gfx::Device& d) {
             SpriteLighting lighting;
             lighting.bind=[&r]{r.bindLitFrame();};
@@ -2875,7 +2886,12 @@ void RoadView::drawPrepared(Renderer3D& r) {
                 spriteBatch->drawMesh(d,decal,paint.tex,projection,&lighting,true);
             if(puddle.vb.valid() && vergeTexture.valid())
                 spriteBatch->drawWater(d,puddle,vergeTexture.tex,projection,lighting);
-        });
+        };
+        // Overlay receives ordinary shadows. It never writes VSM pages.
+        if(!qualified||!r.queueSunVsmRoadOverlay(colour)){
+            if(qualified)r.rejectSunVsmCasterSource();
+            r.drawCustom(std::move(colour));
+        }
     }
     for (auto& p : props_) {
         ModelDraw d;

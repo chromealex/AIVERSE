@@ -1543,7 +1543,11 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         static const bool geometryTerrain=[]{
             const char* e=std::getenv("AIVERSE_GEOMETRY_TERRAIN");return e&&*e&&*e!='0';
         }();
+        static const bool geometrySurfaces=[]{
+            const char* e=std::getenv("AIVERSE_GEOMETRY_SURFACES");return e&&*e&&*e!='0';
+        }();
         view_->setGeometryTerrainBenchmark(geometryOnly&&geometryTerrain);
+        view_->setGeometrySurfaceBenchmark(geometryOnly&&geometryTerrain&&geometrySurfaces);
         if (geometryOnly) {
             view_->setGeometryOnly(true);
             quality_.lock(); // fixed tiers: the adaptive governor would change what is measured

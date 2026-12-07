@@ -50,6 +50,8 @@ struct SunVsmSurfaceReceipt {
     const gfx::Device* device=nullptr;
     uint64_t revision=0,fence=0;
     std::vector<SunVsmSurfaceModelIdentity> models;
+    // Colour-only auxiliary handle identities; not depth caster records.
+    std::array<uint32_t,10> overlays{};
     bool add(const Model* model,const mat4& world){
         if(models.size()>=65536)return false;
         SunVsmSurfaceModelIdentity row;
@@ -64,7 +66,7 @@ struct SunVsmSurfaceReceipt {
     }
     bool matches(const SunVsmSurfaceReceipt& b)const{
         return renderer==b.renderer&&device==b.device&&revision==b.revision&&
-            fence&&fence==b.fence&&models==b.models;
+            fence&&fence==b.fence&&models==b.models&&overlays==b.overlays;
     }
 };
 } // namespace aiverse::render

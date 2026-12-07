@@ -472,7 +472,7 @@ void Renderer3D::shutdown() {
     objectMotionReactiveBakedPipeline_ = {}; objectMotionReactiveBakedShader_ = {};
     // Release per-view custom leases after the confirmed idle barrier.
     // Leave unrelated model submission teardown to its existing owner.
-    custom_.clear();customOpaque_.clear();customShadow_.clear();customFeedback_.clear();
+    custom_.clear();sunVsmRoadOverlayCount_=0;customOpaque_.clear();customShadow_.clear();customFeedback_.clear();
     customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
     customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
     staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
@@ -907,7 +907,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     dynamicGiAtlas_={};
     heightField_={};
     items_.clear(); meshSnapshots_.clear();lines_.clear();tris_.clear();
-    custom_.clear();customOpaque_.clear();customShadow_.clear();customFeedback_.clear();
+    custom_.clear();sunVsmRoadOverlayCount_=0;customOpaque_.clear();customShadow_.clear();customFeedback_.clear();
     customAoReplays_.clear();customAoCertifiedOpaque_=0;customAoReplayFailed_=false;
     customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
     customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
@@ -1191,6 +1191,12 @@ bool Renderer3D::requestSunVsmLighting(uint64_t epoch,uint64_t alphaEpoch,bool s
     return true;
 }
 
+bool Renderer3D::queueSunVsmRoadOverlay(CustomDraw fn){
+    if(!fn||!sunVsmCasterCollecting_||!sunVsmCasterPages_||
+       sunVsmRoadOverlayCount_||modelSubmissionMainEncoded_||
+       sunVsmCasterPages_->roster().stats().refusal!=SunVsmCasterRefusal::None)return false;
+    custom_.push_back(std::move(fn));++sunVsmRoadOverlayCount_;return true;
+}
 bool Renderer3D::hasUnqualifiedSunVsmOpaque()const{
     return !customOpaque_.empty()&&(customOpaque_.size()!=1||
         !customOpaque_.front().sunVsmTerrain||!customOpaque_.front().ordinary||
@@ -1222,7 +1228,7 @@ bool Renderer3D::prepareSunVsmColour(const gfx::PassDesc& pass,int w,int h) {
        !dev_||!post_||quality_!=ShadowQuality::High||!geometryMainView_||auxiliaryModelPass_||
        probeBakePass_||hwShadowCompare_||gpuModelCommandsReady_||!gpuEncodedBatches_.empty()||
        gpuAuthoredDrawEnabled_||modelMultiDrawEnabled_||drawCallDebug_||studioDebugMode_||
-       sceneSelectionOutline_||!custom_.empty()||hasUnqualifiedSunVsmOpaque()||!customShadow_.empty()||
+       sceneSelectionOutline_||custom_.size()!=sunVsmRoadOverlayCount_||hasUnqualifiedSunVsmOpaque()||!customShadow_.empty()||
        surfaceGBufferRequested_||post_->wantsSurfaceGBuffer()||post_->wantsSpecularGBuffer()||
        post_->opaqueIndirectDiffuseTargetBudget()||
        ((post_->wantsMaterialReceiverPass()||post_->wantsSurfaceReceiverPass())&&!post_->allowsSunVsmMaterialReceivers())||

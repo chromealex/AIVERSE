@@ -31,6 +31,7 @@ void rigidSurfaceIdentity(){
     SunVsmSurfaceReceipt a,b;
     a.fence=b.fence=3;a.revision=b.revision=4;
     AIVERSE_TEST_CHECK(a.add(&m,mat4{})&&b.add(&m,mat4{})&&a.matches(b));
+    b.overlays[0]=42;AIVERSE_TEST_CHECK(!a.matches(b));b.overlays[0]=0;
     SunVsmEnvelopeBuilder envelope;SunVsmWorldBounds bounds;
     AIVERSE_TEST_CHECK(a.append(envelope)&&envelope.finish(bounds));
     b.models.clear();AIVERSE_TEST_CHECK(b.add(&m,mat4::translate({1,0,0}))&&!a.matches(b));

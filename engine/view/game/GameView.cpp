@@ -1365,8 +1365,13 @@ bool GameView::appendSunVsmTerrainBenchmarkBounds(render::SunVsmEnvelopeBuilder&
             terrain_->appendSunVsmMapCandidateBounds(envelope,r,grid,lease->topologyCandidate):
             terrain_->appendSunVsmFrameCandidateBounds(envelope,r,grid,lease->terrainCandidate);
         if(!ok)return envelope.reject();
+        const bool road=geometrySurfaceBenchmark_&&roads_->active();
+        const bool shore=geometrySurfaceBenchmark_&&shores_->active();
+        if((road&&!roads_->appendSunVsmBounds(envelope,r,lease->roadCandidate))||
+           (shore&&!shores_->appendSunVsmBounds(envelope,r,lease->shoreCandidate)))return envelope.reject();
         sunVsmViewReceipt_=SunVsmViewReceipt{sunVsmGeometryRevision_,&scene,&r,true,
-            &grid,terrainGeneration_,mapLeaseFingerprint(grid),lease->topology,deferredLens};
+            &grid,terrainGeneration_,mapLeaseFingerprint(grid),lease->topology,deferredLens,
+            geometrySurfaceBenchmark_,road,shore};
         return true;
     }catch(...){return envelope.reject();}
 }
@@ -1387,7 +1392,10 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     const bool allowDeferredLens=receipt&&receipt->terrainBenchmark&&receipt->deferredLens&&deferredLens;
     const auto receiptMatchesTerrain=[&](bool afterCommit){
         return receipt&&receipt->terrainBenchmark==geometryTerrainBenchmark_&&
-            (!receipt->terrainBenchmark||(receipt->deferredLens==deferredLens&&receipt->grid==&grid&&
+            (!receipt->terrainBenchmark||(receipt->surfaces==geometrySurfaceBenchmark_&&
+             receipt->road==(geometrySurfaceBenchmark_&&roads_->active())&&
+             receipt->shore==(geometrySurfaceBenchmark_&&shores_->active())&&
+             receipt->deferredLens==deferredLens&&receipt->grid==&grid&&
              receipt->terrainGeneration==terrainGeneration_&&
              receipt->gridSignature==mapLeaseFingerprint(grid)&&hasTerrain_&&
              (afterCommit?(terrain_->sunVsmDryResidentTerrain()&&
@@ -2066,6 +2074,13 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
                 r.rejectSunVsmCasterSource();
             terrain_->draw(r,grid,vision,groundFx_->drawsDig());
         }
+    }
+    // Explicit benchmark only: all surface owners have committed. Draw
+    // original ModelDraw sources exactly once; their one-shot receipts
+    // independently reject any stale geometry or unsupported overlay.
+    if(geometryOnly_&&geometryTerrainBenchmark_&&geometrySurfaceBenchmark_){
+        if(roads_->active())roads_->drawPrepared(r);
+        if(shores_->active())shores_->drawPrepared(r);
     }
     // Late provider callbacks may have produced state after the original
     // owner preflight. Do not retain admission if any empty-source
