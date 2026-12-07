@@ -127,6 +127,7 @@ private:
         gfx::BufferHandle sourceVb, sourceIb;
         uint64_t sourceRevision = 0;
         size_t bytes = 0;
+        std::vector<ClusterBounds> localBounds;
     };
     Limits limits_{};
     GpuMetadataStats stats_{};
