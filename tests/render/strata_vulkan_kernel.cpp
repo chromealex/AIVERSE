@@ -386,6 +386,89 @@ static void testVerifiedSpatialNegative(gfx::Device& dev,const GpuMetadataScene&
     std::cout<<"[strata-vulkan] verified negative mask recovery and rejection PASS\n";
 }
 
+// Actual GPU overflow through the guarded spatial selector. The three
+// visible leaves exceed two command slots; the safety shader must replace
+// partial commands with the original primitive and disable the tail.
+static void testVerifiedSpatialOverflow(gfx::Device& dev){
+    Model model;model.vertices.resize(5);
+    model.vertices[0].pos={0,0,.4f};model.vertices[1].pos={-.4f,-.4f,.4f};
+    model.vertices[2].pos={.4f,-.4f,.4f};model.vertices[3].pos={.4f,.4f,.4f};
+    model.vertices[4].pos={-.4f,.4f,.4f};
+    model.indices={0,1,2,0,2,3,0,3,4};
+    model.nodes.resize(1);model.nodes[0].mesh=0;model.bindWorld={mat4::identity()};
+    model.order={0};model.meshes.resize(1);model.materials.resize(1);
+    aiverse::render::Primitive p;p.indexCount=9;p.vertexCount=5;
+    model.meshes[0].primitives.push_back(p);
+    auto asset=temporalFixture();
+    auto& primitive=asset.primitives[0];primitive.material=0;
+    auto& g=primitive.geometry;
+    g.indices={0,1,2,0,2,3,0,3,4,0,1,2,0,2,3,0,3,4};
+    g.nodes.resize(4);g.bounds.resize(4);
+    g.nodes[0].childCount=3;g.nodes[0].indexCount=9;
+    for(uint32_t i=0;i<4;++i){
+        auto& n=g.nodes[i];n.resident=true;n.materialGroup=0;
+        if(i){n.firstIndex=9+(i-1)*3;n.indexCount=3;}
+        g.bounds[i]={{-.4f,-.4f,.4f},{.4f,.4f,.4f}};
+    }
+    GpuMetadataScene owner;
+    GpuClusterCulling culling;
+    std::vector<gfx::BufferHandle> owned;
+    auto allocate=[&](size_t size,const void* initial=nullptr){
+        BufferDesc desc{};desc.type=BufferType::Storage;desc.size=size;desc.data=initial;
+        auto h=dev.createBuffer(desc);AIVERSE_TEST_CHECK(h.valid());owned.push_back(h);return h;
+    };
+    dev.beginFrame(64,64);
+    AIVERSE_TEST_CHECK(uploadModelToGeometryPool(dev,model));
+    AIVERSE_TEST_CHECK(owner.stage(dev,"vk-overflow",model,asset));
+    const auto plan=spatial::planMortonBvh(1);
+    // Negative mask forces the verified branch to check the refining root.
+    const spatial::GpuBounds wrong{{11,-.4f,.4f,0},{12,.4f,.4f,0}};
+    SpatialDiagnosticInput input{};
+    input.metadata=owner.findCasterMetadata("vk-overflow",model,asset);
+    input.certified=true;input.verifyNegativeMask=true;input.domain=wrong;
+    input.frameSerial=dev.frameSerial();input.topologyRevision=1;
+    input.maxLogicalBytes=spatialDiagnosticLogicalBytes(plan);input.maxBuildWork=plan.buildWork;
+    input.build={allocate(sizeof(wrong),&wrong),allocate(sizeof(spatial::MortonKey)),
+        allocate(sizeof(spatial::MortonKey)),allocate(plan.leaves*sizeof(spatial::GpuWideNode)),
+        allocate(sizeof(spatial::GpuGridEntry)),allocate(plan.nodes*sizeof(spatial::GpuWideNode))};
+    input.indices=allocate(4);input.counters=allocate(sizeof(spatial::GpuQueryCounters));input.mask=allocate(8);
+    input.query.info={1,uint32_t(spatial::QueryMode::Frustum),6,0};
+    input.query.planes={{{1,0,0,1},{-1,0,0,1},{0,1,0,1},
+                        {0,-1,0,1},{0,0,1,1},{0,0,-1,1}}};
+    GpuPassConfig view{};view.viewProjection=mat4::identity();
+    view.width=640;view.height=480;view.maxOutputClusters=2;view.errorThresholdPixels=1.f;
+    view.clipDepthZeroToOne=dev.info().clipDepthZeroToOne;
+    const auto instance=makeGpuSceneInstance(mat4::identity(),0,7101);
+    GpuPassConfig guarded{};GpuSelectionSubmission result;
+    AIVERSE_TEST_CHECK(dispatchSpatialIndirectProbe(dev,culling,owner,"vk-overflow",model,asset,
+        instance,view,false,input,guarded,result));
+    AIVERSE_TEST_CHECK(result.valid()&&result.spatialPrefilterApplied&&!result.indirect.valid());
+    bool selected=false,commandsReady=false,maskReady=false;
+    GpuSelectionReadback readback;std::vector<uint8_t> commands;
+    AIVERSE_TEST_CHECK(culling.requestReadback(dev,result,[&](GpuSelectionReadback r){
+        readback=std::move(r);selected=true;
+    }));
+    AIVERSE_TEST_CHECK(culling.requestVerifiedSpatialIndirectReadback(dev,result,[&](auto bytes){
+        commands=std::move(bytes);commandsReady=true;
+    }));
+    AIVERSE_TEST_CHECK(dev.readBufferAsync(input.mask,8,[&](auto bytes){
+        std::array<uint32_t,2> mask{};
+        AIVERSE_TEST_CHECK(bytes.size()==sizeof(mask));std::memcpy(mask.data(),bytes.data(),sizeof(mask));
+        AIVERSE_TEST_CHECK(mask[0]==0&&mask[1]==0);maskReady=true;
+    }));
+    dev.endFrame();
+    for(int i=0;i<16&&(!selected||!commandsReady||!maskReady);++i){dev.beginFrame(64,64);dev.endFrame();}
+    AIVERSE_TEST_CHECK(selected&&commandsReady&&maskReady&&dev.waitForSubmittedGpuWork());
+    AIVERSE_TEST_CHECK(readback.status==GpuSelectionReadback::Status::Overflow&&
+        readback.counters.produced==3&&readback.counters.overflow!=0&&readback.counters.invalid==0&&
+        readback.counters.examined==4);
+    AIVERSE_TEST_CHECK(guarded.gpuFallbackFirstIndex==model.gpuFirstIndex&&
+        guarded.gpuFallbackIndexCount==9&&validateSpatialIndirectBytes(commands,readback,guarded));
+    culling.shutdown(dev);for(auto h:owned)dev.destroyBuffer(h);
+    owner.shutdown(dev);releaseModelGeometryPool(dev,model);
+    std::cout<<"[strata-vulkan] verified spatial GPU overflow fallback PASS\n";
+}
+
 static bool testOwnedSpatialVulkan(gfx::Device& dev){
     using Route=spatial::MortonSnapshotRoute;
     if(!dev.supportsBufferPushConstantCompute(8)||!dev.supportsStorageUniformCompute(9)||
@@ -502,6 +585,7 @@ static bool testOwnedSpatialVulkan(gfx::Device& dev){
     changedInstances[0]=makeGpuSceneInstance(mat4::translate({.2f,0,0}),0,3000);
     AIVERSE_TEST_CHECK(!adaptive.hasExactParity(dev,owner,"vk-spatial",model,asset,changedInstances,view,1,2));
     testVerifiedSpatialNegative(dev,owner,model,asset,binding.firstIndex);
+    testVerifiedSpatialOverflow(dev);
     model.markMaterialChanged();
     AIVERSE_TEST_CHECK(!adaptive.hasExactParity(dev,owner,"vk-spatial",model,asset,instances,view,1,2));
     AIVERSE_TEST_CHECK(dev.waitForSubmittedGpuWork());
