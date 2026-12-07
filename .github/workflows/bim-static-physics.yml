@@ -42,11 +42,12 @@ jobs:
             aiverse_static_box_batch_test aiverse_static_box_bindings_test \
             aiverse_static_box_persistence_test aiverse_static_box_registry_test \
             aiverse_static_box_scene_test aiverse_static_box_ecs_test \
-            aiverse_static_box_simulation_test
+            aiverse_static_box_simulation_test \
+            aiverse_static_box_orientation_test aiverse_static_box_oriented_scene_test
       - name: Run every required CTest
         run: |
           status=0
-          for name in batch bindings persistence registry scene ecs simulation; do
+          for name in batch bindings persistence registry scene ecs simulation orientation oriented_scene; do
             ctest --test-dir build/bim-static-physics --no-tests=error \
               --output-on-failure -R "^static_box_${name}$" || status=1
           done

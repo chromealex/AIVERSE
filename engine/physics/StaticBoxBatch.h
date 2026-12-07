@@ -1,6 +1,7 @@
 #pragma once
-// Static, axis-aligned compound registration in a host-owned physics scene.
+// Static rigid box batch registration in a host-owned physics scene.
 // This is a runtime resource lease, not an ECS state store or physics solver.
+#include "engine/physics/StaticBoxOrientation.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -11,14 +12,16 @@
 namespace aiverse::physics {
 struct StaticBoxInput {
     std::array<double,3> centerM{}, halfExtentsM{};
+    StaticBoxAxes axes=kStaticBoxIdentity; // local basis vectors, Y-up world
 };
 struct StaticBoxBody {
     std::array<float,3> position{}, size{};
+    std::array<float,4> rotation{0,0,0,1}; // x,y,z,w
 };
 inline constexpr std::size_t kStaticBoxBatchLimit = 4096;
 
-// Y-up metres, identity rotation. Reject thin boxes and float conversion that
-// would move a requested face by more than 1 mm. No snapping or expansion.
+// Y-up metres, rigid orientation. Reject thin boxes and descriptor conversion
+// that would move a requested corner coordinate by more than 1 mm.
 inline bool prepareStaticBoxes(const std::array<double,3>& translation,
                                const std::vector<StaticBoxInput>& boxes,
                                std::vector<StaticBoxBody>& out) {
@@ -28,29 +31,38 @@ inline bool prepareStaticBoxes(const std::array<double,3>& translation,
     next.reserve(boxes.size());
     for (const auto& b : boxes) {
         StaticBoxBody d;
+        StaticBoxAxes actual;
+        if(!static_box_detail::rotation(b.axes,d.rotation,actual))return false;
+        std::array<double,3> center{};
         for (std::size_t a=0; a<3; ++a) {
             const double c=b.centerM[a]+translation[a], h=b.halfExtentsM[a];
             if (!std::isfinite(b.centerM[a]) || !std::isfinite(h) || h<0.005 || h>10000 ||
-                !std::isfinite(c) || std::abs(c)+h>100000) return false;
+                !std::isfinite(c) || std::abs(c)>100000) return false;
+            center[a]=c;
             d.position[a]=static_cast<float>(c); d.size[a]=static_cast<float>(2*h);
-            const double p=d.position[a], q=double(d.size[a])/2;
-            if (std::abs((p-q)-(c-h))>0.001 || std::abs((p+q)-(c+h))>0.001) return false;
+        }
+        // The entire world OBB must fit the backend coordinate envelope.
+        // Worst corner error per coordinate (including quaternion conversion).
+        for(std::size_t a=0;a<3;++a) {
+            double extent=0,error=std::abs(double(d.position[a])-center[a]);
+            for(std::size_t i=0;i<3;++i) {
+                extent+=std::abs(b.axes[i][a])*b.halfExtentsM[i];
+                error+=std::abs(actual[i][a]*(double(d.size[i])/2)-b.axes[i][a]*b.halfExtentsM[i]);
+            }
+            if(std::abs(center[a])+extent>100000||error>0.001)return false;
         }
         next.push_back(d);
     }
     // Reject overlapping interiors in source-local coordinates. Shared faces
     // are intentional; 1 nm numerical noise is tolerated, not a contact margin.
     for (std::size_t i=0; i<boxes.size(); ++i) for (std::size_t j=0; j<i; ++j) {
-        bool overlap=true;
-        for (std::size_t a=0; a<3; ++a) {
-            const auto& x=boxes[i]; const auto& y=boxes[j];
-            if (std::min(x.centerM[a]+x.halfExtentsM[a],y.centerM[a]+y.halfExtentsM[a])-
-                std::max(x.centerM[a]-x.halfExtentsM[a],y.centerM[a]-y.halfExtentsM[a])<=1e-9) overlap=false;
-        }
-        if (overlap) return false;
+        const auto& x=boxes[i];const auto& y=boxes[j];
+        if(static_box_detail::interiorsOverlap(x.centerM,x.axes,x.halfExtentsM,y.centerM,y.axes,y.halfExtentsM))return false;
     }
     std::sort(next.begin(),next.end(),[](const auto& a,const auto& b){
-        return a.position==b.position ? a.size<b.size : a.position<b.position;
+        if(a.position!=b.position)return a.position<b.position;
+        if(a.size!=b.size)return a.size<b.size;
+        return a.rotation<b.rotation;
     });
     out.swap(next);
     return true;

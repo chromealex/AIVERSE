@@ -78,7 +78,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.3d in progress: rigid oriented box preflight and reuse of existing Scene/ECS batch.",
+      "note": "H15c.3d optional rigid oriented boxes through existing static batch and Scene; no SDK runtime adoption.",
       "evidence": []
     },
     "architecture": {
@@ -88,7 +88,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Linux native focused run 47786753420, exact HEAD 49bf4c5d6e51d0d3bb30793e5564ea1061714ad9: seven static box CTests passed; not host SDK acceptance.",
+      "note": "Oriented descriptor API and two focused fixtures authored; native CI result pending.",
       "evidence": []
     },
     "skill": {
@@ -150,7 +150,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Actual isolated Python 5/5 PASS; prior native static-box CI 7/7 on 49bf4c5d. IFC/Studio integration not run.",
+      "note": "Native orientation and oriented Scene tests added alongside seven prior CTests; current execution pending.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py",
@@ -171,7 +171,9 @@
         "tests/physics/static_box_simulation.cpp",
         "tools/importers/bim/test_ifc_stair_parts.py",
         "tools/importers/bim/test_ifc_oriented_box.py",
-        "tools/importers/bim/test_oriented_box_mesh.py"
+        "tools/importers/bim/test_oriented_box_mesh.py",
+        "tests/physics/static_box_orientation.cpp",
+        "tests/physics/static_box_oriented_scene.cpp"
       ]
     },
     "handoff": {

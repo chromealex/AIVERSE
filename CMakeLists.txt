@@ -4135,6 +4135,13 @@ if(AIVERSE_ENABLE_PHYSICS)
         target_link_libraries(aiverse_static_box_simulation_test PRIVATE aiverse_engine AIVERSE::physics)
         add_test(NAME static_box_simulation COMMAND aiverse_static_box_simulation_test)
         set_tests_properties(static_box_simulation PROPERTIES LABELS "PHYSICS;BIM;ECS")
+        add_executable(aiverse_static_box_orientation_test tests/physics/static_box_orientation.cpp)
+        target_include_directories(aiverse_static_box_orientation_test PRIVATE ${PROJECT_SOURCE_DIR})
+        add_test(NAME static_box_orientation COMMAND aiverse_static_box_orientation_test)
+        add_executable(aiverse_static_box_oriented_scene_test tests/physics/static_box_oriented_scene.cpp)
+        target_link_libraries(aiverse_static_box_oriented_scene_test PRIVATE AIVERSE::physics)
+        add_test(NAME static_box_oriented_scene COMMAND aiverse_static_box_oriented_scene_test)
+        set_tests_properties(static_box_orientation static_box_oriented_scene PROPERTIES LABELS "PHYSICS;BIM;ECS")
 
 
 

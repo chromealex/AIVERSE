@@ -14,6 +14,7 @@ struct StaticBoxSceneBackend {
         d.motion=Motion::Static; d.shape=ShapeKind::Box;
         d.position={box.position[0],box.position[1],box.position[2]};
         d.size={box.size[0],box.size[1],box.size[2]};
+        d.rotation={{box.rotation[0],box.rotation[1],box.rotation[2]},box.rotation[3]};
         d.userData=ownerToken;
         return scene.create(d);
     }
