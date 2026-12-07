@@ -4,10 +4,13 @@
 // profile. Panels in the trusted shell (Studio's own and installed packages)
 // send normalised device samples and receive resolved InputFlow events.
 #include "apps/studio-native/StudioPanelInput.h"
+#include "engine/markup/MarkupFrameKey.h"
 #include "apps/editor/EditorSpeech.h"
 #include "engine/data/Json.h"
+#include <algorithm>
 #include <cstdint>
 #include <map>
+#include <iterator>
 #include <string>
 #include <optional>
 #include <tuple>
@@ -203,6 +206,7 @@ public:
         for(auto& [key,owner]:owners_){owner.input.cancel();owner.input.voiceCanceled();}
     }
     size_t size()const{return owners_.size();}
+    const StudioPanelInput::Profile& profile()const{return profile_;}
 private:
     struct Owner{StudioPanelInput input;uint64_t used=0;};
     std::map<std::tuple<View,std::string,std::string>,Owner> owners_;
@@ -224,5 +228,64 @@ private:
         it->second.used=++clock_;
         return it->second;
     }
+};
+
+// Private owner for a currently captured MARKUP surface. Reuses the ordinary
+// StudioPanelInput resolver; never admits a second physical action resolver.
+class StudioMarkupPanelInput {
+public:
+    using View=StudioPanelInputOwners::View;
+    void start(View sender,std::string lease,const StudioPanelInput::Profile& profile){
+        clear();owner_=sender;lease_=std::move(lease);setProfile(profile);
+    }
+    void clear(){
+        if(owner_)(void)input_.cancel();
+        owner_=0;lease_.clear();frame_={};needsNeutral_=true;pendingCancel_=false;
+    }
+    void retire(View sender){if(sender&&sender==owner_)clear();}
+    void setProfile(const StudioPanelInput::Profile& profile){
+        if(!input_.applyKeyboardProfile(profile))throw std::invalid_argument("Invalid MARKUP panel profile");
+        needsNeutral_=true;pendingCancel_=true;
+    }
+    Json handle(View sender,bool focused,const std::string& lease,markup::FrameKey key,const Json& p){
+        if(!owner_||sender!=owner_||lease_.empty()||lease!=lease_||!key.valid()||
+           !p["frameEpoch"].isString()||!p["serial"].isString()||
+           p.getStr("frameEpoch")!=std::to_string(key.epoch)||p.getStr("serial")!=std::to_string(key.serial))
+            throw std::runtime_error("MARKUP drawing view, lease or frame changed");
+        const auto samples=StudioPanelInputOwners::readSamples(p);
+        if(frame_!=key){
+            (void)input_.cancel();frame_=key;needsNeutral_=true;pendingCancel_=true;
+        }
+        Json result=Json::object();
+        if(!focused){
+            (void)input_.cancel();needsNeutral_=true;pendingCancel_=true;
+            result.set("drawingEvents",Json::array());
+            result.set("drawingFocused",Json::fromBool(false));
+            return result;
+        }
+        std::vector<StudioPanelInput::Event> out;
+        if(pendingCancel_){out.push_back({"dragCancel",0,0});pendingCancel_=false;}
+        std::vector<StudioPanelInput::Sample> admitted;
+        for(const auto& sample:samples){
+            if(sample.cancel){needsNeutral_=false;admitted.push_back(sample);continue;}
+            if(needsNeutral_){
+                // A remap/focus/frame transition must not synthesize a press
+                // from either a held button or a held keyboard action.
+                if(sample.buttons!=0||std::any_of(sample.keys.begin(),sample.keys.end(),[](bool held){return held;}))continue;
+                needsNeutral_=false;
+            }
+            admitted.push_back(sample);
+        }
+        auto events=input_.apply(admitted,true);
+        out.insert(out.end(),std::make_move_iterator(events.begin()),std::make_move_iterator(events.end()));
+        result.set("drawingEvents",StudioPanelInputOwners::eventsJson(out));
+        return result;
+    }
+private:
+    StudioPanelInput input_;
+    View owner_=0;
+    std::string lease_;
+    markup::FrameKey frame_{};
+    bool needsNeutral_=true,pendingCancel_=false;
 };
 }

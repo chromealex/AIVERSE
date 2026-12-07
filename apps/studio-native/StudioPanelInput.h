@@ -175,7 +175,7 @@ public:
                !std::isfinite(s.seconds)||s.seconds<0||s.seconds>1)
                 throw std::invalid_argument("Invalid panel input sample");
     }
-    std::vector<Event> apply(const std::vector<Sample>& samples){
+    std::vector<Event> apply(const std::vector<Sample>& samples,bool annotation=false){
         using namespace pfi;
         validate(samples);
         std::vector<Event> out;
@@ -206,7 +206,12 @@ public:
                 out.push_back({kind,x,y,ddx,ddy,amount,shift});
             };
             // Primary: press, drag beyond the threshold, release. A second button aborts the gesture.
-            if(primary&&!primary_){pressX_=lastX_;pressY_=lastY_;travel_=0;dragging_=false;aborted_=middle||secondary;}
+            if(primary&&!primary_){
+                pressX_=lastX_;pressY_=lastY_;travel_=0;dragging_=false;
+                aborted_=middle||secondary||(annotation&&!s.hasPointer);
+                // Drawing starts on the semantic press; tiny marks matter.
+                if(annotation&&!aborted_){dragging_=true;emit("dragStart",pressX_,pressY_);}
+            }
             if(primary&&(middle||secondary)&&!aborted_){
                 if(dragging_)emit("dragCancel",lastX_,lastY_);
                 aborted_=true;dragging_=false;
@@ -224,7 +229,7 @@ public:
             if(pan.actuated())emit("pan",lastX_,lastY_,pan.x,pan.y);
             const auto zoom=value("Zoom");
             if(zoom.actuated())emit("zoom",lastX_,lastY_,0,0,zoom.x);
-            if(s.hasPointer&&!s.buttons&&(dx!=0||dy!=0)){
+            if(!annotation&&s.hasPointer&&!s.buttons&&(dx!=0||dy!=0)){
                 if(!out.empty()&&out.back().kind=="hover")out.back()={"hover",lastX_,lastY_,0,0,0,shift};
                 else emit("hover",lastX_,lastY_);
             }

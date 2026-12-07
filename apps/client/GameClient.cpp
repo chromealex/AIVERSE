@@ -97,7 +97,7 @@ bool GameClient::bindLensColorTarget(int slot,uint64_t key) const {
     return lensCamerasActive_&&dev_&&lensCameras_->bindColorTarget(*dev_,slot,key);
 }
 #if !defined(NDEBUG)
-markup::OpaqueMetadataReadback::Ptr GameClient::takeMarkupOpaqueCapture() { return r3d_->takeMarkupOpaqueCapture(); }
+markup::OpaqueMetadataReadback::Ptr GameClient::takeMarkupOpaqueCapture() { return std::exchange(markupOpaqueCapture_,{}); }
 markup::PerfFrame GameClient::markupPerfSnapshot() const {
     markup::PerfFrame p;std::vector<markup::PerfEntry> cpu;
     for(const auto& s:r3d_->renderSections())cpu.push_back({markup::perfLabel(s.name),s.ms});
@@ -968,7 +968,7 @@ bool GameClient::hostPaused() const {
 }
 bool GameClient::hostCanStep() const {
 #if !defined(NDEBUG)
-    if(pausedPresentation_||pausedPresentationFault_||livePatchAppearanceActive_)return false;
+    if(pausedPresentation_||pausedPresentationFault_||livePatchAppearanceActive_||studioObjectAuthority_.locked())return false;
 #endif
     return hostCanControl() && hostPaused_ && screen_ == Screen::Playing && !topDownPaused();
 }
@@ -990,12 +990,15 @@ double GameClient::simulationSpeed() const {
     return hostCanControl()&&hostSpeed_>0?hostSpeed_:defaultSimSpeed;
 }
 bool GameClient::setHostSpeed(double speed) {
+#if !defined(NDEBUG)
+    if(studioObjectAuthority_.locked())return false;
+#endif
     if(!hostCanControl()||!(speed>=0.25&&speed<=100))return false;
     hostSpeed_=speed;return true;
 }
 bool GameClient::setHostPaused(bool paused) {
 #if !defined(NDEBUG)
-    if(!paused&&(pausedPresentation_||pausedPresentationFault_||livePatchAppearanceActive_))return false;
+    if(!paused&&(pausedPresentation_||pausedPresentationFault_||livePatchAppearanceActive_||studioObjectAuthority_.locked()))return false;
 #endif
     if (!hostCanControl()) return false;
     if (!paused) pendingHostSteps_ = 0;
@@ -1136,12 +1139,15 @@ bool GameClient::renderPausedPresentation(gfx::Device& dev) {
 void GameClient::frame(gfx::Device& dev, double dt) {
 #if !defined(NDEBUG)
     const bool presentationOnly=pausedPresentation_;
+    if(studioObjectAuthority_.locked()&&!presentationOnly)return;
 #else
     constexpr bool presentationOnly=false;
 #endif
 #if !defined(NDEBUG)
     const bool markupContextRequested=markupContextRequested_;
     const auto markupContextEpoch=markupContextEpoch_;
+    const auto markupOpaqueEpoch=markupContextRequested?markupContextEpoch:markupOpaqueOnlyEpoch_;
+    markupOpaqueOnlyEpoch_=0;
     markupContextRequested_=false;markupContextEpoch_=0;
     if(!presentationOnly)livePatchRelaunchStep();
 #endif
@@ -1589,8 +1595,12 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             if (!shadowsSet && !geometryShadows) { r3d_->setShadowQuality(render::ShadowQuality::Off); shadowsSet = true; }
         }
 #if !defined(NDEBUG)
-        if(markupContextRequested&&markupContextEpoch&&hostPaused()&&sim_)
-            r3d_->requestMarkupOpaqueCapture(markupContextEpoch,1,fbW(),fbH());
+        const bool markupOpaqueRequested=markupOpaqueEpoch&&hostPaused()&&sim_;
+        if(markupOpaqueRequested)r3d_->requestMarkupOpaqueCapture(markupOpaqueEpoch,1,fbW(),fbH());
+        if(markupContextRequested&&markupContextEpoch&&hostPaused()&&sim_) {
+            if(fbW()>0&&fbH()>0)
+                r3d_->requestMarkupReactiveCapture({markupContextEpoch,dev.frameSerial(),std::uint32_t(fbW()),std::uint32_t(fbH())});
+        }
 #endif
         view_->draw(*r3d_, *scene_, time_, spectator_ ? nullptr : &gs.vision[human_], gs.grid);
 #if !defined(NDEBUG)
@@ -1637,7 +1647,17 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             r3d_->lighting.fogDensity = 0;
         }
         fx_->contributeVolumes(*prisma_);
+#if !defined(NDEBUG)
+        const auto markupPostView=prisma_->viewId();
+        std::uint64_t markupPriorPostSequence=0;
+        if(markupContextRequested)
+            if(const auto* report=prisma_->effectReport(markupPostView))markupPriorPostSequence=report->sequence;
+#endif
         r3d_->render(pass, mainPost);
+#if !defined(NDEBUG)
+        // Retain the primary result before secondary views can alter renderer state.
+        if(markupOpaqueRequested)markupOpaqueCapture_=r3d_->takeMarkupOpaqueCapture();
+#endif
         view_->noteRenderedFrame(r3d_->profile().cameraModelTriangles, r3d_->profile().triangles[0], r3d_->drawCalls());
         fx_->render(r3d_->lighting,r3d_.get());
         if(presentationOnly)fx_->renderPreparedGraphPool(r3d_->lighting,r3d_.get());
@@ -1654,6 +1674,32 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             });
         r3d_->lighting.fogDensity = fogBase;
         r3d_->resolvePrisma();   // post effects (if any) under the HUD
+#if !defined(NDEBUG)
+        // Consume before any secondary camera can reset its own renderer state.
+        if(markupContextRequested)markupReactiveCoverage_=r3d_->takeMarkupReactiveCapture();
+        if(markupContextRequested&&markupContextEpoch&&hostPaused()&&sim_&&fbW()>0&&fbH()>0) {
+            const markup::FrameKey frame{markupContextEpoch,dev.frameSerial(),std::uint32_t(fbW()),std::uint32_t(fbH())};
+            const auto* report=prisma_->effectReport(markupPostView);
+            if(report&&markup::postExecutionMatches(frame,markupPostView,markupPriorPostSequence,
+                    report->viewId,report->sequence,report->frameSerial,report->outputWidth,report->outputHeight)) {
+                markup::PostExecution p;
+                p.frame=frame;p.viewId=report->viewId;p.sequence=report->sequence;
+                p.sourceWidth=std::uint32_t(report->width);p.sourceHeight=std::uint32_t(report->height);
+                p.quality=unsigned(report->quality);p.compositorPasses=unsigned(std::max(0,report->compositorPasses));
+                p.sceneReady=report->sceneReady;p.hdr=report->hdr;p.compositeEncoded=report->compositeEncoded;
+                p.toneMapping=report->toneMappingEncoded;p.manualExposure=report->manualExposureEncoded;
+                p.manualEV=report->manualExposureEV;p.graphFallback=report->shaderGraphFallback;
+                p.reactiveAccepted=report->reactiveInputAccepted;p.velocityAccepted=report->objectVelocityInputAccepted;
+                const auto count=std::min(report->effects.size(),markup::PostExecution::MaxEffects);
+                for(std::size_t i=0;i<count;++i) {
+                    const auto& e=report->effects[i];
+                    p.add({render::prismaType(e.type).id,e.authored,e.requested,e.pipelinePrepared,e.encoded,e.degraded});
+                }
+                p.truncated|=report->effects.size()>count;
+                if(p.matches(frame))markupPostExecution_=std::move(p);
+            }
+        }
+#endif
         finishHybridAo();
         g_stages.lap(5);   // render
         prisma_->clearCameraVolumes();
@@ -1674,7 +1720,14 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     overlay_.render();
     ui_.setTarget(hostColor_, hostDepth_);   // linear UI blending reopens this pass
     static const bool hideUi = [] { const char* e = std::getenv("AIVERSE_GEOMETRY_ONLY"); return e && *e && *e != '0'; }();
-    if (!hideUi || !sim_) ui_.render();
+    if (!hideUi || !sim_) {
+#if !defined(NDEBUG)
+        if(markupOpaqueEpoch&&hostPaused()&&sim_&&fbW()>0&&fbH()>0)
+            markupUiCoverage_=ui_.renderMarkupCoverage({markupOpaqueEpoch,dev.frameSerial(),std::uint32_t(fbW()),std::uint32_t(fbH())});
+        else
+#endif
+            ui_.render();
+    }
     if (!presentationOnly && cursors_.enabled() && !platform::isTouchDevice())
         cursors_.show(platform::pointerLocked() ? std::string{} : cursorState(), time_);
     dev.endPass();
