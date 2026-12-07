@@ -19,6 +19,7 @@
 #include "engine/markup/MarkupClip.h"
 #include "engine/markup/MarkupUiCoverage.h"
 #include "engine/markup/MarkupReactiveCoverage.h"
+#include "engine/markup/MarkupPostExecution.h"
 #include "engine/render/CameraPng.h"
 #include <filesystem>
 #include <fstream>
@@ -65,6 +66,7 @@ public:
 #endif
         std::function<std::optional<markup::UiCoverage>()> takeUiCoverage{};
         std::function<std::shared_ptr<markup::ReactiveCoverage>()> takeReactiveCoverage{};
+        std::function<std::optional<markup::PostExecution>()> takePostExecution{};
     };
     void bind(Authority a) {
         authority_=std::move(a);
@@ -191,6 +193,7 @@ public:
                     if(sceneContext_ && !markup::validSceneContext(*sceneContext_,key_)) sceneContext_.reset();
                     if(uiCoverage_&&!uiCoverage_->matches(key_))uiCoverage_.reset();
                     if(reactiveCoverage_&&reactiveCoverage_->frame!=key_)reactiveCoverage_.reset();
+                    if(postExecution_&&!postExecution_->matches(key_))postExecution_.reset();
                     original_=std::move(pixels);
                 } else if (std::chrono::steady_clock::now()-requested_>std::chrono::seconds(5)) {
                     leave();return false;
@@ -253,6 +256,7 @@ public:
         opaqueReadback_=authority_.takeOpaqueContext ? authority_.takeOpaqueContext() : nullptr;
         uiCoverage_=authority_.takeUiCoverage?authority_.takeUiCoverage():std::nullopt;
         reactiveCoverage_=authority_.takeReactiveCoverage?authority_.takeReactiveCoverage():nullptr;
+        postExecution_=authority_.takePostExecution?authority_.takePostExecution():std::nullopt;
         mapIndex_=authority_.mapIndex ? authority_.mapIndex() : std::nullopt;
         auto shot=std::make_shared<Shot>();shot_=shot;
         requested_=std::chrono::steady_clock::now();
@@ -270,7 +274,7 @@ public:
     }
 
      void shutdown(gfx::Device& dev) {
-        shot_.reset();gate_.runtimeReplaced();session_.invalidate();pixelOwnership_.reset();opaqueReadback_.reset();uiCoverage_.reset();reactiveCoverage_.reset();
+        shot_.reset();gate_.runtimeReplaced();session_.invalidate();pixelOwnership_.reset();opaqueReadback_.reset();uiCoverage_.reset();reactiveCoverage_.reset();postExecution_.reset();
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         patchSession_.ownerResetConfirmed();patchSessionOpen_=false;
         bridge_.disconnect();pairingCode_.fill(0);
@@ -382,7 +386,7 @@ private:
         if (focused_ && authority_.restoreInput) authority_.restoreInput();
         shot_.reset();session_.invalidate();key_={};cleanupPending_=true;
         std::vector<std::uint8_t>().swap(original_);
-        sceneContext_.reset();pixelOwnership_.reset();opaqueReadback_.reset();uiCoverage_.reset();reactiveCoverage_.reset();reproPoint_.reset();includeRepro_=false;perf_.reset();
+        sceneContext_.reset();pixelOwnership_.reset();opaqueReadback_.reset();uiCoverage_.reset();reactiveCoverage_.reset();postExecution_.reset();reproPoint_.reset();includeRepro_=false;perf_.reset();
         clipIndex_=-1;clipSelect_.reset();liveKey_={};std::vector<std::uint8_t>().swap(liveOriginal_);liveTick_.reset();
         if(clipClearPending_){clip_.clear();clipClearPending_=false;}
         redactions_.clear();redactStart_.reset();redactMode_=false;scrubTerms_.fill(0);
@@ -690,6 +694,9 @@ private:
             const auto report=reactiveCoverage_?markup::reactiveCoverageReport(a,*reactiveCoverage_):std::nullopt;
             if(report)*text+=*report;
             else *text+="\nPRISMA motion-reactive evidence unavailable for this frame.\n";
+            const auto post=postExecution_?markup::postExecutionReport(a.frame,*postExecution_):std::nullopt;
+            if(post)*text+=*post;
+            else *text+="\nPRISMA execution report unavailable for this frame.\n";
         }
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         if(text&&authority_.materialContext) {
@@ -1250,6 +1257,8 @@ private:
             "PRISMA reactive mask: available (weights, not IDs)":
             reactiveCoverage_&&reactiveCoverage_->frame==key_&&!reactiveCoverage_->done?
             "PRISMA reactive mask: pending":"PRISMA reactive mask: unavailable");
+        ImGui::TextUnformatted(postExecution_&&postExecution_->matches(key_)?
+            "PRISMA effects: frame execution report available":"PRISMA effects: frame execution report unavailable");
         if(uiCoverage_&&uiCoverage_->matches(key_)) {
             ImGui::TextUnformatted(uiCoverage_->fullFrame?"RmlUi bounds: full-frame conservative fallback":"RmlUi bounds: available (possible overlap, not IDs)");
             const auto& alpha=uiCoverage_->alphaEvidence;
@@ -1430,6 +1439,7 @@ private:
     markup::OpaqueMetadataReadback::Ptr opaqueReadback_;
     std::optional<markup::UiCoverage> uiCoverage_;
     std::shared_ptr<markup::ReactiveCoverage> reactiveCoverage_;
+    std::optional<markup::PostExecution> postExecution_;
     std::vector<std::uint8_t> original_;
     std::shared_ptr<Shot> shot_;
     std::chrono::steady_clock::time_point requested_;
