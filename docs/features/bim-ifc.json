@@ -90,7 +90,8 @@
     "tools/importers/bim/test_lift_motion_layout.py",
     "engine/buildings/BuildingLiftAuthoredCollision.h",
     "tests/building_lift_authored_collision.cpp",
-    "docs/agent-handoffs/bim-ifc-stage6e.md"
+    "docs/agent-handoffs/bim-ifc-stage6e.md",
+    "tools/importers/bim/test_lift_collision_fixture.py"
   ],
   "traits": {
     "editable": false,
@@ -101,7 +102,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.4e in progress: immutable exact local box inventory and fixed-coordinate SpatialWorld publication for imported lift geometry.",
+      "note": "H15c.4e authored collision layout and opt-in fixed-coordinate SpatialWorld publication prototype; actual host wiring pending.",
       "evidence": []
     },
     "architecture": {
@@ -173,7 +174,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Actual local Python 18/18 lift geometry/motion-layout PASS; 11 native CTests queued in run 47801715435 at implementation 04dfd2ff; no native result yet.",
+      "note": "Native fixture and Python collision-layout test authored; actual execution pending.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py",
@@ -202,7 +203,9 @@
         "tools/importers/bim/test_lift_cabin.py",
         "tools/importers/bim/test_lift_doors.py",
         "tests/building_lift_authored.cpp",
-        "tools/importers/bim/test_lift_motion_layout.py"
+        "tools/importers/bim/test_lift_motion_layout.py",
+        "tests/building_lift_authored_collision.cpp",
+        "tools/importers/bim/test_lift_collision_fixture.py"
       ]
     },
     "handoff": {

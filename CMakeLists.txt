@@ -3771,6 +3771,20 @@ if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_building_lift_authored_test tests/building_lift_authored.cpp)
     target_link_libraries(aiverse_building_lift_authored_test PRIVATE aiverse_engine)
     add_test(NAME building_lift_authored COMMAND aiverse_building_lift_authored_test)
+    if(TARGET aiverse_world)
+        find_package(Python3 COMPONENTS Interpreter QUIET)
+        if(Python3_Interpreter_FOUND)
+            add_executable(aiverse_building_lift_authored_collision_test tests/building_lift_authored_collision.cpp)
+            target_link_libraries(aiverse_building_lift_authored_collision_test PRIVATE aiverse_engine aiverse_world)
+            add_test(NAME building_lift_collision_fixture COMMAND "${Python3_EXECUTABLE}"
+                "${PROJECT_SOURCE_DIR}/tools/importers/bim/test_lift_collision_fixture.py"
+                "${PROJECT_BINARY_DIR}/lift-collision-fixture.json")
+            set_tests_properties(building_lift_collision_fixture PROPERTIES FIXTURES_SETUP authored_lift_collision)
+            add_test(NAME building_lift_authored_collision COMMAND aiverse_building_lift_authored_collision_test
+                "${PROJECT_BINARY_DIR}/lift-collision-fixture.json")
+            set_tests_properties(building_lift_authored_collision PROPERTIES FIXTURES_REQUIRED authored_lift_collision LABELS "BIM;PHYSICS")
+        endif()
+    endif()
 endif()
 # Genre-neutral native integration executable: actual Simulation, world
 # collision, native navigation and admitted generic Replica loopback.

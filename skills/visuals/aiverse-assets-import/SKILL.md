@@ -48,3 +48,5 @@ Synthetic cabin shell preview can use lift_cabin.py with the existing lift shaft
 For synthetic sliding elevator doors, use lift_doors.py with the shared cabin/shaft kernels. Require explicit leaf bounds and strokes, clear swept space, complete synthetic door inventory and served-stop identity. Static pose previews are not a native door controller, real IFC inventory or safety interlock.
 
 Synthetic authored lift motion uses lift_motion_layout.py and BuildingLiftAuthoredLayout with the existing BuildingLiftController. Millimetre local reference poses, platform bottom datum and explicit stop masks; do not create a second phase machine. Presentation binding only until the existing host/collider owner is adapted and verified.
+
+Synthetic authored lift collision uses collision_layout and BuildingLiftAuthoredCollision with the existing controller and SpatialWorld. It is an opt-in bounded staged-copy prototype; use host-reserved IDs and navigation invalidation, never duplicate generated colliders. Host fault/restore, live obstruction and actual integration remain separate.

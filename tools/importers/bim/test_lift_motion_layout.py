@@ -3,7 +3,7 @@ import lift_cabin as cabin
 import lift_doors as doors
 import lift_shaft as shaft
 import orthogonal_mesh as kernel
-from lift_motion_layout import motion_layout
+from lift_motion_layout import motion_layout, collision_layout
 from test_lift_doors import fixture
 
 
@@ -35,5 +35,20 @@ class MotionLayout(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'2..8'):self.build(d)
         d=fixture();d['synthetic']=False
         with self.assertRaises(ValueError):self.build(d)
+
+    def test_collision_layout(self):
+        d=fixture()
+        out=doors.assemble_doors(d,cabin,shaft,kernel)
+        c=collision_layout(d,doors,cabin,shaft,kernel)
+        self.assertEqual(c['motion'],self.build(d)[1])
+        self.assertEqual(len(c['boxes']),16)
+        for row in c['boxes']:
+            boxes=out['resources'][row['id']]
+            self.assertEqual(len(row['boundsMm']),len(boxes))
+            for b,source in zip(row['boundsMm'],boxes):
+                self.assertEqual([(b[i+3]-b[i])/1000 for i in range(3)],
+                                 [round(2*source['halfExtentsM'][i],9) for i in (0,2,1)])
+        d['doors'].reverse()
+        self.assertEqual(c,collision_layout(d,doors,cabin,shaft,kernel))
 
 if __name__=='__main__':unittest.main()

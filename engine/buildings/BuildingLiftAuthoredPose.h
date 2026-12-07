@@ -3,6 +3,7 @@
 // This is derived presentation data, not a second controller or collider owner.
 #include "engine/systems/BuildingCirculationRuntime.h"
 #include "engine/data/Json.h"
+#include "engine/core/Fixed.h"
 #include <array>
 #include <charconv>
 #include <set>
@@ -14,6 +15,7 @@ struct BuildingLiftAuthoredNodePose {
     std::string id;
     std::array<double,3> translationM{};
     float openFraction=0;
+    Vec3 translationFixed{}; // derived from the same rational position as presentation
 };
 struct BuildingLiftAuthoredFrame {
     std::vector<BuildingLiftAuthoredNodePose> nodes;
@@ -140,15 +142,26 @@ public:
            s.platformYmm<floors_.front()||s.platformYmm>floors_.back()||s.phase>BuildingLiftPhase::Offline)return {};
         if((s.phase==BuildingLiftPhase::Open||s.phase==BuildingLiftPhase::Opening||s.phase==BuildingLiftPhase::Closing)&&
            s.platformYmm!=floors_[s.currentFloor])return {};
-        const auto fraction=lib::systems::buildingLiftOpenFraction(s);
+        const int64_t duration=Controller::kDoorTimeMs;
+        if(s.phaseElapsedMs>duration)return {};
+        int64_t opened=0;
+        if(s.phase==BuildingLiftPhase::Open)opened=duration;
+        else if(s.phase==BuildingLiftPhase::Opening)opened=s.phaseElapsedMs;
+        else if(s.phase==BuildingLiftPhase::Closing)opened=duration-s.phaseElapsedMs;
         BuildingLiftAuthoredFrame frame;frame.revision=s.revision;frame.nodes.reserve(nodes_.size());
         for(const auto& n:nodes_){
             BuildingLiftAuthoredNodePose pose;pose.id=n.id;
             const bool moves=n.group==Group::Cabin||n.group==Group::CabinDoor;
-            pose.openFraction=(n.mask&(1u<<s.currentFloor))?fraction:0.f;
-            for(size_t i=0;i<3;++i)
-                pose.translationM[i]=(double(n.closed[i])+(moves&&i==1?double(s.platformYmm-reference_):0.)+
-                                      double(n.slide[i])*pose.openFraction)/1000.;
+            const int64_t fraction=(n.mask&(1u<<s.currentFloor))?opened:0;
+            pose.openFraction=float(fraction)/float(duration);
+            std::array<Fixed,3> fixed;
+            for(size_t i=0;i<3;++i){
+                const int64_t base=n.closed[i]+(moves&&i==1?s.platformYmm-reference_:0);
+                const int64_t numerator=base*duration+n.slide[i]*fraction;
+                pose.translationM[i]=double(numerator)/double(duration*1000);
+                fixed[i]=Fixed::fromRatio(numerator,duration*1000);
+            }
+            pose.translationFixed={fixed[0],fixed[1],fixed[2]};
             frame.nodes.push_back(std::move(pose));
         }
         return frame;

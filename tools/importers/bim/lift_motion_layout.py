@@ -54,3 +54,28 @@ def motion_layout(doc, doors, cabin, shaft, kernel):
                 platformXZMm=[mm(lo[0]-anchor[0]),mm(anchor[1]-hi[1]),mm(hi[0]-anchor[0]),mm(anchor[1]-lo[1])],
                 floors=floors,nodes=nodes)
     return meshes,layout
+
+
+def collision_layout(doc, doors, cabin, shaft, kernel):
+    """Same immutable closed pose, plus exact local Y-up axis-aligned boxes."""
+    _, motion = motion_layout(doc, doors, cabin, shaft, kernel)
+    out = doors.assemble_doors(doc, cabin, shaft, kernel)
+    rows = []
+    total = 0
+    for node in motion['nodes']:
+        key = node['id']
+        boxes = []
+        for box in out['resources'][key]:
+            if box['axes'] != shaft.IDENTITY:
+                raise ValueError('SpatialWorld lift collision requires axis-aligned boxes')
+            c,h = box['centerM'],box['halfExtentsM']
+            lo = y_up_mm([c[0]-h[0],c[1]+h[1],c[2]-h[2]])
+            hi = y_up_mm([c[0]+h[0],c[1]-h[1],c[2]+h[2]])
+            if any(a>=b for a,b in zip(lo,hi)):
+                raise ValueError('degenerate collision box')
+            boxes.append(lo+hi)
+        total += len(boxes)
+        if not boxes or total>4096:
+            raise ValueError('collision layout box budget')
+        rows.append(dict(id=key,boundsMm=boxes))
+    return dict(schema=1,format='aiverse-lift-collision-layout',synthetic=True,motion=motion,boxes=rows)

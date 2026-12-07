@@ -1,0 +1,162 @@
+#pragma once
+// Imported geometry publication into the existing SpatialWorld. No controller,
+// independent tick, ECS or alternate solver. Bounded staged-copy prototype.
+#include "engine/buildings/BuildingLiftAuthoredPose.h"
+#include "engine/world/SpatialWorld.h"
+#include <map>
+#include <optional>
+#include <set>
+#include <utility>
+
+namespace aiverse::building {
+class BuildingLiftAuthoredCollision {
+    using Controller=lib::systems::BuildingLiftController;
+    struct Lease {uint32_t id=0;uint64_t generation=0;world::Bounds bounds;};
+    using LocalBoxes=std::map<std::string,std::vector<world::Bounds>>;
+public:
+    using Ids=std::map<std::string,std::vector<uint32_t>>;
+    // The existing navigation owner supplies an invalidation callback.
+    // Called after successful publication; must not throw.
+    using Dirty=std::function<void(const world::Bounds&)>;
+    BuildingLiftAuthoredCollision()=default;
+    BuildingLiftAuthoredCollision(const BuildingLiftAuthoredCollision&)=delete;
+    BuildingLiftAuthoredCollision& operator=(const BuildingLiftAuthoredCollision&)=delete;
+    BuildingLiftAuthoredCollision(BuildingLiftAuthoredCollision&&)=delete;
+    BuildingLiftAuthoredCollision& operator=(BuildingLiftAuthoredCollision&&)=delete;
+
+    // layout and local boxes come from the SAME reviewed immutable resource.
+    // Host reserves disjoint collider IDs and must not also attach generated
+    // platform/door collision. All methods run under world-owner exclusion.
+    bool attach(world::SpatialWorld& spatial,const Json& doc,uint32_t feature,
+                const Controller& controller,const Ids& ids,const Dirty& dirty){
+        if(spatial_||faulted_||!dirty)return false;
+        auto layout=BuildingLiftAuthoredLayout::read(doc["motion"],feature);
+        if(doc["format"].str()!="aiverse-lift-collision-layout"||
+           !doc["schema"].isNumber()||doc["schema"].numberLiteral()!="1"||
+           !doc["synthetic"].boolean()||!layout)return false;
+        auto frame=layout->project(controller);
+        if(!frame)return false;
+        LocalBoxes boxes;
+        try{
+            const auto& nodes=doc["boxes"];
+            if(!nodes.isArray()||nodes.size()!=frame->nodes.size())return false;
+            size_t total=0;
+            for(const auto& row:nodes.items()){
+                auto id=row["id"].str();
+                const auto& values=row["boundsMm"];
+                if(id.empty()||id.size()>96||!values.isArray()||!values.size()||
+                   values.size()>4096-total||boxes.contains(id))return false;
+                total+=values.size();
+                auto& local=boxes[id];
+                for(const auto& value:values.items()){
+                    if(!value.isArray()||value.size()!=6)return false;
+                    std::array<Fixed,6> b;
+                    for(size_t i=0;i<6;++i)b[i]=Fixed::fromRatio(integer(value[i]),1000);
+                    world::Bounds bounds{{b[0],b[1],b[2]},{b[3],b[4],b[5]}};
+                    if(!valid(bounds))return false;
+                    local.push_back(bounds);
+                }
+            }
+        }catch(const std::invalid_argument&){return false;}
+        if(ids.size()!=boxes.size())return false;
+        std::map<uint32_t,world::Bounds> desired;
+        if(!build(*frame,boxes,ids,desired)||spatial.colliders().size()>8192||
+           desired.size()>8192-spatial.colliders().size())return false;
+        for(const auto& [id,b]:desired){(void)b;if(spatial.colliderGeneration(id))return false;}
+        // Stage privately; no reader can observe partial registration. This
+        // intentionally uses the legacy full-copy path, not a hot-path claim.
+        const auto version=spatial.mutationVersion();
+        world::SpatialWorld staged=spatial;
+        std::map<uint32_t,Lease> leases;
+        for(const auto& [id,b]:desired){
+            if(!staged.add({id,b}))return false;
+            leases.emplace(id,Lease{id,staged.colliderGeneration(id),b});
+        }
+        // Finish allocations before committing.
+        auto savedIds=ids;
+        if(!spatial.publishCopyIfCurrent(std::move(staged),version))return false;
+        spatial_=&spatial;layout_=std::move(layout);boxes_=std::move(boxes);ids_=std::move(savedIds);
+        leases_=std::move(leases);published_=std::move(frame);
+        for(const auto& [id,l]:leases_){(void)id;dirty(l.bounds);}
+        return true;
+    }
+    bool synchronize(const Controller& controller,const Dirty& dirty){
+        if(!spatial_||faulted_||!dirty)return false;
+        auto fail=[&](){faulted_=true;published_.reset();return false;};
+        auto frame=layout_->project(controller);
+        std::map<uint32_t,world::Bounds> desired;
+        if(!frame||!build(*frame,boxes_,ids_,desired)||desired.size()!=leases_.size()||
+           (published_&&frame->revision<published_->revision))return fail();
+        std::vector<uint32_t> changed;
+        for(const auto& [id,l]:leases_){
+            auto it=spatial_->colliders().find(id);
+            if(it==spatial_->colliders().end()||it->second.generation!=l.generation||
+               !same(it->second.bounds,l.bounds)||!desired.contains(id))return fail();
+            if(!same(l.bounds,desired.at(id)))changed.push_back(id);
+        }
+        if(changed.empty()){published_=std::move(frame);return true;}
+        if(spatial_->colliders().size()>8192)return fail();
+        const auto version=spatial_->mutationVersion();
+        world::SpatialWorld staged=*spatial_;
+        auto next=leases_;
+        for(auto id:changed){
+            if(!staged.removeIfGeneration(id,next.at(id).generation)||!staged.add({id,desired.at(id)}))return fail();
+            next.at(id)={id,staged.colliderGeneration(id),desired.at(id)};
+        }
+        if(!spatial_->publishCopyIfCurrent(std::move(staged),version))return fail();
+        for(auto id:changed){dirty(leases_.at(id).bounds);dirty(next.at(id).bounds);}
+        leases_=std::move(next);published_=std::move(frame);
+        return true;
+    }
+    // Explicit teardown before SpatialWorld destruction or restore. Never
+    // erase a reused foreign collider ID. Returns false on ownership loss.
+    bool detach(const Dirty& dirty){
+        if(!spatial_||!dirty)return false;
+        bool ok=true;
+        for(const auto& [id,l]:leases_){
+            if(spatial_->removeIfGeneration(id,l.generation))dirty(l.bounds);
+            else ok=false;
+        }
+        spatial_=nullptr;layout_.reset();boxes_.clear();ids_.clear();leases_.clear();published_.reset();faulted_=false;
+        return ok;
+    }
+    bool faulted()const{return faulted_;}
+    const std::optional<BuildingLiftAuthoredFrame>& published()const{return published_;}
+private:
+    static int64_t integer(const Json& j){
+        if(!j.isNumber())throw std::invalid_argument("expected millimetre integer");
+        const auto& s=j.numberLiteral();int64_t x=0;
+        const auto r=std::from_chars(s.data(),s.data()+s.size(),x);
+        if(r.ec!=std::errc{}||r.ptr!=s.data()+s.size()||x<-100000000||x>100000000)
+            throw std::invalid_argument("millimetre limit");
+        return x;
+    }
+    static bool valid(const world::Bounds& b){
+        return b.min.x<b.max.x&&b.min.y<b.max.y&&b.min.z<b.max.z;
+    }
+    static bool same(const world::Bounds& a,const world::Bounds& b){
+        return a.min.x==b.min.x&&a.min.y==b.min.y&&a.min.z==b.min.z&&
+               a.max.x==b.max.x&&a.max.y==b.max.y&&a.max.z==b.max.z;
+    }
+    static bool build(const BuildingLiftAuthoredFrame& frame,const LocalBoxes& boxes,const Ids& ids,
+                      std::map<uint32_t,world::Bounds>& out){
+        for(const auto& n:frame.nodes){
+            const auto b=boxes.find(n.id);const auto i=ids.find(n.id);
+            if(b==boxes.end()||i==ids.end()||b->second.size()!=i->second.size())return false;
+            for(size_t k=0;k<b->second.size();++k){
+                const auto& local=b->second[k];const auto id=i->second[k];
+                world::Bounds placed{local.min+n.translationFixed,local.max+n.translationFixed};
+                if(!id||!valid(placed)||!out.emplace(id,placed).second)return false;
+            }
+        }
+        return true;
+    }
+    world::SpatialWorld* spatial_=nullptr;
+    std::optional<BuildingLiftAuthoredLayout> layout_;
+    LocalBoxes boxes_;
+    Ids ids_;
+    std::map<uint32_t,Lease> leases_;
+    std::optional<BuildingLiftAuthoredFrame> published_;
+    bool faulted_=false;
+};
+} // namespace aiverse::building
