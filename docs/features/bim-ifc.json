@@ -31,7 +31,9 @@
     "docs/agent-handoffs/bim-ifc-stage4d.md",
     "tools/importers/bim/orthogonal_mesh.py",
     "tools/importers/bim/test_orthogonal_mesh.py",
-    "docs/agent-handoffs/bim-ifc-stage4e.md"
+    "docs/agent-handoffs/bim-ifc-stage4e.md",
+    "tools/importers/bim/test_orthogonal_collision.py",
+    "docs/agent-handoffs/bim-ifc-stage4f.md"
   ],
   "traits": {
     "editable": false,
@@ -42,7 +44,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.2e deterministic offline orthogonal slab/stair mesh kernel; no automatic export.",
+      "note": "H15c.2f offline static box descriptors reuse the exact mesh grid; runtime and export gates unchanged.",
       "evidence": []
     },
     "architecture": {
@@ -114,7 +116,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "H15c.2e isolated Python 4/4 PASS on exact source, topology, winding, normals, UV arity, volume, hole coverage and deterministic ordering.",
+      "note": "H15c.2f isolated Python 4/4 PASS: volume, disjoint interiors, 2000 seeded coverage probes, deterministic ordering, rejection and budgets.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py",
@@ -124,7 +126,8 @@
         "tools/importers/bim/test_ifc_stair_geometry.py",
         "tools/importers/bim/test_ifc_slab_openings.py",
         "tools/importers/bim/test_ifc_stair_voids.py",
-        "tools/importers/bim/test_orthogonal_mesh.py"
+        "tools/importers/bim/test_orthogonal_mesh.py",
+        "tools/importers/bim/test_orthogonal_collision.py"
       ]
     },
     "handoff": {
@@ -138,7 +141,8 @@
         "docs/agent-handoffs/bim-ifc-stage4b.md",
         "docs/agent-handoffs/bim-ifc-stage4c.md",
         "docs/agent-handoffs/bim-ifc-stage4d.md",
-        "docs/agent-handoffs/bim-ifc-stage4e.md"
+        "docs/agent-handoffs/bim-ifc-stage4e.md",
+        "docs/agent-handoffs/bim-ifc-stage4f.md"
       ]
     },
     "documentation": {

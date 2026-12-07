@@ -59,7 +59,7 @@ def _surface(us, vs, ws, axes, filled, material):
     return dict(originM=origin,positionsM=vertices,triangles=triangles,faceNormals=normals,cornerUvM=uv,materialSlots=materials)
 
 
-def slab_mesh(slab, openings, *, complete=False):
+def _slab_grid(slab, openings, *, complete=False):
     """Only a caller-declared complete rectangular slab/void set; not IFC certification."""
     if complete is not True or not _vector(slab,6) or len(openings)>128:
         raise ValueError('complete bounded slab inventory required')
@@ -78,10 +78,10 @@ def slab_mesh(slab, openings, *, complete=False):
         raise ValueError('slab grid budget')
     filled = {(i,j) for i in range(len(us)-1) for j in range(len(vs)-1)
               if not any(o[0]<=us[i] and us[i+1]<=o[2] and o[1]<=vs[j] and vs[j+1]<=o[3] for o in openings)}
-    return _surface(us,vs,[z0,z1],(0,1,2),filled,'slab')
+    return us,vs,[z0,z1],(0,1,2),filled
 
 
-def stair_mesh(profile, extrusion):
+def _stair_grid(profile, extrusion):
     """Exact orthogonal, monotone stepped profile; reject rather than snap noisy input."""
     if not 4<=len(profile)<=514 or not all(_vector(p,3) for p in profile) or not _vector(extrusion,3):
         raise ValueError('invalid stair profile')
@@ -109,4 +109,68 @@ def stair_mesh(profile, extrusion):
     if ascending is None:
         raise ValueError('unsupported stepped ring')
     filled = {(i,j) for i in range(n) for j in range(i+1 if ascending else n-i)}
-    return _surface(us,vs,sorted((c,c+extrusion[cross])),(axis,2,cross),filled,'stair')
+    return us,vs,sorted((c,c+extrusion[cross])),(axis,2,cross),filled
+
+
+MAX_BOXES = 4096
+
+
+def _compound(us, vs, ws, axes, filled):
+    """Partition occupied cells into disjoint rectangular runs, in local metres."""
+    if not filled or (len(us)-1)*(len(vs)-1)>MAX_CELLS:
+        raise ValueError('collider grid budget or empty solid')
+    origin = [0.,0.,0.]
+    for a,cuts in zip(axes,(us,vs,ws)):
+        origin[a] = cuts[0]
+        if not math.isfinite(cuts[-1]-cuts[0]):
+            raise ValueError('nonfinite collider extent')
+    # Merge identical contiguous runs along the first grid axis. No expansion,
+    # no overlap of interiors, no dependence on hash-set iteration order.
+    boxes,active = [],{}
+    def finish(i0,i1,j0,j1):
+        if len(boxes)>=MAX_BOXES:
+            raise ValueError('compound collider box budget')
+        low,high = [0.,0.,0.],[0.,0.,0.]
+        for a,cuts,k,l in zip(axes,(us,vs,ws),(i0,j0,0),(i1,j1,1)):
+            low[a],high[a] = cuts[k]-origin[a],cuts[l]-origin[a]
+        if any(not math.isfinite(b-a) or b-a<=EPS for a,b in zip(low,high)):
+            raise ValueError('invalid collider box extent')
+        boxes.append({'minM':low,'maxM':high})
+    for i in range(len(us)):
+        runs = []
+        if i<len(us)-1:
+            j=0
+            while j<len(vs)-1:
+                if (i,j) not in filled:
+                    j+=1
+                    continue
+                start=j
+                while j<len(vs)-1 and (i,j) in filled:
+                    j+=1
+                runs.append((start,j))
+        current=set(runs)
+        for run in sorted(set(active)-current):
+            finish(active.pop(run),i,*run)
+        for run in runs:
+            active.setdefault(run,i)
+    boxes.sort(key=lambda b:(b['minM'],b['maxM']))
+    return {'schema':1,'kind':'static-box-compound','units':'m','axis':'Z-up',
+            'originM':origin,'boxes':boxes}
+
+
+def slab_mesh(slab, openings, *, complete=False):
+    return _surface(*_slab_grid(slab,openings,complete=complete),'slab')
+
+
+def stair_mesh(profile, extrusion):
+    return _surface(*_stair_grid(profile,extrusion),'stair')
+
+
+def slab_colliders(slab, openings, *, complete=False):
+    """Offline descriptor only; complete inventory must be independently established."""
+    return _compound(*_slab_grid(slab,openings,complete=complete))
+
+
+def stair_colliders(profile, extrusion):
+    """Offline descriptor only; no physics-world registration or contact policy."""
+    return _compound(*_stair_grid(profile,extrusion))
