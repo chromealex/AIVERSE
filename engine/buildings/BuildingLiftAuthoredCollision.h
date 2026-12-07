@@ -302,12 +302,20 @@ private:
                            const std::vector<uint32_t>& changed,
                            const std::vector<world::BoxUpdate>& riders)const{
         std::map<uint32_t,world::Bounds> riderTargets;
+        std::map<uint32_t,uint64_t> groups;
+        std::map<uint64_t,Vec3> groupDelta;
         for(const auto& r:riders){
             const auto& old=spatial_->colliders().at(r.id).bounds;
             const auto d=r.bounds.min-old.min;
             const auto e=r.bounds.max-old.max;
             if(d.x!=e.x||d.y!=e.y||d.z!=e.z||d.x!=Fixed::fromInt(0)||d.z!=Fixed::fromInt(0))
                 return MotionCheck::OwnershipFault;
+            if(r.rigidGroup){
+                const auto [it,inserted]=groupDelta.emplace(r.rigidGroup,d);
+                if(!inserted&&(it->second.x!=d.x||it->second.y!=d.y||it->second.z!=d.z))
+                    return MotionCheck::OwnershipFault;
+            }
+            groups.emplace(r.id,r.rigidGroup);
             riderTargets.emplace(r.id,r.bounds);
         }
         // External static geometry; moving riders are checked separately in
@@ -327,6 +335,7 @@ private:
                     return MotionCheck::Obstructed;
             for(const auto& [other,end]:riderTargets){
                 if(other<=id)continue;
+                if(groups.at(id)&&groups.at(id)==groups.at(other))continue;
                 if(relativeBlocked(old,target,spatial_->colliders().at(other).bounds,end))
                     return MotionCheck::Obstructed;
             }
