@@ -122,13 +122,13 @@ struct GpuSelectionSubmission {
     uint64_t frameSerial = 0;
     size_t submission = 0;
     bool temporalApplied = false;
-    bool spatialPrefilterApplied = false; // diagnostic encode receipt; mask may fail open
     // GPU-written temporal mask for this submission; diagnostics only.
     // Only readable asynchronously AFTER a completed GPU frame.
     gfx::BufferHandle temporalState;
     // Dedicated scratch of an explicit complete caster dispatch only.
     // One exclusive prefix end per selected range, plus a zero start.
     gfx::BufferHandle casterOffsets;
+    bool spatialPrefilterApplied = false; // diagnostic encode receipt; mask may fail open
     bool valid() const {
         return ranges.valid() && counters.valid() && capacity != 0 &&
                frameSerial != 0;
