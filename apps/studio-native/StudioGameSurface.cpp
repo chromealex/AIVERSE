@@ -190,7 +190,7 @@ bool StudioGameSurface::captureNextFrame(gfx::Device::CaptureFn callback) {
 void StudioGameSurface::discardMarkupCapture() noexcept {
     // Stop/restart is a runtime replacement; never resume a new authority.
     markupGate_.runtimeReplaced();markupEpoch_=markupTick_=0;
-    markupReadback_.reset();markupFrame_.reset();markupDeadline_={};
+    markupReadback_.reset();markupFrame_.reset();markupDeadline_={};markupLeaseDeadline_={};
 }
 bool StudioGameSurface::beginMarkupCapture() {
     if(markupActive())return false;
@@ -221,6 +221,14 @@ bool StudioGameSurface::beginMarkupCapture() {
     }
     host_->suspendInput();
     markupDeadline_=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+    ++markupLeaseSerial_;
+    markupLeaseDeadline_=std::chrono::steady_clock::now()+std::chrono::seconds(15);
+    return true;
+}
+bool StudioGameSurface::renewMarkupLease(const std::string& lease) {
+    pollMarkupCapture();
+    if(lease.empty()||lease!=markupLease())return false;
+    markupLeaseDeadline_=std::chrono::steady_clock::now()+std::chrono::seconds(15);
     return true;
 }
 bool StudioGameSurface::endMarkupCapture() {
@@ -244,6 +252,11 @@ void StudioGameSurface::pollMarkupCapture() {
     if(!markupActive())return;
     using P=markup::PauseGate::Phase;
     if(markupGate_.phase()==P::AwaitResume)return; // explicit end retry, not automatic resume loop
+    if(markupLeaseDeadline_!=std::chrono::steady_clock::time_point{}&&
+       std::chrono::steady_clock::now()>=markupLeaseDeadline_) {
+        markupCaptureError_="MARKUP panel lease expired.";
+        (void)endMarkupCapture();return;
+    }
     const auto* sim=liveSimulation();
     if(markupEpoch_!=runtimeEpoch_||!sim||!host_->canDebug()||!host_->paused()||sim->tick()!=markupTick_) {
         markupCaptureError_="Runtime or paused tick changed; MARKUP capture cancelled.";
