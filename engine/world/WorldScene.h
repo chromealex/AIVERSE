@@ -78,10 +78,15 @@ public:
     bool appendSunVsmResidentBounds(render::SunVsmEnvelopeBuilder&,Cell origin,int originCellSize,
         gfx::Device&,const render::wind::SceneWind&)const;
     bool sunVsmForestLandscapeReady()const;
-    // Explicit host-certified Horizon-only world route. Near Forest remains
-    // disallowed until a joint ownership certificate is available.
+    // Explicit host-certified Horizon-only world route. Near Forest uses
+    // the separate joint preparation below, never implicit admission.
     bool appendSunVsmHorizonBounds(render::SunVsmEnvelopeBuilder&,Cell,int,
         const render::Renderer3D&,gfx::Device&,const terraweave::HorizonVsmCoverage&,uint64_t representedId)const;
+    // Host attests exact disjoint near/far authored membership for this
+    // publication. Both owners prepare before either is submitted.
+    bool appendSunVsmForestHorizonBounds(render::SunVsmEnvelopeBuilder&,Cell,int,
+        const render::Renderer3D&,gfx::Device&,const terraweave::HorizonVsmCoverage&,
+        uint64_t representedId,uint64_t forestGeneration)const;
     // Captures authored chunk ModelDraws and optionally actual embedded
     // building shell/aperture/lift ModelDraws. Other providers still need
     // separate host certification. Do not collect an opted-in owner twice.

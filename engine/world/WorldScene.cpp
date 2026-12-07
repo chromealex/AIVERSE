@@ -1036,6 +1036,27 @@ bool WorldScene::appendSunVsmHorizonBounds(render::SunVsmEnvelopeBuilder& envelo
     return true;
 }
 
+bool WorldScene::appendSunVsmForestHorizonBounds(render::SunVsmEnvelopeBuilder& envelope,
+        Cell origin,int size,const render::Renderer3D& renderer,gfx::Device& device,
+        const terraweave::HorizonVsmCoverage& catalog,uint64_t representedId,
+        uint64_t forestGeneration)const{
+    sunVsmForestPreparation_.reset();sunVsmHorizonPreparation_={};sunVsmHorizonWorldRevision_=0;
+    if(!terraForest_||!terraHorizon_||sunVsmPartialWorld_||size<=0||size>4096||origin.y!=0||
+       !catalog.complete||!catalog.disjointNearForest||!forestGeneration||
+       !sunVsmForestLandscapeReady()||forestGeneration!=terraForest_->generationRevision()||
+       !appendSunVsmRigidBounds(envelope,origin,size,true,nullptr,true))return envelope.reject();
+    const int64_t factor=int64_t(size)*100;
+    const terraweave::ForestRenderOriginCm local{int64_t(origin.x)*factor,0,int64_t(origin.z)*factor};
+    if(!terraForest_->appendSunVsmFiniteBounds(envelope,device,renderer.sceneWind(),local,
+            *terraForest_->settings().sunVsmMaxLocalWind))return envelope.reject();
+    if(!terraHorizon_->prepareSunVsmCoverage(envelope,renderer,device,catalog,representedId,
+            local,sunVsmHorizonPreparation_))return envelope.reject();
+    sunVsmForestPreparation_=SunVsmForestPreparation{&device,origin,size,
+        lumaAuthoredGeometryRevision_,terraForest_->lumaPresentationRevision()};
+    sunVsmHorizonWorldRevision_=lumaAuthoredGeometryRevision_;
+    return true;
+}
+
 bool WorldScene::appendSunVsmRigidBounds(render::SunVsmEnvelopeBuilder& envelope,Cell origin,int size,
         bool allowFiniteForest,render::Renderer3D* exclusions,bool allowHorizon)const{
     // Reuse all-resident proof or the explicitly verified finite catalog.
@@ -1177,8 +1198,15 @@ void WorldScene::drawImpl(render::Renderer3D& renderer,Cell origin,int size,
                 forestPreparation->authoredRevision==lumaAuthoredGeometryRevision_&&
                 forestPreparation->forestRevision==terraForest_->lumaPresentationRevision()&&
                 renderer.modelPacketDeviceMatches(*forestPreparation->device)&&
-                sunVsmForestLandscapeReady()&&appendSunVsmRigidBounds(proof,origin,size,true,&renderer);
-            if(!forestVsm)renderer.rejectSunVsmCasterSource();
+                sunVsmForestLandscapeReady();
+            if(terraHorizon_){
+                horizonVsm=forestVsm&&!sunVsmPartialWorld_&&horizonPreparation.owner==terraHorizon_.get()&&
+                    horizonPreparation.device==forestPreparation->device&&horizonRevision==lumaAuthoredGeometryRevision_&&
+                    terraHorizon_->ready();
+                forestVsm=forestVsm&&horizonVsm;
+            }
+            forestVsm=forestVsm&&appendSunVsmRigidBounds(proof,origin,size,true,&renderer,horizonVsm);
+            if(!forestVsm){horizonVsm=false;renderer.rejectSunVsmCasterSource();}
         }else if(terraHorizon_){
             horizonVsm=!roster&&size>0&&size<=4096&&origin.y==0&&horizonPreparation.owner==terraHorizon_.get()&&
                 horizonPreparation.device&&horizonRevision==lumaAuthoredGeometryRevision_&&terraHorizon_->ready()&&
