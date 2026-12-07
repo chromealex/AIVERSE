@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory() as tmp:
     src, dest = root / "source", root / "fixture"
     (src / "maps").mkdir(parents=True)
     manifest = '// project comment\n{"name":"http://example.test/a", "maps":[{"file":"maps/grid.json",},],}'
-    map_text = '// map comment\n{"players":[{"controller":"computer","resources":123456789.123456789,},{"team":2,},],"units":[],"script":"a//b",}'
+    map_text = '// map comment\n{"players":[{"controller":"computer","resources":123456789.123456789,},{"team":2,},],"units":[],"script":"a//b","unicode":"\\u0041\\u00e9\\u4e2d",}'
     (src / "game.json").write_text(manifest, encoding="utf-8")
     (src / "maps/grid.json").write_text(map_text, encoding="utf-8")
     (src / "rules.json").write_text('// unchanged rules\n{}', encoding="utf-8")
@@ -24,6 +24,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "123456789.123456789" in raw
     data = json.loads(raw)
     assert data["script"] == "a//b" and data["players"][1]["team"] == 2
+    assert data["unicode"] == "Aé中"
     assert all(p["controller"] == "human" for p in data["players"])
     assert (dest / "maps/grid.json").read_text() == map_text
     assert (src / "game.json").read_text() == manifest

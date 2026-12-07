@@ -13,6 +13,12 @@ BUILD="$ROOT/build-xcode"
 exec > >(tee -a "$ROOT/acceptance.log") 2>&1
 git rev-parse HEAD
 INDEX=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["maps"])-1)' "$ROOT/fixture/game.json")
+# Match Xcode's narrowing diagnostic in the fast native fixture preflight.
+# Catch parser/fixture regressions before running the larger build.
+c++ -std=c++20 -Wall -Wextra -Werror -Wshorten-64-to-32 -I. \
+    tools/gamecore_human_fixture.cpp engine/data/Json.cpp engine/core/Fixed.cpp \
+    -o "$ROOT/fixture-tool"
+python3 tests/build/gamecore_human_fixture_test.py "$ROOT/fixture-tool"
 JOBS="${AIVERSE_BUILD_JOBS:-16}"
 MODULES=(PROGRESSION ACTOR_SYSTEMS VOXEL_SYSTEMS DIRECT_CONTROL RAID DRIVING USER_SCRIPTS COMPUTER_PLAYER)
 FULL=()
