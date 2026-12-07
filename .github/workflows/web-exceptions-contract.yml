@@ -3,6 +3,10 @@ on:
   pull_request:
     paths:
       - 'platform/cmake/WebExceptions.cmake'
+      - 'platform/cmake/AiverseLua.cmake'
+      - 'third_party/lua/**'
+      - 'engine/data/Json.cpp'
+      - 'engine/data/Json.h'
       - 'tools/aiversebuild/WebExceptions.h'
       - 'tools/aiversebuild/main.cpp'
       - 'CMakeLists.txt'
@@ -22,7 +26,7 @@ jobs:
           "$RUNNER_TEMP/settings"
       - uses: mymindstorm/setup-emsdk@v14
         with: { version: 3.1.74 }
-      - name: Validate exception and longjmp ABI in actual WASM
+      - name: Validate exception, JSON parser and engine Lua recovery ABI in actual WASM
         run: |
           set -eu
           for mode in off wasm off; do
