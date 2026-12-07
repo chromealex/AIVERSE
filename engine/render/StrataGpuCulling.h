@@ -297,7 +297,7 @@ private:
     std::array<std::vector<Buffers>, kFramesInFlight> slots_{};
     std::array<uint64_t, kFramesInFlight> epochs_{};
     std::array<size_t, kFramesInFlight> cursors_{};
-    gfx::ComputeHandle pipeline_{},casterVulkanPipeline_{},spatialPipeline_{};
+    gfx::ComputeHandle pipeline_{},casterVulkanPipeline_{},spatialPipeline_{},spatialVerifiedPipeline_{};
     StrataSpatialPrefilter spatialPrefilter_;
     gfx::ComputeHandle indirectClearPipeline_{};
     gfx::ComputeHandle indirectSafetyPipeline_{};
