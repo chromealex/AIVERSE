@@ -1,6 +1,7 @@
 #pragma once
 #include "StrataGpuCulling.h"
 #include "engine/spatial/LegacyClipEnvelope.h"
+#include "engine/spatial/MortonSnapshotDelta.h"
 #include <cstring>
 #include <set>
 #include <utility>
@@ -101,6 +102,22 @@ inline bool matchesSpatialSnapshot(const PreparedSpatialSnapshot& packet,
             std::memcmp(a.objectToWorld,b.objectToWorld,sizeof(a.objectToWorld))!=0) return false;
     }
     return true;
+}
+
+// Prepare an acceleration delta for one storage slot. The external source
+// epoch must distinguish staged source lifetimes, geometry replacement and
+// coordinate frames. This does not publish state or upload any data.
+inline bool proposeSpatialSnapshotDelta(const PreparedSpatialSnapshot& packet,
+    const spatial::MortonDeltaState& accepted,uint64_t scene,uint64_t storage,
+    uint64_t sourceEpoch,spatial::MortonDeltaProposal& out) {
+    if (!packet.metadata.valid() || !packet.frameSerial ||
+        packet.instances.size()!=packet.bounds.size()) return false;
+    std::vector<spatial::MortonOrdinalIdentity> identities;
+    identities.reserve(packet.instances.size());
+    for (const auto& instance:packet.instances)
+        identities.push_back({instance.instanceToken,instance.primitiveIndex});
+    return spatial::proposeMortonDelta(accepted,scene,storage,sourceEpoch,
+        identities,packet.bounds,out);
 }
 
 } // namespace aiverse::render::strata
