@@ -7390,6 +7390,15 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(markup_studio_capture PROPERTIES LABELS "MARKUP;EDITOR")
 endif()
 
+# MARKUP same-pause frame refresh lifecycle (portable).
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_markup_refresh_tests tests/markup/markup_refresh.cpp)
+    target_include_directories(aiverse_markup_refresh_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_markup_refresh_tests PRIVATE cxx_std_20)
+    add_test(NAME markup_refresh COMMAND aiverse_markup_refresh_tests)
+    set_tests_properties(markup_refresh PROPERTIES LABELS "MARKUP;EDITOR")
+endif()
+
 # MARKUP Scene document/camera capture identity (portable).
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_markup_scene_capture_tests tests/markup/markup_scene_capture.cpp)

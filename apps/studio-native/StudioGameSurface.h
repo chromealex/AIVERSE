@@ -67,6 +67,8 @@ public:
     // Native editor-owner API. A future annotation host must call end on
     // close; the pause remains owned until then, not merely until readback.
     bool beginMarkupCapture();
+    bool refreshMarkupCapture(const std::string& serial,const std::string& tick);
+    bool markupRefreshAvailable() const;
     bool endMarkupCapture();
     void pollMarkupCapture();
     bool markupActive() const noexcept {return markupGate_.blocksGameplayInput();}
@@ -125,6 +127,7 @@ private:
     std::uint64_t markupEpoch_=0,markupTick_=0;
     std::chrono::steady_clock::time_point markupDeadline_{},markupLeaseDeadline_{};
     std::uint64_t markupLeaseSerial_=0;
+    bool markupVerifiedRefresh_=false;
     std::shared_ptr<StudioMarkupReadback> markupReadback_;
     std::optional<StudioMarkupFrame> markupFrame_;
 #if !defined(NDEBUG)

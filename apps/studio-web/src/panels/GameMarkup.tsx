@@ -45,27 +45,32 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
   const clearDraft=()=>{setFieldIndex('');setProposed('');setObjectDraft(null);};
   const [error,setError]=useState(''),[message,setMessage]=useState(''),[working,setWorking]=useState(false);
   const drag=useRef<{pointer:number;stroke:DraftStroke}|null>(null);
-  const live=useRef(false),work=useRef(false);
+  const live=useRef(false),work=useRef(false),captureGeneration=useRef(0);
+  const [refreshAvailable,setRefreshAvailable]=useState(false);
   const callbacks=useRef({onReady,onClosed,onError});callbacks.current={onReady,onClosed,onError};
   const id=useId(),arrowId='markup-arrow-'+id.replace(/[^a-zA-Z0-9_-]/g,'');
   useEffect(()=>{
     live.current=true;
-    let stopped=false,inFlight=false,loaded=false;
+    let stopped=false,inFlight=false,loadedSerial:string|null=null;
     const poll=async()=>{
-      if(stopped||inFlight)return;
+      if(stopped||inFlight||work.current)return;
+      const generation=captureGeneration.current;
       inFlight=true;
       try{
         const result=await invoke(method,{...scope,action:'status'});
-        if(stopped)return;
+        if(stopped||generation!==captureGeneration.current)return;
+        setRefreshAvailable(surface==='game'&&result.refreshAvailable===true);
         if(!result.active){if(result.error)callbacks.current.onError(result.error);callbacks.current.onClosed();return;}
         if(result.error)callbacks.current.onError(result.error);
-        if(!result.ready&&loaded){loaded=false;setFrame(null);setPreview(null);setInspection(null);clearDraft();callbacks.current.onReady(false);}
-        if(result.ready&&!loaded){
+        if(!result.ready&&loadedSerial!==null){loadedSerial=null;setFrame(null);setPreview(null);setInspection(null);clearDraft();callbacks.current.onReady(false);}
+        if(result.ready&&result.serial!==loadedSerial){
           const value=frameFrom(await invoke(method,{...scope,action:'frame'}),surface);
-          if(stopped)return;
-          loaded=true;setFrame(value);callbacks.current.onReady(true);
+          if(stopped||generation!==captureGeneration.current)return;
+          if(value.serial!==result.serial)throw Error('Native frame changed during readback');
+          if(loadedSerial!==null){setStrokes([]);setRedactions([]);setPreview(null);setInspection(null);clearDraft();}
+          loadedSerial=value.serial;setFrame(value);callbacks.current.onReady(true);
         }
-      }catch(e){if(!stopped)callbacks.current.onError(String(e));}
+      }catch(e){if(!stopped&&generation===captureGeneration.current)callbacks.current.onError(String(e));}
       finally{inFlight=false;}
     };
     void poll();const timer=window.setInterval(()=>void poll(),600);
@@ -148,6 +153,21 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
     }catch(e){if(live.current)setError(String(e));}
     finally{work.current=false;if(live.current)setWorking(false);}
   };
+  const refresh=async()=>{
+    if(surface!=='game'||!frame?.tick||!refreshAvailable||work.current||drag.current)return;
+    ++captureGeneration.current;
+    work.current=true;setWorking(true);setError('');
+    try{
+      const result=await invoke('studio.gameMarkup',{...scope,action:'refresh',serial:frame.serial,tick:frame.tick});
+      if(!result.active||result.ready)throw Error('Native refresh was not admitted');
+      if(live.current){
+        // Pixel annotations and redactions never transfer to a different frame.
+        invalidate();setStrokes([]);setRedactions([]);setActive(null);setComment('');setFrame(null);
+        setRefreshAvailable(false);callbacks.current.onReady(false);
+      }
+    }catch(e){if(live.current)setError(String(e));}
+    finally{work.current=false;if(live.current)setWorking(false);}
+  };
   if(!frame)return null;
   return <section className="game-markup" data-native-overlay role="region" aria-label={surface==='scene'?'Scene frame markup':'Game frame markup'}>
     <div className="game-markup__toolbar au-row">
@@ -157,6 +177,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
           disabled={working||!!active} onClick={()=>setTool(t)}>{t==='redact'?'Redact':t[0].toUpperCase()+t.slice(1)}</StudioButton>)}
       <StudioButton size="sm" disabled={working||!!active||!strokes.length} onClick={()=>{invalidate();setStrokes(v=>v.slice(0,-1));}}>Undo mark</StudioButton>
       <StudioButton size="sm" disabled={working||!!active||!redactions.length} onClick={()=>{invalidate();setRedactions(v=>v.slice(0,-1));}}>Undo redaction</StudioButton>
+      {surface==='game'&&<StudioButton size="sm" disabled={working||!!active||!refreshAvailable} onClick={()=>void refresh()}>Refresh frame (clears marks)</StudioButton>}
       <StudioButton size="sm" disabled={working} onClick={onClose}>Close</StudioButton>
     </div>
     <div className="game-markup__image">

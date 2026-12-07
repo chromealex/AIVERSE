@@ -274,7 +274,7 @@ export interface StudioMarkupObjectDraft {state:'draft_only';target:string;paylo
 export interface StudioMarkupResult {
   active:boolean;ready:boolean;error?:string;lease?:string;epoch?:string;serial?:string;tick?:string;revision?:string;
   width?:number;height?:number;image?:string;previewId?:string;text?:string;message?:string;
-  inspectCandidates?:string[];inspection?:string;livePatchFields?:StudioMarkupObjectField[];objectDraft?:StudioMarkupObjectDraft;
+  inspectCandidates?:string[];inspection?:string;livePatchFields?:StudioMarkupObjectField[];objectDraft?:StudioMarkupObjectDraft;refreshAvailable?:boolean;
 }
 export interface StudioGameState { playerHistory?: { assetResidency?: StudioAssetResidency | null; geometryPool?: { allocatedBytes: number; occupiedBytes: number; pages: number; models: number }; epoch: string; tickRate?: number; units?: number; projectiles?: number; resourceNames?: Record<string,string>; samples: StudioPlayerSample[] }; geometrySource?:"Scene"; geometry?:StaticGeometryReport|null; roleLabel?:string; simulationSpeed?:number; selectedLiveRef?:string; selectedLiveRefs?:string[]; selectedLiveNames?:Record<string,string>; scriptErrors?: StudioScriptMessage[]; device:StudioGameDevice; epoch?:string;canReviewPlayChanges?:boolean;runtimeDebugEdited?:boolean; markupActive?:boolean; paused: boolean; canControl: boolean; canStep: boolean; active: boolean; loading: boolean; progress: number; inMatch: boolean; tick: number; error: string }
 export interface RuntimeAnimationRow {
@@ -711,7 +711,8 @@ export interface StudioParams {
     | (StudioMarkupScope & {action:'preview';draft:StudioMarkupDraft})
     | (StudioMarkupScope & {action:'copyText'|'copyImage';previewId:string})
     | (StudioMarkupScope & {action:'inspect';previewId:string;ref:string})
-    | (StudioMarkupScope & {action:'objectDraft';previewId:string;ref:string;component:string;field:string;expectedCurrent:string;proposed:string});
+    | (StudioMarkupScope & {action:'objectDraft';previewId:string;ref:string;component:string;field:string;expectedCurrent:string;proposed:string})
+    | (StudioMarkupScope & {action:'refresh';serial:string;tick:string});
   'studio.sceneMarkup': {action:'start';expectedProject:string;expectedEpoch:string;document:StudioGraphDocumentScope}
     | (StudioMarkupScope & {action:'status'|'frame'|'close'})
     | (StudioMarkupScope & {action:'preview';draft:StudioMarkupDraft})

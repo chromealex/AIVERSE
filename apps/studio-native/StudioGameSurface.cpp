@@ -158,6 +158,25 @@ void StudioGameSurface::frame(int w,int h,float pw,float ph,double dt,bool focus
             StudioMarkupFrame::validKey({markupEpoch_,device_->frameSerial(),std::uint32_t(w),std::uint32_t(h)})&&
             host_->requestMarkupOpaque(markupEpoch_);
 #endif
+#if !defined(NDEBUG)
+        if(markupVerifiedRefresh_&&markupGate_.phase()==markup::PauseGate::Phase::AwaitFrame) {
+            if(!markupReadback_) {
+                if(!requestOwners||!host_->refreshMarkupPresentation(w,h,logical.first,logical.second,
+                        profile_.profile().touch,profile_.insets())) {
+                    // Drain any one-shot evidence from an unsuccessful attempt;
+                    // a failed redraw must never be published as a new image.
+                    (void)host_->takeMarkupOpaque();(void)host_->takeMarkupUiCoverage();
+                    device_->endFrame();
+                    markupCaptureError_="Verified paused redraw refused; MARKUP refresh closed.";
+                    (void)endMarkupCapture();return;
+                }
+            } else {
+                // In-flight image readback owns the slot. Do not execute a
+                // normal client frame while awaiting verified capture.
+                device_->endFrame();pollMarkupCapture();return;
+            }
+        } else
+#endif
         host_->frame(std::clamp(dt,0.0,0.1),{}, {},w,h,logical.first,logical.second,profile_.profile().touch,profile_.insets());
 #if !defined(NDEBUG)
         if(requestOwners) {
@@ -210,7 +229,7 @@ bool StudioGameSurface::captureNextFrame(gfx::Device::CaptureFn callback) {
 }
 void StudioGameSurface::discardMarkupCapture() noexcept {
     // Stop/restart is a runtime replacement; never resume a new authority.
-    markupGate_.runtimeReplaced();markupEpoch_=markupTick_=0;
+    markupGate_.runtimeReplaced();markupEpoch_=markupTick_=0;markupVerifiedRefresh_=false;
     markupReadback_.reset();markupFrame_.reset();markupDeadline_={};markupLeaseDeadline_={};
 #if !defined(NDEBUG)
     markupOwnersPending_.reset();markupOwners_.reset();markupUi_.reset();
@@ -248,6 +267,29 @@ bool StudioGameSurface::beginMarkupCapture() {
     ++markupLeaseSerial_;
     markupLeaseDeadline_=std::chrono::steady_clock::now()+std::chrono::seconds(15);
     return true;
+}
+bool StudioGameSurface::markupRefreshAvailable() const {
+#if !defined(NDEBUG)
+    const auto* sim=liveSimulation();
+    return markupFrame_&&!captureSlot_.busy()&&sim&&markupEpoch_==runtimeEpoch_&&
+        sim->tick()==markupTick_&&markupGate_.canDraw(markupEpoch_,host_->paused())&&
+        host_->canRefreshMarkupPresentation();
+#else
+    return false;
+#endif
+}
+bool StudioGameSurface::refreshMarkupCapture(const std::string& serial,const std::string& tick) {
+#if !defined(NDEBUG)
+    if(!markupRefreshAvailable()||serial!=std::to_string(markupFrame_->key.serial)||
+       tick!=std::to_string(markupTick_)||!markupGate_.requestRefresh(markupFrame_->key,true))return false;
+    markupFrame_.reset();markupReadback_.reset();
+    markupOwnersPending_.reset();markupOwners_.reset();markupUi_.reset();
+    markupVerifiedRefresh_=true;markupCaptureError_.clear();
+    markupDeadline_=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+    return true;
+#else
+    (void)serial;(void)tick;return false;
+#endif
 }
 bool StudioGameSurface::renewMarkupLease(const std::string& lease) {
     pollMarkupCapture();
@@ -306,7 +348,7 @@ void StudioGameSurface::pollMarkupCapture() {
         auto frame=markupReadback_->take(markupEpoch_,markupTick_,true);
         markupReadback_.reset();
         if(frame&&markupGate_.frameReady(frame->key,true)) {
-            markupFrame_=std::move(*frame);return;
+            markupFrame_=std::move(*frame);markupVerifiedRefresh_=false;return;
         }
         markupCaptureError_="Tagged Game readback failed or did not match the requested frame.";
         (void)endMarkupCapture();return;

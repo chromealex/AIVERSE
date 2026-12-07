@@ -6148,7 +6148,12 @@ bool StudioHost::handleHostMethod(const Json& req) {
                 if(action!="status") {
                     const auto* frame=game_->markupFrame();
                     if(!frame)throw std::runtime_error("MARKUP frame is not ready");
-                    if(action=="frame") {
+                    if(action=="refresh") {
+                        if(!params["serial"].isString()||!params["tick"].isString()||
+                           !game_->refreshMarkupCapture(params.getStr("serial"),params.getStr("tick")))
+                            throw std::runtime_error("Same-tick refresh unavailable or frame changed");
+                        gameMarkupPreview_.reset();
+                    } else if(action=="frame") {
                         auto image=markup::attachmentImage(frame->key,frame->rgba,{},1280);
                         if(!image)throw std::runtime_error("MARKUP frame conversion failed");
                         auto png=encodePng(image->rgba,image->width,image->height);
@@ -6218,6 +6223,7 @@ bool StudioHost::handleHostMethod(const Json& req) {
         }
         result.set("active",Json::fromBool(game_->markupActive()));
         result.set("ready",Json::fromBool(game_->markupFrame()!=nullptr));
+        result.set("refreshAvailable",Json::fromBool(game_->markupRefreshAvailable()));
         result.set("lease",Json::string(game_->markupLease()));
         result.set("error",Json::string(game_->markupCaptureError()));
         if(const auto* frame=game_->markupFrame()) {
