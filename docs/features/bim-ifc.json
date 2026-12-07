@@ -54,7 +54,10 @@
     "docs/agent-handoffs/bim-ifc-stage4i.md",
     "tests/physics/static_box_simulation.cpp",
     "docs/agent-handoffs/bim-ifc-stage4j.md",
-    ".github/workflows/bim-static-physics.yml"
+    ".github/workflows/bim-static-physics.yml",
+    "tools/importers/bim/ifc_stair_parts.py",
+    "tools/importers/bim/test_ifc_stair_parts.py",
+    "docs/agent-handoffs/bim-ifc-stage5a.md"
   ],
   "traits": {
     "editable": false,
@@ -65,7 +68,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.2j native Simulation/World/Scene acceptance fixture authored; scheduler admission guards added.",
+      "note": "H15c.3a planned: explicit directly aggregated rectangular landing and railing solids, preview evidence only.",
       "evidence": []
     },
     "architecture": {
@@ -75,7 +78,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Native fixture authored against checked headers; full build and runtime pending.",
+      "note": "Linux native focused run 47786753420, exact HEAD 49bf4c5d6e51d0d3bb30793e5564ea1061714ad9: seven static box CTests passed; not host SDK acceptance.",
       "evidence": []
     },
     "skill": {
@@ -102,7 +105,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "40-byte reference codec tested against little-endian test double; actual PersistentEcsRegistry fixture authored, NOT RUN.",
+      "note": "Actual static_box_registry and static_box_simulation passed in native run 47786753420; host adoption pending.",
       "evidence": []
     },
     "graphs": {
@@ -137,7 +140,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Actual local GCC/Clang ASan/UBSan regressions: 18/18 checks passed on reconstructed exact blobs. Native Simulation/Scene/Registry fixture added; focused branch workflow configured, result not yet verified.",
+      "note": "Native CI 47786753420 at 49bf4c5d passed 7/7 named static box CTests; new stair parts tests pending.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py",
