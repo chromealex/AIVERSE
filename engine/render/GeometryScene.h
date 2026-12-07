@@ -100,7 +100,8 @@ public:
         // Encode/attempt counters, not actual GPU raster or timing evidence.
         uint64_t strataSpatialBatchBuilds=0,strataSpatialBatchPackets=0,strataSpatialBatchFallbacks=0;
         uint64_t strataSpatialAutoTrials=0,strataSpatialAutoBudgetDenied=0,
-                 strataSpatialAutoWaiting=0,strataSpatialAutoPolled=0,strataSpatialAutoRefused=0;
+                 strataSpatialAutoWaiting=0,strataSpatialAutoPolled=0,strataSpatialAutoRefused=0,
+                 strataSpatialAutoDeviceDenied=0;
         uint64_t strataGpuTemporalSubmissions=0;
         uint32_t strataGpuTemporalHistories=0;
         uint64_t strataGpuTemporalBytes=0, strataGpuTemporalColdStarts=0;
