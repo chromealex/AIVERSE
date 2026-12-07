@@ -4503,6 +4503,13 @@ if(AIVERSE_BUILD_STRATA)
         add_test(NAME strata_metal_spatium_parity COMMAND aiverse_strata_metal_parity)
         set_tests_properties(strata_metal_spatium_parity PROPERTIES
             LABELS "STRATA;SPATIUM;GPU;METAL" TIMEOUT 180 RUN_SERIAL TRUE)
+        option(AIVERSE_SPATIUM_METAL_ICB_PROBE_TESTS "Require native Metal SPATIUM ICB raster probe" OFF)
+        if(AIVERSE_SPATIUM_METAL_ICB_PROBE_TESTS)
+            add_test(NAME strata_metal_spatium_icb_probe COMMAND aiverse_strata_metal_parity)
+            set_tests_properties(strata_metal_spatium_icb_probe PROPERTIES
+                ENVIRONMENT "AIVERSE_SPATIUM_METAL_ICB_PROBE=1;AIVERSE_EXPERIMENTAL_METAL_ICB=1;AIVERSE_GPU_ENCODED_ICB=1"
+                LABELS "STRATA;SPATIUM;GPU;METAL;ICB" TIMEOUT 240 RUN_SERIAL TRUE)
+        endif()
         # Stage 17.4: opt-in native Metal GPU per-node temporal mask parity.
         # Three consecutive frames, asynchronously checked against CPU LOD.
         add_executable(aiverse_strata_metal_temporal
@@ -6670,7 +6677,7 @@ endif()
 
 # SPATIUM flat GPU query: native RHI acceptance against CPU oracle.
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
-    foreach(_spatium_fixture IN ITEMS morton_snapshot morton_delta morton_measured_route legacy_clip_envelope morton_batch_workload morton_batch_trial_budget device_background_budget)
+    foreach(_spatium_fixture IN ITEMS morton_snapshot morton_delta morton_measured_route legacy_clip_envelope morton_batch_workload morton_batch_trial_budget device_background_budget metal_icb_instance_rows)
         add_executable(aiverse_spatium_${_spatium_fixture}_tests tests/libraries/spatium_${_spatium_fixture}.cpp)
         target_include_directories(aiverse_spatium_${_spatium_fixture}_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_features(aiverse_spatium_${_spatium_fixture}_tests PRIVATE cxx_std_20)
