@@ -23,6 +23,8 @@ jobs:
             flags: '-O3 -DNDEBUG -DAIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT -ffp-contract=off'
           - variant: original-O2
             flags: '-O2 -DNDEBUG -DAIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT'
+          - variant: debug-original-O3
+            flags: '-O3 -g -fno-crossjumping -DNDEBUG -DAIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT'
           - variant: sanitized-O3
             flags: '-O3 -g -DNDEBUG -DAIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT -fsanitize=address,undefined -fno-omit-frame-pointer -Wno-error=maybe-uninitialized'
     steps:
@@ -34,6 +36,9 @@ jobs:
           python3 tools/pkg/fetch_templates.py
           sudo apt-get update -q
           sudo apt-get install -y -q ninja-build libx11-dev libegl-dev libgles-dev
+      - name: Install debugger for diagnostic variant
+        if: matrix.variant == 'debug-original-O3'
+        run: sudo apt-get install -y -q gdb
       - name: Configure and build exact functional volume target
         env:
           FLAGS: ${{ matrix.flags }}
@@ -41,7 +46,30 @@ jobs:
           cmake --preset linux-release -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_COMPILE_WARNING_AS_ERROR=ON "-DCMAKE_CXX_FLAGS_RELEASE=$FLAGS" "-DCMAKE_EXE_LINKER_FLAGS=$FLAGS"
           cmake --build build/linux-release --parallel 3 --target aiverse_spectrafx_functional_volume_test
       - name: Repeat Release test without altering instrumentation
+        id: repeat_test
         env:
           ASAN_OPTIONS: detect_leaks=0:halt_on_error=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: ctest --test-dir build/linux-release -R '^spectrafx_functional_volume$' --repeat until-fail:10 --output-on-failure
+      - name: Capture optimized abort backtrace
+        if: failure() && steps.repeat_test.outcome == 'failure' && matrix.variant == 'debug-original-O3'
+        run: |
+          python3 - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          build = Path("build/linux-release").resolve()
+          tests = json.loads(subprocess.check_output([
+              "ctest", "--test-dir", str(build), "-R",
+              "^spectrafx_functional_volume$", "--show-only=json-v1"
+          ], text=True))["tests"]
+          assert len(tests) == 1
+          test = tests[0]
+          cwd = next((p["value"] for p in test["properties"]
+                      if p["name"] == "WORKING_DIRECTORY"), str(build))
+          subprocess.run([
+              "gdb", "--batch", "-ex", "set pagination off",
+              "-ex", "set disable-randomization off",
+              "-ex", "run", "-ex", "bt 30",
+              "--args", *test["command"]
+          ], cwd=cwd, check=True)
+          PY
