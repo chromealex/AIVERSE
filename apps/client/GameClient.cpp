@@ -1922,12 +1922,13 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                      render::Renderer3D& renderer,int width,int height) {
                 if(checkedLensAttempted&&std::getenv("AIVERSE_LENS_LOG")){
                     const auto& st=renderer.sunVsmLightingStats();
-                    std::fprintf(stderr,"[lens vsm] view=%llu replaced=%d matched=%d admitted=%d result=%u records=%zu excluded=%zu compare_us=%.2f cpu_record_bytes=%zu model_triangles=%llu\n",
+                    std::fprintf(stderr,"[lens vsm] view=%llu replaced=%d matched=%d admitted=%d result=%u records=%zu excluded=%zu compare_us=%.2f cpu_record_bytes=%zu model_triangles=%llu cached_models=%u\n",
                         static_cast<unsigned long long>(camera.entity.packed()),int(checkedLensReplaced),
                         int(st.borrowCohortMatched),int(st.admitted),unsigned(st.borrowCohortResult),
                         st.borrowCohortRecords,st.borrowCohortExclusions,st.borrowCohortCompareUs,
                         st.borrowCohortCpuBytes,
-                        static_cast<unsigned long long>(renderer.profile().cameraModelTriangles));
+                        static_cast<unsigned long long>(renderer.profile().cameraModelTriangles),
+                        unsigned(renderer.profile().cachedModels));
                 }
                 checkedLensPolicy.reset();
                 // The already updated particle population is reprojected

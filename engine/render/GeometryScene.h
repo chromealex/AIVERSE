@@ -217,6 +217,7 @@ public:
     // Checked secondary benchmark lane: re-enumerate original resident
     // sources and submit original colour geometry once. No per-camera
     // STRATA alias rebuild, streaming mutation or borrowed compact indices.
+    // Reuse only owner-prepared, revision-current rigid CPU transforms.
     bool submitCheckedSunVsmReplay(Renderer3D&,size_t expectedInstances)const;
     void setRuntimeOptions(bool hlod,bool geometry,bool surfaces,bool cache) { hlod_=hlod;geometryEnabled_=geometry;surfacesEnabled_=surfaces;cacheEnabled_=cache; }
     // Opt-in staging only: prepare auxiliary CPU Strata assets at load time,
@@ -485,7 +486,8 @@ private:
         // Instance "strata": 1 force STRATA, -1 force the LOD path, 0 auto (the
         // per-model decision). strataRoute: this instance draws through STRATA.
         int8_t strataForce=0; bool strataRoute=true; std::string id;
-        uint64_t macroReceiverId=0; };
+        uint64_t macroReceiverId=0;
+        uint64_t cacheGeometryRevision=0,cacheMaterialRevision=0; };
     struct Group {
         std::vector<size_t> instances;
         int left=-1,right=-1;

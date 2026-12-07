@@ -1808,7 +1808,7 @@ struct Fixture {
     }
     // Real resident owner (ordinary or STRATA original) independently
     // enumerates the same complete cohort, including offscreen instances.
-    void checkedResidentSceneReplay(){
+    void checkedResidentSceneReplay(bool expectCache){
         AIVERSE_TEST_CHECK(residentScene&&residentScene->instanceCount()==2);
         const SunVsmAudience primary{1,3,1,UINT32_MAX,0},secondary{1,4,1,UINT32_MAX,0};
         auto submit=[&](){
@@ -1852,13 +1852,17 @@ struct Fixture {
             renderer.beginScene(shifted,W,H);
             AIVERSE_TEST_CHECK(renderer.requestCheckedBorrowedSunVsmLighting(lease,secondary,82,1));
             submit();
-            size_t acceptedPackets=0,taggedPackets=0;
+            size_t acceptedPackets=0,taggedPackets=0,cachedPackets=0;
+            const auto cachedBefore=renderer.profile().cachedModels;
             renderer.setModelPacketTap([&](const ModelDraw& d){
                 ++acceptedPackets;if(d.cameraSceneGeometryPacket)++taggedPackets;
+                if(d.staticCache)++cachedPackets;
             });
             const bool replayed=residentScene->submitCheckedSunVsmReplay(renderer,2);
             renderer.setModelPacketTap({});
             AIVERSE_TEST_CHECK(replayed&&acceptedPackets==2&&taggedPackets==2);
+            AIVERSE_TEST_CHECK(cachedPackets==(expectCache?2u:0u));
+            AIVERSE_TEST_CHECK(renderer.profile().cachedModels-cachedBefore==(expectCache?2u:0u));
             renderer.render(output,&prisma);
             const auto accepted=renderer.sunVsmLightingStats();
             AIVERSE_TEST_CHECK(accepted.borrowCohortChecked&&accepted.borrowCohortMatched&&
@@ -1894,7 +1898,7 @@ struct Fixture {
                stats.depth.requestMisses==0){ready=true;break;}
         }
         AIVERSE_TEST_CHECK(ready);
-        checkedResidentSceneReplay();
+        checkedResidentSceneReplay(true);
         const auto refusal=frame(2,false,false,true,false,0,false,false,32,true,true);complete();
         AIVERSE_TEST_CHECK(!refusal.roster.complete&&!refusal.sampleBindingReady&&
             refusal.roster.refusal==SunVsmCasterRefusal::Incomplete&&refusal.depth.residentPages==0&&
@@ -1976,7 +1980,11 @@ struct Fixture {
         AIVERSE_TEST_CHECK(ready&&residentScene->stats().strataPortableDraws>0);
         AIVERSE_TEST_CHECK(avoided>0&&selectedPages>0);
         if(disk)AIVERSE_TEST_CHECK(streamedSelections>0&&rangeDraws>0);
-        checkedResidentSceneReplay();
+        // In-memory STRATA checks the original CPU-cache fast path; the
+        // archived case keeps the explicitly disabled-cache control.
+        residentScene->setRuntimeOptions(false,false,false,!disk);
+        checkedResidentSceneReplay(!disk);
+        residentScene->setRuntimeOptions(false,false,false,false);
         const auto saved=camera;camera.distance*=2;camera.yaw+=.3f;
         const auto movedView=frame(2,false,false,true,false,0,false,false,32,true);complete();
         AIVERSE_TEST_CHECK(movedView.roster.complete&&movedView.roster.unchanged==movedView.roster.casters&&

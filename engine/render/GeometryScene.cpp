@@ -1124,6 +1124,8 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
 #endif
         for(auto& in:instances_){
             in.cache.prepare(*in.model,in.world);
+            in.cacheGeometryRevision=in.model->geometryRevision;
+            in.cacheMaterialRevision=in.model->materialRevision;
             if(in.surfaceProxy)in.proxyCache.prepare(*in.surfaceProxy,in.world);
             in.min={1e30f,1e30f,1e30f};in.max={-1e30f,-1e30f,-1e30f};
             for(int c=0;c<8;++c){auto a=in.model->boundsMin,b=in.model->boundsMax;auto p=in.world.transformPoint({c&1?b.x:a.x,c&2?b.y:a.y,c&4?b.z:a.z});in.min=min3(in.min,p);in.max=max3(in.max,p);}
@@ -1475,6 +1477,13 @@ bool GeometryScene::submitCheckedSunVsmReplay(Renderer3D& r,size_t expected)cons
         ModelDraw source;source.model=instance.model;source.world=instance.world;
         source.layers=instance.layers;source.sunVsmStaticCaster=true;
         r.captureSunVsmModel(source);
+        // Only the colour submission may borrow the existing rigid CPU
+        // cache; the caster certificate always uses the original source.
+        // Never reuse a prepared cache after an in-place source revision.
+        if(cacheEnabled_&&instance.cacheGeometryRevision&&instance.cacheMaterialRevision&&
+           instance.cacheGeometryRevision==instance.model->geometryRevision&&
+           instance.cacheMaterialRevision==instance.model->materialRevision)
+            source.staticCache=&instance.cache;
         r.drawModelImpl(source,false);
     }
     return true;
