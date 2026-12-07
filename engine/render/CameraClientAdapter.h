@@ -138,6 +138,28 @@ public:
                 submit(prepared,camera,renderer);
             },renderOrigin,std::forward<AfterScene>(afterScene),aoCoverageReady);
     }
+    // Combined explicit route: collect independent receiver demand even
+    // when the certificate/lease cannot admit read-only shadow sampling.
+    // The host still owns the caster-cohort proof; demand is not that proof.
+    template<class PreparedFrame,class SubmitFn,class Certify,
+             class AfterScene=std::nullptr_t>
+    CameraExecutionResult renderPreparedWithSunVsmAndFeedback(const PreparedFrame& frame,
+            CameraVisualFrameId id,float dt,
+            std::weak_ptr<const SunVsmPagePublication> publication,
+            const SunVsmAudience& primaryAudience,const SunVsmWorldBounds& bounds,uint64_t worldEpoch,
+            SubmitFn&& submit,Certify&& certify,Vec3 renderOrigin={},
+            AfterScene&& afterScene=nullptr,bool aoCoverageReady=false){
+        return renderPreparedWithSunVsmFeedback(frame,id,dt,primaryAudience,bounds,worldEpoch,
+            [&](const PreparedFrame& prepared,const EcsCameraView& camera,Renderer3D& renderer){
+                SunVsmAudience audience=primaryAudience;
+                audience.view=camera.entity.packed();audience.layers=camera.visibilityMask;
+                if(id.valid()&&!aoCoverageReady&&!camera.camera.obliqueClip&&
+                   primaryAudience.sameAudience(audience)&&audience.unrestricted()&&
+                   primaryAudience.view!=audience.view&&certify(prepared,camera,id))
+                    renderer.requestBorrowedSunVsmLighting(publication,audience,id.presentationFrame,worldEpoch);
+                submit(prepared,camera,renderer);
+            },renderOrigin,std::forward<AfterScene>(afterScene),aoCoverageReady);
+    }
     // Call inside the next GPU frame, before the primary caster update.
     SunVsmSecondaryDemand collectSunVsmSecondaryDemand(const SunVsmProjection& primary){
         return sunVsmFeedback_.collect(primary);

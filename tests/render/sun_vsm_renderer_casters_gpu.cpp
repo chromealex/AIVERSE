@@ -305,6 +305,23 @@ struct Fixture {
                     AIVERSE_TEST_CHECK(demand.views.size()==1&&demand.views[0].sourceDevice==&gpu&&
                         demand.views[0].projection.audience==secondary&&
                         demand.views[0].capturedFence<gpu.gpuSubmissionFence());
+                    // Feed the actual secondary demand back to the primary
+                    // owner, without widening the caster/page budget.
+                    renderer.beginScene(camera,W,H);
+                    AIVERSE_TEST_CHECK(renderer.setSunVsmAudience(primary));
+                    AIVERSE_TEST_CHECK(renderer.setSunVsmSourceBounds(bounds.lo,bounds.hi));
+                    AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(111,0,false,2));
+                    auto wrongDevice=demand;wrongDevice.views[0].sourceDevice=nullptr;
+                    AIVERSE_TEST_CHECK(!renderer.setSunVsmSecondaryDemand(wrongDevice));
+                    AIVERSE_TEST_CHECK(renderer.setSunVsmSecondaryDemand(demand));
+                    renderer.drawMesh(floor,{}, {.7f,.7f,.7f,1},kDrawNoCastShadow);
+                    ModelDraw fixed;fixed.model=model.get();fixed.persistentId=1;fixed.flags=kDrawStatic;
+                    renderer.drawModel(fixed);
+                    renderer.render(output,&prisma);
+                    AIVERSE_TEST_CHECK(renderer.sunVsmLightingStats().secondaryDemandViews==1);
+                    const auto* owner=renderer.sunVsmCasterPages();
+                    AIVERSE_TEST_CHECK(owner&&owner->stats().depth.jobsScheduled<=2);
+                    renderer.resolvePrisma();gpu.endPass();
                     ready=true;
                 }
                 pool.beginReplay();renderer.beginScene(camera,W,H);
