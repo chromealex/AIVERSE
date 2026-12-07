@@ -1954,14 +1954,15 @@ struct Fixture {
         // as fixture members until native idle and renderer shutdown.
         exactStrataModel=std::make_unique<Model>();
         auto& m=*exactStrataModel;m.path="vsm-exact-resident-receiver";
-        m.batching.autoLod=false;m.vertices.resize(4);
+        m.batching.autoLod=false;m.vertices.resize(5);
         for(size_t i=0;i<4;++i){
             auto& v=m.vertices[i];v.pos={(i&1)?1.f:-1.f,(i&2)?2.f:0.f,0.f};
             v.nrm={0,0,1};v.uv={(i&1)?1.f:0.f,(i&2)?1.f:0.f};
         }
-        m.indices={0,1,2,1,3,2};
+        auto& centre=m.vertices[4];centre.pos={0,1,0};centre.nrm={0,0,1};centre.uv={.5f,.5f};
+        m.indices={0,1,4,1,3,4,3,2,4,2,0,4};
         m.materials.emplace_back();m.materials[0].doubleSided=true;
-        Primitive p{};p.material=0;p.indexCount=6;p.vertexCount=4;
+        Primitive p{};p.material=0;p.indexCount=12;p.vertexCount=5;
         p.boundsMin={-1,0,0};p.boundsMax={1,2,0};
         MeshDef mesh;mesh.boundsMin=p.boundsMin;mesh.boundsMax=p.boundsMax;
         mesh.primitives.push_back(p);m.meshes.push_back(std::move(mesh));
@@ -1969,15 +1970,33 @@ struct Fixture {
         strata::prepareStrataOnlySource(m);
         AIVERSE_TEST_CHECK(m.nodes.size()==1&&m.nodes[0].mesh==0&&m.meshes[0].primitives.size()==1);
         const auto& original=m.meshes[0].primitives[0];
-        AIVERSE_TEST_CHECK(original.indexCount==6&&original.firstIndex<=m.indices.size()&&
-            original.indexCount<=m.indices.size()-original.firstIndex);
+        AIVERSE_TEST_CHECK(original.indexCount==12&&original.vertexCount==5&&
+            original.firstIndex<=m.indices.size()&&original.indexCount<=m.indices.size()-original.firstIndex);
         strata::ModelPrimitiveAsset part{};
         part.mesh=0;part.primitive=0;part.material=uint32_t(original.material);
         auto& g=part.geometry;
-        g.indices.assign(m.indices.begin()+original.firstIndex,m.indices.begin()+original.firstIndex+original.indexCount);
-        g.roots={0};g.nodes.resize(1);g.bounds.resize(1);
-        g.nodes[0].resident=true;g.nodes[0].materialGroup=part.material;g.nodes[0].indexCount=6;
-        g.bounds[0]={{-1,0,-.01f},{1,2,.01f}};
+        // One two-triangle parent over the four exact oriented leaves.
+        // Resolve corners by their prepared positions, not index order.
+        const auto* idx=m.indices.data()+original.firstIndex;
+        std::array<uint32_t,4> corners{UINT32_MAX,UINT32_MAX,UINT32_MAX,UINT32_MAX};
+        for(size_t n=0;n<12;++n){
+            AIVERSE_TEST_CHECK(idx[n]<m.vertices.size());
+            const auto v=m.vertices[idx[n]].pos;
+            if((v.x==-1.f||v.x==1.f)&&(v.y==0.f||v.y==2.f)&&v.z==0.f)
+                corners[(v.x==1.f?1u:0u)|(v.y==2.f?2u:0u)]=idx[n];
+        }
+        for(const auto corner:corners)AIVERSE_TEST_CHECK(corner!=UINT32_MAX);
+        g.indices={corners[0],corners[1],corners[2],corners[1],corners[3],corners[2]};
+        g.indices.insert(g.indices.end(),idx,idx+12);
+        g.roots={0};g.nodes.resize(3);g.bounds.resize(3);
+        g.nodes[0].firstChild=1;g.nodes[0].childCount=2;g.nodes[0].geometricError=.25f;
+        g.nodes[0].indexCount=6;
+        g.nodes[1].firstIndex=6;g.nodes[1].indexCount=6;
+        g.nodes[2].firstIndex=12;g.nodes[2].indexCount=6;
+        for(size_t n=0;n<3;++n){
+            g.nodes[n].resident=true;g.nodes[n].materialGroup=part.material;
+            g.bounds[n]={{-1,0,-.01f},{1,2,.01f}};
+        }
         exactStrataAsset.primitives.push_back(std::move(part));
         exactStrataSource.prepareSunVsmLeafProof(m,exactStrataAsset);
         AIVERSE_TEST_CHECK(uploadModel(gpu,m,true));
@@ -2008,7 +2027,19 @@ struct Fixture {
         AIVERSE_TEST_CHECK(ready);
         struct Capture{std::vector<uint8_t> pixels;bool done=false,failed=false;};
         auto primaryPixels=std::make_shared<Capture>(),aliasPixels=std::make_shared<Capture>(),
-            refusedPixels=std::make_shared<Capture>(),ordinaryPixels=std::make_shared<Capture>();
+            refusedPixels=std::make_shared<Capture>(),ordinaryPixels=std::make_shared<Capture>(),
+            coarsePixels=std::make_shared<Capture>();
+        uint32_t coarseShadowTriangles=0,ordinaryShadowTriangles=0;
+        auto coarseDepth=std::make_shared<Capture>(),ordinaryDepth=std::make_shared<Capture>();
+        auto readShadowDepth=[&](const std::shared_ptr<Capture>& dst){
+            const int size=renderer.shadowMapSize();
+            AIVERSE_TEST_CHECK(renderer.requestSunShadowDepthReadback(
+                [dst,size](int w,int h,std::vector<uint8_t> bytes){
+                    dst->failed=w!=size||h!=size||bytes.size()!=size_t(size)*size*sizeof(float);
+                    if(!dst->failed)dst->pixels=std::move(bytes);
+                    dst->done=true;
+                }));
+        };
         auto finish=[&](const std::shared_ptr<Capture>& dst){
             renderer.resolvePrisma();gpu.endPass();
             AIVERSE_TEST_CHECK(gpu.readTextureAsync(output.colorTarget,{},[dst](gfx::TextureReadbackResult r){
@@ -2049,21 +2080,78 @@ struct Fixture {
                 AIVERSE_TEST_CHECK(owner&&owner->stats().depth.pagesRendered==0);
                 finish(dst);
             };
-            checked(false,aliasPixels);checked(true,refusedPixels);
-            renderer.beginScene(camera,W,H);ground();originalDraw();
-            renderer.render(output,&prisma);finish(ordinaryPixels);
+            checked(false,aliasPixels);
+            auto checkedCoarse=[&](bool refuse){
+                renderer.beginScene(camera,W,H);
+                AIVERSE_TEST_CHECK(renderer.requestCheckedBorrowedSunVsmLighting(lease,secondary,603,602));
+                ground();
+                const std::vector<strata::PortablePassView> coarseViews{{renderer.viewProj(),W,H,renderer.clipDepthZeroToOne(),10000.f}};
+                auto coarse=exactStrataSource.prepareResidentViewPacket(secondary.view,world,coarseViews,false,&error);
+                AIVERSE_TEST_CHECK(coarse&&coarse->matchesCoarseReceiver(gpu,m,secondary.view,world,
+                    renderer.viewProj(),W,H,renderer.clipDepthZeroToOne()));
+                AIVERSE_TEST_CHECK(coarse->originalTriangles()==4&&coarse->selectedTriangles()==2);
+                exactStrataPackets.push_back(std::move(coarse));
+                const auto& coarsePacket=*exactStrataPackets.back();
+                renderer.trackModelSubmissions(&m,&coarsePacket.model());
+                AIVERSE_TEST_CHECK(!renderer.submitDiagnosticSunVsmCoarseResidentPacket(coarsePacket,m,mat4{}));
+                AIVERSE_TEST_CHECK(renderer.submitDiagnosticSunVsmCoarseResidentPacket(coarsePacket,m,world));
+                // Compare the unmodified original cohort independently of
+                // the selected receiver. Also exercise explicit refusal.
+                if(refuse)renderer.rejectSunVsmCasterSource();
+                renderer.render(output,&prisma);
+                const auto splitOriginal=renderer.modelSubmissionProvenance(m);
+                const auto splitCoarse=renderer.modelSubmissionProvenance(coarsePacket.model());
+                AIVERSE_TEST_CHECK(splitOriginal.mainPassEncoded&&!splitOriginal.truncated&&splitOriginal.commands.empty());
+                AIVERSE_TEST_CHECK(splitCoarse.mainPassEncoded&&!splitCoarse.truncated&&splitCoarse.commands.size()==1&&
+                    splitCoarse.commands[0].phase==1&&splitCoarse.commands[0].source.indexCount==6);
+                const auto& st=renderer.sunVsmLightingStats();
+                AIVERSE_TEST_CHECK(st.borrowCohortChecked&&st.borrowCohortMatched==!refuse&&st.admitted==!refuse&&
+                    st.residentStrataModelDraws==0);
+                const auto* owner=renderer.sunVsmCasterPages();
+                AIVERSE_TEST_CHECK(owner&&owner->stats().depth.pagesRendered==0);
+                if(refuse){
+                    coarseShadowTriangles=renderer.profile().triangles[0];
+                    finish(coarsePixels);
+                    readShadowDepth(coarseDepth);
+                }else{renderer.resolvePrisma();gpu.endPass();}
+            };
+            checkedCoarse(false);
+            checked(true,refusedPixels);
+            checkedCoarse(true);
+            renderer.beginScene(camera,W,H);ground();renderer.trackModelSubmissions(&m);originalDraw();
+            renderer.render(output,&prisma);
+            const auto baseline=renderer.modelSubmissionProvenance(m);
+            AIVERSE_TEST_CHECK(baseline.mainPassEncoded&&!baseline.truncated&&baseline.commands.size()==1&&
+                baseline.commands[0].source.indexCount==12);
+            ordinaryShadowTriangles=renderer.profile().triangles[0];
+            AIVERSE_TEST_CHECK(ordinaryShadowTriangles>=4&&coarseShadowTriangles==ordinaryShadowTriangles);
+            finish(ordinaryPixels);
+            readShadowDepth(ordinaryDepth);
         }
         complete();
-        const auto done=[&](){return primaryPixels->done&&aliasPixels->done&&refusedPixels->done&&ordinaryPixels->done;};
+        const auto done=[&](){return primaryPixels->done&&aliasPixels->done&&refusedPixels->done&&ordinaryPixels->done&&coarsePixels->done&&
+            coarseDepth->done&&ordinaryDepth->done;};
         for(int i=0;i<16&&!done();++i){
             AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());gpu.endFrame();complete();
         }
         AIVERSE_TEST_CHECK(done());
-        for(const auto& cap:{primaryPixels,aliasPixels,refusedPixels,ordinaryPixels})
+        AIVERSE_TEST_CHECK(!coarseDepth->failed&&!ordinaryDepth->failed&&
+            !ordinaryDepth->pixels.empty()&&coarseDepth->pixels==ordinaryDepth->pixels);
+        // Reject an all-clear comparison: real original geometry must
+        // contribute varying, finite depth in the ordinary map.
+        float minDepth=1.f,maxDepth=0.f;
+        for(size_t offset=0;offset<ordinaryDepth->pixels.size();offset+=sizeof(float)){
+            float depth;std::memcpy(&depth,ordinaryDepth->pixels.data()+offset,sizeof(depth));
+            AIVERSE_TEST_CHECK(std::isfinite(depth)&&depth>=0.f&&depth<=1.f);
+            minDepth=std::min(minDepth,depth);maxDepth=std::max(maxDepth,depth);
+        }
+        AIVERSE_TEST_CHECK(minDepth<maxDepth);
+        for(const auto& cap:{primaryPixels,aliasPixels,refusedPixels,ordinaryPixels,coarsePixels})
             AIVERSE_TEST_CHECK(!cap->failed&&cap->pixels.size()==size_t(W)*H*4);
         for(size_t i=0;i<primaryPixels->pixels.size();++i){
             AIVERSE_TEST_CHECK(std::abs(int(primaryPixels->pixels[i])-int(aliasPixels->pixels[i]))<=1);
             AIVERSE_TEST_CHECK(std::abs(int(refusedPixels->pixels[i])-int(ordinaryPixels->pixels[i]))<=1);
+            AIVERSE_TEST_CHECK(std::abs(int(coarsePixels->pixels[i])-int(ordinaryPixels->pixels[i]))<=1);
         }
     }
     void residentStrataSources(bool disk=false){

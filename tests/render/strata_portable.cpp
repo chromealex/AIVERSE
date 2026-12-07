@@ -2,6 +2,7 @@
 // Recording RHI verifies GLES3 index-only fallback and Vulkan shared pool;
 // the native Mac build will compile this target but execution is deferred.
 #include "engine/render/StrataPortableRender.h"
+#include "engine/render/SunVsmResidentRasterPolicy.h"
 #include "engine/render/LumaStrataCasterSource.h"
 #include "engine/render/Geometry.h"
 #include "engine/render/MacroReliefGpu.h"
@@ -894,7 +895,26 @@ static void testCoarseResidentReceiverReceipt(){
     }
 }
 
+static void testResidentRasterRoles(){
+    using Role=SunVsmResidentRasterRole;
+    for(int phase=0;phase<=4;++phase)for(bool main:{false,true})
+        for(bool aux:{false,true})for(bool capture:{false,true}){
+            const auto allows=[&](Role role){
+                return sunVsmResidentRasterAllowed(role,phase,main,aux,capture);
+            };
+            AIVERSE_TEST_CHECK(allows(Role::Ordinary));
+            const bool original=allows(Role::OriginalShadowAndAuxiliary);
+            const bool coarse=allows(Role::CameraReceiver);
+            AIVERSE_TEST_CHECK(!(original&&coarse));
+            if(phase==0)AIVERSE_TEST_CHECK(original&&!coarse);
+            else if(phase==1&&main&&(!aux||capture))AIVERSE_TEST_CHECK(!original&&coarse);
+            else if(phase==1&&!main&&aux)AIVERSE_TEST_CHECK(original&&!coarse);
+            else AIVERSE_TEST_CHECK(!original&&!coarse);
+        }
+}
+
 int main(){
+    testResidentRasterRoles();
     testCoarseResidentReceiverReceipt();
     testExactResidentReceiverReceipt();
     testCompactedCasterCapture();

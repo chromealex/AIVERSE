@@ -7,6 +7,7 @@
 #pragma once
 #include "Geometry.h"
 #include "SunShadowAudience.h"
+#include "SunVsmResidentRasterPolicy.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -1202,6 +1203,13 @@ public:
     // False means no source capture or colour submission; caller may draw
     // the original once. Exact leaf coverage only, not a coarse LOD path.
     bool submitCheckedSunVsmResidentPacket(const strata::ResidentViewPacket&,
+        const Model& original,const mat4& world,uint32_t layers=1);
+    // Diagnostic-only split raster route. The coarse receipt is NOT an
+    // exact receiver proof and does not enable virtual receiver shading.
+    // Original owns the caster roster, ordinary shadows and auxiliary
+    // colour; selected alias owns the primary camera. No automatic host.
+    // Same packet/source/sidecar lifetime contract as the exact route.
+    bool submitDiagnosticSunVsmCoarseResidentPacket(const strata::ResidentViewPacket&,
         const Model& original,const mat4& world,uint32_t layers=1);
     // Diagnostic-only per-ModelDraw Strata preflight (legacy draws untouched).
     // Only GeometryScene's opt-in native static scene calls this in Stage 10.
@@ -2721,6 +2729,7 @@ private:
         // Set only by the explicit checked borrower entry point, never
         // copied from a public ModelDraw or inferred from a portable alias.
         const strata::ResidentViewPacket* sunVsmResidentPacket=nullptr;
+        SunVsmResidentRasterRole sunVsmResidentRasterRole=SunVsmResidentRasterRole::Ordinary;
         bool displacedVertexSource=false;
         // Full per-instance ModelVertex buffer; empty for the legacy path.
         gfx::BufferHandle vertexOverride{};

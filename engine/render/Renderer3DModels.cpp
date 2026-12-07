@@ -2022,6 +2022,59 @@ bool Renderer3D::submitCheckedSunVsmResidentPacket(const strata::ResidentViewPac
     (void)packet;(void)original;(void)world;(void)layers;return false;
 #endif
 }
+bool Renderer3D::submitDiagnosticSunVsmCoarseResidentPacket(
+        const strata::ResidentViewPacket& packet,const Model& original,
+        const mat4& world,uint32_t layers){
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    // Keep this separate from exact admission. Refuse before any draw or
+    // roster mutation if the explicit checked native experiment is unsafe.
+    if(!dev_||!sunVsmCheckedBorrowing()||!sunVsmCasterCollecting_||!sunVsmCasterPages_||
+       !geometryMainView_||auxiliaryModelPass_||probeBakePass_||modelSubmissionMainEncoded_||
+       sunVsmAudienceChanged_||sunVsmAudience_.layers!=visibilityMask_||
+       !(layers&visibilityMask_)||modelLodEnabled_||modelMultiDrawEnabled_||
+       gpuAuthoredDrawEnabled_||modelInstancingEnabled_||capture_||modelPacketTap_||
+       rayTracingSceneEnabled()||automaticAoCaptureActive()||
+       macroSurfaceRayEnabled_||macroAutoDetail_||macroOpaqueTilePass_||
+       original.geometry||original.bspVisibility||!original.materialTechniques.bySource.empty()||
+       !packet.matchesCoarseReceiver(*dev_,original,sunVsmAudience_.view,world,
+           viewProj_,sceneW_,sceneH_,clipDepthZeroToOne()))return false;
+    // Keep the first native split limited to plain, opaque rigid materials.
+    // Do not admit graph, relief, particle-mix or surface-ray variants.
+    for(const auto& mat:original.materials)
+        if(mat.transparent||mat.alpha!=AlphaMode::Opaque||mat.shaderGraph||
+           macro::analyticSurfaceEnabled(mat.macro)||macro::heightReliefProfileEnabled(mat.macro)||
+           mat.macroSurfaceRay||mat.macroParticleMix.material>=0)return false;
+
+    ModelDraw source;source.model=&original;source.world=world;source.layers=layers;
+    source.flags=kDrawStatic;source.sunVsmStaticCaster=true;
+    const auto first=modelItems_.size();
+    // Exactly one original capture, before ordinary shadow or camera culls.
+    drawModelImpl(source,true);
+    for(size_t i=first;i<modelItems_.size();++i){
+        auto& item=modelItems_[i];
+        item.sunVsmResidentRasterRole=SunVsmResidentRasterRole::OriginalShadowAndAuxiliary;
+        // Suppress primary-view provenance, motion, AO and other readers
+        // of the ordinary camera visibility bit. Auxiliary selection uses
+        // its own frustum and the explicit role, never this bit alone.
+        item.inView=false;
+    }
+
+    ModelDraw colour;colour.model=&packet.model();colour.world=world;
+    colour.layers=layers;colour.flags=kDrawStatic|kDrawNoCastShadow;
+    const auto receiverFirst=modelItems_.size();
+    drawModelImpl(colour,false); // never add a simplified caster to the roster
+    for(size_t i=receiverFirst;i<modelItems_.size();++i){
+        auto& item=modelItems_[i];
+        item.sunVsmResidentRasterRole=SunVsmResidentRasterRole::CameraReceiver;
+        item.inShadow=false;item.castShadow=false;
+        // Deliberately do not set sunVsmResidentPacket: that marker is the
+        // exact receiver contract. Coarse uses ordinary receiver shading.
+    }
+    return true;
+#else
+    (void)packet;(void)original;(void)world;(void)layers;return false;
+#endif
+}
 void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
     // Resolve the exact owner wind parameters BEFORE capturing the source.
     // Recursive resubmission preserves the caller's capture policy; never
@@ -6347,7 +6400,8 @@ void Renderer3D::prepareStrataAuxiliaryGpuPackets(
 // The checked direct path deliberately uses the renderer's actual
 // selected ModelItem, not another traversal of model nodes or ECS.
 bool Renderer3D::modelMacroReceiverCandidate(const ModelItem& it)noexcept{
-    return it.mat&&it.shadowRole!=2&&it.materialRole!=1&&
+    return it.sunVsmResidentRasterRole==SunVsmResidentRasterRole::Ordinary&&
+        it.mat&&it.shadowRole!=2&&it.materialRole!=1&&
         (macro::analyticSurfaceEnabled(it.mat->macro)||macro::heightReliefProfileEnabled(it.mat->macro));
 }
 
@@ -6583,6 +6637,10 @@ void Renderer3D::renderModels(int phase) {
     auto started=profiling_?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
     for (uint32_t i = 0; i < modelItems_.size(); ++i) {
         const ModelItem& it = modelItems_[i];
+        // Re-culling and reflection can overwrite inView/inShadow. Reject
+        // a disallowed split role before those paths or any batch selection.
+        if(!sunVsmResidentRasterAllowed(it.sunVsmResidentRasterRole,phase,
+             geometryMainView_,auxiliaryModelPass_,lumaMaterialCapture_||lumaSurfaceCapture_))continue;
         if(wantsCheckedMacro){
             const bool prepared=macroCursor<checkedModelMacroItems_.size()&&checkedModelMacroItems_[macroCursor].slot==i;
             if(prepared){++macroCursor;if(encodedCheckedMacro)continue;}
