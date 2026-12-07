@@ -29,4 +29,9 @@ inline bool actorSystemsModuleUsed(const Json& map) {
         if(!body["generate"].isNull())return true;
     return false;
 }
+// Match the GameCore host selector, conservatively retain malformed
+// non-null blocks for the full parser instead of treating them as absence.
+inline bool voxelSystemsModuleUsed(const Json& rules) {
+    return !rules.isObject()||!rules["voxelGame"].isNull();
+}
 }

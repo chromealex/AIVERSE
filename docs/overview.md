@@ -188,6 +188,14 @@ markers and unknown maps retain this module conservatively. Older explicit
 module lists keep required newly introduced progression and actor modules.
 Direct packaged CMake builds can use `-DAIVERSE_GAME_WITH_ACTOR_SYSTEMS=OFF`;
 an attempt to start a world-space match in that build fails explicitly.
+The optional `voxel-systems` module supplies the authoritative block-world
+match host and its desktop presentation. It is selected by a `voxelGame`
+rules block or the voxel project manifest. Reusable voxel world, light,
+mesh, generation and query libraries are not disabled by the match-host
+gate. `-DAIVERSE_GAME_WITH_VOXEL_SYSTEMS=OFF` rejects voxel matches explicitly.
+Unreadable or unknown rules/maps and native project code conservatively
+retain the newly gated hosts, progression and built-in AI. Existing module
+lists retain those modules whenever evidence requires them.
 `["auto"]` selects Spine and gamepad from `game.json`, FX from project JSON
 and FX assets, model importers/BLP from source files, and the simulation systems from the
 composed rules, per-map `rules` overrides and map blocks (every JSON under

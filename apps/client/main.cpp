@@ -61,6 +61,11 @@ int aiverseMain(int argc, char** argv) {
 #endif
 #if defined(AIVERSE_CLIENT_VOXEL)
     if (module == "voxel") return voxelClientMain(argc, argv);
+#elif defined(AIVERSE_GAME_NO_VOXEL_SYSTEMS)
+    if (module == "voxel") {
+        std::fprintf(stderr, "Voxel systems are not in this build; add voxel-systems to packaging.engineModules\n");
+        return 1;
+    }
 #endif
     // The desktop platform resolves its content root during run(), before window configuration.
     if (!project.empty()) {

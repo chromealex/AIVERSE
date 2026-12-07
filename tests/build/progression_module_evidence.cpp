@@ -25,5 +25,11 @@ int main(){
                           R"({"colliders":false})",R"({"generate":{}})",
                           R"({"world":{"bodies":[{"generate":{}}]}})"})
         if(!actorSystemsModuleUsed(Json::parse(json)))return 7;
-    std::cout<<"PASS progression, built-in computer player and actor module evidence\n";
+    using aiverse::build::voxelSystemsModuleUsed;
+    for(const char* json:{"{}",R"({"voxelGame":null})",R"({"progression":{}})"})
+        if(voxelSystemsModuleUsed(Json::parse(json)))return 8;
+    for(const char* json:{"null",R"({"voxelGame":{}})",R"({"voxelGame":{"enabled":false}})",
+                          R"({"voxelGame":false})",R"({"voxelGame":[]})"})
+        if(!voxelSystemsModuleUsed(Json::parse(json)))return 9;
+    std::cout<<"PASS progression, built-in computer player, actor and voxel module evidence\n";
 }

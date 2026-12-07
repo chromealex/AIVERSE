@@ -817,6 +817,7 @@ const SimModule kSimModules[] = {
     {"progression", "AIVERSE_GAME_WITH_PROGRESSION", aiverse::build::progressionModuleUsed, nullptr},
     {"computer-player", "AIVERSE_GAME_WITH_COMPUTER_PLAYER", nullptr, aiverse::build::builtinComputerModuleUsed},
     {"actor-systems", "AIVERSE_GAME_WITH_ACTOR_SYSTEMS", nullptr, aiverse::build::actorSystemsModuleUsed},
+    {"voxel-systems", "AIVERSE_GAME_WITH_VOXEL_SYSTEMS", aiverse::build::voxelSystemsModuleUsed, nullptr},
     {"mapgen", "AIVERSE_GAME_WITH_MAPGEN", nullptr, [](const Json& m) {
         if (m["generate"].isObject()) return true;
         for (const auto& b : m["world"]["bodies"].items()) if (b["generate"].isObject()) return true;
@@ -830,30 +831,36 @@ constexpr size_t kSimModuleCount = sizeof(kSimModules) / sizeof(kSimModules[0]);
 // are skipped: they fail later with their own error.
 std::array<bool, kSimModuleCount> simModulesUsed(const Options& o) {
     std::array<bool, kSimModuleCount> used{};
+    auto keep = [&](const char* name) {
+        for(size_t i=0;i<kSimModuleCount;++i)
+            if(std::string(kSimModules[i].name)==name)used[i]=true;
+    };
+    // Incomplete data and native code cannot prove newly gated hosts or
+    // policies unused. Never prune those modules on missing evidence.
+    auto keepUnknown = [&] {
+        keep("computer-player");keep("actor-systems");
+        keep("voxel-systems");keep("progression");
+    };
     auto checkRules = [&](const Json& r) {
+        if(!r.isObject()){keepUnknown();return;}
         for (size_t i = 0; i < kSimModuleCount; ++i) if (kSimModules[i].inRules && kSimModules[i].inRules(r)) used[i] = true;
     };
     try {
         checkRules(aiverse::readComposedJson((o.project / o.gameJson.getStr("rules", "rules.json")).string(), aiverse::fileReader()));
-    } catch (const std::exception&) {}
+    } catch (const std::exception&) {keepUnknown();}
     std::vector<fs::path> maps;
     for (const auto& m : o.gameJson["maps"].items()) if (!m.getStr("file").empty()) maps.push_back(o.project / m.getStr("file"));
     std::error_code ec;
     for (auto it = fs::recursive_directory_iterator(o.project / "maps", ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
         if (it->is_regular_file(ec) && it->path().extension() == ".json") maps.push_back(it->path());
-    // Unknown maps cannot establish that local built-in AI or the actor
-    // host is unused. Native project code can construct world-space maps.
-    auto keep = [&](const char* name) {
-        for(size_t i=0;i<kSimModuleCount;++i)
-            if(std::string(kSimModules[i].name)==name)used[i]=true;
-    };
-    auto keepUnknown = [&] {keep("computer-player");keep("actor-systems");};
     if(maps.empty()|| (ec&&fs::exists(o.project / "maps")))keepUnknown();
-    if(o.gameJson.getStr("module")=="actor" || fs::exists(o.project / "native" / "CMakeLists.txt"))
-        keep("actor-systems");
+    if(o.gameJson.getStr("module")=="actor")keep("actor-systems");
+    if(o.gameJson.getStr("module")=="voxel")keep("voxel-systems");
+    if(fs::exists(o.project / "native" / "CMakeLists.txt"))keepUnknown();
     for (const auto& path : maps) {
         try {
             const Json m = Json::parseFile(path.string());
+            if(!m.isObject())keepUnknown();
             if (m["rules"].isObject()) checkRules(m["rules"]);
             for (size_t i = 0; i < kSimModuleCount; ++i) if (kSimModules[i].inMap && kSimModules[i].inMap(m)) used[i] = true;
         } catch (const std::exception&) {keepUnknown();}
@@ -924,7 +931,7 @@ std::string engineModuleVars(const Options& o) {
         // Preserve older explicit module lists: maps that may require
         // newly selectable host/AI policies keep those policies.
         const std::string name=kSimModules[i].name;
-        if((name=="computer-player"||name=="actor-systems"||name=="progression")&&simUsed[i])sim[i]=true;
+        if((name=="computer-player"||name=="actor-systems"||name=="progression"||name=="voxel-systems")&&simUsed[i])sim[i]=true;
         if (!sim[i] && simUsed[i])
             die(std::string("packaging.engineModules: данные игры используют ") + kSimModules[i].name + "; добавьте модуль " + kSimModules[i].name);
     }
