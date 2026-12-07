@@ -7390,6 +7390,15 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(markup_studio_capture PROPERTIES LABELS "MARKUP;EDITOR")
 endif()
 
+# MARKUP local Object transaction review gates (portable, actual shared Session).
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_markup_object_transaction_tests tests/markup/markup_object_transaction.cpp engine/pack/Sha256.cpp)
+    target_include_directories(aiverse_markup_object_transaction_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_markup_object_transaction_tests PRIVATE cxx_std_20)
+    add_test(NAME markup_object_transaction COMMAND aiverse_markup_object_transaction_tests)
+    set_tests_properties(markup_object_transaction PROPERTIES LABELS "MARKUP;EDITOR;LIVEPATCH")
+endif()
+
 # MARKUP same-pause frame refresh lifecycle (portable).
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_markup_refresh_tests tests/markup/markup_refresh.cpp)

@@ -13,6 +13,7 @@
 #include "engine/markup/MarkupPixelPicking.h"
 #include "engine/markup/MarkupOpaqueCapture.h"
 #include "engine/markup/MarkupEdits.h"
+#include "engine/livepatch/LocalProposal.h"
 #include "engine/markup/MarkupRepro.h"
 #include "engine/markup/MarkupRedact.h"
 #include "engine/markup/MarkupPerf.h"
@@ -416,26 +417,8 @@ private:
     // paused preview -> accept/rollback flow as agent proposals. The local
     // verifier authenticates exactly the envelope and bytes this UI built on
     // an explicit button press; nothing is fetched or executed from text.
-    struct LocalProposal {
-        livepatch::Envelope envelope;
-        std::vector<std::uint8_t> payload;
-        std::string summary;
-    };
-    struct LocalVerifier final:livepatch::Verifier {
-        const LocalProposal& p;
-        explicit LocalVerifier(const LocalProposal& proposal):p(proposal) {}
-        bool verify(const livepatch::Envelope& e,std::span<const std::uint8_t> bytes) noexcept override {
-            try {
-                const auto& x=p.envelope;
-                if(!(e.scope==x.scope&&e.patchId==x.patchId&&e.payloadSha256==x.payloadSha256&&
-                     e.baseRevision==x.baseRevision&&e.tick==x.tick&&e.kind==x.kind&&e.target==x.target))return false;
-                if(bytes.size()!=p.payload.size()||!std::equal(bytes.begin(),bytes.end(),p.payload.begin()))return false;
-                pack::Sha256 h;h.update(bytes.data(),bytes.size());
-                const auto d=h.finish();
-                return pack::toHex(d.data(),d.size())==e.payloadSha256;
-            } catch(...) {return false;}
-        }
-    };
+    using LocalProposal=livepatch::LocalProposal;
+    using LocalVerifier=livepatch::LocalVerifier;
     static markup::EditDomain domainOf(livepatch::Kind k) noexcept {
         switch(k){
         case livepatch::Kind::Object:return markup::EditDomain::Object;
@@ -477,17 +460,10 @@ private:
     }
     bool makeLocalProposal(std::string target,const std::string& payload,std::string summary) {
         if(!tick_||payload.empty())return false;
-        std::array<std::uint8_t,16> id{};
-        std::random_device rd;
-        for(auto& b:id)b=std::uint8_t(rd());
-        pack::Sha256 h;h.update(payload.data(),payload.size());
-        const auto d=h.finish();
-        LocalProposal p;
-        p.envelope={bridge_.scope(epoch_),pack::toHex(id.data(),id.size()),pack::toHex(d.data(),d.size()),
-                    0,*tick_,livepatch::Kind::Object,std::move(target)};
-        if(!livepatch::validEnvelope(p.envelope))return false;
-        p.payload.assign(payload.begin(),payload.end());
-        p.summary=std::move(summary);
+        auto proposal=livepatch::createLocalProposal(bridge_.scope(epoch_),0,*tick_,
+            livepatch::Kind::Object,std::move(target),payload,std::move(summary));
+        if(!proposal)return false;
+        auto& p=*proposal;
         markup::HistoryEntry e;
         e.id=p.envelope.patchId;e.author=markup::EditAuthor::Developer;e.domain=markup::EditDomain::Object;
         e.target=p.envelope.target;e.summary=p.summary.substr(0,markup::EditHistory::MaxText);e.tick=*tick_;
