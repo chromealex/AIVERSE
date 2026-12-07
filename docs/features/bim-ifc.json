@@ -164,7 +164,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 4j records implementation SHA and actual isolated regression evidence; native and catalog checks remain pending.",
+      "note": "Stage 5a records implementation SHA, actual prior native CI and focused Python results.",
       "evidence": [
         "docs/agent-handoffs/bim-ifc-stage1.md",
         "docs/agent-handoffs/bim-ifc-stage2.md",
@@ -178,7 +178,8 @@
         "docs/agent-handoffs/bim-ifc-stage4g.md",
         "docs/agent-handoffs/bim-ifc-stage4h.md",
         "docs/agent-handoffs/bim-ifc-stage4i.md",
-        "docs/agent-handoffs/bim-ifc-stage4j.md"
+        "docs/agent-handoffs/bim-ifc-stage4j.md",
+        "docs/agent-handoffs/bim-ifc-stage5a.md"
       ]
     },
     "documentation": {
