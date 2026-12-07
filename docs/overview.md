@@ -183,6 +183,17 @@ runtime-generated paths, script-only calls, city connections, Strata and
 runtime LOD generation require explicit names such as
 `["auto", "city-client"]`. The absence of `engineModules` retains the
 legacy defaults.
+For Web packaging, `packaging.targets.web.exceptions` accepts `"off"` (default,
+historical small build) or `"wasm"` (native WebAssembly exception handling,
+`-fwasm-exceptions` throughout C/C++ and link). For example:
+`"packaging": {"targets": {"web": {"exceptions": "wasm"}}}`.
+This permits caught loader errors to reach existing C++ handlers, not
+uncaught exceptions. It increases binary size and may increase startup
+cost on older devices. The JS-based `-fexceptions` mode is not exposed.
+Native targets are unchanged. Repackaging without the setting resets the
+cached Web exception mode. Direct CMake builds can use
+`-DAIVERSE_WEB_EXCEPTIONS=wasm`.
+
 A target-specific
 `packaging.targets.web.engineModules` or similar overrides the shared list.
 For example, `"packaging": {"engineModules": [], "targets":

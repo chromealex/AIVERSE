@@ -1,0 +1,36 @@
+name: Web exception mode contract
+on:
+  pull_request:
+    paths:
+      - 'platform/cmake/WebExceptions.cmake'
+      - 'tools/aiversebuild/WebExceptions.h'
+      - 'tools/aiversebuild/main.cpp'
+      - 'CMakeLists.txt'
+      - 'tests/build/web-exceptions/**'
+      - '.github/workflows/web-exceptions-contract.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate real project JSON setting
+        run: |
+          c++ -std=c++20 -Wall -Wextra -Werror -I. tests/build/web-exceptions/settings.cpp engine/data/Json.cpp engine/core/Fixed.cpp -o "$RUNNER_TEMP/settings"
+          "$RUNNER_TEMP/settings"
+      - uses: mymindstorm/setup-emsdk@v14
+        with: { version: 3.1.74 }
+      - name: Validate exception and longjmp ABI in actual WASM
+        run: |
+          set -eu
+          for mode in off wasm off; do
+            emcmake cmake -S tests/build/web-exceptions -B "$RUNNER_TEMP/exception-build" -DCMAKE_BUILD_TYPE=Release -DAIVERSE_WEB_EXCEPTIONS="$mode"
+            cmake --build "$RUNNER_TEMP/exception-build"
+            node "$RUNNER_TEMP/exception-build/web_exception_contract.js"
+          done
+          if emcmake cmake -S tests/build/web-exceptions -B "$RUNNER_TEMP/invalid-build" -DAIVERSE_WEB_EXCEPTIONS=js; then
+            echo "Invalid exception mode was accepted"
+            exit 1
+          fi
