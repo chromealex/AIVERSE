@@ -4426,6 +4426,13 @@ if(AIVERSE_BUILD_STRATA)
             add_test(NAME strata_vulkan_kernel
                 COMMAND aiverse_strata_vulkan_kernel_tests)
             set_tests_properties(strata_vulkan_kernel PROPERTIES SKIP_RETURN_CODE 77)
+            option(AIVERSE_SPATIUM_VULKAN_OWNER_TESTS "Require native Vulkan SPATIUM owner acceptance" OFF)
+            if(AIVERSE_SPATIUM_VULKAN_OWNER_TESTS)
+                add_test(NAME strata_vulkan_spatium_owner
+                    COMMAND aiverse_strata_vulkan_kernel_tests --require-spatium)
+                set_tests_properties(strata_vulkan_spatium_owner PROPERTIES
+                    LABELS "STRATA;SPATIUM;GPU;Vulkan" TIMEOUT 180 RUN_SERIAL TRUE)
+            endif()
         endif()
         add_executable(aiverse_strata_render_routing_tests
             tests/render/strata_render_routing.cpp)
