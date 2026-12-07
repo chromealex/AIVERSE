@@ -264,6 +264,26 @@ gfx::BufferHandle GpuMetadataScene::findCasterMetadata(const std::string& key,
     return it!=entries_.end()&&it->second.asset==&asset?find(key,model):gfx::BufferHandle{};
 }
 
+bool GpuMetadataScene::localClusterBounds(const std::string& key,
+        const Model& model, const ModelAsset& asset, uint32_t primitive,
+        ClusterBounds& out) const {
+    if (!findCasterMetadata(key, model, asset).valid() ||
+        primitive >= asset.primitives.size()) return false;
+    const auto& geometry = asset.primitives[primitive].geometry;
+    if (geometry.bounds.empty() ||
+        geometry.bounds.size() != geometry.nodes.size()) return false;
+    ClusterBounds result = geometry.bounds.front();
+    for (const auto& bound : geometry.bounds) {
+        if (!finiteBounds(bound)) return false;
+        for (uint32_t axis = 0; axis < 3; ++axis) {
+            if (bound.min[axis] < result.min[axis]) result.min[axis] = bound.min[axis];
+            if (bound.max[axis] > result.max[axis]) result.max[axis] = bound.max[axis];
+        }
+    }
+    out = result;
+    return true;
+}
+
 bool GpuMetadataScene::indexBinding(const std::string& key,
                                     const Model& model,
                                     IndexBinding& out) const {
