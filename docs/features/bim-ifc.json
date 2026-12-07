@@ -44,7 +44,14 @@
     "engine/physics/StaticBoxEcs.h",
     "tests/physics/static_box_bindings.cpp",
     "tests/physics/static_box_ecs.cpp",
-    "docs/agent-handoffs/bim-ifc-stage4h.md"
+    "docs/agent-handoffs/bim-ifc-stage4h.md",
+    "engine/physics/StaticBoxReference.h",
+    "engine/physics/StaticBoxPersistence.h",
+    "engine/physics/StaticBoxRestoreBarrier.h",
+    "engine/physics/StaticBoxSimulation.h",
+    "tests/physics/static_box_persistence.cpp",
+    "tests/physics/static_box_registry.cpp",
+    "docs/agent-handoffs/bim-ifc-stage4i.md"
   ],
   "traits": {
     "editable": false,
@@ -55,7 +62,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.2h data-only asset reference and opt-in ECS barrier reconciliation; actual host scheduling and persistence remain pending.",
+      "note": "H15c.2i planned: persistent immutable asset reference, restore-serial barrier and explicit ordered host physics system adapter.",
       "evidence": []
     },
     "architecture": {
@@ -92,7 +99,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Immutable asset reference data only; explicit reset/rebuild boundary, no native serialization or rollback registration.",
+      "note": "Planned native PersistentEcsRegistry component codec; no backend handle serialization.",
       "evidence": []
     },
     "graphs": {
