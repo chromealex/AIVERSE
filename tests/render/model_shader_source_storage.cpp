@@ -9,6 +9,8 @@
 #include "engine/render/MacroTileCompositionShaders.h"
 #include "engine/render/MacroTileFeatherShaders.h"
 #include "engine/render/RtReflectionShadersMetal.h"
+#include "engine/render/RtDenoiseShaders.h"
+#include "engine/render/LumaWeaveHybridMaterialQuery.h"
 #include "engine/render/RtDebugShaders.h"
 #include "engine/render/RtDebugShadersMetal.h"
 #include "engine/render/GiGpuSmallSceneShaders.h"
@@ -96,7 +98,67 @@ constexpr bool spectraComputeStorageContract(){
     return true;
 }
 static_assert(spectraComputeStorageContract());
+constexpr const char* kNativeQuerySources[]={
+    rtrefl::kRtGeometryGlsl,rtrefl::kRtGeometryMsl,
+    rtrefl::kRtTraversalGlsl,rtrefl::kRtTraversalMsl,
+    hybrid::hybridNativeGLSL,hybrid::hybridNativeMetal
+};
+constexpr bool nativeQueryStorageContract(){
+    for(const auto* source:kNativeQuerySources){
+#if defined(__EMSCRIPTEN__)
+        if(!source||source[0]!='\0')return false;
+#else
+        if(!source||std::string_view(source).size()<100)return false;
+#endif
+    }
+    return true;
+}
+static_assert(nativeQueryStorageContract());
 int main(int argc,char** argv) {
+    const char* sharedRtBodies[]={rt::kRtHitGlsl,rt::kRtHitMsl,rtdn::kDnBlock,
+        rtdn::kDnHelpers,rtdn::kDnTemporal,rtdn::kDnAtrous,rtdn::kDnUpsample};
+    for(const auto* source:sharedRtBodies){
+#if defined(__EMSCRIPTEN__)
+        if(!source||source[0]!='\0'){
+            std::cerr<<"FAIL native shared RT source retained\n";return 1;
+        }
+#else
+        if(!source||std::string_view(source).size()<100){
+            std::cerr<<"FAIL native shared RT source missing\n";return 1;
+        }
+#endif
+    }
+    const auto materialGlsl=hybrid::hybridMaterialQueryGLSL(32),
+        materialMsl=hybrid::hybridMaterialQueryMetal(32);
+    const std::string denoiserSources[]={
+        rtdn::dnGlsl(rtdn::kDnTemporal,rtdn::kTemporalIo),
+        rtdn::dnGlsl(rtdn::kDnAtrous,rtdn::kAtrousIo),
+        rtdn::dnGlsl(rtdn::kDnUpsample,rtdn::kUpsampleIo),
+        rtdn::dnMsl(rtdn::kDnTemporal,rtdn::kTemporalIo),
+        rtdn::dnMsl(rtdn::kDnAtrous,rtdn::kAtrousIo),
+        rtdn::dnMsl(rtdn::kDnUpsample,rtdn::kUpsampleIo)
+    };
+    for(const auto& source:denoiserSources){
+#if defined(__EMSCRIPTEN__)
+        if(!source.empty()){
+            std::cerr<<"FAIL RT denoiser source retained\n";return 1;
+        }
+#else
+        if(source.size()<1000){
+            std::cerr<<"FAIL native RT denoiser source missing\n";return 1;
+        }
+#endif
+    }
+#if defined(__EMSCRIPTEN__)
+    if(!materialGlsl.empty()||!materialMsl.empty()){
+        std::cerr<<"FAIL hardware material query generated on Web\n";return 1;
+    }
+#else
+    if(materialGlsl.find("rayQueryEXT")==std::string::npos||
+       materialMsl.find("metal_raytracing")==std::string::npos){
+        std::cerr<<"FAIL native hardware material query source missing\n";return 1;
+    }
+#endif
     namespace volume=aiverse::spectra::volume;
     namespace volumeRender=aiverse::spectra::volume::render_shaders;
     const std::string* volumeSources[]={
