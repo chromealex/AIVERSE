@@ -406,6 +406,27 @@ static bool testOwnedSpatialVulkan(gfx::Device& dev){
     return true;
 }
 
+static void testSpatialParityComparison(){
+    GpuSelectionReadback a,b;
+    a.status=b.status=GpuSelectionReadback::Status::Valid;
+    a.ranges={{1,400,3,0,0,0,0,0},{2,403,3,0,1,0,3,0}};
+    a.counters.produced=2;b=a;
+    std::swap(b.ranges[0],b.ranges[1]);b.counters.examined=10;
+    AIVERSE_TEST_CHECK(equalSpatialSelection(a,b));
+    b.ranges[0].materialGroup=7;
+    AIVERSE_TEST_CHECK(!equalSpatialSelection(a,b));
+    b=a;b.counters.overflow=1;AIVERSE_TEST_CHECK(!equalSpatialSelection(a,b));
+    b=a;b.counters.invalid=1;AIVERSE_TEST_CHECK(!equalSpatialSelection(a,b));
+    b=a;b.counters.produced=1;AIVERSE_TEST_CHECK(!equalSpatialSelection(a,b));
+    b=a;b.ranges[0].reserved=1;AIVERSE_TEST_CHECK(!equalSpatialSelection(a,b));
+    b=a;b.ranges[0].indexCount=0;AIVERSE_TEST_CHECK(!equalSpatialSelection(a,b));
+    b=a;b.status=GpuSelectionReadback::Status::ReadbackFailed;
+    AIVERSE_TEST_CHECK(!equalSpatialSelection(a,b));
+    a.ranges[1]=a.ranges[0];b=a;AIVERSE_TEST_CHECK(!equalSpatialSelection(a,b));
+    a.ranges.clear();a.counters.produced=0;b=a;
+    AIVERSE_TEST_CHECK(equalSpatialSelection(a,b));
+}
+
 int main(int argc,char** argv) {
     const bool compileOnly=argc==2 && std::string(argv[1])=="--compile-only";
     const bool requireSpatial=argc==2 && std::string(argv[1])=="--require-spatium";
@@ -414,6 +435,7 @@ int main(int argc,char** argv) {
         std::cerr<<"usage: strata_vulkan_kernel [--compile-only|--require-device|--require-spatium]\n";
         return 2;
     }
+    testSpatialParityComparison();
     std::string error;
     std::vector<uint32_t> spirv;
     AIVERSE_TEST_CHECK(aiverse::gfx::vk::compileComputeProgram(
