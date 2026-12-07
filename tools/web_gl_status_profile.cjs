@@ -46,11 +46,36 @@ function launchOptions(engine) {
         options.args=["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader","--ignore-gpu-blocklist"];
     return options;
 }
+// Chromium may cancel a redundant preload after another request has
+// delivered the same package. Never exempt a missing or failed transfer.
+function classifyRequestFailures(failures,completed,hasFrame){
+    const ignored=[],unresolved=[];
+    for(const f of failures){
+        const duplicate=hasFrame&&f.method==="GET"&&f.errorText==="net::ERR_ABORTED"&&
+            /\/index\.data(?:\?|$)/.test(f.url)&&
+            completed.some(r=>r.url===f.url&&r.method==="GET"&&r.status===200&&r.completeBody);
+        (duplicate?ignored:unresolved).push(f);
+    }
+    return {ignored,unresolved};
+}
 async function profilePage(browser,url,timeout) {
     const context=await browser.newContext({viewport:{width:1280,height:760}});
     try {
         const page=await context.newPage();
-        const errors=[],requestFailures=[],httpErrors=[];
+        const errors=[],requestFailures=[],httpErrors=[],completedRequests=[],finishedTasks=[];
+        page.on("requestfinished",request=>{
+            finishedTasks.push((async()=>{
+                try{
+                    const response=await request.response();
+                    if(!response)return;
+                    const size=await request.sizes();
+                    const expected=Number(response.headers()["content-length"]??0);
+                    completedRequests.push({url:request.url(),method:request.method(),status:response.status(),
+                        bodyBytes:size.responseBodySize,expectedBytes:expected,
+                        completeBody:expected>0&&size.responseBodySize===expected});
+                }catch(error){errors.push("request completion evidence: "+String(error));}
+            })());
+        });
         page.on("pageerror",error=>errors.push(String(error)));
         page.on("console",message=>{if(message.type()==="error")errors.push(message.text());});
         page.on("requestfailed",request=>requestFailures.push({
@@ -72,13 +97,19 @@ async function profilePage(browser,url,timeout) {
                 return p?{milestones:p.milestones,final:p.snapshot()}:null;
             });
         } catch(error) {failure=failure??String(error);}
+        // Collect completed package evidence after the milestone snapshot; do
+        // not extend the measured startup interval or suppress real errors.
+        await Promise.all(finishedTasks);
+        const {ignored,unresolved}=classifyRequestFailures(requestFailures,completedRequests,
+            !!data?.milestones["map assets ready"]&&!!data?.milestones["first map frame"]);
         if(!failure&&errors.length)failure=errors.join("\n");
         if(!failure&&httpErrors.length)failure="HTTP errors: "+JSON.stringify(httpErrors);
-        if(!failure&&requestFailures.length)failure="request failures: "+JSON.stringify(requestFailures);
+        if(!failure&&unresolved.length)failure="request failures: "+JSON.stringify(unresolved);
         if(!failure&&(!data?.milestones["map assets ready"]||!data?.milestones["first map frame"]||
             !data.milestones["first map frame"].queries.getError?.calls))
             failure="missing loading milestone or getError observations";
-        return {url,browserVersion:browser.version(),failure,errors,requestFailures,httpErrors,profile:data};
+        return {url,browserVersion:browser.version(),failure,errors,requestFailures:unresolved,
+            redundantRequestCancellations:ignored,completedRequests,httpErrors,profile:data};
     } finally {await context.close();}
 }
 async function main() {
@@ -93,5 +124,5 @@ async function main() {
         if(result.failure)process.exitCode=1;
     }finally{await browser.close();}
 }
-module.exports={installWebGLStatusProfile,profilePage,launchOptions,ENGINES};
+module.exports={installWebGLStatusProfile,profilePage,launchOptions,ENGINES,classifyRequestFailures};
 if(require.main===module)main().catch(error=>{console.error(error);process.exitCode=1;});

@@ -1,6 +1,6 @@
 // No browser or npm dependency required for this diagnostic contract.
 const assert=require("node:assert/strict");
-const {installWebGLStatusProfile}=require("./web_gl_status_profile.cjs");
+const {installWebGLStatusProfile,classifyRequestFailures}=require("./web_gl_status_profile.cjs");
 const {median,summarizeComparison,retryableTransport,runPairs}=require("./web_gl_status_compare.cjs");
 let time=0;
 class FakeGL{
@@ -44,6 +44,15 @@ assert.deepEqual(summary.metrics["ready.elapsedMs"],{baseline:21,candidate:16,de
 const transient={failure:"request failed",errors:[],httpErrors:[],
     requestFailures:[{url:"http://localhost/index.data",method:"GET",errorText:"net::ERR_ABORTED"}]};
 assert.equal(retryableTransport(transient),true);
+const aborted=transient.requestFailures;
+const delivered=[{url:aborted[0].url,method:"GET",status:200,completeBody:true}];
+assert.deepEqual(classifyRequestFailures(aborted,delivered,true),{ignored:aborted,unresolved:[]});
+for(const [completed,frame] of [[[],true],[delivered,false],[[{...delivered[0],completeBody:false}],true],
+    [[{...delivered[0],status:206}],true],[[{...delivered[0],url:"http://other/index.data"}],true]]){
+    assert.deepEqual(classifyRequestFailures(aborted,completed,frame),{ignored:[],unresolved:aborted});
+}
+const reset=[{...aborted[0],errorText:"net::ERR_CONNECTION_RESET"}];
+assert.deepEqual(classifyRequestFailures(reset,delivered,true),{ignored:[],unresolved:reset});
 assert.equal(retryableTransport({...transient,errors:["runtime error"]}),false);
 assert.equal(retryableTransport({...transient,httpErrors:[{status:404}]}),false);
 assert.equal(retryableTransport({...transient,requestFailures:[{url:"http://localhost/index.data",method:"GET",errorText:"unknown"}]}),false);
