@@ -1,5 +1,6 @@
 #pragma once
 #include "StrataSpatialRouteTiming.h"
+#include "StrataSpatialParity.h"
 
 namespace aiverse::render::strata {
 
@@ -69,6 +70,81 @@ public:
         if(ok)lastBaseline_=frame;
         return ok;
     }
+    // Explicit isolated A/B validation trial. Both selectors use the same
+    // immutable staged source, roster and pass; no draw handles leave here.
+    // It may run without prior backend parity precisely because it is a
+    // diagnostic probe. No timing evidence from this mixed frame is recorded.
+    bool beginParityProbe(gfx::Device& d,const GpuMetadataScene& owner,
+        const std::string& key,const Model& model,const ModelAsset& asset,
+        const std::vector<GpuSceneInstance>& instances,const GpuPassConfig& pass,
+        uint64_t scene,uint64_t sourceEpoch) {
+        const auto frame=d.frameSerial(),fence=d.gpuSubmissionFence();
+        if(pendingParity_||(device_&&device_!=&d)||!frame||frame<=lastFrame_||
+            !fence||!d.gpuHealthy()||!d.canUpdateSharedBuffers()||!scene||!sourceEpoch)
+            return false;
+        PreparedSpatialSnapshot packet;
+        if(!prepareSpatialSnapshot(owner,key,model,asset,instances,pass,frame,packet)||
+           pass.maxOutputClusters>2048)return false;
+        GpuMetadataScene::IndexBinding binding;
+        if(!owner.indexBinding(key,model,binding))return false;
+        device_=&d;lastFrame_=frame;
+        parityReport_={SpatialParityStatus::Refused,frame,fence,scene,sourceEpoch,model.geometryRevision};
+        GpuSelectionSubmission baseline,filtered;
+        if(!legacy(d,packet.metadata,instances,pass,baseline)||
+           !spatial_.dispatch(d,owner,key,model,asset,instances,pass,scene,sourceEpoch,true,filtered)||
+           !baseline.valid()||!filtered.valid()||!filtered.spatialPrefilterApplied||
+           filtered.indirect.valid())return false;
+        auto state=std::make_shared<SpatialParityReadbacks>();
+        const bool a=legacy_.requestReadback(d,baseline,[state](GpuSelectionReadback r){
+            state->legacy=std::move(r);state->legacyReady=true;
+        });
+        const bool b=spatial_.requestReadback(d,filtered,[state](GpuSelectionReadback r){
+            state->filtered=std::move(r);state->filteredReady=true;
+        });
+        if(!a||!b)return false;
+        parityReport_.status=SpatialParityStatus::Pending;
+        parityReport_.route=filtered.spatialMaintenance;
+        parityPacket_=std::move(packet);parityPass_=pass;
+        parityFirstIndex_=binding.firstIndex;pendingParity_=std::move(state);
+        return true;
+    }
+
+    // Poll using a live source supplied by the scene owner. The CPU oracle
+    // compares the original captured roster and pass, not today's camera.
+    // A match is historical exact-submission evidence only.
+    SpatialParityReport pollParityProbe(gfx::Device& d,const GpuMetadataScene& owner,
+        const std::string& key,const Model& model,const ModelAsset& asset,
+        uint64_t scene,uint64_t sourceEpoch) {
+        if(device_!=&d)return {};
+        if(!pendingParity_)return parityReport_;
+        const auto frame=d.frameSerial();
+        GpuMetadataScene::IndexBinding binding;
+        if(!d.gpuHealthy()||frame<parityReport_.frame||frame-parityReport_.frame>128||
+           scene!=parityReport_.scene||sourceEpoch!=parityReport_.sourceEpoch||
+           parityPacket_.owner!=&owner||parityPacket_.model!=&model||
+           parityPacket_.asset!=&asset||parityPacket_.sourceKey!=key||
+           model.geometryRevision!=parityReport_.sourceRevision||
+           parityPacket_.metadata!=owner.findCasterMetadata(key,model,asset)||
+           !owner.indexBinding(key,model,binding)||binding.firstIndex!=parityFirstIndex_){
+            parityReport_.status=SpatialParityStatus::Expired;
+            clearParityProbe();return parityReport_;
+        }
+        if(!spatial::mortonSnapshotFenceReady(parityReport_.fence,d.gpuCompletedFence())||
+           !pendingParity_->legacyReady||!pendingParity_->filteredReady)return parityReport_;
+        const auto& a=pendingParity_->legacy;
+        const auto& b=pendingParity_->filtered;
+        parityReport_.legacyRanges=a.counters.produced;parityReport_.spatialRanges=b.counters.produced;
+        parityReport_.legacyExamined=a.counters.examined;parityReport_.spatialExamined=b.counters.examined;
+        const bool equal=equalSpatialSelection(a,b)&&
+            compareGpuSelection(asset,parityPacket_.instances,parityPass_,parityFirstIndex_,a)&&
+            compareGpuSelection(asset,parityPacket_.instances,parityPass_,parityFirstIndex_,b);
+        parityReport_.status=equal?SpatialParityStatus::Matched:SpatialParityStatus::Mismatch;
+        clearParityProbe();
+        if(!equal){timing_.reset(d);spatial_.invalidate();lastTrial_=lastBaseline_=0;}
+        return parityReport_;
+    }
+    bool parityProbePending()const{return bool(pendingParity_);}
+
     bool requestReadback(gfx::Device& d,const GpuSelectionSubmission& s,
                          GpuSelectionReadbackFn callback){
         if(device_!=&d){if(callback)callback({});return false;}
@@ -79,6 +155,7 @@ public:
     void invalidate(gfx::Device& d){
         if(device_&&device_!=&d)return;
         timing_.reset(d);spatial_.invalidate();key_={};
+        clearParityProbe();parityReport_={};
         lastTrial_=lastBaseline_=0;
     }
     bool shutdown(gfx::Device& d){
@@ -87,11 +164,18 @@ public:
             if(!spatial::mortonSnapshotFenceReady(fence,d.gpuCompletedFence()))return false;
         if(!spatial_.shutdown(d))return false;
         timing_.reset(d);legacy_.shutdown(d);
+        clearParityProbe();parityReport_={};
         legacyFences_={};device_=nullptr;lastFrame_=lastTrial_=lastBaseline_=0;
         key_={};scene_=sourceEpoch_=revision_=0;metadata_={};
         return true;
     }
 private:
+    void clearParityProbe(){pendingParity_.reset();parityPacket_={};parityPass_={};parityFirstIndex_=0;}
+    std::shared_ptr<SpatialParityReadbacks> pendingParity_;
+    PreparedSpatialSnapshot parityPacket_{};
+    GpuPassConfig parityPass_{};
+    SpatialParityReport parityReport_{};
+    uint32_t parityFirstIndex_=0;
     bool legacy(gfx::Device& d,gfx::BufferHandle metadata,
         const std::vector<GpuSceneInstance>& instances,const GpuPassConfig& pass,
         GpuSelectionSubmission& out){
