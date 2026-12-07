@@ -55,6 +55,20 @@ LSS_FN vec3 localSurfaceDirect(vec3 world,vec3 n,vec3 V,float specK,LSS_U LSS_MA
     return max(sum,vec3(0.0));
 }
 )";
+inline constexpr char undefines[]=R"(
+#undef LSS_FN
+#undef LSS_U
+#undef LSS_MAP_ARGS
+#undef LSS_SPOTVP
+#undef LSS_SPOTINFO
+#undef LSS_INFO
+#undef LSS_LIGHT
+#undef LSS_LIGHT_AT
+#undef LSS_RSQRT
+#undef LSS_OUTSIDE
+#undef LSS_COMPARE
+#undef LSS_FALLBACK
+)";
 inline std::string glslHelpers(){
     return std::string(local_vsm_sampling_shader::glslStruct)+local_vsm_sampling_shader::glslHelpers()+R"(
 struct LocalSurfaceLight {
@@ -81,7 +95,7 @@ uniform highp sampler2DShadow tex27;
 #define LSS_OUTSIDE(v) (any(lessThan(v,vec2(0.0)))||any(greaterThan(v,vec2(1.0))))
 #define LSS_COMPARE(uv,d) texture(spot,vec3(uv,d))
 #define LSS_FALLBACK(w) localSurfaceSpotFallback(spot,w)
-)"+body;
+)"+body+undefines;
 }
 inline std::string metalHelpers(){
     return std::string(local_vsm_sampling_shader::metalStruct)+local_vsm_sampling_shader::metalHelpers()+R"(
@@ -109,7 +123,7 @@ struct LocalSurfaceU {
 #define LSS_OUTSIDE(v) (any((v)<float2(0.0))||any((v)>float2(1.0)))
 #define LSS_COMPARE(uv,d) spot.sample_compare(spotSampler,uv,d)
 #define LSS_FALLBACK(w) localSurfaceSpotFallback(u,spot,spotSampler,w)
-)"+body+R"(
+)"+body+undefines+R"(
 #undef vec2
 #undef vec3
 #undef vec4
