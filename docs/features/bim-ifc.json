@@ -57,7 +57,10 @@
     ".github/workflows/bim-static-physics.yml",
     "tools/importers/bim/ifc_stair_parts.py",
     "tools/importers/bim/test_ifc_stair_parts.py",
-    "docs/agent-handoffs/bim-ifc-stage5a.md"
+    "docs/agent-handoffs/bim-ifc-stage5a.md",
+    "tools/importers/bim/ifc_oriented_box.py",
+    "tools/importers/bim/test_ifc_oriented_box.py",
+    "docs/agent-handoffs/bim-ifc-stage5b.md"
   ],
   "traits": {
     "editable": false,
@@ -68,7 +71,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.3a explicit directly aggregated rectangular stair parts; preview evidence only.",
+      "note": "H15c.3b planned: explicit orthogonal cross-section oriented rail solids and direct POST members; no inferred assembly or safety.",
       "evidence": []
     },
     "architecture": {
@@ -140,7 +143,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Native CI 47786753420 at 49bf4c5d passed 7/7 named tests. New stair parts helper isolated Python 4/4 PASS; actual IFC parser and integrated extraction not run.",
+      "note": "Prior 7 native tests passed on 49bf4c5d; new oriented geometry tests pending.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py",
