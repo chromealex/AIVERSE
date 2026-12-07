@@ -11,7 +11,7 @@ struct SpatialSnapshotGpuLimits {
     uint32_t capacity=4096;
     uint64_t maxAccelerationBytes=8u*1024u*1024u;
     uint64_t maxMaintenanceWork=0;
-    bool verifyNegativeMask=false; // Vulkan-only diagnostic opt-in
+    bool verifyNegativeMask=false; // Metal/Vulkan diagnostic opt-in
 };
 
 // Dedicated owner of acceleration buffers and diagnostic selector.
