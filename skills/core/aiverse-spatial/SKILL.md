@@ -119,3 +119,6 @@ CTest CPU targets cover snapshot policy, dirty delta, measured route and numeric
 
 ## SPATIUM Stage 27 — bounded batch cost-class bank
 `engine/spatial/MortonBatchWorkload.h` provides a pure cost classifier over validated world AABBs and frustum query: exact candidate count and five screen-footprint bins, including uncertainty. `MortonBatchCostBank` holds eight independent `MortonMeasuredRoute` profiles with trial-only LRU insertion, lookup without eviction and independent hysteresis. Use full structural class equality; the owner must separately scope source/policy/roster and device identities. Do not use cost classes as visibility masks or correctness certificates. The isolated class/bank fixture passed GCC, Clang and Clang ASan/UBSan from seven exact branch blobs. No physical GPU timing or production acceleration is implied.
+
+## SPATIUM Stage 28A — trial admission budget
+`MortonBatchTrialBudget.h` bounds monotonic attempt frequency, fixed-window attempt count, group size, logical node work and requested readback bytes before automatic calibration. Count failed attempts too; do not treat logical admission as a GPU millisecond limit or authoritative simulation policy. Isolated exact-blob CPU fixture passed GCC, Clang and ASan/UBSan.
