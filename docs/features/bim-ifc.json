@@ -51,7 +51,9 @@
     "engine/physics/StaticBoxSimulation.h",
     "tests/physics/static_box_persistence.cpp",
     "tests/physics/static_box_registry.cpp",
-    "docs/agent-handoffs/bim-ifc-stage4i.md"
+    "docs/agent-handoffs/bim-ifc-stage4i.md",
+    "tests/physics/static_box_simulation.cpp",
+    "docs/agent-handoffs/bim-ifc-stage4j.md"
   ],
   "traits": {
     "editable": false,
@@ -62,7 +64,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.2i versioned asset reference codec and opt-in ordered scheduler/restore adapter; no actual host wiring.",
+      "note": "H15c.2j planned: actual Simulation/World/Scene host fixture, single-authority admission and duplicate installation guard.",
       "evidence": []
     },
     "architecture": {
@@ -134,7 +136,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Actual isolated GCC/Clang sanitizer tests passed three groups each on exact codec/barrier sources; native registry/scheduler and Box3D NOT RUN.",
+      "note": "Native fixture pending; prior standalone evidence remains limited.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py",
