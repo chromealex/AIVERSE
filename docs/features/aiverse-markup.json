@@ -157,7 +157,8 @@
       "status": "not_run",
       "note": "Pending implementation and verification. Stage 12I-B3 source: standalone dockable MARKUP History in the Scene workspace and window menu; typed project-bound archive list/open/delete/copy/export without an active game or capture, summary/ID search and Game/Scene/comparison/damaged filters, read-only paired-frame display, native confirmed deletion and explicit local JSON feedback bundle export. No agent dispatch, task assignment or world mutation. New filter fixture 4/4 and isolated strict TypeScript check passed; full native/HTML integration and export dialog acceptance not run. Stage 12I-C1 source: standalone MARKUP History prepares a bounded native text request carrying the archived feedback content ID. A focused trusted WebView receives an exact preview and one-use native review; explicit native confirmation rechecks project and immutable archive before delegating to the existing studio.agentStart/AgentRun (Codex or Claude Code). Only reviewed archived text is included; PNGs require separate explicit bundle export. Existing Agent panel shows live output; submission is not verified completion. Durable issue/PR/run links, automatic image attachment, external task status and repeat visual acceptance remain pending.",
       "evidence": [
-        "docs/evidence/markup/stage12ib3-standalone-history.log"
+        "docs/evidence/markup/stage12ib3-standalone-history.log",
+        "docs/evidence/markup/stage12ic1-agent-review.log"
       ]
     },
     "inspector": {
@@ -232,7 +233,8 @@
         "docs/evidence/markup/stage12ia-history.log",
         "docs/evidence/markup/stage12ib1-outcome.log",
         "docs/evidence/markup/stage12ib2-comparison.log",
-        "docs/evidence/markup/stage12ib3-standalone-history.log"
+        "docs/evidence/markup/stage12ib3-standalone-history.log",
+        "docs/evidence/markup/stage12ic1-agent-review.log"
       ]
     },
     "handoff": {
