@@ -269,6 +269,7 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         view_->lights().configure(manifest_["lighting"], map["lighting"], map["lights"]); // day/night, map lights
         sunVsmSettings_ = render::parseSunVsmSettings(manifest_["lighting"], map["lighting"]);
         sunVsmLastStatus_.clear();
+        ++sunVsmWorldEpoch_;sunVsmViewRevision_=sunVsmRigidWorldRevision_=0;
         const auto cascade = render::parseSunShadowCascadeSettings(manifest_["lighting"], map["lighting"]);
         // Game view submission includes camera/visibility-cropped and custom
         // caster sources. Authoring is NOT a completeness certificate.

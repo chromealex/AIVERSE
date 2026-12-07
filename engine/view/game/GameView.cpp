@@ -3,6 +3,7 @@
 #include "GameSelectionPresentation.h"
 #include "engine/view/View.h"
 #include "engine/view/GeometryBounds.h"
+#include "engine/render/SunShadowProjection.h"
 #include "engine/view/Frustum.h"
 #include "engine/view/SceneLayers.h"
 #include "engine/view/SceneLayerProviders.h"
@@ -411,6 +412,9 @@ float4 GameView::playerColor(int p) { return overlayPlayerColor(p); }   // palet
 bool GameView::init(gfx::Device& dev, const Rules& rules, FileReader reader) {
     if(modelMutationBlocked())
         throw std::logic_error("GameView init: active Model readers or appearance transaction");
+    sunVsmExpectedGeometry_.reset();sunVsmViewReceipt_.reset();
+    ++sunVsmGeometryRevision_;
+    std::optional<size_t> stagedSunVsmExpected;
     pendingSurfaceLease_.reset();
     framePublication_.invalidate();
     // Terrain, fog, roads, shores and overlays also own RHI handles when a
@@ -635,6 +639,8 @@ bool GameView::init(gfx::Device& dev, const Rules& rules, FileReader reader) {
         }
         try {
             geometryScene_->loadTransactional(dev,incomingGeometry,read_);
+            if(incomingGeometry["instances"].isArray())
+                stagedSunVsmExpected=incomingGeometry["instances"].size();
             resetStrataDiagnostics();
         }
         catch(const std::exception& e) {
@@ -644,6 +650,9 @@ bool GameView::init(gfx::Device& dev, const Rules& rules, FileReader reader) {
     } else if(incomingGeometryWarning.empty()) {
         // No descriptor was configured: explicitly remove old geometry.
         geometryScene_->clear(dev);
+        if(incomingGame.isObject()&&(!incomingGame.has("geometryScene")||
+           (incomingGame["geometryScene"].isString()&&incomingGame.getStr("geometryScene").empty())))
+            stagedSunVsmExpected=0;
         resetStrataDiagnostics();
     }
 
@@ -674,6 +683,7 @@ bool GameView::init(gfx::Device& dev, const Rules& rules, FileReader reader) {
     groundFx_->init(dev, rules, read_, contentBase_);
     terrain_->init(dev, rules, read_, contentBase_);
     planets_->init(dev, terrain_->look(), read_, contentBase_);
+    sunVsmExpectedGeometry_=stagedSunVsmExpected;
     return true;
 }
 
@@ -745,6 +755,7 @@ void GameView::shutdown(gfx::Device& dev) {
         pendingShoreRecovery_->shutdown(dev);
         pendingShoreRecovery_.reset();
     }
+    sunVsmExpectedGeometry_.reset();sunVsmViewReceipt_.reset();++sunVsmGeometryRevision_;
     geometryScene_->shutdown(dev);
     resetStrataDiagnostics();
     // IMPORTANT: detach borrowed Model, graph, skin pose and material
@@ -1303,11 +1314,46 @@ private:
     render::mat4 viewProj;render::float3 camPos;EntityFxStore* fx;
 };
 
+bool GameView::appendSunVsmGeometryBounds(render::SunVsmEnvelopeBuilder& envelope)const{
+    if(!sunVsmExpectedGeometry_||!sunVsmGeometryRevision_||!dev_||
+       (gpuDeviceLease_.device()&&!gpuDeviceLease_.validFor(*dev_))||
+       strataDebugInset_||geometryScene_->strataDebugView().enabled)
+        return envelope.reject();
+    return geometryScene_->appendSunVsmResidentBounds(envelope,*sunVsmExpectedGeometry_);
+}
+
+bool GameView::sunVsmStaticViewEligible(const GameScene& scene,const std::vector<uint8_t>* vision)const{
+    // Geometry-only suppresses the custom terrain/ground/road/shore
+    // passes but does NOT suppress the actor/corpse/sprite loops below.
+    // Require those owners to be empty, including persistent view state.
+    return geometryOnly_&&!planets_->active()&&!cameraPreparedCapture_&&
+        !nativeGraphCallbackActive_&&!strictAppearanceReload_&&
+        scene.objects.empty()&&scene.events.empty()&&scene.fields.empty()&&
+        scene.roads.empty()&&scene.entityFrames.empty()&&scene.moveMarkers.empty()&&
+        (!vision||vision->empty())&&anims_.empty()&&tracers_.empty()&&
+        (!twoD_||twoD_->sunVsmEmptySource());
+}
+
+bool GameView::appendSunVsmStaticViewBounds(render::SunVsmEnvelopeBuilder& envelope,
+        const GameScene& scene,const std::vector<uint8_t>* vision,const Renderer3D& r)const{
+    sunVsmViewReceipt_.reset();
+    if(!dev_||!r.modelPacketDeviceMatches(*dev_)||!sunVsmStaticViewEligible(scene,vision)||
+       !appendSunVsmGeometryBounds(envelope))return envelope.reject();
+    sunVsmViewReceipt_=SunVsmViewReceipt{sunVsmGeometryRevision_,&scene,&r};
+    return true;
+}
+
 void GameView::draw(Renderer3D& r, const GameScene& input, double time, const std::vector<uint8_t>* vision, const MapGrid& grid) {
-    // Until the complete surface/terrain/actor/FX owners certify their
-    // sources, an accidental opt-in must not sample a partial game view.
-    // Keep ordinary visibility/fog semantics and all conventional draws.
-    if(r.wantsSunVsmCasterSources())r.rejectSunVsmCasterSource();
+    // Consume an exact one-shot owner receipt. Ordinary terrain, visibility
+    // culled actors and custom providers remain explicitly uncertified.
+    const auto receipt=sunVsmViewReceipt_;
+    sunVsmViewReceipt_.reset();
+    if(r.wantsSunVsmCasterSources()){
+        render::SunVsmEnvelopeBuilder proof;
+        if(!receipt||receipt->revision!=sunVsmGeometryRevision_||receipt->scene!=&input||
+           receipt->renderer!=&r||!sunVsmStaticViewEligible(input,vision)||
+           !appendSunVsmGeometryBounds(proof))r.rejectSunVsmCasterSource();
+    }
     if(nativeGraphCallbackActive_ || strictAppearanceReload_)
         throw std::logic_error("GameView draw during appearance transaction");
     if(planets_->active()&&!syncSimPlanetTerrain(grid))
@@ -1882,6 +1928,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     }
     if (twoD_) {
         twoD_->endFrame(grid);
+        if(r.wantsSunVsmCasterSources()&&!twoD_->sunVsmEmptySource())r.rejectSunVsmCasterSource();
         twoD_->submit(r, grid, rules_ ? float(rules_->levelHeight.toDouble()) : 1.5f);
     }
     publication.mark(Epoch::Sprites|Epoch::Animation);

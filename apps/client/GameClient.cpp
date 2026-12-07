@@ -49,6 +49,7 @@
 #endif
 #include "engine/render/HybridAoSceneHost.h"
 #include "engine/render/RenderLightingSettings.h"
+#include "engine/render/SunShadowProjection.h"
 #include "StartPlayers.h"
 #include "engine/view/game/EncounterDecals.h"   // boss encounters: ground marks
 #include "engine/platform/ContentReader.h"
@@ -1529,24 +1530,79 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 std::fprintf(stderr,"[caverns] visual streaming: %s\n",e.what());
             }
         }
+        // Resolve existing benchmark mode before source preflight. This
+        // does not change ordinary game mode or suppress any extra draws.
+        // AIVERSE_GEOMETRY_ONLY=1: clean geometry benchmark (STRATA/LOD): only
+        // the static geometry scene on a flat grey background; no terrain,
+        // water, sky gradient, fog, HUD; sun shadows only with
+        // AIVERSE_GEOMETRY_SHADOWS=1.
+        static const bool geometryOnly = [] { const char* e = std::getenv("AIVERSE_GEOMETRY_ONLY"); return e && *e && *e != '0'; }();
+        static const bool geometryShadows = [] { const char* e = std::getenv("AIVERSE_GEOMETRY_SHADOWS"); return e && *e && *e != '0'; }();
+        if (geometryOnly) {
+            view_->setGeometryOnly(true);
+            quality_.lock(); // fixed tiers: the adaptive governor would change what is measured
+            r3d_->setProfiling(true); // triangle counters for the corner panel / [strata] log
+            static bool shadowsSet = false;
+            if (!shadowsSet && !geometryShadows) { r3d_->setShadowQuality(render::ShadowQuality::Off); shadowsSet = true; }
+        }
         r3d_->beginScene(renderCam,renderW,renderH);
-        // Keep authored policy live across frames, distinguish a ready
-        // forest landscape from whole-game caster admission. GameView,
-        // FX and other producers still have no complete game certificate;
-        // never request a partial shadow view merely because WorldScene
-        // can publish its own finite envelope.
+        bool sunVsmSubmitted=false;
+        std::optional<render::Renderer3D::ScopedModelRenderPolicyOverride> sunVsmPolicy;
+        const auto reportSunVsm=[&](const char* status){
+            if(sunVsmSettings_.enabled()&&sunVsmLastStatus_!=status){
+                sunVsmLastStatus_=status;
+                std::fprintf(stderr,"[lighting] VSM %s: %s\n",
+                    render::sunVsmModeName(sunVsmSettings_.mode),status);
+            }
+        };
         if(sunVsmSettings_.enabled()){
             const char* status=planet()?"planetary source not certified":
                 cavernsVisual_?"cavern source not certified":
-                worldScene_?(worldScene_->sunVsmForestLandscapeReady()?
-                    "finite forest landscape ready; GameView/FX not certified":
-                    "WorldScene forest landscape not certified; GameView/FX not certified"):
-                    "GameView/FX not certified";
-            if(sunVsmLastStatus_!=status){
-                sunVsmLastStatus_=status;
-                std::fprintf(stderr,"[lighting] VSM %s: %s; conventional shadows\n",
-                    render::sunVsmModeName(sunVsmSettings_.mode),status);
+                !view_->sunVsmGeometryPublished()?"GameView authored geometry not published":
+                worldScene_&&worldScene_->sunVsmForestLandscapeReady()?
+                    "finite forest landscape ready; composite game not certified":
+                    "composite game not certified";
+#if defined(AIVERSE_CLIENT_NO_FX) && !defined(__EMSCRIPTEN__)
+            // Only a native geometry-only benchmark built without FX can
+            // certify this initial whole view. Other gameplay owners are
+            // not inferred absent from camera visibility. No alpha epoch:
+            // masked world/forest routes continue to refuse in the renderer.
+            const auto* encounters=mod().encounters();
+            if(geometryOnly&&geometryShadows&&spectator_&&!presentationOnly&&
+               !planet()&&!cavernsVisual_&&!lensCamerasActive_&&mode_==Mode::Normal&&
+               groundCanvas_.empty()&&pendingPings_.empty()&&pendingOrders_.empty()&&
+               (!encounters||!encounters->active())&&
+               (!hybridAoController_||!hybridAoController_->requested())&&
+               r3d_->shadowQuality()==render::ShadowQuality::High&&
+               dev.supportsPersistentDepthAtlas()&&
+               (dev.info().backend==gfx::Backend::Metal||dev.info().backend==gfx::Backend::Vulkan)
+#if !defined(NDEBUG)
+               &&!markupContextRequested
+#endif
+               ){
+                render::SunVsmEnvelopeBuilder proof;
+                render::SunVsmWorldBounds envelope;
+                if((!worldScene_||worldScene_->appendSunVsmResidentBounds(proof,{},1))&&
+                   view_->appendSunVsmStaticViewBounds(proof,*scene_,nullptr,*r3d_)&&
+                   proof.finish(envelope)){
+                    const auto viewRevision=view_->sunVsmGeometryRevision();
+                    const auto worldRevision=worldScene_?worldScene_->lumaAuthoredGeometryRevision():0;
+                    if(viewRevision!=sunVsmViewRevision_||worldRevision!=sunVsmRigidWorldRevision_){
+                        ++sunVsmWorldEpoch_;sunVsmViewRevision_=viewRevision;
+                        sunVsmRigidWorldRevision_=worldRevision;
+                    }
+                    auto policy=r3d_->modelRenderPolicyOverrides();
+                    policy.multiDraw=policy.gpuAuthored=policy.lod=false;
+                    sunVsmPolicy.emplace(*r3d_,policy);
+                    sunVsmSubmitted=sunVsmWorldEpoch_&&
+                        r3d_->setSunVsmSourceBounds(envelope.lo,envelope.hi)&&
+                        r3d_->requestSunVsmLighting(sunVsmWorldEpoch_,0,
+                            sunVsmSettings_.split(),sunVsmSettings_.pageJobs);
+                    if(!sunVsmSubmitted){sunVsmPolicy.reset();status="renderer refused; conventional";}
+                }else status="static benchmark source incomplete; conventional";
             }
+#endif
+            if(!sunVsmSubmitted)reportSunVsm(status);
         }
         // WorldScene proves either all authored cells or a bounded receiver
         // column and its ray-support halo. Caverns proves a current 3D box.
@@ -1593,19 +1649,6 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             view_->setCameraPreparedCapture(lensModelSnapshot_.get());
         }
         g_stages.lap(7);
-        // AIVERSE_GEOMETRY_ONLY=1: clean geometry benchmark (STRATA/LOD): only
-        // the static geometry scene on a flat grey background; no terrain,
-        // water, sky gradient, fog, HUD; sun shadows only with
-        // AIVERSE_GEOMETRY_SHADOWS=1.
-        static const bool geometryOnly = [] { const char* e = std::getenv("AIVERSE_GEOMETRY_ONLY"); return e && *e && *e != '0'; }();
-        static const bool geometryShadows = [] { const char* e = std::getenv("AIVERSE_GEOMETRY_SHADOWS"); return e && *e && *e != '0'; }();
-        if (geometryOnly) {
-            view_->setGeometryOnly(true);
-            quality_.lock(); // fixed tiers: the adaptive governor would change what is measured
-            r3d_->setProfiling(true); // triangle counters for the corner panel / [strata] log
-            static bool shadowsSet = false;
-            if (!shadowsSet && !geometryShadows) { r3d_->setShadowQuality(render::ShadowQuality::Off); shadowsSet = true; }
-        }
 #if !defined(NDEBUG)
         if(markupContextRequested&&markupContextEpoch&&hostPaused()&&sim_)
             r3d_->requestMarkupOpaqueCapture(markupContextEpoch,1,fbW(),fbH());
@@ -1656,6 +1699,9 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         }
         fx_->contributeVolumes(*prisma_);
         r3d_->render(pass, mainPost);
+        if(sunVsmSubmitted)reportSunVsm(r3d_->sunVsmLightingStats().admitted?
+            "binding ready":"pending or fallback");
+        sunVsmPolicy.reset();
         view_->noteRenderedFrame(r3d_->profile().cameraModelTriangles, r3d_->profile().triangles[0], r3d_->drawCalls());
         fx_->render(r3d_->lighting,r3d_.get());
         if(presentationOnly)fx_->renderPreparedGraphPool(r3d_->lighting,r3d_.get());

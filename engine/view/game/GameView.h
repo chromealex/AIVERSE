@@ -64,7 +64,7 @@ namespace aiverse::terraweave { struct PlanetSnowSurfaceSnapshot; }
 namespace aiverse::render { class CameraModelSnapshot; }
 // Held through Indirect<T> (engine/core/Indirect.h), defined in GameViewParts.h: a unit that only
 // talks to GameView does not compile the terrain / planet / overlay / fog renderers (build memory).
-namespace aiverse::render { class GeometryScene; }
+namespace aiverse::render { class GeometryScene; class SunVsmEnvelopeBuilder; }
 namespace aiverse::game::terrain { struct DetailSurface; }
 namespace aiverse::world { class NereidWaterScene; }
 namespace aiverse::view { struct VisibilityLook; class VisibilityField; }
@@ -698,6 +698,17 @@ public:
     const std::vector<std::string>& warnings() const { return warnings_; }
     // Read-only static geometry scene (HLOD / opt-in STRATA counters).
     const render::GeometryScene& geometryScene() const { return *geometryScene_; }
+    // Independent authored source proof. The declared instance count is
+    // published only on a successful GameView init, not inferred from GPU
+    // residency or a rejected transactional replacement.
+    bool appendSunVsmGeometryBounds(render::SunVsmEnvelopeBuilder&)const;
+    uint64_t sunVsmGeometryRevision()const noexcept{return sunVsmGeometryRevision_;}
+    bool sunVsmGeometryPublished()const noexcept{return sunVsmExpectedGeometry_.has_value();}
+    // Narrow complete GameView owner: the existing geometry-only mode
+    // suppresses surface passes, and actor/sprite/event owners must be empty.
+    // Other host owners still require their own independent certificate.
+    bool appendSunVsmStaticViewBounds(render::SunVsmEnvelopeBuilder&,const GameScene&,
+        const std::vector<uint8_t>* vision,const render::Renderer3D&)const;
     // Geometry-only test view (AIVERSE_GEOMETRY_ONLY): draw the static
     // geometry scene and nothing of the map surface (terrain, water, roads,
     // ground effects). Used for clean STRATA/LOD geometry benchmarks.
@@ -1099,6 +1110,15 @@ private:
     render::RenderDeviceLifetime::Lease gpuDeviceLease_;
 
     Indirect<render::GeometryScene> geometryScene_;
+    std::optional<size_t> sunVsmExpectedGeometry_;
+    uint64_t sunVsmGeometryRevision_=0;
+    struct SunVsmViewReceipt {
+        uint64_t revision=0;
+        const GameScene* scene=nullptr;
+        const render::Renderer3D* renderer=nullptr;
+    };
+    mutable std::optional<SunVsmViewReceipt> sunVsmViewReceipt_;
+    bool sunVsmStaticViewEligible(const GameScene&,const std::vector<uint8_t>*)const;
     bool geometryOnly_ = false, strataDebugInset_ = false, insetFlipY_ = false;
     uint32_t insetTexture_ = 0;
     struct StrataHudFrame { double tris = 0, legacyTris = 0, draws = 0, ms = 0; } strataHud_;
