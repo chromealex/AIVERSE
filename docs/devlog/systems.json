@@ -4790,8 +4790,8 @@
           "title": "Виртуальные карты солнечных теней",
           "titleEn": "Virtual sun shadow maps",
           "target": null,
-          "text": "Страничные клипмапы солнечных теней с адаптивным разрешением, ограниченным пулом памяти и кешированием неизменной геометрии. В работе: конечный авторский домен леса, резидентность и консервативные границы ветра и LOD.",
-          "textEn": "Paged sun-shadow clipmaps with adaptive resolution, bounded memory and cached unchanged geometry. In progress: finite authored ForestScene domain, residency and conservative wind/LOD coverage."
+          "text": "Страничные клипмапы солнечных теней с адаптивным разрешением, ограниченным пулом памяти и кешированием неизменной геометрии. В работе: единый снимок кадра конечного леса, асинхронная резидентность и ограниченное пространственное поле ветра.",
+          "textEn": "Paged sun-shadow clipmaps with adaptive resolution, bounded memory and cached unchanged geometry. In progress: shared finite ForestScene frame preparation, asynchronous residency and bounded spatial wind."
         }
       ]
     },

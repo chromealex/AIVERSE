@@ -92,3 +92,5 @@ Owner direction, 2026-12-07. Branch feature/virtual-sun-shadow-maps, starting at
 - Stage 44.5f5 (in progress): connect finite synchronous ForestScene ownership to existing coverage and conservative original-prototype bounds, without treating observer-derived chunks as a complete domain.
 
 - Stage 44.5f5 source: opt-in synchronous finite ForestScene domain, canonical one-time authored scatter catalog, real resident patch membership and exact raw patch equality. Stable envelope uses all three checked WindRig tiers and the checked alpha impostor, spherical yaw/lean coverage, maximum raw plant scale and a declared local wind ceiling checked for all visible authored placements. New native envelope and submission APIs; async/spatial fields/roots/recruits and camera-thinned resident lists refuse. No default host activation. NOT RUN.
+
+- Stage 44.5f6 (in progress): reuse one finite ForestScene frame snapshot for envelope/submission, share immutable authored catalog with existing async stream workers, certify spatial wind maximum with interpolation slack.
