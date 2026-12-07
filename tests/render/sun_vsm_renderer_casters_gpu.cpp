@@ -2028,7 +2028,7 @@ struct Fixture {
         struct Capture{std::vector<uint8_t> pixels;bool done=false,failed=false;};
         auto primaryPixels=std::make_shared<Capture>(),aliasPixels=std::make_shared<Capture>(),
             refusedPixels=std::make_shared<Capture>(),ordinaryPixels=std::make_shared<Capture>(),
-            coarsePixels=std::make_shared<Capture>();
+            coarsePixels=std::make_shared<Capture>(),coarseVirtualPixels=std::make_shared<Capture>();
         uint32_t coarseShadowTriangles=0,ordinaryShadowTriangles=0;
         auto coarseDepth=std::make_shared<Capture>(),ordinaryDepth=std::make_shared<Capture>();
         auto readShadowDepth=[&](const std::shared_ptr<Capture>& dst){
@@ -2081,7 +2081,7 @@ struct Fixture {
                 finish(dst);
             };
             checked(false,aliasPixels);
-            auto checkedCoarse=[&](bool refuse){
+            auto checkedCoarse=[&](bool refuse,SunVsmCoarseReceiverMode mode){
                 renderer.beginScene(camera,W,H);
                 AIVERSE_TEST_CHECK(renderer.requestCheckedBorrowedSunVsmLighting(lease,secondary,603,602));
                 ground();
@@ -2094,7 +2094,9 @@ struct Fixture {
                 const auto& coarsePacket=*exactStrataPackets.back();
                 renderer.trackModelSubmissions(&m,&coarsePacket.model());
                 AIVERSE_TEST_CHECK(!renderer.submitDiagnosticSunVsmCoarseResidentPacket(coarsePacket,m,mat4{}));
-                AIVERSE_TEST_CHECK(renderer.submitDiagnosticSunVsmCoarseResidentPacket(coarsePacket,m,world));
+                AIVERSE_TEST_CHECK(!renderer.submitDiagnosticSunVsmCoarseResidentPacket(coarsePacket,m,world,1,
+                    static_cast<SunVsmCoarseReceiverMode>(255)));
+                AIVERSE_TEST_CHECK(renderer.submitDiagnosticSunVsmCoarseResidentPacket(coarsePacket,m,world,1,mode));
                 // Compare the unmodified original cohort independently of
                 // the selected receiver. Also exercise explicit refusal.
                 if(refuse)renderer.rejectSunVsmCasterSource();
@@ -2107,6 +2109,9 @@ struct Fixture {
                 const auto& st=renderer.sunVsmLightingStats();
                 AIVERSE_TEST_CHECK(st.borrowCohortChecked&&st.borrowCohortMatched==!refuse&&st.admitted==!refuse&&
                     st.residentStrataModelDraws==0);
+                const bool virtualExpected=!refuse&&mode==SunVsmCoarseReceiverMode::DiagnosticDirectional;
+                AIVERSE_TEST_CHECK(st.coarseResidentVirtualDraws==(virtualExpected?1u:0u)&&
+                    st.coarseResidentConventionalDraws==(virtualExpected?0u:1u));
                 using Pass=SunVsmResidentRasterPass;
                 const auto& raster=renderer.modelStats().sunVsmResidentRaster;
                 AIVERSE_TEST_CHECK(!raster.checkedDrawFailures&&!raster.unexpectedPasses&&
@@ -2121,11 +2126,13 @@ struct Fixture {
                     coarseShadowTriangles=renderer.profile().triangles[0];
                     finish(coarsePixels);
                     readShadowDepth(coarseDepth);
-                }else{renderer.resolvePrisma();gpu.endPass();}
+                }else if(virtualExpected)finish(coarseVirtualPixels);
+                else{renderer.resolvePrisma();gpu.endPass();}
             };
-            checkedCoarse(false);
+            checkedCoarse(false,SunVsmCoarseReceiverMode::Conventional);
+            checkedCoarse(false,SunVsmCoarseReceiverMode::DiagnosticDirectional);
             checked(true,refusedPixels);
-            checkedCoarse(true);
+            checkedCoarse(true,SunVsmCoarseReceiverMode::DiagnosticDirectional);
             renderer.beginScene(camera,W,H);ground();renderer.trackModelSubmissions(&m);originalDraw();
             renderer.render(output,&prisma);
             const auto baseline=renderer.modelSubmissionProvenance(m);
@@ -2137,7 +2144,7 @@ struct Fixture {
             readShadowDepth(ordinaryDepth);
         }
         complete();
-        const auto done=[&](){return primaryPixels->done&&aliasPixels->done&&refusedPixels->done&&ordinaryPixels->done&&coarsePixels->done&&
+        const auto done=[&](){return primaryPixels->done&&aliasPixels->done&&refusedPixels->done&&ordinaryPixels->done&&coarsePixels->done&&coarseVirtualPixels->done&&
             coarseDepth->done&&ordinaryDepth->done;};
         for(int i=0;i<16&&!done();++i){
             AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());gpu.endFrame();complete();
@@ -2154,12 +2161,15 @@ struct Fixture {
             minDepth=std::min(minDepth,depth);maxDepth=std::max(maxDepth,depth);
         }
         AIVERSE_TEST_CHECK(minDepth<maxDepth);
-        for(const auto& cap:{primaryPixels,aliasPixels,refusedPixels,ordinaryPixels,coarsePixels})
+        for(const auto& cap:{primaryPixels,aliasPixels,refusedPixels,ordinaryPixels,coarsePixels,coarseVirtualPixels})
             AIVERSE_TEST_CHECK(!cap->failed&&cap->pixels.size()==size_t(W)*H*4);
         for(size_t i=0;i<primaryPixels->pixels.size();++i){
             AIVERSE_TEST_CHECK(std::abs(int(primaryPixels->pixels[i])-int(aliasPixels->pixels[i]))<=1);
             AIVERSE_TEST_CHECK(std::abs(int(refusedPixels->pixels[i])-int(ordinaryPixels->pixels[i]))<=1);
             AIVERSE_TEST_CHECK(std::abs(int(coarsePixels->pixels[i])-int(ordinaryPixels->pixels[i]))<=1);
+            // Planar fixture only: the approximate receiver happens to
+            // describe the same plane. This does not certify arbitrary LODs.
+            AIVERSE_TEST_CHECK(std::abs(int(coarseVirtualPixels->pixels[i])-int(primaryPixels->pixels[i]))<=1);
         }
         // Exercise real additional raster passes independently of the
         // main pixel test. The atlas may be refused; split routing must

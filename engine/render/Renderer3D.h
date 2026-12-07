@@ -915,6 +915,9 @@ public:
         size_t secondaryDemandViews=0,secondaryDemandRejected=0,secondaryDemandOutside=0;
         size_t secondaryDemandDuplicates=0,secondaryDemandOmitted=0;
         uint64_t residentStrataModelDraws=0; // actual exact indexed VSM receiver draws
+        // Separate approximate directional experiment; never counted as
+        // exact parity. Conventional includes refused/disabled VSM.
+        uint64_t coarseResidentVirtualDraws=0,coarseResidentConventionalDraws=0;
     };
     const SunVsmLightingStats& sunVsmLightingStats()const{return sunVsmLightingStats_;}
     void setShadowQuality(ShadowQuality q);
@@ -1206,12 +1209,13 @@ public:
     bool submitCheckedSunVsmResidentPacket(const strata::ResidentViewPacket&,
         const Model& original,const mat4& world,uint32_t layers=1);
     // Diagnostic-only split raster route. The coarse receipt is NOT an
-    // exact receiver proof and does not enable virtual receiver shading.
-    // Original owns the caster roster, ordinary shadows and auxiliary
-    // colour; selected alias owns the primary camera. No automatic host.
-    // Same packet/source/sidecar lifetime contract as the exact route.
+    // exact receiver proof. Original owns all shadows and auxiliary colour.
+    // Conventional is the default; explicit DiagnosticDirectional samples
+    // the checked borrowed atlas at the selected approximate surface only.
+    // No automatic host; same packet/source/sidecar lifetime as exact route.
     bool submitDiagnosticSunVsmCoarseResidentPacket(const strata::ResidentViewPacket&,
-        const Model& original,const mat4& world,uint32_t layers=1);
+        const Model& original,const mat4& world,uint32_t layers=1,
+        SunVsmCoarseReceiverMode mode=SunVsmCoarseReceiverMode::Conventional);
     // Diagnostic-only per-ModelDraw Strata preflight (legacy draws untouched).
     // Only GeometryScene's opt-in native static scene calls this in Stage 10.
     // No render pass, GPU commands, source cache or ECS state is mutated.
@@ -2730,6 +2734,9 @@ private:
         // Set only by the explicit checked borrower entry point, never
         // copied from a public ModelDraw or inferred from a portable alias.
         const strata::ResidentViewPacket* sunVsmResidentPacket=nullptr;
+        // Never set the exact marker for a coarse packet. Only the explicit
+        // directional diagnostic admission may set this separate receipt.
+        const strata::ResidentViewPacket* sunVsmCoarseResidentPacket=nullptr;
         SunVsmResidentRasterRole sunVsmResidentRasterRole=SunVsmResidentRasterRole::Ordinary;
         bool displacedVertexSource=false;
         // Full per-instance ModelVertex buffer; empty for the legacy path.

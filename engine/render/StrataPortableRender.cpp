@@ -739,9 +739,16 @@ bool ResidentViewPacket::matchesExactReceiver(const gfx::Device& device,
 bool ResidentViewPacket::matchesCoarseReceiver(const gfx::Device& device,
         const Model& original,uint64_t view,const mat4& world,const mat4& projection,
         int width,int height,bool zeroToOne)const noexcept{
-    if(!coarseCertified_||forceFinest_||!selectedTriangles_||selectedTriangles_>=originalTriangles_||
-       sourceIdentity_!=&original||view_!=view||passes_.size()!=1||!current(device)||
-       !std::equal(world.m,world.m+16,world_.m))return false;
+    return sourceIdentity_==&original&&std::equal(world.m,world.m+16,world_.m)&&
+        matchesCoarseReceiverRaster(device,alias_,view,projection,width,height,zeroToOne);
+}
+
+bool ResidentViewPacket::matchesCoarseReceiverRaster(const gfx::Device& device,
+        const Model& alias,uint64_t view,const mat4& projection,int width,int height,
+        bool zeroToOne)const noexcept{
+    if(&alias!=&alias_||!coarseCertified_||forceFinest_||!selectedTriangles_||
+       selectedTriangles_>=originalTriangles_||view_!=view||passes_.size()!=1||!current(device))
+        return false;
     const auto& main=passes_.front();
     return main.width==width&&main.height==height&&main.clipDepthZeroToOne==zeroToOne&&
         std::equal(projection.m,projection.m+16,main.viewProjection.m);

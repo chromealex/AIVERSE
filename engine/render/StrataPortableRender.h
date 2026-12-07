@@ -67,6 +67,10 @@ public:
     bool matchesCoarseReceiver(const gfx::Device&,const Model& original,uint64_t view,
         const mat4& world,const mat4& viewProjection,int width,int height,
         bool clipDepthZeroToOne)const noexcept;
+    // Encode-time check for the already admitted immutable alias. Initial
+    // submission must still validate original identity and world transform.
+    bool matchesCoarseReceiverRaster(const gfx::Device&,const Model& alias,uint64_t view,
+        const mat4& viewProjection,int width,int height,bool clipDepthZeroToOne)const noexcept;
     uint64_t originalTriangles()const noexcept{return originalTriangles_;}
     uint64_t selectedTriangles()const noexcept{return selectedTriangles_;}
     bool matches(const gfx::Device& device,uint64_t view,const mat4& world,

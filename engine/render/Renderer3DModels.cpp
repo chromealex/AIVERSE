@@ -2024,11 +2024,13 @@ bool Renderer3D::submitCheckedSunVsmResidentPacket(const strata::ResidentViewPac
 }
 bool Renderer3D::submitDiagnosticSunVsmCoarseResidentPacket(
         const strata::ResidentViewPacket& packet,const Model& original,
-        const mat4& world,uint32_t layers){
+        const mat4& world,uint32_t layers,SunVsmCoarseReceiverMode mode){
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
     // Keep this separate from exact admission. Refuse before any draw or
     // roster mutation if the explicit checked native experiment is unsafe.
-    if(!dev_||!sunVsmCheckedBorrowing()||!sunVsmCasterCollecting_||!sunVsmCasterPages_||
+    if((mode!=SunVsmCoarseReceiverMode::Conventional&&
+        mode!=SunVsmCoarseReceiverMode::DiagnosticDirectional)||
+       !dev_||!sunVsmCheckedBorrowing()||!sunVsmCasterCollecting_||!sunVsmCasterPages_||
        !geometryMainView_||auxiliaryModelPass_||probeBakePass_||modelSubmissionMainEncoded_||
        sunVsmAudienceChanged_||sunVsmAudience_.layers!=visibilityMask_||
        !(layers&visibilityMask_)||modelLodEnabled_||modelMultiDrawEnabled_||
@@ -2067,12 +2069,13 @@ bool Renderer3D::submitDiagnosticSunVsmCoarseResidentPacket(
         auto& item=modelItems_[i];
         item.sunVsmResidentRasterRole=SunVsmResidentRasterRole::CameraReceiver;
         item.inShadow=false;item.castShadow=false;
-        // Deliberately do not set sunVsmResidentPacket: that marker is the
-        // exact receiver contract. Coarse uses ordinary receiver shading.
+        // The exact receipt is never assigned to a coarse draw.
+        if(mode==SunVsmCoarseReceiverMode::DiagnosticDirectional&&item.model==colour.model)
+            item.sunVsmCoarseResidentPacket=&packet;
     }
     return true;
 #else
-    (void)packet;(void)original;(void)world;(void)layers;return false;
+    (void)packet;(void)original;(void)world;(void)layers;(void)mode;return false;
 #endif
 }
 void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
@@ -4702,7 +4705,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
             }
         }
     }
-    bool exactResidentReceiver=false;
+    bool exactResidentReceiver=false,coarseResidentReceiver=false;
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
     if(dev_&&it.sunVsmResidentPacket&&!instanced&&sunVsmCheckedBorrowing()&&
        it.sunVsmResidentPacket->view()==sunVsmAudience_.view&&
@@ -4710,13 +4713,26 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
        it.prim&&it.rigid&&it.firstIndex==it.prim->firstIndex&&it.indexCount==it.prim->indexCount&&
        !it.gpuIndexed.valid()&&!it.gpuLodAvailable)
         exactResidentReceiver=true;
+    // The full caster cohort has already been compared by the ordinary
+    // checked borrower path. Revalidate the selected approximate receiver
+    // view/fence and actual indexed range independently from exact leaf proof.
+    if(dev_&&it.sunVsmCoarseResidentPacket&&!it.sunVsmResidentPacket&&!instanced&&
+       it.sunVsmResidentRasterRole==SunVsmResidentRasterRole::CameraReceiver&&
+       sunVsmCheckedBorrowing()&&sunVsmBorrowMatched_&&it.model&&
+       it.sunVsmCoarseResidentPacket->matchesCoarseReceiverRaster(*dev_,*it.model,
+           sunVsmAudience_.view,viewProj_,sceneW_,sceneH_,clipDepthZeroToOne())&&
+       it.prim&&it.rigid&&!it.castShadow&&!it.inShadow&&
+       it.firstIndex==it.prim->firstIndex&&it.indexCount==it.prim->indexCount&&
+       it.indexCount&&it.indexCount%3u==0&&!it.gpuIndexed.valid()&&!it.gpuLodAvailable)
+        coarseResidentReceiver=true;
 #endif
+    const bool residentReceiver=exactResidentReceiver||coarseResidentReceiver;
     // Obtain the baseline pipeline first. Optional compiler/pipeline
     // failure never replaces a valid ordinary draw with missing geometry.
     if(submit&&phase==1&&sunVsmColourResourcesCurrent()&&vsmBatchQualified&&!tilePass&&!checkedMacro&&
        !gpuInstances&&!instancePalette&&!macroApplied&&!surfaceRayBound&&!slabApplied&&
        it.mat&&it.model&&!(it.flags&(kDrawNoReceiveShadow|kDrawUnlit|kDrawActorReveal))&&
-       (!it.model->hasPortableImageAlias()||exactResidentReceiver)&&!it.materialRole&&!it.particleSide&&
+       (!it.model->hasPortableImageAlias()||residentReceiver)&&!it.materialRole&&!it.particleSide&&
        (it.rigid||it.sunVsmCertifiedVertexStream||it.sunVsmCertifiedShaderPose||it.sunVsmCertifiedWind)&&
        (it.mat->alpha==AlphaMode::Opaque||sunVsmEquivalentCutout(*it.mat))&&it.tint.w>=.99f&&it.dissolve<=0&&
        (!it.mat->shaderGraph||it.sunVsmCertifiedWind)&&!it.paletteMaterials){
@@ -4725,7 +4741,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         const auto savedError=modelError_;
         // Prefer the combined permutation, but keep the directional
         // receiver if the local permutation or packet cannot be consumed.
-        if(!exactResidentReceiver&&(!instanced||animatedVsmBatch)&&localVsmSurfaceModelCurrent()){
+        if(!residentReceiver&&(!instanced||animatedVsmBatch)&&localVsmSurfaceModelCurrent()){
             const auto both=modelPipeline(it,phase,instanced,false,false,false,nullptr,false,
                 0,-1,screenDetail,nullptr,{},false,true,true);
             if(both.valid()&&dev_->setPipelineChecked(both)&&bindSunVsmReceiverTextures()&&bindLocalVsmSurfaceModel(true)){
@@ -5063,17 +5079,22 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         if(!dev_->drawIndexedChecked(it.indexCount,it.firstIndex+it.model->gpuFirstIndex,
              int32_t(it.model->gpuBaseVertex),count,canonicalVulkan)||!dev_->gpuHealthy())return false;
     }else if(virtualReceiver||localSurfaceReceiver){
+        const auto failed=[&](){
+            if(residentSplit)++modelStats_.sunVsmResidentRaster.checkedDrawFailures;
+            return false;
+        };
         if(!dev_->drawIndexedChecked(it.indexCount,it.firstIndex+it.model->gpuFirstIndex,
                 int32_t(it.model->gpuBaseVertex),count,canonicalVulkan)){
-            if(!dev_->gpuHealthy())return false;
+            if(!dev_->gpuHealthy())return failed();
             if(localSurfaceReceiver)++localVsmSurfaceStats_.pipelineFallbacks;
             if(virtualReceiver)++sunVsmLightingStats_.pipelineFallbacks;
             virtualReceiver=false;localSurfaceReceiver=false;ph=conventionalPipe;currentPipe_={};lastItem_=nullptr;
-            if(!dev_->setPipelineChecked(ph))return false;
+            if(!dev_->setPipelineChecked(ph))return failed();
             currentPipe_=ph;
             if(!dev_->drawIndexedChecked(it.indexCount,it.firstIndex+it.model->gpuFirstIndex,
-                    int32_t(it.model->gpuBaseVertex),count,canonicalVulkan))return false;
+                    int32_t(it.model->gpuBaseVertex),count,canonicalVulkan))return failed();
         }
+        if(residentSplit&&!dev_->gpuHealthy())return failed();
     }else if(residentSplit){
         // No Metal mesh shader shortcut for the certified indexed ranges.
         // Count only a checked RHI submission; a refused draw is not evidence.
@@ -5129,10 +5150,16 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
             dev_->drawIndexed(it.indexCount, it.firstIndex + it.model->gpuFirstIndex,
                               int32_t(it.model->gpuBaseVertex), count);
     }
-    if(residentSplit)
-        modelStats_.sunVsmResidentRaster.record(it.sunVsmResidentRasterRole,
-            sunVsmResidentRasterPass(phase,geometryMainView_,auxiliaryModelPass_,farShadowPass_,
-                probeBakePass_,planarMirrorPass_,lumaMaterialCapture_,lumaSurfaceCapture_),it.indexCount/3u);
+    if(residentSplit){
+        const auto pass=sunVsmResidentRasterPass(phase,geometryMainView_,auxiliaryModelPass_,farShadowPass_,
+            probeBakePass_,planarMirrorPass_,lumaMaterialCapture_,lumaSurfaceCapture_);
+        modelStats_.sunVsmResidentRaster.record(it.sunVsmResidentRasterRole,pass,it.indexCount/3u);
+        if(pass==SunVsmResidentRasterPass::Camera&&
+           it.sunVsmResidentRasterRole==SunVsmResidentRasterRole::CameraReceiver){
+            if(virtualReceiver&&coarseResidentReceiver)++sunVsmLightingStats_.coarseResidentVirtualDraws;
+            else ++sunVsmLightingStats_.coarseResidentConventionalDraws;
+        }
+    }
     if(localSurfaceReceiver){
         ++localVsmSurfaceStats_.modelDraws;
         if(animatedVsmBatch){++localVsmSurfaceStats_.animatedInstancedDraws;

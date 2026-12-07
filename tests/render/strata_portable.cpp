@@ -881,6 +881,11 @@ static void testCoarseResidentReceiverReceipt(){
         AIVERSE_TEST_CHECK(packet&&packet->model().meshes[0].primitives.size()==1);
         AIVERSE_TEST_CHECK(packet->matchesCoarseReceiver(dev,source,9,world,world,800,600,true)==!foreignParent);
         AIVERSE_TEST_CHECK(!packet->matchesExactReceiver(dev,source,9,world,world,800,600,true));
+        AIVERSE_TEST_CHECK(packet->matchesCoarseReceiverRaster(dev,packet->model(),9,world,800,600,true)==!foreignParent);
+        AIVERSE_TEST_CHECK(!packet->matchesCoarseReceiverRaster(dev,source,9,world,800,600,true)&&
+            !packet->matchesCoarseReceiverRaster(dev,packet->model(),10,world,800,600,true)&&
+            !packet->matchesCoarseReceiverRaster(dev,packet->model(),9,world,801,600,true)&&
+            !packet->matchesCoarseReceiverRaster(dev,packet->model(),9,world,800,600,false));
         if(!foreignParent)AIVERSE_TEST_CHECK(packet->originalTriangles()==4&&packet->selectedTriangles()==2);
         auto exact=staged.prepareResidentViewPacket(9,world,fine,true,&error);
         AIVERSE_TEST_CHECK(exact&&exact->matchesExactReceiver(dev,source,9,world,world,800,600,true));
@@ -889,6 +894,7 @@ static void testCoarseResidentReceiverReceipt(){
         AIVERSE_TEST_CHECK(!packet->matchesCoarseReceiver(dev,source,10,world,world,800,600,true));
         dev.testCompletedFence_=6;
         AIVERSE_TEST_CHECK(!packet->matchesCoarseReceiver(dev,source,9,world,world,800,600,true));
+        AIVERSE_TEST_CHECK(!packet->matchesCoarseReceiverRaster(dev,packet->model(),9,world,800,600,true));
         packet.reset();exact.reset();noSaving.reset();staged.shutdown(dev);
         dev.destroyBuffer(source.vb);dev.destroyBuffer(source.ib);
         AIVERSE_TEST_CHECK(dev.data_.empty());

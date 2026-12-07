@@ -6,6 +6,10 @@
 namespace aiverse::render {
 // An explicit per-item role, independent of frustum reculling. Ordinary
 // items retain all existing visibility, material and shadow-batch tests.
+// Deliberate per-submission experiment; ordinary coarse routing remains
+// conventional. No production host opts into this directional permission.
+enum class SunVsmCoarseReceiverMode : uint8_t { Conventional, DiagnosticDirectional };
+
 enum class SunVsmResidentRasterRole : uint8_t {
     Ordinary,
     OriginalShadowAndAuxiliary,
