@@ -206,6 +206,17 @@ public:
     bool dispatchSpatialDiagnostic(gfx::Device& dev,gfx::BufferHandle metadata,
         const std::vector<GpuSceneInstance>& instances,const GpuPassConfig& config,
         const SpatialDiagnosticInput& input,GpuSelectionSubmission& out);
+    // Diagnostic-only single-instance Vulkan probe with the original
+    // primitive fallback configured by the strict indirect preflight.
+    // The returned submission NEVER exposes its indirect buffer.
+    bool dispatchVerifiedSpatialIndirectProbe(gfx::Device& dev,gfx::BufferHandle metadata,
+        const GpuSceneInstance& instance,const GpuPassConfig& guardedView,
+        const SpatialDiagnosticInput& input,GpuSelectionSubmission& out);
+    // Exact current-frame owner receipt for private command-byte readback.
+    // No indirect handle is exported, even for this diagnostic API.
+    bool requestVerifiedSpatialIndirectReadback(gfx::Device& dev,
+        const GpuSelectionSubmission& submission,
+        std::function<void(std::vector<uint8_t>)> callback);
     // Check cross-slot leases before the caller writes external buffers.
     // True is admission only, not validation of capacity/certification or
     // a reservation. Serialize preflight, upload and dispatch on RHI thread.
@@ -286,6 +297,8 @@ private:
         uint32_t casterCapacity=0;
         const gfx::Device* spatialDevice=nullptr;
         uint64_t spatialFence=0;
+        uint32_t verifiedIndirectCapacity=0;
+        spatial::MortonSnapshotRoute verifiedIndirectRoute=spatial::MortonSnapshotRoute::Refused;
         const gfx::Device* rasterDevice=nullptr;
         gfx::BufferHandle rasterMetadata{};
         uint32_t rasterBound=0,rasterCapacity=0,rasterPrimitive=0,rasterToken=0;
