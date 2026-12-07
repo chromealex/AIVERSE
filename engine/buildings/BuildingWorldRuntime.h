@@ -1039,6 +1039,12 @@ private:
     // expected shapes, including absence of open landing doors.
     bool verifiedLiftBounds(const Scene& s,std::vector<world::Bounds>* out=nullptr)const{
         const auto& circulation=s.circulation.scene();
+        if(circulation.authoredMode()){
+            const auto boxes=circulation.verifiedAuthoredBounds();
+            if(!boxes)return false;
+            if(out)for(const auto& [id,b]:*boxes){(void)id;out->push_back(b);}
+            return true;
+        }
         if(!circulation.attached())return s.platformIds.empty()||
             std::none_of(s.platformIds.begin(),s.platformIds.end(),
                 [&](const auto& p){return spatial_->colliders().contains(p.second);});
@@ -1081,9 +1087,15 @@ private:
             }
             return true;
         };
-        if(!add(s.physics.closedColliderBounds())||
-           !add(s.circulation.scene().colliders().colliderBounds())||
-           !add(s.circulation.scene().doors().closedColliderBounds()))
+        if(!add(s.physics.closedColliderBounds()))
+            return fail(error,"Duplicate building physical publication ID");
+        const auto& circulation=s.circulation.scene();
+        if(circulation.authoredMode()){
+            const auto boxes=circulation.verifiedAuthoredBounds();
+            if(!boxes||!add(*boxes))
+                return fail(error,"Invalid authored lift physical publication");
+        }else if(!add(circulation.colliders().colliderBounds())||
+                 !add(circulation.doors().closedColliderBounds()))
             return fail(error,"Duplicate building physical publication ID");
         return s.def.physicalPublication(shapes,movable,error);
     }
