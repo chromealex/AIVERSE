@@ -70,6 +70,22 @@ void skinActorBounds(){
     AIVERSE_TEST_CHECK(box.lo.x<=-5&&box.hi.x>=12);
     m.markGeometryChanged();
     AIVERSE_TEST_CHECK(!sunVsmCertifySkinActorDraw(d,box));
+    // Same palette plus signed morph displacement before skinning.
+    m.vertices.resize(3);m.indices={0,1,2};
+    p.morphTargets=1;p.morphDeltas.assign(18,0.f);
+    m.morphTex={3};m.morphTexWidth=2048;
+    for(size_t i=0;i<3;++i){
+        auto& v=m.vertices[i];v.pos={float(i),0,0};
+        v.joints[0]=0;v.joints[1]=1;v.weights[0]=128;v.weights[1]=127;
+        p.morphDeltas[i*6]=2.f;
+    }
+    m.sunVsmSkinCatalog=captureSunVsmSkinCatalog(m);
+    AIVERSE_TEST_CHECK(bool(m.sunVsmSkinCatalog));
+    m.vertices.clear();m.indices.clear();p.morphDeltas.clear();
+    m.nodes[0].weights[0]=-2.f;
+    AIVERSE_TEST_CHECK(sunVsmCertifyActorDraw(d,box)&&box.lo.x<=-9&&box.hi.x>=8);
+    ++p.morphTexel;
+    AIVERSE_TEST_CHECK(!sunVsmCertifySkinActorDraw(d,box));
 }
 void actorCoverage(){
     SunVsmActorRoster roster;
