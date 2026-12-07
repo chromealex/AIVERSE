@@ -730,7 +730,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const bool vsmGeometry=(it.rigid&&!it.vertexOverride.valid())||vsmStream||vsmShaderPose;
     // Reject unqualified source variants.
     if(sunVsmReceiver&&(phase!=1||!sunVsmColourResourcesCurrent()||gpuInstances||instancePalette||
-       tileReplay||checkedMacro||surfaceRay||mask||blend||lodFade||baked||((skinned||morph)&&!vsmShaderPose)||
+       tileReplay||checkedMacro||surfaceRay||mask||blend||lodFade||((skinned||baked||morph)&&!vsmShaderPose)||
        !vsmGeometry||it.displacedVertexSource||it.gpuIndexed.valid()||
        it.gpuLodAvailable||it.mat->shaderGraph||materialPalette||materialCapture||gbufferMrt||
        aoReplayExecuting_||it.gi||vtSampling||subsurface||macroAppearance||
@@ -739,7 +739,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
        usedTextureSlots>kSunVsmAtlasSlot||probeSlot>=kSunVsmAtlasSlot))return {};
     if(localSurfaceReceiver&&(!localVsmSurfaceSlotsFit(dev_->maxFragmentTextureSlots(),sunVsmReceiver)||phase!=1||!localVsmSurfaceModelCurrent()||
        instanced||gpuInstances||instancePalette||tileReplay||checkedMacro||surfaceRay||
-       mask||blend||lodFade||baked||((skinned||morph)&&!vsmShaderPose)||!vsmGeometry||
+       mask||blend||lodFade||((skinned||baked||morph)&&!vsmShaderPose)||!vsmGeometry||
        it.displacedVertexSource||it.gpuIndexed.valid()||it.gpuLodAvailable||it.mat->shaderGraph||
        materialPalette||materialCapture||gbufferMrt||aoReplayExecuting_||it.gi||lightmap||probes||
        vtSampling||subsurface||macroAppearance||macroSlab||particleSide||
@@ -1614,11 +1614,30 @@ static bool sunVsmCertifiedPredeformed(const gfx::Device& dev,const ModelDraw& d
     return dev.bufferInfo(d.vertexOverride,vb)&&
         uint64_t(d.vertexOverrideCount)*sizeof(ModelVertex)<=vb.logicalBytes;
 }
+// Resolve the same two integer texture rows used by the ordinary model
+// shader. Refuse malformed host clips before the float-to-int conversion.
+static bool sunVsmBakedRows(const Model& model,const BakedSample& b,float4& out){
+    const auto& atlas=model.baked;
+    if(!atlas.tex.valid()||atlas.skin<0||size_t(atlas.skin)>=model.skins.size()||
+       atlas.joints<=0||atlas.joints>682||atlas.rows<=0||atlas.rows>16777216||
+       !std::isfinite(atlas.fps)||atlas.fps<=0||!std::isfinite(b.mix))return false;
+    auto valid=[&](int clip,float time){
+        if(!std::isfinite(time)||time<0||double(time)*atlas.fps>2147483000.)return false;
+        if(clip==-1)return true;
+        if(clip<0||size_t(clip)>=atlas.clips.size())return false;
+        const auto& c=atlas.clips[size_t(clip)];
+        return c.firstRow>=0&&c.frames>0&&uint64_t(c.firstRow)+uint64_t(c.frames)<=uint64_t(atlas.rows);
+    };
+    if(!valid(b.clipA,b.timeA)||!valid(b.clipB,b.timeB))return false;
+    out={float(bakedRow(model,b.clipA,b.timeA,b.loopA)),float(bakedRow(model,b.clipB,b.timeB,b.loopB)),
+         std::clamp(b.mix,0.f,1.f),0};
+    return true;
+}
 static bool sunVsmCertifiedShaderAnimation(const ModelDraw& d){
     const auto* model=d.model;
     return model&&d.sunVsmSourceGeneration&&d.sunVsmAnimationRevision&&
         SunVsmWorldBounds{d.sunVsmAnimationBoundsMin,d.sunVsmAnimationBoundsMax}.valid()&&
-        !d.vertexOverride.valid()&&!d.vertexOverrideCount&&!d.baked&&
+        !d.vertexOverride.valid()&&!d.vertexOverrideCount&&
         !(d.flags&kDrawStatic)&&!d.sunVsmStaticCaster&&!d.staticCache&&
         !d.useVertexParameters&&d.maxVertexOffsetMetres==0&&!d.hostSelectedRigidLod&&d.lodLevel<=0&&
         !model->geometryPoolPage&&!model->gpuBaseVertex&&!model->gpuFirstIndex&&
@@ -1643,12 +1662,16 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
     const auto* m=d.model;
     const bool predeformed=d.vertexOverride.valid()||d.vertexOverrideCount;
     const bool certifiedAnimation=sunVsmCertifiedShaderAnimation(d);
+    float4 bakedRows{};
+    if(d.baked&&(!certifiedAnimation||!m||!sunVsmBakedRows(*m,*d.baked,bakedRows))){
+        roster.refuse(SunVsmCasterRefusal::UnsupportedGeometry);return;
+    }
     if(predeformed&&!sunVsmCertifiedPredeformed(*dev_,d)){
         roster.refuse(SunVsmCasterRefusal::UnsupportedGeometry);return;
     }
     if(!m||!m->vb.valid()||!m->ib.valid()||!m->geometryRevision||!m->materialRevision||
        m->geometry||m->bspVisibility||m->hasPortableImageAlias()||
-       d.baked||d.useVertexParameters||d.maxVertexOffsetMetres!=0||
+       d.useVertexParameters||d.maxVertexOffsetMetres!=0||
        d.gpuIndexed.valid()||!d.gpuIndexedPrimitives.empty()||!d.gpuShadowPrimitives.empty()||
        d.geometry.clusters||d.geometry.shadowClusters||d.hostSelectedRigidLod||d.lodLevel>0||
        (d.nodeMask&&(d.nodeMask->size()!=m->nodes.size()||d.persistentId||
@@ -1708,6 +1731,7 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
                 roster.refuse(SunVsmCasterRefusal::UnsupportedMaterial);return;
             }
             const bool skin=node.skin>=0&&!prim.jointPalette.empty();
+            const bool bakedSkin=skin&&d.baked&&node.skin==m->baked.skin;
             const bool shaderAnimation=!predeformed&&(skin||prim.morphTargets>0);
             if((node.skin>=0&&!skin)||(!prim.jointPalette.empty()&&!skin)||
                (predeformed&&(skin||masked))||
@@ -1744,7 +1768,20 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
                 try{packet=std::make_shared<SunVsmAnimationPacket>();}catch(...){
                     roster.refuse(SunVsmCasterRefusal::Capacity);return;
                 }
-                if(skin){
+                if(bakedSkin){
+                    gfx::TextureInfo info{};
+                    if(!dev_->textureInfo(m->baked.tex,info)||info.format!=gfx::PixelFormat::RGBA32F||
+                       info.sampleCount!=1||info.width!=m->baked.joints*3||info.height!=m->baked.rows||
+                       prim.jointPalette.size()>size_t(kMaxPaletteJoints)){
+                        roster.refuse(SunVsmCasterRefusal::InvalidRange);return;
+                    }
+                    packet->baked=true;packet->bakedTexture=m->baked.tex;
+                    packet->bakedJoints=uint32_t(m->baked.joints);packet->bakedRows=uint32_t(m->baked.rows);
+                    packet->bakedPaletteCount=uint32_t(prim.jointPalette.size());
+                    packet->bakedSample={bakedRows.x,bakedRows.y,bakedRows.z,0};
+                    for(size_t j=0;j<prim.jointPalette.size();++j)
+                        packet->bakedPalette[j]=float(prim.jointPalette[j]);
+                }else if(skin){
                     if(size_t(node.skin)>=m->skins.size()||prim.jointPalette.size()>size_t(kMaxPaletteJoints)){
                         roster.refuse(SunVsmCasterRefusal::UnsupportedGeometry);return;
                     }
@@ -1798,7 +1835,7 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
                 if(!packet->valid()){roster.refuse(SunVsmCasterRefusal::InvalidRange);return;}
                 ModelItem item{};
                 item.model=m;item.prim=&prim;item.mat=&mat;
-                item.joints=packet->skin?0:-1;item.morph=packet->morph?0:-1;
+                item.joints=packet->skin?0:-1;item.morph=packet->morph?0:-1;item.baked=packet->baked;
                 item.world=skin?d.world:world;item.tint=d.tint;
                 const auto savedError=modelError_;
                 record.animationPipeline=modelPipeline(item,0,false);
@@ -2685,7 +2722,7 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
                 }
             }
             it.sunVsmCertifiedShaderPose=certifiedVsmAnimation&&!customVertexStream&&
-                (it.joints>=0||p.morphTargets>0)&&!it.baked&&meshIndex==node.mesh&&
+                (it.joints>=0||it.baked||p.morphTargets>0)&&meshIndex==node.mesh&&
                 !displaced&&materialRole==0&&shadowRole==0;
             float3 wc = it.world.transformPoint((p.boundsMin + p.boundsMax) * 0.5f);
             // sort distance: ortho cameras along the view direction (Unity's TransparencySortMode.Default), else from the eye
@@ -4836,13 +4873,15 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         if(dynamicGi)++localVsmSurfaceStats_.dynamicGiModelDraws;
         if(modelEnvironment_.valid())++localVsmSurfaceStats_.environmentModelDraws;
         if(it.sunVsmCertifiedVertexStream)++localVsmSurfaceStats_.predeformedModelDraws;
-        if(it.sunVsmCertifiedShaderPose)++localVsmSurfaceStats_.animatedModelDraws;
+        if(it.sunVsmCertifiedShaderPose){++localVsmSurfaceStats_.animatedModelDraws;
+            if(it.baked)++localVsmSurfaceStats_.bakedModelDraws;}
     }
     if(sunVsmColourPass_&&phase==1){
         if(virtualReceiver){
             ++sunVsmLightingStats_.modelDraws;
             if(it.sunVsmCertifiedVertexStream)++sunVsmLightingStats_.predeformedModelDraws;
-            if(it.sunVsmCertifiedShaderPose)++sunVsmLightingStats_.animatedModelDraws;
+            if(it.sunVsmCertifiedShaderPose){++sunVsmLightingStats_.animatedModelDraws;
+                if(it.baked)++sunVsmLightingStats_.bakedModelDraws;}
         }
         else ++sunVsmLightingStats_.conventionalModelDraws;
     }

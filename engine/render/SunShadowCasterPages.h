@@ -38,13 +38,32 @@ enum class SunVsmCasterRefusal : uint8_t {
 // a lossy pose hash. Texture content revision is separately host-certified.
 inline constexpr size_t kSunVsmMaxAnimationCasters=1024;
 struct SunVsmAnimationPacket {
-    bool skin=false,morph=false;
-    gfx::TextureHandle morphTexture{};
+    bool skin=false,morph=false,baked=false;
+    gfx::TextureHandle morphTexture{},bakedTexture{};
+    uint32_t bakedJoints=0,bakedRows=0,bakedPaletteCount=0;
+    std::array<float,4> bakedSample{}; // actual atlas rows A/B, blend, reserved
+    std::array<float,kMaxPaletteJoints> bakedPalette{};
     std::array<float,size_t(kMaxPaletteJoints)*12> joints{};
     std::array<float,2*kMaxMorphTargets+8> weights{};
-    auto key()const{return std::tie(skin,morph,morphTexture.id,joints,weights);}
+    auto key()const{return std::tie(skin,morph,baked,morphTexture.id,bakedTexture.id,
+        bakedJoints,bakedRows,bakedPaletteCount,bakedSample,bakedPalette,joints,weights);}
     bool valid()const{
-        if(morph!=morphTexture.valid())return false;
+        if(morph!=morphTexture.valid()||baked!=bakedTexture.valid()||(skin&&baked))return false;
+        for(float v:bakedSample)if(!std::isfinite(v))return false;
+        for(float v:bakedPalette)if(!std::isfinite(v))return false;
+        if(baked){
+            if(!bakedJoints||bakedJoints>682||!bakedRows||bakedRows>16777216u||
+               !bakedPaletteCount||bakedPaletteCount>kMaxPaletteJoints||
+               bakedSample[0]<0||bakedSample[0]>=bakedRows||std::floor(bakedSample[0])!=bakedSample[0]||
+               bakedSample[1]<0||bakedSample[1]>=bakedRows||std::floor(bakedSample[1])!=bakedSample[1]||
+               bakedSample[2]<0||bakedSample[2]>1||bakedSample[3]!=0)return false;
+            for(size_t i=0;i<bakedPalette.size();++i)
+                if(bakedPalette[i]<0||bakedPalette[i]>=bakedJoints||
+                   std::floor(bakedPalette[i])!=bakedPalette[i]||
+                   (i>=bakedPaletteCount&&bakedPalette[i]!=0))return false;
+        }else if(bakedJoints||bakedRows||bakedPaletteCount||
+                  bakedSample!=std::array<float,4>{}||
+                  bakedPalette!=std::array<float,kMaxPaletteJoints>{})return false;
         for(float v:joints)if(!std::isfinite(v))return false;
         for(float v:weights)if(!std::isfinite(v))return false;
         if(morph){

@@ -531,7 +531,7 @@ struct ModelDraw {
     // Zero revision disables admission; zero displacement is permitted.
     uint64_t sunVsmVertexStreamRevision=0;
     float sunVsmVertexStreamLocalOffset=0;
-    // Explicit certificate for ordinary GPU palette skinning / morph deltas.
+    // Explicit certificate for GPU palette skinning, baked clips and morph deltas.
     // Bounds cover all final deformed positions BEFORE the shader's instance
     // transform (model space for skinning, node-local for morph-only).
     // Host owns conservative bounds and advances revision on animation
@@ -782,7 +782,7 @@ public:
         bool requested=false,admitted=false;
         uint64_t bindingFence=0,meshDraws=0,pipelineFallbacks=0;
         uint64_t modelDraws=0,combinedMeshDraws=0,combinedModelDraws=0;
-        uint64_t dynamicGiModelDraws=0,environmentModelDraws=0,predeformedModelDraws=0,animatedModelDraws=0;
+        uint64_t dynamicGiModelDraws=0,environmentModelDraws=0,predeformedModelDraws=0,animatedModelDraws=0,bakedModelDraws=0;
         size_t lights=0,mapLights=0;
     };
     const LocalVsmSurfaceStats& localVsmSurfaceStats()const{return localVsmSurfaceStats_;}
@@ -840,7 +840,7 @@ public:
         uint64_t bindingFence=0;
         uint64_t meshDraws=0,modelDraws=0;
         uint64_t conventionalMeshDraws=0,conventionalModelDraws=0;
-        uint64_t pipelineFallbacks=0,predeformedModelDraws=0,animatedModelDraws=0;
+        uint64_t pipelineFallbacks=0,predeformedModelDraws=0,animatedModelDraws=0,bakedModelDraws=0;
     };
     const SunVsmLightingStats& sunVsmLightingStats()const{return sunVsmLightingStats_;}
     void setShadowQuality(ShadowQuality q);

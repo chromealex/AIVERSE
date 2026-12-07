@@ -293,6 +293,35 @@ void shaderAnimationIdentity(){
     malformed=std::make_shared<SunVsmAnimationPacket>(*morph);
     malformed->weights[133]=1.5f;b.animation=malformed;AIVERSE_TEST_CHECK(!b.valid());
 }
+void bakedAnimationIdentity(){
+    SunVsmProjectionTracker tracker;
+    const SunVsmWorldBounds envelope{{-100,-100,-100},{100,100,100}};
+    AIVERSE_TEST_CHECK(tracker.update({0,1,0},envelope,1));
+    const auto p=tracker.projection();
+    auto a=record(2,10,false);a.layout=SunVsmCasterLayout::Model;
+    a.sourceGeneration=12;a.animationRevision=1;a.animationPipeline={3};
+    auto baked=std::make_shared<SunVsmAnimationPacket>();baked->baked=true;baked->bakedTexture={5};
+    baked->bakedJoints=2;baked->bakedRows=8;baked->bakedPaletteCount=2;baked->bakedPalette[1]=1;
+    baked->bakedSample={1,4,.25f,0};a.animation=baked;
+    const auto fixed=record(1,0,true);SunVsmCasterRoster roster;
+    roster.begin();AIVERSE_TEST_CHECK(a.valid()&&roster.add(fixed)&&roster.add(a)&&roster.seal(p,envelope,true));
+    roster.accept(p.spaceRevision);
+    auto b=a;auto next=std::make_shared<SunVsmAnimationPacket>(*baked);next->bakedSample[2]=.75f;b.animation=next;
+    roster.begin();AIVERSE_TEST_CHECK(roster.add(fixed)&&roster.add(b)&&roster.seal(p,envelope,true));
+    AIVERSE_TEST_CHECK(roster.stats().unchanged==1&&roster.dynamicChanges().size()==2&&roster.staticChanges().empty());
+    roster.accept(p.spaceRevision);
+    b.animation=std::make_shared<const SunVsmAnimationPacket>(*next);
+    roster.begin();AIVERSE_TEST_CHECK(roster.add(fixed)&&roster.add(b)&&roster.seal(p,envelope,true));
+    AIVERSE_TEST_CHECK(roster.stats().unchanged==2&&roster.changes().empty());
+    auto bad=std::make_shared<SunVsmAnimationPacket>(*next);bad->bakedSample[0]=8;b.animation=bad;
+    AIVERSE_TEST_CHECK(!b.valid());
+    bad=std::make_shared<SunVsmAnimationPacket>(*next);bad->bakedPalette[1]=2;b.animation=bad;
+    AIVERSE_TEST_CHECK(!b.valid());
+    bad=std::make_shared<SunVsmAnimationPacket>(*next);bad->skin=true;b.animation=bad;
+    AIVERSE_TEST_CHECK(!b.valid());
+    bad=std::make_shared<SunVsmAnimationPacket>(*next);bad->bakedTexture={};b.animation=bad;
+    AIVERSE_TEST_CHECK(!b.valid());
+}
 void sharedShadowBudget(){
     AIVERSE_TEST_CHECK(VirtualShadowPoolBudget{}.valid());
     const VirtualShadowPoolBudget compact{1024,384,256};
@@ -313,6 +342,7 @@ void run(){
     sharedShadowBudget();
     predeformedStreamIdentity();
     shaderAnimationIdentity();
+    bakedAnimationIdentity();
     strataReceiverDemands();
     strataStreamRanges();
     strataPageTree();

@@ -639,8 +639,14 @@ struct Fixture {
         model.skins.push_back(std::move(skin));model.nodes[meshNode].skin=0;
         model.finalize();
         AIVERSE_TEST_CHECK(uploadModel(gpu,model,true)&&model.morphTex.valid());
+        // Bake an actual translated bone clip through the engine owner.
+        AnimClip clip;clip.name="vsm-baked-translation";clip.duration=1.f;
+        AnimChannel channel;channel.node=joint;channel.path=AnimChannel::Translation;
+        channel.times={0,1};channel.values={0,0,0,.25f,0,0};
+        clip.channels.push_back(std::move(channel));model.clips.push_back(std::move(clip));
+        AIVERSE_TEST_CHECK(bakeAnimations(gpu,model,4.f,32));
         renderer.lights.setQuality(LightQuality::High);
-        auto submit=[&](float weight,bool certified){
+        auto submit=[&](float weight,bool certified,bool baked=false){
             AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
             struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
             renderer.beginScene(camera,W,H);
@@ -653,7 +659,10 @@ struct Fixture {
             renderer.drawMesh(floor,{}, {.7f,.7f,.7f,1},kDrawStatic);
             auto world=model.bindWorld;world[size_t(joint)]=mat4::translate({weight*.25f,0,0});
             std::vector<NodePose> pose(model.nodes.size());pose[meshNode].w[0]=weight;
+            BakedSample sample;sample.clipA=-1;sample.clipB=0;
+            sample.timeB=weight;sample.loopB=false;sample.mix=weight;
             ModelDraw draw;draw.model=&model;draw.nodeWorld=&world;draw.pose=&pose;
+            if(baked)draw.baked=&sample;
             draw.world=mat4::translate({1,0,0});draw.persistentId=206;
             draw.sunVsmSourceGeneration=1;draw.sunVsmAnimationRevision=certified?1:0;
             draw.sunVsmAnimationBoundsMin={-2,-2,-2};draw.sunVsmAnimationBoundsMax={2,3,2};
@@ -663,13 +672,16 @@ struct Fixture {
             if(!certified)AIVERSE_TEST_CHECK(!stats.animatedModelDraws&&!ls.animatedModelDraws);
             renderer.resolvePrisma();gpu.endPass();
             AIVERSE_TEST_CHECK(gpu.gpuHealthy()&&renderer.modelError().empty());
-            return stats.animatedModelDraws==1&&(!local||ls.animatedModelDraws==1);
+            return stats.animatedModelDraws==1&&(!local||ls.animatedModelDraws==1)&&
+                (!baked||(stats.bakedModelDraws==1&&(!local||ls.bakedModelDraws==1)));
         };
-        bool ready=false;
-        for(int i=0;i<90&&!ready;++i){ready=submit(.25f,true);complete();}
-        AIVERSE_TEST_CHECK(ready);
-        submit(.75f,true);complete();
-        submit(.75f,false);complete();
+        for(bool baked:{false,true}){
+            bool ready=false;
+            for(int i=0;i<90&&!ready;++i){ready=submit(.25f,true,baked);complete();}
+            AIVERSE_TEST_CHECK(ready);
+            submit(.75f,true,baked);complete();
+            submit(.75f,false,baked);complete();
+        }
     }
 
     void sharedLocalCasterPages(){

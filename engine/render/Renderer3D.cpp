@@ -1347,6 +1347,13 @@ void Renderer3D::renderSunVsmCasterPages() {
                 roster.refuse(SunVsmCasterRefusal::InvalidRange);break;
             }
         }
+        if(record.animation&&record.animation->baked){
+            gfx::TextureInfo info{};const auto& a=*record.animation;
+            if(!dev_->textureInfo(a.bakedTexture,info)||info.format!=gfx::PixelFormat::RGBA32F||
+               info.sampleCount!=1||info.width!=int(a.bakedJoints*3)||info.height!=int(a.bakedRows)){
+                roster.refuse(SunVsmCasterRefusal::InvalidRange);break;
+            }
+        }
         if(record.animation&&record.animation->morph){
             gfx::TextureInfo info{};const auto& a=*record.animation;
             if(!dev_->textureInfo(a.morphTexture,info)||info.format!=gfx::PixelFormat::RGBA32F||
@@ -1383,10 +1390,15 @@ void Renderer3D::renderSunVsmCasterPages() {
                 std::copy(record.world.begin(),record.world.end(),instance.begin());
                 instance[16]=instance[17]=instance[18]=instance[19]=instance[32]=1.f;
                 const std::array<float,40> material{};
+                const auto& a=*record.animation;
+                if(a.baked)std::copy(a.bakedSample.begin(),a.bakedSample.end(),instance.begin()+28);
                 dev_->setUniforms(0,instance.data(),sizeof instance);
                 dev_->setUniforms(2,material.data(),sizeof material);
-                const auto& a=*record.animation;
                 if(a.skin)dev_->setUniforms(3,a.joints.data(),sizeof a.joints);
+                if(a.baked){
+                    dev_->setUniforms(3,a.bakedPalette.data(),sizeof a.bakedPalette);
+                    dev_->setTexture(7,a.bakedTexture);
+                }
                 if(a.morph){
                     dev_->setUniforms(4,a.weights.data(),sizeof a.weights);
                     dev_->setTexture(8,a.morphTexture);
