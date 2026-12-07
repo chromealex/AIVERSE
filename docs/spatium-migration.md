@@ -27,6 +27,10 @@ SpatialWorld's sparse map/set and oversized index are replaced by the shared `Or
 
 PHYSIS FieldBuckets now delegates to shared `BudgetedPointBuckets<2>`. The new backend preserves append ordinal order, whole-cell candidates, independent per-type reference budgets, overflow/global fallback and allocation-free point traversal. Signed floor/capped range math is shared with SpatialGrid via IntegerCellRange.h; prior collision regression passes. PHYSIS retains typed data, COW snapshot, exact force/radial/time policies and public FieldSpatialIndex API; no simulation owner or persistence change. The generic old/new ordered-stream fixture passes; full native PHYSIS sampling/diagnostics/rollback acceptance remains pending.
 
+## Stage 15 — NEREID finite water broadphase
+
+WaterQueryIndex now uses the shared integer Bvh2D with four entries per leaf and generation-safe packed IDs. No per-query temporary candidate vector; visit order is tree-dependent but exact water reduction is order-independent (priority, graded surface, packed ID). Infinite oceans and the existing conservative geometry bounds, exact coverage and flow/flood postprocessing remain NEREID-owned. Existing read-phase lifetime and adaptive sampling route unchanged. Standalone BVH visitor parity passes; native NEREID/reference sampling, save/replay and cross-system integration remain unverified. Spherical water and specialized shoreline/flow queries are not included in this migration.
+
 ## Next migration batches (discovered candidates)
 
 | Area | Candidate paths | Required preservation before replacing |
@@ -36,7 +40,7 @@ PHYSIS FieldBuckets now delegates to shared `BudgetedPointBuckets<2>`. The new b
 | World collision (shared broad phase migrated) | `engine/world/SpatialWorld.cpp`, `TriangleCollision.cpp` | Separate broad phase from narrow phase, preserve contact and ray hit order, tie breaks and deterministic replay. |
 | Box3D dynamics | `engine/physics/Scene.h`, `World.h`, vendor Box3D | Review query adapters and native broad-phase ownership; keep the physics solver's internal acceleration as a backend rather than introduce duplicate rigid-body authority. |
 | PHYSIS (field index source migrated) | `engine/physis/PhysisSpatialIndex.h` | Signed coordinates, generation and ownership rules, deterministic fixed-point semantics. |
-| Terrain / caverns / water | `engine/world/TerraWeaveCavernsSdfSpatialIndex.h`, `TerraWeaveCavernsRaycast.h`; TerraWeave/NEREID consumers | Preserve streaming and revision invalidation, SDF/terrain narrow phase, water contact semantics. |
+| Terrain / caverns / specialized water (finite NEREID BVH migrated) | `engine/world/TerraWeaveCavernsSdfSpatialIndex.h`, `TerraWeaveCavernsRaycast.h`; TerraWeave/NEREID consumers | Preserve streaming and revision invalidation, SDF/terrain narrow phase, water contact semantics. |
 | Rendering | `engine/render/Geometry.cpp` (geometryBoxVisible), StrataView and shader callers | Six homogeneous clip planes are not the View four-side-plane predicate; preserve transform, depth convention and renderer ownership. |
 | GI / lighting | `engine/render/GiGpuBvh.h`, `LumaWeaveDdgiSpatialIndex.h`, `LumaWeaveDdgiSpatialLookup.h`, `LumaWeaveDdgiSpatialGpu.h`, `LumaWeaveHybridAoGpuMorton.h`, `engine/bake/Bvh.h` | Preserve triangle traversal, ray hit semantics, packed layouts, GPU lifetime and owner-specific acceleration structures. |
 | VFX | `engine/fx/SpectraFunctionalSpatialIndex.h` | Preserve packed 4x4x4 candidate masks and shader ABI. |
