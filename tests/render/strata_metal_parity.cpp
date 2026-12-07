@@ -246,7 +246,10 @@ struct Fixture {
 
     void shutdown() {
         if (!device) return;
-        if(!spatialScratch.empty()&&!device->waitForSubmittedGpuWork())fail("spatial scratch fence wait failed");
+        if(!spatialScratch.empty()&&!device->waitForSubmittedGpuWork()){
+            fail("spatial scratch fence wait failed");
+            return; // retain resources until device teardown; no unsafe early release
+        }
         culling.shutdown(*device);
         for(auto h:spatialScratch)device->destroyBuffer(h);
         spatialScratch.clear();
