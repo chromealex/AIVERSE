@@ -26,19 +26,12 @@ bool intersect(Vec3 start,Vec3 delta,const Bounds& b,Fixed& t,Vec3& normal) {
     if(leave<Fixed{} || enter>1_fx)return false;
     t=enter;return true;
 }
-Cell SpatialWorld::cell(Vec3 p) const {
-    const int64_t size=int64_t(cellSize_)*Fixed::kOne;
-    auto floor=[&](Fixed f){int64_t q=f.raw/size;if(f.raw%size<0)--q;return int32_t(q);};
-    return {floor(p.x),floor(p.y),floor(p.z)};
+SpatialWorld::Index::Bounds SpatialWorld::rawBounds(Bounds b) {
+    return {{b.min.x.raw,b.min.y.raw,b.min.z.raw},{b.max.x.raw,b.max.y.raw,b.max.z.raw}};
 }
-std::vector<Cell> SpatialWorld::cells(Bounds b) const {
-    auto lo=cell(b.min),hi=cell(b.max);
-    int64_t nx=int64_t(hi.x)-lo.x+1,ny=int64_t(hi.y)-lo.y+1,nz=int64_t(hi.z)-lo.z+1;
-    if(nx<=0||ny<=0||nz<=0||nx>4096||ny>4096||nz>4096||nx*ny*nz>4096)return {};
-    std::vector<Cell> result;
-    for(int64_t x=lo.x;x<=hi.x;++x)for(int64_t y=lo.y;y<=hi.y;++y)for(int64_t z=lo.z;z<=hi.z;++z)
-        result.push_back({int32_t(x),int32_t(y),int32_t(z)});
-    return result;
+Cell SpatialWorld::cell(Vec3 p) const {
+    const auto c=index_.cellOf({p.x.raw,p.y.raw,p.z.raw});
+    return {int32_t(c[0]),int32_t(c[1]),int32_t(c[2])};
 }
 uint64_t SpatialWorld::nextMutationVersion() {
     static std::atomic<uint64_t> sequence{0};
@@ -59,29 +52,30 @@ bool SpatialWorld::publishCopyIfCurrent(SpatialWorld&& candidate,uint64_t expect
 }
 bool SpatialWorld::add(Collider c) {
     constexpr auto limit=Fixed::fromInt(1000000);
-    for(auto p:{c.bounds.min,c.bounds.max})if(fxAbs(p.x)>limit||fxAbs(p.y)>limit||fxAbs(p.z)>limit)return false;
+    for(auto p:{c.bounds.min,c.bounds.max})if(p.x< -limit||p.x>limit||p.y< -limit||p.y>limit||p.z< -limit||p.z>limit)return false;
     if(c.id==0||c.bounds.min.x>=c.bounds.max.x||c.bounds.min.y>=c.bounds.max.y||c.bounds.min.z>=c.bounds.max.z)return false;
     remove(c.id);
     c.generation=nextMutationVersion();mutationVersion_=c.generation;
     colliders_.emplace(c.id,c);
-    auto occupied=cells(c.bounds);
-    if(occupied.empty())oversized_.insert(c.id);
-    else for(auto cell:occupied)index_[cell].insert(c.id);
+    index_.upsert(c.id,rawBounds(c.bounds));
     return true;
 }
 void SpatialWorld::remove(uint32_t id) {
     auto it=colliders_.find(id);if(it==colliders_.end())return;
     mutationVersion_=nextMutationVersion();
-    for(auto cell:cells(it->second.bounds)) { auto bucket=index_.find(cell);if(bucket!=index_.end()){bucket->second.erase(id);if(bucket->second.empty())index_.erase(bucket);} }
-    oversized_.erase(id);triangles_.erase(id);colliders_.erase(it);
+    index_.erase(id);triangles_.erase(id);colliders_.erase(it);
 }
-void SpatialWorld::clear(){mutationVersion_=nextMutationVersion();colliders_.clear();index_.clear();oversized_.clear();triangles_.clear();}
+void SpatialWorld::clear(){mutationVersion_=nextMutationVersion();colliders_.clear();index_.clear();triangles_.clear();}
 std::vector<uint32_t> SpatialWorld::query(Bounds b) const {
-    auto occupied=cells(b);std::set<uint32_t> candidates=oversized_;
-    if(occupied.empty())for(const auto& [id,c]:colliders_) { (void)c;candidates.insert(id); }
-    else for(auto cell:occupied) {auto it=index_.find(cell);if(it!=index_.end())candidates.insert(it->second.begin(),it->second.end());}
     std::vector<uint32_t> result;
-    for(auto id:candidates)if(overlaps(b,colliders_.at(id).bounds))result.push_back(id);
+    // The historical API accepted inverted query intervals and evaluated
+    // the inclusive overlap formula literally. Preserve that behavior rather
+    // than passing inverted intervals into the validated generic grid.
+    if(b.min.x>b.max.x||b.min.y>b.max.y||b.min.z>b.max.z) {
+        for(const auto& [id,c]:colliders_)if(overlaps(b,c.bounds))result.push_back(id);
+        return result;
+    }
+    index_.query(rawBounds(b),result);
     return result;
 }
 Hit SpatialWorld::cast(Vec3 p,Vec3 delta,Vec3 half) const {

@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <map>
+#include <set>
 #include <unordered_map>
 #include <span>
 #include <type_traits>
@@ -13,7 +14,7 @@
 #include <utility>
 #include <cstddef>
 namespace aiverse::lib::algorithms {
-template<std::size_t N,class Id=uint64_t,bool Hashed=false> class SpatialGrid {
+template<std::size_t N,class Id=uint64_t,bool Hashed=false,bool OrderedBuckets=false> class SpatialGrid {
 public:
     using Point=std::array<int64_t,N>;
     struct Bounds {Point min,max;}; // inclusive
@@ -27,9 +28,20 @@ private:
             return size_t(h);
         }
     };
-    using Cells=std::conditional_t<Hashed,std::unordered_map<Point,std::vector<Id>,PointHash>,std::map<Point,std::vector<Id>>>;
+    // OrderedBuckets preserves bounded unique candidate accumulation for
+    // dense overlapping collider sets and logarithmic membership removal.
+    using Bucket=std::conditional_t<OrderedBuckets,std::set<Id>,std::vector<Id>>;
+    using Cells=std::conditional_t<Hashed,std::unordered_map<Point,Bucket,PointHash>,std::map<Point,Bucket>>;
     Cells cells_;
-    std::vector<Id> large_;
+    Bucket large_;
+    static void append(Bucket& bucket,Id id){
+        if constexpr(OrderedBuckets)bucket.insert(id);
+        else bucket.push_back(id);
+    }
+    static void discard(Bucket& bucket,Id id){
+        if constexpr(OrderedBuckets)bucket.erase(id);
+        else bucket.erase(std::remove(bucket.begin(),bucket.end(),id),bucket.end());
+    }
     static constexpr size_t maxCells=4096;
     int64_t cell(int64_t x)const {return x/cellSize_-(x%cellSize_<0);}
     bool range(const Bounds& b,Point& lo,Point& hi)const {
@@ -49,19 +61,22 @@ private:
     static bool intersects(const Bounds&a,const Bounds&b){for(size_t i=0;i<N;++i)if(a.max[i]<b.min[i]||b.max[i]<a.min[i])return false;return true;}
 public:
     explicit SpatialGrid(int64_t size):cellSize_(size){static_assert(N>0);if(size<=0)throw std::invalid_argument("invalid cell size");}
+    Point cellOf(const Point& p)const{
+        Point result{};for(size_t i=0;i<N;++i)result[i]=cell(p[i]);return result;
+    }
     void clear(){objects_.clear();cells_.clear();large_.clear();}
     bool erase(Id id){
         auto it=objects_.find(id);if(it==objects_.end())return false;
         Point lo{},hi{};
-        if(range(it->second,lo,hi))visit(lo,hi,[&](const Point&p){auto c=cells_.find(p);if(c!=cells_.end()){auto& v=c->second;v.erase(std::remove(v.begin(),v.end(),id),v.end());if(v.empty())cells_.erase(c);}});
-        else large_.erase(std::remove(large_.begin(),large_.end(),id),large_.end());
+        if(range(it->second,lo,hi))visit(lo,hi,[&](const Point&p){auto c=cells_.find(p);if(c!=cells_.end()){auto& v=c->second;discard(v,id);if(v.empty())cells_.erase(c);}});
+        else discard(large_,id);
         objects_.erase(it);return true;
     }
     void upsert(Id id,Bounds b){
         for(size_t i=0;i<N;++i)if(b.min[i]>b.max[i])throw std::invalid_argument("invalid bounds");
         Point lo{},hi{};const bool small=range(b,lo,hi);
         erase(id);objects_.emplace(id,b);
-        if(small)visit(lo,hi,[&](const Point&p){cells_[p].push_back(id);});else large_.push_back(id);
+        if(small)visit(lo,hi,[&](const Point&p){append(cells_[p],id);});else append(large_,id);
     }
     bool contains(Id id)const{return objects_.contains(id);}
     // Keep bucket memberships intact when an object moves within the same
@@ -84,9 +99,18 @@ public:
         for(size_t i=0;i<N;++i)if(b.min[i]>b.max[i])throw std::invalid_argument("invalid bounds");
         out.clear();Point lo{},hi{};
         if(range(b,lo,hi)){
-            out=large_;visit(lo,hi,[&](const Point&p){auto it=cells_.find(p);if(it!=cells_.end())out.insert(out.end(),it->second.begin(),it->second.end());});
-            std::sort(out.begin(),out.end());out.erase(std::unique(out.begin(),out.end()),out.end());
-            out.erase(std::remove_if(out.begin(),out.end(),[&](Id id){return !intersects(objects_.at(id),b);}),out.end());
+            if constexpr(OrderedBuckets){
+                auto candidates=large_;
+                visit(lo,hi,[&](const Point&p){
+                    auto it=cells_.find(p);
+                    if(it!=cells_.end())candidates.insert(it->second.begin(),it->second.end());
+                });
+                for(auto id:candidates)if(intersects(objects_.at(id),b))out.push_back(id);
+            }else{
+                out=large_;visit(lo,hi,[&](const Point&p){auto it=cells_.find(p);if(it!=cells_.end())out.insert(out.end(),it->second.begin(),it->second.end());});
+                std::sort(out.begin(),out.end());out.erase(std::unique(out.begin(),out.end()),out.end());
+                out.erase(std::remove_if(out.begin(),out.end(),[&](Id id){return !intersects(objects_.at(id),b);}),out.end());
+            }
         }else for(const auto& [id,a]:objects_)if(intersects(a,b))out.push_back(id);
     }
     // Distance to the nearest point of an inclusive AABB.
@@ -146,6 +170,7 @@ public:
     }
     size_t size()const{return objects_.size();}
 };
+template<size_t N,class Id=uint64_t> using OrderedSpatialGrid=SpatialGrid<N,Id,false,true>;
 template<size_t N,class Id=uint64_t> using SpatialHash=SpatialGrid<N,Id,true>;
 template<class Id=uint64_t> using SpatialHash2D=SpatialHash<2,Id>;
 template<class Id=uint64_t> using SpatialHash3D=SpatialHash<3,Id>;
