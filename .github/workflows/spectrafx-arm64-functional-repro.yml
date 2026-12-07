@@ -5,6 +5,7 @@ on:
       - '.github/workflows/spectrafx-arm64-functional-repro.yml'
       - 'tests/spectrafx_functional_volume_test.cpp'
       - 'tests/spectrafx_functional_initial_probe.cpp'
+      - 'tools/spectrafx_arm64_abort_trace.py'
       - 'engine/fx/SpectraFunctional*.h'
   workflow_dispatch:
 permissions:
@@ -76,6 +77,15 @@ jobs:
               "-ex", "frame 5",
               "-ex", "info line *($pc-4)", "-ex", "x/24i $pc-64",
               "-ex", "disassemble /r $pc-96,$pc+96",
+              "--args", *test["command"]
+          ], cwd=cwd, check=True)
+          # Re-run the exact same optimized executable with debugger-only
+          # branch probes; do not recompile or alter assertion expressions.
+          script = Path("tools/spectrafx_arm64_abort_trace.py").resolve()
+          subprocess.run([
+              "gdb", "--batch", "-ex", "set pagination off",
+              "-ex", "set disable-randomization off",
+              "-ex", "start", "-ex", "source " + str(script),
               "--args", *test["command"]
           ], cwd=cwd, check=True)
           PY
