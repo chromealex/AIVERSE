@@ -31,6 +31,9 @@ void bakedActorBounds(){
     p.indexCount=3;p.vertexCount=3;p.jointPalette={0};
     m.vertices.resize(3);m.indices={0,1,2};
     for(size_t i=0;i<3;++i){m.vertices[i].pos={float(i),0,0};m.vertices[i].weights[0]=255;}
+    m.morphTex={5};m.morphTexWidth=2048;
+    p.morphTargets=1;p.morphDeltas.resize(18);
+    for(size_t i=0;i<3;++i)p.morphDeltas[i*6]=2.f;
     m.sunVsmSkinCatalog=captureSunVsmSkinCatalog(m);
     AIVERSE_TEST_CHECK(bool(m.sunVsmSkinCatalog));
     m.vertices.clear();m.indices.clear();
@@ -46,6 +49,14 @@ void bakedActorBounds(){
     SunVsmWorldBounds box;float4 rows;
     AIVERSE_TEST_CHECK(sunVsmBakedRows(m,sample,rows)&&rows.x==1&&rows.y==2);
     AIVERSE_TEST_CHECK(sunVsmCertifyActorDraw(d,box)&&box.lo.x<=-5&&box.hi.x>=12);
+    std::vector<NodePose> morphPose(2);d.pose=&morphPose;
+    morphPose[0].w[0]=-2.f;
+    AIVERSE_TEST_CHECK(sunVsmCertifySkinActorDraw(d,box)&&box.lo.x<=-9);
+    morphPose[0].w[0]=1.5f;
+    AIVERSE_TEST_CHECK(sunVsmCertifySkinActorDraw(d,box)&&box.hi.x>=15);
+    morphPose[0].w[0]=std::numeric_limits<float>::infinity();
+    AIVERSE_TEST_CHECK(!sunVsmCertifySkinActorDraw(d,box));
+    morphPose[0].w[0]=0.f;
     sample.loopB=true;
     AIVERSE_TEST_CHECK(sunVsmBakedRows(m,sample,rows)&&rows.y==1);
     sample.timeB=-1;AIVERSE_TEST_CHECK(!sunVsmBakedSampleBounds(m,sample,box));

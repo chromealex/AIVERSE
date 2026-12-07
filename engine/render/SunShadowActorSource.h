@@ -121,8 +121,8 @@ inline bool sunVsmCertifySkinActorDraw(ModelDraw& d,SunVsmWorldBounds& out){
                 if(size_t(node.skin)>=m.skins.size()||p.jointPalette.empty())return false;
                 SunVsmWorldBounds bounds;
                 if(d.baked&&node.skin==m.baked.skin){
-                    if(p.morphTargets||!sunVsmDeformPrimitive(m,mi,pi))return false;
-                    bounds=bakedBounds;usedBaked=true;
+                    if(!sunVsmBakedMorphBounds(m,*d.baked,mi,pi,weights,bounds))return false;
+                    usedBaked=true;
                 }else if(!d.nodeWorld||
                     !sunVsmSkinPrimitiveBounds(m,mi,pi,m.skins[size_t(node.skin)],pose,bounds,weights))return false;
                 if(!animated.append(bounds))return false;

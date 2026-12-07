@@ -15,13 +15,16 @@ struct SunVsmBakedCatalog {
     float fps=0;
     std::vector<std::pair<int,int>> clips;
     std::vector<SunVsmWorldBounds> bounds;
+    // Maximum absolute linear row sum and absolute base dot magnitude.
+    std::vector<double> linearNorm,baseMagnitude;
     bool matches(const Model& m)const{
         const auto& b=m.baked;
         if(owner!=&m||!generation||geometryRevision!=m.geometryRevision||
            !m.sunVsmSkinCatalog||!m.sunVsmSkinCatalog->matches(m)||
            !texture.valid()||texture!=b.tex||skin!=b.skin||joints!=b.joints||
            rows!=b.rows||fps!=b.fps||clips.size()!=b.clips.size()||
-           bounds.size()!=size_t(rows))return false;
+           bounds.size()!=size_t(rows)||linearNorm.size()!=bounds.size()||
+           baseMagnitude.size()!=bounds.size())return false;
         for(size_t i=0;i<clips.size();++i)
             if(clips[i]!=std::pair{b.clips[i].firstRow,b.clips[i].frames})return false;
         return true;
@@ -75,7 +78,7 @@ inline std::shared_ptr<const SunVsmBakedCatalog> captureSunVsmBakedCatalog(const
             for(size_t pi=0;pi<mesh.primitives.size();++pi){
                 const auto& p=mesh.primitives[pi];
                 const auto* entry=sunVsmDeformPrimitive(m,mi,pi);
-                if(!entry||entry->palette.empty()||p.morphTargets)return {};
+                if(!entry||entry->palette.empty())return {};
                 for(size_t j=0;j<entry->boxes.size();++j){
                     const size_t joint=entry->palette[j];
                     if(joint>=jointBoxes.size())return {};
@@ -100,6 +103,7 @@ inline std::shared_ptr<const SunVsmBakedCatalog> captureSunVsmBakedCatalog(const
         result->bounds.reserve(size_t(b.rows));
         for(int row=0;row<b.rows;++row){
             SunVsmEnvelopeBuilder proof;
+            double norm=0.,rowMagnitude=0.;
             for(size_t j=0;j<jointBoxes.size();++j){
                 if(!jointBoxes[j])continue;
                 const auto& box=*jointBoxes[j];
@@ -110,17 +114,20 @@ inline std::shared_ptr<const SunVsmBakedCatalog> captureSunVsmBakedCatalog(const
                     std::max(std::abs(double(box.lo.z)),std::abs(double(box.hi.z))),1.};
                 double magnitude=0.;
                 for(int r=0;r<3;++r){
-                    double sum=0.;
+                    double sum=0.,linear=0.;
                     for(int col=0;col<4;++col){
                         const float value=src[r*4+col];
                         if(!std::isfinite(value))return {};
                         matrix.at(r,col)=value;sum+=std::abs(double(value))*absPos[col];
+                        if(col<3)linear+=std::abs(double(value));
                     }
                     magnitude=std::max(magnitude,sum);
+                    norm=std::max(norm,linear);
                 }
                 // Refuse unbounded cancellation; reserve roundoff margin
                 // for GPU matrix interpolation, weighted palette sum and dot.
                 if(magnitude>kSunVsmFiniteWorldLimit)return {};
+                rowMagnitude=std::max(rowMagnitude,magnitude);
                 SunVsmEnvelopeBuilder slot;
                 SunVsmWorldBounds transformed;
                 if(!slot.append(box,matrix)||!slot.finish(transformed))return {};
@@ -131,6 +138,7 @@ inline std::shared_ptr<const SunVsmBakedCatalog> captureSunVsmBakedCatalog(const
             SunVsmWorldBounds bound;
             if(!proof.finish(bound))return {};
             result->bounds.push_back(bound);
+            result->linearNorm.push_back(norm);result->baseMagnitude.push_back(rowMagnitude);
         }
         result->generation=nextSunVsmBakedGeneration();
         if(!result->generation)return {};
@@ -148,5 +156,43 @@ inline bool sunVsmBakedSampleBounds(const Model& m,const BakedSample& sample,Sun
     // normalized skin weights. It deliberately does not interpolate AABBs.
     out={min3(a.lo,b.lo),max3(a.hi,b.hi)};
     return out.valid();
+}
+// Morph happens before baked skinning. The infinity norm bounds the
+// displacement under either sampled matrix and every convex skin blend.
+inline bool sunVsmBakedMorphBounds(const Model& m,const BakedSample& sample,
+        size_t mi,size_t pi,const float* weights,SunVsmWorldBounds& out){
+    SunVsmWorldBounds base;
+    const auto* entry=sunVsmDeformPrimitive(m,mi,pi);
+    if(!entry||entry->palette.empty()||!sunVsmBakedSampleBounds(m,sample,base))return false;
+    if(entry->deltas.empty()){out=base;return true;}
+    SunVsmWorldBounds delta;
+    if(!sunVsmMorphBox({{0,0,0},{0,0,0}},entry->deltas,weights,delta))return false;
+    // Also account for intermediate cancellation and adding deltas to base.
+    SunVsmWorldBounds expanded;
+    if(!sunVsmMorphBox(entry->base,entry->deltas,weights,expanded))return false;
+    double displacement=0.,input=0.;
+    for(float v:{delta.lo.x,delta.lo.y,delta.lo.z,delta.hi.x,delta.hi.y,delta.hi.z})
+        displacement=std::max(displacement,std::abs(double(v)));
+    for(float v:{entry->base.lo.x,entry->base.lo.y,entry->base.lo.z,entry->base.hi.x,entry->base.hi.y,entry->base.hi.z})
+        input=std::max(input,std::abs(double(v)));
+    // Sum absolute products to bound all intermediate morph arithmetic.
+    double intermediate=input;
+    for(size_t k=0;k<entry->deltas.size();++k){
+        const auto& d=entry->deltas[k];double a=0.;
+        for(float v:{d.lo.x,d.lo.y,d.lo.z,d.hi.x,d.hi.y,d.hi.z})a=std::max(a,std::abs(double(v)));
+        intermediate+=a*std::abs(double(weights[k]));
+    }
+    float4 rows;if(!sunVsmBakedRows(m,sample,rows))return false;
+    const auto& cat=*m.sunVsmBakedCatalog;
+    const double norm=std::max(cat.linearNorm[size_t(rows.x)],cat.linearNorm[size_t(rows.y)]);
+    const double mag=std::max(cat.baseMagnitude[size_t(rows.x)],cat.baseMagnitude[size_t(rows.y)]);
+    const double cost=mag+norm*intermediate;
+    if(!std::isfinite(cost)||cost>kSunVsmFiniteWorldLimit||intermediate>kSunVsmFiniteWorldLimit)return false;
+    const double eps=std::numeric_limits<float>::epsilon();
+    const double radius=norm*(displacement+128*eps*intermediate)+0.002+128*eps*cost;
+    if(!std::isfinite(radius)||radius>kSunVsmFiniteWorldLimit)return false;
+    const float e=std::nextafter(float(radius),std::numeric_limits<float>::infinity());
+    const float3 margin{e,e,e};
+    out={base.lo-margin,base.hi+margin};return out.valid();
 }
 } // namespace aiverse::render
