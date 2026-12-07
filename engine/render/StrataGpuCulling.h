@@ -270,7 +270,7 @@ private:
     };
     bool dispatchBatchMaskDiagnostic(gfx::Device& dev,gfx::BufferHandle metadata,
         const GpuSceneInstance& instance,const GpuPassConfig& config,
-        const BatchMaskSlice& slice,GpuSelectionSubmission& out,bool production=false);
+        const BatchMaskSlice& slice,GpuSelectionSubmission& out,bool production=false,bool guardedProbe=false);
     struct TemporalKey {
         uint32_t metadata=0, instanceToken=0, primitive=0, pass=0;
         uint64_t revision=0;
