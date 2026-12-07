@@ -3,6 +3,7 @@ import type { PointerEvent as ReactPointerEvent } from 'react';
 import { invoke } from '../bridge';
 import type { StudioMarkupPoint, StudioMarkupResult, StudioMarkupScope, StudioMarkupStroke, StudioMarkupTool } from '../types';
 import { StudioAlert, StudioButton, StudioField, StudioInput, StudioTextarea } from '../ui';
+import { gameMarkupPoint } from './gameMarkupGeometry';
 import './GameMarkup.css';
 
 type Tool=StudioMarkupTool|'redact';
@@ -18,12 +19,7 @@ function frameFrom(v:StudioMarkupResult):Frame {
   return {epoch:v.epoch,serial:v.serial,tick:v.tick,width:v.width,height:v.height,image:v.image};
 }
 function pointOnImage(svg:SVGSVGElement,frame:Frame,x:number,y:number,clamp:boolean):StudioMarkupPoint|null {
-  const b=svg.getBoundingClientRect(),scale=Math.min(b.width/frame.width,b.height/frame.height);
-  if(!Number.isFinite(scale)||scale<=0)return null;
-  const w=frame.width*scale,h=frame.height*scale;
-  const u=(x-b.left-(b.width-w)/2)/w,v=(y-b.top-(b.height-h)/2)/h;
-  if(!clamp&&(u<0||u>1||v<0||v>1))return null;
-  return [Math.max(0,Math.min(1,u)),Math.max(0,Math.min(1,v))];
+  return gameMarkupPoint(svg.getBoundingClientRect(),frame.width,frame.height,x,y,clamp);
 }
 function markGraphic(s:DraftStroke,f:Frame,key:number,arrowId:string) {
   const first=s.points[0],last=s.points[s.points.length-1];
