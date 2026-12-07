@@ -4,6 +4,7 @@ import type { StudioMarkupPoint, StudioMarkupResult, StudioMarkupScope, StudioMa
 import { StudioAlert, StudioButton, StudioField, StudioInput, StudioTextarea, StudioSelect, createPanelInput } from '../ui';
 import type { PanelInputEvent } from '../ui';
 import { gameMarkupPoint } from './gameMarkupGeometry';
+import { MarkupPollFence, markupFrameKey } from './markupFrameLifecycle';
 import './GameMarkup.css';
 
 type Tool=StudioMarkupTool|'redact';
@@ -30,6 +31,8 @@ function markGraphic(s:DraftStroke,f:Frame,key:number,arrowId:string) {
 export default function GameMarkup({scope,surface='game',onReady,onClosed,onError,onClose}:Props) {
   const method=surface==='scene'?'studio.sceneMarkup':'studio.gameMarkup';
   const [frame,setFrame]=useState<Frame|null>(null);
+  const frameRef=useRef<Frame|null>(null);
+  const replaceFrame=(value:Frame|null)=>{frameRef.current=value;setFrame(value);};
   const [tool,setTool]=useState<Tool>('rectangle');
   const [strokes,setStrokes]=useState<StudioMarkupStroke[]>([]);
   const [redactions,setRedactions]=useState<[StudioMarkupPoint,StudioMarkupPoint][]>([]);
@@ -49,7 +52,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
   const [transaction,setTransaction]=useState<StudioMarkupObjectTransaction|null>(null);
   const [beforeFrame,setBeforeFrame]=useState<Frame|null>(null);
   const [comparedDraft,setComparedDraft]=useState<StudioMarkupObjectDraft|null>(null);
-  const [verifiedSerial,setVerifiedSerial]=useState('');
+  const [verifiedFrameKey,setVerifiedFrameKey]=useState<string|null>(null);
   const clearObjectReview=()=>{setObjectDraft(null);setReviewId('');};
   const clearDraft=()=>{setFieldIndex('');setProposed('');clearObjectReview();};
   const nativeStatus=(result:StudioMarkupResult)=>{
@@ -59,7 +62,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
     if(!result.objectOutcomeFrameAvailable)setComparisonReview(null);
     const tx=result.objectTransaction?.active===true?result.objectTransaction:null;
     setTransaction(tx);
-    setVerifiedSerial(tx?.acceptAvailable&&result.ready?result.serial??'':'');
+    setVerifiedFrameKey(tx?.acceptAvailable&&result.ready?markupFrameKey(result):null);
     if(!tx){setBeforeFrame(null);setComparedDraft(null);}
     // Keep recovery controls visible even when the native readback failed.
     if(tx?.refreshFailed||tx?.state==='recovery')callbacks.current.onReady(true);
@@ -69,37 +72,43 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
   const drawingPendingRef=useRef(false),drawingSvg=useRef<SVGSVGElement|null>(null);
   const working=rpcWorking||drawingPending;
   const drag=useRef<{stroke:DraftStroke}|null>(null);
-  const live=useRef(false),work=useRef(false),refreshing=useRef(false),captureGeneration=useRef(0);
+  const live=useRef(false),work=useRef(false),refreshing=useRef(false);
+  const pollFence=useRef(new MarkupPollFence());
+  const beginWork=()=>{pollFence.current.invalidate();work.current=true;setWorking(true);};
   const [refreshAvailable,setRefreshAvailable]=useState(false);
   const callbacks=useRef({onReady,onClosed,onError});callbacks.current={onReady,onClosed,onError};
   const id=useId(),arrowId='markup-arrow-'+id.replace(/[^a-zA-Z0-9_-]/g,'');
   useEffect(()=>{
     live.current=true;
-    let stopped=false,inFlight=false,loadedSerial:string|null=null;
+    let stopped=false,inFlight=false;
     const poll=async()=>{
-      if(stopped||inFlight||refreshing.current)return;
-      const generation=captureGeneration.current;
+      if(stopped||inFlight||refreshing.current||work.current)return;
+      const token=pollFence.current.token();
+      const current=()=>!stopped&&!work.current&&pollFence.current.accepts(token);
       inFlight=true;
       try{
         const result=await invoke(method,{...scope,action:'status'});
-        if(stopped||generation!==captureGeneration.current)return;
+        if(!current())return;
         setRefreshAvailable(surface==='game'&&result.refreshAvailable===true);
         if(surface==='game')nativeStatus(result);
         if(!result.active){if(result.error)callbacks.current.onError(result.error);callbacks.current.onClosed();return;}
         if(result.error)callbacks.current.onError(result.error);
-        if(!result.ready&&loadedSerial!==null){
-          loadedSerial=null;drag.current=null;setActive(null);setStrokes([]);setRedactions([]);setComment('');
-          setFrame(null);setPreview(null);setInspection(null);clearDraft();
+        if(!result.ready&&frameRef.current){
+          drag.current=null;setActive(null);setStrokes([]);setRedactions([]);setComment('');
+          replaceFrame(null);setPreview(null);setInspection(null);setComparisonReview(null);clearDraft();
           callbacks.current.onReady(result.objectTransaction?.refreshFailed===true||result.objectTransaction?.state==='recovery');
         }
-        if(result.ready&&result.serial!==loadedSerial){
+        if(result.ready){
+          const key=markupFrameKey(result);
+          if(!key)throw Error('Native MARKUP status is missing frame identity');
+          if(key===markupFrameKey(frameRef.current))return;
           const value=frameFrom(await invoke(method,{...scope,action:'frame'}),surface);
-          if(stopped||generation!==captureGeneration.current)return;
-          if(value.serial!==result.serial)throw Error('Native frame changed during readback');
-          if(loadedSerial!==null){drag.current=null;setActive(null);setStrokes([]);setRedactions([]);setComment('');setPreview(null);setInspection(null);clearDraft();}
-          loadedSerial=value.serial;setFrame(value);callbacks.current.onReady(true);
+          if(!current())return;
+          if(markupFrameKey(value)!==key)throw Error('Native frame changed during readback');
+          if(frameRef.current){drag.current=null;setActive(null);setStrokes([]);setRedactions([]);setComment('');setPreview(null);setInspection(null);setComparisonReview(null);clearDraft();}
+          replaceFrame(value);callbacks.current.onReady(true);
         }
-      }catch(e){if(!stopped&&generation===captureGeneration.current)callbacks.current.onError(String(e));}
+      }catch(e){if(current())callbacks.current.onError(String(e));}
       finally{inFlight=false;}
     };
     void poll();const timer=window.setInterval(()=>void poll(),600);
@@ -112,10 +121,9 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
   useEffect(()=>{
     const svg=drawingSvg.current;
     if(!svg||!frame||!drawingEnabled)return;
-    const generation=captureGeneration.current;
     let attached=true,geometry=svg.getBoundingClientRect();
     const current=()=>attached&&live.current&&drawingLatest.current.frame===frame&&
-      drawingLatest.current.drawingEnabled&&generation===captureGeneration.current;
+      drawingLatest.current.drawingEnabled&&frameRef.current===frame;
     const cancelDraft=()=>{drag.current=null;setActive(null);};
     const receive=(events:PanelInputEvent[])=>{
       if(!current())return;
@@ -177,7 +185,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
   },[scope,method,surface,frame,drawingEnabled]);
   const review=async()=>{
     if(!frame||work.current||drawingPendingRef.current||drag.current||!comment.trim()||!strokes.length)return;
-    work.current=true;setWorking(true);invalidate();
+    beginWork();invalidate();
     try{
       const r=await invoke(method,{...scope,action:'preview',draft:{epoch:frame.epoch,serial:frame.serial,strokes,comment,redactions,terms}});
       if(!r.previewId||typeof r.text!=='string'||!r.image?.startsWith('data:image/png;base64,'))throw Error('Invalid native export preview');
@@ -187,7 +195,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
     finally{work.current=false;if(live.current)setWorking(false);}
   };
   const copy=async(action:'copyText'|'copyImage'|'historySave')=>{
-    if(!preview||work.current||drawingPendingRef.current) return;work.current=true;setWorking(true);setError('');setMessage('');
+    if(!preview||work.current||drawingPendingRef.current) return;beginWork();setError('');setMessage('');
     try{const r=await invoke(method,{...scope,action,previewId:preview.previewId});
       if(live.current){setMessage(r.message||'Native result unavailable');if(action==='historySave')setHistory(null);}
     }catch(e){if(live.current)setError(String(e));}
@@ -196,7 +204,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
   const reviewOutcome=async()=>{
     if(surface!=='game'||work.current||drawingPendingRef.current||drag.current||transaction||!outcomeFrameAvailable||!frame)return;
     const serial=frame.serial;
-    work.current=true;setWorking(true);setError('');setMessage('');setComparisonReview(null);
+    beginWork();setError('');setMessage('');setComparisonReview(null);
     try{
       const result=await invoke('studio.gameMarkup',{...scope,action:'historyReviewOutcome',serial,redactions});
       if(!result.outcomeReviewId||result.serial!==serial||
@@ -210,7 +218,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
   const saveOutcome=async(mode:'metadata'|'comparison')=>{
     if(surface!=='game'||work.current||drawingPendingRef.current||drag.current||transaction||!outcomeAvailable)return;
     if(mode==='comparison'&&(!outcomeFrameAvailable||!comparisonReview||comparisonReview.serial!==frame?.serial))return;
-    work.current=true;setWorking(true);setError('');setMessage('');
+    beginWork();setError('');setMessage('');
     try{
       const result=await invoke('studio.gameMarkup',{...scope,action:'historySaveOutcome',mode,
         outcomeReviewId:mode==='comparison'?comparisonReview?.id:undefined});
@@ -221,7 +229,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
   };
   const historyAction=async(action:'historyList'|'historyOpen'|'historyDelete',historyId='')=>{
     if(work.current||drawingPendingRef.current||drag.current||transaction)return;
-    work.current=true;setWorking(true);setError('');setMessage('');
+    beginWork();setError('');setMessage('');
     try{
       if(action==='historyDelete'){
         const result=await invoke('studio.markupHistory',{expectedProject:scope.expectedProject,action,historyId});
@@ -249,7 +257,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
   };
   const inspect=async(ref:string)=>{
     if(surface!=='game'||!preview||work.current||drawingPendingRef.current||!preview.inspectCandidates.includes(ref))return;
-    work.current=true;setWorking(true);setError('');setInspection(null);clearDraft();
+    beginWork();setError('');setInspection(null);clearDraft();
     try{
       const r=await invoke('studio.gameMarkup',{...scope,action:'inspect',previewId:preview.previewId,ref});
       if(typeof r.inspection!=='string')throw Error('Native MARKUP inspection unavailable');
@@ -261,7 +269,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
   const chosen=fieldIndex!==''?inspection?.fields[Number(fieldIndex)]:undefined;
   const reviewObjectDraft=async()=>{
     if(surface!=='game'||!preview||!inspection||!frame||!chosen||!proposed.trim()||work.current||drawingPendingRef.current) return;
-    work.current=true;setWorking(true);setError('');clearObjectReview();
+    beginWork();setError('');clearObjectReview();
     try{
       const r=await invoke('studio.gameMarkup',{...scope,action:'objectDraft',previewId:preview.previewId,
         ref:inspection.ref,component:chosen.component,field:chosen.field,expectedCurrent:chosen.current,proposed});
@@ -274,14 +282,13 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
   };
   const refresh=async()=>{
     if(surface!=='game'||!frame?.tick||!refreshAvailable||work.current||drawingPendingRef.current||drag.current)return;
-    ++captureGeneration.current;
-    refreshing.current=true;work.current=true;setWorking(true);setError('');
+    refreshing.current=true;beginWork();setError('');
     try{
       const result=await invoke('studio.gameMarkup',{...scope,action:'refresh',serial:frame.serial,tick:frame.tick});
       if(!result.active||result.ready)throw Error('Native refresh was not admitted');
       if(live.current){
         // Pixel annotations and redactions never transfer to a different frame.
-        invalidate();setStrokes([]);setRedactions([]);setActive(null);setComment('');setFrame(null);
+        invalidate();setStrokes([]);setRedactions([]);setActive(null);setComment('');replaceFrame(null);
         setRefreshAvailable(false);callbacks.current.onReady(false);
       }
     }catch(e){if(live.current)setError(String(e));}
@@ -294,9 +301,9 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
       if(!scopeAvailable||!preview||!reviewId||!objectDraft||!frame||transaction)return;
       setBeforeFrame(frame);setComparedDraft(objectDraft);
     }else if(!patch||!transaction||
-       (action==='objectAccept'&&(!transaction.acceptAvailable||!scopeAvailable||!frame||verifiedSerial!==frame.serial))||
+       (action==='objectAccept'&&(!transaction.acceptAvailable||!scopeAvailable||!frame||verifiedFrameKey!==markupFrameKey(frame)))||
        (action==='objectRollback'&&!transaction.rollbackAvailable))return;
-    ++captureGeneration.current;refreshing.current=true;work.current=true;setWorking(true);setError('');setMessage('');
+    refreshing.current=true;beginWork();setError('');setMessage('');
     try{
       const result=action==='objectPreview'
         ?await invoke('studio.gameMarkup',{...scope,action,previewId:preview!.previewId,objectReviewId:reviewId})
@@ -307,7 +314,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
       nativeStatus(result);setMessage(result.message??'');
       if(action==='objectPreview')clearObjectReview();
       if(!result.ready){
-        invalidate();setFrame(null);setStrokes([]);setRedactions([]);setActive(null);setComment('');
+        invalidate();replaceFrame(null);setStrokes([]);setRedactions([]);setActive(null);setComment('');
         callbacks.current.onReady(result.objectTransaction?.refreshFailed===true||result.objectTransaction?.state==='recovery');
       }
     }catch(e){
@@ -317,7 +324,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
         // Query status before offering any further mutation.
         try{
           const status=await invoke('studio.gameMarkup',{...scope,action:'status'});
-          if(live.current){nativeStatus(status);if(!status.ready){setFrame(null);callbacks.current.onReady(status.objectTransaction?.refreshFailed===true||status.objectTransaction?.state==='recovery');}}
+          if(live.current){nativeStatus(status);if(!status.ready){replaceFrame(null);callbacks.current.onReady(status.objectTransaction?.refreshFailed===true||status.objectTransaction?.state==='recovery');}}
         }catch{/* polling will retry; never infer that a failed call restored the world */}
       }
     }finally{refreshing.current=false;work.current=false;if(live.current)setWorking(false);}
@@ -335,10 +342,10 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
       {comparedDraft&&<span>{comparedDraft.target} · {comparedDraft.before} → {comparedDraft.proposed}</span>}
       <div className="game-markup__comparison">
         {beforeFrame&&<figure><figcaption>Before · tick {beforeFrame.tick}</figcaption><img src={beforeFrame.image} alt="Local frame before change"/></figure>}
-        {transaction?.acceptAvailable&&frame&&frame.serial===verifiedSerial&&<figure><figcaption>After · tick {frame.tick}</figcaption><img src={frame.image} alt="Verified local frame after change"/></figure>}
+        {transaction?.acceptAvailable&&frame&&markupFrameKey(frame)===verifiedFrameKey&&<figure><figcaption>After · tick {frame.tick}</figcaption><img src={frame.image} alt="Verified local frame after change"/></figure>}
       </div>
       <div className="au-row">
-        <StudioButton variant="primary" disabled={working||!scopeAvailable||!transaction?.acceptAvailable||!frame||frame.serial!==verifiedSerial} onClick={()=>void objectAction('objectAccept')}>Accept</StudioButton>
+        <StudioButton variant="primary" disabled={working||!scopeAvailable||!transaction?.acceptAvailable||!frame||markupFrameKey(frame)!==verifiedFrameKey} onClick={()=>void objectAction('objectAccept')}>Accept</StudioButton>
         <StudioButton disabled={working||!transaction?.rollbackAvailable} onClick={()=>void objectAction('objectRollback')}>Rollback</StudioButton>
       </div>
       <span>Comparison images stay in this local panel and are not exported or sent to an agent.</span>
