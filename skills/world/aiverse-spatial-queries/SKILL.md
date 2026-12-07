@@ -164,3 +164,6 @@ CTest CPU targets cover snapshot policy, dirty delta, measured route and numeric
 
 ## SPATIUM Stage 34A — AI sight and navigation grid
 Senses uses shared CPU `Bvh<3,size_t>` of immutable sorted target ordinals for broad-phase sight, with a conservative Q16 rounding margin and ordered candidates. No change to exact sensing, LOS/budget order, authoritative state or callback semantics. Small rosters retain the original scan. `IntegerCellRange.h::boundedOriginCell` checks finite half-open grid coordinates without signed subtraction overflow; NavMesh also shares inclusive X-fastest dirty-tile traversal. Keep path graphs, stacked spans and A*/funnel in navigation. Authored parity tests; C++/native runs pending.
+
+## SPATIUM Stage 34B — ordered AI perception broad phase
+Senses reuses a temporary ordered ordinal CPU BVH for sight, hearing, trails and alert recipients; select ear versus feet positions per owner semantics. Keep exact fixed-point tests, callback budget order, marker tie breaking and pending-alert event order. Index only immutable per-phase rosters, never serialize derived candidates. Small lists scan. Large-roster regressions authored; native build/replay pending.

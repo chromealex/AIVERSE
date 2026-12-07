@@ -1072,6 +1072,70 @@ void trails(){
     SensesState cap;c.trail.maxMarkers=2;in.targets={t};for(uint32_t k=0;k<3;++k)run(c,d,cap,k,in);SCHECK(cap.markers.size()==2&&cap.markers[0].id==2&&cap.nextMarker==4);
     removeSenseAgent(cap,10);SCHECK(cap.markers.empty()&&!awarenessRecord(cap,1,10));
 }
+// Large rosters trigger each indexed route. Existing smaller tests cover
+// the fallback. Independent exact scans establish event/callback ordering.
+void indexedHearingTrailsAlerts(){
+    SenseDefinitions defs;
+    {
+        SensesConfig cfg;cfg.hearing.maxNoises=2;cfg.hearing.maxQueries=5;
+        SensesInput in;
+        for(int64_t id=1;id<=64;++id){
+            auto o=agent(id,1,{Fixed::fromInt(id-32),{},{}});
+            o.sightMilli=0;o.trailMilli=0;o.eyeHeight=Fixed::fromRatio(3,2);
+            in.observers.push_back(o);
+        }
+        in.noises={noise(9,201,{0_fx,1_fx,0_fx},4_fx,800),
+                   noise(7,202,{0_fx,1_fx,0_fx},4_fx,900),
+                   noise(5,203,{0_fx,1_fx,0_fx},4_fx,900)};
+        std::vector<std::pair<int64_t,int64_t>> expected,actual;uint32_t skipped=0;
+        for(const auto i:{2u,1u})for(const auto& o:in.observers)
+            if(noiseStrength(in.noises[i],eyeOf(o))>=cfg.hearing.thresholdMilli){
+                if(expected.size()<cfg.hearing.maxQueries)expected.emplace_back(o.id,in.noises[i].id);else ++skipped;
+            }
+        std::reverse(in.observers.begin(),in.observers.end());
+        SensesState state;
+        auto r=stepSenses(cfg,defs,state,0,in,[](const auto&,const auto&){return true;},
+            [&](const auto& o,const auto& n){actual.emplace_back(o.id,n.id);return 1000;});
+        SCHECK(r&&actual==expected&&r->occlusionQueries==expected.size()&&r->occlusionSkipped==skipped&&r->noisesDropped==1);
+    }
+    {
+        SensesConfig cfg;SensesState state;state.initialized=true;state.lastTick=10;
+        for(int64_t id=1;id<=64;++id){
+            const auto x=id==1?-1_fx:id==2?1_fx:Fixed::fromInt(id+100);
+            state.markers.push_back({id,100,2,{x,{},{}},10,1000});
+        }
+        state.nextMarker=65;
+        SensesInput in;in.observers={agent(2,1,{10_fx,{},{}}),agent(1,1,{})};
+        for(auto& o:in.observers){o.sightMilli=0;o.hearingMilli=0;}
+        auto r=run(cfg,defs,state,11,in);
+        auto p=seen(r,1,100);
+        SCHECK(p&&p->lastSense==SenseKind::Trail&&p->lastKnown==Vec3{-1_fx,{},{}}&&!seen(r,2,100));
+    }
+    {
+        SensesConfig cfg;cfg.suspicion.sightGain=1000;cfg.alert.maxPending=3;cfg.alert.radius=5_fx;
+        SensesInput in;
+        in.observers={agent(1,1,{}),agent(2,1,{50_fx,{},{}})};
+        in.targets={target(100,2,{}),target(101,2,{50_fx,{},{}})};
+        for(int64_t id=3;id<=64;++id){
+            auto o=agent(id,1,{Fixed::fromInt(id-2),{},{}});
+            o.sightMilli=0;o.hearingMilli=0;o.trailMilli=0;in.observers.push_back(o);
+        }
+        std::vector<std::pair<int64_t,int64_t>> expected;
+        for(const auto& sender:{in.observers[0],in.observers[1]})
+            for(const auto& ally:in.observers)
+                if(ally.id!=sender.id&&(ally.position-sender.position).lengthSq()<=cfg.alert.radius*cfg.alert.radius)
+                    expected.emplace_back(sender.id,ally.id);
+        std::reverse(in.observers.begin(),in.observers.end());
+        SensesState state;auto r=run(cfg,defs,state,0,in);
+        std::vector<std::pair<int64_t,int64_t>> actual;
+        std::size_t sent=0;
+        for(const auto& e:r.events)if(e.kind==SenseEventKind::AlertSent||e.kind==SenseEventKind::AlertDropped){
+            actual.emplace_back(e.observer,e.value);
+            if(e.kind==SenseEventKind::AlertSent)++sent;
+        }
+        SCHECK(actual==expected&&sent==3&&state.alerts.size()==3);
+    }
+}
 void restore(){
     SensesConfig c;c.alert.delay=5;SenseDefinitions d;d.spots[5]={5,{{},{},4_fx},1};
     auto input=[&](uint32_t t){
@@ -1129,7 +1193,7 @@ void rejection(const std::string& root){
 }
 }
 #undef SCHECK
-void stealthSenses(const std::string& root){senses::coneAndRange();senses::losOrder();senses::hearing();senses::suspicionThresholds();senses::propagation();senses::searchGiveUp();senses::disguises(root);senses::hiding(root);senses::trails();senses::restore();senses::rejection(root);}
+void stealthSenses(const std::string& root){senses::coneAndRange();senses::losOrder();senses::hearing();senses::suspicionThresholds();senses::propagation();senses::searchGiveUp();senses::disguises(root);senses::hiding(root);senses::trails();senses::indexedHearingTrailsAlerts();senses::restore();senses::rejection(root);}
 // ---- action-bots: melee/shooter bot policies, squad roles, objective choice (record kinds 56..58) ----
 #include <aiverselib/bots/SensesPerception.h>
 #include <aiverselib/bots/GenreBotConfig.h>
