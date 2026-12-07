@@ -4650,3 +4650,7 @@ Stage 19B8b13: opt-in MACRO lens Automatic bokeh now consumes fresh distinct sco
 ## MARKUP motion-reactive diagnostics (in progress)
 
 Debug MARKUP may read the already encoded primary motion-reactive RGBA8 attachment between its render pass and PRISMA consumption. It never forces or changes the pass. The red channel is reported as conservative suppression weights with exact frame identity and native dimensions; it is not an opacity or ownership buffer. The initial route is Metal only; native acceptance pending. See [MARKUP Stage 11C](markup.md#stage-11c-existing-prisma-motion-reactive-evidence-source-implementation).
+
+### MARKUP Stage 11D — frame-scoped execution report
+
+`Prisma::ViewEffectReport` now records the device frame serial, resolved output dimensions and the existing composite encoding flag. MARKUP copies the primary view report only after the actual resolve, checks the view ID, changed sequence and capture identity, and exports bounded catalog-ID execution states. This observes the existing owner; it neither adds GPU passes nor measures per-pixel attribution. Native integration verification pending. See `docs/markup.md`.
