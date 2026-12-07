@@ -31,5 +31,10 @@ int main(){
     for(const char* json:{"null",R"({"voxelGame":{}})",R"({"voxelGame":{"enabled":false}})",
                           R"({"voxelGame":false})",R"({"voxelGame":[]})"})
         if(!voxelSystemsModuleUsed(Json::parse(json)))return 9;
-    std::cout<<"PASS progression, built-in computer player, actor and voxel module evidence\n";
+    using aiverse::build::directControlModuleUsed;
+    for(const char* json:{"{}",R"({"topDown":null})",R"({"progression":{}})"})
+        if(directControlModuleUsed(Json::parse(json)))return 10;
+    for(const char* json:{"null",R"({"topDown":{}})",R"({"topDown":false})",R"({"topDown":[]})"})
+        if(!directControlModuleUsed(Json::parse(json)))return 11;
+    std::cout<<"PASS progression, built-in computer player, actor, voxel and direct-control module evidence\n";
 }

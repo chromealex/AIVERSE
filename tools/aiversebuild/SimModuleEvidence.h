@@ -4,6 +4,10 @@
 namespace aiverse::build {
 // Any non-null block requires the real module, including malformed data:
 // let the full parser report the original error rather than prune it.
+// The direct-control simulation is separate from shared input math.
+inline bool directControlModuleUsed(const Json& rules) {
+    return !rules.isObject()||!rules["topDown"].isNull();
+}
 inline bool progressionModuleUsed(const Json& rules) {
     return !rules["progression"].isNull();
 }

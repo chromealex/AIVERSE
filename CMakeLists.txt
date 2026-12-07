@@ -2964,7 +2964,9 @@ aiverse_game_module(AIVERSE_GAME_WITH_CAREERS "Include career ladders (rules \"c
     engine/game/disabled/Career.cpp engine/game/Career.cpp engine/game/CareerApi.cpp)
 target_sources(aiverse_game PRIVATE engine/game/Sensors.cpp engine/game/FieldOps.cpp)   # radar / sonar / jammers, field operations
 # top-down heroes (agent-topdown-control): rules "topDown", stick input commands, aim / auto-fire (docs/topdown.md)
-target_sources(aiverse_game PRIVATE engine/game/TopDown.cpp)
+target_sources(aiverse_game PRIVATE engine/game/TopDownInput.cpp)
+aiverse_game_module(AIVERSE_GAME_WITH_DIRECT_CONTROL "Include direct character control (rules \"topDown\")"
+    engine/game/disabled/TopDown.cpp engine/game/TopDown.cpp)
 # in-match progression (agent-df-progression-glue): match-progression package on real units, rules "progression" (docs/progression.md)
 aiverse_game_module(AIVERSE_GAME_WITH_PROGRESSION "Include match progression (rules \"progression\")"
     engine/game/disabled/Progression.cpp

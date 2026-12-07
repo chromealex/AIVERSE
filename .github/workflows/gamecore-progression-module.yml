@@ -4,6 +4,9 @@ on:
     paths:
       - 'CMakeLists.txt'
       - 'engine/game/disabled/Progression.cpp'
+      - 'engine/game/disabled/TopDown.cpp'
+      - 'engine/game/TopDown*.cpp'
+      - 'engine/game/TopDown.h'
       - 'engine/game/disabled/ComputerPlayer.cpp'
       - 'engine/game/ComputerPlayer*.cpp'
       - 'engine/game/ComputerPlayer.h'
@@ -64,6 +67,12 @@ jobs:
           cmake --build build/web --target aiverse_client
           test -s build/web/index.wasm
           node platform/web/smoke.mjs build/web voxel-off-smoke
+      - name: Link and smoke with direct character control also disabled
+        run: |
+          cmake -S . -B build/web -DAIVERSE_GAME_WITH_DIRECT_CONTROL=OFF
+          cmake --build build/web --target aiverse_client
+          test -s build/web/index.wasm
+          node platform/web/smoke.mjs build/web direct-control-off-smoke
       - name: Link with built-in computer policy also disabled
         run: |
           cmake -S . -B build/web -DAIVERSE_GAME_WITH_COMPUTER_PLAYER=OFF

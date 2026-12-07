@@ -815,6 +815,7 @@ const SimModule kSimModules[] = {
     {"careers", "AIVERSE_GAME_WITH_CAREERS", [](const Json& r) { return r["careers"].isObject(); }, nullptr},
     {"arsenal", "AIVERSE_GAME_WITH_ARSENAL", [](const Json& r) { return r["arsenal"].isObject(); }, nullptr},
     {"progression", "AIVERSE_GAME_WITH_PROGRESSION", aiverse::build::progressionModuleUsed, nullptr},
+    {"direct-control", "AIVERSE_GAME_WITH_DIRECT_CONTROL", aiverse::build::directControlModuleUsed, nullptr},
     {"computer-player", "AIVERSE_GAME_WITH_COMPUTER_PLAYER", nullptr, aiverse::build::builtinComputerModuleUsed},
     {"actor-systems", "AIVERSE_GAME_WITH_ACTOR_SYSTEMS", nullptr, aiverse::build::actorSystemsModuleUsed},
     {"voxel-systems", "AIVERSE_GAME_WITH_VOXEL_SYSTEMS", aiverse::build::voxelSystemsModuleUsed, nullptr},
@@ -839,7 +840,7 @@ std::array<bool, kSimModuleCount> simModulesUsed(const Options& o) {
     // policies unused. Never prune those modules on missing evidence.
     auto keepUnknown = [&] {
         keep("computer-player");keep("actor-systems");
-        keep("voxel-systems");keep("progression");
+        keep("voxel-systems");keep("progression");keep("direct-control");
     };
     auto checkRules = [&](const Json& r) {
         if(!r.isObject()){keepUnknown();return;}
@@ -862,6 +863,7 @@ std::array<bool, kSimModuleCount> simModulesUsed(const Options& o) {
             const Json m = Json::parseFile(path.string());
             if(!m.isObject())keepUnknown();
             if (m["rules"].isObject()) checkRules(m["rules"]);
+            else if (!m["rules"].isNull()) keepUnknown();
             for (size_t i = 0; i < kSimModuleCount; ++i) if (kSimModules[i].inMap && kSimModules[i].inMap(m)) used[i] = true;
         } catch (const std::exception&) {keepUnknown();}
     }
@@ -931,7 +933,7 @@ std::string engineModuleVars(const Options& o) {
         // Preserve older explicit module lists: maps that may require
         // newly selectable host/AI policies keep those policies.
         const std::string name=kSimModules[i].name;
-        if((name=="computer-player"||name=="actor-systems"||name=="progression"||name=="voxel-systems")&&simUsed[i])sim[i]=true;
+        if((name=="computer-player"||name=="actor-systems"||name=="progression"||name=="voxel-systems"||name=="direct-control")&&simUsed[i])sim[i]=true;
         if (!sim[i] && simUsed[i])
             die(std::string("packaging.engineModules: данные игры используют ") + kSimModules[i].name + "; добавьте модуль " + kSimModules[i].name);
     }
