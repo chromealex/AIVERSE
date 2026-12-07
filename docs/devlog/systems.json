@@ -4790,8 +4790,8 @@
           "title": "Виртуальные карты солнечных теней",
           "titleEn": "Virtual sun shadow maps",
           "target": null,
-          "text": "Страничные клипмапы солнечных теней с адаптивным разрешением, ограниченным пулом памяти и кешированием неизменной геометрии. В работе: публикация авторской статической геометрии GameView и ограниченный нативный игровой benchmark.",
-          "textEn": "Paged sun-shadow clipmaps with adaptive resolution, bounded memory and cached unchanged geometry. In progress: GameView authored static geometry publication and bounded native game benchmark admission."
+          "text": "Страничные клипмапы солнечных теней с адаптивным разрешением, ограниченным пулом памяти и кешированием неизменной геометрии. В работе: объединение спроса страниц нескольких камер LENS, общий бюджет, нативная проверка и ограниченный игровой benchmark.",
+          "textEn": "Paged sun-shadow clipmaps with adaptive resolution, bounded memory and cached unchanged geometry. In progress: multi-view LENS page demand union, shared budget, native validation and bounded game benchmark."
         }
       ]
     },
