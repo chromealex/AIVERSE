@@ -1950,6 +1950,7 @@ bool GeometryScene::tryStrataVulkanGpuDraw(
                             key,*instance.model,*staged,roster,batchView,1,1)){
                         case AutoResult::Scheduled:++stats_.strataSpatialAutoTrials;break;
                         case AutoResult::BudgetDenied:++stats_.strataSpatialAutoBudgetDenied;break;
+                        case AutoResult::DeviceBudgetDenied:++stats_.strataSpatialAutoDeviceDenied;break;
                         case AutoResult::Waiting:++stats_.strataSpatialAutoWaiting;break;
                         case AutoResult::Polled:++stats_.strataSpatialAutoPolled;break;
                         default:++stats_.strataSpatialAutoRefused;break;
