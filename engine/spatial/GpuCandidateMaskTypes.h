@@ -1,6 +1,7 @@
 #pragma once
 #include "GpuQueryTypes.h"
 #include <span>
+#include <string>
 #include <vector>
 
 namespace aiverse::spatial {
@@ -26,5 +27,42 @@ inline std::vector<uint32_t> candidateMaskCpu(uint32_t count,
 }
 inline bool candidateMaskRetains(std::span<const uint32_t> mask,uint32_t ordinal){
     return mask.empty()||mask[0]!=0||size_t(ordinal)>=mask.size()-1||mask[size_t(ordinal)+1]!=0;
+}
+namespace candidate_mask_detail {
+inline constexpr char kMarkBody[]=R"S(
+    uint count=info.x;
+    if(i>=count)return;
+    uint produced=counters[0];
+    if(counters[2]!=0u||produced>count||counters[1]>produced){
+        if(i==0u)MASK_BAD();
+        return;
+    }
+    if(i>=produced)return;
+    uint id=indices[i];
+    if(id>=count){MASK_BAD();return;}
+    if(MASK_SET(id+1u)!=0u)MASK_BAD();
+)S";
+inline std::string markSource(bool metal){
+    std::string s=metal?R"S(#include <metal_stdlib>
+using namespace metal;
+#define MASK_BAD() atomic_fetch_or_explicit(mask,1u,memory_order_relaxed)
+#define MASK_SET(i) atomic_exchange_explicit(mask+(i),1u,memory_order_relaxed)
+kernel void cs_main(device const uint* indices [[buffer(0)]],
+                    device const uint* counters [[buffer(1)]],
+                    device atomic_uint* mask [[buffer(2)]],
+                    constant uint4& info [[buffer(8)]],
+                    uint i [[thread_position_in_grid]]){
+)S":R"S(#version 450
+layout(local_size_x=64) in;
+layout(std430,binding=0) readonly buffer Indices {uint indices[];};
+layout(std430,binding=1) readonly buffer Counters {uint counters[];};
+layout(std430,binding=2) buffer Mask {uint mask[];};
+layout(std140,binding=8) uniform Control {uvec4 info;};
+#define MASK_BAD() atomicOr(mask[0],1u)
+#define MASK_SET(i) atomicExchange(mask[(i)],1u)
+void main(){uint i=gl_GlobalInvocationID.x;
+)S";
+    s+=kMarkBody;s+="\n}";return s;
+}
 }
 } // namespace aiverse::spatial
