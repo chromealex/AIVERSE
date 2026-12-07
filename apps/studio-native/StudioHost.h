@@ -447,6 +447,20 @@ private:
     struct GameMarkupPreview {std::string lease,id,text,png;};
     std::optional<GameMarkupPreview> gameMarkupPreview_;
     std::uint64_t gameMarkupPreviewSerial_=0;
+    struct SceneMarkupSession {
+        StudioSceneDocument document;
+        std::string lease;
+        double acquisitionDeadline=0,leaseDeadline=0;
+        std::shared_ptr<SceneMarkupReadback> readback;
+        std::optional<SceneMarkupFrame> frame;
+        std::optional<GameMarkupPreview> preview;
+    };
+    std::optional<SceneMarkupSession> sceneMarkup_;
+    std::uint64_t sceneMarkupSerial_=0;
+    std::string sceneMarkupError_;
+    void closeSceneMarkup();
+    void pollSceneMarkup();
+    Json sceneMarkupCommand(const Json& params);
     Json playReview_;
     Json agentPlayReview_;
     NativeViewportPlacement placement_{}, gamePlacement_{}, fxPlacement_{};
