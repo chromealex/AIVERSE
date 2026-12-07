@@ -175,6 +175,28 @@ public:
         passengerBoxStage_=std::move(stage);passengerBoxCommitted_=std::move(committed);
         return true;
     }
+    // Native admission preflight: the trusted stage callback must accept a
+    // prospective rider inventory even before its new ECS marker is set.
+    bool validateAuthoredPassengerInventory(const std::map<uint64_t,uint32_t>& proposed)const{
+        if(!authored_||faulted_||!authoredWorld_||!passengerBoxStage_||
+           proposed.size()>lib::systems::BuildingLiftController::kMaxPassengers)return false;
+        const auto& lift=host_.lifts().at(authoredFeature_);
+        std::vector<world::BoxUpdate> boxes;
+        if(!passengerBoxStage_(*authoredWorld_,proposed,0,boxes)||
+           !authored_->validatePassengerBoxes(boxes))return false;
+        std::set<uint64_t> groups;
+        for(const auto& update:boxes){
+            const auto group=proposed.find(update.rigidGroup);
+            if(group==proposed.end()||group->second!=authoredFeature_)return false;
+            const auto& b=authoredWorld_->colliders().at(update.id).bounds;
+            if(update.bounds.min.x!=b.min.x||update.bounds.min.y!=b.min.y||
+               update.bounds.min.z!=b.min.z||update.bounds.max.x!=b.max.x||
+               update.bounds.max.y!=b.max.y||update.bounds.max.z!=b.max.z)return false;
+            groups.insert(update.rigidGroup);
+        }
+        return groups.size()==proposed.size()&&
+            authored_->preflight(lift,boxes)==BuildingLiftAuthoredCollision::MotionCheck::Clear;
+    }
     bool enableAuthoredPassengers(){
         if(!authored_||faulted_||!host_.riderBindings().empty())return false;
         authoredPassengers_=true;return true;
