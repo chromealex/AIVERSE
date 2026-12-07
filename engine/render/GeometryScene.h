@@ -13,7 +13,7 @@
 namespace aiverse::render {
 namespace strata { struct ModelAsset; struct CookRecord; struct PortableCompactBuffer; class SceneStaging; class GpuMetadataScene; struct ViewConfig; struct ViewPlan;
     struct GpuSceneInstance; struct GpuPassConfig; struct GpuSelectionSubmission;
-    struct GpuSelectionReadback; class GpuClusterCulling; class StrataSpatialAdaptive; class StrataSpatialBatchMask; struct SpatialParityReport;
+    struct GpuSelectionReadback; class GpuClusterCulling; class StrataSpatialAdaptive; class StrataSpatialBatchMask; class StrataSpatialBatchCalibration; struct SpatialParityReport;
     class PortableSource;
     struct PortableLodHistory;
     struct RenderCandidate; enum class RenderPass : uint8_t; }
@@ -281,6 +281,15 @@ public:
         strataSpatialBatchRasterVerified_=rasterVerified;
         strataSpatialBatchCostVerified_=costVerified;
     }
+    // Optional manual override of the measured gate; default requires
+    // fresh complete-group calibration in addition to host acceptance.
+    void setStrataSpatialBatchMeasuredRouting(bool enabled){
+        strataSpatialBatchMeasuredRouting_=enabled;
+    }
+    // Explicit isolated calibration frame; do not invoke inside a render
+    // pass or live draw traversal. Repeated calls alternate whole groups.
+    bool stepStrataSpatialBatchCalibration(gfx::Device& device,
+        const std::string& sourceKey,const strata::GpuPassConfig& pass);
     bool strataVulkanGpuIndirectEnabled() const {
         return strataVulkanGpuIndirectEnabled_;
     }
@@ -535,6 +544,7 @@ private:
     std::shared_ptr<strata::GpuClusterCulling> strataGpuCulling_;
     std::shared_ptr<strata::StrataSpatialAdaptive> strataSpatialAdaptive_;
     std::shared_ptr<strata::StrataSpatialBatchMask> strataSpatialBatch_;
+    std::shared_ptr<strata::StrataSpatialBatchCalibration> strataSpatialBatchCalibration_;
     uint64_t strataSpatialBatchAttemptFrame_=0;
     // Sources live until scene shutdown; aliases live until the following
     // draw epoch, after Renderer3D has consumed all ModelDraw pointers.
@@ -590,6 +600,7 @@ private:
     bool strataVulkanGpuIndirectEnabled_=false;
     bool strataSpatialBatchEnabled_=false,strataSpatialBatchSelectionVerified_=false;
     bool strataSpatialBatchRasterVerified_=false,strataSpatialBatchCostVerified_=false;
+    bool strataSpatialBatchMeasuredRouting_=true;
     bool strataVulkanGpuSelectionParityVerified_=false;
     bool strataVulkanGpuRasterParityVerified_=false;
     bool strataGpuTemporalParityVerified_=false;
