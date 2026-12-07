@@ -38,3 +38,5 @@ For inclined rectangular IFC rails, stairParts may contain orientedBox with expl
 For explicit rectangular/oriented stair parts, the offline oriented_box_mesh.py kernel emits a closed local mesh and tests projected box separation or terminal landing-rim coincidence. Keep oriented descriptors distinct from the existing axis-aligned physics batch; geometric proximity is not a verified joint. Do not enable native export from incomplete parts.
 
 StaticBoxInput now has optional rigid local-to-world axes (Y-up metres), with identity default and checked quaternion conversion through the existing Scene. Use reviewed immutable assets and existing ECS lease lifecycle. Native tests must verify oriented contacts; no automatic ingestion of IFC preview or host adoption.
+
+For a synthetic single-flight staircase use stair_assembly.py with the existing orthogonal and oriented kernels. Keep explicit part ownership, separate resources, terminal landing checks and complete synthetic slab declaration. Do not equate this fixture with complete real IFC or runtime readiness.

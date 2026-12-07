@@ -81,7 +81,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.3e in progress: explicit synthetic stair assembly, shared mesh/collision generation, individual owner IDs.",
+      "note": "H15c.3e bounded synthetic single-flight assembly and separate resource geometry; actual IFC inventory/runtime not activated.",
       "evidence": []
     },
     "architecture": {
@@ -153,7 +153,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Actual isolated GCC/Clang ASan/UBSan 8/8 executable runs (20 PASS groups); exact tested blobs verified. Nine native CTests scheduled at implementation 49c726a1, run 47791874548, result pending.",
+      "note": "Actual local Python 4/4 assembly tests passed against exact existing geometry kernels. Native CI 47791874548 at 49c726a1 passed all nine prior tests; current native/IFC/SDK acceptance pending.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py",
@@ -176,7 +176,8 @@
         "tools/importers/bim/test_ifc_oriented_box.py",
         "tools/importers/bim/test_oriented_box_mesh.py",
         "tests/physics/static_box_orientation.cpp",
-        "tests/physics/static_box_oriented_scene.cpp"
+        "tests/physics/static_box_oriented_scene.cpp",
+        "tools/importers/bim/test_stair_assembly.py"
       ]
     },
     "handoff": {
